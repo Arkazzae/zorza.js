@@ -50,6 +50,7 @@ test('release coverage fixes backend choices and independently schedules exercis
   both('flight-temporal', 'native=1&width=1920');
   both('2d-target-loss', 'loss=1');
   both('2d-target-churn', 'churn=1');
+  both('2d-target-layers', 'layers=1');
   both('2d-hook-disabled', 'disabled=1');
   both('2d-worlds-seams', 'fixture=1');
   both('2d-worlds-artillery', 'world=artillery&exercise=1');

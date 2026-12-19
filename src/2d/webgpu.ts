@@ -153,7 +153,6 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       get lateCompiles() { return variants?.lateCompiles ?? 0; },
       get fallbackAdapter() { return gpu.caps.isFallbackAdapter; },
       makeTexture,
-      copyImage(record, bitmap, copies) { copies.webgpu(queue, record.texture, record.extent, bitmap); },
       writeTexture,
       releaseTexture(record) {
         variants?.releaseTexture(record);

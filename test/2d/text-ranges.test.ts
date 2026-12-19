@@ -7,6 +7,47 @@ import { installFakeWebGpu } from '../render/fakes.ts';
 
 type Write = [targetOffset: number, sourceOffset: number, bytes: number];
 
+test('a shifted text scene keeps its upload shadow in resident coordinates for the next sparse edit', async () => {
+  const fake = createFakeGl();
+  const canvas = new FakeCanvas(fake.gl, 64, 48).canvas;
+  const engine = await createEngine2D(canvas, { backend: 'webgl2', text: true });
+  try {
+    engine.resize(64, 48);
+    const camera = engine.createCamera({ x: 32, y: 24 });
+    const a = engine.createTexture({ width: 1, height: 1 }), b = engine.createTexture({ width: 2, height: 1 });
+    const chars = [65, 66].map((id, x) => ({ id, x, y: 0, width: 1, height: 1, xadvance: 1, xoffset: 0, yoffset: 0 }));
+    const font = engine.createFont({ kind: 'bitmap', size: 1, lineHeight: 1, base: 1, pages: [b], chars });
+    const scene = engine.createScene({ batchTextures: true, textCapacity: 1, glyphCapacity: 2, spriteCapacity: 3 });
+    const sprites = [a, b, a].map((texture, i) => scene.addSprite({ texture, x: (i + 1) * 8, y: 4 }));
+    await scene.ready;
+    const draw = (dx: number | null, bytes: number) => {
+      fake.calls.length = 0;
+      engine.render(scene, camera);
+      assert.deepEqual(fake.named('uniform2f').map(c => c.slice(2)), dx === null ? [] : [[dx, 0]]);
+      assert.equal(engine.stats.instanceUploadBytes, bytes);
+      const writes = fake.named('bufferSubData');
+      assert.equal(writes.reduce((n, c) => n + 4 * Number(c[5]), 0), bytes);
+      return writes;
+    };
+    draw(null, 180);
+    for (const s of sprites) s.x += 1.25;
+    draw(1.25, 0);
+    sprites[0].x = 8; sprites[2].x = 24;
+    const middle = draw(0, QUAD_BYTES);
+    assert.equal(middle[0][2], QUAD_BYTES);
+    for (const s of sprites) s.x -= 0.5;
+    draw(-0.5, 0);
+    const label = scene.addText({ font, text: 'AA', x: 34, y: 4 });
+    draw(0, 300);
+    label.text = 'AB';
+    const last = draw(null, 60);
+    assert.deepEqual(last.map(c => c[2]), [4 * QUAD_BYTES, 4 * 4]);
+    for (const s of sprites) s.x++;
+    // The label holds still while the sprites move.
+    draw(null, 3 * QUAD_BYTES);
+  } finally { engine.destroy(); }
+});
+
 for (const backend of ['webgl2', 'webgpu'] as const) for (const styled of [false, true]) {
   test(`2D ${backend} ${styled ? 'batched emissive' : 'stock'} label edits preserve the unchanged prefix in GPU storage`, async t => {
     const gpu = backend === 'webgpu' ? installFakeWebGpu({ timestamps: false }) : null;

@@ -55,6 +55,7 @@ async function main(): Promise<void> {
   engine.resize(width, height);
   check('requested backend', engine.backend === backend, { backend: engine.backend });
   if (transparent) await (await import('./layers.ts')).checkLayers(engine, canvas, width, height);
+  if (transparent) await (await import('./batches.ts')).checkBatches(engine, width, height);
   const scene = engine.createScene({ clearColor: [0.1, 0.1, 0.1], spriteCapacity: 2, lineCapacity: 1 });
   const top = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([0, 255, 0, 255]) });
   const bottom = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([236, 20, 33, 180]) });

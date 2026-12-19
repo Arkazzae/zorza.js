@@ -8,6 +8,7 @@ import { createColorMap, createEngine2D, createShapes, type Engine2D, type Engin
 import { QUAD_BYTES, type DrawScene } from '../../src/2d/scene.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu, type FakeWebGpu } from '../render/fakes.ts';
+import { height, sprites, spriteHeight, spriteWidth, texturePixels, width } from '../../bench/render2d/pixi-compare/fixture.ts';
 
 type Rig = { engine: Engine2D; gpu: FakeWebGpu | null; gl: FakeGl | null };
 
@@ -92,7 +93,7 @@ test('2D batchTextures: pose updates reuse uploaded slots until culling changes 
           write(buffer, offset, data, source, size);
         }) as GPUQueue['writeBuffer'];
       }
-      function draw(expected: number[], gather: boolean): void {
+      function draw(expected: number[], gather: boolean, shift = false): void {
         bytes = 0;
         if (gl) gl.calls.length = 0;
         engine.render(scene, camera);
@@ -107,11 +108,15 @@ test('2D batchTextures: pose updates reuse uploaded slots until culling changes 
         assert.deepEqual(slots(scene), expected, backend);
         assert.deepEqual(Array.from(resident.subarray(0, expected.length)), expected, backend);
         assert.equal(bytes, gather ? expected.length * 4 : 0, backend);
-        assert.equal(engine.stats.instanceUploadBytes, expected.length * QUAD_BYTES + bytes, backend);
+        assert.equal(engine.stats.instanceUploadBytes, shift ? 0 : expected.length * QUAD_BYTES + bytes, backend);
+        if (shift) {
+          assert.equal(gl!.named('bufferSubData').length, 0);
+          assert.deepEqual(gl!.named('uniform2f').map(call => call.slice(2)), [[1, 0]]);
+        }
       }
       draw([0, 1, 0, 1], true);
       for (const sprite of sprites) sprite.x++;
-      draw([0, 1, 0, 1], false);
+      draw([0, 1, 0, 1], false, backend === 'webgl2');
       sprites[1].x = 100; // A B A B becomes A A B. The old prefix would sample the wrong textures.
       draw([0, 0, 1], true);
       sprites[1].x = 18;
@@ -120,6 +125,185 @@ test('2D batchTextures: pose updates reuse uploaded slots until culling changes 
       draw([0, 1, 0, 1], false);
     });
   }
+});
+
+test('WebGL batch shifts use resident origins across scenes, sparse edits, rotations and view changes', async () => {
+  await onBackend('webgl2', async ({ engine, gl }) => {
+    const fake = gl!, camera = engine.createCamera({ x: 32, y: 24 });
+    const [a, b] = textures(engine, 2);
+    const make = () => {
+      const scene = engine.createScene({ batchTextures: true, spriteCapacity: 3, picking: true });
+      const sprites = [a, b, a].map((texture, i) => scene.addSprite({ texture, x: 8 + 8 * i, y: 8, width: 4, height: 4 }));
+      return { scene, sprites };
+    };
+    const { scene, sprites } = make(), second = make();
+    await Promise.all([scene.ready, second.scene.ready]);
+    const place = (x: number, y: number) => sprites.forEach((s, i) => { s.x = 8 + 8 * i + x; s.y = 8 + y; });
+    const render = (offset: number[], uploads: number, target = scene) => {
+      fake.calls.length = 0;
+      engine.render(target, camera);
+      assert.deepEqual(fake.named('uniform2f').map(c => c.slice(2)), offset.length ? [offset] : []);
+      assert.equal(engine.stats.instanceUploadBytes, uploads);
+      assert.equal(fake.named('bufferSubData').reduce((n, c) => n + 4 * Number(c[5]), 0), uploads);
+    };
+    render([], 180);
+    const uploaded = (scene as unknown as DrawScene).upload;
+    place(1.5, -0.5);
+    render([1.5, -0.5], 0);
+    assert.equal(uploaded[0], 8);
+    assert.equal(scene.pick(9.75, 7.75), sprites[0]);
+    render([], 0);
+    render([0, 0], 180, second.scene);
+    render([1.5, -0.5], 0);
+    place(-2, 3);
+    render([-2, 3], 0);
+    place(0, 0);
+    render([0, 0], 0);
+    place(1, 0);
+    render([1, 0], 0);
+    sprites[2].x++;
+    render([0, 0], 168);
+    assert.equal(uploaded[0], 9);
+    assert.equal(uploaded[28], 26);
+    for (const s of sprites) s.y++;
+    render([0, 1], 0);
+    sprites[2].rotation = 0.125;
+    render([0, 0], 168);
+    for (const s of sprites) s.x++;
+    render([1, 0], 0);
+    sprites[0].scale = 2;
+    render([0, 0], 168);
+    for (const s of sprites) s.x++;
+    render([1, 0], 0);
+    sprites[1].flipX = true;
+    render([0, 0], 180);
+    for (const s of sprites) s.x++;
+    render([1, 0], 0);
+    camera.setView(33, 24, 1);
+    render([0, 0], 180);
+    sprites[0].x = 100;
+    render([], 120);
+    assert.equal(engine.stats.visibleItems, 2);
+  });
+});
+
+test('WebGL discards the failed upload timer sample before retrying the same frame', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_disjoint_timer_query_webgl2'] });
+  const gl = fake.gl;
+  gl.createQuery = () => ({} as WebGLQuery);
+  gl.getQueryParameter = (_, key) => key === gl.QUERY_RESULT_AVAILABLE ? true : 2_000_000;
+  const engine = await createEngine2D(new FakeCanvas(gl).canvas, { backend: 'webgl2', timestamps: true });
+  try {
+    const scene = engine.createScene({ batchTextures: true, spriteCapacity: 2 });
+    for (const texture of textures(engine, 2)) scene.addSprite({ texture, x: 8, y: 8 });
+    await scene.ready;
+    const camera = engine.createCamera({ x: 32, y: 24 });
+    const draw = () => engine.render(scene, camera);
+    const write = gl.bufferSubData;
+    gl.bufferSubData = () => { throw new Error('injected timer failure'); };
+    try { assert.throws(draw, /injected timer failure/); }
+    finally { gl.bufferSubData = write; }
+    assert.equal(fake.named('endQuery').length, 1);
+    assert.equal(engine.stats.frame, 0);
+    draw();
+    assert.equal(engine.stats.gpuSamples, 0);
+    assert.equal(engine.stats.gpuPassMs, null);
+    assert.equal(engine.stats.gpuSampleFrame, 0);
+    draw();
+    assert.equal(engine.stats.gpuSamples, 1);
+    assert.equal(engine.stats.gpuSampleFrame, 1);
+    assert.equal(engine.stats.gpuPassMs, 2);
+    assert.equal(fake.named('beginQuery').length, 3);
+    assert.equal(fake.named('endQuery').length, 3);
+  } finally { engine.destroy(); }
+});
+
+for (const text of [false, true]) test('WebGL retries interrupted batch writes before a shift or idle draw, text=' + text, async () => {
+  await onBackend('webgl2', async ({ engine, gl }) => {
+    const fake = gl!, camera = engine.createCamera({ x: 32, y: 24 });
+    const [a, b] = textures(engine, 2);
+    const scene = engine.createScene({ batchTextures: true, spriteCapacity: 2 });
+    const left = scene.addSprite({ texture: a, x: 8, y: 8 });
+    const right = scene.addSprite({ texture: b, x: 16, y: 8 });
+    await scene.ready;
+    const write = fake.gl.bufferSubData;
+    const resident = new Float32Array(28), items = new Uint32Array(2);
+    let fail: 'poses' | 'slots' | undefined, bytes = 0;
+    Reflect.set(fake.gl, 'bufferSubData', function (_target: number, offset: number, data: Uint32Array | Float32Array,
+      first: number, count: number) {
+      if (fail === (data instanceof Uint32Array ? 'slots' : 'poses')) {
+        fail = undefined;
+        throw new Error('injected before write');
+      }
+      const target = data instanceof Uint32Array ? items : resident;
+      target.set(data.subarray(first, first + count), offset / 4);
+      bytes += 4 * count;
+      Reflect.apply(write, fake.gl, arguments);
+    });
+    const render = () => engine.render(scene, camera);
+    const retry = (x: number, y: number) => {
+      fake.calls.length = bytes = 0;
+      render();
+      assert.equal(bytes, 120);
+      assert.equal(engine.stats.instanceUploadBytes, bytes);
+      assert.deepEqual([resident[0], resident[14]], [x, y]);
+      assert.deepEqual(Array.from(items), [0, 1]);
+      assert.deepEqual(fake.named('uniform2f'), []);
+      assert.equal(fake.named('drawArraysInstanced').length, 1);
+      bytes = 0;
+      render();
+      assert.equal(bytes, 0, 'only a successful retry may keep the stream');
+    };
+    try {
+      render();
+      left.x = 10;
+      fail = 'poses';
+      assert.throws(render, /injected/);
+      assert.equal(resident[0], 8);
+      left.x = 11; right.x = 17;
+      retry(11, 17);
+      left.x = 12;
+      fail = 'poses';
+      assert.throws(render, /injected/);
+      retry(12, 17);
+      items.fill(99);
+      left.alpha = 0.5;
+      fail = 'slots';
+      assert.throws(render, /injected/);
+      assert.deepEqual(Array.from(items), [99, 99]);
+      retry(12, 17);
+      left.x++; right.x++;
+      fake.calls.length = 0;
+      render();
+      assert.equal(bytes, 0);
+      assert.deepEqual(fake.named('uniform2f').map(c => c.slice(2)), [[1, 0]]);
+    } finally { fake.gl.bufferSubData = write; }
+  }, { text });
+});
+
+test('WebGL rejects irreversible float shifts and mixed batches with a stock tail', async () => {
+  await onBackend('webgl2', async ({ engine, gl }) => {
+    const fake = gl!, camera = engine.createCamera({ x: 32, y: 24 });
+    const set = textures(engine, 17);
+    const scene = engine.createScene({ batchTextures: true, spriteCapacity: 17 });
+    const pair = [0, 1].map(i => scene.addSprite({ texture: set[i], x: 2 ** -30, y: 2 + i }));
+    await scene.ready;
+    engine.render(scene, camera);
+    fake.calls.length = 0;
+    for (const s of pair) s.x = 1;
+    engine.render(scene, camera);
+    assert.equal(engine.stats.instanceUploadBytes, 112);
+    assert.equal(fake.named('uniform2f').length, 0, 'a one-way rounded displacement lost the old origin');
+    for (let i = 2; i < set.length; i++) pair.push(scene.addSprite({ texture: set[i], x: 1, y: 2 + i }));
+    engine.render(scene, camera);
+    assert.equal(engine.stats.drawCalls, 2);
+    fake.calls.length = 0;
+    for (const s of pair) s.x++;
+    engine.render(scene, camera);
+    assert.equal(engine.stats.instanceUploadBytes, 17 * QUAD_BYTES);
+    assert.equal(fake.named('uniform2f').length, 0);
+    assert.deepEqual(fake.named('drawArraysInstanced').map(c => c[4]), [16, 1]);
+  });
 });
 
 test('2D batchTextures: blend modes, colour maps and shape batches break batches, and a line joins its neighbours', async () => {
@@ -295,7 +479,7 @@ test('WebGL 2 keeps the shared textures of consecutive full batches and restores
         // Match every sampled slot to its original texture, including a partial final batch and a stock tail.
         for (const c of fake.calls) {
           if (c[0] === 'drawArrays') break; // presentation
-          if (c[0] === 'vertexAttribIPointer') drawing = true;
+          if (c[0] === 'bindVertexArray' && c[1]) drawing = true;
           if (c[0] === 'uniform1ui') offset = c[2] as number;
           if (!drawing) continue;
           if (c[0] === 'activeTexture') { active = (c[1] as number) - fake.gl.TEXTURE0; switches++; }
@@ -322,6 +506,68 @@ test('WebGL 2 keeps the shared textures of consecutive full batches and restores
       scene.destroy();
     }
   });
+});
+
+test('WebGL 2 rebinds all sampled units and reuses only private batch state across moving frames', async () => {
+  const fake = createFakeGl({ maxTextureImageUnits: 32 }), gl = fake.gl;
+  const engine = await createEngine2D(new FakeCanvas(gl, width, height).canvas, { backend: 'webgl2', text: true });
+  try {
+    const camera = engine.createCamera({ x: width / 2, y: height / 2 });
+    fake.calls.length = 0;
+    const set = Array.from({ length: 33 }, (_, i) => engine.createTexture({ width: 2, height: 2, data: texturePixels(i % 17) }));
+    const handles = fake.named('createTexture').map(c => c[1]);
+    function panel(n: number) {
+      const items = sprites(n);
+      const scene = engine.createScene({ spriteCapacity: items.length, lineCapacity: 0, batchTextures: true, picking: true });
+      const drawn = items.map(({ texture, x, y }) => scene.addSprite({ texture: set[texture], x, y, width: spriteWidth, height: spriteHeight }));
+      return { scene, drawn, items };
+    }
+    const a = panel(16), b = panel(17), many = panel(33);
+    await Promise.all([a.scene.ready, b.scene.ready, many.scene.ready]);
+    function draw(row: typeof a, count: number, setup: boolean, remap: boolean, replacement = false) {
+      fake.calls.length = 0;
+      engine.render(row.scene, camera);
+      const calls = fake.calls.slice(0, fake.calls.findIndex(c => c[0] === 'drawArraysInstanced'));
+      const units = calls.filter(c => c[0] === 'activeTexture').map(c => Number(c[1]) - gl.TEXTURE0);
+      assert.deepEqual(units, Array.from({ length: count }, (_, i) => count - 1 - i));
+      const expected = handles.slice(0, count);
+      if (replacement) expected[5] = handles[22];
+      assert.deepEqual(calls.filter(c => c[0] === 'bindTexture').map(c => c[2]).reverse(), expected);
+      assert.equal(fake.named('vertexAttribPointer').length, setup ? 4 : 0);
+      assert.equal(fake.named('vertexAttribIPointer').length, setup ? 1 : 0);
+      assert.equal(fake.named('uniform1iv').length, remap ? 1 : 0);
+      if (remap) assert.deepEqual(Array.from(fake.named('uniform1iv')[0][2] as Int32Array),
+        Array.from({ length: 32 }, (_, i) => i < count ? i : 0));
+      assert.equal(engine.stats.drawCalls, 1);
+    }
+    for (const row of [a, b]) {
+      const n = row === a ? 16 : 17;
+      draw(row, n, true, true);
+      draw(row, n, false, false);
+      for (let i = 0; i < row.items.length; i++) {
+        row.drawn[i].x = row.items[i].x + 1;
+        row.drawn[i].y = row.items[i].y;
+      }
+      draw(row, n, false, false);
+      assert.equal(engine.stats.instanceUploadBytes, 0);
+      assert.equal(fake.named('bufferSubData').length, 0);
+      assert.deepEqual(fake.named('uniform2f').map(call => call.slice(2)), [[1, 0]]);
+      // A single independent edit must leave the shared offset path even when the VAO is reused.
+      row.drawn[0].x++;
+      draw(row, n, false, false);
+      assert.equal(engine.stats.instanceUploadBytes, 270 * QUAD_BYTES);
+      assert.deepEqual(fake.named('uniform2f').map(call => call.slice(2)), [[0, 0]]);
+    }
+    fake.calls.length = 0;
+    engine.render(many.scene, camera);
+    assert.equal(engine.stats.drawCalls, Math.ceil(270 / 32));
+    assert.deepEqual(Array.from(fake.named('uniform1iv')[0][2] as Int32Array), Array.from({ length: 32 }, (_, i) => i));
+    draw(a, 16, true, true);
+    for (let i = 5; i < a.drawn.length; i += 16) a.drawn[i].texture = set[22];
+    draw(a, 16, false, false, true);
+    engine.writeTexture(set[22], texturePixels(0));
+    draw(a, 16, false, false, true);
+  } finally { engine.destroy(); }
 });
 
 test('WebGL 2 selects the fragment sampler limit per engine and preserves slot order at both boundaries', async () => {

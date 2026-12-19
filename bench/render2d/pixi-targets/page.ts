@@ -1,9 +1,10 @@
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../../../examples/lifecycle/harness.ts';
 import { prepareGpu } from '../pixi-blocks/gpu.ts';
-import { pixi, zorza, type Adapter } from './adapters.ts';
+import { loadPixi, zorza, type Adapter } from './adapters.ts';
 import { glCount, gpuCounters, type Counts } from '../pixi-compare/counters.ts';
 import { height, width, reference, inspect, tolerance, alphaTolerance } from './fixture.ts';
 
+import { firstSubmission, submissions, frames } from './windows.ts';
 type Engine = 'zorza' | 'pixi';
 interface Row { name: Engine; canvas: HTMLCanvasElement; adapter: Adapter }
 const warmup = 16, samples = 48;
@@ -11,7 +12,7 @@ const software = /swiftshader|llvmpipe|softpipe|software|basic render|lavapipe|w
 const tick = () => new Promise<number>(resolve => requestAnimationFrame(resolve));
 
 function capture(row: Row, phase: number): Uint8ClampedArray {
-  row.adapter.draw(phase);
+  row.adapter.draw(phase, true);
   if (row.canvas.width !== width || row.canvas.height !== height) throw new Error('Unexpected canvas dimensions');
   return readCanvas(row.canvas);
 }
@@ -28,6 +29,13 @@ async function main(): Promise<void> {
   const backend = params.get('backend'), engine = params.get('engine'), timing = params.get('gpu') === '1';
   if (backend !== 'webgpu' && backend !== 'webgl2') throw new Error('Unknown backend ' + backend);
   if (engine !== 'zorza' && engine !== 'pixi') throw new Error('Unknown engine ' + engine);
+  const scene = params.get('scene');
+  if (scene !== 'canvas' && scene !== 'layer' && scene !== 'layer-batched') throw new Error('Unknown target scene');
+  const batchTextures = scene === 'layer-batched';
+  const direct = scene === 'canvas', space = params.get('space') ?? 'native';
+  const linear = space !== 'native';
+  const mode = params.get('mode') ?? 'images', paints = Number(params.get('paints') ?? 1);
+  if (!['images', 'cpu', 'gpu', 'frames'].includes(mode) || timing !== (mode === 'gpu') || (mode === 'cpu' ? ![8, 32].includes(paints) : paints !== 1)) throw new Error('Invalid measurement');
   const version = '8.23.0', order: Engine[] = [engine, engine === 'zorza' ? 'pixi' : 'zorza'];
   const sheet = document.querySelector('canvas')!;
   sheet.width = width * 2;
@@ -37,7 +45,8 @@ async function main(): Promise<void> {
   const stats = harness.stats, api: Partial<Record<Engine, Counts>> = {};
   const images: Record<string, unknown> = {}, comparisons: ReturnType<typeof compare>[] = [];
   Object.assign(stats, { backend, engine, pixi: version, width, height, timing, tolerance, alphaTolerance,
-    checks, errors, renderers, api, images, comparisons, diagnostic: true });
+    checks, errors, renderers, api, images, comparisons, direct, batchTextures, linear, space, mode, diagnostic: true });
+  const pixi = await loadPixi();
   // Wrap the timer's requestDevice so the first device can be checked against the measured canvas.
   const original = backend === 'webgpu' ? GPUAdapter.prototype.requestDevice : undefined;
   const measure = timing ? prepareGpu(backend === 'webgpu') : null;
@@ -57,10 +66,19 @@ async function main(): Promise<void> {
     };
   }
   try {
+    const initial: Uint8ClampedArray[] = [];
     for (const name of order) {
-      const canvas = document.createElement('canvas');
-      const adapter = name === 'zorza' ? await zorza(canvas, backend, errors) : await pixi(canvas, backend);
-      rows.push({ name, canvas, adapter });
+      const { row: { canvas }, firstDrawMs, firstUseMs } = await firstSubmission(async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const adapter = name === 'zorza' ? await zorza(canvas, backend, errors, direct, batchTextures) : await pixi(canvas, backend, direct, space);
+        const row = { name, canvas, adapter };
+        rows.push(row);
+        return row;
+      });
+      if (name === engine) stats.first = { name, firstDrawMs, firstUseMs };
+      initial.push(readCanvas(canvas));
       if (backend === 'webgpu') {
         if (devices.length !== rows.length) throw new Error('Expected one WebGPU device per engine');
       } else {
@@ -73,7 +91,7 @@ async function main(): Promise<void> {
       }
     }
     if (new Set(renderers).size !== 1) throw new Error('Different adapters ' + renderers.join(', '));
-    const initial = rows.map(row => capture(row, 0));
+
     // PixiJS can configure its presentation canvas on the first render.
     if (backend === 'webgpu') {
       for (const [i, row] of rows.entries()) {
@@ -85,17 +103,17 @@ async function main(): Promise<void> {
     const moved = rows.map(row => capture(row, 1));
     const seen = new Map<Engine, string>();
     for (const [phase, frames] of [initial, moved].entries()) {
-      const expected = reference(phase);
+      const expected = reference(phase, direct);
       for (const [i, row] of rows.entries()) {
         const pixels = frames[i], name = row.name;
-        const linear = inspect(pixels, expected, 'linear'), encoded = inspect(pixels, expected, 'encoded');
-        const model = linear.matches === encoded.matches ? 'unknown' : linear.matches ? 'linear' : 'encoded';
+        const linearRef = inspect(pixels, expected, 'linear'), encoded = inspect(pixels, expected, 'encoded');
+        const model = linearRef.matches === encoded.matches ? 'unknown' : linearRef.matches ? 'linear' : 'encoded';
         const probe = (x: number, y: number) => Array.from(pixels.subarray(4 * (y * width + x), 4 * (y * width + x + 1)));
-        images[name + phase] = { model, linear, encoded, layerBytes: row.adapter.layerBytes, format: row.adapter.format,
+        images[name + phase] = { model, linear: linearRef, encoded, layerBytes: row.adapter.layerBytes, targetBytes: row.adapter.targetBytes, format: row.adapter.format,
           black: [probe(0, 0), probe(64, 92), probe(120, 200)], white: [probe(256, 0), probe(320, 92), probe(376, 200)] };
-        check(name + ' model ' + phase, model !== 'unknown' && (name !== 'zorza' || model === 'linear') &&
-          (!phase || seen.get(name) === model), { model, linearMax: linear.max, encodedMax: encoded.max,
-            linearAlpha: linear.alphaError, encodedAlpha: encoded.alphaError });
+        check(name + ' model ' + phase, model !== 'unknown' && (model === (name === 'zorza' || linear ? 'linear' : 'encoded')) &&
+          (!phase || seen.get(name) === model), { model, linearMax: linearRef.max, encodedMax: encoded.max,
+            linearAlpha: linearRef.alphaError, encodedAlpha: encoded.alphaError });
         seen.set(name, model);
         ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), name === 'zorza' ? 0 : width, phase * height);
       }
@@ -109,9 +127,14 @@ async function main(): Promise<void> {
         { motion: motion.pixels, mismatches: replay.pixels, alpha: replay.alpha });
     }
     await Promise.all(devices.map(device => device.queue.onSubmittedWorkDone()));
-    if (measure && checks.every(c => c.pass) && !errors.length) {
+    const admitted = checks.every(c => c.pass) && !errors.length && stats.parity === true;
+    if (admitted && mode === 'cpu') {
+      stats.cpu = await submissions(rows[order.indexOf('zorza')].adapter.draw, rows[order.indexOf('pixi')].adapter.draw, engine, paints);
+    }
+    if (admitted && mode === 'frames') stats.frames = await frames(rows[0].adapter.draw, backend === 'webgpu');
+    if (measure && admitted) {
       const first = rows[0];
-      stats.gpu = { name: engine, ...await measure(first.canvas, devices[0], n => first.adapter.draw(n & 1), warmup, samples) };
+      stats.gpu = { name: engine, warmup, samples, paints: 1, ...await measure(first.canvas, devices[0], n => first.adapter.draw(n & 1), warmup, samples) };
     }
     // Count after the optional timing window. Never time a readback or a counter.
     for (const row of rows) row.adapter.draw(0);
@@ -121,9 +144,9 @@ async function main(): Promise<void> {
       const work = counter ? counter(draw) : glCount(row.canvas.getContext('webgl2')!, draw);
       const replay = compare(moved[i], readCanvas(row.canvas));
       api[row.name] = work;
-      const minimum = row.name === 'pixi' ? 2 : 5;
-      check(row.name + ' draws', work.draws >= minimum && work.textureBytes === 0 && replay.exact,
-        { ...work, minimum, mismatches: replay.pixels, alpha: replay.alpha });
+      const expectedDraws = row.name === 'pixi' ? (direct ? 1 : 2) + Number(linear) : direct ? 2 : batchTextures ? 4 : 5;
+      check(row.name + ' draws', work.draws === expectedDraws && work.textureBytes === 0 && replay.exact,
+        { ...work, expectedDraws, mismatches: replay.pixels, alpha: replay.alpha });
     }
     await Promise.all(devices.map(device => device.queue.onSubmittedWorkDone()));
     await tick();

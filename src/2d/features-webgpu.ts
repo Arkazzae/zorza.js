@@ -43,7 +43,7 @@ export function createGpuFeatures2D({ base, cache, compile, blend, emissionBuffe
   const batched: PipelinePair2D[] = [];
 
   function make(output: GPUTextureFormat, mode: number, emission: boolean): Promise<GPURenderPipeline> {
-    const module = shaderModule(cache, `2d batched${emission ? ' emissive' : ''} quads`, batchShader(emission));
+    const module = shaderModule(cache, `2d batched${emission ? ' emissive' : ''} quads`, batchShader(emission, base.options.transparent));
     const desc = quadDescriptor(module, batchLayout, output, blend(mode), emission ? emissionBuffer : undefined);
     desc.vertex.buffers = [...desc.vertex.buffers!, itemBuffer];
     return renderPipeline(cache, `2d batched quads ${output} blend ${mode}${emission ? ' emissive' : ''}`, desc);
@@ -80,7 +80,15 @@ export function createGpuFeatures2D({ base, cache, compile, blend, emissionBuffe
         if (kept.views[k] !== view) changed = true;
         entries[k].resource = kept.views[k] = view;
       }
-      if (changed) kept.group = device.createBindGroup(descriptor);
+      if (changed) {
+        try {
+          kept.group = device.createBindGroup(descriptor);
+        } catch (error) {
+          // The cached views already describe the new batch. Never reuse its old bindings on retry.
+          bound[batch] = undefined;
+          throw error;
+        }
+      }
       return kept.group;
     },
   };

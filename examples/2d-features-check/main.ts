@@ -1,4 +1,5 @@
 import { createEngine2D, nineSlice, tile, createMask2D, type BackendPreference, type Sprite2D } from '../../src/2d/index.ts';
+import type { Camera2D, Engine2D } from '../../src/2d/index.ts';
 import type { Scene2D } from '../../src/2d/scene.ts';
 import { check, finishChecks, harness } from '../lifecycle/harness.ts';
 
@@ -14,6 +15,95 @@ function picked(scene: Scene2D, slot: Sprite2D, x: number, y: number): boolean {
   return hits(scene, x, y) === 1 && scene.pick(x, y) === slot;
 }
 
+// Exercise all physical sampler units, including a rotated firstUnit and a partially filled final batch.
+// Adjacent quads overlap so that a reordering of the translucent edges changes the reference pixels.
+async function checkSlots(engine: Engine2D, camera: Camera2D, slots: number): Promise<void> {
+  const textures = Array.from({ length: 33 }, (_, i) => {
+    const data = new Uint8Array(16);
+    for (let k = 0; k < 4; k++) data.set([20 + i * 7, 230 - i * 6, 50 + k * 50, 80 + i * 4 + k * 10], 4 * k);
+    return engine.createTexture({ width: 2, height: 2, data });
+  });
+  const count = 270;
+  for (const n of [16, 17, 32, 33]) {
+    const plain = engine.createScene({ spriteCapacity: count });
+    const batch = engine.createScene({ spriteCapacity: count, batchTextures: true });
+    const stock: Sprite2D[] = [], batched: Sprite2D[] = [];
+    for (let i = 0; i < count; i++) {
+      const sprite = { texture: textures[i % n], x: 4 + i % 30 * 10, y: 6 + Math.floor(i / 30) * 18, width: 12, height: 12 };
+      stock.push(plain.addSprite(sprite));
+      batched.push(batch.addSprite(sprite));
+    }
+    await Promise.all([plain.ready, batch.ready]);
+    // capture draws to a separate attachment and leaves the last canvas counters intact.
+    engine.render(plain, camera);
+    const stockDraws = engine.stats.drawCalls;
+    const reference = await engine.capture(plain, camera, { width, height });
+    engine.render(batch, camera);
+    const { visibleItems, drawCalls } = engine.stats;
+    const actual = await engine.capture(batch, camera, { width, height });
+    const at = reference.findIndex((v, i) => v !== actual[i]);
+    check(`${count} sprites cycling ${n} textures match stock RGBA and batch count`,
+      at === -1 && reference[4 * (width * 8 + 6) + 1] > 100 && stockDraws === count &&
+      visibleItems === count && drawCalls === (n <= slots ? 1 : Math.ceil(count / slots)),
+      { at, visibleItems, slots, stockDraws, drawCalls });
+    // Both positions must match across translucent edges, including calls to capture before the canvas.
+    // A non-uniform change after the shift also exercises the text scene's shadow of the uploaded quads.
+    for (const step of [1, 0, -1, 2]) {
+      for (let i = 0; i < count; i++) {
+        const x = 4 + i % 30 * 10 + step, y = 6 + Math.floor(i / 30) * 18 - step;
+        stock[i].x = batched[i].x = x;
+        stock[i].y = batched[i].y = y;
+      }
+      if (step === 2) stock[count - 1].rotation = batched[count - 1].rotation = 0.125;
+      const expected = await engine.capture(plain, camera, { width, height });
+      if (step === -1) await engine.capture(batch, camera, { width, height });
+      engine.render(batch, camera);
+      const bytes = engine.stats.instanceUploadBytes;
+      const moved = await engine.capture(batch, camera, { width, height });
+      const mismatch = expected.findIndex((v, i) => v !== moved[i]);
+      check(`${n} textures, shift ${step} restores RGBA and sends the expected range`,
+        mismatch === -1 && (step === 0 || expected.some((v, i) => v !== reference[i])) &&
+        engine.stats.drawCalls === drawCalls && bytes === (step === 2 ? count * 56 : 0), { mismatch, bytes });
+    }
+    plain.destroy();
+    batch.destroy();
+  }
+  for (const texture of textures) engine.destroyTexture(texture);
+}
+
+// Exercise the signed UV spans independently of the sampler count, including non-power-of-two atlases.
+async function checkRegions(engine: Engine2D, camera: Camera2D, slots: number): Promise<void> {
+  const count = 68;
+  const plain = engine.createScene({ spriteCapacity: count });
+  const batch = engine.createScene({ spriteCapacity: count, batchTextures: true });
+  const textures = Array.from({ length: 17 }, (_, i) => {
+    const w = 3 + i, h = 3 + i % 5, data = new Uint8Array(4 * w * h);
+    for (let k = 0; k < w * h; k++) data.set([21 + 11 * i, 210 - k, k * 7, 96 + k], 4 * k);
+    return engine.createTexture({ width: w, height: h, data });
+  });
+  for (let i = 0; i < count; i++) {
+    const texture = textures[i % 17];
+    const sprite = { texture, x: 8 + i % 17 * 18, y: 8 + Math.floor(i / 17) * 44,
+      width: 16, height: 32, rotation: i % 3 === 1 ? 0.125 : 0,
+      region: i % 3 ? { x: 1, y: 1, width: texture.width - 1, height: texture.height - 2 } : undefined,
+      flipX: !!(i & 1), flipY: !!(i & 2) };
+    plain.addSprite(sprite);
+    batch.addSprite(sprite);
+  }
+  await Promise.all([plain.ready, batch.ready]);
+  const reference = await engine.capture(plain, camera, { width, height });
+  engine.render(batch, camera);
+  const { visibleItems, drawCalls } = engine.stats;
+  const actual = await engine.capture(batch, camera, { width, height });
+  const at = reference.findIndex((v, i) => v !== actual[i]);
+  check('17 mixed-size atlases with flipped regions match stock RGBA and batch count',
+    at === -1 && reference[4 * (width * 9 + 9) + 1] > 100 && visibleItems === count &&
+    drawCalls === (slots >= 17 ? 1 : Math.ceil(count / slots)), { at, visibleItems, slots, drawCalls });
+  plain.destroy();
+  batch.destroy();
+  for (const texture of textures) engine.destroyTexture(texture);
+}
+
 async function main(): Promise<void> {
   const engine = await createEngine2D(canvas, {
     backend, renderTargets: true, text: true, onError: message => { throw new Error(message); },
@@ -27,6 +117,8 @@ async function main(): Promise<void> {
   await Promise.all([plain.ready, batch.ready]);
   const gl = engine.backend === 'webgl2' ? canvas.getContext('webgl2') : null;
   const slots = gl && gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) >= 32 ? 32 : 16;
+  if (gl) await checkSlots(engine, camera, slots);
+  if (gl) await checkRegions(engine, camera, slots);
   const sprites: Sprite2D[] = [];
   let last: Sprite2D | null = null;
   for (let i = 0; i < 17; i++) {

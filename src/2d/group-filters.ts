@@ -1,0 +1,137 @@
+import { fail } from '../core/assert.ts';
+import type { Engine2D } from './engine.ts';
+import { effectTargets } from './targets.ts';
+import { filterChanged, type GroupLayer2D } from './group-layer.ts';
+import type { Texture2D, TextureRecord } from './scene.ts';
+import type { Layer } from './target-layer.ts';
+
+export type GroupFilter2D =
+  | { blur: number }
+  | { colorMatrix: readonly number[] }
+  | { displacement: Texture2D; scale: readonly [number, number] };
+
+export interface Step {
+  kind: 'blur' | 'matrix' | 'offset';
+  data: Float32Array<ArrayBuffer>;
+  map?: TextureRecord;
+  revision?: number;
+}
+
+export function steps(filters: readonly GroupFilter2D[], textures: ReadonlyMap<Texture2D, TextureRecord>, target: TextureRecord): Step[] {
+  if (!Array.isArray(filters) || !filters.length) fail('2D filters require a nonempty list');
+  const list: Step[] = [];
+  for (const f of filters) {
+    if (!f || typeof f !== 'object') fail('2D filter requires an object');
+    const data = new Float32Array(20);
+    if ('blur' in f) {
+      if (!Number.isInteger(f.blur) || f.blur < 1 || f.blur > 64) fail('2D blur spacing must be an integer from 1 to 64');
+      data[0] = f.blur;
+      list.push({ kind: 'blur', data });
+      const vertical = new Float32Array(20);
+      vertical[1] = f.blur;
+      list.push({ kind: 'blur', data: vertical });
+    } else if ('colorMatrix' in f) {
+      const m = f.colorMatrix;
+      if (!Array.isArray(m) || m.length !== 20) fail('2D color matrix requires four rows of five numbers');
+      for (let i = 0; i < 20; i++) {
+        const col = i % 5, row = Math.floor(i / 5);
+        if (!Number.isFinite(m[i]) || !Number.isFinite(Math.fround(m[i]))) fail('2D color matrix requires finite values');
+        data[col === 4 ? 16 + row : 4 * col + row] = m[i];
+      }
+      list.push({ kind: 'matrix', data });
+    } else {
+      const map = textures.get(f.displacement);
+      if (!map || map === target || map.renderTarget || map.format !== 'rg8' || map.width !== target.width || map.height !== target.height) {
+        fail('2D displacement requires an rg8 image the size of the layer');
+      }
+      if (!Array.isArray(f.scale) || f.scale.length !== 2 || !Number.isFinite(f.scale[0]) || !Number.isFinite(f.scale[1]) ||
+          !Number.isFinite(Math.fround(f.scale[0])) || !Number.isFinite(Math.fround(f.scale[1]))) fail('2D displacement requires two finite scales');
+      data.set(f.scale);
+      list.push({ kind: 'offset', map, data, revision: map.revision });
+    }
+  }
+  return list;
+}
+
+export interface FilterPass {
+  draw(encoder?: GPUCommandEncoder): void;
+  release(): void;
+}
+
+const active = new WeakSet<TextureRecord>();
+
+/** Attach before the first group update. Keep the target size fixed and remove filters before removing the layer. */
+export async function filterGroup(engine: Engine2D, group: GroupLayer2D, filters: readonly GroupFilter2D[]) {
+  const host = effectTargets.get(engine) ?? fail('2D filters require transparent: true');
+  host.checkOpen();
+  const { textures } = host, texture = group.texture;
+  const target = textures.get(texture);
+  if (!target?.layer || active.has(target)) fail('2D filters need a free transparent layer');
+  const original = target.layer, list = steps(filters, textures, target);
+  const buffer = list.length > 1 ? host.create(target.width, target.height) : null;
+  const a = buffer ? textures.get(buffer)! : target, b = original.scratch;
+  const passes: FilterPass[] = [];
+  const offsets = list.filter(step => step.map);
+  function changed() {
+    for (let i = 0; i < offsets.length; i++) {
+      const step = offsets[i];
+      if (step.revision !== step.map!.revision) return true;
+    }
+    return false;
+  }
+  let released = false;
+  active.add(target);
+  for (const step of offsets) step.map!.users++;
+  function release() {
+    if (released) return;
+    released = true;
+    active.delete(target!);
+    if (group.group[filterChanged] === changed) group.group[filterChanged] = undefined;
+    for (const step of offsets) step.map!.users--;
+    if (!host.base.mem.released) {
+      for (const pass of passes) pass.release();
+      if (buffer) engine.destroyTexture(buffer);
+    }
+  }
+  try {
+    const base = host.base;
+    let input = original.scratch;
+    for (const step of list) {
+      const last = passes.length === list.length - 1;
+      const output = last ? target : input === a ? b : a;
+      const pass = 'gpu' in base
+        ? await (await import('./group-filters-webgpu.ts')).prepare(base, step, input, output, last)
+        : await (await import('./group-filters-gl.ts')).prepare(base, step, input, output, last);
+      passes.push(pass);
+      input = output;
+    }
+    host.checkOpen();
+    if (textures.get(texture) !== target || target.layer !== original) fail('2D filter layer changed during preparation');
+    const layer: Layer = {
+      scratch: original.scratch, useScratch: original.useScratch,
+      extraPasses: passes.length - 1,
+      resolve(_, _destination, encoder) {
+        for (let i = 0; i < passes.length; i++) passes[i].draw(encoder);
+        for (let i = 0; i < offsets.length; i++) offsets[i].revision = offsets[i].map!.revision;
+      },
+      release() { release(); original.release(); },
+    };
+    // Drop cached slot bits before installing the new reader. After removal
+    // the original layer can opt back in on its next successful resolve.
+    original.useScratch(target, false);
+    if (offsets.length) group.group[filterChanged] = changed;
+    target.layer = layer; group.invalidate();
+    return {
+      passes: passes.length,
+      remove() {
+        if (released) return;
+        if (target.layer !== layer) fail('Remove the outer layer effect first');
+        target.layer = original; group.invalidate();
+        release();
+      },
+    };
+  } catch (error) {
+    release();
+    throw error;
+  }
+}

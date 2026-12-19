@@ -387,7 +387,10 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
 
   override prepareView(): boolean {
     // The bitmap fast path can bypass the regular gather and pose refresh.
-    if (this.features) this.features.reuseSlots = false;
+    if (this.features) {
+      if (this.features.retryUpload) this.#previousCount = 0;
+      this.features.reuseSlots = false;
+    }
     this.flushObjects();
     let first: number;
     try {
@@ -412,7 +415,10 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     }
     if (first >= 0) return this.#changes(first, first + this.#t.drawn[this.#t.dirtyList[0]]);
     if (!super.prepareView()) return false;
-    return this.#changes();
+    // A cached layer must redraw after a gather even when the quad bytes match.
+    // The texture may have changed, or the last visible glyph or sprite may have left.
+    this.#changes();
+    return true;
   }
 
   /** Preserve matching prefix and suffix records in the GPU buffers. Check the
@@ -534,6 +540,8 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
   }
 
   #refreshGlyphs(slots: Uint32Array, first: number, count: number): boolean {
+    // A partial edit writes world-space positions. Rebuild a shifted stream first.
+    if (this.features?.shiftX || this.features?.shiftY) return false;
     const records = this.records, upload = this.upload;
     for (let k = 0; k < count; k++) {
       const slot = slots[k], src = slot * QUAD_FLOATS, dst = (first + k) * QUAD_FLOATS;

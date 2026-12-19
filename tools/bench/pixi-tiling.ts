@@ -14,7 +14,7 @@ import { productionPlugin } from '../production.ts';
 
 const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
-function checkImages(report: Record<string, any>, backend: string) {
+function checkImages(report: Record<string, any>, backend: string, mesh?: string) {
   const { stats: s } = report;
   assert(report.ok === true && !report.error && report.gpuErrors?.count === 0);
   assert.deepEqual(report.exceptions, []);
@@ -23,6 +23,24 @@ function checkImages(report: Record<string, any>, backend: string) {
   if (backend === 'webgpu') assert(report.adapter?.vendor && report.adapter.fallback === false);
   assert(s.renderers[0] && s.renderers.length === 2 && s.renderers[0] === s.renderers[1]);
   assert.deepEqual(s.errors, []);
+  if (mesh) {
+    assert.equal(s.kind, mesh);
+    assert.equal(s.pixi, '8.23.0');
+    assert.equal(s.backend, backend);
+    assert(s.checksDone && s.passed === 12 && !s.failed && s.checks.length === 12);
+    const checks = new Map<string, any>(s.checks.map((c: any) => [c.name, c.pass && c.measured]));
+    for (const x of [0, 1, -33, 31]) {
+      const area = checks.get('coverage ' + x);
+      assert(area.covered > 50000 && area.changed > 1000);
+    }
+    for (const name of ['pixi 0', 'pixi 1', 'pixi -33', 'pixi 31', 'zorza replay', 'pixi replay']) {
+      const diff = checks.get(name);
+      assert(diff.pixels === 0 && diff.maxDiff === 0 && diff.alphaErrors === 0, name);
+    }
+    assert.equal(checks.get('streams').bytes, (mesh === 'rope' ? 129 * 2 : 33 * 17) * 16);
+    assert.deepEqual(checks.get('validation'), { gpuErrors: 0, lateCompiles: 0 });
+    return;
+  }
   for (const [key, value] of Object.entries({ backend, pixi: '8.23.0', width: 1920, height: 1080,
     checksDone: true, passed: 21, failed: 0 })) assert.equal(s[key], value, key);
   assert.deepEqual(s.region, { x: 13, y: 19, width: 32, height: 32 });
@@ -182,10 +200,13 @@ export function summarizeTilingGpu(rows: GpuLaunch[], backend: string, controls:
 
 if (import.meta.main) {
   const { values } = parseArgs({ options: {
-    gpu: { type: 'string' }, images: { type: 'boolean', default: false }, paints: { type: 'string' },
+    fallback: { type: 'boolean' }, mesh: { type: 'string' }, gpu: { type: 'string' }, images: { type: 'boolean', default: false }, paints: { type: 'string' },
     controls: { type: 'boolean', default: false }, pixi: { type: 'string' }, out: { type: 'string' },
   } });
   assert(values.pixi && values.out, 'provide --pixi <dir holding node_modules/pixi.js> --out <empty dir>');
+  const mesh = values.mesh;
+  if (values.fallback) assert(mesh && values.images, 'use --fallback with --mesh and --images');
+  if (mesh !== undefined) assert(['rope', 'grid', 'quad'].includes(mesh));
   const { gpu, controls } = values, paints = Number(values.paints ?? '32');
   if (gpu !== undefined) assert(backends.includes(gpu) && !values.images && values.paints === undefined,
     'use --gpu webgpu|webgl2 separately from --paints and --images');
@@ -201,14 +222,14 @@ if (import.meta.main) {
   assert.equal(readdirSync(out).length, 0, 'use an empty directory for each run');
   const stage = mkdtempSync(join(tmpdir(), 'zorza-tiling-'));
   try {
-    const page = 'bench/render2d/tiling';
+    const page = mesh ? 'bench/render2d/meshes' : 'bench/render2d/tiling';
     await esbuild.build({ entryPoints: [page + '/page.ts'], outdir: stage, format: 'esm', target: 'es2022',
       splitting: true, minify: true, bundle: true, external: ['./pixi.min.mjs'], plugins: [productionPlugin([process.cwd()])] });
     copyFileSync(page + '/index.html', join(stage, 'index.html'));
     copyFileSync(join(vendor, 'dist/pixi.min.mjs'), join(stage, 'pixi.min.mjs'));
     const revision = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' });
     const diagnostic = !controls || (!gpu && paints !== 32);
-    const identity = { images: values.images, paints: gpu ? 1 : paints, diagnostic,
+    const identity = { mesh, fallback: values.fallback, images: values.images, paints: gpu ? 1 : paints, diagnostic,
       ...(gpu && { gpu, windowSha256: hash('tools/bench/pixi-window.ts') }),
       ...(controls && { controls, controlsSha256: hash('tools/bench/pixi-controls.ts'), gateSha256: hash('tools/bench/gate.ts') }),
       revision: revision.status === 0 ? revision.stdout.trim() : null,
@@ -223,11 +244,14 @@ if (import.meta.main) {
       ? tilingGpuPlan(gpu, controls) : controls ? tilingPlan() : backends.map(backend => ({ backend }));
     for (const entry of plan) {
       const { backend } = entry;
+      if (values.fallback && backend !== 'webgl2') continue;
       const file = 'engine' in entry ? [entry.launch, entry.role, backend, entry.engine].join('-')
         : 'group' in entry ? [entry.group, entry.role, backend].join('-') : backend;
       const params: URLSearchParams = new URLSearchParams({ backend });
       if ('engine' in entry) params.set('gpu', entry.engine);
       else params.set('paints', String(paints));
+      if (mesh) params.set('mesh', mesh);
+      if (values.fallback) params.set('fallback', '1');
       if (values.images) params.set('images', '1');
       if ('group' in entry) params.set('first', entry.first);
       const shot = spawnSync(process.execPath, ['tools/shot.ts', '--root', stage, '--page', 'index.html', '--mode', 'plain',
@@ -239,9 +263,11 @@ if (import.meta.main) {
         if (shot.error) throw shot.error;
         assert.equal(shot.status, 0, 'shot failed, see ' + join(out, file + '.json'));
         const report = JSON.parse(shot.stdout);
-        checkImages(report, backend);
+        checkImages(report, backend, mesh);
         const { presentation, api } = report.stats;
         checkWork({ backend, presentation, api });
+        if (values.fallback) assert.equal(presentation.passCount, 2);
+        if (mesh) assert.equal(api.zorza.bufferBytes, (mesh === 'rope' ? 258 : 561) * 16 + (backend === 'webgpu' ? 16 : 0));
         if (values.images) {
           const image = { backend, checks: report.stats.passed, presentation, api };
           rows.push(image);

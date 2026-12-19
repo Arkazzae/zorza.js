@@ -102,6 +102,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('lifecycle', 'auto', { params: 'mode=demo', timeout: 300 }),
   example('2d-target-loss', 'both', { params: 'loss=1' }, '2d-target-check'),
   example('2d-target-churn', 'both', { params: 'churn=1' }, '2d-target-check'),
+  example('2d-target-layers', 'both', { params: 'layers=1' }, '2d-target-check'),
   example('2d-hook-disabled', 'both', { params: 'disabled=1' }, '2d-hook-check'),
   example('2d-bloom-sdr', 'webgl2', { params: 'sdr=1' }, '2d-bloom-check'),
   example('2d-worlds-seams', 'both', { params: 'fixture=1' }, '2d-worlds'),

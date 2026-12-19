@@ -94,6 +94,64 @@ test('passing flags cannot hide incorrect pixels, transparency, replay errors or
   assert.throws(() => readGpuShot(shot, request));
 });
 
+test('only observed WebGL batch shifts can move without buffer uploads', () => {
+  const gl = { ...request, backend: 'webgl2' };
+  function shifted(input = gl) {
+    const r = report(input), s = r.stats;
+    const record = (phase: number, moving: boolean) => ({
+      phase, instances: 270, draws: 1, bufferBytes: 0, textureBytes: 0, pixels: 0, maxDiff: 0, rgba: true, opaque: true,
+      currentX: phase, currentY: 0, writtenX: moving ? phase : '', writtenY: moving ? 0 : '',
+      changed: moving ? 9936 : 0, writes: Number(moving), uniformBytes: moving ? 8 : 0, uniformMatches: moving,
+    });
+    const moved = s.checks.find(c => c.name === 'motion')!.measured;
+    moved.changed = s.changed = 9936;
+    s.checks.find(c => c.name === 'zorza draws')!.measured.bufferBytes = s.api.zorza.bufferBytes = 0;
+    const replay = [record(0, true), record(1, true), record(1, false)];
+    return { ...r, stats: { ...s, shiftReplay: replay } };
+  }
+  for (const scene of ['sprites16', 'sprites17']) for (const engine of ['zorza', 'pixi']) {
+    const input = { ...gl, case: scene, engine };
+    const r = shifted(input);
+    assert.deepEqual(readGpuShot(r, input).shiftReplay, r.stats.shiftReplay);
+  }
+  for (const input of [request, { ...gl, case: 'labels' }]) {
+    const r = shifted(input);
+    assert.throws(() => readGpuShot(r, input));
+    Reflect.deleteProperty(r.stats, 'shiftReplay');
+    assert.throws(() => readGpuShot(r, input));
+  }
+  for (const name of ['zorza', 'pixi'] as const) {
+    const r = report(gl);
+    r.stats.checks.find(c => c.name === name + ' draws')!.measured.bufferBytes = r.stats.api[name].bufferBytes = 0;
+    assert.throws(() => readGpuShot(r, gl));
+  }
+  const edits: ((s: ReturnType<typeof shifted>['stats']) => void)[] = [
+    s => Reflect.deleteProperty(s, 'shiftReplay'), s => s.shiftReplay.pop(), s => s.shiftReplay.reverse(),
+    s => s.changed = s.checks.find(c => c.name === 'motion')!.measured.changed = 1,
+    s => s.api.zorza.bufferBytes = s.checks.find(c => c.name === 'zorza draws')!.measured.bufferBytes = 8,
+    s => s.api.pixi.bufferBytes = s.checks.find(c => c.name === 'pixi draws')!.measured.bufferBytes = 0,
+    s => s.api.zorza.draws = s.checks.find(c => c.name === 'zorza draws')!.measured.draws = 2,
+    s => s.shiftReplay[2].changed = 9936, s => s.shiftReplay[2].uniformBytes = 8,
+    s => s.shiftReplay[2].writes++, s => s.shiftReplay[2].currentX = 0,
+  ];
+  for (const i of [0, 1]) {
+    for (const field of Object.keys(shifted().stats.shiftReplay[i])) {
+      edits.push(s => Reflect.deleteProperty(s.shiftReplay[i], field));
+    }
+    for (const change of [{ bufferBytes: 8 }, { textureBytes: 4 }, { draws: 2 }, { instances: 269 },
+      { currentX: 1 - i }, { currentY: 1 }, { writes: 0 }, { writes: 2 }, { writtenX: 1 - i },
+      { writtenY: 1 }, { uniformBytes: 0 }, { uniformBytes: 16 }, { uniformMatches: false },
+      { changed: 0 }, { changed: 9935 }, { rgba: false }, { opaque: false }, { pixels: 1 }, { maxDiff: 1 }]) {
+      edits.push(s => Object.assign(s.shiftReplay[i], change));
+    }
+  }
+  for (const edit of edits) {
+    const r = shifted();
+    edit(r.stats);
+    assert.throws(() => readGpuShot(r, gl), String(edit));
+  }
+});
+
 test('ordinary GPU launches still alternate all twelve shots without roles', () => {
   const cases = ['webgpu', 'webgl2'].flatMap(backend => ['sprites16', 'sprites17', 'labels'].flatMap(scene =>
     ['zorza', 'pixi'].map(engine => ({ request: { backend, case: scene, engine } }))));

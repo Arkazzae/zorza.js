@@ -5,32 +5,24 @@
 // fetch either (docs/guides/restrictive-embeds.md). Other addresses, `blob:` ones included, go through fetch.
 //
 // The browser decodes to an ImageBitmap with straight alpha and no colour conversion, and the renderer copies it into
-// an sRGB RGBA8 texture as it is (Renderer2D.copyImage): the bytes the file holds are the bytes a sprite samples.
+// an sRGB RGBA8 texture as it is: the bytes the file holds are the bytes a sprite samples.
 import { EngineError, fail } from '../core/assert.ts';
 import { linearFilter } from './texture-formats.ts';
-import type { ImageCopies2D, Renderer2D } from './renderer.ts';
+import type { Renderer2D } from './renderer.ts';
+import type { GpuTextureRecord } from './webgpu.ts';
+import type { GlTextureRecord } from './webgl2.ts';
 import type { Texture2D, TextureRecord } from './scene.ts';
 
-const copies: ImageCopies2D = {
-  webgpu(queue, texture, extent, bitmap) {
-    queue.copyExternalImageToTexture({ source: bitmap }, { texture, premultipliedAlpha: false }, extent);
-  },
-  webgl2(gl, texture, bitmap) {
+function copyImage(base: Renderer2D['base'], record: TextureRecord, bitmap: ImageBitmap): void {
+  if ('gpu' in base) {
+    const { texture, extent } = record as GpuTextureRecord;
+    base.gpu.device.queue.copyExternalImageToTexture({ source: bitmap }, { texture, premultipliedAlpha: false }, extent);
+  } else {
+    const gl = base.record.gl;
     // The renderer leaves UNPACK_ROW_LENGTH at zero and the bitmap's bytes and alpha unchanged.
-    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.bindTexture(gl.TEXTURE_2D, (record as GlTextureRecord).texture.handle);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-  },
-};
-
-/** What loadTexture needs of its engine. */
-export interface TextureLoader2D<R extends TextureRecord> {
-  readonly renderer: Pick<Renderer2D<R>, 'maxTextureSize' | 'makeTexture' | 'copyImage' | 'releaseTexture'>;
-  /** The engine's textures; the new one joins them. */
-  readonly textures: Map<Texture2D, R>;
-  /** Throws when the engine was destroyed or lost its device. */
-  checkOpen(): void;
-  /** Adds uploaded bytes to the engine's stats.textureUploadBytes. */
-  uploaded(bytes: number): void;
+  }
 }
 
 /** The longest part of an address an error repeats; a `data:` address can hold the whole file. */
@@ -85,9 +77,11 @@ async function fetched(address: string, shown: string): Promise<Blob> {
 }
 
 export async function loadTexture<R extends TextureRecord>(
-  source: string | URL | Blob, options: { readonly filter?: 'nearest' | 'linear' } | undefined, engine: TextureLoader2D<R>,
+  source: string | URL | Blob, options: { readonly filter?: 'nearest' | 'linear' } | undefined,
+  renderer: Pick<Renderer2D<R>, 'maxTextureSize' | 'makeTexture' | 'base' | 'releaseTexture'>,
+  textures: Map<Texture2D, R>, checkOpen: () => void, uploaded: (bytes: number) => void,
 ): Promise<Texture2D> {
-  engine.checkOpen();
+  checkOpen();
   const address = typeof source === 'string' ? source : source instanceof URL ? source.href
     : source instanceof Blob ? null : fail('2D loadTexture: expected an address (a string or a URL) or a Blob');
   const shown = address === null ? `a Blob of ${(source as Blob).size} bytes`
@@ -97,7 +91,7 @@ export async function loadTexture<R extends TextureRecord>(
   if (typeof createImageBitmap !== 'function') fail('2D loadTexture: needs createImageBitmap, which this environment lacks');
   const blob = address === null ? source as Blob
     : /^data:/i.test(address) ? dataBytes(address, shown) : await fetched(address, shown);
-  engine.checkOpen();
+  checkOpen();
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
@@ -105,20 +99,20 @@ export async function loadTexture<R extends TextureRecord>(
     fail(`2D loadTexture: ${shown} is not an image this browser can decode`);
   }
   try {
-    engine.checkOpen();
-    const { width, height } = bitmap, limit = engine.renderer.maxTextureSize;
+    checkOpen();
+    const { width, height } = bitmap, limit = renderer.maxTextureSize;
     if (width > limit || height > limit) fail(`2D loadTexture: ${shown} is ${width}×${height}, over the GPU limit of ${limit} texels a side`);
-    const record = engine.renderer.makeTexture(width, height, false, 'rgba8', true);
+    const record = renderer.makeTexture(width, height, false, 'rgba8', true);
     try {
-      engine.renderer.copyImage(record, bitmap, copies);
+      copyImage(renderer.base, record, bitmap);
     } catch (error) {
-      engine.renderer.releaseTexture(record);
+      renderer.releaseTexture(record);
       throw error;
     }
     record.linear = linear;
-    engine.uploaded(width * height * 4);
+    uploaded(width * height * 4);
     const texture: Texture2D = Object.freeze({ width, height, format: 'rgba8' as const });
-    engine.textures.set(texture, record);
+    textures.set(texture, record);
     return texture;
   } finally {
     bitmap.close();
