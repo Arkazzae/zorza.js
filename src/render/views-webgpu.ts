@@ -198,6 +198,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
   for (let i = 0; i < views.slots.length; i++) views.slots[i].r.post.taa?.snapshot(scene);
   const stats = r.stats;
   let draws = 0, triangles = 0, staticDraws = 0, dynamicDraws = 0, firstCanvas = true;
+  let visible = 0, moved = 0, culled = 0, uploads = 0, dynamicTriangles = 0, staticTriangles = 0;
   for (let i = 0; i < views.slots.length; i++) {
     const slot = views.slots[i], spec = views.specs[i], rect = views.plan.rects[i], d = slot.dest;
     d.width = rect.width; d.height = rect.height; d.x = rect.x; d.y = rect.y;
@@ -225,10 +226,15 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     slot.history.lastFrame = t.frame;
     slot.history.frames++;
     draws += stats.drawCalls; triangles += stats.triangles; staticDraws += stats.staticDraws; dynamicDraws += stats.dynamicDraws;
+    visible += stats.dynamicVisible; moved += stats.dynamicMoved; culled += stats.culled;
+    uploads += stats.uploadBytes; dynamicTriangles += stats.dynamicTriangles; staticTriangles += stats.staticTriangles;
   }
   // The frame's counts are every view's; the sizes and per-pass times are the last view's. Memory is the engine's (a
   // view's renderer reports its own scope).
   stats.drawCalls = draws; stats.triangles = triangles; stats.staticDraws = staticDraws; stats.dynamicDraws = dynamicDraws;
+  stats.dynamicVisible = visible; stats.dynamicMoved = moved; stats.culled = culled;
+  stats.instances = stats.staticInstances + visible;
+  stats.uploadBytes = uploads; stats.dynamicTriangles = dynamicTriangles; stats.staticTriangles = staticTriangles;
   stats.textureBytes = r.mem.textureBytes; stats.targetBytes = r.mem.targetBytes; stats.bufferBytes = r.mem.bufferBytes;
 }
 

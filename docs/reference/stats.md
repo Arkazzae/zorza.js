@@ -60,6 +60,8 @@ Both records share the `CpuSplit` layout (in ms); `cpuMsP50`, `cpuMsP95`, and `c
 
 ## Draws, geometry, and memory
 
+With `frameViews`, draw calls, submitted triangles, uploads, visible dynamic items and culled items add up across views. A dynamic item visible to two cameras counts twice. Its transform counts once if the first view uploads it and the second reuses it. Scene capacity and memory stay shared.
+
 | Field | Unit | Meaning |
 | --- | --- | --- |
 | `drawCalls`, `staticDraws`, `staticDrawsTotal`, `dynamicDraws` | count | Issued draws (frame total, visible static, all static, dynamic) |

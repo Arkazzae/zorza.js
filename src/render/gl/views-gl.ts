@@ -232,6 +232,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
       for (let i = 0; i < views.slots.length; i++) views.slots[i].dest.taa?.snapshot(scene);
       const stats = host.stats;
       let draws = 0, triangles = 0, dynamicDraws = 0, firstCanvas = true;
+      let visible = 0, moved = 0, culled = 0, uploads = 0, dynamicTriangles = 0;
       for (let i = 0; i < views.slots.length; i++) {
         const slot = views.slots[i], spec = views.specs[i], rect = views.plan.rects[i], d = slot.dest;
         d.width = rect.width; d.height = rect.height; d.x = rect.x; d.y = rect.y;
@@ -268,9 +269,14 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
         slot.history.lastFrame = t.frame;
         slot.history.frames++;
         draws += stats.drawCalls; triangles += stats.triangles; dynamicDraws += stats.dynamicDraws;
+        visible += stats.dynamicVisible; moved += stats.dynamicMoved; culled += stats.culled;
+        uploads += stats.uploadBytes; dynamicTriangles += stats.dynamicTriangles;
       }
       // The frame's counts are every view's; the sizes are the last view's, memory the engine's (its scope holds the views').
       stats.drawCalls = draws; stats.triangles = triangles; stats.dynamicDraws = dynamicDraws;
+      stats.dynamicVisible = visible; stats.dynamicMoved = moved; stats.culled = culled;
+      stats.instances = stats.staticInstances + visible;
+      stats.uploadBytes = uploads; stats.dynamicTriangles = dynamicTriangles;
       stats.textureBytes = host.mem.textureBytes; stats.targetBytes = host.mem.targetBytes; stats.bufferBytes = host.mem.bufferBytes;
     },
 
