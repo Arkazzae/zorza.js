@@ -50,6 +50,25 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       draw('ACA', fake ? 4 : QUAD_BYTES, 1);
       draw('AAA', QUAD_BYTES + 4, 0);
       draw('AAA', 0, 0);
+      if (queue) {
+        const write = queue.writeBuffer;
+        const quads = (scene as unknown as DrawScene).buffer;
+        for (const failAt of [features.itemBuffer, quads, 'camera']) {
+          for (const next of ['ACA', 'ADA']) {
+            queue.writeBuffer = ((buffer: GPUBuffer, offset: number, data: ArrayBuffer, source = 0, size?: number) => {
+              if (failAt === 'camera' || buffer === failAt) throw new Error('injected WebGPU write failure');
+              write(buffer, offset, data, source, size);
+            }) as GPUQueue['writeBuffer'];
+            try { assert.throws(() => draw('ADA', QUAD_BYTES + 4, 1), /injected WebGPU/); }
+            finally { queue.writeBuffer = write; }
+            // Both C and D use page 1. Neither a same-page edit nor an unchanged
+            // label can reuse the slots after a partial upload.
+            draw(next, 3 * (QUAD_BYTES + 4), 1);
+            draw(next, 0, 1);
+            draw('AAA', QUAD_BYTES + 4, 0);
+          }
+        }
+      }
     } finally { engine.destroy(); gpu?.restore(); }
   });
 }
