@@ -260,3 +260,15 @@ test('music rejects ambiguous sound and intro parts, or a loop without an intro'
     assert.equal(r.music.setStemVolume(1, 0.5), false);
   }
 });
+
+test('the active deck keeps its actual stem layout when the track is redefined', () => {
+  const r = rig();
+  r.buf('a', 2); r.buf('b', 3);
+  const mu = r.music;
+  mu.define('a', { stems: ['a'] });
+  assert.ok(mu.play('a'));
+  mu.define('a', { intro: 'a', loop: 'b', stems: ['a', 'b'] });
+  assert.equal(mu.setStemVolume(0, 0.5), true);
+  assert.equal(mu.setStemVolume(1, 0.5), false);
+  assert.equal(mu.setStemVolume(0.5, 0.5), false);
+});

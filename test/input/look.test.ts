@@ -322,3 +322,20 @@ for (const mode of ['disabled', 'blocked']) test('drag ownership ends when look 
   r.frame();
   assert.equal(pointers.owner[slot], 0, 'next press is free for picking');
 });
+
+test('blocking look discards pending press motion without releasing another owner', () => {
+  const { r, look } = setup('grant', { pointerLock: false });
+  r.frame();
+  r.ptr('pointerdown', 1, 10, 20);
+  r.ptr('pointermove', 1, 30, 20, { buttons: 1 });
+  r.frame();
+  const pointers = r.input.pointers, slot = pointers.mouse;
+  pointers.owner[slot] = 77;
+  look.enabled = false;
+  r.frame();
+  assert.equal(pointers.owner[slot], 77);
+  pointers.owner[slot] = 0;
+  look.enabled = true;
+  r.frame();
+  assert.equal(look.yawDelta, 0);
+});

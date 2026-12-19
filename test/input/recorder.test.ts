@@ -179,3 +179,21 @@ test('mid-run replay derives the first delta from the prelude on fresh, live and
     }
   }
 });
+
+test('replay distinguishes a first frame at zero from the absence of a previous frame', () => {
+  for (const started of [false, true]) {
+    const input = headless(), rec = createRecorder();
+    if (started) input.beginFrame(0);
+    input.record(rec);
+    input.beginFrame(20);
+    const dt = input.dt;
+    assert.equal(dt, started ? 0.02 : 0);
+    input.stopRecording();
+    input.beginFrame(1000);
+    input.replay(recordingBytes(rec).slice(), { loop: true });
+    for (let i = 0; i < 2; i++) {
+      input.beginFrame(0);
+      assert.equal(input.dt, dt);
+    }
+  }
+});
