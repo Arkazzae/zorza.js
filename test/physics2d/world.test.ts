@@ -66,6 +66,22 @@ test('fixed steps integrate gravity and torque, with bounded host catch-up', () 
   assert.equal(world.stepCount, 4);
 });
 
+test('a fixed step wraps turns exactly as setting the rotation does, including both half turns', () => {
+  const world = new World2D({ ...config, timestep: 1 });
+  const spin = world.createBody({ type: 'kinematic' });
+  const reference = world.createBody({ type: 'static' });
+  for (const sign of [-1, 1]) {
+    for (const turn of [0.125, Math.PI - 2 ** -51, Math.PI, Math.PI + 2 ** -51, 2 * Math.PI, 19.25 * Math.PI]) {
+      spin.rotation = 0;
+      spin.angularVelocity = sign * turn;
+      reference.rotation = sign * turn;
+      world.stepFixed();
+      assert.equal(spin.rotation, reference.rotation);
+      if (turn === Math.PI) assert.equal(spin.rotation, Math.PI);
+    }
+  }
+});
+
 test('off-center compound mass uses the parallel-axis theorem and preserves the authored pose', () => {
   const world = new World2D({ ...config, gravity: [0, 0] });
   const b = world.createBody({ x: 4, y: 5, rotation: Math.PI / 2 });

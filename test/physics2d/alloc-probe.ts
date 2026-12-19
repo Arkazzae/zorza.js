@@ -31,9 +31,9 @@ import { checkExactHeap } from '../allocations/exact-heap.ts';
 {
   const count = 2_000;
   const { world, bodies } = pile(count);
-  const poses = new Float64Array(count * 3);
+  const poses = new Float64Array(count * 3).fill(NaN);
   await checkExactHeap('2,000 body poses', frames => { for (let n = 0; n < frames; n++) world.writePoses(bodies, poses); }, 500, 'empty');
-  assert.ok(Number.isFinite(poses[poses.length - 1]));
+  assert.ok(poses.every(Number.isFinite));
   // Handle lists and outputs of other kinds through writePoses first, as a game's own arrays are: plain arrays, a
   // Float32Array, an Int32Array, and a count short of the list. The steps above already met other shapes (the box
   // stacks after the circles); writePoses had met only these two arrays.
@@ -44,9 +44,9 @@ import { checkExactHeap } from '../allocations/exact-heap.ts';
     world.writePoses(signed, outs[1]);
     world.writePoses(bodies, outs[2], 100 + (n & 63));
   }
-  const fresh = Uint32Array.from(bodies), freshPoses = new Float64Array(count * 3);
+  const fresh = Uint32Array.from(bodies), freshPoses = new Float64Array(count * 3).fill(NaN);
   await checkExactHeap('2,000 body poses, after handle lists and outputs of other shapes', frames => {
     for (let n = 0; n < frames; n++) world.writePoses(fresh, freshPoses);
   }, 500, 'empty');
-  assert.ok(Number.isFinite(freshPoses[freshPoses.length - 1]));
+  assert.deepEqual(freshPoses, poses);
 }
