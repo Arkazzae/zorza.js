@@ -63,6 +63,17 @@ The CPU repeat used the original clock and 32 updates per sample. The 72 launche
 
 With 17 textures on WebGL 2, the median ratio stayed at 1.167. The measured margin fell from 20% to 10%, which explains the change in verdict. With 16 textures, both the number of faster pairs and the median ratio still fell short.
 
+The GPU repeat on the same revision used 90 browser launches per scene. All six comparisons won nine of nine pairs with a 5% margin. Times are medians in microseconds.
+
+| Scene | Backend | Zorza | PixiJS | Median ratio |
+| --- | --- | ---: | ---: | ---: |
+| 16 textures | WebGPU | 9.12 | 9.96 | 1.094 |
+| 16 textures | WebGL 2 | 9.52 | 11.04 | 1.158 |
+| 17 textures | WebGPU | 8.92 | 9.78 | 1.096 |
+| 17 textures | WebGL 2 | 9.48 | 11.12 | 1.171 |
+| One digit | WebGPU | 9.28 | 10.26 | 1.106 |
+| One digit | WebGL 2 | 10.60 | 11.64 | 1.102 |
+
 These tests cover three small scenes. [Section 20](plan-0.8.0.md#20-2d-rendering-against-pixijs) also calls for measurements of first use, frame intervals, larger scenes, groups, targets and effects. A faster GPU pass alone does not establish a higher frame rate.
 
 ## Per-frame allocations
@@ -81,6 +92,22 @@ The [heap profiler](../../test/allocations/exact-heap.ts) counts allocated bytes
 In the [disjoint edit check](../../test/scene/instance.test.ts), changing two transforms at each end of a block of 1,024 formerly sent 32,768 bytes of transforms. At `b8e47895` the two writes totalled 128 bytes. Nearby edits can still share a write.
 
 The [two-camera test](../../test/render/views.test.ts) swaps the order of the view masks. On both renderers, two edits add 64 bytes to the first camera's uploads. The frame reports both edits once and counts visibility for both views. The next unchanged frame reports zero moved instances.
+
+## Ragdoll accuracy
+
+The [six-seed diagnostic](../../bench/physics/README.md#six-seed-ragdoll-diagnostic) ran on `1ec1d2e3`. Each seed ran 900 steps with 440 dynamic bodies. No part passed completely through the floor at any step. The peak anchor gap matched the [0.8.0 result](status-0.8.0.md#joint-limits-and-step-time).
+
+The optional `--check` compares the results with the historical targets from `1af31a27`. Four of those targets remain open. The table shows medians across the six seeds.
+
+| Metric | Measured | Target at most | Result |
+| --- | ---: | ---: | --- |
+| Peak anchor gap (mm) | 6.06138 | 2.275 | Open |
+| Deepest final overlap (mm) | 0.101916 | 0.0499 | Open |
+| Deepest overlap sampled every tenth step from 610 to 900 (mm) | 0.267165 | 0.1054 | Open |
+| Final swing excess (rad) | 0.00017682 | 0.000177 | Pass |
+| Final twist excess (rad) | 0.00017159 | 0.000171 | Open |
+
+The floor check uses the worst seed. The regular physics suite keeps its separate criteria for `chain20` and `ragdolls`. This diagnostic does not change the solver.
 
 ## Further checks
 
