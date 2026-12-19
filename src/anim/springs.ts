@@ -72,6 +72,8 @@ export interface SpringChain {
   /** Seconds to advance on the next step (the world sets it every update). */
   dt: number;
   // Simulation state (world space).
+  /** @internal Previous instance origin and signed scale for resizing the Verlet history. */
+  readonly previousInstance: Float32Array;
   readonly pos: Float64Array;
   readonly prev: Float64Array;
   /** Animated anchor and directions at the end of the previous update, and now. */
@@ -142,6 +144,7 @@ export function createSpringChain(skel: Skeleton, desc: SpringChainDesc): Spring
     stiffness: desc.stiffness ?? 80, damping: desc.damping ?? 5, gravity: Float64Array.from([g[0], g[1], g[2]]),
     radius: desc.radius ?? 0.02, substep: desc.substep ?? 1 / 120, maxSubsteps: desc.maxSubsteps ?? 8,
     weight: desc.weight ?? 1, enabled: true, dt: 1 / 60,
+    previousInstance: new Float32Array(4),
     pos: new Float64Array(3 * n), prev: new Float64Array(3 * n),
     anchor0: new Float64Array(3), anchor1: new Float64Array(3), dir0: new Float64Array(3 * n), dir1: new Float64Array(3 * n),
     colliderWorld: new Float64Array(6 * cols.length),
@@ -215,6 +218,23 @@ export function stepSpringChain(sc: SpringChain, model: Float64Array, world: Flo
   const dt = sc.dt, scale = Math.abs(world[3]);
   captureAnimated(sc, model, world);
   const n = sc.count, p = sc.pos, q = sc.prev;
+  const last = sc.previousInstance;
+  if (sc.initialized && last[3] !== world[3]) {
+    // Scale both samples about the old instance origin. Translation and
+    // rotation still move the anchor relative to the simulated particles.
+    if (last[3] * world[3] > 0) {
+      const ratio = world[3] / last[3];
+      for (let axis = 0; axis < 3; axis++) {
+        const origin = last[axis];
+        sc.anchor0[axis] = origin + (sc.anchor0[axis] - origin) * ratio;
+        for (let i = axis; i < p.length; i += 3) {
+          p[i] = origin + (p[i] - origin) * ratio;
+          q[i] = origin + (q[i] - origin) * ratio;
+        }
+      }
+    } else sc.initialized = false; // Collapsed or reflected through zero.
+  }
+  for (let i = 0; i < 4; i++) last[i] = world[i];
   if (!sc.initialized) {
     // Particles on the animated pose, at rest.
     let hx = sc.anchor1[0], hy = sc.anchor1[1], hz = sc.anchor1[2];

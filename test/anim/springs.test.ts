@@ -160,3 +160,15 @@ test('resizing a resting chain keeps both particle histories aligned before and 
     }
   }
 });
+
+test('resizing preserves spring motion around the previous instance origin', () => {
+  const { world, inst, sc } = rig(chainSkeleton('side'));
+  world.setWorldTransform(inst, 2, 1, 0, 0, 0, 0, 1, 1);
+  for (let frame = 0; frame < 5; frame++) world.update(1 / 60);
+  const y = sc.pos[1], prev = sc.prev[1];
+  assert.ok(y !== prev);
+  world.setWorldTransform(inst, 2, 1.5, 0, 0, 0, 0, 1, 3);
+  world.update(1 / 240);
+  assert.ok(Math.abs(sc.pos[1] - (1 + 3 * (y - 1))) < 1e-8);
+  assert.ok(Math.abs(sc.prev[1] - (1 + 3 * (prev - 1))) < 1e-8);
+});
