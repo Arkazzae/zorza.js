@@ -17,7 +17,7 @@ import {
 import { checkRenamed } from './sprite-objects.ts';
 // } development only
 
-import { QUAD_FLOATS } from './quad-layout.ts';
+import { QUAD_BYTES, QUAD_FLOATS } from './quad-layout.ts';
 export { QUAD_FLOATS, QUAD_BYTES } from './quad-layout.ts';
 
 export type { Pixels2D } from './texture-formats.ts';

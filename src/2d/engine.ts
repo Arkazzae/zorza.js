@@ -1,4 +1,3 @@
-import { prepareProjection } from './scene.ts';
 import { fail } from '../core/assert.ts';
 import { MAX_HANDLE_SLOTS } from '../core/handle.ts';
 import { loadGpu, openBackend, type Backend, type BackendFailure, type BackendPreference } from '../gpu/backend.ts';
@@ -15,7 +14,7 @@ import type { Renderer2D } from './renderer.ts';
 import type { BloomMode2D, BloomOptions2D } from './bloom-options.ts';
 import { blendCode, type ShapeBatch } from './shapes.ts';
 import { colorMapSamples } from './color-map.ts';
-import { DrawScene, QUAD_BYTES, type EngineLink2D, validColor, validRegion, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
+import { DrawScene, prepareProjection, QUAD_BYTES, type EngineLink2D, validColor, validRegion, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
   type Region2D, type TextureOptions2D, type TextureRecord } from './scene.ts';
 import type { TextEngine2D, TextSceneOptions2D } from './text-types.ts';
 
