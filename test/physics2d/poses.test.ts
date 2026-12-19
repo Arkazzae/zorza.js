@@ -2,22 +2,7 @@
 // caller storage and without allocating; a stale handle or a short buffer is refused.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { World2D, boxShape2D, circleShape2D } from '../../src/physics2d/index.ts';
-import { checkFrameAllocations } from '../support/frame-allocations.ts';
-
-function pile(count: number): { world: World2D; bodies: Uint32Array } {
-  const world = new World2D({ maxBodies: count + 1, maxColliders: count + 1, maxContacts: count * 6, sleepDelay: 0 });
-  world.createBody({ type: 'static', y: -0.5, shape: boxShape2D(200, 1) });
-  const bodies = new Uint32Array(count);
-  for (let i = 0; i < count; i++) {
-    // Off-centre colliders give each body a centre of mass away from its origin, so the pose is not the stored centre.
-    const body = world.createBody({ x: (i % 40) * 1.1 - 22, y: 0.6 + Math.floor(i / 40) * 1.05, rotation: i * 0.37 });
-    body.addCollider({ shape: i % 3 ? boxShape2D(0.8, 0.5) : circleShape2D(0.4), x: 0.13 * (i % 5), y: -0.07 * (i % 4) });
-    bodies[i] = body.id;
-  }
-  for (let i = 0; i < 30; i++) world.stepFixed();
-  return { world, bodies };
-}
+import { pile } from './pose-pile.ts';
 
 test('writePoses writes each body as writePose does, bit for bit, in the order given', () => {
   const { world, bodies } = pile(200);
@@ -52,13 +37,4 @@ test('writePoses refuses stale handles, a count past the bodies and a short outp
   world.body(bodies[2])!.remove();
   assert.throws(() => world.writePoses(bodies, out), /stale or invalid handle/);
   world.writePoses(bodies, out, 2);
-});
-
-test('writePoses over 2,000 bodies allocates nothing', () => {
-  const { world, bodies } = pile(2000);
-  const poses = new Float64Array(bodies.length * 3);
-  checkFrameAllocations('2,000 body poses', frames => {
-    for (let n = 0; n < frames; n++) world.writePoses(bodies, poses);
-  }, 1, { frames: 500 });
-  assert.ok(Number.isFinite(poses[poses.length - 1]));
 });
