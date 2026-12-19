@@ -1,0 +1,69 @@
+# Zorza.js 0.8.1 implementation and checks
+
+This page records development measurements. The [draft release notes](release-notes-0.8.1.md) describe the public changes. The [previous results](status-0.8.0.md) belong to earlier revisions.
+
+## Sprite batches and bitmap labels
+
+The [small scenes](../../bench/render2d/pixi-compare/README.md) move 270 sprites across 16 or 17 textures, or change one digit among 800 glyphs. Each comparison uses a production build of Zorza and PixiJS 8.23.0. The comparison checks the rendered pixels of both positions and repeats them in the same browser.
+
+The [paired controls](../../tools/bench/pixi-controls.ts) measure Zorza against itself and check the noise margin in a second series. A win needs at least eight of nine pairs and a median ratio at least one plus the validated margin. The minimum margin is 5%. Each ratio divides PixiJS time by Zorza time within one pair.
+
+### GPU times
+
+Each [GPU run](../../tools/bench/pixi-gpu.ts) opened Chrome 159.0.8154.112 90 times on the Linux host with a Radeon AI PRO R9700. The table gives median times in microseconds. WebGPU measures busy time in the pass. WebGL 2 measures elapsed GPU time. Compare engines within the same row.
+
+| Scene | Backend | Zorza | PixiJS | Median ratio | Pairs won | Revision |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| 16 textures | WebGPU | 9.00 | 10.00 | 1.113 | 9/9 | `6a2c0bcf` |
+| 16 textures | WebGL 2 | 9.64 | 11.04 | 1.145 | 9/9 | `6a2c0bcf` |
+| 17 textures | WebGPU | 8.90 | 9.66 | 1.093 | 9/9 | `30e36f3c` |
+| 17 textures | WebGL 2 | 9.40 | 11.12 | 1.183 | 9/9 | `30e36f3c` |
+| One digit | WebGPU | 9.34 | 10.32 | 1.100 | 9/9 | `0fff8166` |
+| One digit | WebGL 2 | 10.66 | 11.66 | 1.098 | 9/9 | `0fff8166` |
+
+All six comparisons passed with a 5% margin. The three revisions used the same 2D renderer. The runs preceded the WebGPU retry fix in `6952e0f4`.
+
+At `2c870c0d`, before the glyph optimisation, 16 textures also won all nine pairs on each backend. Zorza and PixiJS took 9.10 and 10.04 µs on WebGPU and 9.54 and 10.88 µs on WebGL 2.
+
+With 17 textures, both engines made 17 draws on WebGPU and one on WebGL 2. For WebGL 2, the moving batch updated a two-component uniform with eight bytes. The buffer counter stays at zero. The [movement checks](../../tools/bench/pixi-gpu.ts) require 9,936 pixels to change and reject a stationary replay.
+
+The digit edit wrote 16 bytes of buffer data on WebGL 2 and 72 on WebGPU. The corresponding PixiJS writes were 86,400 and 86,528 bytes. Both engines made one draw. The comparison checked the same 19 changed pixels.
+
+### CPU times
+
+The [submission benchmark](../../tools/bench/pixi-pairs.ts) at `6a2c0bcf` covered 32 updates per sample over 72 launches. The ratios use the time for updates and draw submission. The last two columns report the margin and decision from this run.
+
+| Scene | Backend | Median ratio | Pairs won | Margin | Result |
+| --- | --- | ---: | ---: | ---: | --- |
+| 16 textures | WebGPU | 1.125 | 9/9 | 12.5% | Win |
+| 16 textures | WebGL 2 | 1.200 | 7/9 | 20% | Tie |
+| 17 textures | WebGPU | 1.278 | 9/9 | 12.5% | Win |
+| 17 textures | WebGL 2 | 1.167 | 9/9 | 20% | Tie |
+| One digit | WebGPU | 13.000 | 9/9 | 25% | Win |
+| One digit | WebGL 2 | 20.667 | 9/9 | 100% | Win |
+
+On WebGL 2 the 16-texture scene fell one pair short. With 17 textures Zorza took less time in all nine pairs, but the median ratio fell below 1.20.
+
+The separate [isolated clock diagnostic](../../bench/render2d/pixi-compare/README.md#isolated-clock-diagnostic) repeated all 72 launches on `6a2c0bcf`. On WebGL 2 the 16-texture case remained a tie at 1.110 with a 19.7% margin. The 17-texture case won at 1.168 with an 8.7% margin. The other four cases still won. The table keeps the original decisions.
+
+These tests cover three small scenes. [Section 20](plan-0.8.0.md#20-2d-rendering-against-pixijs) also calls for measurements of first use, frame intervals, larger scenes, groups, targets and effects. A faster GPU pass alone does not establish a higher frame rate.
+
+## Per-frame allocations
+
+The [heap profiler](../../test/allocations/exact-heap.ts) counts allocated bytes in 1,000 frames after warm-up. It measures each loop with default, limited and disabled inlining. A separate positive control must detect objects that escape the loop. These results apply to the measured paths on Node 26.13.0.
+
+| Workload | What changed | Result |
+| --- | --- | --- |
+| [Scale](../../test/scene/stretch-alloc-probe.ts) | Fractional scale writes use scratch storage. | At `698fbee1`, all nine samples recorded zero bytes. Without inlining, the public setter previously allocated 2,148,480 bytes in 1,000 frames. |
+| [Ambient light](../../test/render/ambient-alloc-probe.ts) | The numeric update tells its caller when to report an invalid light. | At `2f39822b`, changing a light after other scenes supplied invalid records fell from 688,000 to zero sampled bytes. |
+| [2D physics](../../test/physics2d/alloc-probe.ts) | The contact solver writes points in place and the rotation step reuses its numeric storage. | At `9bb3e2c7`, all 12 samples recorded zero bytes. The six scenes kept identical state across 5,400 steps. |
+
+## Scene edits and cameras
+
+In the [disjoint edit check](../../test/scene/instance.test.ts), changing two transforms at each end of a block of 1,024 formerly sent 32,768 bytes of transforms. At `b8e47895` the two writes totalled 128 bytes. Nearby edits can still share a write.
+
+The [two-camera test](../../test/render/views.test.ts) swaps the order of the view masks. On both renderers, two edits add 64 bytes to the first camera's uploads. The frame reports both edits once and counts visibility for both views. The next unchanged frame reports zero moved instances.
+
+## Further checks
+
+The [known limits of 0.8.0](release-notes-0.8.0.md#known-limits) still need individual checks. In particular, reusing rotation storage leaves the behaviour of dense piles unchanged. The [Cluster LOD and GI measurements](cluster-gi-0.8.0.md) describe which parts of streaming and lighting have been measured.

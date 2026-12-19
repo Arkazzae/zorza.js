@@ -107,6 +107,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Benchmarks and quality](development/benchmarks-and-quality.md) | What to run after a change, plus links into [`bench/`](../bench/README.md) |
 | [0.7.2 implementation and checks](development/status-0.7.2.md) | What each 0.7.2 area offers, its evidence, limits, and release qualification |
 | [0.8.0 implementation and checks](development/status-0.8.0.md) | Source, installed package, GPU checks and visual comparisons with 0.7.2 |
+| [0.8.1 development checks](development/status-0.8.1.md) | PixiJS comparisons, frame allocations, sparse edits and camera counters |
 | [0.8.0 3D checks](development/cluster-gi-0.8.0.md) | Cluster LOD, streaming, diffuse GI, lighting and interior rendering measurements on both backends |
 | [0.8.0 plan](development/plan-0.8.0.md) | Follow-ups and quality gates planned for 0.8.0 |
 | [0.9.0 plan](development/plan-0.9.0.md) | Delivery order for profiling, temporal upscaling, path tracing, GPU lightmaps and probes, and visibility |
