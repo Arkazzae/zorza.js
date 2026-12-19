@@ -159,7 +159,10 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   });
 }
 
-test('attachments and anchors with per-axis scale: no allocation per frame in the moved loops', async () => {
+test('per-axis scale writes, attachment updates and anchor projection allocate nothing per frame', async () => {
   const outputs = await checkAllocationProbe(new URL('./stretch-alloc-probe.ts', import.meta.url));
-  for (const output of outputs) assert.match(output, /"name":"resolveAttachments and projectAnchors with per-axis scale","sampledBytes":0,/);
+  for (const output of outputs) {
+    assert.match(output, /"name":"resolveAttachments and projectAnchors with per-axis scale","sampledBytes":0,/);
+    assert.match(output, /"name":"setDynamicScale with tagged fractions","sampledBytes":0,/);
+  }
 });
