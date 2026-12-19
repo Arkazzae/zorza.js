@@ -62,7 +62,6 @@ export class PickIndex2D {
   // [corner x, corner y, width axis x, y, height axis x, y], then the query: point x, y or rectangle min, max.
   readonly #quad = new Float64Array(6);
   readonly #query = new Float64Array(4);
-  readonly #bounds = new Float64Array(4);
   readonly #cost = new Float64Array(6);
   #masks: WeakMap<TextureRecord, HitMask> | null = null;
   #root = -1;
@@ -88,9 +87,16 @@ export class PickIndex2D {
   moved(slot: number): void {
     const source = this.#source;
     if (this.#off[slot] || source.textures[slot] === source.white) return;
-    this.#tightBounds(slot);
-    const b = this.#bounds, node = this.#leaf[slot];
-    const minX = b[0], minY = b[1], maxX = b[2], maxY = b[3];
+    // Keep the tight bounds local. Most moves fit in the existing leaf without any writes.
+    const q = source.quads, i = slot * QUAD_FLOATS, node = this.#leaf[slot];
+    const x = q[i], y = q[i + 1], ax = q[i + 2], ay = q[i + 3], bx = q[i + 4], by = q[i + 5];
+    let minX, minY, maxX, maxY;
+    if (ay === 0 && bx === 0 && ax >= 0 && by >= 0) {
+      minX = x; minY = y; maxX = x + ax; maxY = y + by;
+    } else {
+      minX = x + Math.min(0, ax) + Math.min(0, bx); minY = y + Math.min(0, ay) + Math.min(0, by);
+      maxX = x + Math.max(0, ax) + Math.max(0, bx); maxY = y + Math.max(0, ay) + Math.max(0, by);
+    }
     const margin = (maxX - minX + maxY - minY) * 0.0625;
     if (node >= 0) {
       const box = this.#box, o = node * 4;
@@ -335,17 +341,6 @@ export class PickIndex2D {
   }
 
   // ---------------------------------------------------------------- the tree
-
-  #tightBounds(slot: number): void {
-    const q = this.#source.quads, o = slot * QUAD_FLOATS, b = this.#bounds;
-    const x = q[o], y = q[o + 1], ax = q[o + 2], ay = q[o + 3], bx = q[o + 4], by = q[o + 5];
-    if (ay === 0 && bx === 0 && ax >= 0 && by >= 0) {
-      b[0] = x; b[1] = y; b[2] = x + ax; b[3] = y + by;
-      return;
-    }
-    b[0] = x + Math.min(0, ax) + Math.min(0, bx); b[1] = y + Math.min(0, ay) + Math.min(0, by);
-    b[2] = x + Math.max(0, ax) + Math.max(0, bx); b[3] = y + Math.max(0, ay) + Math.max(0, by);
-  }
 
   #allocate(): number {
     let node = this.#free;
