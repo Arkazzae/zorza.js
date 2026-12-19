@@ -76,7 +76,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
   readonly textures: boolean;
   /** Bits 0–4 select a slot. Bit 5 marks a premultiplied layer read in a multi-texture batch. */
   readonly items: Uint32Array<ArrayBuffer>;
-  /** A successful pose refresh leaves the existing GPU texture slots intact. */
+  /** An in-place refresh of poses or glyphs leaves the existing GPU texture slots intact. */
   reuseSlots = false;
   /** A failed GL upload requires a full gather and replacement of every retained stream. */
   retryUpload = false;

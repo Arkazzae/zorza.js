@@ -549,6 +549,9 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       for (let j = 0; j < QUAD_FLOATS; j++) upload[dst + j] = records[src + j];
       if (this.textureOf(slot).linear) upload[dst + TINT + 3] *= -1;
     }
+    // A changed atlas page invalidates visibleSlot. The same run in the same
+    // batch can keep every texture index from its last upload.
+    if (this.features) this.features.reuseSlots = true;
     return true;
   }
 

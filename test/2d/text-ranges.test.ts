@@ -7,6 +7,53 @@ import { installFakeWebGpu } from '../render/fakes.ts';
 
 type Write = [targetOffset: number, sourceOffset: number, bytes: number];
 
+for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(`2D ${backend} bitmap edits keep resident texture slots until a glyph changes page`, async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu({ timestamps: false }) : null;
+    const fake = gpu ? null : createFakeGl();
+    const canvas = gpu?.canvas ?? new FakeCanvas(fake!.gl, 64, 48).canvas;
+    const engine = await createEngine2D(canvas, { backend, text: true });
+    try {
+      engine.resize(64, 48);
+      const camera = engine.createCamera({ x: 32, y: 24 });
+      const pages = [0, 1].map(() => engine.createTexture({ width: 2, height: 1 }));
+      const chars = [65, 66, 67, 68].map((id, i) =>
+        ({ id, page: i >> 1, x: i % 2, y: 0, width: 1, height: 1, xadvance: 1, xoffset: 0, yoffset: 0 }));
+      const font = engine.createFont({ kind: 'bitmap', size: 1, lineHeight: 1, base: 1, pages, chars });
+      const scene = engine.createScene({ textCapacity: 1, glyphCapacity: 3, batchTextures: true });
+      const label = scene.addText({ font, text: 'AAA', x: 4, y: 4 });
+      await scene.ready;
+      const features = (scene as unknown as DrawScene).features!;
+      const resident = new Uint32Array(3);
+      const queue = gpu?.device()!.queue;
+      if (queue) {
+        const write = queue.writeBuffer.bind(queue);
+        queue.writeBuffer = ((buffer: GPUBuffer, offset: number, data: ArrayBuffer, source = 0, size?: number) => {
+          if (buffer === features.itemBuffer) resident.set(new Uint32Array(data, source, size! / 4), offset / 4);
+          write(buffer, offset, data, source, size);
+        }) as GPUQueue['writeBuffer'];
+      }
+      function draw(text: string, bytes: number, slot: number): void {
+        label.text = text;
+        if (fake) fake.calls.length = 0;
+        engine.render(scene, camera);
+        if (fake) for (const [, , target, data, first, count] of fake.named('bufferSubData')) {
+          if (data === features.items) resident.set(features.items.subarray(Number(first), Number(first) + Number(count)), Number(target) / 4);
+        }
+        assert.deepEqual([...resident], [0, slot, 0], text);
+        assert.equal(engine.stats.instanceUploadBytes, bytes, text);
+        assert.equal(engine.stats.drawCalls, 1);
+      }
+      draw('AAA', 3 * (QUAD_BYTES + 4), 0);
+      draw('ABA', QUAD_BYTES, 0);
+      draw('ADA', QUAD_BYTES + 4, 1);
+      draw('ACA', QUAD_BYTES, 1);
+      draw('AAA', QUAD_BYTES + 4, 0);
+      draw('AAA', 0, 0);
+    } finally { engine.destroy(); gpu?.restore(); }
+  });
+}
+
 test('a shifted text scene keeps its upload shadow in resident coordinates for the next sparse edit', async () => {
   const fake = createFakeGl();
   const canvas = new FakeCanvas(fake.gl, 64, 48).canvas;
@@ -40,8 +87,8 @@ test('a shifted text scene keeps its upload shadow in resident coordinates for t
     const label = scene.addText({ font, text: 'AA', x: 34, y: 4 });
     draw(0, 300);
     label.text = 'AB';
-    const last = draw(null, 60);
-    assert.deepEqual(last.map(c => c[2]), [4 * QUAD_BYTES, 4 * 4]);
+    const last = draw(null, QUAD_BYTES);
+    assert.deepEqual(last.map(c => c[2]), [4 * QUAD_BYTES]);
     for (const s of sprites) s.x++;
     // The label holds still while the sprites move.
     draw(null, 3 * QUAD_BYTES);
@@ -148,7 +195,7 @@ test('2D batched sprite motion and bitmap edits match a full gather, including c
     }
     compare();
     label.text = 'AB';
-    assert.equal(compare(), QUAD_BYTES + 4);
+    assert.equal(compare(), QUAD_BYTES);
     label.text = 'CD'; compare();
     label.text = 'CC'; compare();
     late.x = 29; late.rotation = 0.1; compare();
