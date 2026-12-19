@@ -121,6 +121,61 @@ test('2D WebGL bitmap edits preserve the resident quads across reflow, culling a
   } finally { engine.destroy(); }
 });
 
+test('2D WebGL binds each edited label’s page and block after target, blend and SDR bloom changes', async () => {
+  const fake = createFakeGl(), gl = fake.gl;
+  const engine = await createEngine2D(new FakeCanvas(gl, 64, 48).canvas, {
+    backend: 'webgl2', text: true, renderTargets: true, bloom: { forceSdr: true, strength: 0.3 },
+  });
+  try {
+    assert.equal(engine.bloomMode, 'sdr');
+    engine.resize(64, 48);
+    const camera = engine.createCamera({ x: 32, y: 24 }), target = engine.createRenderTarget(64, 48);
+    const pages = [0, 1].map(() => engine.createTexture({ width: 2, height: 1 }));
+    const handles = fake.named('createTexture').slice(-2).map(c => c[1]);
+    const chars = [65, 66, 67, 68].map((id, i) =>
+      ({ id, page: i >> 1, x: i % 2, y: 0, width: 1, height: 1, xadvance: 1, xoffset: 0, yoffset: 0 }));
+    const font = engine.createFont({ kind: 'bitmap', size: 1, lineHeight: 1, base: 1, pages, chars });
+    const rows = ['A', 'C'].map(text => {
+      const scene = engine.createScene({ textCapacity: 1, glyphCapacity: 1, batchTextures: true, blendModes: ['add'] });
+      const group = scene.addGroup();
+      group.x = 5; group.y = 4;
+      const label = group.addGroup().addText({ font, text, tint: 0x80ccff, alpha: 0.5 });
+      return { scene, label };
+    });
+    await Promise.all(rows.map(row => row.scene.ready));
+    function draw(index: number, page: number, words: number, patched: boolean, offscreen = false): void {
+      const { scene } = rows[index];
+      fake.calls.length = 0;
+      engine.render(scene, camera, offscreen ? target : undefined);
+      assert.equal(engine.stats.instanceUploadBytes, words * 4);
+      const draw = fake.named('drawArraysInstanced')[0];
+      assert.equal(draw[1], patched ? gl.TRIANGLE_STRIP : gl.TRIANGLES);
+      const setup = fake.calls.slice(0, fake.calls.indexOf(draw));
+      assert.equal(setup.findLast(c => c[0] === 'bindTexture')![2], handles[page]);
+      assert.equal(Math.sign(Number(setup.findLast(c => c[0] === 'uniform4f')![3])), offscreen ? 1 : -1);
+      const block = setup.findLast(c => c[0] === 'bindBufferBase');
+      const features = (scene as unknown as DrawScene).features!;
+      assert.equal(block?.[3], patched ? (features.glyph!.buffer as { handle: unknown }).handle : undefined);
+    }
+    draw(0, 0, 15, false);
+    draw(1, 1, 15, false);
+    rows[0].label.text = 'B'; draw(0, 0, 4, true);
+    rows[1].label.text = 'D'; draw(1, 1, 4, true);
+    engine.setBloom(0);
+    draw(0, 0, 0, true, true);
+    draw(1, 1, 0, true);
+    rows[0].label.text = 'D'; draw(0, 1, 0, true);
+    rows[0].label.blend = 'add'; draw(0, 1, 4, false);
+    rows[0].label.blend = 'alpha'; draw(0, 1, 0, false);
+    rows[0].label.text = 'C'; draw(0, 1, 4, true);
+    engine.setBloom(0.35);
+    draw(1, 1, 0, true, true);
+    assert.equal(engine.stats.lateCompiles, 0);
+  } finally { engine.destroy(); }
+  assert.equal(engine.stats.bufferBytes, 0);
+  assert.deepEqual(fake.misuse, []);
+});
+
 test('a shifted text scene keeps its upload shadow in resident coordinates for the next sparse edit', async () => {
   const fake = createFakeGl();
   const canvas = new FakeCanvas(fake.gl, 64, 48).canvas;
