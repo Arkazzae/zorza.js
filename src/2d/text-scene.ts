@@ -414,7 +414,7 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       this.#markAll(false);
       throw error;
     }
-    if (first >= 0) return this.#changes(first, first + this.#t.drawn[this.#t.dirtyList[0]]);
+    if (first >= 0) return this.#changes(first, first + this.#t.drawn[this.#t.dirtyList[0]], true);
     if (!super.prepareView()) return false;
     // A cached layer must redraw after a gather even when the quad bytes match.
     // The texture may have changed, or the last visible glyph or sprite may have left.
@@ -424,7 +424,7 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
 
   /** Preserve matching prefix and suffix records in the GPU buffers. Check the
    * final gathered order so reflow, culling, layering and atlas changes agree. */
-  #changes(begin = 0, limit = this.visible): boolean {
+  #changes(begin = 0, limit = this.visible, glyphs = false): boolean {
     const words = this.#words, previous = this.#previous, count = this.visible;
     const slots = this.features?.items, emission = this.uploadEmission;
     if (slots) this.#previousSlots ??= new Uint32Array(slots.length);
@@ -451,7 +451,7 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       if (!changed) {
         for (let j = start; j < start + QUAD_FLOATS; j++) {
           if (previous[j] === words[j]) continue;
-          if (first === count && this.features?.reuseSlots && !emission) {
+          if (first === count && glyphs && this.features && !emission) {
             let last = start + QUAD_FLOATS - 1;
             while (last > j && previous[last] === words[last]) last--;
             this.features.editStart = j - start;
