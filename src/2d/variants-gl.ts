@@ -305,7 +305,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
           }
           if (patch) {
             gl.bindBuffer(gl.UNIFORM_BUFFER, batching.glyphBuffer.handle);
-            gl.bufferSubData(gl.UNIFORM_BUFFER, 0, scene.upload, next * QUAD_BYTES / 4 + 6, 4);
+            gl.bufferData(gl.UNIFORM_BUFFER, scene.upload, gl.STREAM_DRAW, next * QUAD_BYTES / 4 + 6, 4);
             extraUpload += 16 - upload;
             upload = 0;
           }
