@@ -133,33 +133,21 @@ export function createAmbientState(): AmbientState {
 /** A field's value as a number: anything else written to it counts as NaN (no coercion, which could throw). */
 const num = (v: unknown): number => (typeof v === 'number' ? v : NaN);
 
-/**
- * Whether the record still holds the bad values last reported, NaN equal to NaN (a bad record holding a NaN is the same
- * bad record next frame). Written out, not through a helper: a double passed to a call V8 does not inline is boxed.
- */
+// Read doubles inside the comparison loop. Passing one to a helper can
+// allocate a boxed number when the engine does not inline the call.
+function sameBadVector(b: Float64Array, offset: number, vector: Float64Array): boolean {
+  for (let k = 0; k < 3; k++) {
+    const x = vector[k], y = b[offset + k];
+    if (x !== y && (x === x || y === y)) return false;
+  }
+  return true;
+}
+
+/** Repeated NaNs and either sign of zero describe the same invalid light. */
 function sameBad(b: Float64Array, a: Ambient): boolean {
-  const sky = a.sky, ground = a.ground, dir = a.direction;
-  const v = a.intensity, i = typeof v === 'number' ? v : NaN;
-  let x = sky[0], y = b[0];
-  if (!(x === y || (x !== x && y !== y))) return false;
-  x = sky[1]; y = b[1];
-  if (!(x === y || (x !== x && y !== y))) return false;
-  x = sky[2]; y = b[2];
-  if (!(x === y || (x !== x && y !== y))) return false;
-  x = ground[0]; y = b[3];
-  if (!(x === y || (x !== x && y !== y))) return false;
-  x = ground[1]; y = b[4];
-  if (!(x === y || (x !== x && y !== y))) return false;
-  x = ground[2]; y = b[5];
-  if (!(x === y || (x !== x && y !== y))) return false;
-  y = b[6];
-  if (!(i === y || (i !== i && y !== y))) return false;
-  x = dir[0]; y = b[7];
-  if (!(x === y || (x !== x && y !== y))) return false;
-  x = dir[1]; y = b[8];
-  if (!(x === y || (x !== x && y !== y))) return false;
-  x = dir[2]; y = b[9];
-  return x === y || (x !== x && y !== y);
+  const v = a.intensity, i = typeof v === 'number' ? v : NaN, y = b[6];
+  return (i === y || (i !== i && y !== y)) && sameBadVector(b, 0, a.sky)
+    && sameBadVector(b, 3, a.ground) && sameBadVector(b, 7, a.direction);
 }
 
 // Keep diagnostics outside the numeric update. A script can assign a value

@@ -15,7 +15,7 @@ import {
 import {
   AMBIENT_PASS_LABELS, AMBIENT_SIZE, AMBIENT_UNIFORM_FLOATS, createAmbientCube, prepareAmbient, type AmbientCube, type AmbientPass,
 } from '../../src/render/ambient-pass.ts';
-import { createAmbient, type Ambient } from '../../src/render/ambient.ts';
+import { createAmbient, createAmbientState, updateAmbient, type Ambient } from '../../src/render/ambient.ts';
 import { createMemory, toHalf } from '../../src/gpu/resources.ts';
 import { F_EXPOSURE, F_TIME } from '../../src/render/frame-uniforms.ts';
 import { PASS_AMBIENT } from '../../src/render/post-chain.ts';
@@ -573,6 +573,26 @@ test('a bad write to Scene.ambient never throws in a frame: the cube keeps its l
   } finally {
     r.engine.destroy();
     r.fake.restore();
+  }
+});
+
+test('a held invalid light compares all vector components, treating NaNs and signed zeros consistently', () => {
+  const state = createAmbientState(), light = createAmbient();
+  light.intensity = NaN;
+  const frame = () => updateAmbient(state, light, 1, 0, () => {});
+  frame();
+  let reports = 1;
+  for (const vector of [light.sky, light.ground, light.direction]) {
+    for (let k = 0; k < 3; k++) {
+      vector[k] = NaN;
+      frame(); frame();
+      assert.equal(state.reports, ++reports);
+      vector[k] = -0;
+      frame();
+      vector[k] = 0;
+      frame();
+      assert.equal(state.reports, ++reports);
+    }
   }
 });
 
