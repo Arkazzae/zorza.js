@@ -166,6 +166,7 @@ async function main(): Promise<number> {
     if (!SERVE_MODES.includes(mode)) throw new Error(`--mode must be one of ${SERVE_MODES.join(', ')}`);
     if (!size) throw new Error('--size must look like 1920x1080');
     if (!(frames >= 1) || !Number.isInteger(frames)) throw new Error('--frames must be a positive integer');
+    if (!(timeoutMs > 0 && timeoutMs <= 0x7fffffff)) throw new Error('--timeout must be positive and fit a Node timer in milliseconds');
     if (allocationInterval !== null && (!Number.isInteger(allocationInterval) || allocationInterval < 1
       || !Number.isInteger(allocationWarmup) || allocationWarmup < 1 || mode !== 'plain')) {
       throw new Error('--heap-sampling needs a positive byte interval, positive warm-up frame count and plain mode');
@@ -316,8 +317,14 @@ async function main(): Promise<number> {
     if (overrideViewport) await ps('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false });
     if (mode === 'plain') sessions.set(pageSession, { type: 'page', targetId, url });
     const navigated = Date.now();
+    // One deadline covers navigation, finding the frame and evaluating its state. Keep it
+    // active on failure so even the final diagnostic read cannot hold up cleanup.
+    const readyBy = navigated + Math.ceil(timeoutMs);
+    let ready = false;
+    const remaining = () => ready ? undefined : Math.max(1, readyBy - Date.now());
+    const timedOut = (detail: string) => new Error(`timed out after ${values.timeout} s waiting for __zorza.ready (${detail})`);
     machine?.mark('cpu');
-    await ps('Page.navigate', { url });
+    await cdp.send('Page.navigate', { url }, pageSession, remaining());
 
     // The page code runs in the shell's iframe (opaque, origin) or in the page itself (plain).
     // Cross-site frames are separate targets; same-process frames are found by frame id.
@@ -325,7 +332,7 @@ async function main(): Promise<number> {
       if (mode === 'plain') return { sessionId: pageSession };
       // An out-of-process frame is its own target and no longer appears in the shell's frame tree.
       for (const [sessionId, info] of sessions) if (info.type === 'iframe') return { sessionId };
-      const tree = await ps('Page.getFrameTree');
+      const tree = await cdp.send('Page.getFrameTree', {}, pageSession, remaining());
       const child = tree.frameTree.childFrames?.[0]?.frame;
       if (process.env.SHOT_DEBUG) console.error(`shot: in-process frame ${child?.id} ${child?.url} contexts=${JSON.stringify([...contexts])}`);
       if (!child) return null;
@@ -335,7 +342,8 @@ async function main(): Promise<number> {
     const evaluate = async (expression: string): Promise<any> => {
       const where = await app();
       if (!where) return undefined;
-      const r = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, ...(where.contextId ? { contextId: where.contextId } : {}) }, where.sessionId);
+      const r = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true,
+        ...(where.contextId ? { contextId: where.contextId } : {}) }, where.sessionId, remaining());
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
       return r.result.value;
     };
@@ -357,13 +365,18 @@ async function main(): Promise<number> {
       if (report.error) throw new Error(`page reported __zorza.error during readback: ${report.error}`);
     };
     const state = (): Promise<{ ready: boolean; error: string | null; frame: number | null } | null> =>
-      evaluate('(() => { const s = globalThis.__zorza; return s ? { ready: !!s.ready, error: s.error == null ? null : String(s.error), frame: typeof s.frame === "number" ? s.frame : null } : null; })()').catch(() => null);
+      evaluate('(() => { const s = globalThis.__zorza; return s ? { ready: !!s.ready, error: s.error == null ? null : String(s.error), frame: typeof s.frame === "number" ? s.frame : null } : null; })()')
+        .catch(error => {
+          if (!ready && Date.now() >= readyBy) throw timedOut(error.message);
+          return null;
+        });
     const hasErrors = (): boolean => exceptions.length > 0 || consoleEntries.some(e => e.level === 'error');
 
     // ---- wait for __zorza.ready ----
     let last: Awaited<ReturnType<typeof state>> = null;
     let firstErrorAt = 0;
     for (;;) {
+      if (Date.now() >= readyBy) throw timedOut(`__zorza = ${JSON.stringify(last)}`);
       last = await state();
       if (last?.error) {
         // A page that failed a check still reports what it measured: keep its stats beside the error.
@@ -375,9 +388,10 @@ async function main(): Promise<number> {
       if (hasErrors() && !firstErrorAt) firstErrorAt = Date.now();
       // A load error usually means ready never comes; give the page 3 s to report it itself.
       if (firstErrorAt && Date.now() - firstErrorAt > 3000) throw new Error('page logged errors and did not become ready');
-      if (Date.now() - navigated > timeoutMs) throw new Error(`timed out after ${values.timeout} s waiting for __zorza.ready (__zorza = ${JSON.stringify(last)})`);
-      await sleep(100);
+      const left = readyBy - Date.now();
+      if (left > 0) await sleep(Math.min(100, left));
     }
+    ready = true;
     result.readyMs = Date.now() - navigated;
     if (values['isolated-clock']) {
       const clock = await evaluate(`(() => {

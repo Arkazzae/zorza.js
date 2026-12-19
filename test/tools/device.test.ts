@@ -498,11 +498,21 @@ for (const [mode, method] of [['plain', 'Page.navigate'], ['plain', 'Runtime.eva
       assert.ok(cdp.received.some(c => c.sessionId === 'S-T2' && c.method === method));
       assert.ok(!cdp.received.some(c => c.method === 'Browser.close' || c.method === 'Page.captureScreenshot'));
       assert.deepEqual(browser.closed, ['T1', 'T2']);
+      if (cdp.connections.open) await new Promise(resolve => setTimeout(resolve, 50));
       assert.equal(cdp.connections.open, 0);
       assert.equal(existsSync(out), false);
     } finally { await cdp.close(); }
   });
 }
+
+test('shot.ts rejects invalid readiness timers before connecting to the browser', async () => {
+  const { root, out } = pageRoot();
+  for (const timeout of ['NaN', '0', '2147484']) {
+    const run = await shot(['--page', 'page.html', '--root', root, '--timeout', timeout, '--out', out, '--cdp', '127.0.0.1:9'], process.env);
+    assert.equal(run.code, 1);
+    assert.match(run.json?.error, /--timeout must be positive/);
+  }
+});
 
 test('an offline or unauthorised phone fails the run before anything is set up on it', async () => {
   for (const [state, message] of [['offline', /is offline/], ['unauthorized', /has not authorised this computer/]] as const) {
