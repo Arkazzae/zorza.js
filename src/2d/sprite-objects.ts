@@ -277,7 +277,9 @@ export class ObjectHost2D {
       return;
     }
     const sc = this.scalars, s = slot * 4, a = sc[s + 2], pose = this.pose;
-    pose[0] = sc[s]; pose[1] = sc[s + 1]; pose[2] = Math.cos(a); pose[3] = Math.sin(a); pose[4] = sc[s + 3];
+    pose[0] = sc[s]; pose[1] = sc[s + 1];
+    // At either zero the sine retains its sign. Invalid angles still fail in quad().
+    pose[2] = a === 0 ? 1 : Math.cos(a); pose[3] = a === 0 ? a : Math.sin(a); pose[4] = sc[s + 3];
     this.quad(slot, true);
   }
 

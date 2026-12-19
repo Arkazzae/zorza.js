@@ -158,6 +158,17 @@ test('picking sees the written pose before any render', () => {
   assert.ok(scene.pick(-200, 0) === member, 'pick(-200, 0) is not the member');
 });
 
+test('unparented sprites keep both signs of zero rotation across pose writes', () => {
+  const scene = makeScene();
+  const sprite = scene.addSprite({ texture: gun, anchor: 0.25, scale: 1.5 });
+  for (const angle of [0, -0, 0.5, -0, 0]) {
+    sprite.rotation = angle;
+    assert.deepEqual(quad(scene, sprite.slot), todayPose(0, 0, angle, 12, 45, 0.25, 0.25));
+  }
+  sprite.rotation = NaN;
+  assert.throws(() => scene.flushObjects(), /outside the drawable range/);
+});
+
 test('a rejected final pose still uploads earlier writes at unchanged camera bounds', () => {
   const scene = makeScene(2, true);
   const good = scene.addSprite({ texture: gun });
