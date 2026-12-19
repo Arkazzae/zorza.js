@@ -121,6 +121,10 @@ export interface Look extends InputProcessor {
   forward(out: Float32Array | number[]): Float32Array | number[];
 }
 
+// The recorded owner code is shared by all cameras. Track which look holds each
+// live pointer so another controller cannot move with it or release its drag.
+const lookOwners = new WeakMap<Input, (Look | undefined)[]>();
+
 export function createLook(input: Input, o: LookOptions = {}): Look {
   const zone = o.touchZone === undefined ? [0.5, 0, 1, 1] : o.touchZone;
   const dragButtons = o.dragButtons ? mouseMaskOf(o.dragButtons) : 0b101;
@@ -148,6 +152,8 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
   const mv = new Float64Array(2);
   // Drags held back for one frame (the press frame belongs to the game's picking): motion since the press, and the pointer id.
   const cap = input.pointers.capacity;
+  const owners = lookOwners.get(input) ?? new Array<Look | undefined>(cap);
+  lookOwners.set(input, owners);
   const pendX = new Float32Array(cap), pendY = new Float32Array(cap), pendId = new Int32Array(cap), pend = new Uint8Array(cap);
 
   /** Adds mv (mouse or pen motion, CSS px) to the accumulators, with acceleration. */
@@ -248,7 +254,9 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
             }
           }
           // A lock owns the mouse; release any drag it held.
-          for (let s = 0; s < p.capacity; s++) if (p.owner[s] === OWNER_LOOK && p.type[s] !== POINTER_TOUCH) p.owner[s] = 0;
+          for (let s = 0; s < p.capacity; s++) if (p.owner[s] === OWNER_LOOK && p.type[s] !== POINTER_TOUCH) {
+            p.owner[s] = 0; owners[s] = undefined; pend[s] = 0;
+          }
         } else if (dragOn) {
           for (let s = 0; s < p.capacity; s++) {
             if (!p.used[s]) continue;
@@ -256,8 +264,13 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
             if (t === POINTER_TOUCH) continue;
             const typeBit = t === POINTER_MOUSE ? MASK_MOUSE : t === POINTER_PEN ? MASK_PEN : 0;
             const owner = p.owner[s];
-            if (!(dragTypes & typeBit) || (owner !== 0 && owner !== OWNER_LOOK)) { pend[s] = 0; continue; }
-            if (!(p.buttons[s] & dragButtons)) { if (owner === OWNER_LOOK) p.owner[s] = 0; pend[s] = 0; continue; }
+            if (!(dragTypes & typeBit) || (owner !== 0 && (owner !== OWNER_LOOK || (owners[s] && owners[s] !== look)))) {
+              pend[s] = 0; continue;
+            }
+            if (!(p.buttons[s] & dragButtons)) {
+              if (owner === OWNER_LOOK) { p.owner[s] = 0; owners[s] = undefined; }
+              pend[s] = 0; continue;
+            }
             // The press frame belongs to the game's own picking, which runs after beginFrame():
             // keep the motion since the press and apply it next frame if the pointer is still free.
             if (owner === 0 && p.began[s]) {
@@ -266,6 +279,7 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
               continue;
             }
             p.owner[s] = OWNER_LOOK;
+            owners[s] = look;
             look.dragging = true;
             mv[0] = p.dx[s]; mv[1] = p.dy[s];
             if (pend[s] && pendId[s] === p.id[s]) { mv[0] += pendX[s]; mv[1] += pendY[s]; }
@@ -279,9 +293,12 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
             if (!p.used[s] || p.type[s] !== POINTER_TOUCH) continue;
             if (p.owner[s] === 0 && p.began[s] && !p.ended[s]) {
               const nx = w > 0 ? p.downX[s] / w : 0, ny = h > 0 ? p.downY[s] / h : 0;
-              if (nx >= zone[0] && nx <= zone[2] && ny >= zone[1] && ny <= zone[3]) p.owner[s] = OWNER_LOOK;
+              if (nx >= zone[0] && nx <= zone[2] && ny >= zone[1] && ny <= zone[3]) {
+                p.owner[s] = OWNER_LOOK; owners[s] = look;
+              }
             }
-            if (p.owner[s] !== OWNER_LOOK) continue;
+            if (p.owner[s] !== OWNER_LOOK || (owners[s] && owners[s] !== look)) continue;
+            owners[s] = look;
             look.dragging = true;
             const dx = p.dx[s], dy = p.dy[s];
             if (dx !== 0 || dy !== 0) { st[YAW] -= dx * look.touchSensitivity; st[PITCH] -= dy * look.touchSensitivity; src = 'touch'; }
@@ -290,7 +307,7 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
       } else {
         // The mouse slot survives button release. Drop both ownership and pending press motion.
         for (let s = 0; s < p.capacity; s++) {
-          if (p.owner[s] === OWNER_LOOK) p.owner[s] = 0;
+          if (p.owner[s] === OWNER_LOOK && owners[s] === look) { p.owner[s] = 0; owners[s] = undefined; }
           pend[s] = 0;
         }
       }
@@ -334,6 +351,7 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
     },
 
     reset() {
+      owners.fill(undefined);
       look.yawDelta = 0; look.pitchDelta = 0; look.source = '';
       look.lockAcquired = false; look.lockLost = false; look.dragging = false; st[FULL] = 0;
       pend.fill(0);

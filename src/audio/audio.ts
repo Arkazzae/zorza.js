@@ -1419,6 +1419,7 @@ export class AudioEngine {
 
   /** @internal Seconds into the clip. */
   _seek(v: Voice, seconds: number): boolean {
+    if (!Number.isFinite(seconds)) return false;
     const now = this.now;
     if (v.media) {
       const pos = Math.max(0, seconds);
