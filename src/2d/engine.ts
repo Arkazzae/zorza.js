@@ -140,9 +140,9 @@ export function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, opti
 export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions2D = {}): Promise<Engine2D> {
   // Read the caller's options once, before the first import yields. The renderer and the canvas need the same values.
   const { backend, powerPreference, onError, timestamps, text = false, transparent = false, renderTargets = false, spriteHooks, bloom } = options;
-  const optional = transparent !== false || text !== false || renderTargets !== false || spriteHooks !== undefined || bloom !== undefined
+  const optional = timestamps || transparent !== false || text !== false || renderTargets !== false || spriteHooks !== undefined || bloom !== undefined
     ? await (await import('./optional.ts')).loadOptions({ text, transparent, renderTargets, spriteHooks, bloom, timestamps }) : undefined;
-  const rendererOptions = optional?.rendererOptions ?? { timestamps };
+  const rendererOptions = optional?.rendererOptions;
   // The WebGL 2 renderer's module brings the context's record (gl.ts) with it.
   const opened = await openBackend(canvas, 'createEngine2D', async () => (await import('./webgl2.ts')).glStart2D, {
     backend, powerPreference, onError, srgbView: true, alphaMode: optional?.alphaMode,
@@ -181,7 +181,7 @@ export const engineViews = new WeakMap<object, EngineView2D>();
 
 function engineOn<R extends TextureRecord, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
-  { targets, bloom, hooks, textModule, prepareScene, checkAlpha }: Partial<Optional2D> = {},
+  { targets, bloom, hooks, textModule, prepareScene, checkAlpha, timerStats }: Partial<Optional2D> = {},
 ): Engine2D {
   const mem = renderer.mem, limit = renderer.maxTextureSize, canvasLimit = renderer.maxCanvasSize;
   const scenes = new Set<DrawScene<R, B>>();
@@ -285,11 +285,7 @@ function engineOn<R extends TextureRecord, B>(
   }
 
   const { outputs, timer } = renderer;
-  const stats = {
-    get gpuPassMs() { return timer?.samples ? timer.spanMs : null; },
-    get gpuSamples() { return timer?.samples ?? 0; },
-    get gpuSampleFrame() { return timer?.sampleTag ?? 0; },
-  } as Stats2D;
+  const stats = (timer ? timerStats!(timer) : { gpuPassMs: null, gpuSamples: 0, gpuSampleFrame: 0 }) as Stats2D;
   // Forward live counters to their owners. Frame counters have non-configurable descriptors.
   function expose<T extends object>(owner: T, keys: (keyof Stats2D & keyof T)[], configurable = true): void {
     for (const key of keys) Object.defineProperty(stats, key, { enumerable: true, configurable, get: () => owner[key] });

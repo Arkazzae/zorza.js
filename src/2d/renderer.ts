@@ -12,7 +12,8 @@ import type { DrawScene, Pixels2D, TextureRecord } from './scene.ts';
 
 export interface RendererOptions2D {
   /** Sample GPU pass time where the backend can. */
-  timestamps?: boolean;
+  glTimer?: (gl: import('../gpu/gl.ts').GlBase) => Promise<ReturnType<typeof import('../gpu/gl-timer.ts').createGlTimer>>;
+  gpuTimers?: () => Promise<typeof import('../gpu/timestamps.ts')>;
   bloom?: BloomConfig2D;
   spriteHookDefinitions?: ReadonlyMap<string, SpriteHookDef2D>;
   /** Render targets and capture were declared: their pipelines compile at creation. */

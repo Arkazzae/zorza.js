@@ -1,10 +1,18 @@
 import { loadGlVariants, prepareScene } from './scene-features.ts';
 import { fail } from '../core/assert.ts';
 import type { EngineOptions2D } from './engine.ts';
-import type { RendererOptions2D } from './renderer.ts';
+import type { Renderer2D, RendererOptions2D } from './renderer.ts';
 
 function checkTransparentScene(blendMask: number, emission: boolean, shapes?: readonly unknown[]): void {
   if (blendMask !== 1 || emission || shapes?.length) fail('Transparent targets require stock alpha blending');
+}
+
+function timerStats(timer: NonNullable<Renderer2D['timer']>) {
+  return {
+    get gpuPassMs() { return timer.samples ? timer.spanMs : null; },
+    get gpuSamples() { return timer.samples; },
+    get gpuSampleFrame() { return timer.sampleTag; },
+  };
 }
 
 /** Validate and start just the modules selected by this engine. Surface and shader features belong to scene.ready. */
@@ -24,7 +32,9 @@ export async function loadOptions({
   const definitions = registration?.checkSpriteHooks(spriteHooks!);
   const hooks = definitions && registration!.sceneHooks(definitions);
   const rendererOptions: RendererOptions2D = {
-    timestamps, transparent, spriteHookDefinitions: definitions, renderTargets, bloom: bloom?.bloomConfig(glow!),
+    glTimer: timestamps ? async record => (await import('../gpu/gl-timer.ts')).createGlTimer(record) : undefined,
+    gpuTimers: timestamps ? () => import('../gpu/timestamps.ts') : undefined,
+    transparent, spriteHookDefinitions: definitions, renderTargets, bloom: bloom?.bloomConfig(glow!),
     loadGlVariants: renderTargets || glow !== undefined || definitions?.size ? loadGlVariants : undefined,
   };
   if (transparent) rendererOptions.present = /* glsl */ `#version 300 es
@@ -39,7 +49,7 @@ void main(){
 `;
 
   const alphaMode: GPUCanvasAlphaMode = transparent ? 'premultiplied' : 'opaque';
-  return { checkAlpha: transparent ? checkTransparentScene : undefined, alphaMode, prepareScene, rendererOptions, targets, bloom, hooks, textModule };
+  return { timerStats, checkAlpha: transparent ? checkTransparentScene : undefined, alphaMode, prepareScene, rendererOptions, targets, bloom, hooks, textModule };
 }
 
 export type Optional2D = Awaited<ReturnType<typeof loadOptions>>;

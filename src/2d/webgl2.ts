@@ -166,7 +166,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       } else if (gl.drawingBufferFormat === gl.SRGB8_ALPHA8) storage(gl.RGBA8);
     }
     // Only an engine that samples GPU time loads the timer.
-    if (options.timestamps) timer = await import('../gpu/gl-timer.ts').then(m => m.createGlTimer(record));
+    if (options.glTimer) timer = await options.glTimer(record);
     let quad: WebGLProgram = null!, present: WebGLProgram = null!;
     let camera: WebGLUniformLocation | null = null;
     // Each stock program has one sampler on unit zero, the initial value of a linked sampler uniform.

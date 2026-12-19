@@ -67,7 +67,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
   try {
     const quads = await withErrorScope(device, '2D pipeline', () => createQuadPipeline(device, format));
     // Only an engine that samples GPU time loads the timer.
-    const timers = options.timestamps && gpu.caps.timestampQuery ? await import('../gpu/timestamps.ts') : null;
+    const timers = options.gpuTimers && gpu.caps.timestampQuery ? await options.gpuTimers() : null;
     const timer = timers ? timers.createGpuTimer(device, mem, true, 1) : null;
     if (timer) passDesc.timestampWrites = timer.writes[0];
     const uniform = createBuffer(device, mem, '2d camera', 16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
