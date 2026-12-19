@@ -30,7 +30,7 @@ import { hexToLinear } from '../core/math/color.ts';
 import type { EulerOrder } from '../core/math/quat.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import {
-  checkUniformMeshScale, DRAW_IN, FIELD_IN, INSTANCE_FLOATS, I_MATERIAL, itemOf, markDirty, setDynamicMorphWeights, setDynamicVisible,
+  checkUniformMeshScale, DRAW_IN, FIELD_IN, INSTANCE_FLOATS, I_MATERIAL, itemOf, markDirty, SCALE_IN, setDynamicMorphWeights, setDynamicVisible,
   SLOT_INFO, S_GEN, writeDynamicField, writeDynamicScale, writeDynamicTint, writeDynamicUser, writeDynamicUvTransform, writeUniformScale,
   type DynamicSet, type SpawnOptions,
 } from '../render/dynamic-draws.ts';
@@ -314,8 +314,6 @@ export class Scale extends View {
     return this;
   }
 }
-
-const SCALE_IN = new Float64Array(3);
 
 function axisScale(o: Instance, k: number): number {
   const s = o._slot(), t = target(o, s), b = tb;

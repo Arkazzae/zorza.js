@@ -87,7 +87,7 @@ mutate 'M13 touch hovers without a press' 'touch has no pointerover' \
 mutate 'M14 toEuler takes a missing order' 'toEuler: the pair of fromEuler' \
   "s/q: QuatSource, order: EulerOrder\\): T \\{/q: QuatSource, order: EulerOrder = 'XYZ'): T {/" src/core/math/quat.ts test/core/math.test.ts
 mutate 'M15 a child takes a scale per axis whatever its mesh' 'array scale on a child' \
-  's/if \(att\.kind\[row\] === 0\) checkUniformMeshScale\(dyn\.mesh\[s\], this\._root\.core\.arena\.names, x, y, z\);//'
+  's/if \(att\.kind\[row\] === 0 && \(x !== y \|\| y !== z \|\| x < 0\)\) checkUniformMeshScale\(dyn\.mesh\[s\], this\._root\.core\.arena\.names, x, y, z\);//'
 mutate 'M16 the setter takes only true' 'visible takes the truth value' \
   's/s, !!v\);/s, v === true);/'
 mutate 'M17 add shows anything but false' 'visible takes the truth value' \

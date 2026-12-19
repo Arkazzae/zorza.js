@@ -93,14 +93,14 @@ import type { ResolvedStatic } from './content-defaults.ts';
 import { createDrawList, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
 import { BASE_VARIANTS, baseVariant, featureIndexOf, variantHook, variantOf, variantWord, wordIndexOf, type FeatureTable } from './forward-variants.ts';
 import {
-  ALL_CHANNELS, DRAW_IN, INSTANCE_BYTES, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK,
+  ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK,
   I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM, I_USER, I_UV0,
   STRETCH_BYTES, STRETCH_FLOATS, STRETCH_SLOT_BYTES, TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScaleFromInput, writeTransform,
 } from './instance-layout.ts';
 import { ALPHA_BLEND, ALPHA_MASK, FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, materialDisplacement, overrideFits, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshes.ts';
 // Scene lifecycle and attachment code access these parts of the dynamic-set layout through this module.
-export { DRAW_IN, INSTANCE_FLOATS, I_MATERIAL, STRETCH_FLOATS, TRANSFORM_FLOATS } from './instance-layout.ts';
+export { INSTANCE_FLOATS, I_MATERIAL, SCALE_IN, STRETCH_FLOATS, TRANSFORM_FLOATS } from './instance-layout.ts';
 export type { MeshArena } from './meshes.ts';
 import type { InstanceFieldLayout } from './instance-fields.ts';
 import type { DynamicMorph, MorphBlockStore, MorphTables, WebGpuMorphStore } from './morph.ts';
@@ -1608,6 +1608,12 @@ export function setDynamicTint(set: DynamicSet, h: number, r: number, g: number,
   writeDynamicTint(set, h);
 }
 
+/**
+ * The numbers of the write* calls below, which take none as arguments: a caller that V8 does not inline them into (an
+ * instance's setter, src/scene/instance.ts) would box each number it passed. Read at once by the call that follows.
+ */
+export const DRAW_IN = new Float64Array(4);
+
 /** setDynamicTint with r, g, b, a in DRAW_IN. */
 export function writeDynamicTint(set: DynamicSet, h: number): void {
   const n = DRAW_IN, r = n[0], g = n[1], b = n[2], a = n[3];
@@ -1968,7 +1974,7 @@ export function writeDynamicScale(set: DynamicSet, h: number, names: ReadonlyMap
     return;
   }
   const r = st.ratios, o = h * STRETCH_FLOATS, rx = r[o], ry = r[o + 1], rz = r[o + 2];
-  const mirrored = writeScaleFromInput(set.transforms, r, h);
+  const mirrored = writeScaleFromInput(set.transforms, r, h, n);
   st.reflected[h] = 0;
   if (r[o] !== rx || r[o + 1] !== ry || r[o + 2] !== rz) {
     markStretchDirty(st, h);
