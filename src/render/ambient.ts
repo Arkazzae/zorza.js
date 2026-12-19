@@ -162,6 +162,17 @@ function sameBad(b: Float64Array, a: Ambient): boolean {
   return x === y || (x !== x && y !== y);
 }
 
+// Keep diagnostics outside the numeric update. A script can assign a value
+// of any type to intensity even while other scenes use valid light records.
+function reportBadAmbient(state: AmbientState, a: Ambient, report: (message: string) => void): void {
+  const b = state.badSeen, sky = a.sky, ground = a.ground, dir = a.direction;
+  b[0] = sky[0]; b[1] = sky[1]; b[2] = sky[2]; b[3] = ground[0]; b[4] = ground[1]; b[5] = ground[2];
+  b[6] = num(a.intensity); b[7] = dir[0]; b[8] = dir[1]; b[9] = dir[2];
+  state.bad = true;
+  state.reports++;
+  report(`${ambientProblem(a, 'scene.ambient')}; the ambient light keeps its last valid values until it is corrected`);
+}
+
 /**
  * The frame's check (at the start of a frame, before anything is uploaded). Compares envIntensity (a NaN or one ≤ 0
  * counts as 0, as the forward text's `exposure.y > 0` does), the record's numbers and the environment's version with
@@ -186,15 +197,7 @@ export function updateAmbient(
   }
   // A held invalid record was validated and reported on its first frame.
   if (state.bad && sameBad(state.badSeen, a)) return;
-  if (!ambientValid(a)) {
-    const b = state.badSeen;
-    b[0] = sky[0]; b[1] = sky[1]; b[2] = sky[2]; b[3] = ground[0]; b[4] = ground[1]; b[5] = ground[2];
-    b[6] = num(a.intensity); b[7] = dir[0]; b[8] = dir[1]; b[9] = dir[2];
-    state.bad = true;
-    state.reports++;
-    report(`${ambientProblem(a, 'scene.ambient')}; the ambient light keeps its last valid values until it is corrected`);
-    return;
-  }
+  if (!ambientValid(a)) return reportBadAmbient(state, a, report);
   state.bad = false;
   s[0] = e; s[1] = sky[0]; s[2] = sky[1]; s[3] = sky[2]; s[4] = ground[0]; s[5] = ground[1]; s[6] = ground[2];
   s[7] = a.intensity; s[8] = dir[0]; s[9] = dir[1]; s[10] = dir[2];
