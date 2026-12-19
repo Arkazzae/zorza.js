@@ -7,6 +7,30 @@ import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 
 for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(backend + ' keeps the first visible frame in world coordinates when a group draws before ready', async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu({ timestamps: false }) : null;
+    const gl = gpu ? null : createFakeGl();
+    const canvas = gpu?.canvas ?? new FakeCanvas(gl!.gl, 128, 96).canvas;
+    const engine = await createEngine2D(canvas, { backend });
+    try {
+      engine.resize(128, 96);
+      const scene = engine.createScene({ spriteCapacity: 1 }) as DrawScene;
+      const root = scene.addGroup(), camera = engine.createCamera();
+      root.x = 16;
+      root.addSprite({ texture: engine.createTexture({ width: 4, height: 4 }), x: 4 });
+      engine.render(scene, camera);
+      assert.equal(scene.upload[0], 20);
+      await scene.ready;
+      engine.render(scene, camera);
+      assert.equal(engine.stats.instanceUploadBytes, 0);
+      root.x += 8;
+      engine.render(scene, camera);
+      assert.equal(scene.upload[0], 28);
+      assert.equal(engine.stats.instanceUploadBytes, QUAD_BYTES);
+    } finally { engine.destroy(); gpu?.restore(); }
+    assert.equal((gpu ?? gl!).live.size, 0);
+  });
+
   test(backend + ' never mixes sprite bases after a one-slot edit or a hidden middle slot', async () => {
     const gpu = backend === 'webgpu' ? installFakeWebGpu({ timestamps: false }) : null;
     const gl = gpu ? null : createFakeGl();
