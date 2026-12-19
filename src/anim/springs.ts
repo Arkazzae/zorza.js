@@ -168,7 +168,7 @@ function captureAnimated(sc: SpringChain, model: Float64Array, world: Float32Arr
     w[6] = model[o + 8] * lx + model[o + 9] * ly + model[o + 10] * lz;
     modelDirToWorld(world, w, 4, w, 0);
     const l = Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
-    const il = l > 0 ? 1 / l : 0;
+    const il = l > 0 ? (world[3] < 0 ? -1 : 1) / l : 0;
     sc.dir1[t] = w[0] * il; sc.dir1[t + 1] = w[1] * il; sc.dir1[t + 2] = w[2] * il;
     if (i === 0) {
       w[4] = model[o + 3]; w[5] = model[o + 7]; w[6] = model[o + 11];
@@ -188,7 +188,7 @@ function captureAnimated(sc: SpringChain, model: Float64Array, world: Float32Arr
   }
 }
 
-function collide(sc: SpringChain, i: number): void {
+function collide(sc: SpringChain, i: number, world: Float32Array): void {
   const p = sc.pos, o = i * 3;
   for (let c = 0; c < sc.colliderJoint.length; c++) {
     const cw = sc.colliderWorld, co = c * 6;
@@ -200,7 +200,7 @@ function collide(sc: SpringChain, i: number): void {
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       cx += ex * t; cy += ey * t; cz += ez * t;
     }
-    const r = sc.colliderRadius[c] + sc.radius;
+    const r = (sc.colliderRadius[c] + sc.radius) * Math.abs(world[3]);
     const dx = p[o] - cx, dy = p[o + 1] - cy, dz = p[o + 2] - cz;
     const d2 = dx * dx + dy * dy + dz * dz;
     if (d2 >= r * r) continue;
@@ -212,7 +212,7 @@ function collide(sc: SpringChain, i: number): void {
 
 /** Advances the simulation by sc.dt (fixed substeps) from the animated pose in `model`. */
 export function stepSpringChain(sc: SpringChain, model: Float64Array, world: Float32Array): void {
-  const dt = sc.dt;
+  const dt = sc.dt, scale = Math.abs(world[3]);
   captureAnimated(sc, model, world);
   const n = sc.count, p = sc.pos, q = sc.prev;
   if (!sc.initialized) {
@@ -220,7 +220,8 @@ export function stepSpringChain(sc: SpringChain, model: Float64Array, world: Flo
     let hx = sc.anchor1[0], hy = sc.anchor1[1], hz = sc.anchor1[2];
     for (let i = 0; i < n; i++) {
       const o = i * 3;
-      p[o] = hx + sc.dir1[o] * sc.length[i]; p[o + 1] = hy + sc.dir1[o + 1] * sc.length[i]; p[o + 2] = hz + sc.dir1[o + 2] * sc.length[i];
+      const length = sc.length[i] * scale;
+      p[o] = hx + sc.dir1[o] * length; p[o + 1] = hy + sc.dir1[o + 1] * length; p[o + 2] = hz + sc.dir1[o + 2] * length;
       q[o] = p[o]; q[o + 1] = p[o + 1]; q[o + 2] = p[o + 2];
       hx = p[o]; hy = p[o + 1]; hz = p[o + 2];
     }
@@ -253,7 +254,7 @@ export function stepSpringChain(sc: SpringChain, model: Float64Array, world: Flo
       let dz = sc.dir0[o + 2] + (sc.dir1[o + 2] - sc.dir0[o + 2]) * u;
       const dl = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (dl > 1e-9) { dx /= dl; dy /= dl; dz /= dl; }
-      const L = sc.length[i];
+      const L = sc.length[i] * scale;
       const x = p[o], y = p[o + 1], z = p[o + 2];
       const kh = k * h * h;
       let nx = x + (x - q[o]) * decay + (hx + dx * L - x) * kh + gx;
@@ -261,7 +262,7 @@ export function stepSpringChain(sc: SpringChain, model: Float64Array, world: Flo
       let nz = z + (z - q[o + 2]) * decay + (hz + dz * L - z) * kh + gz;
       q[o] = x; q[o + 1] = y; q[o + 2] = z;
       p[o] = nx; p[o + 1] = ny; p[o + 2] = nz;
-      collide(sc, i);
+      collide(sc, i, world);
       // Segment length.
       nx = p[o] - hx; ny = p[o + 1] - hy; nz = p[o + 2] - hz;
       const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);

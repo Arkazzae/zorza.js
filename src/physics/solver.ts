@@ -15,7 +15,7 @@
 // narrow-phase separation plus the Jacobian times the bodies' accumulated
 // displacement (dp, dθ) since the step began.
 
-import { tangentBasis } from './math.ts';
+import { SINGULAR, tangentBasis } from './math.ts';
 import { MS, M_COUNT, M_FX, M_NX, M_POINTS, M_RX, M_TWIST, PS, P_IMPULSE, P_SEP, P_SPEED, P_TOTAL, P_X, type BodyStore, type ContactStore } from './store.ts';
 
 // Constraint layout (stride CS).
@@ -294,8 +294,12 @@ export class ContactSolver {
         const r12 = t1x * (p2x + q2x) + t1y * (p2y + q2y) + t1z * (p2z + q2z);
         const r22 = t2x * (p2x + q2x) + t2y * (p2y + q2y) + t2z * (p2z + q2z);
         const rd = r11 * r22 - r12 * r12;
-        if (rd > 0) { const id = 1 / rd; d[o + C_KR] = r22 * id; d[o + C_KR + 1] = -r12 * id; d[o + C_KR + 2] = r11 * id; }
-        else { d[o + C_KR] = 0; d[o + C_KR + 1] = 0; d[o + C_KR + 2] = 0; }
+        if (rd > SINGULAR * (r11 * r22)) { const id = 1 / rd; d[o + C_KR] = r22 * id; d[o + C_KR + 1] = -r12 * id; d[o + C_KR + 2] = r11 * id; }
+        else {
+          // A locked axis leaves at most one rolling direction. R⁺ = R / trace(R)² for rank one.
+          const trace = r11 + r22, scale = trace > 0 ? 1 / (trace * trace) : 0;
+          d[o + C_KR] = r11 * scale; d[o + C_KR + 1] = r12 * scale; d[o + C_KR + 2] = r22 * scale;
+        }
         const Rx = M[mo + M_RX], Ry = M[mo + M_RX + 1], Rz = M[mo + M_RX + 2];
         d[o + C_LR1] = Rx * t1x + Ry * t1y + Rz * t1z;
         d[o + C_LR2] = Rx * t2x + Ry * t2y + Rz * t2z;

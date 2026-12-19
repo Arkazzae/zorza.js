@@ -451,17 +451,9 @@ export function collideConvex(A: Convex, B: Convex, cache: Float64Array, co: num
     if (!(l > 0)) { dx = 0; dy = 1; dz = 0; l = 1; }
     n[0] = dx / l; n[1] = dy / l; n[2] = dz / l;
     separationAlong(A, B, n, 0); sep = SEP[0];
-    // The witness points are not set by an overlapping GJK run: derive them
-    // from the simplex here (never read leftovers of an earlier query).
-    let ax = 0, ay = 0, az = 0, bx = 0, by = 0, bz = 0;
-    if (r.count > 0) {
-      for (let i = 0; i < r.count; i++) { const w = r.lambda[i]; ax += w * r.a[3 * i]; ay += w * r.a[3 * i + 1]; az += w * r.a[3 * i + 2]; bx += w * r.b[3 * i]; by += w * r.b[3 * i + 1]; bz += w * r.b[3 * i + 2]; }
-    } else {
-      center(A, cA, 0); center(B, cB, 0);
-      ax = cA[0]; ay = cA[1]; az = cA[2]; bx = cB[0]; by = cB[1]; bz = cB[2];
-    }
-    r.pa[0] = ax; r.pa[1] = ay; r.pa[2] = az; r.pb[0] = bx; r.pb[1] = by; r.pb[2] = bz;
-    px = 0.5 * (ax + bx); py = 0.5 * (ay + by); pz = 0.5 * (az + bz);
+    px = 0.5 * (r.pa[0] + r.pb[0]);
+    py = 0.5 * (r.pa[1] + r.pb[1]);
+    pz = 0.5 * (r.pa[2] + r.pb[2]);
   }
   // Face snapping with hysteresis towards the face that won last time. A
   // face whose normal is within ~11° of the GJK/EPA normal is also accepted

@@ -1420,7 +1420,12 @@ export class AudioEngine {
   /** @internal Seconds into the clip. */
   _seek(v: Voice, seconds: number): boolean {
     const now = this.now;
-    if (v.media) { try { v.media.el.currentTime = Math.max(0, seconds); } catch { /* */ } return true; }
+    if (v.media) {
+      const pos = Math.max(0, seconds);
+      if (v.state === V_PAUSED) v.pausedPos = pos;
+      try { v.media.el.currentTime = pos; } catch { /* Resume retries a paused seek once metadata arrives. */ }
+      return true;
+    }
     // The final clip bounds are only known after decoding.
     if (v.wait & WAIT_LOAD) { v.offsetRel = Math.max(0, seconds); return true; }
     this.pos = v.clip.start + Math.max(0, seconds);

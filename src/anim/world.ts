@@ -338,7 +338,7 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
       if (kind === OP_IK) {
         const ik = inst.ik[idx];
         if (!ik.enabled || !(ik.weight > 0)) continue;
-        if (pending < n && stale(skel, flags, ik.root)) { computeModelRange(skel, pose, model, pending, flags); flags.fill(0, pending); pending = n; }
+        if (pending < n && stale(skel, flags, ik.end)) { computeModelRange(skel, pose, model, pending, flags); flags.fill(0, pending); pending = n; }
         solveTwoBoneIK(skel, pose, model, ik, inst.world);
         flags[ik.root] = 1; flags[ik.mid] = 1; flags[ik.end] = 1;
         if (ik.root < pending) pending = ik.root;

@@ -398,8 +398,11 @@ async function prepareGlMaterials(
     }
   }
   // The programs the added materials draw with on the live meshes, compiled as load work (programs.ts).
-  const meshes = edits.meshes.filter((m): m is MeshDesc => m !== undefined);
-  const variants = [...forwardVariantsFor({ meshes, materials: resolved }, host, edits.fogSpace, undefined, edits.glassFallback)];
+  // Released meshes leave holes. Look up twins by arena slot before compacting the live meshes.
+  const live = [...edits.meshes.keys()].filter(i => edits.meshes[i] !== undefined);
+  const meshes = live.map(i => edits.meshes[i]!);
+  const twins = live.map(i => scene.arena.twinGeometry[edits.meshArena[i]] >= 0 ? 1 : 0);
+  const variants = [...forwardVariantsFor({ meshes, materials: resolved }, host, edits.fogSpace, twins, edits.glassFallback)];
   await compileVariants(scene, host, plan.cancellation.signal, variants, `scene edit: materials ${first} to ${first + descs.length - 1}`);
   plan.cancellation.signal.throwIfAborted();
   // Texture sets for full keys the set lacks, at free indices first.

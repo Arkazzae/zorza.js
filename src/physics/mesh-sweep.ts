@@ -74,7 +74,7 @@ function sweepTriangle(w: World, c: number, s: Shape, t: number, probe: Convex, 
     gjk(probe, proxy, seed, 0, gr);
     const dist = gr.distance - probe.radius;
     if (dist <= tol) {
-      const inside = time === 0 && dist < 0;
+      const inside = time === 0 && dist <= 0;
       const faceDotU = nx0 * ux + ny0 * uy + nz0 * uz;
       let nx = nx0, ny = ny0, nz = nz0;
       if (gr.distance > 0 || time > 0) {

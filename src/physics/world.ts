@@ -1214,7 +1214,8 @@ export class World {
 
   // ---- contacts -----------------------------------------------------------------
 
-  private shouldCollide(ca: number, cb: number): boolean {
+  /** @internal Shared by broad-phase pairs and continuous sweeps. */
+  _shouldCollide(ca: number, cb: number): boolean {
     const C = this.colliders, B = this.bodies;
     const ba = C.body[ca], bb = C.body[cb];
     if (ba === bb) return false;
@@ -1353,7 +1354,7 @@ export class World {
         if (C.moved[d] && d < c) continue;
         const lo = c < d ? c : d, hi = c < d ? d : c;
         if (this.pairs.find(lo, hi) >= 0) continue;
-        if (!this.shouldCollide(c, d)) continue;
+        if (!this._shouldCollide(c, d)) continue;
         buf[fresh++] = d;
       }
       // Contact slots determine constraint iteration order. Make that order
@@ -1742,7 +1743,7 @@ export class World {
       this.mark(PHASE_NARROW);
       this.sp[1] = h / nc;
       if (waves) this.sp[2] = this.scalars[S_TIME] + k * this.sp[1];
-      this.solve();
+      this.solve(k === 0);
       this.mark(PHASE_SOLVER);
       this.finalizeBodies();
       this.continuous();
@@ -1776,7 +1777,7 @@ export class World {
     this.awakeCount = n;
   }
 
-  private solve(): void {
+  private solve(firstInner: boolean): void {
     const h = this.sp[1];
     const cfg = this.config, B = this.bodies, K = this.contacts;
     this.buildAwake();
@@ -1824,7 +1825,7 @@ export class World {
     const support = cfg.contactMode !== 'ngs' && cfg.supportPass && (P[P_UPX] !== 0 || P[P_UPY] !== 0 || P[P_UPZ] !== 0);
     if (support) this.buildSupportLevels();
     const J = this.joints;
-    if (J !== null) { J.stepParams[0] = sh; J.stepParams[1] = cfg.jointBaumgarte; J.prepare(); }
+    if (J !== null) { J.stepParams[0] = sh; J.stepParams[1] = cfg.jointBaumgarte; J.prepare(firstInner); }
     const ngs = cfg.contactMode === 'ngs', rigid = cfg.contactMode === 'rigid';
     const tol = P[P_TOL];
     const waveTime = this.sp[2], waves = this.waters !== null && this.waters.timeVarying;

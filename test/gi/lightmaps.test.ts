@@ -133,3 +133,16 @@ test('zero bounces exclude direct-light returns in both the atlas and probes, an
   await measure(0);
   await measure(1);
 });
+
+test('zero gutter places authored UVs on the same texel centres as the atlas transform', async () => {
+  const options = { ...settings, padding: 0, samples: 8 };
+  for (const tileSize of [2, 8]) {
+    const full = await bakeLightmaps(room, { ...options, tileSize });
+    assert.equal(full.coveredTexels, tileSize ** 2);
+    for (let i = 0; i < tileSize ** 2; i++) assert.equal(full.lightmaps.data[i * 4], toHalf(sky[0]));
+  }
+  // An inset of 6% falls strictly between the outer centres and their neighbours.
+  const inset = buildMesh({ ...plane, lightmapUvs: [0.06,0.06, 0.94,0.06, 0.94,0.94, 0.06,0.94] });
+  const result = await bakeLightmaps({ ...room, meshes: [inset] }, options);
+  assert.equal(result.coveredTexels, 36);
+});

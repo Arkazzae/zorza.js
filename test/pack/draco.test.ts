@@ -576,3 +576,24 @@ test('every loop whose length the stream gives is charged to the budget in steps
   assert.ok(run.ms < 300, `the decode took ${run.ms.toFixed(0)} ms`);
   assert.ok(run.rss - control.rss < 64 * MB, `peak memory grew by ${((run.rss - control.rss) / MB).toFixed(1)} MB`);
 });
+
+test('prediction degree starts a fresh traversal at each attribute seam', () => {
+  // Keep the closed box topology, replace both seam sets with one that cuts
+  // every edge. Every face must now visit next, previous, tip independently.
+  const box = byName('box speed 5'), data = unhex(box.data);
+  const seam = data.findIndex((b, i) => b === 0xc0 && data[i + 1] === 9);
+  assert.ok(seam > 14);
+  const prefix = data.slice(0, seam);
+  prefix[14] = 1;
+  const bits = encodeRabs(new Array<boolean>(box.faces * 3 / 2).fill(true), 128);
+  const corners = box.faces * 3;
+  const bytes = Uint8Array.from([...prefix, 128, ...leb128(bits.length), ...bits,
+    1, 0, 1, 1, // one decoder on seam set 0, per corner, prediction degree
+    1, 4, 9, 1, 0, 0, 0, // one generic scalar float, id 0, raw
+    ...Array.from({ length: corners }, (_, i) => f32(i)).flat()]);
+  const mesh = decode(bytes, box.faces, corners);
+  const values = mesh.attributes[0].values;
+  for (let c = 0; c < corners; c += 3) {
+    assert.deepEqual([0, 1, 2].map(i => values[mesh.indices[c + i]]), [c + 2, c, c + 1]);
+  }
+});

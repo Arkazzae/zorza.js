@@ -10,7 +10,7 @@ import {
 import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { createAttachments } from '../../src/scene/attachments.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';
-import { INSTANCE_BYTES, INSTANCE_FLOATS, I_TINT, I_TRANSFORM, TRANSFORM_BYTES } from '../../src/render/instance-layout.ts';
+import { INSTANCE_BYTES, INSTANCE_FLOATS, I_TINT, I_TRANSFORM, I_USER, TRANSFORM_BYTES } from '../../src/render/instance-layout.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, DRAW_FIELDS } from '../../src/render/draw-list.ts';
 import type { MeshArena } from '../../src/render/meshes.ts';
@@ -309,4 +309,24 @@ test('dynamic set: the cull keeps exactly the scattered instances whose spheres 
   assert.equal(set.list.count, 1, 'one state, one instanced draw');
   assert.equal(set.list.data[D_INSTANCE_COUNT], expected.length);
   assert.equal(set.triangles, (arena.geometry.indexCount[0] / 3) * expected.length);
+});
+
+test('reusing items refreshes user words and visibility of sampled targets', () => {
+  const { device } = fakeDevice(), { arena, materials } = fakeContent();
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 2, 4);
+  set.targetMaterials = new Uint32Array([0, 1]);
+  set.targetBits = new Uint32Array(1);
+  const slot = spawnDynamic(set, arena, materials, 1, { user: [1, 2, 3], visibility: 1 });
+  const item = set.firstItem[slot];
+  for (const user of [[4, 5, 6], undefined]) {
+    despawnDynamic(set, set.handles[slot]);
+    flushRemovals(set, arena, createAttachments());
+    assert.equal(spawnDynamic(set, arena, materials, 1, { user, visibility: 2 }), slot);
+    assert.equal(set.firstItem[slot], item);
+    for (const it of [item, set.itemNext[item]]) {
+      const o = it * INSTANCE_FLOATS + I_USER;
+      assert.deepEqual([...set.records.subarray(o, o + 3)], user ?? [0, 0, 0]);
+    }
+    assert.equal(set.targetBits[0], 3);
+  }
 });

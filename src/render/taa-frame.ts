@@ -27,6 +27,7 @@ import type { HookDef } from './hooks.ts';
 import { FEATURE_STRETCH, hookGroupOf } from './materials.ts';
 import type { WebGpuMorphStore } from './morph.ts';
 import { F_COUNTS, F_INV_VIEW_PROJ, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ } from './frame-uniforms.ts';
+import { initDepthResolve } from './post-depth-pass.ts';
 import type { PostSettings } from './post-settings.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import type { Stats } from './stats.ts';
@@ -218,9 +219,13 @@ export async function loadTaaFrame(r: Renderer, format: GPUTextureFormat, viewCo
   const cache = r.cache;
   beginLoad(cache);
   try {
-    const tf = await createTaaFrame(cache, r.mem, r.post.settings.taaBlend, format, viewCopy);
+    // Startup publishes its own depth pass (or null). Wait for it before supplying the
+    // missing MSAA resolve on tiers without depth of field.
+    const [tf] = await Promise.all([createTaaFrame(cache, r.mem, r.post.settings.taaBlend, format, viewCopy), r.startup]);
     if (r.mem.released) return;
-    await Promise.all([prepareTaaCopy(tf, format), createTaaMovers(tf, r.mem, r.forward)]);
+    const [, , depth] = await Promise.all([prepareTaaCopy(tf, format), createTaaMovers(tf, r.mem, r.forward),
+      r.targets.sampleCount > 1 && !r.post.depth ? initDepthResolve(cache) : null]);
+    r.post.depth ??= depth;
     tf.settings = r.post.settings;
     if (!r.mem.released) r.post.taa = tf;
   } finally {

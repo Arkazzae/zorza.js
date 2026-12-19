@@ -60,8 +60,17 @@ async function rig(tier: Tier = 'high'): Promise<Rig> {
       const pass = begin(desc) as Record<string, (...a: unknown[]) => unknown>;
       let pipeline = '';
       const setPipeline = pass.setPipeline, draw = pass.draw;
+      const bind = pass.setBindGroup;
+      let group2 = '';
+      pass.setBindGroup = (i: unknown, group: unknown, ...args: unknown[]) => {
+        if (i === 2) group2 = (group as GPUBindGroup)?.label;
+        return bind(i, group, ...args);
+      };
       pass.setPipeline = (p: unknown) => { pipeline = (p as { label: string }).label; return setPipeline(p); };
       pass.draw = (vertices: unknown, count: unknown, firstVertex: unknown, first: unknown) => {
+        if (pipeline.startsWith('particles') && pipeline.includes('.volume-fade')) {
+          assert.equal(group2, pipeline.includes('.soft') ? 'particles.depth' : 'particles.empty');
+        }
         if (pipeline.startsWith('particles')) draws.push({ pass: label, pipeline, first: first as number, count: count as number, vertices: vertices as number });
         return draw(vertices, count, firstVertex, first);
       };
@@ -580,4 +589,31 @@ test('named kinds, placement, rotation and parent ownership', async () => {
   frame(r, scene);
   assert.ok(rec[0] > 2 && rec[0] < 4, 'an explicit initial position starts the path before the first frame');
   r.engine.destroy(); r.fake.restore();
+});
+
+test('medium resolves multisampled scene depth before temporal sampling without depth of field', async () => {
+  const r = await rig('medium');
+  try {
+    r.engine.post.taa = true;
+    const scene = await r.engine.createScene(content());
+    frame(r, scene);
+    frame(r, scene); // The first frame requests readable depth.
+    assert.ok(r.passes.indexOf('depth resolve') >= 0 && r.passes.indexOf('depth resolve') < r.passes.indexOf('taa resolve'), r.passes.join());
+  } finally { r.engine.destroy(); r.fake.restore(); }
+});
+
+test('volume fading selects the correct slot 2 across hard and soft particle draws', async () => {
+  const r = await rig();
+  try {
+    (r.fake.device()!.limits as unknown as Record<string, number>).maxTextureDimension3D = 2048;
+    const scene = await r.engine.createScene(content(), {
+      volumes: [{ size: { width: 2, height: 2, depth: 2 }, position: [0, 0, 0], halfSize: [1, 1, 1],
+        medium: { scattering: [0, 0, 0], extinction: 0.5, emission: [0.5, 0, 0] }, density: new Uint8Array(8).fill(200) }],
+      particles: ['mist', 'spark', 'dust'].map((name, i) => ({ name, capacity: 16, maxEmitters: 1, rate: 60,
+        life: 1, size: 1, blend: 'premultiplied' as const, soft: i === 1 ? undefined : 0.5, volumeFade: true })),
+    });
+    for (const name of ['mist', 'spark', 'dust']) scene.addEmitter(name, { position: [0, 1, 0] });
+    for (let i = 0; i < 5; i++) frame(r, scene);
+    assert.equal(r.draws.filter(d => d.pipeline.includes('.volume-fade')).length, 3);
+  } finally { r.engine.destroy(); r.fake.restore(); }
 });

@@ -124,7 +124,8 @@ export class TriangleTree {
     this.frames = prepared ?? frames(px, tris.subarray(0, 3 * count));
     this.order = new Int32Array(count);
     for (let t = 0; t < count; t++) this.order[t] = t;
-    const capacity = Math.max(1, 2 * Math.ceil(count / LEAF) * 2);
+    // A midpoint split may isolate a single triangle. Each internal node has two children.
+    const capacity = Math.max(1, 2 * count - 1);
     this.boxes = new Float64Array(6 * capacity);
     this.first = new Int32Array(capacity);
     this.skip = new Int32Array(capacity);
@@ -138,7 +139,7 @@ export class TriangleTree {
     if (count > 0) this.build(0, count, centre);
   }
 
-  private build(start: number, end: number, centre: Float64Array): number {
+  private build(start: number, end: number, centre: Float64Array, depth = 0): number {
     const node = this.nodes++, { px, tris, order, boxes } = this;
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
     let cx0 = Infinity, cy0 = Infinity, cz0 = Infinity, cx1 = -Infinity, cy1 = -Infinity, cz1 = -Infinity;
@@ -165,9 +166,10 @@ export class TriangleTree {
       const t = order[i];
       if (centre[3 * t + axis] < split) { order[i] = order[mid]; order[mid++] = t; }
     }
-    if (mid === start || mid === end) mid = (start + end) >> 1;
-    this.first[node] = this.build(start, mid, centre);
-    this.skip[node] = this.build(mid, end, centre);
+    // Reserve enough stack for balanced splits of any remaining Int32-sized range.
+    if (mid === start || mid === end || depth >= this.stack.length - 32) mid = (start + end) >>> 1;
+    this.first[node] = this.build(start, mid, centre, depth + 1);
+    this.skip[node] = this.build(mid, end, centre, depth + 1);
     return node;
   }
 
@@ -352,7 +354,7 @@ class Surface {
     for (let i = start[a]; i < start[a + 1]; i++) {
       const u = 3 * list[i];
       for (let j = 0; j < 3; j++) {
-        if (set[u + j] === a) return set[u + (j + 1) % 3] === b && set[u + (j + 2) % 3] === c;
+        if (set[u + j] === a && set[u + (j + 1) % 3] === b && set[u + (j + 2) % 3] === c) return true;
       }
     }
     return false;

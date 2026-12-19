@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeWebGpu } from '../render/fakes.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { resolveContent } from '../../src/scene/named.ts';
 import { buildMesh, createEngine, geometry, lookAt, type Camera, type NamedContent } from '../../src/engine.ts';
 import { EngineError } from '../../src/core/assert.ts';
@@ -135,6 +136,21 @@ test('Scene.pick: the instance and uv0 under a CSS pixel, under both projections
   } finally {
     fake.restore();
   }
+});
+
+test('WebGL picking preserves a static index when its draw slot rounds toward the viewer', async () => {
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2' });
+  try {
+    const scene = await engine.createScene({
+      meshes: [{ ...pickBox(), pick: true }], materials: [{ name: 'base' }],
+      statics: [{ mesh: 0, position: [0, -2.1, 0] }],
+    });
+    const hit = createMeshHit();
+    assert.ok(scene.pick(new Float32Array([0, 5, 0.3, 0, -1, 0]), hit));
+    assert.equal(hit.staticIndex, 0);
+    assert.equal(hit.object, null);
+  } finally { engine.destroy(); }
 });
 
 test('named geometry builds like buildMesh and coexists with packed meshes', () => {

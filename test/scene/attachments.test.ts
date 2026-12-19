@@ -349,3 +349,16 @@ test('10 000 attachments whose parents all move resolve in under 0.5 ms', (t) =>
   const bound = process.env.ZORZA_TIMING === '1' ? 0.5 : 5;
   assert.ok(times[0] < bound, `fastest resolve ${times[0]} ms (bound ${bound} ms)`);
 });
+
+test('keepWorld refreshes both chains before replacing an unresolved attachment', () => {
+  const { dyn, att, spawn } = setup();
+  const root = spawn(), parent = spawn(), other = spawn(), child = spawn();
+  setTransform(dyn, root, [5, 0, 0, 2, 0, 0, 0, 1]);
+  attach(att, dyn, parent, root, undefined);
+  attach(att, dyn, child, other, { offset: { position: [3, 0, 0] } });
+  setTransform(dyn, other, [7, 0, 0, 1, 0, 0, 0, 1]);
+  attach(att, dyn, child, parent, { keepWorld: true });
+  resolveAttachments(att, dyn);
+  const i = liveSlot(dyn, child) * 8;
+  assert.deepEqual([...dyn.transforms.subarray(i, i + 8)], [10, 0, 0, 1, 0, 0, 0, 1]);
+});

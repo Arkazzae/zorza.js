@@ -331,11 +331,11 @@ export class JointStore {
     }
   }
 
-  /** Clears the force peaks and prepares the spring rows for every pass. */
-  prepare(): void {
+  /** Keep the force peaks across collision substeps until checkBreaks. */
+  prepare(firstInner = true): void {
     const high = this.meta[0], P = this.param;
     for (let j = 0; j < high; j++) {
-      this.force[2 * j] = 0; this.force[2 * j + 1] = 0;
+      if (firstInner) { this.force[2 * j] = 0; this.force[2 * j + 1] = 0; }
       const po = NPARAM * j;
       if (!(this.flags[j] & JF_SPRING) || !(P[po + J_HERTZ] > 0)) continue;
       makeSoft(soft, P[po + J_HERTZ], P[po + J_DAMPING], this.stepParams[0]);
@@ -543,6 +543,10 @@ export class JointStore {
           LIM[0] = P[po + J_UPPER] - tr; LIM[3] = -1;
           this.linearLimit(j, a, b, I_HI);
         }
+        const perp1 = I[o + I_PERP], perp2 = I[o + I_PERP + 1];
+        const axial = I[o + I_LO] - I[o + I_HI] + I[o + I_MOTOR];
+        const fm = Math.sqrt(perp1 * perp1 + perp2 * perp2 + axial * axial) * invH;
+        if (fm > this.force[2 * j]) this.force[2 * j] = fm;
       } else if (t === JOINT_DISTANCE || t === JOINT_SPRING) {
         lineDir(a, b);
         const len = row[0];
@@ -618,7 +622,13 @@ export class JointStore {
         if (P[po + J_TWIST_LO] > -3.14159) { LIM[0] = tw - P[po + J_TWIST_LO]; LIM[1] = m; LIM[2] = invH; LIM[3] = 1; this.angularLimit(j, a, b, I_TWLO); }
         if (P[po + J_TWIST_HI] < 3.14159) { LIM[0] = P[po + J_TWIST_HI] - tw; LIM[1] = m; LIM[2] = invH; LIM[3] = -1; this.angularLimit(j, a, b, I_TWHI); }
       }
-      const tq = Math.sqrt(I[o + 3] * I[o + 3] + I[o + 4] * I[o + 4] + I[o + 5] * I[o + 5]) * invH;
+      let tq: number;
+      if (t === JOINT_CONE) {
+        const swing = I[o + I_SWING], twist = I[o + I_TWLO] - I[o + I_TWHI];
+        tq = Math.sqrt(swing * swing + twist * twist) * invH;
+      } else {
+        tq = Math.sqrt(I[o + 3] * I[o + 3] + I[o + 4] * I[o + 4] + I[o + 5] * I[o + 5]) * invH;
+      }
       if (tq > this.force[2 * j + 1]) this.force[2 * j + 1] = tq;
     }
   }
@@ -829,15 +839,27 @@ export class JointStore {
     const po = NPARAM * j;
     this.param[po + J_MOTOR_SPEED] = speed;
     this.param[po + J_MOTOR_MAX] = maxForce;
-    if (enable) this.flags[j] |= JF_MOTOR; else this.flags[j] &= ~JF_MOTOR;
+    if (enable) this.flags[j] |= JF_MOTOR;
+    else {
+      this.flags[j] &= ~JF_MOTOR;
+      this.impulse[NIMP * j + I_MOTOR] = 0;
+    }
   }
 
   setLimits(j: number, lower: number, upper: number, enable = true): void {
     const po = NPARAM * j;
     this.param[po + J_LOWER] = lower;
     this.param[po + J_UPPER] = upper;
-    if (this.type[j] === JOINT_DISTANCE) { this.param[po + J_MIN] = lower; this.param[po + J_MAX] = upper; }
+    const distance = this.type[j] === JOINT_DISTANCE;
+    if (distance) {
+      this.param[po + J_MIN] = enable ? lower : 0;
+      this.param[po + J_MAX] = enable ? upper : Infinity;
+    }
     if (enable) this.flags[j] |= JF_LIMIT; else this.flags[j] &= ~JF_LIMIT;
+    // Warm start must never replay a row the velocity solver will skip.
+    if (!enable || (distance && (this.flags[j] & JF_SPRING) && lower >= upper)) {
+      this.impulse[NIMP * j + I_LO] = this.impulse[NIMP * j + I_HI] = 0;
+    } else if (upper >= 1e300) this.impulse[NIMP * j + I_HI] = 0;
   }
 
   setSpring(j: number, hertz: number, dampingRatio: number, length?: number): void {
@@ -845,7 +867,15 @@ export class JointStore {
     this.param[po + J_HERTZ] = hertz;
     this.param[po + J_DAMPING] = dampingRatio;
     if (length !== undefined) this.param[po + J_LENGTH] = length;
-    if (hertz > 0) this.flags[j] |= JF_SPRING; else this.flags[j] &= ~JF_SPRING;
+    if (hertz > 0) {
+      this.flags[j] |= JF_SPRING;
+      if (this.type[j] === JOINT_DISTANCE && this.param[po + J_MIN] >= this.param[po + J_MAX]) {
+        this.impulse[NIMP * j + I_LO] = this.impulse[NIMP * j + I_HI] = 0;
+      }
+    } else {
+      this.flags[j] &= ~JF_SPRING;
+      this.impulse[NIMP * j + I_AXIAL] = 0;
+    }
   }
 
   /** Hinge angle (rad) or slider translation (m); distance joints: current length. */

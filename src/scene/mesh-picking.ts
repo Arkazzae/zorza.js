@@ -298,6 +298,8 @@ export interface PickInstances {
   readonly count: number;
   /** Live handle per slot, 0 while free. */
   readonly handles: Int32Array;
+  /** Draw-only copies of static placements already tested in double precision. */
+  readonly staticSlot?: Uint8Array;
   readonly mesh: Int32Array;
   readonly visible: Uint8Array;
   /** 8 floats per slot: px py pz s | qx qy qz qw. */
@@ -358,7 +360,7 @@ export function pickMeshes(p: MeshPicker, r: ArrayLike<number>, inst: PickInstan
   const tr = inst.transforms, st = inst.stretch, stretched = st.length > 0, meshes = p.meshes, n = meshes.length;
   for (let slot = 1; slot < inst.count; slot++) {
     const handle = inst.handles[slot];
-    if (handle === 0 || inst.visible[slot] === 0) continue;
+    if (handle === 0 || inst.visible[slot] === 0 || inst.staticSlot?.[slot]) continue;
     const mesh = inst.mesh[slot];
     if (!(mesh >= 0 && mesh < n)) continue;
     const pm = meshes[mesh];

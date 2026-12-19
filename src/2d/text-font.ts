@@ -308,7 +308,9 @@ export class DynamicFont<R extends TextureRecord> {
     this.#rasterizer.measure(css, text, m);
     const limit = this.pageSize;
     if (!(Math.abs(m.advance) <= limit && Math.abs(m.left) <= limit && Math.abs(m.right) <= limit &&
-      Math.abs(m.ascent) <= limit && Math.abs(m.descent) <= limit && Math.abs(m.fontAscent) <= limit && Math.abs(m.fontDescent) <= limit)) {
+      Math.abs(m.ascent) <= limit && Math.abs(m.descent) <= limit &&
+      (Number.isNaN(m.fontAscent) || Math.abs(m.fontAscent) <= limit) &&
+      (Number.isNaN(m.fontDescent) || Math.abs(m.fontDescent) <= limit))) {
       fail('2D font: the rasterizer measured a non-finite glyph or one larger than an atlas page');
     }
     return m;

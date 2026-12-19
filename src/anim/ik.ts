@@ -60,7 +60,7 @@ export function createTwoBoneIK(skel: Skeleton, desc: TwoBoneIKDesc): TwoBoneIK 
 
 const q = new Float64Array(16);
 const v = new Float64Array(16);
-const saved = new Float64Array(8);
+const saved = new Float64Array(12);
 
 function clamp1(x: number): number {
   return x < -1 ? -1 : x > 1 ? 1 : x;
@@ -76,7 +76,12 @@ export function solveTwoBoneIK(skel: Skeleton, pose: Pose, model: Float64Array, 
   if (!ik.enabled || !(ik.weight > 0)) return;
   const a = ik.root * 12, b = ik.mid * 12, c = ik.end * 12;
   const r = pose.r;
-  for (let i = 0; i < 4; i++) { saved[i] = r[ik.root * 4 + i]; saved[4 + i] = r[ik.mid * 4 + i]; }
+  const orientEnd = !Number.isNaN(ik.endRotation[0]);
+  if (ik.weight < 1) for (let i = 0; i < 4; i++) {
+    saved[i] = r[ik.root * 4 + i];
+    saved[4 + i] = r[ik.mid * 4 + i];
+    if (orientEnd) saved[8 + i] = r[ik.end * 4 + i];
+  }
   worldToModel(world, ik.target, 0, v, 9);
   const tx = v[9], ty = v[10], tz = v[11];
   const hasPole = ik.pole[0] === ik.pole[0];
@@ -174,7 +179,7 @@ export function solveTwoBoneIK(skel: Skeleton, pose: Pose, model: Float64Array, 
   }
 
   // 4. End rotation (world → model: conj(instance) · target), set via the delta to the current model rotation.
-  if (ik.endRotation[0] === ik.endRotation[0]) {
+  if (orientEnd) {
     const wx = world[4], wy = world[5], wz = world[6], ww = world[7];
     const ex = ik.endRotation[0], ey = ik.endRotation[1], ez = ik.endRotation[2], ew = ik.endRotation[3];
     // m = conj(W) · E
@@ -193,11 +198,11 @@ export function solveTwoBoneIK(skel: Skeleton, pose: Pose, model: Float64Array, 
     refreshPath(skel, pose, model, ik.lowerPath);
   }
 
-  // Partial weight: blend root and mid back towards the animated rotations.
+  // Partial weight: blend every edited local rotation back towards the animated rotations.
   if (ik.weight < 1) {
     const w = ik.weight;
-    for (let i = 0; i < 2; i++) {
-      const s = i * 4, o = (i === 0 ? ik.root : ik.mid) * 4;
+    for (let i = 0; i < (orientEnd ? 3 : 2); i++) {
+      const s = i * 4, o = (i === 0 ? ik.root : i === 1 ? ik.mid : ik.end) * 4;
       let x = r[o], y = r[o + 1], z = r[o + 2], ww = r[o + 3];
       const d = x * saved[s] + y * saved[s + 1] + z * saved[s + 2] + ww * saved[s + 3];
       const k = d < 0 ? -w : w, ka = 1 - w;

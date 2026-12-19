@@ -244,3 +244,9 @@ test('a hex literal is all of its digits: only i or u is a suffix there', () => 
   assert.match(glsl('fn f(x: i32) -> i32 { return x & 0xff; }'), /x & 255\)/);
   assert.throws(() => check('fn f() { let a = 0x1p4; }'));
 });
+
+test('integer division splats scalar operands and abstract float remainder uses truncation', () => {
+  assert.match(glsl('fn f() -> vec3i { return vec3i(4, 6, 8) / 2; }'), /wgsl_div_int3\(ivec3\(4, 6, 8\), ivec3\(2\)\)/);
+  assert.match(glsl('fn f(v: vec2u) -> vec2u { return 8u / v; }'), /wgsl_div_uint2\(uvec2\(8u\), v\)/);
+  assert.match(glsl('fn f() { if (5.5 % 2.0 > 1.0) { return; } }'), /wgsl_rem_float\(5.5, 2.0\)/);
+});

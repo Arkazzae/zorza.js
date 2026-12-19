@@ -242,3 +242,30 @@ test('stream relocation updates both twin rows without modifying the live table 
     assert.equal(g.features[row], (g.features[start] | flags) >>> 0);
   }
 });
+
+test('a superseding level waits for the cancelled buffer under a tight budget', async () => {
+  const { manifest, pages } = packClusterMesh(mesh, 4096);
+  const [root, middle] = manifest.levels, full = manifest.levels.at(-1)!;
+  assert.ok(middle.error > 0);
+  const budget = root.bytes + full.bytes;
+  let release!: () => void;
+  const pause = new Promise<void>(resolve => { release = resolve; });
+  const stream = await ClusterStream.open(manifest, async page => {
+    if (page === middle.firstPage) await pause;
+    return pages[page];
+  }, budget);
+  const first = stream.request(middle.error);
+  const cancelled = stream.request(0);
+  stream.cancel();
+  assert.equal(await cancelled, false);
+  const superseded = stream.request(0);
+  const next = stream.request(0);
+  assert.equal(await superseded, false);
+  assert.equal(stream.loadingBytes, middle.bytes);
+  assert.equal(stream.mesh.clusterLod, undefined);
+  release();
+  assert.equal(await first, false);
+  assert.equal(await next, true);
+  assert.equal(stream.loadingBytes, 0);
+  assert.equal(stream.residentBytes, budget);
+});

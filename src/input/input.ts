@@ -336,7 +336,7 @@ export function createInput(options: InputOptions = {}): Input {
 
   let recorder: Recorder | null = null;
   let replayer: Replayer | null = null;
-  let replayLoop = false;
+  let replayLoop = false, replayHasTime = false;
   let replayEnd: (() => void) | null = null;
   let lockPending = false, lockUnadjusted = false;
   // Chrome rejects the request's promise and then fires pointerlockerror for the same
@@ -832,7 +832,8 @@ export function createInput(options: InputOptions = {}): Input {
     beginBlock(rec, TAG_PRELUDE, input.time);
     const s = q.scratch;
     s.fill(0);
-    writeEvent(rec, EV_RESET, 0, input.time, s, 0);
+    // Distinguish a previous frame at timestamp zero from a recording started before frame one.
+    writeEvent(rec, EV_RESET, input.frame ? 1 : 0, input.time, s, 0);
     s[0] = input.width; s[1] = input.height; s[2] = input.dpr;
     writeEvent(rec, EV_RESIZE, 0, input.time, s, 0);
     s.fill(0);
@@ -906,9 +907,13 @@ export function createInput(options: InputOptions = {}): Input {
     const rp = replayer!;
     resetDevices();
     for (let i = 0; i < processors.length; i++) processors[i].reset?.();
+    replayHasTime = false;
     if (peekTag(rp) !== TAG_PRELUDE) return;
     q.count = 0;
     readBlock(rp, q, pads);
+    input.time = rp.now;
+    // Older recordings did not use the reset code. A nonzero time still identifies a prior frame.
+    replayHasTime = rp.now !== 0 || (q.count > 0 && q.kind[0] === EV_RESET && q.code[0] === 1);
     applyEvents();
     processPads(pads);
     clearPadEdges(pads);
@@ -933,7 +938,10 @@ export function createInput(options: InputOptions = {}): Input {
     let frameNow = now ?? (timing ? t0 : perf());
     beginKeyboardFrame(kb);
     beginPointerFrame(ptr);
+    let hasPrevious = stats.frame !== 0;
     if (input.replaying && startReplayBlock()) {
+      hasPrevious = replayHasTime;
+      replayHasTime = true;
       frameNow = replayer!.now;
       input.replayFrame++;
       stats.replayFrame = input.replayFrame;
@@ -945,7 +953,7 @@ export function createInput(options: InputOptions = {}): Input {
     }
     const prev = input.time;
     input.time = frameNow;
-    let dt = stats.frame === 0 ? 0 : (frameNow - prev) * 0.001;
+    let dt = hasPrevious ? (frameNow - prev) * 0.001 : 0;
     if (!(dt > 0)) dt = 0; else if (dt > 0.1) dt = 0.1;
     input.dt = dt;
     input.frame++;

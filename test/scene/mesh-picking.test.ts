@@ -305,3 +305,14 @@ test('mesh picking allocates nothing per pick', async () => {
   const run = await runProbe([...flags, script]);
   assert.equal(run.status, 0, run.stderr || run.signal || 'mesh picking allocation probe failed');
 });
+
+test('mesh picking ignores the rounded draw slot of a static placement', () => {
+  const position = [0, -2.1, 0];
+  const picker = createMeshPicker({ meshes: [pickBox()], statics: [{ mesh: 0, position }] }, { meshes: [0] });
+  const inst = { ...slots(2, false), staticSlot: new Uint8Array([0, 1]) };
+  put(inst, 1, 42, 0, position, [0, 0, 0, 1], [1, 1, 1]);
+  const hit = createMeshHit();
+  assert.ok(pickMeshes(picker, ray([0, 5, 0.3], [0, -1, 0]), inst, hit));
+  assert.equal(hit.staticIndex, 0);
+  assert.equal(picker.handle, 0);
+});

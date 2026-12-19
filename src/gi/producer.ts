@@ -486,12 +486,13 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
     lifting = faceCount <= MAX_FACES && least > 0.1 * length;
     if (lifting) { away[0] = sx / least; away[1] = sy / least; away[2] = sz / least; }
     const phase = probe * GOLDEN_ANGLE, cos = Math.cos(phase), sin = Math.sin(phase);
+    const base = cacheSlot(probe) * raysPerProbe;
     for (let w = 0; w < waitCount; w++) {
       const i = waiting[w];
       ray[3] = cos * rays[i] - sin * rays[i + 2];
       ray[4] = rays[i + 1];
       ray[5] = sin * rays[i] + cos * rays[i + 2];
-      bounce(probe * raysPerProbe + i / 3, false, 0);
+      bounce(base + i / 3, false, 0);
       if (schedule) schedule.segment(ray, sample);
       accumulate();
     }

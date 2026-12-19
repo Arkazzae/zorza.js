@@ -245,3 +245,30 @@ test('music: play before unlock waits for the gesture', async () => {
   r.step(0.02);
   assert.equal(music().length, 1);
 });
+
+test('music rejects ambiguous sound and intro parts, or a loop without an intro', () => {
+  const r = rig();
+  for (const id of ['a', 'b', 'c']) r.buf(id, 3, { bus: 'music' });
+  assert.throws(() => r.music.define('ambiguous', { sound: 'a', intro: 'a', loop: 'b', stems: ['c'] }), /sound.*intro/);
+  assert.throws(() => r.music.define('orphan', { loop: 'b' }), /intro/);
+  assert.throws(() => r.music.define('mixed', { sound: 'a', loop: 'b' }), /intro/);
+  r.music.define('one', { sound: 'a', stems: ['c'] });
+  r.music.define('two', { intro: 'a', loop: 'b', stems: ['c'] });
+  for (const name of ['one', 'two']) {
+    assert.ok(r.music.play(name));
+    assert.ok(r.music.setStemVolume(0, 0.5));
+    assert.equal(r.music.setStemVolume(1, 0.5), false);
+  }
+});
+
+test('the active deck keeps its actual stem layout when the track is redefined', () => {
+  const r = rig();
+  r.buf('a', 2); r.buf('b', 3);
+  const mu = r.music;
+  mu.define('a', { stems: ['a'] });
+  assert.ok(mu.play('a'));
+  mu.define('a', { intro: 'a', loop: 'b', stems: ['a', 'b'] });
+  assert.equal(mu.setStemVolume(0, 0.5), true);
+  assert.equal(mu.setStemVolume(1, 0.5), false);
+  assert.equal(mu.setStemVolume(0.5, 0.5), false);
+});

@@ -620,6 +620,7 @@ function traverse(
     };
     for (let f = 0; f < faces; f++) {
       let corner = 3 * f;
+      if (faceVisited[f]) continue;
       stacks[0].push(corner);
       best = 0;
       const tv = cv[corner], nv = cv[next(corner)], pv = cv[previous(corner)];
@@ -633,7 +634,8 @@ function traverse(
           faceVisited[(corner / 3) | 0] = 1;
           const v = cv[corner];
           if (!vertexVisited[v]) visit(v, corner);
-          const r = right(corner), l = leftOf(corner);
+          const r = seamEdge && seamEdge[next(corner)] ? -1 : right(corner);
+          const l = seamEdge && seamEdge[previous(corner)] ? -1 : leftOf(corner);
           const rVisited = isFaceVisited(r), lVisited = isFaceVisited(l);
           if (!lVisited) {
             const p = priority(l);

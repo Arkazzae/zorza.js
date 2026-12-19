@@ -203,10 +203,13 @@ class Emitter {
       const fn = { '<': 'lessThan', '>': 'greaterThan', '<=': 'lessThanEqual', '>=': 'greaterThanEqual', '==': 'equal', '!=': 'notEqual' }[e.op as '<'];
       return `${fn}(${l}, ${r})`;
     }
-    if (e.op === '%' || (e.op === '/' && (s === 'i32' || s === 'u32'))) {
+    if (e.op === '%' || (e.op === '/' && (s === 'i32' || s === 'u32' || s === 'aint'))) {
       const t = lt.k === 'vec' || rt.k !== 'vec' ? lt : rt;
-      if (s === 'f32') return `${this.floatRem(t)}(${l}, ${r})`;
-      return `${this.intDivRem(e.op as '/' | '%', t)}(${l}, ${r})`;
+      if (s === 'f32' || s === 'afloat') return `${this.floatRem(t)}(${l}, ${r})`;
+      // The integer helper takes two operands of the same shape.
+      const a = t.k === 'vec' && lt.k === 'scalar' ? `${this.type(t)}(${l})` : l;
+      const b = t.k === 'vec' && rt.k === 'scalar' ? `${this.type(t)}(${r})` : r;
+      return `${this.intDivRem(e.op as '/' | '%', t)}(${a}, ${b})`;
     }
     if (e.op === '<<' || e.op === '>>') return `(${l} ${e.op} (${r} & ${rt.k === 'vec' ? `uvec${rt.n}(31u)` : '31u'}))`;
     if (s === 'bool' && (e.op === '&' || e.op === '|')) return `(${l} ${e.op}${e.op} ${r})`;

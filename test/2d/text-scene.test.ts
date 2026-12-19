@@ -363,3 +363,28 @@ for (const backend of backends) {
     engine.destroyFont(font);
   });
 }
+
+test('dynamic text falls back for missing font bounds and still validates glyph ink', async () => {
+  const rig = await textEngine('webgl2');
+  const { engine } = rig;
+  try {
+    const rasterizer = fakeRasterizer(), measure = rasterizer.measure;
+    let invalid = false;
+    rasterizer.measure = (css, text, out) => {
+      measure(css, text, out);
+      out.fontAscent = out.fontDescent = NaN;
+      if (invalid) out.ascent = NaN;
+    };
+    const font = engine.createFont({ family: 'sans-serif', rasterizer });
+    const scene = engine.createScene({ textCapacity: 1 });
+    const camera = engine.createCamera({ x: 32, y: 24 });
+    const label = scene.addText({ font, text: 'A\nA', size: 16 });
+    engine.render(scene, camera);
+    const drawn = quads(scene);
+    assert.equal(drawn.length, 2);
+    assert.equal(drawn[1].y - drawn[0].y, 16);
+    invalid = true;
+    label.text = 'Z';
+    assert.throws(() => engine.render(scene, camera), /non-finite/);
+  } finally { rig.destroy(); }
+});
