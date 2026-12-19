@@ -290,7 +290,11 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
         gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
         if (upload > 0) {
           const start = scene.firstUpload * QUAD_BYTES;
-          gl.bufferSubData(gl.ARRAY_BUFFER, start, scene.upload, start / 4, upload / 4);
+          if (upload === QUAD_BYTES && batching?.editWords) {
+            const first = start / 4 + batching.editStart;
+            gl.bufferSubData(gl.ARRAY_BUFFER, first * 4, scene.upload, first, batching.editWords);
+            extraUpload += batching.editWords * 4 - upload;
+          } else gl.bufferSubData(gl.ARRAY_BUFFER, start, scene.upload, start / 4, upload / 4);
           if (emission) {
             gl.bindBuffer(gl.ARRAY_BUFFER, emission.handle);
             gl.bufferSubData(gl.ARRAY_BUFFER, scene.firstUpload * 4, scene.uploadEmission!, scene.firstUpload, scene.uploadCount);

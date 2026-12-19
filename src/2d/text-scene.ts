@@ -390,6 +390,7 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     if (this.features) {
       if (this.features.retryUpload) this.#previousCount = 0;
       this.features.reuseSlots = false;
+      this.features.editWords = 0;
     }
     this.flushObjects();
     let first: number;
@@ -449,7 +450,15 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
         (emission && emission[i] !== oldEmission![i]);
       if (!changed) {
         for (let j = start; j < start + QUAD_FLOATS; j++) {
-          if (previous[j] !== words[j]) { changed = true; break; }
+          if (previous[j] === words[j]) continue;
+          if (first === count && this.features?.reuseSlots && !emission) {
+            let last = start + QUAD_FLOATS - 1;
+            while (last > j && previous[last] === words[last]) last--;
+            this.features.editStart = j - start;
+            this.features.editWords = last - j + 1;
+          }
+          changed = true;
+          break;
         }
         if (!changed) continue;
       }

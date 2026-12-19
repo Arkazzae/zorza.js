@@ -78,6 +78,9 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
   readonly items: Uint32Array<ArrayBuffer>;
   /** An in-place refresh of poses or glyphs leaves the existing GPU texture slots intact. */
   reuseSlots = false;
+  /** Word range of a single edited record, relative to its start. Zero length means a whole record. */
+  editStart = 0;
+  editWords = 0;
   /** A failed GL upload requires a full gather and replacement of every retained stream. */
   retryUpload = false;
   /** World offset of all visible quads relative to the unchanged GPU buffer. */

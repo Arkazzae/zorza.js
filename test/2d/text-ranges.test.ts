@@ -45,9 +45,9 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         assert.equal(engine.stats.drawCalls, 1);
       }
       draw('AAA', 3 * (QUAD_BYTES + 4), 0);
-      draw('ABA', QUAD_BYTES, 0);
+      draw('ABA', fake ? 4 : QUAD_BYTES, 0);
       draw('ADA', QUAD_BYTES + 4, 1);
-      draw('ACA', QUAD_BYTES, 1);
+      draw('ACA', fake ? 4 : QUAD_BYTES, 1);
       draw('AAA', QUAD_BYTES + 4, 0);
       draw('AAA', 0, 0);
     } finally { engine.destroy(); gpu?.restore(); }
@@ -87,8 +87,8 @@ test('a shifted text scene keeps its upload shadow in resident coordinates for t
     const label = scene.addText({ font, text: 'AA', x: 34, y: 4 });
     draw(0, 300);
     label.text = 'AB';
-    const last = draw(null, QUAD_BYTES);
-    assert.deepEqual(last.map(c => c[2]), [4 * QUAD_BYTES]);
+    const last = draw(null, 4);
+    assert.deepEqual(last.map(c => [c[2], c[4], c[5]]), [[4 * QUAD_BYTES + 24, QUAD_BYTES + 6, 1]]);
     for (const s of sprites) s.x++;
     // The label holds still while the sprites move.
     draw(null, 3 * QUAD_BYTES);
@@ -195,7 +195,7 @@ test('2D batched sprite motion and bitmap edits match a full gather, including c
     }
     compare();
     label.text = 'AB';
-    assert.equal(compare(), QUAD_BYTES);
+    assert.equal(compare(), 4);
     label.text = 'CD'; compare();
     label.text = 'CC'; compare();
     late.x = 29; late.rotation = 0.1; compare();
