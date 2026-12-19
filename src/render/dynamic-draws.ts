@@ -862,6 +862,22 @@ export function markDirty(set: DynamicSet, h: number): void {
 
 /** Marks instances [first, first + count) as changed: for callers that move many at once. */
 export function markDirtyRange(set: DynamicSet, first: number, count: number): void {
+  const start = set.rangeFirst, end = set.rangeEnd;
+  if (end > start && (first > end || first + count < start)) {
+    const stop = Math.min(set.count, first + count);
+    first = Math.max(0, first);
+    if (!(stop > first) || !Number.isInteger(first) || !Number.isInteger(stop)) return;
+    // Keep the longer run contiguous. The normal sparse path deduplicates
+    // the other slots, tracks parents and decides which gaps to upload.
+    if (stop - first <= end - start) {
+      for (let h = first; h < stop; h++) markDirty(set, h);
+    } else {
+      for (let h = start; h < end; h++) markDirty(set, h);
+      set.rangeFirst = first;
+      set.rangeEnd = stop;
+    }
+    return;
+  }
   markRange(set, first, count, set.count);
 }
 

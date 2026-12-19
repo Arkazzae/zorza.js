@@ -329,11 +329,7 @@ export function wrapScene(
       return first;
     },
     moved(first, count) {
-      if (st === null) return;
-      const d = st.dyn;
-      // Keep isolated edits off the bulk span. The uploader already merges nearby slots.
-      if (count === 1 && d.rangeEnd > d.rangeFirst && (first < d.rangeFirst - 1 || first > d.rangeEnd)) markDirty(d, first);
-      else markDirtyRange(d, first, count);
+      if (st !== null) markDirtyRange(st.dyn, first, count);
     },
     show(slot, v) { if (st !== null) setDynamicVisible(st.dyn, st.internal.arena, slot, v); },
     remove(h) { if (st !== null) despawnDynamic(st.dyn, h); },
