@@ -34,6 +34,8 @@ export function batchShader(emission: boolean, transparent = false): string {
   }
   let color=t*in.tint;`;
   return editText(quadShader(emission, read), [
+    // projectSprites keeps styled scenes in world coordinates, even inside a group.
+    [/  var clip:vec2f;\n  if camera\.x<0\. \{[^}]+\} else \{\n    clip=(.*);\n  \}/, '  let clip=$1;', 1],
     // The atlas bounds belong to the stock linear filter. Slot batches always sample nearest.
     ['  @location(3) @interpolate(flat) r:vec4f,\n', '', 1],
     ['vec4f(b.zw,b.zw+d),', '', 1],
