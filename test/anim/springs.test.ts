@@ -143,3 +143,20 @@ test('world-space spring lengths and contacts follow instance scale', () => {
     for (const y of positions) assert.ok(Math.abs(y - positions[0]) < 1e-6);
   }
 });
+
+test('resizing a resting chain keeps both particle histories aligned before and after a substep', () => {
+  for (const dt of [1 / 240, 1 / 60]) {
+    const { world, inst, sc } = rig(chainSkeleton('side'), { gravity: [0, 0, 0] });
+    for (let frame = 0; frame < 5; frame++) world.update(1 / 60);
+    for (const scale of [3, 0.5, 1]) {
+      world.setWorldTransform(inst, 0, 0, 0, 0, 0, 0, 1, scale);
+      world.update(dt);
+      for (let i = 0; i < sc.count; i++) {
+        const tail = scale * 0.1 * (i + 2);
+        assert.ok(angle(inst.pose.r, (i + 1) * 4, [0, 0, 0, 1], 0) < 1e-5, 'joint ' + i + ' flipped');
+        assert.ok(Math.abs(sc.pos[3 * i] - tail) < 1e-6);
+        assert.ok(Math.abs(sc.prev[3 * i] - tail) < 1e-6);
+      }
+    }
+  }
+});
