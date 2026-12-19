@@ -103,6 +103,18 @@ The benchmark `bin` starts with positive clearance between all boxes and the wal
 
 The retention check counts a body after its entire nominal projection clears an outer wall face or floor edge. It measures floor penetration with the body's vertical support. The labels for wall exits use the height of the last outward crossing of the inner wall face by the centre, interpolated between steps. They describe the sampled trajectory.
 
+### Six-seed ragdoll diagnostic
+
+Run `node bench/physics/ragdoll-gate.ts` for an untimed JSON report. Each seed runs 440 dynamic bodies for 900 steps. The diagnostic records the peak anchor gap and counts each part that goes entirely below the floor after any step, even if it returns. It measures overlap every tenth step from 610 to 900, excluding linked pairs. The report gives the largest sampled depth and the final depth in mm.
+
+To run the seeds in separate processes, use `--seed 1` through `--seed 6`. Save each result in its own file. The command below checks completeness and combines the files from one revision and Node version.
+
+```sh
+node bench/physics/ragdoll-gate.ts seed-1.json seed-2.json seed-3.json seed-4.json seed-5.json seed-6.json
+```
+
+Add `--check` to either six-seed command to apply the [section 8](../../docs/development/plan-0.8.0.md#8-ragdoll-anchors-with-cone-limits) accuracy targets from `1af31a27`. It checks the median peak gap, both median overlap depths and the median final swing and twist errors in radians. A floor loss in any seed fails the check. The regular qualification suite runs separately.
+
 ## Phases
 
 The suite runs up to 8 phases:
