@@ -36,7 +36,13 @@ Each GPU window uses 16 warmups and 48 measured frames. WebGPU takes the union o
 
 GPU is the deciding metric. Check CPU non-regression, first use, frame intervals, warmed allocation evidence and release limits separately before closing the gate. Capture driver details with the host record. Do not combine launches from different revisions, machines or browser builds.
 
-## Why the linear layer can fail exact parity
+## Linear layer precision
+
+The renderer keeps the premultiplied surface of a completed layer available to eligible nearest-sampled sprites. These sprites can read it directly, including in multi-texture batches. The straight-alpha target remains available to other readers. A texture write or filter can invalidate the premultiplied source.
+
+On h3 at `f6ecf9c0`, `--space linear` matched both phases exactly for canvas, layer and layer-batched on WebGPU and WebGL 2 with PixiJS 8.23.0. This checks the primary-colour fixture. The native and unorm modes use different colour paths and need separate comparisons.
+
+### Why reading the straight target could differ
 
 On h3 with PixiJS 8.23.0, the first phase differs in green on the 64 × 64 overlap over black. At (120, 200) WebGL 2 readback immediately after the sprite batch gave both engines premultiplied sRGB storage bytes [137, 188, 0, 192]. Pixi samples that texture directly. Zorza divides decoded RGB by alpha and writes a straight-alpha sRGB8 target. A separate capture on WebGL 2 and WebGPU returned [156, 214, 0, 192]. The sprite sampler then multiplies decoded RGB by alpha again.
 
@@ -48,4 +54,4 @@ To isolate the extra rounding, draw a nearest-sampled 256 × 1 straight RGBA8 te
 | 214 | 189 | 225 |
 | Pixi layer result | 188 | 225 |
 
-Changing rounding would move the error to the other background. These observations are device-specific diagnostics. Keep both phases and backgrounds in the exact comparison. Bypassing the straight target for stock sprites would also require checking consistency with capture, custom texture reads and filtering.
+Changing rounding would move the error to the other background. These observations are device-specific diagnostics. Keep both phases and backgrounds in the exact comparison. Check capture, custom texture reads and filtering separately.

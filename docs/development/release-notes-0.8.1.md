@@ -24,6 +24,8 @@ On WebGL 2, eligible batches of sprites with different textures can move togethe
 - Soft particles still require high or ultra quality. Volume fading also works with soft particles off.
 - WebGL 2 prepares material variants for mirrored and stretched instances. Shader translation handles integer vector division and floating point remainder.
 - Attaching a child with `keepWorld` uses the latest parent pose. Reused instances receive fresh user data and texture bindings. Picking visits each static instance once.
+- Distant edits to blocks of 3D instances can skip the unchanged transforms between them. The renderer still combines nearby edits and dense runs to limit GPU calls.
+- With multiple cameras, [frame statistics](../reference/stats.md#draws-geometry-and-memory) include uploads, visible items and culled items from every view. A transform uploaded once counts once.
 
 ## Physics and replays
 
@@ -44,4 +46,4 @@ Saved replay hashes for `joint-hinge`, `joint-mechanisms` and `snapshot` change 
 - Disabling or blocking a look controller releases its drag. Replays restore the initial timestamp, including zero. Indexed gamepad bindings accept positive half-axes such as `PadLY+@0`.
 - Seeking a paused stream updates the position used at resume. Invalid seeks leave the position intact.
 - `MusicPlayer.define` rejects a single sound combined with an intro or loop. An intro and loop must be supplied together. Stem indices follow the active track.
-- Dynamic fonts fall back to text metrics when the browser returns invalid font measurements.
+- Dynamic fonts fall back to text metrics when the browser returns `NaN` for font ascent or descent.
