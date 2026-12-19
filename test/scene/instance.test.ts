@@ -394,6 +394,23 @@ test('worldPosition in a scene with per-axis scale composes the stretched chain 
   for (let k = 0; k < 3; k++) assert.ok(Math.abs(after[k] - [6, 6, 1][k]) < 1e-5, `after: ${after}`);
 });
 
+test('scale writes use the three validated components once on a root and a child', async (t) => {
+  const s = await objectScene({ stretchMeshes: true }); t.after(s.close);
+  const root = s.scene.add('sbox'), child = s.scene.add('stri', { parent: root });
+  for (const o of [root, child]) {
+    let reads = 0;
+    o.scale = {
+      length: 3,
+      get 0() { reads++; return -0.5; },
+      get 1() { reads++; return 2; },
+      get 2() { reads++; return 1.25; },
+    };
+    assert.equal(reads, 3);
+    throwsEngine(() => o.scale.set(1, 2 ** 128, 3), /finite float32/);
+    assert.deepEqual([o.scale.x, o.scale.y, o.scale.z], [-0.5, 2, 1.25]);
+  }
+});
+
 test('an array scale on a child whose mesh says stretch: true, and a refusal naming it on one that does not', async (t) => {
   const s = await objectScene({ stretchMeshes: true }); t.after(s.close);
   const parent = s.scene.add('box', { position: [0, 0, 0] });

@@ -731,17 +731,19 @@ export class Instance {
       return;
     }
     if (v === null || typeof v !== 'object' || !(v.length >= 3)) fail('scale: expected a number or three numbers');
-    checkF32(v[0], 'scale'); checkF32(v[1], 'scale'); checkF32(v[2], 'scale');
+    const x = v[0], y = v[1], z = v[2];
+    if (typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number'
+      || !(x > -F32_OVERFLOW && x < F32_OVERFLOW && y > -F32_OVERFLOW && y < F32_OVERFLOW && z > -F32_OVERFLOW && z < F32_OVERFLOW)) notF32('scale');
     const t = target(this, s), row = tRow;
     if (row < 0) {
       const n = DRAW_IN;
-      n[0] = v[0]; n[1] = v[1]; n[2] = v[2];
+      n[0] = x; n[1] = y; n[2] = z;
       writeDynamicScale(dyn, s, this._root.core.arena.names);
       return;
     }
     // A child: the offset's uniform scale is the largest |component|, its factors the components divided by it.
-    const att = this._root.att, x = v[0], y = v[1], z = v[2];
-    if (att.kind[row] === 0) checkUniformMeshScale(dyn.mesh[s], this._root.core.arena.names, x, y, z);
+    const att = this._root.att;
+    if (att.kind[row] === 0 && (x !== y || y !== z || x < 0)) checkUniformMeshScale(dyn.mesh[s], this._root.core.arena.names, x, y, z);
     const m = Math.max(Math.abs(x), Math.abs(y), Math.abs(z)), a = att.offsetAxes, a4 = row * 4;
     t[row * 8 + 3] = m;
     a[a4] = m > 0 ? x / m : 1; a[a4 + 1] = m > 0 ? y / m : 1; a[a4 + 2] = m > 0 ? z / m : 1;

@@ -80,6 +80,9 @@ export const STRETCH_FLOATS = 4;
 export const STRETCH_BYTES = 16;
 export const STRETCH_SLOT_BYTES = TRANSFORM_BYTES + STRETCH_BYTES;
 
+/** Arguments for the next instance write. Passing fractional values separately boxes them when V8 cannot inline. */
+export const DRAW_IN = new Float64Array(4);
+
 /**
  * Splits a per-axis scale into a slot's word 3, the largest |component|, and its ratios, each component divided by it
  * (signed; 1 on every axis for a zero scale): the bulk contract of Scene.transforms and Scene.stretch, unchecked. Writes
@@ -87,7 +90,14 @@ export const STRETCH_SLOT_BYTES = TRANSFORM_BYTES + STRETCH_BYTES;
  * Allocation-free.
  */
 export function writeScale(transforms: Float32Array, stretch: Float32Array, slot: number, sx: number, sy: number, sz: number): number {
-  const ax = sx < 0 ? -sx : sx, ay = sy < 0 ? -sy : sy, az = sz < 0 ? -sz : sz;
+  DRAW_IN[0] = sx; DRAW_IN[1] = sy; DRAW_IN[2] = sz;
+  return writeScaleFromInput(transforms, stretch, slot);
+}
+
+/** Split the three axes already in DRAW_IN, preserving signed zero in the magnitude calculation. */
+export function writeScaleFromInput(transforms: Float32Array, stretch: Float32Array, slot: number): number {
+  const sx = DRAW_IN[0], sy = DRAW_IN[1], sz = DRAW_IN[2];
+  const ax = sx * (sx < 0 ? -1 : 1), ay = sy * (sy < 0 ? -1 : 1), az = sz * (sz < 0 ? -1 : 1);
   const u = ax >= ay ? (ax >= az ? ax : az) : ay >= az ? ay : az, o = slot * STRETCH_FLOATS;
   transforms[slot * TRANSFORM_FLOATS + 3] = u;
   // Exact division, so the largest ratio is exactly ±1 and none exceeds it: the cull radius stays conservative.

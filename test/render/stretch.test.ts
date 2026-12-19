@@ -273,6 +273,16 @@ const ratiosOf = (s: V3): { u: number; r: V3 } => {
 };
 const deg = (a: V3, b: V3): number => Math.acos(Math.min(1, dot(unit(a), unit(b)))) * 180 / Math.PI;
 
+test('writeScale keeps signed zero and picks the first axis on a tie', () => {
+  const t = new Float32Array(8), st = new Float32Array(4);
+  assert.equal(writeScale(t, st, 0, -0, 0, 0), 0);
+  assert.equal(t[3], -0);
+  assert.deepEqual(Array.from(st), [1, 1, 1, 0]);
+  assert.equal(writeScale(t, st, 0, 0.75, -0.75, -0), 1);
+  assert.equal(t[3], 0.75);
+  assert.deepEqual(Array.from(st), [1, -1, -0, 0]);
+});
+
 test('normals: a stretched and a mirrored sphere and box, against the exact surface normals, float32 inputs', () => {
   let worstSphere = 0, worstBox = 0, worstTangent = 0, worstWorld = 0, signs = 0, windings = 0, mirroredCount = 0, n = 0;
   for (let trial = 0; trial < 4000; trial++) {
