@@ -76,16 +76,14 @@ test('2D WebGL bitmap edits preserve the resident quads across reflow, culling a
       fake.calls.length = 0;
       engine.render(scene, camera);
       let bytes = 0;
-      for (const [, target, data, usage, first, count] of fake.named('bufferData')) {
-        assert.equal(target, fake.gl.UNIFORM_BUFFER);
-        assert.equal(usage, fake.gl.STREAM_DRAW);
-        assert.equal(count, 4);
-        assert.equal(data, d.upload);
-        rect.set(d.upload.subarray(Number(first), Number(first) + 4));
-        bytes += 16;
-      }
-      for (const [, , target, data, first, count] of fake.named('bufferSubData')) {
-        if (data === d.upload) resident.set(d.upload.subarray(Number(first), Number(first) + Number(count)), Number(target) / 4);
+      assert.equal(fake.named('bufferData').length, 0, 'all buffers were allocated with the scene');
+      for (const [, type, offset, data, first, count] of fake.named('bufferSubData')) {
+        if (type === fake.gl.UNIFORM_BUFFER) {
+          assert.equal(count, 4);
+          assert.equal(data, d.upload);
+          assert.equal(offset, 0);
+          rect.set(d.upload.subarray(Number(first), Number(first) + 4));
+        } else if (data === d.upload) resident.set(d.upload.subarray(Number(first), Number(first) + Number(count)), Number(offset) / 4);
         bytes += 4 * Number(count);
       }
       assert.equal(engine.stats.instanceUploadBytes, bytes, text);
@@ -109,10 +107,13 @@ test('2D WebGL bitmap edits preserve the resident quads across reflow, culling a
     draw('BAA');
     label.x = 3;
     draw('AAA');
-    const write = fake.gl.bufferData;
-    fake.gl.bufferData = () => { throw new Error('injected glyph failure'); };
+    const write = fake.gl.bufferSubData;
+    fake.gl.bufferSubData = (target: number) => {
+      assert.equal(target, fake.gl.UNIFORM_BUFFER);
+      throw new Error('injected glyph failure');
+    };
     try { assert.throws(() => draw('AAC'), /injected glyph/); }
-    finally { fake.gl.bufferData = write; }
+    finally { fake.gl.bufferSubData = write; }
     draw('AAC');
     assert.equal(engine.stats.instanceUploadBytes, 3 * (QUAD_BYTES + 4));
     draw('AAC');

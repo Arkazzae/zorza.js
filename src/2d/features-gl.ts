@@ -79,7 +79,7 @@ export function createGlFeatures2D(
       }
       if (patch) {
         gl.bindBuffer(gl.UNIFORM_BUFFER, edit.buffer.handle);
-        gl.bufferData(gl.UNIFORM_BUFFER, scene.upload, gl.STREAM_DRAW, next * QUAD_FLOATS + UV, 4);
+        gl.bufferSubData(gl.UNIFORM_BUFFER, 0, scene.upload, next * QUAD_FLOATS + UV, 4);
         written += 16;
       }
       edit.index = next;
