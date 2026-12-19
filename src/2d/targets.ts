@@ -1,17 +1,9 @@
-import { layerDraws } from './group-layer-hook.ts';
+import { effectTargets, layerDraws } from './group-layer-hook.ts';
 import { fail } from '../core/assert.ts';
 import { screenOffset, type Camera2D } from './camera.ts';
 import type { Engine2D } from './engine.ts';
 import type { Renderer2D } from './renderer.ts';
 import { QUAD_BYTES, type DrawScene, type Scene2D, type Texture2D, type TextureRecord } from './scene.ts';
-
-/** Effects write straight RGBA directly, without a second resolve surface. */
-export const effectTargets = new WeakMap<Engine2D, {
-  base: Renderer2D['base'];
-  textures: ReadonlyMap<Texture2D, TextureRecord>;
-  create(width: number, height: number): Texture2D;
-  checkOpen(): void;
-}>();
 
 /** What capture reads of its engine: the frames drawn so far and the logical viewport. */
 export interface TargetView2D { readonly frame: number; readonly width: number; readonly height: number }

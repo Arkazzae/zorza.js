@@ -2,7 +2,7 @@ import { fail } from '../core/assert.ts';
 import { finite32 } from './camera.ts';
 import type { Engine2D } from './engine.ts';
 import type { Texture2D, TextureRecord } from './scene.ts';
-import { effectTargets } from './targets.ts';
+import { effectTargets } from './group-layer-hook.ts';
 
 export interface MaskPose2D {
   /** Centre in layer pixels, from the top left. */

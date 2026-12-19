@@ -1,6 +1,6 @@
 import { fail } from '../core/assert.ts';
 import type { Engine2D } from './engine.ts';
-import { effectTargets } from './targets.ts';
+import { effectTargets } from './group-layer-hook.ts';
 import { filterChanged, type GroupLayer2D } from './group-layer.ts';
 import type { Texture2D, TextureRecord } from './scene.ts';
 import type { Layer } from './target-layer.ts';

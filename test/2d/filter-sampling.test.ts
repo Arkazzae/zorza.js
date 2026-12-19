@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createEngine2D } from '../../src/2d/index.ts';
 import { createGroupLayer } from '../../src/2d/group-layer.ts';
 import { filterGroup } from '../../src/2d/group-filters.ts';
-import { effectTargets } from '../../src/2d/targets.ts';
+import { effectTargets } from '../../src/2d/group-layer-hook.ts';
 import type { DrawScene } from '../../src/2d/scene.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
