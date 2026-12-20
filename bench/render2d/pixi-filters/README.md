@@ -60,3 +60,20 @@ Every channel must match PixiJS and a CPU reference exactly, including alpha,
 for the initial frame, a three-pixel move and replay. Capture counts and
 validation errors before timing. Optional `--gpu` collects separate diagnostic
 windows only after the image checks. It cannot establish a release win.
+
+## GPU controls
+
+Select one backend (`webgl2` or `webgpu`) and one filter (`blur`, `matrix`,
+`offset` for displacement, or `sequence`). Use an exclusive measurement window.
+
+```sh
+node tools/bench/pixi-filters.ts --gpu webgl2 --filter offset --controls --pixi .shots/pixi823 --out .shots/offset-gl
+node tools/bench/pixi-filters.ts --gpu webgl2 --filter offset --replay .shots/offset-gl
+```
+
+Each of nine groups launches four independent Zorza runs (A through D) and one
+PixiJS run (P). P and A are adjacent and alternate their order. Each browser
+checks all four images before warming up for 16 frames and measuring 48 frames
+of the selected filter. The first five B/A ratios calibrate noise. D/C checks
+the margin over five and nine pairs before the shared GPU gate judges P/A.
+Replay reads the saved reports and checks their hashes without launching Chrome.
