@@ -19,7 +19,7 @@ import { installFakeWebGpu } from './fakes.ts';
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const content = (): SceneContent => ({ meshes: [panel], materials: [{ name: 'grey' }], statics: [{ mesh: 0, position: [0, 0, 0] }] });
 
-interface PassRecord { label: string; clear: number[] | null }
+interface PassRecord { label: string; clear: number[] | null; load?: string }
 
 /** Records shader module labels and each render pass's label and first clear colour on the fake device. */
 function recordDevice(): { modules: string[]; passes: PassRecord[] } {
@@ -39,8 +39,8 @@ function recordDevice(): { modules: string[]; passes: PassRecord[] } {
         const encoder = createEncoder();
         const begin = encoder.beginRenderPass as (p: GPURenderPassDescriptor) => unknown;
         encoder.beginRenderPass = (p: GPURenderPassDescriptor) => {
-          const c = [...p.colorAttachments][0]?.clearValue as GPUColorDict | undefined;
-          passes.push({ label: p.label ?? '', clear: c ? [c.r, c.g, c.b, c.a] : null });
+          const color = [...p.colorAttachments][0], c = color?.clearValue as GPUColorDict | undefined;
+          passes.push({ label: p.label ?? '', clear: c ? [c.r, c.g, c.b, c.a] : null, load: color?.loadOp });
           return begin(p);
         };
         return encoder;
@@ -53,6 +53,32 @@ function recordDevice(): { modules: string[]; passes: PassRecord[] } {
 }
 
 for (const transparent of [false, true]) {
+  for (const backend of ['webgl2', 'webgpu'] as const) {
+    test(`${backend} leaves the gap between views ${transparent ? 'transparent' : 'opaque'}`, async () => {
+      const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+      const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+      const passes = gpu ? recordDevice().passes : [];
+      const engine = await createEngine(gpu?.canvas ?? new FakeCanvas(gl.gl).canvas, { backend, tier: 'high', transparent });
+      try {
+        const scene = await engine.createScene(content());
+        const camera = engine.createCamera();
+        const views = await engine.prepareViews(scene, [2, 34].map(x => ({ camera, rect: { x, y: 1, width: 20, height: 24 } })));
+        const start = gl.calls.length;
+        engine.frameViews(scene, views, 16);
+        const clear = [0, 0, 0, transparent ? 0 : 1];
+        if (gpu) {
+          const output = passes.filter(p => p.label === 'output view');
+          assert.deepEqual(output.map(p => p.load), ['clear', 'load']);
+          assert.deepEqual(output[0].clear, clear);
+        } else {
+          const calls = gl.calls.slice(start);
+          assert.deepEqual(calls.filter(c => c[0] === 'clearColor'), [['clearColor', ...clear]]);
+          assert.equal(calls.filter(c => c[0] === 'clear' && c[1] === gl.gl.COLOR_BUFFER_BIT).length, 1);
+        }
+      } finally { engine.destroy(); gpu?.restore(); }
+    });
+  }
+
   test(`webgpu, ${transparent ? 'transparent' : 'opaque'} canvas: alpha mode, scene format, clear and output variant`, async () => {
     const fake = installFakeWebGpu();
     const { modules, passes } = recordDevice();
