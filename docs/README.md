@@ -110,6 +110,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [0.8.1 development checks](development/status-0.8.1.md) | PixiJS comparisons, frame allocations, sparse edits and camera counters |
 | [0.8.0 3D checks](development/cluster-gi-0.8.0.md) | Cluster LOD, streaming, diffuse GI, lighting and interior rendering measurements on both backends |
 | [0.8.0 plan](development/plan-0.8.0.md) | Follow-ups and quality gates planned for 0.8.0 |
+| [3D roadmap from 0.8.2 through 0.9.0](development/plan-0.9.0-3d.md) | Scope and acceptance checks from the Three.js r187, Babylon.js 9.38.0 and PlayCanvas 2.24.3 comparisons |
 | [0.9.0 plan](development/plan-0.9.0.md) | Delivery order for profiling, temporal upscaling, path tracing, GPU lightmaps and probes, and visibility |
 | [Architecture internals](architecture/gpu-and-shaders.md) | Deep-dive technical contracts extracted from `ARCHITECTURE.md` |
 | [Clean-room implementations](architecture/clean-room.md) | Every first-party codec, solver, compiler, and tool with its specification or paper |

@@ -1,5 +1,7 @@
 # Zorza.js 0.9.0 performance, developer tools and rendering plan
 
+The [3D feature roadmap](plan-0.9.0-3d.md) connects the Three.js, Babylon.js and PlayCanvas comparisons to the milestones below. The [five PlayCanvas additions](plan-0.9.0-3d.md#playcanvas-priorities) target 0.8.3–0.8.5. Start with shared geometry for imported instances, then add tag queries, directional animation blending, automatic menu layout and localisation. Qualify each separately in 0.9.0. The M2 requirements remain unchanged.
+
 **Start with a slow frame.** A developer should be able to select it in a timeline, inspect the work submitted for that view, test one suspected cause on a repeatable scene and keep the result as a regression check. The [performance tooling plan](plan-0.9.0-performance.md) defines the first deliverables, the proposed API and CLI, and how to verify their cost.
 
 **Draft for review.** The 14 December roadmap calls for an independent FSR 2-class temporal upscaler and a progressive path tracer. Both target WebGPU compute. The shared tracing core also serves lightmap baking and live GI probes. The [0.8.0 release](plan-0.8.0.md#21-cluster-lod-and-diffuse-gi) owns the Cluster LOD runtime, streaming and diffuse GI integration.
