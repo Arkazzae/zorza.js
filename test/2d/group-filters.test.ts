@@ -7,6 +7,33 @@ import { installFakeWebGpu } from '../render/fakes.ts';
 
 const matrix = [0,1,0,0,0, 0,0,1,0,0, 1,0,0,0,0, 0,0,0,1,0];
 
+test('a failed WebGL displacement pass restores nearest sampling before the next draw', async () => {
+  const fake = createFakeGl(), { gl } = fake;
+  Object.assign(gl, { getContextAttributes: () => ({ alpha: true, antialias: false, premultipliedAlpha: true }) });
+  const engine = await createEngine2D(new FakeCanvas(gl, 32, 32).canvas, { backend: 'webgl2', transparent: true });
+  try {
+    const nearest = fake.named('bindSampler').find(c => c[1] === 0)![2];
+    const layer = createGroupLayer(engine, { width: 8, height: 8 });
+    const map = engine.createTexture({ width: 8, height: 8, format: 'rg8' });
+    await layer.ready;
+    const effect = await filterGroup(engine, layer, [{ displacement: map, scale: [2, 1] }]);
+    const draw = gl.drawArrays;
+    fake.calls.length = 0;
+    gl.drawArrays = () => { throw new Error('injected displacement failure'); };
+    try { assert.throws(() => layer.update(), /injected displacement/); }
+    finally { gl.drawArrays = draw; }
+    assert.notEqual(fake.named('bindSampler')[0][2], nearest);
+    assert.equal(fake.named('bindSampler').at(-1)![2], nearest);
+    assert.equal(fake.named('activeTexture').at(-1)![1], gl.TEXTURE0);
+    assert.equal(layer.update(), true);
+    assert.equal(layer.update(), false);
+    assert.equal(fake.named('bindFramebuffer').at(-1)![2], null);
+    effect.remove();
+    layer.remove();
+    engine.destroyTexture(map);
+  } finally { engine.destroy(); }
+});
+
 test('filter steps snapshot row-major coefficients and run in order', () => {
   const values = Array.from({ length: 20 }, (_, i) => i);
   const target = { width: 8, height: 8, users: 0 };

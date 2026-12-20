@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createEngine2D } from '../../src/2d/index.ts';
 import { createLayerMask } from '../../src/2d/layer-mask.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { installFakeWebGpu } from '../render/fakes.ts';
 
 function open() {
   const { gl } = createFakeGl();
@@ -11,6 +12,59 @@ function open() {
 }
 
 const pose = { x: 4, y: 3, width: 8, height: 6 };
+
+for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(backend + ' mask reuses only a completed pass with matching pose and texture revisions', async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const fake = createFakeGl(), { gl } = fake;
+    Object.assign(gl, { getContextAttributes: () => ({ alpha: true, antialias: false, premultipliedAlpha: true }) });
+    try {
+      const engine = await createEngine2D(gpu?.canvas ?? new FakeCanvas(gl).canvas, { backend, transparent: true });
+      try {
+        const device = gpu?.device(), pixel = Uint8Array.of(0, 0, 255, 255);
+        const source = engine.createTexture({ width: 8, height: 8 });
+        const alpha = engine.createTexture({ width: 1, height: 1 });
+        let draws = 0, interrupt = false;
+        const count = () => {
+          if (interrupt) throw new Error('injected mask failure');
+          draws++;
+        };
+        if (device) {
+          const compile = device.createRenderPipelineAsync.bind(device);
+          device.createRenderPipelineAsync = async d => Object.assign(await compile(d), { getBindGroupLayout: () => ({}) });
+          const submit = device.queue.submit.bind(device.queue);
+          device.queue.submit = commands => { count(); submit(commands); };
+        } else gl.drawArrays = count;
+        const mask = await createLayerMask(engine, source, { ...pose, mask: alpha });
+        const refresh = () => {
+          const before = draws;
+          mask.update();
+          assert.equal(draws, before + 1);
+          mask.update();
+          assert.equal(draws, before + 1, 'unchanged mask needs no pass');
+        };
+        refresh();
+        mask.x += 1;
+        refresh();
+        mask.rotation = .3;
+        refresh();
+        mask.inverse = true;
+        refresh();
+        for (const texture of [source, alpha, mask.texture]) {
+          engine.writeTextureRegion(texture, { x: 0, y: 0, width: 1, height: 1 }, pixel);
+          refresh();
+        }
+        interrupt = true;
+        mask.width = 3;
+        assert.throws(() => mask.update(), /injected mask/);
+        interrupt = false;
+        refresh();
+        mask.remove();
+      } finally { engine.destroy(); }
+      assert.deepEqual(gpu?.misuse ?? fake.misuse, []);
+    } finally { gpu?.restore(); }
+  });
+}
 
 test('layer masks retain their inputs, reuse a single output and release after consumers', async () => {
   const engine = await open();
