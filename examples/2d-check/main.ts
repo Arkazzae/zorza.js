@@ -122,11 +122,10 @@ async function checkCanvasSize(): Promise<void> {
       responsive.render(responsive.createScene(), camera);
       const origin = responsive.worldToScreen(camera, 0, 0);
       check('first draw uses the CSS content box before transforms', sizes.join() === '200,100,400,200' &&
-        origin.x === 100 && origin.y === 50 && probe.width === 400 && probe.height === 200, { sizes, origin });
+        origin.x === 100 && origin.y === 50 && probe.width === 400 && probe.height === 200, { size: sizes.join(), x: origin.x, y: origin.y });
       await settle();
-      check('the first observer delivery does not repeat the size', sizes.length === 1, { sizes });
-      probe.style.cssText = 'width:200px;height:100px';
-      probe.style.width = '260px';
+      check('the first observer delivery does not repeat the size', sizes.length === 1, { count: sizes.length });
+      probe.style.cssText = 'width:260px;height:100px';
       await settle();
       check('a CSS resize still reaches the backing store', probe.width === 520 && probe.height === 200, measure());
     } finally { responsive.destroy(); }
