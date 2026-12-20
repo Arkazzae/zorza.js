@@ -113,6 +113,67 @@ export function checkAuthoredLight(value: unknown, p: string): void {
   } else if (light.spot !== undefined) fail(`${p}.spot`, 'only a spot light has a cone');
 }
 
+function checkExtras(value: unknown, p: string): void {
+  if (value === undefined) return;
+  for (const [key, v] of Object.entries(obj(value, p))) {
+    if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') fail(p, 'invalid key');
+    if (v !== null && typeof v !== 'string' && typeof v !== 'boolean' && !Number.isFinite(v)) fail(p, 'expected scalar values');
+  }
+}
+
+function definitions(value: unknown, p: string, check: (v: unknown, path: string) => void): number {
+  const ids = new Set<number>();
+  const list = arr(value, p);
+  for (const [i, record] of list.entries()) {
+    const path = `${p}[${i}]`, entry = obj(record, path);
+    const source = int(entry.source, `${path}.source`, 0, Number.MAX_SAFE_INTEGER);
+    if (ids.has(source)) fail(`${path}.source`, 'duplicate definition');
+    ids.add(source);
+    str(entry.name, `${path}.name`);
+    check(entry, path);
+  }
+  return list.length;
+}
+
+/** Source ids can be sparse. Checking parents as we go excludes forward references and cycles in linear time. */
+function checkAuthored(model: Record<string, unknown>, i: number, meshes: unknown[]): Set<number> {
+  const p = `models[${i}].authored`, scene = obj(model.authored, p);
+  int(scene.source, `${p}.source`, -1, Number.MAX_SAFE_INTEGER);
+  str(scene.name, `${p}.name`);
+  checkExtras(scene.extras, `${p}.extras`);
+  const cameras = definitions(scene.cameras, `${p}.cameras`, checkAuthoredCamera);
+  const lights = definitions(scene.lights, `${p}.lights`, checkAuthoredLight);
+  const usedCameras = new Set<number>(), usedLights = new Set<number>(), sources = new Set<number>();
+  const indices = model.meshes as number[], unassigned = new Set(indices);
+  if (unassigned.size !== indices.length) fail(`models[${i}].meshes`, 'duplicate mesh');
+  for (const [j, value] of arr(scene.nodes, `${p}.nodes`).entries()) {
+    const q = `${p}.nodes[${j}]`, node = obj(value, q);
+    const source = int(node.source, `${q}.source`, 0, Number.MAX_SAFE_INTEGER);
+    if (sources.has(source)) fail(`${q}.source`, 'duplicate node');
+    const parent = int(node.parent, `${q}.parent`, -1, Number.MAX_SAFE_INTEGER);
+    if (parent !== -1 && !sources.has(parent)) fail(`${q}.parent`, 'must name an earlier node by source index');
+    sources.add(source);
+    str(node.name, `${q}.name`);
+    bool(node.visible, `${q}.visible`);
+    vec(node.local, `${q}.local`, 16);
+    const m = node.local as number[];
+    if (m[3] !== 0 || m[7] !== 0 || m[11] !== 0 || m[15] !== 1) fail(`${q}.local`, 'expected an affine matrix');
+    checkExtras(node.extras, `${q}.extras`);
+    if (node.camera !== undefined) usedCameras.add(int(node.camera, `${q}.camera`, 0, cameras - 1));
+    if (node.light !== undefined) usedLights.add(int(node.light, `${q}.light`, 0, lights - 1));
+    if (node.meshes !== undefined) {
+      for (const [k, key] of arr(node.meshes, `${q}.meshes`).entries()) {
+        const path = `${q}.meshes[${k}]`, index = int(key, path, 0, meshes.length - 1);
+        if (!unassigned.delete(index) || (meshes[index] as { model: number }).model !== i) fail(path, 'mesh is repeated or belongs to another model');
+      }
+    }
+  }
+  if (unassigned.size) fail(`${p}.nodes`, 'every model mesh needs an owner');
+  if (usedCameras.size !== cameras) fail(`${p}.cameras`, 'unreferenced camera');
+  if (usedLights.size !== lights) fail(`${p}.lights`, 'unreferenced light');
+  return sources;
+}
+
 function validateTextureRef(v: unknown, path: string, textureCount: number, channel: boolean): void {
   if (v === null) return;
   const r = obj(v, path);
@@ -485,6 +546,7 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
   // Selected nodes, checked once the joint counts of the skeletons they name are.
   for (let i = 0; i < models.length; i++) {
     const m = models[i] as Record<string, unknown>;
+    const authored = m.authored === undefined ? undefined : checkAuthored(m, i, meshes);
     if (m.nodes === undefined) continue;
     const p = `models[${i}].nodes`;
     const list = arr(m.nodes, p);
@@ -496,6 +558,7 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
       const e = obj(v, `${p}[${j}]`);
       str(e.name, `${p}[${j}].name`);
       const source = int(e.source, `${p}[${j}].source`, 0, Number.MAX_SAFE_INTEGER);
+      if (authored && !authored.has(source)) fail(`${p}[${j}].source`, 'not in the authored scene');
       int(e.joint, `${p}[${j}].joint`, 0, jointCount - 1);
       if (sources.has(source)) fail(`${p}[${j}].source`, `node ${source} is selected twice`);
       sources.add(source);
