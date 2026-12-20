@@ -23,10 +23,11 @@ export interface AuthoredModel {
 
 interface Entry {
   parent?: Entry;
-  children?: Entry[];
+  child?: Entry;
+  sibling?: Entry;
   local: boolean;
   visible: boolean;
-  instances: Instance[];
+  instances: readonly Instance[];
   light?: Light;
 }
 
@@ -47,6 +48,7 @@ export function addAuthoredModel(
     throw new PackError('addAuthoredModel: defaultRange must be positive and finite in float32');
   }
   const nodes = new Map<number, Entry>();
+  const empty: readonly Instance[] = Object.freeze([]);
   let removed = false;
   const get = (source: number): Entry => {
     if (removed) throw new PackError(`addAuthoredModel: placement of '${model}' was removed`);
@@ -68,13 +70,15 @@ export function addAuthoredModel(
     for (const source of authored.nodes) {
       const parent = source.parent < 0 ? undefined : get(source.parent);
       const visible = source.visible && (parent?.visible ?? true);
-      const node: Entry = { parent, local: source.visible, visible, instances: [] };
+      const node: Entry = { parent, sibling: parent?.child, local: source.visible, visible, instances: empty };
       nodes.set(source.source, node);
-      if (parent) (parent.children ??= []).push(node);
-      if (source.meshes) {
-        for (const mesh of source.meshes) node.instances.push(scene.add(mesh, { visible }));
+      if (parent) parent.child = node;
+      if (source.meshes?.length) {
+        const instances: Instance[] = [];
+        node.instances = instances;
+        for (const mesh of source.meshes) instances.push(scene.add(mesh, { visible }));
+        Object.freeze(instances);
       }
-      Object.freeze(node.instances);
     }
     for (const { node: source, light } of lights) {
       const node = get(source);
@@ -85,22 +89,29 @@ export function addAuthoredModel(
     throw error;
   }
 
-  // Traverse only affected descendants. A hidden branch needs no work until its ancestor becomes visible.
-  const pending: Entry[] = [];
+  // Follow child and sibling links without a stack. Hidden branches need no work until their visibility changes.
   return {
     setVisible(source, visible) {
       if (typeof visible !== 'boolean') throw new PackError('addAuthoredModel: expected a boolean for visibility');
       const root = get(source);
+      if (root.local === visible) return;
       root.local = visible;
-      pending.push(root);
-      while (pending.length) {
-        const node = pending.pop()!;
+      let node = root;
+      for (;;) {
         const next = node.local && (node.parent?.visible ?? true);
-        if (node.visible === next) continue;
-        node.visible = next;
-        for (const instance of node.instances) if (instance.alive) instance.visible = next;
-        if (node.light?.alive) node.light.visible = next;
-        if (node.children) for (const child of node.children) pending.push(child);
+        if (node.visible !== next) {
+          node.visible = next;
+          for (let i = 0; i < node.instances.length; i++) {
+            const instance = node.instances[i];
+            if (instance.alive) instance.visible = next;
+          }
+          if (node.light?.alive) node.light.visible = next;
+          if (node.child) { node = node.child; continue; }
+        }
+        // A subtree update must never enter a sibling of the requested root.
+        while (node !== root && !node.sibling) node = node.parent!;
+        if (node === root) return;
+        node = node.sibling!;
       }
     },
     isVisible: source => get(source).visible,

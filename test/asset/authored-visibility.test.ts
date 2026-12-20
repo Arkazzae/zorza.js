@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addAuthoredModel } from '../../src/asset/authored-visibility.ts';
 import { openPack, type PackContent } from '../../src/asset/pack-reader.ts';
-import { createEngine, type Engine } from '../../src/engine.ts';
+import { createEngine, type Engine, type Scene } from '../../src/engine.ts';
 import { buildPack } from '../../src/pack/build.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
@@ -217,4 +217,31 @@ test('all chunks of a shared node follow its visibility in packed order', async 
     assert.equal(pick(1.25), null);
     assert.ok(model.instances(0).every(part => part.visible));
   } finally { engine.destroy(); }
+});
+
+test('empty nodes share one frozen list across a deep branch and a wide sibling group', () => {
+  const local = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const depth = 8192;
+  const nodes = Array.from({ length: 2 * depth }, (_, source) => ({
+    source, parent: source < depth ? source - 1 : 0, local, name: '', visible: true,
+  }));
+  const authored = { source: 0, name: 'empty', nodes, cameras: [], lights: [] };
+  const content: PackContent = {
+    meshes: [], materials: [], textures: [], warnings: [], textureSources: [],
+    models: new Map([['empty', { authored, meshes: [], materials: [], clips: [], skeleton: -1 }]]),
+  };
+  const model = addAuthoredModel({} as Scene, content, 'empty');
+  const lists = new Set(nodes.map(n => model.instances(n.source)));
+  assert.equal(lists.size, 1);
+  assert.ok(Object.isFrozen(model.instances(0)));
+  model.setVisible(1, false);
+  assert.equal(model.isVisible(depth - 1), false);
+  assert.equal(model.isVisible(depth), true);
+  model.setVisible(0, false);
+  model.setVisible(1, true);
+  assert.equal(model.isVisible(depth - 1), false);
+  model.setVisible(depth, false);
+  model.setVisible(0, true);
+  for (const n of nodes) assert.equal(model.isVisible(n.source), n.source !== depth);
+  model.remove();
 });
