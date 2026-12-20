@@ -29,6 +29,18 @@ export function createMesh(options: MeshOptions2D): Mesh2D { return new Triangle
 const fields = ['positions', 'uvs', 'colors', 'indices'] as const;
 type Field = typeof fields[number];
 
+// Four finite float32 values cannot overflow a JS number. Any NaN or infinity
+// makes the sum non-finite, including infinities with opposite signs.
+function finiteStream(data: Float32Array): boolean {
+  const n = data.length;
+  let i = 0;
+  for (; i + 3 < n; i += 4) {
+    if (!Number.isFinite((data[i] + data[i + 1]) + (data[i + 2] + data[i + 3]))) return false;
+  }
+  for (; i < n; i++) if (!Number.isFinite(data[i])) return false;
+  return true;
+}
+
 /** Editable indexed geometry in one scene's shapes list. */
 export interface Mesh2D {
   readonly layer: number;
@@ -105,11 +117,11 @@ export class TriangleBatch extends ShapeBatch implements Mesh2D {
     if (this.#closed) fail('2D mesh: scene destroyed');
     const which = field === undefined ? 15 : 1 << fields.indexOf(field);
     if (which < 0) fail('2D mesh: unknown stream');
-    for (let k = 0; k < 4; k++) if (which & (1 << k)) {
-      const data = this.streams[k];
-      for (let i = 0; i < data.length; i++) {
-        if (k === 3 ? data[i] >= this.positions.length / 2 : !Number.isFinite(data[i])) fail('2D mesh: invalid vertex or triangle index');
-      }
+    if ((which & 1 && !finiteStream(this.positions)) || (which & 2 && !finiteStream(this.uvs)) ||
+        (which & 4 && !finiteStream(this.colors))) fail('2D mesh: invalid vertex or triangle index');
+    if (which & 8) {
+      const indices = this.indices, count = this.positions.length / 2;
+      for (let i = 0; i < indices.length; i++) if (indices[i] >= count) fail('2D mesh: invalid vertex or triangle index');
     }
     this.mask |= which;
   }

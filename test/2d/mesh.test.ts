@@ -38,6 +38,29 @@ test('indexed mesh validates streams, bounds and triangle prefixes', () => {
   assert.throws(() => m.changed('positions'), /vertex/);
 });
 
+test('mesh validation covers every float including the last pair of an odd vertex count', () => {
+  const mesh = createMesh(triangle());
+  const max = 3.4028234663852886e38;
+  for (const field of ['positions', 'uvs', 'colors'] as const) {
+    const data = mesh[field];
+    data.fill(max);
+    mesh.changed(field);
+    for (let i = 0; i < data.length; i++) {
+      for (const invalid of [NaN, Infinity, -Infinity]) {
+        data[i] = invalid;
+        assert.throws(() => mesh.changed(field), /invalid vertex/);
+        assert.throws(() => mesh.changed(), /invalid vertex/);
+      }
+      data[i] = -max;
+    }
+    mesh.changed();
+    data[0] = Infinity;
+    data[1] = -Infinity;
+    assert.throws(() => mesh.changed(field), /invalid vertex/);
+    data.fill(0);
+  }
+});
+
 for (const backend of ['webgl2', 'webgpu'] as const) {
   test(backend + ' uploads only changed mesh streams, keeps texture ownership and releases resources', async () => {
     const gpu = backend === 'webgpu' ? installFakeWebGpu({ timestamps: false }) : null;
