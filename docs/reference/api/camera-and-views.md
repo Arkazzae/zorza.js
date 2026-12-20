@@ -8,7 +8,7 @@ Readonly arrays: `position`, `target`, `up` (`Float32Array(3)`), `view`, `proj`,
 
 Call `lookAt(camera, ex, ey, ez, tx, ty, tz)` to set the eye and target, and `updateCamera(camera, aspect)` if you need recomputed matrices before the next render (for example, for picking).
 
-`up` defaults to `[0, 1, 0]`; change its contents with `camera.up.set(...)`. A camera that looks straight down works with the default `up`: +z points up the screen and −x points right.
+Pass a world-space `up` vector to `engine.createCamera` to set the initial roll. It defaults to `[0, 1, 0]`. Change it later with `camera.up.set(...)`. A camera that looks straight down works with the default `up`: +z points up the screen and −x points right.
 
 ```ts
 import { lookAt } from 'zorzajs';

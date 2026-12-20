@@ -25,6 +25,8 @@ Open the result with [`openPack`](pack-reader.md), from `zorzajs/asset` or `zorz
 | [`LoadGlbOptions`](#loadglb) | interface | `{ worker?, pack?, signal? }`. |
 | [`LoadedModel`](#loadglb) | interface | `{ name, pack, warnings, events }`: what `loadGlb` resolves to. |
 | `ModelEvent` | interface | `{ clip, time, name }`: an event at `time` seconds into a clip of the model. |
+| [`glbFromGltf`](#glbfromgltf) | function | Assemble JSON and explicitly resolved resources into a GLB. |
+| `GltfOptions` | interface | Resource resolver, byte limit and abort signal. |
 | [`buildPack`](#buildpack) | function | Packs GLB files into one pack, synchronously. |
 | [`PackInput`](#packinput) | interface | One GLB and what to make of it. |
 | [`PackBuildOptions`](#packbuildoptions) | interface | Options for the whole pack. |
@@ -50,6 +52,16 @@ The worker entry `zorzajs/pack/worker` exports [`servePack`](#serve-a-port) and 
 
 The types nested in these (a model's stats, a pre-encoded texture variant, a density volume) have no exported names. Reach them through the exported ones, for example `PackStats['assets'][number]` or `NonNullable<PackInput['volumes']>[number]`.
 
+## `glbFromGltf`
+
+`await glbFromGltf(json, options?)` returns GLB bytes for `buildPack`. The input is a JSON string. The helper does no file or network access on its own. See [JSON glTF](../../guides/json-gltf.md) for a complete example.
+
+| `GltfOptions` | Default | Meaning |
+| --- | --- | --- |
+| `resolve` | none | Supply the bytes for a relative URI, directly or as a promise. Decide which paths your application allows. |
+| `maxBytes` | 256 MiB | Combined budget for decoded resources and resolver results, up to 2 GiB. |
+| `signal` | none | Cancel pending work. The resolver also receives this signal. |
+
 ## `loadGlb`
 
 ```ts
@@ -68,6 +80,9 @@ const content = await hero.pack.content();
 <!-- members: zorzajs/pack LoadGlbOptions -->
 | `LoadGlbOptions` | Default | Meaning |
 | --- | --- | --- |
+| `scene` | file default | Select one scene by its zero-based index. |
+| `authored` | `false` | Keep [authored scenes](pack-reader.md#authored-scenes) for live placement. |
+| `extras` | `[]` | Keep these scalar keys on the scene and nodes when `authored` is enabled. |
 | `worker` | `undefined` (its own worker) | Where the file packs: a pool from `createPackWorkers`, or `false` for the calling thread. |
 | `pack` | `{}` | `PackBuildOptions` without `encode` and `codecs`, which are refused on every path. |
 | `signal` | none | An `AbortSignal` that gives up the load. |
@@ -117,6 +132,9 @@ Packs the GLB files of `inputs`, in their order, into one pack. It is synchronou
 | --- | --- | --- | --- |
 | `file` | `string` | The file's name, used in messages and stored as the model's source. Pass a basename. | the path's basename |
 | `bytes` | `Uint8Array` | The GLB file. | |
+| `scene` | `number` | Scene index for this file, starting at zero. | `--scene` |
+| `authored` | `boolean` | Preserve the hierarchy, cameras, lights and visibility. Defaults to false. | `--authored` |
+| `extras` | `readonly string[]` | Keys to keep on nodes and the scene. Requires `authored`. | `--extra` per key |
 | `nodes` | `(string \| number)[]` | Nodes the game addresses at run time, by unique name or glTF node index (`TocModel.nodes`). | `--node` |
 | `attributes` | `string[]` | Application vertex attributes to keep, without their leading `_` (`TocMesh.attributes`). | `--attribute` |
 | `impostor` | `{ grid, tile, kind? }` | Bakes the model as an impostor: `grid` × `grid` directions, `tile` texels each. | `--impostor` |

@@ -7,8 +7,8 @@ The packer converts prepared glTF 2.0 `.glb` files into Zorza `.bin` packs. Thes
 | Feature | Status | What the packer does |
 | --- | --- | --- |
 | Binary glTF 2.0 (`.glb`) | Supported | Reads GLB version 2 and its JSON and embedded BIN chunks. |
-| Standalone `.gltf`, external files, and data URIs | Rejected | Export a GLB with the buffer and images embedded. |
-| Scenes and node hierarchy | Supported | Packs the selected default scene, the first scene if none is selected, or all root nodes when no scenes are declared. Applies node TRS or matrix transforms and bakes static placements into geometry. |
+| Standalone `.gltf`, external files, and data URIs | Supported with limits | Convert JSON with [glbFromGltf](../guides/json-gltf.md) and supply a resolver for external resources. The CLI and loadGlb take binary GLB. |
+| Scenes and node hierarchy | Supported | Packs the requested scene index, the default scene, the first scene if none is selected, or all root nodes when no scenes are declared. Applies node TRS or matrix transforms and bakes static placements into geometry. |
 | Selected nodes | Supported with limits | `--node <name>` or `--node '#<index>'` keeps a node addressable per placement, including an empty transform. Each selected node becomes a joint of the model's skeleton, and the geometry below it follows that joint. A model with no skin is then packed as one skinned mesh. In a skinned model, only joints of its first skin can be selected. Missing names, shared names, out-of-range indices, nodes outside the scene and repeated selections fail at pack time. A selected node cannot itself use `EXT_mesh_gpu_instancing`. A model with no selection keeps its static bake byte for byte. |
 | Names and metadata | Supported with limits | Keeps names used for models, meshes, materials, joints, and clips. Reads selected `extras` for model and morph target names. Other application metadata is omitted. |
 | Buffer views and accessors | Supported with limits | Reads tightly packed, interleaved, normalized, and sparse data for the consumed fields, from plain or meshopt-compressed buffer views. Implicit zero bases are accepted for sparse accessors and zero morph targets. |
@@ -22,9 +22,11 @@ The packer converts prepared glTF 2.0 `.glb` files into Zorza `.bin` packs. Thes
 | Animation | Supported with limits | Keeps joint or rigid-mesh node TRS and morph-weight tracks with `STEP`, `LINEAR`, and `CUBICSPLINE` interpolation. A model cannot combine a skin with rigid node animation. `--no-node-animation` bakes rigid nodes at rest, and its clips then move no node, including selected ones. |
 | Textures, images, and samplers | Supported with limits | Stores embedded PNG and JPEG bytes for browser decoding. KTX2 images of Basis Universal data are decoded and stored as PNG (`KHR_texture_basisu` below). Supports wrapping and minification, magnification, and mip filters. Each packed material has one sampler. |
 | Metallic-roughness materials | Supported with limits | Keeps base color, metallic and roughness factors and maps, occlusion, emissive, normal mapping, double-sidedness, and `OPAQUE`, `MASK`, and `BLEND` alpha. Occlusion and metallic-roughness use a shared ORM texture. |
-| Perspective and orthographic cameras | Unsupported | The packer skips camera definitions. Set up cameras in the game. |
+| Perspective and orthographic cameras | Opt-in | Use `authored: true` to preserve the projection and each lens placement. See [authored cameras](api/pack-reader.md#authored-scenes). |
 
 ## Extensions
+
+Opt-in extensions require `authored: true` or `--authored`. Without it, the packer treats them as unsupported.
 
 The packer rejects an unsupported extension in `extensionsRequired`. It warns and continues when an unsupported name appears only in `extensionsUsed`. A compressed buffer or primitive can still fail when read. Meshopt buffer views, Draco geometry, decoder scratch arrays and accessor copies all count toward the [budget for their input file](api/packer.md#budget). The default limits grow with file size up to 2 GiB and 2^30 steps. Embedded fallback images can be used when the unsupported image extension is optional.
 
@@ -35,6 +37,8 @@ The packer rejects an unsupported extension in `extensionsRequired`. It warns an
 | `EXT_texture_webp` | Supported | Stores embedded WebP bytes for browser decoding. |
 | `KHR_animation_pointer` | Supported with limits | Keeps `KHR_texture_transform` offset, rotation, and scale channels for texture slots, including transmission and thickness. Other pointers, including scalar material factors and the clear coat's textures, are skipped with a warning. |
 | `KHR_draco_mesh_compression` | Supported | Decodes Draco 2.2 meshes (sequential and EdgeBreaker connectivity, all mesh prediction schemes and transforms, integer/quantized/normal/float attributes; metadata skipped) into `TRIANGLES`. See [Draco and clearcoat notes](#draco-and-clearcoat-notes) below. |
+| `KHR_lights_punctual` | Opt-in | With `authored: true`, preserve point, spot and directional lights. The runtime supplies a finite range for unbounded local lights. |
+| `KHR_node_visibility` | Opt-in | With `authored: true`, preserve local visibility. Use `addAuthoredModel` to apply hidden ancestors to drawing and picking. |
 | `KHR_materials_clearcoat` | Supported with limits | Keeps coat/roughness factors and coat strength (R), roughness (G), and normal maps with samplers, UV sets, transforms, and normal scale; drawn on both WebGPU and WebGL 2. See [Draco and clearcoat notes](#draco-and-clearcoat-notes) below. |
 | `KHR_materials_dispersion` | Supported | Keeps dispersion for transmissive volumes. The exact glass path refracts red, green, and blue using separate IORs. See [G5](../design/20-custom-shaders.md#engine-glass-decisions-6-14-20). |
 | `KHR_materials_emissive_strength` | Supported | Applies emissive strength to the material's emissive factor. |

@@ -87,6 +87,8 @@ export const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   'KHR_draco_mesh_compression',
 ]);
 
+export const AUTHORED_EXTENSIONS: ReadonlySet<string> = new Set(['KHR_lights_punctual', 'KHR_node_visibility']);
+
 export const REJECTED_EXTENSIONS: Readonly<Record<string, string>> = {
 };
 
@@ -144,7 +146,7 @@ export function parseGlb(bytes: Uint8Array, file: string, options: { budget?: { 
 
   const warnings: string[] = [];
   const supports = (name: string): boolean => SUPPORTED_EXTENSIONS.has(name)
-    || (options.authored === true && (name === 'KHR_lights_punctual' || name === 'KHR_node_visibility'));
+    || (options.authored === true && AUTHORED_EXTENSIONS.has(name));
   // Never coerce extension identifiers. A nested array can stringify to a supported extension's name.
   const extensions = (key: 'extensionsRequired' | 'extensionsUsed'): string[] => {
     const list = j[key];

@@ -38,6 +38,14 @@ For meshes that sample both material UV sets, `mesh.secondaryUv` points to a `ve
 
 A mesh with application vertex attributes (`--attribute`) lists them in `attributes`, in order, as `{ name, size, section }`. Each `section` is a `vertices` section holding `size` little-endian `float32` values per vertex in vertex order. Names follow the same rules as `MeshInput.attributes` (at most 4 attributes and 16 floats per vertex). The packer writes the field only for a mesh that has attributes, so other packs keep their bytes. Readers from before attributes ignore the field and load the mesh without them.
 
+## Authored scene metadata
+
+The optional `models[i].authored` object records one selected scene. Its `source` is the glTF index or −1 for a file with no scenes. The separate `models[i].nodes` array still selects joints. The header and section layout stay unchanged.
+
+Nodes appear parent first. Both `source` and `parent` refer to original node indices. A root has parent −1. Each node stores a column-major local matrix and its own visibility. The optional camera and light indices address definitions inside this scene. The scene and its nodes may retain named scalar `extras` values.
+
+Each mesh index belongs to one source node. The TOC uses pack indices and `Pack.content` remaps them to the loaded meshes. Static vertices already include the world transform. See [authored scenes](api/pack-reader.md#authored-scenes) for placement.
+
 ## Compatibility for density volumes
 
 Density volumes are not qualified in 0.7.0 ([Volumetric media](api/volumes-and-atmosphere.md#volumetric-media)), and their section may change in a later minor release.
