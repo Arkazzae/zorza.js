@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { gpuControlOrder } from '../../tools/bench/pixi-controls.ts';
-import { filterPlan, readFilterShot, summarizeFilters } from '../../tools/bench/pixi-filters.ts';
+import { filterMachine, filterPlan, readFilterSeries, readFilterShot, summarizeFilters } from '../../tools/bench/pixi-filters.ts';
 
 function fixture(backend: string, engine: string): Record<string, any> {
   const exact = { rgb: 0, alpha: 0, peak: 0, first: '' };
@@ -111,4 +115,37 @@ test('the shared A/A verdict requires distinct ordered reports and identical wor
   assert.throws(() => summarize(rows.map(r => ({ ...r, sha256: rows[0].sha256 }))));
   rows[44].identity.work[0].counts[0].draws++;
   assert.throws(() => summarize(rows));
+});
+
+test('offline replay binds each raw report and the machine file to the saved verdict', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'filter-replay-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const save = (key: string, value: unknown) => writeFileSync(join(dir, key + '.json'), JSON.stringify(value));
+  const series = () => readFilterSeries(dir, 'webgpu', 'offset');
+  const replay = () => execFileSync(process.execPath, ['tools/bench/pixi-filters.ts',
+    '--gpu', 'webgpu', '--filter', 'offset', '--replay', dir], { stdio: 'pipe' });
+  const digest = 'a'.repeat(64);
+  const machine = { ...filterMachine('webgpu', 'offset'), host: 'fixture', node: process.version,
+    revision: '1'.repeat(40), siteSha256: { 'index.html': digest, 'page.js': digest, 'pixi.min.mjs': digest } };
+  for (const q of filterPlan('webgpu', 'offset')) {
+    const report = fixture(q.backend, q.engine);
+    report.url += '&launch=' + q.launch + '&role=' + q.role;
+    save(q.launch + '-' + q.role, report);
+  }
+  assert.throws(series, /machine.json/);
+  for (const changed of [{ filter: 'blur' }, { controls: false }, { pixi: '8.22.0' },
+    { gateSha256: digest }, { production: false }, { minified: false }]) {
+    save('machine', { ...machine, ...changed });
+    assert.throws(series, /machine field/);
+  }
+  save('machine', machine);
+  save('summary', series());
+  assert.doesNotThrow(replay);
+  save('machine', { ...machine, host: 'another' });
+  assert.throws(replay, /summary or reports changed/);
+  save('machine', machine);
+  const altered = fixture('webgpu', 'zorza');
+  altered.url += '&launch=1&role=A';
+  save('1-A', { ...altered, extra: true });
+  assert.throws(replay, /summary or reports changed/);
 });

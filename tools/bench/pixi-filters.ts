@@ -135,7 +135,7 @@ export function readFilterShot(report: Report, q: Request) {
   const draws = stats.cases[q.filter].counts[Number(q.engine === 'pixi')].draws;
   const passes = q.backend === 'webgpu' ? checkPasses(data, q.engine, draws) : null;
   return { ms, metric: String(data.metric), passes, identity: {
-    chrome: { version: chrome.version, flags: chrome.flags }, adapter, renderer, work,
+    chrome: { version: chrome.version, flags: chrome.flags }, adapter: adapter ?? null, renderer, work,
   } };
 }
 
@@ -158,6 +158,35 @@ export function summarizeFilters(rows: Row[], backend: string, filter: string) {
     rows: rows.map(({ identity, ...row }) => row), ...gpuComparison(rows, r => r.ms, 'zorza', 'pixi') };
 }
 
+export function filterMachine(backend: string, filter: string) {
+  select(backend, filter);
+  return {
+    backend, filter, controls: true, pixi: version, production: true, minified: true, esbuild: '0.28.2',
+    runnerSha256: hash(import.meta.filename), shotSha256: hash('tools/shot.ts'),
+    controlsSha256: hash('tools/bench/pixi-controls.ts'), windowSha256: hash('tools/bench/pixi-window.ts'),
+    gateSha256: hash('tools/bench/gate.ts'), timerSha256: hash('bench/harness/gpu-timer.ts'),
+    fixtureSha256: hash('bench/render2d/pixi-filters/fixture.ts'),
+  };
+}
+
+export function readFilterSeries(dir: string, backend: string, filter: string) {
+  const file = (name: string) => join(dir, name + '.json');
+  const read = (name: string) => JSON.parse(readFileSync(file(name), 'utf8'));
+  const machine = read('machine');
+  for (const [key, value] of Object.entries(filterMachine(backend, filter))) {
+    assert.equal(machine[key], value, 'machine field changed: ' + key);
+  }
+  assert.match(machine.revision, /^[a-f0-9]{40}$/);
+  assert(machine.host && machine.node);
+  for (const entry of ['index.html', 'page.js', 'pixi.min.mjs']) assert(Object.hasOwn(machine.siteSha256, entry));
+  for (const digest of Object.values(machine.siteSha256)) assert.match(String(digest), /^[a-f0-9]{64}$/);
+  const rows = filterPlan(backend, filter).map(q => {
+    const name = q.launch + '-' + q.role;
+    return { ...q, ...readFilterShot(read(name), q), sha256: hash(file(name)) };
+  });
+  return { machineSha256: hash(file('machine')), ...summarizeFilters(rows, backend, filter) };
+}
+
 async function collect(out: string, vendor: string, plan: Entry[]) {
   const pkg = resolve(vendor, 'node_modules/pixi.js');
   const manifest = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'));
@@ -174,16 +203,12 @@ async function collect(out: string, vendor: string, plan: Entry[]) {
     copyFileSync(page + '/index.html', join(stage, 'index.html'));
     copyFileSync(join(pkg, 'dist/pixi.min.mjs'), join(stage, 'pixi.min.mjs'));
     const identity = {
-      backend: plan[0].backend, filter: plan[0].filter, controls: true, pixi: version,
-      host: hostname(), device: process.env.DRI_PRIME, node: process.version, esbuild: esbuild.version,
+      ...filterMachine(plan[0].backend, plan[0].filter),
+      host: hostname(), device: process.env.DRI_PRIME, node: process.version,
       revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-      production: true, minified: true, runnerSha256: hash(import.meta.filename), shotSha256: hash('tools/shot.ts'),
-      controlsSha256: hash('tools/bench/pixi-controls.ts'), windowSha256: hash('tools/bench/pixi-window.ts'),
-      gateSha256: hash('tools/bench/gate.ts'),
       siteSha256: Object.fromEntries(readdirSync(stage).sort().map(file => [file, hash(join(stage, file))])),
     };
     writeFileSync(join(out, 'machine.json'), JSON.stringify(identity, null, 2), { flag: 'wx' });
-    const rows: Row[] = [];
     for (const q of plan) {
       const file = q.launch + '-' + q.role;
       const shot = spawnSync(process.execPath, ['tools/shot.ts', '--root', stage, '--page', 'index.html', '--mode', 'plain',
@@ -195,10 +220,8 @@ async function collect(out: string, vendor: string, plan: Entry[]) {
       if (shot.error) throw shot.error;
       assert.equal(shot.status, 0, 'shot failed, see ' + path);
       const result = readFilterShot(JSON.parse(shot.stdout), q);
-      rows.push({ ...q, ...result, sha256: hash(path) });
       console.log(file, q.engine, result.metric, result.ms);
     }
-    return rows;
   } finally { rmSync(stage, { recursive: true, force: true }); }
 }
 
@@ -212,17 +235,13 @@ if (import.meta.main) {
   const plan = filterPlan(gpu, filter);
   if (replay) {
     assert(!controls && !pixi && !out, 'replay reads existing shots only');
-    const read = (file: string) => JSON.parse(readFileSync(join(replay, file + '.json'), 'utf8'));
-    const rows = plan.map(q => {
-      const file = q.launch + '-' + q.role;
-      return { ...q, ...readFilterShot(read(file), q), sha256: hash(join(replay, file + '.json')) };
-    });
-    const result = summarizeFilters(rows, gpu, filter);
-    assert.deepEqual(result, read('summary'), 'summary or reports changed');
+    const result = readFilterSeries(replay, gpu, filter);
+    assert.deepEqual(result, JSON.parse(readFileSync(join(replay, 'summary.json'), 'utf8')), 'summary or reports changed');
     console.log(result.verdict.decision);
   } else {
     assert(controls && pixi && out, 'provide --controls --pixi <dir> --out <new dir>');
-    const result = summarizeFilters(await collect(out, pixi, plan), gpu, filter);
+    await collect(out, pixi, plan);
+    const result = readFilterSeries(out, gpu, filter);
     writeFileSync(join(out, 'summary.json'), JSON.stringify(result, null, 2) + '\n', { flag: 'wx' });
     console.log(result.verdict.decision);
   }
