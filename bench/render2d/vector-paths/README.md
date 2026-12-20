@@ -1,7 +1,6 @@
 # Vector paths and PixiJS Graphics
 
-This test branch exposes the path and indexed mesh APIs through `zorzajs/2d`.
-Their release depends on the image and cost checks in section 20.
+The [2D entry](../../../docs/reference/api/2d.md) exports paths and indexed meshes. The comparison checks the same geometry after drawing, editing and undoing a change.
 
 ```ts
 import { createMesh, createPath2D } from 'zorzajs/2d';
@@ -45,8 +44,25 @@ point changes. The ramp uses the same browser Canvas gradient input at
 never feeds pixels from either renderer to the other. The curve uses
 0.005 local tolerance and Pixi smoothness 0.995.
 
-No timing runs here. For subsequent CPU controls use fixture.draw(false, ...)
-for reuse and fixture.draw(true, ...) for edits separately, through render
-submission. Keep readback and diagnostics outside timed sections. The
-edited case includes clearing, rebuilding, tessellation and stream writes.
-A performance verdict still needs paired controls and a GPU regression check.
+## Timed comparison
+
+Run each combination of backend, workload and mode in its own empty output directory.
+Use `webgl2` or `webgpu`, `edit` or `reuse`, and `cpu` or `gpu`.
+The argument points at the installed package containing `dist/pixi.min.mjs`.
+
+```sh
+vendor=.shots/pixi823/node_modules/pixi.js
+backend=webgl2
+workload=edit
+mode=cpu
+out=.shots/vectors-$backend-$workload-$mode
+for group in 1 2 3 4 5 6 7 8 9; do
+  node tools/bench/pixi-vectors.ts "$vendor" --backend "$backend" --workload "$workload" --mode "$mode" --out "$out" --group "$group" || exit 1
+done
+node tools/bench/pixi-vectors.ts "$vendor" --backend "$backend" --workload "$workload" --mode "$mode" --out "$out" --summary
+```
+
+The CPU edit includes clearing, rebuilding, tessellation, updating the mesh and submitting the draw.
+The GPU run times the resulting draw on one renderer at a time.
+Image checks and readback run outside the timed interval. A launch without `--group` or `--summary`
+is diagnostic. Keep all nine groups on the same revision and machine.

@@ -114,6 +114,29 @@ The final GPU comparison used the same code as both CPU series above. Each scene
 
 The package passed all 57 checks. After Brotli compression, the WebGL 2 start used 19,769 of 19,772 bytes. The first sprite frame used 19,917 of 19,928 bytes in two rounds. No ceiling changed.
 
+## Moving groups and editable paths
+
+The next tests use the same h3 host and PixiJS 8.23.0. All rows below passed the independent controls. Each time is the median of nine launches in microseconds. The reported ratio is the median of the nine paired ratios. The margin comes from the control runs.
+
+| Workload | Backend | Metric | Zorza | PixiJS | Ratio | Margin | Wins | Commit |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Translate 10,000 sprites | WebGL 2 | GPU elapsed | 33.76 | 53.52 | 1.583 | 5% | 9/9 | `742c0e1b` |
+| Translate 10,000 sprites | WebGPU | GPU pass busy | 13.12 | 16.06 | 1.219 | 5% | 9/9 | `9664c051` |
+| Edit path | WebGL 2 | CPU submission | 37.73 | 49.22 | 1.308 | 6.05% | 9/9 | `9eb40b89` |
+| Edit path | WebGPU | CPU submission | 47.58 | 57.81 | 1.205 | 9.29% | 9/9 | `9eb40b89` |
+| Edit path | WebGL 2 | GPU elapsed | 9.64 | 14.32 | 1.485 | 5% | 9/9 | `e64e5389` |
+| Edit path | WebGPU | GPU pass busy | 8.08 | 9.52 | 1.181 | 5% | 9/9 | `e64e5389` |
+
+The [group](../../bench/render2d/render-group/README.md) translates a single parent. Rotation and scaling need separate measurements. The [path edit](../../bench/render2d/vector-paths/README.md) changes a control point and rebuilds the geometry. The CPU window contains 32 updates. The GPU tests time the draw separately. The raw images must match through edit and undo.
+
+The path builder can triangulate a single solid contour as a fan when the triangles keep their orientation in both double and single precision. More complex paths keep the general fill algorithm. A smaller edit now checks indices against its own vertices before writing into the reserved mesh.
+
+### Remaining comparisons
+
+The [filter runner](../../bench/render2d/pixi-filters/README.md) provides diagnostic GPU times. Single filters on a full-size layer can skip a draw. At `e09a7536`, WebGL 2 took 22.24 µs for a color matrix and 22.00 µs for displacement. PixiJS took 18.08 and 17.64 µs. A chain keeps the extra draw to preserve edge colors.
+
+The [tiling test](../../bench/render2d/tiling/README.md) on WebGPU was close at 25.20 and 24.84 µs in a single launch on `490d9428`. Reusing unchanged vector geometry on WebGL 2 took 9.56 and 9.44 µs. These comparisons have no paired verdict. The atlas regression covers non-power-of-two regions near the far edge of a 65,536-unit panel.
+
 ## Per-frame allocations
 
 The [heap profiler](../../test/allocations/exact-heap.ts) counts allocated bytes in 1,000 frames after warm-up. It measures each loop with default, limited and disabled inlining. A separate positive control must detect objects that escape the loop. These results apply to the measured paths on Node 26.13.0.

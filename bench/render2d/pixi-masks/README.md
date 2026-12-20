@@ -1,6 +1,6 @@
 # Moving layer masks
 
-The optional prototype lives in `src/2d/layer-mask.ts`. Use a transparent
+Import `createLayerMask` from `zorzajs/2d`. Use a transparent
 engine and a straight RGBA texture. For a cached group, use the resolved
 `layer.texture` from the group layer module. If filters wrap the resolve,
 update the layer before masking. Moving the mask alone reuses the filtered

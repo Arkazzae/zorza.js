@@ -1,6 +1,6 @@
 # Cached panels and group effects
 
-Shared input for masks and filters in `src/2d/group-layer.ts` on codex/080-2d-cache:
+Import `createGroupLayer` from `zorzajs/2d` to share a cached image between masks and filters.
 
 ```ts
 const layer = createGroupLayer(engine, { width: 256, height: 128 })

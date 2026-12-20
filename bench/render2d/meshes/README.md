@@ -1,6 +1,6 @@
 # Indexed 2D meshes
 
-These APIs are experimental on the test branch. Use a nearest RGBA texture. The mesh belongs to one scene, draws at its shape layer and releases its texture reference on scene destruction. Coordinates are in world units. The first UV pair starts at the top left. Each color is straight linear RGBA. A missing texture samples white. The scene uses alpha blending and draws both windings. The transparent canvas mode excludes all shape batches, including meshes.
+Import the mesh helpers from `zorzajs/2d`. Use a nearest RGBA texture. The mesh belongs to one scene, draws at its shape layer and releases its texture reference on scene destruction. Coordinates are in world units. The first UV pair starts at the top left. Each color is straight linear RGBA. Without a texture, the vertex colors supply the paint. The scene uses alpha blending and draws both windings. The transparent canvas mode excludes all shape batches, including meshes.
 
 ```ts
 import { createMeshGrid, projectQuad } from 'zorzajs/2d';

@@ -1,11 +1,9 @@
 # Group filters
 
-Use a transparent engine and a fixed-size group layer. This prototype stays
-outside the public barrel until the production comparison passes.
+Use a transparent engine and a fixed-size group layer.
 
 ```ts
-import { createGroupLayer } from '../../../src/2d/group-layer.ts';
-import { filterGroup } from '../../../src/2d/group-filters.ts';
+import { createGroupLayer, filterGroup } from 'zorzajs/2d';
 
 const layer = createGroupLayer(engine, { width, height });
 layer.group.addSprite({ texture });
@@ -35,6 +33,11 @@ image. Keep the group size fixed while the effect is installed.
   Supply 20 row-major numbers.
 - Displacement reads a same-size rg8 map at each layer pixel and offsets the
   bilinear source lookup by (RG − 0.5) times scale in pixels.
+
+A full-size filtered texture can go straight to the canvas when it is the
+only visible quad over transparent black. The fast path requires a single
+filter, the original orientation and sampling, and no tint or opacity change.
+Chains retain the intermediate sRGB rounding at translucent edges.
 
 ## Checks
 
