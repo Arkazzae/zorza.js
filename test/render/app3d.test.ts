@@ -128,6 +128,26 @@ test('ambiguous options fail before acquiring the canvas', async () => {
   assert.deepEqual(canvas.asked, []);
 });
 
+test('engine, scene and camera accept prototype getters without reading unrelated properties', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const settings = Object.create({ get backend() { return 'webgpu'; } });
+    Object.defineProperty(settings, 'other', { enumerable: true, get() { throw new Error('unrelated'); } });
+    const app = await createApp3D(fake.canvas, {
+      engine: settings, scene: Object.create({ get maxLights() { return 1; } }),
+      camera: Object.create({ get near() { return 0.4; } }),
+      objects: { box: { geometry: Object.create(geometry.box()), material: Object.create({ name: 'box', unlit: true }) } },
+    });
+    try {
+      assert.equal(app.camera.near, 0.4);
+      assert.ok(app.objects.box.alive);
+      const lamp = { kind: 'point', position: [1, 2, 3], range: 8 } as const;
+      app.scene.addLight(lamp);
+      assert.throws(() => app.scene.addLight(lamp), /light slots/);
+    } finally { app.destroy(); }
+  } finally { fake.restore(); }
+});
+
 test('errors while preparing scene, adding objects or creating the camera release all acquired resources', async () => {
   for (const options of [
     { scene: { maxInstances: 0 } },

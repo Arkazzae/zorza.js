@@ -36,6 +36,23 @@ function record(value: unknown, path: string): void {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`createApp3D: ${path} must be an object`);
 }
 
+// Options may come from class getters. Copy the declared fields once, leaving unrelated getters untouched.
+function snapshot<T extends object>(source: T, keys: readonly (keyof T)[]): T {
+  const out = {} as T;
+  for (const key of keys) {
+    const value = source[key];
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
+const materialFields: readonly (keyof MaterialDesc)[] = [
+  'name', 'color', 'alpha', 'emissive', 'roughness', 'metallic', 'normalScale', 'occlusionStrength', 'alphaMode',
+  'volumeFade', 'alphaCutoff', 'doubleSided', 'hook', 'hookParams', 'hookTextures', 'shader', 'unlit', 'specular',
+  'ior', 'clearcoat', 'impostor', 'glass', 'fog', 'colorTexture', 'normalTexture', 'ormTexture', 'emissiveTexture',
+  'wrap', 'sampler', 'uvScaleOffset', 'normalUv', 'ormUv', 'emissiveUv', 'uvBaked', 'secondaryUv', 'animatedUv', 'colorUv',
+];
+
 /**
  * Create an engine, a scene and a camera ready for picking at the current canvas size.
  * Call app.start(update) to draw continuously. Call app.destroy() to release everything.
@@ -52,18 +69,26 @@ export async function createApp3D<K extends string = never>(
   if (given !== undefined) record(given, 'objects');
 
   // Snapshot the descriptions before requesting a device. Getters are evaluated once, including names.
-  const engineOptions = { ...settings };
+  const engineOptions = snapshot<EngineOptions>(settings, ['backend', 'tier', 'fixedDt', 'timestamps', 'transparent', 'onError', 'gpu']);
   if (backend !== undefined) {
     if (engineOptions.backend !== undefined) fail('createApp3D: set backend only once, either at the top level or in engine');
     engineOptions.backend = backend;
   }
-  const sceneOptions = setup && { ...setup };
-  if (sceneOptions) {
+  if (engineOptions.gpu !== undefined) {
+    record(engineOptions.gpu, 'engine.gpu');
+    engineOptions.gpu = snapshot(engineOptions.gpu, ['powerPreference', 'disableFeatures']);
+  }
+  if (setup) {
     for (const key of ['meshes', 'materials', 'textures', 'lights', 'statics', 'models', 'lightmaps', 'water']) {
-      if (Object.hasOwn(sceneOptions, key)) fail(`createApp3D: scene.${key} is content, not a SceneOptions field`);
+      if (key in setup) fail(`createApp3D: scene.${key} belongs in the content passed to engine.createScene`);
     }
   }
-  const cameraOptions = view && { ...view };
+  const sceneOptions = setup && snapshot(setup, [
+    'volumes', 'particles', 'irradianceGrid', 'hooks', 'shaders', 'screen', 'screenParams', 'instanceFields',
+    'editable', 'dynamicCapacity', 'maxInstances', 'jointCapacity', 'maxLights', 'mergeStatics', 'clusterVisibility',
+    'chunkSize', 'keepMergedSources', 'lightCulling', 'fog', 'ambient', 'environment', 'stretch', 'lines', 'lineHooks',
+  ]);
+  const cameraOptions = view && snapshot(view, ['position', 'target', 'up', 'projection', 'fovY', 'height', 'near', 'far', 'safeArea']);
   const names = Object.keys(given ?? {}) as K[];
   const meshes: Record<string, NamedGeometry> = Object.create(null);
   const materials: Record<string, MaterialDesc> = Object.create(null);
@@ -74,13 +99,15 @@ export async function createApp3D<K extends string = never>(
     const { geometry, material } = item;
     record(geometry, `objects.${name}.geometry`);
     record(material, `objects.${name}.material`);
-    const shape: NamedGeometry & { name?: string } = { ...geometry };
-    const surface = { ...material };
+    const shape = snapshot<NamedGeometry & { name?: string }>(geometry, [
+      'name', 'material', 'positions', 'indices', 'normals', 'uvs', 'pick', 'stretch',
+    ]);
+    const surface = snapshot(material, materialFields);
     if ((shape.name !== undefined && shape.name !== name) || (surface.name !== undefined && surface.name !== name)) {
       fail(`createApp3D: geometry and material names must match the object key '${name}'`);
     }
     if (shape.material !== undefined && shape.material !== name) fail(`createApp3D: objects.${name}.geometry.material conflicts with its material`);
-    if (!shape.positions || !shape.indices || 'vertices' in shape) fail(`createApp3D: objects.${name}.geometry needs indexed positions`);
+    if (!shape.positions || !shape.indices || 'vertices' in geometry) fail(`createApp3D: objects.${name}.geometry needs indexed positions`);
     meshes[name] = { ...shape, material: name };
     materials[name] = surface;
   }
