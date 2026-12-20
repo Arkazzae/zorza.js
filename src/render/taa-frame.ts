@@ -206,7 +206,7 @@ export interface TaaMovers {
 }
 
 /** A draw's movers pipeline: bit 0 skinned, bit 1 stretched (per-axis scale), bit 2 morph targets. */
-const MOVER_SKINNED = 1, MOVER_STRETCH = 2, MOVER_MORPH = 4;
+const MOVER_SKINNED = 1, MOVER_STRETCH = 2, MOVER_MORPH = 4, PANEL = 8, FIXED_PANEL = 16;
 
 /**
  * Makes the passes and their copy into `format` (the scene colour's) into the post chain's `taa`, as load work:
@@ -265,10 +265,12 @@ async function makeMover(tf: TaaFrame, m: TaaMovers, kind: number): Promise<void
     ? pipelineLayout(cache, 'post.taa.movers.morph', [m.viewLayout, m.emptyLayout, ensureMorphLayouts(m.forward), m.prevLayout])
     : m.layout;
   const name = `${skinned ? 'skinned' : 'static'}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}`;
-  m.pipelines.set(kind, await renderPipeline(cache, `post.taa.movers.${name}`, {
+  const panel = kind === PANEL || kind === FIXED_PANEL;
+  m.pipelines.set(kind, await renderPipeline(cache, `post.taa.movers.${name}${panel ? '.' + kind : ''}`, {
     layout,
     vertex: {
       module: m.module, entryPoint: `vs_velocity_${name.split('.').join('_')}`,
+      ...(panel ? { constants: { PANEL: kind === FIXED_PANEL ? 2 : 1 } } : {}),
       buffers: [vertexBufferLayout(skinned ? 'skinned' : 'static')],
     },
     fragment: { module: m.module, entryPoint: 'fs_velocity', targets: [{ format: TAA_VELOCITY_FORMAT }] },
@@ -287,6 +289,9 @@ async function moversForScene(tf: TaaFrame, scene: RenderScene): Promise<void> {
   const m = tf.movers;
   if (m === null) return;
   const dyn = scene.dynamic, kinds: number[] = [];
+  if (tf.viewScale === 1 && scene.viewTargets.length) {
+    for (const k of [PANEL, FIXED_PANEL]) if (!m.pipelines.has(k) && !m.pending.has(k)) { m.pending.add(k); kinds.push(k); }
+  }
   for (const k of [MOVER_STRETCH, MOVER_MORPH, MOVER_MORPH | MOVER_STRETCH]) {
     if ((k & MOVER_STRETCH) !== 0 && dyn.st === null) continue;
     if ((k & MOVER_MORPH) !== 0 && dyn.morph === null) continue;
@@ -394,7 +399,7 @@ function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTex
   if (m === null || scene === null || m.prevGroup === null) return;
   const dyn = scene.dynamic, end = dyn.glassStart;
   // A static placement can still animate its vertices. Its chunk's current transform table is the one to read.
-  const chunks = scene.materials.hasVertexHooks ? scene.vis.visibleCount : 0;
+  const chunks = scene.materials.hasVertexHooks || tf.viewScale === 1 && scene.viewTargets.length ? scene.vis.visibleCount : 0;
   if (end <= 0 && chunks === 0) return;
   // A vertex hook's time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z),
   // as floats: the shader reads u32(velView.hook.y). counts.w is a u32 word, so it is read as one and stored as its value.
@@ -438,8 +443,10 @@ function drawMovers(
     const def = pipeline >= CUSTOM_VARIANT_FIRST ? hooks[variantHook(features, pipeline)] : null;
     // A material shader (rung 2) has vertex programs of its own: its draws keep the camera's motion so far.
     if (def !== null && isShaderDef(def)) continue;
-    if (statics && !def?.vertex) continue;
-    const kind = layout | ((variantWord(features, pipeline) & FEATURE_STRETCH) !== 0 ? MOVER_STRETCH : 0) | (morph ? MOVER_MORPH : 0);
+    if (statics && !def?.vertex && !def?.unjitter) continue;
+    let kind = layout | ((variantWord(features, pipeline) & FEATURE_STRETCH) !== 0 ? MOVER_STRETCH : 0) | (morph ? MOVER_MORPH : 0);
+    if (def?.unjitter && tf.viewScale === 1 && kind === 0) kind = statics ? FIXED_PANEL : PANEL;
+    else if (statics && !def?.vertex) continue;
     if (def !== null && def.vertex) {
       const key = def.id * 4 + kind;
       if (-1 - key !== bound) {
@@ -458,6 +465,7 @@ function drawMovers(
       if (kind !== bound) {
         const pl = m.pipelines.get(kind);
         if (pl === undefined) { requestMover(tf, m, kind); continue; }
+        if (statics) { p.setBindGroup(2, r.drawBindGroup); p.setBindGroup(1, m.emptyGroup); group1 = -1; }
         p.setPipeline(pl);
         bound = kind;
         if (morph !== morphGroup) { p.setBindGroup(2, morph ? r.morphDrawBindGroup! : r.drawBindGroup); morphGroup = morph; }

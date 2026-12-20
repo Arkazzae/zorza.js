@@ -277,6 +277,7 @@ export async function createGlTaa(
 
 /** A movers' program (MOVER_* kind) and its per-draw uniforms. */
 interface MoverProgram {
+  readonly panel: WebGLUniformLocation | null;
   readonly program: WebGLProgram;
   readonly firstInstance: WebGLUniformLocation | null;
   /** A morph kind's base vertex (morph.glsl.ts), else null. */
@@ -315,6 +316,7 @@ function finishMover(gl: WebGL2RenderingContext, s: StartedProgram, kind: number
   gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, TAA_MOVERS_VIEW.name), GL_TAA_BINDING);
   return {
     program, firstInstance: gl.getUniformLocation(program, 'firstInstance'),
+    panel: gl.getUniformLocation(program, 'panel'),
     baseVertex: kind & MOVER_MORPH ? gl.getUniformLocation(program, 'baseVertex') : null,
     stretchBase: hook !== null && hook.instance.length > 0 ? gl.getUniformLocation(program, 'stretchBase') : null,
   };
@@ -538,7 +540,8 @@ function buildGlTaa(
       const moves = hook !== null && hook.vertex, stream = moves ? scene.hookSlot[hook.id] : 0;
       // Without last frame's blocks (no morph tables) a morph draw keeps the camera's motion.
       if (morph && prev.blocks === null) continue;
-      if (!moves) {
+      const panel = hook?.unjitter && taa.viewScale === 1 && !l && !(g.features[geo] & FEATURE_STRETCH);
+      if (!moves && !panel) {
         let j = fi;
         while (j < fi + n && statics[u32[order[j] * INSTANCE_FLOATS + I_TRANSFORM]] !== 0) j++;
         if (j === fi + n) continue;
@@ -559,6 +562,7 @@ function buildGlTaa(
       // A morph program reads the base too: gl_VertexID + baseVertex is WebGPU's vertex_index (morph.glsl.ts).
       if (p!.baseVertex !== null && b !== base) { base = b; gl.uniform1i(p!.baseVertex, b); }
       if (fi !== first) { first = fi; gl.uniform1ui(p!.firstInstance, fi); }
+      gl.uniform1i(q.panel, panel ? 1 : 0);
       gl.drawElementsInstanced(gl.TRIANGLES, dyn.list.ranges?.[i * 2 + 1] ?? g.indexCount[geo], f === 0 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, (dyn.list.ranges?.[i * 2] ?? g.firstIndex[geo]) * (f === 0 ? 2 : 4), n);
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);

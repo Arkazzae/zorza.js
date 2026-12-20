@@ -45,6 +45,7 @@ export function taaMoversVertexGlsl(kind: number, attributes: string): string {
 ${VIEW_BLOCK}${FETCH_DECLARATIONS_GLSL}${attributes}
 uniform highp sampler2D prevTransforms;
 uniform highp sampler2D prevJoints;
+uniform bool panel;
 ${CLIP_GLSL}
 ${VECTOR_GLSL}
 ${FETCH_GLSL}
@@ -111,9 +112,9 @@ ${TAA_MOVERS_HOOK_ANCHOR}#ifdef STRETCH
   vec4 prevWorld = vec4(pps.xyz + quatRotate(pq, prevLocal * pps.w), 1.0);
   v_now = mv.current * world;
   v_was = mv.previous * prevWorld;
-  v_invalid = invalid ? 1u : 0u;
+  v_invalid = invalid ? 1u : panel ? 2u : 0u;
   // Not moving and its weights unchanged: outside the view, so nothing of it is rasterized.
-  gl_Position = moving || invalid ? glClip(mv.jittered * world) : vec4(2.0, 2.0, 0.5, 1.0);
+  gl_Position = moving || invalid || panel ? glClip(mv.jittered * world) : vec4(2.0, 2.0, 0.5, 1.0);
 }
 `;
 }
@@ -131,10 +132,10 @@ vec2 pixelOf(vec4 c) {
 }
 
 void main() {
-  if (v_invalid != 0u || v_was.w <= 0.0 || v_now.w <= 0.0) {
+  if (v_invalid == 1u || v_was.w <= 0.0 || v_now.w <= 0.0) {
     fragColor = vec4(${float(TAA_INVALID_VELOCITY)}, 0.0, 0.0, 0.0);
     return;
   }
-  fragColor = vec4(pixelOf(v_now) - pixelOf(v_was), 0.0, 0.0);
+  fragColor = v_invalid == 2u && v_now == v_was ? vec4(32768.0) : vec4(pixelOf(v_now) - pixelOf(v_was), 0.0, 0.0);
 }
 `;

@@ -118,6 +118,8 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
       }
     }
   }
+  let panel = view && all(vel == vec2f(32768.0));
+  if (panel) { vel = vec2f(0.0); }
   vel /= scale; // History and background reprojection use output pixels.
   if (nearest <= 0.0) {
     // Background: the point at infinity this pixel shows, through the camera's own motion.
@@ -158,6 +160,21 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   // 4: clip toward the pixel's own colour, into mean ± GAMMA · deviation widened to hold it, after taking back what the
   // scene colour format's rounding of blue can explain of the history's chroma past the box (taa-math.ts step 4).
   let mean = m1 / 9.0;
+  // A stationary panel can show a different image behind it. Trust only a coherent
+  // change inside the panel. Keep mixed coverage and fine moving detail on the usual path.
+  if (panel) {
+    var before = 0.0;
+    var inside = true;
+    for (var y = -1; y <= 1; y++) {
+      for (var x = -1; x <= 1; x++) {
+        let q = clamp(p + vec2i(x, y), vec2i(0), hi);
+        inside = inside && all(textureLoad(velocityTex, q, 0).xy == vec2f(32768.0));
+        before += toYCoCg(textureLoad(historyTex, q, 0).rgb).x;
+      }
+    }
+    before /= 9.0;
+    if (inside) { alpha = max(alpha, 0.8 * smoothstep(0.1, 0.3, abs(before - mean.x) / (before + mean.x + 0.1))); }
+  }
   let dev = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
   let cy = toYCoCg(c.rgb);
   let rangeLo = min(mean - GAMMA * dev, cy);
