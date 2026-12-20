@@ -1,3 +1,4 @@
+import type { Viewport } from '../core/viewport.ts';
 import { fail } from '../core/assert.ts';
 import { MAX_HANDLE_SLOTS } from '../core/handle.ts';
 import { loadGpu, openBackend, type Backend, type BackendFailure, type BackendPreference } from '../gpu/backend.ts';
@@ -167,12 +168,9 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
  * What a function imported beside the engine (fitCamera, the render targets) reads of it, so that the engine carries
  * no method for it: the viewport in CSS pixels, the canvas in backing pixels, and the frame count.
  */
-export interface EngineView2D {
+export interface EngineView2D extends Viewport {
   readonly frame: number;
   readonly limit: number;
-  width: number;
-  height: number;
-  resized?: (() => void) & { listeners: Set<() => void> };
   readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   /** Fails unless the engine is open. */
   check(): void;

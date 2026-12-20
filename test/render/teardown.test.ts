@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { installFakeWebGpu, type FakeResource, type FakeWebGpu } from './fakes.ts';
-import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
+import { createEngine, lookAt, onResize, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { ENVIRONMENT_BRDF_SIZE } from '../../src/render/brdf.ts';
 import { createMemory, release, releaseScope } from '../../src/gpu/resources.ts';
@@ -701,6 +701,32 @@ test('engine.destroy releases everything, stops the loop, removes its listener, 
   await collect();
   assert.equal(deviceRef.deref(), undefined, 'the device is still reachable');
   assert.ok(r.engine && a && b && environment && r.camera && r.fake.canvas);
+});
+
+test('resize listeners see the final clamped backing store, can unsubscribe, and stop on destroy', async () => {
+  const r = await rig();
+  try {
+    const seen: number[][] = [];
+    const stop = onResize(r.engine, (w, h, x, y) => {
+      assert.deepEqual([x, y], [r.fake.canvas.width, r.fake.canvas.height]);
+      seen.push([w, h, x, y]);
+    });
+    r.engine.resize(80, 60, 1);
+    r.engine.resize(80, 60, 1);
+    r.engine.resize(80, 60, 2);
+    assert.deepEqual(seen.slice(-2), [[80, 60, 80, 60], [80, 60, 160, 120]]);
+    const count = seen.length;
+    stop(); stop();
+    r.engine.resize(120, 80, 1);
+    assert.equal(seen.length, count);
+    onResize(r.engine, w => { if (w === 64) r.engine.destroy(); });
+    onResize(r.engine, w => assert.notEqual(w, 64));
+    r.engine.resize(64, 64, 1);
+    assert.throws(() => onResize(r.engine, () => {}), /destroyed/);
+  } finally {
+    r.engine.destroy();
+    r.fake.restore();
+  }
 });
 
 test('engine.resize clamps non-finite and non-positive dimensions and devicePixelRatio', async () => {

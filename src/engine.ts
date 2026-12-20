@@ -35,6 +35,7 @@ import type { Caps } from './gpu/caps.ts';
 import { MAX_HANDLE_SLOTS } from './core/handle.ts';
 import { createClock, tick, type Clock } from './core/clock.ts';
 import { fail } from './core/assert.ts';
+import { watchViewport, type ResizeListener, type Viewport } from './core/viewport.ts';
 import { CanvasSize, followsCanvas } from './core/canvas-size.ts';
 import { createCamera, updateCameraSize, type Camera, type CameraOptions } from './scene-contract/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
@@ -503,6 +504,13 @@ function destroyedScene(what: string): never {
   return fail(`${what}: the scene was destroyed`);
 }
 
+const viewports = new WeakMap<Engine, Viewport>();
+
+/** Reports CSS and backing dimensions once now and again when the viewport changes. */
+export function onResize(engine: Engine, callback: ResizeListener): () => void {
+  return watchViewport(viewports.get(engine) ?? destroyedEngine('onResize'), callback);
+}
+
 /** What a live engine's methods reach; destroy() sets it to null. */
 interface EngineState {
   readonly backend: RenderBackend;
@@ -616,10 +624,10 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   };
   let loopAfter: (() => void) | undefined;
   // Canvas CSS size from the last resize or the followed canvas (labels are in CSS pixels); the backing store until then.
-  let cssWidth = canvas.width, cssHeight = canvas.height;
+  const view: Viewport = { get canvas() { return st!.canvas; }, width: canvas.width, height: canvas.height };
   // A canvas without size attributes follows its CSS size and pixel ratio until resize() (src/core/canvas-size.ts).
   let follow: CanvasSize | null = followsCanvas(canvas)
-    ? new CanvasSize(canvas, { knobs, css(width, height) { cssWidth = width; cssHeight = height; } })
+    ? new CanvasSize(canvas, { knobs, css(width, height) { view.width = width; view.height = height; view.resized?.(); } })
     : null;
 
   /** The byte counters in stats are otherwise written by frames: a scene made or released between them shows at once. */
@@ -690,6 +698,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     if (scene.destroyed) destroyedScene('frame');
     const r = st.backend;
     follow?.apply();
+    if (!st || scene.destroyed) return;
     const t0 = advanceScene(scene, now, update);
     if (t0 === null) return;
     const rs = scene.internal;
@@ -704,7 +713,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     // The labels (createLabels) move with this camera, over the whole canvas.
     const labels = scene.labelHost.labels;
     if (labels !== null) {
-      labels.frame(camera, 0, 0, cssWidth, cssHeight);
+      labels.frame(camera, 0, 0, view.width, view.height);
       t4 = performance.now();
     }
     stats.cpuMs.lifecycle += t4 - t3;
@@ -728,6 +737,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     if (scene.destroyed) destroyedScene('frameViews');
     if (cameraViews === null) fail('frameViews: the view list was released, or is not this engine\'s');
     follow?.apply();
+    if (!st || scene.destroyed) return;
     const rendered = cameraViews.frameViews(scene, list, now, update);
     if (rendered !== null) {
       const shown = cameraViews.pointerViews(rendered);
@@ -745,7 +755,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     for (let i = views.length - 1; i >= 0; i--) {
       if ((views[i].destination ?? CANVAS) !== CANVAS) continue;
       // The rectangle is in output pixels, the actual drawing buffer, which WebGL may clamp.
-      const r = list.rects[i], kx = cssWidth / bufferWidth, ky = cssHeight / bufferHeight;
+      const r = list.rects[i], kx = view.width / bufferWidth, ky = view.height / bufferHeight;
       const camera = views[i].camera;
       // A later texture pass may have overwritten the same camera's projection.
       let last = views.length - 1;
@@ -958,11 +968,12 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       follow?.end();
       follow = null;
       const c = st.canvas;
-      cssWidth = positiveOrOne(width); cssHeight = positiveOrOne(height);
+      view.width = positiveOrOne(width); view.height = positiveOrOne(height);
       const dpr = Math.min(positiveOrOne(devicePixelRatio), knobs.maxDpr);
-      const w = Math.max(1, Math.round(cssWidth * dpr)), h = Math.max(1, Math.round(cssHeight * dpr));
+      const w = Math.max(1, Math.round(view.width * dpr)), h = Math.max(1, Math.round(view.height * dpr));
       if (c.width !== w) c.width = w;
       if (c.height !== h) c.height = h;
+      view.resized?.();
     },
     frame,
     prepareViews,
@@ -992,6 +1003,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       // Scenes first: their release needs the renderer.
       for (const scene of [...scenes]) scene.destroy();
       st = null;
+      view.resized = undefined;
+      viewports.delete(engine);
       cameraViews = null;
       submissions?.destroy();
       submissions = undefined;
@@ -1001,5 +1014,6 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       syncMemory(e.backend);
     },
   };
+  viewports.set(engine, view);
   return engine;
 }
