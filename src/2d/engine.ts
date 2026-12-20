@@ -545,16 +545,28 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
       };
     };
     const followWidth = follow('width'), followHeight = follow('height');
-    const observer = new ResizeObserver(entries => {
-      const entry = entries[entries.length - 1], box = entry.contentBoxSize[0], device = entry.devicePixelContentBoxSize?.[0];
-      if (!stopFollowing || renderer.lost || !box || box.inlineSize <= 0 || box.blockSize <= 0) return;
-      const ratio = !device && globalThis.devicePixelRatio > 0 ? devicePixelRatio : 1, pixels = device ?? box;
-      // Measure both axes around the same write. An intrinsic dimension follows the backing store.
+    // Measure both axes before the same write. An intrinsic dimension follows the backing store.
+    const apply = (w: number, h: number, device?: ResizeObserverSize) => {
+      if (!(w > 0 && h > 0)) return;
       const { width, height } = getComputedStyle(canvas);
-      sizeCanvas(box.inlineSize, box.blockSize, Math.min(canvasLimit, Math.round(pixels.inlineSize * ratio)),
-        Math.min(canvasLimit, Math.round(pixels.blockSize * ratio)));
+      const ratio = globalThis.devicePixelRatio || 1;
+      sizeCanvas(w, h, Math.min(canvasLimit, device?.inlineSize ?? Math.round(w * ratio)),
+        Math.min(canvasLimit, device?.blockSize ?? Math.round(h * ratio)));
       followWidth(width); followHeight(height);
       view.resized?.();
+    };
+    // A caller may draw immediately after createEngine2D, before the observer's first delivery.
+    // Computed dimensions exclude CSS transforms. For border-box subtract padding and borders.
+    if (canvas.isConnected && canvas.getClientRects().length) {
+      const css = getComputedStyle(canvas);
+      const inset = (side: string) => css.boxSizing === 'border-box'
+        ? parseFloat(css.getPropertyValue('padding-' + side)) + parseFloat(css.getPropertyValue('border-' + side + '-width')) : 0;
+      apply(parseFloat(css.width) - inset('left') - inset('right'), parseFloat(css.height) - inset('top') - inset('bottom'));
+    }
+    const observer = new ResizeObserver(entries => {
+      if (!stopFollowing || renderer.lost) return;
+      const entry = entries[entries.length - 1];
+      apply(entry.contentRect.width, entry.contentRect.height, entry.devicePixelContentBoxSize?.[0]);
     });
     try {
       observer.observe(canvas, { box: 'device-pixel-content-box' });
