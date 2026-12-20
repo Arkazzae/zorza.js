@@ -21,6 +21,7 @@ export function steps(filters: readonly GroupFilter2D[], textures: ReadonlyMap<T
   const count = Array.isArray(filters) ? filters.length : 0;
   if (!count) fail('2D filters require a nonempty list');
   const list: Step[] = [];
+  const fields: Texture2D[] = [];
   for (let index = 0; index < count; index++) {
     const f = filters[index];
     if (!f || typeof f !== 'object') fail('2D filter requires an object');
@@ -43,18 +44,26 @@ export function steps(filters: readonly GroupFilter2D[], textures: ReadonlyMap<T
       }
       list.push({ kind: 'matrix', data });
     } else {
-      const map = textures.get(f.displacement);
-      if (!map || map === target || map.renderTarget || map.format !== 'rg8' || map.width !== target.width || map.height !== target.height) {
-        fail('2D displacement requires an rg8 image the size of the layer');
-      }
+      fields.push(f.displacement);
       const scale = f.scale, x = scale?.[0], y = scale?.[1];
       if (!Array.isArray(scale) || scale.length !== 2 || !Number.isFinite(x) || !Number.isFinite(y) ||
           !Number.isFinite(Math.fround(x)) || !Number.isFinite(Math.fround(y))) fail('2D displacement requires two finite scales');
       // The layer size stays fixed. Include the texel extent in the same vector
       // as the offset, preserving division order for non-power-of-two images.
       data[0] = x; data[1] = y; data[2] = target.width; data[3] = target.height;
-      list.push({ kind: 'offset', map, data, revision: map.revision });
+      list.push({ kind: 'offset', data });
     }
+  }
+  // A later accessor can destroy a previously supplied image. Resolve the
+  // handles only after the last user value has been read.
+  let index = 0;
+  for (const step of list) if (step.kind === 'offset') {
+    const map = textures.get(fields[index++]);
+    if (!map || map === target || map.renderTarget || map.format !== 'rg8' || map.width !== target.width || map.height !== target.height) {
+      fail('2D displacement requires an rg8 image the size of the layer');
+    }
+    step.map = map;
+    step.revision = map.revision;
   }
   return list;
 }

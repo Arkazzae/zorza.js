@@ -89,6 +89,12 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         const layer = createGroupLayer(engine, { width: 8, height: 8 });
         await layer.ready;
         const before = engine.stats.targetBytes;
+        const discarded = engine.createTexture({ width: 8, height: 8, format: 'rg8' });
+        await assert.rejects(filterGroup(engine, layer, [
+          { displacement: discarded, scale: [1, 1] },
+          { get blur() { engine.destroyTexture(discarded); return 1; } },
+        ]), /rg8/);
+        assert.equal(engine.stats.targetBytes, before);
         let nested!: ReturnType<typeof filterGroup>;
         const owner = [{ blur: 1 }];
         await assert.rejects(filterGroup(engine, layer, [{
