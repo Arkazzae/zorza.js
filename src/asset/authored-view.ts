@@ -5,14 +5,27 @@ import type { LightDesc } from '../scene-contract/content-types.ts';
 import type { TocAuthoredScene, Vec3 } from './pack-toc.ts';
 import { PackError } from './pack-format.ts';
 
-function worlds(scene: TocAuthoredScene): Map<number, Float32Array> {
-  const transforms = new Map<number, Float32Array>();
-  for (const { source, local, parent } of scene.nodes) {
-    const world = new Float32Array(local);
-    if (parent !== -1) mul(world, transforms.get(parent)!, world);
-    transforms.set(source, world);
+function attachments(
+  scene: TocAuthoredScene, field: 'camera' | 'light', visit: (node: number, index: number, world: Float32Array) => void,
+): void {
+  // Parents precede children. Mark only ancestors of the requested attachments, including shared paths once.
+  const parents = new Map<number, Float32Array | undefined>();
+  const nodes = scene.nodes;
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const node = nodes[i];
+    if (node.parent !== -1 && (node[field] !== undefined || parents.has(node.source))) parents.set(node.parent, undefined);
   }
-  return transforms;
+  // Each visit copies the pose to its result, so siblings can reuse one matrix for terminal attachments.
+  const scratch = new Float32Array(16);
+  for (const node of nodes) {
+    const index = node[field], keep = parents.has(node.source);
+    if (index === undefined && !keep) continue;
+    const world = keep ? new Float32Array(16) : scratch;
+    world.set(node.local);
+    if (node.parent !== -1) mul(world, parents.get(node.parent)!, world);
+    if (keep) parents.set(node.source, world);
+    if (index !== undefined) visit(node.source, index, world);
+  }
 }
 
 function axis(m: Float32Array, offset: number, sign: number): Vec3 {
@@ -26,11 +39,8 @@ function axis(m: Float32Array, offset: number, sign: number): Vec3 {
 export function authoredCameras(scene: TocAuthoredScene): (CameraOptions & { node: number })[] {
   const result: (CameraOptions & { node: number })[] = [];
   if (!scene.cameras.length) return result;
-  const transforms = worlds(scene);
-  for (const { source: node, camera } of scene.nodes) {
-    if (camera === undefined) continue;
+  attachments(scene, 'camera', (node, camera, m) => {
     const desc = scene.cameras[camera];
-    const m = transforms.get(node)!;
     const position: Vec3 = [m[12], m[13], m[14]];
     const [x, y, z] = axis(m, 8, -1);
     // The camera stores both endpoints in float32. At large coordinates a unit step can
@@ -47,7 +57,7 @@ export function authoredCameras(scene: TocAuthoredScene): (CameraOptions & { nod
       const near = znear > 0 ? znear : Math.min(1e-5, zfar / 2);
       result.push({ ...pose, projection: desc.type, height: 2 * Math.abs(ymag), near, far: zfar });
     }
-  }
+  });
   return result;
 }
 
@@ -55,11 +65,8 @@ export function authoredCameras(scene: TocAuthoredScene): (CameraOptions & { nod
 export function authoredLights(scene: TocAuthoredScene, defaultRange = 100): { node: number; light: LightDesc }[] {
   const result: { node: number; light: LightDesc }[] = [];
   if (!scene.lights.length) return result;
-  const transforms = worlds(scene);
-  for (const { source: node, light } of scene.nodes) {
-    if (light === undefined) continue;
+  attachments(scene, 'light', (node, light, m) => {
     const { color, intensity, type, range, spot } = scene.lights[light];
-    const m = transforms.get(node)!;
     if (type === 'directional') {
       result.push({ node, light: { kind: type, color, intensity, direction: axis(m, 8, -1) } });
     } else {
@@ -70,6 +77,6 @@ export function authoredLights(scene: TocAuthoredScene, defaultRange = 100): { n
         innerAngle: spot?.innerConeAngle ?? 0, outerAngle: spot?.outerConeAngle ?? Math.PI / 4,
       } });
     }
-  }
+  });
   return result;
 }

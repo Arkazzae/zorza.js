@@ -67,3 +67,28 @@ test('each lamp uses the source node pose and cone, with finite range only for l
   assert.throws(() => authoredCameras(scene), /degenerate axis/);
   assert.throws(() => authoredLights(scene), /degenerate axis/);
 });
+
+test('sparse cameras and lights compose only the requested branches, including a shared parent once', () => {
+  const scene = source();
+  const [pivot, lens, sun] = scene.nodes;
+  delete lens.light;
+  delete sun.camera;
+  const second = { ...lens, source: 20000, local: [...lens.local] };
+  second.local[12] = 3;
+  for (let i = 0; i < 4096; i++) {
+    scene.nodes.push({ ...pivot, source: 100 + i, parent: i === 0 ? pivot.source : 99 + i });
+  }
+  scene.nodes.push(second);
+  let reads = 0;
+  for (const node of scene.nodes) {
+    const local = node.local;
+    Object.defineProperty(node, 'local', { get() { reads++; return local; } });
+  }
+  const views = authoredCameras(scene);
+  assert.equal(reads, 3, 'one shared pivot and two cameras');
+  assert.deepEqual(views.map(v => v.position), [[4, 4, 5], [4, 8, 5]]);
+  reads = 0;
+  const lamps = authoredLights(scene);
+  assert.equal(reads, 1, 'one root light');
+  assert.deepEqual(lamps.map(l => l.node), [sun.source]);
+});
