@@ -38,7 +38,7 @@ import {
 } from './pack-format.ts';
 import type {
   PackHeader, PackToc, ReducedClipFields, TextureVariantFormat, TocClearcoat, TocMaterial, TocSection, TocSpecular, TocTargetSlot, TocTexture,
-  TocTextureRef, TocTextureVariant,
+  TocAuthoredScene, TocTextureRef, TocTextureVariant,
 } from './pack-format.ts';
 import { normalFrameTurns, placeMaterialUv, slotRefs, type UvPlacement } from './texture-transform.ts';
 import { isDefaultSampler, placeMaterialSampler } from './texture-sampler.ts';
@@ -508,7 +508,7 @@ export interface PackContent {
    * Per loaded model: its meshes as indices into `meshes`, and its materials (TocModel.materials order) as indices into
    * `materials`, −1 for one no mesh draws with (createMaterialTracks maps a clip's targets through it).
    */
-  readonly models: Map<string, { meshes: number[]; skeleton: number; clips: number[]; materials: number[] }>;
+  readonly models: Map<string, { meshes: number[]; skeleton: number; clips: number[]; materials: number[]; authored?: TocAuthoredScene }>;
   /** Material features the renderer's MaterialDesc cannot express, and what was done instead. */
   readonly warnings: string[];
 }
@@ -962,7 +962,7 @@ export class Pack {
     const meshes: MeshDesc[] = [];
     const materials: MaterialDesc[] = [];
     const textureJobs: { pack: number; usage: TextureUsage; colorSpace: ColorSpace; mipmaps: boolean }[] = [];
-    const modelMap = new Map<string, { meshes: number[]; skeleton: number; clips: number[]; materials: number[] }>();
+    const modelMap: PackContent['models'] = new Map();
     // The texture slots the loaded models' clips move, per pack material (KHR_animation_pointer; MaterialDesc.animatedUv).
     const animated = new Map<number, Set<TocTargetSlot>>();
     for (const mi of models) {
@@ -1012,7 +1012,12 @@ export class Pack {
         local.push(meshPromises.length);
         meshPromises.push(this.mesh(meshIndex));
       }
-      modelMap.set(model.name, { meshes: local, skeleton: model.skeleton, clips: model.clips, materials: [] });
+      const entry = { meshes: local, skeleton: model.skeleton, clips: model.clips, materials: [] };
+      if (model.authored) {
+        const index = new Map(model.meshes.map((id, i) => [id, local[i]]));
+        const nodes = model.authored.nodes.map((n) => n.meshes ? { ...n, meshes: n.meshes.map((id) => index.get(id)!) } : n);
+        modelMap.set(model.name, { ...entry, authored: { ...model.authored, nodes } });
+      } else modelMap.set(model.name, entry);
     }
     for (const desc of await Promise.all(meshPromises)) {
       meshes.push({ ...desc, submeshes: desc.submeshes.map((s) => ({ ...s, material: materialIndex(s.material) })) });
@@ -1319,3 +1324,5 @@ export function placeModel(
     .map((mesh) => ({ mesh, position, rotation, scale }));
 }
 export type { PackHeader, PackToc, ReducedClipFields, TocModelNode, TocTexture, TocTextureVariant } from './pack-format.ts';
+export type { TocAuthoredScene, TocAuthoredNode, TocAuthoredLight, TocAuthoredCamera, TocAuthoredExtras } from './pack-format.ts';
+export { authoredCameras } from './authored-view.ts';

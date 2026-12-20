@@ -102,6 +102,8 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/core', why: '§3: asset depends on core only' },
     { to: 'src/gpu', why: '§3: plus gpu for uploads' },
     { to: 'src/scene-contract/content-types.ts', typeOnly: true, why: 'asset builders and readers return shared content records' },
+    { to: 'src/scene-contract/camera.ts', from: ['src/asset/authored-view.ts'], typeOnly: true, why: 'camera options for authored views' },
+    { to: 'src/engine.ts', from: ['src/asset/authored-visibility.ts'], typeOnly: true, back: true, why: 'authored model handles use public scene and light types' },
   ],
   'src/pack': [
     { to: 'src/core', why: '§3, §8: the packer validates and bakes with core math' },

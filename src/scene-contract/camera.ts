@@ -46,6 +46,8 @@ export interface Camera {
 export interface CameraOptions {
   position?: readonly [number, number, number];
   target?: readonly [number, number, number];
+  /** Initial up vector, in world space. Defaults to [0, 1, 0]. */
+  up?: readonly [number, number, number];
   /** 'perspective' (default) or 'orthographic'. */
   projection?: CameraProjection;
   /** Vertical field of view in radians (perspective; default 50°). */
@@ -60,8 +62,7 @@ export interface CameraOptions {
 
 export function createCamera(optionsOrFov: CameraOptions | number = {}, near = 0.05): Camera {
   const options = typeof optionsOrFov === 'number' ? undefined : optionsOrFov;
-  const up = new Float32Array(3);
-  up[1] = 1;
+  const up = new Float32Array(options?.up ?? [0, 1, 0]);
   const cam: Camera = {
     position: new Float32Array(options?.position ?? [0, 1.5, 4]),
     target: new Float32Array(options?.target ?? [0, 0, 0]), up,
