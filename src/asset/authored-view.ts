@@ -42,7 +42,7 @@ export function authoredCameras(scene: TocAuthoredScene): (CameraOptions & { nod
       const { ymag, znear, zfar } = desc.orthographic;
       // The reverse-Z projection needs a positive near plane even for a glTF zero near.
       const near = znear > 0 ? znear : Math.min(1e-5, zfar / 2);
-      result.push({ ...pose, projection: desc.type, height: 2 * ymag, near, far: zfar });
+      result.push({ ...pose, projection: desc.type, height: 2 * Math.abs(ymag), near, far: zfar });
     }
   }
   return result;

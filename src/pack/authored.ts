@@ -7,7 +7,7 @@ import type { SceneOptions } from './build-arguments.ts';
 import { chargeBytes, chargeSteps, GlbError, type Glb, type GltfJson, type NodeInfo } from './glb.ts';
 
 function object(glb: Glb, value: unknown, path: string): GltfJson {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new GlbError(`${glb.file}: ${path} is not an object`);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new GlbError(`${glb.file}: expected an authored object at ${path}`);
   return value;
 }
 
