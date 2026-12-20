@@ -275,6 +275,64 @@ test('a list is checked against its targets, and its resources go back when it i
   }
 });
 
+for (const change of ['canvas size', 'target sampler']) {
+  test('WebGPU rechecks a change in ' + change + ' while preparing a view list', async () => {
+    const fake = installFakeWebGpu();
+    const { engine, camera } = await engineOn(fake);
+    try {
+      const scene = await engine.createScene(content([], true));
+      const device = fake.device() as unknown as GPUDevice;
+      const create = device.createBuffer.bind(device);
+      let scheduled = false;
+      // The first post buffer is made after planning but before the asynchronous pipeline work.
+      device.createBuffer = desc => {
+        if (!scheduled && desc.label === 'post') {
+          scheduled = true;
+          queueMicrotask(() => {
+            if (change === 'canvas size') engine.resize(93, 51, 1);
+            else scene.add('screen', { visibility: 1 });
+          });
+        }
+        return create(desc);
+      };
+      const list = await engine.prepareViews(scene, [{ camera, destination: 0, mask: 1 }, { camera, mask: 5 }]);
+      assert.ok(scheduled);
+      if (change === 'canvas size') {
+        engine.frameViews(scene, list, 16);
+        assert.deepEqual(list.rects[1], { x: 0, y: 0, width: 93, height: 51 });
+      } else {
+        assert.throws(() => engine.frameViews(scene, list, 16), /view 0 samples target 0, which it draws into/);
+        assert.equal(list.framesSince(0), 0);
+      }
+      list.release();
+      scene.destroy();
+    } finally { engine.destroy(); fake.restore(); }
+  });
+}
+
+test('WebGL 2 releases partial view framebuffers when allocation fails', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl).canvas, { backend: 'webgl2', tier: 'high' });
+  try {
+    const camera = engine.createCamera(), scene = await engine.createScene(content());
+    const retained = await engine.prepareViews(scene, [{ camera }]);
+    const live = () => [...fake.live].filter(o => o.kind === 'Framebuffer');
+    const before = live(), create = fake.gl.createFramebuffer.bind(fake.gl);
+    for (const failAt of [1, 3, 5, 8]) {
+      let calls = 0;
+      fake.gl.createFramebuffer = (() => ++calls === failAt ? null : create()) as typeof create;
+      await assert.rejects(engine.prepareViews(scene, [{ camera }, { camera }]), /view framebuffer/);
+      assert.deepEqual(live(), before);
+    }
+    fake.gl.createFramebuffer = create;
+    engine.frameViews(scene, retained, 16);
+    assert.equal(retained.framesSince(0), 1);
+    retained.release();
+    scene.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally { engine.destroy(); }
+});
+
 test('a pick through a mask skips the placements it does not admit', async () => {
   const fake = installFakeWebGpu();
   try {
