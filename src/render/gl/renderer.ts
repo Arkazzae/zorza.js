@@ -721,7 +721,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const y = gl.drawingBufferHeight - dest.y - dest.height;
       if (dest.clear) {
         gl.disable(gl.SCISSOR_TEST);
-        gl.clearColor(0, 0, 0, 1);
+        gl.clearColor(0, 0, 0, transparent ? 0 : 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
       }
       gl.viewport(dest.x, y, dest.width, dest.height);
