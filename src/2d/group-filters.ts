@@ -130,6 +130,13 @@ export async function filterGroup(engine: Engine2D, group: GroupLayer2D, filters
     checkLayer();
     let input = source;
     for (const step of list) {
+      // The final vector carries the source translation. Displacement already
+      // has spare vectors, a colour matrix uses all five for coefficients.
+      if (step.kind === 'matrix') {
+        const data = new Float32Array(24);
+        data.set(step.data);
+        step.data = data;
+      }
       const last = passes.length === list.length - 1;
       const output = last ? target : input === a ? b : a;
       const pass = 'gpu' in base
@@ -140,7 +147,7 @@ export async function filterGroup(engine: Engine2D, group: GroupLayer2D, filters
       input = output;
     }
     const layer: Layer = {
-      motion: list.length === 1 ? translation(list[0]) : undefined,
+      motion: list.length === 1 ? translation(list[0], source) : undefined,
       scratch: source, useScratch: original.useScratch,
       extraPasses: passes.length - 1, singleFilter,
       resolve(_, _destination, encoder) {

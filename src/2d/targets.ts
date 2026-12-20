@@ -112,15 +112,15 @@ export function installTargets<R extends TextureRecord, B>(
   if (renderer.base.options.transparent) {
     const write = renderer.writeTexture;
     renderer.writeTexture = (record, data, x, y, w, h, stride, offset) => {
-      if (record.format === 'rg8') {
-        let binary = (record.binary || (w === record.width && h === record.height)) && data.buffer instanceof ArrayBuffer;
-        for (let row = 0; binary && row < h; row++) {
-          const start = offset + row * stride;
-          for (let i = start; i < start + 2*w; i++) if (data[i] !== 0 && data[i] !== 255) { binary = false; break; }
-        }
-        record.binary = binary;
+      if (record.format !== 'rg8') return write(record, data, x, y, w, h, stride, offset);
+      let binary = (record.binary || (w === record.width && h === record.height)) && data.buffer instanceof ArrayBuffer;
+      for (let row = 0; binary && row < h; row++) {
+        const start = offset + row * stride;
+        for (let i = start; i < start + 2 * w; i++) if (data[i] !== 0 && data[i] !== 255) { binary = false; break; }
       }
+      record.binary = false;
       write(record, data, x, y, w, h, stride, offset);
+      record.binary = binary;
     };
   }
   if (renderer.base.options.transparent) layerDraws.set(engine, (scene, target, matrix, upload) => {

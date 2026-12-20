@@ -11,7 +11,7 @@ void main(){
 const bodies = {
   blur: `ivec2 d=ivec2(params[0].xy);
     result=sampleAt(p)*.250301+(sampleAt(p-d)+sampleAt(p+d))*.221461+(sampleAt(p-2*d)+sampleAt(p+2*d))*.153388;`,
-  matrix: `vec4 c=texelFetch(source,p,0);
+  matrix: `vec4 c=sampleAt(p-ivec2(params[5].xy));
     if(c.a>0.) c.rgb/=c.a;
     vec4 m=clamp(mat4(params[0],params[1],params[2],params[3])*c+params[4],0.,1.);
     result=vec4(m.rgb*m.a,m.a);`,
@@ -45,7 +45,7 @@ export async function prepare(base: GlBase2D, step: Step, input: TextureRecord, 
     const fragment = `#version 300 es
 precision highp float;
 uniform highp sampler2D source, field;
-uniform vec4 params[5];
+uniform vec4 params[6];
 out vec4 result;
 vec4 sampleAt(ivec2 p){return texelFetch(source,clamp(p,ivec2(0),textureSize(source,0)-1),0);}
 void main(){
@@ -62,7 +62,7 @@ void main(){
   base.checkActive();
   const field = gl.getUniformLocation(program, 'field'), params = gl.getUniformLocation(program, 'params[0]');
   const linear = step.map ? linearSampler(base) : null;
-  const values = step.data.subarray(0, step.kind === 'matrix' ? 20 : step.map ? 8 : 4);
+  const values = step.data.subarray(0, step.kind === 'matrix' ? 24 : step.map ? 8 : 4);
   return {
     draw() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, (output as GlTextureRecord).framebuffer);
