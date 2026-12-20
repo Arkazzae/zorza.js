@@ -70,20 +70,17 @@ In a Vite project (`npm init -y && npm install zorzajs && npm install -D vite`),
 <!-- first-mesh -->
 
 ```js
-import { createEngine, geometry } from 'zorzajs';
+import { createApp3D, geometry } from 'zorzajs';
 
 async function main() {
   const canvas = document.querySelector('canvas');
   if (!canvas) throw new Error('Missing canvas');
-  const engine = await createEngine(canvas);
-  const scene = await engine.createScene({
-    meshes: { cube: { ...geometry.box(), material: 'paint' } },
-    materials: { paint: { color: '#cb613f', roughness: 0.4 } },
-    lights: { sun: { kind: 'directional', direction: [-1, -2, -1], intensity: 3 } },
+  const app = await createApp3D(canvas, {
+    camera: { position: [2.5, 2, 3.5] },
+    objects: { cube: { geometry: geometry.box(), material: { color: '#cb613f', roughness: 0.4 } } },
   });
-  const cube = scene.add('cube');
-  const camera = engine.createCamera({ position: [2.5, 2, 3.5] });
-  engine.start(scene, camera, dt => { cube.rotation.y += dt; });
+  app.scene.addLight({ kind: 'directional', direction: [-1, -2, -1], intensity: 3 });
+  await app.start(dt => { app.objects.cube.rotation.y += dt; });
 }
 main();
 ```
@@ -97,23 +94,21 @@ Use the same page, put `ship.png` beside `main.js` and replace the script with t
 <!-- first-sprite -->
 
 ```js
-import { createEngine2D } from 'zorzajs/2d';
+import { createApp2D } from 'zorzajs/2d';
 
 async function main() {
   const canvas = document.querySelector('canvas');
   if (!canvas) throw new Error('Missing canvas');
-  const engine = await createEngine2D(canvas);
-  const scene = engine.createScene();
-  const texture = await engine.loadTexture('./ship.png');
-  const ship = scene.addSprite({ texture, anchor: 0.5, width: 64, height: 64 });
+  const app = await createApp2D(canvas);
+  const texture = await app.engine.loadTexture('./ship.png');
+  const ship = app.scene.addSprite({ texture, anchor: 0.5, width: 64, height: 64 });
   ship.on('click', () => { ship.flipX = !ship.flipX; });
-  await scene.ready;
-  engine.start(scene, engine.createCamera(), dt => { ship.rotation += dt; });
+  await app.start(dt => { ship.rotation += dt; });
 }
 main();
 ```
 
-Both loops receive seconds. Move a sprite with `ship.x += 60 * dt` and a 3D object with `cube.position.x += 2 * dt`. See the [2D guide](docs/guides/2d.md) for groups, labels and physics.
+Both loops receive seconds. Move a sprite with `ship.x += 60 * dt` and a 3D object with `app.objects.cube.position.x += 2 * dt`. Use `app.stop()` to pause and `app.destroy()` to release resources. See the [2D guide](docs/guides/2d.md) for groups, labels and physics.
 
 ## Load a GLB model
 
