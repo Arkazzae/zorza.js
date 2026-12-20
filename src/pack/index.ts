@@ -15,6 +15,7 @@ export type { DeflateSettings, PackCodecs } from './codecs.ts';
 export { encodeJob } from './texture-variants.ts';
 export type { EncodeJob, EncodeRunner } from './texture-variants.ts';
 export { createPackWorkers } from './workers.ts';
+export { glbFromGltf, type GltfOptions } from './gltf.ts';
 export { loadGlb } from './load-glb.ts';
 export type { LoadGlbOptions } from './load-glb.ts';
 export type { LoadedModel, ModelEvent } from '../asset/loaded-model.ts';
