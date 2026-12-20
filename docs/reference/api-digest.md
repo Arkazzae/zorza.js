@@ -4,7 +4,15 @@ Frequently used calls and their defaults. For parameter tables and the full modu
 
 All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/physics`, etc.) is noted.
 
-[Common signatures](#common-signatures) · [Working with 0.8.0](#working-with-080) · [Migrating from 0.7.2](../guides/migrating-to-0.8.0.md) · [Working with 0.7.1](#working-with-071)
+[Common signatures](#common-signatures) · [Working with 0.8.1](#working-with-081) · [Working with 0.8.0](#working-with-080) · [Migrating from 0.7.2](../guides/migrating-to-0.8.0.md) · [Working with 0.7.1](#working-with-071)
+
+## Working with 0.8.1
+
+| Task | Entry point and contract |
+| --- | --- |
+| [Draw on demand](api/engine.md#viewport-and-on-demand-rendering) | Call `createRenderLoop(engine, scene, camera)` from `zorzajs` or `zorzajs/2d`. Use `loop.invalidate()` to request a frame. |
+| [Fit a 2D camera](api/2d.md#camera) | `fitCameraOnResize(engine, camera, bounds)` from `zorzajs/2d` fits now and on resize. Call the returned function to stop. |
+| [Filter a 2D layer](api/2d.md#cached-panels-masks-and-filters) | On a transparent engine, call `await filterGroup(engine, layer, filters)` from `zorzajs/2d` before the first `layer.update()`. |
 
 ## Working with 0.8.0
 

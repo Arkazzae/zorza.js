@@ -21,7 +21,7 @@ The package has no dependencies and no install scripts. Bundlers drop the module
 | Command | Writes to `package.json` | Behavior |
 | --- | --- | --- |
 | `npm install zorzajs` | `"^<latest>"` | Tracks compatible releases. Before 1.0, a new minor release needs an explicit upgrade. |
-| `npm install --save-exact zorzajs@0.8.0` | `"0.8.0"` | Requires 0.8.0 to be available on npm. `npm update` leaves the pin in place. |
+| `npm install --save-exact zorzajs@0.8.1` | `"0.8.1"` | Use this pin once 0.8.1 is available on npm. `npm update` leaves it in place. |
 | `npm install zorzajs@latest` | `"^<latest>"` | Moves to the latest release. |
 | `npm install zorzajs@next` | `"^<prerelease>"` | Installs the pre-release published to `next`, when available. |
 
@@ -130,7 +130,7 @@ EngineError: no mesh named crate
 Without the condition you get the production copy, which production builds use. Its errors give a short code, any values and a link to the message for your version:
 
 ```
-EngineError: ZEW5LEC crate https://github.com/Arkazzae/zorza.js/blob/v0.8.0/docs/reference/errors.md#zew5lec
+EngineError: ZEW5LEC crate https://github.com/Arkazzae/zorza.js/blob/v0.8.1/docs/reference/errors.md#zew5lec
 ```
 
 Look up a code in the [error reference](../reference/errors.md). Apart from error messages and shader comments, the two copies are the same code with the same declarations.

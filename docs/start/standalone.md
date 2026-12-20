@@ -1,6 +1,6 @@
 # Use Zorza.js without a build step
 
-Download `zorza-standalone.zip` from the assets of a [GitHub release](https://github.com/Arkazzae/zorza.js/releases). Use 0.8.0 for the examples in this guide. Extract the archive and serve the directory on localhost or HTTPS. For example, with Python 3 installed, run this inside the extracted directory.
+Download `zorza-standalone.zip` from the assets of a [GitHub release](https://github.com/Arkazzae/zorza.js/releases). Use the guide at the same release tag as the archive. Extract the archive and serve the directory on localhost or HTTPS. For example, with Python 3 installed, run this inside the extracted directory.
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1

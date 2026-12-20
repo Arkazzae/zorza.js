@@ -147,7 +147,7 @@ main();
 ## Explore
 
 - **Learn:** [Quick start](https://zorzajs.vercel.app/docs/3d/guides/quick-start/) · [Your first game](https://zorzajs.vercel.app/docs/3d/guides/first-game/) · [Coming from three.js](https://zorzajs.vercel.app/docs/3d/guides/coming-from-three/) · [2D & Physics 2D](https://zorzajs.vercel.app/docs/2d/guides/2d/)
-- **Reference:** [Full Documentation](https://zorzajs.vercel.app/docs/) · [API Reference](https://zorzajs.vercel.app/docs/3d/api/api-reference/) · [0.8.0 Release Notes](docs/development/release-notes-0.8.0.md)
+- **Reference:** [Full Documentation](https://zorzajs.vercel.app/docs/) · [API Reference](https://zorzajs.vercel.app/docs/3d/api/api-reference/) · [0.8.1 Release Notes (draft)](docs/development/release-notes-0.8.1.md) · [0.8.0 Release Notes](docs/development/release-notes-0.8.0.md)
 - **Modules:** `zorzajs` · `zorzajs/2d` · `zorzajs/physics` · `zorzajs/physics2d` · `zorzajs/anim` · `zorzajs/audio` · `zorzajs/input` · `zorzajs/geometry` · `zorzajs/asset` · `zorzajs/core` · `zorzajs/cluster-lod` · `zorzajs/gi` · experimental `zorzajs/materials`, `zorzajs/pack`
 - **Benchmarks & Internals:** [Measurements](bench/results/README.md) · [Architecture](ARCHITECTURE.md) · [Clean-room internals](docs/architecture/clean-room.md) · [Markdown docs index](docs/README.md)
 
