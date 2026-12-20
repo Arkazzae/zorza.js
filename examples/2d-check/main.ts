@@ -132,7 +132,16 @@ async function checkCanvasSize(): Promise<void> {
     check('destroy restores explicit attributes without undoing a CSS edit',
       probe.width === 120 && probe.height === 60 && probe.style.width === '260px', measure());
 
-    probe.style.width = probe.style.height = 'auto';
+    probe.style.display = 'none';
+    const hidden = await createEngine2D(probe, { backend });
+    try {
+      check('a hidden canvas keeps its initial attributes', probe.width === 120 && probe.height === 60, measure());
+      probe.style.display = 'block';
+      await settle();
+      check('a revealed canvas follows its CSS box', probe.width === 520 && probe.height === 200, measure());
+    } finally { hidden.destroy(); }
+
+    probe.style.cssText = 'width:auto;height:auto';
     const manual = await createEngine2D(probe, { backend });
     try {
       await settle();
