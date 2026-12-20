@@ -64,6 +64,17 @@ async function start(extensions: string[]) {
 
 const liveOf = (fake: FakeGl, kind: string): number => [...fake.live].filter(o => o.kind === kind).length;
 
+test('a failed fragment shader allocation releases the vertex shader before linking', () => {
+  const fake = createFakeGl();
+  const make = fake.gl.createShader.bind(fake.gl);
+  fake.gl.createShader = type => type === fake.gl.FRAGMENT_SHADER ? null : make(type);
+  assert.throws(() => startProgram(fake.gl, 'quad', 'v', 'f'), /could not create a shader/);
+  assert.equal(liveOf(fake, 'Shader'), 0);
+  assert.equal(fake.named('deleteShader').length, 1);
+  assert.equal(fake.named('linkProgram').length, 0);
+  assert.deepEqual(fake.misuse, []);
+});
+
 test('webgl2 reuses forward programs and links depth when the same materials later cast shadows', async () => {
   const { fake, engine } = await start([]);
   const depth = () => fake.named('shaderSource').filter(c => String(c[2]).includes('uniform mat4 shadowViewProj;')).length;
