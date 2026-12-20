@@ -193,9 +193,13 @@ test('instanced glass alternatives use the scale of each placement and share equ
 test('collapsed triangles do not shift subsequent mappings or borrow their defaults', () => {
   const g = fixture();
   const primitives = g.json.meshes[0].primitives;
-  primitives[0].attributes.POSITION = g.accessor(Array(9).fill(0), 'VEC3', { minMax: true });
+  // The fixture shares the attribute object. Collapse just the first primitive.
+  const POSITION = g.accessor(Array(9).fill(0), 'VEC3', { minMax: true });
+  primitives[0].attributes = { ...primitives[0].attributes, POSITION };
   delete primitives[2].material;
   const { toc } = buildPack([input(g)]);
+  assert.equal(toc.meshes[0].parts.length, 2);
+  assert.equal(toc.models[0].materialVariants!.bindings.length, 1);
   const [binding] = toc.models[0].materialVariants!.bindings;
   const mesh = toc.meshes[binding.mesh];
   assert.equal(mesh.parts[binding.part].name, 'door#2');
