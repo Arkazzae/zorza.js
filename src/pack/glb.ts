@@ -145,15 +145,23 @@ export function parseGlb(bytes: Uint8Array, file: string, options: { budget?: { 
   const warnings: string[] = [];
   const supports = (name: string): boolean => SUPPORTED_EXTENSIONS.has(name)
     || (options.authored === true && (name === 'KHR_lights_punctual' || name === 'KHR_node_visibility'));
-  const required: unknown[] = Array.isArray(j.extensionsRequired) ? j.extensionsRequired : [];
-  const used: unknown[] = Array.isArray(j.extensionsUsed) ? j.extensionsUsed : [];
-  for (const ext of required) {
-    const name = String(ext);
+  // Never coerce extension identifiers. A nested array can stringify to a supported extension's name.
+  const extensions = (key: 'extensionsRequired' | 'extensionsUsed'): string[] => {
+    const list = j[key];
+    if (list === undefined) return [];
+    if (!Array.isArray(list)) fail(`${key} must be an array of extension names`);
+    for (let i = 0; i < list.length; i++) {
+      if (typeof list[i] !== 'string' || !list[i]) fail(`${key}[${i}] must be a nonempty extension name`);
+    }
+    return list;
+  };
+  const required = extensions('extensionsRequired');
+  const used = extensions('extensionsUsed');
+  for (const name of required) {
     if (Object.hasOwn(REJECTED_EXTENSIONS, name)) fail(`requires ${name} (${REJECTED_EXTENSIONS[name]}), which the packer does not support`);
     if (!supports(name)) fail(`requires extension ${name}, which the packer does not support`);
   }
-  for (const ext of used) {
-    const name = String(ext);
+  for (const name of used) {
     if (!supports(name)) warnings.push(`${file}: ignores extension ${name}`);
   }
 
@@ -736,7 +744,7 @@ export function readNodes(glb: Glb): NodeInfo {
   if (scenes.length > 0) {
     const si = glb.json.scene === undefined ? 0 : glb.json.scene;
     if (!Number.isInteger(si) || si < 0 || si >= scenes.length) glbFail(glb, `scene ${si} does not exist`);
-    if (typeof scenes[si] !== 'object' || scenes[si] === null) glbFail(glb, `scenes[${si}] is not an object`);
+    if (typeof scenes[si] !== 'object' || scenes[si] === null || Array.isArray(scenes[si])) glbFail(glb, `scenes[${si}] is not an object`);
     roots = scenes[si].nodes ?? [];
     if (!Array.isArray(roots)) glbFail(glb, `scenes[${si}].nodes is not an array`);
     for (const r of roots) {

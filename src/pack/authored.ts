@@ -91,7 +91,11 @@ export function readAuthored(glb: Glb, nodes: NodeInfo, selection: SceneOptions,
   const keys = new Set(selection.extras);
   copyExtras(glb, out, scene.extras, keys);
   const cameraIds = new Map<number, number>(), lightIds = new Map<number, number>();
-  const lights = json.extensions?.KHR_lights_punctual?.lights;
+  const punctual = json.extensions?.KHR_lights_punctual;
+  const lights = punctual === undefined ? undefined : object(glb, punctual, 'extensions.KHR_lights_punctual').lights;
+  if (punctual !== undefined && (!Array.isArray(lights) || !lights.length)) {
+    throw new GlbError(`${file}: extensions.KHR_lights_punctual.lights must be a nonempty array`);
+  }
   chargeSteps(glb, nodes.order.length + cameras.length, 'authored scene traversal');
   chargeBytes(glb, nodes.order.length * (16 * 8 + 64), 'authored local transforms and node records');
   for (const source of nodes.order) {

@@ -127,6 +127,34 @@ test('required extensions are accepted only in the mode supporting their data', 
   assert.throws(() => buildPack([input(g)]), /requires extension EXT_unimplemented_fixture/);
 });
 
+test('required extensions cannot hide in malformed lists. Unknown optional names stay warnings on both paths', () => {
+  const g = authoredFixture();
+  for (const key of ['extensionsRequired', 'extensionsUsed']) {
+    for (const invalid of ['VENDOR_missing', null, [['KHR_lights_punctual']], [{ toString: null }], [false], ['']]) {
+      const bad = authoredFixture();
+      bad.json[key] = invalid;
+      assert.throws(() => buildPack([input(bad)]), new RegExp(key));
+    }
+  }
+  g.json.extensionsUsed.push('EXT_fixture', 'EXT_fixture');
+  for (const candidate of [input(g), { file, bytes: g.glb() }]) {
+    const result = buildPack([candidate]);
+    assert.deepEqual(result.warnings.filter(w => w.includes('EXT_fixture')), ['door.glb: ignores extension EXT_fixture']);
+  }
+  g.json.extensionsRequired = ['KHR_node_visibility', 'KHR_lights_punctual', 'EXT_fixture'];
+  assert.throws(() => buildPack([input(g)]), /requires extension EXT_fixture/);
+  delete g.json.extensionsUsed;
+  assert.throws(() => buildPack([input(g)]), /requires extension EXT_fixture/);
+});
+
+test('an optional malformed light table remains ignorable on the static path', () => {
+  const g = authoredFixture();
+  const plain = buildPack([{ file, bytes: g.glb() }]);
+  g.json.extensions.KHR_lights_punctual = { lights: { 0: { type: 'point' } } };
+  assert.deepEqual(buildPack([{ file, bytes: g.glb() }]).bytes, plain.bytes);
+  assert.throws(() => buildPack([input(g)]), /KHR_lights_punctual.lights/);
+});
+
 test('unbounded perspective and light, orthographic near zero and glTF defaults survive opening', async () => {
   const g = authoredFixture();
   delete g.json.cameras[0].perspective.zfar;
