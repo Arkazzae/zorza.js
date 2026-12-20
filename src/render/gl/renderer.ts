@@ -680,7 +680,6 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     // targets, framebuffers and post state of its own (GlViewState), swapped in for its frame, and into its destination:
     // a rectangle of the canvas (the frame's first canvas view clears the canvas) or of a view target.
     let view: GlViewDestination | null = null;
-    const outputOrigins = new Map<WebGLProgram, { origin: WebGLUniformLocation | null; top: WebGLUniformLocation | null }>();
 
     /** Exchanges the frame's targets and post state with `v`'s (a view's going in, the engine's coming back). */
     function swapViewState(v: GlViewState): void {
@@ -714,41 +713,6 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dest.targetFbo);
       gl.blitFramebuffer(0, 0, w, h, dest.x, dest.y + h, dest.x + w, dest.y, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    }
-
-    /** A canvas view's output rectangle (GL counts rows from the bottom); the frame's first canvas view clears the canvas. */
-    function viewOutputRect(dest: GlViewDestination): void {
-      const y = gl.drawingBufferHeight - dest.y - dest.height;
-      if (dest.clear) {
-        gl.disable(gl.SCISSOR_TEST);
-        gl.clearColor(0, 0, 0, transparent ? 0 : 1);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-      }
-      gl.viewport(dest.x, y, dest.width, dest.height);
-      gl.scissor(dest.x, y, dest.width, dest.height);
-      gl.enable(gl.SCISSOR_TEST);
-    }
-
-    /**
-     * The output program's view uniforms (output.glsl.ts): where the rectangle starts in the window, so a full-size view
-     * reads its own texel, and the canvas height its pixel positions count from (as WebGPU's position is the canvas's).
-     */
-    function viewOutputOrigin(program: WebGLProgram, dest: GlViewDestination, h: number): void {
-      let u = outputOrigins.get(program);
-      if (u === undefined) {
-        u = { origin: gl.getUniformLocation(program, 'outputOrigin'), top: gl.getUniformLocation(program, 'outputTop') };
-        outputOrigins.set(program, u);
-      }
-      gl.uniform2i(u.origin, dest.x, gl.drawingBufferHeight - dest.y - h);
-      gl.uniform1f(u.top, gl.drawingBufferHeight);
-    }
-
-    /** After a canvas view's output: the uniforms and the scissor as a single-camera frame expects them. */
-    function endViewOutput(program: WebGLProgram): void {
-      const u = outputOrigins.get(program)!;
-      gl.uniform2i(u.origin, 0, 0);
-      gl.uniform1f(u.top, 0);
-      gl.disable(gl.SCISSOR_TEST);
     }
 
     function renderFrame(scene: GlRenderScene, camera: Camera, t: FrameTime): void {
@@ -1026,11 +990,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       } else {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         if (view === null) gl.viewport(0, 0, w, h);
-        else viewOutputRect(view);
         // A scene's screen hook draws the pass with its own program (gl/screen-hooks.ts), its parameters bound.
         const outputProgram = screen?.program ?? output!;
         gl.useProgram(outputProgram);
-        if (view !== null) viewOutputOrigin(outputProgram, view, h);
         if (screen !== null) uploadBytes += screen.bind(gl, screen);
         // SplitRequest.show: opaqueColor in place of the scene colour (bloom and depth of field still read the scene).
         bindUnit(0, (shown ?? targets.color!).handle, sceneSampler);
@@ -1042,8 +1004,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (dof !== null && dof.textures.length > 0) {
           bindUnit(UNIT_DOF, dof.textures[2].handle, sceneSampler);
         }
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        if (view !== null) endViewOutput(outputProgram);
+        if (view === null) gl.drawArrays(gl.TRIANGLES, 0, 3);
+        else view.present(outputProgram, transparent);
       }
       gl.bindVertexArray(null);
       const c2 = performance.now();

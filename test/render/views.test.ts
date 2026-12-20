@@ -336,6 +336,27 @@ for (const change of ['canvas size', 'target sampler']) {
   });
 }
 
+test('WebGL 2 restores canvas scissoring and output uniforms when a view fails to draw', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const gl = fake.gl;
+  const engine = await createEngine(new FakeCanvas(gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high' });
+  try {
+    const camera = engine.createCamera(), scene = await engine.createScene(content());
+    const list = await engine.prepareViews(scene, [{ camera, rect: { x: 7, y: 1, width: 20, height: 24 } }]);
+    const draw = gl.drawArrays.bind(gl);
+    gl.drawArrays = (mode, first, count) => {
+      if (fake.named('scissor').at(-1)?.[1] === 7) throw new Error('injected canvas draw failure');
+      draw(mode, first, count);
+    };
+    assert.throws(() => engine.frameViews(scene, list, 16), /injected canvas draw failure/);
+    gl.drawArrays = draw;
+    assert.equal(fake.named('disable').at(-1)?.[1], gl.SCISSOR_TEST);
+    assert.deepEqual(fake.named('uniform2i').at(-1)?.slice(-2), [0, 0]);
+    assert.equal(fake.named('uniform1f').at(-1)?.at(-1), 0);
+    engine.frame(scene, camera, 32);
+  } finally { engine.destroy(); }
+});
+
 test('WebGL 2 releases partial view framebuffers when allocation fails', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl).canvas, { backend: 'webgl2', tier: 'high' });
