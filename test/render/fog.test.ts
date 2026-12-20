@@ -357,6 +357,14 @@ test('switching fog spaces rebinds the correct render targets and reuses their a
     assert.deepEqual(colors.map(c => c.format), ['rg11b10ufloat', 'rgba16float', 'rg11b10ufloat', 'rgba16float']);
     assert.ok(colors[1].bytes > colors[0].bytes);
     assert.ok(colors.slice(1).every(c => c.bytes === colors[1].bytes));
+    // The prepared list owns its targets. Neither renderer has to resize when we alternate.
+    const views = await engine.prepareViews(hdr, [{ camera }]);
+    engine.frameViews(hdr, views, 80);
+    assert.equal(engine.stats.colorFormat, 'rg11b10ufloat');
+    engine.frame(srgb, camera, 96);
+    assert.equal(engine.stats.colorFormat, 'rgba16float');
+    engine.frameViews(hdr, views, 112);
+    assert.equal(engine.stats.colorFormat, 'rg11b10ufloat');
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
     engine.destroy();

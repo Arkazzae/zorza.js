@@ -51,7 +51,7 @@ import { prepareDynamicAt, roughGlassVisible, STORE_ORDER, STORE_RECORDS, STORE_
 import type { Environment } from '../environments.ts';
 import { createFeatureTable } from '../forward-variants.ts';
 import {
-  F_CAMERA, F_COUNTS, F_DIRECTIONAL, F_SHADOW_ATLAS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_TIME, F_VIEW, F_VIEW_PROJ,
+  F_CAMERA, F_COUNTS, F_DIRECTIONAL, F_SHADOW_ATLAS, F_EXPOSURE, F_INV_VIEW_PROJ, F_JITTER, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_TIME, F_VIEW, F_VIEW_PROJ,
   F_VIEWPORT, FRAME_FLOATS, FrameFogStruct, FrameStruct, LIGHT_LAYERS,
 } from '../frame-uniforms.ts';
 import { writeFogUniforms } from '../fog.ts';
@@ -808,7 +808,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // Instance fields' stride V for the hooks that read them (instance-fields.ts; a word no other text reads).
       if (scene.fieldLayout !== null) f[F_SHADOW_ATLAS + 2] = scene.fieldLayout.vec4s;
       f[F_VIEWPORT] = rw; f[F_VIEWPORT + 1] = rh; f[F_VIEWPORT + 2] = 1 / rw; f[F_VIEWPORT + 3] = 1 / rh;
-      // Temporal antialiasing jitters what the shaders read only, over the camera's: the Camera stays unjittered.
+      // The previous view may have stopped before its resolve. Start with the camera's unjittered projection.
+      f[F_JITTER] = f[F_JITTER + 1] = 0;
       resolve?.begin(scene, camera, rw, rh, f, stats.taa, taaOn);
       const volumeHistoryFrames = taaOn ? stats.taa.historyFrames : -1;
       f[F_OUTPUT] = w; f[F_OUTPUT + 1] = h; f[F_OUTPUT + 2] = 1 / w; f[F_OUTPUT + 3] = 1 / h;

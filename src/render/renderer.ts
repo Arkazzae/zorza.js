@@ -28,7 +28,7 @@ import {
 } from './forward-pipelines.ts';
 import { forwardVariantsFor } from './forward-variants.ts';
 import {
-  F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
+  F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_JITTER, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
 } from './frame-uniforms.ts';
 import { createFrameUniforms, uploadFrameUniforms } from './frame-uniforms-webgpu.ts';
 import { lightCount, writeLight, type LightList } from './lights.ts';
@@ -1206,16 +1206,17 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     targets.canvasWidth = 0;
   }
   // Temporal antialiasing turned on (never on the direct way): its code loads once (loadTaa), and the frames after draw
-  // it. Camera views keep no history yet: their frames neither load nor draw it.
+  // it. Prepared views load their own temporal pass when requested.
   if (r.post.settings.taa && view === undefined) void loadTaa(r, targets.colorFormat);
   if (direct) resizeDirectPass(device, r.mem, r.direct, w, h, targets);
   else if (targets !== r.targets || w !== targets.canvasWidth || h !== targets.canvasHeight) {
     resizeTargets(device, r.mem, targets, w, h);
     resizeForwardPass(r.fpass, targets);
     r.targets = targets;
-    stats.colorFormat = targets.colorFormat;
     r.post.outputDirty = true;
   }
+  // Returning from another view can change format without resizing either set of targets.
+  stats.colorFormat = targets.colorFormat;
   const displayColor = scene.fog?.space === 'srgb';
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform: the HDR way's.
   if (!direct) preparePost(device, r.mem, r.post, targets, r.timer, camera, t, stats, displayColor, screenDepth);
@@ -1236,7 +1237,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   f.set(camera.viewProj, F_VIEW_PROJ);
   f.set(camera.proj, F_PROJ);
   f.set(camera.invViewProj, F_INV_VIEW_PROJ);
-  // Temporal antialiasing, once loaded, jitters what the shaders read only, over these: the Camera stays unjittered.
+  // The previous view may have stopped before its resolve. Start with the camera's unjittered projection.
+  f[F_JITTER] = f[F_JITTER + 1] = 0;
   r.post.taa?.begin(scene, camera, rw, rh, f, stats.taa, !direct && r.post.taaOn);
   f.set(camera.view, F_VIEW);
   f[F_CAMERA] = camera.position[0]; f[F_CAMERA + 1] = camera.position[1]; f[F_CAMERA + 2] = camera.position[2]; f[F_CAMERA + 3] = camera.near;
