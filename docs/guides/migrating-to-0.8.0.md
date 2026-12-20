@@ -204,6 +204,8 @@ Keep the object returned by each add call. Change its properties before renderin
 | 0.7.2 | 0.8.0 |
 | --- | --- |
 | `Engine2D.resize` | Set both canvas dimensions in CSS. The engine follows the canvas size until you call `resize`. |
+| `Engine2D.screenToWorld`, `TextEngine2D.screenToWorld` | Keep passing an output point. You can omit it from 0.8.1. |
+| `Engine2D.worldToScreen`, `TextEngine2D.worldToScreen` | Keep passing an output point. You can omit it from 0.8.1. |
 | `Engine2D.fitCamera`, `TextEngine2D.fitCamera` | Import `fitCamera(engine, camera, bounds, options)`. |
 | `Engine2D.createChunkedSurface`, `TextEngine2D.createChunkedSurface` | Import `createChunkedSurface(scene, options)`. |
 | `Scene2D.addSprite`, `TextScene2D.addSprite` | Returns a `Sprite2D`. |

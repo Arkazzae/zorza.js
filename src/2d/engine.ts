@@ -181,7 +181,7 @@ export interface EngineView2D {
 /** Each engine's view, set when it starts. */
 export const engineViews = new WeakMap<object, EngineView2D>();
 
-function engineOn<R extends TextureRecord, B>(
+function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
   { targets, bloom, hooks, textModule, prepareScene, checkAlpha, timerStats }: Partial<Optional2D> = {},
 ): Engine2D {
@@ -258,12 +258,15 @@ function engineOn<R extends TextureRecord, B>(
 
   function write(
     record: R, data: Pixels2D, x: number, y: number, width: number, height: number,
-    bytesPerTexel: number, stride = width * bytesPerTexel, offset = 0,
+    layout?: PixelLayout2D, region = false,
   ): void {
+    const format = record.format, row = width * textureFormatInfo(format).bytesPerTexel;
+    const stride = layout?.bytesPerRow ?? row, offset = layout?.offset ?? 0;
+    if (region) checkTexturePixelLayout(data, width, height, format, stride, offset);
     renderer.writeTexture(record, data, x, y, width, height, stride, offset);
     record.revision = (record.revision ?? 0) + 1;
     record.layer?.useScratch(record, false);
-    textureUploadBytes += width * height * bytesPerTexel;
+    textureUploadBytes += row * height;
   }
 
   function owned(texture: Texture2D): R {
@@ -382,13 +385,13 @@ function engineOn<R extends TextureRecord, B>(
     createTexture({ width, height, data, format = 'rgba8', filter }) {
       checkOpen();
       checkSize(width, height, limit);
-      const info = textureFormatInfo(format);
+      textureFormatInfo(format);
       if (data !== undefined) checkTexturePixels(data, width, height, format);
       const linear = linearFilter(filter, format);
       const record = renderer.makeTexture(width, height, false, format);
       record.linear = linear;
       try {
-        if (data !== undefined) write(record, data, 0, 0, width, height, info.bytesPerTexel);
+        if (data !== undefined) write(record, data, 0, 0, width, height);
         const handle = Object.freeze({ width, height, format });
         textures.set(handle, record);
         return handle;
@@ -401,18 +404,15 @@ function engineOn<R extends TextureRecord, B>(
     resizeRenderTarget: missingTargets,
     writeTexture(texture, data) {
       checkOpen();
-      const record = owned(texture);
-      const format = record.format ?? 'rgba8', bytes = textureFormatInfo(format).bytesPerTexel;
-      checkTexturePixels(data, record.width, record.height, format);
-      write(record, data, 0, 0, record.width, record.height, bytes);
+      const record = owned(texture), { width, height, format } = record;
+      checkTexturePixels(data, width, height, format);
+      write(record, data, 0, 0, width, height);
     },
     writeTextureRegion(texture, { x, y, width, height }, data, layout) {
       checkOpen();
-      const record = owned(texture), format = record.format ?? 'rgba8', bytes = textureFormatInfo(format).bytesPerTexel;
-      const stride = layout?.bytesPerRow ?? width * bytes, offset = layout?.offset ?? 0;
+      const record = owned(texture);
       if (!validRegion(record, x, y, width, height)) fail('2D texture: upload region lies outside the texture');
-      checkTexturePixelLayout(data, width, height, format, stride, offset);
-      write(record, data, x, y, width, height, bytes, stride, offset);
+      write(record, data, x, y, width, height, layout, true);
     },
     destroyTexture(texture) {
       checkOpen();
