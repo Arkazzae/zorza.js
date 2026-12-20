@@ -102,12 +102,17 @@ export function decodePercentBytes(text: string, left: number, what: string): Ui
 }
 
 // Stop waiting even for a resolver that ignores the signal. Observe any late rejection after cancellation.
-async function external({ uri, what }: Source, { resolve, signal }: GltfOptions): Promise<Uint8Array> {
+function external({ uri, what }: Source, { resolve, signal }: GltfOptions): Uint8Array | Promise<Uint8Array> {
   if (!resolve) throw new GlbError(`glbFromGltf: ${what} needs a resolver for ${uri.slice(0, 100)}`);
+  const failed = (): never => {
+    signal?.throwIfAborted();
+    throw new GlbError(`glbFromGltf: cannot resolve ${what} at ${uri.slice(0, 100)}`);
+  };
   try {
     const result = resolve(uri, signal);
-    if (!signal || result instanceof Uint8Array) return await result;
-    return await new Promise<Uint8Array>((accept, reject) => {
+    if (result instanceof Uint8Array) return result;
+    if (!signal) return Promise.resolve(result).catch(failed);
+    return new Promise<Uint8Array>((accept, reject) => {
       const abort = (): void => reject(signal.reason);
       if (signal.aborted) abort();
       else signal.addEventListener('abort', abort, { once: true });
@@ -115,10 +120,9 @@ async function external({ uri, what }: Source, { resolve, signal }: GltfOptions)
         bytes => { signal.removeEventListener('abort', abort); accept(bytes); },
         error => { signal.removeEventListener('abort', abort); reject(error); },
       );
-    });
+    }).catch(failed);
   } catch {
-    signal?.throwIfAborted();
-    throw new GlbError(`glbFromGltf: cannot resolve ${what} at ${uri.slice(0, 100)}`);
+    return failed();
   }
 }
 
@@ -236,7 +240,9 @@ export async function glbFromGltf(gltf: string, options: GltfOptions = {}): Prom
   for (const { source: src, length: size, image } of parts) {
     signal?.throwIfAborted();
     checkSize(size ?? 1, left, src.what);
-    const bytes = src.body === undefined ? await external(src, { signal, resolve }) : decodeData(src, left);
+    // A synchronous resolver may reuse its storage in another conversion on the same turn.
+    const resource = src.body === undefined ? external(src, { signal, resolve }) : decodeData(src, left);
+    const bytes = resource instanceof Uint8Array ? resource : await resource;
     signal?.throwIfAborted();
     if (!(bytes instanceof Uint8Array) || bytes.length < (size ?? 1)) {
       throw new GlbError(`glbFromGltf: ${src.what} needs at least ${size ?? 1} bytes as a Uint8Array`);

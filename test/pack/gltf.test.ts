@@ -178,6 +178,16 @@ test('repeated URIs cost bytes on every occurrence, even if the resolver returns
   }
 });
 
+test('parallel conversions copy a synchronous resolver view before another call can overwrite it', async () => {
+  for (const signal of [undefined, new AbortController().signal]) {
+    const scratch = Buffer.alloc(4);
+    const resolve = (uri: string) => scratch.fill(uri === 'a' ? 1 : 2).subarray(1);
+    const [a, b] = await Promise.all(['a', 'b'].map(uri => glbFromGltf(single(uri, 3), { signal, resolve })));
+    assert.deepEqual([...parseGlb(a, 'a.glb').buffers[0]], [1, 1, 1]);
+    assert.deepEqual([...parseGlb(b, 'b.glb').buffers[0]], [2, 2, 2]);
+  }
+});
+
 test('local offsets cannot escape into a neighbouring buffer, including the compressed source', async () => {
   let reads = 0;
   const resolve = () => { reads++; return new Uint8Array(4); };
