@@ -21,7 +21,7 @@ The package has no dependencies and no install scripts. Bundlers drop the module
 | Command | Writes to `package.json` | Behavior |
 | --- | --- | --- |
 | `npm install zorzajs` | `"^<latest>"` | Tracks compatible releases. Before 1.0, a new minor release needs an explicit upgrade. |
-| `npm install --save-exact zorzajs@0.8.1` | `"0.8.1"` | Use this pin once 0.8.1 is available on npm. `npm update` leaves it in place. |
+| `npm install --save-exact zorzajs@0.8.1` | `"0.8.1"` | Pins the game to 0.8.1. `npm update` leaves it in place. |
 | `npm install zorzajs@latest` | `"^<latest>"` | Moves to the latest release. |
 | `npm install zorzajs@next` | `"^<prerelease>"` | Installs the pre-release published to `next`, when available. |
 

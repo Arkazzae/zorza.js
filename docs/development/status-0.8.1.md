@@ -1,6 +1,6 @@
 # Zorza.js 0.8.1 implementation and checks
 
-This page records development measurements. The [draft release notes](release-notes-0.8.1.md) describe the public changes. The [previous results](status-0.8.0.md) belong to earlier revisions.
+This page records development measurements. The [release notes](release-notes-0.8.1.md) describe the public changes. The [previous results](status-0.8.0.md) belong to earlier revisions.
 
 On `5b1ef441`, [all three small scenes](#gpu-confirmation-on-5b1ef441) won against PixiJS 8.23.0 on both backends for GPU time and in the full CPU repeat. The first CPU series had one unvalidated control. These results cover the three scenes on one Linux host.
 

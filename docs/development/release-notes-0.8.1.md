@@ -1,6 +1,8 @@
-# Zorza.js 0.8.1 release notes (draft)
+# Zorza.js 0.8.1 release notes
 
-This version is in preparation. See the [previous release](release-notes-0.8.0.md) for the upgrade from 0.7.2.
+Zorza.js 0.8.1 adds cached 2D groups, masks, filters and editable paths. Both renderers can draw on demand. If you compare physics snapshots, review the [replay changes](#physics-and-replays) before upgrading.
+
+[Implementation and checks](status-0.8.1.md) · [Previous release](release-notes-0.8.0.md)
 
 ## Canvas and frame scheduling
 
