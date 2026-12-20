@@ -99,6 +99,10 @@ test('a hidden parent controls both a mesh and a light, and a failed placement r
     const scene = await createScene(engine, content, 1);
     assert.throws(() => addAuthoredModel(scene, content, 'old'), /authored: true/);
     assert.throws(() => addAuthoredModel(scene, content, 'missing'), /missing/);
+    for (const defaultRange of [NaN, 0, -1, 1e-100, 1e100, Infinity]) {
+      assert.throws(() => addAuthoredModel(scene, content, 'door', { defaultRange }), /defaultRange/);
+    }
+    assert.equal(scene.instancesAlive, 0);
     const model = addAuthoredModel(scene, content, 'door', { defaultRange: 25 });
     const light = model.light(5)!;
     assert.equal(light.range, 25);
@@ -114,6 +118,55 @@ test('a hidden parent controls both a mesh and a light, and a failed placement r
     model.remove();
     assert.equal(light.alive, false);
     addAuthoredModel(scene, content, 'door').remove();
+  } finally { engine.destroy(); }
+});
+
+test('a later mesh or light failing frees every earlier addition, including the first light', async () => {
+  const g = authoredFixture();
+  g.json.nodes[1].extensions = { KHR_lights_punctual: { light: 0 } };
+  const pack = await openPack(buildPack([{ file: 'door.glb', bytes: g.glb(), authored: true }]).bytes);
+  const content = await pack.content();
+  const { meshes, materials, textures } = content;
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2' });
+  try {
+    const small = await engine.createScene({ meshes, materials, textures }, { maxInstances: 1, dynamicCapacity: 1 });
+    assert.throws(() => addAuthoredModel(small, content, 'door'), /maxInstances/);
+    assert.equal(small.instancesAlive, 0);
+    const scene = await createScene(engine, content, 1);
+    assert.throws(() => addAuthoredModel(scene, content, 'door'), /light slots/);
+    assert.equal(scene.instancesAlive, 0);
+    const replacement = scene.addLight({ kind: 'point', position: [1, 2, 3], range: 1 });
+    assert.equal(replacement.index, 0);
+  } finally { engine.destroy(); }
+});
+
+test('manually removed handles cannot affect replacements in the same slots', async () => {
+  const bytes = authoredFixture().glb();
+  const content = await (await openPack(buildPack([{ file: 'door.glb', bytes, authored: true }]).bytes)).content();
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2' });
+  try {
+    const { meshes, materials, textures } = content;
+    const scene = await engine.createScene({ meshes, materials, textures }, { maxInstances: 2, dynamicCapacity: 2, maxLights: 1 });
+    const model = addAuthoredModel(scene, content, 'door');
+    const [left] = model.instances(0), oldSlot = left.slot;
+    const light = model.light(5)!;
+    left.remove();
+    light.remove();
+    engine.frame(scene, engine.createCamera(), 0);
+    const next = scene.add(0);
+    const lamp = scene.addLight({ kind: 'point', position: [1, 2, 3], range: 1 });
+    assert.equal(next.slot, oldSlot);
+    assert.equal(lamp.index, light.index);
+    model.setVisible(3, false);
+    model.setVisible(5, false);
+    assert.deepEqual(model.instances(0), []);
+    assert.equal(model.light(5), undefined);
+    model.remove();
+    assert.throws(() => model.setVisible(1, true), /removed/);
+    assert.throws(() => model.instances(0), /removed/);
+    assert.ok(next.alive && next.visible && lamp.alive && lamp.visible);
   } finally { engine.destroy(); }
 });
 

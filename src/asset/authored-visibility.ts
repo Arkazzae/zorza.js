@@ -13,9 +13,9 @@ export interface AuthoredModel {
   setVisible(source: number, visible: boolean): void;
   /** Effective visibility, including all ancestors. */
   isVisible(source: number): boolean;
-  /** All mesh chunks owned directly by the node, including hidden ones. */
+  /** Live instances owned directly by the node, in packed chunk order, including hidden ones. */
   instances(source: number): readonly Instance[];
-  /** The light attached directly to the node, if any. */
+  /** The live light attached directly to the node, if any. */
   light(source: number): Light | undefined;
   /** Remove every instance and light in this placement. Safe to repeat. */
   remove(): void;
@@ -42,8 +42,14 @@ export function addAuthoredModel(
   if (!entry) throw new PackError(`addAuthoredModel: model '${model}' is missing from this content`);
   const authored = entry.authored;
   if (!authored) throw new PackError(`addAuthoredModel: pack '${model}' with authored: true`);
+  const range = options?.defaultRange;
+  if (range !== undefined && !(Number.isFinite(range) && Math.fround(range) > 0 && Math.fround(range) < Infinity)) {
+    throw new PackError('addAuthoredModel: defaultRange must be positive and finite in float32');
+  }
   const nodes = new Map<number, Entry>();
+  let removed = false;
   const get = (source: number): Entry => {
+    if (removed) throw new PackError(`addAuthoredModel: placement of '${model}' was removed`);
     const node = nodes.get(source);
     if (!node) throw new PackError(`addAuthoredModel: no source node ${source} in '${model}'`);
     return node;
@@ -54,8 +60,9 @@ export function addAuthoredModel(
       node.light?.remove();
     }
     nodes.clear();
+    removed = true;
   };
-  const lights = authoredLights(authored, options?.defaultRange);
+  const lights = authoredLights(authored, range);
   try {
     // The reader guarantees parents precede children. A node can have descendants without owning a mesh.
     for (const source of authored.nodes) {
@@ -97,8 +104,20 @@ export function addAuthoredModel(
       }
     },
     isVisible: source => get(source).visible,
-    instances: source => get(source).instances,
-    light: source => get(source).light,
+    instances(source) {
+      const node = get(source);
+      // A caller can remove an individual chunk. Its slot can already belong to an unrelated instance.
+      for (const part of node.instances) if (!part.alive) {
+        node.instances = node.instances.filter(instance => instance.alive);
+        Object.freeze(node.instances);
+        break;
+      }
+      return node.instances;
+    },
+    light(source) {
+      const light = get(source).light;
+      return light?.alive ? light : undefined;
+    },
     remove,
   };
 }
