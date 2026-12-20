@@ -2,6 +2,27 @@
 
 Support checks, `createEngine` and its options, the `Engine` object, its backends and GPU pacing, exported from `zorzajs` (`src/index.ts` / `src/engine.ts`).
 
+## Start a 3D app
+
+`await createApp3D(canvas)` returns an engine, an empty scene and a camera. Pass `objects` to place one instance per key. TypeScript keeps those names on `app.objects`.
+
+```ts
+import { createApp3D, geometry } from 'zorzajs';
+
+const canvas = document.querySelector('canvas')!;
+const app = await createApp3D(canvas, {
+  camera: { position: [0, 2, 4], target: [0, 0, 0] },
+  objects: {
+    cube: { geometry: geometry.box(), material: { color: '#cb613f', unlit: true } },
+  },
+});
+await app.start(dt => { app.objects.cube.rotation.y += dt; });
+```
+
+The camera is ready for picking at the initial canvas size before the first frame. Use `app.start(update?)` to schedule drawing, `app.stop()` to pause and `app.destroy()` to release the engine. The update receives the step and elapsed time in seconds.
+
+Choose `backend` at the top level or inside `engine`. Pass [scene options](scene-options.md) in `scene`. Each object key names its mesh and material. For loaded models, water or other scene content, use `app.engine.createScene` or start with `createEngine`.
+
 ## Engine and support checks
 
 ```ts
