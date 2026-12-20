@@ -63,7 +63,7 @@ Import `onResize` and `createRenderLoop` from either `zorzajs` or `zorzajs/2d`. 
 
 `onResize(engine, callback)` returns a function that removes the listener. It reports the current positive size on registration and changes after the engine applies them. In 3D the engine applies automatic changes at the start of a frame, before the update. A manual `resize` notifies immediately.
 
-The callback receives CSS width, CSS height, backing width and backing height. A change to the backing size alone also counts. The engine drops listeners on destruction.
+The callback receives CSS width, CSS height, backing width and backing height. A change to the backing size alone also counts. If a listener throws during a resize, the engine notifies the other listeners before propagating the first error. Destruction removes all listeners.
 
 Use `createRenderLoop(engine, scene, camera, update?)` to decide when to draw. It starts idle. Give one loop control of an engine at a time.
 
@@ -77,13 +77,13 @@ loop.invalidate();
 canvas.addEventListener('pointermove', loop.invalidate);
 ```
 
-- `invalidate()` requests one animation frame. Repeated calls before the frame share the request.
+- `invalidate()` requests one animation frame. Repeated calls before the frame share the request. After this first request, viewport changes also wake the loop to redraw a still.
 - `start()` draws continuously. The first update on each start and every still have a zero step.
-- `stop()` cancels a pending request and keeps elapsed update time. An update already in progress finishes its frame unless it destroys the scene or engine.
+- `stop()` cancels a pending request and stops watching for resizes. It keeps elapsed update time. An update already in progress finishes its frame unless it destroys the scene or engine.
 
 The loop sums its own steps, capped at 0.1 seconds. Pauses add no time. A 3D engine still receives the original animation timestamp and advances its own simulation clock on every draw, including stills. With `fixedDt`, continuous updates use that step up to the cap.
 
-For a still, call `invalidate()` when the canvas layout changes so a pending 3D resize can take effect. On teardown call `loop.stop()` and remove any event listeners you added.
+Use `onResize` to update layout. The loop handles the redraw, including a 3D canvas that applies its size at the start of the frame. The loop stops on device loss. On teardown call `loop.stop()` and remove any event listeners you added.
 
 ## Backends
 

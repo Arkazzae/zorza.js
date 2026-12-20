@@ -4,7 +4,7 @@ This version is in preparation. See the [previous release](release-notes-0.8.0.m
 
 ## Canvas and frame scheduling
 
-Both engines support [`onResize` and `createRenderLoop`](../reference/api/engine.md#viewport-and-on-demand-rendering). A single `invalidate()` schedules a still. Switch to continuous updates with `start()` and pause with `stop()`.
+Both engines support [`onResize` and `createRenderLoop`](../reference/api/engine.md#viewport-and-on-demand-rendering). A single `invalidate()` schedules a still and enables redraws on resize. Switch to continuous updates with `start()` and pause with `stop()`.
 
 ## 2D
 
