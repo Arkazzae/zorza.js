@@ -1,4 +1,5 @@
 export { createEngine2D, type CaptureOptions2D, type Engine2D, type EngineOptions2D, type PixelLayout2D, type Stats2D } from './engine.ts';
+export { createApp2D, type App2D, type AppOptions2D, type TextApp2D, type TextAppOptions2D } from './app.ts';
 export { createRenderLoop } from '../core/render-loop.ts';
 export { createLabels2D, type Label2D, type Labels2D, type LabelOptions2D, type LabelsOptions } from './labels.ts';
 export { onResize } from '../core/viewport.ts';
