@@ -91,7 +91,7 @@ export const REJECTED_EXTENSIONS: Readonly<Record<string, string>> = {
 };
 
 /** Parses a GLB; `budget` limits what packing it may cost (default: defaultBudget of its length). */
-export function parseGlb(bytes: Uint8Array, file: string, options: { budget?: { bytes: number; steps: number } } = {}): Glb {
+export function parseGlb(bytes: Uint8Array, file: string, options: { budget?: { bytes: number; steps: number }; authored?: boolean } = {}): Glb {
   const fail = (msg: string): never => {
     throw new GlbError(`${file}: ${msg}`);
   };
@@ -143,20 +143,22 @@ export function parseGlb(bytes: Uint8Array, file: string, options: { budget?: { 
   if (asset.minVersion !== undefined && asset.minVersion !== '2.0') fail(`requires glTF minVersion ${asset.minVersion}`);
 
   const warnings: string[] = [];
+  const supports = (name: string): boolean => SUPPORTED_EXTENSIONS.has(name)
+    || (options.authored === true && (name === 'KHR_lights_punctual' || name === 'KHR_node_visibility'));
   const required: unknown[] = Array.isArray(j.extensionsRequired) ? j.extensionsRequired : [];
   const used: unknown[] = Array.isArray(j.extensionsUsed) ? j.extensionsUsed : [];
   for (const ext of required) {
     const name = String(ext);
     if (Object.hasOwn(REJECTED_EXTENSIONS, name)) fail(`requires ${name} (${REJECTED_EXTENSIONS[name]}), which the packer does not support`);
-    if (!SUPPORTED_EXTENSIONS.has(name)) fail(`requires extension ${name}, which the packer does not support`);
+    if (!supports(name)) fail(`requires extension ${name}, which the packer does not support`);
   }
   for (const ext of used) {
     const name = String(ext);
-    if (!SUPPORTED_EXTENSIONS.has(name)) warnings.push(`${file}: ignores extension ${name}`);
+    if (!supports(name)) warnings.push(`${file}: ignores extension ${name}`);
   }
 
   for (const key of ['nodes', 'meshes', 'accessors', 'bufferViews', 'buffers', 'materials', 'textures', 'images',
-    'samplers', 'skins', 'animations', 'scenes']) {
+    'samplers', 'skins', 'animations', 'scenes', 'cameras']) {
     if (j[key] !== undefined && !Array.isArray(j[key])) fail(`'${key}' is not an array`);
   }
 
@@ -732,7 +734,7 @@ export function readNodes(glb: Glb): NodeInfo {
   const scenes: any[] = glb.json.scenes ?? [];
   let roots: number[];
   if (scenes.length > 0) {
-    const si = glb.json.scene ?? 0;
+    const si = glb.json.scene === undefined ? 0 : glb.json.scene;
     if (!Number.isInteger(si) || si < 0 || si >= scenes.length) glbFail(glb, `scene ${si} does not exist`);
     if (typeof scenes[si] !== 'object' || scenes[si] === null) glbFail(glb, `scenes[${si}] is not an object`);
     roots = scenes[si].nodes ?? [];
@@ -742,6 +744,7 @@ export function readNodes(glb: Glb): NodeInfo {
       if (parent[r] !== -1) glbFail(glb, `scenes[${si}] lists nodes[${r}], which is not a root`);
     }
   } else {
+    if (glb.json.scene !== undefined) glbFail(glb, `scene ${glb.json.scene} does not exist`);
     roots = [];
     for (let i = 0; i < n; i++) if (parent[i] === -1) roots.push(i);
   }

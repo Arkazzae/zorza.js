@@ -25,7 +25,7 @@
 
 import type { LoadedModel } from '../asset/loaded-model.ts';
 import { openPack, PackError } from '../asset/pack-reader.ts';
-import { checkBuildOptions, namedOptions } from './build-arguments.ts';
+import { checkBuildOptions, namedOptions, sceneOptions } from './build-arguments.ts';
 import type { BuildOptions, PackInput, PackResult } from './build.ts';
 import { BUDGET_BYTES_CAP } from './limits.ts';
 import type { PackWorkerPort, PackWorkers } from './workers.ts';
@@ -102,6 +102,7 @@ export async function loadGlb(url: string | URL, options: LoadGlbOptions = {}): 
     throw new PackError('LoadGlbOptions.pack takes neither encode nor codecs: a pack worker encodes and compresses with the packer\'s own');
   }
   const pack = checkBuildOptions(loose);
+  const selection = sceneOptions(options, 'LoadGlbOptions');
   const cap = pack.budget?.bytes ?? LOAD_GLB_MAX_BYTES;
   signal?.throwIfAborted();
   const address = String(url);
@@ -139,7 +140,7 @@ export async function loadGlb(url: string | URL, options: LoadGlbOptions = {}): 
       }
     }
     const bytes = await abortable(download(address, res, cap, signal), signal);
-    const inputs: PackInput[] = [{ file: fileOf(address), bytes }];
+    const inputs: PackInput[] = [{ file: fileOf(address), bytes, ...selection }];
     if (probe !== null) refused = await abortable(probe, signal);
 
     let packed: PackResult;

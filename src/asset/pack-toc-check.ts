@@ -73,6 +73,46 @@ function idxOrNone(v: unknown, path: string, count: number): void {
   int(v, path, -1, count - 1);
 }
 
+// The GLB importer calls the same checks before copying a projection or a light. Keep glTF's original
+// clipping planes and magnification signs. Runtime projection limits do not apply to these records.
+export function checkAuthoredCamera(value: unknown, p: string): void {
+  const c = obj(value, p);
+  const type = oneOf(c.type, `${p}.type`, ['perspective', 'orthographic'] as const);
+  const q = `${p}.${type}`, projection = obj(c[type], q);
+  const near = fin(projection.znear, `${q}.znear`);
+  if (type === 'perspective') {
+    if (c.orthographic !== undefined) fail(p, 'has two projections');
+    const yfov = fin(projection.yfov, `${q}.yfov`);
+    if (yfov <= 0 || yfov >= Math.PI) fail(`${q}.yfov`, 'must be between zero and pi radians');
+    if (near <= 0) fail(`${q}.znear`, 'must be positive');
+    if (projection.aspectRatio !== undefined && fin(projection.aspectRatio, `${q}.aspectRatio`) <= 0) fail(`${q}.aspectRatio`, 'must be positive');
+  } else {
+    if (c.perspective !== undefined) fail(p, 'has two projections');
+    for (const key of ['xmag', 'ymag']) {
+      if (fin(projection[key], `${q}.${key}`) === 0) fail(`${q}.${key}`, 'must be nonzero');
+    }
+    if (near < 0) fail(`${q}.znear`, 'must be nonnegative');
+  }
+  if (type === 'orthographic' || projection.zfar !== undefined) {
+    if (fin(projection.zfar, `${q}.zfar`) <= near) fail(`${q}.zfar`, 'must exceed znear');
+  }
+}
+
+export function checkAuthoredLight(value: unknown, p: string): void {
+  const light = obj(value, p);
+  const type = oneOf(light.type, `${p}.type`, ['directional', 'point', 'spot'] as const);
+  vec(light.color, `${p}.color`, 3);
+  if ((light.color as number[]).some(c => c < 0 || c > 1)) fail(`${p}.color`, 'components must be in [0, 1]');
+  if (fin(light.intensity, `${p}.intensity`) < 0) fail(`${p}.intensity`, 'must be nonnegative');
+  if (light.range !== undefined && fin(light.range, `${p}.range`) <= 0) fail(`${p}.range`, 'must be positive');
+  if (type === 'spot') {
+    const spot = obj(light.spot, `${p}.spot`);
+    const inner = fin(spot.innerConeAngle, `${p}.spot.innerConeAngle`);
+    const outer = fin(spot.outerConeAngle, `${p}.spot.outerConeAngle`);
+    if (inner < 0 || outer <= inner || outer > Math.PI / 2) fail(`${p}.spot`, 'expected 0 ≤ innerConeAngle < outerConeAngle ≤ pi/2');
+  } else if (light.spot !== undefined) fail(`${p}.spot`, 'only a spot light has a cone');
+}
+
 function validateTextureRef(v: unknown, path: string, textureCount: number, channel: boolean): void {
   if (v === null) return;
   const r = obj(v, path);

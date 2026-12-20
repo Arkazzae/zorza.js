@@ -6,7 +6,7 @@
 
 import { PackError } from '../asset/pack-format.ts';
 import { BLOCK_FORMAT_INFO, TEXTURE_BLOCK_FORMATS } from '../asset/texture-variant-formats.ts';
-import type { BuildOptions } from './build.ts';
+import type { BuildOptions, PackInput } from './build.ts';
 import { GlbError, type PackBudget } from './limits.ts';
 
 /**
@@ -36,6 +36,33 @@ function shown(value: unknown): string {
 /** Whether `value` is an object a field may be read from. */
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
+}
+
+export type SceneOptions = Pick<PackInput, 'scene' | 'authored' | 'extras'>;
+
+/** Snapshot by index before loadGlb yields to fetch. The file itself decides the upper bound on scene. */
+export function sceneOptions(input: SceneOptions, path: string): SceneOptions {
+  const { scene, authored, extras } = input;
+  const out: SceneOptions = {};
+  if (scene !== undefined) {
+    if (!Number.isSafeInteger(scene) || scene < 0) throw new GlbError(`${path}: scene must be a nonnegative integer`);
+    out.scene = scene;
+  }
+  if (authored !== undefined) {
+    if (typeof authored !== 'boolean') throw new GlbError(`${path}: authored must be a boolean`);
+    out.authored = authored;
+  }
+  if (extras !== undefined) {
+    if (!Array.isArray(extras)) throw new GlbError(`${path}: extras must be an array of keys`);
+    if (extras.length && !authored) throw new GlbError(`${path}: extras requires authored: true`);
+    out.extras = listed(extras, (key, i) => {
+      if (typeof key !== 'string' || !key || key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        throw new GlbError(`${path}: extras[${i}] is not a valid key`);
+      }
+      return key;
+    });
+  }
+  return out;
 }
 
 /**
