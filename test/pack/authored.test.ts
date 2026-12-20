@@ -22,6 +22,8 @@ test('default static bake reports losses without putting metadata in the pack', 
   for (const what of ['cameras[0]', 'cameras[1]', 'scenes[0]', 'KHR_lights_punctual', 'KHR_node_visibility']) {
     assert.ok(original.warnings.some(w => w.startsWith(file) && w.includes(what)), warnings);
   }
+  assert.match(warnings, /cameras\[0\] \(enable authored/);
+  assert.match(warnings, /cameras\[1\] \(no instance in scenes\[1\]/);
   assert.equal(original.toc.models[0].authored, undefined);
   assert.equal(original.toc.models[0].nodes, undefined);
   assert.equal(original.toc.meshes.length, 1);

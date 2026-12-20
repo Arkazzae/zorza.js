@@ -81,8 +81,19 @@ export function readAuthored(glb: Glb, nodes: NodeInfo, selection: SceneOptions,
   for (let i = 0; i < scenes.length; i++) {
     if (i !== selected) warn(`${file}: omits scenes[${i}] (selected scenes[${selected}])`);
   }
+  const outside = selected === -1 ? 'no instance in the node hierarchy' : `no instance in scenes[${selected}]`;
   if (!selection.authored) {
-    for (let i = 0; i < cameras.length; i++) warn(`${file}: omits cameras[${i}] (enable authored to preserve cameras)`);
+    // Enabling authored alone will not recover a camera that belongs to a different scene.
+    if (!cameras.length) return;
+    const referenced = new Set<number>();
+    for (const id of nodes.order) {
+      const source = json.nodes[id].camera;
+      if (Number.isInteger(source) && source >= 0 && source < cameras.length) referenced.add(source);
+    }
+    for (let i = 0; i < cameras.length; i++) {
+      const reason = referenced.has(i) ? 'enable authored to preserve cameras' : outside;
+      warn(`${file}: omits cameras[${i}] (${reason})`);
+    }
     return;
   }
 
@@ -118,7 +129,7 @@ export function readAuthored(glb: Glb, nodes: NodeInfo, selection: SceneOptions,
     out.nodes.push(node);
   }
   for (let i = 0; i < cameras.length; i++) {
-    if (!cameraIds.has(i)) warn(`${file}: omits cameras[${i}] (no instance in ${selected === -1 ? 'the node hierarchy' : `scenes[${selected}]`})`);
+    if (!cameraIds.has(i)) warn(`${file}: omits cameras[${i}] (${outside})`);
   }
   return out;
 }
