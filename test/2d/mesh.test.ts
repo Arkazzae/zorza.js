@@ -175,8 +175,8 @@ test('WebGL meshes share a color-only program and bind textures only for painted
     for (let i = 0; i < 2; i++) {
       fake.calls.length = 0;
       engine.render(scene, camera);
-      const bindings = [], programs = [];
-      let bound = 0, program;
+      const bindings: number[] = [], programs: unknown[] = [];
+      let bound = 0, program: unknown;
       for (const [name, value] of fake.calls) {
         if (name === 'useProgram') program = value;
         if (name === 'bindTexture') bound++;
