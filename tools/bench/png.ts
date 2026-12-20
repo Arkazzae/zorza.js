@@ -2,7 +2,7 @@
 // and encodes the textures of the load benchmark.
 // Only what those two need: 8-bit RGB and RGBA, non-interlaced, in; 8-bit RGB or RGBA out.
 import * as zlib from 'node:zlib';
-import { crc32 as portableCrc32 } from '../../src/asset/pack-format.ts';
+import { crc32 as portableCrc32 } from '../../src/asset/pack-codec.ts';
 
 // Node releases without zlib.crc32 take the pack format's portable CRC-32. The packer does not use this file: it
 // writes its PNGs with src/pack/png-write.ts and decodes them with src/pack/png-pixels.ts.
