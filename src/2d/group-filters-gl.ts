@@ -16,7 +16,7 @@ const bodies = {
     vec4 m=clamp(mat4(params[0],params[1],params[2],params[3])*c+params[4],0.,1.);
     result=vec4(m.rgb*m.a,m.a);`,
   offset: `vec2 d=(texelFetch(field,p,0).rg-.5)*params[0].xy;
-    result=textureLod(source,(gl_FragCoord.xy+d)/params[0].zw,0.);`,
+    result=textureLod(source,(gl_FragCoord.xy+d-params[1].xy)/params[0].zw,0.);`,
 };
 const samplers = new WeakMap<GlBase2D, WebGLSampler>();
 function linearSampler(base: GlBase2D): WebGLSampler {
@@ -62,7 +62,7 @@ void main(){
   base.checkActive();
   const field = gl.getUniformLocation(program, 'field'), params = gl.getUniformLocation(program, 'params[0]');
   const linear = step.map ? linearSampler(base) : null;
-  const values = step.data.subarray(0, step.kind === 'matrix' ? 20 : 4);
+  const values = step.data.subarray(0, step.kind === 'matrix' ? 20 : step.map ? 8 : 4);
   return {
     draw() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, (output as GlTextureRecord).framebuffer);

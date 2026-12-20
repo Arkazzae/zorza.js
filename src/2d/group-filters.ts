@@ -3,6 +3,7 @@ import type { Engine2D } from './engine.ts';
 import { effectTargets } from './group-layer-hook.ts';
 import { filterChanged, type GroupLayer2D } from './group-layer.ts';
 import type { Texture2D, TextureRecord } from './scene.ts';
+import { translation } from './filter-translation.ts';
 import type { Layer } from './target-layer.ts';
 
 export type GroupFilter2D =
@@ -139,6 +140,7 @@ export async function filterGroup(engine: Engine2D, group: GroupLayer2D, filters
       input = output;
     }
     const layer: Layer = {
+      motion: list.length === 1 ? translation(list[0]) : undefined,
       scratch: source, useScratch: original.useScratch,
       extraPasses: passes.length - 1, singleFilter,
       resolve(_, _destination, encoder) {

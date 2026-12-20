@@ -14,7 +14,7 @@ const bodies = {
     let m=clamp(mat4x4f(params[0],params[1],params[2],params[3])*c+params[4],vec4f(0.),vec4f(1.));
     return vec4f(m.rgb*m.a,m.a);`,
   offset: `let d=(textureLoad(field,p,0).rg-.5)*params[0].xy;
-    return textureSampleLevel(source,linearSampler,(pos.xy+d)/params[0].zw,0.);`,
+    return textureSampleLevel(source,linearSampler,(pos.xy+d-params[1].xy)/params[0].zw,0.);`,
 };
 const cache = new WeakMap<GPUDevice, Map<string, Promise<{ program: GPURenderPipeline; layout: GPUBindGroupLayout }>>>();
 
@@ -81,8 +81,13 @@ export async function prepare(base: GpuBase2D, step: Step, input: TextureRecord,
     const descriptor: GPURenderPassDescriptor = { colorAttachments: [
       { view: (output as GpuTextureRecord).view, loadOp: 'clear', storeOp: 'store' },
     ] };
+    let shifted = false;
     return {
       draw(encoder) {
+        if (step.map && (shifted || step.data[4] || step.data[5])) {
+          device.queue.writeBuffer(buffer, 16, step.data, 4, 2);
+          shifted = !!(step.data[4] || step.data[5]);
+        }
         const pass = encoder!.beginRenderPass(descriptor);
         pass.setPipeline(program);
         pass.setBindGroup(0, group);

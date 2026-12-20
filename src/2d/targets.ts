@@ -109,10 +109,27 @@ export function installTargets<R extends TextureRecord, B>(
       }
     },
   };
+  if (renderer.base.options.transparent) {
+    const write = renderer.writeTexture;
+    renderer.writeTexture = (record, data, x, y, w, h, stride, offset) => {
+      if (record.format === 'rg8') {
+        let binary = (record.binary || (w === record.width && h === record.height)) && data.buffer instanceof ArrayBuffer;
+        for (let row = 0; binary && row < h; row++) {
+          const start = offset + row * stride;
+          for (let i = start; i < start + 2*w; i++) if (data[i] !== 0 && data[i] !== 255) { binary = false; break; }
+        }
+        record.binary = binary;
+      }
+      write(record, data, x, y, w, h, stride, offset);
+    };
+  }
   if (renderer.base.options.transparent) layerDraws.set(engine, (scene, target, matrix, upload) => {
     const source = ownedScene(scene), record = ownedTarget(target);
     if (source.referencesTexture(record)) fail('2D render: the scene samples its destination');
+    const motion = record.layer?.motion;
+    const valid = motion?.prepare(source);
     renderer.draw(source, matrix, upload ? source.uploadCount * QUAD_BYTES : 0, view.frame + 1, record);
+    if (motion) motion.valid = !!valid;
     record.revision = (record.revision ?? 0) + 1;
   });
   if (renderer.base.options.transparent) effectTargets.set(engine, { base: renderer.base, textures, create, checkOpen });

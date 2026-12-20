@@ -287,6 +287,7 @@ export async function createGpuVariants2D(base: GpuBase2D) {
       target?: GpuTextureRecord, pixelWorld = 1,
     ): number {
       const layer = target?.layer;
+      const reuse = layer?.motion?.take();
       let extraUpload = 0;
       const shapes = scene.shapeStream, batching = scene.features;
       try {
@@ -310,6 +311,13 @@ export async function createGpuVariants2D(base: GpuBase2D) {
           scene.touch();
         }
         throw error;
+      }
+      if (reuse) {
+        const encoder = device.createCommandEncoder();
+        layer!.resolve(layer!.scratch, target!, encoder);
+        passCount = 1;
+        submit(encoder, frameNumber, target);
+        return extraUpload;
       }
       if (shapes && (shapes.blends & 7)) {
         shape!.values.set(projection);

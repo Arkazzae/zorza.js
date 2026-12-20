@@ -88,6 +88,7 @@ export interface TextureRecord extends Texture2D {
   /** Successful writes to this backing, including renders and resizes. */
   revision?: number;
   linear?: boolean;
+  binary?: boolean;
   readonly renderTarget?: boolean;
   /** @internal Scratch surface and resolve pass for transparent output. */
   layer?: import('./target-layer.ts').Layer;

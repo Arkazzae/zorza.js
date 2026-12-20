@@ -274,6 +274,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       destination?: GlTextureRecord, pixelWorld = 1): number {
       const { quad, camera, framebuffer } = base;
       const layer = destination?.layer;
+      const reuse = layer?.motion?.take();
       // The drawing buffer can be smaller than the canvas attributes request.
       const width = destination?.width ?? gl.drawingBufferWidth;
       const height = destination?.height ?? gl.drawingBufferHeight;
@@ -290,7 +291,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
         gl.bindFramebuffer(gl.FRAMEBUFFER, direct ? null :
           glowFrame?.framebuffer ?? (layer?.scratch as GlTextureRecord | undefined)?.framebuffer ?? destination?.framebuffer ?? framebuffer);
         gl.viewport(0, 0, width, height);
-        if (!direct) gl.clearBufferfv(gl.COLOR, 0, scene.clear);
+        if (!direct && !reuse) gl.clearBufferfv(gl.COLOR, 0, scene.clear);
         if (glowFrame) bloom!.clearEmission();
         gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
         if (edit) extraUpload += features!.uploadGlyph(scene, upload);
@@ -330,6 +331,12 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.bindVertexArray(null);
         timer?.end();
+        return extraUpload;
+      }
+      if (reuse) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+        layer!.resolve(layer!.scratch, destination!);
+        gl.bindVertexArray(null);
         return extraUpload;
       }
       const baseQuad = glowFrame?.emissive ? quadSdr! : quad;
