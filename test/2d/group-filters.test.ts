@@ -110,7 +110,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       single.remove();
       const effect = await filterGroup(engine, layer, [{ blur: 1 }, { colorMatrix: matrix }, { displacement: map, scale: [4, -4] }]);
       assert.equal(effect.passes, 4);
-      assert.equal(engine.stats.targetBytes, before + 32 * 16 * 4);
+      assert.equal(engine.stats.targetBytes, before + (gpu ? 0 : 32 * 16 * 4));
       assert.throws(() => engine.destroyTexture(map), /referenced/);
       assert.throws(() => engine.resizeRenderTarget(layer.texture, 4, 4), /filters/);
       assert.equal(layer.update(), true);
@@ -136,6 +136,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       const second = engine.createTexture({ width: 32, height: 16, format: 'rg8' });
       const again = await filterGroup(engine, layer, [second, map, second].map(displacement =>
         ({ displacement, scale: [1, 1] as const })));
+      assert.equal(engine.stats.targetBytes, before + (gpu ? 0 : 32 * 16 * 4));
       effect.remove();
       assert.equal(layer.update(), true);
       for (const input of [map, second]) {

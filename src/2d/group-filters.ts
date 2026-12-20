@@ -69,8 +69,13 @@ export async function filterGroup(engine: Engine2D, group: GroupLayer2D, filters
   if (!target?.layer || active.has(target)) fail('2D filters need a free transparent layer');
   const original = target.layer, list = steps(filters, textures, target);
   const singleFilter = filters.length === 1;
-  const buffer = list.length > 1 ? host.create(target.width, target.height) : null;
+  // WebGPU submits the source and all filter passes together. A failed
+  // recording leaves the previous target intact. GL writes immediately, so
+  // keep its published image separate until the last pass.
+  const atomic = 'gpu' in host.base;
+  const buffer = !atomic && list.length > 1 ? host.create(target.width, target.height) : null;
   const a = buffer ? textures.get(buffer)! : target, b = original.scratch;
+  const source = atomic && list.length % 2 === 0 ? target : b;
   const passes: FilterPass[] = [];
   const offsets = list.filter(step => step.map);
   function changed() {
@@ -104,7 +109,7 @@ export async function filterGroup(engine: Engine2D, group: GroupLayer2D, filters
     const gpu = 'gpu' in base ? await import('./group-filters-webgpu.ts') : undefined;
     const gl = gpu ? undefined : await import('./group-filters-gl.ts');
     checkLayer();
-    let input = original.scratch;
+    let input = source;
     for (const step of list) {
       const last = passes.length === list.length - 1;
       const output = last ? target : input === a ? b : a;
@@ -116,7 +121,7 @@ export async function filterGroup(engine: Engine2D, group: GroupLayer2D, filters
       input = output;
     }
     const layer: Layer = {
-      scratch: original.scratch, useScratch: original.useScratch,
+      scratch: source, useScratch: original.useScratch,
       extraPasses: passes.length - 1, singleFilter,
       resolve(_, _destination, encoder) {
         for (let i = 0; i < passes.length; i++) passes[i].draw(encoder);
