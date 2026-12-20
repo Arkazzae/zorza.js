@@ -1,4 +1,4 @@
-import type { Viewport } from '../core/viewport.ts';
+import { viewports, type Viewport } from '../core/viewport.ts';
 import { fail } from '../core/assert.ts';
 import { MAX_HANDLE_SLOTS } from '../core/handle.ts';
 import { loadGpu, openBackend, type Backend, type BackendFailure, type BackendPreference } from '../gpu/backend.ts';
@@ -176,8 +176,11 @@ export interface EngineView2D extends Viewport {
   check(): void;
 }
 
-/** Each engine's view, set when it starts. */
-export const engineViews = new WeakMap<object, EngineView2D>();
+/** Only a 2D engine supplies the frame count and texture limit. */
+export function engineView(engine: Engine2D): EngineView2D | undefined {
+  const view = viewports.get(engine);
+  return view && 'frame' in view ? view as EngineView2D : undefined;
+}
 
 function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
@@ -523,7 +526,7 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
     gone: () => destroyed || renderer.lost,
     check(scene) { checkOpen(); ownedScene(scene as Scene2D); },
   };
-  engineViews.set(engine, view);
+  viewports.set(engine, view);
   let frame = 0, loop: FrameRequestCallback | undefined, stopFollowing: (() => void) | undefined;
   // A page canvas has size attributes, even in another window. OffscreenCanvas has none.
   if (typeof ResizeObserver === 'function' && 'getAttribute' in canvas) {

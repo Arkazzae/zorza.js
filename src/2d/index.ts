@@ -1,6 +1,7 @@
 export { createEngine2D, type CaptureOptions2D, type Engine2D, type EngineOptions2D, type PixelLayout2D, type Stats2D } from './engine.ts';
 export { createLabels2D, type Label2D, type Labels2D, type LabelOptions2D, type LabelsOptions } from './labels.ts';
-export { onResize, fitCameraOnResize, textureFromCanvas } from './canvas.ts';
+export { onResize } from '../core/viewport.ts';
+export { fitCameraOnResize, textureFromCanvas } from './canvas.ts';
 export { fitCamera } from './camera-fit.ts';
 export { Camera2D, type CameraOptions2D, type CameraFitOptions2D, type CameraBounds2D, type Point2D } from './camera.ts';
 export type {

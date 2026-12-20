@@ -1,14 +1,22 @@
+import { fail } from './assert.ts';
+
 export interface Viewport {
   width: number;
   height: number;
   readonly canvas: { readonly width: number; readonly height: number };
+  check?(): void;
   resized?: (() => void) & { listeners: Set<() => void> };
 }
 
 export type ResizeListener = (width: number, height: number, pixelWidth: number, pixelHeight: number) => void;
 
-/** Attach only while in use. The dispatcher belongs to the viewport, never to the canvas or a global observer. */
-export function watchViewport(view: Viewport, callback: ResizeListener): () => void {
+export const viewports = new WeakMap<object, Viewport>();
+
+/** Reports the current positive CSS and backing size and each change after the engine has applied it. */
+export function onResize(engine: { resize(width: number, height: number, dpr: number): void }, callback: ResizeListener): () => void {
+  const view = viewports.get(engine);
+  if (!view) fail('onResize: the engine was destroyed or is not a Zorza engine');
+  view.check?.();
   if (!view.resized) {
     const listeners = new Set<() => void>();
     view.resized = Object.assign(() => {

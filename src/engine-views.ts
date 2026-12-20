@@ -1,5 +1,7 @@
 // Camera view lists are optional. The engine loads their lifecycle code on first prepareViews.
 
+import type { Viewport } from './core/viewport.ts';
+import { updateCameraSize } from './scene-contract/camera.ts';
 import { fail } from './core/assert.ts';
 import type { Clock } from './core/clock.ts';
 import type { ViewHistory } from './render/temporal-view.ts';
@@ -10,6 +12,8 @@ import { ALL_VISIBILITY, CANVAS, type PointerViews, type ViewPlan } from './scen
 export interface EngineViews {
   prepareViews(scene: Scene, views: readonly CameraView[]): Promise<ViewList>;
   frameViews(scene: Scene, list: ViewList, now: number, update?: (dt: number, time: number) => void): ViewListCore | null;
+  labelsInViews(view: Viewport, stats: { anchors: number; anchorsVisible: number }, labels: NonNullable<Scene['labelHost']['labels']>,
+    list: ViewList, width: number, height: number): void;
   pointerViews(core: ViewListCore): PointerViews | undefined;
   releaseScene(scene: Scene, renderer: RenderBackend): void;
 }
@@ -81,8 +85,39 @@ export function createEngineViews(
     return core;
   };
 
+  /** The labels of a view list's frame move with the last view that drew into the canvas, inside its rectangle. */
+  const labelsInViews = (view: Viewport, stats: { anchors: number; anchorsVisible: number }, labels: NonNullable<Scene['labelHost']['labels']>, list: ViewList, bufferWidth: number, bufferHeight: number): void => {
+    const views = list.views;
+    for (let i = views.length - 1; i >= 0; i--) {
+      if ((views[i].destination ?? CANVAS) !== CANVAS) continue;
+      // The rectangle is in output pixels, the actual drawing buffer, which WebGL may clamp.
+      const r = list.rects[i], kx = view.width / bufferWidth, ky = view.height / bufferHeight;
+      const camera = views[i].camera;
+      // A later texture pass may have overwritten the same camera's projection.
+      let last = views.length - 1;
+      while (last > i && views[last].camera !== camera) last--;
+      if (last === i) {
+        labels.frame(camera, r.x * kx, r.y * ky, r.width * kx, r.height * ky);
+      } else {
+        const final = list.rects[last];
+        try {
+          updateCameraSize(camera, r.width, r.height);
+          labels.frame(camera, r.x * kx, r.y * ky, r.width * kx, r.height * ky);
+        } finally {
+          updateCameraSize(camera, final.width, final.height);
+        }
+      }
+      stats.anchors = labels.count;
+      stats.anchorsVisible = labels.visible;
+      return;
+    }
+    // A texture-only list advances removals without changing the last canvas projection.
+    labels.prune();
+    stats.anchors = labels.count;
+  };
+
   return {
-    prepareViews, frameViews,
+    prepareViews, frameViews, labelsInViews,
     pointerViews(core) {
       const shown = pointers.get(core);
       if (shown) {

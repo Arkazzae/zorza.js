@@ -1,6 +1,6 @@
 import { fail } from '../core/assert.ts';
 import { checkBounds, placeCameraOrigin, type Camera2D, type CameraBounds2D, type CameraFitOptions2D } from './camera.ts';
-import { engineViews, type Engine2D } from './engine.ts';
+import { engineView, type Engine2D } from './engine.ts';
 
 // Origin x, origin y and zoom, handed to the camera in an array so that no double is boxed across the call.
 const place = new Float64Array(3);
@@ -11,7 +11,7 @@ const place = new Float64Array(3);
  * download it. The sizes come from the engine (its last resize), so the game keeps none in step by hand.
  */
 export function fitCamera(engine: Engine2D, camera: Camera2D, bounds: CameraBounds2D, options?: CameraFitOptions2D): void {
-  const view = engineViews.get(engine);
+  const view = engineView(engine);
   if (!view) fail('2D camera: fitCamera needs an engine from createEngine2D');
   view.check();
   checkBounds(bounds);

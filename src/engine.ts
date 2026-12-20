@@ -35,12 +35,13 @@ import type { Caps } from './gpu/caps.ts';
 import { MAX_HANDLE_SLOTS } from './core/handle.ts';
 import { createClock, tick, type Clock } from './core/clock.ts';
 import { fail } from './core/assert.ts';
-import { watchViewport, type ResizeListener, type Viewport } from './core/viewport.ts';
+import { viewports, type Viewport } from './core/viewport.ts';
+export { onResize } from './core/viewport.ts';
 import { CanvasSize, followsCanvas } from './core/canvas-size.ts';
-import { createCamera, updateCameraSize, type Camera, type CameraOptions } from './scene-contract/camera.ts';
+import { createCamera, type Camera, type CameraOptions } from './scene-contract/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
 import { checkLightCulling, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
-import { CANVAS, type ViewRect, type PointerViews } from './scene-contract/views.ts';
+import type { ViewRect, PointerViews } from './scene-contract/views.ts';
 import type { EngineViews } from './engine-views.ts';
 import type { FrameQueue } from './engine-frame-queue.ts';
 export type { FrameCompletion, FrameQueue } from './engine-frame-queue.ts';
@@ -504,13 +505,6 @@ function destroyedScene(what: string): never {
   return fail(`${what}: the scene was destroyed`);
 }
 
-const viewports = new WeakMap<Engine, Viewport>();
-
-/** Reports CSS and backing dimensions once now and again when the viewport changes. */
-export function onResize(engine: Engine, callback: ResizeListener): () => void {
-  return watchViewport(viewports.get(engine) ?? destroyedEngine('onResize'), callback);
-}
-
 /** What a live engine's methods reach; destroy() sets it to null. */
 interface EngineState {
   readonly backend: RenderBackend;
@@ -746,38 +740,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     const labels = scene.destroyed ? null : scene.labelHost.labels;
     stats.anchors = labels?.count ?? 0;
     stats.anchorsVisible = 0;
-    if (labels !== null && rendered !== null) labelsInViews(labels, list, rendered.canvasWidth, rendered.canvasHeight);
-  };
-
-  /** The labels of a view list's frame move with the last view that drew into the canvas, inside its rectangle. */
-  const labelsInViews = (labels: NonNullable<Scene['labelHost']['labels']>, list: ViewList, bufferWidth: number, bufferHeight: number): void => {
-    const views = list.views;
-    for (let i = views.length - 1; i >= 0; i--) {
-      if ((views[i].destination ?? CANVAS) !== CANVAS) continue;
-      // The rectangle is in output pixels, the actual drawing buffer, which WebGL may clamp.
-      const r = list.rects[i], kx = view.width / bufferWidth, ky = view.height / bufferHeight;
-      const camera = views[i].camera;
-      // A later texture pass may have overwritten the same camera's projection.
-      let last = views.length - 1;
-      while (last > i && views[last].camera !== camera) last--;
-      if (last === i) {
-        labels.frame(camera, r.x * kx, r.y * ky, r.width * kx, r.height * ky);
-      } else {
-        const final = list.rects[last];
-        try {
-          updateCameraSize(camera, r.width, r.height);
-          labels.frame(camera, r.x * kx, r.y * ky, r.width * kx, r.height * ky);
-        } finally {
-          updateCameraSize(camera, final.width, final.height);
-        }
-      }
-      stats.anchors = labels.count;
-      stats.anchorsVisible = labels.visible;
-      return;
-    }
-    // A texture-only list advances removals without changing the last canvas projection.
-    labels.prune();
-    stats.anchors = labels.count;
+    if (labels !== null && rendered !== null) cameraViews!.labelsInViews(view, stats, labels, list, rendered.canvasWidth, rendered.canvasHeight);
   };
 
   const stopLoop = (): void => {
