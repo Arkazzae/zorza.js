@@ -133,7 +133,7 @@ export function parseGlb(bytes: Uint8Array, file: string, options: { budget?: { 
     }
     // Unknown chunk types are skipped, as the spec requires.
     pos = start + len;
-    pos = (pos + 3) & ~3;
+    pos = Math.ceil(pos / 4) * 4;
     chunkIndex++;
   }
   if (!json) fail('missing JSON chunk');
