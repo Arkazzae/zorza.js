@@ -167,3 +167,38 @@ test('buffer and stream readers reject a corrupt mapping before exposing a pack 
   const stream = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close(); } });
   await assert.rejects(openPackStream(stream), /materialVariants.*variants/);
 });
+
+test('instanced glass alternatives use the scale of each placement and share equal copies', () => {
+  const g = fixture();
+  const glass = g.material({ name: 'glass', extensions: {
+    KHR_materials_transmission: { transmissionFactor: 0.9 },
+    KHR_materials_volume: { thicknessFactor: 0.3 },
+  } });
+  g.json.extensionsUsed.push('EXT_mesh_gpu_instancing', 'KHR_materials_transmission', 'KHR_materials_volume');
+  const SCALE = g.accessor([1, 1, 1, 2, 3, 4, 1, 1, 1], 'VEC3');
+  g.json.nodes[0].extensions = { EXT_mesh_gpu_instancing: { attributes: { SCALE } } };
+  const primitives = g.json.meshes[0].primitives;
+  primitives.length = 1;
+  primitives[0].extensions = extensions(glass, 1);
+  const { toc } = buildPack([input(g)]);
+  const bindings = toc.models[0].materialVariants!.bindings;
+  assert.deepEqual(bindings.map(b => b.part), [0, 1, 2]);
+  const ids = bindings.map(b => b.mappings[0].material);
+  assert.equal(ids[0], ids[2]);
+  assert.notEqual(ids[0], ids[1]);
+  assert.equal(toc.materials[ids[0]].glass!.thicknessScale, undefined);
+  assert.deepEqual(toc.materials[ids[1]].glass!.thicknessScale, [2, 3, 4]);
+});
+
+test('collapsed triangles do not shift subsequent mappings or borrow their defaults', () => {
+  const g = fixture();
+  const primitives = g.json.meshes[0].primitives;
+  primitives[0].attributes.POSITION = g.accessor(Array(9).fill(0), 'VEC3', { minMax: true });
+  delete primitives[2].material;
+  const { toc } = buildPack([input(g)]);
+  const [binding] = toc.models[0].materialVariants!.bindings;
+  const mesh = toc.meshes[binding.mesh];
+  assert.equal(mesh.parts[binding.part].name, 'door#2');
+  assert.equal(toc.materials[binding.mappings[0].material].name, 'red');
+  assert.equal(toc.materials[mesh.submeshes[mesh.parts[binding.part].submesh].material].name, 'default');
+});
