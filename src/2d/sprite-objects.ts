@@ -719,21 +719,18 @@ export class Group2D {
     return false;
   }
 
+  #move(axis: number, value: number): void {
+    // Even an unchanged position must check lifetime and a live physics binding.
+    if (!this.binding && this.p[axis] === value) this.check();
+    else this.p[this.at(axis)] = value;
+  }
+
   get x(): number { this.check(); return this.p[0]; }
-  set x(v: number) {
-    this.check();
-    if (this.binding || this.p[0] !== v) this.p[this.at(0)] = v;
-  }
+  set x(v: number) { this.#move(0, v); }
   get y(): number { this.check(); return this.p[1]; }
-  set y(v: number) {
-    this.check();
-    if (this.binding || this.p[1] !== v) this.p[this.at(1)] = v;
-  }
+  set y(v: number) { this.#move(1, v); }
   get rotation(): number { this.check(); return this.p[2]; }
-  set rotation(v: number) {
-    this.check();
-    if (this.binding || this.p[2] !== v) this.p[this.at(2)] = v;
-  }
+  set rotation(v: number) { this.#move(2, v); }
   get scale(): number { this.check(); return this.p[3]; }
   set scale(v: number) {
     this.check();
