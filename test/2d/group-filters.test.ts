@@ -21,6 +21,44 @@ test('filter steps snapshot row-major coefficients and run in order', () => {
 });
 
 for (const backend of ['webgl2', 'webgpu'] as const) {
+  for (const action of ['retry', 'destroy'] as const) test(backend + ' filter preparation supports ' + action, async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const fake = createFakeGl(), { gl } = fake;
+    Object.assign(gl, { getContextAttributes: () => ({ alpha: true, antialias: false, premultipliedAlpha: true }) });
+    const canvas = gpu?.canvas ?? new FakeCanvas(gl, 64, 48).canvas;
+    try {
+      const engine = await createEngine2D(canvas, { backend, transparent: true });
+      try {
+        const layer = createGroupLayer(engine, { width: 8, height: 8 });
+        await layer.ready;
+        const before = engine.stats.targetBytes;
+        const device = gpu?.device(), compile = device?.createRenderPipelineAsync;
+        const status = gl.getProgramParameter;
+        if (action === 'destroy') {
+          const pending = filterGroup(engine, layer, [{ blur: 1 }]);
+          engine.destroy();
+          await assert.rejects(pending, /destroyed/);
+          assert.deepEqual(gpu?.misuse ?? fake.misuse, []);
+          assert.equal(gpu?.live.size ?? fake.live.size, 0);
+          return;
+        }
+        if (device) device.createRenderPipelineAsync = async () => { throw new Error('injected filter error'); };
+        else gl.getProgramParameter = () => false;
+        try { await assert.rejects(filterGroup(engine, layer, [{ blur: 1 }])); }
+        finally {
+          if (device) device.createRenderPipelineAsync = compile!;
+          else gl.getProgramParameter = status;
+        }
+        assert.equal(engine.stats.targetBytes, before);
+        const retry = await filterGroup(engine, layer, [{ blur: 1 }]);
+        assert.equal(layer.update(), true);
+        retry.remove();
+        assert.equal(engine.stats.targetBytes, before);
+        layer.remove();
+      } finally { engine.destroy(); }
+    } finally { gpu?.restore(); }
+  });
+
   test(backend + ' filters retain displacement and release intermediates', async () => {
     const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
     const { gl } = createFakeGl();
