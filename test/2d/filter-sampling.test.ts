@@ -36,6 +36,14 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         check(1);
         check(1);
         assert.equal(engine.stats.targetBytes, before);
+        sprite.visible = false; check(2);
+        sprite.visible = true; check(1);
+        const cover = scene.addSprite({ texture: target });
+        check(2);
+        sprite.layer = 1; check(2);
+        cover.visible = false; check(1);
+        cover.visible = true; check(2);
+        cover.remove(); check(1);
         check(2, target);
         check(1);
         sprite.x = 1; check(2);
@@ -51,6 +59,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         engine.render(other, camera);
         assert.equal(engine.stats.passCount, 2);
         effect.remove();
+        check(2);
         layer.update();
         check(2);
         const chain = await filterGroup(engine, layer, [
