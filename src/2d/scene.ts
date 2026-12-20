@@ -106,7 +106,6 @@ export interface ShapeStream2D<B> {
   readonly offsets: Uint32Array;
 }
 
-const NO_FORMATS: readonly TextureFormat2D[] = Object.freeze([]);
 const READY: Promise<void> = Promise.resolve();
 
 const REGION = 6;
@@ -248,7 +247,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   readonly #creation: Float64Array;
   styles: SceneFeatures2D<R, B> | null = null;
   readonly #blendModes: number;
-  readonly #mapFormats: readonly TextureFormat2D[];
+  readonly #mapFormats?: readonly TextureFormat2D[];
   readonly #effectBackend?: EffectBackend2D<R>;
   readonly #hooks?: SceneHooks2D;
   /** The colour maps and hooks of the sprites (scene-effects.ts), made by the first sprite that has one; null until then. */
@@ -274,7 +273,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     textureLookup: ReadonlyMap<Texture2D, R>, white: R, onDestroy: (scene: DrawScene<R, B>) => void,
     blendModes = 1, emissionBuffer: B | null = null, shapeStream: ShapeStream2D<B> | null = null,
     effectBackend?: EffectBackend2D<R>, hooks?: SceneHooks2D,
-    mapFormats: readonly TextureFormat2D[] = NO_FORMATS,
+    mapFormats?: readonly TextureFormat2D[],
   ) {
     const capacity = spriteCapacity + lineCapacity;
     this.#mapFormats = mapFormats;
@@ -327,7 +326,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   /** Colour-map variants compile with the scene, for the data formats it declared; other formats have none. */
   checkColorMap(format: TextureFormat2D): void {
-    if (format !== 'rgba8' && !this.#mapFormats.includes(format)) fail(`2D scene: colour maps over ${format} textures were not declared`);
+    if (format !== 'rgba8' && !this.#mapFormats?.includes(format)) fail(`2D scene: colour maps over ${format} textures were not declared`);
   }
 
   /** Before drawing: fails while the scene's pipelines compile, and rethrows their compile error. */

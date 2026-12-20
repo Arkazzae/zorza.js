@@ -145,21 +145,21 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
     ? await (await import('./optional.ts')).loadOptions({ text, transparent, renderTargets, spriteHooks, bloom, timestamps }) : undefined;
   const rendererOptions = optional?.rendererOptions;
   // The WebGL 2 renderer's module brings the context's record (gl.ts) with it.
-  const opened = await openBackend(canvas, 'createEngine2D', async () => (await import('./webgl2.ts')).glStart2D, {
+  const { gpu, gl, glModule, skipped } = await openBackend(canvas, 'createEngine2D', async () => (await import('./webgl2.ts')).glStart2D, {
     backend, powerPreference, onError, srgbView: true, alphaMode: optional?.alphaMode,
     // Both native sRGB storage and transparent presentation need an alpha channel.
     glAttributes: { alpha: !bloom, depth: false, antialias: false },
   });
   // Only the selected renderer is loaded.
   try {
-    if (opened.gpu) {
-      return engineOn(canvas, await (await import('./webgpu.ts')).createWebGPURenderer2D(opened.gpu, rendererOptions), opened.skipped, optional);
+    if (gpu) {
+      return engineOn(canvas, await (await import('./webgpu.ts')).createWebGPURenderer2D(gpu, rendererOptions), skipped, optional);
     }
-    return engineOn(canvas, await opened.glModule.createWebGL2Renderer2D(opened.gl, rendererOptions), opened.skipped, optional);
+    return engineOn(canvas, await glModule.createWebGL2Renderer2D(gl, rendererOptions), skipped, optional);
   } catch (error) {
     // gpu.ts is loaded: it started the device.
-    if (opened.gpu) (await loadGpu()).destroyGpu(opened.gpu);
-    else opened.glModule.destroyGl(opened.gl);
+    if (gpu) (await loadGpu()).destroyGpu(gpu);
+    else glModule.destroyGl(gl);
     throw error;
   }
 }
@@ -212,12 +212,12 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
   function clampCamera(camera: Camera2D, bounds: CameraBounds2D): void {
     checkOpen();
     checkBounds(bounds);
-    const zoom = camera.zoom, pixelsX = canvas.width, pixelsY = canvas.height, snap = camera.pixelSnap;
-    const bx = bounds.x, by = bounds.y, right = bx + bounds.width, bottom = by + bounds.height;
+    const { zoom, pixelSnap } = camera, { width: pixelsX, height: pixelsY } = canvas;
+    const { x: bx, y: by, width, height } = bounds;
     const origin = offsets(camera), v = place;
     for (let axis = 0; axis < 2; axis++) {
       const css = axis ? view.height : view.width, pixels = axis ? pixelsY : pixelsX;
-      const near = -(axis ? by : bx) * zoom, far = css - (axis ? bottom : right) * zoom;
+      const near = -(axis ? by : bx) * zoom, far = css - (axis ? by + height : bx + width) * zoom;
       if (near <= far) {
         v[axis] = (near + far) * 0.5;
         continue;
@@ -230,7 +230,7 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
       // Outside the interval the closest legal pixel is always at the nearer edge.
       const below = offset < far;
       v[axis] = below ? far : near;
-      if (snap && css > 0 && pixels > 0) {
+      if (pixelSnap && css > 0 && pixels > 0) {
         const ratio = pixels / css;
         const min = Math.ceil(far * ratio), max = Math.floor(near * ratio);
         if (min <= max) v[axis] = (below ? min : max) / ratio;
@@ -436,7 +436,7 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
       checkOpen();
       if (zoom === camera.zoom) return;
       const scale = zoom / camera.zoom;
-      const pixelsX = canvas.width, pixelsY = canvas.height;
+      const { width: pixelsX, height: pixelsY } = canvas;
       const origin = offsets(camera), v = place;
       v[0] = x - (x - origin[0]) * scale;
       v[1] = y - (y - origin[1]) * scale;
