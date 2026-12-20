@@ -57,20 +57,32 @@ export async function prepare(base: GpuBase2D, mem: GpuMemory, mesh: TriangleBat
   const pipeline = await pending, device = base.gpu.device;
   if (mem.released) throw base.destroyed();
   if (base.gpu.lost) throw base.lost();
-  const buffers = mesh.streams.map((a, k) => createBuffer(device, mem, '2d mesh', a.byteLength,
-    GPUBufferUsage.COPY_DST | (k === 3 ? GPUBufferUsage.INDEX : GPUBufferUsage.VERTEX)));
+  const buffers: GPUBuffer[] = [];
+  const uvOffset = mesh.uvOffset;
+  for (let k = 0; k < 4; k++) {
+    const data = k === 0 && mesh.coords ? mesh.coords : mesh.streams[k];
+    buffers.push(k === 1 && uvOffset ? buffers[0] : createBuffer(device, mem, '2d mesh', data.byteLength,
+      GPUBufferUsage.COPY_DST | (k === 3 ? GPUBufferUsage.INDEX : GPUBufferUsage.VERTEX)));
+  }
   return {
     draw(m, _projection, _y, pass, target, bloom) {
       let bytes = 0;
-      for (let k = 0; k < 4; k++) if (m.mask & (1 << k)) {
+      const coords = (m.mask & 3) === 3 ? m.coords : undefined;
+      if (coords) {
+        device.queue.writeBuffer(buffers[0], 0, coords.buffer, coords.byteOffset, coords.byteLength);
+        bytes = coords.byteLength;
+      }
+      for (let k = coords ? 2 : 0; k < 4; k++) if (m.mask & (1 << k)) {
         const a = m.streams[k];
-        device.queue.writeBuffer(buffers[k], 0, a.buffer, a.byteOffset, a.byteLength);
+        device.queue.writeBuffer(buffers[k], k === 1 ? uvOffset : 0, a.buffer, a.byteOffset, a.byteLength);
         bytes += a.byteLength;
       }
       pass!.setPipeline(bloom ? pipeline.glow : target ? pipeline.target : pipeline.main);
       pass!.setBindGroup(0, base.frameGroup);
       pass!.setBindGroup(1, (m.source as GpuTextureRecord).group!);
-      for (let k = 0; k < 3; k++) pass!.setVertexBuffer(k, buffers[k]);
+      pass!.setVertexBuffer(0, buffers[0]);
+      pass!.setVertexBuffer(1, buffers[1], uvOffset);
+      pass!.setVertexBuffer(2, buffers[2]);
       pass!.setIndexBuffer(buffers[3], 'uint32');
       pass!.drawIndexed(m.indexCount);
       return bytes;
