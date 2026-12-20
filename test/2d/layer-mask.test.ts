@@ -35,6 +35,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
           const submit = device.queue.submit.bind(device.queue);
           device.queue.submit = commands => { count(); submit(commands); };
         } else gl.drawArrays = count;
+        const beforeMask = engine.stats.targetBytes;
         const mask = await createLayerMask(engine, source, { ...pose, mask: alpha });
         const refresh = () => {
           const before = draws;
@@ -61,10 +62,26 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         refresh();
         engine.resize(8, 8);
         const scene = engine.createScene(), camera = engine.createCamera({ x: 4, y: 4 });
-        const display = scene.addSprite({ texture: mask.texture });
         await scene.ready;
+        scene.addSprite({ texture: source, alpha: .5 });
+        const beforeReject = draws;
+        assert.throws(() => engine.render(scene, camera, mask.texture), /expected a render target/);
+        assert.throws(() => engine.resizeRenderTarget(mask.texture, 4, 4), /expected a render target/);
+        mask.update();
+        assert.equal(draws, beforeReject);
+        assert.equal(engine.stats.targetBytes, beforeMask + 8 * 8 * 4);
+        engine.writeTexture(mask.texture, new Uint8Array(8 * 8 * 4));
+        refresh();
+        const target = engine.createRenderTarget(8, 8);
+        engine.render(scene, camera, target);
+        assert.equal(engine.stats.passCount, 2);
+        engine.resizeRenderTarget(target, 4, 4);
+        engine.destroyTexture(target);
+        const final = engine.createScene();
+        const display = final.addSprite({ texture: mask.texture });
+        await final.ready;
         const check = (passes: number) => {
-          engine.render(scene, camera);
+          engine.render(final, camera);
           assert.equal(engine.stats.passCount, passes);
         };
         check(1);
@@ -73,7 +90,9 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         display.alpha = .75; check(2);
         display.alpha = 1; check(1);
         display.remove();
+        const beforeRemove = engine.stats.targetBytes;
         mask.remove();
+        assert.equal(engine.stats.targetBytes, beforeRemove - 8 * 8 * 4);
       } finally { engine.destroy(); }
       assert.deepEqual(gpu?.misuse ?? fake.misuse, []);
     } finally { gpu?.restore(); }
