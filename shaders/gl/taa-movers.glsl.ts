@@ -16,7 +16,7 @@
 import { CLIP_GLSL, GLSL_HEADER, VECTOR_GLSL } from './common.glsl.ts';
 import { FETCH_DECLARATIONS_GLSL, FETCH_GLSL } from './forward.glsl.ts';
 import { MORPH_DECLARATIONS_GLSL, MORPH_POSITION_GLSL } from './morph.glsl.ts';
-import { TAA_INVALID_VELOCITY, TAA_MOVERS_VIEW } from '../../src/render/taa-math.ts';
+import { TAA_INVALID_VELOCITY, TAA_MOVERS_VIEW, TAA_PANEL } from '../../src/render/taa-math.ts';
 import { glslBlock } from '../../src/render/gl/struct-glsl.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
@@ -112,7 +112,7 @@ ${TAA_MOVERS_HOOK_ANCHOR}#ifdef STRETCH
   vec4 prevWorld = vec4(pps.xyz + quatRotate(pq, prevLocal * pps.w), 1.0);
   v_now = mv.current * world;
   v_was = mv.previous * prevWorld;
-  v_invalid = invalid ? 1u : panel ? 2u : 0u;
+  v_invalid = invalid ? 1u : panel && inCopy ? 2u : 0u;
   // Not moving and its weights unchanged: outside the view, so nothing of it is rasterized.
   gl_Position = moving || invalid || panel ? glClip(mv.jittered * world) : vec4(2.0, 2.0, 0.5, 1.0);
 }
@@ -136,6 +136,8 @@ void main() {
     fragColor = vec4(${float(TAA_INVALID_VELOCITY)}, 0.0, 0.0, 0.0);
     return;
   }
-  fragColor = v_invalid == 2u && v_now == v_was ? vec4(32768.0) : vec4(pixelOf(v_now) - pixelOf(v_was), 0.0, 0.0);
+  vec2 motion = pixelOf(v_now) - pixelOf(v_was);
+  fragColor = v_invalid == 2u && v_now == v_was ? vec4(${float(TAA_PANEL)}, 0.0, 0.0, 0.0)
+    : vec4(min(motion.x, ${float(TAA_INVALID_VELOCITY)}), motion.y, 0.0, 0.0);
 }
 `;

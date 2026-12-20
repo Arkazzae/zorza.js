@@ -4,7 +4,7 @@
 // for; the constants are generated from it.
 
 import fullscreen from './fullscreen.wgsl.ts';
-import { TAA_GAMMA, TAA_INVALID_VELOCITY, TAA_PARAMS } from '../src/render/taa-math.ts';
+import { TAA_GAMMA, TAA_INVALID_VELOCITY, TAA_PANEL, TAA_PARAMS } from '../src/render/taa-math.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
@@ -22,6 +22,7 @@ ${TAA_PARAMS.wgsl}
 
 const GAMMA: f32 = ${float(TAA_GAMMA)};
 const INVALID: f32 = ${float(TAA_INVALID_VELOCITY)};
+const PANEL: f32 = ${float(TAA_PANEL)};
 // The scene colour format's rounding of blue, per unit of luma (taa-math.ts TAA_RG11B10_CHROMA for rg11b10ufloat, else 0).
 override CHROMA: f32 = 0.0;
 
@@ -118,7 +119,7 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
       }
     }
   }
-  let panel = view && all(vel == vec2f(32768.0));
+  var panel = view && vel.x == PANEL;
   if (panel) { vel = vec2f(0.0); }
   vel /= scale; // History and background reprojection use output pixels.
   if (nearest <= 0.0) {
@@ -152,7 +153,7 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
     let slope = select(0.0, min(abs(sx.x), abs(sx.y)), sx.x * sx.y < 0.0) + select(0.0, min(abs(sy.x), abs(sy.y)), sy.x * sy.y < 0.0);
     if (clip.w <= 0.0 || abs(old - clip.z / clip.w) > max(1.0e-6, 0.01 * max(dc, old)) + slope) { return c; }
     // The neighbourhood's depth range beyond what that slope spans across it.
-    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) { alpha = max(alpha, 0.35); }
+    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) { alpha = max(alpha, 0.35); panel = false; }
   }
   let lo = vec2f(0.5) / taa.rect.zw;
   let uvHi = (taa.prev.xy - 0.5) / taa.rect.zw;
@@ -160,28 +161,31 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   // 4: clip toward the pixel's own colour, into mean ± GAMMA · deviation widened to hold it, after taking back what the
   // scene colour format's rounding of blue can explain of the history's chroma past the box (taa-math.ts step 4).
   let mean = m1 / 9.0;
-  // A stationary panel can show a different image behind it. Trust only a coherent
-  // change inside the panel. Keep mixed coverage and fine moving detail on the usual path.
-  if (panel) {
+  let cy = toYCoCg(c.rgb);
+  var hy = toYCoCg(h.rgb);
+  // The receiving surface stayed still. Its contents can still change. Require a
+  // difference at the centre, then compare the two 3x3 means. Four bilinear taps
+  // at ±2/3 weight all nine texels equally. The centre, corners and depth range
+  // keep silhouettes, including thin foreground geometry, on the ordinary path.
+  if (panel && abs(cy.x - hy.x) > 0.02 * (cy.x + hy.x + 0.1)) {
     var before = 0.0;
-    var inside = true;
-    for (var y = -1; y <= 1; y++) {
-      for (var x = -1; x <= 1; x++) {
+    var inside = textureLoad(velocityTex, p, 0).x == PANEL;
+    for (var y = -1; y <= 1; y += 2) {
+      for (var x = -1; x <= 1; x += 2) {
         let q = clamp(p + vec2i(x, y), vec2i(0), hi);
-        inside = inside && all(textureLoad(velocityTex, q, 0).xy == vec2f(32768.0));
-        before += toYCoCg(textureLoad(historyTex, q, 0).rgb).x;
+        inside = inside && textureLoad(velocityTex, q, 0).x == PANEL;
+        let uv = (prev + vec2f(f32(x), f32(y)) * (2.0 / 3.0)) / taa.rect.zw;
+        before += toYCoCg(textureSampleLevel(historyTex, linearSampler, clamp(uv, lo, uvHi), 0.0).rgb).x;
       }
     }
-    before /= 9.0;
-    if (inside) { alpha = max(alpha, 0.9 * smoothstep(0.04, 0.15, abs(before - mean.x) / (before + mean.x + 0.1))); }
+    before *= 0.25;
+    if (inside) { alpha = max(alpha, 0.8 * smoothstep(0.1, 0.3, abs(before - mean.x) / (before + mean.x + 0.1))); }
   }
   let dev = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
-  let cy = toYCoCg(c.rgb);
   let rangeLo = min(mean - GAMMA * dev, cy);
   let rangeHi = max(mean + GAMMA * dev, cy);
   let boxLo = rangeLo - 1.0e-6;
   let boxHi = rangeHi + 1.0e-6;
-  var hy = toYCoCg(h.rgb);
   let past = hy.yz - clamp(hy.yz, rangeLo.yz, rangeHi.yz);
   let spare = CHROMA * max(hy.x, 0.0);
   hy = vec3f(hy.x, hy.yz - clamp(dot(past, vec2f(0.8, 0.4)), -spare, spare) * vec2f(1.0, 0.5));

@@ -43,6 +43,7 @@ void main() {
   }
   vec2 q = prev.xy / prev.w;
   vec2 was = vec2((q.x * 0.5 + 0.5) * size.x, (0.5 - q.y * 0.5) * size.y);
-  fragColor = vec4(p - was - vec2(vel.rect.z * 0.5 * size.x, -vel.rect.w * 0.5 * size.y), 0.0, 0.0);
+  vec2 motion = p - was - vec2(vel.rect.z * 0.5 * size.x, -vel.rect.w * 0.5 * size.y);
+  fragColor = vec4(min(motion.x, ${float(TAA_INVALID_VELOCITY)}), motion.y, 0.0, 0.0);
 }
 `;

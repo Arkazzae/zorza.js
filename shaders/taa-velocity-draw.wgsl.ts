@@ -19,7 +19,7 @@
 
 import { MATERIAL_DRAW_WGSL, VERTEX_FETCH_WGSL } from './common.wgsl.ts';
 import { MORPH_DECLARATIONS_WGSL, MORPH_POSITION_WGSL } from './morph.wgsl.ts';
-import { TAA_INVALID_VELOCITY, TAA_VELOCITY_VIEW } from '../src/render/taa-math.ts';
+import { TAA_INVALID_VELOCITY, TAA_PANEL, TAA_VELOCITY_VIEW } from '../src/render/taa-math.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
@@ -125,7 +125,7 @@ fn vs_velocity_static(v: StaticIn, @builtin(instance_index) ii: u32) -> Velocity
   let p = bindPosition(f, v.position);
   var o = velocityVertex(f, p, p, v.uv, PANEL != 0u || moved(f), false);
   if (PANEL == 2u) { o.was = velView.previous * vec4f(f.ps.xyz + quatRotate(f.q, p * f.ps.w), 1.0); }
-  if (PANEL != 0u) { o.invalid = 2u; }
+  if (o.invalid == 0u && (PANEL == 2u || (PANEL == 1u && f.inst.transform * 2u + 1u < velView.regions.x))) { o.invalid = 2u; }
   return o;
 }
 
@@ -192,7 +192,8 @@ fn pixelOf(c: vec4f) -> vec2f {
 @fragment
 fn fs_velocity(in: VelocityOut) -> @location(0) vec4f {
   if (in.invalid == 1u || in.was.w <= 0.0 || in.now.w <= 0.0) { return vec4f(${float(TAA_INVALID_VELOCITY)}, 0.0, 0.0, 0.0); }
-  if (in.invalid == 2u && all(in.now == in.was)) { return vec4f(32768.0); }
-  return vec4f(pixelOf(in.now) - pixelOf(in.was), 0.0, 0.0);
+  if (in.invalid == 2u && all(in.now == in.was)) { return vec4f(${float(TAA_PANEL)}, 0.0, 0.0, 0.0); }
+  let motion = pixelOf(in.now) - pixelOf(in.was);
+  return vec4f(min(motion.x, ${float(TAA_INVALID_VELOCITY)}), motion.y, 0.0, 0.0);
 }
 ` as string;
