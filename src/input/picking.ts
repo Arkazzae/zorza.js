@@ -171,6 +171,28 @@ export function rayFromCss(out: Float32Array, x: number, y: number, width: numbe
   return ray.fromNdc(out, invViewProj, nx, ny);
 }
 
+const planeRay = ray.create();
+
+/**
+ * Point on the world plane nx*x + ny*y + nz*z + d = 0 under a canvas-local CSS pixel.
+ * Uses the camera's current inverse view-projection. A miss leaves out unchanged.
+ */
+export function screenToPlane(
+  camera: Camera, canvas: { readonly clientWidth: number; readonly clientHeight: number },
+  x: number, y: number, plane: ArrayLike<number>, out?: Float32Array,
+): Float32Array | null {
+  const { clientWidth: width, clientHeight: height } = canvas;
+  if (!(width > 0 && height > 0) || !Number.isFinite(width + height) || (out && out.length < 3)) return null;
+  const r = rayFromCss(planeRay, x, y, width, height, camera.invViewProj);
+  if (!planeAt(r, plane, 0)) return null;
+  const t = res[0];
+  const px = Math.fround(r[0] + t * r[3]), py = Math.fround(r[1] + t * r[4]), pz = Math.fround(r[2] + t * r[5]);
+  if (!Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(pz)) return null;
+  out ??= new Float32Array(3);
+  out[0] = px; out[1] = py; out[2] = pz;
+  return out;
+}
+
 /** Ray through pointer slot `slot`. Returns false (out untouched) when the slot is empty. */
 export function rayFromPointer(out: Float32Array, input: Input, slot: number, invViewProj: ArrayLike<number>): boolean {
   const p = input.pointers;

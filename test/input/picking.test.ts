@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import * as ray from '../../src/core/math/ray.ts';
-import { createGestures, addBox, addObb, addPlane, addSphere, createDrag, createHit, createHover, createPickList, pick, raycastBoxes, raycastObbs, raycastPlanes, raycastSpheres, rayFromCss, rayFromPointer, resetHit } from '../../src/input/index.ts';
+import { createGestures, addBox, addObb, addPlane, addSphere, createDrag, createHit, createHover, createPickList, pick, raycastBoxes, raycastObbs, raycastPlanes, raycastSpheres, rayFromCss, rayFromPointer, resetHit, screenToPlane } from '../../src/input/index.ts';
 import { Key, PICK_SHAPE_BOX, PICK_SHAPE_OBB, PICK_SHAPE_PLANE, PICK_SHAPE_SPHERE } from '../../src/input/raw.ts';
 import { rig } from './fake-dom.ts';
 
@@ -17,6 +17,23 @@ function camera() {
   updateCamera(cam, 1);
   return cam;
 }
+
+test('screenToPlane projects a click and reuses an optional result only on a hit', () => {
+  const cam = camera(), canvas = { clientWidth: 200, clientHeight: 200 };
+  const wall = [0, 0, 1, 0];
+  const point = screenToPlane(cam, canvas, 150, 50, wall)!;
+  near(point[0], 2.5); near(point[1], 2.5); near(point[2], 0);
+  const out = new Float32Array([1, 2, 3]);
+  for (const plane of [[0, 1, 0, 0], [0, 0, 1, -5], [0, 0, 0, 1], [], [0, 0, 1, Infinity]]) {
+    assert.equal(screenToPlane(cam, canvas, 100, 100, plane, out), null);
+  }
+  assert.equal(screenToPlane(cam, { ...canvas, clientHeight: 0 }, 100, 50, wall, out), null);
+  assert.equal(screenToPlane(cam, canvas, NaN, 50, wall, out), null);
+  assert.deepEqual([...out], [1, 2, 3]);
+  assert.equal(screenToPlane(cam, canvas, 100, 150, [0, 1, 0, 1], out), out);
+  near(out[0], 0); near(out[1], -1); near(out[2], 3);
+  near(point[0], 2.5);
+});
 
 test('ray through NDC: origin on the near plane, direction matches the projection', () => {
   const cam = camera();

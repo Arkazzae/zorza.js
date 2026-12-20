@@ -40,6 +40,6 @@ export {
 export { createGestures, type GestureOptions, type Gestures } from './gestures.ts';
 export {
   addBox, addObb, addPlane, addSphere, createDrag, createHit, createHover, createPickList, pick, raycastBoxes, raycastObbs,
-  raycastPlanes, raycastSpheres, rayFromCamera, rayFromCss, rayFromNdc, rayFromPointer, resetHit, setBox, setObb, setSphere,
+  raycastPlanes, raycastSpheres, rayFromCamera, rayFromCss, rayFromNdc, rayFromPointer, resetHit, screenToPlane, setBox, setObb, setSphere,
   type Drag, type DragState, type PickShapeName, type DragOptions, type Hit, type Hover, type PickList,
 } from './picking.ts';

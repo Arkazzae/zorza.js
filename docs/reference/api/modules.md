@@ -461,6 +461,7 @@ The rule for gamepads: `Pad` and a name that `input.pads` takes. A binding of th
 
 | Export | What it does |
 | --- | --- |
+| `screenToPlane(camera, canvas, x, y, plane, out?)` | Returns a world point under a CSS pixel or `null` for an empty viewport, parallel ray or hit behind the near plane. |
 | `rayFromCss` | `(out, cssX, cssY, cssW, cssH, invViewProj)`: writes the ray through a point on the canvas, in CSS pixels |
 | `rayFromNdc` | The same from normalised device coordinates, -1 to 1 |
 | `rayFromPointer` | The ray through a pointer of the input; returns `false` when the pointer is not there |

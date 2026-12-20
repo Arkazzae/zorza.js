@@ -84,7 +84,7 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `clearRecorder`, `createActionMap`, `createDrag`, `createGestures`, `createHit`, `createHover`, `createInput`, `createLook`
 - `createPickList`, `createRecorder`, `createTouchControls`, `createTouchOverlay`, `defaultPadSettings`, `isUiTarget`, `partNames`, `pick`
 - `radialDeadZone`, `rayFromCamera`, `rayFromCss`, `rayFromNdc`, `rayFromPointer`, `raycastBoxes`, `raycastObbs`, `raycastPlanes`
-- `raycastSpheres`, `readSafeArea`, `recordingBytes`, `resetHit`, `setBox`, `setObb`, `setSphere`
+- `raycastSpheres`, `readSafeArea`, `recordingBytes`, `resetHit`, `screenToPlane`, `setBox`, `setObb`, `setSphere`
 
 ## `zorzajs/input/raw`
 

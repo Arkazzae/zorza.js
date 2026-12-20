@@ -2,6 +2,25 @@
 
 Zorza.js provides allocation-free CPU ray picking against 3D meshes, screen-space picking for 3D points and lines, and helpers for mapping pointer coordinates across split-screen or multi-view layouts.
 
+## Pick a point on a plane
+
+For a single click, use the camera from the last rendered frame and canvas-local CSS coordinates.
+The four plane values mean `nx * x + ny * y + nz * z + d = 0`. Use `[0, 1, 0, 0]` for the ground or
+`[0, 0, 1, 0]` for a wall at Z = 0.
+
+```ts
+import { screenToPlane } from 'zorzajs/input';
+
+const ground = [0, 1, 0, 0];
+canvas.addEventListener('pointerdown', event => {
+  const point = screenToPlane(camera, canvas, event.offsetX, event.offsetY, ground);
+  if (point) console.log(point[0], point[2]);
+});
+```
+
+For dragging, pass a reusable `Float32Array(3)` as the last argument. A miss returns `null` and leaves the array untouched.
+The canvas supplies `clientWidth` and `clientHeight`. You can pass those two CSS dimensions in a plain object in a worker.
+
 ## Triangle picking on 3D meshes
 
 Opt meshes into triangle picking with `pick: true` on each mesh, then reuse a single ray buffer and `MeshHit` record (`createMeshHit`) on pointer events.
