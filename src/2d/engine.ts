@@ -122,8 +122,8 @@ export interface Engine2D {
   clampCamera(camera: Camera2D, bounds: CameraBounds2D): void;
   /** Sets an absolute zoom (CSS pixels per world unit), holding the world point at a CSS pixel. */
   zoomCameraAt(camera: Camera2D, x: number, y: number, zoom: number): void;
-  screenToWorld(camera: Camera2D, x: number, y: number, out: Point2D): Point2D;
-  worldToScreen(camera: Camera2D, x: number, y: number, out: Point2D): Point2D;
+  screenToWorld(camera: Camera2D, x: number, y: number, out?: Point2D): Point2D;
+  worldToScreen(camera: Camera2D, x: number, y: number, out?: Point2D): Point2D;
   /** Run an update before each draw. Both the step and elapsed time are in seconds. */
   start(scene: Scene2D, camera: Camera2D, update?: (dt: number, time: number) => void): void;
   /** Stop the current animation loop. */
@@ -169,8 +169,10 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
  */
 export interface EngineView2D {
   readonly frame: number;
-  readonly width: number;
-  readonly height: number;
+  readonly limit: number;
+  width: number;
+  height: number;
+  resized?: (() => void) & { listeners: Set<() => void> };
   readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   /** Fails unless the engine is open. */
   check(): void;
@@ -189,7 +191,10 @@ function engineOn<R extends TextureRecord, B>(
   const projection = new Float32Array(4);
   const last = { frame: 0, drawCalls: 0, passCount: 0, visibleItems: 0, droppedShapes: 0, textureUploadBytes: 0, instanceUploadBytes: 0, cpuMs: 0 };
   let textureUploadBytes = 0, destroyed = false;
-  let cssWidth = canvas.width, cssHeight = canvas.height;
+  const view: EngineView2D = {
+    canvas, limit, check: checkOpen, get frame() { return last.frame; },
+    width: canvas.width, height: canvas.height,
+  };
   function checkOpen(): void {
     if (destroyed) fail('2D engine was destroyed');
     if (renderer.lost) fail(`2D engine lost its ${renderer.lostWhat}`);
@@ -199,7 +204,7 @@ function engineOn<R extends TextureRecord, B>(
   const place = new Float64Array(3);
 
   function offsets(camera: Camera2D): Float64Array {
-    return screenOffset(camera, cssWidth, cssHeight, canvas.width, canvas.height);
+    return screenOffset(camera, view.width, view.height, canvas.width, canvas.height);
   }
 
   /** Keeps the view inside bounds at the camera's zoom (fitCamera, camera-fit.ts, picks the zoom and centres). */
@@ -210,7 +215,7 @@ function engineOn<R extends TextureRecord, B>(
     const bx = bounds.x, by = bounds.y, right = bx + bounds.width, bottom = by + bounds.height;
     const origin = offsets(camera), v = place;
     for (let axis = 0; axis < 2; axis++) {
-      const css = axis ? cssHeight : cssWidth, pixels = axis ? pixelsY : pixelsX;
+      const css = axis ? view.height : view.width, pixels = axis ? pixelsY : pixelsX;
       const near = -(axis ? by : bx) * zoom, far = css - (axis ? bottom : right) * zoom;
       if (near <= far) {
         v[axis] = (near + far) * 0.5;
@@ -231,11 +236,12 @@ function engineOn<R extends TextureRecord, B>(
       }
     }
     v[2] = zoom;
-    placeCameraOrigin(camera, v, cssWidth, cssHeight, pixelsX, pixelsY);
+    placeCameraOrigin(camera, v, view.width, view.height, pixelsX, pixelsY);
   }
 
-  function mapPoint(camera: Camera2D, x: number, y: number, out: Point2D, inverse: boolean): Point2D {
+  function mapPoint(camera: Camera2D, x: number, y: number, out: Point2D | undefined, inverse: boolean): Point2D {
     checkOpen();
+    out ??= { x: 0, y: 0 };
     const zoom = camera.zoom, origin = offsets(camera), ox = origin[0], oy = origin[1];
     out.x = inverse ? (x - ox) / zoom : x * zoom + ox;
     out.y = inverse ? (y - oy) / zoom : y * zoom + oy;
@@ -294,7 +300,7 @@ function engineOn<R extends TextureRecord, B>(
   expose(last, Object.keys(last) as (keyof typeof last)[], false);
 
   function sizeCanvas(width: number, height: number, w: number, h: number): void {
-    cssWidth = width; cssHeight = height;
+    view.width = width; view.height = height;
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
   }
@@ -428,6 +434,7 @@ function engineOn<R extends TextureRecord, B>(
       }
       stopFollowing?.();
       sizeCanvas(width, height, w, h);
+      view.resized?.();
     },
     clampCamera,
     zoomCameraAt(camera, x, y, zoom) {
@@ -439,7 +446,7 @@ function engineOn<R extends TextureRecord, B>(
       v[0] = x - (x - origin[0]) * scale;
       v[1] = y - (y - origin[1]) * scale;
       v[2] = zoom;
-      placeCameraOrigin(camera, v, cssWidth, cssHeight, pixelsX, pixelsY);
+      placeCameraOrigin(camera, v, view.width, view.height, pixelsX, pixelsY);
     },
     screenToWorld(camera, x, y, out) { return mapPoint(camera, x, y, out, true); },
     worldToScreen(camera, x, y, out) { return mapPoint(camera, x, y, out, false); },
@@ -477,7 +484,7 @@ function engineOn<R extends TextureRecord, B>(
       const pixelsX = destination?.width ?? canvas.width, pixelsY = destination?.height ?? canvas.height;
       if (pixelsX === 0 || pixelsY === 0) return;
       const started = performance.now();
-      const width = destination?.width ?? cssWidth, height = destination?.height ?? cssHeight, zoom = camera.zoom;
+      const width = destination?.width ?? view.width, height = destination?.height ?? view.height, zoom = camera.zoom;
       const origin = screenOffset(camera, width, height, pixelsX, pixelsY);
       const x = origin[0], y = origin[1];
       drawScene.view[4] = zoom;
@@ -501,6 +508,7 @@ function engineOn<R extends TextureRecord, B>(
       if (destroyed) return;
       engine.stop();
       destroyed = true;
+      view.resized = undefined;
       for (const scene of scenes) scene.destroy();
       textures.clear();
       clearTargets?.();
@@ -512,10 +520,6 @@ function engineOn<R extends TextureRecord, B>(
   // engine.fitCamera left the engine in 0.8.0: plain JavaScript that still calls it learns the new form.
   (engine as { fitCamera?: unknown }).fitCamera = () => fail('2D engine: fitCamera is now an import: fitCamera(engine, camera, bounds, options) from zorzajs/2d');
   // } development only
-  const view: EngineView2D = {
-    canvas, check: checkOpen, get frame() { return last.frame; },
-    get width() { return cssWidth; }, get height() { return cssHeight; },
-  };
   const link: EngineLink2D = {
     engine, limit, canvas, viewport: view, base: renderer.base,
     gone: () => destroyed || renderer.lost,
@@ -555,6 +559,7 @@ function engineOn<R extends TextureRecord, B>(
       sizeCanvas(box.inlineSize, box.blockSize, Math.min(canvasLimit, Math.round(pixels.inlineSize * ratio)),
         Math.min(canvasLimit, Math.round(pixels.blockSize * ratio)));
       followWidth(width); followHeight(height);
+      view.resized?.();
     });
     try {
       observer.observe(canvas, { box: 'device-pixel-content-box' });
