@@ -154,3 +154,19 @@ On a Radeon under Linux this case scores a mean of 6.1660 against Babylon.js on 
 - **Multisampled edges.** Of what is left, 96% lies on the steepest tenth of the pixels and has no sign. Without multisampling the backends agree to a mean of 0.02. WebGL 2 resolves through `blitFramebuffer`. Whether the sample positions or the resolve differ has not been measured.
 
 The edges alone add about 0.3 to the mean and put WebGL 2 over the limit by 0.0016. The [0.7.0 preflight](../results/070-quality-preflight.md) had the same case at 6.17.
+
+## Instancing expansion
+
+Run `node bench/quality/instancing-expansion.ts` after fetching the models. The command keeps the original `SimpleInstancing` sample and measures four additional grids that reuse its geometry with translation only. Each row gives the source bytes, packed file size, raw geometry sizes, section padding and hashes. The default run collects no timings.
+
+The table uses Node 26.13.0 and the sample with SHA-256 `1c9425627481346a8c226118f7000db7cd7f80198e9f54331f8b664d16726f3f`. The source vertex and index streams occupy 576 and 144 bytes in every row. Each packed grid stores the transforms in baked vertex positions and has zero separate transform bytes.
+
+| Copies | Source transforms | GLB bytes | Transform bytes in GLB | Pack bytes | Packed vertex bytes | Packed index bytes |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 125 | Original translation, rotation and scale | 7,356 | 5,000 | 31,785 | 72,000 | 9,000 |
+| 1 | Translation | 1,864 | 12 | 1,712 | 576 | 72 |
+| 8 | Translation | 1,952 | 96 | 2,892 | 4,608 | 576 |
+| 125 | Translation | 3,360 | 1,500 | 22,505 | 72,000 | 9,000 |
+| 1,000 | Translation | 13,868 | 12,000 | 174,059 | 576,000 | 72,000 |
+
+Each additional copy costs 648 raw geometry bytes on this fixture. A translation in the source costs 12 bytes. Measure packing and frame time separately before choosing how to draw these instances. These counts do not measure upload traffic or GPU memory.
