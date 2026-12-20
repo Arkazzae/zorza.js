@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { addAuthoredModel } from '../../src/asset/authored-visibility.ts';
+import { openPack, type PackContent } from '../../src/asset/pack-reader.ts';
+import { createEngine, type Engine } from '../../src/engine.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { createMeshHit } from '../../src/scene/mesh-picking.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { authoredFixture } from '../pack/authored-fixture.ts';
+import { installFakeWebGpu } from '../render/fakes.ts';
+
+async function createScene(engine: Engine, { meshes, materials, textures }: PackContent, maxLights = 2) {
+  for (const mesh of meshes) mesh.pick = true;
+  return engine.createScene({ meshes, materials, textures }, { maxLights });
+}
+
+for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(`${backend}: authored visibility controls the first draw, picking and subsequent draws`, async () => {
+    const bytes = authoredFixture().glb();
+    const result = buildPack([
+      { file: 'store.glb', bytes, scene: 0, authored: true },
+      { file: 'door.glb', bytes, authored: true },
+    ]);
+    const pack = await openPack(result.bytes);
+    const content = await pack.content(['door']);
+    const nodes = content.models.get('door')!.authored!.nodes;
+    // The second model owns meshes 1 and 2 globally. Loading just that model must remap both node references.
+    assert.deepEqual(nodes.flatMap(n => n.meshes ?? []), [0, 1]);
+    assert.deepEqual(pack.toc.models[1].authored!.nodes.flatMap(n => n.meshes ?? []), [1, 2]);
+    const gpu = backend === 'webgpu' ? installFakeWebGpu({ width: 128, height: 96 }) : undefined;
+    const canvas = gpu?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 128, 96).canvas;
+    const engine = await createEngine(canvas, { backend });
+    try {
+      const scene = await createScene(engine, content);
+      const camera = engine.createCamera({ position: [5, 0.5, 8], target: [5, 0.5, 0] });
+      const model = addAuthoredModel(scene, content, 'door');
+      const [left] = model.instances(0), [right] = model.instances(1);
+      const hit = createMeshHit();
+      const pick = (x: number) => scene.pick([x + 0.25, 0.25, 3, 0, 0, -1], hit) ? hit.object : null;
+      assert.equal(model.instances(2).length, 0);
+      assert.equal(model.isVisible(1), false);
+      assert.equal(right.visible, false);
+      assert.equal(pick(6), null);
+      engine.frame(scene, camera, 0);
+      assert.equal(engine.stats.dynamicVisible, 1);
+      assert.equal(pick(3), left, 'baked parent translation applied once');
+      assert.equal(pick(6), null);
+      model.setVisible(2, true);
+      engine.frame(scene, camera, 16);
+      assert.equal(engine.stats.dynamicVisible, 2);
+      assert.equal(pick(6), right);
+      assert.equal(pick(3), left);
+      model.setVisible(3, false);
+      model.setVisible(1, false);
+      model.setVisible(2, false);
+      model.setVisible(2, true);
+      assert.equal(model.isVisible(2), false);
+      assert.equal(pick(3), null);
+      model.setVisible(3, true);
+      engine.frame(scene, camera, 32);
+      assert.equal(engine.stats.dynamicVisible, 1);
+      assert.equal(pick(3), left);
+      assert.equal(pick(6), null, 'local change under a hidden ancestor survived');
+      model.setVisible(1, true);
+      assert.equal(pick(6), right);
+      const second = addAuthoredModel(scene, content, 'door');
+      assert.equal(second.isVisible(1), false, 'a placement never mutates the source flags');
+      assert.throws(() => second.isVisible(6), /source node 6/);
+      assert.throws(() => second.setVisible(1, 1 as never), /boolean/);
+      second.remove();
+      const light = model.light(5)!;
+      model.remove();
+      model.remove();
+      assert.ok(!left.alive && !right.alive && !light.alive);
+      assert.equal(pick(6), null);
+      engine.frame(scene, camera, 48);
+      assert.equal(engine.stats.dynamicInstances, 0);
+    } finally {
+      engine.destroy();
+      gpu?.restore();
+    }
+  });
+}
+
+test('a hidden parent controls both a mesh and a light, and a failed placement rolls back', async () => {
+  const g = authoredFixture();
+  g.json.nodes[2].children.push(5);
+  g.json.scenes[1].nodes = [3, 4, 8];
+  delete g.json.extensions.KHR_lights_punctual.lights[0].range;
+  const bytes = g.glb();
+  const pack = await openPack(buildPack([
+    { file: 'door.glb', bytes, authored: true },
+    { file: 'old.glb', bytes },
+  ]).bytes);
+  const content = await pack.content();
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2' });
+  try {
+    const scene = await createScene(engine, content, 1);
+    assert.throws(() => addAuthoredModel(scene, content, 'old'), /authored: true/);
+    assert.throws(() => addAuthoredModel(scene, content, 'missing'), /missing/);
+    const model = addAuthoredModel(scene, content, 'door', { defaultRange: 25 });
+    const light = model.light(5)!;
+    assert.equal(light.range, 25);
+    assert.equal(light.position.x, 3, 'light inherits its world transform');
+    assert.equal(light.visible, false);
+    model.setVisible(2, true);
+    assert.equal(light.visible, true);
+    assert.equal(model.instances(1)[0].visible, true);
+    assert.throws(() => addAuthoredModel(scene, content, 'door'), /light slots/);
+    engine.frame(scene, engine.createCamera(), 0);
+    assert.equal(engine.stats.dynamicInstances, 2);
+    assert.equal(light.alive, true);
+    model.remove();
+    assert.equal(light.alive, false);
+    addAuthoredModel(scene, content, 'door').remove();
+  } finally { engine.destroy(); }
+});
+
+test('without the visibility extension each source mesh starts visible', async () => {
+  const g = authoredFixture();
+  delete g.json.nodes[2].extensions;
+  g.json.extensionsUsed = ['KHR_lights_punctual'];
+  const pack = await openPack(buildPack([{ file: 'door.glb', bytes: g.glb(), authored: true }]).bytes);
+  const content = await pack.content();
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2' });
+  try {
+    const scene = await createScene(engine, content);
+    const model = addAuthoredModel(scene, content, 'door');
+    assert.ok(model.instances(0)[0].visible && model.instances(1)[0].visible);
+    model.setVisible(2, false);
+    assert.ok(!model.instances(1)[0].visible && model.instances(0)[0].visible);
+  } finally { engine.destroy(); }
+});
