@@ -142,6 +142,17 @@ The [mesh runner](../../tools/bench/pixi-tiling.ts) moved a textured ribbon with
 
 PixiJS was faster in each WebGPU pair. The median difference fell inside the margin. The grid now sends positions and UVs together when both change. Updating just one range still writes only that range.
 
+### Displacement on 40dda1c7
+
+The [filter controls](../../bench/render2d/pixi-filters/README.md#gpu-controls) measured `--filter offset` with 45 launches per backend. Both controls validated the 5% margin. Replaying all 90 reports reproduced both decisions. The replay verifies the runner hash, so use the original runner at `tools/bench/pixi-filters.ts` on this revision for these reports.
+
+| Backend | Zorza (µs) | PixiJS (µs) | PixiJS / Zorza | Faster Zorza pairs | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| WebGL 2 elapsed | 22.00 | 17.58 | 0.799 | 0/9 | Loss |
+| WebGPU pass busy | 20.66 | 19.92 | 0.964 | 0/9 | Tie |
+
+PixiJS was faster in every pair. Only WebGL 2 crossed the margin. Both backends still draw the final image separately to preserve partially transparent colors.
+
 ### Single-launch comparisons
 
 The [filter runner](../../bench/render2d/pixi-filters/README.md) measured individual effects and their sequence on `332555dc`. The [tiling runner](../../bench/render2d/tiling/README.md) measured grids, projected quads and backgrounds on `62c1e6dc`. Each cell below is the median of 48 GPU samples in microseconds. These runs give no paired verdict.
@@ -159,6 +170,12 @@ The [filter runner](../../bench/render2d/pixi-filters/README.md) measured indivi
 The WebGPU filter chain reuses the two surfaces of the layer. The 512 × 256 test saved 524,288 bytes. Combining the last filter with presentation changed partially transparent pixels, so the renderer keeps the intermediate rounding step.
 
 Reusing unchanged vector geometry on WebGL 2 took 9.56 and 9.44 µs in an earlier diagnostic. The atlas regression covers non-power-of-two regions near the far edge of a 65,536-unit panel.
+
+## Stationary portal history
+
+The [portal probe](../../examples/flight-trail-check/main.ts) compared `06fd72e1` with `15aba8f4`. After a shutter left the panel, the sum of absolute RGB errors over eight frames fell by 71.6% on WebGPU and 64.2% on WebGL 2. Turning off a light reduced the same error by 4.1% and 5.9% respectively. The reference uses the same sampling phase without the shutter or light.
+
+The [moving panel check](../../examples/flight-trail-check/panel.ts) compares a fixed panel and an instance with their source. The correction starts after two jitter cycles at native resolution. Fine stripes still show some residual history. These are image checks. The cost of the new history samples has not been measured.
 
 ## Per-frame allocations
 
