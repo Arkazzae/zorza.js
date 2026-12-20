@@ -1206,16 +1206,17 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     targets.canvasWidth = 0;
   }
   // Temporal antialiasing turned on (never on the direct way): its code loads once (loadTaa), and the frames after draw
-  // it. Camera views keep no history yet: their frames neither load nor draw it.
+  // it. Prepared views load their own temporal pass when requested.
   if (r.post.settings.taa && view === undefined) void loadTaa(r, targets.colorFormat);
   if (direct) resizeDirectPass(device, r.mem, r.direct, w, h, targets);
   else if (targets !== r.targets || w !== targets.canvasWidth || h !== targets.canvasHeight) {
     resizeTargets(device, r.mem, targets, w, h);
     resizeForwardPass(r.fpass, targets);
     r.targets = targets;
-    stats.colorFormat = targets.colorFormat;
     r.post.outputDirty = true;
   }
+  // Returning from another view can change format without resizing either set of targets.
+  stats.colorFormat = targets.colorFormat;
   const displayColor = scene.fog?.space === 'srgb';
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform: the HDR way's.
   if (!direct) preparePost(device, r.mem, r.post, targets, r.timer, camera, t, stats, displayColor, screenDepth);
