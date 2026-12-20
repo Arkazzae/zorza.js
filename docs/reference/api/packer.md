@@ -60,7 +60,7 @@ The types nested in these (a model's stats, a pre-encoded texture variant, a den
 | `GltfOptions` | Default | Meaning |
 | --- | --- | --- |
 | `resolve` | none | Supply the bytes for a relative URI, directly or as a promise. Decide which paths your application allows. |
-| `maxBytes` | 256 MiB | Combined budget for decoded resources and resolver results, up to 2 GiB. |
+| `maxBytes` | `268435456` | Combined budget (256 MiB by default) for decoded resources and resolver results, up to 2 GiB. |
 | `signal` | none | Cancel pending work. The resolver also receives this signal. |
 
 ## `loadGlb`
@@ -81,7 +81,7 @@ const content = await hero.pack.content();
 <!-- members: zorzajs/pack LoadGlbOptions -->
 | `LoadGlbOptions` | Default | Meaning |
 | --- | --- | --- |
-| `scene` | file default | Select one scene by its zero-based index. |
+| `scene` | none | Select a zero-based scene index or use the file default. |
 | `authored` | `false` | Keep [authored scenes](pack-reader.md#authored-scenes) for live placement. |
 | `extras` | `[]` | Keep these scalar keys on the scene and nodes when `authored` is enabled. |
 | `worker` | `undefined` (its own worker) | Where the file packs: a pool from `createPackWorkers`, or `false` for the calling thread. |

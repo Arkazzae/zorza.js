@@ -8,7 +8,7 @@ import { MESHOPT_EXTENSIONS } from './meshopt.ts';
 export interface GltfOptions {
   /** Return bytes for one relative URI, exactly as written. Throw or reject for missing files. */
   readonly resolve?: (uri: string, signal?: AbortSignal) => Uint8Array | Promise<Uint8Array>;
-  /** Combined size of decoded data URIs and resolver results, in bytes. Defaults to 256 MiB, at most 2 GiB. */
+  /** Combined size of decoded data URIs and resolver results, in bytes. At most 2 GiB. @default 268435456 */
   readonly maxBytes?: number;
   /** Stop waiting for the current resource and skip later ones. Passed to the resolver. */
   readonly signal?: AbortSignal;

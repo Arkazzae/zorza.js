@@ -12,6 +12,7 @@ Store the [Instance](../reference/api/scene.md#instance) returned by `scene.add`
 
 | 0.7.2 | 0.8.0 |
 | --- | --- |
+| `PackContent.models` | Existing mesh and material lookups still work. From 0.8.2, an entry may also carry [authored scene data](../reference/api/pack-reader.md#authored-scenes). |
 | `buildMesh`, `geometry.buildMesh` | A numeric material index still returns `MeshDesc`. A material name now returns `NamedMesh`. |
 | `Scene.spawn(mesh, options)`, `SpawnOptions` | `const crate = scene.add(mesh, options)`, `AddOptions`. Rename `euler` to `rotation` and `fields` to `params`. |
 | `Scene.despawn(h)` | `crate.remove()` |
@@ -685,6 +686,7 @@ When passing `pack.content()` to `createScene`, select `meshes`, `textures` and 
 
 | 0.7.2 | 0.8.0 |
 | --- | --- |
+| `PackContent.models` | Existing mesh and material lookups still work. From 0.8.2, an entry may also carry [authored scene data](../reference/api/pack-reader.md#authored-scenes). |
 | `ClipTarget.slot` | A base colour track read from a pack now has `slot === 'color'`. Change comparisons against `'baseColor'` in your clip code. |
 
 ## `zorzajs/anim`
