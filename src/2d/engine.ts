@@ -184,7 +184,7 @@ export function engineView(engine: Engine2D): EngineView2D | undefined {
 
 function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
-  { targets, bloom, hooks, textModule, prepareScene, checkAlpha, timerStats }: Partial<Optional2D> = {},
+  { installTargets, bloomSetter, hooks, attachText, prepareScene, checkAlpha, timerStats }: Partial<Optional2D> = {},
 ): Engine2D {
   const mem = renderer.mem, limit = renderer.maxTextureSize, canvasLimit = renderer.maxCanvasSize;
   const scenes = new Set<DrawScene<R, B>>();
@@ -306,7 +306,7 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
   const engine: Engine2D = {
     backend: renderer.backend,
     bloomMode: outputs?.bloomMode ?? 'off',
-    setBloom: bloom?.bloomSetter(outputs, checkOpen) ?? ((_strength: number) => {
+    setBloom: bloomSetter?.(outputs, checkOpen) ?? ((_strength: number) => {
       checkOpen();
       fail('2D bloom was not declared at engine creation');
     }),
@@ -476,10 +476,10 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
         if (scene.destroyed) return;
       }
       if (destination && drawScene.referencesTexture(destination)) fail('2D render: the scene samples its destination');
-      const pixelsX = destination?.width ?? canvas.width, pixelsY = destination?.height ?? canvas.height;
+      const { width: pixelsX, height: pixelsY } = destination ?? canvas;
       if (pixelsX === 0 || pixelsY === 0) return;
       const started = performance.now();
-      const width = destination?.width ?? view.width, height = destination?.height ?? view.height, zoom = camera.zoom;
+      const { width, height } = destination ?? view, zoom = camera.zoom;
       const origin = screenOffset(camera, width, height, pixelsX, pixelsY);
       const x = origin[0], y = origin[1];
       drawScene.view[4] = zoom;
@@ -487,7 +487,7 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
       const pixelWorld = drawScene.shapeStream ? width / (pixelsX * zoom) : undefined;
       last.instanceUploadBytes = upload + renderer.draw(drawScene, projection, upload, last.frame + 1, destination, pixelWorld);
       if (destination) destination.revision = (destination.revision ?? 0) + 1;
-      if (!destination) drawScene.labelHost.labels?.frame(zoom, x, y, width, height);
+      else drawScene.labelHost.labels?.frame(zoom, x, y, width, height);
       last.frame++;
       last.cpuMs = performance.now() - started;
       last.drawCalls = drawScene.quadBatches;
@@ -583,8 +583,8 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
       stopFollowing = undefined;
     };
   }
-  const outputs2D = targets?.installTargets(engine, renderer, textures, checkOpen, checkSize, owned, ownedScene, view, scenes);
+  const outputs2D = installTargets?.(engine, renderer, textures, checkOpen, checkSize, owned, ownedScene, view, scenes);
   // Installs createFont and destroyFont.
-  const textSystem = textModule?.attachText(engine as TextEngine2D, textures, limit, checkOpen);
+  const textSystem = attachText?.(engine as TextEngine2D, textures, limit, checkOpen);
   return engine;
 }

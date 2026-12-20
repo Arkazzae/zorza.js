@@ -49,7 +49,10 @@ void main(){
 `;
 
   const alphaMode: GPUCanvasAlphaMode = transparent ? 'premultiplied' : 'opaque';
-  return { timerStats, checkAlpha: transparent ? checkTransparentScene : undefined, alphaMode, prepareScene, rendererOptions, targets, bloom, hooks, textModule };
+  return {
+    timerStats, checkAlpha: transparent ? checkTransparentScene : undefined, alphaMode, prepareScene, rendererOptions, hooks,
+    installTargets: targets?.installTargets, bloomSetter: bloom?.bloomSetter, attachText: textModule?.attachText,
+  };
 }
 
 export type Optional2D = Awaited<ReturnType<typeof loadOptions>>;
