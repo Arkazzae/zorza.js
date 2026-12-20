@@ -1,3 +1,5 @@
+import { listen, viewports } from './viewport.ts';
+
 type Update = (dt: number, time: number) => void;
 type Renderer<S, C> =
   | { readonly lost: boolean; render: (scene: S, camera: C) => void }
@@ -17,13 +19,18 @@ export function createRenderLoop<S extends { readonly destroyed: boolean }, C>(
 ) {
   let pending: number | undefined;
   let running = false, first = true, previous = -1, time = 0;
+  const view = viewports.get(engine);
+  let unwatch: (() => void) | undefined, applyingSize = false;
 
   function closed(): boolean {
-    return scene.destroyed || ('frame' in engine ? engine.destroyed : engine.lost);
+    return scene.destroyed || ('frame' in engine ? engine.destroyed || !!view?.device?.lost : engine.lost);
   }
 
   function invalidate(): void {
-    if (pending === undefined && !closed()) pending = requestAnimationFrame(draw);
+    if (pending !== undefined || applyingSize) return;
+    if (closed()) return stop();
+    pending = requestAnimationFrame(draw);
+    if (view && !unwatch) unwatch = listen(view, invalidate, invalidate);
   }
 
   function start(): void {
@@ -34,11 +41,14 @@ export function createRenderLoop<S extends { readonly destroyed: boolean }, C>(
   function stop(): void {
     running = false;
     previous = -1;
+    unwatch?.();
+    unwatch = undefined;
     if (pending !== undefined) cancelAnimationFrame(pending);
     pending = undefined;
   }
 
   function advance(delta: number): void {
+    applyingSize = false;
     const dt = first ? 0 : Math.min(delta, 0.1);
     time += dt;
     update?.(dt, time);
@@ -52,7 +62,11 @@ export function createRenderLoop<S extends { readonly destroyed: boolean }, C>(
     const delta = valid ? (now - previous) * 0.001 : 0;
     if (running && valid) previous = now;
     try {
-      if ('frame' in engine) engine.frame(scene, camera, now, advance);
+      if ('frame' in engine) {
+        // The size applied before the update is already covered by this draw.
+        applyingSize = true;
+        engine.frame(scene, camera, now, advance);
+      }
       else {
         advance(delta);
         if (!closed()) engine.render(scene, camera);
@@ -60,6 +74,8 @@ export function createRenderLoop<S extends { readonly destroyed: boolean }, C>(
     } catch (error) {
       stop();
       throw error;
+    } finally {
+      applyingSize = false;
     }
     if (closed()) stop();
     else if (running) invalidate();

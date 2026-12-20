@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMesh, createEngine, createRenderLoop } from '../../src/index.ts';
+import { buildMesh, createEngine, createRenderLoop, onResize } from '../../src/index.ts';
 import { createEngine2D, createRenderLoop as createLoop2D } from '../../src/2d/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 
@@ -28,6 +28,102 @@ function frames(t: TestContext) {
 }
 
 function canvas() { return new FakeCanvas(createFakeGl().gl, 64, 48).canvas; }
+
+test('a still follows 3D layout and DPR changes exactly once until stopped', async t => {
+  const raf = frames(t), element = canvas();
+  Object.assign(element, {
+    hasAttribute: () => false, removeAttribute() {}, style: {},
+    getBoundingClientRect: () => ({ width: 64, height: 48 }),
+  });
+  let observe!: ResizeObserverCallback;
+  for (const [name, value] of Object.entries({
+    HTMLCanvasElement: FakeCanvas, getComputedStyle: () => ({}),
+    ResizeObserver: class {
+      constructor(callback: ResizeObserverCallback) { observe = callback; }
+      observe() {}
+      disconnect() {}
+    },
+  })) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, name);
+    t.after(() => saved ? void Object.defineProperty(globalThis, name, saved) : void Reflect.deleteProperty(globalThis, name));
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+  }
+  const engine = await createEngine(element, { backend: 'webgl2', onError() {} });
+  t.after(() => engine.destroy());
+  engine.knobs.maxDpr = 2;
+  const mesh = buildMesh({ name: 'triangle', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] });
+  const scene = await engine.createScene({ meshes: [mesh] });
+  const widths: number[] = [];
+  const loop = createRenderLoop(engine, scene, engine.createCamera(), dt => {
+    assert.equal(dt, 0);
+    widths.push(element.width);
+  });
+  const resize = (width: number, ratio = 1) => {
+    const box = (k: number) => [{ inlineSize: width * k, blockSize: 48 * k }];
+    observe([{
+      target: element, borderBoxSize: box(1), contentRect: { width, height: 48 } as DOMRectReadOnly,
+      contentBoxSize: box(1), devicePixelContentBoxSize: box(ratio),
+    }], {} as ResizeObserver);
+  };
+  resize(80);
+  raf.idle();
+  loop.invalidate();
+  raf.step(0);
+  raf.idle();
+  resize(80);
+  raf.idle();
+  resize(0);
+  raf.idle();
+  resize(100);
+  resize(120);
+  assert.equal(element.width, 80);
+  raf.step(10000);
+  raf.idle();
+  resize(120, 2);
+  raf.step(30000);
+  raf.idle();
+  const off = onResize(engine, loop.invalidate);
+  raf.step(31000);
+  resize(140);
+  raf.step(32000);
+  raf.idle();
+  off();
+  loop.stop();
+  resize(160);
+  raf.idle();
+  loop.invalidate();
+  raf.step(33000);
+  engine.resize(200, 80, 1);
+  raf.step(34000);
+  resize(180);
+  raf.idle();
+  assert.deepEqual(widths, [80, 120, 240, 240, 140, 160, 200]);
+  loop.start();
+  element.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  raf.step(35000);
+  loop.start();
+  raf.idle();
+  assert.equal(widths.length, 7);
+});
+
+test('a failing resize listener does not hide a new size from a still or another listener', async t => {
+  const raf = frames(t), engine = await createEngine2D(canvas(), { backend: 'webgl2' });
+  t.after(() => engine.destroy());
+  const loop = createRenderLoop(engine, engine.createScene(), engine.createCamera());
+  let last = 0;
+  onResize(engine, width => { if (width === 120) throw new Error('layout'); });
+  onResize(engine, width => { last = width; });
+  loop.invalidate();
+  raf.step(0);
+  assert.throws(() => engine.resize(120, 64), /layout/);
+  assert.equal(last, 120);
+  raf.step(5000);
+  engine.resize(120, 64);
+  raf.idle();
+  loop.stop();
+  engine.resize(140, 64);
+  raf.idle();
+});
 
 test('2D coalesces requests, promotes a still to a running frame and excludes pauses', async t => {
   assert.equal(createLoop2D, createRenderLoop);

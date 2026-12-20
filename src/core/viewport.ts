@@ -5,7 +5,8 @@ export interface Viewport {
   height: number;
   readonly canvas: { readonly width: number; readonly height: number };
   check?(): void;
-  resized?: (() => void) & { listeners: Set<() => void> };
+  device?: { readonly lost: boolean };
+  resized?: (() => void) & { listeners: Set<() => void>; wake?: () => void };
 }
 
 export type ResizeListener = (width: number, height: number, pixelWidth: number, pixelHeight: number) => void;
@@ -17,13 +18,23 @@ export function onResize(engine: { resize(width: number, height: number, dpr: nu
   const view = viewports.get(engine);
   if (!view) fail('onResize: the engine was destroyed or is not a Zorza engine');
   view.check?.();
+  return listen(view, callback);
+}
+
+/** An idle loop also needs a signal before a deferred 3D resize is applied. */
+export function listen(view: Viewport, callback: ResizeListener, wake?: () => void): () => void {
   if (!view.resized) {
     const listeners = new Set<() => void>();
     view.resized = Object.assign(() => {
+      let failed = false, first: unknown;
       for (const update of listeners) {
         if (!view.resized) break;
-        update();
+        try { update(); }
+        catch (error) {
+          if (!failed) { failed = true; first = error; }
+        }
       }
+      if (failed) throw first;
     }, { listeners });
   }
   let w = 0, h = 0, pw = 0, ph = 0;
@@ -33,7 +44,11 @@ export function onResize(engine: { resize(width: number, height: number, dpr: nu
     w = width; h = height; pw = canvas.width; ph = canvas.height;
     if (w && h && pw && ph) callback(w, h, pw, ph);
   };
-  const remove = () => { view.resized?.listeners.delete(notify); };
+  const remove = () => {
+    view.resized?.listeners.delete(notify);
+    if (wake && view.resized?.wake === wake) view.resized.wake = undefined;
+  };
+  if (wake) view.resized.wake = wake;
   view.resized.listeners.add(notify);
   try { notify(); } catch (error) {
     remove();

@@ -618,10 +618,13 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   };
   let loopAfter: (() => void) | undefined;
   // Canvas CSS size from the last resize or the followed canvas (labels are in CSS pixels); the backing store until then.
-  const view: Viewport = { get canvas() { return st!.canvas; }, width: canvas.width, height: canvas.height };
+  const view: Viewport = { get canvas() { return st!.canvas; }, width: canvas.width, height: canvas.height, device: opened.gpu ?? opened.gl };
   // A canvas without size attributes follows its CSS size and pixel ratio until resize() (src/core/canvas-size.ts).
   let follow: CanvasSize | null = followsCanvas(canvas)
-    ? new CanvasSize(canvas, { knobs, css(width, height) { view.width = width; view.height = height; view.resized?.(); } })
+    ? new CanvasSize(canvas, {
+        knobs, pending() { view.resized?.wake?.(); },
+        css(width, height) { view.width = width; view.height = height; view.resized?.(); },
+      })
     : null;
 
   /** The byte counters in stats are otherwise written by frames: a scene made or released between them shows at once. */
@@ -967,6 +970,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       for (const scene of [...scenes]) scene.destroy();
       st = null;
       view.resized = undefined;
+      view.device = undefined;
       viewports.delete(engine);
       cameraViews = null;
       submissions?.destroy();

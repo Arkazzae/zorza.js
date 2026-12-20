@@ -17,6 +17,8 @@ export interface CanvasSizeHost {
   readonly knobs: { readonly maxDpr: number };
   /** The canvas's CSS size changed (anchors and the 2D camera work in CSS pixels). */
   css(width: number, height: number): void;
+  /** Request a frame without clearing the canvas in the observer. */
+  pending(): void;
 }
 
 /** Whether the engine follows this canvas: a page canvas without size attributes, in a browser with ResizeObserver. */
@@ -84,10 +86,8 @@ export class CanvasSize {
     const canvas = this.#canvas;
     if (canvas.width !== this.#writtenWidth || canvas.height !== this.#writtenHeight) { this.end(); return; }
     if (!this.#probed) this.#probe();
-    const capped = this.#ratio - maxDpr > 1e-3; // a measured ratio of 2.0000001 is 2
-    const ratio = capped ? maxDpr : this.#ratio;
-    const width = Math.max(1, !capped && this.#deviceWidth > 0 ? this.#deviceWidth : Math.round(this.#cssWidth * ratio));
-    const height = Math.max(1, !capped && this.#deviceHeight > 0 ? this.#deviceHeight : Math.round(this.#cssHeight * ratio));
+    const width = this.#pixels(this.#cssWidth, this.#deviceWidth, maxDpr);
+    const height = this.#pixels(this.#cssHeight, this.#deviceHeight, maxDpr);
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     this.#writtenWidth = width;
@@ -113,10 +113,16 @@ export class CanvasSize {
     if (this.#styleHeight !== null) style.height = this.#styleHeight;
   }
 
+  #pixels(css: number, device: number, maxDpr: number): number {
+    const capped = this.#ratio - maxDpr > 1e-3; // a measured ratio of 2.0000001 is 2
+    return Math.max(1, !capped && device > 0 ? device : Math.round(css * (capped ? maxDpr : this.#ratio)));
+  }
+
   #observed(entry: ResizeObserverEntry | undefined): void {
     const box = entry?.contentBoxSize?.[0];
     if (this.#ended || !box || !(box.inlineSize > 0 && box.blockSize > 0)) return;
     const device = entry!.devicePixelContentBoxSize?.[0];
+    const changed = box.inlineSize !== this.#cssWidth || box.blockSize !== this.#cssHeight;
     this.#cssWidth = box.inlineSize;
     this.#cssHeight = box.blockSize;
     this.#deviceWidth = device ? device.inlineSize : 0;
@@ -124,6 +130,9 @@ export class CanvasSize {
     // Device pixels per CSS pixel as the browser draws this element: devicePixelRatio times any CSS zoom.
     this.#ratio = device ? device.inlineSize / box.inlineSize : ratioNow();
     this.#pending = true;
+    const max = this.#host.knobs.maxDpr;
+    if (changed || this.#writtenWidth !== this.#pixels(this.#cssWidth, this.#deviceWidth, max) ||
+        this.#writtenHeight !== this.#pixels(this.#cssHeight, this.#deviceHeight, max)) this.#host.pending();
   }
 
   /** Reads the content box's CSS size now (a layout), for the first frame; no device pixels until the observer's. */
