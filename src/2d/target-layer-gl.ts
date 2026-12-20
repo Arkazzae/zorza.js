@@ -1,10 +1,23 @@
 import type { Resolve } from './target-layer.ts';
 import type { GlBase2D, GlTextureRecord } from './webgl2.ts';
 
-const vertex = /* glsl */ `#version 300 es
+export const vertex = /* glsl */ `#version 300 es
 void main(){
   vec2 p=vec2(gl_VertexID<<1&2,gl_VertexID&2);
   gl_Position=vec4(p*2.-1.,0,1);
+}`;
+
+// A filtered layer already stores straight RGBA. Its first row maps to the top of the canvas.
+export const presentFragment = /* glsl */ `#version 300 es
+precision highp float;
+uniform highp sampler2D source;
+out vec4 fragColor;
+void main(){
+  ivec2 p=ivec2(gl_FragCoord.xy);
+  p.y=textureSize(source,0).y-1-p.y;
+  vec4 v=texelFetch(source,p,0);
+  vec3 c=v.rgb;
+  fragColor=vec4(mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c)),1)*v.a;
 }`;
 
 // Both attachments are sRGB. Fetch decodes RGB before division, the

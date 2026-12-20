@@ -4,7 +4,7 @@ import { checkShader, compilePipeline } from '../gpu/pipeline-compile.ts';
 
 import type { GpuBase2D, GpuTextureRecord } from './webgpu.ts';
 
-const shader = (canvas: boolean) => /* wgsl */ `
+const shader = (canvas: boolean, straight: boolean) => /* wgsl */ `
 @group(0) @binding(0) var source: texture_2d<f32>;
 @vertex fn vertex(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {
   let p=vec2f(vec2u((i<<1u)&2u,i&2u));
@@ -13,17 +13,17 @@ const shader = (canvas: boolean) => /* wgsl */ `
 @fragment fn fragment(@builtin(position) p:vec4f) -> @location(0) vec4f {
   let c=textureLoad(source,vec2i(p.xy),0);
   if c.a==0. { return vec4f(0.); }
-  let rgb=clamp(c.rgb/c.a,vec3f(0.),vec3f(1.));
+  let rgb=${straight ? 'c.rgb' : 'clamp(c.rgb/c.a,vec3f(0.),vec3f(1.))'};
   return ${canvas ? 'vec4f(select(12.92*rgb,1.055*pow(rgb,vec3f(1./2.4))-.055,rgb>vec3f(.0031308))*c.a,c.a)' : 'vec4f(rgb,c.a)'};
 }`;
 
-export async function prepare(base: GpuBase2D, canvas = false) {
+export async function prepare(base: GpuBase2D, canvas = false, straight = false) {
   const { gpu, mem, quads } = base;
   if (mem.released) throw base.destroyed();
   if (gpu.lost) throw base.lost();
-  const { device } = gpu, label = '2D straight alpha';
+  const { device } = gpu, label = straight ? '2D filtered layer to canvas' : '2D straight alpha';
   const pipeline = await withErrorScope(device, label, async () => {
-    const source = shader(canvas);
+    const source = shader(canvas, straight);
     const module = device.createShaderModule({ label, code: source });
     const layout = device.createPipelineLayout({ bindGroupLayouts: [quads.textureLayout] });
     const [compiled] = await Promise.all([compilePipeline(device, label, {
