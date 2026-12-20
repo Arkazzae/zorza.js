@@ -34,7 +34,7 @@ import type { Stats } from './stats.ts';
 import type { RenderTargets } from './targets.ts';
 import { encodeTaaPass, initTaaPass, prepareTaaResolve, releaseTaaPass, resizeTaaPass, type TaaInputs, type TaaPass } from './taa.ts';
 import {
-  TAA_VELOCITY_PARAMS, TAA_VELOCITY_VIEW, taaBeginFrame, taaEndFrame, taaSource, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, VV_CURRENT,
+  TAA_JITTER_LENGTH, TAA_VELOCITY_PARAMS, TAA_VELOCITY_VIEW, taaBeginFrame, taaEndFrame, taaSource, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, VV_CURRENT,
   VV_HOOK, VV_JITTERED, VV_PREVIOUS, VV_RECT, VV_REGIONS,
 } from './taa-math.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
@@ -399,7 +399,7 @@ function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTex
   if (m === null || scene === null || m.prevGroup === null) return;
   const dyn = scene.dynamic, end = dyn.glassStart;
   // A static placement can still animate its vertices. Its chunk's current transform table is the one to read.
-  const chunks = scene.materials.hasVertexHooks || tf.viewScale === 1 && scene.viewTargets.length ? scene.vis.visibleCount : 0;
+  const chunks = scene.materials.hasVertexHooks || tf.viewScale === 1 && tf.frames >= 2 * TAA_JITTER_LENGTH && scene.viewTargets.length ? scene.vis.visibleCount : 0;
   if (end <= 0 && chunks === 0) return;
   // A vertex hook's time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z),
   // as floats: the shader reads u32(velView.hook.y). counts.w is a u32 word, so it is read as one and stored as its value.
@@ -445,7 +445,7 @@ function drawMovers(
     if (def !== null && isShaderDef(def)) continue;
     if (statics && !def?.vertex && !def?.unjitter) continue;
     let kind = layout | ((variantWord(features, pipeline) & FEATURE_STRETCH) !== 0 ? MOVER_STRETCH : 0) | (morph ? MOVER_MORPH : 0);
-    if (def?.unjitter && tf.viewScale === 1 && kind === 0) kind = statics ? FIXED_PANEL : PANEL;
+    if (def?.unjitter && tf.viewScale === 1 && tf.frames >= 2 * TAA_JITTER_LENGTH && kind === 0) kind = statics ? FIXED_PANEL : PANEL;
     else if (statics && !def?.vertex) continue;
     if (def !== null && def.vertex) {
       const key = def.id * 4 + kind;

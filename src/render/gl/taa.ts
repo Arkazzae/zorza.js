@@ -49,7 +49,7 @@ import type { PostSettings } from '../post-settings.ts';
 import type { Stats } from '../stats.ts';
 import {
   MV_BLOCKS, MV_COUNTS, MV_CURRENT, MV_HOOK, MV_JITTERED, MV_PREVIOUS, MV_RECT, TAA_MOVERS_VIEW, TAA_PARAMS, TAA_VELOCITY_PARAMS,
-  taaBeginFrame, taaEndFrame, taaSource, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
+  TAA_JITTER_LENGTH, taaBeginFrame, taaEndFrame, taaSource, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
 } from '../taa-math.ts';
 
 /** What encode reads of the renderer's scene targets (gl/renderer.ts Targets). */
@@ -540,7 +540,7 @@ function buildGlTaa(
       const moves = hook !== null && hook.vertex, stream = moves ? scene.hookSlot[hook.id] : 0;
       // Without last frame's blocks (no morph tables) a morph draw keeps the camera's motion.
       if (morph && prev.blocks === null) continue;
-      const panel = hook?.unjitter && taa.viewScale === 1 && !l && !(g.features[geo] & FEATURE_STRETCH);
+      const panel = hook?.unjitter && taa.viewScale === 1 && taa.frames >= 2 * TAA_JITTER_LENGTH && !l && !(g.features[geo] & FEATURE_STRETCH);
       if (!moves && !panel) {
         let j = fi;
         while (j < fi + n && statics[u32[order[j] * INSTANCE_FLOATS + I_TRANSFORM]] !== 0) j++;
