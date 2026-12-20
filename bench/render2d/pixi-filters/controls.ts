@@ -7,11 +7,11 @@ import { hostname, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { modes, width, height } from '../../bench/render2d/pixi-filters/fixture.ts';
-import { summarizePassTimestamps } from '../../bench/harness/gpu-timer.ts';
-import { productionPlugin } from '../production.ts';
-import { gpuComparison, gpuControlOrder } from './pixi-controls.ts';
-import { readGpuWindow } from './pixi-window.ts';
+import { modes, width, height } from './fixture.ts';
+import { summarizePassTimestamps } from '../../harness/gpu-timer.ts';
+import { productionPlugin } from '../../../tools/production.ts';
+import { gpuComparison, gpuControlOrder } from '../../../tools/bench/pixi-controls.ts';
+import { readGpuWindow } from '../../../tools/bench/pixi-window.ts';
 
 type Report = Record<string, any>;
 const version = '8.23.0';

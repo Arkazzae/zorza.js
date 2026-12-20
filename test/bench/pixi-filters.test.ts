@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gpuControlOrder } from '../../tools/bench/pixi-controls.ts';
-import { filterMachine, filterPlan, readFilterSeries, readFilterShot, summarizeFilters } from '../../tools/bench/pixi-filters.ts';
+import { filterMachine, filterPlan, readFilterSeries, readFilterShot, summarizeFilters } from '../../bench/render2d/pixi-filters/controls.ts';
 
 function fixture(backend: string, engine: string): Record<string, any> {
   const exact = { rgb: 0, alpha: 0, peak: 0, first: '' };
@@ -122,7 +122,7 @@ test('offline replay binds each raw report and the machine file to the saved ver
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const save = (key: string, value: unknown) => writeFileSync(join(dir, key + '.json'), JSON.stringify(value));
   const series = () => readFilterSeries(dir, 'webgpu', 'offset');
-  const replay = () => execFileSync(process.execPath, ['tools/bench/pixi-filters.ts',
+  const replay = () => execFileSync(process.execPath, ['bench/render2d/pixi-filters/controls.ts',
     '--gpu', 'webgpu', '--filter', 'offset', '--replay', dir], { stdio: 'pipe' });
   const digest = 'a'.repeat(64);
   const machine = { ...filterMachine('webgpu', 'offset'), host: 'fixture', node: process.version,

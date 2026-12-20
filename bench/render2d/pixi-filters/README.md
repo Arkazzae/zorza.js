@@ -67,8 +67,8 @@ Select one backend (`webgl2` or `webgpu`) and one filter (`blur`, `matrix`,
 `offset` for displacement, or `sequence`). Use an exclusive measurement window.
 
 ```sh
-node tools/bench/pixi-filters.ts --gpu webgl2 --filter offset --controls --pixi .shots/pixi823 --out .shots/offset-gl
-node tools/bench/pixi-filters.ts --gpu webgl2 --filter offset --replay .shots/offset-gl
+node bench/render2d/pixi-filters/controls.ts --gpu webgl2 --filter offset --controls --pixi .shots/pixi823 --out .shots/offset-gl
+node bench/render2d/pixi-filters/controls.ts --gpu webgl2 --filter offset --replay .shots/offset-gl
 ```
 
 Each of nine groups launches four independent Zorza runs (A through D) and one
