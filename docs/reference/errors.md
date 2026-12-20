@@ -2556,8 +2556,10 @@ What `buildPack` (`zorzajs/pack`) returns in `PackResult.warnings` and the `zorz
 
 | Code | Message | Source |
 |---|---|---|
-| <a id="ze2psg6"></a>`ZE2PSG6` | {0}: omits cameras&#91;{1}&#93; ({2}) | `src/pack/authored.ts` |
+| <a id="ze98sjn"></a>`ZE98SJN` | {0}: omits cameras&#91;{1}&#93; (no instance in scenes&#91;{2}&#93;) | `src/pack/authored.ts` |
 | <a id="zemoote"></a>`ZEMOOTE` | {0}: omits scenes&#91;{1}&#93; (selected scenes&#91;{2}&#93;) | `src/pack/authored.ts` |
+| <a id="zepewf0"></a>`ZEPEWF0` | {0}: omits cameras&#91;{1}&#93; (no instance in the node hierarchy) | `src/pack/authored.ts` |
+| <a id="zevqj1j"></a>`ZEVQJ1J` | {0}: omits cameras&#91;{1}&#93; (enable authored to preserve cameras) | `src/pack/authored.ts` |
 | <a id="ze67khb"></a>`ZE67KHB` | {0}: no drawable geometry | `src/pack/build-clips.ts` |
 | <a id="zeajubi"></a>`ZEAJUBI` | {0}: has {1} skins; the model lists only the first as its skeleton | `src/pack/build-clips.ts` |
 | <a id="zec6b74"></a>`ZEC6B74` | {0}: animations&#91;{1}&#93; moves a texture transform of material {2}, which no part of the model is drawn with; left out | `src/pack/build-clips.ts` |
@@ -2632,7 +2634,6 @@ Parts of the packer's messages that stand in another message as one of its value
 | <a id="zefrxg7"></a>`ZEFRXG7` | authored local transforms and node records | `src/pack/authored.ts` |
 | <a id="zekmmrw"></a>`ZEKMMRW` | authored extras | `src/pack/authored.ts` |
 | <a id="zesrazp"></a>`ZESRAZP` | authored camera and light records | `src/pack/authored.ts` |
-| <a id="zeuthmj"></a>`ZEUTHMJ` | enable authored to preserve cameras | `src/pack/authored.ts` |
 | <a id="ze4gh96"></a>`ZE4GH96` | level {0}'s uncompressed length | `src/pack/basis-ktx2.ts` |
 | <a id="ze80l27"></a>`ZE80L27` | level {0} | `src/pack/basis-ktx2.ts` |
 | <a id="zefvyj3"></a>`ZEFVYJ3` | its key/value data | `src/pack/basis-ktx2.ts` |
