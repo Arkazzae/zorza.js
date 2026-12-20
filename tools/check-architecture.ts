@@ -151,6 +151,12 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
       why: 'createLabels takes the Scene type, so a game cannot hand it a 2D scene; it reads the scene through structural types',
     },
   ],
+  'src/app.ts': [
+    { to: 'src/engine.ts', why: 'the optional app creates one engine, scene and camera' },
+    { to: 'src/core', why: 'shared app controls and creation checks' },
+    { to: 'src/scene-contract', typeOnly: true, why: 'indexed geometry options' },
+    { to: 'src/scene', typeOnly: true, why: 'typed instance handles' },
+  ],
   'src/engine.ts': [
     { to: 'src/*', why: '§3: engine.ts is the public entry point and runs the modules' },
   ],
