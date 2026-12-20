@@ -184,11 +184,15 @@ void main() {
   // 4: clip toward the pixel's own colour, into mean ± GAMMA · deviation widened to hold it (taa-math.ts step 4). The
   // chroma allowance of taa.wgsl.ts is 0 here: WebGL 2's colour formats round every channel alike, so a grey stays grey.
   vec3 mean = m1 / 9.0;
+  vec3 dev = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
   vec3 cy = toYCoCg(c.rgb);
   vec3 hy = toYCoCg(h.rgb);
   // taa.wgsl.ts: a coherent change inside a stationary panel, four bilinear taps
   // for the previous 3x3 mean. Both taps on each axis are symmetric about at.
-  if (panel && abs(cy.x - hy.x) > 0.02 * (cy.x + hy.x + 0.1)) {
+  vec2 hue = cy.yz * hy.x - hy.yz * cy.x;
+  float slack = 0.02 * cy.x * hy.x;
+  if (panel && abs(cy.x - hy.x) > 0.02 * (cy.x + hy.x + 0.1) &&
+      dot(hue, hue) <= slack * slack && max(dev.y, dev.z) <= 0.02 * mean.x) {
     float before = 0.0;
     bool inside = texelFetch(velocityTex, texel(p), 0).x == PANEL;
     for (int y = -1; y <= 1; y += 2) {
@@ -202,7 +206,6 @@ void main() {
     before *= 0.25;
     if (inside) alpha = max(alpha, 0.8 * smoothstep(0.1, 0.3, abs(before - mean.x) / (before + mean.x + 0.1)));
   }
-  vec3 dev = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
   vec3 boxLo = min(mean - GAMMA * dev, cy) - 1.0e-6;
   vec3 boxHi = max(mean + GAMMA * dev, cy) + 1.0e-6;
   vec3 d = hy - cy;

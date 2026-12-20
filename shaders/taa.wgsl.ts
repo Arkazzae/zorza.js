@@ -161,13 +161,19 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   // 4: clip toward the pixel's own colour, into mean ± GAMMA · deviation widened to hold it, after taking back what the
   // scene colour format's rounding of blue can explain of the history's chroma past the box (taa-math.ts step 4).
   let mean = m1 / 9.0;
+  let dev = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
   let cy = toYCoCg(c.rgb);
   var hy = toYCoCg(h.rgb);
   // The receiving surface stayed still. Its contents can still change. Require a
   // difference at the centre, then compare the two 3x3 means. Four bilinear taps
   // at ±2/3 weight all nine texels equally. The centre, corners and depth range
   // keep silhouettes, including thin foreground geometry, on the ordinary path.
-  if (panel && abs(cy.x - hy.x) > 0.02 * (cy.x + hy.x + 0.1)) {
+  // Only react to a brightness change. A different hue or a chromatic edge
+  // is already handled by the YCoCg clip. Allow for the packed colour's rounding.
+  let hue = cy.yz * hy.x - hy.yz * cy.x;
+  let slack = 0.02 * cy.x * hy.x;
+  if (panel && abs(cy.x - hy.x) > 0.02 * (cy.x + hy.x + 0.1) &&
+      dot(hue, hue) <= slack * slack && max(dev.y, dev.z) <= 0.02 * mean.x) {
     var before = 0.0;
     var inside = textureLoad(velocityTex, p, 0).x == PANEL;
     for (var y = -1; y <= 1; y += 2) {
@@ -181,7 +187,6 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
     before *= 0.25;
     if (inside) { alpha = max(alpha, 0.8 * smoothstep(0.1, 0.3, abs(before - mean.x) / (before + mean.x + 0.1))); }
   }
-  let dev = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
   let rangeLo = min(mean - GAMMA * dev, cy);
   let rangeHi = max(mean + GAMMA * dev, cy);
   let boxLo = rangeLo - 1.0e-6;
