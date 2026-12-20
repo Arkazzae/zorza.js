@@ -55,6 +55,16 @@ test('filter steps process every indexed entry even with a custom iterator', () 
   assert.equal(steps(filters, new Map(), target).length, 2);
 });
 
+test('displacement snapshots both scales and the fixed texel extent', () => {
+  const target = { width: 73, height: 29, users: 0 };
+  const map = { ...target, format: 'rg8' as const };
+  let reads = 0;
+  const filter = { displacement: map, get scale() { reads++; return [2.75, -1.5] as const; } };
+  const [offset] = steps([filter], new Map([[map, map]]), target);
+  assert.equal(reads, 1);
+  assert.deepEqual([...offset.data.slice(0, 4)], [2.75, -1.5, 73, 29]);
+});
+
 test('filter steps snapshot row-major coefficients and run in order', () => {
   const values = Array.from({ length: 20 }, (_, i) => i);
   const target = { width: 8, height: 8, users: 0 };

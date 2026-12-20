@@ -47,9 +47,12 @@ export function steps(filters: readonly GroupFilter2D[], textures: ReadonlyMap<T
       if (!map || map === target || map.renderTarget || map.format !== 'rg8' || map.width !== target.width || map.height !== target.height) {
         fail('2D displacement requires an rg8 image the size of the layer');
       }
-      if (!Array.isArray(f.scale) || f.scale.length !== 2 || !Number.isFinite(f.scale[0]) || !Number.isFinite(f.scale[1]) ||
-          !Number.isFinite(Math.fround(f.scale[0])) || !Number.isFinite(Math.fround(f.scale[1]))) fail('2D displacement requires two finite scales');
-      data.set(f.scale);
+      const scale = f.scale, x = scale?.[0], y = scale?.[1];
+      if (!Array.isArray(scale) || scale.length !== 2 || !Number.isFinite(x) || !Number.isFinite(y) ||
+          !Number.isFinite(Math.fround(x)) || !Number.isFinite(Math.fround(y))) fail('2D displacement requires two finite scales');
+      // The layer size stays fixed. Include the texel extent in the same vector
+      // as the offset, preserving division order for non-power-of-two images.
+      data[0] = x; data[1] = y; data[2] = target.width; data[3] = target.height;
       list.push({ kind: 'offset', map, data, revision: map.revision });
     }
   }
