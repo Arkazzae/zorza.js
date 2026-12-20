@@ -173,7 +173,7 @@ Each additional copy costs 648 raw geometry bytes on this fixture. A translation
 
 ### Frame cost of the expanded meshes
 
-Run the following on an idle GPU host after [fetching the sample models](#instancing-expansion). Use a fresh output directory for each run. The build removes files outside the source tree, so copy the fixtures after building.
+Run the following on an idle GPU host after [fetching the sample models](#running). Use a fresh output directory for each run. The build removes files outside the source tree, so copy the fixtures after building.
 
 ```sh
 node tools/build.ts

@@ -16,6 +16,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Installing](start/installing.md) | npm vs. git installs, subpath exports, TypeScript 5.7.2+, Vite, and Node |
 | [Standalone JavaScript](start/standalone.md) | Download a release ZIP, serve it locally and edit `main.js` |
 | [Project generator](guides/init.md) | Create a game from one of six templates |
+| [0.8.2 release notes](development/release-notes-0.8.2.md) | Create an app with its first scene and camera, and import cameras, lights and visibility from glTF |
 | [0.8.1 release notes](development/release-notes-0.8.1.md) | Cache panels, mask layers, draw paths and check changes to physics replays |
 | [0.8.0 release notes](development/release-notes-0.8.0.md) | [Upgrade from 0.7.2](guides/migrating-to-0.8.0.md), control scene objects, load a GLB in the browser and prepare effects for the first frame |
 | [0.7.2 release notes](development/release-notes-0.7.2.md) | Upgrade from 0.7.1, pack GLB files in the page, read full error messages in development and opt in to water, weather, dynamic GI and per-view temporal rendering |
@@ -108,6 +109,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [0.7.2 implementation and checks](development/status-0.7.2.md) | What each 0.7.2 area offers, its evidence, limits, and release qualification |
 | [0.8.0 implementation and checks](development/status-0.8.0.md) | Source, installed package, GPU checks and visual comparisons with 0.7.2 |
 | [0.8.1 development checks](development/status-0.8.1.md) | PixiJS comparisons, frame allocations, sparse edits and camera counters |
+| [0.8.2 development checks](development/status-0.8.2.md) | First-frame checks, app and engine output, import costs and compatibility |
 | [0.8.0 3D checks](development/cluster-gi-0.8.0.md) | Cluster LOD, streaming, diffuse GI, lighting and interior rendering measurements on both backends |
 | [0.8.0 plan](development/plan-0.8.0.md) | Follow-ups and quality gates planned for 0.8.0 |
 | [3D roadmap from 0.8.2 through 0.9.0](development/plan-0.9.0-3d.md) | Scope and acceptance checks from the Three.js r187, Babylon.js 9.38.0 and PlayCanvas 2.24.3 comparisons |

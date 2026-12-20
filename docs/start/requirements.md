@@ -107,7 +107,7 @@ A game project needs Node.js for the `zorzajs` command, which is tested on Node 
 
 ## Tested environments
 
-Desktop Chrome has been tested on Linux and macOS with WebGPU and WebGL 2. The [0.8.1 checks](../development/status-0.8.1.md) cover Linux. Safari remains untested for 0.8.1.
+Desktop Chrome has been tested on Linux and macOS with WebGPU and WebGL 2. The [0.8.2 checks](../development/status-0.8.2.md) cover Linux on AMD and NVIDIA GPUs. Safari remains untested for 0.8.2.
 
 Firefox on Linux has been tested on software WebGL 2 fixtures, the 2D data and shape fixtures among them. The installed package also falls back to hardware WebGL 2 in an opaque Chrome iframe when no WebGPU adapter is available. [Linux coverage](../../bench/results/070-linux.md) · [Installed package and fallback](../../bench/results/070-m13-installed-2d.md)
 
