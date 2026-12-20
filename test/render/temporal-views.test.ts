@@ -276,6 +276,38 @@ test('WebGL 2 retries a temporal view after an incomplete history allocation', a
   } finally { engine.destroy(); }
 });
 
+test('WebGPU rebuilds the old temporal view size after a failed resize', async () => {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { backend: 'webgpu', tier: 'high' });
+  try {
+    const scene = await engine.createScene({ ...content(), textures: [], materials: [{ unlit: true }] });
+    scene.add(0);
+    const views = await engine.prepareViews(scene, [{ camera: engine.createCamera(), temporalScale: 1 }]);
+    engine.resize(64, 48, 1);
+    engine.frameViews(scene, views, 0);
+    const device = fake.device() as unknown as GPUDevice;
+    const create = device.createTexture.bind(device);
+    const before = fake.live.size;
+    let now = 0;
+    for (const label of ['taa history 1', 'taa previous depth', 'taa velocity']) {
+      device.createTexture = (d) => {
+        if (d.label === label) throw new Error('injected allocation failure');
+        return create(d);
+      };
+      engine.resize(80, 52, 1);
+      assert.throws(() => engine.frameViews(scene, views, now += 16), /injected allocation failure/);
+      device.createTexture = create;
+      engine.resize(64, 48, 1);
+      engine.frameViews(scene, views, now += 16);
+      assert.equal(views.temporal(0)!.historyFrames, 0);
+      engine.frameViews(scene, views, now += 16);
+      assert.equal(views.temporal(0)!.historyFrames, 1);
+      assert.equal(fake.live.size, before);
+    }
+    assert.deepEqual(fake.misuse, []);
+  } finally { engine.destroy(); fake.restore(); }
+});
+
 test('WebGL 2 rejects temporal views before allocating floating-point histories without the extension', async () => {
   const engine = await createEngine(new FakeCanvas(createFakeGl({ extensions: [] }).gl, 64, 48).canvas, { backend: 'webgl2' });
   try {

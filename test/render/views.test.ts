@@ -127,6 +127,32 @@ test('an editable scene keeps its statics\' visibility bits through edits and it
   }
 });
 
+for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(backend + ' a material reusing a released screen slot does not sample the old view target', async () => {
+    const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const canvas = fake?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas;
+    const engine = await createEngine(canvas, { backend, tier: 'high' });
+    try {
+      const scene = await engine.createScene({ ...content([], true), meshes: [quad('q')] }, { editable: true });
+      const camera = engine.createCamera();
+      const views = await engine.prepareViews(scene, [{ camera, destination: 0, mask: 1 }]);
+      const remove = scene.edit();
+      remove.release({ materials: [1] });
+      await remove.commit();
+      const add = scene.edit();
+      const first = add.addMaterials([{ name: 'recycled' }, { name: 'extra' }]);
+      await add.commit();
+      const dynamic = scene.internal.dynamic;
+      const version = dynamic.targetBitsVersion;
+      scene.add(0, { materials: [first], visibility: 1 });
+      engine.frameViews(scene, views, 16);
+      scene.add(0, { materials: [first + 1], visibility: 1 });
+      engine.frameViews(scene, views, 32);
+      assert.equal(dynamic.targetBitsVersion, version, 'neither ordinary material is a new sampler');
+    } finally { engine.destroy(); fake?.restore(); }
+  });
+}
+
 test('one view of the whole canvas draws what frame draws; a frame of views runs the update once', async () => {
   const fake = installFakeWebGpu();
   try {
