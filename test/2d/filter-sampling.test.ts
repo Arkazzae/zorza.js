@@ -46,8 +46,8 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         sprite.tint = 0xffffff; check(1);
         sprite.flipY = true; check(2);
         sprite.flipY = false; check(1);
-        camera.zoom = 2; check(2);
-        camera.zoom = 1; check(1);
+        camera.setView(32, 24, 2); check(2);
+        camera.setView(32, 24, 1); check(1);
         engine.render(other, camera);
         assert.equal(engine.stats.passCount, 2);
         effect.remove();
