@@ -282,13 +282,6 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
     }
   }
 
-  function ownedTarget(target: Texture2D): R {
-    const record = owned(target);
-    // Transparent scene writes require a resolve surface. Masks store straight RGBA directly.
-    if (!(checkAlpha ? record.layer : record.renderTarget)) fail('2D texture: expected a render target');
-    return record;
-  }
-
   function ownedScene(scene: Scene2D): DrawScene<R, B> {
     if (!scenes.has(scene as DrawScene<R, B>)) fail('2D scene is destroyed or belongs to another engine');
     return scene as DrawScene<R, B>;
@@ -475,7 +468,7 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
     },
     render(scene, camera, target) {
       checkOpen();
-      const drawScene = ownedScene(scene), destination = target ? ownedTarget(target) : undefined;
+      const drawScene = ownedScene(scene), destination = target ? outputs2D?.ownedTarget(target) ?? missingTargets() : undefined;
       drawScene.checkCompiled();
       if (!destination) {
         drawScene.camera = camera;
@@ -513,7 +506,7 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
       view.resized = undefined;
       for (const scene of scenes) scene.destroy();
       textures.clear();
-      clearTargets?.();
+      outputs2D?.clear();
       renderer.destroy();
       stopFollowing?.();
     },
@@ -574,7 +567,7 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
       stopFollowing = undefined;
     };
   }
-  const clearTargets = targets?.installTargets(engine, renderer, textures, checkOpen, checkSize, ownedTarget, ownedScene, view, scenes);
+  const outputs2D = targets?.installTargets(engine, renderer, textures, checkOpen, checkSize, owned, ownedScene, view, scenes);
   // Installs createFont and destroyFont.
   const textSystem = textModule?.attachText(engine as TextEngine2D, textures, limit, checkOpen);
   return engine;

@@ -11,10 +11,16 @@ export interface TargetView2D { readonly frame: number; readonly width: number; 
 /** Loaded with the target variants only on engines declaring renderTargets. */
 export function installTargets<R extends TextureRecord, B>(
   engine: Engine2D, renderer: Renderer2D<R, B>, textures: Map<Texture2D, R>, checkOpen: () => void,
-  checkSize: (width: number, height: number, maximum: number) => void, ownedTarget: (target: Texture2D) => R,
+  checkSize: (width: number, height: number, maximum: number) => void, owned: (target: Texture2D) => R,
   ownedScene: (scene: Scene2D) => DrawScene<R, B>,
   view: TargetView2D, scenes: Set<DrawScene<R, B>>,
-): () => void {
+) {
+  function ownedTarget(target: Texture2D): R {
+    const record = owned(target);
+    // Transparent scene writes require a resolve surface. Masks store straight RGBA directly.
+    if (!record.renderTarget || (renderer.base.options.transparent && !record.layer)) fail('2D texture: expected a render target');
+    return record;
+  }
   const projection = new Float32Array(4);
   /** Draws `scene` into `target` (pixelsX × pixelsY) framed as the logical viewport, as render draws the canvas. */
   function drawTo(scene: DrawScene<R, B>, camera: Camera2D, pixelsX: number, pixelsY: number, target: R): void {
@@ -111,5 +117,5 @@ export function installTargets<R extends TextureRecord, B>(
   });
   if (renderer.base.options.transparent) effectTargets.set(engine, { base: renderer.base, textures, create, checkOpen });
   Object.assign(engine, methods);
-  return () => { destroyed = true; idleCapture = undefined; };
+  return { ownedTarget, clear() { destroyed = true; idleCapture = undefined; } };
 }
