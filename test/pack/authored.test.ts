@@ -202,6 +202,8 @@ test('reader checks references and ownership, including cross-model claims', () 
   check(s => s.nodes[1].source = 3, /duplicate node/);
   check(s => s.nodes[1].local[15] = 0, /affine/);
   check(s => s.nodes[1].local[0] = NaN, /finite/);
+  check(s => s.nodes[4].local[12] = 1e100, /float32/);
+  check(s => s.nodes[0].local[0] = s.nodes[1].local[0] = 1e22, /float32/);
   check(s => s.nodes[2].visible = 0, /visible/);
   check(s => s.nodes[2].extras = { nest: {} }, /extras/);
   check(s => s.extras = JSON.parse('{"__proto__":1}'), /extras/);
@@ -211,6 +213,9 @@ test('reader checks references and ownership, including cross-model claims', () 
   check(s => s.cameras[0].perspective.aspectRatio = 0, /aspectRatio/);
   check(s => s.cameras[0].perspective.znear = 0, /znear/);
   check(s => s.lights[0].type = 'spot', /spot/);
+  check(s => s.lights[0].type = 'directional', /range/);
+  check(s => s.lights[0].range = 1e-100, /float32/);
+  check(s => s.lights[0].intensity = 1e100, /float32/);
   check(s => delete s.nodes[5].light, /unreferenced light/);
   check(s => delete s.nodes[1].meshes, /needs an owner/);
   check(s => s.nodes[3].meshes = [0], /repeated/);

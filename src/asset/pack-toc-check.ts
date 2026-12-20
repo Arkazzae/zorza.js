@@ -2,6 +2,7 @@
 // every pack's TOC with parsePackToc, and the packer's writer (src/pack/writer.ts) checks what it wrote with
 // validatePackToc.
 
+import { mul } from '../core/math/mat4.ts';
 import {
   alignUp, MORPH_WORDS, PACK_MAX_SECTION_BYTES, PACK_SECTION_ALIGN, PACK_VERSION, PackError, UINT16_MAX_VERTICES, vertexStrideOf,
 } from './pack-codec.ts';
@@ -103,8 +104,13 @@ export function checkAuthoredLight(value: unknown, p: string): void {
   const type = oneOf(light.type, `${p}.type`, ['directional', 'point', 'spot'] as const);
   vec(light.color, `${p}.color`, 3);
   if ((light.color as number[]).some(c => c < 0 || c > 1)) fail(`${p}.color`, 'components must be in [0, 1]');
-  if (fin(light.intensity, `${p}.intensity`) < 0) fail(`${p}.intensity`, 'must be nonnegative');
-  if (light.range !== undefined && fin(light.range, `${p}.range`) <= 0) fail(`${p}.range`, 'must be positive');
+  const intensity = fin(light.intensity, `${p}.intensity`);
+  if (intensity < 0 || !Number.isFinite(Math.fround(intensity))) fail(`${p}.intensity`, 'must be finite and nonnegative in float32');
+  if (light.range !== undefined) {
+    if (type === 'directional') fail(`${p}.range`, 'directional light has no range');
+    const range = Math.fround(fin(light.range, `${p}.range`));
+    if (!(range > 0 && range < Infinity)) fail(`${p}.range`, 'must be finite and positive in float32');
+  }
   if (type === 'spot') {
     const spot = obj(light.spot, `${p}.spot`);
     const inner = fin(spot.innerConeAngle, `${p}.spot.innerConeAngle`);
@@ -136,28 +142,32 @@ function definitions(value: unknown, p: string, check: (v: unknown, path: string
 }
 
 /** Source ids can be sparse. Checking parents as we go excludes forward references and cycles in linear time. */
-function checkAuthored(model: Record<string, unknown>, i: number, meshes: unknown[]): Set<number> {
+function checkAuthored(model: Record<string, unknown>, i: number, meshes: unknown[]): Map<number, Float32Array> {
   const p = `models[${i}].authored`, scene = obj(model.authored, p);
   int(scene.source, `${p}.source`, -1, Number.MAX_SAFE_INTEGER);
   str(scene.name, `${p}.name`);
   checkExtras(scene.extras, `${p}.extras`);
   const cameras = definitions(scene.cameras, `${p}.cameras`, checkAuthoredCamera);
   const lights = definitions(scene.lights, `${p}.lights`, checkAuthoredLight);
-  const usedCameras = new Set<number>(), usedLights = new Set<number>(), sources = new Set<number>();
+  const usedCameras = new Set<number>(), usedLights = new Set<number>(), worlds = new Map<number, Float32Array>();
   const indices = model.meshes as number[], unassigned = new Set(indices);
   if (unassigned.size !== indices.length) fail(`models[${i}].meshes`, 'duplicate mesh');
   for (const [j, value] of arr(scene.nodes, `${p}.nodes`).entries()) {
     const q = `${p}.nodes[${j}]`, node = obj(value, q);
     const source = int(node.source, `${q}.source`, 0, Number.MAX_SAFE_INTEGER);
-    if (sources.has(source)) fail(`${q}.source`, 'duplicate node');
+    if (worlds.has(source)) fail(`${q}.source`, 'duplicate node');
     const parent = int(node.parent, `${q}.parent`, -1, Number.MAX_SAFE_INTEGER);
-    if (parent !== -1 && !sources.has(parent)) fail(`${q}.parent`, 'must name an earlier node by source index');
-    sources.add(source);
+    if (parent !== -1 && !worlds.has(parent)) fail(`${q}.parent`, 'must name an earlier node by source index');
     str(node.name, `${q}.name`);
     bool(node.visible, `${q}.visible`);
     vec(node.local, `${q}.local`, 16);
     const m = node.local as number[];
     if (m[3] !== 0 || m[7] !== 0 || m[11] !== 0 || m[15] !== 1) fail(`${q}.local`, 'expected an affine matrix');
+    // Camera and light attachments use float32 world matrices. Two finite scales can overflow when composed.
+    const world = new Float32Array(m);
+    if (parent !== -1) mul(world, worlds.get(parent)!, world);
+    if (!world.every(Number.isFinite)) fail(`${q}.local`, 'world transform must be finite in float32');
+    worlds.set(source, world);
     checkExtras(node.extras, `${q}.extras`);
     if (node.camera !== undefined) usedCameras.add(int(node.camera, `${q}.camera`, 0, cameras - 1));
     if (node.light !== undefined) usedLights.add(int(node.light, `${q}.light`, 0, lights - 1));
@@ -171,7 +181,7 @@ function checkAuthored(model: Record<string, unknown>, i: number, meshes: unknow
   if (unassigned.size) fail(`${p}.nodes`, 'every model mesh needs an owner');
   if (usedCameras.size !== cameras) fail(`${p}.cameras`, 'unreferenced camera');
   if (usedLights.size !== lights) fail(`${p}.lights`, 'unreferenced light');
-  return sources;
+  return worlds;
 }
 
 function validateTextureRef(v: unknown, path: string, textureCount: number, channel: boolean): void {
