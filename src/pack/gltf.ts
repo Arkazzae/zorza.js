@@ -74,12 +74,20 @@ function decodeData({ uri, what, body, base64 }: Source, left: number): Uint8Arr
     for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
     return bytes;
   }
-  // Percent escapes represent arbitrary bytes, including values that are invalid UTF-8.
+  return decodePercentBytes(text, left, what);
+}
+
+/** Percent escapes represent arbitrary bytes, including values that are invalid UTF-8. */
+export function decodePercentBytes(text: string, left: number, what: string): Uint8Array {
+  // Every chunk stays live until assembly. Size its backing store by decoded bytes, including for mixed
+  // literal and escaped text. A subarray of the encoded length could retain three times the bytes charged.
   checkSize(Math.ceil(text.length / 3), left, what);
-  const bytes = new Uint8Array(Math.min(left, text.length));
+  let length = 0;
+  for (let i = 0; i < text.length; i += text[i] === '%' ? 3 : 1) length++;
+  checkSize(length, left, what);
+  const bytes = new Uint8Array(length);
   let n = 0;
   for (let i = 0; i < text.length; i++) {
-    if (n === left) checkSize(n + 1, left, what);
     if (text[i] === '%') {
       const pair = text.slice(i + 1, i + 3);
       if (!/^[\da-f]{2}$/i.test(pair)) throw new GlbError(`glbFromGltf: ${what} has a broken data URI escape`);
@@ -90,7 +98,7 @@ function decodeData({ uri, what, body, base64 }: Source, left: number): Uint8Arr
       bytes[n++] = text.charCodeAt(i);
     }
   }
-  return bytes.subarray(0, n);
+  return bytes;
 }
 
 // Stop waiting even for a resolver that ignores the signal. Observe any late rejection after cancellation.

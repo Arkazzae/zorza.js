@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildPack, GlbError, glbFromGltf, type GltfOptions } from '../../src/pack/index.ts';
 import { bufferViewBytes, parseGlb } from '../../src/pack/glb.ts';
+import { decodePercentBytes } from '../../src/pack/gltf.ts';
 import { textureGlb } from './texture-glb.ts';
 
 const json = (fields: object = {}) => JSON.stringify({ asset: { version: '2.0' }, ...fields });
@@ -126,6 +127,22 @@ test('maxBytes bounds all decoded resources, including trailing bytes from a res
     await assert.rejects(glbFromGltf(mixed(uri), options), /images\[0\].*maxBytes/);
   }
   await glbFromGltf(mixed('data:;base64,AA=='), options);
+});
+
+test('percent-encoded chunks retain exactly the bytes charged to the shared budget', async () => {
+  const parts = ['%00%fe%ff', 'a%20b', '%25XY'];
+  let left = 9, retained = 0;
+  for (const text of parts) {
+    const chunk = decodePercentBytes(text, left, 'fixture');
+    left -= chunk.byteLength;
+    retained += chunk.buffer.byteLength;
+  }
+  assert.equal(left, 0);
+  assert.equal(retained, 9);
+  const input = json({ images: parts.map(text => ({ uri: 'data:image/png,' + text })) });
+  await assert.rejects(glbFromGltf(input, { maxBytes: 8 }), /images\[2\].*maxBytes/);
+  const glb = parseGlb(await glbFromGltf(input, { maxBytes: 9 }), 'percent.glb');
+  assert.deepEqual([...glb.buffers[0]], [0, 254, 255, 0, 97, 32, 98, 0, 37, 88, 89]);
 });
 
 test('cancellation interrupts a pending resolver and prevents later requests', async () => {
