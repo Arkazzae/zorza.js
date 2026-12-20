@@ -123,6 +123,29 @@ function entries(json: GltfJson, key: string): GltfJson[] {
   return items;
 }
 
+/** Appending image views must never make a missing geometry view valid. Check the original table before I/O. */
+function checkGeometryViews(json: GltfJson, count: number): void {
+  const check = (index: unknown, path: string): void => {
+    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= count) {
+      throw new GlbError(`glbFromGltf: ${path}.bufferView must refer to an original buffer view`);
+    }
+  };
+  for (const [i, accessor] of entries(json, 'accessors').entries()) {
+    // Implicit zeros and Draco attributes can omit the base view.
+    if (accessor.bufferView !== undefined) check(accessor.bufferView, `accessors[${i}]`);
+    if (accessor.sparse !== undefined) {
+      check(accessor.sparse?.indices?.bufferView, `accessors[${i}].sparse.indices`);
+      check(accessor.sparse?.values?.bufferView, `accessors[${i}].sparse.values`);
+    }
+  }
+  for (const [i, mesh] of entries(json, 'meshes').entries()) {
+    for (const [j, primitive] of entries(mesh, 'primitives').entries()) {
+      const draco = primitive.extensions?.KHR_draco_mesh_compression;
+      if (draco !== undefined) check(draco?.bufferView, `meshes[${i}].primitives[${j}].extensions.KHR_draco_mesh_compression`);
+    }
+  }
+}
+
 const align = (n: number): number => Math.ceil(n / 4) * 4;
 
 /**
@@ -147,6 +170,7 @@ export async function glbFromGltf(gltf: string, options: GltfOptions = {}): Prom
   }
 
   const buffers = entries(json, 'buffers'), views = entries(json, 'bufferViews'), images = entries(json, 'images');
+  checkGeometryViews(json, views.length);
   const required = Array.isArray(json.extensionsRequired) ? json.extensionsRequired : [];
   const fallback: GltfJson[] = [];
   const parts: { source: Source; length?: number; image?: GltfJson }[] = [];

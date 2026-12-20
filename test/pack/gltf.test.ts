@@ -176,3 +176,33 @@ test('local offsets cannot escape into a neighbouring buffer, including the comp
   }
   assert.equal(reads, 0);
 });
+
+test('geometry cannot borrow a view appended for an external or embedded image', async () => {
+  let reads = 0;
+  const resolve = () => { reads++; return Uint8Array.of(1, 2, 3, 4); };
+  const buffers = [buffer('mesh.bin', 4)], bufferViews = [{ buffer: 0, byteLength: 4 }];
+  const sparse = (indices: number, values: number) => ({
+    sparse: { indices: { bufferView: indices }, values: { bufferView: values } },
+  });
+  const draco = (bufferView: number) => ({ primitives: [{ extensions: { KHR_draco_mesh_compression: { bufferView } } }] });
+  for (const uri of ['texture.png', 'data:image/png;base64,AQIDBA==']) {
+    const images = [{ uri }];
+    const part = { buffers, bufferViews, images };
+    const convert = (fields: object) => glbFromGltf(json({ ...part, ...fields }), { resolve });
+    await assert.rejects(glbFromGltf(json({ images, accessors: [{ bufferView: 0 }] }), { resolve }), /accessors\[0\]\.bufferView/);
+    await assert.rejects(convert({ accessors: [{ bufferView: 1 }] }), /accessors\[0\]\.bufferView/);
+    await assert.rejects(convert({ accessors: [sparse(1, 0)] }), /sparse\.indices\.bufferView/);
+    await assert.rejects(convert({ accessors: [sparse(0, 1)] }), /sparse\.values\.bufferView/);
+    await assert.rejects(convert({ meshes: [draco(1)] }), /KHR_draco_mesh_compression\.bufferView/);
+  }
+  assert.equal(reads, 0);
+  const bytes = await glbFromGltf(json({
+    buffers, bufferViews, images: [{ uri: 'texture.png' }], accessors: [{ bufferView: 0 }, sparse(0, 0), {}], meshes: [draco(0)],
+  }), { resolve });
+  const result = parseGlb(bytes, 'views.glb').json;
+  assert.equal(result.images[0].bufferView, 1);
+  assert.equal(result.accessors[0].bufferView, 0);
+  assert.equal(result.accessors[1].sparse.indices.bufferView, 0);
+  assert.equal(result.accessors[2].bufferView, undefined);
+  assert.equal(result.meshes[0].primitives[0].extensions.KHR_draco_mesh_compression.bufferView, 0);
+});
