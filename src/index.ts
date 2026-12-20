@@ -15,6 +15,7 @@
 
 export * from './engine.ts';
 export { EngineError } from './core/assert.ts';
+export { createRenderLoop } from './core/render-loop.ts';
 export { parseRgbe, type RgbeImage } from './asset/rgbe.ts';
 export type { MaterialGlass, MaterialImpostor, MaterialSpecular, SecondaryUvSlot } from './scene-contract/content-types.ts';
 export {
