@@ -108,6 +108,20 @@ const level = await packLevel(pack, placements, { compression: engine.caps });
 
 ASTC and ETC2/EAC variants are new in 0.7.2. A pack whose variants are all BC keeps its bytes. A reader from 0.7.1 or before rejects a pack with an ASTC or ETC2/EAC variant as a whole, before it reads a section: its TOC check takes only `bc7-rgba-unorm`, `bc7-rgba-unorm-srgb` and `bc5-rg-unorm` as a variant's `format` (`pack: TOC textures[i].variants[j].format: expected one of bc7-rgba-unorm, bc7-rgba-unorm-srgb, bc5-rg-unorm, got "astc-6x6-unorm-srgb"`), even when the texture keeps its image. Keep such variants out of packs that a 0.7.1 consumer loads, or give it a BC pack.
 
+## Material variants
+
+For optional [`KHR_materials_variants`](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_variants), read `pack.toc.models[i].materialVariants`. Its `names` array keeps source order. Use the index to distinguish variants with the same name.
+
+| Field | Contents |
+| --- | --- |
+| `bindings[]` | `mesh` indexes `pack.toc.meshes`. `part` indexes that mesh's `parts` after baking and splitting. The default material is `mesh.submeshes[part.submesh].material` on those records. |
+| `lines[]` | Optional bindings for points and lines. `line` indexes the model's `lines`. `material` indexes the default in `pack.toc.materials`. |
+| `mappings[]` | Each binding lists alternatives. `material` indexes `pack.toc.materials` and `variants` lists indices into `names`. Each variant can occur only once per binding. |
+
+The pack includes materials and images used only by alternatives. `pack.content()` loads the default draw materials. Inspect the alternatives through the TOC. A primitive with no matching mapping keeps its default.
+
+Import preserves bindings only. The default material determines baked UVs and tangents. Runtime selection and reset are unavailable. The packer rejects files that require the extension.
+
 ## Clear coat
 
 A material with `KHR_materials_clearcoat` carries `clearcoat`. The packer writes it only when the coat factor is above zero, so packs of uncoated models keep their bytes.
