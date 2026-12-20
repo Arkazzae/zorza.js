@@ -4,7 +4,7 @@
 // worldToScreen puts it and screenToWorld must give back its world point. Each probe is recorded in stats.probes, so
 // the two backends' runs can be compared value for value (they must agree within 1 step).
 
-import { addMany2D, createEngine2D, createLabels2D, fitCamera, type BackendPreference } from '../../src/2d/index.ts';
+import { addMany2D, createEngine2D, createLabels2D, fitCamera, onResize, type BackendPreference } from '../../src/2d/index.ts';
 import { timeCameras } from './camera-timing.ts';
 import { checkSrgb } from './srgb.ts';
 import { check, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
@@ -104,6 +104,7 @@ async function checkCanvasSize(): Promise<void> {
   try {
     const auto = await createEngine2D(probe, { backend });
     try {
+      check('intrinsic size before the first observer callback', probe.width === 600 && probe.height === 300, measure());
       await settle();
       check('intrinsic size stays fixed at double resolution', probe.clientWidth === 300 && probe.clientHeight === 150 &&
         probe.width === 600 && probe.height === 300, measure());
@@ -112,10 +113,19 @@ async function checkCanvasSize(): Promise<void> {
       probe.style.width === 'auto' && probe.style.height === 'auto' && probe.width === 300 && probe.height === 150, measure());
 
     probe.width = 120; probe.height = 60;
-    probe.style.width = '200px'; probe.style.height = '100px';
+    probe.style.cssText = 'box-sizing:border-box;width:220px;height:120px;padding:8px;border:2px solid;transform:scale(.5)';
     const responsive = await createEngine2D(probe, { backend });
     try {
+      const sizes: string[] = [];
+      onResize(responsive, (w, h, pw, ph) => sizes.push([w, h, pw, ph].join(',')));
+      const camera = responsive.createCamera();
+      responsive.render(responsive.createScene(), camera);
+      const origin = responsive.worldToScreen(camera, 0, 0);
+      check('first draw uses the CSS content box before transforms', sizes.join() === '200,100,400,200' &&
+        origin.x === 100 && origin.y === 50 && probe.width === 400 && probe.height === 200, { sizes, origin });
       await settle();
+      check('the first observer delivery does not repeat the size', sizes.length === 1, { sizes });
+      probe.style.cssText = 'width:200px;height:100px';
       probe.style.width = '260px';
       await settle();
       check('a CSS resize still reaches the backing store', probe.width === 520 && probe.height === 200, measure());

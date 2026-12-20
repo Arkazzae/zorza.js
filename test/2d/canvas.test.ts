@@ -73,14 +73,17 @@ test('the observer notifies after sizing, then manual resize takes over and stal
   let observer!: ResizeObserverCallback;
   let disconnected = false;
   const canvas = new FakeCanvas(createFakeGl().gl, 100, 50).canvas;
-  Object.assign(canvas, { style: {}, getAttribute: () => null, removeAttribute() {} });
+  Object.assign(canvas, {
+    style: {}, getAttribute: () => null, removeAttribute() {},
+    isConnected: true, getClientRects: () => [{ width: 40, height: 20 }],
+  });
   Object.assign(globalThis, {
     ResizeObserver: class {
       constructor(fn: ResizeObserverCallback) { observer = fn; }
       observe() {}
       disconnect() { disconnected = true; }
     },
-    getComputedStyle: () => ({ width: '100px', height: '50px' }),
+    getComputedStyle: () => ({ width: '160.5px', height: '80.25px' }),
   });
   const deliver = (width: number, ratio: number) => {
     const box = (k: number) => [{ inlineSize: width * k, blockSize: width * k / 2 }];
@@ -93,13 +96,15 @@ test('the observer notifies after sizing, then manual resize takes over and stal
     const engine = await createEngine2D(canvas, { backend: 'webgl2' });
     const calls: number[][] = [];
     onResize(engine, (w, h) => { calls.push([w, h, canvas.width, canvas.height]); });
+    assert.deepEqual(calls, [[160.5, 80.25, 161, 80]]);
+    assert.deepEqual(engine.worldToScreen(engine.createCamera(), 0, 0), { x: 80.25, y: 40.125 });
     deliver(200, 1);
     deliver(200, 2);
     deliver(200, 2);
     engine.resize(90, 50, 2);
     assert.ok(disconnected);
     deliver(600, 1);
-    assert.deepEqual(calls, [[100, 50, 100, 50], [200, 100, 200, 100], [200, 100, 400, 200], [90, 50, 180, 100]]);
+    assert.deepEqual(calls, [[160.5, 80.25, 161, 80], [200, 100, 200, 100], [200, 100, 400, 200], [90, 50, 180, 100]]);
     engine.destroy();
   } finally {
     for (const [i, key] of ['ResizeObserver', 'getComputedStyle'].entries()) {
