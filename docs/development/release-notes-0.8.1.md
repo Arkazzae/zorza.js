@@ -39,6 +39,7 @@ On WebGPU, a batch of sprites with nearest filtering selects one of 16 textures 
 Use [`screenToPlane`](../guides/picking-and-lines.md#pick-a-point-on-a-plane) from `zorzajs/input` to pick a point on a floor or wall. Pass a reusable output array when dragging.
 
 - Split views leave uncovered pixels transparent when the engine uses `transparent: true`. Preparing views tracks changes to the canvas size and texture bindings.
+- Stationary portals at native resolution can follow moving objects in the source view with less trailing. The [portal check](../../examples/flight-trail-check/panel.ts) compares both fixed and instanced panels with the source image and checks the foreground separately.
 - WebGL 2 releases incomplete view and history buffers after allocation failures. WebGPU can retry at the previous size. A failed temporal frame clears the camera jitter before reuse.
 - WebGPU resolves multisampled depth for temporal antialiasing even with depth of field off. Static materials with vertex hooks refresh their history even when the displacement bound is zero.
 - Soft particles still require high or ultra quality. Volume fading also works with soft particles off.
