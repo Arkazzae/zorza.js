@@ -63,6 +63,35 @@ export async function checkAtlas(canvas: HTMLCanvasElement, backend: BackendPref
         { stock: bytes[1], hook: bytes[5], filtered: bytes[9], tail: bytes[17] });
       row.destroy();
     }
+    // Sample the far corner of a maximum-size panel. The atlas and its
+    // subregions intentionally have different sizes and wrapping periods.
+    const side = 65536, pixels = new Uint8Array(13 * 11 * 4);
+    for (let y = 0; y < 11; y++) for (let x = 0; x < 13; x++) {
+      pixels.set([x * 16, y * 16, 255, 255], 4 * (y * 13 + x));
+    }
+    const atlas = engine.createTexture({ width: 13, height: 11, data: pixels });
+    for (const [w, h] of [[8, 4], [8, 5], [7, 4], [7, 5], [1, 1]]) {
+      const row = engine.createScene({ spriteCapacity: 1 });
+      const sky = addTiledSprite(row, { texture: atlas, region: { x: 2, y: 3, width: w, height: h },
+        width: side, height: side, x: width - side, y: height - side });
+      await row.ready;
+      let error = 0;
+      for (const offset of [0, -17, Number.MAX_SAFE_INTEGER, 0]) {
+        sky.sprite.flipX = offset < 0;
+        sky.sprite.flipY = offset > 0;
+        sky.setOffset(offset, -offset);
+        const rgba = await engine.capture(row, camera, { width, height });
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+          const u = sky.sprite.flipX ? width - 1 - x : side - width + x;
+          const v = sky.sprite.flipY ? height - 1 - y : side - height + y;
+          const tx = 2 + (u + offset % w + w) % w, ty = 3 + (v - offset % h + h) % h;
+          for (let c = 0; c < 4; c++) error = Math.max(error,
+            Math.abs(rgba[4 * (y * width + x) + c] - pixels[4 * (ty * 13 + tx) + c]));
+        }
+      }
+      check('large scrolling panel with atlas period ' + w + ' by ' + h, error <= 1, { error });
+      row.destroy();
+    }
     check('atlas uses no late pipelines and reports no GPU errors', !engine.stats.lateCompiles && !engine.stats.gpuErrors, {});
   } finally { engine.destroy(); }
 }
