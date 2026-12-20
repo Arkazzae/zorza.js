@@ -18,25 +18,28 @@ export interface Step {
 }
 
 export function steps(filters: readonly GroupFilter2D[], textures: ReadonlyMap<Texture2D, TextureRecord>, target: TextureRecord): Step[] {
-  if (!Array.isArray(filters) || !filters.length) fail('2D filters require a nonempty list');
+  const count = Array.isArray(filters) ? filters.length : 0;
+  if (!count) fail('2D filters require a nonempty list');
   const list: Step[] = [];
-  for (const f of filters) {
+  for (let index = 0; index < count; index++) {
+    const f = filters[index];
     if (!f || typeof f !== 'object') fail('2D filter requires an object');
     const data = new Float32Array(20);
     if ('blur' in f) {
-      if (!Number.isInteger(f.blur) || f.blur < 1 || f.blur > 64) fail('2D blur spacing must be an integer from 1 to 64');
-      data[0] = f.blur;
+      const spacing = f.blur;
+      if (!Number.isInteger(spacing) || spacing < 1 || spacing > 64) fail('2D blur spacing must be an integer from 1 to 64');
+      data[0] = spacing;
       list.push({ kind: 'blur', data });
       const vertical = new Float32Array(20);
-      vertical[1] = f.blur;
+      vertical[1] = spacing;
       list.push({ kind: 'blur', data: vertical });
     } else if ('colorMatrix' in f) {
       const m = f.colorMatrix;
       if (!Array.isArray(m) || m.length !== 20) fail('2D color matrix requires four rows of five numbers');
       for (let i = 0; i < 20; i++) {
-        const col = i % 5, row = Math.floor(i / 5);
-        if (!Number.isFinite(m[i]) || !Number.isFinite(Math.fround(m[i]))) fail('2D color matrix requires finite values');
-        data[col === 4 ? 16 + row : 4 * col + row] = m[i];
+        const col = i % 5, row = Math.floor(i / 5), value = m[i];
+        if (!Number.isFinite(value) || !Number.isFinite(Math.fround(value))) fail('2D color matrix requires finite values');
+        data[col === 4 ? 16 + row : 4 * col + row] = value;
       }
       list.push({ kind: 'matrix', data });
     } else {
@@ -68,7 +71,10 @@ export async function filterGroup(engine: Engine2D, group: GroupLayer2D, filters
   const target = textures.get(texture);
   if (!target?.layer || active.has(target)) fail('2D filters need a free transparent layer');
   const original = target.layer, list = steps(filters, textures, target);
-  const singleFilter = filters.length === 1;
+  // User accessors may change the array or start another preparation.
+  checkLayer();
+  if (active.has(target)) fail('2D filters need a free transparent layer');
+  const singleFilter = list.length === 1 || (list.length === 2 && list[0].kind === 'blur');
   // WebGPU submits the source and all filter passes together. A failed
   // recording leaves the previous target intact. GL writes immediately, so
   // keep its published image separate until the last pass.

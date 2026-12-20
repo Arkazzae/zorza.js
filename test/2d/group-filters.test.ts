@@ -34,6 +34,27 @@ test('a failed WebGL displacement pass restores nearest sampling before the next
   } finally { engine.destroy(); }
 });
 
+test('filter steps use the values they validated even with accessors', () => {
+  const target = { width: 8, height: 8, users: 0 };
+  const values = Array(20).fill(0);
+  let blurReads = 0, coefficientReads = 0;
+  Object.defineProperty(values, 4, { get() { return ++coefficientReads === 1 ? 0.5 : NaN; } });
+  const filters = [{ get blur() { return ++blurReads === 1 ? 3 : 0; } }, { colorMatrix: values }];
+  const [horizontal, vertical, matrix] = steps(filters, new Map(), target);
+  assert.equal(blurReads, 1);
+  assert.equal(coefficientReads, 1);
+  assert.equal(horizontal.data[0], 3);
+  assert.equal(vertical.data[1], 3);
+  assert.equal(matrix.data[16], 0.5);
+});
+
+test('filter steps process every indexed entry even with a custom iterator', () => {
+  const filters = [{ blur: 2 }];
+  Object.defineProperty(filters, Symbol.iterator, { value() { throw new Error('unexpected iterator'); } });
+  const target = { width: 8, height: 8, users: 0 };
+  assert.equal(steps(filters, new Map(), target).length, 2);
+});
+
 test('filter steps snapshot row-major coefficients and run in order', () => {
   const values = Array.from({ length: 20 }, (_, i) => i);
   const target = { width: 8, height: 8, users: 0 };
@@ -48,6 +69,33 @@ test('filter steps snapshot row-major coefficients and run in order', () => {
 });
 
 for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(backend + ' filter getters cannot replace or free another preparation', async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const { gl } = createFakeGl();
+    Object.assign(gl, { getContextAttributes: () => ({ alpha: true, antialias: false, premultipliedAlpha: true }) });
+    try {
+      const engine = await createEngine2D(gpu?.canvas ?? new FakeCanvas(gl, 32, 32).canvas, { backend, transparent: true });
+      try {
+        const layer = createGroupLayer(engine, { width: 8, height: 8 });
+        await layer.ready;
+        const before = engine.stats.targetBytes;
+        let nested!: ReturnType<typeof filterGroup>;
+        const owner = [{ blur: 1 }];
+        await assert.rejects(filterGroup(engine, layer, [{
+          get blur() {
+            nested = filterGroup(engine, layer, owner);
+            return 2;
+          },
+        }]), /free transparent layer/);
+        const installed = await nested;
+        await assert.rejects(filterGroup(engine, layer, owner), /free transparent layer/);
+        installed.remove();
+        assert.equal(engine.stats.targetBytes, before);
+        layer.remove();
+      } finally { engine.destroy(); }
+    } finally { gpu?.restore(); }
+  });
+
   for (const action of ['retry', 'destroy'] as const) test(backend + ' filter preparation supports ' + action, async () => {
     const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
     const fake = createFakeGl(), { gl } = fake;
