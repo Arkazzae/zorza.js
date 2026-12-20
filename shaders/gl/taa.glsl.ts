@@ -184,8 +184,8 @@ void main() {
   // chroma allowance of taa.wgsl.ts is 0 here: WebGL 2's colour formats round every channel alike, so a grey stays grey.
   vec3 mean = m1 / 9.0;
   if (panel) {
-    float delta = 0.0;
-    float square = 0.0;
+    float low = 1.0;
+    float high = -1.0;
     bool inside = true;
     for (int y = -1; y <= 1; y++) {
       for (int x = -1; x <= 1; x++) {
@@ -194,11 +194,11 @@ void main() {
         float a = toYCoCg(texelFetch(historyTex, q, 0).rgb).x;
         float b = toYCoCg(texelFetch(currentTex, q, 0).rgb).x;
         float diff = (a - b) / (a + b + 0.1);
-        delta += diff;
-        square += diff * diff;
+        low = min(low, diff);
+        high = max(high, diff);
       }
     }
-    if (inside && delta * delta > 6.0 * square) alpha = max(alpha, 0.8 * smoothstep(0.04, 0.2, abs(delta) / 9.0));
+    if (inside) alpha = max(alpha, 0.9 * smoothstep(0.02, 0.1, max(low, -high)));
   }
   vec3 dev = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
   vec3 cy = toYCoCg(c.rgb);

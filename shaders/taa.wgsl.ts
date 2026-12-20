@@ -163,8 +163,8 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   // A stationary panel can show a different image behind it. Trust only a coherent
   // change inside the panel. Keep mixed coverage and fine moving detail on the usual path.
   if (panel) {
-    var delta = 0.0;
-    var square = 0.0;
+    var low = 1.0;
+    var high = -1.0;
     var inside = true;
     for (var y = -1; y <= 1; y++) {
       for (var x = -1; x <= 1; x++) {
@@ -173,11 +173,11 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
         let a = toYCoCg(textureLoad(historyTex, q, 0).rgb).x;
         let b = toYCoCg(textureLoad(currentTex, q, 0).rgb).x;
         let diff = (a - b) / (a + b + 0.1);
-        delta += diff;
-        square += diff * diff;
+        low = min(low, diff);
+        high = max(high, diff);
       }
     }
-    if (inside && delta * delta > 6.0 * square) { alpha = max(alpha, 0.8 * smoothstep(0.04, 0.2, abs(delta) / 9.0)); }
+    if (inside) { alpha = max(alpha, 0.9 * smoothstep(0.02, 0.1, max(low, -high))); }
   }
   let dev = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
   let cy = toYCoCg(c.rgb);
