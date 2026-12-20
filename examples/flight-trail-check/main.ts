@@ -4,7 +4,7 @@
 import { createEngine, type LightDesc, type MaterialDesc } from '../../src/engine.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
-import { plane, backend, destroy } from '../flight-check/shared.ts';
+import { plane, backend, destroy, params } from '../flight-check/shared.ts';
 import { expectViewFrame } from '../taa-check/view-history.ts';
 
 const width = 320, height = 180, source = 1, front = 2, ppm = 40;
@@ -118,7 +118,9 @@ async function sample(dual: boolean) {
 }
 
 async function main(): Promise<void> {
-  Object.assign(harness.stats, { backend, width, height, checks, frameIds: [change - 9, ...Array.from({ length: 9 }, (_, i) => change - 1 + i)],
+  Object.assign(harness.stats, { backend, width, height, checks });
+  if (params.has('panel')) await (await import('./panel.ts')).panelCheck(width, height, wall());
+  else Object.assign(harness.stats, { frameIds: [change - 9, ...Array.from({ length: 9 }, (_, i) => change - 1 + i)],
     source: await sample(false), dual: await sample(true) });
   finishChecks();
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };

@@ -13,7 +13,7 @@
 // the resolved colour, which is next frame's history.
 
 import { glslBlock } from '../../src/render/gl/struct-glsl.ts';
-import { TAA_GAMMA, TAA_INVALID_VELOCITY, TAA_PARAMS } from '../../src/render/taa-math.ts';
+import { TAA_GAMMA, TAA_INVALID_VELOCITY, TAA_PANEL, TAA_PARAMS } from '../../src/render/taa-math.ts';
 import { GLSL_HEADER } from './common.glsl.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
@@ -32,6 +32,7 @@ layout(location = 0) out vec4 fragColor;
 
 const float GAMMA = ${float(TAA_GAMMA)};
 const float INVALID = ${float(TAA_INVALID_VELOCITY)};
+const float PANEL = ${float(TAA_PANEL)};
 
 vec3 toYCoCg(vec3 c) {
   return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
@@ -140,6 +141,8 @@ void main() {
       }
     }
   }
+  bool panel = view && vel.x == PANEL;
+  if (panel) vel = vec2(0.0);
   vel /= scale;
   if (nearest <= 0.0) {
     // Background: the point at infinity this pixel shows, through the camera's own motion.
@@ -174,7 +177,7 @@ void main() {
       return;
     }
     // The neighbourhood's depth range beyond what that slope spans across it.
-    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) alpha = max(alpha, 0.35);
+    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) { alpha = max(alpha, 0.35); panel = false; }
   }
   vec2 at = clamp(prev, vec2(0.5), taa.prev.xy - 0.5);
   vec4 h = textureLod(historyTex, vec2(at.x, taa.prev.y - at.y) / taa.rect.zw, 0.0);
@@ -183,9 +186,28 @@ void main() {
   vec3 mean = m1 / 9.0;
   vec3 dev = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
   vec3 cy = toYCoCg(c.rgb);
+  vec3 hy = toYCoCg(h.rgb);
+  // taa.wgsl.ts: a coherent change inside a stationary panel, four bilinear taps
+  // for the previous 3x3 mean. Both taps on each axis are symmetric about at.
+  vec2 hue = cy.yz * hy.x - hy.yz * cy.x;
+  float slack = 0.02 * cy.x * hy.x;
+  if (panel && abs(cy.x - hy.x) > 0.02 * (cy.x + hy.x + 0.1) &&
+      dot(hue, hue) <= slack * slack && max(dev.y, dev.z) <= 0.02 * mean.x) {
+    float before = 0.0;
+    bool inside = texelFetch(velocityTex, texel(p), 0).x == PANEL;
+    for (int y = -1; y <= 1; y += 2) {
+      for (int x = -1; x <= 1; x += 2) {
+        ivec2 q = texel(clamp(p + ivec2(x, y), ivec2(0), hi));
+        inside = inside && texelFetch(velocityTex, q, 0).x == PANEL;
+        vec2 uv = clamp(at + vec2(x, y) * (2.0 / 3.0), vec2(0.5), taa.prev.xy - 0.5);
+        before += toYCoCg(textureLod(historyTex, vec2(uv.x, taa.prev.y - uv.y) / taa.rect.zw, 0.0).rgb).x;
+      }
+    }
+    before *= 0.25;
+    if (inside) alpha = max(alpha, 0.8 * smoothstep(0.1, 0.3, abs(before - mean.x) / (before + mean.x + 0.1)));
+  }
   vec3 boxLo = min(mean - GAMMA * dev, cy) - 1.0e-6;
   vec3 boxHi = max(mean + GAMMA * dev, cy) + 1.0e-6;
-  vec3 hy = toYCoCg(h.rgb);
   vec3 d = hy - cy;
   float t = 1.0;
   t = clipChannel(t, hy.x, cy.x, d.x, boxLo.x, boxHi.x);

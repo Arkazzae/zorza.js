@@ -49,7 +49,7 @@ import type { PostSettings } from '../post-settings.ts';
 import type { Stats } from '../stats.ts';
 import {
   MV_BLOCKS, MV_COUNTS, MV_CURRENT, MV_HOOK, MV_JITTERED, MV_PREVIOUS, MV_RECT, TAA_MOVERS_VIEW, TAA_PARAMS, TAA_VELOCITY_PARAMS,
-  taaBeginFrame, taaEndFrame, taaSource, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
+  taaBeginFrame, taaEndFrame, taaSource, trackPanels, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
 } from '../taa-math.ts';
 
 /** What encode reads of the renderer's scene targets (gl/renderer.ts Targets). */
@@ -277,6 +277,9 @@ export async function createGlTaa(
 
 /** A movers' program (MOVER_* kind) and its per-draw uniforms. */
 interface MoverProgram {
+  /** Shared by all lists using this program, including a change back to an ordinary draw. */
+  readonly panel: WebGLUniformLocation | null;
+  marked: boolean;
   readonly program: WebGLProgram;
   readonly firstInstance: WebGLUniformLocation | null;
   /** A morph kind's base vertex (morph.glsl.ts), else null. */
@@ -315,6 +318,7 @@ function finishMover(gl: WebGL2RenderingContext, s: StartedProgram, kind: number
   gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, TAA_MOVERS_VIEW.name), GL_TAA_BINDING);
   return {
     program, firstInstance: gl.getUniformLocation(program, 'firstInstance'),
+    panel: gl.getUniformLocation(program, 'panel'), marked: false,
     baseVertex: kind & MOVER_MORPH ? gl.getUniformLocation(program, 'baseVertex') : null,
     stretchBase: hook !== null && hook.instance.length > 0 ? gl.getUniformLocation(program, 'stretchBase') : null,
   };
@@ -529,7 +533,7 @@ function buildGlTaa(
       bindUnit(UNIT_PREV_BLOCKS, prev.blocks.handle, null);
     }
     const d = dyn.list.data, g = scene.arena.geometry, variants = scene.variants, layouts = programs.layouts;
-    const order = dyn.drawOrder, u32 = dyn.recordsU32, statics = dyn.staticSlot;
+    const order = dyn.drawOrder, u32 = dyn.recordsU32, statics = dyn.staticSlot, panels = trackPanels(taa);
     let vaoKey = -1, first = -1, base = -1, p: MoverProgram | null = null;
     for (let i = 0; i < end; i++) {
       const o = i * DRAW_FIELDS, geo = d[o + D_GEOMETRY], fi = d[o + D_FIRST_INSTANCE], n = d[o + D_INSTANCE_COUNT];
@@ -538,7 +542,8 @@ function buildGlTaa(
       const moves = hook !== null && hook.vertex, stream = moves ? scene.hookSlot[hook.id] : 0;
       // Without last frame's blocks (no morph tables) a morph draw keeps the camera's motion.
       if (morph && prev.blocks === null) continue;
-      if (!moves) {
+      const panel = panels && hook?.unjitter === true && !l && !(g.features[geo] & FEATURE_STRETCH);
+      if (!moves && !panel) {
         let j = fi;
         while (j < fi + n && statics[u32[order[j] * INSTANCE_FLOATS + I_TRANSFORM]] !== 0) j++;
         if (j === fi + n) continue;
@@ -559,6 +564,7 @@ function buildGlTaa(
       // A morph program reads the base too: gl_VertexID + baseVertex is WebGPU's vertex_index (morph.glsl.ts).
       if (p!.baseVertex !== null && b !== base) { base = b; gl.uniform1i(p!.baseVertex, b); }
       if (fi !== first) { first = fi; gl.uniform1ui(p!.firstInstance, fi); }
+      if (q.marked !== panel) { gl.uniform1i(q.panel, panel ? 1 : 0); q.marked = panel; }
       gl.drawElementsInstanced(gl.TRIANGLES, dyn.list.ranges?.[i * 2 + 1] ?? g.indexCount[geo], f === 0 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, (dyn.list.ranges?.[i * 2] ?? g.firstIndex[geo]) * (f === 0 ? 2 : 4), n);
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);

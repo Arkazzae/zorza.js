@@ -34,7 +34,8 @@ fn fs_camera_velocity(v: FullscreenOut) -> @location(0) vec4f {
   if (prev.w <= 0.0) { return vec4f(${float(TAA_INVALID_VELOCITY)}, 0.0, 0.0, 0.0); }
   let q = prev.xy / prev.w;
   let was = vec2f((q.x * 0.5 + 0.5) * size.x, (0.5 - q.y * 0.5) * size.y);
-  return vec4f(vec2f(f32(p.x) + 0.5, f32(p.y) + 0.5) - was - vec2f(vel.rect.z * 0.5 * size.x, -vel.rect.w * 0.5 * size.y), 0.0, 0.0);
+  let motion = vec2f(f32(p.x) + 0.5, f32(p.y) + 0.5) - was - vec2f(vel.rect.z * 0.5 * size.x, -vel.rect.w * 0.5 * size.y);
+  return vec4f(min(motion.x, ${float(TAA_INVALID_VELOCITY)}), motion.y, 0.0, 0.0);
 }
 
 @group(0) @binding(2) var resolvedTex: texture_2d<f32>;

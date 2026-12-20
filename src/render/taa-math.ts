@@ -142,8 +142,23 @@ export const TAA_GAMMA = 1.0;
 export const TAA_RG11B10_CHROMA = 2 ** -7;
 /** A velocity x at or above this marks a pixel without a valid previous position. */
 export const TAA_INVALID_VELOCITY = 1e4;
+/**
+ * The motion buffer's reserved X value for a stationary opaque panel. Both backends
+ * cap actual X velocities at INVALID, already outside the usable history range.
+ * The marker is exact in rg16float and decodes to zero motion in the resolve.
+ */
+export const TAA_PANEL = 32768;
 /** Length of the jitter sequence at native size, where the resolve outputs as many pixels as it rasterizes. */
 export const TAA_JITTER_LENGTH = 8;
+
+/**
+ * A native receiver samples a view target without jitter. Let it see two complete
+ * cycles before comparing the two images. During startup a single phase on a thin
+ * rail can otherwise look like a coherent change across several neighbouring texels.
+ */
+export function trackPanels(view: { readonly viewScale: number; readonly frames: number }): boolean {
+  return view.viewScale === 1 && view.frames >= 2 * TAA_JITTER_LENGTH;
+}
 
 /**
  * Length of the jitter sequence for a resolve that rasterizes `render` pixels across and outputs `display`:
