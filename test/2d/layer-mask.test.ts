@@ -59,6 +59,20 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         assert.throws(() => mask.update(), /injected mask/);
         interrupt = false;
         refresh();
+        engine.resize(8, 8);
+        const scene = engine.createScene(), camera = engine.createCamera({ x: 4, y: 4 });
+        const display = scene.addSprite({ texture: mask.texture });
+        await scene.ready;
+        const check = (passes: number) => {
+          engine.render(scene, camera);
+          assert.equal(engine.stats.passCount, passes);
+        };
+        check(1);
+        display.texture = source; check(2);
+        display.texture = mask.texture; check(1);
+        display.alpha = .75; check(2);
+        display.alpha = 1; check(1);
+        display.remove();
         mask.remove();
       } finally { engine.destroy(); }
       assert.deepEqual(gpu?.misuse ?? fake.misuse, []);
