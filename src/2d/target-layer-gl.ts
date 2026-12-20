@@ -1,14 +1,14 @@
 import type { Resolve } from './target-layer.ts';
 import type { GlBase2D, GlTextureRecord } from './webgl2.ts';
 
-export const vertex = /* glsl */ `#version 300 es
+export const vertex: string = /* glsl */ `#version 300 es
 void main(){
   vec2 p=vec2(gl_VertexID<<1&2,gl_VertexID&2);
   gl_Position=vec4(p*2.-1.,0,1);
 }`;
 
 // A filtered layer already stores straight RGBA. Its first row maps to the top of the canvas.
-export const presentFragment = /* glsl */ `#version 300 es
+export const presentFragment: string = /* glsl */ `#version 300 es
 precision highp float;
 uniform highp sampler2D source;
 out vec4 fragColor;

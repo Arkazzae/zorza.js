@@ -84,7 +84,10 @@ test('the observer notifies after sizing, then manual resize takes over and stal
   });
   const deliver = (width: number, ratio: number) => {
     const box = (k: number) => [{ inlineSize: width * k, blockSize: width * k / 2 }];
-    observer([{ contentBoxSize: box(1), devicePixelContentBoxSize: box(ratio) } as ResizeObserverEntry], {} as ResizeObserver);
+    observer([{
+      target: canvas, borderBoxSize: box(1), contentRect: { width, height: width / 2 } as DOMRectReadOnly,
+      contentBoxSize: box(1), devicePixelContentBoxSize: box(ratio),
+    }], {} as ResizeObserver);
   };
   try {
     const engine = await createEngine2D(canvas, { backend: 'webgl2' });
