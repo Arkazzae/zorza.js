@@ -1,7 +1,7 @@
 import { listen, viewports } from './viewport.ts';
 
-type Update = (dt: number, time: number) => void;
-type Renderer<S, C> =
+export type Update = (dt: number, time: number) => void;
+export type Renderer<S, C> =
   | { readonly lost: boolean; render: (scene: S, camera: C) => void }
   | { readonly destroyed: boolean; frame: (scene: S, camera: C, now: number, update?: Update) => void };
 
