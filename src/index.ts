@@ -14,6 +14,7 @@
 // whatever a game does not import (package.json "sideEffects": false).
 
 export * from './engine.ts';
+export { createApp3D, type App3D, type AppObject3D, type AppOptions3D } from './app.ts';
 export { EngineError } from './core/assert.ts';
 export { createRenderLoop } from './core/render-loop.ts';
 export { parseRgbe, type RgbeImage } from './asset/rgbe.ts';
