@@ -8,8 +8,10 @@ import type { TileOptions2D } from './sprite-tools.ts';
 export const tiledSpriteHook: SpriteHookDesc2D = {
   name: 'tiledSpriteHook',
   params: { rect: 'vec4f', panel: 'vec4f' },
+  // Divide at texel centers. A rounded-down quotient at an exact multiple
+  // of the period would otherwise read the texel just outside the region.
   wgsl: `fn sprite(i: SpriteHookIn) -> vec4f {
-    let point = floor(i.uv * i.params.panel.xy) + i.params.panel.zw;
+    let point = floor(i.uv * i.params.panel.xy) + i.params.panel.zw + vec2f(0.5);
     let period = i.params.rect.zw;
     let wrapped = point - floor(point / period) * period;
     return textureLoad(source, vec2i(i.params.rect.xy + wrapped), 0);
