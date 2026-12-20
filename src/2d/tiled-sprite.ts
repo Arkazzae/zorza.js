@@ -31,6 +31,11 @@ function checkOffset(x: number, y: number): void {
   if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) fail('2D tiled sprite: expected safe integer offsets');
 }
 
+function wrap(value: number, period: number): number {
+  const remainder = value % period;
+  return remainder < 0 ? remainder + period : remainder || 0; // Canonicalize -0.
+}
+
 /** Repeat a nearest-sampled RGBA8 region across a single quad at one local unit per texel. */
 export function addTiledSprite(scene: Scene2D, options: TiledSpriteOptions2D): TiledSprite2D {
   const { texture, width, height, offsetX = 0, offsetY = 0 } = options;
@@ -41,20 +46,27 @@ export function addTiledSprite(scene: Scene2D, options: TiledSpriteOptions2D): T
     fail('2D tiled sprite: expected integer dimensions from 1 to 65536');
   }
   checkOffset(offsetX, offsetY);
-  const panel = [width, height, (offsetX % w + w) % w, (offsetY % h + h) % h];
+  const panel = [width, height, wrap(offsetX, w), wrap(offsetY, h)];
   const sampling = { rect: [x, y, w, h], panel };
   const sprite = scene.addSprite({ texture, width, height, x: options.x, y: options.y,
     layer: options.layer, scale: options.scale, rotation: options.rotation,
     hook: { name: tiledSpriteHook.name, params: sampling } });
   sprite.tiled = sampling;
   const params = sprite.params;
+  let uploaded = true;
   return {
     sprite,
     setOffset(x, y) {
       checkOffset(x, y);
-      panel[2] = (x % w + w) % w;
-      panel[3] = (y % h + h) % h;
+      const u = wrap(x, w), v = wrap(y, h);
+      // Fractional scrolling rounded by the caller often repeats a texel.
+      // Keep removal checks and retry a failed uniform write on the next call.
+      if (uploaded && panel[2] === u && panel[3] === v && sprite.alive) return;
+      uploaded = false;
+      panel[2] = u;
+      panel[3] = v;
       params.panel = panel;
+      uploaded = true;
     },
     remove() { sprite.remove(); },
   };

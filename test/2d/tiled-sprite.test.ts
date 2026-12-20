@@ -4,6 +4,37 @@ import { addTiledSprite, createEngine2D, tiledSpriteHook } from '../../src/2d/in
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 
+test('tiled offsets skip equivalent WebGPU uploads but retry a failed write', async () => {
+  const gpu = installFakeWebGpu({ timestamps: false });
+  try {
+    const engine = await createEngine2D(gpu.canvas, { backend: 'webgpu', spriteHooks: [tiledSpriteHook] });
+    try {
+      const texture = engine.createTexture({ width: 7, height: 5 });
+      const scene = engine.createScene({ spriteCapacity: 1, lineCapacity: 0 });
+      const sky = addTiledSprite(scene, { texture, width: 32, height: 16, offsetX: -7, offsetY: -10 });
+      await scene.ready;
+      const queue = gpu.device()!.queue, write = queue.writeBuffer.bind(queue);
+      let writes = 0;
+      queue.writeBuffer = (buffer, offset, data) => {
+        writes++;
+        if (writes === 1) throw new Error('injected hook write failure');
+        write(buffer, offset, data);
+      };
+      sky.setOffset(0, 0);
+      sky.setOffset(-14, 5);
+      assert.equal(writes, 0);
+      assert.deepEqual(sky.sprite.params.panel, [32, 16, 0, 0]);
+      assert.throws(() => sky.setOffset(1, -2), /hook write failure/);
+      sky.setOffset(8, 3);
+      sky.setOffset(-6, -7);
+      assert.equal(writes, 2);
+      assert.deepEqual(sky.sprite.params.panel, [32, 16, 1, 3]);
+      sky.remove();
+      assert.throws(() => sky.setOffset(1, 3), /removed/);
+    } finally { engine.destroy(); }
+  } finally { gpu.restore(); }
+});
+
 for (const backend of ['webgl2', 'webgpu'] as const) {
   test(backend + ' hit masks follow repeated atlas texels, scrolling, scale and flips', async () => {
     const gpu = backend === 'webgpu' ? installFakeWebGpu({ timestamps: false }) : null;
