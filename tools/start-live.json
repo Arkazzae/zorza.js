@@ -24,6 +24,7 @@
         "dist/shaders/stretch.wgsl.js",
         "dist/shaders/upsample9.wgsl.js",
         "dist/shaders/view.wgsl.js",
+        "dist/src/app.js",
         "dist/src/asset/authored-view.js",
         "dist/src/asset/authored-visibility.js",
         "dist/src/asset/curves.js",
@@ -48,6 +49,7 @@
         "dist/src/asset/texture-sampler.js",
         "dist/src/asset/texture-transform.js",
         "dist/src/asset/vertex-streams.js",
+        "dist/src/core/app-controls.js",
         "dist/src/core/assert.js",
         "dist/src/core/canvas-size.js",
         "dist/src/core/clock.js",
@@ -346,6 +348,7 @@
         "dist/shaders/gl/pbr.glsl.js",
         "dist/shaders/gl/shadow-sample.glsl.js",
         "dist/shaders/gl/tonemap.glsl.js",
+        "dist/src/app.js",
         "dist/src/asset/authored-view.js",
         "dist/src/asset/authored-visibility.js",
         "dist/src/asset/curves.js",
@@ -370,6 +373,7 @@
         "dist/src/asset/texture-sampler.js",
         "dist/src/asset/texture-transform.js",
         "dist/src/asset/vertex-streams.js",
+        "dist/src/core/app-controls.js",
         "dist/src/core/assert.js",
         "dist/src/core/canvas-size.js",
         "dist/src/core/clock.js",
@@ -598,6 +602,7 @@
     },
     "2d-webgpu": {
       "loaded": [
+        "dist/src/2d/app.js",
         "dist/src/2d/cached-group.js",
         "dist/src/2d/camera-fit.js",
         "dist/src/2d/camera.js",
@@ -630,6 +635,7 @@
         "dist/src/2d/tools.js",
         "dist/src/2d/vector-paths.js",
         "dist/src/2d/webgpu.js",
+        "dist/src/core/app-controls.js",
         "dist/src/core/assert.js",
         "dist/src/core/errors-link.js",
         "dist/src/core/handle.js",
@@ -677,6 +683,7 @@
     },
     "2d-webgl2": {
       "loaded": [
+        "dist/src/2d/app.js",
         "dist/src/2d/cached-group.js",
         "dist/src/2d/camera-fit.js",
         "dist/src/2d/camera.js",
@@ -708,6 +715,7 @@
         "dist/src/2d/tools.js",
         "dist/src/2d/vector-paths.js",
         "dist/src/2d/webgl2.js",
+        "dist/src/core/app-controls.js",
         "dist/src/core/assert.js",
         "dist/src/core/errors-link.js",
         "dist/src/core/handle.js",
