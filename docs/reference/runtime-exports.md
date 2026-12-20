@@ -7,13 +7,13 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 ## `zorzajs`
 
 - `ALL_VISIBILITY`, `CANVAS`, `DEFAULT_MAX_INSTANCES`, `DEFAULT_VISIBILITY`, `EngineError`, `MAX_ATTACH_DEPTH`, `Pack`, `PackError`
-- `addMany`, `buildMesh`, `buildMeshes`, `checkBackendSupport`, `checkSupport`, `createAtmosphere`, `createBodyBindings`, `createEngine`
-- `createFollowCamera`, `createLabels`, `createMeshHit`, `createModel`, `createOrbit`, `createPostSettings`, `createPrimitiveHit`, `createRenderLoop`
-- `createSceneStreamTarget`, `createSimulationUpdate`, `createWater`, `createWorldStreamer`, `distancePolicy`, `fetchPackStream`, `frameBounds`, `generateLut`
-- `geometry`, `heightPolicy`, `impostorQuad`, `isWebGPUAvailable`, `loadModel`, `lookAt`, `lutFromImage`, `lutFromStrip`
-- `neutralLut`, `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `onResize`, `openPack`, `openPackStream`, `packLevel`
-- `parseRgbe`, `placeModel`, `resetFollowCamera`, `resetMeshHit`, `resetPrimitiveHit`, `sceneColorForDisplay`, `spriteCell`, `toOutputPixels`
-- `updateCamera`, `updateFollowCamera`, `viewAt`, `writeScale`
+- `addAuthoredModel`, `addMany`, `authoredCameras`, `buildMesh`, `buildMeshes`, `checkBackendSupport`, `checkSupport`, `createAtmosphere`
+- `createBodyBindings`, `createEngine`, `createFollowCamera`, `createLabels`, `createMeshHit`, `createModel`, `createOrbit`, `createPostSettings`
+- `createPrimitiveHit`, `createRenderLoop`, `createSceneStreamTarget`, `createSimulationUpdate`, `createWater`, `createWorldStreamer`, `distancePolicy`, `fetchPackStream`
+- `frameBounds`, `generateLut`, `geometry`, `heightPolicy`, `impostorQuad`, `isWebGPUAvailable`, `loadModel`, `lookAt`
+- `lutFromImage`, `lutFromStrip`, `neutralLut`, `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `onResize`, `openPack`
+- `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`, `resetFollowCamera`, `resetMeshHit`, `resetPrimitiveHit`, `sceneColorForDisplay`
+- `spriteCell`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`, `viewAt`, `writeScale`
 
 ## `zorzajs/2d`
 
@@ -40,8 +40,8 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/asset`
 
-- `Pack`, `PackError`, `chooseTextureVariant`, `fetchPackStream`, `openPack`, `openPackStream`, `packLevel`, `placeModel`
-- `reducedToSampled`
+- `Pack`, `PackError`, `addAuthoredModel`, `authoredCameras`, `chooseTextureVariant`, `fetchPackStream`, `openPack`, `openPackStream`
+- `packLevel`, `placeModel`, `reducedToSampled`
 
 ## `zorzajs/audio`
 
@@ -114,7 +114,7 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/pack`
 
-- `GlbError`, `PackError`, `buildPack`, `createPackWorkers`, `encodeJob`, `loadGlb`
+- `GlbError`, `PackError`, `buildPack`, `createPackWorkers`, `encodeJob`, `glbFromGltf`, `loadGlb`
 
 ## `zorzajs/pack/worker`
 
