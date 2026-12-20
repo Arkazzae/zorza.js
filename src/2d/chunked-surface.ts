@@ -1,6 +1,7 @@
 import { fail } from '../core/assert.ts';
 import { finite32 } from './camera.ts';
-import { checkColorMap, type ColorMap2D } from './color-map.ts';
+import type { ColorMap2D } from './color-map.ts';
+import { checkColorMap } from './scene-effects.ts';
 import type { Engine2D, PixelLayout2D } from './engine.ts';
 import { DrawScene, validRegion, type Region2D, type Scene2D, type Texture2D } from './scene.ts';
 import type { Sprite2D } from './sprite-objects.ts';

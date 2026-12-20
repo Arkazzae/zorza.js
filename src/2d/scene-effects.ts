@@ -1,6 +1,6 @@
 import { fail } from '../core/assert.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
-import { checkColorMap, type ColorMap2D, type ColorMapBackend, type ColorMapRecord, type ColorMapSource2D } from './color-map.ts';
+import type { ColorMap2D, ColorMapBackend, ColorMapRecord, ColorMapSource2D } from './color-map.ts';
 import type {
   HookParam2D, HookParamOwner2D, HookParams2D, SceneHooks2D, SpriteHookBackend, SpriteHookBinding2D, SpriteHookRecord,
 } from './sprite-hook-record.ts';
@@ -23,6 +23,11 @@ export interface EffectScene2D {
   readonly mem: GpuMemory;
   readonly mapFormats: readonly TextureFormat2D[] | undefined;
   touch(): void;
+}
+
+/** Only the data formats declared for a scene have compiled colour-map variants. */
+export function checkColorMap(formats: readonly TextureFormat2D[] | undefined, format: TextureFormat2D): void {
+  if (format !== 'rgba8' && !formats?.includes(format)) fail(`2D scene: colour maps over ${format} textures were not declared`);
 }
 
 /**
