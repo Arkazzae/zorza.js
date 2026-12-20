@@ -18,6 +18,7 @@ import { SHAPE_BYTES } from './shapes.ts';
 import { spriteHookArguments, type SpriteHookDef2D, type SpriteHookRecord } from './sprite-hook-record.ts';
 import type { SceneStyles2D } from './renderer.ts';
 import { QUAD_BYTES, type DrawScene } from './scene.ts';
+import { fullLayer } from './target-layer.ts';
 import type { GpuBase2D, GpuTextureRecord } from './webgpu.ts';
 import type { GpuFeatures2D } from './features-webgpu.ts';
 
@@ -236,6 +237,7 @@ export async function createGpuVariants2D(base: GpuBase2D) {
   let layerPipeline: GPURenderPipeline;
   let canvasScratch: GpuTextureRecord | undefined;
   let present: Awaited<ReturnType<typeof import('./target-layer-webgpu.ts').prepare>> | undefined;
+  let presentLayer: typeof present;
   const makeTexture = base.makeTexture;
   if (options.transparent) {
     const { prepare, layerShader } = await import('./target-layer-webgpu.ts');
@@ -248,8 +250,25 @@ export async function createGpuVariants2D(base: GpuBase2D) {
     const resolve = await prepare(base);
     options.resolveLayer = (scratch, target, encoder) => resolve(scratch as GpuTextureRecord, (target as GpuTextureRecord).view, encoder!);
     present = await prepare(base, true);
+    presentLayer = await prepare(base, true, true);
   }
   freeze(cache);
+  function submit(encoder: GPUCommandEncoder, frameNumber: number, target?: GpuTextureRecord): void {
+    if (timer && !target) {
+      timer.frameTag = frameNumber;
+      timers!.resolveTimer(timer, encoder);
+    }
+    try {
+      commands[0] = encoder.finish();
+      queue.submit(commands);
+      // Recording the resolve did not modify the texture. Only a submitted frame supersedes CPU writes.
+      if (target?.layer) target.layer.useScratch(target, !!options.transparent);
+      if (timer && !target) timers!.afterSubmitTimer(timer);
+    } finally {
+      commands[0] = null!;
+      attachment.view = null!;
+    }
+  }
   return {
     get lateCompiles() { return cache.lateCreations; },
     /** The colour maps' bind groups (color-map-webgpu.ts). */
@@ -308,6 +327,14 @@ export async function createGpuVariants2D(base: GpuBase2D) {
       }
       const glowFrame = !layer && bloom?.enabled ? bloom.frame(target?.width ?? gpu.canvas.width, target?.height ?? gpu.canvas.height, target) : null;
       const screen = !target && present;
+      const direct = screen && fullLayer(scene, projection, gpu.canvas.width, gpu.canvas.height);
+      if (direct) {
+        const encoder = device.createCommandEncoder();
+        presentLayer!(direct, context.getCurrentTexture().createView(), encoder, timing);
+        passCount = 1;
+        submit(encoder, frameNumber);
+        return extraUpload;
+      }
       if (screen && (canvasScratch?.width !== gpu.canvas.width || canvasScratch.height !== gpu.canvas.height)) {
         const next = makeTexture(gpu.canvas.width, gpu.canvas.height, true);
         if (canvasScratch) releaseTexture(mem, canvasScratch.texture);
@@ -391,20 +418,7 @@ export async function createGpuVariants2D(base: GpuBase2D) {
         layer.resolve(layer.scratch, target, encoder);
         passCount += 1 + (layer.extraPasses ?? 0);
       }
-      if (timer && !target) {
-        timer.frameTag = frameNumber;
-        timers!.resolveTimer(timer, encoder);
-      }
-      try {
-        commands[0] = encoder.finish();
-        queue.submit(commands);
-        // Recording the resolve did not modify the texture. Only a submitted frame supersedes CPU writes.
-        if (layer && target) layer.useScratch(target, !!options.transparent);
-        if (timer && !target) timers!.afterSubmitTimer(timer);
-      } finally {
-        commands[0] = null!;
-        attachment.view = null!;
-      }
+      submit(encoder, frameNumber, target);
       return extraUpload;
     },
     async readTexture(target: GpuTextureRecord, out: Uint8Array): Promise<Uint8Array> {

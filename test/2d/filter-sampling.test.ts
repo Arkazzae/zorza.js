@@ -9,6 +9,69 @@ import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 
 for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(backend + ' presents a filtered layer directly only for an unmodified one-to-one canvas copy', async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const { gl } = createFakeGl();
+    Object.assign(gl, { getContextAttributes: () => ({ alpha: true, antialias: false, premultipliedAlpha: true }) });
+    try {
+      const engine = await createEngine2D(gpu?.canvas ?? new FakeCanvas(gl, 64, 48).canvas, { backend, transparent: true });
+      try {
+        engine.resize(64, 48);
+        const layer = createGroupLayer(engine, { width: 64, height: 48 });
+        const scene = engine.createScene({ clearColor: [0, 0, 0, 0] });
+        const sprite = scene.addSprite({ texture: layer.texture });
+        const camera = engine.createCamera({ x: 32, y: 24 });
+        const target = engine.createRenderTarget(64, 48);
+        const other = engine.createScene({ clearColor: [0, 0, 0, .1] });
+        other.addSprite({ texture: layer.texture });
+        await Promise.all([scene.ready, layer.ready, other.ready]);
+        const effect = await filterGroup(engine, layer, [{ blur: 1 }]);
+        layer.update();
+        const check = (passes: number, output?: typeof target) => {
+          engine.render(scene, camera, output);
+          assert.equal(engine.stats.passCount, passes);
+          assert.equal(engine.stats.lateCompiles, 0);
+        };
+        const before = engine.stats.targetBytes;
+        check(1);
+        check(1);
+        assert.equal(engine.stats.targetBytes, before);
+        sprite.visible = false; check(2);
+        sprite.visible = true; check(1);
+        const cover = scene.addSprite({ texture: target });
+        check(2);
+        sprite.layer = 1; check(2);
+        cover.visible = false; check(1);
+        cover.visible = true; check(2);
+        cover.remove(); check(1);
+        check(2, target);
+        check(1);
+        sprite.x = 1; check(2);
+        sprite.x = 0; check(1);
+        sprite.alpha = .75; check(2);
+        sprite.alpha = 1; check(1);
+        sprite.tint = 0xabcdef; check(2);
+        sprite.tint = 0xffffff; check(1);
+        sprite.flipY = true; check(2);
+        sprite.flipY = false; check(1);
+        camera.setView(32, 24, 2); check(2);
+        camera.setView(32, 24, 1); check(1);
+        engine.render(other, camera);
+        assert.equal(engine.stats.passCount, 2);
+        effect.remove();
+        check(2);
+        layer.update();
+        check(2);
+        const chain = await filterGroup(engine, layer, [
+          { blur: 1 }, { colorMatrix: [0,1,0,0,0, 0,0,1,0,0, 1,0,0,0,0, 0,0,0,1,0] },
+        ]);
+        layer.update();
+        check(2);
+        chain.remove();
+      } finally { engine.destroy(); }
+    } finally { gpu?.restore(); }
+  });
+
   test(backend + ' static batches follow the resolved layer across filters and retries', async () => {
     const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
     const { gl } = createFakeGl();

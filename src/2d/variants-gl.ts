@@ -14,6 +14,7 @@ import { QUAD_BYTES, type DrawScene } from './scene.ts';
 import { SHAPE_GL_FRAGMENT, SHAPE_GL_VERTEX } from './shape-gl-shaders.ts';
 import { SHAPE_BYTES, SHAPE_FLOATS } from './shapes.ts';
 import { spriteHookArguments, type SpriteHookDef2D } from './sprite-hook-record.ts';
+import { fullLayer } from './target-layer.ts';
 import type { TextureFormat2D, TextureFormatInfo2D } from './texture-formats.ts';
 import type { GlBase2D, GlTextureRecord } from './webgl2.ts';
 import type { GlFeatures2D } from './features-gl.ts';
@@ -70,12 +71,13 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
   }
   const targetFrames = new Set<WebGLFramebuffer>();
   const captureFences = new Set<WebGLSync>();
-  let layerQuad: WebGLProgram, layerCamera: WebGLUniformLocation | null;
+  let layerQuad: WebGLProgram, layerCamera: WebGLUniformLocation | null, presentLayer: WebGLProgram;
   if (options.transparent) {
     const attrs = gl.getContextAttributes();
     if (!attrs?.alpha || !attrs.premultipliedAlpha) fail('2D transparency requires a fresh canvas with premultiplied alpha');
-    const { prepare, layerFragment } = await import('./target-layer-gl.ts');
+    const { prepare, layerFragment, vertex, presentFragment } = await import('./target-layer-gl.ts');
     options.resolveLayer = await prepare(base);
+    compile('2D filtered layer to canvas', vertex, presentFragment, program => { presentLayer = program; }, startup);
     compile('2D layer quads', quadVertex(false), layerFragment, program => {
       layerQuad = program;
       layerCamera = gl.getUniformLocation(program, 'camera');
@@ -277,16 +279,18 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       const height = destination?.height ?? gl.drawingBufferHeight;
       const shapes = scene.shapeStream, emission = scene.emissionBuffer, batching = scene.features;
       const edit = batching?.glyph;
+      const direct = !destination && options.transparent && fullLayer(scene, projection, width, height);
       let glowFrame;
       let extraUpload = 0;
       try {
         glowFrame = !layer && bloom?.enabled ? bloom.frame(width, height, destination) : null;
-        if (!destination && !glowFrame) base.fitTarget(width, height);
+        if (!destination && !glowFrame && !direct) base.fitTarget(width, height);
         if (!destination) timer?.begin(frame);
         passCount = 1;
-        gl.bindFramebuffer(gl.FRAMEBUFFER, glowFrame?.framebuffer ?? (layer?.scratch as GlTextureRecord | undefined)?.framebuffer ?? destination?.framebuffer ?? framebuffer);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, direct ? null :
+          glowFrame?.framebuffer ?? (layer?.scratch as GlTextureRecord | undefined)?.framebuffer ?? destination?.framebuffer ?? framebuffer);
         gl.viewport(0, 0, width, height);
-        gl.clearBufferfv(gl.COLOR, 0, scene.clear);
+        if (!direct) gl.clearBufferfv(gl.COLOR, 0, scene.clear);
         if (glowFrame) bloom!.clearEmission();
         gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
         if (edit) extraUpload += features!.uploadGlyph(scene, upload);
@@ -316,6 +320,17 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
         }
         if (!destination) timer?.end(true);
         throw error;
+      }
+      if (direct) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+        gl.useProgram(presentLayer);
+        gl.bindVertexArray(emptyArray);
+        gl.bindTexture(gl.TEXTURE_2D, direct.texture.handle);
+        gl.disable(gl.BLEND);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindVertexArray(null);
+        timer?.end();
+        return extraUpload;
       }
       const baseQuad = glowFrame?.emissive ? quadSdr! : quad;
       const baseCamera = glowFrame?.emissive ? cameraSdr : camera;
