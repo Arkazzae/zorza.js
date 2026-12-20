@@ -1,5 +1,5 @@
 import { fail } from '../core/assert.ts';
-import { createMesh, type Mesh2D } from './mesh.ts';
+import { TriangleBatch, type Mesh2D } from './mesh.ts';
 import type { Texture2D } from './scene.ts';
 
 /** A grid of columns × rows vertices covering the texture in world units. */
@@ -7,7 +7,9 @@ export function createMeshGrid(texture: Texture2D, columns: number, rows: number
   if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 2 || rows < 2 || columns * rows > 0x7fffffff / 24) {
     fail('2D grid: expected at least two rows and columns within the buffer limit');
   }
-  const positions = new Float32Array(columns * rows * 2), uvs = new Float32Array(positions.length);
+  // Disjoint views retain separate dirty flags. A draw changing both can send their full span once.
+  const pairs = columns * rows * 2, coords = new Float32Array(2 * pairs);
+  const positions = coords.subarray(0, pairs), uvs = coords.subarray(pairs);
   const indices = new Uint32Array((columns - 1) * (rows - 1) * 6);
   let k = 0;
   for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
@@ -21,7 +23,7 @@ export function createMeshGrid(texture: Texture2D, columns: number, rows: number
       indices[k++] = i + 1; indices[k++] = i + columns + 1; indices[k++] = i + columns;
     }
   }
-  return createMesh({ positions, uvs, indices, texture, layer });
+  return new TriangleBatch({ positions, uvs, indices, texture, layer }, coords);
 }
 
 /** Bend a two-row grid around a polyline. Each column spans the ribbon's width. */

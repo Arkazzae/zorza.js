@@ -69,6 +69,8 @@ export class TriangleBatch extends ShapeBatch implements Mesh2D {
   readonly texture?: Texture2D;
   /** @internal */
   readonly streams: readonly (Float32Array | Uint32Array)[];
+  /** @internal Grid positions followed by UVs in one allocation, the same size as the color stream. */
+  readonly coords?: Float32Array;
   /** @internal */
   source?: TextureRecord;
   /** @internal */
@@ -80,7 +82,7 @@ export class TriangleBatch extends ShapeBatch implements Mesh2D {
   #writes = 0;
   #bytes = 0;
 
-  constructor(options: MeshOptions2D) {
+  constructor(options: MeshOptions2D, coords?: Float32Array) {
     super({ capacity: 0, layer: options.layer });
     const { positions, indices, uvs, colors, texture } = options;
     if (!(positions instanceof Float32Array) || positions.length < 6 || positions.length % 2 ||
@@ -89,6 +91,7 @@ export class TriangleBatch extends ShapeBatch implements Mesh2D {
       (colors !== undefined && (!(colors instanceof Float32Array) || colors.length !== positions.length * 2))) {
       fail('2D mesh: expected xy and uv pairs, RGBA colors and index triples');
     }
+    this.coords = coords;
     this.positions = positions;
     this.indices = indices;
     this.uvs = uvs ?? new Float32Array(positions.length);
@@ -149,7 +152,8 @@ export class TriangleBatch extends ShapeBatch implements Mesh2D {
     const bytes = this.driver!.draw(this, projection, y, pass, target, bloom);
     if (this.mask) {
       this.#bytes += bytes;
-      for (let k = 0; k < 4; k++) this.#writes += (this.mask >> k) & 1;
+      const mask = this.coords && (this.mask & 3) === 3 ? this.mask & ~2 : this.mask;
+      for (let k = 0; k < 4; k++) this.#writes += (mask >> k) & 1;
       this.mask = 0;
     }
     return bytes;

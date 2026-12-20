@@ -56,13 +56,15 @@ export async function prepare(base: GlBase2D, mem: GpuMemory, mesh: TriangleBatc
   const array = gl.createVertexArray() ?? fail('2D mesh: could not create vertex array');
   gl.bindVertexArray(array);
   const buffers: WebGLBuffer[] = [];
+  const uvOffset = mesh.coords ? mesh.positions.byteLength : 0;
   try {
     for (let k = 0; k < 4; k++) {
       const target = k === 3 ? gl.ELEMENT_ARRAY_BUFFER : gl.ARRAY_BUFFER;
-      buffers.push(createGlBuffer(record, mem, '2d mesh', mesh.streams[k].byteLength, target).handle);
+      const data = k === 0 && mesh.coords ? mesh.coords : mesh.streams[k];
+      buffers.push(k === 1 && uvOffset ? buffers[0] : createGlBuffer(record, mem, '2d mesh', data.byteLength, target).handle);
       if (k < 3 && (textured || k !== 1)) {
         gl.enableVertexAttribArray(k);
-        gl.vertexAttribPointer(k, k === 2 ? 4 : 2, gl.FLOAT, false, 0, 0);
+        gl.vertexAttribPointer(k, k === 2 ? 4 : 2, gl.FLOAT, false, 0, k === 1 ? uvOffset : 0);
       }
     }
   } catch (error) {
@@ -79,10 +81,16 @@ export async function prepare(base: GlBase2D, mem: GpuMemory, mesh: TriangleBatc
       gl.uniform4f(camera, p[0], y * p[1], p[2], y * p[3]);
       gl.bindVertexArray(array);
       let bytes = 0;
-      for (let k = 0; k < 4; k++) if (m.mask & (1 << k)) {
+      const coords = (m.mask & 3) === 3 ? m.coords : undefined;
+      if (coords) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0]);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, coords);
+        bytes = coords.byteLength;
+      }
+      for (let k = coords ? 2 : 0; k < 4; k++) if (m.mask & (1 << k)) {
         const target = k === 3 ? gl.ELEMENT_ARRAY_BUFFER : gl.ARRAY_BUFFER;
         gl.bindBuffer(target, buffers[k]);
-        gl.bufferSubData(target, 0, m.streams[k]);
+        gl.bufferSubData(target, k === 1 ? uvOffset : 0, m.streams[k]);
         bytes += m.streams[k].byteLength;
       }
       if (textured) gl.bindTexture(gl.TEXTURE_2D, (m.source as GlTextureRecord).texture.handle);
