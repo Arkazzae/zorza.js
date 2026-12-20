@@ -1326,3 +1326,4 @@ export function placeModel(
 export type { PackHeader, PackToc, ReducedClipFields, TocModelNode, TocTexture, TocTextureVariant } from './pack-format.ts';
 export type { TocAuthoredScene, TocAuthoredNode, TocAuthoredLight, TocAuthoredCamera, TocAuthoredExtras } from './pack-format.ts';
 export { authoredCameras } from './authored-view.ts';
+export { addAuthoredModel, type AuthoredModel } from './authored-visibility.ts';

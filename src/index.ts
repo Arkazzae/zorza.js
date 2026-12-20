@@ -19,7 +19,8 @@ export { createRenderLoop } from './core/render-loop.ts';
 export { parseRgbe, type RgbeImage } from './asset/rgbe.ts';
 export type { MaterialGlass, MaterialImpostor, MaterialSpecular, SecondaryUvSlot } from './scene-contract/content-types.ts';
 export {
-  Pack, PackError, fetchPackStream, openPack, openPackStream, packLevel, placeModel,
+  Pack, PackError, addAuthoredModel, authoredCameras, fetchPackStream, openPack, openPackStream, packLevel, placeModel,
+  type AuthoredModel, type TocAuthoredCamera, type TocAuthoredExtras, type TocAuthoredLight, type TocAuthoredNode, type TocAuthoredScene,
   type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type PackContentOptions, type PackedVolumeDensity, type PackLevel, type PackLines, type PackPlacement, type ReducedClipData,
   type SkeletonData, type StreamPackOptions, type TextureCompression,
 } from './asset/pack-reader.ts';
