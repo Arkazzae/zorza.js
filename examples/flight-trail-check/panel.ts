@@ -34,6 +34,7 @@ export async function panelCheck(width: number, height: number, wall: MeshDesc):
       { camera: camera(), mask: front, rect: at(3), temporalScale: 1 },
     ]);
     let moving = 0, still = 0, outside = 0, aa = 0, mismatch = 0, errors = 0, late = 0;
+    let motionSamples = 0, stillSamples = 0, stimulus = 0;
     for (let frame = 0; frame < 88; frame++) {
       // The shutter sweeps six pixels a frame for sixteen frames and then disappears.
       const step = frame - 64, x = 136 + 6 * Math.max(0, step);
@@ -44,6 +45,8 @@ export async function panelCheck(width: number, height: number, wall: MeshDesc):
       for (let i = 0; i < 5; i++) expectViewFrame(views, i, frame + 1, i !== 1);
       if (step <= 0) continue;
       const rgba = readCanvas(canvas), stride = width * 4;
+      const centre = rgba[(150 * canvas.width + (step < 16 ? x : 226)) * 4];
+      if (step < 16 ? centre > 240 : centre < 180) stimulus++;
       for (let y = 4; y < height - 4; y++) for (let p = 4; p < width - 4; p++) {
         const i = (y * canvas.width + p) * 4;
         for (let c = i; c < i + 3; c++) {
@@ -53,14 +56,22 @@ export async function panelCheck(width: number, height: number, wall: MeshDesc):
             outside += Math.abs(b - control);
             aa += Math.abs(a - control);
           }
-          if (step < 16 && p >= x - 40 && p < x - 24) moving += Math.abs(b - a);
-          if (step >= 16 && p >= 202 && p < 250) still += Math.abs(b - a);
+          if (step < 16 && p >= x - 40 && p < x - 24) { moving += Math.abs(b - a); motionSamples++; }
+          if (step >= 16 && p >= 202 && p < 250) { still += Math.abs(b - a); stillSamples++; }
         }
       }
     }
     check('panel and instance agree', mismatch === 0, { mismatch });
     check('the foreground keeps its own temporal filter', outside === 0 && aa > 0, { outside, aa });
-    check('panel motion and recovery samples', moving > 0 && still > 0, { moving, still });
+    // Error in display steps against the same source, behind the trailing edge for
+    // fifteen moving frames and over the shutter's last footprint for eight more.
+    const motionMean = moving / motionSamples, stillMean = still / stillSamples;
+    check('panel follows motion and recovery', stimulus === 23 && motionMean < 8 && stillMean < 6,
+      { moving, still, motionMean, stillMean, stimulus });
+    await new Promise(resolve => setTimeout(resolve, 80));
+    engine.frameViews(scene, views, 88 * 1000 / 60);
+    errors += engine.stats.gpuErrors;
+    late += engine.stats.lateCompiles;
     check('panel backend and counters', engine.backend === backend && errors === 0 && late === 0, { errors, late });
     views.release();
     scene.destroy();

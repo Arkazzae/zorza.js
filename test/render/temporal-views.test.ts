@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import { TP_PREV } from '../../src/render/taa-math.ts';
+import { TAA_INVALID_VELOCITY, TAA_JITTER_LENGTH, TAA_PANEL, TP_PREV } from '../../src/render/taa-math.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
@@ -75,6 +75,70 @@ test('only a native WebGPU texture view uses the filtered copy, including at a t
 });
 
 for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(backend + ' only a settled native view marks panels, even across a shared program and a cut', async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const gl = gpu ? null : createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl;
+    const engine = await createEngine(gpu?.canvas ?? new FakeCanvas(gl!, 64, 48).canvas, { backend, tier: 'medium' });
+    try {
+      assert.ok(TAA_PANEL > TAA_INVALID_VELOCITY);
+      let marked = false, draws = 0;
+      if (gl) {
+        const uniform = gl.uniform1i.bind(gl), draw = gl.drawElementsInstanced.bind(gl);
+        gl.uniform1i = (loc, value) => {
+          if ((loc as { uniform?: string } | null)?.uniform === 'panel') marked = !!value;
+          uniform(loc, value);
+        };
+        // The last draw of the velocity pass uses the program's current flag.
+        gl.drawElementsInstanced = (...args) => { draws++; draw(...args); };
+      } else {
+        const device = gpu!.device() as unknown as GPUDevice;
+        const create = device.createCommandEncoder.bind(device);
+        device.createCommandEncoder = (...args) => {
+          const encoder = create(...args), begin = encoder.beginRenderPass.bind(encoder);
+          encoder.beginRenderPass = desc => {
+            const pass = begin(desc);
+            if (desc.label === 'taa movers') {
+              const pipeline = pass.setPipeline.bind(pass), draw = pass.drawIndexed.bind(pass);
+              pass.setPipeline = p => { marked = p.label.endsWith('.panel'); pipeline(p); };
+              pass.drawIndexed = (...a) => { draws++; draw(...a); };
+            }
+            return pass;
+          };
+          return encoder;
+        };
+      }
+      const base = content();
+      const scene = await engine.createScene({ ...base, textures: [...base.textures!, { usage: 'color', target: { width: 64, height: 48 } }] });
+      scene.add(0, { visibility: 1 });
+      const panel = scene.add(0, { visibility: 2, materials: [1] });
+      const camera = engine.createCamera(), portal = engine.createCamera();
+      const prepare = (temporalScale: number) => engine.prepareViews(scene, [
+        { camera: portal, mask: 1, destination: 0, temporalScale: 1 },
+        { camera, mask: 2, destination: 1, temporalScale },
+      ]);
+      const native = await prepare(1), small = await prepare(0.5);
+      let frame = 0;
+      const run = (views: typeof native, enabled: boolean) => {
+        for (let i = 0; i <= 2 * TAA_JITTER_LENGTH; i++) {
+          draws = 0;
+          engine.frameViews(scene, views, frame++ * 16);
+          assert.ok(draws > 0);
+          assert.equal(marked, enabled && i === 2 * TAA_JITTER_LENGTH, 'history age ' + i);
+        }
+      };
+      run(native, true);
+      run(small, false);
+      run(native, true);
+      native.cut(1);
+      run(native, true);
+      panel.material = 0;
+      engine.frameViews(scene, native, frame * 16);
+      assert.equal(marked, false, 'ordinary material restores ordinary motion');
+      assert.equal(engine.stats.lateCompiles, 0);
+      assert.equal(engine.stats.gpuErrors, 0);
+    } finally { engine.destroy(); gpu?.restore(); }
+  });
+
   test(backend + ' temporal views isolate resets, raster sizes and single-camera stats', async () => {
     const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
     const canvas = fake?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas;
