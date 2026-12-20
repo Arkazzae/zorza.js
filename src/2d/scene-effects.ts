@@ -31,6 +31,8 @@ export interface EffectScene2D {
  * scene of plain sprites downloads none of it.
  */
 export class SceneEffects2D<R extends TextureRecord> {
+  /** Layers track hook parameter writes separately because they need no new quad upload. */
+  revision = 0;
   /** The effect of each slot, or null. */
   readonly slots: (RetainedEffect2D<R> | null)[];
   readonly #cache = new WeakMap<EffectDefinition2D, WeakMap<R, RetainedEffect2D<R>>>();
@@ -131,6 +133,7 @@ export class SceneEffects2D<R extends TextureRecord> {
     if (!hook.definition.params.includes(field)) fail('2D sprite: expected a sprite drawn through a hook');
     this.#hooks!.write(hook, field, value);
     this.#backend?.hookBackend?.writeSpriteHook(hook);
+    this.revision++;
   }
 
   read(slot: number, field: HookParam2D): number | number[] {
