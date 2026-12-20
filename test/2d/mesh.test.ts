@@ -1,10 +1,32 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createEngine2D, createMesh, createMeshGrid, createShapes, projectQuad, updateRope } from '../../src/2d/index.ts';
+import { createEngine2D, createMesh, createMeshGrid, createShapes, projectQuad, updatePathMesh, updateRope } from '../../src/2d/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 
 const triangle = () => ({ positions: new Float32Array([0, 0, 40, 0, 0, 40]), indices: new Uint32Array([0, 1, 2]) });
+
+test('a path edit cannot borrow vertices from a previous, larger mesh', () => {
+  const mesh = createMesh({
+    positions: new Float32Array([0, 0, 40, 0, 40, 40, 0, 40]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+  });
+  const state = () => [mesh.indexCount, mesh.positions.slice(), mesh.colors.slice(), mesh.indices.slice()];
+  const initial = state();
+  const data = { ...triangle(), colors: new Float32Array(12) };
+  for (const bad of [
+    { ...data, indices: new Uint32Array([0, 1, 3]) },
+    { ...data, indices: new Uint32Array([0, 1]) },
+    { ...data, colors: new Float32Array(8) },
+    { ...data, colors: new Float32Array(12).fill(NaN) },
+    { ...data, positions: new Float32Array(6).fill(Infinity) },
+  ]) {
+    assert.throws(() => updatePathMesh(mesh, bad));
+    assert.deepEqual(state(), initial);
+  }
+  updatePathMesh(mesh, data);
+  assert.equal(mesh.indexCount, 3);
+  assert.deepEqual(mesh.positions.slice(0, 6), data.positions);
+});
 
 test('indexed mesh validates streams, bounds and triangle prefixes', () => {
   assert.throws(() => createMesh({ ...triangle(), uvs: new Float32Array(2) }), /pairs/);
