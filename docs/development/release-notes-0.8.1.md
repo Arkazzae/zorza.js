@@ -4,6 +4,8 @@ This version is in preparation. See the [previous release](release-notes-0.8.0.m
 
 ## 2D
 
+Use `fitCameraOnResize` to keep a board in view, or `onResize` for custom layout. You can omit the output object for an occasional call to `screenToWorld` or `worldToScreen`. Use `textureFromCanvas` to turn a drawing into a texture.
+
 Use [sprite groups](../reference/api/2d.md#sprite-groups) to move a set of sprites together. For a panel whose contents rarely change, use `addCachedGroup`. Moving its display sprite reuses the panel texture.
 
 For a soft shadow or a cropped panel, create a layer with `createGroupLayer`. Apply filters with `filterGroup` and mask the result with `createLayerMask`. These [offscreen effects](../reference/api/2d.md#cached-panels-masks-and-filters) and cached panels require an engine created with `transparent: true`.
@@ -21,6 +23,8 @@ On WebGPU, a batch of sprites with nearest filtering selects one of 16 textures 
 - When a replacement level needs memory held by a cancelled read, the stream waits for that read to finish. Make custom readers respond promptly to cancellation.
 
 ## Rendering and scene edits
+
+Use [`screenToPlane`](../guides/picking-and-lines.md#pick-a-point-on-a-plane) from `zorzajs/input` to pick a point on a floor or wall. Pass a reusable output array when dragging.
 
 - WebGPU resolves multisampled depth for temporal antialiasing even with depth of field off. Static materials with vertex hooks refresh their history even when the displacement bound is zero.
 - Soft particles still require high or ultra quality. Volume fading also works with soft particles off.
