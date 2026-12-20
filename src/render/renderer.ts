@@ -28,7 +28,7 @@ import {
 } from './forward-pipelines.ts';
 import { forwardVariantsFor } from './forward-variants.ts';
 import {
-  F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
+  F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_JITTER, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
 } from './frame-uniforms.ts';
 import { createFrameUniforms, uploadFrameUniforms } from './frame-uniforms-webgpu.ts';
 import { lightCount, writeLight, type LightList } from './lights.ts';
@@ -1237,7 +1237,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   f.set(camera.viewProj, F_VIEW_PROJ);
   f.set(camera.proj, F_PROJ);
   f.set(camera.invViewProj, F_INV_VIEW_PROJ);
-  // Temporal antialiasing, once loaded, jitters what the shaders read only, over these: the Camera stays unjittered.
+  // The previous view may have stopped before its resolve. Start with the camera's unjittered projection.
+  f[F_JITTER] = f[F_JITTER + 1] = 0;
   r.post.taa?.begin(scene, camera, rw, rh, f, stats.taa, !direct && r.post.taaOn);
   f.set(camera.view, F_VIEW);
   f[F_CAMERA] = camera.position[0]; f[F_CAMERA + 1] = camera.position[1]; f[F_CAMERA + 2] = camera.position[2]; f[F_CAMERA + 3] = camera.near;

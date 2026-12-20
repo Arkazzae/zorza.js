@@ -7,7 +7,7 @@ import { forwardFragmentGlsl, forwardVertexGlsl } from '../../shaders/gl/forward
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type MaterialDesc, type SceneContent } from '../../src/engine.ts';
 import { resolveMaterial } from '../../src/render/content-defaults.ts';
-import { FrameStruct } from '../../src/render/frame-uniforms.ts';
+import { F_JITTER, FrameStruct } from '../../src/render/frame-uniforms.ts';
 import { createFeatureTable, customIndex, variantHook } from '../../src/render/forward-variants.ts';
 import { FEATURE_MORPH, FEATURE_SECONDARY_UV } from '../../src/scene-contract/geometry-features.ts';
 import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
@@ -17,7 +17,6 @@ import { hookForwardWgsl } from '../../src/render/hooks.ts';
 import { I_MATERIAL, INSTANCE_FLOATS } from '../../src/render/instance-layout.ts';
 import { buildMaterialTables, materialGroupKeys, materialSamplerState } from '../../src/render/materials.ts';
 import { f32Index } from '../../src/render/struct-layout.ts';
-import { F_JITTER } from '../../src/render/taa-math.ts';
 import { baseTextureOf, unjitterHook, unjitterIndex } from '../../src/render/view-unjitter.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
@@ -218,7 +217,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       };
       if (gl) {
         const upload = gl.bufferSubData.bind(gl);
-        gl.bufferSubData = ((target: number, offset: number, data: Float32Array, start = 0, length?: number) => {
+        gl.bufferSubData = ((target: number, offset: number, data: Float32Array, start: number = 0, length?: number) => {
           if (target === gl.UNIFORM_BUFFER && length === FrameStruct.size / 4) record(data);
           upload(target, offset, data, start, length);
         }) as typeof upload;

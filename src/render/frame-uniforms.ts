@@ -41,7 +41,7 @@ const FRAME_FIELDS: readonly FieldDef[] = [
   ['shadowAtlas', 'vec4f'],
   // xy the temporal resolve's jitter this frame in raster pixels (x right, y down), 0 on a frame it does not jitter:
   // what a material whose base colour is a view target takes back where it samples it (view-unjitter.ts). zw unused.
-  // Written by the resolve (taa-frame.ts, gl/taa.ts) and read by no other text; an upscaler that jitters reads it too.
+  // Reset at the start of each view before the resolve (taa-frame.ts, gl/taa.ts) can override it.
   ['jitter', 'vec4f'],
   // Reserved: keeps the shared WGSL/GLSL frame block layout. Irradiance grids use a separate buffer.
   ['probeDims', 'vec4u'],
@@ -90,6 +90,7 @@ export const F_POST = f32Index(FrameStruct, 'post');
 export const F_COUNTS = f32Index(FrameStruct, 'counts');
 export const F_SHADOW_MATRICES = f32Index(FrameStruct, 'shadowMatrices');
 export const F_SHADOW_ATLAS = f32Index(FrameStruct, 'shadowAtlas');
+export const F_JITTER = f32Index(FrameStruct, 'jitter');
 export const F_CLUSTER_DIMS = f32Index(FrameStruct, 'clusterDims');
 export const F_CLUSTER_DEPTH = f32Index(FrameStruct, 'clusterDepth');
 export const F_SHADOW_RECTS = f32Index(FrameStruct, 'shadowRects');
