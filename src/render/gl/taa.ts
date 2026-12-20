@@ -401,7 +401,18 @@ function buildGlTaa(
     prev.transforms = prev.joints = prev.blocks = null;
     prev.stretchBase = -1;
   };
-  const copyRead = gl.createFramebuffer(), copyDraw = gl.createFramebuffer();
+  const framebuffer = (): WebGLFramebuffer => {
+    const fbo = gl.createFramebuffer();
+    if (fbo === null) throw new EngineError('WebGL could not create a TAA framebuffer (context lost?)');
+    return fbo;
+  };
+  const copyRead = framebuffer();
+  let copyDraw: WebGLFramebuffer;
+  try { copyDraw = framebuffer(); }
+  catch (error) {
+    if (!owner.lost) gl.deleteFramebuffer(copyRead);
+    throw error;
+  }
   /** The scene this frame's movers draw (begin): its dynamic list as the main pass drew it. */
   let moversScene: GlRenderScene | null = null;
   const t: Targets = {
@@ -417,8 +428,9 @@ function buildGlTaa(
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    const fbo = gl.createFramebuffer();
-    if (fbo === null) throw new EngineError('WebGL could not create a TAA framebuffer (context lost?)');
+    let fbo: WebGLFramebuffer;
+    try { fbo = framebuffer(); }
+    catch (error) { release(mem, tex); throw error; }
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, attachment, gl.TEXTURE_2D, tex.handle, 0);
     return [tex, fbo];
@@ -438,18 +450,22 @@ function buildGlTaa(
     if (t.width === width && t.height === height && t.history[0] !== null) return;
     free(owner.lost);
     t.width = width; t.height = height;
-    const [h0, f0] = target('taa history 0', gl.RGBA16F, 8, gl.COLOR_ATTACHMENT0, gl.LINEAR);
-    const [h1, f1] = target('taa history 1', gl.RGBA16F, 8, gl.COLOR_ATTACHMENT0, gl.LINEAR);
-    t.history = [h0, h1]; t.historyFbo = [f0, f1];
-    [t.velocity, t.velocityFbo] = target('taa velocity', gl.RG16F, 4, gl.COLOR_ATTACHMENT0, gl.NEAREST);
-    // Depth is not filterable: read with texelFetch, and NEAREST so the texture is complete.
-    [t.depth, t.depthFbo] = target('taa scene depth', gl.DEPTH_COMPONENT32F, 4, gl.DEPTH_ATTACHMENT, gl.NEAREST);
-    if (taa.viewScale) [t.previousDepth, t.previousDepthFbo] = target('taa previous depth', gl.DEPTH_COMPONENT32F, 4, gl.DEPTH_ATTACHMENT, gl.NEAREST);
-    t.moversFbo = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, t.moversFbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.velocity.handle, 0);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t.depth.handle, 0);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    try {
+      // Register each attachment before the next allocation can fail.
+      for (let i = 0; i < 2; i++) [t.history[i], t.historyFbo[i]] = target('taa history ' + i, gl.RGBA16F, 8, gl.COLOR_ATTACHMENT0, gl.LINEAR);
+      [t.velocity, t.velocityFbo] = target('taa velocity', gl.RG16F, 4, gl.COLOR_ATTACHMENT0, gl.NEAREST);
+      // Depth is not filterable: read with texelFetch, and NEAREST so the texture is complete.
+      [t.depth, t.depthFbo] = target('taa scene depth', gl.DEPTH_COMPONENT32F, 4, gl.DEPTH_ATTACHMENT, gl.NEAREST);
+      if (taa.viewScale) [t.previousDepth, t.previousDepthFbo] = target('taa previous depth', gl.DEPTH_COMPONENT32F, 4, gl.DEPTH_ATTACHMENT, gl.NEAREST);
+      t.moversFbo = framebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.moversFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.velocity.handle, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t.depth.handle, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    } catch (error) {
+      free(owner.lost);
+      throw error;
+    }
   };
 
   /** Copies `source` into `copy` (made again when the table grew), whole: an RGBA32F (or RGBA32UI) blit. Returns the copy. */
