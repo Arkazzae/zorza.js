@@ -92,6 +92,8 @@ export interface GlViewDestination {
   targetFbo: WebGLFramebuffer | null;
   /** On the canvas: whether this view clears it (the frame's first canvas view) or keeps what earlier views drew. */
   clear: boolean;
+  /** Draw the bound output program into this view's canvas rectangle. */
+  present(program: WebGLProgram, transparent: boolean): void;
 }
 
 /** What the GL renderer gives the views: its frame as a view draws it, and each view's state. */
@@ -168,6 +170,35 @@ function deleteViewState(record: Gl, v: GlViewState): void {
 
 /** The GL renderer's camera views (RenderBackend.views). */
 export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
+  const origins = new Map<WebGLProgram, { origin: WebGLUniformLocation | null; top: WebGLUniformLocation | null }>();
+  function present(this: GlViewDestination, program: WebGLProgram, transparent: boolean): void {
+    const gl = host.record.gl;
+    let u = origins.get(program);
+    if (u === undefined) {
+      u = { origin: gl.getUniformLocation(program, 'outputOrigin'), top: gl.getUniformLocation(program, 'outputTop') };
+      origins.set(program, u);
+    }
+    if (this.clear) {
+      gl.disable(gl.SCISSOR_TEST);
+      gl.clearColor(0, 0, 0, transparent ? 0 : 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    // GL counts rows from the bottom. The output program reads texels relative to this rectangle.
+    const y = gl.drawingBufferHeight - this.y - this.height;
+    gl.viewport(this.x, y, this.width, this.height);
+    gl.scissor(this.x, y, this.width, this.height);
+    gl.enable(gl.SCISSOR_TEST);
+    try {
+      gl.uniform2i(u.origin, this.x, y);
+      gl.uniform1f(u.top, gl.drawingBufferHeight);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    } finally {
+      // The next camera can draw the whole canvas with the same program.
+      gl.disable(gl.SCISSOR_TEST);
+      gl.uniform2i(u.origin, 0, 0);
+      gl.uniform1f(u.top, 0);
+    }
+  }
   return {
     async prepare(scene, specs) {
       if (!Array.isArray(specs) || specs.length === 0) fail('views: give at least one view');
@@ -194,7 +225,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
           state: createViewState(host.record, mem),
           dest: {
             taa: null, width: plan.rects[i].width, height: plan.rects[i].height, x: plan.rects[i].x, y: plan.rects[i].y,
-            mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, targetFbo: null, clear: false,
+            mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, targetFbo: null, clear: false, present,
           },
           history: viewHistory(spec.temporalScale),
         }));
