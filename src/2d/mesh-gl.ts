@@ -19,30 +19,33 @@ void main(){
 `;
 // SDR bloom uses a second attachment. A mesh emits no light but its coverage
 // attenuates emission behind it. With strength zero GL discards output 1.
-function fragment(sdr: boolean): string {
+function fragment(sdr: boolean, textured: boolean): string {
   return /* glsl */ `#version 300 es
 precision highp float;
-uniform highp sampler2D source;
-in vec2 uv;
+${textured ? 'uniform highp sampler2D source;\nin vec2 uv;' : ''}
 in vec4 tint;
 ${sdr ? 'layout(location=0) out vec4 fragColor;\nlayout(location=1) out vec4 bloomEmission;' : 'out vec4 fragColor;'}
 void main(){
-  vec4 c=textureLod(source,uv,0.)*tint;
+  vec4 c=${textured ? 'textureLod(source,uv,0.)*tint' : 'tint'};
   fragColor=vec4(c.rgb*c.a,c.a);
   ${sdr ? 'bloomEmission=vec4(0.,0.,0.,c.a);' : ''}
 }
 `;
 }
 
-const programs = new WeakMap<GlBase2D, Promise<WebGLProgram>>();
+const texturedPrograms = new WeakMap<GlBase2D, Promise<WebGLProgram>>();
+const colorPrograms = new WeakMap<GlBase2D, Promise<WebGLProgram>>();
 
 export async function prepare(base: GlBase2D, mem: GpuMemory, mesh: TriangleBatch): Promise<MeshDraw> {
   const { record } = base, gl = record.gl;
   base.checkActive();
+  // The mesh's texture is fixed at creation. Untextured paths already have
+  // all their paint in vertex colors and need no white texture lookup.
+  const textured = !!mesh.texture, programs = textured ? texturedPrograms : colorPrograms;
   let pending = programs.get(base);
   if (!pending) {
     let result!: WebGLProgram;
-    pending = base.compile('2D triangles', vertex, fragment(base.variants?.bloomMode === 'sdr'), p => { result = p; }).then(() => result);
+    pending = base.compile('2D triangles', vertex, fragment(base.variants?.bloomMode === 'sdr', textured), p => { result = p; }).then(() => result);
     programs.set(base, pending);
     pending.catch(() => programs.delete(base));
   }
@@ -57,7 +60,7 @@ export async function prepare(base: GlBase2D, mem: GpuMemory, mesh: TriangleBatc
     for (let k = 0; k < 4; k++) {
       const target = k === 3 ? gl.ELEMENT_ARRAY_BUFFER : gl.ARRAY_BUFFER;
       buffers.push(createGlBuffer(record, mem, '2d mesh', mesh.streams[k].byteLength, target).handle);
-      if (k < 3) {
+      if (k < 3 && (textured || k !== 1)) {
         gl.enableVertexAttribArray(k);
         gl.vertexAttribPointer(k, k === 2 ? 4 : 2, gl.FLOAT, false, 0, 0);
       }
@@ -82,7 +85,7 @@ export async function prepare(base: GlBase2D, mem: GpuMemory, mesh: TriangleBatc
         gl.bufferSubData(target, 0, m.streams[k]);
         bytes += m.streams[k].byteLength;
       }
-      gl.bindTexture(gl.TEXTURE_2D, (m.source as GlTextureRecord).texture.handle);
+      if (textured) gl.bindTexture(gl.TEXTURE_2D, (m.source as GlTextureRecord).texture.handle);
       gl.drawElements(gl.TRIANGLES, m.indexCount, gl.UNSIGNED_INT, 0);
       return bytes;
     },
