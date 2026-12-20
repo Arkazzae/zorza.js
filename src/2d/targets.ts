@@ -130,6 +130,7 @@ export function installTargets<R extends TextureRecord, B>(
     const valid = motion?.prepare(source);
     renderer.draw(source, matrix, upload ? source.uploadCount * QUAD_BYTES : 0, view.frame + 1, record);
     if (motion) motion.valid = !!valid;
+    record.layer?.committed?.();
     record.revision = (record.revision ?? 0) + 1;
   });
   if (renderer.base.options.transparent) effectTargets.set(engine, { base: renderer.base, textures, create, checkOpen });

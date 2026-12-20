@@ -22,7 +22,13 @@ export interface Layer {
   readonly scratch: TextureRecord;
   readonly extraPasses?: number;
   readonly singleFilter?: boolean;
-  readonly motion?: ReturnType<typeof import('./filter-translation.ts').translation>;
+  readonly motion?: {
+    valid: boolean;
+    prepare<R extends TextureRecord, B>(scene: DrawScene<R, B>): boolean;
+    take(): boolean;
+  } | undefined;
+  /** A submitted group update acknowledges its filter inputs. */
+  committed?(): void;
   /** Set only while scratch contains the last complete render. Writes and filters use the straight target. */
   source?: TextureRecord | undefined;
   useScratch(target: TextureRecord, enabled: boolean): void;
