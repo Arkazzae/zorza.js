@@ -30,9 +30,15 @@ function frames(t: TestContext) {
 
 function canvas() { return new FakeCanvas(createFakeGl().gl, 64, 48).canvas; }
 
+function preparation() {
+  let resolve!: () => void, reject!: (error: Error) => void;
+  const promise = new Promise<void>((ok, fail) => { resolve = ok; reject = fail; });
+  return { promise, resolve, reject };
+}
+
 test('an app waits for the latest preparation and only the most recent start can draw', async t => {
   const raf = frames(t);
-  const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>();
+  const first = preparation(), second = preparation();
   let ready = first.promise, draws = 0;
   const app = appControls({ lost: false, render() { draws++; }, destroy() {} }, { destroyed: false }, {}, () => ready);
   const old = app.start(() => assert.fail('superseded'));
@@ -60,19 +66,19 @@ test('stop, rejection and destroy during preparation leave no app frame queued',
   const raf = frames(t);
   let releases = 0;
   const engine = { lost: false, render() { assert.fail(); }, destroy() { releases++; } };
-  let preparing = Promise.withResolvers<void>();
+  let preparing = preparation();
   const app = appControls(engine, { destroyed: false }, {}, () => preparing.promise);
   const stopped = app.start();
   app.stop();
   preparing.resolve();
   await stopped;
   raf.idle();
-  preparing = Promise.withResolvers<void>();
+  preparing = preparation();
   const rejected = app.start();
   preparing.reject(new Error('compile'));
   await assert.rejects(rejected, /compile/);
   raf.idle();
-  preparing = Promise.withResolvers<void>();
+  preparing = preparation();
   const last = app.start();
   app.destroy();
   app.destroy();
