@@ -33,7 +33,10 @@ export function authoredCameras(scene: TocAuthoredScene): (CameraOptions & { nod
     const m = transforms.get(node)!;
     const position: Vec3 = [m[12], m[13], m[14]];
     const [x, y, z] = axis(m, 8, -1);
-    const target: Vec3 = [m[12] + x, m[13] + y, m[14] + z];
+    // The camera stores both endpoints in float32. At large coordinates a unit step can
+    // round back to the eye or skew the axis. Looking farther along the same ray preserves it.
+    const distance = Math.max(1, Math.abs(m[12]) / 128, Math.abs(m[13]) / 128, Math.abs(m[14]) / 128);
+    const target: Vec3 = [m[12] + x * distance, m[13] + y * distance, m[14] + z * distance];
     const pose = { node, position, target, up: axis(m, 4, 1) };
     if (desc.type === 'perspective') {
       const { yfov, znear } = desc.perspective;
