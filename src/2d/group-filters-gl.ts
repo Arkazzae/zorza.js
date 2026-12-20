@@ -70,20 +70,27 @@ void main(){
       gl.disable(gl.BLEND);
       gl.useProgram(program);
       gl.uniform4fv(params, values);
-      if (linear) {
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, (step.map as GlTextureRecord).texture.handle);
-        gl.uniform1i(field, 1);
-        gl.bindSampler(0, linear);
-      }
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, (input as GlTextureRecord).texture.handle);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      if (linear) {
-        gl.bindSampler(0, base.sampler);
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, null);
+      try {
+        if (linear) {
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, (step.map as GlTextureRecord).texture.handle);
+          gl.uniform1i(field, 1);
+          gl.bindSampler(0, linear);
+        }
         gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, (input as GlTextureRecord).texture.handle);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      } finally {
+        if (linear) {
+          gl.bindSampler(0, base.sampler);
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, null);
+          gl.activeTexture(gl.TEXTURE0);
+        }
+        if (last) {
+          gl.bindTexture(gl.TEXTURE_2D, null);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        }
       }
     },
     release() { /* Programs and sampler belong to the engine. */ },
