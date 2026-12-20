@@ -25,7 +25,12 @@ export function resolveSelection(glb: Glb, nodes: NodeInfo, selectors: readonly 
   const label = (node: number): string => (typeof nodeDefs[node]?.name === 'string' && nodeDefs[node].name ? `${node} ('${nodeDefs[node].name}')` : `${node}`);
   const out: number[] = [];
   const by = new Map<number, string>();
-  for (const sel of selectors) {
+  // Read each selector once. Index only the requested names, retaining scene order for ambiguity diagnostics.
+  const requested = [...selectors];
+  const matches = new Map<string, number[]>();
+  for (const sel of requested) if (typeof sel === 'string') matches.set(sel, []);
+  if (matches.size) for (const i of nodes.order) matches.get(nodeDefs[i].name)?.push(i);
+  for (const sel of requested) {
     let node: number;
     let what: string;
     if (typeof sel === 'number') {
@@ -37,7 +42,7 @@ export function resolveSelection(glb: Glb, nodes: NodeInfo, selectors: readonly 
     } else if (typeof sel === 'string') {
       what = `'${sel}'`;
       if (sel === '') fail('selects a node by an empty name');
-      const named = nodes.order.filter((i) => nodeDefs[i].name === sel);
+      const named = matches.get(sel)!;
       if (named.length === 0) {
         const outside = nodeDefs.findIndex((n) => n?.name === sel);
         fail(outside >= 0 ? `selects node ${label(outside)}, which is not in the packed scene` : `no node is named '${sel}'`);

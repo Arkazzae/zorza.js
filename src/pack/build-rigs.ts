@@ -121,12 +121,13 @@ function scanWeightKeys(glb: Glb, morphTargets: ReadonlyMap<number, number>): Ma
   return out;
 }
 
-/** Per node, 1 when an ancestor is a joint of one of `skeletons`: one pass, parents first, no walk to the root per node. */
-function underJoints(nodes: NodeInfo, skeletons: BuiltSkeleton[]): Uint8Array {
+/** Parents come first. Reuse the union of all skins' joints, regardless of the number of skeletons. */
+function underJoints(nodes: NodeInfo, joints: ReadonlySet<number>): Uint8Array {
   const under = new Uint8Array(nodes.parent.length);
+  if (!joints.size) return under;
   for (const i of nodes.order) {
     const p = nodes.parent[i];
-    if (p !== -1 && (under[p] === 1 || skeletons.some((s) => s.nodeToJoint.has(p)))) under[i] = 1;
+    if (p !== -1 && (under[p] === 1 || joints.has(p))) under[i] = 1;
   }
   return under;
 }
@@ -153,7 +154,6 @@ export function rigModel(build: PackBuild, model: ModelBuild): RiggedModel {
     }
   }
   const built = [...skinsUsed].sort((a, b) => a - b).map((s) => buildSkeleton(glb, s, nodes, warn));
-  const underJoint = underJoints(nodes, built);
   const skinToLocal = new Map<number, number>();
   built.forEach((b, k) => skinToLocal.set(b.skin, k));
 
@@ -162,6 +162,7 @@ export function rigModel(build: PackBuild, model: ModelBuild): RiggedModel {
   // any goes through none of this and is packed as it always was.
   const skinJoints = new Set<number>();
   for (const b of built) for (const node of b.nodeToJoint.keys()) skinJoints.add(node);
+  const underJoint = underJoints(nodes, skinJoints);
   const animatedNodes = findAnimatedNodes(glb, nodes, skinJoints);
   // Selected vertex attributes: names a mesh can have, each once (in any case), and of one size in every primitive
   // that has them, since meshes match attributes by name; a name no primitive has fails, as a missing node does.
