@@ -468,14 +468,15 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
     },
     render(scene, camera, target) {
       checkOpen();
-      const drawScene = ownedScene(scene), destination = target ? outputs2D?.ownedTarget(target) ?? missingTargets() : undefined;
-      drawScene.checkCompiled();
-      if (!destination) {
+      const drawScene = ownedScene(scene);
+      let destination: R | undefined;
+      if (target) destination = outputs2D?.destination(drawScene, target) ?? missingTargets();
+      else {
+        drawScene.checkCompiled();
         drawScene.camera = camera;
         drawScene.replay?.();
         if (scene.destroyed) return;
       }
-      if (destination && drawScene.referencesTexture(destination)) fail('2D render: the scene samples its destination');
       const { width: pixelsX, height: pixelsY } = destination ?? canvas;
       if (pixelsX === 0 || pixelsY === 0) return;
       const started = performance.now();

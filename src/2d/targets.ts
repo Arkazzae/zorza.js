@@ -21,6 +21,12 @@ export function installTargets<R extends TextureRecord, B>(
     if (!record.renderTarget || (renderer.base.options.transparent && !record.layer)) fail('2D texture: expected a render target');
     return record;
   }
+  function destination(source: DrawScene<R, B>, target: Texture2D): R {
+    const record = ownedTarget(target);
+    source.checkCompiled();
+    if (source.referencesTexture(record)) fail('2D render: the scene samples its destination');
+    return record;
+  }
   const projection = new Float32Array(4);
   /** Draws `scene` into `target` (pixelsX × pixelsY) framed as the logical viewport, as render draws the canvas. */
   function drawTo(scene: DrawScene<R, B>, camera: Camera2D, pixelsX: number, pixelsY: number, target: R): void {
@@ -124,8 +130,7 @@ export function installTargets<R extends TextureRecord, B>(
     };
   }
   if (renderer.base.options.transparent) layerDraws.set(engine, (scene, target, matrix, upload) => {
-    const source = ownedScene(scene), record = ownedTarget(target);
-    if (source.referencesTexture(record)) fail('2D render: the scene samples its destination');
+    const source = ownedScene(scene), record = destination(source, target);
     const motion = record.layer?.motion;
     const valid = motion?.prepare(source);
     renderer.draw(source, matrix, upload ? source.uploadCount * QUAD_BYTES : 0, view.frame + 1, record);
@@ -135,5 +140,5 @@ export function installTargets<R extends TextureRecord, B>(
   });
   if (renderer.base.options.transparent) effectTargets.set(engine, { base: renderer.base, textures, create, checkOpen });
   Object.assign(engine, methods);
-  return { ownedTarget, clear() { destroyed = true; idleCapture = undefined; } };
+  return { destination, clear() { destroyed = true; idleCapture = undefined; } };
 }
