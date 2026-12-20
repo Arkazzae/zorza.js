@@ -2,6 +2,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh, createEngine, createRenderLoop, onResize } from '../../src/index.ts';
 import { createEngine2D, createRenderLoop as createLoop2D } from '../../src/2d/index.ts';
+import { appControls } from '../../src/core/app-controls.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 
 function frames(t: TestContext) {
@@ -28,6 +29,59 @@ function frames(t: TestContext) {
 }
 
 function canvas() { return new FakeCanvas(createFakeGl().gl, 64, 48).canvas; }
+
+test('an app waits for the latest preparation and only the most recent start can draw', async t => {
+  const raf = frames(t);
+  const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>();
+  let ready = first.promise, draws = 0;
+  const app = appControls({ lost: false, render() { draws++; }, destroy() {} }, { destroyed: false }, {}, () => ready);
+  const old = app.start(() => assert.fail('superseded'));
+  const steps: number[] = [];
+  const current = app.start(dt => steps.push(dt));
+  ready = second.promise;
+  first.resolve();
+  await old;
+  raf.idle();
+  second.resolve();
+  await current;
+  assert.equal(draws, 0);
+  raf.step(10);
+  raf.step(26);
+  app.stop();
+  await app.start(dt => steps.push(dt));
+  raf.step(999);
+  app.destroy();
+  raf.idle();
+  assert.deepEqual(steps, [0, 0.016, 0]);
+  assert.equal(draws, 3);
+});
+
+test('stop, rejection and destroy during preparation leave no app frame queued', async t => {
+  const raf = frames(t);
+  let releases = 0;
+  const engine = { lost: false, render() { assert.fail(); }, destroy() { releases++; } };
+  let preparing = Promise.withResolvers<void>();
+  const app = appControls(engine, { destroyed: false }, {}, () => preparing.promise);
+  const stopped = app.start();
+  app.stop();
+  preparing.resolve();
+  await stopped;
+  raf.idle();
+  preparing = Promise.withResolvers<void>();
+  const rejected = app.start();
+  preparing.reject(new Error('compile'));
+  await assert.rejects(rejected, /compile/);
+  raf.idle();
+  preparing = Promise.withResolvers<void>();
+  const last = app.start();
+  app.destroy();
+  app.destroy();
+  preparing.resolve();
+  await last;
+  assert.equal(releases, 1);
+  await assert.rejects(app.start(), /destroyed/);
+  raf.idle();
+});
 
 test('a still follows 3D layout and DPR changes exactly once until stopped', async t => {
   const raf = frames(t), element = canvas();
