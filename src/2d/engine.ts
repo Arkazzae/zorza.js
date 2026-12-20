@@ -284,7 +284,8 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
 
   function ownedTarget(target: Texture2D): R {
     const record = owned(target);
-    if (!record.renderTarget) fail('2D texture: expected a render target');
+    // Transparent scene writes require a resolve surface. Masks store straight RGBA directly.
+    if (!(checkAlpha ? record.layer : record.renderTarget)) fail('2D texture: expected a render target');
     return record;
   }
 
