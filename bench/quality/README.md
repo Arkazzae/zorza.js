@@ -170,3 +170,25 @@ The table uses Node 26.13.0 and the sample with SHA-256 `1c9425627481346a8c22611
 | 1,000 | Translation | 13,868 | 12,000 | 174,059 | 576,000 | 72,000 |
 
 Each additional copy costs 648 raw geometry bytes on this fixture. A translation in the source costs 12 bytes. Measure packing and frame time separately before choosing how to draw these instances. These counts do not measure upload traffic or GPU memory.
+
+### Frame cost of the expanded meshes
+
+Run the following on an idle GPU host after [fetching the sample models](#instancing-expansion). Use a fresh output directory for each run. The build removes files outside the source tree, so copy the fixtures after building.
+
+```sh
+node tools/build.ts
+mkdir -p dist/frames
+cp bench/quality/instancing-frame.html dist/frames/index.html
+cp bench/.models/SimpleInstancing/SimpleInstancing.glb dist/frames/
+node bench/quality/instancing-expansion.ts --out dist/frames --pack-runs 21 > expansion.json
+for backend in webgl2 webgpu
+do
+  node tools/shot.ts --root dist --page frames/index.html --mode plain \
+    --url-params "backend=$backend" --size 1920x1080 --dpr 1 --frames 3 \
+    --timeout 90 --out "$backend.png" > "$backend.json"
+done
+```
+
+The [page](instancing-frame.html) fits each grid to the view, checks the visible geometry and records 60 frames after 30 warm-up frames. It allows another 12 frames for delayed GPU results. See `stats.results[].samples` for frame IDs, callback intervals, CPU submission times and GPU samples in milliseconds. The summary omits GPU percentiles when the timer misses a frame.
+
+These are costs for a complete fixed view. Screen coverage and overdraw change between grids. Use the same grid and camera on both revisions to measure a change to the importer.

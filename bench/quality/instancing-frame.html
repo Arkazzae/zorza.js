@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>SimpleInstancing frame baseline</title>
+<link rel="icon" href="data:,">
+<style>html,body{margin:0;background:#111}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas id="view"></canvas>
+<script type="module">
+const backend = new URLSearchParams(location.search).get('backend') ?? 'webgpu';
+const width = innerWidth, height = innerHeight, warmup = 30, count = 60, drain = 12;
+const stats = { backend, width, height, dpr: 1, tier: 'medium', warmup, count, drain,
+  checksDone: false, gpuErrors: 0, results: [] };
+const h = globalThis.__zorza = { ready: false, error: null, frame: 0, backend, stats };
+const canvas = document.getElementById('view');
+canvas.width = width;
+canvas.height = height;
+const files = [
+  ['SimpleInstancing.glb', 125], ['translations-1.glb', 1], ['translations-8.glb', 8],
+  ['translations-125.glb', 125], ['translations-1000.glb', 1000],
+];
+function check(ok, reason) { if (!ok) throw new Error(reason); }
+function fail(error) { h.error = String(error?.stack ?? error); }
+function summary(samples) {
+  const values = samples.slice().sort((a,b) => a-b);
+  if (!values.length) return null;
+  const n = values.length, at = p => values[Math.ceil(p*n)-1];
+  return { n, min: values[0], p50: at(.5), p95: at(.95), p99: at(.99), max: values.at(-1),
+    mean: values.reduce((a,b) => a+b, 0) / n };
+}
+async function run() {
+  const [{ createEngine }, { openPack }, { buildPack }, { timer }] = await Promise.all([
+    import('../src/engine.js'), import('../src/asset/pack-reader.js'), import('../src/pack/index.js'),
+    import('../examples/lifecycle/gpu-timer.js'),
+  ]);
+  const engine = await createEngine(canvas, { backend, tier: 'medium', fixedDt: 1/60, timestamps: true });
+  check(engine.backend === backend, 'Unexpected backend ' + engine.backend);
+  engine.resize(width, height, 1);
+  engine.post.renderScale = 1;
+  engine.post.autoExposure = false;
+  engine.post.taa = false;
+  engine.post.dither = 0;
+  engine.post.directOutput = false;
+  let scene, camera;
+  try {
+    for (const [file, instances] of files) {
+      scene?.destroy();
+      scene = undefined;
+      const response = await fetch('./' + file);
+      check(response.ok, file + ' HTTP ' + response.status);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const built = buildPack([{ file: 'SimpleInstancing.glb', bytes }]);
+      const pack = await openPack(built.bytes);
+      const model = pack.toc.models[0];
+      const { meshes, materials, textures } = await pack.content();
+      const meshStats = built.stats.assets[0].meshes;
+      check(meshStats.length === 1 && meshStats[0].instances === instances, file + ' wrong instance count');
+      const triangles = meshStats[0].instanced.triangles;
+      const expected = meshStats[0].submeshes;
+      check(triangles === 12 * instances && expected > 0, file + ' missing geometry');
+      const target = model.boundsMin.map((x,i) => (x + model.boundsMax[i])/2);
+      const radius = Math.hypot(...target.map((x,i) => x - model.boundsMin[i]));
+      const fovY = 0.75;
+      const angle = Math.atan(Math.tan(fovY/2)*Math.min(1, width/height));
+      const distance = radius * 1.1 / Math.sin(angle);
+      const dir = [1, .67, 1.45], norm = Math.hypot(...dir);
+      const position = target.map((x,i) => x + dir[i]*distance/norm);
+      camera = engine.createCamera({ position, target, fovY, near: Math.max(0.01, radius/100) });
+      scene = await engine.createScene({ meshes, materials, textures,
+        lights: [{ kind: 'directional', direction: [-.5,-1,-.8], color: [1,1,1], intensity: 3, castShadows: false }] });
+      for (let i=0; i<meshes.length; i++) scene.add(i);
+      scene.exposure = 1;
+      const clock = timer(canvas, engine), s = engine.stats;
+      const cpuMs = [], rafMs = [], gpuByFrame = new Map(), frameIds = [];
+      let prev, firstId, draws, late = 0;
+      try {
+        for (let i=0; i<warmup + count + drain; i++) {
+          const ts = await new Promise(requestAnimationFrame);
+          const id = s.frame + 1;
+          clock.begin(id);
+          const t0 = performance.now();
+          engine.frame(scene, camera, ts);
+          const elapsed = performance.now() - t0;
+          clock.end();
+          if (backend === 'webgpu' && s.gpuSampleView === 0 && s.gpuSampleFrame && s.gpuMs.total > 0)
+            gpuByFrame.set(s.gpuSampleFrame, s.gpuMs.total);
+          h.frame++;
+          stats.gpuErrors += s.gpuErrors;
+          check(s.frame === id && !s.gpuErrors, file + ' frame ID or GPU error ' + id + '/' + s.frame);
+          if (i>=warmup && i<warmup+count) {
+            firstId ??= id;
+            draws ??= s.drawCalls;
+            late += s.lateCompiles;
+            if (!(s.dynamicInstances===meshes.length && s.dynamicVisible===expected && s.dynamicTriangles===triangles &&
+                  s.drawCalls===draws && s.dynamicDraws>0 && s.renderWidth===width && s.renderHeight===height))
+              throw new Error(file + ' wrong frame ' + JSON.stringify({id, visible:s.dynamicVisible, expected,
+                triangles:s.dynamicTriangles, draws:s.drawCalls, instances:s.dynamicInstances, w:s.renderWidth, h:s.renderHeight}));
+            frameIds.push(id);
+            cpuMs.push(elapsed);
+            rafMs.push(ts - prev);
+          }
+          prev = ts;
+        }
+        check(!late && cpuMs.length === count && rafMs.every(v => v>0), file + ' late compile or bad frame sample');
+        if (backend==='webgl2') {
+          for (const sample of clock.result.samples) if (sample.ms>0) gpuByFrame.set(sample.frame, sample.ms);
+        }
+        const gpuMs = frameIds.map(id => gpuByFrame.get(id) ?? null);
+        const valid = gpuMs.filter(x => Number.isFinite(x));
+        stats.results.push({ file, instances, fileBytes: bytes.length, packBytes: built.bytes.length,
+          triangles, meshes: meshes.length, visible: s.dynamicVisible, draws, late, firstId, lastId: frameIds.at(-1),
+          camera: { position, target, fovY }, rafMs: summary(rafMs), cpuMs: summary(cpuMs),
+          gpuSource: backend === 'webgpu' ? 'timestamp-query span, view 0' : 'EXT_disjoint_timer_query_webgl2',
+          gpuEnabled: clock.result.enabled, gpuSamples: valid.length,
+          gpuMs: valid.length === count ? summary(valid) : null,
+          samples: { frameIds, rafMs, cpuMs, gpuMs } });
+      } finally { clock.close(); }
+    }
+    stats.checksDone = h.ready = true;
+    // Keep the last scene live for tools/shot.ts until readback. Its extra frames never enter the measurement.
+    function tick(ts) {
+      try {
+        engine.frame(scene, camera, ts);
+        check(!engine.stats.gpuErrors, 'GPU error after measurement');
+        h.frame++;
+        requestAnimationFrame(tick);
+      } catch (error) { fail(error); }
+    }
+    requestAnimationFrame(tick);
+  } catch (error) {
+    scene?.destroy();
+    engine.destroy();
+    throw error;
+  }
+}
+run().catch(fail);
+</script>
+</html>
