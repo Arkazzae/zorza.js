@@ -12,7 +12,7 @@
 // exact bytes the GPU (or the image decoder) needs, zero-copy when stored raw
 // in buffer mode.
 
-import { parseBaseToc } from './pack-toc-check.ts';
+import { parseBaseToc, tocFields } from './pack-toc-check.ts';
 import {
   CLIP_ENCODING_REDUCED_Q16,
   CLIP_ENCODING_SAMPLED_F32,
@@ -99,7 +99,7 @@ async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc>
   if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
   const toc = parseBaseToc(stored, tocEndOf(header));
   if (toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined)) {
-    (await import('./pack-toc-authored.ts')).checkAuthoredScenes(toc);
+    (await import('./pack-toc-authored.ts')).checkAuthoredScenes(tocFields, toc);
   }
   return toc;
 }

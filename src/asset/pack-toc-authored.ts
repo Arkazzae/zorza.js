@@ -1,13 +1,13 @@
 // Optional authored data. The reader loads this module for the first pack that needs it.
 // Writers and synchronous inspection always run the full validation below.
-import { mul } from '../core/math/mat4.ts';
-import { arr, bool, fail, fin, int, obj, oneOf, parseBaseToc, str, validateBaseToc, vec } from './pack-toc-check.ts';
+import type { TocFields } from './pack-toc-check.ts';
 import type { PackToc, TocModel } from './pack-toc.ts';
 import { checkMaterialVariants } from './pack-toc-variants.ts';
 
 // The GLB importer calls the same checks before copying a projection or a light. Keep glTF's original
 // clipping planes and magnification signs. Runtime projection limits do not apply to these records.
-export function checkAuthoredCamera(value: unknown, p: string): void {
+export function checkAuthoredCamera(fields: TocFields, value: unknown, p: string): void {
+  const { fail, fin, obj, oneOf } = fields;
   const c = obj(value, p);
   const type = oneOf(c.type, `${p}.type`, ['perspective', 'orthographic'] as const);
   const q = `${p}.${type}`, projection = obj(c[type], q);
@@ -30,7 +30,8 @@ export function checkAuthoredCamera(value: unknown, p: string): void {
   }
 }
 
-export function checkAuthoredLight(value: unknown, p: string): void {
+export function checkAuthoredLight(fields: TocFields, value: unknown, p: string): void {
+  const { fail, fin, obj, oneOf, vec } = fields;
   const light = obj(value, p);
   const type = oneOf(light.type, `${p}.type`, ['directional', 'point', 'spot'] as const);
   vec(light.color, `${p}.color`, 3);
@@ -50,7 +51,8 @@ export function checkAuthoredLight(value: unknown, p: string): void {
   } else if (light.spot !== undefined) fail(`${p}.spot`, 'only a spot light has a cone');
 }
 
-function checkExtras(value: unknown, p: string): void {
+function checkExtras(fields: TocFields, value: unknown, p: string): void {
+  const { fail, obj } = fields;
   if (value === undefined) return;
   for (const [key, v] of Object.entries(obj(value, p))) {
     if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') fail(p, 'invalid key');
@@ -58,7 +60,8 @@ function checkExtras(value: unknown, p: string): void {
   }
 }
 
-function definitions(value: unknown, p: string, check: (v: unknown, path: string) => void): number {
+function definitions(fields: TocFields, value: unknown, p: string, check: (fields: TocFields, v: unknown, path: string) => void): number {
+  const { arr, fail, int, obj, str } = fields;
   const ids = new Set<number>();
   const list = arr(value, p);
   for (const [i, record] of list.entries()) {
@@ -67,19 +70,20 @@ function definitions(value: unknown, p: string, check: (v: unknown, path: string
     if (ids.has(source)) fail(`${path}.source`, 'duplicate definition');
     ids.add(source);
     str(entry.name, `${path}.name`);
-    check(entry, path);
+    check(fields, entry, path);
   }
   return list.length;
 }
 
 /** Source ids can be sparse. Checking parents as we go excludes forward references and cycles in linear time. */
-function checkAuthored(model: TocModel, i: number, meshes: unknown[]): Map<number, Float32Array> {
+function checkAuthored(fields: TocFields, model: TocModel, i: number, meshes: unknown[]): Map<number, Float32Array> {
+  const { arr, bool, fail, int, mul, obj, str, vec } = fields;
   const p = `models[${i}].authored`, scene = obj(model.authored, p);
   int(scene.source, `${p}.source`, -1, Number.MAX_SAFE_INTEGER);
   str(scene.name, `${p}.name`);
-  checkExtras(scene.extras, `${p}.extras`);
-  const cameras = definitions(scene.cameras, `${p}.cameras`, checkAuthoredCamera);
-  const lights = definitions(scene.lights, `${p}.lights`, checkAuthoredLight);
+  checkExtras(fields, scene.extras, `${p}.extras`);
+  const cameras = definitions(fields, scene.cameras, `${p}.cameras`, checkAuthoredCamera);
+  const lights = definitions(fields, scene.lights, `${p}.lights`, checkAuthoredLight);
   const usedCameras = new Set<number>(), usedLights = new Set<number>(), worlds = new Map<number, Float32Array>();
   const indices = model.meshes as number[], unassigned = new Set(indices);
   if (unassigned.size !== indices.length) fail(`models[${i}].meshes`, 'duplicate mesh');
@@ -99,7 +103,7 @@ function checkAuthored(model: TocModel, i: number, meshes: unknown[]): Map<numbe
     if (parent !== -1) mul(world, worlds.get(parent)!, world);
     if (!world.every(Number.isFinite)) fail(`${q}.local`, 'world transform must be finite in float32');
     worlds.set(source, world);
-    checkExtras(node.extras, `${q}.extras`);
+    checkExtras(fields, node.extras, `${q}.extras`);
     if (node.camera !== undefined) usedCameras.add(int(node.camera, `${q}.camera`, 0, cameras - 1));
     if (node.light !== undefined) usedLights.add(int(node.light, `${q}.light`, 0, lights - 1));
     if (node.meshes !== undefined) {
@@ -115,22 +119,15 @@ function checkAuthored(model: TocModel, i: number, meshes: unknown[]): Map<numbe
   return worlds;
 }
 
-export function checkAuthoredScenes(toc: PackToc): PackToc {
+export function checkAuthoredScenes(fields: TocFields, toc: PackToc): PackToc {
+  const { fail } = fields;
   for (const [i, model] of toc.models.entries()) {
-    if (model.materialVariants !== undefined) checkMaterialVariants(toc, i);
+    if (model.materialVariants !== undefined) checkMaterialVariants(fields, toc, i);
     if (model.authored === undefined) continue;
-    const worlds = checkAuthored(model, i, toc.meshes);
+    const worlds = checkAuthored(fields, model, i, toc.meshes);
     model.nodes?.forEach(({ source }, j) => {
       if (!worlds.has(source)) fail(`models[${i}].nodes[${j}].source`, 'not in the authored scene');
     });
   }
   return toc;
-}
-
-export function validatePackToc(value: unknown, tocEnd: number): PackToc {
-  return checkAuthoredScenes(validateBaseToc(value, tocEnd));
-}
-
-export function parsePackToc(bytes: Uint8Array, tocEnd: number): PackToc {
-  return checkAuthoredScenes(parseBaseToc(bytes, tocEnd));
 }

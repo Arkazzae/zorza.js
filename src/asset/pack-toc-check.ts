@@ -1,5 +1,6 @@
 // Layout and common fields of every pack. Only use parseBaseToc directly in the reader,
 // which awaits the optional authored scene checks before exposing any TOC or section.
+import { mul } from '../core/math/mat4.ts';
 import {
   alignUp, MORPH_WORDS, PACK_MAX_SECTION_BYTES, PACK_SECTION_ALIGN, PACK_VERSION, PackError, UINT16_MAX_VERTICES, vertexStrideOf,
 } from './pack-codec.ts';
@@ -15,7 +16,7 @@ import type {
 // ---------------------------------------------------------------------------
 // TOC validation: every index and range the reader will trust is checked here.
 
-export function fail(path: string, message: string): never {
+function fail(path: string, message: string): never {
   throw new PackError(`pack: TOC ${path}: ${message}`);
 }
 
@@ -23,47 +24,47 @@ function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-export function arr(v: unknown, path: string): unknown[] {
+function arr(v: unknown, path: string): unknown[] {
   if (!Array.isArray(v)) fail(path, 'expected an array');
   return v;
 }
 
-export function obj(v: unknown, path: string): Record<string, unknown> {
+function obj(v: unknown, path: string): Record<string, unknown> {
   if (!isObj(v)) fail(path, 'expected an object');
   return v;
 }
 
-export function int(v: unknown, path: string, min: number, max: number): number {
+function int(v: unknown, path: string, min: number, max: number): number {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) {
     fail(path, `expected an integer in [${min}, ${max}], got ${JSON.stringify(v)}`);
   }
   return v;
 }
 
-export function fin(v: unknown, path: string): number {
+function fin(v: unknown, path: string): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) fail(path, `expected a finite number, got ${JSON.stringify(v)}`);
   return v;
 }
 
-export function str(v: unknown, path: string): string {
+function str(v: unknown, path: string): string {
   if (typeof v !== 'string') fail(path, 'expected a string');
   return v;
 }
 
-export function oneOf<T extends string>(v: unknown, path: string, options: readonly T[]): T {
+function oneOf<T extends string>(v: unknown, path: string, options: readonly T[]): T {
   if (typeof v !== 'string' || !(options as readonly string[]).includes(v)) {
     fail(path, `expected one of ${options.join(', ')}, got ${JSON.stringify(v)}`);
   }
   return v as T;
 }
 
-export function vec(v: unknown, path: string, n: number): void {
+function vec(v: unknown, path: string, n: number): void {
   const a = arr(v, path);
   if (a.length !== n) fail(path, `expected ${n} numbers`);
   for (let i = 0; i < n; i++) fin(a[i], `${path}[${i}]`);
 }
 
-export function bool(v: unknown, path: string): void {
+function bool(v: unknown, path: string): void {
   if (typeof v !== 'boolean') fail(path, 'expected a boolean');
 }
 
@@ -535,3 +536,8 @@ export function parseBaseToc(bytes: Uint8Array, tocEnd: number): PackToc {
   }
   return validateBaseToc(value, tocEnd);
 }
+
+// Pass already-loaded field checks to optional validators. A runtime import back from the lazy
+// module would split the shared math and codec modules into extra files on ordinary starts.
+export const tocFields = { arr, bool, fail, fin, int, mul, obj, oneOf, str, vec };
+export type TocFields = typeof tocFields;

@@ -1,8 +1,8 @@
 // Optional imported material mappings. Only run after the base TOC has checked meshes, parts and line sets.
-import { arr, fail, int, obj, str } from './pack-toc-check.ts';
+import type { TocFields } from './pack-toc-check.ts';
 import type { PackToc } from './pack-toc.ts';
 
-export function checkMaterialVariants(toc: PackToc, modelIndex: number): void {
+export function checkMaterialVariants({ arr, fail, int, obj, str }: TocFields, toc: PackToc, modelIndex: number): void {
   const model = toc.models[modelIndex];
   const path = `models[${modelIndex}].materialVariants`;
   const data = obj(model.materialVariants, path);

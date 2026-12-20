@@ -23,4 +23,15 @@
 export * from './pack-codec.ts';
 export * from './pack-toc.ts';
 export * from './pack-clip-codec.ts';
-export { validatePackToc, parsePackToc } from './pack-toc-authored.ts';
+
+import type { PackToc } from './pack-toc.ts';
+import { parseBaseToc, tocFields, validateBaseToc } from './pack-toc-check.ts';
+import { checkAuthoredScenes } from './pack-toc-authored.ts';
+
+export function validatePackToc(value: unknown, tocEnd: number): PackToc {
+  return checkAuthoredScenes(tocFields, validateBaseToc(value, tocEnd));
+}
+
+export function parsePackToc(bytes: Uint8Array, tocEnd: number): PackToc {
+  return checkAuthoredScenes(tocFields, parseBaseToc(bytes, tocEnd));
+}

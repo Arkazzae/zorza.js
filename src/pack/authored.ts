@@ -1,6 +1,7 @@
 // The glTF scene at rest. Source ids identify nodes even when names repeat. A node points to a single
 // copy of its camera/light definition, so reusing a lens costs one index per instance.
 
+import { tocFields } from '../asset/pack-toc-check.ts';
 import { checkAuthoredCamera, checkAuthoredLight } from '../asset/pack-toc-authored.ts';
 import type { TocAuthoredCamera, TocAuthoredExtras, TocAuthoredLight, TocAuthoredNode, TocAuthoredScene } from '../asset/pack-format.ts';
 import type { SceneOptions } from './build-arguments.ts';
@@ -33,7 +34,7 @@ function copyExtras(glb: Glb, target: TocAuthoredNode | TocAuthoredScene, value:
 function camera(glb: Glb, source: number): TocAuthoredCamera {
   const path = `cameras[${source}]`;
   const c = object(glb, glb.json.cameras[source], path);
-  checkAuthoredCamera(c, path);
+  checkAuthoredCamera(tocFields, c, path);
   const name = nameOf(c);
   if (c.type === 'perspective') {
     const { yfov, znear, zfar, aspectRatio } = c.perspective;
@@ -56,7 +57,7 @@ function light(glb: Glb, source: number): TocAuthoredLight {
     const { innerConeAngle = 0, outerConeAngle = Math.PI / 4 } = object(glb, l.spot === undefined ? {} : l.spot, `${path}.spot`);
     out.spot = { innerConeAngle, outerConeAngle };
   }
-  checkAuthoredLight(out, path);
+  checkAuthoredLight(tocFields, out, path);
   return out;
 }
 
