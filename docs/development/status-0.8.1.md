@@ -131,11 +131,34 @@ The [group](../../bench/render2d/render-group/README.md) translates a single par
 
 The path builder can triangulate a single solid contour as a fan when the triangles keep their orientation in both double and single precision. More complex paths keep the general fill algorithm. A smaller edit now checks indices against its own vertices before writing into the reserved mesh.
 
-### Remaining comparisons
+### Rope mesh on 5b862dfd
 
-The [filter runner](../../bench/render2d/pixi-filters/README.md) provides diagnostic GPU times. Single filters on a full-size layer can skip a draw. At `e09a7536`, WebGL 2 took 22.24 µs for a color matrix and 22.00 µs for displacement. PixiJS took 18.08 and 17.64 µs. A chain keeps the extra draw to preserve edge colors.
+The [mesh runner](../../tools/bench/pixi-tiling.ts) moved a textured ribbon with `--mesh rope --controls`. Each backend used 45 browser launches on h3. Both independent controls validated the 5% margin. Times are medians in microseconds on the GPU. The ratio is the median of nine paired ratios.
 
-The [tiling test](../../bench/render2d/tiling/README.md) on WebGPU was close at 25.20 and 24.84 µs in a single launch on `490d9428`. Reusing unchanged vector geometry on WebGL 2 took 9.56 and 9.44 µs. These comparisons have no paired verdict. The atlas regression covers non-power-of-two regions near the far edge of a 65,536-unit panel.
+| Backend | Zorza | PixiJS | PixiJS / Zorza | Faster Zorza pairs | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| WebGL 2 elapsed | 14.92 | 24.88 | 1.664 | 9/9 | Win |
+| WebGPU pass busy | 15.28 | 14.88 | 0.974 | 0/9 | Tie |
+
+PixiJS was faster in each WebGPU pair. The median difference fell inside the margin. The grid now sends positions and UVs together when both change. Updating just one range still writes only that range.
+
+### Single-launch comparisons
+
+The [filter runner](../../bench/render2d/pixi-filters/README.md) measured individual effects and their sequence on `332555dc`. The [tiling runner](../../bench/render2d/tiling/README.md) measured grids, projected quads and backgrounds on `62c1e6dc`. Each cell below is the median of 48 GPU samples in microseconds. These runs give no paired verdict.
+
+| Scene | Zorza WebGL 2 | PixiJS WebGL 2 | Zorza WebGPU | PixiJS WebGPU |
+| --- | ---: | ---: | ---: | ---: |
+| Blur | 28.92 | 32.22 | 25.54 | 30.04 |
+| Color matrix | 21.82 | 17.88 | 20.06 | 19.96 |
+| Displacement | 21.86 | 17.62 | 20.68 | 19.56 |
+| Blur → matrix → displacement | 45.10 | 45.56 | 43.40 | 44.40 |
+| Grid | 27.68 | 37.56 | 21.76 | 21.32 |
+| Projected quad | 24.32 | 34.28 | 19.76 | 19.46 |
+| Tiled background | 33.24 | 38.72 | 24.80 | 24.64 |
+
+The WebGPU filter chain reuses the two surfaces of the layer. The 512 × 256 test saved 524,288 bytes. Combining the last filter with presentation changed partially transparent pixels, so the renderer keeps the intermediate rounding step.
+
+Reusing unchanged vector geometry on WebGL 2 took 9.56 and 9.44 µs in an earlier diagnostic. The atlas regression covers non-power-of-two regions near the far edge of a 65,536-unit panel.
 
 ## Per-frame allocations
 
