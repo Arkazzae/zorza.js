@@ -48,9 +48,8 @@ test('a still follows 3D layout and DPR changes exactly once until stopped', asy
     t.after(() => saved ? void Object.defineProperty(globalThis, name, saved) : void Reflect.deleteProperty(globalThis, name));
     Object.defineProperty(globalThis, name, { value, configurable: true });
   }
-  const engine = await createEngine(element, { backend: 'webgl2', onError() {} });
+  const engine = await createEngine(element, { backend: 'webgl2', tier: 'high', onError() {} });
   t.after(() => engine.destroy());
-  engine.knobs.maxDpr = 2;
   const mesh = buildMesh({ name: 'triangle', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] });
   const scene = await engine.createScene({ meshes: [mesh] });
   const widths: number[] = [];
