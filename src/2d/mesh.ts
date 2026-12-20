@@ -33,6 +33,7 @@ type Field = typeof fields[number];
 // makes the sum non-finite, including infinities with opposite signs.
 function finiteStream(data: Float32Array): boolean {
   const n = data.length;
+  if (!n) return false; // A transferred buffer leaves an empty view.
   let i = 0;
   for (; i + 3 < n; i += 4) {
     if (!Number.isFinite((data[i] + data[i + 1]) + (data[i + 2] + data[i + 3]))) return false;
@@ -115,6 +116,13 @@ export class TriangleBatch extends ShapeBatch implements Mesh2D {
   get uploadWrites(): number { return this.#writes; }
   get uploadBytes(): number { return this.#bytes; }
 
+  /** @internal Recheck after asynchronous compilation, before allocating the grid's shared buffer. */
+  get uvOffset(): number {
+    if (!this.coords) return 0;
+    if (!this.coords.length) fail('2D mesh: invalid vertex or triangle index');
+    return this.positions.byteLength;
+  }
+
   /** Signal edits before the next draw. Omit the field to update all four streams. */
   changed(field?: Field): void {
     if (this.#closed) fail('2D mesh: scene destroyed');
@@ -149,6 +157,7 @@ export class TriangleBatch extends ShapeBatch implements Mesh2D {
   }
   /** @internal */
   draw(projection: Float32Array, y: number, pass?: GPURenderPassEncoder, target?: boolean, bloom?: boolean): number {
+    if ((this.mask & 3) && this.coords?.length === 0) fail('2D mesh: invalid vertex or triangle index');
     const bytes = this.driver!.draw(this, projection, y, pass, target, bloom);
     if (this.mask) {
       this.#bytes += bytes;

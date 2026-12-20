@@ -16,6 +16,11 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       await scene.ready;
       const { positions, uvs } = mesh;
       const size = positions.byteLength;
+      assert.equal(size, 5 * 3 * 2 * 4);
+      assert.equal(uvs.byteLength, size);
+      assert.equal(positions.buffer.byteLength, 2 * size);
+      assert.notEqual(positions.buffer, mesh.colors.buffer);
+      assert.notEqual(positions.buffer, mesh.indices.buffer);
       assert.equal(positions.buffer, uvs.buffer);
       assert.equal(positions.byteOffset + size, uvs.byteOffset);
       const resident = new Float32Array(2 * positions.length);
@@ -65,6 +70,37 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       draw([], 1);
       mesh.changed();
       draw([[0, 0, size * 2]], 3);
+      const copy = uvs.slice();
+      structuredClone(undefined, { transfer: [copy.buffer] });
+      assert.equal(uvs.byteLength, size);
+      assert.equal(positions.byteLength, size);
+      mesh.changed('uvs');
+      const transferred = structuredClone(uvs, { transfer: [uvs.buffer] });
+      assert.equal(transferred.byteOffset, size);
+      assert.equal(transferred.byteLength, size);
+      assert.equal(positions.byteLength, 0);
+      assert.equal(uvs.byteLength, 0);
+      assert.throws(() => mesh.changed('positions'), /invalid vertex/);
+      assert.throws(() => mesh.changed('uvs'), /invalid vertex/);
+      assert.throws(() => mesh.changed(), /invalid vertex/);
+      const count = mesh.uploadWrites;
+      assert.throws(() => engine.render(scene, camera), /invalid vertex/);
+      assert.equal(mesh.uploadWrites, count);
+    } finally { engine.destroy(); gpu?.restore(); }
+    assert.equal((gpu ?? gl!).live.size, 0);
+    assert.deepEqual((gpu ?? gl!).misuse, []);
+  });
+
+  test(backend + ' rejects a grid detached while its scene is preparing', async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu({ timestamps: false }) : null;
+    const gl = gpu ? null : createFakeGl();
+    const engine = await createEngine2D(gpu?.canvas ?? new FakeCanvas(gl!.gl, 90, 90).canvas, { backend });
+    try {
+      const texture = engine.createTexture({ width: 7, height: 9 });
+      const mesh = createMeshGrid(texture, 4, 3);
+      const scene = engine.createScene({ shapes: [mesh] });
+      structuredClone(undefined, { transfer: [mesh.positions.buffer] });
+      await assert.rejects(scene.ready, /invalid vertex/);
     } finally { engine.destroy(); gpu?.restore(); }
     assert.equal((gpu ?? gl!).live.size, 0);
     assert.deepEqual((gpu ?? gl!).misuse, []);

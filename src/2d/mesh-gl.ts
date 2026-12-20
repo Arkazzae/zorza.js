@@ -53,10 +53,10 @@ export async function prepare(base: GlBase2D, mem: GpuMemory, mesh: TriangleBatc
   base.checkActive();
   if (mem.released) fail('2D mesh: scene destroyed');
   const camera = gl.getUniformLocation(program, 'camera');
+  const uvOffset = mesh.uvOffset;
   const array = gl.createVertexArray() ?? fail('2D mesh: could not create vertex array');
   gl.bindVertexArray(array);
   const buffers: WebGLBuffer[] = [];
-  const uvOffset = mesh.coords ? mesh.positions.byteLength : 0;
   try {
     for (let k = 0; k < 4; k++) {
       const target = k === 3 ? gl.ELEMENT_ARRAY_BUFFER : gl.ARRAY_BUFFER;

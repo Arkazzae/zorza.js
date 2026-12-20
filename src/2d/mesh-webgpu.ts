@@ -58,7 +58,7 @@ export async function prepare(base: GpuBase2D, mem: GpuMemory, mesh: TriangleBat
   if (mem.released) throw base.destroyed();
   if (base.gpu.lost) throw base.lost();
   const buffers: GPUBuffer[] = [];
-  const uvOffset = mesh.coords ? mesh.positions.byteLength : 0;
+  const uvOffset = mesh.uvOffset;
   for (let k = 0; k < 4; k++) {
     const data = k === 0 && mesh.coords ? mesh.coords : mesh.streams[k];
     buffers.push(k === 1 && uvOffset ? buffers[0] : createBuffer(device, mem, '2d mesh', data.byteLength,
