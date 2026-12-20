@@ -59,6 +59,7 @@ test('release coverage fixes backend choices and independently schedules exercis
   both('gi-room', 'mode=gi');
   both('gi-crossing');
   both('gi-worker-check');
+  both('authored-scene-check');
   both('gi-response');
   assert.deepEqual(actual('gi-receiver-limited'), [['webgl2', 'limited=1&backend=webgl2']]);
   assert.equal(planGpuPass(['volume-check']).length, 17);
@@ -73,6 +74,8 @@ test('only the worker examples use origin mode: GI on both release backends, pac
     ['pack-worker-check-origin', 'auto', 'origin'],
     ['gi-worker-check', 'webgpu', 'origin'],
     ['gi-worker-check', 'webgl2', 'origin'],
+    ['authored-scene-check', 'webgpu', 'origin'],
+    ['authored-scene-check', 'webgl2', 'origin'],
   ]);
   // Asking for the page runs it in both frames.
   assert.deepEqual(planGpuPass(['pack-worker-check']).map(({ page, mode }) => [page, mode]), [
