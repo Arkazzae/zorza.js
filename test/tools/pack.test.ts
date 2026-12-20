@@ -10,6 +10,8 @@ import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildPack } from '../../src/pack/build.ts';
+import { openPack } from '../../src/asset/pack-reader.ts';
+import { authoredFixture } from '../pack/authored-fixture.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, grid, simpleGlb, tetra } from '../pack/fixtures.ts';
 import { rgbaPng } from '../pack/png-encode.ts';
@@ -64,6 +66,7 @@ describe('tools/pack.ts', () => {
     await writeFile(join(dir, 'hatch.glb'), glb);
     await writeFile(join(dir, 'tile.glb'), textured);
     await writeFile(join(dir, 'reed.glb'), reed);
+    await writeFile(join(dir, 'door.glb'), authoredFixture().glb());
   });
   after(async () => {
     await rm(dir, { recursive: true, force: true });
@@ -126,6 +129,23 @@ describe('tools/pack.ts', () => {
     const missing = run('hatch.glb', '--node', 'lid', '--out', 'x.bin');
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, /^error: hatch\.glb: node selection: no node is named 'lid'$/m);
+  });
+
+  test('scene selection, authored data and keys belong to one input at a time', async () => {
+    for (const [index, tag, type] of [[0, 'stock', 'orthographic'], [1, 'entrance', 'perspective']] as const) {
+      const path = `door${index}.bin`;
+      const p = run('door.glb', '--scene', String(index), '--authored', '--extra', 'tag', 'reed.glb', '--out', path);
+      assert.equal(p.status, 0, p.stderr);
+      const { toc } = await openPack(await readFile(join(dir, path)));
+      const source = toc.models.find((m) => m.name === 'door')!.authored!;
+      assert.equal(source.source, index);
+      assert.deepEqual(source.extras, { tag });
+      assert.equal(source.cameras[0].type, type);
+      assert.equal(toc.models.find((m) => m.name === 'reed')!.authored, undefined);
+    }
+    for (const args of [['--authored'], ['door.glb', '--scene', '-1'], ['door.glb', '--scene', '0', '--scene', '1'], ['door.glb', '--extra']]) {
+      assert.equal(run(...args, '--out', 'invalid.bin').status, 2);
+    }
   });
 
   test('--attribute keeps a vertex attribute of the input before it; a misplaced or unknown one is refused', async () => {

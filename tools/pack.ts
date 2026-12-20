@@ -65,6 +65,9 @@ export function packUsage(pack: string, inspect: string): string {
   ${pack} --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--order priority|input] [--no-node-animation]
       [--compress bc|astc|etc2 …] [--astc-block <w>x<h>] [--no-image-fallback] [--threads <n>] [--budget-bytes <n>] [--budget-steps <n>]
   ${inspect} <file.bin>
+  --scene <index> selects a scene of the preceding input (zero-based)
+  --authored keeps its node hierarchy, cameras, lights and visibility
+  --extra <key> keeps a scalar scene or node tag with --authored (repeatable)
   --node selects a node of the input before it, by unique name or #<glTF node index>
   --attribute keeps the glTF vertex attribute _<name> of the input before it, as the mesh attribute <name>
   --impostor bakes the input before it as an impostor: <grid>x<tile> directions and texels, :hemisphere for above only
@@ -83,6 +86,9 @@ export function packUsage(pack: string, inspect: string): string {
  */
 interface InputFile {
   path: string;
+  scene?: number;
+  authored?: boolean;
+  extras?: string[];
   nodes: (string | number)[];
   attributes: string[];
   impostor?: { grid: number; tile: number; kind: 'sphere' | 'hemisphere' };
@@ -147,7 +153,20 @@ async function main(argv: string[], help: string): Promise<number> {
       if (v === undefined || !/^[1-9]\d*$/.test(v)) return usage(`--threads must be a whole number from 1, got ${v}`);
       threads = Number(v);
     }
-    else if (a === '--node') {
+    else if (a === '--scene' || a === '--authored' || a === '--extra') {
+      if (lastInput === null) return usage(`${a} comes before any input`);
+      if (a === '--authored') lastInput.authored = true;
+      else if (a === '--scene') {
+        const v = argv[++i];
+        if (v === undefined || !/^\d+$/.test(v) || !Number.isSafeInteger(Number(v))) return usage('--scene needs a non-negative integer');
+        if (lastInput.scene !== undefined) return usage('only one --scene per input');
+        lastInput.scene = Number(v);
+      } else {
+        const key = argv[++i];
+        if (!key || key.startsWith('--')) return usage('--extra needs a key');
+        (lastInput.extras ??= []).push(key);
+      }
+    } else if (a === '--node') {
       const v = argv[++i];
       if (v === undefined || v === '' || v.startsWith('--')) return usage(`--node needs a node name or #<index>, got ${v}`);
       if (lastInput === null) return usage(`--node ${v} comes before any input; put it after the .glb it selects in`);
@@ -229,6 +248,9 @@ async function main(argv: string[], help: string): Promise<number> {
       const result = buildPack(
         job.files.map((f) => ({
           file: basename(f.path), bytes: new Uint8Array(readFileSync(f.path)), ...(f.nodes.length > 0 ? { nodes: f.nodes } : {}),
+          ...(f.scene !== undefined ? { scene: f.scene } : {}),
+          ...(f.authored ? { authored: true } : {}),
+          ...(f.extras ? { extras: f.extras } : {}),
           ...(f.attributes.length > 0 ? { attributes: f.attributes } : {}),
           ...(f.impostor ? { impostor: f.impostor } : {}),
           ...(f.variants.length > 0
