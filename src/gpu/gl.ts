@@ -193,13 +193,13 @@ export function checkGlError(gl: WebGL2RenderingContext, what: string, error = g
 }
 
 /**
- * Compiles and links one program, binding attribute locations before linking. Load time only. Throws with the
+ * Compiles and links one program. Vertex shaders declare attribute locations. Load time only. Throws with the
  * info log of the failing stage; the shaders are deleted once linked, the program is the caller's.
  */
 export function linkProgram(
-  gl: WebGL2RenderingContext, label: string, vertex: string, fragment: string, attributes: Readonly<Record<string, number>> = {},
+  gl: WebGL2RenderingContext, label: string, vertex: string, fragment: string,
 ): WebGLProgram {
-  return finishProgram(gl, startProgram(gl, label, vertex, fragment, attributes));
+  return finishProgram(gl, startProgram(gl, label, vertex, fragment));
 }
 
 /** A program handed to the driver by startProgram: compiled and linked, not yet checked. */
@@ -217,21 +217,19 @@ export interface StartedProgram {
  * Load time only.
  */
 export function startProgram(
-  gl: WebGL2RenderingContext, label: string, vertex: string, fragment: string, attributes: Readonly<Record<string, number>> = {},
+  gl: WebGL2RenderingContext, label: string, vertex: string, fragment: string,
 ): StartedProgram {
-  const made: WebGLShader[] = [];
-  const shader = (type: GLenum, source: string): WebGLShader => {
+  const shader = (type: GLenum, source: string, previous: WebGLShader | null): WebGLShader => {
     const sh = gl.createShader(type);
     if (sh === null) {
-      for (const m of made) gl.deleteShader(m);
+      if (previous) gl.deleteShader(previous);
       throw new EngineError(`${label}: WebGL could not create a shader (context lost?)`);
     }
-    made.push(sh);
     gl.shaderSource(sh, source);
     gl.compileShader(sh);
     return sh;
   };
-  const vs = shader(gl.VERTEX_SHADER, vertex), fs = shader(gl.FRAGMENT_SHADER, fragment);
+  const vs = shader(gl.VERTEX_SHADER, vertex, null), fs = shader(gl.FRAGMENT_SHADER, fragment, vs);
   const program = gl.createProgram();
   if (program === null) {
     gl.deleteShader(vs);
@@ -240,7 +238,6 @@ export function startProgram(
   }
   gl.attachShader(program, vs);
   gl.attachShader(program, fs);
-  for (const name in attributes) gl.bindAttribLocation(program, attributes[name], name);
   gl.linkProgram(program);
   return { label, program, vs, fs };
 }
