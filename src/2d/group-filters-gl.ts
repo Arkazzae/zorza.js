@@ -56,6 +56,7 @@ void main(){
     let program!: WebGLProgram;
     pending = base.compile('2D filter ' + key, vertex, fragment, p => { program = p; }).then(() => program);
     programs.set(key, pending);
+    pending.catch(() => programs.delete(key));
   }
   const program = await pending;
   base.checkActive();

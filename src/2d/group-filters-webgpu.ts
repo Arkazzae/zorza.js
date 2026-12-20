@@ -59,6 +59,7 @@ fn applyFilter(pos:vec4f) -> vec4f {
       return { program, layout };
     });
     programs.set(label, pending);
+    pending.catch(() => programs.delete(label));
   }
   return pending;
 }
