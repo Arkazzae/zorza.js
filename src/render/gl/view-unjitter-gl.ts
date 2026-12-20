@@ -27,11 +27,14 @@ export async function unjitterGlScene(programs: GlPrograms, scene: GlRenderScene
     dropVariants(programs, batch);
     throw e;
   }
+  // An edit may have released a portal and reused its slot during compilation.
+  const live = rekeyed.filter(m => scene.dynamic.targetMaterials![m] !== 0);
+  if (live.length === 0) return;
   // The draws read the stream slot of their variant's hook (gl/renderer.ts): this one's is 0, the arena's alone.
   if (scene.hookSlot.length <= def.id) {
     const slots = new Uint8Array(def.id + 1);
     slots.set(scene.hookSlot);
     (scene as { hookSlot: Uint8Array }).hookSlot = slots;
   }
-  unjitterItems(scene.dynamic, materials, scene.arena, rekeyed, def.id);
+  unjitterItems(scene.dynamic, materials, scene.arena, live, def.id);
 }

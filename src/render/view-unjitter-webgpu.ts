@@ -31,8 +31,11 @@ export async function unjitterScene(r: Renderer, scene: RenderScene): Promise<vo
     if (sp.stretchDepth.length > 0) sp.hookDepth.set(def.id * 2 + 1, sp.stretchDepth);
     fillShadowDepth(sp);
   }
-  // From here on synchronous: no frame sees half of it.
-  const groups = new Set(rekeyed.map((m) => materials.bindGroupOf[m])), w = scene.world;
+  // An edit may have released a portal and reused its slot during compilation.
+  // Only original samplers remain eligible. Publish their changes synchronously.
+  const live = rekeyed.filter(m => scene.dynamic.targetMaterials![m] !== 0);
+  if (live.length === 0) return;
+  const groups = new Set(live.map((m) => materials.bindGroupOf[m])), w = scene.world;
   for (let c = 0; c < w.chunkCount; c++) {
     const list = w.casterLists[c], d = list.data;
     let moved = false;
@@ -46,5 +49,5 @@ export async function unjitterScene(r: Renderer, scene: RenderScene): Promise<vo
     encodeDraws(enc, list, 0, list.count, scene.edits?.statics.chunkResources[c] ?? w.resources);
     w.opaqueBundles[c] = [enc.finish({ label })];
   }
-  unjitterItems(scene.dynamic, materials, scene.arena, rekeyed, def.id);
+  unjitterItems(scene.dynamic, materials, scene.arena, live, def.id);
 }
