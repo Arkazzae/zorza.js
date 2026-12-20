@@ -186,3 +186,35 @@ test('without the visibility extension each source mesh starts visible', async (
     assert.ok(!model.instances(1)[0].visible && model.instances(0)[0].visible);
   } finally { engine.destroy(); }
 });
+
+test('all chunks of a shared node follow its visibility in packed order', async () => {
+  const g = authoredFixture();
+  // The second triangle has a custom attribute and sits directly above the first. Each node needs both draws.
+  const primitives = g.json.meshes[0].primitives;
+  const POSITION = g.accessor([0, 1, 0, 1, 1, 0, 0, 2, 0], 'VEC3', { minMax: true });
+  const _bend = g.accessor([0, 0, 1], 'SCALAR');
+  primitives.push({ ...primitives[0], attributes: { ...primitives[0].attributes, POSITION, _bend } });
+  const result = buildPack([{ file: 'door.glb', bytes: g.glb(), authored: true, attributes: ['bend'] }]);
+  const content = await (await openPack(result.bytes)).content();
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2' });
+  try {
+    const scene = await createScene(engine, content);
+    const model = addAuthoredModel(scene, content, 'door');
+    const right = model.instances(1);
+    assert.equal(right.length, 2);
+    const hit = createMeshHit();
+    const pick = (y: number) => scene.pick([6.25, y, 3, 0, 0, -1], hit) ? hit.object : null;
+    assert.equal(pick(0.25), null);
+    assert.equal(pick(1.25), null);
+    model.setVisible(2, true);
+    assert.equal(pick(0.25), right[0]);
+    assert.equal(pick(1.25), right[1]);
+    right[0].remove();
+    assert.equal(model.instances(1).length, 1);
+    assert.equal(model.instances(1)[0], right[1]);
+    model.setVisible(2, false);
+    assert.equal(pick(1.25), null);
+    assert.ok(model.instances(0).every(part => part.visible));
+  } finally { engine.destroy(); }
+});
