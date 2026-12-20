@@ -202,6 +202,56 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     } finally { restore(); }
   });
 
+  test(`${backend}: a pending portal program cannot move a replacement material to its hook`, async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const gl = gpu ? null : createFakeGl({ extensions: ['EXT_color_buffer_float', 'KHR_parallel_shader_compile'] }).gl;
+    const engine = await createEngine(gpu?.canvas ?? new FakeCanvas(gl!, 64, 48).canvas, { backend, tier: 'medium' });
+    let pause = true;
+    let resume!: () => void;
+    const gate = new Promise<void>(resolve => { resume = resolve; });
+    try {
+      const camera = engine.createCamera(), specs = [{ camera, temporalScale: 1 }];
+      const meshes = [panel('panel', 0)];
+      const scene = await engine.createScene({
+        meshes, textures: content().textures, materials: [{}, { colorTexture: 0 }],
+      }, { editable: true });
+      let blocked!: () => void;
+      const compiling = new Promise<void>(resolve => { blocked = resolve; });
+      if (gl) {
+        // Link the shared temporal programs first. Only the portal program remains.
+        const warm = await engine.createScene({ meshes, materials: [{}] });
+        await engine.prepareViews(warm, specs);
+        const get = gl.getProgramParameter.bind(gl);
+        let held: WebGLProgram | undefined;
+        gl.getProgramParameter = (program, name) => {
+          if (pause && name === 0x91b1 && program === (held ??= program)) { blocked(); return false; }
+          return get(program, name);
+        };
+      } else {
+        const device = gpu!.device()!;
+        const make = device.createRenderPipelineAsync.bind(device);
+        device.createRenderPipelineAsync = async d => {
+          if (d.label?.includes('hook-view-unjitter')) { blocked(); await gate; }
+          return make(d);
+        };
+      }
+      const pending = engine.prepareViews(scene, specs);
+      assert.equal(await Promise.race([compiling, pending]), undefined, 'the portal variant is still compiling');
+      const remove = scene.edit();
+      remove.release({ materials: [1] });
+      await remove.commit();
+      const add = scene.edit();
+      const index = add.addMaterials([{ name: 'wall' }]);
+      await add.commit();
+      scene.add(0, { materials: [index] });
+      pause = false; resume();
+      const views = await pending;
+      assert.equal(scene.internal.materials.hookOf![1], 0);
+      assert.deepEqual(itemHooks(scene), [[1, 0, false]]);
+      engine.frameViews(scene, views, 16);
+    } finally { pause = false; resume(); engine.destroy(); gpu?.restore(); }
+  });
+
   test(`${backend}: an edit that adds a material and a mesh of a new kind drawn with a re-keyed portal, and replaces its mesh, carries the re-key`, async () => {
     const { engine, restore } = await start(backend);
     try {
