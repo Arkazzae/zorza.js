@@ -146,7 +146,7 @@
       "importLine": "import { buildPack } from 'zorzajs/pack';",
       "summary": "The asset packer as a library: buildPack turns GLB files into a .bin pack in a browser, a worker or Node, with no WebAssembly.",
       "source": "docs/reference/api/packer.md",
-      "guides": [{ "pages": ["guides/packing-in-the-browser"] }],
+      "guides": [{ "pages": ["guides/packing-in-the-browser", "guides/json-gltf"] }],
       "api": [{ "pages": ["reference/api/packer"] }]
     },
     {
