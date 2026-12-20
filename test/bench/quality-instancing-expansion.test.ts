@@ -41,6 +41,8 @@ test('the original TRS and translation-only grids count source bytes and baked s
     assert.equal(row.pack.triangles, count);
     assert.equal(row.pack.vertices, 3 * count);
     assert.equal(row.pack.indexBytes, 6 * count);
+    assert.equal(row.pack.indexPaddingBytes, count % 2 ? 2 : 0);
+    assert.equal(row.pack.indexSectionBytes, 6 * count + (count % 2 ? 2 : 0));
     assert.equal(row.pack.vertexBytes, 72 * count);
     assert.equal(row.packMs, null);
     assert.equal(row.frameMs, null);

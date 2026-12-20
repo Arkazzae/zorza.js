@@ -94,10 +94,19 @@ export function expansion(bytes: Uint8Array, runs = 0) {
   assert.equal(mesh.instances, count);
   assert.ok(sections.every(s => s.kind === 'vertices' || s.kind === 'indices'));
   const raw = (kind: string) => sections.reduce((total, s) => total + (s.kind === kind ? s.rawLength : 0), 0);
-  const vertexBytes = raw('vertices'), indexBytes = raw('indices');
-  assert.equal(vertexBytes + indexBytes, mesh.rawBytes);
+  const vertexBytes = raw('vertices'), indexSectionBytes = raw('indices');
+  assert.equal(vertexBytes + indexSectionBytes, mesh.rawBytes);
   assert.equal(vertexBytes, pack.toc.meshes.reduce((n, m) => n + m.vertexCount * m.vertexStride, 0));
-  assert.equal(indexBytes, pack.toc.meshes.reduce((n, m) => n + m.indexCount * (m.indexFormat === 'uint16' ? 2 : 4), 0));
+  // Each chunk has its own four-byte boundary, even for an odd number of uint16 indices.
+  let indexBytes = 0, indexPaddingBytes = 0;
+  for (const chunk of pack.toc.meshes) {
+    const payload = chunk.indexCount * (chunk.indexFormat === 'uint16' ? 2 : 4);
+    const padded = Math.ceil(payload / 4) * 4;
+    assert.equal(pack.toc.sections[chunk.indices].rawLength, padded);
+    indexBytes += payload;
+    indexPaddingBytes += padded - payload;
+  }
+  assert.equal(indexSectionBytes, indexBytes + indexPaddingBytes);
   assert.equal(mesh.instanced.triangles * 3, json.accessors[0].count * count);
 
   const firstVertex = json.bufferViews[1].byteOffset, firstTransform = json.bufferViews[3].byteOffset;
@@ -108,7 +117,7 @@ export function expansion(bytes: Uint8Array, runs = 0) {
       indexBytes: firstVertex, transformBytes: bin.length - firstTransform,
     },
     pack: {
-      sha256: hash(pack.bytes), fileBytes: pack.bytes.length, vertexBytes, indexBytes,
+      sha256: hash(pack.bytes), fileBytes: pack.bytes.length, vertexBytes, indexBytes, indexPaddingBytes, indexSectionBytes,
       // Current static baking stores the transforms in the vertices. There is no separate per-copy section.
       transformBytes: 0, triangles: mesh.instanced.triangles, vertices: mesh.vertices, submeshes: mesh.submeshes,
     },
