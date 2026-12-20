@@ -1110,8 +1110,8 @@ function markStretchDirty(st: DynamicStretch, h: number): void {
 /** An instance with visibility `bits` draws with `material`: the view targets the material samples get its bits. */
 function noteTargetSampler(set: DynamicSet, material: number, bits: number): void {
   // Edits can add ordinary materials past the original table.
-  let targets = set.targetMaterials![material] ?? 0;
-  while (targets !== 0) {
+  let targets = set.targetMaterials![material];
+  while (targets) {
     const t = 31 - Math.clz32(targets);
     targets &= ~(1 << t);
     const was = set.targetBits[t];
