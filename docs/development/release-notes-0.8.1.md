@@ -14,11 +14,15 @@ Tiled sprites now wrap at texel centers even for large panels and narrow atlas r
 
 Cached layers update when hook parameters, secondary textures or the target change. Filters can recover after a failed compilation. Full-size masks and some single filters can present directly over a transparent clear.
 
+On WebGPU, a blur or a filter chain reuses the two surfaces of the layer. This saves one RGBA8 image. A 512 × 256 layer saves 512 KiB. WebGL 2 keeps its intermediate surface so a failed update can leave the previous result intact.
+
 Use [sprite groups](../reference/api/2d.md#sprite-groups) to move a set of sprites together. For a panel whose contents rarely change, use `addCachedGroup`. Moving its display sprite reuses the panel texture.
 
 For a soft shadow or a cropped panel, create a layer with `createGroupLayer`. Apply filters with `filterGroup` and mask the result with `createLayerMask`. These [offscreen effects](../reference/api/2d.md#cached-panels-masks-and-filters) and cached panels require an engine created with `transparent: true`.
 
 Use `createPath2D` for curves, fills and strokes. Pass the tessellated geometry to `createMesh`. To deform a textured grid, change its vertices with `projectQuad` or `updateRope`. Import these helpers from `zorzajs/2d`.
+
+Grids from `createMeshGrid` now store positions and UVs in separate ranges of the same buffer. Editing both before a draw takes one upload. Call `changed` for each range you edit. Transferring the buffer to a worker detaches both views.
 
 On WebGL 2, eligible batches of sprites with different textures can move together without another vertex upload. If an upload fails, the next draw resends the affected data. Cached panels refresh after text atlas changes and sprite removal.
 
