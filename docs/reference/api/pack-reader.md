@@ -77,7 +77,7 @@ if (hinge) door.setVisible(hinge.source, true);
 
 `authoredCameras(source)` gives one set of camera options per node with a camera, in traversal order. Each has a `node` source index. With no cameras the result is empty. The pose includes parent transforms and roll. The viewport determines aspect. Perspective uses an infinite far plane. Orthographic height uses twice the absolute vertical magnification and a zero near plane becomes a small positive distance. Original values remain in `source.cameras`.
 
-`addAuthoredModel(scene, content, name, options?)` places the baked meshes once and adds one light per referring node. Allow space for hidden lights too. Point and spot lights without a range use `options.defaultRange` (100 scene units by default). This helper restores the initial pose. Use the existing animation API for joint motion.
+`addAuthoredModel(scene, content, name, options?)` places the baked meshes once and adds one light per referring node. Allow space for hidden lights too. Point and spot lights without a range use `options.defaultRange` (100 scene units by default). Points and lines remain separate in `pack.lines()` and do not follow these visibility flags. This helper restores the initial pose. Use the existing animation API for joint motion.
 
 The returned `AuthoredModel` addresses nodes by source index, so names may repeat. `setVisible(index, value)` sets the local flag. `isVisible(index)` includes all ancestors. A hidden branch stays out of rendering and picking. To enable picking, set `pick` on each eligible static mesh without morph targets before creating the scene.
 

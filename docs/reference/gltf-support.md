@@ -46,6 +46,7 @@ The packer rejects an unsupported extension in `extensionsRequired`. It warns an
 | `KHR_materials_specular` | Supported | Keeps the dielectric specular factor, color, and both texture slots. |
 | `KHR_materials_transmission` | Supported | Keeps the factor and red-channel map. The renderer refracts the opaque scene capture and samples its mip chain for rough glass. Overlapping glass draws sample that same capture. See [G4](../design/20-custom-shaders.md#engine-glass-decisions-6-14-20) for the blur calculation. |
 | `KHR_materials_unlit` | Supported | Draws base color and alpha without PBR lighting. |
+| `KHR_materials_variants` | Import only | An optional extension preserves [variant names and mappings](pack-format.md#material-variants). Drawing uses the default material. Required use is rejected. |
 | `KHR_materials_volume` | Supported with limits | On transmissive materials, keeps thickness, the green-channel thickness map, attenuation color, and attenuation distance. The renderer applies attenuation along the refracted path. |
 | `KHR_mesh_quantization` | Supported | Decodes quantized integer vertex attributes and requantizes them into the packed vertex layout. |
 | `KHR_meshopt_compression` | Supported | As `EXT_meshopt_compression`, and also version 1 attribute streams and the color filter. |

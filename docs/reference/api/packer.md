@@ -56,6 +56,7 @@ The types nested in these (a model's stats, a pre-encoded texture variant, a den
 
 `await glbFromGltf(json, options?)` returns GLB bytes for `buildPack`. The input is a JSON string. The helper does no file or network access on its own. See [JSON glTF](../../guides/json-gltf.md) for a complete example.
 
+<!-- members: zorzajs/pack GltfOptions -->
 | `GltfOptions` | Default | Meaning |
 | --- | --- | --- |
 | `resolve` | none | Supply the bytes for a relative URI, directly or as a promise. Decide which paths your application allows. |

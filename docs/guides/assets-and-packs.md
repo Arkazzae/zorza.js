@@ -25,6 +25,9 @@ npx zorzajs pack --out-dir public/packs \
 | Flag | Purpose |
 | --- | --- |
 | `--out <file.bin>` | Write one pack from all inputs |
+| `--scene <index>` | Use a zero-based scene index for the input just before this flag |
+| `--authored` | Keep its [cameras, lights and visibility](../reference/api/pack-reader.md#authored-scenes) |
+| `--extra <key>` | With `--authored`, keep this scalar scene or node tag. Repeat for more keys. |
 | `--out-dir <dir> --group <name> <glb...>` | Write `<dir>/<name>.bin` per group (shared images duplicate across groups with a warning) |
 | `--stats` | Print per-model/mesh byte counts, instancing expansion, node-animation skeletons, UV errors, and morph stats |
 | `--order priority\|input` | `priority` (default) puts geometry and skeletons first, then small images and clips, then large images |
