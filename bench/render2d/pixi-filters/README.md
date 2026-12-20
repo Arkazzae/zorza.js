@@ -39,6 +39,52 @@ only visible quad over transparent black. The fast path requires a single
 filter, the original orientation and sampling, and no tint or opacity change.
 Chains retain the intermediate sRGB rounding at translucent edges.
 
+## Moving the filter input
+
+For a single color matrix or displacement filter, the renderer can reuse the
+unfiltered image in the layer's scratch surface. It still updates the vertex
+buffer and runs the filter. Movement shifts the lookup in the source image.
+The displacement field stays in layer coordinates.
+
+This requires a power-of-two layer, a single batch of axis-aligned rectangles
+using the same 1 × 1 texture and a clear border of at least one pixel. All
+rectangles must move by the same whole-pixel distance. The renderer compares
+their geometry and colors with the last rasterized frame. It keeps one copy
+of those records on the CPU, 56 bytes per visible rectangle at peak.
+
+Displacement also requires even integer scales up to 65,536 in magnitude and
+an RG8 map containing only 0 and 255. Transparent engines check RG8 writes
+for this property, stopping at the first other value. A partial write can
+preserve the property. Restoring it requires a full write. Fractional motion
+and explicit `layer.invalidate()` force a fresh render.
+
+The [motion check](../../../test/2d/filter-translation-probe.ts) compares both
+the straight RGBA texture and the presented canvas with a second layer that
+redraws on every update. It covers overlapping translucent rectangles, edits
+to the input and displacement map, and a matrix with a positive alpha bias.
+Run on a GPU host after installing the benchmark dependencies.
+
+```sh
+out=.shots/filter-translation
+mkdir -p "$out"
+cp test/2d/filter-translation.html "$out/"
+node --input-type=module <<'JS'
+import { build } from './bench/.vendor/node_modules/esbuild/lib/main.js'
+import { productionPlugin } from './tools/production.ts'
+await build({
+  entryPoints: ['test/2d/filter-translation-probe.ts'],
+  outdir: '.shots/filter-translation', format: 'esm', target: 'es2022',
+  splitting: true, minify: true, bundle: true,
+  plugins: [productionPlugin([process.cwd()])]
+})
+JS
+for backend in webgl2 webgpu; do
+  node tools/shot.ts --root "$out" --page filter-translation.html \
+    --mode plain --size 256x128 --frames 2 --url-params backend="$backend" \
+    --out "$out/$backend.png"
+done
+```
+
 ## Checks
 
 Use the [isolated PixiJS 8.23.0 install](../pixi-compare/README.md#production-comparison).

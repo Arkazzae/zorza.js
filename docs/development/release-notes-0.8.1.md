@@ -14,6 +14,8 @@ Tiled sprites now wrap at texel centers even for large panels and narrow atlas r
 
 Cached layers update when hook parameters, secondary textures or the target change. Filters can recover after a failed compilation. Full-size masks and some single filters can present directly over a transparent clear.
 
+A color matrix or displacement filter can reuse the previous source image when a group of solid rectangles moves by whole pixels. The filter still runs at the new positions. A failed submission leaves map changes pending for the next update.
+
 On WebGPU, a blur or a filter chain reuses the two surfaces of the layer. This saves one RGBA8 image. A 512 × 256 layer saves 512 KiB. WebGL 2 keeps its intermediate surface so a failed update can leave the previous result intact.
 
 Use [sprite groups](../reference/api/2d.md#sprite-groups) to move a set of sprites together. For a panel whose contents rarely change, use `addCachedGroup`. Moving its display sprite reuses the panel texture.

@@ -142,7 +142,22 @@ The [mesh runner](../../tools/bench/pixi-tiling.ts) moved a textured ribbon with
 
 PixiJS was faster in each WebGPU pair. The median difference fell inside the margin. The grid now sends positions and UVs together when both change. Updating just one range still writes only that range.
 
-### Displacement on 40dda1c7
+### Moving group filters on e8437fea
+
+The [filter controls](../../bench/render2d/pixi-filters/README.md#gpu-controls) ran on h3 with Chrome 159, a Radeon AI PRO R9700 and PixiJS 8.23.0. Each row used 45 browser launches. Both A/A checks validated the 5% margin in every row. Replaying all 180 reports reproduced the four decisions. Times are medians in microseconds. The ratio is the median of the nine paired ratios.
+
+| Filter | Backend | Zorza | PixiJS | PixiJS / Zorza | Faster Zorza pairs | Result |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Displacement | WebGL 2 elapsed | 12.76 | 17.72 | 1.389 | 9/9 | Win |
+| Displacement | WebGPU pass busy | 14.48 | 19.92 | 1.375 | 9/9 | Win |
+| Color matrix | WebGL 2 elapsed | 13.14 | 18.04 | 1.375 | 9/9 | Win |
+| Color matrix | WebGPU pass busy | 14.36 | 20.06 | 1.396 | 9/9 | Win |
+
+The 60 rectangles move together by three pixels. Both engines issue two draws. Zorza [reuses the source image](../../bench/render2d/pixi-filters/README.md#moving-the-filter-input) and shifts the lookup before presenting the result. It still uploads 3,360 bytes on WebGL 2 and 3,400 bytes on WebGPU. These GPU times exclude the CPU checks on geometry and RG8 uploads.
+
+Each launch checked exact RGBA against the CPU reference and PixiJS before timing. A [separate probe](../../test/2d/filter-translation-probe.ts) on `130c53fb` compared both the straight texture and the canvas with forced redraws. All 33 checks passed on each backend, including overlapping translucent shapes and a matrix with positive alpha bias. Independent sprite motion, fractional offsets and chains use the full draw path.
+
+### Earlier displacement on 40dda1c7
 
 The [filter controls](../../bench/render2d/pixi-filters/README.md#gpu-controls) measured `--filter offset` with 45 launches per backend. Both controls validated the 5% margin. Replaying all 90 reports reproduced both decisions. The replay verifies the runner hash, so use the original runner at `tools/bench/pixi-filters.ts` on this revision for these reports.
 
