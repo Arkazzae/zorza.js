@@ -79,6 +79,8 @@ if (hinge) door.setVisible(hinge.source, true);
 
 `addAuthoredModel(scene, content, name, options?)` places the baked meshes once and adds one light per referring node. Allow space for hidden lights too. Point and spot lights without a range use `options.defaultRange` (100 scene units by default). Points and lines remain separate in `pack.lines()` and do not follow these visibility flags. This helper restores the initial pose. Use the existing animation API for joint motion.
 
+Import `addAuthoredModel` and the `AuthoredModel` type from `zorzajs`. The reader entry `zorzajs/asset` can inspect the scene and return camera options without depending on engine types.
+
 The returned `AuthoredModel` addresses nodes by source index, so names may repeat. `setVisible(index, value)` sets the local flag. `isVisible(index)` includes all ancestors. A hidden branch stays out of rendering and picking. To enable picking, set `pick` on each eligible static mesh without morph targets before creating the scene.
 
 `instances(index)` returns the node's live mesh chunks. `light(index)` returns its light or `undefined`. Call `remove()` to release this placement. Multiple placements keep independent visibility.

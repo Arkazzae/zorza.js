@@ -19,11 +19,12 @@ export { createRenderLoop } from './core/render-loop.ts';
 export { parseRgbe, type RgbeImage } from './asset/rgbe.ts';
 export type { MaterialGlass, MaterialImpostor, MaterialSpecular, SecondaryUvSlot } from './scene-contract/content-types.ts';
 export {
-  Pack, PackError, addAuthoredModel, authoredCameras, fetchPackStream, openPack, openPackStream, packLevel, placeModel,
-  type AuthoredModel, type TocAuthoredCamera, type TocAuthoredExtras, type TocAuthoredLight, type TocAuthoredNode, type TocAuthoredScene,
+  Pack, PackError, authoredCameras, fetchPackStream, openPack, openPackStream, packLevel, placeModel,
+  type TocAuthoredCamera, type TocAuthoredExtras, type TocAuthoredLight, type TocAuthoredNode, type TocAuthoredScene,
   type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type PackContentOptions, type PackedVolumeDensity, type PackLevel, type PackLines, type PackPlacement, type ReducedClipData,
   type SkeletonData, type StreamPackOptions, type TextureCompression,
 } from './asset/pack-reader.ts';
+export { addAuthoredModel, type AuthoredModel } from './asset/authored-visibility.ts';
 export { loadModel, type LoadModelOptions, type ModelSceneContent, type ModelStaticDesc } from './asset/load-model.ts';
 export type { LoadedModel, ModelEvent } from './asset/loaded-model.ts';
 export { createOrbit, type Orbit, type OrbitOptions } from './scene/orbit.ts';
