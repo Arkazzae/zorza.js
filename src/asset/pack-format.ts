@@ -23,4 +23,4 @@
 export * from './pack-codec.ts';
 export * from './pack-toc.ts';
 export * from './pack-clip-codec.ts';
-export * from './pack-toc-check.ts';
+export { validatePackToc, parsePackToc } from './pack-toc-authored.ts';

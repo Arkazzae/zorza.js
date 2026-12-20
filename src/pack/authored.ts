@@ -1,7 +1,7 @@
 // The glTF scene at rest. Source ids identify nodes even when names repeat. A node points to a single
 // copy of its camera/light definition, so reusing a lens costs one index per instance.
 
-import { checkAuthoredCamera, checkAuthoredLight } from '../asset/pack-toc-check.ts';
+import { checkAuthoredCamera, checkAuthoredLight } from '../asset/pack-toc-authored.ts';
 import type { TocAuthoredCamera, TocAuthoredExtras, TocAuthoredLight, TocAuthoredNode, TocAuthoredScene } from '../asset/pack-format.ts';
 import type { SceneOptions } from './build-arguments.ts';
 import { chargeBytes, chargeSteps, GlbError, type Glb, type GltfJson, type NodeInfo } from './glb.ts';

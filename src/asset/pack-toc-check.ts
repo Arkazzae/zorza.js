@@ -1,8 +1,5 @@
-// TOC validation of the pack format, re-exported by pack-format.ts. The reader (src/asset/pack-reader.ts) parses
-// every pack's TOC with parsePackToc, and the packer's writer (src/pack/writer.ts) checks what it wrote with
-// validatePackToc.
-
-import { mul } from '../core/math/mat4.ts';
+// Layout and common fields of every pack. Only use parseBaseToc directly in the reader,
+// which awaits the optional authored scene checks before exposing any TOC or section.
 import {
   alignUp, MORPH_WORDS, PACK_MAX_SECTION_BYTES, PACK_SECTION_ALIGN, PACK_VERSION, PackError, UINT16_MAX_VERTICES, vertexStrideOf,
 } from './pack-codec.ts';
@@ -18,7 +15,7 @@ import type {
 // ---------------------------------------------------------------------------
 // TOC validation: every index and range the reader will trust is checked here.
 
-function fail(path: string, message: string): never {
+export function fail(path: string, message: string): never {
   throw new PackError(`pack: TOC ${path}: ${message}`);
 }
 
@@ -26,162 +23,52 @@ function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-function arr(v: unknown, path: string): unknown[] {
+export function arr(v: unknown, path: string): unknown[] {
   if (!Array.isArray(v)) fail(path, 'expected an array');
   return v;
 }
 
-function obj(v: unknown, path: string): Record<string, unknown> {
+export function obj(v: unknown, path: string): Record<string, unknown> {
   if (!isObj(v)) fail(path, 'expected an object');
   return v;
 }
 
-function int(v: unknown, path: string, min: number, max: number): number {
+export function int(v: unknown, path: string, min: number, max: number): number {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) {
     fail(path, `expected an integer in [${min}, ${max}], got ${JSON.stringify(v)}`);
   }
   return v;
 }
 
-function fin(v: unknown, path: string): number {
+export function fin(v: unknown, path: string): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) fail(path, `expected a finite number, got ${JSON.stringify(v)}`);
   return v;
 }
 
-function str(v: unknown, path: string): string {
+export function str(v: unknown, path: string): string {
   if (typeof v !== 'string') fail(path, 'expected a string');
   return v;
 }
 
-function oneOf<T extends string>(v: unknown, path: string, options: readonly T[]): T {
+export function oneOf<T extends string>(v: unknown, path: string, options: readonly T[]): T {
   if (typeof v !== 'string' || !(options as readonly string[]).includes(v)) {
     fail(path, `expected one of ${options.join(', ')}, got ${JSON.stringify(v)}`);
   }
   return v as T;
 }
 
-function vec(v: unknown, path: string, n: number): void {
+export function vec(v: unknown, path: string, n: number): void {
   const a = arr(v, path);
   if (a.length !== n) fail(path, `expected ${n} numbers`);
   for (let i = 0; i < n; i++) fin(a[i], `${path}[${i}]`);
 }
 
-function bool(v: unknown, path: string): void {
+export function bool(v: unknown, path: string): void {
   if (typeof v !== 'boolean') fail(path, 'expected a boolean');
 }
 
 function idxOrNone(v: unknown, path: string, count: number): void {
   int(v, path, -1, count - 1);
-}
-
-// The GLB importer calls the same checks before copying a projection or a light. Keep glTF's original
-// clipping planes and magnification signs. Runtime projection limits do not apply to these records.
-export function checkAuthoredCamera(value: unknown, p: string): void {
-  const c = obj(value, p);
-  const type = oneOf(c.type, `${p}.type`, ['perspective', 'orthographic'] as const);
-  const q = `${p}.${type}`, projection = obj(c[type], q);
-  const near = fin(projection.znear, `${q}.znear`);
-  if (type === 'perspective') {
-    if (c.orthographic !== undefined) fail(p, 'has two projections');
-    const yfov = fin(projection.yfov, `${q}.yfov`);
-    if (yfov <= 0 || yfov >= Math.PI) fail(`${q}.yfov`, 'must be between zero and pi radians');
-    if (near <= 0) fail(`${q}.znear`, 'must be positive');
-    if (projection.aspectRatio !== undefined && fin(projection.aspectRatio, `${q}.aspectRatio`) <= 0) fail(`${q}.aspectRatio`, 'must be positive');
-  } else {
-    if (c.perspective !== undefined) fail(p, 'has two projections');
-    for (const key of ['xmag', 'ymag']) {
-      if (fin(projection[key], `${q}.${key}`) === 0) fail(`${q}.${key}`, 'must be nonzero');
-    }
-    if (near < 0) fail(`${q}.znear`, 'must be nonnegative');
-  }
-  if (type === 'orthographic' || projection.zfar !== undefined) {
-    if (fin(projection.zfar, `${q}.zfar`) <= near) fail(`${q}.zfar`, 'must exceed znear');
-  }
-}
-
-export function checkAuthoredLight(value: unknown, p: string): void {
-  const light = obj(value, p);
-  const type = oneOf(light.type, `${p}.type`, ['directional', 'point', 'spot'] as const);
-  vec(light.color, `${p}.color`, 3);
-  if ((light.color as number[]).some(c => c < 0 || c > 1)) fail(`${p}.color`, 'components must be in [0, 1]');
-  const intensity = fin(light.intensity, `${p}.intensity`);
-  if (intensity < 0 || !Number.isFinite(Math.fround(intensity))) fail(`${p}.intensity`, 'must be finite and nonnegative in float32');
-  if (light.range !== undefined) {
-    if (type === 'directional') fail(`${p}.range`, 'directional light has no range');
-    const range = Math.fround(fin(light.range, `${p}.range`));
-    if (!(range > 0 && range < Infinity)) fail(`${p}.range`, 'must be finite and positive in float32');
-  }
-  if (type === 'spot') {
-    const spot = obj(light.spot, `${p}.spot`);
-    const inner = fin(spot.innerConeAngle, `${p}.spot.innerConeAngle`);
-    const outer = fin(spot.outerConeAngle, `${p}.spot.outerConeAngle`);
-    if (inner < 0 || outer <= inner || outer > Math.PI / 2) fail(`${p}.spot`, 'expected 0 ≤ innerConeAngle < outerConeAngle ≤ pi/2');
-  } else if (light.spot !== undefined) fail(`${p}.spot`, 'only a spot light has a cone');
-}
-
-function checkExtras(value: unknown, p: string): void {
-  if (value === undefined) return;
-  for (const [key, v] of Object.entries(obj(value, p))) {
-    if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') fail(p, 'invalid key');
-    if (v !== null && typeof v !== 'string' && typeof v !== 'boolean' && !Number.isFinite(v)) fail(p, 'expected scalar values');
-  }
-}
-
-function definitions(value: unknown, p: string, check: (v: unknown, path: string) => void): number {
-  const ids = new Set<number>();
-  const list = arr(value, p);
-  for (const [i, record] of list.entries()) {
-    const path = `${p}[${i}]`, entry = obj(record, path);
-    const source = int(entry.source, `${path}.source`, 0, Number.MAX_SAFE_INTEGER);
-    if (ids.has(source)) fail(`${path}.source`, 'duplicate definition');
-    ids.add(source);
-    str(entry.name, `${path}.name`);
-    check(entry, path);
-  }
-  return list.length;
-}
-
-/** Source ids can be sparse. Checking parents as we go excludes forward references and cycles in linear time. */
-function checkAuthored(model: Record<string, unknown>, i: number, meshes: unknown[]): Map<number, Float32Array> {
-  const p = `models[${i}].authored`, scene = obj(model.authored, p);
-  int(scene.source, `${p}.source`, -1, Number.MAX_SAFE_INTEGER);
-  str(scene.name, `${p}.name`);
-  checkExtras(scene.extras, `${p}.extras`);
-  const cameras = definitions(scene.cameras, `${p}.cameras`, checkAuthoredCamera);
-  const lights = definitions(scene.lights, `${p}.lights`, checkAuthoredLight);
-  const usedCameras = new Set<number>(), usedLights = new Set<number>(), worlds = new Map<number, Float32Array>();
-  const indices = model.meshes as number[], unassigned = new Set(indices);
-  if (unassigned.size !== indices.length) fail(`models[${i}].meshes`, 'duplicate mesh');
-  for (const [j, value] of arr(scene.nodes, `${p}.nodes`).entries()) {
-    const q = `${p}.nodes[${j}]`, node = obj(value, q);
-    const source = int(node.source, `${q}.source`, 0, Number.MAX_SAFE_INTEGER);
-    if (worlds.has(source)) fail(`${q}.source`, 'duplicate node');
-    const parent = int(node.parent, `${q}.parent`, -1, Number.MAX_SAFE_INTEGER);
-    if (parent !== -1 && !worlds.has(parent)) fail(`${q}.parent`, 'must name an earlier node by source index');
-    str(node.name, `${q}.name`);
-    bool(node.visible, `${q}.visible`);
-    vec(node.local, `${q}.local`, 16);
-    const m = node.local as number[];
-    if (m[3] !== 0 || m[7] !== 0 || m[11] !== 0 || m[15] !== 1) fail(`${q}.local`, 'expected an affine matrix');
-    // Camera and light attachments use float32 world matrices. Two finite scales can overflow when composed.
-    const world = new Float32Array(m);
-    if (parent !== -1) mul(world, worlds.get(parent)!, world);
-    if (!world.every(Number.isFinite)) fail(`${q}.local`, 'world transform must be finite in float32');
-    worlds.set(source, world);
-    checkExtras(node.extras, `${q}.extras`);
-    if (node.camera !== undefined) usedCameras.add(int(node.camera, `${q}.camera`, 0, cameras - 1));
-    if (node.light !== undefined) usedLights.add(int(node.light, `${q}.light`, 0, lights - 1));
-    if (node.meshes !== undefined) {
-      for (const [k, key] of arr(node.meshes, `${q}.meshes`).entries()) {
-        const path = `${q}.meshes[${k}]`, index = int(key, path, 0, meshes.length - 1);
-        if (!unassigned.delete(index) || (meshes[index] as { model: number }).model !== i) fail(path, 'mesh is repeated or belongs to another model');
-      }
-    }
-  }
-  if (unassigned.size) fail(`${p}.nodes`, 'every model mesh needs an owner');
-  if (usedCameras.size !== cameras) fail(`${p}.cameras`, 'unreferenced camera');
-  if (usedLights.size !== lights) fail(`${p}.lights`, 'unreferenced light');
-  return worlds;
 }
 
 function validateTextureRef(v: unknown, path: string, textureCount: number, channel: boolean): void {
@@ -212,7 +99,7 @@ function validateTextureRef(v: unknown, path: string, textureCount: number, chan
  * start after the stored TOC (`tocEnd`), be 8-aligned, ascend in file order
  * and must not overlap; the streaming reader relies on that order.
  */
-export function validatePackToc(value: unknown, tocEnd: number): PackToc {
+export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
   const toc = obj(value, 'root');
   if (toc.format !== 'zorza-pack') fail('format', `expected 'zorza-pack', got ${JSON.stringify(toc.format)}`);
   int(toc.version, 'version', PACK_VERSION, PACK_VERSION);
@@ -556,7 +443,6 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
   // Selected nodes, checked once the joint counts of the skeletons they name are.
   for (let i = 0; i < models.length; i++) {
     const m = models[i] as Record<string, unknown>;
-    const authored = m.authored === undefined ? undefined : checkAuthored(m, i, meshes);
     if (m.nodes === undefined) continue;
     const p = `models[${i}].nodes`;
     const list = arr(m.nodes, p);
@@ -568,7 +454,6 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
       const e = obj(v, `${p}[${j}]`);
       str(e.name, `${p}[${j}].name`);
       const source = int(e.source, `${p}[${j}].source`, 0, Number.MAX_SAFE_INTEGER);
-      if (authored && !authored.has(source)) fail(`${p}[${j}].source`, 'not in the authored scene');
       int(e.joint, `${p}[${j}].joint`, 0, jointCount - 1);
       if (sources.has(source)) fail(`${p}[${j}].source`, `node ${source} is selected twice`);
       sources.add(source);
@@ -641,12 +526,12 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
   return toc as unknown as PackToc;
 }
 
-export function parsePackToc(bytes: Uint8Array, tocEnd: number): PackToc {
+export function parseBaseToc(bytes: Uint8Array, tocEnd: number): PackToc {
   let value: unknown;
   try {
     value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch (e) {
     throw new PackError(`pack: TOC is not valid UTF-8 JSON (${(e as Error).message})`);
   }
-  return validatePackToc(value, tocEnd);
+  return validateBaseToc(value, tocEnd);
 }

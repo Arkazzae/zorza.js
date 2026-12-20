@@ -12,6 +12,7 @@
 // exact bytes the GPU (or the image decoder) needs, zero-copy when stored raw
 // in buffer mode.
 
+import { parseBaseToc } from './pack-toc-check.ts';
 import {
   CLIP_ENCODING_REDUCED_Q16,
   CLIP_ENCODING_SAMPLED_F32,
@@ -31,7 +32,6 @@ import {
   dequantizeQuat48,
   dequantizeUnorm16,
   packFileLength,
-  parsePackToc,
   skeletonSectionLayout,
   textureVariantFormat,
   tocEndOf,
@@ -95,9 +95,13 @@ function assertLittleEndian(): void {
   }
 }
 
-function readToc(header: PackHeader, stored: Uint8Array): PackToc {
+async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc> {
   if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
-  return parsePackToc(stored, tocEndOf(header));
+  const toc = parseBaseToc(stored, tocEndOf(header));
+  if (toc.models.some(m => m.authored !== undefined)) {
+    (await import('./pack-toc-authored.ts')).checkAuthoredScenes(toc);
+  }
+  return toc;
 }
 
 async function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean): Promise<Uint8Array> {
@@ -171,7 +175,7 @@ export async function openPack(buffer: ArrayBuffer | Uint8Array, options: OpenPa
   if (bytes.length < tocEndOf(header)) {
     throw new PackError(`pack: file is ${bytes.length} bytes but its TOC ends at ${tocEndOf(header)} (truncated)`);
   }
-  const toc = readToc(header, bytes.subarray(header.tocOffset, tocEndOf(header)));
+  const toc = await readToc(header, bytes.subarray(header.tocOffset, tocEndOf(header)));
   const expected = packFileLength(header, toc);
   if (bytes.length !== expected) {
     throw new PackError(`pack: file is ${bytes.length} bytes, its TOC describes ${expected} bytes (${bytes.length < expected ? 'truncated' : 'trailing data'})`);
@@ -270,7 +274,7 @@ export async function openPackStream(stream: ReadableStream<Uint8Array>, options
           at += take;
           if (pos + take === t.length) {
             const h = header as PackHeader;
-            toc = readToc(h, t);
+            toc = await readToc(h, t);
             total = packFileLength(h, toc);
             const list = toc.sections;
             sections = list.map(() => deferred<Uint8Array>());
