@@ -2,9 +2,17 @@
 
 This version is in preparation. See the [previous release](release-notes-0.8.0.md) for the upgrade from 0.7.2.
 
+## Canvas and frame scheduling
+
+Both engines support [`onResize` and `createRenderLoop`](../reference/api/engine.md#viewport-and-on-demand-rendering). A single `invalidate()` schedules a still. Switch to continuous updates with `start()` and pause with `stop()`.
+
 ## 2D
 
 Use `fitCameraOnResize` to keep a board in view, or `onResize` for custom layout. You can omit the output object for an occasional call to `screenToWorld` or `worldToScreen`. Use `textureFromCanvas` to turn a drawing into a texture.
+
+Tiled sprites now wrap at texel centers even for large panels and narrow atlas regions. Path edits validate their own indices before overwriting a reserved mesh. Simple solid fills can triangulate in one pass.
+
+Cached layers update when hook parameters, secondary textures or the target change. Filters can recover after a failed compilation. Full-size masks and some single filters can present directly over a transparent clear.
 
 Use [sprite groups](../reference/api/2d.md#sprite-groups) to move a set of sprites together. For a panel whose contents rarely change, use `addCachedGroup`. Moving its display sprite reuses the panel texture.
 
@@ -26,6 +34,8 @@ On WebGPU, a batch of sprites with nearest filtering selects one of 16 textures 
 
 Use [`screenToPlane`](../guides/picking-and-lines.md#pick-a-point-on-a-plane) from `zorzajs/input` to pick a point on a floor or wall. Pass a reusable output array when dragging.
 
+- Split views leave uncovered pixels transparent when the engine uses `transparent: true`. Preparing views tracks changes to the canvas size and texture bindings.
+- WebGL 2 releases incomplete view and history buffers after allocation failures. WebGPU can retry at the previous size. A failed temporal frame clears the camera jitter before reuse.
 - WebGPU resolves multisampled depth for temporal antialiasing even with depth of field off. Static materials with vertex hooks refresh their history even when the displacement bound is zero.
 - Soft particles still require high or ultra quality. Volume fading also works with soft particles off.
 - WebGL 2 prepares material variants for mirrored and stretched instances. Shader translation handles integer vector division and floating point remainder.

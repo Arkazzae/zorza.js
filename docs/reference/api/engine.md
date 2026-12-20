@@ -57,6 +57,34 @@ The output pass divides each scene sample by its coverage, applies exposure, ton
 
 `frame` and `frameViews` take a timestamp in milliseconds. Use the timestamp from `requestAnimationFrame`. Both methods and `start` call `update(dt, time)` with **seconds**. The first `dt` is zero. Later frames cap `dt` at 0.1 seconds. If you set a positive `fixedDt`, every frame uses that value, including the first. `time` is the sum of those steps.
 
+## Viewport and on-demand rendering
+
+Import `onResize` and `createRenderLoop` from either `zorzajs` or `zorzajs/2d`. They work with both engines.
+
+`onResize(engine, callback)` returns a function that removes the listener. It reports the current positive size on registration and changes after the engine applies them. In 3D the engine applies automatic changes at the start of a frame, before the update. A manual `resize` notifies immediately.
+
+The callback receives CSS width, CSS height, backing width and backing height. A change to the backing size alone also counts. The engine drops listeners on destruction.
+
+Use `createRenderLoop(engine, scene, camera, update?)` to decide when to draw. It starts idle. Give one loop control of an engine at a time.
+
+```ts
+import { createRenderLoop } from 'zorzajs';
+
+const loop = createRenderLoop(engine, scene, camera, (dt, time) => {
+  // Update the scene here. Both values are in seconds.
+});
+loop.invalidate();
+canvas.addEventListener('pointermove', loop.invalidate);
+```
+
+- `invalidate()` requests one animation frame. Repeated calls before the frame share the request.
+- `start()` draws continuously. The first update on each start and every still have a zero step.
+- `stop()` cancels a pending request and keeps elapsed update time. An update already in progress finishes its frame unless it destroys the scene or engine.
+
+The loop sums its own steps, capped at 0.1 seconds. Pauses add no time. A 3D engine still receives the original animation timestamp and advances its own simulation clock on every draw, including stills. With `fixedDt`, continuous updates use that step up to the cap.
+
+For a still, call `invalidate()` when the canvas layout changes so a pending 3D resize can take effect. On teardown call `loop.stop()` and remove any event listeners you added.
+
 ## Backends
 
 `createEngine(canvas, { backend })` defaults to `'auto'`: it tries WebGPU first, including a software adapter, then falls back to WebGL 2 if WebGPU fails before it takes the canvas. `'webgpu'` and `'webgl2'` force one renderer, and `engine.backend` tells which one started. A forced backend either starts or throws an error that gives the reason. A canvas keeps the first context type it is given, so to retry with a different backend, create a new canvas.

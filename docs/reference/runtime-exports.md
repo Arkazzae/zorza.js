@@ -8,19 +8,19 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 - `ALL_VISIBILITY`, `CANVAS`, `DEFAULT_MAX_INSTANCES`, `DEFAULT_VISIBILITY`, `EngineError`, `MAX_ATTACH_DEPTH`, `Pack`, `PackError`
 - `addMany`, `buildMesh`, `buildMeshes`, `checkBackendSupport`, `checkSupport`, `createAtmosphere`, `createBodyBindings`, `createEngine`
-- `createFollowCamera`, `createLabels`, `createMeshHit`, `createModel`, `createOrbit`, `createPostSettings`, `createPrimitiveHit`, `createSceneStreamTarget`
-- `createSimulationUpdate`, `createWater`, `createWorldStreamer`, `distancePolicy`, `fetchPackStream`, `frameBounds`, `generateLut`, `geometry`
-- `heightPolicy`, `impostorQuad`, `isWebGPUAvailable`, `loadModel`, `lookAt`, `lutFromImage`, `lutFromStrip`, `neutralLut`
-- `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `openPack`, `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`
-- `resetFollowCamera`, `resetMeshHit`, `resetPrimitiveHit`, `sceneColorForDisplay`, `spriteCell`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`
-- `viewAt`, `writeScale`
+- `createFollowCamera`, `createLabels`, `createMeshHit`, `createModel`, `createOrbit`, `createPostSettings`, `createPrimitiveHit`, `createRenderLoop`
+- `createSceneStreamTarget`, `createSimulationUpdate`, `createWater`, `createWorldStreamer`, `distancePolicy`, `fetchPackStream`, `frameBounds`, `generateLut`
+- `geometry`, `heightPolicy`, `impostorQuad`, `isWebGPUAvailable`, `loadModel`, `lookAt`, `lutFromImage`, `lutFromStrip`
+- `neutralLut`, `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `onResize`, `openPack`, `openPackStream`, `packLevel`
+- `parseRgbe`, `placeModel`, `resetFollowCamera`, `resetMeshHit`, `resetPrimitiveHit`, `sceneColorForDisplay`, `spriteCell`, `toOutputPixels`
+- `updateCamera`, `updateFollowCamera`, `viewAt`, `writeScale`
 
 ## `zorzajs/2d`
 
 - `Camera2D`, `addCachedGroup`, `addMany2D`, `addRenderGroup`, `addTiledSprite`, `checkBackendSupport`, `createChunkedSurface`, `createColorMap`
 - `createEngine2D`, `createGroupLayer`, `createLabels2D`, `createLayerMask`, `createMask2D`, `createMesh`, `createMeshGrid`, `createPath2D`
-- `createShapes`, `filterGroup`, `fitCamera`, `fitCameraOnResize`, `nineSlice`, `onResize`, `projectQuad`, `textureFromCanvas`
-- `tile`, `tiledSpriteHook`, `updatePathMesh`, `updateRope`
+- `createRenderLoop`, `createShapes`, `filterGroup`, `fitCamera`, `fitCameraOnResize`, `nineSlice`, `onResize`, `projectQuad`
+- `textureFromCanvas`, `tile`, `tiledSpriteHook`, `updatePathMesh`, `updateRope`
 
 ## `zorzajs/anim`
 
