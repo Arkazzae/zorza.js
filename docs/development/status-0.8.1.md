@@ -76,6 +76,27 @@ The GPU repeat on the same revision used 90 browser launches per scene. All six 
 
 These tests cover three small scenes. [Section 20](plan-0.8.0.md#20-2d-rendering-against-pixijs) also calls for measurements of first use, frame intervals, larger scenes, groups, targets and effects. A faster GPU pass alone does not establish a higher frame rate.
 
+### CPU after skipping zero rotations
+
+At `5b1ef441`, [standalone sprites](../../src/2d/sprite-objects.ts) with a zero angle skip the sine and cosine calls. The sine retains the sign of negative zero. The same change reuses the item's lifetime check before writing a pose. The shaders and the GPU commands are unchanged.
+
+Each series used 72 browser launches, the ordinary clock, production builds and 32 updates per sample. The first series left one case undecided. Its WebGPU 17-texture A/A replay had a median ratio of 1.0625 over the first five controls, outside the 5.88% margin. The runner correctly withheld a verdict despite nine faster pairs. The repeat used all six cases.
+
+| Scene | Backend | First ratio | First margin | Repeat ratio | Repeat margin |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 16 textures | WebGPU | 1.200 | 12.5% | 1.286 | 14.29% |
+| 16 textures | WebGL 2 | 1.200 | 5% | 1.200 | 20% |
+| 17 textures | WebGPU | Undecided | Unvalidated | 1.250 | 11.11% |
+| 17 textures | WebGL 2 | 1.200 | 16.67% | 1.400 | 5% |
+| One digit | WebGPU | 12.333 | 50% | 12.333 | 16.67% |
+| One digit | WebGL 2 | 19.333 | 100% | 15.750 | 100% |
+
+All six CPU comparisons won nine of nine pairs in the repeat. The WebGL 2 result with 16 textures was on the 20% boundary. Its median submission time was 15.625 µs for Zorza and 18.750 µs for PixiJS.
+
+A single GPU launch per library, scene and backend on `5b1ef441` checked image changes and draw calls. Both engines changed exactly 9,936 pixels when the sprites moved and 19 when the digit changed. The full GPU comparisons above belong to `232ac098`.
+
+The separate [10,000-sprite check](../../tools/bench/pixi-blocks.ts) alternated the two revisions over nine pairs of launches per backend with unique angles. For `addSprite`, median submission time went from 750 to 737.5 µs on WebGPU and from 600 to 612.5 µs on WebGL 2. The median after/before ratios within pairs were 0.983 and 1.000. The `addMany2D` medians stayed at 100 and 75 µs. This check compares engine revisions without A/A calibration.
+
 ## Per-frame allocations
 
 The [heap profiler](../../test/allocations/exact-heap.ts) counts allocated bytes in 1,000 frames after warm-up. It measures each loop with default, limited and disabled inlining. A separate positive control must detect objects that escape the loop. These results apply to the measured paths on Node 26.13.0.
