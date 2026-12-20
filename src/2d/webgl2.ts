@@ -241,7 +241,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       gl.framebufferTexture2D(FRAMEBUFFER, gl.COLOR_ATTACHMENT0, TEXTURE_2D, target.handle, 0);
       const status = gl.checkFramebufferStatus(FRAMEBUFFER);
       if (status !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) {
-        record.report(`2D WebGL 2 target ${width}×${height} is incomplete (0x${status.toString(16)})`);
+        record.report(new EngineError(`2D WebGL 2 target ${width}×${height} is incomplete (0x${status.toString(16)})`).message);
       }
     }
 

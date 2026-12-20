@@ -67,3 +67,41 @@ test('canvas textures snapshot the entire source once, preserving readback error
   engine.destroy();
   assert.throws(() => textureFromCanvas(engine, source), /destroyed/);
 });
+
+test('the observer notifies after sizing, then manual resize takes over and stale deliveries stop', async () => {
+  const saved = [Object.getOwnPropertyDescriptor(globalThis, 'ResizeObserver'), Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle')];
+  let observer!: ResizeObserverCallback;
+  let disconnected = false;
+  const canvas = new FakeCanvas(createFakeGl().gl, 100, 50).canvas;
+  Object.assign(canvas, { style: {}, getAttribute: () => null, removeAttribute() {} });
+  Object.assign(globalThis, {
+    ResizeObserver: class {
+      constructor(fn: ResizeObserverCallback) { observer = fn; }
+      observe() {}
+      disconnect() { disconnected = true; }
+    },
+    getComputedStyle: () => ({ width: '100px', height: '50px' }),
+  });
+  const deliver = (width: number, ratio: number) => {
+    const box = (k: number) => [{ inlineSize: width * k, blockSize: width * k / 2 }];
+    observer([{ contentBoxSize: box(1), devicePixelContentBoxSize: box(ratio) } as ResizeObserverEntry], {} as ResizeObserver);
+  };
+  try {
+    const engine = await createEngine2D(canvas, { backend: 'webgl2' });
+    const calls: number[][] = [];
+    onResize(engine, (w, h) => { calls.push([w, h, canvas.width, canvas.height]); });
+    deliver(200, 1);
+    deliver(200, 2);
+    deliver(200, 2);
+    engine.resize(90, 50, 2);
+    assert.ok(disconnected);
+    deliver(600, 1);
+    assert.deepEqual(calls, [[100, 50, 100, 50], [200, 100, 200, 100], [200, 100, 400, 200], [90, 50, 180, 100]]);
+    engine.destroy();
+  } finally {
+    for (const [i, key] of ['ResizeObserver', 'getComputedStyle'].entries()) {
+      if (saved[i]) Object.defineProperty(globalThis, key, saved[i]);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});
