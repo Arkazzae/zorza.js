@@ -36,14 +36,16 @@ export function streamBytesPerVertex(s: VertexStreams): number {
  * rescoring, which walks the live triangles of every cached vertex after each triangle it emits: the sum of the squared
  * valences, which a fan around one vertex makes quadratic.
  */
-export function chargeMesh(glb: Glb, parts: readonly PartInput[], what: string): void {
+export function chargeMesh(glb: Glb, parts: readonly PartInput[], what: string, reservedWork = 0): number {
   const cost = meshCost(parts);
-  chargeBytes(glb, cost.bytes, what);
+  // Successive builds retain their output but cannot have two live sets of temporary work arrays.
+  chargeBytes(glb, cost.bytes - Math.min(cost.work, reservedWork), what);
   chargeSteps(glb, cost.steps, what);
+  return Math.max(reservedWork, cost.work);
 }
 
-/** What chargeMesh charges for `parts`. */
-export function meshCost(parts: readonly PartInput[]): { bytes: number; steps: number } {
+/** Total cost including the temporary work of the largest part. */
+export function meshCost(parts: readonly PartInput[]): { bytes: number; work: number; steps: number } {
   let kept = 0, work = 0, steps = 0;
   for (const p of parts) {
     const s = p.prim.streams, n = s.count, indices = p.prim.indices;
@@ -54,7 +56,7 @@ export function meshCost(parts: readonly PartInput[]): { bytes: number; steps: n
     work = Math.max(work, vertices * (streamBytesPerVertex(s) + 16 + 6 * record + 256) + indices.length * 40);
     steps += vertices + indices.length + valenceSquares(indices, n);
   }
-  return { bytes: kept + work, steps };
+  return { bytes: kept + work, work, steps };
 }
 
 /**

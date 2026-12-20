@@ -65,3 +65,25 @@ test('nodes sharing a morph mesh keep their own target defaults', () => {
   assert.deepEqual(toc.meshes.map(m => m.morph?.weights), [[0.25], [0.75]]);
   assert.deepEqual(toc.models[0].authored!.nodes.flatMap(n => n.meshes ?? []), [0, 1]);
 });
+
+test('splitting a static mesh by visibility charges all retained output and one peak workspace', () => {
+  const g = new GltfBuilder();
+  const { positions, normals, indices } = grid(18);
+  const mesh = g.mesh({ primitives: [{
+    attributes: {
+      POSITION: g.accessor(positions, 'VEC3', { minMax: true }),
+      NORMAL: g.accessor(normals, 'VEC3'),
+    },
+    indices: g.accessor(indices, 'SCALAR', { componentType: 5123 }),
+  }] });
+  g.scene(Array.from({ length: 8 }, (_, i) => g.node({ mesh, translation: [i, 0, 0] })));
+  const input = { file: 'panels.glb', bytes: g.glb() };
+  const budget = { bytes: 2 * 1024 * 1024 };
+  assert.equal(buildPack([input], { budget }).toc.meshes.length, 1);
+  const live = { ...input, authored: true };
+  const result = buildPack([live], { budget });
+  assert.equal(result.toc.meshes.length, 8);
+  assert.equal(result.toc.meshes.reduce((n, m) => n + m.indexCount, 0), 8 * indices.length);
+  assert.throws(() => buildPack([live], { budget: { bytes: 900000 } }), /building mesh .*budget.bytes/);
+  assert.throws(() => buildPack([live], { budget: { steps: 50000 } }), /building mesh .*budget.steps/);
+});

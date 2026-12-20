@@ -120,12 +120,15 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
   const boundsMax: Vec3 = [-Infinity, -Infinity, -Infinity];
   const plan = meshPlan(model);
   const owners = model.authored && new Map(model.authored.nodes.map(n => [n.source, n]));
+  // Splitting the same geometry by visibility node must still charge the largest part's
+  // workspace once for the model. Retained bytes and processing steps add up on every call.
+  let reservedWork = 0;
   let countedNode = -1;
   for (const { key, meshName, parts, node } of plan) {
     const layout: VertexLayoutName = key < 0 ? 'static' : 'skinned';
     const mo = node >= 0 ? morphOf.get(node) : null;
     const owner = owners?.get(node);
-    chargeMesh(glb, parts, `building mesh '${meshName}'`);
+    reservedWork = chargeMesh(glb, parts, `building mesh '${meshName}'`, owners ? reservedWork : 0);
     const mesh = buildMesh(layout, parts, (m) => warn(`${input.file}: mesh '${meshName}': ${m}`), mo ? { weightRanges: weightRangesOf(mo.defaults, weightKeys.get(node)) } : {});
     if (!mesh) {
       warn(`${input.file}: mesh '${meshName}' has no triangles left; skipped`);
