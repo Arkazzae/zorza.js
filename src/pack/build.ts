@@ -42,6 +42,12 @@ export interface PackInput {
   /** File name used in messages and stored as the model source; pass a basename. */
   file: string;
   bytes: Uint8Array;
+  /** glTF scene index. Defaults to the document's default scene, then the first scene. */
+  scene?: number;
+  /** Preserve the chosen scene's hierarchy, cameras, lights and visibility at rest. @default false */
+  authored?: boolean;
+  /** Keep these scalar keys from scene and node extras with authored enabled. @default [] */
+  extras?: readonly string[];
   /**
    * Nodes of this model the game addresses at run time (a door's hinge, an empty camera mount), by unique name or
    * glTF node index; listed in this order in TocModel.nodes, whose positions are their model-local ids. In a model

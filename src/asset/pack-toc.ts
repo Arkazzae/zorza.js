@@ -53,6 +53,8 @@ export interface TocModel {
    * Present only when nodes were selected; a model without keeps its static bake.
    */
   nodes?: TocModelNode[];
+  /** Source scene at rest, separate from the joints in nodes. Present with PackInput.authored. */
+  authored?: TocAuthoredScene;
   /** The model's points and lines (glTF primitive modes 0 to 3), each a set the game draws. Absent when it has none. */
   lines?: TocLines[];
   /**
@@ -99,6 +101,56 @@ export interface TocImpostor {
   normal: number;
   center: Vec3;
   radius: number;
+}
+
+/** Only explicitly selected scalar properties from a glTF extras object. */
+export type TocAuthoredExtras = Record<string, string | number | boolean | null>;
+
+/** Source definitions shared by every node that instantiates a camera. Distances are in scene units. */
+export type TocAuthoredCamera = { source: number; name: string } & (
+  | { type: 'perspective'; perspective: { yfov: number; znear: number; zfar?: number; aspectRatio?: number } }
+  | { type: 'orthographic'; orthographic: { xmag: number; ymag: number; znear: number; zfar: number } }
+);
+
+/** KHR_lights_punctual in source units. Cone angles are in radians. A missing range has no finite cutoff. */
+export interface TocAuthoredLight {
+  source: number;
+  name: string;
+  type: 'directional' | 'point' | 'spot';
+  color: Vec3;
+  intensity: number;
+  range?: number;
+  spot?: { innerConeAngle: number; outerConeAngle: number };
+}
+
+export interface TocAuthoredNode {
+  /** glTF node index. Display names can repeat. */
+  source: number;
+  name: string;
+  /** Source node index of the parent, or −1 for a root. */
+  parent: number;
+  /** Local matrix in column-major order. Packed static vertices already include the world transform. */
+  local: number[];
+  /** Local visibility. A hidden ancestor hides the entire subtree. */
+  visible: boolean;
+  /** Indices in PackToc.meshes. */
+  meshes?: number[];
+  /** Index in TocAuthoredScene.cameras. */
+  camera?: number;
+  /** Index in TocAuthoredScene.lights. */
+  light?: number;
+  extras?: TocAuthoredExtras;
+}
+
+/** The chosen scene, with reachable nodes in parent-first order. */
+export interface TocAuthoredScene {
+  /** glTF scene index, or −1 when the file has no scenes. */
+  source: number;
+  name: string;
+  nodes: TocAuthoredNode[];
+  cameras: TocAuthoredCamera[];
+  lights: TocAuthoredLight[];
+  extras?: TocAuthoredExtras;
 }
 
 /** A selected node of a model (TocModel.nodes). */

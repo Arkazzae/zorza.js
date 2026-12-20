@@ -35,6 +35,12 @@ import type { PackWorkerPort, PackWorkers } from './workers.ts';
  * @experimental
  */
 export interface LoadGlbOptions {
+  /** glTF scene index passed to the packer. */
+  readonly scene?: number;
+  /** Keep the chosen scene's source records. @default false */
+  readonly authored?: boolean;
+  /** Scalar keys to retain from scene and node extras with authored enabled. @default [] */
+  readonly extras?: readonly string[];
   /**
    * Where the file packs. By default on a module worker that loadGlb starts from the package's pack worker entry and
    * stops before it returns; where the page cannot start that worker, on the calling thread, with one console warning.

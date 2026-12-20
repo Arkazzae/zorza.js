@@ -13,9 +13,12 @@ import { addModelImages } from './build-model-images.ts';
 import { addClips } from './build-clips.ts';
 import type { PackBuild } from './build-state.ts';
 import type { PackInput } from './build.ts';
+import type { TocAuthoredScene } from '../asset/pack-format.ts';
 
 /** An input being packed, as its first phase reads it; each phase adds what it hands the next (RiggedModel, …). */
 export interface ModelBuild {
+  /** Filled before placement. Mesh building adds the output mesh indices to each source node. */
+  readonly authored?: TocAuthoredScene;
   readonly input: PackInput;
   readonly glb: Glb;
   readonly json: any;
