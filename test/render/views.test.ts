@@ -350,9 +350,10 @@ test('WebGL 2 restores canvas scissoring and output uniforms when a view fails t
     };
     assert.throws(() => engine.frameViews(scene, list, 16), /injected canvas draw failure/);
     gl.drawArrays = draw;
-    assert.equal(fake.named('disable').at(-1)?.[1], gl.SCISSOR_TEST);
-    assert.deepEqual(fake.named('uniform2i').at(-1)?.slice(-2), [0, 0]);
-    assert.equal(fake.named('uniform1f').at(-1)?.at(-1), 0);
+    const scissor = fake.calls.filter(([op, what]) => (op === 'enable' || op === 'disable') && what === gl.SCISSOR_TEST);
+    assert.deepEqual(scissor.slice(-2).map(call => call[0]), ['enable', 'disable']);
+    assert.deepEqual(fake.named('uniform2i').slice(-2).map(call => call.slice(-2)), [[7, 23], [0, 0]]);
+    assert.deepEqual(fake.named('uniform1f').slice(-2).map(call => call.at(-1)), [48, 0]);
     engine.frame(scene, camera, 32);
   } finally { engine.destroy(); }
 });
