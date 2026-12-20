@@ -40,8 +40,8 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/asset`
 
-- `Pack`, `PackError`, `addAuthoredModel`, `authoredCameras`, `chooseTextureVariant`, `fetchPackStream`, `openPack`, `openPackStream`
-- `packLevel`, `placeModel`, `reducedToSampled`
+- `Pack`, `PackError`, `authoredCameras`, `chooseTextureVariant`, `fetchPackStream`, `openPack`, `openPackStream`, `packLevel`
+- `placeModel`, `reducedToSampled`
 
 ## `zorzajs/audio`
 
