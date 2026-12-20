@@ -98,7 +98,7 @@ function assertLittleEndian(): void {
 async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc> {
   if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
   const toc = parseBaseToc(stored, tocEndOf(header));
-  if (toc.models.some(m => m.authored !== undefined)) {
+  if (toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined)) {
     (await import('./pack-toc-authored.ts')).checkAuthoredScenes(toc);
   }
   return toc;

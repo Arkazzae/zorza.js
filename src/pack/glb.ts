@@ -164,7 +164,9 @@ export function parseGlb(bytes: Uint8Array, file: string, options: { budget?: { 
     if (!supports(name)) fail(`requires extension ${name}, which the packer does not support`);
   }
   for (const name of used) {
-    if (!supports(name)) warnings.push(`${file}: ignores extension ${name}`);
+    if (name === 'KHR_materials_variants') {
+      warnings.push(`${file}: KHR_materials_variants imports names and mappings only; drawing uses the default material`);
+    } else if (!supports(name)) warnings.push(`${file}: ignores extension ${name}`);
   }
 
   for (const key of ['nodes', 'meshes', 'accessors', 'bufferViews', 'buffers', 'materials', 'textures', 'images',

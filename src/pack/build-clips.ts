@@ -128,6 +128,7 @@ export function addClips(build: PackBuild, model: ImagedModel): void {
     source: input.file,
     meshes: meshIndices,
     materials: materialIndices,
+    ...(model.materialVariants && { materialVariants: model.materialVariants }),
     skeleton: rigs.length > 0 ? skeletonBase : -1,
     clips: clipIndices,
     boundsMin: modelMin,

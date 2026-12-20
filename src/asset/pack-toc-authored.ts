@@ -3,6 +3,7 @@
 import { mul } from '../core/math/mat4.ts';
 import { arr, bool, fail, fin, int, obj, oneOf, parseBaseToc, str, validateBaseToc, vec } from './pack-toc-check.ts';
 import type { PackToc, TocModel } from './pack-toc.ts';
+import { checkMaterialVariants } from './pack-toc-variants.ts';
 
 // The GLB importer calls the same checks before copying a projection or a light. Keep glTF's original
 // clipping planes and magnification signs. Runtime projection limits do not apply to these records.
@@ -116,6 +117,7 @@ function checkAuthored(model: TocModel, i: number, meshes: unknown[]): Map<numbe
 
 export function checkAuthoredScenes(toc: PackToc): PackToc {
   for (const [i, model] of toc.models.entries()) {
+    if (model.materialVariants !== undefined) checkMaterialVariants(toc, i);
     if (model.authored === undefined) continue;
     const worlds = checkAuthored(model, i, toc.meshes);
     model.nodes?.forEach(({ source }, j) => {

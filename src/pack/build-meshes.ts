@@ -150,6 +150,9 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
       const indices = addSection({ name: `mesh/${chunkName}/indices`, kind: 'indices', bytes: chunk.indexBytes, compressible: true });
       const morphSection = chunk.morphBytes ? addSection({ name: `mesh/${chunkName}/morph`, kind: 'morph', bytes: chunk.morphBytes, compressible: true }) : -1;
       meshIndices.push(meshes.length);
+      if (chunk.variantBindings && model.materialVariants) {
+        for (const binding of chunk.variantBindings) model.materialVariants.bindings.push({ mesh: meshes.length, ...binding });
+      }
       if (owner) (owner.meshes ??= []).push(meshes.length);
       if (key >= 0) {
         skinnedChunks.push({

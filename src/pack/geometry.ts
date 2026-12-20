@@ -15,7 +15,7 @@ import {
   quantizeMorphDelta,
   vertexStrideOf,
 } from '../asset/pack-format.ts';
-import type { TocPart, TocSubmesh, Vec2, Vec3, VertexLayoutName } from '../asset/pack-format.ts';
+import type { TocPart, TocSubmesh, TocVariantMapping, Vec2, Vec3, VertexLayoutName } from '../asset/pack-format.ts';
 import {
   MORPH_FLOATS, customSignature, emptyErrors, generateTangents, normalizeSourceTangents, quantRangesOf, quantizeStreams,
 } from '../asset/vertex-streams.ts';
@@ -116,6 +116,7 @@ export function removeDegenerateTriangles(
 
 export interface PartInput {
   prim: SourcePrimitive;
+  variantMappings?: TocVariantMapping[];
   /** Pack material index. */
   material: number;
   /** The material samples a normal map, so the tangent basis matters. */
@@ -200,6 +201,7 @@ export interface BuiltChunk {
   restMax: Vec3;
   submeshes: TocSubmesh[];
   parts: TocPart[];
+  variantBindings?: { part: number; mappings: TocVariantMapping[] }[];
   /** The 'morph' section (MORPH_WORDS layout, target-major); null without morph targets. */
   morphBytes: Uint8Array | null;
   /** Per vertex, the lowest and highest offsets (xyz, xyz) its targets add over their weight ranges; null without. */
@@ -229,6 +231,7 @@ export interface BuiltMesh {
 
 interface PreparedPart {
   name: string;
+  variantMappings?: TocVariantMapping[];
   material: number;
   vertices: Uint8Array;
   secondaryUv: Uint8Array | null;
@@ -356,6 +359,7 @@ function assembleChunk(parts: PreparedPart[], stride: number, morph: MorphLayout
   const idv = new DataView(indexBytes.buffer);
   const submeshes: TocSubmesh[] = [];
   const tocParts: TocPart[] = [];
+  let variantBindings: BuiltChunk['variantBindings'];
   const boundsMin: Vec3 = [Infinity, Infinity, Infinity];
   const boundsMax: Vec3 = [-Infinity, -Infinity, -Infinity];
   const restMin: Vec3 = [Infinity, Infinity, Infinity];
@@ -384,6 +388,7 @@ function assembleChunk(parts: PreparedPart[], stride: number, morph: MorphLayout
       if (indexSize === 2) idv.setUint16((indexAt + i) * 2, value, true);
       else idv.setUint32((indexAt + i) * 4, value, true);
     }
+    if (p.variantMappings) (variantBindings ??= []).push({ part: tocParts.length, mappings: p.variantMappings });
     tocParts.push({ name: p.name, submesh: submeshes.length - 1, firstIndex: indexAt, indexCount: p.indices.length });
     sm.indexCount += p.indices.length;
     for (let c = 0; c < 3; c++) {
@@ -415,7 +420,7 @@ function assembleChunk(parts: PreparedPart[], stride: number, morph: MorphLayout
   }
   return {
     vertexBytes, secondaryUv, attributes: attributeBytes, vertexCount, indexBytes, indexCount, indexFormat, boundsMin, boundsMax, restMin, restMax,
-    submeshes, parts: tocParts, morphBytes, morphExtents: extents,
+    submeshes, parts: tocParts, variantBindings, morphBytes, morphExtents: extents,
   };
 }
 
@@ -617,6 +622,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     prepared.push({
       name: w.input.prim.name,
       material: w.input.material,
+      variantMappings: w.input.variantMappings,
       vertices,
       secondaryUv,
       custom: customBytes,

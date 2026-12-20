@@ -9,6 +9,8 @@ import { meshCost, refuseBeyond } from './budget.ts';
 import type { PartInput } from './geometry.ts';
 import { INSTANCING_EXTENSION, MAX_EXPANDED_VERTICES, readNodeInstances } from './instancing.ts';
 import { buildMaterial } from './materials.ts';
+import { bindVariants, readMaterialVariants } from './material-variants.ts';
+import type { TocMaterialVariants } from '../asset/pack-format.ts';
 import type { Mat4 } from './math.ts';
 import { extractPrimitive } from './primitives.ts';
 import { bindToJoint } from './rigid.ts';
@@ -25,6 +27,7 @@ export type MaterialUse = { index: number; normalMapped: boolean };
 
 /** A model with its parts placed: what placeNodes hands the building of its meshes. */
 export interface PlacedModel extends RiggedModel {
+  readonly materialVariants?: TocMaterialVariants;
   /** glTF image index to pack image, for the images the model's materials sample. */
   readonly imageIndex: Map<number, number>;
   /** The model's points and lines, in node order (TocModel.lines). */
@@ -145,6 +148,8 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
   const pointers = readPointerChannels(glb, warn);
   const animatedSlots = animatedSlotsOf(pointers);
   const materialOf = materialLookup(build, model, imageIndex, materialMap, volumes, animatedSlots);
+  const variants = readMaterialVariants(glb);
+  const materialVariants: TocMaterialVariants | undefined = variants && { names: variants.names, bindings: [] };
 
   // Primitive instances grouped by layout: key −1 static, else asset-local skeleton.
   const groups = new Map<number, PartInput[]>();
@@ -202,6 +207,7 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
       for (let p = 0; p < mesh.primitives.length; p++) {
         // Warnings name the node, not the instance: one line for a problem every instance shares.
         const primName = mesh.primitives.length > 1 ? `${baseName}#${p}` : baseName;
+        const mappings = variants?.byPrimitive.get(mesh.primitives[p]);
         // Points and lines (modes 0 to 3) are sets of their own (lines.ts), baked at the node's rest placement.
         if (LINE_MODES.includes(mesh.primitives[p]?.mode)) {
           const lineName = instances ? (mesh.primitives.length > 1 ? `${baseName}[${k}]#${p}` : `${baseName}[${k}]`) : primName;
@@ -218,6 +224,12 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
           }
           if (set !== null) {
             if (skinned || joint >= 0) warn(`${input.file}: points or lines '${lineName}' are drawn at rest; they do not follow ${skinned ? 'the skin' : 'the animated nodes'}`);
+            if (mappings && materialVariants) {
+              (materialVariants.lines ??= []).push({
+                line: modelLines.length, material: materialOf(mesh.primitives[p].material ?? -1, world).index,
+                mappings: bindVariants(glb, mappings, world, materialOf),
+              });
+            }
             modelLines.push(set);
             lined++;
           }
@@ -275,6 +287,7 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
           );
         }
         const part: PartInput = { prim, material: m.index, normalMapped: m.normalMapped, instanced: instances !== null, moving: joint > 0 };
+        if (mappings) part.variantMappings = bindVariants(glb, mappings, world, materialOf);
         placed.push(part);
         if (model.authored || morphTargets.has(i)) {
           const g = nodeGroups.get(i) ?? { key, parts: [] as PartInput[], baseName, instances: instances?.count ?? 0 };
@@ -306,6 +319,6 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
   }
   return Object.assign(model, {
     imageIndex, modelLines, materialMap, volumes, firstMaterial, imagesBefore, pointers, groups, nodeGroups, unskinnedKey,
-    instancedNodes, instanceCount,
+    instancedNodes, instanceCount, materialVariants,
   });
 }

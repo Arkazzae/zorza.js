@@ -37,6 +37,8 @@ export interface TocModel {
   source: string;
   meshes: number[];
   materials: number[];
+  /** Optional KHR_materials_variants import. Rendering still uses the default material. */
+  materialVariants?: TocMaterialVariants;
   /** Index into skeletons, or −1. */
   skeleton: number;
   clips: number[];
@@ -179,6 +181,21 @@ export interface TocPart {
   submesh: number;
   firstIndex: number;
   indexCount: number;
+}
+
+/** One pack material and the indices of its variants in the model's names. */
+export interface TocVariantMapping {
+  material: number;
+  variants: number[];
+}
+
+export interface TocMaterialVariants {
+  /** In source order. The index identifies a variant even for duplicate names. */
+  names: string[];
+  /** Pack mesh index and the part within that mesh. Its submesh still supplies the default material. */
+  bindings: { mesh: number; part: number; mappings: TocVariantMapping[] }[];
+  /** Model-local set of points or lines with an explicit default pack material. */
+  lines?: { line: number; material: number; mappings: TocVariantMapping[] }[];
 }
 
 /**
