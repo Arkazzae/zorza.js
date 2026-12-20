@@ -62,6 +62,7 @@ export function createGroupLayer(engine: Engine2D, options: GroupLayerOptions2D)
       while (i < inputs.length && versions[i] === (inputs[i].revision ?? 0)) i++;
       if (i === inputs.length && !group[filterChanged]?.()) return false;
     }
+    if (target.layer?.motion && (dirty || outputRevision !== target.revision)) target.layer.motion.valid = false;
     dirty = true;
     try {
       // A text scene compares gathered records against its previous upload. After a

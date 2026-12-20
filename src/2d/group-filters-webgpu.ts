@@ -9,12 +9,12 @@ import type { GpuBase2D, GpuTextureRecord } from './webgpu.ts';
 const bodies = {
   blur: `let d=vec2i(params[0].xy);
     return sampleAt(p)*.250301+(sampleAt(p-d)+sampleAt(p+d))*.221461+(sampleAt(p-2*d)+sampleAt(p+2*d))*.153388;`,
-  matrix: `var c=textureLoad(source,p,0);
+  matrix: `var c=sampleAt(p-vec2i(params[5].xy));
     if c.a>0. { c=vec4f(c.rgb/c.a,c.a); }
     let m=clamp(mat4x4f(params[0],params[1],params[2],params[3])*c+params[4],vec4f(0.),vec4f(1.));
     return vec4f(m.rgb*m.a,m.a);`,
   offset: `let d=(textureLoad(field,p,0).rg-.5)*params[0].xy;
-    return textureSampleLevel(source,linearSampler,(pos.xy+d)/params[0].zw,0.);`,
+    return textureSampleLevel(source,linearSampler,(pos.xy+d-params[1].xy)/params[0].zw,0.);`,
 };
 const cache = new WeakMap<GPUDevice, Map<string, Promise<{ program: GPURenderPipeline; layout: GPUBindGroupLayout }>>>();
 
@@ -26,7 +26,7 @@ function pipeline(device: GPUDevice, kind: Step['kind'], last: boolean) {
   if (!pending) {
     const code = `
 @group(0) @binding(0) var source: texture_2d<f32>;
-@group(0) @binding(1) var<uniform> params: array<vec4f,5>;
+@group(0) @binding(1) var<uniform> params: array<vec4f,${kind === 'matrix' ? 6 : 5}>;
 @group(0) @binding(2) var field: texture_2d<f32>;
 @group(0) @binding(3) var linearSampler: sampler;
 @vertex fn vertex(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {
@@ -69,7 +69,7 @@ export async function prepare(base: GpuBase2D, step: Step, input: TextureRecord,
   const { program, layout } = await pipeline(device, step.kind, last);
   if (base.mem.released) throw base.destroyed();
   if (base.gpu.lost) throw base.lost();
-  const buffer = createBuffer(device, base.mem, '2D filter', 80, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+  const buffer = createBuffer(device, base.mem, '2D filter', step.data.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
   try {
     device.queue.writeBuffer(buffer, 0, step.data);
     const entries: GPUBindGroupEntry[] = [
@@ -81,8 +81,16 @@ export async function prepare(base: GpuBase2D, step: Step, input: TextureRecord,
     const descriptor: GPURenderPassDescriptor = { colorAttachments: [
       { view: (output as GpuTextureRecord).view, loadOp: 'clear', storeOp: 'store' },
     ] };
+    const shift = step.kind === 'matrix' ? 20 : 4;
+    let shifted = false;
     return {
       draw(encoder) {
+        const moved = !!(step.data[shift] || step.data[shift + 1]);
+        if (shifted || moved) {
+          shifted = true;
+          device.queue.writeBuffer(buffer, shift * 4, step.data, shift, 2);
+          shifted = moved;
+        }
         const pass = encoder!.beginRenderPass(descriptor);
         pass.setPipeline(program);
         pass.setBindGroup(0, group);
