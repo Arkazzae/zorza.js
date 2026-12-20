@@ -27,6 +27,23 @@ test('even-odd handles holes, islands, concavity and crossings', () => {
   assert.equal(area(path.clear().poly([0,0, 4,4, 0,4, 4,0]).tessellate({fill})), 8);
 });
 
+test('solid fills share vertices for a visible fan in either winding', () => {
+  const color = [0.25, 0.5, 1, 0.5] as const;
+  for (const xy of [[0,0, 4,0, 4,4, 2,3, 0,4], [0,0, 0,4, 2,3, 4,4, 4,0]]) {
+    const data = createPath2D().poly(xy).tessellate({fill:color});
+    assert.equal(area(data), 14);
+    assert.equal(data.positions.length, xy.length);
+    assert.equal(data.indices.length, 9);
+    for (let i = 0; i < data.colors.length; i += 4) assert.deepEqual([...data.colors.slice(i,i+4)], color);
+  }
+});
+
+test('consistently turning rays can still overlap under even-odd fill', () => {
+  // The first quadrant is drawn twice, leaving three of four sectors.
+  const path = createPath2D().poly([0,0, 4,0, 0,4, -4,0, 0,-4, 4,0, 0,4]);
+  assert.equal(area(path.tessellate({fill})), 24);
+});
+
 test('miter stroke covers corners once, including repeated endpoints and wide joins', () => {
   const path = createPath2D().poly([...square, 0,10, 0,0]);
   assert.equal(area(path.tessellate({stroke})), 80);

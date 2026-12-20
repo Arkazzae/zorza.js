@@ -86,6 +86,45 @@ function at({ a, b }: Edge, y: number) {
   return a[0] + (b[0] - a[0]) * ((y - a[1]) / (b[1] - a[1]));
 }
 
+// A fan is safe when all rays from the first vertex turn strictly in one
+// direction inside one open half-plane. The half-plane test excludes a
+// second turn around the origin, which would violate even-odd coverage.
+function fanDirection(p: Point[], rounded: boolean): number {
+  const ox = rounded ? Math.fround(p[0][0]) : p[0][0], oy = rounded ? Math.fround(p[0][1]) : p[0][1];
+  const ax = (rounded ? Math.fround(p[1][0]) : p[1][0]) - ox;
+  const ay = (rounded ? Math.fround(p[1][1]) : p[1][1]) - oy;
+  let prevX = ax, prevY = ay, sign = 1;
+  for (let i = 2; i < p.length; i++) {
+    const x = (rounded ? Math.fround(p[i][0]) : p[i][0]) - ox;
+    const y = (rounded ? Math.fround(p[i][1]) : p[i][1]) - oy;
+    const side = ax * y - ay * x;
+    if (i === 2 && side < 0) sign = -1;
+    if (!(sign * side > 0 && sign * (prevX * y - prevY * x) > 0)) return 0;
+    prevX = x;
+    prevY = y;
+  }
+  return sign;
+}
+
+function solidFan(p: Point[], color: Color2D): PathGeometry2D | undefined {
+  if (p.length < 3) return;
+  const direction = fanDirection(p, false);
+  // Float32 storage can collapse edges or reverse a narrow triangle.
+  if (!direction || fanDirection(p, true) !== direction) return;
+  const positions = new Float32Array(p.length * 2), colors = new Float32Array(p.length * 4);
+  const indices = new Uint32Array((p.length - 2) * 3);
+  let k = 0;
+  for (let i = 0; i < p.length; i++) {
+    positions[2*i] = p[i][0]; positions[2*i+1] = p[i][1];
+    for (let j = 0; j < 4; j++) colors[4*i+j] = color[j];
+    if (i < 2) continue;
+    indices[k++] = 0;
+    indices[k++] = direction > 0 ? i - 1 : i;
+    indices[k++] = direction > 0 ? i : i - 1;
+  }
+  return { positions, colors, indices };
+}
+
 // Sweep perpendicular to the gradient. Splitting at stops makes color affine
 // within every triangle, including the two clamped regions.
 function sweep(polygons: Point[][], paint: Paint, union: boolean, out: Output) {
@@ -257,6 +296,13 @@ class VectorPath {
     assert(style.fill || style.stroke, 'Expected a fill or stroke');
     if (style.stroke) assert(width && width > 0 && Number.isFinite(Math.fround(width)), 'Invalid stroke width');
     const fill = style.fill && snapshot(style.fill), stroke = style.stroke && snapshot(style.stroke.color);
+    if (fill && !stroke && !('stops' in fill) && this.rings.length === 1) {
+      const data = solidFan(this.rings[0].points, fill);
+      if (data) {
+        this.cache = { fill, data };
+        return data;
+      }
+    }
     const out: Output = { positions: [], colors: [], indices: [] };
     if (fill) sweep(this.rings.map(r => r.points), fill, false, out);
     if (stroke) sweep(outline(this.rings,width! / 2), stroke, true, out);

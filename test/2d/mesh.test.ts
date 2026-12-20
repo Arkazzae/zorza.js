@@ -1,10 +1,32 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createEngine2D, createMesh, createMeshGrid, createShapes, projectQuad, updateRope } from '../../src/2d/index.ts';
+import { createEngine2D, createMesh, createMeshGrid, createShapes, projectQuad, updatePathMesh, updateRope } from '../../src/2d/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 
 const triangle = () => ({ positions: new Float32Array([0, 0, 40, 0, 0, 40]), indices: new Uint32Array([0, 1, 2]) });
+
+test('a path edit cannot borrow vertices from a previous, larger mesh', () => {
+  const mesh = createMesh({
+    positions: new Float32Array([0, 0, 40, 0, 40, 40, 0, 40]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+  });
+  const state = () => [mesh.indexCount, mesh.positions.slice(), mesh.colors.slice(), mesh.indices.slice()];
+  const initial = state();
+  const data = { ...triangle(), colors: new Float32Array(12) };
+  for (const bad of [
+    { ...data, indices: new Uint32Array([0, 1, 3]) },
+    { ...data, indices: new Uint32Array([0, 1]) },
+    { ...data, colors: new Float32Array(8) },
+    { ...data, colors: new Float32Array(12).fill(NaN) },
+    { ...data, positions: new Float32Array(6).fill(Infinity) },
+  ]) {
+    assert.throws(() => updatePathMesh(mesh, bad));
+    assert.deepEqual(state(), initial);
+  }
+  updatePathMesh(mesh, data);
+  assert.equal(mesh.indexCount, 3);
+  assert.deepEqual(mesh.positions.slice(0, 6), data.positions);
+});
 
 test('indexed mesh validates streams, bounds and triangle prefixes', () => {
   assert.throws(() => createMesh({ ...triangle(), uvs: new Float32Array(2) }), /pairs/);
@@ -140,8 +162,42 @@ for (const direct of [true, false]) {
   });
 }
 
-for (const mode of ['forced SDR', 'fallback SDR', 'HDR'] as const) {
-  test('WebGL indexed meshes preserve bloom coverage on canvas and target with ' + mode, async () => {
+test('WebGL meshes share a color-only program and bind textures only for painted UVs', async () => {
+  const fake = createFakeGl();
+  const engine = await createEngine2D(new FakeCanvas(fake.gl, 128, 96).canvas, { backend: 'webgl2' });
+  try {
+    const texture = engine.createTexture({ width: 2, height: 2 });
+    const scene = engine.createScene({ shapes: [
+      createMesh(triangle()), createMesh({ ...triangle(), texture }), createMesh(triangle()),
+    ] });
+    await scene.ready;
+    const camera = engine.createCamera();
+    for (let i = 0; i < 2; i++) {
+      fake.calls.length = 0;
+      engine.render(scene, camera);
+      const bindings: number[] = [], programs: unknown[] = [];
+      let bound = 0, program: unknown;
+      for (const [name, value] of fake.calls) {
+        if (name === 'useProgram') program = value;
+        if (name === 'bindTexture') bound++;
+        if (name === 'drawElements') {
+          bindings.push(bound);
+          programs.push(program);
+          bound = 0;
+        }
+      }
+      assert.deepEqual(bindings, [0, 1, 0]);
+      assert.ok(programs[0] && programs[1]);
+      assert.equal(programs[0], programs[2]);
+      assert.notEqual(programs[0], programs[1]);
+      assert.equal(fake.named('linkProgram').length, 0);
+    }
+  } finally { engine.destroy(); }
+  assert.equal(fake.live.size, 0);
+});
+
+for (const mode of ['forced SDR', 'fallback SDR', 'HDR'] as const) for (const textured of [true, false]) {
+  test('WebGL indexed meshes preserve bloom coverage on canvas and target with ' + mode + ', texture=' + textured, async () => {
     const fake = createFakeGl({ extensions: mode === 'fallback SDR' ? [] : ['EXT_color_buffer_float'] });
     const engine = await createEngine2D(new FakeCanvas(fake.gl, 128, 96).canvas, {
       backend: 'webgl2', renderTargets: true, bloom: { strength: 0, forceSdr: mode === 'forced SDR' },
@@ -149,12 +205,15 @@ for (const mode of ['forced SDR', 'fallback SDR', 'HDR'] as const) {
     try {
       assert.equal(engine.bloomMode, mode === 'HDR' ? 'hdr' : 'sdr');
       const target = engine.createRenderTarget(128, 96), camera = engine.createCamera();
-      const mesh = createMesh({ ...triangle(), layer: 1 });
+      const texture = textured ? engine.createTexture({ width: 2, height: 2 }) : undefined;
+      const mesh = createMesh({ ...triangle(), layer: 1, texture });
       const scene = engine.createScene({ shapes: [mesh], emission: true });
       scene.addSprite({ texture: engine.createTexture({ width: 4, height: 4 }), emission: 1 });
       await scene.ready;
-      const source = fake.named('shaderSource').map(call => String(call[2])).find(s => s.includes('textureLod(source,uv,0.)*tint'));
+      const source = fake.named('shaderSource').map(call => String(call[2])).find(s =>
+        s.includes(textured ? 'textureLod(source,uv,0.)*tint' : 'vec4 c=tint;'));
       assert.ok(source);
+      if (!textured) assert.doesNotMatch(source, /sampler2D/);
       if (mode === 'HDR') assert.doesNotMatch(source, /bloomEmission/);
       else {
         assert.match(source, /layout\(location=0\) out vec4 fragColor;/);
