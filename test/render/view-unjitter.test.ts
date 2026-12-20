@@ -202,6 +202,41 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     } finally { restore(); }
   });
 
+  test(`${backend}: a failed temporal frame cannot leave its jitter in an ordinary portal view`, async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const gl = gpu ? null : createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl;
+    const engine = await createEngine(gpu?.canvas ?? new FakeCanvas(gl!, 64, 48).canvas, { backend, tier: 'medium' });
+    try {
+      const scene = await engine.createScene(content(), { mergeStatics: false });
+      const camera = engine.createCamera();
+      const temporal = await engine.prepareViews(scene, [{ camera, mask: 2, temporalScale: 1 }]);
+      const ordinary = await engine.prepareViews(scene, [{ camera, mask: 2 }]);
+      const offsets: number[][] = [];
+      const record = (f: Float32Array) => {
+        offsets.push([f[F_JITTER], f[F_JITTER + 1]]);
+        if (offsets.length === 1) throw new Error('injected frame upload failure');
+      };
+      if (gl) {
+        const upload = gl.bufferSubData.bind(gl);
+        gl.bufferSubData = ((target: number, offset: number, data: Float32Array, start = 0, length?: number) => {
+          if (target === gl.UNIFORM_BUFFER && length === FrameStruct.size / 4) record(data);
+          upload(target, offset, data, start, length);
+        }) as typeof upload;
+      } else {
+        const queue = gpu!.device()!.queue;
+        const upload = queue.writeBuffer.bind(queue);
+        queue.writeBuffer = (buffer, offset, data, start, size) => {
+          if (buffer.label === 'frame') record(new Float32Array(data as ArrayBuffer, start));
+          upload(buffer, offset, data, start, size);
+        };
+      }
+      assert.throws(() => engine.frameViews(scene, temporal, 0), /injected frame upload failure/);
+      assert.notDeepEqual(offsets[0], [0, 0]);
+      engine.frameViews(scene, ordinary, 16);
+      assert.deepEqual(offsets[1], [0, 0]);
+    } finally { engine.destroy(); gpu?.restore(); }
+  });
+
   test(`${backend}: a pending portal program cannot move a replacement material to its hook`, async () => {
     const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
     const gl = gpu ? null : createFakeGl({ extensions: ['EXT_color_buffer_float', 'KHR_parallel_shader_compile'] }).gl;
