@@ -12,7 +12,7 @@ async function packDoor(): Promise<PackContent> {
   const worker = new Worker(new URL('../../src/pack/worker.ts', import.meta.url), { type: 'module' });
   let replies = 0;
   worker.addEventListener('message', () => { replies++; });
-  const pool = createPackWorkers([worker]);
+  const pool = createPackWorkers([worker], { onWorkerError: () => worker.terminate() });
   let url: string | undefined, door: PackContent | undefined;
   try {
     // The origin sandbox allows same-origin module workers. Use plain mode to exercise fetch(blob:) too.
