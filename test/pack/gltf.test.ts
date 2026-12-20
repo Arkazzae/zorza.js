@@ -148,3 +148,31 @@ test('cancellation interrupts a pending resolver and prevents later requests', a
   await assert.rejects(glbFromGltf(single('c'), options), error => error === reason);
   assert.deepEqual(requests, ['a']);
 });
+
+test('repeated URIs cost bytes on every occurrence, even if the resolver returns one shared view', async () => {
+  for (const uri of ['repeat.png', 'data:image/png,%00%01', 'data:image/png;base64,AAE=']) {
+    const input = json({ buffers: [buffer(uri, 2)], images: [{ uri }, { uri }] });
+    const shared = Uint8Array.of(0, 1);
+    const resolve = () => shared;
+    await assert.rejects(glbFromGltf(input, { resolve, maxBytes: 5 }), /images\[1\].*maxBytes/);
+    const bytes = await glbFromGltf(input, { resolve, maxBytes: 6 });
+    // Six source bytes, plus two alignment gaps in the assembled BIN.
+    assert.deepEqual([...parseGlb(bytes, 'repeated.glb').buffers[0]], [0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  }
+});
+
+test('local offsets cannot escape into a neighbouring buffer, including the compressed source', async () => {
+  let reads = 0;
+  const resolve = () => { reads++; return new Uint8Array(4); };
+  const buffers = [buffer('first', 4), buffer('middle', 4), buffer('last', 4)];
+  for (const byteOffset of [-1, 4, 0.5, '0', null, 2 ** 53]) {
+    const span = { buffer: 1, byteOffset, byteLength: 1 };
+    await assert.rejects(glbFromGltf(json({ buffers, bufferViews: [span] }), { resolve }), /bufferViews\[0\].*original buffer/);
+    for (const name of ['EXT_meshopt_compression', 'KHR_meshopt_compression']) {
+      const view = { buffer: 0, byteLength: 4, extensions: { [name]: span } };
+      const input = json({ buffers, bufferViews: [view] });
+      await assert.rejects(glbFromGltf(input, { resolve }), /extensions\..*meshopt_compression.*original buffer/);
+    }
+  }
+  assert.equal(reads, 0);
+});
