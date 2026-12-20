@@ -1,7 +1,7 @@
 # Packing in the browser
 
 > [!WARNING]
-> `zorzajs/pack` is experimental in 0.8.1. Its names and options may change in a later minor release.
+> `zorzajs/pack` is experimental in 0.8.2. Its names and options may change in a later minor release.
 
 `zorzajs/pack` is the asset packer as a library. An editor, a viewer or a game's upload form can turn a `.glb` into a pack in the page and draw it at once, without a build step, a server, WebAssembly or anything to configure. The packer decodes PNG textures and compresses sections with its own inflate and deflate. For packs you ship with a game, keep using `npx zorzajs pack` ([Assets and packs](assets-and-packs.md)): it runs the same packer with Node's zlib. Every option and its CLI flag are in the [Packer API](../reference/api/packer.md).
 

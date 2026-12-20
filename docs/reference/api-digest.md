@@ -4,7 +4,16 @@ Frequently used calls and their defaults. For parameter tables and the full modu
 
 All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/physics`, etc.) is noted.
 
-[Common signatures](#common-signatures) · [Working with 0.8.1](#working-with-081) · [Working with 0.8.0](#working-with-080) · [Migrating from 0.7.2](../guides/migrating-to-0.8.0.md) · [Working with 0.7.1](#working-with-071)
+[Common signatures](#common-signatures) · [Working with 0.8.2](#working-with-082) · [Working with 0.8.1](#working-with-081) · [Working with 0.8.0](#working-with-080) · [Migrating from 0.7.2](../guides/migrating-to-0.8.0.md) · [Working with 0.7.1](#working-with-071)
+
+## Working with 0.8.2
+
+| Task | Entry point and contract |
+| --- | --- |
+| [Start a 2D app](api/2d.md#first-scene-and-camera) | `await createApp2D(canvas)` from `zorzajs/2d` prepares an engine, scene and camera. Call `await app.start(update)` to draw. |
+| [Start a 3D app](api/engine.md#start-a-3d-app) | `await createApp3D(canvas, { objects })` exposes one instance per object name in `app.objects`. |
+| [Read a glTF scene](api/pack-reader.md#authored-scenes) | Pack with `authored: true`, then use `authoredCameras` and `addAuthoredModel` to restore the initial view and visibility. |
+| [Resolve external glTF files](../guides/json-gltf.md) | `await glbFromGltf(json, { resolve })` from `zorzajs/pack` builds GLB bytes using the resolver you supply. |
 
 ## Working with 0.8.1
 
