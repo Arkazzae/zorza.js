@@ -53,6 +53,12 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         effect.remove();
         layer.update();
         check(2);
+        const chain = await filterGroup(engine, layer, [
+          { blur: 1 }, { colorMatrix: [0,1,0,0,0, 0,0,1,0,0, 1,0,0,0,0, 0,0,0,1,0] },
+        ]);
+        layer.update();
+        check(2);
+        chain.remove();
       } finally { engine.destroy(); }
     } finally { gpu?.restore(); }
   });

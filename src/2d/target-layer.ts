@@ -1,14 +1,15 @@
 import type { DrawScene, TextureRecord } from './scene.ts';
 
-/** Present a full-size filtered image over transparent black without sampling
- * it into a second sRGB8 attachment. Only exact one-to-one canvas copies qualify. */
+/** Present a full-size, singly filtered image over transparent black without sampling
+ * it into a second sRGB8 attachment. Keep the ordinary path for chains, whose
+ * intermediate sRGB8 rounding can affect a final partially covered edge. */
 export function fullLayer<R extends TextureRecord, B>(
   scene: DrawScene<R, B>, p: Float32Array, width: number, height: number,
 ): R | undefined {
   if (scene.visible !== 1 || scene.batchCount !== 1 || scene.clear[3] !== 0 ||
       scene.batchEffect?.[0] || scene.batchBlend?.[0] || scene.shapeStream || scene.emissionBuffer) return;
   const image = scene.batchTexture[0];
-  if (image?.layer?.extraPasses === undefined || image.width !== width || image.height !== height ||
+  if (!image?.layer?.singleFilter || image.width !== width || image.height !== height ||
       image.linear || p[0] !== Math.fround(2 / width) || p[1] !== Math.fround(-2 / height) || p[2] !== -1 || p[3] !== 1) return;
   const q = scene.upload;
   if (q[0] === 0 && q[1] === 0 && q[2] === width && q[3] === 0 && q[4] === 0 && q[5] === height &&
@@ -21,6 +22,7 @@ export type Resolve = (scratch: TextureRecord, target: TextureRecord, encoder?: 
 export interface Layer {
   readonly scratch: TextureRecord;
   readonly extraPasses?: number;
+  readonly singleFilter?: boolean;
   /** Set only while scratch contains the last complete render. Writes and filters use the straight target. */
   source?: TextureRecord | undefined;
   useScratch(target: TextureRecord, enabled: boolean): void;

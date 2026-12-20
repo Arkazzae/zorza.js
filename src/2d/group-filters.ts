@@ -68,6 +68,7 @@ export async function filterGroup(engine: Engine2D, group: GroupLayer2D, filters
   const target = textures.get(texture);
   if (!target?.layer || active.has(target)) fail('2D filters need a free transparent layer');
   const original = target.layer, list = steps(filters, textures, target);
+  const singleFilter = filters.length === 1;
   const buffer = list.length > 1 ? host.create(target.width, target.height) : null;
   const a = buffer ? textures.get(buffer)! : target, b = original.scratch;
   const passes: FilterPass[] = [];
@@ -116,7 +117,7 @@ export async function filterGroup(engine: Engine2D, group: GroupLayer2D, filters
     }
     const layer: Layer = {
       scratch: original.scratch, useScratch: original.useScratch,
-      extraPasses: passes.length - 1,
+      extraPasses: passes.length - 1, singleFilter,
       resolve(_, _destination, encoder) {
         for (let i = 0; i < passes.length; i++) passes[i].draw(encoder);
         for (let i = 0; i < offsets.length; i++) offsets[i].revision = offsets[i].map!.revision;
