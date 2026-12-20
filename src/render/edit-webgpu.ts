@@ -570,6 +570,7 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
       if (slot < 0) continue;
       edits.materialSlot[index] = -1;
       delete edits.materials[slot];
+      if (scene.dynamic.targetMaterials !== null) scene.dynamic.targetMaterials[slot] = 0;
       edits.freeMaterialSlots.push(slot);
       const g = set.bindGroupOf[slot];
       if (--edits.groupUsers[g] > 0) continue;

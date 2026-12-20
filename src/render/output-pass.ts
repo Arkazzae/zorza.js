@@ -49,7 +49,7 @@ export async function initOutputPass(
     primitive: { topology: 'triangle-list' },
   });
   const color: GPURenderPassColorAttachment = {
-    view: undefined as unknown as GPUTextureView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 },
+    view: undefined as unknown as GPUTextureView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: transparent ? 0 : 1 },
   };
   const desc: GPURenderPassDescriptor = { label: 'output', colorAttachments: [color] };
   if (timestampWrites) desc.timestampWrites = timestampWrites;

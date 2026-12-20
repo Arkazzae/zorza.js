@@ -229,6 +229,85 @@ for (const tier of ['low', 'medium', 'high'] as const) {
   });
 }
 
+test('WebGL 2 refuses a temporal view without both framebuffers for previous poses', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl).canvas, { backend: 'webgl2', tier: 'high' });
+  try {
+    const scene = await engine.createScene(content());
+    const camera = engine.createCamera(), create = fake.gl.createFramebuffer.bind(fake.gl);
+    const live = () => [...fake.live].filter(o => o.kind === 'Framebuffer' || o.kind === 'Buffer');
+    const before = live();
+    // Four view framebuffers, then the read and draw framebuffers for copying pose tables.
+    for (const failAt of [5, 6]) {
+      let n = 0;
+      fake.gl.createFramebuffer = (() => ++n === failAt ? null : create()) as typeof create;
+      await assert.rejects(engine.prepareViews(scene, [{ camera, temporalScale: 1 }]), /TAA framebuffer/);
+      assert.deepEqual(live(), before);
+    }
+    assert.deepEqual(fake.misuse, []);
+  } finally { engine.destroy(); }
+});
+
+test('WebGL 2 retries a temporal view after an incomplete history allocation', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  try {
+    const scene = await engine.createScene(content());
+    const views = await engine.prepareViews(scene, [{ camera: engine.createCamera(), temporalScale: 1 }]);
+    const create = fake.gl.createFramebuffer.bind(fake.gl);
+    const live = () => [...fake.live].filter(o => o.kind === 'Framebuffer' || o.kind === 'Texture').length;
+    engine.frameViews(scene, views, 0);
+    const before = live();
+    let now = 0;
+    // Two histories, velocity, depth, previous depth and the movers' framebuffer.
+    for (let failAt = 1; failAt <= 6; failAt++) {
+      engine.resize(64 + failAt, 48, 1);
+      let n = 0;
+      fake.gl.createFramebuffer = (() => ++n === failAt ? null : create()) as typeof create;
+      assert.throws(() => engine.frameViews(scene, views, now += 16), /TAA framebuffer/);
+      fake.gl.createFramebuffer = create;
+      engine.frameViews(scene, views, now += 16);
+      assert.equal(views.temporal(0)!.historyFrames, 0);
+      assert.equal(live(), before, 'retry leaves one full set of targets');
+      engine.frameViews(scene, views, now += 16);
+      assert.equal(views.temporal(0)!.historyFrames, 1);
+    }
+    assert.deepEqual(fake.misuse, []);
+  } finally { engine.destroy(); }
+});
+
+test('WebGPU rebuilds the old temporal view size after a failed resize', async () => {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { backend: 'webgpu', tier: 'high' });
+  try {
+    const scene = await engine.createScene({ ...content(), textures: [], materials: [{ unlit: true }] });
+    scene.add(0);
+    const views = await engine.prepareViews(scene, [{ camera: engine.createCamera(), temporalScale: 1 }]);
+    engine.resize(64, 48, 1);
+    engine.frameViews(scene, views, 0);
+    const device = fake.device() as unknown as GPUDevice;
+    const create = device.createTexture.bind(device);
+    const before = fake.live.size;
+    let now = 0;
+    for (const label of ['taa history 1', 'taa previous depth', 'taa velocity']) {
+      device.createTexture = (d) => {
+        if (d.label === label) throw new Error('injected allocation failure');
+        return create(d);
+      };
+      engine.resize(80, 52, 1);
+      assert.throws(() => engine.frameViews(scene, views, now += 16), /injected allocation failure/);
+      device.createTexture = create;
+      engine.resize(64, 48, 1);
+      engine.frameViews(scene, views, now += 16);
+      assert.equal(views.temporal(0)!.historyFrames, 0);
+      engine.frameViews(scene, views, now += 16);
+      assert.equal(views.temporal(0)!.historyFrames, 1);
+      assert.equal(fake.live.size, before);
+    }
+    assert.deepEqual(fake.misuse, []);
+  } finally { engine.destroy(); fake.restore(); }
+});
+
 test('WebGL 2 rejects temporal views before allocating floating-point histories without the extension', async () => {
   const engine = await createEngine(new FakeCanvas(createFakeGl({ extensions: [] }).gl, 64, 48).canvas, { backend: 'webgl2' });
   try {

@@ -138,8 +138,8 @@ export function resizeTaaPass(device: GPUDevice, mem: GpuMemory, pass: TaaPass, 
   const usage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
   for (let i = 0; i < 2; i++) {
     const t = createTexture(device, mem, { label: `taa history ${i}`, size: [width, height], format: TAA_HISTORY_FORMAT, usage }, true);
-    const view = t.createView();
     pass.textures[i] = t;
+    const view = t.createView();
     pass.views[i] = view;
     pass.passes[i] = {
       label: 'taa resolve',

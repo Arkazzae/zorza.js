@@ -536,25 +536,27 @@ export function prepareTaaChain(tf: TaaFrame, device: GPUDevice, mem: GpuMemory,
 /** (Re)allocates the history and velocity for the scene target's allocated size; the history starts afresh. */
 export function resizeTaaFrame(device: GPUDevice, mem: GpuMemory, tf: TaaFrame, width: number, height: number): void {
   if (width === tf.width && height === tf.height && tf.velocity !== null) return;
-  resizeTaaPass(device, mem, tf.pass, width, height);
-  if (tf.viewScale) {
-    releaseTexture(mem, tf.previousDepth);
-    tf.previousDepth = createTexture(device, mem, {
-      label: 'taa previous depth', size: [width, height], format: DEPTH_FORMAT,
-      usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING,
+  releaseTaaFrame(mem, tf);
+  try {
+    resizeTaaPass(device, mem, tf.pass, width, height);
+    if (tf.viewScale) {
+      tf.previousDepth = createTexture(device, mem, {
+        label: 'taa previous depth', size: [width, height], format: DEPTH_FORMAT,
+        usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING,
+      }, true);
+      tf.pass.previousDepth = tf.previousDepth.createView();
+    }
+    tf.velocity = createTexture(device, mem, {
+      label: 'taa velocity', size: [width, height], format: TAA_VELOCITY_FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     }, true);
-    tf.pass.previousDepth = tf.previousDepth.createView();
+    tf.velocityView = tf.velocity.createView();
+    tf.velocityDesc = { label: 'taa velocity', colorAttachments: [{ view: tf.velocityView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } }] };
+    tf.width = width; tf.height = height;
+  } catch (error) {
+    // A retry can return to the original size. No history at either size is valid.
+    releaseTaaFrame(mem, tf);
+    throw error;
   }
-  releaseTexture(mem, tf.velocity);
-  tf.velocity = createTexture(device, mem, {
-    label: 'taa velocity', size: [width, height], format: TAA_VELOCITY_FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-  }, true);
-  tf.velocityView = tf.velocity.createView();
-  tf.velocityDesc = { label: 'taa velocity', colorAttachments: [{ view: tf.velocityView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } }] };
-  tf.velocityGroup = null; tf.velocityDepth = null;
-  tf.copyGroups[0] = null; tf.copyGroups[1] = null; tf.copyFrom[0] = null; tf.copyFrom[1] = null;
-  tf.width = width; tf.height = height;
-  tf.reset = true;
 }
 
 /** Frees the history and velocity (TAA turned off, the renderer released); the next use starts afresh. */

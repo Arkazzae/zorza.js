@@ -303,7 +303,7 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   viewVisible: Uint8Array | null;
   /**
    * Per material: the view targets it samples (bit t: TextureDesc.target t of the scene, in content order), or null in
-   * a scene without view targets. Set at scene build.
+   * a scene without view targets. Set at scene build and cleared per slot on release.
    */
   targetMaterials: Uint32Array | null;
   /**
@@ -1109,7 +1109,8 @@ function markStretchDirty(st: DynamicStretch, h: number): void {
 
 /** An instance with visibility `bits` draws with `material`: the view targets the material samples get its bits. */
 function noteTargetSampler(set: DynamicSet, material: number, bits: number): void {
-  let targets = set.targetMaterials![material];
+  // Edits can add ordinary materials past the original table.
+  let targets = set.targetMaterials![material] ?? 0;
   while (targets !== 0) {
     const t = 31 - Math.clz32(targets);
     targets &= ~(1 << t);
