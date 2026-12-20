@@ -2,6 +2,8 @@
 
 This page records development measurements. The [draft release notes](release-notes-0.8.1.md) describe the public changes. The [previous results](status-0.8.0.md) belong to earlier revisions.
 
+On `5b1ef441`, [all three small scenes](#gpu-confirmation-on-5b1ef441) won against PixiJS 8.23.0 on both backends for GPU time and in the full CPU repeat. The first CPU series had one unvalidated control. These results cover the three scenes on one Linux host.
+
 ## Sprite batches and bitmap labels
 
 The [small scenes](../../bench/render2d/pixi-compare/README.md) move 270 sprites across 16 or 17 textures, or change one digit among 800 glyphs. Each comparison uses a production build of Zorza and PixiJS 8.23.0. The comparison checks the rendered pixels of both positions and repeats them in the same browser.
@@ -96,6 +98,21 @@ All six CPU comparisons won nine of nine pairs in the repeat. The WebGL 2 result
 A single GPU launch per library, scene and backend on `5b1ef441` checked image changes and draw calls. Both engines changed exactly 9,936 pixels when the sprites moved and 19 when the digit changed. The full GPU comparisons above belong to `232ac098`.
 
 The separate [10,000-sprite check](../../tools/bench/pixi-blocks.ts) alternated the two revisions over nine pairs of launches per backend with unique angles. For `addSprite`, median submission time went from 750 to 737.5 µs on WebGPU and from 600 to 612.5 µs on WebGL 2. The median after/before ratios within pairs were 0.983 and 1.000. The `addMany2D` medians stayed at 100 and 75 µs. This check compares engine revisions without A/A calibration.
+
+### GPU confirmation on 5b1ef441
+
+The final GPU comparison used the same code as both CPU series above. Each scene ran in 90 fresh browser sessions. All six comparisons won nine of nine pairs with a 5% validated margin. Times are medians in microseconds.
+
+| Scene | Backend | Zorza | PixiJS | Median ratio |
+| --- | --- | ---: | ---: | ---: |
+| 16 textures | WebGPU | 9.04 | 9.94 | 1.103 |
+| 16 textures | WebGL 2 | 9.50 | 11.00 | 1.156 |
+| 17 textures | WebGPU | 8.84 | 9.68 | 1.090 |
+| 17 textures | WebGL 2 | 9.48 | 11.10 | 1.173 |
+| One digit | WebGPU | 9.32 | 10.28 | 1.107 |
+| One digit | WebGL 2 | 10.62 | 11.68 | 1.100 |
+
+The package passed all 57 checks. After Brotli compression, the WebGL 2 start used 19,769 of 19,772 bytes. The first sprite frame used 19,917 of 19,928 bytes in two rounds. No ceiling changed.
 
 ## Per-frame allocations
 
