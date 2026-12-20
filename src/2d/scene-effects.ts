@@ -1,6 +1,6 @@
 import { fail } from '../core/assert.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
-import type { ColorMap2D, ColorMapBackend, ColorMapRecord, ColorMapSource2D } from './color-map.ts';
+import { checkColorMap, type ColorMap2D, type ColorMapBackend, type ColorMapRecord, type ColorMapSource2D } from './color-map.ts';
 import type {
   HookParam2D, HookParamOwner2D, HookParams2D, SceneHooks2D, SpriteHookBackend, SpriteHookBinding2D, SpriteHookRecord,
 } from './sprite-hook-record.ts';
@@ -21,7 +21,7 @@ export interface RetainedEffect2D<R extends TextureRecord> {
 /** What the effects take of the scene that made them. */
 export interface EffectScene2D {
   readonly mem: GpuMemory;
-  checkColorMap(format: TextureFormat2D): void;
+  readonly mapFormats: readonly TextureFormat2D[] | undefined;
   touch(): void;
 }
 
@@ -65,7 +65,7 @@ export class SceneEffects2D<R extends TextureRecord> {
         const format = texture.format ?? 'rgba8';
         const record = map.record(format, this.#lookup);
         effect = record;
-        this.#scene.checkColorMap(format);
+        checkColorMap(this.#scene.mapFormats, format);
         backend?.prepareColorMap(mem, texture, record);
         map.retain(record, backend);
         record.palette.users++;

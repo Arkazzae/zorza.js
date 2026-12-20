@@ -324,10 +324,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.ready.catch(() => {});
   }
 
-  /** Colour-map variants compile with the scene, for the data formats it declared; other formats have none. */
-  checkColorMap(format: TextureFormat2D): void {
-    if (format !== 'rgba8' && !this.#mapFormats?.includes(format)) fail(`2D scene: colour maps over ${format} textures were not declared`);
-  }
+  /** Immutable snapshot of the data formats declared for this scene. */
+  get mapFormats(): readonly TextureFormat2D[] | undefined { return this.#mapFormats; }
 
   /** Before drawing: fails while the scene's pipelines compile, and rethrows their compile error. */
   checkCompiled(): void {

@@ -78,6 +78,11 @@ export interface ColorMapBackend<R extends ColorMapTexture> {
 /** Colour-map shader variants by how they read the source: bit 0 filters floats, bit 1 loads r16uint integers. */
 export const MAP_FLOAT = 1, MAP_UINT = 2;
 
+/** Only the data formats declared for a scene have compiled colour-map variants. */
+export function checkColorMap(formats: readonly TextureFormat2D[] | undefined, format: TextureFormat2D): void {
+  if (format !== 'rgba8' && !formats?.includes(format)) fail(`2D scene: colour maps over ${format} textures were not declared`);
+}
+
 /** The variant bit a colour-mapped source of this format draws with. */
 export function colorMapSample(format: TextureFormat2D): number {
   return format === 'r16uint' ? MAP_UINT : MAP_FLOAT;

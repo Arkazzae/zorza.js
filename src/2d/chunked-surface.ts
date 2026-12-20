@@ -1,6 +1,6 @@
 import { fail } from '../core/assert.ts';
 import { finite32 } from './camera.ts';
-import type { ColorMap2D } from './color-map.ts';
+import { checkColorMap, type ColorMap2D } from './color-map.ts';
 import type { Engine2D, PixelLayout2D } from './engine.ts';
 import { DrawScene, validRegion, type Region2D, type Scene2D, type Texture2D } from './scene.ts';
 import type { Sprite2D } from './sprite-objects.ts';
@@ -65,7 +65,7 @@ export function createChunkedSurface(scene: Scene2D, options: ChunkedSurfaceOpti
   if (!link) fail('2D scene is destroyed or belongs to another engine');
   link.check(scene as DrawScene);
   // Before any page texture exists; addSprite would fail too, after the surface had made its pages.
-  if (options?.colorMap !== undefined) (scene as DrawScene).checkColorMap(options.format ?? 'rgba8');
+  if (options?.colorMap !== undefined) checkColorMap((scene as DrawScene).mapFormats, options.format ?? 'rgba8');
   return buildChunkedSurface(link.engine as SurfaceEngine, scene, options, link.limit, link.gone);
 }
 
