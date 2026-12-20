@@ -2,7 +2,7 @@ import { fail } from '../core/assert.ts';
 import type { Engine2D } from './engine.ts';
 import type { DrawScene, Texture2D, TextureRecord } from './scene.ts';
 import { Group2D } from './sprite-objects.ts';
-import { layerDraws } from './group-layer-hook.ts';
+import { effectTargets, layerDraws } from './group-layer-hook.ts';
 
 export interface GroupLayerOptions2D {
   /** Local width in texels. */
@@ -46,16 +46,18 @@ export function createGroupLayer(engine: Engine2D, options: GroupLayerOptions2D)
   }
   const projection = new Float32Array([2 / width, -2 / height, -1, 1]);
   source.view.set([0, 0, width, height, 1, 1]);
-  const { textures } = source.tables();
+  const tables = source.tables(), { textures, order } = tables;
+  const target = effectTargets.get(engine)!.textures.get(texture)!;
   const inputs: TextureRecord[] = [], versions: number[] = [];
   let dirty = true, retryUpload = false;
+  let hookRevision = 0, outputRevision = 0;
   const group = new LayerGroup(source.objects, null);
   group.dispose = remove;
   function update(): boolean {
     source.checkOpen();
     source.checkCompiled();
     const changed = source.prepareView();
-    if (!changed && !dirty) {
+    if (!changed && !dirty && hookRevision === (source.effects?.revision ?? 0) && outputRevision === target.revision) {
       let i = 0;
       while (i < inputs.length && versions[i] === (inputs[i].revision ?? 0)) i++;
       if (i === inputs.length && !group[filterChanged]?.()) return false;
@@ -76,14 +78,23 @@ export function createGroupLayer(engine: Engine2D, options: GroupLayerOptions2D)
       throw error;
     }
     if (changed) {
-      // Keep references only to current inputs. A static panel on one atlas checks one revision per frame.
+      // Visit allocated slots only. A hook's other textures are not in the sprite table.
+      // Consecutive sprites can share both the primary texture and the whole binding.
+      const effects = source.effects?.slots;
       let n = 0;
-      for (let i = 0; i < textures.length; i++) {
-        const input = textures[i];
-        if (input && (!n || inputs[n - 1] !== input)) inputs[n++] = input;
+      for (let i = 0; i < tables.count; i++) {
+        const slot = order[i], input = textures[slot]!, binding = effects?.[slot];
+        if (i && input === textures[order[i - 1]] && binding === effects?.[order[i - 1]]) continue;
+        inputs[n++] = input;
+        const effect = binding?.effect;
+        if (effect?.kind === 'hook') {
+          for (let j = 1; j < effect.textures.length; j++) inputs[n++] = effect.textures[j];
+        }
       }
       inputs.length = versions.length = n;
     }
+    outputRevision = target.revision!;
+    hookRevision = source.effects?.revision ?? 0;
     for (let i = 0; i < inputs.length; i++) versions[i] = inputs[i].revision ?? 0;
     dirty = false;
     return true;

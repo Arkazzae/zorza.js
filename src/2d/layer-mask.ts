@@ -40,7 +40,7 @@ export async function createLayerMask(engine: Engine2D, input: Texture2D,
   host.checkOpen();
   const { base, textures } = host, { mask, x, y, width, height, rotation = 0, inverse = false } = options;
   const words = new Float32Array(8);
-  pack(words, options);
+  pack(words, { x, y, width, height, rotation, inverse });
   words[6] = mask === 'rect' ? 0 : mask === 'ellipse' ? 1 : 2;
   const handle = mask === 'rect' || mask === 'ellipse' ? input : mask;
   const source = textures.get(input), alpha = textures.get(handle);
@@ -57,7 +57,9 @@ export async function createLayerMask(engine: Engine2D, input: Texture2D,
   catch (error) { engine.destroyTexture(texture); throw error; }
   source.users++;
   if (alpha !== source) alpha.users++;
-  let removed = false;
+  const previous = new Float32Array(8);
+  let removed = false, rendered = false;
+  let sourceRevision = 0, alphaRevision = 0, outputRevision = 0;
   const result: LayerMask2D = {
     x, y, width, height, rotation, inverse, texture,
     update() {
@@ -65,9 +67,20 @@ export async function createLayerMask(engine: Engine2D, input: Texture2D,
       if (removed || textures.get(texture) !== output) fail('2D mask was removed');
       if (source.width !== output.width || source.height !== output.height) fail('2D mask size mismatch');
       pack(words, result);
+      if (rendered && outputRevision === output.revision &&
+          sourceRevision === (source.revision ?? 0) && alphaRevision === (alpha.revision ?? 0)) {
+        let i = 0;
+        while (i < words.length && words[i] === previous[i]) i++;
+        if (i === words.length) return;
+      }
+      // A failure can leave a partly written attachment, even if the caller returns to the previous pose.
+      rendered = false;
       pass.draw(source, alpha, output, words);
-      const record: TextureRecord & { revision?: number } = output;
-      record.revision = (record.revision ?? 0) + 1;
+      previous.set(words);
+      sourceRevision = source.revision ?? 0;
+      alphaRevision = alpha.revision ?? 0;
+      outputRevision = output.revision = (output.revision ?? 0) + 1;
+      rendered = true;
     },
     remove() {
       if (removed) return;

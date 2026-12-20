@@ -93,20 +93,27 @@ export async function filterGroup(engine: Engine2D, group: GroupLayer2D, filters
       if (buffer) engine.destroyTexture(buffer);
     }
   }
+  function checkLayer() {
+    host.checkOpen();
+    if (textures.get(texture) !== target || target!.layer !== original) fail('2D filter layer changed during preparation');
+  }
   try {
     const base = host.base;
+    // The engine or its layer can disappear while loading the module or compiling a pass.
+    const gpu = 'gpu' in base ? await import('./group-filters-webgpu.ts') : undefined;
+    const gl = gpu ? undefined : await import('./group-filters-gl.ts');
+    checkLayer();
     let input = original.scratch;
     for (const step of list) {
       const last = passes.length === list.length - 1;
       const output = last ? target : input === a ? b : a;
       const pass = 'gpu' in base
-        ? await (await import('./group-filters-webgpu.ts')).prepare(base, step, input, output, last)
-        : await (await import('./group-filters-gl.ts')).prepare(base, step, input, output, last);
+        ? await gpu!.prepare(base, step, input, output, last)
+        : await gl!.prepare(base, step, input, output, last);
       passes.push(pass);
+      checkLayer();
       input = output;
     }
-    host.checkOpen();
-    if (textures.get(texture) !== target || target.layer !== original) fail('2D filter layer changed during preparation');
     const layer: Layer = {
       scratch: original.scratch, useScratch: original.useScratch,
       extraPasses: passes.length - 1,

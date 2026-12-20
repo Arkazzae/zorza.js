@@ -6,6 +6,51 @@ import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 
 for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(backend + ' cached layers follow hook parameters, auxiliary textures and external target writes', async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const fake = createFakeGl(), { gl } = fake;
+    Object.assign(gl, { getContextAttributes: () => ({ alpha: true, antialias: false, premultipliedAlpha: true }) });
+    const canvas = gpu?.canvas ?? new FakeCanvas(gl, 64, 48).canvas;
+    try {
+      const engine = await createEngine2D(canvas, { backend, transparent: true, spriteHooks: [{
+        name: 'mixImages', textures: { other: 'rgba8' }, params: { gain: 'f32' },
+        wgsl: `fn sprite(i: SpriteHookIn) -> vec4f {
+          return mix(textureLoad(source, vec2i(0,0), 0), textureLoad(other, vec2i(0,0), 0), i.params.gain);
+        }`,
+      }] });
+      try {
+        const layer = createGroupLayer(engine, { width: 8, height: 8, spriteCapacity: 2 });
+        const [input, other, next] = [1, 2, 3].map(() => engine.createTexture({ width: 1, height: 1 }));
+        const binding = { name: 'mixImages', textures: { other }, params: { gain: 0.25 } };
+        const first = layer.group.addSprite({ texture: input, hook: binding });
+        const second = layer.group.addSprite({ texture: input, hook: binding });
+        await layer.ready;
+        const redraw = (why: string) => {
+          assert.equal(layer.update(), true, why);
+          assert.equal(layer.update(), false);
+        };
+        redraw('first draw');
+        first.params.gain = 0.5;
+        assert.equal(second.params.gain, 0.5);
+        redraw('shared parameter');
+        const pixel = Uint8Array.of(0, 0, 255, 255);
+        engine.writeTexture(other, pixel);
+        redraw('auxiliary texture');
+        first.hook = { ...binding, textures: { other: next } };
+        second.remove();
+        redraw('replace binding');
+        engine.writeTexture(other, pixel);
+        assert.equal(layer.update(), false);
+        engine.writeTextureRegion(next, { x: 0, y: 0, width: 1, height: 1 }, pixel);
+        redraw('replacement input');
+        engine.writeTextureRegion(layer.texture, { x: 0, y: 0, width: 1, height: 1 }, pixel);
+        redraw('layer output overwritten');
+        layer.remove();
+        for (const texture of [input, other, next]) engine.destroyTexture(texture);
+      } finally { engine.destroy(); }
+    } finally { gpu?.restore(); }
+  });
+
   for (const text of [false, true]) test(backend + ' cached group tracks visible content and writes, text=' + text, async () => {
     const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
     const fake = createFakeGl(), { gl } = fake;
