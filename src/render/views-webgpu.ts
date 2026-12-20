@@ -94,6 +94,10 @@ export async function prepareRenderViews(r: Renderer, scene: RenderScene, specs:
     if (v === null || typeof v !== 'object' || v.camera === null || typeof v.camera !== 'object') fail(`view ${i}: needs a camera`);
   });
   if (specs.length > 1 && scene.effects !== null) fail('views: a scene with particles draws one view so far (their simulation steps with each view)');
+  // Keep the plan's own inputs. A resize or a new target sampler while the pipelines
+  // load must still make the first frame replan before any view draws.
+  const { width: canvasWidth, height: canvasHeight } = r.gpu.canvas;
+  const bitsVersion = scene.dynamic.targetBitsVersion;
   const plan = planFor(r, scene, specs);
   if (specs.some((v) => v.destination !== CANVAS) && scene.colorFormat !== r.colorFormat) {
     fail('views: a scene with display-space fog has no scene-linear colour to give a view target');
@@ -111,8 +115,7 @@ export async function prepareRenderViews(r: Renderer, scene: RenderScene, specs:
     } finally {
       endLoad(r.cache);
     }
-    const canvas = r.gpu.canvas;
-    return { scene, specs, plan, slots, mem, canvasWidth: canvas.width, canvasHeight: canvas.height, bitsVersion: scene.dynamic.targetBitsVersion, released: false };
+    return { scene, specs, plan, slots, mem, canvasWidth, canvasHeight, bitsVersion, released: false };
   } catch (e) {
     releaseScope(mem);
     throw e;

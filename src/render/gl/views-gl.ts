@@ -136,10 +136,17 @@ function planFor(record: Gl, scene: GlRenderScene, specs: readonly ViewSpec[]): 
   return planViews(specs, { width: record.gl.drawingBufferWidth, height: record.gl.drawingBufferHeight }, targets, samplers);
 }
 
-function createViewState(gl: WebGL2RenderingContext, mem: GpuMemory): GlViewState {
-  const fbo = (): WebGLFramebuffer => gl.createFramebuffer() ?? fail('WebGL could not create a view framebuffer (context lost?)');
+function createViewState(record: Gl, mem: GpuMemory): GlViewState {
+  // Framebuffers live outside the memory scope. Only complete slots reach releaseViews.
+  const gl = record.gl, made: WebGLFramebuffer[] = [];
+  try {
+    for (let i = 0; i < 4; i++) made.push(gl.createFramebuffer() ?? fail('WebGL could not create a view framebuffer (context lost?)'));
+  } catch (error) {
+    if (!record.lost) for (const f of made) gl.deleteFramebuffer(f);
+    throw error;
+  }
   return {
-    mem, drawFbo: fbo(), resolveFbo: fbo(), opaqueFbo: fbo(), opaqueDepthFbo: fbo(), targetFbo: null, exposureWasOn: false,
+    mem, drawFbo: made[0], resolveFbo: made[1], opaqueFbo: made[2], opaqueDepthFbo: made[3], targetFbo: null, exposureWasOn: false,
     targets: { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels: [], opaqueBytes: 0, opaqueDepth: null },
     bloom: null, dof: null,
   };
@@ -176,20 +183,21 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
         fail('views: temporalScale requires floating-point colour targets (EXT_color_buffer_float)');
       }
       const mem = createMemory(host.mem);
-      const slots = specs.map((spec, i): GlViewSlot => ({
-        state: createViewState(host.record.gl, mem),
-        dest: {
-          taa: null, width: plan.rects[i].width, height: plan.rects[i].height, x: plan.rects[i].x, y: plan.rects[i].y,
-          mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, targetFbo: null, clear: false,
-        },
-        history: viewHistory(spec.temporalScale),
-      }));
+      const slots: GlViewSlot[] = [];
       const gl = host.record.gl;
       const views: GlViews = {
         scene, specs, plan, slots, mem, canvasWidth: gl.drawingBufferWidth, canvasHeight: gl.drawingBufferHeight,
         bitsVersion: scene.dynamic.targetBitsVersion, released: false,
       };
       try {
+        specs.forEach((spec, i) => slots.push({
+          state: createViewState(host.record, mem),
+          dest: {
+            taa: null, width: plan.rects[i].width, height: plan.rects[i].height, x: plan.rects[i].x, y: plan.rects[i].y,
+            mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, targetFbo: null, clear: false,
+          },
+          history: viewHistory(spec.temporalScale),
+        }));
         for (let i = 0; i < slots.length; i++) {
           const scale = specs[i].temporalScale;
           if (scale === undefined) continue;
