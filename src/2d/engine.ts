@@ -524,14 +524,15 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
   let frame = 0, loop: FrameRequestCallback | undefined, stopFollowing: (() => void) | undefined;
   // A page canvas has size attributes, even in another window. OffscreenCanvas has none.
   if (typeof ResizeObserver === 'function' && 'getAttribute' in canvas) {
-    const { style } = canvas;
+    // Computed style is live, including after a write to an intrinsic dimension.
+    const { style } = canvas, css = getComputedStyle(canvas);
     const follow = (key: 'width' | 'height') => {
       const original = canvas.getAttribute(key);
       let written = -1, pin = '', previous = '';
       return (before?: string) => {
         if (before !== undefined) {
           written = canvas[key];
-          if (!pin && getComputedStyle(canvas)[key] !== before) {
+          if (!pin && css[key] !== before) {
             previous = style[key];
             style[key] = pin = before;
           }
@@ -548,7 +549,7 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
     // Measure both axes before the same write. An intrinsic dimension follows the backing store.
     const apply = (w: number, h: number, device?: ResizeObserverSize) => {
       if (!(w > 0 && h > 0)) return;
-      const { width, height } = getComputedStyle(canvas);
+      const { width, height } = css;
       const ratio = globalThis.devicePixelRatio || 1;
       sizeCanvas(w, h, Math.min(canvasLimit, device?.inlineSize ?? Math.round(w * ratio)),
         Math.min(canvasLimit, device?.blockSize ?? Math.round(h * ratio)));
@@ -557,11 +558,14 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
     };
     // A caller may draw immediately after createEngine2D, before the observer's first delivery.
     // Computed dimensions exclude CSS transforms. For border-box subtract padding and borders.
-    if (canvas.isConnected && canvas.getClientRects().length) {
-      const css = getComputedStyle(canvas);
-      const inset = (side: string) => css.boxSizing === 'border-box'
-        ? parseFloat(css.getPropertyValue('padding-' + side)) + parseFloat(css.getPropertyValue('border-' + side + '-width')) : 0;
-      apply(parseFloat(css.width) - inset('left') - inset('right'), parseFloat(css.height) - inset('top') - inset('bottom'));
+    if (canvas.getClientRects().length) {
+      const px = parseFloat;
+      let w = px(css.width), h = px(css.height);
+      if (css.boxSizing === 'border-box') {
+        w -= px(css.paddingLeft) + px(css.paddingRight) + px(css.borderLeftWidth) + px(css.borderRightWidth);
+        h -= px(css.paddingTop) + px(css.paddingBottom) + px(css.borderTopWidth) + px(css.borderBottomWidth);
+      }
+      apply(w, h);
     }
     const observer = new ResizeObserver(entries => {
       if (!stopFollowing || renderer.lost) return;
