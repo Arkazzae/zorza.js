@@ -11,12 +11,12 @@ void main(){
 const bodies = {
   blur: `ivec2 d=ivec2(params[0].xy);
     result=sampleAt(p)*.250301+(sampleAt(p-d)+sampleAt(p+d))*.221461+(sampleAt(p-2*d)+sampleAt(p+2*d))*.153388;`,
-  matrix: `vec4 c=sampleAt(p);
+  matrix: `vec4 c=texelFetch(source,p,0);
     if(c.a>0.) c.rgb/=c.a;
     vec4 m=clamp(mat4(params[0],params[1],params[2],params[3])*c+params[4],0.,1.);
     result=vec4(m.rgb*m.a,m.a);`,
   offset: `vec2 d=(texelFetch(field,p,0).rg-.5)*params[0].xy;
-    result=texture(source,(gl_FragCoord.xy+d)/vec2(textureSize(source,0)));`,
+    result=textureLod(source,(gl_FragCoord.xy+d)/params[0].zw,0.);`,
 };
 const samplers = new WeakMap<GlBase2D, WebGLSampler>();
 function linearSampler(base: GlBase2D): WebGLSampler {

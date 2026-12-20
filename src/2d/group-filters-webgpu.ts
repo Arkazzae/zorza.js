@@ -9,12 +9,12 @@ import type { GpuBase2D, GpuTextureRecord } from './webgpu.ts';
 const bodies = {
   blur: `let d=vec2i(params[0].xy);
     return sampleAt(p)*.250301+(sampleAt(p-d)+sampleAt(p+d))*.221461+(sampleAt(p-2*d)+sampleAt(p+2*d))*.153388;`,
-  matrix: `var c=sampleAt(p);
+  matrix: `var c=textureLoad(source,p,0);
     if c.a>0. { c=vec4f(c.rgb/c.a,c.a); }
     let m=clamp(mat4x4f(params[0],params[1],params[2],params[3])*c+params[4],vec4f(0.),vec4f(1.));
     return vec4f(m.rgb*m.a,m.a);`,
   offset: `let d=(textureLoad(field,p,0).rg-.5)*params[0].xy;
-    return textureSampleLevel(source,linearSampler,(pos.xy+d)/vec2f(textureDimensions(source)),0.);`,
+    return textureSampleLevel(source,linearSampler,(pos.xy+d)/params[0].zw,0.);`,
 };
 const cache = new WeakMap<GPUDevice, Map<string, Promise<{ program: GPURenderPipeline; layout: GPUBindGroupLayout }>>>();
 
