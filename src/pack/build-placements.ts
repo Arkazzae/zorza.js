@@ -1,6 +1,6 @@
 // The placements of one model: every node's mesh placed once (or once per instance, EXT_mesh_gpu_instancing),
 // each primitive extracted as a part with its material, or as a set of points and lines. Hands on the parts in their
-// layout groups (static, per skeleton, one per morphed node), the model's materials and the images they first used,
+// layout groups (static, per skeleton, per morphed or authored node), the materials and the images they first used,
 // and the instancing counts the mesh stats report.
 
 import type { Vec3 } from '../asset/pack-format.ts';
@@ -39,8 +39,8 @@ export interface PlacedModel extends RiggedModel {
   readonly pointers: PointerChannel[][];
   /** Primitive instances grouped by layout: key −1 static, else asset-local skeleton. */
   readonly groups: Map<number, PartInput[]>;
-  /** Nodes with morph targets, each a group of its own with the layout key it would have had. */
-  readonly morphGroups: Map<number, { key: number; parts: PartInput[]; baseName: string }>;
+  /** Nodes that keep their own group, keyed by source index. All authored nodes can change visibility independently. */
+  readonly nodeGroups: Map<number, { key: number; parts: PartInput[]; baseName: string; instances: number }>;
   /** Where geometry without a skin goes: the static group (−1), or the one mesh of a rigidly animated model (0). */
   readonly unskinnedKey: number;
   /** EXT_mesh_gpu_instancing nodes expanded, and the instances they were expanded to. */
@@ -148,8 +148,7 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
 
   // Primitive instances grouped by layout: key −1 static, else asset-local skeleton.
   const groups = new Map<number, PartInput[]>();
-  // Nodes with morph targets, each a group of its own with the layout key it would have had.
-  const morphGroups = new Map<number, { key: number; parts: PartInput[]; baseName: string }>();
+  const nodeGroups: PlacedModel['nodeGroups'] = new Map();
   // Where geometry without a skin goes: the static group, or the one mesh of a rigidly animated model.
   const unskinnedKey = rigid ? 0 : -1;
   // EXT_mesh_gpu_instancing: nodes and instances expanded (never skinned, so all in that group), for the report.
@@ -277,10 +276,10 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
         }
         const part: PartInput = { prim, material: m.index, normalMapped: m.normalMapped, instanced: instances !== null, moving: joint > 0 };
         placed.push(part);
-        if (morphTargets.has(i)) {
-          const g = morphGroups.get(i) ?? { key, parts: [] as PartInput[], baseName };
+        if (model.authored || morphTargets.has(i)) {
+          const g = nodeGroups.get(i) ?? { key, parts: [] as PartInput[], baseName, instances: instances?.count ?? 0 };
           g.parts.push(part);
-          morphGroups.set(i, g);
+          nodeGroups.set(i, g);
         } else {
           const list = groups.get(key) ?? [];
           list.push(part);
@@ -306,7 +305,7 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
     );
   }
   return Object.assign(model, {
-    imageIndex, modelLines, materialMap, volumes, firstMaterial, imagesBefore, pointers, groups, morphGroups, unskinnedKey,
+    imageIndex, modelLines, materialMap, volumes, firstMaterial, imagesBefore, pointers, groups, nodeGroups, unskinnedKey,
     instancedNodes, instanceCount,
   });
 }

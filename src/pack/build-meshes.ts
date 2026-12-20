@@ -17,7 +17,7 @@ import type { AssetStats } from './build.ts';
 /** uv0 quantisation error, in texels, above which a texture transform's tiling is reported (warning when packing). */
 export const UV_TEXEL_LIMIT = 0.5;
 
-/** One mesh to build: its layout key, its name, its parts, and its morphed node (−1 when none). */
+/** One mesh to build: its layout key, name, parts and source node (−1 for a shared group). */
 type MeshPlan = { key: number; meshName: string; parts: PartInput[]; node: number };
 
 /** A model with its meshes: what buildMeshes hands its images and clips. */
@@ -46,12 +46,12 @@ function weightRangesOf(defaults: readonly number[], keys: Float64Array | undefi
 }
 
 /**
- * The groups in the order their meshes are written: by layout key, then one per morphed node in node order. Each
+ * The groups in the order their meshes are written: by layout key, then per node in node order. Each
  * splits by vertex attributes (PackInput.attributes): the parts without any first, under the group's own name, then
  * a mesh per set of attributes, named after them.
  */
 function meshPlan(model: PlacedModel): MeshPlan[] {
-  const { name, rigs, groups, morphGroups } = model;
+  const { name, rigs, groups, nodeGroups } = model;
   const keys = [...groups.keys()].sort((a, b) => a - b);
   const bySignature = (parts: PartInput[]): [string, PartInput[]][] => {
     const out = new Map<string, PartInput[]>();
@@ -65,8 +65,8 @@ function meshPlan(model: PlacedModel): MeshPlan[] {
   };
   const suffixOf = (signature: string): string => signature === '' ? '' : `@${signature.split(',').map((e) => e.split(':')[0]).join('+')}`;
   const split = keys.map((key) => bySignature(groups.get(key) as PartInput[]));
-  const splitMorph = [...morphGroups].map(([node, g]) => [node, g, bySignature(g.parts)] as const);
-  const groupCount = split.reduce((n, l) => n + l.length, 0) + splitMorph.reduce((n, [, , l]) => n + l.length, 0);
+  const splitNodes = [...nodeGroups].map(([node, g]) => [node, g, bySignature(g.parts)] as const);
+  const groupCount = split.reduce((n, l) => n + l.length, 0) + splitNodes.reduce((n, [, , l]) => n + l.length, 0);
   const plan: MeshPlan[] = [];
   keys.forEach((key, k) => {
     for (const [signature, parts] of split[k]) {
@@ -76,9 +76,11 @@ function meshPlan(model: PlacedModel): MeshPlan[] {
   });
   // Names taken so far, in a set: a model can have a morphed node per node of the file.
   const planned = new Set(plan.map((p) => p.meshName));
-  for (const [node, g, list] of splitMorph) {
+  for (const [node, g, list] of splitNodes) {
+    // Display names can repeat. The source index identifies exactly one node even for a shared glTF mesh.
+    const label = model.authored ? `node:${node}` : `morph:${g.baseName}`;
     for (const [signature, parts] of list) {
-      let meshName = groupCount === 1 ? name : `${name}#morph:${g.baseName}${suffixOf(signature)}`;
+      let meshName = groupCount === 1 ? name : `${name}#${label}${suffixOf(signature)}`;
       if (planned.has(meshName)) meshName = `${meshName}#${node}`;
       planned.add(meshName);
       plan.push({ key: g.key, meshName, parts, node });
@@ -117,9 +119,12 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
   const boundsMin: Vec3 = [Infinity, Infinity, Infinity];
   const boundsMax: Vec3 = [-Infinity, -Infinity, -Infinity];
   const plan = meshPlan(model);
+  const owners = model.authored && new Map(model.authored.nodes.map(n => [n.source, n]));
+  let countedNode = -1;
   for (const { key, meshName, parts, node } of plan) {
     const layout: VertexLayoutName = key < 0 ? 'static' : 'skinned';
-    const mo = node >= 0 ? (morphOf.get(node) as NonNullable<ReturnType<typeof morphOf.get>>) : null;
+    const mo = node >= 0 ? morphOf.get(node) : null;
+    const owner = owners?.get(node);
     chargeMesh(glb, parts, `building mesh '${meshName}'`);
     const mesh = buildMesh(layout, parts, (m) => warn(`${input.file}: mesh '${meshName}': ${m}`), mo ? { weightRanges: weightRangesOf(mo.defaults, weightKeys.get(node)) } : {});
     if (!mesh) {
@@ -145,6 +150,7 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
       const indices = addSection({ name: `mesh/${chunkName}/indices`, kind: 'indices', bytes: chunk.indexBytes, compressible: true });
       const morphSection = chunk.morphBytes ? addSection({ name: `mesh/${chunkName}/morph`, kind: 'morph', bytes: chunk.morphBytes, compressible: true }) : -1;
       meshIndices.push(meshes.length);
+      if (owner) (owner.meshes ??= []).push(meshes.length);
       if (key >= 0) {
         skinnedChunks.push({
           mesh: meshes.length, rig: key, stats: stats.meshes.length,
@@ -237,6 +243,9 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
       formats.push(chunk.indexFormat);
       submeshCount += chunk.submeshes.length;
     });
+    // Several attribute sets can split one node into consecutive groups. Count its source placements only once.
+    const instances = owner && countedNode !== node ? model.nodeGroups.get(node)!.instances : 0;
+    countedNode = node;
     stats.meshes.push({
       ...mesh.stats,
       name: meshName,
@@ -247,8 +256,8 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
       hasUv1: mesh.hasUv1,
       hasColor: mesh.hasColor,
       uv0ErrorTexels: texelError,
-      instancedNodes: key === unskinnedKey && node < 0 ? instancedNodes : 0,
-      instances: key === unskinnedKey && node < 0 ? instanceCount : 0,
+      instancedNodes: key === unskinnedKey && node < 0 ? instancedNodes : Number(instances > 0),
+      instances: key === unskinnedKey && node < 0 ? instanceCount : instances,
       rawBytes: mesh.chunks.reduce((n, c) => n + c.vertexBytes.length + c.indexBytes.length, 0),
       poseBounds: null,
     });
