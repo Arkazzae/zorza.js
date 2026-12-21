@@ -267,6 +267,21 @@ An `SvgSkipped` is `{ element, id, reason }`. Other elements, `fill="none"`, hid
 
 Contours are taken not to cross. `extrude` refuses crossed or touching edges. A malformed path or document throws an `EngineError`.
 
+## TrueType outlines (`zorzajs/font`)
+
+| Export | Signature | Result |
+| --- | --- | --- |
+| `parseFont` | `(input: ArrayBuffer \| Uint8Array) => Font` | A font read from the bytes of a `.ttf` file. |
+| `textShapes` | `(font: Font, text: string, options?: TextShapesOptions) => TextShapes` | One line of text as placed glyph outlines. |
+
+`TextShapesOptions` has `size` (em square in output units, default 1), `tracking` (extra space between glyphs, default 0), `kerning` (default true) and `tolerance` (default `size / 500`).
+
+`TextShapes` is `{ glyphs, width, missing }`. Each `TextGlyph` is `{ char, glyph, x, advance, shapes }`, with `shapes` already placed at `x` on the baseline `y = 0`.
+
+`Font` has `unitsPerEm`, `ascender`, `descender`, `lineGap`, `glyphCount`, `glyphIndex(codePoint)`, `advanceWidth(glyph)`, `kerning(left, right)` and `glyphShapes(glyph, scale?, tolerance?)`. Metrics are in font units.
+
+The reader takes `cmap` formats 4 and 12, and simple and composite `glyf` glyphs. Kerning comes from the `GPOS` pair lookups of the `kern` feature, else from a format 0 `kern` table. CFF outlines, collections and WOFF are refused. A damaged file throws an `EngineError`. There is no shaping beyond kerning.
+
 ## OpenEXR images (`zorzajs/exr`)
 
 `parseExr(input: ArrayBuffer | Uint8Array) => Promise<RgbeImage>` resolves to `{ width, height, data }`: linear RGB floats, rows from the top. This is the shape `parseRgbe` returns, so `engine.createEnvironment` accepts it. It is asynchronous because ZIP chunks go through `DecompressionStream`. It loads only when you import it.

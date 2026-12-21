@@ -39,6 +39,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './exchange': 'src/exchange/index.ts',
   './exr': 'src/asset/exr.ts',
   './svg': 'src/asset/svg.ts',
+  './font': 'src/asset/font.ts',
   './core': 'src/core/index.ts',
   './cluster-lod': 'src/cluster-lod/index.ts',
   './gi': 'src/gi/index.ts',
@@ -145,6 +146,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   },
   './exr': { values: ['parseExr'], types: ['RgbeImage'] },
   './svg': { values: ['svgPathShapes', 'svgShapes'], types: ['SvgOptions', 'SvgPathOptions', 'SvgElement', 'SvgSkipped', 'SvgDocument', 'FillRule', 'OutlineShape'] },
+  './font': { values: ['parseFont', 'textShapes'], types: ['Font', 'TextShapesOptions', 'TextGlyph', 'TextShapes', 'OutlineShape'] },
   './cluster-lod': {
     values: ['buildClusterMesh', 'packClusterMesh', 'ClusterStream', 'ClusterVisibility'],
     types: ['ClusterMeshInput', 'ClusterMeshOptions', 'ClusterMesh', 'ClusterManifest', 'ClusterPageReader', 'ClusterOccluder'],

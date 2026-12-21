@@ -219,6 +219,16 @@
       "api": [{ "pages": [{ "doc": "reference/api/content-and-geometry", "alias": true }] }]
     },
     {
+      "id": "font",
+      "name": "3D text",
+      "import": "zorzajs/font",
+      "importLine": "import { parseFont, textShapes } from 'zorzajs/font';",
+      "summary": "Glyph outlines of a TrueType font you ship, placed with advances and pair kerning, ready for extrusion.",
+      "source": "docs/guides/geometry-in-code.md",
+      "guides": [{ "pages": [{ "doc": "guides/geometry-in-code", "alias": true }] }],
+      "api": [{ "pages": [{ "doc": "reference/api/content-and-geometry", "alias": true }] }]
+    },
+    {
       "id": "core",
       "name": "Core",
       "import": "zorzajs/core",

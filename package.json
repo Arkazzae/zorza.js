@@ -36,6 +36,7 @@
     "./exchange": "./src/exchange/index.ts",
     "./exr": "./src/asset/exr.ts",
     "./svg": "./src/asset/svg.ts",
+    "./font": "./src/asset/font.ts",
     "./core": "./src/core/index.ts",
     "./cluster-lod": "./src/cluster-lod/index.ts",
     "./gi": "./src/gi/index.ts",

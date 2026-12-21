@@ -200,6 +200,31 @@ console.log(logo.skipped);
 
 `svgShapes` reads `path`, `rect`, `circle`, `ellipse` and `polygon`, with the transforms of their groups. It lists everything else in `skipped`: text, strokes-only elements, `defs`, references and lengths in units other than `px`. It reads no style sheets and applies no `viewBox`. Outlines that cross themselves or each other are not resolved, and `extrude` refuses them with the edge it found.
 
+## 3D text
+
+`zorzajs/font` reads a TrueType font that your game ships and gives the outlines of each glyph. Extrude them like any other shape.
+
+```ts
+import { createModel, geometry } from 'zorzajs';
+import { parseFont, textShapes } from 'zorzajs/font';
+
+const file = await fetch(new URL('./title.ttf', import.meta.url));
+const font = parseFont(await file.arrayBuffer());
+const title = textShapes(font, 'ZORZA', { size: 2, tracking: 0.05 });
+
+const word = createModel();
+for (const glyph of title.glyphs) {
+  for (const shape of glyph.shapes) word.add(geometry.extrude(shape, { depth: 0.3 }), { position: [-title.width / 2, 0, 0] });
+}
+const mesh = word.build('title');
+```
+
+`size` is the em square in world units. The baseline is `y = 0`, and each glyph is already placed along it. `title.missing` lists characters that the font lacks.
+
+This is not text shaping. Each character gives one glyph, placed by its advance, pair kerning and `tracking`. There are no ligatures, contextual forms, mark positioning, right-to-left order or line breaks. Only TrueType outlines work. A CFF (`.otf`) font, a collection or a WOFF file is refused.
+
+A few glyphs have a hole that touches the outline, and `extrude` refuses them by name. Check your title strings while you build the game, and ship only fonts whose licence allows it.
+
 ## A collider that matches the shape
 
 `model.toMeshInput(name)` gives the model's arrays after every transform. Pass them to `triangleMesh` from `zorzajs/physics` for a static collider:
