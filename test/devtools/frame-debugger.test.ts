@@ -3,7 +3,7 @@
 // memory inspector's last use.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { batchBreak, createFrameDebugger, featureNames, inspectMemory, type DrawKey, type FrameDraw, type FrameRecording } from '../../src/devtools/index.ts';
+import { batchBreak, createFrameDebugger, createTrace, featureNames, inspectMemory, openOverlay, type DrawKey, type FrameDraw, type FrameRecording } from '../../src/devtools/index.ts';
 import { createEngine, lookAt, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu, type FakeWebGpu } from '../render/fakes.ts';
@@ -330,4 +330,51 @@ test('batch break names the first key that differs, and feature words read by na
   // Bits 0, 2 and 8: a base colour map, an ORM map and vertex colours; bit 30 per-axis scale; bit 12 of the second word.
   assert.deepEqual(featureNames((1 << 0) | (1 << 2) | (1 << 8) | (1 << 30), 1 << 12),
     ['base colour map', 'ORM map', 'vertex colours', 'per-axis scale', 'second word bit 12']);
+});
+
+class El {
+  children: El[] = [];
+  textContent = '';
+  width = 0;
+  height = 0;
+  type = '';
+  readonly ownerDocument = { createElement: (): El => new El() };
+  click: (() => void) | null = null;
+  setAttribute(): void {}
+  getContext(): null { return null; }
+  addEventListener(name: string, listener: () => void): void { if (name === 'click') this.click = listener; }
+  append(...els: El[]): void { this.children.push(...els); }
+  appendChild(e: El): void { this.children.push(e); }
+  remove(): void {}
+}
+
+test('the overlay records a frame and steps through its passes and draws', async () => {
+  await rig('webgpu', async ({ engine }) => {
+    const scene = await engine.createScene(content(), { dynamicCapacity: 16 }), c = camera(engine);
+    plant(scene);
+    const frames = createFrameDebugger(engine);
+    const body = new El();
+    const overlay = await openOverlay(createTrace(), { parent: body as unknown as HTMLElement, frames });
+    const panel = body.children[0].children;
+    const named = (name: string): El => panel.find(e => e.textContent === name)!;
+    const text = panel[panel.length - 1];
+    named('Record frame').click!();
+    assert.equal(text.textContent, 'waiting for the next frame');
+    engine.frame(scene, c, 16);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(text.textContent, /webgpu frame 1: \d+ passes, \d+ draws, \d+ scene draws \(engine: \d+\)/);
+    assert.match(text.textContent, /\(render, main\), view 0/);
+    const first = /\ndraw (\d+):/.exec(text.textContent)![1];
+    assert.match(text.textContent, /not batched with the draw before: /);
+    named('Draw +').click!();
+    assert.equal(/\ndraw (\d+):/.exec(text.textContent)![1], String(Number(first) + 1));
+    named('Draw -').click!();
+    named('Draw -').click!();
+    assert.equal(/\ndraw (\d+):/.exec(text.textContent)![1], first, 'stays inside the pass');
+    const pass = /\npass (\d+)\//.exec(text.textContent)![1];
+    named('Pass +').click!();
+    assert.notEqual(/\npass (\d+)\//.exec(text.textContent)![1], pass);
+    overlay.destroy();
+    frames.detach();
+  });
 });

@@ -1,5 +1,7 @@
 // The overlay, loaded on its own by openOverlay. Plain DOM and one 2D canvas; it reads a trace and writes nothing to it
 // but `paused`.
+import type { FrameDebugger } from './frame-debugger.ts';
+import { addFramePanel } from './frame-panel.ts';
 import { findSpike, nearbyOrdinary, statistics, type Summary } from './statistics.ts';
 import { TRACE_MARKS, type Trace, type TraceFrame, type TraceMark } from './trace.ts';
 
@@ -13,6 +15,8 @@ export interface OverlayOptions {
   spikeMs?: number;
   /** Redraw period in milliseconds. @default 250 */
   refreshMs?: number;
+  /** A frame debugger of the same engine: adds buttons that record a frame and step through its passes and draws. */
+  frames?: FrameDebugger;
 }
 
 /** The open overlay. */
@@ -64,6 +68,7 @@ export function openOverlay(trace: Trace, options: OverlayOptions = {}): Overlay
   canvas.width = WIDTH;
   button.type = 'button';
   element.append(button, summary, canvas, detail);
+  if (options.frames) addFramePanel(element, options.frames);
   parent.appendChild(element);
 
   let selected = -1, open = true, checked = 0;
