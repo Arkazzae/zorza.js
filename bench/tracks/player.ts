@@ -73,6 +73,8 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
     }, {
       dynamicCapacity: Math.max(1, moving?.count ?? 0), maxLights: lights.length, chunkSize: track.chunkSize,
       ambient: track.ambient,
+      // WebGL 2 keeps instanced statics in the dynamic set, whose handles must be able to number them all.
+      maxInstances: track.statics.count + (moving?.count ?? 0),
     });
     scene.envIntensity = 0;
     scene.clearColor.set(track.clear);
