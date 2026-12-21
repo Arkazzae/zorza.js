@@ -42,6 +42,25 @@ export function attach(engine: Engine, trace: Trace): Attachment {
   if (engine.destroyed) fail('attach: the engine was destroyed');
   const input = trace.input, stats = engine.stats;
   const frame = engine.frame, frameViews = engine.frameViews, start = engine.start, cut = engine.cut;
+  // A view list's passes write no frame stats of their own that tell the views apart: each view's span comes from
+  // ViewList.gpu, and the trace is shown stats without the single camera's result, which is one of those spans.
+  const viewStats = Object.create(stats, { timestampQuery: { value: false } }) as typeof stats;
+  /** Per view list, the spans already seen of each view. */
+  const seen = new WeakMap<object, number[]>();
+  const sampleViews = (list: Parameters<Engine['frameViews']>[1]): void => {
+    let counts = seen.get(list);
+    // Results that arrived before the trace listened have no row to go to.
+    if (counts === undefined) seen.set(list, counts = list.views.map((_, view) => list.gpu(view)?.samples ?? 0));
+    for (let view = 0; view < counts.length; view++) {
+      const gpu = list.gpu(view);
+      if (gpu === null || gpu.samples === counts[view]) continue;
+      counts[view] = gpu.samples;
+      trace.sample({
+        run: trace.run, frame: gpu.sampleFrame, view, spanMs: gpu.spanMs, arrivalFrame: stats.frame,
+        ...(gpu.endNs > 0 ? { beginMs: gpu.beginNs / 1e6, endMs: gpu.endNs / 1e6 } : {}),
+      });
+    }
+  };
   const attachment = wrap<Engine>(engine, 'attach', active => ({
     frame(scene, camera, now, update) {
       const before = stats.frame, t0 = performance.now();
@@ -60,7 +79,13 @@ export function attach(engine: Engine, trace: Trace): Attachment {
       input[0] = now;
       input[1] = performance.now() - t0;
       input[2] = NaN;
-      for (let view = 0; view < views.views.length; view++) trace.commit(stats, view);
+      for (let view = 0; view < views.views.length; view++) {
+        const record = views.record(view);
+        // A view that lost its history this frame (a cut, a resize, another camera), not one drawn for the first time.
+        if (record.frame === stats.frame && !record.visibilityValid && record.reason !== 'first') trace.mark('historyReset');
+        trace.commit(viewStats, view);
+      }
+      sampleViews(views);
     },
     start(scene, camera, update, after) {
       start(scene, camera, update, () => {
