@@ -12,6 +12,19 @@ import { mergeStatics, staticAxes, staticUniform, type MergedStatic } from './st
 import { DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 
 /** Load-time planning, pure: chunk assignment and merge (tested in Node). */
+/**
+ * When the CPU culls through a hierarchy (cull-tree.ts, loaded then) instead of the flat loop, chosen at scene build
+ * from the counts: static chunks on WebGPU, static instances on WebGL 2. Tests and benches set `force` (true: always,
+ * false: never) before they create a scene. Below the counts the flat loop wins or there is little to gain
+ * (bench/culling); above them the instance groups still leave a view that keeps much of the scene to the flat loop.
+ */
+export const CULL_HIERARCHY = { chunks: 1024, instances: 2048, force: null as boolean | null };
+
+/** Whether a scene with `count` chunks or static instances takes the hierarchy, whose threshold is `from`. */
+export function useHierarchy(count: number, from: number): boolean {
+  return count > 0 && (CULL_HIERARCHY.force ?? count >= from);
+}
+
 export interface StaticPlan {
   chunkCount: number;
   /** Per static: its chunk, or −1 for one in `spawned`. */

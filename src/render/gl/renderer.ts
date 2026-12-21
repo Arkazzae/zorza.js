@@ -787,6 +787,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const v = camera.view, eye = camera.position, ortho = camera.proj[15] !== 0, ea = dynamicEyeAxis;
       ea[0] = eye[0]; ea[1] = eye[1]; ea[2] = eye[2];
       ea[3] = ortho ? -v[2] : 0; ea[4] = ortho ? -v[6] : 0; ea[5] = ortho ? -v[10] : 0;
+      dyn.cutoff?.view(camera, h);
       prepareDynamicAt(dyn, scene.arena, camera.planes, ea, scene.hasBlendedGlass, view === null ? ALL_VISIBILITY : view.mask | 0);
       dyn.clusterDraws?.prepare(dyn, scene.arena.geometry, camera, w, h, view === null ? ALL_VISIBILITY : view.mask);
       // Particles (gl/particles.ts) with the final camera, after the instances their emitters may follow.

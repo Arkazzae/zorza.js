@@ -45,6 +45,8 @@ import type { FrameResources } from './environment.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment } from './environment-webgpu.ts';
 import { createEnvironmentStore, type Environment, type EnvironmentBinding, type EnvironmentStore } from './environments.ts';
 import { buildStaticWorld, cullChunks, planStatics, type StaticWorld, type StaticWorldInput } from './static-world.ts';
+import { CULL_HIERARCHY, useHierarchy } from './static-plan.ts';
+import type { CutoffDesc } from './cutoff.ts';
 import type { StaticChunks } from './static-edits.ts';
 import { planStretch } from './stretch.ts';
 import { prepareDynamicAt, roughGlassVisible, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
@@ -372,6 +374,11 @@ export interface SceneOptions {
   maxLights?: number;
   /** Merge singleton static meshes per chunk and material (default true). */
   mergeStatics?: boolean;
+  /**
+   * Camera views leave out what is too small or too far (cutoff.ts; off by default). On WebGPU statics are cut a chunk
+   * at a time, on WebGL 2 a static instance at a time; shadows and picking see everything.
+   */
+  cutoff?: CutoffDesc;
   /** Optional per-view occlusion for cluster instances. Supply opaque quads using zorzajs/cluster-lod. */
   clusterVisibility?: import('../core/cluster-lod.ts').ClusterVisibilitySource;
   /** Edge of the static chunk grid in metres (default 16). Chunks are culled and drawn as units. */
@@ -846,6 +853,7 @@ async function buildRenderScene(
 
   const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK_SIZE;
   if (!(chunkSize > 0)) fail('chunkSize must be positive');
+  const cutoff = opts.cutoff === undefined ? null : new (await import('./cutoff.ts')).Cutoffs(opts.cutoff);
   // A vertex hook works in the mesh's own space, so statics drawn with one are instanced, never merged.
   const vertexHooked = (m: number): boolean => hookOf[m] !== 0 && r.forward.hooks.list[hookOf[m]]!.vertex;
   const noCast = materials.noCastOf!.includes(1) ? (m: number) => materials.noCastOf![m] !== 0 : null;
@@ -934,6 +942,9 @@ async function buildRenderScene(
     ...(hookStreams !== undefined ? { hookStreams } : {}),
     fields: fieldLayout,
   });
+  if (useHierarchy(world.chunkCount, CULL_HIERARCHY.chunks)) {
+    world.tree = new (await import('./cull-tree.ts')).ChunkTree(world.chunkAabb, world.chunkCount);
+  }
   // Points and lines (SceneOptions.lines): their code arrives with the first scene that has them, and their pipelines
   // compile as part of the load, shared through the cache.
   const lines = opts.lines === true ? await (await import('./line-pass.ts')).createLineRenderer({
@@ -964,6 +975,7 @@ async function buildRenderScene(
     listed.some(l => l !== 0) ? { arena, listed } : null, spawned, fieldLayout,
   );
   if (morph !== null) enableDynamicMorph(dynamic, morph, r.forward.morphDrawLayout!);
+  dynamic.cutoff = cutoff;
   // View targets: which materials sample each (bit t of a material's word in content order), and the visibility bits of
   // the statics that draw with them, which camera views are planned against (views-webgpu.ts).
   const viewTargets = viewTargetIndices.map((index) => ({ index, texture: textures[index], width: content.textures[index].target!.width, height: content.textures[index].target!.height }));
@@ -1062,6 +1074,8 @@ function cullStatic(scene: RenderScene, camera: Camera, mask = ALL_VISIBILITY): 
     }
     vis.visibleCount = n;
   }
+  const cutoff = scene.dynamic.cutoff;
+  if (cutoff !== null) vis.visibleCount = cutoff.chunks(world.chunkAabb, world.chunkCount, vis.visible, vis.visibleCount);
   // The camera goes across the call, not its coordinates: a double passed to a function not inlined is boxed.
   orderNearFirst(scene, camera);
   vis.blendCount = 0;
@@ -1261,6 +1275,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   uploadLights(device, scene.lights);
   // The frame uniform is uploaded once shadows and clusters have written their fields (below).
   const c1 = performance.now();
+  scene.dynamic.cutoff?.view(camera, h);
   cullStatic(scene, camera, view === undefined ? ALL_VISIBILITY : view.mask);
   const c2 = performance.now();
 

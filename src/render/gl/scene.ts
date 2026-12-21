@@ -33,6 +33,7 @@ import { createFog, type Fog } from '../fog.ts';
 export { resolveContent } from '../content-defaults.ts';
 import { createDynamicSetOn, spawnMergedStatics, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
 import { fitGlStaticBounds, planGlStatics } from './static-plan.ts';
+import { CULL_HIERARCHY, useHierarchy } from '../static-plan.ts';
 import { loadMorph } from '../morph-load.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
@@ -462,6 +463,7 @@ async function fillGlScene(
   const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder, blocks) : { textures: [], formats: [] };
   checkSceneOpen(mem, 'createScene');
   const lightmaps = content.lightmaps ? upload!.uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
+  const cutoff = opts.cutoff === undefined ? null : new (await import('../cutoff.ts')).Cutoffs(opts.cutoff);
   // The secondary UV region when a mesh has a secondary stream, as on WebGPU (materials-webgpu.ts createMaterialSet).
   const needsSecondary = content.meshes.some(m => m.secondaryUv !== undefined);
   const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, needsSecondary, hookMap);
@@ -586,6 +588,9 @@ async function fillGlScene(
   if (instancedStatics.length > 0) spawnStatics(dynamic, arena, materials, content.statics, instancedStatics);
   if (merged.length > 0) spawnMergedStatics(dynamic, arena, materials, merged, content.meshes.length, placing.plan!.chunkCasts, placing.plan!.chunkVisibility, placing.mergedAt);
   listed.set(own);
+  dynamic.cutoff = cutoff;
+  // Enough static instances: culled by spatial groups (cull-tree.ts), loaded then.
+  if (useHierarchy(spawned, CULL_HIERARCHY.instances)) dynamic.groups = new (await import('../cull-tree.ts')).InstanceGroups(dynamic);
   const targetIndices = viewTargetIndices(content);
   const viewStaticBits = noteViewTargets(content, targetIndices, dynamic);
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).

@@ -25,6 +25,7 @@
 // the chunks (StaticPlan.spawned) and the scene build spawns them into the
 // dynamic set (spawnStatics), whose per-frame path draws them.
 
+import type { ChunkTree } from './cull-tree.ts';
 import type { PipelineTable } from './pipeline-table.ts';
 import * as mat34 from '../core/math/mat34.ts';
 import * as aabb from '../core/math/aabb.ts';
@@ -51,6 +52,8 @@ import { planStatics, staticCell, staticReadsTargets, type StaticPlan } from './
 export { planStatics, staticCell, staticReadsTargets, type StaticPlan };
 
 export interface StaticWorld {
+  /** A hierarchy over chunkAabb (cull-tree.ts) that cullChunks goes through, in a scene with enough chunks; else null. */
+  tree: ChunkTree | null;
   readonly chunkCount: number;
   /** Per chunk: world AABB (min xyz, max xyz). */
   readonly chunkAabb: Float32Array;
@@ -347,7 +350,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
   const bounds = aabb.create();
   for (let c = 0; c < chunkCount; c++) if (!aabb.isEmpty(chunkAabb.subarray(c * 6, c * 6 + 6))) aabb.union(bounds, bounds, chunkAabb.subarray(c * 6, c * 6 + 6));
   return {
-    chunkCount, chunkAabb, opaqueBundles, blendBundles, chunkDraws, chunkTriangles, totalDraws, totalTriangles,
+    tree: null, chunkCount, chunkAabb, opaqueBundles, blendBundles, chunkDraws, chunkTriangles, totalDraws, totalTriangles,
     records: items.length, mergedStatics: input.statics.length - plan.instanced.length - plan.spawned.length, bindGroup,
     casterLists: opaqueLists, blendLists, chunkCasts: plan.chunkCasts, chunkVisibility: plan.chunkVisibility, shadowBundles: new Array<GPURenderBundle[] | null>(chunkCount).fill(null),
     shadowDraws: new Uint32Array(chunkCount), bounds, resources,
@@ -380,9 +383,11 @@ export function recordShadowBundles(
  * their count. Plane coefficients and each plane's positive-vertex offsets
  * are hoisted into locals so the loop does only loads, multiplies and
  * compares (no boxing). `order`, a permutation of the chunk indices, is the
- * order the chunks are tested and written in (default: index order). Allocation-free.
+ * order the chunks are tested and written in (default: index order). A world with a tree gives the same list through
+ * it. Allocation-free.
  */
 export function cullChunks(world: StaticWorld, planes: Float32Array, out: Int32Array, order: Int32Array | null = null): number {
+  if (world.tree) return world.tree.cull(world.chunkAabb, planes, out, order);
   const b = world.chunkAabb;
   const a0 = planes[0], b0 = planes[1], c0 = planes[2], d0 = planes[3];
   const a1 = planes[4], b1 = planes[5], c1 = planes[6], d1 = planes[7];

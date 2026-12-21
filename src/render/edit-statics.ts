@@ -256,6 +256,7 @@ export function publishStatics(r: Renderer, scene: RenderScene, p: PreparedStati
   w.totalTriangles = triangles;
   if (b[0] <= b[3]) w.bounds.set(b);
   if (filler !== null) prepareBundleBatches(r.fpass, count, filler);
+  w.tree?.update(w.chunkAabb, count, p.recorded.map((c) => c.chunk));
   // Every shadow view draws its static casters again at its next update.
   scene.shadows.staticValid.fill(0);
   st.chunks = p.chunks;

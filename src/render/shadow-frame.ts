@@ -267,6 +267,9 @@ const signF = SIGN_F, signI = SIGN_I, HI = SIGN_HI;
  * sets `castersDirty`: whether a caster it kept moved or was animated this frame.
  */
 let castersDirty = false;
+/** A local view's light (x, y, z, range), handed to the instance groups. */
+const lightRange = new Float64Array(4);
+
 function cullCasters(sys: ShadowViews, v: number, local: boolean, lx: number, ly: number, lz: number, lr: number, jointsDirty: boolean): number {
   const dyn = sys.dyn!, arena = sys.arena!;
   const planes = sys.planes[v];
@@ -290,7 +293,12 @@ function cullCasters(sys: ShadowViews, v: number, local: boolean, lx: number, ly
   // loop without it (Node on x64, 50 000 scattered instances, three cascades). With local lights
   // in the scene the single loop was 10–17 % slower than these two.
   let n = base, k = 0;
-  for (let s = 0; s < segCount; s++) {
+  const groups = dyn.groups, grouped = groups !== null && groups.takes(dyn, planes);
+  if (grouped) {
+    if (local) { lightRange[0] = lx; lightRange[1] = ly; lightRange[2] = lz; lightRange[3] = lr; }
+    n = groups.cullCasters(dyn, planes, list, order, base, local ? lightRange : null);
+  }
+  for (let s = 0; !grouped && s < segCount; s++) {
     const end = segEnd[s], first = n;
     if (local) {
       for (; k < end; k++) {

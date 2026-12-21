@@ -139,6 +139,7 @@ export { MAX_ATTACH_DEPTH } from './scene/attachments.ts';
 export { DEFAULT_MAX_INSTANCES } from './core/handle.ts';
 export { spriteCell, writeScale } from './render/instance-layout.ts';
 export type { PostSettings, ToneMapper } from './render/post-settings.ts';
+export type { CutoffDesc } from './render/cutoff.ts';
 export { createPostSettings, sceneColorForDisplay } from './render/post-settings.ts';
 export type { ColorLut } from './render/post-lut.ts';
 export { generateLut, lutFromImage, lutFromStrip, neutralLut, neutralStrip } from './render/post-lut.ts';

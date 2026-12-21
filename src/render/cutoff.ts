@@ -1,0 +1,129 @@
+// Size and distance cutoffs (SceneOptions.cutoff), loaded with the first scene that gives them: camera views stop
+// drawing what is too small or too far, each with a pair of thresholds so that nothing flickers at the limit. Shadow
+// views, picking and everything else still see the whole scene: a hidden object may cast a visible shadow.
+//
+// Size is the height in output pixels of the view that a bounding sphere projects to, as scene/lod.ts counts it, so
+// dynamic resolution and the render scale never change what is drawn. Every instance is judged by its cull sphere and
+// every static chunk by the sphere around its box; both hold the geometry, so what is hidden is at least as small and
+// as far as the thresholds say. State is per camera. Allocation-free once a camera has drawn.
+
+import { fail } from '../core/assert.ts';
+import type { Camera } from '../scene-contract/camera.ts';
+import type { DynamicSet } from './dynamic-draws.ts';
+import { TRANSFORM_FLOATS } from './instance-layout.ts';
+
+/** Camera-view cutoffs. Each pair has a gap: what was hidden comes back only past the second number. */
+export interface CutoffDesc {
+  /** Heights in output pixels: hidden below `hideBelow`, shown again above `showAbove` (greater). */
+  readonly size?: { readonly hideBelow: number; readonly showAbove: number };
+  /** World units from the camera to the bounding sphere: hidden beyond `hideBeyond`, shown again within `showWithin` (less). */
+  readonly distance?: { readonly hideBeyond: number; readonly showWithin: number };
+}
+
+const TOO_SMALL = 1;
+const TOO_FAR = 2;
+
+interface ViewState {
+  slots: Uint8Array;
+  /** The handle each slot's state was made for: a new instance in the slot starts visible. */
+  handles: Int32Array;
+  chunks: Uint8Array;
+}
+
+export class Cutoffs {
+  private readonly hideBelow: number;
+  private readonly showAbove: number;
+  private readonly hideBeyond: number;
+  private readonly showWithin: number;
+  private readonly states = new WeakMap<Camera, ViewState>();
+  private camera!: Camera;
+  private state!: ViewState;
+  private height = 1;
+  private out = new Uint8Array(0);
+
+  constructor(desc: CutoffDesc) {
+    if (desc === null || typeof desc !== 'object' || (desc.size === undefined && desc.distance === undefined)) {
+      fail('createScene: cutoff takes { size?, distance? } with at least one of them');
+    }
+    const { size, distance } = desc;
+    if (size !== undefined && !(Number.isFinite(size.hideBelow) && size.hideBelow > 0 && Number.isFinite(size.showAbove) && size.showAbove > size.hideBelow)) {
+      fail(`createScene: cutoff.size needs 0 < hideBelow < showAbove in output pixels, got ${size.hideBelow} and ${size.showAbove}`);
+    }
+    if (distance !== undefined && !(Number.isFinite(distance.hideBeyond) && Number.isFinite(distance.showWithin) && distance.showWithin > 0 && distance.hideBeyond > distance.showWithin)) {
+      fail(`createScene: cutoff.distance needs 0 < showWithin < hideBeyond, got ${distance.showWithin} and ${distance.hideBeyond}`);
+    }
+    this.hideBelow = size?.hideBelow ?? 0;
+    this.showAbove = size?.showAbove ?? 0;
+    this.hideBeyond = distance?.hideBeyond ?? Infinity;
+    this.showWithin = distance?.showWithin ?? Infinity;
+  }
+
+  /** The camera view about to be culled, `height` output pixels tall. Allocates only for a camera not seen before. */
+  view(camera: Camera, height: number): void {
+    let state = this.states.get(camera);
+    if (state === undefined) {
+      state = { slots: new Uint8Array(0), handles: new Int32Array(0), chunks: new Uint8Array(0) };
+      this.states.set(camera, state);
+    }
+    this.camera = camera;
+    this.state = state;
+    this.height = height;
+  }
+
+  /** The state after `was` for a sphere at squared distance d2 with radius r. */
+  private next(was: number, d2: number, r: number): number {
+    const camera = this.camera;
+    let s = was;
+    if (this.showAbove > 0) {
+      const h = camera.projection === 'orthographic' ? this.height * 2 / camera.height * r
+        : d2 <= r * r ? Number.POSITIVE_INFINITY : this.height / Math.tan(camera.fovY * 0.5) * r / Math.sqrt(d2 - r * r);
+      if (h < this.hideBelow) s |= TOO_SMALL; else if (h > this.showAbove) s &= ~TOO_SMALL;
+    }
+    const near = Math.sqrt(d2) - r;
+    if (near > this.hideBeyond) s |= TOO_FAR; else if (near < this.showWithin) s &= ~TOO_FAR;
+    return s;
+  }
+
+  /** `visible` (per slot, 0 or 1) without the instances this view cuts off: a scratch of this object's. */
+  instances(set: DynamicSet, visible: Uint8Array): Uint8Array {
+    const state = this.state;
+    if (state.slots.length < set.capacity) {
+      const slots = new Uint8Array(set.capacity), handles = new Int32Array(set.capacity);
+      slots.set(state.slots); handles.set(state.handles);
+      state.slots = slots; state.handles = handles;
+    }
+    if (this.out.length < set.capacity) this.out = new Uint8Array(set.capacity);
+    const out = this.out, slots = state.slots, handles = state.handles, live = set.handles, tr = set.transforms, cullR = set.cullRadius;
+    const p = this.camera.position, ex = p[0], ey = p[1], ez = p[2];
+    for (let h = 0, n = set.count; h < n; h++) {
+      if (visible[h] === 0) { out[h] = 0; continue; }
+      if (handles[h] !== live[h]) { handles[h] = live[h]; slots[h] = 0; }
+      const o = h * TRANSFORM_FLOATS, dx = tr[o] - ex, dy = tr[o + 1] - ey, dz = tr[o + 2] - ez;
+      const s = this.next(slots[h], dx * dx + dy * dy + dz * dz, Math.abs(cullR[h] * tr[o + 3]));
+      slots[h] = s;
+      out[h] = s === 0 ? 1 : 0;
+    }
+    return out;
+  }
+
+  /** Removes the chunks this view cuts off from list[0, count), keeping the others' order; returns their count. */
+  chunks(boxes: Float32Array, chunkCount: number, list: Int32Array, count: number): number {
+    const state = this.state;
+    if (state.chunks.length < chunkCount) {
+      const chunks = new Uint8Array(chunkCount);
+      chunks.set(state.chunks);
+      state.chunks = chunks;
+    }
+    const p = this.camera.position, ex = p[0], ey = p[1], ez = p[2], hidden = state.chunks;
+    let n = 0;
+    for (let i = 0; i < count; i++) {
+      const c = list[i], o = c * 6;
+      const sx = boxes[o + 3] - boxes[o], sy = boxes[o + 4] - boxes[o + 1], sz = boxes[o + 5] - boxes[o + 2];
+      const dx = (boxes[o] + boxes[o + 3]) * 0.5 - ex, dy = (boxes[o + 1] + boxes[o + 4]) * 0.5 - ey, dz = (boxes[o + 2] + boxes[o + 5]) * 0.5 - ez;
+      const s = this.next(hidden[c], dx * dx + dy * dy + dz * dz, 0.5 * Math.sqrt(sx * sx + sy * sy + sz * sz));
+      hidden[c] = s;
+      if (s === 0) list[n++] = c;
+    }
+    return n;
+  }
+}

@@ -102,6 +102,8 @@ import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshe
 // Scene lifecycle and attachment code access these parts of the dynamic-set layout through this module.
 export { INSTANCE_FLOATS, I_MATERIAL, SCALE_IN, STRETCH_FLOATS, TRANSFORM_FLOATS } from './instance-layout.ts';
 export type { MeshArena } from './meshes.ts';
+import type { InstanceGroups } from './cull-tree.ts';
+import type { Cutoffs } from './cutoff.ts';
 import type { InstanceFieldLayout } from './instance-fields.ts';
 import type { DynamicMorph, MorphBlockStore, MorphTables, WebGpuMorphStore } from './morph.ts';
 // morph.ts's functions: a set has blocks (set.morph) only in a scene that loaded it.
@@ -464,6 +466,13 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   fields: DynamicFields | null;
   /** Per-instance UV transforms, from the first setDynamicUvTransform on; null before. */
   uvx: DynamicUv | null;
+  /**
+   * Stationary instances in a tree (cull-tree.ts), in a scene whose count of them chose it: the opaque cull and the
+   * shadow views go through it and give the flat loop's lists. Null: the flat loop.
+   */
+  groups: InstanceGroups | null;
+  /** Size and distance cutoffs (SceneOptions.cutoff, cutoff.ts), applied to camera culls only; null without them. */
+  cutoff: Cutoffs | null;
   // Per-frame results
   visibleItems: number;
   culled: number;
@@ -601,7 +610,7 @@ export function createDynamicSetOn<S extends DynamicStores>(
     morph: null, features,
     st: stretch === null ? null : createDynamicStretch(transforms.buffer as ArrayBuffer, n, stretch), uvx: null,
     fields: fields === null ? null : createDynamicFields(transforms.buffer as ArrayBuffer, n, fields),
-    visibleItems: 0, culled: 0, triangles: 0, transformsUploaded: 0, uploadBytes: 0, uploadWrites: 0,
+    groups: null, cutoff: null, visibleItems: 0, culled: 0, triangles: 0, transformsUploaded: 0, uploadBytes: 0, uploadWrites: 0,
     castShadow: new Uint8Array(n), trackMoves: false, shadowXf: new Float32Array(n * TRANSFORM_FLOATS),
     moved: new Uint8Array(n), movedList: new Int32Array(n), movedCount: 0, movedRangeFirst: 0, movedRangeEnd: 0,
     changed: new Uint8Array(n), changedList: new Int32Array(n), changedCount: 0, markChanges: true,
@@ -1473,6 +1482,7 @@ export function despawnDynamic(set: DynamicSet, handle: number): boolean {
   if (slot < 0) return false;
   set.handles[slot] = 0;
   set.staticSlot[slot] = 0;
+  set.groups?.drop(slot);
   set.pending[set.pendingCount++] = slot;
   set.alive--;
   return true;
@@ -1872,6 +1882,8 @@ export function setDynamicMaterial(
   const io = h * SLOT_INFO;
   set.slotInfo[io + S_SIG] = bucketOf(set, (sig ^ (sig >>> 16)) & 0x3fffffff);
   set.slotInfo[io + S_STATE] = ownAll ? 1 : 0;
+  // Its items may have left the solid list, and its sphere may differ.
+  set.groups?.drop(h);
   // A rewrite in place (rewriteDynamic) must now look for changed keys.
   if (!ownAll) set.overrides = true;
   // The old sphere may reach a shadow view that the new one no longer intersects.
@@ -1913,6 +1925,7 @@ export function setDynamicVisible(set: DynamicSet, _arena: MeshArena, h: number,
     if (v === 0) recordRemovedCaster(set, h); else markChanged(set, h);
   }
   set.visible[h] = v;
+  set.groups?.drop(h);
   set.epoch++;
 }
 
@@ -2295,6 +2308,8 @@ export function prepareDynamicAt(
     }
     set.changedCount = 0;
   }
+  // Before the dirty list is consumed: a grouped instance whose pose changed leaves its group.
+  if (set.groups !== null) set.groups.moved(set);
   const rf = set.rangeFirst, re = set.rangeEnd, dl = set.dirtyList;
   if (re > rf) {
     moved += re - rf;
@@ -2355,15 +2370,23 @@ export function prepareDynamicAt(
   // writes the draw order; the segment then becomes one instanced draw if anything of it is in view.
   // The cull sphere is centred on the instance origin (radius |c| + r scaled), so the
   // test needs no rotation; the far plane is skipped since the projection has none.
-  const tr = set.transforms, cullR = set.cullRadius, vis = viewVisibleOf(set, mask), inst = set.itemInstance;
+  const tr = set.transforms, cullR = set.cullRadius, inst = set.itemInstance;
+  let vis = viewVisibleOf(set, mask);
+  if (set.cutoff !== null) vis = set.cutoff.instances(set, vis);
   const p0 = planes[0], p1 = planes[1], p2 = planes[2], p3 = planes[3], p4 = planes[4], p5 = planes[5], p6 = planes[6], p7 = planes[7];
   const p8 = planes[8], p9 = planes[9], p10 = planes[10], p11 = planes[11], p12 = planes[12], p13 = planes[13], p14 = planes[14], p15 = planes[15];
   const p16 = planes[16], p17 = planes[17], p18 = planes[18], p19 = planes[19];
   const list = set.list, d = list.data, geo = arena.geometry, order = set.drawOrder;
   const sorted = set.sortedSolid, segEnd = set.segEnd, segCount = set.segCount, glassSeg = set.glassSeg;
-  list.count = 0;
-  let n = 0, tested = 0, triangles = 0, k = 0;
-  for (let s = 0; s < segCount; s++) {
+  let n = 0, tested = 0, triangles = 0, k = 0, culled = 0;
+  // Through the groups when the scene chose them and this view tests the set's own visibility (no mask, no cutoff).
+  const groups = set.groups, grouped = groups !== null && vis === set.visible && groups.takes(set, planes);
+  if (grouped) {
+    n = groups.cullSolid(set, geo, planes);
+    triangles = set.triangles;
+    culled = set.culled;
+  } else list.count = 0;
+  for (let s = 0; !grouped && s < segCount; s++) {
     // The first glass segment: part A of a split main pass ends at the draws made so far (forward-pass.ts).
     if (s === glassSeg) set.glassStart = list.count;
     const end = segEnd[s], first = n;
@@ -2392,10 +2415,12 @@ export function prepareDynamicAt(
       triangles += (geo.indexCount[g] / 3) * (n - first);
     }
   }
-  let culled = tested - n;
-  set.opaqueEnd = list.count;
-  // Without glass segments there are no glass draws: they begin, and end, where the solids end.
-  if (glassSeg >= segCount) set.glassStart = list.count;
+  if (!grouped) {
+    culled = tested - n;
+    set.opaqueEnd = list.count;
+    // Without glass segments there are no glass draws: they begin, and end, where the solids end.
+    if (glassSeg >= segCount) set.glassStart = list.count;
+  }
   const t2 = performance.now();
 
   // 4. Blended: cull, key by squared distance (or depth along an orthographic view axis, clamped at 0 behind the eye),
