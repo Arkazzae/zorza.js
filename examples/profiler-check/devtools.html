@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zorza devtools check</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; color: #e6ecf0; background: #10161c; font: 14px/1.6 system-ui, sans-serif }
+  h1 { font-size: 24px; font-weight: 500; margin: 0 }
+  canvas.scene { display: block; width: 480px; height: 200px; margin: 16px 0 }
+  #error { color: #ff9988; white-space: pre-wrap }
+</style>
+<h1>Devtools trace</h1>
+<div id="status" role="status">Collecting frames…</div>
+<canvas class="scene" width="480" height="200"></canvas>
+<pre id="report"></pre>
+<pre id="error" role="alert" style="display:none"></pre>
+<script type="module" src="./devtools.js"></script>
+</html>

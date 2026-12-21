@@ -27,3 +27,15 @@ The diagnostic window retains at most 240 accepted draws. It allocates a trace r
 The [saved synthetic trace](../../test/render/profiler-trace.json) includes a repeated readback, an out-of-order arrival, a wrong view and long intervals. Its expected interval p50/p95/p99 is 17/33/83 ms. The caller series is 4/9/17 ms, engine CPU 3/7/15 ms and GPU 3/13/22 ms.
 
 On Chrome 158.0.8127.36 with Apple Metal the three runs passed ten checks each. The independent [report replay](../../test/render/profiler-report.ts) reproduced all 18 percentile fields in each report. WebGPU reported 39 distinct origins in 40 draws. WebGL 2 and WebGPU with timers disabled both showed a dash for the GPU span. These short checks verify attribution and pacing behaviour. They do not qualify performance.
+
+## Devtools check
+
+[`devtools.html`](devtools.html) runs [`zorzajs/devtools`](../../docs/reference/api/devtools.md) against a live engine with 4,000 moving instances. It checks the rows, GPU attribution, the export, the overlay and detaching, then measures collection overhead: ten pairs of 60-frame blocks in ABBA order, with an off-against-off series for the noise.
+
+```sh
+node tools/shot.ts --page examples/profiler-check/devtools.html --url-params "backend=webgpu"
+node tools/shot.ts --page examples/profiler-check/devtools.html --url-params "backend=webgl2"
+node tools/shot.ts --page examples/profiler-check/devtools.html --url-params "backend=webgpu&timers=0&overhead=0"
+```
+
+On Linux with `--enable-features=Vulkan`, a 2D canvas can read back empty and stay blank in the picture. The page reports `readable: false` then. Look at the overlay's tracks in the WebGL 2 run with `--use-angle=gl`.
