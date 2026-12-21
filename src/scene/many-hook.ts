@@ -11,22 +11,20 @@ import type { Many } from './many.ts';
 import type { MeshPicker } from './mesh-picking.ts';
 import type { ObjectRoot } from './instance.ts';
 
-/** What saveScene (src/snapshot/) reads of a live scene. */
-export interface SceneInspect {
-  readonly core: SceneCore;
-  readonly dyn: DynamicSet;
-  readonly att: Attachments;
-  /** Null until the first scene.add. */
-  readonly objects: ObjectRoot | null;
-  readonly lights: LightRoot;
-  /** Null until the first group or tag call. */
-  readonly groups: Groups | null;
-  /** The addMany blocks, the removed ones among them. */
-  readonly blocks: readonly Many[];
-  readonly materialNames: readonly (string | undefined)[];
-  /** SceneOptions.editable. */
-  readonly editable: boolean;
-}
+/**
+ * What saveScene (src/snapshot/) reads of a live scene, in this order: the lights, the scene's core with its instances and
+ * attachments, the scene.add objects (null until the first), the groups (null until the first group or tag call), the
+ * addMany blocks (the removed ones among them), the material names, and the editor (SceneOptions.editable), or null.
+ */
+export type SceneInspect = readonly [
+  lights: LightRoot,
+  scene: { readonly internal: SceneCore; readonly dyn: DynamicSet; readonly att: Attachments },
+  objects: ObjectRoot | null,
+  groups: Groups | null,
+  blocks: readonly Many[],
+  materialNames: readonly (string | undefined)[],
+  editor: unknown,
+];
 
 /** The scene side of a block of instances, made by the scene (src/engine-scene.ts) at its first addMany. */
 export interface ManyHost {

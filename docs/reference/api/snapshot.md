@@ -93,12 +93,12 @@ Numbers come back equal within float32.
 
 ## What a snapshot cannot hold
 
-`onOmitted` reports the first five:
+`onOmitted` reports these:
 
 - `follow()` bindings;
 - joint attachments, and other attachments that are not `instance.parent`;
 - event listeners;
-- animation playback, state graphs and parameters.
+- a playing animation. State graphs and animation parameters are not saved either, and give no report.
 
 These are left out without a report:
 
