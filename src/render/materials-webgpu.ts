@@ -210,7 +210,7 @@ export function createMaterialSet(
 ): MaterialSet<GPUBuffer, GPUBindGroup> {
   const n = descs.length;
   const tables = withCapacity(buildResolvedMaterialTables(descs, textures.length, fog, glassFallback, needsSecondary, hooks), n, capacity);
-  const { data, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names, animatedOf, unseen, unseenIdentity } = tables;
+  const { data, featuresOf, features2Of, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names, animatedOf, unseen, unseenIdentity } = tables;
   const bindGroupOf = new Uint16Array(capacity);
   const keys = new Map<string, number>();
   const bindGroups: GPUBindGroup[] = [];
@@ -235,7 +235,7 @@ export function createMaterialSet(
   }
   device.queue.writeBuffer(params, 0, data);
   return {
-    params, count: capacity, bindGroups, shadowBindGroups, keys, plainGroups: plain, featuresOf, bindGroupOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names,
+    params, count: capacity, bindGroups, shadowBindGroups, keys, plainGroups: plain, featuresOf, features2Of, bindGroupOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names,
     data, dirtyFirst: 0, dirtyEnd: 0, animatedOf, unseen, unseenIdentity, hookOf: tables.hookOf, noCastOf: tables.noCastOf,
     ...(tables.hookParamsOf ? { hookParamsOf: tables.hookParamsOf } : {}),
     ...(tables.secondaryOf ? { secondaryOf: tables.secondaryOf } : {}),

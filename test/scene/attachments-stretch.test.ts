@@ -110,7 +110,7 @@ function setup(capacity = 64) {
   const dyn = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, capacity, capacity, undefined, forward.features,
     { arena, listed: Uint8Array.from([1, 0]) });
   const materials = {
-    alphaOf: new Uint8Array(1), doubleSidedOf: new Uint8Array(1), featuresOf: new Uint32Array(1), bindGroupOf: new Uint16Array(1), bindGroups: [{}],
+    alphaOf: new Uint8Array(1), doubleSidedOf: new Uint8Array(1), featuresOf: new Uint32Array(1), features2Of: new Uint32Array(1), bindGroupOf: new Uint16Array(1), bindGroups: [{}],
     uvFold: new Uint8Array(1), uv: new Float32Array([1, 1, 0, 0]), uvBakeOf: new Uint16Array(1), names: ['m'],
   } as unknown as MaterialSet;
   const att = createAttachments();

@@ -3,7 +3,7 @@
 import type { MaterialDesc } from '../../scene-contract/content-types.ts';
 import { forwardFragmentSamplers } from '../../../shaders/gl/forward.glsl.ts';
 import type { FogSpace } from '../fog.ts';
-import { materialFeatures } from '../materials.ts';
+import { materialFeatures, materialFeatures2 } from '../materials.ts';
 import { GL_VOLUME_GLASS } from './program-store.ts';
 import { optionsOf } from './programs.ts';
 import { bindCoatGlass, coatGlassGlsl } from '../../../shaders/gl/coat-glass.glsl.ts';
@@ -27,7 +27,7 @@ export function coatGlassGroup(group: GlMaterialGroup): GlMaterialGroup {
  * (volume-pass.ts glVolumeMode): its maps give way first.
  */
 export function coatGlassFits(fog: FogSpace | null, glassFallback: boolean, custom: boolean, media: boolean, limit: number): (m: MaterialDesc) => boolean {
-  return (m) => forwardFragmentSamplers(optionsOf(materialFeatures(m, fog, glassFallback), 0, 0, custom, media ? GL_VOLUME_GLASS : 0)) <= limit;
+  return (m) => forwardFragmentSamplers(optionsOf(materialFeatures(m, fog, glassFallback), 0, 0, custom, media ? GL_VOLUME_GLASS : 0, materialFeatures2(m))) <= limit;
 }
 
 /**

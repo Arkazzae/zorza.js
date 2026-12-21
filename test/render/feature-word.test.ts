@@ -11,13 +11,15 @@ import type { MaterialDesc, MeshDesc, SceneContent } from '../../src/scene-contr
 import {
   BASE_VARIANTS, baseVariant, createFeatureTable, createForwardPipelines, CUSTOM_VARIANT_FIRST, CUSTOM_VARIANTS, ensureForwardVariants,
   FEATURE_INDEX_FIRST, FEATURE_INDICES, featureIndex, featureIndexOf, featureWord, moduleFeatures, pipelineVariant, PIPELINE_VARIANTS,
-  VARIANT_SLOTS, variantColors, variantOf, variantSpecular, variantTextures, variantWord,
+  VARIANT_SLOTS, holdsWords, variantWord2, variantColors, variantOf, variantSpecular, variantTextures, variantWord,
 } from '../../src/render/forward-pipelines.ts';
 import {
   ALPHA_BLEND, ALPHA_MASK, FEATURE_COLORS, FEATURE_LOW, FEATURE_MORPH, FEATURE_SPECULAR, FEATURE_TEXTURES, GROUP_SPECULAR, SPECULAR_BOTH_MAPS,
   SPECULAR_FACTORS, SPECULAR_STATES, TEXTURE_SETS, TEX_ALL, TEX_BASE, UNLIT, UVX_NORMAL, featureSpecular, geometryFeatures, groupFeatures,
-  coatGlassText, materialFeatures,
+  coatGlassText, materialFeatures, FEATURE_MIRROR, FEATURE_STRETCH,
 } from '../../src/render/materials.ts';
+import { customIndex, wordIndexOf } from '../../src/render/forward-variants.ts';
+import { optionsOf, programKey, unsupportedFeatures } from '../../src/render/gl/programs.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { tablePages } from '../../src/render/pipeline-table.ts';
@@ -200,4 +202,41 @@ test('a pending morph depth module leaves only its own slot open while other loa
   assert.equal(shadows.depth.get(pending * BASE_VARIANTS), shadows.morphDepth[0]);
   assert.equal(shadows.depth.get(later * BASE_VARIANTS), shadows.byBase[0]);
   assert.equal(shadows.filled, forward.features.next);
+});
+
+test('the second word: its own place in the table beside the first, never its own index, carried by custom indices and the mirror flip', () => {
+  const table = createFeatureTable();
+  // A pair whose first word is 0 is a real entry, not an empty hash place.
+  assert.equal(featureIndexOf(table, 0, 1), 0, 'unknown yet');
+  assert.ok(!holdsWords(table, 0, 0, 1));
+  const zero = featureIndex(table, 0, 'm', 1);
+  assert.equal(zero, FEATURE_INDEX_FIRST);
+  assert.equal(featureIndexOf(table, 0, 1), zero);
+  assert.equal(featureIndexOf(table, 0), 0, 'the plain word stays its own index');
+  // A first word below bit 12 with a second word is numbered by the table, one index per pair.
+  const one = featureIndex(table, TEX_ALL, 'm', 1), two = featureIndex(table, TEX_ALL, 'm', 2);
+  assert.deepEqual([one, two], [zero + 1, zero + 2]);
+  assert.equal(featureIndex(table, TEX_ALL, 'm', 1), one);
+  assert.deepEqual([table.words[one], table.words2[one], table.words2[two]], [TEX_ALL, 1, 2]);
+  assert.equal(variantWord2(table, variantOf(two, 1, 2, 1)), 2);
+  assert.equal(variantWord2(table, variantOf(TEX_ALL, 1, 2, 1)), 0);
+  // The mirror twin of a pair keeps its second word.
+  const stretched = featureIndex(table, FEATURE_STRETCH, 'm', 4), mirrored = featureIndex(table, FEATURE_STRETCH | FEATURE_MIRROR, 'm', 4);
+  assert.notEqual(stretched, mirrored);
+  assert.equal(featureIndexOf(table, table.words[stretched] ^ FEATURE_MIRROR, table.words2[stretched]), mirrored);
+  // Hooked: the same first word and hook, three second words, three indices.
+  const custom = [0, 1, 2].map(word2 => customIndex(table, 3, TEX_ALL, 'm', word2));
+  assert.equal(new Set(custom).size, 3);
+  custom.forEach((index, word2) => {
+    assert.equal(customIndex(table, 3, TEX_ALL, 'm', word2), index);
+    assert.equal(wordIndexOf(table, TEX_ALL, 3, word2), index);
+    assert.equal(table.words2[index], word2);
+  });
+  assert.equal(wordIndexOf(table, TEX_ALL, 3, 8), -1);
+  // Group keys and programs: nothing appended without a second word, one program per second word with it.
+  const plain = optionsOf(TEX_ALL, 0, 0);
+  assert.equal(programKey(optionsOf(TEX_ALL, 0, 0, false, 0, 0), null), programKey(plain, null));
+  assert.equal(typeof programKey(plain, null), 'number');
+  assert.equal(new Set([0, 1, 2].map(w => programKey(optionsOf(TEX_ALL, 0, 0, false, 0, w), null))).size, 3);
+  assert.match(unsupportedFeatures(0, 1 << 31)!, /second-word/);
 });

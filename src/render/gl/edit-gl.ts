@@ -39,7 +39,7 @@ import { checkViewTargetEdit } from '../view-edits.ts';
 import { hookMeshProblem } from '../hook-streams.ts';
 import type { FogSpace } from '../fog.ts';
 import {
-  buildResolvedMaterialTables, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_IMPOSTOR, materialFeatures, withCapacity, writeMaterialSlots,
+  buildResolvedMaterialTables, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_IMPOSTOR, materialFeatures, materialFeatures2, withCapacity, writeMaterialSlots,
   type MaterialSet, type MaterialTables,
 } from '../materials.ts';
 import { MATERIAL_FLOATS } from '../material-layout.ts';
@@ -380,7 +380,7 @@ async function prepareGlMaterials(
       { fog: edits.fogSpace, glassFallback: edits.glassFallback, custom: scene.environment.ggx, mode: scene.forwardMode });
   }
   for (const [k, m] of resolved.entries()) {
-    const problem = unsupportedFeatures(materialFeatures(m, edits.fogSpace, edits.glassFallback));
+    const problem = unsupportedFeatures(materialFeatures(m, edits.fogSpace, edits.glassFallback), materialFeatures2(m));
     if (problem !== null) fail(`scene edit: material ${first + k} (${m.name}) needs ${problem}, which the WebGL 2 renderer does not draw yet`);
   }
   // Their slots: the lowest a released material gave back, then past the last slot in use.
@@ -400,7 +400,7 @@ async function prepareGlMaterials(
   }
   for (let i = 0; i < edits.materials.length; i++) {
     if (edits.materials[i] === undefined) continue;
-    if (tables.featuresOf[i] !== set.featuresOf[i] || tables.alphaOf[i] !== set.alphaOf[i]) {
+    if (tables.featuresOf[i] !== set.featuresOf[i] || tables.features2Of[i] !== set.features2Of[i] || tables.alphaOf[i] !== set.alphaOf[i]) {
       fail(`scene edit: adding materials ${first} to ${first + descs.length - 1} would change how material ${i} (${set.names[i]}) draws; add them at createScene`);
     }
   }
@@ -703,7 +703,7 @@ function publishGlMaterials(scene: GlRenderScene, edits: GlEdits, m: GlPreparedM
     const bindGroupOf = new Uint16Array(m.count);
     bindGroupOf.set(set.bindGroupOf);
     Object.assign(set, {
-      data: t.data, featuresOf: t.featuresOf, alphaOf: t.alphaOf, doubleSidedOf: t.doubleSidedOf, uvFold: t.uvFold, uv: t.uv, uvBakeOf: t.uvBakeOf,
+      data: t.data, featuresOf: t.featuresOf, features2Of: t.features2Of, alphaOf: t.alphaOf, doubleSidedOf: t.doubleSidedOf, uvFold: t.uvFold, uv: t.uv, uvBakeOf: t.uvBakeOf,
       names: t.names, animatedOf: t.animatedOf, unseen: t.unseen, unseenIdentity: t.unseenIdentity, hookOf: t.hookOf, noCastOf: t.noCastOf,
       ...(set.secondaryOf !== undefined ? { secondaryOf: t.secondaryOf } : {}), ...(set.hookParamsOf !== undefined ? { hookParamsOf: t.hookParamsOf } : {}),
       bindGroupOf, count: m.count,

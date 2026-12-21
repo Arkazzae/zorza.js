@@ -91,13 +91,13 @@ import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
 import { F32, type GpuMemory } from '../gpu/resources.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import { createDrawList, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
-import { BASE_VARIANTS, baseVariant, featureIndexOf, variantHook, variantOf, variantWord, wordIndexOf, type FeatureTable } from './forward-variants.ts';
+import { BASE_VARIANTS, baseVariant, featureIndexOf, holdsWords, isOwnIndex, variantHook, variantOf, variantWord, variantWord2, wordIndexOf, type FeatureTable } from './forward-variants.ts';
 import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK,
   I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM, I_USER, I_UV0,
   STRETCH_BYTES, STRETCH_FLOATS, STRETCH_SLOT_BYTES, TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScaleFromInput, writeTransform,
 } from './instance-layout.ts';
-import { ALPHA_BLEND, ALPHA_MASK, FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, materialDisplacement, overrideFits, type MaterialSet } from './materials.ts';
+import { ALPHA_BLEND, ALPHA_MASK, FEATURE_GLASS, FEATURE_MIRROR, checkMaterialOverride, materialDisplacement, overrideFits, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshes.ts';
 // Scene lifecycle and attachment code access these parts of the dynamic-set layout through this module.
 export { INSTANCE_FLOATS, I_MATERIAL, SCALE_IN, STRETCH_FLOATS, TRANSFORM_FLOATS } from './instance-layout.ts';
@@ -1135,7 +1135,8 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   // A hooked material's word has a custom index (forward-variants.ts customIndex), given at build for the geometry a
   // hook can take; on other geometry (morph targets or a secondary UV set) there is none.
   const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0;
-  const index = hook !== 0 ? wordIndexOf(set.features!, word, hook) : (word & ~FEATURE_LOW) === 0 ? word : featureIndexOf(set.features!, word);
+  const word2 = materials.features2Of[material];
+  const index = hook !== 0 ? wordIndexOf(set.features!, word, hook, word2) : isOwnIndex(word, word2) ? word : featureIndexOf(set.features!, word, word2);
   if (index < 0) fail(`spawn: material ${material} (${materials.names[material]}) has a hook, which cannot draw mesh ${mesh}'s geometry yet (morph targets, a secondary UV set or a stretched custom shader)`);
   if (!hookRowFits(arena, materials, material, geometry)) {
     fail(`spawn: material ${material} (${materials.names[material]}) has a hook that reads vertex attributes mesh ${mesh} does not have (MeshDesc.attributes)`);
@@ -1732,16 +1733,16 @@ function hookRowFits(arena: MeshArena, materials: MaterialSet, material: number,
 function swapVariant(set: DynamicSet, arena: MeshArena, materials: MaterialSet, g: number, material: number, pipelines: PipelineLookup | null): number {
   const word = materials.featuresOf[material] | arena.geometry.features[g];
   let index = word;
-  const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0;
+  const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0, word2 = materials.features2Of[material];
   if (hook !== 0) {
     if (set.features === null) return -1;
-    index = wordIndexOf(set.features, word, hook);
+    index = wordIndexOf(set.features, word, hook, word2);
     if (index < 0) return -1;
-  } else if ((word & ~FEATURE_LOW) !== 0) {
+  } else if (!isOwnIndex(word, word2)) {
     // featureIndexOf answers 0 for a word the table never met; the table's own index → word map tells.
     if (set.features === null) return -1;
-    index = featureIndexOf(set.features, word);
-    if (set.features.words[index] !== (word | 0)) return -1;
+    index = featureIndexOf(set.features, word, word2);
+    if (!holdsWords(set.features, index, word, word2)) return -1;
   }
   const variant = variantOf(index, arena.geometry.layout[g], materials.alphaOf[material], materials.doubleSidedOf[material]);
   // WebGPU's table (pipeline-table.ts) is told from WebGL 2's array of programs by its method, not its class, so this
@@ -1809,7 +1810,7 @@ export function setDynamicMaterial(
       const word = (materials.featuresOf[material] | arena.geometry.features[set.itemGeometry[it]]) >>> 0;
       fail(
         `setMaterial: material ${material} (${materials.names[material]}) on mesh ${mesh} submesh ${s}: the scene has no pipeline for it `
-        + `on this geometry (feature word 0x${word.toString(16)}); pipelines are compiled when a scene is built, for its materials on its `
+        + `on this geometry (feature word 0x${word.toString(16)}${materials.features2Of[material] !== 0 ? `, second 0x${materials.features2Of[material].toString(16)}` : ''}); pipelines are compiled when a scene is built, for its materials on its `
         + 'meshes, and never in a frame',
       );
     }
@@ -1935,7 +1936,7 @@ export function setMirrored(set: DynamicSet, h: number, mirrored: number): void 
     const key = set.itemKey[it], variant = set.itemVariant[it], g = set.itemGeometry[it] + shift;
     const word = table.words[(variant / BASE_VARIANTS) | 0] ^ FEATURE_MIRROR;
     set.itemGeometry[it] = g;
-    set.itemVariant[it] = wordIndexOf(table, word, variantHook(table, variant)) * BASE_VARIANTS + baseVariant(variant);
+    set.itemVariant[it] = wordIndexOf(table, word, variantHook(table, variant), variantWord2(table, variant)) * BASE_VARIANTS + baseVariant(variant);
     // The geometry is the key's low 16 bits; class, base variant and bind group stay.
     set.itemKey[it] = (key & ~0xffff) | g;
     relistItem(set, it, key | 0);

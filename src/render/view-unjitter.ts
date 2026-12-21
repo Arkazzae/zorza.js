@@ -24,7 +24,7 @@
 
 import { fail } from '../core/assert.ts';
 import { FEATURE_MORPH, FEATURE_SECONDARY_UV } from '../scene-contract/geometry-features.ts';
-import { FEATURE_INDICES, featureIndexOf, variantOf, wordIndexOf, type FeatureTable } from './forward-variants.ts';
+import { FEATURE_INDICES, customSlot, featureIndexOf, holdsWords, variantOf, wordIndexOf, type FeatureTable } from './forward-variants.ts';
 import { MAX_HOOKS, type HookDef, type HookRegistry } from './hook-core.ts';
 import { I_MATERIAL, INSTANCE_FLOATS } from './instance-layout.ts';
 import {
@@ -91,16 +91,17 @@ export function unjitterMaterials(
  * lives for forwardVariantsFor, exports no name for this lazy module (a byte of every start). Load time: fails, naming
  * the material, once one engine's life has used every block.
  */
-export function unjitterIndex(table: FeatureTable, hook: number, word: number, m: number, name: string): number {
-  const key = (word >>> 0) * 256 + hook, known = table.custom.get(key);
+export function unjitterIndex(table: FeatureTable, hook: number, word: number, m: number, name: string, word2 = 0): number {
+  const { map, key } = customSlot(table, hook, word, word2), known = map.get(key);
   if (known !== undefined) return known;
   if (table.customNext >= FEATURE_INDICES + table.customHook.length) {
     fail(`views: material ${m} (${name}) needs a pipeline of its own for a temporal view, and the ${table.customHook.length} custom pipelines of one engine's life are all given out`);
   }
   const index = table.customNext++;
-  table.custom.set(key, index);
+  map.set(key, index);
   table.customHook[index - FEATURE_INDICES] = hook;
   table.words[index] = word;
+  table.words2[index] = word2;
   return index;
 }
 
@@ -111,22 +112,23 @@ export function unjitterIndex(table: FeatureTable, hook: number, word: number, m
  * the engine's custom blocks are all given out (unjitterIndex).
  */
 export function unjitterVariants(
-  features: FeatureTable, materials: Pick<MaterialSet, 'featuresOf' | 'alphaOf' | 'doubleSidedOf' | 'names'>, arena: Pick<MeshArena, 'geometry'>,
+  features: FeatureTable, materials: Pick<MaterialSet, 'featuresOf' | 'features2Of' | 'alphaOf' | 'doubleSidedOf' | 'names'>, arena: Pick<MeshArena, 'geometry'>,
   rekeyed: readonly number[], hook: number,
 ): { variants: number[]; byPlain: Map<number, number> } {
   const variants = new Set<number>(), byPlain = new Map<number, number>(), g = arena.geometry;
   for (const m of rekeyed) {
     const alpha = materials.alphaOf[m], sided = materials.doubleSidedOf[m];
     for (let row = 0; row < g.count; row++) {
-      const word = materials.featuresOf[m] | g.features[row];
+      const word = materials.featuresOf[m] | g.features[row], word2 = materials.features2Of[m];
       // The plain index the build gave the word (featureIndexOf answers some index for a word it never met).
-      const plain = featureIndexOf(features, word);
-      if (features.words[plain] !== (word | 0)) continue;
+      const plain = featureIndexOf(features, word, word2);
+      if (!holdsWords(features, plain, word, word2)) continue;
       if ((word & (FEATURE_MORPH | FEATURE_SECONDARY_UV)) !== 0) {
-        if (!features.custom.has((word >>> 0) * 256 + hook)) features.custom.set((word >>> 0) * 256 + hook, plain);
+        const { map, key } = customSlot(features, hook, word, word2);
+        if (!map.has(key)) map.set(key, plain);
         continue;
       }
-      const index = unjitterIndex(features, hook, word, m, materials.names[m]);
+      const index = unjitterIndex(features, hook, word, m, materials.names[m], word2);
       const v = variantOf(index, g.layout[row], alpha, sided);
       variants.add(v);
       byPlain.set(variantOf(plain, g.layout[row], alpha, sided), v);
@@ -147,7 +149,7 @@ export function unjitterItems(set: DynamicSet, materials: MaterialSet, arena: Pi
     for (let s = 0, n = set.itemCount[slot], it = set.firstItem[slot]; s < n; s++, it = set.itemNext[it]) {
       const m = u32[it * INSTANCE_FLOATS + I_MATERIAL];
       if (marked[m] !== 1) continue;
-      const row = set.itemGeometry[it], index = wordIndexOf(features, materials.featuresOf[m] | g.features[row], hook);
+      const row = set.itemGeometry[it], index = wordIndexOf(features, materials.featuresOf[m] | g.features[row], hook, materials.features2Of[m]);
       if (index >= 0) set.itemVariant[it] = variantOf(index, g.layout[row], materials.alphaOf[m], materials.doubleSidedOf[m]);
     }
   }

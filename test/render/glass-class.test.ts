@@ -67,7 +67,7 @@ test('sort keys: the casters, then class 3, the glass last; a glass key holds it
 function materials(): MaterialSet {
   const n = 7, g = FEATURE_GLASS;
   return {
-    alphaOf: new Uint8Array([0, 2, 1, 0, 1, 0, 2]), doubleSidedOf: new Uint8Array(n), featuresOf: new Uint32Array([0, 0, 0, g, g, g, g]),
+    alphaOf: new Uint8Array([0, 2, 1, 0, 1, 0, 2]), doubleSidedOf: new Uint8Array(n), featuresOf: new Uint32Array([0, 0, 0, g, g, g, g]), features2Of: new Uint32Array(7),
     bindGroupOf: new Uint16Array([0, 1, 2, 3, 4, 1023, 5]), bindGroups: new Array(1024).fill({}),
     uvFold: new Uint8Array(n), uv: new Float32Array(n * 4).map((_, i) => (i % 4 < 2 ? 1 : 0)), uvBakeOf: new Uint16Array(n), names: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
   } as unknown as MaterialSet;

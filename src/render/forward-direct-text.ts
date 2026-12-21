@@ -2,7 +2,7 @@
 import { countShaderAnchor, editText } from '../../shaders/edit-text.ts';
 import { DISPLAY_SURFACE_WGSL } from '../../shaders/post-tonemap.wgsl.ts';
 import { moduleFeatures, type ForwardPipelines } from './forward-pipelines.ts';
-import { baseVariant, variantHook, variantWord } from './forward-variants.ts';
+import { baseVariant, variantHook, variantWord, variantWord2 } from './forward-variants.ts';
 import { isShaderDef } from './hook-core.ts';
 import { ALPHA_BLEND, FEATURE_ADDITIVE, FEATURE_DISPLAY_COLOR, FEATURE_GLASS, FEATURE_IMPOSTOR } from './materials.ts';
 import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
@@ -70,7 +70,7 @@ export function directVariantsOk(fp: ForwardPipelines, variants: Iterable<number
       const hook = fp.hooks.list[id];
       if (hook === null || hook === undefined || isShaderDef(hook)) return false;
       for (const d of hook.module.decls) if (!d.env && DIRECT_NAMES.includes(d.name)) return false;
-    } else if (!directReady(forwardModuleWgsl(moduleFeatures(word)))) return false;
+    } else if (!directReady(forwardModuleWgsl(moduleFeatures(word, variantWord2(fp.features, v))))) return false;
   }
   return true;
 }

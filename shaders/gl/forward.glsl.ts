@@ -41,6 +41,8 @@ export * from './forward-units.glsl.ts';
 
 /** What a forward program is specialised for (src/render/gl/programs.ts forwardKey). */
 export interface ForwardGlslOptions {
+  /** The second feature word, when it is not 0 (materials.ts materialFeatures2): it names a program of its own. */
+  readonly features2?: number;
   readonly skinned: boolean;
   /** Per-axis instance scale: the stretch twin rows (FEATURE_STRETCH). */
   readonly stretch: boolean;

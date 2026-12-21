@@ -39,7 +39,7 @@ import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '..
 import {
   ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, coatCode, declaresCoat, FEATURE_CLEARCOAT, FEATURE_GLASS,
   FEATURE_THICKNESS_MAP,
-  FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, samplerKey, type MaterialHook, type MaterialSet,
+  FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialFeatures2, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, samplerKey, type MaterialHook, type MaterialSet,
   type MaterialTables, type SamplerState,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
@@ -233,7 +233,7 @@ function checkContent(content: ResolvedContent, opts: SceneOptions, rangeCompres
     fail("createScene: SceneOptions.fog.space 'srgb' (display-space fog) needs float colour targets, which WebGL 2 renders only with EXT_color_buffer_float");
   }
   for (const [i, m] of content.materials.entries()) {
-    const problem = unsupportedFeatures(materialFeatures(m, null, glassFallback));
+    const problem = unsupportedFeatures(materialFeatures(m, null, glassFallback), materialFeatures2(m));
     if (problem !== null) fail(`createScene: material ${i} (${m.name}) needs ${problem}, ${GL_REFUSES}`);
   }
 }
@@ -294,7 +294,7 @@ export function makeGlMaterialGroup(
  * sort keys take the group's number, so both backends must number the groups alike.
  */
 export function glGroupKeys(
-  m: ResolvedMaterial, i: number, tables: Pick<MaterialTables, 'featuresOf' | 'alphaOf' | 'doubleSidedOf'>, hooks: ReadonlyMap<string, MaterialHook> | null,
+  m: ResolvedMaterial, i: number, tables: Pick<MaterialTables, 'featuresOf' | 'features2Of' | 'alphaOf' | 'doubleSidedOf'>, hooks: ReadonlyMap<string, MaterialHook> | null,
 ): [string, string] {
   return materialGroupKeys(m, i, tables, materialSamplerState(m), materialHookGroup(m, hooks), materialHookTextures(m, hooks));
 }
@@ -390,7 +390,7 @@ export async function buildGlScene(
   tools?.streams.checkHookedGeometry(content, hookOf, twins, host.programs.hooks.list, fieldLayout);
   const gl = host.record.gl;
   tools?.streams.checkHookTextureBudget(content, hookOf, host.programs.hooks.list, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),
-    m => tools.gl.forwardFragmentSamplers(optionsOf(materialFeatures(m, fog?.space ?? null, glassFallback), 0, 0, environment.ggx)));
+    m => tools.gl.forwardFragmentSamplers(optionsOf(materialFeatures(m, fog?.space ?? null, glassFallback), 0, 0, environment.ggx, 0, materialFeatures2(m))));
   const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf, stretchMaterials)];
   const roughGlass = glassFallback ? null : roughGlassOf(content);
   const volumeMode = opts.volumes?.length && !glassFallback && fog?.space !== 'srgb'
@@ -490,7 +490,7 @@ async function fillGlScene(
   const params = createGlTable(host.record, mem, 'material params', 'float', tables.data.length / 4, host.maxTableRows);
   writeGlTable(gl, params, 0, tables.data.buffer, tables.data.byteOffset, tables.data.byteLength);
   const materials: MaterialSet<GlTable, GlMaterialGroup> = {
-    params, count: n, bindGroups: groups, shadowBindGroups: groups, keys, featuresOf: tables.featuresOf, bindGroupOf, alphaOf: tables.alphaOf,
+    params, count: n, bindGroups: groups, shadowBindGroups: groups, keys, featuresOf: tables.featuresOf, features2Of: tables.features2Of, bindGroupOf, alphaOf: tables.alphaOf,
     doubleSidedOf: tables.doubleSidedOf, uvFold: tables.uvFold, uv: tables.uv, uvBakeOf: tables.uvBakeOf, names: tables.names,
     data: tables.data, dirtyFirst: 0, dirtyEnd: 0, animatedOf: tables.animatedOf, unseen: tables.unseen, unseenIdentity: tables.unseenIdentity,
     // The hooks' fields, as materials-webgpu.ts createMaterialSet carries them: the dynamic set picks a hooked material's

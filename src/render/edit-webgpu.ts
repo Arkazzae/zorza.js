@@ -296,7 +296,7 @@ export function materialsAfter(set: MaterialSet<GPUBuffer, GPUBindGroup>, m: Pre
   }
   // Its tables: copies, at the grown stride when the set grows.
   const tables = grown !== null ? widenedTables(set, grown.count) : {
-    data: set.data.slice(), featuresOf: set.featuresOf.slice(), bindGroupOf: set.bindGroupOf.slice(), alphaOf: set.alphaOf.slice(),
+    data: set.data.slice(), featuresOf: set.featuresOf.slice(), features2Of: set.features2Of.slice(), bindGroupOf: set.bindGroupOf.slice(), alphaOf: set.alphaOf.slice(),
     doubleSidedOf: set.doubleSidedOf.slice(), uvFold: set.uvFold.slice(), uv: set.uv.slice(), uvBakeOf: set.uvBakeOf.slice(), names: [...set.names],
     animatedOf: set.animatedOf.slice(), unseen: set.unseen.slice(), unseenIdentity: set.unseenIdentity.slice(),
     ...(set.hookOf !== undefined ? { hookOf: set.hookOf.slice() } : {}), ...(set.noCastOf !== undefined ? { noCastOf: set.noCastOf.slice() } : {}),
@@ -349,7 +349,7 @@ async function prepareMaterials(
   }
   for (let i = 0; i < edits.materials.length; i++) {
     if (edits.materials[i] === undefined) continue;
-    if (tables.featuresOf[i] !== set.featuresOf[i] || tables.alphaOf[i] !== set.alphaOf[i]) {
+    if (tables.featuresOf[i] !== set.featuresOf[i] || tables.features2Of[i] !== set.features2Of[i] || tables.alphaOf[i] !== set.alphaOf[i]) {
       fail(`scene edit: adding materials ${first} to ${first + descs.length - 1} would change how material ${i} (${set.names[i]}) draws; add them at createScene`);
     }
   }

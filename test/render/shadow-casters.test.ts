@@ -47,7 +47,7 @@ function glassMaterials(): MaterialSet {
   return {
     ...m,
     alphaOf: grow(m.alphaOf as Uint8Array, [0, 1, 2]), doubleSidedOf: grow(m.doubleSidedOf as Uint8Array, [0, 0, 0]),
-    featuresOf: grow(m.featuresOf as Uint32Array, [FEATURE_GLASS, FEATURE_GLASS, FEATURE_GLASS]), bindGroupOf: grow(m.bindGroupOf as Uint16Array, [3, 4, 5]),
+    featuresOf: grow(m.featuresOf as Uint32Array, [FEATURE_GLASS, FEATURE_GLASS, FEATURE_GLASS]), bindGroupOf: grow(m.bindGroupOf as Uint16Array, [3, 4, 5]), features2Of: grow(m.features2Of as Uint32Array, [0, 0, 0]),
     bindGroups: [{}, {}, {}, {}, {}, {}], uvFold: grow(m.uvFold as Uint8Array, [0, 0, 0]), uv: new Float32Array(32).map((_, i) => (i % 4 < 2 ? 1 : 0)),
     uvBakeOf: grow(m.uvBakeOf as Uint16Array, [0, 0, 0]), names: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'],
   } as unknown as MaterialSet;

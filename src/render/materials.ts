@@ -75,8 +75,9 @@ export function materialSpecular(m: MaterialDesc): number {
 }
 
 /*
- * The feature word (ARCHITECTURE §20, Material features): one 32-bit word per material on a geometry, the OR of the
- * material's half (materialFeatures) and the geometry's (geometryFeatures). It selects the forward pipeline's
+ * The feature word (ARCHITECTURE §20, Material features): two 32-bit words per material on a geometry. The first is
+ * the OR of the material's half (materialFeatures) and the geometry's (geometryFeatures); the second
+ * (materialFeatures2) is the material's alone: geometry has no bit in it. It selects the forward pipeline's
  * module, layouts and override constants; forward-pipelines.ts gives every word an index for the engine's life,
  * and the variant number is index × 12 + base variant.
  *   bits 0–7    the texture set (TEX_*, UVX_*, UNLIT; materialTextures)          material
@@ -96,7 +97,11 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bit 29      independent secondary material UVs                             geometry
  *   bit 30      per-axis instance scale: the stretch twin rows (FEATURE_STRETCH)  geometry
  *   bit 31      a mirrored stretch, front faces clockwise (FEATURE_MIRROR)        geometry
- * Words with no bits above bit 11 use the word itself as the feature table index. Bit 31 makes the word negative as a JavaScript
+ * The second word:
+ *   bits 0–11   reserved for the KHR lobes (sheen, anisotropy, iridescence, diffuse roughness)  material
+ *   bits 12–31  unassigned
+ * A second word of 0 leaves every module, pipeline name, program key and group key what the first word alone gives.
+ * Words with no bits above bit 11 and a second word of 0 use the word itself as the feature table index. Bit 31 makes the word negative as a JavaScript
  * int32; the table (forward-variants.ts) stores words as int32 and only masks them, never compares them.
  */
 /** The texture set's bits. */
@@ -136,7 +141,7 @@ export const FEATURE_CLEARCOAT_ALL = FEATURE_CLEARCOAT | FEATURE_CLEARCOAT_MAP |
  */
 export const FEATURE_IMPOSTOR = 1 << 21;
 export const FEATURE_VOLUME_FADE = 1 << 22;
-// Bit 23 is available. Widen the feature word before adding more than one flag.
+// Bit 23 is available. New flags belong in the second word (materialFeatures2).
 
 /** The impostor bit of a material's word. */
 export function impostorFeatures(m: MaterialDesc): number {
@@ -212,6 +217,14 @@ export function materialFeatures(m: MaterialDesc, fog: FogSpace | null = null, g
   return featuresOfPlacement(m, materialPlacement(m), fog, glassFallback);
 }
 
+/**
+ * The second word of a material's half (see the layout above): new material features take their bits here, from bit
+ * 12, and set them in this function. Every reader of the first word is handed this one with it.
+ */
+export function materialFeatures2(_m: MaterialDesc): number {
+  return 0;
+}
+
 function featuresOfPlacement(m: MaterialDesc, p: MaterialPlacement, fog: FogSpace | null, glassFallback: boolean): number {
   return texturesOfPlacement(m, p) | (materialSpecular(m) << FEATURE_SPECULAR_SHIFT)
     | (fog !== null && m.fog !== false ? FEATURE_FOG : 0) | (fog === 'srgb' ? FEATURE_DISPLAY_COLOR : 0)
@@ -274,7 +287,7 @@ export function hookGroupOf(h: Pick<MaterialHook, 'vertex' | 'params' | 'texture
  * The group-1 features (GROUP_*) of a feature word: which textures beyond the engine's six its layout has; a coat over
  * glass's are its text's (coat-glass.ts coatGlassGroup).
  */
-export function groupFeatures(word: number): number {
+export function groupFeatures(word: number, _word2 = 0): number {
   return (word & (FEATURE_CLEARCOAT | FEATURE_GLASS)) === (FEATURE_CLEARCOAT | FEATURE_GLASS) ? coatGlassText.wgsl!.group(word)
     : ((word & FEATURE_SPECULAR) !== 0 ? GROUP_SPECULAR : 0) | ((word & FEATURE_GLASS) !== 0 ? GROUP_GLASS : 0)
       | ((word & FEATURE_CLEARCOAT) !== 0 ? GROUP_CLEARCOAT : 0);
@@ -505,6 +518,8 @@ export interface MaterialSet<P = unknown, G = unknown> {
    * and additive bits are part of the bind group's key.
    */
   readonly featuresOf: Uint32Array;
+  /** Per material: the second word of that half (materialFeatures2). */
+  readonly features2Of: Uint32Array;
   /** Per material: index into bindGroups. */
   readonly bindGroupOf: Uint16Array;
   /** Per material: ALPHA_* class. */
@@ -566,6 +581,7 @@ export interface MaterialTables {
   /** A material's base colour is animated (FEATURE_BASE_UV), so the base placement region is filled. */
   readonly base: boolean;
   readonly featuresOf: Uint32Array;
+  readonly features2Of: Uint32Array;
   readonly alphaOf: Uint8Array;
   readonly doubleSidedOf: Uint8Array;
   readonly uvFold: Uint8Array;
@@ -787,7 +803,7 @@ export function buildResolvedMaterialTables(
   const n = descs.length;
   if (n === 0) fail('scene has no materials');
   if (n > 65535) fail('too many materials');
-  const featuresOf = new Uint32Array(n);
+  const featuresOf = new Uint32Array(n), features2Of = new Uint32Array(n);
   const placements: MaterialPlacement[] = [];
   let placed = false, specular = false, base = false, glass = false, clearcoat = false;
   for (let i = 0; i < n; i++) {
@@ -795,6 +811,7 @@ export function buildResolvedMaterialTables(
     const p = materialPlacement(descs[i]);
     placements.push(p);
     featuresOf[i] = featuresOfPlacement(descs[i], p, fog, glassFallback);
+    features2Of[i] = materialFeatures2(descs[i]);
     if (featuresOf[i] & UVX_ALL) placed = true;
     if (featuresOf[i] & FEATURE_SPECULAR) specular = true;
     if (featuresOf[i] & FEATURE_BASE_UV) base = true;
@@ -931,7 +948,7 @@ export function buildResolvedMaterialTables(
     }
   }
   return {
-    data, placed, specular, ...(clearcoat ? { clearcoat } : {}), base, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names: descs.map(m => m.name), animatedOf,
+    data, placed, specular, ...(clearcoat ? { clearcoat } : {}), base, featuresOf, features2Of, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names: descs.map(m => m.name), animatedOf,
     unseen, unseenIdentity, hookOf, noCastOf, ...(secondaryOf ? { secondaryOf } : {}),
     ...(hookParams ? { hookParamsOf: descs.map((m, i) => hookOf[i] === 0 ? NO_PARAMS : hooks!.get(m.hook!)!.params) } : {}),
   };
@@ -1273,10 +1290,10 @@ export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf' |
  * either backend): [the plain key, which the shadow pass's group shares, and the full key].
  */
 export function materialGroupKeys(
-  m: ResolvedMaterial, i: number, tables: Pick<MaterialTables, 'featuresOf' | 'alphaOf' | 'doubleSidedOf'>, sampler: SamplerState,
+  m: ResolvedMaterial, i: number, tables: Pick<MaterialTables, 'featuresOf' | 'features2Of' | 'alphaOf' | 'doubleSidedOf'>, sampler: SamplerState,
   hookGroup = 0, hookTextures: readonly (number | null)[] = NO_HOOK_TEXTURES,
 ): [string, string] {
-  const { featuresOf, alphaOf, doubleSidedOf } = tables;
+  const { featuresOf, features2Of, alphaOf, doubleSidedOf } = tables;
   // The placement bits are part of the key: the dynamic sort key takes the pipeline's texture set from the bind group.
   // The sampler state is too: one sampler serves the material's textures, here and in the shadow pass's alpha test.
   // And GROUP_HOOK (materialHookGroup), which gives the group, the shadow pass's included, a layout of its own.
@@ -1305,7 +1322,7 @@ export function materialGroupKeys(
   // And the hook: the sort key holds no feature index, so a hooked material whose group would match a plain one's (a
   // hook without textures or vertex parameters) needs a group of its own, or both draw in one run with one pipeline.
   const hookKey = m.hook !== undefined ? `|h:${m.hook}` : '';
-  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.strengthTexture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey + impostorKey + hookKey + (word & FEATURE_VOLUME_FADE ? '|vf' : '');
+  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.strengthTexture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey + impostorKey + hookKey + (word & FEATURE_VOLUME_FADE ? '|vf' : '') + (features2Of[i] !== 0 ? `|w${features2Of[i]}` : '');
   return [key, fullKey];
 }
 
@@ -1331,6 +1348,7 @@ export function writeMaterialSlots<P, G>(set: MaterialSet<P, G>, tables: Materia
       hi = Math.max(hi, to + MATERIAL_FLOATS);
     }
     set.featuresOf[i] = tables.featuresOf[i];
+    set.features2Of[i] = tables.features2Of[i];
     set.alphaOf[i] = tables.alphaOf[i];
     set.doubleSidedOf[i] = tables.doubleSidedOf[i];
     set.uvFold[i] = tables.uvFold[i];
@@ -1370,7 +1388,7 @@ export function withCapacity(tables: MaterialTables, n: number, capacity: number
   }
   return {
     ...tables, data,
-    featuresOf: grown(tables.featuresOf, 1), alphaOf: grown(tables.alphaOf, 1), doubleSidedOf: grown(tables.doubleSidedOf, 1),
+    featuresOf: grown(tables.featuresOf, 1), features2Of: grown(tables.features2Of, 1), alphaOf: grown(tables.alphaOf, 1), doubleSidedOf: grown(tables.doubleSidedOf, 1),
     uvFold: grown(tables.uvFold, 1), uv: grown(tables.uv, 4), uvBakeOf: grown(tables.uvBakeOf, 1),
     names: [...tables.names, ...new Array<string>(capacity - n).fill('')], animatedOf: grown(tables.animatedOf, 1),
     ...(tables.secondaryOf ? { secondaryOf: grown(tables.secondaryOf, 1) } : {}),

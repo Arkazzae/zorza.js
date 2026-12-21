@@ -50,7 +50,7 @@ function swapMaterials(): MaterialSet {
   const featuresOf = new Uint32Array(11);
   featuresOf.fill(FEATURE_GLASS, 7);
   return {
-    alphaOf: new Uint8Array([0, 2, 0, 1, 0, 1, 2, 0, 1, 2, 0]), doubleSidedOf: new Uint8Array([0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0]), featuresOf,
+    alphaOf: new Uint8Array([0, 2, 0, 1, 0, 1, 2, 0, 1, 2, 0]), doubleSidedOf: new Uint8Array([0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0]), featuresOf, features2Of: new Uint32Array(11),
     bindGroupOf: new Uint16Array([0, 1, 2, 0, 0, 3, 4, 5, 6, 7, 5]), bindGroups: [{}, {}, {}, {}, {}, {}, {}, {}],
     uvFold: new Uint8Array([0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0]), uv, uvBakeOf: new Uint16Array(11), names: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k'],
   } as unknown as MaterialSet;

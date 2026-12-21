@@ -49,7 +49,7 @@ import {
 import { isShaderDef } from './hook-core.ts';
 import { HOOK_ENGINE_NAMES } from './hook-engine-names.ts';
 import { REGION_HOOK } from './material-layout.ts';
-import { materialFeatures } from './materials.ts';
+import { materialFeatures, materialFeatures2 } from './materials.ts';
 import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
 import { checkHook, checkVertexStage, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
 
@@ -337,7 +337,7 @@ function definitionOf(
   if (def === undefined) fail(`${where}: shader '${m.shader}' is not one of the scene's definitions (SceneOptions.shaders)`);
   if (m.hook !== undefined) fail(`${where}: names both a hook and a shader definition; a definition is the whole program`);
   if (fog === 'srgb') fail(`${where}: shader '${m.shader}': not in a scene with display-space fog yet`);
-  if (materialFeatures(m, null, false) !== 0) {
+  if (materialFeatures(m, null, false) !== 0 || materialFeatures2(m) !== 0) {
     fail(`${where}: shader '${m.shader}' shades it, so it takes no engine textures, unlit, specular, transmission or other extension; give the definition's textures (hookTextures) and parameters (hookParams)`);
   }
   const s = def.shader;

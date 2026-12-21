@@ -87,7 +87,7 @@ export function widenedTables(set: MaterialSet<GPUBuffer, GPUBindGroup>, count: 
   const bindGroupOf = new Uint16Array(count);
   bindGroupOf.set(set.bindGroupOf);
   return {
-    data: t.data, featuresOf: t.featuresOf, alphaOf: t.alphaOf, doubleSidedOf: t.doubleSidedOf, uvFold: t.uvFold, uv: t.uv, uvBakeOf: t.uvBakeOf,
+    data: t.data, featuresOf: t.featuresOf, features2Of: t.features2Of, alphaOf: t.alphaOf, doubleSidedOf: t.doubleSidedOf, uvFold: t.uvFold, uv: t.uv, uvBakeOf: t.uvBakeOf,
     names: t.names, animatedOf: t.animatedOf, unseen: t.unseen, unseenIdentity: t.unseenIdentity, hookOf: t.hookOf, noCastOf: t.noCastOf,
     ...(set.secondaryOf !== undefined ? { secondaryOf: t.secondaryOf } : {}), ...(set.hookParamsOf !== undefined ? { hookParamsOf: t.hookParamsOf } : {}),
     bindGroupOf, count,

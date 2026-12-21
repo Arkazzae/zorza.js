@@ -387,7 +387,7 @@ function imageDevice(): { device: GPUDevice; writes: { count: number; bytes: num
 
 function plainMaterials(count: number): MaterialSet<GPUBuffer, GPUBindGroup> {
   return {
-    alphaOf: new Uint8Array(count), doubleSidedOf: new Uint8Array(count), featuresOf: new Uint32Array(count), bindGroupOf: new Uint16Array(count), bindGroups: [{}],
+    alphaOf: new Uint8Array(count), doubleSidedOf: new Uint8Array(count), featuresOf: new Uint32Array(count), features2Of: new Uint32Array(count), bindGroupOf: new Uint16Array(count), bindGroups: [{}],
     uvFold: new Uint8Array(count), uv: new Float32Array(count * 4).map((_, i) => (i % 4 < 2 ? 1 : 0)), uvBakeOf: new Uint16Array(count),
     names: Array.from({ length: count }, (_, i) => `m${i}`),
   } as unknown as MaterialSet<GPUBuffer, GPUBindGroup>;

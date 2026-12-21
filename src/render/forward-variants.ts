@@ -10,7 +10,7 @@ import type { FogSpace } from './fog.ts';
 import type { HookDef } from './hook-core.ts';
 import {
   ALPHA_BLEND, alphaClass, FEATURE_GLASS, FEATURE_IMPOSTOR, UNLIT, FEATURE_COLORS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, FEATURE_TEXTURES,
-  featureSpecular, geometryFeatures, materialFeatures, SPECULAR_STATES, TEX_ALL,
+  featureSpecular, geometryFeatures, materialFeatures, materialFeatures2, SPECULAR_STATES, TEX_ALL,
 } from './materials.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC } from './meshes.ts';
 
@@ -49,21 +49,28 @@ export const CUSTOM_BLOCKS = (CUSTOM_VARIANTS / BASE_VARIANTS) | 0;
 
 /**
  * The engine's word → index table (ForwardPipelines.features), filled by scene builds and never reordered, since the
- * pipeline arrays it indexes are shared by every scene. Words below FEATURE_INDEX_FIRST are their own index and are
- * not stored. The others live in an open-addressed hash of typed arrays, so a lookup (featureIndexOf, on the spawn
- * path) allocates nothing whatever the word's bits.
+ * pipeline arrays it indexes are shared by every scene. A feature word is two words (materials.ts): `word` and
+ * `word2`, 0 for most. A pair with nothing above bit 11 and no second word is its own index, below
+ * FEATURE_INDEX_FIRST, and is not stored. The others live in an open-addressed hash of typed arrays, so a lookup
+ * (featureIndexOf, on the spawn path) allocates nothing whatever the bits.
  */
 export interface FeatureTable {
-  /** Hash places: the word (as an int32), 0 where empty (a stored word always has a bit above 11). */
+  /** Hash places: the first word (as an int32). */
   readonly keys: Int32Array;
-  /** The index of the word in the same place of `keys`. */
+  /** The second word in the same place of `keys`. */
+  readonly keys2: Int32Array;
+  /** The index of the pair in the same place, 0 where empty (a stored index is at least FEATURE_INDEX_FIRST). */
   readonly values: Uint16Array;
-  /** Index → word, for every index given out (and the identity below FEATURE_INDEX_FIRST). */
+  /** Index → first word, for every index given out (and the identity below FEATURE_INDEX_FIRST). */
   readonly words: Int32Array;
+  /** Index → second word. */
+  readonly words2: Int32Array;
   /** The next index to give out: FEATURE_INDEX_FIRST + the words given one so far. */
   next: number;
-  /** Hooked words: key (word as uint32) × 256 + hook id → custom index (FEATURE_INDICES + block). */
+  /** Hooked words without a second word: key (word as uint32) × 256 + hook id → custom index (FEATURE_INDICES + block). */
   readonly custom: Map<number, number>;
+  /** Hooked words with one: the second word → such a map (the three numbers do not fit one). */
+  readonly custom2: Map<number, Map<number, number>>;
   /** Per custom block: its hook id. */
   readonly customHook: Uint8Array;
   /** The next custom index to give out, from FEATURE_INDICES. */
@@ -78,62 +85,85 @@ export function createFeatureTable(): FeatureTable {
   for (let i = 0; i < FEATURE_INDEX_FIRST; i++) words[i] = i;
   // 8 192 places for at most 2 560 words: a load of 31 % at the very most.
   return {
-    keys: new Int32Array(1 << HASH_BITS), values: new Uint16Array(1 << HASH_BITS), words, next: FEATURE_INDEX_FIRST,
-    custom: new Map(), customHook: new Uint8Array(CUSTOM_BLOCKS), customNext: FEATURE_INDICES,
+    keys: new Int32Array(1 << HASH_BITS), keys2: new Int32Array(1 << HASH_BITS), values: new Uint16Array(1 << HASH_BITS),
+    words, words2: new Int32Array(FEATURE_INDICES + CUSTOM_BLOCKS), next: FEATURE_INDEX_FIRST,
+    custom: new Map(), custom2: new Map(), customHook: new Uint8Array(CUSTOM_BLOCKS), customNext: FEATURE_INDICES,
   };
 }
 
-/** The hash place of `word`: where it is, or the empty place where it would go. */
-function placeOf(keys: Int32Array, word: number): number {
-  let h = Math.imul(word, 0x9e3779b1) >>> (32 - HASH_BITS);
-  while (keys[h] !== 0 && keys[h] !== word) h = (h + 1) & HASH_MASK;
+/** The hash place of a pair: where it is, or the empty place where it would go. */
+function placeOf(table: FeatureTable, word: number, word2: number): number {
+  const { keys, keys2, values } = table;
+  let h = Math.imul(word ^ Math.imul(word2, 0x85ebca6b), 0x9e3779b1) >>> (32 - HASH_BITS);
+  while (values[h] !== 0 && (keys[h] !== word || keys2[h] !== word2)) h = (h + 1) & HASH_MASK;
   return h;
 }
 
+/** Whether a pair is its own index: nothing above bit 11 of the first word, and no second word. */
+export function isOwnIndex(word: number, word2: number): boolean {
+  return (word & ~FEATURE_LOW) === 0 && word2 === 0;
+}
+
 /**
- * The index of `word`, given the next free one when the table has not met it yet. Load time (scene builds): fails,
+ * The index of the pair, given the next free one when the table has not met it yet. Load time (scene builds): fails,
  * naming `where` (the material), once one engine's life has used every index.
  */
-export function featureIndex(table: FeatureTable, word: number, where: string): number {
+export function featureIndex(table: FeatureTable, word: number, where: string, word2 = 0): number {
   word |= 0;
-  if ((word & ~FEATURE_LOW) === 0) {
+  word2 |= 0;
+  if (isOwnIndex(word, word2)) {
     if (word >= FEATURE_INDEX_FIRST) fail(`${where}: feature word ${word}: there is no specular state ${featureSpecular(word)}`);
     return word;
   }
-  const h = placeOf(table.keys, word);
-  if (table.keys[h] === word) return table.values[h];
+  const h = placeOf(table, word, word2);
+  if (table.values[h] !== 0) return table.values[h];
   if (table.next >= FEATURE_INDICES) {
     fail(`${where}: more than ${FEATURE_INDICES - FEATURE_INDEX_FIRST} combinations of material features (morph targets and others) on one engine's life; the engine's pipeline variants are all given out`);
   }
   const index = table.next++;
   table.keys[h] = word;
+  table.keys2[h] = word2;
   table.values[h] = index;
   table.words[index] = word;
+  table.words2[index] = word2;
   return index;
 }
 
+/** The map and key a hooked pair's custom index is stored under; the map of a new second word is made. */
+export function customSlot(table: FeatureTable, hook: number, word: number, word2: number): { readonly map: Map<number, number>; readonly key: number } {
+  let map = table.custom;
+  if (word2 !== 0) {
+    let own = table.custom2.get(word2 | 0);
+    if (own === undefined) table.custom2.set(word2 | 0, own = new Map());
+    map = own;
+  }
+  return { map, key: (word >>> 0) * 256 + hook };
+}
+
 /**
- * The custom index of `word` drawn with hook `hook` (1–255), given the next free block when the table has not met the
- * pair yet. Load time: fails, naming `where`, once one engine's life has used every block (ARCHITECTURE §20's cap).
+ * The custom index of a pair drawn with hook `hook` (1–255), given the next free block when the table has not met them
+ * yet. Load time: fails, naming `where`, once one engine's life has used every block (ARCHITECTURE §20's cap).
  */
-export function customIndex(table: FeatureTable, hook: number, word: number, where: string): number {
-  const key = (word >>> 0) * 256 + hook;
-  const known = table.custom.get(key);
+export function customIndex(table: FeatureTable, hook: number, word: number, where: string, word2 = 0): number {
+  const { map, key } = customSlot(table, hook, word, word2);
+  const known = map.get(key);
   if (known !== undefined) return known;
   if (table.customNext >= FEATURE_INDICES + CUSTOM_BLOCKS) {
     fail(`${where}: more than ${CUSTOM_BLOCKS} combinations of hook and material features on one engine's life; the custom pipelines of ARCHITECTURE §20 are all given out`);
   }
   const index = table.customNext++;
-  table.custom.set(key, index);
+  map.set(key, index);
   table.customHook[index - FEATURE_INDICES] = hook;
   table.words[index] = word;
+  table.words2[index] = word2;
   return index;
 }
 
-/** The index a word has with hook `hook` (0: none) in a built scene, or −1 when the table has not met the pair. Allocation-free. */
-export function wordIndexOf(table: FeatureTable, word: number, hook: number): number {
-  if (hook === 0) return featureIndexOf(table, word);
-  return table.custom.get((word >>> 0) * 256 + hook) ?? -1;
+/** The index a pair has with hook `hook` (0: none) in a built scene, or −1 when the table has not met it. Allocation-free. */
+export function wordIndexOf(table: FeatureTable, word: number, hook: number, word2 = 0): number {
+  if (hook === 0) return featureIndexOf(table, word, word2);
+  const map = word2 === 0 ? table.custom : table.custom2.get(word2 | 0);
+  return map?.get((word >>> 0) * 256 + hook) ?? -1;
 }
 
 /** The hook id of a variant (0 for an engine variant). */
@@ -142,9 +172,14 @@ export function variantHook(table: FeatureTable, variant: number): number {
   return index >= FEATURE_INDICES ? table.customHook[index - FEATURE_INDICES] : 0;
 }
 
-/** The index of a word the table already holds (spawns of a built scene). Allocation-free. */
-export function featureIndexOf(table: FeatureTable, word: number): number {
-  return (word & ~FEATURE_LOW) === 0 ? word : table.values[placeOf(table.keys, word | 0)];
+/** The index of a pair the table already holds (spawns of a built scene); 0 for one it never met. Allocation-free. */
+export function featureIndexOf(table: FeatureTable, word: number, word2 = 0): number {
+  return isOwnIndex(word, word2) ? word : table.values[placeOf(table, word | 0, word2 | 0)];
+}
+
+/** Whether `index` is the pair's: a lookup of a pair the table never met answers another's. Allocation-free. */
+export function holdsWords(table: FeatureTable, index: number, word: number, word2: number): boolean {
+  return table.words[index] === (word | 0) && table.words2[index] === (word2 | 0);
 }
 
 /** The variant of feature index `index` for layout (0 static, 1 skinned) × alpha (ALPHA_*) × cull (0 back, 1 none). */
@@ -174,6 +209,11 @@ export function baseVariant(variant: number): number {
 /** The feature word of a variant whose index the table has given out (or that is its own index). */
 export function variantWord(table: FeatureTable, variant: number): number {
   return table.words[(variant / BASE_VARIANTS) | 0];
+}
+
+/** The second feature word of a variant whose index the table has given out; 0 for one that is its own index. */
+export function variantWord2(table: FeatureTable, variant: number): number {
+  return table.words2[(variant / BASE_VARIANTS) | 0];
 }
 
 /** The material's texture set in a variant of a word below FEATURE_INDEX_FIRST (its own index). */
@@ -217,7 +257,7 @@ export function forwardVariantsFor(
   }
   const out = new Set<number>();
   for (const [i, m] of (content.materials ?? DEFAULT_MATERIALS).entries()) {
-    const features = materialFeatures(m, fog, glassFallback), hook = hookOf?.[i] ?? 0;
+    const features = materialFeatures(m, fog, glassFallback), word2 = materialFeatures2(m), hook = hookOf?.[i] ?? 0;
     for (const k of kinds) {
       if (stretchMaterials && (k & FEATURE_STRETCH) && !(stretchMaterials[i] & (k & FEATURE_MIRROR ? 2 : 1))) continue;
       const word = features | (k & ~1);
@@ -226,11 +266,11 @@ export function forwardVariantsFor(
         // custom indices here, which needs the forward pipelines.
         if (fp === null) fail('forwardVariantsFor: content with hooked materials needs the forward pipelines');
         if ((word & (FEATURE_MORPH | FEATURE_SECONDARY_UV)) !== 0 || (m.shader !== undefined && (word & FEATURE_STRETCH) !== 0)) continue;
-        out.add(variantOf(customIndex(fp.features, hook, word, `material ${i} (${m.name})`), k & 1, alphaClass(m, glassFallback), m.doubleSided ? 1 : 0));
+        out.add(variantOf(customIndex(fp.features, hook, word, `material ${i} (${m.name})`, word2), k & 1, alphaClass(m, glassFallback), m.doubleSided ? 1 : 0));
         continue;
       }
-      const index = (word & ~FEATURE_LOW) === 0 ? word
-        : fp !== null ? featureIndex(fp.features, word, `material ${i} (${m.name})`)
+      const index = isOwnIndex(word, word2) ? word
+        : fp !== null ? featureIndex(fp.features, word, `material ${i} (${m.name})`, word2)
           : fail('forwardVariantsFor: content with morph targets, fog, additive materials, glass or stretch twins needs the forward pipelines');
       out.add(variantOf(index, k & 1, alphaClass(m, glassFallback), m.doubleSided ? 1 : 0));
     }

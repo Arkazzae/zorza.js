@@ -50,7 +50,7 @@ import {
 } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
 import {
-  BASE_VARIANTS, baseVariant, createFeatureTable, CUSTOM_BLOCKS, CUSTOM_VARIANT_FIRST, FEATURE_INDICES, receivesIrradianceGrid, variantHook, variantWord, type FeatureTable,
+  BASE_VARIANTS, baseVariant, createFeatureTable, CUSTOM_BLOCKS, CUSTOM_VARIANT_FIRST, FEATURE_INDICES, receivesIrradianceGrid, variantHook, variantWord, variantWord2, type FeatureTable,
 } from './forward-variants.ts';
 import { createHookRegistry, hookStreamLayout, isShaderDef, type HookRegistry } from './hook-core.ts';
 import { hookTools } from './hook-tools.ts';
@@ -59,7 +59,7 @@ import { hookTools } from './hook-tools.ts';
 // keeps importing them from here.
 export {
   BASE_VARIANTS, baseVariant, createFeatureTable, CUSTOM_VARIANT_FIRST, CUSTOM_VARIANTS, FEATURE_INDEX_FIRST, FEATURE_INDICES, featureIndex,
-  featureIndexOf, featureWord, PIPELINE_VARIANTS, pipelineVariant, VARIANT_SLOTS, variantColors, variantOf, variantSpecular, variantTextures,
+  featureIndexOf, featureWord, isOwnIndex, holdsWords, variantWord2, PIPELINE_VARIANTS, pipelineVariant, VARIANT_SLOTS, variantColors, variantOf, variantSpecular, variantTextures,
   variantWord, type FeatureTable,
 } from './forward-variants.ts';
 
@@ -77,7 +77,7 @@ export const TEX_DEFAULT = TEX_BASE | TEX_NORMAL | TEX_ORM;
  * needs the fog text of all that, stretch included, and an additive material that text with fs_additive appended. An
  * animated base-colour placement needs the base placement text of the one without additive (MODULE_BASE_UV).
  */
-export function moduleFeatures(word: number): number {
+export function moduleFeatures(word: number, _word2 = 0): number {
   const morph = (word & FEATURE_MORPH) !== 0, stretch = (word & FEATURE_STRETCH) !== 0;
   return ((word & UVX_ALL) !== 0 ? MODULE_PLACED : 0)
     | (morph || stretch || (word & (UNLIT | FEATURE_COLORS)) !== 0 ? MODULE_EXTENDED : 0)
@@ -204,6 +204,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   // A rung-2 definition's variant: the same word's text with the definition and its entry points appended (material-shaders.ts).
   const shader = hook !== null && isShaderDef(hook) ? hook : null;
   const word = variantWord(fp.features, variant), base = baseVariant(variant);
+  const word2 = variantWord2(fp.features, variant);
   const set = word & FEATURE_TEXTURES, colors = word & FEATURE_COLORS ? 1 : 0, specular = featureSpecular(word);
   const morph = (word & FEATURE_MORPH) !== 0, fog = (word & FEATURE_FOG) !== 0;
   const displayColor = (word & FEATURE_DISPLAY_COLOR) !== 0;
@@ -219,7 +220,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const textures = set & TEX_ALL, placed = (set & UVX_ALL) !== 0, unlit = (set & UNLIT) !== 0;
   const volumeGlass = glass && !glassFallback && (frame & FRAME_VOLUME_GLASS) !== 0;
   const volumeFade = (word & FEATURE_VOLUME_FADE) !== 0 && (frame & FRAME_VOLUME_FADE) !== 0;
-  const features = moduleFeatures(word), extended = (features & MODULE_EXTENDED) !== 0;
+  const features = moduleFeatures(word, word2), extended = (features & MODULE_EXTENDED) !== 0;
   // The frame set's constants go in after every other edit (forward-frame.ts), so set 0 compiles the text of before.
   const frameName = frameSetName(frame);
   const alpha = ((base % 6) / 2) | 0;
@@ -248,7 +249,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const vlayout = (base / 6) | 0;
   const doubleSided = base & 1;
   // Texture set ALL keeps the names the base variants always had; the name is made from the features, not the number.
-  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}${mirror ? '.mirror' : ''}${fog ? '.fog' : ''}${additive ? '.additive' : ''}${word & FEATURE_BASE_UV ? '.baseuv' : ''}${displayColor ? '.srgb' : ''}${glass ? `.glass${(word >> 13) & 3}${glassFallback ? '.fallback' : ''}` : ''}${secondaryUv ? '.uv1' : ''}${word & FEATURE_DISPERSION ? '.dispersion' : ''}${word & FEATURE_CLEARCOAT ? `.cc${(word & FEATURE_CLEARCOAT_ALL) >>> 17}` : ''}${hook !== null ? `.hook-${hook.name}` : ''}${volumeFade ? '.volume-fade' : ''}${frameName}`;
+  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}${mirror ? '.mirror' : ''}${fog ? '.fog' : ''}${additive ? '.additive' : ''}${word & FEATURE_BASE_UV ? '.baseuv' : ''}${displayColor ? '.srgb' : ''}${glass ? `.glass${(word >> 13) & 3}${glassFallback ? '.fallback' : ''}` : ''}${secondaryUv ? '.uv1' : ''}${word & FEATURE_DISPERSION ? '.dispersion' : ''}${word & FEATURE_CLEARCOAT ? `.cc${(word & FEATURE_CLEARCOAT_ALL) >>> 17}` : ''}${hook !== null ? `.hook-${hook.name}` : ''}${volumeFade ? '.volume-fade' : ''}${word2 !== 0 ? `.w${word2 >>> 0}` : ''}${frameName}`;
   // The placement, extended and specular constants exist only in their modules; naming one the module lacks is an
   // error. Each is given to the stage that reads it: VERTEX_COLOR to the vertex stage, the others to the fragment stage.
   const placements = placed ? { UVX_NORMAL: set & UVX_NORMAL ? 1 : 0, UVX_ORM: set & UVX_ORM ? 1 : 0, UVX_EMISSIVE: set & UVX_EMISSIVE ? 1 : 0 } : {};
@@ -268,7 +269,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   return renderPipeline(fp.cache, name, {
     // A vertex hook with parameters reads the material's hook block in the vertex stage, and a hook's textures are
     // bound after the engine's (materials.ts hookGroupOf).
-    layout: pipelineLayoutFor(fp, groupFeatures(word) | (hook !== null ? hookGroupOf(hook) : 0), morph, glass && !glassFallback, volumeGlass, volumeFade),
+    layout: pipelineLayoutFor(fp, groupFeatures(word, word2) | (hook !== null ? hookGroupOf(hook) : 0), morph, glass && !glassFallback, volumeGlass, volumeFade),
     vertex: {
       module,
       entryPoint: shader !== null ? (vlayout === LAYOUT_SKINNED ? 'vs_shader_skinned' : 'vs_shader_static')
