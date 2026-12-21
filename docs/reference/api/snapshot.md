@@ -33,7 +33,7 @@ Without `placements`, the instances of a placement are saved as plain instances.
 
 `restoreScene(engine: Engine, snapshot: SceneSnapshot | string, options: RestoreOptions): Promise<RestoredScene>` checks the snapshot, calls `resolve`, compares the hashes and creates a scene. Call it at load time.
 
-It throws `EngineError` with the path in the snapshot, such as `snapshot.nodes[3].parent`. It does so for malformed input, a newer version, a missing or changed asset and a name the content lacks. The new scene is destroyed then. A camera you passed in may already be written.
+It throws `EngineError` with the path in the snapshot, such as `snapshot.nodes[3].parent`. It does so for malformed input, a newer version, a missing or changed asset and a name the content lacks. The new scene is destroyed then, and `engine.post` is put back. A camera you passed in may already be written. Saved post settings are written to `engine.post` before the scene is created, so they stay for every scene of the engine.
 
 <!-- members: zorzajs/snapshot RestoreOptions -->
 | Option | Required | Meaning |

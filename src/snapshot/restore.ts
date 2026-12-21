@@ -1,6 +1,6 @@
 // restoreScene: a new scene from the assets the game resolves, brought to what the snapshot says through the public
 // scene methods. The snapshot is checked whole (check.ts) and the assets' hashes compared before anything is made; a
-// failure after that destroys the new scene. The engine's post settings are written last.
+// failure after that destroys the new scene and puts the engine's post settings back.
 
 import { addAuthoredModel, type AuthoredModel } from '../asset/authored-visibility.ts';
 import type { PackContent } from '../asset/pack-reader.ts';
@@ -100,17 +100,21 @@ export async function restoreScene(engine: Engine, input: SceneSnapshot | string
   const grouped = snapshot.nodes.some(n => n.parent !== undefined || (n.mesh === undefined && n.model === undefined))
     || tagged.some(t => t.tags !== undefined);
   const given = resolved.options ?? {};
-  const scene = await engine.createScene(resolved.content, {
-    ...given,
-    ...(grouped ? { groups: true } : {}),
-    ...(slots > (given.maxLights ?? 64) ? { maxLights: slots } : {}),
-  });
+  // Before createScene, which prepares the pipelines the settings ask for: a scene made first draws its first frames
+  // without what a later setting turns on (bloom).
+  const before = post === undefined ? undefined : { ...engine.post };
+  if (post !== undefined) Object.assign(engine.post, post);
+  let scene: Scene | undefined;
   try {
-    const restored = apply(engine, scene as Scene, snapshot, resolved, options);
-    if (post !== undefined) Object.assign(engine.post, post);
-    return restored;
+    scene = await engine.createScene(resolved.content, {
+      ...given,
+      ...(grouped ? { groups: true } : {}),
+      ...(slots > (given.maxLights ?? 64) ? { maxLights: slots } : {}),
+    }) as Scene;
+    return apply(engine, scene, snapshot, resolved, options);
   } catch (error) {
-    scene.destroy();
+    scene?.destroy();
+    if (before !== undefined) Object.assign(engine.post, before);
     throw error;
   }
 }
