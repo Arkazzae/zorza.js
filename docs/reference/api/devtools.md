@@ -383,3 +383,85 @@ The coverage checks the startup rule: everything compiles during a load, before 
 | WebGL 2 | Linked inside a frame of the attached engine |
 
 It does not see compute pipelines, nor the 2D renderer's own pipelines that do not pass through the engine's cache. `stats.lateCompiles` does not count those either.
+
+## Frame capture and replay
+
+A capture holds a bounded run of frames of a deterministic scene, the input recording that drove them and pictures of chosen frames. A replay draws the run again from a known reset and compares the pictures. A trace alone cannot do this.
+
+```ts
+import { createCapture, readCanvas } from 'zorzajs/devtools';
+import { createRecorder, recordingBytes } from 'zorzajs/input';
+
+const meta = { scene: 'hall', sceneHash: 'v7', backend: engine.backend, width: canvas.width, height: canvas.height };
+const capture = createCapture({ meta, warmupFrames: 30 });
+const recorder = createRecorder();
+input.record(recorder);
+// in the loop, after engine.frame
+capture.frame(now, camera.viewProj, revision, input.stateHash(), cut);
+if (frame === 90) capture.checkpoint(readCanvas(canvas));
+// at the end
+input.stopRecording();
+capture.input(recordingBytes(recorder), recorder.full);
+const json = capture.finish();
+```
+
+```ts
+import { replayCapture } from 'zorzajs/devtools';
+
+const result = await replayCapture(json, {
+  meta,
+  reset: recorded => { resetLevel(); input.replay(recorded!); engine.cut(); },
+  frame: recorded => { drawRecorded(recorded); return { revision, state: input.stateHash() }; },
+  image: () => readCanvas(canvas),
+});
+```
+
+`result.status` is `'match'`, `'different'` or `'refused'`. Only `'match'` is a pass.
+
+### `createCapture(options)`
+
+```ts
+createCapture(options: CaptureOptions): Capture
+```
+
+<!-- members: zorzajs/devtools CaptureOptions -->
+| `CaptureOptions` field | Default | Meaning |
+| --- | --- | --- |
+| `meta` | required | `scene`, `sceneHash`, `backend`, `width`, `height`, and optional `build`, `adapter`, `browser` |
+| `warmupFrames` | `30` | Frames that only build temporal history. A checkpoint among them throws |
+| `maxFrames` | `600` | Frames kept. More mark the capture truncated |
+| `maxCameraValues` | `16` | Numbers of one camera |
+| `maxCheckpoints` | `8` | Pictures kept |
+
+| `Capture` member | What it does |
+| --- | --- |
+| `frame(now, camera, revision, state, cut)` | Adds a frame. Allocates nothing |
+| `checkpoint(image, { keepPixels })` | Hashes a picture of the last frame. `keepPixels` also stores it for an image difference |
+| `input(bytes, full)` | Stores the input recording. `full` is the recorder's flag for input that did not fit |
+| `unreproducible(kind, name)` | Records `'video'`, `'callback'`, `'clock'`, `'random'`, `'network'`, `'device'` or `'other'` |
+| `guard(name, callback)` | Returns `callback`, which marks the capture unreproducible when it runs |
+| `finish()` | Returns the JSON file |
+| `length` | Frames held |
+
+### `replayCapture(capture, host, compare)`
+
+```ts
+replayCapture(capture: unknown, host: ReplayHost, compare?): Promise<ReplayResult>
+```
+
+It calls `host.reset` once, then `host.frame` for each recorded frame up to the last checkpoint. It reads `host.image` at each checkpoint. Without `compare`, pictures must be equal byte for byte. `compare(recorded, replayed, checkpoint)` returns whether they match, and gets `null` for a checkpoint without pixels.
+
+A replay is `'refused'`, with an empty `checkpoints`, when:
+
+- the file is bad or was changed after it was written;
+- the capture marks anything unreproducible, is truncated or has no checkpoint;
+- `scene`, `sceneHash`, `backend`, `width` or `height` differ;
+- a frame is drawn at another scene revision or state hash, which shows other input;
+- the host throws, or its picture has another size.
+
+A different `build`, `adapter` or `browser` is listed in `notes`. Pictures of another adapter can differ, so keep hardware captures on the hardware that made them.
+
+> [!NOTE]
+> The capture sees only what you hand it. Videos, `Math.random`, `Date.now`, network replies and callbacks of your own are not recorded, so mark them.
+
+`readReplay(json)` checks a capture file and returns a `ReplayFile`. It throws an `EngineError` that names the field. `readCanvas(canvas)` returns a canvas as RGBA bytes. Call it in the task that drew the frame. `REPLAY_FORMAT` is `"zorzajs.replay"` and `REPLAY_VERSION` is `1`.
