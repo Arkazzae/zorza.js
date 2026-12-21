@@ -11,6 +11,7 @@ import { fail } from '../core/assert.ts';
 import type {
   MaterialClearcoat, MaterialDesc, MaterialGlass, MaterialSpecular, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc,
 } from '../scene-contract/content-types.ts';
+import { placeMesh } from './placements.ts';
 import type { ModelSceneContent } from './load-model.ts';
 import type { LoadedModel } from './loaded-model.ts';
 import type { PackContent, PackContentOptions, TextureCompression } from './pack-reader.ts';
@@ -23,6 +24,10 @@ export interface SceneModel {
   readonly owner: string;
   /** Its meshes, materials (the pack model's order, −1 for one no mesh draws with) and textures as scene indices. */
   readonly meshes: readonly number[];
+  /** Per mesh of `meshes`: the copies of one the pack kept once (MeshDesc.placements), else undefined. */
+  readonly placements: readonly MeshDesc['placements'][];
+  /** Per mesh of `meshes`: whether it draws with stretch twins (MeshDesc.stretch). */
+  readonly stretched: readonly boolean[];
   readonly materials: readonly number[];
   readonly textures: readonly number[];
   /** The pack's skeleton of the model (−1 none) and its clips (pack clip indices). */
@@ -128,6 +133,8 @@ export async function mergeModels(
     const sm: SceneModel = {
       key, model: m, owner: key,
       meshes: entry.meshes.map((i) => i + meshBase),
+      placements: entry.meshes.map((i) => pc.meshes[i].placements),
+      stretched: entry.meshes.map((i) => pc.meshes[i].stretch === true),
       materials: entry.materials.map((i) => (i < 0 ? -1 : i + materialBase)),
       textures: pc.textures.map((_, i) => i + textureBase),
       skeleton: entry.skeleton, clips: entry.clips,
@@ -155,7 +162,14 @@ export async function mergeModels(
     if (sm.skinned || sm.clips.length > 0) {
       fail(`createScene: model '${key}' is ${sm.skinned ? 'skinned' : 'animated'}, and a static never moves; place it with scene.add('${key}')`);
     }
-    for (const mesh of sm.meshes) statics.push({ ...place, mesh });
+    const { position = [0, 0, 0], rotation = [0, 0, 0, 1], scale = 1 } = place;
+    sm.meshes.forEach((mesh, i) => {
+      if (sm.placements[i] === undefined) { statics.push({ ...place, mesh }); return; }
+      const desc = { name: meshes[mesh].name ?? key, placements: sm.placements[i] };
+      for (const copy of placeMesh(mesh, desc, position, rotation, scale, (message) => fail(`createScene: a static of model '${key}': ${message}`))) {
+        statics.push({ ...place, ...copy });
+      }
+    });
   }
   const { models: _models, ...rest } = content;
   void _models;

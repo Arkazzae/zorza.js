@@ -1,5 +1,6 @@
 // Layout and common fields of every pack. Only use parseBaseToc directly in the reader,
 // which awaits the optional authored scene checks before exposing any TOC or section.
+import { PLACEMENT_BYTES } from './placements.ts';
 import { mul } from '../core/math/mat4.ts';
 import {
   alignUp, MORPH_WORDS, PACK_MAX_SECTION_BYTES, PACK_SECTION_ALIGN, PACK_VERSION, PackError, UINT16_MAX_VERTICES, vertexStrideOf,
@@ -205,6 +206,11 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
     if (m.secondaryUv !== undefined) {
       const uv = sectionKind(m.secondaryUv, `${p}.secondaryUv`, 'vertices');
       if (uv.rawLength !== vertexCount * 8) fail(`${p}.secondaryUv`, `section holds ${uv.rawLength} bytes, expected ${vertexCount} × 8`);
+    }
+    if (m.placements !== undefined) {
+      if (layout !== 'static') fail(`${p}.placements`, 'only a static mesh has placements');
+      const held = sectionKind(m.placements, `${p}.placements`, 'vertices');
+      if (held.rawLength === 0 || held.rawLength % PLACEMENT_BYTES !== 0) fail(`${p}.placements`, `holds ${held.rawLength} bytes, not a whole number of ${PLACEMENT_BYTES}-byte records`);
     }
     if (m.attributes !== undefined) {
       const list = arr(m.attributes, `${p}.attributes`).map((v, j) => {

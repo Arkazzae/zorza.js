@@ -109,7 +109,10 @@ function checkAuthored(fields: TocFields, model: TocModel, i: number, meshes: un
     if (node.meshes !== undefined) {
       for (const [k, key] of arr(node.meshes, `${q}.meshes`).entries()) {
         const path = `${q}.meshes[${k}]`, index = int(key, path, 0, meshes.length - 1);
-        if (!unassigned.delete(index) || (meshes[index] as { model: number }).model !== i) fail(path, 'mesh is repeated or belongs to another model');
+        const mesh = meshes[index] as { model: number; placements?: unknown };
+        // A mesh kept once (PackInput.sharedGeometry) belongs to every node that places it.
+        const fresh = unassigned.delete(index) || (mesh.placements !== undefined && (node.meshes as unknown[]).indexOf(key) === k);
+        if (!fresh || mesh.model !== i) fail(path, 'mesh is repeated or belongs to another model');
       }
     }
   }

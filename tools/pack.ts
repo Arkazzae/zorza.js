@@ -67,6 +67,7 @@ export function packUsage(pack: string, inspect: string): string {
   ${inspect} <file.bin>
   --scene <index> selects a scene of the preceding input (zero-based)
   --authored keeps its node hierarchy, cameras, lights and visibility
+  --shared-geometry keeps a mesh that several copies show once, with a placement for each
   --extra <key> keeps a scalar scene or node tag with --authored (repeatable)
   --node selects a node of the input before it, by unique name or #<glTF node index>
   --attribute keeps the glTF vertex attribute _<name> of the input before it, as the mesh attribute <name>
@@ -88,6 +89,7 @@ interface InputFile {
   path: string;
   scene?: number;
   authored?: boolean;
+  sharedGeometry?: boolean;
   extras?: string[];
   nodes: (string | number)[];
   attributes: string[];
@@ -153,9 +155,10 @@ async function main(argv: string[], help: string): Promise<number> {
       if (v === undefined || !/^[1-9]\d*$/.test(v)) return usage(`--threads must be a whole number from 1, got ${v}`);
       threads = Number(v);
     }
-    else if (a === '--scene' || a === '--authored' || a === '--extra') {
+    else if (a === '--scene' || a === '--authored' || a === '--extra' || a === '--shared-geometry') {
       if (lastInput === null) return usage(`${a} comes before any input`);
       if (a === '--authored') lastInput.authored = true;
+      else if (a === '--shared-geometry') lastInput.sharedGeometry = true;
       else if (a === '--scene') {
         const v = argv[++i];
         if (v === undefined || !/^\d+$/.test(v) || !Number.isSafeInteger(Number(v))) return usage('--scene needs a non-negative integer');
@@ -250,6 +253,7 @@ async function main(argv: string[], help: string): Promise<number> {
           file: basename(f.path), bytes: new Uint8Array(readFileSync(f.path)), ...(f.nodes.length > 0 ? { nodes: f.nodes } : {}),
           ...(f.scene !== undefined ? { scene: f.scene } : {}),
           ...(f.authored ? { authored: true } : {}),
+          ...(f.sharedGeometry ? { sharedGeometry: true } : {}),
           ...(f.extras ? { extras: f.extras } : {}),
           ...(f.attributes.length > 0 ? { attributes: f.attributes } : {}),
           ...(f.impostor ? { impostor: f.impostor } : {}),

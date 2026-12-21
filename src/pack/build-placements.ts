@@ -19,6 +19,8 @@ import type { PointerChannel } from './pointer.ts';
 import { bakeUv } from './uv.ts';
 import { normalFrameTurns } from '../asset/texture-transform.ts';
 import { extractLines, LINE_MODES, type SourceLines } from './lines.ts';
+import { planShared } from './shared.ts';
+import type { MeshPlacement } from '../asset/placements.ts';
 import type { PackBuild } from './build-state.ts';
 import type { RiggedModel } from './build-rigs.ts';
 
@@ -46,6 +48,8 @@ export interface PlacedModel extends RiggedModel {
   readonly nodeGroups: Map<number, { key: number; parts: PartInput[]; baseName: string; instances: number }>;
   /** Where geometry without a skin goes: the static group (−1), or the one mesh of a rigidly animated model (0). */
   readonly unskinnedKey: number;
+  /** The meshes kept once (PackInput.sharedGeometry), by glTF mesh: their parts and copies. Empty without the option. */
+  readonly sharedGroups: Map<number, { parts: PartInput[]; baseName: string; placements: MeshPlacement[] }>;
   /** EXT_mesh_gpu_instancing nodes expanded, and the instances they were expanded to. */
   readonly instancedNodes: number;
   readonly instanceCount: number;
@@ -109,12 +113,18 @@ function materialLookup(
  * normals' work array, and the record the mesh builder keeps twice), so a scene its budget cannot pay is refused
  * now. Instanced nodes are weighed at their first instance.
  */
-function chargePlacements(model: RiggedModel): void {
+function chargePlacements(model: RiggedModel, shared: ReadonlyMap<number, unknown>): void {
   const { input, glb, json, nodes, nodeDefs, meshDefs } = model;
   let placedBytes = 0, placedSteps = 0, placedVertices = 0;
+  const weighed = new Set<number>();
   for (const i of nodes.order) {
     const n = nodeDefs[i];
     if (n.mesh === undefined || n.extensions?.[INSTANCING_EXTENSION] !== undefined) continue;
+    // A mesh kept once is extracted once, whatever places it.
+    if (shared.has(i)) {
+      if (weighed.has(n.mesh)) continue;
+      weighed.add(n.mesh);
+    }
     for (const p of Array.isArray(meshDefs[n.mesh]?.primitives) ? meshDefs[n.mesh].primitives : []) {
       const count = json.accessors?.[p?.attributes?.POSITION]?.count;
       if (!TRIANGLE_MODES.includes(p?.mode ?? 4) || !Number.isSafeInteger(count) || count < 1) continue;
@@ -161,7 +171,9 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
   let instanceCount = 0;
   let expandedVertices = 0;
   const customInstanceAttributes = new Set<string>();
-  chargePlacements(model);
+  const sharedPlan = planShared(model, warn);
+  const sharedGroups: PlacedModel['sharedGroups'] = new Map();
+  chargePlacements(model, sharedPlan);
   for (const i of nodes.order) {
     const n = nodeDefs[i];
     if (n.mesh === undefined) {
@@ -180,7 +192,17 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
     const baseName = typeof n.name === 'string' && n.name ? n.name : typeof mesh.name === 'string' && mesh.name ? mesh.name : `node${i}`;
     // An instanced node is its mesh placed once per instance and not once more at the node itself
     // (instancing.ts); an ordinary node is the same loop with its one placement.
-    const instances = readNodeInstances(glb, i, nodes.world[i] as Mat4);
+    // A mesh kept once (shared.ts): the node adds its placements, and the first such node extracts the parts, in the
+    // mesh's own space.
+    const copies = sharedPlan.get(i);
+    let shared = copies === undefined ? undefined : sharedGroups.get(n.mesh);
+    if (copies !== undefined) {
+      const first = shared === undefined;
+      if (shared === undefined) sharedGroups.set(n.mesh, shared = { parts: [], baseName: typeof mesh.name === 'string' && mesh.name ? mesh.name : baseName, placements: [] });
+      for (const copy of copies) shared.placements.push(copy);
+      if (!first) continue;
+    }
+    const instances = shared ? null : readNodeInstances(glb, i, nodes.world[i] as Mat4);
     const placements = instances ? instances.count : 1;
     if (instances) {
       if (rigid && (rigid.animated[i] || rigid.selected[i])) {
@@ -198,7 +220,7 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
     // then follows one joint: that of the node's nearest animated ancestor (or the node itself), else the root.
     const joint = rigid ? rigid.follows[i] : -1;
     for (let k = 0; k < placements; k++) {
-      const world = instances ? instances.world(k) : skinned ? null : nodes.world[i];
+      const world = instances ? instances.world(k) : skinned || shared ? null : nodes.world[i];
       let extracted = 0, lined = 0;
       // Each placement of each primitive is a part of its own (records and names), extracted anew.
       const used = { bytes: glb.budget.bytes, steps: glb.budget.steps }, placed: PartInput[] = [];
@@ -290,7 +312,9 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
         if (instances) part.source = { node: i, instance: k };
         if (mappings) part.variantMappings = bindVariants(glb, mappings, world, materialOf);
         placed.push(part);
-        if (model.authored || morphTargets.has(i)) {
+        if (shared) {
+          shared.parts.push(part);
+        } else if (model.authored || morphTargets.has(i)) {
           const g = nodeGroups.get(i) ?? { key, parts: [] as PartInput[], baseName, instances: instances?.count ?? 0 };
           g.parts.push(part);
           nodeGroups.set(i, g);
@@ -320,6 +344,7 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
   }
   return Object.assign(model, {
     imageIndex, modelLines, materialMap, volumes, firstMaterial, imagesBefore, pointers, groups, nodeGroups, unskinnedKey,
+    sharedGroups,
     instancedNodes, instanceCount, materialVariants,
   });
 }
