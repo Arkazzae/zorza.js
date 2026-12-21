@@ -116,6 +116,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [0.8.0 implementation and checks](development/status-0.8.0.md) | Source, installed package, GPU checks and visual comparisons with 0.7.2 |
 | [0.8.1 development checks](development/status-0.8.1.md) | PixiJS comparisons, frame allocations, sparse edits and camera counters |
 | [0.8.2 development checks](development/status-0.8.2.md) | First-frame checks, app and engine output, import costs and compatibility |
+| [0.9.0 cluster streaming](development/cluster-streaming-0.9.0.md) | Group-paged clusters: what was checked, bench numbers and limits |
 | [0.8.0 3D checks](development/cluster-gi-0.8.0.md) | Cluster LOD, streaming, diffuse GI, lighting and interior rendering measurements on both backends |
 | [0.8.0 plan](development/plan-0.8.0.md) | Follow-ups and quality gates planned for 0.8.0 |
 | [0.9.0 progress](development/status-0.9.0.md) | State of every item of the three 0.9.0 plans |

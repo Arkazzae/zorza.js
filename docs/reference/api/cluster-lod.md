@@ -55,6 +55,62 @@ The byte budget includes the root, active cut and pending level buffers (`reside
 
 The budget excludes application caches, the manifest, renderer allocations and GPU memory. `uploadBytes` counts vertex and index payload exposed by the latest request. The scene edit report measures GPU uploads.
 
+## Page by group
+
+`ClusterStream` above switches whole levels. `ClusterGroupStream` pages each group on its own, so detail arrives where the camera looks and leaves where it no longer does. No scene edit is involved.
+
+```ts
+import { buildClusterMesh, ClusterGroupStream, packClusterGroups } from 'zorzajs/cluster-lod';
+
+// Offline: write the manifest as JSON and each page as a file.
+const { manifest, pages } = packClusterGroups(buildClusterMesh({ name: 'cliff', positions, normals, uvs, indices }));
+
+// In the game.
+const stream = await ClusterGroupStream.open(manifest, async (page, signal) => {
+  const response = await fetch('/cliff/' + page, { signal });
+  if (!response.ok) throw new Error('Missing cliff page ' + page);
+  return new Uint8Array(await response.arrayBuffer());
+}, { budgetBytes: 64 * 1024 * 1024 });
+const scene = await engine.createScene({ meshes: [stream.mesh], materials, statics: [{ mesh: 0 }] });
+
+engine.frame(scene, camera, now);
+stream.update(); // once a frame, after drawing
+```
+
+A group is split only when the pages of all its replacements are resident and every group above it may be split. Until then the coarser parent draws, so late, missing and damaged pages never leave a hole. `open` reads the hierarchy and the root pages and rejects if one of them fails. A later failure is counted in `failedReads` and retried after a growing delay.
+
+<!-- members: zorzajs/cluster-lod ClusterGroupStreamOptions -->
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `budgetBytes` | required | Hierarchy, slot pool and pages being read. `open` names the smallest that works |
+| `maxInFlight` | 4 | Pages being read or waiting for upload, 1 to 64 |
+| `uploadBytesPerFrame` | 512 KiB | Most vertex and index bytes one `update()` makes resident; at least one slot. The first frame of a scene writes every resident slot, past this cap |
+| `signal` | none | Aborts `open` |
+
+The pool holds as many equal slots as the budget allows, up to one per page. The renderer's buffers hold one copy of it, which the budget does not count twice. Reads start with the largest projected error in pixels.
+
+A read nothing has wanted for 30 updates is aborted. When the pool is full, the page unused longest leaves first, and only after 30 updates without use. A page still in use gives way only to a request with more than twice its projected error, so a budget that is too small settles on a steady picture.
+
+<!-- members: zorzajs/cluster-lod ClusterGroupStream -->
+
+| Member | Meaning |
+| --- | --- |
+| `mesh` | Give it to `createScene` |
+| `update()` | Call once a frame. It allocates nothing while there is nothing to read |
+| `residentBytes`, `poolBytes`, `inFlightBytes` | Occupied, allocated and reserved bytes |
+| `uploadBytes`, `peakUploadBytes` | Vertex and index bytes made resident by the latest update, and the most by one |
+| `peakUpdateMs` | Longest update that made pages resident |
+| `fallbackFrames` | Updates before which a view wanted a group it could not draw |
+| `evictedPages` | Pages that gave their slot to another |
+| `failedReads`, `lastError` | Failed or damaged reads |
+| `pageCount`, `slotCount`, `residentPages`, `settled` | Progress |
+| `destroy()` | Aborts reads. What is resident stays drawable |
+
+`packClusterGroups(mesh, pageBytes)` takes pages of 8 KiB to 1 MiB, 128 KiB by default. Each page carries its own vertices, so borders repeat between pages. At `pixelError: 0` with every page resident, the drawn triangles are the source triangles, in a different order.
+
+The groups that could not be reduced are always resident. **Shadows and picking use only those, the coarsest cut**, so a shadow can differ from the silhouette seen up close. [Scene GI](gi.md#from-scene-content) refuses a paged mesh. Give a paged mesh to `createScene`; a scene edit that adds or replaces one is refused. See the [rendering checks](../../../examples/cluster-stream-check/main.ts).
+
 ## Cull behind walls
 
 Pass `clusterVisibility: new ClusterVisibility(occluders, 128, mask)` to `createScene`. Each occluder has twelve numbers in `corners`, four world-space XYZ points in perimeter order. Use convex planar quads fully inside real opaque two-sided surfaces. Surround a doorway with separate quads and set the door's `enabled` to false before opening it. Holes, glass and moving surfaces require matching updates from the application.
