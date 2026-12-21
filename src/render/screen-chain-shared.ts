@@ -36,10 +36,11 @@ export interface HistoryKey {
 
 /**
  * Whether the history a view kept holds for this frame: it drew the frame before with the same camera and no cut since.
- * Records this frame in `key`.
+ * `continuous` says the view's record (view-record.ts) counts this frame as following its last one across a gap in the
+ * frames: a single camera's shot goes on over the frames a view list draws between. Records this frame in `key`.
  */
-export function historyHolds(key: HistoryKey, frame: number, camera: object, cuts: number): boolean {
-  const holds = key.camera === camera && key.cuts === cuts && key.frame === frame - 1;
+export function historyHolds(key: HistoryKey, frame: number, camera: object, cuts: number, continuous = false): boolean {
+  const holds = key.camera === camera && key.cuts === cuts && (key.frame === frame - 1 || continuous);
   key.frame = frame; key.camera = camera; key.cuts = cuts;
   return holds;
 }

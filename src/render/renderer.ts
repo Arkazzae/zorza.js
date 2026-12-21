@@ -274,7 +274,7 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
     direct: initDirectPass(gpu.format, sampleCount, timer.writes[PASS_MAIN]),
     timer, span: null, record: null, stats, history: createStatsHistory(),
     canvasTextures: [null, null, null], canvasViews: [null, null, null], canvasSlot: 0, taaLoading: null,
-    chainFrame: { x: 0, y: 0, frame: 0, camera: null as unknown as object, cuts: 0, fresh: false, intoTexture: false },
+    chainFrame: { x: 0, y: 0, frame: 0, camera: null as unknown as object, cuts: 0, continuous: false, fresh: false, intoTexture: false },
     submitList: [null as unknown as GPUCommandBuffer],
   };
   shadowsReady?.then((sp) => { r.shadowPipelines = sp; }, () => {});
@@ -1304,15 +1304,6 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   if (view !== undefined && view.texture !== null && !r.post.taaOn) {
     setRenderSize(targets, w, h); r.post.scale = 1; r.post.needsDepth = screenDepth; r.post.flags = 0;
   }
-  let chainRun: ChainRun | null = null;
-  if (chain !== null) {
-    const at = r.chainFrame;
-    at.x = view?.x ?? 0; at.y = view?.y ?? 0; at.frame = t.frame; at.camera = camera; at.cuts = r.post.cuts;
-    at.fresh = view?.fresh === true; at.intoTexture = view !== undefined && view.texture !== null;
-    // The canvas's targets go with the scene, a view's with its list.
-    chainRun = chain.begin(targets, view === undefined ? scene.mem : r.mem, at);
-  }
-  r.post.passes = chainRun;
   // Particles (ARCHITECTURE §18) with the final camera: whether a soft one in view reads part A's depth decides the split.
   const fx = scene.effects;
   if (fx !== null) fx.prepare(camera, t);
@@ -1329,6 +1320,16 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   record?.write(scene, camera, t.frame, rw, rh, view === undefined ? 0 : view.x, view === undefined ? 0 : view.y, w, h,
     resolve && taa !== null, view !== undefined);
   const planes = record === null ? camera.planes : record.planes;
+  let chainRun: ChainRun | null = null;
+  if (chain !== null) {
+    const at = r.chainFrame;
+    at.x = view?.x ?? 0; at.y = view?.y ?? 0; at.frame = t.frame; at.camera = camera; at.cuts = r.post.cuts;
+    at.continuous = record?.visibilityValid === true;
+    at.fresh = view?.fresh === true; at.intoTexture = view !== undefined && view.texture !== null;
+    // The canvas's targets go with the scene, a view's with its list.
+    chainRun = chain.begin(targets, view === undefined ? scene.mem : r.mem, at);
+  }
+  r.post.passes = chainRun;
   taa?.begin(record!, scene, camera, rw, rh, f, stats.taa, resolve);
   f.set(camera.view, F_VIEW);
   f[F_CAMERA] = camera.position[0]; f[F_CAMERA + 1] = camera.position[1]; f[F_CAMERA + 2] = camera.position[2]; f[F_CAMERA + 3] = camera.near;

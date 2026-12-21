@@ -215,7 +215,7 @@ scene.screen!.pass('bright').params.threshold = 1.5;
 
 In every stage `sceneColorAt` reads the color as the pass finds it, and a hook with `depth: true` or a `'depth'` input gets the [depth functions](#depth-in-a-screen-hook). A pass with an `output` stores the returned color with alpha 1; an `r8unorm` target keeps the red channel.
 
-**History.** An input `'history'` reads the pass's own output of the last frame. Its alpha is 0 while there is none: on the first frame, after `engine.cut()`, after a resize, and when the view changes camera or misses a frame.
+**History.** An input `'history'` reads the pass's own output of the last frame. Its alpha is 0 while there is none: on the first frame, after a cut, after a resize, and when the view changes camera or misses a frame. `engine.cut()` cuts the single camera and `list.cut(i)` a camera view. With TAA, frames of a view list drawn between a single camera's own are not missed frames.
 
 **Targets.** Passes whose outputs are not needed at the same time share targets. Each view has its own, counted in `stats.targetBytes`, and `scene.destroy()` releases them.
 

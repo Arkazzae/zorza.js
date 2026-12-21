@@ -520,7 +520,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     // Screen pass chains: camera cuts so far, and what a chain's view is told each frame, reused.
     let cuts = 0;
     const chainFrame: GlChainFrame = {
-      x: 0, y: 0, frame: 0, camera: null as unknown as object, cuts: 0, fresh: false, intoTexture: false,
+      x: 0, y: 0, frame: 0, camera: null as unknown as object, cuts: 0, continuous: false, fresh: false, intoTexture: false,
       renderWidth: 0, renderHeight: 0, width: 0, height: 0,
     };
 
@@ -1041,7 +1041,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       let chainRun: GlChainRun | null = null, chainDepth: WebGLTexture | null = null;
       if (chain !== null) {
         const at = chainFrame;
-        at.x = view?.x ?? 0; at.y = view?.y ?? 0; at.frame = t.frame; at.camera = camera; at.cuts = cuts;
+        at.x = view?.x ?? 0; at.y = view?.y ?? 0; at.frame = t.frame; at.camera = camera;
+        // Engine.cut ends the single camera's shot only: a view is cut by its list (ViewList.cut).
+        at.cuts = view === null ? cuts : 0;
+        at.continuous = viewRecord?.visibilityValid === true;
         at.fresh = view?.fresh === true; at.intoTexture = intoTexture;
         at.renderWidth = rw; at.renderHeight = rh; at.width = w; at.height = h;
         // The canvas's targets go with the scene, a view's with its list.

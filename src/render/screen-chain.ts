@@ -98,6 +98,8 @@ export interface ChainFrame {
   frame: number;
   camera: object;
   cuts: number;
+  /** The view's record finds this frame continuous with its last (historyHolds). */
+  continuous: boolean;
   /** The view was cut or made this frame. */
   fresh: boolean;
   intoTexture: boolean;
@@ -300,7 +302,7 @@ class Chain implements ScreenChain {
       v.scene = t.sceneView; v.depth = depth;
       this.bind(v, t);
     }
-    v.holds = historyHolds(v.key, at.frame, at.camera, at.cuts) && !made && !at.fresh;
+    v.holds = historyHolds(v.key, at.frame, at.camera, at.cuts, at.continuous) && !made && !at.fresh;
     v.parity ^= 1;
     this.uniforms(v, t, at);
     return v;

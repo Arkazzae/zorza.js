@@ -315,3 +315,81 @@ for (const float of [true, false]) {
     assert.deepEqual([...fake.live].map((o) => o.kind), []);
   });
 }
+
+// ---------------------------------------------------------------------------
+// The history against the per-view record (view-record.ts): cuts and frame gaps
+
+/** A trail alone, so the one history flag of the chain is its source's (rect 2 of its uniform, the third float). */
+const TRAILING: ScreenPassDesc[] = [{ name: 'trail', hook: TRAIL, output: {}, history: true, inputs: { last: 'history' }, stage: 'after-temporal' }];
+const HOLDS = 2 * 4 + 2;
+
+for (const taa of [true, false]) {
+  test(`WebGPU: a single camera's trail ${taa ? 'keeps with TAA' : 'starts afresh without TAA, which keeps no record,'} across the frames of a view list`, async () => {
+    const fake = installFakeWebGpu();
+    try {
+      const engine = await createEngine(fake.canvas, { tier: 'high' });
+      const camera = engine.createCamera(), other = engine.createCamera();
+      lookAt(camera, 0, 3, 5, 0, 0, 0);
+      lookAt(other, 3, 2, 3, 0, 0, 0);
+      engine.post.taa = taa;
+      const scene = await engine.createScene(content(), { screen: TRAILING });
+      // The main view's uniform is the first the trail writes; the list's view has one of its own.
+      let main: unknown = null, holds = -1;
+      const queue = (fake.device() as unknown as { queue: { writeBuffer(b: { label?: string }, o: number, d: ArrayBuffer): void } }).queue;
+      const write = queue.writeBuffer.bind(queue);
+      queue.writeBuffer = (b, o, d, ...rest: []) => {
+        if (b.label === 'screen.trail.view' && (main ??= b) === b) holds = new Float32Array(d)[HOLDS];
+        write(b, o, d, ...rest);
+      };
+      engine.frame(scene, camera, 16);
+      assert.equal(holds, 0, 'the first frame has no history');
+      engine.frame(scene, camera, 32);
+      assert.equal(holds, 1);
+      const list = await engine.prepareViews(scene, [{ camera: other }]);
+      engine.frameViews(scene, list, 48);
+      engine.frame(scene, camera, 64);
+      assert.equal(holds, taa ? 1 : 0);
+      engine.frame(scene, camera, 80);
+      assert.equal(holds, 1);
+      engine.cut();
+      engine.frame(scene, camera, 96);
+      assert.equal(holds, 0, 'a cut');
+      list.release();
+      engine.destroy();
+      assert.deepEqual(fake.misuse, []);
+    } finally { fake.restore(); }
+  });
+}
+
+test('WebGL 2: Engine.cut ends the single camera\'s trail and not a view\'s, which its list cuts', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low' });
+  try {
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 3, 5, 0, 0, 0);
+    const scene = await engine.createScene(content(), { screen: TRAILING });
+    let now = 0;
+    const holds = (draw: () => void): number => {
+      const mark = fake.calls.length;
+      draw();
+      const rects = fake.calls.slice(mark).find((c) => c[0] === 'uniform4fv' && (c[2] as Float32Array).length === HOLDS + 2);
+      return (rects![2] as Float32Array)[HOLDS];
+    };
+    const single = () => engine.frame(scene, camera, now += 16);
+    single();
+    assert.equal(holds(single), 1);
+    engine.cut();
+    assert.equal(holds(single), 0);
+    const list = await engine.prepareViews(scene, [{ camera }]);
+    const listed = () => engine.frameViews(scene, list, now += 16);
+    listed();
+    assert.equal(holds(listed), 1);
+    engine.cut();
+    assert.equal(holds(listed), 1, 'Engine.cut leaves the view, as its record says');
+    assert.equal(list.record(0).colorValid || list.record(0).visibilityValid, true);
+    list.cut(0);
+    assert.equal(holds(listed), 0);
+    list.release();
+  } finally { engine.destroy(); }
+  assert.deepEqual(fake.misuse, []);
+});

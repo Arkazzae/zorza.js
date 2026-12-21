@@ -130,6 +130,8 @@ export interface GlChainFrame {
   frame: number;
   camera: object;
   cuts: number;
+  /** The view's record finds this frame continuous with its last (historyHolds). */
+  continuous: boolean;
   fresh: boolean;
   intoTexture: boolean;
   /** The rendered rectangle and the view's output size. */
@@ -377,7 +379,7 @@ class Chain implements GlScreenChain {
       v.allocate(targets);
       made = true;
     }
-    v.holds = historyHolds(v.key, at.frame, at.camera, at.cuts) && !made && !at.fresh;
+    v.holds = historyHolds(v.key, at.frame, at.camera, at.cuts, at.continuous) && !made && !at.fresh;
     v.parity ^= 1;
     v.renderWidth = at.renderWidth; v.renderHeight = at.renderHeight;
     this.rectangles(v, at);
