@@ -535,13 +535,22 @@ export interface MaterialSet<P = unknown, G = unknown> {
   /** Per material: its name, for messages. */
   readonly names: readonly string[];
   /**
-   * The scene's copy of `params` (MaterialTables.data). Material.setTextureTransform writes the blocks of animated slots
-   * here and widens the dirty range; the frame's upload point (uploadMaterialParams) writes that range as one.
+   * The scene's copy of `params` (MaterialTables.data). Material's setters and setTextureTransform write its blocks
+   * and mark them (markParams); the frame's upload point (uploadMaterialParams) writes the marked blocks.
    */
   readonly data: Float32Array;
-  /** Floats [dirtyFirst, dirtyEnd) of `data` changed since the last upload; empty when dirtyEnd ≤ dirtyFirst. */
+  /** The envelope of the marked blocks, floats [dirtyFirst, dirtyEnd) of `data`; empty when dirtyEnd ≤ dirtyFirst. */
   dirtyFirst: number;
   dirtyEnd: number;
+  /** One byte per block of `data` (MATERIAL_FLOATS), 1 when it changed since the last upload. Made by the first mark. */
+  dirtyMarks?: Uint8Array;
+  /**
+   * Goes up with every change that can alter a picture: a parameter write that changed a float, or blocks a scene edit
+   * wrote. Whoever accumulates across frames compares it with the value it last saw.
+   */
+  version: number;
+  /** A change moved what masked casters cover, so the frame draws the cached shadow views again and clears this. */
+  shadowsStale?: boolean;
   /** Per material: ANIM_* bits of its animated slots (MaterialDesc.animatedUv). */
   readonly animatedOf: Uint8Array;
   readonly secondaryOf?: Uint8Array;
@@ -1244,9 +1253,47 @@ export function writeHookParam(set: MaterialSet, material: number, name: string)
   if (changed) markParams(set, block);
 }
 
-/** Widens the dirty range of `set.data` to the block starting at float `block`. */
-function markParams(set: MaterialSet, block: number): void {
+/** The marks of `set`, as many as its data has blocks. Allocates on the first mark and after the set grew. */
+function dirtyMarks(set: MaterialSet): Uint8Array {
+  const blocks = set.data.length / MATERIAL_FLOATS;
+  if (set.dirtyMarks !== undefined && set.dirtyMarks.length === blocks) return set.dirtyMarks;
+  const marks = new Uint8Array(blocks);
+  if (set.dirtyMarks !== undefined) marks.set(set.dirtyMarks.subarray(0, blocks));
+  return set.dirtyMarks = marks;
+}
+
+/** Marks every block of `set` for upload, as a set whose parameter buffer is new needs. */
+export function markAllParams(set: MaterialSet): void {
+  dirtyMarks(set).fill(1);
+  set.dirtyFirst = 0;
+  set.dirtyEnd = set.data.length;
+  set.version++;
+}
+
+/** The run of marked blocks nextDirtyRun found, as floats [first, end) of MaterialSet.data. */
+export const dirtyRun = { first: 0, end: 0 };
+
+/**
+ * The next run of neighbouring marked blocks at or past float `from`: puts it in dirtyRun, unmarks it and returns
+ * true. False once none is left, which empties the envelope. Allocation-free.
+ */
+export function nextDirtyRun(set: MaterialSet, from: number): boolean {
+  if (set.dirtyEnd <= set.dirtyFirst) return false;
+  const marks = set.dirtyMarks!, end = set.dirtyEnd / MATERIAL_FLOATS;
+  let i = from / MATERIAL_FLOATS;
+  while (i < end && marks[i] === 0) i++;
+  if (i >= end) { set.dirtyFirst = 0; set.dirtyEnd = 0; return false; }
+  dirtyRun.first = i * MATERIAL_FLOATS;
+  while (i < end && marks[i] !== 0) marks[i++] = 0;
+  dirtyRun.end = i * MATERIAL_FLOATS;
+  return true;
+}
+
+/** Marks the block starting at float `block` of `set.data` as changed. */
+export function markParams(set: MaterialSet, block: number): void {
   const end = block + MATERIAL_FLOATS;
+  dirtyMarks(set)[block / MATERIAL_FLOATS] = 1;
+  set.version++;
   if (set.dirtyEnd <= set.dirtyFirst) { set.dirtyFirst = block; set.dirtyEnd = end; return; }
   if (block < set.dirtyFirst) set.dirtyFirst = block;
   if (end > set.dirtyEnd) set.dirtyEnd = end;
@@ -1335,7 +1382,6 @@ export function materialGroupKeys(
 export function writeMaterialSlots<P, G>(set: MaterialSet<P, G>, tables: MaterialTables, n: number, indices: readonly number[]): void {
   const regions = n === 0 ? 1 : tables.data.length / (MATERIAL_FLOATS * n), N = set.count, setRegions = set.data.length / (MATERIAL_FLOATS * N);
   if (!(regions <= setRegions)) fail(`material set: ${regions} parameter regions do not fit the set's ${setRegions}`);
-  let lo = Infinity, hi = -Infinity;
   const names = set.names as string[];
   for (const i of indices) {
     if (!(i >= 0 && i < N && i < n)) fail(`material set: slot ${i} is outside the set (${N}) or the tables (${n})`);
@@ -1344,8 +1390,7 @@ export function writeMaterialSlots<P, G>(set: MaterialSet<P, G>, tables: Materia
       // A region past the tables' (no material of theirs uses it) is zero, as a build leaves it for a material that does not.
       if (k < regions) set.data.set(tables.data.subarray(from, from + MATERIAL_FLOATS), to);
       else set.data.fill(0, to, to + MATERIAL_FLOATS);
-      lo = Math.min(lo, to);
-      hi = Math.max(hi, to + MATERIAL_FLOATS);
+      markParams(set, to);
     }
     set.featuresOf[i] = tables.featuresOf[i];
     set.features2Of[i] = tables.features2Of[i];
@@ -1361,10 +1406,6 @@ export function writeMaterialSlots<P, G>(set: MaterialSet<P, G>, tables: Materia
     if (set.hookOf) set.hookOf[i] = tables.hookOf[i];
     if (set.noCastOf) set.noCastOf[i] = tables.noCastOf[i];
     if (set.secondaryOf && tables.secondaryOf) set.secondaryOf[i] = tables.secondaryOf[i];
-  }
-  if (lo < hi) {
-    set.dirtyFirst = set.dirtyEnd > set.dirtyFirst ? Math.min(set.dirtyFirst, lo) : lo;
-    set.dirtyEnd = Math.max(set.dirtyEnd, hi);
   }
 }
 

@@ -492,7 +492,7 @@ async function fillGlScene(
   const materials: MaterialSet<GlTable, GlMaterialGroup> = {
     params, count: n, bindGroups: groups, shadowBindGroups: groups, keys, featuresOf: tables.featuresOf, features2Of: tables.features2Of, bindGroupOf, alphaOf: tables.alphaOf,
     doubleSidedOf: tables.doubleSidedOf, uvFold: tables.uvFold, uv: tables.uv, uvBakeOf: tables.uvBakeOf, names: tables.names,
-    data: tables.data, dirtyFirst: 0, dirtyEnd: 0, animatedOf: tables.animatedOf, unseen: tables.unseen, unseenIdentity: tables.unseenIdentity,
+    data: tables.data, dirtyFirst: 0, dirtyEnd: 0, version: 0, animatedOf: tables.animatedOf, unseen: tables.unseen, unseenIdentity: tables.unseenIdentity,
     // The hooks' fields, as materials-webgpu.ts createMaterialSet carries them: the dynamic set picks a hooked material's
     // custom variant through hookOf.
     hookOf: tables.hookOf, noCastOf: tables.noCastOf,

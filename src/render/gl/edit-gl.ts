@@ -39,7 +39,7 @@ import { checkViewTargetEdit } from '../view-edits.ts';
 import { hookMeshProblem } from '../hook-streams.ts';
 import type { FogSpace } from '../fog.ts';
 import {
-  buildResolvedMaterialTables, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_IMPOSTOR, materialFeatures, materialFeatures2, withCapacity, writeMaterialSlots,
+  buildResolvedMaterialTables, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_IMPOSTOR, markAllParams, materialFeatures, materialFeatures2, withCapacity, writeMaterialSlots,
   type MaterialSet, type MaterialTables,
 } from '../materials.ts';
 import { MATERIAL_FLOATS } from '../material-layout.ts';
@@ -709,8 +709,7 @@ function publishGlMaterials(scene: GlRenderScene, edits: GlEdits, m: GlPreparedM
       bindGroupOf, count: m.count,
     });
     growGlTable(edits.host.record, scene.mem, set.params, t.data.length / 4, edits.host.maxTableRows);
-    set.dirtyFirst = 0;
-    set.dirtyEnd = set.data.length;
+    markAllParams(set);
   }
   const keys = set.keys!;
   for (const g of m.groups) {

@@ -52,7 +52,7 @@ function setOf(descs: MaterialDesc[], textures = 6): MaterialSet<GPUBuffer, GPUB
   const n = descs.length;
   return {
     ...t, count: n, params: { label: 'material params' } as unknown as GPUBuffer, bindGroups: [{} as GPUBindGroup],
-    shadowBindGroups: [{} as GPUBindGroup], bindGroupOf: new Uint16Array(n), dirtyFirst: 0, dirtyEnd: 0,
+    shadowBindGroups: [{} as GPUBindGroup], bindGroupOf: new Uint16Array(n), dirtyFirst: 0, dirtyEnd: 0, version: 0,
   } as MaterialSet<GPUBuffer, GPUBindGroup>;
 }
 
@@ -193,7 +193,7 @@ test('a constant track writes the floats the build wrote and marks nothing; an i
   assert.deepEqual(block(a, 0, 0, 0, MATERIAL_FLOATS), block(u, 0, 0, 0, MATERIAL_FLOATS), 'the parameters');
 });
 
-test('the dirty range: one range over the blocks that changed; uploadMaterialParams writes it once and empties it', () => {
+test('the dirty blocks: uploadMaterialParams writes each changed block once and empties the range', () => {
   const descs = [mat('a'), TILED_NORMAL, mat('b'), mat('c', { colorTexture: 0, animatedUv: ['color'] }), mat('d')];
   const s = setOf(descs), n = descs.length;
   const writes: [string, number, number, number][] = [];
@@ -205,13 +205,14 @@ test('the dirty range: one range over the blocks that changed; uploadMaterialPar
   assert.deepEqual([s.dirtyFirst, s.dirtyEnd], [(REGION_BASE_PLACEMENT * n + 3) * MATERIAL_FLOATS, (REGION_BASE_PLACEMENT * n + 4) * MATERIAL_FLOATS]);
   setTextureTransform(s, 1, 'normal', 0.5, 0, 0.2, 2, 2);
   assert.deepEqual([s.dirtyFirst, s.dirtyEnd], [(REGION_PLACEMENT_A * n + 1) * MATERIAL_FLOATS, (REGION_BASE_PLACEMENT * n + 4) * MATERIAL_FLOATS]);
-  assert.equal(uploadMaterialParams(device, s), (REGION_BASE_PLACEMENT * n + 4 - (REGION_PLACEMENT_A * n + 1)) * MATERIAL_FLOATS * 4);
-  assert.deepEqual(writes, [['material params', (REGION_PLACEMENT_A * n + 1) * MATERIAL_FLOATS * 4, (REGION_PLACEMENT_A * n + 1) * MATERIAL_FLOATS * 4,
-    (REGION_BASE_PLACEMENT * n + 4 - (REGION_PLACEMENT_A * n + 1)) * MATERIAL_FLOATS * 4]]);
+  // Three blocks far apart (the normal map's placement and frame, the base placement): what lies between stays.
+  const bytes = MATERIAL_FLOATS * 4, at = [REGION_PLACEMENT_A * n + 1, REGION_PLACEMENT_B * n + 1, REGION_BASE_PLACEMENT * n + 3];
+  assert.equal(uploadMaterialParams(device, s), 3 * bytes);
+  assert.deepEqual(writes, at.map((b) => ['material params', b * bytes, b * bytes, bytes]));
   assert.equal(uploadMaterialParams(device, s), 0);
   setTextureTransform(s, 1, 'normal', 0.5, 0, 0.2, 2, 2);
   assert.equal(uploadMaterialParams(device, s), 0, 'an unchanged value uploads nothing');
-  assert.equal(writes.length, 1);
+  assert.equal(writes.length, 3);
   // A rotation of the normal map alone changes its frame block (region 2) too; a scroll changes only region 1.
   setTextureTransform(s, 1, 'normal', 0.75, 0, 0.2, 2, 2);
   assert.deepEqual([s.dirtyFirst, s.dirtyEnd], [(REGION_PLACEMENT_A * n + 1) * MATERIAL_FLOATS, (REGION_PLACEMENT_A * n + 2) * MATERIAL_FLOATS]);
@@ -308,7 +309,7 @@ function quadMesh(name: string, material: number): MeshDesc {
   };
 }
 
-test('a scene: statics and spawned instances of an animated material move together, through one write of the parameter blocks per frame', async () => {
+test('a scene: statics and spawned instances of an animated material move together, through writes of the changed blocks alone', async () => {
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
@@ -357,14 +358,14 @@ test('a scene: statics and spawned instances of an animated material move togeth
     assert.deepEqual(statics.filter((w) => w[0] === 6 && w[1] === 3).length, 1, 'the floor, folded');
     const it = scene.internal.dynamic.firstItem[h.slot];
     assert.deepEqual(uv0Of(scene.internal.dynamic, it), [2, 1, 0, 0], 'the spawned water, unfolded');
-    // One frame with the water moved: one write of the parameter array, no record written.
+    // One frame with the water moved: the changed parameter blocks, no record written.
     writes.length = 0;
     scene.materials[0].setTextureTransform('color', 0.5, 0.25, 0, 3, 3);
     scene.materials[0].setTextureTransform('normal', 0.1, 0.2, 0.3, 4, 4);
     engine.frame(scene, camera, (now += 16.7));
     const params = writes.filter((w) => w[0] === 'material params');
     const n = 4, F = MATERIAL_FLOATS * 4;
-    assert.deepEqual(params, [['material params', (REGION_PLACEMENT_A * n) * F, (REGION_BASE_PLACEMENT * n + 1 - REGION_PLACEMENT_A * n) * F]]);
+    assert.deepEqual(params, [REGION_PLACEMENT_A * n, REGION_PLACEMENT_B * n, REGION_BASE_PLACEMENT * n].map((b) => ['material params', b * F, F]));
     assert.deepEqual(writes.filter((w) => /records|instances/.test(w[0])), [], 'no instance record');
     assert.deepEqual(placementOf(scene.internal.materials, 0, 'color'), asF32(T(0.5, 0.25, 0, 3, 3)));
     // A frame without a change writes no parameters; a material not marked is refused at the call.

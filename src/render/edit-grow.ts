@@ -17,7 +17,7 @@ import { encodeDraws } from './draw-list-webgpu.ts';
 import { fail } from '../core/assert.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import {
-  materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, withCapacity, type MaterialSet, type MaterialTables,
+  markAllParams, materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, withCapacity, type MaterialSet, type MaterialTables,
 } from './materials.ts';
 import { makeMaterialGroup, type MaterialGroupContext } from './materials-webgpu.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
@@ -146,8 +146,7 @@ export function publishGrowth(scene: RenderScene, grown: GrownMaterials, chunks:
   set.plainGroups?.clear();
   for (const [key, group] of grown.plainGroups) set.plainGroups?.set(key, group);
   if (grows) {
-    set.dirtyFirst = 0;
-    set.dirtyEnd = set.data.length;
+    markAllParams(set);
     release(scene.mem, old);
   }
   // The shadow views carry the stride when animated materials made them read the parameters (renderer.ts).

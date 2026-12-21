@@ -13,7 +13,7 @@ import {
   CLAMP_SAMPLER_KEY, DEFAULT_SAMPLER_KEY, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
   FEATURE_TRANSMISSION_MAP, GROUP_ABSENT_SHIFT, NO_HOOK_TEXTURES, buildResolvedMaterialTables, featureSpecular, groupFeatures, materialFeatures2,
   materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, samplerKey,
-  withCapacity, type MaterialHook, type MaterialSet, type SamplerState,
+  withCapacity, dirtyRun, nextDirtyRun, type MaterialHook, type MaterialSet, type SamplerState,
 } from './materials.ts';
 
 /**
@@ -86,15 +86,17 @@ export function materialSampler(device: GPUDevice, defaults: MaterialDefaults, s
 }
 
 /**
- * The frame's upload point for material parameters: writes the dirty range of the scene's copy (setTextureTransform)
- * to `params` as one range and empties it; returns the bytes written (0 when nothing changed). Allocation-free.
+ * The frame's upload point for material parameters: writes each run of marked blocks of the scene's copy to `params`
+ * and unmarks it; returns the bytes written (0 when nothing changed). Allocation-free.
  */
 export function uploadMaterialParams(device: GPUDevice, set: MaterialSet<GPUBuffer>): number {
-  if (set.dirtyEnd <= set.dirtyFirst) return 0;
-  const first = set.dirtyFirst * 4, bytes = (set.dirtyEnd - set.dirtyFirst) * 4;
-  device.queue.writeBuffer(set.params, first, set.data.buffer, set.data.byteOffset + first, bytes);
-  set.dirtyFirst = 0; set.dirtyEnd = 0;
-  return bytes;
+  let total = 0;
+  for (let at = set.dirtyFirst; nextDirtyRun(set, at); at = dirtyRun.end) {
+    const first = dirtyRun.first * 4, bytes = (dirtyRun.end - dirtyRun.first) * 4;
+    device.queue.writeBuffer(set.params, first, set.data.buffer, set.data.byteOffset + first, bytes);
+    total += bytes;
+  }
+  return total;
 }
 
 /** What makes a material's bind groups (createMaterialSet, and a scene edit's materials). */
@@ -236,7 +238,7 @@ export function createMaterialSet(
   device.queue.writeBuffer(params, 0, data);
   return {
     params, count: capacity, bindGroups, shadowBindGroups, keys, plainGroups: plain, featuresOf, features2Of, bindGroupOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names,
-    data, dirtyFirst: 0, dirtyEnd: 0, animatedOf, unseen, unseenIdentity, hookOf: tables.hookOf, noCastOf: tables.noCastOf,
+    data, dirtyFirst: 0, dirtyEnd: 0, version: 0, animatedOf, unseen, unseenIdentity, hookOf: tables.hookOf, noCastOf: tables.noCastOf,
     ...(tables.hookParamsOf ? { hookParamsOf: tables.hookParamsOf } : {}),
     ...(tables.secondaryOf ? { secondaryOf: tables.secondaryOf } : {}),
   };

@@ -42,7 +42,7 @@ import {
   UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, UNIT_VOLUME_COLOR, UNIT_VOLUME_INTERVAL, UNIT_THICKNESS, UNIT_TRANSMISSION,
   UNIT_TRANSFORMS,
 } from '../../../shaders/gl/forward-units.glsl.ts';
-import { coatCode } from '../materials.ts';
+import { coatCode, dirtyRun, nextDirtyRun } from '../materials.ts';
 import type { ParticleStats } from '../stats.ts';
 import { lazyViews, type FrameTime, type RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
@@ -810,14 +810,14 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         uploadBytes += bytes;
         sl.dirtyFirst = 0; sl.dirtyEnd = 0;
       }
-      // Material placements moved since the last frame (Material.setTextureTransform): one range.
+      // Material values changed since the last frame (Material's setters and setTextureTransform): the changed blocks.
       const ms = scene.materials;
-      if (ms.dirtyEnd > ms.dirtyFirst) {
-        const first = ms.dirtyFirst * 4, bytes = (ms.dirtyEnd - ms.dirtyFirst) * 4;
+      for (let at = ms.dirtyFirst; nextDirtyRun(ms, at); at = dirtyRun.end) {
+        const first = dirtyRun.first * 4, bytes = (dirtyRun.end - dirtyRun.first) * 4;
         writeGlTable(gl, ms.params, first, ms.data.buffer, ms.data.byteOffset + first, bytes);
         uploadBytes += bytes;
-        ms.dirtyFirst = 0; ms.dirtyEnd = 0;
       }
+      if (ms.shadowsStale) { scene.shadows.staticValid.fill(0); ms.shadowsStale = false; }
       // After prepareDynamic (it records which instances moved): the shadow views, their caster order and frame fields.
       const sh = scene.shadows;
       sh.frame?.prepareGlShadows(record, scene.mem, sh, sl, camera, scene.layers, jointsDirty, f, caps.maxTextureSize);

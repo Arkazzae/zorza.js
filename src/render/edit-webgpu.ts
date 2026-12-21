@@ -304,7 +304,7 @@ export function materialsAfter(set: MaterialSet<GPUBuffer, GPUBindGroup>, m: Pre
   };
   const view: MaterialSet<GPUBuffer, GPUBindGroup> = {
     ...set, ...tables, ...(grown !== null ? { params: grown.params, plainGroups: grown.plainGroups } : {}),
-    bindGroups, shadowBindGroups, keys: new Map(set.keys), dirtyFirst: 0, dirtyEnd: 0,
+    bindGroups, shadowBindGroups, keys: new Map(set.keys), dirtyFirst: 0, dirtyEnd: 0, dirtyMarks: undefined,
   };
   for (const g of m.groups) view.keys!.set(g.fullKey, g.index);
   writeMaterialSlots(view, m.tables, m.n, m.indices);
