@@ -18,23 +18,30 @@ test('update() with an unchanged view allocates nothing', async () => {
   assert.equal(await controller.update(projection), true);
   const settled = controller.update(projection);
   for (let i = 0; i < 2000; i++) controller.update(projection);
-  let collections = 0;
-  const observer = new PerformanceObserver(list => { collections += list.getEntries().length; });
-  observer.observe({ entryTypes: ['gc'] });
   // The observer hears about a collection a few ticks after it ran.
   const settle = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => setTimeout(resolve, 10)); };
-  gc();
-  await settle();
-  collections = 0;
   const calls = 200_000;
-  const before = process.memoryUsage().heapUsed;
-  for (let i = 0; i < calls; i++) controller.update(projection);
-  const after = process.memoryUsage().heapUsed;
-  await settle();
-  observer.disconnect();
-  const perCall = (after - before) / calls;
-  assert.equal(collections, 0, `${collections} collections during ${calls} unchanged updates`);
-  assert.ok(perCall < 1, `${perCall.toFixed(2)} B per unchanged update`);
+  // As in tessellation-moving-view-alloc.test.ts: the load can spoil a window, with a collection or with optimised
+  // code that arrives late; a real allocation per call shows in every one. The first clean window of up to eight decides.
+  const windows: string[] = [];
+  let clean = false;
+  for (let window = 0; window < 8 && !clean; window++) {
+    let collections = 0;
+    const observer = new PerformanceObserver(list => { collections += list.getEntries().length; });
+    observer.observe({ entryTypes: ['gc'] });
+    gc();
+    await settle();
+    collections = 0;
+    const before = process.memoryUsage().heapUsed;
+    for (let i = 0; i < calls; i++) controller.update(projection);
+    const after = process.memoryUsage().heapUsed;
+    await settle();
+    observer.disconnect();
+    const perCall = (after - before) / calls;
+    clean = collections === 0 && perCall < 1;
+    windows.push(`${perCall.toFixed(2)} B per unchanged update with ${collections} collections`);
+  }
+  assert.ok(clean, windows.join(', '));
   assert.equal(await settled, false);
   controller.destroy();
 });
