@@ -48,6 +48,7 @@ test('release coverage fixes backend choices and independently schedules exercis
   both('confluence-check');
   both('cluster-gi-check');
   both('cluster-stream-check');
+  both('frame-debugger-check');
   both('flight-temporal', 'native=1&width=1920');
   both('flight-panel', 'panel=1');
   both('devtools-check', 'overhead=0');
