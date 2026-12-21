@@ -28,13 +28,13 @@ import { fetchBenchmarkSky } from '../shared/adapt-lighting.ts';
 import { describeFog } from '../quality/fog.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
 
-async function texture(t: TextureData): Promise<TextureDesc> {
+export async function texture(t: TextureData): Promise<TextureDesc> {
   const image = await createImageBitmap(new ImageData(new Uint8ClampedArray(t.pixels.buffer as ArrayBuffer, t.pixels.byteOffset, t.pixels.byteLength), t.width, t.height),
     { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   return { name: t.name, usage: 'color', colorSpace: t.srgb ? 'srgb' : 'linear', image };
 }
 
-function mesh(m: MeshData, material: number): MeshDesc {
+export function mesh(m: MeshData, material: number): MeshDesc {
   const skinned = m.joints !== undefined;
   const count = m.positions.length / 3;
   const enc = encodeVertices(skinned ? 'skinned' : 'static', {
@@ -51,7 +51,7 @@ function mesh(m: MeshData, material: number): MeshDesc {
   };
 }
 
-function material(m: MaterialData): MaterialDesc {
+export function material(m: MaterialData): MaterialDesc {
   return {
     name: m.name, color: m.color, alpha: m.alpha?.mode === 'blend' ? m.alpha.opacity : 1,
     roughness: m.roughness, metallic: m.metallic, colorTexture: m.map,
@@ -60,7 +60,7 @@ function material(m: MaterialData): MaterialDesc {
   };
 }
 
-const pointLight = (p: ArrayLike<number>, color: readonly number[], intensity: number, range: number): LightDesc =>
+export const pointLight = (p: ArrayLike<number>, color: readonly number[], intensity: number, range: number): LightDesc =>
   ({ kind: 'point', position: [p[0], p[1], p[2]], color: [color[0], color[1], color[2]], intensity, range, layer: 0 });
 
 // An older checkout (--zorza-tree, e.g. the v0.5.2 baseline) predates the WebGL 2 backend: its engine has no

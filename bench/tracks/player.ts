@@ -1,0 +1,119 @@
+// Replays a track manifest on one Zorza engine. Poses, cuts and exposure come from the manifest; meshes, placements
+// and the moving instances from the fixture of its scene and seed. Other engines replay the same manifest over the
+// same fixture through their bench adapters.
+
+import { createEngine, lookAt, type Engine, type Scene as EngineScene } from '../../src/engine.ts';
+import type { Camera } from '../../src/scene-contract/camera.ts';
+import { material, mesh, pointLight, texture } from '../adapters/zorza.ts';
+import type { FrameArrays } from '../shared/types.ts';
+import type { TrackManifest } from './manifest.ts';
+import { buildTrackScene, type TrackScene } from './scenes.ts';
+
+export interface PlayOptions {
+  readonly backend: 'webgpu' | 'webgl2';
+  readonly size: number;
+  /** Output size; the manifest's when absent. */
+  readonly width?: number;
+  readonly height?: number;
+  /** GPU timestamps: timed runs only. */
+  readonly timestamps?: boolean;
+}
+
+export interface Player {
+  readonly canvas: HTMLCanvasElement;
+  readonly engine: Engine;
+  readonly scene: EngineScene;
+  readonly camera: Camera;
+  readonly track: TrackScene;
+  readonly arrays: FrameArrays;
+  readonly width: number;
+  readonly height: number;
+  /** Draws frame `index` of the manifest. Frames must be drawn in order from 0 (cuts and history depend on it). */
+  draw(index: number): void;
+  close(): void;
+}
+
+export async function openPlayer(manifest: TrackManifest, options: PlayOptions): Promise<Player> {
+  const track = buildTrackScene(manifest.scene, options.size);
+  if (track.seed !== manifest.seed) throw new Error(`${manifest.scene}: the fixture's seed differs from the manifest's`);
+  const width = options.width ?? manifest.width, height = options.height ?? manifest.height;
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  document.body.append(canvas);
+  const errors: string[] = [];
+  const engine = await createEngine(canvas, {
+    tier: 'high', fixedDt: 1 / manifest.fps, backend: options.backend, timestamps: options.timestamps ?? false,
+    onError: message => { errors.push(message); console.error(message); },
+  });
+  try {
+    engine.resize(width, height, 1);
+    // The control settings (docs/development/measurement-tracks.md): temporal antialiasing at native scale, nothing
+    // that adapts or varies between runs.
+    Object.assign(engine.post, {
+      taa: true, toneMapper: 'neutral', bloom: 0, lutStrength: 0, vignette: 0, grain: 0, dither: 0, sharpen: 0,
+      autoExposure: false, depthOfField: false, dynamicResolution: false, renderScale: 1, directOutput: false,
+    });
+    const meshMaterial = new Int32Array(track.meshes.length);
+    for (let i = track.statics.count - 1; i >= 0; i--) meshMaterial[track.statics.mesh[i]] = track.statics.material[i];
+    const moving = track.instances;
+    if (moving) for (let m = 0; m < track.meshes.length; m++) if (moving.materialOfMesh[m] >= 0) meshMaterial[m] = moving.materialOfMesh[m];
+    const t = track.statics.trs;
+    const statics = Array.from({ length: track.statics.count }, (_, i) => {
+      const o = i * 8;
+      return {
+        mesh: track.statics.mesh[i], materials: [track.statics.material[i]], position: [t[o], t[o + 1], t[o + 2]] as [number, number, number],
+        rotation: [t[o + 4], t[o + 5], t[o + 6], t[o + 7]] as [number, number, number, number], scale: t[o + 3],
+      };
+    });
+    const lights = track.lights.map((l, i) => pointLight(track.lightPositions.subarray(i * 3, i * 3 + 3), l.color, l.intensity, l.range));
+    const scene = await engine.createScene({
+      meshes: track.meshes.map((m, i) => mesh(m, meshMaterial[i])),
+      textures: await Promise.all(track.textures.map(texture)),
+      materials: track.materials.map(material), statics, lights,
+    }, {
+      dynamicCapacity: Math.max(1, moving?.count ?? 0), maxLights: lights.length, chunkSize: track.chunkSize,
+      ambient: track.ambient,
+    });
+    scene.envIntensity = 0;
+    scene.clearColor.set(track.clear);
+    let slot = 0;
+    const count = moving?.count ?? 0;
+    for (let i = 0; i < count; i++) {
+      const instance = scene.add(moving!.mesh[i]);
+      if (i === 0) slot = instance.slot;
+      else if (instance.slot !== slot + i) throw new Error('track instances need consecutive slots');
+    }
+    const arrays: FrameArrays = {
+      instanceTrs: scene.transforms.subarray(slot * 8, (slot + count) * 8),
+      jointRotations: new Float32Array(0), lightPositions: track.lightPositions,
+    };
+    const camera = engine.createCamera(manifest.fovY, manifest.near);
+    return {
+      canvas, engine, scene, camera, track, arrays, width, height,
+      draw(index) {
+        const f = manifest.frames[index];
+        if (f.cut) engine.cut();
+        scene.exposure = f.exposure;
+        lookAt(camera, f.eye[0], f.eye[1], f.eye[2], f.target[0], f.target[1], f.target[2]);
+        track.update(index, arrays);
+        if (count > 0) scene.markMoved(slot, count);
+        engine.frame(scene, camera, f.t * 1000);
+        if (errors.length) throw new Error(errors.join('; '));
+      },
+      close() { engine.destroy(); canvas.remove(); },
+    };
+  } catch (e) { engine.destroy(); canvas.remove(); throw e; }
+}
+
+/**
+ * Draws frame 0 until the temporal resolve has loaded and holds a history, then cuts, so that the track starts from
+ * the same state however long loading took.
+ */
+export async function settle(player: Player): Promise<void> {
+  for (let i = 0; player.engine.stats.taa.historyFrames < 2; i++) {
+    if (i > 600) throw new Error('temporal antialiasing did not start');
+    await new Promise(requestAnimationFrame);
+    player.draw(0);
+  }
+  player.engine.cut();
+}
