@@ -87,7 +87,7 @@
 
 import type { PipelineLookup, PipelineTable } from './pipeline-table.ts';
 import { fail } from '../core/assert.ts';
-import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
+import { DEFAULT_MAX_INSTANCES, handleSplit, MAX_HANDLE_SLOTS } from '../core/handle.ts';
 import { F32, type GpuMemory } from '../gpu/resources.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import { createDrawList, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
@@ -336,7 +336,7 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
    * statics from the content and the game's references from the other live slots (src/scene/edit-references.ts).
    */
   staticSlot: Uint8Array;
-  /** Handle split (src/core/handle.ts): slot bits from SceneOptions.maxInstances, the rest is the generation. */
+  /** Handle split (src/core/handle.ts): slot bits from SceneOptions.maxInstances (and `reserved` where that is large), the rest is the generation. */
   readonly slotBits: number;
   readonly slotMask: number;
   readonly genLimit: number;
@@ -344,7 +344,8 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   readonly maxSlots: number;
   /**
    * Slots for the statics the renderer spawned into the set at build (spawnStatics), on top of the game's maxInstances
-   * as far as the handle split allows, so they do not take the game's: alive for the scene's life, no handle held.
+   * as far as the handle split allows (createDynamicSetOn widens it for many), so they do not take the game's: alive
+   * for the scene's life, no handle held.
    */
   readonly reserved: number;
   /** Times a slot's handle generation wrapped (from genLimit back to 1) since creation. */
@@ -573,8 +574,13 @@ export function createDynamicSetOn<S extends DynamicStores>(
 ): DynamicSet<S> {
   if (stretch !== null && fields !== null) fail('instanceFields: not yet in a scene with per-axis instance scale (SceneOptions.stretch)');
   const most = maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity);
-  // The split is the game's maximum alone: the reserved slots never take a generation bit from its handles.
-  const split = handleSplit(most);
+  // The split is the game's maximum alone, so the reserved slots take no generation bit from its handles, unless they
+  // would leave the game less than half of that maximum: then the handle holds both.
+  let split = handleSplit(most);
+  if (2 ** split.slotBits - 1 - reserved < most / 2) {
+    if (reserved >= MAX_HANDLE_SLOTS) fail(`createScene: ${reserved} statics drawn as instances exceed the ${MAX_HANDLE_SLOTS - 1} a scene can hold`);
+    split = handleSplit(Math.min(most + reserved, MAX_HANDLE_SLOTS));
+  }
   const maxSlots = Math.min(2 ** split.slotBits, most + 1 + reserved);
   const n = Math.min(maxSlots, Math.max(1, capacity) + 1), ic = Math.max(1, itemCapacity);
   const records = new Float32Array(ic * INSTANCE_FLOATS);
