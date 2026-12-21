@@ -6,6 +6,8 @@
 // A seed is hidden when the scene's depth around it (the farthest of five taps, so an object's own edge and the half
 // pixel of temporal jitter do not count) is nearer than the mask's (reverse-Z: larger).
 
+import { defineStruct } from '../src/render/struct-layout.ts';
+
 import fullscreen from './fullscreen.wgsl.ts';
 
 export const outlineIdWgsl: string = `${fullscreen}
@@ -15,18 +17,14 @@ fn fs_id() -> @location(0) vec4f {
 }
 `;
 
-/** Both reading passes' uniform: the pass writes it (outline-pass.ts UNIFORM_FLOATS). */
-const OUTLINE_UNIFORM = `struct Outline {
-  // Radius in pixels, the view's width and height, 1 when the scene depth is read.
-  info: vec4f,
-  // The view's origin in the canvas, then the scene depth's rectangle in use.
-  view: vec4f,
-  // Relative and absolute depth margin of the hidden test.
-  margin: vec4f,
-  color: array<vec4f, 8>,
-  // Width and hidden opacity of each set.
-  line: array<vec4f, 8>,
-}
+// Both reading passes' uniform; the pass writes it (outline-pass.ts UNIFORM_FLOATS).
+// info: radius in pixels, the view's width and height, 1 when the scene depth is read. view: the view's origin in the
+// canvas, then the scene depth's rectangle in use. margin: relative and absolute depth margin of the hidden test.
+// color: per set. line: per set its width and hidden opacity.
+const OutlineStruct = defineStruct('Outline', [
+  ['info', 'vec4f'], ['view', 'vec4f'], ['margin', 'vec4f'], ['color', 'vec4f', 8], ['line', 'vec4f', 8],
+]);
+const OUTLINE_UNIFORM = `${OutlineStruct.wgsl}
 @group(0) @binding(0) var<uniform> outline: Outline;
 `;
 
