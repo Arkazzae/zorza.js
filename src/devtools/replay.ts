@@ -316,15 +316,6 @@ export function readReplay(json: unknown): ReplayFile {
   return file as unknown as ReplayFile;
 }
 
-/** Reads a canvas as a picture. Call it in the same task as the draw, before the browser takes the canvas away. */
-export function readCanvas(canvas: HTMLCanvasElement | OffscreenCanvas): ReplayImage {
-  const { width, height } = canvas;
-  const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })
-    ?? fail('readCanvas: no 2d context');
-  context.drawImage(canvas, 0, 0);
-  return { width, height, data: context.getImageData(0, 0, width, height).data };
-}
-
 /**
  * Draws a capture again and compares its checkpoints.
  * @param capture Text or value of a capture file; a bad one is refused, not thrown.

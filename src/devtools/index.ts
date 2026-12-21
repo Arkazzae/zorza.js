@@ -16,7 +16,8 @@ export type { Attachment } from './attach.ts';
 export { inspectShaders } from './shaders.ts';
 export type { ShaderDeclaration, ShaderEvent, ShaderInspector, ShaderReport, ShaderVariant, UnexpectedVariant } from './shaders.ts';
 export type { VariantTraits } from './shader-features.ts';
-export { createCapture, readCanvas, readReplay, replayCapture, REPLAY_FORMAT, REPLAY_VERSION } from './replay.ts';
+export { readCanvas } from './read-canvas.ts';
+export { createCapture, readReplay, replayCapture, REPLAY_FORMAT, REPLAY_VERSION } from './replay.ts';
 export type {
   Capture, CaptureOptions, CheckpointResult, ReplayCheckpoint, ReplayFile, ReplayFrame, ReplayHost, ReplayImage, ReplayMeta,
   ReplayResult, UnreproducibleKind,
