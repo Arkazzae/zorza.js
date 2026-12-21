@@ -1289,6 +1289,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
       overVolume);
     r.fpass.late = fx;
     r.fpass.lines = scene.lines;
+    r.fpass.lineMask = view === undefined ? -1 : view.mask | 0;
     if (r.post.outputDirty) {
       resizeOutputPass(device, r.output, targets, r.post.inputs, r.fpass.shown);
       r.post.outputDirty = false;

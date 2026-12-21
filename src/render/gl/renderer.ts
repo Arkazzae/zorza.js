@@ -78,7 +78,7 @@ import { createGlEnvironmentStore, type GlEnvironmentStore } from './environment
 // Bloom with auto exposure and depth of field load with the first scene or frame that turns them on (loadPost).
 import type { GlBloom } from './bloom.ts';
 import type { GlDof } from './dof.ts';
-import { createGlLineSet, destroyGlLineRenderer, encodeGlLines } from './lines.ts';
+import { createGlLineSet, destroyGlLineRenderer, encodeGlLines, encodeGlTopLines } from './lines.ts';
 import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, GL_VOLUME_MASK, POST_BINDING } from './program-store.ts';
 import type { GlForwardProgram, GlPrograms } from './programs.ts';
 import type { GlRenderScene, GlSceneHost } from './scene.ts';
@@ -913,7 +913,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       let triangles = drawList(scene, 0, split || skip ? dyn.glassStart : dyn.opaqueEnd);
       let lineDraws = 0;
       gl.disable(gl.CULL_FACE); // the line quads face the screen: neither side is culled
-      if (lines !== null) lineDraws = encodeGlLines(lines, split || skip ? 'opaque' : 'all');
+      // Signed (every bit is -1), as prepareDynamicAt's mask: a small integer is not boxed on the way.
+      const lineMask = view === null ? -1 : view.mask | 0;
+      if (lines !== null) lineDraws = encodeGlLines(lines, split || skip ? 'opaque' : 'all', lineMask);
       if (split) {
         // Part A ends where the glass begins, with the opaque sets (the glass shows them): its colour over the rendered
         // rectangle into opaqueColor, resolved under MSAA. Part B goes on in the same framebuffer, its samples kept.
@@ -939,12 +941,13 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (!skip) {
           triangles += drawList(scene, dyn.glassStart, dyn.opaqueEnd);
           gl.disable(gl.CULL_FACE);
-          if (lines !== null) lineDraws += encodeGlLines(lines, 'translucent');
+          if (lines !== null) lineDraws += encodeGlLines(lines, 'translucent', lineMask);
         }
       }
       if (!skip) triangles += drawList(scene, dyn.opaqueEnd, dyn.list.count);
       // The particles after the blended items, as WebGPU's late draws (forward-pass.ts LateDraws).
       if (!skip && fx !== null) fx.draw(emptyVao!, opaqueDepth);
+      if (lines !== null) lineDraws += encodeGlTopLines(lines, lineMask, skip);
       // Under MSAA the samples resolve first and the volumes composite onto the resolved colour.
       const resolvedFirst = !split && drawVolumes && samples > 1;
       if (resolvedFirst) blitScene(resolveFbo, gl.COLOR_BUFFER_BIT, rw, rh);

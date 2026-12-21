@@ -91,35 +91,29 @@ export function packLines(d: LinesDesc, out: PackedLines = createPackedLines(), 
   const size = d.size ?? 1;
   if (!(size > 0 && size < Infinity)) fail(`${where}: size ${size} is not a positive number of output pixels`);
 
-  const vertex = (k: number): number => (idx === null ? first + k : idx[first + k]);
   const segments = kind === 'segments' ? count / 2 : kind === 'strip' ? Math.max(0, count - 1) : 0;
   const points = kind === 'points' ? count : kind === 'strip' && d.joins !== false ? Math.max(0, count - 2) : 0;
   if (out.points.length < points * POINT_FLOATS) out.points = new Float32Array(points * POINT_FLOATS);
   if (out.segments.length < segments * SEGMENT_FLOATS) out.segments = new Float32Array(segments * SEGMENT_FLOATS);
-  const put = (a: Float32Array, o: number, v: number): void => {
-    a[o] = p[v * 3]; a[o + 1] = p[v * 3 + 1]; a[o + 2] = p[v * 3 + 2]; a[o + 3] = 1;
-  };
-  const paint = (a: Float32Array, o: number, v: number): void => {
-    for (let c = 0; c < 4; c++) a[o + c] = color[c] * (colors === null ? 1 : colors[v * 4 + c]);
-  };
   if (kind === 'points') {
     for (let k = 0; k < count; k++) {
-      const v = vertex(k);
-      put(out.points, k * POINT_FLOATS, v);
-      paint(out.points, k * POINT_FLOATS + 4, v);
+      const v = vertexAt(idx, first, k);
+      put(out.points, k * POINT_FLOATS, p, v);
+      paint(out.points, k * POINT_FLOATS + 4, color, colors, v);
     }
   } else {
     for (let s = 0; s < segments; s++) {
-      const a = vertex(kind === 'segments' ? 2 * s : s), b = vertex(kind === 'segments' ? 2 * s + 1 : s + 1), o = s * SEGMENT_FLOATS;
-      put(out.segments, o, a);
-      put(out.segments, o + 4, b);
-      paint(out.segments, o + 8, a);
-      paint(out.segments, o + 12, b);
+      const a = vertexAt(idx, first, kind === 'segments' ? 2 * s : s), b = vertexAt(idx, first, kind === 'segments' ? 2 * s + 1 : s + 1);
+      const o = s * SEGMENT_FLOATS;
+      put(out.segments, o, p, a);
+      put(out.segments, o + 4, p, b);
+      paint(out.segments, o + 8, color, colors, a);
+      paint(out.segments, o + 12, color, colors, b);
     }
     for (let k = 0; k < points; k++) {
-      const v = vertex(k + 1);
-      put(out.points, k * POINT_FLOATS, v);
-      paint(out.points, k * POINT_FLOATS + 4, v);
+      const v = vertexAt(idx, first, k + 1);
+      put(out.points, k * POINT_FLOATS, p, v);
+      paint(out.points, k * POINT_FLOATS + 4, color, colors, v);
     }
   }
   out.pointCount = points;
@@ -128,7 +122,7 @@ export function packLines(d: LinesDesc, out: PackedLines = createPackedLines(), 
   out.min.fill(Infinity);
   out.max.fill(-Infinity);
   for (let k = 0; k < count; k++) {
-    const v = vertex(k);
+    const v = vertexAt(idx, first, k);
     for (let c = 0; c < 3; c++) {
       const x = p[v * 3 + c];
       if (x < out.min[c]) out.min[c] = x;
@@ -139,3 +133,14 @@ export function packLines(d: LinesDesc, out: PackedLines = createPackedLines(), 
 }
 
 const WHITE = [1, 1, 1, 1];
+
+// Module functions rather than closures: a set updated every frame (a guide) must allocate nothing.
+const vertexAt = (idx: ArrayLike<number> | null, first: number, k: number): number => (idx === null ? first + k : idx[first + k]);
+
+function put(a: Float32Array, o: number, p: ArrayLike<number>, v: number): void {
+  a[o] = p[v * 3]; a[o + 1] = p[v * 3 + 1]; a[o + 2] = p[v * 3 + 2]; a[o + 3] = 1;
+}
+
+function paint(a: Float32Array, o: number, color: ArrayLike<number>, colors: ArrayLike<number> | null, v: number): void {
+  for (let c = 0; c < 4; c++) a[o + c] = color[c] * (colors === null ? 1 : colors[v * 4 + c]);
+}

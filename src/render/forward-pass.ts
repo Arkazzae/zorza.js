@@ -97,6 +97,8 @@ export interface ForwardPass {
   volumeHistoryFrames: number;
   /** Where the volume pass makes its targets for this pass's targets: a camera view's list scope, null for the canvas. */
   volumeMemory: GpuMemory | null;
+  /** The visibility mask of the view being drawn (LineSetOptions.mask), signed; every bit (-1) without views. */
+  lineMask: number;
   /** The scene's points and lines (SceneOptions.lines), set by the renderer each frame; null: none. */
   lines: LineRenderer | null;
   /** The line draws the last executeForwardPass encoded. */
@@ -142,7 +144,7 @@ export function initForwardPass(timestampWrites: GPURenderPassTimestampWrites | 
     batches: [], pending: [],
     split: false, captureOpaque: false, opaqueDepth: false, glassMips: null, skipBlended: false, timerMask: 0,
     targetsLayout: null, targetsSampler: null, targetsGroup: null, drawTargets: { opaque: null, glass: null, fade: null }, targetsView: null, depthResolve: null, shown: null, late: null,
-    lines: null, volumes: null, volumeHistoryFrames: -1, volumeMemory: null, lineDraws: 0,
+    lines: null, lineMask: -1, volumes: null, volumeHistoryFrames: -1, volumeMemory: null, lineDraws: 0,
   };
 }
 
@@ -300,7 +302,7 @@ export function executeForwardPass(
   setSceneViewport(p, t); // dynamic resolution: draw into the rendered sub-rectangle (targets.ts)
   let triangles = encodeSolids(p, pass, world, vis, dyn, dynResources, pass.skipBlended ? dyn.glassStart : dyn.opaqueEnd);
   // Translucent sets are blended items: a frame that skips those skips them.
-  if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeLines(pass.lines, p, pass.skipBlended ? 'opaque' : 'all');
+  if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeLines(pass.lines, p, pass.skipBlended ? 'opaque' : 'all', pass.lineMask);
   if (!pass.skipBlended) {
     const pending = pass.pending;
     for (let i = 0; i < vis.blendCount; i++) pending[i] = world.blendBundles[vis.blend[i]]![0];
@@ -308,6 +310,7 @@ export function executeForwardPass(
     triangles += encodeDraws(p, dyn.list, dyn.opaqueEnd, dyn.list.count, dynResources);
     if (pass.late !== null) pass.late.encode(p, t, false);
   }
+  if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeTopLines(pass.lines, p, t, pass.lineMask, pass.skipBlended);
   p.end();
   pass.volumes?.draw(encoder, t, false, pass.volumeHistoryFrames, pass.volumeMemory);
   return triangles;
@@ -339,7 +342,7 @@ function executeSplit(
   setSceneViewport(a, t);
   // Part A ends where the glass begins: the glass reads opaqueColor, which part A makes.
   let triangles = encodeSolids(a, pass, world, vis, dyn, dynResources, dyn.glassStart);
-  if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeLines(pass.lines, a, 'opaque');
+  if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeLines(pass.lines, a, 'opaque', pass.lineMask);
   a.end();
   if (pass.captureOpaque && t.sampleCount === 1) encoder.copyTextureToTexture(pass.copySrc, pass.copyDst, pass.copySize);
   if (pass.glassMips !== null) executeGlassMipChain(pass.glassMips, encoder);
@@ -360,7 +363,7 @@ function executeSplit(
   if (!pass.skipBlended) {
     // The glass first: solids that read opaqueColor and write depth, so a blended item behind a pane is hidden.
     triangles += encodeDraws(b, dyn.list, dyn.glassStart, dyn.opaqueEnd, dynResources, bindings);
-    if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeLines(pass.lines, b, 'translucent');
+    if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeLines(pass.lines, b, 'translucent', pass.lineMask);
     const pending = pass.pending;
     for (let i = 0; i < vis.blendCount; i++) pending[i] = world.blendBundles[vis.blend[i]]![0];
     executeBatched(b, pass, vis.blendCount);
@@ -369,6 +372,7 @@ function executeSplit(
     triangles += encodeDraws(b, dyn.list, dyn.opaqueEnd, dyn.list.count, dynResources, bindings);
     if (pass.late !== null) pass.late.encode(b, t, pass.opaqueDepth);
   }
+  if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeTopLines(pass.lines, b, t, pass.lineMask, pass.skipBlended);
   b.end();
   return triangles;
 }

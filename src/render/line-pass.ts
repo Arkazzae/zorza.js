@@ -15,11 +15,13 @@
 import { checkSceneOpen } from './backend.ts';
 import linesWgsl, { POINT_ATTRIBUTES, SEGMENT_ATTRIBUTES } from '../../shaders/lines.wgsl.ts';
 import { fail } from '../core/assert.ts';
+import { admits, ALL_VISIBILITY, checkVisibilityBits } from '../scene-contract/views.ts';
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { release, type GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, replaceBuffer } from '../gpu/resources-webgpu.ts';
 import { layoutEntries, LINE_SET_GROUP, LineSetStruct, type BindingDef } from './bindings.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
+import { setSceneViewport, type RenderTargets } from './targets.ts';
 import type { HookDef } from './hooks.ts';
 import { LINE_HOOK_BINDING, LINE_HOOK_FLOATS } from './hook-core.ts';
 import { hookTools } from './hook-tools.ts';
@@ -88,6 +90,7 @@ export interface LineRenderer {
 export interface LinePassOps {
   readonly createLineSet: typeof createLineSet;
   readonly encodeLines: typeof encodeLines;
+  readonly encodeTopLines: typeof encodeTopLines;
   readonly destroyLineRenderer: typeof destroyLineRenderer;
 }
 
@@ -108,6 +111,13 @@ export interface LineSet {
   readonly segmentCount: number;
   /** Drawn when true (default). */
   visible: boolean;
+  /**
+   * The set's visibility bits (LineSetOptions.mask; default every bit): it is drawn in the camera views whose mask
+   * overlaps them, as instances are. Write it to move the set to other views. Throws on 0 or a non-integer.
+   */
+  mask: number;
+  /** Drawn over everything, without a depth test (LineSetOptions.onTop; default false). Writable. */
+  onTop: boolean;
   /** The set's hook (LineSetOptions.hook): its user values and parameters; null (or absent) for a set without one. */
   readonly hook?: LineSetHook | null;
   /** Replaces the set's points or lines; grows its buffers if the records outgrow them. Throws on a bad description. */
@@ -207,6 +217,17 @@ export interface LineSetOptions {
   readonly hookParams?: Readonly<Record<string, number | readonly number[]>>;
   /** The three values the hook reads as `user` (default 0, 0, 0). */
   readonly user?: readonly number[];
+  /**
+   * Visibility bits, a non-zero 32-bit integer: the set is drawn only in camera views (CameraView.mask) that overlap
+   * them, by the rule instances follow. Default: every view. A frame without views draws every set. Picking
+   * (Scene.pickLines) does not read it.
+   */
+  readonly mask?: number;
+  /**
+   * Draw the set after everything else of the view's scene pass, without a depth test and without writing depth
+   * (default false), so it shows through surfaces.
+   */
+  readonly onTop?: boolean;
 }
 
 export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSetOptions = {}): LineSet {
@@ -216,6 +237,8 @@ export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSe
   block.set(IDENTITY, 0);
   if (options.world !== undefined) setMatrix(block, options.world, label);
   block[16] = desc.size ?? 1;
+  let mask = ALL_VISIBILITY;
+  if (options.mask !== undefined) { checkVisibilityBits(options.mask, label); mask = options.mask >>> 0; }
   const uniform = createBuffer(device, t.mem, `${label}.set`, LineSetStruct.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
   device.queue.writeBuffer(uniform, 0, block);
   const fog = options.fog !== false && t.fog !== 'none';
@@ -277,7 +300,7 @@ export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSe
     },
   };
 
-  const set: LineSet & { encode(pass: GPURenderPassEncoder, opaquePass: boolean): number } = {
+  const set: LineSet & EncodedSet = {
     label,
     handle: lr.nextHandle++,
     get desc() { return last; },
@@ -288,6 +311,12 @@ export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSe
     get pointCount() { return packed.pointCount; },
     get segmentCount() { return packed.segmentCount; },
     visible: true,
+    onTop: options.onTop === true,
+    get mask() { return mask; },
+    set mask(bits) { checkVisibilityBits(bits, `${label}.mask`); mask = bits >>> 0; },
+    drawn(viewMask) {
+      return set.visible && (mask === ALL_VISIBILITY || admits(viewMask, mask));
+    },
     update(d) {
       if (!alive) fail(`${label}.update: the set was destroyed`);
       packLines(d, packed, label);
@@ -315,18 +344,20 @@ export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSe
       const i = lr.sets.indexOf(set);
       if (i >= 0) lr.sets.splice(i, 1);
     },
-    encode(pass, opaquePass) {
-      if (!set.visible || opaque !== opaquePass) return 0;
+    encode(pass, opaquePass, viewMask, top) {
+      if (opaque !== opaquePass || set.onTop !== top || !set.drawn(viewMask)) return 0;
+      // On top, nothing writes depth: the translucent pipeline, at a depth that passes every test (encodeTopLines).
+      const solid = opaque && !top;
       let draws = 0;
       pass.setBindGroup(1, group);
       if (packed.segmentCount > 0) {
-        pass.setPipeline(pipelines.get(key('segment', opaque, fog))!);
+        pass.setPipeline(pipelines.get(key('segment', solid, fog))!);
         pass.setVertexBuffer(0, segments!);
         pass.draw(4, packed.segmentCount);
         draws++;
       }
       if (packed.pointCount > 0) {
-        pass.setPipeline(pipelines.get(key(round ? 'round' : 'square', opaque, fog))!);
+        pass.setPipeline(pipelines.get(key(round ? 'round' : 'square', solid, fog))!);
         pass.setVertexBuffer(0, points!);
         pass.draw(4, packed.pointCount);
         draws++;
@@ -338,21 +369,52 @@ export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSe
   return set;
 }
 
+/** A set as the encoders walk it. */
+type EncodedSet = {
+  drawn(viewMask: number): boolean;
+  encode(pass: GPURenderPassEncoder, opaquePass: boolean, viewMask: number, top: boolean): number;
+};
+
 /** Which of a scene's sets encodeLines draws: every one (opaque first), or only the opaque or the translucent ones. */
 export type LinePhase = 'all' | 'opaque' | 'translucent';
 
 /**
- * Encodes every visible set of `lr` in `phase`: the opaque ones, then the translucent ones. A main pass split around
- * the glass (forward-pass.ts) draws the opaque sets in its first part, so the glass shows them, and the translucent
- * ones in its second, over the glass. Returns the draws. Allocation-free.
+ * Encodes every visible set of `lr` in `phase` that the view's mask admits and that is not on top: the opaque ones, then
+ * the translucent ones. A main pass split around the glass (forward-pass.ts) draws the opaque sets in its first part, so
+ * the glass shows them, and the translucent ones in its second, over the glass. Returns the draws. Allocation-free.
  */
-export function encodeLines(lr: LineRenderer, pass: GPURenderPassEncoder, phase: LinePhase = 'all'): number {
+export function encodeLines(lr: LineRenderer, pass: GPURenderPassEncoder, phase: LinePhase = 'all', viewMask = ALL_VISIBILITY): number {
   if (lr.sets.length === 0) return 0;
   pass.setBindGroup(0, lr.target.frameGroup);
   let draws = 0;
   for (let k = phase === 'translucent' ? 1 : 0; k < (phase === 'opaque' ? 1 : 2); k++) {
-    for (let i = 0; i < lr.sets.length; i++) draws += (lr.sets[i] as LineSet & { encode(p: GPURenderPassEncoder, o: boolean): number }).encode(pass, k === 0);
+    for (let i = 0; i < lr.sets.length; i++) draws += (lr.sets[i] as LineSet & EncodedSet).encode(pass, k === 0, viewMask, false);
   }
+  return draws;
+}
+
+/**
+ * Encodes the on-top sets the view admits, last in the scene pass; `skipBlended` leaves out the translucent ones. The
+ * depth test cannot be turned off in an existing pipeline, so the viewport's depth range is pinned to 1, the near plane
+ * of reverse-Z, where greater-equal passes against any stored depth; no on-top draw writes depth. No pipeline of its own,
+ * so a set made at any time draws without a late compile. Restores the viewport. Allocation-free.
+ */
+export function encodeTopLines(
+  lr: LineRenderer, pass: GPURenderPassEncoder, t: RenderTargets, viewMask: number, skipBlended: boolean,
+): number {
+  let any = false;
+  for (let i = 0; i < lr.sets.length; i++) {
+    const s = lr.sets[i] as LineSet & EncodedSet;
+    if (s.onTop && s.drawn(viewMask)) any = true;
+  }
+  if (!any) return 0;
+  pass.setViewport(0, 0, t.renderWidth, t.renderHeight, 1, 1);
+  pass.setBindGroup(0, lr.target.frameGroup);
+  let draws = 0;
+  for (let k = 0; k < (skipBlended ? 1 : 2); k++) {
+    for (let i = 0; i < lr.sets.length; i++) draws += (lr.sets[i] as LineSet & EncodedSet).encode(pass, k === 0, viewMask, true);
+  }
+  setSceneViewport(pass, t);
   return draws;
 }
 
@@ -361,7 +423,7 @@ export function destroyLineRenderer(lr: LineRenderer): void {
   while (lr.sets.length > 0) lr.sets[lr.sets.length - 1].remove();
 }
 
-const OPS: LinePassOps = { createLineSet, encodeLines, destroyLineRenderer };
+const OPS: LinePassOps = { createLineSet, encodeLines, encodeTopLines, destroyLineRenderer };
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 

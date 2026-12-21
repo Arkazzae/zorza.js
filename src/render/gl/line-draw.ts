@@ -3,6 +3,7 @@
 // so a scene without lines never loads this module or the line text (shaders/gl/lines.glsl.ts).
 
 import { fail } from '../../core/assert.ts';
+import { admits, ALL_VISIBILITY, checkVisibilityBits } from '../../scene-contract/views.ts';
 import { dropProgram, finishPrograms, startProgram, type StartedProgram } from '../../gpu/gl.ts';
 import { release, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
 import { createGlBuffer } from '../../gpu/resources-gl.ts';
@@ -96,6 +97,8 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
   }
   const texts: GlLinePrograms = hooked ?? lr;
   const fogged = options.fog === false ? null : texts.fogged;
+  let mask = ALL_VISIBILITY;
+  if (options.mask !== undefined) { checkVisibilityBits(options.mask, label); mask = options.mask >>> 0; }
   const block = new Float32Array(LineSetStruct.size / 4);
   block.set(IDENTITY, 0);
   if (options.world !== undefined) setMatrix(block, options.world, label);
@@ -181,6 +184,12 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
     get pointCount() { return packed.pointCount; },
     get segmentCount() { return packed.segmentCount; },
     visible: true,
+    onTop: options.onTop === true,
+    get mask() { return mask; },
+    set mask(bits) { checkVisibilityBits(bits, `${label}.mask`); mask = bits >>> 0; },
+    drawn(viewMask) {
+      return set.visible && (mask === ALL_VISIBILITY || admits(viewMask, mask));
+    },
     update(d) {
       if (!alive) fail(`${label}.update: the set was destroyed`);
       packLines(d, packed, label);
@@ -214,8 +223,8 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
       const i = lr.sets.indexOf(set);
       if (i >= 0) lr.sets.splice(i, 1);
     },
-    draw(opaquePass) {
-      if (!set.visible || opaque !== opaquePass) return 0;
+    draw(opaquePass, viewMask, top) {
+      if (opaque !== opaquePass || set.onTop !== top || !set.drawn(viewMask)) return 0;
       let draws = 0;
       gl.bindBufferBase(gl.UNIFORM_BUFFER, LINE_SET_BINDING, uniform.handle);
       if (hookUniform !== null) gl.bindBufferBase(gl.UNIFORM_BUFFER, GL_LINE_HOOK_BINDING, hookUniform.handle);
@@ -244,7 +253,7 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
  * over what is there. Expects the frame block bound at FRAME_BINDING and the scene's depth test (GEQUAL) on; leaves
  * blending off, depth writes on and no vertex array bound. Allocation-free.
  */
-export function encodeGlLines(lr: GlLineRenderer, phase: GlLinePhase = 'all'): number {
+export function encodeGlLines(lr: GlLineRenderer, phase: GlLinePhase = 'all', viewMask = ALL_VISIBILITY): number {
   if (lr.sets.length === 0) return 0;
   const gl = lr.owner.gl;
   gl.enable(gl.BLEND);
@@ -252,10 +261,36 @@ export function encodeGlLines(lr: GlLineRenderer, phase: GlLinePhase = 'all'): n
   let draws = 0;
   for (let k = phase === 'translucent' ? 1 : 0, end = phase === 'opaque' ? 1 : 2; k < end; k++) {
     gl.depthMask(k === 0);
-    for (let i = 0; i < lr.sets.length; i++) draws += (lr.sets[i] as GlLineSet).draw(k === 0);
+    for (let i = 0; i < lr.sets.length; i++) draws += (lr.sets[i] as GlLineSet).draw(k === 0, viewMask, false);
   }
   gl.disable(gl.BLEND);
   gl.depthMask(true);
+  gl.bindVertexArray(null);
+  return draws;
+}
+
+/**
+ * Draws the on-top sets the view admits without a depth test, last in the scene pass; `skipBlended` leaves out the
+ * translucent ones. Leaves the depth test on, depth writes on, blending off and no vertex array bound. Allocation-free.
+ */
+export function encodeGlTopLines(lr: GlLineRenderer, viewMask: number, skipBlended: boolean): number {
+  let any = false;
+  for (let i = 0; i < lr.sets.length; i++) {
+    const s = lr.sets[i] as GlLineSet;
+    if (s.onTop && s.drawn(viewMask)) any = true;
+  }
+  if (!any) return 0;
+  const gl = lr.owner.gl;
+  gl.disable(gl.DEPTH_TEST);
+  gl.disable(gl.CULL_FACE);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  let draws = 0;
+  for (let k = 0; k < (skipBlended ? 1 : 2); k++) {
+    for (let i = 0; i < lr.sets.length; i++) draws += (lr.sets[i] as GlLineSet).draw(k === 0, viewMask, true);
+  }
+  gl.disable(gl.BLEND);
+  gl.enable(gl.DEPTH_TEST);
   gl.bindVertexArray(null);
   return draws;
 }
@@ -287,4 +322,4 @@ function everyAlphaOne(colors: ArrayLike<number>): boolean {
   return true;
 }
 
-const OPS: GlLineOps = { createGlLineSet, encodeGlLines, destroyGlLineRenderer };
+const OPS: GlLineOps = { createGlLineSet, encodeGlLines, encodeGlTopLines, destroyGlLineRenderer };

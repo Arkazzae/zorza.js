@@ -44,7 +44,8 @@ export type GlLinePhase = 'all' | 'opaque' | 'translucent';
 /** The line code's entry points (gl/line-draw.ts), carried by each line renderer it makes. */
 export interface GlLineOps {
   createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options?: LineSetOptions): LineSet;
-  encodeGlLines(lr: GlLineRenderer, phase?: GlLinePhase): number;
+  encodeGlLines(lr: GlLineRenderer, phase?: GlLinePhase, viewMask?: number): number;
+  encodeGlTopLines(lr: GlLineRenderer, viewMask: number, skipBlended: boolean): number;
   destroyGlLineRenderer(lr: GlLineRenderer): void;
 }
 
@@ -60,7 +61,8 @@ export interface GlLineRenderer extends GlLinePrograms {
 }
 
 export interface GlLineSet extends LineSet {
-  draw(opaquePass: boolean): number;
+  drawn(viewMask: number): boolean;
+  draw(opaquePass: boolean, viewMask: number, top: boolean): number;
 }
 
 /** A set of points or lines; in a scene with fog it takes the fog unless LineSetOptions.fog is false (gl/line-draw.ts). */
@@ -69,8 +71,13 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
 }
 
 /** Draws the visible sets of `phase` (gl/line-draw.ts encodeGlLines). Allocation-free. */
-export function encodeGlLines(lr: GlLineRenderer, phase: GlLinePhase = 'all'): number {
-  return lr.ops.encodeGlLines(lr, phase);
+export function encodeGlLines(lr: GlLineRenderer, phase: GlLinePhase = 'all', viewMask = 0xffffffff): number {
+  return lr.ops.encodeGlLines(lr, phase, viewMask);
+}
+
+/** Draws the on-top sets the view admits, over everything (gl/line-draw.ts encodeGlTopLines). Allocation-free. */
+export function encodeGlTopLines(lr: GlLineRenderer, viewMask: number, skipBlended: boolean): number {
+  return lr.ops.encodeGlTopLines(lr, viewMask, skipBlended);
 }
 
 /** Frees every set and the programs (lost: the context is gone, nothing to delete). */
