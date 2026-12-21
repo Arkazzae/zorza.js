@@ -146,7 +146,7 @@ export function createAdapter(): Adapter {
   let sharedWidth = 0, sharedHeight = 0;
   let prefetched: Promise<Awaited<ReturnType<Awaited<ReturnType<typeof fetchPackStream>>['content']>>[]> | null = null;
 
-  const adapter: Adapter = {
+  const adapter: Adapter & { readonly debug: unknown } = {
     id: 'zorza', version: 'working tree',
     get backend() { return backend; },
     async init(canvas: HTMLCanvasElement, o: AdapterOptions) {
@@ -181,7 +181,7 @@ export function createAdapter(): Adapter {
       if (output) { sharedWidth = o.width; sharedHeight = o.height; sharedDepth = output.depth; }
       if (output && backend !== 'webgpu') throw new Error('S6 shared optics runs on WebGPU only (a single-sample HDR handoff of its renderer)');
       engine = await createBenchmarkEngine(canvas, {
-        tier: tier as Tier, fixedDt: 1 / 60, timestamps: false, backend,
+        tier: tier as Tier, fixedDt: 1 / 60, timestamps: o.params.get('timestamps') === '1', backend,
         onError: (m: string) => { if (engineReports.length < 32) engineReports.push(m); console.error(`zorza: ${m}`); },
       }, opaqueColor, output);
       if (startedBackend(engine) !== backend) throw new Error(`Zorza started ${startedBackend(engine)}, not the forced ${backend}`);
@@ -456,6 +456,8 @@ export function createAdapter(): Adapter {
       engine.frame(es, camera, now);
       if (presentOptics && !presentedOptics) throw new Error('Zorza engine build does not support S6 shared optics');
     },
+    // For `zorzajs profile` (tools/bench/profile.ts), which records the engine's own frames.
+    get debug() { return { engine }; },
     destroy() {
       presentOptics?.destroy();
       presentOptics = undefined;

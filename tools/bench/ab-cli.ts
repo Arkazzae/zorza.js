@@ -61,19 +61,19 @@ export interface Plan {
 }
 export interface Request { command: 'bench' | 'perf'; plans: Plan[]; noise?: string; out: string }
 
-function whole(value: string | undefined, fallback: number, name: string, min: number, max: number): number {
+export function whole(value: string | undefined, fallback: number, name: string, min: number, max: number): number {
   if (value === undefined) return fallback;
   const n = Number(value);
   if (!Number.isInteger(n) || n < min || n > max) throw new Error(`--${name} takes a whole number from ${min} to ${max}, got '${value}'`);
   return n;
 }
 
-function known<T extends string>(value: string, name: string, list: readonly T[]): T {
+export function known<T extends string>(value: string, name: string, list: readonly T[]): T {
   if (!list.includes(value as T)) throw new Error(`--${name} takes ${list.join(', ')}, got '${value}'`);
   return value as T;
 }
 
-function checkScene(scene: string, scenes: readonly string[]): string {
+export function checkScene(scene: string, scenes: readonly string[]): string {
   if (!scenes.includes(scene.split(':')[0])) {
     throw new Error(`unknown bench scene '${scene}'; scenes: ${scenes.join(', ')}`);
   }
