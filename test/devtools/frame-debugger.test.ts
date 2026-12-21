@@ -262,6 +262,27 @@ test('WebGPU: bundles recorded before the debugger are replayed from the scene\'
   assert.ok(mainDraws(known)[0].bindings.find(b => b.group === 1)!.entries!.some(e => e.label === 'paint'));
 });
 
+test('under engine.start, next() records one frame of the loop', async () => {
+  await rig('webgpu', async ({ engine, fake }) => {
+    const debug = createFrameDebugger(engine);
+    const scene = await engine.createScene(content()), c = camera(engine);
+    plant(scene);
+    let after = 0;
+    engine.start(scene, c, undefined, () => { after++; });
+    fake!.stepFrame(16);
+    const next = debug.next();
+    fake!.stepFrame(32);
+    const { recording } = await next;
+    assert.equal(recording.frame, engine.stats.frame);
+    assert.deepEqual(mainDraws(recording).map(nameOf).sort(), Object.keys(PLANTED).sort());
+    assert.equal(recording.totals.sceneDraws, engine.stats.drawCalls);
+    fake!.stepFrame(48);
+    assert.equal(after, 3);
+    engine.stop();
+    debug.detach();
+  });
+});
+
 test('WebGPU: attachments are copied on request, and over the cap the capture refuses with the size', async () => {
   await rig('webgpu', async ({ engine, fake }) => {
     engine.post.bloom = 0.2;
