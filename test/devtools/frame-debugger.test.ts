@@ -1,0 +1,333 @@
+// The frame debugger of zorzajs/devtools over both backends' fakes: a scene whose draws and batch breaks are planted,
+// bundles recorded before and after it attached, attach and detach leaving nothing behind, the capture cap, and the
+// memory inspector's last use.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { batchBreak, createFrameDebugger, featureNames, inspectMemory, type DrawKey, type FrameDraw, type FrameRecording } from '../../src/devtools/index.ts';
+import { createEngine, lookAt, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { installFakeWebGpu, type FakeWebGpu } from '../render/fakes.ts';
+import { image, material, mesh } from '../render/teardown-scene.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
+
+type Backend = 'webgpu' | 'webgl2';
+
+/** The same quad with 32-bit indices: it lives in the other index buffer. */
+const wide: MeshDesc = { ...mesh('wide', 'static', 0), indexFormat: 'uint32', indices: new Uint8Array(new Uint32Array([0, 1, 2, 0, 2, 3]).buffer) };
+
+/** Meshes `a`, `b` and `wide` draw with `red`; `ghost` is blended. `red` and `blue` differ in their texture alone. */
+function content(statics: SceneContent['statics'] = []): SceneContent {
+  return {
+    meshes: [mesh('a', 'static', 0), mesh('b', 'static', 0), wide, mesh('ghost', 'static', 2)],
+    textures: [
+      { name: 'paint', usage: 'color', colorSpace: 'srgb', image: image() },
+      { name: 'ink', usage: 'color', colorSpace: 'srgb', image: image() },
+    ],
+    materials: [material('red', { colorTexture: 0 }), material('blue', { colorTexture: 1 }), material('mist', { alphaMode: 'blend', alpha: 0.5 })],
+    statics,
+  };
+}
+
+/** What each planted draw is, stated here and not read back from the engine. */
+const PLANTED: Record<string, { instances: number; pipeline: string; textures: string; page: number }> = {
+  'a red': { instances: 3, pipeline: 'opaque', textures: 'paint', page: 16 },
+  'a blue': { instances: 2, pipeline: 'opaque', textures: 'ink', page: 16 },
+  'b red': { instances: 1, pipeline: 'opaque', textures: 'paint', page: 16 },
+  'wide red': { instances: 1, pipeline: 'opaque', textures: 'paint', page: 32 },
+  'ghost mist': { instances: 1, pipeline: 'blend', textures: '', page: 16 },
+};
+
+function plant(scene: Scene): void {
+  for (let i = 0; i < 3; i++) scene.add('a', { position: [i - 4, 0, 0] });
+  for (let i = 0; i < 2; i++) scene.add('a', { position: [i + 2, 0, 0], material: 'blue' });
+  scene.add('b', { position: [0, 2, 0] });
+  scene.add('wide', { position: [0, -2, 0] });
+  scene.add('ghost', { position: [0, 0, 2] });
+}
+
+type Loose = Record<string, (...a: never[]) => unknown> & Record<string, number>;
+
+/**
+ * The state queries the fake context lacks, answered from the calls made on it: texture bindings, sampler uniforms and
+ * framebuffer attachments.
+ */
+function answerQueries(context: WebGL2RenderingContext): void {
+  const gl = context as unknown as Loose;
+  const set = gl as unknown as Record<string, unknown>;
+  let program: object | null = null, unit = gl.TEXTURE0, fbo: object | null = null;
+  const textures = new Map<number, object | null>(), samplers = new Map<object, Map<string, number>>();
+  const attached = new Map<object, Map<number, [type: number, object: object]>>();
+  const after = (name: string, also: (...a: never[]) => void): void => {
+    const original = gl[name];
+    set[name] = (...a: never[]) => { also(...a); return original(...a); };
+  };
+  after('activeTexture', ((u: number) => { unit = u; }) as never);
+  after('bindTexture', ((_t: number, texture: object | null) => { textures.set(unit, texture); }) as never);
+  after('useProgram', ((p: object | null) => { program = p; }) as never);
+  after('uniform1i', ((at: { uniform: string }, value: number) => {
+    let of = samplers.get(program!);
+    if (of === undefined) samplers.set(program!, of = new Map());
+    of.set(at.uniform, value);
+  }) as never);
+  after('bindFramebuffer', ((target: number, next: object | null) => { if (target !== gl.READ_FRAMEBUFFER) fbo = next; }) as never);
+  const attach = (point: number, type: number, object: object): void => {
+    let of = attached.get(fbo!);
+    if (of === undefined) attached.set(fbo!, of = new Map());
+    of.set(point, [type, object]);
+  };
+  after('framebufferTexture2D', ((_t: number, point: number, _k: number, texture: object) => attach(point, gl.TEXTURE, texture)) as never);
+  after('framebufferRenderbuffer', ((_t: number, point: number, _k: number, buffer: object) => attach(point, gl.RENDERBUFFER, buffer)) as never);
+  const parameter = gl.getParameter as (p: number) => unknown, programParameter = gl.getProgramParameter as (p: object, n: number) => unknown;
+  set.getParameter = (p: number) => (p === gl.TEXTURE_BINDING_2D ? textures.get(unit) ?? null : parameter(p as never));
+  set.getProgramParameter = (p: object, name: number) => (name === gl.ACTIVE_UNIFORMS ? samplers.get(p)?.size ?? 0 : programParameter(p as never, name as never));
+  set.getActiveUniform = (p: object, i: number) => ({ name: [...samplers.get(p)!.keys()][i], type: gl.SAMPLER_2D });
+  set.getUniform = (p: object, at: { uniform: string }) => samplers.get(p)!.get(at.uniform);
+  set.getFramebufferAttachmentParameter = (_t: number, point: number, name: number) => {
+    const at = fbo === null ? undefined : attached.get(fbo)?.get(point);
+    return name === gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE ? at?.[0] ?? gl.NONE : at?.[1] ?? null;
+  };
+}
+
+interface Rig { engine: Engine; fake: FakeWebGpu | null; canvas: object; context: object | null }
+
+let clock = 0;
+
+async function rig(backend: Backend, run: (r: Rig) => Promise<void>): Promise<void> {
+  const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
+  const gl = fake ? null : createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl;
+  if (gl) answerQueries(gl);
+  const canvas = fake ? fake.canvas : new FakeCanvas(gl!, 64, 48).canvas;
+  try {
+    const engine = await createEngine(canvas, { backend, tier: 'high', fixedDt: 1 / 60, onError: m => assert.fail(m) });
+    await run({ engine, fake, canvas, context: gl });
+    engine.destroy();
+    assert.deepEqual(fake?.misuse ?? [], []);
+  } finally {
+    fake?.restore();
+  }
+}
+
+function camera(engine: Engine) {
+  const c = engine.createCamera();
+  lookAt(c, 0, 0, 20, 0, 0, 0);
+  return c;
+}
+
+const mainDraws = (r: FrameRecording): FrameDraw[] => r.passes.filter(p => p.main).flatMap(p => p.draws);
+const nameOf = (d: FrameDraw): string => `${d.object!.mesh} ${d.object!.materials.join('+')}`;
+
+/** The reason two planted draws cannot be one, from PLANTED alone. */
+function reason(a: FrameDraw, b: FrameDraw): string {
+  const x = PLANTED[nameOf(a)], y = PLANTED[nameOf(b)];
+  if (x.pipeline !== y.pipeline) return 'pipeline';
+  if (x.textures !== y.textures) return 'textureSet';
+  if (x.page !== y.page) return 'geometryPage';
+  return 'geometry';
+}
+
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: the planted draws and batch breaks are reported exactly, and the count is the engine's`, async () => {
+    await rig(backend, async ({ engine }) => {
+      const debug = createFrameDebugger(engine);
+      const scene = await engine.createScene(content(), { dynamicCapacity: 16 }), c = camera(engine);
+      plant(scene);
+      engine.frame(scene, c, (clock += 16));
+      const { recording } = debug.capture(() => engine.frame(scene, c, (clock += 16)));
+      const draws = mainDraws(recording);
+      assert.deepEqual(draws.map(nameOf).sort(), Object.keys(PLANTED).sort());
+      for (const d of draws) {
+        assert.equal(d.instanceCount, PLANTED[nameOf(d)].instances, nameOf(d));
+        assert.equal(d.indexCount, 6);
+        assert.equal(d.object!.slots!.length, d.instanceCount);
+        assert.equal(d.object!.static, false);
+      }
+      assert.equal(recording.totals.sceneDraws, 5);
+      assert.equal(recording.totals.sceneDraws, engine.stats.drawCalls);
+      assert.equal(recording.totals.engineDrawCalls, engine.stats.drawCalls);
+      assert.equal(recording.totals.complete, true);
+      for (let i = 1; i < draws.length; i++) assert.equal(draws[i].batchBreak, reason(draws[i - 1], draws[i]), `${nameOf(draws[i - 1])} → ${nameOf(draws[i])}`);
+      // Every planted break is there at least once.
+      const found = new Set(draws.slice(1).map(d => d.batchBreak));
+      for (const planted of ['pipeline', 'textureSet']) assert.ok(found.has(planted as never), planted);
+      const red = draws.find(d => nameOf(d) === 'a red')!;
+      assert.ok(red.pipeline.features!.includes('base colour map'), `${red.pipeline.features}`);
+      const textures = red.bindings.flatMap(b => b.entries ?? []).filter(e => e.kind === 'texture');
+      const paint = textures.find(t => t.label === 'paint');
+      assert.ok(paint, textures.map(t => t.label).join());
+      assert.deepEqual([paint.width, paint.height], [8, 8]);
+      assert.equal(paint.format, backend === 'webgpu' ? 'rgba8unorm-srgb' : 'SRGB8_ALPHA8');
+      // The pass that draws the scene names what it draws into.
+      const main = recording.passes.find(p => p.main)!;
+      assert.ok(main.color.length > 0 && main.color.every(a => a.label.length > 0), JSON.stringify(main.color));
+      assert.match(main.depth!.label, /depth/);
+      // Plain JSON.
+      assert.deepEqual(JSON.parse(JSON.stringify(recording)), recording);
+      assert.deepEqual([recording.format, recording.version, recording.backend, recording.frame], ['zorza-frame', 1, backend, engine.stats.frame]);
+      debug.detach();
+    });
+  });
+
+  test(`${backend}: a view list gives each view its passes, and one view can be kept`, async () => {
+    await rig(backend, async ({ engine }) => {
+      const debug = createFrameDebugger(engine);
+      const scene = await engine.createScene(content(), { dynamicCapacity: 16 });
+      plant(scene);
+      const views = await engine.prepareViews(scene, [
+        { camera: camera(engine), rect: { x: 0, y: 0, width: 32, height: 48 } }, { camera: camera(engine), rect: { x: 32, y: 0, width: 32, height: 48 } },
+      ]);
+      engine.frameViews(scene, views, (clock += 16));
+      const all = debug.capture(() => engine.frameViews(scene, views, (clock += 16))).recording;
+      assert.equal(all.totals.sceneDraws, 10);
+      assert.equal(all.totals.sceneDraws, engine.stats.drawCalls);
+      assert.deepEqual(all.views.map(v => [v.index, v.record!.frame]), [[0, engine.stats.frame], [1, engine.stats.frame]]);
+      const [first, second] = [0, 1].map(v => mainDraws(all).filter(d => all.passes.find(p => p.draws.includes(d))!.view === v));
+      assert.deepEqual([first.length, second.length], [5, 5]);
+      assert.equal(second[0].batchBreak, 'view');
+      const one = debug.capture(() => engine.frameViews(scene, views, (clock += 16)), { view: 1 }).recording;
+      assert.ok(one.passes.length > 0 && one.passes.every((p, i) => p.view === 1 && p.index === i));
+      assert.deepEqual([one.totals.sceneDraws, one.totals.engineDrawCalls, one.views.length], [5, null, 1]);
+      debug.detach();
+    });
+  });
+
+  test(`${backend}: attaching and detaching twice leaves nothing behind`, async () => {
+    await rig(backend, async ({ engine, context }) => {
+      const scene = await engine.createScene(content()), c = camera(engine);
+      plant(scene);
+      const device = backend === 'webgpu' ? (await import('../../src/core/viewport.ts')).viewports.get(engine)!.device as unknown as { device: object; context: object } : null;
+      const targets: object[] = device ? [engine, device.device, device.context] : [engine, context!];
+      const own = () => targets.map(t => Object.fromEntries(Object.getOwnPropertyNames(t).map(n => [n, Object.getOwnPropertyDescriptor(t, n)!.value])));
+      const before = own();
+      const unchanged = () => own().forEach((now, i) => {
+        // The fake context makes a method the first time it is asked for, so only a fake device's names are fixed.
+        if (device) assert.deepEqual(Object.keys(now).sort(), Object.keys(before[i]).sort());
+        for (const [name, value] of Object.entries(before[i])) {
+          if (typeof value === 'function') assert.equal(now[name], value, name);
+        }
+      });
+      for (let round = 0; round < 2; round++) {
+        const debug = createFrameDebugger(engine);
+        assert.throws(() => createFrameDebugger(engine), /already attached/);
+        debug.capture(() => engine.frame(scene, c, (clock += 16)));
+        const waiting = debug.next();
+        engine.frame(scene, c, (clock += 16));
+        assert.ok((await waiting).recording.totals.draws > 0);
+        const never = debug.next();
+        debug.detach();
+        debug.detach();
+        await assert.rejects(never, /detached/);
+        unchanged();
+        assert.throws(() => debug.capture(() => engine.frame(scene, c, (clock += 16))), /detached/);
+      }
+      engine.frame(scene, c, (clock += 16));
+    });
+  });
+
+  test(`${backend}: a failing or idle draw leaves the debugger ready`, async () => {
+    await rig(backend, async ({ engine }) => {
+      const debug = createFrameDebugger(engine);
+      const scene = await engine.createScene(content()), c = camera(engine);
+      assert.throws(() => debug.capture(() => { throw new Error('mine'); }), /^Error: mine$/);
+      assert.throws(() => debug.capture(() => {}), /no frame was drawn/);
+      assert.throws(() => debug.capture(() => engine.frame(scene, c, (clock += 16)), { view: -1 }), /view must be/);
+      assert.ok(debug.capture(() => engine.frame(scene, c, (clock += 16))).recording.passes.length > 0);
+      debug.detach();
+    });
+  });
+}
+
+test('WebGPU: bundles recorded before the debugger are replayed from the scene\'s lists and match the recorded ones', async () => {
+  const statics = [{ mesh: 0, position: [-1, 0, 0] as [number, number, number] }, { mesh: 0, position: [1, 0, 0] as [number, number, number] }, { mesh: 2, position: [0, 1, 0] as [number, number, number] }];
+  const record = async (early: boolean): Promise<FrameRecording> => {
+    let out!: FrameRecording;
+    await rig('webgpu', async ({ engine }) => {
+      const before = early ? createFrameDebugger(engine) : null;
+      const scene = await engine.createScene(content(statics)), c = camera(engine);
+      engine.frame(scene, c, (clock += 16));
+      const debug = before ?? createFrameDebugger(engine);
+      out = debug.capture(() => engine.frame(scene, c, (clock += 16))).recording;
+      assert.equal(out.totals.sceneDraws, engine.stats.drawCalls);
+    });
+    return out;
+  };
+  const known = await record(true), late = await record(false);
+  const shape = (r: FrameRecording) => mainDraws(r).map(d => [nameOf(d), d.instanceCount, d.object!.static, d.object!.chunk, d.pipeline.label, d.batchBreak]);
+  assert.deepEqual(shape(late), shape(known));
+  assert.ok(mainDraws(known).length > 0 && mainDraws(known).every(d => d.object!.materials.join() === 'red' && d.indexCount! > 0));
+  assert.ok(mainDraws(known).every(d => d.source === 'bundle' && d.object!.static === true));
+  assert.ok(mainDraws(late).every(d => d.source === 'scene-list'));
+  // What the debugger did not see being made is said to be unavailable, not guessed.
+  const group = mainDraws(late)[0].bindings.find(b => b.group === 1)!;
+  assert.equal(group.entries, null);
+  assert.match(group.unavailable!, /before the debugger/);
+  assert.ok(mainDraws(known)[0].bindings.find(b => b.group === 1)!.entries!.some(e => e.label === 'paint'));
+});
+
+test('WebGPU: attachments are copied on request, and over the cap the capture refuses with the size', async () => {
+  await rig('webgpu', async ({ engine, fake }) => {
+    engine.post.bloom = 0.2;
+    const debug = createFrameDebugger(engine, { attachments: true });
+    const scene = await engine.createScene(content()), c = camera(engine);
+    plant(scene);
+    engine.frame(scene, c, (clock += 16));
+    const plain = debug.capture(() => engine.frame(scene, c, (clock += 16)));
+    assert.deepEqual(await plain.attachments, []);
+    const buffers = fake!.created.buffer;
+    // The resolved scene colour: 64 × 48 texels of rg11b10ufloat, 4 bytes each, rows of 256 bytes.
+    const wanted = 256 * 48;
+    const got = debug.capture(() => engine.frame(scene, c, (clock += 16)), { attachments: { passes: ['forward'], maxBytes: wanted } });
+    const images = await got.attachments;
+    const forward = got.recording.passes.find(p => p.label === 'forward')!;
+    assert.deepEqual(images.map(i => [i.pass, i.slot, i.width, i.height, i.bytesPerPixel, i.data.length]),
+      [[forward.index, 'color0', 64, 48, 4, wanted]]);
+    assert.equal(fake!.created.buffer, buffers + 1);
+    const over = debug.capture(() => engine.frame(scene, c, (clock += 16)), { attachments: { passes: ['forward'], maxBytes: wanted - 1 } });
+    await assert.rejects(over.attachments, new RegExp(`need ${wanted} bytes .* cap of ${wanted - 1}`));
+    assert.equal(fake!.created.buffer, buffers + 1, 'nothing is allocated past the cap');
+    assert.ok([...fake!.live].every(r => r.label !== 'frame capture'), 'staging buffers are destroyed');
+    assert.throws(() => debug.capture(() => {}, { attachments: { maxBytes: 0 } }), /maxBytes/);
+    debug.detach();
+  });
+});
+
+test('a retained texture is named with its owner and last use, and gone after release', async () => {
+  const inspector = inspectMemory();
+  try {
+    await rig('webgpu', async ({ engine }) => {
+      const debug = createFrameDebugger(engine);
+      const scene = await engine.createScene(content()), c = camera(engine);
+      plant(scene);
+      engine.frame(scene, c, (clock += 16));
+      const paint = () => inspector.snapshot().resources.filter(r => r.label === 'paint');
+      assert.deepEqual(paint().map(r => [r.owner, r.lastUsedFrame]), [['scene 1', null]]);
+      debug.capture(() => engine.frame(scene, c, (clock += 16)));
+      const used = engine.stats.frame;
+      engine.frame(scene, c, (clock += 16));
+      assert.deepEqual(paint().map(r => [r.owner, r.lastUsedFrame]), [['scene 1', used]]);
+      assert.equal(inspector.snapshot().deviceBytes, null);
+      scene.destroy();
+      assert.deepEqual(paint(), []);
+      debug.detach();
+    });
+  } finally {
+    inspector.stop();
+  }
+});
+
+test('batch break names the first key that differs, and feature words read by name', () => {
+  const key: DrawKey = { view: 0, pass: 0, pipeline: 'p', material: 1, textures: 'x', page: 'v/i', range: '0:6:0', blended: false, firstInstance: 0, instanceCount: 1 };
+  const other = (change: Partial<DrawKey>) => batchBreak(key, { ...key, ...change });
+  assert.equal(other({ view: 1, pipeline: 'q' }), 'view');
+  assert.equal(other({ pass: 1, pipeline: 'q' }), 'pass');
+  assert.equal(other({ pipeline: 'q', material: 2 }), 'pipeline');
+  assert.equal(other({ material: 2 }), 'material');
+  assert.equal(other({ material: 2, textures: 'y' }), 'textureSet');
+  assert.equal(batchBreak({ ...key, textures: null }, { ...key, material: 2, textures: null }), 'textureSet');
+  assert.equal(other({ page: 'v/j', range: '6:6:0' }), 'geometryPage');
+  assert.equal(other({ range: '6:6:0' }), 'geometry');
+  assert.equal(other({ firstInstance: 5 }), 'instanceRange');
+  assert.equal(batchBreak({ ...key, blended: true }, { ...key, blended: true, firstInstance: 5 }), 'blendOrder');
+  // Bits 0, 2 and 8: a base colour map, an ORM map and vertex colours; bit 30 per-axis scale; bit 12 of the second word.
+  assert.deepEqual(featureNames((1 << 0) | (1 << 2) | (1 << 8) | (1 << 30), 1 << 12),
+    ['base colour map', 'ORM map', 'vertex colours', 'per-axis scale', 'second word bit 12']);
+});

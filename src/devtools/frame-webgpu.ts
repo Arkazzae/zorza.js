@@ -244,10 +244,17 @@ function recordFrame(
     // A texture itself may stand where a view is wanted.
     return notes.views.get(view) ?? ('format' in view ? view as GPUTexture : null);
   };
-  const describeTexture = (texture: GPUTexture): FrameResource => ({
-    kind: 'texture', label: canvas.has(texture) ? 'canvas' : texture.label, format: texture.format,
-    width: texture.width, height: texture.height, samples: texture.sampleCount,
-  });
+  const describeTexture = (texture: GPUTexture): FrameResource => {
+    const out: FrameResource = { kind: 'texture', label: canvas.has(texture) ? 'canvas' : texture.label };
+    // Only what the object says: the record stays plain JSON.
+    if (texture.width !== undefined) {
+      out.format = texture.format;
+      out.width = texture.width;
+      out.height = texture.height;
+      out.samples = texture.sampleCount;
+    }
+    return out;
+  };
   const describeResource = (binding: number, resource: GPUBindingResource): FrameResource => {
     const buffer = (resource as GPUBufferBinding).buffer;
     if (buffer !== undefined) {
