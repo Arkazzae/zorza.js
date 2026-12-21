@@ -20,7 +20,7 @@ import {
 import { createFakeGl, FakeCanvas, type Call, type FakeGl } from '../gpu/fake-gl.ts';
 import { preprocess, samplersOf } from './glsl-text.ts';
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
-await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
+await loadForwardText({ glass: true, clearcoat: true, specular: true, secondaryUv: true, customEnvironment: true });
 
 
 test('webgl2 glass programs: keys, the specular text, and at most FRAGMENT_SAMPLERS samplers in the fullest fragment stage', () => {

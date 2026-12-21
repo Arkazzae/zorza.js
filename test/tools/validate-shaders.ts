@@ -41,7 +41,7 @@ import { TEX_BASE, UNLIT } from '../../src/render/materials.ts';
 // The glass text loads as a scene with a glass material loads it (forward-pipelines.ts).
 await (await import('../../shaders/forward.wgsl.ts')).loadGlassText();
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
-await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
+await loadForwardText({ glass: true, clearcoat: true, specular: true, secondaryUv: true, customEnvironment: true });
 
 export interface ShaderModule { id: string; wgsl: string }
 export interface ShaderProgram { id: string; vertex: string; fragment: string }

@@ -21,7 +21,7 @@ import { baseTextureOf, unjitterHook, unjitterIndex } from '../../src/render/vie
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
-await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
+await loadForwardText({ glass: true, clearcoat: true, specular: true, secondaryUv: true, customEnvironment: true });
 
 test('the frame block holds the jitter where both resolves write it, in the slot the reserved probe grid had', () => {
   assert.equal(F_JITTER, f32Index(FrameStruct, 'jitter'));

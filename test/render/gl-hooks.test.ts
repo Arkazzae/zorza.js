@@ -24,7 +24,7 @@ import { forwardFragmentGlsl, loadForwardText, forwardFragmentSamplers, forwardV
 import { FEATURE_FOG, FEATURE_GLASS, FEATURE_SPECULAR_SHIFT, SPECULAR_BOTH_MAPS, TEX_ALL, TEX_BASE, UNLIT } from '../../src/render/materials.ts';
 import { preprocess, samplersOf } from './glsl-text.ts';
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
-await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
+await loadForwardText({ glass: true, clearcoat: true, specular: true, secondaryUv: true, customEnvironment: true });
 
 test('the engine names a hook may not take are written out as the WGSL declares them', () => {
   // On a mismatch, write [...engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl)].sort() into hook-engine-names.ts.

@@ -10,7 +10,7 @@ import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
 import { forwardVertexGlsl, forwardFragmentGlsl, loadForwardText } from '../../shaders/gl/forward.glsl.ts';
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
-await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
+await loadForwardText({ glass: true, clearcoat: true, specular: true, secondaryUv: true, customEnvironment: true });
 
 const names = new Set(HOOK_ENGINE_NAMES);
 const desc = {

@@ -21,7 +21,7 @@ import {
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { preprocess, samplersOf } from './glsl-text.ts';
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
-await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
+await loadForwardText({ glass: true, clearcoat: true, specular: true, secondaryUv: true, customEnvironment: true });
 
 const COAT_WORDS = [
   FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, TEX_ALL | FEATURE_CLEARCOAT_ALL, TEX_ALL | FEATURE_CLEARCOAT_ALL | (SPECULAR_BOTH_MAPS << FEATURE_SPECULAR_SHIFT),

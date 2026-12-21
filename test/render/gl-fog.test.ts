@@ -18,7 +18,7 @@ import { forwardFragmentGlsl, loadForwardText, forwardVertexGlsl } from '../../s
 import { linesGlsl } from '../../shaders/gl/lines.glsl.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
-await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
+await loadForwardText({ glass: true, clearcoat: true, specular: true, secondaryUv: true, customEnvironment: true });
 
 test('webgl2 fog text: both stages declare the fog block; the colour is mixed before the 8-bit range, additive light fades', () => {
   const fogged = optionsOf(FEATURE_FOG, 0, 0), plain = optionsOf(0, 0, 0);

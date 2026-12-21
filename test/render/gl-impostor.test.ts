@@ -13,7 +13,7 @@ import type { HookDef } from '../../src/render/hooks.ts';
 import { glVertexLayout } from '../../src/render/gl/vertex.ts';
 import { ALPHA_MASK, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_IMPOSTOR, TEX_BASE, TEX_ORM, UNLIT } from '../../src/render/materials.ts';
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
-await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
+await loadForwardText({ glass: true, clearcoat: true, specular: true, secondaryUv: true, customEnvironment: true });
 
 const IMPOSTOR = FEATURE_IMPOSTOR | TEX_BASE | TEX_ORM;
 

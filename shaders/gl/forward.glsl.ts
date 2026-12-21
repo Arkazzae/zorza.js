@@ -18,14 +18,13 @@ import { INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, InstanceStruct } fro
 import { LightStruct } from '../../src/render/lights.ts';
 import {
   MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
-  MB_NORMAL_HANDED, M_SECONDARY_SLOTS, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, MS_FACTOR, MS_UV_LINEAR,
-  MS_UV_OFFSET, MaterialStruct, materialFloatsWgsl, REGION_BASE_PLACEMENT, REGION_SECONDARY_UV,
-  REGION_SPECULAR, UV1_EMISSIVE, UV1_NORMAL,
-  UV1_ORM, UV1_SPECULAR, UV1_SPECULAR_COLOR, 
+  MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET,   MaterialStruct, materialFloatsWgsl, REGION_BASE_PLACEMENT, 
+  
+  
 } from '../../src/render/material-layout.ts';
 import { glslStruct, glslTableReader } from '../../src/render/gl/struct-glsl.ts';
 import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL, VIEW_GLSL } from './common.glsl.ts';
-import { PBR_GLSL, PBR_SPECULAR_GLSL } from './pbr.glsl.ts';
+import { PBR_GLSL } from './pbr.glsl.ts';
 import TONEMAP_GLSL from './tonemap.glsl.ts';
 import { MORPH_DECLARATIONS_GLSL, MORPH_VERTEX_GLSL } from './morph.glsl.ts';
 import { SHADOW_SAMPLE_GLSL } from './shadow-sample.glsl.ts';
@@ -353,16 +352,20 @@ const m = (v: string, at: number, count: 1 | 2 | 4): string => materialFloatsWgs
 // The text that only some content needs, once loaded (loadForwardText).
 let glass: typeof import('./forward-glass.glsl.ts') | undefined;
 let coat: typeof import('./forward-coat.glsl.ts') | undefined;
+let specular: typeof import('./forward-specular.glsl.ts') | undefined;
+let secondary: typeof import('./forward-secondary-uv.glsl.ts') | undefined;
 let custom: typeof import('./forward-environment.glsl.ts') | undefined;
 
 /**
- * Loads the parts of the forward text that options like these need: glass, a clear coat, a custom environment. A scene
- * build awaits it before it makes such a program; forwardFragmentGlsl throws for one that did not. Idempotent.
+ * Loads the parts of the forward text that options like these need: glass, a clear coat, KHR specular, a secondary
+ * UV stream, a custom environment. A scene build awaits it before it makes such a program; forwardFragmentGlsl throws for one that did not. Idempotent.
  */
-export async function loadForwardText(options: Pick<ForwardGlslOptions, 'glass' | 'clearcoat' | 'customEnvironment'>): Promise<void> {
+export async function loadForwardText(options: Pick<ForwardGlslOptions, 'glass' | 'clearcoat' | 'specular' | 'secondaryUv' | 'customEnvironment'>): Promise<void> {
   await Promise.all([
     options.glass && import('./forward-glass.glsl.ts').then((m) => { glass = m; }),
     options.clearcoat && import('./forward-coat.glsl.ts').then((m) => { coat = m; }),
+    options.specular && import('./forward-specular.glsl.ts').then((m) => { specular = m; }),
+    options.secondaryUv && import('./forward-secondary-uv.glsl.ts').then((m) => { secondary = m; }),
     options.customEnvironment && import('./forward-environment.glsl.ts').then((m) => { custom = m; }),
   ]);
 }
@@ -373,7 +376,7 @@ export async function loadForwardText(options: Pick<ForwardGlslOptions, 'glass' 
  * or fs_blend.
  */
 export function forwardFragmentGlsl(o: ForwardGlslOptions, rangeCompressed = false): string {
-  if ((o.glass && glass === undefined) || (o.clearcoat && coat === undefined) || (o.customEnvironment && custom === undefined)) {
+  if ((o.glass && glass === undefined) || (o.clearcoat && coat === undefined) || (o.specular && specular === undefined) || (o.secondaryUv && secondary === undefined) || (o.customEnvironment && custom === undefined)) {
     throw new EngineError('forward.glsl.ts: the text of these options is not loaded (await loadForwardText first)');
   }
   return `${GLSL_HEADER}${defines(o)}${rangeCompressed ? '\n#define RANGE_COMPRESSED' : ''}
@@ -439,10 +442,7 @@ uniform sampler2D envBrdf;
 #endif
 ${glslTableReader(LightStruct, 'readLight', 'lights', 'uint')}
 ${PBR_GLSL}
-#ifdef SPECULAR
-${PBR_SPECULAR_GLSL}
-#endif
-${SHADOW_SAMPLE_GLSL}
+${specular === undefined ? '' : `#ifdef SPECULAR\n${specular.PBR_SPECULAR_GLSL}\n#endif\n`}${SHADOW_SAMPLE_GLSL}
 #endif
 ${VARYINGS('in')}
 layout(location = 0) out vec4 fragColor;
@@ -492,19 +492,10 @@ Surface sampleSurface(bool front) {
   vec2 uv = v_uv.xy;
   // Placement blocks of this material (the placed text): N + slot and 2·N + slot, N = frame.counts.w.
   uint blocks = frame.counts.w;
-#ifdef SECONDARY_UV
-  // forward.wgsl.ts forwardSecondaryUvWgsl: the slots the material's region-${REGION_SECONDARY_UV} block marks read the secondary stream.
-  MaterialParams alt = readMaterial(${REGION_SECONDARY_UV}u * blocks + v_ids.x);
-  uint uvSlots = uint(${m('alt', M_SECONDARY_SLOTS, 1)});
-  vec2 normalInput = (uvSlots & ${UV1_NORMAL}u) != 0u ? v_secondaryUv : uv;
-  vec2 ormInput = (uvSlots & ${UV1_ORM}u) != 0u ? v_secondaryUv : uv;
-  vec2 emissiveInput = (uvSlots & ${UV1_EMISSIVE}u) != 0u ? v_secondaryUv : uv;
-#else
-  vec2 normalInput = uv;
+${secondary?.inputs() ?? `  vec2 normalInput = uv;
   vec2 ormInput = uv;
   vec2 emissiveInput = uv;
-#endif
-  vec2 uvNormal = normalInput;
+`}  vec2 uvNormal = normalInput;
   vec2 uvOrm = ormInput;
   vec2 uvEmissive = emissiveInput;
 #ifdef UVX_NORMAL
@@ -559,28 +550,7 @@ Surface sampleSurface(bool front) {
     b = v_tangent.w * ${m('p', MB_NORMAL_HANDED, 1)} * cross(ng, t);
   }
 #endif
-#ifdef SECONDARY_UV
-  {
-    // The packed tangent frame belongs to the primary UVs: recover the secondary stream's frame from its own gradients.
-    // GL's window y points up, which turns dFdy of both the position and the UV over: the frame is the same.
-    vec3 dpX = dFdx(v_world);
-    vec3 dpY = dFdy(v_world);
-    vec2 duvX = dFdx(uvNormal);
-    vec2 duvY = dFdy(uvNormal);
-    if ((uvSlots & ${UV1_NORMAL}u) != 0u) {
-      float det = duvX.x * duvY.y - duvX.y * duvY.x;
-      vec3 u = (dpX * duvY.y - dpY * duvX.y) * sign(det);
-      vec3 v = (dpY * duvX.x - dpX * duvY.x) * sign(det);
-      vec3 planeU = u - ng * dot(ng, u);
-      if (dot(planeU, planeU) > 0.0) {
-        t = normalize(planeU);
-        vec3 side = cross(ng, t);
-        b = dot(side, v) < 0.0 ? -side : side;
-      }
-    }
-  }
-#endif
-  if (!front) { ng = -ng; t = -t; b = -b; }
+${secondary?.FRAME_GLSL ?? ''}  if (!front) { ng = -ng; t = -t; b = -b; }
   // Two-channel normal map (+Y green up, glTF); z reconstructed.
   vec2 tn = nTex * 2.0 - 1.0;
   float tz = sqrt(clamp(1.0 - dot(tn, tn), 0.0, 1.0));
@@ -601,37 +571,7 @@ Surface sampleSurface(bool front) {
   s.metallic = clamp(mp.pbr.y * orm.b, 0.0, 1.0);
   s.occlusion = 1.0 + mp.pbr.w * (orm.r - 1.0);
   s.emissive = mp.emissive.rgb * emissiveTexel;
-${coat?.sample() ?? ''}#ifdef SPECULAR
-  {
-    // forward.wgsl.ts SPECULAR_SAMPLE: the factors and the textures' placement are the material's specular block,
-    // region ${REGION_SPECULAR}: ${REGION_SPECULAR}·N + slot; the clamp is the extension's, before the weight.
-    MaterialParams sp = readMaterial(${REGION_SPECULAR}u * blocks + v_ids.x);
-    vec4 linear = ${m('sp', MS_UV_LINEAR, 4)};
-#ifdef SECONDARY_UV
-    vec2 specularInput = (uvSlots & ${UV1_SPECULAR}u) != 0u ? v_secondaryUv : uv;
-    vec2 colorInput = (uvSlots & ${UV1_SPECULAR_COLOR}u) != 0u ? v_secondaryUv : uv;
-    vec4 colorLinear = ${m('alt', MS_COLOR_UV_LINEAR, 4)};
-    vec2 colorUv = vec2(dot(colorLinear.xy, colorInput), dot(colorLinear.zw, colorInput)) + ${m('alt', MS_COLOR_UV_OFFSET, 2)};
-#else
-    vec2 specularInput = uv;
-#endif
-    vec2 specularUv = vec2(dot(linear.xy, specularInput), dot(linear.zw, specularInput)) + ${m('sp', MS_UV_OFFSET, 2)};
-#ifndef SECONDARY_UV
-    vec2 colorUv = specularUv;
-#endif
-    vec4 factor = ${m('sp', MS_FACTOR, 4)};
-    vec3 specularColor = vec3(1.0);
-    float specularWeight = factor.w;
-#ifdef MAP_SPECULAR_COLOR
-    specularColor = texture(specularColorTex, colorUv).rgb;
-#endif
-#ifdef MAP_SPECULAR
-    specularWeight *= texture(specularTex, specularUv).a;
-#endif
-    s.specular = vec4(min(factor.rgb * specularColor, vec3(1.0)) * specularWeight, specularWeight);
-  }
-#endif
-${glass?.sample(o) ?? ''}  return s;
+${coat?.sample() ?? ''}${specular?.sample() ?? ''}${glass?.sample(o) ?? ''}  return s;
 }
 
 #ifndef UNLIT

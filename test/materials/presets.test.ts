@@ -19,7 +19,7 @@ import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
-await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
+await loadForwardText({ glass: true, clearcoat: true, specular: true, secondaryUv: true, customEnvironment: true });
 
 const names = new Set(HOOK_ENGINE_NAMES);
 

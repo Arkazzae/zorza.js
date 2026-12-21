@@ -10,7 +10,7 @@ import { volumeForwardGlsl, volumeParticleGlsl } from '../../shaders/gl/volume-g
 
 import { volumeCompositeGlsl, volumeMarchGlsl } from '../../shaders/gl/volume.glsl.ts';
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
-await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
+await loadForwardText({ glass: true, clearcoat: true, specular: true, secondaryUv: true, customEnvironment: true });
 
 const BLENDED = {
   skinned: false, stretch: false, alpha: 2, unlit: false, mapBase: false, mapNormal: false, mapOrm: false, mapEmissive: false,

@@ -11,7 +11,7 @@ import { preprocess } from './glsl-text.ts';
 // The glass text loads as a scene with a glass material loads it (forward-pipelines.ts).
 await (await import('../../shaders/forward.wgsl.ts')).loadGlassText();
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
-await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
+await loadForwardText({ glass: true, clearcoat: true, specular: true, secondaryUv: true, customEnvironment: true });
 
 const glass = { transmission: 0.9, thickness: 1.5, dispersion: 1, attenuationDistance: 3, attenuationColor: [0.2, 0.5, 1] };
 const words = (refractionEdgeFade?: number) => buildMaterialTables([{ name: 'pool', glass: { ...glass, refractionEdgeFade } }], 0);
