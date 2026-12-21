@@ -34,6 +34,7 @@
     "./geometry": "./src/asset/geometry.ts",
     "./controls": "./src/scene/controls.ts",
     "./exchange": "./src/exchange/index.ts",
+    "./exr": "./src/asset/exr.ts",
     "./core": "./src/core/index.ts",
     "./cluster-lod": "./src/cluster-lod/index.ts",
     "./gi": "./src/gi/index.ts",

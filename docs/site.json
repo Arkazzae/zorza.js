@@ -199,6 +199,16 @@
       "api": [{ "pages": ["reference/api/content-and-geometry"] }]
     },
     {
+      "id": "exr",
+      "name": "OpenEXR",
+      "import": "zorzajs/exr",
+      "importLine": "import { parseExr } from 'zorzajs/exr';",
+      "summary": "OpenEXR images as linear RGB floats for custom environments, loaded only when imported.",
+      "source": "docs/guides/lights-and-shadows.md",
+      "guides": [{ "pages": [{ "doc": "guides/lights-and-shadows", "alias": true }] }],
+      "api": [{ "pages": [{ "doc": "reference/api/content-and-geometry", "alias": true }] }]
+    },
+    {
       "id": "core",
       "name": "Core",
       "import": "zorzajs/core",

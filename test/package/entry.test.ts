@@ -37,6 +37,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './geometry': 'src/asset/geometry.ts',
   './controls': 'src/scene/controls.ts',
   './exchange': 'src/exchange/index.ts',
+  './exr': 'src/asset/exr.ts',
   './core': 'src/core/index.ts',
   './cluster-lod': 'src/cluster-lod/index.ts',
   './gi': 'src/gi/index.ts',
@@ -141,6 +142,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'ColorLike', 'EulerOrder', 'MeshInput', 'SubmeshInput', 'MeshDesc', 'RoundedBoxOptions', 'DecalOptions',
     ],
   },
+  './exr': { values: ['parseExr'], types: ['RgbeImage'] },
   './cluster-lod': {
     values: ['buildClusterMesh', 'packClusterMesh', 'ClusterStream', 'ClusterVisibility'],
     types: ['ClusterMeshInput', 'ClusterMeshOptions', 'ClusterMesh', 'ClusterManifest', 'ClusterPageReader', 'ClusterOccluder'],

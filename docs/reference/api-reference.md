@@ -16,7 +16,7 @@ For the export names available from each package entry, see the [runtime export 
 | [Camera, views and anchors](api/camera-and-views.md) | `zorzajs` | `Camera`, `Orbit`, follow camera, camera views and portals, `Anchors` |
 | [Post-processing](api/post-processing.md) | `zorzajs` | `Post`, LUT helpers |
 | [2D renderer](api/2d.md) | `zorzajs/2d` | `createEngine2D`, cameras, sprites, data textures, palettes, shape batches, tiled surfaces, hooks, bloom, targets and capture |
-| [Content, Geometry, Models, Normal Maps](api/content-and-geometry.md) | `zorzajs`, `zorzajs/geometry` | `SceneContent`, `MaterialDesc`, `TextureDesc`, `LightDesc`, `buildMesh`, `buildMeshes`, `geometry.*`, `createModel`, `normalMapFromHeight` |
+| [Content, Geometry, Models, Normal Maps](api/content-and-geometry.md) | `zorzajs`, `zorzajs/geometry`, `zorzajs/exr` | `parseExr`, `SceneContent`, `MaterialDesc`, `TextureDesc`, `LightDesc`, `buildMesh`, `buildMeshes`, `geometry.*`, `createModel`, `normalMapFromHeight` |
 | [Model files](api/model-files.md) | `zorzajs/exchange` | OBJ, PLY and STL import and export |
 | [Cluster LOD](api/cluster-lod.md) | `zorzajs/cluster-lod` | Per-camera detail, depth culling, paged meshes and GI proxies |
 | [Diffuse GI](api/gi.md) | `zorzajs/gi`, `zorzajs/gi/worker`, `zorzajs` | Synchronous and worker-backed diffuse GI producers, lightmap baking and irradiance grids |

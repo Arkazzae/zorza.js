@@ -113,6 +113,17 @@ scene.envIntensity = 1;
 
 `createEnvironment` also accepts an image `{ width, height, data }` with top-down RGB floats in linear sRGB, or RGBA bytes in sRGB. Byte alpha is ignored. The center of a panorama faces +X and its top faces +Y. Use `{ faces: [px, nx, py, ny, pz, nz] }` for square cubemap faces in WebGPU order. The optional `rotation` is a yaw in radians about +Y. `size` sets the specular face size (power of two, 16–256), and `maxRadiance` sets the linear per-channel cap (default 65504).
 
+An OpenEXR file goes the same way through `parseExr` from `zorzajs/exr`:
+
+```ts
+import { parseExr } from 'zorzajs/exr';
+
+const response = await fetch(new URL('./sky.exr', import.meta.url));
+const environment = await engine.createEnvironment(await parseExr(await response.arrayBuffer()));
+```
+
+It reads single-part scanline and tiled files with half, float or uint channels in the NONE, RLE, ZIPS, ZIP and PIZ compressions. Save PXR24, B44 and DWA files with one of these first. The [reference](../reference/api/content-and-geometry.md#openexr-images-zorzajsexr) lists the rules for windows and channels.
+
 `scene.envIntensity` scales both the diffuse and specular contribution. The scene keeps its own clear color and hemisphere light. Destroy every scene that uses the environment before calling `environment.destroy()`. `engine.destroy()` releases all environments, including its default studio.
 
 ## Shadows

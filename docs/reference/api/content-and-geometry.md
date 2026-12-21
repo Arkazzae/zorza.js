@@ -252,6 +252,22 @@ A ring has at least three points in either winding. An optional closing point re
 
 Cap UVs are `(x, 1 - y)` in outline units. Wall U follows the ring from its first point, and V is one minus the distance along the extrusion, including the bevel profile. Sharp corners receive separate normals on each wall. Ring validation and triangulation run in float64 under Node or in the browser, then geometry is stored in float32. Prepare large outlines at load time because the triangulation cost grows with the square of the point count.
 
+## OpenEXR images (`zorzajs/exr`)
+
+`parseExr(input: ArrayBuffer | Uint8Array) => Promise<RgbeImage>` resolves to `{ width, height, data }`: linear RGB floats, rows from the top. This is the shape `parseRgbe` returns, so `engine.createEnvironment` accepts it. It is asynchronous because ZIP chunks go through `DecompressionStream`. It loads only when you import it.
+
+| Topic | Behavior |
+| --- | --- |
+| Files | Single-part scanline or tiled. A mipmap or ripmap file gives its full-resolution level. Multi-part and deep files are refused. |
+| Compression | NONE, RLE, ZIPS, ZIP and PIZ. PXR24, B44, B44A, DWAA and DWAB are refused by name. |
+| Channels | `R`, `G` and `B` as half, float or uint. A missing one is 0. `Y` without colour is grey. |
+| Other channels | Alpha and layered names such as `diffuse.R` are ignored. Subsampled colour and luminance-chroma are refused. |
+| Windows | The image is the display window. Data outside it is cut, and pixels without data are black. |
+| Values | An environment takes finite radiance. Negative values and NaN become 0, and infinity becomes 65504. |
+| Limits | 64 Mi pixels for each window and 128 channels. Sizes are checked against the file before memory is reserved. |
+
+A bad file rejects with an `EngineError` that names the problem.
+
 ## Models (`createModel`)
 
 - `createModel() => Model`

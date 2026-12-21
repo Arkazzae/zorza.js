@@ -53,17 +53,15 @@ src/
              picking, LOD, body bindings, scene edits (RFC 22), world streaming (RFC 24)
   anim/      skeletons, clips, layered state graphs, IK, look-at, springs, clip compression, material tracks
   asset/     ZRZ1 pack format and reader, vertex streams, RGBE images; mesh builder, primitives, outlines, curves,
-             tessellation and models (the `zorzajs/geometry` entry)
+             tessellation and models (the `zorzajs/geometry` entry); OpenEXR images (`zorzajs/exr`)
   exchange/  OBJ, PLY and STL read into scene content and written from it (`zorzajs/exchange`); pure code for Node,
-             workers and the page
+             workers and the page; static glTF 2.0 export from content descriptions and a list of nodes
   materials/ ready-made looks as portable shader hooks (`zorzajs/materials`, experimental): hook descriptions only,
              which the renderer composes like any hook
   pack/      the glTF packer (`zorzajs/pack`, experimental): prepared GLBs in, one ZRZ1 pack out, with its own inflate
              and deflate or the codecs its caller passes (the CLI, tools/pack.ts, passes Node's zlib); of the
              package entries outside zorzajs/pack* only `zorzajs/exchange` reaches it, for its PNG writer and
              compressor
-  exchange/  asset exchange without a renderer (`zorzajs/exchange`): static glTF 2.0 export from content
-             descriptions and a list of nodes
   physics/   deterministic 3D rigid bodies, joints, queries, character controller, water volumes and buoyancy
   physics2d/ deterministic XY rigid bodies, contacts, sensors, queries, and CCD
   audio/     Web Audio buses, voices, spatializer, music, dialogue, reverb
@@ -215,7 +213,7 @@ The TypeScript CLI scripts run directly on Node 24+ (full reference: [docs/refer
 
 ## 10. Public API shape
 
-Games update engine-owned typed arrays and handles each frame. The npm package `zorzajs` exposes the root entry and `/2d`, `/anim`, `/audio`, `/input`, `/physics`, `/physics2d`, `/asset`, `/geometry`, `/controls`, `/ui`, `/core`, `/gi`, `/gi/worker`, `/pack`, `/pack/worker`, `/pack/analyze`, `/materials` and `/exchange` as type-stripped JS and `.d.ts` declarations. Only the two worker entries (`/gi/worker`, `/pack/worker`) register a handler on import. `/core` includes `Stepper`, a fixed-rate loop for a caller-owned simulation (rate, tempo, a per-frame step cap, an optional wall-clock budget, pause and single step) that reports steps run, dropped time and the interpolation fraction, and needs no engine.
+Games update engine-owned typed arrays and handles each frame. The npm package `zorzajs` exposes the root entry and `/2d`, `/anim`, `/audio`, `/input`, `/physics`, `/physics2d`, `/asset`, `/geometry`, `/controls`, `/ui`, `/core`, `/gi`, `/gi/worker`, `/pack`, `/pack/worker`, `/pack/analyze`, `/materials`, `/exchange` and `/exr` as type-stripped JS and `.d.ts` declarations. Only the two worker entries (`/gi/worker`, `/pack/worker`) register a handler on import. `/core` includes `Stepper`, a fixed-rate loop for a caller-owned simulation (rate, tempo, a per-frame step cap, an optional wall-clock budget, pause and single step) that reports steps run, dropped time and the interpolation fraction, and needs no engine.
 
 `scene.destroy()` releases the scene resource scope (returning byte counters to their pre-scene values), invalidates all scene handles, and cleanly aborts if called inside `update`. `engine.destroy()` stops the loop, destroys all live scenes, releases shared GPU resources, and destroys the `GPUDevice`. Both calls are idempotent. Signatures: [API reference](docs/reference/api-reference.md) and the one-page [API digest](docs/reference/api-digest.md), which opens with the 0.7.2 and 0.7.1 additions. `Stepper` is in the [modules reference](docs/reference/api/modules.md#fixed-rate-stepping).
 
