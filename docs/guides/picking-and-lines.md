@@ -140,6 +140,19 @@ canvas.addEventListener('pointerdown', (e) => {
 - **glTF lines.** If a packed `.glb` contains `POINTS`, `LINES`, `LINE_STRIP`, or `LINE_LOOP` primitives, read them with `await pack.lines(modelName)` and pass each description straight to `scene.createLines`.
 - **Resetting a hit.** Call `resetPrimitiveHit(lineHit)` to clear a `PrimitiveHit` manually.
 
+## Outline what was picked
+
+`scene.createOutline` draws a line around the selection, over the finished frame.
+
+```ts
+const outline = await scene.createOutline();
+const chosen = outline.createSet({ width: 3, occluded: 0.35 });
+if (scene.pick(ray, hit)) chosen.select(hit);
+else chosen.clear();
+```
+
+Hidden parts show dimmed; set `occluded` to 0 to hide them. With nothing selected a frame draws nothing extra. See [Outline](../reference/api/scene.md#outline) for groups, instances and limits.
+
 ## Show guides while building a scene
 
 `scene.createGuides` draws a grid, axes, bounds, camera frusta, light shapes, skeletons and normals from the line sets above. In a split screen, give the guides the mask of the view that should show them.
