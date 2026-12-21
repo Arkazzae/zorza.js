@@ -630,6 +630,8 @@ export interface JointParent {
 }
 
 export class Instance {
+  /** @internal The source of a copy of a mesh a pack kept once; a pick names it (MeshHit.sourceNode). */
+  declare _source?: import('../scene-contract/content-types.ts').MeshPlacement;
   /** @internal A hit on a part belongs to its whole model. */
   _modelOwner?: Instance;
   /** @internal */
