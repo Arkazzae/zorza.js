@@ -149,6 +149,15 @@
       "api": [{ "pages": ["reference/api/materials"] }]
     },
     {
+      "id": "exchange",
+      "name": "Asset exchange",
+      "import": "zorzajs/exchange",
+      "importLine": "import { exportGltf, gltfInputFromContent } from 'zorzajs/exchange';",
+      "summary": "Write static scenes as glTF and GLB files from engine content, without a renderer.",
+      "source": "docs/reference/api/exchange.md",
+      "api": [{ "pages": ["reference/api/exchange"] }]
+    },
+    {
       "id": "asset",
       "name": "Assets and packs",
       "import": "zorzajs/asset",

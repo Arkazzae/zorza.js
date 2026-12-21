@@ -67,6 +67,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `EngineError`, `Stepper`, `aabb`, `color`, `mat34`, `mat4`, `quat`, `ray`
 - `scalar`, `vec2`, `vec3`, `vec4`
 
+## `zorzajs/exchange`
+
+- `exportGltf`, `gltfInputFromContent`
+
 ## `zorzajs/geometry`
 
 - `box`, `buildMesh`, `buildMeshes`, `capsule`, `catmullRomCurve`, `circle`, `cone`, `createModel`

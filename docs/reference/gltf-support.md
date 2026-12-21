@@ -2,6 +2,8 @@
 
 The packer converts prepared glTF 2.0 `.glb` files into Zorza `.bin` packs. These tables describe what the current packer keeps, skips, or rejects. See [Assets and packs](../guides/assets-and-packs.md) for export settings and commands, and the [Khronos glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) for the file format.
 
+To write glTF files from engine content, see [glTF export](api/exchange.md#gltf-export).
+
 ## Core glTF 2.0
 
 | Feature | Status | What the packer does |
