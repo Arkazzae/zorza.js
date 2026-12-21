@@ -251,6 +251,11 @@ test('what the content no longer has is refused with its path, and nothing stays
   post.post = { bloom: 0.5, sparkle: 1 };
   await assert.rejects(restoreScene(b.engine, post, { resolve }), /snapshot\.post\.sparkle: no such post setting/);
   assert.equal(b.engine.post.bloom, 0);
+  const late = structuredClone(s);
+  late.post = { bloom: 0.5 };
+  late.screen[0].name = 'nope';
+  await assert.rejects(restoreScene(b.engine, late, { resolve }), /no screen pass/);
+  assert.equal(b.engine.post.bloom, 0, 'the settings are put back');
 });
 
 test('a variant is kept by name; a missing one leaves the authored material and is reported', async (t) => {
