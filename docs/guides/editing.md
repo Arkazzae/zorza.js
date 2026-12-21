@@ -6,7 +6,8 @@
 import { createGizmo, selectRect } from 'zorzajs/editing';
 
 const scene = await engine.createScene(content, { lines: true });
-const gizmo = createGizmo(scene, { camera, canvas, onEnd: change => history.push(change) });
+const undoStack = [];
+const gizmo = createGizmo(scene, { camera, canvas, onEnd: change => undoStack.push(change) });
 const picked = selectRect(scene, { camera, canvas, rect: { x: 100, y: 80, width: 240, height: 160 } });
 if (picked.objects[0]) gizmo.attach(picked.objects[0]);
 engine.start(scene, camera, () => gizmo.update());
@@ -21,6 +22,8 @@ Give `claimPointer` to the camera control. A press on a handle then moves the ob
 ```ts
 const orbit = createOrbit(camera, canvas, { claimPointer: gizmo.claimPointer });
 ```
+
+A canvas with no camera control needs `touch-action: none` in its CSS, or the browser ends a touch drag to scroll the page.
 
 With one gizmo for each view, claim for all of them: `event => left.claimPointer(event) || right.claimPointer(event)`.
 

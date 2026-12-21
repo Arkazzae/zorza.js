@@ -545,8 +545,15 @@ test('the view is read at every use: a resize moves the handles the pointer meet
   near(d.ended[0].after.position, [0.4, 0, 0], 'at the new size');
 });
 
+const memory = (rig: EditingRig): number[] => {
+  const s = rig.engine.stats;
+  return [s.bufferBytes, s.textureBytes, s.targetBytes];
+};
+
 test('a change of the gizmo, a removed object and remove() end a drag once; remove twice leaves nothing', async (t) => {
   const rig = await open(t);
+  rig.frame();
+  const unused = memory(rig);
   const d = make(rig, PERSPECTIVE);
   const press = (o: V): void => {
     const L = gizmoLength(PERSPECTIVE, WHOLE, o), tip = project(PERSPECTIVE, WHOLE, add(o, [L * 0.85, 0, 0]));
@@ -581,6 +588,8 @@ test('a change of the gizmo, a removed object and remove() end a drag once; remo
   const other = rig.scene.add('sbox');
   d.gizmo.attach(other);
   press([0, 0, 0]);
+  rig.frame();
+  assert.ok(memory(rig)[0] > unused[0], 'the handles hold GPU buffers');
   const before = rig.scene.internal.lines!.sets.length;
   assert.ok(before > 0);
   d.gizmo.remove();
@@ -591,6 +600,9 @@ test('a change of the gizmo, a removed object and remove() end a drag once; remo
   assert.equal(rig.canvas.captured.size, 0);
   assert.equal(rig.scene.internal.lines!.sets.length, 0, 'every line set freed');
   assert.equal(d.gizmo.alive, false);
+  rig.frame();
+  // The two instances added since weigh nothing new: instance storage is sized ahead.
+  assert.deepEqual(memory(rig), unused, 'every GPU buffer freed');
   refuses(() => d.gizmo.attach(other), /removed/);
 });
 
