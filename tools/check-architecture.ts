@@ -333,6 +333,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/devtools/index.ts', why: 'optional profiling entry zorzajs/devtools; the engine never loads it' },
   { path: 'src/devtools/trace.ts', why: 'trace collection of zorzajs/devtools' },
   { path: 'src/devtools/ui.ts', why: 'the devtools overlay, loaded on its own by openOverlay' },
+  { path: 'src/gpu/memory-inspector.ts', why: 'the memory inspector of zorzajs/devtools' },
   { path: 'src/2d/targets.ts', why: 'optional 2D capture and render targets loaded at engine creation' },
   { path: 'src/2d/bloom-options.ts', why: 'optional 2D bloom controls loaded at engine creation' },
   { path: 'src/2d/optional.ts', why: 'optional 2D engine declarations' },

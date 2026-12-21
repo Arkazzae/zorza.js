@@ -56,12 +56,14 @@ export interface MemoryResource {
   readonly lastUsedFrame: number | null;
 }
 
+/** What one owner holds of one group. */
 export interface MemoryOwnerGroup {
   readonly group: MemoryGroup;
   readonly bytes: number;
   readonly peakBytes: number;
 }
 
+/** One holder of tracked resources: the engine, a scene, a view list or one of its views. */
 export interface MemoryOwner {
   readonly name: string;
   readonly bytes: number;
@@ -87,6 +89,7 @@ export interface MemorySnapshot {
   readonly resources: readonly MemoryResource[];
 }
 
+/** How one owner's bytes differ between two snapshots. */
 export interface MemoryOwnerChange {
   readonly name: string;
   readonly beforeBytes: number;
@@ -95,6 +98,7 @@ export interface MemoryOwnerChange {
   readonly retainedBytes: number;
 }
 
+/** What {@link diffMemory} returns. */
 export interface MemoryDiff {
   /** after.trackedBytes - before.trackedBytes. */
   readonly bytes: number;
@@ -108,6 +112,7 @@ export interface MemoryDiff {
   readonly owners: readonly MemoryOwnerChange[];
 }
 
+/** The inspector {@link inspectMemory} turns on. */
 export interface MemoryInspector {
   snapshot(): MemorySnapshot;
   /** Notes that frame `frame` used these tracked objects (the frame debugger's report); others are ignored. */
@@ -384,7 +389,13 @@ function start(): MemoryInspector {
 }
 
 /**
- * Turns the memory inspector on, or returns the one that is on. Call it before createEngine to see everything.
+ * Turns the memory inspector on, or returns the one that is on. Call it before createEngine to see everything: a scope
+ * that exists already is not observed. Exported by `zorzajs/devtools`.
+ *
+ * @example
+ * const inspector = inspectMemory();
+ * const engine = await createEngine(canvas);
+ * console.log(inspector.snapshot().trackedBytes);
  */
 export function inspectMemory(): MemoryInspector {
   return current ??= start();

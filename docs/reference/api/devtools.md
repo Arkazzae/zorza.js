@@ -1,6 +1,6 @@
 # Devtools
 
-`zorzajs/devtools` records the frames a game draws, so you can find a slow one. It keeps a bounded trace, summarizes it, writes it as JSON and shows it in an overlay. From 0.9.0 it also [records one frame draw by draw](#frame-debugger) and [says who holds the tracked GPU memory](#memory-inspector). The engine never imports it.
+`zorzajs/devtools` records the frames a game draws, so you can find a slow one. It keeps a bounded trace, summarizes it, writes it as JSON and shows it in an overlay. From 0.9.0 it also [records one frame draw by draw](#frame-debugger) and [says who holds the GPU memory](#gpu-memory). The engine never imports it.
 
 ```ts
 import { attach, createTrace, exportTrace, openOverlay } from 'zorzajs/devtools';
@@ -300,11 +300,12 @@ Over the cap, `attachments` rejects with the number of bytes the copies would ta
 | Depth | `depth32float`, when the pass stores it | Not readable |
 | Needs `attachments: true` | Yes | No |
 
-## Memory inspector
+## GPU memory
 
-`inspectMemory()` turns on a record of every tracked GPU resource and its owner: the engine, each scene, each view list and each view. Turn it on before `createEngine`, as a scope that exists already is not observed. While it is off the engine keeps only its byte counters.
+The byte counters of [`engine.stats`](../stats.md) say how much GPU memory is tracked. The memory inspector says who holds it. Turn it on before `createEngine`: a scope that already exists is not observed. The engine never loads it, and until it is on the engine keeps only its counters.
 
 ```ts
+import { createEngine } from 'zorzajs';
 import { diffMemory, inspectMemory } from 'zorzajs/devtools';
 
 const inspector = inspectMemory();
@@ -312,19 +313,24 @@ const engine = await createEngine(canvas);
 const before = inspector.snapshot();
 // load a level, draw, release it
 const { added, retainedBytes } = diffMemory(before, inspector.snapshot());
-inspector.stop();
 ```
 
-| Export | What it does |
+`snapshot()` returns plain data:
+
+| Field | Meaning |
 | --- | --- |
-| `inspectMemory()` | Turns the inspector on, or returns the one that is on |
-| `memoryInspector()` | The inspector that is on, or `null` |
-| `diffMemory(before, after)` | Resources added and removed, retained and released bytes, per owner |
-| `snapshot()` | Plain data: `trackedBytes`, `peakBytes`, `counters`, `deviceBytes`, `owners`, `resources` |
+| `trackedBytes`, `peakBytes` | What is held now and the most held since the inspector was turned on. A replacement releases before it creates, so a resize does not count both sizes. |
+| `counters` | `bufferBytes`, `textureBytes`, `targetBytes`: the same partition as `engine.stats`, which refreshes them once a frame on WebGL 2. |
+| `owners` | `engine`, `scene N`, `views N` (shared by a view list) and `views N, view i`, each with current and peak bytes, in total and by group (`textures`, `buffers`, `shadow atlases`, `histories`, `render targets`). An owner leaves the list when it is released. |
+| `resources` | Each object once: creation order, owner, group, kind, label, format, width, height, depth or layers, mips, samples, bytes, `ownerFrame`, `lastUsedFrame`. |
 
-A resource has its owner, group, label, format, width, height, layers, mips, sample count and bytes. A shared resource is listed once. `ownerFrame` is the last frame its view drew. `lastUsedFrame` is the last frame the frame debugger recorded that used it, and `null` without such a record.
+`diffMemory(before, after)` takes two snapshots and lists what was added and removed, with the bytes of each, by owner. With `before` taken before a load and `after` taken after its release, `added` is what was retained.
 
-Tracked memory is not device memory. It is the size computed from the descriptions of what the engine created. Driver padding, the canvas, pipelines and other programs are not in it. `deviceBytes` is `null`, as neither WebGPU nor WebGL 2 reports it.
+"Tracked" is the size computed from each description of what the engine created. It is not device-wide video memory: driver padding, the canvas's own buffers, pipelines, programs and other applications are not included.
+
+`inspector.stop()` turns it off and forgets what it saw. A second `inspectMemory()` while it is on returns the same inspector.
+
+`ownerFrame` is the last frame a view of a view list drew, and `null` for every other owner. Draws are observed only while the [frame debugger](#frame-debugger) records: `lastUsedFrame` is the last recorded frame that used the resource, and `null` without one.
 
 ## Shader inspector
 
