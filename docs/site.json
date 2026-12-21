@@ -148,6 +148,17 @@
       "api": [{ "pages": ["reference/api/devtools"] }]
     },
     {
+      "id": "gi-rays",
+      "name": "GPU ray queries",
+      "import": "zorzajs/gi/rays",
+      "status": "experimental",
+      "importLine": "import { createGpuRays } from 'zorzajs/gi/rays';",
+      "summary": "Closest-hit and any-hit ray queries in WebGPU compute over the two-level tree of the diffuse GI tracer.",
+      "source": "docs/reference/api/gi-rays.md",
+      "guides": [{ "pages": [{ "doc": "reference/api/gi-rays", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/gi-rays"] }]
+    },
+    {
       "id": "materials",
       "name": "Material looks",
       "import": "zorzajs/materials",
