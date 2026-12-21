@@ -42,6 +42,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './gi/worker': 'src/gi/worker.ts',
   './pack': 'src/pack/index.ts',
   './pack/worker': 'src/pack/worker.ts',
+  './pack/analyze': 'src/pack/analyze.ts',
   './materials': 'src/materials/index.ts',
   './ui': 'src/ui/index.ts',
 };
@@ -156,6 +157,12 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'PackWorkerPort', 'PackWorkers', 'PackWorkersBuildOptions', 'PackWorkersOptions', 'LoadGlbOptions', 'LoadedModel', 'ModelEvent'],
   },
   './pack/worker': { values: ['servePack'], types: ['PackWorkerScope'] },
+  './pack/analyze': {
+    values: ['analyzeAsset', 'formatAnalysis', 'ANALYSIS_SCHEMA', 'ANALYSIS_VERSION', 'ANALYSIS_MAX_BYTES', 'OVERSIZED_TEXELS_PER_METRE',
+      'OVERSIZED_MIN_SIDE', 'INSTANCING_MIN_PLACEMENTS'],
+    types: ['AnalyzeOptions', 'AssetAnalysis', 'AnalysisFinding', 'AnalysisMesh', 'AnalysisMaterial', 'AnalysisTexture', 'AnalysisVariant',
+      'AnalysisAnimation', 'AnalysisBytes', 'AnalysisAsset', 'AnalysisGeometry', 'GpuByteEstimate'],
+  },
   './materials': {
     values: ['matcap', 'toon', 'rim', 'localReflection', 'planarReflection', 'reflectCamera', 'reflectionProjection'],
     types: ['MatcapOptions', 'ToonOptions', 'RimOptions', 'ReflectionPose'],
@@ -343,7 +350,7 @@ test('the packer entries reach neither renderer, and no other entry reaches the 
   assert.ok(packer.every(file => file !== 'src/engine.ts' && !file.startsWith('src/2d/') && !file.startsWith('shaders/')));
   assert.ok(packer.filter(file => file.startsWith('src/render/')).every(file => file === 'src/render/lines.ts'), 'only the line kinds, as types');
   for (const [entry, file] of Object.entries(ENTRIES)) {
-    if (entry === './pack' || entry === './pack/worker') continue;
+    if (entry === './pack' || entry === './pack/worker' || entry === './pack/analyze') continue;
     assert.ok([...reach(join(ROOT, file))].map(rel).every(f => !f.startsWith('src/pack/')), `${entry} reaches the packer`);
   }
 });

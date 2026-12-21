@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packUsage, runPackCli } from './pack.ts';
 
-const help = `${packUsage('zorzajs pack', 'zorzajs inspect')}\n  zorzajs audio <sprite|manifest|envelope|loudness> [options]\n  zorzajs init <name> [--template <template>] [--lang js|ts] [--yes]\n  zorzajs bench --compare <rev> --scene <id> [options]\n  zorzajs perf --budget <file> [options]`;
+const help = `${packUsage('zorzajs pack', 'zorzajs inspect')}\n  zorzajs analyze <file.glb|file.gltf|file.bin> [--json] [--max-bytes <n>]\n  zorzajs audio <sprite|manifest|envelope|loudness> [options]\n  zorzajs init <name> [--template <template>] [--lang js|ts] [--yes]\n  zorzajs bench --compare <rev> --scene <id> [options]\n  zorzajs perf --budget <file> [options]`;
 const [command, ...args] = process.argv.slice(2);
 const [input] = args;
 if (command === undefined || command === '--help' || command === '-h'
@@ -28,6 +28,9 @@ if (command === undefined || command === '--help' || command === '-h'
     const { runBenchCli } = await import(runner);
     process.exitCode = await runBenchCli(command, args);
   }
+} else if (command === 'analyze') {
+  const { runAnalyzeCli } = await import('./analyze.ts');
+  process.exitCode = await runAnalyzeCli(args);
 } else if (command === 'audio') {
   const { runAudioCli } = await import('./audio/cli.ts');
   process.exitCode = await runAudioCli(args);
