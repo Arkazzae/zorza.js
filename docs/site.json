@@ -138,6 +138,16 @@
       "api": [{ "pages": ["reference/api/controls"] }]
     },
     {
+      "id": "devtools",
+      "name": "Devtools",
+      "import": "zorzajs/devtools",
+      "importLine": "import { createTrace, attach, openOverlay } from 'zorzajs/devtools';",
+      "summary": "A bounded trace of the frames a game draws, with late GPU results, statistics, a JSON file and an overlay. The engine never loads it.",
+      "source": "docs/reference/api/devtools.md",
+      "guides": [{ "pages": [{ "doc": "guides/performance", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/devtools"] }]
+    },
+    {
       "id": "materials",
       "name": "Material looks",
       "import": "zorzajs/materials",

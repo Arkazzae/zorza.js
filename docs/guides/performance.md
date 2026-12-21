@@ -87,3 +87,16 @@ Start here when chasing a slowdown. The [Stats reference](../reference/stats.md)
 | Shadow cache thrashing | `shadowViewsUpdated`, `shadowStaticRenders`, `shadowCacheHitRate` |
 | Light cluster overflow | `clustered`, `clusterOverflow` |
 | Leaks or late compiles | `textureBytes`, `targetBytes`, `bufferBytes`, `shadowBytes`, `lateCompiles` (must be 0), `gpuErrors` (must be 0) |
+
+## Record a trace
+
+Use [`zorzajs/devtools`](../reference/api/devtools.md) to find the frame that missed. Attach before `engine.start`, play until it stutters and read the overlay.
+
+```ts
+const { attach, createTrace, openOverlay } = await import('zorzajs/devtools');
+const trace = createTrace();
+attach(engine, trace);
+await openOverlay(trace);
+```
+
+The overlay stops on the first frame over 25.5 ms and sets it beside an ordinary one.

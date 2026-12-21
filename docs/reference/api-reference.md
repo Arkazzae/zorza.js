@@ -24,6 +24,7 @@ For the export names available from each package entry, see the [runtime export 
 | [Volumetric media](api/volumes-and-atmosphere.md#volumetric-media) | `zorzajs` | **Experimental.** Density fields, `createAtmosphere`, shadows, local lights, glass and volume packs |
 | [Particles](api/particles.md) | `zorzajs` | `Particles`, `EmitterOptions`, `ParticleKindDesc` |
 | [World streaming](api/streaming.md) | `zorzajs` | `createWorldStreamer`, `distancePolicy`, `heightPolicy`, `createSceneStreamTarget`, `WorldStreamer`, `EditStreamTarget` |
+| [Devtools](api/devtools.md) | `zorzajs/devtools` | `createTrace`, `attach`, `watchQueue`, `statistics`, `exportTrace`, `readTrace`, `openOverlay` |
 | [Material looks](api/materials.md) | `zorzajs/materials` | **Experimental.** Portable hooks for surface shading, contact lighting and local and planar reflections |
 | [Asset exchange](api/exchange.md) | `zorzajs/exchange` | `exportGltf`, `gltfInputFromContent`: static glTF and GLB export |
 | [Packer](api/packer.md) | `zorzajs/pack`, `zorzajs/pack/worker` | **Experimental.** `buildPack`, `PackInput`, `PackBuildOptions`, `PackResult`, `PackCodecs`, `GlbError`, `createPackWorkers`; the worker entry's `servePack` |
