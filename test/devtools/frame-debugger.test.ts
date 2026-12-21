@@ -45,20 +45,19 @@ function plant(scene: Scene): void {
   scene.add('ghost', { position: [0, 0, 2] });
 }
 
-type Loose = Record<string, (...a: never[]) => unknown> & Record<string, number>;
+type Method = (...a: never[]) => unknown;
 
 /**
  * The state queries the fake context lacks, answered from the calls made on it: texture bindings, sampler uniforms and
  * framebuffer attachments.
  */
 function answerQueries(context: WebGL2RenderingContext): void {
-  const gl = context as unknown as Loose;
-  const set = gl as unknown as Record<string, unknown>;
-  let program: object | null = null, unit = gl.TEXTURE0, fbo: object | null = null;
+  const gl = context, set = context as unknown as Record<string, Method>;
+  let program: object | null = null, unit: number = gl.TEXTURE0, fbo: object | null = null;
   const textures = new Map<number, object | null>(), samplers = new Map<object, Map<string, number>>();
   const attached = new Map<object, Map<number, [type: number, object: object]>>();
   const after = (name: string, also: (...a: never[]) => void): void => {
-    const original = gl[name];
+    const original = set[name];
     set[name] = (...a: never[]) => { also(...a); return original(...a); };
   };
   after('activeTexture', ((u: number) => { unit = u; }) as never);
@@ -77,9 +76,9 @@ function answerQueries(context: WebGL2RenderingContext): void {
   };
   after('framebufferTexture2D', ((_t: number, point: number, _k: number, texture: object) => attach(point, gl.TEXTURE, texture)) as never);
   after('framebufferRenderbuffer', ((_t: number, point: number, _k: number, buffer: object) => attach(point, gl.RENDERBUFFER, buffer)) as never);
-  const parameter = gl.getParameter as (p: number) => unknown, programParameter = gl.getProgramParameter as (p: object, n: number) => unknown;
-  set.getParameter = (p: number) => (p === gl.TEXTURE_BINDING_2D ? textures.get(unit) ?? null : parameter(p as never));
-  set.getProgramParameter = (p: object, name: number) => (name === gl.ACTIVE_UNIFORMS ? samplers.get(p)?.size ?? 0 : programParameter(p as never, name as never));
+  const parameter = set.getParameter as (p: number) => unknown, programParameter = set.getProgramParameter as (p: object, n: number) => unknown;
+  set.getParameter = (p: number) => (p === gl.TEXTURE_BINDING_2D ? textures.get(unit) ?? null : parameter(p));
+  set.getProgramParameter = (p: object, name: number) => (name === gl.ACTIVE_UNIFORMS ? samplers.get(p)?.size ?? 0 : programParameter(p, name));
   set.getActiveUniform = (p: object, i: number) => ({ name: [...samplers.get(p)!.keys()][i], type: gl.SAMPLER_2D });
   set.getUniform = (p: object, at: { uniform: string }) => samplers.get(p)!.get(at.uniform);
   set.getFramebufferAttachmentParameter = (_t: number, point: number, name: number) => {
