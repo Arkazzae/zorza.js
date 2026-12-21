@@ -4,22 +4,9 @@ import { BLOCK_FAMILIES, BLOCK_FORMAT_INFO } from '../asset/texture-variant-form
 import { openPack } from '../asset/pack-reader.ts';
 import { fail } from '../core/assert.ts';
 import type { PackStats } from './build.ts';
+import { formatBytes, pad, padL } from './text.ts';
 
-function pad(s: string | number, n: number): string {
-  const t = String(s);
-  return t.length >= n ? t : t + ' '.repeat(n - t.length);
-}
-
-function padL(s: string | number, n: number): string {
-  const t = String(s);
-  return t.length >= n ? t : ' '.repeat(n - t.length) + t;
-}
-
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
-  return `${(n / 1024 / 1024).toFixed(2)} MiB`;
-}
+export { formatBytes } from './text.ts';
 
 function metres(m: number): string {
   if (m === 0) return '0';

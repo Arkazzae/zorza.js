@@ -92,8 +92,13 @@ export const AUTHORED_EXTENSIONS: ReadonlySet<string> = new Set(['KHR_lights_pun
 export const REJECTED_EXTENSIONS: Readonly<Record<string, string>> = {
 };
 
-/** Parses a GLB; `budget` limits what packing it may cost (default: defaultBudget of its length). */
-export function parseGlb(bytes: Uint8Array, file: string, options: { budget?: { bytes: number; steps: number }; authored?: boolean } = {}): Glb {
+/**
+ * Parses a GLB; `budget` limits what packing it may cost (default: defaultBudget of its length). `allowUnsupported`
+ * keeps a file whose required extensions the packer lacks, for a reader that only describes it (analyze-gltf.ts).
+ */
+export function parseGlb(
+  bytes: Uint8Array, file: string, options: { budget?: { bytes: number; steps: number }; authored?: boolean; allowUnsupported?: boolean } = {},
+): Glb {
   const fail = (msg: string): never => {
     throw new GlbError(`${file}: ${msg}`);
   };
@@ -159,7 +164,7 @@ export function parseGlb(bytes: Uint8Array, file: string, options: { budget?: { 
   };
   const required = extensions('extensionsRequired');
   const used = extensions('extensionsUsed');
-  for (const name of required) {
+  for (const name of options.allowUnsupported === true ? [] : required) {
     if (Object.hasOwn(REJECTED_EXTENSIONS, name)) fail(`requires ${name} (${REJECTED_EXTENSIONS[name]}), which the packer does not support`);
     if (!supports(name)) fail(`requires extension ${name}, which the packer does not support`);
   }
