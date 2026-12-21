@@ -82,6 +82,33 @@ With `frameViews`, draw calls, submitted triangles, uploads, visible dynamic ite
 | Particles (`stats.particles`) | `emitters`, `live`, `drawn`, `spawned`, `dropped`, `sorted`, `draws`, `uploadBytes` |
 | Temporal antialiasing (`stats.taa`) | `historyFrames` (frames since its history started afresh, `0` on such a frame), `jitterX`, `jitterY` (the projection's sub-pixel offset in pixels of the render target); all `0` on a frame it did not run |
 
+## Tracked memory by owner
+
+The byte counters above say how much; the memory inspector says who holds it. It is internal to the engine's development tools (`inspectMemory` and `diffMemory` in `src/gpu/memory-inspector.ts`, not a package entry). Turn it on before `createEngine`: a scope that already exists is not observed. While it is off, no code of it is loaded and the ledger keeps only its counters.
+
+```ts
+const inspector = inspectMemory();
+const engine = await createEngine(canvas);
+const before = inspector.snapshot();
+// load a level, draw, release it
+const { added, retainedBytes } = diffMemory(before, inspector.snapshot());
+```
+
+`snapshot()` returns plain data:
+
+| Field | Meaning |
+| --- | --- |
+| `trackedBytes`, `peakBytes` | What is held now and the most held since the inspector was turned on. A replacement releases before it creates, so a resize does not count both sizes. |
+| `counters` | `bufferBytes`, `textureBytes`, `targetBytes`: the same partition as `engine.stats`, which refreshes them once a frame on WebGL 2. |
+| `owners` | `engine`, `scene N`, `views N` (shared by a view list) and `views N, view i`, each with current and peak bytes, in total and by group (`textures`, `buffers`, `shadow atlases`, `histories`, `render targets`). An owner leaves the list when it is released. |
+| `resources` | Each object once: creation order, owner, group, kind, label, format, width, height, depth or layers, mips, samples, bytes, `ownerFrame`. |
+
+`diffMemory(before, after)` lists what was added and removed, with the bytes of each, by owner. With `before` taken before a load and `after` taken after its release, `added` is what was retained.
+
+"Tracked" is the size computed from each description of what the engine created. It is not device-wide video memory: driver padding, the canvas's own buffers, pipelines, programs and other applications are not included.
+
+Draws are not observed, so no resource has a last use of its own. `ownerFrame` is the last frame a view of a view list drew, and `null` for every other owner.
+
 ## Test harness record (`__zorza`)
 
 Pages driven by `tools/shot.ts` publish:
