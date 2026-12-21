@@ -38,6 +38,7 @@ import { attach, detach, readChainWorld, type Attachments } from './attachments.
 import type { InstanceTransform } from './instance-transform.ts';
 import type { BodyPoseSource } from './body-bindings.ts';
 import type { MeshHit } from './mesh-picking.ts';
+import type { SceneNode, Tags } from './groups.ts';
 
 interface SceneCore {
   readonly meshArena?: readonly number[];
@@ -55,6 +56,8 @@ export interface ObjectOps {
   materialOf(slot: number): number | string;
   /** Whether instances of arena mesh `mesh` can be picked (MeshDesc.pick). */
   pickable(mesh: number): boolean;
+  /** The tags of one of the scene's objects (SceneOptions.groups). */
+  tags(object: Instance): Tags;
   /** Scene.pick. */
   pick(ray: Float32Array, hit: MeshHit, mask?: number): boolean;
   /** The canvas the scene's frames draw into. */
@@ -85,6 +88,7 @@ export function createObjectRoot(dyn: DynamicSet, att: Attachments, core: SceneC
   dyn.releaseObject = slot => {
     const o = root.objects[slot];
     if (o) {
+      o._linked?.gone(o);
       unbind(o);
       o._on = null;
       root.objects[slot] = undefined;
@@ -586,6 +590,7 @@ function unbind(o: Instance): void {
 }
 
 function writable(o: Instance): void {
+  if (o._linked !== null) fail('instance: it is in a group; move the node that group.add returned, or detach it first');
   if (o._binding?.body.alive) fail('instance: call object.follow(null) before changing its pose or parent');
   if (o._binding) unbind(o);
 }
@@ -627,6 +632,8 @@ export class Instance {
   _modelOwner?: Instance;
   /** @internal */
   _binding: Binding | null = null;
+  /** @internal The group node that places it (groups.ts), else null. */
+  _linked: SceneNode | null = null;
 
   /**
    * Copy a physics body's pose each frame before children move. The offset is in metres in the body's frame.
@@ -635,6 +642,7 @@ export class Instance {
   follow(body: FollowBody | null, options?: { interpolate?: boolean; offset?: ArrayLike<number> }): this {
     const slot = this._slot();
     if (body === null) { unbind(this); return this; }
+    if (this._linked !== null) writable(this);
     if (!body.alive) fail('follow: expected a live body');
     // The parent handle may have died before the attachment is flushed.
     if (this._root.att.rowOf[slot] >= 0) fail('follow: set object.parent = null first');
@@ -721,7 +729,7 @@ export class Instance {
     if (typeof v === 'number') {
       if (!(v > -F32_OVERFLOW && v < F32_OVERFLOW)) notF32('scale');
       // The common case stays a check, a store and a mark: a negative scale, a stretch scene or a child go to their own call.
-      if (v < 0 || dyn.st !== null) { this._scaleSlow(s, v); return; }
+      if (v < 0 || dyn.st !== null || this._linked !== null) { this._scaleSlow(s, v); return; }
       const t = target(this, s);
       if (tRow >= 0) { this._scaleSlow(s, v); return; }
       t[tb + 3] = v;
@@ -732,6 +740,7 @@ export class Instance {
     const x = v[0], y = v[1], z = v[2];
     if (typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number'
       || !(x > -F32_OVERFLOW && x < F32_OVERFLOW && y > -F32_OVERFLOW && y < F32_OVERFLOW && z > -F32_OVERFLOW && z < F32_OVERFLOW)) notF32('scale');
+    if (this._linked !== null) writable(this);
     const t = target(this, s), row = tRow;
     if (row < 0) {
       const n = DRAW_IN;
@@ -750,6 +759,7 @@ export class Instance {
 
   /** @internal A negative uniform scale (needs a stretch-capable mesh), a scene with per-axis scale, or a child. */
   _scaleSlow(s: number, v: number): void {
+    if (this._linked !== null) writable(this);
     const dyn = this._root.dyn!, t = target(this, s), b = tb, row = tRow;
     if (row >= 0) {
       const att = this._root.att;
@@ -786,11 +796,25 @@ export class Instance {
   }
 
   /** Whether it is drawn (and casts its shadow). Takes the truth value: 1 shows it, 0 and '' hide it. @default true */
-  get visible(): boolean { const slot = this._slot(); return this._root.dyn!.visible[slot] !== 0; }
-  set visible(v: boolean) {
-    const s = this._slot();
-    setDynamicVisible(this._root.dyn!, this._root.core.arena, s, !!v);
+  get visible(): boolean {
+    const slot = this._slot();
+    return this._linked?.ownsVisible === true ? this._linked.visible : this._root.dyn!.visible[slot] !== 0;
   }
+  set visible(v: boolean) {
+    this._slot();
+    // In a group this is the object's own flag: a hidden ancestor still hides it.
+    if (this._linked?.ownsVisible === true) this._linked.visible = !!v;
+    else this._applyVisible(!!v);
+  }
+
+  /** @internal Shows or hides the slot. */
+  _applyVisible(v: boolean): void {
+    const s = this._slot();
+    setDynamicVisible(this._root.dyn!, this._root.core.arena, s, v);
+  }
+
+  /** Its tags (scene.findByTag); the scene needs SceneOptions.groups. */
+  get tags(): Tags { this._slot(); return this._root.ops.tags(this); }
 
   /** The material of its first submesh (a name or index into the scene's materials); writing sets every submesh's. */
   get material(): number | string {
@@ -880,6 +904,7 @@ export class Instance {
     const h = this._handle, s = h & d.slotMask;
     if (d.handles[s] !== h || d.slotInfo[s * SLOT_INFO + S_GEN] !== this._gen) return false;
     if (root.objects[s] === this) root.objects[s] = undefined;
+    this._linked?.gone(this);
     unbind(this);
     this._on = null;
     // despawnDynamic, written out: the handle is dead from here, the slot is released at the frame's flush.

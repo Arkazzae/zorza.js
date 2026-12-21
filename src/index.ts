@@ -25,7 +25,7 @@ export {
   type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type PackContentOptions, type PackedVolumeDensity, type PackLevel, type PackLines, type PackPlacement, type ReducedClipData,
   type SkeletonData, type StreamPackOptions, type TextureCompression,
 } from './asset/pack-reader.ts';
-export { addAuthoredModel, type AuthoredModel } from './asset/authored-visibility.ts';
+export { addAuthoredModel, type AuthoredModel, type AuthoredNode } from './asset/authored-visibility.ts';
 export { loadModel, type LoadModelOptions, type ModelSceneContent, type ModelStaticDesc } from './asset/load-model.ts';
 export type { LoadedModel, ModelEvent } from './asset/loaded-model.ts';
 export { createOrbit, type Orbit, type OrbitOptions } from './scene/orbit.ts';
@@ -47,6 +47,9 @@ export type {
   AddOptions, Instance, InstanceEventType, InstancePointerEvent, InstancePointerListener, Params, Position, Quaternion, Rotation, Scale, Tint, UserValues,
   UvPair, WorldPosition,
 } from './scene/instance.ts';
+export type {
+  GroupOptions, Linkable, LinkOptions, NodePosition, NodeQuaternion, NodeRotation, NodeScale, NodeWorldPosition, SceneNode, Taggable, TagQuery, Tags,
+} from './engine.ts';
 export { addMany, type Many } from './scene/many.ts';
 export type { CommitOptions, EditAddOptions, EditReport, EditState, SceneEdit } from './scene/edits.ts';
 export type { EditIndices, EditMeshDesc, EditStaticDesc, EditTextureDesc } from './scene-contract/edit-plan.ts';

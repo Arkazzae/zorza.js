@@ -156,8 +156,13 @@ export async function prepareModels(models: SceneModel[]) {
     };
     for (const field of ['visible', 'tint'] as const) {
       const desc = Object.getOwnPropertyDescriptor(proto, field)!;
-      props[field] = { get: desc.get, set(value) { for (const p of parts) desc.set!.call(p, value); } };
+      props[field] = { get: desc.get, set(value) {
+        // In a group the flag is the node's, which shows every part through _applyVisible.
+        if (field === 'visible' && o._linked !== null) desc.set!.call(o, value);
+        else for (const p of parts) desc.set!.call(p, value);
+      } };
     }
+    props._applyVisible = { value: (v: boolean) => { for (const p of parts) proto._applyVisible.call(p, v); } };
     if (player) props.params = { get: () => active().params };
     for (const method of ['play', 'stop', 'trigger', 'setGraph'] as const) {
       props[method] = { value: player ? player[method].bind(player) : active };

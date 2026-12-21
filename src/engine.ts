@@ -116,6 +116,11 @@ export interface SceneOptions extends Omit<RenderSceneOptions, 'volumes' | 'part
    * them is compiled, allocated or drawn.
    */
   particles?: ParticleKinds;
+  /**
+   * The scene has groups and tags (Scene.createGroup, findByName, findById, findByTag, object.tags). Their code loads
+   * with the scene. Absent: none of it is downloaded, and a frame does nothing for it. @default false
+   */
+  groups?: boolean;
 }
 export type { Fog, FogDesc, FogSpace } from './render/fog.ts';
 export type { IrradianceGridCaps, IrradianceGridChange, IrradianceGridDesc, IrradianceGridSetDesc, IrradianceGridSource, IrradianceGridUpdate, IrradianceGridWeight } from './render/irradiance-grid.ts';
@@ -203,6 +208,12 @@ export interface EngineOptions {
 
 export type { BodyPoseSource } from './scene/body-bindings.ts';
 
+import type { GroupOptions, SceneNode, Taggable, TagQuery, Tags } from './scene/groups.ts';
+export type {
+  AuthoredNode, GroupOptions, Linkable, LinkOptions, NodePosition, NodeQuaternion, NodeRotation, NodeScale, NodeWorldPosition,
+  SceneNode, Taggable, TagQuery, Tags,
+} from './scene/groups.ts';
+
 import type { ModelInstance, SceneModels } from './engine-models.ts';
 export type { ModelInstance, ModelJoint } from './engine-models.ts';
 export type { PlayOptions as ClipPlayOptions, StopOptions, AnimEvent } from './anim/player.ts';
@@ -242,6 +253,24 @@ export interface Scene {
    * `visible: false`.
    */
   addLight(light: LightDesc): Light;
+  /**
+   * A new group: a node without a mesh that instances, lights, cameras, packed nodes and other groups hang from
+   * (SceneNode.add). Throws in a scene created without SceneOptions.groups, as the other group and tag members do.
+   * @example
+   * const hinge = scene.createGroup({ name: 'hinge', position: [1, 0, 0] });
+   * hinge.add(scene.add('door', { position: [0.5, 0, 0] }));
+   * hinge.rotation.y = Math.PI / 2;
+   */
+  createGroup(options?: GroupOptions): SceneNode;
+  /** The first node of this name in creation order, or null. */
+  findByName(name: string): SceneNode | null;
+  /** Every node of this name in creation order. */
+  findAllByName(name: string): SceneNode[];
+  findById(id: string): SceneNode | null;
+  /** The live groups, instances, lights and cameras that match, in the order each got its first tag. */
+  findByTag(query: TagQuery): Taggable[];
+  /** The tags of a group, instance, light or camera. Instances, lights and nodes also have them as `object.tags`. */
+  tags(object: Taggable): Tags;
   /** SceneOptions.maxInstances as used (the handle's slot bits allow this many live instances). */
   readonly maxInstances: number;
   /** Reuses of one slot before its handles repeat. */
@@ -659,6 +688,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     }
     // World-space animation targets and joint queries need this frame's interpolated body poses.
     scene.internal.dynamic.syncFollowers?.();
+    scene.internal.dynamic.syncGroups?.();
     const models = modelScenes.get(scene);
     if (models) {
       models.update(clock.dt);
@@ -810,6 +840,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       const edits = await import('./engine-edits.ts');
       editing ??= { edits, queue: edits.createEditQueue() };
     }
+    const groupModule = sceneOptions?.groups === true ? await import('./scene/groups.ts') : undefined;
     // Fetch the scene methods and texture decoder alongside the build (createScene holds the environment meanwhile).
     const runtime = import('./engine-scene.ts');
     void runtime.catch(() => {}); // handled below even when the backend takes longer to build
@@ -873,7 +904,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     }
     const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor, meshPicking, linePicking, {
       canvas, camera: (s) => (shownScene === s ? shownCamera : null),
-    }, lightsByName, content.materials?.map(m => m.name), models, volumeModule?.volumeObjects, editor ? editing!.edits.editableMaterials : undefined);
+    }, lightsByName, content.materials?.map(m => m.name), models, volumeModule?.volumeObjects, editor ? editing!.edits.editableMaterials : undefined, groupModule);
     if (models) modelScenes.set(scene, models);
     if (editor !== null) sceneEditors.set(scene, editor);
     scenes.add(scene);

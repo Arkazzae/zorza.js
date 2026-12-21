@@ -269,6 +269,8 @@ export interface WebGpuDynamicStores extends DynamicStores {
 export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   /** Copy followed body poses before resolving child transforms. */
   syncFollowers?: () => void;
+  /** Write the poses of changed scene groups (scene/groups.ts) before the flush. */
+  syncGroups?: () => void;
   /** Release animation players of models removed with their parent at the removal point. */
   releasePlayer?: (slot: number) => void;
   /** Drop a scene object after its animation player has been released. */

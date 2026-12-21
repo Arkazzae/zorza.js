@@ -16,6 +16,7 @@ import {
 import type { LightDesc, LightKind } from '../scene-contract/content-types.ts';
 import { LiveVector } from './live-vector.ts';
 import { checkLightName, closestNames } from './object-names.ts';
+import type { SceneNode, Tags } from './groups.ts';
 
 /** The largest finite float32. */
 const F32_MAX = 3.4028234663852886e38;
@@ -33,6 +34,8 @@ export interface LightRoot {
   readonly lights: Record<string, Light>;
   /** Own properties of `lights`, before development diagnostics. */
   readonly target: Record<string, Light>;
+  /** Set by the scene: Light.tags. */
+  tags?: (light: Light) => Tags;
 }
 
 /** The colour a string writes, read by Light.color before it goes into the light. */
@@ -63,6 +66,8 @@ export class Light {
   _position: LiveVector | null;
   _direction: LiveVector | null;
   _color: LiveVector | null;
+  /** @internal The group node that places it (groups.ts), else null. */
+  _linked: SceneNode | null = null;
 
   /** @internal Made by the scene. */
   constructor(root: LightRoot, index: number, name: string | null) {
@@ -220,13 +225,21 @@ export class Light {
    */
   get visible(): boolean {
     if (this._state !== ALIVE) dead(this, 'visible');
-    return this._list.own[this.index * LIGHT_OWN + O_VISIBLE] !== 0;
+    return this._linked?.ownsVisible === true ? this._linked.visible : this._list.own[this.index * LIGHT_OWN + O_VISIBLE] !== 0;
   }
   set visible(v: boolean) {
     if (this._state !== ALIVE) dead(this, 'visible');
     if (typeof v !== 'boolean') refuse(this, 'visible', 'true or false', v);
+    // In a group this is the light's own flag: a hidden ancestor still hides it.
+    if (this._linked?.ownsVisible === true) { this._linked.visible = v; return; }
     this._list.own[this.index * LIGHT_OWN + O_VISIBLE] = v ? 1 : 0;
     writeLightColor(this._list, this.index);
+  }
+
+  /** Its tags (scene.findByTag); the scene needs SceneOptions.groups. */
+  get tags(): Tags {
+    if (this._state !== ALIVE) dead(this, 'tags');
+    return (this._root.tags ?? fail('tags: the scene was created without SceneOptions.groups'))(this);
   }
 
   /**
@@ -269,6 +282,7 @@ export class Light {
    */
   remove(): void {
     if (this._state !== ALIVE) return;
+    this._linked?.gone(this);
     removeLight(this._root, this);
   }
 

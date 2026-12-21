@@ -29,6 +29,7 @@ import { addObject, createObjectRoot, objectAt, releaseObjects, type ObjectOps, 
 import { manyHosts } from './scene/many-hook.ts';
 import { closestNames, indexByName, namedObjects } from './scene/object-names.ts';
 import { addLight, createLightRoot, destroyLights, type LightRoot } from './scene/light-object.ts';
+import type { Groups } from './scene/groups.ts';
 
 export { decodeTextures } from './render/texture-decode.ts';
 
@@ -95,6 +96,7 @@ export function wrapScene(
   models?: import('./engine-models.ts').SceneModels,
   volumeObjects?: typeof import('./scene/volume-object.ts').volumeObjects,
   editableMaterials?: typeof import('./engine-edits.ts').editableMaterials,
+  groupModule?: typeof import('./scene/groups.ts'),
 ): Scene {
   const att = createAttachments();
   ensureSlots(att, internal.dynamic.capacity);
@@ -147,6 +149,7 @@ export function wrapScene(
       const index = map === undefined ? slot : map.indexOf(slot);
       return materialNames[index] ?? index;
     },
+    tags: (object) => groupTable('tags').tags(object),
     pickable: (mesh) => picker !== null && picker.meshes[mesh] != null,
     pick: (ray, hit, mask) => scene.pick(ray, hit, mask),
     canvas: view?.canvas ?? (null as unknown as HTMLCanvasElement),
@@ -159,7 +162,18 @@ export function wrapScene(
   let lights: LightRoot | null = null;
   const lightRoot = (what: string): LightRoot => {
     const s = st ?? destroyedScene(what);
-    return lights ??= createLightRoot(s.internal.lights, lightsByName);
+    if (lights !== null) return lights;
+    lights = createLightRoot(s.internal.lights, lightsByName);
+    lights.tags = (light) => groupTable('tags').tags(light);
+    return lights;
+  };
+  // Groups and tags (src/scene/groups.ts), made at the first call.
+  let groups: Groups | null = null;
+  const groupTable = (what: string): Groups => {
+    const s = st ?? destroyedScene(what);
+    return groups ??= (groupModule ?? fail(`${what}: the scene was created without SceneOptions.groups`)).createGroups({
+      dyn: s.dyn, att, meshNames: s.internal.arena.names, objects: () => objects, lights: () => lights,
+    });
   };
   const scene: Scene = {
     labelHost,
@@ -171,6 +185,12 @@ export function wrapScene(
     },
     get lights() { return lightRoot('lights').lights; },
     addLight(light) { return addLight(lightRoot('addLight'), light); },
+    createGroup(options) { return groupTable('createGroup').create(options); },
+    findByName(name) { return groupTable('findByName').findByName(name); },
+    findAllByName(name) { return groupTable('findAllByName').findAllByName(name); },
+    findById(id) { return groupTable('findById').findById(id); },
+    findByTag(query) { return groupTable('findByTag').findByTag(query); },
+    tags(object) { return groupTable('tags').tags(object); },
     // The WebGPU record, or the WebGL 2 one in its place (the getter's documentation says to check `backend`).
     get internal() { return (st ?? destroyedScene('internal')).internal as RenderScene; },
     get attachments() { return (st ?? destroyedScene('attachments')).att; },
@@ -300,6 +320,8 @@ export function wrapScene(
       lightCulling = s.internal.clusters.mode;
       screenObject = null;
       models?.destroy();
+      groups?.destroy();
+      groups = null;
       st = null;
       materials = volumes = undefined;
       if (objects !== null) { releaseObjects(objects); objects = null; }

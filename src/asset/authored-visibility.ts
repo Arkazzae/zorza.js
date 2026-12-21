@@ -1,6 +1,10 @@
 // Static positions already include each source node's world matrix. Keep the visibility tree separately:
 // attaching the instances to transformed parents would move the vertices a second time.
-import type { Light, Scene } from '../engine.ts';
+import type { AuthoredNode, Light, Scene } from '../engine.ts';
+
+export type { AuthoredNode } from '../engine.ts';
+import * as mat4 from '../core/math/mat4.ts';
+import * as quat from '../core/math/quat.ts';
 import { authoredLights } from './authored-view.ts';
 import { PackError } from './pack-format.ts';
 import type { PackContent } from './pack-reader.ts';
@@ -17,11 +21,20 @@ export interface AuthoredModel {
   instances(source: number): readonly Instance[];
   /** The live light attached directly to the node, if any. */
   light(source: number): Light | undefined;
+  /**
+   * The node and everything under it as one thing a group can carry (SceneNode.add, SceneOptions.groups). The same
+   * object each call.
+   */
+  node(source: number): AuthoredNode;
   /** Remove every instance and light in this placement. Safe to repeat. */
   remove(): void;
 }
 
 interface Entry {
+  /** False while a group hides the subtree. */
+  shown: boolean;
+  matrix: ArrayLike<number>;
+  handle?: AuthoredNode;
   parent?: Entry;
   child?: Entry;
   sibling?: Entry;
@@ -70,7 +83,7 @@ export function addAuthoredModel(
     for (const source of authored.nodes) {
       const parent = source.parent < 0 ? undefined : get(source.parent);
       const visible = source.visible && (parent?.visible ?? true);
-      const node: Entry = { parent, sibling: parent?.child, local: source.visible, visible, instances: empty };
+      const node: Entry = { shown: true, matrix: source.local, parent, sibling: parent?.child, local: source.visible, visible, instances: empty };
       nodes.set(source.source, node);
       if (parent) parent.child = node;
       if (source.meshes?.length) {
@@ -90,29 +103,66 @@ export function addAuthoredModel(
   }
 
   // Follow child and sibling links without a stack. Hidden branches need no work until their visibility changes.
+  const refresh = (root: Entry): void => {
+    let node = root;
+    for (;;) {
+      const next = node.local && node.shown && (node.parent?.visible ?? true);
+      if (node.visible !== next) {
+        node.visible = next;
+        for (let i = 0; i < node.instances.length; i++) {
+          const instance = node.instances[i];
+          if (instance.alive) instance.visible = next;
+        }
+        if (node.light?.alive) node.light.visible = next;
+        if (node.child) { node = node.child; continue; }
+      }
+      // A subtree update must never enter a sibling of the requested root.
+      while (node !== root && !node.sibling) node = node.parent!;
+      if (node === root) return;
+      node = node.sibling!;
+    }
+  };
+  const subtree = (source: number, root: Entry): AuthoredNode => {
+    const parts: Instance[] = [], lights: Light[] = [];
+    const stack = [root];
+    while (stack.length) {
+      const e = stack.pop()!;
+      for (const part of e.instances) if (part.alive) parts.push(part);
+      if (e.light?.alive) lights.push(e.light);
+      for (let c = e.child; c; c = c.sibling) stack.push(c);
+    }
+    const restLights = new Float64Array(lights.length * 6);
+    lights.forEach((light, i) => {
+      for (let k = 0; k < 3; k++) {
+        if (light.kind !== 'directional') restLights[i * 6 + k] = light.position[k];
+        if (light.kind !== 'point') restLights[i * 6 + 3 + k] = light.direction[k];
+      }
+    });
+    const rest = restFrame(root);
+    let gone = false;
+    return {
+      source,
+      get alive() { return !removed && !gone; },
+      remove() {
+        gone = true;
+        for (const part of parts) part.remove();
+        for (const light of lights) light.remove();
+      },
+      _parts: parts, _lights: lights, _restLights: restLights, _rest: rest, _pose: rest.slice(),
+      _setShown(shown) {
+        if (removed || root.shown === shown) return;
+        root.shown = shown;
+        refresh(root);
+      },
+    };
+  };
   return {
     setVisible(source, visible) {
       if (typeof visible !== 'boolean') throw new PackError('addAuthoredModel: expected a boolean for visibility');
       const root = get(source);
       if (root.local === visible) return;
       root.local = visible;
-      let node = root;
-      for (;;) {
-        const next = node.local && (node.parent?.visible ?? true);
-        if (node.visible !== next) {
-          node.visible = next;
-          for (let i = 0; i < node.instances.length; i++) {
-            const instance = node.instances[i];
-            if (instance.alive) instance.visible = next;
-          }
-          if (node.light?.alive) node.light.visible = next;
-          if (node.child) { node = node.child; continue; }
-        }
-        // A subtree update must never enter a sibling of the requested root.
-        while (node !== root && !node.sibling) node = node.parent!;
-        if (node === root) return;
-        node = node.sibling!;
-      }
+      refresh(root);
     },
     isVisible: source => get(source).visible,
     instances(source) {
@@ -129,6 +179,38 @@ export function addAuthoredModel(
       const light = get(source).light;
       return light?.alive ? light : undefined;
     },
+    node(source) {
+      const entry = get(source);
+      if (!entry.handle?.alive) entry.handle = subtree(source, entry);
+      return entry.handle;
+    },
     remove,
   };
+}
+
+/**
+ * The node's origin and the directions of its axes made orthonormal, at rest: its world matrix is the product of the
+ * local ones up the chain. Scale, mirror and shear stay in the baked vertices, so any rotation serves.
+ */
+function restFrame(entry: Entry): Float64Array {
+  const m = mat4.create();
+  m.set(entry.matrix);
+  for (let p = entry.parent; p; p = p.parent) mat4.mul(m, Float32Array.from(p.matrix), m);
+  const x = [m[0], m[1], m[2]], y = [m[4], m[5], m[6]];
+  const unit = (v: number[]): boolean => {
+    const l = Math.hypot(v[0], v[1], v[2]);
+    if (!(l > 1e-12)) return false;
+    for (let k = 0; k < 3; k++) v[k] /= l;
+    return true;
+  };
+  const q = quat.create();
+  if (unit(x)) {
+    const d = x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+    for (let k = 0; k < 3; k++) y[k] -= d * x[k];
+    if (unit(y)) {
+      const z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+      quat.fromMat4(q, [x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, 0, 0, 0, 1]);
+    }
+  }
+  return new Float64Array([m[12], m[13], m[14], 1, q[0], q[1], q[2], q[3]]);
 }

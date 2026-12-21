@@ -355,6 +355,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/engine-models.ts', why: 'model instances, only with loaded models' },
   { path: 'src/engine-scene.ts', why: 'public scene methods, loaded on first createScene' },
   { path: 'src/scene/named.ts', why: 'records and names in scene content, resolved by createScene for content that has one' },
+  { path: 'src/scene/groups.ts', why: 'scene groups and tags, loaded by createScene with SceneOptions.groups' },
   { path: 'src/scene/light-object.ts', why: 'scene.lights, loaded with the scene methods' },
   { path: 'src/scene/live-vector.ts', why: 'vectors of lights, volumes and emitters, loaded with the scene methods' },
   { path: 'src/render/irradiance-grid.ts', why: 'Diffuse GI data is copied only in a scene with an irradiance grid' },
