@@ -109,6 +109,10 @@ export interface Groups {
   findById(id: string): SceneNode | null;
   findByTag(query: TagQuery): Taggable[];
   tags(object: Taggable): Tags;
+  /** The nodes without a parent, in creation order (saveScene). */
+  roots(): SceneNode[];
+  /** The tags of an object, sorted; empty without any (saveScene). */
+  tagsOf(object: Taggable): string[];
   destroy(): void;
 }
 
@@ -1002,6 +1006,14 @@ class GroupTable implements Groups {
       out.push(object);
     }
     return out;
+  }
+
+  roots(): SceneNode[] {
+    return [...this.nodes].filter(n => n._parent === null && n.alive);
+  }
+
+  tagsOf(object: Taggable): string[] {
+    return [...(this.tagged.get(object) ?? [])].sort();
   }
 
   private sweep(): void {

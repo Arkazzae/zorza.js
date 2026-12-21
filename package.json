@@ -36,6 +36,7 @@
     "./editing": "./src/scene/editing.ts",
     "./prefabs": "./src/scene/prefabs.ts",
     "./exchange": "./src/exchange/index.ts",
+    "./snapshot": "./src/snapshot/index.ts",
     "./exr": "./src/asset/exr.ts",
     "./svg": "./src/asset/svg.ts",
     "./font": "./src/asset/font.ts",

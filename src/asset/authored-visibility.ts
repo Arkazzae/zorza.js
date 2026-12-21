@@ -14,6 +14,12 @@ type Instance = ReturnType<Scene['add']>;
 
 /** One placement of a packed scene. Every node argument is its glTF source index, even for repeated names. */
 export interface AuthoredModel {
+  /** The model's name in the pack. */
+  readonly model: string;
+  /** The source indices of its nodes, parents before children; empty once removed. */
+  sources(): number[];
+  /** The node's own flag, as setVisible left it: a hidden ancestor does not change it. */
+  localVisible(source: number): boolean;
   /** Change local visibility. A hidden ancestor still hides the entire subtree. */
   setVisible(source: number, visible: boolean): void;
   /** Effective visibility, including all ancestors. */
@@ -165,6 +171,9 @@ export function addAuthoredModel(
     };
   };
   return {
+    model,
+    sources: () => [...nodes.keys()],
+    localVisible: source => get(source).local,
     setVisible(source, visible) {
       if (typeof visible !== 'boolean') throw new PackError('addAuthoredModel: expected a boolean for visibility');
       const root = get(source);

@@ -175,6 +175,8 @@ export async function prepareModels(models: SceneModel[]) {
         else for (const p of parts) desc.set!.call(p, value);
       } };
     }
+    // The model's key, for saveScene.
+    props._model = { value: key };
     props._applyVisible = { value: (v: boolean) => { for (const p of parts) proto._applyVisible.call(p, v); } };
     if (player) props.params = { get: () => active().params };
     for (const method of ['play', 'stop', 'trigger', 'setGraph'] as const) {

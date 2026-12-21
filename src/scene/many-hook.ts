@@ -1,13 +1,37 @@
 // What addMany (src/scene/many.ts) reaches in a scene: an internal hook, not a member of Scene. This file imports
 // nothing at run time, so a game that imports addMany does not pull the scene's code into its start.
 
+import type { SceneCore } from '../render/backend.ts';
 import type { DynamicSet } from '../render/dynamic-draws.ts';
+import type { Attachments } from './attachments.ts';
+import type { Groups } from './groups.ts';
+import type { ObjectRoot } from './instance.ts';
+import type { LightRoot } from './light-object.ts';
 import type { Many } from './many.ts';
 import type { MeshPicker } from './mesh-picking.ts';
 import type { ObjectRoot } from './instance.ts';
 
+/** What saveScene (src/snapshot/) reads of a live scene. */
+export interface SceneInspect {
+  readonly core: SceneCore;
+  readonly dyn: DynamicSet;
+  readonly att: Attachments;
+  /** Null until the first scene.add. */
+  readonly objects: ObjectRoot | null;
+  readonly lights: LightRoot;
+  /** Null until the first group or tag call. */
+  readonly groups: Groups | null;
+  /** The addMany blocks, the removed ones among them. */
+  readonly blocks: readonly Many[];
+  readonly materialNames: readonly (string | undefined)[];
+  /** SceneOptions.editable. */
+  readonly editable: boolean;
+}
+
 /** The scene side of a block of instances, made by the scene (src/engine-scene.ts) at its first addMany. */
 export interface ManyHost {
+  /** The scene's parts for saveScene; throws once it is destroyed. */
+  inspect(): SceneInspect;
   /** The scene's instances; null once it is destroyed. */
   dyn(): DynamicSet | null;
   /** Reserves `count` new slots in a row for mesh `mesh` (a name or an index), every one visible; returns the first. */
