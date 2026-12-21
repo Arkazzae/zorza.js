@@ -164,6 +164,23 @@ const lake = createWaterVolume(world, { kind: 'box', min: [-12, -3, -8], max: [1
 
 The fluid is 1000 kg/m³ and drags at 1/s when a body is all under. A volume is a `'plane'`, a `'box'`, `'waves'` with up to eight Gerstner waves, or a `'heightfield'`. `lake.remove()` takes it away. The first volume makes the world's water store: [`WaterDef`](../reference/api/physics.md#water) lists every field.
 
+### Change the water while the game runs
+
+```ts
+lake.setLevel(0.6);          // the pool fills: floating bodies rise with it
+lake.setFlow(0.5, 0, 0);     // a current
+lake.setDrag(3, 2);          // linear and angular drag, 1/s
+
+const at = lake.sample([x, y, z]);      // { inside, depth, normal, flow }
+const share = lake.submergedOf(crate);  // 0 is dry, 1 is all under
+```
+
+A change wakes only the sleeping bodies it touches: for a level, those whose displaced volume differs; for flow and drag, those in the water. Call these as often as you like. Each change looks once at every sleeping body, and setting the same value again costs nothing.
+
+`sample` answers for a point, for example to start a splash or to switch the camera to an underwater look. Pass the last answer as the second argument to query without allocating.
+
+A floating body falls asleep once it is within 0.5 mm of its float line. A body in moving water stays awake, unless it touches something or hangs on a joint.
+
 ## Sleeping
 
 A body that stops moving falls asleep after `timeToSleep` (0.5 s) and costs nothing until it is touched, pulled by a joint or written to. Bodies that touch or share a joint sleep and wake together, so one moving body keeps its whole pile awake. A heap of thin discs can keep rocking and never sleep. Create a body with `allowSleep: false` to keep it awake, or set `body.awake = true` to wake it now.

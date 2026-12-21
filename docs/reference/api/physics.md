@@ -341,7 +341,29 @@ A removed joint reads zeros and ignores writes. Removing either body removes the
 
 ## Water
 
-`createWaterVolume(world, def)` returns a `WaterVolume`; `prepareWater(world)` makes the water store ahead of the first volume. The volume has `id`, `alive` and `remove()`.
+`createWaterVolume(world, def)` returns a `WaterVolume`; `prepareWater(world)` makes the water store ahead of the first volume. The volume has these members.
+
+<!-- members: zorzajs/physics WaterVolume -->
+| `WaterVolume` | What it does |
+| --- | --- |
+| `id` | The handle, as in water enter and exit events. |
+| `alive` | True while the volume lives. |
+| `setLevel(level)` | Moves the surface, m: the offset of a plane, the surface height of a box (above its min y), the mean height of waves, the height of a heightfield's height 0. |
+| `setFlow(x, y, z)` | Sets the flow velocity, m/s. |
+| `setDrag(linear, angular)` | Sets the drag rates, 1/s, 0 or more. |
+| `sample(point, out?)` | Where a world point is against the surface now, as a `WaterSample`. |
+| `submergedOf(body)` | The share of the body's solid volume this volume holds, 0 to 1. |
+| `remove()` | Removes the volume. False when it was already gone. |
+
+The setters wake the sleeping bodies they affect, throw for a bad value and do nothing on a removed volume.
+
+<!-- members: zorzajs/physics WaterSample -->
+| `WaterSample` field | What it holds |
+| --- | --- |
+| `inside` | The point is in the fluid. |
+| `depth` | Distance below the surface, m, negative above it; along the normal for a plane, vertical otherwise. 0 outside the bounds of a box or heightfield. |
+| `normal` | Unit surface normal, out of the fluid. |
+| `flow` | Fluid velocity, m/s, with the motion of waves. |
 
 All four kinds of `WaterDef` share these properties.
 
