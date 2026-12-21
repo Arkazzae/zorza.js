@@ -71,7 +71,7 @@ interface Input {
   readonly texture?: { readonly shader: UsdPrim; readonly channel: string; readonly file: string };
 }
 
-function input(stage: Stage, shader: UsdPrim, name: string): Input {
+function input(stage: Stage, shader: UsdPrim, name: string, depth = 0): Input {
   const a = shader.attributes.get(`inputs:${name}`);
   if (a?.connect === undefined) return { value: valueOf(a) };
   const from = source(stage, a.connect);
@@ -81,7 +81,8 @@ function input(stage: Stage, shader: UsdPrim, name: string): Input {
     stage.out.losses.add(`${shader.path}.inputs:${name}`, 'a shader network other than a texture is not converted');
     return {};
   }
-  const file = input(stage, from.prim, 'file').value;
+  if (depth > 0) return {};
+  const file = input(stage, from.prim, 'file', depth + 1).value;
   if (!file || typeof file !== 'object' || !('asset' in file)) return {};
   return { texture: { shader: from.prim, channel: from.property.replace('outputs:', ''), file: file.asset } };
 }
@@ -121,7 +122,11 @@ async function material(stage: Stage, path: string, doubleSided: boolean): Promi
   const shader = surface.prim;
   const scalar = (name: string, fallback: number): { factor: number; map?: Input['texture'] } => {
     const i = input(stage, shader, name);
-    return { factor: i.value === undefined ? (i.texture ? 1 : fallback) : numbers(`${shader.path}.${name}`, i.value)[0], map: i.texture };
+    if (!i.texture) return { factor: i.value === undefined ? fallback : numbers(`${shader.path}.${name}`, i.value)[0] };
+    // The texture's scale of the channel that is read is glTF's factor.
+    const scale = valueOf(i.texture.shader.attributes.get('inputs:scale'));
+    const channel = 'rgba'.indexOf(i.texture.channel);
+    return { factor: scale === undefined || channel < 0 ? 1 : numbers(`${shader.path}.${name}`, scale, 4)[channel], map: i.texture };
   };
   const color = async (name: string, fallback: number, usage: 'color' | 'emissive') => {
     const i = input(stage, shader, name);
@@ -311,7 +316,9 @@ async function mesh(stage: Stage, prim: UsdPrim, inherited: string | undefined):
     normals: normals ?? undefined, uvs: uvs ?? undefined, colors,
     flip: valueOf(prim.attributes.get('orientation')) === 'leftHanded',
   }, stage.limits, out.losses);
-  return built ? out.meshes.push(built) - 1 : null;
+  if (!built) return null;
+  out.count(FN, built, stage.limits);
+  return out.meshes.push(built) - 1;
 }
 
 const ROTATIONS = /^rotate([XYZ]{1,3})$/;

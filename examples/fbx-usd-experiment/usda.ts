@@ -35,7 +35,8 @@ const QUALIFIERS = new Set(['custom', 'uniform', 'varying', 'prepend', 'append',
 const TOKEN = /[ \t\r\n;]+|#[^\n]*|"""([\s\S]*?)"""|'''([\s\S]*?)'''|"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|@@@([\s\S]*?)@@@|@([^@\n]*)@|<([^<>\n]*)>|([()[\]{}=,:])|([A-Za-z_!][^\s;#"'@<>()[\]{}=,:]*(?::[A-Za-z_][^\s;#"'@<>()[\]{}=,:]*)*|[^\s;#"'@<>()[\]{}=,:]+)/y;
 
 export function parseUsda(text: string): UsdLayer {
-  const bad = (what: string): never => fail(`importUsd: line ${text.slice(0, TOKEN.lastIndex).split('\n').length}: ${what}`);
+  const bad = (what: string): never => fail(`importUsd: line ${text.slice(0, TOKEN.lastIndex).split('\n').length}: ${
+    kind === '' && TOKEN.lastIndex >= text.length ? 'the file is truncated' : what}`);
   if (!/^\uFEFF?#usda 1\.0/.test(text)) fail('importUsd: this is not a usda file: no `#usda 1.0` first line');
   TOKEN.lastIndex = text.indexOf('\n') + 1 || text.length;
   /** 's' string, '@' asset, '<' path, 'w' word, the punctuation itself, or '' at the end. */
@@ -54,14 +55,14 @@ export function parseUsda(text: string): UsdLayer {
   };
   const is = (k: string): boolean => kind === k;
   const expect = (k: string): void => {
-    if (!is(k)) bad(kind === '' ? 'the file is truncated' : `expected '${k}', found '${value.slice(0, 40)}'`);
+    if (!is(k)) bad(`expected '${k}', found '${value.slice(0, 40)}'`);
     next();
   };
   /** Steps over a balanced group that is not read. */
   const skip = (): void => {
     let depth = 0;
     do {
-      if (is('')) bad('the file is truncated');
+      if (is('')) bad('the group is not closed');
       if (is('{') || is('(') || is('[')) depth++;
       else if (is('}') || is(')') || is(']')) depth--;
       next();
@@ -83,7 +84,7 @@ export function parseUsda(text: string): UsdLayer {
     }
     if (is('{')) { skip(); return null; }
     const k = kind, v = value;
-    if (k !== 's' && k !== '@' && k !== '<' && k !== 'w') bad(k === '' ? 'the file is truncated' : `expected a value, found '${v}'`);
+    if (k !== 's' && k !== '@' && k !== '<' && k !== 'w') bad(`expected a value, found '${v}'`);
     next();
     if (k === 's') return v;
     if (k === '<') return { path: v };
@@ -113,7 +114,7 @@ export function parseUsda(text: string): UsdLayer {
   const body = (prim: UsdPrim, depth: number): void => {
     expect('{');
     while (!is('}')) {
-      if (!is('w')) bad(kind === '' ? 'the file is truncated' : `expected a property or prim, found '${value.slice(0, 40)}'`);
+      if (!is('w')) bad(`expected a property or prim, found '${value.slice(0, 40)}'`);
       if (value === 'def' || value === 'over' || value === 'class') prim.children.push(readPrim(prim.path, depth + 1));
       else if (value === 'variantSet') {
         prim.meta.set('variantSet', value);
