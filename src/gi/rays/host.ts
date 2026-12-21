@@ -49,8 +49,8 @@ export interface GpuRays {
    */
   update(): number;
   /**
-   * Records the batch pass into `encoder`: `count` rays of `rays` (32 B each, maximum finite) into `hits` (32 B each).
-   * Both buffers are the caller's, with STORAGE usage.
+   * Records the batch pass into `encoder`: the first `count` rays of `rays` (32 B each, maximum finite) into `hits`
+   * (32 B each). Both buffers are the caller's, with STORAGE usage. An encoder can take any number of batches.
    */
   encode(encoder: GPUCommandEncoder, rays: GPUBuffer, hits: GPUBuffer, count: number, options?: GpuRayTraceOptions): void;
   /**
@@ -113,8 +113,8 @@ class RayHost implements GpuRays {
   readonly #memory: GpuMemory = createMemory();
   readonly #nodes: GPUBuffer;
   readonly #instances: GPUBuffer;
-  readonly #batchUniform: GPUBuffer;
-  readonly #batchWords = new Uint32Array(RayBatchStruct.size / 4);
+  /** One uniform per mode, written once: queue writes would reach every batch of an encoder alike. */
+  readonly #modes: readonly GPUBuffer[];
   /** Instance records and top-tree node words as the GPU holds them, and scratch for the new records. */
   readonly #sent: Uint32Array;
   readonly #next: Uint32Array;
@@ -145,7 +145,11 @@ class RayHost implements GpuRays {
     this.#nodes = createBuffer(device, mem, 'rays.nodes', scene.nodes.byteLength, storage);
     const triangles = createBuffer(device, mem, 'rays.triangles', scene.triangles.byteLength, storage);
     this.#instances = createBuffer(device, mem, 'rays.instances', Math.max(1, scene.instanceCount) * RayInstanceStruct.size, storage);
-    this.#batchUniform = createBuffer(device, mem, 'rays.batch', RayBatchStruct.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    this.#modes = [0, 1, 2, 3].map(mode => {
+      const buffer = createBuffer(device, mem, 'rays.batch', RayBatchStruct.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+      device.queue.writeBuffer(buffer, 0, new Uint32Array([mode, 0, 0, 0]));
+      return buffer;
+    });
     this.#noStats = createBuffer(device, mem, 'rays.no-stats', 16, GPUBufferUsage.STORAGE);
     device.queue.writeBuffer(uniform, 0, new Uint32Array([scene.topRoot, scene.instanceCount, 0, 0]));
     // Bottom trees and triangles never change. The top tree behind them goes up with the first update.
@@ -219,14 +223,15 @@ class RayHost implements GpuRays {
     const perPass = this.#device.limits.maxComputeWorkgroupsPerDimension * RAY_WORKGROUP;
     if (count > perPass) fail(`GpuRays: one batch holds at most ${perPass} rays`);
     const mode = (options.any === true ? RAY_BATCH_ANY : 0) | (options.originFront === true ? RAY_BATCH_ORIGIN_FRONT : 0);
-    this.#batchWords[1] = count;
-    this.#batchWords[2] = mode;
-    // Queue writes land before the encoder is submitted: one encoder takes one batch.
-    this.#device.queue.writeBuffer(this.#batchUniform, 0, this.#batchWords);
     if (count === 0) return;
     const group = this.#device.createBindGroup({
       label: 'rays.batch', layout: this.#batchLayout,
-      entries: [this.#batchUniform, rays, hits, stats].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      entries: [
+        { binding: 0, resource: { buffer: this.#modes[mode] } },
+        { binding: 1, resource: { buffer: rays, size: count * RAY_WORDS * 4 } },
+        { binding: 2, resource: { buffer: hits, size: count * RAY_HIT_WORDS * 4 } },
+        { binding: 3, resource: { buffer: stats } },
+      ],
     });
     const pass = encoder.beginComputePass({ label: 'rays.batch' });
     pass.setPipeline(this.#pipeline);
