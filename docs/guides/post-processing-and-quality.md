@@ -76,6 +76,8 @@ The color LUT applies after tone mapping and sRGB conversion, so you grade it as
 
 A [screen hook](../reference/api/shaders-and-hooks.md#screen-hooks) can move the input samples, grade the HDR mix before tone mapping, and change the display color after the LUT. It works on WebGPU and WebGL 2, and runs once per canvas view inside the output draw. Views rendered to textures skip it. The full order of the passes is in [Rendering pipeline internals](../architecture/rendering-pipeline.md#post-processing-and-dynamic-resolution).
 
+From 0.9.0 `SceneOptions.screen` also takes a list of passes that read each other, keep the last frame or run after tone mapping. See [screen pass lists](../reference/api/shaders-and-hooks.md#screen-pass-lists).
+
 ## Temporal antialiasing
 
 ```ts

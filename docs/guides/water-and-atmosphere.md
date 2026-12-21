@@ -39,7 +39,8 @@ The fields, their ranges and defaults are in the [water reference](../reference/
 
 ### How it behaves and its limits
 
-- **Single screen hook.** The water takes the scene's one screen hook (so `SceneOptions.screen` beside it throws) and runs in scene-linear color before temporal resolve, depth of field, and bloom.
+- **Beside other screen effects.** From 0.9.0 water works with a [list of screen passes](../reference/api/shaders-and-hooks.md#screen-pass-lists), or one hook that reads depth such as `contactLighting()`. It runs after them, in scene-linear color before temporal resolve, depth of field, and bloom.
+- **Cheaper water.** `reflections: false` reflects the sky color alone and skips the screen search.
 - **Screen-space reflections.** Reflected rays march against resolved opaque depth up to `reach` metres and fade to `sky` at screen edges or misses. For reflections of objects outside the main camera view, render a separate [view target](views-portals-and-temporal.md#portals-and-view-targets).
 - **Ordering with transparency.** Blended surfaces, particles, and volumes draw before the water hook, so the water refracts and tints them as if they lay at the bed depth behind them.
 - **No water depth write.** Depth of field blurs the water surface using the depth of the bed underneath.

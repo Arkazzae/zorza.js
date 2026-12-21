@@ -147,7 +147,7 @@ The output pass runs the declared functions of a hook without depth in this orde
 2. `grade` receives HDR color after the bloom mix and returns it before vignette, exposure and tone mapping. With display-space fog (`fog.space: 'srgb'`), the forward pass already writes display color, so `createScene` rejects a hook that declares `grade`.
 3. `display` receives sRGB color after tone mapping and the color LUT. Grain and dither follow it.
 
-`engine.frame` applies the hook to the whole canvas. With `engine.frameViews`, each canvas view runs it in its own output rectangle, sharing the scene's parameter values. A texture view copies scene-linear color into the target after any requested temporal resolve. It skips lens effects, tone mapping and the screen hook.
+`engine.frame` applies the hook to the whole canvas. With `engine.frameViews`, each canvas view runs it in its own output rectangle, sharing the scene's parameter values. A texture view copies scene-linear color into the target after any requested temporal resolve. It skips lens effects, tone mapping and the screen hook. A pass of a [list](#screen-pass-lists) with `textureViews` runs there too.
 
 `ScreenHookIn.uv` spans the current view from the top left. `size` is the view's output size in pixels. `pixel` is the pixel center measured from the top left of the **canvas**, including any view offset. The hook also receives `time` in seconds and `params` when declared.
 
@@ -175,6 +175,53 @@ With temporal antialiasing on, the hook sees the frame's jittered matrices and d
 | `sceneProject(world: vec3f) -> vec4f` | Return homogeneous screen coordinates. Reject `w <= 0`, then divide XYZ by W for top-left UV and reverse Z. Reject coordinates outside the unit cube before tracing a hit. |
 
 Depth comes from the forward pass after depth-writing surfaces. Everything the forward pass composites without writing depth is already in the color the hook reads: blended surfaces, particles and volumetric media. The hook takes that color as belonging to the depth behind it. WebGPU uses single-sample depth directly or takes the nearest MSAA sample in the shared resolve. WebGL 2 blits depth to a separate texture and the context chooses the MSAA sample. Expect differences at silhouettes. Hooks without depth keep their original bindings and run in the output pass as before.
+
+### Screen pass lists
+
+From 0.9.0 `SceneOptions.screen` also takes a list of `ScreenPassDesc`. Use a list when one effect needs the result of another, a target of its own or the last frame. One hook given without a list draws as before.
+
+```ts
+import type { ScreenPassDesc } from 'zorzajs';
+
+const passes: ScreenPassDesc[] = [
+  { name: 'bright', output: { scale: 0.5 }, hook: {
+    name: 'bright', params: { threshold: 'f32' },
+    wgsl: `fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return max(hdr - vec3f(c.params.threshold), vec3f(0.0)); }`,
+  }, params: { threshold: 1 } },
+  { name: 'glow', inputs: { bright: 'bright' }, hook: {
+    name: 'glow',
+    wgsl: `fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr + brightAt(c.uv).rgb; }`,
+  } },
+];
+const scene = await engine.createScene(content, { screen: passes });
+scene.screen!.pass('bright').params.threshold = 1.5;
+```
+
+| `ScreenPassDesc` field | Meaning |
+| --- | --- |
+| `name` | Required, unique in the list: a letter, then up to 63 letters, digits, `_` or `-`. Not `color`, `depth` or `history` |
+| `hook` | Required `ScreenHookDesc`. Its parameters and functions are those of a single screen hook |
+| `inputs` | What the hook reads, as `alias: source`. The source is `'color'`, `'depth'`, `'history'` or the name of an earlier pass with an `output`. Each alias declares `fn <alias>At(uv: vec2f) -> vec4f` |
+| `output` | The pass's own target: `scale` (up to 1) or `size: [width, height]`, and a `format`: `'color'`, `'rgba8unorm'`, `'rgba16float'` or `'r8unorm'`. Without it the pass writes the scene color |
+| `stage` | `'before-temporal'` (default), `'after-temporal'` or `'after-output'` |
+| `compat` | `'refuse'` (default) makes `createScene` fail where the context cannot run the pass. `'skip'` leaves it out, along with the passes that read it, which need `'skip'` too |
+| `history` | Keeps the output for the next frame, per view. Needs `output` |
+| `textureViews` | Also runs in views that draw into textures. Not for `'after-output'` |
+| `params` | Initial parameter values by name; 0 where unset |
+
+**Order.** Passes run by stage, and within a stage in the list's order. An input names a pass that has already run. `createScene` checks the whole list and names the pass it refuses: an unknown input, a cycle, a pass that reads its own output, more textures than the context takes, or a format it cannot draw into. It compiles every pass while the scene loads.
+
+**Stages.** `before-temporal` and `after-temporal` passes work on scene-linear color at render size, before depth of field and bloom. They use `distort` and `grade`, and cannot declare `display`. `after-output` passes work on the finished picture at the view's output size. They use `distort` and `display`, and cannot declare `grade`.
+
+In every stage `sceneColorAt` reads the color as the pass finds it, and a hook with `depth: true` or a `'depth'` input gets the [depth functions](#depth-in-a-screen-hook). A pass with an `output` stores the returned color with alpha 1; an `r8unorm` target keeps the red channel.
+
+**History.** An input `'history'` reads the pass's own output of the last frame. Its alpha is 0 while there is none: on the first frame, after `engine.cut()`, after a resize, and when the view changes camera or misses a frame.
+
+**Targets.** Passes whose outputs are not needed at the same time share targets. Each view has its own, counted in `stats.targetBytes`, and `scene.destroy()` releases them.
+
+**Parameters.** `scene.screen.pass(name).params` sets one pass's values. `scene.screen.params` stands for the one pass that declares parameters, and throws when several do. `SceneOptions.screenParams` is refused beside a list.
+
+The passes of a list have no GPU timers of their own.
 
 ### Water over an opaque bed
 
@@ -205,10 +252,13 @@ Every option is a field of the returned `Water` with the same name, range and de
 | `reflectance` | 0 to 1 | `0.0204` | Share of light reflected when seen straight down (Schlick's F0); it rises to 1 at grazing angles |
 | `absorption` | three numbers per world unit, each 0 or more | `[0.58, 0.16, 0.09]` | Absorption of red, green and blue along the path through the water |
 | `sky` | three linear numbers, each 0 or more, or `'#rrggbb'` or `'#rgb'` | `[0.32, 0.51, 0.74]` | Colour reflected where a reflected ray finds no surface, and the tint of light scattered in the water |
+| `reflections` | boolean | `true` | From 0.9.0. `false` skips the search of the screen and reflects `sky` alone; refraction, absorption and foam stay |
 
 Reading `bounds`, `absorption` or `sky` gives a frozen array of linear numbers; assign a whole array to change one.
 
-A `Water` belongs to one live scene. Giving it to a second scene throws; after the first scene's `destroy()` it may be given to another and keeps its numbers. The water takes the scene's one screen hook, so `SceneOptions.screen` and `screenParams` beside it throw. With water, `scene.screen` is null. It needs scene-linear colour: a scene with fog in `'srgb'` space refuses it.
+A `Water` belongs to one live scene. Giving it to a second scene throws; after the first scene's `destroy()` it may be given to another and keeps its numbers.
+
+From 0.9.0 `SceneOptions.screen` beside `water` may be a [list of passes](#screen-pass-lists), or one hook that reads depth, such as `contactLighting()`. Water then runs after the other passes before the temporal resolve. Another single hook throws; put it in a list. `scene.screen` covers the other passes and is null with water alone. It needs scene-linear colour: a scene with fog in `'srgb'` space refuses it.
 
 **Optical model & reflection march:**
 

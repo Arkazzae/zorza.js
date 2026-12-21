@@ -147,6 +147,13 @@ With `ResizeObserver`, a page canvas without width or height attributes follows 
 | 0.7.2 | 0.8.0 |
 | --- | --- |
 | `Scene.setScreenParam(name, x, y, z)` | `scene.screen!.params[name] = [x, y, z]`. Assign a number for an `f32`. Without a custom hook, `scene.screen` is null. |
+| `SceneOptions.screen` | One hook works as before. From 0.9.0 it also takes a [list of screen passes](../reference/api/shaders-and-hooks.md#screen-pass-lists). |
+
+### Statistics
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `Stats.gpuMs`, `Stats.gpuPassMean` | Read the same names as before. From 0.9.0 both are records keyed by the pass timer's name. |
 
 ### HTML labels
 
