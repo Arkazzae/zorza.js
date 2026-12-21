@@ -10,10 +10,12 @@ import type { AuthoredModel } from '../asset/authored-visibility.ts';
 import type { PostSettings } from '../render/post-settings.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import type { Scene } from '../engine.ts';
-import type { SceneNode, Taggable } from '../scene/groups.ts';
-import type { Instance } from '../scene/instance.ts';
-import type { Light } from '../scene/light-object.ts';
+import type { Groups, SceneNode, Taggable } from '../scene/groups.ts';
+import type { Instance, ObjectRoot } from '../scene/instance.ts';
+import type { Light, LightRoot } from '../scene/light-object.ts';
 import { manyHosts, type SceneInspect } from '../scene/many-hook.ts';
+import type { Attachments } from '../scene/attachments.ts';
+import type { Many } from '../scene/many.ts';
 import { parseSnapshot } from './check.ts';
 import {
   SNAPSHOT_FORMAT, SNAPSHOT_VERSION, type SceneSnapshot, type SnapshotAsset, type SnapshotCamera, type SnapshotLight,
@@ -86,15 +88,27 @@ const sorted = <T>(record: Readonly<Record<string, T>> | undefined): [string, T]
 /** One number when the three are equal. */
 const uniform = (x: number, y: number, z: number): number | number[] => (x === y && y === z ? x : [x, y, z]);
 
+/** SceneInspect (scene/many-hook.ts) by name. */
+export interface Inspected {
+  readonly core: SceneInspect[1]['internal'];
+  readonly dyn: DynamicSet;
+  readonly att: Attachments;
+  readonly objects: ObjectRoot | null;
+  readonly lights: LightRoot;
+  readonly groups: Groups | null;
+  readonly blocks: readonly Many[];
+  readonly materialNames: readonly (string | undefined)[];
+}
+
 /** The names of an arena's meshes by index. */
-export function meshNames(state: SceneInspect): Map<number, string> {
+export function meshNames(state: Inspected): Map<number, string> {
   const out = new Map<number, string>();
   for (const [name, index] of state.core.arena.names) if (!out.has(index)) out.set(index, name);
   return out;
 }
 
 /** Each material's name when it names it alone, else its index. */
-export function materialRef(state: SceneInspect): (index: number) => SnapshotRef {
+export function materialRef(state: Inspected): (index: number) => SnapshotRef {
   const count = new Map<string, number>();
   for (const name of state.materialNames) if (name) count.set(name, (count.get(name) ?? 0) + 1);
   return index => {
@@ -104,13 +118,13 @@ export function materialRef(state: SceneInspect): (index: number) => SnapshotRef
 }
 
 /** The scene's parts for a snapshot; refuses what is not a scene, or one with edits. */
-export function inspect(scene: Scene, what: string): SceneInspect {
+export function inspect(scene: Scene, what: string): Inspected {
   const host = manyHosts.get(scene) ?? fail(`${what}: expected a scene of createScene`);
   if (scene.destroyed) fail(`${what}: the scene was destroyed`);
-  const state = host.inspect();
+  const [lights, { internal: core, dyn, att }, objects, groups, blocks, materialNames, editor] = host.inspect();
   // Edits add and release meshes and materials that no asset holds (RFC 22).
-  if (state.editable) fail(`${what}: a snapshot cannot hold an editable scene (SceneOptions.editable)`);
-  return state;
+  if (editor !== null) fail(`${what}: a snapshot cannot hold an editable scene (SceneOptions.editable)`);
+  return { core, dyn, att, objects, lights, groups, blocks, materialNames };
 }
 
 /**
@@ -425,7 +439,7 @@ function fieldValues(dyn: DynamicSet, slot: number): SnapshotParams {
 }
 
 /** The screen passes whose parameters a game may set (Scene.screen), with their parameters' names. */
-export function screenPasses(state: SceneInspect): { name: string; params: string[] }[] {
+export function screenPasses(state: Inspected): { name: string; params: string[] }[] {
   const chain = state.core.chain, single = state.core.screen?.values;
   const passes = chain ? chain.plan.passes.map(p => ({ name: p.name, values: p.values })) : single ? [{ name: single.def.name, values: single }] : [];
   return passes

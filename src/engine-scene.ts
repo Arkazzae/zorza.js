@@ -335,10 +335,8 @@ export function wrapScene(
   // addMany (src/scene/many.ts) reaches the scene through this hook.
   manyHosts.set(scene, {
     dyn: () => st?.dyn ?? null,
-    inspect() {
-      const lights = lightRoot('saveScene'), { internal: core, dyn, att } = st!;
-      return { core, dyn, att, objects, lights, groups, blocks, materialNames, editable: editor !== null };
-    },
+    // Positional: a minifier keeps property names, and these bytes are in the first frame.
+    inspect: () => [lightRoot('saveScene'), st!, objects, groups, blocks, materialNames, editor],
     reserve(mesh, count) {
       const s = st ?? destroyedScene('addMany');
       if (models && typeof mesh === 'string') mesh = models.many(mesh);

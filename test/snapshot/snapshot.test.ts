@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { lookAt, type Scene } from '../../src/engine.ts';
 import { exportGltf, type GltfNode } from '../../src/exchange/gltf-export.ts';
+import { LIGHT_FLOATS, L_INFO } from '../../src/render/lights.ts';
 import { addMany } from '../../src/scene/many.ts';
 import { hashAsset, restoreScene, saveScene, snapshotToJson, type SnapshotOmission } from '../../src/snapshot/index.ts';
 import { ASSET, assets, content, frame, options, resolve, rig, type Backend } from './world.ts';
@@ -277,6 +278,20 @@ test('a variant is kept by name; a missing one leaves the authored material and 
   assert.equal(first.material, 'brass');
   assert.equal(second.material, 'stone');
   assert.deepEqual(r.missing, [{ id: s.nodes[1].id, variant: 'retired' }]);
+});
+
+test('a light keeps its layer and channels, read from the last vec4 of its record', async (t) => {
+  const b = await rig('webgpu');
+  t.after(b.close);
+  const scene = await b.engine.createScene(content(), options());
+  const light = scene.addLight({ name: 'two', kind: 'point', position: [0, 1, 0], range: 4, layer: 2, channels: 5 });
+  const saved = saveScene(scene).lights.find(l => l.name === 'two')!;
+  assert.deepEqual([saved.layer, saved.channels], [2, 5]);
+  const list = light._list;
+  assert.equal(list.u32.length / list.capacity, LIGHT_FLOATS, 'saveScene derives the stride so');
+  assert.equal(L_INFO, LIGHT_FLOATS - 4, 'and the offset of info so');
+  const r = await restoreScene(b.engine, saveScene(scene), { resolve });
+  assert.deepEqual(saveScene(r.scene).lights.find(l => l.name === 'two'), saved);
 });
 
 test('tags of two copies of a room stay apart, and removing one removes only its results', async (t) => {
