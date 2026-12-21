@@ -2,7 +2,7 @@
 
 This ledger lists every item of the [3D roadmap](plan-0.9.0-3d.md), the [rendering plan](plan-0.9.0.md) and the [performance tooling plan](plan-0.9.0-performance.md), with its state. The whole roadmap from 0.8.3 to 0.9.0 is in scope, by the decision of 21 December 2026.
 
-The states describe `dev` at `4f869905`. They come from reading the code: no test, build or GPU page was run for them.
+States `absent` and `partial` without a branch come from reading the code at `4f869905`. A `done` row was merged later, with its tests and the source and package checks run on `dev`.
 
 ## How to read it
 
@@ -36,11 +36,11 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| 83-1 Groups | A | partial | [Attachments](../../src/scene/attachments.ts) parent instances; there are no group nodes, names, metadata or light and camera links. |
-| 83-2 Pick rigid parts and `addMany` instances | A | partial | [Triangle picking](../../src/scene/mesh-picking.ts) refuses skinned meshes and returns no block index. |
-| 83-3 Source index of an imported copy | A | absent | [Parts](../../src/asset/pack-toc.ts) keep no source node or copy index. |
+| 83-1 Groups | A | in review | On a branch, not yet on `dev`. |
+| 83-2 Pick rigid parts and `addMany` instances | A | in review | On a branch, not yet on `dev`. |
+| 83-3 Source index of an imported copy | A | in review | On a branch, not yet on `dev`. |
 | 83-4 Shared geometry on GLB import | B+ | absent | [The packer](../../src/pack/instancing.ts) expands every copy. |
-| 83-5 Tag queries | B | absent | No tag API; [region hooks](../../src/scene/stream-edits.ts) can clear tags on unload. |
+| 83-5 Tag queries | B | in review | On a branch, not yet on `dev`. |
 | 83-6 Prefabs | B | absent | [Model spawning](../../src/engine-models.ts) copies no subtree, cameras or IDs. |
 | 83-7 Sorted hits and deforming meshes | B | absent | [Picking](../../src/scene/mesh-picking.ts) keeps the nearest hit on static geometry only. |
 
@@ -48,11 +48,11 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| 84-1 Live PBR edits | A | partial | [Material handles](../../src/scene/material-object.ts) expose hook parameters and texture transforms, with no PBR setters or history signal. |
+| 84-1 Live PBR edits | A | in review | On a branch, not yet on `dev`. |
 | 84-2 Separate AO map | A | partial | [prepare-orm](../../tools/pack/prepare-orm.ts) merges compatible maps offline; the packer drops a separate one. |
 | 84-3 Select and reset material variants | B | partial | Mappings are [imported](../../src/pack/material-variants.ts); there is no list, select or reset. |
 | 84-4 Typed property tracks | B | partial | Only [texture transforms](../../src/pack/pointer.ts) bind. |
-| 84-5 Directional 2D blending | B | absent | [The graph](../../src/anim/graph.ts) has `blend1d` and explicit weights. |
+| 84-5 Directional 2D blending | B | done | `blend2d` nodes with [tests](../../test/anim/blend2d.test.ts). |
 | 84-6 Bump import | B | absent | `EXT_materials_bump` is not in the [packer's extensions](../../src/pack/materials.ts). |
 | 84-7 AVIF import | B | absent | `EXT_texture_avif` is not read by the [GLB parser](../../src/pack/glb.ts). |
 | 84-8 Material render states | B | absent | [Forward pipelines](../../src/render/forward-pipelines.ts) have no stencil, clipping, alpha hash or wireframe variants. |
@@ -62,21 +62,21 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
 | 85-1 Rectangle selection and gizmo | A | absent | Only single-ray [picking and dragging](../../src/input/picking.ts) exist. |
-| 85-2 Grid, axes, bounds, frustum and cone guides | A | absent | [Line sets](../../src/render/line-pass.ts) take no view mask or always-on-top option. |
-| 85-3 2D menu controls | B | absent | [Input contexts](../../src/input/actions.ts) exist; there is no button, list, slider or focus. |
-| 85-4 Automatic 2D layout | B | absent | [Text layout](../../src/2d/text-layout.ts) places glyphs only. |
-| 85-5 UI localisation | B | absent | No locale or plural code in [`src`](../../src/index.ts). |
-| 85-6 Skeleton, normal and edge helpers | B | absent | Only [physics debug lines](../../src/physics/debug-draw.ts) draw helpers. |
-| 85-7 Flight, map and arcball controls | B | absent | Controls are [orbit](../../src/scene/orbit.ts), follow and look. |
-| 85-8 Projected decals | B | absent | No decal geometry in [`src/asset`](../../src/asset/primitives.ts). |
-| 85-9 Rounded boxes | B | absent | [Primitives](../../src/asset/primitives.ts) have no rounded box. |
+| 85-2 Grid, axes, bounds, frustum and cone guides | A | in review | On a branch, not yet on `dev`. |
+| 85-3 2D menu controls | B | done | [Menu guide](../guides/menus.md) and [check page](../../examples/menu-check/main.ts). |
+| 85-4 Automatic 2D layout | B | done | Rows and columns in [`zorzajs/ui`](../reference/api/ui.md), checked on [the menu page](../../examples/menu-check/main.ts). |
+| 85-5 UI localisation | B | done | Catalogues, plurals and live locale change in [`zorzajs/ui`](../reference/api/ui.md). |
+| 85-6 Skeleton, normal and edge helpers | B | partial | Angle-filtered edges are on `dev` with [tests](../../test/asset/geometry-tools.test.ts); skeleton and normal guides are on a branch. |
+| 85-7 Flight, map and arcball controls | B | done | [Control tests](../../test/scene/controls.test.ts). |
+| 85-8 Projected decals | B | done | [Geometry tool tests](../../test/asset/geometry-tools.test.ts). |
+| 85-9 Rounded boxes | B | done | [Geometry tool tests](../../test/asset/geometry-tools.test.ts). |
 
 ## 0.8.6
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| 86-1 Ordered pass chain | A | absent | A scene takes [one screen hook](../../src/render/screen-hooks.ts). |
-| 86-2 Water with contact lighting | A | absent | [Water](../../src/render/water.ts) claims the screen hook, so the two cannot run together. |
+| 86-1 Ordered pass chain | A | in review | On a branch, not yet on `dev`. |
+| 86-2 Water with contact lighting | A | in review | On a branch, not yet on `dev`. |
 | 86-3 Selection mask and outline | A | absent | No mask or outline pass in [the post chain](../../src/render/post-chain.ts). |
 | 86-4 Video uploads | B | absent | [Texture images](../../src/scene-contract/content-types.ts) take no video source. |
 | 86-5 Typed 3D and array textures | B | absent | Hooks bind [2D textures](../../src/render/bindings.ts) only. |
@@ -87,7 +87,7 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
 | 87-1 Screen-space reflections | A | partial | [Passes and CPU twin](../../examples/support/ssr/ssr-math.ts) exist outside the engine; no setting, inputs or probe fallback. |
-| 87-2 Water reflections selectable on their own | A | partial | The march is inside [the water shader](../../shaders/water.wgsl.ts), with no switch. |
+| 87-2 Water reflections selectable on their own | A | in review | On a branch, not yet on `dev`. |
 | 87-3 GTAO with a world radius | A | absent | The forward pass writes no [normal or ambient target](../../src/render/forward-pass.ts). |
 | 87-4 FXAA | A | absent | [The output pass](../../src/render/output-pass.ts) writes the canvas directly. |
 | 87-5 SSAO evaluation | B | partial | [`contactLighting`](../../src/materials/interior.ts) is the candidate; it is not compared with GTAO. |
@@ -118,12 +118,12 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
 | 89-1 Versioned JSON scene snapshot | A | absent | [Authored visibility](../../src/asset/authored-visibility.ts) is a base; nothing serialises a scene. |
-| 89-2 Static glTF and GLB export | A | absent | [`glbFromGltf`](../../src/pack/gltf.ts) writes GLB from JSON; nothing exports a scene. |
+| 89-2 Static glTF and GLB export | A | done | [Export](../../test/exchange/gltf-export.test.ts) and [reimport](../../test/exchange/gltf-reimport.test.ts) tests. |
 | 89-3 Variant choice in snapshots | B | absent | Needs rows 84-3 and 89-1, and the [imported mappings](../../src/pack/material-variants.ts). |
 | 89-4 Tags in snapshots | B | absent | Needs rows 83-5 and 89-1 ([plan](plan-0.9.0-3d.md#089--save-scenes-and-exchange-assets)). |
-| 89-5 OBJ, PLY and STL modules | B | absent | No reader or writer in [`src/asset`](../../src/asset/primitives.ts). |
-| 89-6 OpenEXR input | B | absent | Only [RGBE](../../src/asset/rgbe.ts) is read. |
-| 89-7 SVG paths and TTF glyphs to extrusion | B | partial | [`extrude`](../../src/asset/outline.ts) takes shapes; there is no SVG or TTF reader. |
+| 89-5 OBJ, PLY and STL modules | B | done | [OBJ](../../test/exchange/obj.test.ts) and [PLY and STL](../../test/exchange/ply-stl.test.ts) tests. |
+| 89-6 OpenEXR input | B | done | [Reader tests](../../test/asset/exr.test.ts) and [an environment page](../../examples/exr-environment-check/main.ts). |
+| 89-7 SVG paths and TTF glyphs to extrusion | B | done | [SVG](../../test/asset/svg.test.ts) and [font](../../test/asset/font.test.ts) tests, and [a 3D text page](../../examples/text-3d-check/main.ts). |
 
 ## 0.9.0 integration
 
@@ -139,9 +139,9 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| M0-1 Camera tracks, captures and a frozen control | A | partial | [Flight history](../../examples/flight-check/history.ts) replays frames; no track manifest, ID capture or frozen revision. |
-| M1-1 Per-view coordinate record | A | partial | [Temporal view state](../../src/render/temporal-view.ts) lacks a shared record and jitter-expanded culling. |
-| M1-2 Separate history validity flags | A | partial | A frame gap cuts [history](../../src/render/temporal-view.ts); no visibility flag or spawned-object rule. |
+| M0-1 Camera tracks, captures and a frozen control | A | done | [Measurement tracks](measurement-tracks.md) with ID and depth captures and a recorded control revision. |
+| M1-1 Per-view coordinate record | A | in review | On a branch, not yet on `dev`. |
+| M1-2 Separate history validity flags | A | in review | On a branch, not yet on `dev`. |
 | M1-3 Inspector counters | A | absent | No rejection, bounds or Hi-Z counters in [the statistics](../../src/render/stats.ts). |
 | M1-4 `min` depth rule for occlusion | A | partial | [The resolve](../../shaders/post-depth.wgsl.ts) takes `max`; there is no `min` pyramid or hole test. |
 
@@ -149,29 +149,29 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| P0-1 Bounded trace ring | A | partial | [The example collector](../../examples/profiler-check/profiler.ts) allocates a row per record and counts no dropped samples. |
-| P0-2 Tracks, marks and per-view GPU time | A | partial | [Views](../../src/render/views-webgpu.ts) run without timers, and 3D WebGL 2 has none. |
-| P0-3 Percentiles, worst frame, missed budgets | A | partial | The [fixture](../../examples/profiler-check/profiler.ts) reports p50, p95 and p99. |
-| P0-4 Pause, export and `zorzajs/devtools` | A | partial | [The fixture](../../examples/profiler-check/profiler.ts) pauses and seeks; there is no entry, export format, `profile` command or UI. |
-| P0-5 First profiler tests | A | partial | [Trace test](../../test/render/profiler.test.ts); full ring, stale view and order cases are missing. |
-| P0-6 Paired A/B runner | A | partial | [The gate](../../tools/bench/gate.ts) pairs engines and trees; no one-variable A/B or `bench --compare`; also M0's runner. |
-| P0-7 CI budgets and `perf --budget` | A | absent | Only [size ceilings](../../tools/start-ceiling.json) exist. |
+| P0-1 Bounded trace ring | A | done | [Trace tests](../../test/devtools/trace.test.ts) and [allocation test](../../test/devtools/alloc.test.ts). |
+| P0-2 Tracks, marks and per-view GPU time | A | partial | [Tracks and marks](../../test/devtools/attach.test.ts) are on `dev`; GPU time per view is on a branch and not yet wired in. |
+| P0-3 Percentiles, worst frame, missed budgets | A | done | [Trace tests](../../test/devtools/trace.test.ts). |
+| P0-4 Pause, export and `zorzajs/devtools` | A | partial | [`zorzajs/devtools`](../../test/devtools/overlay.test.ts) records, pauses and exports; the `profile` command is missing. |
+| P0-5 First profiler tests | A | done | [Trace tests](../../test/devtools/trace.test.ts) cover a full ring, late, stale and out-of-order samples. |
+| P0-6 Paired A/B runner | A | done | [Paired runs](../../test/tools/ab-experiment.test.ts) and `bench --compare`. |
+| P0-7 CI budgets and `perf --budget` | A | done | [Verdict tests](../../test/tools/ab-verdict.test.ts), [budget schema](../reference/performance-budget.schema.json) and `perf --budget`. |
 | P1-1 Frame debugger | A | absent | [The draw list](../../src/render/draw-list-webgpu.ts) records nothing for inspection. |
-| P1-2 Memory inspector | A | partial | [The resource ledger](../../src/gpu/resources.ts) has no owner labels, peaks or snapshots. |
+| P1-2 Memory inspector | A | partial | [Owners, peaks and snapshots](../../test/render/memory-inspector.test.ts) work; the export through `zorzajs/devtools` is missing. |
 | P1-3 Diagnostic overlays | A | absent | None of the five [overlay rows](plan-0.9.0-performance.md#diagnostic-views) exists. |
 | P1-4 Analyze Scene | A | absent | No probe runner, ranking or planted fixtures; needs P0-6 ([plan](plan-0.9.0-performance.md#performance-advisor-and-analyze-scene)). |
 | P2-1 Frame capture and replay | independent | absent | [The input recorder](../../src/input/recorder.ts) is a usable seam. |
 | P2-2 Shader inspector | independent | absent | [The pipeline cache](../../src/gpu/pipeline-cache.ts) counts late compiles only. |
-| P2-3 Asset analyzer and `analyze` | independent | partial | [Pack reports](../../src/pack/report.ts) exist; no GLB input or decoded-byte estimates. |
+| P2-3 Asset analyzer and `analyze` | independent | done | `analyze` with [command](../../test/tools/analyze.test.ts) and [estimate](../../test/pack/analyze.test.ts) tests. |
 | P2-4 Regression dashboard | independent | absent | [The report](../../tools/bench/report.ts) covers one run. |
 
 ## R1 and R2
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| R1-1 WGSL traversal of the GI records | A | absent | [The record layout](../../src/gi/trace/layout.ts) is ready. |
-| R1-2 Matching hit rules | A | absent | [TypeScript traversal](../../src/gi/trace/traverse.ts) is the control. |
-| R1-3 Million-ray comparison | A | absent | Only [CPU fixtures](../../bench/gi/trace/fixtures.ts) exist. |
+| R1-1 WGSL traversal of the GI records | A | done | `zorzajs/gi/rays` with [host tests](../../test/gi/rays-host.test.ts). |
+| R1-2 Matching hit rules | A | done | [The comparison page](../../examples/gpu-rays-check/main.ts) checks each rule against the TypeScript control. |
+| R1-3 Million-ray comparison | A | done | [The comparison page](../../examples/gpu-rays-check/compare.ts) explains each difference; the method is in [GPU testing](gpu-testing.md). |
 | R2-1 Progressive camera image | A | absent | No integrator or accumulation; [R1](plan-0.9.0.md#r1-one-ray-query-implementation-on-the-gpu) comes first. |
 | R2-2 GPU lightmaps | A | partial | The [bake is on the CPU](../../src/gi/lightmaps.ts); seam blending and guided filtering are new work. |
 | R2-3 Live GI probes in compute | A | partial | [Probes](../../src/gi/producer.ts) run on the CPU or a worker. |
@@ -206,10 +206,10 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| V1-1 Hierarchy | independent | absent | [Static chunks](../../src/render/static-world.ts) are culled in a flat loop. |
-| V1-2 Conservative bounds | independent | partial | [Displacement padding](../../src/render/dynamic-draws.ts) exists; no jitter margin or equivalence test. |
-| V1-3 Size and distance cutoffs | independent | partial | [App-level LOD](../../src/scene/lod.ts) has hysteresis; the renderer has no option. |
-| V1-4 Separate lists per view | independent | partial | Each [view](../../src/render/views-webgpu.ts) culls itself; no test under a hierarchy. |
+| V1-1 Hierarchy | independent | in review | On a branch, not yet on `dev`. |
+| V1-2 Conservative bounds | independent | in review | On a branch, not yet on `dev`. |
+| V1-3 Size and distance cutoffs | independent | partial | On a branch: cutoffs work there; the fade at a cutoff is not written. |
+| V1-4 Separate lists per view | independent | in review | On a branch, not yet on `dev`. |
 | V2-1 Indirect draws | independent | absent | Only a [benchmark pilot](../../bench/cluster-lod/gpu/pool.ts). |
 | V2-2 Two-phase culling | independent | absent | No early depth phase in [the forward pass](../../src/render/forward-pass.ts). |
 | V2-3 Screen-rectangle test | independent | partial | A [CPU version](../../src/cluster-lod/visibility.ts) covers clusters and authored quads. |
@@ -225,8 +225,8 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| M2-1 `city100k` and `interior` tracks | A | absent | Not in [`examples`](../../examples/flight-check/README.md) or `bench`. |
-| M2-2 `openfield`, `forest1m` and `mountains` tracks | A | absent | Not in [`bench`](../../bench/README.md) or the examples. |
+| M2-1 `city100k` and `interior` tracks | A | partial | [Both tracks](measurement-tracks.md) exist; the M2 run is still to do. |
+| M2-2 `openfield`, `forest1m` and `mountains` tracks | A | partial | [All three tracks](measurement-tracks.md) exist; the M2 run is still to do. |
 | M2-3 Flight and Confluence tracks | A | partial | [Flight](../../examples/flight-check/README.md) and [Confluence](../../examples/confluence-check/README.md) exist; no M2 run. |
 | M2-4 Developer tools off and recording overhead | A | absent | Needs `zorzajs/devtools`; see [the check](plan-0.9.0-performance.md#release-checks). |
 | M2-5 Developer tools trust and delivery | A | absent | Needs a trace format, a budget schema and an example ([check](plan-0.9.0-performance.md#release-checks)). |
@@ -272,6 +272,6 @@ These checks stay open. No row may count them as passed.
 
 | Report | What is known | State |
 | --- | --- | --- |
-| WebGL 2 fails on a phone browser | It reported `MAX_TEXTURE_IMAGE_UNITS` 13; the engine [asked every context for 16](../../src/render/gl/renderer.ts) at creation. | Fix in progress |
+| WebGL 2 fails on a phone browser | It reported 13 `MAX_TEXTURE_IMAGE_UNITS`; the engine needed 16. It now starts from [6](../start/requirements.md) and drops optional maps [in order](../../test/render/gl-unit-limits.test.ts), checked in desktop Chrome at 13. | Fixed on `dev`; not yet run on the phone |
 
 The reason for the value 13 is not established.
