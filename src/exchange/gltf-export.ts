@@ -1,7 +1,7 @@
 // Static glTF 2.0 export: engine descriptions (MeshDesc, MaterialDesc, TextureDesc) and a list of nodes in, a .glb or
 // a .gltf with its buffer and images out. Load-time and tool-time code, without a renderer: it allocates freely.
 // Vertex data is decoded from the engine's quantised layout back to float32 (docs/reference/api/exchange.md gives the
-// error that leaves). What glTF cannot hold is never dropped silently: it is listed in `omitted`.
+// error that leaves). What glTF cannot hold is never dropped silently: it is listed in `losses`, each element once.
 //
 // References: glTF 2.0 specification (Khronos) and its extensions KHR_lights_punctual, KHR_node_visibility,
 // KHR_texture_transform, KHR_materials_unlit/emissive_strength/ior/specular/transmission/volume/dispersion/clearcoat
@@ -17,6 +17,7 @@ import {
 } from '../asset/pack-format.ts';
 import { deflateRaw } from '../pack/deflate.ts';
 import { encodeRgbaPng } from '../pack/png-write.ts';
+import { Losses, type ExchangeLoss } from './common.ts';
 import { DEFAULT_MATERIALS, resolveMaterial, type ResolvedMaterial } from '../render/content-defaults.ts';
 import { indexByName } from '../scene/object-names.ts';
 import { resolveContent } from '../scene/named.ts';
@@ -94,12 +95,6 @@ export interface GltfLightDesc {
   readonly layer?: number;
 }
 
-/** One feature the file does not hold, and the object that had it. */
-export interface ExportOmission {
-  readonly name: string;
-  readonly feature: string;
-}
-
 /** What exportGltf takes: plain data. gltfInputFromContent makes it from createScene content. */
 export interface GltfExportInput {
   readonly nodes: readonly GltfNode[];
@@ -108,8 +103,8 @@ export interface GltfExportInput {
   readonly textures?: readonly TextureDesc[];
   readonly cameras?: readonly GltfCameraDesc[];
   readonly lights?: readonly GltfLightDesc[];
-  /** Omissions found before the export; they come first in the result. */
-  readonly omitted?: readonly ExportOmission[];
+  /** Losses found before the export; they come first in the result. */
+  readonly losses?: readonly ExchangeLoss[];
 }
 
 /** How exportGltf writes the files. */
@@ -137,7 +132,7 @@ export interface ExportFile {
 export interface GltfExport {
   /** The .glb or .gltf first, then what a .gltf refers to by relative URI. */
   readonly files: readonly ExportFile[];
-  readonly omitted: readonly ExportOmission[];
+  readonly losses: ExchangeLoss[];
 }
 
 type Json = Record<string, unknown>;
@@ -194,21 +189,10 @@ function littleEndian(data: Float32Array | Uint8Array | Uint16Array | Uint32Arra
   return out;
 }
 
-class Omissions {
-  readonly list: ExportOmission[] = [];
-  private readonly seen = new Set<string>();
-  add(name: string, feature: string): void {
-    const key = JSON.stringify([name, feature]);
-    if (this.seen.has(key)) return;
-    this.seen.add(key);
-    this.list.push({ name, feature });
-  }
-}
-
 interface Context {
   readonly input: GltfExportInput;
   readonly bin: Bin;
-  readonly omit: Omissions;
+  readonly losses: Losses;
   readonly used: Set<string>;
   readonly required: Set<string>;
   readonly images: { bytes: Uint8Array; mimeType: string }[];
@@ -404,7 +388,7 @@ function sniff(bytes: Uint8Array): string | null {
   return riff(0, 'RIFF') && riff(8, 'WEBP') ? 'image/webp' : null;
 }
 
-/** The image of texture `index` as glTF can hold it, or null with the reason in `omitted`. */
+/** The image of texture `index` as glTF can hold it, or null with the reason in the losses. */
 function image(ctx: Context, index: number, texture: TextureDesc, name: string, normal: boolean): number | null {
   // A pixel normal map keeps R and G only in the engine; its B is rebuilt for readers that take it from the image.
   const pixels = texture.image !== undefined && 'data' in texture.image ? texture.image : null;
@@ -414,7 +398,7 @@ function image(ctx: Context, index: number, texture: TextureDesc, name: string, 
   let bytes: Uint8Array, mimeType: string;
   if (texture.bytes !== undefined) {
     const found = sniff(texture.bytes);
-    if (found === null) { ctx.omit.add(name, `texture image of type ${texture.mime}`); return null; }
+    if (found === null) { ctx.losses.once(`texture '${name}'.mime`, `an image of type ${texture.mime} is not written`); return null; }
     bytes = texture.bytes;
     mimeType = found;
   } else if (pixels) {
@@ -433,8 +417,9 @@ function image(ctx: Context, index: number, texture: TextureDesc, name: string, 
     bytes = encodeRgbaPng(width, height, rgba, deflateRaw);
     mimeType = 'image/png';
   } else {
-    ctx.omit.add(name, texture.compressed !== undefined ? 'block-compressed texture without a source image'
-      : texture.target !== undefined ? 'view target texture' : 'image without readable pixels (give bytes or RGBA pixels)');
+    if (texture.compressed !== undefined) ctx.losses.once(`texture '${name}'.compressed`, 'a block-compressed texture without a source image is not written');
+    else if (texture.target !== undefined) ctx.losses.once(`texture '${name}'.target`, 'a view target texture is not written');
+    else ctx.losses.once(`texture '${name}'.image`, 'an image without readable pixels is not written (give bytes or RGBA pixels)');
     return null;
   }
   const at = ctx.images.push({ bytes, mimeType }) - 1;
@@ -472,7 +457,7 @@ function textureTransform(ctx: Context, m: uvAffine.UvAffineLike, material: stri
     sy = b * sin + d * cos;
     const tolerance = 1e-5 * Math.max(1, Math.abs(sx), Math.abs(sy));
     if (Math.abs(b - sy * sin) > tolerance || Math.abs(d - sy * cos) > tolerance) {
-      ctx.omit.add(material, 'texture transform with shear');
+      ctx.losses.once(`material '${material}'.textureTransform`, 'a texture transform with shear is not written');
       return null;
     }
   }
@@ -491,7 +476,7 @@ function textureInfo(ctx: Context, desc: ResolvedMaterial, index: number | undef
   const srgb = slot === 'color' || slot === 'emissive' || slot === 'specularColor';
   // The specular strength is read from alpha, which either colour space leaves linear.
   if (slot !== 'specular' && texture.colorSpace !== undefined && texture.colorSpace !== (srgb ? 'srgb' : 'linear')) {
-    ctx.omit.add(name, `${texture.colorSpace} colour space in a slot glTF reads as ${srgb ? 'sRGB' : 'linear'}`);
+    ctx.losses.once(`texture '${name}'.colorSpace`, `${texture.colorSpace} colour space in a slot glTF reads as ${srgb ? 'sRGB' : 'linear'}`);
   }
   const source = image(ctx, index, texture, name, normal);
   if (source === null) return undefined;
@@ -537,10 +522,10 @@ function material(ctx: Context, index: number, tint: readonly number[] | null): 
   if (known !== undefined) return known;
   const m = materialDesc(ctx, index);
   const name = m.name;
-  const omit = (feature: string): void => ctx.omit.add(name, feature);
-  const clamp = (value: number, field: string, hi = 1): number => {
+  const lose = (field: string, detail: string): void => ctx.losses.once(`material '${name}'.${field}`, detail);
+  const clamp = (value: number, field: string, path: string, hi = 1): number => {
     if (!Number.isFinite(value)) fail(`exportGltf: material '${name}': ${field} is not a finite number`);
-    if (value < 0 || value > hi) omit(`${field} outside [0, ${hi}], clamped`);
+    if (value < 0 || value > hi) lose(path, `a value outside [0, ${hi}] is clamped`);
     return Math.min(hi, Math.max(0, value));
   };
   const rgb = (value: ArrayLike<number>, field: string): number[] => numbers(`material '${name}' ${field}`, value, [1, 1, 1]);
@@ -548,24 +533,24 @@ function material(ctx: Context, index: number, tint: readonly number[] | null): 
   const extension = (id: string, value: Json): void => { extensions[id] = value; ctx.used.add(id); };
   const unlit = m.unlit === true;
 
-  if (m.hook !== undefined) omit(`shader hook '${m.hook}'`);
-  if (m.shader !== undefined) omit(`custom shader '${m.shader}'`);
-  if (m.impostor !== undefined) omit('impostor rendering');
-  if (m.volumeFade === true) omit('volumeFade');
-  if (m.fog === false) omit('fog exemption');
-  if ((m.animatedUv?.length ?? 0) > 0) omit('texture transform animation');
+  if (m.hook !== undefined) lose('hook', `the shader hook '${m.hook}' is not written`);
+  if (m.shader !== undefined) lose('shader', `the custom shader '${m.shader}' is not written`);
+  if (m.impostor !== undefined) lose('impostor', 'impostor rendering is not written');
+  if (m.volumeFade === true) lose('volumeFade', 'volume fading is not written');
+  if (m.fog === false) lose('fog', 'the exemption from fog is not written');
+  if ((m.animatedUv?.length ?? 0) > 0) lose('animatedUv', 'texture transform animation is not written');
 
   const color = rgb(m.color, 'color');
-  const factor = [color[0], color[1], color[2], m.alpha].map((v, i) => clamp(v * (tint ? tint[i] : 1), 'base colour'));
+  const factor = [color[0], color[1], color[2], m.alpha].map((v, i) => clamp(v * (tint ? tint[i] : 1), 'base colour', i < 3 ? 'color' : 'alpha'));
   const pbr: Json = {
     baseColorFactor: factor,
-    metallicFactor: clamp(m.metallic, 'metallic'),
-    roughnessFactor: clamp(m.roughness, 'roughness'),
+    metallicFactor: clamp(m.metallic, 'metallic', 'metallic'),
+    roughnessFactor: clamp(m.roughness, 'roughness', 'roughness'),
   };
   const out: Json = { name, pbrMetallicRoughness: pbr };
   const slot = (target: Json, field: string, info: Json | undefined): void => { if (info) target[field] = info; };
   slot(pbr, 'baseColorTexture', textureInfo(ctx, m, m.colorTexture, 'color', m.colorUv));
-  if (m.alphaMode === 'additive') omit('additive blending, written as BLEND');
+  if (m.alphaMode === 'additive') lose('alphaMode', 'additive blending is written as BLEND');
   if (m.alphaMode !== 'opaque') out.alphaMode = m.alphaMode === 'mask' ? 'MASK' : 'BLEND';
   if (m.alphaMode === 'mask') out.alphaCutoff = m.alphaCutoff;
   if (m.doubleSided) out.doubleSided = true;
@@ -575,7 +560,7 @@ function material(ctx: Context, index: number, tint: readonly number[] | null): 
   } else {
     const orm = textureInfo(ctx, m, m.ormTexture, 'orm', m.ormUv);
     slot(pbr, 'metallicRoughnessTexture', orm);
-    if (orm && m.occlusionStrength !== 0) out.occlusionTexture = { ...orm, strength: clamp(m.occlusionStrength, 'occlusionStrength') };
+    if (orm && m.occlusionStrength !== 0) out.occlusionTexture = { ...orm, strength: clamp(m.occlusionStrength, 'occlusionStrength', 'occlusionStrength') };
     const normal = textureInfo(ctx, m, m.normalTexture, 'normal', m.normalUv);
     if (normal) out.normalTexture = { ...normal, scale: m.normalScale };
     slot(out, 'emissiveTexture', textureInfo(ctx, m, m.emissiveTexture, 'emissive', m.emissiveUv));
@@ -587,7 +572,7 @@ function material(ctx: Context, index: number, tint: readonly number[] | null): 
     if (m.specular) {
       const s = m.specular;
       const info: Json = {
-        specularFactor: clamp(s.strength ?? 1, 'specular strength'),
+        specularFactor: clamp(s.strength ?? 1, 'specular strength', 'specular.strength'),
         specularColorFactor: rgb(s.color ?? [1, 1, 1], 'specular colour'),
       };
       slot(info, 'specularTexture', textureInfo(ctx, m, s.strengthTexture, 'specular', s.uv));
@@ -599,8 +584,8 @@ function material(ctx: Context, index: number, tint: readonly number[] | null): 
     const coat = m.clearcoat;
     if (coat && (coat.strength ?? 0) > 0) {
       const info: Json = {
-        clearcoatFactor: clamp(coat.strength!, 'clearcoat strength'),
-        clearcoatRoughnessFactor: clamp(coat.roughness ?? 0, 'clearcoat roughness'),
+        clearcoatFactor: clamp(coat.strength!, 'clearcoat strength', 'clearcoat.strength'),
+        clearcoatRoughnessFactor: clamp(coat.roughness ?? 0, 'clearcoat roughness', 'clearcoat.roughness'),
       };
       slot(info, 'clearcoatTexture', textureInfo(ctx, m, coat.strengthTexture, 'clearcoat', coat.uv));
       slot(info, 'clearcoatRoughnessTexture', textureInfo(ctx, m, coat.roughnessTexture, 'clearcoat', coat.uv));
@@ -619,10 +604,10 @@ function material(ctx: Context, index: number, tint: readonly number[] | null): 
 
 function glassExtensions(
   ctx: Context, m: ResolvedMaterial, glass: NonNullable<ResolvedMaterial['glass']>,
-  extension: (id: string, value: Json) => void, clamp: (value: number, field: string, hi?: number) => number,
+  extension: (id: string, value: Json) => void, clamp: (value: number, field: string, path: string) => number,
 ): void {
-  if ((glass.refractionEdgeFade ?? 0) > 0) ctx.omit.add(m.name, 'refractionEdgeFade');
-  const transmission: Json = { transmissionFactor: clamp(glass.transmission, 'transmission') };
+  if ((glass.refractionEdgeFade ?? 0) > 0) ctx.losses.once(`material '${m.name}'.glass.refractionEdgeFade`, 'the edge fade of refraction is not written');
+  const transmission: Json = { transmissionFactor: clamp(glass.transmission, 'transmission', 'glass.transmission') };
   const map = textureInfo(ctx, m, glass.transmissionTexture, 'transmission', glass.transmissionUv);
   if (map) transmission.transmissionTexture = map;
   extension('KHR_materials_transmission', transmission);
@@ -632,7 +617,7 @@ function glassExtensions(
     // The packer baked node scale into the geometry; glTF has one thickness, so the axes are averaged.
     const [x, y, z] = numbers(`material '${m.name}' thicknessScale`, glass.thicknessScale, [1, 1, 1]);
     thickness *= (x + y + z) / 3;
-    if (Math.abs(x - y) > 1e-6 || Math.abs(x - z) > 1e-6) ctx.omit.add(m.name, 'per-axis thickness scale, averaged');
+    if (Math.abs(x - y) > 1e-6 || Math.abs(x - z) > 1e-6) ctx.losses.once(`material '${m.name}'.glass.thicknessScale`, 'a per-axis thickness scale is averaged');
   }
   const distance = glass.attenuationDistance ?? Infinity;
   const tinted = Number.isFinite(distance);
@@ -656,7 +641,7 @@ function cameraOf(ctx: Context, c: GltfCameraDesc, index: number): Json {
     if (!(value > 0 && value < Infinity)) fail(`exportGltf: camera '${name}': ${field} must be positive and finite, not ${value}`);
     return value;
   };
-  if (c.safeArea !== undefined) ctx.omit.add(name, 'camera safe area');
+  if (c.safeArea !== undefined) ctx.losses.once(`camera '${name}'.safeArea`, 'the safe area is not written');
   if (c.projection === 'orthographic') {
     const half = positive(c.height ?? 10, 'height') / 2;
     const near = positive(c.near ?? 0.05, 'near'), far = positive(c.far ?? 1000, 'far');
@@ -679,9 +664,9 @@ function lightOf(ctx: Context, l: GltfLightDesc, index: number): Json {
   // glTF colours stay within 1; a brighter one moves its excess into the intensity.
   const peak = Math.max(1, ...color);
   intensity *= peak;
-  if (l.castShadows) ctx.omit.add(name, 'light shadows');
-  if (l.channels !== undefined && (l.channels >>> 0) !== 0xffffffff) ctx.omit.add(name, 'light channels');
-  if ((l.layer ?? 0) !== 0) ctx.omit.add(name, 'light layer');
+  if (l.castShadows) ctx.losses.once(`light '${name}'.castShadows`, 'light shadows are not written');
+  if (l.channels !== undefined && (l.channels >>> 0) !== 0xffffffff) ctx.losses.once(`light '${name}'.channels`, 'light channels are not written');
+  if ((l.layer ?? 0) !== 0) ctx.losses.once(`light '${name}'.layer`, 'the light layer is not written');
   const out: Json = { name, type: l.kind, color: color.map((v) => v / peak), intensity };
   if (l.kind !== 'directional' && l.range !== undefined && l.range !== Infinity) {
     if (!(l.range > 0)) fail(`exportGltf: light '${name}': range must be positive`);
@@ -690,7 +675,7 @@ function lightOf(ctx: Context, l: GltfLightDesc, index: number): Json {
   if (l.kind === 'spot') {
     let outer = l.outerAngle ?? Math.PI / 4;
     if (!(outer > 0)) fail(`exportGltf: light '${name}': outerAngle must be positive`);
-    if (outer > Math.PI / 2) { ctx.omit.add(name, 'spot cone wider than 90°, clamped'); outer = Math.PI / 2; }
+    if (outer > Math.PI / 2) { ctx.losses.once(`light '${name}'.outerAngle`, 'a spot cone wider than 90° is clamped'); outer = Math.PI / 2; }
     const inner = l.innerAngle ?? 0;
     if (!Number.isFinite(inner)) fail(`exportGltf: light '${name}': innerAngle is not a finite number`);
     out.spot = { innerConeAngle: Math.max(0, Math.min(inner, outer - SPOT_GAP)), outerConeAngle: outer };
@@ -722,12 +707,12 @@ function glbFile(json: Uint8Array, bin: Uint8Array): Uint8Array {
 }
 
 /**
- * Writes a static scene as glTF 2.0. What glTF cannot keep is listed in the result's `omitted`.
+ * Writes a static scene as glTF 2.0. What glTF cannot keep is listed in the result's `losses`.
  *
  * @throws EngineError on a repeated node id, a parent cycle, a reference to something the input does not hold or a
  * number that is not finite, naming the node, mesh, material, texture, camera or light.
  * @example
- * const { files, omitted } = exportGltf(gltfInputFromContent(content), { name: 'room' });
+ * const { files, losses } = exportGltf(gltfInputFromContent(content), { name: 'room' });
  */
 export function exportGltf(input: GltfExportInput, options: GltfExportOptions = {}): GltfExport {
   const { format = 'glb', name = 'scene' } = options;
@@ -735,11 +720,11 @@ export function exportGltf(input: GltfExportInput, options: GltfExportOptions = 
   if (!name || /[\/\\]/.test(name)) fail(`exportGltf: name '${name}' must be a file name without a path`);
   const { parents } = checkNodes(input);
   const ctx: Context = {
-    input, bin: new Bin(), omit: new Omissions(), used: new Set(), required: new Set(),
+    input, bin: new Bin(), losses: new Losses(), used: new Set(), required: new Set(),
     images: [], imageOf: new Map(), textures: [], textureOf: new Map(), samplers: [], samplerOfKey: new Map(),
     materials: [], materialOf: new Map(), resolved: new Map(),
   };
-  for (const o of input.omitted ?? []) ctx.omit.add(o.name, o.feature);
+  for (const l of input.losses ?? []) ctx.losses.once(l.element, l.detail);
 
   const meshes: Json[] = [], cameras: Json[] = [], lights: Json[] = [];
   const meshOf = new Map<string, number | null>(), cameraOfIndex = new Map<number, number>(), lightOfIndex = new Map<number, number>();
@@ -756,7 +741,7 @@ export function exportGltf(input: GltfExportInput, options: GltfExportOptions = 
     if (position.some((v) => v !== 0)) out.translation = position;
     if (rotation[0] !== 0 || rotation[1] !== 0 || rotation[2] !== 0) out.rotation = rotation.map((v) => v / length);
     if (scale.some((v) => v !== 1)) out.scale = scale;
-    for (const alternative of n.alternatives ?? []) ctx.omit.add(nameOfNode(n), `alternative '${alternative}'`);
+    for (const alternative of n.alternatives ?? []) ctx.losses.once(`node '${nameOfNode(n)}'.alternatives`, `the alternative '${alternative}' is not written`);
 
     if (n.mesh !== undefined) {
       const mesh = input.meshes![n.mesh];
@@ -768,9 +753,9 @@ export function exportGltf(input: GltfExportInput, options: GltfExportOptions = 
       if (at === undefined) {
         let data = decoded.get(n.mesh);
         if (!data) {
-          if (mesh.layout === 'skinned') ctx.omit.add(mesh.name, 'skin (written at its bind pose)');
-          if (mesh.morph) ctx.omit.add(mesh.name, 'morph targets');
-          if (mesh.clusterLod || mesh.clusterStream) ctx.omit.add(mesh.name, 'cluster level of detail');
+          if (mesh.layout === 'skinned') ctx.losses.once(`mesh '${mesh.name}'.skin`, 'joints and weights are not written; the mesh is at its bind pose');
+          if (mesh.morph) ctx.losses.once(`mesh '${mesh.name}'.morph`, 'morph targets are not written');
+          if (mesh.clusterLod || mesh.clusterStream) ctx.losses.once(`mesh '${mesh.name}'.clusterLod`, 'cluster levels of detail are not written');
           decoded.set(n.mesh, data = decodeMesh(ctx, mesh));
         }
         const primitives = primitivesOf(ctx, mesh, data, materials, tinted);
@@ -848,7 +833,7 @@ export function exportGltf(input: GltfExportInput, options: GltfExportOptions = 
     ...(bin.length > 0 ? [{ name: `${name}.bin`, mimeType: 'application/octet-stream', bytes: bin }] : []),
     ...imageFiles,
   ];
-  return { files, omitted: ctx.omit.list };
+  return { files, losses: ctx.losses.list() };
 }
 
 // ---------------------------------------------------------------------------
@@ -905,19 +890,20 @@ export function gltfInputFromContent(
   const meshes = resolved.meshes;
   const materials = resolved.materials ?? DEFAULT_MATERIALS;
   const materialNames = materials.map((m) => m.name ?? '');
-  const omit = new Omissions();
+  const losses = new Losses();
   const nodes: GltfNode[] = [];
   const place = (s: GltfPlacement, id: string): void => {
     const mesh = typeof s.mesh === 'string' ? indexByName(meshes.map((m) => m.name), s.mesh, 'mesh') : s.mesh;
     const nodeId = s.id ?? id;
     const name = s.name ?? meshes[mesh]?.name ?? String(nodeId);
-    if (s.lightmap) omit.add(name, 'lightmap');
-    if (s.lightMask !== undefined && (s.lightMask >>> 0) !== 0xffffffff) omit.add(name, 'light mask');
-    if (s.castShadows === false) omit.add(name, 'shadow casting switched off');
-    if (s.visibility !== undefined && s.visibility !== 1) omit.add(name, 'view visibility mask');
-    if (s.user !== undefined) omit.add(name, 'hook user values');
-    if (s.fields !== undefined) omit.add(name, 'instance fields');
-    if (s.morphWeights !== undefined) omit.add(name, 'morph weights');
+    const lose = (field: string, detail: string): void => losses.once(`node '${name}'.${field}`, detail);
+    if (s.lightmap) lose('lightmap', 'the lightmap placement is not written');
+    if (s.lightMask !== undefined && (s.lightMask >>> 0) !== 0xffffffff) lose('lightMask', 'the light mask is not written');
+    if (s.castShadows === false) lose('castShadows', 'switching shadow casting off is not written');
+    if (s.visibility !== undefined && s.visibility !== 1) lose('visibility', 'the view visibility mask is not written');
+    if (s.user !== undefined) lose('user', 'hook user values are not written');
+    if (s.fields !== undefined) lose('fields', 'instance fields are not written');
+    if (s.morphWeights !== undefined) lose('morphWeights', 'morph weights are not written');
     nodes.push({
       id: nodeId, name, parent: s.parent, position: s.position, rotation: s.rotation, scale: s.scale, visible: s.visible, mesh,
       materials: s.materials?.map((m) => (typeof m === 'string' ? indexByName(materialNames, m, 'material') : m)),
@@ -946,14 +932,14 @@ export function gltfInputFromContent(
     });
   });
 
-  if (resolved.lightmaps) omit.add('lightmaps', 'lightmaps');
-  for (const kind of Object.keys(options.particles ?? {})) omit.add(kind, 'particles');
+  if (resolved.lightmaps) losses.once('lightmaps', 'lightmaps are not written');
+  for (const kind of Object.keys(options.particles ?? {})) losses.once(`particles '${kind}'`, 'particles are not written');
   if (options.volumes) {
     const volumes = options.volumes;
-    for (const [key, v] of Object.entries(volumes)) omit.add((v as { name?: string } | null)?.name ?? key, 'volume');
+    for (const [key, v] of Object.entries(volumes)) losses.once(`volume '${(v as { name?: string } | null)?.name ?? key}'`, 'volumes are not written');
   }
   return {
     nodes, meshes, materials, textures: resolved.textures, lights, cameras: options.cameras,
-    omitted: omit.list,
+    losses: losses.list(),
   };
 }

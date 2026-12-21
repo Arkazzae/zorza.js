@@ -22,7 +22,7 @@ const node = (a: Asset, name: string): any => a.json.nodes.find((n: any) => n.na
 test('the GLB is structurally valid and keeps the hierarchy, visibility, cameras and lights', () => {
   const out = exportGltf(fixture());
   assert.deepEqual(out.files.map((f) => [f.name, f.mimeType]), [['scene.glb', 'model/gltf-binary']]);
-  assert.deepEqual(out.omitted, [{ name: 'sun', feature: 'light shadows' }]);
+  assert.deepEqual(out.losses, [{ element: "light 'sun'.castShadows", detail: 'light shadows are not written' }]);
   const a = asset(fixture());
   const frame = node(a, 'frame');
   assert.deepEqual(frame.translation, [10, 0, 0]);
@@ -217,18 +217,32 @@ test('every omitted feature is reported with its object', () => {
   });
   const out = exportGltf(input);
   validate(readGlb(out.files[0].bytes));
-  const listed = out.omitted.map((o) => `${o.name}: ${o.feature}`).sort();
-  assert.deepEqual(listed, [
-    'arm: skin (written at its bind pose)',
-    'blocks: block-compressed texture without a source image',
-    'door: alternative \'Cobalt\'',
-    'door: lightmap',
-    'face: morph targets',
-    'glow: additive blending, written as BLEND',
-    'mist: volume',
-    'sparks: particles',
-    'view: view target texture',
-    'water: shader hook \'ripple\'',
+  assert.deepEqual(out.losses.map((l) => `${l.element}: ${l.detail}`).sort(), [
+    "material 'glow'.alphaMode: additive blending is written as BLEND",
+    "material 'water'.hook: the shader hook 'ripple' is not written",
+    "mesh 'arm'.skin: joints and weights are not written; the mesh is at its bind pose",
+    "mesh 'face'.morph: morph targets are not written",
+    "node 'door'.alternatives: the alternative 'Cobalt' is not written",
+    "node 'door'.lightmap: the lightmap placement is not written",
+    "particles 'sparks': particles are not written",
+    "texture 'blocks'.compressed: a block-compressed texture without a source image is not written",
+    "texture 'view'.target: a view target texture is not written",
+    "volume 'mist': volumes are not written",
+  ]);
+});
+
+test('a loss met again is listed once and without a count, after those the input carries', () => {
+  // The unreadable image is met by both materials and by the tinted copy; red, green and blue are each clamped.
+  const out = exportGltf({
+    nodes: [{ id: 0, mesh: 0 }, { id: 1, mesh: 0, tint: [1, 0, 0, 1] }, { id: 2, mesh: 0, materials: [1] }],
+    meshes: [cube('c')], textures: [{ name: 'view', usage: 'color', target: { width: 4, height: 4 } }],
+    materials: [{ name: 'a', color: [2, 2, 2], colorTexture: 0 }, { name: 'b', colorTexture: 0 }],
+    losses: [{ element: "node 'x'.user", detail: 'hook user values are not written (2 times)' }],
+  });
+  assert.deepEqual(out.losses, [
+    { element: "node 'x'.user", detail: 'hook user values are not written (2 times)' },
+    { element: "material 'a'.color", detail: 'a value outside [0, 1] is clamped' },
+    { element: "texture 'view'.target", detail: 'a view target texture is not written' },
   ]);
 });
 
@@ -258,7 +272,7 @@ test('a rotated texture placement is written as the transform the packer reads b
     nodes: [{ id: 0, mesh: 0 }], meshes: [cube('c')], textures: [{ usage: 'emissive', image: pixels([1, 2, 3, 255]) }],
     materials: [{ name: 'skew', emissive: [1, 1, 1], emissiveTexture: 0, emissiveUv: [1, 0.5, 0, 1, 0, 0] }],
   });
-  assert.deepEqual(sheared.omitted, [{ name: 'skew', feature: 'texture transform with shear' }]);
+  assert.deepEqual(sheared.losses, [{ element: "material 'skew'.textureTransform", detail: 'a texture transform with shear is not written' }]);
 });
 
 test('content given by name keeps its records', () => {

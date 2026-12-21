@@ -82,7 +82,7 @@ A file whose length is `84 + 50 × triangles` is read as binary, even if its hea
 
 `ExportOptions` has `unit` and `up` of the written file, with the importers' defaults. `ObjExportOptions.name` (default `'scene'`) names the library the OBJ refers to, `<name>.mtl`, and the texture files.
 
-Only static geometry is written. Skin, morph targets, lightmap and secondary UVs, custom attributes and tangents are listed in the losses, as is whatever the format cannot hold.
+Only static geometry is written. Skin, morph targets, lightmap and secondary UVs, custom attributes and tangents are listed in the losses, as is whatever the format cannot hold. [`exportGltf`](exchange.md#gltf-export) reports in the same `ExchangeLoss` records.
 
 ## Precision
 

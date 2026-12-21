@@ -12,10 +12,10 @@ import { exportGltf, gltfInputFromContent } from 'zorzajs/exchange';
 const input = gltfInputFromContent(content, [{ id: 'door', mesh: 'door', position: [1, 0, 0] }], {
   cameras: [{ position: [0, 2, 6], target: [0, 1, 0] }],
 });
-const { files, omitted } = exportGltf(input, { format: 'glb', name: 'room' });
+const { files, losses } = exportGltf(input, { format: 'glb', name: 'room' });
 ```
 
-`files[0]` is the `.glb` or the `.gltf`. A `.gltf` is followed by its `.bin` and its images, which it names by relative URI. `omitted` lists each feature the file does not hold, as `{ name, feature }`.
+`files[0]` is the `.glb` or the `.gltf`. A `.gltf` is followed by its `.bin` and its images, which it names by relative URI. `losses` lists what the file does not hold, or holds changed, as `ExchangeLoss` records of `element` and `detail`, the same list the [model file exporters](model-files.md#exporters) return. `element` names the object and its field, such as `light 'sun'.castShadows`.
 
 ### `exportGltf(input, options?)`
 
@@ -35,7 +35,7 @@ The message names the node id, or the mesh, material, texture, camera or light.
 | `format` | `'glb'` | `'glb'` for one file, `'gltf'` for JSON with a buffer and images |
 | `name` | `'scene'` | Base name of the files, without a path or extension |
 
-`GltfExportInput` is plain data. `meshes`, `materials` and `textures` are the records `createScene` takes. `cameras` and `lights` hold lenses and lamps without a pose. `omitted` is carried into the result.
+`GltfExportInput` is plain data. `meshes`, `materials` and `textures` are the records `createScene` takes. `cameras` and `lights` hold lenses and lamps without a pose. `losses` found before the export come first in the result. Each element and detail is listed once.
 
 ### Nodes
 
@@ -54,7 +54,7 @@ The message names the node id, or the mesh, material, texture, camera or light.
 | `tint` | Linear RGBA that multiplies base colour and alpha, written as a material of its own. |
 | `camera` | Index into `cameras`. |
 | `light` | Index into `lights`. |
-| `alternatives` | Names of finishes that are not active. Each is reported in `omitted`. |
+| `alternatives` | Names of finishes that are not active. Each is reported in `losses`. |
 
 A camera looks along its node's −Z with +Y up. A spot or directional light shines along −Z.
 
@@ -62,7 +62,7 @@ A camera looks along its node's −Z with +Y up. A spot or directional light shi
 
 `gltfInputFromContent` turns `createScene` content and a list of placements into a `GltfExportInput`. Meshes and materials may be named, as in `createScene`. Each static, placement, light and camera becomes a node. The default ids are `static/0`, `placement/0`, `light/0` and `camera/0`.
 
-A placement is a static with optional `id`, `name`, `parent`, `visible` and `alternatives`. `options.cameras` takes camera options or live cameras. Pass the scene's `particles` and `volumes` options too, so that they appear in `omitted`.
+A placement is a static with optional `id`, `name`, `parent`, `visible` and `alternatives`. `options.cameras` takes camera options or live cameras. Pass the scene's `particles` and `volumes` options too, so that they appear in `losses`.
 
 ### What the file holds
 
@@ -76,7 +76,7 @@ PNG, JPEG and WebP bytes are copied as they are. RGBA pixels are encoded to PNG.
 
 Light intensity is written unchanged: candela for point and spot lights, lux for directional ones, as the packer reads it. A colour above 1 is divided down, and the intensity is multiplied by the same factor. Spot angles are cone half-angles in radians. glTF limits them to π/2, and the inner angle is kept at least 0.001 below the outer one.
 
-The export does not write skins, morph targets, hooks, custom shaders, impostors, particles, volumes, lightmaps, light shadows or channels. A skinned mesh is written at its bind pose. An `additive` material is written as `BLEND`. Each case is listed in `omitted`.
+The export does not write skins, morph targets, hooks, custom shaders, impostors, particles, volumes, lightmaps, light shadows or channels. A skinned mesh is written at its bind pose. An `additive` material is written as `BLEND`. Each case is listed in `losses`.
 
 A texture transform with shear has no glTF form and is left out. Alpha and colour factors outside 0 to 1 are clamped. Both are reported.
 

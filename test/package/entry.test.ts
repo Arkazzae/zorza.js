@@ -196,7 +196,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   },
   './exchange': {
     values: ['exportGltf', 'gltfInputFromContent', 'importObj', 'exportObj', 'importPly', 'exportPly', 'importStl', 'exportStl'],
-    types: ['GltfExportInput', 'GltfExportOptions', 'GltfExport', 'ExportFile', 'ExportOmission', 'GltfNode', 'GltfNodeId', 'GltfCameraDesc',
+    types: ['GltfExportInput', 'GltfExportOptions', 'GltfExport', 'ExportFile', 'GltfNode', 'GltfNodeId', 'GltfCameraDesc',
       'GltfLightDesc', 'GltfPlacement', 'GltfContentOptions', 'ImportResult', 'ImportOptions', 'ExportContent', 'ExportOptions', 'ExchangeLoss',
       'ExchangeLimits', 'ExchangeUnit', 'ExchangeUpAxis', 'ResolveFile', 'ObjImportOptions', 'ObjExportOptions', 'PlyImportOptions',
       'StlImportOptions'],
