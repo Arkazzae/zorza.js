@@ -11,15 +11,16 @@ import type { GlRenderScene } from '../render/gl/scene.ts';
 import { featureNames, type FrameAttachment, type FrameBinding, type FrameDraw, type FrameObject, type FrameResource, type RawPass } from './frame-record.ts';
 import { dynamicEntry, dynamicEntryState, geometryAt, instancesAt, meshOf, wordsOf } from './frame-scene.ts';
 import { openPass, override, selects, type Session } from './frame-session.ts';
-import type { CaptureRequest, CapturedAttachment } from './frame-debugger.ts';
+import type { CappedCapture, CapturedAttachment } from './frame-debugger.ts';
 
 /** Texture units followed. */
 const UNITS = 32;
 
 type Call = (...args: unknown[]) => unknown;
 
+/** The WebGL 2 recorder of one context. */
 export interface WebGlWatch {
-  record(session: Session, capture: CaptureRequest | undefined): () => Promise<CapturedAttachment[]>;
+  record(session: Session, capture: CappedCapture | undefined): () => Promise<CapturedAttachment[]>;
   detach(): void;
 }
 
@@ -93,7 +94,7 @@ interface Copy {
 const object = <T>(value: unknown): T | null => (typeof value === 'object' && value !== null ? value as T : null);
 
 function recordFrame(
-  record: Gl, formats: WeakMap<object, string>, session: Session, capture: CaptureRequest | undefined, done: () => void,
+  record: Gl, formats: WeakMap<object, string>, session: Session, capture: CappedCapture | undefined, done: () => void,
 ): () => Promise<CapturedAttachment[]> {
   const gl = record.gl, context = gl as unknown as Record<string, Call>;
   const raw = (name: string): Call => (context[name] as Call).bind(gl);

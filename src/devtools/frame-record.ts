@@ -65,6 +65,7 @@ export interface FrameObject {
 export type BatchBreak =
   | 'view' | 'pass' | 'pipeline' | 'material' | 'textureSet' | 'geometryPage' | 'geometry' | 'blendOrder' | 'instanceRange';
 
+/** One draw of a recorded frame. */
 export interface FrameDraw {
   /** Position in the frame, from 0. */
   index: number;
@@ -89,6 +90,7 @@ export interface FrameDraw {
   unavailable: string[];
 }
 
+/** One pass of a recorded frame. */
 export interface FramePass {
   index: number;
   /** View index of a view list; 0 for a single camera. */
@@ -105,6 +107,7 @@ export interface FramePass {
   unavailable: string[];
 }
 
+/** A view of the recorded frame. */
 export interface FrameViewInfo {
   index: number;
   /** ViewList.record after the frame, or null for a single camera. */
@@ -116,6 +119,7 @@ export interface FrameViewInfo {
   gpu: { sampleFrame: number; spanMs: number } | null;
 }
 
+/** One frame as plain JSON. */
 export interface FrameRecording {
   format: typeof FRAME_FORMAT;
   version: typeof FRAME_VERSION;
@@ -204,6 +208,7 @@ export interface RawPass extends FramePass {
   keys: DrawKey[];
 }
 
+/** An empty pass for a recorder to fill. */
 export function rawPass(view: number, label: string, type: FramePass['type']): RawPass {
   return { index: 0, view, label, type, main: false, color: [], depth: null, draws: [], operations: [], unavailable: [], keys: [] };
 }

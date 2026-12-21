@@ -10,7 +10,7 @@ import type { RenderScene } from '../render/renderer.ts';
 import { featureNames, type FrameAttachment, type FrameBinding, type FrameDraw, type FrameObject, type FrameResource, type RawPass } from './frame-record.ts';
 import { dynamicEntry, geometryAt, groupMaterials, instancesAt, meshOf, wordsOf } from './frame-scene.ts';
 import { openPass, override, selects, type Session } from './frame-session.ts';
-import type { CaptureRequest, CapturedAttachment } from './frame-debugger.ts';
+import type { CappedCapture, CapturedAttachment } from './frame-debugger.ts';
 
 /** What was noted as the engine made it. */
 interface Notes {
@@ -43,9 +43,10 @@ const TEXEL_BYTES: Partial<Record<GPUTextureFormat, number>> = {
   'rg11b10ufloat': 4, 'rgb10a2unorm': 4, 'rg16float': 4, 'r32float': 4, 'depth32float': 4, 'rgba16float': 8, 'rg32float': 8, 'rgba32float': 16,
 };
 
+/** The WebGPU recorder of one device. */
 export interface WebGpuWatch {
   /** Records from now until the returned call, which gives the attachments asked for. */
-  record(session: Session, capture: CaptureRequest | undefined): () => Promise<CapturedAttachment[]>;
+  record(session: Session, capture: CappedCapture | undefined): () => Promise<CapturedAttachment[]>;
   detach(): void;
 }
 
@@ -231,7 +232,7 @@ interface Copy {
 }
 
 function recordFrame(
-  gpu: Gpu, notes: Notes, session: Session, capture: CaptureRequest | undefined, done: () => void,
+  gpu: Gpu, notes: Notes, session: Session, capture: CappedCapture | undefined, done: () => void,
 ): () => Promise<CapturedAttachment[]> {
   const device = gpu.device;
   const descriptions = new Map<GPUBindGroup, Omit<FrameBinding, 'group'>>();

@@ -35,6 +35,7 @@ export function dynamicEntry(scene: SceneCore, firstInstance: number, instanceCo
   return -1;
 }
 
+/** The geometry and material group of an entry of the scene's dynamic draw list. */
 export function dynamicEntryState(scene: SceneCore, entry: number): { geometry: number; group: number } {
   const d = scene.dynamic.list.data, o = entry * DRAW_FIELDS;
   return { geometry: d[o + D_GEOMETRY], group: d[o + D_BIND_GROUP] };

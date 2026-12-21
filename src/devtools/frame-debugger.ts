@@ -18,8 +18,11 @@ export interface CaptureRequest {
   /** Passes by index or label in the recording. @default 'all' */
   passes?: 'all' | readonly (number | string)[];
   /** Cap on the staging memory of the copies, in bytes. @default 64 MiB */
-  maxBytes: number;
+  maxBytes?: number;
 }
+
+/** A request with its cap filled in, as the recorders take it. */
+export type CappedCapture = CaptureRequest & { maxBytes: number };
 
 /** The pixels of one attachment as its pass left it. Rows run top down, tightly packed. */
 export interface CapturedAttachment {
@@ -35,13 +38,15 @@ export interface CapturedAttachment {
   data: Uint8Array;
 }
 
+/** What one capture keeps and copies. */
 export interface FrameCaptureOptions {
   /** Keep the passes of one view of a view list only. @default 'all' */
   view?: number | 'all';
   /** Copy attachments too. */
-  attachments?: { passes?: CaptureRequest['passes']; maxBytes?: number };
+  attachments?: CaptureRequest;
 }
 
+/** One recorded frame. */
 export interface FrameCapture {
   /** Plain JSON. */
   readonly recording: FrameRecording;
@@ -52,6 +57,7 @@ export interface FrameCapture {
   readonly attachments: Promise<CapturedAttachment[]>;
 }
 
+/** Options of `createFrameDebugger`. */
 export interface FrameDebuggerOptions {
   /**
    * Make render targets and the canvas copyable, so their attachments can be captured. Attach before createScene and
@@ -60,6 +66,7 @@ export interface FrameDebuggerOptions {
   attachments?: boolean;
 }
 
+/** A frame debugger attached to one engine. */
 export interface FrameDebugger {
   /** Records the one frame `draw` draws through `engine.frame` or `engine.frameViews`. */
   capture(draw: () => void, options?: FrameCaptureOptions): FrameCapture;
@@ -96,7 +103,7 @@ export function createFrameDebugger(engine: Engine, options: FrameDebuggerOption
     if (session !== null) fail('capture: a frame is being recorded');
     const view = request.view ?? 'all';
     if (view !== 'all' && !(Number.isInteger(view) && view >= 0)) fail(`capture: view must be 'all' or a view index, not ${view}`);
-    let asked: CaptureRequest | undefined;
+    let asked: CappedCapture | undefined;
     if (request.attachments !== undefined) {
       const maxBytes = request.attachments.maxBytes ?? DEFAULT_CAP;
       if (!(maxBytes > 0)) fail(`capture: maxBytes must be a positive number of bytes, not ${maxBytes}`);
