@@ -98,6 +98,19 @@ With a view list (`engine.prepareViews`), `engine.post.taa` does not apply: each
 
 How TAA reprojects each kind of mesh is in [Rendering pipeline internals](../architecture/rendering-pipeline.md#temporal-antialiasing).
 
+## Smooth edges without TAA, and motion blur
+
+```ts
+import { antialias, motionBlur } from 'zorzajs/screen-effects';
+
+await engine.createScene(content, { screen: [...antialias({ method: 'smaa' })] }); // without TAA
+
+engine.post.taa = true;
+await engine.createScene(content, { screen: [...motionBlur({ shutter: 0.5 })] }); // needs TAA
+```
+
+`antialias` smooths the finished picture with FXAA or SMAA. `motionBlur` smears what moves along TAA's velocity. See [screen effects](../reference/api/screen-effects.md).
+
 ## Drawing straight into the canvas (WebGPU)
 
 ```ts

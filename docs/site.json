@@ -158,6 +158,16 @@
       "api": [{ "pages": ["reference/api/devtools"] }]
     },
     {
+      "id": "screen-effects",
+      "name": "Screen effects",
+      "import": "zorzajs/screen-effects",
+      "importLine": "import { antialias, motionBlur } from 'zorzajs/screen-effects';",
+      "summary": "FXAA or SMAA antialiasing and motion blur as screen passes. The engine never loads it.",
+      "source": "docs/reference/api/screen-effects.md",
+      "guides": [{ "pages": [{ "doc": "guides/post-processing-and-quality", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/screen-effects"] }]
+    },
+    {
       "id": "materials",
       "name": "Material looks",
       "import": "zorzajs/materials",

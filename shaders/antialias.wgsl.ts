@@ -117,9 +117,9 @@ fn edge(p: vec2i) -> vec2f {
   return step(vec2f(0.5), textureLoad(screenInput0, p, 0).rg);
 }
 // The integral of a straight piece from a to b, split into its part above and below zero.
-fn piece(x0: f32, h0: f32, x1: f32, h1: f32, from: f32) -> vec2f {
-  let a = max(x0, from);
-  let b = min(x1, from + 1.0);
+fn piece(x0: f32, h0: f32, x1: f32, h1: f32, pixel: f32) -> vec2f {
+  let a = max(x0, pixel);
+  let b = min(x1, pixel + 1.0);
   if (b <= a) { return vec2f(0.0); }
   let u = mix(h0, h1, (a - x0) / (x1 - x0));
   let w = mix(h0, h1, (b - x0) / (x1 - x0));

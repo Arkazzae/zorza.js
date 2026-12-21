@@ -19,8 +19,10 @@ export interface AntialiasOptions {
   /** @default 'fxaa' */
   readonly method?: 'fxaa' | 'smaa';
   /**
-   * The least luma step that counts as an edge. FXAA: as a share of the brightest of a pixel's neighbourhood
-   * (default 0.125). SMAA: as display luma (default 0.1). Live: `params.threshold` of pass 'fxaa' or 'smaaEdges'.
+   * The least luma step that counts as an edge. FXAA: as a share of the brightest of a pixel's neighbourhood. SMAA: as
+   * display luma, and 0.1 by default. Live: `params.threshold` of pass 'fxaa' or 'smaaEdges'.
+   *
+   * @default 0.125
    */
   readonly threshold?: number;
   /** FXAA: the step below which dark areas are left alone, as display luma. @default 0.0312 */

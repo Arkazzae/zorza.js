@@ -223,6 +223,8 @@ In every stage `sceneColorAt` reads the color as the pass finds it, and a hook w
 
 The passes of a list have no GPU timers of their own.
 
+Ready-made antialiasing and motion blur passes are in [screen effects](screen-effects.md).
+
 ### Water over an opaque bed
 
 > [!WARNING]
