@@ -171,6 +171,9 @@ export async function prepareModels(models: SceneModel[]) {
       // packed node to the groups (src/scene/groups.ts link).
       _modelParts: { value: parts },
       _anim: { get: () => player?.instance ?? null },
+      // What a prefab copies the model by (src/scene/prefabs.ts).
+      _player: { value: player },
+      _again: { value: (again: AddOptions) => add(scene, root, key, again) },
       setMorphWeights: { value(weights: ArrayLike<number>, offset = 0) {
         o._slot();
         // Meshes kept once have no targets; the others stand in `parts` in `order`, the unshared first.
@@ -185,6 +188,7 @@ export async function prepareModels(models: SceneModel[]) {
     };
     // An anchor stays hidden whatever the model is told.
     const drawn = anchored ? parts.slice(1) : parts;
+    props._drawn = { value: drawn[0] ?? parts[0] };
     for (const field of ['visible', 'tint'] as const) {
       const desc = Object.getOwnPropertyDescriptor(proto, field)!;
       const get = field === 'visible' && anchored && drawn.length > 0

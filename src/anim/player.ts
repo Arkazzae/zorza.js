@@ -238,6 +238,7 @@ export class AnimPlayer<T = unknown> {
   _sourceNames: readonly string[];
   /** @internal */ _sourceFrame = -1;
   /** @internal True while setGraph's graph runs. */ _custom = false;
+  /** @internal setGraph's description, which a copy of the model runs (src/scene/prefabs.ts). */ _desc: GraphDesc | null = null;
   /** @internal The clip play() started (−1: none or stopped), and the state it went to. */ _clip = -1;
   /** @internal The name play() went to under a graph, null when none or stopped. */ _stateName: string | null = null;
   /** @internal The state played once whose 'end' is still to come (−1 none). */ _endState = -1;
@@ -384,6 +385,7 @@ export class AnimPlayer<T = unknown> {
     }
     this._graph = c;
     this._custom = desc !== null;
+    this._desc = desc;
     this._clip = -1;
     this._stateName = null;
     this._endState = -1;

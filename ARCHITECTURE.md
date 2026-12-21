@@ -51,7 +51,7 @@ src/
   scene/     visual guides (line sets), safe-area framing, orbit and follow cameras, flight, map and arcball controls (`zorzajs/controls`),
              rectangle selection and the transform gizmo (`zorzajs/editing`),
              instance lifecycle flush, attachments,
-             picking, LOD, body bindings, scene edits (RFC 22), world streaming (RFC 24)
+             picking, groups and prefabs, LOD, body bindings, scene edits (RFC 22), world streaming (RFC 24)
   anim/      skeletons, clips, layered state graphs, IK, look-at, springs, clip compression, material tracks
   asset/     ZRZ1 pack format and reader, vertex streams, RGBE images; mesh builder, primitives, outlines, curves,
              tessellation and models (the `zorzajs/geometry` entry); OpenEXR images (`zorzajs/exr`),

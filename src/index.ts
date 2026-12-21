@@ -49,7 +49,8 @@ export type {
   UvPair, WorldPosition,
 } from './scene/instance.ts';
 export type {
-  GroupOptions, Linkable, LinkOptions, NodePosition, NodeQuaternion, NodeRotation, NodeScale, NodeWorldPosition, SceneNode, Taggable, TagQuery, Tags,
+  GroupOptions, Linkable, LinkOptions, NodePosition, NodeQuaternion, NodeRotation, NodeScale, NodeWorldPosition, Prefab, PrefabCopy,
+  PrefabSpawnOptions, SceneNode, Taggable, TagQuery, Tags,
 } from './engine.ts';
 export { addMany, type Many } from './scene/many.ts';
 export type { CommitOptions, EditAddOptions, EditReport, EditState, SceneEdit } from './scene/edits.ts';
