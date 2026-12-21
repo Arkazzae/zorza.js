@@ -1,6 +1,6 @@
 # Devtools
 
-`zorzajs/devtools` records the frames a game draws, so you can find a slow one. It keeps a bounded trace, summarizes it, writes it as JSON and shows it in an overlay. The engine never imports it.
+`zorzajs/devtools` records the frames a game draws, so you can find a slow one. It keeps a bounded trace, summarizes it, writes it as JSON and shows it in an overlay. From 0.9.0 it also [records one frame draw by draw](#frame-debugger) and [says who holds the tracked GPU memory](#memory-inspector). The engine never imports it.
 
 ```ts
 import { attach, createTrace, exportTrace, openOverlay } from 'zorzajs/devtools';
@@ -44,9 +44,12 @@ A GPU result arrives some frames after its draw. The trace attaches it to the ro
 | Backend | GPU time |
 | --- | --- |
 | WebGPU, single camera, with `timestamp-query` | Attributed to view 0 |
-| WebGPU view lists | Missing |
+| WebGPU view lists, with `timestamp-query` | From 0.9.0, each view's row gets the span of its own passes |
 | WebGPU with `timestamps: false` or without the feature | Missing |
-| WebGL 2 | Missing |
+| WebGL 2, single camera | Missing |
+| WebGL 2 view lists, where the browser has `EXT_disjoint_timer_query_webgl2` | From 0.9.0, each view's row gets its own span |
+
+A view that loses its history (a cut, a resize, another camera) marks the row `historyReset`.
 
 A last frame's result can still be on its way when you export. `trace.counters` counts results that filled no row.
 
@@ -179,8 +182,146 @@ Loads the overlay module and shows tracks for interval, caller time, CPU, GPU an
 | `budgetMs` | `17` | Frame budget for the missed count and the track scale. It leaves room for the jitter of 60 Hz callbacks |
 | `spikeMs` | `1.5 × budgetMs` | Cost that pauses the trace. `Infinity` never pauses |
 | `refreshMs` | `250` | Redraw period in milliseconds |
+| `frames` | none | A [frame debugger](#frame-debugger) of the same engine. Adds **Record frame** and buttons that step through passes and draws |
 
 The returned `Overlay` has `element`, `selected`, `refresh()`, `pause(index)`, `resume()` and `destroy()`. `destroy()` removes the panel and lets the trace record. A second call does nothing.
 
 > [!NOTE]
 > The overlay reads the whole trace on each redraw. Time your game with the overlay closed.
+
+## Frame debugger
+
+From 0.9.0. Records one frame on request: its passes, their draws, and why each draw could not batch with the one before.
+
+```ts
+import { createFrameDebugger } from 'zorzajs/devtools';
+
+const engine = await createEngine(canvas);
+const frames = createFrameDebugger(engine); // before createScene
+const scene = await engine.createScene(content);
+
+const { recording } = await frames.next(); // the next frame the game draws
+for (const pass of recording.passes) {
+  for (const draw of pass.draws) console.log(pass.label, draw.object?.mesh, draw.batchBreak);
+}
+frames.detach();
+```
+
+### `createFrameDebugger(engine, options)`
+
+```ts
+createFrameDebugger(engine: Engine, options?: FrameDebuggerOptions): FrameDebugger
+```
+
+Create it right after `createEngine`, and before `engine.start`. WebGPU cannot be asked what a bind group or a view holds, so what was made earlier is reported as unavailable. It throws an `EngineError` for a destroyed engine or a second debugger on one engine.
+
+<!-- members: zorzajs/devtools FrameDebuggerOptions -->
+| `FrameDebuggerOptions` field | Default | Meaning |
+| --- | --- | --- |
+| `attachments` | `false` | WebGPU: makes render targets and the canvas copyable, so their pixels can be captured |
+
+| Member | What it does |
+| --- | --- |
+| `capture(draw, options)` | Records the one frame `draw` draws through `engine.frame` or `engine.frameViews`, and returns it |
+| `next(options)` | Returns a promise of the next frame the game draws, under `engine.start` too |
+| `detach()` | Puts every replaced method back. A second call does nothing |
+
+The debugger works by replacing methods of this engine, its GPU device or its GL context. The renderer has no hook for it, so an engine without a debugger runs no extra code. While one is attached, object creation is noted. Commands are read only during the recorded frame.
+
+<!-- members: zorzajs/devtools FrameCaptureOptions -->
+| `FrameCaptureOptions` field | Default | Meaning |
+| --- | --- | --- |
+| `view` | `'all'` | Keep the passes of one view of a view list |
+| `attachments` | none | Copy attachments too: `{ passes, maxBytes }` |
+
+### The record
+
+`recording` is plain JSON with `format` `"zorza-frame"` and `version` `1` (`FRAME_FORMAT`, `FRAME_VERSION`).
+
+| Part | What it holds |
+| --- | --- |
+| `views` | Per view: its `ViewList.record` and the newest GPU span, which belongs to an earlier frame |
+| `passes` | Label, type, view, colour and depth attachments with format, size and samples, compute and copy operations, and draws. `main` marks the scene passes |
+| `passes[].draws` | Call, index, vertex and instance counts, the scene object, pipeline label and feature names, vertex and index buffers, bindings and textures, `batchBreak` |
+| `totals` | `passes`, `draws`, `sceneDraws`, `engineDrawCalls`, `instances`, `complete` |
+
+`sceneDraws` counts the draws of the main passes and equals `stats.drawCalls`, which is `engineDrawCalls`. Shadow, depth and post passes are listed and not counted.
+
+The object of a draw names its mesh, submesh, materials and instance slots. Instances have no names. When several materials share the textures of a draw, all are listed. `featureNames(word, word2)` turns the feature words of a material variant into names.
+
+`batchBreak` is the first key that differs from the draw before. `batchBreak(a, b)` computes it from two `DrawKey` values.
+
+| `batchBreak` | The two draws differ in |
+| --- | --- |
+| `view`, `pass` | View or pass |
+| `pipeline` | Pipeline or program |
+| `textureSet` | Material, with other textures |
+| `material` | Material, with the same textures |
+| `geometryPage` | Vertex or index buffer |
+| `geometry` | Index range or base vertex |
+| `blendOrder` | Nothing but order: blending keeps the instances apart |
+| `instanceRange` | Nothing but the instances are not one run of the draw order |
+
+### What is unavailable
+
+What cannot be read is listed in `unavailable` on the record, pass, draw or entry, and is not guessed. `totals.complete` is false when a pass could not list all its draws.
+
+| Case | What is missing |
+| --- | --- |
+| WebGPU: bind group, view or sampler made before the debugger | Its contents |
+| WebGPU: render bundle recorded before the debugger | Draws are read from the scene's draw list (`source` `'scene-list'`). Its shadow depth pipelines are unnamed |
+| WebGPU: indirect draw | Counts, which are on the GPU |
+| WebGL 2: texture made before the debugger | Its format |
+| Frame drawn past the engine's frame methods | The scene's names |
+
+### Capturing attachments
+
+Pixels are copied only when a capture asks for them, and arrive after the GPU has finished.
+
+```ts
+const frames = createFrameDebugger(engine, { attachments: true });
+// later
+const { recording, attachments } = await frames.next({ attachments: { passes: ['forward'], maxBytes: 32 << 20 } });
+for (const image of await attachments) show(image.width, image.height, image.format, image.data);
+```
+
+<!-- members: zorzajs/devtools CaptureRequest -->
+| `CaptureRequest` field | Default | Meaning |
+| --- | --- | --- |
+| `passes` | `'all'` | Passes by index or label in the record |
+| `maxBytes` | `64 MiB` | Cap on the staging memory of the copies |
+
+Over the cap, `attachments` rejects with the number of bytes the copies would take, and nothing is allocated. Rows run top down, tightly packed.
+
+| Attachment | WebGPU | WebGL 2 |
+| --- | --- | --- |
+| Colour, one sample | Its own format | `rgba8unorm`, or `rgba32float` for float targets |
+| Colour, multisampled | The texture it resolves into | Not readable. Capture the blit that resolves it |
+| Depth | `depth32float`, when the pass stores it | Not readable |
+| Needs `attachments: true` | Yes | No |
+
+## Memory inspector
+
+`inspectMemory()` turns on a record of every tracked GPU resource and its owner: the engine, each scene, each view list and each view. Turn it on before `createEngine`, as a scope that exists already is not observed. While it is off the engine keeps only its byte counters.
+
+```ts
+import { diffMemory, inspectMemory } from 'zorzajs/devtools';
+
+const inspector = inspectMemory();
+const engine = await createEngine(canvas);
+const before = inspector.snapshot();
+// load a level, draw, release it
+const { added, retainedBytes } = diffMemory(before, inspector.snapshot());
+inspector.stop();
+```
+
+| Export | What it does |
+| --- | --- |
+| `inspectMemory()` | Turns the inspector on, or returns the one that is on |
+| `memoryInspector()` | The inspector that is on, or `null` |
+| `diffMemory(before, after)` | Resources added and removed, retained and released bytes, per owner |
+| `snapshot()` | Plain data: `trackedBytes`, `peakBytes`, `counters`, `deviceBytes`, `owners`, `resources` |
+
+A resource has its owner, group, label, format, width, height, layers, mips, sample count and bytes. A shared resource is listed once. `ownerFrame` is the last frame its view drew. `lastUsedFrame` is the last frame the frame debugger recorded that used it, and `null` without such a record.
+
+Tracked memory is not device memory. It is the size computed from the descriptions of what the engine created. Driver padding, the canvas, pipelines and other programs are not in it. `deviceBytes` is `null`, as neither WebGPU nor WebGL 2 reports it.

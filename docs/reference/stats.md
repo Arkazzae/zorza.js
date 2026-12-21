@@ -86,7 +86,7 @@ With `frameViews`, draw calls, submitted triangles, uploads, visible dynamic ite
 
 ## Tracked memory by owner
 
-The byte counters above say how much; the memory inspector says who holds it. It is internal to the engine's development tools (`inspectMemory` and `diffMemory` in `src/gpu/memory-inspector.ts`, not a package entry). Turn it on before `createEngine`: a scope that already exists is not observed. While it is off, no code of it is loaded and the ledger keeps only its counters.
+The byte counters above say how much; the memory inspector says who holds it. From 0.9.0 it is exported by [`zorzajs/devtools`](api/devtools.md#memory-inspector). Turn it on before `createEngine`: a scope that already exists is not observed. While it is off, no code of it is loaded and the ledger keeps only its counters.
 
 ```ts
 const inspector = inspectMemory();

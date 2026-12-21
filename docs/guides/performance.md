@@ -113,4 +113,11 @@ attach(engine, trace);
 await openOverlay(trace);
 ```
 
+To see what a frame draws, create a frame debugger before the scene and pass it to the overlay. **Record frame** lists the passes and draws of the next frame, with the reason each draw did not batch ([frame debugger](../reference/api/devtools.md#frame-debugger)).
+
+```ts
+const { createFrameDebugger } = await import('zorzajs/devtools');
+await openOverlay(trace, { frames: createFrameDebugger(engine) });
+```
+
 The overlay stops on the first frame over 25.5 ms and sets it beside an ordinary one.

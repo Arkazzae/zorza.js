@@ -72,7 +72,8 @@ src/
              what a change reaches (`schedule.ts`), traced on their own two-level BVH in gi/trace: f32 triangle records
              and nodes, one buffer each, laid out for a WGSL traversal
   devtools/  the optional `zorzajs/devtools` entry: a bounded frame trace, its statistics and JSON file, collection
-             through the engine's public methods and stats, and an overlay loaded on its own. The engine never imports it
+             through the engine's public methods and stats, a frame debugger that wraps the engine, device or context for
+             the frame it records, and an overlay loaded on its own. The engine never imports it
   ui/        HTML anchors: instances and world points projected to CSS pixels from a 3D or 2D camera; the optional
              `zorzajs/ui` entry: localisation, row and column layout and a menu (type imports of 2D and
              input only)
