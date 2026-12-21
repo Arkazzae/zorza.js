@@ -16,6 +16,8 @@ import {
   FEATURE_CLEARCOAT, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS,
   FEATURE_IMPOSTOR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_STRETCH, TEX_ALL, TEX_ORM,
 } from '../../src/render/materials.ts';
+// The glass text loads as a scene with a glass material loads it (forward-pipelines.ts).
+await (await import('../../shaders/forward.wgsl.ts')).loadGlassText();
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
 await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 // The coat text loads as a scene with a coated material loads it (renderer.ts).

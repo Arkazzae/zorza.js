@@ -30,7 +30,7 @@
 import { PipelineTable } from './pipeline-table.ts';
 import { FRAME_DIRECT, FRAME_IRRADIANCE_GRID, FRAME_IRRADIANCE_SET, FRAME_TYPICAL, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
 import forwardWgsl, {
-  forwardModuleName, forwardModuleWgsl, loadImpostorText, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED,
+  forwardModuleName, forwardModuleWgsl, loadGlassText, loadImpostorText, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED,
   MODULE_CLEARCOAT, MODULE_DISPERSION, MODULE_IMPOSTOR, MODULE_GLASS, MODULE_GLASS_FALLBACK, MODULE_SECONDARY_UV, MODULE_SPECULAR, MODULE_STRETCH,
 } from '../../shaders/forward.wgsl.ts';
 import { fail } from '../core/assert.ts';
@@ -303,6 +303,8 @@ export async function ensureForwardVariants(fp: ForwardPipelines, variants: Iter
   for (const v of variants) if (pipelines.get(v) === undefined) todo.push(v);
   // An impostor's text loads only for a scene that draws one (shaders/forward.wgsl.ts loadImpostorText).
   if (todo.some((v) => (variantWord(fp.features, v) & FEATURE_IMPOSTOR) !== 0)) await loadImpostorText();
+  // As the glass text does for a scene with glass (loadGlassText).
+  if (todo.some((v) => (variantWord(fp.features, v) & FEATURE_GLASS) !== 0)) await loadGlassText();
   await Promise.all(todo.map((v) => compileVariant(fp, v, frame)));
 }
 

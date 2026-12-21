@@ -19,6 +19,8 @@ import {
   LIGHT_HOOK_IN, type HookDef,
 } from '../../src/render/hooks.ts';
 import { materialHookIds } from '../../src/render/materials.ts';
+// The glass text loads as a scene with a glass material loads it (forward-pipelines.ts).
+await (await import('../../shaders/forward.wgsl.ts')).loadGlassText();
 // The coat text loads as a scene with a coated material loads it (renderer.ts).
 await loadCoatText();
 

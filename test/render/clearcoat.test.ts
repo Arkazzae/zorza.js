@@ -29,6 +29,8 @@ import { LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
+// The glass text loads as a scene with a glass material loads it (forward-pipelines.ts).
+await (await import('../../shaders/forward.wgsl.ts')).loadGlassText();
 // The coat text loads as a scene with a coated material loads it (renderer.ts).
 await loadCoatText();
 /** The forward module the engine makes at start-up: the base text in the typical frame set (forward-frame.ts). */

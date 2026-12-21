@@ -341,6 +341,8 @@ describe('the published build of the entries', () => {
     const [fd, fs] = await both('shaders/forward.wgsl.ts');
     await (fd.loadImpostorText as () => Promise<void>)();
     await (fs.loadImpostorText as () => Promise<void>)();
+    await (fd.loadGlassText as () => Promise<void>)();
+    await (fs.loadGlassText as () => Promise<void>)();
     const flags = Object.entries(fd).filter(([k, v]) => k.startsWith('MODULE_') && typeof v === 'number').map(([, v]) => v as number);
     let forward = 0;
     for (const f of [0, ...flags]) for (const g of [0, ...flags]) {

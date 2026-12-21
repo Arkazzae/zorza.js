@@ -18,6 +18,8 @@ import {
 import { checkHookDesc, engineModuleNames, hookForwardWgsl, type HookDef } from '../../src/render/hooks.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { installFakeWebGpu } from './fakes.ts';
+// The glass text loads as a scene with a glass material loads it (forward-pipelines.ts).
+await (await import('../../shaders/forward.wgsl.ts')).loadGlassText();
 // The coat text loads as a scene with a coated material loads it (renderer.ts).
 await loadCoatText();
 

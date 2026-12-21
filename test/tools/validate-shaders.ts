@@ -38,6 +38,8 @@ import { checkHookDesc, hookForwardWgsl } from '../../src/render/hooks.ts';
 import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { TEX_BASE, UNLIT } from '../../src/render/materials.ts';
+// The glass text loads as a scene with a glass material loads it (forward-pipelines.ts).
+await (await import('../../shaders/forward.wgsl.ts')).loadGlassText();
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
 await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 

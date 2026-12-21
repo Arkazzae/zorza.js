@@ -29,6 +29,8 @@ import { createPostSettings, type PostSettings } from '../../src/render/post-set
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
 import { installFakeWebGpu } from './fakes.ts';
+// The glass text loads as a scene with a glass material loads it (forward-pipelines.ts).
+await (await import('../../shaders/forward.wgsl.ts')).loadGlassText();
 // The coat text loads as a scene with a coated material loads it (renderer.ts).
 await loadCoatText();
 
