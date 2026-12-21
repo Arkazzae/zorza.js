@@ -120,7 +120,8 @@ async function buildBundles(jobs: readonly BundleJob[], warnings: string[]): Pro
   return bundleBytes;
 }
 
-export async function buildEngineTrees(skip: boolean, bundles: boolean): Promise<void> {
+export async function buildEngineTrees(skip: boolean, bundles: boolean,
+  warn: (message: string) => void = console.warn): Promise<void> {
   const isFile = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isFile() === true;
   const isDir = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isDirectory() === true;
   for (const tree of engineTrees.values()) {
@@ -149,11 +150,11 @@ export async function buildEngineTrees(skip: boolean, bundles: boolean): Promise
         await writeFile(join(tree.output, TREE_ADAPTER_ENTRY), treeAdapterEntry());
       }
       if (bundles) await buildBundles([renderBundle('zorza', tree)], result.warnings);
-      for (const warning of result.warnings) console.warn(`bench: ${tree.name} build warning: ${warning}`);
+      for (const warning of result.warnings) warn(`bench: ${tree.name} build warning: ${warning}`);
       tree.build = { engineHash, builtAt: new Date().toISOString() };
       await writeFile(infoFile, JSON.stringify(tree.build));
     }
-    console.log(`bench: ${tree.name} tree ${engineHash}`);
+    console.error(`bench: ${tree.name} tree ${engineHash}`);
   }
 }
 

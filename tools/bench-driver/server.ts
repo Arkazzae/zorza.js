@@ -12,16 +12,17 @@ const TYPES: Record<string, string> = {
   '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream', '.wasm': 'application/wasm', '.css': 'text/css',
 };
 
-export async function startBenchServer(): Promise<{ port: number; close(): Promise<void>; bytes(): number }> {
+/** `out` is the folder served at /: bench/.out, or a temporary build. */
+export async function startBenchServer(out = OUT): Promise<{ port: number; close(): Promise<void>; bytes(): number }> {
   let bytes = 0;
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     let path: string;
     try { path = decodeURIComponent(url.pathname); } catch { path = url.pathname; }
-    const tree = path.startsWith('/trees/') ? benchTreeRequest(path, engineTrees, OUT) : undefined;
+    const tree = path.startsWith('/trees/') ? benchTreeRequest(path, engineTrees, out) : undefined;
     if (tree === null) { res.writeHead(404); res.end(); return; }
     const [root, rel] = tree ? [tree.root, tree.path]
-      : path.startsWith('/data/') ? [DATA, path.slice(6)] : path.startsWith('/models/') ? [MODELS, path.slice(8)] : [OUT, path.slice(1)];
+      : path.startsWith('/data/') ? [DATA, path.slice(6)] : path.startsWith('/models/') ? [MODELS, path.slice(8)] : [out, path.slice(1)];
     const file = resolve(root, rel);
     const info = file.startsWith(root + sep) ? await stat(file).catch(() => null) : null;
     if (!info?.isFile()) { res.writeHead(path === '/favicon.ico' ? 204 : 404); res.end(); return; }
