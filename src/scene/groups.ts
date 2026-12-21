@@ -23,6 +23,7 @@ import {
   writeLightDirection,
 } from '../render/lights.ts';
 import type { Camera } from '../scene-contract/camera.ts';
+import { createPrefab, type Prefab } from './prefabs.ts';
 import type { Instance, ObjectRoot } from './instance.ts';
 import type { Light, LightRoot } from './light-object.ts';
 import type { Attachments } from './attachments.ts';
@@ -398,6 +399,24 @@ export class SceneNode {
     if (!this.alive) return false;
     this._g.remove(this, options?.releaseChildren === true);
     return true;
+  }
+
+  /**
+   * A snapshot of this node and everything under it (instances and what is attached to them, lights, cameras, names,
+   * tags, data, poses and visibility) that Prefab.spawn copies. Meshes, materials and textures are shared; everything a
+   * game can change is the copy's own.
+   * @throws {EngineError} On a packed scene's node, a shadowed light, an instance that follows a body, and data
+   * structuredClone cannot copy.
+   * @example
+   * const room = scene.createGroup({ name: 'room' });
+   * room.add(scene.add('door'), { name: 'door' });
+   * const prefab = room.createPrefab();
+   * const copy = prefab.spawn({ position: [8, 0, 0] });
+   * copy.remove();
+   */
+  createPrefab(): Prefab {
+    this._live();
+    return createPrefab(this._g, this);
   }
 
   /** Calls `fn` for this node and everything under it, parents before children, children in order. */
@@ -1003,6 +1022,14 @@ class GroupTable implements Groups {
         return this.tagged.get(object)?.has(tag) === true;
       },
     };
+  }
+
+  tagsOf(object: Taggable): ReadonlySet<string> | undefined {
+    return this.tagged.get(object);
+  }
+
+  untag(object: Taggable): void {
+    this.tagged.delete(object);
   }
 
   findByTag(query: TagQuery): Taggable[] {
