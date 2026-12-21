@@ -34,7 +34,7 @@ const ptr = (material: number, slot: string, property: string): Record<string, u
  * Two quads. Material 0: base colour turned 0.3 and tiled ×2 (a rotation the packer bakes when nothing moves it),
  * normal map turned 0.5. Material 1: base colour tiled ×3 and shifted, still. Animation 0 moves material 0 only:
  * the base colour's offset (linear, three keys), its scale (step) and the normal map's rotation (cubic spline); it
- * also points at an emissive factor and at a material no part draws with. Animation 1 (with `nodeAnimation`)
+ * also points at an alpha cutoff and at a material no part draws with. Animation 1 (with `nodeAnimation`)
  * translates quad 1's node and scrolls material 1's base colour: one clip on the node skeleton.
  */
 function glb(nodeAnimation = false, flow = true): Uint8Array {
@@ -70,7 +70,7 @@ function glb(nodeAnimation = false, flow = true): Uint8Array {
       { sampler: 0, target: ptr(0, 'pbrMetallicRoughness/baseColorTexture', 'offset') },
       { sampler: 1, target: ptr(0, 'pbrMetallicRoughness/baseColorTexture', 'scale') },
       { sampler: 2, target: ptr(0, 'normalTexture', 'rotation') },
-      { sampler: 3, target: { path: 'pointer', extensions: { KHR_animation_pointer: { pointer: '/materials/0/emissiveFactor' } } } },
+      { sampler: 3, target: { path: 'pointer', extensions: { KHR_animation_pointer: { pointer: '/materials/0/alphaCutoff' } } } },
       { sampler: 4, target: ptr(2, 'pbrMetallicRoughness/baseColorTexture', 'offset') },
     ],
   });
@@ -136,7 +136,7 @@ test('the packer: a clip of its own for material channels (skeleton −1), targe
   assert.equal(toc.materials[model.materials[water]].uvBake, undefined, 'its rotation is not baked: a track moves it');
   const tiles = toc.materials.find((m) => m.name === 'tiles')!;
   assert.equal(tiles.uvBake, undefined, 'a scale and an offset are never baked anyway');
-  assert.ok(r.warnings.some((w) => /animates \/materials\/0\/emissiveFactor, which the pack does not animate/.test(w)), r.warnings.join('\n'));
+  assert.ok(r.warnings.some((w) => /animates \/materials\/0\/alphaCutoff, which the pack does not animate/.test(w)), r.warnings.join('\n'));
   assert.ok(r.warnings.some((w) => /texture transform of material 2, which no part of the model is drawn with/.test(w)), r.warnings.join('\n'));
   // Without the tracks the same rotation is baked, as before, and the clip and its targets are gone.
   const still = buildPack([{ file: 'pond.glb', bytes: glb(false, false) }], { codecs: nodeCodecs }).toc;

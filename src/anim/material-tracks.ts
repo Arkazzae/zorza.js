@@ -82,7 +82,8 @@ export function createMaterialTracks(clip: ClipData, materials: ArrayLike<number
   const channels: number[] = [];
   for (let c = 0; c < clip.channelPath.length; c++) {
     const path = clip.channelPath[c];
-    if (path < PATH_TEXTURE_OFFSET) continue;
+    // Joints, weights and properties (7, property-tracks.ts) are not this module's.
+    if (path < PATH_TEXTURE_OFFSET || path === 7) continue;
     if (path > PATH_TEXTURE_SCALE) fail(`clip '${clip.name}': channel ${c} has path ${path}`);
     const t = clip.channelJoint[c];
     if (t >= targets.length) fail(`clip '${clip.name}': channel ${c} moves target ${t} of ${targets.length}`);

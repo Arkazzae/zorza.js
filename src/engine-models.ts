@@ -50,10 +50,13 @@ export async function prepareModels(models: SceneModel[]) {
   const byName = new Map(models.map(m => [m.key, m]));
   const animations = new Map<string, AnimModel>();
   let players: AnimPlayers | undefined;
-  const animated = models.filter(m => m.owner === m.key && m.skeleton >= 0);
+  const animated = models.filter(m => m.owner === m.key && (m.skeleton >= 0 || m.clips.some(i => m.model.pack.toc.clips[i].properties)));
+  const bindings = new Map<AnimPlayer<ModelInstance>, import('./anim/property-tracks.ts').PropertyBinding>();
+  let bindProperties: typeof import('./anim/property-tracks.ts').bindProperties;
   if (animated.length) {
     const [{ loadAnimModel }, { createAnimPlayers }] = await Promise.all([import('./anim/model-anim.ts'), import('./anim/player.ts')]);
     players = createAnimPlayers();
+    if (animated.some(m => m.clips.some(i => m.model.pack.toc.clips[i].properties))) ({ bindProperties } = await import('./anim/property-tracks.ts'));
     await Promise.all(animated.map(async m => {
       animations.set(m.key, await loadAnimModel(m.model.pack, m.model.name, m.key, m.model.events));
     }));
@@ -72,6 +75,8 @@ export async function prepareModels(models: SceneModel[]) {
       live[slot] = last;
       slots.set(last.object, slot);
     }
+    bindings.get(player)?.remove();
+    bindings.delete(player);
     players!.remove(player);
   }
   function add(scene: Scene, root: ObjectRoot, key: string, options?: AddOptions): ModelInstance {
@@ -92,7 +97,9 @@ export async function prepareModels(models: SceneModel[]) {
       }
       if (weights.length !== count) fail(`scene.add: model ${key} takes ${count} morph weights`);
     }
-    const player = animation && players!.add<ModelInstance>(animation, scene);
+    // A model that animates only properties has a joint nothing draws, which takes no place in the scene's joints.
+    const skinned = m.skeleton >= 0;
+    const player = animation && players!.add<ModelInstance>(animation, skinned ? scene : null);
     const plan = m.copies && copies!.planCopies(m, entry.meshes);
     const meshes = plan?.meshes ?? m.meshes, tocMeshes = plan?.tocMeshes ?? entry.meshes;
     try {
@@ -105,7 +112,7 @@ export async function prepareModels(models: SceneModel[]) {
             user: options?.user, params: options?.params,
           }),
           ...plan?.extra[i],
-          jointOffset: player?.instance.jointOffset,
+          jointOffset: skinned ? player?.instance.jointOffset : undefined,
           morphWeights: weights && morph
             ? Array.from({ length: morph.targets }, (_, j) => weights[morph.firstWeight + j]) : undefined,
         });
@@ -125,6 +132,10 @@ export async function prepareModels(models: SceneModel[]) {
       throw error;
     }
     const o = parts[0] as ModelInstance;
+    if (player && animation.properties) {
+      // Materials are what an instance can reach; lights, cameras and visibility take bindProperties on a placement.
+      bindings.set(player, bindProperties(players!.world, player.instance, animation, { materials: scene.materials, materialMap: m.materials }));
+    }
     if (player) {
       player.object = o;
       slots.set(o, live.length);
@@ -155,7 +166,7 @@ export async function prepareModels(models: SceneModel[]) {
       // What the guides read (src/scene/guides.ts): every part, and the animated instance. Not `_parts`, which marks a
       // packed node to the groups (src/scene/groups.ts link).
       _modelParts: { value: parts },
-      _anim: { get: () => player?.instance ?? null },
+      _anim: { get: () => (skinned ? player?.instance : null) ?? null },
       // What a prefab copies the model by (src/scene/prefabs.ts).
       _player: { value: player },
       _again: { value: (again: AddOptions) => add(scene, root, key, again) },
@@ -219,7 +230,8 @@ export async function prepareModels(models: SceneModel[]) {
       }
       players.update(dt);
     },
-    destroy() { while (live.length) release(live[live.length - 1].object); },
+    // The scene's materials go with it: nothing is restored.
+    destroy() { bindings.clear(); while (live.length) release(live[live.length - 1].object); },
   };
 }
 

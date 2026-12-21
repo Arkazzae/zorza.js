@@ -10,6 +10,8 @@
 //   nodes      modelNodes(pack, model), nodeJoint(nodes, name | id): a packed model's selected nodes as joints
 //   material   createMaterialTracks(pack.clip(i), materials), sampleMaterialTracks(tracks, time, scene): a clip's
 //              texture transform tracks (KHR_animation_pointer) written through Material.setTextureTransform
+//   property   loadAnimModel(pack, name, key, events), bindProperties(world, instance, model, targets): clips that move
+//              material factors, lights, cameras and node visibility (KHR_animation_pointer), played like any clip
 
 export {
   createMask, createSkeleton, findJoint, invertRows, isAncestorOrSelf, jointIndex, mulRows, rowsToQuat, trsToRows,
@@ -54,4 +56,9 @@ export {
   createMaterialTracks, sampleMaterialTracks, PATH_TEXTURE_OFFSET, PATH_TEXTURE_ROTATION, PATH_TEXTURE_SCALE,
   type MaterialTracks, type TextureTransformSink,
 } from './material-tracks.ts';
+export { loadAnimModel } from './model-anim.ts';
+export {
+  bindProperties, type AnimProperty, type PropertyBinding, type PropertyCamera, type PropertyLight, type PropertyMaterial,
+  type PropertyTargets,
+} from './property-tracks.ts';
 export { shortestArc, rotateJointModel, refreshJoint, chainPath, worldToModel, modelToWorld } from './rig.ts';

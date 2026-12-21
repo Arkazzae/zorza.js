@@ -122,6 +122,7 @@ Scene.destroy(); fields, fieldStride, fieldOffset(name), markFields(first, count
 Scene.transforms (8 f32/slot: px, py, pz, s, qx, qy, qz, qw) + markMoved(first, count);  stretch (4 f32/slot) + markStretched + writeScale
 spriteCell(out, cols, rows, frame)
 scene.materials[material].setTextureTransform(slot, ou, ov, rotation, su, sv)  // slot in MaterialDesc.animatedUv; createMaterialTracks / sampleMaterialTracks
+bindProperties(world, instance, model, { materials, materialMap, authored, placement, cameras }) // factor, light, camera and visibility tracks
 Scene.allocateJoints(n);  freeJoints(first, n);  joints;  markJoints(first, n)
 Scene.addLight(desc) -> Light;  scene.lights.sun.direction.set(x, y, z);  scene.setLayerIntensity(layer, v);  scene.lightCulling
 Light: name, kind, color, intensity, visible, set(fields), alive, remove();  point/spot: position, range;  directional/spot: direction;  spot: innerAngle, outerAngle

@@ -192,6 +192,36 @@ if (morph && morph.skeleton >= 0) {
 
 Clips can also move a material's texture transform (glTF `KHR_animation_pointer` on a `KHR_texture_transform` offset, rotation or scale). The graph does not sample them: bind them once with `createMaterialTracks(await pack.clip(i), content.models.get(name)!.materials)` and call `sampleMaterialTracks(tracks, time, scene)` next to `world.update`; they write `scene.materials[material].setTextureTransform`. See [animating a material](materials.md#animating-a-material).
 
+## Property tracks
+
+Clips can also animate material factors, lights, cameras and node visibility (glTF `KHR_animation_pointer`). They play like joint tracks: `play`, fades, blend trees, layers and `stop` apply to them.
+
+A model placed with `scene.add('name')` animates its materials with no more code:
+
+```ts
+const sign = scene.add('sign');
+sign.play('pulse');
+```
+
+Lights and node visibility belong to a placement of an [authored scene](../reference/api/pack-reader.md#authored-scenes), so bind those yourself:
+
+```ts
+import { bindProperties, createAnimPlayers, loadAnimModel } from 'zorzajs/anim';
+
+const placement = addAuthoredModel(scene, content, 'lamp');
+const players = createAnimPlayers();
+const player = players.add(await loadAnimModel(pack, 'lamp', 'lamp', []), null);
+const entry = content.models.get('lamp')!;
+const binding = bindProperties(players.world, player.instance, player.model,
+  { materials: scene.materials, materialMap: entry.materials, authored: entry.authored, placement });
+player.play('flicker');
+players.update(dt); // every frame
+```
+
+`player.stop()` fades every property back to the value in the file. Call `binding.remove()` before you remove the player: it restores those values and stops writing.
+
+A property is written only when its animated value changes, so your own writes stay while no clip moves it. Two instances that share a material share its value. A colour blends in linear RGB, and a visibility switch is on from a blended value of 0.5. A layer [masked](#graphs-layers-and-events) by joints leaves properties to the layers below.
+
 ## Procedural layers: IK, look-at, and spring bones
 
 Procedural layers attach per instance and run after the graph in registration order. All targets are world-space `Float32Array`s you mutate in place:
