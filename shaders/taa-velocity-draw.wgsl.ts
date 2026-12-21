@@ -43,10 +43,11 @@ struct VelocityOut {
   @location(5) @interpolate(flat) invalid: u32,
 }
 
-// Last frame's transform slot (position and scale, rotation), or this frame's past the copy.
+// Last frame's transform slot (position and scale, rotation). A rotation of zeros marks none: past the copy, or a slot
+// that took a new instance (taa-math.ts findBornSlots).
 fn prevSlot(f: Fetched) -> array<vec4f, 2> {
   let t = f.inst.transform * 2u;
-  if (t + 1u >= velView.regions.x) { return array<vec4f, 2>(f.ps, f.q); }
+  if (t + 1u >= velView.regions.x) { return array<vec4f, 2>(f.ps, vec4f(0.0)); }
   return array<vec4f, 2>(prev[t], prev[t + 1u]);
 }
 
@@ -56,15 +57,17 @@ fn velocityVertex(f: Fetched, local: vec3f, prevLocal: vec3f, uv: vec4f, moving:
   let pq = prev[1];
   let world = vec4f(f.ps.xyz + quatRotate(f.q, local * f.ps.w), 1.0);
   let prevWorld = vec4f(pps.xyz + quatRotate(pq, prevLocal * pps.w), 1.0);
+  // No previous transform. A panel of a static chunk (PANEL 2) has its current one in both frames and no slot in prev.
+  let none = invalid || (PANEL != 2u && all(pq == vec4f(0.0)));
   var o: VelocityOut;
   // Not moving: outside the view, so nothing of it is rasterized.
-  o.clip = select(vec4f(2.0, 2.0, 0.5, 1.0), velView.jittered * world, moving || invalid);
+  o.clip = select(vec4f(2.0, 2.0, 0.5, 1.0), velView.jittered * world, moving || none);
   o.now = velView.current * world;
   o.was = velView.previous * prevWorld;
   o.uv = uv.xy * f.inst.uv0.xy + f.inst.uv0.zw;
   o.material = f.inst.material;
   o.alpha = f.inst.tint.a;
-  o.invalid = select(0u, 1u, invalid);
+  o.invalid = select(0u, 1u, none);
   return o;
 }
 

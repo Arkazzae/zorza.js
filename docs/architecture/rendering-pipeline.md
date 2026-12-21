@@ -109,7 +109,7 @@ An effect left off runs no pass, and the image stays bit-identical to the plain 
 
 ## Temporal antialiasing
 
-With `engine.post.taa` on, the projection jitters by a sub-pixel offset each frame. A resolve pass blends the current frame with reprojected history before depth of field and bloom. Reprojection uses camera motion and each moving instance's previous transform, per-axis scale and skinning pose. Morph targets use the current frame's weights and take the current sample where the weights changed.
+With `engine.post.taa` on, the projection jitters by a sub-pixel offset each frame. A resolve pass blends the current frame with reprojected history before depth of field and bloom. Reprojection uses camera motion and each moving instance's previous transform, per-axis scale and skinning pose. Morph targets use the current frame's weights and take the current sample where the weights changed. So does an instance in its first frame, which has no previous transform, also when it reuses the slot of a removed one.
 
 - Turning TAA on after a scene loads compiles the moving-instance motion programs between frames.
 - Custom vertex hooks fall back to the current sample. On WebGPU, a moving static vertex hook can still trail.

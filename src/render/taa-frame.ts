@@ -36,7 +36,7 @@ import type { RenderTargets } from './targets.ts';
 import { encodeTaaPass, initTaaPass, prepareTaaResolve, releaseTaaPass, resizeTaaPass, type TaaInputs, type TaaPass } from './taa.ts';
 import {
   TAA_VELOCITY_PARAMS, TAA_VELOCITY_VIEW, taaBeginFrame, taaSource, trackPanels, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, VV_CURRENT,
-  VV_HOOK, VV_JITTERED, VV_PREVIOUS, VV_RECT, VV_REGIONS,
+  VV_HOOK, VV_JITTERED, VV_PREVIOUS, VV_RECT, VV_REGIONS, createTaaBornSlots, findBornSlots, type TaaBornSlots,
 } from './taa-math.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 
@@ -195,6 +195,9 @@ export interface TaaMovers {
   prev: GPUBuffer | null;
   readonly prevSizes: [number, number, number];
   prevGroup: GPUBindGroup | null;
+  /** Slots whose copy holds no previous transform of their instance, and the zeros written over them. */
+  readonly born: TaaBornSlots;
+  readonly zeros: Float32Array;
   /** The copy's command buffer, submitted on its own (snapshotTaaPrevious). */
   readonly submitList: GPUCommandBuffer[];
   desc: GPURenderPassDescriptor | null;
@@ -206,6 +209,8 @@ export interface TaaMovers {
 const MOVER_SKINNED = 1, MOVER_STRETCH = 2, MOVER_MORPH = 4;
 /** Rigid unjittered panels use the static vertex layout and the same depth test as other movers. */
 const PANEL = 8, FIXED_PANEL = 16;
+/** The most transform slots one write of zeros covers (zeroBornSlots). */
+const BORN_RUN = 64;
 
 /**
  * Makes the passes and their copy into `format` (the scene colour's) into the post chain's `taa`, as load work:
@@ -251,7 +256,7 @@ export async function createTaaMovers(tf: TaaFrame, mem: GpuMemory, forward: For
     viewParams, viewData, viewU32: new Uint32Array(viewData.buffer),
     viewGroup: device.createBindGroup({ label: 'taa movers view', layout: viewLayout, entries: [{ binding: 0, resource: { buffer: viewParams } }] }),
     emptyGroup: device.createBindGroup({ label: 'taa movers empty', layout: emptyLayout, entries: [] }),
-    viewLayout, emptyLayout, prevLayout, prev: null, prevSizes: [-1, -1, -1], prevGroup: null, submitList: [null!], desc: null, descDepth: null, descColor: null,
+    viewLayout, emptyLayout, prevLayout, prev: null, prevSizes: [-1, -1, -1], prevGroup: null, born: createTaaBornSlots(), zeros: new Float32Array(BORN_RUN * 8), submitList: [null!], desc: null, descDepth: null, descColor: null,
   };
   await Promise.all([makeMover(tf, m, 0), makeMover(tf, m, MOVER_SKINNED)]);
   tf.movers = m;
@@ -363,7 +368,7 @@ function requestHookMover(tf: TaaFrame, m: TaaMovers, def: HookDef, kind: number
  * Copies the scene's transform slots, joint rows and dynamic morph blocks, as the GPU holds them before this frame's
  * upload, into the previous ones (three regions of one buffer, their bounds in the movers' uniform): a command buffer
  * of its own, submitted before the frame's writes, which the queue runs after it. The copy grows with the buffers; a
- * slot past it counts as not moved (the shader).
+ * slot past it, like one that took a new instance (zeroed here), has no previous transform (the shader).
  */
 function snapshotTaaPrevious(tf: TaaFrame, m: TaaMovers, scene: RenderScene): void {
   const device = tf.device, transforms = scene.dynamic.stores.transformBuffer, joints = scene.jointBuffer;
@@ -385,6 +390,22 @@ function snapshotTaaPrevious(tf: TaaFrame, m: TaaMovers, scene: RenderScene): vo
   m.submitList[0] = e.finish();
   device.queue.submit(m.submitList);
   m.submitList[0] = null!;
+  zeroBornSlots(tf, m, scene, t);
+}
+
+/** Zeros the new instances' slots in the copy of the transforms (`bytes` long), a write for each run of slots. */
+function zeroBornSlots(tf: TaaFrame, m: TaaMovers, scene: RenderScene, bytes: number): void {
+  const born = m.born;
+  findBornSlots(born, scene.dynamic);
+  for (let k = 0; k < born.count;) {
+    const first = born.list[k];
+    let n = 1;
+    while (n < BORN_RUN && k + n < born.count && born.list[k + n] === first + n) n++;
+    k += n;
+    const slots = Math.min(n, Math.floor(bytes / 32) - first);
+    // 8 floats a slot; the offsets of writeBuffer's data are in elements.
+    if (slots > 0) tf.device.queue.writeBuffer(m.prev!, first * 32, m.zeros, 0, slots * 8);
+  }
 }
 
 /**

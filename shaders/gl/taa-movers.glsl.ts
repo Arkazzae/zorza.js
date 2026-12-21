@@ -70,14 +70,17 @@ out vec4 v_was;
 flat out uint v_invalid;
 ${TAA_MOVERS_MAIN_ANCHOR}
   uint s = f.inst.transform * 2u;
-  bool inCopy = s + 1u < uint(mv.counts.x);
+  // In the copy's transforms: inside it, and before its stretch region (where known).
+  bool inCopy = s + 1u < uint(mv.counts.x) && (mv.counts.w < 0.0 || s + 1u < uint(mv.counts.w));
   vec4 pps = inCopy ? texelFetch(prevTransforms, tableCoord(s), 0) : f.ps;
   vec4 pq = inCopy ? texelFetch(prevTransforms, tableCoord(s + 1u), 0) : f.q;
   vec3 local = f.inst.posOffset.xyz + a_position.xyz * f.inst.posScale.xyz;
-  bool moving = any(notEqual(pps, f.ps)) || any(notEqual(pq, f.q)), invalid = false;
+  // No previous transform: past the copy, or a slot that took a new instance (zeroed, taa-math.ts findBornSlots).
+  bool fresh = !inCopy || all(equal(pq, vec4(0.0)));
+  bool moving = any(notEqual(pps, f.ps)) || any(notEqual(pq, f.q)), invalid = fresh;
 #ifdef MORPH
   local = morphPosition(f, morphVertexIndex(), local);
-  invalid = morphChanged(f);
+  invalid = fresh || morphChanged(f);
 #endif
   vec3 prevLocal = local;
 #ifdef SKINNED

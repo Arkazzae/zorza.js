@@ -50,8 +50,11 @@ import type { PostSettings } from '../post-settings.ts';
 import type { Stats } from '../stats.ts';
 import {
   MV_BLOCKS, MV_COUNTS, MV_CURRENT, MV_HOOK, MV_JITTERED, MV_PREVIOUS, MV_RECT, TAA_MOVERS_VIEW, TAA_PARAMS, TAA_VELOCITY_PARAMS,
-  taaBeginFrame, taaSource, trackPanels, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
+  taaBeginFrame, taaSource, trackPanels, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock, createTaaBornSlots, findBornSlots,
 } from '../taa-math.ts';
+
+/** The most transform slots one write of zeros covers. */
+const BORN_RUN = 64;
 
 /** What encode reads of the renderer's scene targets (gl/renderer.ts Targets). */
 export interface GlSceneTargets {
@@ -421,6 +424,7 @@ function buildGlTaa(
   /** The same words as integers: the material count (counts.w) is a u32 the renderer writes through its u32 view. */
   let frameU32: Uint32Array | null = null;
   /** Frees the table copies (TAA turned off, or destroyed). */
+  const born = createTaaBornSlots(), zeros = new Float32Array(BORN_RUN * 8);
   const dropCopies = (): void => {
     release(mem, prev.transforms); release(mem, prev.joints); release(mem, prev.blocks);
     prev.transforms = prev.joints = prev.blocks = null;
@@ -510,6 +514,25 @@ function buildGlTaa(
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
     return copy;
+  };
+
+  /**
+   * Zeros the new instances' slots in the copy of the transforms: two texels a slot, both in one row. A slot past the
+   * copy's transforms (the stretch region, at `stretchBase` or unknown, -1) has none anyway and is left alone.
+   */
+  const zeroBornSlots = (set: GlRenderScene['dynamic'], copy: GlTexture, stretchBase: number): void => {
+    findBornSlots(born, set);
+    if (born.count === 0) return;
+    const texels = stretchBase < 0 ? copy.width * copy.height : stretchBase;
+    gl.bindTexture(gl.TEXTURE_2D, copy.handle);
+    for (let k = 0; k < born.count;) {
+      const first = born.list[k], x = (first * 2) % copy.width;
+      let n = 1;
+      while (n < BORN_RUN && x + n * 2 < copy.width && k + n < born.count && born.list[k + n] === first + n) n++;
+      k += n;
+      if ((first + n) * 2 <= texels) gl.texSubImage2D(gl.TEXTURE_2D, 0, x, Math.floor((first * 2) / copy.width), n * 2, 1, gl.RGBA, gl.FLOAT, zeros);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
   };
 
   /**
@@ -617,6 +640,7 @@ function buildGlTaa(
       m[MV_COUNTS + 3] = glScene === moversScene ? prev.stretchBase : -1;
       const blocks = glScene.morph === null ? null : glScene.morph.blocks.texture;
       if (blocks !== null) prev.blocks = snapshot(blocks, prev.blocks, 'taa previous morph blocks', gl.RGBA32UI);
+      zeroBornSlots(glScene.dynamic, prev.transforms, m[MV_COUNTS + 3]);
       m[MV_BLOCKS] = blocks === null ? 0 : blocks.width * blocks.height;
       moversScene = glScene;
     },

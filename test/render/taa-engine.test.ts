@@ -194,6 +194,60 @@ test('taa turned off: its targets go also when the frames after draw straight in
 type Refs = { kind?: string; label?: string; refs?: Refs[] };
 type Pass = { drawIndexed(...a: unknown[]): void };
 
+test('taa: an instance in a new or reused slot has its place in last frame\'s transforms zeroed, and no other', async () => {
+  const { engine, fake, restore } = await start();
+  try {
+    engine.post.taa = true;
+    const scene = await engine.createScene({ ...content(), meshes: [panel, panel] });
+    const a = scene.add(1), b = scene.add(1);
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    const dev = fake.device() as unknown as {
+      queue: { writeBuffer(b: { label?: string }, offset: number, data: ArrayBufferView, from?: number, size?: number): void };
+    };
+    // [first byte, bytes] of every write into the copy, each all zeros.
+    const zeroed: [number, number][] = [];
+    const write = dev.queue.writeBuffer.bind(dev.queue);
+    dev.queue.writeBuffer = (buffer, offset, data, from, size) => {
+      if (buffer.label === 'taa previous') {
+        assert.ok((data as Float32Array).subarray(from, from! + size!).every((v) => v === 0));
+        zeroed.push([offset, size! * 4]);
+      }
+      write(buffer, offset, data, from, size);
+    };
+    let now = 0;
+    const frame = (): [number, number][] => {
+      zeroed.length = 0;
+      if (a.alive) a.position.x += 0.1;
+      b.position.x -= 0.1;
+      engine.frame(scene, camera, (now += 16));
+      return [...zeroed];
+    };
+    frame();
+    assert.deepEqual(frame(), [], 'moving instances keep their previous transform');
+    // Two new slots side by side: one write of two slots, 32 bytes each, in the first one's frame only.
+    scene.add(1); scene.add(1);
+    const born = frame();
+    assert.equal(born.length, 1);
+    assert.equal(born[0][1], 64);
+    assert.equal(born[0][0] % 32, 0);
+    assert.deepEqual(frame(), []);
+    // A reused slot holds the old instance's transform: zeroed again.
+    a.remove();
+    frame();
+    const c = scene.add(1);
+    c.position.x = 2;
+    zeroed.length = 0;
+    engine.frame(scene, camera, (now += 16));
+    assert.equal(zeroed.length, 1, 'the reused slot');
+    assert.equal(zeroed[0][1], 32);
+    assert.deepEqual(fake.misuse, []);
+    scene.destroy();
+  } finally {
+    restore();
+  }
+});
+
 test('taa: moving instances draw their velocity, from last frame\'s transforms copied in a submit before the frame\'s upload', async () => {
   const { engine, labels, fake, restore } = await start();
   try {

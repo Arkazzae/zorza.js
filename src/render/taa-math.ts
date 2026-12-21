@@ -25,6 +25,7 @@
 // jitter is not in them.
 
 import * as mat4 from '../core/math/mat4.ts';
+import type { DynamicSet } from './dynamic-draws.ts';
 import type { ViewRecordWriter } from './view-record.ts';
 import { defineStruct, f32Index } from './struct-layout.ts';
 
@@ -376,4 +377,47 @@ function bilinear(img: Float32Array, width: number, rw: number, rh: number, px: 
     for (let k = 0; k < 4; k++) out[k] += img[o + k] * w;
   }
   return out;
+}
+
+/**
+ * The transform slots that took a new instance since last frame. Their place in the previous transforms holds the slot's
+ * last instance (or nothing), so the passes zero it: a rotation of all zeros, which no instance has, is the movers
+ * shader's mark for no previous transform, and it writes TAA_INVALID_VELOCITY there.
+ */
+export interface TaaBornSlots {
+  set: DynamicSet | null;
+  /** The handle each slot held when last looked at. */
+  seen: Int32Array;
+  /** The first `count` entries are this frame's new slots. */
+  list: Int32Array;
+  count: number;
+}
+
+/** An empty TaaBornSlots. */
+export function createTaaBornSlots(): TaaBornSlots {
+  return { set: null, seen: new Int32Array(0), list: new Int32Array(0), count: 0 };
+}
+
+/**
+ * Fills `born` from the slots written since the last upload. Call it before prepareDynamic. The first look at a set
+ * finds none: a history starts there. Allocates only when the set is new or grew.
+ */
+export function findBornSlots(born: TaaBornSlots, set: DynamicSet): void {
+  if (born.set !== set || born.seen.length < set.capacity) {
+    const seen = new Int32Array(set.capacity);
+    seen.set(born.set === set ? born.seen : set.handles.subarray(0, set.capacity));
+    born.seen = seen;
+    born.list = new Int32Array(set.capacity);
+    born.set = set;
+  }
+  born.count = 0;
+  for (let k = 0; k < set.dirtyCount; k++) noteSlot(born, set, set.dirtyList[k]);
+  for (let h = set.rangeFirst; h < set.rangeEnd; h++) noteSlot(born, set, h);
+}
+
+function noteSlot(born: TaaBornSlots, set: DynamicSet, slot: number): void {
+  const handle = set.handles[slot];
+  if (born.seen[slot] === handle) return;
+  born.seen[slot] = handle;
+  born.list[born.count++] = slot;
 }
