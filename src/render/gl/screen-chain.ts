@@ -20,7 +20,7 @@ import { type PlannedPass, type ScreenChainPlan } from '../screen-chain-plan.ts'
 import { chainValues, historyHolds, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type SceneChain } from '../screen-chain-shared.ts';
 import { glslIdentifiers } from './identifiers.ts';
 import { DEPTH_PASS_FRAME_BINDING } from './screen-depth-pass.ts';
-import { glScreenDecls } from './screen-decls.ts';
+import { glScreenDecls, glScreenParamsBlock } from './screen-decls.ts';
 import type { Targets } from './views-gl.ts';
 
 /** vec4 of a pass's rectangles before its sources': the view's origin, and the scene colour's rectangle. */
@@ -52,7 +52,7 @@ function composeGlEffectPass(pass: PlannedPass, source: string, motion: boolean,
 ${FRAME_GLSL}
 uniform highp sampler2D sceneColor;
 ${def.depth ? 'uniform highp sampler2D screenDepth;\n' : ''}uniform vec4 screenRects[${rectCount(pass)}];
-${def.blocks > 0 ? `layout(std140) uniform ${SCREEN_PARAMS_BLOCK} { vec4 screenParams[${def.blocks}]; };\n` : ''}${
+${glScreenParamsBlock(def)}${
   pass.sources.map((_, k) => `uniform highp sampler2D screenInput${k};\n`).join('')}${
   motion ? 'uniform highp sampler2D velocityTex;\n' : ''}const bool TRANSPARENT = ${transparent};
 out vec4 fragColor;
