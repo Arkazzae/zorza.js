@@ -6,7 +6,7 @@ import { GlyphRegion } from './glyph-layout.ts';
 import { EngineError } from '../core/assert.ts';
 import type { GlBuffer } from '../gpu/resources.ts';
 import { batchFragment, batchVertex, glyphFragment, glyphVertex, ITEM_ATTRIBUTE } from './features-gl-shaders.ts';
-import { BATCH_TEXTURES, FEATURE_GLYPH, wideTextureBatches } from './scene-features.ts';
+import { BATCH_TEXTURES, batchLimits, FEATURE_GLYPH } from './scene-features.ts';
 import { QUAD_BYTES, QUAD_FLOATS } from './scene.ts';
 import type { DrawScene } from './scene.ts';
 import type { GlBase2D, GlTextureRecord } from './webgl2.ts';
@@ -35,8 +35,10 @@ export function createGlFeatures2D(
   base: GlBase2D, sdr: boolean, compile: (...args: [...Parameters<GlBase2D['compile']>, Promise<void>[]]) => void,
 ) {
   const gl = base.record.gl;
-  const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) >= 32 ? 32 : BATCH_TEXTURES;
-  if (limit === 32) wideTextureBatches.add(base.mem);
+  // The largest power of two the fragment stage takes, as slots and units wrap by a mask: 16 where the context keeps
+  // WebGL 2's promise, less where it answers less, and 32 at most. A lost context answers null.
+  const limit = 1 << Math.min(5, 31 - Math.clz32((gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number | null) ?? BATCH_TEXTURES));
+  batchLimits.set(base.mem, limit);
   const units = new Int32Array(limit);
   /** Batched quads, without and with emission. */
   const batched: BatchProgram[] = [];

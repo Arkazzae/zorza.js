@@ -614,3 +614,27 @@ test('WebGL 2 selects the fragment sampler limit per engine and preserves slot o
     }
   } finally { a.destroy(); b.destroy(); }
 });
+
+test('WebGL 2 below the 16 units it promises batches what the context takes, by units and declared samplers', async () => {
+  for (const [units, limit] of [[13, 8], [8, 8], [7, 4], [16, 16], [31, 16]] as const) {
+    const fake = createFakeGl({ maxTextureImageUnits: units }), reports: string[] = [];
+    const engine = await createEngine2D(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', text: true, onError: m => { reports.push(m); } });
+    try {
+      const scene = engine.createScene({ batchTextures: true, blendModes: ['alpha', 'add'], emission: true, spriteCapacity: 66 });
+      const set = textures(engine, 33);
+      for (let i = 0; i < 66; i++) scene.addSprite({ texture: set[i % 33], x: 1, y: 1 });
+      await scene.ready;
+      const sources = fake.named('shaderSource').map(c => c[2] as string);
+      fake.calls.length = 0;
+      engine.render(scene, engine.createCamera({ x: 32, y: 24 }));
+      assert.equal(engine.stats.drawCalls, Math.ceil(66 / limit), `${units} units`);
+      assert.deepEqual(slots(scene), Array.from({ length: 66 }, (_, i) => i % limit));
+      assert.equal(Math.max(...fake.named('activeTexture').map(c => Number(c[1]) - fake.gl.TEXTURE0)), limit - 1);
+      for (const [, , order] of fake.named('uniform1iv')) assert.equal((order as Int32Array).length, limit);
+      // The array a batch's program declares is the size of its batch: every text's samplers fit the units there are.
+      const arrays = sources.map(text => Number(/uniform highp sampler2D sources\[(\d+)\];/.exec(text)?.[1] ?? 0));
+      assert.equal(Math.max(...arrays), limit);
+    } finally { engine.destroy(); }
+    assert.deepEqual(reports, []);
+  }
+});

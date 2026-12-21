@@ -33,10 +33,10 @@ async function prepareGlStyles(base: GlBase2D, styles: SceneStyles2D): Promise<v
   base.checkActive();
 }
 
-/** Textures a batch binds at most: the sampled textures a fragment stage has on every WebGPU device and WebGL 2 context. */
+/** Textures a batch binds at most: the sampled textures a fragment stage has on every WebGPU device, and what WebGL 2 promises. */
 export const BATCH_TEXTURES = 16;
-/** WebGL 2 registers its engine scope when its optional 32-sampler variant loads, before scene.ready. */
-export const wideTextureBatches = new WeakSet<import('../gpu/resources.ts').GpuMemory>();
+/** The size WebGL 2 registers for its engine scope as its batch program loads, before scene.ready: what the context takes. */
+export const batchLimits = new WeakMap<import('../gpu/resources.ts').GpuMemory, number>();
 
 /** Feature bits of a scene's declaration, which select its pipeline variants (SceneStyles2D.features). */
 export const FEATURE_TEXTURES = 1;
@@ -212,7 +212,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     const blends = t.blends, effects = t.effects, emissions = t.emissions, upload = scene.upload, uploadEmission = scene.uploadEmission;
     const batchStart = scene.batchStart, batchTexture = scene.batchTexture, batchEffects = scene.batchEffect;
     const batchBlend = scene.batchBlend, batchShape = scene.batchShape;
-    const limit = scene.mem.parent && wideTextureBatches.has(scene.mem.parent) ? 32 : BATCH_TEXTURES;
+    const limit = batchLimits.get(scene.mem.parent!) ?? BATCH_TEXTURES;
     const items = this.items, counts = this.slotCounts, slotTextures = this.slotTextures, mixing = this.textures;
     let visible = 0, batches = 0, quads = 0, shapes = 0, used = 0, previousBlend = 0, lastSlot = 0;
     // The texture that opened the batch, and the last quad's (whose slot repeats in runs of one texture).
