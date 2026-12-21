@@ -150,8 +150,10 @@ export function browserProfile(port: number, signal?: AbortSignal): ProfileMeasu
       })()`, 30000);
       await page.evaluate(`__bench.run(${settings.cpuFrames})`);
       // GPU results arrive some frames after their draws: a paused trace adds no row and still takes them.
-      await page.evaluate('__profile.trace.paused = true');
+      // The results of the frames drawn meanwhile have no row, which is no loss: the counters stay as they were.
+      await page.evaluate('__profile.trace.paused = true; __profile.counters = { ...__profile.trace.counters }');
       await page.evaluate('__bench.run(8)');
+      await page.evaluate('Object.assign(__profile.trace.counters, __profile.counters)');
       const trace = await page.evaluate<string>('__profile.devtools.exportTrace(__profile.trace)', 30000);
       const info = await page.evaluate<Info>('__bench.adapterInfo()');
       await checkHealth(page, 'after the recording');

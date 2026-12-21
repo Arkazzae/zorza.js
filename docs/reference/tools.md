@@ -38,9 +38,27 @@ npx zorzajs analyze <file.glb|file.gltf|file.bin> [--json] [--max-bytes <n>]
 npx zorzajs audio <sprite|manifest|envelope|loudness> ...
 node tools/cli.ts bench --compare <rev> --scene <id> [options]
 node tools/cli.ts perf --budget <file> [options]
+node tools/cli.ts profile --scene <id> [--out <file>] [options]
 ```
 
 Entry point for the `zorzajs` binary shipped in the npm package. See the [project generator](../guides/init.md) for templates and defaults. The other commands delegate to `pack.ts`, [`analyze.ts`](#analyzets) and `tools/audio/`.
+
+## CLI `profile`
+
+`profile` records one run of a bench scene with the engine's own [trace](api/devtools.md#trace-file). It records and does not judge: use `bench` or `perf` for a verdict. Like them it needs a checkout of the repository.
+
+```sh
+node tools/cli.ts profile --scene static10k --out trace.json
+node tools/cli.ts profile --scene static10k --compare main
+```
+
+It takes `--scene`, `--compare`, `--candidate`, `--backend`, `--res`, `--quality`, `--warmup`, `--frames`, `--uncapped` and `--allow-software`, which mean what they mean for `bench`. `--out` names the file, `trace.json` by default. With `--compare`, the baseline goes to `trace.base.json`.
+
+The file is a trace of version 1. `meta.build` is the commit hash, with `+working-tree` for uncommitted code. A `profile` field adds `status`, `reasons`, `settings`, `revision`, `machine`, `load`, `startup` and `counts`, named as in the `bench` report.
+
+The status is `complete` or `incomplete`. It is `incomplete` after a software adapter in a hardware run, dynamic resolution, GPU errors, missing frames, or GPU time on fewer than half of the frames. The exit status is 0, 4 for incomplete and 2 for a usage or set-up error.
+
+A revision older than this command cannot be profiled. Compare it with `bench`.
 
 ## CLI `bench` and `perf`
 
