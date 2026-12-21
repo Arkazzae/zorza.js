@@ -884,16 +884,20 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     // Fetch the scene methods and texture decoder alongside the build (createScene holds the environment meanwhile).
     const runtime = import('./engine-scene.ts');
     void runtime.catch(() => {}); // handled below even when the backend takes longer to build
+    const screenObjects = sceneOptions?.screen === undefined ? undefined : import('./scene/screen-object.ts');
+    void screenObjects?.catch(() => {});
     // Start the optional module in the same round as the scene methods. The final store decides if we need it.
     const stretch = mayStretch(content, sceneOptions, e.backend.backend === 'webgl2') ? loadStretchAttachments() : null;
     void stretch?.catch(() => {});
     let internal: SceneCore | undefined, wrapScene: typeof import('./engine-scene.ts').wrapScene;
+    let screenModule: typeof import('./scene/screen-object.ts') | undefined;
     try {
       internal = await e.backend.createScene(content, sceneOptions, runtime);
       if (sceneOptions?.clusterVisibility || content.meshes.some(m => m.clusterLod)) {
         internal.dynamic.clusterDraws = new (await import('./render/cluster-draws.ts')).ClusterDraws(content.meshes, sceneOptions?.clusterVisibility);
       }
       ({ wrapScene } = await runtime);
+      screenModule = await screenObjects;
       if (internal.dynamic.st !== null) await (stretch ?? loadStretchAttachments());
     } catch (err) {
       // A failed build released itself. If the scene methods failed to load, release the completed build.
@@ -943,7 +947,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     if (editor !== null && picker !== null && meshPicking !== null) meshPicking.followEdits(editor, picker, internal.meshArena!);
     const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor, meshPicking, linePicking, {
       canvas, camera: (s) => (shownScene === s ? shownCamera : null),
-    }, lightsByName, content.materials?.map(m => m.name), models, volumeModule?.volumeObjects, editor ? editing!.edits.editableMaterials : undefined, groupModule);
+    }, lightsByName, content.materials?.map(m => m.name), models, volumeModule?.volumeObjects, editor ? editing!.edits.editableMaterials : undefined, groupModule, screenModule);
     if (models) modelScenes.set(scene, models);
     if (editor !== null) sceneEditors.set(scene, editor);
     scenes.add(scene);

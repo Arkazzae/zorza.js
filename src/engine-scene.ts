@@ -23,8 +23,6 @@ import type { MeshPicker, PickInstances } from './scene/mesh-picking.ts';
 import type { LinePicker } from './scene/line-picking.ts';
 import { resetPrimitiveHit } from './scene/pick-hits.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
-import { makeParamsClass, type Params } from './scene/params-object.ts';
-import type { ScreenParamValues as ScreenValues } from './render/screen-hooks.ts';
 import { MaterialEntry, materialObjects } from './scene/material-object.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { Camera } from './scene-contract/camera.ts';
@@ -96,6 +94,7 @@ export function wrapScene(
   volumeObjects?: typeof import('./scene/volume-object.ts').volumeObjects,
   editableMaterials?: typeof import('./engine-edits.ts').editableMaterials,
   groupModule?: typeof import('./scene/groups.ts'),
+  screenModule?: typeof import('./scene/screen-object.ts'),
 ): Scene {
   const att = createAttachments();
   ensureSlots(att, internal.dynamic.capacity);
@@ -255,35 +254,7 @@ export function wrapScene(
         : materialObjects(core);
     },
     get screen() {
-      if (screenObject !== null) return screenObject;
-      const chain = st?.internal.chain, single = st?.internal.screen?.values;
-      // The values a game may set: the single hook's, or each pass's but water's, which the Water object writes.
-      const named = new Map<string, ScreenValues>();
-      if (chain) { for (const p of chain.plan.passes) if (!p.values.water) named.set(p.name, p.values); }
-      else if (single && !single.water) named.set(single.def.name, single);
-      if (named.size === 0) return null;
-      const made = new Map<string, { readonly params: Params }>();
-      const pass = (name: string): { readonly params: Params } => {
-        const known = made.get(name);
-        if (known) return known;
-        const values = named.get(name);
-        if (!values) return fail(`scene.screen.pass: no screen pass is called '${name}' (${[...named.keys()].join(', ')})`);
-        const entry = { params: screenParamsObject(values) };
-        made.set(name, entry);
-        return entry;
-      };
-      // `params` is the one pass's whose hook declares parameters, or the only pass's: a field, so reading it each
-      // frame allocates nothing.
-      const declared = [...named].filter(([, v]) => v.def.params.length > 0).map(([name]) => name);
-      if (declared.length > 1) {
-        return screenObject = {
-          get params(): Params {
-            return fail(`scene.screen.params: several passes have parameters; use scene.screen.pass(name) (${declared.join(', ')})`);
-          },
-          pass,
-        };
-      }
-      return screenObject = { params: pass(declared[0] ?? [...named.keys()][0]).params, pass };
+      return screenObject ??= st !== null && screenModule ? screenModule.screenObject(st.internal) : null;
     },
     setLayerIntensity(layer, value) {
       if (st !== null && layer >= 0 && layer < LIGHT_LAYERS) st.internal.layers[layer] = value;
@@ -416,19 +387,4 @@ function inMaterialSlots<O extends { readonly materials?: readonly number[] }>(c
   let same = true;
   for (let k = 0; k < materials.length; k++) if (liveMaterial(core, materials[k], 'spawn') !== materials[k]) same = false;
   return same ? options : { ...options, materials: materials.map((m) => liveMaterial(core, m, 'spawn')) };
-}
-
-/** The live Params over one screen hook's values (Scene.screen). */
-function screenParamsObject(values: ScreenValues): Params {
-  const input = new Float64Array(4);
-  const ScreenParams = makeParamsClass<ScreenValues>(values.def.params, {
-    input, base: () => 0, values: v => v.data, where: v => v.def.name,
-    write(v, p) {
-      for (let k = 0; k < p.width; k++) {
-        const x = Math.fround(input[k]), i = p.offset + k;
-        if (v.data[i] !== x) { v.data[i] = x; v.dirty = true; }
-      }
-    },
-  });
-  return new ScreenParams(values);
 }
