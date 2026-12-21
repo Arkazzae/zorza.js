@@ -31,7 +31,8 @@ export interface UsdLayer {
 }
 
 const MAX_DEPTH = 64;
-const TOKEN = /[ \t\r\n;]+|#[^\n]*|"""([\s\S]*?)"""|'''([\s\S]*?)'''|"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|@@@([\s\S]*?)@@@|@([^@\n]*)@|<([^<>\n]*)>|([()[\]{}=,:])|([^\s;#"'@<>()[\]{}=,:]+)/y;
+const QUALIFIERS = new Set(['custom', 'uniform', 'varying', 'prepend', 'append', 'add', 'delete']);
+const TOKEN = /[ \t\r\n;]+|#[^\n]*|"""([\s\S]*?)"""|'''([\s\S]*?)'''|"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|@@@([\s\S]*?)@@@|@([^@\n]*)@|<([^<>\n]*)>|([()[\]{}=,:])|([A-Za-z_!][^\s;#"'@<>()[\]{}=,:]*(?::[A-Za-z_][^\s;#"'@<>()[\]{}=,:]*)*|[^\s;#"'@<>()[\]{}=,:]+)/y;
 
 export function parseUsda(text: string): UsdLayer {
   const bad = (what: string): never => fail(`importUsd: line ${text.slice(0, TOKEN.lastIndex).split('\n').length}: ${what}`);
@@ -125,15 +126,15 @@ export function parseUsda(text: string): UsdLayer {
   };
 
   const property = (prim: UsdPrim): void => {
-    const words: string[] = [];
-    let array = '';
-    while (is('w')) {
-      words.push(value);
-      next();
-      if (is('[')) { next(); expect(']'); array = '[]'; }
-    }
-    let name = words.pop() ?? bad('expected a property name');
-    const type = words.filter((w) => !['custom', 'uniform', 'varying', 'prepend', 'append', 'add', 'delete'].includes(w)).join(' ') + array;
+    // Qualifiers, then the type (or `rel`), then the name: a property may end without a value.
+    while (is('w') && QUALIFIERS.has(value)) next();
+    if (!is('w')) bad('expected a property type');
+    let type = value;
+    next();
+    if (is('[')) { next(); expect(']'); type += '[]'; }
+    if (!is('w')) bad('expected a property name');
+    let name = value;
+    next();
     let suffix = '';
     for (const s of ['.connect', '.timeSamples']) if (name.endsWith(s)) { suffix = s; name = name.slice(0, -s.length); }
     let attribute = prim.attributes.get(name);
