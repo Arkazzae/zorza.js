@@ -6,7 +6,7 @@ export {
 } from './world.ts';
 export { COUNT_NARROW, COUNT_CONSTRAINTS, COUNT_VISITS, COUNT_PASSES, COUNT_SIZE } from './solver.ts';
 export { type WorldOptions, type WorldConfig } from './config.ts';
-export { createWaterVolume, prepareWater, WaterVolume, type BoxWaterDef, type HeightfieldWaterDef, type PlaneWaterDef, type WaterDef, type WaterProperties, type WavesWaterDef } from './water.ts';
+export { createWaterVolume, prepareWater, WaterVolume, type BoxWaterDef, type HeightfieldWaterDef, type PlaneWaterDef, type WaterDef, type WaterProperties, type WaterSample, type WavesWaterDef } from './water.ts';
 export { type GerstnerWave } from './water-surface.ts';
 export {
   Shape, sphereShape, boxShape, capsuleShape, cylinderShape, convexHull, hullFromData, halfSpace, compound,

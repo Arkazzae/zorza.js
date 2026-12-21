@@ -1753,7 +1753,10 @@ export class World {
     }
     // The poses are final: the origins of the bodies that moved, before sleep and the listeners.
     for (let i = 0; i < this.awakeCount; i++) this.storeOrigin(this.awake[i]);
-    if (cfg.enableSleep) this.updateSleep();
+    if (cfg.enableSleep) {
+      if (W !== null && W.count > 0) W.hold(this.awake, this.awakeCount, this);
+      this.updateSleep();
+    }
     if (this.joints !== null) this.joints.checkBreaks(this);
     this.mark(PHASE_SLEEP);
     this.scalars[S_TIME] += h;

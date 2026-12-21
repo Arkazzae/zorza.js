@@ -9,8 +9,10 @@ import { heightfieldShape, type HeightfieldData } from './heightfield.ts';
 import { quatMul, quatRotate, quatRotateInv } from './math.ts';
 import { SHAPE_CAPSULE, SHAPE_CYLINDER, SHAPE_SPHERE, type Shape } from './shapes.ts';
 import { hashWords, StateRegistry } from './state.ts';
-import { BF_AWAKE, BODY_DYNAMIC, CF_SENSOR, type BodyStore, type ColliderStore } from './store.ts';
-import type { World } from './world.ts';
+import {
+  BF_AWAKE, BODY_DYNAMIC, CF_SENSOR, KF_DISABLED, KF_SENSOR, KF_TOUCHING, LOCK_TX, LOCK_TY, LOCK_TZ, type BodyStore, type ColliderStore,
+} from './store.ts';
+import type { Body, World } from './world.ts';
 import { SUB_AREA, SUB_VOLUME, SUB_X, SUB_Y, SUB_Z, SUBMERGED_SIZE, submergedPlane } from './submerged.ts';
 import {
   compileWaves, MAX_WAVES, SURFACE_VX, SURFACE_VY, SURFACE_VZ, SURFACE_Y, SurfaceSampler, WAVE_STRIDE, type GerstnerWave,
@@ -66,6 +68,26 @@ export interface HeightfieldWaterDef extends WaterProperties {
 
 /** What `createWaterVolume(world, def)` takes: one of the four kinds, told apart by `kind`. */
 export type WaterDef = PlaneWaterDef | BoxWaterDef | WavesWaterDef | HeightfieldWaterDef;
+
+/**
+ * The answer of WaterVolume.sample(point): where a world point is against the volume's surface. Keep one and pass it
+ * back in to query without allocating.
+ */
+export interface WaterSample {
+  /** True when the point is in the fluid: at or below the surface and within the volume's bounds. */
+  inside: boolean;
+  /** Distance below the surface, m, negative above it: along the normal for a plane, vertical otherwise. 0 outside the bounds of a box or heightfield. */
+  depth: number;
+  /** Unit surface normal at the point, out of the fluid. */
+  normal: Float64Array;
+  /** Fluid velocity, m/s: the volume's, plus the surface's own motion for waves. */
+  flow: Float64Array;
+}
+
+/** A body only the water holds stays awake while it floats more than this off its float line, m. */
+const HOLD = 0.0005;
+/** Half width of the difference that gives the normal of a curved surface, m. */
+const SLOPE_STEP = 1e-4;
 
 const W_STRIDE = 23;
 const W_NX = 0, W_NY = 1, W_NZ = 2, W_D = 3, W_DENSITY = 4;
@@ -136,6 +158,13 @@ export class WaterStore {
   // Normal, plane offset in the shape frame and fluid velocity.
   private readonly planeProperties = new Float64Array(7);
   private readonly chosenProperties = new Float64Array(7);
+  private prepared = false;
+  /** Per body, of the last substep: off its float line or in moving water, so not at rest. Not simulation state. */
+  private readonly unsettled: Uint8Array;
+  /** Per body: what a volume displaced before a change to it. */
+  private readonly before: Float64Array;
+  private readonly queryStep = new Float64Array(3);
+  private total = 0;
 
   /** The water block of a snapshot: every array registered here, in this order. */
   readonly registry = new StateRegistry();
@@ -161,6 +190,8 @@ export class WaterStore {
     this.waveData = registry.f64(capacity * MAX_WAVES * WAVE_STRIDE);
     this.waveWords = new Uint32Array(this.waveData.buffer);
     this.sampler = new SurfaceSampler(this.state, this.waveData);
+    this.unsettled = new Uint8Array(bodies);
+    this.before = new Float64Array(bodies);
   }
 
   /** Puts every array back to the state the store was made in (restore of a snapshot taken without water). */
@@ -370,6 +401,51 @@ export class WaterStore {
     props[3] = inv * (height - origin[1] - dx * (x - origin[0]) - dz * (z - origin[2]));
   }
 
+  /** Puts `pose` and `origin` at collider c of body b. */
+  private place(b: number, c: number, bodies: BodyStore, colliders: ColliderStore): void {
+    const pose = this.pose, co = 3 * c, offset = colliders.comOffset;
+    quatRotate(pose, 0, bodies.rot, 4 * b, offset[co], offset[co + 1], offset[co + 2]);
+    quatMul(pose, 3, bodies.rot, 4 * b, colliders.localRot, 4 * c);
+    this.origin[0] = bodies.pos[3 * b] + pose[0];
+    this.origin[1] = bodies.pos[3 * b + 1] + pose[1];
+    this.origin[2] = bodies.pos[3 * b + 2] + pose[2];
+    this.prepared = false;
+  }
+
+  /**
+   * What volume w takes of the placed shape, into `sample` with the surface in `planeProperties`; step[2] is the time of
+   * the waves. False, writing nothing, when the shape is clear above the surface.
+   */
+  private displace(w: number, b: number, shape: Shape, step: Float64Array): boolean {
+    const state = this.state, o = w * W_STRIDE, origin = this.origin;
+    const pose = this.pose, plane = this.plane, sample = this.sample, props = this.planeProperties;
+    const nx = state[o + W_NX], ny = state[o + W_NY], nz = state[o + W_NZ];
+    const d = state[o + W_D] - (nx * origin[0] + ny * origin[1] + nz * origin[2]);
+    if (d <= -shape.boundingRadius) return false;
+    props[0] = nx; props[1] = ny; props[2] = nz; props[3] = d;
+    props[4] = state[o + W_FLOW]; props[5] = state[o + W_FLOW + 1]; props[6] = state[o + W_FLOW + 2];
+    const kind = state[o + W_KIND];
+    if (kind !== WATER_PLANE && !this.prepared) {
+      this.bounded.prepare(shape, pose);
+      this.prepared = true;
+    }
+    if (kind === WATER_BOX) {
+      this.bounded.box(shape, origin, state, o + W_BOUNDS, sample);
+      return true;
+    }
+    if (kind !== WATER_PLANE) this.fitSurface(w, step);
+    const slices = this.slices[b], field = kind === WATER_FIELD;
+    if (kind !== WATER_PLANE && (slices > 1 || field && !this.bounded.containsFootprint(origin, state, o + W_BOUNDS))) {
+      this.bounded.surface(shape, origin, state, field ? o + W_BOUNDS : -1, this.sampler, slices, sample);
+      sample[SUB_AREA] /= props[1];
+    } else {
+      quatRotateInv(plane, 0, pose, 3, props[0], props[1], props[2]);
+      plane[3] = props[3];
+      submergedPlane(shape, plane, sample);
+    }
+    return true;
+  }
+
   private stiffenRotation(shape: Shape, normal: Float64Array): void {
     const K = this.angularStiffness, pose = this.pose;
     const nx = normal[0], ny = normal[1], nz = normal[2], pressure = normal[3];
@@ -404,18 +480,156 @@ export class WaterStore {
     addOuter(K, nx, ny, nz, -scale);
   }
 
+  /**
+   * Before sleeping: a body that only the water holds (no touching contact, no joint, no translation lock) and that is
+   * not yet on its float line, or is in moving water, starts its rest anew. Sleep damping would otherwise freeze a slow
+   * bob where it is, and stop a body before a slow flow got it going.
+   */
+  hold(awake: Int32Array, n: number, w: World): void {
+    const B = w.bodies, K = w.contacts;
+    for (let i = 0; i < n; i++) {
+      const b = awake[i];
+      if (this.unsettled[b] === 0 || B.type[b] !== BODY_DYNAMIC) continue;
+      if (B.jointHead[b] >= 0 || (B.locks[b] & (LOCK_TX | LOCK_TY | LOCK_TZ)) !== 0) continue;
+      let e = B.contactHead[b];
+      while (e >= 0) {
+        const f = K.flags[e >> 1];
+        if ((f & KF_TOUCHING) !== 0 && (f & (KF_SENSOR | KF_DISABLED)) === 0) break;
+        e = K.edgeNext[e];
+      }
+      if (e < 0) B.sleepTime[b] = 0;
+    }
+  }
+
+  /** The volume volume `slot` takes of body b at its pose, m³; `this.total` gets the body's whole volume. */
+  private taken(w: World, slot: number, b: number): number {
+    const B = w.bodies, C = w.colliders, step = this.queryStep;
+    step[2] = w.time;
+    let taken = 0, total = 0;
+    for (let c = B.colliderHead[b]; c >= 0; c = C.next[c]) {
+      const shape = w.shapes[C.shape[c]];
+      if (shape.volume === 0 || (C.flags[c] & CF_SENSOR) !== 0) continue;
+      total += shape.volume;
+      this.place(b, c, B, C);
+      if (this.displace(slot, b, shape, step) && this.sample[SUB_VOLUME] > 0) taken += this.sample[SUB_VOLUME];
+    }
+    this.total = total;
+    return taken;
+  }
+
+  submergedOf(w: World, slot: number, b: number): number {
+    const taken = this.taken(w, slot, b);
+    return this.total > 0 ? Math.min(1, taken / this.total) : 0;
+  }
+
+  /** Notes what the volume in `slot` takes of each sleeping body, ahead of a change to it. */
+  private noteSleepers(w: World, slot: number): void {
+    const B = w.bodies;
+    for (let b = 0; b < B.high; b++) {
+      if (B.live[b] && B.type[b] === BODY_DYNAMIC && (B.flags[b] & BF_AWAKE) === 0) this.before[b] = this.taken(w, slot, b);
+    }
+  }
+
+  setLevel(w: World, slot: number, level: number): void {
+    if (!Number.isFinite(level)) fail('physics water: level must be finite');
+    const state = this.state, o = slot * W_STRIDE, kind = state[o + W_KIND];
+    const at = kind === WATER_PLANE || kind === WATER_BOX ? o + W_D : o + W_ORIGIN + 1;
+    if (level === state[at]) return;
+    if (kind === WATER_BOX && !(level > state[o + W_BOUNDS + 1])) fail('physics water: a box level must be above its min y');
+    let top = level;
+    if (kind === WATER_WAVES) top += state[o + W_AMPLITUDE];
+    else if (kind === WATER_FIELD) top += this.fields[state[o + W_SURFACE]].maxHeight;
+    if (!Number.isFinite(top)) fail('physics water: surface elevation must be finite');
+    this.noteSleepers(w, slot);
+    state[at] = level;
+    state[o + W_D] = top;
+    if (kind === WATER_BOX) state[o + W_BOUNDS + 4] = level;
+    const B = w.bodies;
+    for (let b = 0; b < B.high; b++) {
+      if (B.live[b] && B.type[b] === BODY_DYNAMIC && (B.flags[b] & BF_AWAKE) === 0 && this.taken(w, slot, b) !== this.before[b]) w.wake(b);
+    }
+  }
+
+  /** Flow and drag act only on bodies in the fluid: a change wakes the sleeping ones there. */
+  private wakeWet(w: World, slot: number): void {
+    const B = w.bodies;
+    for (let b = 0; b < B.high; b++) {
+      if (B.live[b] && B.type[b] === BODY_DYNAMIC && (B.flags[b] & BF_AWAKE) === 0 && this.taken(w, slot, b) > 0) w.wake(b);
+    }
+  }
+
+  setFlow(w: World, slot: number, x: number, y: number, z: number): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) fail('physics water: flow must be finite');
+    const state = this.state, o = slot * W_STRIDE + W_FLOW;
+    if (state[o] === x && state[o + 1] === y && state[o + 2] === z) return;
+    state[o] = x; state[o + 1] = y; state[o + 2] = z;
+    this.wakeWet(w, slot);
+  }
+
+  setDrag(w: World, slot: number, linear: number, angular: number): void {
+    nonnegative(linear, 'linearDrag');
+    nonnegative(angular, 'angularDrag');
+    const state = this.state, o = slot * W_STRIDE;
+    if (state[o + W_LINEAR] === linear && state[o + W_ANGULAR] === angular) return;
+    state[o + W_LINEAR] = linear; state[o + W_ANGULAR] = angular;
+    this.wakeWet(w, slot);
+  }
+
+  query(slot: number, point: ArrayLike<number>, time: number, out: WaterSample): WaterSample {
+    assertFiniteArray(point, 3, 'physics water sample point');
+    const state = this.state, o = slot * W_STRIDE, kind = state[o + W_KIND];
+    const x = point[0], y = point[1], z = point[2];
+    const normal = out.normal, flow = out.flow;
+    normal[0] = state[o + W_NX]; normal[1] = state[o + W_NY]; normal[2] = state[o + W_NZ];
+    flow[0] = state[o + W_FLOW]; flow[1] = state[o + W_FLOW + 1]; flow[2] = state[o + W_FLOW + 2];
+    const b = o + W_BOUNDS;
+    if (kind === WATER_PLANE) {
+      out.depth = state[o + W_D] - (normal[0] * x + normal[1] * y + normal[2] * z);
+      out.inside = out.depth >= 0;
+    } else if ((kind === WATER_BOX || kind === WATER_FIELD)
+      && !(x >= state[b] && x <= state[b + 3] && z >= state[b + 2] && z <= state[b + 5])) {
+      out.depth = 0;
+      out.inside = false;
+    } else if (kind === WATER_BOX) {
+      out.depth = state[o + W_D] - y;
+      out.inside = out.depth >= 0 && y >= state[b + 1];
+    } else {
+      const sampler = this.sampler, at = sampler.at, result = sampler.result;
+      let x0 = x - SLOPE_STEP, x1 = x + SLOPE_STEP, z0 = z - SLOPE_STEP, z1 = z + SLOPE_STEP;
+      if (kind === WATER_FIELD) {
+        sampler.useField(this.fields[state[o + W_SURFACE]], o + W_ORIGIN);
+        // One-sided at the edge of the grid.
+        x0 = Math.max(x0, state[b]); x1 = Math.min(x1, state[b + 3]);
+        z0 = Math.max(z0, state[b + 2]); z1 = Math.min(z1, state[b + 5]);
+      } else sampler.useWaves(slot, state[o + W_SURFACE]);
+      at[2] = time; at[3] = state[o + W_ORIGIN + 1]; at[4] = state[o + W_CHOP];
+      at[0] = x0; at[1] = z; sampler.sample(); const left = result[SURFACE_Y];
+      at[0] = x1; sampler.sample(); const dx = (result[SURFACE_Y] - left) / (x1 - x0);
+      at[0] = x; at[1] = z0; sampler.sample(); const front = result[SURFACE_Y];
+      at[1] = z1; sampler.sample(); const dz = (result[SURFACE_Y] - front) / (z1 - z0);
+      at[1] = z; sampler.sample();
+      out.depth = result[SURFACE_Y] - y;
+      out.inside = out.depth >= 0;
+      flow[0] += result[SURFACE_VX]; flow[1] += result[SURFACE_VY]; flow[2] += result[SURFACE_VZ];
+      const inv = 1 / Math.sqrt(1 + dx * dx + dz * dz);
+      normal[0] = -dx * inv; normal[1] = inv; normal[2] = -dz * inv;
+    }
+    return out;
+  }
+
   /** Applies a substep of water forces to the already-integrated velocities. */
   integrate(
     b: number, bodies: BodyStore, colliders: ColliderStore, shapes: readonly Shape[],
     gravity: Float64Array, step: Float64Array, velocity: Float64Array, events: EventQueue,
   ): void {
-    const state = this.state, p = 3 * b, bo = 4 * b;
-    const bx = bodies.pos[p], by = bodies.pos[p + 1], bz = bodies.pos[p + 2];
+    const state = this.state, p = 3 * b;
     const pose = this.pose, plane = this.plane, sample = this.sample, chosen = this.chosen;
     const props = this.planeProperties, chosenProps = this.chosenProperties;
     const gx = -gravity[0], gy = -gravity[1], gz = -gravity[2], im = bodies.invMassVec;
     const angularStiffness = this.angularStiffness;
     angularStiffness.fill(0);
+    this.unsettled[b] = 0;
+    let flowing = false;
     const high = this.meta[1];
     let mask = 0, volume = 0, displaced = 0;
     let mx = 0, my = 0, mz = 0, kx = 0, ky = 0, kz = 0, surfaceSpeed = 0;
@@ -424,48 +638,15 @@ export class WaterStore {
       const shape = shapes[colliders.shape[c]];
       if (shape.volume === 0 || (colliders.flags[c] & CF_SENSOR) !== 0) continue;
       volume += shape.volume;
-      const co = 3 * c, offset = colliders.comOffset;
-      quatRotate(pose, 0, bodies.rot, bo, offset[co], offset[co + 1], offset[co + 2]);
-      quatMul(pose, 3, bodies.rot, bo, colliders.localRot, 4 * c);
-      const px = bx + pose[0], py = by + pose[1], pz = bz + pose[2];
-      let bounded = false;
+      this.place(b, c, bodies, colliders);
       let selected = -1;
       chosen[SUB_VOLUME] = 0;
       for (let w = 0; w < high; w++) {
-        if (this.live[w] === 0) continue;
-        const o = w * W_STRIDE;
-        const nx = state[o + W_NX], ny = state[o + W_NY], nz = state[o + W_NZ];
-        const d = state[o + W_D] - (nx * px + ny * py + nz * pz);
-        if (d <= -shape.boundingRadius) continue;
-        props[0] = nx; props[1] = ny; props[2] = nz; props[3] = d;
-        props[4] = state[o + W_FLOW]; props[5] = state[o + W_FLOW + 1]; props[6] = state[o + W_FLOW + 2];
-        const kind = state[o + W_KIND];
-        if (kind !== WATER_PLANE) {
-          if (!bounded) {
-            this.origin[0] = px; this.origin[1] = py; this.origin[2] = pz;
-            this.bounded.prepare(shape, pose);
-            bounded = true;
-          }
-        }
-        if (kind === WATER_BOX) {
-          this.bounded.box(shape, this.origin, state, o + W_BOUNDS, sample);
-        } else {
-          if (kind !== WATER_PLANE) this.fitSurface(w, step);
-          const slices = this.slices[b], field = kind === WATER_FIELD;
-          if (kind !== WATER_PLANE && (slices > 1 || field && !this.bounded.containsFootprint(this.origin, state, o + W_BOUNDS))) {
-            this.bounded.surface(shape, this.origin, state, field ? o + W_BOUNDS : -1, this.sampler, slices, sample);
-            sample[SUB_AREA] /= props[1];
-          } else {
-            quatRotateInv(plane, 0, pose, 3, props[0], props[1], props[2]);
-            plane[3] = props[3];
-            submergedPlane(shape, plane, sample);
-          }
-        }
-        if (sample[SUB_VOLUME] <= 0) continue;
+        if (this.live[w] === 0 || !this.displace(w, b, shape, step) || sample[SUB_VOLUME] <= 0) continue;
         mask |= 1 << w;
         // A shape displaces fluid once in overlapping waters. The wider
         // immersion wins and equal volumes keep the lower slot.
-        if (sample[SUB_VOLUME] > chosen[SUB_VOLUME]) { selected = o; chosen.set(sample); chosenProps.set(props); }
+        if (sample[SUB_VOLUME] > chosen[SUB_VOLUME]) { selected = w * W_STRIDE; chosen.set(sample); chosenProps.set(props); }
       }
       if (selected < 0) continue;
       const wet = chosen[SUB_VOLUME], density = state[selected + W_DENSITY];
@@ -485,11 +666,17 @@ export class WaterStore {
         this.stiffenRotation(shape, plane);
       }
       const drag = wet * state[selected + W_LINEAR];
+      if (drag > 0 && (state[selected + W_FLOW] !== 0 || state[selected + W_FLOW + 1] !== 0 || state[selected + W_FLOW + 2] !== 0)) flowing = true;
       linear += drag; angular += wet * state[selected + W_ANGULAR];
       fx += drag * sx; fy += drag * sy; fz += drag * sz;
     }
     if (this.wet[b] !== (mask >>> 0)) this.setWet(b, bodies.handle[b], mask, events);
     if (mask === 0) return;
+    // Moving water carries a body, however slowly. In still water it is at rest once buoyancy equals weight: off that by
+    // more than HOLD of surface travel, it is still on its way.
+    const gs = bodies.gravityScale[b], over = displaced - gs * bodies.mass[b];
+    const waterplane = Math.sqrt(kx * kx + ky * ky + kz * kz);
+    if (flowing || gs > 0 && waterplane > 0 && (gx !== 0 || gy !== 0 || gz !== 0) && Math.abs(over) > HOLD * waterplane) this.unsettled[b] = 1;
 
     const h = step[0], dt = h / volume;
     const ax = gx * im[p], ay = gy * im[p + 1], az = gz * im[p + 2];
@@ -569,6 +756,40 @@ export class WaterVolume {
 
   /** True while this object's volume lives. */
   get alive(): boolean { const W = this._W; return W._objs[this.slot] === this && W.live[this.slot] === this.id; }
+
+  /**
+   * Moves the surface to `level`, m: the offset along the normal of a plane, the surface height of a box (above its
+   * min y), the mean height of waves, the world height of a heightfield's height 0. Wakes the sleeping bodies whose
+   * displaced volume changes. It costs one look at each sleeping body; a removed volume does nothing.
+   */
+  setLevel(level: number): void { if (this.alive) this._W.setLevel(this.world, this.slot, level); }
+
+  /** Sets the flow velocity, m/s, and wakes the sleeping bodies in the volume. A removed volume does nothing. */
+  setFlow(x: number, y: number, z: number): void { if (this.alive) this._W.setFlow(this.world, this.slot, x, y, z); }
+
+  /**
+   * Sets the linear and angular drag rates, 1/s, 0 or more, and wakes the sleeping bodies in the volume. A removed
+   * volume does nothing.
+   */
+  setDrag(linear: number, angular: number): void { if (this.alive) this._W.setDrag(this.world, this.slot, linear, angular); }
+
+  /**
+   * Where the world point is against this volume's surface, now. Pass `out` back in to query without allocating. A
+   * removed volume answers not inside, depth 0.
+   */
+  sample(point: ArrayLike<number>, out: WaterSample = { inside: false, depth: 0, normal: new Float64Array(3), flow: new Float64Array(3) }): WaterSample {
+    if (this.alive) return this._W.query(this.slot, point, this.world.time, out);
+    out.inside = false; out.depth = 0; out.normal.fill(0); out.flow.fill(0);
+    return out;
+  }
+
+  /**
+   * The share, 0 to 1, of the body's solid volume that this volume holds at the body's pose, whether or not another
+   * volume holds more of it. 0 for a removed volume or body and for a body of another world.
+   */
+  submergedOf(body: Body): number {
+    return this.alive && body.alive && body.world === this.world ? this._W.submergedOf(this.world, this.slot, body.slot) : 0;
+  }
 
   /**
    * Removes the volume: the bodies in it get water exit events, and the sleeping ones wake to settle again. False when
