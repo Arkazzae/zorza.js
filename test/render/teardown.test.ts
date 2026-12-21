@@ -16,7 +16,7 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { installFakeWebGpu, type FakeResource, type FakeWebGpu } from './fakes.ts';
 import { content, image, material, mesh } from './teardown-scene.ts';
-import { createEngine, lookAt, onResize, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
+import { createEngine, lookAt, onResize, type Camera, type Engine, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { ENVIRONMENT_BRDF_SIZE } from '../../src/render/brdf.ts';
 import { createMemory, release, releaseScope } from '../../src/gpu/resources.ts';
@@ -599,6 +599,51 @@ test('a destroyed scene that picked and could be edited is held by nothing: not 
   } finally {
     r.engine.destroy();
     r.fake.restore();
+  }
+});
+
+test('a destroyed scene is held by nothing, whatever it was created with', async () => {
+  const same = { name: 'same', wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr; }' };
+  const depth = { name: 'seen', depth: true, wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr * sceneDepthAt(c.uv); }' };
+  const variants: [string, SceneOptions, (scene: Scene) => Promise<void> | void][] = [
+    ['groups', { groups: true }, (scene) => {
+      const group = scene.createGroup();
+      group.add(scene.add('crate'));
+      group.add(scene.lights[0]);
+      group.visible = false;
+    }],
+    ['guides', { lines: true }, async (scene) => {
+      const guides = await scene.createGuides();
+      guides.bounds(scene.add('crate'));
+      guides.grid();
+    }],
+    ['cutoff', { cutoff: { distance: { hideBeyond: 50, showWithin: 40 } } }, () => {}],
+    ['screen passes', { screen: [{ name: 'first', hook: depth }, { name: 'second', hook: same }] }, () => {}],
+  ];
+  for (const [name, options, use] of variants) {
+    const r = await rig();
+    try {
+      const refs: WeakRef<object>[] = [];
+      const kept: Scene[] = [];
+      // In a function of its own, as above.
+      const run = async (): Promise<void> => {
+        const scene = await r.engine.createScene(content(), options);
+        await use(scene);
+        frames(r, scene, 2);
+        const rs = scene.internal;
+        refs.push(new WeakRef(rs), new WeakRef(rs.dynamic.transforms), new WeakRef(rs.dynamic.recordsU32));
+        scene.destroy();
+        kept.push(scene);
+      };
+      await run();
+      await run();
+      await collect();
+      assert.deepEqual(refs.map((w, i) => (w.deref() === undefined ? -1 : i)).filter((i) => i >= 0), [], `${name}: scene state still reachable`);
+      assert.equal(kept.length, 2);
+    } finally {
+      r.engine.destroy();
+      r.fake.restore();
+    }
   }
 });
 
