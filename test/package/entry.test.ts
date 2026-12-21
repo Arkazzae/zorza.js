@@ -40,6 +40,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './prefabs': 'src/scene/prefabs.ts',
   './exchange': 'src/exchange/index.ts',
   './exr': 'src/asset/exr.ts',
+  './snapshot': 'src/snapshot/index.ts',
   './svg': 'src/asset/svg.ts',
   './font': 'src/asset/font.ts',
   './core': 'src/core/index.ts',
@@ -217,6 +218,12 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'GltfLightDesc', 'GltfPlacement', 'GltfContentOptions', 'ImportResult', 'ImportOptions', 'ExportContent', 'ExportOptions', 'ExchangeLoss',
       'ExchangeLimits', 'ExchangeUnit', 'ExchangeUpAxis', 'ResolveFile', 'ObjImportOptions', 'ObjExportOptions', 'PlyImportOptions',
       'StlImportOptions'],
+  },
+  './snapshot': {
+    values: ['hashAsset', 'saveScene', 'restoreScene', 'parseSnapshot', 'snapshotToJson', 'SNAPSHOT_FORMAT', 'SNAPSHOT_VERSION'],
+    types: ['SaveOptions', 'SnapshotOmission', 'SnapshotVariants', 'ResolvedAssets', 'RestoredScene', 'RestoreOptions', 'SnapshotMigrations',
+      'SceneSnapshot', 'SnapshotAsset', 'SnapshotBlock', 'SnapshotCamera', 'SnapshotData', 'SnapshotLight', 'SnapshotMaterial',
+      'SnapshotNode', 'SnapshotParams', 'SnapshotPart', 'SnapshotPlacement', 'SnapshotRef', 'SnapshotSettings'],
   },
   './core': {
     values: ['vec2', 'vec3', 'vec4', 'quat', 'mat4', 'mat34', 'aabb', 'ray', 'color', 'scalar', 'EngineError'],
@@ -399,6 +406,11 @@ test('the packer entries reach neither renderer, and no other entry reaches the 
   for (const [entry, file] of Object.entries(ENTRIES)) {
     if (entry === './pack' || entry === './pack/worker' || entry === './pack/analyze') continue;
     if (entry === './exchange') continue;
+    // Assets are named by their SHA-256, which the packer has.
+    if (entry === './snapshot') {
+      assert.deepEqual([...reach(join(ROOT, file))].map(rel).filter(f => f.startsWith('src/pack/')), ['src/pack/sha256.ts']);
+      continue;
+    }
     assert.ok([...reach(join(ROOT, file))].map(rel).every(f => !f.startsWith('src/pack/')), `${entry} reaches the packer`);
   }
 });
