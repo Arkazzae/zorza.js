@@ -62,7 +62,7 @@ import { createTargets, resizeTargets, setRenderSize, type RenderTargets } from 
 import { ALL_VISIBILITY, DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import { checkViewContent, noteViewTargets } from './view-targets.ts';
 import {
-  createPostChain, executePost, initBloomEffect, initDofEffect, preparePost, PASS_AMBIENT, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, PASS_GLASS,
+  createPostChain, executePost, initBloomEffect, initDofEffect, preparePost, PASS_AMBIENT, PASS_COUNT,
   type PostChain,
 } from './post-chain.ts';
 import { toneMapperId } from './post-settings.ts';
@@ -76,6 +76,7 @@ import { initDepthResolve } from './post-depth-pass.ts';
 import type { SceneScreen } from './screen-output.ts';
 import type { ScreenHookDef, ScreenHookDesc } from './screen-hooks.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
+import { copyPassTimes } from './pass-timers.ts';
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
 import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
@@ -1442,14 +1443,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.pipelines = r.cache.pipelineCount;
   stats.lateCompiles = r.cache.lateCreations;
   stats.gpuErrors = r.gpu.errorCount;
-  stats.gpuMs.main = r.timer.ms[PASS_MAIN];
-  stats.gpuMs.output = r.timer.ms[PASS_OUTPUT];
-  stats.gpuMs.bloom = r.timer.ms[PASS_BLOOM];
-  stats.gpuMs.dof = r.timer.ms[PASS_DOF];
-  stats.gpuMs.depth = r.timer.ms[PASS_DEPTH];
-  stats.gpuMs.shadow = r.timer.ms[PASS_SHADOW];
-  stats.gpuMs.glass = r.timer.ms[PASS_GLASS];
-  stats.gpuMs.ambient = r.timer.ms[PASS_AMBIENT];
+  copyPassTimes(stats.gpuMs, r.timer.ms);
   stats.opaqueColor = r.fpass.split ? 1 : 0;
   stats.opaqueDepth = r.fpass.opaqueDepth ? 1 : 0;
   stats.opaqueColorBytes = targets.opaqueColorBytes;

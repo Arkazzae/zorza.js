@@ -5,6 +5,8 @@
 // percentiles, refreshed every PERCENTILE_EVERY frames (numeric TypedArray
 // sort on a scratch copy: no comparator, no allocation).
 
+import { PASS_TIMERS, readPassMeans, recordPassTimes, type PassTimer } from './pass-timers.ts';
+
 const RING = 240;
 const PERCENTILE_EVERY = 30;
 
@@ -40,7 +42,7 @@ export interface CpuSplit {
 
 const SPLIT_COUNT = 13;
 /** GPU passes with a ring of their own (StatsHistory.pass). */
-const PASS_RINGS = 8;
+const PASS_RINGS = PASS_TIMERS.length;
 
 /** Particles of the frame's scene (ARCHITECTURE §18); all 0 in a scene without SceneOptions.particles. */
 export interface ParticleStats {
@@ -91,9 +93,9 @@ export interface Stats {
    * passes that make the scene's ambient cube (timer slot 7, ARCHITECTURE §23), on the frames that make it; 0 on
    * other frames.
    */
-  gpuMs: { main: number; output: number; total: number; shadow: number; bloom: number; dof: number; depth: number; glass: number; ambient: number };
+  gpuMs: Record<PassTimer | 'total', number>;
   /** Ring means of the per-pass GPU times (each pass's value is one readback, so single frames are noisy). */
-  gpuPassMean: { main: number; output: number; shadow: number; bloom: number; dof: number; depth: number; glass: number; ambient: number };
+  gpuPassMean: Record<PassTimer, number>;
   gpuMsMean: number;
   gpuMsP50: number;
   gpuMsP95: number;
@@ -210,7 +212,7 @@ export interface StatsHistory {
   readonly gpu: Float64Array;
   /** RING samples per CPU split field. */
   readonly split: Float64Array;
-  /** RING samples per GPU pass (main, output, shadow, bloom, dof, depth, glass, ambient). */
+  /** RING samples per GPU pass, in the order of PASS_TIMERS. */
   readonly pass: Float64Array;
   readonly scratch: Float64Array;
   /** The ring means as recordFrame computes them: CPU splits, GPU passes, then the GPU total. */
@@ -296,14 +298,7 @@ export function recordFrame(stats: Stats, h: StatsHistory): void {
   h.split[10 * RING + i] = cpu.cluster;
   h.split[11 * RING + i] = cpu.lifecycle;
   h.split[12 * RING + i] = cpu.particles;
-  h.pass[i] = stats.gpuMs.main;
-  h.pass[RING + i] = stats.gpuMs.output;
-  h.pass[2 * RING + i] = stats.gpuMs.shadow;
-  h.pass[3 * RING + i] = stats.gpuMs.bloom;
-  h.pass[4 * RING + i] = stats.gpuMs.dof;
-  h.pass[5 * RING + i] = stats.gpuMs.depth;
-  h.pass[6 * RING + i] = stats.gpuMs.glass;
-  h.pass[7 * RING + i] = stats.gpuMs.ambient;
+  recordPassTimes(stats.gpuMs, h.pass, RING, i);
   h.index = (i + 1) % RING;
   if (h.filled < RING) h.filled++;
   if (stats.frame % PERCENTILE_EVERY !== 0) return;
@@ -332,15 +327,7 @@ export function recordFrame(stats: Stats, h: StatsHistory): void {
   m.cluster = mu[10];
   m.lifecycle = mu[11];
   m.particles = mu[12];
-  const g = stats.gpuPassMean;
-  g.main = mu[SPLIT_COUNT];
-  g.output = mu[SPLIT_COUNT + 1];
-  g.shadow = mu[SPLIT_COUNT + 2];
-  g.bloom = mu[SPLIT_COUNT + 3];
-  g.dof = mu[SPLIT_COUNT + 4];
-  g.depth = mu[SPLIT_COUNT + 5];
-  g.glass = mu[SPLIT_COUNT + 6];
-  g.ambient = mu[SPLIT_COUNT + 7];
+  readPassMeans(stats.gpuPassMean, mu, SPLIT_COUNT);
   stats.gpuMsMean = mu[SPLIT_COUNT + PASS_RINGS];
   sortRing(h, h.split, 8 * RING);
   stats.cpuMsP50 = s[rank(n, 0.5)];

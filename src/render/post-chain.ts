@@ -12,6 +12,7 @@ import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
 import type { GpuTimer } from '../gpu/timestamps.ts';
 import type { Camera } from '../scene-contract/camera.ts';
+import { PASS_TIMERS } from './pass-timers.ts';
 import type { QualityKnobs } from './quality.ts';
 import { ensureSceneDepth, setRenderSize, type RenderTargets } from './targets.ts';
 import {
@@ -29,26 +30,23 @@ import { executeDofPass, initDofPass, resizeDofPass, type DofPass } from './post
 // Temporal antialiasing loads with the first scene or frame that turns it on (renderer.ts loadTaa): types only here.
 import type { TaaFrame } from './taa-frame.ts';
 
-/**
- * GPU timer slots of the post passes. 0 main and 1 output (renderer.ts) and 2 shadows (the shadow
- * passes) come first; renderer.ts sizes the timer with PASS_COUNT.
- */
-export const PASS_BLOOM = 3;
-export const PASS_DOF = 4;
-export const PASS_DEPTH = 5;
+/** GPU timer slots of the post passes, by their place in PASS_TIMERS (renderer.ts sizes the timer with PASS_COUNT). */
+export const PASS_BLOOM = PASS_TIMERS.indexOf('bloom');
+export const PASS_DOF = PASS_TIMERS.indexOf('dof');
+export const PASS_DEPTH = PASS_TIMERS.indexOf('depth');
 /**
  * The gap of a split main pass (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass; forward-pass.ts): from the end of part A,
  * whose resolve into opaqueColor is part of it under MSAA, to the beginning of part B. It holds the copy
  * into opaqueColor without MSAA, part A's depth for a part-B reader and the rough glass's mip chain.
  * Its bit is set only on frames that split.
  */
-export const PASS_GLASS = 6;
+export const PASS_GLASS = PASS_TIMERS.indexOf('glass');
 /**
  * The ambient passes (ambient.ts, ARCHITECTURE §23): from the beginning of the first face to the end of the last, on
  * the frames that make the scene's ambient cube; its bit is set only then.
  */
-export const PASS_AMBIENT = 7;
-export const PASS_COUNT = 8;
+export const PASS_AMBIENT = PASS_TIMERS.indexOf('ambient');
+export const PASS_COUNT = PASS_TIMERS.length;
 
 export { MIN_FIXED_SCALE };
 
