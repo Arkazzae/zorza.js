@@ -82,6 +82,7 @@ function input(stage: Stage, shader: UsdPrim, name: string, depth = 0): Input {
     return {};
   }
   if (depth > 0) return {};
+  unread(stage, from.prim, TEXTURE_INPUTS);
   const file = input(stage, from.prim, 'file', depth + 1).value;
   if (!file || typeof file !== 'object' || !('asset' in file)) return {};
   return { texture: { shader: from.prim, channel: from.property.replace('outputs:', ''), file: file.asset } };
@@ -120,8 +121,12 @@ async function material(stage: Stage, path: string, doubleSided: boolean): Promi
     return null;
   }
   const shader = surface.prim;
+  unread(stage, shader, SURFACE_INPUTS);
   const scalar = (name: string, fallback: number): { factor: number; map?: Input['texture'] } => {
     const i = input(stage, shader, name);
+    if (i.texture && !['metallic', 'roughness', 'occlusion', 'opacity'].includes(name)) {
+      out.losses.add(`${shader.path}.inputs:${name}`, 'a texture in this input is not converted');
+    }
     if (!i.texture) return { factor: i.value === undefined ? fallback : numbers(`${shader.path}.${name}`, i.value)[0] };
     // The texture's scale of the channel that is read is glTF's factor.
     const scale = valueOf(i.texture.shader.attributes.get('inputs:scale'));
@@ -239,6 +244,20 @@ function perCorner(
   return out;
 }
 
+/** Lists the authored properties of a prim that the converter does not read. */
+function unread(stage: Stage, prim: UsdPrim, known: RegExp): void {
+  for (const [name, a] of prim.attributes) {
+    if ((a.value !== undefined || a.sample !== undefined || a.connect !== undefined) && !known.test(name)) {
+      stage.out.losses.add(`${prim.path}.${name}`, 'not converted');
+    }
+  }
+}
+
+const TRANSFORM = 'xformOp:.*|xformOpOrder|visibility|purpose|subsetFamily:.*';
+const NODE_PROPERTIES = new RegExp(`^(${TRANSFORM})$`);
+const SURFACE_INPUTS = /^(info:id|outputs:.*|inputs:(diffuseColor|emissiveColor|metallic|roughness|opacity|opacityThreshold|ior|clearcoat|clearcoatRoughness|normal|occlusion|useSpecularWorkflow))$/;
+const TEXTURE_INPUTS = /^(info:id|outputs:.*|inputs:(file|st|scale|bias|wrapS|wrapT|sourceColorSpace|fallback))$/;
+
 const binding = (prim: UsdPrim): string | undefined => prim.attributes.get('material:binding')?.connect;
 
 async function mesh(stage: Stage, prim: UsdPrim, inherited: string | undefined): Promise<number | null> {
@@ -311,6 +330,8 @@ async function mesh(stage: Stage, prim: UsdPrim, inherited: string | undefined):
       faceMaterials[f] = index;
     }
   }
+  unread(stage, prim, new RegExp(`^(${TRANSFORM}|points|faceVertexCounts|faceVertexIndices|normals|primvars:normals(:indices)?|`
+    + `${uvName}(:indices)?|primvars:displayColor(:indices)?|primvars:displayOpacity|subdivisionScheme|orientation|doubleSided|material:binding|extent)$`));
   const built = buildPolygons(FN, {
     name: prim.name, points, faceSizes, corners, faceMaterials,
     normals: normals ?? undefined, uvs: uvs ?? undefined, colors,
@@ -393,8 +414,10 @@ async function visit(stage: Stage, prim: UsdPrim, parent: number | null, inherit
   if (purpose === 'proxy' || purpose === 'guide') { out.losses.add(prim.path, `geometry of purpose '${purpose}' is skipped`); return; }
   const bound = binding(prim) ?? inherited;
   const built = prim.type === 'Mesh' ? await mesh(stage, prim, inherited) : null;
+  // A prim of an unsupported type is already named as a whole.
+  if (['', 'Xform', 'Scope', 'SkelRoot'].includes(prim.type)) unread(stage, prim, NODE_PROPERTIES);
   const id = transformNodes(stage, prim, parent, {
-    mesh: built ?? undefined, visible: valueOf(prim.attributes.get('visibility')) === 'invisible' ? false : undefined,
+    mesh: built ?? undefined, visible: read(stage, prim, 'visibility') === 'invisible' ? false : undefined,
   });
   for (const child of prim.children) await visit(stage, child, id, bound);
 }
@@ -415,7 +438,7 @@ export async function importUsd(bytes: Uint8Array, options: UsdOptions = {}): Pr
   if (String.fromCharCode(...layerBytes.subarray(0, 8)) === 'PXR-USDC') {
     fail(`${FN}: this layer is a usdc crate, the binary USD format, which is not read; export it as usda`);
   }
-  const layer = parseUsda(new TextDecoder().decode(layerBytes));
+  const layer = parseUsda(new TextDecoder().decode(layerBytes), Math.floor(limits.bytes / 8));
 
   const prims = new Map<string, UsdPrim>();
   const index = (prim: UsdPrim): void => { prims.set(prim.path, prim); prim.children.forEach(index); };

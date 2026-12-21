@@ -20,6 +20,13 @@ export interface FbxOptions {
 }
 
 const FN = 'importFbx';
+/** Object kinds that are converted, or reported by a line of their own. */
+const KNOWN_OBJECTS = new Set([
+  'Model', 'Geometry', 'Material', 'Texture', 'Video', 'Deformer', 'AnimationStack', 'AnimationLayer', 'AnimationCurveNode',
+  'AnimationCurve', 'Constraint', 'NodeAttribute', 'Pose',
+]);
+/** Geometry records that are read, or that hold nothing a picture needs: edges, binormals and the layer index. */
+const KNOWN_RECORDS = /^(Vertices|PolygonVertexIndex|Edges|GeometryVersion|Layer|Properties70|LayerElement(Normal|UV|Color|Material|Tangent|Binormal|Smoothing))$/;
 const ORDERS = ['XYZ', 'XZY', 'YZX', 'YXZ', 'ZXY', 'ZYX'];
 
 const child = (node: FbxNode | undefined, name: string): FbxNode | undefined => node?.children.find((c) => c.name === name);
@@ -118,6 +125,9 @@ function addMesh(out: SceneOut, geometry: Obj, materials: number[], g: Geometric
     if (all.length > 1) out.losses.add(`${where}.${name}`, 'only the first layer is converted', all.length - 1);
     return all[0];
   };
+  for (const c of node.children) {
+    if (!KNOWN_RECORDS.test(c.name)) out.losses.add(`${where}.${c.name}`, 'not converted');
+  }
   const normalLayer = elements('LayerElementNormal');
   const uvLayer = elements('LayerElementUV');
   const colorLayer = elements('LayerElementColor');
@@ -204,6 +214,10 @@ async function material(out: SceneOut, object: Obj, options: FbxOptions, texture
   if (shading !== 'lambert' && vector(p, 'SpecularColor', 0).some((v) => v > 0)) {
     out.losses.add(`${where}.SpecularColor`, 'not converted; shininess becomes roughness');
   }
+  if (vector(p, 'AmbientColor', 0).some((v) => v * number(p, 'AmbientFactor', 1) > 0)) {
+    out.losses.add(`${where}.AmbientColor`, 'ambient colour is not converted');
+  }
+  if (number(p, 'ReflectionFactor', 0) > 0) out.losses.add(`${where}.ReflectionFactor`, 'reflection is not converted');
   const alpha = Math.min(1, Math.max(0, number(p, 'Opacity', 1)));
   if (alpha === 1 && number(p, 'TransparencyFactor', 0) > 0 && vector(p, 'TransparentColor', 0).some((v) => v > 0)) {
     out.losses.add(`${where}.TransparencyFactor`, 'transparency without Opacity is not converted');
@@ -219,6 +233,10 @@ async function material(out: SceneOut, object: Obj, options: FbxOptions, texture
     const uv = vector(properties(from.node), 'Scaling', 1);
     if (uv[0] !== 1 || uv[1] !== 1 || vector(properties(from.node), 'Translation', 0).some((v) => v !== 0)) {
       out.losses.add(`texture '${from.name}'`, 'UV translation and scale are not converted');
+    }
+    const settings = properties(from.node);
+    if (number(settings, 'WrapModeU', 0) !== 0 || number(settings, 'WrapModeV', 0) !== 0) {
+      out.losses.add(`texture '${from.name}'.WrapMode`, 'clamping is not converted; the texture repeats');
     }
     if (property === 'DiffuseColor') {
       desc.colorTexture = await texture(out, from, 'color', options, textures);
@@ -294,6 +312,9 @@ export async function importFbx(input: Uint8Array, options: FbxOptions = {}): Pr
     const n = [...objects.values()].filter((o) => o.node.name === node).length;
     if (n > 0) out.losses.add(element, detail, n);
   };
+  for (const o of objects.values()) {
+    if (!KNOWN_OBJECTS.has(o.node.name)) out.losses.add(o.node.name, 'objects of this kind are not converted');
+  }
   count('Deformer', 'deformers', 'skins, clusters and blend shape channels are not converted');
   count('AnimationStack', 'animation', 'animation takes are not converted');
   count('Constraint', 'constraints', 'constraints are not converted');
@@ -306,7 +327,7 @@ export async function importFbx(input: Uint8Array, options: FbxOptions = {}): Pr
   const materialOf = new Map<Obj, number>();
   const meshOf = new Map<string, number | null>();
   const nodeOf = new Map<Obj, number>();
-  /** The model's local scale and whether any scale above or on it is uneven. */
+  /** The model's own `Lcl Scaling` and whether any scale above or on it is uneven. */
   const scaleOf = new Map<Obj, { local: Vec3; uneven: boolean }>();
   const models = [...objects.values()].filter((o) => o.node.name === 'Model');
 
@@ -329,7 +350,8 @@ export async function importFbx(input: Uint8Array, options: FbxOptions = {}): Pr
       quatMul(eulerQuat(vector(p, 'PreRotation', 0), 'XYZ'), eulerQuat(vector(p, 'Lcl Rotation', 0), ORDERS[order] ?? 'XYZ')),
       conjugate(eulerQuat(vector(p, 'PostRotation', 0), 'XYZ')),
     );
-    let s = vector(p, 'Lcl Scaling', 1);
+    const own = vector(p, 'Lcl Scaling', 1);
+    let s = own;
     const t = vector(p, 'Lcl Translation', 0), roff = vector(p, 'RotationOffset', 0), rp = vector(p, 'RotationPivot', 0);
     const soff = vector(p, 'ScalingOffset', 0), sp = vector(p, 'ScalingPivot', 0);
     const inner = rotate(q, [0, 1, 2].map((k) => soff[k] + sp[k] - rp[k] - s[k] * sp[k]) as Vec3);
@@ -340,11 +362,11 @@ export async function importFbx(input: Uint8Array, options: FbxOptions = {}): Pr
     if (inherit !== 1 && above.uneven) {
       out.losses.add(`model '${model.name}'.InheritType`, `type ${inherit} under a non-uniform scale is converted as RSrs`);
     } else if (inherit === 2 && parent) {
-      // Rrs: the parent's own scale does not reach the child's axes, but still moves it.
+      // Rrs: the parent's own `Lcl Scaling` does not reach the child's axes, but still moves it.
       s = s.map((v) => (above.local[0] === 0 ? v : v / above.local[0])) as Vec3;
     }
-    const uneven = above.uneven || Math.abs(s[0] - s[1]) > 1e-5 * Math.abs(s[0]) || Math.abs(s[0] - s[2]) > 1e-5 * Math.abs(s[0]);
-    scaleOf.set(model, { local: s, uneven });
+    const uneven = above.uneven || Math.abs(own[0] - own[1]) > 1e-5 * Math.abs(own[0]) || Math.abs(own[0] - own[2]) > 1e-5 * Math.abs(own[0]);
+    scaleOf.set(model, { local: own, uneven });
 
     let mesh: number | null = null;
     const geometry = model.inputs.find((i) => i.from.node.name === 'Geometry' && child(i.from.node, 'Vertices'))?.from;

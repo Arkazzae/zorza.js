@@ -181,7 +181,9 @@ function readAscii(text: string, limits: Limits): FbxFile {
       return;
     }
   };
-  let nodes = 0;
+  let nodes = 0, values = 0;
+  /** Parsed values take many times their text, so their number is capped too. */
+  const most = Math.floor(limits.bytes / 8);
   const scalar = (): FbxValue => {
     if (kind === 'string') return value.replace(/&(\w+);/g, (all, name: string) => ENTITIES[name] ?? all);
     const n = Number(value);
@@ -216,6 +218,7 @@ function readAscii(text: string, limits: Limits): FbxFile {
         else if (kind as string !== ',') {
           // A word followed by ':' is the next record's name, not a value of this one.
           if (kind as string === 'word' && text[TOKEN.lastIndex] === ':') break;
+          if (++values > most) bad(`more than ${most} values (limits.bytes / 8)`);
           props.push(scalar());
         }
         next();

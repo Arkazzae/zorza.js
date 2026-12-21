@@ -25,7 +25,7 @@ interface Node {
 }
 interface Gltf {
   scene?: number; scenes?: { nodes?: number[] }[]; nodes?: Node[]; meshes?: { name?: string; primitives: Primitive[] }[];
-  materials?: Material[]; animations?: unknown[];
+  materials?: Material[]; animations?: unknown[]; extensionsUsed?: string[]; extensionsRequired?: string[];
   textures?: { source?: number; sampler?: number }[]; samplers?: { wrapS?: number; wrapT?: number }[];
   images?: { bufferView?: number; mimeType?: string }[];
   accessors?: { bufferView?: number; byteOffset?: number; componentType: number; count: number; type: string; normalized?: boolean; sparse?: unknown }[];
@@ -84,6 +84,10 @@ function accessor(json: Gltf, bin: Uint8Array, index: number, width: number): nu
 /** Most vertices and indices written: nodes that share a mesh each get a copy of it. */
 const MAX_VERTICES = 6_000_000, MAX_INDICES = 6_000_000;
 
+/** Required extensions that leave the data readable here; what they add and this writer drops is reported. */
+const READABLE = /^(KHR_mesh_quantization|KHR_texture_transform|KHR_materials_\w+|KHR_lights_punctual|KHR_node_visibility|EXT_texture_webp|KHR_texture_basisu)$/;
+const HANDLED = /^(KHR_mesh_quantization|KHR_lights_punctual|KHR_node_visibility|KHR_texture_transform|KHR_materials_(unlit|emissive_strength|ior|clearcoat))$/;
+
 /** A USD identifier from a name, unique among those in `used`. */
 function identifier(name: string, used: Set<string>): string {
   let base = name.replace(/[^A-Za-z0-9_]/g, '_');
@@ -123,6 +127,9 @@ function convert(glb: Uint8Array): { usdz: Uint8Array; losses: ExchangeLoss[] } 
   const close = (): void => { indent = indent.slice(4); put('}'); };
   const files: ZipEntry[] = [];
   const imageNames = new Map<number, string | null>();
+  const needed = json.extensionsRequired?.find((e) => !READABLE.test(e));
+  if (needed !== undefined) fail(`${FN}: the file requires ${needed}, which is not read`);
+  for (const extension of json.extensionsUsed ?? []) if (!HANDLED.test(extension)) losses.add(extension, 'not applied');
   if (json.animations?.length) losses.add('animations', 'not written', json.animations.length);
 
   const image = (index: number): string | null => {
@@ -142,7 +149,7 @@ function convert(glb: Uint8Array): { usdz: Uint8Array; losses: ExchangeLoss[] } 
   const materials = (json.materials ?? []).map((m, i) => identifier(m.name ?? `material${i}`, materialNames));
 
   const writeMaterial = (m: Material, name: string): void => {
-    const path = `/Materials/${name}`;
+    const path = `/Root/Materials/${name}`;
     const pbr = m.pbrMetallicRoughness ?? {};
     const inputs: string[] = [];
     const shaders: (() => void)[] = [];
@@ -283,7 +290,7 @@ function convert(glb: Uint8Array): { usdz: Uint8Array; losses: ExchangeLoss[] } 
         primvar('color3f', 'primvars:displayColor', raw.filter((_, i) => i % n < 3), 3);
       }
     }
-    if (material) put(`rel material:binding = </Materials/${materials[p.material!]}>`);
+    if (material) put(`rel material:binding = </Root/Materials/${materials[p.material!]}>`);
     close();
   };
 
@@ -322,12 +329,13 @@ function convert(glb: Uint8Array): { usdz: Uint8Array; losses: ExchangeLoss[] } 
   open('def Xform "Root"');
   const used = new Set<string>(['Materials']);
   for (const root of json.scenes?.[json.scene ?? 0]?.nodes ?? []) writeNode(root, used, 0);
-  close();
+  // Inside the default prim, so that a file which references this one gets the materials with it.
   if (materials.length > 0) {
     open('def Scope "Materials"');
     (json.materials ?? []).forEach((m, i) => writeMaterial(m, materials[i]));
     close();
   }
+  close();
   files.unshift({ name: 'scene.usda', bytes: new TextEncoder().encode(`${lines.join('\n')}\n`) });
   return { usdz: writeZip(files), losses: losses.list() };
 }

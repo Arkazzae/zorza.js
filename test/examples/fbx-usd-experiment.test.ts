@@ -223,6 +223,9 @@ test('malformed FBX is refused with a message, without large allocations', async
   await refused(binaryFbx(7400, cycle), /parent cycle/);
   await refused(binaryFbx(7400, [rec('Objects')]), /no objects/);
   await assert.rejects(importFbx(good, { limits: { vertices: 2 } }), /limits\.vertices/);
+  // A text file may not hold more values than an eighth of the byte limit.
+  const dense = encode(`; FBX 7.4.0\na: ${'0,'.repeat(2000)}0\n`);
+  await assert.rejects(importFbx(dense, { limits: { bytes: dense.length } }), /more than \d+ values/);
 });
 
 // ---------------------------------------------------------------------------
@@ -317,6 +320,8 @@ def Xform "a" (
 test('malformed USD is refused with a message', async () => {
   const refused = (bytes: Uint8Array, message: RegExp) => assert.rejects(importUsd(bytes), message);
   await refused(encode('hello'), /not a usda file/);
+  const dense = encode(`#usda 1.0\ndef "a" { int[] x = [${'0,'.repeat(2000)}0] }`);
+  await assert.rejects(importUsd(dense, { limits: { bytes: dense.length } }), /more than \d+ values/);
   await refused(encode('PXR-USDC\0\0\0\0\0\0\0\0'), /usdc crate/);
   await refused(writeZip([{ name: 'a.usdc', bytes: encode('PXR-USDC\0\0\0\0') }]), /usdc crate/);
   await refused(encode(usda.slice(0, 400)), /truncated|unclosed/);
@@ -330,6 +335,33 @@ test('malformed USD is refused with a message', async () => {
     .replace('def Material "Paint"', `def Shader "T" { uniform token info:id = "UsdUVTexture"
         asset inputs:file.connect = </Top/T.outputs:rgb> }\n    def Material "Paint"`);
   await importUsd(encode(loop));
+});
+
+test('a property the converter does not read is named in the losses', async () => {
+  const layer = usda.replace('uniform token subdivisionScheme = "none"', `uniform token subdivisionScheme = "none"
+        float2[] primvars:extra = [(0, 0)]`).replace('float inputs:metallic = 0.25', `float inputs:metallic = 0.25
+            float inputs:displacement = 1`);
+  const elements = (await importUsd(encode(layer))).losses.map((l) => l.element);
+  assert.ok(elements.includes('/Top/Tri.primvars:extra'), elements.join());
+  assert.ok(elements.includes('/Top/Paint/S.inputs:displacement'), elements.join());
+  const records = scene();
+  records[1].children[0].children.push(rec('LayerElementHole', [I(0)]));
+  records[1].children.push(rec('SelectionNode', [L(9), S('x\0\x01SelectionNode'), S('')]));
+  const fbx = (await importFbx(binaryFbx(7400, records))).losses.map((l) => l.element);
+  assert.ok(fbx.includes("geometry 'tri'.LayerElementHole") && fbx.includes('SelectionNode'), fbx.join());
+});
+
+test('two Rrs models in a row take each parent\'s own scaling out, not its adjusted one', async () => {
+  const model = (id: number, scale: number, inherit: number): Rec => rec('Model', [L(id), S(`m${id}\0\x01Model`), S('Null')], [
+    rec('Properties70', [], [P('Lcl Translation', 5, 0, 0), P('Lcl Scaling', scale, scale, scale), P('InheritType', inherit)]),
+  ]);
+  const { input } = await importFbx(binaryFbx(7400, [
+    rec('Objects', [], [model(1, 2, 1), model(2, 3, 2), model(3, 1, 2), model(4, 1, 2)]),
+    rec('Connections', [], [[2, 1], [3, 2], [4, 3]].map(([a, b]) => rec('C', [S('OO'), L(a), L(b)]))),
+  ]));
+  // World scales 2, 3, 1, 1: each child leaves out its parent's `Lcl Scaling`. The file is in centimetres.
+  const local = input.nodes.filter((n) => n.name?.startsWith('m')).map((n) => (n.scale as number[])[0]);
+  near(local, [2, 3 / 2, 1 / 3, 1], 1e-9);
 });
 
 // ---------------------------------------------------------------------------
