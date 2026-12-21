@@ -15,10 +15,12 @@ import {
 } from '../../src/render/materials.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
 import {
-  FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, FRAGMENT_SAMPLERS, UNIT_OPAQUE_COLOR, UNIT_THICKNESS, UNIT_TRANSMISSION,
+  FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, FRAGMENT_SAMPLERS, UNIT_OPAQUE_COLOR, UNIT_THICKNESS, UNIT_TRANSMISSION, loadForwardText,
 } from '../../shaders/gl/forward.glsl.ts';
 import { createFakeGl, FakeCanvas, type Call, type FakeGl } from '../gpu/fake-gl.ts';
 import { preprocess, samplersOf } from './glsl-text.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 
 
 test('webgl2 glass programs: keys, the specular text, and at most FRAGMENT_SAMPLERS samplers in the fullest fragment stage', () => {

@@ -16,9 +16,11 @@ import { directionalAlbedo, evalFit, fitX, ggx, referenceGrid, singleScatterLoss
 import pbrWgsl, { PBR_SPECULAR_WGSL } from '../../shaders/pbr.wgsl.ts';
 import forwardWgsl, { loadCoatText, MODULE_CLEARCOAT, forwardModuleWgsl, forwardSpecularWgsl } from '../../shaders/forward.wgsl.ts';
 import { PBR_GLSL, PBR_SPECULAR_GLSL } from '../../shaders/gl/pbr.glsl.ts';
-import { forwardFragmentGlsl } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText } from '../../shaders/gl/forward.glsl.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
 import { FEATURE_CLEARCOAT } from '../../src/render/materials.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 // The coat text loads as a scene with a coated material loads it (renderer.ts).
 await loadCoatText();
 

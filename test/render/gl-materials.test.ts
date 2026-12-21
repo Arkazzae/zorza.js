@@ -12,8 +12,10 @@ import {
 } from '../../src/render/materials.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
 import { REGION_BASE_PLACEMENT, REGION_SECONDARY_UV } from '../../src/render/material-layout.ts';
-import { forwardFragmentGlsl, SECONDARY_UV_LOCATION, UNIT_SPECULAR, UNIT_SPECULAR_COLOR } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText, SECONDARY_UV_LOCATION, UNIT_SPECULAR, UNIT_SPECULAR_COLOR } from '../../shaders/gl/forward.glsl.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 
 const BLEND = 2;
 const spec = (state: number) => state << FEATURE_SPECULAR_SHIFT;

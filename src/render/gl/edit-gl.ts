@@ -47,7 +47,7 @@ import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../me
 import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from '../sort.ts';
 import { staticAxes } from '../static-merge.ts';
 import { strideOf } from '../vertex-layout.ts';
-import { dropVariants, ensureVariant, finishVariants, startVariants, unsupportedFeatures } from './programs.ts';
+import { dropVariants, ensureVariant, finishVariants, loadVariantText, startVariants, unsupportedFeatures } from './programs.ts';
 import { uploadGlTextureList } from './texture-upload.ts';
 import { glGroupKeys, makeGlMaterialGroup, type GlMaterialGroup, type GlRenderScene, type GlSceneHost } from './scene.ts';
 import { growGlTable, type GlTable } from './tables.ts';
@@ -441,6 +441,8 @@ async function compileVariants(scene: GlRenderScene, host: GlSceneHost, signal: 
     host.programs.impostorText ??= (await import('../../../shaders/gl/impostor-draw.glsl.ts')).impostorForwardGlsl;
     signal.throwIfAborted();
   }
+  await loadVariantText(host.features, missing, ggx);
+  signal.throwIfAborted();
   const batch = startVariants(host.programs, host.features, missing, where, ggx, scene.roughGlass !== null, scene.forwardMode);
   try {
     await finishVariants(host.programs, batch, host.mem, signal);

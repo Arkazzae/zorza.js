@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
-import { forwardFragmentGlsl, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type MaterialDesc, type SceneContent } from '../../src/engine.ts';
 import { resolveMaterial } from '../../src/render/content-defaults.ts';
@@ -20,6 +20,8 @@ import { f32Index } from '../../src/render/struct-layout.ts';
 import { baseTextureOf, unjitterHook, unjitterIndex } from '../../src/render/view-unjitter.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 
 test('the frame block holds the jitter where both resolves write it, in the slot the reserved probe grid had', () => {
   assert.equal(F_JITTER, f32Index(FrameStruct, 'jitter'));

@@ -14,9 +14,11 @@ import { FLAG_BLOOM, FLAG_DISPLAY_COLOR, POST_FLOATS, PostStruct, toneMapperId }
 import { sceneToDisplay } from '../../src/render/post-tonemap.ts';
 import { f32Index } from '../../src/render/struct-layout.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
-import { forwardFragmentGlsl, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
 import { linesGlsl } from '../../shaders/gl/lines.glsl.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 
 test('webgl2 fog text: both stages declare the fog block; the colour is mixed before the 8-bit range, additive light fades', () => {
   const fogged = optionsOf(FEATURE_FOG, 0, 0), plain = optionsOf(0, 0, 0);

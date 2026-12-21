@@ -5,13 +5,15 @@
 // GPU by examples/impostor-draw-check with backend=webgl2.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { forwardFragmentGlsl, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
 import { impostorForwardGlsl } from '../../shaders/gl/impostor-draw.glsl.ts';
 import { optionsOf, programKey, unsupportedFeatures } from '../../src/render/gl/programs.ts';
 import { MAX_HOOKS } from '../../src/render/hook-core.ts';
 import type { HookDef } from '../../src/render/hooks.ts';
 import { glVertexLayout } from '../../src/render/gl/vertex.ts';
 import { ALPHA_MASK, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_IMPOSTOR, TEX_BASE, TEX_ORM, UNLIT } from '../../src/render/materials.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 
 const IMPOSTOR = FEATURE_IMPOSTOR | TEX_BASE | TEX_ORM;
 

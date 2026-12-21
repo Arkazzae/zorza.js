@@ -12,12 +12,14 @@ import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
 import { forwardModuleWgsl, MODULE_EXTENDED } from '../../shaders/forward.wgsl.ts';
-import { forwardFragmentGlsl, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
 import { TEX_BASE, UNLIT } from '../../src/render/materials.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 
 const names = new Set(HOOK_ENGINE_NAMES);
 

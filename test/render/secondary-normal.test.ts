@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { forwardModuleWgsl, MODULE_PLACED, MODULE_SECONDARY_UV } from '../../shaders/forward.wgsl.ts';
-import { forwardFragmentGlsl } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText } from '../../shaders/gl/forward.glsl.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
 import { FEATURE_SECONDARY_UV, TEX_NORMAL, UVX_NORMAL } from '../../src/render/materials.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 
 test('double-sided normal maps turn the complete frame after secondary UV reconstruction', () => {
   // If UV1 duplicates UV0, a tangent-space tilt towards +U must point towards -T on either back face.

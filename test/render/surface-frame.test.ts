@@ -8,7 +8,9 @@ import { materialHookIds } from '../../src/render/materials.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
-import { forwardVertexGlsl, forwardFragmentGlsl } from '../../shaders/gl/forward.glsl.ts';
+import { forwardVertexGlsl, forwardFragmentGlsl, loadForwardText } from '../../shaders/gl/forward.glsl.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 
 const names = new Set(HOOK_ENGINE_NAMES);
 const desc = {

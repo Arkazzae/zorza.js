@@ -55,7 +55,7 @@ import { planStretch } from '../stretch.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import {
-  dropVariants, ensureVariant, finishVariants, GL_CASTERS, glVariantTable, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
+  dropVariants, ensureVariant, finishVariants, GL_CASTERS, glVariantTable, loadVariantText, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
 import type { GlVolumes } from './volume-pass.ts';
@@ -405,12 +405,15 @@ export async function buildGlScene(
   const casts = host.programs.shadows && content.lights.some(l => l.castShadows);
   const texturesNeeded = content.textures.length || content.lightmaps;
   const needsMip = roughGlass !== null && host.programs.glassMipText === undefined;
-  const [upload, shadowFrame, mip] = texturesNeeded || casts || needsMip ? await Promise.all([
+  // The glass, coat and custom environment text of the forward programs, beside the other code the scene waits for.
+  const text = loadVariantText(host.features, variants, environment.ggx);
+  const [upload, shadowFrame, mip] = await Promise.all([
     texturesNeeded ? import('./texture-upload.ts') : null,
     casts ? import('./shadow-pass.ts') : null,
     needsMip ? import('../../../shaders/gl/down13.glsl.ts') : null,
     blocks,
-  ]) : [null, null, null];
+    text,
+  ]);
   checkSceneOpen(mem, 'createScene');
   if (shadowFrame) host.programs.shadowCode = shadowFrame;
   if (mip) host.programs.glassMipText = mip.GLASS_MIP_FRAGMENT_GLSL;

@@ -1,13 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { forwardModuleWgsl, MODULE_DISPERSION, MODULE_GLASS, MODULE_GLASS_FALLBACK } from '../../shaders/forward.wgsl.ts';
-import { forwardFragmentGlsl } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText } from '../../shaders/gl/forward.glsl.ts';
 import { volumeForwardGlsl } from '../../shaders/gl/volume-glass.glsl.ts';
 import { volumeGlassWgsl } from '../../shaders/volume-glass.wgsl.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
 import { MATERIAL_FLOATS, MG_ATTENUATION, REGION_GLASS } from '../../src/render/material-layout.ts';
 import { buildMaterialTables, FEATURE_DISPERSION, FEATURE_GLASS, FEATURE_GLASS_FALLBACK } from '../../src/render/materials.ts';
 import { preprocess } from './glsl-text.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 
 const glass = { transmission: 0.9, thickness: 1.5, dispersion: 1, attenuationDistance: 3, attenuationColor: [0.2, 0.5, 1] };
 const words = (refractionEdgeFade?: number) => buildMaterialTables([{ name: 'pool', glass: { ...glass, refractionEdgeFade } }], 0);

@@ -20,9 +20,11 @@ import { shadowDepthFragmentGlsl, shadowDepthVertexGlsl } from '../../shaders/gl
 import { TAA_MOVERS_HOOK_ANCHOR, TAA_MOVERS_MAIN_ANCHOR, taaMoversVertexGlsl } from '../../shaders/gl/taa-movers.glsl.ts';
 import { hookDepthGlsl, hookForwardGlsl, hookMoversGlsl } from '../../src/render/gl/hooks.ts';
 import { F_SHADOW_ATLAS } from '../../src/render/frame-uniforms.ts';
-import { forwardFragmentGlsl, forwardFragmentSamplers, forwardVertexGlsl, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText, forwardFragmentSamplers, forwardVertexGlsl, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
 import { FEATURE_FOG, FEATURE_GLASS, FEATURE_SPECULAR_SHIFT, SPECULAR_BOTH_MAPS, TEX_ALL, TEX_BASE, UNLIT } from '../../src/render/materials.ts';
 import { preprocess, samplersOf } from './glsl-text.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 
 test('the engine names a hook may not take are written out as the WGSL declares them', () => {
   // On a mismatch, write [...engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl)].sort() into hook-engine-names.ts.

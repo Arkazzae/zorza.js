@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type MaterialDesc, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
-import { forwardFragmentGlsl, forwardFragmentSamplers, forwardVertexGlsl, UNIT_CLEARCOAT, UNIT_CLEARCOAT_NORMAL, UNIT_CLEARCOAT_ROUGHNESS, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText, forwardFragmentSamplers, forwardVertexGlsl, UNIT_CLEARCOAT, UNIT_CLEARCOAT_NORMAL, UNIT_CLEARCOAT_ROUGHNESS, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
 import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
 import { forwardKey, optionsOf, unsupportedFeatures } from '../../src/render/gl/programs.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
@@ -20,6 +20,8 @@ import {
 } from '../../src/render/materials.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { preprocess, samplersOf } from './glsl-text.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 
 const COAT_WORDS = [
   FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, TEX_ALL | FEATURE_CLEARCOAT_ALL, TEX_ALL | FEATURE_CLEARCOAT_ALL | (SPECULAR_BOTH_MAPS << FEATURE_SPECULAR_SHIFT),

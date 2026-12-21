@@ -17,7 +17,7 @@ import { type GpuMemory } from '../../gpu/resources.ts';
 import { fail } from '../../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
 import {
-  FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, type ForwardGlslOptions,
+  FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, loadForwardText, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, type ForwardGlslOptions,
 } from '../../../shaders/gl/forward.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { PostStruct } from '../post-settings.ts';
@@ -379,6 +379,11 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
   };
   table[variant] = v;
   return v;
+}
+
+/** Loads the forward text `variants` need beyond the start's (forward.glsl.ts loadForwardText), before startVariants. */
+export function loadVariantText(features: FeatureTable, variants: readonly number[], custom: boolean): Promise<unknown> {
+  return Promise.all(variants.map((v) => loadForwardText(optionsOf(variantWord(features, v), 0, 0, custom))));
 }
 
 /** The programs a load handed to the driver (startVariants) and has not finished: forward and depth ones by key. */

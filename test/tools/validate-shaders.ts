@@ -16,7 +16,7 @@ import velocityDrawWgsl from '../../shaders/taa-velocity-draw.wgsl.ts';
 import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
 import { volumeMarchWgsl, volumeCompositeWgsl } from '../../shaders/volume.wgsl.ts';
 import { volumeGlassWgsl } from '../../shaders/volume-glass.wgsl.ts';
-import { forwardFragmentGlsl, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
 import { irradianceGridGlsl } from '../../shaders/gl/irradiance-grid.glsl.ts';
 import { outputFragmentGlsl, OUTPUT_VERTEX_GLSL } from '../../shaders/gl/output.glsl.ts';
 import { TAA_FRAGMENT_GLSL } from '../../shaders/gl/taa.glsl.ts';
@@ -38,6 +38,8 @@ import { checkHookDesc, hookForwardWgsl } from '../../src/render/hooks.ts';
 import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { TEX_BASE, UNLIT } from '../../src/render/materials.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 
 export interface ShaderModule { id: string; wgsl: string }
 export interface ShaderProgram { id: string; vertex: string; fragment: string }

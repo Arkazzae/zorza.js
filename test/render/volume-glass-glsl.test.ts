@@ -4,11 +4,13 @@
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { forwardFragmentGlsl, type ForwardGlslOptions } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText, type ForwardGlslOptions } from '../../shaders/gl/forward.glsl.ts';
 import { particleFragmentGlsl, type ParticleGlslOptions } from '../../shaders/gl/particles.glsl.ts';
 import { volumeForwardGlsl, volumeParticleGlsl } from '../../shaders/gl/volume-glass.glsl.ts';
 
 import { volumeCompositeGlsl, volumeMarchGlsl } from '../../shaders/gl/volume.glsl.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 
 const BLENDED = {
   skinned: false, stretch: false, alpha: 2, unlit: false, mapBase: false, mapNormal: false, mapOrm: false, mapEmissive: false,

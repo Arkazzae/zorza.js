@@ -13,17 +13,16 @@
 // the draw order to the record and its transform slot. One program per key (forwardKey): a WGSL pipeline's
 // overridable constants are #defines here.
 
-import { ENVIRONMENT_BRDF_SIZE, MIN_ROUGHNESS } from '../../src/render/brdf.ts';
+import { EngineError } from '../../src/core/assert.ts';
 import { INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, InstanceStruct } from '../../src/render/instance-layout.ts';
 import { LightStruct } from '../../src/render/lights.ts';
 import {
   MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
-  MB_NORMAL_HANDED, MG_DISPERSION, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET, M_SECONDARY_SLOTS, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, MS_FACTOR, MS_UV_LINEAR,
-  MS_UV_OFFSET, MaterialStruct, materialFloatsWgsl, REGION_BASE_PLACEMENT, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_SECONDARY_UV,
+  MB_NORMAL_HANDED, M_SECONDARY_SLOTS, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, MS_FACTOR, MS_UV_LINEAR,
+  MS_UV_OFFSET, MaterialStruct, materialFloatsWgsl, REGION_BASE_PLACEMENT, REGION_SECONDARY_UV,
   REGION_SPECULAR, UV1_EMISSIVE, UV1_NORMAL,
-  UV1_ORM, UV1_SPECULAR, UV1_SPECULAR_COLOR, UV1_THICKNESS, UV1_TRANSMISSION,
+  UV1_ORM, UV1_SPECULAR, UV1_SPECULAR_COLOR, 
 } from '../../src/render/material-layout.ts';
-import { MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT } from '../../src/render/material-layout.ts';
 import { glslStruct, glslTableReader } from '../../src/render/gl/struct-glsl.ts';
 import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL, VIEW_GLSL } from './common.glsl.ts';
 import { PBR_GLSL, PBR_SPECULAR_GLSL } from './pbr.glsl.ts';
@@ -350,12 +349,22 @@ void main() {
 }
 
 const m = (v: string, at: number, count: 1 | 2 | 4): string => materialFloatsWgsl(v, at, count);
-const f = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
-// Each glass map selects its own stream before applying the two rows of its placement.
-function glassUv(secondary: boolean, bit: number): string {
-  const coord = secondary ? `(uvSlots & ${bit}u) != 0u ? v_secondaryUv : uv` : 'uv';
-  return `vec2(dot(l.xy, ${coord}), dot(l.zw, ${coord}))`;
+// The text that only some content needs, once loaded (loadForwardText).
+let glass: typeof import('./forward-glass.glsl.ts') | undefined;
+let coat: typeof import('./forward-coat.glsl.ts') | undefined;
+let custom: typeof import('./forward-environment.glsl.ts') | undefined;
+
+/**
+ * Loads the parts of the forward text that options like these need: glass, a clear coat, a custom environment. A scene
+ * build awaits it before it makes such a program; forwardFragmentGlsl throws for one that did not. Idempotent.
+ */
+export async function loadForwardText(options: Pick<ForwardGlslOptions, 'glass' | 'clearcoat' | 'customEnvironment'>): Promise<void> {
+  await Promise.all([
+    options.glass && import('./forward-glass.glsl.ts').then((m) => { glass = m; }),
+    options.clearcoat && import('./forward-coat.glsl.ts').then((m) => { coat = m; }),
+    options.customEnvironment && import('./forward-environment.glsl.ts').then((m) => { custom = m; }),
+  ]);
 }
 
 /**
@@ -364,6 +373,9 @@ function glassUv(secondary: boolean, bit: number): string {
  * or fs_blend.
  */
 export function forwardFragmentGlsl(o: ForwardGlslOptions, rangeCompressed = false): string {
+  if ((o.glass && glass === undefined) || (o.clearcoat && coat === undefined) || (o.customEnvironment && custom === undefined)) {
+    throw new EngineError('forward.glsl.ts: the text of these options is not loaded (await loadForwardText first)');
+  }
   return `${GLSL_HEADER}${defines(o)}${rangeCompressed ? '\n#define RANGE_COMPRESSED' : ''}
 ${o.fog ? FRAME_FOG_GLSL : FRAME_GLSL}
 ${glslStruct(MaterialStruct)}
@@ -589,42 +601,7 @@ Surface sampleSurface(bool front) {
   s.metallic = clamp(mp.pbr.y * orm.b, 0.0, 1.0);
   s.occlusion = 1.0 + mp.pbr.w * (orm.r - 1.0);
   s.emissive = mp.emissive.rgb * emissiveTexel;
-#ifdef CLEARCOAT
-  {
-    // forward.wgsl.ts COAT_SAMPLE: the factors and the coat textures' one placement are the material's coat block,
-    // region ${REGION_CLEARCOAT}: ${REGION_CLEARCOAT}·N + slot.
-    MaterialParams cc = readMaterial(${REGION_CLEARCOAT}u * blocks + v_ids.x);
-    vec4 coatLinear = ${m('cc', MC_UV_LINEAR, 4)};
-    vec2 coatUv = vec2(dot(coatLinear.xy, uv), dot(coatLinear.zw, uv)) + ${m('cc', MC_UV_OFFSET, 2)};
-    float coatStrength = ${m('cc', MC_FACTORS, 1)};
-    float coatRoughness = ${m('cc', MC_FACTORS + 1, 1)};
-#ifdef MAP_CLEARCOAT
-    coatStrength *= texture(clearcoatTex, coatUv).r;
-#endif
-#ifdef MAP_CLEARCOAT_ROUGHNESS
-    coatRoughness *= texture(clearcoatRoughnessTex, coatUv).g;
-#endif
-    s.coat = vec2(clamp(coatStrength, 0.0, 1.0), clamp(coatRoughness, ${f(MIN_ROUGHNESS)}, 1.0));
-    // Without a normal map of its own the coat follows the geometry, not the material's normal map (the extension's rule).
-    s.coatN = s.ng;
-#ifdef MAP_CLEARCOAT_NORMAL
-    {
-      vec2 coatTexel = texture(clearcoatNormalTex, coatUv).xy;
-      // The frame the material's normal map takes (the vertex tangents), turned with the face as it is.
-      float side = front ? 1.0 : -1.0;
-      vec3 n0 = s.ng * side;
-      vec3 t0 = normalize(v_tangent.xyz - n0 * dot(n0, v_tangent.xyz));
-      vec3 ct = t0 * side;
-      vec3 cb = v_tangent.w * cross(n0, t0) * side;
-      vec2 cn = coatTexel * 2.0 - 1.0;
-      float cz = sqrt(clamp(1.0 - dot(cn, cn), 0.0, 1.0));
-      cn *= ${m('cc', MC_FACTORS + 2, 1)};
-      s.coatN = normalize(ct * cn.x + cb * cn.y + s.ng * cz);
-    }
-#endif
-  }
-#endif
-#ifdef SPECULAR
+${coat?.sample() ?? ''}#ifdef SPECULAR
   {
     // forward.wgsl.ts SPECULAR_SAMPLE: the factors and the textures' placement are the material's specular block,
     // region ${REGION_SPECULAR}: ${REGION_SPECULAR}·N + slot; the clamp is the extension's, before the weight.
@@ -654,237 +631,11 @@ Surface sampleSurface(bool front) {
     s.specular = vec4(min(factor.rgb * specularColor, vec3(1.0)) * specularWeight, specularWeight);
   }
 #endif
-#ifdef GLASS
-  {
-    // forward.wgsl.ts GLASS_SAMPLE: the material's glass block, region ${REGION_GLASS}·N + slot, and its maps' placements,
-    // region ${REGION_GLASS_PLACEMENT}·N + slot, sampled before the mask test.
-    MaterialParams g = readMaterial(${REGION_GLASS}u * blocks + v_ids.x);
-    s.glass = g.baseColor;
-    s.transmissionRoughness = clamp(mp.pbr.x * orm.g, 0.0, 1.0);
-    s.attenuation = g.emissive.rgb;
-    s.thicknessScale = g.pbr.xyz;
-#ifdef GLASS_EXACT
-    s.refractionEdgeFade = g.emissive.w;
-#endif
-#ifdef DISPERSION
-    s.dispersion = ${m('g', MG_DISPERSION, 1)};
-#endif
-#if defined(MAP_TRANSMISSION) || defined(MAP_THICKNESS)
-    MaterialParams gp = readMaterial(${REGION_GLASS_PLACEMENT}u * blocks + v_ids.x);
-#endif
-#ifdef MAP_TRANSMISSION
-    {
-      vec4 l = ${m('gp', MG_TRANSMISSION_LINEAR, 4)};
-      s.glass.x *= texture(transmissionTex, ${glassUv(o.secondaryUv && o.mapTransmission, UV1_TRANSMISSION)} + ${m('gp', MG_TRANSMISSION_OFFSET, 2)}).r;
-    }
-#endif
-#ifdef MAP_THICKNESS
-    {
-      vec4 l = ${m('gp', MG_THICKNESS_LINEAR, 4)};
-      s.glass.y *= texture(thicknessTex, ${glassUv(o.secondaryUv && o.mapThickness, UV1_THICKNESS)} + ${m('gp', MG_THICKNESS_OFFSET, 2)}).g;
-    }
-#endif
-#ifdef GLASS_FALLBACK
-    // A blended surface whose alpha is what it does not let through, from the alpha its own mode gives (the glass
-    // block's w: materials.ts writes the material's alpha class there under the fallback).
-    if (g.emissive.w == 0.0) { s.alpha = 1.0; }
-    if (g.emissive.w == 1.0) { s.alpha = s.alpha >= mp.emissive.w ? 1.0 : 0.0; }
-    float through = s.glass.x * (1.0 - s.metallic) * (1.0 - s.specular.r);
-    s.alpha *= 1.0 - through * max(s.attenuation.r, max(s.attenuation.g, s.attenuation.b));
-#endif
-  }
-#endif
-  return s;
+${glass?.sample(o) ?? ''}  return s;
 }
 
 #ifndef UNLIT
-#ifdef CUSTOM_ENV
-// forward.wgsl.ts environmentScatter and customEnvironment (frame.post.w 1: a custom environment, RFC 23): the
-// energy-compensated split sum (Fdez-Agüera 2019), the table giving E and the grazing Fresnel share B.
-struct EnvironmentScatter {
-  vec3 single;
-  vec3 multiple;
-};
-
-EnvironmentScatter environmentScatter(vec3 f0, float f90, float e, float b) {
-  vec3 single = f0 * (e - b) + f90 * b;
-  vec3 fAvg = f0 + (vec3(f90) - f0) * (1.0 / 21.0);
-  vec3 bounce = (1.0 - e) * fAvg;
-  return EnvironmentScatter(single, single * bounce / max(vec3(1.0) - bounce, vec3(1e-4)));
-}
-
-vec3 customEnvironment(Surface s, vec3 N, vec3 V, float NoV, float alpha, float maxMip, vec3 indirectDiffuse, vec3 d0, float d90) {
-  vec2 coords = vec2(sqrt(NoV), (s.roughness - ${f(MIN_ROUGHNESS)}) / (1.0 - ${f(MIN_ROUGHNESS)}));
-  vec2 tuv = (coords * ${f(ENVIRONMENT_BRDF_SIZE - 1)} + vec2(0.5)) / ${f(ENVIRONMENT_BRDF_SIZE)};
-  vec2 dfg = textureLod(envBrdf, tuv, 0.0).rg;
-  float e = clamp(dfg.x, 0.0, 1.0);
-  float b = clamp(dfg.y, 0.0, e);
-  EnvironmentScatter dielectric = environmentScatter(d0, d90, e, b);
-  vec3 reflected = dielectric.single + dielectric.multiple;
-  float diffuseWeight = max(0.0, 1.0 - max(reflected.x, max(reflected.y, reflected.z)));
-  vec3 indirect = s.base * (1.0 - s.metallic) * diffuseWeight * indirectDiffuse;
-  if (frame.exposure.y > 0.0) {
-    EnvironmentScatter metal = environmentScatter(clamp(s.base, vec3(0.0), vec3(1.0)), 1.0, e, b);
-    float roughness = footprintRoughness(alpha, s.footprint);
-    float lod = max(0.0, maxMip + log2(roughness));
-    // At high roughness the visible reflection lobe leans towards the normal.
-    vec3 reflection = mix(reflect(-V, N), N, alpha * alpha);
-    vec3 direction = normalize(dot(reflection, reflection) > 1e-8 ? reflection : N);
-    vec3 sharp = textureLod(envCube, direction, lod).rgb;
-    // At roughness 1 the GGX prefilter is the environment's cosine-weighted irradiance / π.
-    vec3 broad = textureLod(envCube, N, maxMip).rgb;
-    vec3 single = sharp * mix(dielectric.single, metal.single, s.metallic);
-    vec3 multiple = broad * mix(dielectric.multiple, metal.multiple, s.metallic);
-    indirect += (single + multiple) * frame.exposure.y;
-  }
-  return indirect;
-}
-#endif
-
-#ifdef GLASS_EXACT
-uniform sampler2D opaqueColor;
-
-#ifdef DISPLAY_COLOR
-// forward.wgsl.ts linearizeGlassColor: opaqueColor holds display RGB under display-space fog.
-vec3 linearizeGlassColor(vec3 srgb) {
-  vec3 c = max(srgb, vec3(0.0));
-  return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, lessThanEqual(c, vec3(0.04045)));
-}
-#endif
-
-vec3 glassBackground(vec2 pixel, float lod);
-
-// forward.wgsl.ts glassRay and GLASS_ATTENUATION: refract at the front interface with ior, travel the declared
-// thickness to the far side and read opaqueColor where that point lands, attenuated over the distance. GL's window
-// rows count up from the bottom, as do opaqueColor's (a blit of the scene target) and gl_FragCoord's, so the exit
-// pixel is NDC · ½ + ½ without WebGPU's turned-over y.
-vec3 transmissionTap(Surface s, vec3 V, float ior) {
-  vec3 direction = refract(-V, s.n, 1.0 / ior);
-  vec3 ray = direction * (s.glass.y * v_modelScale * s.thicknessScale);
-  vec4 exitClip = frame.viewProj * vec4(v_world + ray, 1.0);
-  vec2 pixel = gl_FragCoord.xy;
-  float weightExit = 1.0;
-  if (s.glass.y > 0.0 && exitClip.w > 0.0) {
-    pixel = (exitClip.xy / exitClip.w * 0.5 + 0.5) * frame.viewport.xy;
-    if (s.refractionEdgeFade > 0.0) {
-      vec2 margin = min(pixel, frame.viewport.xy - pixel);
-      float edge = min(margin.x, margin.y) - 0.5;
-      float width = s.refractionEdgeFade * min(frame.viewport.x, frame.viewport.y);
-      if (edge <= 0.0) { pixel = gl_FragCoord.xy; }
-      else if (edge < width) { weightExit = smoothstep(0.0, width, edge); }
-    }
-  }
-  float lod = log2(float(textureSize(opaqueColor, 0).x)) * s.transmissionRoughness * clamp(2.0 * ior - 2.0, 0.0, 1.0);
-  vec3 background = glassBackground(pixel, lod);
-  if (weightExit < 1.0) {
-    background = mix(glassBackground(gl_FragCoord.xy, lod), background, weightExit);
-  }
-  vec3 attenuation = vec3(1.0);
-  float distance = length(ray);
-  if (distance > 0.0 && s.glass.z > 0.0) {
-    attenuation = pow(s.attenuation, vec3(min(distance * s.glass.z, 1e20)));
-  }
-  return background * attenuation;
-}
-
-// Both taps include the same optional transport (volume-glass.glsl.ts).
-vec3 glassBackground(vec2 pixel, float lod) {
-  vec2 p = clamp(pixel, vec2(0.5), frame.viewport.xy - 0.5);
-  vec2 size = vec2(textureSize(opaqueColor, 0));
-  vec3 background;
-  if (lod >= 1.0 || all(equal(size, frame.viewport.xy))) {
-    background = textureLod(opaqueColor, p / frame.viewport.xy, lod).rgb;
-  } else {
-    background = textureLod(opaqueColor, p / size, 0.0).rgb;
-    if (lod > 0.0) background = mix(background, textureLod(opaqueColor, p / frame.viewport.xy, 1.0).rgb, lod);
-  }
-#ifdef DISPLAY_COLOR
-  background = linearizeGlassColor(background);
-#endif
-  return background;
-}
-
-#ifdef DISPERSION
-// forward.wgsl.ts dispersedTransmission: red, green and blue each through its own ior.
-vec3 dispersedTransmission(Surface s, vec3 V) {
-  float ior = s.glass.w;
-  // A thickness map can reduce an otherwise dispersive material to a thin surface.
-  if (s.glass.y <= 0.0 || s.dispersion <= 0.0 || ior <= 1.0) { return transmissionTap(s, V, ior); }
-  float spread = s.dispersion * 0.025;
-  // Red clamps at one. Use the spread relative to (IOR - 1) to avoid subtracting two overflowing IORs.
-  float redIor = spread < 1.0 ? 1.0 + (ior - 1.0) * (1.0 - spread) : 1.0;
-  float red = transmissionTap(s, V, redIor).r;
-  float green = transmissionTap(s, V, ior).g;
-  float blue = transmissionTap(s, V, ior + (ior - 1.0) * spread).b;
-  return vec3(red, green, blue);
-}
-#endif
-
-// forward.wgsl.ts glassRefraction refractedColor: the light the glass lets through.
-vec3 refractedColor(Surface s, vec3 V, float NoV) {
-  float weight = s.glass.x * (1.0 - s.metallic);
-  if (weight <= 0.0 || s.glass.w == 0.0) { return vec3(0.0); }
-#ifdef DISPERSION
-  vec3 transmitted = dispersedTransmission(s, V);
-#else
-  vec3 transmitted = transmissionTap(s, V, s.glass.w);
-#endif
-  // The integrated Fresnel share reflected by the dielectric is unavailable for transmission.
-  vec3 reflection = clamp(envBRDFApproxSpecular(s.specular.rgb, s.specular.a, s.roughness, NoV), vec3(0.0), vec3(1.0));
-  return transmitted * s.base * (vec3(1.0) - reflection) * weight;
-}
-
-#ifdef DISPLAY_COLOR
-// forward.wgsl.ts composeDisplayGlass: the transmitted light is added to the display colour in linear light.
-vec3 composeDisplayGlass(Surface s, vec3 surface) {
-  vec3 V = viewDirection(v_world);
-  vec3 transmitted = refractedColor(s, V, max(dot(s.n, V), 1e-4));
-  return linearToSrgb(clamp(linearizeGlassColor(surface) + transmitted, vec3(0.0), vec3(1.0)));
-}
-#endif
-#endif
-
-#ifdef CLEARCOAT
-// forward.wgsl.ts COAT_DECLARATIONS: the coat's GGX highlight for one light, f · N·L, with the Fresnel term of the
-// coat's IOR 1.5 (f0 = DIELECTRIC_F0).
-float coatSpecular(vec3 N, vec3 V, vec3 L, float NoV, float a, float k) {
-  float NoL = dot(N, L);
-  if (NoL <= 0.0) { return 0.0; }
-  vec3 H = halfVector(L, V);
-  float F = DIELECTRIC_F0 + (1.0 - DIELECTRIC_F0) * schlickWeight(clamp(dot(V, H), 0.0, 1.0));
-  return F * D_GGXFiltered(clamp(dot(N, H), 0.0, 1.0), a, k) * V_SmithGGXCorrelated(NoV, NoL, a) * NoL;
-}
-
-// The coat's reflection of the environment: the prefiltered cube at the coat's roughness along its normal's reflection,
-// read as the material's own is (a custom environment's GGX levels, customEnvironment), weighted by the split-sum
-// response of f0 = DIELECTRIC_F0. Nothing when the environment is off.
-vec3 coatEnvironment(Surface s, vec3 V, float NoV, float a, float maxMip) {
-  if (frame.exposure.y <= 0.0) { return vec3(0.0); }
-  vec3 N = s.coatN;
-  float roughness = footprintRoughness(a, s.footprint);
-#ifdef CUSTOM_ENV
-  float lod = max(0.0, maxMip + log2(roughness));
-  vec3 leaned = mix(reflect(-V, N), N, a * a);
-  vec3 direction = normalize(dot(leaned, leaned) > 1e-8 ? leaned : N);
-#else
-  float lod = roughness * maxMip;
-  vec3 direction = reflect(-V, N);
-#endif
-  vec3 prefiltered = textureLod(envCube, direction, lod).rgb * frame.exposure.y;
-  return prefiltered * envBRDFApprox(vec3(DIELECTRIC_F0), s.coat.y, NoV).x;
-}
-
-// What lies under the coat, dimmed by the coat's Fresnel at the view, and the coat's own light, each by its strength.
-vec3 coatLayer(Surface s, float NoV, vec3 under, vec3 coat) {
-  float fc = s.coat.x * (DIELECTRIC_F0 + (1.0 - DIELECTRIC_F0) * schlickWeight(NoV));
-  return under * (1.0 - fc) + coat * s.coat.x;
-}
-#define COAT_LAYER(under, coat) coatLayer(s, coatNoV, under, coat)
-#else
-#define COAT_LAYER(under, coat) (under)
-#endif
-
-// forward.wgsl.ts shadeSurface for the studio environment (frame.post.w 0), without clusters: the flat walk of the
+${custom?.CUSTOM_ENV_GLSL ?? ''}${glass?.GLASS_GLSL ?? ''}${coat?.COAT_GLSL ?? '#define COAT_LAYER(under, coat) (under)\n\n'}// forward.wgsl.ts shadeSurface for the studio environment (frame.post.w 0), without clusters: the flat walk of the
 // local lights, which visits every light in index order as the clustered walk does, with their shadows.
 vec3 shadeSurface(Surface s) {
   vec3 P = v_world;

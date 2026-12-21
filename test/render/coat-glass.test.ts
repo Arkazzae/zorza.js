@@ -15,7 +15,7 @@ import {
   forwardModuleWgsl, MODULE_CLEARCOAT, MODULE_DISPERSION, MODULE_DISPLAY_COLOR, MODULE_FOG, MODULE_GLASS, MODULE_GLASS_FALLBACK, MODULE_SECONDARY_UV,
   MODULE_SPECULAR, MODULE_STRETCH,
 } from '../../shaders/forward.wgsl.ts';
-import { forwardFragmentGlsl, forwardFragmentSamplers, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText, forwardFragmentSamplers, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { resolveMaterial, type ResolvedMaterial } from '../../src/render/content-defaults.ts';
 import { createForwardPipelines, ensureForwardVariants, materialLayoutFor, pipelineVariant } from '../../src/render/forward-pipelines.ts';
@@ -32,6 +32,8 @@ import {
 import { LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { preprocess, samplersOf } from './glsl-text.ts';
+// The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
+await loadForwardText({ glass: true, clearcoat: true, customEnvironment: true });
 // The coat text loads as a scene with a coated material loads it (renderer.ts).
 await loadCoatText();
 
