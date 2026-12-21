@@ -132,11 +132,11 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     values: [
       'box', 'sphere', 'cylinder', 'cone', 'plane', 'circle', 'ring', 'torus', 'torusKnot', 'capsule', 'lathe', 'tube', 'polyhedron',
       'tetrahedron', 'octahedron', 'icosahedron', 'dodecahedron', 'outline', 'extrude', 'path', 'shape', 'catmullRomCurve', 'quadraticBezierCurve', 'cubicBezierCurve',
-      'createModel', 'buildMesh', 'buildMeshes',
+      'createModel', 'buildMesh', 'buildMeshes', 'roundedBox', 'edges',
     ],
     types: [
       'Geometry', 'GeometryGroup', 'OutlineOptions', 'ExtrudeOptions', 'Path', 'OutlineShape', 'Curve', 'CatmullRomCurve', 'CurveType', 'Model', 'GeometryInput', 'PartOptions', 'BuildOptions', 'Transform',
-      'ColorLike', 'EulerOrder', 'MeshInput', 'SubmeshInput', 'MeshDesc',
+      'ColorLike', 'EulerOrder', 'MeshInput', 'SubmeshInput', 'MeshDesc', 'RoundedBoxOptions',
     ],
   },
   './cluster-lod': {

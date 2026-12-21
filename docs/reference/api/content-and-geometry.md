@@ -200,6 +200,17 @@ Positional parameters, order, and defaults match Three.js r187 (with `v = 1 - th
 | `catmullRomCurve` | `(points: Vec3Like[], closed = false, curveType = 'centripetal', tension = 0.5)` |
 | `quadraticBezierCurve`, `cubicBezierCurve` | `(v0, v1, v2)`, `(v0, v1, v2, v3)` |
 
+### Rounded boxes and edges
+
+| Export | Signature | Result |
+| --- | --- | --- |
+| `roundedBox` | `(options?: RoundedBoxOptions) => Geometry` | A closed box with smooth rounds, centred at the origin, with box's six groups. uv runs by distance over each face. |
+| `edges` | `(mesh: GeometryInput, angle = π/180) => Float32Array` | Six numbers per segment: the edges whose faces meet at more than `angle` radians, and the borders. |
+
+`RoundedBoxOptions` has `size` (one number or `[width, height, depth]` in metres, default 1), `radius` (metres, default 0.1, clamped to half the smallest side; 0 gives `box`) and `segments` (rows across each face's half of a round, default 2, at most 256). A size that is not positive, a negative radius or a bad segment count throws `EngineError`.
+
+`edges` welds vertices by position, within a hundred-thousandth of the mesh's size, and ignores triangles with no area. It throws `EngineError` on arrays that are not triangles or an angle outside 0 to π. Both allocate, so call them while loading.
+
 ### Drawn outlines and extrusion
 
 | Export | Signature | Result |

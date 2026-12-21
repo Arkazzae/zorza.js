@@ -44,6 +44,27 @@ geometry.cylinder(0.3, 0.3, 2, 32, 1, true);
 | `geometry.dodecahedron` | `(radius = 1, detail = 0)` |
 | `geometry.polyhedron` | `(vertices, indices, radius = 1, detail = 0)` |
 
+## Round the edges of a box
+
+`geometry.roundedBox({ size, radius, segments })` makes a box with rounded edges and corners, for crates, buttons and furniture that should catch a highlight. `size` is one number or `[width, height, depth]`.
+
+```ts
+const crate = geometry.roundedBox({ size: [1, 0.8, 1], radius: 0.08, segments: 3 });
+```
+
+A radius larger than half the smallest side is clamped to it, and 0 gives `geometry.box`. The six groups and the image direction are the box's.
+
+## Draw the hard edges
+
+`geometry.edges(mesh, angle)` returns the edges where two faces meet at more than `angle` radians, and the borders, as pairs of points.
+
+```ts
+const scene = await engine.createScene(content, { lines: true });
+const outline = scene.createLines({ kind: 'lines', positions: geometry.edges(geometry.box(), Math.PI / 6) });
+```
+
+The default angle is 1°. A box gives 12 segments, and at 30° a cylinder gives its two rims.
+
 ## Give each face of a box its own material
 
 A box has six groups, one per face, in the order `+x, -x, +y, -y, +z, -z`. Pass one material index per group to `createModel().add`:
