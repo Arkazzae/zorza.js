@@ -138,6 +138,16 @@
       "api": [{ "pages": ["reference/api/controls"] }]
     },
     {
+      "id": "editing",
+      "name": "Editing",
+      "import": "zorzajs/editing",
+      "importLine": "import { createGizmo, selectRect } from 'zorzajs/editing';",
+      "summary": "Rectangle selection and a transform gizmo with undo-friendly drags, for editors.",
+      "source": "docs/guides/editing.md",
+      "guides": [{ "pages": ["guides/editing"] }],
+      "api": [{ "pages": ["reference/api/editing"] }]
+    },
+    {
       "id": "devtools",
       "name": "Devtools",
       "import": "zorzajs/devtools",
