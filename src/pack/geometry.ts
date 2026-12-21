@@ -17,9 +17,10 @@ import {
 } from '../asset/pack-format.ts';
 import type { TocPart, TocSubmesh, TocVariantMapping, Vec2, Vec3, VertexLayoutName } from '../asset/pack-format.ts';
 import {
-  MORPH_FLOATS, customSignature, emptyErrors, generateTangents, normalizeSourceTangents, quantRangesOf, quantizeStreams,
+  MORPH_FLOATS, customSignature, generateTangents, normalizeSourceTangents, quantRangesOf, quantizeStreams,
 } from '../asset/vertex-streams.ts';
-import type { QuantErrors, QuantRanges, VertexStreams } from '../asset/vertex-streams.ts';
+import type { QuantRanges, VertexStreams } from '../asset/vertex-streams.ts';
+import { emptyErrors, measureQuantization, type QuantErrors } from './quant-errors.ts';
 import { fail } from '../core/assert.ts';
 import type { SourcePrimitive } from './primitives.ts';
 import { acmr, optimizeVertexCache, reorderVerticesFirstUse } from './vcache.ts';
@@ -543,7 +544,8 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
   const prepared: PreparedPart[] = [];
   for (const w of work) {
     stats.preWeldVertices += w.streams.count;
-    const bytes = quantizeStreams(w.streams, layout, ranges, stats.errors, hasColor);
+    const bytes = quantizeStreams(w.streams, layout, ranges, hasColor);
+    measureQuantization(bytes, w.streams, layout, ranges, stats.errors, hasColor);
     let records = bytes, recordStride = stride;
     const alternate = w.streams.secondaryUv;
     if (alternate) {

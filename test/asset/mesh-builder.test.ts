@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { buildMesh, buildMeshes, type MeshInput } from '../../src/asset/mesh-builder.ts';
 import { UNORM16_MAX, octDecodeSnorm16 } from '../../src/asset/pack-format.ts';
 import {
-  emptyErrors, fixNormals, gatherStreams, generateTangents, packInfluences, quantRangesOf, quantizeStreams, type VertexStreams,
+  fixNormals, gatherStreams, generateTangents, packInfluences, quantRangesOf, quantizeStreams, type VertexStreams,
 } from '../../src/asset/vertex-streams.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
@@ -144,7 +144,7 @@ test('missing normals are smooth: the area-weighted mean over the triangles that
   };
   fixNormals(s, Uint32Array.from(indices));
   const t = generateTangents(s, Uint32Array.from(indices), true);
-  assert.deepEqual(lonely.vertices, quantizeStreams(t.streams, 'static', quantRangesOf([t.streams]), emptyErrors()));
+  assert.deepEqual(lonely.vertices, quantizeStreams(t.streams, 'static', quantRangesOf([t.streams])));
 });
 
 test('missing tangents are generated as the packer generates them, splitting a vertex at a mirrored UV seam', () => {
@@ -240,7 +240,7 @@ test('more than 65 535 vertices: buildMesh fails and says to use buildMeshes, wh
   fixNormals(s, Uint32Array.from(g.indices));
   const t = generateTangents(s, Uint32Array.from(g.indices), true);
   const ranges = quantRangesOf([t.streams]);
-  const whole = quantizeStreams(t.streams, 'static', ranges, emptyErrors());
+  const whole = quantizeStreams(t.streams, 'static', ranges);
   let at = 0;
   const seen = new Map<number, number>();
   const materials: number[] = [];
@@ -358,7 +358,7 @@ test('every invalid input fails at build, naming the mesh and the field', () => 
   fails({ uvs: [0] }, /^buildMeshes: mesh 'thing': uvs has 1 numbers/, buildMeshes);
 });
 
-test('quantisation gives the same bytes whether or not the errors are measured, and for runs of one direction', () => {
+test('a run of one direction is quantised as its vertices are one by one', () => {
   // Runs of equal normals and tangents, their ends (one component apart, -0 against 0) and every optional stream.
   const directions = [[0, 0, 1], [0, -0, 1], [1, 0, 0], [0.6, 0.8, 0], [0.6, 0.8, 1e-3], [-0.36, 0.48, -0.8]];
   const runs = [0, 0, 0, 1, 0, 2, 2, 3, 3, 4, 4, 5, 5, 5];
@@ -375,11 +375,10 @@ test('quantisation gives the same bytes whether or not the errors are measured, 
       weights: skinned ? Uint8Array.from({ length: count * 4 }, (_, i) => (i % 4 ? 0 : 255)) : null,
     };
     const layout = skinned ? 'skinned' : 'static', ranges = quantRangesOf([s]);
-    const measured = quantizeStreams(s, layout, ranges, emptyErrors(), colors);
-    assert.deepEqual(quantizeStreams(s, layout, ranges, null, colors), measured);
+    const whole = quantizeStreams(s, layout, ranges, colors);
     // A vertex on its own has no vertex before it: every code is computed.
-    const alone = runs.flatMap((_, v) => [...quantizeStreams(gatherStreams(s, [v]), layout, ranges, null, colors)]);
-    assert.deepEqual([...measured], alone);
+    const alone = runs.flatMap((_, v) => [...quantizeStreams(gatherStreams(s, [v]), layout, ranges, colors)]);
+    assert.deepEqual([...whole], alone);
   }
 });
 

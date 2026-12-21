@@ -465,7 +465,7 @@ function prepare(input: MeshInput, fn: string): Prepared {
     if (!Number.isFinite(Math.fround(ranges.uv0Scale[c]))) fail(`${where}: uvs span more than a float32 holds on axis ${'uv'[c]}`);
   }
   const layout = joints ? 'skinned' : 'static';
-  const vertices = quantizeStreams(s, layout, ranges, null, color !== null);
+  const vertices = quantizeStreams(s, layout, ranges, color !== null);
   return {
     pick: input.pick === true, stretch: input.stretch === true,
     name, layout, count: s.count, vertices, indices: tris, submeshes, ranges, colors: color !== null, split, pinned, mutable: input.mutable === true,

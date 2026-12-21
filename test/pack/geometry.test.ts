@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { removeDegenerateTriangles, weldVertices } from '../../src/pack/geometry.ts';
-import { emptyErrors, generateTangents, packInfluences, quantizeStreams } from '../../src/asset/vertex-streams.ts';
+import { generateTangents, packInfluences, quantizeStreams } from '../../src/asset/vertex-streams.ts';
 import type { QuantRanges, VertexStreams } from '../../src/asset/vertex-streams.ts';
+import { emptyErrors, measureQuantization } from '../../src/pack/quant-errors.ts';
 import { mulberry32 } from './fixtures.ts';
 
 const RANGES: QuantRanges = { positionOffset: [0, 0, 0], positionScale: [1, 1, 1], uv0Offset: [0, 0], uv0Scale: [1, 1] };
@@ -42,7 +43,7 @@ test('welding merges identical vertices and never merges vertices that differ in
   const rows = [base, ...variants, base, ...variants, base];
   const s = streamsOf(rows);
   const indices = Uint32Array.from(rows.map((_, i) => i));
-  const bytes = quantizeStreams(s, 'skinned', RANGES, emptyErrors());
+  const bytes = quantizeStreams(s, 'skinned', RANGES);
   const w = weldVertices(bytes, 32, indices);
   assert.equal(w.vertexCount, variants.length + 1);
   for (let a = 0; a < rows.length; a++) {
@@ -79,7 +80,7 @@ test('degenerate triangles (repeated index or zero quantised area) are dropped',
     { p: [0.5, 0, 0], n: [0, 0, 1], t: [1, 0, 0, 1], uv0: [0.5, 0], uv1: [0, 0], j: [0, 0, 0, 0], w: [255, 0, 0, 0] }, // on edge 0–1
     { p: [0, 0, 0], n: [0, 0, 1], t: [1, 0, 0, 1], uv0: [0.9, 0.9], uv1: [0, 0], j: [0, 0, 0, 0], w: [255, 0, 0, 0] }, // same position as 0
   ]);
-  const bytes = quantizeStreams(s, 'static', RANGES, emptyErrors()).subarray(0);
+  const bytes = quantizeStreams(s, 'static', RANGES).subarray(0);
   const stride = 24;
   const tri = (...v: number[]) => v;
   const indices = Uint32Array.from([...tri(0, 1, 2), ...tri(0, 0, 2), ...tri(0, 3, 1), ...tri(4, 0, 2), ...tri(2, 1, 0)]);
@@ -191,4 +192,34 @@ test('primitives without UVs get an arbitrary orthonormal tangent', () => {
     assert.ok(Math.abs(Math.hypot(t[v * 4], t[v * 4 + 1], t[v * 4 + 2]) - 1) < 1e-6);
     assert.ok(Math.abs(t[v * 4 + 2]) < 1e-6, 'perpendicular to +Z');
   }
+});
+
+test('the packer measures the largest quantisation errors from the bytes', () => {
+  // Over [0, 1] a code is a 65535th: 100.25 of them round down by a quarter, 200.5 are half a step from either code.
+  const step = 1 / 65535;
+  const s = streamsOf([
+    { p: [100.25 * step, 0, 1], n: [0, 0, 1], t: [1, 0, 0, 1], uv0: [7.25 * step, 3.125 * step], uv1: [1.25, 0], j: [0, 0, 0, 0], w: [255, 0, 0, 0] },
+    { p: [0, 0, 0], n: [0, 0, 1], t: [1, 0, 0, 1], uv0: [0, 0], uv1: [0.5 * step, -0.125], j: [0, 0, 0, 0], w: [255, 0, 0, 0] },
+  ]);
+  const errors = emptyErrors();
+  measureQuantization(quantizeStreams(s, 'skinned', RANGES), s, 'skinned', RANGES, errors);
+  const near = (actual: number, expected: number, what: string) => assert.ok(Math.abs(actual - expected) < 1e-7, `${what}: ${actual}, not ${expected}`);
+  near(errors.position, 0.25 * step, 'position');
+  near(errors.uv0, 0.25 * step, 'uv0');
+  near(errors.uv0Axis[0], 0.25 * step, 'u');
+  near(errors.uv0Axis[1], 0.125 * step, 'v');
+  near(errors.uv1, 0.25, 'uv1, clamped');
+  assert.equal(errors.uv1Clamped, 2);
+  // The axes encode exactly; a general direction is off by less than a hundredth of a degree.
+  assert.equal(errors.normalDeg, 0);
+  assert.equal(errors.tangentDeg, 0);
+  const slanted: VertexStreams = { ...s, normal: Float32Array.from([0.36, 0.48, 0.8, 0, 0, 1]), tangent: Float32Array.from([1, 0, 0, 1, 0.48, 0.64, 0.6, 1]), color: Float32Array.from([1.5, 0, 0.5, 1, 0, 0, 0, 1]) };
+  const more = emptyErrors();
+  measureQuantization(quantizeStreams(slanted, 'skinned', RANGES, true), slanted, 'skinned', RANGES, more, true);
+  assert.ok(more.normalDeg > 0 && more.normalDeg < 0.01, `normal ${more.normalDeg}`);
+  assert.ok(more.tangentDeg > 0 && more.tangentDeg < 0.01, `tangent ${more.tangentDeg}`);
+  near(more.color, 0.5, 'colour, clamped');
+  assert.equal(more.colorClamped, 1);
+  // With colours in uv.zw there is no uv1 to measure.
+  assert.equal(more.uv1, 0);
 });

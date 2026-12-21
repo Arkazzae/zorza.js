@@ -96,8 +96,8 @@ Measured in December 2026 under Node on a desktop that was also building other t
 
 | File | Parse | Parse and build meshes |
 | --- | --- | --- |
-| Binary STL, 50 MB | 25–45 ms | 0.8 s (3 million vertices) |
-| Binary STL, `weld: true` | | 0.35 s |
+| Binary STL, 50 MB | 25–45 ms | 0.8–1.3 s (3 million vertices) |
+| Binary STL, `weld: true` | | 0.35–0.5 s |
 | Binary PLY, 29 MB, 502 681 vertices | 0.12–0.27 s | 0.85 s |
 
 The time after the parse is `buildMesh`: tangents and quantisation for every vertex. A signal does not interrupt it. The binary STL import peaked at 412 MiB of process memory, so lower `limits` where memory is tight, and run large imports in a worker.

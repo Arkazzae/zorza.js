@@ -28,9 +28,7 @@ import {
   VERTEX_OFFSET_POSITION,
   VERTEX_OFFSET_UV,
   VERTEX_OFFSET_WEIGHTS,
-  dequantizeUnorm16,
   encodeBitangentSign,
-  octDecodeSnorm16,
   octEncodeSnorm16,
   quantizePositionUnorm16,
   quantizeUnorm16,
@@ -458,48 +456,13 @@ export interface QuantRanges {
 }
 
 /** The lightmap UV is stored as plain unorm16 over [0, 1] (the renderer applies the atlas placement). */
-const UV1_OFFSET: Vec2 = [0, 0];
-const UV1_SCALE: Vec2 = [1, 1];
-
-/** Largest quantisation errors seen, measured by decoding what was encoded. */
-export interface QuantErrors {
-  /** Max per-axis position error, metres. */
-  position: number;
-  /** Max normal angle error, degrees. */
-  normalDeg: number;
-  /** Max tangent angle error, degrees. */
-  tangentDeg: number;
-  /** Max per-component uv0 error, UV units. */
-  uv0: number;
-  /** The same per axis, [u, v]: a texture tiled along one axis multiplies only that one. */
-  uv0Axis: [number, number];
-  /** Max per-component uv1 error, UV units (includes clamping to [0, 1]). */
-  uv1: number;
-  /** uv1 components outside [0, 1], clamped. */
-  uv1Clamped: number;
-  /** Max per-channel COLOR_0 error after 8-bit quantisation, linear units (includes clamping to [0, 1]). */
-  color: number;
-  /** COLOR_0 components outside [0, 1], clamped. */
-  colorClamped: number;
-}
-
-export function emptyErrors(): QuantErrors {
-  return { position: 0, normalDeg: 0, tangentDeg: 0, uv0: 0, uv0Axis: [0, 0], uv1: 0, uv1Clamped: 0, color: 0, colorClamped: 0 };
-}
+export const UV1_OFFSET: Vec2 = [0, 0];
+export const UV1_SCALE: Vec2 = [1, 1];
 
 /** COLOR_0 channel → unorm8: linear, rounded to nearest, clamped to [0, 1]. */
 export function quantizeColor8(value: number): number {
   const q = Math.round(value * 255);
   return q < 0 ? 0 : q > 255 ? 255 : q;
-}
-
-const DEG = 180 / Math.PI;
-
-function angleDeg(ax: number, ay: number, az: number, b: number[]): number {
-  const l = Math.hypot(ax, ay, az);
-  if (!(l > 0)) return 0;
-  const c = (ax * b[0] + ay * b[1] + az * b[2]) / l;
-  return Math.acos(c > 1 ? 1 : c < -1 ? -1 : c) * DEG;
 }
 
 /** Whether the three floats at `at` equal the three one vertex (`step` floats) before. */
@@ -508,25 +471,23 @@ const repeats = (a: Float32Array, at: number, step: number): boolean =>
 
 /**
  * Quantises vertex streams into §5 vertex bytes. With `colors` (the mesh has vertex colours) uv.zw holds COLOR_0
- * as unorm8 RGBA, white where the part has none, and uv1 is not written. The errors are recorded into `errors`;
- * measuring them decodes what was encoded, so a caller that does not read them passes null. The bytes are the same.
+ * as unorm8 RGBA, white where the part has none, and uv1 is not written. The packer measures what this loses from
+ * the bytes (pack/quant-errors.ts).
  */
 export function quantizeStreams(
   s: VertexStreams,
   layout: VertexLayoutName,
   r: QuantRanges,
-  errors: QuantErrors | null,
   colors = false,
 ): Uint8Array {
   const stride = vertexStrideOf(layout);
   const out = new Uint8Array(s.count * stride);
   const dv = new DataView(out.buffer);
   const oct = [0, 0];
-  const dec = [0, 0, 0];
   const t = s.tangent;
-  const uvSets: [Float32Array | null, number, Vec2, Vec2, 'uv0' | 'uv1'][] = [
-    [s.uv0, 0, r.uv0Offset, r.uv0Scale, 'uv0'],
-    [colors ? null : s.uv1, 4, UV1_OFFSET, UV1_SCALE, 'uv1'],
+  const uvSets: [Float32Array | null, number, Vec2, Vec2][] = [
+    [s.uv0, 0, r.uv0Offset, r.uv0Scale],
+    [colors ? null : s.uv1, 4, UV1_OFFSET, UV1_SCALE],
   ];
   for (let v = 0; v < s.count; v++) {
     const o = v * stride;
@@ -534,16 +495,12 @@ export function quantizeStreams(
       const value = s.position[v * 3 + c];
       const q = quantizePositionUnorm16(value, r.positionOffset[c], r.positionScale[c]);
       dv.setUint16(o + VERTEX_OFFSET_POSITION + c * 2, q, true);
-      if (errors) {
-        const e = Math.abs(dequantizeUnorm16(q, r.positionOffset[c], r.positionScale[c]) - value);
-        if (e > errors.position) errors.position = e;
-      }
     }
     const sign = t ? (t[v * 4 + 3] < 0 ? -1 : 1) : 1;
     dv.setUint16(o + VERTEX_OFFSET_POSITION + 6, encodeBitangentSign(sign), true);
 
     // A flat-shaded face (every STL triangle) repeats one normal and tangent: copy the codes, which are a
-    // function of the direction alone. Their errors are those of the vertex before.
+    // function of the direction alone.
     const at = o + VERTEX_OFFSET_NORMAL_TANGENT;
     if (v > 0 && repeats(s.normal, v * 3, 3) && (!t || repeats(t, v * 4, 4))) {
       out.copyWithin(at, at - stride, at - stride + (t ? 8 : 4));
@@ -552,50 +509,22 @@ export function quantizeStreams(
       octEncodeSnorm16(nx, ny, nz, oct, 0);
       dv.setInt16(at, oct[0], true);
       dv.setInt16(at + 2, oct[1], true);
-      if (errors) {
-        octDecodeSnorm16(oct[0], oct[1], dec);
-        const e = angleDeg(nx, ny, nz, dec);
-        if (e > errors.normalDeg) errors.normalDeg = e;
-      }
       if (t) {
         const tx = t[v * 4], ty = t[v * 4 + 1], tz = t[v * 4 + 2];
         octEncodeSnorm16(tx, ty, tz, oct, 0);
         dv.setInt16(at + 4, oct[0], true);
         dv.setInt16(at + 6, oct[1], true);
-        if (errors) {
-          octDecodeSnorm16(oct[0], oct[1], dec);
-          const e = angleDeg(tx, ty, tz, dec);
-          if (e > errors.tangentDeg) errors.tangentDeg = e;
-        }
       }
     }
 
-    for (const [uv, from, off, scale, key] of uvSets) {
+    for (const [uv, from, off, scale] of uvSets) {
       if (!uv) continue;
-      for (let c = 0; c < 2; c++) {
-        const value = uv[v * 2 + c];
-        const q = quantizeUnorm16(value, off[c], scale[c]);
-        dv.setUint16(o + VERTEX_OFFSET_UV + from + c * 2, q, true);
-        if (!errors) continue;
-        if (key === 'uv1' && (value < 0 || value > 1)) errors.uv1Clamped++;
-        const e = Math.abs(dequantizeUnorm16(q, off[c], scale[c]) - value);
-        if (e > errors[key]) errors[key] = e;
-        if (key === 'uv0' && e > errors.uv0Axis[c]) errors.uv0Axis[c] = e;
-      }
+      for (let c = 0; c < 2; c++) dv.setUint16(o + VERTEX_OFFSET_UV + from + c * 2, quantizeUnorm16(uv[v * 2 + c], off[c], scale[c]), true);
     }
     if (colors) {
       // Byte order R, G, B, A: the shader reads uv.zw back as two unorm16 and unpacks them as four unorm8.
       const col = s.color;
-      for (let c = 0; c < 4; c++) {
-        if (!col) { out[o + VERTEX_OFFSET_COLOR + c] = 255; continue; }
-        const value = col[v * 4 + c];
-        const q = quantizeColor8(value);
-        out[o + VERTEX_OFFSET_COLOR + c] = q;
-        if (!errors) continue;
-        if (value < 0 || value > 1) errors.colorClamped++;
-        const e = Math.abs(q / 255 - value);
-        if (e > errors.color) errors.color = e;
-      }
+      for (let c = 0; c < 4; c++) out[o + VERTEX_OFFSET_COLOR + c] = col ? quantizeColor8(col[v * 4 + c]) : 255;
     }
     if (layout === 'skinned') {
       const j = s.joints as Uint8Array;
