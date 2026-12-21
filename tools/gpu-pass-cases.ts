@@ -18,7 +18,7 @@ export interface GpuCase {
 }
 
 const example = (id: string, backend: Choice, options: Partial<Pick<GpuCase, 'params' | 'timeout' | 'prepare' | 'smoke' | 'mode'>> = {},
-  page = id): GpuCase => ({ id, page: `examples/${page}/index.html`, backend, ...options });
+  page = id): GpuCase => ({ id, page: `examples/${page}${page.endsWith('.html') ? '' : '/index.html'}`, backend, ...options });
 
 export const GPU_CASES: readonly GpuCase[] = [
   example('2d', 'both', { params: 'fixture=1' }),
@@ -66,6 +66,8 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('tessellation-check', 'both'),
   example('terrain-check', 'both'),
   example('profiler-check', 'both'),
+  // The checks only: the collection overhead the page can measure is a figure, not a pass condition.
+  example('devtools-check', 'both', { params: 'overhead=0' }, 'profiler-check/devtools.html'),
   example('profiler-no-timestamps', 'webgpu', { params: 'timers=0' }, 'profiler-check'),
   example('clock-check', 'both', { params: 'verify=1' }),
   example('hook-first-frame', 'auto'),
