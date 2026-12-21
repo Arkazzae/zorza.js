@@ -6,7 +6,7 @@ import { addAuthoredModel, type AuthoredModel } from '../asset/authored-visibili
 import type { PackContent } from '../asset/pack-reader.ts';
 import { EngineError, fail } from '../core/assert.ts';
 import type { Engine, Scene, SceneOptions } from '../engine.ts';
-import { INSTANCE_FLOATS, I_MATERIAL, itemOf } from '../render/dynamic-draws.ts';
+import { INSTANCE_FLOATS, I_MATERIAL } from '../render/instance-layout.ts';
 import type { PostSettings } from '../render/post-settings.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import type { LightDesc } from '../scene-contract/content-types.ts';
@@ -16,7 +16,7 @@ import type { Light } from '../scene/light-object.ts';
 import { addMany, type Many } from '../scene/many.ts';
 import { indexByName } from '../scene/object-names.ts';
 import { parseSnapshot, type SnapshotMigrations } from './check.ts';
-import { hashAsset, inspect, meshNames, objectIds, screenPasses, serials, type SnapshotVariants } from './save.ts';
+import { hashAsset, inspect, itemOf, meshNames, objectIds, screenPasses, serials, type SnapshotVariants } from './save.ts';
 import type {
   SceneSnapshot, SnapshotAsset, SnapshotLight, SnapshotNode, SnapshotPart, SnapshotPlacement, SnapshotRef,
 } from './types.ts';

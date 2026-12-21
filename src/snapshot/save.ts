@@ -3,9 +3,8 @@
 
 import { fail } from '../core/assert.ts';
 import { sha256Hex } from '../pack/sha256.ts';
-import { INSTANCE_FLOATS, I_MATERIAL, itemOf, type DynamicSet } from '../render/dynamic-draws.ts';
-import { I_LIGHT_MASK } from '../render/instance-layout.ts';
-import { LIGHT_FLOATS, L_INFO } from '../render/lights.ts';
+import type { DynamicSet } from '../render/dynamic-draws.ts';
+import { INSTANCE_FLOATS, I_LIGHT_MASK, I_MATERIAL } from '../render/instance-layout.ts';
 import { FEATURE_IMPOSTOR, UNLIT } from '../render/materials.ts';
 import type { AuthoredModel } from '../asset/authored-visibility.ts';
 import type { PostSettings } from '../render/post-settings.ts';
@@ -64,6 +63,13 @@ export function hashAsset(bytes: Uint8Array | ArrayBuffer): string {
 /** The ids given to objects without one of their own: kept per object, so a second save names them as the first did. */
 export const objectIds = new WeakMap<object, string>();
 export const serials = new WeakMap<object, number>();
+
+/** The record of submesh `k` of the instance in `slot`. Not dynamic-draws' itemOf: see the note in saveScene's readLight. */
+export function itemOf(set: DynamicSet, slot: number, k: number): number {
+  let item = set.firstItem[slot];
+  for (let i = 0; i < k; i++) item = set.itemNext[item];
+  return item;
+}
 
 /** The live Instance's members that the snapshot reads besides the public ones (src/scene/instance.ts). */
 type Inner = Instance & { readonly _model?: string; readonly _parts?: readonly Instance[] };
@@ -155,7 +161,10 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
   const lights: SnapshotLight[] = [];
   const lightIndex = new Map<Light, number>();
   const readLight = (light: Light): SnapshotLight => {
-    const list = light._list, at = light.index * LIGHT_FLOATS + L_INFO, kind = light.kind, linked = light._linked !== null;
+    // The record's `info` (kind, layer, shadow view, channels) is its last vec4 (LightStruct, src/render/lights.ts).
+    // Not imported, nor is dynamic-draws.ts: what a public entry reaches statically changes what the package's start
+    // barrels may list (tools/start-barrels.ts), which adds files to every 3D start.
+    const list = light._list, at = (light.index + 1) * (list.u32.length / list.capacity) - 4, kind = light.kind, linked = light._linked !== null;
     // A light linked on its own keeps its direction in its node's space; a packed node derives it from its pose.
     const aim = light._linked?.object === light ? light._linked._aim : null;
     return {
