@@ -206,8 +206,10 @@ const { added, retainedBytes } = diffMemory(before, inspector.snapshot());
 | --- | --- |
 | `trackedBytes`, `peakBytes` | What is held now and the most held since the inspector was turned on. A replacement releases before it creates, so a resize does not count both sizes. |
 | `counters` | `bufferBytes`, `textureBytes`, `targetBytes`: the same partition as `engine.stats`, which refreshes them once a frame on WebGL 2. |
-| `owners` | `engine`, `scene N`, `views N` (shared by a view list) and `views N, view i`, each with current and peak bytes, in total and by group (`textures`, `buffers`, `shadow atlases`, `histories`, `render targets`). An owner leaves the list when it is released. |
+| `owners` | Who holds it, with current and peak bytes, in total and by group. See the list below. |
 | `resources` | Each object once: creation order, owner, group, kind, label, format, width, height, depth or layers, mips, samples, bytes, `ownerFrame`. |
+
+An owner is `engine`, `scene N`, `views N` (shared by a view list) or `views N, view i`. The groups are `textures`, `buffers`, `shadow atlases`, `histories` and `render targets`. An owner leaves the list when it is released.
 
 `diffMemory(before, after)` takes two snapshots and lists what was added and removed, with the bytes of each, by owner. With `before` taken before a load and `after` taken after its release, `added` is what was retained.
 

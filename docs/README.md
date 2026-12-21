@@ -79,19 +79,22 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | --- | --- |
 | [API digest](reference/api-digest.md) | Frequently used signatures and defaults |
 | [Error codes](reference/errors.md) | Find the message and source location for an error from the installed package |
-| [API reference](reference/api-reference.md) | Per-module signature tables under [`reference/api/`](reference/api/engine.md) |
+| [API reference](reference/api-reference.md) | Signature tables of `zorzajs` and the other entries, page by page under [`reference/api/`](reference/api/engine.md) |
 | [Runtime exports](reference/runtime-exports.md) | Every importable JavaScript value by package entry |
-| [2D renderer API](reference/api/2d.md) | Cameras, sprites, data textures, palettes, shape batches, tiled updates, bloom and capture |
+| [2D renderer API](reference/api/2d.md) | `zorzajs/2d` cameras, sprites, data textures, palettes, shape batches, tiled updates, bloom and capture |
 | [Particles API](reference/api/particles.md) | GPU billboard kinds, emitters, bursts, bounce, and sorting |
 | [Physics 3D API](reference/api/physics.md) | `zorzajs/physics` rigid bodies, shapes, joints, queries, CCD, and character controller |
 | [Physics 2D API](reference/api/physics2d.md) | `zorzajs/physics2d` XY rigid bodies, sensors, queries, CCD, and snapshots |
-| [Animation, Audio, Input & Core API](reference/api/modules.md) | `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, and `zorzajs/core` (including `Stepper`) |
+| [Animation, Audio, Input & Core API](reference/api/modules.md) | `zorzajs/anim`, `zorzajs/audio`, `zorzajs/audio/raw`, `zorzajs/input`, `zorzajs/input/raw`, and `zorzajs/core` (including `Stepper`) |
+| [Content and geometry API](reference/api/content-and-geometry.md) | Scene content, `zorzajs/geometry`, `zorzajs/exr`, `zorzajs/svg` and `zorzajs/font` |
+| [Camera controls API](reference/api/controls.md) | `zorzajs/controls` flight, map and arcball cameras |
 | [Material looks API](reference/api/materials.md) | Experimental `zorzajs/materials` hooks for matcaps, cel shading, rim lighting, reflections, wet surfaces and contact shading |
 | [Devtools API](reference/api/devtools.md) | `zorzajs/devtools`: frame traces, statistics, the trace file, the overlay and the GPU memory inspector |
 | [World streaming API](reference/api/streaming.md) | `createWorldStreamer`, `createSceneStreamTarget`, `distancePolicy`, and `heightPolicy` |
-| [Model files API](reference/api/model-files.md) | `zorzajs/exchange` reads and writes OBJ, PLY and STL |
+| [Asset exchange API](reference/api/exchange.md), [model files](reference/api/model-files.md) | `zorzajs/exchange` writes glTF and reads and writes OBJ, PLY and STL (experimental) |
 | [Cluster LOD API](reference/api/cluster-lod.md) | `zorzajs/cluster-lod` builds and streams meshes, selects detail per camera and culls hidden objects |
 | [Diffuse GI API](reference/api/gi.md) | `zorzajs/gi` and `zorzajs/gi/worker` producers, probe grids and HDR lightmap baking |
+| [GPU ray queries API](reference/api/gi-rays.md) | Experimental `zorzajs/gi/rays`: GI scene rays in compute shaders |
 | [UI API](reference/api/ui.md) | `zorzajs/ui`: menus, row and column layout and localisation |
 | [Packer API](reference/api/packer.md) | Experimental `zorzajs/pack` and `zorzajs/pack/worker`: `buildPack` and `createPackWorkers` |
 | [Asset analyzer](reference/api/analyzer.md) | `zorzajs/pack/analyze`, behind `zorzajs analyze` |
