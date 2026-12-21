@@ -1,6 +1,6 @@
 # RFC 23: Ambient light and reflection environments (`src/render/`, `shaders/`)
 
-Planned as six pieces (`A1–A6`), backed by a Node CPU prototype verified against three.js 0.187 and Babylon.js 9.38. A1 is built and described in [Rendering pipeline internals](../architecture/rendering-pipeline.md#ambient-light-23-piece-a1). A2 (`parseRgbe`) and A3's static GPU path accept equirectangular images and cubemaps. A4 adds the five [ambient and HDR quality cases](../../bench/quality/README.md#ambient-and-hdr-lighting) and the opt-in frame benchmark. A5's energy-compensated BRDF runs on the custom environment path. A6 covers dynamic environments.
+Pieces `A1–A5` are built; `A6`, dynamic environments, is planned. The design has six pieces (`A1–A6`), backed by a Node CPU prototype verified against three.js 0.187 and Babylon.js 9.38. A1 is built and described in [Rendering pipeline internals](../architecture/rendering-pipeline.md#ambient-light-23-piece-a1). A2 (`parseRgbe`) and A3's static GPU path accept equirectangular images and cubemaps. A4 adds the five [ambient and HDR quality cases](../../bench/quality/README.md#ambient-and-hdr-lighting) and the opt-in frame benchmark. A5's energy-compensated BRDF runs on the custom environment path. A6 covers dynamic environments.
 
 ## Design decisions
 

@@ -8,11 +8,11 @@
 
 ### Timeline profiler
 
-Start with the [existing trace collector](../../examples/profiler-check/profiler.ts) and [timestamp ring](../../src/gpu/timestamps.ts). Move collection into an optional `zorzajs/devtools` entry. Separate collection from the browser UI so a headless run can export the same data.
+Start with the [existing trace collector](../../examples/profiler-check/profiler.ts) and [timestamp ring](../../src/gpu/timestamps.ts). Move collection into an optional `zorzajs/devtools` entry. The collector allocates a row per record, so reuse its attachment rules and write a preallocated ring. Prepared views run without GPU timers, and 3D WebGL 2 has none. Separate collection from the browser UI so a headless run can export the same data.
 
 1. Keep a bounded, preallocated ring. Start with 240 submitted frames. Key a row by run, frame and view. Attach late GPU samples to the originating row and record arrival separately. Count expired, duplicate and dropped samples. Preserve skipped callbacks and distinguish them from submitted draws.
 2. Show callback interval, caller time, engine CPU phases and GPU span on aligned tracks. Mark cuts, resolution changes, queue pressure, shader compilation, asset uploads and history resets. Support application spans for physics, animation, 2D and custom systems without importing those modules into the 3D runtime.
-3. Show p50, p95, p99, worst frame, missed budget count and valid sample count. Keep nested CPU work and overlapping GPU passes separate. Never sum them to estimate total time. Show unavailable GPU timings as missing. A fence measures when work completes. Presentation latency requires a separate measurement.
+3. Show p50, p95, p99, worst frame, missed budget count and valid sample count. Keep nested CPU work and overlapping GPU passes separate. Never sum them to estimate total time. Show unavailable GPU timings as missing. A fence measures when work completes. Presentation latency requires a separate measurement. Take GPU pass timer names from a table, not from a fixed count of passes.
 4. Pause on a spike and compare with a nearby ordinary frame. Export versioned JSON on demand with clock units, adapter, browser, backend, build, scene hash, camera track, viewport, scale, quality, warm-up, sample counts and active instrumentation. Exclude raw assets and frame images by default.
 
 **First tests.** Replay the [synthetic trace](../../test/render/profiler-trace.json) and reproduce its interval p50/p95/p99 of 17/33/83 ms. Inject one delayed result, an out-of-order result, a stale view and a full ring. Run both backends and WebGPU with timers disabled. A missing measurement must never become a zero-cost pass.
@@ -80,7 +80,7 @@ Rank repeatable findings by measured whole-frame savings. Show the affected fram
 
 - **Frame capture and replay.** For deterministic scenes, save a bounded sequence of inputs, scene revisions, camera state and history warm-up. Replay from a known reset and compare selected frames. A trace alone supports inspection. Mark external video, unrecorded callbacks and other unreproducible inputs explicitly.
 - **Shader inspector.** List variant keys, compilation and linking events, build time, first use and late compiles. Trace an unexpected variant back to its material and loading declaration. Check preparation coverage against the [startup rules](../../ARCHITECTURE.md).
-- **Asset analyzer.** Extend [pack reports](../../src/pack/report.ts) for GLB and packed content. Attribute geometry, variants, texture dimensions, mip chains and estimated decoded bytes to assets. Flag duplicate resources and potential instancing groups. Confirm actual texture use and batch splits in a captured scene.
+- **Asset analyzer.** Extend [pack reports](../../src/pack/report.ts) for GLB and packed content. `zorzajs inspect` already reads packs; `analyze` adds GLB input and the estimates below. Attribute geometry, variants, texture dimensions, mip chains and estimated decoded bytes to assets. Flag duplicate resources and potential instancing groups. Confirm actual texture use and batch splits in a captured scene.
 - **Regression dashboard.** Read local run artifacts. Compare revisions using matching profiles, graph p50/p95/p99, startup and peak bytes, and link outliers to traces and quality captures. Keep failed, incomplete and noisy rows visible.
 
 The four proposed CLI commands share settings and report fields. Resolve the baseline to a commit hash and save it with each comparison.

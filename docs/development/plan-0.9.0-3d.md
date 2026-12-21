@@ -1,6 +1,8 @@
 # 3D features from 0.8.2 through 0.9.0
 
-**Draft for review.** Start with a door in a glTF scene. Load the artist's camera and lamp, pick the moving handle, rotate the door and change its finish. Save the scene and reopen it. The final check switches to a second camera during the interaction.
+[Progress](status-0.9.0.md) · 0.8.2 has [shipped](release-notes-0.8.2.md). On 21 December 2026 the whole roadmap from 0.8.3 to 0.9.0 was set as the scope of this cycle.
+
+Start with a door in a glTF scene. Load the artist's camera and lamp, pick the moving handle, rotate the door and change its finish. Save the scene and reopen it. The final check switches to a second camera during the interaction.
 
 This plan combines the [Three.js r187, Babylon.js 9.38.0 and PlayCanvas 2.24.3 comparisons](../../bench/vendor-package.json) against the [0.8.1 development build](release-notes-0.8.1.md). Each version below is a proposed target. The [0.9.0 rendering plan](plan-0.9.0.md) keeps its existing scope and release checks.
 
@@ -57,7 +59,7 @@ The [quality suite](../../bench/quality/README.md) supplies a common camera and 
 
 ## 0.8.3 · Find, instance and pick objects
 
-Use the IDs from 0.8.2. Keep the hierarchy optional so a field of instanced grass needs no object per blade.
+Use the IDs from 0.8.2. They exist only in content packed with `authored: true` and placed with `addAuthoredModel`. Keep the hierarchy optional so a field of instanced grass needs no object per blade.
 
 1. **A** Add groups with ordered children, traversal, lookup by name and ID, and application metadata. Link instances, model nodes, cameras and lights. Define duplicate names, cycle rejection, detach and removal. Keep game IDs independent of renderer slots.
 2. **A** Extend [triangle picking](../../src/scene/mesh-picking.ts) for rigid parts stored as joints. Retain part-to-node mappings and transform each ray into the current part pose. Return block identity and local index for [`addMany`](../../src/scene/many.ts). Keep closest-hit queries allocation-free.
@@ -73,9 +75,9 @@ Use the IDs from 0.8.2. Keep the hierarchy optional so a field of instanced gras
 
 Build on [live material objects](../../src/scene/material-object.ts) and [material tracks](../../src/anim/material-tracks.ts).
 
-- **A** Update base colour, emissive colour, `metallic` and `roughness` through shared material handles. Upload only dirty records. Keep per-instance tint independent. Signal shading changes to temporal history and progressive accumulation.
-- **A** Preserve a separate AO map during import. Combine compatible channels into ORM during packing. Keep a separate binding for mismatched UVs or samplers. Report an unsupported combination before drawing.
-- **B** Use the 0.8.2 mappings and [per-instance material bindings](../guides/scenes-and-instances.md) to list, select and reset a finish. On two ordinary instances, select `Blue` on one and verify `Base → Cobalt → Base` after reset. The other instance must stay on `Base`. Repeat with prefabs if available. Prepare all used pipelines before the switch.
+- **A** Update base colour, emissive colour, `metallic` and `roughness` through shared material handles. Upload only dirty records. Keep per-instance tint independent. Signal shading changes to temporal history, and to progressive accumulation once R2 adds it.
+- **A** Preserve a separate AO map during import. Combine compatible channels into ORM during packing; [`prepare-orm`](../../tools/pack/prepare-orm.ts) already does this offline for compatible PNG images. Keep a separate binding for mismatched UVs or samplers. Report an unsupported combination before drawing.
+- **B** Use the 0.8.2 mappings and [per-instance material bindings](../guides/scenes-and-instances.md) to list, select and reset a finish. On two ordinary instances, select `Blue` on one and verify `Base → Cobalt → Base` after reset. The other instance must stay on `Base`. Repeat with prefabs if available. Prepare all used pipelines before the switch. The stored mappings are per glTF part, while `setMaterial` works per submesh, which groups parts by default material. Parts with different mappings must be able to switch apart.
 - **B** Bind typed tracks to named camera, light, object and material fields at load. For `KHR_animation_pointer`, animate `roughnessFactor` linearly from 0.125 to 0.875. Verify 0.5 at the midpoint and retain the existing UV transform tests.
 - **B · Directional 2D blending.** Extend the [animation graph](../../src/anim/graph.ts) with a motion driven by two float parameters. Keep `blend1d` and explicit weights working. Use idle and four directions. At rest idle has weight 1. At full speed on a forward-right diagonal both clips have weight 0.5. Sweep across the rear direction and back through zero. Check continuity, normalised weights, root motion and a single footstep per marker.
 - **B** Add `EXT_materials_bump` and `EXT_texture_avif` with explicit decode or fallback checks. Prepare optional depth, blending, stencil, clipping planes, alpha hashing and wireframe variants before use.
@@ -87,7 +89,7 @@ Build on [live material objects](../../src/scene/material-object.ts) and [materi
 Build on 0.8.3 selection and the [input and line APIs](../guides/picking-and-lines.md).
 
 - **A** Add rectangle selection and a transform gizmo with local and world axes, snapping and cancel. Give the active drag precedence over orbit input. Expose one before-and-after transform per completed drag for undo and redo.
-- **A** Draw grid, axes, bounds, camera frusta and light cones in the selected view. Reuse these guides in the frame inspector. Keep helpers outside normal scene picking, shadows and exports.
+- **A** Draw grid, axes, bounds, camera frusta and light cones in the selected view. Reuse these guides in the frame inspector that [P1](plan-0.9.0-performance.md#p1-inspect-a-frame-and-test-a-cause) adds. Keep helpers outside normal scene picking, shadows and exports.
 - **B** Build an optional menu using [2D drawing](../guides/2d.md) and [input contexts](../guides/input.md). Limit the first set to a button, a choice list, a slider and focus navigation. Test mouse, touch, keyboard and gamepad. Change a value while the menu owns input, cancel it and confirm the player and camera stayed still. Restore gameplay input on close. Test with plain values even if material variants are deferred.
 - **B · Automatic layout.** Arrange [2D groups and text](../reference/api/2d.md) in rows and columns with padding, gaps and alignment. Recalculate affected bounds and pointer targets after resizing, changing a label or hiding a control. Rotate the viewport with a focused button and replace a short label with a longer one. Check focus, hit areas and overlap using plain strings.
 - **B · UI localisation.** Resolve text keys from application-supplied catalogues. Support live locale changes, plural selection, a fallback locale and a visible key for missing translations. Verify `Graj` and `Play`, then `1 klucz`, `2 klucze`, `5 kluczy`, `12 kluczy` and `22 klucze`. Test string lookup independently of layout. When both ship, switch language with the menu open and keep the same control focused.
@@ -99,6 +101,12 @@ Build on 0.8.3 selection and the [input and line APIs](../guides/picking-and-lin
 
 Follow [RFC 20](../design/20-custom-shaders.md). Use the per-view coordinates and lifetimes from M1. Keep the existing single `screen` hook working.
 
+Decided 21 December 2026:
+
+- The one-hook `screen` form stays and becomes a list of one.
+- A pass runs before the temporal resolve, after it or after the output pass.
+- Chain passes run in canvas views. A texture view may opt in.
+
 - **A** Prepare ordered passes with named inputs, outputs, size, format, stage and `compat`. Reject cycles and illegal simultaneous reads and writes at load. Reuse scratch targets only when lifetimes do not overlap. Keep history separate per view.
 - **A** Run water and [contact lighting](../reference/api/materials.md#interior-lighting) together before reconstruction. Add a selected-object mask and draw its outline at output resolution. Use the same selection IDs as the manipulator. Keep helpers and outlines out of temporal history.
 - **B** Add frame-driven video uploads, typed 3D and array textures, and bounded asynchronous readback. Test pause, seek, odd row pitches, layer updates, cancellation and destruction during readback.
@@ -107,17 +115,30 @@ Follow [RFC 20](../design/20-custom-shaders.md). Use the per-view coordinates an
 
 ## 0.8.7 · Add screen effects and cameras
 
-Use the pass API from 0.8.6. Prepare depth, normals and motion only for consumers that need them.
+Use the pass API from 0.8.6. Prepare depth, normals and motion only for consumers that need them. The engine writes no normals today.
+
+Decided 21 December 2026:
+
+- SSR and ambient occlusion read a second set of forward outputs: surface, and ambient radiance including environment specular. They are prepared only when a consumer is on, and are built after the 0.8.8 lobes.
+- GTAO darkens ambient light only, never direct light.
+- The existing `contactLighting` pass is the SSAO candidate to evaluate, not to rebuild.
 
 - **A** Implement SSR with a defined miss fallback to environment or probe reflections. Keep the water reflection path independently selectable. Add GTAO with a radius in world units. Offer FXAA for a view running without temporal antialiasing.
 - **B** Evaluate SSAO as a lower-cost AO option and SMAA as an alternative to FXAA. Add motion blur using valid velocities. Test SSGI separately from [diffuse GI](../reference/api/gi.md) to avoid counting the same light twice.
 - **B** Add a texture background, a six-face camera for dynamic environment updates and a stereo camera pair. Exclude the reflective object from its own capture and isolate the histories of each eye.
 
-**Accept** when the [SSR checks](../../examples/ssr-check/) exercise the public API on supported profiles. Check off-screen misses, moving occluders, mirrored surfaces, clear depth, glass, alpha coverage and camera cuts. Compare occlusion on a flat wall and at a corner. Record full-frame cost and target bytes per effect and in combination. Report unsupported formats explicitly.
+**Accept** when the [SSR checks](../../examples/ssr-check/) exercise the public API on supported profiles. That API is not in the engine: commit `427055bc` took it out of 0.6.0, so restore it with the feature. Check off-screen misses, moving occluders, mirrored surfaces, clear depth, glass, alpha coverage and camera cuts. Compare occlusion on a flat wall and at a corner. Record full-frame cost and target bytes per effect and in combination. Report unsupported formats explicitly.
 
 ## 0.8.8 · Extend lighting and materials
 
 Use the material update path from 0.8.4. Keep optional variants outside the ordinary metallic-roughness path.
+
+Decided 21 December 2026:
+
+- The KHR lobes share one feature bit and one lazily loaded module. A factor of 0 turns a lobe off. Clearcoat is the template.
+- The material feature word is first widened to two words, as a refactor that keeps stock shader texts and program keys byte-identical. Separate AO, alpha hashing and clipping take bits from the second word.
+- The seven extensions from the Three.js comparison are sheen, anisotropy, iridescence, diffuse roughness, bump, AVIF and the animation pointer.
+- The two from the Babylon.js comparison are node visibility and material variants.
 
 - **A** Add `KHR_materials_sheen`, `KHR_materials_anisotropy`, `KHR_materials_iridescence` and `KHR_materials_diffuse_roughness`. Implement each through parser, pack, reader, descriptor and both renderers. Test factors, texture channels and colour spaces independently. Update the [support table](../reference/gltf-support.md) only after verification.
 - **B** Add rectangular area lighting, IES spot profiles and projected textures independently. Document shadow support per light. Measure light-list and sampler costs in a mixed scene.
@@ -178,6 +199,7 @@ Defer the other Babylon.js proposals. These include interactive panels on 3D sur
 
 ## Release checks for each version
 
+- Keep default packs byte-identical unless the model uses the new feature.
 - Keep [the engine contract](../../ARCHITECTURE.md#1-ground-rules). Use independent TypeScript implementations, zero runtime dependencies and no WebAssembly. Keep third-party implementations in benchmarks. Exercise public features in two unrelated games, for example a puzzle and a driving game.
 - Run the [source and package checks](setup-and-testing.md) for affected entries. Compare disabled features against the previous release. Preserve [startup](../../tools/start-ceiling.json) and [first-frame limits](../../tools/first-frame-ceiling.json) for 2D and 3D. Require no extra pass, persistent allocation or steady-state frame allocation when unused.
 - Verify affected pages on WebGPU and WebGL 2 with zero GPU errors, zero late compiles and flat heap over 300 frames. Apply the [quality checks](benchmarks-and-quality.md#merge-gate-for-rendering-changes) to rendering changes. Record the fallback for every unsupported combination.

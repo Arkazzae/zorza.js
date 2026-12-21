@@ -435,7 +435,7 @@ This section first quoted 939 MiB and 72 MiB for the last and the first row. The
 
 ## 19. Image quality
 
-**Scope.** [Cluster LOD and GI](#21-cluster-lod-and-diffuse-gi) and [interior rendering](#22-interior-lighting-materials-and-visibility) are required. The latter includes box-projected local reflections and short-range contact shading. Three candidates remain optional. They cover ambient occlusion on indirect light only, cloth (`KHR_materials_sheen` and `KHR_materials_diffuse_transmission`) and shadows that soften with distance. Temporal screen-space reflections and GI remain in the [0.9.0 plan](plan-0.9.0.md).
+**Scope.** [Cluster LOD and GI](#21-cluster-lod-and-diffuse-gi) and [interior rendering](#22-interior-lighting-materials-and-visibility) are required. The latter includes box-projected local reflections and short-range contact shading. Three candidates remain optional. They cover ambient occlusion on indirect light only, cloth (`KHR_materials_sheen` and `KHR_materials_diffuse_transmission`) and shadows that soften with distance. Screen-space reflections are planned in [0.8.7 of the 3D roadmap](plan-0.9.0-3d.md#087--add-screen-effects-and-cameras), with ambient occlusion on ambient light only. GI work remains in the [0.9.0 plan](plan-0.9.0.md#r1-and-r2-path-tracing-baking-and-gpu-probes).
 
 **Gate.** Every effect is off by default. A scene without it compiles the same shader text, draws the same pixels and loads the same bytes, and the 51 reference models keep their hashes on both backends. Each effect is compared with a reference integral or with three.js and Babylon.js, and its record states GPU time per pass and memory per view at 1920 × 1080 and 2560 × 1664.
 

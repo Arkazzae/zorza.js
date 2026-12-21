@@ -1,6 +1,6 @@
 # RFC 21: Liquids (`src/physics/`, `src/render/`, `shaders/`)
 
-Planned as 11 shippable pieces (`B1–V2`) backed by measured Node CPU prototypes. Pieces `B1`, `B2`, `P1`, `P2`, and `V1` don't depend on RFC 20, and the whole design uses zero material feature-word bits.
+Partly built. Buoyancy and water volumes are in [`zorzajs/physics`](../../src/physics/water.ts), and an experimental [`createWater`](../../src/render/water.ts) draws water as a screen hook. The other layers are planned. The design has 11 shippable pieces (`B1–V2`) backed by measured Node CPU prototypes. Pieces `B1`, `B2`, `P1`, `P2`, and `V1` don't depend on RFC 20, and the whole design uses zero material feature-word bits.
 
 ## 7 independent layers
 
