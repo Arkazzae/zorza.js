@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packUsage, runPackCli } from './pack.ts';
 
-const help = `${packUsage('zorzajs pack', 'zorzajs inspect')}\n  zorzajs analyze <file.glb|file.gltf|file.bin> [--json] [--max-bytes <n>]\n  zorzajs audio <sprite|manifest|envelope|loudness> [options]\n  zorzajs init <name> [--template <template>] [--lang js|ts] [--yes]\n  zorzajs bench --compare <rev> --scene <id> [options]\n  zorzajs perf --budget <file> [options]\n  zorzajs profile --scene <id> [--out <file>] [options]`;
+const help = `${packUsage('zorzajs pack', 'zorzajs inspect')}\n  zorzajs analyze <file.glb|file.gltf|file.bin> [--json] [--max-bytes <n>]\n  zorzajs audio <sprite|manifest|envelope|loudness> [options]\n  zorzajs init <name> [--template <template>] [--lang js|ts] [--yes]\n  zorzajs bench --compare <rev> --scene <id> [options]\n  zorzajs perf --budget <file> [options]\n  zorzajs profile --scene <id> [--out <file>] [options]\n  zorzajs dashboard <file|folder...> [--out <file>]`;
 const [command, ...args] = process.argv.slice(2);
 const [input] = args;
 if (command === undefined || command === '--help' || command === '-h'
@@ -16,7 +16,7 @@ if (command === undefined || command === '--help' || command === '-h'
   process.exitCode = await runInitCli(args);
 } else if (command === 'pack') {
   process.exitCode = await runPackCli(args, help);
-} else if (command === 'bench' || command === 'perf' || command === 'profile') {
+} else if (command === 'bench' || command === 'perf' || command === 'profile' || command === 'dashboard') {
   // The benchmark pages and scenes are the repository's and are not published. The specifier is computed so that the
   // package build does not take the runner in (tools/build-package.ts follows literal imports).
   if (!existsSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'bench'))) {
@@ -24,9 +24,10 @@ if (command === undefined || command === '--help' || command === '-h'
       + 'Clone https://github.com/Arkazzae/zorza.js and run it there: node tools/cli.ts ' + command + ' ...');
     process.exitCode = 2;
   } else {
-    const runner = command === 'profile' ? './bench/profile.ts' : './bench/ab-cli.ts';
+    const runner = command === 'profile' ? './bench/profile.ts' : command === 'dashboard' ? './dashboard/cli.ts' : './bench/ab-cli.ts';
     const tool = await import(runner);
-    process.exitCode = command === 'profile' ? await tool.runProfileCli(args) : await tool.runBenchCli(command, args);
+    process.exitCode = command === 'profile' ? await tool.runProfileCli(args)
+      : command === 'dashboard' ? await tool.runDashboardCli(args) : await tool.runBenchCli(command, args);
   }
 } else if (command === 'analyze') {
   const { runAnalyzeCli } = await import('./analyze.ts');

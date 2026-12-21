@@ -39,6 +39,7 @@ npx zorzajs audio <sprite|manifest|envelope|loudness> ...
 node tools/cli.ts bench --compare <rev> --scene <id> [options]
 node tools/cli.ts perf --budget <file> [options]
 node tools/cli.ts profile --scene <id> [--out <file>] [options]
+node tools/cli.ts dashboard <file|folder...> [--out <file>]
 ```
 
 Entry point for the `zorzajs` binary shipped in the npm package. See the [project generator](../guides/init.md) for templates and defaults. The other commands delegate to `pack.ts`, [`analyze.ts`](#analyzets) and `tools/audio/`.
@@ -59,6 +60,27 @@ The file is a trace of version 1. `meta.build` is the commit hash, with `+workin
 The status is `complete` or `incomplete`. It is `incomplete` after a software adapter in a hardware run, dynamic resolution, GPU errors, missing frames, or GPU time on fewer than half of the frames. The exit status is 0, 4 for incomplete and 2 for a usage or set-up error.
 
 A revision older than this command cannot be profiled. Compare it with `bench`.
+
+## CLI `dashboard`
+
+`dashboard` reads run artifacts and writes one HTML file that compares revisions. It needs a checkout of the repository. The page holds no script and fetches nothing.
+
+```sh
+node tools/cli.ts profile --scene static10k --compare main --out bench/.runs/trace.json
+node tools/cli.ts dashboard bench/.runs --out dashboard.html
+```
+
+It reads `report.json` of `bench` and `perf` with the raw runs beside it, [trace files](api/devtools.md#trace-file) and [captures](api/devtools.md#frame-capture-and-replay). A folder is searched for `.json` files. `--out` is `dashboard.html` by default.
+
+Revisions are compared only within one profile. A profile is the command, scene, backend, size, quality, frame counts, vsync, browser and adapter. Revisions are in commit time order. Each profile shows p50, p95 and p99 of the frame interval, CPU and GPU time, the startup times and the peak tracked GPU memory, and a table of every row.
+
+A report gives the median of its runs. A trace gives nearest-rank percentiles of at least 30 frames. A value that was not measured is shown as missing and never as 0.
+
+A row keeps the status of its artifact or a worse one. A failed, incomplete or unreadable run stays on the page. A row is marked noisy when p95 spreads by more than 20 % across its runs or across rows of its revision. A verdict judges the candidate, so a baseline row and a trace are `recorded`, not `pass`.
+
+A row links its worst raw run or trace, with the outlier frames, and the captures of its scene and commit. Links are relative to the page, so keep the artifacts beside it.
+
+The exit status is 0, 1 when a file could not be read, and 2 for a usage error, a file named on its own that is not an artifact, or no run at all.
 
 ## CLI `bench` and `perf`
 
