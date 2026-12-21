@@ -65,6 +65,8 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   ],
   'src/gi': [
     { to: 'src/core', why: 'the standalone diffuse-light producer uses core triangle geometry' },
+    { to: 'src/gpu', from: ['src/gi/rays/host.ts', 'src/gi/rays/records.ts'], why: '§3: zorzajs/gi/rays owns GPU buffers and its struct tables' },
+    { to: 'shaders/ray-query.wgsl.ts', from: ['src/gi/rays/host.ts'], why: '§3: the ray query host compiles its own shader, loaded on request' },
   ],
   'src/gpu': [
     { to: 'src/core', why: '§3: core ← gpu' },
@@ -206,6 +208,14 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   ],
   shaders: [
     { to: 'src/core/assert.ts', why: 'shader construction uses the same load-time error class as the engine' },
+    {
+      to: 'src/gi/trace/layout.ts', from: ['shaders/ray-query.wgsl.ts'], why: '§6: the ray queries read the tracing core\'s records',
+      exception: true, back: true,
+    },
+    {
+      to: 'src/gi/rays/records.ts', from: ['shaders/ray-query.wgsl.ts'], why: '§6: WGSL declarations are generated from the struct tables',
+      exception: true, back: true,
+    },
     {
       to: 'src/render', why: '§5, §6: WGSL declarations are generated from the binding, struct and constant tables; §3 does not place shaders',
       exception: true, back: true,

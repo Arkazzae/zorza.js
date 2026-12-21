@@ -43,6 +43,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './core': 'src/core/index.ts',
   './cluster-lod': 'src/cluster-lod/index.ts',
   './gi': 'src/gi/index.ts',
+  './gi/rays': 'src/gi/rays.ts',
   './gi/worker': 'src/gi/worker.ts',
   './pack': 'src/pack/index.ts',
   './pack/worker': 'src/pack/worker.ts',
@@ -167,6 +168,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     types: ['DiffuseGi', 'DiffuseGiGrid', 'DiffuseGiLight', 'DiffuseGiMesh', 'DiffuseGiOptions', 'DiffuseGiUpdate', 'DiffuseGiVec3',
       'DiffuseGiWorkerOptions', 'DiffuseGiWorkerPort', 'WorkerDiffuseGi', 'WorkerDynamicDiffuseGi', 'DiffuseGiContentMesh',
       'DiffuseGiContentOptions', 'DiffuseGiContentSource', 'LightmapBake', 'LightmapBakeOptions'],
+  },
+  './gi/rays': {
+    values: ['buildBottomTree', 'TraceScene', 'createGpuRays'],
+    types: ['BottomTree', 'BottomTreeOptions', 'GpuRays', 'GpuRaysOptions', 'GpuRayHits', 'GpuRayTraceOptions'],
   },
   './gi/worker': { values: ['serveDiffuseGi'], types: ['DiffuseGiWorkerScope'] },
   './pack': {

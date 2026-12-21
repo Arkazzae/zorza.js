@@ -39,6 +39,8 @@ export class TraceScene {
   readonly topRoot: number;
   /** Set by every transform change; the next trace rebuilds the top tree. */
   dirty = true;
+  /** Counts transform changes, so a copy of the scene (the GPU's) knows when it is stale, whoever committed. */
+  revision = 0;
   readonly #builder: TreeBuilder;
   readonly #boxes: Float32Array;
   readonly #boxWords: Uint32Array;
@@ -115,6 +117,7 @@ export class TraceScene {
     x[o + 9] = px; x[o + 10] = py; x[o + 11] = pz;
     this.instanceWords[instance * INSTANCE_WORDS + 2] = rotated ? 0 : INSTANCE_IDENTITY;
     this.dirty = true;
+    this.revision++;
   }
 
   /**
@@ -150,6 +153,7 @@ export class TraceScene {
     const mirrored = (sx < 0) !== (sy < 0) !== (sz < 0);
     this.instanceWords[instance * INSTANCE_WORDS + 2] = (identity ? INSTANCE_IDENTITY : 0) | (mirrored ? INSTANCE_MIRRORED : 0);
     this.dirty = true;
+    this.revision++;
   }
 
   /** Rebuilds the top tree from the instances' current boxes. The trace calls it when the scene is dirty. */
