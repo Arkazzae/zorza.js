@@ -707,6 +707,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   let submissions: (FrameQueue & { destroy(): void }) | undefined;
   const releaseScene = (scene: Scene, internal: SceneCore): void => {
     scenes.delete(scene);
+    // A kept Scene object is the editor's key: the entry would keep the editor, and through it the scene's content.
+    sceneEditors.delete(scene);
     if (shownScene === scene) { shownScene = null; shownCamera = null; }
     if (st === null) return;
     // Its view lists go with it.

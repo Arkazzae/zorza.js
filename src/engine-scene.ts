@@ -363,6 +363,7 @@ export function wrapScene(
       if (lights !== null) destroyLights(lights);
       // Its queued edits fail and a prepared one is discarded before the scene's GPU side goes.
       editor?.destroy();
+      editor = null; // it reaches the scene's content and arenas
       if (fx !== null) fx.release();
       // The labels go with their elements (createLabels).
       labelHost.labels?.release();

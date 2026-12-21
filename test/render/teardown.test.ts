@@ -573,7 +573,7 @@ test('scenes created and destroyed in a loop: no pipeline, counter, live object 
   }
 });
 
-test('a destroyed scene that picked is held by nothing', async () => {
+test('a destroyed scene that picked and could be edited is held by nothing: not by picking, not by the edit listeners', async () => {
   const r = await rig();
   try {
     const picking = content();
@@ -581,8 +581,8 @@ test('a destroyed scene that picked is held by nothing', async () => {
     const refs: WeakRef<object>[] = [];
     const kept: Scene[] = [];
     // In a function of its own, as above.
-    const run = async (): Promise<void> => {
-      const scene = await r.engine.createScene(data);
+    const run = async (editable: boolean): Promise<void> => {
+      const scene = await r.engine.createScene(data, { editable });
       scene.add('crate');
       frames(r, scene, 1);
       scene.pick(new Float32Array([0, 0.5, 9, 0, 0, -1]), createMeshHit());
@@ -591,8 +591,8 @@ test('a destroyed scene that picked is held by nothing', async () => {
       scene.destroy();
       kept.push(scene);
     };
-    await run();
-    await run();
+    await run(false);
+    await run(true);
     await collect();
     assert.deepEqual(refs.map((w, i) => (w.deref() === undefined ? -1 : i)).filter((i) => i >= 0), [], 'scene state still reachable');
     assert.equal(kept.length, 2);
