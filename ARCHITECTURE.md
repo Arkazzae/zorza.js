@@ -71,6 +71,8 @@ src/
   gi/        CPU producers of diffuse irradiance grids (`zorzajs/gi`), the full sweep and the dynamic one that re-solves
              what a change reaches (`schedule.ts`), traced on their own two-level BVH in gi/trace: f32 triangle records
              and nodes, one buffer each, laid out for a WGSL traversal
+  devtools/  the optional `zorzajs/devtools` entry: a bounded frame trace, its statistics and JSON file, collection
+             through the engine's public methods and stats, and an overlay loaded on its own. The engine never imports it
   ui/        HTML anchors: instances and world points projected to CSS pixels from a 3D or 2D camera; the optional
              `zorzajs/ui` entry: localisation, row and column layout and a menu (type imports of 2D and
              input only)
@@ -214,7 +216,7 @@ The TypeScript CLI scripts run directly on Node 24+ (full reference: [docs/refer
 
 ## 10. Public API shape
 
-Games update engine-owned typed arrays and handles each frame. The npm package `zorzajs` exposes the root entry and `/2d`, `/anim`, `/audio`, `/input`, `/physics`, `/physics2d`, `/asset`, `/geometry`, `/controls`, `/ui`, `/core`, `/gi`, `/gi/worker`, `/pack`, `/pack/worker`, `/pack/analyze`, `/materials`, `/exchange`, `/exr`, `/svg` and `/font` as type-stripped JS and `.d.ts` declarations. Only the two worker entries (`/gi/worker`, `/pack/worker`) register a handler on import. `/core` includes `Stepper`, a fixed-rate loop for a caller-owned simulation (rate, tempo, a per-frame step cap, an optional wall-clock budget, pause and single step) that reports steps run, dropped time and the interpolation fraction, and needs no engine.
+Games update engine-owned typed arrays and handles each frame. The npm package `zorzajs` exposes the root entry and `/2d`, `/anim`, `/audio`, `/input`, `/physics`, `/physics2d`, `/asset`, `/geometry`, `/controls`, `/ui`, `/core`, `/gi`, `/gi/worker`, `/pack`, `/pack/worker`, `/pack/analyze`, `/materials`, `/exchange`, `/exr`, `/svg`, `/font` and `/devtools` as type-stripped JS and `.d.ts` declarations. Only the two worker entries (`/gi/worker`, `/pack/worker`) register a handler on import. `/core` includes `Stepper`, a fixed-rate loop for a caller-owned simulation (rate, tempo, a per-frame step cap, an optional wall-clock budget, pause and single step) that reports steps run, dropped time and the interpolation fraction, and needs no engine.
 
 `scene.destroy()` releases the scene resource scope (returning byte counters to their pre-scene values), invalidates all scene handles, and cleanly aborts if called inside `update`. `engine.destroy()` stops the loop, destroys all live scenes, releases shared GPU resources, and destroys the `GPUDevice`. Both calls are idempotent. Signatures: [API reference](docs/reference/api-reference.md) and the one-page [API digest](docs/reference/api-digest.md), which opens with the 0.7.2 and 0.7.1 additions. `Stepper` is in the [modules reference](docs/reference/api/modules.md#fixed-rate-stepping).
 

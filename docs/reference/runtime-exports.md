@@ -75,6 +75,11 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 - `exportObj`, `exportPly`, `exportStl`, `importObj`, `importPly`, `importStl`
 
+## `zorzajs/devtools`
+
+- `CPU_PHASES`, `GPU_PASSES`, `TRACE_FORMAT`, `TRACE_MARKS`, `TRACE_VERSION`, `attach`, `createTrace`, `exportTrace`
+- `findSpike`, `frameCost`, `nearbyOrdinary`, `openOverlay`, `readTrace`, `statistics`, `summarize`, `watchQueue`
+
 ## `zorzajs/geometry`
 
 - `box`, `buildMesh`, `buildMeshes`, `capsule`, `catmullRomCurve`, `circle`, `cone`, `createModel`

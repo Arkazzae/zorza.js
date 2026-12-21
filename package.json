@@ -46,6 +46,7 @@
     "./pack/analyze": "./src/pack/analyze.ts",
     "./materials": "./src/materials/index.ts",
     "./ui": "./src/ui/index.ts",
+    "./devtools": "./src/devtools/index.ts",
     "./package.json": "./package.json"
   },
   "files": [
