@@ -1,0 +1,425 @@
+// saveScene: reads the live scene into the records of types.ts. It reads the same arrays the objects do
+// (SceneInspect, scene/many-hook.ts) and changes nothing in the scene. Load-time and tool-time code: it allocates.
+
+import { fail } from '../core/assert.ts';
+import { sha256Hex } from '../pack/sha256.ts';
+import { INSTANCE_FLOATS, I_MATERIAL, itemOf, type DynamicSet } from '../render/dynamic-draws.ts';
+import { I_LIGHT_MASK } from '../render/instance-layout.ts';
+import { LIGHT_FLOATS, L_INFO } from '../render/lights.ts';
+import { FEATURE_IMPOSTOR, UNLIT } from '../render/materials.ts';
+import type { AuthoredModel } from '../asset/authored-visibility.ts';
+import type { PostSettings } from '../render/post-settings.ts';
+import type { Camera } from '../scene-contract/camera.ts';
+import type { Scene } from '../engine.ts';
+import type { SceneNode, Taggable } from '../scene/groups.ts';
+import type { Instance } from '../scene/instance.ts';
+import type { Light } from '../scene/light-object.ts';
+import { manyHosts, type SceneInspect } from '../scene/many-hook.ts';
+import { parseSnapshot } from './check.ts';
+import {
+  SNAPSHOT_FORMAT, SNAPSHOT_VERSION, type SceneSnapshot, type SnapshotAsset, type SnapshotCamera, type SnapshotLight,
+  type SnapshotNode, type SnapshotParams, type SnapshotPart, type SnapshotPlacement, type SnapshotRef,
+} from './types.ts';
+
+/**
+ * Material variants, where the game has a way to choose them. With `variants`, a snapshot keeps a chosen variant's
+ * name in place of the materials, and restoreScene selects it again.
+ */
+export interface SnapshotVariants {
+  /** The variant chosen on `object`, or null for the authored materials. */
+  of(object: Instance): string | null;
+  /** Chooses `variant` on `object`; false when it has none of that name, which leaves it as it is. */
+  select(object: Instance, variant: string): boolean;
+}
+
+/** Something of the scene that the snapshot does not hold. */
+export interface SnapshotOmission {
+  /** The node, light or camera. */
+  readonly id: string;
+  readonly what: 'follow' | 'joint attachment' | 'attachment' | 'listeners' | 'animation';
+}
+
+export interface SaveOptions {
+  /**
+   * The assets the scene's content was made from, by the name your resolver knows them by: their bytes, or a hash
+   * hashAsset gave earlier. restoreScene refuses bytes that hash differently.
+   */
+  readonly assets?: Readonly<Record<string, Uint8Array | ArrayBuffer | string>>;
+  /** The cameras to keep, by name. A camera in a group must be here. */
+  readonly cameras?: Readonly<Record<string, Camera>>;
+  /** The placements of addAuthoredModel to keep, by an id of your choice. */
+  readonly placements?: Readonly<Record<string, AuthoredModel>>;
+  /** Engine.post, to keep the post-processing settings. */
+  readonly post?: PostSettings;
+  readonly variants?: SnapshotVariants;
+  /** Told of each thing of the scene that the snapshot leaves out. */
+  readonly onOmitted?: (omission: SnapshotOmission) => void;
+}
+
+/** 'sha256:' and the SHA-256 (FIPS 180-4) of an asset's bytes in hex. */
+export function hashAsset(bytes: Uint8Array | ArrayBuffer): string {
+  return 'sha256:' + sha256Hex(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+}
+
+/** The ids given to objects without one of their own: kept per object, so a second save names them as the first did. */
+export const objectIds = new WeakMap<object, string>();
+export const serials = new WeakMap<object, number>();
+
+/** The live Instance's members that the snapshot reads besides the public ones (src/scene/instance.ts). */
+type Inner = Instance & { readonly _model?: string; readonly _parts?: readonly Instance[] };
+
+const numbers = (a: ArrayLike<number>, from: number, n: number): number[] => {
+  const out = new Array<number>(n);
+  for (let i = 0; i < n; i++) out[i] = a[from + i];
+  return out;
+};
+const xyz = (v: { readonly x: number; readonly y: number; readonly z: number }): number[] => [v.x, v.y, v.z];
+const sorted = <T>(record: Readonly<Record<string, T>> | undefined): [string, T][] =>
+  Object.entries(record ?? {}).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+
+/** One number when the three are equal. */
+const uniform = (x: number, y: number, z: number): number | number[] => (x === y && y === z ? x : [x, y, z]);
+
+/** The names of an arena's meshes by index. */
+export function meshNames(state: SceneInspect): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const [name, index] of state.core.arena.names) if (!out.has(index)) out.set(index, name);
+  return out;
+}
+
+/** Each material's name when it names it alone, else its index. */
+export function materialRef(state: SceneInspect): (index: number) => SnapshotRef {
+  const count = new Map<string, number>();
+  for (const name of state.materialNames) if (name) count.set(name, (count.get(name) ?? 0) + 1);
+  return index => {
+    const name = state.materialNames[index];
+    return name && count.get(name) === 1 ? name : index;
+  };
+}
+
+/** The scene's parts for a snapshot; refuses what is not a scene, or one with edits. */
+export function inspect(scene: Scene, what: string): SceneInspect {
+  const host = manyHosts.get(scene) ?? fail(`${what}: expected a scene of createScene`);
+  if (scene.destroyed) fail(`${what}: the scene was destroyed`);
+  const state = host.inspect();
+  // Edits add and release meshes and materials that no asset holds (RFC 22).
+  if (state.editable) fail(`${what}: a snapshot cannot hold an editable scene (SceneOptions.editable)`);
+  return state;
+}
+
+/**
+ * The scene as it is now: groups, instances, lights, the cameras and placements named in `options`, live material and
+ * scene values, and the assets by name and hash. No geometry, texture or code. The same scene gives the same
+ * snapshot; snapshotToJson gives the same bytes.
+ * @throws {EngineError} On application data that is not JSON, and on what cannot be named (docs/reference/api/snapshot.md).
+ * @example
+ * const text = snapshotToJson(saveScene(scene, { assets: { level: packBytes }, cameras: { main: camera } }));
+ */
+export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapshot {
+  const state = inspect(scene, 'saveScene');
+  const { core, dyn, att, groups } = state;
+  const omit = (id: string, what: SnapshotOmission['what']): void => options.onOmitted?.({ id, what });
+  const meshes = meshNames(state);
+  const meshRef = (index: number): SnapshotRef => meshes.get(index) ?? index;
+  const material = materialRef(state);
+  const tagsOf = (object: Taggable): { tags?: string[] } => {
+    const tags = groups?.tagsOf(object) ?? [];
+    return tags.length === 0 ? {} : { tags };
+  };
+
+  const assets: SnapshotAsset[] = sorted(options.assets).map(([name, value]) =>
+    ({ name, hash: typeof value === 'string' ? value : hashAsset(value) }));
+
+  const cameraList = sorted(options.cameras);
+  const cameraNames = new Map<Camera, string>();
+  for (const [name, camera] of cameraList) {
+    if (cameraNames.has(camera)) fail(`saveScene: cameras.${name} is also cameras.${cameraNames.get(camera)}`);
+    cameraNames.set(camera, name);
+  }
+
+  // The instances and lights of placements are saved with their placement.
+  const placed = new Set<object>();
+  const placementList = sorted(options.placements);
+  const placementNodes = new Map<object, { id: string; source: number }>();
+  for (const [id, placement] of placementList) {
+    for (const source of placement.sources()) {
+      for (const instance of placement.instances(source)) {
+        if (instance._root !== state.objects) fail(`saveScene: placements.${id} is of another scene`);
+        placed.add(instance);
+      }
+      const light = placement.light(source);
+      if (light) placed.add(light);
+    }
+  }
+
+  const lights: SnapshotLight[] = [];
+  const lightIndex = new Map<Light, number>();
+  const readLight = (light: Light): SnapshotLight => {
+    const list = light._list, at = light.index * LIGHT_FLOATS + L_INFO, kind = light.kind, linked = light._linked !== null;
+    // A light linked on its own keeps its direction in its node's space; a packed node derives it from its pose.
+    const aim = light._linked?.object === light ? light._linked._aim : null;
+    return {
+      slot: light.index,
+      ...(light.name === null ? {} : { name: light.name }),
+      kind, color: [light.color.x, light.color.y, light.color.z], intensity: light.intensity,
+      ...(kind === 'directional' ? {} : { range: light.range, ...(linked ? {} : { position: xyz(light.position) }) }),
+      ...(kind === 'point' ? {} : aim ? { direction: numbers(aim, 0, 3) } : linked ? {} : { direction: xyz(light.direction) }),
+      ...(kind === 'spot' ? { innerAngle: light.innerAngle, outerAngle: light.outerAngle } : {}),
+      layer: list.u32[at + 1], channels: list.u32[at + 3], castShadows: list.wantsShadow[light.index] !== 0,
+      visible: light.visible, ...tagsOf(light),
+    };
+  };
+  for (const light of state.lights.bySlot) {
+    if (light === null || placed.has(light)) continue;
+    lightIndex.set(light, lights.length);
+    lights.push(readLight(light));
+  }
+
+  // The instances of scene.add, in slot order.
+  const all = (state.objects?.objects ?? []).filter((o): o is Inner =>
+    o !== undefined && o.alive && o._modelOwner === undefined && !placed.has(o));
+  const nodes: SnapshotNode[] = [];
+  const written = new Set<Instance>();
+  const nodeIds = new Set<string>();
+  const linkedInstances: Instance[] = [];
+  const roots: SceneNode[] = groups?.roots() ?? [];
+  const collect = (node: SceneNode): void => {
+    nodeIds.add(node.id);
+    for (const child of node.children) collect(child);
+  };
+  for (const root of roots) collect(root);
+
+  const idOf = (o: Instance): string => {
+    let id = objectIds.get(o);
+    if (id === undefined || nodeIds.has(id)) {
+      let n = serials.get(scene) ?? 0;
+      do id = `obj-${++n}`; while (nodeIds.has(id));
+      serials.set(scene, n);
+      objectIds.set(o, id);
+    }
+    return id;
+  };
+
+  // The children each instance carries (instance.parent), in slot order.
+  const children = new Map<Instance, Inner[]>();
+  const parentOf = new Map<Instance, Instance>();
+  const listed = new Set<Instance>(all);
+  for (const o of all) {
+    const slot = o.slot, row = att.count !== 0 && slot < att.slotCapacity ? att.rowOf[slot] : -1;
+    if (row < 0 || att.joint[row] >= 0) continue;
+    const parent = o.parent;
+    if (parent === null || !listed.has(parent)) continue;
+    parentOf.set(o, parent);
+    const list = children.get(parent);
+    if (list) list.push(o); else children.set(parent, [o]);
+  }
+
+  /** The fields of an instance but its place in the tree and its pose. */
+  const look = (o: Inner): Partial<SnapshotNode> => {
+    const slot = o.slot, items = dyn.itemCount[slot], first = itemOf(dyn, slot, 0) * INSTANCE_FLOATS;
+    const uv = dyn.uvx !== null && dyn.uvx.on[slot] !== 0 ? numbers(dyn.uvx.values, slot * 4, 4) : undefined;
+    const variant = options.variants?.of(o) ?? null;
+    const visibility = dyn.visibility === null ? 1 : dyn.visibility[slot];
+    const mask = dyn.recordsU32[first + I_LIGHT_MASK];
+    const model = o._model;
+    const materials = (): SnapshotRef[] => Array.from({ length: items }, (_, k) => {
+      return material(dyn.recordsU32[itemOf(dyn, slot, k) * INSTANCE_FLOATS + I_MATERIAL]);
+    });
+    return {
+      ...(model !== undefined ? { model } : { mesh: meshRef(dyn.mesh[slot]) }),
+      // A model's parts keep their own materials.
+      ...(variant !== null ? { variant } : model !== undefined ? {} : { materials: materials() }),
+      tint: numbers(dyn.tint, slot * 4, 4),
+      ...(dyn.user !== null && (dyn.user[slot * 3] || dyn.user[slot * 3 + 1] || dyn.user[slot * 3 + 2]) ? { user: numbers(dyn.user, slot * 3, 3) } : {}),
+      ...(uv === undefined ? {} : { uv }),
+      ...(dyn.fields === null ? {} : { params: fieldValues(dyn, slot) }),
+      castShadows: dyn.castShadow[slot] !== 0, visibility, lightMask: mask,
+    };
+  };
+
+  /** The pose an instance keeps itself: its slot, or its offset as a child. */
+  const pose = (o: Instance): Pick<SnapshotNode, 'position' | 'rotation' | 'euler' | 'scale'> => {
+    const slot = o.slot, row = parentOf.has(o) ? att.rowOf[slot] : -1;
+    const a = row < 0 ? dyn.transforms : att.offset, b = (row < 0 ? slot : row) * 8;
+    const s = a[b + 3];
+    let scale: number | number[] = s;
+    if (row < 0) {
+      const st = dyn.st;
+      // The products are exact in double precision, so a restore divides them back into the same ratios.
+      if (st !== null && st.capable[slot] !== 0) scale = uniform(s * st.ratios[slot * 4], s * st.ratios[slot * 4 + 1], s * st.ratios[slot * 4 + 2]);
+    } else if (att.kind[row] !== 0) {
+      scale = uniform(s * att.offsetAxes[row * 4], s * att.offsetAxes[row * 4 + 1], s * att.offsetAxes[row * 4 + 2]);
+    }
+    const r = o._rotation;
+    const known = r !== null && r.x_ === r.x_ && a[b + 4] === r.lx && a[b + 5] === r.ly && a[b + 6] === r.lz && a[b + 7] === r.lw;
+    return {
+      position: numbers(a, b, 3), rotation: numbers(a, b + 4, 4), scale,
+      ...(known ? { euler: [r.x_, r.y_, r.z_, r.order] } : {}),
+    };
+  };
+
+  const noteLost = (o: Inner, id: string): void => {
+    const slot = o.slot, row = att.count !== 0 && slot < att.slotCapacity ? att.rowOf[slot] : -1;
+    if (row >= 0 && !parentOf.has(o)) omit(id, att.joint[row] >= 0 ? 'joint attachment' : 'attachment');
+    if (o._binding !== null) omit(id, 'follow');
+    if (o._on?.some(list => list.length > 0)) omit(id, 'listeners');
+    if ((o as { playing?: unknown }).playing) omit(id, 'animation');
+  };
+
+  /** An instance that is in no group, and what hangs from it. */
+  const instance = (o: Inner, parent: string | undefined): void => {
+    if (written.has(o)) return;
+    written.add(o);
+    const id = idOf(o), row = parentOf.has(o) ? att.rowOf[o.slot] : -1;
+    noteLost(o, id);
+    nodes.push({
+      id, ...(parent === undefined ? {} : { parent, onParentRemoved: att.policy[row] === 1 ? 'detach' : 'remove' }),
+      ...pose(o), visible: o.visible, ...tagsOf(o), ...look(o),
+    } as SnapshotNode);
+    for (const child of children.get(o) ?? []) instance(child, id);
+  };
+
+  const group = (n: SceneNode): void => {
+    const object = n.object;
+    const kind = object === null ? 'group' : 'viewProj' in object ? 'camera' : '_parts' in object && '_rest' in object ? 'placement'
+      : '_list' in object ? 'light' : 'instance';
+    const q = n.quaternion, rotation = [q.x, q.y, q.z, q.w];
+    const entry: Record<string, unknown> = {
+      id: n.id, ...(n.name === null ? {} : { name: n.name }), ...(n.parent === null ? {} : { parent: n.parent.id }),
+      position: xyz(n.position), rotation, scale: uniform(n.scale.x, n.scale.y, n.scale.z),
+      ...(n._angles ? { euler: [n.rotation.x, n.rotation.y, n.rotation.z, n.rotation.order] } : {}),
+      visible: n.visible, ...(n.data === undefined ? {} : { data: n.data }),
+    };
+    if (kind === 'group') Object.assign(entry, tagsOf(n));
+    else if (kind === 'instance') {
+      const o = object as Inner;
+      linkedInstances.push(o);
+      written.add(o);
+      objectIds.set(o, n.id);
+      noteLost(o, n.id);
+      Object.assign(entry, tagsOf(o), look(o));
+    } else if (kind === 'light') {
+      entry.light = lightIndex.get(object as Light) ?? fail(`saveScene: group '${n.id}' holds a light of a placement that is not in options.placements`);
+    } else if (kind === 'camera') {
+      entry.camera = cameraNames.get(object as Camera) ?? fail(`saveScene: group '${n.id}' holds a camera that options.cameras does not name`);
+    } else {
+      const at = placementNodes.get(object as object) ?? fail(`saveScene: group '${n.id}' holds a packed node of a placement that is not in options.placements`);
+      entry.placement = at.id;
+      entry.source = at.source;
+      Object.assign(entry, tagsOf(n));
+    }
+    nodes.push(entry as unknown as SnapshotNode);
+    if (kind === 'instance') for (const child of children.get(object as Instance) ?? []) instance(child, n.id);
+    for (const child of n.children) group(child);
+  };
+
+  // A linked packed node is a handle that AuthoredModel.node gives again while it lives.
+  const findPlacementNodes = (n: SceneNode): void => {
+    if (n.object !== null && '_rest' in n.object) {
+      const handle = n.object;
+      for (const [id, placement] of placementList) {
+        if (placement.sources().includes(handle.source) && placement.node(handle.source) === handle) placementNodes.set(handle, { id, source: handle.source });
+      }
+    }
+    for (const child of n.children) findPlacementNodes(child);
+  };
+  for (const root of roots) findPlacementNodes(root);
+  for (const root of roots) group(root);
+  for (const o of all) if (o._linked === null && !parentOf.has(o)) instance(o, undefined);
+
+  const placements: SnapshotPlacement[] = placementList.map(([id, placement]) => ({
+    id, model: placement.model,
+    nodes: placement.sources().map(source => {
+      const parts = placement.instances(source).map((o: Inner): SnapshotPart => {
+        const { mesh, materials, variant, tint } = look(o);
+        noteLost(o, `${id}/${source}`);
+        return {
+          mesh: mesh!, visible: o.visible, tint: tint!,
+          materials: materials ?? Array.from({ length: dyn.itemCount[o.slot] }, (_, k) =>
+            material(dyn.recordsU32[itemOf(dyn, o.slot, k) * INSTANCE_FLOATS + I_MATERIAL])),
+          ...(variant === undefined ? {} : { variant }), ...tagsOf(o),
+          ...(o._linked === null ? (({ position, rotation, scale }) => ({ position, rotation, scale }))(pose(o)) : {}),
+        };
+      });
+      const light = placement.light(source);
+      return { source, visible: placement.localVisible(source), parts, ...(light ? { light: readLight(light) } : {}) };
+    }),
+  }));
+
+  const cameras: SnapshotCamera[] = cameraList.map(([name, camera]) => {
+    let node: SceneNode | undefined;
+    const find = (n: SceneNode): void => {
+      if (n.object === camera) node = n;
+      for (const child of n.children) find(child);
+    };
+    for (const root of roots) find(root);
+    const area = camera.safeArea;
+    return {
+      name, projection: camera.projection, fovY: camera.fovY, near: camera.near, height: camera.height, far: camera.far,
+      ...(area === undefined ? {} : { safeArea: { x: area.x, y: area.y, width: area.width, height: area.height } }),
+      ...(node === undefined
+        ? { position: numbers(camera.position, 0, 3), target: numbers(camera.target, 0, 3), up: numbers(camera.up, 0, 3) }
+        : { aim: numbers(node._aim!, 0, 6) }),
+      ...tagsOf(camera),
+    };
+  });
+
+  const set = core.materials;
+  const materials = [...state.materialNames.keys()].slice(0, set.count).map(index => {
+    const live = scene.materials[index], lit = (set.featuresOf[index] & UNLIT) === 0;
+    const shaped = lit && (set.featuresOf[index] & FEATURE_IMPOSTOR) === 0;
+    const declared = set.hookParamsOf?.[index] ?? [];
+    const values: Record<string, number | readonly number[]> = {};
+    for (const p of declared) values[p.name] = live.params[p.name];
+    return {
+      material: material(index), color: [...live.color], alpha: live.alpha,
+      ...(lit ? { emissive: [...live.emissive], metallic: live.metallic, roughness: live.roughness } : {}),
+      ...(shaped ? { normalScale: live.normalScale, occlusionStrength: live.occlusionStrength } : {}),
+      ...(declared.length > 0 ? { params: values } : {}),
+    };
+  });
+
+  const screen = screenPasses(state).map(({ name, params }) => {
+    const values: Record<string, number | readonly number[]> = {};
+    for (const p of params) values[p] = scene.screen!.pass(name).params[p];
+    return { name, params: values };
+  });
+
+  const blocks = state.blocks.filter(b => b.alive).map(b => ({
+    mesh: meshRef(dyn.mesh[b._first]), capacity: b.capacity, count: b.count, transforms: numbers(b.transforms, 0, b.capacity * 8),
+  }));
+
+  const { fog, ambient } = scene;
+  return parseSnapshot({
+    format: SNAPSHOT_FORMAT, version: SNAPSHOT_VERSION, assets, nodes, lights, cameras, placements, blocks, materials, screen,
+    settings: {
+      exposure: scene.exposure, envIntensity: scene.envIntensity,
+      clearColor: Array.from(scene.clearColor), layers: Array.from(core.layers),
+      ...(fog === null ? {} : { fog: { color: Array.from(fog.color), density: fog.density } }),
+      ambient: {
+        sky: Array.from(ambient.sky), ground: Array.from(ambient.ground), intensity: ambient.intensity,
+        direction: Array.from(ambient.direction),
+      },
+    },
+    ...(options.post === undefined ? {} : { post: { ...options.post } }),
+  });
+}
+
+/** The instance fields of slot `slot` by name. */
+function fieldValues(dyn: DynamicSet, slot: number): SnapshotParams {
+  const fl = dyn.fields!, out: Record<string, number | number[]> = {};
+  for (const f of fl.layout.fields) {
+    const at = slot * fl.layout.floats + f.offset;
+    out[f.name] = f.width === 1 ? fl.values[at] : numbers(fl.values, at, f.width);
+  }
+  return out;
+}
+
+/** The screen passes whose parameters a game may set (Scene.screen), with their parameters' names. */
+export function screenPasses(state: SceneInspect): { name: string; params: string[] }[] {
+  const chain = state.core.chain, single = state.core.screen?.values;
+  const passes = chain ? chain.plan.passes.map(p => ({ name: p.name, values: p.values })) : single ? [{ name: single.def.name, values: single }] : [];
+  return passes
+    .filter(p => !p.values.water && p.values.def.params.length > 0)
+    .map(p => ({ name: p.name, params: p.values.def.params.map(d => d.name) }));
+}
