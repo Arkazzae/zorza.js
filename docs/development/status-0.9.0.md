@@ -250,7 +250,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | X6 Gaussian splatting (0.8.8) | C | absent | No splat code ([plan](plan-0.9.0-3d.md#c--experiments-and-decisions-by-090)). |
 | X7 GPU meshlets and visibility buffer (0.8.8) | C | absent | Cluster selection runs [on the CPU](../../src/render/cluster-draws.ts). |
 | X8 NURBS and Marching Cubes (0.8.9) | C | absent | [Tessellation](../../src/asset/tessellate.ts) has neither. |
-| X9 FBX and USD import, USDZ export (0.8.9) | C | absent | No converter ([plan](plan-0.9.0-3d.md#c--experiments-and-decisions-by-090)). |
+| X9 FBX and USD import, USDZ export (0.8.9) | C | done | [Record](experiments/fbx-usd.md): FBX and USDZ export proposed for later, USD import not adopted. |
 | X10 Visual editor scope (0.9.0) | C | absent | Needs rows 85-1 and 89-1 ([plan](plan-0.9.0-3d.md#c--experiments-and-decisions-by-090)). |
 | T1 Animation throttling | trial | partial | [Invisible instances](../../src/anim/world.ts) only advance their graph; no reduced pose rate. |
 | T2 Texture streaming and decoding | trial | partial | [Decoding is asynchronous](../../src/render/texture-decode.ts); there is no mip residency. |
