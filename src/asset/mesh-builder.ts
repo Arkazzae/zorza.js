@@ -12,7 +12,7 @@ import type { MeshDesc, SubmeshDesc, VertexAttributeDesc } from '../scene-contra
 import { UINT16_MAX_VERTICES, vertexAttributeListProblem, vertexStrideOf } from './pack-format.ts';
 import type { VertexAttributeInput } from './vertex-attributes.ts';
 import {
-  customBytes, emptyErrors, fixNormals, generateTangents, normalizeSourceTangents, packInfluences, quantRangesOf, quantizeStreams,
+  customBytes, fixNormals, generateTangents, normalizeSourceTangents, packInfluences, quantRangesOf, quantizeStreams,
 } from './vertex-streams.ts';
 import type { CustomStream, QuantRanges, VertexStreams } from './vertex-streams.ts';
 
@@ -465,7 +465,7 @@ function prepare(input: MeshInput, fn: string): Prepared {
     if (!Number.isFinite(Math.fround(ranges.uv0Scale[c]))) fail(`${where}: uvs span more than a float32 holds on axis ${'uv'[c]}`);
   }
   const layout = joints ? 'skinned' : 'static';
-  const vertices = quantizeStreams(s, layout, ranges, emptyErrors(), color !== null);
+  const vertices = quantizeStreams(s, layout, ranges, null, color !== null);
   return {
     pick: input.pick === true, stretch: input.stretch === true,
     name, layout, count: s.count, vertices, indices: tris, submeshes, ranges, colors: color !== null, split, pinned, mutable: input.mutable === true,

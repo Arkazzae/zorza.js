@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { buildMesh, buildMeshes, type MeshInput } from '../../src/asset/mesh-builder.ts';
 import { UNORM16_MAX, octDecodeSnorm16 } from '../../src/asset/pack-format.ts';
 import {
-  emptyErrors, fixNormals, generateTangents, packInfluences, quantRangesOf, quantizeStreams, type VertexStreams,
+  emptyErrors, fixNormals, gatherStreams, generateTangents, packInfluences, quantRangesOf, quantizeStreams, type VertexStreams,
 } from '../../src/asset/vertex-streams.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
@@ -356,4 +356,43 @@ test('every invalid input fails at build, naming the mesh and the field', () => 
   assert.equal(buildMeshes({ name: 'thing', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], wideIndices: false }).length, 1);
   // buildMeshes validates the same way and names itself.
   fails({ uvs: [0] }, /^buildMeshes: mesh 'thing': uvs has 1 numbers/, buildMeshes);
+});
+
+test('quantisation gives the same bytes whether or not the errors are measured, and for runs of one direction', () => {
+  // Runs of equal normals and tangents, their ends (one component apart, -0 against 0) and every optional stream.
+  const directions = [[0, 0, 1], [0, -0, 1], [1, 0, 0], [0.6, 0.8, 0], [0.6, 0.8, 1e-3], [-0.36, 0.48, -0.8]];
+  const runs = [0, 0, 0, 1, 0, 2, 2, 3, 3, 4, 4, 5, 5, 5];
+  const count = runs.length;
+  const random = mulberry32(7);
+  const floats = (n: number): Float32Array => Float32Array.from({ length: n }, () => random());
+  for (const [skinned, colors, tangents] of [[false, false, true], [true, true, true], [false, true, false], [true, false, false]]) {
+    const s: VertexStreams = {
+      count, position: floats(count * 3), normal: Float32Array.from(runs.flatMap((r) => directions[r])),
+      // The tangent runs break where the normal runs do not.
+      tangent: tangents ? Float32Array.from(runs.flatMap((r, v) => [...directions[v === 7 ? 5 : r], v % 2 ? 1 : -1])) : null,
+      uv0: floats(count * 2), uv1: floats(count * 2), color: colors ? floats(count * 4) : null,
+      joints: skinned ? Uint8Array.from({ length: count * 4 }, (_, i) => i % 7) : null,
+      weights: skinned ? Uint8Array.from({ length: count * 4 }, (_, i) => (i % 4 ? 0 : 255)) : null,
+    };
+    const layout = skinned ? 'skinned' : 'static', ranges = quantRangesOf([s]);
+    const measured = quantizeStreams(s, layout, ranges, emptyErrors(), colors);
+    assert.deepEqual(quantizeStreams(s, layout, ranges, null, colors), measured);
+    // A vertex on its own has no vertex before it: every code is computed.
+    const alone = runs.flatMap((_, v) => [...quantizeStreams(gatherStreams(s, [v]), layout, ranges, null, colors)]);
+    assert.deepEqual([...measured], alone);
+  }
+});
+
+test('tangents without UVs are those of UVs that are all one point', () => {
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  const normal = new Float32Array([0, 0, 1, 1, 0, 0, 0, -0.6, 0.8, -1, 0, 0]);
+  const streams = (uv0: Float32Array | null): VertexStreams => ({
+    count: 4, position: positions, normal, tangent: null, uv0, uv1: null, color: null, joints: null, weights: null,
+  });
+  const indices = new Uint32Array([0, 1, 2, 0, 2, 3]);
+  for (const split of [true, false]) {
+    const none = generateTangents(streams(null), indices, split), flat = generateTangents(streams(new Float32Array(8)), indices, split);
+    assert.deepEqual(none.streams.tangent, flat.streams.tangent);
+    assert.deepEqual([none.indices, none.generated, none.arbitrary, none.split], [indices, 0, 4, 0]);
+  }
 });
