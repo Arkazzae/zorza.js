@@ -1,0 +1,65 @@
+# GPU light transport
+
+`zorzajs/gi/gpu` is experimental. It runs diffuse light transport in WebGPU compute over the meshes, lights and sky of the [diffuse producer](gi.md), traced with the [GPU ray queries](gi-rays.md). It needs a `GPUDevice`. WebGL 2 has no compute shaders, so every function here rejects it; the CPU producer and bake of `zorzajs/gi` remain the route there.
+
+## Progressive camera image
+
+`createPathTracer` accumulates a path-traced image of the scene until you stop asking for more.
+
+```ts
+import { diffuseGiMeshes } from 'zorzajs/gi';
+import { createPathTracer } from 'zorzajs/gi/gpu';
+
+const meshes = await diffuseGiMeshes(content);
+const format = navigator.gpu.getPreferredCanvasFormat();
+const tracer = await createPathTracer(device, { meshes, lights, sky: [0.4, 0.5, 0.7] },
+  { width: canvas.width, height: canvas.height, format });
+context.configure({ device, format });
+
+function frame() {
+  tracer.step(camera);
+  tracer.present(context.getCurrentTexture().createView(), { denoise: tracer.samples < 256 });
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+```
+
+The camera is a perspective engine `Camera` or any object with `position`, `target`, `up` and `fovY`. A safe area is refused.
+
+- `step(camera)` traces at most `pathsPerStep` paths, submits them and returns the full samples each pixel has. A budget below one path per pixel covers the image over several steps.
+- A camera that moved, a setter (`setMeshTransform`, `setLight`, `setSky`, `setMeshEmission`) or `reset()` discards the samples. The first step after it gives the same bits as the first step of a new tracer with the same seed.
+- `accumulate(camera, samples, signal?)` steps until every pixel has that many, one step ahead of the GPU at most. An aborted signal rejects. To cancel a loop of your own, stop calling `step`.
+- `read({ denoise })` returns mean linear radiance, samples and the samples that left the scene at once, per pixel. `present(view, { denoise })` draws with the engine's tone mapping and sRGB encoding.
+- `destroy()` releases every buffer.
+
+<!-- members: zorzajs/gi/gpu PathTracerOptions -->
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `width` | `number` | required | Image width in pixels, 1 to 8192. |
+| `height` | `number` | required | Image height in pixels, 1 to 8192. |
+| `bounces` | `number` | `3` | Surfaces a path reflects from after the first, 0 to 16. At 0 the image holds direct light and the sky and emission one ray away. |
+| `pathsPerStep` | `number` | `262144` | Work bound of one step, 64 to 4,194,304. |
+| `seed` | `number` | `1` | Two seeds give independent images. |
+| `format` | `GPUTextureFormat` | none | Canvas format for `present`. |
+| `exposure` | `number` | `1` | Exposure of `present`. |
+| `toneMapping` | `'neutral' \| 'aces' \| 'agx' \| 'none'` | `'neutral'` | Tone mapping of `present`. |
+
+A value out of range throws, naming the option.
+
+### What it computes
+
+- Surfaces are the producer's: one constant albedo and emission per mesh, flat geometric normals, single-sided unless `doubleSided`. Textures enter only through the per-mesh averages of `diffuseGiMeshes`.
+- The reflection is the diffuse term of the raster path, `(1 − 0.04)(1 − (1 − V·H)^5) × albedo / π`, at every bounce. There is no specular lobe.
+- Lights follow the producer: point, spot and directional, one shadow ray each at every surface of a path. Emissive surfaces are found only by paths that hit them, so a small bright one converges slowly.
+- The sky is the producer's constant or six-direction radiance. Image-based environments are not sampled.
+- After three surfaces, Russian roulette ends dim paths without biasing the mean.
+
+### Denoising
+
+`denoise: true` filters a copy of the image with five edge-avoiding wavelet passes over the light divided by the albedo, guided by the normal, the surface plane and the sample variance. The raw sums are unchanged. It lowers the error while the image is noisy and keeps a bias of a few percent, so turn it off for a converged image.
+
+## Limits
+
+- The f32 traversal is [not watertight](gi-rays.md#where-it-differs-from-the-cpu-traversal). Rays leave a surface offset along its normal and back along the ray they came by; `examples/gi-path-check` counts the leaks of a closed room.
+- Positions far from the origin need a larger offset: it grows with the coordinates, at 2^-19 of their size, and is at least 0.0001 world units.
+- Sums are f32. Past about 100,000 samples a pixel, rounding outweighs further samples.

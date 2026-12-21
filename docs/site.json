@@ -240,6 +240,17 @@
       "api": [{ "pages": ["reference/api/gi-rays"] }]
     },
     {
+      "id": "gi-gpu",
+      "name": "GPU light transport",
+      "import": "zorzajs/gi/gpu",
+      "status": "experimental",
+      "importLine": "import { createPathTracer } from 'zorzajs/gi/gpu';",
+      "summary": "A progressive diffuse path tracer in WebGPU compute over the meshes, lights and sky of the diffuse GI producer.",
+      "source": "docs/reference/api/gi-gpu.md",
+      "guides": [{ "pages": [{ "doc": "reference/api/gi-gpu", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/gi-gpu"] }]
+    },
+    {
       "id": "materials",
       "name": "Material looks",
       "import": "zorzajs/materials",

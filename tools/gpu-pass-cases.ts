@@ -143,6 +143,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('volume-sdr', 'webgl2', { params: 'sdr=1' }, 'volume-check'),
   example('gi-worker-check', 'both', { mode: 'origin' }),
   example('gpu-rays-check', 'both', { mode: 'origin', timeout: 300 }),
+  example('gi-path-check', 'both', { mode: 'origin', timeout: 300 }),
   example('authored-scene-check', 'both', { mode: 'origin' }),
   example('variants-check', 'both'),
   example('cluster-gi-check', 'both'),
