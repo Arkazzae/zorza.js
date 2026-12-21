@@ -401,6 +401,8 @@ test('a destroyed scene: every object dead, every call a no-op or an EngineError
       add: [['crate'], { throws: true }],
       lights: [[], { throws: true }], addLight: [[content().lights[0]], { throws: true }],
       addEmitter: [['smoke'], { throws: true }],
+      createGroup: [[], { throws: true }], findByName: [['a'], { throws: true }], findAllByName: [['a'], { throws: true }],
+      findById: [['a'], { throws: true }], findByTag: [[{ any: ['a'] }], { throws: true }], tags: [[{}], { throws: true }],
       joints: [[], { check: (v) => (v as Float32Array).length === 0 }], transforms: [[], { check: (v) => (v as Float32Array).length === 0 }],
       labelHost: [[], { check: (v) => (v as Scene['labelHost']).labels === null }],
       internal: [[], { throws: true }], attachments: [[], { throws: true }],
