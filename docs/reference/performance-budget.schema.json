@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Zorza.js performance budget (zorzajs perf --budget)",
+  "oneOf": [
+    { "$ref": "#/$defs/profile" },
+    { "type": "array", "items": { "$ref": "#/$defs/profile" }, "minItems": 1 }
+  ],
+  "$defs": {
+    "amount": { "type": "number", "minimum": 0 },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scene", "backend", "resolution", "quality"],
+      "anyOf": [{ "required": ["limits"] }, { "required": ["relative"] }],
+      "properties": {
+        "$schema": { "type": "string" },
+        "scene": { "type": "string", "minLength": 1 },
+        "backend": { "enum": ["webgpu", "webgl2"] },
+        "resolution": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "minItems": 2, "maxItems": 2 },
+        "quality": { "enum": ["low", "medium", "high", "ultra"] },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "frameIntervalP95Ms": { "$ref": "#/$defs/amount" },
+            "cpuP95Ms": { "$ref": "#/$defs/amount" },
+            "gpuSpanP95Ms": { "$ref": "#/$defs/amount" },
+            "peakTrackedGpuMiB": { "$ref": "#/$defs/amount" },
+            "drawCallsMax": { "$ref": "#/$defs/amount" },
+            "lateCompiles": { "$ref": "#/$defs/amount" },
+            "gpuErrors": { "$ref": "#/$defs/amount" }
+          }
+        },
+        "relative": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["metric", "maxIncrease"],
+          "properties": {
+            "metric": {
+              "enum": ["frameIntervalP50Ms", "frameIntervalP95Ms", "frameIntervalP99Ms", "cpuP50Ms", "cpuP95Ms", "cpuP99Ms",
+                "gpuSpanP50Ms", "gpuSpanP95Ms", "gpuSpanP99Ms", "peakTrackedGpuMiB", "drawCallsMax"]
+            },
+            "maxIncrease": { "$ref": "#/$defs/amount" },
+            "baseline": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 // npm's zorzajs executable. Each subcommand delegates to the same tool used in a checkout.
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { packUsage, runPackCli } from './pack.ts';
 
-const help = `${packUsage('zorzajs pack', 'zorzajs inspect')}\n  zorzajs audio <sprite|manifest|envelope|loudness> [options]\n  zorzajs init <name> [--template <template>] [--lang js|ts] [--yes]`;
+const help = `${packUsage('zorzajs pack', 'zorzajs inspect')}\n  zorzajs audio <sprite|manifest|envelope|loudness> [options]\n  zorzajs init <name> [--template <template>] [--lang js|ts] [--yes]\n  zorzajs bench --compare <rev> --scene <id> [options]\n  zorzajs perf --budget <file> [options]`;
 const [command, ...args] = process.argv.slice(2);
 const [input] = args;
 if (command === undefined || command === '--help' || command === '-h'
@@ -13,6 +16,18 @@ if (command === undefined || command === '--help' || command === '-h'
   process.exitCode = await runInitCli(args);
 } else if (command === 'pack') {
   process.exitCode = await runPackCli(args, help);
+} else if (command === 'bench' || command === 'perf') {
+  // The benchmark pages and scenes are the repository's and are not published. The specifier is computed so that the
+  // package build does not take the runner in (tools/build-package.ts follows literal imports).
+  if (!existsSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'bench'))) {
+    console.error(`zorzajs: '${command}' needs the repository's benchmark, which the npm package does not carry.\n`
+      + 'Clone https://github.com/Arkazzae/zorza.js and run it there: node tools/cli.ts ' + command + ' ...');
+    process.exitCode = 2;
+  } else {
+    const runner = './bench/ab-cli.ts';
+    const { runBenchCli } = await import(runner);
+    process.exitCode = await runBenchCli(command, args);
+  }
 } else if (command === 'audio') {
   const { runAudioCli } = await import('./audio/cli.ts');
   process.exitCode = await runAudioCli(args);
