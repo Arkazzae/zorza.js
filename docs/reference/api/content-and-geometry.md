@@ -211,6 +211,19 @@ Positional parameters, order, and defaults match Three.js r187 (with `v = 1 - th
 
 `edges` welds vertices by position, within a hundred-thousandth of the mesh's size, and ignores triangles with no area. It throws `EngineError` on arrays that are not triangles or an angle outside 0 to π. Both allocate, so call them while loading.
 
+### Projected decals
+
+`decal(mesh: GeometryInput, options: DecalOptions) => Geometry | null` clips the triangles that face a box to it. uv runs 0 to 1 across the box with v down, and normals are the mesh's. It returns `null` when the box holds nothing of the mesh. It allocates.
+
+| Option | Meaning |
+| --- | --- |
+| `position` | Centre of the box in metres, in the space of the mesh's positions. |
+| `size` | Width, height and depth in metres, or one number. |
+| `rotation` or `quaternion` | Turns the box. It projects along its −z onto faces that look towards its +z. |
+| `offset` | Metres the surface is lifted along its normal, default 0.002. |
+
+Bad arrays or options, and a mesh with joints, weights or morph targets, throw `EngineError`. The mesh is a `Geometry` or the arrays given to `buildMesh`, not a built `MeshDesc`.
+
 ### Drawn outlines and extrusion
 
 | Export | Signature | Result |

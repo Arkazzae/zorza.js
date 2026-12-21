@@ -65,6 +65,20 @@ const outline = scene.createLines({ kind: 'lines', positions: geometry.edges(geo
 
 The default angle is 1°. A box gives 12 segments, and at 30° a cylinder gives its two rims.
 
+## Project a decal
+
+`geometry.decal(mesh, { position, rotation, size })` cuts the part of a static mesh inside a box and gives it uv across the box. Use it for bullet holes, signs and stains that follow corners and curves.
+
+```ts
+const wall = geometry.box(4, 3, 0.2);
+const mark = geometry.decal(wall, { position: [0.5, 0, 0.1], size: [0.6, 0.6, 0.3] });
+if (mark !== null) {
+  const mesh = buildMesh({ name: 'mark', ...mark, material: 1 });
+}
+```
+
+The box projects along its −z axis, so turn it with `rotation` to face the surface. `position` and `size` are in the space of the mesh's positions: for a placed object, give them in the object's own space and place the decal the same way. Give the decal a material with `alphaMode` `mask` or `blend`. The result is `null` when nothing that faces the box is inside it.
+
 ## Give each face of a box its own material
 
 A box has six groups, one per face, in the order `+x, -x, +y, -y, +z, -z`. Pass one material index per group to `createModel().add`:
