@@ -21,6 +21,7 @@ The `Scene` that `engine.createScene` returns: its instances, mesh picking, scen
 | `pickAll` | `(ray, hits: MeshHit[], mask?) => number` | From 0.9.0: every such triangle, nearest first. See [Mesh picking](#mesh-picking) |
 | `createLines` | `(desc: LinesDesc, options?: LineSetOptions) => LineSet` | World-space points, segments or a strip drawn at sizes in output pixels (`SceneOptions.lines`). See [Points and lines](#points-and-lines) |
 | `createGuides` | `(options?: GuidesOptions) => Promise<Guides>` | Grid, axes, bounds, frusta, light shapes, skeletons and normals (`SceneOptions.lines`). See [Guides](#guides) |
+| `createOutline` | `() => Promise<Outline>` | Outlines selected objects on the canvas. See [Outline](#outline) |
 | `pickLines` | `(camera, viewport, cx, cy, hit: PrimitiveHit, slop?) => boolean` | The point or segment of a pickable set under a cursor in output pixels. See [Points and lines](#points-and-lines) |
 | `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`; a [transparent](engine.md#transparent-canvas) engine does not use `clearColor`) |
 | `ambient` | `Ambient` `{ sky, ground, intensity, direction }` | Hemisphere ambient light (three.js `HemisphereLight`: `intensity × mix(ground, sky, ½(n·direction) + ½)`, diffuse only, added to the environment's diffuse light, not on lightmapped statics). Always present; `sky`, `ground`, `direction` are `Float64Array(3)`. A write applies next frame (one 16² cube remake, `stats.gpuMs.ambient`); the arrays cannot be replaced; a bad value (a negative or non-finite one, a zero direction) never throws in a frame: the scene keeps its last valid ambient light and the problem, naming the field and value, goes once to `EngineOptions.onError` (else the console) until the value is corrected. See [ambient light](../../guides/lights-and-shadows.md#ambient-light-hemisphere) |
@@ -444,6 +445,59 @@ Each returns a `Guide` with `update()`, `visible`, `remove()` and `alive`. `upda
 - A skeleton shows the pose of the last frame's animation update, so call `update()` after `engine.frame`.
 - The colours are linear RGBA. `width` is in output pixels.
 
+
+## Outline
+
+`scene.createOutline()` returns a `Promise<Outline>`: a coloured line around selected objects, groups, instances and statics. From 0.9.0. The first call loads its code and compiles its pipelines. A scene has one outline: a later call returns it until it is destroyed.
+
+```ts
+const outline = await scene.createOutline();
+const chosen = outline.createSet({ color: [1, 0.35, 0.01, 1], width: 3 });
+if (scene.pick(ray, hit)) chosen.select(hit);
+```
+
+The line is drawn after temporal antialiasing, the screen passes and the output pass, so it enters no history and does not shimmer. It is drawn on the canvas, in every canvas view with that view's `mask`. A view into a texture has none. Where objects overlap, the set of the nearer one shows.
+
+### Outline methods
+
+| Method | What it does |
+| --- | --- |
+| `createSet(style?)` | Returns an empty `OutlineSet`. Throws past 8 live sets |
+| `clear()` | Empties every set |
+| `prepare()` | Compiles pipelines for meshes and materials that scene edits added. Until then such an object is left out, and reported once to `EngineOptions.onError` |
+| `destroy()` | Releases everything. A second call does nothing |
+
+### OutlineStyle
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `color` | `[1, 0.35, 0.01, 1]` | Linear RGB and opacity, each channel drawn from 0 to 1 |
+| `width` | `2` | Output pixels outside the object, above 0 and at most 16 |
+| `occluded` | `0.35` | Opacity, times the colour's, where another surface hides the object. `0` hides it, `1` draws it as the rest |
+
+### OutlineSet
+
+| Member | What it does |
+| --- | --- |
+| `add(what)` | Adds an object, a group, or a pick result. Returns `false` when it is held or names nothing. Allocates |
+| `delete(what)` | Removes what an earlier `add` of the same thing put in. Returns `false` when it was not there |
+| `select(what)` | Replaces the selection |
+| `clear()` | Empties the set |
+| `count` | Entries held. A group counts once |
+| `width`, `occluded`, `setColor(r, g, b, a?)` | Change the style. They allocate nothing |
+| `remove()` | Drops the set and frees its place |
+
+`what` is an `Instance`, a `SceneNode` or an `OutlinePick`. A `MeshHit` is an `OutlinePick`: `object`, `block` with `blockIndex`, or `staticIndex`, narrowed to one imported instanced copy by `sourceNode` and `sourceInstance`. A group covers what is under it at each frame. A removed object leaves its set at the next frame.
+
+Bad input throws: a width or opacity out of range, an object of another scene, a removed object, or a static that is not in the scene.
+
+### Limits
+
+- A static whose mesh was merged into static geometry can only be outlined with `SceneOptions.keepMergedSources`.
+- An editable scene outlines objects and blocks, not statics or imported instanced copies.
+- Blended and glass surfaces are outlined by their full geometry. Cut-outs of `alphaMode: 'mask'` are followed, a hook's own `discard` is not.
+- Impostors are left out.
+- With `occluded` below 1, surfaces that do not write depth, such as water and blended materials, do not count as hiding.
 
 ## Simulation helpers
 
