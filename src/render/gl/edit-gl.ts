@@ -369,8 +369,16 @@ async function prepareGlMaterials(
 ): Promise<GlPreparedMaterials | null> {
   const { first, descs } = plan.addMaterials;
   if (descs.length === 0) return null;
-  const set = scene.materials, host = edits.host;
-  const resolved = descs.map((d, k) => resolveMaterial(d, first + k));
+  const set = scene.materials, host = edits.host, { low } = host.programs;
+  const textureCount = Math.max(scene.textures.length, ...added.map((t) => t.index + 1));
+  let resolved = descs.map((d, k) => resolveMaterial(d, first + k));
+  // On a context with a smaller fragment stage than WebGL 2 promises they give up maps as the build's do.
+  if (low?.tight) {
+    const { fitGlMaterials } = await import('./unit-fit.ts');
+    plan.cancellation.signal.throwIfAborted();
+    resolved = fitGlMaterials(low, host.record, 'scene edit', resolved, first, textureCount,
+      { fog: edits.fogSpace, glassFallback: edits.glassFallback, custom: scene.environment.ggx, mode: scene.forwardMode });
+  }
   for (const [k, m] of resolved.entries()) {
     const problem = unsupportedFeatures(materialFeatures(m, edits.fogSpace, edits.glassFallback));
     if (problem !== null) fail(`scene edit: material ${first + k} (${m.name}) needs ${problem}, which the WebGL 2 renderer does not draw yet`);
@@ -383,7 +391,6 @@ async function prepareGlMaterials(
   const count = n > set.count ? Math.max(EDITABLE_MATERIALS, 2 * set.count, n) : set.count;
   const all = Array.from({ length: n }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
   resolved.forEach((m, k) => { all[slots[k]] = m; });
-  const textureCount = Math.max(scene.textures.length, ...added.map((t) => t.index + 1));
   const tables = buildResolvedMaterialTables(all, textureCount, edits.fogSpace, edits.glassFallback, edits.needsSecondary, host.programs.hooks.byName);
   const regions = tables.data.length / (MATERIAL_FLOATS * n), setRegions = set.data.length / (MATERIAL_FLOATS * set.count);
   for (const [k, m] of resolved.entries()) {

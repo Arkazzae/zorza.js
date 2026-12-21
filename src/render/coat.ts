@@ -138,15 +138,17 @@ async function webGpuCoats<C extends CoatContent>(
 /**
  * The content a WebGL 2 scene builds with: as it is, or with each coat over glass fitted to the context
  * (gl/coat-glass.ts coatGlassFits) with the scene's fog space, glass path, `custom` environment and volumetric `media`.
+ * With a null `gl` the scene fits all its materials itself (gl/unit-fit.ts), and the content stays as it is.
  * `load` gives its code into `programs`: gl/scene.ts holds that import, so that the bundler counts what the WebGL 2
  * start has loaded by then (program-store.ts) as loaded and leaves it in its chunk.
  */
 async function glCoats<C extends CoatContent>(
-  content: C, programs: GlPrograms, gl: WebGL2RenderingContext, fog: FogSpace | null, glassFallback: boolean, custom: boolean, media: boolean,
+  content: C, programs: GlPrograms, gl: WebGL2RenderingContext | null, fog: FogSpace | null, glassFallback: boolean, custom: boolean, media: boolean,
   load: () => Promise<typeof import('./gl/coat-glass.ts')>,
 ): Promise<C> {
   if (!content.materials.some(coatOverGlass)) return content;
   const text = programs.coatGlass ??= (await load()).GL_COAT_GLASS;
+  if (gl === null) return content;
   const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
   return { ...content, materials: fitCoatGlass(content.materials, content.textures.length, text.fits(fog, glassFallback, custom, media, limit), limit) } as C;
 }

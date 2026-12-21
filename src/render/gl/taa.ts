@@ -21,7 +21,7 @@
 // The renderer's canvas resolve and every temporal view's draw with one set of programs (GlTaaShared), each with its
 // own uniforms, targets and table copies.
 
-import { EngineError } from '../../core/assert.ts';
+import { EngineError, fail } from '../../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
 import { release, type GlBuffer, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { createGlBuffer, createGlTexture } from '../../gpu/resources-gl.ts';
@@ -32,7 +32,7 @@ import {
   MOVER_MORPH, MOVER_SKINNED, MOVER_STRETCH, TAA_MOVERS_FRAGMENT_GLSL, TAA_MOVERS_HOOK_ANCHOR, TAA_MOVERS_MAIN_ANCHOR,
   taaMoversVertexGlsl, UNIT_PREV_BLOCKS, UNIT_PREV_JOINTS, UNIT_PREV_TRANSFORMS,
 } from '../../../shaders/gl/taa-movers.glsl.ts';
-import { UNIT_MATERIALS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS } from '../../../shaders/gl/forward.glsl.ts';
+import { MORPH_VERTEX_SAMPLERS, START_VERTEX_SAMPLERS, UNIT_MATERIALS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS } from '../../../shaders/gl/forward.glsl.ts';
 import { glHookTools } from './hook-tools-gl.ts';
 import type { HookDef } from '../hooks.ts';
 import { D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
@@ -289,12 +289,25 @@ interface MoverProgram {
 }
 
 /**
+ * The samplers of a movers' vertex stage: the forward stage's tables with last frame's transforms and joints, the morph
+ * tables with last frame's blocks, and what a vertex hook's text declares (its textures, and the material table when it
+ * has parameters).
+ */
+export function moverSamplers(kind: number, hook: HookDef | null): number {
+  return START_VERTEX_SAMPLERS + 2 + (kind & MOVER_MORPH ? MORPH_VERTEX_SAMPLERS + 1 : 0)
+    + (hook === null ? 0 : hook.textures.length + (hook.params.length > 0 ? 1 : 0));
+}
+
+/**
  * Hands the movers' program of `kind`, or of a layout's draws with `hook`'s vertex function (gl/hooks.ts
  * hookMoversGlsl), to the driver (gpu/gl.ts startProgram); finishMover checks it once settled.
  */
 function startMover(gl: WebGL2RenderingContext, programs: GlPrograms, kind: number, hook: HookDef | null = null): StartedProgram {
   const layout = kind & MOVER_SKINNED;
   const label = `taa movers ${layout === 1 ? 'skinned' : 'static'}${kind & MOVER_STRETCH ? ' stretch' : ''}${kind & MOVER_MORPH ? ' morph' : ''}${hook !== null ? ` hook ${hook.name}` : ''}`;
+  if (programs.low !== undefined && moverSamplers(kind, hook) > programs.low.vertex) {
+    fail(`${label}: needs ${moverSamplers(kind, hook)} vertex texture units, and this WebGL 2 context has ${programs.low.vertex}`);
+  }
   const text = taaMoversVertexGlsl(kind, programs.layouts[layout].glsl);
   const vertex = hook !== null ? glHookTools().gl.hookMoversGlsl(text, hook, TAA_MOVERS_MAIN_ANCHOR, TAA_MOVERS_HOOK_ANCHOR) : text;
   return startProgram(gl, label, vertex, TAA_MOVERS_FRAGMENT_GLSL);
@@ -359,8 +372,11 @@ function buildGlTaa(
       if (hook === null) moverPrograms[kind] = q;
       else hookPrograms.set(key - HOOKED, q);
     })();
+    const report = (error: unknown): void => s.report(`engine.post: a temporal antialiasing program could not link, so its draws keep the camera's motion (${error instanceof Error ? error.message : String(error)})`);
+    // One that a context below WebGL 2's promise cannot hold does not fail its scene's load either.
+    if (programs.low !== undefined) p = p.catch(report);
     making.set(key, p);
-    if (deferred) p.catch((error: unknown) => s.report(`engine.post: a temporal antialiasing program could not link, so its draws keep the camera's motion (${error instanceof Error ? error.message : String(error)})`));
+    if (deferred) p.catch(report);
     return p;
   };
   /** The program of a kind, or null while it is made (asked for here when no scene asked for it as it loaded). */

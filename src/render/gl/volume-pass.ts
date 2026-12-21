@@ -1,4 +1,4 @@
-import { forwardFragmentSamplers, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_LIGHTS, UNIT_NORMAL, UNIT_ORM, UNIT_SHADOW } from '../../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentSamplers, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_LIGHTS, UNIT_NORMAL, UNIT_ORM, UNIT_SHADOW, UNIT_VOLUME_INTERVAL } from '../../../shaders/gl/forward.glsl.ts';
 import { volumeCompositeGlsl, volumeMarchGlsl, VOLUME_VERTEX_GLSL, VOLUME_COVERAGE_GLSL } from '../../../shaders/gl/volume.glsl.ts';
 import { fail } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
@@ -54,7 +54,10 @@ interface GlSlot {
   readonly historyTextures: GlTexture[];
 }
 
-/** Whether the scene can afford each optional volume reader under the GL stage's sampler limit. */
+/**
+ * Whether the scene can afford each optional volume reader under the GL stage's sampler limit. A context with fewer
+ * units in all than WebGL 2 promises may have none at UNIT_VOLUME_INTERVAL, and then none is read.
+ */
 export function glVolumeMode(
   host: GlSceneHost, materials: readonly ResolvedMaterial[], opts: SceneOptions, hookOf: Uint8Array, custom: boolean,
 ): number {
@@ -62,6 +65,7 @@ export function glVolumeMode(
   const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
   const words = materials.map(m => materialFeatures(m));
   let mode = 0;
+  if ((host.programs.low?.combined ?? Infinity) <= UNIT_VOLUME_INTERVAL) return mode;
   if (opts.volumes!.some(v => v.glass) && words.some(word => (word & FEATURE_GLASS) !== 0)
     && words.every(word => (word & FEATURE_GLASS) === 0 || forwardFragmentSamplers(optionsOf(word, 0, 0, custom, GL_VOLUME_GLASS)) <= limit)) mode |= GL_VOLUME_GLASS;
   if ((words.some(word => (word & FEATURE_VOLUME_FADE) !== 0) || opts.particles?.some(k => k.volumeFade))

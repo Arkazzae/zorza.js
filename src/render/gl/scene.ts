@@ -325,10 +325,11 @@ export function samplerFor(host: GlSceneHost, s: SamplerState): WebGLSampler {
   return sampler;
 }
 
+/** Builds a scene, and gives with it the content it draws: `content`, where a material may have given up maps to fit the context's stage. */
 export async function buildGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, environment: GlEnvironmentBinding, decoder: Promise<TextureDecoder>,
-): Promise<GlRenderScene> {
-  const t0 = performance.now();
+): Promise<{ readonly scene: GlRenderScene; readonly content: ResolvedContent }> {
+  const t0 = performance.now(), low = host.programs.low;
   const glassFallback = host.glassFallback();
   checkContent(content, opts, host.programs.rangeCompressed, glassFallback);
   checkStatics(content);
@@ -346,10 +347,10 @@ export async function buildGlScene(
   // go to the driver at once and compile while the textures decode and the tables fill (programs.ts startVariants).
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
   // A coat: its code loads now (coat.ts). Over glass its text loads too, and its material gets what fits the context's
-  // stage (coat.ts fitCoatGlass).
+  // stage (coat.ts fitCoatGlass); where every material has to be fitted (LowLimits.tight), it is one of them below.
   if (content.materials.some(declaresCoat)) {
     coatCode.m = (await import('../coat.ts')).COAT;
-    content = await coatCode.m.gl(content, host.programs, host.record.gl, fog?.space ?? null, glassFallback, environment.ggx,
+    content = await coatCode.m.gl(content, host.programs, low?.tight ? null : host.record.gl, fog?.space ?? null, glassFallback, environment.ggx,
       !glassFallback && fog?.space !== 'srgb' && opts.volumes?.some(v => v.glass) === true, () => import('./coat-glass.ts'));
     checkSceneOpen(mem, 'createScene');
   }
@@ -362,6 +363,10 @@ export async function buildGlScene(
     content = tools.shaders.compatContent(content, opts, host.programs.hooks, fog, host.record);
     // The hooks the scene's line sets may name (SceneOptions.lineHooks), checked as on WebGPU (line-hooks.ts).
     lineHooks = tools.lines.lineHooksOf(opts, hookMap);
+  }
+  // On a context below what WebGL 2 promises, what the scene samples is counted against it before anything compiles.
+  if (low !== undefined) {
+    content = (await import('./unit-fit.ts')).fitGlScene(low, host.record, content, opts, hookMap, fog?.space ?? null, glassFallback, environment.ggx);
   }
   // The line code loads only for a scene with SceneOptions.lines (line-draw.ts; the WebGPU side is line-pass.ts).
   const lineDraw = opts.lines === true ? await import('./line-draw.ts') : null;
@@ -412,7 +417,8 @@ export async function buildGlScene(
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, forwardMode);
   try {
     if (lineDraw !== null) batch.others.push(...lineDraw.startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
-    return await fillGlScene(host, mem, content, opts, decoder, { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage });
+    const scene = await fillGlScene(host, mem, content, opts, decoder, { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage });
+    return { scene, content };
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;

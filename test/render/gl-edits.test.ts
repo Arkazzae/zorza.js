@@ -97,6 +97,24 @@ test('webgl2: an application that draws no frame: the commit of a mesh and its s
   engine.destroy();
 });
 
+test('webgl2: a scene whose coat over glass was built without some maps takes an edit that adds a material', async (t) => {
+  const warned = t.mock.method(console, 'warn', () => {});
+  const { fake, engine } = await start();
+  const scene = await engine.createScene({
+    ...content(), textures: [pixels('colour', 2), { ...pixels('normal', 2), usage: 'normal', colorSpace: 'linear' }, { ...pixels('linear', 2), usage: 'orm', colorSpace: 'linear' }],
+    materials: [{
+      name: 'full', colorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 0, specular: { strengthTexture: 0, colorTexture: 0 },
+      glass: { transmission: 1, transmissionTexture: 2, thicknessTexture: 2, thickness: 0.5 },
+      clearcoat: { strength: 1, strengthTexture: 2, roughnessTexture: 2, normalTexture: 1 },
+    }],
+  }, { editable: true });
+  assert.equal(warned.mock.callCount(), 1, 'the build left some of its coat\'s maps out');
+  await publish(engine, scene, (e) => e.addMaterials([{ name: 'added' }]), { t: 0 });
+  assert.ok((scene.internal as unknown as GlRenderScene).materials.names.includes('added'));
+  assert.deepEqual(fake.misuse, []);
+  engine.destroy();
+});
+
 test('webgl2: glass, with a coat or without, is refused by name, before any coat-over-glass code is needed', async () => {
   const { engine } = await start();
   const scene = await engine.createScene(content(), { editable: true });

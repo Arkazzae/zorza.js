@@ -37,12 +37,11 @@ import type { GlViewDestination, GlViewHost, GlViewState, Targets } from './view
 import { updateCameraSize, type Camera } from '../../scene-contract/camera.ts';
 import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
-  FORWARD_UNITS, FRAGMENT_SAMPLERS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
+  FORWARD_UNITS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
   UNIT_ENV_BRDF, UNIT_LIGHTMAPS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_SPECULAR, UNIT_SPECULAR_COLOR,
   UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, UNIT_VOLUME_COLOR, UNIT_VOLUME_INTERVAL, UNIT_THICKNESS, UNIT_TRANSMISSION,
   UNIT_TRANSFORMS,
 } from '../../../shaders/gl/forward-units.glsl.ts';
-import { PARTICLE_UNITS } from '../../../shaders/gl/particle-units.glsl.ts';
 import { coatCode } from '../materials.ts';
 import type { ParticleStats } from '../stats.ts';
 import { lazyViews, type FrameTime, type RenderBackend } from '../backend.ts';
@@ -136,22 +135,13 @@ const UNIT_DOF = FORWARD_UNITS + 3;
  * sub-rectangle of the scale chosen for it, so a scale change allocates nothing.
  */
 /**
- * Fails, naming the limit, when the context cannot run the forward programs: their samplers per stage and units in all
- * (FORWARD_UNITS), and the frame uniform block. WebGL 2 promises all of these (16 per stage, 32 in all, 16 KiB), so
- * only a context below the specification fails here, at engine creation instead of at its first draw.
+ * What WebGL 2 promises of the limits this renderer's programs meet: samplers per stage, units in all, bytes of a
+ * uniform block. Everything here fits them, so only a context that answers less for one loads the code that finds what
+ * still fits (low-limits.ts), which refuses one below what every start needs.
  */
-function checkLimits(gl: WebGL2RenderingContext): void {
-  const limit = (name: 'MAX_TEXTURE_IMAGE_UNITS' | 'MAX_VERTEX_TEXTURE_IMAGE_UNITS' | 'MAX_COMBINED_TEXTURE_IMAGE_UNITS' | 'MAX_UNIFORM_BLOCK_SIZE', need: number): void => {
-    const have = gl.getParameter(gl[name]) as number;
-    if (!(have >= need)) fail(`WebGL 2 ${name} is ${have}; the 3D renderer needs ${need}`);
-  };
-  // The vertex stage's tables (instances, transforms, draw order, joints) and the morph tables.
-  limit('MAX_VERTEX_TEXTURE_IMAGE_UNITS', UNIT_MATERIALS + 2);
-  limit('MAX_TEXTURE_IMAGE_UNITS', FRAGMENT_SAMPLERS);
-  // The forward and output passes' units, then the particle programs' (shaders/gl/particles.glsl.ts).
-  limit('MAX_COMBINED_TEXTURE_IMAGE_UNITS', Math.max(UNIT_DOF + 1, PARTICLE_UNITS));
-  limit('MAX_UNIFORM_BLOCK_SIZE', FrameFogStruct.size);
-}
+const PROMISED = [
+  ['MAX_VERTEX_TEXTURE_IMAGE_UNITS', 16], ['MAX_TEXTURE_IMAGE_UNITS', 16], ['MAX_COMBINED_TEXTURE_IMAGE_UNITS', 32], ['MAX_UNIFORM_BLOCK_SIZE', 16384],
+] as const;
 
 export interface GlBackendOptions {
   /**
@@ -235,7 +225,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   }
 
   try {
-    checkLimits(gl);
+    // Negated, as a lost context answers null.
+    if (PROMISED.some(([name, promise]) => !(gl.getParameter(gl[name]) >= promise))) {
+      programs.low = (await import('./low-limits.ts')).lowLimits(gl, FrameFogStruct.size);
+    }
+    const noTaa = programs.low?.noTaa, canTaa = floatColor && !noTaa;
     const colorFormat = floatColor ? gl.RGBA16F : gl.SRGB8_ALPHA8;
     const colorBytes = floatColor ? 8 : 4;
     // The samples the colour format allows, at most the tier's.
@@ -345,7 +339,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     function loadPost(wantBloom: boolean, wantDof: boolean, wantTaa = false): Promise<void> {
       const needBloom = wantBloom && canBloom && (postQueued & LOAD_BLOOM) === 0;
       const needDof = wantDof && canDof && (postQueued & LOAD_DOF) === 0;
-      const needTaa = wantTaa && floatColor && (postQueued & LOAD_TAA) === 0;
+      const needTaa = wantTaa && canTaa && (postQueued & LOAD_TAA) === 0;
       if ((!needBloom && !needDof && !needTaa) || postFailed) return postLoading;
       postQueued |= (needBloom ? LOAD_BLOOM : 0) | (needDof ? LOAD_DOF : 0) | (needTaa ? LOAD_TAA : 0);
       postLoading = postLoading.then(async () => {
@@ -402,7 +396,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       unusedPost.push([p => p.bloom > 0, `bloom ${NEEDS_FLOAT}`], [p => p.autoExposure, `auto exposure ${NEEDS_FLOAT}`]);
       if (knobs.depthOfField) unusedPost.push([p => p.depthOfField, `depth of field ${NEEDS_FLOAT}`]);
       unusedPost.push([p => p.taa, `temporal antialiasing ${NEEDS_FLOAT}`]);
-    }
+    } else if (noTaa) unusedPost.push([p => p.taa, noTaa]);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // forward-pipelines.ts PREMULTIPLIED, the only blend state
     gl.cullFace(gl.BACK);
     checkGlError(gl, 'WebGL 2 renderer setup');
@@ -429,7 +423,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       bc: caps.bptc && caps.rgtc, astc: caps.astc, etc2: caps.etc2, timestampQuery: false, hdrCompact: false, floatFilter: caps.floatLinear,
       vendor: caps.vendor, architecture: caps.renderer, isFallbackAdapter: caps.isSoftware,
       // Temporal antialiasing with float colour targets (gl/taa.ts).
-      taa: floatColor,
+      taa: canTaa,
       viewTargetMaxSize: floatColor ? caps.maxTextureSize : 0,
     };
     let targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels, opaqueBytes: 0, opaqueDepth: null };
@@ -1138,8 +1132,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         const sceneMem = createMemory(mem);
         let scene: GlRenderScene | undefined;
         try {
-          const resolved = resolveContent(content);
-          scene = await buildGlScene(host, sceneMem, resolved, options, environment, decoder);
+          const built = await buildGlScene(host, sceneMem, resolveContent(content), options, environment, decoder);
+          scene = built.scene;
           if (options.volumes?.length) {
             const { createGlVolumePass } = await import('./volume-pass.ts');
             checkOpen(mem, 'createScene');
@@ -1151,7 +1145,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           await taa?.forScene(scene);
           checkOpen(mem, 'createScene');
           // An editable scene keeps what its edits need (edit-gl.ts), from the content it was built from.
-          if (options.editable === true) glEdits!.initGlEdits(scene, host, resolved, host.glassFallback());
+          if (options.editable === true) glEdits!.initGlEdits(scene, host, built.content, host.glassFallback());
           // SceneCore.screen, which scene.screen.params writes and the output pass reads (the scene's own fields are gl/scene.ts's).
           (scene as { screen?: GlScreen | null }).screen = makeScreen?.(record, sceneMem) ?? null;
           return scene;

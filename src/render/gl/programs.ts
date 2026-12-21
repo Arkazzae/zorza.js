@@ -34,6 +34,7 @@ import { BASE_VARIANTS, receivesIrradianceGrid, variantHook, variantWord, type F
 import type { HookDef, HookRegistry } from '../hook-core.ts';
 import { glHookTools } from './hook-tools-gl.ts';
 import { MAX_HOOKS } from '../hook-core.ts';
+import type { LowLimits } from './low-limits.ts';
 import type { GlVertexLayout } from './vertex.ts';
 import { FRAME_BINDING, POST_BINDING, GL_VOLUME_GLASS, GL_VOLUME_FADE, GL_IRRADIANCE_GRID, GL_IRRADIANCE_SET } from './program-store.ts';
 export * from './program-store.ts';
@@ -145,6 +146,8 @@ export interface GlPrograms {
   volumeGlass?: typeof import('../../../shaders/gl/volume-glass.glsl.ts');
   /** Clearcoat over glass (coat-glass.ts), set by the scene that first declares it, before its groups and programs. */
   coatGlass?: typeof import('./coat-glass.ts').GL_COAT_GLASS;
+  /** The texture limits of a context below what WebGL 2 promises (low-limits.ts), set at the start; absent on every other. */
+  low?: LowLimits;
   byMode?: GlVariant[][];
 }
 

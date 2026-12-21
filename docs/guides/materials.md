@@ -81,6 +81,7 @@ These stock features draw on both WebGPU and WebGL 2:
 - **Clearcoat (`clearcoat`).** Adds a clear coat layer with its own roughness and normal map. Over `glass`, the coat dims everything beneath it by its Fresnel term: the refracted background, the volume's color and the glass's own reflection.
 - **Clearcoat over glass with many maps.** A shader stage samples a limited number of textures (16 on many devices). When a coat over glass needs more, it is drawn without its normal map, then also without its roughness map, then without the coat. The console shows one `[zorza]` warning for each such material.
 - **What a coat over glass keeps.** The strength map is never dropped alone, because the coat would then cover what the map leaves bare. Volumetric glass is never turned off to make room for a coat. On WebGL 2 the count includes the material's own textures and a custom environment.
+- **Fewer than 16 textures.** On a WebGL 2 context that samples fewer, the engine counts every material, not only a coat over glass. Maps give way in one fixed order, with one report to `onError` in place of the warning, and volumetric glass turns off where its textures do not fit ([Texture units on WebGL 2](../start/requirements.md#texture-units-on-webgl-2)).
 - **Vertex colors (`COLOR_0`).** Stored in `uv.zw` as linear `unorm8` RGBA and multiplied into base color and alpha. They share storage with lightmap UVs, so a mesh cannot use both.
 
 ## Animating a material

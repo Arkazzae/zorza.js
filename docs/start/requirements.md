@@ -57,6 +57,29 @@ The 2D renderer (`zorzajs/2d`) also runs on WebGL 2, which needs no secure conte
 
 On WebGL 2 without `EXT_color_buffer_float`, 2D bloom uses an SDR emission path instead of an HDR target. Read `engine.bloomMode` (`'hdr'`, `'sdr'` or `'off'`) to choose artwork or settings for that path. The [2D bloom](../reference/api/2d.md#bloom) entry describes both modes, and the [HDR and SDR fixture](../../bench/results/070-m7-bloom.md) shows them.
 
+### Texture units on WebGL 2
+
+WebGL 2 promises 16 textures in each shader stage, 32 in all. A few contexts answer less. The engine checks this when it starts, and a context that keeps the promise is not affected.
+
+The 3D engine starts with at least 6 fragment units (`MAX_TEXTURE_IMAGE_UNITS`), 4 vertex units (`MAX_VERTEX_TEXTURE_IMAGE_UNITS`) and 27 units in all (`MAX_COMBINED_TEXTURE_IMAGE_UNITS`). Below that, `createEngine` throws an `EngineError` that lists each limit that is too low, with the value it needs.
+
+`createScene` counts what each material samples. A material that fits draws in full. One that does not fit gives up maps in this order until it does:
+
+1. The clear coat's normal map, then its roughness map.
+2. The specular color map, then the specular strength map.
+3. The glass thickness map.
+4. The clear coat, when it has a strength map.
+5. The normal map.
+6. The ORM map: the surface is drawn as a dielectric with its `roughness` factor.
+7. The emissive map, with the emission.
+
+`onError` gets one report for each scene, naming each such material and what it is drawn without. Materials added by a scene edit follow the same order and report. The base color map, the transmission map, a hook's textures and any map in `animatedUv` are always kept. If a material still does not fit, `createScene` throws an `EngineError` with its name, the units it needs and the units there are.
+
+- Volumetric glass, volume fading and the irradiance grid turn off where they do not fit. Read `scene.volumeCaps` and `scene.irradianceGridCaps`.
+- Morph targets need 6 vertex units and particles need 31 units in all. `createScene` throws without them.
+- Temporal antialiasing needs 6 vertex units. Without them `engine.caps.taa` is `false`.
+- The 2D renderer batches 8 textures at a time below 16 fragment units, and 4 below 8.
+
 ### Volumes
 
 Volumes draw on all four quality tiers on WebGPU and WebGL 2. After `createScene`, read `scene.volumeCaps` to see what the scene draws: `hdr`, `receiveShadows`, `glass` and `fade`. It is `null` for a scene without volumes.

@@ -49,6 +49,17 @@ export const FORWARD_UNITS = 23;
  * lightmaps and shadows. WebGL 2 promises 16 (MAX_TEXTURE_IMAGE_UNITS); gl-glass.test.ts counts them.
  */
 export const FRAGMENT_SAMPLERS = 16;
+/**
+ * What the start needs of a context, whatever its scenes hold (gl/low-limits.ts): the samplers of the plainest lit
+ * forward program in each stage, which no program the start always links exceeds (the output pass declares five), and
+ * the units up to the output pass's last texture. Whatever a scene samples beyond them is counted as it loads
+ * (gl/unit-fit.ts); test/render/gl-unit-limits.test.ts counts all three in the programs.
+ */
+export const START_FRAGMENT_SAMPLERS = 6;
+export const START_VERTEX_SAMPLERS = 4;
+export const START_UNITS = FORWARD_UNITS + 4;
+/** The morph target tables in the vertex stage (UNIT_MORPH_DELTAS, UNIT_MORPH_BLOCKS), beside START_VERTEX_SAMPLERS. */
+export const MORPH_VERTEX_SAMPLERS = 2;
 
 /**
  * A hook's textures (HookDesc.textures, at most 8): the output pass's units and the particle programs' after it, which
