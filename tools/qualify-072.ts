@@ -121,7 +121,7 @@ const runKey = (run: PlannedRun): string => `${run.id} ${run.backend} ${run.para
 export function gpuGroups(): GpuGroup[] {
   const byPage = new Map<string, string[]>();
   for (const entry of GPU_CASES) {
-    const key = entry.gi ? 'gi' : entry.page.replace(/^examples\//, '').replace(/\/index\.html$/, '');
+    const key = entry.gi ? 'gi' : entry.page.replace(/^examples\//, '').replace(/(\/index)?\.html$/, '').replace('/', '-');
     byPage.set(key, [...byPage.get(key) ?? [], entry.id]);
   }
   // WebGPU and the engine's own choice first, then WebGL 2.
