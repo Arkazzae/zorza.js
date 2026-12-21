@@ -58,6 +58,33 @@ A value out of range throws, naming the option.
 
 `denoise: true` filters a copy of the image with five edge-avoiding wavelet passes over the light divided by the albedo, guided by the normal, the surface plane and the sample variance. The raw sums are unchanged. It lowers the error while the image is noisy and keeps a bias of a few percent, so turn it off for a converged image.
 
+## Lightmaps
+
+`bakeLightmapsGpu` is the [CPU lightmap bake](gi.md) with its path integration in compute. It takes the same content and options and returns the same atlas, statics and probes, which load on both backends.
+
+```ts
+import { bakeLightmapsGpu } from 'zorzajs/gi/gpu';
+
+const bake = await bakeLightmapsGpu(device, content, { samples: 256, bounces: 2, sky: [0.4, 0.5, 0.7], lights });
+// bake.lightmaps and bake.statics go to the scene as the CPU bake's do.
+```
+
+<!-- members: zorzajs/gi/gpu GpuLightmapBakeOptions; omit: receivers, tileSize, tilesPerSide, padding, samples, bounces, bias, seed, sky, lights, probes, signal, onProgress -->
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `denoise` | `boolean` | `true` | Filters each chart, guided by position, normal and sample variance. |
+| `blendSeams` | `boolean` | `true` | Makes the two sides of a seam between charts read the same. |
+| `viewFresnel` | `boolean` | `true` | Weights bounces by the view Fresnel term of the raster path, as the camera image does. `false` computes what the CPU bake computes. |
+
+The options of `bakeLightmaps` apply unchanged, with its defaults.
+
+- Charts are authored UV2, packed and dilated as the CPU bake packs and dilates them. There is no automatic unwrapping.
+- A texel whose rays mostly meet the inside of a solid takes the mean of its neighbours.
+- A seam is an edge that two triangles of one receiver share on faces within about 8 degrees, with different atlas coordinates. `bake.seams` reports the largest step across the seams before and after blending, in 8-bit display steps under neutral tone mapping.
+- `bake.embeddedTexels` counts the texels filled from their neighbours.
+- Probes come from the CPU producer, on the calling thread, as in the CPU bake.
+- Work goes to the GPU in bounded submissions, and `signal` cancels between them.
+
 ## Limits
 
 - The f32 traversal is [not watertight](gi-rays.md#where-it-differs-from-the-cpu-traversal). Rays leave a surface offset along its normal and back along the ray they came by; `examples/gi-path-check` counts the leaks of a closed room.

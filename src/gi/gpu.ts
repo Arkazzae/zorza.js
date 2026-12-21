@@ -6,8 +6,11 @@
 import { requireWebGpu } from './path/require.ts';
 import type { PathSceneDescription } from './path/transport.ts';
 import type { PathTracer, PathTracerOptions } from './path/tracer.ts';
+import type { GpuLightmapBake, GpuLightmapBakeOptions } from './path/bake.ts';
+import type { DiffuseGiContentSource, DiffuseGiContentStaticSource } from './content.ts';
 
 export type { PathSceneDescription, PathSceneSetters } from './path/transport.ts';
+export type { GpuLightmapBake, GpuLightmapBakeOptions } from './path/bake.ts';
 export type { PathImage, PathTracer, PathTracerCamera, PathTracerOptions } from './path/tracer.ts';
 
 /**
@@ -18,4 +21,16 @@ export async function createPathTracer(device: GPUDevice, scene: PathSceneDescri
   requireWebGpu(device, 'createPathTracer');
   const { createTracerHost } = await import('./path/tracer.ts');
   return createTracerHost(device, scene, options);
+}
+
+/**
+ * bakeLightmaps of zorzajs/gi with the paths traced on the GPU: the same content, options and result, plus filtering,
+ * seam blending and the refill of texels inside solids. Probes, when asked for, come from the CPU producer as before.
+ */
+export async function bakeLightmapsGpu<T extends DiffuseGiContentStaticSource>(device: GPUDevice,
+  content: Omit<DiffuseGiContentSource, 'statics'> & { readonly statics: readonly T[] },
+  options: GpuLightmapBakeOptions = {}): Promise<GpuLightmapBake<T>> {
+  requireWebGpu(device, 'bakeLightmapsGpu');
+  const { bakeOnGpu } = await import('./path/bake.ts');
+  return bakeOnGpu(device, content, options);
 }

@@ -212,8 +212,9 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'DiffuseGiContentOptions', 'DiffuseGiContentSource', 'LightmapBake', 'LightmapBakeOptions'],
   },
   './gi/gpu': {
-    values: ['createPathTracer'],
-    types: ['PathSceneDescription', 'PathSceneSetters', 'PathImage', 'PathTracer', 'PathTracerCamera', 'PathTracerOptions'],
+    values: ['createPathTracer', 'bakeLightmapsGpu'],
+    types: ['PathSceneDescription', 'PathSceneSetters', 'PathImage', 'PathTracer', 'PathTracerCamera', 'PathTracerOptions',
+      'GpuLightmapBake', 'GpuLightmapBakeOptions'],
   },
   './gi/rays': {
     values: ['buildBottomTree', 'TraceScene', 'createGpuRays'],
