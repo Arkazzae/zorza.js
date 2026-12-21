@@ -54,7 +54,7 @@ Malformed input throws an `EngineError` that names the line, or the byte offset 
 - Faces may be polygons, concave ones included. Negative indices count back from the last element so far.
 - Vertices without `vn` take a normal from their `s` smoothing group. Without `s`, or with `s off`, faces are flat.
 - `vt` has its origin at the bottom left; it is flipped to the engine's top left.
-- MTL: `Kd`, `Ke`, `d`, `Tr`, `Ni`, `Pr`, `Pm`, `map_Kd`, `map_Ke`, `map_Bump` (or `bump`, `norm`) with `-bm` and `-clamp`. Colours are read as linear. Without `Pr`, roughness is estimated from `Ns` and `Ks`.
+- MTL: `Kd`, `Ke`, `d`, `Tr`, `Ni`, `Pr`, `Pm`, `map_Kd`, `map_Ke`, `map_Bump` (or `bump`, `norm`) with `-bm` and `-clamp`. `Ni 1` on an opaque material is not applied. Colours are read as linear. Without `Pr`, roughness is estimated from `Ns` and `Ks`.
 - `map_Bump` is read as a tangent-space normal map. A grayscale PNG or JPEG there is a height map: it is not converted, and is listed in the losses.
 - `map_Pr`, `map_Pm` and other statements, curves, lines, points and vertex colours are listed in the losses.
 
@@ -100,4 +100,4 @@ Measured on 21 December 2026 under Node on a desktop that was also building othe
 | Binary STL, `weld: true` | | 0.55 s |
 | Binary PLY, 29 MB, 502 681 vertices | 0.12–0.27 s | 0.85 s |
 
-The time after the parse is `buildMesh`: tangents and quantisation for every vertex. Run large imports in a worker.
+The time after the parse is `buildMesh`: tangents and quantisation for every vertex. A signal does not interrupt it. The binary STL import peaked at 481 MiB of process memory, so lower `limits` where memory is tight, and run large imports in a worker.
