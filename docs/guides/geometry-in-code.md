@@ -223,7 +223,7 @@ const mesh = word.build('title');
 
 This is not text shaping. Each character gives one glyph, placed by its advance, pair kerning and `tracking`. There are no ligatures, contextual forms, mark positioning, right-to-left order or line breaks. Only TrueType outlines work. A CFF (`.otf`) font, a collection or a WOFF file is refused.
 
-A few glyphs have a hole that touches the outline, and `extrude` refuses them by name. Check your title strings while you build the game, and ship only fonts whose licence allows it.
+A few glyphs have a hole that touches the outline, and `extrude` throws for them. Check your title strings while you build the game, and ship only fonts whose licence allows it.
 
 ## A collider that matches the shape
 
