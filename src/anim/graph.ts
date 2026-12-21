@@ -30,6 +30,8 @@
 //   blendGraph    slots combined per layer, layers applied in order
 // A state's leaves share one normalised phase, so blend-tree children stay in
 // step (walk/run sync); the phase advances by dt · speed / Σ wᵢ·durationᵢ.
+// A blend2d node places its children on a plane driven by two parameters and
+// blends by direction and radius (Blend2dDesc).
 // An interrupted transition continues from a snapshot of the blended pose.
 //
 // Several clips at once on one skeleton (a file with one animation per object):
@@ -56,8 +58,8 @@ export interface ParamDesc {
   value?: number;
 }
 
-/** A clip name, a clip with options, a 1D blend space or a weighted blend. */
-export type MotionDesc = string | ClipMotionDesc | Blend1dDesc | BlendDesc;
+/** A clip name, a clip with options, a 1D or 2D blend space or a weighted blend. */
+export type MotionDesc = string | ClipMotionDesc | Blend1dDesc | Blend2dDesc | BlendDesc;
 export interface ClipMotionDesc {
   clip: string;
   /** Additive layers only: the pose deltas are taken against (default 'first': the clip's first frame). */
@@ -67,6 +69,27 @@ export interface Blend1dDesc {
   /** Float parameter that positions the blend. */
   blend1d: string;
   points: readonly { at: number; motion: MotionDesc }[];
+}
+/**
+ * Directional 2D blend. Points may sit at any angle and radius; those on one
+ * ray from the origin form a direction, and there must be at least two. At most
+ * one point is at the origin (the centre).
+ *
+ * The angle of the input picks the two neighbouring directions, with weights
+ * linear in angle. Along each of the two, the radius interpolates between the
+ * centre and the points of that direction, and clamps beyond the outermost one.
+ * Without a centre, inputs inside the innermost point take that point, and an
+ * input exactly at the origin gives every direction's innermost point an equal
+ * weight (the only place where the weights jump).
+ *
+ * A clip event name carried by several clips of the space is sent by the
+ * heaviest of them only. Put the markers at the same normalised phases, or a
+ * change of the heaviest clip between two of them can skip or repeat one.
+ */
+export interface Blend2dDesc {
+  /** The two float parameters that position the input: [x, y]. */
+  blend2d: readonly [string, string];
+  points: readonly { at: readonly [number, number]; motion: MotionDesc }[];
 }
 export interface BlendDesc {
   /** Children with a constant weight or a parameter name; weights are normalised. */
@@ -151,6 +174,13 @@ export interface GraphDesc {
 const NODE_CLIP = 0;
 const NODE_BLEND1D = 1;
 const NODE_BLEND = 2;
+const NODE_BLEND2D = 3;
+
+/** Closer than this to the origin, or to each other, two blend2d points coincide. */
+const SAME_POINT = 1e-6;
+/** Points whose angles differ by less than this (radians) share a direction. */
+const SAME_ANGLE = 1e-5;
+const TAU = 2 * Math.PI;
 
 export const PARAM_FLOAT = 0;
 export const PARAM_BOOL = 1;
@@ -180,6 +210,20 @@ export interface GraphLeaf {
   readonly rootEnd: Float32Array;
 }
 
+/**
+ * A blend2d node's geometry. Its children are ordered: the centre (if any),
+ * then direction by direction in ascending angle, each by ascending radius.
+ */
+export interface Blend2dSpace {
+  readonly paramY: number;
+  readonly centre: boolean;
+  /** Per direction: its angle, and its first child (one extra entry ends the last). */
+  readonly angle: Float64Array;
+  readonly start: Int32Array;
+  /** Per child: distance from the origin. */
+  readonly radius: Float64Array;
+}
+
 export interface GraphState {
   readonly name: string;
   readonly speed: number;
@@ -195,6 +239,10 @@ export interface GraphState {
   /** Per child entry: blend1d position or blend constant weight; blend weight parameter (−1 constant). */
   readonly childValue: Float32Array;
   readonly childParam: Int16Array;
+  /** Per node: the geometry of a blend2d node, else null. */
+  readonly spaces: readonly (Blend2dSpace | null)[];
+  /** Per leaf: the outermost blend2d node above it (−1 none); its leaves share their events. */
+  readonly leafGroup: Int32Array;
   /** Global leaf ids of this state's clip nodes, in node order. */
   readonly leaves: Int32Array;
   /** Scratch: node weights and per-leaf weights (single-threaded; recomputed on use). */
@@ -258,6 +306,50 @@ const CONDITION_RE = /^(!?)([A-Za-z_][\w.-]*)(?:\s*(>=|<=|==|!=|>|<)\s*([-+]?(?:
 
 /** Clips by name: an object, a Map, or an array (looked up by clip.name). */
 export type ClipSet = Record<string, AnimClip> | ReadonlyMap<string, AnimClip> | readonly AnimClip[];
+
+/** Sorts a blend2d node's points into children order and groups them into directions. */
+function layoutBlend2d(
+  desc: Blend2dDesc, paramY: number, where: string,
+): { space: Blend2dSpace; motions: MotionDesc[] } {
+  const points = desc.points.map((p) => {
+    if (!(p.at.length === 2 && Number.isFinite(p.at[0]) && Number.isFinite(p.at[1]))) {
+      fail(`graph: ${where}: blend2d point [${p.at.join(', ')}] needs two finite numbers`);
+    }
+    const x = p.at[0], y = p.at[1], r = Math.sqrt(x * x + y * y);
+    let angle = r <= SAME_POINT ? 0 : Math.atan2(y, x);
+    // −π and π are one direction.
+    if (angle <= SAME_ANGLE - Math.PI) angle += TAU;
+    return { x, y, r, angle, motion: p.motion };
+  });
+  const centres = points.filter((p) => p.r <= SAME_POINT);
+  if (centres.length > 1) fail(`graph: ${where}: blend2d has more than one point at the origin`);
+  const outer = points.filter((p) => p.r > SAME_POINT).sort((a, b) => a.angle - b.angle);
+  const directions: (typeof outer)[] = [];
+  for (const p of outer) {
+    const last = directions[directions.length - 1];
+    if (last && p.angle - last[0].angle < SAME_ANGLE) last.push(p);
+    else directions.push([p]);
+  }
+  if (directions.length < 2) fail(`graph: ${where}: blend2d needs points in at least two directions from the origin`);
+  const ordered = [...centres];
+  const start = [ordered.length];
+  for (const d of directions) {
+    d.sort((a, b) => a.r - b.r);
+    for (let i = 1; i < d.length; i++) {
+      if (d[i].r - d[i - 1].r <= SAME_POINT) fail(`graph: ${where}: blend2d has two points at [${d[i].x}, ${d[i].y}]`);
+    }
+    ordered.push(...d);
+    start.push(ordered.length);
+  }
+  return {
+    space: {
+      paramY, centre: centres.length === 1,
+      angle: Float64Array.from(directions, (d) => d.reduce((min, p) => Math.min(min, p.angle), Infinity)),
+      start: Int32Array.from(start), radius: Float64Array.from(ordered, (p) => p.r),
+    },
+    motions: ordered.map((p) => p.motion),
+  };
+}
 
 function clipLookup(clips: ClipSet): (name: string) => AnimClip {
   let map: Map<string, AnimClip>;
@@ -362,16 +454,24 @@ export function compileGraph(desc: GraphDesc, skel: Skeleton, clips: ClipSet): A
       const where = `layer '${lname}' state '${sname}'`;
       const nodeType: number[] = [], nodeParam: number[] = [], nodeLeaf: number[] = [];
       const childLists: { node: number; value: number; param: number }[][] = [];
-      const stateLeaves: number[] = [];
-      const visit = (m: MotionDesc): number => {
+      const spaces: (Blend2dSpace | null)[] = [];
+      const stateLeaves: number[] = [], leafGroups: number[] = [];
+      const floatParam = (name: string): number => {
+        const i = paramIndex(name, where);
+        if (paramTypes[i] !== PARAM_FLOAT) fail(`graph: ${where}: blend2d parameter '${name}' is not a float`);
+        return i;
+      };
+      const visit = (m: MotionDesc, group: number): number => {
         const id = nodeType.length;
         childLists.push([]);
+        spaces.push(null);
         if (typeof m === 'string' || 'clip' in m) {
           const cm: ClipMotionDesc = typeof m === 'string' ? { clip: m } : m;
           nodeType.push(NODE_CLIP); nodeParam.push(-1);
           const leaf = makeLeaf(getClip(cm.clip), additive, cm.reference);
           nodeLeaf.push(leaf);
           stateLeaves.push(leaf);
+          leafGroups.push(group);
           return id;
         }
         if ('blend1d' in m) {
@@ -380,8 +480,19 @@ export function compileGraph(desc: GraphDesc, skel: Skeleton, clips: ClipSet): A
           const sorted = m.points.slice().sort((a, b) => a.at - b.at);
           for (let i = 1; i < sorted.length; i++) if (!(sorted[i].at > sorted[i - 1].at)) fail(`graph: ${where}: blend1d points must have distinct positions`);
           for (const p of sorted) {
-            const child = visit(p.motion);
+            const child = visit(p.motion, group);
             childLists[id].push({ node: child, value: p.at, param: -1 });
+          }
+          return id;
+        }
+        if ('blend2d' in m) {
+          if (m.blend2d.length !== 2) fail(`graph: ${where}: blend2d needs two parameter names`);
+          nodeType.push(NODE_BLEND2D); nodeParam.push(floatParam(m.blend2d[0])); nodeLeaf.push(-1);
+          const { space, motions } = layoutBlend2d(m, floatParam(m.blend2d[1]), where);
+          spaces[id] = space;
+          for (const motion of motions) {
+            const child = visit(motion, group >= 0 ? group : id);
+            childLists[id].push({ node: child, value: 0, param: -1 });
           }
           return id;
         }
@@ -389,7 +500,7 @@ export function compileGraph(desc: GraphDesc, skel: Skeleton, clips: ClipSet): A
           nodeType.push(NODE_BLEND); nodeParam.push(-1); nodeLeaf.push(-1);
           if (m.blend.length === 0) fail(`graph: ${where}: blend has no children`);
           for (const c of m.blend) {
-            const child = visit(c.motion);
+            const child = visit(c.motion, group);
             const param = typeof c.weight === 'string' ? paramIndex(c.weight, where) : -1;
             childLists[id].push({ node: child, value: typeof c.weight === 'number' ? c.weight : 0, param });
           }
@@ -397,7 +508,7 @@ export function compileGraph(desc: GraphDesc, skel: Skeleton, clips: ClipSet): A
         }
         return fail(`graph: ${where}: unknown motion ${JSON.stringify(m)}`);
       };
-      visit(sd.motion);
+      visit(sd.motion, -1);
       maxLeaves = Math.max(maxLeaves, stateLeaves.length);
       const nodeCount = nodeType.length;
       const childStart = new Int32Array(nodeCount), childCount = new Int32Array(nodeCount);
@@ -412,6 +523,7 @@ export function compileGraph(desc: GraphDesc, skel: Skeleton, clips: ClipSet): A
         name: sname, speed, speedParam: typeof sd.speed === 'string' ? paramIndex(sd.speed, where) : -1, loop: sd.loop !== false,
         nodeType: Uint8Array.from(nodeType), nodeParam: Int16Array.from(nodeParam), nodeLeaf: Int32Array.from(nodeLeaf),
         childStart, childCount, children: Int32Array.from(flat), childValue: Float32Array.from(values), childParam: Int16Array.from(params),
+        spaces, leafGroup: Int32Array.from(leafGroups),
         leaves: Int32Array.from(stateLeaves), nodeW: new Float32Array(nodeCount), leafW: new Float32Array(stateLeaves.length),
       };
     });
@@ -631,6 +743,55 @@ function layerAlpha(L: LayerRuntime): void {
   }
 }
 
+/**
+ * Child weights of a blend2d node (nodeW[node] split over its children).
+ * Arguments are integers and objects, and the maths stays in locals, so
+ * nothing is boxed.
+ */
+function computeBlend2d(state: GraphState, space: Blend2dSpace, params: Float32Array, node: number): void {
+  const nodeW = state.nodeW, children = state.children;
+  const first = state.childStart[node], count = state.childCount[node];
+  for (let c = 0; c < count; c++) nodeW[children[first + c]] = 0;
+  let x = params[state.nodeParam[node]], y = params[space.paramY];
+  let r = Math.sqrt(x * x + y * y);
+  if (!(r >= 0)) { x = 0; y = 0; r = 0; } // a NaN parameter reads as rest
+  const { angle, start, radius, centre } = space;
+  const directions = angle.length, w = nodeW[node];
+  if (r === 0 && !centre) {
+    for (let d = 0; d < directions; d++) nodeW[children[first + start[d]]] = w / directions;
+    return;
+  }
+  // atan2(±0, ±0) depends on the zeros' signs; at the origin any angle gives the centre everything.
+  const theta = r === 0 ? 0 : Math.atan2(y, x);
+  let a = directions - 1; // below the first angle: between the last direction and the first
+  for (let d = 0; d < directions; d++) if (angle[d] <= theta) a = d;
+  const b = (a + 1) % directions;
+  let gap = angle[b] - angle[a], past = theta - angle[a];
+  if (gap <= 0) gap += TAU;
+  if (past < 0) past += TAU;
+  // A direction stored just above π leaves an input just past it still negative.
+  const u = past <= 0 ? 0 : past < gap ? past / gap : 1;
+  for (let side = 0; side < 2; side++) {
+    const d = side === 0 ? a : b, share = w * (side === 0 ? 1 - u : u);
+    const lo = start[d], hi = start[d + 1] - 1;
+    let k = lo;
+    while (k <= hi && radius[k] <= r) k++;
+    if (k > hi) {
+      nodeW[children[first + hi]] += share;
+    } else if (k > lo) {
+      const t = (r - radius[k - 1]) / (radius[k] - radius[k - 1]);
+      nodeW[children[first + k - 1]] += share * (1 - t);
+      nodeW[children[first + k]] += share * t;
+    } else if (centre) {
+      const t = r / radius[lo];
+      nodeW[children[first]] += share * (1 - t);
+      nodeW[children[first + lo]] += share * t;
+    } else {
+      nodeW[children[first + lo]] += share;
+    }
+  }
+}
+
 /** Leaf weights of a state's blend tree from the current parameters (into state.leafW). */
 function computeLeafWeights(state: GraphState, params: Float32Array): void {
   const nodeW = state.nodeW, types = state.nodeType;
@@ -640,7 +801,9 @@ function computeLeafWeights(state: GraphState, params: Float32Array): void {
     const w = nodeW[i], type = types[i];
     if (type === NODE_CLIP) { state.leafW[leaf++] = w; continue; }
     const first = state.childStart[i], count = state.childCount[i];
-    if (type === NODE_BLEND1D) {
+    if (type === NODE_BLEND2D) {
+      computeBlend2d(state, state.spaces[i] as Blend2dSpace, params, i);
+    } else if (type === NODE_BLEND1D) {
       const x = params[state.nodeParam[i]];
       for (let c = 0; c < count; c++) nodeW[state.children[first + c]] = 0;
       if (count === 1 || x <= state.childValue[first]) nodeW[state.children[first]] = w;
@@ -796,7 +959,7 @@ export function advanceGraphStep(gi: GraphInstance, queue: AnimEventQueue | null
           const crossings = p1c > p0
             ? (state.loop ? Math.floor(p1c - x) - Math.floor(p0 - x) : (p0 < x && x <= p1c ? 1 : 0))
             : (state.loop ? Math.ceil(p0 - x) - Math.ceil(p1c - x) : (p1c <= x && x < p0 ? 1 : 0));
-          if (crossings > 0) {
+          if (crossings > 0 && !(state.leafGroup[i] >= 0 && sentByHeavier(state, graph.leaves, i, leaf.eventId[e]))) {
             const slot = pushEvent(queue, EVENT_CLIP, leaf.eventId[e], instanceId, li);
             if (slot >= 0) queue.time[slot] = x * leaf.clip.duration;
           }
@@ -838,6 +1001,17 @@ export function advanceGraphStep(gi: GraphInstance, queue: AnimEventQueue | null
     }
   }
   return changed;
+}
+
+/** Whether a heavier leaf (ties: an earlier one) of leaf i's blend2d group has the event too, and so sends it. */
+function sentByHeavier(state: GraphState, leaves: readonly GraphLeaf[], i: number, id: number): boolean {
+  for (let j = 0; j < state.leaves.length; j++) {
+    if (state.leafGroup[j] !== state.leafGroup[i]) continue;
+    if (!(state.leafW[j] > state.leafW[i] || (j < i && state.leafW[j] === state.leafW[i]))) continue;
+    const ids = leaves[state.leaves[j]].eventId;
+    for (let k = 0; k < ids.length; k++) if (ids[k] === id) return true;
+  }
+  return false;
 }
 
 const rootA = new Float32Array(3);

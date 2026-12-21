@@ -32,6 +32,19 @@ anim.update(dt);
 | `world.setVisible`, `world.setWorldTransform`, `world.rootMotionWorld`, `world.bindMorph` | instance state | Culling, root-motion extraction, and morph-target binding |
 | `world.events`, `world.stats` | readonly state | Per-frame `AnimEventQueue` and evaluation stats |
 
+### Graph motions
+
+A state's motion (`MotionDesc`) is a clip name or one of these objects. Each nests in the blends.
+
+| Type | Shape | Meaning |
+| --- | --- | --- |
+| `ClipMotionDesc` | `{ clip, reference? }` | One clip; `reference` is the base pose of an additive layer |
+| `Blend1dDesc` | `{ blend1d, points: [{ at, motion }] }` | Interpolates the two points around one parameter's value |
+| `Blend2dDesc` | `{ blend2d: [x, y], points: [{ at: [x, y], motion }] }` | [Directional blend](../../guides/animation.md#blend-movement-from-two-axes) by the angle and radius of two `'float'` parameters |
+| `BlendDesc` | `{ blend: [{ weight, motion }] }` | Normalised constant or parameter weights |
+
+For `Blend2dDesc`, `at` is in the parameters' own unit. `compileGraph` throws `EngineError` on an unknown or non-float parameter, a non-finite position, two points at one position, two points at the origin, or fewer than two directions from the origin. A NaN parameter reads as `[0, 0]`. Evaluating it does not allocate.
+
 ### Procedural rigs, material tracks, and low-level pose helpers
 
 | Area | Exports |

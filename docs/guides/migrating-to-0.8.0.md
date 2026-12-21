@@ -698,3 +698,4 @@ When passing `pack.content()` to `createScene`, select `meshes`, `textures` and 
 | `AnimWorld.bindMorph(inst, handle, firstWeight)` | Pass the instance from `scene.add` as the second argument. |
 | `AnimInstance.morphTargets` | Each binding holds `target` and `firstWeight`. Use `bindMorph` to add one. |
 | `JointSink.setMorphWeights` | The animation world writes the weights to each live bound instance. A joint sink only handles joints. |
+| `MotionDesc` | Existing motions still work. From 0.9.0, it may also be a [directional 2D blend](animation.md#blend-movement-from-two-axes), so handle `blend2d` if your code reads descriptions. |

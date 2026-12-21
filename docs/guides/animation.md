@@ -83,7 +83,7 @@ world.update(dt);
 
 A graph is plain data compiled once at load. Declare `params` as `'float'`, `'bool'`, or `'trigger'` (or `{ type, value }`), and cache indices with `graph.param(name)` so per-frame writes avoid string lookups.
 
-Layer 0 is the base layer. Additional layers use `blend: 'override'` (replacing masked joints) or `blend: 'additive'` (adding deltas relative to `reference: 'first' | 'rest' | { clip, time }`), weighted by a number or float parameter name and masked with joint names like `['spine']` or `createMask(skeleton, [...])`. States can play a clip (`'walk'` or `{ motion, speed, loop }`), a 1D blend tree (`{ blend1d: 'speed', points: [{ at, motion }] }`), or a weighted blend (`{ blend: [{ weight, motion }] }`) whose children stay phase-locked.
+Layer 0 is the base layer. Additional layers use `blend: 'override'` (replacing masked joints) or `blend: 'additive'` (adding deltas relative to `reference: 'first' | 'rest' | { clip, time }`), weighted by a number or float parameter name and masked with joint names like `['spine']` or `createMask(skeleton, [...])`. States can play a clip (`'walk'` or `{ motion, speed, loop }`), a 1D blend tree (`{ blend1d: 'speed', points: [{ at, motion }] }`), a [directional 2D blend](#blend-movement-from-two-axes), or a weighted blend (`{ blend: [{ weight, motion }] }`). The children of a blend stay phase-locked.
 
 Transitions accept `from` (a state, a list, or `'*'`), `to`, `duration` (default `0.25 s`), `easing` (`'linear'`, `'smooth'`, `'in'`, `'out'`, `'in-out'`), `when` guards (`'flag'`, `'!flag'`, `'speed > 0.5'`), `trigger`, `exitTime`, `offset`, and `interruptible`. For game-driven blends, call `world.crossfade(inst, layerIdx, stateIdx, seconds, easing?)`. For root motion, configure `rootMotion: { joint, axes: 'xz' | 'xyz' }` and read displacement via `world.rootMotionWorld(inst, out)`. Hiding an instance with `world.setVisible(inst, false)` skips pose evaluation and skinning while keeping graph clocks and events running.
 
@@ -122,6 +122,50 @@ const combined = compileGraph(
   clips,
 );
 ```
+
+## Blend movement from two axes
+
+A `blend2d` motion places clips on a plane. Two `'float'` parameters move the input over it, such as the two axes of a stick.
+
+```ts
+const locomotion = compileGraph(
+  {
+    params: { moveX: 'float', moveY: 'float' },
+    layers: [{
+      states: {
+        move: {
+          motion: {
+            blend2d: ['moveX', 'moveY'],
+            points: [
+              { at: [0, 0], motion: 'idle' },
+              { at: [0, 1], motion: 'forward' },
+              { at: [1, 0], motion: 'right' },
+              { at: [0, -1], motion: 'back' },
+              { at: [-1, 0], motion: 'left' },
+              { at: [0, 2], motion: 'run' },
+            ],
+          },
+        },
+      },
+    }],
+    events: [
+      { clip: 'forward', time: 0.25, name: 'step' },
+      { clip: 'right', time: 0.25, name: 'step' },
+    ],
+    rootMotion: { joint: 'Hips' },
+  },
+  skeleton,
+  clips,
+);
+```
+
+The angle of the input picks the two neighbouring directions, with weights linear in angle. The radius blends from the centre clip to the clips of those directions, so `[0, 1.5]` is half `forward` and half `run`. Inputs beyond a direction's outermost point clamp to it.
+
+Points may sit at any angle and radius. You need at least two directions, and at most one point at `[0, 0]`. Without a centre point, a short input keeps the directional weights, and `[0, 0]` itself gives every direction's innermost clip an equal weight.
+
+All clips share one normalised phase. Root motion is their weighted sum, so a diagonal between two equal clips is about 0.71 times as long as either. Between two directions, its angle can differ slightly from the input angle.
+
+A marker name that several clips of the blend carry is sent by the heaviest of them only. Author those markers at the same normalised phases. Otherwise, a change of the heaviest clip can skip or repeat a footstep.
 
 ## Morph targets
 

@@ -32,8 +32,9 @@ export {
 export {
   EASE_IN, EASE_IN_OUT, EASE_LINEAR, EASE_OUT, EASE_SMOOTH, FROM_NONE, FROM_SNAPSHOT, PARAM_BOOL, PARAM_FLOAT,
   PARAM_TRIGGER, advanceGraph, advanceGraphStep, blendGraph, compileGraph, createGraphInstance, crossfade, layerPhase,
-  sampleGraph, startCrossfade, type AnimGraph, type Blend1dDesc, type BlendDesc, type ClipMotionDesc, type ClipSet,
-  type ConditionDesc, type Easing, type EventDesc, type GraphDesc, type GraphInstance, type GraphLayer, type GraphLeaf,
+  sampleGraph, startCrossfade, type AnimGraph, type Blend1dDesc, type Blend2dDesc,
+  type BlendDesc, type ClipMotionDesc,
+  type ClipSet, type ConditionDesc, type Easing, type EventDesc, type GraphDesc, type GraphInstance, type GraphLayer, type GraphLeaf,
   type GraphState, type GraphTransition, type LayerDesc, type LayerRuntime, type MotionDesc, type ParamDesc,
   type ParamType, type RootMotionDesc, type StateDesc, type TransitionDesc,
 } from './graph.ts';

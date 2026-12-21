@@ -1,6 +1,6 @@
 // Run by alloc.test.ts as `node --expose-gc test/anim/alloc-probe.ts`: builds a
 // world that exercises every runtime path (raw and reduced clips, transitions
-// and interrupt snapshots, a 1D blend, override and additive layers, events,
+// and interrupt snapshots, 1D and 2D blends, override and additive layers, events,
 // root motion, IK, look-at, springs, invisibility), warms it up, then runs
 // thousands of updates and prints the heap growth and the GC count as JSON.
 
@@ -24,13 +24,16 @@ const clips = [
   createClip(skel, rawB),
 ];
 const graph = compileGraph({
-  params: { go: 'trigger', x: 'float', add: { type: 'float', value: 0.6 } },
+  params: { go: 'trigger', x: 'float', y: 'float', add: { type: 'float', value: 0.6 } },
   layers: [
     {
-      states: { a: 'A', mix: { motion: { blend1d: 'x', points: [{ at: 0, motion: 'A' }, { at: 1, motion: 'B' }] } }, once: { motion: 'B', loop: false } },
+      states: { a: 'A', mix: { motion: { blend1d: 'x', points: [{ at: 0, motion: 'A' }, { at: 1, motion: 'B' }] } }, once: { motion: 'B', loop: false }, plane: { motion: {
+        blend2d: ['x', 'y'], points: [{ at: [0, 0], motion: 'A' }, { at: [0, 1], motion: 'B' }, { at: [1, 0], motion: 'A' }, { at: [0, -0.5], motion: 'B' }, { at: [0, -1], motion: 'A' }],
+      } } },
       transitions: [
         { from: 'a', to: 'mix', trigger: 'go', duration: 0.5 },
-        { from: 'mix', to: 'once', trigger: 'go', duration: 0.5 },
+        { from: 'mix', to: 'plane', trigger: 'go', duration: 0.5 },
+        { from: 'plane', to: 'once', trigger: 'go', duration: 0.5 },
         { from: 'once', to: 'a', exitTime: 0.8, duration: 0.3 },
       ],
     },
@@ -56,7 +59,7 @@ for (let i = 0; i < count; i++) {
   }
   triggers.push(graph.param('go'));
 }
-const go = graph.param('go'), x = graph.param('x');
+const go = graph.param('go'), x = graph.param('x'), y = graph.param('y');
 let frame = 0;
 const step = (): void => {
   frame++;
@@ -67,6 +70,7 @@ const step = (): void => {
     // A second trigger 5 frames later interrupts the crossfade (snapshot path).
     if ((frame + i * 13) % 97 === 5) world.trigger(inst, go);
     world.setParam(inst, x, 0.5 + 0.5 * Math.sin(frame * 0.01 + i));
+    world.setParam(inst, y, Math.cos(frame * 0.013 + i));
     inst.visible = (frame + i) % 200 > 20;
     world.setWorldTransform(inst, i, 0, Math.sin(frame * 0.02), 0, 0, 0, 1, 1);
   }
