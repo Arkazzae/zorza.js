@@ -78,6 +78,8 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('volume-light-check', 'both'),
   example('weather-check', 'both'),
   example('water-check', 'both'),
+  example('exr-environment-check', 'both'),
+  example('text-3d-check', 'both'),
   example('confluence-check', 'both'),
   example('flight-temporal', 'both', { params: 'native=1&width=1920', timeout: 120 }, 'flight-check'),
   example('flight-panel', 'both', { params: 'panel=1', timeout: 120 }, 'flight-trail-check'),
