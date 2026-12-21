@@ -31,11 +31,11 @@ export type GizmoSpace = 'world' | 'local';
 
 /** Steps a drag moves in; 0 or absent is off. */
 export interface GizmoSnap {
-  /** Metres, along each axis of the gizmo, from where the drag began. */
+  /** Metres, along each axis of the gizmo, from where the drag began. @default 0 */
   translate?: number;
-  /** Radians of a turn from where the drag began. */
+  /** Radians of a turn from where the drag began. @default 0 */
   rotate?: number;
-  /** Steps of the scale factor: 0.25 gives 1, 1.25, 1.5 … */
+  /** Steps of the scale factor: 0.25 gives 1, 1.25, 1.5 … @default 0 */
   scale?: number;
 }
 
@@ -57,8 +57,8 @@ export interface GizmoChange {
 
 /** The canvas a gizmo listens on. */
 export interface GizmoCanvas extends EditingCanvas {
-  addEventListener(type: string, listener: (event: never) => void): void;
-  removeEventListener(type: string, listener: (event: never) => void): void;
+  addEventListener(type: string, listener: (event: Event) => void): void;
+  removeEventListener(type: string, listener: (event: Event) => void): void;
   getBoundingClientRect(): { readonly left: number; readonly top: number };
   setPointerCapture?(pointerId: number): void;
   releasePointerCapture?(pointerId: number): void;
@@ -70,7 +70,7 @@ export interface GizmoOptions {
   camera: Camera;
   /** The canvas that view draws into; the gizmo listens on it. */
   canvas: GizmoCanvas;
-  /** The view's rectangle in output pixels, as CameraView.rect; read at every use. @default the whole canvas */
+  /** The view's rectangle in output pixels, as CameraView.rect; read at every use. Null is the whole canvas. @default null */
   view?: ViewRect | null;
   /** Visibility bits of the gizmo's lines: camera views whose mask overlaps them draw it. @default every view */
   visibility?: number;
@@ -82,8 +82,9 @@ export interface GizmoOptions {
   mode?: GizmoMode;
   /** The axes of the translate and rotate handles. Scale handles always follow the object. @default 'world' */
   space?: GizmoSpace;
+  /** The steps a drag moves in. @default off */
   snap?: GizmoSnap;
-  /** Where Escape and blur are heard. @default window, when there is one */
+  /** Where Escape and blur are heard: the window when there is one; null hears neither. @default window */
   keyTarget?: EventTarget | null;
   onStart?(change: GizmoChange): void;
   onChange?(change: GizmoChange): void;
@@ -573,9 +574,10 @@ export function createGizmo(scene: Scene, options: GizmoOptions): Gizmo {
     return (took = true);
   }
 
-  const down = (e: PointerEvent): void => { press(e); };
-  const move = (e: PointerEvent): void => {
+  const down = (event: Event): void => { press(event as PointerEvent); };
+  const move = (event: Event): void => {
     if (!alive) return;
+    const e = event as PointerEvent;
     const d = drag;
     if (d !== null) {
       if (e.pointerId !== d.pointerId) return;
@@ -590,8 +592,8 @@ export function createGizmo(scene: Scene, options: GizmoOptions): Gizmo {
     hover = h;
     draw();
   };
-  const up = (e: PointerEvent): void => {
-    const d = drag;
+  const up = (event: Event): void => {
+    const e = event as PointerEvent, d = drag;
     if (d === null || e.pointerId !== d.pointerId) return;
     localPoint(e);
     update(d, local[0], local[1]);
@@ -602,14 +604,14 @@ export function createGizmo(scene: Scene, options: GizmoOptions): Gizmo {
     draw();
     options.onEnd?.(d.change);
   };
-  const abort = (e: PointerEvent): void => { if (drag !== null && e.pointerId === drag.pointerId) cancel(); };
+  const abort = (e: Event): void => { if (drag !== null && (e as PointerEvent).pointerId === drag.pointerId) cancel(); };
   const key = (e: Event): void => {
     if (drag === null || (e as KeyboardEvent).key !== 'Escape') return;
     e.preventDefault();
     cancel();
   };
   const blur = (): void => cancel();
-  const listeners: readonly [string, (e: never) => void][] = [
+  const listeners: readonly [string, (e: Event) => void][] = [
     ['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', abort], ['lostpointercapture', abort],
   ];
   const keys = options.keyTarget === undefined ? (typeof window === 'undefined' ? null : window) : options.keyTarget;

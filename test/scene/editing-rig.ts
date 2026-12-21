@@ -34,9 +34,9 @@ export const rotate = (q: ArrayLike<number>, v: ArrayLike<number>): V => {
 export class EditingCanvasFake extends FakeCanvas {
   width = 1600;
   height = 1200;
-  // The listeners of an EditingCanvas take `never`, as HTMLElement's do.
-  override addEventListener(type: string, fn: (event: never) => void): void { super.addEventListener(type, fn as (e: object) => void); }
-  override removeEventListener(type: string, fn: (event: never) => void): void { super.removeEventListener(type, fn as (e: object) => void); }
+  // The listeners of a GizmoCanvas take an Event, as HTMLElement's do; the fake dispatches plain objects.
+  override addEventListener(type: string, fn: (event: Event) => void): void { super.addEventListener(type, fn as (e: object) => void); }
+  override removeEventListener(type: string, fn: (event: Event) => void): void { super.removeEventListener(type, fn as (e: object) => void); }
   getBoundingClientRect(): { left: number; top: number; width: number; height: number } {
     return { left: 10, top: 20, width: this.clientWidth, height: this.clientHeight };
   }

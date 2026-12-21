@@ -29,7 +29,7 @@ export interface RectQuery {
    * height (a drag up or to the left) is read as the same rectangle. It is clipped to the view.
    */
   readonly rect: ViewRect;
-  /** The view's rectangle in output pixels, as CameraView.rect. @default the whole canvas */
+  /** The view's rectangle in output pixels, as CameraView.rect. Without one it is the whole canvas. @default null */
   readonly view?: ViewRect | null;
   /** The camera's visibility mask, as CameraView.mask. @default every bit */
   readonly mask?: number;
