@@ -120,7 +120,7 @@ function content() {
   // Materials: two opaque bind groups, a mask, a blend, one that casts no shadow and the engine's glass, so there are
   // several segments, the class-3 and glass ones among them.
   const materials = {
-    alphaOf: new Uint8Array([0, 0, 1, 2, 0, 0]), doubleSidedOf: new Uint8Array([0, 1, 0, 0, 0, 0]), featuresOf: new Uint32Array([0, 0, 0, 0, 0, FEATURE_GLASS]),
+    alphaOf: new Uint8Array([0, 0, 1, 2, 0, 0]), doubleSidedOf: new Uint8Array([0, 1, 0, 0, 0, 0]), featuresOf: new Uint32Array([0, 0, 0, 0, 0, FEATURE_GLASS]), features2Of: new Uint32Array(6),
     bindGroupOf: new Uint16Array([0, 1, 2, 3, 0, 1]), bindGroups: [{}, {}, {}, {}], noCastOf: new Uint8Array([0, 0, 0, 0, 1, 0]),
     uvFold: new Uint8Array(6), uv: new Float32Array(24), uvBakeOf: new Uint16Array(6), names: ['a', 'b', 'c', 'd', 'e', 'f'],
   } as unknown as Parameters<typeof spawnDynamic>[2];
