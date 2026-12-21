@@ -105,6 +105,12 @@ export interface Stats {
   gpuSampleFrame?: number;
   /** View index behind gpuMs. Single-camera frames use 0. No measurement is null. */
   gpuSampleView?: number | null;
+  /** That span's raw GPU timestamps in nanoseconds; 0 on WebGL 2, whose queries give a duration only. */
+  gpuSpanBeginNs?: number;
+  gpuSpanEndNs?: number;
+  /** Frames since the timer was made that were not measured, and measured frames whose result was thrown away. */
+  gpuSamplesDropped?: number;
+  gpuSamplesExpired?: number;
   /** Internal resolution (dynamic resolution): fraction of the canvas, and the rendered size. */
   renderScale: number;
   renderWidth: number;
@@ -231,7 +237,7 @@ export function createStats(): Stats {
     frameMs: 0, frameMsP50: 0, frameMsP95: 0, frameMsP99: 0,
     cpuMs: split(), cpuMean: split(), cpuMsP50: 0, cpuMsP95: 0, cpuMsMax: 0,
     gpuMs: { main: 0, output: 0, total: 0, shadow: 0, bloom: 0, dof: 0, depth: 0, glass: 0, ambient: 0 },
-    gpuPassMean: { main: 0, output: 0, shadow: 0, bloom: 0, dof: 0, depth: 0, glass: 0, ambient: 0 }, gpuMsMean: 0, gpuMsP50: 0, gpuMsP95: 0, timestampQuery: false, gpuSamples: 0, gpuSampleFrame: 0, gpuSampleView: null,
+    gpuPassMean: { main: 0, output: 0, shadow: 0, bloom: 0, dof: 0, depth: 0, glass: 0, ambient: 0 }, gpuMsMean: 0, gpuMsP50: 0, gpuMsP95: 0, timestampQuery: false, gpuSamples: 0, gpuSampleFrame: 0, gpuSampleView: null, gpuSpanBeginNs: 0, gpuSpanEndNs: 0, gpuSamplesDropped: 0, gpuSamplesExpired: 0,
     renderScale: 1, renderWidth: 0, renderHeight: 0, renderScaleMin: 1, renderScaleChanges: 0,
     drawCalls: 0, staticDraws: 0, staticDrawsTotal: 0, dynamicDraws: 0, chunks: 0, chunksVisible: 0, bundlesExecuted: 0,
     triangles: 0, staticTriangles: 0, staticTrianglesTotal: 0, dynamicTriangles: 0,

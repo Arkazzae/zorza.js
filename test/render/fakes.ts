@@ -304,6 +304,10 @@ export function installFakeWebGpu(options: {
             if (p.timestampWrites) refs.push(p.timestampWrites.querySet);
             return recorder(refs);
           },
+          beginComputePass(p: { timestampWrites?: { querySet: Refs } } = {}) {
+            if (p.timestampWrites) refs.push(p.timestampWrites.querySet);
+            return recorder(refs);
+          },
           copyBufferToBuffer(a: Refs, _ao: number, b: Refs): void { refs.push(a, b); },
           copyTextureToTexture(a: { texture: Refs }, b: { texture: Refs }): void { refs.push(a.texture, b.texture); },
           copyTextureToBuffer(a: { texture: Refs }, b: { buffer: Refs }): void { refs.push(a.texture, b.buffer); },

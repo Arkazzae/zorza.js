@@ -146,6 +146,17 @@ Prepared views have independent `list.framesSince(i)` counters. A resize of that
 
 The live `list.temporal(i)` reports history age, jitter and raster dimensions, or returns `null` for an unjittered view. See [Per-view temporal antialiasing](../../guides/views-portals-and-temporal.md#per-view-temporal-antialiasing-and-upscaling).
 
+`list.gpu(i)` is view `i`'s GPU time, or `null` with `timestamps: false` or where the device or context has no timer queries. The record is live and fills a few frames late.
+
+| Field | Meaning |
+| --- | --- |
+| `view`, `sampleFrame` | The view's index, and the engine frame of the newest span (0 before one arrives) |
+| `spanMs` | GPU time of the view in that frame, shadows included |
+| `beginNs`, `endNs` | Raw GPU timestamps in nanoseconds on WebGPU, 0 on WebGL 2 |
+| `samples`, `dropped`, `expired` | Spans that arrived, frames not measured, and results thrown away |
+
+WebGL 2 time queries cannot nest. A frame drawn inside a query of your own is counted in `dropped`.
+
 When a list has a temporal view, `prepareViews` makes every opaque material whose base color is a target sample it without that frame's jitter, so a portal stays as sharp as the view that drew it. Masked, blended, additive, glass and impostor materials, a target in the emissive slot, and meshes with morph targets or a secondary UV set still sample it jittered. `prepareViews` refuses such a material when it also names a `hook`, animates its base color placement (`animatedUv`) or reads a `secondaryUv` set.
 
 When the shot changes, call `engine.cut()` before resuming `frame`, even when reusing the same camera. In a view list, call `list.cut(i)` for the view whose shot changed. Helper constants and coordinate utilities exported from `zorzajs`: `CANVAS` (`-1`, default destination), `DEFAULT_VISIBILITY` (`1`), `ALL_VISIBILITY` (`0xffffffff`), `toOutputPixels(out, cssX, cssY, cssW, cssH, canvasW, canvasH)`, and `viewAt(views, plan, x, y)` (returns the view index under output pixel `(x, y)` or `-1`). See the [picking and lines guide](../../guides/picking-and-lines.md#picking-across-multiple-views).

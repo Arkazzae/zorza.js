@@ -181,6 +181,8 @@ export interface Renderer {
   /** The main pass of frames drawn straight into the canvas (direct-pass.ts); its targets are made by the first such frame. */
   readonly direct: DirectPass;
   readonly timer: GpuTimer;
+  /** A camera view's GPU span (views-webgpu.ts), or null: a single-camera frame's is its timer's. */
+  readonly span: ViewSpan | null;
   readonly stats: Stats;
   readonly history: StatsHistory;
   readonly canvasTextures: (GPUTexture | null)[];
@@ -267,7 +269,7 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
     targets, hdrTargets: targets, displayTargets: null,
     fpass: initForwardPass(timer.writes[PASS_MAIN], transparent ? 0 : 1),
     direct: initDirectPass(gpu.format, sampleCount, timer.writes[PASS_MAIN]),
-    timer, stats, history: createStatsHistory(),
+    timer, span: null, stats, history: createStatsHistory(),
     canvasTextures: [null, null, null], canvasViews: [null, null, null], canvasSlot: 0, taaLoading: null,
     chainFrame: { x: 0, y: 0, frame: 0, camera: null as unknown as object, cuts: 0, fresh: false, intoTexture: false },
     submitList: [null as unknown as GPUCommandBuffer],
@@ -1189,6 +1191,24 @@ const viewCopySrc = { texture: undefined as unknown as GPUTexture, mipLevel: 0, 
 const viewCopyDst = { texture: undefined as unknown as GPUTexture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } };
 const viewCopySize = { width: 1, height: 1, depthOrArrayLayers: 1 };
 
+function beginSpan(encoder: GPUCommandEncoder, span: ViewSpan): void {
+  encoder.beginComputePass(span.begin).end();
+}
+
+/** Writes the span's closing timestamps and returns its timer, to resolve in place of the frame's. */
+function endSpan(encoder: GPUCommandEncoder, span: ViewSpan): GpuTimer {
+  encoder.beginComputePass(span.end).end();
+  span.timer.frameMask = 3;
+  return span.timer;
+}
+
+/** A view's span timer and the two empty passes that write its timestamps. */
+export interface ViewSpan {
+  readonly timer: GpuTimer;
+  readonly begin: GPUComputePassDescriptor;
+  readonly end: GPUComputePassDescriptor;
+}
+
 /**
  * Where one camera view of a multi-view frame draws (views-webgpu.ts renderViews); a single-camera frame has none and
  * draws the whole canvas.
@@ -1391,6 +1411,9 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const c3 = performance.now();
 
   const encoder = device.createCommandEncoder();
+  // A view's span runs from an empty pass before its first pass to one after its last (shadows write the engine's own
+  // queries, so a view's passes do not give it).
+  if (r.span !== null) beginSpan(encoder, r.span);
   const clear = scene.clearColor;
   let targetClear: ArrayLike<number> = clear;
   if (displayColor || direct) targetClear = displayClearAt(displayClearColor, displayClearSeen, toneMapper, scene);
@@ -1428,10 +1451,11 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // Timer slots written this frame; a pass that did not run must not feed the span.
   r.timer.frameMask = (1 << PASS_MAIN) | (output || direct ? 0 : (1 << PASS_OUTPUT) | r.post.passMask) | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0)
     | (direct ? 0 : r.fpass.timerMask) | (ambientMade ? 1 << PASS_AMBIENT : 0);
-  resolveTimer(r.timer, encoder, t.frame);
+  const sampled = r.span === null ? r.timer : endSpan(encoder, r.span);
+  resolveTimer(sampled, encoder, t.frame);
   r.submitList[0] = encoder.finish();
   device.queue.submit(r.submitList);
-  afterSubmitTimer(r.timer);
+  afterSubmitTimer(sampled);
   // The effects not issued yet compile from here, in the background: those turned on since createScene at once, which
   // show a few frames later, then the rest, one pipeline a frame, so turning one on later costs no hitch and no frame
   // pays for them all. One on at createScene compiled with its scene.
@@ -1518,14 +1542,18 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.clusterEntries = cl.entries;
   stats.clusterOverflow = cl.overflow;
   stats.clusterUploadBytes = cl.uploadBytes;
-  stats.gpuMs.total = r.timer.spanMs;
+  stats.gpuMs.total = sampled.spanMs;
   stats.renderScale = direct ? 1 : r.post.scale;
   stats.renderWidth = rw; stats.renderHeight = rh;
   stats.renderScaleMin = r.post.dynres.minSeen;
   stats.renderScaleChanges = r.post.dynres.changes;
-  stats.gpuSamples = r.timer.samples;
-  stats.gpuSampleFrame = r.timer.sampleFrame;
-  stats.gpuSampleView = r.timer.sampleFrame === 0 ? null : 0;
+  stats.gpuSamples = sampled.samples;
+  stats.gpuSampleFrame = sampled.sampleFrame;
+  stats.gpuSampleView = sampled.sampleFrame === 0 ? null : sampled.view;
+  stats.gpuSpanBeginNs = sampled.beginNs;
+  stats.gpuSpanEndNs = sampled.endNs;
+  stats.gpuSamplesDropped = sampled.dropped;
+  stats.gpuSamplesExpired = sampled.expired;
 }
 
 /**

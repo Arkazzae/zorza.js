@@ -5,6 +5,7 @@ import { updateCameraSize } from './scene-contract/camera.ts';
 import { fail } from './core/assert.ts';
 import type { Clock } from './core/clock.ts';
 import type { ViewHistory } from './render/temporal-view.ts';
+import type { GpuViewSample } from './gpu/gpu-sample.ts';
 import type { CameraView, Scene, ViewList } from './engine.ts';
 import type { FrameTime, RenderBackend, ViewListCore } from './render/backend.ts';
 import { ALL_VISIBILITY, CANVAS, type PointerViews, type ViewPlan } from './scene-contract/views.ts';
@@ -45,12 +46,13 @@ export function createEngineViews(
     if (specs.some(v => v.destination === CANVAS)) {
       pointers.set(core, { views: specs, plan: core.plan as ViewPlan, width: core.canvasWidth, height: core.canvasHeight });
     }
-    const history = (core as unknown as { slots: readonly { history: ViewHistory }[] }).slots;
+    const history = (core as unknown as { slots: readonly { history: ViewHistory; gpu: GpuViewSample | null }[] }).slots;
     const list: ViewList = {
       views: prepared,
       get rects() { return core.plan.rects; },
       framesSince: (i) => history[i]?.history.frames ?? fail(`framesSince: view ${i} out of range`),
       temporal: (i) => history[i] ? history[i].history.temporal : fail(`temporal: view ${i} out of range`),
+      gpu: (i) => history[i] ? history[i].gpu : fail(`gpu: view ${i} out of range`),
       cut: (i) => {
         if (!(Number.isInteger(i) && i >= 0 && i < history.length)) fail(`cut: view ${i} out of range (the list has ${history.length})`);
         history[i].history.frames = 0;

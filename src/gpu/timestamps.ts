@@ -11,12 +11,19 @@
 // number the caller wants back with the sample (the dynamic-resolution scale
 // the frame was rendered at); it comes back as `sampleTag`.
 
+import type { GpuViewSample } from './gpu-sample.ts';
 import type { GpuMemory } from './resources.ts';
 import { createBuffer, createQuerySet } from './resources-webgpu.ts';
 
 const RING = 3;
 
-export interface GpuTimer {
+export interface GpuTimer extends GpuViewSample {
+  view: number;
+  beginNs: number;
+  endNs: number;
+  dropped: number;
+  expired: number;
+  readonly onFailed: (() => void)[];
   readonly enabled: boolean;
   readonly passCount: number;
   /** Latest GPU time of each pass in milliseconds (0 until the first readback). */
@@ -51,11 +58,11 @@ export interface GpuTimer {
   released: boolean;
 }
 
-export function createGpuTimer(device: GPUDevice, mem: GpuMemory, enabled: boolean, passCount: number): GpuTimer {
+export function createGpuTimer(device: GPUDevice, mem: GpuMemory, enabled: boolean, passCount: number, view = 0): GpuTimer {
   const timer: GpuTimer = {
     enabled, passCount, ms: new Float64Array(passCount), spanMs: 0, samples: 0,
     writes: [], querySet: null, resolveBuffer: null, readback: [], busy: new Uint8Array(RING), onMapped: [], pendingSlot: -1,
-    frameMask: 0xffffffff, frameTag: 0, sampleTag: 0, slotMask: new Uint32Array(RING), slotTag: new Float64Array(RING), slotFrame: new Float64Array(RING), sampleFrame: 0, released: false,
+    frameMask: 0xffffffff, view, beginNs: 0, endNs: 0, dropped: 0, expired: 0, onFailed: [], frameTag: 0, sampleTag: 0, slotMask: new Uint32Array(RING), slotTag: new Float64Array(RING), slotFrame: new Float64Array(RING), sampleFrame: 0, released: false,
   };
   for (let i = 0; i < passCount; i++) timer.writes.push(undefined);
   if (!enabled) return timer;
@@ -85,11 +92,19 @@ export function createGpuTimer(device: GPUDevice, mem: GpuMemory, enabled: boole
       }
       const span = (last - first) / 1e6;
       timer.spanMs = span > 0 && span < 1000 ? span : 0;
+      timer.beginNs = timer.spanMs > 0 ? first : 0;
+      timer.endNs = timer.spanMs > 0 ? last : 0;
       timer.sampleTag = timer.slotTag[s];
       timer.sampleFrame = timer.slotFrame[s];
       buffer.unmap();
       timer.busy[s] = 0;
       timer.samples++;
+    });
+    // A device loss or destruction rejects the map; the error channel in gpu.ts reports it.
+    timer.onFailed.push(() => {
+      if (timer.released) return;
+      timer.busy[s] = 0;
+      timer.expired++;
     });
   }
   return timer;
@@ -110,6 +125,7 @@ export function resolveTimer(timer: GpuTimer, encoder: GPUCommandEncoder, frame 
     timer.pendingSlot = s;
     return;
   }
+  timer.dropped++;
 }
 
 /** Call after queue.submit for the frame that resolved. */
@@ -117,9 +133,5 @@ export function afterSubmitTimer(timer: GpuTimer): void {
   const s = timer.pendingSlot;
   if (s < 0) return;
   timer.busy[s] = 1;
-  timer.readback[s].mapAsync(GPUMapMode.READ).then(timer.onMapped[s], onMapError);
-}
-
-function onMapError(): void {
-  // Device loss or destruction; the error channel in gpu.ts reports it.
+  timer.readback[s].mapAsync(GPUMapMode.READ).then(timer.onMapped[s], timer.onFailed[s]);
 }

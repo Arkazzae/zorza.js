@@ -34,6 +34,7 @@ import {
 import { createGlBuffer, createGlRenderbuffer, createGlTexture } from '../../gpu/resources-gl.ts';
 import { ALL_VISIBILITY } from '../../scene-contract/views.ts';
 import type { GlViewDestination, GlViewHost, GlViewState, Targets } from './views-gl.ts';
+import type { GlTimer } from '../../gpu/gl-timer.ts';
 import { updateCameraSize, type Camera } from '../../scene-contract/camera.ts';
 import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
@@ -154,6 +155,8 @@ export interface GlBackendOptions {
    * and the output pass writes premultiplied colour and its coverage.
    */
   transparent?: boolean;
+  /** EngineOptions.timestamps: false makes no GPU timer. */
+  timestamps?: boolean;
 }
 
 /**
@@ -189,6 +192,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   // Temporal antialiasing (gl/taa.ts), once loaded (loadPost).
   let taa: import('./taa.ts').GlTaa | null = null;
   let released = false;
+  // GPU timing (gpu/gl-timer.ts), loaded only where the context offers timer queries and the engine leaves them on.
+  // The engine's span; a camera view draws with its own (GlViewState.timer), swapped in for its frame.
+  let timer: GlTimer | null = null;
+  let timerModule: typeof import('../../gpu/gl-timer.ts') | null = null;
   // Screen hooks (gl/screen-hooks.ts): the engine's by name, and the output program each was composed into.
   const screenHooks = new Map<string, ScreenHookDef>(), screenPrograms = new Map<string, WebGLProgram>();
   // Scene edits' applier (edit-gl.ts): loaded by the first editable scene, before its build, so a scene that edits
@@ -222,6 +229,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     if (dof !== null) dofModule!.deleteGlDof(dof, record.lost);
     taa?.destroy(record.lost);
     taa = null;
+    timer?.destroy();
+    timer = null;
     samplers.clear();
     screenPrograms.clear();
     opaqueLevels.length = 0;
@@ -412,6 +421,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     let lateLinks = 0;
     stats.msaa = samples;
     stats.colorFormat = floatColor ? 'rgba16float' : 'rgba8unorm-srgb';
+    if (options.timestamps !== false && caps.timerQuery) {
+      timerModule = await import('../../gpu/gl-timer.ts');
+      timer = timerModule.createGlTimer(record);
+    }
+    stats.timestampQuery = timer !== null;
     const post = createPostSettings();
     const features = createFeatureTable();
     const host: GlSceneHost = {
@@ -718,6 +732,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const oldOpaqueDepthFbo = opaqueDepthFbo; opaqueDepthFbo = v.opaqueDepthFbo; v.opaqueDepthFbo = oldOpaqueDepthFbo!;
       const oldBloom = bloom; bloom = v.bloom; v.bloom = oldBloom;
       const oldDof = dof; dof = v.dof; v.dof = oldDof;
+      const oldTimer = timer; timer = v.timer; v.timer = oldTimer;
       const oldExposureWasOn = exposureWasOn; exposureWasOn = v.exposureWasOn; v.exposureWasOn = oldExposureWasOn;
     }
 
@@ -745,11 +760,25 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     function renderFrame(scene: GlRenderScene, camera: Camera, t: FrameTime): void {
       const before = drawingScene;
       drawingScene = scene;
+      const sampled = record.lost ? null : timer;
+      sampled?.begin(t.frame);
+      // A frame that stops or throws is not the frame's cost: its query is drained unpublished.
+      let failed = true;
       try {
         drawFrame(scene, camera, t);
+        failed = false;
       } catch (error) {
         if (error !== frameStopped) throw error;
       } finally {
+        sampled?.end(failed);
+        if (sampled !== null) {
+          stats.gpuMs.total = sampled.spanMs;
+          stats.gpuSamples = sampled.samples;
+          stats.gpuSampleFrame = sampled.sampleFrame;
+          stats.gpuSampleView = sampled.sampleFrame === 0 ? null : sampled.view;
+          stats.gpuSamplesDropped = sampled.dropped;
+          stats.gpuSamplesExpired = sampled.expired;
+        }
         drawingScene = before;
       }
     }
@@ -1137,6 +1166,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     const viewHost: GlViewHost = {
       record, stats, mem, floatColor, post, programs, notify,
       bloom: () => bloom, dof: () => dof, renderView,
+      createTimer: (index) => timer === null ? null : timerModule!.createGlTimer(record, index),
     };
 
     function releaseScene(scene: GlRenderScene): void {

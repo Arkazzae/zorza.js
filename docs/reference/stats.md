@@ -52,8 +52,10 @@ Both records share the `CpuSplit` layout (in ms); `cpuMsP50`, `cpuMsP95`, and `c
 | Field | Unit | Meaning |
 | --- | --- | --- |
 | `timestampQuery`, `gpuSamples` | bool, count | Whether GPU timestamps are active and how many readbacks have arrived |
-| `gpuSampleFrame`, `gpuSampleView` | frame, view index | Origin of `gpuMs`. Frame 0 and view `null` mean no measurement. WebGPU single-camera draws report view 0. Prepared view lists and the WebGL 2 3D renderer have no timestamp measurements. |
-| `gpuMs`, `gpuPassMean` | ms | Last and rolling-mean per-pass times: `main`, `output`, `shadow`, `bloom`, `dof`, `depth`, `glass`, `ambient` (`gpuMs.total` = full span; `ambient` = the six passes that remake the scene's ambient cube after a write to `scene.ambient` or `envIntensity`, 0 on other frames) |
+| `gpuSampleFrame`, `gpuSampleView` | frame, view index | Origin of `gpuMs.total`. Frame 0 and view `null` mean no measurement. Single-camera frames are view 0. After `frameViews` they describe the last view; [`list.gpu(i)`](api/camera-and-views.md#camera-views-and-portals) has each one. |
+| `gpuSpanBeginNs`, `gpuSpanEndNs` | GPU ns | Raw timestamps of that span. 0 on WebGL 2, which measures a duration only. |
+| `gpuSamplesDropped`, `gpuSamplesExpired` | count | Frames of that timer not measured (no free readback or query, or another time-elapsed query was open), and results thrown away (disjoint GPU, failed frame or readback). |
+| `gpuMs`, `gpuPassMean` | ms | WebGL 2 and camera views fill `total` only. Last and rolling-mean per-pass times: `main`, `output`, `shadow`, `bloom`, `dof`, `depth`, `glass`, `ambient` (`gpuMs.total` = full span; `ambient` = the six passes that remake the scene's ambient cube after a write to `scene.ambient` or `envIntensity`, 0 on other frames) |
 | `gpuMsMean`, `gpuMsP50`, `gpuMsP95` | ms | Rolling mean and percentiles of GPU frame span |
 | `opaqueColor`, `opaqueDepth` | `0 \| 1` | Whether the main pass split for `opaqueColor` and/or resolved Part-A depth |
 | `renderScale`, `renderWidth`, `renderHeight`, `renderScaleMin`, `renderScaleChanges` | ratio / px / count | Internal render scale state and dynamic-resolution counters |

@@ -32,6 +32,8 @@ import type { Stats } from '../stats.ts';
 import type { GlRenderScene } from './scene.ts';
 
 import type { GlTaa } from './taa.ts';
+import type { GpuViewSample } from '../../gpu/gpu-sample.ts';
+import type { GlTimer } from '../../gpu/gl-timer.ts';
 import type { GlPrograms } from './programs.ts';
 import type { PostSettings } from '../post-settings.ts';
 import type { GlBloom } from './bloom.ts';
@@ -74,6 +76,8 @@ export interface GlViewState {
   bloom: GlBloom | null;
   dof: GlDof | null;
   exposureWasOn: boolean;
+  /** The view's GPU span, or null with timing off (gl/renderer.ts). */
+  timer: GlTimer | null;
 }
 
 /** Where one view of a multi-view frame draws (gl/renderer.ts renderFrame reads it while the view draws). */
@@ -110,6 +114,8 @@ export interface GlViewHost {
   readonly post: PostSettings;
   readonly programs: GlPrograms;
   notify(message: string): void;
+  /** A span timer for view `index`, or null with timing off. */
+  createTimer(index: number): GlTimer | null;
   bloom(): GlBloom | null;
   dof(): GlDof | null;
   renderView(scene: GlRenderScene, camera: Camera, t: FrameTime, dest: GlViewDestination, state: GlViewState): void;
@@ -119,6 +125,8 @@ interface GlViewSlot {
   readonly state: GlViewState;
   readonly dest: GlViewDestination;
   readonly history: ViewHistory;
+  /** ViewList.gpu; the same record as state.timer, which renderView swaps out while the view draws. */
+  readonly gpu: GpuViewSample | null;
 }
 
 interface GlViews extends ViewListCore {
@@ -141,7 +149,7 @@ function planFor(record: Gl, scene: GlRenderScene, specs: readonly ViewSpec[]): 
   return planViews(specs, { width: record.gl.drawingBufferWidth, height: record.gl.drawingBufferHeight }, targets, samplers);
 }
 
-function createViewState(record: Gl, mem: GpuMemory): GlViewState {
+function createViewState(record: Gl, mem: GpuMemory, timer: GlTimer | null): GlViewState {
   // Framebuffers live outside the memory scope. Only complete slots reach releaseViews.
   const gl = record.gl, made: WebGLFramebuffer[] = [];
   try {
@@ -153,7 +161,7 @@ function createViewState(record: Gl, mem: GpuMemory): GlViewState {
   return {
     mem, drawFbo: made[0], resolveFbo: made[1], opaqueFbo: made[2], opaqueDepthFbo: made[3], targetFbo: null, exposureWasOn: false,
     targets: { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels: [], opaqueBytes: 0, opaqueDepth: null },
-    bloom: null, dof: null,
+    bloom: null, dof: null, timer,
   };
 }
 
@@ -163,6 +171,7 @@ const viewDof = (d: GlDof): GlDof => ({ ...d, textures: [], framebuffers: [], ca
 
 /** Deletes a view's framebuffers; its textures and renderbuffers go with its memory scope (gl/views-gl.ts). */
 function deleteViewState(record: Gl, v: GlViewState): void {
+  v.timer?.destroy();
   if (record.lost) return;
   const gl = record.gl;
   for (const f of [v.drawFbo, v.resolveFbo, v.opaqueFbo, v.opaqueDepthFbo, v.targetFbo, ...v.targets.opaqueLevels]) gl.deleteFramebuffer(f);
@@ -226,8 +235,10 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
       try {
         specs.forEach((spec, i) => {
           watchView?.(mem, i);
+          const timer = host.createTimer(i);
           slots.push({
-            state: createViewState(host.record, mem),
+            gpu: timer,
+            state: createViewState(host.record, mem, timer),
             dest: {
               taa: null, width: plan.rects[i].width, height: plan.rects[i].height, x: plan.rects[i].x, y: plan.rects[i].y,
               mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, targetFbo: null, clear: false, fresh: false, present,

@@ -41,6 +41,7 @@ import { CanvasSize, followsCanvas } from './core/canvas-size.ts';
 import { createCamera, type Camera, type CameraOptions } from './scene-contract/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
 import { checkLightCulling, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
+import type { GpuViewSample } from './gpu/gpu-sample.ts';
 import type { ViewRect, PointerViews } from './scene-contract/views.ts';
 import type { EngineViews } from './engine-views.ts';
 import type { FrameQueue } from './engine-frame-queue.ts';
@@ -86,6 +87,7 @@ export type { LiveVector } from './scene/live-vector.ts';
 export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
 export { impostorQuad } from './asset/impostor-mesh.ts';
 export { ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, viewAt, toOutputPixels, type ViewRect } from './scene-contract/views.ts';
+export type { GpuViewSample } from './gpu/gpu-sample.ts';
 export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
 export type { TextureImage, TexturePixels } from './scene-contract/content-types.ts';
 export type { BlockFormat, CompressedLevels } from './gpu/texture-levels.ts';
@@ -171,6 +173,12 @@ export interface ViewList {
   framesSince(index: number): number;
   /** Last temporal solve for this view, or null when disabled. Live values in raster pixels. */
   temporal(index: number): Readonly<Stats['taa'] & { renderWidth: number; renderHeight: number }> | null;
+  /**
+   * View `index`'s GPU span, a live record filled a few frames late: the frame and view it belongs to, its time and the
+   * spans dropped or expired. Null with timestamps off (EngineOptions.timestamps) or without the adapter's or
+   * context's timer queries.
+   */
+  gpu(index: number): Readonly<GpuViewSample> | null;
   /** A camera cut in view `index`: its frame count and any temporal history restart and the others keep theirs. */
   cut(index: number): void;
   /** Releases the views' targets and passes. Safe twice; a released list cannot draw. */
@@ -188,7 +196,7 @@ export interface EngineOptions {
   tier?: Tier;
   /** Finite and nonnegative. When positive, each frame advances the simulation by this many seconds. */
   fixedDt?: number;
-  /** Disable timestamp queries even when available. */
+  /** false turns GPU timing off even where the device or context offers it. */
   timestamps?: boolean;
   /**
    * Let the page show through the canvas where nothing is drawn (default false). The scene is cleared to alpha 0
@@ -640,7 +648,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   try {
     backend = opened.gpu
       ? await (await (gpuModule ?? import('./render/webgpu-backend.ts'))).createWebGpuBackend(opened.gpu, knobs, { timestamps: options.timestamps, transparent })
-      : await opened.glModule.createGlBackend(opened.gl, knobs, { transparent });
+      : await opened.glModule.createGlBackend(opened.gl, knobs, { transparent, timestamps: options.timestamps });
   } catch (e) {
     // A failed start-up keeps no device and lets go of the context (gpu.ts is loaded: it started the device).
     if (opened.gpu) (await import('./gpu/gpu.ts')).destroyGpu(opened.gpu);

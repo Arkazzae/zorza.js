@@ -23,14 +23,15 @@
 // material that samples a target with bits the plan did not know (dynamic-draws.ts targetBits): a list that would now
 // sample a target it draws into, or sample it before it is drawn, then fails before anything is drawn.
 //
-// Not yet: particles with more than one view (their simulation steps with each prepare), the timer's per-pass times
-// (views run without timestamps).
+// Not yet: particles with more than one view (their simulation steps with each prepare) and per-pass GPU times: a view
+// has a span only (renderer.ts).
 
 import { fail } from '../core/assert.ts';
 import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
 import { createMemory, releaseScope, type GpuMemory } from '../gpu/resources.ts';
+import type { GpuViewSample } from '../gpu/gpu-sample.ts';
 import { watchView } from '../gpu/view-watch.ts';
-import { createGpuTimer } from '../gpu/timestamps.ts';
+import { createGpuTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { enterView, leaveView, viewHistory, type ViewHistory } from './temporal-view.ts';
 import { planViews } from './view-plan.ts';
@@ -38,7 +39,7 @@ import { ALL_VISIBILITY, CANVAS, type ViewDesc, type ViewPlan, type ViewRect } f
 import { initForwardPass, type ForwardPass } from './forward-pass.ts';
 import type { OutputPass } from './output-pass.ts';
 import { createPostChain, initPostPipelines, PASS_COUNT, type PostChain } from './post-chain.ts';
-import { renderFrame, type FrameTime, type Renderer, type RenderScene, type ViewDestination } from './renderer.ts';
+import { renderFrame, type FrameTime, type Renderer, type RenderScene, type ViewDestination, type ViewSpan } from './renderer.ts';
 import { initDepthResolve } from './post-depth-pass.ts';
 import { createTargets } from './targets.ts';
 import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
@@ -53,6 +54,8 @@ interface ViewSlot {
   readonly r: Renderer;
   readonly dest: { width: number; height: number; x: number; y: number; mask: number; texture: GPUTexture | null; clear: boolean; fresh: boolean };
   readonly history: ViewHistory;
+  /** The view's GPU span (live), or null with timestamps off (ViewList.gpu). */
+  readonly gpu: GpuViewSample | null;
   /**
    * The chunks the view's last frame drew, nearest its camera first, and how many (renderer.ts orderNearFirst): each
    * camera starts its sort from its own last order, so it stays linear however far apart the cameras are. renderViews
@@ -110,7 +113,7 @@ export async function prepareRenderViews(r: Renderer, scene: RenderScene, specs:
     try {
       for (let i = 0; i < specs.length; i++) {
         watchView?.(mem, i);
-        slots.push(await makeSlot(r, scene, specs[i], plan.rects[i], mem));
+        slots.push(await makeSlot(r, scene, specs[i], i, plan.rects[i], mem));
       }
       watchView?.(mem, -1);
       // A list with a temporal view: the materials showing a view target sample it without the frame's jitter.
@@ -127,8 +130,17 @@ export async function prepareRenderViews(r: Renderer, scene: RenderScene, specs:
   }
 }
 
+function viewSpan(timer: GpuTimer): ViewSpan {
+  const querySet = timer.querySet!;
+  return {
+    timer,
+    begin: { label: 'view span begin', timestampWrites: { querySet, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } },
+    end: { label: 'view span end', timestampWrites: { querySet, beginningOfPassWriteIndex: 2, endOfPassWriteIndex: 3 } },
+  };
+}
+
 /** A view's renderer: the engine's, with the view's targets, forward pass, post chain, output pass, timer and memory. */
-async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, rect: ViewRect, mem: GpuMemory): Promise<ViewSlot> {
+async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, index: number, rect: ViewRect, mem: GpuMemory): Promise<ViewSlot> {
   const toTarget = spec.destination !== CANVAS;
   const temporal = spec.temporalScale !== undefined;
   const knobs = r.knobs, sampleCount = r.forward.sampleCount;
@@ -137,7 +149,9 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
   targets.copyDepth = temporal;
   // A canvas view of a scene whose screen hook reads depth runs its pass (screen-depth-pass.ts) on these targets.
   targets.screenHook = !toTarget && scene.screen?.values.def.depth === true;
+  // The view's passes write no timestamps of their own; its span does (renderer.ts).
   const timer = createGpuTimer(r.device, mem, false, PASS_COUNT);
+  const span = r.timer.enabled ? viewSpan(createGpuTimer(r.device, mem, true, 2, index)) : null;
   const fpass: ForwardPass = initForwardPass(undefined, r.transparent ? 0 : 1);
   // The bundle batch arrays are scratch the renderer sized for the scene (scene build): views draw one after another.
   (fpass as { batches: GPURenderBundle[][] }).batches = r.fpass.batches;
@@ -160,7 +174,7 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
   // The targets are in the scene's colour format, so they are also what renderFrame takes for a scene whose format is
   // not the renderer's (display-space fog): the frame draws into the targets made here, depth copy included.
   Object.assign(view, {
-    mem, targets, hdrTargets: targets, displayTargets: targets, fpass, post, output, timer,
+    mem, targets, hdrTargets: targets, displayTargets: targets, fpass, post, output, timer, span,
   });
   const plan = scene.chain?.plan;
   const chainDepth = plan !== undefined && (toTarget ? plan.textureDepth : plan.needsDepth);
@@ -181,6 +195,7 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
     r: view,
     dest: { width: rect.width, height: rect.height, x: rect.x, y: rect.y, mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, clear: false, fresh: false },
     history: viewHistory(spec.temporalScale),
+    gpu: span?.timer ?? null,
     order: { nearOrder: new Int32Array(scene.nearOrder.length), nearCount: 0 },
   };
 }
@@ -277,6 +292,10 @@ export function releaseRenderViews(views: RenderViews): void {
   for (const slot of views.slots) {
     const taa = slot.r.post.taa;
     if (taa !== null) taa.scene = null;
+  }
+  for (const slot of views.slots) {
+    const span = slot.r.span;
+    if (span !== null) span.timer.released = true;
   }
   releaseScope(views.mem);
 }
