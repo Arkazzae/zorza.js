@@ -7,6 +7,8 @@
 //  - The triangle test is f32. A ray that passes within a few ulps of an edge, a vertex, the minimum or the maximum
 //    distance may be accepted by one and not the other. WGSL lets a driver fuse a multiply and an add, which moves
 //    these cases between devices.
+//  - The edges are widened by RAY_EDGE, so that a ray through a shared edge does not slip between its two triangles.
+//    This closes most such cracks, not all: a few rays aimed at an edge of a closed room can still leak.
 //  - Two surfaces whose distances differ by less than f32 resolves tie, and the tie rule (least instance, then least
 //    record) may then pick the other one.
 //  - A determinant is rejected when f32 rounding alone could have produced it (RAY_DETERMINANT_NOISE, 2^-22 against
@@ -22,6 +24,11 @@ import {
 
 /** Ize's far-distance factor in f32, widened for WGSL's 2.5 ulp division. */
 export const RAY_SLAB_FAR = 1 + 2 ** -20;
+/**
+ * How far outside a triangle, in barycentric units, a hit still counts: 2 units in the last place of 1. Without it two
+ * triangles that share an edge can both reject a ray through it in f32, and a closed room leaks.
+ */
+export const RAY_EDGE = 2 ** -22;
 /** As DETERMINANT_NOISE, at the rounding bound of an f32 determinant: 4 ulps of the sum of its terms. */
 export const RAY_DETERMINANT_NOISE = 2 ** -22;
 
@@ -49,6 +56,7 @@ const RAY_STACK: u32 = ${STACK_SIZE}u;
 const RAY_TINY: f32 = ${TINY_DIRECTION};
 const RAY_SLAB_FAR: f32 = ${RAY_SLAB_FAR};
 const RAY_DETERMINANT_NOISE: f32 = ${RAY_DETERMINANT_NOISE};
+const RAY_EDGE: f32 = ${RAY_EDGE};
 
 override RAY_STATS: bool = false;
 var<private> rayVisits: u32;
@@ -107,7 +115,7 @@ struct RayTest {
   inside: bool,
 }
 
-// Möller–Trumbore with inclusive edges, on one triangle record.
+// Möller–Trumbore with inclusive edges, widened by RAY_EDGE, on one triangle record.
 fn rayTriangle(record: i32, o: vec3f, d: vec3f) -> RayTest {
   var test: RayTest;
   let e1 = bitcast<vec3f>(rayTriangles[record * 3 + 1].xyz);
@@ -117,10 +125,10 @@ fn rayTriangle(record: i32, o: vec3f, d: vec3f) -> RayTest {
   if (test.det == 0.0) { return test; }
   let s = o - bitcast<vec3f>(rayTriangles[record * 3].xyz);
   test.u = dot(s, p) / test.det;
-  if (test.u < 0.0 || test.u > 1.0) { return test; }
+  if (test.u < -RAY_EDGE || test.u > 1.0 + RAY_EDGE) { return test; }
   let q = cross(s, e1);
   test.v = dot(d, q) / test.det;
-  if (test.v < 0.0 || test.u + test.v > 1.0) { return test; }
+  if (test.v < -RAY_EDGE || test.u + test.v > 1.0 + RAY_EDGE) { return test; }
   test.t = dot(e2, q) / test.det;
   test.inside = true;
   return test;
@@ -316,8 +324,9 @@ ${RayBatchStruct.wgsl}
 
 @compute @workgroup_size(${RAY_WORKGROUP})
 fn trace(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= batch.count) { return; }
-  let i = batch.first + id.x;
+  // The host binds exactly the batch's rays.
+  let i = id.x;
+  if (i >= arrayLength(&batchRays)) { return; }
   let ray = batchRays[i];
   if ((batch.mode & ${RAY_BATCH_ANY}u) != 0u) {
     var hit = RayHit(0.0, 0.0, 0.0, -1, 0u, 0u, 0u, 0u);

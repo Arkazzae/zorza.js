@@ -6,7 +6,9 @@ import test from 'node:test';
 import { box } from '../../src/asset/primitives.ts';
 import { buildBottomTree, createGpuRays, TraceScene } from '../../src/gi/rays.ts';
 import { RayBatchStruct, RayHitStruct, RayInstanceStruct, RayStruct } from '../../src/gi/rays/records.ts';
-import { INSTANCE_MIRRORED, NODE_WORDS } from '../../src/gi/trace/layout.ts';
+import {
+  INSTANCE_MIRRORED, NODE_COUNT, NODE_FIRST, NODE_WORDS, TRIANGLE_FLAGS, TRIANGLE_INDEX, TRIANGLE_WORDS,
+} from '../../src/gi/trace/layout.ts';
 import { writeInstanceRecords } from '../../src/gi/trace/scene.ts';
 
 const g = globalThis as Record<string, unknown>;
@@ -24,6 +26,8 @@ function fakeDevice(limit = 2 ** 27) {
   const buffers: FakeBuffer[] = [];
   const writes: { label: string; offset: number; size: number }[] = [];
   const passes: { groups: number; count: number; mode: number }[] = [];
+  type Binding = { resource: { buffer: FakeBuffer; size?: number } };
+  let bound: Binding[] = [];
   const constants: Record<string, number>[] = [];
   const device = {
     limits: { maxStorageBufferBindingSize: limit, maxComputeWorkgroupsPerDimension: 65535 },
@@ -49,10 +53,12 @@ function fakeDevice(limit = 2 ** 27) {
     },
     createCommandEncoder: () => ({
       beginComputePass: () => ({
-        setPipeline() {}, setBindGroup() {}, end() {},
+        setPipeline() {}, end() {},
+        setBindGroup(index: number, group: { entries: Binding[] }) { if (index === 1) bound = group.entries; },
         dispatchWorkgroups(groups: number) {
-          const words = new Uint32Array(named('rays.batch').bytes.buffer);
-          passes.push({ groups, count: words[1], mode: words[2] });
+          const [mode, rays, hits] = bound.map(entry => entry.resource);
+          assert.equal(hits.size, rays.size);
+          passes.push({ groups, count: rays.size! / 32, mode: new Uint32Array(mode.buffer.bytes.buffer)[0] });
         },
       }),
       copyBufferToBuffer(from: FakeBuffer, a: number, to: FakeBuffer, b: number, size: number) {
@@ -100,6 +106,8 @@ test('the WGSL structs have the byte layout of the records the tracing core writ
   assert.deepEqual(Object.values(RayHitStruct.offset), [0, 4, 8, 12, 16, 20, 24, 28]);
   assert.equal(RayInstanceStruct.size, 64);
   assert.equal(RayBatchStruct.size, 16);
+  // The shader reads these words as the fourth components of vec4s: 2 per node, 3 per triangle.
+  assert.deepEqual([NODE_WORDS, NODE_FIRST, NODE_COUNT, TRIANGLE_WORDS, TRIANGLE_INDEX, TRIANGLE_FLAGS], [8, 3, 7, 12, 7, 11]);
   // writeInstanceRecords' 16 words: rows of (M, p), then root, mesh, flags.
   const scene = twoMeshScene();
   scene.setTransform(1, [5, 6, 7], [0, 0, 0, 1], [-2, 4, 8]);
@@ -152,13 +160,14 @@ test('the whole scene goes up once, and a move uploads its instance and the top 
   assert.equal(rays.update(), 0);
 });
 
-test('encode dispatches whole workgroups with the mode, and refuses bad counts', async () => {
+test('each batch of an encoder keeps its own count and mode, and bad counts are refused', async () => {
   const fake = fakeDevice(), rays = await createGpuRays(fake.device, twoMeshScene());
   const encoder = fake.device.createCommandEncoder(), buffer = fake.device.createBuffer({ label: 'mine', size: 32, usage: 128 });
   rays.encode(encoder, buffer, buffer, 65);
   rays.encode(encoder, buffer, buffer, 64, { any: true });
   rays.encode(encoder, buffer, buffer, 1, { originFront: true });
   rays.encode(encoder, buffer, buffer, 0);
+  assert.equal(fake.writes.filter(w => w.label === 'rays.batch').length, 4, 'the mode uniforms are written at creation only');
   assert.deepEqual(fake.passes, [{ groups: 2, count: 65, mode: 0 }, { groups: 1, count: 64, mode: 1 }, { groups: 1, count: 1, mode: 2 }]);
   assert.deepEqual(fake.constants, [{ RAY_STATS: 0 }]);
   assert.throws(() => rays.encode(encoder, buffer, buffer, 1.5), /whole number/);
