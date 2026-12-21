@@ -6,7 +6,10 @@ import type { MaterialDesc, MeshDesc, TextureDesc } from '../scene-contract/cont
 
 /** One thing of the source that the result does not hold, or holds changed. */
 export interface ExchangeLoss {
-  /** The element: a keyword, property or field of the file or of the content, such as `map_Pr` or `mesh 'door'.skin`. */
+  /**
+   * The element: a keyword or property of the file, such as `map_Pr`, or a field of the content, such as
+   * `mesh 'door'.skin` or `light 'sun'.castShadows`.
+   */
   readonly element: string;
   readonly detail: string;
 }
@@ -66,7 +69,7 @@ export interface ExportContent {
   readonly lights?: unknown;
 }
 
-/** A loss list that names each element once, with a count. */
+/** The loss list every exporter and importer builds: one entry per element and detail. */
 export class Losses {
   private readonly seen = new Map<string, { element: string; detail: string; count: number }>();
 
@@ -75,6 +78,12 @@ export class Losses {
     const e = this.seen.get(key);
     if (e) e.count += count;
     else this.seen.set(key, { element, detail, count });
+  }
+
+  /** For a caller that can meet the same loss again while it works, so that a count would say nothing. */
+  once(element: string, detail: string): void {
+    const key = `${element}\n${detail}`;
+    if (!this.seen.has(key)) this.seen.set(key, { element, detail, count: 1 });
   }
 
   list(): ExchangeLoss[] {

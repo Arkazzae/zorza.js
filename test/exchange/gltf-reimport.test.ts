@@ -85,7 +85,7 @@ test('a pack loaded as content exports and packs again with the same bounds and 
   const loaded = await pack.content();
   const name = first.toc.models[0].name;
   const out = exportGltf(gltfInputFromContent({ ...loaded, statics: placeModel(loaded, name, [0, 0, 0]) }));
-  assert.deepEqual(out.omitted, []);
+  assert.deepEqual(out.losses, []);
   validate(readGlb(out.files[0].bytes));
   const second = buildPack([{ file: 'again.glb', bytes: out.files[0].bytes }]);
   near(second.toc.models[0].boundsMin, first.toc.models[0].boundsMin, 2e-4, 'min');
