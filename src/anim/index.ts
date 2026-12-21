@@ -57,6 +57,7 @@ export {
   type MaterialTracks, type TextureTransformSink,
 } from './material-tracks.ts';
 export { loadAnimModel } from './model-anim.ts';
+export { createAnimPlayers, type AnimModel, type AnimPlayer, type AnimPlayers } from './player.ts';
 export {
   bindProperties, type AnimProperty, type PropertyBinding, type PropertyCamera, type PropertyLight, type PropertyMaterial,
   type PropertyTargets,
