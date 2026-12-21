@@ -301,10 +301,13 @@ export async function ensureForwardVariants(fp: ForwardPipelines, variants: Iter
   const pipelines = pipelinesFor(fp, frame);
   const todo: number[] = [];
   for (const v of variants) if (pipelines.get(v) === undefined) todo.push(v);
+  const draws = (bit: number): boolean => todo.some((v) => (variantWord(fp.features, v) & bit) !== 0);
   // An impostor's text loads only for a scene that draws one (shaders/forward.wgsl.ts loadImpostorText).
-  if (todo.some((v) => (variantWord(fp.features, v) & FEATURE_IMPOSTOR) !== 0)) await loadImpostorText();
-  // As the glass text does for a scene with glass (loadGlassText).
-  if (todo.some((v) => (variantWord(fp.features, v) & FEATURE_GLASS) !== 0)) await loadGlassText();
+  if (draws(FEATURE_IMPOSTOR)) await loadImpostorText();
+  // As the glass text does for a scene with glass. createScene has loaded it by now (renderer.ts), so no turn passes
+  // here in which the engine could be destroyed before the compiles; only an edit's first glass waits.
+  const glass = draws(FEATURE_GLASS) ? loadGlassText() : undefined;
+  if (glass !== undefined) await glass;
   await Promise.all(todo.map((v) => compileVariant(fp, v, frame)));
 }
 

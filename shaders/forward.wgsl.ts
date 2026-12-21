@@ -538,9 +538,13 @@ export function forwardSpecularWgsl(placed: boolean, extended: boolean, morph = 
 // scenes have no glass material never fetches it.
 let glassCompose: typeof import('./forward-glass.wgsl.ts').forwardGlassWgsl | null = null;
 
-/** Loads the glass text (a dynamic import), which forwardModuleWgsl needs for MODULE_GLASS. Idempotent. */
-export async function loadGlassText(): Promise<void> {
-  glassCompose ??= (await import('./forward-glass.wgsl.ts')).forwardGlassWgsl;
+/**
+ * Loads the glass text (a dynamic import), which forwardModuleWgsl needs for MODULE_GLASS. Idempotent: undefined once
+ * it is loaded, so a caller takes no turn for it.
+ */
+export function loadGlassText(): Promise<void> | undefined {
+  if (glassCompose !== null) return undefined;
+  return import('./forward-glass.wgsl.ts').then((m) => { glassCompose = m.forwardGlassWgsl; });
 }
 
 // KHR_materials_clearcoat (materials.ts FEATURE_CLEARCOAT, MODULE_CLEARCOAT): the coat text of a module is the text
