@@ -154,7 +154,7 @@ export function wrapScene(
       return materialNames[index] ?? index;
     },
     tags: (object) => groupTable('tags').tags(object),
-    pickable: (mesh) => picker !== null && picker.meshes[mesh] != null,
+    pickable: (mesh) => picker?.meshes[mesh] != null,
     pick: (ray, hit, mask) => scene.pick(ray, hit, mask),
     canvas: view?.canvas ?? (null as unknown as HTMLCanvasElement),
     camera: () => (view === null ? null : view.camera(scene)),
@@ -319,7 +319,7 @@ export function wrapScene(
       hit.object = found && objects !== null ? objectAt(objects, picker.handle) : null;
       return found;
     },
-    get pickBytes() { return picker !== null && st !== null ? picker.bytes : 0; },
+    get pickBytes() { return (st && picker?.bytes) || 0; },
     createGuides(options) {
       // Not async: a destroyed scene or one without lines throws at the call, as createLines does.
       const s = st ?? destroyedScene('createGuides');
@@ -371,7 +371,7 @@ export function wrapScene(
   };
   // addMany (src/scene/many.ts) reaches the scene through this hook.
   manyHosts.set(scene, {
-    dyn: () => (st === null ? null : st.dyn),
+    dyn: () => st?.dyn ?? null,
     reserve(mesh, count) {
       const s = st ?? destroyedScene('addMany');
       if (models && typeof mesh === 'string') mesh = models.many(mesh);
@@ -393,7 +393,7 @@ export function wrapScene(
     },
     show(slot, v) { if (st !== null) setDynamicVisible(st.dyn, st.internal.arena, slot, v); },
     remove(h) { if (st !== null) despawnDynamic(st.dyn, h); },
-    editing: () => ({ internal: (st ?? destroyedScene('selectRect')).internal, picker, blocks, objects }),
+    parts: () => [picker, blocks, objects],
   });
   return scene;
 }

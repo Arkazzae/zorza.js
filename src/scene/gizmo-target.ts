@@ -27,6 +27,7 @@ export interface GizmoMember {
 /** What a gizmo, readTransform and applyTransform take. */
 export type GizmoObject = Instance | SceneNode | GizmoMember;
 
+/** Returns the identity pose: at the origin, unrotated, scale 1. */
 export function createTransform(): GizmoTransform {
   return { position: new Float64Array(3), quaternion: new Float64Array([0, 0, 0, 1]), scale: new Float64Array([1, 1, 1]) };
 }
@@ -222,7 +223,11 @@ export function createTarget(scene: Scene, object: GizmoObject, where: string): 
   return fail(`${where}: expected an object of scene.add, a group node or { block, index } of addMany`);
 }
 
-/** The object's pose in its parent's space, into `out`. */
+/**
+ * Writes the object's pose, in its parent's space, into `out` and returns it.
+ *
+ * @throws EngineError for a removed object.
+ */
 export function readTransform(scene: Scene, object: GizmoObject, out: GizmoTransform = createTransform()): GizmoTransform {
   createTarget(scene, object, 'readTransform').readLocal(out);
   return out;
@@ -231,6 +236,8 @@ export function readTransform(scene: Scene, object: GizmoObject, out: GizmoTrans
 /**
  * Writes a pose of readTransform (or a gizmo change's before or after) back: the channels that differ from the object's
  * current ones. This is what an undo or a redo calls.
+ *
+ * @throws EngineError for a removed object.
  */
 export function applyTransform(scene: Scene, object: GizmoObject, t: GizmoTransform): void {
   const target = createTarget(scene, object, 'applyTransform');

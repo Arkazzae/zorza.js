@@ -4,6 +4,7 @@
 /** Which handle of a gizmo: an axis, a plane, the free one (centre, or a free rotation inside the rings), the outer ring. */
 export type GizmoHandle = 'x' | 'y' | 'z' | 'xy' | 'yz' | 'zx' | 'free' | 'screen' | 'uniform';
 
+/** What a drag changes, and so which handles a gizmo shows. */
 export type GizmoMode = 'translate' | 'rotate' | 'scale';
 
 export interface HandleShape {

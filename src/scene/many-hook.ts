@@ -20,18 +20,11 @@ export interface ManyHost {
   show(slot: number, visible: boolean): void;
   /** Removes the instance of `handle` (its slot is freed at the next frame). */
   remove(handle: number): void;
-  /** What zorzajs/editing reads of the scene; throws once it is destroyed. */
-  editing(): EditingSource;
-}
-
-/** The parts of a scene a rectangle selection walks. */
-export interface EditingSource {
-  /** Scene.internal. */
-  readonly internal: { readonly dynamic: DynamicSet; readonly arena: { readonly aabbs: Float32Array }; readonly joints: Float32Array };
-  readonly picker: MeshPicker | null;
-  /** The blocks of addMany, by first slot. */
-  readonly blocks: readonly Many[];
-  readonly objects: ObjectRoot | null;
+  /**
+   * What zorzajs/editing reads of the scene beside its public `internal`: the picker, the blocks of addMany by first
+   * slot, and the objects. A tuple, to keep the scene's start small.
+   */
+  parts(): readonly [MeshPicker | null, readonly Many[], ObjectRoot | null];
 }
 
 /** The hook of each scene, set by the scene when it is made. */

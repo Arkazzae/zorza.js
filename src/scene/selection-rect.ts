@@ -14,7 +14,9 @@ import type { Camera } from '../scene-contract/camera.ts';
 import { ALL_VISIBILITY, DEFAULT_VISIBILITY, type ViewRect } from '../scene-contract/views.ts';
 import { I_JOINT_OFFSET, INSTANCE_FLOATS } from '../render/instance-layout.ts';
 import { objectAt, type Instance } from './instance.ts';
-import { manyHosts, type EditingSource } from './many-hook.ts';
+import { manyHosts } from './many-hook.ts';
+import type { Scene } from '../engine.ts';
+import type { MeshPicker } from './mesh-picking.ts';
 import type { Many } from './many.ts';
 import type { SceneNode } from './groups.ts';
 import { checkView, readView, type EditingCanvas } from './editing-view.ts';
@@ -61,6 +63,7 @@ export interface RectSelection {
   readonly groups: SceneNode[];
 }
 
+/** Returns an empty result, to pass to selectRect as `out` and reuse from call to call. */
 export function createRectSelection(): RectSelection {
   return { objects: [], members: [], statics: [], groups: [] };
 }
@@ -161,7 +164,7 @@ function boxTouches(camera: Camera): boolean {
   return true;
 }
 
-type PickMesh = NonNullable<NonNullable<EditingSource['picker']>['meshes'][number]>;
+type PickMesh = NonNullable<MeshPicker['meshes'][number]>;
 
 /** Whether a triangle of the mesh under `model` (rigid parts posed by their joints) touches the volume. */
 function meshTouches(camera: Camera, mesh: PickMesh, joints: Float32Array | null, jointOffset: number): boolean {
@@ -192,8 +195,8 @@ function meshTouches(camera: Camera, mesh: PickMesh, joints: Float32Array | null
   return false;
 }
 
-function meshBox(source: EditingSource, mesh: number): void {
-  const boxes = source.internal.arena.aabbs;
+function meshBox(internal: Scene['internal'], mesh: number): void {
+  const boxes = internal.arena.aabbs;
   for (let k = 0; k < 6; k++) box[k] = boxes[mesh * 6 + k];
 }
 
@@ -222,11 +225,20 @@ function addGroups(object: Instance, seen: Set<SceneNode>, out: SceneNode[]): vo
 
 /**
  * Fills `out` (cleared first) with what the rectangle touches: live, visible instances and statics whose visibility bits
- * the mask admits. Returns it. Throws for a destroyed scene or a bad query.
+ * the mask admits. Returns it.
+ *
+ * @param scene A scene of engine.createScene.
+ * @param query The view and the rectangle.
+ * @param out The result to fill; a new one without it.
+ * @returns `out`.
+ * @throws EngineError for a destroyed scene or a bad query.
+ * @example
+ * const picked = selectRect(scene, { camera, canvas, rect: { x: 100, y: 80, width: 240, height: 160 } });
+ * for (const object of picked.objects) gizmo.attach(object);
  */
 export function selectRect(scene: object, query: RectQuery, out: RectSelection = createRectSelection()): RectSelection {
   const host = manyHosts.get(scene) ?? fail('selectRect: expected a scene of createScene');
-  const source = host.editing();
+  if ((scene as Scene).destroyed) fail('selectRect: the scene is destroyed');
   const { camera, canvas, rect } = query;
   checkView(camera, canvas, 'selectRect');
   if (!rect || !Number.isFinite(rect.x + rect.y + rect.width + rect.height)) fail('selectRect: rect needs finite x, y, width and height');
@@ -248,7 +260,8 @@ export function selectRect(scene: object, query: RectQuery, out: RectSelection =
   const w = inv[3] * nx + inv[7] * ny + inv[11] + inv[15];
   for (let k = 0; k < 3; k++) probe[k] = (inv[k] * nx + inv[4 + k] * ny + inv[8 + k] + inv[12 + k]) / w;
 
-  const { internal, picker, blocks, objects } = source;
+  const internal = (scene as Scene).internal;
+  const [picker, blocks, objects] = host.parts();
   const geometry = precision === 'geometry';
   const groups = new Set<SceneNode>();
 
@@ -259,7 +272,7 @@ export function selectRect(scene: object, query: RectQuery, out: RectSelection =
       if (((picker.staticVisibility[i] & mask) >>> 0) === 0) continue;
       const b = i * 10, mesh = picker.staticMesh[i];
       compose(p, b, p, b + 3, p[b + 7], p[b + 8], p[b + 9]);
-      meshBox(source, mesh);
+      meshBox(internal, mesh);
       if (!boxTouches(camera)) continue;
       if (geometry && !meshTouches(camera, picker.meshes[mesh]!, null, 0)) continue;
       out.statics.push(picker.staticIndex[i]);
@@ -286,7 +299,7 @@ export function selectRect(scene: object, query: RectQuery, out: RectSelection =
     // The box first. A posed rigid part may leave the mesh's box, so it goes to the triangles directly.
     const rigid = pm !== null && pm.trees.some((t) => t.joint >= 0);
     if (!rigid) {
-      meshBox(source, mesh);
+      meshBox(internal, mesh);
       if (!boxTouches(camera)) continue;
     }
     if (pm !== null && !meshTouches(camera, pm, internal.joints, offset)) continue;

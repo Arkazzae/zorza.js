@@ -91,7 +91,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render/volume-fields.ts', typeOnly: true, from: ['src/scene/volume-object.ts'], why: 'volume accessors share the renderer box and medium' },
     { to: 'src/render/volume-density.ts', typeOnly: true, from: ['src/scene/volume-object.ts'], why: 'volume writes use the density region description' },
     { to: 'src/render/lights.ts', why: 'Light properties write directly to the renderer light store' },
-    { to: 'src/engine.ts', typeOnly: true, back: true, from: ['src/scene/guides.ts', 'src/scene/gizmo.ts', 'src/scene/gizmo-target.ts'], why: 'guides and the gizmo are made of the public scene\'s line sets' },
+    { to: 'src/engine.ts', typeOnly: true, back: true, from: ['src/scene/guides.ts', 'src/scene/gizmo.ts', 'src/scene/gizmo-target.ts', 'src/scene/selection-rect.ts'], why: 'guides, the gizmo and rectangle selection use the public scene' },
     { to: 'src/anim/world.ts', typeOnly: true, from: ['src/scene/guides.ts'], why: 'skeleton guides read the posed joints' },
     { to: 'src/render/line-pass.ts', typeOnly: true, from: ['src/scene/guides.ts', 'src/scene/gizmo.ts'], why: 'guides and the gizmo are line sets' },
     { to: 'src/render/lines.ts', typeOnly: true, from: ['src/scene/guides.ts', 'src/scene/gizmo.ts'], why: 'guides and the gizmo write line descriptions' },

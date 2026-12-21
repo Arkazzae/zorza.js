@@ -27,6 +27,7 @@ import {
   copyTransform, createTarget, createTransform, type GizmoObject, type GizmoTransform, type Target,
 } from './gizmo-target.ts';
 
+/** The axes the translate and rotate handles follow: the world's, or the object's own. */
 export type GizmoSpace = 'world' | 'local';
 
 /** Steps a drag moves in; 0 or absent is off. */
@@ -65,6 +66,7 @@ export interface GizmoCanvas extends EditingCanvas {
   hasPointerCapture?(pointerId: number): boolean;
 }
 
+/** The settings of createGizmo. */
 export interface GizmoOptions {
   /** The camera of the view the gizmo works in. */
   camera: Camera;
@@ -78,7 +80,7 @@ export interface GizmoOptions {
   size?: number;
   /** Line width in CSS pixels. @default 2.5 */
   width?: number;
-  /** @default 'translate' */
+  /** Which handles show. @default 'translate' */
   mode?: GizmoMode;
   /** The axes of the translate and rotate handles. Scale handles always follow the object. @default 'world' */
   space?: GizmoSpace;
@@ -86,7 +88,9 @@ export interface GizmoOptions {
   snap?: GizmoSnap;
   /** Where Escape and blur are heard: the window when there is one; null hears neither. @default window */
   keyTarget?: EventTarget | null;
+  /** A press took a handle. */
   onStart?(change: GizmoChange): void;
+  /** The pose changed during a drag. */
   onChange?(change: GizmoChange): void;
   /** The drag was released. */
   onEnd?(change: GizmoChange): void;
@@ -94,19 +98,25 @@ export interface GizmoOptions {
   onCancel?(change: GizmoChange): void;
 }
 
+/** The handles of one view, made by createGizmo. */
 export interface Gizmo {
   /** Moves `object` from now on; a drag in progress is cancelled first. */
   attach(object: GizmoObject): void;
   /** Cancels a drag and hides the gizmo. */
   detach(): void;
+  /** The attached object; null without one, and once it was removed. */
   readonly object: GizmoObject | null;
   /** Writing mode, space, camera or view cancels a drag in progress. */
   mode: GizmoMode;
+  /** The axes of the translate and rotate handles. */
   space: GizmoSpace;
+  /** The camera of the view. */
   camera: Camera;
+  /** The view's rectangle in output pixels; null is the whole canvas. */
   view: ViewRect | null;
   /** Read at each pointer move: change it, or its members, at any time (a held Ctrl, say). */
   snap: GizmoSnap;
+  /** Whether a handle is held. */
   readonly dragging: boolean;
   /** The handle under the pointer, or held; null without one. */
   readonly handle: GizmoHandle | null;
@@ -121,6 +131,7 @@ export interface Gizmo {
   cancel(): void;
   /** Cancels, removes the listeners and frees the line sets. A second call does nothing. */
   remove(): void;
+  /** False after remove. */
   readonly alive: boolean;
 }
 
@@ -144,6 +155,18 @@ interface Drag {
   readonly change: GizmoChange;
 }
 
+/**
+ * Creates a transform gizmo for one view. It shows nothing until attach names an object. Call update once a frame.
+ *
+ * @param scene A scene of engine.createScene with `lines: true`.
+ * @param options The view's camera and canvas, and the settings of the handles.
+ * @returns The gizmo. remove() frees it.
+ * @throws EngineError for a bad option, or a scene without lines or destroyed.
+ * @example
+ * const gizmo = createGizmo(scene, { camera, canvas, onEnd: (change) => undoStack.push(change) });
+ * gizmo.attach(crate);
+ * engine.start(scene, camera, () => gizmo.update());
+ */
 export function createGizmo(scene: Scene, options: GizmoOptions): Gizmo {
   checkView(options.camera, options.canvas, 'createGizmo');
   const canvas = options.canvas;
