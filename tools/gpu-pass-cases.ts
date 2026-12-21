@@ -107,6 +107,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('antialias-check', 'both'),
   example('effects-start-check', 'webgpu'),
   example('css3d-check', 'both'),
+  example('asset-tracks-check', 'both'),
   example('safe-area-check', 'both', { smoke: true }),
   example('canvas-size-check', 'both'),
   example('labels-check', 'both'),
