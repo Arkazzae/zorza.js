@@ -38,12 +38,16 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-export type SceneOptions = Pick<PackInput, 'scene' | 'authored' | 'extras'>;
+export type SceneOptions = Pick<PackInput, 'scene' | 'authored' | 'extras' | 'sharedGeometry'>;
 
 /** Snapshot by index before loadGlb yields to fetch. The file itself decides the upper bound on scene. */
 export function sceneOptions(input: SceneOptions, path: string): SceneOptions {
-  const { scene, authored, extras } = input;
+  const { scene, authored, extras, sharedGeometry } = input;
   const out: SceneOptions = {};
+  if (sharedGeometry !== undefined) {
+    if (typeof sharedGeometry !== 'boolean') throw new GlbError(`${path}: sharedGeometry must be a boolean`);
+    out.sharedGeometry = sharedGeometry;
+  }
   if (scene !== undefined) {
     if (!Number.isSafeInteger(scene) || scene < 0) throw new GlbError(`${path}: scene must be a nonnegative integer`);
     out.scene = scene;

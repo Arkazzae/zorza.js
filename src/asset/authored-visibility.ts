@@ -89,7 +89,16 @@ export function addAuthoredModel(
       if (source.meshes?.length) {
         const instances: Instance[] = [];
         node.instances = instances;
-        for (const mesh of source.meshes) instances.push(scene.add(mesh, { visible }));
+        for (const mesh of source.meshes) {
+          const copies = content.meshes[mesh].placements;
+          if (copies === undefined) instances.push(scene.add(mesh, { visible }));
+          else for (const copy of copies) {
+            if (copy.node !== source.source) continue;
+            const part = scene.add(mesh, { visible, position: copy.position, quaternion: copy.rotation, scale: copy.scale });
+            part._source = copy;
+            instances.push(part);
+          }
+        }
         Object.freeze(instances);
       }
     }

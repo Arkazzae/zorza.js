@@ -263,6 +263,11 @@ export interface TocMesh {
   secondaryUv?: number;
   /** The mesh's own vertex attributes, in order; written only for a mesh that has some, so other packs keep their bytes. */
   attributes?: TocVertexAttribute[];
+  /**
+   * A 'vertices' section of placements.ts records: this mesh is in its own space and shows once per record, not once in
+   * model space (PackInput.sharedGeometry). Written only for such a mesh, so other packs keep their bytes.
+   */
+  placements?: number;
   /** Section index of the index bytes (indexCount × 2 or 4, padded to a multiple of 4). */
   indices: number;
   /** uint16 exactly when vertexCount ≤ 65 535. */

@@ -49,6 +49,15 @@ export interface PackInput {
   /** Keep these scalar keys from scene and node extras with authored enabled. @default [] */
   extras?: readonly string[];
   /**
+   * Keep a mesh that several copies show (EXT_mesh_gpu_instancing instances, and nodes that repeat a mesh) once, in its
+   * own space, with a placement for each copy (TocMesh.placements), instead of baking a copy of the vertices for each.
+   * scene.add, addAuthoredModel, placeModel and a static `{ model }` place every copy; picking names its source node
+   * and instance. Skinned, morphed, rigidly animated, volume and sheared copies are baked as without it, with a warning.
+   * A pack made with it needs a reader from 0.9.0; without it packs keep their bytes. Not with `impostor`.
+   * @default false
+   */
+  sharedGeometry?: boolean;
+  /**
    * Nodes of this model the game addresses at run time (a door's hinge, an empty camera mount), by unique name or
    * glTF node index; listed in this order in TocModel.nodes, whose positions are their model-local ids. In a model
    * without a skin each becomes a joint of the skeleton made from its moving nodes (rigid.ts), so the model is one
@@ -109,6 +118,8 @@ export interface MeshStatsEntry extends MeshBuildStats {
   /** EXT_mesh_gpu_instancing nodes baked into this group and the instances they were expanded to; `instanced` has their cost. */
   instancedNodes: number;
   instances: number;
+  /** Copies of a mesh kept once (PackInput.sharedGeometry); absent for a baked mesh. */
+  copies?: number;
   /** Vertex and index bytes of the whole group before compression, which the instanced share is measured against. */
   rawBytes: number;
   /**

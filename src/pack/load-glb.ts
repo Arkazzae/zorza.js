@@ -37,6 +37,8 @@ import type { PackWorkerPort, PackWorkers } from './workers.ts';
 export interface LoadGlbOptions {
   /** glTF scene index passed to the packer. */
   readonly scene?: number;
+  /** Keep a mesh that several copies show once (PackInput.sharedGeometry). @default false */
+  readonly sharedGeometry?: boolean;
   /** Keep the chosen scene's source records. @default false */
   readonly authored?: boolean;
   /** Scalar keys to retain from scene and node extras with authored enabled. @default [] */

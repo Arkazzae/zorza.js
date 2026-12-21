@@ -55,6 +55,9 @@ function readModel(build: PackBuild, input: PackInput): ModelBuild {
   const inputBytes = input.bytes.length + (input.volumes ?? []).reduce((n, v) => n + v.bytes.length, 0)
     + (input.textureVariants ?? []).reduce((n, v) => n + v.bytes.length, 0);
   const selection = sceneOptions(input, input.file);
+  if (selection.sharedGeometry === true && input.impostor !== undefined) {
+    throw new GlbError(`${input.file}: sharedGeometry and impostor do not go together: an impostor is baked from vertices in model space`);
+  }
   const glb = parseGlb(input.bytes, input.file, { budget: budgetLimits(inputBytes, options.budget), authored: selection.authored });
   for (const w of glb.warnings) warn(w);
   const json = glb.json;

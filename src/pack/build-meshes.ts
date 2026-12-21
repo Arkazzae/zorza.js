@@ -13,12 +13,13 @@ import { isIdentity as isIdentityUv } from '../core/math/uv-affine.ts';
 import type { PackBuild } from './build-state.ts';
 import type { PlacedModel } from './build-placements.ts';
 import type { AssetStats } from './build.ts';
+import { encodePlacements, turn, type MeshPlacement } from '../asset/placements.ts';
 
 /** uv0 quantisation error, in texels, above which a texture transform's tiling is reported (warning when packing). */
 export const UV_TEXEL_LIMIT = 0.5;
 
-/** One mesh to build: its layout key, name, parts and source node (−1 for a shared group). */
-type MeshPlan = { key: number; meshName: string; parts: PartInput[]; node: number };
+/** One mesh to build: its layout key, name, parts, source node (−1 for a shared group) and, kept once, its copies. */
+type MeshPlan = { key: number; meshName: string; parts: PartInput[]; node: number; placements?: MeshPlacement[] };
 
 /** A model with its meshes: what buildMeshes hands its images and clips. */
 export interface MeshedModel extends PlacedModel {
@@ -51,7 +52,7 @@ function weightRangesOf(defaults: readonly number[], keys: Float64Array | undefi
  * a mesh per set of attributes, named after them.
  */
 function meshPlan(model: PlacedModel): MeshPlan[] {
-  const { name, rigs, groups, nodeGroups } = model;
+  const { name, rigs, groups, nodeGroups, sharedGroups } = model;
   const keys = [...groups.keys()].sort((a, b) => a - b);
   const bySignature = (parts: PartInput[]): [string, PartInput[]][] => {
     const out = new Map<string, PartInput[]>();
@@ -66,7 +67,9 @@ function meshPlan(model: PlacedModel): MeshPlan[] {
   const suffixOf = (signature: string): string => signature === '' ? '' : `@${signature.split(',').map((e) => e.split(':')[0]).join('+')}`;
   const split = keys.map((key) => bySignature(groups.get(key) as PartInput[]));
   const splitNodes = [...nodeGroups].map(([node, g]) => [node, g, bySignature(g.parts)] as const);
-  const groupCount = split.reduce((n, l) => n + l.length, 0) + splitNodes.reduce((n, [, , l]) => n + l.length, 0);
+  const splitShared = [...sharedGroups].map(([mesh, g]) => [mesh, g, bySignature(g.parts)] as const);
+  const groupCount = split.reduce((n, l) => n + l.length, 0) + splitNodes.reduce((n, [, , l]) => n + l.length, 0)
+    + splitShared.reduce((n, [, , l]) => n + l.length, 0);
   const plan: MeshPlan[] = [];
   keys.forEach((key, k) => {
     for (const [signature, parts] of split[k]) {
@@ -86,7 +89,28 @@ function meshPlan(model: PlacedModel): MeshPlan[] {
       plan.push({ key: g.key, meshName, parts, node });
     }
   }
+  for (const [mesh, g, list] of splitShared) {
+    for (const [signature, parts] of list) {
+      let meshName = groupCount === 1 ? name : `${name}#${g.baseName}${suffixOf(signature)}`;
+      if (planned.has(meshName)) meshName = `${meshName}#mesh:${mesh}`;
+      planned.add(meshName);
+      plan.push({ key: -1, meshName, parts, node: -1, placements: g.placements });
+    }
+  }
   return plan;
+}
+
+/** Grows a box by every copy of the box [lo, hi]: the corners of each, so a turned copy is held loosely. */
+function growByCopies(min: Vec3, max: Vec3, lo: ArrayLike<number>, hi: ArrayLike<number>, copies: readonly MeshPlacement[]): void {
+  for (const { position, rotation, scale } of copies) {
+    for (let k = 0; k < 8; k++) {
+      const p = turn(rotation, [0, 1, 2].map((c) => (k >> c & 1 ? hi[c] : lo[c]) * scale[c]));
+      for (let c = 0; c < 3; c++) {
+        min[c] = Math.min(min[c], p[c] + position[c]);
+        max[c] = Math.max(max[c], p[c] + position[c]);
+      }
+    }
+  }
 }
 
 /** The model's meshes built and added, with their sections, in plan order. */
@@ -124,7 +148,7 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
   // workspace once for the model. Retained bytes and processing steps add up on every call.
   let reservedWork = 0;
   let countedNode = -1;
-  for (const { key, meshName, parts, node } of plan) {
+  for (const { key, meshName, parts, node, placements } of plan) {
     const layout: VertexLayoutName = key < 0 ? 'static' : 'skinned';
     const mo = node >= 0 ? morphOf.get(node) : null;
     const owner = owners?.get(node);
@@ -157,6 +181,15 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
         for (const binding of chunk.variantBindings) model.materialVariants.bindings.push({ mesh: meshes.length, ...binding });
       }
       if (owner) (owner.meshes ??= []).push(meshes.length);
+      let placementSection: number | undefined;
+      if (placements) {
+        placementSection = addSection({ name: `mesh/${chunkName}/placements`, kind: 'vertices', bytes: encodePlacements(placements), compressible: true });
+        // With authored, every node that places the mesh owns it.
+        for (const source of new Set(placements.map((p) => p.node))) {
+          const node = owners ? owners.get(source) : undefined;
+          if (node) (node.meshes ??= []).push(meshes.length);
+        }
+      }
       if (key >= 0) {
         skinnedChunks.push({
           mesh: meshes.length, rig: key, stats: stats.meshes.length,
@@ -174,6 +207,8 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
         vertexCount: chunk.vertexCount,
         vertices,
         ...(secondaryUv === undefined ? {} : { secondaryUv }),
+        // Only on a mesh kept once, so other packs keep their bytes.
+        ...(placementSection === undefined ? {} : { placements: placementSection }),
         // Only on a mesh with attributes, so other packs keep their bytes.
         ...(attributeSections.length > 0 ? { attributes: attributeSections } : {}),
         indices,
@@ -207,7 +242,8 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
         } : {}),
       });
       // The model's box is the rest pose's: a game stands the model with it.
-      for (let c = 0; c < 3; c++) {
+      if (placements) growByCopies(boundsMin, boundsMax, chunk.restMin, chunk.restMax, placements);
+      else for (let c = 0; c < 3; c++) {
         boundsMin[c] = Math.min(boundsMin[c], chunk.restMin[c]);
         boundsMax[c] = Math.max(boundsMax[c], chunk.restMax[c]);
       }
@@ -262,8 +298,10 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
       hasUv1: mesh.hasUv1,
       hasColor: mesh.hasColor,
       uv0ErrorTexels: texelError,
-      instancedNodes: key === unskinnedKey && node < 0 ? instancedNodes : Number(instances > 0),
-      instances: key === unskinnedKey && node < 0 ? instanceCount : instances,
+      instancedNodes: placements ? 0 : key === unskinnedKey && node < 0 ? instancedNodes : Number(instances > 0),
+      instances: placements ? 0 : key === unskinnedKey && node < 0 ? instanceCount : instances,
+      // Set only for a mesh kept once, so the stats of other packs are as they were.
+      ...(placements ? { copies: placements.length } : {}),
       rawBytes: mesh.chunks.reduce((n, c) => n + c.vertexBytes.length + c.indexBytes.length, 0),
       poseBounds: null,
     });

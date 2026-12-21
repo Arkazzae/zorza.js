@@ -787,7 +787,7 @@ function namedInput(input: unknown): unknown {
       return entry;
     });
   }
-  for (const key of ['file', 'nodes', 'attributes', 'impostor', 'scene', 'authored', 'extras'] as const) keep(own, key, input[key]);
+  for (const key of ['file', 'nodes', 'attributes', 'impostor', 'scene', 'authored', 'extras', 'sharedGeometry'] as const) keep(own, key, input[key]);
   for (const key of ['nodes', 'attributes', 'extras'] as const) {
     const list = own[key];
     if (Array.isArray(list)) own[key] = listed(list, (v) => v);

@@ -27,6 +27,19 @@ export interface VertexAttributeDesc {
   readonly data: Uint8Array;
 }
 
+/** One copy of a shared mesh, in model space (MeshDesc.placements). */
+export interface MeshPlacement {
+  readonly position: readonly [number, number, number];
+  /** Unit quaternion x, y, z, w. */
+  readonly rotation: readonly [number, number, number, number];
+  /** Per axis, negative on a mirrored one; never 0. */
+  readonly scale: readonly [number, number, number];
+  /** The glTF node that places this copy. */
+  readonly node: number;
+  /** Its EXT_mesh_gpu_instancing instance, or −1 for a node that places the mesh itself. */
+  readonly instance: number;
+}
+
 /** A range of a mesh's indices that is one instance of an imported instanced node (MeshDesc.instanceSources). */
 export interface InstanceSourceDesc {
   readonly firstIndex: number;
@@ -100,6 +113,13 @@ export interface MeshDesc {
    * a range.
    */
   readonly instanceSources?: readonly InstanceSourceDesc[];
+  /**
+   * The copies of a mesh a pack kept once (PackInput.sharedGeometry): the vertices are in the mesh's own space, and
+   * each entry places one copy in the model's space. scene.add of the model, addAuthoredModel, placeModel and a static
+   * `{ model }` place them all; an instance or static of the mesh itself shows one copy where it is put. The renderer
+   * does not read it.
+   */
+  readonly placements?: readonly MeshPlacement[];
   /**
    * Scene.pick and the pointer events of its instances (`on('pointerdown', …)`) can hit this mesh: its positions, uv0
    * and indices, and the statics placed with it, are copied while the scene loads, with a tree of boxes over the
@@ -480,6 +500,11 @@ export interface LightmapPlacement {
 /** One static placement of a mesh. Statics never move after createScene. */
 export interface StaticInstanceDesc {
   readonly mesh: number;
+  /**
+   * The glTF node, and its EXT_mesh_gpu_instancing instance or −1, this placement stands for. A pick that hits it
+   * reports them (MeshHit.sourceNode, sourceInstance). placeModel writes it for the copies of a shared mesh.
+   */
+  readonly source?: { readonly node: number; readonly instance: number };
   /** Default [0, 0, 0]. */
   readonly position?: ArrayLike<number>;
   /** Unit quaternion [x, y, z, w], default [0, 0, 0, 1]. */
