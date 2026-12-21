@@ -205,3 +205,17 @@ const meshes = content.meshes.map((m) =>
 ```
 
 Before shipping, confirm every pack is `≤ 16 MiB`, passes `npx zorzajs inspect`, has no unexpected warnings, builds URLs relative to `import.meta.url`, and runs cleanly under `node tools/serve.ts --mode opaque`.
+
+## OBJ, PLY and STL files
+
+Packs and GLB are the formats to ship. For a model that only exists as OBJ, PLY or STL, `zorzajs/exchange` reads it in the page, in a worker or in a Node script:
+
+```ts
+import { importStl } from 'zorzajs/exchange';
+
+const part = await importStl(new Uint8Array(await file.arrayBuffer()), { unit: 'mm', up: 'z' });
+console.log(part.losses);
+const scene = await engine.createScene({ meshes: part.meshes, materials: part.materials, statics: [{ mesh: 0 }] });
+```
+
+These files state no units, so pass `unit` and `up` when the model was not made in metres with Y up. Read `losses` once for each new source of files. The [model files reference](../reference/api/model-files.md) lists the options, what each format keeps, and how long large files take.

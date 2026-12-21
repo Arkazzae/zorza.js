@@ -88,6 +88,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Animation, Audio, Input & Core API](reference/api/modules.md) | `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, and `zorzajs/core` (including `Stepper`) |
 | [Material looks API](reference/api/materials.md) | Experimental `zorzajs/materials` hooks for matcaps, cel shading, rim lighting, reflections, wet surfaces and contact shading |
 | [World streaming API](reference/api/streaming.md) | `createWorldStreamer`, `createSceneStreamTarget`, `distancePolicy`, and `heightPolicy` |
+| [Model files API](reference/api/model-files.md) | `zorzajs/exchange` reads and writes OBJ, PLY and STL |
 | [Cluster LOD API](reference/api/cluster-lod.md) | `zorzajs/cluster-lod` builds and streams meshes, selects detail per camera and culls hidden objects |
 | [Diffuse GI API](reference/api/gi.md) | `zorzajs/gi` and `zorzajs/gi/worker` producers, probe grids and HDR lightmap baking |
 | [UI API](reference/api/ui.md) | `zorzajs/ui`: menus, row and column layout and localisation |

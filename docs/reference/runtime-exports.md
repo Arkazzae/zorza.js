@@ -71,6 +71,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 - `exportGltf`, `gltfInputFromContent`
 
+## `zorzajs/exchange`
+
+- `exportObj`, `exportPly`, `exportStl`, `importObj`, `importPly`, `importStl`
+
 ## `zorzajs/geometry`
 
 - `box`, `buildMesh`, `buildMeshes`, `capsule`, `catmullRomCurve`, `circle`, `cone`, `createModel`

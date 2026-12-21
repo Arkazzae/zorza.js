@@ -152,10 +152,10 @@
       "id": "exchange",
       "name": "Asset exchange",
       "import": "zorzajs/exchange",
-      "importLine": "import { exportGltf, gltfInputFromContent } from 'zorzajs/exchange';",
-      "summary": "Write static scenes as glTF and GLB files from engine content, without a renderer.",
+      "importLine": "import { exportGltf, importObj } from 'zorzajs/exchange';",
+      "summary": "Write static scenes as glTF and GLB, and read and write OBJ, PLY and STL, without a renderer. Every export and import lists what was lost.",
       "source": "docs/reference/api/exchange.md",
-      "api": [{ "pages": ["reference/api/exchange"] }]
+      "api": [{ "pages": ["reference/api/exchange", "reference/api/model-files"] }]
     },
     {
       "id": "asset",

@@ -54,6 +54,8 @@ src/
   anim/      skeletons, clips, layered state graphs, IK, look-at, springs, clip compression, material tracks
   asset/     ZRZ1 pack format and reader, vertex streams, RGBE images; mesh builder, primitives, outlines, curves,
              tessellation and models (the `zorzajs/geometry` entry)
+  exchange/  OBJ, PLY and STL read into scene content and written from it (`zorzajs/exchange`); pure code for Node,
+             workers and the page
   materials/ ready-made looks as portable shader hooks (`zorzajs/materials`, experimental): hook descriptions only,
              which the renderer composes like any hook
   pack/      the glTF packer (`zorzajs/pack`, experimental): prepared GLBs in, one ZRZ1 pack out, with its own inflate
@@ -86,7 +88,7 @@ The main dependency chain is `core` ← `gpu` ← `render` ← `engine`. Scene c
 
 Run `node tools/check-architecture.ts --exceptions` to list imports outside that chain. The mip generator in `gpu` imports the mip shader. Shader modules import the renderer's declaration tables.
 
-Physics, 2D physics, GI and HTML anchors depend on `core`. Audio has no imports from other subsystems. Picking and particles use the shared camera type. Asset builders import shared content types from `src/scene-contract/content-types.ts`. Animation reads asset types and uses the pack format's quantisers for offline compression. The packer depends on `core`, `asset` and `anim`, and reads the renderer's line kinds through `import type` only. Animation, physics, audio, input, assets, geometry, the packer, GI and core run without the renderer.
+Physics, 2D physics, GI and HTML anchors depend on `core`. Audio has no imports from other subsystems. Picking and particles use the shared camera type. The exchange module depends on `core` and `asset`, and on content types through `import type`. Asset builders import shared content types from `src/scene-contract/content-types.ts`. Animation reads asset types and uses the pack format's quantisers for offline compression. The packer depends on `core`, `asset` and `anim`, and reads the renderer's line kinds through `import type` only. Animation, physics, audio, input, assets, geometry, the packer, GI and core run without the renderer.
 
 Both factories choose a backend once, at creation (`backend: 'auto' | 'webgpu' | 'webgl2'`), and load that backend's renderer by dynamic import. Package entries and the WebGL 2 renderers (`src/render/gl/`, `shaders/gl/`, `src/2d/webgl2.ts`) load no WGSL module through static imports (checked), so what both 3D renderers share (feature words and variant numbers, the dynamic set, scene records) lives in modules without WGSL. The opt-in subsystems the check lists stay out of each backend's start and arrive by dynamic import once a scene or engine declares them (checked): in 3D, among others, particles, hooks, scene edits, camera views, lines, impostors, volumes, the irradiance grid and WebGL 2's post effects; in 2D, bloom and sprite hooks.
 
