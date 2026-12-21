@@ -209,6 +209,16 @@
       "api": [{ "pages": [{ "doc": "reference/api/content-and-geometry", "alias": true }] }]
     },
     {
+      "id": "svg",
+      "name": "SVG outlines",
+      "import": "zorzajs/svg",
+      "importLine": "import { svgPathShapes, svgShapes } from 'zorzajs/svg';",
+      "summary": "SVG paths and basic shapes as outlines with holes, ready for extrusion, read without a DOM.",
+      "source": "docs/guides/geometry-in-code.md",
+      "guides": [{ "pages": [{ "doc": "guides/geometry-in-code", "alias": true }] }],
+      "api": [{ "pages": [{ "doc": "reference/api/content-and-geometry", "alias": true }] }]
+    },
+    {
       "id": "core",
       "name": "Core",
       "import": "zorzajs/core",

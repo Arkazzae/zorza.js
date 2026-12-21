@@ -252,6 +252,21 @@ A ring has at least three points in either winding. An optional closing point re
 
 Cap UVs are `(x, 1 - y)` in outline units. Wall U follows the ring from its first point, and V is one minus the distance along the extrusion, including the bevel profile. Sharp corners receive separate normals on each wall. Ring validation and triangulation run in float64 under Node or in the browser, then geometry is stored in float32. Prepare large outlines at load time because the triangulation cost grows with the square of the point count.
 
+## SVG outlines (`zorzajs/svg`)
+
+| Export | Signature | Result |
+| --- | --- | --- |
+| `svgPathShapes` | `(d: string, options?: SvgPathOptions) => OutlineShape[]` | The shapes a path fills: one for each outer boundary, with its holes. Open subpaths are closed. |
+| `svgShapes` | `(svg: string, options?: SvgOptions) => SvgDocument` | `{ elements, skipped }` for a whole document, read without a DOM. |
+
+`SvgOptions` has `tolerance` (default 0.1, output units) and `flipY` (default true). `SvgPathOptions` adds `fillRule`, a `FillRule`: `'nonzero'` (default) or `'evenodd'`. All path commands are read, in absolute and relative form, with implicit repeats and arcs.
+
+An `SvgElement` is `{ element, id, fill, fillRule, shapes }`. It covers `path`, `rect` (rounded corners too), `circle`, `ellipse` and `polygon`. Nested `transform` attributes apply. `fill` and `fill-rule` are inherited from attributes or `style`.
+
+An `SvgSkipped` is `{ element, id, reason }`. Other elements, `fill="none"`, hidden elements and shapes without area are listed there. A skipped element's children are not listed again. CSS style sheets, `viewBox`, strokes, text and references are not applied.
+
+Contours are taken not to cross. `extrude` refuses crossed or touching edges. A malformed path or document throws an `EngineError`.
+
 ## OpenEXR images (`zorzajs/exr`)
 
 `parseExr(input: ArrayBuffer | Uint8Array) => Promise<RgbeImage>` resolves to `{ width, height, data }`: linear RGB floats, rows from the top. This is the shape `parseRgbe` returns, so `engine.createEnvironment` accepts it. It is asynchronous because ZIP chunks go through `DecompressionStream`. It loads only when you import it.

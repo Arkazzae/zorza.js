@@ -180,6 +180,26 @@ This happens with fewer than three points, a repeated neighbor, no area, crossin
 
 Triangulation time grows with the square of the point count. Build large outlines while loading or in a scene edit, not in a frame.
 
+## Shapes from SVG
+
+`zorzajs/svg` turns SVG outlines into the shapes `outline` and `extrude` take. `svgPathShapes` reads one path string. It returns a shape for each outer boundary, with its holes.
+
+```ts
+import { geometry } from 'zorzajs';
+import { svgPathShapes, svgShapes } from 'zorzajs/svg';
+
+const [badge] = svgPathShapes('M10 0A10 10 0 1 1 -10 0A10 10 0 1 1 10 0ZM4 0A4 4 0 1 0 -4 0A4 4 0 1 0 4 0Z', { tolerance: 0.02 });
+const ring = geometry.extrude(badge, { depth: 2 });
+
+const logo = svgShapes(await (await fetch(new URL('./logo.svg', import.meta.url))).text());
+const parts = logo.elements.flatMap(e => e.shapes.map(shape => ({ geometry: geometry.extrude(shape, { depth: 4 }), fill: e.fill })));
+console.log(logo.skipped);
+```
+
+`tolerance` is how far a flattened curve may lie from the true one, in SVG units (default 0.1). The y axis is negated, so the drawing stands upright in the engine. Pass `flipY: false` to keep SVG's direction. SVG sizes are often hundreds of units, so scale the mesh down with `createModel`.
+
+`svgShapes` reads `path`, `rect`, `circle`, `ellipse` and `polygon`, with the transforms of their groups. It lists everything else in `skipped`: text, strokes-only elements, `defs`, references and lengths in units other than `px`. It reads no style sheets and applies no `viewBox`. Outlines that cross themselves or each other are not resolved, and `extrude` refuses them with the edge it found.
+
 ## A collider that matches the shape
 
 `model.toMeshInput(name)` gives the model's arrays after every transform. Pass them to `triangleMesh` from `zorzajs/physics` for a static collider:
