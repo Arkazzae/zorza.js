@@ -34,7 +34,10 @@ const MAX_DEPTH = 64;
 const QUALIFIERS = new Set(['custom', 'uniform', 'varying', 'prepend', 'append', 'add', 'delete']);
 const TOKEN = /[ \t\r\n;]+|#[^\n]*|"""([\s\S]*?)"""|'''([\s\S]*?)'''|"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|@@@([\s\S]*?)@@@|@([^@\n]*)@|<([^<>\n]*)>|([()[\]{}=,:])|([A-Za-z_!][^\s;#"'@<>()[\]{}=,:]*(?::[A-Za-z_][^\s;#"'@<>()[\]{}=,:]*)*|[^\s;#"'@<>()[\]{}=,:]+)/y;
 
-export function parseUsda(text: string): UsdLayer {
+/** `most` caps the values and properties parsed: each takes many times its text in memory. */
+export function parseUsda(text: string, most: number): UsdLayer {
+  let parsed = 0;
+  const count = (): void => { if (++parsed > most) bad(`more than ${most} values (limits.bytes / 8)`); };
   const bad = (what: string): never => fail(`importUsd: line ${text.slice(0, TOKEN.lastIndex).split('\n').length}: ${
     kind === '' && TOKEN.lastIndex >= text.length ? 'the file is truncated' : what}`);
   if (!/^\uFEFF?#usda 1\.0/.test(text)) fail('importUsd: this is not a usda file: no `#usda 1.0` first line');
@@ -71,6 +74,7 @@ export function parseUsda(text: string): UsdLayer {
 
   const readValue = (depth: number): UsdValue => {
     if (depth > MAX_DEPTH) bad(`values nest deeper than ${MAX_DEPTH}`);
+    count();
     if (is('(') || is('[')) {
       const close = is('(') ? ')' : ']';
       const out: UsdValue[] = [];
@@ -127,6 +131,7 @@ export function parseUsda(text: string): UsdLayer {
   };
 
   const property = (prim: UsdPrim): void => {
+    count();
     // Qualifiers, then the type (or `rel`), then the name: a property may end without a value.
     while (is('w') && QUALIFIERS.has(value)) next();
     if (!is('w')) bad('expected a property type');
