@@ -208,6 +208,16 @@
       "api": [{ "pages": ["reference/api/exchange", "reference/api/model-files"] }]
     },
     {
+      "id": "snapshot",
+      "name": "Scene snapshots",
+      "import": "zorzajs/snapshot",
+      "importLine": "import { restoreScene, saveScene } from 'zorzajs/snapshot';",
+      "summary": "Save a scene you edited as versioned JSON and open it again. Assets are named with a hash, never embedded.",
+      "source": "docs/guides/saving-scenes.md",
+      "guides": [{ "pages": ["guides/saving-scenes"] }],
+      "api": [{ "pages": ["reference/api/snapshot"] }]
+    },
+    {
       "id": "asset",
       "name": "Assets and packs",
       "import": "zorzajs/asset",
