@@ -181,6 +181,12 @@ export interface TocPart {
   submesh: number;
   firstIndex: number;
   indexCount: number;
+  /**
+   * For a copy of an EXT_mesh_gpu_instancing node: the glTF node index and the instance within it. Written only for
+   * those parts, both or neither, so packs of other models are unchanged.
+   */
+  node?: number;
+  instance?: number;
 }
 
 /** One pack material and the indices of its variants in the model's names. */

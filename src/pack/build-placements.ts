@@ -287,6 +287,7 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
           );
         }
         const part: PartInput = { prim, material: m.index, normalMapped: m.normalMapped, instanced: instances !== null, moving: joint > 0 };
+        if (instances) part.source = { node: i, instance: k };
         if (mappings) part.variantMappings = bindVariants(glb, mappings, world, materialOf);
         placed.push(part);
         if (model.authored || morphTargets.has(i)) {

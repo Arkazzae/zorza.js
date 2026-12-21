@@ -261,6 +261,10 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
       const sm = subs[int(part.submesh, `${pp}.submesh`, 0, subs.length - 1)] as TocSubmesh;
       const first = int(part.firstIndex, `${pp}.firstIndex`, sm.firstIndex, sm.firstIndex + sm.indexCount);
       int(part.indexCount, `${pp}.indexCount`, 0, sm.firstIndex + sm.indexCount - first);
+      if (part.node !== undefined || part.instance !== undefined) {
+        int(part.node, `${pp}.node`, 0, 0x7fffffff);
+        int(part.instance, `${pp}.instance`, 0, 0x7fffffff);
+      }
     }
     if (m.morph !== undefined) {
       const mp = `${p}.morph`;

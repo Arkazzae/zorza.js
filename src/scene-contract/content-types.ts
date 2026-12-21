@@ -27,6 +27,16 @@ export interface VertexAttributeDesc {
   readonly data: Uint8Array;
 }
 
+/** A range of a mesh's indices that is one instance of an imported instanced node (MeshDesc.instanceSources). */
+export interface InstanceSourceDesc {
+  readonly firstIndex: number;
+  readonly indexCount: number;
+  /** The glTF node index. */
+  readonly node: number;
+  /** The instance within it, from 0. */
+  readonly instance: number;
+}
+
 export interface MeshDesc {
   /** Indexed cuts supplied by buildClusterMesh from zorzajs/cluster-lod. */
   readonly clusterLod?: import('../core/cluster-lod.ts').ClusterLodData;
@@ -85,10 +95,17 @@ export interface MeshDesc {
   readonly morph?: MorphDesc;
   readonly submeshes: readonly SubmeshDesc[];
   /**
+   * Index ranges that are copies of an EXT_mesh_gpu_instancing node, as packs made from 0.9.0 say (each inside one
+   * submesh). A pick that hits one reports MeshHit.sourceNode and sourceInstance. Triangles may be reordered within
+   * a range.
+   */
+  readonly instanceSources?: readonly InstanceSourceDesc[];
+  /**
    * Scene.pick and the pointer events of its instances (`on('pointerdown', …)`) can hit this mesh: its positions, uv0
    * and indices, and the statics placed with it, are copied while the scene loads, with a tree of boxes over the
-   * triangles (Scene.pickBytes counts them). The mesh must use the static vertex layout and have no morph targets:
-   * createScene throws otherwise.
+   * triangles (Scene.pickBytes counts them). The mesh must be static, or skinned as rigid parts stored as joints
+   * (every vertex of a triangle on one joint at full weight, as the packer stores animated and selected nodes), without
+   * morph targets: createScene throws otherwise.
    * @default false (nothing is copied, a pick passes through it, and `on()` on its instances throws)
    */
   pick?: boolean;

@@ -181,13 +181,30 @@ async function assertGeometry(r: PackResult, spec: SceneSpec): Promise<void> {
   }
 }
 
-/** Packs both forms of the scene, requires identical packs and the expected geometry, and returns the instanced result. */
+/**
+ * A pack's TOC and sections without what only the instanced form says: which node and instance each part is, and so
+ * the sections' places in the file.
+ */
+async function withoutSources(r: PackResult): Promise<{ toc: unknown; sections: Uint8Array[] }> {
+  const pack = await openPack(r.bytes);
+  const toc = structuredClone(r.toc);
+  for (const m of toc.meshes) for (const p of m.parts) { delete p.node; delete p.instance; }
+  for (const s of toc.sections) s.offset = 0;
+  return { toc, sections: await Promise.all(toc.sections.map((_, i) => pack.section(i))) };
+}
+
+/**
+ * Packs both forms of the scene, requires the same pack but for the parts' source fields, and the expected geometry,
+ * and returns the instanced result.
+ */
 async function assertExpands(spec: SceneSpec): Promise<PackResult> {
   const instanced = buildPack([{ file: 'bolts.glb', bytes: sceneGlb(spec, 'instanced') }], { codecs: nodeCodecs });
   const plain = buildPack([{ file: 'bolts.glb', bytes: sceneGlb(spec, 'plain') }], { codecs: nodeCodecs });
-  // The TOC first: a difference there reads better than a byte offset.
-  assert.deepEqual(instanced.toc, plain.toc);
-  assert.equal(Buffer.compare(Buffer.from(instanced.bytes), Buffer.from(plain.bytes)), 0, 'same bytes as the scene written as plain nodes');
+  assert.deepEqual(await withoutSources(instanced), await withoutSources(plain), 'same pack as the scene written as plain nodes');
+  const bolts = instanced.toc.meshes[0].parts.filter((p) => p.name.startsWith('bolt['));
+  assert.deepEqual(bolts.map((p) => p.instance), bolts.map((p) => Number(/\[(\d+)\]/.exec(p.name)![1])));
+  assert.ok(bolts.every((p) => p.node === bolts[0].node));
+  assert.ok(plain.toc.meshes[0].parts.every((p) => p.node === undefined && p.instance === undefined));
   await assertGeometry(instanced, spec);
   const count = instanceCount(spec);
   const stats = instanced.stats.assets[0].meshes[0];

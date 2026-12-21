@@ -123,8 +123,16 @@ export interface PartInput {
   normalMapped: boolean;
   /** The part is one expanded EXT_mesh_gpu_instancing instance; only counted, never treated differently. */
   instanced?: boolean;
+  /** Which node and instance an expanded copy is (TocPart.node, instance). */
+  source?: PartSource;
   /** The part follows a joint that clips move (rigid node animation); only counted. */
   moving?: boolean;
+}
+
+/** The glTF node with EXT_mesh_gpu_instancing and the instance of it that a part is. */
+export interface PartSource {
+  node: number;
+  instance: number;
 }
 
 /** What the expanded instances of a mesh add to the pack, measured on the bytes that are written. */
@@ -232,6 +240,7 @@ export interface BuiltMesh {
 interface PreparedPart {
   name: string;
   variantMappings?: TocVariantMapping[];
+  source?: PartSource;
   material: number;
   vertices: Uint8Array;
   secondaryUv: Uint8Array | null;
@@ -389,7 +398,7 @@ function assembleChunk(parts: PreparedPart[], stride: number, morph: MorphLayout
       else idv.setUint32((indexAt + i) * 4, value, true);
     }
     if (p.variantMappings) (variantBindings ??= []).push({ part: tocParts.length, mappings: p.variantMappings });
-    tocParts.push({ name: p.name, submesh: submeshes.length - 1, firstIndex: indexAt, indexCount: p.indices.length });
+    tocParts.push({ name: p.name, submesh: submeshes.length - 1, firstIndex: indexAt, indexCount: p.indices.length, ...p.source });
     sm.indexCount += p.indices.length;
     for (let c = 0; c < 3; c++) {
       sm.boundsMin[c] = Math.min(sm.boundsMin[c], p.boundsMin[c]);
@@ -623,6 +632,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
       name: w.input.prim.name,
       material: w.input.material,
       variantMappings: w.input.variantMappings,
+      source: w.input.source,
       vertices,
       secondaryUv,
       custom: customBytes,

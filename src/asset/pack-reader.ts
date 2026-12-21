@@ -766,6 +766,8 @@ export class Pack {
       }
     }
     const submeshes: SubmeshDesc[] = m.submeshes.map((s) => ({ firstIndex: s.firstIndex, indexCount: s.indexCount, material: s.material }));
+    const instanceSources = m.parts.flatMap((p) => p.node === undefined ? []
+      : [{ firstIndex: p.firstIndex, indexCount: p.indexCount, node: p.node, instance: p.instance! }]);
     const aabbMax = [
       m.positionOffset[0] + m.positionScale[0],
       m.positionOffset[1] + m.positionScale[1],
@@ -801,6 +803,7 @@ export class Pack {
         morph: { targetCount: m.morph.targets, attributes: m.morph.attributes, deltas, scales: m.morph.scales, weights: m.morph.weights },
       } : {}),
       submeshes,
+      ...(instanceSources.length > 0 ? { instanceSources } : {}),
       ...(this.verify ? { indicesChecked: true } : {}),
     };
   }
