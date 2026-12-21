@@ -105,7 +105,7 @@ fn sceneProject(world: vec3f) -> vec4f { return vec4f(world, 1.0); }
  * Checks a screen hook's description and source and returns its definition. `engineNames`: the names the output
  * modules declare at module scope (hooks.ts engineModuleNames), which the hook's own may not take.
  */
-export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<string>): ScreenHookDef {
+export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<string>, chain?: ScreenHookChain): ScreenHookDef {
   if (d === null || typeof d !== 'object' || Array.isArray(d)) fail('screen: expected { name, wgsl, params? }');
   if (typeof d.name !== 'string' || !NAME.test(d.name)) fail(`screen: name ${String(d.name)} is not a letter followed by up to 63 letters, digits, _ or -`);
   if (typeof d.wgsl !== 'string') fail(`screen hook ${d.name}: wgsl must be a string`);
@@ -115,10 +115,11 @@ export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<
     fail(`${where}: params must be an object of name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
   }
   const params = d.params === undefined ? [] : packNamedFloats(where, 'parameter', d.params, SCREEN_PARAM_FLOATS, RESERVED_WORDS);
-  const module = checkHook({ name: d.name, source: d.wgsl, environment: screenEnvironment(params, d.depth) });
+  const module = checkHook({ name: d.name, source: d.wgsl, environment: screenEnvironment(params, d.depth) + (chain?.environment ?? '') });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {
-    if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name) || (d.depth && DEPTH_NAMES.includes(x.name))) {
+    if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name) || ((d.depth || chain !== undefined) && DEPTH_NAMES.includes(x.name))
+      || (chain !== undefined && x.name.startsWith('screenInput'))) {
       fail(`${where}: ${x.pos.line}:${x.pos.col}: '${x.name}' is a name of the engine's output shader; rename it`);
     }
     // The WebGL 2 glue calls the stage functions by name and declares the composed ones as spelled.
@@ -127,7 +128,13 @@ export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<
   const fn = (n: string): FnDecl | undefined => own.find((x): x is FnDecl => x.kind === 'fn' && x.name === n);
   const distort = fn('distort'), grade = fn('grade'), display = fn('display');
   if (distort === undefined && grade === undefined && display === undefined) fail(`${where}: declares none of fn distort, fn grade and fn display`);
-  if (d.depth === true && display !== undefined) {
+  if (chain !== undefined && chain.afterOutput && grade !== undefined) {
+    fail(`${where}: ${grade.pos.line}:${grade.pos.col}: an 'after-output' pass works on display colour, so it declares fn display, not fn grade`);
+  }
+  if (chain !== undefined && !chain.afterOutput && display !== undefined) {
+    fail(`${where}: ${display.pos.line}:${display.pos.col}: fn display works on display colour, so its pass needs stage 'after-output'`);
+  }
+  if (chain === undefined && d.depth === true && display !== undefined) {
     fail(`${where}: ${display.pos.line}:${display.pos.col}: a hook that reads depth runs before the temporal resolve and tone mapping, so it cannot declare fn display`);
   }
   const input = (module.decls.find((x) => x.kind === 'struct' && x.name === 'ScreenHookIn') as { type: WType }).type;
@@ -145,6 +152,12 @@ export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<
     name: d.name, wgsl: d.wgsl, params, blocks: last === undefined ? 0 : (last.offset + last.width + 3) >> 2,
     depth: d.depth === true, distort: distort !== undefined, grade: grade !== undefined, display: display !== undefined, module,
   };
+}
+
+/** What a pass of a screen pass chain adds to the check: its input functions, and whether it works on display colour. */
+export interface ScreenHookChain {
+  readonly environment: string;
+  readonly afterOutput: boolean;
 }
 
 /** Whether two descriptions of one name make the same hook (a name keeps its hook for the engine's life). */
@@ -191,6 +204,9 @@ export async function sceneScreenHook(
 
 /** Refuses SceneOptions.screenParams in a scene without a screen hook. */
 export function checkScreenParamsHook(options: { readonly screen?: unknown; readonly screenParams?: unknown }): void {
+  if (Array.isArray(options.screen) && options.screenParams !== undefined) {
+    fail('screenParams: a list of screen passes takes each pass\'s values in its params, not screenParams');
+  }
   if (options.screen === undefined && options.screenParams !== undefined) fail('screenParams: the scene has no screen hook (SceneOptions.screen) whose parameters they set');
 }
 
@@ -198,8 +214,8 @@ export function checkScreenParamsHook(options: { readonly screen?: unknown; read
  * Compiles a screen hook's WGSL with its environment on the device and throws an EngineError with WebGPU's messages,
  * at the hook's own lines, if it refuses it.
  */
-export async function checkScreenHookCompiles(device: GPUDevice, def: ScreenHookDef): Promise<void> {
-  const env = screenEnvironment(def.params, def.depth);
+export async function checkScreenHookCompiles(device: GPUDevice, def: ScreenHookDef, environment = ''): Promise<void> {
+  const env = screenEnvironment(def.params, def.depth) + environment;
   const envLines = env.split('\n').length - 1;
   const module = device.createShaderModule({ label: `screen hook ${def.name}`, code: `${env}${def.wgsl}` });
   const info = await module.getCompilationInfo();

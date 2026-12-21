@@ -49,6 +49,8 @@ export interface RenderTargets {
    * COPY_SRC and screenCopy, which the hook pass reads while it writes the scene colour, is made beside it.
    */
   screenHook?: boolean;
+  /** A pass chain copies the scene colour of these targets (screen-chain.ts), so it is created with COPY_SRC. */
+  sceneCopy?: boolean;
   /** The copy of the scene colour a depth hook's pass reads (scene format, allocated size), while screenHook. */
   screenCopy?: GPUTexture | null;
   screenCopyView?: GPUTextureView | null;
@@ -130,7 +132,7 @@ export function resizeTargets(device: GPUDevice, mem: GpuMemory, t: RenderTarget
   // Without MSAA a split main pass copies part A's colour into opaqueColor (a pass cannot sample what it draws into).
   const sceneDesc: GPUTextureDescriptor = {
     label: 'scene colour', size: [width, height], format: t.colorFormat,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | (msaa && !t.copySource && !t.screenHook ? 0 : GPUTextureUsage.COPY_SRC),
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | (msaa && !t.copySource && !t.screenHook && !t.sceneCopy ? 0 : GPUTextureUsage.COPY_SRC),
   };
   const depthDesc = depthTargetDesc(t, width, height);
   const msaaDesc: GPUTextureDescriptor | null = msaa ? {

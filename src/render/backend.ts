@@ -27,6 +27,7 @@ import type { MaterialSet } from './materials.ts';
 import type { MeshArena } from './meshes.ts';
 import type { ColorLut } from './post-lut.ts';
 import type { PostSettings } from './post-settings.ts';
+import type { SceneChain } from './screen-chain-shared.ts';
 import type { ScreenParamValues } from './screen-hooks.ts';
 import type { SceneOptions } from './renderer.ts';
 import type { SplitRequest } from './split-request.ts';
@@ -66,6 +67,8 @@ export interface SceneCore extends JointState {
   readonly split: SplitRequest;
   /** Its screen hook's parameter values (SceneOptions.screen; scene.screen.params), or null; absent where screen hooks are refused. */
   readonly screen?: { readonly values: ScreenParamValues } | null;
+  /** Its screen pass chain (SceneOptions.screen as a list), or null. */
+  readonly chain?: SceneChain | null;
   /** The forward variants by number (Scene.setMaterial checks the one it needs exists). */
   readonly dynamicResources: { readonly pipelines: PipelineLookup };
   exposure: number;

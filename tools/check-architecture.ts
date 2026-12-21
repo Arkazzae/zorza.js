@@ -341,6 +341,10 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/hooks.ts', why: 'portable hooks (RFC 20)' },
   { path: 'src/render/screen-hooks.ts', why: 'screen hooks (RFC 20)' },
   { path: 'src/render/line-hooks.ts', why: 'vertex hooks on points and lines (RFC 20)' },
+  { path: 'src/render/screen-chain-plan.ts', why: 'screen pass lists (SceneOptions.screen): the plan' },
+  { path: 'src/render/screen-chain-shared.ts', why: 'screen pass lists: what both backends share' },
+  { path: 'src/render/screen-chain.ts', why: 'screen pass lists on WebGPU' },
+  { path: 'src/render/gl/screen-chain.ts', why: 'screen pass lists on WebGL 2' },
   { path: 'src/render/texture-decode.ts', why: '3D texture decoding, fetched with the first scene runtime' },
   // Block-compressed textures: the format table, the checks and the uploads arrive only for content that has such a
   // texture (beside the texture upload). The pack reader derives what it needs from a format's name instead.

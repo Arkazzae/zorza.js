@@ -73,8 +73,11 @@ import {
 } from './forward-pass.ts';
 import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } from './output-pass.ts';
 import { initDepthResolve } from './post-depth-pass.ts';
+import type { ChainFrame, ChainRun, ScreenChain } from './screen-chain.ts';
 import type { SceneScreen } from './screen-output.ts';
 import type { ScreenHookDef, ScreenHookDesc } from './screen-hooks.ts';
+import type { ScreenPassDesc } from './hook-core.ts';
+import type { ScreenChainPlan } from './screen-chain-plan.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
 import { copyPassTimes } from './pass-timers.ts';
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
@@ -183,6 +186,8 @@ export interface Renderer {
   readonly canvasTextures: (GPUTexture | null)[];
   readonly canvasViews: (GPUTextureView | null)[];
   canvasSlot: number;
+  /** What a pass chain's view is told this frame, reused. */
+  readonly chainFrame: ChainFrame;
   /** Temporal antialiasing's load (loadTaa), once started; null before. */
   taaLoading: Promise<void> | null;
   readonly submitList: GPUCommandBuffer[];
@@ -264,6 +269,7 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
     direct: initDirectPass(gpu.format, sampleCount, timer.writes[PASS_MAIN]),
     timer, stats, history: createStatsHistory(),
     canvasTextures: [null, null, null], canvasViews: [null, null, null], canvasSlot: 0, taaLoading: null,
+    chainFrame: { x: 0, y: 0, frame: 0, camera: null as unknown as object, cuts: 0, fresh: false, intoTexture: false },
     submitList: [null as unknown as GPUCommandBuffer],
   };
   shadowsReady?.then((sp) => { r.shadowPipelines = sp; }, () => {});
@@ -343,10 +349,13 @@ export interface SceneOptions {
   /**
    * A screen hook (src/render/screen-hooks.ts ScreenHookDesc): WGSL `distort`, `grade` and `display` functions fused
    * into the output pass, which draws the scene with a pipeline of its own (one per hook, made while the scene loads)
-   * and no added pass. Registered for the engine's life by name, like `hooks`. Not with display-space fog when it
-   * grades. Not run under the benchmarks' internal output override. Both backends (WebGL 2: gl/screen-hooks.ts).
+   * and no added pass (a hook with depth draws as a pass of its own). Registered for the engine's life by name, like
+   * `hooks`. Not with display-space fog when it grades. Not run under the benchmarks' internal output override. Both
+   * backends (WebGL 2: gl/screen-hooks.ts).
+   * Given as a list (ScreenPassDesc), it is a chain of passes with named inputs and outputs (screen-chain-plan.ts),
+   * planned once here: each a pass of its own.
    */
-  screen?: ScreenHookDesc;
+  screen?: ScreenHookDesc | readonly ScreenPassDesc[];
   /** Values of the screen hook's parameters, by name (scene.screen.params changes them); the others are 0. */
   screenParams?: Readonly<Record<string, number | readonly number[]>>;
   /**
@@ -534,6 +543,8 @@ export interface RenderScene {
    * reads depth as its own pass before the temporal resolve (screen-output.ts); else null.
    */
   readonly screen: SceneScreen | null;
+  /** Its screen pass chain (SceneOptions.screen as a list; screen-chain.ts), else null. */
+  readonly chain: ScreenChain | null;
   readonly lightmapLayers: number;
   readonly meshCount: number;
   readonly staticInstanceCount: number;
@@ -733,8 +744,19 @@ async function buildRenderScene(
   const usedHooks = sceneHooks.filter(h => hookOf.includes(h.id));
   // A screen hook (screen-hooks.ts): checked, compiled on the device the first time its name is seen, kept for the engine's life.
   screenTools?.checkScreenParamsHook(opts);
-  const screenDef = screenTools === null || opts.screen === undefined ? null
-    : await screenTools.sceneScreenHook(r.screenHooks, opts.screen, fogSpace, screenEngineNames(), (d) => screenTools.checkScreenHookCompiles(device, d));
+  // A list of passes is planned whole (screen-chain-plan.ts); its code loads only for it.
+  let chainPlan: ScreenChainPlan | null = null;
+  if (Array.isArray(opts.screen)) {
+    const { planScreenChain } = await import('./screen-chain-plan.ts');
+    const plan = await planScreenChain(opts.screen as readonly ScreenPassDesc[], {
+      engineNames: screenEngineNames(), fogSpace, maxTextures: device.limits.maxSampledTexturesPerShaderStage ?? 16,
+      floatTargets: true, maxSize: device.limits.maxTextureDimension2D ?? 8192,
+    }, r.screenHooks, (d, environment) => screenTools!.checkScreenHookCompiles(device, d, environment));
+    if (plan.passes.length > 0) chainPlan = plan;
+    checkSceneOpen(mem, 'createScene');
+  }
+  const screenDef = screenTools === null || opts.screen === undefined || Array.isArray(opts.screen) ? null
+    : await screenTools.sceneScreenHook(r.screenHooks, opts.screen as ScreenHookDesc, fogSpace, screenEngineNames(), (d) => screenTools.checkScreenHookCompiles(device, d));
   const screenValues = screenDef === null ? null : screenTools!.screenParamValues(screenDef, opts.screenParams);
   tools?.streams.checkHookedGeometry(content, hookOf, twins, r.forward.hooks.list, fieldLayout);
   // Baked impostors (MaterialDesc.impostor) draw on impostor quads only; the check loads only for a scene with one.
@@ -811,8 +833,14 @@ async function buildRenderScene(
   // A screen hook's output pipeline, made once per hook and shared (screen-output.ts).
   const screenReady = screenValues === null ? null : Promise.all([import('./screen-output.ts'), r.startup]).then(([m]) =>
     issueChecked(r.cache, () => m.screenOutputPipeline(r.cache, r.output, screenValues, r.post, r.forward.sampleCount, colorFormat)));
+  const chainReady = chainPlan === null ? null : Promise.all([import('./screen-chain.ts'), r.startup]).then(async ([m]) => {
+    if (chainPlan.needsDepth && r.forward.sampleCount > 1 && r.post.depth === null) {
+      r.post.depth = await (await import('./post-depth-pass.ts')).initDepthResolve(r.cache);
+    }
+    return issueChecked(r.cache, () => m.screenChainPipelines(r.cache, chainPlan, colorFormat, r.output.canvasFormat, r.transparent));
+  });
   // The engine's own (startup: output, ambient, mips) are awaited with the scene's: a failure there rejects here.
-  const compiling = Promise.all([roughGlassReady, screenReady, casts ? import('./shadow-pass.ts') : null, r.startup, effectsReady, ...jobs] as const).finally(() => endLoad(r.cache));
+  const compiling = Promise.all([roughGlassReady, screenReady, chainReady, casts ? import('./shadow-pass.ts') : null, r.startup, effectsReady, ...jobs] as const).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
   // The block-compressed texture code only for content that has such a texture, requested before the texture upload
   // so that both arrive in one round.
@@ -847,7 +875,7 @@ async function buildRenderScene(
   }
   // A shader module this scene's variants were the first to need reports its errors here, with line numbers.
   await shaderChecks(r.cache);
-  const [roughGlass, screenPipeline, shadowFrame] = await compiling;
+  const [roughGlass, screenPipeline, chainMaker, shadowFrame] = await compiling;
   checkSceneOpen(mem, 'createScene');
   // The depth pipelines of every variant whose word the engine's table numbered so far (this scene's among them).
   if (r.shadowPipelines !== null) fillShadowDepth(r.shadowPipelines);
@@ -997,6 +1025,7 @@ async function buildRenderScene(
     },
   });
   const screen = screenPipeline?.(mem) ?? null;
+  const chain = chainMaker?.(mem, r.output.frameBuffer) ?? null;
   // The dynamic set's resources under the scene's pipelines and, when the direct path is on, under its own.
   const dynamicResources = (pipelines: PipelineTable): DrawResources => ({
     pipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
@@ -1017,7 +1046,7 @@ async function buildRenderScene(
     direct: directPipelines === null ? null : { frame: directFrame, bundles: directBundles!, resources: dynamicResources(directPipelines) },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
-    layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, irradianceGrid, effects: null, lines, screen, viewTargets, viewStaticBits,
+    layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, irradianceGrid, effects: null, lines, screen, chain, viewTargets, viewStaticBits,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     meshCount: content.meshes.length,
     staticInstanceCount: content.statics.length,
@@ -1180,6 +1209,8 @@ export interface ViewDestination {
   readonly texture: GPUTexture | null;
   /** On the canvas: whether this view clears it (the frame's first canvas view) or loads what earlier views drew. */
   readonly clear: boolean;
+  /** The view was cut, or made, this frame: a pass chain's history starts afresh. */
+  readonly fresh?: boolean;
 }
 
 /**
@@ -1204,19 +1235,26 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // scale. Decided each frame; the HDR targets are then left as they are (made by the first frame that needs them).
   const sd = scene.direct;
   const sp = scene.split;
-  const direct = !drawVolumes && sd !== null && view === undefined && output === undefined && scene.screen === null && scene.effects === null
+  const direct = !drawVolumes && sd !== null && view === undefined && output === undefined && scene.screen === null && scene.chain === null && scene.effects === null
     && scene.lines === null && !scene.hasBlendedGlass && !sp.force && !sp.depth && !sp.show && !sp.skipBlended
     && directSettingsOk(r.post, r.knobs.maxRenderScale);
   stats.direct = direct;
   const targets = scene.colorFormat === r.colorFormat ? r.hdrTargets
     : (r.displayTargets ??= createTargets(scene.colorFormat, r.knobs.msaa, r.knobs.maxRenderScale, r.knobs.depthOfField));
-  const screenDepth = scene.screen?.values.def.depth === true && !view?.texture && !output;
+  // The pass chain, in a view it has passes for.
+  const chain = scene.chain !== null && !output && (!view?.texture || scene.chain.plan.textureViews) ? scene.chain : null;
+  const hookDepth = scene.screen?.values.def.depth === true && !view?.texture && !output;
+  const screenDepth = hookDepth || (chain !== null && (view?.texture ? chain.plan.textureDepth : chain.plan.needsDepth));
   if ((drawVolumes || screenDepth) && !targets.depthReadable) {
     targets.depthReadable = true;
     targets.canvasWidth = 0;
   }
   // A depth hook's pass (screen-depth-pass.ts) reads a copy of the scene colour, made with the targets.
-  if (screenDepth && !targets.screenHook) {
+  if (chain !== null && chain.plan.copiesColor && !targets.sceneCopy) {
+    targets.sceneCopy = true;
+    targets.canvasWidth = 0;
+  }
+  if (hookDepth && !targets.screenHook) {
     targets.screenHook = true;
     targets.canvasWidth = 0;
   }
@@ -1236,13 +1274,22 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform: the HDR way's.
   if (!direct) preparePost(device, r.mem, r.post, targets, r.timer, camera, t, stats, displayColor, screenDepth);
   // A depth hook runs as its own pass in the post chain, before the temporal resolve, at the view's origin.
-  const screenPass = screenDepth ? scene.screen!.depthPass : null;
+  const screenPass = hookDepth ? scene.screen!.depthPass : null;
   if (screenPass !== null) { screenPass.x = view?.x ?? 0; screenPass.y = view?.y ?? 0; }
   r.post.screenPass = screenPass;
   // Without a temporal resolve a texture view copies its colour at full size.
   if (view !== undefined && view.texture !== null && !r.post.taaOn) {
-    setRenderSize(targets, w, h); r.post.scale = 1; r.post.needsDepth = false;
+    setRenderSize(targets, w, h); r.post.scale = 1; r.post.needsDepth = screenDepth; r.post.flags = 0;
   }
+  let chainRun: ChainRun | null = null;
+  if (chain !== null) {
+    const at = r.chainFrame;
+    at.x = view?.x ?? 0; at.y = view?.y ?? 0; at.frame = t.frame; at.camera = camera; at.cuts = r.post.cuts;
+    at.fresh = view?.fresh === true; at.intoTexture = view !== undefined && view.texture !== null;
+    // The canvas's targets go with the scene, a view's with its list.
+    chainRun = chain.begin(targets, view === undefined ? scene.mem : r.mem, at);
+  }
+  r.post.passes = chainRun;
   // Particles (ARCHITECTURE §18) with the final camera: whether a soft one in view reads part A's depth decides the split.
   const fx = scene.effects;
   if (fx !== null) fx.prepare(camera, t);
@@ -1335,6 +1382,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     if (screen.buffer !== null) { device.queue.writeBuffer(screen.buffer, 0, screen.values.data); uploadBytes += screen.values.data.byteLength; }
     screen.values.dirty = false;
   }
+  if (scene.chain !== null) uploadBytes += scene.chain.upload();
   // After prepareDynamic (it records which instances moved): shadow views, then light clusters.
   scene.shadows.frame?.prepareShadows(scene.shadows, scene.lights, camera, scene.layers, jointsDirty, f);
   updateClusters(device, scene.clusters, scene.lights, camera, f, u);
@@ -1362,14 +1410,20 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     output.encode(encoder, canvasView(r), targets.sceneView!, output.depth ? targets.depthView! : undefined);
   } else if (view !== undefined && view.texture !== null) {
     // The view's resolved scene colour, scene-linear, into its target: what a later view's material samples.
-    if (r.post.taaOn) executePost(r.post, encoder, targets);
+    if (r.post.taaOn || chainRun !== null) executePost(r.post, encoder, targets);
     viewCopySrc.texture = targets.scene!;
     viewCopyDst.texture = view.texture; viewCopyDst.origin.x = view.x; viewCopyDst.origin.y = view.y;
     viewCopySize.width = w; viewCopySize.height = h;
     encoder.copyTextureToTexture(viewCopySrc, viewCopyDst, viewCopySize);
   } else {
     executePost(r.post, encoder, targets);
-    executeOutputPass(r.output, encoder, canvasView(r), screen, view);
+    const display = chainRun?.display ?? null;
+    // With passes after it, the output pass draws into the chain's target, and the chain puts the result on the canvas.
+    if (display === null) executeOutputPass(r.output, encoder, canvasView(r), screen, view);
+    else {
+      executeOutputPass(r.output, encoder, display, screen);
+      chainRun!.finish(encoder, targets, canvasView(r), view);
+    }
   }
   // Timer slots written this frame; a pass that did not run must not feed the span.
   r.timer.frameMask = (1 << PASS_MAIN) | (output || direct ? 0 : (1 << PASS_OUTPUT) | r.post.passMask) | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0)

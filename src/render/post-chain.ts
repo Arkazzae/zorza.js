@@ -82,6 +82,10 @@ export interface PostChain {
    * executePost): after the depth resolve, before the temporal resolve, depth of field and bloom. Null otherwise.
    */
   screenPass: { encode(encoder: GPUCommandEncoder, t: RenderTargets): void } | null;
+  /** The view's screen pass chain this frame (screen-chain.ts; set as screenPass is): around the temporal resolve. */
+  passes: { encode(encoder: GPUCommandEncoder, t: RenderTargets, after: boolean): void } | null;
+  /** Camera cuts so far (Engine.cut), which a pass chain's histories start afresh on. */
+  cuts: number;
   lut: GPUTexture;
   lutDesc: GPUTextureDescriptor;
   lutView: GPUTextureView;
@@ -126,7 +130,7 @@ export function createPostChain(
     settings: createPostSettings(), knobs, buffer, f32, u32: new Uint32Array(f32.buffer), frame: createPostFrame(), exposureState, exposureTarget, black,
     dynres: createDynRes(maxScale),
     dynresConfig: { minScale: Math.min(knobs.minRenderScale, maxScale), maxScale, targetMs: 14 },
-    bloom: null, exposure: null, depth: null, dof: null, taa: null, taaOn: false, screenPass: null,
+    bloom: null, exposure: null, depth: null, dof: null, taa: null, taaOn: false, screenPass: null, passes: null, cuts: 0,
     lut, lutDesc, lutView, lutSize: LUT_DEFAULT_SIZE, lutNeutral: true,
     inputs: { postBuffer: buffer, bloomView: black, lutView, dofView: black, exposureState },
     outputDirty: true, scale: maxScale, flags: 0, needsDepth: false, dynresOn: false, exposureOn: false, timerSamples: 0,
@@ -313,7 +317,9 @@ export function executePost(chain: PostChain, encoder: GPUCommandEncoder, t: Ren
     t.sceneDepthValid = true;
   }
   if (chain.screenPass !== null) chain.screenPass.encode(encoder, t);
+  if (chain.passes !== null) chain.passes.encode(encoder, t, false);
   if (chain.taaOn) chain.taa!.encode(encoder, t);
+  if (chain.passes !== null) chain.passes.encode(encoder, t, true);
   if ((flags & FLAG_DOF) !== 0) {
     const dof = chain.dof!;
     for (let r = 0; r < reps; r++) {

@@ -93,6 +93,8 @@ export interface GlViewDestination {
   targetFbo: WebGLFramebuffer | null;
   /** On the canvas: whether this view clears it (the frame's first canvas view) or keeps what earlier views drew. */
   clear: boolean;
+  /** The view was cut, or made, this frame: a pass chain's history starts afresh. */
+  fresh: boolean;
   /** Draw the bound output program into this view's canvas rectangle. */
   present(program: WebGLProgram, transparent: boolean): void;
 }
@@ -228,7 +230,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
             state: createViewState(host.record, mem),
             dest: {
               taa: null, width: plan.rects[i].width, height: plan.rects[i].height, x: plan.rects[i].x, y: plan.rects[i].y,
-              mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, targetFbo: null, clear: false, present,
+              mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, targetFbo: null, clear: false, fresh: false, present,
             },
             history: viewHistory(spec.temporalScale),
           });
@@ -285,6 +287,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
         d.clear = spec.destination === CANVAS && firstCanvas;
         watchView?.(views.mem, i, t.frame);
         if (spec.destination === CANVAS) firstCanvas = false;
+        d.fresh = slot.history.frames === 0;
         // A view below full scale resolves into its whole rectangle: its jitter sequence lengthens with the ratio.
         if (d.taa !== null) d.taa.outputWidth = d.taa.viewScale > 0 && d.taa.viewScale < 1 ? rect.width : 0;
         const state = slot.state, dest = d;

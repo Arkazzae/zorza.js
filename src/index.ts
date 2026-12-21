@@ -41,6 +41,7 @@ export type { PickViewport, PrimitiveHit } from './scene/primitive-picking.ts';
 export type { HookDesc, HookParamType } from './render/hooks.ts';
 export type { ShaderDesc } from './render/material-shaders.ts';
 export type { ScreenHookDesc } from './render/screen-hooks.ts';
+export type { ScreenPassDesc, ScreenPassFormat, ScreenPassOutput, ScreenStage } from './render/hook-core.ts';
 export type { InstanceFieldDesc, InstanceFieldsDesc } from './render/instance-fields.ts';
 export { nodeWorldPose, type NodePlacementSource, type NodePoseSource } from './scene/model-nodes.ts';
 export type {

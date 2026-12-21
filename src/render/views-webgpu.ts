@@ -51,7 +51,7 @@ export interface RenderViewSpec extends ViewDesc {
 
 interface ViewSlot {
   readonly r: Renderer;
-  readonly dest: { width: number; height: number; x: number; y: number; mask: number; texture: GPUTexture | null; clear: boolean };
+  readonly dest: { width: number; height: number; x: number; y: number; mask: number; texture: GPUTexture | null; clear: boolean; fresh: boolean };
   readonly history: ViewHistory;
   /**
    * The chunks the view's last frame drew, nearest its camera first, and how many (renderer.ts orderNearFirst): each
@@ -162,7 +162,9 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
   Object.assign(view, {
     mem, targets, hdrTargets: targets, displayTargets: targets, fpass, post, output, timer,
   });
-  if ((temporal || (!toTarget && scene.screen?.values.def.depth)) && post.depth === null && sampleCount > 1) {
+  const plan = scene.chain?.plan;
+  const chainDepth = plan !== undefined && (toTarget ? plan.textureDepth : plan.needsDepth);
+  if ((temporal || chainDepth || (!toTarget && scene.screen?.values.def.depth)) && post.depth === null && sampleCount > 1) {
     post.depth = await initDepthResolve(r.cache);
   }
   if (temporal) {
@@ -177,7 +179,7 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
   }
   return {
     r: view,
-    dest: { width: rect.width, height: rect.height, x: rect.x, y: rect.y, mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, clear: false },
+    dest: { width: rect.width, height: rect.height, x: rect.x, y: rect.y, mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, clear: false, fresh: false },
     history: viewHistory(spec.temporalScale),
     order: { nearOrder: new Int32Array(scene.nearOrder.length), nearCount: 0 },
   };
@@ -214,6 +216,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     d.clear = spec.destination === CANVAS && firstCanvas;
     watchView?.(views.mem, i, t.frame);
     if (spec.destination === CANVAS) firstCanvas = false;
+    d.fresh = slot.history.frames === 0;
     // A view below full scale resolves into its whole rectangle: its jitter sequence lengthens with the ratio.
     const taa = slot.r.post.taa;
     if (taa !== null) taa.outputWidth = taa.viewScale > 0 && taa.viewScale < 1 ? rect.width : 0;

@@ -21,6 +21,7 @@ import {
   GL_OUTPUT_MAIN_ANCHOR, GL_OUTPUT_SCENE_TAP,
 } from '../../../shaders/gl/output-anchors.ts';
 import { outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
+import type { ScreenHookDesc } from '../hook-core.ts';
 import type { SceneOptions } from '../renderer.ts';
 import { checkScreenParamsHook, sceneScreenHook, screenParamValues, SCREEN_ENGINE_NAMES, type ScreenHookDef, type ScreenParamValues } from '../screen-hooks.ts';
 import { glslIdentifiers } from './identifiers.ts';
@@ -93,10 +94,12 @@ export async function prepareGlScreen(
   programs: { linked: number; readonly gl: WebGL2RenderingContext; readonly rangeCompressed: boolean },
 ): Promise<((owner: GlOwner, mem: GpuMemory) => GlScreen) | null> {
   checkScreenParamsHook(options);
-  if (options.screen === undefined) return null;
-  const depthPass = options.screen?.depth === true ? await import('./screen-depth-pass.ts') : null;
+  // A list of passes is the chain's (gl/screen-chain.ts), not this hook's.
+  const desc = options.screen as ScreenHookDesc | undefined;
+  if (desc === undefined || Array.isArray(desc)) return null;
+  const depthPass = desc.depth === true ? await import('./screen-depth-pass.ts') : null;
   const range = programs.rangeCompressed;
-  const def = await sceneScreenHook(hooks, options.screen, options.fog?.space ?? null, GL_SCREEN_ENGINE_NAMES, async hook => {
+  const def = await sceneScreenHook(hooks, desc, options.fog?.space ?? null, GL_SCREEN_ENGINE_NAMES, async hook => {
     compiled.set(hook.name, hook.depth
       ? depthPass!.linkGlScreenDepthPass(programs.gl, hook, range, base === outputFragmentGlsl(range, true))
       : link(`output.screen.${hook.name}`, composeGlScreenHook(base, hook)));

@@ -25,6 +25,48 @@ export interface ScreenHookDesc {
   readonly params?: Readonly<Record<string, HookParamType>>;
 }
 
+/** Where a screen pass runs among the post passes (ScreenPassDesc.stage). */
+export type ScreenStage = 'before-temporal' | 'after-temporal' | 'after-output';
+
+/** The formats a screen pass's own output may have: 'color' is the scene colour's (the canvas's after the output pass). */
+export type ScreenPassFormat = 'color' | 'rgba8unorm' | 'rgba16float' | 'r8unorm';
+
+/** A screen pass's own target: a size relative to the stage's, or fixed, and a format. */
+export interface ScreenPassOutput {
+  /** Share of the rendered size (after-output: of the view's output size), above 0 and at most 1. @default 1 */
+  readonly scale?: number;
+  /** A fixed width and height in texels, in place of `scale`. */
+  readonly size?: readonly [number, number];
+  /** @default 'color' */
+  readonly format?: ScreenPassFormat;
+}
+
+/** One pass of a screen pass chain (SceneOptions.screen given as a list). */
+export interface ScreenPassDesc {
+  /** Unique in the list. Other passes name it as an input, scene.screen.pass(name) sets its parameters. */
+  readonly name: string;
+  /** The pass's WGSL and parameters, in the form of a single screen hook. */
+  readonly hook: ScreenHookDesc;
+  /**
+   * What the hook reads besides the scene colour, each under an alias that declares `fn <alias>At(uv: vec2f) -> vec4f`:
+   * 'color' (the scene colour), 'depth' (the scene depth in x), 'history' (this pass's output of the last frame; .a is 0
+   * while there is none) or the name of a pass that runs before this one and has an output of its own.
+   */
+  readonly inputs?: Readonly<Record<string, string>>;
+  /** The pass's own target. Absent: the pass writes the scene colour, for the passes after it. */
+  readonly output?: ScreenPassOutput;
+  /** @default 'before-temporal' */
+  readonly stage?: ScreenStage;
+  /** What happens where the context cannot run the pass: createScene fails ('refuse', the default), or leaves it out. */
+  readonly compat?: 'refuse' | 'skip';
+  /** Keep the output for the next frame, per view: the hook reads it through an input 'history'. Needs `output`. */
+  readonly history?: boolean;
+  /** Also run in camera views that draw into textures. Not for 'after-output'. @default false */
+  readonly textureViews?: boolean;
+  /** Initial values of the hook's parameters, by name; the others are 0. */
+  readonly params?: Readonly<Record<string, number | readonly number[]>>;
+}
+
 /** A declared parameter and where it lies in the material's hook block (12 floats, material-layout.ts REGION_HOOK). */
 export interface HookParam {
   readonly name: string;

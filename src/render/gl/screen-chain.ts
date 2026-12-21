@@ -1,0 +1,443 @@
+// A screen pass chain on WebGL 2 (screen-chain.ts is the WebGPU twin, screen-chain-plan.ts plans both), loaded only for a
+// scene that gives a list of passes. Every pass is a full-screen program of its own, linked while the scene loads. A
+// pass that writes the scene colour reads a copy of it (copyTexSubImage2D) and draws into the framebuffer that holds it;
+// one with its own target draws into a framebuffer of the chain's. GL rows: a rectangle starts at a texture's first row,
+// its bottom, so a uv from the top left reads row height − 1 − y. An 8-bit scene target holds c / (1 + max(c))
+// (forward.glsl.ts RANGE_COMPRESSED), and so does every 'color' target before the output pass: decoded for the hook and
+// encoded again after it.
+//
+// Each view keeps its targets in the memory scope it is given, framebuffers included, so releasing the scope deletes
+// them. They are made the first frame the view runs the chain and again when its targets' size changes.
+
+import { linkProgram } from '../../gpu/gl.ts';
+import { COUNT_NONE, record, release, type GlObject, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { createGlBuffer, createGlTexture } from '../../gpu/resources-gl.ts';
+import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
+import { FRAME_GLSL, GLSL_HEADER } from '../../../shaders/gl/common.glsl.ts';
+import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
+import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK } from '../hook-core.ts';
+import { type PlannedPass, type ScreenChainPlan } from '../screen-chain-plan.ts';
+import { chainValues, historyHolds, runsIn, targetSize, type HistoryKey, type SceneChain } from '../screen-chain-shared.ts';
+import { glslIdentifiers } from './identifiers.ts';
+import { DEPTH_PASS_FRAME_BINDING } from './screen-depth-pass.ts';
+import { glScreenDecls } from './screen-decls.ts';
+import type { Targets } from './views-gl.ts';
+
+/** vec4 of a pass's rectangles before its sources': the view's origin, and the scene colour's rectangle. */
+const HEAD = 2;
+
+/** How the scene target is stored: whether it is range-compressed, and a transparent canvas's premultiplied colour. */
+export interface GlChainContext {
+  readonly rangeCompressed: boolean;
+  readonly transparent: boolean;
+}
+
+/** Whether the colour-format textures a pass of `stage` reads and writes are range-compressed. */
+function compresses(c: GlChainContext, pass: PlannedPass): boolean {
+  return c.rangeCompressed && pass.stage !== 'after-output';
+}
+
+/** One pass's fragment stage. */
+export function composeGlScreenPass(plan: ScreenChainPlan, pass: PlannedPass, c: GlChainContext): string {
+  const def = pass.def, decls = glScreenDecls(def), packed = compresses(c, pass);
+  const straight = c.transparent ? '(c.a > 0.0 ? c.rgb / c.a : vec3(0.0))' : 'c.rgb';
+  const tap = (texture: string, rect: string): string => `{
+  vec2 size = vec2(textureSize(${texture}, 0));
+  return textureLod(${texture}, min(vec2(uv.x, 1.0 - uv.y) * ${rect}, ${rect} - 0.5) / size, 0.0);
+}`;
+  const sources = pass.sources.map((s, k) => {
+    const color = plan.passes[s.pass].format === 'color';
+    const value = color ? `decodeScene(screenInputTap${k}(uv).rgb), ` : '';
+    const read = s.history
+      ? `  if (screenRects[${HEAD + k}].z == 0.0) { return vec4(0.0); }
+  return vec4(${color ? value : `screenInputTap${k}(uv).rgb, `}1.0);`
+      : color ? `  return vec4(${value}screenInputTap${k}(uv).a);` : `  return screenInputTap${k}(uv);`;
+    return `uniform highp sampler2D screenInput${k};
+vec4 screenInputTap${k}(vec2 uv) ${tap(`screenInput${k}`, `screenRects[${HEAD + k}].xy`)}
+vec4 screenInputRead${k}(vec2 uv) {
+${read}
+}`;
+  }).join('\n');
+  const aliases = pass.inputs.map((i) => `vec4 ${i.alias}At(vec2 uv) { return ${
+    i.kind === 'color' ? 'vec4(sceneColorAt(uv), 1.0)' : i.kind === 'depth' ? 'vec4(sceneDepthAt(uv), 0.0, 0.0, 1.0)' : `screenInputRead${i.source}(uv)`
+  }; }`).join('\n');
+  const depth = def.depth ? `uniform highp sampler2D screenDepth;
+float sceneDepthAt(vec2 uv) {
+  ivec2 pixel = clamp(ivec2(uv * frame.viewport.xy), ivec2(0), ivec2(frame.viewport.xy) - ivec2(1));
+  return texelFetch(screenDepth, ivec2(pixel.x, int(frame.viewport.y) - 1 - pixel.y), 0).r;
+}
+vec3 sceneWorldAt(vec2 uv, float depth) {
+  vec4 p = frame.invViewProj * vec4(uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0), depth, 1.0);
+  return p.xyz / max(p.w, 1e-8);
+}
+vec4 sceneProject(vec3 world) {
+  vec4 p = frame.viewProj * vec4(world, 1.0);
+  return vec4(p.xy * vec2(0.5, -0.5) + vec2(0.5 * p.w), p.zw);
+}
+` : '';
+  // The scene colour is encoded as the pass's stage says: a copy made after the output pass holds display colour.
+  const base = `${GLSL_HEADER}${packed ? '#define RANGE_COMPRESSED\n' : ''}// ---- screen pass ${pass.name}: hook ${def.name}
+${FRAME_GLSL}
+uniform highp sampler2D sceneColor;
+uniform vec4 screenRects[${HEAD + pass.sources.length}];
+in vec2 v_uv;
+out vec4 fragColor;
+${decls.text}
+vec3 decodeScene(vec3 c) {
+#ifdef RANGE_COMPRESSED
+  c /= max(1.0 - max(c.r, max(c.g, c.b)), 1.0 / 256.0);
+#endif
+  return c;
+}
+vec3 encodeScene(vec3 c) {
+#ifdef RANGE_COMPRESSED
+  c /= 1.0 + max(c.r, max(c.g, c.b));
+#endif
+  return c;
+}
+vec4 sceneTap(vec2 uv) ${tap('sceneColor', 'screenRects[1].xy')}
+vec3 sceneColorAt(vec2 uv) {
+  vec4 c = sceneTap(uv);
+  return decodeScene(${straight});
+}
+${depth}${sources}
+${aliases}
+ScreenHookIn screenHookIn() {
+  return ScreenHookIn(v_uv, screenRects[0].xy + v_uv * frame.output_.xy, frame.output_.xy, frame.time.x${decls.params});
+}
+`;
+  const hook = hookGlslNames(def.module, { reserved: glslIdentifiers(base) });
+  const read = pass.writesColor
+    ? `  vec4 c = texelFetch(sceneColor, ivec2(gl_FragCoord.xy), 0);
+${def.distort ? `  c = sceneTap(${hook.name('distort')}(hc));\n` : ''}`
+    : `  vec4 c = sceneTap(${def.distort ? `${hook.name('distort')}(hc)` : 'v_uv'});\n`;
+  const out = pass.writesColor ? `vec4(encodeScene(hdr)${c.transparent ? ' * c.a' : ''}, c.a)`
+    : `vec4(${pass.format === 'color' ? 'encodeScene(hdr)' : 'hdr'}, 1.0)`;
+  return `${base}
+${hook.text}
+void main() {
+  ScreenHookIn hc = screenHookIn();
+${read}  vec3 hdr = decodeScene(${straight});
+${def.grade ? `  hdr = ${hook.name('grade')}(hc, hdr);\n` : ''}${def.display ? `  hdr = ${hook.name('display')}(hc, hdr);\n` : ''}  fragColor = ${out};
+}
+`;
+}
+
+/** Where one view draws this frame, written by the renderer and reused. */
+export interface GlChainFrame {
+  x: number;
+  y: number;
+  frame: number;
+  camera: object;
+  cuts: number;
+  fresh: boolean;
+  intoTexture: boolean;
+  /** The rendered rectangle and the view's output size. */
+  renderWidth: number;
+  renderHeight: number;
+  width: number;
+  height: number;
+}
+
+interface Target {
+  readonly texture: GlTexture;
+  readonly fbo: WebGLFramebuffer;
+  readonly object: GlObject;
+}
+
+/** One view's chain for the frame (gl/renderer.ts calls it). */
+export interface GlChainRun {
+  /**
+   * The passes before (`after` false) or after the temporal resolve: `scene` is the framebuffer holding the scene
+   * colour, `depth` its single-sample depth (null when no pass reads it).
+   */
+  encode(after: boolean, scene: WebGLFramebuffer, depth: WebGLTexture | null): void;
+  /** What the output pass draws into when the view has passes after it, else null. */
+  readonly display: WebGLFramebuffer | null;
+  /**
+   * The passes after the output pass, then the result into the canvas rectangle whose bottom left is (x, y), after
+   * clearing the whole canvas to `alpha` if `clear`.
+   */
+  finish(depth: WebGLTexture | null, x: number, y: number, clear: boolean, alpha: number): void;
+}
+
+export interface GlScreenChain extends SceneChain {
+  /** The chain for this frame of the view that draws with `targets`, its own made in `mem`. */
+  begin(targets: Targets, mem: GpuMemory, at: GlChainFrame): GlChainRun;
+  /** Writes the parameters changed since the last frame; returns the bytes. */
+  upload(): number;
+}
+
+interface PassProgram {
+  readonly program: WebGLProgram;
+  readonly rects: WebGLUniformLocation | null;
+}
+
+class ViewState implements GlChainRun {
+  width = 0; height = 0; canvasWidth = 0; canvasHeight = 0; color: GlTexture | null = null;
+  slots: (Target | null)[] = [];
+  histories: (Target[] | null)[] = [];
+  screen: Target | null = null;
+  display: WebGLFramebuffer | null = null;
+  parity = 0;
+  holds = false;
+  intoTexture = false;
+  renderWidth = 0; renderHeight = 0;
+  x = 0; y = 0;
+  readonly used: Int32Array;
+  readonly before: Int32Array;
+  readonly rects: Float32Array[];
+  readonly key: HistoryKey = { frame: -1, camera: null, cuts: 0 };
+
+  private readonly chain: Chain;
+  private readonly mem: GpuMemory;
+
+  constructor(chain: Chain, mem: GpuMemory) {
+    this.chain = chain;
+    this.mem = mem;
+    this.used = new Int32Array(chain.plan.passes.length * 2);
+    this.before = new Int32Array(chain.plan.passes.length * 2);
+    this.rects = chain.plan.passes.map((p) => new Float32Array((HEAD + p.sources.length) * 4));
+  }
+
+  private free(t: Target | null): void {
+    if (t === null) return;
+    release(this.mem, t.texture);
+    release(this.mem, t.object);
+  }
+
+  /** Makes the view's targets for the sizes of `targets`, releasing those it had. */
+  allocate(targets: Targets): void {
+    for (const s of this.slots) this.free(s);
+    for (const h of this.histories) if (h !== null) for (const t of h) this.free(t);
+    this.free(this.screen);
+    this.slots = []; this.histories = []; this.screen = null; this.display = null;
+    const { plan } = this.chain, size = this.chain.size;
+    const needed = new Set<number>();
+    for (const p of plan.passes) if (runsIn(p, this.intoTexture)) needed.add(p.writesColor ? p.copySlot : p.slot);
+    this.slots = plan.slots.map((s, i) => {
+      if (!needed.has(i)) return null;
+      targetSize(s, s.display ? this.canvasWidth : targets.width, s.display ? this.canvasHeight : targets.height, size, 0);
+      return this.chain.target(this.mem, `screen chain ${i}`, s.format, s.display, size[0], size[1]);
+    });
+    this.histories = plan.passes.map((p) => {
+      if (!p.history || !runsIn(p, this.intoTexture)) return null;
+      const late = p.stage === 'after-output';
+      targetSize(p, late ? this.canvasWidth : targets.width, late ? this.canvasHeight : targets.height, size, 0);
+      const make = (): Target => this.chain.target(this.mem, `screen history ${p.name}`, p.format, late, size[0], size[1]);
+      return [make(), make()];
+    });
+    if (plan.afterOutput && !this.intoTexture) {
+      this.screen = this.chain.target(this.mem, 'screen chain display', 'color', true, this.canvasWidth, this.canvasHeight);
+      this.display = this.screen.fbo;
+    }
+  }
+
+  encode(after: boolean, scene: WebGLFramebuffer, depth: WebGLTexture | null): void {
+    const passes = this.chain.plan.passes, stage = after ? 'after-temporal' : 'before-temporal';
+    for (let i = 0; i < passes.length; i++) if (passes[i].stage === stage && runsIn(passes[i], this.intoTexture)) this.draw(i, scene, depth);
+  }
+
+  private draw(i: number, scene: WebGLFramebuffer | null, depth: WebGLTexture | null): void {
+    const chain = this.chain, gl = chain.owner.gl, plan = chain.plan, pass = plan.passes[i], late = pass.stage === 'after-output';
+    const rw = late ? this.canvasWidth : this.renderWidth, rh = late ? this.canvasHeight : this.renderHeight;
+    let w = rw, h = rh, into: WebGLFramebuffer, color: WebGLTexture;
+    if (pass.writesColor) {
+      const copy = this.slots[pass.copySlot]!.texture.handle;
+      into = late ? this.screen!.fbo : scene!;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, copy);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, into);
+      gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, rw, rh);
+      color = copy;
+    } else {
+      w = this.used[i * 2]; h = this.used[i * 2 + 1];
+      into = pass.history ? this.histories[i]![this.parity].fbo : this.slots[pass.slot]!.fbo;
+      color = late ? this.screen!.texture.handle : this.color!.handle;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, into);
+    gl.viewport(0, 0, w, h);
+    const made = chain.programs[i];
+    gl.useProgram(made.program);
+    gl.uniform4fv(made.rects, this.rects[i]);
+    const sources = pass.sources.length, units = 2 + sources;
+    for (let u = 0; u < units; u++) {
+      let texture: WebGLTexture | null = color;
+      if (u === 1) texture = pass.def.depth ? depth : null;
+      else if (u > 1) {
+        const s = pass.sources[u - 2], source = plan.passes[s.pass];
+        texture = (source.history ? this.histories[s.pass]![s.history ? this.parity ^ 1 : this.parity] : this.slots[source.slot]!).texture.handle;
+      }
+      gl.activeTexture(gl.TEXTURE0 + u);
+      gl.bindSampler(u, u === 1 ? null : chain.sampler);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+    }
+    const params = chain.params[i];
+    if (params !== null) gl.bindBufferBase(gl.UNIFORM_BUFFER, SCREEN_PARAMS_BINDING, params.handle);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // Nothing stays bound that a later draw could be drawing into.
+    for (let u = units - 1; u >= 0; u--) {
+      gl.activeTexture(gl.TEXTURE0 + u);
+      gl.bindSampler(u, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+  }
+
+  finish(depth: WebGLTexture | null, x: number, y: number, clear: boolean, alpha: number): void {
+    const gl = this.chain.owner.gl, passes = this.chain.plan.passes;
+    for (let i = 0; i < passes.length; i++) if (passes[i].stage === 'after-output') this.draw(i, null, depth);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.screen!.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    if (clear) {
+      gl.disable(gl.SCISSOR_TEST);
+      gl.clearColor(0, 0, 0, alpha);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    const w = this.canvasWidth, h = this.canvasHeight;
+    gl.blitFramebuffer(0, 0, w, h, x, y, x + w, y + h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+}
+
+class Chain implements GlScreenChain {
+  private readonly views = new WeakMap<Targets, ViewState>();
+  readonly size = new Int32Array(2);
+  readonly params: ({ readonly handle: WebGLBuffer } | null)[];
+  readonly sampler: WebGLSampler;
+
+  readonly owner: GlOwner;
+  readonly plan: ScreenChainPlan;
+  readonly programs: readonly PassProgram[];
+  private readonly context: GlChainContext;
+
+  constructor(owner: GlOwner, mem: GpuMemory, plan: ScreenChainPlan, programs: readonly PassProgram[], context: GlChainContext) {
+    this.owner = owner;
+    this.plan = plan;
+    this.programs = programs;
+    this.context = context;
+    const gl = owner.gl;
+    this.params = plan.passes.map((p) => {
+      p.values.dirty = false;
+      if (p.def.blocks === 0) return null;
+      const buffer = createGlBuffer(owner, mem, `screen.${p.name}.params`, p.values.data.byteLength, gl.UNIFORM_BUFFER);
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, p.values.data);
+      gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+      return buffer;
+    });
+    const sampler = gl.createSampler()!;
+    this.sampler = sampler;
+    record(mem, { label: 'screen chain sampler', gl, destroy: () => { if (!owner.lost) gl.deleteSampler(sampler); } }, COUNT_NONE, 0);
+    gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  values(name: string): ReturnType<SceneChain['values']> {
+    return chainValues(this.plan, name);
+  }
+
+  /** A texture of `format` and a framebuffer on it. `display`: after the output pass, whose 'color' is 8-bit. */
+  target(mem: GpuMemory, label: string, format: PlannedPass['format'], display: boolean, width: number, height: number): Target {
+    const owner = this.owner, gl = owner.gl;
+    const [internalFormat, bytesPerTexel] = format === 'r8unorm' ? [gl.R8, 1] : format === 'rgba8unorm' ? [gl.RGBA8, 4]
+      : format === 'rgba16float' ? [gl.RGBA16F, 8] : display ? [gl.RGBA8, 4] : this.context.rangeCompressed ? [gl.SRGB8_ALPHA8, 4] : [gl.RGBA16F, 8];
+    const texture = createGlTexture(owner, mem, { label, width, height, internalFormat, bytesPerTexel }, 'target');
+    const fbo = gl.createFramebuffer()!;
+    const object = record(mem, { label, gl, destroy: () => { if (!owner.lost) gl.deleteFramebuffer(fbo); } }, COUNT_NONE, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { texture, fbo, object };
+  }
+
+  upload(): number {
+    const gl = this.owner.gl;
+    let bytes = 0;
+    for (let i = 0; i < this.params.length; i++) {
+      const values = this.plan.passes[i].values, buffer = this.params[i];
+      if (!values.dirty) continue;
+      if (buffer !== null) {
+        gl.bindBuffer(gl.UNIFORM_BUFFER, buffer.handle);
+        gl.bufferSubData(gl.UNIFORM_BUFFER, 0, values.data);
+        bytes += values.data.byteLength;
+      }
+      values.dirty = false;
+    }
+    return bytes;
+  }
+
+  begin(targets: Targets, mem: GpuMemory, at: GlChainFrame): GlChainRun {
+    let v = this.views.get(targets);
+    if (v === undefined) { v = new ViewState(this, mem); this.views.set(targets, v); }
+    v.intoTexture = at.intoTexture;
+    let made = false;
+    if (v.width !== targets.width || v.height !== targets.height || v.canvasWidth !== at.width || v.canvasHeight !== at.height || v.color !== targets.color) {
+      v.width = targets.width; v.height = targets.height; v.canvasWidth = at.width; v.canvasHeight = at.height; v.color = targets.color;
+      v.allocate(targets);
+      made = true;
+    }
+    v.holds = historyHolds(v.key, at.frame, at.camera, at.cuts) && !made && !at.fresh;
+    v.parity ^= 1;
+    v.renderWidth = at.renderWidth; v.renderHeight = at.renderHeight;
+    this.rectangles(v, at);
+    return v;
+  }
+
+  private rectangles(v: ViewState, at: GlChainFrame): void {
+    const passes = this.plan.passes, used = v.used;
+    v.before.set(used);
+    for (let i = 0; i < passes.length; i++) {
+      const p = passes[i];
+      if (p.writesColor) continue;
+      const late = p.stage === 'after-output';
+      targetSize(p, late ? at.width : at.renderWidth, late ? at.height : at.renderHeight, used, i * 2);
+    }
+    for (let i = 0; i < passes.length; i++) {
+      const pass = passes[i], data = v.rects[i], late = pass.stage === 'after-output';
+      data[0] = at.x; data[1] = at.y;
+      data[4] = late ? at.width : at.renderWidth; data[5] = late ? at.height : at.renderHeight;
+      for (let k = 0; k < pass.sources.length; k++) {
+        const s = pass.sources[k], j = (HEAD + k) * 4, size = s.history ? v.before : used;
+        data[j] = size[s.pass * 2]; data[j + 1] = size[s.pass * 2 + 1];
+        data[j + 2] = s.history && v.holds ? 1 : 0;
+      }
+    }
+  }
+}
+
+/** Links a pass's program with its units and blocks. */
+function linkPass(gl: WebGL2RenderingContext, plan: ScreenChainPlan, pass: PlannedPass, context: GlChainContext): PassProgram {
+  const program = linkProgram(gl, `screen.pass.${pass.name}`, OUTPUT_VERTEX_GLSL, composeGlScreenPass(plan, pass, context));
+  gl.useProgram(program);
+  gl.uniform1i(gl.getUniformLocation(program, 'sceneColor'), 0);
+  gl.uniform1i(gl.getUniformLocation(program, 'screenDepth'), 1);
+  for (let k = 0; k < pass.sources.length; k++) gl.uniform1i(gl.getUniformLocation(program, `screenInput${k}`), 2 + k);
+  gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), DEPTH_PASS_FRAME_BINDING);
+  const params = gl.getUniformBlockIndex(program, SCREEN_PARAMS_BLOCK);
+  if (params !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, params, SCREEN_PARAMS_BINDING);
+  const rects = gl.getUniformLocation(program, 'screenRects');
+  gl.useProgram(null);
+  return { program, rects };
+}
+
+/**
+ * Links every pass's program (load time). The returned function makes a scene's chain, everything in `mem`, the
+ * programs included.
+ */
+export function prepareGlScreenChain(
+  owner: GlOwner, plan: ScreenChainPlan, context: GlChainContext, programs: { linked: number },
+): (mem: GpuMemory) => GlScreenChain {
+  const gl = owner.gl, made: PassProgram[] = [];
+  const drop = (): void => { if (!owner.lost) for (const p of made) gl.deleteProgram(p.program); };
+  try {
+    for (const pass of plan.passes) { made.push(linkPass(gl, plan, pass, context)); programs.linked++; }
+  } catch (error) {
+    drop();
+    throw error;
+  }
+  return (mem) => {
+    record(mem, { label: 'screen chain programs', gl, destroy: drop }, COUNT_NONE, 0);
+    return new Chain(owner, mem, plan, made, context);
+  };
+}

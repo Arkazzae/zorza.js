@@ -72,6 +72,8 @@ import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK } from '../hook-core.ts';
 import { usesGeometryHooks, usesScreenHook } from '../hook-tools.ts';
 import { loadGlHookTools } from './hook-tools-gl.ts';
 import type { GlScreen } from './screen-hooks.ts';
+import type { GlChainFrame, GlChainRun, GlScreenChain } from './screen-chain.ts';
+import type { ScreenPassDesc } from '../hook-core.ts';
 import { createStats, createStatsHistory, recordFrame } from '../stats.ts';
 import { createGlStudio, prepareGlAmbient, type GlStudio } from './environment.ts';
 import { createGlEnvironmentStore, type GlEnvironmentStore } from './environments.ts';
@@ -86,6 +88,9 @@ import { bindVao, pointVao } from './vertex.ts';
 import type { GlPreparedEdit } from './edit-gl.ts';
 import { createDepthArray, createShadowSampler } from './shadows.ts';
 import { growGlTable, writeGlTable } from './tables.ts';
+
+/** A WebGL 2 scene's screen pass chain, set once it is built. */
+type GlChained = { chain?: GlScreenChain | null };
 
 export interface GlBackend extends RenderBackend<GlRenderScene> {
   readonly backend: 'webgl2';
@@ -498,6 +503,34 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, mask, gl.NEAREST);
     }
 
+    // Screen pass chains: camera cuts so far, and what a chain's view is told each frame, reused.
+    let cuts = 0;
+    const chainFrame: GlChainFrame = {
+      x: 0, y: 0, frame: 0, camera: null as unknown as object, cuts: 0, fresh: false, intoTexture: false,
+      renderWidth: 0, renderHeight: 0, width: 0, height: 0,
+    };
+
+    /** Plans a list of screen passes and links their programs (load time); null when every pass is left out here. */
+    async function prepareChain(list: readonly ScreenPassDesc[], fogSpace: string | null): Promise<((mem: GpuMemory) => GlScreenChain) | null> {
+      const [{ planScreenChain }, { prepareGlScreenChain }, { GL_SCREEN_ENGINE_NAMES }] = await Promise.all([
+        import('../screen-chain-plan.ts'), import('./screen-chain.ts'), import('./screen-hooks.ts'),
+      ]);
+      checkOpen(mem, 'createScene');
+      const registered = new Set(screenHooks.keys());
+      try {
+        const plan = await planScreenChain(list, {
+          engineNames: GL_SCREEN_ENGINE_NAMES, fogSpace, maxTextures: gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number,
+          floatTargets: floatColor, maxSize: caps.maxTextureSize,
+        }, screenHooks, null);
+        if (plan.passes.length === 0) return null;
+        return prepareGlScreenChain(record, plan, { rangeCompressed: programs.rangeCompressed, transparent }, programs);
+      } catch (error) {
+        // A hook the compiler refuses keeps no name.
+        for (const name of [...screenHooks.keys()]) if (!registered.has(name)) screenHooks.delete(name);
+        throw error;
+      }
+    }
+
     function resolveOpaqueDepth(rw: number, rh: number): GlTexture {
       const depth = fitOpaqueDepth();
       blitScene(opaqueDepthFbo, gl.DEPTH_BUFFER_BIT, rw, rh);
@@ -819,6 +852,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         uploadBytes += bytes;
       }
       if (ms.shadowsStale) { scene.shadows.staticValid.fill(0); ms.shadowsStale = false; }
+      uploadBytes += (scene as GlChained).chain?.upload() ?? 0;
       // After prepareDynamic (it records which instances moved): the shadow views, their caster order and frame fields.
       const sh = scene.shadows;
       sh.frame?.prepareGlShadows(record, scene.mem, sh, sl, camera, scene.layers, jointsDirty, f, caps.maxTextureSize);
@@ -967,12 +1001,33 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // A screen hook that reads depth (gl/screen-depth-pass.ts) writes the scene colour the temporal resolve, depth of
       // field, bloom and the output pass read. Opaque glass in part B writes depth after the split's first resolve.
       const screen = (scene as { readonly screen?: GlScreen | null }).screen ?? null;
+      // The pass chain, in a view it has passes for, and the depth they read.
+      const chained = (scene as GlChained).chain ?? null;
+      const chain = chained !== null && (!intoTexture || chained.plan.textureViews) ? chained : null;
+      let chainRun: GlChainRun | null = null, chainDepth: WebGLTexture | null = null;
+      if (chain !== null) {
+        const at = chainFrame;
+        at.x = view?.x ?? 0; at.y = view?.y ?? 0; at.frame = t.frame; at.camera = camera; at.cuts = cuts;
+        at.fresh = view?.fresh === true; at.intoTexture = intoTexture;
+        at.renderWidth = rw; at.renderHeight = rh; at.width = w; at.height = h;
+        // The canvas's targets go with the scene, a view's with its list.
+        chainRun = chain.begin(targets, view === null ? scene.mem : frameMem, at);
+        if (intoTexture ? chain.plan.textureDepth : chain.plan.needsDepth) {
+          if (opaqueDepth === null || (!skip && dyn.glassStart < dyn.opaqueEnd)) opaqueDepth = resolveOpaqueDepth(rw, rh);
+          chainDepth = opaqueDepth.handle;
+        }
+        chainRun.encode(false, samples > 1 ? resolveFbo! : drawFbo!, chainDepth);
+      }
       if (!intoTexture && screen?.pass) {
         if (opaqueDepth === null || (!skip && dyn.glassStart < dyn.opaqueEnd)) opaqueDepth = resolveOpaqueDepth(rw, rh);
         uploadBytes += screen.pass.draw(frameMem, targets, samples > 1 ? resolveFbo! : drawFbo!, opaqueDepth.handle, sceneSampler!, rw, rh, view);
       }
       // The temporal resolve, into the scene colour that depth of field, bloom and the output pass read (gl/taa.ts).
       if (taaOn) resolve!.encode(drawFbo!, samples > 1 ? resolveFbo! : drawFbo!, targets, rw, rh);
+      if (chainRun !== null) {
+        gl.bindVertexArray(emptyVao);
+        chainRun.encode(true, samples > 1 ? resolveFbo! : drawFbo!, chainDepth);
+      }
       const reps = Math.max(1, Math.min(64, ps.passRepeat | 0));
       if (dofOn && !intoTexture) dofModule!.drawGlDof(dof!, drawFbo!, targets.color!.handle, sceneSampler!, rw, rh, reps);
       if ((bloomOn || exposureOn) && !intoTexture) {
@@ -986,8 +1041,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         // (the target's first row is its top, as a material samples it; the scene's first row is its bottom).
         copyViewColor(view!, w, h);
       } else {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        if (view === null) gl.viewport(0, 0, w, h);
+        // With passes after it, the output pass draws into the chain's target, and the chain puts the result on the canvas.
+        const display = chainRun?.display ?? null;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, display);
+        if (view === null || display !== null) gl.viewport(0, 0, w, h);
         // A scene's screen hook draws the pass with its own program (gl/screen-hooks.ts), its parameters bound.
         const outputProgram = screen?.program ?? output!;
         gl.useProgram(outputProgram);
@@ -1002,8 +1059,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (dof !== null && dof.textures.length > 0) {
           bindUnit(UNIT_DOF, dof.textures[2].handle, sceneSampler);
         }
-        if (view === null) gl.drawArrays(gl.TRIANGLES, 0, 3);
+        if (view === null || display !== null) gl.drawArrays(gl.TRIANGLES, 0, 3);
         else view.present(outputProgram, transparent);
+        if (display !== null) {
+          chainRun!.finish(chainDepth, view?.x ?? 0, view === null ? 0 : gl.drawingBufferHeight - view.y - h,
+            view?.clear === true, transparent ? 0 : 1);
+        }
       }
       gl.bindVertexArray(null);
       const c2 = performance.now();
@@ -1128,9 +1189,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           import('./screen-hooks.ts'), usesGeometryHooks(options, content.materials) ? loadGlHookTools() : null,
         ]) : [null];
         checkOpen(mem, 'createScene');
+        // A list of passes (screen-chain-plan.ts, gl/screen-chain.ts) in place of one hook; its code loads only for it.
+        const list = Array.isArray(options.screen) ? options.screen as readonly ScreenPassDesc[] : null;
         const makeScreen = tools === null ? null : await tools.prepareGlScreen(
           options, screenHooks, screenPrograms, linkOutput, outputFragment, programs,
         );
+        const makeChain = list === null ? null : await prepareChain(list, options.fog?.space ?? null);
         checkOpen(mem, 'createScene');
         const environment = environments!.acquire(options.environment);
         const sceneMem = createMemory(mem);
@@ -1152,6 +1216,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           if (options.editable === true) glEdits!.initGlEdits(scene, host, built.content, host.glassFallback());
           // SceneCore.screen, which scene.screen.params writes and the output pass reads (the scene's own fields are gl/scene.ts's).
           (scene as { screen?: GlScreen | null }).screen = makeScreen?.(record, sceneMem) ?? null;
+          (scene as GlChained).chain = makeChain?.(sceneMem) ?? null;
           return scene;
         } catch (error) {
           if (scene !== undefined) releaseScene(scene);
@@ -1167,7 +1232,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       },
       createLines: (scene, desc, options) => createGlLineSet(scene.lines!, desc, options),
       renderFrame,
-      cut: () => taa?.cut(),
+      cut: () => { cuts++; taa?.cut(); },
       views: lazyViews(() => import('./views-gl.ts'), (m) => m.createGlViews(viewHost)),
       finishFrameStats(clock) {
         stats.frame = clock.frame;

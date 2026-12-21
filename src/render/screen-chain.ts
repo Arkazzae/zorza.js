@@ -1,0 +1,473 @@
+// A screen pass chain on WebGPU (SceneOptions.screen given as a list; screen-chain-plan.ts plans it, gl/screen-chain.ts
+// is the WebGL 2 twin), loaded only for a scene that gives one. Passes before the temporal resolve run after the depth
+// resolve, passes after it right after the resolve, both before depth of field and bloom, at render size. Passes after
+// the output pass work on display colour at the view's output size: the output pass then draws into a target of the
+// chain's, and one more draw puts the result on the canvas.
+//
+// Each view keeps its own targets (the scratch slots of the plan, the history textures and the display target) in the
+// memory scope it is given: the scene's for the canvas, the view list's for a camera view. They are made the first
+// frame the view runs the chain and again when the targets' size changes. A frame allocates nothing otherwise.
+
+import fullscreen from '../../shaders/fullscreen.wgsl.ts';
+import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, createBufferWithData, createTexture } from '../gpu/resources-webgpu.ts';
+import { FRAME_WGSL } from './frame-uniforms.ts';
+import { type PlannedPass, type ScreenChainPlan } from './screen-chain-plan.ts';
+import { chainValues, historyHolds, runsIn, targetSize, type HistoryKey, type SceneChain } from './screen-chain-shared.ts';
+import { SCREEN_DEPTH_FUNCTIONS, screenStructs } from './screen-hooks.ts';
+import type { RenderTargets } from './targets.ts';
+
+const FRAGMENT = 2;
+/** vec4f of a pass's uniform before its sources': the view's origin, and the scene colour's rectangle. */
+const HEAD = 2;
+
+/** One pass's module. `transparent`: a transparent canvas's premultiplied scene colour. */
+export function composeScreenPass(pass: PlannedPass, transparent: boolean): string {
+  const def = pass.def, p = def.params.length > 0;
+  const straight = transparent ? 'select(vec3f(0.0), c.rgb / c.a, c.a > 0.0)' : 'c.rgb';
+  const fields = def.params.map((q) => `screenParams[${q.offset >> 2}].${'xyzw'.slice(q.offset & 3, (q.offset & 3) + q.width)}`);
+  const tap = (texture: string, rect: string): string => `{
+  let size = vec2f(textureDimensions(${texture}));
+  return textureSampleLevel(${texture}, linearSampler, min(uv * ${rect}, ${rect} - 0.5) / size, 0.0);
+}`;
+  const sources = pass.sources.map((s, k) => `@group(0) @binding(${6 + k}) var screenInput${k}: texture_2d<f32>;
+fn screenInputTap${k}(uv: vec2f) -> vec4f ${tap(`screenInput${k}`, `post[${HEAD + k}].xy`)}
+${s.history ? `fn screenInputRead${k}(uv: vec2f) -> vec4f {
+  if (post[${HEAD + k}].z == 0.0) { return vec4f(0.0); }
+  return vec4f(screenInputTap${k}(uv).rgb, 1.0);
+}` : `fn screenInputRead${k}(uv: vec2f) -> vec4f { return screenInputTap${k}(uv); }`}`).join('\n');
+  const aliases = pass.inputs.map((i) => `fn ${i.alias}At(uv: vec2f) -> vec4f { return ${
+    i.kind === 'color' ? 'vec4f(sceneColorAt(uv), 1.0)' : i.kind === 'depth' ? 'vec4f(sceneDepthAt(uv), 0.0, 0.0, 1.0)' : `screenInputRead${i.source}(uv)`
+  }; }`).join('\n');
+  // A pass with its own target takes the scene colour through a filtered tap (its target may be smaller) and writes
+  // straight colour; one that writes the scene keeps the texel and its coverage.
+  const body = pass.writesColor
+    ? `  var c = textureLoad(sceneColor, vec2i(v.position.xy), 0);
+${def.distort ? '  c = sceneTap(distort(hc));\n' : ''}`
+    : `  let c = sceneTap(${def.distort ? 'distort(hc)' : 'v.uv'});
+`;
+  return `// ---- screen pass ${pass.name}: hook ${def.name}
+${FRAME_WGSL}
+${fullscreen}
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(0) @binding(1) var sceneColor: texture_2d<f32>;
+@group(0) @binding(2) var linearSampler: sampler;
+${def.depth ? '@group(0) @binding(3) var screenDepth: texture_depth_2d;\n' : ''}// The view's origin in output pixels, then the rectangle in use of each texture read.
+@group(0) @binding(4) var<uniform> post: array<vec4f, ${HEAD + pass.sources.length}>;
+${p ? `@group(0) @binding(5) var<uniform> screenParams: array<vec4f, ${def.blocks}>;\n` : ''}${screenStructs(def.params)}
+fn sceneTap(uv: vec2f) -> vec4f ${tap('sceneColor', 'post[1].xy')}
+fn sceneColorAt(uv: vec2f) -> vec3f {
+  let c = sceneTap(uv);
+  return ${straight};
+}
+${def.depth ? SCREEN_DEPTH_FUNCTIONS : ''}
+${sources}
+${aliases}
+fn screenHookIn(v: FullscreenOut) -> ScreenHookIn {
+  return ScreenHookIn(v.uv, post[0].xy + v.uv * frame.output.xy, frame.output.xy, frame.time.x${p ? `, ScreenHookParams(${fields.join(', ')})` : ''});
+}
+
+${def.wgsl}
+
+@fragment
+fn fs_output(v: FullscreenOut) -> @location(0) vec4f {
+  let hc = screenHookIn(v);
+${body}  var hdr = ${straight};
+${def.grade ? '  hdr = grade(hc, hdr);\n' : ''}${def.display ? '  hdr = display(hc, hdr);\n' : ''}  return ${
+    pass.writesColor ? `vec4f(hdr${transparent ? ' * c.a' : ''}, c.a)` : 'vec4f(hdr, 1.0)'};
+}
+`;
+}
+
+/** The draw that puts the chain's display target on the canvas, texel for texel. */
+const BLIT = `${fullscreen}
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var nearest: sampler;
+@fragment
+fn fs_output(v: FullscreenOut) -> @location(0) vec4f {
+  return textureSampleLevel(source, nearest, v.uv, 0.0);
+}
+`;
+
+/** Where one view draws this frame: the arguments of ScreenChain.begin, written by the renderer and reused. */
+export interface ChainFrame {
+  /** The view's origin in output pixels. */
+  x: number;
+  y: number;
+  frame: number;
+  camera: object;
+  cuts: number;
+  /** The view was cut or made this frame. */
+  fresh: boolean;
+  intoTexture: boolean;
+}
+
+/** One view's chain for the frame (post-chain.ts executePost and renderer.ts call it). */
+export interface ChainRun {
+  /** The passes before (`after` false) or after the temporal resolve. */
+  encode(encoder: GPUCommandEncoder, t: RenderTargets, after: boolean): void;
+  /** What the output pass draws into when the view has passes after it, else null. */
+  display: GPUTextureView | null;
+  /**
+   * The passes after the output pass, then the result into `target`: the view's rectangle of it, cleared first or
+   * loaded, or the whole (`rect` undefined).
+   */
+  finish(encoder: GPUCommandEncoder, t: RenderTargets, target: GPUTextureView, rect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly clear: boolean }): void;
+}
+
+export interface ScreenChain extends SceneChain {
+  /** The chain for this frame of the view that draws with `t`, its targets made in `mem`. */
+  begin(t: RenderTargets, mem: GpuMemory, at: ChainFrame): ChainRun;
+  /** Writes the parameters changed since the last frame; returns the bytes. */
+  upload(): number;
+}
+
+interface Target {
+  texture: GPUTexture;
+  view: GPUTextureView;
+  width: number;
+  height: number;
+}
+
+interface PassState {
+  readonly uniform: GPUBuffer;
+  readonly data: Float32Array;
+  dirty: boolean;
+  /** One bind group for each history parity. */
+  readonly groups: GPUBindGroup[];
+  readonly color: GPURenderPassColorAttachment;
+  readonly desc: GPURenderPassDescriptor;
+}
+
+/** A view's targets and bindings. */
+class ViewState implements ChainRun {
+  width = 0; height = 0; canvasWidth = 0; canvasHeight = 0;
+  scene: GPUTextureView | null = null;
+  depth: GPUTextureView | null = null;
+  slots: (Target | null)[] = [];
+  histories: (Target[] | null)[] = [];
+  screen: Target | null = null;
+  display: GPUTextureView | null = null;
+  readonly passes: PassState[] = [];
+  blit: GPUBindGroup | null = null;
+  parity = 0;
+  holds = false;
+  intoTexture = false;
+  /** Used width and height of each pass's own target this frame, and the last frame's (history). */
+  readonly used: Int32Array;
+  readonly before: Int32Array;
+  readonly key: HistoryKey = { frame: -1, camera: null, cuts: 0 };
+  readonly copySource = { texture: undefined as unknown as GPUTexture };
+  readonly copyTarget = { texture: undefined as unknown as GPUTexture };
+  readonly copySize = { width: 1, height: 1, depthOrArrayLayers: 1 };
+
+  readonly chain: Chain;
+  readonly mem: GpuMemory;
+
+  constructor(chain: Chain, mem: GpuMemory) {
+    this.chain = chain;
+    this.mem = mem;
+    this.used = new Int32Array(chain.plan.passes.length * 2);
+    this.before = new Int32Array(chain.plan.passes.length * 2);
+  }
+
+  release(): void {
+    const mem = this.mem;
+    for (const s of this.slots) if (s !== null) releaseTexture(mem, s.texture);
+    for (const h of this.histories) if (h !== null) for (const x of h) releaseTexture(mem, x.texture);
+    if (this.screen !== null) releaseTexture(mem, this.screen.texture);
+    this.slots = []; this.histories = []; this.screen = null; this.display = null; this.blit = null;
+    for (const p of this.passes) p.groups.length = 0;
+  }
+
+  encode(encoder: GPUCommandEncoder, t: RenderTargets, after: boolean): void {
+    const passes = this.chain.plan.passes, stage = after ? 'after-temporal' : 'before-temporal';
+    for (let i = 0; i < passes.length; i++) if (passes[i].stage === stage && runsIn(passes[i], this.intoTexture)) this.draw(encoder, t, i);
+  }
+
+  draw(encoder: GPUCommandEncoder, t: RenderTargets, i: number): void {
+    const pass = this.chain.plan.passes[i], state = this.passes[i], late = pass.stage === 'after-output';
+    const rw = late ? t.canvasWidth : t.renderWidth, rh = late ? t.canvasHeight : t.renderHeight;
+    let w = rw, h = rh;
+    if (pass.writesColor) {
+      this.copySource.texture = late ? this.screen!.texture : t.scene!;
+      this.copyTarget.texture = this.slots[pass.copySlot]!.texture;
+      this.copySize.width = rw; this.copySize.height = rh;
+      encoder.copyTextureToTexture(this.copySource, this.copyTarget, this.copySize);
+      state.color.view = late ? this.screen!.view : t.sceneView!;
+    } else {
+      w = this.used[i * 2]; h = this.used[i * 2 + 1];
+      state.color.view = pass.history ? this.histories[i]![this.parity].view : this.slots[pass.slot]!.view;
+    }
+    const p = encoder.beginRenderPass(state.desc);
+    p.setViewport(0, 0, w, h, 0, 1);
+    p.setScissorRect(0, 0, w, h);
+    p.setPipeline(this.chain.pipelines[i]);
+    p.setBindGroup(0, state.groups[this.parity]);
+    p.draw(3);
+    p.end();
+  }
+
+  finish(encoder: GPUCommandEncoder, t: RenderTargets, target: GPUTextureView, rect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly clear: boolean }): void {
+    const passes = this.chain.plan.passes;
+    for (let i = 0; i < passes.length; i++) if (passes[i].stage === 'after-output') this.draw(encoder, t, i);
+    const color = this.chain.blitColor;
+    color.view = target;
+    color.loadOp = rect !== undefined && !rect.clear ? 'load' : 'clear';
+    const p = encoder.beginRenderPass(this.chain.blitDesc);
+    if (rect !== undefined) {
+      p.setViewport(rect.x, rect.y, rect.width, rect.height, 0, 1);
+      p.setScissorRect(rect.x, rect.y, rect.width, rect.height);
+    }
+    p.setPipeline(this.chain.blit!);
+    p.setBindGroup(0, this.blit!);
+    p.draw(3);
+    p.end();
+  }
+}
+
+/** What the chain is made of once its pipelines are compiled: shared by its views. */
+class Chain implements ScreenChain {
+  readonly views = new WeakMap<RenderTargets, ViewState>();
+  readonly blitColor: GPURenderPassColorAttachment = {
+    view: undefined as unknown as GPUTextureView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 },
+  };
+  readonly blitDesc: GPURenderPassDescriptor = { label: 'screen chain blit', colorAttachments: [this.blitColor] };
+  readonly params: (GPUBuffer | null)[];
+  readonly linear: GPUSampler;
+  readonly nearest: GPUSampler;
+  private readonly size = new Int32Array(2);
+
+  readonly device: GPUDevice;
+  readonly plan: ScreenChainPlan;
+  readonly frameBuffer: GPUBuffer;
+  readonly pipelines: readonly GPURenderPipeline[];
+  private readonly layouts: readonly GPUBindGroupLayout[];
+  private readonly formats: readonly GPUTextureFormat[];
+  readonly blit: GPURenderPipeline | null;
+  private readonly blitLayout: GPUBindGroupLayout | null;
+  private readonly colorFormat: GPUTextureFormat;
+  private readonly canvasFormat: GPUTextureFormat;
+
+  constructor(device: GPUDevice, mem: GpuMemory, plan: ScreenChainPlan, made: Compiled, frameBuffer: GPUBuffer) {
+    this.device = device;
+    this.plan = plan;
+    this.frameBuffer = frameBuffer;
+    this.pipelines = made.pipelines;
+    this.layouts = made.layouts;
+    this.formats = made.formats;
+    this.blit = made.blit;
+    this.blitLayout = made.blitLayout;
+    this.colorFormat = made.colorFormat;
+    this.canvasFormat = made.canvasFormat;
+    if (made.transparent) this.blitColor.clearValue = { r: 0, g: 0, b: 0, a: 0 };
+    this.params = plan.passes.map((p) => {
+      p.values.dirty = false;
+      return p.def.blocks === 0 ? null : createBufferWithData(device, mem, `screen.${p.name}.params`, p.values.data, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    });
+    this.linear = device.createSampler({ label: 'screen chain', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+    this.nearest = device.createSampler({ label: 'screen chain blit' });
+  }
+
+  values(name: string): ReturnType<SceneChain['values']> {
+    return chainValues(this.plan, name);
+  }
+
+  upload(): number {
+    let bytes = 0;
+    for (let i = 0; i < this.params.length; i++) {
+      const values = this.plan.passes[i].values, buffer = this.params[i];
+      if (!values.dirty) continue;
+      if (buffer !== null) { this.device.queue.writeBuffer(buffer, 0, values.data); bytes += values.data.byteLength; }
+      values.dirty = false;
+    }
+    return bytes;
+  }
+
+  begin(t: RenderTargets, mem: GpuMemory, at: ChainFrame): ChainRun {
+    let v = this.views.get(t);
+    if (v === undefined) { v = new ViewState(this, mem); this.views.set(t, v); }
+    const depth = this.plan.needsDepth ? t.sceneDepthView : null;
+    // A view's targets draw into a texture or into the canvas, for as long as they live.
+    v.intoTexture = at.intoTexture;
+    let made = false;
+    if (v.width !== t.width || v.height !== t.height || v.canvasWidth !== t.canvasWidth || v.canvasHeight !== t.canvasHeight) {
+      this.allocate(v, t);
+      made = true;
+    }
+    if (made || v.scene !== t.sceneView || v.depth !== depth) {
+      v.scene = t.sceneView; v.depth = depth;
+      this.bind(v, t);
+    }
+    v.holds = historyHolds(v.key, at.frame, at.camera, at.cuts) && !made && !at.fresh;
+    v.parity ^= 1;
+    this.uniforms(v, t, at);
+    return v;
+  }
+
+  /** Makes the view's targets for the sizes of `t`, releasing those it had. */
+  private allocate(v: ViewState, t: RenderTargets): void {
+    v.release();
+    v.width = t.width; v.height = t.height; v.canvasWidth = t.canvasWidth; v.canvasHeight = t.canvasHeight;
+    const { device } = this, mem = v.mem, plan = this.plan, size = this.size;
+    const make = (label: string, format: GPUTextureFormat, width: number, height: number, copy: number): Target => {
+      const texture = createTexture(device, mem, {
+        label, size: [width, height], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | copy,
+      }, true);
+      return { texture, view: texture.createView(), width, height };
+    };
+    // Only what the view runs: a view into a texture leaves out the passes that did not opt in.
+    const needed = new Set<number>();
+    for (const p of plan.passes) if (runsIn(p, v.intoTexture)) needed.add(p.writesColor ? p.copySlot : p.slot);
+    v.slots = plan.slots.map((s, i) => {
+      if (!needed.has(i)) return null;
+      targetSize(s, s.display ? t.canvasWidth : t.width, s.display ? t.canvasHeight : t.height, size, 0);
+      const format = s.format !== 'color' ? s.format : s.display ? this.canvasFormat : this.colorFormat;
+      return make(`screen chain ${i}`, format, size[0], size[1], GPUTextureUsage.COPY_DST);
+    });
+    v.histories = plan.passes.map((p, i) => {
+      if (!p.history || !runsIn(p, v.intoTexture)) return null;
+      const late = p.stage === 'after-output';
+      targetSize(p, late ? t.canvasWidth : t.width, late ? t.canvasHeight : t.height, size, 0);
+      return [make(`screen history ${p.name}`, this.formats[i], size[0], size[1], 0), make(`screen history ${p.name}`, this.formats[i], size[0], size[1], 0)];
+    });
+    if (plan.afterOutput && !v.intoTexture) {
+      v.screen = make('screen chain display', this.canvasFormat, t.canvasWidth, t.canvasHeight, GPUTextureUsage.COPY_SRC);
+      v.display = v.screen.view;
+    }
+  }
+
+  private bind(v: ViewState, t: RenderTargets): void {
+    const { device, plan } = this;
+    for (const [i, pass] of plan.passes.entries()) {
+      let state = v.passes[i];
+      if (state === undefined) {
+        const data = new Float32Array((HEAD + pass.sources.length) * 4);
+        const color: GPURenderPassColorAttachment = { view: undefined as unknown as GPUTextureView, loadOp: pass.writesColor ? 'load' : 'clear', storeOp: 'store' };
+        state = v.passes[i] = {
+          uniform: createBuffer(device, v.mem, `screen.${pass.name}.view`, data.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
+          data, dirty: true, groups: [], color, desc: { label: `screen pass ${pass.name}`, colorAttachments: [color] },
+        };
+      }
+      if (!runsIn(pass, v.intoTexture)) continue;
+      const colorView = pass.writesColor ? v.slots[pass.copySlot]!.view : pass.stage === 'after-output' ? v.screen!.view : t.sceneView!;
+      for (let parity = 0; parity < 2; parity++) {
+        const entries: GPUBindGroupEntry[] = [
+          { binding: 0, resource: { buffer: this.frameBuffer } }, { binding: 1, resource: colorView }, { binding: 2, resource: this.linear },
+          { binding: 4, resource: { buffer: state.uniform } },
+        ];
+        if (pass.def.depth) entries.push({ binding: 3, resource: v.depth! });
+        const params = this.params[i];
+        if (params !== null) entries.push({ binding: 5, resource: { buffer: params } });
+        for (const [k, s] of pass.sources.entries()) {
+          const source = plan.passes[s.pass];
+          // Its own history is the other texture of the pair; an earlier pass's output is the one just drawn.
+          const view = source.history ? v.histories[s.pass]![s.history ? parity ^ 1 : parity].view : v.slots[source.slot]!.view;
+          entries.push({ binding: 6 + k, resource: view });
+        }
+        state.groups[parity] = device.createBindGroup({ label: `screen pass ${pass.name}`, layout: this.layouts[i], entries });
+      }
+    }
+    if (v.screen !== null) {
+      v.blit = device.createBindGroup({
+        label: 'screen chain blit', layout: this.blitLayout!,
+        entries: [{ binding: 0, resource: v.screen!.view }, { binding: 1, resource: this.nearest }],
+      });
+    }
+  }
+
+  /** The sizes in use this frame, and each pass's uniform where they changed. */
+  private uniforms(v: ViewState, t: RenderTargets, at: ChainFrame): void {
+    const passes = this.plan.passes, used = v.used;
+    v.before.set(used);
+    for (let i = 0; i < passes.length; i++) {
+      const p = passes[i];
+      if (p.writesColor) continue;
+      const late = p.stage === 'after-output';
+      targetSize(p, late ? t.canvasWidth : t.renderWidth, late ? t.canvasHeight : t.renderHeight, used, i * 2);
+    }
+    for (let i = 0; i < passes.length; i++) {
+      if (!runsIn(passes[i], v.intoTexture)) continue;
+      const pass = passes[i], state = v.passes[i], late = pass.stage === 'after-output', data = state.data;
+      put(state, 0, at.x); put(state, 1, at.y);
+      put(state, 4, late ? t.canvasWidth : t.renderWidth); put(state, 5, late ? t.canvasHeight : t.renderHeight);
+      for (let k = 0; k < pass.sources.length; k++) {
+        const s = pass.sources[k], j = (HEAD + k) * 4, size = s.history ? v.before : used;
+        put(state, j, size[s.pass * 2]); put(state, j + 1, size[s.pass * 2 + 1]);
+        put(state, j + 2, s.history && v.holds ? 1 : 0);
+      }
+      if (!state.dirty) continue;
+      state.dirty = false;
+      this.device.queue.writeBuffer(state.uniform, 0, data.buffer, 0, data.byteLength);
+    }
+  }
+}
+
+function put(state: PassState, i: number, value: number): void {
+  if (state.data[i] !== value) { state.data[i] = value; state.dirty = true; }
+}
+
+interface Compiled {
+  readonly pipelines: readonly GPURenderPipeline[];
+  readonly layouts: readonly GPUBindGroupLayout[];
+  readonly formats: readonly GPUTextureFormat[];
+  readonly blit: GPURenderPipeline | null;
+  readonly blitLayout: GPUBindGroupLayout | null;
+  readonly colorFormat: GPUTextureFormat;
+  readonly canvasFormat: GPUTextureFormat;
+  readonly transparent: boolean;
+}
+
+/**
+ * Compiles every pass's pipeline (load time); the returned function makes a scene's chain over its parameter buffers
+ * and the engine's frame uniform, in `mem`.
+ */
+export async function screenChainPipelines(
+  cache: PipelineCache, plan: ScreenChainPlan, colorFormat: GPUTextureFormat, canvasFormat: GPUTextureFormat, transparent: boolean,
+): Promise<(mem: GpuMemory, frameBuffer: GPUBuffer) => ScreenChain> {
+  const layouts: GPUBindGroupLayout[] = [], formats: GPUTextureFormat[] = [];
+  const compiling = plan.passes.map((pass, i) => {
+    const late = pass.stage === 'after-output', def = pass.def;
+    const format = pass.format !== 'color' ? pass.format : late ? canvasFormat : colorFormat;
+    formats[i] = format;
+    const entries: GPUBindGroupLayoutEntry[] = [
+      { binding: 0, visibility: FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 2, visibility: FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 4, visibility: FRAGMENT, buffer: { type: 'uniform' } },
+    ];
+    if (def.depth) entries.push({ binding: 3, visibility: FRAGMENT, texture: { sampleType: 'depth' } });
+    if (def.blocks > 0) entries.push({ binding: 5, visibility: FRAGMENT, buffer: { type: 'uniform' } });
+    for (let k = 0; k < pass.sources.length; k++) entries.push({ binding: 6 + k, visibility: FRAGMENT, texture: { sampleType: 'float' } });
+    const key = `screen.chain.${def.depth ? 'd' : ''}${def.blocks > 0 ? 'p' : ''}${pass.sources.length}`;
+    layouts[i] = bindGroupLayout(cache, key, entries);
+    // Everything the module's text depends on besides the hook, which keeps its name's source for the engine's life.
+    const signature = `${def.name}.${def.depth}.${pass.writesColor}.${pass.sources.map((s) => Number(s.history)).join('')}.`
+      + `${pass.inputs.map((x) => `${x.alias}=${x.kind}${x.source}`).join(',')}.${transparent}`;
+    const module = shaderModule(cache, `screen.chain.${signature}`, composeScreenPass(pass, transparent));
+    return renderPipeline(cache, `screen.chain.${signature}.${format}`, {
+      layout: pipelineLayout(cache, key, [layouts[i]]),
+      vertex: { module, entryPoint: 'vs_fullscreen' },
+      fragment: { module, entryPoint: 'fs_output', targets: [{ format }] },
+      primitive: { topology: 'triangle-list' },
+    });
+  });
+  let blit: Promise<GPURenderPipeline> | null = null, blitLayout: GPUBindGroupLayout | null = null;
+  if (plan.afterOutput) {
+    const module = shaderModule(cache, 'screen.chain.blit', BLIT);
+    const layout = blitLayout = bindGroupLayout(cache, 'screen.chain.blit', [
+      { binding: 0, visibility: FRAGMENT, texture: { sampleType: 'float' } }, { binding: 1, visibility: FRAGMENT, sampler: { type: 'filtering' } },
+    ]);
+    blit = renderPipeline(cache, `screen.chain.blit.${canvasFormat}`, {
+      layout: pipelineLayout(cache, 'screen.chain.blit', [layout]),
+      vertex: { module, entryPoint: 'vs_fullscreen' },
+      fragment: { module, entryPoint: 'fs_output', targets: [{ format: canvasFormat }] },
+      primitive: { topology: 'triangle-list' },
+    });
+  }
+  const made: Compiled = {
+    pipelines: await Promise.all(compiling), blit: await blit, blitLayout, layouts, formats, colorFormat, canvasFormat, transparent,
+  };
+  return (mem, frameBuffer) => new Chain(cache.device, mem, plan, made, frameBuffer);
+}

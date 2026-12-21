@@ -1,0 +1,45 @@
+// What the two backends' screen pass chains share per frame (screen-chain.ts, gl/screen-chain.ts): the scene's
+// chain as Scene.screen and water reach it, the sizes of the targets of one view, and whether its history holds.
+
+import type { PlannedPass, ScreenChainPlan, ScreenSlot } from './screen-chain-plan.ts';
+import type { ScreenParamValues } from './screen-hooks.ts';
+
+/** A scene's pass chain as the engine's scene and water see it. */
+export interface SceneChain {
+  readonly plan: ScreenChainPlan;
+  /** The parameter values of the pass called `name`, or undefined. */
+  values(name: string): ScreenParamValues | undefined;
+}
+
+export function chainValues(plan: ScreenChainPlan, name: string): ScreenParamValues | undefined {
+  return plan.passes.find((p) => p.name === name)?.values;
+}
+
+/** Whether `pass` runs in a view: one into a texture runs only those that opted in. */
+export function runsIn(pass: PlannedPass, intoTexture: boolean): boolean {
+  return !intoTexture || pass.textureViews;
+}
+
+/** The texels a relative or fixed target takes of a base of `width` × `height`. */
+export function targetSize(slot: { readonly scale: number; readonly size: ScreenSlot['size'] }, width: number, height: number, out: Int32Array, at: number): void {
+  if (slot.size !== null) { out[at] = slot.size[0]; out[at + 1] = slot.size[1]; return; }
+  out[at] = Math.max(1, Math.ceil(width * slot.scale));
+  out[at + 1] = Math.max(1, Math.ceil(height * slot.scale));
+}
+
+/** What a view's history depends on besides its size: the frame before, the camera and the cuts. */
+export interface HistoryKey {
+  frame: number;
+  camera: object | null;
+  cuts: number;
+}
+
+/**
+ * Whether the history a view kept holds for this frame: it drew the frame before with the same camera and no cut since.
+ * Records this frame in `key`.
+ */
+export function historyHolds(key: HistoryKey, frame: number, camera: object, cuts: number): boolean {
+  const holds = key.camera === camera && key.cuts === cuts && key.frame === frame - 1;
+  key.frame = frame; key.camera = camera; key.cuts = cuts;
+  return holds;
+}

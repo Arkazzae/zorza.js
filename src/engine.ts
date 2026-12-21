@@ -317,10 +317,14 @@ export interface Scene {
   /** Shared materials by name or content index. */
   readonly materials: import('./scene/named.ts').NamedObjects<import('./scene/material-object.ts').Material>;
   /**
-   * The custom screen hook, or null without one, with water or after destruction. Assign a number or an array
+   * The custom screen hook, or the passes of a list, or null without one, with water alone or after destruction.
+   * `params` is the one pass's with parameters; with several, `pass(name)` gives each its own. Assign a number or an array
    * of the declared width. Vector reads return copies. Only changed float32 values trigger a block upload.
    */
-  readonly screen: { readonly params: import('./scene/params-object.ts').Params } | null;
+  readonly screen: {
+    readonly params: import('./scene/params-object.ts').Params;
+    pass(name: string): { readonly params: import('./scene/params-object.ts').Params };
+  } | null;
   /** Intensity multiplier of light layer 0–7 (direct and baked light). */
   setLayerIntensity(layer: number, value: number): void;
   /**
@@ -494,9 +498,9 @@ export interface Engine {
    * `hero/` and selects texture formats the device supports. A static `{ model: 'room', position }` places every
    * mesh of a model that is neither skinned nor animated.
    *
-   * Pass `water` from `createWater` alongside the meshes. It uses the scene's screen hook.
+   * Pass `water` from `createWater` alongside the meshes. It runs as the last screen pass before the temporal resolve.
    * @throws {EngineError} If a light name is empty, numeric or reserved, or if water conflicts with another live
-   * scene, `SceneOptions.screen` or `SceneOptions.screenParams`.
+   * scene, a single `SceneOptions.screen` hook that reads no depth, or `screenParams` beside a list of passes.
    */
   createScene<K extends string = never>(content: SceneInput & { models?: Readonly<Record<K, import('./asset/loaded-model.ts').LoadedModel>> }, options?: SceneOptions): Promise<ModelScene<K>>;
   createCamera(options?: CameraOptions): Camera;
