@@ -396,7 +396,7 @@ export interface GuideHost {
 }
 
 /** A model instance's parts and animated instance (src/engine-models.ts); plain objects have neither. */
-type ModelObject = Instance & { readonly _parts?: readonly Instance[]; readonly _anim?: AnimInstance | null };
+type ModelObject = Instance & { readonly _modelParts?: readonly Instance[]; readonly _anim?: AnimInstance | null };
 
 /** A description the guide rewrites and hands to update() again. */
 interface Desc {
@@ -520,7 +520,7 @@ export function createGuides(host: GuideHost, options: GuidesOptions = {}): Guid
       const min = new Float64Array(3), max = new Float64Array(3), corners = new Float64Array(24), local = new Float64Array(3);
       const lo = new Float64Array(3), hi = new Float64Array(3);
       return guide('bounds', [d], () => {
-        const parts = (object as ModelObject)._parts;
+        const parts = (object as ModelObject)._modelParts;
         const count = parts === undefined ? 1 : parts.length;
         const internal = scene.internal;
         readWorldPose(object, first);

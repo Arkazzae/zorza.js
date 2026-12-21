@@ -397,13 +397,19 @@ test('a loaded model of several meshes is hidden and shown as one by its group',
       ...(morph ? { targets: [{ POSITION: g.accessor(t.positions, 'VEC3', { minMax: true }) }] } : {}),
     }],
   });
-  g.scene([g.node({ name: 'walls', mesh: part('walls', false) }), g.node({ name: 'roof', mesh: part('roof', true) })]);
+  g.scene([g.node({ name: 'walls', mesh: part('walls', false) }), g.node({ name: 'roof', mesh: part('roof', true), translation: [5, 0, 0] })]);
   const pack = await openPack(buildPack([{ file: 'house.glb', bytes: g.glb() }], { codecs: nodeCodecs }).bytes);
   const fake = installFakeWebGpu();
   const engine = await createEngine(fake.canvas, { tier: 'high' });
   try {
-    const scene = await engine.createScene({ models: { house: { name: 'house', pack, warnings: [], events: [] } } }, { groups: true });
+    const scene = await engine.createScene({ models: { house: { name: 'house', pack, warnings: [], events: [] } } }, { groups: true, lines: true });
     const house = scene.add('house');
+    // The guides read the model's parts under a name of their own: the group must take the model for an instance.
+    const guides = await scene.createGuides();
+    const box = guides.bounds(house);
+    const corners = scene.internal.lines!.sets.at(-1)!.desc.positions as ArrayLike<number>;
+    assert.ok(Array.from(corners).filter((_, i) => i % 3 === 0).some(x => x >= 5), 'the bounds take both parts');
+    box.remove();
     const slots = [house.slot, house.slot + 1];
     const drawn = (): number[] => slots.map(s => scene.internal.dynamic.visible[s]);
     assert.equal(scene.internal.dynamic.alive - scene.internal.dynamic.reserved, 2, 'two parts');
