@@ -9,13 +9,16 @@
 // frame the view runs the chain and again when the targets' size changes. A frame allocates nothing otherwise.
 
 import fullscreen from '../../shaders/fullscreen.wgsl.ts';
-import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { bindGroupLayout, issueChecked, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createBufferWithData, createTexture } from '../gpu/resources-webgpu.ts';
 import { FRAME_WGSL } from './frame-uniforms.ts';
-import { type PlannedPass, type ScreenChainPlan } from './screen-chain-plan.ts';
+import type { ScreenPassDesc } from './hook-core.ts';
+import type { PostChain } from './post-chain.ts';
+import { initDepthResolve } from './post-depth-pass.ts';
+import { planScreenChain, type PlannedPass, type ScreenChainPlan } from './screen-chain-plan.ts';
 import { atOutputSize, chainValues, historyHolds, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type SceneChain } from './screen-chain-shared.ts';
-import { SCREEN_DEPTH_FUNCTIONS, screenStructs } from './screen-hooks.ts';
+import { SCREEN_DEPTH_FUNCTIONS, screenStructs, type ScreenHookDef } from './screen-hooks.ts';
 import type { RenderTargets } from './targets.ts';
 
 const FRAGMENT = 2;
@@ -116,8 +119,16 @@ fn fs_output(v: FullscreenOut) -> @location(0) vec4f {
 }
 `;
 
-/** Where one view draws this frame: the arguments of ScreenChain.begin, written by the renderer and reused. */
-export interface ChainFrame {
+/** What a chain reads of a camera view's destination (renderer.ts ViewDestination). */
+interface ChainDestination {
+  readonly x: number;
+  readonly y: number;
+  readonly texture: GPUTexture | null;
+  readonly fresh?: boolean;
+}
+
+/** Where one view draws this frame, reused. */
+interface ChainFrame {
   /** The view's origin in output pixels. */
   x: number;
   y: number;
@@ -147,8 +158,19 @@ export interface ChainRun {
 }
 
 export interface ScreenChain extends SceneChain {
-  /** The chain for this frame of the view that draws with `t`, its targets made in `mem`. */
-  begin(t: RenderTargets, mem: GpuMemory, at: ChainFrame): ChainRun;
+  /**
+   * Asks the view's targets for what its passes copy, before they are sized; returns whether the passes read depth.
+   * `intoTexture`: the view draws into a texture.
+   */
+  claim(t: RenderTargets, intoTexture: boolean): boolean;
+  /**
+   * The chain for this frame of the view that draws with `t`, its own made in `mem`. `dest` is where a camera view
+   * draws, `continuous` whether its record finds this frame continuous with its last (historyHolds).
+   */
+  begin(
+    t: RenderTargets, mem: GpuMemory, dest: ChainDestination | undefined, frame: number, camera: object, cuts: number,
+    continuous: boolean, temporal: ChainFrame['temporal'],
+  ): ChainRun;
   /** Writes the parameters changed since the last frame; returns the bytes. */
   upload(): number;
 }
@@ -267,6 +289,9 @@ class ViewState implements ChainRun {
 
 /** What the chain is made of once its pipelines are compiled: shared by its views. */
 class Chain implements ScreenChain {
+  private readonly at: ChainFrame = {
+    x: 0, y: 0, frame: 0, camera: null as unknown as object, cuts: 0, continuous: false, fresh: false, intoTexture: false,
+  };
   readonly views = new WeakMap<RenderTargets, ViewState>();
   readonly blitColor: GPURenderPassColorAttachment = {
     view: undefined as unknown as GPUTextureView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 },
@@ -323,7 +348,21 @@ class Chain implements ScreenChain {
     return bytes;
   }
 
-  begin(t: RenderTargets, mem: GpuMemory, at: ChainFrame): ChainRun {
+  claim(t: RenderTargets, intoTexture: boolean): boolean {
+    if (this.plan.copiesColor && !t.sceneCopy) {
+      t.sceneCopy = true;
+      t.canvasWidth = 0;
+    }
+    return intoTexture ? this.plan.textureDepth : this.plan.needsDepth;
+  }
+
+  begin(
+    t: RenderTargets, mem: GpuMemory, dest: ChainDestination | undefined, frame: number, camera: object, cuts: number,
+    continuous: boolean, temporal: ChainFrame['temporal'],
+  ): ChainRun {
+    const at = this.at;
+    at.x = dest?.x ?? 0; at.y = dest?.y ?? 0; at.frame = frame; at.camera = camera; at.cuts = cuts;
+    at.continuous = continuous; at.fresh = dest?.fresh === true; at.intoTexture = dest !== undefined && dest.texture !== null; at.temporal = temporal;
     let v = this.views.get(t);
     if (v === undefined) { v = new ViewState(this, mem); this.views.set(t, v); }
     const depth = this.plan.needsDepth ? t.sceneDepthView : null;
@@ -466,6 +505,33 @@ interface Compiled {
   readonly colorFormat: GPUTextureFormat;
   readonly canvasFormat: GPUTextureFormat;
   readonly transparent: boolean;
+}
+
+/**
+ * Plans a scene's list of passes (load time; screen-chain-plan.ts) on `device`'s limits, its hooks registered in
+ * `hooks`. Null when every pass is left out here.
+ */
+export async function planSceneChain(
+  device: GPUDevice, passes: readonly ScreenPassDesc[], fogSpace: string | null, engineNames: ReadonlySet<string>,
+  hooks: Map<string, ScreenHookDef>, check: Parameters<typeof planScreenChain>[3], velocity: boolean,
+): Promise<ScreenChainPlan | null> {
+  const plan = await planScreenChain(passes, {
+    engineNames, fogSpace, maxTextures: device.limits.maxSampledTexturesPerShaderStage ?? 16,
+    floatTargets: true, maxSize: device.limits.maxTextureDimension2D ?? 8192, velocity,
+  }, hooks, check);
+  return plan.passes.length > 0 ? plan : null;
+}
+
+/**
+ * Compiles every pass's pipeline (load time), and the depth resolve a multisampled frame's passes need; the returned
+ * function makes a scene's chain over its parameter buffers and the engine's frame uniform, in `mem`.
+ */
+export async function compileSceneChain(
+  cache: PipelineCache, plan: ScreenChainPlan, colorFormat: GPUTextureFormat, canvasFormat: GPUTextureFormat, transparent: boolean,
+  post: PostChain, samples: number,
+): Promise<(mem: GpuMemory, frameBuffer: GPUBuffer) => ScreenChain> {
+  if (plan.needsDepth && samples > 1 && post.depth === null) post.depth = await initDepthResolve(cache);
+  return issueChecked(cache, () => screenChainPipelines(cache, plan, colorFormat, canvasFormat, transparent));
 }
 
 /**
