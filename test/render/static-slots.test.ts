@@ -1,6 +1,6 @@
 // Statics a renderer spawns into the dynamic set (every static on WebGL 2, glass statics on WebGPU) take slots of
 // their own, not the game's: SceneOptions.maxInstances, Scene.maxInstances, instancesAlive and the handle split are
-// the same on both backends whatever the statics are.
+// the same on both backends, unless so many statics would take over half the game's maximum that the handle widens.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -92,5 +92,5 @@ for (const backend of ['webgl2', 'webgpu'] as const) test(`${backend}: statics t
 
 test('statics beyond what a handle can name are refused by name', () => {
   assert.throws(() => createDynamicSetOn(() => assert.fail('no storage is made'), 1, 1, 65535, null, null, MAX_HANDLE_SLOTS),
-    /createScene: 16777215 statics drawn as instances exceed the 16777214 a scene can hold/);
+    /createScene: 16777215 static instances; a scene holds 16777214/);
 });

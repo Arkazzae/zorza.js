@@ -578,7 +578,7 @@ export function createDynamicSetOn<S extends DynamicStores>(
   // would leave the game less than half of that maximum: then the handle holds both.
   let split = handleSplit(most);
   if (2 ** split.slotBits - 1 - reserved < most / 2) {
-    if (reserved >= MAX_HANDLE_SLOTS) fail(`createScene: ${reserved} statics drawn as instances exceed the ${MAX_HANDLE_SLOTS - 1} a scene can hold`);
+    if (reserved >= MAX_HANDLE_SLOTS) fail(`createScene: ${reserved} static instances; a scene holds ${MAX_HANDLE_SLOTS - 1}`);
     split = handleSplit(Math.min(most + reserved, MAX_HANDLE_SLOTS));
   }
   const maxSlots = Math.min(2 ** split.slotBits, most + 1 + reserved);

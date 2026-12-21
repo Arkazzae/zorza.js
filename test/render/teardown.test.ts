@@ -605,11 +605,14 @@ test('a destroyed scene that picked and could be edited is held by nothing: not 
 test('a destroyed scene is held by nothing, whatever it was created with', async () => {
   const same = { name: 'same', wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr; }' };
   const depth = { name: 'seen', depth: true, wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr * sceneDepthAt(c.uv); }' };
+  let camera: Camera | null = null;
   const variants: [string, SceneOptions, (scene: Scene) => Promise<void> | void][] = [
     ['groups', { groups: true }, (scene) => {
       const group = scene.createGroup();
       group.add(scene.add('crate'));
       group.add(scene.lights[0]);
+      // The test's camera outlives the scene, as a game's does.
+      group.add(camera!);
       group.visible = false;
     }],
     ['guides', { lines: true }, async (scene) => {
@@ -622,6 +625,7 @@ test('a destroyed scene is held by nothing, whatever it was created with', async
   ];
   for (const [name, options, use] of variants) {
     const r = await rig();
+    camera = r.camera;
     try {
       const refs: WeakRef<object>[] = [];
       const kept: Scene[] = [];

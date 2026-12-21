@@ -309,10 +309,8 @@ export function wrapScene(
       if (picker === null) fail('pick: no mesh of the scene says pick: true');
       const dyn = st.dyn;
       // Through a camera view's mask (CameraView.mask), the placements whose visibility bits it admits.
-      const v = pickView ??= {
-        count: 0, handles: dyn.handles, mesh: dyn.mesh, visible: dyn.visible, transforms: dyn.transforms, stretch: NO_FLOATS,
-        recordWords: INSTANCE_FLOATS, jointWord: I_JOINT_OFFSET, blocks,
-      };
+      // Every field of the view that changes is written below; these do not.
+      const v = pickView ??= { recordWords: INSTANCE_FLOATS, jointWord: I_JOINT_OFFSET, blocks } as unknown as { -readonly [K in keyof PickInstances]: PickInstances[K] };
       v.count = dyn.count; v.handles = dyn.handles; v.mesh = dyn.mesh; v.visible = viewVisibleOf(dyn, mask);
       v.staticSlot = dyn.staticSlot;
       v.transforms = dyn.transforms; v.stretch = dyn.st !== null ? dyn.st.ratios : NO_FLOATS;

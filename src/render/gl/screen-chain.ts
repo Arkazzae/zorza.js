@@ -130,7 +130,7 @@ export interface GlChainFrame {
   frame: number;
   camera: object;
   cuts: number;
-  /** The view's record finds this frame continuous with its last (historyHolds). */
+  /** With a temporal resolve running, the view's record finds this frame continuous with its last (historyHolds). */
   continuous: boolean;
   fresh: boolean;
   intoTexture: boolean;

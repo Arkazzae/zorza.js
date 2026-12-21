@@ -998,7 +998,8 @@ async function buildRenderScene(
   }
 
   // The statics spawned into the dynamic set come on top of the initial capacity and of the game's maximum, in slots
-  // the handle split already has (DynamicSet.reserved): the split stays the game's, so no handle loses a generation bit.
+  // the handle split already has (DynamicSet.reserved): the split stays the game's, unless there are very many
+  // (createDynamicSetOn).
   const spawned = plan.spawned.length;
   let spawnedItems = 0;
   for (const si of plan.spawned) spawnedItems += content.meshes[content.statics[si].mesh].submeshes.length;
@@ -1324,7 +1325,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   if (chain !== null) {
     const at = r.chainFrame;
     at.x = view?.x ?? 0; at.y = view?.y ?? 0; at.frame = t.frame; at.camera = camera; at.cuts = r.post.cuts;
-    at.continuous = record?.visibilityValid === true;
+    at.continuous = resolve && !!record?.visibilityValid;
     at.fresh = view?.fresh === true; at.intoTexture = view !== undefined && view.texture !== null;
     // The canvas's targets go with the scene, a view's with its list.
     chainRun = chain.begin(targets, view === undefined ? scene.mem : r.mem, at);

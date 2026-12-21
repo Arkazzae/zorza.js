@@ -324,7 +324,7 @@ const TRAILING: ScreenPassDesc[] = [{ name: 'trail', hook: TRAIL, output: {}, hi
 const HOLDS = 2 * 4 + 2;
 
 for (const taa of [true, false]) {
-  test(`WebGPU: a single camera's trail ${taa ? 'keeps with TAA' : 'starts afresh without TAA, which keeps no record,'} across the frames of a view list`, async () => {
+  test(`WebGPU: a single camera's trail ${taa ? 'keeps with TAA' : 'starts afresh without TAA'} across the frames of a view list`, async () => {
     const fake = installFakeWebGpu();
     try {
       const engine = await createEngine(fake.canvas, { tier: 'high' });

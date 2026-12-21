@@ -29,6 +29,7 @@ Opt meshes into triangle picking with `pick: true` on each mesh, then reuse a si
 import { createMeshHit } from 'zorzajs';
 import { rayFromCss } from 'zorzajs/input';
 
+// content is SceneContent. Of pack.content(), pass { meshes, textures, materials }.
 for (const mesh of content.meshes) {
   if (mesh.name === 'tile' || mesh.name === 'piece') mesh.pick = true;
 }

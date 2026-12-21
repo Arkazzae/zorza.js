@@ -98,7 +98,7 @@ export interface ChainFrame {
   frame: number;
   camera: object;
   cuts: number;
-  /** The view's record finds this frame continuous with its last (historyHolds). */
+  /** With a temporal resolve running, the view's record finds this frame continuous with its last (historyHolds). */
   continuous: boolean;
   /** The view was cut or made this frame. */
   fresh: boolean;

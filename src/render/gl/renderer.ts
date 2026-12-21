@@ -1044,7 +1044,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         at.x = view?.x ?? 0; at.y = view?.y ?? 0; at.frame = t.frame; at.camera = camera;
         // Engine.cut ends the single camera's shot only: a view is cut by its list (ViewList.cut).
         at.cuts = view === null ? cuts : 0;
-        at.continuous = viewRecord?.visibilityValid === true;
+        at.continuous = taaOn && !!viewRecord?.visibilityValid;
         at.fresh = view?.fresh === true; at.intoTexture = intoTexture;
         at.renderWidth = rw; at.renderHeight = rh; at.width = w; at.height = h;
         // The canvas's targets go with the scene, a view's with its list.
