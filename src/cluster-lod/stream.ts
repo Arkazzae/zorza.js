@@ -35,7 +35,7 @@ export interface ClusterManifest {
 export type ClusterPageReader = (page: number, signal: AbortSignal) => Promise<Uint8Array>;
 
 // Detect accidental page substitution or corruption. The manifest must come from the trusted asset catalogue.
-function checksum(bytes: Uint8Array): number {
+export function checksum(bytes: Uint8Array): number {
   let hash = 2166136261;
   for (let i = 0; i < bytes.length; i++) hash = Math.imul(hash ^ bytes[i], 16777619);
   return hash >>> 0;

@@ -18,7 +18,8 @@ export function createMeshArena(
   editable = false,
 ): MeshArena<GPUBuffer> {
   const data = buildMeshArena(meshes, materialCount, skip, twins);
-  const copy = editable ? GPUBufferUsage.COPY_DST : 0;
+  // A group-paged mesh writes its pool slots in place (cluster-draws.ts).
+  const copy = editable || meshes.some(m => m.clusterStream) ? GPUBufferUsage.COPY_DST : 0;
   const vertexBuffers = data.vertices.map((d, k) => d.byteLength ? createBufferWithData(device, mem, k ? 'vertices.skinned' : 'vertices.static', d, GPUBufferUsage.VERTEX | copy) : null);
   if (data.secondary !== null) {
     for (const [layout, bytes] of data.secondary.entries()) {

@@ -122,6 +122,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('gi-worker-check', 'both', { mode: 'origin' }),
   example('authored-scene-check', 'both', { mode: 'origin' }),
   example('cluster-gi-check', 'both'),
+  example('cluster-stream-check', 'both'),
   example('stretch-glass-check', 'both'),
   { id: 'gi-room', page: 'bench/gi/index.html', backend: 'both', params: 'mode=gi', gi: true },
   { id: 'gi-receiver', page: 'bench/gi/receiver/index.html', backend: 'both', gi: true, smoke: true },

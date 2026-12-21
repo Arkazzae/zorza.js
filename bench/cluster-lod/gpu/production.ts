@@ -1,5 +1,5 @@
 // Exercise the packaged mesh path, PBR shaders and actual backend command encoders. Use one fresh page per mode.
-import { ClusterStream, type ClusterManifest } from '../../../src/cluster-lod/index.ts';
+import { ClusterGroupStream, ClusterStream, type ClusterGroupManifest, type ClusterManifest } from '../../../src/cluster-lod/index.ts';
 import { createEngine, type MeshDesc } from '../../../src/engine.ts';
 import { fieldInstances, pathCamera, projectsWithin } from './scene.ts';
 import { FrameWindow } from './frame-window.ts';
@@ -34,7 +34,15 @@ async function run(): Promise<void> {
   }
   if (!await stream.request(0)) throw new Error('incomplete hierarchy');
   const full = stream.mesh;
-  meshes.push(mode === 'cluster' ? full : { ...full, clusterLod: undefined });
+  // mode=paged draws the same mesh through group pages, within budgetMiB, updating once a frame.
+  let paged: ClusterGroupStream | undefined;
+  if (mode === 'paged') {
+    const groups = await (await fetch(base + '.groups.json')).json() as { manifest: ClusterGroupManifest; offsets: number[] };
+    const data = new Uint8Array(await (await fetch(base + '.groups.bin')).arrayBuffer());
+    paged = await ClusterGroupStream.open(groups.manifest, async i => data.subarray(groups.offsets[i], groups.offsets[i + 1]),
+      { budgetBytes: Number(flags.get('budgetMiB') ?? 96) * 1048576, maxInFlight: 16 });
+    meshes.push(paged.mesh);
+  } else meshes.push(mode === 'cluster' ? full : { ...full, clusterLod: undefined });
   const canvas = document.createElement('canvas'), width = canvas.width = innerWidth, height = canvas.height = innerHeight;
   document.body.append(canvas);
   const engine = await createEngine(canvas, { tier: 'medium', backend, timestamps: true });
@@ -57,7 +65,7 @@ async function run(): Promise<void> {
   const pending: WebGLQuery[] = [];
   const cpu: number[] = [], gpu: number[] = [], tris: number[] = [], draws: number[] = [], wall: number[] = [];
   const next = () => new Promise<number>(resolve => requestAnimationFrame(resolve));
-  let last = 0;
+  let last = 0, arriving = false, peakArrivalCpu = 0, peakArrivalMs = 0, midFallback = 0;
   let window: FrameWindow | undefined;
   function collectWebGpu(): void {
     const s = engine.stats;
@@ -92,6 +100,13 @@ async function run(): Promise<void> {
     if (query) gl!.beginQuery(ext.TIME_ELAPSED_EXT, query);
     engine.frame(scene, camera, now);
     if (query) { gl!.endQuery(ext.TIME_ELAPSED_EXT); pending.push(query); }
+    // What an update made resident is written inside the next engine.frame: time the frames that carry it.
+    if (paged && f >= -23) {
+      if (arriving) { peakArrivalCpu = Math.max(peakArrivalCpu, engine.stats.cpuMs.total); peakArrivalMs = Math.max(peakArrivalMs, now - last); }
+    }
+    paged?.update();
+    arriving = (paged?.uploadBytes ?? 0) > 0;
+    if (paged && f === frames >> 1) midFallback = paged.fallbackFrames;
     collect();
     const s = engine.stats;
     if (s.gpuErrors) throw new Error('GPU error');
@@ -115,6 +130,11 @@ async function run(): Promise<void> {
   const total = window?.total ?? gpu;
   if ((window || ext) && total.length !== frames) throw new Error('Incomplete GPU sample window: ' + total.length + ' of ' + frames);
   const s = engine.stats;
+  if (paged) {
+    stats.paged = { poolBytes: paged.poolBytes, residentBytes: paged.residentBytes, residentPages: paged.residentPages,
+      pages: paged.pageCount, slots: paged.slotCount, peakUploadBytes: paged.peakUploadBytes, peakUpdateMs: paged.peakUpdateMs,
+      fallbackFrames: paged.fallbackFrames, fallbackAtHalf: midFallback, failedReads: paged.failedReads, evictedPages: paged.evictedPages, peakArrivalCpu, peakArrivalMs };
+  }
   Object.assign(stats, { firstGpuFrame: window?.first, width, height, renderWidth: s.renderWidth, renderHeight: s.renderHeight,
     cpu: quantiles(cpu), frameMs: quantiles(wall), gpu: quantiles(total), main: quantiles(window?.main ?? []), triangles: quantiles(tris),
     draws: quantiles(draws), bufferBytes: s.bufferBytes, targetBytes: s.targetBytes, textureBytes: s.textureBytes });

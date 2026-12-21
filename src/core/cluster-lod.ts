@@ -8,6 +8,33 @@ export interface ClusterLodData {
   readonly groups: Float64Array;
   /** Four integers per cluster: producing group, consuming group, first index, index count. −1 marks a missing group. */
   readonly clusters: Int32Array;
+  /** Set for a mesh whose clusters page in by group. The index ranges in `clusters` then move as pages do. */
+  readonly residency?: ClusterResidency;
+}
+
+/**
+ * The resident part of a group-paged mesh, shared by the stream that pages it and the cut traversal that draws it.
+ * The mesh's vertices and indices are a pool of equal slots, one page per slot.
+ */
+export interface ClusterResidency {
+  /**
+   * Per group: 1 when its input clusters are resident and every group consuming its outputs is eligible as well. Only
+   * an eligible group may be split, so every cut is a complete surface of resident clusters.
+   */
+  readonly eligible: Uint8Array;
+  /** Per group: greatest projected error, in pixels, of a split a view wanted and could not take. The stream clears it. */
+  readonly wanted: Float32Array;
+  /** Per group: greatest projected error of a split a view took. The stream clears it. */
+  readonly used: Float32Array;
+  /** Per cluster: its place in pool order while resident. `clusterAt` maps a place back, so ranges join in that order. */
+  readonly clusterPlace: Int32Array;
+  readonly clusterAt: Int32Array;
+  readonly slotVertices: number;
+  readonly slotIndices: number;
+  /** Per slot: raised whenever its contents change, zero while it was never filled. */
+  readonly slotVersion: Uint32Array;
+  readonly slotVertexCount: Uint32Array;
+  readonly slotIndexCount: Uint32Array;
 }
 
 interface PackedMesh {

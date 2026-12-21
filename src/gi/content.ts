@@ -574,7 +574,7 @@ export async function diffuseGiMeshes(content: DiffuseGiContentSource, options: 
   // Select in local space once, independently of camera visibility. UVs, winding and per-instance overrides
   // then follow the same path as exact geometry. Compact the used vertices before duplicating placements.
   const meshes = content.meshes.map(m => {
-    if (m.clusterStream && !m.clusterLod) throw new RangeError('GI requires a fully loaded cluster hierarchy');
+    if (m.clusterStream && (!m.clusterLod || m.clusterLod.residency)) throw new RangeError('GI requires a fully loaded cluster hierarchy');
     if (('material' in m && typeof m.material === 'string') || m.submeshes.some(s => typeof s.material === 'string')) {
       throw new RangeError('Resolve named materials to numeric indices before GI conversion');
     }
