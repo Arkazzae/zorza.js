@@ -3,13 +3,14 @@
 // for as long as it is attached or records, and puts every one of them back.
 import { fail } from '../core/assert.ts';
 import { viewports } from '../core/viewport.ts';
-import type { Engine, Scene, ViewList } from '../engine.ts';
+import type { Engine } from '../engine.ts';
 import { memoryInspector } from '../gpu/memory-inspector.ts';
 import type { Gl } from '../gpu/gl.ts';
 import type { Gpu } from '../gpu/gpu.ts';
 import { setViewWatch, watchView } from '../gpu/view-watch.ts';
 import { finishRecording, type FrameRecording, type FrameViewInfo } from './frame-record.ts';
-import { override, type Session } from './frame-session.ts';
+import type { Session } from './frame-session.ts';
+import { tapFrames } from './frame-tap.ts';
 import { watchWebGl } from './frame-webgl.ts';
 import { watchWebGpu } from './frame-webgpu.ts';
 
@@ -93,9 +94,7 @@ export function createFrameDebugger(engine: Engine, options: FrameDebuggerOption
   attached.add(engine);
 
   let live = true;
-  let scene: Scene | null = null, list: ViewList | null = null;
   let session: Session | null = null;
-  let pending: { options: FrameCaptureOptions; resolve(c: FrameCapture): void; reject(e: unknown): void }[] = [];
 
   /** Starts recording; the returned call ends it and gives the capture. */
   const begin = (request: FrameCaptureOptions): (() => FrameCapture) => {
@@ -110,10 +109,9 @@ export function createFrameDebugger(engine: Engine, options: FrameDebuggerOption
       asked = { passes: request.attachments.passes, maxBytes };
     }
     const recording: Session = session = {
-      get scene() { return scene === null || scene.destroyed ? null : scene.internal; },
+      get scene() { return tap.scene === null || tap.scene.destroyed ? null : tap.scene.internal; },
       view: 0, only: view, passes: [], scopes: new Set(), unavailable: new Set(), used: new Set(),
     };
-    list = null;
     const before = engine.stats.frame;
     const previousWatch = watchView;
     setViewWatch((mem, index, frame) => {
@@ -131,8 +129,9 @@ export function createFrameDebugger(engine: Engine, options: FrameDebuggerOption
       const stats = engine.stats;
       if (stats.frame === before) fail('capture: no frame was drawn');
       if (recording.scene === null) recording.unavailable.add('the scene: the frame was not drawn through this engine\'s frame methods');
+      const list = tap.list;
       const views: FrameViewInfo[] = list === null ? [{ index: 0, record: null, gpu: null }] : list.views.map((_, i) => {
-        const r = list!.record(i), g = list!.gpu(i);
+        const r = list.record(i), g = list.gpu(i);
         return {
           index: i,
           record: {
@@ -150,77 +149,21 @@ export function createFrameDebugger(engine: Engine, options: FrameDebuggerOption
     };
   };
 
-  const capture = (draw: () => void, request: FrameCaptureOptions = {}): FrameCapture => {
-    const end = begin(request);
-    let drawn = false;
-    try {
-      draw();
-      drawn = true;
-    } finally {
-      if (!drawn) try { end(); } catch { /* the error of draw() is the one to see */ }
-    }
-    return end();
-  };
-
-  /** Runs `draw`, recording it when a request waits. */
-  const answering = (draw: () => void): void => {
-    const request = session === null ? pending.shift() : undefined;
-    if (request === undefined) { draw(); return; }
-    try {
-      request.resolve(capture(draw, request.options));
-    } catch (error) {
-      request.reject(error);
-      throw error;
-    }
-  };
-
-  const undo = [
-    override(engine, 'frame', frame => (s, camera, now, update) => {
-      scene = s;
-      answering(() => frame(s, camera, now, update));
-    }),
-    override(engine, 'frameViews', frameViews => (s, views, now, update) => {
-      scene = s;
-      answering(() => { list = views; frameViews(s, views, now, update); });
-    }),
-    override(engine, 'start', start => (s, camera, update, after) => {
-      scene = s;
-      // The loop draws without the engine's public methods: its update opens the recording and `after` ends it.
-      let end: (() => FrameCapture) | null = null, request: (typeof pending)[number] | undefined;
-      start(s, camera, (dt, time) => {
-        if (end === null && session === null && (request = pending.shift()) !== undefined) {
-          scene = s;
-          try { end = begin(request.options); } catch (error) { request.reject(error); }
-        }
-        update?.(dt, time);
-      }, () => {
-        if (end !== null) {
-          const finish = end;
-          end = null;
-          try { request!.resolve(finish()); } catch (error) { request!.reject(error); }
-        }
-        after?.();
-      });
-    }),
-  ];
+  const tap = tapFrames<FrameCaptureOptions, FrameCapture>(engine, begin, 'the frame debugger was detached');
 
   return {
-    capture,
-    next(request = {}) {
-      if (!live) return Promise.reject(new Error('next: the frame debugger was detached'));
-      return new Promise((resolve, reject) => pending.push({ options: request, resolve, reject }));
+    capture: (draw, request = {}) => {
+      if (!live) fail('capture: the frame debugger was detached');
+      return tap.capture(draw, request);
     },
+    next: (request = {}) => tap.next(request),
     detach() {
       if (!live) return;
       if (session !== null) fail('detach: a frame is being recorded');
       live = false;
       attached.delete(engine);
-      for (const off of undo) off();
+      tap.detach();
       watch.detach();
-      for (const p of pending) p.reject(new Error('next: the frame debugger was detached'));
-      pending = [];
-      scene = null;
-      list = null;
     },
   };
 }

@@ -148,7 +148,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/engine.ts', typeOnly: true, from: ['src/devtools/attach.ts'], back: true, why: 'collection wraps the public engine methods' },
     { to: 'src/engine-frame-queue.ts', typeOnly: true, from: ['src/devtools/attach.ts'], why: 'skipped callbacks come from the public queue' },
     { to: 'src/render/stats.ts', typeOnly: true, from: ['src/devtools/trace.ts'], why: 'a trace reads the public stats record' },
-    { to: 'src/engine.ts', typeOnly: true, from: ['src/devtools/frame-debugger.ts'], why: 'the frame debugger wraps the public engine methods' },
+    { to: 'src/engine.ts', typeOnly: true, from: ['src/devtools/frame-debugger.ts', 'src/devtools/frame-tap.ts'], why: 'the frame debugger wraps the public engine methods' },
     { to: 'src/gpu/memory-inspector.ts', why: 'the memory inspector is exported here, and told what a recorded frame used' },
     { to: 'src/gpu/view-watch.ts', why: 'a recorded pass names its view' },
     { to: 'src/gpu', typeOnly: true, why: 'the device and context records and the resource ledger of a recorded frame' },
