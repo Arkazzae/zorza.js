@@ -101,13 +101,13 @@ export interface TraceMeta {
 
 /** Options of `createTrace`. */
 export interface TraceOptions {
-  /** Rows kept (one per submitted frame and view), and as many skipped callbacks. Default 240. */
+  /** Rows kept (one per submitted frame and view), and as many skipped callbacks. @default 240 */
   capacity?: number;
-  /** Submitted frames at the start of each run left out of statistics. Default 0. */
+  /** Submitted frames at the start of each run left out of statistics. @default 0 */
   warmup?: number;
-  /** Distinct application span names. Default 16. */
+  /** Distinct application span names. @default 16 */
   maxSpans?: number;
-  /** Clock of spans, in milliseconds. Default `performance.now`. */
+  /** Clock of spans, in milliseconds. @default performance.now */
   clock?: () => number;
 }
 

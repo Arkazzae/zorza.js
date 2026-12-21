@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { findImports, parseSource } from '../../tools/typescript-source.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const imports = (path: string) => findImports(parseSource(path, readFileSync(root + path, 'utf8')));
+const imports = (path: string) => findImports(parseSource(readFileSync(root + path, 'utf8')));
 const sources = () => readdirSync(join(root, 'src'), { recursive: true, encoding: 'utf8' })
   .filter(p => p.endsWith('.ts')).map(p => relative(root, join(root, 'src', p)));
 

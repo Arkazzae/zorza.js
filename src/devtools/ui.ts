@@ -5,13 +5,13 @@ import { TRACE_MARKS, type Trace, type TraceFrame, type TraceMark } from './trac
 
 /** Options of `openOverlay`. */
 export interface OverlayOptions {
-  /** Where the panel goes. Default `document.body`. */
+  /** Where the panel goes. @default document.body */
   parent?: HTMLElement;
-  /** Frame budget in milliseconds for the missed count and the track scale. Default 1000/60. */
+  /** Frame budget in milliseconds for the missed count and the track scale; 17 leaves room for the jitter of 60 Hz callbacks. @default 17 */
   budgetMs?: number;
-  /** A row that costs more pauses the trace. Default 1.5 × budget; `Infinity` never pauses. */
+  /** A row that costs more pauses the trace. `Infinity` never pauses. @default 1.5 × budgetMs */
   spikeMs?: number;
-  /** Redraw period. Default 250. */
+  /** Redraw period in milliseconds. @default 250 */
   refreshMs?: number;
 }
 
@@ -55,7 +55,7 @@ export function compareText(spike: TraceFrame, ordinary: TraceFrame | null): str
 /** Shows `trace` in a panel. */
 export function openOverlay(trace: Trace, options: OverlayOptions = {}): Overlay {
   const parent = options.parent ?? document.body, doc = parent.ownerDocument;
-  const budget = options.budgetMs ?? 1000 / 60, spike = options.spikeMs ?? budget * 1.5;
+  const budget = options.budgetMs ?? 17, spike = options.spikeMs ?? budget * 1.5;
   const element = doc.createElement('div'), button = doc.createElement('button');
   const summary = doc.createElement('pre'), canvas = doc.createElement('canvas'), detail = doc.createElement('pre');
   element.setAttribute('style', 'position:fixed;right:8px;bottom:8px;z-index:2147483647;max-width:calc(100% - 16px);'
@@ -86,8 +86,8 @@ export function openOverlay(trace: Trace, options: OverlayOptions = {}): Overlay
         const value = read(f), base = MARKS + (t + 1) * TRACK - 2;
         // A grey tick below the baseline: not measured, which a flat bar would not tell apart from free.
         if (value === null) { g.fillStyle = '#55606b'; g.fillRect(x, base, bar, 2); return; }
-        // Twice the budget fills a track.
-        const h = Math.max(1, Math.min(1, value / (2 * budget)) * (TRACK - 4));
+        // Twice the budget fills a track below its name.
+        const h = Math.max(1, Math.min(1, value / (2 * budget)) * (TRACK - 14));
         g.fillStyle = value > budget ? '#ff8a65' : '#8fdfc5';
         g.fillRect(x, base - h, bar, h);
       });
