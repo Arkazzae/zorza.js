@@ -153,9 +153,13 @@ async function material(stage: Stage, path: string, doubleSided: boolean): Promi
   // glTF reads roughness from green, metallic from blue and occlusion from red of one image.
   const orm = roughness.map ?? metallic.map;
   if (orm) {
-    const fits = (m: Input['texture'], channel: string): boolean => !m || (m.channel === channel && m.file === orm.file);
+    const index = await texture(stage, orm, 'orm');
+    // Every channel of a grey PNG holds the same values, so any of them serves as green or blue.
+    const bytes = index === undefined ? undefined : (out.textures[index] as { bytes?: Uint8Array }).bytes;
+    const grey = bytes !== undefined && imageType(bytes) === 'image/png' && (bytes[25] === 0 || bytes[25] === 4);
+    const fits = (m: Input['texture'], channel: string): boolean => !m || (m.file === orm.file && (grey || m.channel === channel));
     if (fits(roughness.map, 'g') && fits(metallic.map, 'b')) {
-      desc.ormTexture = await texture(stage, orm, 'orm');
+      desc.ormTexture = index;
     } else {
       out.losses.add(path, 'roughness and metallic textures that are not green and blue of one image are not converted');
       if (roughness.map) desc.roughness = 0.5;
@@ -171,7 +175,15 @@ async function material(stage: Stage, path: string, doubleSided: boolean): Promi
     } else out.losses.add(path, 'this occlusion texture is not converted');
   }
   const normal = input(stage, shader, 'normal').texture;
-  if (normal) desc.normalTexture = await texture(stage, normal, 'normal');
+  if (normal) {
+    desc.normalTexture = await texture(stage, normal, 'normal');
+    const has = (name: string, expected: number): boolean => {
+      const a = valueOf(normal.shader.attributes.get(`inputs:${name}`));
+      return a !== undefined && numbers(`${normal.shader.path}.${name}`, a).slice(0, 3).every((v) => v === expected);
+    };
+    // glTF reads a normal map as 2v - 1 with +Y up the image.
+    if (!has('scale', 2) || !has('bias', -1)) out.losses.add(`${normal.shader.path}.scale`, 'a normal map scale or bias other than 2 and -1 is not applied');
+  }
 
   const threshold = scalar('opacityThreshold', 0).factor;
   if (opacity.map && !(opacity.map.channel === 'a' && opacity.map.file === diffuse.raw?.file)) {
@@ -207,7 +219,9 @@ function perCorner(
   if (value === undefined || value === null) return null;
   const data = numbers(`${prim.path}.${name}`, value, size);
   if (data.length === 0) return null;
-  const indices = prim.attributes.has(`${name}:indices`) ? numbers(`${prim.path}.${name}:indices`, read(stage, prim, `${name}:indices`)) : null;
+  // `None` blocks the indices.
+  const listed = read(stage, prim, `${name}:indices`);
+  const indices = listed === undefined || listed === null ? null : numbers(`${prim.path}.${name}:indices`, listed);
   const interpolation = String(a!.meta.get('interpolation') ?? fallbackInterpolation);
   const out: number[] = [];
   for (let c = 0; c < corners.length; c++) {
