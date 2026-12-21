@@ -134,7 +134,7 @@ export function inspectShaders(options: { readonly clock?: () => number } = {}):
     if (!module) pipelines.set(key, event);
     settled.then(() => built(event, false), () => built(event, true));
   });
-  watchPrograms((_gl, program, done) => {
+  const unwatchPrograms = watchPrograms((_gl, program, done) => {
     if (done) {
       const event = started.get(program);
       if (event) built(event, false);
@@ -274,7 +274,7 @@ export function inspectShaders(options: { readonly clock?: () => number } = {}):
       stopped = true;
       running = false;
       watchCompiles(undefined);
-      watchPrograms(undefined);
+      unwatchPrograms();
       for (const undo of restore.reverse()) undo();
     },
   };

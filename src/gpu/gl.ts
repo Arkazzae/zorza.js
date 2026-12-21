@@ -239,16 +239,36 @@ export function startProgram(
   gl.attachShader(program, vs);
   gl.attachShader(program, fs);
   gl.linkProgram(program);
-  const started = { label, program, vs, fs };
-  programWatch?.(gl, started);
-  return started;
+  return { label, program, vs, fs };
 }
 
-/** The shader inspector (devtools/shaders.ts) while one runs: told each program as it starts and, `done`, once checked. */
+/** What the shader inspector (devtools/shaders.ts) is told: each program as it starts and, `done`, once checked. */
 export type ProgramWatch = (gl: WebGL2RenderingContext, started: StartedProgram, done?: true) => void;
-let programWatch: ProgramWatch | undefined;
-export function watchPrograms(next: ProgramWatch | undefined): void {
-  programWatch = next;
+
+/**
+ * Tells `watch` of every program until the returned call. The two functions are swapped, as resources.ts watchMemory
+ * swaps createMemory, so that a build without the inspector holds no hook at all.
+ */
+export function watchPrograms(watch: ProgramWatch): () => void {
+  const start = startProgram, finish = finishProgram;
+  // @ts-expect-error a module may reassign its own function declaration, and its importers see the new one
+  startProgram = (gl: WebGL2RenderingContext, label: string, vertex: string, fragment: string): StartedProgram => {
+    const started = start(gl, label, vertex, fragment);
+    watch(gl, started);
+    return started;
+  };
+  // @ts-expect-error as above
+  finishProgram = (gl: WebGL2RenderingContext, started: StartedProgram): WebGLProgram => {
+    const program = finish(gl, started);
+    watch(gl, started, true);
+    return program;
+  };
+  return () => {
+    // @ts-expect-error as above
+    startProgram = start;
+    // @ts-expect-error as above
+    finishProgram = finish;
+  };
 }
 
 /**
@@ -273,7 +293,6 @@ export function finishProgram(gl: WebGL2RenderingContext, s: StartedProgram): We
   gl.detachShader(program, fs);
   gl.deleteShader(vs);
   gl.deleteShader(fs);
-  programWatch?.(gl, s, true);
   return program;
 }
 
