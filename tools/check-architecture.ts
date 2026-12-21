@@ -111,6 +111,16 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/anim', why: '§8: the packer compresses clips and samples their poses for skinned bounds' },
     { to: 'src/render/lines.ts', typeOnly: true, why: 'point and line sets are packed with the renderer\'s primitive kinds' },
   ],
+  'src/exchange': [
+    { to: 'src/core', why: 'glTF export validates with the load-time error class and core math' },
+    { to: 'src/asset', why: 'export decodes the shared vertex layouts and builds named geometry' },
+    { to: 'src/pack/png-write.ts', why: 'RGBA pixels are written as PNG with the packer\'s writer' },
+    { to: 'src/pack/deflate.ts', why: 'the PNG writer\'s compressor' },
+    { to: 'src/render/content-defaults.ts', why: 'materials are read with the defaults createScene gives them' },
+    { to: 'src/scene/named.ts', why: 'named createScene content is resolved as createScene does' },
+    { to: 'src/scene/object-names.ts', why: 'placements name meshes and materials' },
+    { to: 'src/scene-contract', typeOnly: true, why: 'export takes content records' },
+  ],
   'src/materials': [
     { to: 'src/core', why: 'ready-made looks (zorzajs/materials) refuse bad options with the load-time error class' },
     { to: 'src/render/hook-core.ts', typeOnly: true, why: 'each look is a portable hook description, HookDesc (RFC 20 rung 1)' },

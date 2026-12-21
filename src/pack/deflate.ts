@@ -24,7 +24,7 @@
 // algorithm for optimal length-limited Huffman codes", Journal of the ACM 37(3), 1990.
 
 import type { DeflateSettings } from './codecs.ts';
-import { GlbError } from './glb.ts';
+import { GlbError } from './limits.ts';
 import {
   CODE_LENGTH_ORDER, DISTANCE_BASE, DISTANCE_CODES, DISTANCE_EXTRA, END_OF_BLOCK, LENGTH_BASE, LENGTH_EXTRA, LITERAL_CODES, MAX_CODE_BITS,
   MAX_MATCH, MIN_MATCH, WINDOW, fixedLengths, reversedCodes,

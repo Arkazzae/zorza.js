@@ -47,6 +47,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './pack/analyze': 'src/pack/analyze.ts',
   './materials': 'src/materials/index.ts',
   './ui': 'src/ui/index.ts',
+  './exchange': 'src/exchange/index.ts',
 };
 
 describe('the file map', () => {

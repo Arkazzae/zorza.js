@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { exportGltf, gltfInputFromContent, type GltfExportInput, type GltfNode } from '../../src/exchange/index.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
+import { cube, fixture, pixels } from './gltf-fixture.ts';
+import { readAccessor, readGlb, validate, type Asset } from './gltf-validate.ts';
+
+const near = (actual: ArrayLike<number>, expected: ArrayLike<number>, tolerance: number, what: string): void => {
+  assert.equal(actual.length, expected.length, what);
+  for (let i = 0; i < expected.length; i++) assert.ok(Math.abs(actual[i] - expected[i]) <= tolerance, `${what}[${i}]: ${actual[i]} is not ${expected[i]}`);
+};
+
+function asset(input: GltfExportInput): Asset {
+  const out = readGlb(exportGltf(input).files[0].bytes);
+  validate(out);
+  return out;
+}
+
+const node = (a: Asset, name: string): any => a.json.nodes.find((n: any) => n.name === name);
+
+test('the GLB is structurally valid and keeps the hierarchy, visibility, cameras and lights', () => {
+  const out = exportGltf(fixture());
+  assert.deepEqual(out.files.map((f) => [f.name, f.mimeType]), [['scene.glb', 'model/gltf-binary']]);
+  assert.deepEqual(out.omitted, [{ name: 'sun', feature: 'light shadows' }]);
+  const a = asset(fixture());
+  const frame = node(a, 'frame');
+  assert.deepEqual(frame.translation, [10, 0, 0]);
+  assert.deepEqual(frame.scale, [2, 2, 2]);
+  assert.deepEqual(frame.children, [a.json.nodes.indexOf(node(a, 'door'))]);
+  assert.deepEqual(node(a, 'spare').extensions, { KHR_node_visibility: { visible: false } });
+  assert.equal(node(a, 'door').extensions, undefined);
+  assert.equal(a.json.extensionsRequired, undefined);
+  // The three door placements share one glTF mesh: the frame's override names the mesh's own material.
+  assert.equal(frame.mesh, node(a, 'door').mesh);
+  assert.deepEqual(a.json.cameras[0], { name: 'eye', type: 'perspective', perspective: { yfov: 0.9, znear: 0.1 } });
+  assert.deepEqual(a.json.cameras[1].orthographic, { xmag: 4.5, ymag: 3, znear: 1, zfar: 50 });
+  assert.deepEqual(a.json.extensions.KHR_lights_punctual.lights, [
+    { name: 'bulb', type: 'point', color: [1, 0.5, 0.25], intensity: 25, range: 12 },
+    { name: 'torch', type: 'spot', color: [1, 1, 1], intensity: 100, range: 8, spot: { innerConeAngle: 0.25, outerConeAngle: 0.5 } },
+    { name: 'sun', type: 'directional', color: [1, 0.875, 0.75], intensity: 3 },
+  ]);
+});
+
+test('materials keep their factors, placement and sampler; HDR emissive splits into a strength', () => {
+  const a = asset(fixture());
+  const [oak, shade] = a.json.materials;
+  assert.deepEqual(oak.pbrMetallicRoughness.baseColorFactor, [0.5, 0.25, 0.125, 1]);
+  assert.equal(oak.pbrMetallicRoughness.metallicFactor, 0.25);
+  assert.equal(oak.pbrMetallicRoughness.roughnessFactor, 0.75);
+  assert.equal(oak.normalTexture.scale, 0.5);
+  assert.equal(oak.occlusionTexture.strength, 0.5);
+  assert.equal(oak.occlusionTexture.index, oak.pbrMetallicRoughness.metallicRoughnessTexture.index);
+  assert.deepEqual(oak.normalTexture.extensions.KHR_texture_transform, { offset: [0.25, 0.5], rotation: 0, scale: [2, 3] });
+  assert.equal(oak.doubleSided, true);
+  assert.deepEqual(a.json.samplers, [{ wrapS: 33071, wrapT: 10497, magFilter: 9728, minFilter: 9987 }]);
+  assert.equal(shade.alphaMode, 'MASK');
+  assert.equal(shade.pbrMetallicRoughness.metallicFactor, 0);
+  assert.equal(shade.pbrMetallicRoughness.baseColorFactor[3], 0.5);
+  assert.deepEqual(shade.emissiveFactor, [1, 0.5, 0.25]);
+  assert.equal(shade.extensions.KHR_materials_emissive_strength.emissiveStrength, 4);
+  assert.deepEqual(shade.extensions.KHR_materials_volume, { thicknessFactor: 0.25, attenuationDistance: 2, attenuationColor: [0.5, 1, 1] });
+});
+
+test('vertex data decodes within the documented tolerance of the values the mesh was built from', () => {
+  // Deterministic scattered triangles over a 6 × 2 × 10 box.
+  const count = 90;
+  let seed = 7;
+  const random = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const positions = Array.from({ length: count * 3 }, (_, i) => random() * [6, 2, 10][i % 3] - 1);
+  const normals = Array.from({ length: count }, () => {
+    const v = [random() - 0.5, random() - 0.5, random() - 0.5], l = Math.hypot(...v);
+    return v.map((x) => x / l);
+  }).flat();
+  const uvs = Array.from({ length: count * 2 }, () => random() * 4 - 2);
+  const colors = Array.from({ length: count * 4 }, () => random());
+  const bend = Array.from({ length: count * 2 }, () => random());
+  const mesh = buildMesh({ name: 'noise', positions, normals, uvs, colors, indices: Array.from({ length: count }, (_, i) => i), attributes: [{ name: 'bend', size: 2, values: bend }] });
+  const a = asset({ nodes: [{ id: 1, mesh: 0 }], meshes: [mesh], materials: [{}] });
+  const p = a.json.meshes[0].primitives[0];
+  const position = readAccessor(a, p.attributes.POSITION), normal = readAccessor(a, p.attributes.NORMAL), uv = readAccessor(a, p.attributes.TEXCOORD_0);
+  for (let i = 0; i < position.length; i++) {
+    const extent = mesh.aabbMax[i % 3] - mesh.aabbMin[i % 3];
+    assert.ok(Math.abs(position[i] - positions[i]) <= extent / 131070 + 1e-6, `position ${i}`);
+  }
+  for (let v = 0; v < count; v++) {
+    const [ax, ay, az] = normal.slice(v * 3, v * 3 + 3), [bx, by, bz] = normals.slice(v * 3, v * 3 + 3);
+    // atan2 of |a × b| and a · b: acos of a float32 dot near 1 would measure its rounding instead.
+    const angle = Math.atan2(Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx), ax * bx + ay * by + az * bz);
+    assert.ok(angle * 180 / Math.PI < 0.01, `normal ${v}: ${angle}`);
+  }
+  near(uv, uvs, 4 / 131070 + 1e-6, 'uv');
+  near(readAccessor(a, p.attributes.COLOR_0).map((c) => c / 255), colors, 0.5 / 255 + 1e-9, 'colour');
+  near(readAccessor(a, p.attributes._bend), bend, 1e-7, '_bend');
+  assert.equal(p.attributes.TANGENT, undefined, 'no normal map, no tangents');
+});
+
+test('index types follow the vertex numbers, and baseVertex is folded into them', () => {
+  const count = 65536;
+  const big = buildMesh({ name: 'big', wideIndices: true, positions: Array.from({ length: count * 3 }, (_, i) => i % 3 === 0 ? i / 3000 : i % 2),
+    indices: [0, 1, 65535], normals: Array.from({ length: count * 3 }, (_, i) => (i % 3 === 2 ? 1 : 0)) });
+  const small = cube('small');
+  const shifted: MeshDesc = { ...small, submeshes: [{ firstIndex: 3, indexCount: 3, baseVertex: 4, material: 0 }] };
+  const a = asset({ nodes: [{ id: 'a', mesh: 0 }, { id: 'b', mesh: 1 }], meshes: [big, shifted], materials: [{}] });
+  const [first, second] = a.json.meshes.map((m: any) => m.primitives[0].indices);
+  // 65535 is the restart value of uint16, so it needs uint32.
+  assert.equal(a.json.accessors[first].componentType, 5125);
+  assert.equal(a.json.accessors[second].componentType, 5123);
+  // The cube's second triangle is (1, 2, 3).
+  assert.deepEqual(readAccessor(a, second), [5, 6, 7]);
+});
+
+test('the .gltf form writes a buffer and images beside the JSON; encoded images pass through byte for byte', () => {
+  const png = exportGltf(fixture(), { format: 'gltf' }).files[2].bytes;
+  const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]);
+  const webp = new TextEncoder().encode('RIFF\0\0\0\0WEBPVP8 ');
+  const input: GltfExportInput = {
+    nodes: [{ id: 0, mesh: 0 }], meshes: [cube('c')],
+    textures: [{ usage: 'color', bytes: jpeg, mime: 'image/jpeg' }, { usage: 'emissive', bytes: webp, mime: 'image/webp' }, { usage: 'orm', bytes: png, mime: 'image/png' }],
+    materials: [{ colorTexture: 0, emissiveTexture: 1, ormTexture: 2 }],
+  };
+  const out = exportGltf(input, { format: 'gltf', name: 'room 1' });
+  assert.deepEqual(out.files.map((f) => f.name), ['room 1.gltf', 'room 1.bin', 'room 1-0.jpg', 'room 1-1.png', 'room 1-2.webp']);
+  const json = JSON.parse(new TextDecoder().decode(out.files[0].bytes));
+  assert.equal(json.buffers[0].uri, 'room%201.bin');
+  assert.deepEqual(json.images.map((i: any) => i.uri), ['room%201-0.jpg', 'room%201-1.png', 'room%201-2.webp']);
+  assert.deepEqual(out.files[2].bytes, jpeg);
+  assert.deepEqual(out.files[3].bytes, png);
+  assert.deepEqual(out.files[4].bytes, webp);
+  assert.deepEqual(json.extensionsRequired, ['EXT_texture_webp']);
+  validate({ json, buffer: out.files[1].bytes });
+});
+
+test('a pixel normal map gets the Z the engine reconstructs', async () => {
+  const { inflateSync } = await import('node:zlib');
+  const a = asset(fixture());
+  const normal = a.json.materials[0].normalTexture.index;
+  const image = a.json.images[a.json.textures[normal].source], view = a.json.bufferViews[image.bufferView];
+  const png = a.buffer.subarray(view.byteOffset, view.byteOffset + view.byteLength);
+  const length = new DataView(png.buffer, png.byteOffset + 33).getUint32(0);
+  const rows = inflateSync(png.subarray(41, 41 + length));
+  // x = 160/255·2 − 1 = 0.2549, y = 128/255·2 − 1 = 0.0039, z = √(1 − x² − y²) = 0.96696 → 250.79.
+  assert.deepEqual([...rows.subarray(1, 5)], [160, 128, 251, 255]);
+});
+
+test('duplicate ids, parent cycles and missing assets are refused by name', () => {
+  const meshes = [cube('c')], materials = [{ name: 'm' }];
+  const run = (nodes: GltfNode[], more: Partial<GltfExportInput> = {}) => () => exportGltf({ nodes, meshes, materials, ...more });
+  assert.throws(run([{ id: 'a' }, { id: 'a' }]), /node id 'a' is used twice/);
+  assert.throws(run([{ id: 'a', parent: 'b' }, { id: 'b', parent: 'c' }, { id: 'c', parent: 'b' }]), /node 'b' is in a parent cycle/);
+  assert.throws(run([{ id: 'self', parent: 'self' }]), /node 'self' is in a parent cycle/);
+  assert.throws(run([{ id: 'a', parent: 'gone' }]), /node 'a' has parent 'gone'/);
+  assert.throws(run([{ id: 'n', mesh: 4 }]), /node 'n' refers to missing mesh 4/);
+  assert.throws(run([{ id: 'n', camera: 0 }]), /node 'n' refers to missing camera 0/);
+  assert.throws(run([{ id: 'n', light: 0 }]), /node 'n' refers to missing light 0/);
+  assert.throws(run([{ id: 'n', mesh: 0, materials: [9] }]), /node 'n', mesh 'c' refers to missing material 9/);
+  assert.throws(run([{ id: 'n', mesh: 0 }], { materials: [{ name: 'm', colorTexture: 3 }] }), /material 'm' refers to missing texture 3/);
+  assert.throws(run([{ id: 'n', position: [0, NaN, 0] }]), /node 'n' position\[1\]/);
+  assert.throws(run([{ id: 'n', rotation: [0, 0, 0, 0] }]), /rotation of length 0/);
+  assert.throws(run([{ id: 'n', mesh: 0 }], { materials: [{ name: 'm', secondaryUv: ['orm'], ormTexture: 0 }], textures: [{ usage: 'orm', image: pixels([1, 2, 3, 4]) }] }), /secondary UVs/);
+  assert.throws(() => exportGltf({ nodes: [] }, { name: '../x' }), /without a path/);
+});
+
+test('an empty scene is a valid file', () => {
+  asset({ nodes: [] });
+});
+
+test('every omitted feature is reported with its object', () => {
+  const skinned = buildMesh({ name: 'arm', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], joints: new Array(12).fill(0), weights: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0] });
+  const morphed: MeshDesc = { ...cube('face', 1), morph: { targetCount: 1, attributes: 1, deltas: new Uint8Array(8 * 8), scales: [1, 0, 0] } };
+  const input = gltfInputFromContent({
+    meshes: [skinned, morphed],
+    textures: [
+      { name: 'blocks', usage: 'color', compressed: { format: 'bc7-rgba-unorm-srgb', width: 4, height: 4, levels: [new Uint8Array(16)] } },
+      { name: 'view', usage: 'emissive', target: { width: 4, height: 4 } },
+    ],
+    materials: [{ name: 'water', hook: 'ripple', colorTexture: 0 }, { name: 'glow', alphaMode: 'additive', emissiveTexture: 1, uvScaleOffset: [1, 1, 0, 0] }],
+    statics: [{ mesh: 0 }],
+  }, [{ id: 'door', name: 'door', mesh: 1, alternatives: ['Cobalt'], lightmap: { atlas: 0, scale: [1, 1], offset: [0, 0] } }], {
+    particles: { sparks: {} }, volumes: [{ name: 'mist' }],
+  });
+  const out = exportGltf(input);
+  validate(readGlb(out.files[0].bytes));
+  const listed = out.omitted.map((o) => `${o.name}: ${o.feature}`).sort();
+  assert.deepEqual(listed, [
+    'arm: skin (written at its bind pose)',
+    'blocks: block-compressed texture without a source image',
+    'door: alternative \'Cobalt\'',
+    'door: lightmap',
+    'face: morph targets',
+    'glow: additive blending, written as BLEND',
+    'mist: volume',
+    'sparks: particles',
+    'view: view target texture',
+    'water: shader hook \'ripple\'',
+  ]);
+});
+
+test('a tinted placement gets its own material, and a light switched off does not hide the node it shares', () => {
+  const a = asset({
+    nodes: [{ id: 1, name: 'plain', mesh: 0 }, { id: 2, name: 'red', mesh: 0, tint: [1, 0, 0, 1], light: 0 }],
+    meshes: [cube('c')], materials: [{ name: 'white', color: [0.5, 0.5, 0.5] }], lights: [{ kind: 'point', visible: false, color: [2, 1, 0], intensity: 3 }],
+  });
+  assert.deepEqual(a.json.materials.map((m: any) => m.pbrMetallicRoughness.baseColorFactor), [[0.5, 0.5, 0.5, 1], [0.5, 0, 0, 1]]);
+  const red = node(a, 'red');
+  assert.equal(red.extensions, undefined);
+  assert.deepEqual(a.json.nodes[red.children[0]].extensions, { KHR_node_visibility: { visible: false }, KHR_lights_punctual: { light: 0 } });
+  // A colour above 1 moves into the intensity.
+  assert.deepEqual(a.json.extensions.KHR_lights_punctual.lights[0], { name: 'light0', type: 'point', color: [1, 0.5, 0], intensity: 6 });
+});
+
+test('a rotated texture placement is written as the transform the packer reads back', () => {
+  const t = 0.5, c = Math.cos(t), s = Math.sin(t);
+  // [sx·cos, sy·sin, −sx·sin, sy·cos] with sx = 2, sy = 3 (KHR_texture_transform).
+  const a = asset({
+    nodes: [{ id: 0, mesh: 0 }], meshes: [cube('c')], textures: [{ usage: 'emissive', image: pixels([1, 2, 3, 255]) }],
+    materials: [{ emissive: [1, 1, 1], emissiveTexture: 0, emissiveUv: [2 * c, 3 * s, -2 * s, 3 * c, 0.1, 0.2] }],
+  });
+  const found = a.json.materials[0].emissiveTexture.extensions.KHR_texture_transform;
+  near([...found.offset, found.rotation, ...found.scale], [0.1, 0.2, 0.5, 2, 3], 1e-12, 'transform');
+  const sheared = exportGltf({
+    nodes: [{ id: 0, mesh: 0 }], meshes: [cube('c')], textures: [{ usage: 'emissive', image: pixels([1, 2, 3, 255]) }],
+    materials: [{ name: 'skew', emissive: [1, 1, 1], emissiveTexture: 0, emissiveUv: [1, 0.5, 0, 1, 0, 0] }],
+  });
+  assert.deepEqual(sheared.omitted, [{ name: 'skew', feature: 'texture transform with shear' }]);
+});
+
+test('content given by name keeps its records', () => {
+  const input = gltfInputFromContent({ meshes: { floor: { positions: [0, 0, 0, 1, 0, 0, 0, 0, 1], indices: [0, 2, 1], material: 'tile' } }, materials: { tile: { roughness: 0.5 } }, statics: [{ mesh: 'floor' }] });
+  const a = asset(input);
+  assert.equal(a.json.materials[0].name, 'tile');
+  assert.equal(a.json.nodes[0].name, 'floor');
+});

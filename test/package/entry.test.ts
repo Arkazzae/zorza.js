@@ -45,6 +45,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './pack/analyze': 'src/pack/analyze.ts',
   './materials': 'src/materials/index.ts',
   './ui': 'src/ui/index.ts',
+  './exchange': 'src/exchange/index.ts',
 };
 
 const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
@@ -170,6 +171,11 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './ui': {
     values: ['createLocale', 'computeLayout', 'applyLayout', 'createLayout', 'layoutNode', 'layoutRow', 'layoutColumn', 'spriteNode', 'textNode', 'createMenu'],
     types: ['Locale', 'LocaleOptions', 'Catalogue', 'PluralForms', 'TextValues', 'Layout', 'LayoutNode', 'LayoutBox', 'LayoutOptions', 'Menu', 'MenuItem', 'MenuOptions', 'MenuViewOptions'],
+  },
+  './exchange': {
+    values: ['exportGltf', 'gltfInputFromContent'],
+    types: ['GltfExportInput', 'GltfExportOptions', 'GltfExport', 'ExportFile', 'ExportOmission', 'GltfNode', 'GltfNodeId', 'GltfCameraDesc',
+      'GltfLightDesc', 'GltfPlacement', 'GltfContentOptions'],
   },
   './core': {
     values: ['vec2', 'vec3', 'vec4', 'quat', 'mat4', 'mat34', 'aabb', 'ray', 'color', 'scalar', 'EngineError'],
@@ -302,7 +308,7 @@ test('physics shape factories use full dimensions and replace the old exports', 
 });
 
 test('the entries this package adds only re-export, so a bundler drops what a game does not import', () => {
-  for (const file of ['src/index.ts', 'src/2d/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts', 'src/scene/controls.ts', 'src/pack/index.ts', 'src/materials/index.ts']) {
+  for (const file of ['src/index.ts', 'src/2d/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts', 'src/scene/controls.ts', 'src/pack/index.ts', 'src/materials/index.ts', 'src/exchange/index.ts']) {
     const source = parseSource(readFileSync(join(ROOT, file), 'utf8'));
     for (const statement of source.statements) {
       assert.ok(ts.isExportDeclaration(statement) && statement.moduleSpecifier, `${file}: only re-exports belong in this entry`);
@@ -351,8 +357,25 @@ test('the packer entries reach neither renderer, and no other entry reaches the 
   assert.ok(packer.filter(file => file.startsWith('src/render/')).every(file => file === 'src/render/lines.ts'), 'only the line kinds, as types');
   for (const [entry, file] of Object.entries(ENTRIES)) {
     if (entry === './pack' || entry === './pack/worker' || entry === './pack/analyze') continue;
+    if (entry === './exchange') continue;
     assert.ok([...reach(join(ROOT, file))].map(rel).every(f => !f.startsWith('src/pack/')), `${entry} reaches the packer`);
   }
+});
+
+test('the exchange entry loads only the PNG writer and its compressor from the packer', () => {
+  // Type-only imports are erased; the glTF export writes PNG images with the packer's writer.
+  const runtime = new Set<string>();
+  const queue = [join(ROOT, ENTRIES['./exchange'])];
+  while (queue.length > 0) {
+    const file = queue.shift()!;
+    if (runtime.has(file)) continue;
+    runtime.add(file);
+    for (const r of findImports(parseSource(readFileSync(file, 'utf8')))) {
+      if (!r.typeOnly && (r.specifier.startsWith('./') || r.specifier.startsWith('../'))) queue.push(resolve(dirname(file), r.specifier));
+    }
+  }
+  assert.deepEqual([...runtime].map(rel).filter(f => f.startsWith('src/pack/')).sort(),
+    ['src/pack/deflate-format.ts', 'src/pack/deflate.ts', 'src/pack/limits.ts', 'src/pack/png-write.ts']);
 });
 
 test('the materials entry loads only core at run time, and no other entry reaches it', () => {
