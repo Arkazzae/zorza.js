@@ -22,6 +22,8 @@ The `Scene` that `engine.createScene` returns: its instances, mesh picking, scen
 | `pickLines` | `(camera, viewport, cx, cy, hit: PrimitiveHit, slop?) => boolean` | The point or segment of a pickable set under a cursor in output pixels. See [Points and lines](#points-and-lines) |
 | `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`; a [transparent](engine.md#transparent-canvas) engine does not use `clearColor`) |
 | `ambient` | `Ambient` `{ sky, ground, intensity, direction }` | Hemisphere ambient light (three.js `HemisphereLight`: `intensity × mix(ground, sky, ½(n·direction) + ½)`, diffuse only, added to the environment's diffuse light, not on lightmapped statics). Always present; `sky`, `ground`, `direction` are `Float64Array(3)`. A write applies next frame (one 16² cube remake, `stats.gpuMs.ambient`); the arrays cannot be replaced; a bad value (a negative or non-finite one, a zero direction) never throws in a frame: the scene keeps its last valid ambient light and the problem, naming the field and value, goes once to `EngineOptions.onError` (else the console) until the value is corrected. See [ambient light](../../guides/lights-and-shadows.md#ambient-light-hemisphere) |
+| `createGroup`, `findByName`, `findAllByName`, `findById` | `(options?) => SceneNode`, `(name) => SceneNode ∣ null`, ... | Groups, with `SceneOptions.groups`. See [Groups and tags](#groups-and-tags) |
+| `findByTag`, `tags` | `({ any?, all? }) => Taggable[]`, `(object) => Tags` | Tags of groups, instances, lights and cameras. See [Groups and tags](#groups-and-tags) |
 | `edit` | `() => SceneEdit` | Opens an edit of an editable scene (`SceneOptions.editable`): stage what to add, replace, write and release, then `commit()`. See [Scene edits](#scene-edits) |
 | `destroy()`, `destroyed` | utilities | Release scene scope. Related exports: `DEFAULT_MAX_INSTANCES` (`65535`), `parseRgbe(buf)` (decodes Radiance `.hdr` into an `RgbeImage` for `engine.createEnvironment`), and `nodeWorldPose(scene, object, animSource, joint, out, offset?)` (writes a skeleton joint's world pose `[px, py, pz, scale, qx, qy, qz, qw]` into `out`) |
 
@@ -37,6 +39,7 @@ Instance setters reject components that cannot be stored as finite float32 value
 
 | Member | Meaning |
 | --- | --- |
+| `tags` | Its tags, in a scene with `SceneOptions.groups`. See [Groups and tags](#groups-and-tags). |
 | `position` | Local Position in metres. Defaults to the origin. |
 | `rotation` | Local Rotation in radians. Starts at zero in XYZ order unless supplied. |
 | `quaternion` | The same rotation as a unit Quaternion, initially [0, 0, 0, 1]. |
@@ -235,6 +238,48 @@ canvas.addEventListener('pointerdown', (e) => {
 - Instances are placed as they are drawn, with per-axis scale and mirrors (`MeshDesc.stretch`). A pick reads the transforms as they are now, so it sees pose changes, visibility changes and removal at once. Attached children are where the last frame put them.
 - Both sides of every triangle count, whatever the material culls. Hidden instances and hits behind the ray origin do not.
 - The test runs on the CPU, so it gives the same answer on every backend, and allocates nothing. It visits every instance of the pickable meshes, and walks each one's hierarchy, nearest boxes first, so it tests only the few triangles near the ray even on a large mesh.
+
+## Groups and tags
+
+A scene created with `{ groups: true }` has groups: nodes without a mesh that instances, lights, cameras, packed scene nodes and other groups hang from. Without the option their code is not downloaded and every member of this section throws.
+
+```ts
+const scene = await engine.createScene(content, { groups: true });
+const cart = scene.createGroup({ name: 'cart', position: [2, 0, 0] });
+cart.add(scene.add('crate', { position: [0, 1, 0] }));
+cart.add(scene.addLight({ kind: 'point', position: [0, 2, 0], range: 6 }), { name: 'lamp' });
+cart.rotation.y = Math.PI / 2;
+
+const door = scene.add('door');
+door.tags.add('interactable', 'door');
+scene.findByTag({ all: ['interactable', 'door'] }); // [door]
+```
+
+<!-- members: zorzajs SceneNode -->
+
+| Member | Meaning |
+| --- | --- |
+| `id` | Unique in the scene: yours (`options.id`), else `node-1`, `node-2` and so on. A taken id is refused. |
+| `name` | A display name or null. Names may repeat: `findByName` returns the first in creation order, `findAllByName` all. |
+| `data` | Your own value. The engine does not read it. |
+| `object` | The linked instance, light, camera or packed node, or null for a group. |
+| `parent`, `children` | The group above, and the children in the order they were added. |
+| `position`, `rotation`, `quaternion`, `scale` | The pose in the parent's space. |
+| `worldPosition` | The composed position, read-only. |
+| `visible` | The node's own flag. A hidden node hides its subtree, and each child keeps its own flag. Cameras are not affected. |
+| `tags` | The node's tags. A node that links an instance, light or camera shows that object's tags. |
+| `add(child, options?)` | Appends a group or an object and returns its node. `options` (`name`, `id`, `data`) are for objects. |
+| `detach({ keep? })` | Leaves the parent. `'world'` (the default) keeps the place, `'local'` keeps the numbers. A group becomes a root. A linked object is free again and its node is gone. |
+| `remove({ releaseChildren? })` | Removes the node and its subtree: instances, lights and packed nodes leave the scene, cameras are only unlinked. With `releaseChildren`, the children stay in place under this node's parent. |
+| `traverse(fn)` | This node and everything under it, parents first. |
+| `alive` | False once the node, its object or the scene is gone. Other members then throw. |
+
+- `add` keeps an object's numbers and reads them in the group's space, as `parent` does for instances. A packed node is the exception: it stays where it is, because its vertices already hold its place. Link it with `group.add(model.node(source))`; the node carries its whole subtree.
+- A linked object is posed by its node. Setters of its position, rotation, scale and parent throw for an instance. Writes to a linked light's or camera's pose, and bulk writes to a linked instance's slot, are overwritten the next time the node moves. `visible` of a linked instance or light is its own flag.
+- The poses are written once a frame, after your update and followed bodies and before animation and attachments, and only for subtrees that changed. `worldPosition` of a node is current at once. A linked object reads its new pose after the frame.
+- A group's scale is one number. Unequal axes are accepted only on a group without children, and a negative scale is refused, because an instance slot cannot hold shear. A linked instance of a `stretch: true` mesh keeps its own scale per axis and mirror.
+- A chain holds at most 64 nodes, and a cycle is refused before anything changes. An instance that has a `parent`, or follows a body, cannot be linked.
+- `object.tags` (instances, lights, nodes) and `scene.tags(object)` (also cameras) have `add`, `remove` and `has`. `findByTag({ any, all })` returns the live objects with one of `any` and every one of `all`, in the order each got its first tag. Removed objects drop out, and a new object in a reused slot has no tags.
 
 ## Scene edits
 

@@ -83,7 +83,7 @@ Import `addAuthoredModel` and the `AuthoredModel` type from `zorzajs`. The reade
 
 The returned `AuthoredModel` addresses nodes by source index, so names may repeat. `setVisible(index, value)` sets the local flag. `isVisible(index)` includes all ancestors. A hidden branch stays out of rendering and picking. To enable picking, set `pick` on each eligible static mesh without morph targets before creating the scene.
 
-`instances(index)` returns the node's live mesh chunks. `light(index)` returns its light or `undefined`. Call `remove()` to release this placement. Multiple placements keep independent visibility.
+`instances(index)` returns the node's live mesh chunks. `light(index)` returns its light or `undefined`. `node(index)` returns the node with its subtree as one thing a [group](scene.md#groups-and-tags) can carry. Call `remove()` to release this placement. Multiple placements keep independent visibility.
 
 ### `placeModel(content, model, position, rotation?, scale?)`
 

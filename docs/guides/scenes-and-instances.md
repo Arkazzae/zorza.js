@@ -141,6 +141,18 @@ const flight = createFlight(camera, canvas, { keyTarget: window });
 
 Remove one control before you attach the next, or both will answer the same drag. A tool that drags things in the scene takes its pointer with `claimPointer`, so the camera stays still under it. See the [control reference](../reference/api/controls.md).
 
+## Groups and tags
+
+Parenting one instance to another suits a turret on a tank. For a node without a mesh, such as a hinge, a cart that carries a lamp and a camera, or a room to remove as a whole, create the scene with `{ groups: true }`.
+
+```ts
+const hinge = scene.createGroup({ name: 'hinge', position: [1, 0, 0] });
+hinge.add(scene.add('door', { position: [0.5, 0, 0] }));
+hinge.rotation.y = -Math.PI / 2;
+```
+
+Move the node, not the object you linked. Tags find objects without relying on names: `door.tags.add('interactable')`, then `scene.findByTag({ any: ['interactable'] })`. The [reference](../reference/api/scene.md#groups-and-tags) lists the rules for scale, visibility and removal.
+
 ## Teardown
 
 ```ts
