@@ -67,7 +67,7 @@ interface Candidate {
 }
 
 /** The double test of traverse.ts on one triangle of one instance. */
-function evaluate(scene: TraceScene, ray: Float64Array, instance: number, record: number): Candidate {
+export function evaluate(scene: TraceScene, ray: Float64Array, instance: number, record: number): Candidate {
   const x = instance * INSTANCE_DOUBLES, m = scene.instances, triangles = scene.triangles, tr = record * TRIANGLE_WORDS;
   const px = ray[0] - m[x + 9], py = ray[1] - m[x + 10], pz = ray[2] - m[x + 11];
   let ox = px, oy = py, oz = pz, dx = ray[3], dy = ray[4], dz = ray[5];
@@ -132,6 +132,9 @@ export interface Comparison {
   /** Agreeing hits on another side, and those of them on a ray that does not graze the face. */
   sideMismatch: number;
   sideUnexplained: number;
+  /** Agreeing hits whose distances differ by more than 1e-5, and those f32 rounding and grazing do not account for. */
+  distanceBeyond: number;
+  distanceUnexplained: number;
   agreement: number;
   classes: Record<string, number>;
   /** |t_gpu − t_ts| / max(1, t) over agreeing hits. */
@@ -143,7 +146,7 @@ export interface Comparison {
 export function compare(scene: TraceScene, rays: Float32Array, truth: Expected, words: Uint32Array, floats: Float32Array, any: boolean): Comparison {
   const count = rays.length / 8, ray = new Float64Array(8), differences: number[] = [];
   const out: Comparison = {
-    rays: count, hitAgree: 0, missAgree: 0, gpuMiss: 0, gpuExtra: 0, otherSurface: 0, sideMismatch: 0, sideUnexplained: 0, agreement: 0,
+    rays: count, hitAgree: 0, missAgree: 0, gpuMiss: 0, gpuExtra: 0, otherSurface: 0, sideMismatch: 0, sideUnexplained: 0, distanceBeyond: 0, distanceUnexplained: 0, agreement: 0,
     classes: {}, distance: null, examples: [],
   };
   const note = (name: string, i: number, detail: unknown): void => {
@@ -162,7 +165,14 @@ export function compare(scene: TraceScene, rays: Float32Array, truth: Expected, 
       out.hitAgree++;
       if (!any) {
         const t = truth.distance[i];
-        differences.push(Math.abs(floats[at] - t) / Math.max(1, t));
+        const difference = Math.abs(floats[at] - t) / Math.max(1, t);
+        differences.push(difference);
+        if (difference > 1e-5) {
+          out.distanceBeyond++;
+          toTraceRay(rays, i, ray);
+          const c = evaluate(scene, ray, gi, gr);
+          if (c.sine >= GRAZING_SINE && Math.abs(floats[at] - t) * c.speed > c.uncertainty) out.distanceUnexplained++;
+        }
         if (words[at + 6] !== truth.front[i]) {
           out.sideMismatch++;
           toTraceRay(rays, i, ray);
@@ -183,7 +193,9 @@ export function compare(scene: TraceScene, rays: Float32Array, truth: Expected, 
     } else {
       out.otherSurface++;
       const a = evaluate(scene, ray, gi, gr), b = evaluate(scene, ray, ti, tr);
-      if (Math.abs(a.t - b.t) <= 1e-5 * Math.max(1, Math.abs(b.t))) note('equal distance (tie, coincident or shared edge)', i, [a, b]);
+      const apart = Math.abs(a.t - b.t);
+      // Within f32 resolution: 16 rounding units of the distance, or of the coordinates the point comes from.
+      if (apart <= 2 ** -20 * Math.max(1, Math.abs(b.t)) || apart * b.speed <= Math.max(a.uncertainty, b.uncertainty)) note('equal distance (tie, coincident or shared edge)', i, [a, b]);
       else {
         // Either the GPU took a nearer surface that TypeScript rejects, or it passed over TypeScript's.
         note(reason(floats[at] < truth.distance[i] ? a : b, ray), i, [a, b]);
