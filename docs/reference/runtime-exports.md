@@ -95,6 +95,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 - `bakeLightmaps`, `createDiffuseGi`, `createDynamicDiffuseGi`, `createWorkerDiffuseGi`, `createWorkerDynamicDiffuseGi`, `diffuseGiMeshes`
 
+## `zorzajs/gi/rays`
+
+- `TraceScene`, `buildBottomTree`, `createGpuRays`
+
 ## `zorzajs/gi/worker`
 
 - `serveDiffuseGi`
