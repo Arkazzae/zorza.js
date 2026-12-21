@@ -65,7 +65,14 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   ],
   'src/gi': [
     { to: 'src/core', why: 'the standalone diffuse-light producer uses core triangle geometry' },
-    { to: 'src/gpu', from: ['src/gi/rays/host.ts', 'src/gi/rays/records.ts'], why: '§3: zorzajs/gi/rays owns GPU buffers and its struct tables' },
+    {
+      to: 'src/gpu', from: ['src/gi/rays/host.ts', 'src/gi/rays/records.ts', 'src/gi/path/transport.ts', 'src/gi/path/records.ts',
+        'src/gi/path/camera-records.ts', 'src/gi/path/tracer.ts'],
+      why: '§3: zorzajs/gi/rays and zorzajs/gi/gpu own GPU buffers and their struct tables',
+    },
+    { to: 'shaders/path-transport.wgsl.ts', from: ['src/gi/path/transport.ts'], why: '§3: the path kernels share one transport shader, loaded on request' },
+    { to: 'shaders/path-camera.wgsl.ts', from: ['src/gi/path/tracer.ts'], why: '§3: the camera tracer compiles its own shader, loaded on request' },
+    { to: 'src/render/post-tonemap.ts', from: ['src/gi/path/tracer.ts'], why: 'the path tracer presents with the engine\'s tone mapping numbers' },
     { to: 'shaders/ray-query.wgsl.ts', from: ['src/gi/rays/host.ts'], why: '§3: the ray query host compiles its own shader, loaded on request' },
   ],
   'src/gpu': [
@@ -291,6 +298,15 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
       to: 'src/gi/rays/records.ts', from: ['shaders/ray-query.wgsl.ts'], why: '§6: WGSL declarations are generated from the struct tables',
       exception: true, back: true,
     },
+    {
+      to: 'src/gi/path/records.ts', from: ['shaders/path-transport.wgsl.ts'],
+      why: '§6: WGSL declarations are generated from the struct tables', exception: true, back: true,
+    },
+    {
+      to: 'src/gi/path/camera-records.ts', from: ['shaders/path-camera.wgsl.ts'],
+      why: '§6: WGSL declarations are generated from the struct tables', exception: true, back: true,
+    },
+    { to: 'src/core/shading-constants.ts', from: ['shaders/path-transport.wgsl.ts'], why: 'one dielectric F0 for every lobe' },
     {
       to: 'src/render', why: '§5, §6: WGSL declarations are generated from the binding, struct and constant tables; §3 does not place shaders',
       exception: true, back: true,

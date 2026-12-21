@@ -1,0 +1,21 @@
+/// <reference path="../gpu/webgpu-constants.d.ts" />
+/**
+ * `zorzajs/gi/gpu`: diffuse light transport in WebGPU compute over the meshes, lights and sky of the diffuse producer.
+ * Loading this module loads no shader; each kernel arrives with the first call that needs it.
+ */
+import { requireWebGpu } from './path/require.ts';
+import type { PathSceneDescription } from './path/transport.ts';
+import type { PathTracer, PathTracerOptions } from './path/tracer.ts';
+
+export type { PathSceneDescription, PathSceneSetters } from './path/transport.ts';
+export type { PathImage, PathTracer, PathTracerCamera, PathTracerOptions } from './path/tracer.ts';
+
+/**
+ * A progressive diffuse path tracer of `scene`. `device` is a WebGPU device; WebGL 2 is refused. Compiles every
+ * pipeline before it resolves.
+ */
+export async function createPathTracer(device: GPUDevice, scene: PathSceneDescription, options: PathTracerOptions): Promise<PathTracer> {
+  requireWebGpu(device, 'createPathTracer');
+  const { createTracerHost } = await import('./path/tracer.ts');
+  return createTracerHost(device, scene, options);
+}

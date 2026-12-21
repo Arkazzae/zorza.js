@@ -80,7 +80,9 @@ src/
   gi/        CPU producers of diffuse irradiance grids (`zorzajs/gi`), the full sweep and the dynamic one that re-solves
              what a change reaches (`schedule.ts`), traced on their own two-level BVH in gi/trace: f32 triangle records
              and nodes, one buffer each. `gi/rays.ts` (`zorzajs/gi/rays`) puts that scene on WebGPU for the compute
-             queries of `shaders/ray-query.wgsl.ts`; the host and the WGSL load on the first `createGpuRays`
+             queries of `shaders/ray-query.wgsl.ts`; the host and the WGSL load on the first `createGpuRays`. `gi/gpu.ts`
+             (`zorzajs/gi/gpu`, with `gi/path/`) runs diffuse light transport on those queries over the producer's
+             meshes, lights and sky (`shaders/path-*.wgsl.ts`)
   compute/  the optional `zorzajs/compute` entry: createCompute; the plan and runtimes are render/compute-*
   screen-effects/  the optional `zorzajs/screen-effects` entry: antialiasing and motion blur passes for the screen chain
   devtools/  the optional `zorzajs/devtools` entry: a bounded frame trace, its statistics and JSON file, collection
@@ -106,7 +108,7 @@ The main dependency chain is `core` ← `gpu` ← `render` ← `engine`. Scene c
 
 Run `node tools/check-architecture.ts --exceptions` to list imports outside that chain. The mip generator in `gpu` imports the mip shader. Shader modules import the renderer's declaration tables.
 
-Physics, 2D physics, GI and HTML anchors depend on `core`; `css3d` also reads the camera record of `scene-contract`; `zorzajs/gi/rays` also uses `gpu` and its shader. Audio has no imports from other subsystems. Picking and particles use the shared camera type. The exchange module depends on `core` and `asset`, and on content types through `import type`. Asset builders import shared content types from `src/scene-contract/content-types.ts`. Animation reads asset types and uses the pack format's quantisers for offline compression. The packer depends on `core`, `asset` and `anim`, and reads the renderer's line kinds through `import type` only. Animation, physics, audio, input, assets, geometry, the packer, GI and core run without the renderer.
+Physics, 2D physics, GI and HTML anchors depend on `core`; `css3d` also reads the camera record of `scene-contract`; `zorzajs/gi/rays` and `zorzajs/gi/gpu` also use `gpu` and their shaders; the latter reads the tone mapping numbers of `render`. Audio has no imports from other subsystems. Picking and particles use the shared camera type. The exchange module depends on `core` and `asset`, and on content types through `import type`. Asset builders import shared content types from `src/scene-contract/content-types.ts`. Animation reads asset types and uses the pack format's quantisers for offline compression. The packer depends on `core`, `asset` and `anim`, and reads the renderer's line kinds through `import type` only. Animation, physics, audio, input, assets, geometry, the packer, GI and core run without the renderer.
 
 Both factories choose a backend once, at creation (`backend: 'auto' | 'webgpu' | 'webgl2'`), and load that backend's renderer by dynamic import. Package entries and the WebGL 2 renderers (`src/render/gl/`, `shaders/gl/`, `src/2d/webgl2.ts`) load no WGSL module through static imports (checked), so what both 3D renderers share (feature words and variant numbers, the dynamic set, scene records) lives in modules without WGSL. The opt-in subsystems the check lists stay out of each backend's start and arrive by dynamic import once a scene or engine declares them (checked): in 3D, among others, particles, hooks, scene edits, camera views, lines, impostors, volumes, the irradiance grid and WebGL 2's post effects; in 2D, bloom and sprite hooks.
 

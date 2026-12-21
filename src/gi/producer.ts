@@ -119,7 +119,7 @@ export function writeLight(target: Light, input: DiffuseGiLight): void {
   target.color[0] = red; target.color[1] = green; target.color[2] = blue;
 }
 
-function checkMeshes(inputs: DiffuseGiOptions['meshes']): void {
+export function checkMeshes(inputs: DiffuseGiOptions['meshes']): void {
   if (inputs.length > MAX_MESHES) fail('GI supports up to 64 bounce meshes');
   let indices = 0, coordinates = 0;
   for (const mesh of inputs) {

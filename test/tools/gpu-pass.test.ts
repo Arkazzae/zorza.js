@@ -81,6 +81,8 @@ test('only the worker examples use origin mode: GI on both release backends, pac
     ['gi-worker-check', 'webgl2', 'origin'],
     ['gpu-rays-check', 'webgpu', 'origin'],
     ['gpu-rays-check', 'webgl2', 'origin'],
+    ['gi-path-check', 'webgpu', 'origin'],
+    ['gi-path-check', 'webgl2', 'origin'],
     ['authored-scene-check', 'webgpu', 'origin'],
     ['authored-scene-check', 'webgl2', 'origin'],
   ]);
