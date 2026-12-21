@@ -10,6 +10,8 @@ Run `npm run bench` to list the suites. Run `npm run bench -- <suite> [options]`
 | `render2d` | Zorza WebGPU and WebGL 2 against Canvas2D and PixiJS, including pixel agreement, CPU paint time, frame intervals and uploads | [2D renderer](render2d/README.md) |
 | `physics2d` | Matched-quality rigid-body workloads against Rapier in Node and Chrome | [2D physics](physics2d/README.md) |
 
+The [measuring tracks](../docs/development/measurement-tracks.md) (`node bench/tracks/run.ts`) replay seeded scenes on fixed camera paths, with captures and frame cost, outside `npm run bench`.
+
 ## Quick start
 
 Use Node.js 24+. For hardware Chrome on Linux, first follow [platform setup](#platform-setup) and use the [2D renderer flags](render2d/README.md) for Canvas2D comparisons. Fetch the pinned engines for the 3D suites, physics2d and PixiJS comparisons. The quality suite also needs the Khronos sample models. The 0.7.0 volume workloads have a standalone runner for matched-error GPU comparisons and cold pack loading. [Volume benchmark commands](volume/README.md)
