@@ -393,6 +393,7 @@ export function wrapScene(
     },
     show(slot, v) { if (st !== null) setDynamicVisible(st.dyn, st.internal.arena, slot, v); },
     remove(h) { if (st !== null) despawnDynamic(st.dyn, h); },
+    editing: () => ({ internal: (st ?? destroyedScene('selectRect')).internal, picker, blocks, objects }),
   });
   return scene;
 }

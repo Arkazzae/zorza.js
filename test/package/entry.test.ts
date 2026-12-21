@@ -36,6 +36,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
   './controls': 'src/scene/controls.ts',
+  './editing': 'src/scene/editing.ts',
   './exchange': 'src/exchange/index.ts',
   './exr': 'src/asset/exr.ts',
   './svg': 'src/asset/svg.ts',
@@ -143,6 +144,13 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './controls': {
     values: ['createFlight', 'createMapControls', 'createArcball'],
     types: ['Flight', 'FlightOptions', 'FlightSettings', 'FlightGamepad', 'MapControls', 'MapControlsOptions', 'MapSettings', 'Arcball', 'ArcballOptions', 'ArcballSettings', 'PointerClaim'],
+  },
+  './editing': {
+    values: ['selectRect', 'createRectSelection', 'createGizmo', 'createTransform', 'readTransform', 'applyTransform'],
+    types: [
+      'RectQuery', 'RectSelection', 'BlockMember', 'Gizmo', 'GizmoCanvas', 'GizmoChange', 'GizmoOptions', 'GizmoSnap', 'GizmoSpace',
+      'GizmoHandle', 'GizmoMode', 'GizmoMember', 'GizmoObject', 'GizmoTransform', 'EditingCanvas',
+    ],
   },
   './geometry': {
     values: [

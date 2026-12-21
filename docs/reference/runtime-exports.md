@@ -73,6 +73,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `batchBreak`, `createFrameDebugger`, `createTrace`, `diffMemory`, `exportTrace`, `featureNames`, `findSpike`, `frameCost`
 - `inspectMemory`, `memoryInspector`, `nearbyOrdinary`, `openOverlay`, `readTrace`, `statistics`, `summarize`, `watchQueue`
 
+## `zorzajs/editing`
+
+- `applyTransform`, `createGizmo`, `createRectSelection`, `createTransform`, `readTransform`, `selectRect`
+
 ## `zorzajs/exchange`
 
 - `exportGltf`, `exportObj`, `exportPly`, `exportStl`, `gltfInputFromContent`, `importObj`, `importPly`, `importStl`
