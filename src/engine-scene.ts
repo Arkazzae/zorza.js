@@ -289,6 +289,7 @@ export function wrapScene(
       v.joints = st.internal.joints; v.records = dyn.recordsU32; v.firstItem = dyn.firstItem;
       const found = meshPicking!.pickMeshes(picker, ray, v, hit, mask);
       hit.object = found && objects !== null ? objectAt(objects, picker.handle) : null;
+      if (hit.object !== null) meshPicking!.noteSource(hit, objects!.objects[picker.handle & dyn.slotMask]);
       return found;
     },
     get pickBytes() { return (st && picker?.bytes) || 0; },

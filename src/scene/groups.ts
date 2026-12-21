@@ -620,9 +620,33 @@ function applyAuthored(n: SceneNode): void {
     if (!o.alive) continue;
     const dyn = o._root.dyn!, slot = o._slot(), t = dyn.transforms;
     for (let k = 0; k < 8; k++) t[slot * 8 + k] = delta[k];
-    markDirty(dyn, slot);
+    if (o._source !== undefined) applyCopy(n, o, slot);
+    else markDirty(dyn, slot);
   }
   applyAuthoredLights(node);
+}
+
+/** delta ∘ rest for a copy of a mesh kept once, whose rest is its placement; its slot holds delta already. */
+function applyCopy(n: SceneNode, o: Instance, slot: number): void {
+  const dyn = o._root.dyn!, t = dyn.transforms, b = slot * 8, copy = o._source!;
+  const s = delta[3], qx = delta[4], qy = delta[5], qz = delta[6], qw = delta[7];
+  const vx = copy.position[0] * s, vy = copy.position[1] * s, vz = copy.position[2] * s;
+  const tx = 2 * (qy * vz - qz * vy), ty = 2 * (qz * vx - qx * vz), tz = 2 * (qx * vy - qy * vx);
+  t[b] = delta[0] + vx + qw * tx + qy * tz - qz * ty;
+  t[b + 1] = delta[1] + vy + qw * ty + qz * tx - qx * tz;
+  t[b + 2] = delta[2] + vz + qw * tz + qx * ty - qy * tx;
+  const bx = copy.rotation[0], by = copy.rotation[1], bz = copy.rotation[2], bw = copy.rotation[3];
+  t[b + 4] = qw * bx + qx * bw + qy * bz - qz * by;
+  t[b + 5] = qw * by - qx * bz + qy * bw + qz * bx;
+  t[b + 6] = qw * bz + qx * by - qy * bx + qz * bw;
+  t[b + 7] = qw * bw - qx * bx - qy * by - qz * bz;
+  if (dyn.st !== null && dyn.st.capable[slot] !== 0) {
+    DRAW_IN[0] = s * copy.scale[0]; DRAW_IN[1] = s * copy.scale[1]; DRAW_IN[2] = s * copy.scale[2];
+    writeDynamicScale(dyn, slot, n._g.scene.meshNames);
+    return;
+  }
+  t[b + 3] = s * copy.scale[0];
+  markDirty(dyn, slot);
 }
 
 function applyAuthoredLights(node: AuthoredNode): void {

@@ -61,6 +61,7 @@ export interface PickStaticSource {
   readonly mesh: number;
   /** Its visibility bits (StaticInstanceDesc.visibility, default 1): a pick through a camera's mask skips it unless they overlap. */
   readonly visibility?: number;
+  readonly source?: { readonly node: number; readonly instance: number };
   readonly position?: ArrayLike<number>;
   readonly rotation?: ArrayLike<number>;
   readonly scale?: number | ArrayLike<number>;
@@ -87,7 +88,8 @@ export interface MeshHit {
   /** Instance of `block` hit, from 0 (its poses start at blockIndex × 8 of Many.transforms), or −1. */
   blockIndex: number;
   /**
-   * For a triangle of an imported EXT_mesh_gpu_instancing copy: the glTF node that carries the extension, else −1.
+   * For a triangle of an imported EXT_mesh_gpu_instancing copy: the glTF node that carries the extension, else −1. For
+   * a copy of a mesh packed with sharedGeometry, the node that places it (sourceInstance −1 without the extension).
    * Only packs made from 0.9.0 say it.
    */
   sourceNode: number;
@@ -165,6 +167,8 @@ export interface MeshPicker {
   readonly staticIndex: Int32Array;
   /** Their visibility bits. */
   readonly staticVisibility: Uint32Array;
+  /** Their sources (StaticInstanceDesc.source), node and instance each; −1 without. */
+  readonly staticSource: Int32Array;
   /** CPU bytes the picker holds. */
   bytes: number;
 }
@@ -202,6 +206,7 @@ export function createMeshPicker(content: PickContentSource, options?: PickOptio
   for (const s of statics) if (s.mesh >= 0 && s.mesh < n && meshes[s.mesh] !== null) count++;
   const place = new Float64Array(count * STATIC_FLOATS), staticMesh = new Int32Array(count), staticIndex = new Int32Array(count);
   const staticVisibility = new Uint32Array(count);
+  const staticSource = new Int32Array(count * 2).fill(-1);
   let k = 0;
   for (let j = 0; j < statics.length; j++) {
     const s = statics[j];
@@ -210,11 +215,12 @@ export function createMeshPicker(content: PickContentSource, options?: PickOptio
     place[b] = p ? p[0] : 0; place[b + 1] = p ? p[1] : 0; place[b + 2] = p ? p[2] : 0;
     place[b + 3] = q ? q[0] : 0; place[b + 4] = q ? q[1] : 0; place[b + 5] = q ? q[2] : 0; place[b + 6] = q ? q[3] : 1;
     if (typeof sc === 'number') { place[b + 7] = sc; place[b + 8] = sc; place[b + 9] = sc; } else { place[b + 7] = sc[0]; place[b + 8] = sc[1]; place[b + 9] = sc[2]; }
+    if (s.source !== undefined) { staticSource[k * 2] = s.source.node; staticSource[k * 2 + 1] = s.source.instance; }
     staticMesh[k] = s.mesh; staticIndex[k] = j; staticVisibility[k] = s.visibility === undefined ? 1 : s.visibility >>> 0;
     k++;
   }
-  bytes += place.byteLength + staticMesh.byteLength + staticIndex.byteLength + staticVisibility.byteLength;
-  return { handle: 0, meshes, staticCount: count, staticPlace: place, staticMesh, staticIndex, staticVisibility, bytes };
+  bytes += place.byteLength + staticMesh.byteLength + staticIndex.byteLength + staticVisibility.byteLength + staticSource.byteLength;
+  return { handle: 0, meshes, staticCount: count, staticPlace: place, staticMesh, staticIndex, staticVisibility, staticSource, bytes };
 }
 
 function sizeOf(pm: PickMesh): number {
@@ -529,7 +535,28 @@ export function pickMeshes(p: MeshPicker, r: ArrayLike<number>, inst: PickInstan
     if (testInstance(p, pm, handle, -1, offset, inst.joints, hit)) hitSlot = slot;
   }
   if (hitSlot !== 0 && hit.staticIndex < 0 && inst.blocks !== undefined) findBlock(inst.blocks, hitSlot, hit);
+  if (hit.staticIndex >= 0) noteStaticSource(p, hit);
   return hit.t < Infinity;
+}
+
+/** The source of a static hit that stands for an imported copy of a shared mesh. */
+function noteStaticSource(p: MeshPicker, h: MeshHit): void {
+  let lo = 0, hi = p.staticCount - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (p.staticIndex[mid] < h.staticIndex) lo = mid + 1; else hi = mid;
+  }
+  if (p.staticSource[lo * 2] < 0) return;
+  h.sourceNode = p.staticSource[lo * 2];
+  h.sourceInstance = p.staticSource[lo * 2 + 1];
+}
+
+/** The source of a hit on the dynamic instance `o`, when it is an imported copy of a shared mesh. */
+export function noteSource(h: MeshHit, o: Instance | undefined): void {
+  const copy = o?._source;
+  if (copy === undefined || h.staticIndex >= 0 || h.block !== null) return;
+  h.sourceNode = copy.node;
+  h.sourceInstance = copy.instance;
 }
 
 /** Writes the block holding `slot` among its drawn instances, when one does: the last that starts at or before it. */
