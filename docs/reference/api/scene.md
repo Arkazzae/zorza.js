@@ -260,7 +260,16 @@ canvas.addEventListener('pointerdown', (e) => {
 - A pickable mesh is static, or rigid parts stored as joints: a skinned mesh in which every vertex of a triangle follows one joint at full weight, which is how the packer stores animated and selected (`--node`) nodes. The ray meets each part where its joint puts it, at the instance's `jointOffset`. A mesh that deforms or has morph targets fails `createScene` with `EngineError`, as does an invalid index buffer.
 - Scene edits are followed: an added mesh with `pick: true` can be picked once its edit publishes, and a released one no longer. The scene must have had at least one pickable mesh in `createScene`. Static placements added by an edit are not picked.
 - Models given to `createScene({ models })` have no way to set `pick`. Read their content with `pack.content()` and give `createScene` its meshes, with `pick: true`, its materials and its textures.
-- `MeshHit` (`createMeshHit()`, cleared manually with `resetMeshHit(hit)`) holds `object` (the Instance, or null for a static, bulk instance or miss), `block` and `blockIndex` (the [`addMany`](#many) block and the instance in it, below its `count`; else null and `-1`), `sourceNode` and `sourceInstance` (for a copy made from an `EXT_mesh_gpu_instancing` node: the glTF node and the instance in its accessors' order; else `-1`, as in packs made before 0.9.0), `staticIndex` (its index in `SceneContent.statics`, or `-1`), `mesh`, `submesh`, `triangle` (its indices start at `firstIndex + 3 × triangle` of the submesh), `t` (distance along the ray), `point`, `normal` (unit, the front side of the triangle in the world, mirrors included) and `uv` (uv0 at the hit, before the instance's UV transform). A miss resets it to `t = Infinity` and `mesh = -1`.
+- `MeshHit` (`createMeshHit()`, cleared manually with `resetMeshHit(hit)`) says what was hit:
+  - `object` is the Instance, or null for a static, a bulk instance or a miss.
+  - `block` and `blockIndex` are the [`addMany`](#many) block and the instance in it, below its `count`; else null and `-1`.
+  - `sourceNode` and `sourceInstance` name a copy made from an `EXT_mesh_gpu_instancing` node: the glTF node and the instance in its accessors' order. Else `-1`, as in packs made before 0.9.0.
+  - `staticIndex` is its index in `SceneContent.statics`, or `-1`.
+  - `mesh`, `submesh` and `triangle`; the triangle's indices start at `firstIndex + 3 × triangle` of the submesh.
+  - `t` is the distance along the ray and `point` the place.
+  - `normal` is the unit front side of the triangle in the world, mirrors included.
+  - `uv` is uv0 at the hit, before the instance's UV transform.
+  - A miss resets it to `t = Infinity` and `mesh = -1`.
 - Instances are placed as they are drawn, with per-axis scale and mirrors (`MeshDesc.stretch`). A pick reads the transforms as they are now, so it sees pose changes, visibility changes and removal at once. Attached children are where the last frame put them.
 - Both sides of every triangle count, whatever the material culls. Hidden instances and hits behind the ray origin do not.
 - The test runs on the CPU, so it gives the same answer on every backend, and allocates nothing. It visits every instance of the pickable meshes, and walks each one's hierarchy, nearest boxes first, so it tests only the few triangles near the ray even on a large mesh.
