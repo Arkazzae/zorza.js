@@ -170,6 +170,7 @@ XC_TREES="v071=../v071" XC_ROWS_FILE=rows/versions-071.json XC_RES=2560x1664 XC_
 | Path | What's in it |
 | --- | --- |
 | `run.ts` | Suite selector used by `npm run bench` |
+| `culling/` | CPU cost of the flat culling loops against the hierarchy, in Node (`node bench/culling/run.ts`) |
 | `../tools/bench/` | Node-side report generation, statistics, gate rules, machine telemetry, bundle sizing, checkout selection and output paths |
 | `shared/` | Neutral scene specs (`types.ts`, `scenes.ts`), procedural geometry and textures, spatial static merge (`merge.ts`), TRS-to-mat4 helper (`math.ts`) |
 | `harness/` | Shared frame loop, CPU timing, WebGPU pass and API measurements, device and context health, machine calibration, `__bench` API |
