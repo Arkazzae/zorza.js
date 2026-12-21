@@ -14,6 +14,7 @@
 import type { Camera } from '../scene-contract/camera.ts';
 import { clamp } from '../core/math/scalar.ts';
 import { fail } from '../core/assert.ts';
+import type { PointerClaim } from './pointer-claim.ts';
 
 // Layout of OrbitControl.motion: three blocks of six channels (yaw, pitch, log distance, target x, y, z).
 const INPUT = 0;   // what input asked for and has not reached the pose yet; eased at `damping`
@@ -158,6 +159,11 @@ export interface Orbit {
    */
   zoomToCursor: boolean;
   /**
+   * Lets another tool, such as a transform gizmo, take a pointer before the orbit sees it.
+   * @default null
+   */
+  claimPointer: PointerClaim | null;
+  /**
    * Moves the pose by the motion due over `dt` seconds (eased input, the glide after a release, a focus move) and writes
    * the pose into the camera. Call it once per frame before the camera is drawn; with `dt` 0 it only writes the camera.
    * Allocates nothing.
@@ -228,6 +234,8 @@ export interface OrbitOptions {
   zoomSpeed?: number;
   /** @default false */
   zoomToCursor?: boolean;
+  /** @default null */
+  claimPointer?: PointerClaim | null;
   /**
    * Where the orbit listens for keys when `enableKeys` is on. The canvas then needs a `tabindex`; pass `window` to take
    * keys page-wide. Without a canvas no key is read.
@@ -290,6 +298,7 @@ class OrbitControl implements Orbit {
   panSpeed = -0;
   zoomSpeed = -0;
   zoomToCursor = false;
+  claimPointer: PointerClaim | null = null;
   /** Motion still to apply (layout at the top of the file). update applies it, stop clears it. */
   readonly motion = new Float64Array(MOTION);
   /** Takes the listeners off; null without a canvas or after remove. */
@@ -316,6 +325,7 @@ class OrbitControl implements Orbit {
     this.panSpeed = options.panSpeed ?? 1;
     this.zoomSpeed = options.zoomSpeed ?? 0.001;
     this.zoomToCursor = options.zoomToCursor ?? false;
+    this.claimPointer = options.claimPointer ?? null;
     if (options.target) this.target.set(options.target);
     if (options.minTarget) this.minTarget.set(options.minTarget);
     if (options.maxTarget) this.maxTarget.set(options.maxTarget);
@@ -441,6 +451,7 @@ function listen(o: OrbitControl, element: HTMLElement, keyTarget: EventTarget): 
   };
 
   const down = (e: PointerEvent): void => {
+    if (o.claimPointer !== null && o.claimPointer(e)) { o.stop(); return; }
     const touch = e.pointerType === 'touch';
     if (count === 0) {
       let next = NONE;

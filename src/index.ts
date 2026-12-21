@@ -29,6 +29,7 @@ export { addAuthoredModel, type AuthoredModel } from './asset/authored-visibilit
 export { loadModel, type LoadModelOptions, type ModelSceneContent, type ModelStaticDesc } from './asset/load-model.ts';
 export type { LoadedModel, ModelEvent } from './asset/loaded-model.ts';
 export { createOrbit, type Orbit, type OrbitOptions } from './scene/orbit.ts';
+export type { PointerClaim } from './scene/pointer-claim.ts';
 export { createBodyBindings, type BodyBindings, type BodyPoseTarget } from './scene/body-bindings.ts';
 export {
   createFollowCamera, resetFollowCamera, updateFollowCamera, type FollowCamera, type FollowCameraOptions, type ObstructionQuery,

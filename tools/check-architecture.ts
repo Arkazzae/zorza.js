@@ -270,6 +270,10 @@ export interface LazyModule {
  * reported once nothing loads it statically any more, so the move and the list change together.
  */
 export const LAZY: readonly LazyModule[] = [
+  { path: 'src/scene/flight.ts', why: 'the flight camera of zorzajs/controls' },
+  { path: 'src/scene/map-controls.ts', why: 'the map camera of zorzajs/controls' },
+  { path: 'src/scene/arcball.ts', why: 'the arcball camera of zorzajs/controls' },
+  { path: 'src/scene/control-dom.ts', why: 'the listeners of zorzajs/controls' },
   { path: 'src/2d/targets.ts', why: 'optional 2D capture and render targets loaded at engine creation' },
   { path: 'src/2d/bloom-options.ts', why: 'optional 2D bloom controls loaded at engine creation' },
   { path: 'src/2d/optional.ts', why: 'optional 2D engine declarations' },

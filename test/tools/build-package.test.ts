@@ -37,6 +37,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './physics2d': 'src/physics2d/index.ts',
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
+  './controls': 'src/scene/controls.ts',
   './core': 'src/core/index.ts',
   './cluster-lod': 'src/cluster-lod/index.ts',
   './gi': 'src/gi/index.ts',

@@ -89,9 +89,18 @@ The options set the initial orbit. Read `orbit.camera` for the camera it control
 | `panSpeed` | `1` | At 1 the grabbed point stays under the cursor. |
 | `zoomSpeed` | `0.001` | The distance is multiplied by `exp(deltaY × zoomSpeed)` per wheel event. |
 | `zoomToCursor` | `false` | Whether the wheel and a pinch zoom towards the point under the cursor. With a safe area, the cursor is measured from where the target appears. |
+| `claimPointer` | `null` | Lets another tool take a pointer before the orbit sees it. See [Claim a pointer](#claim-a-pointer). |
 | `keyTarget` | the canvas | Where to listen for keyboard input when `enableKeys` is on. Set this at creation. |
 
 To frame a sphere of radius `r`, call `orbit.focus(center, { distance: r / Math.sin(camera.fovY / 2) })`.
+
+## Claim a pointer
+
+`claimPointer` is a `PointerClaim`, `(event: PointerEvent) => boolean`, on the orbit and on the [flight, map and arcball controls](controls.md). It is asked at every `pointerdown` before the control looks at the event. Return `true` to take the pointer: the control ignores it until it lifts and drops motion still in progress.
+
+```ts
+orbit.claimPointer = event => gizmoHit(event.offsetX, event.offsetY);
+```
 
 ## Follow camera
 

@@ -128,6 +128,16 @@
       "api": [{ "pages": ["reference/api/gi"] }]
     },
     {
+      "id": "controls",
+      "name": "Camera controls",
+      "import": "zorzajs/controls",
+      "importLine": "import { createFlight, createMapControls, createArcball } from 'zorzajs/controls';",
+      "summary": "Flight, map and arcball camera controls with pointer, touch, keyboard and gamepad input.",
+      "source": "docs/reference/api/controls.md",
+      "guides": [{ "pages": [{ "doc": "guides/scenes-and-instances", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/controls"] }]
+    },
+    {
       "id": "materials",
       "name": "Material looks",
       "import": "zorzajs/materials",

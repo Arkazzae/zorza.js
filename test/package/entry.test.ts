@@ -35,6 +35,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './physics2d': 'src/physics2d/index.ts',
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
+  './controls': 'src/scene/controls.ts',
   './core': 'src/core/index.ts',
   './cluster-lod': 'src/cluster-lod/index.ts',
   './gi': 'src/gi/index.ts',
@@ -123,6 +124,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     types: ['BodyDef2D', 'ColliderDef2D', 'WorldOptions2D', 'Shape2D', 'WorldStats2D', 'QueryFilter2D', 'Events2D'],
   },
   './asset': { values: ['fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'packLevel', 'Pack', 'PackError'], types: ['PackContent', 'PackContentOptions', 'PackLevel', 'PackLines', 'PackPlacement', 'TextureCompression'] },
+  './controls': {
+    values: ['createFlight', 'createMapControls', 'createArcball'],
+    types: ['Flight', 'FlightOptions', 'FlightSettings', 'FlightGamepad', 'MapControls', 'MapControlsOptions', 'MapSettings', 'Arcball', 'ArcballOptions', 'ArcballSettings', 'PointerClaim'],
+  },
   './geometry': {
     values: [
       'box', 'sphere', 'cylinder', 'cone', 'plane', 'circle', 'ring', 'torus', 'torusKnot', 'capsule', 'lathe', 'tube', 'polyhedron',
@@ -290,7 +295,7 @@ test('physics shape factories use full dimensions and replace the old exports', 
 });
 
 test('the entries this package adds only re-export, so a bundler drops what a game does not import', () => {
-  for (const file of ['src/index.ts', 'src/2d/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts', 'src/pack/index.ts', 'src/materials/index.ts']) {
+  for (const file of ['src/index.ts', 'src/2d/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts', 'src/scene/controls.ts', 'src/pack/index.ts', 'src/materials/index.ts']) {
     const source = parseSource(readFileSync(join(ROOT, file), 'utf8'));
     for (const statement of source.statements) {
       assert.ok(ts.isExportDeclaration(statement) && statement.moduleSpecifier, `${file}: only re-exports belong in this entry`);

@@ -122,6 +122,25 @@ planter.setMaterial(WET_SOIL, 1); // submesh 1 only
 
 The object, transform, scale/mirror, tint, UV transform, joints, morph weights, attachments, and labels all stay put. Any alpha mode (`opaque`, `mask`, `blend`, `additive`) swaps freely with zero shader compilation, and shadow views refresh automatically when shadow behavior changes (such as switching between `opaque` and `mask`, or to/from `blend`/`additive`). The new material must match the submesh's baked UV state. Statics can't swap materials because they're baked into chunk bundles at build time.
 
+## Move the camera
+
+`createOrbit` turns around an object. `zorzajs/controls` adds a flying camera, a map camera and an arcball.
+
+```ts
+import { createFlight, createMapControls } from 'zorzajs/controls';
+
+const canvas = document.querySelector('canvas')!;
+const camera = engine.createCamera();
+const map = createMapControls(camera, canvas, { distance: 30, minPitch: 0.6, damping: 0.08 });
+engine.start(scene, camera, dt => { map.update(dt); });
+
+// Later, fly from wherever the map left the camera.
+map.remove();
+const flight = createFlight(camera, canvas, { keyTarget: window });
+```
+
+Remove one control before you attach the next, or both will answer the same drag. A tool that drags things in the scene takes its pointer with `claimPointer`, so the camera stays still under it. See the [control reference](../reference/api/controls.md).
+
 ## Teardown
 
 ```ts
