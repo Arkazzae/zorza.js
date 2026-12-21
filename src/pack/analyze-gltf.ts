@@ -334,7 +334,7 @@ function textureRefs(material: GltfJson): [slot: string, info: GltfJson][] {
 
 const imageOf = (json: GltfJson, texture: unknown): number => {
   const t = list(json, 'textures')[texture as number];
-  const source = t?.extensions?.EXT_texture_webp?.source ?? t?.source ?? t?.extensions?.KHR_texture_basisu?.source;
+  const source = t?.extensions?.EXT_texture_avif?.source ?? t?.extensions?.EXT_texture_webp?.source ?? t?.source ?? t?.extensions?.KHR_texture_basisu?.source;
   return Number.isInteger(source) && list(json, 'images')[source] !== undefined ? source : -1;
 };
 
@@ -372,7 +372,7 @@ function readImages(r: Reader, findings: AnalysisFinding[]): ImageRecord[] {
     const header = ktx2 ? new DataView(bytes!.buffer, bytes!.byteOffset, bytes!.byteLength) : null;
     const sniffed = header ? { mimeType: 'image/ktx2', width: header.getUint32(20, true), height: header.getUint32(24, true) } : bytes ? sniffImage(bytes) : null;
     if (bytes && !sniffed) {
-      findings.push(finding('unsupported-image', `image '${name}' is not PNG, JPEG, WebP or KTX2, which the packer refuses`, `its first bytes match none of them`, [name], 'open the image and convert it to PNG'));
+      findings.push(finding('unsupported-image', `image '${name}' is not PNG, JPEG, WebP, AVIF or KTX2, which the packer refuses`, `its first bytes match none of them`, [name], 'open the image and convert it to PNG'));
     }
     // A header's size is the file's word: past what a GPU takes it says nothing about memory.
     const sane = (n: number): number => (n <= MAX_PNG_SIDE ? n : 0);

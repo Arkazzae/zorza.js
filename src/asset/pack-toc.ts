@@ -347,7 +347,7 @@ export const TEXTURE_USAGES: readonly TextureUsage[] = [
   'clearcoat', 'clearcoatRoughness', 'clearcoatNormal', 'impostorColor', 'impostorNormal',
 ];
 export type TextureColorSpace = 'srgb' | 'linear' | 'both';
-export type TextureMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
+export type TextureMimeType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/avif';
 
 /**
  * A block format a texture variant stores, by its WebGPU name (src/gpu/block-formats.ts BLOCK_FORMAT_INFO): BC7 for

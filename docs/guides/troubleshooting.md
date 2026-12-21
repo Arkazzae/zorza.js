@@ -58,7 +58,7 @@ A clear coat is drawn on both backends.
 
 ## The packer refuses a GLB
 
-The packer reads meshopt-compressed buffers, Draco-compressed primitives, and PNG, JPEG, WebP and KTX2/Basis textures. Its error names what it refused. Re-export from your tool as a GLB with embedded textures, then match the error:
+The packer reads meshopt-compressed buffers, Draco-compressed primitives, and PNG, JPEG, WebP, AVIF and KTX2/Basis textures. Its error names what it refused. Re-export from your tool as a GLB with embedded textures, then match the error:
 
 | The error says | What to change |
 | --- | --- |

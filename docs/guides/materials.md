@@ -228,7 +228,7 @@ See [glTF support](../reference/gltf-support.md) for all packer extension limits
 | Occlusion texture alone | Drops occlusion with a warning. Pack one ORM image with occlusion in red and 1 in green and blue to keep the material’s roughness and metallic factors |
 | `KHR_materials_emissive_strength`, `KHR_materials_unlit`, `KHR_materials_specular`, `KHR_materials_clearcoat` | Mapped directly to `MaterialDesc` |
 | `KHR_materials_ior`, `KHR_materials_transmission`, `KHR_materials_volume`, `KHR_materials_dispersion` | Mapped to `MaterialDesc.ior` and `MaterialDesc.glass` |
-| `KHR_texture_transform`, `EXT_texture_webp`, `KHR_texture_basisu` | Transforms, UV sets, WebP, and KTX2/Basis Universal decoded and preserved |
+| `KHR_texture_transform`, `EXT_texture_webp`, `EXT_texture_avif`, `KHR_texture_basisu` | Transforms, UV sets, WebP, AVIF and KTX2/Basis Universal decoded and preserved |
 | `KHR_animation_pointer` | Texture-transform tracks packed into clips and listed in `animatedUv` |
 | Unrecognized `extensionsRequired` or external/data URIs | Fails packing, naming the file and feature |
 

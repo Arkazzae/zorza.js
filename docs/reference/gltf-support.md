@@ -36,6 +36,7 @@ The packer rejects an unsupported extension in `extensionsRequired`. It warns an
 | --- | --- | --- |
 | `EXT_mesh_gpu_instancing` | Supported | Expands translation, rotation, and scale into geometry parts, or keeps one mesh and the transforms with [`--shared-geometry`](api/packer.md#shared-geometry). It ignores custom instance attributes and rejects skinned instanced meshes or animation on the instanced node itself. |
 | `EXT_meshopt_compression` | Supported | Decodes compressed buffer views with the packer's own decoder, then packs the model as if it were stored uncompressed: attribute streams (version 0), triangle and index streams, and the octahedral, quaternion and exponential filters. A fallback buffer without bytes is accepted and never read, whether it is tagged `fallback: true` or the extension is required. A stream that breaks the specification fails, naming the file and the buffer view. |
+| `EXT_texture_avif` | Supported with limits | Stores embedded AVIF bytes for browser decoding. See [AVIF textures](#avif-textures). |
 | `EXT_texture_webp` | Supported | Stores embedded WebP bytes for browser decoding. |
 | `KHR_animation_pointer` | Supported with limits | Keeps `KHR_texture_transform` offset, rotation, and scale channels for texture slots, and the properties under [Animation pointer](#animation-pointer). Other pointers are named in a warning and skipped. A malformed pointer and a wrong value type are refused. |
 | `KHR_draco_mesh_compression` | Supported | Decodes Draco 2.2 meshes (sequential and EdgeBreaker connectivity, all mesh prediction schemes and transforms, integer/quantized/normal/float attributes; metadata skipped) into `TRIANGLES`. See [Draco and clearcoat notes](#draco-and-clearcoat-notes) below. |
@@ -54,6 +55,14 @@ The packer rejects an unsupported extension in `extensionsRequired`. It warns an
 | `KHR_meshopt_compression` | Supported | As `EXT_meshopt_compression`, and also version 1 attribute streams and the color filter. |
 | `KHR_texture_basisu` | Supported | Decodes embedded KTX2 images of BasisLZ/ETC1S or UASTC data with the packer's own decoders, UASTC stored whole or supercompressed with Zstandard or zlib, and stores level 0 as a PNG of its pixels. That PNG gets mip levels and `--compress` variants as any PNG texture does. A texture that also names a PNG, JPEG, or WebP source packs from that image instead, stored as it is. One-channel textures decode to red, two-channel textures to red and green, such as a normal map's X and Y. Cube maps, texture arrays, 3D textures, and animations are rejected, naming the image. |
 | `KHR_texture_transform` | Supported with limits | Keeps the applicable texture coordinate set, offset, rotation, and scale through baking or draw-time transforms. Each slot can use either stored set. |
+
+### AVIF textures
+
+The packer takes the AVIF source, then the WebP source, then `source`. The pack holds one image, so a PNG or JPEG fallback is not stored. To pack the fallback, export without the extension.
+
+Neither the CLI nor the browser packer decodes AV1. Both copy the bytes and read the size from the file, and a truncated file is refused. The browser decodes the image when the scene is created, through `createImageBitmap`. A browser that cannot decode it throws an error that names the texture and `image/avif`.
+
+`--compress` and impostor baking need PNG pixels, so they leave an AVIF image as it is and say so.
 
 ### Animation pointer
 

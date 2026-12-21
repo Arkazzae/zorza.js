@@ -76,6 +76,7 @@ export const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   'KHR_materials_unlit',
   'KHR_mesh_quantization',
   'EXT_texture_webp',
+  'EXT_texture_avif',
   // Expanded into baked placements when packing (instancing.ts).
   'EXT_mesh_gpu_instancing',
   // Texture transform tracks become material channels of their clips (pointer.ts); other pointers are left out.

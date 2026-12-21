@@ -97,7 +97,7 @@ Beyond WebGPU, Zorza uses these standard browser APIs:
 | --- | --- |
 | `DecompressionStream('deflate-raw')` | Inflating compressed `.bin` pack sections |
 | `fetch` streaming (`response.body`) | `fetchPackStream` and `openPackStream` (falls back to `arrayBuffer()`) |
-| `createImageBitmap` | Decoding PNG, JPEG, WebP, and canvas textures |
+| `createImageBitmap` | Decoding PNG, JPEG, WebP, AVIF and canvas textures |
 | Web Audio API | `zorzajs/audio` (optional, standalone) |
 | Pointer, keyboard, gamepad, pointer lock | `zorzajs/input` (optional, standalone) |
 

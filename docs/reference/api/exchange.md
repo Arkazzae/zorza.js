@@ -72,7 +72,7 @@ A placement is a static with optional `id`, `name`, `parent`, `visible` and `alt
 - Perspective cameras without a far plane unless the input gives `zfar`, and orthographic cameras.
 - Point, spot and directional lights (`KHR_lights_punctual`).
 
-PNG, JPEG and WebP bytes are copied as they are. RGBA pixels are encoded to PNG. For a pixel normal map the export rebuilds the blue channel from red and green, as the engine does when drawing. A block-compressed texture, a view target and an `ImageBitmap` or canvas have no bytes to copy, so they are reported.
+PNG, JPEG, WebP and AVIF bytes are copied as they are. RGBA pixels are encoded to PNG. For a pixel normal map the export rebuilds the blue channel from red and green, as the engine does when drawing. A block-compressed texture, a view target and an `ImageBitmap` or canvas have no bytes to copy, so they are reported.
 
 Light intensity is written unchanged: candela for point and spot lights, lux for directional ones, as the packer reads it. A colour above 1 is divided down, and the intensity is multiplied by the same factor. Spot angles are cone half-angles in radians. glTF limits them to π/2, and the inner angle is kept at least 0.001 below the outer one.
 

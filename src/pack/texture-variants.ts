@@ -232,7 +232,7 @@ export function planVariants(
     return plan([], null);
   };
   if (requests.length === 0) return plan([], null);
-  if (image.mimeType !== 'image/png') return none(`a ${image.mimeType.slice(6).toUpperCase()} image; variants are made from PNG images`);
+  if (image.mimeType !== 'image/png') return none(`${image.mimeType === 'image/avif' ? 'an' : 'a'} ${image.mimeType.slice(6).toUpperCase()} image; variants are made from PNG images`);
   // Level 0 must be whole blocks: 4 × 4 for BC and ETC2; ASTC's footprint asked for, else 4 × 4, which the packer says.
   const { width: w, height: h } = image, fours = w % 4 === 0 && h % 4 === 0;
   const asked = options.astcBlock ?? [4, 4], whole = w % asked[0] === 0 && h % asked[1] === 0;
