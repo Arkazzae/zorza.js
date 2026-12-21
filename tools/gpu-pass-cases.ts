@@ -87,6 +87,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('screen-hook-check', 'both'),
   example('screen-stack-check', 'both'),
   example('views-check', 'both'),
+  example('material-edit-check', 'both'),
   example('safe-area-check', 'both', { smoke: true }),
   example('canvas-size-check', 'both'),
   example('labels-check', 'both'),

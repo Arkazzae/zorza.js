@@ -65,7 +65,7 @@ async function startWebGpu(options: { editable?: boolean } = {}): Promise<Starte
   };
   const scene = await engine.createScene(content(), { mergeStatics: false, ...options });
   const camera = engine.createCamera();
-  lookAt(camera, [0, 0, 8], [0, 0, 0]);
+  lookAt(camera, 0, 0, 8, 0, 0, 0);
   let t = 0;
   return {
     engine, scene, set: (scene.internal as unknown as { materials: MaterialSet }).materials,
@@ -93,7 +93,7 @@ async function startWebGl(options: { editable?: boolean } = {}): Promise<Started
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   const scene = await engine.createScene(content(), { mergeStatics: false, ...options });
   const camera = engine.createCamera();
-  lookAt(camera, [0, 0, 8], [0, 0, 0]);
+  lookAt(camera, 0, 0, 8, 0, 0, 0);
   const set = (scene.internal as unknown as { materials: MaterialSet<{ texture: { handle: unknown } }> }).materials;
   let t = 0;
   return {
@@ -164,8 +164,8 @@ for (const [backend, start] of [['webgpu', startWebGpu], ['webgl2', startWebGl]]
       // The tint is in the instance record; the finish is one block both instances index.
       const a = s.scene.add('a', { tint: [1, 0, 0, 1] }), b = s.scene.add('a', { tint: [0, 1, 0, 1] });
       const camera = s.engine.createCamera(), side = s.engine.createCamera();
-      lookAt(camera, [0, 0, 8], [0, 0, 0]);
-      lookAt(side, [4, 0, 8], [0, 0, 0]);
+      lookAt(camera, 0, 0, 8, 0, 0, 0);
+      lookAt(side, 4, 0, 8, 0, 0, 0);
       const views = await s.engine.prepareViews(s.scene, [{ camera }, { camera: side }]);
       s.engine.frameViews(s.scene, views, 16);
       // Each instance's record holds its own tint; the finish is not in it.
