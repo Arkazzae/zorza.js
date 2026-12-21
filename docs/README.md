@@ -92,6 +92,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Diffuse GI API](reference/api/gi.md) | `zorzajs/gi` and `zorzajs/gi/worker` producers, probe grids and HDR lightmap baking |
 | [UI API](reference/api/ui.md) | `zorzajs/ui`: menus, row and column layout and localisation |
 | [Packer API](reference/api/packer.md) | Experimental `zorzajs/pack` and `zorzajs/pack/worker`: `buildPack` and `createPackWorkers` |
+| [Asset analyzer](reference/api/analyzer.md) | `zorzajs/pack/analyze`, behind `zorzajs analyze` |
 | [Pack reader API](reference/api/pack-reader.md) | `zorzajs/asset`: `fetchPackStream`, `openPack`, `placeModel`, and `packLevel` |
 | [Shaders and hooks API](reference/api/shaders-and-hooks.md) | Portable material hooks, custom definitions, screen hooks, depth hooks, and `createWater` |
 | [Volumetric media](reference/api/volumes-and-atmosphere.md#volumetric-media) | Experimental density fields, `createAtmosphere`, shadows, local light sampling, glass and packs |

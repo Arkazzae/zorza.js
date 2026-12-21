@@ -48,6 +48,8 @@ Open the result with [`openPack`](pack-reader.md), from `zorzajs/asset` or `zorz
 
 `zorzajs/pack` exports `PackBuildOptions` under that name because `zorzajs/geometry` exports a `BuildOptions` of its own.
 
+[`zorzajs/pack/analyze`](analyzer.md) is the entry of the asset analyzer.
+
 The worker entry `zorzajs/pack/worker` exports [`servePack`](#serve-a-port) and its `PackWorkerScope` type.
 
 The types nested in these (a model's stats, a pre-encoded texture variant, a density volume) have no exported names. Reach them through the exported ones, for example `PackStats['assets'][number]` or `NonNullable<PackInput['volumes']>[number]`.

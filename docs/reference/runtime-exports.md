@@ -120,6 +120,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 - `GlbError`, `PackError`, `buildPack`, `createPackWorkers`, `encodeJob`, `glbFromGltf`, `loadGlb`
 
+## `zorzajs/pack/analyze`
+
+- `ANALYSIS_MAX_BYTES`, `ANALYSIS_SCHEMA`, `ANALYSIS_VERSION`, `INSTANCING_MIN_PLACEMENTS`, `OVERSIZED_MIN_SIDE`, `OVERSIZED_TEXELS_PER_METRE`, `analyzeAsset`, `formatAnalysis`
+
 ## `zorzajs/pack/worker`
 
 - `servePack`

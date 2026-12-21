@@ -5,7 +5,7 @@
 
 | Tool | Purpose |
 | --- | --- |
-| [`cli.ts`](#clits-npx-zorzajs) | Published npm CLI (`npx zorzajs init`, `pack`, `inspect`, `audio`) |
+| [`cli.ts`](#clits-npx-zorzajs) | Published npm CLI (`npx zorzajs init`, `pack`, `inspect`, `analyze`, `audio`) |
 | [`cli.ts bench`, `cli.ts perf`](#cli-bench-and-perf) | Paired A/B runs and performance budgets, in a checkout of the repository |
 | [`build.ts`](#buildts) | Type-strip `src/`, `shaders/`, and `examples/` into `dist/` |
 | [`serve.ts`](#servets) | Dev server simulating restrictive iframe sandboxes |
@@ -34,12 +34,13 @@ Screenshots and benchmarks share the DevTools client in `tools/cdp.ts` and the b
 npx zorzajs init <name> [--template <template>] [--lang js|ts] [--yes]
 npx zorzajs pack <a.glb...> --out <file.bin> [--stats]
 npx zorzajs inspect <file.bin>
+npx zorzajs analyze <file.glb|file.gltf|file.bin> [--json] [--max-bytes <n>]
 npx zorzajs audio <sprite|manifest|envelope|loudness> ...
 node tools/cli.ts bench --compare <rev> --scene <id> [options]
 node tools/cli.ts perf --budget <file> [options]
 ```
 
-Entry point for the `zorzajs` binary shipped in the npm package. See the [project generator](../guides/init.md) for templates and defaults. The other commands delegate to `pack.ts` and `tools/audio/`.
+Entry point for the `zorzajs` binary shipped in the npm package. See the [project generator](../guides/init.md) for templates and defaults. The other commands delegate to `pack.ts`, [`analyze.ts`](#analyzets) and `tools/audio/`.
 
 ## CLI `bench` and `perf`
 
@@ -194,6 +195,36 @@ Textures stored as KTX2 files of Basis Universal data (`KHR_texture_basisu`: Bas
 Exit codes: `0` success, `1` refused input (prints the file and feature), `2` usage error. Warns on packs over 16 MiB.
 
 `pack.ts` runs the packer of `src/pack/` with Node's zlib (`tools/pack/node-codecs.ts`): its sections are compressed at zlib level 9 and memory level 9, impostor atlases at 6 and 8, and the same inputs give the same bytes. The same packer is the experimental [`zorzajs/pack`](api/packer.md) entry, which runs in a browser, a worker or Node with its own inflate and deflate: a pack it makes has the same content as the CLI's, and other bytes where compression differs ([Packing in the browser](../guides/packing-in-the-browser.md)). Zstandard-supercompressed KTX2 levels are read with Node's Zstandard where the release has it, and with the packer's own decompressor otherwise.
+
+## `analyze.ts`
+
+`npx zorzajs analyze <file>` says what an asset holds, where its bytes go and what looks wasteful. In a checkout it is `node tools/analyze.ts <file>`. The file can be a GLB, a glTF JSON document with its side files, or a `.bin` pack, and its content decides which. `inspect` is the other command: it verifies a pack and lists its sections.
+
+```sh
+npx zorzajs analyze scene.glb
+npx zorzajs analyze scene.glb --json > scene.analysis.json
+```
+
+The report lists meshes, materials, material variants, textures and animations, largest first. Byte counts come from the file. GPU and decoded texture sizes are estimates, one per compression family, and the command says nothing about frame time.
+
+Each finding names what it affects, the evidence and a way to check it.
+
+| `id` | What it found |
+| --- | --- |
+| `duplicate-image`, `duplicate-mesh` | The same bytes or geometry twice, by content hash |
+| `duplicate-material` | Materials that differ only in name |
+| `instancing-candidate` | One geometry under 3 or more nodes |
+| `instancing-expanded` | `EXT_mesh_gpu_instancing`, with the bytes before and after the packer expands it |
+| `oversized-texture` | A texture with over 8192 texels per metre on its least dense surface |
+| `missing-mips`, `npot-compressed` | A KTX2 image or pack variant with a short mip chain or a size that is not a power of two |
+| `unused-data` | Meshes, materials, images, accessors, buffer views or pack sections nothing refers to |
+| `unsupported-extension`, `unsupported-image` | What the packer ignores or refuses |
+
+The texel density check assumes glTF units are metres. It leaves out skinned meshes and Draco primitives. Analyse the GLB for instancing: a pack has its placements baked.
+
+`--json` prints schema `zorza-asset-analysis`, version 1: the `AssetAnalysis` record of [`analyzeAsset`](api/analyzer.md). `--max-bytes` sets the largest input, side files included; the default is 512 MiB. A glTF document can name files in its own folder and below only.
+
+Exit codes: `0` the file was analysed, `1` it cannot be read, `2` usage error. A file with findings still exits with `0`.
 
 ## `shot.ts`
 

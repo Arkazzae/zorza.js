@@ -170,6 +170,16 @@
       "api": [{ "pages": ["reference/api/packer"] }]
     },
     {
+      "id": "analyzer",
+      "name": "Asset analyzer",
+      "import": "zorzajs/pack/analyze",
+      "status": "experimental",
+      "importLine": "import { analyzeAsset } from 'zorzajs/pack/analyze';",
+      "summary": "Describe a GLB, a glTF document or a pack: where its bytes go, and what is duplicated, unused or larger than it needs to be.",
+      "source": "docs/reference/api/analyzer.md",
+      "api": [{ "pages": ["reference/api/analyzer"] }]
+    },
+    {
       "id": "geometry",
       "name": "Geometry",
       "import": "zorzajs/geometry",
