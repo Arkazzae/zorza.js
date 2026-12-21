@@ -93,6 +93,29 @@ test('WebGPU without timers, and a view list: a row per view, GPU time missing',
   });
 });
 
+test('WebGPU view lists: each view row gets its own GPU span, once', async () => {
+  await webgpu(true, async (engine) => {
+    const scene = await engine.createScene(content), camera = engine.createCamera(), side = engine.createCamera();
+    const views = await engine.prepareViews(scene, [
+      { camera, rect: { x: 0, y: 0, width: 32, height: 48 } }, { camera: side, rect: { x: 32, y: 0, width: 32, height: 48 } },
+    ]);
+    const trace = createTrace();
+    attach(engine, trace);
+    for (let f = 1; f <= 5; f++) { engine.frameViews(scene, views, f * 16); await settle(); }
+    const rows = trace.frames();
+    assert.equal(rows.length, 10);
+    const timed = rows.filter(r => r.gpuMs !== null);
+    // Both views of the frames whose readbacks came back while the trace listened.
+    assert.ok(timed.length >= 4 && timed.length % 2 === 0, String(timed.length));
+    for (const r of timed) assert.equal(r.gpuMs, 5, `frame ${r.frame} view ${r.view}`);
+    for (const view of [0, 1]) {
+      assert.equal(timed.filter(r => r.view === view).length, timed.length / 2, `view ${view}`);
+    }
+    // Nothing arrived twice: every sample found a row of its own that had none.
+    assert.equal(trace.counters.dropped, 0);
+  });
+});
+
 test('the start loop is recorded after each frame, and detaching twice leaves the engine as it was', async () => {
   await webgpu(false, async (engine, fake) => {
     const scene = await engine.createScene(content), camera = engine.createCamera();
