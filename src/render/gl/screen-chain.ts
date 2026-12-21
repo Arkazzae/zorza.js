@@ -17,7 +17,7 @@ import { FRAME_GLSL, GLSL_HEADER } from '../../../shaders/gl/common.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK } from '../hook-core.ts';
 import { type PlannedPass, type ScreenChainPlan } from '../screen-chain-plan.ts';
-import { chainValues, historyHolds, runsIn, targetSize, type HistoryKey, type SceneChain } from '../screen-chain-shared.ts';
+import { chainValues, historyHolds, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type SceneChain } from '../screen-chain-shared.ts';
 import { glslIdentifiers } from './identifiers.ts';
 import { DEPTH_PASS_FRAME_BINDING } from './screen-depth-pass.ts';
 import { glScreenDecls } from './screen-decls.ts';
@@ -25,6 +25,11 @@ import type { Targets } from './views-gl.ts';
 
 /** vec4 of a pass's rectangles before its sources': the view's origin, and the scene colour's rectangle. */
 const HEAD = 2;
+/** vec4 after its sources' of a pass that reads motion: the background's reprojection matrix. */
+const MOTION = 4;
+
+/** The vec4 of a pass's rectangles. */
+const rectCount = (pass: PlannedPass): number => HEAD + pass.sources.length + (pass.def.effect?.motion === true ? MOTION : 0);
 
 /** How the scene target is stored: whether it is range-compressed, and a transparent canvas's premultiplied colour. */
 export interface GlChainContext {
@@ -37,8 +42,26 @@ function compresses(c: GlChainContext, pass: PlannedPass): boolean {
   return c.rangeCompressed && pass.stage !== 'after-output';
 }
 
+/**
+ * An engine-owned pass's fragment stage (ScreenEffect): the declarations a hook pass has, the velocity after the
+ * inputs, then its source, which declares `main`. Rows stay GL's: it works in gl_FragCoord texels.
+ */
+function composeGlEffectPass(pass: PlannedPass, source: string, motion: boolean, transparent: boolean): string {
+  const def = pass.def;
+  return `${GLSL_HEADER}// ---- screen pass ${pass.name}: effect ${def.name}
+${FRAME_GLSL}
+uniform highp sampler2D sceneColor;
+${def.depth ? 'uniform highp sampler2D screenDepth;\n' : ''}uniform vec4 screenRects[${rectCount(pass)}];
+${def.blocks > 0 ? `layout(std140) uniform ${SCREEN_PARAMS_BLOCK} { vec4 screenParams[${def.blocks}]; };\n` : ''}${
+  pass.sources.map((_, k) => `uniform highp sampler2D screenInput${k};\n`).join('')}${
+  motion ? 'uniform highp sampler2D velocityTex;\n' : ''}const bool TRANSPARENT = ${transparent};
+out vec4 fragColor;
+${source}`;
+}
+
 /** One pass's fragment stage. */
 export function composeGlScreenPass(plan: ScreenChainPlan, pass: PlannedPass, c: GlChainContext): string {
+  if (pass.def.effect !== undefined) return composeGlEffectPass(pass, pass.def.effect.source, pass.def.effect.motion, c.transparent);
   const def = pass.def, decls = glScreenDecls(def), packed = compresses(c, pass);
   const straight = c.transparent ? '(c.a > 0.0 ? c.rgb / c.a : vec3(0.0))' : 'c.rgb';
   const tap = (texture: string, rect: string): string => `{
@@ -139,6 +162,8 @@ export interface GlChainFrame {
   renderHeight: number;
   width: number;
   height: number;
+  /** The view's temporal resolve when it runs this frame (gl/taa.ts), else null. */
+  temporal?: (ChainTemporal & { velocityTexture(): WebGLTexture | null }) | null;
 }
 
 interface Target {
@@ -184,6 +209,7 @@ class ViewState implements GlChainRun {
   parity = 0;
   holds = false;
   intoTexture = false;
+  temporal: GlChainFrame['temporal'] = null;
   renderWidth = 0; renderHeight = 0;
   x = 0; y = 0;
   readonly used: Int32Array;
@@ -199,7 +225,7 @@ class ViewState implements GlChainRun {
     this.mem = mem;
     this.used = new Int32Array(chain.plan.passes.length * 2);
     this.before = new Int32Array(chain.plan.passes.length * 2);
-    this.rects = chain.plan.passes.map((p) => new Float32Array((HEAD + p.sources.length) * 4));
+    this.rects = chain.plan.passes.map((p) => new Float32Array(rectCount(p) * 4));
   }
 
   private free(t: Target | null): void {
@@ -237,7 +263,12 @@ class ViewState implements GlChainRun {
 
   encode(after: boolean, scene: WebGLFramebuffer, depth: WebGLTexture | null): void {
     const passes = this.chain.plan.passes, stage = after ? 'after-temporal' : 'before-temporal';
-    for (let i = 0; i < passes.length; i++) if (passes[i].stage === stage && runsIn(passes[i], this.intoTexture)) this.draw(i, scene, depth);
+    for (let i = 0; i < passes.length; i++) {
+      const p = passes[i];
+      if (p.stage !== stage || !runsIn(p, this.intoTexture) || lacksMotion(p, this.temporal ?? null)) continue;
+      if (p.def.effect?.motion === true) this.rects[i].set(this.temporal!.reproject, (HEAD + p.sources.length) * 4);
+      this.draw(i, scene, depth);
+    }
   }
 
   private draw(i: number, scene: WebGLFramebuffer | null, depth: WebGLTexture | null): void {
@@ -262,10 +293,11 @@ class ViewState implements GlChainRun {
     const made = chain.programs[i];
     gl.useProgram(made.program);
     gl.uniform4fv(made.rects, this.rects[i]);
-    const sources = pass.sources.length, units = 2 + sources;
+    const sources = pass.sources.length, motion = pass.def.effect?.motion === true, units = 2 + sources + (motion ? 1 : 0);
     for (let u = 0; u < units; u++) {
       let texture: WebGLTexture | null = color;
       if (u === 1) texture = pass.def.depth ? depth : null;
+      else if (motion && u === 2 + sources) texture = this.temporal!.velocityTexture();
       else if (u > 1) {
         const s = pass.sources[u - 2], source = plan.passes[s.pass];
         texture = (source.history ? this.histories[s.pass]![s.history ? this.parity ^ 1 : this.parity] : this.slots[source.slot]!).texture.handle;
@@ -373,6 +405,7 @@ class Chain implements GlScreenChain {
     let v = this.views.get(targets);
     if (v === undefined) { v = new ViewState(this, mem); this.views.set(targets, v); }
     v.intoTexture = at.intoTexture;
+    v.temporal = at.temporal ?? null;
     let made = false;
     if (v.width !== targets.width || v.height !== targets.height || v.canvasWidth !== at.width || v.canvasHeight !== at.height || v.color !== targets.color) {
       v.width = targets.width; v.height = targets.height; v.canvasWidth = at.width; v.canvasHeight = at.height; v.color = targets.color;
@@ -415,6 +448,7 @@ function linkPass(gl: WebGL2RenderingContext, plan: ScreenChainPlan, pass: Plann
   gl.uniform1i(gl.getUniformLocation(program, 'sceneColor'), 0);
   gl.uniform1i(gl.getUniformLocation(program, 'screenDepth'), 1);
   for (let k = 0; k < pass.sources.length; k++) gl.uniform1i(gl.getUniformLocation(program, `screenInput${k}`), 2 + k);
+  gl.uniform1i(gl.getUniformLocation(program, 'velocityTex'), 2 + pass.sources.length);
   gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), DEPTH_PASS_FRAME_BINDING);
   const params = gl.getUniformBlockIndex(program, SCREEN_PARAMS_BLOCK);
   if (params !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, params, SCREEN_PARAMS_BINDING);

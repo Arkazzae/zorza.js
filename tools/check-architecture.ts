@@ -130,6 +130,11 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/core', why: 'ready-made looks (zorzajs/materials) refuse bad options with the load-time error class' },
     { to: 'src/render/hook-core.ts', typeOnly: true, why: 'each look is a portable hook description, HookDesc (RFC 20 rung 1)' },
   ],
+  'src/screen-effects': [
+    { to: 'src/core', why: 'the optional screen effects (zorzajs/screen-effects) refuse bad options with the load-time error class' },
+    { to: 'src/render/hook-core.ts', typeOnly: true, why: 'each effect is a list of screen passes' },
+    { to: 'shaders', why: 'the shader text of the backend in use, loaded by dynamic import with a scene that draws the effect' },
+  ],
   'src/devtools': [
     { to: 'src/core', why: 'load-time errors of the optional entry' },
     { to: 'src/engine.ts', typeOnly: true, from: ['src/devtools/attach.ts'], back: true, why: 'collection wraps the public engine methods' },

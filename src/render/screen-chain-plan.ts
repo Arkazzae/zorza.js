@@ -32,6 +32,8 @@ export interface ScreenChainContext {
   /** Whether rgba16float can be drawn into (WebGL 2: EXT_color_buffer_float). */
   readonly floatTargets: boolean;
   readonly maxSize: number;
+  /** Temporal antialiasing is on and can run, so there is per-pixel velocity to read. */
+  readonly velocity?: boolean;
 }
 
 /** A texture a pass binds besides the scene colour and depth: an earlier pass's output, or its own history. */
@@ -198,20 +200,25 @@ export async function planScreenChain(
     const where = `screen pass ${d.desc.name}`, hook = d.desc.hook as ScreenHookDesc | PendingScreenHook;
     const desc = 'loaded' in hook ? await hook.loaded : hook;
     const environment = inputEnvironment(d.aliases);
-    const def = checkScreenHookDesc(d.from.includes('depth') ? { ...desc, depth: true } : desc, context.engineNames,
+    let def = checkScreenHookDesc(d.from.includes('depth') ? { ...desc, depth: true } : desc, context.engineNames,
       { environment, afterOutput: d.stage === 2 });
     for (const a of d.aliases) {
       if (context.engineNames.has(`${a}At`)) fail(`${where}: input alias '${a}' makes '${a}At', a name of the engine's shader`);
     }
-    if (def.grade && context.fogSpace === 'srgb') {
+    if (def.grade && context.fogSpace === 'srgb' && desc.effect === undefined) {
       fail(`${where}: grade reads the scene's radiance, which a scene with display-space fog does not keep (its forward pass writes display colour)`);
     }
+    const effect = desc.effect;
+    // Only the WebGPU renderer gives a compile check, so its absence is the WebGL 2 renderer.
+    if (effect !== undefined) def = { ...def, effect: { motion: effect.motion, source: await effect.load(compile === null ? 'glsl' : 'wgsl') } };
     checked.push(def);
     const size = d.desc.output?.size;
     if (size !== undefined && (size[0] > context.maxSize || size[1] > context.maxSize)) fail(`${where}: output.size is above the context's ${context.maxSize} texels`);
     const textures = 1 + (def.depth ? 1 : 0) + new Set(d.from.filter((n) => n !== 'color' && n !== 'depth')).size;
     const dependency = d.from.find((n) => { const f = byName.get(n); return f !== undefined && skipped.has(f); });
-    const reason = d.desc.output?.format === 'rgba16float' && !context.floatTargets ? 'this context cannot draw into rgba16float'
+    const reason = effect?.motion === true && context.velocity !== true
+      ? 'it reads the per-pixel velocity that only temporal antialiasing writes: set engine.post.taa = true before createScene (engine.caps.taa says whether this device draws it)'
+      : d.desc.output?.format === 'rgba16float' && !context.floatTargets ? 'this context cannot draw into rgba16float'
       : textures > context.maxTextures ? `it binds ${textures} textures and this context takes ${context.maxTextures}`
         : dependency !== undefined ? `its input '${dependency}' is left out here` : null;
     if (reason === null) {

@@ -60,6 +60,8 @@ export interface ScreenHookDef {
   readonly grade: boolean;
   readonly display: boolean;
   readonly module: HookModule;
+  /** An engine-owned pass (ScreenEffect): its source in the backend's language, drawn in place of the hook. */
+  readonly effect?: { readonly motion: boolean; readonly source: string };
 }
 
 /**
@@ -111,6 +113,7 @@ export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<
   if (typeof d.wgsl !== 'string') fail(`screen hook ${d.name}: wgsl must be a string`);
   const where = `screen hook ${d.name}`;
   if (d.depth !== undefined && typeof d.depth !== 'boolean') fail(`${where}: depth must be a boolean`);
+  if (d.effect !== undefined && chain === undefined) fail(`${where}: a screen effect belongs in a list of passes: screen: [...]`);
   if (d.params !== undefined && (d.params === null || typeof d.params !== 'object' || Array.isArray(d.params))) {
     fail(`${where}: params must be an object of name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
   }

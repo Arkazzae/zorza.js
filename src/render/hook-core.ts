@@ -11,6 +11,17 @@ import type { HookModule } from '../gpu/hooks/wgsl-subset.ts';
 /** A hook parameter's type: one to four floats. */
 export type HookParamType = 'f32' | 'vec2f' | 'vec3f' | 'vec4f';
 
+/**
+ * The kind of screen pass whose shader is the engine's own, not a portable hook (zorzajs/screen-effects): it writes all
+ * four channels, and one that reads motion is left out of frames that have none. Made by the factories there.
+ */
+export interface ScreenEffect {
+  /** Reads the temporal resolve's per-pixel velocity (`velocityTex`), so it needs temporal antialiasing. */
+  readonly motion: boolean;
+  /** The pass's fragment stage for one backend's language, which follows the chain's declarations (screen-chain.ts). */
+  load(language: 'wgsl' | 'glsl'): Promise<string>;
+}
+
 export interface ScreenHookDesc {
   /** Unique in the engine among screen hooks: another scene may give it only with the same source and parameters. */
   readonly name: string;
@@ -23,6 +34,8 @@ export interface ScreenHookDesc {
    * the hook reads them as `c.params.<name>`. Declaration order packs them, each within one vec4f; they start at 0.
    */
   readonly params?: Readonly<Record<string, HookParamType>>;
+  /** Set by the factories of zorzajs/screen-effects; in a list of passes only. */
+  readonly effect?: ScreenEffect;
 }
 
 /** Where a screen pass runs among the post passes (ScreenPassDesc.stage). */

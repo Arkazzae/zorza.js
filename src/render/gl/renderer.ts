@@ -534,7 +534,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       try {
         const plan = await planScreenChain(list, {
           engineNames: GL_SCREEN_ENGINE_NAMES, fogSpace, maxTextures: gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number,
-          floatTargets: floatColor, maxSize: caps.maxTextureSize,
+          floatTargets: floatColor, maxSize: caps.maxTextureSize, velocity: floatColor && post.taa,
         }, screenHooks, null);
         if (plan.passes.length === 0) return null;
         return prepareGlScreenChain(record, plan, { rangeCompressed: programs.rangeCompressed, transparent }, programs);
@@ -1047,6 +1047,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         at.continuous = taaOn && !!viewRecord?.visibilityValid;
         at.fresh = view?.fresh === true; at.intoTexture = intoTexture;
         at.renderWidth = rw; at.renderHeight = rh; at.width = w; at.height = h;
+        at.temporal = taaOn ? resolve : null;
         // The canvas's targets go with the scene, a view's with its list.
         chainRun = chain.begin(targets, view === null ? scene.mem : frameMem, at);
         if (intoTexture ? chain.plan.textureDepth : chain.plan.needsDepth) {

@@ -4,6 +4,21 @@
 import type { PlannedPass, ScreenChainPlan, ScreenSlot } from './screen-chain-plan.ts';
 import type { ScreenParamValues } from './screen-hooks.ts';
 
+/**
+ * What a pass that reads motion takes from the view's temporal resolve: its frames since a reset (the frame that reset,
+ * after a cut or with a new camera, has counted only itself) and the reprojection of the background.
+ */
+export interface ChainTemporal {
+  readonly frames: number;
+  /** Last frame's view-projection times this frame's inverse, column-major, both without jitter. */
+  readonly reproject: Float32Array;
+}
+
+/** Whether `pass` has nothing to read this frame: it reads motion, and there is none. */
+export function lacksMotion(pass: PlannedPass, temporal: ChainTemporal | null): boolean {
+  return pass.def.effect?.motion === true && (temporal === null || temporal.frames <= 1);
+}
+
 /** A scene's pass chain as the engine's scene and water see it. */
 export interface SceneChain {
   readonly plan: ScreenChainPlan;

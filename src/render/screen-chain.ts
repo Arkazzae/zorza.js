@@ -14,17 +14,43 @@ import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createBufferWithData, createTexture } from '../gpu/resources-webgpu.ts';
 import { FRAME_WGSL } from './frame-uniforms.ts';
 import { type PlannedPass, type ScreenChainPlan } from './screen-chain-plan.ts';
-import { chainValues, historyHolds, runsIn, targetSize, type HistoryKey, type SceneChain } from './screen-chain-shared.ts';
+import { chainValues, historyHolds, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type SceneChain } from './screen-chain-shared.ts';
 import { SCREEN_DEPTH_FUNCTIONS, screenStructs } from './screen-hooks.ts';
 import type { RenderTargets } from './targets.ts';
 
 const FRAGMENT = 2;
 /** vec4f of a pass's uniform before its sources': the view's origin, and the scene colour's rectangle. */
 const HEAD = 2;
+/** vec4f after its sources' of a pass that reads motion: the background's reprojection matrix. */
+const MOTION = 4;
+
+/** The vec4f of a pass's view uniform. */
+const rects = (pass: PlannedPass): number => HEAD + pass.sources.length + (pass.def.effect?.motion === true ? MOTION : 0);
+
+/**
+ * An engine-owned pass's module (ScreenEffect): the bindings a hook pass has, the velocity after the inputs, then its
+ * fragment stage, which declares `fs_output`.
+ */
+function composeEffectPass(pass: PlannedPass, source: string, motion: boolean, transparent: boolean): string {
+  const def = pass.def;
+  const inputs = pass.sources.map((_, k) => `@group(0) @binding(${6 + k}) var screenInput${k}: texture_2d<f32>;\n`).join('');
+  return `// ---- screen pass ${pass.name}: effect ${def.name}
+${FRAME_WGSL}
+${fullscreen}
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(0) @binding(1) var sceneColor: texture_2d<f32>;
+@group(0) @binding(2) var linearSampler: sampler;
+${def.depth ? '@group(0) @binding(3) var screenDepth: texture_depth_2d;\n' : ''}// The view's origin, the rectangle in use of the scene colour and of each input, then the reprojection.
+@group(0) @binding(4) var<uniform> post: array<vec4f, ${rects(pass)}>;
+${def.blocks > 0 ? `@group(0) @binding(5) var<uniform> screenParams: array<vec4f, ${def.blocks}>;\n` : ''}${inputs}${
+  motion ? `@group(0) @binding(${6 + pass.sources.length}) var velocityTex: texture_2d<f32>;\n` : ''}const TRANSPARENT: bool = ${transparent};
+${source}`;
+}
 
 /** One pass's module. `transparent`: a transparent canvas's premultiplied scene colour. */
 export function composeScreenPass(pass: PlannedPass, transparent: boolean): string {
   const def = pass.def, p = def.params.length > 0;
+  if (def.effect !== undefined) return composeEffectPass(pass, def.effect.source, def.effect.motion, transparent);
   const straight = transparent ? 'select(vec3f(0.0), c.rgb / c.a, c.a > 0.0)' : 'c.rgb';
   const fields = def.params.map((q) => `screenParams[${q.offset >> 2}].${'xyzw'.slice(q.offset & 3, (q.offset & 3) + q.width)}`);
   const tap = (texture: string, rect: string): string => `{
@@ -103,6 +129,8 @@ export interface ChainFrame {
   /** The view was cut or made this frame. */
   fresh: boolean;
   intoTexture: boolean;
+  /** The view's temporal resolve when it runs this frame (taa-frame.ts), else null. */
+  temporal?: (ChainTemporal & { readonly velocityView: GPUTextureView | null }) | null;
 }
 
 /** One view's chain for the frame (post-chain.ts executePost and renderer.ts call it). */
@@ -156,6 +184,8 @@ class ViewState implements ChainRun {
   parity = 0;
   holds = false;
   intoTexture = false;
+  temporal: ChainFrame['temporal'] = null;
+  velocity: GPUTextureView | null = null;
   /** Used width and height of each pass's own target this frame, and the last frame's (history). */
   readonly used: Int32Array;
   readonly before: Int32Array;
@@ -185,7 +215,12 @@ class ViewState implements ChainRun {
 
   encode(encoder: GPUCommandEncoder, t: RenderTargets, after: boolean): void {
     const passes = this.chain.plan.passes, stage = after ? 'after-temporal' : 'before-temporal';
-    for (let i = 0; i < passes.length; i++) if (passes[i].stage === stage && runsIn(passes[i], this.intoTexture)) this.draw(encoder, t, i);
+    for (let i = 0; i < passes.length; i++) {
+      const p = passes[i];
+      if (p.stage !== stage || !runsIn(p, this.intoTexture) || lacksMotion(p, this.temporal ?? null)) continue;
+      if (p.def.effect?.motion === true) this.chain.reprojection(this.passes[i], p, this.temporal!.reproject);
+      this.draw(encoder, t, i);
+    }
   }
 
   draw(encoder: GPUCommandEncoder, t: RenderTargets, i: number): void {
@@ -293,13 +328,15 @@ class Chain implements ScreenChain {
     const depth = this.plan.needsDepth ? t.sceneDepthView : null;
     // A view's targets draw into a texture or into the canvas, for as long as they live.
     v.intoTexture = at.intoTexture;
+    v.temporal = at.temporal ?? null;
+    const velocity = v.temporal?.velocityView ?? null;
     let made = false;
     if (v.width !== t.width || v.height !== t.height || v.canvasWidth !== t.canvasWidth || v.canvasHeight !== t.canvasHeight) {
       this.allocate(v, t);
       made = true;
     }
-    if (made || v.scene !== t.sceneView || v.depth !== depth) {
-      v.scene = t.sceneView; v.depth = depth;
+    if (made || v.scene !== t.sceneView || v.depth !== depth || v.velocity !== velocity) {
+      v.scene = t.sceneView; v.depth = depth; v.velocity = velocity;
       this.bind(v, t);
     }
     v.holds = historyHolds(v.key, at.frame, at.camera, at.cuts, at.continuous) && !made && !at.fresh;
@@ -345,14 +382,15 @@ class Chain implements ScreenChain {
     for (const [i, pass] of plan.passes.entries()) {
       let state = v.passes[i];
       if (state === undefined) {
-        const data = new Float32Array((HEAD + pass.sources.length) * 4);
+        const data = new Float32Array(rects(pass) * 4);
         const color: GPURenderPassColorAttachment = { view: undefined as unknown as GPUTextureView, loadOp: pass.writesColor ? 'load' : 'clear', storeOp: 'store' };
         state = v.passes[i] = {
           uniform: createBuffer(device, v.mem, `screen.${pass.name}.view`, data.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
           data, dirty: true, groups: [], color, desc: { label: `screen pass ${pass.name}`, colorAttachments: [color] },
         };
       }
-      if (!runsIn(pass, v.intoTexture)) continue;
+      const motion = pass.def.effect?.motion === true;
+      if (!runsIn(pass, v.intoTexture) || (motion && v.velocity === null)) continue;
       const colorView = pass.writesColor ? v.slots[pass.copySlot]!.view : pass.stage === 'after-output' ? v.screen!.view : t.sceneView!;
       for (let parity = 0; parity < 2; parity++) {
         const entries: GPUBindGroupEntry[] = [
@@ -368,6 +406,7 @@ class Chain implements ScreenChain {
           const view = source.history ? v.histories[s.pass]![s.history ? parity ^ 1 : parity].view : v.slots[source.slot]!.view;
           entries.push({ binding: 6 + k, resource: view });
         }
+        if (motion) entries.push({ binding: 6 + pass.sources.length, resource: v.velocity! });
         state.groups[parity] = device.createBindGroup({ label: `screen pass ${pass.name}`, layout: this.layouts[i], entries });
       }
     }
@@ -377,6 +416,13 @@ class Chain implements ScreenChain {
         entries: [{ binding: 0, resource: v.screen!.view }, { binding: 1, resource: this.nearest }],
       });
     }
+  }
+
+  /** A motion pass's reprojection, which the temporal resolve has set by the time the pass is encoded. */
+  reprojection(state: PassState, pass: PlannedPass, reproject: Float32Array): void {
+    const at = (HEAD + pass.sources.length) * 4;
+    state.data.set(reproject, at);
+    this.device.queue.writeBuffer(state.uniform, at * 4, state.data.buffer, at * 4, MOTION * 16);
   }
 
   /** The sizes in use this frame, and each pass's uniform where they changed. */
@@ -441,8 +487,10 @@ export async function screenChainPipelines(
     ];
     if (def.depth) entries.push({ binding: 3, visibility: FRAGMENT, texture: { sampleType: 'depth' } });
     if (def.blocks > 0) entries.push({ binding: 5, visibility: FRAGMENT, buffer: { type: 'uniform' } });
+    const motion = def.effect?.motion === true;
+    if (motion) entries.push({ binding: 6 + pass.sources.length, visibility: FRAGMENT, texture: { sampleType: 'float' } });
     for (let k = 0; k < pass.sources.length; k++) entries.push({ binding: 6 + k, visibility: FRAGMENT, texture: { sampleType: 'float' } });
-    const key = `screen.chain.${def.depth ? 'd' : ''}${def.blocks > 0 ? 'p' : ''}${pass.sources.length}`;
+    const key = `screen.chain.${def.depth ? 'd' : ''}${def.blocks > 0 ? 'p' : ''}${motion ? 'v' : ''}${pass.sources.length}`;
     layouts[i] = bindGroupLayout(cache, key, entries);
     // Everything the module's text depends on besides the hook, which keeps its name's source for the engine's life.
     const signature = `${def.name}.${def.depth}.${pass.writesColor}.${pass.sources.map((s) => Number(s.history)).join('')}.`

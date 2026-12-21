@@ -758,7 +758,7 @@ async function buildRenderScene(
     const { planScreenChain } = await import('./screen-chain-plan.ts');
     const plan = await planScreenChain(opts.screen as readonly ScreenPassDesc[], {
       engineNames: screenEngineNames(), fogSpace, maxTextures: device.limits.maxSampledTexturesPerShaderStage ?? 16,
-      floatTargets: true, maxSize: device.limits.maxTextureDimension2D ?? 8192,
+      floatTargets: true, maxSize: device.limits.maxTextureDimension2D ?? 8192, velocity: r.post.settings.taa,
     }, r.screenHooks, (d, environment) => screenTools!.checkScreenHookCompiles(device, d, environment));
     if (plan.passes.length > 0) chainPlan = plan;
     checkSceneOpen(mem, 'createScene');
@@ -1331,6 +1331,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     at.x = view?.x ?? 0; at.y = view?.y ?? 0; at.frame = t.frame; at.camera = camera; at.cuts = r.post.cuts;
     at.continuous = resolve && !!record?.visibilityValid;
     at.fresh = view?.fresh === true; at.intoTexture = view !== undefined && view.texture !== null;
+    at.temporal = r.post.taaOn ? r.post.taa : null;
     // The canvas's targets go with the scene, a view's with its list.
     chainRun = chain.begin(targets, view === undefined ? scene.mem : r.mem, at);
   }

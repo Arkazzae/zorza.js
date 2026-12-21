@@ -51,6 +51,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './materials': 'src/materials/index.ts',
   './ui': 'src/ui/index.ts',
   './devtools': 'src/devtools/index.ts',
+  './screen-effects': 'src/screen-effects/index.ts',
 };
 
 const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
@@ -60,6 +61,10 @@ const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.
  * checked on the module Node loads; types (and values) on the entry's export declarations.
  */
 const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readonly string[] }>> = {
+  './screen-effects': {
+    values: ['antialias', 'motionBlur'],
+    types: ['AntialiasOptions', 'MotionBlurOptions', 'ScreenEffect'],
+  },
   './devtools': {
     values: [
       'createTrace', 'CPU_PHASES', 'GPU_PASSES', 'TRACE_MARKS', 'findSpike', 'frameCost', 'nearbyOrdinary', 'statistics', 'summarize',

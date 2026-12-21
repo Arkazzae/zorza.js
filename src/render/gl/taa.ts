@@ -91,6 +91,8 @@ export interface GlTaa extends TaaClock {
    * and blending off; leaves no framebuffer or program bound and texture unit 0 active.
    */
   encode(drawFbo: WebGLFramebuffer, sceneFbo: WebGLFramebuffer, scene: GlSceneTargets, rw: number, rh: number): void;
+  /** This frame's velocity, for a screen pass that reads motion; null before the targets exist. */
+  velocityTexture(): WebGLTexture | null;
   /** Engine.cut: the next frame starts afresh. */
   cut(): void;
   /**
@@ -630,6 +632,7 @@ function buildGlTaa(
     scratch: new Float32Array(16), prevViewProj: new Float32Array(16), reproject: new Float32Array(16),
 
     viewScale: 0, outputWidth: 0,
+    velocityTexture: () => t.velocity?.handle ?? null,
     snapshot(glScene) {
       const m = moversData;
       const transforms = glScene.dynamic.stores.tables[STORE_TRANSFORMS].texture, joints = glScene.jointTable.texture;
