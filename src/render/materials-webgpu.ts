@@ -11,7 +11,7 @@ import type { TextureDesc } from '../scene-contract/content-types.ts';
 import type { FogSpace } from './fog.ts';
 import {
   CLAMP_SAMPLER_KEY, DEFAULT_SAMPLER_KEY, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
-  FEATURE_TRANSMISSION_MAP, GROUP_ABSENT_SHIFT, NO_HOOK_TEXTURES, buildResolvedMaterialTables, featureSpecular, groupFeatures,
+  FEATURE_TRANSMISSION_MAP, GROUP_ABSENT_SHIFT, NO_HOOK_TEXTURES, buildResolvedMaterialTables, featureSpecular, groupFeatures, materialFeatures2,
   materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, samplerKey,
   withCapacity, type MaterialHook, type MaterialSet, type SamplerState,
 } from './materials.ts';
@@ -170,7 +170,7 @@ export function makeMaterialGroup(
   }
   if (!extra) return { group: plainGroup, plain: plainGroup };
   if (!featureLayout) fail(`material ${i} (${m.name}): KHR_materials_specular, glass or a clear coat needs the extended material layout`);
-  const features = groupFeatures(word) | hookGroup;
+  const features = groupFeatures(word, materialFeatures2(m)) | hookGroup;
   const group = device.createBindGroup({
     label,
     layout: featureLayout(features),
