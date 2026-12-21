@@ -2,7 +2,8 @@
 // widened over the clips' poses (pose-bounds.ts), its points and lines with their sections, and the model's record
 // and stats, which end its input.
 
-import type { TocLines, Vec3 } from '../asset/pack-format.ts';
+import type { TocLines, TocPropertyTarget, Vec3 } from '../asset/pack-format.ts';
+import type { PropertyChannel } from './pointer.ts';
 import { GlbError } from './glb.ts';
 import { chargePoses } from './budget.ts';
 import { cullRadiusOf, poseBounds } from './pose-bounds.ts';
@@ -10,6 +11,63 @@ import { selectedNodeName } from './select.ts';
 import { buildClips, type MaterialChannels } from './skin.ts';
 import type { PackBuild } from './build-state.ts';
 import type { ImagedModel } from './build-model-images.ts';
+
+const SKIPPED = ['metallic', 'roughness', 'normalScale', 'occlusionStrength', 'emissive', 'emissiveStrength'];
+
+/**
+ * The property channel `c` added to the animation's channels with what its pointer names in this model and the file's
+ * value there, or a warning that says why the model cannot animate it. A material with a volume has one pack material
+ * per scale of its placements, and each gets the channel.
+ */
+function addProperty(build: PackBuild, model: ImagedModel, c: PropertyChannel, where: string, out: MaterialChannels): void {
+  const { warn, materials } = build;
+  const { input, materialMap, volumes, firstMaterial, authored } = model;
+  const { property, index } = c;
+  const object = property.object === 'material' ? 'materials' : property.object === 'light' ? 'extensions/KHR_lights_punctual/lights' : `${property.object}s`;
+  const left = (why: string): void => warn(`${input.file}: ${where} animates /${object}/${index}/${property.path}, ${why}; left out`);
+  const add = (target: TocPropertyTarget): void => {
+    let at = out.properties.findIndex((t) => t.property === target.property && t.index === target.index);
+    if (at < 0) at = out.properties.push(target) - 1;
+    out.channels.push({ target: at, path: c.path, interpolation: c.interpolation, input: c.input, output: c.output });
+  };
+  const name = property.name;
+  if (property.object === 'material') {
+    const built = materialMap.get(index);
+    if (built === undefined) return left('a material no part of the model is drawn with');
+    for (const variant of volumes.get(index)?.values() ?? [built]) {
+      const m = materials[variant.index];
+      if (m.unlit && SKIPPED.includes(name)) return left('which an unlit material does not draw');
+      if (name === 'normalScale' && !m.normalTexture) return left('but the material has no normal map');
+      if (name === 'occlusionStrength' && !(m.ormPacked && m.occlusion)) return left('but the pack keeps no occlusion map of the material');
+      const rest = name === 'baseColor' ? m.baseColorFactor : name === 'metallic' ? [m.metallicFactor]
+        : name === 'roughness' ? [m.roughnessFactor] : name === 'normalScale' ? [m.normalScale]
+          : name === 'occlusionStrength' ? [m.occlusionStrength] : name === 'emissive' ? m.emissiveFactor : [m.emissiveStrength];
+      const other = name === 'emissive' ? [m.emissiveStrength] : name === 'emissiveStrength' ? [...m.emissiveFactor]
+        : name === 'baseColor' && m.alphaMode === 'opaque' ? [0] : undefined;
+      add({ property: name, index: variant.index - firstMaterial, rest: [...rest], ...(other ? { other } : {}) });
+    }
+    return;
+  }
+  if (!authored) return left('which only a pack made with authored: true keeps');
+  const missing = 'which is not in the packed scene';
+  let rest: number[];
+  if (property.object === 'node') {
+    const node = authored.nodes.find((n) => n.source === index);
+    if (!node) return left(missing);
+    rest = [node.visible ? 1 : 0];
+  } else if (property.object === 'camera') {
+    const camera = authored.cameras.find((n) => n.source === index);
+    if (!camera) return left(missing);
+    rest = [camera.type === 'perspective' ? camera.perspective.yfov : camera.orthographic.ymag];
+  } else {
+    const light = authored.lights.find((n) => n.source === index);
+    if (!light) return left(missing);
+    // A light without a range takes addAuthoredModel's default, 100.
+    rest = name === 'lightColor' ? [...light.color] : [name === 'intensity' ? light.intensity : name === 'range' ? light.range ?? 100
+      : name === 'innerAngle' ? light.spot!.innerConeAngle : light.spot!.outerConeAngle];
+  }
+  add({ property: name, index, rest });
+}
 
 /** The model's clips, pose bounds, points and lines, and its TOC record and stats, added to the build. */
 export function addClips(build: PackBuild, model: ImagedModel): void {
@@ -23,10 +81,14 @@ export function addClips(build: PackBuild, model: ImagedModel): void {
   const materialIndices = Array.from({ length: materials.length - firstMaterial }, (_, i) => firstMaterial + i);
   const materialChannels = pointers.map((list, a): MaterialChannels | null => {
     if (list.length === 0) return null;
-    const out: MaterialChannels = { targets: [], channels: [] };
+    const out: MaterialChannels = { targets: [], properties: [], channels: [] };
     // Target of each material and slot, found in a map: an animation can move every material of the file.
     const targetOf = new Map<string, number>();
     for (const c of list) {
+      if ('property' in c) {
+        addProperty(build, model, c, `animations[${a}]`, out);
+        continue;
+      }
       const built = materialMap.get(c.material);
       if (built === undefined) {
         warn(`${input.file}: animations[${a}] moves a texture transform of material ${c.material}, which no part of the model is drawn with; left out`);
@@ -64,6 +126,7 @@ export function addClips(build: PackBuild, model: ImagedModel): void {
       channelCount: c.channelCount,
       trackCount: c.trackCount,
       ...(c.targets ? { targets: c.targets } : {}),
+      ...(c.properties ? { properties: c.properties } : {}),
     });
     stats.clips.push({ name: c.name, channels: c.channelCount, tracks: c.trackCount, keys: c.keyCount, duration: c.duration });
   }

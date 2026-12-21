@@ -632,12 +632,18 @@ export const CLIP_PATH_WEIGHTS = 3;
 export const CLIP_PATH_TEXTURE_OFFSET = 4;
 export const CLIP_PATH_TEXTURE_ROTATION = 5;
 export const CLIP_PATH_TEXTURE_SCALE = 6;
+/**
+ * Path code of a property channel in a 'sampled-f32' clip (KHR_animation_pointer on a factor, a light, a camera or a
+ * node's visibility): the channel's `joint` word indexes TocClip.properties, and bits 16–31 of its path word hold the
+ * floats per value (×3 for cubicspline). Never 'reduced-q16'.
+ */
+export const CLIP_PATH_PROPERTY = 7;
 
 /** Floats per value of a channel with path code `path`: 3 translation or scale, 4 rotation, 2 or 1 a texture transform; `weights` for weights. */
 export function clipPathFloats(path: number, weights = 1): number {
   switch (path) {
     case 1: return 4;
-    case CLIP_PATH_WEIGHTS: return weights;
+    case CLIP_PATH_WEIGHTS: case CLIP_PATH_PROPERTY: return weights;
     case CLIP_PATH_TEXTURE_OFFSET: case CLIP_PATH_TEXTURE_SCALE: return 2;
     case CLIP_PATH_TEXTURE_ROTATION: return 1;
     default: return 3;
@@ -680,6 +686,23 @@ export interface TocClip {
    * a clip that has such channels, so other packs keep their bytes.
    */
   targets?: TocClipTarget[];
+  /** What its property channels move (CLIP_PATH_PROPERTY), indexed by their `joint` word; written only with them. */
+  properties?: TocPropertyTarget[];
+}
+
+/** One property a clip's property channels move (TocClip.properties). */
+export interface TocPropertyTarget {
+  /** A row of pointer-properties.ts. */
+  property: string;
+  /** A material: index into TocModel.materials. A light, camera or node: its glTF index (TocAuthoredScene `source`). */
+  index: number;
+  /** The file's value, which the clip returns to: one float per component (a switch 0 or 1). */
+  rest: number[];
+  /**
+   * What the value goes with: the file's emissive strength for `emissive`, its emissive factor for
+   * `emissiveStrength`, and [0] for the base colour of an opaque material, whose alpha glTF ignores.
+   */
+  other?: number[];
 }
 
 /**

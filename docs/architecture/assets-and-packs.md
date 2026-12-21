@@ -44,6 +44,12 @@ Four details deviate from the decision as written. First, a mask material whose 
 
 Measured on a desktop GPU (Chrome 158 under gamescope, `tier=high&shot=1`, 1920×1080, 360 frames), all 23 earlier viewer scenes stay pixel-identical to the build before, with the same pipeline counts, `lateCompiles` 0, and no GPU error. `scene=water` (34 pipelines, 25 on the low tier, also run with `fog=1`) repeats exactly. `track=const` (build-time placements written every frame) equals `track=still` (never written) to the pixel, and with `tile=0`, `static=1&at=0` (the same materials unanimated) equals `track=still` to the pixel, because an identity placement in the fragment stage is exact. With tiling, folding into the record and placing per pixel differ in 174 pixels by at most 3/255 at time 0; at the hold time 2,748 pixels differ by at most 3 and 36,608 more, all in the grille's shadow (the first deviation). A moving frame uploads one range, 1,344 B in `scene=water` (28 blocks of 48 B across regions 1–6 of 5 materials). All 40 packable quality models pack to the same bytes as before. Through the changed adapter, `TextureTransformTest`, `BoxAnimated`, and `AnimatedMorphCube` give the same figures as release 0.3.0 to the hundredth, and all agree.
 
+## Property channels (0.9.0)
+
+A pointer to a property of `src/core/pointer-properties.ts` becomes a channel with path `CLIP_PATH_PROPERTY` (7). Its `joint` word indexes `TocClip.properties`, and bits 16 to 31 of its path word hold the floats per value. Each entry keeps the property name, the index of its material (model-local), light, camera or node (glTF), and the file's value. `properties` is written only on clips with such channels.
+
+At load `loadAnimModel` rewrites them as morph-weight channels on weights added after the model's own, with the file's values as the rest weights (`src/anim/property-tracks.ts`). The graph then blends them with no code of its own. `bindProperties` receives the blended weights through `AnimWorld.bindMorph` and writes each value that changed through the public setters. A model without a skeleton gets one joint that takes no place in the scene's joint buffer.
+
 ## Upcoming asset extension (Decision 22)
 
 One remaining glTF extension is designed in the decision ledger:

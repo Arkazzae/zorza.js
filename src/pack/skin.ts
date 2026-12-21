@@ -7,13 +7,15 @@
 import {
   CLIP_ENCODING_REDUCED_Q16,
   CLIP_ENCODING_SAMPLED_F32,
+  CLIP_PATH_PROPERTY,
   CLIP_PATH_TEXTURE_OFFSET,
   CLIP_PATH_TEXTURE_ROTATION,
   CLIP_PATH_WEIGHTS,
   clipSectionLayout,
   skeletonSectionLayout,
 } from '../asset/pack-format.ts';
-import type { TocClipTarget } from '../asset/pack-format.ts';
+import type { TocClipTarget, TocPropertyTarget } from '../asset/pack-format.ts';
+import { pointerProperty } from '../core/pointer-properties.ts';
 import type { ClipData } from '../asset/pack-reader.ts';
 import { compressClip, type CompressionReport, type CompressOptions } from '../anim/compress.ts';
 import { GlbError, chargeBytes, readFloatAccessor } from './glb.ts';
@@ -174,6 +176,8 @@ export interface BuiltClip {
   keyCount: number;
   /** Compressed clips: sizes and measured error. */
   compression?: CompressionReport;
+  /** What its property channels move (TocClip.properties); absent when it has none. */
+  properties?: TocPropertyTarget[];
   /** What its material channels move (TocClip.targets); absent when it has none. */
   targets?: TocClipTarget[];
 }
@@ -184,6 +188,8 @@ export interface BuiltClip {
  */
 export interface MaterialChannels {
   targets: TocClipTarget[];
+  /** What its property channels (CLIP_PATH_PROPERTY) move; their `target` indexes this. */
+  properties: TocPropertyTarget[];
   channels: { target: number; path: number; interpolation: number; input: number; output: number }[];
 }
 
@@ -346,7 +352,10 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
     const entries = [...perSkeleton.entries()].sort((a, b) => a[0] - b[0]);
     const material = options.materials?.[animIndex] ?? null;
     if (material !== null && material.channels.length > 0) {
-      const list = material.channels.map((c): PendingChannel => ({ joint: c.target, path: c.path, interpolation: c.interpolation, input: c.input, output: c.output, count: 0 }));
+      const list = material.channels.map((c): PendingChannel => ({
+        joint: c.target, path: c.path, interpolation: c.interpolation, input: c.input, output: c.output,
+        count: c.path === CLIP_PATH_PROPERTY ? material.properties[c.target].rest.length : 0,
+      }));
       if (entries.length > 0) entries[0][1].push(...list);
       else entries.push([-1, list]);
     }
@@ -373,9 +382,21 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
       let keyCount = 0;
       for (const c of list) {
         const keys = times[trackOf.get(c.input) as number].length;
-        const type = c.path === CLIP_PATH_WEIGHTS || c.path === CLIP_PATH_TEXTURE_ROTATION ? 'SCALAR' : c.path === 1 ? 'VEC4'
-          : c.path >= CLIP_PATH_TEXTURE_OFFSET ? 'VEC2' : 'VEC3';
+        const property = c.path === CLIP_PATH_PROPERTY ? pointerProperty(material!.properties[c.joint].property)! : null;
+        const type = property !== null ? (c.count === 1 ? 'SCALAR' : `VEC${c.count}`)
+          : c.path === CLIP_PATH_WEIGHTS || c.path === CLIP_PATH_TEXTURE_ROTATION ? 'SCALAR' : c.path === 1 ? 'VEC4'
+            : c.path >= CLIP_PATH_TEXTURE_OFFSET ? 'VEC2' : 'VEC3';
         const out = readFloatAccessor(glb, c.output, `${where} sampler output`, [type]);
+        if (property !== null) {
+          // KHR_animation_pointer: a switch is unsigned bytes, false 0 and true anything else; a number is a float or
+          // a normalised integer.
+          const { componentType, normalized = false } = glb.json.accessors[c.output];
+          const boolean = property.type === 'boolean';
+          if (boolean ? componentType !== 5121 || normalized : componentType !== 5126 && !normalized) {
+            fail(`sampler output accessor ${c.output} has componentType ${componentType}${normalized ? ' (normalised)' : ''}; ${property.path} takes ${boolean ? 'unsigned bytes, not normalised' : 'floats or normalised integers'}`);
+          }
+          if (boolean) for (let i = 0; i < out.data.length; i++) out.data[i] = out.data[i] === 0 ? 0 : 1;
+        }
         // A weights channel has one value per target per key (glTF: per key, in-tangents, values, out-tangents).
         const expected = keys * (c.interpolation === 2 ? 3 : 1) * (c.path === CLIP_PATH_WEIGHTS ? c.count : 1);
         if (out.count !== expected) fail(`sampler output accessor ${c.output} has ${out.count} values, expected ${expected}`);
@@ -416,7 +437,7 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
         writeFloats(values[k]);
       });
       const clipName = perSkeleton.size > 1 ? `${name}/${skeletons[s].name}` : name;
-      const moves = list.some((c) => c.path >= CLIP_PATH_TEXTURE_OFFSET);
+      const moves = list.some((c) => c.path >= CLIP_PATH_TEXTURE_OFFSET && c.path !== CLIP_PATH_PROPERTY);
       const built: BuiltClip = {
         name: clipName,
         skeleton: s,
@@ -427,6 +448,7 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
         trackCount,
         keyCount,
         ...(moves && material !== null ? { targets: material.targets } : {}),
+        ...(list.some((c) => c.path === CLIP_PATH_PROPERTY) ? { properties: material!.properties } : {}),
       };
       // The compressor knows joints only: a clip that animates morph weights or materials stays sampled.
       const compress = list.some((c) => c.path === CLIP_PATH_WEIGHTS || c.path >= CLIP_PATH_TEXTURE_OFFSET) ? undefined : options.compress;

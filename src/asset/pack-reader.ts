@@ -18,7 +18,7 @@ import {
   CLIP_ENCODING_REDUCED_Q16,
   CLIP_ENCODING_SAMPLED_F32,
   CLIP_PATH_TEXTURE_OFFSET,
-  CLIP_PATH_TEXTURE_SCALE,
+  CLIP_PATH_PROPERTY,
   CLIP_PATH_WEIGHTS,
   PACK_HEADER_BYTES,
   PackError,
@@ -39,7 +39,7 @@ import {
 } from './pack-format.ts';
 import type {
   PackHeader, PackToc, ReducedClipFields, TextureVariantFormat, TocClearcoat, TocMaterial, TocSection, TocSpecular, TocTargetSlot, TocTexture,
-  TocAuthoredScene, TocTextureRef, TocTextureVariant,
+  TocAuthoredScene, TocTextureRef, TocTextureVariant, TocPropertyTarget,
 } from './pack-format.ts';
 import { normalFrameTurns, placeMaterialUv, slotRefs, type UvPlacement } from './texture-transform.ts';
 import { isDefaultSampler, placeMaterialSampler } from './texture-sampler.ts';
@@ -103,7 +103,8 @@ const authored = () => import('./pack-toc-authored.ts');
 async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc> {
   if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
   const toc = parseBaseToc(stored, tocEndOf(header));
-  if (toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => 'placements' in m)) {
+  if (toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => 'placements' in m)
+    || toc.clips.some(c => c.properties)) {
     (await authored()).checkAuthoredScenes(tocFields, toc);
   }
   return toc;
@@ -411,6 +412,8 @@ export interface ClipData {
    * Material animation); absent when the clip has none. src/anim/material-tracks.ts samples them.
    */
   readonly targets?: readonly ClipTarget[];
+  /** What its property channels (CLIP_PATH_PROPERTY) move; absent when it has none. src/anim/property-tracks.ts. */
+  readonly properties?: readonly TocPropertyTarget[];
 }
 
 /** A texture slot a clip's material channels move (TocClip.targets), with the transform the file gives it. */
@@ -907,8 +910,10 @@ export class Pack {
       const n = words[w + 1] >>> 16;
       const track = words[w + 2];
       const first = words[w + 3];
-      if (path > CLIP_PATH_TEXTURE_SCALE || interp > 2) fail(`channel ${k} has an invalid path or interpolation code`);
-      if (path >= CLIP_PATH_TEXTURE_OFFSET) {
+      if (path > CLIP_PATH_PROPERTY || interp > 2) fail(`channel ${k} has an invalid path or interpolation code`);
+      if (path === CLIP_PATH_PROPERTY) {
+        if (n !== c.properties?.[joint]?.rest.length) fail(`channel ${k} moves no property of ${n} floats`);
+      } else if (path >= CLIP_PATH_TEXTURE_OFFSET) {
         if (joint >= targetCount) fail(`channel ${k} moves target ${joint} of ${targetCount}`);
         if (n !== 0) fail(`channel ${k} has an invalid path word`);
       } else if (path === CLIP_PATH_WEIGHTS) {
@@ -943,6 +948,7 @@ export class Pack {
       data,
       ...(channelWeights ? { channelWeights } : {}),
       ...(c.targets ? { targets: this.clipTargets(c.model, c.targets) } : {}),
+      ...(c.properties ? { properties: c.properties } : {}),
     };
   }
 

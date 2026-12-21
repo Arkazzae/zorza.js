@@ -103,6 +103,8 @@ export interface AnimModel {
   readonly clips: readonly string[];
   /** The model's clip events. */
   readonly events: readonly EventDesc[];
+  /** Material, light, camera and visibility properties the clips animate (bindProperties); absent without any. */
+  readonly properties?: readonly import('./property-tracks.ts').AnimProperty[];
   /** @internal The clips by name, with the rest clip. */
   readonly _clipSet: ReadonlyMap<string, AnimClip>;
   /** @internal play()'s graph and, per clip, its looping state, its state played once, and its speed parameter. */

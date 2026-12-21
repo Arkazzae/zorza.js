@@ -37,7 +37,7 @@ The packer rejects an unsupported extension in `extensionsRequired`. It warns an
 | `EXT_mesh_gpu_instancing` | Supported | Expands translation, rotation, and scale into geometry parts, or keeps one mesh and the transforms with [`--shared-geometry`](api/packer.md#shared-geometry). It ignores custom instance attributes and rejects skinned instanced meshes or animation on the instanced node itself. |
 | `EXT_meshopt_compression` | Supported | Decodes compressed buffer views with the packer's own decoder, then packs the model as if it were stored uncompressed: attribute streams (version 0), triangle and index streams, and the octahedral, quaternion and exponential filters. A fallback buffer without bytes is accepted and never read, whether it is tagged `fallback: true` or the extension is required. A stream that breaks the specification fails, naming the file and the buffer view. |
 | `EXT_texture_webp` | Supported | Stores embedded WebP bytes for browser decoding. |
-| `KHR_animation_pointer` | Supported with limits | Keeps `KHR_texture_transform` offset, rotation, and scale channels for texture slots, including transmission and thickness. Other pointers, including scalar material factors and the clear coat's textures, are skipped with a warning. |
+| `KHR_animation_pointer` | Supported with limits | Keeps `KHR_texture_transform` offset, rotation, and scale channels for texture slots, and the properties under [Animation pointer](#animation-pointer). Other pointers are named in a warning and skipped. A malformed pointer and a wrong value type are refused. |
 | `KHR_draco_mesh_compression` | Supported | Decodes Draco 2.2 meshes (sequential and EdgeBreaker connectivity, all mesh prediction schemes and transforms, integer/quantized/normal/float attributes; metadata skipped) into `TRIANGLES`. See [Draco and clearcoat notes](#draco-and-clearcoat-notes) below. |
 | `KHR_lights_punctual` | Opt-in | With `authored: true`, preserve point, spot and directional lights. The runtime supplies a finite range for unbounded local lights. |
 | `KHR_node_visibility` | Opt-in | With `authored: true`, preserve local visibility. Use `addAuthoredModel` to apply hidden ancestors to drawing and picking. |
@@ -54,6 +54,17 @@ The packer rejects an unsupported extension in `extensionsRequired`. It warns an
 | `KHR_meshopt_compression` | Supported | As `EXT_meshopt_compression`, and also version 1 attribute streams and the color filter. |
 | `KHR_texture_basisu` | Supported | Decodes embedded KTX2 images of BasisLZ/ETC1S or UASTC data with the packer's own decoders, UASTC stored whole or supercompressed with Zstandard or zlib, and stores level 0 as a PNG of its pixels. That PNG gets mip levels and `--compress` variants as any PNG texture does. A texture that also names a PNG, JPEG, or WebP source packs from that image instead, stored as it is. One-channel textures decode to red, two-channel textures to red and green, such as a normal map's X and Y. Cube maps, texture arrays, 3D textures, and animations are rejected, naming the image. |
 | `KHR_texture_transform` | Supported with limits | Keeps the applicable texture coordinate set, offset, rotation, and scale through baking or draw-time transforms. Each slot can use either stored set. |
+
+### Animation pointer
+
+| Object | Properties | Needs |
+| --- | --- | --- |
+| Material | `baseColorFactor`, `metallicFactor`, `roughnessFactor`, `emissiveFactor`, `emissiveStrength`, normal `scale`, occlusion `strength` | Nothing |
+| Light | `color`, `intensity`, `range`, `spot/innerConeAngle`, `spot/outerConeAngle` | `authored: true` |
+| Camera | `perspective/yfov`, `orthographic/ymag` | `authored: true` |
+| Node | `KHR_node_visibility/visible`, `STEP` only | `authored: true` |
+
+An unlit material animates its base colour only. The normal scale needs a normal map, and the occlusion strength needs an occlusion map in the ORM texture. The alpha of an `OPAQUE` material is ignored, as glTF says. `alphaCutoff`, `orthographic/xmag`, clip planes, node transforms and morph weights given as pointers are skipped with a warning. [Property tracks](../guides/animation.md#property-tracks) shows how to play them.
 
 ### Draco and clearcoat notes
 
