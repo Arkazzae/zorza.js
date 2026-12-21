@@ -5,6 +5,8 @@
 
 import { fail } from '../core/assert.ts';
 import { hexToLinear } from '../core/math/color.ts';
+import type { ScreenPassDesc } from './hook-core.ts';
+import type { SceneChain } from './screen-chain-shared.ts';
 import type { PendingScreenHook, ScreenHookDesc, ScreenParamValues } from './screen-hooks.ts';
 
 /**
@@ -30,6 +32,11 @@ export interface WaterOptions {
    * straight behind the surface; 1 moves it the whole way. @default 0.65
    */
   readonly refraction?: number;
+  /**
+   * Whether the surface searches the screen for what it reflects. false reflects the sky alone and costs no march;
+   * the bed, its refraction, absorption and foam stay. @default true
+   */
+  readonly reflections?: boolean;
   /**
    * Share of light the surface reflects when seen straight down, 0 to 1 (Schlick's F0); it rises to 1 at grazing
    * angles. The default is the air to water interface. @default 0.0204
@@ -64,6 +71,8 @@ export interface Water {
   reach: number;
   /** Depth of water over which the foam fades out, in world units, 0 or more; 0 turns foam off. @default 0.12 */
   foam: number;
+  /** Whether the surface searches the screen for what it reflects; false reflects the sky alone. @default true */
+  reflections: boolean;
   /** How far the bed seen through the surface shifts towards the refracted ray, 0 to 1. @default 0.65 */
   refraction: number;
   /** Share of light reflected when seen straight down, 0 to 1; it rises to 1 at grazing angles. @default 0.0204 */
@@ -122,6 +131,8 @@ class WaterObject implements Water {
   boundsRead: readonly [number, number, number, number] | null = null;
   absorptionRead: readonly [number, number, number] | null = null;
   skyRead: readonly [number, number, number] | null = null;
+  /** Water.reflections: false uploads a reach of 0, which ends the march before its first step (water.wgsl.ts). */
+  marches = true;
 
   constructor(options: WaterOptions) {
     if (options === null || typeof options !== 'object') fail('createWater: expected an options object with bounds');
@@ -141,6 +152,7 @@ class WaterObject implements Water {
     if (options.reflectance !== undefined) this.reflectance = options.reflectance;
     if (options.absorption !== undefined) this.absorption = options.absorption;
     if (options.sky !== undefined) this.sky = options.sky;
+    if (options.reflections !== undefined) this.reflections = options.reflections;
     // A failed load is reported by the scene that waits for it.
     loadWaterHook().catch(() => {});
     Object.seal(this);
@@ -160,6 +172,12 @@ class WaterObject implements Water {
   set reach(value: number) {
     if (!finite(value) || !(Math.fround(value) > 0)) fail('water.reach: expected a finite number of world units above 0');
     this.put(REACH, value);
+  }
+  get reflections(): boolean { return this.marches; }
+  set reflections(value: boolean) {
+    if (typeof value !== 'boolean') fail('water.reflections: expected true or false');
+    this.marches = value;
+    this.sync(REACH, 1);
   }
   get foam(): number { return this.v[FOAM]; }
   set foam(value: number) {
@@ -232,7 +250,7 @@ class WaterObject implements Water {
     if (block === null) return;
     if (this.owner!.destroyed) { this.block = null; this.owner = null; return; }
     for (let i = start; i < start + count; i++) {
-      const f = Math.fround(this.v[i]);
+      const f = i === REACH && !this.marches ? 0 : Math.fround(this.v[i]);
       if (block.data[i] !== f) { block.data[i] = f; block.dirty = true; }
     }
   }
@@ -240,6 +258,7 @@ class WaterObject implements Water {
   /** SceneOptions.screenParams of the numbers written. */
   params(): Record<string, readonly number[]> {
     const v = Array.from(this.v);
+    if (!this.marches) v[REACH] = 0;
     return { shore: v.slice(0, 4), waterPlane: v.slice(4, 8), extinction: v.slice(8, 12), environment: v.slice(12, 16) };
   }
 
@@ -253,8 +272,18 @@ class WaterObject implements Water {
   ): Promise<S> {
     const owner = this.owner;
     if (owner === LOADING || (owner !== null && !owner.destroyed)) fail('createScene: this water belongs to another scene; destroy that scene first');
-    if (options?.screen !== undefined) fail('createScene: water takes the scene\'s screen hook; give water or SceneOptions.screen, not both');
-    if (options?.screenParams !== undefined) fail('createScene: water sets the screen hook\'s parameters itself; give the Water\'s fields instead of SceneOptions.screenParams');
+    const screen = options?.screen as ScreenHookDesc | readonly ScreenPassDesc[] | undefined;
+    const list = Array.isArray(screen) ? screen as readonly ScreenPassDesc[] : null;
+    const single = list === null ? screen as ScreenHookDesc | undefined : undefined;
+    // Beside other passes water is one more of the chain (screen-chain-plan.ts), the last before the temporal resolve:
+    // it refracts and reflects what the passes before it made, such as contact lighting's darkened bed.
+    if (single !== undefined && single.depth !== true) {
+      fail('createScene: beside water, give SceneOptions.screen as a list of passes, or one hook that reads depth (contactLighting)');
+    }
+    if (single === undefined && options?.screenParams !== undefined) {
+      fail(list === null ? 'createScene: water sets the screen hook\'s parameters itself; give the Water\'s fields instead of SceneOptions.screenParams'
+        : 'createScene: a list of screen passes takes each pass\'s values in its params, not SceneOptions.screenParams');
+    }
     this.owner = LOADING;
     this.block = null;
     let built: Promise<S>;
@@ -262,14 +291,21 @@ class WaterObject implements Water {
       const { water: _, ...rest } = content;
       const loaded = loadWaterHook();
       loaded.catch(() => {}); // the backend awaits it, unless its build failed first
-      const screen: PendingScreenHook = { name: WATER_HOOK, depth: true, wgsl: '', params: WATER_PARAMS, loaded };
-      built = create(rest, { ...options, screen, screenParams: this.params() });
+      const hook: PendingScreenHook = { name: WATER_HOOK, depth: true, wgsl: '', params: WATER_PARAMS, loaded };
+      if (screen === undefined) built = create(rest, { ...options, screen: hook, screenParams: this.params() });
+      else {
+        const before = list ?? [{ name: single!.name, hook: single!, params: options!.screenParams as ScreenPassDesc['params'] }];
+        const passes: ScreenPassDesc[] = [...before, { name: WATER_HOOK, hook, params: this.params() }];
+        const { screenParams: _values, ...others } = options!;
+        built = create(rest, { ...others, screen: passes });
+      }
     } catch (error) {
       this.owner = null;
       throw error;
     }
     return built.then((scene) => {
-      const values = (scene.internal as { readonly screen?: { readonly values: ScreenParamValues } | null }).screen?.values ?? null;
+      const internal = scene.internal as { readonly screen?: { readonly values: ScreenParamValues } | null; readonly chain?: SceneChain | null };
+      const values = internal.chain?.values(WATER_HOOK) ?? internal.screen?.values ?? null;
       this.owner = scene;
       this.block = values;
       if (values !== null) values.water = true;
@@ -293,7 +329,8 @@ const rgb = new Float64Array(3);
  * @experimental Creates screen-space water over an opaque bed and starts loading its shader; returns at once. Give it to
  * `Engine.createScene` beside `meshes` as `water`, and change its fields at any time.
  *
- * The water takes the scene's one screen hook, so `SceneOptions.screen` and `screenParams` are refused beside it. Supply
+ * Water is a screen pass that reads depth. `SceneOptions.screen` beside it may be a list of passes or one hook that
+ * reads depth, such as `contactLighting()`: water then runs after them, before the temporal resolve. Supply
  * the bed, the banks and obstacles as opaque geometry, with the surface open. It needs scene-linear colour (no fog in
  * `'srgb'` space).
  *

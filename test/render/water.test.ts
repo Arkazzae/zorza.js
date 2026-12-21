@@ -184,12 +184,13 @@ test('a water belongs to one live scene; after destroy it serves another and kee
   } finally { fake.restore(); }
 });
 
-test('water refuses SceneOptions.screen and screenParams beside it and stays free', async () => {
+test('water refuses a single screen hook without depth and screenParams beside it, and stays free', async () => {
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas);
     const lake = createWater({ bounds });
-    await assert.rejects(engine.createScene({ ...content, water: lake }, { screen: depth }), /give water or SceneOptions\.screen, not both/);
+    const flat = { name: 'flat', wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr; }' };
+    await assert.rejects(engine.createScene({ ...content, water: lake }, { screen: flat }), /a list of passes, or one hook that reads depth/);
     await assert.rejects(engine.createScene({ ...content, water: lake }, { screenParams: { shore: [0, 0, 1, 1] } }), /instead of SceneOptions\.screenParams/);
     await assert.rejects(engine.createScene({ ...content, water: {} as Water }), /water must be made by createWater/);
     const scene = await engine.createScene({ ...content, water: lake });
