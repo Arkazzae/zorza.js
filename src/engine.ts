@@ -76,7 +76,7 @@ export type { Volume } from './scene/volume-object.ts';
 import type { VolumeCapabilities, VolumeDesc } from './render/volume-fields.ts';
 
 export type {
-  SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
+  SceneContent, MeshDesc, InstanceSourceDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
   TextureSlot, Named, NamedContent,
 } from './scene-contract/content-types.ts';
 export type { Material } from './scene/material-object.ts';
@@ -334,7 +334,8 @@ export interface Scene {
    * Nearest triangle along a ray (Float32Array(6): origin, direction; rayFromCss and rayFromCamera in zorzajs/input
    * give one from the near plane with a unit direction) among the static placements and the live, visible dynamic
    * instances of the meshes that say `pick: true`. Writes it to hit (createMeshHit) and
-   * returns whether there was one; hit.object is the object of scene.add that was hit, or null. Allocation-free. Instances are tested where their transforms are now, attached children where the last
+   * returns whether there was one; hit.object is the object of scene.add that was hit, or null (hit.block and
+   * blockIndex name an instance of addMany, hit.sourceNode and sourceInstance an imported instanced copy). Allocation-free. Instances are tested where their transforms are now, attached children where the last
    * frame put them. Throws in a scene where no mesh says `pick: true`; false once the scene is destroyed.
    */
   pick(ray: ArrayLike<number>, hit: MeshHit, mask?: number): boolean;
@@ -898,9 +899,9 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     }
     stats.sceneBuildMs = internal.buildMs;
     const editor = sceneOptions?.editable === true ? editing!.edits.createEditor(e.backend, internal, content, editing!.queue) : null;
-    // Picking's copy of a mesh follows its vertex updates.
+    // Picking's copies follow the meshes edits add, replace, update and release.
     if (editor !== null && picker !== null && meshPicking !== null) {
-      editor.onPublished((plan) => { for (const u of [...plan.replaceMeshes, ...plan.updateMeshes]) meshPicking.updatePickMesh(picker, u.index, u.desc); });
+      editor.onPublished((plan) => meshPicking.syncPickMeshes(picker, plan, internal.meshArena!));
     }
     const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor, meshPicking, linePicking, {
       canvas, camera: (s) => (shownScene === s ? shownCamera : null),

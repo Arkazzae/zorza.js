@@ -2,6 +2,7 @@
 // nothing at run time, so a game that imports addMany does not pull the scene's code into its start.
 
 import type { DynamicSet } from '../render/dynamic-draws.ts';
+import type { Many } from './many.ts';
 
 /** The scene side of a block of instances, made by the scene (src/engine-scene.ts) at its first addMany. */
 export interface ManyHost {
@@ -9,6 +10,8 @@ export interface ManyHost {
   dyn(): DynamicSet | null;
   /** Reserves `count` new slots in a row for mesh `mesh` (a name or an index), every one visible; returns the first. */
   reserve(mesh: number | string, count: number): number;
+  /** Notes the block made of the slots last reserved, so a pick can name it. */
+  own(block: Many): void;
   /** Marks slots [first, first + count) moved. */
   moved(first: number, count: number): void;
   /** Shows or hides slot `slot`. */

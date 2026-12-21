@@ -197,7 +197,7 @@ test('mesh picking: options are checked, and only the meshes that take part are 
   assert.throws(() => createMeshPicker({ meshes: [box] }, { meshes: [1] }), /mesh 1 out of range/);
   assert.throws(() => createMeshPicker({ meshes: [box] }, { meshes: [0.5] }), /out of range/);
   assert.throws(() => createMeshPicker({ meshes: [box] }, null as never), /expected \{ meshes/);
-  assert.throws(() => createMeshPicker({ meshes: [{ ...box, layout: 'skinned' }] }, { meshes: [0] }), /skinned vertex layout; picking supports the static layout only/);
+  assert.throws(() => createMeshPicker({ meshes: [{ ...box, layout: 'skinned' }] }, { meshes: [0] }), /vertex bytes, expected \d+ × 32/);
   assert.throws(() => createMeshPicker({ meshes: [{ ...box, morph: {} }] }, { meshes: [0] }), /morph targets/);
   const bad = new Uint16Array(box.indices.buffer.slice(box.indices.byteOffset, box.indices.byteOffset + box.indices.byteLength));
   bad[4] = box.vertexCount;
@@ -207,10 +207,11 @@ test('mesh picking: options are checked, and only the meshes that take part are 
   assert.ok(one.meshes[0] !== null && one.meshes[1] === null);
   const both = createMeshPicker({ meshes: [box, other] }, { meshes: ['box', 'other'] });
   const pm = one.meshes[0]!;
+  const [tree] = pm.trees;
   const copy = 12 * box.vertexCount + 4 * box.vertexCount + 2 * (box.indices.byteLength / 2) + 4 * 3 + 64
-    + pm.nodes.byteLength + pm.links.byteLength + pm.order.byteLength;
+    + pm.submeshFirst.byteLength + pm.sources.byteLength + tree.nodes.byteLength + tree.links.byteLength + tree.order.byteLength;
   // 42 triangles: 6 leaves (five of 8, one of 2) and 5 inner nodes, 32 B each, and 4 B per triangle of order.
-  assert.equal(pm.nodes.byteLength + pm.links.byteLength + pm.order.byteLength, 11 * 32 + 42 * 4);
+  assert.equal(tree.nodes.byteLength + tree.links.byteLength + tree.order.byteLength, 11 * 32 + 42 * 4);
   assert.equal(one.bytes, copy);
   assert.equal(both.bytes, 2 * copy);
   assert.equal(createMeshPicker({ meshes: [box] }, { meshes: [] }).bytes, 0);
@@ -276,7 +277,7 @@ test('mesh picking: the BVH finds what testing every triangle in the world finds
     { mesh: 0, position: [0, 9, 0], q: randomQuat(rng), axes: [0.6, -1.2, 0.9], id: 4 },
   ];
   const picker = createMeshPicker({ meshes }, { meshes: [0, 1] });
-  assert.ok(picker.meshes[1]!.nodes.length / 6 > 100, 'a deep tree');
+  assert.ok(picker.meshes[1]!.trees[0].nodes.length / 6 > 100, 'a deep tree');
   const inst = slots(8, true);
   for (const [k, p] of placements.entries()) put(inst, k + 1, p.id, p.mesh, p.position, p.q, p.axes);
   const oracle = bruteForce(meshes, placements);

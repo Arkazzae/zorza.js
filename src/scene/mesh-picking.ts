@@ -11,19 +11,30 @@
 // two-sided all the same, so a surface seen from behind is hit whatever its material culls.
 //
 // Positions and uv0 decode as the renderer decodes them (src/render/vertex-layout.ts decodeVertices):
-// aabbMin + u16 / 65535 × (aabbMax − aabbMin). Only meshes in the static vertex layout without morph targets can
-// take part: a skinned or morphed mesh is drawn in poses this copy does not hold.
+// aabbMin + u16 / 65535 × (aabbMax − aabbMin).
 //
-// Each copy has a bounding volume hierarchy over its triangles, built once: splits of the triangle centroids on
-// the longest axis, near the median at a multiple of LEAF so that the leaves are full, the boxes in local space.
-// A pick walks it per instance, nearest child first, skipping every box the ray enters beyond the nearest hit.
+// Rigid parts stored as joints (rigid node animation and selected nodes, src/pack/rigid.ts) are a skinned mesh in
+// which every vertex follows one joint at full weight and every triangle one joint. Their triangles are grouped by
+// joint, and a pick moves the ray by the inverse of the joint's matrix in the scene's palette (the 3×4 row-major
+// rows that shaders/common.wgsl.ts skinRows reads, at the instance's joint offset), so the hit is on the part where it
+// is drawn. A mesh that bends (a vertex with two joints, a triangle across joints) or has morph targets is drawn in
+// poses this copy does not hold, and is refused.
 //
-// The input types are structural (the fields of src/render/content-types.ts MeshDesc and StaticInstanceDesc that
-// picking reads), so this module depends on core only.
+// Each copy has a bounding volume hierarchy per joint over its triangles (one for a static mesh), built once: splits
+// of the triangle centroids on the longest axis, near the median at a multiple of LEAF so that the leaves are full,
+// the boxes in mesh space. A pick walks them per instance, nearest child first, skipping every box the ray enters
+// beyond the nearest hit.
+//
+// The meshes are indexed as the instance slots name them (arena indices); an editable scene's edits move them
+// (syncPickMeshes).
+//
+// The input types are structural (the fields of src/scene-contract/content-types.ts MeshDesc and StaticInstanceDesc
+// that picking reads), so this module depends on core only.
 
 import { fail } from '../core/assert.ts';
 import { createMeshHit, resetMeshHit } from './pick-hits.ts';
 import type { Instance } from './instance.ts';
+import type { Many } from './many.ts';
 
 /** The fields of a mesh (MeshDesc) that picking reads. */
 export interface PickMeshSource {
@@ -38,6 +49,8 @@ export interface PickMeshSource {
   readonly uvMin: ArrayLike<number>;
   readonly uvMax: ArrayLike<number>;
   readonly morph?: unknown;
+  /** MeshDesc.instanceSources: which index ranges are copies of an instanced node. */
+  readonly instanceSources?: readonly { readonly firstIndex: number; readonly indexCount: number; readonly node: number; readonly instance: number }[];
   readonly submeshes: readonly { readonly firstIndex: number; readonly indexCount: number; readonly baseVertex?: number }[];
   /** MeshDesc.pick: the mesh takes part. */
   readonly pick?: boolean;
@@ -61,14 +74,25 @@ export interface PickContentSource {
 
 /** Internal selection for standalone picker clients. */
 export interface PickOptions {
-  /** Mesh names or indices. Each mesh must use the static vertex layout and have no morph targets. */
+  /** Mesh names or indices. Each mesh must be static or rigid parts stored as joints, without morph targets. */
   readonly meshes: readonly (string | number)[];
 }
 
 /** The nearest triangle a pick found (createMeshHit). */
 export interface MeshHit {
-  /** The object of scene.add hit, or null for a static placement, an instance made otherwise, or no hit. */
+  /** The object of scene.add hit, or null for a static placement, an instance of addMany, or no hit. */
   object: Instance | null;
+  /** The block of addMany hit, or null. */
+  block: Many | null;
+  /** Instance of `block` hit, from 0 (its poses start at blockIndex × 8 of Many.transforms), or −1. */
+  blockIndex: number;
+  /**
+   * For a triangle of an imported EXT_mesh_gpu_instancing copy: the glTF node that carries the extension, else −1.
+   * Only packs made from 0.9.0 say it.
+   */
+  sourceNode: number;
+  /** Which of that node's instances, from 0 in the order of its accessors, or −1. */
+  sourceInstance: number;
   /** Index of the static placement hit in SceneContent.statics, or −1 for a dynamic instance. */
   staticIndex: number;
   /** Mesh index, −1 when nothing was hit. */
@@ -88,8 +112,22 @@ export interface MeshHit {
 
 export { createMeshHit, resetMeshHit };
 
+/** One hierarchy of a picking copy: the triangles that follow one joint, or all of a static mesh. */
+interface PickTree {
+  /** Joint within the instance's palette, or −1 for a static mesh. */
+  readonly joint: number;
+  /** BVH node boxes, min xyz and max xyz in mesh space (node 0 is the root; none for a mesh without triangles). */
+  readonly nodes: Float32Array;
+  /** Per node: a leaf's first entry in `order` and its count, or an inner node's first child (the second follows) and 0. */
+  readonly links: Uint32Array;
+  /** Triangles in leaf order. */
+  readonly order: Uint32Array;
+}
+
 /** The picking copy of one mesh. */
 interface PickMesh {
+  /** The mesh's index in the scene's content (MeshHit.mesh); its own place in MeshPicker.meshes is the arena's. */
+  readonly content: number;
   /** Local xyz per vertex. */
   readonly positions: Float32Array;
   /** Quantised uv0 per vertex, as stored: uvMin + u16 / 65535 × (uvMax − uvMin). */
@@ -100,12 +138,11 @@ interface PickMesh {
   readonly indices: Uint16Array | Uint32Array;
   /** Triangle where each submesh starts in `indices`, and the total at the end. */
   readonly submeshStart: Int32Array;
-  /** BVH node boxes, min xyz and max xyz in local space (node 0 is the root; none for a mesh without triangles). */
-  readonly nodes: Float32Array;
-  /** Per node: a leaf's first entry in `order` and its count, or an inner node's first child (the second follows) and 0. */
-  readonly links: Uint32Array;
-  /** Triangles in leaf order. */
-  readonly order: Uint32Array;
+  /** Each submesh's firstIndex in MeshDesc.indices. */
+  readonly submeshFirst: Uint32Array;
+  /** instanceSources as four words a range (first index, end, node, instance), by first index; empty without. */
+  readonly sources: Int32Array;
+  readonly trees: readonly PickTree[];
 }
 
 /** Triangles per BVH leaf at most. */
@@ -117,24 +154,25 @@ const STATIC_FLOATS = 10;
 export interface MeshPicker {
   /** Renderer handle from the latest query. Zero on a miss or a static hit. */
   handle: number;
-  /** Per mesh index: its picking copy, or null for a mesh that does not take part. */
-  readonly meshes: readonly (PickMesh | null)[];
+  /** Per arena mesh index (the content index until an edit moves it): its picking copy, or null. */
+  readonly meshes: (PickMesh | null)[];
   /** Static placements of the meshes that take part. */
   readonly staticCount: number;
   readonly staticPlace: Float64Array;
+  /** Their meshes, as `meshes` indexes them. */
   readonly staticMesh: Int32Array;
   /** Their indices in SceneContent.statics. */
   readonly staticIndex: Int32Array;
   /** Their visibility bits. */
   readonly staticVisibility: Uint32Array;
   /** CPU bytes the picker holds. */
-  readonly bytes: number;
+  bytes: number;
 }
 
 /**
  * Copies what picking needs from the content, for the meshes that say `pick: true` and those `options` lists. Throws
- * EngineError for an unknown mesh, a mesh in another layout than static or with morph targets, and an index out of its
- * mesh's vertex range.
+ * EngineError for an unknown mesh, a mesh that bends (skinned but not rigid parts) or has morph targets, and an index
+ * out of its mesh's vertex range.
  */
 export function createMeshPicker(content: PickContentSource, options?: PickOptions): MeshPicker {
   const n = content.meshes.length;
@@ -155,13 +193,9 @@ export function createMeshPicker(content: PickContentSource, options?: PickOptio
     }
     if (meshes[i] !== null) continue;
     const m = content.meshes[i];
-    const where = `pick: mesh ${i} (${m.name})`;
-    if (m.layout !== 'static') fail(`${where} uses the ${m.layout} vertex layout; picking supports the static layout only`);
-    if (m.morph !== undefined) fail(`${where} has morph targets; picking supports meshes without them`);
-    const pm = copyMesh(m, where);
+    const pm = copyMesh(m, i);
     meshes[i] = pm;
-    bytes += pm.positions.byteLength + pm.uv.byteLength + pm.indices.byteLength + pm.submeshStart.byteLength + 64
-      + pm.nodes.byteLength + pm.links.byteLength + pm.order.byteLength;
+    bytes += sizeOf(pm);
   }
   const statics = content.statics ?? [];
   let count = 0;
@@ -183,19 +217,93 @@ export function createMeshPicker(content: PickContentSource, options?: PickOptio
   return { handle: 0, meshes, staticCount: count, staticPlace: place, staticMesh, staticIndex, staticVisibility, bytes };
 }
 
-/**
- * Copies mesh `index` again from `m`, its vertices as a scene edit's vertex update leaves them (SceneEdit.updateMesh:
- * the same vertex count, triangles and ranges), when the mesh takes part; its tree is built again. No-op otherwise.
- */
-export function updatePickMesh(p: MeshPicker, index: number, m: PickMeshSource): void {
-  if (!(index >= 0 && index < p.meshes.length) || p.meshes[index] === null) return;
-  (p.meshes as (PickMesh | null)[])[index] = copyMesh(m, `pick: mesh ${index} (${m.name})`);
+function sizeOf(pm: PickMesh): number {
+  let bytes = pm.positions.byteLength + pm.uv.byteLength + pm.indices.byteLength + pm.submeshStart.byteLength + 64
+    + pm.submeshFirst.byteLength + pm.sources.byteLength;
+  for (const t of pm.trees) bytes += t.nodes.byteLength + t.links.byteLength + t.order.byteLength;
+  return bytes;
 }
 
-function copyMesh(m: PickMeshSource, where: string): PickMesh {
+/** The mesh changes of a published scene edit (EditPlan), as far as picking reads them; by content index. */
+export interface PickEditPlan {
+  readonly addMeshes: { readonly first: number; readonly descs: readonly PickMeshSource[] };
+  readonly replaceMeshes: readonly { readonly index: number; readonly desc: PickMeshSource }[];
+  readonly updateMeshes: readonly { readonly index: number; readonly desc: PickMeshSource }[];
+  readonly release: { readonly meshes: readonly number[] };
+}
+
+/**
+ * Follows a published edit: released meshes leave, added and replaced ones with `pick: true` are copied, updated ones
+ * that take part are copied again, each at its place in `meshArena` (content index → arena index, as the edit left
+ * it). Static placements keep their mesh; those of a released one are no longer hit. Throws, after the other meshes
+ * are done, for a mesh that cannot be picked.
+ */
+export function syncPickMeshes(p: MeshPicker, plan: PickEditPlan, meshArena: ArrayLike<number>): void {
+  let error: unknown = null;
+  /** Takes content mesh `c` out; returns the arena index it had, or −1. */
+  const drop = (c: number): number => {
+    const at = p.meshes.findIndex((pm) => pm !== null && pm.content === c);
+    if (at >= 0) { p.bytes -= sizeOf(p.meshes[at]!); p.meshes[at] = null; }
+    return at;
+  };
+  const put = (c: number, m: PickMeshSource, was: number): void => {
+    // An index an edit skipped or gave back has no mesh in the arena.
+    const at = meshArena[c] ?? -1;
+    if (at < 0) return;
+    try {
+      const pm = copyMesh(m, c);
+      while (p.meshes.length <= at) p.meshes.push(null);
+      p.meshes[at] = pm;
+      p.bytes += sizeOf(pm);
+      if (was >= 0) for (let i = 0; i < p.staticCount; i++) if (p.staticMesh[i] === was) p.staticMesh[i] = at;
+    } catch (e) {
+      error ??= e;
+      if (was >= 0) hideStatics(p, was);
+    }
+  };
+  for (const c of plan.release.meshes) {
+    const at = drop(c);
+    if (at >= 0) hideStatics(p, at);
+  }
+  for (const u of [...plan.replaceMeshes, ...plan.updateMeshes]) {
+    const was = drop(u.index);
+    if (was >= 0) put(u.index, u.desc, was);
+  }
+  plan.addMeshes.descs.forEach((m, k) => { if (m.pick === true) put(plan.addMeshes.first + k, m, -1); });
+  if (error !== null) throw error;
+}
+
+/** The statics of the mesh at arena index `at` are hit no more, and no later mesh there takes them over. */
+function hideStatics(p: MeshPicker, at: number): void {
+  for (let i = 0; i < p.staticCount; i++) if (p.staticMesh[i] === at) { p.staticVisibility[i] = 0; p.staticMesh[i] = -1; }
+}
+
+const RIGID = 'picking supports static meshes and rigid parts stored as joints (one joint at full weight for every vertex of a triangle)';
+
+/** Per vertex of a skinned mesh, the joint it follows alone; refuses a vertex that blends joints. */
+function rigidJoints(vertices: Uint8Array, count: number, where: string): Uint8Array {
+  const out = new Uint8Array(count);
+  for (let v = 0; v < count; v++) {
+    const b = v * 32;
+    let joint = -1, sum = 0;
+    for (let k = 0; k < 4; k++) {
+      const w = vertices[b + 28 + k];
+      sum += w;
+      if (w === 255) joint = vertices[b + 24 + k];
+    }
+    if (joint < 0 || sum !== 255) fail(`${where} deforms (vertex ${v} follows several joints); ${RIGID}`);
+    out[v] = joint;
+  }
+  return out;
+}
+
+function copyMesh(m: PickMeshSource, content: number): PickMesh {
+  const where = `pick: mesh ${content} (${m.name})`;
+  if (m.layout !== 'static' && m.layout !== 'skinned') fail(`${where} uses the ${m.layout} vertex layout; ${RIGID}`);
+  if (m.morph !== undefined) fail(`${where} has morph targets; picking supports meshes without them`);
   const vc = m.vertexCount;
-  const half = 12; // the static layout's 24 B in u16 units
-  if (m.vertices.byteLength !== vc * half * 2) fail(`${where}: ${m.vertices.byteLength} vertex bytes, expected ${vc} × 24`);
+  const stride = m.layout === 'skinned' ? 32 : 24, half = stride / 2;
+  if (m.vertices.byteLength !== vc * stride) fail(`${where}: ${m.vertices.byteLength} vertex bytes, expected ${vc} × ${stride}`);
   const vb = m.vertices.byteOffset % 2 === 0 ? m.vertices : m.vertices.slice();
   const u16 = new Uint16Array(vb.buffer, vb.byteOffset, vc * half);
   const positions = new Float32Array(vc * 3), uv = new Uint16Array(vc * 2);
@@ -210,9 +318,9 @@ function copyMesh(m: PickMeshSource, where: string): PickMesh {
   const total = ib.byteLength / isz;
   const src = isz === 2 ? new Uint16Array(ib.buffer, ib.byteOffset, total) : new Uint32Array(ib.buffer, ib.byteOffset, total);
   const subs = m.submeshes;
-  const submeshStart = new Int32Array(subs.length + 1);
+  const submeshStart = new Int32Array(subs.length + 1), submeshFirst = new Uint32Array(subs.length);
   let tris = 0;
-  for (let s = 0; s < subs.length; s++) { submeshStart[s] = tris; tris += Math.floor(subs[s].indexCount / 3); }
+  for (let s = 0; s < subs.length; s++) { submeshStart[s] = tris; submeshFirst[s] = subs[s].firstIndex; tris += Math.floor(subs[s].indexCount / 3); }
   submeshStart[subs.length] = tris;
   const indices = vc <= 65536 ? new Uint16Array(tris * 3) : new Uint32Array(tris * 3);
   for (let s = 0; s < subs.length; s++) {
@@ -226,17 +334,37 @@ function copyMesh(m: PickMeshSource, where: string): PickMesh {
   }
   const uvMin = new Float64Array([m.uvMin[0], m.uvMin[1]]);
   const uvScale = new Float64Array([(m.uvMax[0] - m.uvMin[0]) / 65535, (m.uvMax[1] - m.uvMin[1]) / 65535]);
-  return { positions, uv, uvMin, uvScale, indices, submeshStart, ...buildBvh(positions, indices, tris) };
+  const ranges = [...(m.instanceSources ?? [])].sort((a, b) => a.firstIndex - b.firstIndex);
+  const sources = new Int32Array(ranges.length * 4);
+  ranges.forEach((r, i) => sources.set([r.firstIndex, r.firstIndex + r.indexCount, r.node, r.instance], i * 4));
+  const trees = buildTrees(positions, indices, tris, m.layout === 'skinned' ? rigidJoints(vb, vc, where) : null, where);
+  return { content, positions, uv, uvMin, uvScale, indices, submeshStart, submeshFirst, sources, trees };
+}
+
+/** One tree over all triangles, or one per joint of a rigid mesh. */
+function buildTrees(pos: Float32Array, idx: Uint16Array | Uint32Array, tris: number, joints: Uint8Array | null, where: string): PickTree[] {
+  const all = new Uint32Array(tris);
+  for (let t = 0; t < tris; t++) all[t] = t;
+  if (joints === null) return [{ joint: -1, ...buildBvh(pos, idx, all) }];
+  const byJoint = new Map<number, number[]>();
+  for (let t = 0; t < tris; t++) {
+    const j = joints[idx[t * 3]];
+    if (joints[idx[t * 3 + 1]] !== j || joints[idx[t * 3 + 2]] !== j) fail(`${where} deforms (triangle ${t} spans joints); ${RIGID}`);
+    let list = byJoint.get(j);
+    if (list === undefined) byJoint.set(j, list = []);
+    list.push(t);
+  }
+  return [...byJoint].map(([joint, list]) => ({ joint, ...buildBvh(pos, idx, Uint32Array.from(list)) }));
 }
 
 /** The BVH of a copy (median splits, LEAF triangles per leaf). Load-time work: it allocates. */
-function buildBvh(pos: Float32Array, idx: Uint16Array | Uint32Array, tris: number): { nodes: Float32Array; links: Uint32Array; order: Uint32Array } {
-  const order = new Uint32Array(tris);
+function buildBvh(pos: Float32Array, idx: Uint16Array | Uint32Array, order: Uint32Array): Omit<PickTree, 'joint'> {
+  const tris = order.length;
   if (tris === 0) return { nodes: new Float32Array(0), links: new Uint32Array(0), order };
   // Triangle boxes and centroids.
-  const tb = new Float32Array(tris * 6), cen = new Float32Array(tris * 3);
-  for (let t = 0; t < tris; t++) {
-    order[t] = t;
+  const total = idx.length / 3, tb = new Float32Array(total * 6), cen = new Float32Array(total * 3);
+  for (let i = 0; i < tris; i++) {
+    const t = order[i];
     for (let k = 0; k < 3; k++) {
       const a = pos[idx[t * 3] * 3 + k], b = pos[idx[t * 3 + 1] * 3 + k], c = pos[idx[t * 3 + 2] * 3 + k];
       const mn = Math.min(a, b, c), mx = Math.max(a, b, c);
@@ -306,6 +434,17 @@ export interface PickInstances {
   readonly transforms: Float32Array;
   /** 4 floats per slot, the per-axis ratios; empty in a scene without stretch. */
   readonly stretch: Float32Array;
+  /**
+   * The scene's joint palette (12 floats a joint: the rows of a 3×4 matrix) and where each slot's joint offset is:
+   * word jointWord of record firstItem[slot], records of recordWords words. Without them rigid parts are at rest.
+   */
+  readonly joints?: Float32Array;
+  readonly records?: Uint32Array;
+  readonly firstItem?: Uint32Array;
+  readonly recordWords?: number;
+  readonly jointWord?: number;
+  /** The blocks of addMany, by first slot. */
+  readonly blocks?: readonly Many[];
 }
 
 // Scratch, so the per-instance test takes and returns no doubles (V8 boxes them across calls it does not inline).
@@ -318,8 +457,16 @@ const stack = new Int32Array(64);
 /** Where enterBox's ray enters the box. */
 const entry = new Float64Array(1);
 
-/** The local ray of the instance in test: origin xyz, direction xyz, inverse direction xyz, nearest hit so far. */
+/** The ray of the tree in test, in mesh space: origin xyz, direction xyz, inverse direction xyz, nearest hit so far. */
 const lray = new Float64Array(10);
+/** The ray of the instance in test, in its local space: origin xyz, direction xyz. */
+const iray = new Float64Array(6);
+/** The inverse of the joint matrix in test: its 3×3 rows. */
+const inverse = new Float64Array(9);
+/** The barycentrics of walk's hit, and of the best one of the instance with its mesh-space normal's inverse rows. */
+const bary = new Float64Array(2);
+const bestBary = new Float64Array(2);
+const bestInverse = new Float64Array(9);
 
 /**
  * 1 when the local ray (lray) enters node's box at some t in [0, nearest hit so far], with entry[0] = that t, else 0.
@@ -342,7 +489,7 @@ function enterBox(nodes: Float32Array, node: number): number {
 /**
  * Nearest triangle along ray r (Float32Array(6) origin, direction; picking.ts rayFromCss) among the static
  * placements and the live, visible dynamic instances of the meshes that take part. Writes it to hit (reset first)
- * and returns whether there was one. Hits behind the origin do not count. `mask`: a camera view's (src/scene/views.ts):
+ * and returns whether there was one. Hits behind the origin do not count. `mask`: a camera view's (src/scene-contract/views.ts):
  * statics whose visibility bits it does not admit are skipped (the dynamic instances' come in `inst.visible`, filtered
  * by the caller). Allocation-free.
  */
@@ -350,12 +497,13 @@ export function pickMeshes(p: MeshPicker, r: ArrayLike<number>, inst: PickInstan
   p.handle = 0;
   resetMeshHit(hit);
   for (let k = 0; k < 6; k++) wray[k] = r[k];
+  let hitSlot = 0;
   const sp = p.staticPlace;
   mask >>>= 0;
   for (let i = 0; i < p.staticCount; i++) {
     if (((p.staticVisibility[i] & mask) >>> 0) === 0) continue;
     for (let k = 0; k < STATIC_FLOATS; k++) place[k] = sp[i * STATIC_FLOATS + k];
-    testInstance(p, p.meshes[p.staticMesh[i]]!, p.staticMesh[i], 0, p.staticIndex[i], hit);
+    testInstance(p, p.meshes[p.staticMesh[i]]!, 0, p.staticIndex[i], 0, undefined, hit);
   }
   const tr = inst.transforms, st = inst.stretch, stretched = st.length > 0, meshes = p.meshes, n = meshes.length;
   for (let slot = 1; slot < inst.count; slot++) {
@@ -369,31 +517,37 @@ export function pickMeshes(p: MeshPicker, r: ArrayLike<number>, inst: PickInstan
     place[0] = tr[b]; place[1] = tr[b + 1]; place[2] = tr[b + 2];
     place[3] = tr[b + 4]; place[4] = tr[b + 5]; place[5] = tr[b + 6]; place[6] = tr[b + 7];
     if (stretched) { place[7] = s * st[slot * 4]; place[8] = s * st[slot * 4 + 1]; place[9] = s * st[slot * 4 + 2]; } else { place[7] = s; place[8] = s; place[9] = s; }
-    testInstance(p, pm, mesh, handle, -1, hit);
+    const offset = inst.records === undefined ? 0 : inst.records[inst.firstItem![slot] * inst.recordWords! + inst.jointWord!];
+    if (testInstance(p, pm, handle, -1, offset, inst.joints, hit)) hitSlot = slot;
   }
+  if (hitSlot !== 0 && hit.staticIndex < 0 && inst.blocks !== undefined) findBlock(inst.blocks, hitSlot, hit);
   return hit.t < Infinity;
 }
 
-/** Tests the instance in `place` and writes a nearer hit to h. */
-function testInstance(picker: MeshPicker, pm: PickMesh, mesh: number, handle: number, staticIndex: number, h: MeshHit): void {
-  const ax = place[7], ay = place[8], az = place[9];
-  if (ax === 0 || ay === 0 || az === 0) return;
-  // The ray in local space: rotate by the conjugate, divide by the axis scale.
-  const qx = -place[3], qy = -place[4], qz = -place[5], qw = place[6];
-  let vx = wray[0] - place[0], vy = wray[1] - place[1], vz = wray[2] - place[2];
-  // v + 2w(q × v) + 2 q × (q × v) for the unit quaternion (qx, qy, qz, qw).
-  let cx = qy * vz - qz * vy, cy = qz * vx - qx * vz, cz = qx * vy - qy * vx;
-  let ox = vx + 2 * (qw * cx + qy * cz - qz * cy), oy = vy + 2 * (qw * cy + qz * cx - qx * cz), oz = vz + 2 * (qw * cz + qx * cy - qy * cx);
-  vx = wray[3]; vy = wray[4]; vz = wray[5];
-  cx = qy * vz - qz * vy; cy = qz * vx - qx * vz; cz = qx * vy - qy * vx;
-  let dx = vx + 2 * (qw * cx + qy * cz - qz * cy), dy = vy + 2 * (qw * cy + qz * cx - qx * cz), dz = vz + 2 * (qw * cz + qx * cy - qy * cx);
-  ox /= ax; oy /= ay; oz /= az; dx /= ax; dy /= ay; dz /= az;
-  const nodes = pm.nodes, links = pm.links, order = pm.order;
-  if (nodes.length === 0) return;
-  const pos = pm.positions, idx = pm.indices;
-  const r = lray;
-  r[0] = ox; r[1] = oy; r[2] = oz; r[3] = dx; r[4] = dy; r[5] = dz; r[6] = 1 / dx; r[7] = 1 / dy; r[8] = 1 / dz; r[9] = h.t;
-  let best = h.t, found = -1, bu = 0, bv = 0;
+/** Writes the block holding `slot` among its drawn instances, when one does: the last that starts at or before it. */
+function findBlock(blocks: readonly Many[], slot: number, h: MeshHit): void {
+  let lo = 0, hi = blocks.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (blocks[mid]._first <= slot) lo = mid + 1; else hi = mid;
+  }
+  if (lo === 0) return;
+  const block = blocks[lo - 1];
+  if (slot - block._first >= block._count || !block.alive) return;
+  h.block = block;
+  h.blockIndex = slot - block._first;
+}
+
+/**
+ * The nearest triangle of `tree` along lray in front of lray[9], or −1; lray[9] then is its t and `bary` its
+ * barycentrics.
+ */
+function walk(pm: PickMesh, tree: PickTree): number {
+  const nodes = tree.nodes, links = tree.links, order = tree.order;
+  if (nodes.length === 0) return -1;
+  const pos = pm.positions, idx = pm.indices, r = lray;
+  const ox = r[0], oy = r[1], oz = r[2], dx = r[3], dy = r[4], dz = r[5];
+  let found = -1;
   let sp = 0;
   stack[sp++] = 0;
   while (sp > 0) {
@@ -429,27 +583,105 @@ function testInstance(picker: MeshPicker, pm: PickMesh, mesh: number, handle: nu
       const v = (dx * qx2 + dy * qy2 + dz * qz2) * inv;
       if (v < 0 || u + v > 1) continue;
       const d = (e2x * qx2 + e2y * qy2 + e2z * qz2) * inv;
-      if (d < 0 || d >= best) continue;
-      best = d; found = t; bu = u; bv = v; r[9] = d;
+      if (d < 0 || d >= r[9]) continue;
+      found = t; bary[0] = u; bary[1] = v; r[9] = d;
     }
   }
-  if (found < 0) return;
+  return found;
+}
+
+/**
+ * Sets lray to iray moved into the mesh space of the part that follows `joint` of the palette, and `inverse` to the
+ * inverse of the joint matrix's 3×3. False for a matrix that cannot be inverted (a part scaled to nothing).
+ */
+function unpose(joints: Float32Array, joint: number): boolean {
+  const o = joint * 12;
+  const a = joints[o], b = joints[o + 1], c = joints[o + 2], d = joints[o + 4], e = joints[o + 5], f = joints[o + 6];
+  const g = joints[o + 8], h = joints[o + 9], i = joints[o + 10];
+  const c0 = e * i - f * h, c1 = f * g - d * i, c2 = d * h - e * g;
+  const det = a * c0 + b * c1 + c * c2;
+  if (det === 0 || det !== det) return false;
+  const k = 1 / det, m = inverse;
+  m[0] = c0 * k; m[1] = (c * h - b * i) * k; m[2] = (b * f - c * e) * k;
+  m[3] = c1 * k; m[4] = (a * i - c * g) * k; m[5] = (c * d - a * f) * k;
+  m[6] = c2 * k; m[7] = (b * g - a * h) * k; m[8] = (a * e - b * d) * k;
+  const x = iray[0] - joints[o + 3], y = iray[1] - joints[o + 7], z = iray[2] - joints[o + 11];
+  const u = iray[3], v = iray[4], w = iray[5];
+  lray[0] = m[0] * x + m[1] * y + m[2] * z; lray[1] = m[3] * x + m[4] * y + m[5] * z; lray[2] = m[6] * x + m[7] * y + m[8] * z;
+  lray[3] = m[0] * u + m[1] * v + m[2] * w; lray[4] = m[3] * u + m[4] * v + m[5] * w; lray[5] = m[6] * u + m[7] * v + m[8] * w;
+  return true;
+}
+
+/** Tests the instance in `place` and writes a nearer hit to h; true when it did. */
+function testInstance(
+  picker: MeshPicker, pm: PickMesh, handle: number, staticIndex: number, jointOffset: number, joints: Float32Array | undefined, h: MeshHit,
+): boolean {
+  const ax = place[7], ay = place[8], az = place[9];
+  if (ax === 0 || ay === 0 || az === 0) return false;
+  // The ray in local space: rotate by the conjugate, divide by the axis scale.
+  const qx = -place[3], qy = -place[4], qz = -place[5], qw = place[6];
+  let vx = wray[0] - place[0], vy = wray[1] - place[1], vz = wray[2] - place[2];
+  // v + 2w(q × v) + 2 q × (q × v) for the unit quaternion (qx, qy, qz, qw).
+  let cx = qy * vz - qz * vy, cy = qz * vx - qx * vz, cz = qx * vy - qy * vx;
+  let ox = vx + 2 * (qw * cx + qy * cz - qz * cy), oy = vy + 2 * (qw * cy + qz * cx - qx * cz), oz = vz + 2 * (qw * cz + qx * cy - qy * cx);
+  vx = wray[3]; vy = wray[4]; vz = wray[5];
+  cx = qy * vz - qz * vy; cy = qz * vx - qx * vz; cz = qx * vy - qy * vx;
+  let dx = vx + 2 * (qw * cx + qy * cz - qz * cy), dy = vy + 2 * (qw * cy + qz * cx - qx * cz), dz = vz + 2 * (qw * cz + qx * cy - qy * cx);
+  ox /= ax; oy /= ay; oz /= az; dx /= ax; dy /= ay; dz /= az;
+  iray[0] = ox; iray[1] = oy; iray[2] = oz; iray[3] = dx; iray[4] = dy; iray[5] = dz;
+  lray[9] = h.t;
+  let found = -1, posed = false;
+  const trees = pm.trees;
+  for (let i = 0; i < trees.length; i++) {
+    const tree = trees[i], joint = tree.joint;
+    const moved = joint >= 0 && joints !== undefined;
+    if (!moved) for (let k = 0; k < 6; k++) lray[k] = iray[k];
+    else if (!unpose(joints, jointOffset + joint)) continue;
+    lray[6] = 1 / lray[3]; lray[7] = 1 / lray[4]; lray[8] = 1 / lray[5];
+    const t = walk(pm, tree);
+    if (t < 0) continue;
+    found = t; posed = moved;
+    bestBary[0] = bary[0]; bestBary[1] = bary[1];
+    if (moved) bestInverse.set(inverse);
+  }
+  if (found < 0) return false;
+  const pos = pm.positions, idx = pm.indices, best = lray[9], bu = bestBary[0], bv = bestBary[1];
   let sub = 0;
   while (pm.submeshStart[sub + 1] <= found) sub++;
-  h.t = best; picker.handle = handle; h.staticIndex = staticIndex; h.mesh = mesh; h.submesh = sub; h.triangle = found - pm.submeshStart[sub];
+  h.t = best; picker.handle = handle; h.staticIndex = staticIndex; h.mesh = pm.content; h.block = null; h.blockIndex = -1; h.submesh = sub; h.triangle = found - pm.submeshStart[sub];
+  findSource(pm, pm.submeshFirst[sub] + (found - pm.submeshStart[sub]) * 3, h);
   h.point[0] = wray[0] + wray[3] * best; h.point[1] = wray[1] + wray[4] * best; h.point[2] = wray[2] + wray[5] * best;
   const j0 = idx[found * 3], j1 = idx[found * 3 + 1], j2 = idx[found * 3 + 2], w0 = 1 - bu - bv;
   const uv = pm.uv, um = pm.uvMin, us = pm.uvScale;
   h.uv[0] = um[0] + us[0] * (w0 * uv[j0 * 2] + bu * uv[j1 * 2] + bv * uv[j2 * 2]);
   h.uv[1] = um[1] + us[1] * (w0 * uv[j0 * 2 + 1] + bu * uv[j1 * 2 + 1] + bv * uv[j2 * 2 + 1]);
-  // Front normal: the local e1 × e2 through the inverse transpose of rotate · scale, rotate(q, n ⊘ axes).
+  // Front normal: the mesh e1 × e2 through the inverse transpose of rotate · scale · joint, rotate(q, (J⁻ᵀ n) ⊘ axes).
   const a0 = j0 * 3, a1 = j1 * 3, a2 = j2 * 3;
   const f1x = pos[a1] - pos[a0], f1y = pos[a1 + 1] - pos[a0 + 1], f1z = pos[a1 + 2] - pos[a0 + 2];
   const f2x = pos[a2] - pos[a0], f2y = pos[a2 + 1] - pos[a0 + 1], f2z = pos[a2 + 2] - pos[a0 + 2];
-  vx = (f1y * f2z - f1z * f2y) / ax; vy = (f1z * f2x - f1x * f2z) / ay; vz = (f1x * f2y - f1y * f2x) / az;
+  vx = f1y * f2z - f1z * f2y; vy = f1z * f2x - f1x * f2z; vz = f1x * f2y - f1y * f2x;
+  if (posed) {
+    const m = bestInverse, x = vx, y = vy, z = vz;
+    vx = m[0] * x + m[3] * y + m[6] * z; vy = m[1] * x + m[4] * y + m[7] * z; vz = m[2] * x + m[5] * y + m[8] * z;
+  }
+  vx /= ax; vy /= ay; vz /= az;
   const rx = place[3], ry = place[4], rz = place[5];
   cx = ry * vz - rz * vy; cy = rz * vx - rx * vz; cz = rx * vy - ry * vx;
   const nx = vx + 2 * (qw * cx + ry * cz - rz * cy), ny = vy + 2 * (qw * cy + rz * cx - rx * cz), nz = vz + 2 * (qw * cz + rx * cy - ry * cx);
   const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
   h.normal[0] = nx / len; h.normal[1] = ny / len; h.normal[2] = nz / len;
+  return true;
+}
+
+/** Sets the hit's source node and instance from the range that holds index `at` of the mesh's index buffer. */
+function findSource(pm: PickMesh, at: number, h: MeshHit): void {
+  const s = pm.sources;
+  let lo = 0, hi = s.length / 4;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (s[mid * 4] <= at) lo = mid + 1; else hi = mid;
+  }
+  const r = (lo - 1) * 4, inside = lo > 0 && at < s[r + 1];
+  h.sourceNode = inside ? s[r + 2] : -1;
+  h.sourceInstance = inside ? s[r + 3] : -1;
 }

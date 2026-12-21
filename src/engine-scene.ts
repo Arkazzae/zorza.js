@@ -7,6 +7,8 @@ import type { RenderScene } from './render/renderer.ts';
 import { arenaMesh, checkLightCulling, materialSlot, type RenderBackend, type SceneCore } from './render/backend.ts';
 import { ALL_VISIBILITY } from './scene-contract/views.ts';
 import { freeJoints, markJoints } from './render/joints.ts';
+import { I_JOINT_OFFSET, INSTANCE_FLOATS } from './render/instance-layout.ts';
+import type { Many } from './scene/many.ts';
 import type { ParticleSystemCore } from './fx/particle-system.ts';
 import {
   checkUniformMeshScale, despawnDynamic, markDirty, markDirtyRange, markFieldsRange, markStretchedRange,
@@ -47,6 +49,7 @@ const NO_FLOATS = new Float32Array(0);
 /** Scene.pick's view of the dynamic slots, refilled on each call (their arrays are replaced when storage grows). */
 const pickInstances: { -readonly [K in keyof PickInstances]: PickInstances[K] } = {
   count: 0, handles: new Int32Array(0), mesh: new Int32Array(0), visible: new Uint8Array(0), transforms: NO_FLOATS, stretch: NO_FLOATS,
+  recordWords: INSTANCE_FLOATS, jointWord: I_JOINT_OFFSET,
 };
 
 function destroyedScene(what: string): never {
@@ -104,6 +107,8 @@ export function wrapScene(
   let lightCulling: LightCulling = internal.clusters.mode;
   let linePicker: LinePicker | null = null;
   let volumes: Scene['volumes'] | undefined;
+  // The blocks of addMany, which a pick names by. Each takes new slots, so they stay in slot order.
+  const blocks: Many[] = [];
   editor?.onPublished(plan => {
     plan.addMaterials.descs.forEach((m, i) => { materialNames[plan.addMaterials.first + i] = m.name; });
     for (const index of plan.release.materials) materialNames[index] = undefined;
@@ -293,6 +298,8 @@ export function wrapScene(
       pickInstances.count = dyn.count; pickInstances.handles = dyn.handles; pickInstances.mesh = dyn.mesh; pickInstances.visible = viewVisibleOf(dyn, mask);
       pickInstances.staticSlot = dyn.staticSlot;
       pickInstances.transforms = dyn.transforms; pickInstances.stretch = dyn.st !== null ? dyn.st.ratios : NO_FLOATS;
+      pickInstances.joints = st.internal.joints; pickInstances.records = dyn.recordsU32; pickInstances.firstItem = dyn.firstItem;
+      pickInstances.blocks = blocks;
       const found = meshPicking!.pickMeshes(picker, ray, pickInstances, hit, mask);
       hit.object = found && objects !== null ? objectAt(objects, picker.handle) : null;
       return found;
@@ -349,6 +356,10 @@ export function wrapScene(
       if (count > s.dyn.maxSlots - first) fail(`addMany: no room for a block of ${count} instances (raise SceneOptions.maxInstances)`);
       for (let i = 0; i < count; i++) spawnDynamic(s.dyn, s.internal.arena, s.internal.materials, index, undefined, true);
       return first;
+    },
+    own(block) {
+      for (let i = blocks.length - 1; i >= 0; i--) if (!blocks[i].alive) blocks.splice(i, 1);
+      blocks.push(block);
     },
     moved(first, count) {
       if (st !== null) markDirtyRange(st.dyn, first, count);

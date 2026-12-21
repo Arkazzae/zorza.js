@@ -199,7 +199,7 @@ The first listener loads pointer handling. The last canvas frame determines the 
 
 ## Many
 
-Import `addMany` from `zorzajs`. `addMany(scene, mesh, count)` reserves a positive whole number of consecutive slots. Each starts at the origin with scale 1. Individual slots have no Instance, parent or listeners.
+Import `addMany` from `zorzajs`. `addMany(scene, mesh, count)` reserves a positive whole number of consecutive slots. Each starts at the origin with scale 1. Individual slots have no Instance, parent or listeners. A [pick](#mesh-picking) names one by `hit.block` and `hit.blockIndex`.
 
 <!-- members: zorzajs Many -->
 
@@ -256,8 +256,10 @@ canvas.addEventListener('pointerdown', (e) => {
 ```
 
 - The scene copies only the pickable meshes, while it loads: positions (12 B per vertex), uv0 (4 B per vertex), indices (2 B each, 4 B above 65,536 vertices), a bounding volume hierarchy over the triangles (about 12 B per triangle) and 40 B per static placement that uses them. `scene.pickBytes` reports the total. A scene without pickable meshes holds nothing, and its `pick` throws `EngineError`.
-- A pickable mesh must use the static vertex layout and have no morph targets: the copy would hold only the bind pose of a skinned or morphed mesh. Others fail `createScene` with `EngineError`, as does an invalid index buffer.
-- `MeshHit` (`createMeshHit()`, cleared manually with `resetMeshHit(hit)`) holds `object` (the Instance, or null for a static, bulk instance or miss), `staticIndex` (its index in `SceneContent.statics`, or `-1`), `mesh`, `submesh`, `triangle` (its indices start at `firstIndex + 3 × triangle` of the submesh), `t` (distance along the ray), `point`, `normal` (unit, the front side of the triangle in the world, mirrors included) and `uv` (uv0 at the hit, before the instance's UV transform). A miss resets it to `t = Infinity` and `mesh = -1`.
+- A pickable mesh is static, or rigid parts stored as joints: a skinned mesh in which every vertex of a triangle follows one joint at full weight, which is how the packer stores animated and selected (`--node`) nodes. The ray meets each part where its joint puts it, at the instance's `jointOffset`. A mesh that deforms or has morph targets fails `createScene` with `EngineError`, as does an invalid index buffer.
+- Scene edits are followed: an added mesh with `pick: true` can be picked once its edit publishes, and a released one no longer. The scene must have had at least one pickable mesh in `createScene`. Static placements added by an edit are not picked.
+- Models given to `createScene({ models })` have no way to set `pick`. Read their content with `pack.content()` and give `createScene` its meshes, with `pick: true`, its materials and its textures.
+- `MeshHit` (`createMeshHit()`, cleared manually with `resetMeshHit(hit)`) holds `object` (the Instance, or null for a static, bulk instance or miss), `block` and `blockIndex` (the [`addMany`](#many) block and the instance in it, below its `count`; else null and `-1`), `sourceNode` and `sourceInstance` (for a copy made from an `EXT_mesh_gpu_instancing` node: the glTF node and the instance in its accessors' order; else `-1`, as in packs made before 0.9.0), `staticIndex` (its index in `SceneContent.statics`, or `-1`), `mesh`, `submesh`, `triangle` (its indices start at `firstIndex + 3 × triangle` of the submesh), `t` (distance along the ray), `point`, `normal` (unit, the front side of the triangle in the world, mirrors included) and `uv` (uv0 at the hit, before the instance's UV transform). A miss resets it to `t = Infinity` and `mesh = -1`.
 - Instances are placed as they are drawn, with per-axis scale and mirrors (`MeshDesc.stretch`). A pick reads the transforms as they are now, so it sees pose changes, visibility changes and removal at once. Attached children are where the last frame put them.
 - Both sides of every triangle count, whatever the material culls. Hidden instances and hits behind the ray origin do not.
 - The test runs on the CPU, so it gives the same answer on every backend, and allocates nothing. It visits every instance of the pickable meshes, and walks each one's hierarchy, nearest boxes first, so it tests only the few triangles near the ray even on a large mesh.

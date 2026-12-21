@@ -1,7 +1,7 @@
 // Many instances of one mesh posed from one array: addMany(scene, 'grass', 10_000). A function of its own module, so a
 // game that does not call it does not download it; it reaches the scene through an internal hook (many-hook.ts).
-// The block is not an object each: its instances cannot be picked or given listeners, parents or labels. A game that
-// needs those for some of them makes those with scene.add.
+// The block is not an object each: its instances cannot be given listeners, parents or labels, and a pick names one by
+// the block and its index (MeshHit.block, blockIndex). A game that needs those for some of them makes them with scene.add.
 
 import { fail } from '../core/assert.ts';
 import { manyHosts, type ManyHost } from './many-hook.ts';
@@ -98,6 +98,7 @@ export class Many {
 export function addMany(scene: { readonly transforms: Float32Array; readonly maxInstances: number }, mesh: string | number, count: number): Many {
   const host = manyHosts.get(scene) ?? fail('addMany: expected a scene of createScene');
   if (!(Number.isInteger(count) && count >= 1)) fail(`addMany: count ${count} must be a whole number from 1`);
-  const first = host.reserve(mesh, count);
-  return new Many(host, first, count);
+  const block = new Many(host, host.reserve(mesh, count), count);
+  host.own(block);
+  return block;
 }
