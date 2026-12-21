@@ -123,6 +123,7 @@ Scene.transforms (8 f32/slot: px, py, pz, s, qx, qy, qz, qw) + markMoved(first, 
 spriteCell(out, cols, rows, frame)
 scene.materials[material].setTextureTransform(slot, ou, ov, rotation, su, sv)  // slot in MaterialDesc.animatedUv; createMaterialTracks / sampleMaterialTracks
 bindProperties(world, instance, model, { materials, materialMap, authored, placement, cameras }) // factor, light, camera and visibility tracks
+const players = createAnimPlayers(); players.add(await loadAnimModel(pack, name, key, []), null) // player.play(clip); players.update(dt)
 Scene.allocateJoints(n);  freeJoints(first, n);  joints;  markJoints(first, n)
 Scene.addLight(desc) -> Light;  scene.lights.sun.direction.set(x, y, z);  scene.setLayerIntensity(layer, v);  scene.lightCulling
 Light: name, kind, color, intensity, visible, set(fields), alive, remove();  point/spot: position, range;  directional/spot: direction;  spot: innerAngle, outerAngle

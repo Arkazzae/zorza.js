@@ -53,7 +53,7 @@ For `Blend2dDesc`, `at` is in the parameters' own unit. `compileGraph` throws `E
 | --- | --- |
 | Procedural rigs | `addTwoBoneIK`, `addLookAt`, `addSpringChain`, `shortestArc`, `rotateJointModel`, `refreshJoint`, `chainPath`, `worldToModel`, `modelToWorld` |
 | Material tracks | `createMaterialTracks(clip, materials, offset?)` and `sampleMaterialTracks(tracks, time, scene)`: samples glTF `KHR_animation_pointer` texture-transform tracks into `Material.setTextureTransform` without allocating ([animating a material](../../guides/materials.md#animating-a-material)) |
-| Property tracks | `loadAnimModel(pack, name, key, events)` and `bindProperties(world, instance, model, targets)`: plays `KHR_animation_pointer` property tracks like any clip ([property tracks](../../guides/animation.md#property-tracks)) |
+| Property tracks | `loadAnimModel(pack, name, key, events)`, `createAnimPlayers()` and `bindProperties(world, instance, model, targets)`: plays `KHR_animation_pointer` property tracks like any clip ([property tracks](../../guides/animation.md#property-tracks)) |
 | Low-level events | `AnimEventQueue`, `createEventQueue`, `clearEvents`, `pushAnimEvent`, `EVENT_CLIP`, `EVENT_STATE_ENTER`, `EVENT_STATE_EXIT` |
 | Low-level pose & constants | `accumulatePose`, `blendPose`, `applyAdditive`, `computeModel`, `EASE_*`, `INTERP_*`, `PARAM_*`, `PATH_*`, `POSE_FLOATS_PER_JOINT` |
 
