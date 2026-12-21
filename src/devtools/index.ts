@@ -14,6 +14,13 @@ export type { TraceFile } from './export.ts';
 export { attach, watchQueue } from './attach.ts';
 export type { Attachment } from './attach.ts';
 export type { Overlay, OverlayOptions } from './ui.ts';
+export * from '../gpu/memory-inspector.ts';
+export { createFrameDebugger } from './frame-debugger.ts';
+export type { CapturedAttachment, CaptureRequest, FrameCapture, FrameCaptureOptions, FrameDebugger, FrameDebuggerOptions } from './frame-debugger.ts';
+export { batchBreak, featureNames, FRAME_FORMAT, FRAME_VERSION } from './frame-record.ts';
+export type {
+  BatchBreak, DrawKey, FrameAttachment, FrameBinding, FrameDraw, FrameObject, FramePass, FrameRecording, FrameResource, FrameViewInfo,
+} from './frame-record.ts';
 
 /** Loads the overlay and shows `trace` in it. */
 export async function openOverlay(trace: Trace, options?: OverlayOptions): Promise<Overlay> {

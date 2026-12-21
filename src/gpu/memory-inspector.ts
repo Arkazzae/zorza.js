@@ -9,8 +9,8 @@
 // pipelines, programs, framebuffers and other applications are not in it.
 //
 // Turn it on before createEngine: a scope that exists already is not observed, so what it holds is missing, and so is
-// what its scenes and views allocate later. Draws are not observed, so no resource has a last use of its own; the only
-// one known is the last frame a view of a view list drew (`ownerFrame`).
+// what its scenes and views allocate later. Draws are not observed by it: a resource's own last use (`lastUsedFrame`)
+// comes from the frames the devtools frame debugger records, and `ownerFrame` is the last frame a view drew.
 
 import { watchGlCompressedShapes } from './block-textures-gl.ts';
 import { watchGlShapes, type GlShape } from './resources-gl.ts';
@@ -47,8 +47,13 @@ export interface MemoryResource {
   readonly mips: number;
   readonly samples: number;
   readonly bytes: number;
-  /** For a view's own resources, the last frame that view drew; null for every other owner: draws are not observed. */
+  /** For a view's own resources, the last frame that view drew; null for every other owner. */
   readonly ownerFrame: number | null;
+  /**
+   * The last frame the frame debugger recorded in which a pass or draw used the resource; null when no recorded frame
+   * did. Draws are observed only while a frame is recorded.
+   */
+  readonly lastUsedFrame: number | null;
 }
 
 export interface MemoryOwnerGroup {
@@ -72,6 +77,10 @@ export interface MemorySnapshot {
   /** The most that has been tracked at once since the inspector was turned on. */
   readonly peakBytes: number;
   readonly counters: { readonly bufferBytes: number; readonly textureBytes: number; readonly targetBytes: number };
+  /**
+   * Video memory the whole device uses, which is not what is tracked: null, as neither WebGPU nor WebGL 2 reports it.
+   */
+  readonly deviceBytes: null;
   /** An owner stays, at 0 bytes, until its scene, view list or engine is released. */
   readonly owners: readonly MemoryOwner[];
   /** In creation order. */
@@ -101,6 +110,8 @@ export interface MemoryDiff {
 
 export interface MemoryInspector {
   snapshot(): MemorySnapshot;
+  /** Notes that frame `frame` used these tracked objects (the frame debugger's report); others are ignored. */
+  used(objects: Iterable<object>, frame: number): void;
   /** Stops observing and forgets everything. A later inspectMemory() starts empty. */
   stop(): void;
 }
@@ -145,6 +156,7 @@ interface Entry {
   /** The Map that holds the object now: an adopted edit scope hands its objects to its scene's (adoptScope). */
   holder: object;
   shape: Shape | null;
+  lastUsed: number | null;
 }
 
 /** The fields read off the recorded objects: WebGPU's own, and the WebGL records of resources.ts. */
@@ -261,7 +273,7 @@ function start(): MemoryInspector {
       const node = nodeOf(this.mem), label = (object as Described).label ?? '';
       if (node.root !== null && node.name === '' && SCENE_MARKS.includes(label)) node.name = `scene ${++made.scene}`;
       const entry: Entry = {
-        id: ++ids, node, owner: ownerOf(node), counter: value.counter, bytes: value.bytes, group: groupOf(label, value.counter), holder: this, shape: null,
+        id: ++ids, node, owner: ownerOf(node), counter: value.counter, bytes: value.bytes, group: groupOf(label, value.counter), holder: this, shape: null, lastUsed: null,
       };
       entries.set(object, entry);
       account(entry, value.bytes);
@@ -332,6 +344,7 @@ function start(): MemoryInspector {
       samples: Math.max(1, o.sampleCount ?? o.samples ?? 1),
       bytes: e.bytes,
       ownerFrame: e.owner.frame,
+      lastUsedFrame: e.lastUsed,
     };
   };
 
@@ -349,7 +362,13 @@ function start(): MemoryInspector {
           });
         }
       }
-      return { trackedBytes: total.bytes, peakBytes: total.peakBytes, counters, owners, resources };
+      return { trackedBytes: total.bytes, peakBytes: total.peakBytes, counters, deviceBytes: null, owners, resources };
+    },
+    used(objects, frame) {
+      for (const object of objects) {
+        const entry = entries.get(object as OwnedGpuObject);
+        if (entry !== undefined) entry.lastUsed = frame;
+      }
     },
     stop() {
       if (!on) return;
@@ -365,11 +384,15 @@ function start(): MemoryInspector {
 }
 
 /**
- * Turns the memory inspector on, or returns the one that is on. Call it before createEngine to see everything. This is
- * the engine's one way in for its development tools; it is not a package entry.
+ * Turns the memory inspector on, or returns the one that is on. Call it before createEngine to see everything.
  */
 export function inspectMemory(): MemoryInspector {
   return current ??= start();
+}
+
+/** The inspector that is on, or null: asking does not turn it on. */
+export function memoryInspector(): MemoryInspector | null {
+  return current;
 }
 
 /** What changed from `before` to `after`, two snapshots of one inspector. */
