@@ -233,6 +233,14 @@ export interface PickEditPlan {
 }
 
 /**
+ * Keeps the copies of `p` in step with the edits `editor` publishes. A function of its own, so the listener holds the
+ * picker and the arena map only, not the scene being created (a destroyed Scene object must hold none of it).
+ */
+export function followEdits(editor: { onPublished(listener: (plan: PickEditPlan) => void): void }, p: MeshPicker, meshArena: ArrayLike<number>): void {
+  editor.onPublished((plan) => syncPickMeshes(p, plan, meshArena));
+}
+
+/**
  * Follows a published edit: released meshes leave, added and replaced ones with `pick: true` are copied, updated ones
  * that take part are copied again, each at its place in `meshArena` (content index → arena index, as the edit left
  * it). Static placements keep their mesh; those of a released one are no longer hit. Throws, after the other meshes

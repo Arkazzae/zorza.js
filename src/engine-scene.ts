@@ -47,11 +47,6 @@ interface SceneState {
 
 /** The joints and transforms of a destroyed scene: writes land nowhere. */
 const NO_FLOATS = new Float32Array(0);
-/** Scene.pick's view of the dynamic slots, refilled on each call (their arrays are replaced when storage grows). */
-const pickInstances: { -readonly [K in keyof PickInstances]: PickInstances[K] } = {
-  count: 0, handles: new Int32Array(0), mesh: new Int32Array(0), visible: new Uint8Array(0), transforms: NO_FLOATS, stretch: NO_FLOATS,
-  recordWords: INSTANCE_FLOATS, jointWord: I_JOINT_OFFSET,
-};
 
 function destroyedScene(what: string): never {
   return fail(`${what}: the scene was destroyed`);
@@ -110,6 +105,9 @@ export function wrapScene(
   let volumes: Scene['volumes'] | undefined;
   // The blocks of addMany, which a pick names by. Each takes new slots, so they stay in slot order.
   const blocks: Many[] = [];
+  // pick()'s view of the dynamic slots, refilled on each call (their arrays are replaced when storage grows). It
+  // holds the scene's storage, so it belongs to this scene and goes with it.
+  let pickView: { -readonly [K in keyof PickInstances]: PickInstances[K] } | null = null;
   editor?.onPublished(plan => {
     plan.addMaterials.descs.forEach((m, i) => { materialNames[plan.addMaterials.first + i] = m.name; });
     for (const index of plan.release.materials) materialNames[index] = undefined;
@@ -311,12 +309,15 @@ export function wrapScene(
       if (picker === null) fail('pick: no mesh of the scene says pick: true');
       const dyn = st.dyn;
       // Through a camera view's mask (CameraView.mask), the placements whose visibility bits it admits.
-      pickInstances.count = dyn.count; pickInstances.handles = dyn.handles; pickInstances.mesh = dyn.mesh; pickInstances.visible = viewVisibleOf(dyn, mask);
-      pickInstances.staticSlot = dyn.staticSlot;
-      pickInstances.transforms = dyn.transforms; pickInstances.stretch = dyn.st !== null ? dyn.st.ratios : NO_FLOATS;
-      pickInstances.joints = st.internal.joints; pickInstances.records = dyn.recordsU32; pickInstances.firstItem = dyn.firstItem;
-      pickInstances.blocks = blocks;
-      const found = meshPicking!.pickMeshes(picker, ray, pickInstances, hit, mask);
+      const v = pickView ??= {
+        count: 0, handles: dyn.handles, mesh: dyn.mesh, visible: dyn.visible, transforms: dyn.transforms, stretch: NO_FLOATS,
+        recordWords: INSTANCE_FLOATS, jointWord: I_JOINT_OFFSET, blocks,
+      };
+      v.count = dyn.count; v.handles = dyn.handles; v.mesh = dyn.mesh; v.visible = viewVisibleOf(dyn, mask);
+      v.staticSlot = dyn.staticSlot;
+      v.transforms = dyn.transforms; v.stretch = dyn.st !== null ? dyn.st.ratios : NO_FLOATS;
+      v.joints = st.internal.joints; v.records = dyn.recordsU32; v.firstItem = dyn.firstItem;
+      const found = meshPicking!.pickMeshes(picker, ray, v, hit, mask);
       hit.object = found && objects !== null ? objectAt(objects, picker.handle) : null;
       return found;
     },
@@ -356,6 +357,8 @@ export function wrapScene(
       groups = null;
       st = null;
       materials = volumes = undefined;
+      pickView = null;
+      blocks.length = 0;
       if (objects !== null) { releaseObjects(objects); objects = null; }
       if (lights !== null) destroyLights(lights);
       // Its queued edits fail and a prepared one is discarded before the scene's GPU side goes.

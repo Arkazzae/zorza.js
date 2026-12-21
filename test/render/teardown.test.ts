@@ -22,6 +22,7 @@ import { ENVIRONMENT_BRDF_SIZE } from '../../src/render/brdf.ts';
 import { createMemory, release, releaseScope } from '../../src/gpu/resources.ts';
 import { createBuffer, createTexture, replaceBuffer } from '../../src/gpu/resources-webgpu.ts';
 import { EngineError } from '../../src/core/assert.ts';
+import { createMeshHit } from '../../src/scene/pick-hits.ts';
 import { createLabels } from '../../src/ui/labels-3d.ts';
 import { FakeContainer, FakeElement } from '../ui/label-fakes.ts';
 import { checkAllocationProbe } from '../allocations/flag-sets.ts';
@@ -202,7 +203,7 @@ test('a scene holds its environment from the call on, also when it loads code fi
     }
     engine.post.taa = false;
     // A build that fails after the hold, early (picking a skinned mesh) and late (the content), gives it back.
-    await assert.rejects(engine.createScene(pick('figure'), { environment }), /static layout only/);
+    await assert.rejects(engine.createScene(pick('figure'), { environment }), /picking supports static meshes and rigid parts/);
     await assert.rejects(engine.createScene({ ...content(), meshes: [] }, { environment, lines: true }), /out of range/);
     // A dead environment is refused at once.
     environment.destroy();
@@ -566,6 +567,35 @@ test('scenes created and destroyed in a loop: no pipeline, counter, live object 
     assert.deepEqual(refs.map((w, i) => (w.deref() === undefined ? -1 : i)).filter((i) => i >= 0), [], 'scene state still reachable');
     assert.equal(kept.length, 20);
     assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.engine.destroy();
+    r.fake.restore();
+  }
+});
+
+test('a destroyed scene that picked is held by nothing', async () => {
+  const r = await rig();
+  try {
+    const picking = content();
+    const data = { ...picking, meshes: picking.meshes.map((m) => (m.name === 'crate' ? { ...m, pick: true } : m)) };
+    const refs: WeakRef<object>[] = [];
+    const kept: Scene[] = [];
+    // In a function of its own, as above.
+    const run = async (): Promise<void> => {
+      const scene = await r.engine.createScene(data);
+      scene.add('crate');
+      frames(r, scene, 1);
+      scene.pick(new Float32Array([0, 0.5, 9, 0, 0, -1]), createMeshHit());
+      const rs = scene.internal;
+      refs.push(new WeakRef(rs), new WeakRef(rs.dynamic.transforms), new WeakRef(rs.dynamic.recordsU32));
+      scene.destroy();
+      kept.push(scene);
+    };
+    await run();
+    await run();
+    await collect();
+    assert.deepEqual(refs.map((w, i) => (w.deref() === undefined ? -1 : i)).filter((i) => i >= 0), [], 'scene state still reachable');
+    assert.equal(kept.length, 2);
   } finally {
     r.engine.destroy();
     r.fake.restore();

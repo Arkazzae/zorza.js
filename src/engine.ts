@@ -937,9 +937,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     stats.sceneBuildMs = internal.buildMs;
     const editor = sceneOptions?.editable === true ? editing!.edits.createEditor(e.backend, internal, content, editing!.queue) : null;
     // Picking's copies follow the meshes edits add, replace, update and release.
-    if (editor !== null && picker !== null && meshPicking !== null) {
-      editor.onPublished((plan) => meshPicking.syncPickMeshes(picker, plan, internal.meshArena!));
-    }
+    // Not a closure here: it would share this call's scope with the closures the Scene keeps, and so hand them `internal`.
+    if (editor !== null && picker !== null && meshPicking !== null) meshPicking.followEdits(editor, picker, internal.meshArena!);
     const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor, meshPicking, linePicking, {
       canvas, camera: (s) => (shownScene === s ? shownCamera : null),
     }, lightsByName, content.materials?.map(m => m.name), models, volumeModule?.volumeObjects, editor ? editing!.edits.editableMaterials : undefined, groupModule);
