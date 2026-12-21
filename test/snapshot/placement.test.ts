@@ -29,7 +29,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     let text: string, partAt: number[], lampAt: number[];
     const options = { maxLights: 8, groups: true };
     try {
-      const scene = await a.engine.createScene(content, options);
+      const scene = await a.engine.createScene(content as SceneContent, options);
       const model = addAuthoredModel(scene, content, 'door');
       const room = scene.createGroup({ id: 'room', position: [0, 0, -5] });
       const handle = room.add(model.node(3), { id: 'handle', name: 'Handle' });
@@ -90,7 +90,7 @@ test('two placements of one room keep their own finishes, visibility and tags; a
   const resolve = () => ({ content: content as SceneContent, pack: content });
   const b = await rig('webgpu');
   t.after(b.close);
-  const scene = await b.engine.createScene(content, { maxLights: 8, groups: true });
+  const scene = await b.engine.createScene(content as SceneContent, { maxLights: 8, groups: true });
   const left = addAuthoredModel(scene, content, 'door'), right = addAuthoredModel(scene, content, 'door');
   left.instances(0)[0].material = 'iron';
   left.instances(0)[0].tags.add('door');

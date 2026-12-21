@@ -362,7 +362,7 @@ test('instance field values come back', async (t) => {
   const [o] = [...r.instances.values()];
   assert.equal(o.params.amount, Math.fround(0.1));
   assert.deepEqual(o.params.dir, [0, 1, 0]);
-  const wrong = structuredClone(s) as { nodes: { params: Record<string, number> }[] };
+  const wrong = structuredClone(s) as unknown as { nodes: { params: Record<string, number> }[] };
   wrong.nodes[0].params = { nope: 1 };
   await assert.rejects(restoreScene(b.engine, wrong as never, { resolve: source }), /snapshot\.nodes\[0\]: .*nope/);
 });
