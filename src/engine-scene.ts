@@ -305,6 +305,15 @@ export function wrapScene(
       return found;
     },
     get pickBytes() { return picker !== null && st !== null ? picker.bytes : 0; },
+    createGuides(options) {
+      // Not async: a destroyed scene or one without lines throws at the call, as createLines does.
+      const s = st ?? destroyedScene('createGuides');
+      if (s.internal.lines === null) fail('createGuides: the scene was created without SceneOptions.lines');
+      return import('./scene/guides.ts').then(({ createGuides }) => {
+        if (st === null) destroyedScene('createGuides');
+        return createGuides({ scene, picker }, options);
+      });
+    },
     createLines(desc, options) {
       const s = st ?? destroyedScene('createLines');
       if (s.internal.lines === null) fail('createLines: the scene was created without SceneOptions.lines');

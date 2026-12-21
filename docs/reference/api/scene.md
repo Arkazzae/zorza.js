@@ -19,6 +19,7 @@ The `Scene` that `engine.createScene` returns: its instances, mesh picking, scen
 | `allocateJoints`, `freeJoints`, `joints`, `markJoints` | joint buffer management | 12 floats (3×4 row-major) per joint |
 | `pick`, `pickBytes` | `(ray, hit: MeshHit) => boolean`, `number` | Nearest triangle of a mesh with `pick: true` along a ray; CPU bytes held for it. See [Mesh picking](#mesh-picking) |
 | `createLines` | `(desc: LinesDesc, options?: LineSetOptions) => LineSet` | World-space points, segments or a strip drawn at sizes in output pixels (`SceneOptions.lines`). See [Points and lines](#points-and-lines) |
+| `createGuides` | `(options?: GuidesOptions) => Promise<Guides>` | Grid, axes, bounds, frusta, light shapes, skeletons and normals (`SceneOptions.lines`). See [Guides](#guides) |
 | `pickLines` | `(camera, viewport, cx, cy, hit: PrimitiveHit, slop?) => boolean` | The point or segment of a pickable set under a cursor in output pixels. See [Points and lines](#points-and-lines) |
 | `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`; a [transparent](engine.md#transparent-canvas) engine does not use `clearColor`) |
 | `ambient` | `Ambient` `{ sky, ground, intensity, direction }` | Hemisphere ambient light (three.js `HemisphereLight`: `intensity × mix(ground, sky, ½(n·direction) + ½)`, diffuse only, added to the environment's diffuse light, not on lightmapped statics). Always present; `sky`, `ground`, `direction` are `Float64Array(3)`. A write applies next frame (one 16² cube remake, `stats.gpuMs.ambient`); the arrays cannot be replaced; a bad value (a negative or non-finite one, a zero direction) never throws in a frame: the scene keeps its last valid ambient light and the problem, naming the field and value, goes once to `EngineOptions.onError` (else the console) until the value is corrected. See [ambient light](../../guides/lights-and-shadows.md#ambient-light-hemisphere) |
@@ -367,6 +368,13 @@ marks.visible = false;
 
 `LineSetOptions` takes `world` (a column-major 4 × 4 model-to-world matrix, default identity), `label`, `fog` (`false` keeps the set clear of the scene's fog) and `pickable` (default `false`). A `LineSet` has `update(desc)`, `setWorld(matrix)`, `visible`, `alive` and `remove()`, and reports `pointCount` and `segmentCount` (a strip's joins count as points), a `handle` unique in the scene, `desc`, `world` and a `version` that each update bumps. Destroying the scene frees its sets.
 
+Two options choose where and how a set is drawn:
+
+- `mask`: a non-zero 32-bit integer of visibility bits. The set is drawn only in camera views whose `mask` overlaps it, as instances are. The default is every view, and a frame without views draws every set. `pickLines` ignores it.
+- `onTop` (default `false`): draws the set last in the view's scene pass, without a depth test and without writing depth.
+
+`set.mask` and `set.onTop` may be changed.
+
 - Sizes are in output pixels whatever the render scale, and an edge keeps the share of each pixel it covers, so a thin line keeps its weight.
 - Sets test depth against the scene's surfaces. A set whose `color` and `colors` alphas are all 1 is opaque: it draws after the opaque and alpha-tested surfaces and writes depth. Any lower alpha makes it translucent: it draws premultiplied after the opaque sets, without writing depth, and before the blended surfaces. Turn `joins` off on a translucent strip, whose joins would blend twice.
 - A segment that crosses the near plane draws only its part in front of the camera.
@@ -388,6 +396,39 @@ if (scene.pickLines(camera, view, x, y, hit, 2)) select(hit.object, hit.kind, hi
 - A point is hit within half its `size` of its center (a square for `round: false`), a segment or strip within half its width of its center line, plus `slop` output pixels. The render scale changes nothing. Of several within reach, the nearest to the camera wins.
 - Only visible sets created pickable take part, as they are drawn now: an `update` or `setWorld` is picked at once, a destroyed set never. The hit gives the set's `handle`, `kind` (`'point'` or `'segment'`), the `ordinal` of the point or segment in the draw range, the world `point` and its `depth` and pixel `distance`. Picking allocates nothing while no set changes.
 - `pickLines` throws in a scene created without `SceneOptions.lines` and returns false once the scene is destroyed.
+
+## Guides
+
+`scene.createGuides(options?)` returns a `Promise<Guides>`: helpers made of line sets, for a scene with `SceneOptions.lines`. The first call loads their code. Guides are not picked, cast no shadow and take no fog.
+
+```ts
+const guides = await scene.createGuides({ mask: 2 });
+const box = guides.bounds(crate, { oriented: true });
+crate.position.x += 1;
+box.update();
+box.remove();
+```
+
+`GuidesOptions` is `mask` (visibility bits, as `LineSetOptions.mask`; default every view) and `onTop` (default `false`). `guides.mask` may be written to move every guide to other views. `guides.remove()` removes them all.
+
+| Method | Draws | Options |
+| --- | --- | --- |
+| `grid(options?)` | A square grid in the XZ plane | `spacing` 1 m, `extent` 10 m (half the side), `major` 10 (every tenth line in `majorColor`), `position`, `color`, `majorColor`, `width` |
+| `axes(options?)` | X red, Y green, Z blue | `size` 1 m, `width` 2 px, `object` to follow, or `position` and `quaternion` |
+| `bounds(object, options?)` | The mesh box of an instance, or of every part of a model instance | `oriented` (default `false`: world axis-aligned), `color`, `width` |
+| `frustum(camera, options?)` | The 12 edges of a camera's view volume | `length` 10 m: view depth of the far rectangle; an orthographic camera stops at its `far`. `color`, `width` |
+| `light(light, options?)` | A spot light's cones, a point light's three range circles, a directional light's arrow | `position` and `length` (1 m) for a directional light, `color`, `width` |
+| `skeleton(model, options?)` | Joints and bones of a model instance with a skeleton | `color`, `width` |
+| `normals(object, options?)` | One line per vertex of a mesh with `pick: true` | `length` 0.1 m, `mesh`, `color`, `width` |
+
+Each returns a `Guide` with `update()`, `visible`, `remove()` and `alive`. `update()` reads the source again and allocates nothing. It throws after `remove()` and when the object or light was removed. A second `remove()` does nothing.
+
+- A frustum reads the camera as last updated (`updateCamera`, or a frame that drew it). `length` must be beyond `near`.
+- Bounds and normals use the mesh at rest: skinning and morph targets do not change them.
+- `normals` computes area-weighted normals from the triangles. Pass the object's `MeshDesc` as `mesh` to draw its stored normals.
+- A skeleton shows the pose of the last frame's animation update, so call `update()` after `engine.frame`.
+- The colours are linear RGBA. `width` is in output pixels.
+
 
 ## Simulation helpers
 

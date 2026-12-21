@@ -91,6 +91,10 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render/volume-fields.ts', typeOnly: true, from: ['src/scene/volume-object.ts'], why: 'volume accessors share the renderer box and medium' },
     { to: 'src/render/volume-density.ts', typeOnly: true, from: ['src/scene/volume-object.ts'], why: 'volume writes use the density region description' },
     { to: 'src/render/lights.ts', why: 'Light properties write directly to the renderer light store' },
+    { to: 'src/engine.ts', typeOnly: true, back: true, from: ['src/scene/guides.ts'], why: 'guides are made of the public scene\'s line sets' },
+    { to: 'src/anim/world.ts', typeOnly: true, from: ['src/scene/guides.ts'], why: 'skeleton guides read the posed joints' },
+    { to: 'src/render/line-pass.ts', typeOnly: true, from: ['src/scene/guides.ts'], why: 'guides are line sets' },
+    { to: 'src/render/lines.ts', typeOnly: true, from: ['src/scene/guides.ts'], why: 'guides write line descriptions' },
   ],
   'src/anim': [
     { to: 'src/core', why: '§3: anim depends on core only' },
@@ -386,6 +390,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/asset/merge-models.ts', why: 'loaded models merged into a scene (SceneContent.models)' },
   { path: 'src/scene/primitive-picking.ts', why: 'point and line picking (SceneOptions.lines)' },
   { path: 'src/scene/line-picking.ts', why: 'point and line picking (SceneOptions.lines)' },
+  { path: 'src/scene/guides.ts', why: 'visual guides (Scene.createGuides)' },
   { path: 'src/render/line-pass.ts', why: '3D points and lines (SceneOptions.lines)' },
   { path: 'shaders/impostor-draw.wgsl.ts', why: 'baked impostors drawn in a scene (MaterialDesc.impostor)' },
   { path: 'src/render/impostor-checks.ts', why: 'baked impostors: where an impostor material may be drawn' },

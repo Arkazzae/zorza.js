@@ -146,6 +146,9 @@ export async function prepareModels(models: SceneModel[]) {
       clips: { get() { o._slot(); return player?.clips ?? []; } },
       playing: { get() { o._slot(); return player?.playing ?? null; } },
       joint: { value: (name: string) => joint(scene, o, active(), name) },
+      // What the guides read (src/scene/guides.ts): every part, and the animated instance.
+      _parts: { value: parts },
+      _anim: { get: () => player?.instance ?? null },
       setMorphWeights: { value(weights: ArrayLike<number>, offset = 0) {
         o._slot();
         for (let i = 0; i < parts.length; i++) {

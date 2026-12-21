@@ -138,4 +138,15 @@ canvas.addEventListener('pointerdown', (e) => {
 - **glTF lines.** If a packed `.glb` contains `POINTS`, `LINES`, `LINE_STRIP`, or `LINE_LOOP` primitives, read them with `await pack.lines(modelName)` and pass each description straight to `scene.createLines`.
 - **Resetting a hit.** Call `resetPrimitiveHit(lineHit)` to clear a `PrimitiveHit` manually.
 
+## Show guides while building a scene
+
+`scene.createGuides` draws a grid, axes, bounds, camera frusta, light shapes, skeletons and normals from the line sets above. In a split screen, give the guides the mask of the view that should show them.
+
+```ts
+const guides = await scene.createGuides({ mask: 2 });
+guides.grid({ spacing: 1, extent: 10 });
+const frustum = guides.frustum(camera, { length: 5 });
+frustum.update();
+```
+
 See [Mesh picking](../reference/api/scene.md#mesh-picking) and [Points and lines](../reference/api/scene.md#points-and-lines) for all options and limits.

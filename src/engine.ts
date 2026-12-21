@@ -72,6 +72,7 @@ import type { Ambient } from './render/ambient.ts';
 import type { Environment, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 import type { LineSet, LineSetOptions } from './render/line-pass.ts';
 import type { LinesDesc } from './render/lines.ts';
+import type { Guides, GuidesOptions } from './scene/guides.ts';
 export type { Volume } from './scene/volume-object.ts';
 import type { VolumeCapabilities, VolumeDesc } from './render/volume-fields.ts';
 
@@ -92,6 +93,10 @@ export type { LinesDesc, PrimitiveKind } from './render/lines.ts';
 export type { VolumeDensityRegion, VolumeGridSize } from './render/volume-density.ts';
 export type { VolumeCapabilities, VolumeDesc, VolumeDetail, VolumeMedium, VolumePose } from './render/volume-fields.ts';
 export type { LineSet, LineSetHook, LineSetOptions } from './render/line-pass.ts';
+export type {
+  AxesOptions, BoundsOptions, FrustumOptions, GridOptions, Guide, GuideColor, GuideStyle, Guides, GuidesOptions,
+  LightGuideOptions, NormalsOptions,
+} from './scene/guides.ts';
 export { normalMapFromHeight } from './render/normal-map.ts';
 export type { HeightPixels, HeightSource, NormalMapOptions } from './render/normal-map.ts';
 // Primitives (geometry.box, geometry.sphere, …), curves and models of placed parts: a namespace here, because
@@ -352,6 +357,18 @@ export interface Scene {
    * values).
    */
   createLines(desc: LinesDesc, options?: LineSetOptions): LineSet;
+  /**
+   * Visual helpers made of line sets: a grid, axes, instance bounds, camera frusta, light cones and ranges, skeletons
+   * and vertex normals (Guides). The first call loads their code. Guides are never picked, cast no shadow and take no
+   * fog; `mask` keeps them to the camera views that overlap it and `onTop` draws them over everything. Load-time work:
+   * each guide makes buffers. Needs SceneOptions.lines.
+   * @example
+   * const guides = await scene.createGuides({ mask: 2 });
+   * const box = guides.bounds(crate, { oriented: true });
+   * box.update(); // after the crate moved
+   * @throws {EngineError} In a scene without SceneOptions.lines, and on a destroyed one.
+   */
+  createGuides(options?: GuidesOptions): Promise<Guides>;
   /**
    * The nearest point or segment of the visible sets created pickable (LineSetOptions.pickable) under the cursor
    * (`cx`, `cy`: output pixels from the top left of what the camera draws into) in `viewport` (output pixels, the
