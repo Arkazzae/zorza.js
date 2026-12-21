@@ -84,6 +84,25 @@ These stock features draw on both WebGPU and WebGL 2:
 - **Fewer than 16 textures.** On a WebGL 2 context that samples fewer, the engine counts every material, not only a coat over glass. Maps give way in one fixed order, with one report to `onError` in place of the warning, and volumetric glass turns off where its textures do not fit ([Texture units on WebGL 2](../start/requirements.md#texture-units-on-webgl-2)).
 - **Vertex colors (`COLOR_0`).** Stored in `uv.zw` as linear `unorm8` RGBA and multiplied into base color and alpha. They share storage with lightmap UVs, so a mesh cannot use both.
 
+## Change a material while the game runs
+
+Set a value on `scene.materials` to change every surface that shares the material, in every view.
+
+```ts
+const paint = scene.materials.painted;
+paint.color = '#2e6fd0';
+paint.emissive = [0, 0, 0];
+paint.metallic = 0.8;
+paint.roughness = 0.3;
+```
+
+`color`, `alpha`, `emissive`, `metallic`, `roughness`, `normalScale` and `occlusionStrength` are writable. An instance's `tint` stays its own and still multiplies the color. A frame uploads 48 bytes for each material you changed, and nothing when a value stays the same.
+
+An `'opaque'` material refuses a new `alpha`: seeing through it needs another pipeline, so create it with `'mask'` or `'blend'`. An unlit material takes `color` and `alpha` only. A change to the alpha of a `'mask'` material redraws the cached shadows.
+
+> [!NOTE]
+> Baked light keeps the values it was built from. An irradiance grid or a lightmap does not follow a new `emissive` or `color`.
+
 ## Animating a material
 
 A material's texture placement can move while the scene runs for every static and dynamic instance drawn with it (flowing water, conveyor belts, scrolling signs). List the slots in `animatedUv`, then update them every frame:

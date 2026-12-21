@@ -12,7 +12,7 @@ The `Scene` that `engine.createScene` returns: its instances, mesh picking, scen
 | `transforms`, `markMoved` | `Float32Array`, `(first, count) => void` | Bulk 8-float slots (`px, py, pz, s, qx, qy, qz, qw`); re-read after spawns |
 | `stretch`, `markStretched` | `Float32Array`, `(first, count) => void` | Bulk 4-float ratio slots (`rx, ry, rz, 0`); pair with `writeScale()` |
 | `fields`, `fieldStride`, `fieldOffset(name)`, `markFields` | `Float32Array`, `number`, `(name) => number`, `(first, count) => void` | Bulk instance fields: `fieldStride` floats per slot, field `name` at `fields[slot * fieldStride + fieldOffset(name)]` (`-1` for an undeclared name). Write, then `markFields`; re-read `fields` after spawns. Empty in a scene without fields |
-| `materials` | `NamedObjects<Material>` | Read by name or index. `scene.materials.flag.params.wind = [1, 0, 0]` changes a [hook parameter](shaders-and-hooks.md#portable-shader-hooks) for every draw of the material. `scene.materials.water.setTextureTransform(slot, offsetU, offsetV, rotation, scaleU, scaleV)` moves a slot listed in [animatedUv](../../guides/materials.md#animating-a-material). |
+| `materials` | `NamedObjects<Material>` | Read by name or index. `scene.materials.flag.params.wind = [1, 0, 0]` changes a [hook parameter](shaders-and-hooks.md#portable-shader-hooks) for every draw of the material. [Material](#material) lists the values you can change. |
 | `screen` | `{ params } ∣ null` | The custom [screen hook](shaders-and-hooks.md#screen-hooks). Null without a hook, with water or after destruction. Assign a number or an array of the declared width. Vector reads return copies. Only changed values upload on the next frame. |
 | `volumes` | `NamedObjects<Volume>` | Move a density box with `scene.volumes.smoke.position.set(x, y, z)` or upload density with `scene.volumes.smoke.write(bytes, region?)`. See [Volumetric media](volumes-and-atmosphere.md#volumetric-media). |
 | `lights`, `addLight(desc)`, `setLayerIntensity(layer, value)` | `scene.lights.sun.intensity = 2` | [Light updates](../../guides/lights-and-shadows.md) by name or list index. `addLight` returns a `Light`. Call `light.remove()` to free its slot. Layers range from 0 to 7. |
@@ -211,6 +211,29 @@ Import `addMany` from `zorzajs`. `addMany(scene, mesh, count)` reserves a positi
 | `changed` | Call `changed(first = 0, count = this.count - first)` after writing poses. The range must fit the block. |
 | `alive` | False once removed or the scene is destroyed. |
 | `remove` | Remove the entire block. Returns false if already removed. |
+
+## Material
+
+An entry of `scene.materials`, shared by every draw that uses the material. A write applies from the next frame in every view.
+
+```ts
+scene.materials.painted.roughness = 0.3;
+```
+
+A bad value throws an `EngineError` that names the material and the field. A write that changes nothing uploads nothing. A read of `color` or `emissive` allocates an array; writes do not allocate.
+
+<!-- members: zorzajs Material -->
+| Member | Type | What it does |
+| --- | --- | --- |
+| `color` | read `readonly number[]`, write `string \| ArrayLike<number>` | Base color: `'#rrggbb'`, `'#rgb'` (sRGB) or three linear numbers. |
+| `alpha` | `number` | Opacity, 0 to 1. An `'opaque'` material refuses a new value. |
+| `emissive` | read `readonly number[]`, write `string \| ArrayLike<number>` | Emitted color, linear RGB, may exceed 1. Lit materials only. |
+| `metallic` | `number` | 0 dielectric to 1 metal. Lit materials only. |
+| `roughness` | `number` | 0 to 1. Lit materials only. |
+| `normalScale` | `number` | Normal map strength, any finite number. Refused on unlit and impostor materials. |
+| `occlusionStrength` | `number` | 0 to 1. Refused on unlit and impostor materials. |
+| `params` | `Params` | Values of the material's [hook parameters](shaders-and-hooks.md#portable-shader-hooks). |
+| `setTextureTransform` | `(slot, offsetU, offsetV, rotation, scaleU, scaleV) => void` | Moves a slot listed in [animatedUv](../../guides/materials.md#animating-a-material). Rotation in radians, offsets in tiles. |
 
 ## Mesh picking
 
