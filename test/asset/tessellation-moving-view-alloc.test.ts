@@ -20,8 +20,8 @@ function viewAt(x: number, scale: number, maxEdgePixels: number): TessellationPr
 }
 
 // A window of this many calls holds the method's noise, 12 to 24 KB whatever the count, below 1 B per call. A
-// collection the load brings into a window spoils it, so up to three windows run and the first clean one decides.
-// A real allocation per call shows in every window.
+// collection the load brings into a window spoils it, and so does optimised code that arrives late, so up to eight
+// windows run and the first clean one decides. A real allocation per call shows in every window.
 const calls = 40_000;
 
 async function bytesPerUpdate(mesh: MeshInput, levels: number, planned: TessellationProjection, a: TessellationProjection, b: TessellationProjection) {
@@ -34,7 +34,7 @@ async function bytesPerUpdate(mesh: MeshInput, levels: number, planned: Tessella
   const settle = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => setTimeout(resolve, 10)); };
   const windows: string[] = [];
   let clean = false;
-  for (let window = 0; window < 3 && !clean; window++) {
+  for (let window = 0; window < 8 && !clean; window++) {
     let collections = 0;
     const observer = new PerformanceObserver(list => { collections += list.getEntries().length; });
     observer.observe({ entryTypes: ['gc'] });
