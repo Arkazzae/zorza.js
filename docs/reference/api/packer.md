@@ -86,6 +86,7 @@ const content = await hero.pack.content();
 | `scene` | none | Select a zero-based scene index or use the file default. |
 | `authored` | `false` | Keep [authored scenes](pack-reader.md#authored-scenes) for live placement. |
 | `extras` | `[]` | Keep these scalar keys on the scene and nodes when `authored` is enabled. |
+| `sharedGeometry` | `false` | Keep one mesh and a placement for each copy of a repeated or instanced node ([shared geometry](#shared-geometry)). |
 | `worker` | `undefined` (its own worker) | Where the file packs: a pool from `createPackWorkers`, or `false` for the calling thread. |
 | `pack` | `{}` | `PackBuildOptions` without `encode` and `codecs`, which are refused on every path. |
 | `signal` | none | An `AbortSignal` that gives up the load. |
