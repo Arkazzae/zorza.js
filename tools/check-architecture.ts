@@ -132,6 +132,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/engine.ts', typeOnly: true, from: ['src/devtools/attach.ts'], back: true, why: 'collection wraps the public engine methods' },
     { to: 'src/engine-frame-queue.ts', typeOnly: true, from: ['src/devtools/attach.ts'], why: 'skipped callbacks come from the public queue' },
     { to: 'src/render/stats.ts', typeOnly: true, from: ['src/devtools/trace.ts'], why: 'a trace reads the public stats record' },
+    { to: 'src/gpu/memory-inspector.ts', from: ['src/devtools/index.ts'], why: 'the entry is the public home of the memory inspector' },
   ],
   'src/physics': [
     { to: 'src/core', why: '§12: the module depends on src/core/ only' },
@@ -303,6 +304,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/devtools/index.ts', why: 'optional profiling entry zorzajs/devtools; the engine never loads it' },
   { path: 'src/devtools/trace.ts', why: 'trace collection of zorzajs/devtools' },
   { path: 'src/devtools/ui.ts', why: 'the devtools overlay, loaded on its own by openOverlay' },
+  { path: 'src/gpu/memory-inspector.ts', why: 'the memory inspector of zorzajs/devtools' },
   { path: 'src/2d/targets.ts', why: 'optional 2D capture and render targets loaded at engine creation' },
   { path: 'src/2d/bloom-options.ts', why: 'optional 2D bloom controls loaded at engine creation' },
   { path: 'src/2d/optional.ts', why: 'optional 2D engine declarations' },

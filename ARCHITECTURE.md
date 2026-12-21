@@ -73,7 +73,8 @@ src/
              and nodes, one buffer each. `gi/rays.ts` (`zorzajs/gi/rays`) puts that scene on WebGPU for the compute
              queries of `shaders/ray-query.wgsl.ts`; the host and the WGSL load on the first `createGpuRays`
   devtools/  the optional `zorzajs/devtools` entry: a bounded frame trace, its statistics and JSON file, collection
-             through the engine's public methods and stats, and an overlay loaded on its own. The engine never imports it
+             through the engine's public methods and stats, and an overlay loaded on its own; it is also the public home of the
+             GPU memory inspector (`gpu/memory-inspector.ts`). The engine imports neither
   ui/        HTML anchors: instances and world points projected to CSS pixels from a 3D or 2D camera; the optional
              `zorzajs/ui` entry: localisation, row and column layout and a menu (type imports of 2D and
              input only)
