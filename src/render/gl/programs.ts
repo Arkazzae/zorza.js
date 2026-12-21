@@ -228,7 +228,7 @@ function depthProgramKey(o: ShadowDepthGlslOptions, hook: HookDef | null): numbe
   return depthKey(o) + (hook !== null ? hook.id * 2 ** 32 : 0);
 }
 
-function startDepth(p: GlPrograms, o: ShadowDepthGlslOptions, hook: HookDef | null): StartedProgram {
+export function startDepth(p: GlPrograms, o: ShadowDepthGlslOptions, hook: HookDef | null): StartedProgram {
   const { shadowDepthVertexGlsl, shadowDepthFragmentGlsl } = p.shadowCode!;
   const vertex = shadowDepthVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), fragment = shadowDepthFragmentGlsl(o);
   const texts = hook !== null ? glHookTools().gl.hookDepthGlsl(vertex, fragment, hook) : { vertex, fragment };
@@ -273,7 +273,7 @@ function bindHookTextures(gl: WebGL2RenderingContext, program: WebGLProgram, hoo
 }
 
 /** Checks a started depth program and reads what its draws set. */
-function finishDepth(p: GlPrograms, s: StartedProgram, hook: HookDef | null = null): GlDepthProgram {
+export function finishDepth(p: GlPrograms, s: StartedProgram, hook: HookDef | null = null): GlDepthProgram {
   const gl = p.gl, program = finishProgram(gl, s), label = s.label;
   p.linked++;
   gl.useProgram(program);
