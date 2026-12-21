@@ -67,18 +67,22 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `EngineError`, `Stepper`, `aabb`, `color`, `mat34`, `mat4`, `quat`, `ray`
 - `scalar`, `vec2`, `vec3`, `vec4`
 
-## `zorzajs/exchange`
-
-- `exportGltf`, `gltfInputFromContent`
-
-## `zorzajs/exchange`
-
-- `exportObj`, `exportPly`, `exportStl`, `importObj`, `importPly`, `importStl`
-
 ## `zorzajs/devtools`
 
 - `CPU_PHASES`, `GPU_PASSES`, `TRACE_FORMAT`, `TRACE_MARKS`, `TRACE_VERSION`, `attach`, `createTrace`, `exportTrace`
 - `findSpike`, `frameCost`, `nearbyOrdinary`, `openOverlay`, `readTrace`, `statistics`, `summarize`, `watchQueue`
+
+## `zorzajs/exchange`
+
+- `exportGltf`, `exportObj`, `exportPly`, `exportStl`, `gltfInputFromContent`, `importObj`, `importPly`, `importStl`
+
+## `zorzajs/exr`
+
+- `parseExr`
+
+## `zorzajs/font`
+
+- `parseFont`, `textShapes`
 
 ## `zorzajs/geometry`
 
@@ -162,6 +166,10 @@ The package manifest is available as the `default` export of a JSON import.
 
 - `Body2D`, `CONTACT_BEGIN_2D`, `CONTACT_END_2D`, `MAX_POLYGON_VERTICES_2D`, `RayHit2D`, `SENSOR_ENTER_2D`, `SENSOR_EXIT_2D`, `World2D`
 - `boxShape2D`, `circleShape2D`, `convexShape2D`, `debugDraw2D`
+
+## `zorzajs/svg`
+
+- `svgPathShapes`, `svgShapes`
 
 ## `zorzajs/ui`
 
