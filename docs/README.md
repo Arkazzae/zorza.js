@@ -61,6 +61,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Animation](guides/animation.md) | Skeletons, clips, layered state graphs, morph weights, IK, look-at, spring bones |
 | [Audio](guides/audio.md) | Buses, spatial sound, sprites, ducking, snapshots, reverb, music stems, dialogue |
 | [Input](guides/input.md) | Actions, keys by name, contexts, rebinding, fixed steps, look helper, orbit camera, touch, picking, replay |
+| [Menus](guides/menus.md) | `zorzajs/ui`: buttons, choices and sliders, row and column layout, localised text |
 | [Physics](guides/physics.md) | Worlds, fixed stepping, bodies, handles, shapes, filtering, sensors, solver options |
 | [Physics: joints, queries, and replays](guides/physics-joints-and-queries.md) | Joints, ray and shape queries, events, CCD, character controller, builders, determinism |
 | [2D rendering and physics](guides/2d.md) | Draw sprites and lines, move a group, handle clicks and update a label |
@@ -89,6 +90,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [World streaming API](reference/api/streaming.md) | `createWorldStreamer`, `createSceneStreamTarget`, `distancePolicy`, and `heightPolicy` |
 | [Cluster LOD API](reference/api/cluster-lod.md) | `zorzajs/cluster-lod` builds and streams meshes, selects detail per camera and culls hidden objects |
 | [Diffuse GI API](reference/api/gi.md) | `zorzajs/gi` and `zorzajs/gi/worker` producers, probe grids and HDR lightmap baking |
+| [UI API](reference/api/ui.md) | `zorzajs/ui`: menus, row and column layout and localisation |
 | [Packer API](reference/api/packer.md) | Experimental `zorzajs/pack` and `zorzajs/pack/worker`: `buildPack` and `createPackWorkers` |
 | [Pack reader API](reference/api/pack-reader.md) | `zorzajs/asset`: `fetchPackStream`, `openPack`, `placeModel`, and `packLevel` |
 | [Shaders and hooks API](reference/api/shaders-and-hooks.md) | Portable material hooks, custom definitions, screen hooks, depth hooks, and `createWater` |

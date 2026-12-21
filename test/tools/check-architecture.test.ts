@@ -143,8 +143,8 @@ describe('rules on generated trees', () => {
       'src/core/t2.ts': `import type { T1 } from './t1.ts';\nexport interface T2 { t: T1 }\n`,
     });
     assert.deepEqual(brief(v), ['src/core/a.ts:1 cycle', 'src/core/b.ts:1 cycle', 'src/core/self.ts:1 cycle']);
-    const looped: Record<string, readonly Edge[]> = { ...MODULES, 'src/core': [{ to: 'src/ui', why: 'test' }] };
-    assert.deepEqual(tableCycles(looped), [['src/core', 'src/ui']]);
+    const looped: Record<string, readonly Edge[]> = { ...MODULES, 'src/core': [{ to: 'src/audio', why: 'test' }] };
+    assert.deepEqual(tableCycles(looped), [['src/audio', 'src/core']]);
     assert.deepEqual(tableCycles(MODULES), [], 'the real table is a partial order without its back edges');
     assert.deepEqual(brief(check({ 'src/core/c.ts': 'export const c = 1;\n' }, { modules: looped })), ['tools/check-architecture.ts:1 cycle']);
   });

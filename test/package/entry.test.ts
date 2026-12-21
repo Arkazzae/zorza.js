@@ -42,6 +42,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './pack': 'src/pack/index.ts',
   './pack/worker': 'src/pack/worker.ts',
   './materials': 'src/materials/index.ts',
+  './ui': 'src/ui/index.ts',
 };
 
 const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
@@ -153,6 +154,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './materials': {
     values: ['matcap', 'toon', 'rim', 'localReflection', 'planarReflection', 'reflectCamera', 'reflectionProjection'],
     types: ['MatcapOptions', 'ToonOptions', 'RimOptions', 'ReflectionPose'],
+  },
+  './ui': {
+    values: ['createLocale', 'computeLayout', 'applyLayout', 'createLayout', 'layoutNode', 'layoutRow', 'layoutColumn', 'spriteNode', 'textNode', 'createMenu'],
+    types: ['Locale', 'LocaleOptions', 'Catalogue', 'PluralForms', 'TextValues', 'Layout', 'LayoutNode', 'LayoutBox', 'LayoutOptions', 'Menu', 'MenuItem', 'MenuOptions', 'MenuViewOptions'],
   },
   './core': {
     values: ['vec2', 'vec3', 'vec4', 'quat', 'mat4', 'mat34', 'aabb', 'ray', 'color', 'scalar', 'EngineError'],

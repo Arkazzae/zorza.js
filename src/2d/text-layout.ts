@@ -191,9 +191,9 @@ export class LayoutScratch<G> {
   text: (string | null)[] = [];
   /**
    * The label's letter spacing and the width its lines break at, in face units: written here rather than passed, so
-   * that a call V8 does not inline boxes neither.
+   * that a call V8 does not inline boxes neither. The rest holds the shaped block for TextScene (#shape).
    */
-  readonly measure = new Float64Array(2);
+  readonly measure = new Float64Array(7);
 
   /** Room for `n` items; grows geometrically, so steady layouts reuse it. */
   reserve(n: number): void {

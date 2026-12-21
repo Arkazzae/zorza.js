@@ -108,6 +108,16 @@
       "api": [{ "pages": ["reference/api/modules/input"] }]
     },
     {
+      "id": "ui",
+      "name": "Menus",
+      "import": "zorzajs/ui",
+      "importLine": "import { createMenu } from 'zorzajs/ui';",
+      "summary": "Menus of buttons, choices and sliders over 2D, with row and column layout and localised text.",
+      "source": "docs/guides/menus.md",
+      "guides": [{ "pages": ["guides/menus"] }],
+      "api": [{ "pages": ["reference/api/ui"] }]
+    },
+    {
       "id": "gi",
       "name": "Global illumination",
       "import": "zorzajs/gi",

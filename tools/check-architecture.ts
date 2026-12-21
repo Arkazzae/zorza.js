@@ -147,6 +147,16 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/ui': [
     { to: 'src/core', why: '§3: anchors.ts depends on core only and reads the scene through structural types' },
     {
+      to: 'src/2d/sprite-objects.ts', from: ['src/ui/layout.ts', 'src/ui/menu-view.ts'], typeOnly: true, back: true,
+      why: 'zorzajs/ui places the 2D sprites and groups it is given',
+    },
+    {
+      to: 'src/2d/text-types.ts', from: ['src/ui/layout.ts', 'src/ui/menu-view.ts'], typeOnly: true, back: true,
+      why: 'zorzajs/ui places 2D text labels',
+    },
+    { to: 'src/2d/scene.ts', from: ['src/ui/menu-view.ts'], typeOnly: true, back: true, why: 'the menu view takes a 2D texture' },
+    { to: 'src/input/actions.ts', from: ['src/ui/menu.ts'], typeOnly: true, why: 'the menu adds its context to the game\'s action map' },
+    {
       to: 'src/engine.ts', from: ['src/ui/labels-3d.ts'], typeOnly: true, back: true,
       why: 'createLabels takes the Scene type, so a game cannot hand it a 2D scene; it reads the scene through structural types',
     },

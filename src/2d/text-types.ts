@@ -147,6 +147,11 @@ export interface Text2D extends Item2D {
   setNumber(value: number, fractionDigits?: number): void;
   /** Shows `count` code points from `codes`, read without allocating. */
   setCodes(codes: ArrayLike<number>, count?: number): void;
+  /**
+   * The size of the laid-out block (lines, wrapping and letter spacing included) in world units, before the scale of
+   * the label's groups. It lays the text out at once, so call it when the text changes rather than every frame.
+   */
+  measure(out?: { width: number; height: number }): { width: number; height: number };
   x: number;
   y: number;
   rotation: number;

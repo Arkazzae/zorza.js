@@ -66,7 +66,9 @@ src/
   gi/        CPU producers of diffuse irradiance grids (`zorzajs/gi`), the full sweep and the dynamic one that re-solves
              what a change reaches (`schedule.ts`), traced on their own two-level BVH in gi/trace: f32 triangle records
              and nodes, one buffer each, laid out for a WGSL traversal
-  ui/        HTML anchors: instances and world points projected to CSS pixels from a 3D or 2D camera
+  ui/        HTML anchors: instances and world points projected to CSS pixels from a 3D or 2D camera; the optional
+             `zorzajs/ui` entry: localisation, row and column layout and a menu (type imports of 2D and
+             input only)
   engine.ts  renderer orchestration and public engine entry; engine-scene.ts, engine-views.ts and engine-edits.ts
              hold the scene methods, view lists and scene edits it loads by dynamic import on first use
              engine-frame-queue.ts loads GPU completion and submission pacing on request

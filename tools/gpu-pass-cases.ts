@@ -26,6 +26,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('2d-shape-check', 'both', { smoke: true }),
   example('2d-target-check', 'both'),
   example('2d-features-check', 'both'),
+  example('menu-check', 'both'),
   example('2d-data-check', 'both', { smoke: true }),
   example('2d-hook-check', 'both', { smoke: true }),
   example('2d-image-check', 'both', { smoke: true }),

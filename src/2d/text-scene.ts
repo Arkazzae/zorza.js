@@ -664,11 +664,16 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
 
   groupChanged(slot: number): void { this.#mark(this.#label(slot)); }
 
-  #layOutLabel(label: number): void {
+  /**
+   * Resolves the label's glyphs into the shared scratch and breaks its lines. Leaves the block's width in face units
+   * in measure[2], its line height in measure[3], the line count in measure[4], face units per world unit in
+   * measure[5] and world units per face unit in measure[6]; returns the face.
+   */
+  #shape(label: number): Face<R> {
     const t = this.#t, font = t.font[label]!, n = t.numbers, o = label * STRIDE;
     const size = n[o + SIZE], scale = t.scale;
     // Face units: device pixels of the raster size for dynamic text, texels for bitmap text.
-    let face: Face<R>, unitsPerWorld: number, worldPerUnit: number, round: boolean;
+    let face: Face<R>, unitsPerWorld: number, worldPerUnit: number;
     if (font.kind === 'dynamic') {
       // Drawn one texel per device pixel, unless the size is above the font's largest raster size.
       const want = size * t.bucket, dynamic = font.face(Math.max(1, Math.round(Math.min(want, font.maxPx) * 16)));
@@ -676,14 +681,11 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       face = dynamic;
       unitsPerWorld = t.bucket / stretch;
       worldPerUnit = stretch / scale;
-      round = stretch === 1;
     } else {
       face = font;
       unitsPerWorld = font.px / size;
       worldPerUnit = size / font.px;
-      round = false;
     }
-    t.generation[label] = font.generation;
     const s = t.shared.scratch, measure = s.measure;
     measure[0] = n[o + SPACING] * unitsPerWorld;
     measure[1] = n[o + MAX_WIDTH] * unitsPerWorld;
@@ -696,6 +698,29 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       for (let l = 0; l < lines; l++) blockWidth = Math.max(blockWidth, s.width[l]);
     }
     const lineHeight = Number.isNaN(n[o + LINE_HEIGHT]) ? face.lineHeight : n[o + LINE_HEIGHT] * unitsPerWorld;
+    measure[2] = blockWidth; measure[3] = lineHeight; measure[4] = lines;
+    measure[5] = unitsPerWorld; measure[6] = worldPerUnit;
+    return face;
+  }
+
+  /** The size of the label's laid-out block in world units, before its groups' scale. */
+  measureText(slot: number, out: { width: number; height: number }): { width: number; height: number } {
+    this.#shape(this.#label(slot));
+    const m = this.#t.shared.scratch.measure;
+    out.width = m[2] / m[5];
+    out.height = m[4] * m[3] / m[5];
+    return out;
+  }
+
+  #layOutLabel(label: number): void {
+    const t = this.#t, n = t.numbers, o = label * STRIDE, scale = t.scale;
+    const face = this.#shape(label);
+    t.generation[label] = t.font[label]!.generation;
+    const s = t.shared.scratch, measure = s.measure;
+    const blockWidth = measure[2], lineHeight = measure[3], lines = measure[4];
+    let worldPerUnit = measure[6];
+    // Dynamic text drawn at its raster size sits on whole face units.
+    const round = t.font[label]!.kind === 'dynamic' && worldPerUnit === 1 / scale;
     const firstBaseline = (lineHeight - face.lineHeight) / 2 + face.baseline;
     const pivotX = n[o + PIVOT_X] * blockWidth, pivotY = n[o + PIVOT_Y] * lines * lineHeight;
     let x = n[o + X], y = n[o + Y], angle = n[o + ANGLE];
@@ -761,6 +786,9 @@ class TextLabel extends Item2D implements Text2D {
   setNumber(value: number, fractionDigits?: number): void { this.#scene.setTextNumber(this.live(), value, fractionDigits); }
   /** Shows `count` code points from `codes`, read without allocating. */
   setCodes(codes: ArrayLike<number>, count?: number): void { this.#scene.setTextCodes(this.live(), codes, count); }
+  measure(out: { width: number; height: number } = { width: 0, height: 0 }): { width: number; height: number } {
+    return this.#scene.measureText(this.live(), out);
+  }
   get x(): number { return this.#scene.textValue(this.live(), X); }
   set x(v: number) { this.#scene.setTextValue(this.live(), X, v); }
   get y(): number { return this.#scene.textValue(this.live(), Y); }
