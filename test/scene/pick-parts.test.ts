@@ -13,7 +13,7 @@ import { openPack, type PackContent } from '../../src/asset/pack-reader.ts';
 import { validateBaseToc } from '../../src/asset/pack-toc-check.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { createAnimWorld, loadModelAnimations, nodeJoint, sampleClip, createCursors } from '../../src/anim/index.ts';
-import { addMany, createEngine, createMeshHit, type MeshDesc, type MeshHit, type Scene, type SceneContent } from '../../src/index.ts';
+import { addMany, createEngine, createMeshHit, type Engine, type MeshDesc, type MeshHit, type Scene, type SceneContent } from '../../src/index.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { createMeshPicker } from '../../src/scene/mesh-picking.ts';
 import { pickBox } from './pick-box.ts';
@@ -59,6 +59,16 @@ const chain = (v: number[], ...trs: Trs[]): number[] => trs.reduce<number[]>((p,
 
 /** What createScene takes of a pack's content, with every mesh pickable. */
 const pickable = ({ meshes, materials, textures }: PackContent): SceneContent => ({ meshes: meshes.map((m) => ({ ...m, pick: true })), materials, textures });
+
+/**
+ * Checked by the type checker, never run. createScene takes the lists of pack.content(), not the whole record: its
+ * `models` is a table of indices, while SceneInput.models holds loaded models.
+ */
+export async function packContentTypes(engine: Engine, content: PackContent): Promise<void> {
+  await engine.createScene(pickable(content));
+  // @ts-expect-error PackContent.models is not SceneInput.models
+  await engine.createScene(content);
+}
 
 /** A ray that meets `point` from 3 units along the unit normal. */
 function aim(point: number[], normal: number[]): Float32Array {
