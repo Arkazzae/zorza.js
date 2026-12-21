@@ -64,8 +64,7 @@ Linux 6.18, 20 threads, Node 26.15. Other builds ran at the same time (load aver
 is preliminary. Base commit `ccb79671`. Independent readers: Godot 4.7.2, headless, for FBX and glTF (its FBX reader
 is built on ufbx); `USDLoader` of three.js 0.187 from `bench/.vendor` for USD and USDZ.
 
-No Pixar tool was on the machine. A trial install of `usd-core` into a scratch virtualenv was refused by the
-session's permission check and was not tried another way. **No output was checked with `usdchecker`**, and none was
+No Pixar tool was on the machine and none was installed. **No output was checked with `usdchecker`**, and none was
 opened in Blender or Apple Quick Look. Babylon.js's USD loader needs browser workers and was not run.
 
 ```
@@ -269,7 +268,7 @@ differences), which only a corpus finds.
 
 **USD import: do not adopt.** The `usda` subset is right on what it could be compared on, but that is not what
 people have: 9 of the 13 `.usdz` files hold usdc, and 48 of the 74 converted layers were empty because their content
-is composed from other layers. A useful importer needs a crate reader and composition. We estimate that as several
+is composed from other layers. A useful importer needs a crate reader and composition. That is probably several
 times this work; it was not tried. Point users at exporting glTF from their authoring tool.
 
 **USDZ export: adopt later, for sharing a static model to AR viewers, after an official check.** It is small, and
