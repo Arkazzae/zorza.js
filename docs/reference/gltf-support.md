@@ -34,7 +34,7 @@ The packer rejects an unsupported extension in `extensionsRequired`. It warns an
 
 | Extension | Status | What the packer does |
 | --- | --- | --- |
-| `EXT_mesh_gpu_instancing` | Supported | Expands translation, rotation, and scale into geometry parts. It ignores custom instance attributes and rejects skinned instanced meshes or animation on the instanced node itself. |
+| `EXT_mesh_gpu_instancing` | Supported | Expands translation, rotation, and scale into geometry parts, or keeps one mesh and the transforms with [`--shared-geometry`](api/packer.md#shared-geometry). It ignores custom instance attributes and rejects skinned instanced meshes or animation on the instanced node itself. |
 | `EXT_meshopt_compression` | Supported | Decodes compressed buffer views with the packer's own decoder, then packs the model as if it were stored uncompressed: attribute streams (version 0), triangle and index streams, and the octahedral, quaternion and exponential filters. A fallback buffer without bytes is accepted and never read, whether it is tagged `fallback: true` or the extension is required. A stream that breaks the specification fails, naming the file and the buffer view. |
 | `EXT_texture_webp` | Supported | Stores embedded WebP bytes for browser decoding. |
 | `KHR_animation_pointer` | Supported with limits | Keeps `KHR_texture_transform` offset, rotation, and scale channels for texture slots, including transmission and thickness. Other pointers, including scalar material factors and the clear coat's textures, are skipped with a warning. |

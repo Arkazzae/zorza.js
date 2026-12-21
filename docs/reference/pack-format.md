@@ -38,13 +38,15 @@ For meshes that sample both material UV sets, `mesh.secondaryUv` points to a `ve
 
 A mesh with application vertex attributes (`--attribute`) lists them in `attributes`, in order, as `{ name, size, section }`. Each `section` is a `vertices` section holding `size` little-endian `float32` values per vertex in vertex order. Names follow the same rules as `MeshInput.attributes` (at most 4 attributes and 16 floats per vertex). The packer writes the field only for a mesh that has attributes, so other packs keep their bytes. Readers from before attributes ignore the field and load the mesh without them.
 
+A mesh kept once (`--shared-geometry`) has `placements`, a `vertices` section of one 48-byte little-endian record per copy: `float32` position (3), rotation quaternion (4) and scale per axis (3), then the glTF node index (`uint32`) and its instance (`int32`, −1 without `EXT_mesh_gpu_instancing`). The vertices are in the mesh's own space, and a record places them in model space. The packer writes the field only for such a mesh. Readers from before it ignore the field and load one copy at the origin.
+
 ## Authored scene metadata
 
 The optional `models[i].authored` object records one selected scene. Its `source` is the glTF index or −1 for a file with no scenes. The separate `models[i].nodes` array still selects joints. The header and section layout stay unchanged.
 
 Nodes appear parent first. Both `source` and `parent` refer to original node indices. A root has parent −1. Each node stores a column-major local matrix and its own visibility. The optional camera and light indices address definitions inside this scene. The scene and its nodes may retain named scalar `extras` values.
 
-Each mesh index belongs to one source node. The TOC uses pack indices and `Pack.content` remaps them to the loaded meshes. Static vertices already include the world transform. See [authored scenes](api/pack-reader.md#authored-scenes) for placement.
+Each mesh index belongs to one source node, except a mesh with `placements`, which every node that places it lists. The TOC uses pack indices and `Pack.content` remaps them to the loaded meshes. Static vertices already include the world transform. See [authored scenes](api/pack-reader.md#authored-scenes) for placement.
 
 ## Compatibility for density volumes
 

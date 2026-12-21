@@ -100,6 +100,8 @@ Returns one static placement for each static mesh of `model`, ready for `SceneCo
 
 A `model` that is not in `content` throws `PackError` (`pack: model '<name>' is not in this content`).
 
+A mesh packed with [`sharedGeometry`](packer.md#shared-geometry) gives one placement per copy, each with its `source` node and instance. A `scale` per axis throws `PackError` when a copy is turned away from the axes, because it would shear.
+
 ### `packLevel(pack, placements, options?)`
 
 ```ts
