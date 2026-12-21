@@ -73,6 +73,20 @@ engine.post.dynamicResolution = true; // default false
 engine.post.targetGpuMs = 12;         // ms of GPU time to stay under; default 14
 ```
 
+## Large and dense scenes
+
+Culling on the CPU is automatic. A small scene tests every chunk or instance in turn. A large one builds a hierarchy at load that skips whole regions and draws the same things in the same order. Large means about a thousand static chunks on WebGPU, or two thousand static instances on WebGL 2. There is nothing to set.
+
+For scattered detail such as grass and pebbles, you can also stop drawing what is too small or too far to matter. This is off unless you ask, and it changes the picture:
+
+```ts
+const scene = await engine.createScene(content, {
+  cutoff: { size: { hideBelow: 4, showAbove: 6 } }, // output pixels; the gap stops flicker
+});
+```
+
+Shadows still come from hidden objects. See [Cutoffs](../reference/api/scene-options.md#cutoffs).
+
 ## Stats to check first
 
 Start here when chasing a slowdown. The [Stats reference](../reference/stats.md) lists every field.

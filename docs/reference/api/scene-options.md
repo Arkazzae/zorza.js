@@ -11,6 +11,7 @@ The options of `engine.createScene(content, options)` and the scene's fog, expor
 | `jointCapacity` | `1024` | Initial joint matrix capacity |
 | `maxLights` | `max(64, initial light count)` | Maximum light slots |
 | `mergeStatics`, `chunkSize`, `keepMergedSources` | `true`, `16`, `false` | Static chunk merging, chunk edge (m), retain merged meshes for spawning. On WebGL 2 each merged mesh is drawn as one instance, culled by its own bounds; an editable scene does not merge there |
+| `cutoff` | off | `{ size?: { hideBelow, showAbove }, distance?: { hideBeyond, showWithin } }` (`CutoffDesc`): camera views leave out what is small or far. See [Cutoffs](#cutoffs) |
 | `lightCulling` | `'auto'` | `'auto'` (clustered ≥ 12 local lights), `'flat'`, or `'clustered'` |
 | `fog` | none | `{ space?, color?, density? }` enables fog variants and live `scene.fog` |
 | `ambient` | off | `{ sky?, ground?, intensity?, direction? }` (`AmbientDesc`): first values of `scene.ambient` (defaults `[1, 1, 1]`, `[1, 1, 1]`, `0`, `[0, 1, 0]`); a negative or non-finite value or a zero direction fails naming the field |
@@ -27,6 +28,25 @@ The options of `engine.createScene(content, options)` and the scene's fog, expor
 | `instanceFields` | none | Named floats every instance carries beyond `user`, in order: `{ name: 'f32' \| 'vec2f' \| 'vec3f' \| 'vec4f' \| { type, default? } }`, 16 floats at most, each field inside one `vec4f`. `AddOptions.params`, statics and `object.params` set them, and [hooks](shaders-and-hooks.md#portable-shader-hooks) read them, on both backends. Not yet with `stretch` |
 
 Capacity options accept whole numbers. `maxInstances` must be positive, and the initial capacities may be zero. Unknown quality tiers and light-culling modes throw an `EngineError`.
+
+## Cutoffs
+
+```ts
+const scene = await engine.createScene(content, {
+  cutoff: {
+    size: { hideBelow: 4, showAbove: 6 },          // height in output pixels
+    distance: { hideBeyond: 120, showWithin: 110 }, // world units
+  },
+});
+```
+
+Give `size`, `distance` or both. Each pair needs a gap: `hideBelow < showAbove` and `showWithin < hideBeyond`. Between the two numbers an object stays as it was, so it does not flicker at the limit. Every camera keeps its own state, and a new object starts visible.
+
+Size is the height a bounding sphere projects to in output pixels of the view, so dynamic resolution and the render scale do not change what is drawn. Distance runs from the camera to the sphere.
+
+Cutoffs apply to camera views only. Shadow views and picking still see hidden objects. A dynamic instance is judged alone, by its cull sphere.
+
+On WebGL 2 so is a static instance (a chunk's merged mesh is one instance). On WebGPU statics are drawn by chunk, so a chunk is hidden only when the sphere around its whole box is past the threshold; the two backends therefore hide statics at different points. A removed or hidden instance is in neither `stats.visibleItems` nor `stats.culled`.
 
 ## Fog
 
