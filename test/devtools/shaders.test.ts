@@ -1,0 +1,243 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import '../render/fakes.ts'; // the WebGPU usage constants
+import { loadCoatText } from '../../shaders/forward.wgsl.ts';
+import { inspectShaders, type ShaderDeclaration } from '../../src/devtools/index.ts';
+import { differences, webgl2Traits, webgpuTraits, type DeclaredMaterial } from '../../src/devtools/shader-features.ts';
+import { finishProgram, startProgram } from '../../src/gpu/gl.ts';
+import { beginLoad, createPipelineCache, endLoad, freeze, renderPipeline, shaderChecks, shaderModule } from '../../src/gpu/pipeline-cache.ts';
+import { createForwardPipelines, ensureForwardVariants } from '../../src/render/forward-pipelines.ts';
+import { forwardVariantsFor } from '../../src/render/forward-variants.ts';
+import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
+import { alphaClass, materialFeatures } from '../../src/render/materials.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
+
+/** A device that only answers what the pipeline cache asks of one. */
+function device(): GPUDevice {
+  return {
+    createShaderModule: () => ({ getCompilationInfo: async () => ({ messages: [] }) }),
+    createRenderPipelineAsync: async (d: { label: string }) => ({ label: d.label }),
+    createBindGroupLayout: () => ({}),
+    createPipelineLayout: () => ({}),
+  } as unknown as GPUDevice;
+}
+
+await loadCoatText();
+
+const MESHES = [{ layout: 'static' }, { layout: 'skinned' }, { layout: 'static', vertexColors: true }] as unknown as MeshDesc[];
+const MATERIALS: MaterialDesc[] = [
+  { name: 'plain' },
+  { name: 'brick', colorTexture: 0, normalTexture: 1, ormTexture: 2 },
+  { name: 'sign', unlit: true, colorTexture: 0, emissiveTexture: 1 },
+  { name: 'leaf', alphaMode: 'mask', doubleSided: true, colorTexture: 0 },
+  { name: 'flame', alphaMode: 'additive', fog: false },
+  { name: 'smoke', alphaMode: 'blend' },
+  { name: 'wax', ior: 1.3, colorTexture: 0 },
+  { name: 'car', clearcoat: { strength: 1 } },
+  { name: 'pane', glass: { transmission: 1 } },
+];
+const LAMP: MaterialDesc = { name: 'lamp', emissiveTexture: 0, doubleSided: true };
+const content = (materials: MaterialDesc[]) => ({ meshes: MESHES, materials });
+
+/** An engine of the public surface the inspector uses. */
+function fakeEngine(stats: { lateCompiles: number; pipelines: number }) {
+  const engine = {
+    destroyed: false, stats,
+    frame(_scene: unknown, _camera: unknown, _now: number, update?: () => void) { update?.(); },
+    frameViews() {},
+    start() {},
+  };
+  return engine;
+}
+
+test('every forward variant of the WebGPU renderer is named and traced to the material that asks for it', async () => {
+  const inspector = inspectShaders();
+  try {
+    const cache = createPipelineCache(device());
+    const forward = createForwardPipelines(cache, 'rgba16float', 4);
+    const declaration: ShaderDeclaration = { materials: MATERIALS, fog: 'hdr' };
+    const variants = forwardVariantsFor(content(MATERIALS), forward, 'hdr');
+    beginLoad(cache);
+    await inspector.load('level', declaration, () => ensureForwardVariants(forward, variants));
+    endLoad(cache);
+    const report = inspector.report();
+    const forwardOnes = report.variants.filter(v => v.event.traits.category === 'forward');
+    assert.equal(forwardOnes.length, variants.size);
+    assert.deepEqual(forwardOnes.filter(v => v.materials.length === 0).map(v => [v.event.key, v.nearest]), []);
+    assert.deepEqual(report.unexpected, []);
+    assert.deepEqual(report.unprepared, []);
+    // Independently: what each material alone makes the engine compile is what the inspector gives it.
+    const own = new Map<string, number>(MATERIALS.map(m => [`level/${m.name}`, forwardVariantsFor(content([m]), forward, 'hdr').size]));
+    for (const [name, count] of own) {
+      assert.equal(forwardOnes.filter(v => v.materials.includes(name)).length, count, name);
+    }
+    for (const v of forwardOnes) assert.deepEqual(v.event.loads, ['level']);
+    const brick = forwardOnes.find(v => v.materials.includes('level/brick'))!;
+    for (const name of ['base-texture', 'normal-texture', 'orm-texture', 'fog', 'opaque']) {
+      assert.ok(brick.event.traits.features.includes(name), `${brick.event.key} lacks ${name}`);
+    }
+    const flame = forwardOnes.find(v => v.materials.includes('level/flame'))!;
+    assert.ok(flame.event.traits.features.includes('additive'));
+    assert.ok(!flame.event.traits.features.includes('fog'));
+    for (const e of report.events) assert.ok(e.buildMs !== null && e.buildMs >= 0 && !e.failed, e.key);
+    // No engine was attached: no frame was seen, so nothing can be said to pass.
+    assert.equal(report.coverage.status, 'incomplete');
+  } finally {
+    inspector.stop();
+  }
+});
+
+test('a planted late compile and a planted unexpected variant are reported with their material', async () => {
+  const stats = { lateCompiles: 0, pipelines: 0 };
+  const engine = fakeEngine(stats);
+  let time = 0;
+  const inspector = inspectShaders({ clock: () => ++time });
+  try {
+    inspector.attach(engine as never);
+    const cache = createPipelineCache(device());
+    const forward = createForwardPipelines(cache, 'rgba16float', 4);
+    const declared = [MATERIALS[1]];
+    beginLoad(cache);
+    await inspector.load('level', { materials: declared, fog: null }, () => ensureForwardVariants(forward, forwardVariantsFor(content(declared), forward)));
+    endLoad(cache);
+    engine.frame(null, null, 0);
+    freeze(cache);
+    stats.pipelines = cache.pipelineCount;
+    assert.deepEqual(inspector.report().coverage, { status: 'pass', reasons: [] });
+
+    // A spawn of a material nobody loaded, after the first frame.
+    inspector.declare('spawns', { materials: [LAMP], fog: null });
+    await ensureForwardVariants(forward, forwardVariantsFor(content([LAMP]), forward));
+    stats.lateCompiles = cache.lateCreations;
+    stats.pipelines = cache.pipelineCount;
+    const report = inspector.report();
+    const lampCount = forwardVariantsFor(content([LAMP]), forward).size;
+    assert.equal(report.late.length, lampCount);
+    for (const v of report.late) assert.deepEqual(v.materials, ['spawns/lamp']);
+    assert.deepEqual(report.unexpected.map(u => u.reason), report.late.map(() => 'late'));
+    assert.equal(report.coverage.status, 'fail');
+    assert.match(report.coverage.reasons[0], /late compiles/);
+    assert.equal(report.engineLateCompiles, cache.lateCreations);
+  } finally {
+    inspector.stop();
+  }
+});
+
+test('a variant no declaration explains names the closest material and how it differs; an expected list finds new keys', async () => {
+  const inspector = inspectShaders();
+  try {
+    const cache = createPipelineCache(device());
+    const forward = createForwardPipelines(cache, 'rgba16float', 4);
+    const stray: MaterialDesc = { name: 'brick', colorTexture: 0, normalTexture: 1, ormTexture: 2, alphaMode: 'mask' };
+    beginLoad(cache);
+    inspector.declare('level', { materials: { wall: MATERIALS[1] }, fog: null });
+    await ensureForwardVariants(forward, forwardVariantsFor({ meshes: [MESHES[0]], materials: [stray] }, forward));
+    endLoad(cache);
+    const report = inspector.report();
+    assert.equal(report.unexpected.length, 1);
+    assert.equal(report.unexpected[0].reason, 'not-declared');
+    assert.equal(report.unexpected[0].nearest!.material, 'level/wall');
+    assert.deepEqual([...report.unexpected[0].nearest!.differences].sort(), ['+mask', '-opaque']);
+    assert.deepEqual(report.unprepared, ['level/wall']);
+
+    const again = inspector.report({ expected: report.keys.filter(k => !k.includes('.mask.')) });
+    assert.deepEqual(again.unexpected.map(u => u.reason), ['not-expected']);
+    assert.deepEqual(inspector.report({ expected: report.keys }).unexpected.map(u => u.reason), ['not-declared']);
+  } finally {
+    inspector.stop();
+  }
+});
+
+test('stop takes every watch out, and one inspector runs at a time', async () => {
+  const inspector = inspectShaders();
+  assert.throws(() => inspectShaders(), /already running/);
+  inspector.stop();
+  inspector.stop();
+  const cache = createPipelineCache(device());
+  shaderModule(cache, 'late', '');
+  await renderPipeline(cache, 'after', {} as GPURenderPipelineDescriptor);
+  await shaderChecks(cache);
+  assert.deepEqual(inspector.report().events, []);
+  inspectShaders().stop();
+});
+
+test('WebGL 2 program labels decode to the features their number was made from', () => {
+  for (const m of MATERIALS) {
+    const material: DeclaredMaterial = { name: m.name!, declaration: 'level', desc: m, fog: 'hdr' };
+    for (const skinned of [0, 1]) {
+      const options = optionsOf(materialFeatures(m, 'hdr'), skinned, alphaClass(m), false);
+      const traits = webgl2Traits(`forward ${forwardKey(options)}`);
+      assert.deepEqual(differences(traits, material), [], `${m.name}: ${traits.features.join(' ')}`);
+      assert.equal(traits.features.includes('skinned'), skinned === 1);
+    }
+  }
+  const coat = webgl2Traits(`forward ${forwardKey(optionsOf(materialFeatures(MATERIALS[7]), 0, 0, true))} hook ripple`);
+  assert.deepEqual([coat.hook, coat.features.includes('clearcoat'), coat.features.includes('custom-environment')], ['ripple', true, true]);
+  assert.deepEqual(webgl2Traits('shadow depth 5').features, ['skinned', 'mask']);
+  assert.equal(webgl2Traits('taa resolve').category, 'taa');
+  assert.equal(webgpuTraits('output.bgra8unorm').category, 'output');
+  const names = (label: string) => differences(webgl2Traits(label), { name: 'x', declaration: 'd', desc: MATERIALS[1], fog: null });
+  assert.deepEqual(names(`forward ${forwardKey(optionsOf(materialFeatures(MATERIALS[0]), 0, 0))}`).sort(),
+    ['-base-texture', '-normal-texture', '-orm-texture']);
+});
+
+/** A context that answers what startProgram and finishProgram ask. */
+function fakeGl(): WebGL2RenderingContext {
+  return new Proxy({}, {
+    get(_target, name) {
+      if (name === 'createShader' || name === 'createProgram') return () => ({});
+      if (name === 'getShaderParameter' || name === 'getProgramParameter') return () => true;
+      if (name === 'isContextLost') return () => false;
+      return typeof name === 'string' && /^[A-Z_]+$/.test(name) ? 1 : () => {};
+    },
+  }) as unknown as WebGL2RenderingContext;
+}
+
+test('WebGL 2: a program linked inside a frame is late, its first use is dated, and the prototypes are restored', () => {
+  class Context { useProgram(_program: unknown): void {} }
+  const previous = (globalThis as { WebGL2RenderingContext?: unknown }).WebGL2RenderingContext;
+  (globalThis as { WebGL2RenderingContext?: unknown }).WebGL2RenderingContext = Context;
+  const original = Context.prototype.useProgram;
+  const inspector = inspectShaders();
+  try {
+    const gl = fakeGl(), context = new Context();
+    const stats = { lateCompiles: 0, pipelines: 1 };
+    const engine = fakeEngine(stats);
+    inspector.attach(engine as never);
+    const loaded = startProgram(gl, 'forward 32', 'v', 'f');
+    const program = finishProgram(gl, loaded);
+    // Binding samplers at load is not a use.
+    context.useProgram(program);
+    engine.frame(null, null, 0);
+    engine.frame(null, null, 16, () => {
+      context.useProgram(program);
+      finishProgram(gl, startProgram(gl, 'forward 96', 'v', 'f'));
+    });
+    stats.lateCompiles = 1;
+    stats.pipelines = 2;
+    const report = inspector.report();
+    assert.deepEqual(report.events.map(e => [e.key, e.late, e.afterFirstFrame, e.buildMs !== null]),
+      [['forward 32', false, false, true], ['forward 96', true, true, true]]);
+    assert.deepEqual(report.events[0].firstUse, { frame: 2, bundle: false });
+    assert.equal(report.events[1].firstUse, null);
+    assert.equal(report.coverage.status, 'fail');
+  } finally {
+    inspector.stop();
+    assert.equal(Context.prototype.useProgram, original);
+    (globalThis as { WebGL2RenderingContext?: unknown }).WebGL2RenderingContext = previous;
+  }
+});
+
+test('the coverage is incomplete when the engine built more than the inspector saw', () => {
+  const inspector = inspectShaders();
+  try {
+    const engine = fakeEngine({ lateCompiles: 0, pipelines: 12 });
+    inspector.attach(engine as never);
+    engine.frame(null, null, 0);
+    const { coverage } = inspector.report();
+    assert.equal(coverage.status, 'incomplete');
+    assert.match(coverage.reasons[0], /reports 12 pipelines, the inspector saw 0/);
+  } finally {
+    inspector.stop();
+  }
+});

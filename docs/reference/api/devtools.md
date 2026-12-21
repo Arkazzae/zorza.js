@@ -325,3 +325,61 @@ inspector.stop();
 A resource has its owner, group, label, format, width, height, layers, mips, sample count and bytes. A shared resource is listed once. `ownerFrame` is the last frame its view drew. `lastUsedFrame` is the last frame the frame debugger recorded that used it, and `null` without such a record.
 
 Tracked memory is not device memory. It is the size computed from the descriptions of what the engine created. Driver padding, the canvas, pipelines and other programs are not in it. `deviceBytes` is `null`, as neither WebGPU nor WebGL 2 reports it.
+
+## Shader inspector
+
+`inspectShaders()` records every shader module, pipeline and program the engine asks for, and says which of your materials each forward variant comes from. Start it before `createEngine`.
+
+```ts
+import { inspectShaders } from 'zorzajs/devtools';
+
+const shaders = inspectShaders();
+const engine = await createEngine(canvas);
+shaders.attach(engine);
+const scene = await shaders.load('level-1', content, () => engine.createScene(content));
+engine.start(scene, camera);
+// later
+const report = shaders.report();
+console.log(report.coverage, report.unexpected);
+shaders.stop();
+```
+
+### `inspectShaders(options)`
+
+```ts
+inspectShaders(options?: { clock?: () => number }): ShaderInspector
+```
+
+Starts the one inspector of the page. A second call while one runs throws. `clock` is in milliseconds and defaults to `performance.now`.
+
+| `ShaderInspector` member | What it does |
+| --- | --- |
+| `attach(engine)` | Counts the engine's frames. Without it, WebGL 2 cannot tell late from load and the coverage is `incomplete` |
+| `declare(name, { materials, fog })` | Adds materials that variants may come from. `fog` is `'hdr'`, `'srgb'` or `null`; leave it out when you do not know |
+| `load(name, declaration, run)` | `declare`, then runs `run` and marks what it compiles with `name` |
+| `report({ expected })` | Returns a `ShaderReport`. `expected` is the `keys` of an earlier run |
+| `stop()` | Removes the watches and wrappers. The report stays readable |
+
+### `ShaderReport`
+
+| Field | Content |
+| --- | --- |
+| `events` | Each module, pipeline and program: `key`, `traits`, `requestedMs`, `builtMs`, `buildMs`, `failed`, `late`, `afterFirstFrame`, `loads`, `firstUse` |
+| `variants` | Pipelines and programs with `materials` (`declaration/material`), or `nearest` and how the variant differs from it |
+| `keys` | Sorted keys, for `expected` |
+| `late` | Variants made late |
+| `unexpected` | Variants with a `reason`: `'late'`, `'not-expected'` or `'not-declared'` |
+| `unprepared` | Declared materials that no variant answers |
+| `engineLateCompiles` | `stats.lateCompiles` of the attached engine |
+| `coverage` | `{ status, reasons }`: `'pass'`, `'fail'` or `'incomplete'` |
+
+`traits.features` names what the key was made from, such as `normal-texture`, `fog` or `per-axis-scale`. `firstUse` is the frame in which a pass first set the pipeline or program. `bundle: true` means a render bundle recorded it, which draws later. `buildMs` runs from the request to completion. Builds overlap, so do not add them.
+
+The coverage checks the startup rule: everything compiles during a load, before the first frame. It fails on a late compile, a failed build, or a build of a `load` still running at the first frame. It is `incomplete` when the engine reports more pipelines than the inspector saw, when no frame was seen, or when nothing compiled.
+
+| Backend | `late` means |
+| --- | --- |
+| WebGPU | Made after the first frame outside a scene build, as `stats.lateCompiles` counts it |
+| WebGL 2 | Linked inside a frame of the attached engine |
+
+It does not see compute pipelines, nor the 2D renderer's own pipelines that do not pass through the engine's cache. `stats.lateCompiles` does not count those either.

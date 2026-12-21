@@ -145,6 +145,12 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/gpu/view-watch.ts', why: 'a recorded pass names its view' },
     { to: 'src/gpu', typeOnly: true, why: 'the device and context records and the resource ledger of a recorded frame' },
     { to: 'src/render', from: ['src/devtools/frame-record.ts', 'src/devtools/frame-scene.ts', 'src/devtools/frame-session.ts', 'src/devtools/frame-webgpu.ts', 'src/devtools/frame-webgl.ts'], why: 'the frame debugger names draws from the scene\'s draw list, materials and feature words, and replays a bundle\'s list' },
+    { to: 'src/engine.ts', typeOnly: true, from: ['src/devtools/shaders.ts'], back: true, why: 'the shader inspector counts the public engine\'s frames' },
+    { to: 'src/gpu/pipeline-cache.ts', from: ['src/devtools/shaders.ts'], why: 'the shader inspector installs the cache\'s watch' },
+    { to: 'src/gpu/gl.ts', from: ['src/devtools/shaders.ts'], why: 'the shader inspector installs the program watch' },
+    { to: 'src/render/materials.ts', from: ['src/devtools/shader-features.ts', 'src/devtools/shaders.ts'], why: 'variants are named by the engine\'s feature word' },
+    { to: 'src/render/fog.ts', typeOnly: true, from: ['src/devtools/shader-features.ts', 'src/devtools/shaders.ts'], why: 'a declaration names the scene\'s fog space' },
+    { to: 'src/scene-contract', from: ['src/devtools/shader-features.ts', 'src/devtools/shaders.ts'], why: 'material descriptions and geometry feature bits' },
   ],
   'src/physics': [
     { to: 'src/core', why: '§12: the module depends on src/core/ only' },

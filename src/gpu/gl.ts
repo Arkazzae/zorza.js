@@ -239,7 +239,16 @@ export function startProgram(
   gl.attachShader(program, vs);
   gl.attachShader(program, fs);
   gl.linkProgram(program);
-  return { label, program, vs, fs };
+  const started = { label, program, vs, fs };
+  programWatch?.(gl, started);
+  return started;
+}
+
+/** The shader inspector (devtools/shaders.ts) while one runs: told each program as it starts and, `done`, once checked. */
+export type ProgramWatch = (gl: WebGL2RenderingContext, started: StartedProgram, done?: true) => void;
+let programWatch: ProgramWatch | undefined;
+export function watchPrograms(next: ProgramWatch | undefined): void {
+  programWatch = next;
 }
 
 /**
@@ -264,6 +273,7 @@ export function finishProgram(gl: WebGL2RenderingContext, s: StartedProgram): We
   gl.detachShader(program, fs);
   gl.deleteShader(vs);
   gl.deleteShader(fs);
+  programWatch?.(gl, s, true);
   return program;
 }
 

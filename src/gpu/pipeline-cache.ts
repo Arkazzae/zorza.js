@@ -23,6 +23,13 @@ export interface PipelineCache {
   readonly checks: Promise<void>[];
 }
 
+/** The shader inspector (devtools/shaders.ts) while one runs: told each creation, with what settles once it is built. */
+export type CompileWatch = (cache: PipelineCache, key: string, built: Promise<unknown>, module?: true) => void;
+let watch: CompileWatch | undefined;
+export function watchCompiles(next: CompileWatch | undefined): void {
+  watch = next;
+}
+
 export function createPipelineCache(device: GPUDevice): PipelineCache {
   return {
     device,
@@ -45,6 +52,7 @@ export function shaderModule(cache: PipelineCache, key: string, code: string): G
   const check = checkShader(module, key, code);
   check.catch(() => {}); // reported by shaderChecks
   cache.checks.push(check);
+  watch?.(cache, key, check, true);
   return module;
 }
 
@@ -79,6 +87,7 @@ export function renderPipeline(cache: PipelineCache, key: string, desc: GPURende
     cache.pipelineCount++;
     p = compilePipeline(cache.device, key, desc);
     cache.renderPipelines.set(key, p);
+    watch?.(cache, key, p);
   }
   return p;
 }
