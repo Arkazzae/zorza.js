@@ -167,13 +167,17 @@ export async function buildMaterials(
     const normalTexture = bump ? await texture(bump, 'normal', m.mapNormal ? 'norm' : 'map_Bump', !m.mapNormal) : undefined;
     const clamps = new Set([m.mapKd, m.mapKe, bump].filter((x) => x !== undefined).map((x) => x.clamp));
     if (clamps.size > 1) losses.add('-clamp', 'a material has one wrap mode for all its textures; repeat is used');
+    // Many writers put `Ni 1` everywhere, which would take the highlight away from an opaque surface.
+    const refracts = m.ior !== 1 || (m.alpha ?? 1) < 1;
+    if (!refracts) losses.add('Ni', 'an index of refraction of 1 on an opaque material is not applied');
+    if (m.pr !== undefined && m.ks) losses.add('Ks', 'Pr gives the roughness; the specular colour is not read');
     materials.push({
       name,
       ...(m.kd ? { color: m.kd } : {}),
       ...(m.ke ? { emissive: m.ke } : emissiveTexture !== undefined ? { emissive: [1, 1, 1] } : {}),
       roughness,
       metallic: m.pm ?? 0,
-      ...(m.ior !== undefined ? { ior: m.ior } : {}),
+      ...(m.ior !== undefined && refracts ? { ior: m.ior } : {}),
       ...(m.alpha !== undefined && m.alpha < 1 ? { alpha: m.alpha, alphaMode: 'blend' as const } : {}),
       ...(colorTexture !== undefined ? { colorTexture } : {}),
       ...(emissiveTexture !== undefined ? { emissiveTexture } : {}),

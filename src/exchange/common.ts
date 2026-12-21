@@ -150,10 +150,11 @@ export const PACE_ITEMS = 4096;
 export function pacer(signal: AbortSignal | undefined): () => Promise<void> | null {
   if (signal === undefined) return () => null;
   signal.throwIfAborted();
-  let last = performance.now();
+  let last = performance.now(), calls = 0;
   return () => {
     signal.throwIfAborted();
-    if (performance.now() - last < 12) return null;
+    // By time, and every eighth chunk whatever the clock says: a fast machine yields too.
+    if (++calls % 8 !== 0 && performance.now() - last < 12) return null;
     return new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
       signal.throwIfAborted();
       last = performance.now();

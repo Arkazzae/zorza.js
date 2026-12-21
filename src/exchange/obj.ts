@@ -76,6 +76,7 @@ export async function importObj(input: Uint8Array | string, options: ObjImportOp
 
   const positions: number[] = [], uvs: number[] = [], normals: number[] = [];
   const library = new Map<string, MtlMaterial>();
+  const parsed = new Set<string>();
   const materialNames: string[] = [];
   const materialOf = new Map<string, number>();
   const drafts = new Map<string, Draft>();
@@ -215,6 +216,8 @@ export async function importObj(input: Uint8Array | string, options: ObjImportOp
         const whole = await file(all);
         const names = whole !== null || t.length === 2 ? [all] : t.slice(1).map((s) => s.replaceAll('\\', '/'));
         for (const name of names) {
+          if (parsed.has(name)) continue;
+          parsed.add(name);
           const bytes = await file(name);
           if (bytes === null) losses.add(`mtllib ${name}`, 'the material library was not resolved');
           else parseMtl(fn, textOf(bytes), name, library, losses);

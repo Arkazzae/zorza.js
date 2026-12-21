@@ -3,7 +3,7 @@
 // becomes a fan from its first corner.
 
 /** Above this many corners a polygon is cut as a fan: ear clipping is quadratic at best. */
-const EAR_LIMIT = 4096;
+const EAR_LIMIT = 1024;
 
 /**
  * Appends to `out` the corner numbers (0 to corners.length - 1) of corners.length - 2 triangles with the winding
