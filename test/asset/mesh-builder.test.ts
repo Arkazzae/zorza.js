@@ -382,6 +382,36 @@ test('a run of one direction is quantised as its vertices are one by one', () =>
   }
 });
 
+test('random streams with runs of repeated directions are quantised as their vertices are one by one', () => {
+  const random = mulberry32(21);
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)];
+  const floats = (n: number, from: number, span: number): Float32Array => Float32Array.from({ length: n }, () => from + span * random());
+  for (let round = 0; round < 200; round++) {
+    const count = 1 + Math.floor(random() * 40);
+    // Few directions, some on the axes with signed zeros, so that runs and near repeats are common.
+    const directions = Array.from({ length: 3 }, () => random() < 0.4
+      ? pick([[1, 0, 0], [0, -1, 0], [-0, 0, -1], [0, -0, 1]])
+      : [random() - 0.5, random() - 0.5, random() - 0.5]);
+    const normals: number[][] = [], tangents: number[][] = [];
+    for (let v = 0; v < count; v++) {
+      normals.push(v > 0 && random() < 0.6 ? normals[v - 1] : pick(directions));
+      tangents.push([...(v > 0 && random() < 0.6 ? tangents[v - 1].slice(0, 3) : pick(directions)), pick([-1, 1])]);
+    }
+    const skinned = random() < 0.4, colors = random() < 0.3;
+    const s: VertexStreams = {
+      count, position: floats(count * 3, -3, 6), normal: Float32Array.from(normals.flat()),
+      tangent: random() < 0.7 ? Float32Array.from(tangents.flat()) : null,
+      uv0: random() < 0.7 ? floats(count * 2, -2, 4) : null, uv1: random() < 0.5 ? floats(count * 2, -0.2, 1.4) : null,
+      color: colors && random() < 0.8 ? floats(count * 4, -0.2, 1.4) : null,
+      joints: skinned ? Uint8Array.from({ length: count * 4 }, () => Math.floor(random() * 32)) : null,
+      weights: skinned ? Uint8Array.from({ length: count * 4 }, (_, i) => (i % 4 ? 0 : 255)) : null,
+    };
+    const layout = skinned ? 'skinned' : 'static', ranges = quantRangesOf([s]);
+    const alone = Array.from({ length: count }, (_, v) => [...quantizeStreams(gatherStreams(s, [v]), layout, ranges, colors)]);
+    assert.deepEqual([...quantizeStreams(s, layout, ranges, colors)], alone.flat(), `round ${round}`);
+  }
+});
+
 test('tangents without UVs are those of UVs that are all one point', () => {
   const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
   const normal = new Float32Array([0, 0, 1, 1, 0, 0, 0, -0.6, 0.8, -1, 0, 0]);
