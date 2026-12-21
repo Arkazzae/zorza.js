@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FBX, USD and USDZ conversion experiment</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem; max-width: 50rem; }
+    pre { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>FBX, USD and USDZ conversion experiment</h1>
+  <p>Choose an .fbx, .usda or .usdz file to get a .glb, or a .glb to get a .usdz. The file stays in this page.</p>
+  <p><input id="file" type="file" accept=".fbx,.usd,.usda,.usdz,.glb"></p>
+  <p><a id="result" hidden></a></p>
+  <pre id="report"></pre>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

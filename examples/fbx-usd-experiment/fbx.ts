@@ -157,7 +157,9 @@ function addMesh(out: SceneOut, geometry: Obj, materials: number[], g: Geometric
   const mesh = buildPolygons(FN, {
     name: geometry.name || 'mesh', points, faceSizes, corners, normals, uvs, colors, faceMaterials, flip,
   }, limits, out.losses);
-  return mesh ? out.meshes.push(mesh) - 1 : null;
+  if (!mesh) return null;
+  out.count(FN, mesh, limits);
+  return out.meshes.push(mesh) - 1;
 }
 
 async function texture(out: SceneOut, object: Obj, usage: 'color' | 'emissive' | 'normal', options: FbxOptions, known: Map<string, number | null>): Promise<number | undefined> {

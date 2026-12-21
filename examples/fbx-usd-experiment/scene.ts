@@ -20,6 +20,16 @@ export class SceneOut {
   readonly textures: TextureDesc[] = [];
   readonly losses = new Losses();
   private fallback = -1;
+  private vertices = 0;
+  private triangles = 0;
+
+  /** The limits hold for the scene as a whole: many models may each take a copy of one geometry. */
+  count(fn: string, mesh: MeshDesc, limits: Limits): void {
+    let indices = 0;
+    for (const s of mesh.submeshes) indices += s.indexCount;
+    checkVertices(fn, this.vertices += mesh.vertexCount, limits, `the scene at mesh '${mesh.name}'`);
+    checkTriangles(fn, this.triangles += indices / 3, limits, `the scene at mesh '${mesh.name}'`);
+  }
 
   node(node: Omit<GltfNode, 'id'>): number {
     const id = this.nodes.length;

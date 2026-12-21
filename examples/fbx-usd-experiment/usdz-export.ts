@@ -63,7 +63,7 @@ function accessor(json: Gltf, bin: Uint8Array, index: number, width: number): nu
   if (!size || !n || (width && n !== width)) fail(`${FN}: accessor ${index} has an unexpected type`);
   const data = bytesOf(json, bin, a.bufferView!);
   const stride = json.bufferViews![a.bufferView!].byteStride ?? size * n, offset = a.byteOffset ?? 0;
-  if (!(Number.isSafeInteger(a.count) && a.count >= 0 && (a.count === 0 || offset + (a.count - 1) * stride + size * n <= data.length))) {
+  if (!(stride >= size * n && Number.isSafeInteger(a.count) && a.count >= 0 && (a.count === 0 || offset + (a.count - 1) * stride + size * n <= data.length))) {
     fail(`${FN}: accessor ${index} runs past its buffer view`);
   }
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -80,6 +80,9 @@ function accessor(json: Gltf, bin: Uint8Array, index: number, width: number): nu
   }
   return out;
 }
+
+/** Most vertices and indices written: nodes that share a mesh each get a copy of it. */
+const MAX_VERTICES = 6_000_000, MAX_INDICES = 6_000_000;
 
 /** A USD identifier from a name, unique among those in `used`. */
 function identifier(name: string, used: Set<string>): string {
@@ -101,6 +104,16 @@ const tuples = (flat: readonly number[], n: number): string => {
 };
 
 export function glbToUsdz(glb: Uint8Array): { usdz: Uint8Array; losses: ExchangeLoss[] } {
+  try {
+    return convert(glb);
+  } catch (error) {
+    // JSON that does not have the shape glTF gives it surfaces as these.
+    if (error instanceof TypeError || error instanceof SyntaxError || error instanceof RangeError) fail(`${FN}: malformed glTF: ${error.message}`);
+    throw error;
+  }
+}
+
+function convert(glb: Uint8Array): { usdz: Uint8Array; losses: ExchangeLoss[] } {
   const { json, bin } = readGlb(glb);
   const losses = new Losses();
   const lines: string[] = [];
@@ -224,6 +237,7 @@ export function glbToUsdz(glb: Uint8Array): { usdz: Uint8Array; losses: Exchange
     close();
   };
 
+  let vertices = 0, written = 0;
   const writePrimitive = (p: Primitive, name: string): void => {
     if ((p.mode ?? 4) !== 4) { losses.add(name, 'only triangle lists are written'); return; }
     for (const attribute of Object.keys(p.attributes)) {
@@ -232,7 +246,9 @@ export function glbToUsdz(glb: Uint8Array): { usdz: Uint8Array; losses: Exchange
     if (p.targets) losses.add(name, 'morph targets are not written');
     const position = accessor(json, bin, p.attributes.POSITION, 3);
     const count = position.length / 3;
+    if ((vertices += count) > MAX_VERTICES) fail(`${FN}: more than ${MAX_VERTICES} vertices to write`);
     const indices = p.indices === undefined ? Array.from({ length: count }, (_, i) => i) : accessor(json, bin, p.indices, 1);
+    if ((written += indices.length) > MAX_INDICES) fail(`${FN}: more than ${MAX_INDICES} indices to write`);
     if (indices.length % 3 !== 0 || indices.some((i) => i >= count)) fail(`${FN}: mesh '${name}' has indices that are not whole triangles of its vertices`);
     const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < position.length; i++) {
