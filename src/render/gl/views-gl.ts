@@ -21,6 +21,7 @@
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import { createMemory, releaseScope, type GlRenderbuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { watchView } from '../../gpu/view-watch.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
 import { enterView, leaveView, viewHistory, type ViewHistory } from '../temporal-view.ts';
 import { planViews } from '../view-plan.ts';
@@ -221,18 +222,22 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
         bitsVersion: scene.dynamic.targetBitsVersion, released: false,
       };
       try {
-        specs.forEach((spec, i) => slots.push({
-          state: createViewState(host.record, mem),
-          dest: {
-            taa: null, width: plan.rects[i].width, height: plan.rects[i].height, x: plan.rects[i].x, y: plan.rects[i].y,
-            mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, targetFbo: null, clear: false, present,
-          },
-          history: viewHistory(spec.temporalScale),
-        }));
+        specs.forEach((spec, i) => {
+          watchView?.(mem, i);
+          slots.push({
+            state: createViewState(host.record, mem),
+            dest: {
+              taa: null, width: plan.rects[i].width, height: plan.rects[i].height, x: plan.rects[i].x, y: plan.rects[i].y,
+              mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, targetFbo: null, clear: false, present,
+            },
+            history: viewHistory(spec.temporalScale),
+          });
+        });
         for (let i = 0; i < slots.length; i++) {
           const scale = specs[i].temporalScale;
           if (scale === undefined) continue;
           const { createGlTaa } = await import('./taa.ts');
+          watchView?.(mem, i);
           const taa = await createGlTaa(host.record, mem, host.post, host.programs, host.notify, () => mem.released || host.record.lost);
           if (!taa) fail('views: renderer closed while preparing temporal history');
           slots[i].dest.taa = taa;
@@ -240,6 +245,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
           taa.viewProjection = new Float32Array(16);
           await taa.forScene(scene);
         }
+        watchView?.(mem, -1);
         // A list with a temporal view: the materials showing a view target sample it without the frame's jitter.
         if (scene.viewTargets.length > 0 && specs.some((v) => v.temporalScale !== undefined)) {
           await (await import('./view-unjitter-gl.ts')).unjitterGlScene(host.programs, scene);
@@ -277,6 +283,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
         d.width = rect.width; d.height = rect.height; d.x = rect.x; d.y = rect.y;
         d.texture = spec.destination === CANVAS ? null : scene.viewTargets[spec.destination].texture;
         d.clear = spec.destination === CANVAS && firstCanvas;
+        watchView?.(views.mem, i, t.frame);
         if (spec.destination === CANVAS) firstCanvas = false;
         // A view below full scale resolves into its whole rectangle: its jitter sequence lengthens with the ratio.
         if (d.taa !== null) d.taa.outputWidth = d.taa.viewScale > 0 && d.taa.viewScale < 1 ? rect.width : 0;

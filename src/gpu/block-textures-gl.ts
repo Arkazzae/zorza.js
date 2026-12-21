@@ -7,6 +7,7 @@
 import { EngineError } from '../core/assert.ts';
 import { BLOCK_FORMAT_INFO, checkCompressedLevels, compressedBytes, type BlockSupport } from './block-formats.ts';
 import type { GlCaps } from './gl.ts';
+import type { GlShape } from './resources-gl.ts';
 import { COUNT_TEXTURE, checkOpen, record, type GlOwner, type GlTexture, type GpuMemory } from './resources.ts';
 import type { BlockFormat, CompressedLevels, TextureSampledAs } from './texture-levels.ts';
 
@@ -85,4 +86,19 @@ export function createGlCompressedTexture(
     destroy: () => { if (!owner.lost) gl.deleteTexture(handle); },
   };
   return record(mem, texture, COUNT_TEXTURE, uploadBytes);
+}
+
+/** For the memory inspector, as resources-gl.ts watchGlShapes, for block-compressed textures. */
+export function watchGlCompressedShapes(shape: GlShape): () => void {
+  const create = createGlCompressedTexture;
+  // @ts-expect-error a module may reassign its own function declaration (resources.ts watchMemory)
+  createGlCompressedTexture = (...args: Parameters<typeof create>): ReturnType<typeof create> => {
+    const made = create(...args), src = args[3];
+    shape(made, src.format, src.levels.length, 1);
+    return made;
+  };
+  return () => {
+    // @ts-expect-error as above
+    createGlCompressedTexture = create;
+  };
 }

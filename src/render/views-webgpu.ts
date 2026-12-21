@@ -29,6 +29,7 @@
 import { fail } from '../core/assert.ts';
 import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
 import { createMemory, releaseScope, type GpuMemory } from '../gpu/resources.ts';
+import { watchView } from '../gpu/view-watch.ts';
 import { createGpuTimer } from '../gpu/timestamps.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { enterView, leaveView, viewHistory, type ViewHistory } from './temporal-view.ts';
@@ -107,7 +108,11 @@ export async function prepareRenderViews(r: Renderer, scene: RenderScene, specs:
     const slots: ViewSlot[] = [];
     beginLoad(r.cache);
     try {
-      for (let i = 0; i < specs.length; i++) slots.push(await makeSlot(r, scene, specs[i], plan.rects[i], mem));
+      for (let i = 0; i < specs.length; i++) {
+        watchView?.(mem, i);
+        slots.push(await makeSlot(r, scene, specs[i], plan.rects[i], mem));
+      }
+      watchView?.(mem, -1);
       // A list with a temporal view: the materials showing a view target sample it without the frame's jitter.
       if (scene.viewTargets.length > 0 && specs.some((v) => v.temporalScale !== undefined)) {
         await (await import('./view-unjitter-webgpu.ts')).unjitterScene(r, scene);
@@ -207,6 +212,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     d.width = rect.width; d.height = rect.height; d.x = rect.x; d.y = rect.y;
     d.texture = spec.destination === CANVAS ? null : scene.viewTargets[spec.destination].texture;
     d.clear = spec.destination === CANVAS && firstCanvas;
+    watchView?.(views.mem, i, t.frame);
     if (spec.destination === CANVAS) firstCanvas = false;
     // A view below full scale resolves into its whole rectangle: its jitter sequence lengthens with the ratio.
     const taa = slot.r.post.taa;

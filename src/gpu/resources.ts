@@ -98,6 +98,24 @@ export function createMemory(parent: GpuMemory | null = null): GpuMemory {
   return { bufferBytes: 0, textureBytes: 0, targetBytes: 0, parent, owned: new Map(), released: false };
 }
 
+/**
+ * For the memory inspector (memory-inspector.ts): `observe` is told each scope as it is made, until the returned call.
+ * The inspector swaps the function instead of the ledger calling out, so a build without it holds no hook at all.
+ */
+export function watchMemory(observe: (mem: GpuMemory) => void): () => void {
+  const make = createMemory;
+  // @ts-expect-error a module may reassign its own function declaration, and its importers see the new one
+  createMemory = (parent: GpuMemory | null = null): GpuMemory => {
+    const mem = make(parent);
+    observe(mem);
+    return mem;
+  };
+  return () => {
+    // @ts-expect-error as above
+    createMemory = make;
+  };
+}
+
 function count(mem: GpuMemory, counter: number, bytes: number): void {
   for (let m: GpuMemory | null = mem; m !== null; m = m.parent) {
     if (counter === COUNT_BUFFER) m.bufferBytes += bytes;

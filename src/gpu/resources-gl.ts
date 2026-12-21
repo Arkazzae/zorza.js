@@ -80,3 +80,37 @@ export function createGlRenderbuffer(
   const rb: GlRenderbuffer = { label, gl, handle, width, height, samples, destroy: () => { if (!owner.lost) gl.deleteRenderbuffer(handle); } };
   return record(mem, rb, COUNT_TARGET, width * height * Math.max(1, samples) * bytesPerSample);
 }
+
+/** What a WebGL object cannot be asked for: its internal format (or block format name), mip levels, layers or depth. */
+export type GlShape = (object: GlTexture | GlRenderbuffer, format: GLenum | string, levels: number, layers: number) => void;
+
+/** For the memory inspector (memory-inspector.ts): `shape` is told of every texture and renderbuffer made here, until the returned call. */
+export function watchGlShapes(shape: GlShape): () => void {
+  const image = createGlImage, texture = createGlTexture, renderbuffer = createGlRenderbuffer;
+  // @ts-expect-error a module may reassign its own function declaration (resources.ts watchMemory)
+  createGlImage = (...args: Parameters<typeof image>): GlTexture => {
+    const made = image(...args);
+    shape(made, args[5], 1, 1);
+    return made;
+  };
+  // @ts-expect-error as above
+  createGlTexture = (...args: Parameters<typeof texture>): GlTexture => {
+    const made = texture(...args), [owner, , desc] = args;
+    shape(made, desc.internalFormat, desc.levels ?? 1, desc.target === owner.gl.TEXTURE_CUBE_MAP ? 6 : desc.layers ?? 1);
+    return made;
+  };
+  // @ts-expect-error as above
+  createGlRenderbuffer = (...args: Parameters<typeof renderbuffer>): GlRenderbuffer => {
+    const made = renderbuffer(...args);
+    shape(made, args[3], 1, 1);
+    return made;
+  };
+  return () => {
+    // @ts-expect-error as above
+    createGlImage = image;
+    // @ts-expect-error as above
+    createGlTexture = texture;
+    // @ts-expect-error as above
+    createGlRenderbuffer = renderbuffer;
+  };
+}
