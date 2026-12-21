@@ -38,6 +38,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
   './controls': 'src/scene/controls.ts',
+  './exchange': 'src/exchange/index.ts',
   './core': 'src/core/index.ts',
   './cluster-lod': 'src/cluster-lod/index.ts',
   './gi': 'src/gi/index.ts',
@@ -47,7 +48,6 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './pack/analyze': 'src/pack/analyze.ts',
   './materials': 'src/materials/index.ts',
   './ui': 'src/ui/index.ts',
-  './exchange': 'src/exchange/index.ts',
 };
 
 describe('the file map', () => {

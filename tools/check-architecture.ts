@@ -112,14 +112,14 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render/lines.ts', typeOnly: true, why: 'point and line sets are packed with the renderer\'s primitive kinds' },
   ],
   'src/exchange': [
-    { to: 'src/core', why: 'glTF export validates with the load-time error class and core math' },
-    { to: 'src/asset', why: 'export decodes the shared vertex layouts and builds named geometry' },
+    { to: 'src/core', why: 'importers and exporters refuse bad input with the load-time error class; core math and colour transfer functions' },
+    { to: 'src/asset', why: 'imported geometry goes through the mesh builder, and exporters read the packed vertex layout' },
     { to: 'src/pack/png-write.ts', why: 'RGBA pixels are written as PNG with the packer\'s writer' },
     { to: 'src/pack/deflate.ts', why: 'the PNG writer\'s compressor' },
     { to: 'src/render/content-defaults.ts', why: 'materials are read with the defaults createScene gives them' },
     { to: 'src/scene/named.ts', why: 'named createScene content is resolved as createScene does' },
     { to: 'src/scene/object-names.ts', why: 'placements name meshes and materials' },
-    { to: 'src/scene-contract', typeOnly: true, why: 'export takes content records' },
+    { to: 'src/scene-contract', typeOnly: true, why: 'the mesh, material and texture descriptions createScene takes' },
   ],
   'src/materials': [
     { to: 'src/core', why: 'ready-made looks (zorzajs/materials) refuse bad options with the load-time error class' },

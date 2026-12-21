@@ -36,6 +36,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
   './controls': 'src/scene/controls.ts',
+  './exchange': 'src/exchange/index.ts',
   './core': 'src/core/index.ts',
   './cluster-lod': 'src/cluster-lod/index.ts',
   './gi': 'src/gi/index.ts',
@@ -45,7 +46,6 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './pack/analyze': 'src/pack/analyze.ts',
   './materials': 'src/materials/index.ts',
   './ui': 'src/ui/index.ts',
-  './exchange': 'src/exchange/index.ts',
 };
 
 const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
@@ -173,9 +173,11 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     types: ['Locale', 'LocaleOptions', 'Catalogue', 'PluralForms', 'TextValues', 'Layout', 'LayoutNode', 'LayoutBox', 'LayoutOptions', 'Menu', 'MenuItem', 'MenuOptions', 'MenuViewOptions'],
   },
   './exchange': {
-    values: ['exportGltf', 'gltfInputFromContent'],
+    values: ['exportGltf', 'gltfInputFromContent', 'importObj', 'exportObj', 'importPly', 'exportPly', 'importStl', 'exportStl'],
     types: ['GltfExportInput', 'GltfExportOptions', 'GltfExport', 'ExportFile', 'ExportOmission', 'GltfNode', 'GltfNodeId', 'GltfCameraDesc',
-      'GltfLightDesc', 'GltfPlacement', 'GltfContentOptions'],
+      'GltfLightDesc', 'GltfPlacement', 'GltfContentOptions', 'ImportResult', 'ImportOptions', 'ExportContent', 'ExportOptions', 'ExchangeLoss',
+      'ExchangeLimits', 'ExchangeUnit', 'ExchangeUpAxis', 'ResolveFile', 'ObjImportOptions', 'ObjExportOptions', 'PlyImportOptions',
+      'StlImportOptions'],
   },
   './core': {
     values: ['vec2', 'vec3', 'vec4', 'quat', 'mat4', 'mat34', 'aabb', 'ray', 'color', 'scalar', 'EngineError'],

@@ -1,0 +1,201 @@
+// What the importers and exporters of `zorzajs/exchange` share: options, the loss list, limits, the unit and
+// up-axis transform, and pausing a long parse. Load-time code: it allocates.
+
+import { fail } from '../core/assert.ts';
+import type { MaterialDesc, MeshDesc, TextureDesc } from '../scene-contract/content-types.ts';
+
+/** One thing of the source that the result does not hold, or holds changed. */
+export interface ExchangeLoss {
+  /** The element: a keyword, property or field of the file or of the content, such as `map_Pr` or `mesh 'door'.skin`. */
+  readonly element: string;
+  readonly detail: string;
+}
+
+/** Metres per file unit: a positive number, or `'m'`, `'cm'`, `'mm'`, `'in'`. */
+export type ExchangeUnit = number | 'm' | 'cm' | 'mm' | 'in';
+
+/** The axis that points up in the file. Engine content is Y up. */
+export type ExchangeUpAxis = 'y' | 'z';
+
+/** Bounds checked before anything is allocated for what they count. */
+export interface ExchangeLimits {
+  /** Bytes (or characters) of the input and of all side files together. @default 268435456 */
+  readonly bytes?: number;
+  /** Vertices read, and vertices of the result. @default 6000000 */
+  readonly vertices?: number;
+  /** Triangles after polygons are triangulated. @default 2000000 */
+  readonly triangles?: number;
+}
+
+/** Options every importer takes. */
+export interface ImportOptions {
+  /** Name of the mesh where the file names none: 'obj', 'ply' or 'stl' without it. */
+  readonly name?: string;
+  /** Metres per file unit. @default 1 */
+  readonly unit?: ExchangeUnit;
+  /** Up axis of the file. `'z'` is rotated to Y up: (x, y, z) becomes (x, z, -y). @default 'y' */
+  readonly up?: ExchangeUpAxis;
+  readonly limits?: ExchangeLimits;
+  /** Stops the import between chunks; the returned promise rejects with the signal's reason. */
+  readonly signal?: AbortSignal;
+}
+
+/** Options every exporter takes. */
+export interface ExportOptions {
+  /** Metres per unit of the written file. @default 1 */
+  readonly unit?: ExchangeUnit;
+  /** Up axis of the written file. @default 'y' */
+  readonly up?: ExchangeUpAxis;
+}
+
+/** What an importer gives. It is valid `createScene` content; it places no instances. */
+export interface ImportResult {
+  readonly meshes: MeshDesc[];
+  readonly materials: MaterialDesc[];
+  readonly textures: TextureDesc[];
+  readonly losses: ExchangeLoss[];
+}
+
+/** What an exporter takes: the meshes, materials and textures of scene content, or an {@link ImportResult}. */
+export interface ExportContent {
+  readonly meshes: readonly import('../scene-contract/content-types.ts').NamedMesh[];
+  readonly materials?: readonly MaterialDesc[];
+  readonly textures?: readonly TextureDesc[];
+  /** Placements and lights are not written; they are listed in the losses. */
+  readonly statics?: readonly unknown[];
+  readonly lights?: unknown;
+}
+
+/** A loss list that names each element once, with a count. */
+export class Losses {
+  private readonly seen = new Map<string, { element: string; detail: string; count: number }>();
+
+  add(element: string, detail: string, count = 1): void {
+    const key = `${element}\n${detail}`;
+    const e = this.seen.get(key);
+    if (e) e.count += count;
+    else this.seen.set(key, { element, detail, count });
+  }
+
+  list(): ExchangeLoss[] {
+    return [...this.seen.values()].map((e) => ({ element: e.element, detail: e.count > 1 ? `${e.detail} (${e.count} times)` : e.detail }));
+  }
+}
+
+export interface Limits { readonly bytes: number; readonly vertices: number; readonly triangles: number }
+
+export function limitsOf(fn: string, given: ExchangeLimits | undefined): Limits {
+  const out = { bytes: given?.bytes ?? 268435456, vertices: given?.vertices ?? 6_000_000, triangles: given?.triangles ?? 2_000_000 };
+  for (const [key, value] of Object.entries(out)) {
+    if (!Number.isSafeInteger(value) || value <= 0) fail(`${fn}: limits.${key} is ${value}, not a positive integer`);
+  }
+  return out;
+}
+
+export function checkVertices(fn: string, n: number, limits: Limits, where: string): void {
+  if (n > limits.vertices) fail(`${fn}: ${where}: ${n} vertices, more than limits.vertices (${limits.vertices})`);
+}
+
+export function checkTriangles(fn: string, n: number, limits: Limits, where: string): void {
+  if (n > limits.triangles) fail(`${fn}: ${where}: ${n} triangles, more than limits.triangles (${limits.triangles})`);
+}
+
+/** The input as given, refused when over the byte limit. */
+export function checkInput(fn: string, input: Uint8Array | string, limits: Limits): void {
+  if (typeof input !== 'string' && !(input instanceof Uint8Array)) fail(`${fn}: the input is not a Uint8Array or a string`);
+  if (input.length > limits.bytes) fail(`${fn}: the input is ${input.length} long, more than limits.bytes (${limits.bytes})`);
+}
+
+export function textOf(input: Uint8Array | string): string {
+  const text = typeof input === 'string' ? input : new TextDecoder().decode(input);
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
+/** The lines of a text with their numbers from 1, without splitting the whole text at once. */
+export class Lines {
+  line = 0;
+  private at: number;
+  private readonly text: string;
+
+  constructor(text: string, at = 0, line = 0) {
+    this.text = text;
+    this.at = at;
+    this.line = line;
+  }
+
+  next(): string | null {
+    if (this.at >= this.text.length) return null;
+    let end = this.text.indexOf('\n', this.at);
+    if (end < 0) end = this.text.length;
+    const out = this.text.slice(this.at, this.text.charCodeAt(end - 1) === 13 ? end - 1 : end);
+    this.at = end + 1;
+    this.line++;
+    return out;
+  }
+}
+
+export const tokens = (line: string): string[] => {
+  const t = line.trim();
+  return t === '' ? [] : t.split(/\s+/);
+};
+
+/** Items a parser reads between two calls of its pacer. */
+export const PACE_ITEMS = 4096;
+
+/**
+ * Lets a parse be stopped: without a signal it returns null every time and the parse never yields. With one, it
+ * throws the signal's reason once aborted and, when some milliseconds have passed, returns a promise that gives
+ * the event loop a turn, so that an abort from a timer or a message can arrive.
+ */
+export function pacer(signal: AbortSignal | undefined): () => Promise<void> | null {
+  if (signal === undefined) return () => null;
+  signal.throwIfAborted();
+  let last = performance.now();
+  return () => {
+    signal.throwIfAborted();
+    if (performance.now() - last < 12) return null;
+    return new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
+      signal.throwIfAborted();
+      last = performance.now();
+    });
+  };
+}
+
+/** The unit and up axis of a file against the engine's metres and Y up. */
+export interface Space {
+  readonly unit: number;
+  readonly zUp: boolean;
+}
+
+const UNITS = { m: 1, cm: 0.01, mm: 0.001, in: 0.0254 } as const;
+
+export function spaceOf(fn: string, unit: ExchangeUnit | undefined, up: ExchangeUpAxis | undefined): Space {
+  const metres = typeof unit === 'string' ? UNITS[unit] : unit ?? 1;
+  if (!(typeof metres === 'number' && Number.isFinite(metres) && metres > 0)) {
+    fail(`${fn}: unit is ${String(unit)}, not a positive number or 'm', 'cm', 'mm' or 'in'`);
+  }
+  if (up !== undefined && up !== 'y' && up !== 'z') fail(`${fn}: up is ${String(up)}, not 'y' or 'z'`);
+  return { unit: metres, zUp: up === 'z' };
+}
+
+/** File space to engine space, in place: the Z up rotation, then `scale`. Directions take a scale of 1. */
+export function toEngine(values: Float32Array, zUp: boolean, scale: number): void {
+  if (!zUp && scale === 1) return;
+  for (let i = 0; i < values.length; i += 3) {
+    const x = values[i] * scale, y = values[i + 1] * scale, z = values[i + 2] * scale;
+    values[i] = x;
+    values[i + 1] = zUp ? z : y;
+    values[i + 2] = zUp ? -y : z;
+  }
+}
+
+/** Engine space to file space, in place: the inverse of {@link toEngine}. */
+export function toFile(values: Float32Array, zUp: boolean, scale: number): void {
+  if (!zUp && scale === 1) return;
+  for (let i = 0; i < values.length; i += 3) {
+    const x = values[i] * scale, y = values[i + 1] * scale, z = values[i + 2] * scale;
+    values[i] = x;
+    values[i + 1] = zUp ? -z : y;
+    values[i + 2] = zUp ? y : z;
+  }
+}
