@@ -27,6 +27,19 @@ npm run bench -- physics2d --no-browser --scene pile --reps 1
 
 `npm run bench -- all` runs the full 3D render and physics timing suites (roughly four hours). The direct `node tools/bench.ts` commands in the suite guides also work.
 
+## Paired A/B runs and budgets
+
+The suites above compare engines. To test one change of Zorza.js, or to guard a budget, use the paired runner on the same bench page.
+
+```sh
+node tools/cli.ts bench --compare main --scene static10k
+node tools/cli.ts perf --budget performance.json
+```
+
+It alternates A/B and B/A over at least five pairs, measures A/A noise, keeps every raw run and returns `pass`, `fail`, `inconclusive` or `incomplete`. [Options, verdicts and the budget schema](../docs/reference/tools.md#cli-bench-and-perf)
+
+Under vsync the GPU may lower its clock, which widens the GPU noise. Read the noise table before you trust a small difference.
+
 ## Reading outputs
 
 Use `--name trial` to group measurements under `bench/.runs/trial/`. Each suite has its own directory. The default name is a UTC timestamp. Reusing a name for the same suite writes to the same files, which lets physics phases share a scan.

@@ -6,6 +6,7 @@
 | Tool | Purpose |
 | --- | --- |
 | [`cli.ts`](#clits-npx-zorzajs) | Published npm CLI (`npx zorzajs init`, `pack`, `inspect`, `audio`) |
+| [`cli.ts bench`, `cli.ts perf`](#cli-bench-and-perf) | Paired A/B runs and performance budgets, in a checkout of the repository |
 | [`build.ts`](#buildts) | Type-strip `src/`, `shaders/`, and `examples/` into `dist/` |
 | [`serve.ts`](#servets) | Dev server simulating restrictive iframe sandboxes |
 | [`pack.ts`](#packts) | Pack GLB files into `.bin` packs; inspect/verify packs. The packer itself is `src/pack/`, also the `zorzajs/pack` entry |
@@ -34,9 +35,98 @@ npx zorzajs init <name> [--template <template>] [--lang js|ts] [--yes]
 npx zorzajs pack <a.glb...> --out <file.bin> [--stats]
 npx zorzajs inspect <file.bin>
 npx zorzajs audio <sprite|manifest|envelope|loudness> ...
+node tools/cli.ts bench --compare <rev> --scene <id> [options]
+node tools/cli.ts perf --budget <file> [options]
 ```
 
 Entry point for the `zorzajs` binary shipped in the npm package. See the [project generator](../guides/init.md) for templates and defaults. The other commands delegate to `pack.ts` and `tools/audio/`.
+
+## CLI `bench` and `perf`
+
+`bench` compares one change on a bench scene. `perf` checks a budget file. Both need a checkout of the repository, because the npm package does not carry the benchmark.
+
+```sh
+node tools/cli.ts bench --compare main --scene static10k
+node tools/cli.ts bench --knob merge=1,0 --scene static10k --max-increase 0.03
+node tools/cli.ts perf --budget performance.json --compare main
+```
+
+Set `CHROME` and `CHROME_FLAGS` as for the [benchmarks](../../bench/README.md#platform-setup). Scene ids are those of the [render suite](../../bench/render.md) that need no generated files, such as `static10k` or `static10k:merge=0`.
+
+### Options
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--compare <rev>` | none | Baseline revision, saved as a commit hash |
+| `--candidate <rev\|dir>` | working tree | The other side |
+| `--knob <name>=<a>,<b>` | none | `bench` only: change one page parameter in place of a revision. `--help` lists the names. |
+| `--backend`, `--res`, `--quality` | `webgpu`, `1920x1080`, `high` | `bench` only. A budget profile sets its own. |
+| `--max-increase <ratio>` | none | `bench` only: judge the change against this allowance |
+| `--budget <file>` | none | `perf` only |
+| `--scene <id>` | none | Required by `bench`. `perf` checks only the profiles of this scene. |
+| `--pairs <n>` | `5` | Paired runs. Fewer than 5 give `incomplete`. |
+| `--warmup`, `--frames`, `--gpu-frames` | `180`, `300`, `150` | Frames before timing, in the CPU window and in the GPU window |
+| `--uncapped` | off | No vsync and no frame rate limit |
+| `--aa` | off | Measure only the A/A noise of the baseline |
+| `--noise <report.json>` | none | Reuse the A/A noise of a report with the same inputs |
+| `--allow-software` | off | Accept a software adapter. Its timings say nothing about hardware. |
+| `--out <dir>` | `bench/.runs/<time>/<command>` | Reports and raw runs |
+
+### How a comparison runs
+
+Each run is a fresh browser. It warms up to the same frame, records a CPU and frame interval window, then a GPU timer window. The scene, camera and simulation clock follow the frame index, and dynamic resolution is off. Startup times are reported apart from the steady state.
+
+A comparison first runs A/A pairs of the baseline to measure noise, then the A/B pairs. The order alternates between A, B and B, A. Revisions are exported to a temporary folder, which is removed after success, cancellation or an error.
+
+Percentiles are nearest rank over the frames of one run. A side's figure is the median of its runs. CPU time is the engine's share of a frame, without the scene's own update.
+
+### Verdicts
+
+| Verdict | Exit | Meaning |
+| --- | --- | --- |
+| `pass` | 0 | Every required check held. Only this satisfies a CI check. |
+| `fail` | 1 | A confirmed breach, or a confirmed slowdown |
+| `inconclusive` | 3 | The change is within noise. Run again. |
+| `incomplete` | 4 | A required timer is missing, a run failed, inputs do not match, a hardware run got a software adapter, or there are too few samples |
+
+Exit status 2 is a usage or set-up error.
+
+The noise of a metric is the largest paired difference of its A/A runs. A change is slower or faster when its median paired change exceeds that noise and the pairs agree. One pair in 5 to 9 may disagree.
+
+With an allowance, the check fails when the median change exceeds both the allowance and the noise. It passes when the change stays within the allowance and the noise is small enough to show a breach. An absolute timing limit is inconclusive when the runs fall on both sides of it. A counter over its limit in any run fails.
+
+Without an allowance, `bench` passes when one metric is faster and none is slower. An unchanged build is `inconclusive`.
+
+### Budget file
+
+A file holds one profile or an array of them. The [JSON schema](performance-budget.schema.json) lists every key.
+
+```json
+{
+  "scene": "static10k",
+  "backend": "webgpu",
+  "resolution": [1920, 1080],
+  "quality": "high",
+  "limits": {
+    "frameIntervalP95Ms": 16.67,
+    "cpuP95Ms": 5,
+    "gpuSpanP95Ms": 12,
+    "peakTrackedGpuMiB": 512,
+    "drawCallsMax": 1000,
+    "lateCompiles": 0,
+    "gpuErrors": 0
+  },
+  "relative": { "metric": "gpuSpanP95Ms", "maxIncrease": 0.03, "baseline": "v0.8.2" }
+}
+```
+
+`limits` are checked on the candidate. `relative` is checked against `baseline`, which `--compare` overrides. Without either the check is `incomplete`.
+
+`peakTrackedGpuMiB` and `drawCallsMax` are the engine's counters, read once after the windows of each run. They are not a per frame peak or device memory. WebGL 2 has no GPU timer here, so a `gpuSpanP95Ms` limit on it is `incomplete`.
+
+### Reports
+
+`report.json` (`"schema": "zorzajs-perf/1"`) and `report.md` hold the verdict, the reasons, the commit hashes, the machine, its load average, the noise, and per metric the threshold, baseline, candidate and paired deltas. Each run's raw samples are in `raw/`, and both reports name those files. Several profiles get one folder each and a summary.
 
 ## `build.ts`
 
