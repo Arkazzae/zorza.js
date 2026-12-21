@@ -1,10 +1,11 @@
-// Materials and textures. PNG, JPEG and WebP images are never decoded: their
+// Materials and textures. PNG, JPEG, WebP and AVIF images are never decoded: their
 // encoded bytes are stored as they are, de-duplicated by content hash, and
 // tagged with the usages (and so colour spaces) the materials give them. Width
 // and height come from the image header only. A KTX2 image of Basis Universal
 // data (KHR_texture_basisu) is decoded (basis.ts) and stored as a PNG of its
 // pixels, which then goes the way of any PNG.
 
+import { avifSize, isAvif } from './avif.ts';
 import type {
   AddressMode,
   ColorChannel,
@@ -101,7 +102,10 @@ export class ImageTable {
     }
     const sniffed = sniffImage(bytes);
     if (!sniffed) {
-      throw new GlbError(`${where}: image '${name}' is not PNG, JPEG, WebP or KTX2 (the packer stores encoded images only)`);
+      throw new GlbError(`${where}: image '${name}' is not PNG, JPEG, WebP, AVIF or KTX2 (the packer stores encoded images only)`);
+    }
+    if (sniffed.mimeType === 'image/avif' && !(sniffed.width > 0 && sniffed.height > 0)) {
+      throw new GlbError(`${where}: image '${name}' is an AVIF file that states no image size; it is truncated or damaged`);
     }
     if (declaredMime !== undefined && declaredMime !== sniffed.mimeType) {
       warn(`${where}: image '${name}' is declared ${String(declaredMime)} but its bytes are ${sniffed.mimeType}`);
@@ -202,6 +206,7 @@ export function sniffImage(b: Uint8Array): { mimeType: TextureMimeType; width: n
     }
     return { mimeType: 'image/webp', width: 0, height: 0 };
   }
+  if (isAvif(b)) return { mimeType: 'image/avif', ...avifSize(b) };
   return null;
 }
 
@@ -286,9 +291,11 @@ function textureRef(ctx: MaterialContext, info: any, usage: TextureUsage, where:
   if (!Number.isInteger(ti) || ti < 0 || ti >= textures.length) fail(`refers to missing texture ${ti}`);
   const tex = textures[ti];
   if (typeof tex !== 'object' || tex === null) fail(`texture ${ti} is not an object`);
-  // Prefer the WebP source: smaller downloads, and every WebGPU browser decodes it. A KTX2 source (KHR_texture_basisu)
-  // only without another: a PNG, JPEG or WebP fallback is stored as it is, where the KTX2 one is decoded from lossy data.
-  const source: unknown = tex.extensions?.EXT_texture_webp?.source ?? tex.source ?? tex.extensions?.KHR_texture_basisu?.source;
+  // Prefer the AVIF source, then the WebP one: smaller downloads, and every WebGPU browser decodes both. A KTX2 source
+  // (KHR_texture_basisu) only without another: a PNG, JPEG, WebP or AVIF one is stored as it is, where the KTX2 one is
+  // decoded from lossy data.
+  const source: unknown = tex.extensions?.EXT_texture_avif?.source ?? tex.extensions?.EXT_texture_webp?.source ?? tex.source
+    ?? tex.extensions?.KHR_texture_basisu?.source;
   if (source === undefined) fail(`texture ${ti} has no image source`);
   const imagesDef: any[] = glb.json.images ?? [];
   if (!Number.isInteger(source) || (source as number) < 0 || (source as number) >= imagesDef.length) {

@@ -5,7 +5,7 @@
 //
 // References: glTF 2.0 specification (Khronos) and its extensions KHR_lights_punctual, KHR_node_visibility,
 // KHR_texture_transform, KHR_materials_unlit/emissive_strength/ior/specular/transmission/volume/dispersion/clearcoat
-// and EXT_texture_webp.
+// EXT_texture_webp and EXT_texture_avif.
 
 import { fail } from '../core/assert.ts';
 import * as quat from '../core/math/quat.ts';
@@ -141,7 +141,7 @@ type Json = Record<string, unknown>;
 const FLOAT = 5126, UNSIGNED_BYTE = 5121, UNSIGNED_SHORT = 5123, UNSIGNED_INT = 5125;
 const ARRAY_BUFFER = 34962, ELEMENT_ARRAY_BUFFER = 34963;
 const WRAP = { 'clamp-to-edge': 33071, 'mirror-repeat': 33648, repeat: 10497 } as const;
-const EXTENSION_OF: Readonly<Record<string, string>> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+const EXTENSION_OF: Readonly<Record<string, string>> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/avif': 'avif' };
 /** The smallest difference the engine keeps between a spot's inner and outer angle (render/lights.ts). */
 const SPOT_GAP = 1e-3;
 
@@ -389,6 +389,7 @@ function sniff(bytes: Uint8Array): string | null {
   if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
   const riff = (at: number, tag: string): boolean => [...tag].every((c, i) => bytes[at + i] === c.charCodeAt(0));
+  if (riff(4, 'ftyp') && (riff(8, 'avif') || riff(8, 'avis'))) return 'image/avif';
   return riff(0, 'RIFF') && riff(8, 'WEBP') ? 'image/webp' : null;
 }
 
@@ -488,9 +489,10 @@ function textureInfo(ctx: Context, desc: ResolvedMaterial, index: number | undef
   const key = `${source}/${at}`;
   let textureIndex = ctx.textureOf.get(key);
   if (textureIndex === undefined) {
-    const webp = ctx.images[source].mimeType === 'image/webp';
-    if (webp) { ctx.used.add('EXT_texture_webp'); ctx.required.add('EXT_texture_webp'); }
-    textureIndex = ctx.textures.push({ sampler: at, ...(webp ? { extensions: { EXT_texture_webp: { source } } } : { source }) }) - 1;
+    const mime = ctx.images[source].mimeType;
+    const extension = mime === 'image/webp' ? 'EXT_texture_webp' : mime === 'image/avif' ? 'EXT_texture_avif' : null;
+    if (extension) { ctx.used.add(extension); ctx.required.add(extension); }
+    textureIndex = ctx.textures.push({ sampler: at, ...(extension ? { extensions: { [extension]: { source } } } : { source }) }) - 1;
     ctx.textureOf.set(key, textureIndex);
   }
 

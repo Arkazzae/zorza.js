@@ -297,7 +297,7 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
     const p = `textures[${i}]`;
     const t = obj(textures[i], p);
     str(t.name, `${p}.name`);
-    oneOf(t.mimeType, `${p}.mimeType`, ['image/png', 'image/jpeg', 'image/webp'] as const);
+    oneOf(t.mimeType, `${p}.mimeType`, ['image/png', 'image/jpeg', 'image/webp', 'image/avif'] as const);
     const variants = t.variants === undefined ? [] : arr(t.variants, `${p}.variants`);
     if (t.section === -1) {
       if (variants.length === 0) fail(`${p}.section`, 'is −1 (no image) but the texture has no variants');
