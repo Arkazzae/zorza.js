@@ -17,6 +17,7 @@ import type { GpuIrradianceGrid } from './irradiance-grid-webgpu.ts';
 import type { IrradianceGridSource } from './irradiance-grid.ts';
 import { createBufferWithData, replaceBuffer } from '../gpu/resources-webgpu.ts';
 import { createMipGenerator, type MipGenerator } from '../gpu/mipmaps.ts';
+import type { ViewRecordWriter } from './view-record.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES } from '../core/handle.ts';
@@ -183,6 +184,8 @@ export interface Renderer {
   readonly timer: GpuTimer;
   /** A camera view's GPU span (views-webgpu.ts), or null: a single-camera frame's is its timer's. */
   readonly span: ViewSpan | null;
+  /** A camera view's record (view-record.ts), or null: a single camera's is its temporal resolve's, once loaded. */
+  readonly record: ViewRecordWriter | null;
   readonly stats: Stats;
   readonly history: StatsHistory;
   readonly canvasTextures: (GPUTexture | null)[];
@@ -269,7 +272,7 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
     targets, hdrTargets: targets, displayTargets: null,
     fpass: initForwardPass(timer.writes[PASS_MAIN], transparent ? 0 : 1),
     direct: initDirectPass(gpu.format, sampleCount, timer.writes[PASS_MAIN]),
-    timer, span: null, stats, history: createStatsHistory(),
+    timer, span: null, record: null, stats, history: createStatsHistory(),
     canvasTextures: [null, null, null], canvasViews: [null, null, null], canvasSlot: 0, taaLoading: null,
     chainFrame: { x: 0, y: 0, frame: 0, camera: null as unknown as object, cuts: 0, fresh: false, intoTexture: false },
     submitList: [null as unknown as GPUCommandBuffer],
@@ -1091,9 +1094,9 @@ function canvasView(r: Renderer): GPUTextureView {
  * far and the visible blend chunks far to near (insertion sort: few chunks): by distance from the eye, or along
  * the view axis under the orthographic projection, where every view ray is parallel.
  */
-function cullStatic(scene: RenderScene, camera: Camera, mask = ALL_VISIBILITY): void {
+function cullStatic(scene: RenderScene, camera: Camera, planes: Float32Array, mask = ALL_VISIBILITY): void {
   const world = scene.world, vis = scene.vis;
-  vis.visibleCount = cullChunks(world, camera.planes, vis.visible);
+  vis.visibleCount = cullChunks(world, planes, vis.visible);
   // A camera view's mask (views-webgpu.ts) keeps the chunks whose statics' bits it admits; a single-camera frame admits
   // all.
   mask >>>= 0;
@@ -1321,7 +1324,12 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   f.set(camera.invViewProj, F_INV_VIEW_PROJ);
   // The previous view may have stopped before its resolve. Start with the camera's unjittered projection.
   f[F_JITTER] = f[F_JITTER + 1] = 0;
-  r.post.taa?.begin(scene, camera, rw, rh, f, stats.taa, !direct && r.post.taaOn);
+  // The view's record, written before culling: the resolve reads it, and culling takes its planes.
+  const taa = r.post.taa, record = r.record ?? (taa === null ? null : taa.record), resolve = !direct && r.post.taaOn;
+  record?.write(scene, camera, t.frame, rw, rh, view === undefined ? 0 : view.x, view === undefined ? 0 : view.y, w, h,
+    resolve && taa !== null, view !== undefined);
+  const planes = record === null ? camera.planes : record.planes;
+  taa?.begin(record!, scene, camera, rw, rh, f, stats.taa, resolve);
   f.set(camera.view, F_VIEW);
   f[F_CAMERA] = camera.position[0]; f[F_CAMERA + 1] = camera.position[1]; f[F_CAMERA + 2] = camera.position[2]; f[F_CAMERA + 3] = camera.near;
   f[F_TIME] = t.time; f[F_TIME + 1] = t.dt; f[F_TIME + 2] = t.frame % 4096; f[F_TIME + 3] = ambientCube.lit ? 1 : 0;
@@ -1344,7 +1352,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // The frame uniform is uploaded once shadows and clusters have written their fields (below).
   const c1 = performance.now();
   scene.dynamic.cutoff?.view(camera, h);
-  cullStatic(scene, camera, view === undefined ? ALL_VISIBILITY : view.mask);
+  cullStatic(scene, camera, planes, view === undefined ? ALL_VISIBILITY : view.mask);
   const c2 = performance.now();
 
   const dyn = scene.dynamic;
@@ -1353,7 +1361,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const v = camera.view, eye = camera.position, ortho = camera.proj[15] !== 0, ea = dynamicEyeAxis;
   ea[0] = eye[0]; ea[1] = eye[1]; ea[2] = eye[2];
   ea[3] = ortho ? -v[2] : 0; ea[4] = ortho ? -v[6] : 0; ea[5] = ortho ? -v[10] : 0;
-  prepareDynamicAt(dyn, scene.arena, camera.planes, ea, scene.hasBlendedGlass, view === undefined ? ALL_VISIBILITY : view.mask | 0);
+  prepareDynamicAt(dyn, scene.arena, planes, ea, scene.hasBlendedGlass, view === undefined ? ALL_VISIBILITY : view.mask | 0);
   dyn.clusterDraws?.prepare(dyn, scene.arena.geometry, camera, w, h, view === undefined ? ALL_VISIBILITY : view.mask);
   // Whether the main pass splits this frame (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass).
   const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
@@ -1452,10 +1460,10 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   r.timer.frameMask = (1 << PASS_MAIN) | (output || direct ? 0 : (1 << PASS_OUTPUT) | r.post.passMask) | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0)
     | (direct ? 0 : r.fpass.timerMask) | (ambientMade ? 1 << PASS_AMBIENT : 0);
   const sampled = r.span === null ? r.timer : endSpan(encoder, r.span);
-  resolveTimer(sampled, encoder, t.frame);
+  if (sampled.enabled) resolveTimer(sampled, encoder, t.frame);
   r.submitList[0] = encoder.finish();
   device.queue.submit(r.submitList);
-  afterSubmitTimer(sampled);
+  if (sampled.enabled) afterSubmitTimer(sampled);
   // The effects not issued yet compile from here, in the background: those turned on since createScene at once, which
   // show a few frames later, then the rest, one pipeline a frame, so turning one on later costs no hitch and no frame
   // pays for them all. One on at createScene compiled with its scene.

@@ -7,8 +7,10 @@ import { test } from 'node:test';
 
 import * as mat4 from '../../src/core/math/mat4.ts';
 import {
-  TAA_ALPHA, TAA_INVALID_VELOCITY, TAA_JITTER_LENGTH, TAA_RG11B10_CHROMA, taaBeginFrame, taaEndFrame, taaJitter, taaJitterLength, taaResolve, type TaaClock, type TaaFrame,
+  TAA_ALPHA, TAA_INVALID_VELOCITY, TAA_JITTER_LENGTH, TAA_RG11B10_CHROMA, taaBeginFrame, taaJitter, taaJitterLength, taaResolve, type TaaClock, type TaaFrame,
 } from '../../src/render/taa-math.ts';
+import { createViewRecord } from '../../src/render/view-record.ts';
+import type { Camera } from '../../src/scene-contract/camera.ts';
 
 const W = 16, H = 12;
 const IDENTITY = mat4.create();
@@ -130,7 +132,7 @@ function jitter071(frame: number): [number, number] {
 
 function clock(): TaaClock {
   return {
-    frames: 0, reset: true, scene: null, camera: null, ortho: false, renderWidth: 0, renderHeight: 0,
+    frames: 0, reset: true,
     jitter: new Float32Array(2), jitterX: 0, jitterY: 0, proj: new Float32Array(16), viewProj: new Float32Array(16),
     invViewProj: new Float32Array(16), scratch: new Float32Array(16), prevViewProj: new Float32Array(16), reproject: new Float32Array(16),
   };
@@ -138,13 +140,14 @@ function clock(): TaaClock {
 
 /** The clock's jitter at frames 0 … count − 1 of one history, rasterizing `rw` pixels across into `output` (0: as many). */
 function clockJitter(output: number, rw: number, count: number): [number, number][] {
-  const c = clock(), scene = {}, camera = { proj: mat4.create(), view: mat4.create(), viewProj: mat4.create() }, out: [number, number][] = [];
+  const c = clock(), record = createViewRecord(), scene = {}, out: [number, number][] = [];
+  const camera = { proj: mat4.create(), view: mat4.create(), viewProj: mat4.create(), planes: new Float32Array(24) } as unknown as Camera;
   c.outputWidth = output;
   for (let f = 0; f < count; f++) {
-    taaBeginFrame(c, scene, camera, rw, 90);
+    record.write(scene, camera, f + 1, rw, 90, 0, 0, rw, 90, true, false);
+    taaBeginFrame(c, record, camera);
     assert.equal(c.frames, f);
     out.push([c.jitterX, c.jitterY]);
-    taaEndFrame(c, camera);
     c.frames++; c.reset = false;
   }
   return out;

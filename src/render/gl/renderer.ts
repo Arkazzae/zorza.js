@@ -830,7 +830,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       f[F_VIEWPORT] = rw; f[F_VIEWPORT + 1] = rh; f[F_VIEWPORT + 2] = 1 / rw; f[F_VIEWPORT + 3] = 1 / rh;
       // The previous view may have stopped before its resolve. Start with the camera's unjittered projection.
       f[F_JITTER] = f[F_JITTER + 1] = 0;
-      resolve?.begin(scene, camera, rw, rh, f, stats.taa, taaOn);
+      // The view's record, written before culling: the resolve reads it, and culling takes its planes.
+      const viewRecord = view !== null ? view.record : taa === null ? null : taa.record;
+      viewRecord?.write(scene, camera, t.frame, rw, rh, view === null ? 0 : view.x, view === null ? 0 : view.y, w, h,
+        taaOn, view !== null);
+      const planes = viewRecord === null ? camera.planes : viewRecord.planes;
+      resolve?.begin(viewRecord!, scene, camera, rw, rh, f, stats.taa, taaOn);
       const volumeHistoryFrames = taaOn ? stats.taa.historyFrames : -1;
       f[F_OUTPUT] = w; f[F_OUTPUT + 1] = h; f[F_OUTPUT + 2] = 1 / w; f[F_OUTPUT + 3] = 1 / h;
       for (let i = 0; i < LIGHT_LAYERS; i++) f[F_LAYERS + i] = scene.layers[i];
@@ -850,7 +855,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       ea[0] = eye[0]; ea[1] = eye[1]; ea[2] = eye[2];
       ea[3] = ortho ? -v[2] : 0; ea[4] = ortho ? -v[6] : 0; ea[5] = ortho ? -v[10] : 0;
       dyn.cutoff?.view(camera, h);
-      prepareDynamicAt(dyn, scene.arena, camera.planes, ea, scene.hasBlendedGlass, view === null ? ALL_VISIBILITY : view.mask | 0);
+      prepareDynamicAt(dyn, scene.arena, planes, ea, scene.hasBlendedGlass, view === null ? ALL_VISIBILITY : view.mask | 0);
       dyn.clusterDraws?.prepare(dyn, scene.arena.geometry, camera, w, h, view === null ? ALL_VISIBILITY : view.mask);
       // Particles (gl/particles.ts) with the final camera, after the instances their emitters may follow.
       const fx = scene.effects;

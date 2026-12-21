@@ -44,12 +44,13 @@ import type { GlPrograms } from './programs.ts';
 import type { GlRenderScene } from './scene.ts';
 import { bindVao, pointVao } from './vertex.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
+import { createViewRecord, type ViewRecordWriter } from '../view-record.ts';
 import { F_COUNTS, F_INV_VIEW_PROJ, F_JITTER, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ } from '../frame-uniforms.ts';
 import type { PostSettings } from '../post-settings.ts';
 import type { Stats } from '../stats.ts';
 import {
   MV_BLOCKS, MV_COUNTS, MV_CURRENT, MV_HOOK, MV_JITTERED, MV_PREVIOUS, MV_RECT, TAA_MOVERS_VIEW, TAA_PARAMS, TAA_VELOCITY_PARAMS,
-  taaBeginFrame, taaEndFrame, taaSource, trackPanels, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
+  taaBeginFrame, taaSource, trackPanels, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
 } from '../taa-math.ts';
 
 /** What encode reads of the renderer's scene targets (gl/renderer.ts Targets). */
@@ -73,9 +74,13 @@ const MOVER_UNITS = [UNIT_PREV_BLOCKS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNI
 export interface GlTaa extends TaaClock {
   /** 0 for a single camera, otherwise this view's fixed input scale. */
   viewScale: number;
+  /** The scene of the last frame begun. */
+  scene: object | null;
+  /** A single camera's view record (view-record.ts); a camera view writes its slot's instead. */
+  readonly record: ViewRecordWriter;
   snapshot(scene: GlRenderScene): void;
   /** Before the frame uniform's upload: the jitter into `f` and the stats, or (`on` false) zero stats and, turned off, its targets freed. */
-  begin(scene: object, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean): void;
+  begin(record: ViewRecordWriter, scene: object, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean): void;
   /**
    * After the main pass's resolve: the depth copy from `drawFbo` (the main pass's, with its depth), the velocity, the
    * resolve of the scene colour (`scene.color`, attached to `sceneFbo`) and the copy back into it, over the rendered
@@ -596,7 +601,7 @@ function buildGlTaa(
   };
 
   const taa: GlTaa = {
-    frames: 0, reset: true, scene: null, camera: null, ortho: false, renderWidth: 0, renderHeight: 0,
+    frames: 0, reset: true, scene: null, record: createViewRecord(),
     jitter: new Float32Array(2), jitterX: 0, jitterY: 0,
     proj: new Float32Array(16), viewProj: new Float32Array(16), invViewProj: new Float32Array(16),
     scratch: new Float32Array(16), prevViewProj: new Float32Array(16), reproject: new Float32Array(16),
@@ -616,7 +621,7 @@ function buildGlTaa(
       moversScene = glScene;
     },
 
-    begin(scene, camera, rw, rh, f, st, on) {
+    begin(record, scene, camera, rw, rh, f, st, on) {
       if (!on) {
         st.historyFrames = st.jitterX = st.jitterY = 0;
         // Turned off: its targets and table copies go, and the next frame with it on starts afresh.
@@ -627,7 +632,8 @@ function buildGlTaa(
         }
         return;
       }
-      taaBeginFrame(taa, scene, camera, rw, rh);
+      taa.scene = scene;
+      taaBeginFrame(taa, record, camera);
       f.set(taa.viewProj, F_VIEW_PROJ);
       f.set(taa.proj, F_PROJ);
       f.set(taa.invViewProj, F_INV_VIEW_PROJ);
@@ -649,7 +655,6 @@ function buildGlTaa(
       // A scene first seen here (TAA turned on after it loaded): its kinds are made after this frame.
       if (!seen.has(glScene)) askScene(glScene, true);
       if (!taa.viewScale) taa.snapshot(glScene);
-      taaEndFrame(taa, camera);
     },
 
     encode(drawFbo, sceneFbo, scene, rw, rh) {
@@ -714,7 +719,7 @@ function buildGlTaa(
       taa.frames++;
     },
 
-    cut() { taa.reset = true; },
+    cut() { taa.reset = true; taa.record.invalidate('cut'); },
 
     async forScene(scene) {
       await Promise.all(askScene(scene as GlRenderScene, false));

@@ -168,7 +168,7 @@ const views = await engine.prepareViews(scene, [
 
 ### Handling camera cuts and sharp portals
 
-When view `i` teleports or changes shots, call `views.cut(i)` so TAA drops its old history. Called inside the `update` callback of `frameViews`, the cut applies to the same frame, because `update` runs before the views draw. Call `engine.cut()` when you go back to single-camera `engine.frame` after a cut.
+When view `i` teleports or changes shots, call `views.cut(i)` so TAA drops its old history. [`views.record(i)`](../reference/api/camera-and-views.md#camera-views-and-portals) says whether each history is usable, and why it last was not. Called inside the `update` callback of `frameViews`, the cut applies to the same frame, because `update` runs before the views draw. Call `engine.cut()` when you go back to single-camera `engine.frame` after a cut.
 
 `views.framesSince(i)` counts frames since the list was made, the last cut, or the last change of the view's rectangle size. `views.temporal(i)` returns `{ historyFrames, jitterX, jitterY, renderWidth, renderHeight }`, or `null` when the view has no TAA.
 

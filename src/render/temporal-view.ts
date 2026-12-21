@@ -5,22 +5,17 @@ import type { Stats } from './stats.ts';
 type TemporalSample = Stats['taa'] & { renderWidth: number; renderHeight: number };
 export interface ViewHistory {
   frames: number;
-  lastFrame: number;
   readonly temporal: TemporalSample | null;
 }
 
 export function viewHistory(scale: number | undefined): ViewHistory {
-  return { frames: 0, lastFrame: -1,
+  return { frames: 0,
     temporal: scale === undefined ? null : { historyFrames: 0, jitterX: 0, jitterY: 0, renderWidth: 0, renderHeight: 0 } };
 }
 
-export function enterView(stats: Stats, history: ViewHistory, taa: { cut(): void } | null, frame: number): Stats['taa'] {
+export function enterView(stats: Stats, history: ViewHistory): Stats['taa'] {
   const saved = stats.taa;
-  if (history.temporal !== null) {
-    // When another list occupied a frame, shared poses no longer match this slot's history.
-    if (!history.frames || frame !== history.lastFrame + 1) taa?.cut();
-    stats.taa = history.temporal;
-  }
+  if (history.temporal !== null) stats.taa = history.temporal;
   return saved;
 }
 

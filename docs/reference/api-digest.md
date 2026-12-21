@@ -71,7 +71,7 @@ Engine.createCamera({ position?, target?, projection? = 'perspective' | 'orthogr
 Engine.start(scene, cam, update?: (dt, time) => void, after?: () => void);  frame(scene, cam, nowMs, update?);  stop()
 Engine.caps.viewTargetMaxSize  // 3D view target side limit in pixels, 0 when unsupported
 Engine.prepareViews(scene, views: CameraView[]): Promise<ViewList>   // CameraView { camera, destination? = CANVAS, rect?, mask?, temporalScale?: 1 | 0.5–1 (texture views) }
-ViewList.framesSince(i);  temporal(i) -> { historyFrames, jitterX, jitterY, renderWidth, renderHeight } | null;  gpu(i) -> { view, sampleFrame, spanMs, beginNs, endNs, samples, dropped, expired } | null;  cut(i);  release()
+ViewList.framesSince(i);  temporal(i) -> { historyFrames, jitterX, jitterY, renderWidth, renderHeight } | null;  gpu(i) -> { view, sampleFrame, spanMs, beginNs, endNs, samples, dropped, expired } | null;  record(i) -> { raster, output, viewProj, previous…, jitter, colorValid, visibilityValid, reason };  cut(i);  release()
 Engine.frameViews(scene, list, nowMs, update?)  // one update per list
 Engine.cut()  // restart single-camera TAA after a shot change
 Engine.resize(cssW, cssH, dpr);  setColorLut(lut | null);  destroy();  stats;  knobs;  caps;  clock;  post

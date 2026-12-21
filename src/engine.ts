@@ -42,6 +42,7 @@ import { createCamera, type Camera, type CameraOptions } from './scene-contract/
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
 import { checkLightCulling, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
 import type { GpuViewSample } from './gpu/gpu-sample.ts';
+import type { ViewRecord } from './render/view-record.ts';
 import type { ViewRect, PointerViews } from './scene-contract/views.ts';
 import type { EngineViews } from './engine-views.ts';
 import type { FrameQueue } from './engine-frame-queue.ts';
@@ -88,6 +89,7 @@ export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
 export { impostorQuad } from './asset/impostor-mesh.ts';
 export { ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, viewAt, toOutputPixels, type ViewRect } from './scene-contract/views.ts';
 export type { GpuViewSample } from './gpu/gpu-sample.ts';
+export type { ViewRecord, ViewInvalidation } from './render/view-record.ts';
 export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
 export type { TextureImage, TexturePixels } from './scene-contract/content-types.ts';
 export type { BlockFormat, CompressedLevels } from './gpu/texture-levels.ts';
@@ -179,6 +181,11 @@ export interface ViewList {
    * context's timer queries.
    */
   gpu(index: number): Readonly<GpuViewSample> | null;
+  /**
+   * View `index`'s record, live: the current and previous rectangles, matrices and jitter of its last frame, and
+   * whether its colour and visibility histories are usable, with why they last were not.
+   */
+  record(index: number): Readonly<ViewRecord>;
   /** A camera cut in view `index`: its frame count and any temporal history restart and the others keep theirs. */
   cut(index: number): void;
   /** Releases the views' targets and passes. Safe twice; a released list cannot draw. */

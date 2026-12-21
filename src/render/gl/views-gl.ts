@@ -32,6 +32,7 @@ import type { Stats } from '../stats.ts';
 import type { GlRenderScene } from './scene.ts';
 
 import type { GlTaa } from './taa.ts';
+import { createViewRecord, type ViewRecordWriter } from '../view-record.ts';
 import type { GpuViewSample } from '../../gpu/gpu-sample.ts';
 import type { GlTimer } from '../../gpu/gl-timer.ts';
 import type { GlPrograms } from './programs.ts';
@@ -83,6 +84,7 @@ export interface GlViewState {
 /** Where one view of a multi-view frame draws (gl/renderer.ts renderFrame reads it while the view draws). */
 export interface GlViewDestination {
   taa: GlTaa | null;
+  readonly record: ViewRecordWriter;
   /** The view's size in output pixels: its camera's aspect and what its targets are sized for. */
   width: number;
   height: number;
@@ -127,6 +129,8 @@ interface GlViewSlot {
   readonly history: ViewHistory;
   /** ViewList.gpu; the same record as state.timer, which renderView swaps out while the view draws. */
   readonly gpu: GpuViewSample | null;
+  /** ViewList.record, written by the view's frames (dest.record). */
+  readonly record: ViewRecordWriter;
 }
 
 interface GlViews extends ViewListCore {
@@ -236,11 +240,12 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
         specs.forEach((spec, i) => {
           watchView?.(mem, i);
           const timer = host.createTimer(i);
+          const record = createViewRecord();
           slots.push({
-            gpu: timer,
+            gpu: timer, record,
             state: createViewState(host.record, mem, timer),
             dest: {
-              taa: null, width: plan.rects[i].width, height: plan.rects[i].height, x: plan.rects[i].x, y: plan.rects[i].y,
+              taa: null, record, width: plan.rects[i].width, height: plan.rects[i].height, x: plan.rects[i].x, y: plan.rects[i].y,
               mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, targetFbo: null, clear: false, fresh: false, present,
             },
             history: viewHistory(spec.temporalScale),
@@ -255,7 +260,6 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
           if (!taa) fail('views: renderer closed while preparing temporal history');
           slots[i].dest.taa = taa;
           taa.viewScale = scale;
-          taa.viewProjection = new Float32Array(16);
           await taa.forScene(scene);
         }
         watchView?.(mem, -1);
@@ -318,7 +322,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
           const dof = host.dof();
           if (dof !== null) state.dof = viewDof(dof);
         }
-        const saved = enterView(stats, slot.history, d.taa, t.frame);
+        const saved = enterView(stats, slot.history);
         try {
           host.renderView(scene, spec.camera, t, d, slot.state);
           spec.pointerMatrix?.set(spec.camera.invViewProj);
@@ -326,7 +330,6 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
           leaveView(stats, saved, slot.history);
         }
         if (views.released) return;
-        slot.history.lastFrame = t.frame;
         slot.history.frames++;
         draws += stats.drawCalls; triangles += stats.triangles; dynamicDraws += stats.dynamicDraws;
         visible += stats.dynamicVisible; moved += stats.dynamicMoved; culled += stats.culled;
@@ -351,6 +354,7 @@ function releaseViews(record: Gl, views: GlViews): void {
   views.released = true;
   views.scene = null;
   for (const slot of views.slots) {
+    slot.record.invalidate('released');
     slot.dest.taa?.destroy(record.lost);
     deleteViewState(record, slot.state);
   }

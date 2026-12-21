@@ -7,7 +7,8 @@ import { A_X, A_Y, addWorldAnchor, anchorOffset, createAnchors, projectAnchors }
 import { rayFromCss } from '../../src/input/picking.ts';
 import * as ray from '../../src/core/math/ray.ts';
 import { createCascadeFit, fitCascade } from '../../src/render/shadow-math.ts';
-import { taaBeginFrame, taaEndFrame, type TaaClock } from '../../src/render/taa-math.ts';
+import { taaBeginFrame, type TaaClock } from '../../src/render/taa-math.ts';
+import { createViewRecord } from '../../src/render/view-record.ts';
 import { createEngine } from '../../src/engine.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 
@@ -149,21 +150,23 @@ test('TAA adds pixel jitter and reprojects across an animated safe-area change',
   for (const projection of projections) {
     const camera = createCamera({ projection, safeArea, position: [0, 0, 10] });
     const clock: TaaClock = {
-      frames: 0, reset: true, scene: null, camera: null, ortho: false, renderWidth: 0, renderHeight: 0,
+      frames: 0, reset: true,
       jitter: new Float32Array(2), jitterX: 0, jitterY: 0, proj: new Float32Array(16), viewProj: new Float32Array(16),
       invViewProj: new Float32Array(16), scratch: new Float32Array(16), prevViewProj: new Float32Array(16), reproject: new Float32Array(16),
     };
+    const record = createViewRecord();
     safeArea.x = 0;
     updateCamera(camera, width, height);
-    taaBeginFrame(clock, scene, camera, width, height);
-    taaEndFrame(clock, camera);
+    record.write(scene, camera, 1, width, height, 0, 0, width, height, true, false);
+    taaBeginFrame(clock, record, camera);
     const point = [1, 0.5, -2];
     const previous = ndc(camera.viewProj, point);
     safeArea.x = 180;
     updateCamera(camera, width, height);
     clock.frames = 4;
     clock.reset = false;
-    taaBeginFrame(clock, scene, camera, width, height);
+    record.write(scene, camera, 2, width, height, 0, 0, width, height, true, false);
+    taaBeginFrame(clock, record, camera);
     assert.equal(clock.reset, false);
     const [x, y] = pixel(camera.viewProj, point, width, height);
     const [jx, jy] = pixel(clock.viewProj, point, width, height);

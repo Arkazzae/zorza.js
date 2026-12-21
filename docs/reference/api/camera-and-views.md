@@ -157,6 +157,24 @@ The live `list.temporal(i)` reports history age, jitter and raster dimensions, o
 
 WebGL 2 time queries cannot nest. A frame drawn inside a query of your own is counted in `dropped`.
 
+`list.record(i)` is what view `i`'s last frame was drawn with and what the frame before left. The record is live. Do not write to it.
+
+| Field | Meaning |
+| --- | --- |
+| `raster`, `previousRaster` | x, y, width, height in pixels of the view's own targets |
+| `output`, `previousOutput` | x, y, width, height in pixels of its destination, from the top left |
+| `view`, `proj`, `viewProj` and `previous…` | Column-major matrices, without jitter |
+| `jitter`, `previousJitter` | Sub-pixel jitter in raster pixels, 0 without TAA |
+| `planes` | The frustum planes culling used. With TAA they are widened by half a raster pixel. |
+| `frame` | Engine frame of the last write |
+| `colorValid`, `visibilityValid` | Whether the previous frame's colour, or a visibility result, may be used |
+| `colorAge`, `visibilityAge` | Frames each history reaches back |
+| `reason` | Why the last invalidation happened |
+
+`reason` is one of `'first'`, `'cut'`, `'resize'`, `'camera'`, `'scene'`, `'projection'`, `'continuity'`, `'resolve'` (TAA did not run the frame before) and `'released'`. A changed lens ends the colour history only. Moving a rectangle without resizing it ends neither.
+
+The camera stays unjittered, so picking and level of detail are unchanged.
+
 When a list has a temporal view, `prepareViews` makes every opaque material whose base color is a target sample it without that frame's jitter, so a portal stays as sharp as the view that drew it. Masked, blended, additive, glass and impostor materials, a target in the emissive slot, and meshes with morph targets or a secondary UV set still sample it jittered. `prepareViews` refuses such a material when it also names a `hook`, animates its base color placement (`animatedUv`) or reads a `secondaryUv` set.
 
 When the shot changes, call `engine.cut()` before resuming `frame`, even when reusing the same camera. In a view list, call `list.cut(i)` for the view whose shot changed. Helper constants and coordinate utilities exported from `zorzajs`: `CANVAS` (`-1`, default destination), `DEFAULT_VISIBILITY` (`1`), `ALL_VISIBILITY` (`0xffffffff`), `toOutputPixels(out, cssX, cssY, cssW, cssH, canvasW, canvasH)`, and `viewAt(views, plan, x, y)` (returns the view index under output pixel `(x, y)` or `-1`). See the [picking and lines guide](../../guides/picking-and-lines.md#picking-across-multiple-views).

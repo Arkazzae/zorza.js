@@ -42,6 +42,7 @@ import { createPostChain, initPostPipelines, PASS_COUNT, type PostChain } from '
 import { renderFrame, type FrameTime, type Renderer, type RenderScene, type ViewDestination, type ViewSpan } from './renderer.ts';
 import { initDepthResolve } from './post-depth-pass.ts';
 import { createTargets } from './targets.ts';
+import { createViewRecord, type ViewRecordWriter } from './view-record.ts';
 import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
 
 /** One camera view: its camera, its destination (CANVAS or a view target's ordinal), rectangle and mask. */
@@ -56,6 +57,8 @@ interface ViewSlot {
   readonly history: ViewHistory;
   /** The view's GPU span (live), or null with timestamps off (ViewList.gpu). */
   readonly gpu: GpuViewSample | null;
+  /** The view's record (ViewList.record), written by its frames. */
+  readonly record: ViewRecordWriter;
   /**
    * The chunks the view's last frame drew, nearest its camera first, and how many (renderer.ts orderNearFirst): each
    * camera starts its sort from its own last order, so it stays linear however far apart the cameras are. renderViews
@@ -171,10 +174,11 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, i
   const color: GPURenderPassColorAttachment = { ...r.output.color };
   const output: OutputPass = { ...r.output, bindGroup: null, color, desc: { label: 'output view', colorAttachments: [color] } };
   const view = Object.create(r) as Renderer;
+  const record = createViewRecord();
   // The targets are in the scene's colour format, so they are also what renderFrame takes for a scene whose format is
   // not the renderer's (display-space fog): the frame draws into the targets made here, depth copy included.
   Object.assign(view, {
-    mem, targets, hdrTargets: targets, displayTargets: targets, fpass, post, output, timer, span,
+    mem, targets, hdrTargets: targets, displayTargets: targets, fpass, post, output, timer, span, record,
   });
   const plan = scene.chain?.plan;
   const chainDepth = plan !== undefined && (toTarget ? plan.textureDepth : plan.needsDepth);
@@ -187,7 +191,6 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, i
     await loadTaaFrame(view, scene.colorFormat, copy);
     if (post.taa !== null) {
       post.taa.viewScale = spec.temporalScale!;
-      post.taa.viewProjection = new Float32Array(16);
       await post.taa.forScene(scene);
     }
   }
@@ -196,6 +199,7 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, i
     dest: { width: rect.width, height: rect.height, x: rect.x, y: rect.y, mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, clear: false, fresh: false },
     history: viewHistory(spec.temporalScale),
     gpu: span?.timer ?? null,
+    record,
     order: { nearOrder: new Int32Array(scene.nearOrder.length), nearCount: 0 },
   };
 }
@@ -236,7 +240,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     const taa = slot.r.post.taa;
     if (taa !== null) taa.outputWidth = taa.viewScale > 0 && taa.viewScale < 1 ? rect.width : 0;
     shareLut(r.post, slot.r.post);
-    const saved = enterView(stats, slot.history, slot.r.post.taa, t.frame);
+    const saved = enterView(stats, slot.history);
     // The view's chunk order in place of the scene's (a single-camera frame's), then back: a sort that reallocates for a
     // new chunk count leaves its arrays with the view.
     const sceneOrder = scene.nearOrder, sceneCount = scene.nearCount, own = slot.order;
@@ -250,7 +254,6 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
       scene.nearOrder = sceneOrder; scene.nearCount = sceneCount;
     }
     if (views.released) return;
-    slot.history.lastFrame = t.frame;
     slot.history.frames++;
     draws += stats.drawCalls; triangles += stats.triangles; staticDraws += stats.staticDraws; dynamicDraws += stats.dynamicDraws;
     visible += stats.dynamicVisible; moved += stats.dynamicMoved; culled += stats.culled;
@@ -277,6 +280,7 @@ function shareLut(from: PostChain, to: PostChain): void {
 export function cutRenderView(views: RenderViews, index: number): void {
   if (!(Number.isInteger(index) && index >= 0 && index < views.slots.length)) fail(`cutView: view ${index} out of range (the list has ${views.slots.length})`);
   views.slots[index].history.frames = 0;
+  views.slots[index].record.invalidate('cut');
 }
 
 /** A view's history (frames drawn since made or cut), for checks. */
@@ -290,6 +294,7 @@ export function releaseRenderViews(views: RenderViews): void {
   views.released = true;
   views.scene = null;
   for (const slot of views.slots) {
+    slot.record.invalidate('released');
     const taa = slot.r.post.taa;
     if (taa !== null) taa.scene = null;
   }

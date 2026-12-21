@@ -18,6 +18,7 @@ import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, sh
 import { release, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene-contract/camera.ts';
+import { createViewRecord, type ViewRecordWriter } from './view-record.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from './draw-list.ts';
 import { DEPTH_FORMAT, ensureMorphLayouts, materialLayoutFor, type ForwardPipelines } from './forward-pipelines.ts';
 import { CUSTOM_VARIANT_FIRST, variantHook, variantWord } from './forward-variants.ts';
@@ -34,7 +35,7 @@ import type { Stats } from './stats.ts';
 import type { RenderTargets } from './targets.ts';
 import { encodeTaaPass, initTaaPass, prepareTaaResolve, releaseTaaPass, resizeTaaPass, type TaaInputs, type TaaPass } from './taa.ts';
 import {
-  TAA_VELOCITY_PARAMS, TAA_VELOCITY_VIEW, taaBeginFrame, taaEndFrame, taaSource, trackPanels, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, VV_CURRENT,
+  TAA_VELOCITY_PARAMS, TAA_VELOCITY_VIEW, taaBeginFrame, taaSource, trackPanels, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, VV_CURRENT,
   VV_HOOK, VV_JITTERED, VV_PREVIOUS, VV_RECT, VV_REGIONS,
 } from './taa-math.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
@@ -76,13 +77,10 @@ export interface TaaFrame {
   frames: number;
   /** Start afresh at the next frame (Engine.cut, TAA turned back on). */
   reset: boolean;
-  /** What the history was made of: a different scene, camera or projection starts afresh. */
+  /** The scene of the last frame begun: the movers draw its instances. */
   scene: RenderScene | null;
-  camera: object | null;
-  ortho: boolean;
-  /** Last frame's render rectangle: another size (render scale, dynamic resolution, resize) starts afresh. */
-  renderWidth: number;
-  renderHeight: number;
+  /** A single camera's view record (view-record.ts); a camera view writes its slot's instead. */
+  readonly record: ViewRecordWriter;
   /** Last frame's unjittered view-projection, and this frame's resolve uniform's reprojection. */
   readonly prevViewProj: Float32Array;
   readonly reproject: Float32Array;
@@ -104,10 +102,9 @@ export interface TaaFrame {
    */
   readonly prepare: (device: GPUDevice, mem: GpuMemory, s: PostSettings, t: RenderTargets) => boolean;
   readonly encode: (encoder: GPUCommandEncoder, t: RenderTargets) => void;
-  readonly begin: (scene: RenderScene, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean) => void;
+  readonly begin: (record: ViewRecordWriter, scene: RenderScene, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean) => void;
   /** 0 for a single camera, otherwise this view's fixed input scale. */
   viewScale: number;
-  viewProjection?: Float32Array;
   /** The resolve's output width when it upscales, else 0 (taa-math.ts TaaClock.outputWidth). */
   outputWidth: number;
   previousDepth: GPUTexture | null;
@@ -150,17 +147,17 @@ export async function createTaaFrame(
     velocityData: new Float32Array(TAA_VELOCITY_PARAMS.size >> 2),
     velocity: null, velocityView: null, velocityDesc: null, velocityGroup: null, velocityDepth: null,
     copyGroups: [null, null], copyFrom: [null, null], copyDesc: null, copyTarget: null,
-    width: 0, height: 0, frames: 0, reset: true, scene: null, camera: null, ortho: false, renderWidth: 0, renderHeight: 0,
+    width: 0, height: 0, frames: 0, reset: true, scene: null, record: createViewRecord(),
     prevViewProj: new Float32Array(16), reproject: new Float32Array(16), jitter: new Float32Array(2), jitterX: 0, jitterY: 0,
     scratch: new Float32Array(16), proj: new Float32Array(16), viewProj: new Float32Array(16), invViewProj: new Float32Array(16), movers: null,
     prepare: (d, m, s, t) => prepareTaaChain(tf, d, m, s, t),
     encode: (encoder, t) => encodeTaaFrame(tf, encoder, t),
-    begin: (scene, camera, rw, rh, f, st, on) => beginTaaFrame(tf, scene, camera, rw, rh, f, st, on),
+    begin: (record, scene, camera, rw, rh, f, st, on) => beginTaaFrame(tf, record, scene, camera, rw, rh, f, st, on),
     viewScale: 0, outputWidth: 0, previousDepth: null,
     inputs: { color: null!, format: 'rgba16float', depth: null!, velocity: null!, renderWidth: 0, renderHeight: 0, reproject: null!, reset: false },
     depthCopy: { from: { texture: null! }, to: { texture: null! }, size: [0, 0] },
     snapshot: (scene) => { if (tf.movers !== null) snapshotTaaPrevious(tf, tf.movers, scene); },
-    cut: () => { tf.reset = true; },
+    cut: () => { tf.reset = true; tf.record.invalidate('cut'); },
     forScene: (scene) => moversForScene(tf, scene),
   };
   return tf;
@@ -591,11 +588,12 @@ export function destroyTaaFrame(mem: GpuMemory, tf: TaaFrame): void {
 /**
  * The frame's start, after the renderer wrote the camera's fields of the frame uniform `f`. When the resolve runs
  * (`on`), its jittered projection, view-projection and inverse go into `f` over the camera's and the stats get the
- * jitter and the history's frames; when not, the stats are zero. The Camera stays unjittered. A different scene,
- * camera, projection or render rectangle starts the history afresh.
+ * jitter and the history's frames; when not, the stats are zero. The Camera stays unjittered. The view's `record`,
+ * written for this frame, says whether the history may be used.
  */
 export function beginTaaFrame(
-  tf: TaaFrame, scene: RenderScene, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean,
+  tf: TaaFrame, record: ViewRecordWriter, scene: RenderScene, camera: Camera, rw: number, rh: number, f: Float32Array,
+  st: Stats['taa'], on: boolean,
 ): void {
   if (!on) {
     st.historyFrames = st.jitterX = st.jitterY = 0;
@@ -604,7 +602,8 @@ export function beginTaaFrame(
     return;
   }
   const viewProj = camera.viewProj;
-  taaBeginFrame(tf, scene, camera, rw, rh);
+  tf.scene = scene;
+  taaBeginFrame(tf, record, camera);
   const jx = 2 * tf.jitterX / rw, jy = -2 * tf.jitterY / rh;
   f.set(tf.viewProj, F_VIEW_PROJ);
   f.set(tf.proj, F_PROJ);
@@ -628,7 +627,6 @@ export function beginTaaFrame(
     v[VV_RECT] = rw; v[VV_RECT + 1] = rh;
     if (!tf.viewScale) tf.snapshot(scene);
   }
-  taaEndFrame(tf, camera);
 }
 
 /**
