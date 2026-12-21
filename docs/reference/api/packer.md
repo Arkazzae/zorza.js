@@ -138,11 +138,27 @@ Packs the GLB files of `inputs`, in their order, into one pack. It is synchronou
 | `scene` | `number` | Scene index for this file, starting at zero. | `--scene` |
 | `authored` | `boolean` | Preserve the hierarchy, cameras, lights and visibility. Defaults to false. | `--authored` |
 | `extras` | `readonly string[]` | Keys to keep on nodes and the scene. Requires `authored`. | `--extra` per key |
+| `sharedGeometry` | `boolean` | Keep a mesh that several copies show once ([shared geometry](#shared-geometry)). Defaults to false. | `--shared-geometry` |
 | `nodes` | `(string \| number)[]` | Nodes the game addresses at run time, by unique name or glTF node index (`TocModel.nodes`). | `--node` |
 | `attributes` | `string[]` | Application vertex attributes to keep, without their leading `_` (`TocMesh.attributes`). | `--attribute` |
 | `impostor` | `{ grid, tile, kind? }` | Bakes the model as an impostor: `grid` × `grid` directions, `tile` texels each. | `--impostor` |
 | `textureVariants` | `{ image, file, bytes }[]` | Pre-encoded KTX2 files (BC7, BC5, ETC2, EAC RG11 or ASTC) for images of this GLB, by image name or index. | `--texture-variant` |
 | `volumes` | `{ name, file, width, height, depth, bytes, codec? }[]` | Named density grids: raw R8 bytes, or a PNG of grayscale tiles. | `--volume` |
+
+### Shared geometry
+
+By default the packer bakes one copy of the vertices for each `EXT_mesh_gpu_instancing` instance and for each node that repeats a mesh. With `sharedGeometry` such a mesh is stored once, in its own space, with a placement for each copy. `scene.add` of the model, `addAuthoredModel`, `placeModel` and a static `{ model }` place all copies, and a pick names the node and instance it hit.
+
+```sh
+npx zorzajs pack forest.glb --shared-geometry --out forest.bin
+```
+
+- A copy is 48 bytes before compression. 125 copies of a box take 6.6 KB of geometry and placements instead of 81 KB.
+- Each copy draws as one instance, so it takes an instance slot (`SceneOptions.maxInstances`). Unequally scaled and mirrored copies draw with the mesh's [stretch](scene-options.md) pipelines.
+- Skinned, morphed and animated geometry, points and lines, volume materials and sheared copies are baked as without the option, with a warning.
+- A mesh that one copy shows is baked, so a model without copies keeps its bytes.
+- Readers before 0.9.0 ignore the placements and draw one copy. Do not use it for packs those must read.
+- It does not go with `impostor`, and `addMany` refuses such a model.
 
 An impostor covers the sphere by default (`kind: 'sphere'`), or only the directions above the horizon with `kind: 'hemisphere'`.
 

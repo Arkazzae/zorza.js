@@ -263,7 +263,7 @@ canvas.addEventListener('pointerdown', (e) => {
 - `MeshHit` (`createMeshHit()`, cleared manually with `resetMeshHit(hit)`) says what was hit:
   - `object` is the Instance, or null for a static, a bulk instance or a miss.
   - `block` and `blockIndex` are the [`addMany`](#many) block and the instance in it, below its `count`; else null and `-1`.
-  - `sourceNode` and `sourceInstance` name a copy made from an `EXT_mesh_gpu_instancing` node: the glTF node and the instance in its accessors' order. Else `-1`, as in packs made before 0.9.0.
+  - `sourceNode` and `sourceInstance` name a copy made from an `EXT_mesh_gpu_instancing` node: the glTF node and the instance in its accessors' order. For a [shared](packer.md#shared-geometry) copy of a repeated node, that node and `-1`. Else `-1`, as in packs made before 0.9.0.
   - `staticIndex` is its index in `SceneContent.statics`, or `-1`.
   - `mesh`, `submesh` and `triangle`; the triangle's indices start at `firstIndex + 3 × triangle` of the submesh.
   - `t` is the distance along the ray and `point` the place.
