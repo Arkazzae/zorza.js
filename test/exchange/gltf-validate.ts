@@ -123,6 +123,14 @@ export function validate(asset: Asset): void {
     for (const [k, v] of Object.entries(value)) walk(v, k);
   };
   walk(json.materials ?? [], 'materials');
+  const declared = (value: any): void => {
+    if (typeof value !== 'object' || value === null) return;
+    for (const [k, v] of Object.entries(value)) {
+      if (k === 'extensions') for (const name of Object.keys(v as object)) assert.ok(json.extensionsUsed?.includes(name), `${name} is in extensionsUsed`);
+      declared(v);
+    }
+  };
+  declared(json);
   for (const name of json.extensionsRequired ?? []) assert.ok(json.extensionsUsed.includes(name), 'required is used');
   for (const l of json.extensions?.KHR_lights_punctual?.lights ?? []) {
     assert.ok(l.color.every((c: number) => c >= 0 && c <= 1) && l.intensity >= 0, 'light values');

@@ -95,6 +95,40 @@ test('vertex data decodes within the documented tolerance of the values the mesh
   assert.equal(p.attributes.TANGENT, undefined, 'no normal map, no tangents');
 });
 
+test('tangents and their signs survive, including the one whose stored words are zero', () => {
+  // Octahedral (0, 0) is +Z: the first two tangents store it, on a quad facing +X.
+  const tangents = [0, 0, 1, 1, 0, 0, 1, -1, 0, 0, -1, -1, 0, 0.6, 0.8, 1];
+  const mesh = buildMesh({
+    name: 'wall', positions: [0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1], normals: [1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],
+    uvs: [0, 0, 1, 0, 1, 1, 0, 1], tangents, indices: [0, 1, 2, 0, 2, 3],
+  });
+  const a = asset({ nodes: [{ id: 0, mesh: 0 }], meshes: [mesh], textures: [{ usage: 'normal', image: pixels([128, 128, 255, 255]) }], materials: [{ normalTexture: 0 }] });
+  const found = readAccessor(a, a.json.meshes[0].primitives[0].attributes.TANGENT);
+  for (let v = 0; v < 4; v++) {
+    const [ax, ay, az, aw] = found.slice(v * 4, v * 4 + 4), [bx, by, bz, bw] = tangents.slice(v * 4, v * 4 + 4);
+    const angle = Math.atan2(Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx), ax * bx + ay * by + az * bz);
+    assert.ok(angle * 180 / Math.PI < 0.01, `tangent ${v}: ${angle}`);
+    assert.equal(aw, bw, `sign ${v}`);
+  }
+});
+
+test('a second UV set is written as TEXCOORD_1 and named by the slot that samples it', () => {
+  const second = [0.5, -2, 1.5, 0, 3, 0.25, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4];
+  const bytes = new Uint8Array(Float32Array.from(second).buffer);
+  const a = asset({
+    nodes: [{ id: 0, mesh: 0 }], meshes: [{ ...cube('c'), secondaryUv: bytes }], textures: [{ usage: 'emissive', image: pixels([1, 2, 3, 255]) }],
+    materials: [{ emissive: [1, 1, 1], emissiveTexture: 0, secondaryUv: ['emissive'], uvScaleOffset: [2, 2, 0, 0] }],
+  });
+  assert.deepEqual(readAccessor(a, a.json.meshes[0].primitives[0].attributes.TEXCOORD_1), second);
+  // uvScaleOffset places the primary set only.
+  assert.deepEqual(a.json.materials[0].emissiveTexture, { index: 0, texCoord: 1 });
+});
+
+test('content without materials takes the engine\'s default one', () => {
+  const a = asset({ nodes: [{ id: 0, mesh: 0 }], meshes: [cube('c')] });
+  assert.equal(a.json.materials[0].pbrMetallicRoughness.metallicFactor, 0);
+});
+
 test('index types follow the vertex numbers, and baseVertex is folded into them', () => {
   const count = 65536;
   const big = buildMesh({ name: 'big', wideIndices: true, positions: Array.from({ length: count * 3 }, (_, i) => i % 3 === 0 ? i / 3000 : i % 2),
@@ -129,6 +163,8 @@ test('the .gltf form writes a buffer and images beside the JSON; encoded images 
   assert.deepEqual(out.files[4].bytes, webp);
   assert.deepEqual(json.extensionsRequired, ['EXT_texture_webp']);
   validate({ json, buffer: out.files[1].bytes });
+  const whole = exportGltf(fixture(), { format: 'gltf' });
+  validate({ json: JSON.parse(new TextDecoder().decode(whole.files[0].bytes)), buffer: whole.files[1].bytes });
 });
 
 test('a pixel normal map gets the Z the engine reconstructs', async () => {

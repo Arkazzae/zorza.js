@@ -17,7 +17,7 @@ import {
 } from '../asset/pack-format.ts';
 import { deflateRaw } from '../pack/deflate.ts';
 import { encodeRgbaPng } from '../pack/png-write.ts';
-import { resolveMaterial, type ResolvedMaterial } from '../render/content-defaults.ts';
+import { DEFAULT_MATERIALS, resolveMaterial, type ResolvedMaterial } from '../render/content-defaults.ts';
 import { indexByName } from '../scene/object-names.ts';
 import { resolveContent } from '../scene/named.ts';
 import type {
@@ -112,6 +112,7 @@ export interface GltfExportInput {
   readonly omitted?: readonly ExportOmission[];
 }
 
+/** How exportGltf writes the files. */
 export interface GltfExportOptions {
   /**
    * 'glb': one self-contained file. 'gltf': JSON with a .bin buffer and separate images.
@@ -125,12 +126,14 @@ export interface GltfExportOptions {
   readonly name?: string;
 }
 
+/** One file of an export: its name without a path, its MIME type and its bytes. */
 export interface ExportFile {
   readonly name: string;
   readonly mimeType: string;
   readonly bytes: Uint8Array;
 }
 
+/** What exportGltf returns. */
 export interface GltfExport {
   /** The .glb or .gltf first, then what a .gltf refers to by relative URI. */
   readonly files: readonly ExportFile[];
@@ -269,6 +272,7 @@ function checkNodes(input: GltfExportInput): { parents: number[] } {
   const exists = (n: GltfNode, what: string, index: number | undefined, list: readonly unknown[] | undefined): void => {
     if (index !== undefined && (!Number.isInteger(index) || !list?.[index])) fail(`exportGltf: node '${n.id}' refers to missing ${what} ${index}`);
   };
+  const materials = input.materials ?? DEFAULT_MATERIALS;
   for (const n of input.nodes) {
     exists(n, 'mesh', n.mesh, input.meshes);
     exists(n, 'camera', n.camera, input.cameras);
@@ -277,7 +281,7 @@ function checkNodes(input: GltfExportInput): { parents: number[] } {
     const mesh = input.meshes![n.mesh];
     mesh.submeshes.forEach((s, k) => {
       const material = n.materials?.[k] ?? s.material;
-      if (!Number.isInteger(material) || !input.materials?.[material]) {
+      if (!Number.isInteger(material) || !materials[material]) {
         fail(`exportGltf: node '${n.id}', mesh '${mesh.name}' refers to missing material ${material}`);
       }
     });
@@ -317,7 +321,7 @@ function decodeMesh(ctx: Context, mesh: MeshDesc): DecodedMesh {
   const uvLo = numbers(`mesh '${mesh.name}' uvMin`, mesh.uvMin, [0, 0]), uvHi = numbers(`mesh '${mesh.name}' uvMax`, mesh.uvMax, [0, 0]);
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   const dec = [0, 0, 0];
-  let tangents = true;
+  let tangents = false;
   const unit = (out: Float32Array, at: number, u: number, v: number): void => {
     octDecodeSnorm16(u, v, dec);
     const l = Math.hypot(dec[0], dec[1], dec[2]);
@@ -333,8 +337,8 @@ function decodeMesh(ctx: Context, mesh: MeshDesc): DecodedMesh {
     const n = o + VERTEX_OFFSET_NORMAL_TANGENT;
     unit(normal, v * 3, data.getInt16(n, true), data.getInt16(n + 2, true));
     const tu = data.getInt16(n + 4, true), tv = data.getInt16(n + 6, true);
-    // All-zero words are what a mesh without tangents stores.
-    if (tu === 0 && tv === 0) tangents = false;
+    // A mesh without tangents stores zero words for every vertex. One vertex's (0, 0) is a direction, +Z.
+    if (tu !== 0 || tv !== 0) tangents = true;
     unit(tangent, v * 4, tu, tv);
     tangent[v * 4 + 3] = decodeBitangentSign(data.getUint16(o + VERTEX_OFFSET_POSITION + 6, true));
     for (let c = 0; c < 2; c++) uv0[v * 2 + c] = dequantizeUnorm16(data.getUint16(o + VERTEX_OFFSET_UV + c * 2, true), uvLo[c], uvHi[c] - uvLo[c]);
@@ -523,7 +527,7 @@ function textureInfo(ctx: Context, desc: ResolvedMaterial, index: number | undef
 
 function materialDesc(ctx: Context, index: number): ResolvedMaterial {
   let out = ctx.resolved.get(index);
-  if (!out) ctx.resolved.set(index, out = resolveMaterial(ctx.input.materials![index], index));
+  if (!out) ctx.resolved.set(index, out = resolveMaterial((ctx.input.materials ?? DEFAULT_MATERIALS)[index], index));
   return out;
 }
 
@@ -718,8 +722,12 @@ function glbFile(json: Uint8Array, bin: Uint8Array): Uint8Array {
 }
 
 /**
- * Writes a static scene as glTF 2.0. Fails, naming the id, on a repeated node id, a parent cycle and a reference to
- * something the input does not hold. What glTF cannot keep is listed in the result's `omitted`.
+ * Writes a static scene as glTF 2.0. What glTF cannot keep is listed in the result's `omitted`.
+ *
+ * @throws EngineError on a repeated node id, a parent cycle, a reference to something the input does not hold or a
+ * number that is not finite, naming the node, mesh, material, texture, camera or light.
+ * @example
+ * const { files, omitted } = exportGltf(gltfInputFromContent(content), { name: 'room' });
  */
 export function exportGltf(input: GltfExportInput, options: GltfExportOptions = {}): GltfExport {
   const { format = 'glb', name = 'scene' } = options;
@@ -895,7 +903,7 @@ export function gltfInputFromContent(
 ): GltfExportInput {
   const resolved = resolveContent(content, buildMesh);
   const meshes = resolved.meshes;
-  const materials = resolved.materials ?? [{}];
+  const materials = resolved.materials ?? DEFAULT_MATERIALS;
   const materialNames = materials.map((m) => m.name ?? '');
   const omit = new Omissions();
   const nodes: GltfNode[] = [];

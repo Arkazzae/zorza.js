@@ -7,9 +7,12 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { exportGltf } from '../../src/exchange/index.ts';
+import { openPack, placeModel } from '../../src/asset/pack-reader.ts';
+import { affineOfTransform } from '../../src/asset/texture-transform.ts';
+import { exportGltf, gltfInputFromContent } from '../../src/exchange/index.ts';
 import { buildPack } from '../../src/pack/index.ts';
-import { DOOR_BOUNDS, FRAME_BOUNDS, LAMP_BOUNDS, SPARE_BOUNDS, fixture } from './gltf-fixture.ts';
+import { DOOR_BOUNDS, FRAME_BOUNDS, LAMP_BOUNDS, SPARE_BOUNDS, cube, fixture, pixels } from './gltf-fixture.ts';
+import { readGlb, validate } from './gltf-validate.ts';
 
 const glb = (): Uint8Array => exportGltf(fixture()).files[0].bytes;
 
@@ -53,12 +56,45 @@ test('Zorza\'s packer reads back bounds, transforms, visibility, cameras, lights
   const oak = pack.toc.materials.find((m) => m.name === 'oak')!, shade = pack.toc.materials.find((m) => m.name === 'shade')!;
   assert.deepEqual(oak.baseColorFactor, [0.5, 0.25, 0.125, 1]);
   assert.deepEqual([oak.metallicFactor, oak.roughnessFactor, oak.normalScale, oak.occlusionStrength, oak.doubleSided, oak.ormPacked], [0.25, 0.75, 0.5, 0.5, true, true]);
-  assert.ok(oak.baseColorTexture && oak.normalTexture && oak.roughness);
+  // The fixture's uvScaleOffset [2, 3, 0.25, 0.5] on every slot, and its sampler.
+  for (const ref of [oak.baseColorTexture!, oak.normalTexture!, oak.roughness!, oak.occlusion!]) {
+    near(affineOfTransform(ref.transform), [2, 0, 0, 3, 0.25, 0.5], 1e-6, 'placement');
+    assert.deepEqual([ref.texCoord, ref.sampler.addressModeU, ref.sampler.addressModeV, ref.sampler.magFilter, ref.sampler.minFilter], [0, 'clamp-to-edge', 'repeat', 'nearest', 'linear']);
+  }
   assert.deepEqual([shade.alphaMode, shade.alphaCutoff, shade.emissiveStrength, shade.ior], ['mask', 0.25, 4, 1.4]);
   assert.deepEqual(shade.emissiveFactor, [1, 0.5, 0.25]);
   assert.deepEqual([shade.specular!.factor, shade.specular!.colorFactor], [0.5, [1, 0.5, 0.25]]);
   assert.deepEqual([shade.clearcoat!.factor, shade.clearcoat!.roughnessFactor], [0.75, 0.125]);
   assert.deepEqual([shade.glass!.transmissionFactor, shade.glass!.thicknessFactor, shade.glass!.attenuationDistance], [0.5, 0.25, 2]);
+});
+
+test('a rotated placement reaches the packer as the same map of texture coordinates', () => {
+  // u' = 0·u + 3·v + 0.1, v' = −2·u + 0·v + 0.2: a quarter turn with scales 2 and 3.
+  const placement = [0, 3, -2, 0, 0.1, 0.2];
+  const bytes = exportGltf({
+    nodes: [{ id: 0, mesh: 0 }], meshes: [cube('c')], textures: [{ usage: 'color', image: pixels([1, 2, 3, 255]) }, { usage: 'emissive', image: pixels([4, 5, 6, 255]) }],
+    materials: [{ colorTexture: 0, emissive: [1, 1, 1], emissiveTexture: 1, emissiveUv: placement }],
+  }).files[0].bytes;
+  const material = buildPack([{ file: 'turn.glb', bytes }]).toc.materials[0];
+  near(affineOfTransform(material.emissiveTexture!.transform), placement, 1e-6, 'rotated');
+});
+
+test('a pack loaded as content exports and packs again with the same bounds and factors', async () => {
+  const first = buildPack([{ file: 'out.glb', bytes: glb() }]);
+  const pack = await openPack(first.bytes.slice().buffer);
+  const loaded = await pack.content();
+  const name = first.toc.models[0].name;
+  const out = exportGltf(gltfInputFromContent({ ...loaded, statics: placeModel(loaded, name, [0, 0, 0]) }));
+  assert.deepEqual(out.omitted, []);
+  validate(readGlb(out.files[0].bytes));
+  const second = buildPack([{ file: 'again.glb', bytes: out.files[0].bytes }]);
+  near(second.toc.models[0].boundsMin, first.toc.models[0].boundsMin, 2e-4, 'min');
+  near(second.toc.models[0].boundsMax, first.toc.models[0].boundsMax, 2e-4, 'max');
+  // What content() holds: the materials the model draws, their factors and their placement folded into uvScaleOffset.
+  const factors = (toc: typeof first.toc) => toc.materials.map((m) => [m.name, m.baseColorFactor, m.metallicFactor, m.roughnessFactor,
+    m.emissiveFactor, m.emissiveStrength, m.alphaMode, m.normalScale, m.occlusionStrength, m.baseColorTexture?.transform ?? null])
+    .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  assert.deepEqual(factors(second.toc), factors(first.toc));
 });
 
 const VENDOR = fileURLToPath(new URL('../../bench/.vendor/node_modules/', import.meta.url));
