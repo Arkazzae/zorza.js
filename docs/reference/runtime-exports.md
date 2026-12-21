@@ -58,6 +58,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 - `ClusterStream`, `ClusterVisibility`, `buildClusterMesh`, `packClusterMesh`
 
+## `zorzajs/controls`
+
+- `createArcball`, `createFlight`, `createMapControls`
+
 ## `zorzajs/core`
 
 - `EngineError`, `Stepper`, `aabb`, `color`, `mat34`, `mat4`, `quat`, `ray`
@@ -66,9 +70,9 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 ## `zorzajs/geometry`
 
 - `box`, `buildMesh`, `buildMeshes`, `capsule`, `catmullRomCurve`, `circle`, `cone`, `createModel`
-- `createTessellationController`, `cubicBezierCurve`, `cylinder`, `dodecahedron`, `extrude`, `icosahedron`, `lathe`, `octahedron`
-- `outline`, `path`, `plane`, `polyhedron`, `quadraticBezierCurve`, `ring`, `shape`, `sphere`
-- `tessellate`, `tetrahedron`, `torus`, `torusKnot`, `tube`
+- `createTessellationController`, `cubicBezierCurve`, `cylinder`, `decal`, `dodecahedron`, `edges`, `extrude`, `icosahedron`
+- `lathe`, `octahedron`, `outline`, `path`, `plane`, `polyhedron`, `quadraticBezierCurve`, `ring`
+- `roundedBox`, `shape`, `sphere`, `tessellate`, `tetrahedron`, `torus`, `torusKnot`, `tube`
 
 ## `zorzajs/gi`
 
