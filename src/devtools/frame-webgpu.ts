@@ -4,6 +4,9 @@
 // made, from the debugger's creation on; what was made before is reported as unavailable, never guessed.
 import { fail } from '../core/assert.ts';
 import type { Gpu } from '../gpu/gpu.ts';
+import { release, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer } from '../gpu/resources-webgpu.ts';
+import type { CaptureMemory } from './capture-memory.ts';
 import { encodeDraws } from '../render/draw-list-webgpu.ts';
 import type { DrawList, DrawResources } from '../render/draw-list.ts';
 import type { RenderScene } from '../render/renderer.ts';
@@ -54,7 +57,7 @@ export interface WebGpuWatch {
  * Notes what the device makes from here on. With `attachments`, render targets and the canvas are also made copyable
  * (COPY_SRC), which changes no picture; targets made before stay as they are.
  */
-export function watchWebGpu(gpu: Gpu, attachments: boolean): WebGpuWatch {
+export function watchWebGpu(gpu: Gpu, attachments: boolean, memory: CaptureMemory): WebGpuWatch {
   const device = gpu.device;
   const notes: Notes = { groups: new WeakMap(), views: new WeakMap(), samplers: new WeakSet(), bundles: new WeakMap() };
   let attached = true, recording = false;
@@ -115,7 +118,7 @@ export function watchWebGpu(gpu: Gpu, attachments: boolean): WebGpuWatch {
     record(session, capture) {
       if (recording) fail('capture: a frame is being recorded');
       recording = true;
-      return recordFrame(gpu, notes, session, capture, () => { recording = false; });
+      return recordFrame(gpu, notes, session, capture, memory, () => { recording = false; });
     },
     detach() {
       if (!attached) return;
@@ -232,13 +235,15 @@ interface Copy {
 }
 
 function recordFrame(
-  gpu: Gpu, notes: Notes, session: Session, capture: CappedCapture | undefined, done: () => void,
+  gpu: Gpu, notes: Notes, session: Session, capture: CappedCapture | undefined, memory: CaptureMemory,
+  done: () => void,
 ): () => Promise<CapturedAttachment[]> {
   const device = gpu.device;
   const descriptions = new Map<GPUBindGroup, Omit<FrameBinding, 'group'>>();
   const canvas = new WeakSet<object>();
   const copies: Copy[] = [];
   let wanted = 0;
+  let mem: GpuMemory | null = null;
 
   const textureOf = (view: unknown): GPUTexture | null => {
     if (typeof view !== 'object' || view === null) return null;
@@ -366,7 +371,7 @@ function recordFrame(
     const bytesPerRow = Math.ceil(width * bpp / 256) * 256, size = bytesPerRow * height;
     wanted += size;
     if (wanted > capture!.maxBytes) return;
-    const buffer = device.createBuffer({ label: 'frame capture', size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const buffer = createBuffer(device, mem ??= memory.open(session.scene?.mem.parent ?? null), 'frame capture', size, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
     encoder.copyTextureToBuffer(
       { texture, aspect: slot === 'depth' ? 'depth-only' : 'all' }, { buffer, bytesPerRow, rowsPerImage: height }, { width, height },
     );
@@ -473,21 +478,34 @@ function recordFrame(
   return async () => {
     for (const off of restore) off();
     done();
+    const scope = mem;
     if (capture !== undefined && wanted > capture.maxBytes) {
-      for (const c of copies) c.buffer.destroy();
+      if (scope !== null) memory.close(scope);
       fail(`capture: the attachments asked for need ${wanted} bytes of staging memory, over the cap of ${capture.maxBytes}; raise maxBytes or ask for fewer passes`);
     }
-    return Promise.all(copies.map(async ({ image, buffer, bytesPerRow }) => {
-      try {
-        await buffer.mapAsync(GPUMapMode.READ);
-        const mapped = new Uint8Array(buffer.getMappedRange()), row = image.width * image.bytesPerPixel;
-        const data = new Uint8Array(row * image.height);
-        for (let y = 0; y < image.height; y++) data.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + row), y * row);
-        buffer.unmap();
-        return { ...image, data };
-      } finally {
-        buffer.destroy();
-      }
-    }));
+    if (scope === null) return [];
+    try {
+      // Every map settles before the scope goes, so that one failure does not take the others' buffers away.
+      const settled = await Promise.allSettled(copies.map(async ({ image, buffer, bytesPerRow }) => {
+        try {
+          await buffer.mapAsync(GPUMapMode.READ);
+          if (scope.released) fail('capture: the engine was destroyed before the pixels were read');
+          const mapped = new Uint8Array(buffer.getMappedRange()), row = image.width * image.bytesPerPixel;
+          const data = new Uint8Array(row * image.height);
+          for (let y = 0; y < image.height; y++) data.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + row), y * row);
+          buffer.unmap();
+          return { ...image, data };
+        } finally {
+          release(scope, buffer);
+        }
+      }));
+      if (scope.released) fail('capture: the engine was destroyed before the pixels were read');
+      return settled.map((r) => {
+        if (r.status === 'rejected') throw r.reason;
+        return r.value;
+      });
+    } finally {
+      memory.close(scope);
+    }
   };
 }

@@ -11,6 +11,7 @@ import { setViewWatch, watchView } from '../gpu/view-watch.ts';
 import { finishRecording, type FrameRecording, type FrameViewInfo } from './frame-record.ts';
 import type { Session } from './frame-session.ts';
 import { tapFrames } from './frame-tap.ts';
+import { captureMemory } from './capture-memory.ts';
 import { watchWebGl } from './frame-webgl.ts';
 import { watchWebGpu } from './frame-webgpu.ts';
 
@@ -90,7 +91,8 @@ export function createFrameDebugger(engine: Engine, options: FrameDebuggerOption
   const device = viewports.get(engine)?.device;
   if (device === undefined) fail('createFrameDebugger: not a Zorza engine');
   const backend = engine.backend;
-  const watch = backend === 'webgpu' ? watchWebGpu(device as unknown as Gpu, options.attachments === true) : watchWebGl(device as unknown as Gl);
+  const memory = captureMemory(engine);
+  const watch = backend === 'webgpu' ? watchWebGpu(device as unknown as Gpu, options.attachments === true, memory) : watchWebGl(device as unknown as Gl, memory);
   attached.add(engine);
 
   let live = true;
@@ -164,6 +166,7 @@ export function createFrameDebugger(engine: Engine, options: FrameDebuggerOption
       attached.delete(engine);
       tap.detach();
       watch.detach();
+      memory.detach();
     },
   };
 }

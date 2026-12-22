@@ -5,7 +5,9 @@
 // starts and followed from there.
 import { fail } from '../core/assert.ts';
 import type { Gl } from '../gpu/gl.ts';
-import type { GpuMemory } from '../gpu/resources.ts';
+import type { GlBuffer, GpuMemory } from '../gpu/resources.ts';
+import { createGlBuffer } from '../gpu/resources-gl.ts';
+import type { CaptureMemory } from './capture-memory.ts';
 import { BASE_VARIANTS } from '../render/forward-variants.ts';
 import type { GlRenderScene } from '../render/gl/scene.ts';
 import { featureNames, type FrameAttachment, type FrameBinding, type FrameDraw, type FrameObject, type FrameResource, type RawPass } from './frame-record.ts';
@@ -25,7 +27,7 @@ export interface WebGlWatch {
 }
 
 /** Notes the formats of the textures and renderbuffers made from here on: WebGL cannot be asked for them. */
-export function watchWebGl(record: Gl): WebGlWatch {
+export function watchWebGl(record: Gl, memory: CaptureMemory): WebGlWatch {
   const gl = record.gl, formats = new WeakMap<object, string>();
   let recording = false, attached = true;
   const names = new Map<number, string>();
@@ -56,7 +58,7 @@ export function watchWebGl(record: Gl): WebGlWatch {
     record(session, capture) {
       if (recording) fail('capture: a frame is being recorded');
       recording = true;
-      return recordFrame(record, formats, session, capture, () => { recording = false; });
+      return recordFrame(record, formats, session, capture, memory, () => { recording = false; });
     },
     detach() {
       if (!attached) return;
@@ -87,19 +89,20 @@ interface ProgramInfo {
 
 interface Copy {
   readonly image: Omit<CapturedAttachment, 'data'>;
-  readonly buffer: WebGLBuffer;
+  readonly buffer: GlBuffer;
   readonly float: boolean;
 }
 
 const object = <T>(value: unknown): T | null => (typeof value === 'object' && value !== null ? value as T : null);
 
 function recordFrame(
-  record: Gl, formats: WeakMap<object, string>, session: Session, capture: CappedCapture | undefined, done: () => void,
+  record: Gl, formats: WeakMap<object, string>, session: Session, capture: CappedCapture | undefined, memory: CaptureMemory,
+  done: () => void,
 ): () => Promise<CapturedAttachment[]> {
   const gl = record.gl, context = gl as unknown as Record<string, Call>;
   const raw = (name: string): Call => (context[name] as Call).bind(gl);
   const readPixels = raw('readPixels'), bindBuffer = raw('bindBuffer'), bindFramebuffer = raw('bindFramebuffer'),
-    createBuffer = raw('createBuffer'), bufferData = raw('bufferData'), readBuffer = raw('readBuffer');
+    readBuffer = raw('readBuffer');
   const known = new Map<object, Ledger>();
   const programs = new Map<WebGLProgram, ProgramInfo>();
   const locations = new Map<WebGLUniformLocation, number>();
@@ -107,6 +110,7 @@ function recordFrame(
   const uniformBuffers = new Map<number, WebGLBuffer>();
   const copies: Copy[] = [];
   let wanted = 0;
+  let mem: GpuMemory | null = null;
   const scene = (): GlRenderScene | null => session.scene as GlRenderScene | null;
 
   let program = object<WebGLProgram>(gl.getParameter(gl.CURRENT_PROGRAM));
@@ -269,9 +273,8 @@ function recordFrame(
       const width = a.width!, height = a.height!, bpp = float ? 16 : 4, size = width * height * bpp;
       wanted += size;
       if (wanted > capture!.maxBytes) continue;
-      const buffer = createBuffer() as WebGLBuffer;
-      bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
-      bufferData(gl.PIXEL_PACK_BUFFER, size, gl.STREAM_READ);
+      // Created bound to PIXEL_PACK_BUFFER, where readPixels writes.
+      const buffer = createGlBuffer(record, mem ??= memory.open(session.scene?.mem.parent ?? null), 'frame capture', size, gl.PIXEL_PACK_BUFFER, gl.STREAM_READ);
       readBuffer(drawFbo === null ? gl.BACK : gl.COLOR_ATTACHMENT0 + Number(a.slot.slice(5)));
       readPixels(0, 0, width, height, gl.RGBA, float ? gl.FLOAT : gl.UNSIGNED_BYTE, 0);
       copies.push({ image: { pass: ended.index, slot: a.slot, label: a.label, format: float ? 'rgba32float' : 'rgba8unorm', width, height, bytesPerPixel: bpp }, buffer, float });
@@ -369,9 +372,9 @@ function recordFrame(
     close();
     for (const off of restore) off?.();
     done();
-    const release = (): void => { for (const c of copies) gl.deleteBuffer(c.buffer); };
+    const scope = mem, drop = (): void => { if (scope !== null) memory.close(scope); };
     if (capture !== undefined && wanted > capture.maxBytes) {
-      release();
+      drop();
       fail(`capture: the attachments asked for need ${wanted} bytes of staging memory, over the cap of ${capture.maxBytes}; raise maxBytes or ask for fewer passes`);
     }
     if (copies.length === 0) return [];
@@ -382,6 +385,7 @@ function recordFrame(
       for (;;) {
         await new Promise(resolve => setTimeout(resolve, 1));
         if (record.lost) fail('capture: the context was lost');
+        if (scope!.released) fail('capture: the engine was destroyed before the pixels were read');
         const state = gl.clientWaitSync(sync, 0, 0);
         if (state === gl.WAIT_FAILED) fail('capture: waiting for the GPU failed');
         if (state !== gl.TIMEOUT_EXPIRED) break;
@@ -390,7 +394,7 @@ function recordFrame(
       return copies.map(({ image, buffer, float }) => {
         const pixels = float ? new Float32Array(image.width * image.height * 4) : new Uint8Array(image.width * image.height * 4);
         const previous = object<WebGLBuffer>(gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING));
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer.handle as WebGLBuffer);
         gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previous);
         // Rows run bottom up in GL; top down here, as WebGPU gives them.
@@ -399,7 +403,7 @@ function recordFrame(
         return { ...image, data };
       });
     } finally {
-      release();
+      drop();
     }
   };
 }
