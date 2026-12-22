@@ -8,6 +8,7 @@ import type { Route } from './route-finder.ts';
 /** A waypoint this close in XZ counts as reached, m. */
 const ARRIVE = 0.02;
 
+/** Steers one character controller along a copy of a route. */
 export class RouteFollower {
   readonly character: CharacterController;
   /** Walking speed, m/s. */
