@@ -133,12 +133,19 @@ export async function prepareRenderViews(r: Renderer, scene: RenderScene, specs:
   }
 }
 
+// A view's span is its timer and two empty passes that write its timestamps.
 function viewSpan(timer: GpuTimer): ViewSpan {
   const querySet = timer.querySet!;
+  const begin: GPUComputePassDescriptor = { label: 'view span begin', timestampWrites: { querySet, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } };
+  const end: GPUComputePassDescriptor = { label: 'view span end', timestampWrites: { querySet, beginningOfPassWriteIndex: 2, endOfPassWriteIndex: 3 } };
   return {
     timer,
-    begin: { label: 'view span begin', timestampWrites: { querySet, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } },
-    end: { label: 'view span end', timestampWrites: { querySet, beginningOfPassWriteIndex: 2, endOfPassWriteIndex: 3 } },
+    begin(encoder) { encoder.beginComputePass(begin).end(); },
+    end(encoder) {
+      encoder.beginComputePass(end).end();
+      timer.frameMask = 3;
+      return timer;
+    },
   };
 }
 

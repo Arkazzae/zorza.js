@@ -1189,22 +1189,13 @@ const viewCopySrc = { texture: undefined as unknown as GPUTexture, mipLevel: 0, 
 const viewCopyDst = { texture: undefined as unknown as GPUTexture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } };
 const viewCopySize = { width: 1, height: 1, depthOrArrayLayers: 1 };
 
-function beginSpan(encoder: GPUCommandEncoder, span: ViewSpan): void {
-  encoder.beginComputePass(span.begin).end();
-}
-
-/** Writes the span's closing timestamps and returns its timer, to resolve in place of the frame's. */
-function endSpan(encoder: GPUCommandEncoder, span: ViewSpan): GpuTimer {
-  encoder.beginComputePass(span.end).end();
-  span.timer.frameMask = 3;
-  return span.timer;
-}
-
-/** A view's span timer and the two empty passes that write its timestamps. */
+/** A view's span timer and the two empty passes that write its timestamps (views-webgpu.ts). */
 export interface ViewSpan {
   readonly timer: GpuTimer;
-  readonly begin: GPUComputePassDescriptor;
-  readonly end: GPUComputePassDescriptor;
+  /** Writes the span's opening timestamps. */
+  begin(encoder: GPUCommandEncoder): void;
+  /** Writes its closing ones and returns the timer, to resolve in place of the frame's. */
+  end(encoder: GPUCommandEncoder): GpuTimer;
 }
 
 /**
@@ -1407,7 +1398,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const encoder = device.createCommandEncoder();
   // A view's span runs from an empty pass before its first pass to one after its last (shadows write the engine's own
   // queries, so a view's passes do not give it).
-  if (r.span !== null) beginSpan(encoder, r.span);
+  r.span?.begin(encoder);
   const clear = scene.clearColor;
   let targetClear: ArrayLike<number> = clear;
   if (displayColor || direct) targetClear = displayClearAt(displayClearColor, displayClearSeen, toneMapper, scene);
@@ -1445,7 +1436,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // Timer slots written this frame; a pass that did not run must not feed the span.
   r.timer.frameMask = (1 << PASS_MAIN) | (output || direct ? 0 : (1 << PASS_OUTPUT) | r.post.passMask) | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0)
     | (direct ? 0 : r.fpass.timerMask) | (ambientMade ? 1 << PASS_AMBIENT : 0);
-  const sampled = r.span === null ? r.timer : endSpan(encoder, r.span);
+  const sampled = r.span === null ? r.timer : r.span.end(encoder);
   if (sampled.enabled) resolveTimer(sampled, encoder, t.frame);
   r.submitList[0] = encoder.finish();
   device.queue.submit(r.submitList);
