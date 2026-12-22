@@ -1260,7 +1260,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // The pass chain, in a view it has passes for.
   const chain = scene.chain !== null && !output && (!view?.texture || scene.chain.plan.textureViews) ? scene.chain : null;
   const hookDepth = scene.screen?.values.def.depth === true && !view?.texture && !output;
-  const screenDepth = (chain !== null && chain.claim(targets, !!view?.texture)) || hookDepth || (scene.outline?.depth as boolean) || depthRead === true;
+  const screenDepth = (chain !== null && chain.claim(targets, !!view?.texture)) || hookDepth || (scene.outline?.depth as boolean) || depthRead!;
   if ((drawVolumes || screenDepth) && !targets.depthReadable) {
     targets.depthReadable = true;
     targets.canvasWidth = 0;
