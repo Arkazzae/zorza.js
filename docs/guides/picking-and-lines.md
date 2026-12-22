@@ -67,7 +67,8 @@ if (scene.pick(ray, hit)) {
 
 ### Practical notes
 
-- **Static meshes and rigid parts.** Listed meshes are static, or rigid parts stored as joints (a door leaf packed with `--node`, a clip that moves whole nodes). Skinned meshes that bend and morph targets are refused. The scene builds a compact CPU BVH at load time (`scene.pickBytes` reports its size) and runs zero-allocation queries identically on WebGPU and WebGL 2.
+- **Static meshes and rigid parts.** Listed meshes are static, or rigid parts stored as joints (a door leaf packed with `--node`, a clip that moves whole nodes). From 0.9.0, `pick: 'posed'` takes bending and morphing meshes, and hits them as posed now, at a CPU cost. The scene builds a compact CPU BVH at load time (`scene.pickBytes` reports its size) and runs zero-allocation queries identically on WebGPU and WebGL 2.
+- **Every hit.** `scene.pickAll(ray, hits)` fills your array of `MeshHit` records nearest first and returns how many the ray met.
 - **Live transforms.** `scene.pick` sees pose changes, visibility changes, removal, and per-axis/mirrored scales immediately. Both sides of every triangle are tested regardless of material culling; hidden instances are skipped.
 - **Resetting a hit.** A miss resets `hit` automatically (`t = Infinity`, `mesh = -1`). Call `resetMeshHit(hit)` if you need to clear a hit record manually.
 
