@@ -64,6 +64,7 @@
     "./readback": "./src/readback/index.ts",
     "./lights": "./src/lights/index.ts",
     "./texels": "./src/texels/index.ts",
+    "./occlusion": "./src/occlusion/index.ts",
     "./package.json": "./package.json"
   },
   "files": [
