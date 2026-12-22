@@ -23,6 +23,7 @@ import type { MeshPicker, PickInstances } from './scene/mesh-picking.ts';
 import type { LinePicker } from './scene/line-picking.ts';
 import { resetPrimitiveHit } from './scene/pick-hits.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
+import { makeParamsClass } from './scene/params-object.ts';
 import { MaterialEntry, materialObjects } from './scene/material-object.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { Camera } from './scene-contract/camera.ts';
@@ -254,7 +255,7 @@ export function wrapScene(
         : materialObjects(core);
     },
     get screen() {
-      return screenObject ??= st !== null && screenModule ? screenModule.screenObject(st.internal) : null;
+      return screenObject ??= st !== null && screenModule ? screenModule.screenObject(st.internal, makeParamsClass) : null;
     },
     setLayerIntensity(layer, value) {
       if (st !== null && layer >= 0 && layer < LIGHT_LAYERS) st.internal.layers[layer] = value;

@@ -1,16 +1,17 @@
 // Scene.screen: the live parameters of a scene's screen hook or pass list (SceneOptions.screen). Only a scene that
-// gives one loads it.
+// gives one loads it. The engine's scene hands it makeParamsClass: an import of its own would split params-object.ts
+// into a file of its own in every 3D start.
 
 import type { Scene } from '../engine.ts';
 import { fail } from '../core/assert.ts';
 import type { SceneCore } from '../render/backend.ts';
 import type { ScreenParamValues } from '../render/screen-hooks.ts';
-import { makeParamsClass, type Params } from './params-object.ts';
+import type { makeParamsClass, Params } from './params-object.ts';
 
 /** The live Params over one screen hook's values. */
-function paramsObject(values: ScreenParamValues): Params {
+function paramsObject(values: ScreenParamValues, paramsClass: typeof makeParamsClass): Params {
   const input = new Float64Array(4);
-  const ScreenParams = makeParamsClass<ScreenParamValues>(values.def.params, {
+  const ScreenParams = paramsClass<ScreenParamValues>(values.def.params, {
     input, base: () => 0, values: v => v.data, where: v => v.def.name,
     write(v, p) {
       for (let k = 0; k < p.width; k++) {
@@ -23,7 +24,7 @@ function paramsObject(values: ScreenParamValues): Params {
 }
 
 /** `scene.screen` of a built scene, or null when it has no values a game may set. */
-export function screenObject(scene: Pick<SceneCore, 'chain' | 'screen'>): Scene['screen'] {
+export function screenObject(scene: Pick<SceneCore, 'chain' | 'screen'>, paramsClass: typeof makeParamsClass): Scene['screen'] {
   const chain = scene.chain, single = scene.screen?.values;
   // The values a game may set: the single hook's, or each pass's but water's, which the Water object writes.
   const named = new Map<string, ScreenParamValues>();
@@ -36,7 +37,7 @@ export function screenObject(scene: Pick<SceneCore, 'chain' | 'screen'>): Scene[
     if (known) return known;
     const values = named.get(name);
     if (!values) return fail(`scene.screen.pass: no screen pass is called '${name}' (${[...named.keys()].join(', ')})`);
-    const entry = { params: paramsObject(values) };
+    const entry = { params: paramsObject(values, paramsClass) };
     made.set(name, entry);
     return entry;
   };
