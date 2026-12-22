@@ -25,19 +25,21 @@ box that clips to the view and an inner box with `transform-style: preserve-3d`.
 The page checks the browser against three references that do not use these matrices:
 
 - the engine's own projection of the corners (`projectAnchors`), compared with zero-size children at the element's
-  corners (`getBoxQuads` was not available);
+  corners (`getBoxQuads` is not defined in this browser);
 - the pixels of a quad of the same size and pose drawn by the engine, sampled 1.5 device pixels inside and outside
   each edge of the element;
 - the ray from a screen point to the element's plane, on a grid of about 7,250 points, compared with
   `elementFromPoint` and with `offsetX` and `offsetY` of a synthetic mouse event. Points within a pixel of an outline
   are left out.
 
-Chrome on Linux 6.18, RTX 4070 SUPER, inside a headless gamescope session.
+Chrome 158 on Linux 6.18, RTX 4070 SUPER, inside a headless gamescope session. No real input device was used.
 
 ```
 node --test test/examples/css-3d-experiment.test.ts
 node tools/build.ts && node tools/shot.ts --page examples/css-3d-experiment/index.html --url-params backend=webgpu --size 960x1000
 ```
+
+Ratios 1.5 and 2 add `--dpr 1.5` and `--dpr 2`; `backend=webgl2` takes the other backend.
 
 ## Results
 
@@ -51,7 +53,7 @@ repository). The numbers below are WebGPU at ratio 1. Errors are in CSS pixels.
 | A CSS child lifted and turned inside a panel, against its world position | 0.0006, under 0.0001 |
 | `getBoundingClientRect` against the box of the projected corners | 0.0011, under 0.0001 |
 | Element edges against the quad the engine drew, 1.5 device pixels in and out | 76 of 76 inside, 0 of 76 outside |
-| Canvas resized to 641.5 × 360.25 and back | 0.0012 at most |
+| Canvas resized to 641.5 × 360.25 and back, measured by the layer's `ResizeObserver` | 0.0012 at most |
 | Two views side by side, a layer and a camera each | 0.0009 and under 0.0001 |
 | A still camera | No style written |
 | A panel seen from behind | Not drawn for the pointer (`backface-visibility: hidden`) |
@@ -66,8 +68,12 @@ Pointer targeting on the grid, with the event's pixel brought back to the screen
 | Two panels crossing each other | 7,234 | 741 | 1, 1.1 px from an outline | 1.11 |
 | A floor panel reaching behind the camera | 7,254 | 1,128 | 8: hit where the ray misses every panel (3 and 4 at ratios 1.5 and 2) | 1.47 |
 
-The event pixel error includes the whole pixel that a synthetic event drops from the client point. Crossing panels are
-painted and hit by depth.
+The event pixel error includes the whole pixel that a synthetic event drops from the client point.
+
+The 8 disagreements of the floor panel all met its plane within 3 element pixels (3 cm) outside one of its edges, so
+they are the hit test's tolerance on a strip that is magnified near the camera. In the page's capture, crossing panels
+are also painted by depth, split where they cut each other, and the floor is drawn up to the bottom of the canvas with
+nothing of its part behind the camera showing.
 
 With an ancestor at CSS `zoom: 1.25`, after `layer.fit()`, corners were off by 0.59 px at ratio 1 and by 0.002 px at
 ratio 2.
@@ -84,9 +90,10 @@ reaches the element.
 - Over them, a `transparent: true` canvas shows an element where nothing was drawn. Geometry in front of the element
   then covers it, correctly, but geometry behind it covers it too: the engine's pixel there is opaque. It is right
   only when nothing is drawn behind the element.
-- A hole punched in the canvas needs a surface that writes alpha 0 and depth without blending. The engine has none:
-  opaque and mask materials write alpha 1, blended ones add their coverage, additive ones write no depth. It would take
-  a new alpha mode with its own forward pipeline variant on both backends. It was not prototyped, because it changes
+- A hole punched in the canvas needs a surface that writes alpha 0 and depth without blending. No path for it was
+  found by reading the sources: opaque and mask materials, and opaque material definitions, write alpha 1; blended and
+  premultiplied ones add their coverage; additive ones write no depth; screen hooks return colour only. It would take a
+  new alpha mode with its own forward pipeline variant on both backends. It was not prototyped, because it changes
   `src/`.
 
 Hiding a whole element when a ray to it is blocked, or a `clip-path` computed from known occluder boxes, are possible
@@ -95,8 +102,11 @@ in page code and were not built.
 **One element stands in one place.** A split screen needs a layer and its own elements per view. State shown twice has
 to be updated twice.
 
-**Hit testing is the browser's.** It is good to about a pixel, and with a panel that reaches behind the camera it
-accepted a few points the ray misses. The cause was not found.
+**Hit testing is the browser's.** It is good to about a pixel on screen, or a few element pixels where an element is
+magnified.
+
+**Steeply foreshortened elements alias.** In the capture, the far end of the floor panel has a broken border and
+unreadable text: the browser does not filter it as the engine filters a texture.
 
 **CSS `zoom` on an ancestor** was measured, not supported: see above. Page zoom is a different thing and works.
 
@@ -104,9 +114,8 @@ accepted a few points the ray misses. The cause was not found.
 to post the camera matrix or the element matrices each frame, and the elements then lag the canvas by up to a frame.
 That was not tried.
 
-**Not checked:** Firefox and Safari, a phone, touch input, text selection and focus on turned elements, screen readers,
-and animation smoothness. Text in a magnified element can be rasterized at a lower resolution and look soft; this was
-looked at only in the page's captures.
+**Not checked:** real mouse input, Firefox and Safari, a phone, touch input, text selection and focus on turned elements, screen readers,
+and animation smoothness. The sharpness of magnified text was not measured.
 
 ## Compared with HTML labels
 
