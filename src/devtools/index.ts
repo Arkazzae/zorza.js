@@ -30,6 +30,14 @@ export type {
 } from '../gpu/memory-inspector.ts';
 export { createFrameDebugger } from './frame-debugger.ts';
 export type { CapturedAttachment, CaptureRequest, FrameCapture, FrameCaptureOptions, FrameDebugger, FrameDebuggerOptions } from './frame-debugger.ts';
+export { freezeCulling, REJECTION_COLOURS } from './culling.ts';
+export type { Bound, CulledItem, FrozenCulling, Rejection, RejectionReason } from './culling.ts';
+export { bvhHeat } from './bvh-heat.ts';
+export type { BvhCounter, BvhImage, RayStats } from './bvh-heat.ts';
+export { createDiagnostics } from './diagnostics.ts';
+export type { Diagnostics, DiagnosticView } from './diagnostics.ts';
+export { DIAGNOSTICS } from './diag-types.ts';
+export type { DiagnosticImage, DiagnosticKind, DiagnosticOptions, HistoryState } from './diag-types.ts';
 export { batchBreak, featureNames, FRAME_FORMAT, FRAME_VERSION } from './frame-record.ts';
 export type {
   BatchBreak, DrawKey, FrameAttachment, FrameBinding, FrameDraw, FrameObject, FramePass, FrameRecording, FrameResource, FrameViewInfo,

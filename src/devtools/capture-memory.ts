@@ -5,6 +5,7 @@ import type { Engine } from '../engine.ts';
 import { createMemory, releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { override } from './frame-session.ts';
 
+/** The ledger scopes of captures in flight. */
 export interface CaptureMemory {
   /** A scope for one capture's objects, a child of `parent` (the engine's scope) when that is known. */
   open(parent: GpuMemory | null): GpuMemory;
@@ -14,6 +15,7 @@ export interface CaptureMemory {
   detach(): void;
 }
 
+/** The capture scopes of `engine`, released with it. */
 export function captureMemory(engine: Engine): CaptureMemory {
   const open = new Set<GpuMemory>();
   const releaseAll = (): void => {
