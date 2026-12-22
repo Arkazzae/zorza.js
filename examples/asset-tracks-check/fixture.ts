@@ -1,4 +1,4 @@
-// The GLB of the check, made in the page: five quads side by side, a point light and one animation of pointer
+// The GLB of the check, made in the page: five quads side by side, a point light, a camera and one animation of pointer
 // channels. The AVIF files are libavif's (avifenc -l) of 16 x 8 images, so their colours are exact: opaque is
 // (200,100,50) left and (20,40,220) right; alpha is (40,200,120) left and clear right.
 import { glbFromGltf } from '../../src/pack/index.ts';
@@ -52,9 +52,10 @@ export function showGlb(): Promise<Uint8Array> {
     { input: times, output: floats([1, 0, 0, 1, 0, 0, 1, 1], 'VEC4', 4) },
     { input: times, output: floats([0, 4]) },
     { input: switchTimes, output: accessor(new Uint8Array([1, 0]), 5121, 'SCALAR', 1), interpolation: 'STEP' },
+    { input: times, output: floats([1, 2]) },
   ];
   const pointers = ['/materials/0/pbrMetallicRoughness/baseColorFactor', '/extensions/KHR_lights_punctual/lights/0/intensity',
-    '/nodes/2/extensions/KHR_node_visibility/visible'];
+    '/nodes/2/extensions/KHR_node_visibility/visible', '/cameras/0/orthographic/ymag'];
   const animations = [{
     name: 'show', samplers,
     channels: pointers.map((pointer, sampler) => ({ sampler, target: { path: 'pointer', extensions: { KHR_animation_pointer: { pointer } } } })),
@@ -62,12 +63,13 @@ export function showGlb(): Promise<Uint8Array> {
   const nodes: object[] = materials.map((m, i) => ({ name: m.name, mesh: i, translation: [(i - 2) * 2, 0, 0] }));
   nodes[2] = { ...nodes[2], extensions: { KHR_node_visibility: { visible: true } } };
   nodes.push({ name: 'lamp', translation: [-2, 0, 1.2], extensions: { KHR_lights_punctual: { light: 0 } } });
+  nodes.push({ name: 'eye', camera: 0, translation: [0, 0, 10] });
   const json = {
     asset: { version: '2.0', extras: { name: 'show' } },
     buffers: [{ uri: 'show.bin', byteLength: chunks.length }], bufferViews: views, accessors,
     meshes: materials.map((_, i) => mesh(i)), materials, images,
     textures: images.map((_, i) => ({ extensions: { EXT_texture_avif: { source: i } } })),
-    animations, nodes, scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }],
+    animations, nodes, cameras: [{ type: 'orthographic', orthographic: { xmag: 1, ymag: 1, znear: 0.1, zfar: 20 } }], scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }],
     extensions: { KHR_lights_punctual: { lights: [{ type: 'point', intensity: 1, range: 3 }] } },
     extensionsUsed: ['KHR_animation_pointer', 'KHR_lights_punctual', 'KHR_materials_unlit', 'KHR_node_visibility', 'EXT_texture_avif'],
     extensionsRequired: ['EXT_texture_avif'],
