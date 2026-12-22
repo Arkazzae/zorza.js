@@ -84,29 +84,31 @@ export function parsePropertyPointer(pointer: string): { property: PointerProper
   return null;
 }
 
-/** Why a pointer cannot be read at all (not a JSON pointer, or an array index that is not one), else null. */
-function malformed(pointer: unknown): string | null {
-  if (typeof pointer !== 'string') return 'is not a string';
-  if (!pointer.startsWith('/') || pointer.slice(1).split('/').some((s) => s === '') || /~(?![01])/.test(pointer)) return 'is not a JSON pointer';
+/** Refuses a pointer that cannot be read at all: not a JSON pointer, or an array index that is not one. */
+function checkPointer(pointer: unknown, file: string, where: string, ci: number): asserts pointer is string {
+  // Each message is written out whole: the production packer replaces a literal message with its code.
+  if (typeof pointer !== 'string') throw new GlbError(`${file}: ${where} channel ${ci}: its KHR_animation_pointer pointer is not a string: ${String(pointer)}`);
+  if (!pointer.startsWith('/') || pointer.slice(1).split('/').some((s) => s === '') || /~(?![01])/.test(pointer)) {
+    throw new GlbError(`${file}: ${where} channel ${ci}: its KHR_animation_pointer pointer is not a JSON pointer: ${pointer}`);
+  }
   for (const [, root] of ROOTS) {
     const m = root.exec(pointer);
-    if (m !== null && !/^(0|[1-9]\d*)$/.test(m[1])) return 'has an array index that is not a whole number';
+    if (m !== null && !/^(0|[1-9]\d*)$/.test(m[1])) throw new GlbError(`${file}: ${where} channel ${ci}: its KHR_animation_pointer pointer has an array index that is not a whole number: ${pointer}`);
   }
-  return null;
 }
 
 /** Refuses a property pointer that names a missing object or one of another kind. */
-function checkTarget(glb: Glb, property: PointerProperty, index: number, what: string): void {
+function checkTarget(glb: Glb, property: PointerProperty, index: number, where: string, ci: number, pointer: string): void {
   const { json } = glb;
   const list: any[] = property.object === 'material' ? json.materials : property.object === 'camera' ? json.cameras
     : property.object === 'node' ? json.nodes : json.extensions?.KHR_lights_punctual?.lights;
   const object = list?.[index];
-  if (typeof object !== 'object' || object === null) throw new GlbError(`${glb.file}: ${what} names missing ${property.object} ${index}`);
+  if (typeof object !== 'object' || object === null) throw new GlbError(`${glb.file}: ${where} channel ${ci}: ${pointer} names missing ${property.object} ${index}`);
   const kind = property.name === 'fovY' ? object.type === 'perspective'
     : property.name === 'ymag' ? object.type === 'orthographic'
       : property.name === 'innerAngle' || property.name === 'outerAngle' ? object.type === 'spot'
         : property.name === 'range' ? object.type !== 'directional' : true;
-  if (!kind) throw new GlbError(`${glb.file}: ${what}: ${property.object} ${index} is ${String(object.type)}, which has no such property`);
+  if (!kind) throw new GlbError(`${glb.file}: ${where} channel ${ci}: ${pointer}: ${property.object} ${index} is ${String(object.type)}, which has no such property`);
 }
 
 /**
@@ -127,8 +129,7 @@ export function readPointerChannels(glb: Glb, warn: (m: string) => void): Pointe
     anim.channels.forEach((ch: any, ci: number) => {
       if (ch?.target?.path !== 'pointer') return;
       const pointer = ch.target.extensions?.[ANIMATION_POINTER_EXTENSION]?.pointer;
-      const why = malformed(pointer);
-      if (why !== null) throw new GlbError(`${glb.file}: ${where} channel ${ci}: its ${ANIMATION_POINTER_EXTENSION} pointer ${why}: ${String(pointer)}`);
+      checkPointer(pointer, glb.file, where, ci);
       const texture = parseTexturePointer(pointer);
       const found = texture === null ? parsePropertyPointer(pointer) : null;
       if (texture === null && found === null) {
@@ -136,7 +137,7 @@ export function readPointerChannels(glb: Glb, warn: (m: string) => void): Pointe
         return;
       }
       if (texture !== null && texture.material >= materialCount) throw new GlbError(`${glb.file}: ${where} channel ${ci}: ${pointer} names missing material ${texture.material}`);
-      if (found !== null) checkTarget(glb, found.property, found.index, `${where} channel ${ci}: ${pointer}`);
+      if (found !== null) checkTarget(glb, found.property, found.index, where, ci, pointer);
       const sampler = anim.samplers[ch.sampler];
       if (!Number.isInteger(ch.sampler) || typeof sampler !== 'object' || sampler === null) throw new GlbError(`${glb.file}: ${where} channel ${ci} refers to missing sampler ${ch.sampler}`);
       // Own keys only: an interpolation named after an inherited property ('valueOf') is unknown.
