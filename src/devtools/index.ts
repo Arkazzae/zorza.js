@@ -19,7 +19,7 @@ export type { VariantTraits } from './shader-features.ts';
 export { readCanvas } from './read-canvas.ts';
 export { createCapture, readReplay, replayCapture, REPLAY_FORMAT, REPLAY_VERSION } from './replay.ts';
 export type {
-  Capture, CaptureOptions, CheckpointResult, ReplayCheckpoint, ReplayFile, ReplayFrame, ReplayHost, ReplayImage, ReplayMeta,
+  Capture, CheckpointResult, ReplayCaptureOptions, ReplayCheckpoint, ReplayFile, ReplayFrame, ReplayHost, ReplayImage, ReplayMeta,
   ReplayResult, UnreproducibleKind,
 } from './replay.ts';
 export type { Overlay, OverlayOptions } from './ui.ts';

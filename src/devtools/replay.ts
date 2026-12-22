@@ -79,7 +79,7 @@ export interface ReplayFile {
 }
 
 /** Options of `createCapture`. */
-export interface CaptureOptions {
+export interface ReplayCaptureOptions {
   readonly meta: ReplayMeta;
   /** @default 30 */
   readonly warmupFrames?: number;
@@ -172,7 +172,7 @@ function whole(value: number, least: number, what: string): number {
 }
 
 /** Starts an empty capture. Its frame storage is allocated here. */
-export function createCapture(options: CaptureOptions): Capture {
+export function createCapture(options: ReplayCaptureOptions): Capture {
   const meta = options.meta;
   checkMeta(meta, 'createCapture: meta');
   const warmupFrames = whole(options.warmupFrames ?? 30, 0, 'warmupFrames');

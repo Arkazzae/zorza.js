@@ -423,11 +423,11 @@ const result = await replayCapture(json, {
 ### `createCapture(options)`
 
 ```ts
-createCapture(options: CaptureOptions): Capture
+createCapture(options: ReplayCaptureOptions): Capture
 ```
 
-<!-- members: zorzajs/devtools CaptureOptions -->
-| `CaptureOptions` field | Default | Meaning |
+<!-- members: zorzajs/devtools ReplayCaptureOptions -->
+| `ReplayCaptureOptions` field | Default | Meaning |
 | --- | --- | --- |
 | `meta` | required | `scene`, `sceneHash`, `backend`, `width`, `height`, and optional `build`, `adapter`, `browser` |
 | `warmupFrames` | `30` | Frames that only build temporal history. A checkpoint among them throws |
