@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zorza route finding experiment</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; background: #101010; color: #ddd; font: 13px/1.5 system-ui, sans-serif; }
+  canvas { display: block; width: 100%; max-width: 960px; aspect-ratio: 3 / 2; }
+  header { padding: 8px 12px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  #error { white-space: pre-wrap; color: #f88; display: none; margin: 0 12px; }
+</style>
+</head>
+<body>
+<header>
+  <label><input type="checkbox" id="north"> close the north door</label>
+  <label><input type="checkbox" id="south"> close the south door</label>
+  <button id="again">walk again</button>
+  <output id="status"></output>
+</header>
+<canvas id="view"></canvas>
+<pre id="error" role="alert"></pre>
+<!-- ?backend=webgpu|webgl2 -->
+<script type="module" src="./main.js"></script>
+</body>
+</html>
