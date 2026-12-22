@@ -52,7 +52,8 @@ async function main(): Promise<void> {
     const gallery = document.createElement('canvas');
     gallery.width = 5 * SIZE; gallery.height = 2 * (SIZE + 20);
     document.body.append(gallery);
-    const sheet = gallery.getContext('2d')!;
+    // A plain 2D canvas can come out empty in screenshots under Vulkan in gamescope (docs/development/gpu-testing.md).
+    const sheet = gallery.getContext('2d', { willReadFrequently: true })!;
     sheet.fillStyle = '#ddd';
     sheet.font = '11px system-ui, sans-serif';
 
@@ -110,7 +111,8 @@ async function main(): Promise<void> {
 
     const reversed = { ...cubes, indices: cubes.indices.slice().reverse() };
     const inward = await draw('control: winding reversed', [reversed]);
-    check('control: reversed winding shows the dark far side', inward.luma(0, 0) < 100, { centre: inward.luma(0, 0) });
+    // Only the ambient light reaches them, so the centre falls below what the check above asks of a sphere.
+    check('control: reversed winding shows the unlit far side', inward.luma(0, 0) < 150, { centre: inward.luma(0, 0) });
     const punctured = await draw('control: triangles removed', [without(cubes, (t) => t.every((i) => cubes.positions[i * 3 + 2] > 0.9))]);
     const hole = punctured.holes((x, y) => radius(x, y) < 0.95);
     check('control: the hole count sees a removed cap', hole.holes > 100, hole);
@@ -137,7 +139,7 @@ async function main(): Promise<void> {
       tessellateNurbs(left, { segments: { u: 6, v: 5, edges: { uMax: 31 } }, maxTriangles: 4000 }),
       tessellateNurbs(right, { segments: { u: 24, v: 31 }, maxTriangles: 4000 }),
     ];
-    const two = (await draw('the same, two meshes', apart, { aabbMin: [-1.2, -1.2, 0], aabbMax: [1.2, 1.2, 0.2] })).holes(flat);
+    const two = (await draw('the same, two meshes', apart, { aabbMin: [-1.25, -1.25, -0.25], aabbMax: [1.25, 1.25, 0.25] })).holes(flat);
     check('patches: no crack between two meshes', two.holes === 0, two);
     const unmatched = [
       tessellateNurbs(left, { segments: { u: 6, v: 5 }, maxTriangles: 4000 }),
