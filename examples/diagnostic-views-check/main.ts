@@ -200,7 +200,7 @@ async function run(): Promise<void> {
   if (show !== null) {
     const panel = await openOverlay(createTrace(), { diagnostics });
     [...panel.element.querySelectorAll('button')].find(b => b.textContent === show)!.click();
-    for (let i = 0; i < 20; i++) engine.frame(boxes, inspect, await raf());
+    for (let i = 0; i < 20; i++) engine.frame(boxes, camera, await raf());
   } else {
     boxes.destroy();
     diagnostics.detach();
