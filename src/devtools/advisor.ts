@@ -273,18 +273,20 @@ function framesOf(rows: readonly TraceFrame[]): Frame[] {
 }
 
 /** The cost of a frame, or null when it does not have what the metric needs. */
-function costOf(frame: Frame, metric: Settings['metric'], timed: boolean): number | null {
-  if (metric === 'interval') return frame.first.intervalMs;
+function costOf(frame: Frame, s: Settings, timed: boolean): number | null {
+  if (s.metric === 'interval') return frame.first.intervalMs;
   const cpu = Math.max(frame.first.callerMs ?? 0, frame.first.cpuMs.total);
   if (!timed) return cpu;
-  // Where the original had GPU time, a frame without it would look cheaper than it was.
-  return frame.gpu === null ? null : Math.max(cpu, frame.gpu);
+  if (frame.gpu !== null) return Math.max(cpu, frame.gpu);
+  // Where the original had GPU time, a frame without it would look cheaper than it was. A frame whose CPU time alone
+  // is over budget stays: a stall can cost the readback its sample.
+  return cpu > s.budget ? cpu : null;
 }
 
 /** A run's percentile, or null when fewer than MIN_FRAMES of its frames, or than half, have a cost. */
 function runValue(run: AdvisorRun, s: Settings, timed: boolean): number | null {
   const frames = framesOf(run.rows);
-  const costs = frames.map(f => costOf(f, s.metric, timed)).filter((v): v is number => v !== null);
+  const costs = frames.map(f => costOf(f, s, timed)).filter((v): v is number => v !== null);
   return costs.length < Math.max(MIN_FRAMES, frames.length / 2) ? null : nearestRank(costs, s.percentile);
 }
 
@@ -315,8 +317,8 @@ function candidatesOf(run: AdvisorRun, over: readonly Frame[], ordinary: readonl
     out.push({ source, name, over: rounded(high), ordinary: low === null ? null : rounded(low), frames });
   };
   // A time series matters when it explains a share of what the slow frames cost more, or of the budget.
-  const slow = medianOf(over.map(f => costOf(f, s.metric, f.gpu !== null))) ?? 0;
-  const usual = medianOf(ordinary.map(f => costOf(f, s.metric, f.gpu !== null)));
+  const slow = medianOf(over.map(f => costOf(f, s, f.gpu !== null))) ?? 0;
+  const usual = medianOf(ordinary.map(f => costOf(f, s, f.gpu !== null)));
   const least = Math.max(s.minMs, usual === null ? 0.2 * s.budget : 0.25 * Math.max(0, slow - usual));
   const time = (high: number, low: number | null): boolean => high - (low ?? 0) >= least;
   for (const phase of LEAF_PHASES) add('cpu', phase, f => f.first.cpuMs[phase], time);
@@ -448,7 +450,7 @@ export async function analyzeScene(host: AdvisorHost, options: AdvisorOptions): 
   if (frames.length === 0) fail('analyzeScene: the trace has no frame after its warm-up');
   const timed = s.metric === 'work' && frames.some(f => f.gpu !== null);
   const gpu = frames.some(f => f.gpu !== null) ? 'measured' as const : 'unavailable' as const;
-  const costs = frames.map(f => ({ f, cost: costOf(f, s.metric, timed) }));
+  const costs = frames.map(f => ({ f, cost: costOf(f, s, timed) }));
   const measured = costs.map(c => c.cost).filter((v): v is number => v !== null);
   if (measured.length === 0) fail(`analyzeScene: the trace has no frame with a ${s.metric} cost`);
   const over = costs.filter(c => c.cost !== null && c.cost > s.budget).sort((a, b) => b.cost! - a.cost!);
