@@ -50,6 +50,12 @@ export interface SceneCore extends JointState {
   readonly mem: GpuMemory;
   readonly arena: MeshArena;
   readonly materials: MaterialSet;
+  /** Its textures, the backend's own objects, in content order. */
+  readonly textures: readonly unknown[];
+  /** Its view targets (TextureDesc.target): each one's index in `textures`. */
+  readonly viewTargets: readonly { readonly index: number }[];
+  /** What optional entries do as a frame starts (render/frame-hooks.ts); absent until one is made. */
+  frameHook?: (backend: unknown, view: unknown) => boolean;
   readonly dynamic: DynamicSet;
   readonly lights: LightList;
   /** The light culling mode Scene.lightCulling reads and writes. */

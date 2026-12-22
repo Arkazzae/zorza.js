@@ -86,7 +86,7 @@ import { type ScreenPassDesc, engineModuleNames, type HookDef, type HookDesc } f
 import type { ShaderDesc } from './material-shaders.ts';
 import { forwardModuleWgsl, loadCoatText, loadGlassText, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
-import { checkSceneOpen, type FrameTime, type RenderOutputOverride } from './backend.ts';
+import { checkSceneOpen, type FrameTime, type RenderOutputOverride, type SceneCore } from './backend.ts';
 // The benchmark's output handoff lives with the backend interface; the bench and its test import it from here.
 export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutputOverride } from './backend.ts';
 export { forwardVariantsFor } from './forward-variants.ts';
@@ -534,6 +534,7 @@ export interface RenderScene {
    * Its view targets (TextureDesc.target), in content order: the texture, its content index and size. Camera views
    * draw into them (views-webgpu.ts); empty in a scene without.
    */
+  frameHook?: SceneCore['frameHook'];
   readonly viewTargets: readonly { readonly index: number; readonly texture: GPUTexture; readonly width: number; readonly height: number }[];
   /** Per view target: the union of the visibility bits of the statics drawn with a material sampling it. */
   readonly viewStaticBits: Uint32Array;
@@ -1242,6 +1243,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const w = view === undefined ? canvas.width : view.width, h = view === undefined ? canvas.height : view.height;
   const volumes = scene.volumes;
   updateCameraSize(camera, w, h);
+  // True when a depth read waits (zorzajs/readback).
+  const depthRead = scene.frameHook?.(r, view);
   const drawVolumes = volumes?.prepare(camera) === true;
   // Straight into the canvas (direct-pass.ts) when the scene can and nothing this frame needs the HDR scene colour: no
   // camera view or bench output, screen hook, particles, line set, glass, split request or post effect, full render
@@ -1249,7 +1252,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const sd = scene.direct;
   const sp = scene.split;
   const direct = !drawVolumes && sd !== null && !(view || output || scene.outline) && scene.screen === null && scene.chain === null && scene.effects === null
-    && scene.lines === null && !scene.hasBlendedGlass && !sp.force && !sp.depth && !sp.show && !sp.skipBlended
+    && scene.lines === null && !scene.hasBlendedGlass && !sp.force && !sp.depth && !sp.show && !sp.skipBlended && !depthRead
     && directSettingsOk(r.post, r.knobs.maxRenderScale);
   stats.direct = direct;
   const targets = scene.colorFormat === r.colorFormat ? r.hdrTargets
@@ -1257,7 +1260,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // The pass chain, in a view it has passes for.
   const chain = scene.chain !== null && !output && (!view?.texture || scene.chain.plan.textureViews) ? scene.chain : null;
   const hookDepth = scene.screen?.values.def.depth === true && !view?.texture && !output;
-  const screenDepth = (chain !== null && chain.claim(targets, !!view?.texture)) || hookDepth || (scene.outline?.depth as boolean);
+  const screenDepth = (chain !== null && chain.claim(targets, !!view?.texture)) || hookDepth || (scene.outline?.depth as boolean) || depthRead === true;
   if ((drawVolumes || screenDepth) && !targets.depthReadable) {
     targets.depthReadable = true;
     targets.canvasWidth = 0;
