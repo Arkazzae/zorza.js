@@ -89,12 +89,10 @@ export function addAuthoredModel(
       if (source.meshes?.length) {
         const instances: Instance[] = [];
         node.instances = instances;
+        // A mesh kept once (MeshDesc.placements) is one instance per copy this node places.
         for (const mesh of source.meshes) {
-          const copies = content.meshes[mesh].placements;
-          if (copies === undefined) instances.push(scene.add(mesh, { visible }));
-          else for (const copy of copies) {
-            if (copy.node !== source.source) continue;
-            const part = scene.add(mesh, { visible, position: copy.position, quaternion: copy.rotation, scale: copy.scale });
+          for (const copy of content.meshes[mesh].placements?.filter((c) => c.node === source.source) ?? [undefined]) {
+            const part = scene.add(mesh, { visible, position: copy?.position, quaternion: copy?.rotation, scale: copy?.scale });
             part._source = copy;
             instances.push(part);
           }

@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { openPack, placeModel, PackError } from '../../src/asset/pack-reader.ts';
-import { PLACEMENT_BYTES, turn } from '../../src/asset/placements.ts';
+import { validatePackToc } from '../../src/asset/pack-format.ts';
+import { turn } from '../../src/asset/place-copies.ts';
+import { PLACEMENT_BYTES } from '../../src/asset/placements.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
 import { buildPack, type PackInput } from '../../src/pack/build.ts';
 import { formatStats } from '../../src/pack/report.ts';
@@ -94,6 +96,24 @@ test('placeModel places every copy, and refuses a scale per axis that would shea
   const want = [10 + 2 * centre[2], 2 * centre[1], -2 * centre[0]];
   for (let c = 0; c < 3; c++) assert.ok(Math.abs((placed.position as number[])[c] - want[c]) < 1e-3, `${placed.position} ${want}`);
   assert.throws(() => placeModel(content, 'copies', [0, 0, 0], [0, 0, 0, 1], [1, 2, 1]), (e: unknown) => e instanceof PackError && /shear/.test(e.message));
+});
+
+test('placeModel places content that came from a worker, which is plain data', async () => {
+  const content = await contentOf(pack(copiesGlb(), { sharedGeometry: true }).bytes);
+  const place = (c: typeof content) => placeModel(c, 'copies', [1, 2, 3], [0, 0, 0, 1], 2);
+  // What postMessage does to it on the way to the main thread.
+  assert.deepEqual(place(structuredClone(content)), place(content));
+});
+
+test('a TOC whose placements are not a placement section is refused', () => {
+  const r = pack(copiesGlb(4), { sharedGeometry: true });
+  const bad = (change: (m: { placements?: number; vertices: number }) => void) => {
+    const toc = structuredClone(r.toc);
+    change(toc.meshes.find((m) => m.placements !== undefined)!);
+    assert.throws(() => validatePackToc(toc, r.toc.sections[0].offset), (e: unknown) => e instanceof PackError && /placements/.test(e.message));
+  };
+  bad((m) => { m.placements = r.toc.meshes[0].indices; });
+  bad((m) => { m.placements = 1e6; });
 });
 
 test('authored: every node that places the mesh owns it', async () => {
