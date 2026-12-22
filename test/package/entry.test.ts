@@ -67,6 +67,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './readback': 'src/readback/index.ts',
   './lights': 'src/lights/index.ts',
   './texels': 'src/texels/index.ts',
+  './occlusion': 'src/occlusion/index.ts',
 };
 
 const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
@@ -92,6 +93,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     types: ['AreaLightOptions', 'IesLightOptions', 'IesProfile', 'ProjectorLightOptions', 'ProjectorPicture'],
   },
   './texels': { values: ['texelTexture', 'writeTextureLayer'], types: ['TexelData', 'TexelTextureDesc'] },
+  './occlusion': {
+    values: ['createOcclusionCulling'],
+    types: ['OcclusionCulling', 'OcclusionOptions', 'OcclusionStats'],
+  },
   './screen-effects': {
     values: ['antialias', 'motionBlur'],
     types: ['AntialiasOptions', 'MotionBlurOptions', 'ScreenEffect'],
