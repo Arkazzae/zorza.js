@@ -2,7 +2,9 @@
 //   ?mode=check    two capture runs that must be identical (default)
 //   ?mode=capture  one capture run, the arrays held for run.ts to fetch
 //   ?mode=timed    frame cost, with no capture code loaded
-// Parameters: track, backend (webgpu | webgl2), size (0, 1], width, height, loops (timed).
+//   ?mode=occlusion  every frame without and with occlusion, compared (compare-occlusion.ts); fault=stale|limit
+// Parameters: track, backend (webgpu | webgl2), size (0, 1], width, height, loops (timed), occlusion (timed: 1 or
+// counters).
 
 import { timer } from '../../examples/lifecycle/gpu-timer.ts';
 import { parseManifest, type TrackManifest } from './manifest.ts';
@@ -117,7 +119,7 @@ async function timedRun(manifest: TrackManifest, options: PlayOptions) {
     return {
       preliminary: true, gpuMs: spread(gpu.result.samples.filter(x => x.frame >= from).map(x => x.ms)),
       cpuMs: spread(cpu), intervalMs: spread(interval), drawCalls: s.drawCalls, triangles: s.triangles,
-      sceneBuildMs: s.sceneBuildMs, msaa: s.msaa, renderWidth: s.renderWidth, renderHeight: s.renderHeight,
+      occlusion: player.culling === null ? null : { ...player.culling.stats }, sceneBuildMs: s.sceneBuildMs, msaa: s.msaa, renderWidth: s.renderWidth, renderHeight: s.renderHeight,
       targetBytes: s.targetBytes, bufferBytes: s.bufferBytes,
     };
   } finally { player.close(); }
@@ -130,11 +132,19 @@ async function main(): Promise<void> {
   const options: PlayOptions = {
     backend: params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu', size: number('size') ?? 1,
     width: number('width'), height: number('height'),
+    occlusion: params.get('occlusion') === 'counters' ? { counters: true } : params.get('occlusion') === '1',
   };
   const report: Record<string, unknown> = { track: name, mode, backend: options.backend, size: options.size };
   const cuts = manifest.events.filter(e => e.name.startsWith('cut:')), turns = manifest.events.filter(e => e.name.startsWith('turn:'));
   check('the manifest names a cut and a turn', cuts.length > 0 && turns.length > 0, manifest.events.map(e => e.name));
-  if (mode === 'timed') report.timed = await timedRun(manifest, options);
+  if (mode === 'occlusion') {
+    const { compareOcclusion } = await import('./compare-occlusion.ts');
+    const fault = params.get('fault');
+    const result = await compareOcclusion(manifest, { ...options, occlusion: false }, fault, f => { state.frame = f; });
+    report.compare = result;
+    if (fault) check('the fault is caught', result.samplesFarther > 0, result.samplesFarther);
+    else check('no depth sample differs', result.samplesFarther + result.samplesNearer + result.farther + result.nearer + result.missing === 0, result.frameHoles);
+  } else if (mode === 'timed') report.timed = await timedRun(manifest, options);
   else if (mode === 'capture') report.capture = await captureRun(manifest, options, true);
   else {
     const one = await captureRun(manifest, options, false), two = await captureRun(manifest, options, false);

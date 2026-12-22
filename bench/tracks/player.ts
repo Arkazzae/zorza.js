@@ -3,6 +3,7 @@
 // same fixture through their bench adapters.
 
 import { createEngine, lookAt, type Engine, type Scene as EngineScene } from '../../src/engine.ts';
+import type { OcclusionCulling } from '../../src/occlusion/index.ts';
 import type { Camera } from '../../src/scene-contract/camera.ts';
 import { material, mesh, pointLight, texture } from '../adapters/zorza.ts';
 import type { SceneContent } from '../../src/scene-contract/content-types.ts';
@@ -16,6 +17,8 @@ export interface PlayOptions {
   /** Output size; the manifest's when absent. */
   readonly width?: number;
   readonly height?: number;
+  /** createOcclusionCulling (zorzajs/occlusion) on the scene, with or without counters. */
+  readonly occlusion?: boolean | { readonly counters: boolean };
   /** GPU timestamps: timed runs only. */
   readonly timestamps?: boolean;
   /** For the pipeline audit (bench/pipelines): PostSettings.directOutput at scene build, and the load's three stages. */
@@ -29,6 +32,7 @@ export interface Player {
   readonly canvas: HTMLCanvasElement;
   readonly engine: Engine;
   readonly scene: EngineScene;
+  readonly culling: OcclusionCulling | null;
   readonly camera: Camera;
   readonly track: TrackScene;
   readonly arrays: FrameArrays;
@@ -86,6 +90,9 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
       maxInstances: track.statics.count + (moving?.count ?? 0),
     });
     options.onScene?.();
+    const culling = options.occlusion
+      ? await (await import('../../src/occlusion/index.ts')).createOcclusionCulling(scene, typeof options.occlusion === 'object' ? options.occlusion : {})
+      : null;
     scene.envIntensity = 0;
     scene.clearColor.set(track.clear);
     let slot = 0;
@@ -101,7 +108,7 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
     };
     const camera = engine.createCamera(manifest.fovY, manifest.near);
     return {
-      canvas, engine, scene, camera, track, arrays, width, height,
+      canvas, engine, scene, culling, camera, track, arrays, width, height,
       draw(index) {
         const f = manifest.frames[index];
         if (f.cut) engine.cut();

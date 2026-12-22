@@ -1,8 +1,9 @@
 // Runs the measuring tracks in Chrome (CHROME, CHROME_FLAGS, CHROME_HEADLESS as for tools/shot.ts) and prints one
 // JSON report per track.
 //
-//   node bench/tracks/run.ts [--track city100k,interior | all] [--mode check|capture|timed] [--backend webgpu|webgl2]
-//     [--size 1] [--width 1920 --height 1080] [--loops 3] [--out .shots/tracks] [--timeout 600]
+//   node bench/tracks/run.ts [--track city100k,interior | all] [--mode check|capture|timed|occlusion]
+//     [--backend webgpu|webgl2] [--size 1] [--width 1920 --height 1080] [--loops 3] [--occlusion 1|counters]
+//     [--fault stale|limit] [--out .shots/tracks] [--timeout 600]
 //   node bench/tracks/run.ts --write-manifests
 //
 // --mode capture also writes, per captured frame, raw little-endian arrays (rows top to bottom) with PNG previews and
@@ -54,6 +55,7 @@ async function main(): Promise<number> {
     options: {
       track: { type: 'string', default: 'all' }, mode: { type: 'string', default: 'check' }, backend: { type: 'string', default: 'webgpu' },
       size: { type: 'string', default: '1' }, width: { type: 'string' }, height: { type: 'string' }, loops: { type: 'string' },
+      occlusion: { type: 'string' }, fault: { type: 'string' },
       out: { type: 'string', default: join(ROOT, '.shots', 'tracks') }, timeout: { type: 'string', default: '600' },
       'write-manifests': { type: 'boolean', default: false },
     },
@@ -65,7 +67,7 @@ async function main(): Promise<number> {
   }
   const names = values.track === 'all' ? [...TRACKS] : values.track.split(',') as TrackName[];
   for (const n of names) if (!TRACKS.includes(n)) throw new Error(`unknown track ${n}: ${TRACKS.join(', ')}`);
-  if (!['check', 'capture', 'timed'].includes(values.mode)) throw new Error('--mode is check, capture or timed');
+  if (!['check', 'capture', 'timed', 'occlusion'].includes(values.mode)) throw new Error('--mode is check, capture, timed or occlusion');
 
   const out = resolve(values.out), dist = join(out, 'dist');
   const built = await build({
@@ -86,7 +88,7 @@ async function main(): Promise<number> {
     const { cdp } = chrome;
     for (const name of names) {
       const query = new URLSearchParams({ track: name, mode: values.mode, backend: values.backend, size: values.size });
-      for (const k of ['width', 'height', 'loops'] as const) if (values[k]) query.set(k, values[k]);
+      for (const k of ['width', 'height', 'loops', 'occlusion', 'fault'] as const) if (values[k]) query.set(k, values[k]);
       const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
       const session = (await cdp.send('Target.attachToTarget', { targetId, flatten: true })).sessionId as string;
       const evaluate = async (expression: string): Promise<any> => {
