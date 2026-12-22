@@ -38,7 +38,7 @@
         },
         {
           "label": "Shipping",
-          "pages": ["guides/performance", "guides/restrictive-embeds", "guides/troubleshooting"]
+          "pages": ["guides/performance", "guides/find-what-makes-a-frame-slow", "guides/restrictive-embeds", "guides/troubleshooting"]
         }
       ],
       "api": [

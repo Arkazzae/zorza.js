@@ -14,7 +14,7 @@ const json = exportTrace(trace, { build: '1.4.2', sceneHash: 'level-3' });
 attachment.detach();
 ```
 
-How to read a trace is in the [performance guide](../../guides/performance.md#record-a-trace).
+How to read a trace is in the [performance guide](../../guides/performance.md#record-a-trace). The [performance advisor](#performance-advisor) tests what makes a slow frame slow.
 
 ## What a row holds
 
@@ -568,4 +568,120 @@ Clusters of clustered draws are not listed, and neither is a level of detail the
 ```ts
 const image = bvhHeat(hits, columns);
 ```
+
+## Performance advisor
+
+From 0.9.0. Names what the frames over budget have more of, then times your switches one at a time against the original. It applies nothing. The [guide](../../guides/find-what-makes-a-frame-slow.md) shows the common case.
+
+### `analyzeScene(host, options)`
+
+```ts
+analyzeScene(host: AdvisorHost, options: AdvisorOptions): Promise<Advice>
+```
+
+Loads the advisor on first use. It throws an `EngineError` for bad options or switches and for a run with the overlay open. It rejects with the signal's reason on a cancel. It rejects with an `Error` when a switch cannot be restored.
+
+<!-- members: zorzajs/devtools AdvisorHost -->
+| `AdvisorHost` field | Default | Meaning |
+| --- | --- | --- |
+| `run` | none | Draws the track from its reset and returns its rows. Without it no trial runs |
+| `trace` | none | A recorded run whose slow frames are analysed. Without it the first run of `run` is |
+| `switches` | none | What you can change and take back |
+| `image` | none | Draws one fixed pose and reads it, for the quality difference |
+| `memory` | none | `{ snapshot, cycle }`: a [memory inspector](#memory-inspector) snapshot, and one load and release |
+
+<!-- members: zorzajs/devtools AdvisorOptions -->
+| `AdvisorOptions` field | Default | Meaning |
+| --- | --- | --- |
+| `budgetMs` | required | Frame budget in milliseconds, above 0 |
+| `metric` | `'work'` | `'work'`: the longer of CPU time and GPU span. `'interval'`: time between callbacks |
+| `percentile` | `95` | Percentile of a run's frames that is compared: 50, 95 or 99 |
+| `pairs` | `5` | Pairs of the A/A estimate and of each round, from 5 |
+| `minSavingMs` | `0.1` | Smallest saving in milliseconds that can be confirmed |
+| `minSavingRatio` | `0.02` | Smallest saving, as a share of the original, that can be confirmed |
+| `memoryCycles` | `2` | Cycles compared after a first one, from 2 |
+| `signal` | none | Cancels between runs. Settings are restored first |
+| `log` | none | Receives one line per step |
+
+Use `metric: 'interval'` only when the display does not pace the frames. Paced frames all take one refresh period.
+
+### A switch
+
+<!-- members: zorzajs/devtools AdvisorSwitch -->
+| `AdvisorSwitch` field | Default | Meaning |
+| --- | --- | --- |
+| `id` | required | Unique name |
+| `kind` | required | `'shadows'`, `'resolution'`, `'material'`, `'gi'`, `'post'`, `'batching'`, `'culling'`, `'animation'` or `'other'` |
+| `change` | required | What it changes, in words |
+| `target` | none | GPU pass, material or object it acts on. Without it the pass follows the kind |
+| `view` | none | View index, for one view of a list |
+| `lowersQuality` | `true` | Whether the variant looks worse on purpose |
+| `unavailable` | none | Returns why the switch cannot be used now, or `null` |
+| `apply` | required | Makes the change and returns what takes it back. If it throws, it has changed nothing |
+
+Trials run in the order of the kinds above. A kind with no switch is listed in `skipped`. So is a shadow switch when the trace shows no shadow work. Without GPU times, `resolution`, `material` and `post` trials are skipped under the `'work'` metric.
+
+### How a saving is confirmed
+
+1. The advisor times pairs of the original against itself. The largest difference is the noise.
+2. Each switch runs in alternating pairs against the original, with the rule of `zorzajs bench`.
+3. The median pair must beat the noise, `minSavingMs` and `minSavingRatio`, and all but one pair in five must agree.
+4. A second round of pairs must say the same.
+
+A finding is `confirmed`, `unchanged`, `inconclusive`, `slower`, `incomplete` or `failed`. `saving` holds the median paired saving and an order-statistic interval with its coverage. Savings of two trials are never added.
+
+In a simulation of 100,000 experiments with no real change, the rule confirmed a saving in at most 0.04 % of trials. The simulation had per-run load noise up to 4 %, frame jitter up to 10 % and stalls, with 5 pairs of 40 frames. Real machines can drift in other ways.
+
+### `engineRun(engine, options)`
+
+```ts
+engineRun(engine: Engine, options: EngineRunOptions): (signal?: AbortSignal) => Promise<AdvisorRun>
+```
+
+Returns the `run` of a host. Each call resets, attaches a trace, draws the track and detaches. It turns `engine.post.dynamicResolution` off while it draws. Another [`attach`](#attachengine-trace) on the same engine must be detached first.
+
+<!-- members: zorzajs/devtools EngineRunOptions -->
+| `EngineRunOptions` field | Default | Meaning |
+| --- | --- | --- |
+| `reset` | required | Puts the application back where the track starts |
+| `frame` | required | Draws frame `index` through `engine.frame` or `engine.frameViews` |
+| `frames` | `90` | Recorded frames, from 30 |
+| `warmup` | `30` | Frames drawn first and not counted |
+| `next` | `requestAnimationFrame` | Waits for the next frame |
+
+### `engineSwitches(engine, options)`
+
+```ts
+engineSwitches(engine: Engine, options?: EngineSwitchOptions): Promise<AdvisorSwitch[]>
+```
+
+| Switch | What it does |
+| --- | --- |
+| `shadows-off` | Sets `castShadows: false` on each shadowed light. It removes shadow refresh and sampling together |
+| `resolution` | Lowers `engine.post.renderScale`, not below the tier's bound |
+| `bloom-off`, `depth-of-field-off`, `auto-exposure-off`, `taa-off` | Turns that effect off. Skipped when it is off already |
+| `material`, `gi`, `batching`, `culling`, `animation` | Unavailable, with the reason. Offer your own |
+
+<!-- members: zorzajs/devtools EngineSwitchOptions -->
+| `EngineSwitchOptions` field | Default | Meaning |
+| --- | --- | --- |
+| `scene` | none | The drawn scene. Without it `shadows-off` is unavailable |
+| `scaleFactor` | `0.7` | What the render scale is multiplied by, between 0 and 1 |
+
+### Advice file
+
+`Advice` is plain JSON with `format` `"zorzajs.advice"` and `version` `1` (`ADVICE_FORMAT`, `ADVICE_VERSION`). `await adviceText(advice)` writes it as text. `await readAdvice(json)` takes the text or the parsed value and throws an `EngineError` for another format or version. `zorzajs dashboard` does not read it.
+
+| Field | Content |
+| --- | --- |
+| `status` | `'within-budget'`, `'analyzed'` or `'candidates-only'` |
+| `gpu` | `'unavailable'` when no GPU time was measured. No cost is then attributed to a pass |
+| `original`, `noise` | Percentiles and frames over budget of the original, and the A/A noise |
+| `affected` | Frames over budget with run, frame, view and cost, up to 20 |
+| `candidates` | Source, name, medians on slow and ordinary frames, and frame numbers |
+| `findings`, `skipped` | Every trial and every switch that did not run |
+| `retained` | `label`, `bytes`, `owners` and copies added per cycle; `null` without `host.memory` |
+| `notes` | What the report cannot say |
+
+A `retained` entry is `confirmed` when every cycle added a copy that stayed. It is `once` when only some did, which a cache filling also does.
 

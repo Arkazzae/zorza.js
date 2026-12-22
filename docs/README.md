@@ -72,6 +72,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Migrating to 0.8.0](guides/migrating-to-0.8.0.md) | The calls of 0.7.2 that changed or moved, module by module, with the calls that replace them |
 | [Restrictive embeds](guides/restrictive-embeds.md) | Opaque-origin iframes, strict CSP, range-free loading, sandbox testing |
 | [Performance rules](guides/performance.md) | Allocation-free update code, per-feature cost model, key stats |
+| [Find what makes a frame slow](guides/find-what-makes-a-frame-slow.md) | The performance advisor: timed trials of one change at a time |
 | [Troubleshooting](guides/troubleshooting.md) | Common WebGPU, scene, handle, asset, physics, and sandbox errors |
 
 ## Reference
