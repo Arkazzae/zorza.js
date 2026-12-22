@@ -13,7 +13,7 @@ const backend = query.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const timers = query.get('timers') !== '0';
 const W = 640, H = 360, FRAMES = 48, WARMUP = 12, SPIKE = 30;
 
-const ball = sphere(0.45, 48, 32);
+const ball = sphere(0.45, 64, 48);
 const floor = plane({ width: 40, height: 40 });
 const meshes = [ball, floor].map((g, i) => buildMesh({ name: i ? 'floor' : 'ball', positions: g.positions, indices: g.indices, normals: g.normals }));
 const materials = { ball: { color: [0.7, 0.4, 0.2] as [number, number, number], roughness: 0.5 }, floor: { color: [0.5, 0.5, 0.55] as [number, number, number] } };
@@ -32,7 +32,7 @@ async function main(): Promise<void> {
   canvas.width = W;
   canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: 'high', backend, fixedDt: 1 / 60, timestamps: timers });
+  const engine = await createEngine(canvas, { tier: 'ultra', backend, fixedDt: 1 / 60, timestamps: timers });
   const scene = await engine.createScene(content(true), { dynamicCapacity: 600 });
   const camera = engine.createCamera({ fovY: Math.PI / 3, near: 0.1 });
   // 576 casters that move every frame: each cascade is drawn again, so the refresh is a real share of the frame.
@@ -40,7 +40,7 @@ async function main(): Promise<void> {
   let spike = false, spikeFrame = 0;
   const update = (index: number) => () => {
     for (let i = 0; i < casters.length; i++) casters[i].position.y = 0.6 + 0.3 * Math.sin(index / 9 + i);
-    if (spike && index === SPIKE + WARMUP) {
+    if (spike && spikeFrame === 0 && index === SPIKE + WARMUP) {
       spikeFrame = engine.stats.frame;
       const until = performance.now() + 60;
       while (performance.now() < until);
@@ -72,7 +72,8 @@ async function main(): Promise<void> {
   // 1. The costly shadow refresh. A budget below any frame, so that the trials run on every machine.
   const before = await image();
   const switches = (await engineSwitches(engine, { scene })).filter(s => s.id === 'shadows-off' || s.id === 'resolution');
-  const shadow = await analyzeScene({ run, image, switches }, { budgetMs: 0.05 });
+  // The median: a shared machine stalls whole frames, and p95 of a sub-millisecond frame follows the stalls.
+  const shadow = await analyzeScene({ run, image, switches }, { budgetMs: 0.05, percentile: 50 });
   summary('shadow', shadow);
   const after = await image();
   let differ = 0;
@@ -104,7 +105,7 @@ async function main(): Promise<void> {
 
   // 3. A clean control: probes that change nothing, then a load that releases everything and one that does not.
   const clean = await analyzeScene(
-    { run, switches: [idle('gi-probe', 'gi'), idle('batching-probe', 'batching'), idle('culling-probe', 'culling')] }, { budgetMs: 0.05 });
+    { run, switches: [idle('gi-probe', 'gi'), idle('batching-probe', 'batching'), idle('culling-probe', 'culling')] }, { budgetMs: 0.05, percentile: 50 });
   summary('clean', clean);
   check('a clean control confirms nothing', clean.findings.length === 3 && clean.findings.every(f => f.status !== 'confirmed'),
     { statuses: clean.findings.map(f => f.status).join() });
