@@ -97,6 +97,7 @@ const content = await hero.pack.content();
 | `pack` | `Pack` | The opened pack. |
 | `warnings` | `readonly string[]` | What the packer could not use, as `PackResult.warnings`. |
 | `events` | `ModelEvent[]` | Empty. The game adds `{ clip, time, name }` entries: `time` in seconds from the clip's start. |
+| `pick` | `boolean ∣ 'posed'` | Unset. From 0.9.0 the game may set [mesh picking](scene.md#mesh-picking) for the model's meshes before `createScene`. |
 
 By default `loadGlb` starts one module worker from the package's `zorzajs/pack/worker` entry while the file downloads, and terminates it before it returns or throws. The pool and the packer load on the first call. With `worker: pool`, the game's workers pack and stay open. Where there is no `Worker` (Node), the file packs on the calling thread.
 

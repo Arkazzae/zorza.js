@@ -102,7 +102,7 @@ Set `castShadows: true` at scene build and optionally provide `shadow` settings 
 | Field | Type / Length | Default | Notes |
 | --- | --- | --- | --- |
 | `name` | `string` | required | Used in errors and `scene.add(name)` |
-| `pick` | `boolean` | `false` | Include triangles in ray picks and pointer events. Requires static layout without morph targets. |
+| `pick` | `boolean ∣ 'posed'` | `false` | Include triangles in ray picks and pointer events. `true` needs a static or rigid mesh without morph targets; `'posed'`, from 0.9.0, also takes [deforming ones](scene.md#mesh-picking). |
 | `stretch` | `boolean` | `false` | Allow unequal or negative axis scales on dynamic instances. |
 | `positions` | `ArrayLike<number>` (`3n`) | required | Meters |
 | `indices` | `ArrayLike<number>` (`3k`) | required | CCW triangles |
