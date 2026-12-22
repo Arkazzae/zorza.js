@@ -24,6 +24,7 @@ import type { DrawResources } from './draw-list.ts';
 import type { PipelineTable } from './pipeline-table.ts';
 import type { WebGpuMorphStore } from './morph.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
+import { initDepthResolve } from './post-depth-pass.ts';
 import { prepareDynamicAt, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
 import { createDynamicSet, enableDynamicMorph } from './dynamic-draws-webgpu.ts';
 import { materialLayoutFor, ensureMorphLayouts, type ForwardPipelines } from './forward-pipelines.ts';
@@ -495,10 +496,7 @@ export async function createGpuOutline(r: Renderer, scene: RenderScene, model: O
   const screen = await issueChecked(r.cache, () => screenPipelines(r.cache, r.output.canvasFormat));
   // Telling hidden parts apart reads the single-sample scene depth, which multisampled scenes resolve by a pass of
   // the post chain (as a screen pass that reads depth asks for it).
-  if (r.forward.sampleCount > 1 && r.post.depth === null) {
-    const { initDepthResolve } = await import('./post-depth-pass.ts');
-    r.post.depth = await issueChecked(r.cache, () => initDepthResolve(r.cache));
-  }
+  if (r.forward.sampleCount > 1 && r.post.depth === null) r.post.depth = await issueChecked(r.cache, () => initDepthResolve(r.cache));
   if (scene.mem.released) fail('createOutline: the scene was destroyed');
   const outline = new Outline(r, scene, model, content, screen, viewLayout);
   await outline.prepare();
