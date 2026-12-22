@@ -12,14 +12,14 @@ import { dissolveGraph, DISSOLVE_HAND, vignetteGraph, VIGNETTE_HAND, windGraph, 
 import { compileMaterialHook, compileScreenHook, type MaterialGraph } from '../../examples/shader-graph-experiment/compile.ts';
 import { evaluate, type Value } from '../../examples/shader-graph-experiment/evaluate.ts';
 import {
-  abs, attribute, clamp, cos, cross, defineFn, dot, float, floor, fract, instanceField, length, max, min, mix, normalize, param, sample,
+  abs, attribute, ceil, clamp, cos, cross, defineFn, distance, dot, exp, log, pow, saturate, sceneProject, sceneWorld, float, floor, fract, instanceField, length, max, min, mix, normalize, param, sample,
   sampleLevel, sceneColor, sceneDepth, screenIn, select, sin, smoothstep, sqrt, step, surfaceIn, vec2, vec3, vec4, vertexIn,
   type Node, type NumType,
 } from '../../examples/shader-graph-experiment/nodes.ts';
 import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
 import type { Expr, FnDecl, Stmt, WType } from '../../src/gpu/hooks/wgsl-types.ts';
 import type { HookDesc, ScreenHookDesc } from '../../src/render/hook-core.ts';
-import { checkHookDesc, engineModuleNames } from '../../src/render/hooks.ts';
+import { checkHookDesc, createHookRegistry, engineModuleNames, registerHooks } from '../../src/render/hooks.ts';
 import { checkScreenHookDesc } from '../../src/render/screen-hooks.ts';
 
 const NAMES = engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl);
@@ -63,6 +63,8 @@ test('each operator, builtin, constructor and swizzle has its WGSL text', () => 
     [step(0.5, a), 'step(0.5, s.alpha)'], [clamp(a, 0, 1), 'clamp(s.alpha, 0.0, 1.0)'], [mix(a, r, 0.5), 'mix(s.alpha, s.roughness, 0.5)'],
     [smoothstep(float(0), 1, a), 'smoothstep(0.0, 1.0, s.alpha)'], [dot(uv, uv), 'dot(s.uv, s.uv)'], [length(n), 'length(s.normal)'],
     [select(a, r, a.lt(r)), 'select(s.alpha, s.roughness, s.alpha < s.roughness)'], [select(a, r, a.gt(0)), 'select(s.alpha, s.roughness, s.alpha > 0.0)'],
+    [ceil(a), 'ceil(s.alpha)'], [exp(a), 'exp(s.alpha)'], [log(a), 'log(s.alpha)'], [saturate(a), 'saturate(s.alpha)'],
+    [pow(a, 2), 'pow(s.alpha, 2.0)'], [distance(uv, uv), 'distance(s.uv, s.uv)'],
     [uv.swizzle('y'), 's.uv.y'], [uv.add(uv).swizzle('x'), '(s.uv + s.uv).x'], [float(3), '3.0'],
   ];
   for (const [node, text] of cases) assert.equal(alphaExpression(node), text);
@@ -92,6 +94,10 @@ test('inputs hooks allow: params, attributes, instance fields, textures, the sce
   acceptedScreen(screen.hook);
   assert.equal(screen.hook.depth, true);
   assert.equal(compileScreenHook({ distort: screenIn.uv }).hook.depth, undefined);
+  const world = sceneWorld(screenIn.uv, sceneDepth(screenIn.uv));
+  const projected = compileScreenHook({ grade: sceneProject(world).swizzle('xyz') });
+  acceptedScreen(projected.hook);
+  assert.match(projected.hook.wgsl, /sceneProject\(sceneWorldAt\(c\.uv, sceneDepthAt\(c\.uv\)\)\)\.xyz/);
 });
 
 test('a value of the wrong WGSL type does not compile', () => {
@@ -104,6 +110,9 @@ test('a value of the wrong WGSL type does not compile', () => {
   // @ts-expect-error vec2f * vec3f
   assert.throws(() => two.mul(three), /vec2f \* vec3f/);
   good.push(min(two, two) as never);
+  // @ts-expect-error % between a vec2f and a scalar, which the portable subset refuses
+  assert.throws(() => two.mod(one), /vec2f % f32/);
+  good.push(two.mod(two) as never);
   // @ts-expect-error min of vec2f and vec3f
   assert.throws(() => min(two, three), /min\(vec2f, vec3f\)/);
   good.push(dot(three, three) as never);
@@ -164,6 +173,8 @@ test('param values are not in the text; literals are', () => {
   assert.deepEqual([a.values, b.values], [{ k: 0.2 }, { k: 0.9 }]);
   const literal = (v: number) => compileMaterialHook({ surface: { alpha: s.alpha.mul(v) } }).hook;
   assert.notEqual(literal(0.2).name, literal(0.9).name);
+  // One name in one list is refused, so a scene gives a hook once, however many graphs compiled to it.
+  assert.throws(() => registerHooks(createHookRegistry(), [a.hook, b.hook], NAMES), /is given twice/);
   // The hash covers the options, which the engine compares besides the text.
   assert.notEqual(compileMaterialHook({ castShadows: true, surface: { alpha: s.alpha } }).hook.name, compileMaterialHook({ surface: { alpha: s.alpha } }).hook.name);
 });
@@ -190,6 +201,8 @@ test('cycles, scope and stage mistakes are named when the graph is compiled', ()
   vertexError(sampled(vertexIn.uv).swizzle('xyz'), /function sampled samples with derivatives and is called from vertex/);
   assert.throws(() => compileScreenHook({ grade: screenIn.color }), /'color' belongs to display, not to grade/);
   assert.throws(() => compileScreenHook({ grade: sample('t', screenIn.uv).swizzle('xyz') }), /a screen hook has no textures/);
+  const painted = defineFn('painted', ['vec2f'], 'vec4f', (uv) => sampleLevel('t', uv));
+  assert.throws(() => compileScreenHook({ grade: painted(screenIn.uv).swizzle('xyz') }), /function painted samples a texture and is called from grade/);
   assert.throws(() => compileScreenHook({ grade: attribute('n', 'vec3f') }), /a screen hook has no mesh or instance/);
   assert.throws(() => compileScreenHook({ grade: sceneColor(screenIn.uv).mul(sceneDepth(screenIn.uv)), display: screenIn.color }), /reads depth/);
   surfaceError(param('k', 'f32', 1).add(param('k', 'f32', 2)), /param k is declared twice/);
@@ -220,6 +233,9 @@ const map = (args: V[], op: (...x: number[]) => number): V => {
 const sum = (v: V): number => list(v).reduce((t, x) => f(t + x), 0);
 const builtin: Record<string, (...a: V[]) => V> = {
   abs: (a) => map([a], Math.abs), floor: (a) => map([a], Math.floor), fract: (a) => map([a], (x) => x - Math.floor(x)),
+  ceil: (a) => map([a], Math.ceil), exp: (a) => map([a], Math.exp), log: (a) => map([a], Math.log),
+  saturate: (a) => map([a], (x) => Math.max(0, Math.min(x, 1))), pow: (a, b) => map([a, b], (x, y) => x ** y),
+  distance: (a, b) => builtin.length(map([a, b], (x, y) => x - y)),
   sin: (a) => map([a], Math.sin), cos: (a) => map([a], Math.cos), sqrt: (a) => map([a], Math.sqrt),
   min: (a, b) => map([a, b], Math.min), max: (a, b) => map([a, b], Math.max),
   step: (e, x) => map([e, x], (p, q) => Number(p <= q)), clamp: (x, l, h) => map([x, l, h], (p, q, r) => Math.min(r, Math.max(q, p))),
@@ -237,7 +253,7 @@ const builtin: Record<string, (...a: V[]) => V> = {
 const binary = (op: string, l: V, r: V): V => {
   if (op === '<') return (l as number) < (r as number);
   if (op === '>') return (l as number) > (r as number);
-  const ops: Record<string, (x: number, y: number) => number> = { '+': (x, y) => x + y, '-': (x, y) => x - y, '*': (x, y) => x * y, '/': (x, y) => x / y };
+  const ops: Record<string, (x: number, y: number) => number> = { '+': (x, y) => x + y, '-': (x, y) => x - y, '*': (x, y) => x * y, '/': (x, y) => x / y, '%': (x, y) => x - f(y * Math.trunc(f(x / y))) };
   return map([l, r], ops[op]);
 };
 
@@ -355,6 +371,14 @@ function randomGraph(next: () => number) {
       default: out = smoothstep(float(-1), 1, pick('f32', d)).add(step(0.25, pick('f32', d))); break;
     }
     if (next() < 0.1) out = (out as Node<'f32'>).neg();
+    if (next() < 0.1) {
+      const x = out as Node<'f32'>;
+      out = [
+        () => x.mod(abs(pick(t, d) as Node<'f32'>).add((t === 'f32' ? float(1) : t === 'vec2f' ? vec2(1) : t === 'vec3f' ? vec3(1) : vec4(1)) as Node<'f32'>)), () => ceil(x), () => saturate(x), () => exp(fract(x)), () => log(abs(x).add(1)),
+        () => pow(abs(x as Node<NumType>).add(1), fract(pick(t, d))) as Node<'f32'>,
+      ][int(6)]();
+    }
+    if (t === 'f32' && next() < 0.05) out = distance(pick('vec3f', d), pick('vec3f', d));
     // Now and then a value goes through another width, and back.
     if (next() < 0.15) {
       if (t === 'vec2f') out = pick('vec3f', d).swizzle('zx');
