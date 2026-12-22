@@ -142,3 +142,5 @@ await openOverlay(trace, { diagnostics: createDiagnostics(engine) });
 | Why is an object drawn, or not? | [`freezeCulling`](../reference/api/devtools.md#frozen-culling) |
 
 A view shows where to look, not what it costs. Change the scene and time the difference.
+
+To test what causes the miss, [find what makes a frame slow](find-what-makes-a-frame-slow.md).
