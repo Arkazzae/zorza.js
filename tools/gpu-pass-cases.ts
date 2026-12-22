@@ -67,6 +67,8 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('parallax-check', 'both'),
   example('tessellation-check', 'both'),
   example('terrain-check', 'both'),
+  example('analyze-scene-check', 'both', { timeout: 240 }),
+  example('analyze-scene-no-timestamps', 'both', { params: 'timers=0', timeout: 240 }, 'analyze-scene-check'),
   example('profiler-check', 'both'),
   // The checks only: the collection overhead the page can measure is a figure, not a pass condition.
   example('devtools-check', 'both', { params: 'overhead=0' }, 'profiler-check/devtools.html'),
