@@ -56,7 +56,7 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/cluster-lod`
 
-- `ClusterStream`, `ClusterVisibility`, `buildClusterMesh`, `packClusterMesh`
+- `ClusterGroupStream`, `ClusterStream`, `ClusterVisibility`, `buildClusterMesh`, `packClusterGroups`, `packClusterMesh`
 
 ## `zorzajs/controls`
 
