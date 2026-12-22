@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { openPack, placeModel, PackError } from '../../src/asset/pack-reader.ts';
+import { openPack, placeModel, placeSharedModel, PackError } from '../../src/asset/pack-reader.ts';
 import { validatePackToc } from '../../src/asset/pack-format.ts';
 import { turn } from '../../src/asset/place-copies.ts';
 import { PLACEMENT_BYTES } from '../../src/asset/placements.ts';
@@ -86,21 +86,26 @@ test('the geometry and transform bytes of 125 copies shrink, and the default pac
   assert.deepEqual(pack(single, { sharedGeometry: true }).bytes, pack(single).bytes, 'one copy is baked as before');
 });
 
-test('placeModel places every copy, and refuses a scale per axis that would shear a turned one', async () => {
+test('placeModel refuses a model with shared geometry and names placeSharedModel', async () => {
+  const content = await contentOf(pack(copiesGlb(4), { sharedGeometry: true }).bytes);
+  assert.throws(() => placeModel(content, 'copies', [0, 0, 0]), (e: unknown) => e instanceof PackError && /placeSharedModel/.test(e.message));
+});
+
+test('placeSharedModel places every copy, and refuses a scale per axis that would shear a turned one', async () => {
   const content = await contentOf(pack(copiesGlb(), { sharedGeometry: true }).bytes);
-  const statics = placeModel(content, 'copies', [10, 0, 0], [0, Math.SQRT1_2, 0, Math.SQRT1_2], 2);
+  const statics = placeSharedModel(content, 'copies', [10, 0, 0], [0, Math.SQRT1_2, 0, Math.SQRT1_2], 2);
   assert.equal(statics.length, 128);
   const k = 62, placed = statics.find((s) => s.source?.node === INSTANCED && s.source.instance === k)!;
   const centre = inWorld([0, 0, 0], k);
   // A quarter turn about +y sends +x to -z and +z to +x.
   const want = [10 + 2 * centre[2], 2 * centre[1], -2 * centre[0]];
   for (let c = 0; c < 3; c++) assert.ok(Math.abs((placed.position as number[])[c] - want[c]) < 1e-3, `${placed.position} ${want}`);
-  assert.throws(() => placeModel(content, 'copies', [0, 0, 0], [0, 0, 0, 1], [1, 2, 1]), (e: unknown) => e instanceof PackError && /shear/.test(e.message));
+  assert.throws(() => placeSharedModel(content, 'copies', [0, 0, 0], [0, 0, 0, 1], [1, 2, 1]), (e: unknown) => e instanceof PackError && /shear/.test(e.message));
 });
 
-test('placeModel places content that came from a worker, which is plain data', async () => {
+test('placeSharedModel places content that came from a worker, which is plain data', async () => {
   const content = await contentOf(pack(copiesGlb(), { sharedGeometry: true }).bytes);
-  const place = (c: typeof content) => placeModel(c, 'copies', [1, 2, 3], [0, 0, 0, 1], 2);
+  const place = (c: typeof content) => placeSharedModel(c, 'copies', [1, 2, 3], [0, 0, 0, 1], 2);
   // What postMessage does to it on the way to the main thread.
   assert.deepEqual(place(structuredClone(content)), place(content));
 });

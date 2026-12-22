@@ -149,7 +149,7 @@ Packs the GLB files of `inputs`, in their order, into one pack. It is synchronou
 
 ### Shared geometry
 
-By default the packer bakes one copy of the vertices for each `EXT_mesh_gpu_instancing` instance and for each node that repeats a mesh. With `sharedGeometry` such a mesh is stored once, in its own space, with a placement for each copy. `scene.add` of the model, `addAuthoredModel`, `placeModel` and a static `{ model }` place all copies, and a pick names the node and instance it hit.
+By default the packer bakes one copy of the vertices for each `EXT_mesh_gpu_instancing` instance and for each node that repeats a mesh. With `sharedGeometry` such a mesh is stored once, in its own space, with a placement for each copy. `scene.add` of the model, `addAuthoredModel`, `placeSharedModel` (not `placeModel`, which refuses such a model) and a static `{ model }` place all copies, and a pick names the node and instance it hit.
 
 ```sh
 npx zorzajs pack forest.glb --shared-geometry --out forest.bin

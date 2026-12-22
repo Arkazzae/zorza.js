@@ -12,8 +12,8 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `createPostSettings`, `createPrimitiveHit`, `createRenderLoop`, `createSceneStreamTarget`, `createSimulationUpdate`, `createWater`, `createWorldStreamer`, `distancePolicy`
 - `fetchPackStream`, `frameBounds`, `generateLut`, `geometry`, `heightPolicy`, `impostorQuad`, `isWebGPUAvailable`, `loadModel`
 - `lookAt`, `lutFromImage`, `lutFromStrip`, `neutralLut`, `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `onResize`
-- `openPack`, `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`, `resetFollowCamera`, `resetMeshHit`, `resetPrimitiveHit`
-- `sceneColorForDisplay`, `spriteCell`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`, `viewAt`, `writeScale`
+- `openPack`, `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`, `placeSharedModel`, `resetFollowCamera`, `resetMeshHit`
+- `resetPrimitiveHit`, `sceneColorForDisplay`, `spriteCell`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`, `viewAt`, `writeScale`
 
 ## `zorzajs/2d`
 
@@ -41,7 +41,7 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 ## `zorzajs/asset`
 
 - `Pack`, `PackError`, `authoredCameras`, `chooseTextureVariant`, `fetchPackStream`, `openPack`, `openPackStream`, `packLevel`
-- `placeModel`, `reducedToSampled`
+- `placeModel`, `placeSharedModel`, `reducedToSampled`
 
 ## `zorzajs/audio`
 

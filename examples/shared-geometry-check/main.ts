@@ -1,8 +1,8 @@
 // PackInput.sharedGeometry against the baked pack of the same GLB: 125 turned, unequally scaled and mirrored copies of
-// a box under a directional light with shadows, placed with placeModel and with scene.add, must show the same picture on
+// a box under a directional light with shadows, placed with placeSharedModel and with scene.add, must show the same picture on
 // this backend with fewer buffer bytes. ?backend=webgl2 runs the other backend; the figures are in the printed checks.
 
-import { createEngine, openPack, placeModel, type Engine, type Scene, type SceneContent } from '../../src/index.ts';
+import { createEngine, openPack, placeSharedModel, type Engine, type Scene, type SceneContent } from '../../src/index.ts';
 import { buildPack } from '../../src/pack/index.ts';
 import { buildMesh } from '../../src/asset/geometry.ts';
 import { check, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
@@ -106,7 +106,7 @@ async function run() {
   const scene = (c: typeof baked.c): SceneContent => ({
     meshes: [...c.meshes, buildMesh({ name: 'floor', positions, indices, material: c.materials.length })],
     materials: [...c.materials, floorMaterial], textures: c.textures,
-    statics: [...placeModel(c, 'boxes', [0, 0, 0]), { mesh: c.meshes.length }], lights,
+    statics: [...placeSharedModel(c, 'boxes', [0, 0, 0]), { mesh: c.meshes.length }], lights,
   });
   const a = await shot(engine, canvas, 'baked', scene(baked.c));
   const b = await shot(engine, canvas, 'shared, static', scene(shared.c));

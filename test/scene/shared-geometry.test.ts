@@ -100,7 +100,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   });
 }
 
-test('a static { model } and placeModel place every copy, and picks name the sources', async () => {
+test('a static { model } and placeSharedModel place every copy, and picks name the sources', async () => {
   const { pack } = await loaded();
   await engineWith('webgpu', async (engine, frame) => {
     const content = await pack.content();
@@ -108,10 +108,10 @@ test('a static { model } and placeModel place every copy, and picks name the sou
       models: { bolts: { pack, name: 'copies', events: [], warnings: [] } }, statics: [{ model: 'bolts', position: [0, 100, 0] }],
     });
     frame(scene);
-    // Without pick on a mesh nothing is picked; the statics exist and are the same copies placeModel gives.
+    // Without pick on a mesh nothing is picked; the statics exist and are the same copies placeSharedModel gives.
     assert.equal(scene.pickBytes, 0);
-    const { placeModel } = await import('../../src/asset/pack-reader.ts');
-    const picked = await engine.createScene({ ...pickable(content), statics: placeModel(content, 'copies', [0, 100, 0]) });
+    const { placeSharedModel } = await import('../../src/asset/pack-reader.ts');
+    const picked = await engine.createScene({ ...pickable(content), statics: placeSharedModel(content, 'copies', [0, 100, 0]) });
     frame(picked);
     for (const k of [62, 3, 0]) assert.equal(hitCopy(picked, k, [0, 100, 0]).object, null);
     const peg = createMeshHit();

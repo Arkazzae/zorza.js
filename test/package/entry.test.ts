@@ -84,7 +84,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'createEngine', 'lookAt', 'updateCamera', 'createPostSettings', 'generateLut', 'lutFromStrip', 'lutFromImage', 'neutralLut',
       'neutralStrip', 'sceneColorForDisplay', 'createLabels',
       'DEFAULT_MAX_INSTANCES', 'MAX_ATTACH_DEPTH', 'EngineError',
-      'fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'packLevel', 'Pack', 'PackError', 'createOrbit',
+      'fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'placeSharedModel', 'packLevel', 'Pack', 'PackError', 'createOrbit',
       'checkSupport', 'isWebGPUAvailable',
       'createBodyBindings', 'createFollowCamera', 'updateFollowCamera', 'resetFollowCamera', 'createSimulationUpdate',
       'addMany', 'createMeshHit', 'resetMeshHit', 'nodeWorldPose', 'createWorldStreamer', 'distancePolicy', 'heightPolicy', 'createSceneStreamTarget',
@@ -149,7 +149,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     values: ['World2D', 'RayHit2D', 'circleShape2D', 'boxShape2D', 'convexShape2D', 'CONTACT_BEGIN_2D', 'CONTACT_END_2D', 'SENSOR_ENTER_2D', 'SENSOR_EXIT_2D'],
     types: ['BodyDef2D', 'ColliderDef2D', 'WorldOptions2D', 'Shape2D', 'WorldStats2D', 'QueryFilter2D', 'Events2D'],
   },
-  './asset': { values: ['fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'packLevel', 'Pack', 'PackError'], types: ['PackContent', 'PackContentOptions', 'PackLevel', 'PackLines', 'PackPlacement', 'TextureCompression'] },
+  './asset': { values: ['fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'placeSharedModel', 'packLevel', 'Pack', 'PackError'], types: ['PackContent', 'PackContentOptions', 'PackLevel', 'PackLines', 'PackPlacement', 'TextureCompression'] },
   './controls': {
     values: ['createFlight', 'createMapControls', 'createArcball'],
     types: ['Flight', 'FlightOptions', 'FlightSettings', 'FlightGamepad', 'MapControls', 'MapControlsOptions', 'MapSettings', 'Arcball', 'ArcballOptions', 'ArcballSettings', 'PointerClaim'],
