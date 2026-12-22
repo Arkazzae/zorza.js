@@ -48,7 +48,7 @@ Measured on a desktop GPU (Chrome 158 under gamescope, `tier=high&shot=1`, 1920Ã
 
 A pointer to a property of `src/core/pointer-properties.ts` becomes a channel with path `CLIP_PATH_PROPERTY` (7). Its `joint` word indexes `TocClip.properties`, and bits 16 to 31 of its path word hold the floats per value. Each entry keeps the property name, the index of its material (model-local), light, camera or node (glTF), and the file's value. `properties` is written only on clips with such channels.
 
-At load `loadAnimModel` rewrites them as morph-weight channels on weights added after the model's own, with the file's values as the rest weights (`src/anim/property-tracks.ts`). The graph then blends them with no code of its own. `bindProperties` receives the blended weights through `AnimWorld.bindMorph` and writes each value that changed through the public setters. A model without a skeleton gets one joint that takes no place in the scene's joint buffer.
+At load `loadAnimModel` rewrites them as morph-weight channels on weights added after the model's own, with the file's values as the rest weights (`src/anim/property-tracks.ts`). It also checks the table and the property channels there, so `openPack` and `clip()` only bound them, and a pack without them carries no code for them. The graph then blends them with no code of its own. `bindProperties` receives the blended weights through `AnimWorld.bindMorph` and writes each value that changed through the public setters. A model without a skeleton gets one joint that takes no place in the scene's joint buffer.
 
 ## Upcoming asset extension (Decision 22)
 

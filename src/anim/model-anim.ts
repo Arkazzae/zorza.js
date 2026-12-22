@@ -25,7 +25,8 @@ export async function loadAnimModel(pack: Pack, name: string, key: string, event
   let properties: AnimModel['properties'];
   if (animatesProperties) {
     const { propertyWeights } = await import('./property-tracks.ts');
-    ({ skeleton: input, clips: data, properties } = propertyWeights(input as SkeletonData | null, data));
+    ({ skeleton: input, clips: data, properties } = propertyWeights(input as SkeletonData | null, data,
+      own.map((index) => pack.toc.clips[index]), model.materials.length));
   }
   const skeleton = createSkeleton(input!);
   const clips = data.map((d) => createClip(skeleton, d));
