@@ -213,7 +213,19 @@ function buildTimes(): void {
   measured.buildMs = times;
 }
 
+/** The GPU the run used, as the browser names it. */
+async function gpuName(): Promise<string> {
+  if (BACKEND === 'webgpu') {
+    const info = (await navigator.gpu.requestAdapter())?.info;
+    return `${info?.vendor} ${info?.architecture} ${info?.description}`.trim();
+  }
+  const gl = document.createElement('canvas').getContext('webgl2')!;
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+}
+
 async function main(): Promise<void> {
+  measured.gpu = await gpuName();
   buildTimes();
   await compare({ name: 'dissolve', graph: dissolveGraph(), hand: DISSOLVE_HAND, other: { ...(dissolveGraph().values as Values), amount: 0.65 } }, 0);
   await compare({ name: 'wind', graph: windGraph(), hand: WIND_HAND, other: { ...(windGraph().values as Values), strength: 0.1 } }, 1);

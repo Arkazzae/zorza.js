@@ -75,8 +75,12 @@ export class Node<T extends ValueType = ValueType> {
   div<N extends NumType>(this: Node<N>, b: Arg<NoInfer<N>> | Node<'f32'> | number): Node<N>;
   div<V extends VecType>(this: Node<'f32'>, b: Node<V>): Node<V>;
   div(this: Node, b: Node | number): Node { return binary('/', this, b); }
-  mod<N extends NumType>(this: Node<N>, b: Arg<NoInfer<N>> | Node<'f32'> | number): Node<N>;
-  mod(this: Node, b: Node | number): Node { return binary('%', this, b); }
+  /** `%`. The portable subset takes it between two values of one type only, so no scalar stands for a vector here. */
+  mod<N extends NumType>(this: Node<N>, b: Arg<NoInfer<N>>): Node<N> {
+    const other = scalar(b);
+    if (other.type !== this.type) graphError(`${this.type} % ${other.type}`);
+    return binary('%', this, other) as Node<N>;
+  }
   neg<N extends NumType>(this: Node<N>): Node<N> { return new Node(this.type, { op: 'neg' }, [this]); }
   lt(this: Node<'f32'>, b: Arg<'f32'>): Node<'bool'> { return new Node('bool', { op: 'binary', symbol: '<' }, [this, scalar(b)]); }
   gt(this: Node<'f32'>, b: Arg<'f32'>): Node<'bool'> { return new Node('bool', { op: 'binary', symbol: '>' }, [this, scalar(b)]); }

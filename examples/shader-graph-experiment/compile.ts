@@ -5,11 +5,13 @@
 import type { HookDesc, HookParamType, ScreenHookDesc } from '../../src/render/hook-core.ts';
 import { graphError, Node, widthOf, type FnDef, type ParamValue, type Stage, type ValueType } from './nodes.ts';
 
+/** What a vertex graph writes (VertexHookOut); an output left out passes the input through. */
 export interface VertexOutputs {
   readonly position: Node<'vec3f'>;
   readonly normal?: Node<'vec3f'>;
   readonly tangent?: Node<'vec3f'>;
 }
+/** The fields of SurfaceHookIn a surface graph replaces. */
 export interface SurfaceOutputs {
   readonly base?: Node<'vec3f'>;
   readonly alpha?: Node<'f32'>;
@@ -19,6 +21,7 @@ export interface SurfaceOutputs {
   readonly occlusion?: Node<'f32'>;
   readonly emissive?: Node<'vec3f'>;
 }
+/** One material hook: a vertex graph, a surface graph or both, with the HookDesc options a graph cannot derive. */
 export interface MaterialGraph {
   readonly vertex?: VertexOutputs;
   readonly surface?: SurfaceOutputs;
@@ -26,6 +29,7 @@ export interface MaterialGraph {
   readonly maxDisplacement?: number;
   readonly castShadows?: boolean;
 }
+/** One screen hook: each output becomes the function of its name. */
 export interface ScreenGraph {
   readonly distort?: Node<'vec2f'>;
   readonly grade?: Node<'vec3f'>;
@@ -62,7 +66,7 @@ interface Module {
   readonly textures: Set<string>;
   readonly helpers: string[];
   /** Built helper functions: what each needs of the stage that calls it. */
-  readonly built: Map<FnDef, { readonly implicit: boolean; readonly scene: boolean }>;
+  readonly built: Map<FnDef, { readonly implicit: boolean; readonly scene: boolean; readonly textures: boolean }>;
   readonly names: Map<string, FnDef>;
   /** Functions whose bodies are being built, for naming a cycle. */
   readonly building: FnDef[];
@@ -74,7 +78,7 @@ interface Scope {
   /** The entry function ('vertex', 'surface', 'distort', …) or helper. */
   readonly where: string;
   readonly fn: FnDef | null;
-  readonly needs: { implicit: boolean; scene: boolean };
+  readonly needs: { implicit: boolean; scene: boolean; textures: boolean };
 }
 
 const floatText = (v: number): string => {
@@ -131,6 +135,7 @@ function visit(node: Node, scope: Scope, m: Module): string {
       }
       if (!NAME.test(d.texture) || TEMPORARY.test(d.texture)) graphError(`texture name ${d.texture} is not usable`);
       m.textures.add(d.texture);
+      scope.needs.textures = true;
       return `${d.texture}${d.level}`;
     case 'scene':
       if (scope.stage !== null && scope.stage !== 'screen') graphError(`${d.name} is used in ${scope.where}; only a screen hook reads the scene`);
@@ -141,7 +146,9 @@ function visit(node: Node, scope: Scope, m: Module): string {
       const needs = build(d.fn, m);
       if (needs.implicit && scope.stage === 'vertex') graphError(`function ${d.fn.name} samples with derivatives and is called from ${scope.where}`);
       if (needs.scene && scope.stage !== 'screen' && scope.stage !== null) graphError(`function ${d.fn.name} reads the scene and is called from ${scope.where}`);
+      if (needs.textures && scope.stage === 'screen') graphError(`function ${d.fn.name} samples a texture and is called from ${scope.where}: a screen hook has no textures`);
       scope.needs.implicit ||= needs.implicit;
+      scope.needs.textures ||= needs.textures;
       scope.needs.scene ||= needs.scene;
       return d.fn.name;
     }
@@ -153,7 +160,7 @@ function visit(node: Node, scope: Scope, m: Module): string {
 }
 
 /** Emits a helper function once. Its body is checked without a stage: each caller checks what it needs. */
-function build(fn: FnDef, m: Module): { implicit: boolean; scene: boolean } {
+function build(fn: FnDef, m: Module): { implicit: boolean; scene: boolean; textures: boolean } {
   const done = m.built.get(fn);
   if (done !== undefined) return done;
   const cycle = m.building.indexOf(fn);
@@ -167,7 +174,7 @@ function build(fn: FnDef, m: Module): { implicit: boolean; scene: boolean } {
   const args = fn.params.map((type, index) => new Node(type, { op: 'arg', fn, index }));
   const result = fn.body(...args);
   if (result.type !== fn.returns) graphError(`function ${fn.name} returns ${result.type}, not ${fn.returns}`);
-  const needs = { implicit: false, scene: false };
+  const needs = { implicit: false, scene: false, textures: false };
   const body = emit([result], { stage: null, where: `function ${fn.name}`, fn, needs }, m);
   m.building.pop();
   m.built.set(fn, needs);
@@ -256,7 +263,7 @@ function newModule(floats: number): Module {
   };
 }
 
-const entry = (stage: Stage, where: string): Scope => ({ stage, where, fn: null, needs: { implicit: false, scene: false } });
+const entry = (stage: Stage, where: string): Scope => ({ stage, where, fn: null, needs: { implicit: false, scene: false, textures: false } });
 
 /** The params in declaration order, refused past the block the engine packs them into (each within one vec4f). */
 function paramsOf(m: Module): { params: Record<string, HookParamType>; values: Record<string, ParamValue> } | null {
@@ -281,6 +288,7 @@ function hash(text: string): string {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
+/** Compiles a material graph; throws an Error starting `shader graph:` for a cycle, scope, stage, type or budget mistake. */
 export function compileMaterialHook(graph: MaterialGraph): Compiled<HookDesc> {
   const m = newModule(MATERIAL_FLOATS);
   const functions: string[] = [];
@@ -318,6 +326,7 @@ export function compileMaterialHook(graph: MaterialGraph): Compiled<HookDesc> {
   return { hook: { name: `graph-${hash(JSON.stringify(options))}`, ...options }, values: p?.values ?? {} };
 }
 
+/** Compiles a screen graph; throws as compileMaterialHook does. */
 export function compileScreenHook(graph: ScreenGraph): Compiled<ScreenHookDesc> {
   const m = newModule(SCREEN_FLOATS);
   const functions: string[] = [];
