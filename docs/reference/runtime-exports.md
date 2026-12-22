@@ -176,6 +176,9 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 ## `zorzajs/navigation`
 
 - `RouteFinder`, `RouteFollower`, `createNavMesh`
+## `zorzajs/occlusion`
+
+- `createOcclusionCulling`
 
 ## `zorzajs/pack`
 

@@ -46,6 +46,15 @@ Six render passes (one per face, the face as the instance index, each texel's un
 
 The CPU cull is a flat loop, and in a large scene a bounding volume hierarchy (`cull-tree.ts`, loaded then) that gives the same list in the same order: a tree over chunk boxes on WebGPU (from `CULL_HIERARCHY.chunks` chunks), refitted by scene edits, and spatial groups of the stationary instances on WebGL 2 (from `CULL_HIERARCHY.instances` static instances), for the camera and every shadow view. Views with a visibility mask or a cutoff take the flat loop over instances. The thresholds (`static-merge.ts`) come from `bench/culling`.
 
+The optional `zorzajs/occlusion` entry (WebGPU, `occlusion.ts`) sets `RenderScene.occlusion`, which the renderer calls in place of `executeForwardPass`. The CPU cull still picks the chunks. Static draws of a known shape become one indirect draw per pipeline, material and geometry, whose instances compute passes pick, per view:
+
+1. The early pass draws the solid instances this view saw last frame.
+2. A compute pass reduces that depth, all samples, to a pyramid of farthest values.
+3. A second compute pass tests every other candidate's box, and the late pass draws the survivors.
+4. The ordinary main pass loads both targets and draws the rest.
+
+The result depends on this frame's depth alone. History only chooses what is drawn early. Blended chunk bundles, shadows and dynamic culling are unchanged.
+
 Dynamic culling (`dynamic-draws.ts`) runs a branchless sign-bit frustum sphere cull per state-key segment, using radius `(|center| + r + displacement) * scale`. The mesh contributes its original radius and centre from `boundsMin/Max` or the dequantised AABB. Each dynamic slot caches the unscaled sum in one float (4 bytes). Spawn, material changes and geometry replacement refresh it from the effective submesh materials. The camera and shadow passes read the same value. Static chunk and cascade fitting expand each local box before applying its instance transform. Switching from branching to branchless cut desktop `instances100k` cull time from `2.01–2.19 ms` to `0.89–1.26 ms` (Node: `6.8–8.0 ns` vs. `11.6–16.7 ns` per item). Solids sort casters (key classes 0 and 1), then class 3 (non-casting), then code 15 (engine glass) last; draws `[glassStart, opaqueEnd)` are the glass, which a split main pass draws first in Part B (§20, piece G1). The blended list maintains `(slot, submesh)` order through an incremental merge up to `128` moves (`BLEND_MOVES`), falling back to a full rebuild above that, followed by a stable far-to-near radix sort.
 
 ## Shadows (`#shadows`)

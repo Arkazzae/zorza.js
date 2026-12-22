@@ -228,6 +228,16 @@
       "api": [{ "pages": ["reference/api/screen-effects"] }]
     },
     {
+      "id": "occlusion",
+      "name": "Occlusion culling",
+      "import": "zorzajs/occlusion",
+      "importLine": "import { createOcclusionCulling } from 'zorzajs/occlusion';",
+      "summary": "GPU culling of static instances hidden behind others, on WebGPU. The engine never loads it.",
+      "source": "docs/reference/api/occlusion.md",
+      "guides": [{ "pages": [{ "doc": "guides/performance", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/occlusion"] }]
+    },
+    {
       "id": "compute",
       "name": "Compute passes",
       "import": "zorzajs/compute",

@@ -4,8 +4,10 @@
 /** What createOcclusionCulling takes. */
 export interface OcclusionOptions {
   /**
-   * Read the culling counters back into stats (default false). Each read is asynchronous and arrives a few frames late;
+   * Read the culling counters back into stats. Each read is asynchronous and arrives a few frames late;
    * it costs a buffer copy a frame and a few small objects.
+   *
+   * @default false
    */
   readonly counters?: boolean;
 }
