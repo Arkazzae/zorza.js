@@ -1,14 +1,15 @@
-// Scene.createOutline on a GPU, by readback. The mask each case expects is computed here on the CPU: the box, quad and
+// createOutline (zorzajs/editing) on a GPU, by readback. The mask each case expects is computed here on the CPU: the box, quad and
 // morphed or skinned corners projected with the camera's own matrix, and the ring around it by the documented rule
 // (a pixel outside the mask with a mask pixel closer than width + 0.5). The pure outline colour is read back and must
 // lie within one pixel of that ring, both ways: no drawn pixel farther than one from it, none of it farther than one
 // from a drawn pixel.
 // node tools/build.ts && node tools/shot.ts --page examples/outline-check/index.html --url-params "backend=webgl2"
 import {
-  addMany, createEngine, createWater, lookAt, type Camera, type Engine, type Outline, type OutlineSet, type Scene, type SceneContent,
+  addMany, createEngine, createWater, lookAt, type Camera, type Engine, type Scene, type SceneContent,
   type SceneOptions,
 } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/geometry.ts';
+import { createOutline, type Outline, type OutlineSet } from '../../src/scene/editing.ts';
 import { contactLighting } from '../../src/materials/interior.ts';
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
@@ -196,7 +197,7 @@ const view = (engine: Engine): Camera => {
 
 async function setUp(engine: Engine, sceneOptions: SceneOptions = options, source = content()): Promise<{ scene: Scene; outline: Outline; set: OutlineSet }> {
   const scene = await engine.createScene(source, sceneOptions);
-  const outline = await scene.createOutline();
+  const outline = await createOutline(scene);
   const set = outline.createSet({ color: [1, 0, 1], width: LINE, occluded: 1 });
   return { scene, outline, set };
 }
@@ -208,7 +209,7 @@ async function door(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
   const object = scene.add(0, { position: DOOR_AT });
   const plain = draw(engine, canvas, scene, camera, 3);
   const bytes = engine.stats.targetBytes;
-  const outline = await scene.createOutline();
+  const outline = await createOutline(scene);
   const set = outline.createSet({ color: [1, 0, 1], width: LINE, occluded: 0.35 });
   set.add(object);
   let pixels = draw(engine, canvas, scene, camera);
@@ -296,7 +297,7 @@ async function kinds(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
   const block = addMany(scene, 0, 3);
   for (let i = 0; i < 3; i++) block.transforms.set([(i - 1) * 1.4, -0.4, 0, 1, 0, 0, 0, 1], i * 8);
   block.changed();
-  set.select({ block, blockIndex: 2 });
+  set.select({ block, index: 2 });
   pixels = draw(engine, canvas, scene, camera);
   ringCheck('one instance of addMany', engine, pixels, maskOf([doorShape(camera, width, height, [1.4, -0.4, 0])], full()));
   block.remove();
@@ -362,7 +363,7 @@ async function water(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
       { ...options, ...(lit ? { screen: contactLighting(), screenParams: params } : {}) });
     const object = scene.add(0, { position: DOOR_AT });
     if (outlined) {
-      const set = (await scene.createOutline()).createSet({ color: [1, 0, 1], width: LINE });
+      const set = (await createOutline(scene)).createSet({ color: [1, 0, 1], width: LINE });
       set.add(object);
     }
     const pixels = draw(engine, canvas, scene, camera, 4);
@@ -433,7 +434,7 @@ async function portal(engine: Engine, canvas: HTMLCanvasElement): Promise<void> 
     meshes: [...source.meshes, panel], statics: [{ mesh: 1, visibility: 3 }, { mesh: 6, position: [-1.6, 1.4, 0], visibility: 2 }],
   }, { mergeStatics: false });
   const object = scene.add(0, { position: DOOR_AT, visibility: 3 });
-  const set = (await scene.createOutline()).createSet({ color: [1, 0, 1], width: LINE, occluded: 1 });
+  const set = (await createOutline(scene)).createSet({ color: [1, 0, 1], width: LINE, occluded: 1 });
   set.add(object);
   const inner = view(engine), outer = engine.createCamera({ near: 0.1, far: 40 });
   lookAt(outer, 0, 1.2, 5, 0, 0.7, 0);

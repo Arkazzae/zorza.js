@@ -1,5 +1,5 @@
 // The selected-object outline on WebGPU (scene/outline.ts keeps the selection; gl/outline-pass.ts is the WebGL 2 twin),
-// loaded by the first Scene.createOutline. It runs after the output pass and the screen chain, on the canvas:
+// loaded by the first createOutline. It runs after the output pass and the screen chain, on the canvas:
 //
 //   mask   the selected instances, at the view's output size with the camera's unjittered matrices, one sample, into
 //          a depth and stencil target: the shadow depth shaders (shadows/*, hooks included) with the culling of the
@@ -9,7 +9,8 @@
 //
 // Nothing here is read by a later frame, so the outline is in no temporal history. Pipelines are compiled by
 // createOutline and prepare(), for every mesh and material the scene holds then. A view's targets are made by the first
-// frame that draws its outline, remade when its size changes and released by the first frame with nothing selected.
+// frame that draws its outline and remade when its size changes. All of them are released when the selection empties,
+// the outline is destroyed or the scene is; those of a view list the game stops drawing stay until then.
 
 import { fail } from '../core/assert.ts';
 import { bindGroupLayout, issueChecked, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
@@ -48,10 +49,8 @@ const UNIFORM_FLOATS = 12 + MAX_OUTLINE_SETS * 8;
 
 /** The pass a scene's frames call (RenderScene.outline). */
 export interface GpuOutline extends OutlinePass {
-  /** Something is selected: the frame goes the HDR way and draws an outline. */
-  readonly active: boolean;
-  /** Active with a set that treats hidden parts differently: the frame keeps the scene depth. */
-  readonly needsDepth: boolean;
+  /** A set treats hidden parts differently: the frame keeps the scene depth. */
+  readonly depth: boolean;
   /**
    * Draws the view's outline over `target`, after the output pass: the whole canvas, or the view's rectangle of it.
    * With nothing selected, releases the view's targets.
@@ -64,7 +63,8 @@ export interface GpuOutline extends OutlinePass {
 
 /** What the static set is made from: the content's placements, by the arena's mesh indices. */
 export interface OutlineContent {
-  readonly meshes: readonly OutlineMesh[];
+  /** By the arena's mesh index: the picking copies, for imported instanced copies. */
+  readonly meshes: readonly (OutlineMesh | null)[];
   readonly statics: readonly ResolvedStatic[];
 }
 
@@ -222,9 +222,17 @@ class Outline implements GpuOutline {
     this.resources = [resources(), resources()];
   }
 
-  get active(): boolean { return !this.destroyed && this.model.active; }
+  get depth(): boolean { return this.model.needsDepth; }
 
-  get needsDepth(): boolean { return this.active && this.model.needsDepth; }
+  sync(): void {
+    if (!this.destroyed && this.model.active) {
+      this.scene.outline = this;
+      return;
+    }
+    if (this.scene.outline === this) this.scene.outline = null;
+    this.releaseViews();
+    this.releaseStatics();
+  }
 
   async prepare(): Promise<void> {
     const keys = sceneMaskKeys(this.scene.arena.geometry, this.scene.materials).filter((k) => !this.pipelines.has(k));
@@ -237,12 +245,10 @@ class Outline implements GpuOutline {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.releaseViews();
-    this.releaseStatics();
+    this.sync();
     const mem = this.scene.mem;
     for (const s of this.sources) { if (s.order !== null) release(mem, s.order); s.order = null; s.group = null; s.morphGroup = null; }
     release(mem, this.viewBuffer);
-    if (this.scene.outline === this) this.scene.outline = null;
   }
 
   private releaseStatics(): void {
@@ -271,13 +277,19 @@ class Outline implements GpuOutline {
     const mem = scene.mem;
     const set = createDynamicSet(this.r.device, mem, forward.drawLayout, scene.jointBuffer, indices.length, items, indices.length, forward.features,
       twins ? { arena, listed } : null, 0, scene.fieldLayout);
-    const morph = scene.dynamic.morph;
-    if (morph !== null) enableDynamicMorph(set, morph.meshes as MorphMeshes, ensureMorphLayouts(forward));
-    const slots = spawnStatics(set, arena, scene.materials, this.content.statics, indices);
-    indices.forEach((index, k) => this.staticSlots.set(index, slots[k]));
-    // The upload a frame would make; nothing here is culled by it (the draws come from the slots).
-    prepareDynamicAt(set, arena, ALL_PLANES, NO_EYE, false, ALL_VISIBILITY);
+    // Held from here, so that a failure below releases what it made.
     this.statics = { set, mem };
+    try {
+      const morph = scene.dynamic.morph;
+      if (morph !== null) enableDynamicMorph(set, morph.meshes as MorphMeshes, ensureMorphLayouts(forward));
+      const slots = spawnStatics(set, arena, scene.materials, this.content.statics, indices);
+      indices.forEach((index, k) => this.staticSlots.set(index, slots[k]));
+      // The upload a frame would make; nothing here is culled by it (the draws come from the slots).
+      prepareDynamicAt(set, arena, ALL_PLANES, NO_EYE, false, ALL_VISIBILITY);
+    } catch (error) {
+      this.releaseStatics();
+      throw error;
+    }
   }
 
   /** The groups of a source, remade when a buffer they bind was replaced, and its draw order uploaded. */
@@ -285,9 +297,12 @@ class Outline implements GpuOutline {
     const source = this.sources[which], g = set.stores, device = this.r.device, mem = this.scene.mem, order = this.draws.order[which];
     if (source.order === null || source.capacity < order.length) {
       if (source.order !== null) release(mem, source.order);
+      // A failed allocation must not leave the released buffer to be released again.
+      source.order = null;
+      source.capacity = 0;
+      source.group = null;
       source.order = createBuffer(device, mem, 'outline order', order.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
       source.capacity = order.length;
-      source.group = null;
     }
     device.queue.writeBuffer(source.order, 0, order.buffer, 0, this.draws.orderCount[which] * 4);
     const joints = this.scene.jointBuffer;
@@ -322,6 +337,7 @@ class Outline implements GpuOutline {
     if (v !== undefined && v.width === width && v.height === height && !v.mem.released) return v;
     if (v !== undefined) this.drop(t, v);
     const device = this.r.device, made: GPUTexture[] = [];
+    let buffer: GPUBuffer | null = null;
     const make = (label: string, format: GPUTextureFormat): Texture => {
       const texture = createTexture(device, mem, { label, size: [width, height], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }, true);
       made.push(texture);
@@ -329,7 +345,7 @@ class Outline implements GpuOutline {
     };
     try {
       const mask = make('outline mask', MASK_FORMAT), ids = make('outline ids', 'r8unorm'), rows = make('outline rows', 'rgba8unorm');
-      const uniform = createBuffer(device, mem, 'outline view', UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+      const uniform = buffer = createBuffer(device, mem, 'outline view', UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
       const maskDepthOnly = mask.texture.createView({ aspect: 'depth-only' });
       v = {
         mem, width, height, mask, maskDepthOnly, ids, rows, uniform, data: new Float32Array(UNIFORM_FLOATS), depth: null, rowGroup: null,
@@ -350,6 +366,7 @@ class Outline implements GpuOutline {
       };
     } catch (error) {
       for (const texture of made) releaseTexture(mem, texture);
+      if (buffer !== null) release(mem, buffer);
       throw error;
     }
     this.views.set(t, v);
@@ -367,17 +384,17 @@ class Outline implements GpuOutline {
     encoder: GPUCommandEncoder, target: GPUTextureView, t: RenderTargets, camera: Camera, time: FrameTime,
     view: { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly mask: number } | undefined,
   ): void {
-    if (!this.active) {
-      if (this.states.size > 0) this.releaseViews();
-      return;
-    }
     const scene = this.scene, device = this.r.device, dynamic = scene.dynamic as DynamicSet<WebGpuDynamicStores>;
     const width = view === undefined ? this.r.gpu.canvas.width : view.width, height = view === undefined ? this.r.gpu.canvas.height : view.height;
     this.syncStatics();
     const statics = this.statics?.set ?? null;
     const count = this.draws.collect(this.model, dynamic, statics, this.staticSlots, scene.arena, this.r.forward.features, this.content.meshes,
       view === undefined ? ALL_VISIBILITY : view.mask);
-    if (count === 0) return;
+    if (count === 0) {
+      // The last held objects were removed: their entries went as they were collected.
+      if (!this.model.active) this.sync();
+      return;
+    }
     // The targets live with the scene, a view's as the canvas's: its release takes them.
     const v = this.stateFor(t, scene.mem, width, height);
     const vd = this.viewData;
@@ -386,7 +403,7 @@ class Outline implements GpuOutline {
     device.queue.writeBuffer(this.viewBuffer, 0, vd);
 
     // The scene depth of this frame, or the mask's own where hidden parts are not told apart.
-    const depth = this.needsDepth && t.sceneDepthValid && t.sceneDepthView !== null ? t.sceneDepthView : null;
+    const depth = this.model.needsDepth && t.sceneDepthValid && t.sceneDepthView !== null ? t.sceneDepthView : null;
     if (v.rowGroup === null || v.depth !== depth) {
       v.depth = depth;
       v.rowGroup = device.createBindGroup({
@@ -501,6 +518,5 @@ export async function createGpuOutline(r: Renderer, scene: RenderScene, model: O
   const outline = new Outline(r, scene, model, content, screen, viewLayout);
   await outline.prepare();
   if (scene.mem.released) fail('createOutline: the scene was destroyed');
-  scene.outline = outline;
   return outline;
 }

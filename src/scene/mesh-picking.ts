@@ -178,6 +178,8 @@ export interface MeshPicker {
   readonly staticSource: Int32Array;
   /** Their morph weights (StaticInstanceDesc.morphWeights), for posed meshes. */
   readonly staticWeights: readonly (ArrayLike<number> | undefined)[];
+  /** The content's placements, all of them, as given: what an outline draws a selected static from. */
+  readonly statics: readonly PickStaticSource[];
   /** CPU bytes the picker holds. */
   bytes: number;
   /** The scene's view of its dynamic slots (pickScene), made at the first query and refilled on each. */
@@ -283,7 +285,7 @@ export function createMeshPicker(content: PickContentSource, options?: PickOptio
     k++;
   }
   bytes += place.byteLength + staticMesh.byteLength + staticIndex.byteLength + staticVisibility.byteLength + staticSource.byteLength;
-  return { handle: 0, meshes, staticCount: count, staticPlace: place, staticMesh, staticIndex, staticVisibility, staticSource, staticWeights, bytes };
+  return { handle: 0, meshes, staticCount: count, staticPlace: place, staticMesh, staticIndex, staticVisibility, staticSource, staticWeights, statics, bytes };
 }
 
 function sizeOf(pm: PickMesh): number {

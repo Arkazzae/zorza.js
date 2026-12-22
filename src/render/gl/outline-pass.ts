@@ -33,27 +33,24 @@ export interface GlOutlineHost {
   readonly record: Gl;
   readonly programs: GlPrograms;
   readonly maxTableRows: number;
-  readonly features: FeatureTable;
-  readonly report: (message: string) => void;
 }
 
-/** The pass a scene's frames call (GlRenderScene's `outline`). */
+/** The pass a scene's frames call (GlRenderScene's `outline`), on the scene while something is selected. */
 export interface GlOutline extends OutlinePass {
-  readonly active: boolean;
-  readonly needsDepth: boolean;
   /**
-   * Draws the view's outline on the canvas, after the output pass: `x`, `y` (from the canvas's bottom), `width` and
-   * `height` its rectangle, `sceneFbo` the main pass's framebuffer with the frame's depth in its `renderWidth` ×
-   * `renderHeight` corner. Leaves the state a frame starts from. With nothing selected, releases every view's targets.
+   * Draws the view's outline on the canvas, after the output pass, in `view`'s rectangle (the whole canvas without one).
+   * `sceneFbo` is the main pass's framebuffer with the frame's depth in its `renderWidth` × `renderHeight` corner.
    */
   draw(
-    key: object, camera: Camera, time: FrameTime, x: number, y: number, width: number, height: number, mask: number,
+    key: object, camera: Camera, time: FrameTime,
+    view: { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly mask: number } | null,
     sceneFbo: WebGLFramebuffer, renderWidth: number, renderHeight: number,
   ): void;
 }
 
 export interface OutlineContent {
-  readonly meshes: readonly OutlineMesh[];
+  /** By the arena's mesh index: the picking copies, for imported instanced copies. */
+  readonly meshes: readonly (OutlineMesh | null)[];
   readonly statics: readonly ResolvedStatic[];
 }
 
@@ -144,9 +141,21 @@ class Outline implements GlOutline {
     return { gl: record.gl, label: 'outline', destroy: () => { if (!record.lost) destroy(); } };
   }
 
-  get active(): boolean { return !this.destroyed && this.model.active; }
+  private get features(): FeatureTable {
+    // The scene's dynamic set is made with the renderer's table (gl/scene.ts).
+    return this.scene.dynamic.features!;
+  }
 
-  get needsDepth(): boolean { return this.active && this.model.needsDepth; }
+  sync(): void {
+    const scene = this.scene as GlOutlined;
+    if (!this.destroyed && this.model.active) {
+      scene.outline = this;
+      return;
+    }
+    if (scene.outline === this) scene.outline = null;
+    this.releaseViews();
+    this.releaseStatics();
+  }
 
   async prepare(): Promise<void> {
     const programs = this.host.programs, scene = this.scene;
@@ -178,13 +187,10 @@ class Outline implements GlOutline {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.releaseViews();
-    this.releaseStatics();
+    this.sync();
     const mem = this.scene.mem;
     for (let i = 0; i < 2; i++) { const t = this.order[i]; if (t !== null) release(mem, t.texture); this.order[i] = null; }
     // The programs and the vertex array stay with the scene's scope: a later outline links its own.
-    const scene = this.scene as GlOutlined;
-    if (scene.outline === this) scene.outline = null;
   }
 
   private releaseStatics(): void {
@@ -212,24 +218,30 @@ class Outline implements GlOutline {
     for (let m = 0; m < listed.length; m++) if (arena.twinGeometry[m] >= 0) { listed[m] = 1; twins = true; }
     const set = createDynamicSetOn(
       (records, transforms, order) => createGlDynamicStores(host.record, mem, host.maxTableRows, records, transforms, order),
-      indices.length, items, indices.length, host.features, twins ? { arena, listed } : null, 0, scene.fieldLayout,
+      indices.length, items, indices.length, this.features, twins ? { arena, listed } : null, 0, scene.fieldLayout,
     );
-    let blocks: GlTable | null = null;
-    const morph = scene.dynamic.morph;
-    if (morph !== null) {
-      enableDynamicMorphOn(set, morph.meshes, (bytes) => {
-        const table = blocks = createGlTable(host.record, mem, 'outline morph blocks', 'uint', bytes / 16, host.maxTableRows);
-        writeGlTable(gl, table, 0, new Uint32Array(bytes / 4).buffer, 0, bytes);
-        return {
-          grow(size, data, keep) { growGlTable(host.record, mem, table, size / 16, host.maxTableRows); writeGlTable(gl, table, 0, data.buffer, 0, keep); },
-          write(offset, data, size) { writeGlTable(gl, table, offset, data.buffer, offset, size); },
-        };
-      });
+    // Held from here, so that a failure below releases what it made.
+    const held: { readonly set: DynamicSet<GlDynamicStores>; blocks: GlTable | null } = { set, blocks: null };
+    this.statics = held;
+    try {
+      const morph = scene.dynamic.morph;
+      if (morph !== null) {
+        enableDynamicMorphOn(set, morph.meshes, (bytes) => {
+          const table = held.blocks = createGlTable(host.record, mem, 'outline morph blocks', 'uint', bytes / 16, host.maxTableRows);
+          writeGlTable(gl, table, 0, new Uint32Array(bytes / 4).buffer, 0, bytes);
+          return {
+            grow(size, data, keep) { growGlTable(host.record, mem, table, size / 16, host.maxTableRows); writeGlTable(gl, table, 0, data.buffer, 0, keep); },
+            write(offset, data, size) { writeGlTable(gl, table, offset, data.buffer, offset, size); },
+          };
+        });
+      }
+      const slots = spawnStatics(set, arena, scene.materials, this.content.statics, indices);
+      indices.forEach((index, k) => this.staticSlots.set(index, slots[k]));
+      prepareDynamicAt(set, arena, ALL_PLANES, NO_EYE, false, ALL_VISIBILITY);
+    } catch (error) {
+      this.releaseStatics();
+      throw error;
     }
-    const slots = spawnStatics(set, arena, scene.materials, this.content.statics, indices);
-    indices.forEach((index, k) => this.staticSlots.set(index, slots[k]));
-    prepareDynamicAt(set, arena, ALL_PLANES, NO_EYE, false, ALL_VISIBILITY);
-    this.statics = { set, blocks };
   }
 
   /** Every view's targets: nothing is selected, or the outline is destroyed. */
@@ -299,18 +311,21 @@ class Outline implements GlOutline {
   }
 
   draw(
-    key: object, camera: Camera, time: FrameTime, x: number, y: number, width: number, height: number, mask: number,
+    key: object, camera: Camera, time: FrameTime,
+    view: { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly mask: number } | null,
     sceneFbo: WebGLFramebuffer, renderWidth: number, renderHeight: number,
   ): void {
-    if (!this.active) {
-      if (this.states.size > 0) this.releaseViews();
-      return;
-    }
     const scene = this.scene, gl = this.host.record.gl, dynamic = scene.dynamic;
+    const width = view === null ? gl.drawingBufferWidth : view.width, height = view === null ? gl.drawingBufferHeight : view.height;
+    const x = view === null ? 0 : view.x, y = view === null ? 0 : gl.drawingBufferHeight - view.y - height;
+    const mask = view === null ? -1 : view.mask;
     this.syncStatics();
     const statics = this.statics?.set ?? null;
-    const count = this.draws.collect(this.model, dynamic, statics, this.staticSlots, scene.arena, this.host.features, this.content.meshes, mask);
-    if (count === 0) return;
+    const count = this.draws.collect(this.model, dynamic, statics, this.staticSlots, scene.arena, this.features, this.content.meshes, mask);
+    if (count === 0) {
+      if (!this.model.active) this.sync();
+      return;
+    }
     const v = this.stateFor(key, scene.mem, width, height);
 
     // The mask.
@@ -355,7 +370,7 @@ class Outline implements GlOutline {
     gl.depthMask(true);
 
     // Where hidden parts are told apart: the frame's depth, resolved into the outline's copy.
-    const sceneDepth = this.needsDepth ? v.textures[3].handle : null;
+    const sceneDepth = this.model.needsDepth ? v.textures[3].handle : null;
     if (sceneDepth !== null) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, sceneFbo);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, v.copy);
@@ -427,12 +442,12 @@ class Outline implements GlOutline {
     let program: GlDepthProgram | null = null, key = -1;
     for (let k = begin; k < end; k++) {
       const o = k * DRAW_FIELDS, p = d[o + D_PIPELINE], geo = d[o + D_GEOMETRY];
-      const next = variantMaskKey(host.features, p);
+      const next = variantMaskKey(this.features, p);
       const made = this.programs.get(next);
       if (made === undefined) {
         if (!this.reported.has(next)) {
           this.reported.add(next);
-          this.host.report('outline: a mesh or material added after createOutline has no mask program; await outline.prepare()');
+          this.host.record.report('outline: a mesh or material added after createOutline has no mask program; await outline.prepare()');
         }
         continue;
       }
@@ -479,6 +494,5 @@ export async function createGlOutline(
   if (scene.mem.released) fail('createOutline: the scene was destroyed');
   const outline = new Outline(host, scene, model, content);
   await outline.prepare();
-  (scene as GlOutlined).outline = outline;
   return outline;
 }

@@ -49,7 +49,7 @@ import { lazyViews, type FrameTime, type RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
 import { prepareDynamicAt, roughGlassVisible, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS, allocateJointRange, JOINT_FLOATS } from '../dynamic-draws.ts';
 import type { Environment } from '../environments.ts';
-import { createFeatureTable, type FeatureTable, usesGeometryHooks, usesScreenHook } from '../forward-variants.ts';
+import { createFeatureTable, usesGeometryHooks, usesScreenHook } from '../forward-variants.ts';
 import {
   F_CAMERA, F_COUNTS, F_DIRECTIONAL, F_SHADOW_ATLAS, F_EXPOSURE, F_INV_VIEW_PROJ, F_JITTER, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_TIME, F_VIEW, F_VIEW_PROJ,
   F_VIEWPORT, FRAME_FLOATS, FrameFogStruct, FrameStruct, LIGHT_LAYERS,
@@ -112,9 +112,6 @@ export interface GlParticleHost {
    * field, so float colour targets), MSAA and the exact split. Read live, as the knobs are.
    */
   soft(): boolean;
-  /** The feature word table and the error route, for Scene.createOutline (gl/outline-pass.ts). */
-  readonly features: FeatureTable;
-  readonly report: (message: string) => void;
 }
 
 
@@ -1083,10 +1080,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (display !== null) {
           chainRun!.finish(chainDepth, view);
         }
+        // The selection's outline, over the canvas: it enters no target a later frame reads.
+        (scene as import('./outline-pass.ts').GlOutlined).outline?.draw(targets, camera, t, view, drawFbo!, rw, rh);
       }
-      // The selection's outline, over the canvas (gl/outline-pass.ts): it enters no target a later frame reads.
-      if (!intoTexture) (scene as import('./outline-pass.ts').GlOutlined).outline?.draw(targets, camera, t, view?.x ?? 0,
-        view === null ? 0 : gl.drawingBufferHeight - view.y - h, w, h, view === null ? -1 : view.mask, drawFbo!, rw, rh);
       gl.bindVertexArray(null);
       const c2 = performance.now();
 
@@ -1173,7 +1169,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
     return {
       backend: 'webgl2', gl: record, stats, mem, caps: gpuCaps, post, defaultEnvironment: studioHandle,
-      particleHost: { record, programs, features: host.features, report: notify, maxTableRows: caps.maxTextureSize, stats: stats.particles, sampler: particleSampler!, soft: softCapable },
+      particleHost: { record, programs, maxTableRows: caps.maxTextureSize, stats: stats.particles, sampler: particleSampler!, soft: softCapable },
       async createEnvironment(source, options) {
         return environments!.create(source, options);
       },

@@ -544,7 +544,7 @@ export interface RenderScene {
   readonly screen: SceneScreen | null;
   /** Its screen pass chain (SceneOptions.screen as a list; screen-chain.ts), else null. */
   readonly chain: ScreenChain | null;
-  /** The selected-object outline (Scene.createOutline; outline-pass.ts), once made. */
+  /** The selected-object outline (createOutline; outline-pass.ts), while something is selected. */
   outline?: import('./outline-pass.ts').GpuOutline | null;
   readonly lightmapLayers: number;
   readonly meshCount: number;
@@ -1248,9 +1248,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // scale. Decided each frame; the HDR targets are then left as they are (made by the first frame that needs them).
   const sd = scene.direct;
   const sp = scene.split;
-  // The selection's outline is drawn over the canvas, after the output pass and the chain; a view into a texture has none.
-  const outline = !output && !view?.texture ? scene.outline ?? null : null;
-  const direct = !drawVolumes && sd !== null && view === undefined && output === undefined && scene.screen === null && scene.chain === null && scene.effects === null && !outline?.active
+  const outline = scene.outline;
+  const direct = !drawVolumes && sd !== null && view === undefined && output === undefined && scene.screen === null && scene.chain === null && scene.effects === null && !outline
     && scene.lines === null && !scene.hasBlendedGlass && !sp.force && !sp.depth && !sp.show && !sp.skipBlended
     && directSettingsOk(r.post, r.knobs.maxRenderScale);
   stats.direct = direct;
@@ -1259,7 +1258,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // The pass chain, in a view it has passes for.
   const chain = scene.chain !== null && !output && (!view?.texture || scene.chain.plan.textureViews) ? scene.chain : null;
   const hookDepth = scene.screen?.values.def.depth === true && !view?.texture && !output;
-  const screenDepth = (chain !== null && chain.claim(targets, !!view?.texture)) || hookDepth || outline?.needsDepth === true;
+  const screenDepth = (chain !== null && chain.claim(targets, !!view?.texture)) || hookDepth || !!outline?.depth;
   if ((drawVolumes || screenDepth) && !targets.depthReadable) {
     targets.depthReadable = true;
     targets.canvasWidth = 0;
@@ -1439,6 +1438,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
       executeOutputPass(r.output, encoder, display, screen);
       chainRun!.finish(encoder, targets, canvasView(r), view);
     }
+    // The selection's outline, over the canvas: it enters no target a later frame reads.
     outline?.encode(encoder, canvasView(r), targets, camera, t, view);
   }
   // Timer slots written this frame; a pass that did not run must not feed the span.
