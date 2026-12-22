@@ -1,0 +1,69 @@
+# Occlusion culling
+
+`zorzajs/occlusion` makes the GPU leave out static instances that are hidden behind others. From 0.9.0, on WebGPU. The engine never imports it.
+
+```ts
+import { createOcclusionCulling } from 'zorzajs/occlusion';
+
+const scene = await engine.createScene(content);
+const culling = await createOcclusionCulling(scene, { counters: true });
+// later: culling.stats.hidden, culling.remove()
+```
+
+It tests against the depth of the frame it is drawing. It does not change the picture, except which of two surfaces at exactly equal depth wins.
+
+## `createOcclusionCulling`
+
+`createOcclusionCulling(scene: Scene, options?: OcclusionOptions): Promise<OcclusionCulling>` is a load step. Await it before the first frame that should use it.
+
+<!-- members: zorzajs/occlusion OcclusionOptions -->
+| Field | Type | Default | Range and effect |
+| --- | --- | --- | --- |
+| `counters` | `boolean` | `false` | Reads the culling counters back into `stats`, a few frames late. Costs a buffer copy a frame |
+
+It throws for a destroyed or editable scene, a scene with view targets, a second call on one scene and an unknown option.
+
+<!-- members: zorzajs/occlusion OcclusionCulling -->
+| Member | Type | Effect |
+| --- | --- | --- |
+| `stats` | `OcclusionStats` | What the culling does and counted. One object for its life |
+| `remove` | `() => void` | Draws the scene without the culling again and frees its memory |
+
+Destroying the scene also frees the memory.
+
+## What is culled
+
+Each view first draws the solid static instances it saw last frame. It builds a depth pyramid from them, then draws every other instance the pyramid does not hide. The ordinary main pass follows. A cut, an opened door or a new instance changes only how much the first step draws.
+
+| Case | What happens |
+| --- | --- |
+| Alpha-masked materials | Tested, but they hide nothing |
+| Glass, volume-faded, impostor, hooked and custom materials, morphed meshes | Drawn as without the culling |
+| Blended draws and dynamic instances | Drawn as without the culling. Dynamic instances hide nothing |
+| Shadows and picking | Not affected |
+| WebGL 2 | Draws as without the culling. `stats.reason` is `'webgl2'` |
+
+The culling pays when the GPU spends much of the frame on static geometry that is hidden. Otherwise its passes cost more than they save. Compare `engine.stats.gpuMsMean` with and without it in your scene.
+
+`engine.stats` draw and triangle counts stay those of the chunks the CPU chose. The figures of the GPU are in `culling.stats`.
+
+## `OcclusionStats`
+
+<!-- members: zorzajs/occlusion OcclusionStats -->
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `active` | `boolean` | Whether the scene culls by depth |
+| `reason` | `string` | Why it does not: `'webgl2'` or `'removed'`; `''` while active |
+| `candidates` | `number` | Static instance records the culling can draw or leave out |
+| `groups` | `number` | Indirect draws the records share |
+| `admitted` | `number` | With `counters`: records in the chunks the CPU chose |
+| `outside` | `number` | With `counters`: records outside the view |
+| `hidden` | `number` | With `counters`: records hidden by depth |
+| `drawnEarly` | `number` | With `counters`: instances the first step drew |
+| `drawnLate` | `number` | With `counters`: instances the second step drew |
+| `keptNear` | `number` | With `counters`: depth tests given up because a box crosses the near plane |
+| `triangles` | `number` | With `counters`: triangles of the indirect draws |
+| `pyramidWidth` | `number` | Width of the depth pyramid's first level |
+| `pyramidHeight` | `number` | Height of that level |
+| `pyramidLevels` | `number` | Levels of the pyramid |
+| `frame` | `number` | With `counters`: culled main passes up to the one counted |

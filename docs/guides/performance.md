@@ -87,6 +87,16 @@ const scene = await engine.createScene(content, {
 
 Shadows still come from hidden objects. See [Cutoffs](../reference/api/scene-options.md#cutoffs).
 
+In a WebGPU scene where much static geometry stands behind other geometry, the GPU can leave out what is hidden:
+
+```ts
+import { createOcclusionCulling } from 'zorzajs/occlusion';
+
+await createOcclusionCulling(scene);
+```
+
+It does not help every scene, so measure `stats.gpuMsMean` with and without it. See [Occlusion culling](../reference/api/occlusion.md).
+
 ## Stats to check first
 
 Start here when chasing a slowdown. The [Stats reference](../reference/stats.md) lists every field.
