@@ -1,0 +1,142 @@
+// zorzajs/occlusion on a fake device: what it builds and encodes, how it is refused,
+// and that it frees what it made, with remove() or with the scene. The picture itself is checked on a GPU (examples/occlusion-check, the tracks' mode
+// occlusion).
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { createEngine, type Engine, type SceneContent, type SceneOptions } from '../../src/engine.ts';
+import { createOcclusionCulling } from '../../src/occlusion/index.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
+
+const triangle = (name: string) => buildMesh({ name, positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2] });
+const at = (x: number, mesh: number, material: number) => ({ mesh, position: [x, 0, -5] as [number, number, number], materials: [material] });
+
+// Opaque (0), alpha-masked (1) and blended (2). Instanced statics, so every placement is a record of its own.
+const content = (): SceneContent => ({
+  meshes: [triangle('a'), triangle('b')],
+  materials: [{ unlit: true }, { unlit: true, alphaMode: 'mask' }, { unlit: true, alphaMode: 'blend', alpha: 0.5 }],
+  statics: [at(0, 0, 0), at(1, 0, 0), at(2, 0, 0), at(3, 0, 1), at(4, 0, 1), at(5, 1, 0), at(6, 1, 0), at(7, 0, 2)],
+});
+
+interface Recorded { passes: string[]; bundles: Map<string, number> }
+
+/** Records the passes each frame encodes and the indirect draws of every bundle. */
+function record(fake: FakeWebGpu): Recorded {
+  const device = fake.device() as unknown as GPUDevice;
+  const out: Recorded = { passes: [], bundles: new Map() };
+  const createEncoder = device.createCommandEncoder.bind(device);
+  device.createCommandEncoder = (...args) => {
+    const encoder = createEncoder(...args);
+    const render = encoder.beginRenderPass.bind(encoder), compute = encoder.beginComputePass.bind(encoder);
+    encoder.beginRenderPass = (d) => { out.passes.push(d.label!); return render(d); };
+    encoder.beginComputePass = (d) => { out.passes.push(d!.label!); return compute(d); };
+    return encoder;
+  };
+  const createBundle = device.createRenderBundleEncoder.bind(device);
+  device.createRenderBundleEncoder = (d) => {
+    const enc = createBundle(d), draw = enc.drawIndexedIndirect.bind(enc);
+    out.bundles.set(d.label!, 0);
+    enc.drawIndexedIndirect = (b, offset) => { out.bundles.set(d.label!, out.bundles.get(d.label!)! + 1); draw(b, offset); };
+    return enc;
+  };
+  return out;
+}
+
+async function withEngine(run: (engine: Engine, fake: FakeWebGpu, recorded: Recorded) => Promise<void>): Promise<void> {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { backend: 'webgpu', fixedDt: 1 / 60 });
+  try {
+    await run(engine, fake, record(fake));
+    assert.deepEqual(fake.misuse, []);
+  } finally { engine.destroy(); fake.restore(); }
+}
+
+async function frame(engine: Engine, options: SceneOptions = {}) {
+  const scene = await engine.createScene(content(), { mergeStatics: false, ...options });
+  const camera = engine.createCamera();
+  engine.frame(scene, camera, 16);
+  return { scene, camera };
+}
+
+const mainPasses = (passes: readonly string[]) => passes.filter(p => p.startsWith('forward') || p.startsWith('occlusion'));
+const CULLED = ['occlusion early cull', 'forward early', 'occlusion pyramid and late cull', 'forward late', 'forward'];
+
+test('two phases around the pyramid ahead of the main pass, one indirect draw per pipeline, material and mesh', async () => {
+  await withEngine(async (engine, _fake, recorded) => {
+    const { scene, camera } = await frame(engine);
+    assert.deepEqual(mainPasses(recorded.passes), ['forward']);
+    const culling = await createOcclusionCulling(scene);
+    // The first culled frame makes the depth readable and draws the ordinary way.
+    engine.frame(scene, camera, 32);
+    recorded.passes.length = 0;
+    engine.frame(scene, camera, 48);
+    assert.deepEqual(mainPasses(recorded.passes), CULLED);
+    // Groups: mesh a opaque, mesh a masked, mesh b opaque. The masked one never occludes, so the early phase has two
+    // draws. The blended static is no candidate.
+    assert.equal(recorded.bundles.get('static.occlusion.early'), 2);
+    assert.equal(recorded.bundles.get('static.occlusion.late'), 3);
+    assert.deepEqual([culling.stats.active, culling.stats.reason, culling.stats.candidates, culling.stats.groups], [true, '', 7, 3]);
+    assert.equal(engine.stats.lateCompiles, 0);
+    culling.remove();
+    recorded.passes.length = 0;
+    engine.frame(scene, camera, 64);
+    assert.deepEqual(mainPasses(recorded.passes), ['forward']);
+    assert.deepEqual([culling.stats.active, culling.stats.reason], [false, 'removed']);
+  });
+});
+
+test('remove() and destroying the scene both return the buffer bytes', async () => {
+  await withEngine(async (engine) => {
+    const camera = engine.createCamera(), plain = await engine.createScene(content());
+    engine.frame(plain, camera, 16);
+    const base = engine.stats.bufferBytes;
+    for (const remove of [true, false]) {
+      const { scene, camera: c } = await frame(engine);
+      const without = engine.stats.bufferBytes;
+      const culling = await createOcclusionCulling(scene, { counters: true });
+      engine.frame(scene, c, 32);
+      engine.frame(scene, c, 48);
+      assert.ok(engine.stats.bufferBytes > without);
+      if (remove) {
+        culling.remove();
+        engine.frame(scene, c, 64);
+        assert.equal(engine.stats.bufferBytes, without);
+      }
+      scene.destroy();
+      engine.frame(plain, camera, 80);
+      assert.equal(engine.stats.bufferBytes, base);
+    }
+  });
+});
+
+test('bad options, a second call, a destroyed scene and an editable scene are refused by name', async () => {
+  await withEngine(async (engine) => {
+    const { scene } = await frame(engine);
+    for (const options of [1, 'yes', { counter: true }]) {
+      await assert.rejects(createOcclusionCulling(scene, options as never), /createOcclusionCulling: options is/);
+    }
+    const first = createOcclusionCulling(scene);
+    await assert.rejects(createOcclusionCulling(scene), /already has occlusion culling/);
+    await first;
+    await assert.rejects(createOcclusionCulling(scene), /already has occlusion culling/);
+    const gone = await frame(engine);
+    const pending = createOcclusionCulling(gone.scene);
+    gone.scene.destroy();
+    await assert.rejects(pending, /destroyed/);
+    await assert.rejects(createOcclusionCulling(gone.scene), /destroyed/);
+    const editable = await frame(engine, { editable: true });
+    await assert.rejects(createOcclusionCulling(editable.scene), /editable/);
+  });
+});
+
+test('webgl2 draws the ordinary way and says why', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60 });
+  try {
+    const { scene } = await frame(engine);
+    const culling = await createOcclusionCulling(scene);
+    assert.deepEqual([culling.stats.active, culling.stats.reason], [false, 'webgl2']);
+    culling.remove();
+  } finally { engine.destroy(); }
+});

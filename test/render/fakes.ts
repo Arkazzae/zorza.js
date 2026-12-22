@@ -207,6 +207,8 @@ export function installFakeWebGpu(options: {
       setIndexBuffer(buffer: Refs): void { refs.push(present(buffer, 'setIndexBuffer')); },
       draw(): void {},
       drawIndexed(): void {},
+      drawIndexedIndirect(args: Refs): void { refs.push(present(args, 'drawIndexedIndirect')); },
+      dispatchWorkgroups(): void {},
       setViewport(): void {},
       setScissorRect(): void {},
       setBlendConstant(): void {},
@@ -316,6 +318,7 @@ export function installFakeWebGpu(options: {
             if (p.timestampWrites) refs.push(p.timestampWrites.querySet);
             return recorder(refs);
           },
+          clearBuffer(b: Refs): void { refs.push(b); },
           copyBufferToBuffer(a: Refs, _ao: number, b: Refs): void { refs.push(a, b); },
           copyBufferToTexture(a: { buffer: Refs }, b: { texture: Refs }): void { refs.push(a.buffer, b.texture); },
           copyTextureToTexture(a: { texture: Refs }, b: { texture: Refs }): void { refs.push(a.texture, b.texture); },

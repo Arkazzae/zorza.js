@@ -1,0 +1,214 @@
+// zorzajs/occlusion must never change the picture. Two engines draw the same scene, one without it and one with
+// it, and every frame's canvas must be byte-identical, the first frame after each change included: a jump without
+// engine.cut(), a slit narrower than a pixel (at an odd size, so that one sample of a pixel may see through it), a door
+// moved and removed, an object spawned, glass that splits the main pass, sun shadows cast by hidden boxes, two views
+// taking turns, a resize to odd sizes, remove(); with 4 samples (tier medium) and 1 (low). WebGL 2 draws the ordinary
+// way and says so. The last check drops every instance on purpose, to show that the comparison sees a missing object.
+import { createEngine, lookAt, type Tier } from '../../src/index.ts';
+import { createOcclusionCulling, type OcclusionCulling } from '../../src/occlusion/index.ts';
+import { box } from '../../src/asset/primitives.ts';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
+
+const params = new URLSearchParams(location.search);
+const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+
+/** A square grid of holes, for the alpha-masked panel. */
+async function holes(): Promise<ImageBitmap> {
+  const size = 64, pixels = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    pixels.set([200, 200, 60, ((x >> 3) + (y >> 3)) % 2 ? 255 : 0], (y * size + x) * 4);
+  }
+  return createImageBitmap(new ImageData(pixels, size, size), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+}
+
+function cube(width = 1, height = 1, depth = 1) {
+  const shape = box(width, height, depth);
+  return buildMesh({ name: `box ${width} ${height} ${depth}`, positions: shape.positions, indices: shape.indices, normals: shape.normals, uvs: shape.uvs });
+}
+
+const PALETTE: readonly [number, number, number][] = [[0.9, 0.1, 0.1], [0.1, 0.9, 0.1], [0.15, 0.25, 0.95], [0.9, 0.1, 0.9], [0.1, 0.9, 0.9]];
+// Materials after the palette: floor, wall, mask, glass.
+const FLOOR = PALETTE.length, WALL = FLOOR + 1, MASK = WALL + 1, GLASS = MASK + 1;
+
+type Vec = [number, number, number];
+type Boxes = { mesh: number; position: Vec; scale: Vec | number; materials: number[] }[];
+
+function statics(): Boxes {
+  const list: Boxes = [];
+  const put = (position: Vec, scale: Vec | number, material: number) => list.push({ mesh: 0, position, scale, materials: [material] });
+  put([0, -0.5, -20], [80, 1, 80], FLOOR);
+  // A wall with a doorway from x = −1 to 1, and left of it a slit 4 cm wide at x = −5.
+  put([-7.52, 2.5, -5], [4.96, 5, 0.4], WALL);
+  put([-2.99, 2.5, -5], [3.98, 5, 0.4], WALL);
+  put([5.5, 2.5, -5], [9, 5, 0.4], WALL);
+  // Boxes behind the wall, seen only through the doorway, the slit and from above.
+  for (let i = 0; i < 400; i++) {
+    put([(i % 20) * 0.9 - 8.5, 0.3 + (i % 3) * 0.31, -7 - Math.floor(i / 20) * 1.1], 0.6, i % PALETTE.length);
+  }
+  // In front of the wall.
+  for (let i = 0; i < 5; i++) put([i * 2 - 4, 0.4, -2.5], 0.8, i % PALETTE.length);
+  put([7, 1.5, -2], [3, 3, 0.1], MASK);
+  put([7, 0.5, -3.5], 1, 0);
+  put([-4, 1.2, -1.2], [2, 2, 0.05], GLASS);
+  return list;
+}
+
+async function open(tier: Tier, occlusion: boolean) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 320;
+  canvas.height = 180;
+  document.body.append(canvas);
+  const engine = await createEngine(canvas, { tier, backend, fixedDt: 1 / 60 });
+  Object.assign(engine.post, { toneMapper: 'none', dither: 0, sharpen: 0, renderScale: 1, bloom: 0, dynamicResolution: false, autoExposure: false, depthOfField: false });
+  const scene = await engine.createScene({
+    // The door is a mesh of its own: an instance takes no unequal scale without SceneOptions.stretch.
+    meshes: [cube(), cube(2, 5, 0.3)],
+    textures: [{ name: 'holes', usage: 'color', colorSpace: 'srgb', image: await holes() }],
+    materials: [
+      ...PALETTE.map(color => ({ color, unlit: true })),
+      { color: [0.5, 0.5, 0.5], roughness: 0.9 }, { color: [0.7, 0.6, 0.5], roughness: 0.8 },
+      { colorTexture: 0, alphaMode: 'mask' as const, alphaCutoff: 0.5 },
+      { color: [0.8, 0.9, 1], roughness: 0, glass: { transmission: 1 } },
+    ],
+    statics: statics(),
+    lights: [{ kind: 'directional', direction: [0.4, -1, -0.5], color: [1, 1, 1], intensity: 2, castShadows: true, shadow: { cascades: 2, distance: 40 } }],
+  }, { chunkSize: 6 });
+  const culling: OcclusionCulling | null = occlusion ? await createOcclusionCulling(scene, { counters: true }) : null;
+  scene.clearColor.fill(0.05);
+  const camera = engine.createCamera({ fovY: Math.PI / 3, near: 0.05 });
+  const second = engine.createCamera({ fovY: Math.PI / 3, near: 0.05 });
+  let time = 0;
+  return { engine, scene, culling, camera, second, canvas, tick: () => (time += 16), close: () => { engine.destroy(); canvas.remove(); } };
+}
+
+type Pose = readonly [Vec, Vec];
+
+const FRONT: Pose = [[0.3, 1.6, 6], [0, 1.4, -5]];
+const STEPS: readonly { name: string; pose: Pose; door?: 'shut' | 'open' | 'gone'; spawn?: boolean; size?: [number, number]; slit?: boolean }[] = [
+  { name: 'the wall from the front, door shut', pose: FRONT, door: 'shut' },
+  { name: 'door opens', pose: FRONT, door: 'open' },
+  { name: 'door shuts', pose: FRONT, door: 'shut' },
+  { name: 'door removed', pose: FRONT, door: 'gone' },
+  { name: 'over the wall (jump, no cut)', pose: [[0, 14, 4], [0, 0, -16]] },
+  { name: 'fast turn away', pose: [[0, 14, 4], [30, 0, 6]] },
+  { name: 'and back', pose: FRONT },
+  { name: 'through the slit', pose: [[-5, 1.5, -0.5], [-5, 1.3, -10]] },
+  { name: 'behind the wall', pose: [[0, 2, -30], [0, 1, -5]] },
+  { name: 'spawned behind the wall', pose: FRONT, spawn: true },
+  { name: 'seen from the side', pose: [[14, 2, -8], [0, 1, -8]] },
+  { name: 'resized', pose: FRONT, size: [256, 144] },
+  { name: 'a slit narrower than a pixel, odd size', pose: [[-5, 1.5, 20], [-5, 1.3, -10]], size: [321, 181], slit: true },
+  { name: 'odd size, the wall from the front', pose: FRONT, size: [255, 143] },
+  { name: 'resized back', pose: [[-2, 1.6, 5], [1, 1, -8]], size: [320, 180] },
+];
+
+function differing(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
+  let n = 0;
+  for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) n++;
+  return n;
+}
+
+/** Rows where the middle column, on which the slit lies, differs from the wall beside it. */
+function seenThrough(image: Uint8ClampedArray, width: number, height: number): number {
+  let rows = 0;
+  for (let y = height >> 2; y < height - (height >> 2); y++) {
+    let differs = false;
+    for (let x = (width >> 1) - 1; x <= (width >> 1) + 1; x++) {
+      const at = (y * width + x) * 4, beside = (y * width + (width >> 1) - 6) * 4;
+      if (Math.abs(image[at] - image[beside]) + Math.abs(image[at + 1] - image[beside + 1]) + Math.abs(image[at + 2] - image[beside + 2]) > 24) differs = true;
+    }
+    if (differs) rows++;
+  }
+  return rows;
+}
+
+async function run(tier: Tier): Promise<void> {
+  const off = await open(tier, false), on = await open(tier, true);
+  const players = [off, on];
+  const doors = players.map(p => p.scene.add(1, { position: [0, 2.5, -5], material: WALL }));
+  const draw = async (pose: Pose): Promise<[Uint8ClampedArray, Uint8ClampedArray]> => {
+    await new Promise(requestAnimationFrame);
+    const images = players.map((p) => {
+      lookAt(p.camera, ...pose[0], ...pose[1]);
+      p.engine.frame(p.scene, p.camera, p.tick());
+      return readCanvas(p.canvas);
+    });
+    return images as [Uint8ClampedArray, Uint8ClampedArray];
+  };
+  // Load the lazy parts and settle: the same frames on both.
+  for (let i = 0; i < 4; i++) await draw(FRONT);
+  let hidden = 0, drawn = 0;
+  for (const step of STEPS) {
+    players.forEach((p, i) => {
+      const door = doors[i];
+      if (step.door === 'open') door.position.x = 2.2;
+      else if (step.door === 'shut') door.position.x = 0;
+      else if (step.door === 'gone') door.remove();
+      if (step.spawn) p.scene.add(0, { position: [0, 3, -9], scale: 2, material: 3 });
+      if (step.size) { p.canvas.width = step.size[0]; p.canvas.height = step.size[1]; }
+    });
+    let worst = 0, through = 0;
+    // The first frame of the change, then two more.
+    for (let frame = 0; frame < 3; frame++) {
+      const [a, b] = await draw(step.pose);
+      worst = Math.max(worst, differing(a, b));
+      if (step.slit) through = seenThrough(a, off.canvas.width, off.canvas.height);
+    }
+    if (step.slit) check(`${tier}: ${step.name}: something shows through it`, through > 0, { rows: through });
+    check(`${tier}: ${step.name}: same picture`, worst === 0, { differing: worst });
+    const s = on.culling!.stats;
+    if (s !== null) { hidden = Math.max(hidden, s.hidden); drawn = Math.max(drawn, s.drawnEarly); }
+  }
+  const state = on.culling!.stats;
+  if (backend === 'webgl2') {
+    check(`${tier}: WebGL 2 says it draws the ordinary way`, !state.active && state.reason === 'webgl2', { reason: state.reason });
+  } else {
+    check(`${tier}: instances were hidden and drawn early`, hidden > 100 && drawn > 0, { hidden, drawn, groups: state.groups });
+  }
+
+  // Two cameras taking the canvas's halves, turning against each other.
+  const lists = await Promise.all(players.map(p => p.engine.prepareViews(p.scene, [
+    { camera: p.camera, rect: { x: 0, y: 0, width: 160, height: 180 } },
+    { camera: p.second, rect: { x: 160, y: 0, width: 160, height: 180 } },
+  ])));
+  let worst = 0;
+  for (let i = 0; i < 8; i++) {
+    await new Promise(requestAnimationFrame);
+    const [a, b] = players.map((p, k) => {
+      lookAt(p.camera, i % 2 ? -5 : 0, 1.6, 5, i % 2 ? -5 : 0, 1, -8);
+      lookAt(p.second, i % 4 < 2 ? 0 : 6, 12, -35, 0, 0, -8);
+      p.engine.frameViews(p.scene, lists[k], p.tick());
+      return readCanvas(p.canvas);
+    });
+    worst = Math.max(worst, differing(a, b));
+  }
+  check(`${tier}: two views: same picture`, worst === 0, { differing: worst });
+  const errors = players.reduce((n, p) => n + p.engine.stats.gpuErrors + p.engine.stats.lateCompiles, 0);
+  check(`${tier}: no GPU errors or late compiles`, errors === 0, { errors });
+
+  if (backend === 'webgpu') {
+    const { culling } = on.culling as OcclusionCulling & { culling: { fault: { limit: number } } };
+    culling.fault.limit = 0;
+    let caught = 0;
+    for (let i = 0; i < 3; i++) { const [a, b] = await draw(FRONT); caught = Math.max(caught, differing(a, b)); }
+    check(`${tier}: a dropped instance would be seen`, caught > 100, { differing: caught });
+    on.culling!.remove();
+    let after = 0;
+    for (let i = 0; i < 3; i++) { const [a, b] = await draw(FRONT); after = Math.max(after, differing(a, b)); }
+    check(`${tier}: after remove(): same picture`, after === 0 && on.culling!.stats.reason === 'removed', { differing: after });
+  }
+  off.close();
+  on.close();
+}
+
+async function main(): Promise<void> {
+  harness.stats.backend = backend;
+  harness.stats.checks = checks;
+  await run('medium');
+  await run('low');
+  finishChecks();
+  const tick = () => { harness.frame++; requestAnimationFrame(tick); };
+  tick();
+}
+main().catch(e => fail(String((e as Error)?.stack ?? e)));
