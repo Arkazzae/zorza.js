@@ -3,6 +3,7 @@
 //   edits       the edited picture differs from the picture of the content as loaded, so the comparison means something;
 //   restored    the second engine draws the same picture, to the bit;
 //   again       saving the restored scene gives the same text, byte for byte;
+//   subtree     a group saved alone, removed from the running scene and added again draws the same picture;
 //   changed     a snapshot whose asset bytes changed is refused and names the asset.
 // ?backend=webgl2 runs every case on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/snapshot-check/index.html --frames 3 [--url-params backend=webgl2]
@@ -11,7 +12,7 @@ import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
-import { restoreScene, saveScene, snapshotToJson } from '../../src/snapshot/index.ts';
+import { addSubtree, restoreScene, saveScene, snapshotToJson } from '../../src/snapshot/index.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -124,6 +125,15 @@ async function main(): Promise<void> {
 
   const again = save(restored.scene, eye, second.engine);
   check('again', again === text, { first: text.length, second: again.length });
+
+  // The house is saved on its own, taken out of the running scene and put back.
+  const house = restored.scene.findByName('house')!;
+  const saved2 = saveScene(restored.scene, { root: house });
+  house.remove();
+  const without = diffImages(draw(second, restored.scene, eye), saved, W);
+  addSubtree(second.engine, restored.scene, saved2);
+  const back = diffImages(draw(second, restored.scene, eye), saved, W);
+  check('subtree', without.pixels > 2000 && back.pixels === 0, { gone: without.pixels, ...back });
 
   let refused = '';
   await restoreScene(second.engine, text, { resolve: () => ({ ...resolve(), assets: { level: ASSET.slice(1) } }) })
