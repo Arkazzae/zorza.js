@@ -9,7 +9,6 @@ export function readMeshPlacements(fields: TocFields, bytes: Uint8Array, name: s
 }
 import type { PackToc, TocModel } from './pack-toc.ts';
 import { checkMaterialVariants } from './pack-toc-variants.ts';
-import { pointerProperty, pointerSize } from '../core/pointer-properties.ts';
 
 // The GLB importer calls the same checks before copying a projection or a light. Keep glTF's original
 // clipping planes and magnification signs. Runtime projection limits do not apply to these records.
@@ -129,27 +128,8 @@ function checkAuthored(fields: TocFields, model: TocModel, i: number, meshes: un
   return worlds;
 }
 
-function checkProperties(fields: TocFields, toc: PackToc): void {
-  const { arr, fail, int, obj, vec } = fields;
-  for (const [i, clip] of toc.clips.entries()) {
-    if (clip.properties === undefined) continue;
-    const p = `clips[${i}].properties`;
-    if (clip.encoding !== 'sampled-f32') fail(`clips[${i}].encoding`, "a clip with properties is 'sampled-f32'");
-    for (const [k, value] of arr(clip.properties, p).entries()) {
-      const q = `${p}[${k}]`, t = obj(value, q);
-      const row = pointerProperty(t.property);
-      if (row === undefined) fail(`${q}.property`, `is not a property this reader animates: ${String(t.property)}`);
-      const count = row!.object === 'material' ? toc.models[clip.model].materials.length : Number.MAX_SAFE_INTEGER;
-      int(t.index, `${q}.index`, 0, count - 1);
-      vec(t.rest, `${q}.rest`, pointerSize(row!.type));
-      if (t.other !== undefined) vec(t.other, `${q}.other`, row!.name === 'emissiveStrength' ? 3 : 1);
-    }
-  }
-}
-
 export function checkAuthoredScenes(fields: TocFields, toc: PackToc): PackToc {
   const { fail } = fields;
-  checkProperties(fields, toc);
   for (const [i, m] of toc.meshes.entries()) {
     if (m.placements === undefined) continue;
     const p = `meshes[${i}].placements`, held = toc.sections[m.placements];

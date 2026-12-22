@@ -512,9 +512,8 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
         if (!(TOC_TARGET_SLOTS as readonly unknown[]).includes(t.slot)) fail(`${p}.targets[${k}].slot`, `is not one of ${TOC_TARGET_SLOTS.join(', ')}`);
       }
       if (c.encoding !== CLIP_ENCODING_SAMPLED_F32) fail(`${p}.encoding`, `a clip with material targets is '${CLIP_ENCODING_SAMPLED_F32}'`);
-    }
-    // Property targets are checked with the optional data (pack-toc-authored.ts).
-    if (skeleton === -1 && c.targets === undefined && c.properties === undefined) {
+    } else if (skeleton === -1 && !c.properties) {
+      // Property targets are checked where they are played (src/anim/property-tracks.ts).
       fail(`${p}.skeleton`, 'is −1 on a clip without material targets or properties');
     }
     fin(c.duration, `${p}.duration`);

@@ -10,7 +10,7 @@
 
 import { fail } from '../core/assert.ts';
 import type { ClipData, ReducedClipData, SkeletonData } from '../asset/pack-reader.ts';
-import type { TocAuthoredScene, TocPropertyTarget } from '../asset/pack-format.ts';
+import type { TocAuthoredScene, TocClip, TocPropertyTarget } from '../asset/pack-format.ts';
 import { pointerProperty, pointerSize, type PointerProperty } from '../core/pointer-properties.ts';
 import type { AnimModel } from './player.ts';
 import type { AnimInstance, AnimWorld } from './world.ts';
@@ -25,10 +25,32 @@ export interface AnimProperty extends TocPropertyTarget {
 const WEIGHTS = 3, PROPERTY = 7;
 
 /**
+ * A property clip's table and channels, refused by name where the pack does not hold what they claim: the reader only
+ * bounds them. `materials`: how many the model has.
+ */
+function checkClip(clip: ClipData, table: readonly TocPropertyTarget[], materials: number): void {
+  const at = `bindProperties: clip '${clip.name}'`;
+  const floats = (v: unknown, n: number): boolean => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
+  for (const t of table) {
+    const row = pointerProperty(t.property);
+    if (row === undefined) fail(`${at}: not a property this reader animates: ${String(t.property)}`);
+    if (!Number.isInteger(t.index) || t.index < 0 || (row.object === 'material' && t.index >= materials)
+      || !floats(t.rest, pointerSize(row.type))) fail(`${at}: property '${row.name}' has a bad index or rest value`);
+    if (t.other !== undefined && !floats(t.other, row.name === 'emissiveStrength' ? 3 : 1)) fail(`${at}: property '${row.name}' has a bad partner value`);
+  }
+  for (let c = 0; c < clip.channelPath.length; c++) {
+    if (clip.channelPath[c] === PROPERTY && clip.channelWeights![c] !== table[clip.channelJoint[c]]?.rest.length) fail(`${at}: channel ${c} moves no property of its size`);
+  }
+}
+
+/**
  * The model's skeleton and clips with its property channels turned into weights channels after the morph weights, and
  * the table of those properties. `skeleton` null: a model without one. Load time.
  */
-export function propertyWeights(skeleton: SkeletonData | null, clips: readonly (ClipData | ReducedClipData)[]): {
+export function propertyWeights(
+  skeleton: SkeletonData | null, clips: readonly (ClipData | ReducedClipData)[],
+  entries: readonly TocClip[], materials: number,
+): {
   skeleton: SkeletonInput; clips: (ClipData | ReducedClipData)[]; properties: AnimProperty[];
 } {
   const base: SkeletonInput = skeleton ?? {
@@ -37,9 +59,14 @@ export function propertyWeights(skeleton: SkeletonData | null, clips: readonly (
   const weights = Array.from(base.morphWeights ?? []);
   const properties: AnimProperty[] = [];
   const byKey = new Map<string, AnimProperty>();
-  const out = clips.map((clip) => {
-    if (!('properties' in clip) || clip.properties === undefined) return clip;
-    const table = clip.properties.map((target) => {
+  const out = clips.map((clip, i) => {
+    const { properties: targets, encoding } = entries[i];
+    if (targets === undefined) return clip;
+    // A reduced clip has no property channel.
+    if (encoding !== 'sampled-f32' || !Array.isArray(targets)) return fail(`bindProperties: clip '${clip.name}' with properties is not 'sampled-f32'`);
+    const sampled = clip as ClipData;
+    checkClip(sampled, targets, materials);
+    const table = targets.map((target) => {
       const key = `${target.property} ${target.index}`;
       let entry = byKey.get(key);
       if (entry === undefined) {
@@ -50,9 +77,9 @@ export function propertyWeights(skeleton: SkeletonData | null, clips: readonly (
       }
       return entry;
     });
-    const channelJoint = Uint16Array.from(clip.channelJoint), channelPath = Uint8Array.from(clip.channelPath);
+    const channelJoint = Uint16Array.from(sampled.channelJoint), channelPath = Uint8Array.from(sampled.channelPath);
     const channelWeights = new Uint16Array(channelPath.length);
-    if (clip.channelWeights) channelWeights.set(clip.channelWeights);
+    channelWeights.set(sampled.channelWeights ?? []);
     for (let c = 0; c < channelPath.length; c++) {
       if (channelPath[c] !== PROPERTY) continue;
       const entry = table[channelJoint[c]];
@@ -60,7 +87,7 @@ export function propertyWeights(skeleton: SkeletonData | null, clips: readonly (
       channelPath[c] = WEIGHTS;
       channelWeights[c] = entry.rest.length;
     }
-    return { ...clip, channelJoint, channelPath, channelWeights };
+    return { ...sampled, channelJoint, channelPath, channelWeights };
   });
   return { skeleton: { ...base, morphWeights: weights }, clips: out, properties };
 }
