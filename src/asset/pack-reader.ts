@@ -13,7 +13,7 @@
 // in buffer mode.
 
 import { parseBaseToc, tocFields } from './pack-toc-check.ts';
-import { placeSharedModel } from './place-copies.ts';
+import { placeMesh } from './place-copies.ts';
 import {
   CLIP_ENCODING_REDUCED_Q16,
   CLIP_ENCODING_SAMPLED_F32,
@@ -769,7 +769,7 @@ export class Pack {
         }
       }
     }
-    const copies = m.placements === undefined ? undefined : (await authored()).readPlacements(await this.section(m.placements), m.name);
+    const copies = m.placements === undefined ? undefined : (await authored()).readMeshPlacements(tocFields, await this.section(m.placements), m.name);
     const submeshes: SubmeshDesc[] = m.submeshes.map((s) => ({ firstIndex: s.firstIndex, indexCount: s.indexCount, material: s.material }));
     const instanceSources = m.parts.flatMap((p) => p.node === undefined ? []
       : [{ firstIndex: p.firstIndex, indexCount: p.indexCount, node: p.node, instance: p.instance! }]);
@@ -1341,7 +1341,26 @@ export function placeModel(
       return { mesh, position, rotation, scale };
     });
 }
-export { placeSharedModel };
+/**
+ * placeModel for a model packed with `sharedGeometry` (PackInput.sharedGeometry): static placements for every static
+ * mesh, one per copy for a mesh kept once, each with its source. It places any other model as placeModel does, and
+ * content that came from a worker like content read here.
+ * @throws {PackError} For an unknown model, and for a scale per axis that would shear a turned copy.
+ */
+export function placeSharedModel(
+  content: PackContent,
+  model: string,
+  position: ArrayLike<number>,
+  rotation: ArrayLike<number> = [0, 0, 0, 1],
+  scale: number | ArrayLike<number> = 1,
+): StaticInstanceDesc[] {
+  const entry = content.models.get(model);
+  if (!entry) throw new PackError(`pack: model '${model}' is not in this content`);
+  return entry.meshes
+    .filter((i) => content.meshes[i].layout === 'static')
+    .flatMap((mesh) => placeMesh(mesh, content.meshes[mesh], position, rotation, scale, (message) => { throw new PackError(`pack: ${message}`); }));
+}
+
 export type { PackHeader, PackToc, ReducedClipFields, TocModelNode, TocTexture, TocTextureVariant } from './pack-format.ts';
 export type { TocAuthoredScene, TocAuthoredNode, TocAuthoredLight, TocAuthoredCamera, TocAuthoredExtras } from './pack-format.ts';
 export { authoredCameras } from './authored-view.ts';
