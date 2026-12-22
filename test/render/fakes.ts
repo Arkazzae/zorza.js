@@ -209,6 +209,7 @@ export function installFakeWebGpu(options: {
       setViewport(): void {},
       setScissorRect(): void {},
       setBlendConstant(): void {},
+      setStencilReference(): void {},
       executeBundles(bundles: Refs[]): void { for (const b of bundles) refs.push(present(b, 'executeBundles')); },
       dispatchWorkgroups(): void { bump(created, 'dispatch'); },
       end(): void {},
