@@ -49,11 +49,25 @@ resolve: () => ({ content, options: { fog: { density: 0.01 }, hooks }, assets })
 
 ## Find out what was left out
 
-`onOmitted` tells you about a `follow()` binding, an attachment, listeners or a playing animation. Set them up again after the restore.
+`onOmitted` tells you about bindings, attachments, listeners, animation, particles, lines and volumes. Set them up again after the restore.
 
 ```ts
-saveScene(scene, { onOmitted: ({ id, what }) => console.warn(`${id}: ${what} is not saved`) });
+saveScene(scene, { onOmitted: ({ what, count }) => console.warn(`${count} × ${what} not saved`) });
 ```
+
+## Put a saved room back
+
+`root` saves one group with what it holds, and `addSubtree` adds it to the scene that runs. The scene must have the meshes and materials already.
+
+```ts
+import { addSubtree, saveScene } from 'zorzajs/snapshot';
+
+const saved = saveScene(scene, { root: room });
+const copy = addSubtree(engine, scene, saved, { parent: house });
+copy.remove();
+```
+
+A lamp that casts shadows cannot be added this way.
 
 ## Changed assets
 

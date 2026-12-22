@@ -20,12 +20,13 @@ It throws `EngineError` when the scene is destroyed or was created with `SceneOp
 <!-- members: zorzajs/snapshot SaveOptions -->
 | Option | Meaning |
 | --- | --- |
+| `root` | A group, or one object, to save with everything below it |
 | `assets` | The assets of the content by name: bytes, or a hash from `hashAsset` |
 | `cameras` | The cameras to keep, by name |
 | `placements` | The `addAuthoredModel` placements to keep, by an id of your choice |
 | `post` | `engine.post`, to keep the post-processing settings |
 | `variants` | Names the material choice of an object, in place of its materials |
-| `onOmitted` | Called once for each thing of the scene that the snapshot leaves out |
+| `onOmitted` | Called once for each kind of thing that the snapshot leaves out |
 
 Without `placements`, the instances of a placement are saved as plain instances.
 
@@ -62,9 +63,61 @@ It throws `EngineError` with the path in the snapshot, such as `snapshot.nodes[3
 | `cameras` | The cameras by name |
 | `instances` | Instances by their id in the snapshot |
 | `nodes` | Groups and linked objects by id |
+| `root` | The root of a subtree snapshot |
 | `placements` | Placements by the id you gave them |
 | `blocks` | The `addMany` blocks, in the saved order |
 | `missing` | `{ id, variant }` for each choice that could not be selected; those objects keep the authored materials |
+
+## Save a subtree
+
+`saveScene(scene, { root })` saves one group or one object and what hangs below it. From 0.9.0. The root keeps its pose in its parent's space, and the parent is not saved.
+
+A subtree holds its objects, their tags, their lights and the named cameras inside it. It holds the live values of the materials its objects use. It holds no scene settings, post settings, screen passes or `addMany` blocks. `assets` are the ones you pass, so pass those the subtree needs.
+
+A packed placement is saved whole when the subtree holds one of its packed nodes. Name it in `placements`.
+
+A light, a camera or a packed node cannot be the root. Save the group that holds it.
+
+## `addSubtree(engine, scene, snapshot, options?)`
+
+`addSubtree(engine: Engine, scene: Scene, snapshot: SceneSnapshot | string, options?: AddSubtreeOptions): AddedSubtree` adds a copy of a saved subtree to a scene that runs. You can call it many times. It allocates, so call it outside the frame loop.
+
+```ts
+const room = saveScene(scene, { root: roomGroup });
+const copy = addSubtree(engine, scene, room, { parent: house });
+copy.remove();
+```
+
+A scene takes no new meshes or materials while it runs. So the scene must hold them already, or the call names what it lacks. It also refuses a light that casts shadows, because shadow views are made with the scene. On a refusal nothing of the copy stays.
+
+Each copy has ids of its own. A taken node id or light name gets a number, such as `room#2`. The maps of the result use the saved ids. Tags repeat, so `findByTag` finds each copy.
+
+<!-- members: zorzajs/snapshot AddSubtreeOptions -->
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `parent` | none | The node the copy goes under |
+| `pack` | none | The pack content that placements are placed from |
+| `cameras` | none | Cameras to write into, by name; a missing one is created |
+| `variants` | none | Selects a saved material choice |
+| `assets` | none | Bytes or hashes of the assets, to refuse a changed one |
+| `materialValues` | `false` | Writes the saved material values, which every user of the material shares |
+| `migrations` | none | Converts snapshots of an older version |
+
+<!-- members: zorzajs/snapshot AddedSubtree -->
+| Member | Meaning |
+| --- | --- |
+| `root` | The copy of the root |
+| `instances` | Instances by their saved id |
+| `nodes` | Groups and linked objects by saved id |
+| `lights` | The lights added |
+| `cameras` | The cameras by name |
+| `placements` | The placements by saved id |
+| `missing` | Choices that could not be selected |
+| `remove` | Removes all of the copy, and the tags of its cameras |
+
+A root that had no group node in the save comes back as a plain instance. Without `parent`, an object that was saved out of a group keeps its pose and loses the node's `name` and `data`.
+
+`restoreScene` also reads a subtree. It creates a scene from the content and adds the subtree at its root. The content's own lights stay.
 
 ## `hashAsset(bytes)`
 
@@ -87,31 +140,41 @@ Both refuse the following and name the path:
 
 ## What a snapshot holds
 
-Groups and their tree, ids, names, `data` and tags. Mesh and model instances with their pose, visibility, tint, material of each submesh, UV transform, user values, instance fields, shadow casting, visibility mask and light mask. `addMany` blocks. Lights, the cameras you name and packed placements. Live material values and hook parameters, screen pass parameters, exposure, environment intensity, clear colour, layer intensities, fog, ambient light and, on request, the post settings.
+Groups and their tree, ids, names, `data` and tags. Mesh and model instances with their pose, visibility, tint, material of each submesh, UV transform and user values. Their instance fields, morph weights, shadow casting, visibility mask and light mask.
+
+`addMany` blocks, lights, the cameras you name and packed placements. Live material values and hook parameters, and screen pass parameters. Exposure, environment intensity, clear colour, layer intensities, light culling, fog, ambient light and, on request, the post settings.
 
 Numbers come back equal within float32.
 
 ## What a snapshot cannot hold
 
-`onOmitted` reports these:
+`onOmitted` receives `{ what, count, ids }`, once for each of these that the scene has:
 
-- `follow()` bindings;
-- joint attachments, and other attachments that are not `instance.parent`;
-- event listeners;
-- a playing animation. State graphs and animation parameters are not saved either, and give no report.
+<!-- members: zorzajs/snapshot SnapshotOmission -->
+| Member | Meaning |
+| --- | --- |
+| `what` | The kind, as in the list below |
+| `count` | How many there are |
+| `ids` | The objects concerned; empty for a kind that belongs to the scene |
 
-These are left out without a report:
+- `follow`: `follow()` bindings;
+- `joint attachment` and `attachment`: attachments other than a saved `instance.parent`, also one that leaves a subtree;
+- `listeners`: event listeners;
+- `animation`: a model's clip, state graph, parameters and layers;
+- `placement node`: a packed node outside the subtree, of a placement the subtree saves;
+- `particles` (emitters), `lines` (line sets, guides among them), `volumes`, `water`, `irradiance grid` and `labels`.
+
+A subtree reports the object kinds only.
+
+These are left out without a report, because the engine cannot see them or cannot compare them with the content:
 
 - geometry, textures, code and GPU resources, which come from your assets and options;
-- morph weights and joint offsets;
-- particles and emitters, lines, volumes, the irradiance grid, water, atmosphere, labels and guides;
-- streaming state, views and render targets;
-- texture transforms of materials and `lightCulling`;
-- edits of an editable scene, which is refused.
+- world streaming, atmospheres (their volume is counted), and views and render targets;
+- joints from `allocateJoints`, and animations you drive through `zorzajs/anim` yourself;
+- texture transforms of materials that you changed;
+- camera tags, after you remove a copy by its root node in place of `remove()`.
 
-A snapshot covers the whole scene. It cannot save one subtree.
-
-A model instance keeps its own part materials, so the snapshot holds none for it.
+An editable scene is refused. A model instance keeps its own part materials, so the snapshot holds none for it.
 
 ## Ids and tags
 
