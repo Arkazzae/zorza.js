@@ -158,6 +158,8 @@ npx zorzajs pack forest.glb --shared-geometry --out forest.bin
 - A copy is 48 bytes before compression. 125 copies of a box take 6.6 KB of geometry and placements instead of 81 KB.
 - Each copy draws as one instance, so it takes an instance slot (`SceneOptions.maxInstances`). Unequally scaled and mirrored copies draw with the mesh's [stretch](scene-options.md) pipelines.
 - Skinned, morphed and animated geometry, points and lines, volume materials and sheared copies are baked as without the option, with a warning.
+- Placed as statics, the copies cost more draw calls than the baked mesh. WebGPU culls statics by chunk (`SceneOptions.chunkSize`), so copies of one submesh draw as one instanced call for each chunk they stand in, and for each of uniform, per-axis and mirrored scales, which use different pipelines.
+- The 125 copies of `examples/shared-geometry-check` stand in 4 chunks with all 3 kinds, so they draw in 12 calls; baked, they draw in 1. WebGL 2 and `scene.add` do not split them by chunk.
 - A mesh that one copy shows is baked, so a model without copies keeps its bytes.
 - Readers before 0.9.0 ignore the placements and draw one copy. Do not use it for packs those must read.
 - It does not go with `impostor`, and `addMany` refuses such a model.
