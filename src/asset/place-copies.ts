@@ -2,7 +2,7 @@
 // apart from placements.ts, which reads the pack section, so that a game that never places such a model bundles none
 // of it. The math works on the plain placement records, so content that crossed a worker is placed alike.
 
-import type { MeshDesc, StaticInstanceDesc } from '../scene-contract/content-types.ts';
+import type { MeshDesc, MeshPlacement, StaticInstanceDesc } from '../scene-contract/content-types.ts';
 
 /** v turned by the unit quaternion q. */
 export function turn(q: ArrayLike<number>, v: ArrayLike<number>): [number, number, number] {
@@ -64,4 +64,24 @@ export function placeMesh(
       source: { node: copy.node, instance: copy.instance },
     };
   });
+}
+
+/**
+ * The pose of a copy under a moved node of a packed scene's hierarchy (authored-visibility.ts): `delta` ∘ the copy's
+ * placement. `delta` is a translation, a uniform scale and a quaternion, eight numbers. Writes the position to
+ * out[at … at + 2], the quaternion to out[at + 4 … at + 7] and the three scales to `scale`. Allocation-free.
+ */
+export function poseCopy(copy: MeshPlacement, delta: Float64Array, out: Float32Array, at: number, scale: { [axis: number]: number }): void {
+  const s = delta[3], qx = delta[4], qy = delta[5], qz = delta[6], qw = delta[7];
+  const vx = copy.position[0] * s, vy = copy.position[1] * s, vz = copy.position[2] * s;
+  const tx = 2 * (qy * vz - qz * vy), ty = 2 * (qz * vx - qx * vz), tz = 2 * (qx * vy - qy * vx);
+  out[at] = delta[0] + vx + qw * tx + qy * tz - qz * ty;
+  out[at + 1] = delta[1] + vy + qw * ty + qz * tx - qx * tz;
+  out[at + 2] = delta[2] + vz + qw * tz + qx * ty - qy * tx;
+  const bx = copy.rotation[0], by = copy.rotation[1], bz = copy.rotation[2], bw = copy.rotation[3];
+  out[at + 4] = qw * bx + qx * bw + qy * bz - qz * by;
+  out[at + 5] = qw * by - qx * bz + qy * bw + qz * bx;
+  out[at + 6] = qw * bz + qx * by - qy * bx + qz * bw;
+  out[at + 7] = qw * bw - qx * bx - qy * by - qz * bz;
+  for (let k = 0; k < 3; k++) scale[k] = s * copy.scale[k];
 }

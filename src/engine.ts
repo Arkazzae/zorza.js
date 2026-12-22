@@ -234,7 +234,6 @@ export type {
   AuthoredNode, GroupOptions, Linkable, LinkOptions, NodePosition, NodeQuaternion, NodeRotation, NodeScale, NodeWorldPosition,
   SceneNode, Taggable, TagQuery, Tags,
 } from './scene/groups.ts';
-export type { Prefab, PrefabCopy, PrefabSpawnOptions } from './scene/prefabs.ts';
 
 import type { ModelInstance, SceneModels } from './engine-models.ts';
 export type { ModelInstance, ModelJoint } from './engine-models.ts';

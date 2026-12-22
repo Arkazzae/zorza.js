@@ -23,7 +23,7 @@ import {
   writeLightDirection,
 } from '../render/lights.ts';
 import type { Camera } from '../scene-contract/camera.ts';
-import { createPrefab, type Prefab } from './prefabs.ts';
+import type { MeshPlacement } from '../scene-contract/content-types.ts';
 import type { Instance, ObjectRoot } from './instance.ts';
 import type { Light, LightRoot } from './light-object.ts';
 import type { Attachments } from './attachments.ts';
@@ -39,6 +39,8 @@ export interface AuthoredNode {
   readonly _parts: readonly Instance[];
   /** @internal */
   readonly _lights: readonly Light[];
+  /** @internal The pose of a part that is a copy of a shared mesh (asset/place-copies.ts). */
+  readonly _poseCopy: (copy: MeshPlacement, delta: Float64Array, out: Float32Array, at: number, scale: { [axis: number]: number }) => void;
   /** @internal Position and direction of each light at rest, six numbers a light. */
   readonly _restLights: Float64Array;
   /** @internal A rigid frame at the node's origin at rest: position, 1, quaternion. */
@@ -401,24 +403,6 @@ export class SceneNode {
     return true;
   }
 
-  /**
-   * A snapshot of this node and everything under it (instances and what is attached to them, lights, cameras, names,
-   * tags, data, poses and visibility) that Prefab.spawn copies. Meshes, materials and textures are shared; everything a
-   * game can change is the copy's own.
-   * @throws {EngineError} On a packed scene's node, a shadowed light, an instance that follows a body, and data
-   * structuredClone cannot copy.
-   * @example
-   * const room = scene.createGroup({ name: 'room' });
-   * room.add(scene.add('door'), { name: 'door' });
-   * const prefab = room.createPrefab();
-   * const copy = prefab.spawn({ position: [8, 0, 0] });
-   * copy.remove();
-   */
-  createPrefab(): Prefab {
-    this._live();
-    return createPrefab(this._g, this);
-  }
-
   /** Calls `fn` for this node and everything under it, parents before children, children in order. */
   traverse(fn: (node: SceneNode) => void): void {
     this._live();
@@ -639,33 +623,15 @@ function applyAuthored(n: SceneNode): void {
     if (!o.alive) continue;
     const dyn = o._root.dyn!, slot = o._slot(), t = dyn.transforms;
     for (let k = 0; k < 8; k++) t[slot * 8 + k] = delta[k];
-    if (o._source !== undefined) applyCopy(n, o, slot);
-    else markDirty(dyn, slot);
+    if (o._source !== undefined) {
+      // delta ∘ the copy's placement, which is its rest.
+      node._poseCopy(o._source, delta, t, slot * 8, DRAW_IN);
+      if (dyn.st !== null && dyn.st.capable[slot] !== 0) { writeDynamicScale(dyn, slot, n._g.scene.meshNames); continue; }
+      t[slot * 8 + 3] = DRAW_IN[0];
+    }
+    markDirty(dyn, slot);
   }
   applyAuthoredLights(node);
-}
-
-/** delta ∘ rest for a copy of a mesh kept once, whose rest is its placement; its slot holds delta already. */
-function applyCopy(n: SceneNode, o: Instance, slot: number): void {
-  const dyn = o._root.dyn!, t = dyn.transforms, b = slot * 8, copy = o._source!;
-  const s = delta[3], qx = delta[4], qy = delta[5], qz = delta[6], qw = delta[7];
-  const vx = copy.position[0] * s, vy = copy.position[1] * s, vz = copy.position[2] * s;
-  const tx = 2 * (qy * vz - qz * vy), ty = 2 * (qz * vx - qx * vz), tz = 2 * (qx * vy - qy * vx);
-  t[b] = delta[0] + vx + qw * tx + qy * tz - qz * ty;
-  t[b + 1] = delta[1] + vy + qw * ty + qz * tx - qx * tz;
-  t[b + 2] = delta[2] + vz + qw * tz + qx * ty - qy * tx;
-  const bx = copy.rotation[0], by = copy.rotation[1], bz = copy.rotation[2], bw = copy.rotation[3];
-  t[b + 4] = qw * bx + qx * bw + qy * bz - qz * by;
-  t[b + 5] = qw * by - qx * bz + qy * bw + qz * bx;
-  t[b + 6] = qw * bz + qx * by - qy * bx + qz * bw;
-  t[b + 7] = qw * bw - qx * bx - qy * by - qz * bz;
-  if (dyn.st !== null && dyn.st.capable[slot] !== 0) {
-    DRAW_IN[0] = s * copy.scale[0]; DRAW_IN[1] = s * copy.scale[1]; DRAW_IN[2] = s * copy.scale[2];
-    writeDynamicScale(dyn, slot, n._g.scene.meshNames);
-    return;
-  }
-  t[b + 3] = s * copy.scale[0];
-  markDirty(dyn, slot);
 }
 
 function applyAuthoredLights(node: AuthoredNode): void {
@@ -702,7 +668,8 @@ class GroupTable implements Groups {
   private readonly nodes = new Set<SceneNode>();
   private readonly byId = new Map<string, SceneNode>();
   /** Tagged objects, in the order each got its first tag. */
-  private readonly tagged = new Map<Taggable, Set<string>>();
+  /** Prefabs read and forget tags here (prefabs.ts). */
+  readonly tagged = new Map<Taggable, Set<string>>();
   private readonly tagViews = new WeakMap<Taggable, Tags>();
   /** At this many tagged objects the removed ones are swept, so a game that never asks keeps none for long. */
   private sweepAt = 64;
@@ -1022,14 +989,6 @@ class GroupTable implements Groups {
         return this.tagged.get(object)?.has(tag) === true;
       },
     };
-  }
-
-  tagsOf(object: Taggable): ReadonlySet<string> | undefined {
-    return this.tagged.get(object);
-  }
-
-  untag(object: Taggable): void {
-    this.tagged.delete(object);
   }
 
   findByTag(query: TagQuery): Taggable[] {

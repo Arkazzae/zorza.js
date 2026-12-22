@@ -7,6 +7,7 @@ import * as mat4 from '../core/math/mat4.ts';
 import * as quat from '../core/math/quat.ts';
 import { authoredLights } from './authored-view.ts';
 import { PackError } from './pack-format.ts';
+import { poseCopy } from './place-copies.ts';
 import type { PackContent } from './pack-reader.ts';
 
 type Instance = ReturnType<Scene['add']>;
@@ -155,7 +156,7 @@ export function addAuthoredModel(
         for (const part of parts) part.remove();
         for (const light of lights) light.remove();
       },
-      _parts: parts, _lights: lights, _restLights: restLights, _rest: rest, _pose: rest.slice(),
+      _parts: parts, _poseCopy: poseCopy, _lights: lights, _restLights: restLights, _rest: rest, _pose: rest.slice(),
       _setShown(shown) {
         if (removed || root.shown === shown) return;
         root.shown = shown;
