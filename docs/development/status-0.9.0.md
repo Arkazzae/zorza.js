@@ -244,7 +244,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | --- | --- | --- | --- |
 | X1 Four UV sets and per-texture samplers (0.8.4) | C | absent | [The packer](../../src/pack/materials.ts) rejects UV sets above 1. |
 | X2 CSS 3D elements (0.8.5) | C | done | [Record](experiments/css-3d.md): placement and pointer targeting work, occlusion does not; proposed for later as an optional entry. |
-| X3 Typed shader graph (0.8.6) | C | absent | [The WGSL subset](../../src/gpu/hooks/wgsl-subset.ts) is the target. |
+| X3 Typed shader graph (0.8.6) | C | done | [Record](experiments/shader-graph.md): a graph draws what handwritten hooks draw, with no extra pipeline; not adopted. |
 | X4 Route finding for one NPC (0.8.7) | C | done | [Record](experiments/route-finding.md): both routes, doors and unreachable goals work; proposed for later as an optional entry. |
 | X5 WebXR sessions (0.8.7) | C | absent | No XR code ([plan](plan-0.9.0-3d.md#c--experiments-and-decisions-by-090)). |
 | X6 Gaussian splatting (0.8.8) | C | done | [Record](experiments/gaussian-splats.md): works on both backends outside the engine; proposed for later, for one captured object among meshes. |
