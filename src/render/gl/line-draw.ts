@@ -15,7 +15,7 @@ import type { LineSet, LineSetHook, LineSetOptions } from '../line-pass.ts';
 import { createPackedLines, packLines, POINT_FLOATS, SEGMENT_FLOATS, type LinesDesc, type PackedLines } from '../lines.ts';
 import {
   GL_LINE_HOOK_BINDING, LINE_SET_BINDING, type GlLineHook, type GlLineOps, type GlLinePhase, type GlLinePrograms, type GlLineRenderer,
-  type GlLineSet,
+  type GlLineSet, type GlBufferRecords,
 } from './lines.ts';
 import { FRAME_BINDING } from './programs.ts';
 
@@ -82,7 +82,7 @@ export function createGlLineRenderer(
 }
 
 /** A set of points or lines; in a scene with fog it takes the fog unless LineSetOptions.fog is false. */
-export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: LineSetOptions = {}): LineSet {
+export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: LineSetOptions = {}, source?: GlBufferRecords): LineSet {
   const gl = lr.owner.gl, label = options.label ?? `lines${lr.sets.length}`;
   const packed: PackedLines = packLines(desc, createPackedLines(), label);
   // A hooked set: its hook's programs, and a hook block of its own bound beside its block (line-pass.ts createLineSet).
@@ -153,8 +153,25 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
   const shade = (d: LinesDesc): void => {
     opaque = (d.color === undefined || d.color[3] >= 1) && (d.colors == null || everyAlphaOne(d.colors));
   };
-  shade(desc);
-  upload();
+  if (source === undefined) {
+    shade(desc);
+    upload();
+  } else {
+    const count = source.count, floats = count * (desc.kind === 'points' ? POINT_FLOATS : SEGMENT_FLOATS);
+    packed[desc.kind === 'points' ? 'pointCount' : 'segmentCount'] = count;
+    opaque = !source.blend;
+    if (count > 0) {
+      const buffer = createGlBuffer(lr.owner, lr.mem, `${label}.records`, floats * 4, gl.ARRAY_BUFFER);
+      if (desc.kind === 'points') attach(pointVao, points = buffer, 2);
+      else attach(segmentVao, segments = buffer, 4);
+      source.upload = () => {
+        if (!alive) return;
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer.handle);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, source.data, 0, floats);
+      };
+      source.upload();
+    }
+  }
   const hookControls: LineSetHook | null = hooked === null ? null : {
     name: hooked.def.name,
     setParam(name, x, y, z, w) {
@@ -192,6 +209,7 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
     },
     update(d) {
       if (!alive) fail(`${label}.update: the set was destroyed`);
+      if (source !== undefined) fail(`${label}.update: the set draws a compute buffer; write it with a compute pass`);
       packLines(d, packed, label);
       last = d;
       version++;

@@ -872,6 +872,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       }
       if (ms.shadowsStale) { scene.shadows.staticValid.fill(0); ms.shadowsStale = false; }
       uploadBytes += (scene as GlChained).chain?.upload() ?? 0;
+      scene.compute?.(t.frame);
       // After prepareDynamic (it records which instances moved): the shadow views, their caster order and frame fields.
       const sh = scene.shadows;
       sh.frame?.prepareGlShadows(record, scene.mem, sh, sl, camera, scene.layers, jointsDirty, f, caps.maxTextureSize);

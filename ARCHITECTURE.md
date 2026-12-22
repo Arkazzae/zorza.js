@@ -43,7 +43,8 @@ src/
   2d/        the 2D renderer: orthographic camera, sprites, data textures and colour maps, sprite hooks, shapes, lines,
              bloom, render targets and capture, chunked surfaces
   render/    forward PBR, shadows, clustering, ambient light and environments, post-processing and TAA, dynamic draws,
-             fog, shader hooks and the pass of screen hooks that read depth (`screen-depth-pass.ts`), lines, impostors,
+             fog, shader hooks and the pass of screen hooks that read depth (`screen-depth-pass.ts`), compute passes over
+             declared buffers (`compute-plan.ts`, `compute-webgpu.ts`), lines, impostors,
              camera views and their per-view temporal resolves (`temporal-view.ts`), the scene-edit backend, volumetric
              media and their R8 density writes (`volume-density.ts`), the irradiance grid, the atmosphere producer
              (`atmosphere.ts`), screen-space water (`water.ts`), stats; gl/ the WebGL 2 renderer
@@ -75,6 +76,7 @@ src/
              what a change reaches (`schedule.ts`), traced on their own two-level BVH in gi/trace: f32 triangle records
              and nodes, one buffer each. `gi/rays.ts` (`zorzajs/gi/rays`) puts that scene on WebGPU for the compute
              queries of `shaders/ray-query.wgsl.ts`; the host and the WGSL load on the first `createGpuRays`
+  compute/  the optional `zorzajs/compute` entry: createCompute; the plan and runtimes are render/compute-*
   screen-effects/  the optional `zorzajs/screen-effects` entry: antialiasing and motion blur passes for the screen chain
   devtools/  the optional `zorzajs/devtools` entry: a bounded frame trace, its statistics and JSON file, collection
              through the engine's public methods and stats, a frame debugger and diagnostic views that wrap the engine,
@@ -225,7 +227,7 @@ The TypeScript CLI scripts run directly on Node 24+ (full reference: [docs/refer
 
 ## 10. Public API shape
 
-Games update engine-owned typed arrays and handles each frame. The npm package `zorzajs` exposes the root entry and `/2d`, `/anim`, `/audio`, `/audio/raw`, `/input`, `/input/raw`, `/physics`, `/physics2d`, `/asset`, `/geometry`, `/controls`, `/editing`, `/prefabs`, `/ui`, `/core`, `/cluster-lod`, `/gi`, `/gi/rays`, `/gi/worker`, `/pack`, `/pack/worker`, `/pack/analyze`, `/materials`, `/exchange`, `/snapshot`, `/exr`, `/svg`, `/font`, `/devtools` and `/screen-effects` as type-stripped JS and `.d.ts` declarations. Only the two worker entries (`/gi/worker`, `/pack/worker`) register a handler on import. `/core` includes `Stepper`, a fixed-rate loop for a caller-owned simulation (rate, tempo, a per-frame step cap, an optional wall-clock budget, pause and single step) that reports steps run, dropped time and the interpolation fraction, and needs no engine.
+Games update engine-owned typed arrays and handles each frame. The npm package `zorzajs` exposes the root entry and `/2d`, `/anim`, `/audio`, `/audio/raw`, `/input`, `/input/raw`, `/physics`, `/physics2d`, `/asset`, `/geometry`, `/controls`, `/editing`, `/prefabs`, `/ui`, `/core`, `/cluster-lod`, `/gi`, `/gi/rays`, `/gi/worker`, `/pack`, `/pack/worker`, `/pack/analyze`, `/materials`, `/exchange`, `/snapshot`, `/exr`, `/svg`, `/font`, `/devtools`, `/screen-effects` and `/compute` as type-stripped JS and `.d.ts` declarations. Only the two worker entries (`/gi/worker`, `/pack/worker`) register a handler on import. `/core` includes `Stepper`, a fixed-rate loop for a caller-owned simulation (rate, tempo, a per-frame step cap, an optional wall-clock budget, pause and single step) that reports steps run, dropped time and the interpolation fraction, and needs no engine.
 
 `scene.destroy()` releases the scene resource scope (returning byte counters to their pre-scene values), invalidates all scene handles, and cleanly aborts if called inside `update`. `engine.destroy()` stops the loop, destroys all live scenes, releases shared GPU resources, and destroys the `GPUDevice`. Both calls are idempotent. Signatures: [API reference](docs/reference/api-reference.md) and the one-page [API digest](docs/reference/api-digest.md), which opens with the 0.7.2 and 0.7.1 additions. `Stepper` is in the [modules reference](docs/reference/api/modules.md#fixed-rate-stepping).
 
