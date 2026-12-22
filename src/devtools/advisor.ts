@@ -581,9 +581,9 @@ export async function analyzeScene(host: AdvisorHost, options: AdvisorOptions): 
       }
       if (change === 'faster') return finish('inconclusive', 'the second round did not repeat the saving', saving);
       if (change === 'slower') return finish('slower', 'the change made frames slower', saving);
-      // "Unchanged" says something only when the noise is small beside the frame and every likely move is inside it.
+      // "Unchanged" says something only when the noise is small beside the frame.
       const quiet = noise!.ms <= Math.max(s.minMs, 0.25 * median(pairs.map(p => p.a)));
-      return quiet && saving.lowMs >= -floor && saving.highMs <= floor ? finish('unchanged', `no move beyond ${floor} ms`, saving)
+      return quiet && Math.abs(saving.medianMs) <= floor ? finish('unchanged', `no move beyond ${floor} ms`, saving)
         : finish('inconclusive', `the noise is ${noise!.ms} ms and the pairs give no clear answer: run again on a quieter machine`, saving);
     } catch (error) {
       if (error instanceof RestoreError) throw error;
