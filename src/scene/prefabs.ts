@@ -71,8 +71,8 @@ export interface PrefabHost {
 /** A model instance of scene.add (src/engine-models.ts). */
 interface ModelObject extends Instance {
   readonly _modelParts: readonly Instance[];
-  /** The first part that draws: the state the whole model was given. */
-  readonly _drawn: Instance;
+  /** The first part that draws, when the model object itself does not: the state the whole model was given. */
+  readonly _drawn?: Instance;
   readonly _player: AnimPlayer<unknown> | undefined;
   /** scene.add of the same model. */
   _again(options: AddOptions): ModelObject;
@@ -179,7 +179,7 @@ function readSlot(o: Instance): { mesh: number; spawn: SpawnOptions; uv: readonl
 }
 
 function readModel(o: ModelObject): ModelState {
-  const player = o._player, drawn = readSlot(o._drawn).spawn;
+  const player = o._player, drawn = readSlot(o._drawn ?? o).spawn;
   const options: AddOptions = {
     visible: drawn.visible, tint: drawn.tint, castShadows: drawn.castShadows, visibility: drawn.visibility, lightMask: drawn.lightMask,
     user: drawn.user, params: drawn.fields,

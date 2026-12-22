@@ -227,6 +227,9 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/engine-models.ts': [
     { to: 'src/*', why: '§3: the engine connects scene objects and animation for packed models' },
   ],
+  'src/engine-model-copies.ts': [
+    { to: 'src/*', why: '§3: the part of engine-models.ts that places the copies of shared meshes' },
+  ],
   'src/engine-scene.ts': [
     { to: 'src/*', why: '§3: the engine loads the public scene methods on first createScene' },
   ],
@@ -401,6 +404,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/engine-frame-queue.ts', why: 'optional submission pacing and GPU completion' },
   { path: 'src/engine-views.ts', why: 'camera view lists and their lifecycle' },
   { path: 'src/engine-models.ts', why: 'model instances, only with loaded models' },
+  { path: 'src/engine-model-copies.ts', why: 'the parts of a model whose meshes a pack kept once' },
   { path: 'src/engine-scene.ts', why: 'public scene methods, loaded on first createScene' },
   { path: 'src/scene/named.ts', why: 'records and names in scene content, resolved by createScene for content that has one' },
   { path: 'src/scene/groups.ts', why: 'scene groups and tags, loaded by createScene with SceneOptions.groups' },
