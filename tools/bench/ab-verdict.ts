@@ -1,14 +1,12 @@
 // The verdict of a paired benchmark experiment (docs/reference/tools.md, "Verdicts"). Pure: it reads run samples and
 // thresholds and returns, per metric and overall, pass, fail, inconclusive or incomplete. A missing measurement is
 // never a zero: it makes the metric incomplete.
+import { changeOf, MIN_FRAMES, MIN_PAIRS, outliers, type Change } from '../../src/devtools/paired.ts';
 import { median, nearestRank, noiseOf, pairedDeltas, spread, type Noise, type PairedDelta, type Spread } from './ab-stats.ts';
 
-export type Verdict = 'pass' | 'fail' | 'inconclusive' | 'incomplete';
+export { MIN_FRAMES, MIN_PAIRS, type Change };
 
-/** Fewer valid runs of a side than this give no verdict. */
-export const MIN_PAIRS = 5;
-/** A run's percentile needs this many frames behind it. */
-export const MIN_FRAMES = 30;
+export type Verdict = 'pass' | 'fail' | 'inconclusive' | 'incomplete';
 
 export interface RunInputs {
   browser: string;
@@ -70,11 +68,6 @@ export function runMetric(run: RunSample, metric: MetricName): number | null {
 
 /** Counters are exact: one run over a limit is a breach. Timings need the whole set. */
 const EXACT: ReadonlySet<MetricName> = new Set(['peakTrackedGpuMiB', 'drawCallsMax', 'lateCompiles', 'gpuErrors']);
-
-/** Runs allowed on the other side of a threshold before a verdict is withheld: 1 of 5 to 9 pairs, 2 of 10 to 14. */
-const outliers = (n: number): number => Math.floor(n / 5);
-
-export type Change = 'slower' | 'faster' | 'within-noise';
 
 export interface MetricResult {
   metric: MetricName;
@@ -165,9 +158,7 @@ export function judgeChange(metric: MetricName, runs: readonly RunSample[], nois
     return out;
   }
   const typical = out.ratio.median, allowed = outliers(pairs.length);
-  const rose = pairs.filter(p => p.ratio > 0).length, fell = pairs.filter(p => p.ratio < 0).length;
-  out.change = typical > noise.ratio && pairs.length - rose <= allowed ? 'slower'
-    : typical < -noise.ratio && pairs.length - fell <= allowed ? 'faster' : 'within-noise';
+  out.change = changeOf(pairs, noise.ratio);
   const measured = `median paired change ${percent(typical)}, A/A noise ${(noise.ratio * 100).toFixed(1)} %`;
   if (maxIncrease === null) {
     out.verdict = out.change === 'slower' ? 'fail' : out.change === 'faster' ? 'pass' : 'inconclusive';
