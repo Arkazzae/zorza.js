@@ -188,7 +188,7 @@ The package manifest is available as the `default` export of a JSON import.
 
 ## `zorzajs/snapshot`
 
-- `SNAPSHOT_FORMAT`, `SNAPSHOT_VERSION`, `hashAsset`, `parseSnapshot`, `restoreScene`, `saveScene`, `snapshotToJson`
+- `SNAPSHOT_FORMAT`, `SNAPSHOT_VERSION`, `addSubtree`, `hashAsset`, `parseSnapshot`, `restoreScene`, `saveScene`, `snapshotToJson`
 
 ## `zorzajs/svg`
 
