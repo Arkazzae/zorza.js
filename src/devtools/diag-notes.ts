@@ -32,9 +32,13 @@ export interface Notes {
 
 function noteGpu(gpu: Gpu): Notes {
   const device = gpu.device;
+  // The canvas gives one texture to every view of a frame: it is wrapped once.
+  const wrapped = new WeakSet<GPUTexture>();
   const notes: WebGpuNotes = {
     code: new WeakMap(), pipelines: new Map(), bundles: new WeakMap(), textures: new WeakMap(), listeners: new Set(),
     noteViews(texture) {
+      if (wrapped.has(texture)) return;
+      wrapped.add(texture);
       override(texture, 'createView', create => (descriptor?: GPUTextureViewDescriptor) => {
         const view = create(descriptor);
         notes.textures.set(view, texture);

@@ -8,6 +8,7 @@ import { watchCompiles } from '../gpu/pipeline-cache.ts';
 import type { Engine } from '../engine.ts';
 import type { FogSpace } from '../render/fog.ts';
 import type { MaterialDesc } from '../scene-contract/content-types.ts';
+import { wrapMethod } from './wrap.ts';
 import { differences, webgl2Traits, webgpuTraits, type DeclaredMaterial, type VariantTraits } from './shader-features.ts';
 
 /** The materials a load asks for: what `createScene` takes, and its fog. */
@@ -149,12 +150,9 @@ export function inspectShaders(options: { readonly clock?: () => number } = {}):
 
   const wrap = (owner: object | undefined, name: string, make: (original: Method) => Method): void => {
     if (!owner) return;
-    const target = owner as Record<string, Method>;
-    const original = target[name];
-    if (typeof original !== 'function') return;
-    const own = make(original);
-    target[name] = own;
-    restore.push(() => { if (target[name] === own) target[name] = original; });
+    if (typeof (owner as Record<string, unknown>)[name] !== 'function') return;
+    // Shared with the frame recorders, so that either tool can stop first (wrap.ts).
+    restore.push(wrapMethod(owner, name, make as Parameters<typeof wrapMethod>[2]));
   };
   const globals = globalThis as unknown as Record<string, { prototype: object } | undefined>;
   for (const [type, bundle] of [['GPURenderPassEncoder', false], ['GPURenderBundleEncoder', true]] as const) {

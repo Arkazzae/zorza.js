@@ -61,9 +61,12 @@ export function watchWebGpu(gpu: Gpu, attachments: boolean, memory: CaptureMemor
   const device = gpu.device;
   const notes: Notes = { groups: new WeakMap(), views: new WeakMap(), samplers: new WeakSet(), bundles: new WeakMap() };
   let attached = true, recording = false;
+  // The canvas gives one texture to every view of a frame: it is wrapped once.
+  const wrapped = new WeakSet<GPUTexture>();
   const noteViews = (texture: GPUTexture): GPUTexture => {
-    const create = texture.createView.bind(texture);
-    override(texture, 'createView', () => (descriptor?: GPUTextureViewDescriptor) => {
+    if (wrapped.has(texture)) return texture;
+    wrapped.add(texture);
+    override(texture, 'createView', create => (descriptor?: GPUTextureViewDescriptor) => {
       const view = create(descriptor);
       if (attached) notes.views.set(view, texture);
       return view;
@@ -118,7 +121,7 @@ export function watchWebGpu(gpu: Gpu, attachments: boolean, memory: CaptureMemor
     record(session, capture) {
       if (recording) fail('capture: a frame is being recorded');
       recording = true;
-      return recordFrame(gpu, notes, session, capture, memory, () => { recording = false; });
+      return recordFrame(gpu, notes, session, capture, memory, () => { recording = false; }, noteViews);
     },
     detach() {
       if (!attached) return;
@@ -236,7 +239,7 @@ interface Copy {
 
 function recordFrame(
   gpu: Gpu, notes: Notes, session: Session, capture: CappedCapture | undefined, memory: CaptureMemory,
-  done: () => void,
+  done: () => void, noteViews: (texture: GPUTexture) => GPUTexture,
 ): () => Promise<CapturedAttachment[]> {
   const device = gpu.device;
   const descriptions = new Map<GPUBindGroup, Omit<FrameBinding, 'group'>>();
@@ -465,13 +468,7 @@ function recordFrame(
     override(gpu.context, 'getCurrentTexture', current => () => {
       const texture = current();
       canvas.add(texture);
-      const create = texture.createView.bind(texture);
-      override(texture, 'createView', () => (desc?: GPUTextureViewDescriptor) => {
-        const view = create(desc);
-        notes.views.set(view, texture);
-        return view;
-      });
-      return texture;
+      return noteViews(texture);
     }),
   ];
 
