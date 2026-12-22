@@ -157,7 +157,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | P0-6 Paired A/B runner | A | done | [Paired runs](../../test/tools/ab-experiment.test.ts) and `bench --compare`. |
 | P0-7 CI budgets and `perf --budget` | A | done | [Verdict tests](../../test/tools/ab-verdict.test.ts), [budget schema](../reference/performance-budget.schema.json) and `perf --budget`. |
 | P1-1 Frame debugger | A | absent | [The draw list](../../src/render/draw-list-webgpu.ts) records nothing for inspection. |
-| P1-2 Memory inspector | A | partial | [Owners, peaks and snapshots](../../test/render/memory-inspector.test.ts) work; the export through `zorzajs/devtools` is missing. |
+| P1-2 Memory inspector | A | done | Owners, peaks, snapshots and the export through `zorzajs/devtools`, with [tests](../../test/render/memory-inspector.test.ts). |
 | P1-3 Diagnostic overlays | A | absent | None of the five [overlay rows](plan-0.9.0-performance.md#diagnostic-views) exists. |
 | P1-4 Analyze Scene | A | absent | No probe runner, ranking or planted fixtures; needs P0-6 ([plan](plan-0.9.0-performance.md#performance-advisor-and-analyze-scene)). |
 | P2-1 Frame capture and replay | independent | absent | [The input recorder](../../src/input/recorder.ts) is a usable seam. |
