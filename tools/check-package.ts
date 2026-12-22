@@ -1681,8 +1681,8 @@ const options = {};`),
 const content = { meshes: [quad], textures: [], materials: [{ name: 'paint' }], statics: [{ mesh: 0 }] };
 const options = { screen: fog };`),
     imports: {
-      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/render/screen-hooks.ts'], ['src/render/forward-direct-text.ts'], ['src/render/screen-output.ts'], ['src/render/screen-depth-pass.ts']],
-      webgl2: [GL_START, GL_SCENE, ['src/render/gl/screen-hooks.ts'], ['src/render/gl/screen-depth-pass.ts']],
+      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/scene/screen-object.ts', 'src/render/screen-hooks.ts'], ['src/render/forward-direct-text.ts'], ['src/render/screen-output.ts'], ['src/render/screen-depth-pass.ts']],
+      webgl2: [GL_START, [...GL_SCENE, 'src/scene/screen-object.ts'], ['src/render/gl/screen-hooks.ts'], ['src/render/gl/screen-depth-pass.ts']],
     },
   },
   gi: {
