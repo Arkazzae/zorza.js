@@ -121,7 +121,7 @@ function outlineDistance(camera: Camera, width: number, height: number, x: numbe
  * Probes a grid of view points: elementFromPoint must give the panel the ray meets first, or nothing of the layer
  * where the ray meets none, and a mouse event there must carry the element pixel the ray meets.
  */
-function pointerCheck(layer: Css3dLayer, camera: Camera, items: { element: HTMLElement; pose: Pose }[]): Record<'probes' | 'hits' | 'other' | 'missing' | 'extra' | 'wrong' | 'farthestWrong' | 'offset', number> {
+function pointerCheck(layer: Css3dLayer, camera: Camera, items: { element: HTMLElement; pose: Pose }[], onWrong?: (x: number, y: number) => void): Record<'probes' | 'hits' | 'other' | 'missing' | 'extra' | 'wrong' | 'farthestWrong' | 'offset', number> {
   const box = layer.container.getBoundingClientRect();
   let probes = 0, hits = 0, other = 0, missing = 0, extra = 0, offset = 0, farthest = 0;
   const screen = (p: Pose, u: number, v: number): [number, number] => {
@@ -144,6 +144,7 @@ function pointerCheck(layer: Css3dLayer, camera: Camera, items: { element: HTMLE
       probes++;
       if (found !== (best?.element ?? null)) {
         if (!found) missing++; else if (!best) extra++; else other++;
+        onWrong?.(x, y);
         farthest = Math.max(farthest, Math.min(...items.map((i) => outlineDistance(camera, box.width, box.height, x, y, i.pose))));
         continue;
       }
@@ -321,7 +322,15 @@ async function main(): Promise<void> {
   // Across the camera's plane: a floor strip from in front of the camera to behind it.
   const floor = panel('floor', [0, -1.5, 6], turned([1, 0, 0], -Math.PI / 2), { width: 300, height: 900 });
   draw();
-  const behind = pointerCheck(layer, camera, [floor, b, a, child]);
+  // Where each disagreement meets the floor's plane, in its element pixels, inside the panel or not.
+  const planeAt: number[][] = [];
+  const behind = pointerCheck(layer, camera, [floor, b, a, child], (x, y) => {
+    const box = layer.container.getBoundingClientRect(), huge = 1e4;
+    const hit = rayHit(camera, box.width, box.height, x, y, { ...floor.pose, halfWidth: huge, halfHeight: huge }, 0);
+    if (hit && hit !== 'edge') planeAt.push([Math.round(hit.u - huge / UNIT + floor.panel.width / 2), Math.round(hit.v - huge / UNIT + floor.panel.height / 2)]);
+    else planeAt.push([]);
+  });
+  (harness.stats as Record<string, unknown>).behindWrongAt = planeAt;
   (harness.stats as Record<string, unknown>)['pointer behind'] = behind;
   check('a panel that reaches behind the camera is cut there', behind.wrong <= behind.probes * 0.01, behind);
   floor.panel.remove();
@@ -341,10 +350,12 @@ async function main(): Promise<void> {
   check('a still camera writes no style', layer.writes === writes, { writes: layer.writes - writes });
 
   // Resize, to sizes that are not whole CSS pixels.
+  const twoFrames = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
   for (const [width, height] of [[641.5, 360.25], [800, 450]]) {
     canvas.style.width = `${width}px`; canvas.style.height = `${height}px`;
     engine.resize(width, height, devicePixelRatio);
-    layer.fit();
+    // The layer's own ResizeObserver measures the canvas; nothing here calls fit().
+    await twoFrames();
     draw();
     const error = cornerError(layer, scene, camera, all);
     check(`resized to ${width} × ${height}`, error <= 1, { pixels: error });
@@ -440,6 +451,11 @@ async function main(): Promise<void> {
     scrollTo(0, 0);
   }
 
+  // For the capture: two crossing panels and the strip that reaches behind the camera stay on the page.
+  panel('cuts', [0, 1.3, 0], turned([0, 1, 0], 0.8));
+  panel('through', [0, 1.3, 0], turned([0, 1, 0], -0.8));
+  panel('floor', [0, -1.5, 6], turned([1, 0, 0], -Math.PI / 2), { width: 300, height: 900 });
+  (harness.stats as Record<string, unknown>).getBoxQuads = typeof (Element.prototype as unknown as { getBoxQuads?: unknown }).getBoxQuads;
   draw();
   drawOver();
   (harness.stats as Record<string, unknown>).measured = checks.map((c) => `${c.name}: ${JSON.stringify(c.measured)}`);
