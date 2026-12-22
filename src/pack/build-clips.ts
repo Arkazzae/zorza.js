@@ -24,7 +24,8 @@ function addProperty(build: PackBuild, model: ImagedModel, c: PropertyChannel, w
   const { input, materialMap, volumes, firstMaterial, authored } = model;
   const { property, index } = c;
   const object = property.object === 'material' ? 'materials' : property.object === 'light' ? 'extensions/KHR_lights_punctual/lights' : `${property.object}s`;
-  const left = (why: string): void => warn(`${input.file}: ${where} animates /${object}/${index}/${property.path}, ${why}; left out`);
+  // Each warning is written out whole: the production packer replaces a message that is a literal with its code.
+  const pointer = `/${object}/${index}/${property.path}`;
   const add = (target: TocPropertyTarget): void => {
     let at = out.properties.findIndex((t) => t.property === target.property && t.index === target.index);
     if (at < 0) at = out.properties.push(target) - 1;
@@ -33,12 +34,12 @@ function addProperty(build: PackBuild, model: ImagedModel, c: PropertyChannel, w
   const name = property.name;
   if (property.object === 'material') {
     const built = materialMap.get(index);
-    if (built === undefined) return left('a material no part of the model is drawn with');
+    if (built === undefined) return warn(`${input.file}: ${where} animates ${pointer}, a material no part of the model is drawn with; left out`);
     for (const variant of volumes.get(index)?.values() ?? [built]) {
       const m = materials[variant.index];
-      if (m.unlit && SKIPPED.includes(name)) return left('which an unlit material does not draw');
-      if (name === 'normalScale' && !m.normalTexture) return left('but the material has no normal map');
-      if (name === 'occlusionStrength' && !(m.ormPacked && m.occlusion)) return left('but the pack keeps no occlusion map of the material');
+      if (m.unlit && SKIPPED.includes(name)) return warn(`${input.file}: ${where} animates ${pointer}, which an unlit material does not draw; left out`);
+      if (name === 'normalScale' && !m.normalTexture) return warn(`${input.file}: ${where} animates ${pointer}, but the material has no normal map; left out`);
+      if (name === 'occlusionStrength' && !(m.ormPacked && m.occlusion)) return warn(`${input.file}: ${where} animates ${pointer}, but the pack keeps no occlusion map of the material; left out`);
       const rest = name === 'baseColor' ? m.baseColorFactor : name === 'metallic' ? [m.metallicFactor]
         : name === 'roughness' ? [m.roughnessFactor] : name === 'normalScale' ? [m.normalScale]
           : name === 'occlusionStrength' ? [m.occlusionStrength] : name === 'emissive' ? m.emissiveFactor : [m.emissiveStrength];
@@ -48,20 +49,20 @@ function addProperty(build: PackBuild, model: ImagedModel, c: PropertyChannel, w
     }
     return;
   }
-  if (!authored) return left('which only a pack made with authored: true keeps');
-  const missing = 'which is not in the packed scene';
+  if (!authored) return warn(`${input.file}: ${where} animates ${pointer}, which only a pack made with authored: true keeps; left out`);
+  const missing = (): void => warn(`${input.file}: ${where} animates ${pointer}, which is not in the packed scene; left out`);
   let rest: number[];
   if (property.object === 'node') {
     const node = authored.nodes.find((n) => n.source === index);
-    if (!node) return left(missing);
+    if (!node) return missing();
     rest = [node.visible ? 1 : 0];
   } else if (property.object === 'camera') {
     const camera = authored.cameras.find((n) => n.source === index);
-    if (!camera) return left(missing);
+    if (!camera) return missing();
     rest = [camera.type === 'perspective' ? camera.perspective.yfov : camera.orthographic.ymag];
   } else {
     const light = authored.lights.find((n) => n.source === index);
-    if (!light) return left(missing);
+    if (!light) return missing();
     // A light without a range takes addAuthoredModel's default, 100.
     rest = name === 'lightColor' ? [...light.color] : [name === 'intensity' ? light.intensity : name === 'range' ? light.range ?? 100
       : name === 'innerAngle' ? light.spot!.innerConeAngle : light.spot!.outerConeAngle];
