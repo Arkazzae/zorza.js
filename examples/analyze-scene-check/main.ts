@@ -41,7 +41,8 @@ async function main(): Promise<void> {
   const update = (index: number) => () => {
     for (let i = 0; i < casters.length; i++) casters[i].position.y = 0.6 + 0.3 * Math.sin(index / 9 + i);
     if (spike && spikeFrame === 0 && index === SPIKE + WARMUP) {
-      spikeFrame = engine.stats.frame;
+      // The update runs before the engine counts its frame.
+      spikeFrame = engine.stats.frame + 1;
       const until = performance.now() + 60;
       while (performance.now() < until);
     }
