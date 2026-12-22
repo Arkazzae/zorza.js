@@ -44,6 +44,7 @@ export const GPU_CASES: readonly GpuCase[] = [
     prepare: ['bench/gen/compressed-check.ts', 'dist/examples/compressed-check'],
   }, 'compressed-check')),
   example('frame-debugger-check', 'both'),
+  example('diagnostic-views-check', 'both'),
   example('identical-meshes-check', 'both'),
   example('material-presets-check', 'both'),
   example('glass-scale-check', 'both'),
