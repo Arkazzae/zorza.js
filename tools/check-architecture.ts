@@ -68,12 +68,13 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     {
       to: 'src/gpu', from: ['src/gi/rays/host.ts', 'src/gi/rays/records.ts', 'src/gi/path/transport.ts', 'src/gi/path/records.ts',
         'src/gi/path/camera-records.ts', 'src/gi/path/tracer.ts',
-        'src/gi/path/bake-records.ts', 'src/gi/path/bake.ts'],
+        'src/gi/path/bake-records.ts', 'src/gi/path/bake.ts', 'src/gi/path/probe.ts', 'src/gi/path/probe-records.ts'],
       why: '§3: zorzajs/gi/rays and zorzajs/gi/gpu own GPU buffers and their struct tables',
     },
     { to: 'shaders/path-transport.wgsl.ts', from: ['src/gi/path/transport.ts'], why: '§3: the path kernels share one transport shader, loaded on request' },
     { to: 'shaders/path-camera.wgsl.ts', from: ['src/gi/path/tracer.ts'], why: '§3: the camera tracer compiles its own shader, loaded on request' },
     { to: 'shaders/path-bake.wgsl.ts', from: ['src/gi/path/bake.ts'], why: '§3: the lightmap kernel compiles its own shader, loaded on request' },
+    { to: 'shaders/path-probe.wgsl.ts', from: ['src/gi/path/probe.ts'], why: '§3: the probe kernels compile their own shader, loaded on request' },
     {
       to: 'src/render/post-tonemap.ts', from: ['src/gi/path/tracer.ts', 'src/gi/path/lightmap-filter.ts'],
       why: 'the path tracer presents, and the baker measures seams, with the engine\'s tone mapping',
@@ -313,6 +314,10 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     },
     {
       to: 'src/gi/path/bake-records.ts', from: ['shaders/path-bake.wgsl.ts'],
+      why: '§6: WGSL declarations are generated from the struct tables', exception: true, back: true,
+    },
+    {
+      to: 'src/gi/path/probe-records.ts', from: ['shaders/path-probe.wgsl.ts'],
       why: '§6: WGSL declarations are generated from the struct tables', exception: true, back: true,
     },
     { to: 'src/core/shading-constants.ts', from: ['shaders/path-transport.wgsl.ts'], why: 'one dielectric F0 for every lobe' },

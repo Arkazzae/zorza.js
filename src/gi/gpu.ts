@@ -8,9 +8,12 @@ import type { PathSceneDescription } from './path/transport.ts';
 import type { PathTracer, PathTracerOptions } from './path/tracer.ts';
 import type { GpuLightmapBake, GpuLightmapBakeOptions } from './path/bake.ts';
 import type { DiffuseGiContentSource, DiffuseGiContentStaticSource } from './content.ts';
+import type { GpuDiffuseGi } from './path/probe.ts';
+import type { DiffuseGiOptions } from './types.ts';
 
 export type { PathSceneDescription, PathSceneSetters } from './path/transport.ts';
 export type { GpuLightmapBake, GpuLightmapBakeOptions } from './path/bake.ts';
+export type { GpuDiffuseGi } from './path/probe.ts';
 export type { PathImage, PathTracer, PathTracerCamera, PathTracerOptions } from './path/tracer.ts';
 
 /**
@@ -33,4 +36,14 @@ export async function bakeLightmapsGpu<T extends DiffuseGiContentStaticSource>(d
   requireWebGpu(device, 'bakeLightmapsGpu');
   const { bakeOnGpu } = await import('./path/bake.ts');
   return bakeOnGpu(device, content, options);
+}
+
+/**
+ * createDiffuseGi of zorzajs/gi with the probe rays traced on the GPU: the same options and grid. Results arrive some
+ * frames after the update that asked for them. The CPU and worker producers remain the default route.
+ */
+export async function createGpuDiffuseGi(device: GPUDevice, options: DiffuseGiOptions): Promise<GpuDiffuseGi> {
+  requireWebGpu(device, 'createGpuDiffuseGi');
+  const { createProbeHost } = await import('./path/probe.ts');
+  return createProbeHost(device, options);
 }
