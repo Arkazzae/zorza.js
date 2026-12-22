@@ -11,7 +11,7 @@ Rung 2's slices 2.1 and 2.2 are built on WebGPU, and 2.3 draws their stand-in on
 | **1** | `hook` | Fixed-signature WGSL function (`unlit`, `surface`, `light`, `vertex`, `background`, `screen`) in GLSL-ES-3.0-translatable subset | Keeps all engine guarantees and WebGL 2 compat tier |
 | **2** | `material` | Full VS + FS, declared resources, closed blend/depth/cull, optional shadow `coverage` | Gives up compat tier (`compat` required, Decision 12) and quality-suite judgment |
 | **3** | `pass` | Custom full-screen, camera, instance, or overlay passes with sized render targets at fixed frame slots | Requires `compat` |
-| **4** | `compute` | Compute dispatches at `beforeShadows`, `beforeScene`, `afterScene` over shared named buffers | Requires `compat` |
+| **4** | `compute` | Compute dispatches at `beforeShadows`, `beforeScene`, `afterScene` over shared named buffers. Built from 0.9.0 as `zorzajs/compute`: one frame slot before shadows, explicit calls, buffers drawn as lines, a GPU time per pass ([compute API](../reference/api/compute.md)) | `compat`: refuse (default), skip or a CPU function |
 | **5** | `raw` | Direct `GPUDevice` and `GPUCommandEncoder` access at a frame slot (explicit §10 exception) | Gives up all guarantees; reported in `stats.rawPasses` / `rawUsed` |
 
 ## Performance rules and limits

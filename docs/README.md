@@ -104,6 +104,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Asset analyzer](reference/api/analyzer.md) | `zorzajs/pack/analyze`, behind `zorzajs analyze` |
 | [Pack reader API](reference/api/pack-reader.md) | `zorzajs/asset`: `fetchPackStream`, `openPack`, `placeModel`, and `packLevel` |
 | [Shaders and hooks API](reference/api/shaders-and-hooks.md) | Portable material hooks, custom definitions, screen hooks, depth hooks, and `createWater` |
+| [Compute passes API](reference/api/compute.md) | `zorzajs/compute`: declared buffers, WebGPU compute passes, their WebGL 2 path, and buffers drawn as lines. Guide: [compute passes](guides/compute.md) |
 | [Volumetric media](reference/api/volumes-and-atmosphere.md#volumetric-media) | Experimental density fields, `createAtmosphere`, shadows, local light sampling, glass and packs |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
 | [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test record |
