@@ -71,8 +71,12 @@ export function composeGlScreenPass(plan: ScreenChainPlan, pass: PlannedPass, c:
   return textureLod(${texture}, min(vec2(uv.x, 1.0 - uv.y) * ${rect}, ${rect} - 0.5) / size, 0.0);
 }`;
   const sources = pass.sources.map((s, k) => {
-    const color = plan.passes[s.pass].format === 'color';
-    const value = color ? `decodeScene(screenInputTap${k}(uv).rgb), ` : '';
+    const source = plan.passes[s.pass], color = source.format === 'color';
+    // Decoded as its writer stored it, which another stage may have done otherwise than this one.
+    const written = color && compresses(c, source);
+    const value = !color ? '' : written === packed ? `decodeScene(screenInputTap${k}(uv).rgb), `
+      : written ? 'stored / max(1.0 - max(stored.r, max(stored.g, stored.b)), 1.0 / 256.0), ' : `screenInputTap${k}(uv).rgb, `;
+    const stored = written && !packed ? `  vec3 stored = screenInputTap${k}(uv).rgb;\n` : '';
     const read = s.history
       ? `  if (screenRects[${HEAD + k}].z == 0.0) { return vec4(0.0); }
   return vec4(${color ? value : `screenInputTap${k}(uv).rgb, `}1.0);`
@@ -80,7 +84,7 @@ export function composeGlScreenPass(plan: ScreenChainPlan, pass: PlannedPass, c:
     return `uniform highp sampler2D screenInput${k};
 vec4 screenInputTap${k}(vec2 uv) ${tap(`screenInput${k}`, `screenRects[${HEAD + k}].xy`)}
 vec4 screenInputRead${k}(vec2 uv) {
-${read}
+${stored}${read}
 }`;
   }).join('\n');
   const aliases = pass.inputs.map((i) => `vec4 ${i.alias}At(vec2 uv) { return ${
