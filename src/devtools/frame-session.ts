@@ -1,5 +1,6 @@
 // What the two recorders share: the frame being recorded, who it is for, and how an object's own method is replaced
 // and put back.
+import { wrapMethod } from './wrap.ts';
 import type { SceneCore } from '../render/backend.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
 import { rawPass, type RawPass } from './frame-record.ts';
@@ -21,20 +22,9 @@ export interface Session {
   readonly used: Set<object>;
 }
 
-/**
- * Replaces the method `name` of one object with `make(original)` until the returned call, which leaves the object as it
- * found it: its own property back, or none when the method was inherited. A method someone else replaced since stays.
- */
+/** `wrapMethod` with the method's own type: `make` gets the method below, bound to `target` when called bare. */
 export function override<T extends object, K extends keyof T>(target: T, name: K, make: (original: T[K]) => T[K]): () => void {
-  const own = Object.getOwnPropertyDescriptor(target, name);
-  const original = target[name];
-  const replacement = make((typeof original === 'function' ? original.bind(target) : original) as T[K]);
-  Object.defineProperty(target, name, { value: replacement, writable: true, configurable: true, enumerable: own?.enumerable ?? false });
-  return () => {
-    if (target[name] !== replacement) return;
-    if (own) Object.defineProperty(target, name, own);
-    else delete target[name];
-  };
+  return wrapMethod(target, name, make as unknown as Parameters<typeof wrapMethod>[2]);
 }
 
 /** A new pass of the view being drawn, numbered as the recording will have it. A view left out is not kept. */
