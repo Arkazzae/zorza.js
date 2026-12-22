@@ -194,9 +194,9 @@ async function scene(): Promise<void> {
 }
 
 try {
+  harness.stats.checks = checks;
   if (query.get('case') === 'engine') await (await import('./engine-probe.ts')).engineProbe(backend);
   else {
-    harness.stats.checks = checks;
     await analytic();
     await scene();
   }
