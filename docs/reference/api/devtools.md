@@ -501,7 +501,7 @@ diagnostics.detach();
 createDiagnostics(engine: Engine): Diagnostics
 ```
 
-Create it right after `createEngine`. A shader, pipeline or program made earlier cannot be replaced, and its draws are listed in `unavailable`. `open(kind, options)` compiles what the view needs, so no shader compiles inside a recorded frame. A material that appears later compiles when the engine makes it. A view that is closed, or open and not recording, adds no draw and no pass.
+Create it right after `createEngine`. A shader, pipeline or program made earlier cannot be replaced, and its draws are listed in `unavailable`. `open(kind, options)` compiles what the view needs, so no shader compiles between the draws of a recorded frame. For a material that appears later, WebGPU compiles when the engine makes it, and WebGL 2 as the next recording starts. A view that is closed, or open and not recording, adds no draw and no pass.
 
 `open` returns a view with `kind`, `capture(draw)`, `next()` and `close()`, which work like those of the [frame debugger](#frame-debugger). Each returns one `DiagnosticImage` for each view drawn: `width`, `height`, `values`, `unit`, `counts` and `unavailable`. What a recording allocates is engine memory, listed by the [memory inspector](#gpu-memory) until the pixels are read.
 
