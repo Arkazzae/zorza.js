@@ -10,6 +10,9 @@ import {
   INSTANCE_MIRRORED, NODE_COUNT, NODE_FIRST, NODE_WORDS, TRIANGLE_FLAGS, TRIANGLE_INDEX, TRIANGLE_WORDS,
 } from '../../src/gi/trace/layout.ts';
 import { writeInstanceRecords } from '../../src/gi/trace/scene.ts';
+import { inspectMemory } from '../../src/gpu/memory-inspector.ts';
+import { createMemory, releaseScope } from '../../src/gpu/resources.ts';
+import { createBuffer } from '../../src/gpu/resources-webgpu.ts';
 
 const g = globalThis as Record<string, unknown>;
 g.GPUBufferUsage ??= { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 };
@@ -211,4 +214,22 @@ test('a scene without instances uploads and traces', async () => {
   const fake = fakeDevice(), rays = await createGpuRays(fake.device, new TraceScene([], []));
   assert.equal(rays.update(), 0);
   assert.equal((await rays.trace(new Float32Array(8))).count, 1);
+});
+
+test('the memory inspector names what a ray query host holds, not as another engine', async () => {
+  const inspector = inspectMemory();
+  try {
+    const { device } = fakeDevice();
+    const engine = createMemory();
+    createBuffer(device as never, engine, 'frame', 256, 0);
+    const trace = twoMeshScene();
+    const rays = await createGpuRays(device as never, trace);
+    assert.deepEqual(inspector.snapshot().owners.map((o) => o.name), ['engine', 'rays']);
+    const second = await createGpuRays(device as never, trace);
+    assert.deepEqual(inspector.snapshot().owners.map((o) => o.name), ['engine', 'rays', 'rays 2']);
+    rays.destroy(); second.destroy();
+    releaseScope(engine);
+  } finally {
+    inspector.stop();
+  }
 });

@@ -30,7 +30,8 @@ export interface MemoryResource {
   readonly id: number;
   /**
    * 'engine', 'scene 2', 'views 1' (what a view list shares) or 'views 1, view 0'. Another temporary scope of the engine
-   * (an environment bake, a 2D bloom chain) is 'engine, scope 3'.
+   * (an environment bake, a 2D bloom chain) is 'engine, scope 3'. A ray query host (`zorzajs/gi/rays`) has a scope of
+   * its own, 'rays'.
    */
   readonly owner: string;
   readonly group: MemoryGroup;
@@ -209,11 +210,11 @@ function start(): MemoryInspector {
     if (tally.bytes > tally.peakBytes) tally.peakBytes = tally.bytes;
   };
 
-  /** The lowest free 'engine', 'engine 2', …: a released engine's name is given again. */
-  const rootName = (): string => {
+  /** The lowest free 'engine', 'engine 2', … (or 'rays', …): a released root's name is given again. */
+  const rootName = (base = 'engine'): string => {
     const taken = new Set([...nodes].map(n => n.name));
-    let n = 1, name = 'engine';
-    while (taken.has(name)) name = `engine ${++n}`;
+    let n = 1, name = base;
+    while (taken.has(name)) name = `${base} ${++n}`;
     return name;
   };
 
@@ -277,6 +278,8 @@ function start(): MemoryInspector {
       }
       const node = nodeOf(this.mem), label = (object as Described).label ?? '';
       if (node.root !== null && node.name === '' && SCENE_MARKS.includes(label)) node.name = `scene ${++made.scene}`;
+      // A root that is no engine's: a ray query host's, known by its first resource.
+      if (node.root === null && node.owners.size === 0 && label.startsWith('rays.')) { node.name = ''; node.name = rootName('rays'); }
       const entry: Entry = {
         id: ++ids, node, owner: ownerOf(node), counter: value.counter, bytes: value.bytes, group: groupOf(label, value.counter), holder: this, shape: null, lastUsed: null,
       };
