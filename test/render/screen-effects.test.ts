@@ -274,3 +274,15 @@ test('WebGL 2: the effect programs link, motion blur draws only with motion, and
     assert.equal(engine.stats.targetBytes, bytes);
   } finally { engine.destroy(); }
 });
+
+test('WebGL 2: motion blur is refused, or left out, where temporal antialiasing cannot run', async () => {
+  // Too few vertex texture units for the movers: float targets, but no temporal resolve (gl/low-limits.ts).
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'], maxVertexTextureImageUnits: 4 });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low', onError() {} });
+  try {
+    assert.equal(engine.caps.taa, false);
+    engine.post.taa = true;
+    await assert.rejects(engine.createScene(content(), { screen: motionBlur() }), /screen pass motionBlurTiles: it reads the per-pixel velocity.*engine\.caps\.taa/);
+    (await engine.createScene(content(), { screen: motionBlur({ compat: 'skip' }) })).destroy();
+  } finally { engine.destroy(); }
+});
