@@ -7,7 +7,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import { createLabels } from '../../src/index.ts';
 import { addWorldAnchor, anchorOffset, createAnchors, projectAnchors, A_X, A_Y } from '../../src/ui/anchors.ts';
-import { check, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
+import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 import { createCss3dLayer, type Css3dLayer, type Panel, type PanelOptions } from './css-3d-layer.ts';
 
 const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -442,6 +442,7 @@ async function main(): Promise<void> {
 
   draw();
   drawOver();
+  (harness.stats as Record<string, unknown>).measured = checks.map((c) => `${c.name}: ${JSON.stringify(c.measured)}`);
   finishChecks();
   const tick = (): void => {
     draw();
