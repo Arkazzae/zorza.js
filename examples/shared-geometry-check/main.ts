@@ -129,7 +129,8 @@ async function run() {
   const sheet = document.body.appendChild(document.createElement('canvas'));
   sheet.width = WIDTH * 3; sheet.height = HEIGHT;
   sheet.style.width = `${WIDTH * 3}px`;
-  const g = sheet.getContext('2d')!;
+  // In software: the GPU's 2D canvas comes out blank under Chrome's Vulkan here.
+  const g = sheet.getContext('2d', { willReadFrequently: true })!;
   [a, b, c].forEach((x, i) => {
     // The captured alpha is the canvas's, which a 2D canvas would blend by.
     const rgba = new Uint8ClampedArray(x.pixels);
