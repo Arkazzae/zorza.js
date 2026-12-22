@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zorza CSS 3D experiment</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 13px 0 0 21px; background: #101010; color: #ddd; font: 12px/1.4 system-ui, sans-serif; }
+  header { height: 37px; }
+  /* The canvases sit off the page's origin, inside a block with padding, so the layer must find them. */
+  .stage { padding: 7px 0 0 11px; position: relative; width: max-content; }
+  .stage > canvas { display: block; width: 800px; height: 450px; }
+  /* A canvas over its layer lets pointers through to the elements below. */
+  #above > canvas { position: relative; pointer-events: none; }
+  .panel { background: rgba(40, 60, 110, 0.75); color: #fff; border: 2px solid #8ab4ff; font: 14px/1.3 system-ui, sans-serif; overflow: visible; }
+  .panel button { margin: 6px; }
+  .tag { background: #ffd27a; color: #222; padding: 2px 6px; white-space: nowrap; }
+  .mark { position: absolute; width: 0; height: 0; }
+  #error { white-space: pre-wrap; color: #f88; display: none; }
+</style>
+</head>
+<body>
+<header>DOM elements placed by the engine's camera; below, a transparent canvas over its elements</header>
+<div class="stage" id="below"><canvas id="view"></canvas></div>
+<div class="stage" id="above"><canvas id="over"></canvas></div>
+<pre id="error" role="alert"></pre>
+<!-- ?backend=webgpu|webgl2 -->
+<script type="module" src="./main.js"></script>
+</body>
+</html>
