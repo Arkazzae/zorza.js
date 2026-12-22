@@ -4,7 +4,7 @@
 //   placement  addAuthoredModel with bindProperties: a colour, a light's intensity and a visibility switch at 1 s,
 //              at 1.75 s and after stop();
 //   instance   scene.add on the model: its material plays with no binding code.
-// The values: the colour goes linearly from (1,0,0) to (0,0,1) and the intensity from 0 to 4 over 2 s; the switch turns
+// The values: the colour goes linearly from (1,0,0) to (0,0,1), the intensity from 0 to 4 and a camera's ymag from 1 to 2 over 2 s; the switch turns
 // its quad off at 1.5 s; at rest they are (1,0,0), 1 and on.
 // ?backend=webgl2 runs it on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/asset-tracks-check/index.html --frames 3 [--url-params backend=webgl2]
@@ -114,8 +114,10 @@ async function main(): Promise<void> {
     const players = createAnimPlayers();
     const player = players.add(model, null);
     const entry = content.models.get('show')!;
+    // A camera of the engine that draws nothing here: its view height follows the file camera's ymag, 1 to 2 over 2 s.
+    const eye = r.engine.createCamera({ projection: 'orthographic', height: 2 });
     const binding = bindProperties(players.world, player.instance, model,
-      { materials: scene.materials, materialMap: entry.materials, authored: entry.authored, placement });
+      { materials: scene.materials, materialMap: entry.materials, authored: entry.authored, placement, cameras: { 0: eye } });
     check('every property is bound', binding.unbound.length === 0, { unbound: binding.unbound.join(', ') });
     let t = 0;
     const draw = (): Uint8ClampedArray => { r.engine.frame(scene, r.camera, t += 16); return readCanvas(r.canvas); };
@@ -127,10 +129,12 @@ async function main(): Promise<void> {
     const first = draw();
     compare('before playing: the file values', first, want.rest, [-2, -1, 0]);
     compare('at 1 s', seek(1), want.one, [-2, -1, 0]);
+    check('camera height at 1 s', Math.abs(eye.height - 3) < 1e-5, { height: eye.height });
     compare('at 1.75 s', seek(1.75), want.late, [-2, -1, 0]);
     player.stop({ fade: 0 });
     players.update(0.1);
     compare('after stop()', draw(), want.rest, [-2, -1, 0]);
+    check('camera height after stop()', eye.height === 2, { height: eye.height });
 
     const opaque = draw();
     const colours = [at(opaque, 1, -20), at(opaque, 1, 20), at(opaque, 2, -20), at(opaque, 2, 20)];
