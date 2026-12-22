@@ -24,7 +24,7 @@ import {
 } from '../../src/render/forward-pipelines.ts';
 import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.ts';
 import { ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE, FEATURE_MORPH, SPECULAR_STATES, TEXTURE_SETS, TEX_ALL, UVX_NORMAL } from '../../src/render/materials.ts';
-import { LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
+import { LAYOUT_SKINNED, LAYOUT_STATIC, MORPH_WORDS as MESH_MORPH_WORDS } from '../../src/render/meshes.ts';
 import { createMeshArena } from '../../src/render/meshes-webgpu.ts';
 import { createMorphMeshes, createStaticMorphBlocks, MORPH_WORDS, writeMorphBlock } from '../../src/render/morph.ts';
 import { loadMorph } from '../../src/render/morph-load.ts';
@@ -180,6 +180,7 @@ test('shader texts: each morph module is its base text with one piece appended, 
   assert.equal(DRAW_GROUP.length, 4);
   assert.deepEqual(MORPH_DRAW_GROUP.map((d) => d.binding), [0, 1, 2, 3, 4, 5]);
   assert.deepEqual(MORPH_WORDS, PACK_MORPH_WORDS);
+  assert.deepEqual(MESH_MORPH_WORDS, PACK_MORPH_WORDS);
 });
 
 function recordingCache() {

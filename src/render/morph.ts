@@ -18,9 +18,13 @@ import { fail } from '../core/assert.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createBufferWithData, replaceBuffer } from '../gpu/resources-webgpu.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
-import { MORPH_WORDS, type MeshArena } from './meshes.ts';
+import type { MeshArena } from './meshes.ts';
 
-export { MORPH_WORDS };
+/**
+ * meshes.ts's MORPH_WORDS again: an import of meshes.ts from this module, which loads only for morph targets, splits
+ * the files of every 3D start. test/render/morph.test.ts compares the two.
+ */
+export const MORPH_WORDS: readonly number[] = [0, 2, 3, 5];
 
 /** What an instance block of each of a scene's meshes needs: the tables both renderers share. */
 export interface MorphTables {

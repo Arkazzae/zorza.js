@@ -27,7 +27,7 @@ import { makeParamsClass } from './scene/params-object.ts';
 import { MaterialEntry, materialObjects } from './scene/material-object.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { Camera } from './scene-contract/camera.ts';
-import { addObject, createObjectRoot, objectAt, releaseObjects, type ObjectOps, type ObjectRoot } from './scene/instance.ts';
+import { addObject, createObjectRoot, objectAt, readWorldPose, releaseObjects, type ObjectOps, type ObjectRoot } from './scene/instance.ts';
 import { manyHosts } from './scene/many-hook.ts';
 import { closestNames, indexByName, namedObjects } from './scene/object-names.ts';
 import { addLight, createLightRoot, destroyLights, type LightRoot } from './scene/light-object.ts';
@@ -298,7 +298,7 @@ export function wrapScene(
       if (s.internal.lines === null) fail('createGuides: the scene was created without SceneOptions.lines');
       return import('./scene/guides.ts').then(({ createGuides }) => {
         if (st === null) destroyedScene('createGuides');
-        return createGuides({ scene, picker }, options);
+        return createGuides({ scene, picker, readWorldPose }, options);
       });
     },
     createLines(desc, options) {

@@ -7,9 +7,9 @@
 // 'click' is a down and an up on the same object. A listener may remove its object, or another one, or destroy the
 // scene: each call first asks whether the object is still alive, and works on a copy of the listener list.
 
-import { viewAt } from '../scene-contract/views.ts';
+import type { viewAt } from '../scene-contract/views.ts';
 import { fromNdc } from '../core/math/ray.ts';
-import { createMeshHit } from './pick-hits.ts';
+import type { createMeshHit } from './pick-hits.ts';
 import type { Instance, InstanceEventType, InstancePointerEvent, ObjectRoot } from './instance.ts';
 
 const DOWN = 0, UP = 1, MOVE = 2, OVER = 3, OUT = 4, CLICK = 5;
@@ -36,8 +36,17 @@ interface EventCanvas {
   setPointerCapture?(id: number): void;
 }
 
+/**
+ * What the dispatcher uses of modules every start has, handed over by instance.ts: an import of them from here would
+ * split the files of every 3D start.
+ */
+export interface EventTools {
+  readonly viewAt: typeof viewAt;
+  readonly createMeshHit: typeof createMeshHit;
+}
+
 /** Installs the canvas listeners of `root`'s scene; stop() takes them off (the scene's destroy calls it). */
-export function startEvents(root: ObjectRoot): { stop(): void } {
+export function startEvents(root: ObjectRoot, { viewAt, createMeshHit }: EventTools): { stop(): void } {
   const canvas = root.ops.canvas as unknown as EventCanvas;
   if (typeof canvas.addEventListener !== 'function' || typeof canvas.getBoundingClientRect !== 'function') {
     console.error('[zorza] on: pointer events need an HTMLCanvasElement on the page; this canvas has none');

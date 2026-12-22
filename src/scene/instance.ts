@@ -29,6 +29,8 @@ import { makeParamsClass, type Params } from './params-object.ts';
 import { hexToLinear } from '../core/math/color.ts';
 import type { EulerOrder } from '../core/math/quat.ts';
 import type { Camera } from '../scene-contract/camera.ts';
+import { viewAt } from '../scene-contract/views.ts';
+import { createMeshHit } from './pick-hits.ts';
 import {
   checkUniformMeshScale, DRAW_IN, FIELD_IN, INSTANCE_FLOATS, I_MATERIAL, itemOf, markDirty, SCALE_IN, setDynamicMorphWeights, setDynamicVisible,
   SLOT_INFO, S_GEN, writeDynamicField, writeDynamicScale, writeDynamicTint, writeDynamicUser, writeDynamicUvTransform, writeUniformScale,
@@ -949,7 +951,7 @@ const PARENT_OFFSET = new Float64Array(11);
 function loadEvents(root: ObjectRoot): void {
   root.eventsLoading = import('./instance-events.ts').then((m) => {
     root.eventsLoading = null;
-    if (root.dyn !== null && root.events === null) root.events = m.startEvents(root);
+    if (root.dyn !== null && root.events === null) root.events = m.startEvents(root, { viewAt, createMeshHit });
   }, (e: unknown) => {
     root.eventsLoading = null;
     console.error('[zorza] on: the pointer events did not load', e);

@@ -17,7 +17,7 @@ import type { AnimInstance } from '../anim/world.ts';
 import type { LineSet, LineSetOptions } from '../render/line-pass.ts';
 import type { LinesDesc } from '../render/lines.ts';
 import type { MeshPicker, PickMeshSource } from './mesh-picking.ts';
-import { readWorldPose, type Instance } from './instance.ts';
+import type { Instance, readWorldPose } from './instance.ts';
 import type { Light } from './light-object.ts';
 
 /** RGBA in linear colour. */
@@ -393,6 +393,7 @@ export interface GuideHost {
   readonly scene: Scene;
   /** The scene's picker, for vertex normals; null in a scene where no mesh says `pick: true`. */
   readonly picker: MeshPicker | null;
+  readonly readWorldPose: typeof readWorldPose;
 }
 
 /** A model instance's parts and animated instance (src/engine-models.ts); plain objects have neither. */
@@ -426,7 +427,8 @@ const AXIS_COLORS = new Float32Array([
 ]);
 
 export function createGuides(host: GuideHost, options: GuidesOptions = {}): Guides {
-  const scene = host.scene;
+  // instance.ts's, handed over with the scene: an import of it from this module would add a file to every 3D start.
+  const { scene, readWorldPose } = host;
   if (options.mask !== undefined) checkVisibilityBits(options.mask, 'createGuides');
   const onTop = options.onTop === true;
   let mask = options.mask;
