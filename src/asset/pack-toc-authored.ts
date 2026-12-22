@@ -1,9 +1,12 @@
 // Optional authored data. The reader loads this module for the first pack that needs it.
 // Writers and synchronous inspection always run the full validation below.
 import type { TocFields } from './pack-toc-check.ts';
-import { PLACEMENT_BYTES } from './placements.ts';
+import { PLACEMENT_BYTES, readPlacements } from './placements.ts';
 
-export { readPlacements } from './placements.ts';
+/** The placement section of the mesh `name`, for the reader. */
+export function readMeshPlacements(fields: TocFields, bytes: Uint8Array, name: string): ReturnType<typeof readPlacements> {
+  return readPlacements(bytes, (message) => fields.fail(`mesh '${name}'`, message));
+}
 import type { PackToc, TocModel } from './pack-toc.ts';
 import { checkMaterialVariants } from './pack-toc-variants.ts';
 

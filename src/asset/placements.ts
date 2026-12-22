@@ -6,7 +6,6 @@
 // The reader loads this module only for a mesh that has placements. Load-time code: it allocates and throws.
 
 import type { MeshDesc, MeshPlacement } from '../scene-contract/content-types.ts';
-import { PackError } from './pack-codec.ts';
 
 /** Bytes of one record of a pack's placement section. */
 export const PLACEMENT_BYTES = 48;
@@ -47,9 +46,9 @@ export function placementsStretch(list: readonly MeshPlacement[]): boolean {
   return list.some(({ scale: [x, y, z] }) => !(x > 0 && x === y && y === z));
 }
 
-/** What the reader adds to the MeshDesc of the mesh `name` from its placement section. */
-export function readPlacements(bytes: Uint8Array, name: string): Pick<MeshDesc, 'placements' | 'stretch'> {
-  const placements = decodePlacements(bytes, (message) => { throw new PackError(`pack: mesh '${name}': ${message}`); });
+/** What the reader adds to a MeshDesc from its placement section. `fail` as decodePlacements takes it. */
+export function readPlacements(bytes: Uint8Array, fail: (message: string) => never): Pick<MeshDesc, 'placements' | 'stretch'> {
+  const placements = decodePlacements(bytes, fail);
   // A turned-unequally or mirrored copy needs the mesh's stretch twins.
   return placementsStretch(placements) ? { placements, stretch: true } : { placements };
 }
