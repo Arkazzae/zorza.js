@@ -526,7 +526,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       checkOpen(mem, 'createScene');
       return prepareGlSceneChain(record, list, {
         rangeCompressed: programs.rangeCompressed, transparent, fogSpace, floatTargets: floatColor, maxSize: caps.maxTextureSize,
-        velocity: floatColor && post.taa,
+        velocity: canTaa && post.taa,
       }, screenHooks, programs);
     }
 
