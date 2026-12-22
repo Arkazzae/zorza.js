@@ -493,6 +493,12 @@ const NO_EYE = new Float64Array(6);
 export async function createGpuOutline(r: Renderer, scene: RenderScene, model: OutlineModel, content: OutlineContent): Promise<GpuOutline> {
   const viewLayout = bindGroupLayout(r.cache, 'shadow.view', [{ binding: 0, visibility: VERTEX, buffer: { type: 'uniform' } }]);
   const screen = await issueChecked(r.cache, () => screenPipelines(r.cache, r.output.canvasFormat));
+  // Telling hidden parts apart reads the single-sample scene depth, which multisampled scenes resolve by a pass of
+  // the post chain (as a screen pass that reads depth asks for it).
+  if (r.forward.sampleCount > 1 && r.post.depth === null) {
+    const { initDepthResolve } = await import('./post-depth-pass.ts');
+    r.post.depth = await issueChecked(r.cache, () => initDepthResolve(r.cache));
+  }
   if (scene.mem.released) fail('createOutline: the scene was destroyed');
   const outline = new Outline(r, scene, model, content, screen, viewLayout);
   await outline.prepare();

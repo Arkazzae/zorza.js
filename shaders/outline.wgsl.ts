@@ -93,12 +93,12 @@ fn fs_outline(v: FullscreenOut) -> @location(0) vec4f {
     let q = vec2i(p.x, p.y + dy);
     if (q.y < 0 || q.y >= size.y) { continue; }
     let r = textureLoad(rows, q, 0);
-    let set = i32(r.g * 255.0 + 0.5);
-    if (set == 0) { continue; }
+    let chosen = i32(r.g * 255.0 + 0.5);
+    if (chosen == 0) { continue; }
     let dx = floor(r.r * 255.0 + 0.5);
-    let reach = outline.line[set - 1].x + 0.5;
+    let reach = outline.line[chosen - 1].x + 0.5;
     let cost = dx * dx + f32(dy * dy) - reach * reach;
-    if (cost < best) { best = cost; id = set; hidden = r.b; }
+    if (cost < best) { best = cost; id = chosen; hidden = r.b; }
   }
   if (id == 0) { discard; }
   let color = outline.color[id - 1];
