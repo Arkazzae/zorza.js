@@ -310,6 +310,54 @@ test('WebGPU: attachments are copied on request, and over the cap the capture re
   });
 });
 
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: the staging buffers of a capture are in the ledger until the read ends, fails or the engine goes`, async () => {
+    const inspector = inspectMemory();
+    try {
+      await rig(backend, async ({ engine, context }) => {
+        const debug = createFrameDebugger(engine, { attachments: true });
+        engine.post.bloom = 0.2;
+        const scene = await engine.createScene(content()), c = camera(engine);
+        plant(scene);
+        engine.frame(scene, c, (clock += 16));
+        const held = () => inspector.snapshot().resources.filter(r => r.label === 'frame capture');
+        engine.frame(scene, c, (clock += 16));
+        const before = inspector.snapshot().counters.bufferBytes;
+        const capture = () => debug.capture(() => engine.frame(scene, c, (clock += 16)), { attachments: true }).attachments;
+        let read = capture();
+        assert.ok(held().length > 0, 'listed while the capture runs');
+        assert.ok(inspector.snapshot().counters.bufferBytes > before);
+        assert.ok((await read).length > 0);
+        assert.deepEqual(held(), []);
+        assert.equal(inspector.snapshot().counters.bufferBytes, before);
+
+        // A read that fails.
+        const { viewports } = await import('../../src/core/viewport.ts');
+        const gl = context as unknown as Record<string, (...a: unknown[]) => unknown> | null;
+        const device = gl === null ? (viewports.get(engine)!.device as unknown as { device: Record<string, (...a: unknown[]) => unknown> }).device : null;
+        const failing = device ?? gl!, name = device ? 'createBuffer' : 'getBufferSubData', original = failing[name];
+        failing[name] = device
+          ? (d: unknown) => Object.assign(original.call(device, d) as object, { mapAsync: () => Promise.reject(new Error('no map')) })
+          : () => { throw new Error('no map'); };
+        await assert.rejects(capture(), /no map/);
+        failing[name] = original;
+        assert.deepEqual(held(), []);
+
+        // The engine destroyed while the read is pending.
+        if (gl !== null) gl.clientWaitSync = () => (context as WebGL2RenderingContext).TIMEOUT_EXPIRED;
+        read = capture();
+        assert.ok(held().length > 0);
+        engine.destroy();
+        assert.deepEqual(held(), []);
+        await assert.rejects(read, /destroyed|lost/);
+        debug.detach();
+      });
+    } finally {
+      inspector.stop();
+    }
+  });
+}
+
 test('a retained texture is named with its owner and last use, and gone after release', async () => {
   const inspector = inspectMemory();
   try {
