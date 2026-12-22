@@ -2,6 +2,8 @@
 // Writers and synchronous inspection always run the full validation below.
 import type { TocFields } from './pack-toc-check.ts';
 import { PLACEMENT_BYTES } from './placements.ts';
+
+export { readPlacements } from './placements.ts';
 import type { PackToc, TocModel } from './pack-toc.ts';
 import { checkMaterialVariants } from './pack-toc-variants.ts';
 

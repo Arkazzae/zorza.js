@@ -3,6 +3,8 @@
 // of it. The math works on the plain placement records, so content that crossed a worker is placed alike.
 
 import type { MeshDesc, MeshPlacement, StaticInstanceDesc } from '../scene-contract/content-types.ts';
+import { PackError } from './pack-codec.ts';
+import type { PackContent } from './pack-reader.ts';
 
 /** v turned by the unit quaternion q. */
 export function turn(q: ArrayLike<number>, v: ArrayLike<number>): [number, number, number] {
@@ -64,6 +66,26 @@ export function placeMesh(
       source: { node: copy.node, instance: copy.instance },
     };
   });
+}
+
+/**
+ * placeModel for a model packed with `sharedGeometry` (PackInput.sharedGeometry): static placements for every static
+ * mesh, one per copy for a mesh kept once, each with its source. It places any other model as placeModel does, and
+ * content that came from a worker like content read here.
+ * @throws {PackError} For an unknown model, and for a scale per axis that would shear a turned copy.
+ */
+export function placeSharedModel(
+  content: PackContent,
+  model: string,
+  position: ArrayLike<number>,
+  rotation: ArrayLike<number> = [0, 0, 0, 1],
+  scale: number | ArrayLike<number> = 1,
+): StaticInstanceDesc[] {
+  const entry = content.models.get(model);
+  if (!entry) throw new PackError(`pack: model '${model}' is not in this content`);
+  return entry.meshes
+    .filter((i) => content.meshes[i].layout === 'static')
+    .flatMap((mesh) => placeMesh(mesh, content.meshes[mesh], position, rotation, scale, (message) => { throw new PackError(`pack: ${message}`); }));
 }
 
 /**

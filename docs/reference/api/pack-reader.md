@@ -100,7 +100,11 @@ Returns one static placement for each static mesh of `model`, ready for `SceneCo
 
 A `model` that is not in `content` throws `PackError` (`pack: model '<name>' is not in this content`).
 
-A mesh packed with [`sharedGeometry`](packer.md#shared-geometry) gives one placement per copy, each with its `source` node and instance. A `scale` per axis throws `PackError` when a copy is turned away from the axes, because it would shear.
+A model with a mesh packed with [`sharedGeometry`](packer.md#shared-geometry) throws `PackError`. Use `placeSharedModel` for it.
+
+### `placeSharedModel(content, model, position, rotation?, scale?)`
+
+From 0.9.0. It takes the arguments of `placeModel` and returns the same placements, and one per copy for a mesh the pack keeps once, each with its `source` node and instance. It works on content that a worker sent. A `scale` per axis throws `PackError` when a copy is turned away from the axes, because it would shear.
 
 ### `packLevel(pack, placements, options?)`
 
@@ -108,7 +112,7 @@ A mesh packed with [`sharedGeometry`](packer.md#shared-geometry) gives one place
 packLevel(pack: Pack, placements: readonly PackPlacement[], options?: PackContentOptions): Promise<PackLevel>
 ```
 
-Builds one level of a streamed region from `placements`, each `{ model, position, rotation?, scale? }` with the units of `placeModel`. It loads the models as `content()` does, places their static meshes and gives each texture a sharing key. It skips skinned meshes. A `placements` that is not an array throws `PackError`. See [World streaming](streaming.md) for where the result goes.
+Builds one level of a streamed region from `placements`, each `{ model, position, rotation?, scale? }` with the units of `placeModel`. It loads the models as `content()` does, places their static meshes, copies of shared geometry included, and gives each texture a sharing key. It skips skinned meshes. A `placements` that is not an array throws `PackError`. See [World streaming](streaming.md) for where the result goes.
 
 <!-- members: zorzajs PackLevel -->
 | `PackLevel` field | Meaning |

@@ -12,8 +12,8 @@
 // exact bytes the GPU (or the image decoder) needs, zero-copy when stored raw
 // in buffer mode.
 
-import { placeMesh } from './place-copies.ts';
 import { parseBaseToc, tocFields } from './pack-toc-check.ts';
+import { placeSharedModel } from './place-copies.ts';
 import {
   CLIP_ENCODING_REDUCED_Q16,
   CLIP_ENCODING_SAMPLED_F32,
@@ -96,11 +96,14 @@ function assertLittleEndian(): void {
   }
 }
 
+/** The optional parts of the reader, one module for one dynamic import. */
+const authored = () => import('./pack-toc-authored.ts');
+
 async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc> {
   if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
   const toc = parseBaseToc(stored, tocEndOf(header));
-  if (toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => m.placements !== undefined)) {
-    (await import('./pack-toc-authored.ts')).checkAuthoredScenes(tocFields, toc);
+  if (toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => 'placements' in m)) {
+    (await authored()).checkAuthoredScenes(tocFields, toc);
   }
   return toc;
 }
@@ -766,8 +769,7 @@ export class Pack {
         }
       }
     }
-    const copies = m.placements === undefined ? undefined
-      : (await import('./placements.ts')).readPlacements(await this.section(m.placements), m.name);
+    const copies = m.placements === undefined ? undefined : (await authored()).readPlacements(await this.section(m.placements), m.name);
     const submeshes: SubmeshDesc[] = m.submeshes.map((s) => ({ firstIndex: s.firstIndex, indexCount: s.indexCount, material: s.material }));
     const instanceSources = m.parts.flatMap((p) => p.node === undefined ? []
       : [{ firstIndex: p.firstIndex, indexCount: p.indexCount, node: p.node, instance: p.instance! }]);
@@ -1302,7 +1304,7 @@ export async function packLevel(pack: Pack, placements: readonly PackPlacement[]
   if (!Array.isArray(placements)) throw new PackError('pack: packLevel needs an array of placements');
   const models = [...new Set(placements.map((p) => p.model))];
   const content = await pack.content(models, options);
-  const statics = placements.flatMap((p) => placeModel(content, p.model, p.position, p.rotation, p.scale));
+  const statics = placements.flatMap((p) => placeSharedModel(content, p.model, p.position, p.rotation, p.scale));
   const textureKeys = content.textures.map((d, i) => {
     const t = pack.toc.textures[content.textureSources[i]];
     return `${t.hash}/${d.usage}/${d.colorSpace ?? ''}/${d.mipmaps === false ? 'base' : 'mips'}/${d.compressed?.format ?? d.mime ?? ''}`;
@@ -1319,7 +1321,9 @@ export async function packLevel(pack: Pack, placements: readonly PackPlacement[]
 
 /**
  * Static placements for every static mesh of a loaded model (skinned meshes are skipped). `scale` is a number or three
- * (per axis, negative for a mirror; StaticInstanceDesc.scale).
+ * (per axis, negative for a mirror; StaticInstanceDesc.scale). For a model packed with `sharedGeometry`, use
+ * placeSharedModel.
+ * @throws {PackError} For an unknown model, and for one with a mesh kept once (MeshDesc.placements).
  */
 export function placeModel(
   content: PackContent,
@@ -1332,8 +1336,12 @@ export function placeModel(
   if (!entry) throw new PackError(`pack: model '${model}' is not in this content`);
   return entry.meshes
     .filter((i) => content.meshes[i].layout === 'static')
-    .flatMap((mesh) => placeMesh(mesh, content.meshes[mesh], position, rotation, scale, (message) => { throw new PackError(`pack: ${message}`); }));
+    .map((mesh) => {
+      if (content.meshes[mesh].placements) throw new PackError(`pack: model '${model}' has shared geometry; place it with placeSharedModel`);
+      return { mesh, position, rotation, scale };
+    });
 }
+export { placeSharedModel };
 export type { PackHeader, PackToc, ReducedClipFields, TocModelNode, TocTexture, TocTextureVariant } from './pack-format.ts';
 export type { TocAuthoredScene, TocAuthoredNode, TocAuthoredLight, TocAuthoredCamera, TocAuthoredExtras } from './pack-format.ts';
 export { authoredCameras } from './authored-view.ts';

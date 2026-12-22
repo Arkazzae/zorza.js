@@ -115,7 +115,7 @@ export interface MeshDesc {
   readonly instanceSources?: readonly InstanceSourceDesc[];
   /**
    * The copies of a mesh a pack kept once (PackInput.sharedGeometry): the vertices are in the mesh's own space, and
-   * each entry places one copy in the model's space. scene.add of the model, addAuthoredModel, placeModel and a static
+   * each entry places one copy in the model's space. scene.add of the model, addAuthoredModel, placeSharedModel and a static
    * `{ model }` place them all; an instance or static of the mesh itself shows one copy where it is put. The renderer
    * does not read it.
    */
@@ -506,7 +506,7 @@ export interface StaticInstanceDesc {
   readonly mesh: number;
   /**
    * The glTF node, and its EXT_mesh_gpu_instancing instance or −1, this placement stands for. A pick that hits it
-   * reports them (MeshHit.sourceNode, sourceInstance). placeModel writes it for the copies of a shared mesh.
+   * reports them (MeshHit.sourceNode, sourceInstance). placeSharedModel writes it for the copies of a shared mesh.
    */
   readonly source?: { readonly node: number; readonly instance: number };
   /** Default [0, 0, 0]. */

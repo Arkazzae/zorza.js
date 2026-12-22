@@ -51,7 +51,7 @@ export interface PackInput {
   /**
    * Keep a mesh that several copies show (EXT_mesh_gpu_instancing instances, and nodes that repeat a mesh) once, in its
    * own space, with a placement for each copy (TocMesh.placements), instead of baking a copy of the vertices for each.
-   * scene.add, addAuthoredModel, placeModel and a static `{ model }` place every copy; picking names its source node
+   * scene.add, addAuthoredModel, placeSharedModel and a static `{ model }` place every copy; picking names its source node
    * and instance. Skinned, morphed, rigidly animated, volume and sheared copies are baked as without it, with a warning.
    * A pack made with it needs a reader from 0.9.0; without it packs keep their bytes. Not with `impostor`.
    * @default false
