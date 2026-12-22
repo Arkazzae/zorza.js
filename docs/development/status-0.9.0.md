@@ -247,7 +247,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | X3 Typed shader graph (0.8.6) | C | absent | [The WGSL subset](../../src/gpu/hooks/wgsl-subset.ts) is the target. |
 | X4 Route finding for one NPC (0.8.7) | C | absent | [The character controller](../../src/physics/character.ts) takes waypoints. |
 | X5 WebXR sessions (0.8.7) | C | absent | No XR code ([plan](plan-0.9.0-3d.md#c--experiments-and-decisions-by-090)). |
-| X6 Gaussian splatting (0.8.8) | C | absent | No splat code ([plan](plan-0.9.0-3d.md#c--experiments-and-decisions-by-090)). |
+| X6 Gaussian splatting (0.8.8) | C | done | [Record](experiments/gaussian-splats.md): works on both backends outside the engine; proposed for later, for one captured object among meshes. |
 | X7 GPU meshlets and visibility buffer (0.8.8) | C | absent | Cluster selection runs [on the CPU](../../src/render/cluster-draws.ts). |
 | X8 NURBS and Marching Cubes (0.8.9) | C | done | [Record](experiments/nurbs-marching-cubes.md): NURBS not adopted, Marching Cubes proposed for later. |
 | X9 FBX and USD import, USDZ export (0.8.9) | C | done | [Record](experiments/fbx-usd.md): FBX and USDZ export proposed for later, USD import not adopted. |
