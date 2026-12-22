@@ -104,6 +104,8 @@ class Outline implements GlOutline {
   private readonly clearZero = new Float32Array(4);
   private vao: WebGLVertexArrayObject | null = null;
   private destroyed = false;
+  /** Stands in for a material without a base colour texture. Made at load: making a texture binds it to a unit in use. */
+  private readonly white: WebGLTexture;
 
   private readonly host: GlOutlineHost;
   private readonly scene: GlRenderScene;
@@ -113,6 +115,9 @@ class Outline implements GlOutline {
   constructor(host: GlOutlineHost, scene: GlRenderScene, model: OutlineModel, content: OutlineContent) {
     this.host = host; this.scene = scene; this.model = model; this.content = content;
     const gl = host.record.gl, mem = scene.mem;
+    const white = createGlTexture(host.record, mem, { label: 'outline white', width: 1, height: 1, internalFormat: gl.RGBA8, bytesPerTexel: 4 });
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    this.white = white.handle;
     for (const fragment of [OUTLINE_ID_GLSL, OUTLINE_ROW_GLSL, OUTLINE_GLSL]) {
       const program = finishProgram(gl, startProgram(gl, 'outline', OUTLINE_VERTEX_GLSL, fragment));
       own(mem, this.holder(() => gl.deleteProgram(program)), COUNT_NONE, 0);
@@ -324,8 +329,6 @@ class Outline implements GlOutline {
     // The depth programs may read no shadow atlas, but its sampler must not meet the targets drawn into.
     gl.activeTexture(gl.TEXTURE0 + UNIT_SHADOW);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-    this.bindTexture(UNIT_JOINTS, scene.jointTable.texture.handle);
-    this.bindTexture(UNIT_MATERIALS, scene.materials.params.texture.handle);
     for (let source = SOURCE_LIVE; source <= SOURCE_STATIC; source++) {
       if (this.draws.orderCount[source] === 0) continue;
       this.drawSource(source, source === SOURCE_LIVE ? dynamic : statics!, camera, time);
@@ -395,8 +398,10 @@ class Outline implements GlOutline {
     let table = this.order[which];
     if (table === null) table = this.order[which] = createGlTable(host.record, mem, 'outline order', 'word', texels, host.maxTableRows);
     else if (table.capacity < texels) growGlTable(host.record, mem, table, texels, host.maxTableRows);
-    this.bindTexture(UNIT_ORDER, table.texture.handle);
     writeGlTable(gl, table, 0, order.buffer, 0, this.draws.orderCount[which] * 4);
+    // Bound only now: making, growing and writing a table use whichever texture unit is active.
+    this.bindTexture(UNIT_JOINTS, scene.jointTable.texture.handle);
+    this.bindTexture(UNIT_MATERIALS, scene.materials.params.texture.handle);
     const tables = set.stores.tables;
     this.bindTexture(UNIT_INSTANCES, tables[STORE_RECORDS].texture.handle);
     this.bindTexture(UNIT_TRANSFORMS, tables[STORE_TRANSFORMS].texture.handle);
@@ -446,8 +451,8 @@ class Outline implements GlOutline {
       }
       const group = groups[d[o + D_BIND_GROUP]];
       // A material without a base colour texture keeps the alpha test's sample opaque (a white texel).
-      this.bindTexture(UNIT_BASE, group.base !== null ? group.base.handle : this.white(), group.sampler);
-      for (let t = 0; t < group.hookTextures.length; t++) this.bindTexture(UNIT_HOOK_TEXTURES + t, group.hookTextures[t]?.handle ?? this.white(), group.sampler);
+      this.bindTexture(UNIT_BASE, group.base !== null ? group.base.handle : this.white, group.sampler);
+      for (let t = 0; t < group.hookTextures.length; t++) this.bindTexture(UNIT_HOOK_TEXTURES + t, group.hookTextures[t]?.handle ?? this.white, group.sampler);
       const l = g.layout[geo], f = g.indexFormat[geo], vao = (stream * 2 + l) * 2 + f;
       bindVao(scene, gl, programs.layouts, l, f, stream);
       const base = g.baseVertex[geo];
@@ -461,16 +466,6 @@ class Outline implements GlOutline {
     }
   }
 
-  private whiteTexture: GlTexture | null = null;
-
-  private white(): WebGLTexture {
-    if (this.whiteTexture === null) {
-      const record = this.host.record, gl = record.gl;
-      this.whiteTexture = createGlTexture(record, this.scene.mem, { label: 'outline white', width: 1, height: 1, internalFormat: gl.RGBA8, bytesPerTexel: 4 });
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
-    }
-    return this.whiteTexture.handle;
-  }
 }
 
 /** The scene's field for its outline (gl/scene.ts's records do not name it). */
