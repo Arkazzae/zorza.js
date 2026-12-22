@@ -335,8 +335,6 @@ export function wrapScene(
   // addMany (src/scene/many.ts) reaches the scene through this hook.
   manyHosts.set(scene, {
     dyn: () => st?.dyn ?? null,
-    // Positional: a minifier keeps property names, and these bytes are in the first frame.
-    inspect: () => [lightRoot('saveScene'), st!, objects, groups, blocks, materialNames, editor],
     reserve(mesh, count) {
       const s = st ?? destroyedScene('addMany');
       if (models && typeof mesh === 'string') mesh = models.many(mesh);
@@ -358,7 +356,7 @@ export function wrapScene(
     },
     show(slot, v) { if (st !== null) setDynamicVisible(st.dyn, st.internal.arena, slot, v); },
     remove(h) { if (st !== null) despawnDynamic(st.dyn, h); },
-    parts: () => [picker, blocks, objects],
+    parts: () => [picker, blocks, objects, groups, lights],
   });
   return scene;
 }

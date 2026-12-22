@@ -118,12 +118,12 @@ const node = record({
   'data?': (v, p) => data(v, p, 0), 'tags?': tags, 'mesh?': ref, 'model?': id, 'camera?': id, 'light?': int(0, 0xffff),
   'placement?': id, 'source?': int(0, 0xffffff), 'materials?': refs, 'variant?': id, 'tint?': vec(4), 'user?': vec(3),
   'uv?': vec(4), 'params?': params, 'castShadows?': bool, 'visibility?': int(1, 0xffffffff),
-  'lightMask?': int(0, 0xffffffff), 'onParentRemoved?': oneOf('remove', 'detach'),
+  'lightMask?': int(0, 0xffffffff), 'onParentRemoved?': oneOf('remove', 'detach'), 'morph?': list(list(num())),
 });
 
 const part = record({
   mesh: ref, visible: bool, tint: vec(4), materials: refs, 'variant?': id, 'tags?': tags, 'position?': vec(3),
-  'rotation?': vec(4), 'scale?': scale,
+  'rotation?': vec(4), 'scale?': scale, 'morph?': list(num()),
 });
 
 const snapshot = record({
@@ -147,9 +147,11 @@ const snapshot = record({
     'normalScale?': num(), 'occlusionStrength?': num(0, 1), 'params?': params,
   })),
   screen: list(record({ name: id, params })),
-  settings: record({
+  'root?': id,
+  'settings?': record({
     exposure: num(0), envIntensity: num(0), clearColor: list(num()), layers: list(num()),
     'fog?': record({ color: vec(3), density: num(0) }),
+    lightCulling: oneOf('auto', 'flat', 'clustered'),
     ambient: record({ sky: vec(3), ground: vec(3), intensity: num(0), direction: vec(3) }),
   }),
   'post?': dictionary((v, p) => typeof v === 'boolean' || typeof v === 'string' ? v : num()(v, p)),
@@ -174,6 +176,15 @@ function links(s: SceneSnapshot): void {
   unique(s.placements, p => p.id, 'snapshot.placements', 'id');
   unique(s.materials, m => m.material, 'snapshot.materials', 'material');
   const byId = new Map(s.nodes.map(n => [n.id, n]));
+  if (s.root === undefined) {
+    if (s.settings === undefined) fail('snapshot.settings: missing');
+  } else {
+    const root = byId.get(s.root);
+    if (root === undefined || root.parent !== undefined) fail(`snapshot.root: ${shown(s.root)} is not a node without a parent`);
+    if (s.settings !== undefined || s.post !== undefined || s.screen.length > 0 || s.blocks.length > 0 || s.nodes.some(n => n !== root && n.parent === undefined)) {
+      fail('snapshot.root: a subtree holds no scene settings, post settings, screen passes, blocks or second root');
+    }
+  }
   // Cycles first, so the message names one instead of the order it breaks. `done` keeps the walk linear.
   const done = new Set<string>();
   for (const start of s.nodes) {

@@ -344,7 +344,7 @@ test('what a snapshot leaves out is reported; what it cannot name is refused', a
   o.on('click', () => {});
   const omitted: SnapshotOmission[] = [];
   const s = saveScene(scene, { onOmitted: x => omitted.push(x) });
-  assert.deepEqual(omitted, [{ id: s.nodes[0].id, what: 'listeners' }]);
+  assert.deepEqual(omitted, [{ what: 'listeners', count: 1, ids: [s.nodes[0].id] }]);
 
   const camera = b.engine.createCamera();
   const g = scene.createGroup({ id: 'rig' });

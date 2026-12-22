@@ -18,7 +18,7 @@ const good = () => ({
   blocks: [{ mesh: 0, capacity: 1, count: 1, transforms: [0, 0, 0, 1, 0, 0, 0, 1] }],
   materials: [{ material: 'stone', color: [1, 1, 1], alpha: 1 }],
   screen: [],
-  settings: { exposure: 1, envIntensity: 1, clearColor: [0, 0, 0], layers: [1], ambient: { sky: [1, 1, 1], ground: [1, 1, 1], intensity: 0, direction: [0, 1, 0] } },
+  settings: { exposure: 1, envIntensity: 1, clearColor: [0, 0, 0], layers: [1], lightCulling: 'auto', ambient: { sky: [1, 1, 1], ground: [1, 1, 1], intensity: 0, direction: [0, 1, 0] } },
 });
 
 type Any = Record<string, any>;

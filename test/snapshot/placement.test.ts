@@ -8,7 +8,7 @@ import type { LoadedModel } from '../../src/asset/loaded-model.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { buildPack } from '../../src/pack/build.ts';
 import type { Scene, SceneContent } from '../../src/engine.ts';
-import { restoreScene, saveScene, snapshotToJson } from '../../src/snapshot/index.ts';
+import { addSubtree, restoreScene, saveScene, snapshotToJson } from '../../src/snapshot/index.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { authoredFixture } from '../pack/authored-fixture.ts';
 import { GltfBuilder, tetra } from '../pack/fixtures.ts';
@@ -114,6 +114,31 @@ test('two placements of one room keep their own finishes, visibility and tags; a
   assert.equal(r.scene.findByTag({ any: ['door'] }).length, 1);
   const again = saveScene(r.scene, { placements: { left: l } });
   assert.deepEqual(again.placements[0], s.placements.find(p => p.id === 'left'));
+});
+
+test('a saved room with a packed door goes into the running scene again', async (t) => {
+  const pack = await openPack(buildPack([{ file: 'door.glb', bytes: authoredFixture().glb(), authored: true }], { codecs: nodeCodecs }).bytes);
+  const content = await pack.content(['door']);
+  const b = await rig('webgpu');
+  t.after(b.close);
+  const scene = await b.engine.createScene(content as SceneContent, { maxLights: 8, groups: true });
+  const model = addAuthoredModel(scene, content, 'door');
+  const room = scene.createGroup({ id: 'room' });
+  room.add(model.node(3), { id: 'handle' });
+  model.instances(0)[0].tags.add('door');
+  room.position.set(1, 0, 0);
+  const s = saveScene(scene, { root: room, placements: { door: model } });
+  const before = scene.instancesAlive;
+  assert.throws(() => addSubtree(b.engine, scene, s), /give options\.pack/);
+  const one = addSubtree(b.engine, scene, s, { pack: content });
+  const two = addSubtree(b.engine, scene, s, { pack: content });
+  frame(b.engine, scene);
+  assert.equal(scene.findByTag({ any: ['door'] }).length, 3);
+  assert.equal(scene.instancesAlive, before * 3);
+  one.remove();
+  assert.equal(scene.instancesAlive, before * 2, 'the whole copy, the packed parts outside its group too');
+  assert.equal(scene.findByTag({ any: ['door'] }).length, 2);
+  assert.ok(two.placements.door.instances(0)[0].alive);
 });
 
 function house(): Uint8Array {

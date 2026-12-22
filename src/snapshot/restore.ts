@@ -51,10 +51,52 @@ export interface RestoredScene {
   /** Groups and linked objects by id. */
   readonly nodes: ReadonlyMap<string, SceneNode>;
   readonly placements: Readonly<Record<string, AuthoredModel>>;
+  /** The node or object a subtree snapshot starts at; undefined for a whole scene. */
+  readonly root?: SceneNode | Instance;
   /** The addMany blocks, in the snapshot's order. */
   readonly blocks: readonly Many[];
   /** Variants that could not be chosen: those objects have their authored materials. */
   readonly missing: readonly { readonly id: string; readonly variant: string }[];
+}
+
+export interface AddSubtreeOptions {
+  /** The node the subtree goes under; without one its root is a root of the scene. */
+  readonly parent?: SceneNode;
+  /** The pack content that placements are placed from: the content the scene was made from. */
+  readonly pack?: PackContent;
+  /** Cameras to write into, by name; one that is not here is made by engine.createCamera. */
+  readonly cameras?: Readonly<Record<string, Camera>>;
+  readonly variants?: SnapshotVariants;
+  /** The bytes or hash of the snapshot's assets, to refuse a changed one. */
+  readonly assets?: ResolvedAssets['assets'];
+  /** Writes the saved material values into the scene's materials, which every object using them shares. @default false */
+  readonly materialValues?: boolean;
+  /** For snapshots of an older version. */
+  readonly migrations?: SnapshotMigrations;
+}
+
+export interface AddedSubtree {
+  /** The copy of the root. */
+  readonly root: SceneNode | Instance;
+  /** Objects, groups and placements of this copy, by the ids of the snapshot. */
+  readonly instances: ReadonlyMap<string, Instance>;
+  readonly nodes: ReadonlyMap<string, SceneNode>;
+  readonly lights: readonly Light[];
+  readonly cameras: Readonly<Record<string, Camera>>;
+  readonly placements: Readonly<Record<string, AuthoredModel>>;
+  readonly missing: RestoredScene['missing'];
+  /** Removes everything this copy added, and the tags of its cameras. A second call does nothing. */
+  remove(): void;
+}
+
+/** What apply() needs beside the snapshot: a new scene, or (`live`) one that runs. */
+interface Target {
+  readonly live: boolean;
+  readonly parent?: SceneNode;
+  readonly pack?: PackContent;
+  readonly cameras?: Readonly<Record<string, Camera>>;
+  readonly variants?: SnapshotVariants;
+  readonly materialValues: boolean;
 }
 
 /** Runs `fn`, with `path` of the snapshot in front of what it refuses. */
@@ -98,7 +140,7 @@ export async function restoreScene(engine: Engine, input: SceneSnapshot | string
   const slots = allLights.reduce((max, l) => Math.max(max, l.slot + 1), 0);
   const tagged = [...snapshot.nodes, ...snapshot.lights, ...snapshot.cameras, ...snapshot.placements.flatMap(p => p.nodes.flatMap(n => n.parts))];
   const grouped = snapshot.nodes.some(n => n.parent !== undefined || (n.mesh === undefined && n.model === undefined))
-    || tagged.some(t => t.tags !== undefined);
+    || tagged.some(t => t.tags !== undefined) || snapshot.root !== undefined;
   const given = resolved.options ?? {};
   // Before createScene, which prepares the pipelines the settings ask for: a scene made first draws its first frames
   // without what a later setting turns on (bloom).
@@ -111,11 +153,68 @@ export async function restoreScene(engine: Engine, input: SceneSnapshot | string
       ...(grouped ? { groups: true } : {}),
       ...(slots > (given.maxLights ?? 64) ? { maxLights: slots } : {}),
     }) as Scene;
-    return apply(engine, scene, snapshot, resolved, options);
+    return apply(engine, scene, snapshot, { live: false, pack: resolved.pack, cameras: options.cameras, variants: options.variants, materialValues: true }, []);
   } catch (error) {
     scene?.destroy();
     if (before !== undefined) Object.assign(engine.post, before);
     throw error;
+  }
+}
+
+/**
+ * Adds the subtree of a snapshot (SaveOptions.root) to a scene that runs, any number of times: each copy has ids, tags,
+ * lights and cameras of its own. The scene must hold the meshes, materials and models already. On a refusal nothing of
+ * the copy stays. It allocates: call it outside the frame loop.
+ * @throws {EngineError} Naming what the scene lacks, or the path in the snapshot of what is wrong.
+ * @example
+ * const room = saveScene(scene, { root: node });
+ * const { root } = addSubtree(engine, scene, room, { parent: house });
+ */
+export function addSubtree(engine: Engine, scene: Scene, input: SceneSnapshot | string, options: AddSubtreeOptions = {}): AddedSubtree {
+  const snapshot = parseSnapshot(input, options.migrations);
+  if (snapshot.root === undefined) fail('addSubtree: this is a snapshot of a whole scene; restoreScene reads it');
+  if (options.assets !== undefined) checkAssets(snapshot.assets, options.assets);
+  if (snapshot.placements.length > 0 && !options.pack) fail('addSubtree: the snapshot has placements; give options.pack, the content to place them from');
+  checkHeld(scene, snapshot);
+  if (options.parent !== undefined && scene.findById(options.parent.id) !== options.parent) fail('addSubtree: options.parent is not a node of this scene');
+  const made: (() => unknown)[] = [];
+  const remove = (): void => { while (made.length > 0) made.pop()!(); };
+  try {
+    const out = apply(engine, scene, snapshot, {
+      live: true, parent: options.parent, pack: options.pack, cameras: options.cameras, variants: options.variants,
+      materialValues: options.materialValues === true,
+    }, made);
+    return {
+      root: out.root!, instances: out.instances, nodes: out.nodes, lights: out.lights, cameras: out.cameras,
+      placements: out.placements, missing: out.missing, remove,
+    };
+  } catch (error) {
+    remove();
+    throw error;
+  }
+}
+
+/** Refuses, before anything is added, a mesh, a material or a shadow that the live scene cannot give. */
+function checkHeld(scene: Scene, s: SceneSnapshot): void {
+  const state = inspect(scene, 'addSubtree');
+  const meshes = new Set(meshNames(state).values()), names = new Set(state.materialNames), lacking = new Set<string>();
+  const mesh = (ref: SnapshotRef): void => {
+    if (typeof ref === 'string' ? !meshes.has(ref) : ref >= state.core.arena.submeshCount.length) lacking.add(`mesh ${typeof ref === 'string' ? `'${ref}'` : ref}`);
+  };
+  const material = (ref: SnapshotRef): void => {
+    if (typeof ref === 'string' ? !names.has(ref) : ref >= state.materialNames.length) lacking.add(`material ${typeof ref === 'string' ? `'${ref}'` : ref}`);
+  };
+  for (const n of s.nodes) {
+    if (n.mesh !== undefined) mesh(n.mesh);
+    n.materials?.forEach(material);
+  }
+  for (const p of s.placements) for (const n of p.nodes) for (const part of n.parts) { mesh(part.mesh); part.materials.forEach(material); }
+  if (lacking.size > 0) {
+    fail(`addSubtree: the scene has no ${[...lacking].join(', ')}; a scene takes no new meshes or materials while it runs, so add them to its content`);
+  }
+  const shadowed = [...s.lights, ...s.placements.flatMap(p => p.nodes.flatMap(n => (n.light ? [n.light] : [])))].filter(l => l.castShadows);
+  if (shadowed.length > 0) {
+    fail(`addSubtree: ${shadowed.map(l => (l.name === undefined ? `light ${l.slot}` : `light '${l.name}'`)).join(', ')} casts shadows, and shadow views are made with the scene`);
   }
 }
 
@@ -160,7 +259,10 @@ function lightFields(saved: SnapshotLight): Record<string, unknown> {
   return fields;
 }
 
-function apply(engine: Engine, scene: Scene, s: SceneSnapshot, resolved: ResolvedAssets, options: RestoreOptions): RestoredScene {
+type Applied = RestoredScene & { readonly lights: readonly Light[] };
+
+/** Writes `s` into `scene`; every object it makes pushes its removal to `made`. */
+function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, made: (() => unknown)[]): Applied {
   const state = () => inspect(scene, 'restoreScene');
   const { core } = state();
   const names = state().materialNames;
@@ -171,25 +273,28 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, resolved: Resolve
     return index < names.length ? index : fail(`no material ${index}`);
   };
 
-  // Scene values.
+  // Scene values; a subtree has none.
   const { settings } = s;
-  scene.exposure = settings.exposure;
-  scene.envIntensity = settings.envIntensity;
-  if (settings.clearColor.length !== scene.clearColor.length) fail(`snapshot.settings.clearColor: expected ${scene.clearColor.length} numbers`);
-  scene.clearColor.set(settings.clearColor);
-  if (settings.layers.length !== core.layers.length) fail(`snapshot.settings.layers: expected ${core.layers.length} numbers`);
-  settings.layers.forEach((v, i) => scene.setLayerIntensity(i, v));
-  if (settings.fog) {
-    const fog = scene.fog ?? fail('snapshot.settings.fog: the scene was created without SceneOptions.fog');
-    fog.color.set(settings.fog.color);
-    fog.density = settings.fog.density;
+  if (settings !== undefined && !target.live) {
+    scene.exposure = settings.exposure;
+    scene.envIntensity = settings.envIntensity;
+    if (settings.clearColor.length !== scene.clearColor.length) fail(`snapshot.settings.clearColor: expected ${scene.clearColor.length} numbers`);
+    scene.clearColor.set(settings.clearColor);
+    if (settings.layers.length !== core.layers.length) fail(`snapshot.settings.layers: expected ${core.layers.length} numbers`);
+    settings.layers.forEach((v, i) => scene.setLayerIntensity(i, v));
+    if (settings.fog) {
+      const fog = scene.fog ?? fail('snapshot.settings.fog: the scene was created without SceneOptions.fog');
+      fog.color.set(settings.fog.color);
+      fog.density = settings.fog.density;
+    }
+    scene.ambient.sky.set(settings.ambient.sky);
+    scene.ambient.ground.set(settings.ambient.ground);
+    scene.ambient.direction.set(settings.ambient.direction);
+    scene.ambient.intensity = settings.ambient.intensity;
+    scene.lightCulling = settings.lightCulling;
   }
-  scene.ambient.sky.set(settings.ambient.sky);
-  scene.ambient.ground.set(settings.ambient.ground);
-  scene.ambient.direction.set(settings.ambient.direction);
-  scene.ambient.intensity = settings.ambient.intensity;
 
-  s.materials.forEach((saved, i) => at(`snapshot.materials[${i}]`, () => {
+  if (target.materialValues) s.materials.forEach((saved, i) => at(`snapshot.materials[${i}]`, () => {
     const live = scene.materials[materialIndex(saved.material)];
     const { material: _material, params, ...values } = saved;
     Object.assign(live, values);
@@ -201,41 +306,53 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, resolved: Resolve
     Object.assign(scene.screen!.pass(name).params, params);
   }));
 
-  // Lights of the content that the snapshot keeps are set; the others go.
+  // Lights of the content that the snapshot keeps are set; of a whole scene the others go. A live scene's stay as they are.
   const lights: (Light | undefined)[] = new Array(s.lights.length);
-  const bySlot = state().lights.bySlot;
-  const kept = new Set<Light>();
-  s.lights.forEach((saved, i) => {
-    const light = bySlot[saved.slot];
-    if (light && (light.name ?? undefined) === saved.name) { lights[i] = light; kept.add(light); }
-  });
-  for (const light of [...bySlot]) if (light && !kept.has(light)) light.remove();
-  s.lights.forEach((saved, i) => at(`snapshot.lights[${i}]`, () => { lights[i]?.set(lightFields(saved)); }));
+  if (!target.live) {
+    const bySlot = state().lights.bySlot;
+    const kept = new Set<Light>();
+    s.lights.forEach((saved, i) => {
+      const light = bySlot[saved.slot];
+      if (light && (light.name ?? undefined) === saved.name) { lights[i] = light; kept.add(light); }
+    });
+    if (s.root === undefined) for (const light of [...bySlot]) if (light && !kept.has(light)) light.remove();
+    s.lights.forEach((saved, i) => at(`snapshot.lights[${i}]`, () => { lights[i]?.set(lightFields(saved)); }));
+  }
 
   const placements: Record<string, AuthoredModel> = {};
   s.placements.forEach((saved, i) => at(`snapshot.placements[${i}]`, () => {
-    const wanted = saved.nodes.flatMap(n => (n.light ? [n.light.slot] : []));
-    placements[saved.id] = inSlots(scene, wanted, () => addAuthoredModel(scene, resolved.pack!, saved.model, { defaultRange: 1 }));
+    const wanted = target.live ? [] : saved.nodes.flatMap(n => (n.light ? [n.light.slot] : []));
+    const placement = inSlots(scene, wanted, () => addAuthoredModel(scene, target.pack!, saved.model, { defaultRange: 1 }));
+    made.push(() => placement.remove());
+    placements[saved.id] = placement;
     applyPlacement(placements[saved.id], saved, `snapshot.placements[${i}]`);
   }));
 
   s.lights.map((saved, i) => ({ saved, i })).sort((a, b) => a.saved.slot - b.saved.slot).forEach(({ saved, i }) => {
     if (lights[i]) return;
     at(`snapshot.lights[${i}]`, () => {
+      // A scene's light names are its own: a copy of a named light takes the name with a number behind it.
+      let name = saved.name;
+      if (target.live && name !== undefined) {
+        const taken = (candidate: string): boolean => state().lights.bySlot.some(l => l?.name === candidate);
+        for (let k = 2; taken(name); k++) name = `${saved.name}#${k}`;
+      }
       // A light in a group has no place of its own: its node gives it one.
       const desc = {
         ...(saved.kind === 'directional' ? {} : { position: [0, 0, 0] }),
         ...(saved.kind === 'point' ? {} : { direction: [0, -1, 0] }),
-        ...lightFields(saved), ...(saved.name === undefined ? {} : { name: saved.name }),
+        ...lightFields(saved), ...(name === undefined ? {} : { name }),
       } as unknown as LightDesc;
-      lights[i] = inSlots(scene, [saved.slot], () => scene.addLight(desc));
+      const light = inSlots(scene, target.live ? [] : [saved.slot], () => scene.addLight(desc));
+      made.push(() => light.remove());
+      lights[i] = light;
     });
   });
   s.lights.forEach((saved, i) => at(`snapshot.lights[${i}]`, () => { if (saved.tags) lights[i]!.tags.add(...saved.tags); }));
 
   const cameras: Record<string, Camera> = {};
   for (const saved of s.cameras) {
-    const camera = options.cameras && Object.hasOwn(options.cameras, saved.name) ? options.cameras[saved.name] : engine.createCamera();
+    const camera = target.cameras && Object.hasOwn(target.cameras, saved.name) ? target.cameras[saved.name] : engine.createCamera();
     camera.projection = saved.projection;
     camera.fovY = saved.fovY;
     camera.near = saved.near;
@@ -249,7 +366,9 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, resolved: Resolve
   }
   const cameraTags = (name: string): void => {
     const tags = s.cameras.find(c => c.name === name)!.tags;
-    if (tags) scene.tags(cameras[name]).add(...tags);
+    if (!tags) return;
+    scene.tags(cameras[name]).add(...tags);
+    made.push(() => scene.destroyed || scene.tags(cameras[name]).remove(...tags));
   };
   for (const saved of s.cameras) if (saved.tags && !s.nodes.some(n => n.camera === saved.name)) cameraTags(saved.name);
 
@@ -257,7 +376,7 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, resolved: Resolve
   const nodes = new Map<string, SceneNode>();
   let serial = 0;
   const choose = (o: Instance, variant: string | undefined, id: string): void => {
-    if (variant !== undefined && !(options.variants?.select(o, variant) ?? false)) missing.push({ id, variant });
+    if (variant !== undefined && !(target.variants?.select(o, variant) ?? false)) missing.push({ id, variant });
   };
 
   const addInstance = (n: SnapshotNode): Instance => {
@@ -268,13 +387,18 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, resolved: Resolve
       user: n.user as number[] | undefined, params: n.params, castShadows: n.castShadows, visibility: n.visibility, lightMask: n.lightMask,
       ...(parent ? { parent, onParentRemoved: n.onParentRemoved } : {}),
     } as AddOptions);
+    made.push(() => o.remove());
     if (n.materials && n.materials.length !== core.arena.submeshCount[state().dyn.mesh[o.slot]]) fail('materials: not one for each submesh');
     if (n.uv) { o.uvScale.set(n.uv[0], n.uv[1]); o.uvOffset.set(n.uv[2], n.uv[3]); }
+    if (n.morph) setMorph(o, n.morph);
     choose(o, n.variant, n.id);
     instances.set(n.id, o);
-    objectIds.set(o, n.id);
-    const match = /^obj-(\d{1,15})$/.exec(n.id);
-    if (match) serial = Math.max(serial, Number(match[1]));
+    // A copy in a live scene gets an id at its next save: the saved one may be taken.
+    if (!target.live) {
+      objectIds.set(o, n.id);
+      const match = /^obj-(\d{1,15})$/.exec(n.id);
+      if (match) serial = Math.max(serial, Number(match[1]));
+    }
     return o;
   };
 
@@ -286,19 +410,30 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, resolved: Resolve
     target.scale = n.scale;
   };
 
+  // The saved id, or with a number behind it where the scene has that one.
+  const free = (id: string): string => {
+    if (!target.live) return id;
+    let out = id;
+    for (let k = 2; scene.findById(out) !== null; k++) out = `${id}#${k}`;
+    return out;
+  };
+  let root: SceneNode | Instance | undefined;
+
   s.nodes.forEach((n, i) => at(`snapshot.nodes[${i}]`, () => {
     // An instance in a group has a node too, but its children hang from the instance (instance.parent).
-    const group = n.parent === undefined || instances.has(n.parent) ? undefined : nodes.get(n.parent);
-    const link = { id: n.id, ...(n.name === undefined ? {} : { name: n.name }), ...(n.data === undefined ? {} : { data: n.data }) };
+    const group = n.parent === undefined ? (n.id === s.root ? target.parent : undefined) : instances.has(n.parent) ? undefined : nodes.get(n.parent);
+    const link = { id: n.mesh !== undefined || n.model !== undefined ? (group ? free(n.id) : n.id) : free(n.id), ...(n.name === undefined ? {} : { name: n.name }), ...(n.data === undefined ? {} : { data: n.data }) };
     if (n.mesh !== undefined || n.model !== undefined) {
       if (typeof n.mesh === 'string' && ![...meshes.values()].includes(n.mesh)) fail(`no mesh '${n.mesh}' in the content`);
       const o = addInstance(n);
       if (group) {
         const node = group.add(o, link);
+        made.push(() => node.remove());
         nodes.set(n.id, node);
         place(node, n);
       } else place(o, n);
       if (n.tags) o.tags.add(...n.tags);
+      if (n.id === s.root) root = o;
       return;
     }
     let node: SceneNode;
@@ -314,12 +449,14 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, resolved: Resolve
     } else {
       node = scene.createGroup({ ...link, ...(group ? { parent: group } : {}) });
     }
+    made.push(() => node.remove());
     nodes.set(n.id, node);
     place(node, n);
     node.visible = n.visible;
     if (n.tags) node.tags.add(...n.tags);
+    if (n.id === s.root) root = node;
   }));
-  serials.set(scene, serial);
+  if (!target.live) serials.set(scene, serial);
 
   const blocks = s.blocks.map((saved, i) => at(`snapshot.blocks[${i}]`, () => {
     const block = addMany(scene, saved.mesh, saved.capacity);
@@ -329,7 +466,7 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, resolved: Resolve
     return block;
   }));
 
-  return { scene, cameras, instances, nodes, placements, blocks, missing };
+  return { scene, cameras, instances, nodes, placements, blocks, missing, root, lights: lights as Light[] };
 
   function applyPlacement(placement: AuthoredModel, saved: SnapshotPlacement, path: string): void {
     const sources = placement.sources();
@@ -356,6 +493,14 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, resolved: Resolve
     }));
   }
 
+  /** The weights of each part of an instance; its prototype's setter, as a model instance's own takes the whole model. */
+  function setMorph(o: Instance, morph: readonly (readonly number[])[]): void {
+    const parts = (o as { readonly _modelParts?: readonly Instance[] })._modelParts ?? [o];
+    if (morph.length !== parts.length) fail(`morph: the object has ${parts.length} parts`);
+    const set = (Object.getPrototypeOf(o) as Instance).setMorphWeights;
+    parts.forEach((part, k) => { if (morph[k].length > 0) set.call(part, morph[k]); });
+  }
+
   function applyPart(o: Instance, part: SnapshotPart, id: string): void {
     o.tint = part.tint as number[];
     if (part.variant === undefined) {
@@ -367,6 +512,7 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, resolved: Resolve
       });
     } else choose(o, part.variant, id);
     o.visible = part.visible;
+    if (part.morph && part.morph.length > 0) o.setMorphWeights(part.morph);
     if (part.position) o.position.set(part.position[0], part.position[1], part.position[2]);
     if (part.rotation) o.quaternion.set(part.rotation[0], part.rotation[1], part.rotation[2], part.rotation[3]);
     if (part.scale !== undefined) o.scale = part.scale;
