@@ -44,13 +44,17 @@ of these kinds. No Three.js code was copied.
 
 ## Set-up
 
-Linux 6.18, RTX 4070 SUPER, Chrome 158, Node 26. Other builds ran at the same time (load average about 24), so every
+Linux 6.18, RTX 4070 SUPER, Chrome 158, Node 26.15. Other builds ran at the same time (load average 19 to 25), so every
 time below is preliminary.
 
 ```
 node --test test/examples/shader-graph-experiment.test.ts
 npm run typecheck && node tools/build.ts
-node tools/shot.ts --page examples/shader-graph-experiment/index.html --url-params backend=webgl2 --frames 3 --timeout 240
+export CHROME=$PWD/tools/chrome-gamescope.sh CHROME_HEADLESS=0 CHROME_BIN=<Chrome 158>
+CHROME_FLAGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --ignore-gpu-blocklist" \
+  node tools/shot.ts --page examples/shader-graph-experiment/index.html --url-params backend=webgpu --frames 3 --timeout 240
+CHROME_FLAGS="--ignore-gpu-blocklist --use-angle=gl" \
+  node tools/shot.ts --page examples/shader-graph-experiment/index.html --url-params backend=webgl2 --frames 3 --timeout 240
 ```
 
 The page draws each effect with no hook, the handwritten hook and the graph's hook, and both hooks again with one
@@ -64,7 +68,8 @@ check and its GLSL translation.
 
 ## Results
 
-Both backends passed every check of the page, with no late compile and no GPU error.
+Both backends passed every check of the page, with no late compile and no GPU error. The browser named the GPU as
+`nvidia lovelace` (WebGPU) and `ANGLE (NVIDIA GeForce RTX 4070 SUPER, OpenGL 4.5.0)` (WebGL 2).
 
 | | WebGPU | WebGL 2 |
 | --- | --- | --- |
@@ -100,33 +105,35 @@ Two graphs that differ only in param values share every pipeline. A literal make
 
 | Effect | Text, graph | Text, handwritten | First compile | Later compiles |
 | --- | --- | --- | --- | --- |
-| Dissolve | 687 characters | 661 | 2.1 ms | 0.07 ms |
-| Wind | 259 | 295 | 0.3 ms | 0.04 ms |
-| Vignette | 342 | 385 | 0.4 ms | 0.06 ms |
+| Dissolve | 687 characters | 661 | 2.2 ms | 0.06 ms |
+| Wind | 259 | 295 | 0.3 ms | 0.02 ms |
+| Vignette | 342 | 385 | 0.4 ms | 0.03 ms |
 
 Times are from one run under Node on the loaded machine; the first of the three also warms the code. In Chrome, warm
-compiles took 0.01 to 0.05 ms in the last run of the page.
+compiles took 0.01 to 0.05 ms in two runs of the page that had the GPU alone.
 
-Bytes are minified with esbuild 0.28.2 and gzipped. The handwritten figure is the hook description as JSON.
+Bytes are minified with the esbuild 0.28.2 of `bench/.vendor` and gzipped. The size and time scripts were throwaway and
+are not in the repository. The handwritten figure is the hook description as JSON.
 
 | What a page would carry | Minified | Gzip |
 | --- | --- | --- |
-| Dissolve as a graph, with the compiler | 11 560 B | 4565 B |
-| Three effects as graphs, with the compiler | 12 976 B | 5069 B |
-| `nodes.ts` and `compile.ts`, every export | 12 979 B | 4964 B |
+| Dissolve as a graph, with the compiler | 11 833 B | 4621 B |
+| Three effects as graphs, with the compiler | 13 249 B | 5121 B |
+| `nodes.ts` and `compile.ts`, every export | 13 252 B | 5020 B |
 | Dissolve handwritten | 804 B | 419 B |
 | Three effects handwritten | 1713 B | 759 B |
 
-A page that builds graphs at run time pays about 4 kB gzip once. The output is a plain object, so a build step could
+A page that builds graphs at run time pays about 4.5 to 5 kB gzip. The output is a plain object, so a build step could
 run the compiler in Node and ship the text alone. That was not built.
 
 ## What the subset stops
 
 The three effects fit the subset. These limits stop things a TSL user would expect:
 
+- `%` takes two values of one type: the engine refuses a vector `%` a scalar, so the graph does too.
 - There is no `discard`. The dissolve sets `alpha` to 0 on a mask material.
-- A surface hook does not reach the shadow pass, so the dissolved flag casts the shadow of a whole flag. The WebGL 2 picture
-  shows it.
+- A surface hook does not reach the shadow pass, so the dissolved flag casts the shadow of a whole flag. The
+  [hooks reference](../../reference/api/shaders-and-hooks.md#portable-shader-hooks) says so. No check asserts it here.
 - Rung-1 hooks declare no varyings. A graph cannot compute in `vertex` and read in `surface`.
 - A vertex hook sees the mesh's own space. It has no world position, so wind cannot vary across the world except
   through `user` values or instance fields.
@@ -136,11 +143,14 @@ The three effects fit the subset. These limits stop things a TSL user would expe
 The graph itself leaves out parts of the subset: loops, `if`, matrices, integers, the `light` function, the
 `surfaceFrame` inputs, `adjustUv` and the input functions of a screen pass chain.
 
+Two graphs that differ only in values give two equal descriptions under one name. A scene must list that hook once:
+`createScene` refuses a name given twice.
+
 ## Against a string
 
 | A graph buys | A graph costs |
 | --- | --- |
-| A type error in the editor, not at `createScene` | 4 kB gzip and 1 to 2 ms, unless compiled at build time |
+| A type error in the editor, not at `createScene` | About 5 kB gzip, and 0.3 to 2.2 ms for a first compile, unless compiled at build time |
 | TypeScript functions, loops and conditions that compose an effect | A second language over WGSL, with its own reference pages to keep in step |
 | Params declared where they are used, with their starting values | Errors from the engine and the browser name lines of generated text under a name like `graph-1a2b3c4d` |
 | One name per description, so equal effects share pipelines without care | Less than WGSL: every builtin and statement must be added to the graph |
@@ -152,9 +162,22 @@ none of the thinking: each needed the same inputs, the same budget and the same 
 Debugging: the text has one `let` for each shared or labelled value, and `.as('n')` names one. Inline expressions can
 be long. There is no map from a line of text back to the line of TypeScript that made it.
 
+## What failed
+
+No check failed in the final runs. On the way:
+
+- The first random graphs found that the engine refuses a vector `%` a scalar, which the graph then allowed.
+- A helper that sampled a texture could be called from a screen graph; the mistake surfaced only at `createScene`. The
+  compiler names it, and a test holds it.
+- The first sharing check compared the first scene with the second and failed: an engine's second scene adds one
+  `post.exposure` pipeline of its own. The page loads the same graph twice before changing values.
+- A screenshot of the page is black on WebGPU on this host. The pictures are compared by canvas readback, which each
+  check requires to hold more than 50 colours.
+
 ## Not checked
 
 - No Apple, Safari, Firefox or phone run.
+- The package's first-frame measure was not run. `git diff 10c74d44 -- src package.json` is empty.
 - Float equality was seen on this GPU and driver. Another compiler may round the two texts a last bit apart.
 - A graph of constants only is left to WGSL, which refuses some at compile time, such as division by a literal 0.
 - Attributes, instance fields, textures and depth reads pass the engine's check and translation in a test. They were
@@ -165,11 +188,9 @@ be long. There is no map from a line of text back to the line of TypeScript that
 
 This is a proposal to the owner.
 
-**Do not adopt in 0.9.0.** The graph draws what the handwritten hooks draw and costs no pipeline, so it can be done.
-The case for it is weak today. The hook subset is small, its effects are short, and the text a graph saves is near
-zero. The plan's comparison is TSL, whose reach comes from what the graph cannot add over hooks: varyings, shadow
-stages, loops over buffers and compute. Adopting it would add a second API to document for the same reach as a string.
+**Do not adopt.** The graph draws what the handwritten hooks draw and costs no extra pipeline, so it works. The case
+for it is weak. The hook subset is small, its effects are short, and a graph saves almost no text. The plan's
+comparison is Three.js TSL (read at 0.187), whose reach includes things hooks do not have: varyings, shadow stages and
+compute. A graph over hooks cannot add them. Adopting it would document a second API for the reach of a string.
 
-Revisit when a game needs effects assembled at run time, for example from user choices, or when an editor wants a
-node view. Then adopt it as a separate entry, never in a runtime start, after adding loops, `if`, source names in
-errors and a build-time compile.
+A game that assembles effects at run time, or an editor with a node view, would be a reason to look again.
