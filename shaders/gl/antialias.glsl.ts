@@ -13,7 +13,6 @@ float at(ivec2 p) { return luma(texel(p)); }
 vec4 tap(vec2 q) {
   return textureLod(sceneColor, clamp(q, vec2(0.5), screenRects[1].xy - vec2(0.5)) / vec2(textureSize(sceneColor, 0)), 0.0);
 }
-const float STEPS[12] = float[12](1.0, 1.0, 1.0, 1.0, 1.0, 1.5, 2.0, 2.0, 2.0, 2.0, 4.0, 8.0);
 
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
@@ -49,18 +48,20 @@ void main() {
   vec2 edge = centre + across * 0.5;
   float toStart = 0.0, toEnd = 0.0, start = 0.0, end = 0.0;
   bool startFound = false, endFound = false;
-  for (int i = 0; i < 12; i++) {
+  float stride = 1.0;
+  for (int i = 0; i < 10; i++) {
     if (!startFound) {
-      toStart += STEPS[i];
+      toStart += stride;
       start = luma(tap(edge - along * toStart)) - level;
       startFound = abs(start) >= gradient;
     }
     if (!endFound) {
-      toEnd += STEPS[i];
+      toEnd += stride;
       end = luma(tap(edge + along * toEnd)) - level;
       endFound = abs(end) >= gradient;
     }
     if (startFound && endFound) break;
+    if (i >= 3) stride *= 1.5;
   }
   float nearest = toStart < toEnd ? start : end;
   float offset = 0.0;

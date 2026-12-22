@@ -2,13 +2,15 @@
 // and motion blur from the temporal resolve's velocity. Each factory returns passes for SceneOptions.screen; the shader
 // text of a backend loads with the scene that uses it, so a game without them fetches none of it.
 //
-// FXAA follows T. Lottes, "FXAA" (NVIDIA white paper, 2009): a local contrast test, a blend for detail under a pixel and
-// a search along the edge for its ends. SMAA follows J. Jimenez, J. I. Echevarria, T. Sousa and D. Gutierrez, "SMAA:
+// FXAA follows T. Lottes, "FXAA" (NVIDIA white paper, 2009): a local contrast test and a blend across the edge. Its
+// search for an edge's ends and its sub-pixel term follow his later FXAA 3.11 (2011), with a search schedule of this
+// engine's own (shaders/antialias.wgsl.ts). SMAA follows J. Jimenez, J. I. Echevarria, T. Sousa and D. Gutierrez, "SMAA:
 // Enhanced Subpixel Morphological Antialiasing" (2012), its 1x mode without the diagonal and corner patterns; the
 // coverage of each pattern is computed from the reconstructed line (A. Reshetov, "Morphological Antialiasing", 2009),
 // so there are no lookup textures. Motion blur follows M. McGuire, P. Hennessy, M. Bukowski and B. Osman, "A
-// Reconstruction Filter for Plausible Motion Blur" (2012). Written from those descriptions; filter-math.ts holds the CPU
-// twins of the maths.
+// Reconstruction Filter for Plausible Motion Blur" (2012), its taps jittered by interleaved gradient noise (J. Jimenez,
+// "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014). Written from those descriptions;
+// filter-math.ts holds the CPU twins of the maths.
 
 import { fail } from '../core/assert.ts';
 import type { ScreenEffect, ScreenPassDesc } from '../render/hook-core.ts';
@@ -25,7 +27,7 @@ export interface AntialiasOptions {
    * @default 0.125
    */
   readonly threshold?: number;
-  /** FXAA: the step below which dark areas are left alone, as display luma. @default 0.0312 */
+  /** FXAA: the step below which dark areas are left alone, as display luma. @default 0.03125 */
   readonly thresholdMin?: number;
   /** FXAA: how much detail under a pixel (thin lines, single pixels) is softened, 0 to 1. @default 0.75 */
   readonly subpixel?: number;
@@ -35,7 +37,7 @@ export interface MotionBlurOptions {
   /** The share of a frame's time the shutter is open: the blur's whole length is this times a pixel's motion. @default 0.5 */
   readonly shutter?: number;
   /**
-   * The largest radius a blur may reach each way, in rendered pixels, fixed for the scene (it sets the size of the
+   * The largest radius a blur may reach each way, in pixels of the picture it blurs, fixed for the scene (it sets the size of the
    * velocity tiles): a whole number from 4 to 64. @default 32
    */
   readonly maxRadius?: number;
@@ -88,7 +90,7 @@ export function antialias(options: AntialiasOptions = {}): ScreenPassDesc[] {
       params: {
         subpixel: range(options.subpixel ?? 0.75, 0, 1, 'antialias subpixel'),
         threshold: range(options.threshold ?? 0.125, 0, 1, 'antialias threshold'),
-        thresholdMin: range(options.thresholdMin ?? 0.0312, 0, 1, 'antialias thresholdMin'),
+        thresholdMin: range(options.thresholdMin ?? 1 / 32, 0, 1, 'antialias thresholdMin'),
       },
     }];
   }

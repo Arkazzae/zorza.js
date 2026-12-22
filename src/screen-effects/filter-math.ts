@@ -1,7 +1,9 @@
 // CPU twins of the screen effects' filters (shaders/antialias.wgsl.ts, shaders/motion-blur.wgsl.ts and their GLSL
 // twins), for the tests and the check page: the same steps in the same order on RGBA floats. Images are rows from the top.
-// FXAA: T. Lottes, "FXAA", 2009. SMAA: J. Jimenez et al., "SMAA: Enhanced Subpixel Morphological Antialiasing", 2012.
-// Motion blur: M. McGuire et al., "A Reconstruction Filter for Plausible Motion Blur", 2012.
+// FXAA: T. Lottes, "FXAA", 2009, with the end search and sub-pixel term of FXAA 3.11 (2011) and a search schedule of
+// this engine's own (shaders/antialias.wgsl.ts). SMAA: J. Jimenez et al., "SMAA: Enhanced Subpixel Morphological Antialiasing", 2012.
+// Motion blur: M. McGuire et al., "A Reconstruction Filter for Plausible Motion Blur", 2012, jittered by the interleaved
+// gradient noise of J. Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014.
 
 export interface Image {
   readonly width: number;
@@ -39,8 +41,9 @@ export interface FxaaSettings {
   readonly thresholdMin: number;
 }
 
-export const FXAA_DEFAULTS: FxaaSettings = { subpixel: 0.75, threshold: 0.125, thresholdMin: 0.0312 };
-const FXAA_STEPS = [1, 1, 1, 1, 1, 1.5, 2, 2, 2, 2, 4, 8];
+export const FXAA_DEFAULTS: FxaaSettings = { subpixel: 0.75, threshold: 0.125, thresholdMin: 1 / 32 };
+/** The end search's taps a side: unit steps for the first FXAA_NEAR of them, each later one FXAA_GROWTH times the last. */
+const FXAA_TAPS = 10, FXAA_NEAR = 4, FXAA_GROWTH = 1.5;
 
 /** FXAA of an opaque picture. */
 export function fxaa(img: Image, settings: FxaaSettings = FXAA_DEFAULTS): Image {
@@ -65,14 +68,14 @@ export function fxaa(img: Image, settings: FxaaSettings = FXAA_DEFAULTS): Image 
     const level = 0.5 * (m + (back ? before : after));
     const cx = x + 0.5, cy = y + 0.5, ex = cx + ax * 0.5, ey = cy + ay * 0.5;
     let toStart = 0, toEnd = 0, start = 0, end = 0, startFound = false, endFound = false;
-    for (let i = 0; i < FXAA_STEPS.length && !(startFound && endFound); i++) {
+    for (let i = 0, stride = 1; i < FXAA_TAPS && !(startFound && endFound); i++, stride *= i >= FXAA_NEAR ? FXAA_GROWTH : 1) {
       if (!startFound) {
-        toStart += FXAA_STEPS[i];
+        toStart += stride;
         start = lumaTap(ex - lx * toStart, ey - ly * toStart) - level;
         startFound = Math.abs(start) >= gradient;
       }
       if (!endFound) {
-        toEnd += FXAA_STEPS[i];
+        toEnd += stride;
         end = lumaTap(ex + lx * toEnd, ey + ly * toEnd) - level;
         endFound = Math.abs(end) >= gradient;
       }

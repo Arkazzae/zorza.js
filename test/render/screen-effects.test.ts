@@ -5,7 +5,8 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type SceneContent, type ScreenPassDesc } from '../../src/index.ts';
-import { planScreenChain, type ScreenChainContext } from '../../src/render/screen-chain-plan.ts';
+import { planScreenChain, type PlannedPass, type ScreenChainContext } from '../../src/render/screen-chain-plan.ts';
+import { atOutputSize } from '../../src/render/screen-chain-shared.ts';
 import { SCREEN_ENGINE_NAMES, type ScreenHookDef } from '../../src/render/screen-hooks.ts';
 import { antialias, motionBlur } from '../../src/screen-effects/index.ts';
 import { fxaa, image, motionBlurImage, smaa, smaaCoverage, type Image, type MotionFrame } from '../../src/screen-effects/filter-math.ts';
@@ -44,7 +45,7 @@ test('FXAA on straight horizontal and vertical edges: only the detail blend, and
   near(red(fxaa(horizontal), 32, 4), flatDetail, 'black side');
   near(red(fxaa(vertical), 5, 32), 1 - flatDetail, 'white side, vertical');
   near(red(fxaa(vertical), 4, 32), flatDetail, 'black side, vertical');
-  const off = { subpixel: 0, threshold: 0.125, thresholdMin: 0.0312 };
+  const off = { subpixel: 0, threshold: 0.125, thresholdMin: 1 / 32 };
   assert.deepEqual(fxaa(horizontal, off).data, horizontal.data);
   assert.deepEqual(fxaa(vertical, off).data, vertical.data);
   // SMAA finds no crossing edge on a straight line, so it changes nothing.
@@ -75,8 +76,9 @@ test('a step in an edge: FXAA and SMAA blend the pixels past the step by their d
   // White from row 4 left of column 8, from row 5 right of it.
   const step = picture(64, 12, (x, y) => y >= (x < 8 ? 4 : 5));
   const a = fxaa(step);
-  // FXAA at (10, 4): the edge ends 3 pixels left and nowhere in the 26.5 it searches right.
-  near(red(a, 10, 4), 0.5 - 3 / 29.5, 'FXAA, black pixel');
+  // FXAA at (10, 4): the edge ends 3 pixels left and nowhere to the right, where it searches 4 steps of 1 and then
+  // 1.5 + 2.25 + 3.375 + 5.0625 + 7.59375 + 11.390625: 35.171875 pixels.
+  near(red(a, 10, 4), 0.5 - 3 / (3 + 35.171875), 'FXAA, black pixel');
   near(red(a, 10, 5), 1 - flatDetail, 'FXAA, white pixel');
   // SMAA: the crossing edge is below the run at its left end, so the line falls from -0.5 there to 0 at half of the
   // run of 2 + 16 + 1 pixels; the pixel 2 from the end gets (0.5 (1 - 2/9.5) + 0.5 (1 - 3/9.5)) / 2.
@@ -151,9 +153,18 @@ test('the chain plans the effects: stages, targets and what each needs', async (
   const aa = await plan(antialias(), { velocity: false });
   assert.deepEqual(aa.passes.map((x) => x.name), ['fxaa']);
   assert.equal(aa.needsDepth, false);
-  assert.deepEqual([...aa.passes[0].values.data], [0.75, 0.125, Math.fround(0.0312), 0]);
+  assert.deepEqual([...aa.passes[0].values.data], [0.75, 0.125, 1 / 32, 0]);
   // Motion blur works on display-space fog as on radiance: it only averages the scene's colour.
   assert.equal((await plan(motionBlur(), { fogSpace: 'srgb' })).passes.length, 3);
+});
+
+test('passes after the resolve take the output size only where the resolve upscaled', () => {
+  const pass = (stage: PlannedPass['stage']) => ({ stage }) as PlannedPass;
+  const view = (viewScale: number) => ({ frames: 8, reproject: new Float32Array(16), viewScale });
+  for (const [stage, temporal, expected] of [
+    ['before-temporal', view(0.5), false], ['after-temporal', view(0.5), true], ['after-temporal', view(1), false],
+    ['after-temporal', view(0), false], ['after-temporal', null, false], ['after-output', null, true],
+  ] as const) assert.equal(atOutputSize(pass(stage), temporal), expected, `${stage} at ${temporal?.viewScale}`);
 });
 
 test('motion blur without temporal antialiasing is refused by name, or left out on request', async () => {

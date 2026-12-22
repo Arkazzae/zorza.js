@@ -7,7 +7,13 @@ fn limit() -> vec2i { return vec2i(post[1].xy) - vec2i(1); }
 fn texel(p: vec2i) -> vec4f { return textureLoad(sceneColor, clamp(p, vec2i(0), limit()), 0); }
 `;
 
-/** FXAA (T. Lottes, 2009). */
+/**
+ * FXAA. The edge test, the direction of the edge, the pixel-or-so shift across it and the thresholds are T. Lottes,
+ * "FXAA", NVIDIA white paper, 2009. The search for both ends of an edge with the offset it gives, and the sub-pixel term
+ * (the 3x3 average's distance from the pixel, smoothstepped and squared) taken as a floor of that offset, follow his
+ * later FXAA 3.11 (2011). The search's schedule is this engine's: unit steps for the first 4 pixels, where an edge's
+ * steps are short and a skipped end shows, then each step 1.5 times the last, 10 taps a side, to reach 35 pixels.
+ */
 export const fxaa: string = /* wgsl */ `
 ${COMMON}
 fn luma(c: vec4f) -> f32 { return dot(c.rgb, vec3f(0.299, 0.587, 0.114)); }
@@ -16,7 +22,6 @@ fn at(p: vec2i) -> f32 { return luma(texel(p)); }
 fn tap(q: vec2f) -> vec4f {
   return textureSampleLevel(sceneColor, linearSampler, clamp(q, vec2f(0.5), post[1].xy - vec2f(0.5)) / vec2f(textureDimensions(sceneColor)), 0.0);
 }
-const STEPS = array<f32, 12>(1.0, 1.0, 1.0, 1.0, 1.0, 1.5, 2.0, 2.0, 2.0, 2.0, 4.0, 8.0);
 
 @fragment
 fn fs_output(v: FullscreenOut) -> @location(0) vec4f {
@@ -55,18 +60,20 @@ fn fs_output(v: FullscreenOut) -> @location(0) vec4f {
   var end = 0.0;
   var startFound = false;
   var endFound = false;
-  for (var i = 0; i < 12; i++) {
+  var stride = 1.0;
+  for (var i = 0; i < 10; i++) {
     if (!startFound) {
-      toStart += STEPS[i];
+      toStart += stride;
       start = luma(tap(edge - along * toStart)) - level;
       startFound = abs(start) >= gradient;
     }
     if (!endFound) {
-      toEnd += STEPS[i];
+      toEnd += stride;
       end = luma(tap(edge + along * toEnd)) - level;
       endFound = abs(end) >= gradient;
     }
     if (startFound && endFound) { break; }
+    if (i >= 3) { stride *= 1.5; }
   }
   // The nearer end says whether this pixel is on the side the edge steps into.
   let nearest = select(end, start, toStart < toEnd);
