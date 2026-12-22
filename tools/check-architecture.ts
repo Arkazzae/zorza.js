@@ -222,6 +222,11 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render', why: 'it shares the checks and mips of typed textures with the hooks' },
     { to: 'src/scene-contract', typeOnly: true, why: 'texelTexture makes a texture description of the content' },
   ],
+  'src/occlusion': [
+    { to: 'src/core', why: 'the optional entry zorzajs/occlusion refuses bad options with the load-time error class' },
+    { to: 'src/render', why: 'the entry hands the scene to the culling pass' },
+    { to: 'src/engine.ts', typeOnly: true, why: 'the entry takes a Scene' },
+  ],
   'src/screen-effects': [
     { to: 'src/core', why: 'the optional screen effects (zorzajs/screen-effects) refuse bad options with the load-time error class' },
     { to: 'src/render/hook-core.ts', typeOnly: true, why: 'each effect is a list of screen passes' },
@@ -514,6 +519,10 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/compute-shared.ts', why: 'compute passes: what both backends share' },
   { path: 'src/render/compute-webgpu.ts', why: 'compute passes on WebGPU' },
   { path: 'src/render/gl/compute.ts', why: 'compute passes on WebGL 2' },
+  { path: 'src/occlusion/index.ts', why: 'the optional entry zorzajs/occlusion; the engine never loads it' },
+  { path: 'src/render/occlusion-stats.ts', why: 'the options and figures of zorzajs/occlusion' },
+  { path: 'src/render/occlusion.ts', why: 'hierarchical depth occlusion on WebGPU (zorzajs/occlusion)' },
+  { path: 'shaders/occlusion.wgsl.ts', why: 'occlusion compute shaders (zorzajs/occlusion)' },
   { path: 'src/render/screen-chain-plan.ts', why: 'screen pass lists (SceneOptions.screen): the plan' },
   { path: 'src/render/screen-chain-shared.ts', why: 'screen pass lists: what both backends share' },
   { path: 'src/render/screen-chain.ts', why: 'screen pass lists on WebGPU' },

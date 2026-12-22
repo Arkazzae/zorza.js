@@ -1,0 +1,74 @@
+// Package entry of `zorzajs/occlusion`: GPU culling of the static instances that are hidden behind others. Nothing of it
+// is part of `zorzajs`: a game that does not import it downloads none of it.
+
+import { fail } from '../core/assert.ts';
+import type { Scene } from '../engine.ts';
+import { createOcclusionStats, type OcclusionOptions, type OcclusionStats } from '../render/occlusion-stats.ts';
+import type { Occlusion } from '../render/occlusion.ts';
+
+export type { OcclusionOptions, OcclusionStats } from '../render/occlusion-stats.ts';
+
+/** One scene's occlusion culling, from createOcclusionCulling. */
+export interface OcclusionCulling {
+  /** What the culling does and, with `counters`, what it counted. One object for its life. */
+  readonly stats: OcclusionStats;
+  /** Draws the scene as without the culling from the next frame on and frees its memory. Destroying the scene does too. */
+  remove(): void;
+}
+
+/**
+ * Makes the scene test its static instances against the depth of the frame it is drawing, and leave out the hidden ones.
+ * The picture stays the same, except which of two surfaces at exactly equal depth wins. A load step: await it before
+ * the first frame that should use it. WebGPU only; on WebGL 2 the scene draws as before and `stats.reason` is 'webgl2'.
+ * Refused for an editable scene and for one with view targets.
+ */
+export async function createOcclusionCulling(scene: Scene, options: OcclusionOptions = {}): Promise<OcclusionCulling> {
+  if (typeof scene !== 'object' || scene === null) fail('createOcclusionCulling: expected a scene from engine.createScene');
+  if (scene.destroyed) fail('createOcclusionCulling: the scene was destroyed');
+  if (typeof options !== 'object' || options === null || Object.keys(options).some(k => k !== 'counters')) {
+    fail('createOcclusionCulling: options is { counters?: boolean }');
+  }
+  const internal = scene.internal;
+  if ((internal.backend as string) !== 'webgpu') return { stats: createOcclusionStats('webgl2'), remove() {} };
+  if (internal.edits !== null) fail('createOcclusionCulling: not supported for an editable scene');
+  if (internal.viewTargets.length > 0) fail('createOcclusionCulling: not supported in a scene with view targets');
+  if (internal.occlusion !== undefined || making.has(internal)) fail('createOcclusionCulling: the scene already has occlusion culling');
+  making.add(internal);
+  let culling: Occlusion;
+  try {
+    culling = await (await import('../render/occlusion.ts')).Occlusion.create(internal.host, internal, options);
+  } finally {
+    making.delete(internal);
+  }
+  // A frame drawn straight into the canvas never reaches the main pass the culling takes the place of.
+  const writable = internal as { direct: typeof internal.direct };
+  const direct = internal.direct;
+  writable.direct = null;
+  internal.occlusion = culling.execute;
+  return new Culling(culling, () => {
+    internal.occlusion = undefined;
+    writable.direct = direct;
+  });
+}
+
+const making = new WeakSet<object>();
+
+class Culling implements OcclusionCulling {
+  readonly stats: OcclusionStats;
+  /** The implementation, for the engine's own tests (fault injection). */
+  readonly culling: Occlusion;
+  private detach: (() => void) | null;
+
+  constructor(culling: Occlusion, detach: () => void) {
+    this.culling = culling;
+    this.stats = culling.stats;
+    this.detach = detach;
+  }
+
+  remove(): void {
+    if (this.detach === null) return;
+    this.detach();
+    this.detach = null;
+    this.culling.release();
+  }
+}

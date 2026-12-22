@@ -448,6 +448,10 @@ export interface SceneEffects extends LateDraws {
 
 export interface RenderScene {
   readonly backend: 'webgpu';
+  /** The renderer that made the scene, for the entries that take a scene (zorzajs/occlusion). */
+  readonly host: Renderer;
+  /** Set by createOcclusionCulling (zorzajs/occlusion): draws the main pass in executeForwardPass's place. */
+  occlusion?: typeof executeForwardPass;
   /** Colour attachment format shared by the scene's pipelines and bundles. */
   readonly colorFormat: GPUTextureFormat;
   /** The scene's GPU memory scope (a child of the renderer's): everything the scene created, released by releaseRenderScene. */
@@ -1391,7 +1395,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const ambientMade = ambientCube.dirty;
   if (ambientMade) encodeAmbient(r.ambient, ambientCube, encoder);
   const dynTriangles = direct ? sd!.code.draw(sd!.pass, r.fpass, encoder, canvasView(r), sd!, scene.vis, dyn)
-    : executeForwardPass(r.fpass, encoder, scene.world, scene.vis, dyn, scene.dynamicResources, targets);
+    : (scene.occlusion ?? executeForwardPass)(r.fpass, encoder, scene.world, scene.vis, dyn, scene.dynamicResources, targets);
   if (direct) {
     // Nothing more: the canvas holds the frame.
   } else if (output) {
