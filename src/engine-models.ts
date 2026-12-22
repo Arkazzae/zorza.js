@@ -58,6 +58,8 @@ export async function prepareModels(models: SceneModel[]) {
       animations.set(m.key, await loadAnimModel(m.model.pack, m.model.name, m.key, m.model.events));
     }));
   }
+  // Meshes the pack kept once are one part per copy.
+  const copies = models.some(m => m.copies) ? await import('./engine-model-copies.ts') : null;
   const live: AnimPlayer<ModelInstance>[] = [];
   const slots = new Map<Instance, number>();
   const pose = new Float64Array(11);
@@ -91,41 +93,24 @@ export async function prepareModels(models: SceneModel[]) {
       if (weights.length !== count) fail(`scene.add: model ${key} takes ${count} morph weights`);
     }
     const player = animation && players!.add<ModelInstance>(animation, scene);
-    // A mesh the pack kept once (MeshDesc.placements) is one child per copy. The first part is the model's handle and
-    // stands at the model's pose, so it is a mesh in model space; a model that has none gets an anchor, never drawn.
-    // A stretch mesh takes stretch children only, so the handle is a plain mesh when the model has one.
-    const order = [...m.meshes.keys()];
-    let first = order.findIndex((i) => m.placements[i] === undefined && !m.stretched[i]);
-    if (first < 0) first = order.findIndex((i) => m.placements[i] === undefined);
-    const anchored = first < 0;
-    if (anchored) first = Math.max(0, m.stretched.indexOf(false));
-    else order.unshift(...order.splice(first, 1));
-    const shared = {
-      tint: options?.tint, visible: options?.visible, castShadows: options?.castShadows, visibility: options?.visibility,
-      lightMask: options?.lightMask, user: options?.user, params: options?.params,
-    };
+    const plan = m.copies && copies!.planCopies(m, entry.meshes);
+    const meshes = plan?.meshes ?? m.meshes, tocMeshes = plan?.tocMeshes ?? entry.meshes;
     try {
-      if (anchored) parts.push(addObject(root, m.meshes[first], { ...options, visible: false, castShadows: false }));
-      for (const i of order) {
-        const copies = m.placements[i];
-        if (copies !== undefined) {
-          for (const copy of copies) {
-            const part = addObject(root, m.meshes[i], {
-              ...shared, parent: parts[0], position: copy.position, quaternion: copy.rotation, scale: copy.scale,
-            });
-            part._source = copy;
-            parts.push(part);
-          }
-          continue;
-        }
-        const morph = toc.meshes[entry.meshes[i]].morph;
-        const part = addObject(root, m.meshes[i], {
-          ...(parts.length === 0 ? options : { ...shared, parent: parts[0] }),
+      for (let i = 0; i < meshes.length; i++) {
+        const morph = toc.meshes[tocMeshes[i]].morph;
+        const part = addObject(root, meshes[i], {
+          ...(i === 0 ? options : {
+            parent: parts[0], tint: options?.tint, visible: options?.visible,
+            castShadows: options?.castShadows, visibility: options?.visibility, lightMask: options?.lightMask,
+            user: options?.user, params: options?.params,
+          }),
+          ...plan?.extra[i],
           jointOffset: player?.instance.jointOffset,
           morphWeights: weights && morph
             ? Array.from({ length: morph.targets }, (_, j) => weights[morph.firstWeight + j]) : undefined,
         });
         parts.push(part);
+        part._source = plan?.sources[i];
         if (player && morph && morph.skeleton === m.skeleton) {
           // The first part later gains a model-wide setter. Each animation binding writes only its own part.
           players!.world.bindMorph(player.instance, {
@@ -176,30 +161,21 @@ export async function prepareModels(models: SceneModel[]) {
       _again: { value: (again: AddOptions) => add(scene, root, key, again) },
       setMorphWeights: { value(weights: ArrayLike<number>, offset = 0) {
         o._slot();
-        // Meshes kept once have no targets; the others stand in `parts` in `order`, the unshared first.
-        for (let k = 0, at = 0; k < order.length; k++) {
-          const i = order[k], copies = m.placements[i];
-          if (copies !== undefined) { at += copies.length; continue; }
-          const morph = toc.meshes[entry.meshes[i]].morph;
-          if (morph) proto.setMorphWeights.call(parts[at + (anchored ? 1 : 0)], weights, offset + morph.firstWeight);
-          at++;
+        for (let i = 0; i < parts.length; i++) {
+          const morph = toc.meshes[tocMeshes[i]].morph;
+          if (morph) proto.setMorphWeights.call(parts[i], weights, offset + morph.firstWeight);
         }
       } },
     };
-    // An anchor stays hidden whatever the model is told.
-    const drawn = anchored ? parts.slice(1) : parts;
-    props._drawn = { value: drawn[0] ?? parts[0] };
     for (const field of ['visible', 'tint'] as const) {
       const desc = Object.getOwnPropertyDescriptor(proto, field)!;
-      const get = field === 'visible' && anchored && drawn.length > 0
-        ? function (this: Instance) { return desc.get!.call(o._linked !== null ? o : drawn[0]); } : desc.get;
-      props[field] = { get, set(value) {
+      props[field] = { get: desc.get, set(value) {
         // In a group the flag is the node's, which shows every part through _applyVisible.
         if (field === 'visible' && o._linked !== null) desc.set!.call(o, value);
-        else for (const p of field === 'visible' ? drawn : parts) desc.set!.call(p, value);
+        else for (const p of parts) desc.set!.call(p, value);
       } };
     }
-    props._applyVisible = { value: (v: boolean) => { for (const p of drawn) proto._applyVisible.call(p, v); } };
+    props._applyVisible = { value: (v: boolean) => { for (const p of parts) proto._applyVisible.call(p, v); } };
     if (player) props.params = { get: () => active().params };
     for (const method of ['play', 'stop', 'trigger', 'setGraph'] as const) {
       props[method] = { value: player ? player[method].bind(player) : active };
@@ -216,6 +192,7 @@ export async function prepareModels(models: SceneModel[]) {
         return o;
       } };
     }
+    plan?.patch(o, parts, props);
     return Object.defineProperties(o, props);
   }
   return {
@@ -223,8 +200,8 @@ export async function prepareModels(models: SceneModel[]) {
     many(key: string) {
       const model = byName.get(key);
       if (!model) return key;
+      if (model.copies) copies!.refuseMany(key);
       if (model.meshes.length !== 1 || model.skinned) fail('addMany: ' + key + ' must have one unskinned mesh');
-      if (model.placements[0] !== undefined) fail('addMany: ' + key + ' was packed with sharedGeometry, which places copies of its mesh; use scene.add, or pack it without the option');
       return model.meshes[0];
     },
     update(dt: number) {
