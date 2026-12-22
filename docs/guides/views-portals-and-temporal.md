@@ -136,6 +136,21 @@ const monitor: MaterialDesc = { name: 'monitor', emissiveTexture: 0, emissive: [
 > [!NOTE]
 > In a scene with display-space fog (`fog.space: 'srgb'`), `prepareViews` throws for a view that draws into a target, on both backends. Allocate large targets up front with the scene so memory failures surface at load time.
 
+## Read a target's pixels
+
+`zorzajs/readback` gives a view target's colors to your code, a few frames after the frame that drew them.
+
+```ts
+import { createReadback } from 'zorzajs/readback';
+
+const readback = createReadback(engine, scene);
+const read = readback.read({ texture: 0 }); // the target's index in content.textures
+engine.frameViews(scene, views, now);
+const { data, width } = await read; // Float32Array, linear RGBA, top row first
+```
+
+Without `texture` it reads the canvas, as bytes. See [Readback](../reference/api/readback.md) for depth, rectangles and cancellation.
+
 ## Per-view temporal antialiasing and upscaling
 
 A prepared view draws without sub-pixel jitter unless it sets `temporalScale`, so it does not disturb single-camera history. To give a view TAA with its own history, check `engine.caps.taa` and set `temporalScale` on that `CameraView`:
