@@ -54,7 +54,7 @@ export class SceneOut {
 /** The converted scene as one .glb, with what the glTF writer left out added to the losses. */
 export function toGlb(converted: Converted): { glb: Uint8Array; losses: ExchangeLoss[] } {
   const out = exportGltf(converted.input);
-  return { glb: out.files[0].bytes, losses: [...converted.losses, ...out.omitted.map((o) => ({ element: o.name, detail: o.feature }))] };
+  return { glb: out.files[0].bytes, losses: [...converted.losses, ...out.losses] };
 }
 
 /** One polygon mesh as a file holds it: corners in face order. Attributes are per corner, already looked up. */
