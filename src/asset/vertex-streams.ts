@@ -28,9 +28,7 @@ import {
   VERTEX_OFFSET_POSITION,
   VERTEX_OFFSET_UV,
   VERTEX_OFFSET_WEIGHTS,
-  dequantizeUnorm16,
   encodeBitangentSign,
-  octDecodeSnorm16,
   octEncodeSnorm16,
   quantizePositionUnorm16,
   quantizeUnorm16,
@@ -246,12 +244,15 @@ export function generateTangents(input: VertexStreams, inputIndices: Uint32Array
   const uv = s.uv0;
   const pos = s.position;
   const nrm = s.normal;
-  // Per vertex, two accumulators (positive / negative face handedness): T then B.
-  const acc = new Float64Array(n * 12);
-  const used = new Uint8Array(n); // bit 0: positive faces, bit 1: negative faces
-  const faceSlot = new Uint8Array(indices.length); // per corner: 0 positive, 1 negative, 2 none
-  faceSlot.fill(2);
+  let split = 0;
+  // Null without UVs: every tangent is then arbitrary, and nothing is accumulated.
+  let sums: Float64Array | null = null;
   if (uv) {
+    // Per vertex, two accumulators (positive / negative face handedness): T then B.
+    const acc = new Float64Array(n * 12);
+    const used = new Uint8Array(n); // bit 0: positive faces, bit 1: negative faces
+    const faceSlot = new Uint8Array(indices.length); // per corner: 0 positive, 1 negative, 2 none
+    faceSlot.fill(2);
     for (let t = 0; t < indices.length; t += 3) {
       const i0 = indices[t], i1 = indices[t + 1], i2 = indices[t + 2];
       const e1x = pos[i1 * 3] - pos[i0 * 3], e1y = pos[i1 * 3 + 1] - pos[i0 * 3 + 1], e1z = pos[i1 * 3 + 2] - pos[i0 * 3 + 2];
@@ -283,45 +284,43 @@ export function generateTangents(input: VertexStreams, inputIndices: Uint32Array
         faceSlot[t + k] = slot;
       }
     }
-  }
 
-  // Split vertices used by both handedness groups (only when a normal map will read the basis).
-  let split = 0;
-  let sums: Float64Array;
-  if (splitMirrored) {
-    const extra: number[] = [];
-    const extraOf = new Int32Array(n).fill(-1);
-    for (let v = 0; v < n; v++) {
-      if (used[v] === 3) {
-        extraOf[v] = n + extra.length;
-        extra.push(v);
+    // Split vertices used by both handedness groups (only when a normal map will read the basis).
+    if (splitMirrored) {
+      const extra: number[] = [];
+      const extraOf = new Int32Array(n).fill(-1);
+      for (let v = 0; v < n; v++) {
+        if (used[v] === 3) {
+          extraOf[v] = n + extra.length;
+          extra.push(v);
+        }
       }
-    }
-    split = extra.length;
-    if (split > 0) {
-      const source = new Uint32Array(n + split);
-      for (let v = 0; v < n; v++) source[v] = v;
-      for (let k = 0; k < split; k++) source[n + k] = extra[k];
-      s = gatherStreams(s, source);
-      indices = Uint32Array.from(indices);
-      for (let c = 0; c < indices.length; c++) {
-        const v = indices[c];
-        if (extraOf[v] >= 0 && faceSlot[c] === 1) indices[c] = extraOf[v];
+      split = extra.length;
+      if (split > 0) {
+        const source = new Uint32Array(n + split);
+        for (let v = 0; v < n; v++) source[v] = v;
+        for (let k = 0; k < split; k++) source[n + k] = extra[k];
+        s = gatherStreams(s, source);
+        indices = Uint32Array.from(indices);
+        for (let c = 0; c < indices.length; c++) {
+          const v = indices[c];
+          if (extraOf[v] >= 0 && faceSlot[c] === 1) indices[c] = extraOf[v];
+        }
       }
-    }
-    sums = new Float64Array((n + split) * 6);
-    for (let v = 0; v < n; v++) {
-      const slot = used[v] === 2 ? 1 : 0;
-      for (let k = 0; k < 6; k++) sums[v * 6 + k] = acc[v * 12 + slot * 6 + k];
-    }
-    for (let k = 0; k < split; k++) {
-      const v = extra[k];
-      for (let c = 0; c < 6; c++) sums[(n + k) * 6 + c] = acc[v * 12 + 6 + c];
-    }
-  } else {
-    sums = new Float64Array(n * 6);
-    for (let v = 0; v < n; v++) {
-      for (let k = 0; k < 6; k++) sums[v * 6 + k] = acc[v * 12 + k] + acc[v * 12 + 6 + k];
+      sums = new Float64Array((n + split) * 6);
+      for (let v = 0; v < n; v++) {
+        const slot = used[v] === 2 ? 1 : 0;
+        for (let k = 0; k < 6; k++) sums[v * 6 + k] = acc[v * 12 + slot * 6 + k];
+      }
+      for (let k = 0; k < split; k++) {
+        const v = extra[k];
+        for (let c = 0; c < 6; c++) sums[(n + k) * 6 + c] = acc[v * 12 + 6 + c];
+      }
+    } else {
+      sums = new Float64Array(n * 6);
+      for (let v = 0; v < n; v++) {
+        for (let k = 0; k < 6; k++) sums[v * 6 + k] = acc[v * 12 + k] + acc[v * 12 + 6 + k];
+      }
     }
   }
 
@@ -332,16 +331,18 @@ export function generateTangents(input: VertexStreams, inputIndices: Uint32Array
   let arbitrary = 0;
   for (let v = 0; v < count; v++) {
     const nx = s.normal[v * 3], ny = s.normal[v * 3 + 1], nz = s.normal[v * 3 + 2];
-    let tx = sums[v * 6], ty = sums[v * 6 + 1], tz = sums[v * 6 + 2];
-    const bx = sums[v * 6 + 3], by = sums[v * 6 + 4], bz = sums[v * 6 + 5];
-    const d = nx * tx + ny * ty + nz * tz;
-    tx -= nx * d; ty -= ny * d; tz -= nz * d;
-    const tl = Math.hypot(tx, ty, tz);
+    let tx = 0, ty = 0, tz = 0, tl = 0;
+    if (sums) {
+      tx = sums[v * 6]; ty = sums[v * 6 + 1]; tz = sums[v * 6 + 2];
+      const d = nx * tx + ny * ty + nz * tz;
+      tx -= nx * d; ty -= ny * d; tz -= nz * d;
+      tl = Math.hypot(tx, ty, tz);
+    }
     let sign = 1;
     if (tl > 1e-9) {
       tx /= tl; ty /= tl; tz /= tl;
       const cx = ny * tz - nz * ty, cy = nz * tx - nx * tz, cz = nx * ty - ny * tx;
-      sign = cx * bx + cy * by + cz * bz < 0 ? -1 : 1;
+      sign = cx * sums![v * 6 + 3] + cy * sums![v * 6 + 4] + cz * sums![v * 6 + 5] < 0 ? -1 : 1;
       generated++;
     } else {
       anyPerpendicular(nx, ny, nz, perp);
@@ -455,34 +456,8 @@ export interface QuantRanges {
 }
 
 /** The lightmap UV is stored as plain unorm16 over [0, 1] (the renderer applies the atlas placement). */
-const UV1_OFFSET: Vec2 = [0, 0];
-const UV1_SCALE: Vec2 = [1, 1];
-
-/** Largest quantisation errors seen, measured by decoding what was encoded. */
-export interface QuantErrors {
-  /** Max per-axis position error, metres. */
-  position: number;
-  /** Max normal angle error, degrees. */
-  normalDeg: number;
-  /** Max tangent angle error, degrees. */
-  tangentDeg: number;
-  /** Max per-component uv0 error, UV units. */
-  uv0: number;
-  /** The same per axis, [u, v]: a texture tiled along one axis multiplies only that one. */
-  uv0Axis: [number, number];
-  /** Max per-component uv1 error, UV units (includes clamping to [0, 1]). */
-  uv1: number;
-  /** uv1 components outside [0, 1], clamped. */
-  uv1Clamped: number;
-  /** Max per-channel COLOR_0 error after 8-bit quantisation, linear units (includes clamping to [0, 1]). */
-  color: number;
-  /** COLOR_0 components outside [0, 1], clamped. */
-  colorClamped: number;
-}
-
-export function emptyErrors(): QuantErrors {
-  return { position: 0, normalDeg: 0, tangentDeg: 0, uv0: 0, uv0Axis: [0, 0], uv1: 0, uv1Clamped: 0, color: 0, colorClamped: 0 };
-}
+export const UV1_OFFSET: Vec2 = [0, 0];
+export const UV1_SCALE: Vec2 = [1, 1];
 
 /** COLOR_0 channel → unorm8: linear, rounded to nearest, clamped to [0, 1]. */
 export function quantizeColor8(value: number): number {
@@ -490,89 +465,66 @@ export function quantizeColor8(value: number): number {
   return q < 0 ? 0 : q > 255 ? 255 : q;
 }
 
-const DEG = 180 / Math.PI;
-
-function angleDeg(ax: number, ay: number, az: number, b: number[]): number {
-  const l = Math.hypot(ax, ay, az);
-  if (!(l > 0)) return 0;
-  const c = (ax * b[0] + ay * b[1] + az * b[2]) / l;
-  return Math.acos(c > 1 ? 1 : c < -1 ? -1 : c) * DEG;
-}
+/** Whether the three floats at `at` equal the three one vertex (`step` floats) before. */
+const repeats = (a: Float32Array, at: number, step: number): boolean =>
+  a[at] === a[at - step] && a[at + 1] === a[at - step + 1] && a[at + 2] === a[at - step + 2];
 
 /**
- * Quantises vertex streams into §5 vertex bytes and records the errors. With `colors` (the mesh has
- * vertex colours) uv.zw holds COLOR_0 as unorm8 RGBA, white where the part has none, and uv1 is not written.
+ * Quantises vertex streams into §5 vertex bytes. With `colors` (the mesh has vertex colours) uv.zw holds COLOR_0
+ * as unorm8 RGBA, white where the part has none, and uv1 is not written. The packer measures what this loses from
+ * the bytes (pack/quant-errors.ts).
  */
 export function quantizeStreams(
   s: VertexStreams,
   layout: VertexLayoutName,
   r: QuantRanges,
-  errors: QuantErrors,
   colors = false,
 ): Uint8Array {
   const stride = vertexStrideOf(layout);
   const out = new Uint8Array(s.count * stride);
   const dv = new DataView(out.buffer);
   const oct = [0, 0];
-  const dec = [0, 0, 0];
   const t = s.tangent;
+  const uvSets: [Float32Array | null, number, Vec2, Vec2][] = [
+    [s.uv0, 0, r.uv0Offset, r.uv0Scale],
+    [colors ? null : s.uv1, 4, UV1_OFFSET, UV1_SCALE],
+  ];
   for (let v = 0; v < s.count; v++) {
     const o = v * stride;
     for (let c = 0; c < 3; c++) {
       const value = s.position[v * 3 + c];
       const q = quantizePositionUnorm16(value, r.positionOffset[c], r.positionScale[c]);
       dv.setUint16(o + VERTEX_OFFSET_POSITION + c * 2, q, true);
-      const e = Math.abs(dequantizeUnorm16(q, r.positionOffset[c], r.positionScale[c]) - value);
-      if (e > errors.position) errors.position = e;
     }
     const sign = t ? (t[v * 4 + 3] < 0 ? -1 : 1) : 1;
     dv.setUint16(o + VERTEX_OFFSET_POSITION + 6, encodeBitangentSign(sign), true);
 
-    const nx = s.normal[v * 3], ny = s.normal[v * 3 + 1], nz = s.normal[v * 3 + 2];
-    octEncodeSnorm16(nx, ny, nz, oct, 0);
-    dv.setInt16(o + VERTEX_OFFSET_NORMAL_TANGENT, oct[0], true);
-    dv.setInt16(o + VERTEX_OFFSET_NORMAL_TANGENT + 2, oct[1], true);
-    octDecodeSnorm16(oct[0], oct[1], dec);
-    const en = angleDeg(nx, ny, nz, dec);
-    if (en > errors.normalDeg) errors.normalDeg = en;
-    if (t) {
-      const tx = t[v * 4], ty = t[v * 4 + 1], tz = t[v * 4 + 2];
-      octEncodeSnorm16(tx, ty, tz, oct, 0);
-      dv.setInt16(o + VERTEX_OFFSET_NORMAL_TANGENT + 4, oct[0], true);
-      dv.setInt16(o + VERTEX_OFFSET_NORMAL_TANGENT + 6, oct[1], true);
-      octDecodeSnorm16(oct[0], oct[1], dec);
-      const et = angleDeg(tx, ty, tz, dec);
-      if (et > errors.tangentDeg) errors.tangentDeg = et;
+    // A flat-shaded face (every STL triangle) repeats one normal and tangent: copy the codes, which are a
+    // function of the direction alone.
+    const at = o + VERTEX_OFFSET_NORMAL_TANGENT;
+    if (v > 0 && repeats(s.normal, v * 3, 3) && (!t || repeats(t, v * 4, 4))) {
+      out.copyWithin(at, at - stride, at - stride + (t ? 8 : 4));
+    } else {
+      const nx = s.normal[v * 3], ny = s.normal[v * 3 + 1], nz = s.normal[v * 3 + 2];
+      octEncodeSnorm16(nx, ny, nz, oct, 0);
+      dv.setInt16(at, oct[0], true);
+      dv.setInt16(at + 2, oct[1], true);
+      if (t) {
+        const tx = t[v * 4], ty = t[v * 4 + 1], tz = t[v * 4 + 2];
+        octEncodeSnorm16(tx, ty, tz, oct, 0);
+        dv.setInt16(at + 4, oct[0], true);
+        dv.setInt16(at + 6, oct[1], true);
+      }
     }
 
-    const uvSets: [Float32Array | null, number, Vec2, Vec2, 'uv0' | 'uv1'][] = [
-      [s.uv0, 0, r.uv0Offset, r.uv0Scale, 'uv0'],
-      [s.uv1, 4, UV1_OFFSET, UV1_SCALE, 'uv1'],
-    ];
-    for (const [uv, at, off, scale, key] of uvSets) {
-      if (!uv || (colors && key === 'uv1')) continue;
-      for (let c = 0; c < 2; c++) {
-        const value = uv[v * 2 + c];
-        if (key === 'uv1' && (value < 0 || value > 1)) errors.uv1Clamped++;
-        const q = quantizeUnorm16(value, off[c], scale[c]);
-        dv.setUint16(o + VERTEX_OFFSET_UV + at + c * 2, q, true);
-        const e = Math.abs(dequantizeUnorm16(q, off[c], scale[c]) - value);
-        if (e > errors[key]) errors[key] = e;
-        if (key === 'uv0' && e > errors.uv0Axis[c]) errors.uv0Axis[c] = e;
-      }
+    for (const [uv, from, off, scale] of uvSets) {
+      if (!uv) continue;
+      for (let c = 0; c < 2; c++) dv.setUint16(o + VERTEX_OFFSET_UV + from + c * 2, quantizeUnorm16(uv[v * 2 + c], off[c], scale[c]), true);
     }
     if (colors) {
       // Byte order R, G, B, A: the shader reads uv.zw back as two unorm16 and unpacks them as four unorm8.
       const col = s.color;
-      for (let c = 0; c < 4; c++) {
-        if (!col) { out[o + VERTEX_OFFSET_COLOR + c] = 255; continue; }
-        const value = col[v * 4 + c];
-        if (value < 0 || value > 1) errors.colorClamped++;
-        const q = quantizeColor8(value);
-        out[o + VERTEX_OFFSET_COLOR + c] = q;
-        const e = Math.abs(q / 255 - value);
-        if (e > errors.color) errors.color = e;
-      }
+      for (let c = 0; c < 4; c++) out[o + VERTEX_OFFSET_COLOR + c] = col ? quantizeColor8(col[v * 4 + c]) : 255;
     }
     if (layout === 'skinned') {
       const j = s.joints as Uint8Array;

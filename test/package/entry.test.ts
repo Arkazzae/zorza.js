@@ -44,6 +44,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './core': 'src/core/index.ts',
   './cluster-lod': 'src/cluster-lod/index.ts',
   './gi': 'src/gi/index.ts',
+  './gi/rays': 'src/gi/rays.ts',
   './gi/worker': 'src/gi/worker.ts',
   './pack': 'src/pack/index.ts',
   './pack/worker': 'src/pack/worker.ts',
@@ -68,11 +69,13 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './devtools': {
     values: [
       'createTrace', 'CPU_PHASES', 'GPU_PASSES', 'TRACE_MARKS', 'findSpike', 'frameCost', 'nearbyOrdinary', 'statistics', 'summarize',
-      'exportTrace', 'readTrace', 'TRACE_FORMAT', 'TRACE_VERSION', 'attach', 'watchQueue', 'openOverlay',
+      'exportTrace', 'readTrace', 'TRACE_FORMAT', 'TRACE_VERSION', 'attach', 'watchQueue', 'openOverlay', 'inspectMemory', 'diffMemory',
     ],
     types: [
       'CpuPhase', 'GpuPass', 'SampleResult', 'SkippedCallback', 'Trace', 'TraceCounters', 'TraceFrame', 'TraceMark', 'TraceMeta', 'TraceOptions',
       'TraceSample', 'TraceSpan', 'TraceStats', 'Summary', 'TraceStatistics', 'TraceFile', 'Attachment', 'Overlay', 'OverlayOptions',
+      'MemoryCounter', 'MemoryDiff', 'MemoryGroup', 'MemoryInspector', 'MemoryOwner', 'MemoryOwnerChange', 'MemoryOwnerGroup', 'MemoryResource',
+      'MemorySnapshot',
     ],
   },
   '.': {
@@ -181,6 +184,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'DiffuseGiWorkerOptions', 'DiffuseGiWorkerPort', 'WorkerDiffuseGi', 'WorkerDynamicDiffuseGi', 'DiffuseGiContentMesh',
       'DiffuseGiContentOptions', 'DiffuseGiContentSource', 'LightmapBake', 'LightmapBakeOptions'],
   },
+  './gi/rays': {
+    values: ['buildBottomTree', 'TraceScene', 'createGpuRays'],
+    types: ['BottomTree', 'BottomTreeOptions', 'GpuRays', 'GpuRaysOptions', 'GpuRayHits', 'GpuRayTraceOptions'],
+  },
   './gi/worker': { values: ['serveDiffuseGi'], types: ['DiffuseGiWorkerScope'] },
   './pack': {
     values: ['buildPack', 'GlbError', 'PackError', 'encodeJob', 'createPackWorkers', 'loadGlb'],
@@ -204,7 +211,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   },
   './exchange': {
     values: ['exportGltf', 'gltfInputFromContent', 'importObj', 'exportObj', 'importPly', 'exportPly', 'importStl', 'exportStl'],
-    types: ['GltfExportInput', 'GltfExportOptions', 'GltfExport', 'ExportFile', 'ExportOmission', 'GltfNode', 'GltfNodeId', 'GltfCameraDesc',
+    types: ['GltfExportInput', 'GltfExportOptions', 'GltfExport', 'ExportFile', 'GltfNode', 'GltfNodeId', 'GltfCameraDesc',
       'GltfLightDesc', 'GltfPlacement', 'GltfContentOptions', 'ImportResult', 'ImportOptions', 'ExportContent', 'ExportOptions', 'ExchangeLoss',
       'ExchangeLimits', 'ExchangeUnit', 'ExchangeUpAxis', 'ResolveFile', 'ObjImportOptions', 'ObjExportOptions', 'PlyImportOptions',
       'StlImportOptions'],

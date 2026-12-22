@@ -1,4 +1,5 @@
-// The optional entry `zorzajs/devtools`. The engine never imports it, and the overlay arrives on its own.
+// The optional entry `zorzajs/devtools`: frame traces and the GPU memory inspector. The engine never imports it, and
+// the overlay arrives on its own.
 import type { Overlay, OverlayOptions } from './ui.ts';
 import type { Trace } from './trace.ts';
 
@@ -23,7 +24,10 @@ export type {
   ReplayResult, UnreproducibleKind,
 } from './replay.ts';
 export type { Overlay, OverlayOptions } from './ui.ts';
-export * from '../gpu/memory-inspector.ts';
+export { inspectMemory, diffMemory } from '../gpu/memory-inspector.ts';
+export type {
+  MemoryCounter, MemoryDiff, MemoryGroup, MemoryInspector, MemoryOwner, MemoryOwnerChange, MemoryOwnerGroup, MemoryResource, MemorySnapshot,
+} from '../gpu/memory-inspector.ts';
 export { createFrameDebugger } from './frame-debugger.ts';
 export type { CapturedAttachment, CaptureRequest, FrameCapture, FrameCaptureOptions, FrameDebugger, FrameDebuggerOptions } from './frame-debugger.ts';
 export { batchBreak, featureNames, FRAME_FORMAT, FRAME_VERSION } from './frame-record.ts';

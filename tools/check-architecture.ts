@@ -65,6 +65,8 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   ],
   'src/gi': [
     { to: 'src/core', why: 'the standalone diffuse-light producer uses core triangle geometry' },
+    { to: 'src/gpu', from: ['src/gi/rays/host.ts', 'src/gi/rays/records.ts'], why: '§3: zorzajs/gi/rays owns GPU buffers and its struct tables' },
+    { to: 'shaders/ray-query.wgsl.ts', from: ['src/gi/rays/host.ts'], why: '§3: the ray query host compiles its own shader, loaded on request' },
   ],
   'src/gpu': [
     { to: 'src/core', why: '§3: core ← gpu' },
@@ -231,6 +233,14 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   shaders: [
     { to: 'src/core/assert.ts', why: 'shader construction uses the same load-time error class as the engine' },
     {
+      to: 'src/gi/trace/layout.ts', from: ['shaders/ray-query.wgsl.ts'], why: '§6: the ray queries read the tracing core\'s records',
+      exception: true, back: true,
+    },
+    {
+      to: 'src/gi/rays/records.ts', from: ['shaders/ray-query.wgsl.ts'], why: '§6: WGSL declarations are generated from the struct tables',
+      exception: true, back: true,
+    },
+    {
       to: 'src/render', why: '§5, §6: WGSL declarations are generated from the binding, struct and constant tables; §3 does not place shaders',
       exception: true, back: true,
     },
@@ -323,6 +333,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/devtools/index.ts', why: 'optional profiling entry zorzajs/devtools; the engine never loads it' },
   { path: 'src/devtools/trace.ts', why: 'trace collection of zorzajs/devtools' },
   { path: 'src/devtools/ui.ts', why: 'the devtools overlay, loaded on its own by openOverlay' },
+  { path: 'src/gpu/memory-inspector.ts', why: 'the memory inspector of zorzajs/devtools' },
   { path: 'src/2d/targets.ts', why: 'optional 2D capture and render targets loaded at engine creation' },
   { path: 'src/2d/bloom-options.ts', why: 'optional 2D bloom controls loaded at engine creation' },
   { path: 'src/2d/optional.ts', why: 'optional 2D engine declarations' },

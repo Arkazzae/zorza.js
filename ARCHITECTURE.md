@@ -71,12 +71,14 @@ src/
   fx/        GPU billboard particles (a WebGPU and a WebGL 2 module)
   gi/        CPU producers of diffuse irradiance grids (`zorzajs/gi`), the full sweep and the dynamic one that re-solves
              what a change reaches (`schedule.ts`), traced on their own two-level BVH in gi/trace: f32 triangle records
-             and nodes, one buffer each, laid out for a WGSL traversal
+             and nodes, one buffer each. `gi/rays.ts` (`zorzajs/gi/rays`) puts that scene on WebGPU for the compute
+             queries of `shaders/ray-query.wgsl.ts`; the host and the WGSL load on the first `createGpuRays`
   screen-effects/  the optional `zorzajs/screen-effects` entry: antialiasing and motion blur passes for the screen chain
   devtools/  the optional `zorzajs/devtools` entry: a bounded frame trace, its statistics and JSON file, collection
              through the engine's public methods and stats, a frame debugger that wraps the engine, device or context for
-             the frame it records, and an overlay loaded on its own. The engine never imports it.
-             The shader inspector installs a watch in gpu/pipeline-cache and gpu/gl while it runs
+             the frame it records, and an overlay loaded on its own. It is also the public home of the GPU memory
+             inspector (`gpu/memory-inspector.ts`). The shader inspector installs a watch in gpu/pipeline-cache and gpu/gl
+             while it runs. The engine imports none of it
   ui/        HTML anchors: instances and world points projected to CSS pixels from a 3D or 2D camera; the optional
              `zorzajs/ui` entry: localisation, row and column layout and a menu (type imports of 2D and
              input only)
@@ -93,7 +95,7 @@ The main dependency chain is `core` ← `gpu` ← `render` ← `engine`. Scene c
 
 Run `node tools/check-architecture.ts --exceptions` to list imports outside that chain. The mip generator in `gpu` imports the mip shader. Shader modules import the renderer's declaration tables.
 
-Physics, 2D physics, GI and HTML anchors depend on `core`. Audio has no imports from other subsystems. Picking and particles use the shared camera type. The exchange module depends on `core` and `asset`, and on content types through `import type`. Asset builders import shared content types from `src/scene-contract/content-types.ts`. Animation reads asset types and uses the pack format's quantisers for offline compression. The packer depends on `core`, `asset` and `anim`, and reads the renderer's line kinds through `import type` only. Animation, physics, audio, input, assets, geometry, the packer, GI and core run without the renderer.
+Physics, 2D physics, GI and HTML anchors depend on `core`; `zorzajs/gi/rays` also uses `gpu` and its shader. Audio has no imports from other subsystems. Picking and particles use the shared camera type. The exchange module depends on `core` and `asset`, and on content types through `import type`. Asset builders import shared content types from `src/scene-contract/content-types.ts`. Animation reads asset types and uses the pack format's quantisers for offline compression. The packer depends on `core`, `asset` and `anim`, and reads the renderer's line kinds through `import type` only. Animation, physics, audio, input, assets, geometry, the packer, GI and core run without the renderer.
 
 Both factories choose a backend once, at creation (`backend: 'auto' | 'webgpu' | 'webgl2'`), and load that backend's renderer by dynamic import. Package entries and the WebGL 2 renderers (`src/render/gl/`, `shaders/gl/`, `src/2d/webgl2.ts`) load no WGSL module through static imports (checked), so what both 3D renderers share (feature words and variant numbers, the dynamic set, scene records) lives in modules without WGSL. The opt-in subsystems the check lists stay out of each backend's start and arrive by dynamic import once a scene or engine declares them (checked): in 3D, among others, particles, hooks, scene edits, camera views, lines, impostors, volumes, the irradiance grid and WebGL 2's post effects; in 2D, bloom and sprite hooks.
 
@@ -220,7 +222,7 @@ The TypeScript CLI scripts run directly on Node 24+ (full reference: [docs/refer
 
 ## 10. Public API shape
 
-Games update engine-owned typed arrays and handles each frame. The npm package `zorzajs` exposes the root entry and `/2d`, `/anim`, `/audio`, `/input`, `/physics`, `/physics2d`, `/asset`, `/geometry`, `/controls`, `/editing`, `/ui`, `/core`, `/gi`, `/gi/worker`, `/pack`, `/pack/worker`, `/pack/analyze`, `/materials`, `/exchange`, `/exr`, `/svg`, `/font`, `/devtools` and `/screen-effects` as type-stripped JS and `.d.ts` declarations. Only the two worker entries (`/gi/worker`, `/pack/worker`) register a handler on import. `/core` includes `Stepper`, a fixed-rate loop for a caller-owned simulation (rate, tempo, a per-frame step cap, an optional wall-clock budget, pause and single step) that reports steps run, dropped time and the interpolation fraction, and needs no engine.
+Games update engine-owned typed arrays and handles each frame. The npm package `zorzajs` exposes the root entry and `/2d`, `/anim`, `/audio`, `/audio/raw`, `/input`, `/input/raw`, `/physics`, `/physics2d`, `/asset`, `/geometry`, `/controls`, `/editing`, `/ui`, `/core`, `/cluster-lod`, `/gi`, `/gi/rays`, `/gi/worker`, `/pack`, `/pack/worker`, `/pack/analyze`, `/materials`, `/exchange`, `/exr`, `/svg`, `/font`, `/devtools` and `/screen-effects` as type-stripped JS and `.d.ts` declarations. Only the two worker entries (`/gi/worker`, `/pack/worker`) register a handler on import. `/core` includes `Stepper`, a fixed-rate loop for a caller-owned simulation (rate, tempo, a per-frame step cap, an optional wall-clock budget, pause and single step) that reports steps run, dropped time and the interpolation fraction, and needs no engine.
 
 `scene.destroy()` releases the scene resource scope (returning byte counters to their pre-scene values), invalidates all scene handles, and cleanly aborts if called inside `update`. `engine.destroy()` stops the loop, destroys all live scenes, releases shared GPU resources, and destroys the `GPUDevice`. Both calls are idempotent. Signatures: [API reference](docs/reference/api-reference.md) and the one-page [API digest](docs/reference/api-digest.md), which opens with the 0.7.2 and 0.7.1 additions. `Stepper` is in the [modules reference](docs/reference/api/modules.md#fixed-rate-stepping).
 

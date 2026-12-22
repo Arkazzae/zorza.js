@@ -523,10 +523,11 @@ test('an offline or unauthorised phone fails the run before anything is set up o
     assert.match(run.json!.error, message);
     assert.deepEqual(s.calls(), ['devices -l']);
   }
-  const none = shim([]);
-  rmSync(join(none.env.PATH!.split(delimiter)[0], 'adb'));
+  // Nothing on PATH, not even node's own directory, which may hold a system adb; `shim` already hides any SDK.
+  const env = { ...shim([]).env, PATH: temp('zorza-no-adb-') };
   const { root, out } = pageRoot();
-  const run = await shot(['--page', 'page.html', '--root', root, '--out', out, '--device', 'android'], none.env);
+  const run = await shot(['--page', 'page.html', '--root', root, '--out', out, '--device', 'android'], env);
+  assert.equal(run.code, 1);
   assert.match(run.json!.error, /adb not found on PATH/);
 });
 

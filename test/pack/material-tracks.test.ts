@@ -162,11 +162,18 @@ test('no allocation: sampling into a scene\'s materials every frame', async () =
   times.length = 0;
   for (let k = 0; k < 64; k++) times.push(k / 32);
   for (let f = 0; f < 200000; f++) sampleMaterialTracks(tracks, times[f & 63], sink);
-  gc();
-  const heap = process.memoryUsage().heapUsed;
-  for (let f = 0; f < 20000; f++) sampleMaterialTracks(tracks, times[f & 63], sink);
-  const grown = process.memoryUsage().heapUsed - heap;
-  assert.ok(grown < 32 * 1024, `the heap grew ${grown} B over 20 000 samples`);
+  // Optimised code that arrives late on a loaded machine spoils the window it arrives in; a real allocation grows
+  // every window, so the smallest of up to eight is held to the bound. A window here takes about a millisecond, so a
+  // retry first waits for the compiler thread.
+  let best = Infinity;
+  for (let round = 0; round < 8 && best >= 32 * 1024; round++) {
+    if (round > 0) await new Promise((resolve) => setTimeout(resolve, 200));
+    gc();
+    const heap = process.memoryUsage().heapUsed;
+    for (let f = 0; f < 20000; f++) sampleMaterialTracks(tracks, times[f & 63], sink);
+    best = Math.min(best, process.memoryUsage().heapUsed - heap);
+  }
+  assert.ok(best < 32 * 1024, `the heap grew ${best} B over 20 000 samples (the best window)`);
 });
 
 test('round trip: the reader marks the moved slots, and the tracks sample the file\'s keys', async () => {

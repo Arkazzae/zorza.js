@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { buildMesh, buildMeshes, type MeshInput } from '../../src/asset/mesh-builder.ts';
 import { UNORM16_MAX, octDecodeSnorm16 } from '../../src/asset/pack-format.ts';
 import {
-  emptyErrors, fixNormals, generateTangents, packInfluences, quantRangesOf, quantizeStreams, type VertexStreams,
+  fixNormals, gatherStreams, generateTangents, packInfluences, quantRangesOf, quantizeStreams, type VertexStreams,
 } from '../../src/asset/vertex-streams.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
@@ -144,7 +144,7 @@ test('missing normals are smooth: the area-weighted mean over the triangles that
   };
   fixNormals(s, Uint32Array.from(indices));
   const t = generateTangents(s, Uint32Array.from(indices), true);
-  assert.deepEqual(lonely.vertices, quantizeStreams(t.streams, 'static', quantRangesOf([t.streams]), emptyErrors()));
+  assert.deepEqual(lonely.vertices, quantizeStreams(t.streams, 'static', quantRangesOf([t.streams])));
 });
 
 test('missing tangents are generated as the packer generates them, splitting a vertex at a mirrored UV seam', () => {
@@ -240,7 +240,7 @@ test('more than 65 535 vertices: buildMesh fails and says to use buildMeshes, wh
   fixNormals(s, Uint32Array.from(g.indices));
   const t = generateTangents(s, Uint32Array.from(g.indices), true);
   const ranges = quantRangesOf([t.streams]);
-  const whole = quantizeStreams(t.streams, 'static', ranges, emptyErrors());
+  const whole = quantizeStreams(t.streams, 'static', ranges);
   let at = 0;
   const seen = new Map<number, number>();
   const materials: number[] = [];
@@ -356,4 +356,72 @@ test('every invalid input fails at build, naming the mesh and the field', () => 
   assert.equal(buildMeshes({ name: 'thing', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], wideIndices: false }).length, 1);
   // buildMeshes validates the same way and names itself.
   fails({ uvs: [0] }, /^buildMeshes: mesh 'thing': uvs has 1 numbers/, buildMeshes);
+});
+
+test('a run of one direction is quantised as its vertices are one by one', () => {
+  // Runs of equal normals and tangents, their ends (one component apart, -0 against 0) and every optional stream.
+  const directions = [[0, 0, 1], [0, -0, 1], [1, 0, 0], [0.6, 0.8, 0], [0.6, 0.8, 1e-3], [-0.36, 0.48, -0.8]];
+  const runs = [0, 0, 0, 1, 0, 2, 2, 3, 3, 4, 4, 5, 5, 5];
+  const count = runs.length;
+  const random = mulberry32(7);
+  const floats = (n: number): Float32Array => Float32Array.from({ length: n }, () => random());
+  for (const [skinned, colors, tangents] of [[false, false, true], [true, true, true], [false, true, false], [true, false, false]]) {
+    const s: VertexStreams = {
+      count, position: floats(count * 3), normal: Float32Array.from(runs.flatMap((r) => directions[r])),
+      // The tangent runs break where the normal runs do not.
+      tangent: tangents ? Float32Array.from(runs.flatMap((r, v) => [...directions[v === 7 ? 5 : r], v % 2 ? 1 : -1])) : null,
+      uv0: floats(count * 2), uv1: floats(count * 2), color: colors ? floats(count * 4) : null,
+      joints: skinned ? Uint8Array.from({ length: count * 4 }, (_, i) => i % 7) : null,
+      weights: skinned ? Uint8Array.from({ length: count * 4 }, (_, i) => (i % 4 ? 0 : 255)) : null,
+    };
+    const layout = skinned ? 'skinned' : 'static', ranges = quantRangesOf([s]);
+    const whole = quantizeStreams(s, layout, ranges, colors);
+    // A vertex on its own has no vertex before it: every code is computed.
+    const alone = runs.flatMap((_, v) => [...quantizeStreams(gatherStreams(s, [v]), layout, ranges, colors)]);
+    assert.deepEqual([...whole], alone);
+  }
+});
+
+test('random streams with runs of repeated directions are quantised as their vertices are one by one', () => {
+  const random = mulberry32(21);
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)];
+  const floats = (n: number, from: number, span: number): Float32Array => Float32Array.from({ length: n }, () => from + span * random());
+  for (let round = 0; round < 200; round++) {
+    const count = 1 + Math.floor(random() * 40);
+    // Few directions, some on the axes with signed zeros, so that runs and near repeats are common.
+    const directions = Array.from({ length: 3 }, () => random() < 0.4
+      ? pick([[1, 0, 0], [0, -1, 0], [-0, 0, -1], [0, -0, 1]])
+      : [random() - 0.5, random() - 0.5, random() - 0.5]);
+    const normals: number[][] = [], tangents: number[][] = [];
+    for (let v = 0; v < count; v++) {
+      normals.push(v > 0 && random() < 0.6 ? normals[v - 1] : pick(directions));
+      tangents.push([...(v > 0 && random() < 0.6 ? tangents[v - 1].slice(0, 3) : pick(directions)), pick([-1, 1])]);
+    }
+    const skinned = random() < 0.4, colors = random() < 0.3;
+    const s: VertexStreams = {
+      count, position: floats(count * 3, -3, 6), normal: Float32Array.from(normals.flat()),
+      tangent: random() < 0.7 ? Float32Array.from(tangents.flat()) : null,
+      uv0: random() < 0.7 ? floats(count * 2, -2, 4) : null, uv1: random() < 0.5 ? floats(count * 2, -0.2, 1.4) : null,
+      color: colors && random() < 0.8 ? floats(count * 4, -0.2, 1.4) : null,
+      joints: skinned ? Uint8Array.from({ length: count * 4 }, () => Math.floor(random() * 32)) : null,
+      weights: skinned ? Uint8Array.from({ length: count * 4 }, (_, i) => (i % 4 ? 0 : 255)) : null,
+    };
+    const layout = skinned ? 'skinned' : 'static', ranges = quantRangesOf([s]);
+    const alone = Array.from({ length: count }, (_, v) => [...quantizeStreams(gatherStreams(s, [v]), layout, ranges, colors)]);
+    assert.deepEqual([...quantizeStreams(s, layout, ranges, colors)], alone.flat(), `round ${round}`);
+  }
+});
+
+test('tangents without UVs are those of UVs that are all one point', () => {
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  const normal = new Float32Array([0, 0, 1, 1, 0, 0, 0, -0.6, 0.8, -1, 0, 0]);
+  const streams = (uv0: Float32Array | null): VertexStreams => ({
+    count: 4, position: positions, normal, tangent: null, uv0, uv1: null, color: null, joints: null, weights: null,
+  });
+  const indices = new Uint32Array([0, 1, 2, 0, 2, 3]);
+  for (const split of [true, false]) {
+    const none = generateTangents(streams(null), indices, split), flat = generateTangents(streams(new Float32Array(8)), indices, split);
+    assert.deepEqual(none.streams.tangent, flat.streams.tangent);
+    assert.deepEqual([none.indices, none.generated, none.arbitrary, none.split], [indices, 0, 4, 0]);
+  }
 });

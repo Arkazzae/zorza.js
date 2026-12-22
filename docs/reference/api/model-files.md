@@ -82,7 +82,7 @@ A file whose length is `84 + 50 × triangles` is read as binary, even if its hea
 
 `ExportOptions` has `unit` and `up` of the written file, with the importers' defaults. `ObjExportOptions.name` (default `'scene'`) names the library the OBJ refers to, `<name>.mtl`, and the texture files.
 
-Only static geometry is written. Skin, morph targets, lightmap and secondary UVs, custom attributes and tangents are listed in the losses, as is whatever the format cannot hold.
+Only static geometry is written. Skin, morph targets, lightmap and secondary UVs, custom attributes and tangents are listed in the losses, as is whatever the format cannot hold. [`exportGltf`](exchange.md#gltf-export) reports in the same `ExchangeLoss` records.
 
 ## Precision
 
@@ -92,12 +92,12 @@ Where two faces mirror a UV map onto one vertex, the mesh builder splits it, whi
 
 ## Cost
 
-Measured on 21 December 2026 under Node on a desktop that was also building other things, for 1 002 528 triangles:
+Measured in December 2026 under Node on a desktop that was also building other things, for 1 002 528 triangles:
 
 | File | Parse | Parse and build meshes |
 | --- | --- | --- |
-| Binary STL, 50 MB | 45 ms | 2.1 s (3 million vertices) |
-| Binary STL, `weld: true` | | 0.55 s |
+| Binary STL, 50 MB | 25–45 ms | 0.8–1.3 s (3 million vertices) |
+| Binary STL, `weld: true` | | 0.35–0.5 s |
 | Binary PLY, 29 MB, 502 681 vertices | 0.12–0.27 s | 0.85 s |
 
-The time after the parse is `buildMesh`: tangents and quantisation for every vertex. A signal does not interrupt it. The binary STL import peaked at 481 MiB of process memory, so lower `limits` where memory is tight, and run large imports in a worker.
+The time after the parse is `buildMesh`: tangents and quantisation for every vertex. A signal does not interrupt it. The binary STL import peaked at 412 MiB of process memory, so lower `limits` where memory is tight, and run large imports in a worker.
