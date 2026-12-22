@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { buildPack } from '../../src/pack/build.ts';
+import type { Scene } from '../../src/index.ts';
 import type { Instance } from '../../src/scene/instance.ts';
 import { restoreScene, saveScene, snapshotToJson } from '../../src/snapshot/index.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
@@ -26,7 +27,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const { engine, close } = await rig(backend);
       try {
         const scene = await engine.createScene(content(), { maxInstances: 512 });
-        const model = scene.add('bolts', { position: [1, 2, 3], tint: [0.5, 1, 1, 1] }) as Model;
+        const model = scene.add('bolts', { position: [1, 2, 3], tint: [0.5, 1, 1, 1] }) as unknown as Model;
         const saved = saveScene(scene);
         assert.equal(saved.nodes.length, 1);
         assert.equal(saved.nodes[0].castShadows, true);
@@ -35,7 +36,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         assert.equal(snapshotToJson(saveScene(restored.scene)), snapshotToJson(saved));
         const copy = [...restored.instances.values()][0] as Model;
         assert.equal(copy._modelParts.length, model._modelParts.length);
-        const shadows = (s: typeof scene, m: Model): number[] => m._modelParts.map((p) => s.internal.dynamic.castShadow[p.slot]);
+        const shadows = (s: Pick<Scene, 'internal'>, m: Model): number[] => m._modelParts.map((p) => s.internal.dynamic.castShadow[p.slot]);
         assert.deepEqual(shadows(restored.scene, copy), shadows(scene, model));
       } finally {
         close();
