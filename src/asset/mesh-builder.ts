@@ -32,7 +32,7 @@ export interface SubmeshInput {
  */
 export interface MeshInput {
   /** Include the mesh in triangle picking. @default false */
-  readonly pick?: boolean;
+  readonly pick?: boolean | 'posed';
   /** Allow unequal or negative scale on instances. @default false */
   readonly stretch?: boolean;
   /** The mesh's name: error messages use it, and scene.add finds the mesh by it. */
@@ -128,7 +128,7 @@ interface Prepared {
   readonly split: number;
   /** The pinned ranges, given back as they were given (MeshInput.ranges); null for the input's own. */
   readonly pinned: { readonly aabbMin: number[]; readonly aabbMax: number[]; readonly uvMin: number[] | null; readonly uvMax: number[] | null } | null;
-  readonly pick: boolean;
+  readonly pick: boolean | 'posed';
   readonly stretch: boolean;
   readonly mutable: boolean;
   /** MeshInput.attributes after the seam split, a value per output vertex. */
@@ -467,7 +467,7 @@ function prepare(input: MeshInput, fn: string): Prepared {
   const layout = joints ? 'skinned' : 'static';
   const vertices = quantizeStreams(s, layout, ranges, color !== null);
   return {
-    pick: input.pick === true, stretch: input.stretch === true,
+    pick: input.pick ?? false, stretch: input.stretch === true,
     name, layout, count: s.count, vertices, indices: tris, submeshes, ranges, colors: color !== null, split, pinned, mutable: input.mutable === true,
     custom: s.custom ?? [],
   };

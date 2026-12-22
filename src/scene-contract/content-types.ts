@@ -125,10 +125,14 @@ export interface MeshDesc {
    * and indices, and the statics placed with it, are copied while the scene loads, with a tree of boxes over the
    * triangles (Scene.pickBytes counts them). The mesh must be static, or skinned as rigid parts stored as joints
    * (every vertex of a triangle on one joint at full weight, as the packer stores animated and selected nodes), without
-   * morph targets: createScene throws otherwise.
+   * morph targets: createScene throws otherwise, unless it says 'posed'.
+   *
+   * 'posed', from 0.9.0, also takes meshes that bend and meshes with morph targets, and hits them where they are drawn
+   * now. The picker keeps their rest positions, joints, weights and position deltas, and a pick whose ray comes near an
+   * instance poses all its vertices on the CPU: work in proportion to vertices × (active targets + 4) and triangles.
    * @default false (nothing is copied, a pick passes through it, and `on()` on its instances throws)
    */
-  pick?: boolean;
+  pick?: boolean | 'posed';
   /**
    * Its instances can take a scale per axis (`scale = [x, y, z]`) and a negative one (a mirror), and can be children of
    * an instance that has one. Every instance of it draws through the mesh's stretch twins: 12 multiplies and one load
@@ -683,7 +687,7 @@ export interface NamedGeometry {
   readonly normals?: ArrayLike<number>;
   readonly uvs?: ArrayLike<number>;
   readonly material?: number | string;
-  readonly pick?: boolean;
+  readonly pick?: boolean | 'posed';
   readonly stretch?: boolean;
 }
 
