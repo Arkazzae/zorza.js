@@ -19,6 +19,8 @@ export interface Capture extends Truth {
   readonly preResolve: Float32Array;
   /** The engine's depth in metres, 0 where nothing was drawn; null on WebGL 2, which cannot read depth back. */
   readonly engineDepth: Float32Array | null;
+  /** Every sample of the engine's depth buffer as stored (reverse-Z, 0 where empty), pixel by pixel; null on WebGL 2. */
+  readonly engineSamples: Float32Array | null;
 }
 
 export interface Tap {
@@ -35,16 +37,14 @@ const COLOR_SHADER = `
   if (p.x < size.x && p.y < size.y) { target_[p.y * size.x + p.x] = textureLoad(source, p.xy, 0); }
 }`;
 
-// Reverse-Z: the nearest of the samples is the largest.
 const DEPTH_SHADER = `
 @group(0) @binding(0) var source: texture_depth_multisampled_2d;
 @group(0) @binding(1) var<storage, read_write> target_: array<f32>;
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) p: vec3u) {
   let size = textureDimensions(source);
   if (p.x < size.x && p.y < size.y) {
-    var z = 0.0;
-    for (var s = 0u; s < textureNumSamples(source); s++) { z = max(z, textureLoad(source, p.xy, s)); }
-    target_[p.y * size.x + p.x] = z;
+    let n = textureNumSamples(source);
+    for (var s = 0u; s < n; s++) { target_[(p.y * size.x + p.x) * n + s] = textureLoad(source, p.xy, s); }
   }
 }`;
 
@@ -64,6 +64,7 @@ interface Raw {
   final: Uint8Array;
   preResolve: Float32Array;
   engineDepth: Float32Array | null;
+  engineSamples: Float32Array | null;
 }
 
 function tap(read: (player: Player, index: number) => Promise<Raw>, reference: (player: Player) => TruthPass, close: () => void): Tap {
@@ -86,28 +87,36 @@ function tap(read: (player: Player, index: number) => Promise<Raw>, reference: (
 }
 
 function webgpuTap(): Tap {
-  const textures = new Map<string, { texture: GPUTexture; device: GPUDevice }>();
+  // By device as well as label: two players, each on its own device, can be captured side by side.
+  const textures = new Map<GPUDevice, Map<string, GPUTexture>>();
+  const deviceOf = (player: Player): GPUDevice => (player.canvas.getContext('webgpu') as GPUCanvasContext).getConfiguration()!.device;
   const original = GPUDevice.prototype.createTexture;
   GPUDevice.prototype.createTexture = function (descriptor) {
     const texture = original.call(this, descriptor);
-    if (descriptor.label === 'scene colour' || descriptor.label === 'depth') textures.set(descriptor.label, { texture, device: this });
+    if (descriptor.label === 'scene colour' || descriptor.label === 'depth') {
+      let of = textures.get(this);
+      if (!of) textures.set(this, of = new Map());
+      of.set(descriptor.label, texture);
+    }
     return texture;
   };
-  const pipelines = new Map<string, GPUComputePipeline>();
+  const pipelines = new Map<GPUDevice, Map<string, GPUComputePipeline>>();
 
   async function read(player: Player, index: number): Promise<Raw> {
     player.draw(index);
     const final = canvasPixels(player.canvas);
-    const color = textures.get('scene colour'), depth = textures.get('depth');
+    const device = deviceOf(player), { width, height } = player;
+    const color = textures.get(device)?.get('scene colour'), depth = textures.get(device)?.get('depth');
     if (!color || !depth) throw new Error('capture did not see the engine create its scene targets');
-    const device = color.device, { width, height } = player;
-    if (color.texture.width !== width || color.texture.height !== height || depth.texture.sampleCount === 1) {
+    if (color.width !== width || color.height !== height || depth.sampleCount === 1) {
       throw new Error('capture expects multisampled targets of the canvas size');
     }
     const encoder = device.createCommandEncoder();
     const run = (source: GPUTexture, code: string, bytes: number): GPUBuffer => {
-      let pipeline = pipelines.get(code);
-      if (!pipeline) pipelines.set(code, pipeline = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code }) } }));
+      let of = pipelines.get(device);
+      if (!of) pipelines.set(device, of = new Map());
+      let pipeline = of.get(code);
+      if (!pipeline) of.set(code, pipeline = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code }) } }));
       const out = device.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
       const map = device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
       const group = device.createBindGroup({
@@ -122,21 +131,26 @@ function webgpuTap(): Tap {
       encoder.copyBufferToBuffer(out, 0, map, 0, bytes);
       return map;
     };
-    const colorMap = run(color.texture, COLOR_SHADER, width * height * 16);
-    const depthMap = run(depth.texture, DEPTH_SHADER, width * height * 4);
+    const colorMap = run(color, COLOR_SHADER, width * height * 16);
+    const samples = depth.sampleCount;
+    const depthMap = run(depth, DEPTH_SHADER, width * height * samples * 4);
     device.queue.submit([encoder.finish()]);
     await Promise.all([colorMap.mapAsync(GPUMapMode.READ), depthMap.mapAsync(GPUMapMode.READ)]);
     const preResolve = new Float32Array(colorMap.getMappedRange().slice(0));
-    const engineDepth = new Float32Array(depthMap.getMappedRange().slice(0));
+    const engineSamples = new Float32Array(depthMap.getMappedRange().slice(0));
     colorMap.destroy(); depthMap.destroy();
-    // Infinite reverse-Z perspective: depth = near / metres.
-    const near = player.camera.near;
-    for (let i = 0; i < engineDepth.length; i++) engineDepth[i] = engineDepth[i] > 0 ? near / engineDepth[i] : 0;
-    return { final, preResolve, engineDepth };
+    // Infinite reverse-Z perspective: depth = near / metres. Per pixel the nearest sample, the largest.
+    const near = player.camera.near, engineDepth = new Float32Array(width * height);
+    for (let i = 0; i < engineDepth.length; i++) {
+      let z = 0;
+      for (let k = 0; k < samples; k++) z = Math.max(z, engineSamples[i * samples + k]);
+      engineDepth[i] = z > 0 ? near / z : 0;
+    }
+    return { final, preResolve, engineDepth, engineSamples };
   }
 
   const reference = (player: Player): TruthPass =>
-    createGpuTruthPass(textures.get('depth')!.device, player.track, player.arrays, player.width, player.height);
+    createGpuTruthPass(deviceOf(player), player.track, player.arrays, player.width, player.height);
   return tap(read, reference, () => { GPUDevice.prototype.createTexture = original; });
 }
 
@@ -175,7 +189,7 @@ function webglTap(): Tap {
     const final = canvasPixels(player.canvas);
     const preResolve = new Float32Array(pixels.length);
     for (let y = 0; y < height; y++) preResolve.set(pixels.subarray((height - 1 - y) * width * 4, (height - y) * width * 4), y * width * 4);
-    return { final, preResolve, engineDepth: null };
+    return { final, preResolve, engineDepth: null, engineSamples: null };
   }
 
   return tap(read, player => createTruthPass(player.track, player.arrays, player.width, player.height), () => {});
