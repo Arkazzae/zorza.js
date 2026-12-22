@@ -131,13 +131,49 @@ These fractions are starting points for other scenes. Even reducing the source's
 - **One radius per mesh.** The error is a fraction of the whole mesh's radius, so a large mesh with small parts (a rail, a thin leg) gets an error that is large against those parts.
 - **No bounce generations.** The reference path runs without them, so the probes gather light that the surfaces they see reflect once. Light carried further through the probe field was not measured.
 
-## For the 0.9.0 path tracer (not built)
+## For the 0.9.0 path tracer
 
-- **Sides.** The proxy keeps the source's winding and is as one-sided as the source; double-sidedness comes from the material, as `doubleSided` does for the GI meshes (the tube needs it).
-- **Normals, UVs, materials.** `vertices` gives the DAG vertex behind each proxy vertex, so the DAG's `normals` and `uvs` follow without a search. A DAG is one primitive with one `material`, so a mesh of several materials gets one proxy per primitive, sharing the scene's budget through `maxTriangles`.
-- **Self-hits.** The proxy lies within `error` of the full surface on either side. A secondary ray that starts on the full surface and is traced against the proxy must start at least `error` off the surface, or ignore proxy hits nearer than that, or it hits the proxy it starts inside.
-- **Scale.** `error` is in the mesh's object space; under a non-uniform scale it grows by the largest axis scale.
-- **Samples.** The gate scales with noise: a tracer that accumulates many samples per pixel has less noise than 64 rays per probe, so its fraction must fall as it accumulates, as from 64 to 256 rays here.
+**Decision: the path tracer, the lightmap bake and the GPU probes of `zorzajs/gi/gpu` trace the meshes they are given. None of them selects a proxy.** A caller may pass a cut in place of a mesh, as for the CPU producer. A cut's bias stays while the noise of an accumulating image falls, so every cut is eventually rejected.
+
+`path.ts` renders each gate scene, and one with its torus scaled 1 × 1.8 × 1, at 256 × 144 with three bounces. It compares the image of a cut with the image of the full mesh:
+
+- **bias**: cut against full mesh, both at 16,384 samples with one seed;
+- **noise at N**: the full mesh at N samples of another seed against the same 16,384-sample image.
+
+Both are the RMS of the luminance difference over the mean luminance of the pixels. A cut passes at N when its bias is at most the noise. Two sets of pixels are measured: every pixel the mesh changes (**image**), and those of them that see no part of the mesh (**lighting**).
+
+The tracer finds what the camera sees with the same meshes, so a cut given to it changes silhouettes and flat shading too. **Image** is the figure that applies. The largest bias over the nine scenes, and the coarsest tested cut that passed in all of them:
+
+| fraction | largest image bias | largest lighting bias | cut error in world units, largest |
+| --- | ---: | ---: | ---: |
+| 1/32 | 0.110 | 0.026 | 3.4 cm |
+| 1/128 | 0.046 | 0.0061 | 9.3 mm |
+| 1/724 | 0.017 | 0.0011 | 1.7 mm |
+| 1/2048 | 0.0036 | 0.0004 | 0.6 mm |
+
+| samples in the image | noise over the scenes and pixel sets (image) | coarsest passing fraction |
+| --- | --- | --- |
+| 16 | 0.088 to 0.121 | 1/128 |
+| 64 | 0.044 to 0.059 | 1/128 |
+| 256 | 0.022 to 0.030 | 1/724 |
+| 1,024 | 0.011 to 0.015 | 1/2048 |
+| 4,096 | 0.006 to 0.008 | 1/2048 |
+
+No cut was tested above 4,096 samples.
+
+- 1/32 fails at every count on the four-cell sphere, whose silhouette fills much of the picture.
+- At 1/2048 the sphere and torus keep 36,432 and 42,210 triangles, about 40% of their sources.
+- **Lighting** alone, the bias of a cut that only secondary rays met, passed to 4,096 samples at 1/128 in all nine scenes. The engine has no route that traces primary rays against one mesh and secondary rays against another, so this figure has no user yet. It applies to a bake's occluders that are not receivers.
+- **Sides.** The material's `doubleSided` carries over unchanged. The double-sided tube passed like the others.
+- **UVs.** The tracer reads one albedo and emission per mesh and no texture, so a cut's UVs have nothing to preserve. `ProxyMesh.vertices` still leads to them.
+- **Scale.** The reported world error is the cut's error times the placement's scale and the largest axis scale. The scaled torus passed at the same fractions as the unscaled one.
+- **Self-hits.** No measurement mixes a full receiver with a cut traced beneath it. A lightmap receiver or a probe's own surroundings must not be replaced for their own rays without an origin offset of at least the cut's error.
+- **Probes.** The GPU probe field equals the CPU producer's, so the fractions of the gate above stand for both: 1/128 at 64 rays and 1/724 at 256.
+
+```sh
+# With the browser variables of docs/development/gpu-testing.md
+node bench/cluster-lod/proxy/path.ts --out <folder>
+```
 
 ## Reproduce
 
