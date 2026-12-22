@@ -2,6 +2,7 @@
 // How a run is measured is handed in (ab-browser.ts launches Chrome; the tests measure nothing).
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pairOrder as orderOf } from '../../src/devtools/paired.ts';
 import { median, type Noise } from './ab-stats.ts';
 import type { BudgetProfile, RelativeRule } from './budget.ts';
 import {
@@ -92,10 +93,8 @@ export interface Experiment {
 
 export type Measure = (variant: Variant, settings: Settings) => Promise<Omit<RunSample, 'side' | 'pair' | 'phase'>>;
 
-/** A before B on even pairs, B before A on odd ones, so that drift does not favour a side. */
-export function pairOrder(pair: number): readonly ['base', 'candidate'] | readonly ['candidate', 'base'] {
-  return pair % 2 === 0 ? ['base', 'candidate'] : ['candidate', 'base'];
-}
+/** A before B on even pairs, B before A on odd ones. */
+export const pairOrder = (pair: number): readonly ['base' | 'candidate', 'base' | 'candidate'] => orderOf(pair, 'base', 'candidate');
 
 /** Launches that fail this often in a row will fail again. */
 const GIVE_UP = 3;
