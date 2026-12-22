@@ -161,6 +161,11 @@ export interface Finding {
   readonly detail: string;
   readonly target: string | null;
   readonly view: number | null;
+  /**
+   * Frames over budget that the trial is about, costliest first, up to 20: all of them, or for a shadow switch those
+   * that refreshed a shadow view. `affected` holds their views and costs.
+   */
+  readonly frames: readonly number[];
   /** The GPU pass the trial acts on and its median in the original; null where not measured. */
   readonly pass: { name: GpuPass; originalMs: number } | null;
   readonly lowersQuality: boolean;
@@ -530,8 +535,10 @@ export async function analyzeScene(host: AdvisorHost, options: AdvisorOptions): 
   async function trial(sw: AdvisorSwitch): Promise<Finding> {
     const pass = sw.target === undefined ? KIND_PASS[sw.kind] : (sw.target as GpuPass);
     const passMs = pass === undefined ? null : medianOf(frames.map(f => f.first.gpuPassMs[pass] ?? null));
+    const refreshed = new Set((start.counters ?? []).filter(c => c.shadowViewsUpdated > 0 || c.shadowStaticRenders > 0).map(c => c.frame));
+    const about = over.map(c => c.f.first.frame).filter(f => sw.kind !== 'shadows' || refreshed.size === 0 || refreshed.has(f));
     const base = {
-      id: sw.id, kind: sw.kind, change: sw.change, target: sw.target ?? null, view: sw.view ?? null,
+      id: sw.id, kind: sw.kind, change: sw.change, target: sw.target ?? null, view: sw.view ?? null, frames: about.slice(0, TOP),
       pass: passMs === null ? null : { name: pass!, originalMs: rounded(passMs) }, lowersQuality: sw.lowersQuality ?? true,
       quality: null,
       reproduce: `apply '${sw.id}' (${sw.change}); run the same track from its reset, alternating with the original for `
