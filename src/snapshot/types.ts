@@ -72,6 +72,8 @@ export interface SnapshotNode {
   readonly lightMask?: number;
   /** For a child of an instance. */
   readonly onParentRemoved?: 'remove' | 'detach';
+  /** Morph target weights of a mesh instance, or of each part of a model instance. */
+  readonly morph?: readonly (readonly number[])[];
 }
 
 export interface SnapshotLight {
@@ -123,6 +125,8 @@ export interface SnapshotPart {
   readonly position?: readonly number[];
   readonly rotation?: readonly number[];
   readonly scale?: number | readonly number[];
+  /** Morph target weights. */
+  readonly morph?: readonly number[];
 }
 
 /** One placement of addAuthoredModel. */
@@ -171,6 +175,7 @@ export interface SnapshotSettings {
   /** Scene.setLayerIntensity, one number a layer. */
   readonly layers: readonly number[];
   readonly fog?: { readonly color: readonly number[]; readonly density: number };
+  readonly lightCulling: 'auto' | 'flat' | 'clustered';
   readonly ambient: {
     readonly sky: readonly number[];
     readonly ground: readonly number[];
@@ -191,7 +196,10 @@ export interface SceneSnapshot {
   readonly materials: readonly SnapshotMaterial[];
   /** Parameters of screen passes. */
   readonly screen: readonly { readonly name: string; readonly params: SnapshotParams }[];
-  readonly settings: SnapshotSettings;
+  /** The scene's own values; absent in a snapshot of a subtree. */
+  readonly settings?: SnapshotSettings;
+  /** The id of the node a subtree snapshot starts at (SaveOptions.root); absent in a snapshot of a whole scene. */
+  readonly root?: string;
   /** Engine.post, when saveScene was given it. */
   readonly post?: Readonly<Record<string, number | boolean | string>>;
 }

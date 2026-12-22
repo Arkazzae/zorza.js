@@ -1,5 +1,5 @@
-// saveScene: reads the live scene into the records of types.ts. It reads the same arrays the objects do
-// (SceneInspect, scene/many-hook.ts) and changes nothing in the scene. Load-time and tool-time code: it allocates.
+// saveScene: reads the live scene into the records of types.ts. It reads the same arrays the objects do (the public
+// members and ManyHost.parts, scene/many-hook.ts) and changes nothing in the scene. Load-time and tool-time code: it allocates.
 
 import { fail } from '../core/assert.ts';
 import { sha256Hex } from '../pack/sha256.ts';
@@ -11,9 +11,10 @@ import type { PostSettings } from '../render/post-settings.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import type { Scene } from '../engine.ts';
 import type { Groups, SceneNode, Taggable } from '../scene/groups.ts';
+import type { SceneCore } from '../render/backend.ts';
 import type { Instance, ObjectRoot } from '../scene/instance.ts';
 import type { Light, LightRoot } from '../scene/light-object.ts';
-import { manyHosts, type SceneInspect } from '../scene/many-hook.ts';
+import { manyHosts } from '../scene/many-hook.ts';
 import type { Attachments } from '../scene/attachments.ts';
 import type { Many } from '../scene/many.ts';
 import { parseSnapshot } from './check.ts';
@@ -33,14 +34,23 @@ export interface SnapshotVariants {
   select(object: Instance, variant: string): boolean;
 }
 
-/** Something of the scene that the snapshot does not hold. */
+/** One kind of thing that the scene holds and the snapshot does not. */
 export interface SnapshotOmission {
-  /** The node, light or camera. */
-  readonly id: string;
-  readonly what: 'follow' | 'joint attachment' | 'attachment' | 'listeners' | 'animation';
+  readonly what:
+    | 'follow' | 'joint attachment' | 'attachment' | 'listeners' | 'animation' | 'placement node'
+    | 'particles' | 'lines' | 'volumes' | 'water' | 'irradiance grid' | 'labels';
+  /** How many there are. */
+  readonly count: number;
+  /** The ids of the objects, for the kinds that belong to objects; else empty. */
+  readonly ids: readonly string[];
 }
 
 export interface SaveOptions {
+  /**
+   * A group, or one object, to save with everything below it in place of the whole scene. Its pose is saved in its
+   * parent's space, without the parent. `addSubtree` and `restoreScene` read the result.
+   */
+  readonly root?: SceneNode | Instance;
   /**
    * The assets the scene's content was made from, by the name your resolver knows them by: their bytes, or a hash
    * hashAsset gave earlier. restoreScene refuses bytes that hash differently.
@@ -53,7 +63,7 @@ export interface SaveOptions {
   /** Engine.post, to keep the post-processing settings. */
   readonly post?: PostSettings;
   readonly variants?: SnapshotVariants;
-  /** Told of each thing of the scene that the snapshot leaves out. */
+  /** Told once of each kind of thing that the snapshot leaves out. */
   readonly onOmitted?: (omission: SnapshotOmission) => void;
 }
 
@@ -74,7 +84,7 @@ export function itemOf(set: DynamicSet, slot: number, k: number): number {
 }
 
 /** The live Instance's members that the snapshot reads besides the public ones (src/scene/instance.ts). */
-type Inner = Instance & { readonly _model?: string; readonly _parts?: readonly Instance[] };
+type Inner = Instance & { readonly _model?: string; readonly _modelParts?: readonly Instance[]; readonly _anim?: object | null };
 
 const numbers = (a: ArrayLike<number>, from: number, n: number): number[] => {
   const out = new Array<number>(n);
@@ -88,9 +98,9 @@ const sorted = <T>(record: Readonly<Record<string, T>> | undefined): [string, T]
 /** One number when the three are equal. */
 const uniform = (x: number, y: number, z: number): number | number[] => (x === y && y === z ? x : [x, y, z]);
 
-/** SceneInspect (scene/many-hook.ts) by name. */
+/** The parts of a live scene that a snapshot reads. */
 export interface Inspected {
-  readonly core: SceneInspect[1]['internal'];
+  readonly core: SceneCore;
   readonly dyn: DynamicSet;
   readonly att: Attachments;
   readonly objects: ObjectRoot | null;
@@ -121,10 +131,13 @@ export function materialRef(state: Inspected): (index: number) => SnapshotRef {
 export function inspect(scene: Scene, what: string): Inspected {
   const host = manyHosts.get(scene) ?? fail(`${what}: expected a scene of createScene`);
   if (scene.destroyed) fail(`${what}: the scene was destroyed`);
-  const [lights, { internal: core, dyn, att }, objects, groups, blocks, materialNames, editor] = host.inspect();
+  const core = scene.internal as unknown as SceneCore;
   // Edits add and release meshes and materials that no asset holds (RFC 22).
-  if (editor !== null) fail(`${what}: a snapshot cannot hold an editable scene (SceneOptions.editable)`);
-  return { core, dyn, att, objects, lights, groups, blocks, materialNames };
+  if (core.materialSlot !== undefined) fail(`${what}: a snapshot cannot hold an editable scene (SceneOptions.editable)`);
+  // Reading it makes the light objects, which parts() hands out.
+  void scene.lights;
+  const [, blocks, objects, groups, lights] = host.parts();
+  return { core, dyn: core.dynamic, att: scene.attachments, objects, lights: lights!, groups, blocks, materialNames: core.materials.names };
 }
 
 /**
@@ -138,7 +151,27 @@ export function inspect(scene: Scene, what: string): Inspected {
 export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapshot {
   const state = inspect(scene, 'saveScene');
   const { core, dyn, att, groups } = state;
-  const omit = (id: string, what: SnapshotOmission['what']): void => options.onOmitted?.({ id, what });
+  const omitted = new Map<SnapshotOmission['what'], { count: number; ids: string[] }>();
+  const omit = (what: SnapshotOmission['what'], id?: string, count = 1): void => {
+    if (count === 0) return;
+    const entry = omitted.get(what) ?? omitted.set(what, { count: 0, ids: [] }).get(what)!;
+    entry.count += count;
+    if (id !== undefined) entry.ids.push(id);
+  };
+  const root = options.root;
+  // The node a subtree starts at: the group, or the node an object in a group has.
+  let rootNode: SceneNode | null = null;
+  let rootObject: Instance | null = null;
+  if (root !== undefined) {
+    if ('_handle' in root) {
+      if (root._root !== state.objects || !root.alive || (root as Inner)._modelOwner !== undefined) fail('saveScene: root is not a live object of this scene');
+      if (root._linked?.object === root) rootNode = root._linked; else rootObject = root;
+    } else {
+      if (groups === null || groups.findById(root.id) !== root) fail('saveScene: root is not a node of this scene');
+      if (root.object !== null && !('_handle' in root.object)) fail('saveScene: root is a light, a camera or a packed node; save the group that holds it');
+      rootNode = root;
+    }
+  }
   const meshes = meshNames(state);
   const meshRef = (index: number): SnapshotRef => meshes.get(index) ?? index;
   const material = materialRef(state);
@@ -192,8 +225,14 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
       visible: light.visible, ...tagsOf(light),
     };
   };
+  const treeLights = new Set<object>();
+  const findLights = (n: SceneNode): void => {
+    if (n.object !== null && '_list' in n.object) treeLights.add(n.object);
+    for (const child of n.children) findLights(child);
+  };
+  if (rootNode && root !== undefined) findLights(rootNode);
   for (const light of state.lights.bySlot) {
-    if (light === null || placed.has(light)) continue;
+    if (light === null || placed.has(light) || (root !== undefined && !treeLights.has(light))) continue;
     lightIndex.set(light, lights.length);
     lights.push(readLight(light));
   }
@@ -204,22 +243,23 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
   const nodes: SnapshotNode[] = [];
   const written = new Set<Instance>();
   const nodeIds = new Set<string>();
-  const linkedInstances: Instance[] = [];
-  const roots: SceneNode[] = groups?.roots() ?? [];
+  const usedIds = new Set<string>();
+  const roots: SceneNode[] = root === undefined ? groups?.roots() ?? [] : rootNode ? [rootNode] : [];
   const collect = (node: SceneNode): void => {
     nodeIds.add(node.id);
     for (const child of node.children) collect(child);
   };
-  for (const root of roots) collect(root);
+  for (const top of groups?.roots() ?? []) collect(top);
 
   const idOf = (o: Instance): string => {
     let id = objectIds.get(o);
-    if (id === undefined || nodeIds.has(id)) {
+    if (id === undefined || nodeIds.has(id) || usedIds.has(id)) {
       let n = serials.get(scene) ?? 0;
-      do id = `obj-${++n}`; while (nodeIds.has(id));
+      do id = `obj-${++n}`; while (nodeIds.has(id) || usedIds.has(id));
       serials.set(scene, n);
       objectIds.set(o, id);
     }
+    usedIds.add(id);
     return id;
   };
 
@@ -237,32 +277,64 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
     if (list) list.push(o); else children.set(parent, [o]);
   }
 
+  // A subtree holds the objects under its root node, or the root object, and what hangs from those.
+  if (root !== undefined) {
+    const included = new Set<Instance>(rootObject ? [rootObject] : []);
+    const add = (n: SceneNode): void => {
+      if (n.object !== null && '_handle' in n.object) included.add(n.object as Instance);
+      for (const child of n.children) add(child);
+    };
+    for (const top of roots) add(top);
+    for (const o of included) for (const child of children.get(o) ?? []) included.add(child);
+    for (const [child, parent] of parentOf) if (!included.has(parent) || !included.has(child)) parentOf.delete(child);
+  }
+
+  /** The morph weights of a slot, one per target of its mesh. */
+  const weightsOf = (slot: number): number[] => {
+    const morph = dyn.morph, block = morph?.blockOf[slot] ?? 0;
+    if (morph === null || block === 0) return [];
+    return numbers(morph.weights, ((block - 1) / morph.blockSize) * morph.meshes.maxTargets, morph.meshes.targets[dyn.mesh[slot]]);
+  };
+  const morphOf = (o: Inner): { morph?: number[][] } => {
+    const morph = (o._modelParts ?? [o]).map(part => weightsOf(part.slot));
+    return morph.some(w => w.length > 0) ? { morph } : {};
+  };
+  // The materials the saved objects draw with: a subtree keeps the live values of these alone.
+  const usedMaterials = new Set<number>();
+  const materialsOf = (slot: number): number[] => Array.from({ length: dyn.itemCount[slot] }, (_, k) => {
+    const index = dyn.recordsU32[itemOf(dyn, slot, k) * INSTANCE_FLOATS + I_MATERIAL];
+    usedMaterials.add(index);
+    return index;
+  });
+
   /** The fields of an instance but its place in the tree and its pose. */
   const look = (o: Inner): Partial<SnapshotNode> => {
-    const slot = o.slot, items = dyn.itemCount[slot], first = itemOf(dyn, slot, 0) * INSTANCE_FLOATS;
+    const slot = o.slot, first = itemOf(dyn, slot, 0) * INSTANCE_FLOATS;
     const uv = dyn.uvx !== null && dyn.uvx.on[slot] !== 0 ? numbers(dyn.uvx.values, slot * 4, 4) : undefined;
     const variant = options.variants?.of(o) ?? null;
     const visibility = dyn.visibility === null ? 1 : dyn.visibility[slot];
     const mask = dyn.recordsU32[first + I_LIGHT_MASK];
     const model = o._model;
-    const materials = (): SnapshotRef[] => Array.from({ length: items }, (_, k) => {
-      return material(dyn.recordsU32[itemOf(dyn, slot, k) * INSTANCE_FLOATS + I_MATERIAL]);
-    });
+    const drawn = materialsOf(slot);
+    for (const part of o._modelParts ?? []) materialsOf(part.slot);
     return {
       ...(model !== undefined ? { model } : { mesh: meshRef(dyn.mesh[slot]) }),
       // A model's parts keep their own materials.
-      ...(variant !== null ? { variant } : model !== undefined ? {} : { materials: materials() }),
+      ...(variant !== null ? { variant } : model !== undefined ? {} : { materials: drawn.map(material) }),
       tint: numbers(dyn.tint, slot * 4, 4),
       ...(dyn.user !== null && (dyn.user[slot * 3] || dyn.user[slot * 3 + 1] || dyn.user[slot * 3 + 2]) ? { user: numbers(dyn.user, slot * 3, 3) } : {}),
       ...(uv === undefined ? {} : { uv }),
       ...(dyn.fields === null ? {} : { params: fieldValues(dyn, slot) }),
       castShadows: dyn.castShadow[slot] !== 0, visibility, lightMask: mask,
+      ...morphOf(o),
     };
   };
 
   /** The pose an instance keeps itself: its slot, or its offset as a child. */
   const pose = (o: Instance): Pick<SnapshotNode, 'position' | 'rotation' | 'euler' | 'scale'> => {
-    const slot = o.slot, row = parentOf.has(o) ? att.rowOf[slot] : -1;
+    // A root object that hangs from one outside the subtree keeps its offset, its pose in that parent's space.
+    const slot = o.slot, hung = o === rootObject && att.count !== 0 && slot < att.slotCapacity && att.rowOf[slot] >= 0 && att.joint[att.rowOf[slot]] < 0;
+    const row = parentOf.has(o) || hung ? att.rowOf[slot] : -1;
     const a = row < 0 ? dyn.transforms : att.offset, b = (row < 0 ? slot : row) * 8;
     const s = a[b + 3];
     let scale: number | number[] = s;
@@ -283,10 +355,11 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
 
   const noteLost = (o: Inner, id: string): void => {
     const slot = o.slot, row = att.count !== 0 && slot < att.slotCapacity ? att.rowOf[slot] : -1;
-    if (row >= 0 && !parentOf.has(o)) omit(id, att.joint[row] >= 0 ? 'joint attachment' : 'attachment');
-    if (o._binding !== null) omit(id, 'follow');
-    if (o._on?.some(list => list.length > 0)) omit(id, 'listeners');
-    if ((o as { playing?: unknown }).playing) omit(id, 'animation');
+    if (row >= 0 && !parentOf.has(o)) omit(att.joint[row] >= 0 ? 'joint attachment' : 'attachment', id);
+    if (o._binding !== null) omit('follow', id);
+    if (o._on?.some(list => list.length > 0)) omit('listeners', id);
+    // A model's clip, state graph, parameters and layers.
+    if (o._anim) omit('animation', id);
   };
 
   /** An instance that is in no group, and what hangs from it. */
@@ -308,7 +381,7 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
       : '_list' in object ? 'light' : 'instance';
     const q = n.quaternion, rotation = [q.x, q.y, q.z, q.w];
     const entry: Record<string, unknown> = {
-      id: n.id, ...(n.name === null ? {} : { name: n.name }), ...(n.parent === null ? {} : { parent: n.parent.id }),
+      id: n.id, ...(n.name === null ? {} : { name: n.name }), ...(n.parent === null || n === rootNode && root !== undefined ? {} : { parent: n.parent.id }),
       position: xyz(n.position), rotation, scale: uniform(n.scale.x, n.scale.y, n.scale.z),
       ...(n._angles ? { euler: [n.rotation.x, n.rotation.y, n.rotation.z, n.rotation.order] } : {}),
       visible: n.visible, ...(n.data === undefined ? {} : { data: n.data }),
@@ -316,8 +389,8 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
     if (kind === 'group') Object.assign(entry, tagsOf(n));
     else if (kind === 'instance') {
       const o = object as Inner;
-      linkedInstances.push(o);
       written.add(o);
+      usedIds.add(n.id);
       objectIds.set(o, n.id);
       noteLost(o, n.id);
       Object.assign(entry, tagsOf(o), look(o));
@@ -346,21 +419,36 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
     }
     for (const child of n.children) findPlacementNodes(child);
   };
-  for (const root of roots) findPlacementNodes(root);
-  for (const root of roots) group(root);
-  for (const o of all) if (o._linked === null && !parentOf.has(o)) instance(o, undefined);
+  for (const top of roots) findPlacementNodes(top);
+  // A subtree keeps the placements it holds a packed node of, whole.
+  const keptPlacements = root === undefined ? placementList : placementList.filter(([id]) => [...placementNodes.values()].some(at => at.id === id));
+  if (root !== undefined) {
+    // Packed nodes of a kept placement that hang outside the subtree stay where the model puts them.
+    const inside = new Set(placementNodes.keys());
+    const outside = (n: SceneNode): void => {
+      const object = n.object;
+      if (object !== null && '_rest' in object && !inside.has(object)) {
+        for (const [id, placement] of keptPlacements) {
+          if (placement.sources().includes(object.source) && placement.node(object.source) === object) omit('placement node', `${id}/${object.source}`);
+        }
+      }
+      for (const child of n.children) outside(child);
+    };
+    for (const top of groups?.roots() ?? []) outside(top);
+  }
+  for (const top of roots) group(top);
+  for (const o of all) if (root === undefined ? o._linked === null && !parentOf.has(o) : o === rootObject) instance(o, undefined);
 
-  const placements: SnapshotPlacement[] = placementList.map(([id, placement]) => ({
+  const placements: SnapshotPlacement[] = keptPlacements.map(([id, placement]) => ({
     id, model: placement.model,
     nodes: placement.sources().map(source => {
       const parts = placement.instances(source).map((o: Inner): SnapshotPart => {
-        const { mesh, materials, variant, tint } = look(o);
+        const { mesh, materials, variant, tint, morph } = look(o);
         noteLost(o, `${id}/${source}`);
         return {
           mesh: mesh!, visible: o.visible, tint: tint!,
-          materials: materials ?? Array.from({ length: dyn.itemCount[o.slot] }, (_, k) =>
-            material(dyn.recordsU32[itemOf(dyn, o.slot, k) * INSTANCE_FLOATS + I_MATERIAL])),
-          ...(variant === undefined ? {} : { variant }), ...tagsOf(o),
+          materials: materials ?? materialsOf(o.slot).map(material),
+          ...(variant === undefined ? {} : { variant }), ...tagsOf(o), ...(morph ? { morph: morph[0] } : {}),
           ...(o._linked === null ? (({ position, rotation, scale }) => ({ position, rotation, scale }))(pose(o)) : {}),
         };
       });
@@ -369,13 +457,15 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
     }),
   }));
 
-  const cameras: SnapshotCamera[] = cameraList.map(([name, camera]) => {
+  // A subtree keeps the cameras that are in it.
+  const inTree = (camera: Camera): boolean => nodes.some(n => n.camera === cameraNames.get(camera));
+  const cameras: SnapshotCamera[] = (root === undefined ? cameraList : cameraList.filter(([, camera]) => inTree(camera))).map(([name, camera]) => {
     let node: SceneNode | undefined;
     const find = (n: SceneNode): void => {
       if (n.object === camera) node = n;
       for (const child of n.children) find(child);
     };
-    for (const root of roots) find(root);
+    for (const top of roots) find(top);
     const area = camera.safeArea;
     return {
       name, projection: camera.projection, fovY: camera.fovY, near: camera.near, height: camera.height, far: camera.far,
@@ -388,7 +478,7 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
   });
 
   const set = core.materials;
-  const materials = [...state.materialNames.keys()].slice(0, set.count).map(index => {
+  const materials = [...state.materialNames.keys()].slice(0, set.count).filter(i => root === undefined || usedMaterials.has(i)).map(index => {
     const live = scene.materials[index], lit = (set.featuresOf[index] & UNLIT) === 0;
     const shaped = lit && (set.featuresOf[index] & FEATURE_IMPOSTOR) === 0;
     const declared = set.hookParamsOf?.[index] ?? [];
@@ -402,6 +492,22 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
     };
   });
 
+  const head = { format: SNAPSHOT_FORMAT, version: SNAPSHOT_VERSION, assets, nodes, lights, cameras, placements, materials };
+  if (root !== undefined) {
+    const top = nodes[0]?.id ?? fail('saveScene: root holds nothing that can be saved');
+    report();
+    return parseSnapshot({ ...head, root: top, blocks: [], screen: [] });
+  }
+
+  // What lives in the scene and has no record here. Streaming, atmospheres and joint ranges leave no trace to count.
+  omit('particles', undefined, scene.particles?.emitters ?? 0);
+  omit('lines', undefined, core.lines?.sets.length ?? 0);
+  omit('volumes', undefined, core.volumes?.fields.length ?? 0);
+  const passes = core.chain ? core.chain.plan.passes.map(p => p.values) : core.screen ? [core.screen.values] : [];
+  omit('water', undefined, passes.filter(v => v.water).length);
+  omit('irradiance grid', undefined, core.irradianceGrid ? 1 : 0);
+  omit('labels', undefined, scene.labelHost.labels?.count ?? 0);
+
   const screen = screenPasses(state).map(({ name, params }) => {
     const values: Record<string, number | readonly number[]> = {};
     for (const p of params) values[p] = scene.screen!.pass(name).params[p];
@@ -413,11 +519,12 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
   }));
 
   const { fog, ambient } = scene;
+  report();
   return parseSnapshot({
-    format: SNAPSHOT_FORMAT, version: SNAPSHOT_VERSION, assets, nodes, lights, cameras, placements, blocks, materials, screen,
+    ...head, blocks, screen,
     settings: {
       exposure: scene.exposure, envIntensity: scene.envIntensity,
-      clearColor: Array.from(scene.clearColor), layers: Array.from(core.layers),
+      clearColor: Array.from(scene.clearColor), layers: Array.from(core.layers), lightCulling: scene.lightCulling,
       ...(fog === null ? {} : { fog: { color: Array.from(fog.color), density: fog.density } }),
       ambient: {
         sky: Array.from(ambient.sky), ground: Array.from(ambient.ground), intensity: ambient.intensity,
@@ -426,6 +533,10 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
     },
     ...(options.post === undefined ? {} : { post: { ...options.post } }),
   });
+
+  function report(): void {
+    for (const [what, { count, ids }] of omitted) options.onOmitted?.({ what, count, ids });
+  }
 }
 
 /** The instance fields of slot `slot` by name. */

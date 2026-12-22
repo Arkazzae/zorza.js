@@ -2,7 +2,7 @@
 // import it downloads none of it.
 
 export { hashAsset, saveScene, type SaveOptions, type SnapshotOmission, type SnapshotVariants } from './save.ts';
-export { restoreScene, type ResolvedAssets, type RestoredScene, type RestoreOptions } from './restore.ts';
+export { addSubtree, restoreScene, type AddedSubtree, type AddSubtreeOptions, type ResolvedAssets, type RestoredScene, type RestoreOptions } from './restore.ts';
 export { parseSnapshot, snapshotToJson, type SnapshotMigrations } from './check.ts';
 export {
   SNAPSHOT_FORMAT, SNAPSHOT_VERSION, type SceneSnapshot, type SnapshotAsset, type SnapshotBlock, type SnapshotCamera,
