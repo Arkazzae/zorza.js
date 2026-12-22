@@ -195,6 +195,12 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/gpu/pipeline-cache.ts', why: 'createCompute compiles inside a load bracket, so nothing counts as late' },
     { to: 'src/render', why: 'the plan and the runtimes of the passes live beside the renderers that call them' },
   ],
+  'src/video': [
+    { to: 'src/core', why: 'the optional video textures (zorzajs/video) refuse with the load-time error class' },
+    { to: 'src/engine.ts', typeOnly: true, back: true, why: 'createVideoTexture takes the public engine and scene' },
+    { to: 'src/gpu', why: 'it copies into a scene texture through the context records' },
+    { to: 'src/render', why: 'it copies as a frame of the scene starts, through the frame hook' },
+  ],
   'src/screen-effects': [
     { to: 'src/core', why: 'the optional screen effects (zorzajs/screen-effects) refuse bad options with the load-time error class' },
     { to: 'src/render/hook-core.ts', typeOnly: true, why: 'each effect is a list of screen passes' },
