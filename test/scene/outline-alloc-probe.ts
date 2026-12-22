@@ -10,14 +10,16 @@ const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 
 const scene = await engine.createScene({ meshes: [panel], materials: [{ unlit: true }] });
 const set = (await scene.createOutline()).createSet();
 set.add(scene.add(0));
+// Held in an array, so the probe itself boxes no number it passes.
+const reds = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
 let frame = 0;
 const run = (frames: number): void => {
   for (let i = 0; i < frames; i++) {
     frame++;
     set.width = 1 + (frame & 3);
     set.occluded = frame & 1;
-    set.setColor((frame & 7) / 8, 0.5, 0.25, 1);
+    set.setColor(reds[frame & 7], reds[4], reds[2], 1);
   }
 };
-await checkExactHeap('outline style changes', run, 2_000, 8);
+await checkExactHeap('outline style changes', run, 100_000);
 engine.destroy();
