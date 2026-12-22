@@ -13,7 +13,8 @@ import { isIdentity as isIdentityUv } from '../core/math/uv-affine.ts';
 import type { PackBuild } from './build-state.ts';
 import type { PlacedModel } from './build-placements.ts';
 import type { AssetStats } from './build.ts';
-import { encodePlacements, turn, type MeshPlacement } from '../asset/placements.ts';
+import { turn } from '../asset/place-copies.ts';
+import { encodePlacements, type MeshPlacement } from '../asset/placements.ts';
 
 /** uv0 quantisation error, in texels, above which a texture transform's tiling is reported (warning when packing). */
 export const UV_TEXEL_LIMIT = 0.5;

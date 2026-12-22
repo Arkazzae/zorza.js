@@ -1,6 +1,7 @@
 // Optional authored data. The reader loads this module for the first pack that needs it.
 // Writers and synchronous inspection always run the full validation below.
 import type { TocFields } from './pack-toc-check.ts';
+import { PLACEMENT_BYTES } from './placements.ts';
 import type { PackToc, TocModel } from './pack-toc.ts';
 import { checkMaterialVariants } from './pack-toc-variants.ts';
 
@@ -124,6 +125,14 @@ function checkAuthored(fields: TocFields, model: TocModel, i: number, meshes: un
 
 export function checkAuthoredScenes(fields: TocFields, toc: PackToc): PackToc {
   const { fail } = fields;
+  for (const [i, m] of toc.meshes.entries()) {
+    if (m.placements === undefined) continue;
+    const p = `meshes[${i}].placements`, held = toc.sections[m.placements];
+    if (m.layout !== 'static') fail(p, 'only a static mesh has placements');
+    if (held?.kind !== 'vertices' || held.rawLength === 0 || held.rawLength % PLACEMENT_BYTES !== 0) {
+      fail(p, `is not a 'vertices' section of a whole number of ${PLACEMENT_BYTES}-byte records`);
+    }
+  }
   for (const [i, model] of toc.models.entries()) {
     if (model.materialVariants !== undefined) checkMaterialVariants(fields, toc, i);
     if (model.authored === undefined) continue;

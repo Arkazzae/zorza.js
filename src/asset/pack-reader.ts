@@ -12,7 +12,7 @@
 // exact bytes the GPU (or the image decoder) needs, zero-copy when stored raw
 // in buffer mode.
 
-import { decodePlacements, placeMesh, placementsStretch } from './placements.ts';
+import { placeMesh } from './place-copies.ts';
 import { parseBaseToc, tocFields } from './pack-toc-check.ts';
 import {
   CLIP_ENCODING_REDUCED_Q16,
@@ -99,7 +99,7 @@ function assertLittleEndian(): void {
 async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc> {
   if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
   const toc = parseBaseToc(stored, tocEndOf(header));
-  if (toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined)) {
+  if (toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => m.placements !== undefined)) {
     (await import('./pack-toc-authored.ts')).checkAuthoredScenes(tocFields, toc);
   }
   return toc;
@@ -748,7 +748,6 @@ export class Pack {
     const index = typeof ref === 'string' ? this.meshIndex(ref) : ref;
     const m = this.toc.meshes[index];
     if (!m) throw new PackError(`pack: no mesh ${ref}`);
-    const held = m.placements === undefined ? undefined : this.section(m.placements);
     const [vertices, indices, deltas, secondaryUv, ...attributeBytes] = await Promise.all([
       this.section(m.vertices), this.section(m.indices), m.morph ? this.section(m.morph.section) : null,
       m.secondaryUv === undefined ? null : this.section(m.secondaryUv),
@@ -767,8 +766,8 @@ export class Pack {
         }
       }
     }
-    const placements = held === undefined ? undefined
-      : decodePlacements(await held, (message) => { throw new PackError(`pack: mesh '${m.name}': ${message}`); });
+    const copies = m.placements === undefined ? undefined
+      : (await import('./placements.ts')).readPlacements(await this.section(m.placements), m.name);
     const submeshes: SubmeshDesc[] = m.submeshes.map((s) => ({ firstIndex: s.firstIndex, indexCount: s.indexCount, material: s.material }));
     const instanceSources = m.parts.flatMap((p) => p.node === undefined ? []
       : [{ firstIndex: p.firstIndex, indexCount: p.indexCount, node: p.node, instance: p.instance! }]);
@@ -808,8 +807,7 @@ export class Pack {
       } : {}),
       submeshes,
       ...(instanceSources.length > 0 ? { instanceSources } : {}),
-      // The copies of a mesh kept once; a turned-unequally or mirrored one needs the mesh's stretch twins.
-      ...(placements ? { placements, ...(placementsStretch(placements) ? { stretch: true } : {}) } : {}),
+      ...copies,
       ...(this.verify ? { indicesChecked: true } : {}),
     };
   }

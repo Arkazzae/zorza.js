@@ -11,7 +11,7 @@ import { fail } from '../core/assert.ts';
 import type {
   MaterialClearcoat, MaterialDesc, MaterialGlass, MaterialSpecular, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc,
 } from '../scene-contract/content-types.ts';
-import { placeMesh } from './placements.ts';
+import { placeMesh } from './place-copies.ts';
 import type { ModelSceneContent } from './load-model.ts';
 import type { LoadedModel } from './loaded-model.ts';
 import type { PackContent, PackContentOptions, TextureCompression } from './pack-reader.ts';
