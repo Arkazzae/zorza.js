@@ -12,6 +12,18 @@ export interface ChainTemporal {
   readonly frames: number;
   /** Last frame's view-projection times this frame's inverse, column-major, both without jitter. */
   readonly reproject: Float32Array;
+  /** The view's temporalScale, 0 for a view without one. */
+  readonly viewScale: number;
+}
+
+/**
+ * Whether `pass` works at the view's output size rather than the rendered one: after the output pass always, and after
+ * the temporal resolve where that wrote more pixels than the view rendered (a view into a texture at a temporalScale
+ * below 1), so that the pass covers the whole picture.
+ */
+export function atOutputSize(pass: PlannedPass, temporal: ChainTemporal | null): boolean {
+  if (pass.stage === 'after-output') return true;
+  return pass.stage === 'after-temporal' && temporal !== null && temporal.viewScale > 0 && temporal.viewScale < 1;
 }
 
 /** Whether `pass` has nothing to read this frame: it reads motion, and there is none. */

@@ -17,7 +17,7 @@ import { FRAME_GLSL, GLSL_HEADER } from '../../../shaders/gl/common.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK } from '../hook-core.ts';
 import { type PlannedPass, type ScreenChainPlan } from '../screen-chain-plan.ts';
-import { chainValues, historyHolds, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type SceneChain } from '../screen-chain-shared.ts';
+import { atOutputSize, chainValues, historyHolds, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type SceneChain } from '../screen-chain-shared.ts';
 import { glslIdentifiers } from './identifiers.ts';
 import { DEPTH_PASS_FRAME_BINDING } from './screen-depth-pass.ts';
 import { glScreenDecls, glScreenParamsBlock } from './screen-decls.ts';
@@ -273,7 +273,8 @@ class ViewState implements GlChainRun {
 
   private draw(i: number, scene: WebGLFramebuffer | null, depth: WebGLTexture | null): void {
     const chain = this.chain, gl = chain.owner.gl, plan = chain.plan, pass = plan.passes[i], late = pass.stage === 'after-output';
-    const rw = late ? this.canvasWidth : this.renderWidth, rh = late ? this.canvasHeight : this.renderHeight;
+    const full = atOutputSize(pass, this.temporal ?? null);
+    const rw = full ? this.canvasWidth : this.renderWidth, rh = full ? this.canvasHeight : this.renderHeight;
     let w = rw, h = rh, into: WebGLFramebuffer, color: WebGLTexture;
     if (pass.writesColor) {
       const copy = this.slots[pass.copySlot]!.texture.handle;
@@ -425,13 +426,13 @@ class Chain implements GlScreenChain {
     for (let i = 0; i < passes.length; i++) {
       const p = passes[i];
       if (p.writesColor) continue;
-      const late = p.stage === 'after-output';
-      targetSize(p, late ? at.width : at.renderWidth, late ? at.height : at.renderHeight, used, i * 2);
+      const full = atOutputSize(p, v.temporal ?? null);
+      targetSize(p, full ? at.width : at.renderWidth, full ? at.height : at.renderHeight, used, i * 2);
     }
     for (let i = 0; i < passes.length; i++) {
-      const pass = passes[i], data = v.rects[i], late = pass.stage === 'after-output';
+      const pass = passes[i], data = v.rects[i], full = atOutputSize(pass, v.temporal ?? null);
       data[0] = at.x; data[1] = at.y;
-      data[4] = late ? at.width : at.renderWidth; data[5] = late ? at.height : at.renderHeight;
+      data[4] = full ? at.width : at.renderWidth; data[5] = full ? at.height : at.renderHeight;
       for (let k = 0; k < pass.sources.length; k++) {
         const s = pass.sources[k], j = (HEAD + k) * 4, size = s.history ? v.before : used;
         data[j] = size[s.pass * 2]; data[j + 1] = size[s.pass * 2 + 1];

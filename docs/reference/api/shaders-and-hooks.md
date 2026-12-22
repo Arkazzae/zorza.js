@@ -211,7 +211,7 @@ scene.screen!.pass('bright').params.threshold = 1.5;
 
 **Order.** Passes run by stage, and within a stage in the list's order. An input names a pass that has already run. `createScene` checks the whole list and names the pass it refuses: an unknown input, a cycle, a pass that reads its own output, more textures than the context takes, or a format it cannot draw into. It compiles every pass while the scene loads.
 
-**Stages.** `before-temporal` and `after-temporal` passes work on scene-linear color at render size, before depth of field and bloom. They use `distort` and `grade`, and cannot declare `display`. `after-output` passes work on the finished picture at the view's output size. They use `distort` and `display`, and cannot declare `grade`.
+**Stages.** `before-temporal` and `after-temporal` passes work on scene-linear color at render size, before depth of field and bloom. In a texture view at a `temporalScale` below 1, `after-temporal` passes work at the view's full size, which the resolve has filled. They use `distort` and `grade`, and cannot declare `display`. `after-output` passes work on the finished picture at the view's output size. They use `distort` and `display`, and cannot declare `grade`.
 
 In every stage `sceneColorAt` reads the color as the pass finds it, and a hook with `depth: true` or a `'depth'` input gets the [depth functions](#depth-in-a-screen-hook). A pass with an `output` stores the returned color with alpha 1; an `r8unorm` target keeps the red channel.
 

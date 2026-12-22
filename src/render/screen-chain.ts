@@ -14,7 +14,7 @@ import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createBufferWithData, createTexture } from '../gpu/resources-webgpu.ts';
 import { FRAME_WGSL } from './frame-uniforms.ts';
 import { type PlannedPass, type ScreenChainPlan } from './screen-chain-plan.ts';
-import { chainValues, historyHolds, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type SceneChain } from './screen-chain-shared.ts';
+import { atOutputSize, chainValues, historyHolds, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type SceneChain } from './screen-chain-shared.ts';
 import { SCREEN_DEPTH_FUNCTIONS, screenStructs } from './screen-hooks.ts';
 import type { RenderTargets } from './targets.ts';
 
@@ -225,7 +225,8 @@ class ViewState implements ChainRun {
 
   draw(encoder: GPUCommandEncoder, t: RenderTargets, i: number): void {
     const pass = this.chain.plan.passes[i], state = this.passes[i], late = pass.stage === 'after-output';
-    const rw = late ? t.canvasWidth : t.renderWidth, rh = late ? t.canvasHeight : t.renderHeight;
+    const full = atOutputSize(pass, this.temporal ?? null);
+    const rw = full ? t.canvasWidth : t.renderWidth, rh = full ? t.canvasHeight : t.renderHeight;
     let w = rw, h = rh;
     if (pass.writesColor) {
       this.copySource.texture = late ? this.screen!.texture : t.scene!;
@@ -432,14 +433,14 @@ class Chain implements ScreenChain {
     for (let i = 0; i < passes.length; i++) {
       const p = passes[i];
       if (p.writesColor) continue;
-      const late = p.stage === 'after-output';
-      targetSize(p, late ? t.canvasWidth : t.renderWidth, late ? t.canvasHeight : t.renderHeight, used, i * 2);
+      const full = atOutputSize(p, v.temporal ?? null);
+      targetSize(p, full ? t.canvasWidth : t.renderWidth, full ? t.canvasHeight : t.renderHeight, used, i * 2);
     }
     for (let i = 0; i < passes.length; i++) {
       if (!runsIn(passes[i], v.intoTexture)) continue;
-      const pass = passes[i], state = v.passes[i], late = pass.stage === 'after-output', data = state.data;
+      const pass = passes[i], state = v.passes[i], full = atOutputSize(pass, v.temporal ?? null), data = state.data;
       put(state, 0, at.x); put(state, 1, at.y);
-      put(state, 4, late ? t.canvasWidth : t.renderWidth); put(state, 5, late ? t.canvasHeight : t.renderHeight);
+      put(state, 4, full ? t.canvasWidth : t.renderWidth); put(state, 5, full ? t.canvasHeight : t.renderHeight);
       for (let k = 0; k < pass.sources.length; k++) {
         const s = pass.sources[k], j = (HEAD + k) * 4, size = s.history ? v.before : used;
         put(state, j, size[s.pass * 2]); put(state, j + 1, size[s.pass * 2 + 1]);

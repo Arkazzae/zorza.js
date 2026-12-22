@@ -5,17 +5,20 @@
 import { TAA_INVALID_VELOCITY } from '../../src/render/taa-math.ts';
 
 const motion = (at: number): string => `
+vec2 ratio() { return frame.viewport.xy / screenRects[1].xy; }
+ivec2 rendered(ivec2 p) { return ivec2((vec2(p) + vec2(0.5)) * ratio()); }
 vec2 motionAt(ivec2 p) {
-  vec2 size = frame.viewport.xy;
-  if (texelFetch(screenDepth, p, 0).r <= 0.0) {
+  vec2 size = screenRects[1].xy;
+  ivec2 q = rendered(p);
+  if (texelFetch(screenDepth, q, 0).r <= 0.0) {
     vec2 ndc = (vec2(p) + vec2(0.5)) / size * 2.0 - vec2(1.0);
     vec4 was = mat4(screenRects[${at}], screenRects[${at + 1}], screenRects[${at + 2}], screenRects[${at + 3}]) * vec4(ndc, 0.0, 1.0);
     if (was.w <= 0.0) return vec2(0.0);
     return (ndc - was.xy / was.w) * size * 0.5;
   }
-  vec2 v = texelFetch(velocityTex, p, 0).xy;
+  vec2 v = texelFetch(velocityTex, q, 0).xy;
   if (v.x >= ${TAA_INVALID_VELOCITY}.0) return vec2(0.0);
-  return vec2(v.x, -v.y);
+  return vec2(v.x, -v.y) / ratio();
 }
 `;
 
@@ -23,7 +26,7 @@ export const tiles = (tile: number): string => `
 ${motion(2)}
 void main() {
   ivec2 origin = ivec2(gl_FragCoord.xy) * ${tile};
-  ivec2 end = min(origin + ivec2(${tile}), ivec2(frame.viewport.xy));
+  ivec2 end = min(origin + ivec2(${tile}), ivec2(screenRects[1].xy));
   vec2 longest = vec2(0.0);
   for (int y = origin.y; y < end.y; y++) {
     for (int x = origin.x; x < end.x; x++) {
@@ -60,7 +63,7 @@ vec2 spread(vec2 m) {
   return v * (screenParams[0].y / len);
 }
 float distanceAt(ivec2 p) {
-  float d = max(texelFetch(screenDepth, p, 0).r, 1e-7);
+  float d = max(texelFetch(screenDepth, rendered(p), 0).r, 1e-7);
   return -(frame.proj[3][2] - d * frame.proj[3][3]) / (d * frame.proj[2][3] - frame.proj[2][2]);
 }
 float inFront(float a, float b) { return clamp(1.0 - (b - a) / screenParams[0].z, 0.0, 1.0); }
@@ -75,9 +78,10 @@ void main() {
     fragColor = c;
     return;
   }
-  ivec2 last = ivec2(frame.viewport.xy) - ivec2(1);
+  ivec2 last = ivec2(screenRects[1].xy) - ivec2(1);
   float here = max(length(spread(motionAt(p))), 0.5);
   float depth = distanceAt(p);
+  // Interleaved gradient noise (J. Jimenez, 2014).
   float jitter = fract(52.9829189 * fract(dot(vec2(p), vec2(0.06711056, 0.00583715)))) - 0.5;
   float total = 1.0 / here;
   vec4 sum = c * total;

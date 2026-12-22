@@ -6,20 +6,25 @@
 
 import { TAA_INVALID_VELOCITY } from '../src/render/taa-math.ts';
 
-// A pixel's motion in rendered pixels, current minus previous, y down; zero where the velocity is marked invalid. The
-// background (depth 0, reverse-Z) is not in the velocity target: it is reprojected, `post[at]` the matrix's first column.
+// A pixel's motion in the picture's pixels, current minus previous, y down; zero where the velocity is marked invalid.
+// The background (depth 0, reverse-Z) is not in the velocity target: it is reprojected, `post[at]` the matrix's first
+// column. The picture (post[1].xy) is larger than the depth and velocity (frame.viewport) in a view into a texture that
+// the temporal resolve upscaled, and the same size everywhere else.
 const motion = (at: number): string => /* wgsl */ `
+fn ratio() -> vec2f { return vec2f(frame.viewport.xy) / post[1].xy; }
+fn rendered(p: vec2i) -> vec2i { return vec2i((vec2f(p) + vec2f(0.5)) * ratio()); }
 fn motionAt(p: vec2i) -> vec2f {
-  let size = vec2f(frame.viewport.xy);
-  if (textureLoad(screenDepth, p, 0) <= 0.0) {
+  let size = post[1].xy;
+  let q = rendered(p);
+  if (textureLoad(screenDepth, q, 0) <= 0.0) {
     let ndc = (vec2f(p) + vec2f(0.5)) / size * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0);
     let was = mat4x4f(post[${at}], post[${at + 1}], post[${at + 2}], post[${at + 3}]) * vec4f(ndc, 0.0, 1.0);
     if (was.w <= 0.0) { return vec2f(0.0); }
     return (ndc - was.xy / was.w) * size * vec2f(0.5, -0.5);
   }
-  let v = textureLoad(velocityTex, p, 0).xy;
+  let v = textureLoad(velocityTex, q, 0).xy;
   if (v.x >= ${TAA_INVALID_VELOCITY}.0) { return vec2f(0.0); }
-  return v;
+  return v / ratio();
 }
 `;
 
@@ -28,7 +33,7 @@ ${motion(2)}
 @fragment
 fn fs_output(v: FullscreenOut) -> @location(0) vec4f {
   let origin = vec2i(v.position.xy) * ${tile};
-  let end = min(origin + vec2i(${tile}), vec2i(frame.viewport.xy));
+  let end = min(origin + vec2i(${tile}), vec2i(post[1].xy));
   var longest = vec2f(0.0);
   for (var y = origin.y; y < end.y; y++) {
     for (var x = origin.x; x < end.x; x++) {
@@ -67,7 +72,7 @@ fn spread(m: vec2f) -> vec2f {
   return v * (screenParams[0].y / len);
 }
 fn distanceAt(p: vec2i) -> f32 {
-  let d = max(textureLoad(screenDepth, p, 0), 1e-7);
+  let d = max(textureLoad(screenDepth, rendered(p), 0), 1e-7);
   return -(frame.proj[3][2] - d * frame.proj[3][3]) / (d * frame.proj[2][3] - frame.proj[2][2]);
 }
 // 1 where b is at or in front of a, falling to 0 once b is depthRange behind it.
@@ -81,10 +86,11 @@ fn fs_output(v: FullscreenOut) -> @location(0) vec4f {
   let c = textureLoad(sceneColor, p, 0);
   let longest = spread(textureLoad(screenInput0, p / ${tile}, 0).xy);
   if (length(longest) <= 0.5) { return c; }
-  let last = vec2i(frame.viewport.xy) - vec2i(1);
+  let last = vec2i(post[1].xy) - vec2i(1);
   let here = max(length(spread(motionAt(p))), 0.5);
   let depth = distanceAt(p);
-  // Interleaved gradient noise, so neighbouring pixels tap at different places along the line.
+  // Interleaved gradient noise (J. Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014),
+  // so neighbouring pixels tap at different places along the line.
   let jitter = fract(52.9829189 * fract(dot(vec2f(p), vec2f(0.06711056, 0.00583715)))) - 0.5;
   var total = 1.0 / here;
   var sum = c * total;
