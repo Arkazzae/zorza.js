@@ -10,6 +10,7 @@
 import { fail } from '../../src/core/assert.ts';
 import type { NavMesh } from './nav-mesh.ts';
 
+/** What `new RouteFinder(mesh, options)` takes. */
 export interface RouteFinderOptions {
   /**
    * How far the route keeps from wall vertices, m: a portal end on a wall moves this far along the portal, and a
@@ -19,6 +20,7 @@ export interface RouteFinderOptions {
   readonly radius?: number;
 }
 
+/** The answer of {@link RouteFinder.find}. */
 export interface Route {
   /** 'unreachable': closed doors or the mesh's shape cut the goal off, and the route ends at the reachable point closest to it. */
   status: 'found' | 'unreachable';
@@ -39,6 +41,7 @@ export interface Route {
   expanded: number;
 }
 
+/** Finds routes on one mesh. Its arrays are sized for the mesh when it is made. */
 export class RouteFinder {
   readonly mesh: NavMesh;
   readonly radius: number;

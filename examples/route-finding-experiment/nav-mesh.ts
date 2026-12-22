@@ -14,6 +14,7 @@ export interface NavMeshData {
   readonly doors?: Readonly<Record<string, ArrayLike<ArrayLike<number>>>>;
 }
 
+/** A loaded mesh: portals between polygons, and which of them are closed. */
 export interface NavMesh {
   readonly polygonCount: number;
   readonly portalCount: number;

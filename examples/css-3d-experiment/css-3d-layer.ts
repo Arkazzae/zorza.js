@@ -10,6 +10,7 @@ import { fail } from '../../src/core/assert.ts';
 import type { Camera } from '../../src/scene-contract/camera.ts';
 import { cssMatrix, matrixCss, placeMatrix } from './css-3d-math.ts';
 
+/** What {@link Css3dLayer.add} takes besides the element. */
 export interface PanelOptions {
   /** The element's size, CSS pixels. The layer sets it, so no layout is ever read. */
   readonly width: number;
@@ -24,6 +25,7 @@ export interface PanelOptions {
   readonly parent?: Panel | null;
 }
 
+/** An element placed by a layer ({@link Css3dLayer.add}). */
 export interface Panel {
   readonly element: HTMLElement;
   readonly width: number;
@@ -37,6 +39,7 @@ export interface Panel {
   remove(): void;
 }
 
+/** The elements over one view of one canvas ({@link createCss3dLayer}). */
 export interface Css3dLayer {
   /** The outer box. */
   readonly container: HTMLElement;
@@ -59,8 +62,8 @@ interface Entry extends Panel {
 }
 
 /**
- * A layer over `canvas`, put after it in the page (or after `after`, to order layers and canvases: an element before
- * a transparent canvas is covered by it).
+ * A layer over `canvas`, put after it in the page. With `before` it goes in front of the canvas in page order, so that
+ * a transparent canvas is drawn over the elements.
  */
 export function createCss3dLayer(canvas: HTMLCanvasElement, options: { readonly before?: boolean } = {}): Css3dLayer {
   if (!canvas.parentNode) fail('css 3d: the canvas is not in a page');
