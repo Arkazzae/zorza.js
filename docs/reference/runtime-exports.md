@@ -177,6 +177,10 @@ The package manifest is available as the `default` export of a JSON import.
 - `Body2D`, `CONTACT_BEGIN_2D`, `CONTACT_END_2D`, `MAX_POLYGON_VERTICES_2D`, `RayHit2D`, `SENSOR_ENTER_2D`, `SENSOR_EXIT_2D`, `World2D`
 - `boxShape2D`, `circleShape2D`, `convexShape2D`, `debugDraw2D`
 
+## `zorzajs/prefabs`
+
+- `createPrefab`
+
 ## `zorzajs/screen-effects`
 
 - `antialias`, `motionBlur`

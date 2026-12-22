@@ -1,4 +1,4 @@
-// SceneNode.createPrefab: copies of a subtree share meshes and materials and nothing that can change. The RiggedSimple
+// createPrefab (zorzajs/prefabs): copies of a subtree share meshes and materials and nothing that can change. The RiggedSimple
 // and AnimatedMorphCube cases run when bench/.models holds the files (tools/fetch-models.ts).
 
 import assert from 'node:assert/strict';
@@ -12,6 +12,7 @@ import type { SceneContent } from '../../src/index.ts';
 import { buildPack } from '../../src/pack/build.ts';
 import type { Instance } from '../../src/scene/instance.ts';
 import type { ModelInstance } from '../../src/engine-models.ts';
+import { createPrefab } from '../../src/scene/prefabs.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { INSTANCED, copiesGlb } from '../pack/shared-fixture.ts';
 import { engineWith } from './engine-with.ts';
@@ -47,7 +48,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       frame(scene);
 
       const before = scene.instancesAlive;
-      const prefab = room.createPrefab();
+      const prefab = createPrefab(room);
       const one = prefab.spawn({ position: [11, 0, 0], data: { rooms: [2] } }), two = prefab.spawn({ position: [21, 0, 0] });
       frame(scene);
       assert.equal(scene.instancesAlive, before * 3);
@@ -129,7 +130,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const lamp = scene.addLight({ kind: 'point', position: [0, 3, 0], range: 5 });
       const lit = room.add(lamp);
       frame(scene);
-      const prefab = room.createPrefab();
+      const prefab = createPrefab(room);
       // The second light has no slot: nothing of the copy stays.
       assert.throws(() => prefab.spawn(), refuses(/light slots are taken/));
       frame(scene);
@@ -137,19 +138,19 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       assert.equal(scene.findByName('room'), room);
       assert.equal(scene.findAllByName('room').length, 1);
       lit.remove();
-      const bare = room.createPrefab();
+      const bare = createPrefab(room);
       bare.spawn();
       assert.throws(() => bare.spawn(), EngineError);
       frame(scene);
       assert.equal(scene.instancesAlive, 6);
 
       room.data = () => 1;
-      assert.throws(() => room.createPrefab(), refuses(/structuredClone/));
+      assert.throws(() => createPrefab(room), refuses(/structuredClone/));
       room.data = undefined;
       const skin = scene.add('door', { jointOffset: 4 });
-      assert.throws(() => room.add(skin).createPrefab(), refuses(/jointOffset/));
+      assert.throws(() => createPrefab(room.add(skin)), refuses(/jointOffset/));
       // One object: its copy hangs from a group of its own.
-      const single = room.children[0].createPrefab();
+      const single = createPrefab(room.children[0]);
       room.children[0].remove();
       frame(scene);
       const copy = single.spawn({ position: [0, 4, 0], id: 'single' });
@@ -170,7 +171,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       model.tint = [1, 0, 0, 1];
       room.add(model, { name: 'bolts' });
       frame(scene);
-      const copy = room.createPrefab().spawn({ position: [10, 0, 0] });
+      const copy = createPrefab(room).spawn({ position: [10, 0, 0] });
       frame(scene);
       const made = copy.find('bolts')!.object as Instance;
       assert.equal(parts(made).length, parts(model).length);
@@ -194,7 +195,7 @@ test('a node of a packed scene is refused', async () => {
     const placed = addAuthoredModel(scene, c, 'copies');
     const room = scene.createGroup();
     room.add(placed.node(INSTANCED));
-    assert.throws(() => room.createPrefab(), refuses(/packed scene/));
+    assert.throws(() => createPrefab(room), refuses(/packed scene/));
   });
 });
 
@@ -224,7 +225,7 @@ test('two copies of RiggedSimple have their own skeletons and clip clocks', { sk
     const room = scene.createGroup();
     room.add(source, { name: 'hero' });
     frame(scene);
-    const prefab = room.createPrefab();
+    const prefab = createPrefab(room);
     const one = prefab.spawn({ position: [5, 0, 0] }), two = prefab.spawn({ position: [-5, 0, 0] });
     const a = one.find('hero')!.object as ModelInstance, b = two.find('hero')!.object as ModelInstance;
     assert.equal(a.playing, source.clips[0]);
@@ -260,7 +261,7 @@ test('copies of AnimatedMorphCube keep weights of their own', { skip: !existsSyn
     source.setMorphWeights([0.25, 0.75]);
     const room = scene.createGroup();
     room.add(source, { name: 'cube' });
-    const prefab = room.createPrefab();
+    const prefab = createPrefab(room);
     const copy = prefab.spawn();
     const made = copy.find('cube')!.object as ModelInstance;
     const weights = (o: Instance): number[] => {

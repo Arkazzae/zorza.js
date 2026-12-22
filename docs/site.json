@@ -148,6 +148,15 @@
       "api": [{ "pages": ["reference/api/editing"] }]
     },
     {
+      "id": "prefabs",
+      "name": "Prefabs",
+      "import": "zorzajs/prefabs",
+      "importLine": "import { createPrefab } from 'zorzajs/prefabs';",
+      "summary": "Independent copies of a group with its instances, lights, cameras, names and tags.",
+      "source": "docs/reference/api/prefabs.md",
+      "api": [{ "pages": ["reference/api/prefabs"] }]
+    },
+    {
       "id": "devtools",
       "name": "Devtools",
       "import": "zorzajs/devtools",

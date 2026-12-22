@@ -1,9 +1,10 @@
-// Prefabs: SceneNode.createPrefab takes a snapshot of a group subtree (or of one linked object) and Prefab.spawn makes
-// independent copies of it. A snapshot holds values only, so the source may change or go afterwards. A copy shares the
-// scene's meshes, materials and textures; its nodes, instances, lights, cameras, skeletons and clip clocks are its own.
+// Prefabs (zorzajs/prefabs): createPrefab takes a snapshot of a group subtree (or of one linked object) and Prefab.spawn
+// makes independent copies of it. A snapshot holds values only, so the source may change or go afterwards. A copy shares
+// the scene's meshes, materials and textures; its nodes, instances, lights, cameras, skeletons and clip clocks are its
+// own.
 //
-// Loaded with the groups (groups.ts), so a scene without SceneOptions.groups never downloads it. Copying allocates: it
-// is for building a level, not for a frame.
+// An entry of its own, so a game with groups and no prefabs downloads none of it. Copying allocates: it is for building
+// a level, not for a frame.
 
 import { fail } from '../core/assert.ts';
 import {
@@ -49,23 +50,21 @@ export interface PrefabCopy {
   remove(): boolean;
 }
 
-/** A reusable snapshot of a subtree (SceneNode.createPrefab). */
+/** A reusable snapshot of a subtree (createPrefab). */
 export interface Prefab {
   /** Adds one copy. A copy that cannot be made whole (instance or light slots full) leaves nothing and throws. */
   spawn(options?: PrefabSpawnOptions): PrefabCopy;
 }
 
 /** What the prefabs reach of the group table. */
-export interface PrefabHost {
+interface PrefabHost {
   readonly scene: GroupScene;
   create(options: GroupOptions): SceneNode;
   add(parent: SceneNode, child: Linkable, options: LinkOptions): SceneNode;
   remove(node: SceneNode, release: boolean): void;
   tags(object: Taggable): Tags;
-  /** The tags of an object, which are its node's for a group. */
-  tagsOf(object: Taggable): ReadonlySet<string> | undefined;
-  /** Forgets the tags of an object that is removed. */
-  untag(object: Taggable): void;
+  /** The tags of each tagged object (a group's are its node's). */
+  readonly tagged: Map<Taggable, ReadonlySet<string>>;
 }
 
 /** A model instance of scene.add (src/engine-models.ts). */
@@ -137,7 +136,7 @@ function cloneData(data: unknown, what: string): unknown {
 }
 
 function tagsOf(host: PrefabHost, object: Taggable): readonly string[] {
-  return [...(host.tagsOf(object) ?? [])];
+  return [...(host.tagged.get(object) ?? [])];
 }
 
 /** The mesh, look and options of the instance on `o`'s slot. */
@@ -385,11 +384,25 @@ function removeCopy(host: PrefabHost, root: SceneNode | null, made: Made): void 
     if (o.alive && o._linked === null) o.remove();
   }
   if (root?.alive) host.remove(root, false);
-  for (const object of made.objects) host.untag(object);
+  for (const object of made.objects) host.tagged.delete(object);
 }
 
-/** SceneNode.createPrefab: the snapshot of `node` and everything under it. */
-export function createPrefab(host: PrefabHost, node: SceneNode): Prefab {
+/**
+ * A snapshot of `node` and everything under it (instances and what is attached to them, lights, cameras, names, tags,
+ * data, poses and visibility) that Prefab.spawn copies. Meshes, materials and textures are shared; everything a game can
+ * change is the copy's own.
+ * @throws {EngineError} On a removed node, a packed scene's node, a shadowed light, an instance that follows a body, and
+ * data structuredClone cannot copy.
+ * @example
+ * const room = scene.createGroup({ name: 'room' });
+ * room.add(scene.add('door'), { name: 'door' });
+ * const prefab = createPrefab(room);
+ * const copy = prefab.spawn({ position: [8, 0, 0] });
+ * copy.remove();
+ */
+export function createPrefab(node: SceneNode): Prefab {
+  node._live();
+  const host: PrefabHost = node._g;
   const state = readNode(host, node);
   // An object cannot be a root: its copy hangs from a group of its own.
   const top: NodeState = state.object === null ? state : {

@@ -311,7 +311,6 @@ scene.findByTag({ all: ['interactable', 'door'] }); // [door]
 | `detach({ keep? })` | Leaves the parent. `'world'` (the default) keeps the place, `'local'` keeps the numbers. A group becomes a root. A linked object is free again and its node is gone. |
 | `remove({ releaseChildren? })` | Removes the node and its subtree: instances, lights and packed nodes leave the scene, cameras are only unlinked. With `releaseChildren`, the children stay in place under this node's parent. |
 | `traverse(fn)` | This node and everything under it, parents first. |
-| `createPrefab()` | A snapshot of this node and everything under it that can be copied. See [Prefabs](#prefabs). |
 | `alive` | False once the node, its object or the scene is gone. Other members then throw. |
 
 - `add` keeps an object's numbers and reads them in the group's space, as `parent` does for instances. A packed node is the exception: it stays where it is, because its vertices already hold its place. Link it with `group.add(model.node(source))`; the node carries its whole subtree.
@@ -320,31 +319,6 @@ scene.findByTag({ all: ['interactable', 'door'] }); // [door]
 - A group's scale is one number. Unequal axes are accepted only on a group without children, and a negative scale is refused, because an instance slot cannot hold shear. A linked instance of a `stretch: true` mesh keeps its own scale per axis and mirror.
 - A chain holds at most 64 nodes, and a cycle is refused before anything changes. An instance that has a `parent`, or follows a body, cannot be linked.
 - `object.tags` (instances, lights, nodes) and `scene.tags(object)` (also cameras) have `add`, `remove` and `has`. `findByTag({ any, all })` returns the live objects with one of `any` and every one of `all`, in the order each got its first tag. Removed objects drop out, and a new object in a reused slot has no tags.
-
-## Prefabs
-
-From 0.9.0, `node.createPrefab()` takes a snapshot of a group, or of one linked object, and `prefab.spawn(options?)` adds a copy of it. It needs `SceneOptions.groups`.
-
-```ts
-const room = scene.createGroup({ name: 'room' });
-room.add(scene.add('door'), { name: 'door' });
-room.add(scene.addLight({ kind: 'point', position: [0, 2, 0], range: 6 }), { name: 'lamp' });
-const prefab = room.createPrefab();
-
-const east = prefab.spawn({ position: [8, 0, 0] });
-const door = east.find('door')!.object as Instance;
-door.material = 'oak'; // only this copy
-east.remove();
-```
-
-- A snapshot holds the group structure, names, tags, `data`, poses and visibility, and for each object: an instance's mesh, materials, tint, `castShadows`, `visibility`, `lightMask`, `user`, instance fields, UV transform and morph weights; a light's description; a camera's fields. The source may change or be removed afterwards.
-- Copies share the scene's meshes, materials and textures. Nodes, instances, lights, cameras and `data` (copied with `structuredClone`) are each copy's own.
-- A model of `scene.add` is copied as a model, with a skeleton, joints and clip clock of its own. A copy starts the clip that played, at its first frame, at the same speed and looping. With `setGraph`, it runs the same description, from its initial states, with the parameter values of the snapshot. Listeners (`on`) and IK, look-at and spring layers are not copied.
-- Instances attached to an instance of the subtree (`parent`) come with it, joint attachments to the copy's own joints and each with its `onParentRemoved`.
-- `spawn` options are `parent`, `position`, `rotation`, `scale`, `visible`, `name`, `id` and `data` of the copy's root. Those left out are as the source was. A prefab of one object gives it a root group of its own.
-- A `PrefabCopy` has `root`, `alive`, `node(id)` (the copy of the node that had that id in the source), `find(name)` and `remove()`. Every copy gets new ids. `remove()` takes its nodes, instances, lights and attached instances out, also the attached ones with `onParentRemoved: 'detach'`, and forgets their tags.
-- Spawning is for loading a level, not for a frame: it allocates. A copy that cannot be made whole, for example when the instance or light slots are full, leaves nothing and throws.
-- `createPrefab` refuses a node of a packed scene's hierarchy (`model.node`) and a light that casts shadows, because shadow views are made with the scene. It refuses an instance that follows a body, has its own `jointOffset`, or has an attached instance that `scene.add` did not make. It also refuses `data` that `structuredClone` cannot copy.
 
 ## Scene edits
 

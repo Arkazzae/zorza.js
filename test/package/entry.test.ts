@@ -37,6 +37,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './geometry': 'src/asset/geometry.ts',
   './controls': 'src/scene/controls.ts',
   './editing': 'src/scene/editing.ts',
+  './prefabs': 'src/scene/prefabs.ts',
   './exchange': 'src/exchange/index.ts',
   './exr': 'src/asset/exr.ts',
   './svg': 'src/asset/svg.ts',
@@ -160,6 +161,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'GizmoHandle', 'GizmoMode', 'GizmoMember', 'GizmoObject', 'GizmoTransform', 'EditingCanvas',
     ],
   },
+  './prefabs': { values: ['createPrefab'], types: ['Prefab', 'PrefabCopy', 'PrefabSpawnOptions'] },
   './geometry': {
     values: [
       'box', 'sphere', 'cylinder', 'cone', 'plane', 'circle', 'ring', 'torus', 'torusKnot', 'capsule', 'lathe', 'tube', 'polyhedron',

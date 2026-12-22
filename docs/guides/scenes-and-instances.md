@@ -151,7 +151,7 @@ hinge.add(scene.add('door', { position: [0.5, 0, 0] }));
 hinge.rotation.y = -Math.PI / 2;
 ```
 
-To build the same room twice, take a prefab of its group. `room.createPrefab()` returns a snapshot, and each `prefab.spawn({ position })` adds a copy with its own lamp, camera, door and animation clocks, which `copy.remove()` takes out together. Meshes, materials and textures are shared. The [reference](../reference/api/scene.md#prefabs) says what a copy holds.
+To build the same room twice, take a prefab of its group. `createPrefab(room)`, from `zorzajs/prefabs`, returns a snapshot, and each `prefab.spawn({ position })` adds a copy with its own lamp, camera, door and animation clocks, which `copy.remove()` takes out together. Meshes, materials and textures are shared. The [reference](../reference/api/prefabs.md) says what a copy holds.
 
 Move the node, not the object you linked. Tags find objects without relying on names: `door.tags.add('interactable')`, then `scene.findByTag({ any: ['interactable'] })`. The [reference](../reference/api/scene.md#groups-and-tags) lists the rules for scale, visibility and removal.
 
