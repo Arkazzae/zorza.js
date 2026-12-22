@@ -13,9 +13,15 @@ import { variantHook, variantWord, type FeatureTable } from './forward-variants.
 import { ALPHA_MASK, FEATURE_IMPOSTOR, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_STRETCH } from './materials.ts';
 import type { GeometryTable, MeshArena } from './meshes.ts';
 
-/** What a pass gives the front (scene/outline.ts): both backends' pass modules make one. */
+/** What scene/outline.ts holds of a backend's pass. */
 export interface OutlinePass {
+  /** Compiles the mask pipelines of the meshes and materials the scene holds now. */
   prepare(): Promise<void>;
+  /**
+   * The selection gained or lost entries. Puts the pass on the scene while something is selected, so a frame calls it;
+   * with nothing selected, takes it off and releases every view's targets.
+   */
+  sync(): void;
   destroy(): void;
 }
 
@@ -53,10 +59,16 @@ export interface OutlineModel {
   forEach(set: number, sink: SlotSink, staticSlots: ReadonlyMap<number, number>): void;
 }
 
-/** What the passes read of a mesh of the content, for imported instanced copies. */
+/**
+ * What the pass reads of a mesh to cut one imported instanced copy out of it: the picking copy's submesh ranges and
+ * MeshDesc.instanceSources (scene/mesh-picking.ts). Only meshes with MeshDesc.pick have one, and only a pick names a copy.
+ */
 export interface OutlineMesh {
-  readonly submeshes: readonly { readonly firstIndex: number; readonly indexCount: number }[];
-  readonly instanceSources?: readonly { readonly firstIndex: number; readonly indexCount: number; readonly node: number; readonly instance: number }[];
+  /** Each submesh's firstIndex, and the triangle it starts at (with the total at the end). */
+  readonly submeshFirst: ArrayLike<number>;
+  readonly submeshStart: ArrayLike<number>;
+  /** Four words a range: first index, end, node, instance. */
+  readonly sources: ArrayLike<number>;
 }
 
 /** The key of a mask pipeline: what changes its program or fixed state. */
@@ -111,7 +123,7 @@ export class OutlineDraws implements SlotSink {
   private source = SOURCE_LIVE;
   private visible: Uint8Array = new Uint8Array(0);
   private arena!: MeshArena<unknown>;
-  private meshes: readonly OutlineMesh[] = [];
+  private meshes: readonly (OutlineMesh | null)[] = [];
   private features!: FeatureTable;
 
   constructor() {
@@ -132,7 +144,7 @@ export class OutlineDraws implements SlotSink {
    */
   collect(
     model: OutlineModel, live: DynamicSet, statics: DynamicSet | null, staticSlots: ReadonlyMap<number, number>,
-    arena: MeshArena<unknown>, features: FeatureTable, meshes: readonly OutlineMesh[], mask: number,
+    arena: MeshArena<unknown>, features: FeatureTable, meshes: readonly (OutlineMesh | null)[], mask: number,
   ): number {
     this.list.count = 0;
     this.arena = arena; this.features = features; this.meshes = meshes;
@@ -172,13 +184,13 @@ export class OutlineDraws implements SlotSink {
         continue;
       }
       // Only the copy's triangles: its index ranges within this submesh.
-      const mesh = this.meshes[dyn.mesh[slot]], sub = mesh?.submeshes[k], ranges = mesh?.instanceSources;
-      if (sub === undefined || ranges === undefined) continue;
-      for (let r = 0; r < ranges.length; r++) {
-        const range = ranges[r];
-        if (range.node !== node || range.instance !== instance) continue;
-        const lo = Math.max(range.firstIndex, sub.firstIndex), hi = Math.min(range.firstIndex + range.indexCount, sub.firstIndex + sub.indexCount);
-        if (hi > lo) this.push(source, variant, dyn.itemBindGroup[item], g, item, geometry.firstIndex[g] + lo - sub.firstIndex, hi - lo);
+      const mesh = this.meshes[dyn.mesh[slot]];
+      if (!mesh || k + 1 >= mesh.submeshStart.length) continue;
+      const first = mesh.submeshFirst[k], end = first + (mesh.submeshStart[k + 1] - mesh.submeshStart[k]) * 3, ranges = mesh.sources;
+      for (let r = 0; r < ranges.length; r += 4) {
+        if (ranges[r + 2] !== node || ranges[r + 3] !== instance) continue;
+        const lo = Math.max(ranges[r], first), hi = Math.min(ranges[r + 1], end);
+        if (hi > lo) this.push(source, variant, dyn.itemBindGroup[item], g, item, geometry.firstIndex[g] + lo - first, hi - lo);
       }
     }
   }

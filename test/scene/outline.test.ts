@@ -1,4 +1,4 @@
-// Scene.createOutline on the fake devices of both backends: what each kind of selection draws into the mask, what is
+// createOutline (zorzajs/editing) on the fake devices of both backends: what each kind of selection draws into the mask, what is
 // refused, and what a frame with nothing selected keeps. The expected draw counts are counted here from the content:
 // one draw per selected visible item (an object of one submesh is one item, a model of two parts is two).
 
@@ -11,6 +11,7 @@ import { buildPack } from '../../src/pack/build.ts';
 import { lookAt } from '../../src/engine.ts';
 import { addMany, createEngine, createMeshHit, type Engine, type Scene, type SceneContent } from '../../src/index.ts';
 import { EngineError } from '../../src/core/assert.ts';
+import { createOutline, selectRect } from '../../src/scene/editing.ts';
 import type { Camera } from '../../src/scene-contract/camera.ts';
 import { sceneMaskKeys, KEY_DOUBLE, KEY_MASK, KEY_SKINNED } from '../../src/render/outline-draws.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
@@ -29,6 +30,9 @@ const content = (): SceneContent => ({
   statics: [{ mesh: 0, position: [-3, 0, 0] }, { mesh: 0, position: [3, 0, 0] }],
 });
 
+/** Labels of GPU objects whose making fails while set, as when the device is out of memory. */
+const failing = new Set<string>();
+
 /** The mask pass's draws of each frame: WebGPU's indexed draws in the pass of that label. */
 function maskDraws(): number[] {
   const draws: number[] = [];
@@ -40,6 +44,13 @@ function maskDraws(): number[] {
     const requestDevice = adapter.requestDevice;
     adapter.requestDevice = async (d?: unknown) => {
       const device = await requestDevice(d);
+      for (const method of ['createBuffer', 'createTexture'] as const) {
+        const create = device[method] as (d: { label?: string }) => unknown;
+        device[method] = (d: { label?: string }) => {
+          if (failing.has(d.label ?? '')) throw new Error(`out of memory: ${d.label}`);
+          return create(d);
+        };
+      }
       const createEncoder = device.createCommandEncoder as () => Record<string, unknown>;
       device.createCommandEncoder = () => {
         const encoder = createEncoder();
@@ -63,6 +74,7 @@ function maskDraws(): number[] {
 
 interface Run {
   readonly engine: Engine;
+  readonly gl: ReturnType<typeof createFakeGl>;
   readonly camera: Camera;
   /** Draws a frame and returns how many draws its outline masks took. */
   frame(scene: Scene): number;
@@ -83,7 +95,7 @@ async function withEngine(backend: Backend, run: (r: Run) => Promise<void>): Pro
     let t = 0;
     const indexed = (): number => gl.named('drawElementsInstanced').length;
     await run({
-      engine, camera, errors,
+      engine, camera, errors, gl,
       frame(scene) {
         if (backend === 'webgpu') {
           draws.length = 0;
@@ -127,19 +139,28 @@ for (const backend of BACKENDS) {
       const block = addMany(scene, 0, 4);
       for (let i = 0; i < 4; i++) block.transforms.set([i - 2, -3, 0, 1, 0, 0, 0, 1], i * 8);
       block.changed();
-      const outline = await scene.createOutline();
-      assert.equal(await scene.createOutline(), outline, 'one outline a scene');
+      const outline = await createOutline(scene);
+      assert.equal(await createOutline(scene), outline, 'one outline a scene');
       const set = outline.createSet();
       const count = counter(backend, r, scene, () => outline.clear());
 
       assert.equal(count(() => {}), 0, 'nothing selected');
       assert.equal(count(() => { assert.equal(set.add(a), true); assert.equal(set.add(a), false, 'held already'); }), 1);
       assert.equal(count(() => { set.add(a); set.add(b); }), 2);
-      assert.equal(count(() => { set.add({ block, blockIndex: 2 }); }), 1, 'one instance of a block');
+      assert.equal(count(() => { set.add({ block, index: 2 }); }), 1, 'one instance of a block');
       assert.equal(count(() => { set.add({ staticIndex: 1 }); }), 1, 'one static');
       assert.equal(count(() => { set.add({ staticIndex: 0 }); set.add({ staticIndex: 1 }); set.add(b); }), 3);
       assert.equal(count(() => { set.add(a); set.add(b); assert.equal(set.delete(a), true); assert.equal(set.delete(a), false); }), 1);
       assert.equal(count(() => { set.add(a); assert.equal(set.select(b), true); }), 1, 'select replaces');
+
+      // What selectRect returns: the objects, members and statics; its groups are not added.
+      const picked = selectRect(scene, { camera: r.camera, canvas: { width: 640, height: 360, clientWidth: 640, clientHeight: 360 }, rect: { x: 0, y: 0, width: 640, height: 360 } });
+      assert.deepEqual([picked.objects.length, picked.members.length, picked.statics.length], [2, 4, 2]);
+      assert.equal(count(() => { assert.equal(set.addAll(picked), 8); assert.equal(set.addAll(picked), 0); }), 8);
+      assert.equal(set.count, 8);
+      assert.equal(count(() => { set.add(picked.members[1]); assert.equal(set.add(picked.members[1]), false); }), 1, 'a member, as the gizmo takes it');
+      assert.equal(count(() => { set.add(picked.statics[0]); }), 1, 'a static by its index');
+      assert.equal(count(() => { assert.throws(() => set.addAll({ objects: [a], members: [], statics: [9] })); }), 0, 'all or nothing');
 
       // A pick is a selection: the ray down -z at the object at the origin.
       const hit = createMeshHit();
@@ -181,13 +202,15 @@ for (const backend of BACKENDS) {
       r.frame(scene);
       r.frame(scene);
       const idle = r.engine.stats.targetBytes;
-      const outline = await scene.createOutline();
+      const outline = await createOutline(scene);
       const set = outline.createSet();
       refuses(() => set.width = 0, /width 0/);
       refuses(() => set.width = 17, /at most 16/);
       refuses(() => set.occluded = 2, /occluded 2/);
       refuses(() => set.setColor(-1, 0, 0), /colour/);
       refuses(() => set.add({ staticIndex: 2 }), /static 2/);
+      refuses(() => set.add(-1), /static -1/);
+      refuses(() => set.add({ block: addMany(scene, 0, 2), index: 2 }), /index 2 is not in the block/);
       refuses(() => set.add(null as never), /expected an object/);
       refuses(() => set.add({} as never), /expected an object/);
       for (let i = 0; i < 7; i++) outline.createSet();
@@ -227,13 +250,69 @@ for (const backend of BACKENDS) {
       assert.equal(r.engine.stats.targetBytes, after, 'destroy releases them');
       refuses(() => set.add(a), /removed|destroyed/);
       refuses(() => outline.createSet(), /destroyed/);
-      const again = await scene.createOutline();
+      const again = await createOutline(scene);
       assert.notEqual(again, outline);
       again.createSet().add(a);
       r.frame(scene);
       scene.destroy();
-      await assert.rejects(async () => scene.createOutline(), /destroyed/);
+      await assert.rejects(async () => createOutline(scene), /destroyed/);
       assert.deepEqual(r.errors, []);
+    });
+  });
+
+  test(`a static of a mesh without pick is refused, naming the option (${backend})`, async () => {
+    await withEngine(backend, async (r) => {
+      const scene = await r.engine.createScene({ ...content(), meshes: [panel] }, { keepMergedSources: true });
+      const set = (await createOutline(scene)).createSet();
+      refuses(() => set.add(0), /static 0.*MeshDesc\.pick/);
+      assert.equal(set.add(scene.add(0)), true, 'objects need no pick');
+    });
+  });
+
+  test(`a failed allocation releases what the frame had made, and a later frame draws again (${backend})`, async () => {
+    await withEngine(backend, async (r) => {
+      const scene = await r.engine.createScene(content(), { keepMergedSources: true });
+      scene.add(0);
+      const outline = await createOutline(scene);
+      const set = outline.createSet({ occluded: 1 });
+      r.frame(scene);
+      r.frame(scene);
+      const stats = r.engine.stats;
+      const held = (): number[] => [stats.targetBytes, stats.bufferBytes, stats.textureBytes];
+      /** Fails the frame that first makes `what`, and returns what stays held after a later frame with nothing selected. */
+      const fails = (what: string, select: () => void): number[] => {
+        outline.clear();
+        r.frame(scene);
+        r.frame(scene);
+        select();
+        const createFramebuffer = r.gl.gl.createFramebuffer;
+        if (backend === 'webgpu') failing.add(what);
+        else r.gl.gl.createFramebuffer = () => null as unknown as WebGLFramebuffer;
+        try {
+          assert.throws(() => r.frame(scene));
+        } finally {
+          failing.delete(what);
+          r.gl.gl.createFramebuffer = createFramebuffer;
+        }
+        outline.clear();
+        r.frame(scene);
+        r.frame(scene);
+        return held();
+      };
+      // One good round first, so that what the outline keeps between selections (its draw order) is in the base.
+      set.add(0);
+      r.frame(scene);
+      outline.clear();
+      r.frame(scene);
+      r.frame(scene);
+      const base = held();
+      const cases = backend === 'webgpu' ? ['outline ids', 'outline view'] : ['framebuffer'];
+      for (const what of cases) assert.deepEqual(fails(what, () => set.add(0)), base, what);
+      set.add(0);
+      assert.ok(r.frame(scene) !== undefined);
+      r.frame(scene);
+      assert.ok(stats.targetBytes > base[0], 'the next frame makes the targets');
+      outline.destroy();
     });
   });
 
@@ -241,7 +320,7 @@ for (const backend of BACKENDS) {
     await withEngine(backend, async (r) => {
       // One placement of a mesh is merged into its chunk; its own geometry is not uploaded.
       const scene = await r.engine.createScene({ ...content(), statics: [{ mesh: 0, position: [0, 0, 0] }] });
-      const set = (await scene.createOutline()).createSet();
+      const set = (await createOutline(scene)).createSet();
       refuses(() => set.add({ staticIndex: 0 }), /keepMergedSources/);
       assert.equal(set.count, 0);
       assert.deepEqual(r.errors, []);
@@ -251,7 +330,7 @@ for (const backend of BACKENDS) {
   test(`an editable scene selects objects and refuses statics (${backend})`, async () => {
     await withEngine(backend, async (r) => {
       const scene = await r.engine.createScene(content(), { editable: true });
-      const outline = await scene.createOutline();
+      const outline = await createOutline(scene);
       const set = outline.createSet();
       refuses(() => set.add({ staticIndex: 0 }), /editable scene/);
       assert.equal(set.add(scene.add(0)), true);
@@ -267,10 +346,11 @@ for (const backend of BACKENDS) {
     const translation = Array.from({ length: 3 }, (_, k) => [k * 3, 0, 0]).flat();
     g.scene([g.node({ name: 'tiles', mesh, extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: g.accessor(translation, 'VEC3') } } } })]);
     g.json.extensionsUsed = ['EXT_mesh_gpu_instancing'];
-    const pack = await (await openPack(buildPack([{ file: 'tiles.glb', bytes: g.glb() }], { codecs: nodeCodecs }).bytes)).content();
+    const packed = await (await openPack(buildPack([{ file: 'tiles.glb', bytes: g.glb() }], { codecs: nodeCodecs }).bytes)).content();
+    const pack = { ...packed, meshes: packed.meshes.map((m) => ({ ...m, pick: true })) };
     await withEngine(backend, async (r) => {
       const scene = await r.engine.createScene({ meshes: pack.meshes, materials: pack.materials, textures: pack.textures, statics: [{ mesh: 0 }] }, { keepMergedSources: true });
-      const outline = await scene.createOutline();
+      const outline = await createOutline(scene);
       const set = outline.createSet();
       const count = counter(backend, r, scene, () => outline.clear());
       // One submesh: the whole mesh and one copy of it are each one draw; a node that is not in the mesh draws none.

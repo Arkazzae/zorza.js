@@ -47,10 +47,10 @@ src/
              declared buffers (`compute-plan.ts`, `compute-webgpu.ts`), lines, impostors,
              camera views and their per-view temporal resolves (`temporal-view.ts`), the scene-edit backend, volumetric
              media and their R8 density writes (`volume-density.ts`), the irradiance grid, the atmosphere producer
-             (`atmosphere.ts`), screen-space water (`water.ts`), stats; gl/ the WebGL 2 renderer
+             (`atmosphere.ts`), screen-space water (`water.ts`), the outline pass (`outline-pass.ts`), stats; gl/ the WebGL 2 renderer
   scene-contract/   camera, views, shared scene content and edit records, geometry feature bits
   scene/     visual guides (line sets), safe-area framing, orbit and follow cameras, flight, map and arcball controls and the stereo pair (`zorzajs/controls`),
-             rectangle selection and the transform gizmo (`zorzajs/editing`),
+             rectangle selection, selected-object outlines and the transform gizmo (`zorzajs/editing`),
              instance lifecycle flush, attachments,
              picking, groups, prefabs (`zorzajs/prefabs`), material variants (`zorzajs/variants`), LOD, body bindings, scene edits (RFC 22), world streaming (RFC 24)
   anim/      skeletons, clips, layered state graphs, IK, look-at, springs, clip compression, material tracks
