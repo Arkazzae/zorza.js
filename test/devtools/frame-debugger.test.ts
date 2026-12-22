@@ -323,7 +323,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         const held = () => inspector.snapshot().resources.filter(r => r.label === 'frame capture');
         engine.frame(scene, c, (clock += 16));
         const before = inspector.snapshot().counters.bufferBytes;
-        const capture = () => debug.capture(() => engine.frame(scene, c, (clock += 16)), { attachments: true }).attachments;
+        const capture = () => debug.capture(() => engine.frame(scene, c, (clock += 16)), { attachments: {} }).attachments;
         let read = capture();
         assert.ok(held().length > 0, 'listed while the capture runs');
         assert.ok(inspector.snapshot().counters.bufferBytes > before);

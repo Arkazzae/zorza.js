@@ -1,5 +1,7 @@
 // The overlay, loaded on its own by openOverlay. Plain DOM and one 2D canvas; it reads a trace and writes nothing to it
 // but `paused`.
+import { addDiagnosticPanel } from './diag-panel.ts';
+import type { Diagnostics } from './diagnostics.ts';
 import type { FrameDebugger } from './frame-debugger.ts';
 import { addFramePanel } from './frame-panel.ts';
 import { findSpike, nearbyOrdinary, statistics, type Summary } from './statistics.ts';
@@ -17,6 +19,8 @@ export interface OverlayOptions {
   refreshMs?: number;
   /** A frame debugger of the same engine: adds buttons that record a frame and step through its passes and draws. */
   frames?: FrameDebugger;
+  /** The diagnostic views of the same engine: adds a button per view that shows the next frame as a heat map. */
+  diagnostics?: Diagnostics;
 }
 
 /** The open overlay. */
@@ -69,6 +73,7 @@ export function openOverlay(trace: Trace, options: OverlayOptions = {}): Overlay
   button.type = 'button';
   element.append(button, summary, canvas, detail);
   if (options.frames) addFramePanel(element, options.frames);
+  const closeViews = options.diagnostics ? addDiagnosticPanel(element, options.diagnostics) : null;
   parent.appendChild(element);
 
   let selected = -1, open = true, checked = 0;
@@ -144,6 +149,7 @@ export function openOverlay(trace: Trace, options: OverlayOptions = {}): Overlay
       if (!open) return;
       open = false;
       clearInterval(timer);
+      closeViews?.();
       trace.paused = false;
       element.remove();
     },
