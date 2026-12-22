@@ -58,6 +58,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 - `ClusterGroupStream`, `ClusterStream`, `ClusterVisibility`, `buildClusterMesh`, `packClusterGroups`, `packClusterMesh`
 
+## `zorzajs/compute`
+
+- `createCompute`
+
 ## `zorzajs/controls`
 
 - `createArcball`, `createFlight`, `createMapControls`

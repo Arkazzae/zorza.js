@@ -531,6 +531,8 @@ export interface RenderScene {
   readonly irradianceGrid?: GpuIrradianceGrid;
   /** Its particles (set by the engine when the scene has SceneOptions.particles), else null: nothing is prepared or drawn. */
   effects: SceneEffects | null;
+  /** Encodes its compute passes into the frame's commands (zorzajs/compute sets it and takes it away); else absent. */
+  compute?: ((encoder: GPUCommandEncoder, frame: number) => void) | null;
   /** Its points and lines (SceneOptions.lines), else null. */
   readonly lines: LineRenderer | null;
   /**
@@ -1399,6 +1401,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // A view's span runs from an empty pass before its first pass to one after its last (shadows write the engine's own
   // queries, so a view's passes do not give it).
   r.span?.begin(encoder);
+  scene.compute?.(encoder, t.frame);
   const clear = scene.clearColor;
   let targetClear: ArrayLike<number> = clear;
   if (displayColor || direct) targetClear = displayClearAt(displayClearColor, displayClearSeen, toneMapper, scene);

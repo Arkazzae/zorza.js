@@ -202,6 +202,14 @@ export async function createLineRenderer(t: LineTarget): Promise<LineRenderer> {
   }
 }
 
+/** Records a set draws from a buffer someone else owns and writes (a compute buffer, compute-webgpu.ts). */
+export interface LineBuffer {
+  readonly buffer: GPUBuffer;
+  readonly count: number;
+  /** Translucent: blended, writing no depth. */
+  readonly blend: boolean;
+}
+
 /** A set of points or lines of `lr`'s scene; `fog` false keeps it clear of the scene's fog. */
 export interface LineSetOptions {
   /** Model-to-world, column-major (default identity). */
@@ -230,7 +238,7 @@ export interface LineSetOptions {
   readonly onTop?: boolean;
 }
 
-export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSetOptions = {}): LineSet {
+export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSetOptions = {}, source?: LineBuffer): LineSet {
   const t = lr.target, device = t.device, label = options.label ?? `lines${lr.sets.length}`;
   const packed: PackedLines = packLines(desc, createPackedLines(), label);
   const block = new Float32Array(LineSetStruct.size / 4);
@@ -279,8 +287,14 @@ export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSe
     // Translucent when any colour drawn has alpha below 1: it then writes no depth.
     opaque = (d.color === undefined || d.color[3] >= 1) && (d.colors == null || everyAlphaOne(d.colors));
   };
-  shade(desc);
-  upload();
+  if (source === undefined) {
+    shade(desc);
+    upload();
+  } else {
+    points = segments = source.buffer;
+    packed[desc.kind === 'points' ? 'pointCount' : 'segmentCount'] = source.count;
+    opaque = !source.blend;
+  }
   const group = hooked === null
     ? device.createBindGroup({ label: `${label}.set`, layout: lr.setLayout, entries: [{ binding: 0, resource: { buffer: uniform } }] })
     : device.createBindGroup({
@@ -319,6 +333,7 @@ export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSe
     },
     update(d) {
       if (!alive) fail(`${label}.update: the set was destroyed`);
+      if (source !== undefined) fail(`${label}.update: the set draws a compute buffer; write it with a compute pass`);
       packLines(d, packed, label);
       last = d;
       version++;
@@ -337,8 +352,10 @@ export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSe
     remove() {
       if (!alive) return;
       alive = false;
-      release(t.mem, points);
-      release(t.mem, segments);
+      if (source === undefined) {
+        release(t.mem, points);
+        release(t.mem, segments);
+      }
       release(t.mem, uniform);
       release(t.mem, hookUniform);
       const i = lr.sets.indexOf(set);

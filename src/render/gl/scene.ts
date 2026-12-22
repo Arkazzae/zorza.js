@@ -140,6 +140,8 @@ export interface GlSceneEffects {
 export interface GlRenderScene {
   readonly backend: 'webgl2';
   volumes?: GlVolumes;
+  /** Runs its compute passes' CPU functions before the frame draws (zorzajs/compute sets it); else absent. */
+  compute?: ((frame: number) => void) | null;
   /** The scene's memory scope: everything the scene created, released with it. */
   readonly mem: GpuMemory;
   readonly arena: MeshArena<GlBuffer>;

@@ -43,10 +43,20 @@ export type GlLinePhase = 'all' | 'opaque' | 'translucent';
 
 /** The line code's entry points (gl/line-draw.ts), carried by each line renderer it makes. */
 export interface GlLineOps {
-  createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options?: LineSetOptions): LineSet;
+  createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options?: LineSetOptions, source?: GlBufferRecords): LineSet;
   encodeGlLines(lr: GlLineRenderer, phase?: GlLinePhase, viewMask?: number): number;
   encodeGlTopLines(lr: GlLineRenderer, viewMask: number, skipBlended: boolean): number;
   destroyGlLineRenderer(lr: GlLineRenderer): void;
+}
+
+/** Records a set takes from a CPU buffer someone else writes (a compute buffer, gl/compute.ts). */
+export interface GlBufferRecords {
+  readonly data: Float32Array;
+  readonly count: number;
+  /** Translucent: blended, writing no depth. */
+  readonly blend: boolean;
+  /** Set by the set: takes the data again. */
+  upload?: () => void;
 }
 
 export interface GlLineRenderer extends GlLinePrograms {

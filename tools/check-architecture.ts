@@ -88,6 +88,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render/dynamic-draws.ts', why: '§3: attachments and lifecycle work on the renderer’s dynamic set' },
     { to: 'src/render/hook-core.ts', typeOnly: true, from: ['src/scene/params-object.ts', 'src/scene/material-object.ts'], why: 'parameter accessors share the packed hook layout' },
     { to: 'src/render/backend.ts', from: ['src/scene/material-object.ts'], why: 'editable materials resolve their current slot' },
+    { to: 'src/render/backend.ts', typeOnly: true, from: ['src/scene/many-hook.ts'], why: 'the hook names the backend it hands to zorzajs/compute' },
     { to: 'src/render/material-layout.ts', from: ['src/scene/material-object.ts'], why: 'hook values are read from the material block' },
     { to: 'src/render/backend.ts', typeOnly: true, from: ['src/scene/screen-object.ts'], why: 'scene.screen reads the built scene\'s hook or pass list' },
     { to: 'src/render/screen-hooks.ts', typeOnly: true, from: ['src/scene/screen-object.ts'], why: 'scene.screen writes the hook\'s parameter values' },
@@ -151,6 +152,13 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/materials': [
     { to: 'src/core', why: 'ready-made looks (zorzajs/materials) refuse bad options with the load-time error class' },
     { to: 'src/render/hook-core.ts', typeOnly: true, why: 'each look is a portable hook description, HookDesc (RFC 20 rung 1)' },
+  ],
+  'src/compute': [
+    { to: 'src/core', why: 'createCompute (zorzajs/compute) refuses with the load-time error class' },
+    { to: 'src/engine.ts', typeOnly: true, why: 'the entry takes a Scene' },
+    { to: 'src/scene/many-hook.ts', why: 'the hook gives the scene\'s backend without a member of Scene' },
+    { to: 'src/gpu/pipeline-cache.ts', why: 'createCompute compiles inside a load bracket, so nothing counts as late' },
+    { to: 'src/render', why: 'the plan and the runtimes of the passes live beside the renderers that call them' },
   ],
   'src/screen-effects': [
     { to: 'src/core', why: 'the optional screen effects (zorzajs/screen-effects) refuse bad options with the load-time error class' },
@@ -406,6 +414,10 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/hooks.ts', why: 'portable hooks (RFC 20)' },
   { path: 'src/render/screen-hooks.ts', why: 'screen hooks (RFC 20)' },
   { path: 'src/render/line-hooks.ts', why: 'vertex hooks on points and lines (RFC 20)' },
+  { path: 'src/render/compute-plan.ts', why: 'compute passes (zorzajs/compute): the plan' },
+  { path: 'src/render/compute-shared.ts', why: 'compute passes: what both backends share' },
+  { path: 'src/render/compute-webgpu.ts', why: 'compute passes on WebGPU' },
+  { path: 'src/render/gl/compute.ts', why: 'compute passes on WebGL 2' },
   { path: 'src/render/screen-chain-plan.ts', why: 'screen pass lists (SceneOptions.screen): the plan' },
   { path: 'src/render/screen-chain-shared.ts', why: 'screen pass lists: what both backends share' },
   { path: 'src/render/screen-chain.ts', why: 'screen pass lists on WebGPU' },

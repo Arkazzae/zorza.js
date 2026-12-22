@@ -356,7 +356,7 @@ export function wrapScene(
     },
     show(slot, v) { if (st !== null) setDynamicVisible(st.dyn, st.internal.arena, slot, v); },
     remove(h) { if (st !== null) despawnDynamic(st.dyn, h); },
-    parts: () => [picker, blocks, objects, groups, lights],
+    parts: () => [picker, blocks, objects, groups, lights, st?.renderer],
   });
   return scene;
 }

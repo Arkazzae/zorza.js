@@ -52,6 +52,7 @@
     "./ui": "./src/ui/index.ts",
     "./devtools": "./src/devtools/index.ts",
     "./screen-effects": "./src/screen-effects/index.ts",
+    "./compute": "./src/compute/index.ts",
     "./package.json": "./package.json"
   },
   "files": [
