@@ -248,9 +248,10 @@ async function main(): Promise<void> {
 
   const captured = debug.capture(() => engine.frame(scene, camera, now += 16)).recording;
   const passes = captured.passes.filter((p) => p.type === 'compute').map((p) => `${p.label}: ${p.operations.join(', ')}`);
-  check('a frame capture names each pass', ['compute step', 'compute plot', 'compute mark'].every((n) => passes.some((p) => p.startsWith(`${n}:`))), { passes: passes.join('; ') });
+  // WebGL 2 has no passes of its own to list, and holds the buffers as typed arrays: only its line sets are GPU memory.
+  if (BACKEND === 'webgpu') check('a frame capture names each pass', ['compute step', 'compute plot', 'compute mark'].every((n) => passes.some((p) => p.startsWith(`${n}:`))), { passes: passes.join('; ') });
   const owned = inspector.snapshot().resources.filter((r) => r.label.startsWith('compute '));
-  check('the memory inspector gives the buffers to the scene', owned.length >= 6 && owned.every((r) => /^scene \d+$/.test(r.owner)),
+  check('the memory inspector gives the buffers to the scene', owned.length >= (BACKEND === 'webgpu' ? 6 : 4) && owned.every((r) => /^scene \d+$/.test(r.owner)),
     { resources: owned.map((r) => `${r.owner}: ${r.label}`).join('; ') });
   if (BACKEND === 'webgpu' && compute.gpu !== null) {
     const gpu = compute.gpu;
