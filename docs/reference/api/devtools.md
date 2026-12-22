@@ -1,6 +1,6 @@
 # Devtools
 
-`zorzajs/devtools` records the frames a game draws, so you can find a slow one. It keeps a bounded trace, summarizes it, writes it as JSON and shows it in an overlay. From 0.9.0 it also [records one frame draw by draw](#frame-debugger) and [says who holds the GPU memory](#gpu-memory). The engine never imports it.
+`zorzajs/devtools` records the frames a game draws, so you can find a slow one. It keeps a bounded trace, summarizes it, writes it as JSON and shows it in an overlay. From 0.9.0 it also [records one frame draw by draw](#frame-debugger), [says who holds the GPU memory](#gpu-memory) and [draws diagnostic views](#diagnostic-views) of a frame. The engine never imports it.
 
 ```ts
 import { attach, createTrace, exportTrace, openOverlay } from 'zorzajs/devtools';
@@ -183,6 +183,7 @@ Loads the overlay module and shows tracks for interval, caller time, CPU, GPU an
 | `spikeMs` | `1.5 × budgetMs` | Cost that pauses the trace. `Infinity` never pauses |
 | `refreshMs` | `250` | Redraw period in milliseconds |
 | `frames` | none | A [frame debugger](#frame-debugger) of the same engine. Adds **Record frame** and buttons that step through passes and draws |
+| `diagnostics` | none | The [diagnostic views](#diagnostic-views) of the same engine. Adds a button for each view and its picture |
 
 The returned `Overlay` has `element`, `selected`, `refresh()`, `pause(index)`, `resume()` and `destroy()`. `destroy()` removes the panel and lets the trace record. A second call does nothing.
 
@@ -291,7 +292,7 @@ for (const image of await attachments) show(image.width, image.height, image.for
 | `passes` | `'all'` | Passes by index or label in the record |
 | `maxBytes` | `64 MiB` | Cap on the staging memory of the copies |
 
-Over the cap, `attachments` rejects with the number of bytes the copies would take, and nothing is allocated. Rows run top down, tightly packed.
+Over the cap, `attachments` rejects with the number of bytes the copies would take, and nothing is allocated. Rows run top down, tightly packed. The staging buffers are engine memory: the [memory inspector](#gpu-memory) lists them as `frame capture` until the pixels are read, and destroying the engine releases them and rejects `attachments`.
 
 | Attachment | WebGPU | WebGL 2 |
 | --- | --- | --- |
@@ -475,3 +476,96 @@ A different `build`, `adapter` or `browser` is listed in `notes`. Pictures of an
 > The capture sees only what you hand it. Videos, `Math.random`, `Date.now`, network replies and callbacks of your own are not recorded, so mark them.
 
 `readReplay(json)` checks a capture file and returns a `ReplayFile`. It throws an `EngineError` that names the field. `readCanvas(canvas)` returns a canvas as RGBA bytes. Call it in the task that drew the frame. `REPLAY_FORMAT` is `"zorzajs.replay"` and `REPLAY_VERSION` is `1`.
+
+## Diagnostic views
+
+From 0.9.0. A view records one frame and gives one number for each pixel of the main scene pass.
+
+```ts
+import { createDiagnostics } from 'zorzajs/devtools';
+
+const engine = await createEngine(canvas);
+const diagnostics = createDiagnostics(engine); // before createScene
+const scene = await engine.createScene(content);
+
+const view = await diagnostics.open('overdraw');
+const [image] = await view.next(); // the next frame the game draws
+image.values[y * image.width + x]; // fragments at (x, y), from the top left
+view.close();
+diagnostics.detach();
+```
+
+### `createDiagnostics(engine)`
+
+```ts
+createDiagnostics(engine: Engine): Diagnostics
+```
+
+Create it right after `createEngine`. A shader, pipeline or program made earlier cannot be replaced, and its draws are listed in `unavailable`. `open(kind, options)` compiles what the view needs, so no shader compiles inside a recorded frame. A material that appears later compiles when the engine makes it. A view that is closed, or open and not recording, adds no draw and no pass.
+
+`open` returns a view with `kind`, `capture(draw)`, `next()` and `close()`, which work like those of the [frame debugger](#frame-debugger). Each returns one `DiagnosticImage` for each view drawn: `width`, `height`, `values`, `unit`, `counts` and `unavailable`. What a recording allocates is engine memory, listed by the [memory inspector](#gpu-memory) until the pixels are read.
+
+<!-- members: zorzajs/devtools DiagnosticOptions -->
+| `DiagnosticOptions` field | Default | Meaning |
+| --- | --- | --- |
+| `hidden` | `true` | `overdraw`: count the fragments the depth test would reject too |
+| `tile` | `16` | `triangleDensity`: side of the averaging tile in pixels |
+
+### What each view counts
+
+| Kind | Value of a pixel | Hidden surfaces |
+| --- | --- | --- |
+| `overdraw` | Fragments each draw rasterizes, one sample a pixel. Alpha-masked fragments count as if kept | Included. With `hidden: false`, only fragments that pass the depth test in draw order |
+| `triangleDensity` | Triangles per pixel over a tile. The vertices are drawn as points, and triangles = points / 3. `image.triangles` is the total | Included. Vertices outside the view are not |
+| `lightCount` | Point and spot lights the forward shader walks: those of the cluster, or every local light without a cluster grid | Not included |
+| `shaderComplexity` | Material textures the pipeline variant declares. This is a static estimate, not a measured cost. `image.pipelines` lists the variants | Not included |
+| `mipLevel` | Base colour mip level inferred from the UV derivatives. Sampler bias and anisotropic filtering are not modelled | Not included |
+| `motion` | Length of the velocity vector in pixels | Not included |
+
+The views count the main scene pass. Shadow, depth and post passes are not counted. A pixel where the view has nothing to say is `NaN`.
+
+On WebGL 2 there is no cluster grid, so `lightCount` is the number of local lights.
+
+Confirm a cost that a view suggests with a timed run ([performance guide](../../guides/performance.md#find-the-cause)).
+
+### Motion and history
+
+`motion` needs `post.taa`, as it reads the velocity target of the temporal resolve. `image.vectors` holds x and y for each pixel: current minus previous position, y down. Background pixels hold 0.
+
+`image.rejected` is 1 where the resolve has no history to use: the history was reset, the object has no previous position, or that position is outside the frame. `image.history` says whether the whole history was reset and why, so the first frame after `engine.cut` shows `'cut'`. Depth disocclusion of camera views is decided in the resolve shader and is not listed (`depthRejected` is `null`). `reactive` is `null` until the engine has a reactive mask.
+
+### Frozen culling
+
+`freezeCulling(scene, camera)` copies what a camera decided, so that another camera can look around while the decisions stay. Call it after a frame drew the camera.
+
+```ts
+import { freezeCulling } from 'zorzajs/devtools';
+
+const scene = await engine.createScene(content, { lines: true });
+const frozen = freezeCulling(scene, camera);
+for (const { type, id, mesh, rejection } of frozen.rejected) console.log(type, id, mesh, rejection.reason);
+const remove = frozen.draw({ length: 40 }); // then draw with an inspection camera
+```
+
+`items` holds every instance, with its cull sphere, and every static chunk, with its box. A `Rejection` holds the `bound` that was tested, the `reason` and, for occlusion culling, `tested` with the mip level and depth compared.
+
+| `reason` | Why the bound was rejected |
+| --- | --- |
+| `hidden` | The game made it invisible |
+| `behind` | It is wholly behind the camera |
+| `left`, `right`, `bottom`, `top`, `near`, `far` | It is wholly outside that frustum plane |
+| `distance`, `size` | The scene's [cutoff](scene-options.md#cutoffs) |
+| `occluded` | Occlusion culling. Reserved: nothing gives this reason yet |
+
+`draw({ length, kept })` draws the frozen frustum and a box around each rejected bound, coloured by reason (`REJECTION_COLOURS`), and returns the call that removes them. The scene needs `lines: true`. `kept: true` draws the kept bounds in green. The tests use the camera's own planes. Under `post.taa` the engine widens them by half a pixel.
+
+Clusters of clustered draws are not listed, and neither is a level of detail the game chose itself.
+
+### BVH traversal
+
+`bvhHeat(hits, width, counter)` lays out the counters of a batch of GI rays, `width` rays to a row. Trace the rays with `stats: true` in `zorzajs/gi/rays`. `counter` is `'visits'` (default), `'triangles'` or `'depth'`. The result has `width`, `height`, `values`, `max`, `mean` and `unit`.
+
+```ts
+const image = bvhHeat(hits, columns);
+```
+

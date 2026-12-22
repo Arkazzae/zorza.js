@@ -27,7 +27,7 @@ For the export names available from each package entry, see the [runtime export 
 | [Particles](api/particles.md) | `zorzajs` | `Particles`, `EmitterOptions`, `ParticleKindDesc` |
 | [World streaming](api/streaming.md) | `zorzajs` | `createWorldStreamer`, `distancePolicy`, `heightPolicy`, `createSceneStreamTarget`, `WorldStreamer`, `EditStreamTarget` |
 | [UI](api/ui.md) | `zorzajs/ui` | Menus, row and column layout and localisation |
-| [Devtools](api/devtools.md) | `zorzajs/devtools` | `createTrace`, `attach`, `watchQueue`, `statistics`, `exportTrace`, `readTrace`, `openOverlay`, `createFrameDebugger`, `inspectMemory`, `diffMemory`, `inspectShaders`, `createCapture`, `replayCapture` |
+| [Devtools](api/devtools.md) | `zorzajs/devtools` | `createTrace`, `attach`, `watchQueue`, `statistics`, `exportTrace`, `readTrace`, `openOverlay`, `createFrameDebugger`, `inspectMemory`, `diffMemory`, `inspectShaders`, `createCapture`, `replayCapture`, `createDiagnostics`, `freezeCulling`, `bvhHeat` |
 | [Material looks](api/materials.md) | `zorzajs/materials` | **Experimental.** Portable hooks for surface shading, contact lighting and local and planar reflections |
 | [Packer](api/packer.md) | `zorzajs/pack`, `zorzajs/pack/worker` | **Experimental.** `buildPack`, `PackInput`, `PackBuildOptions`, `PackResult`, `PackCodecs`, `GlbError`, `createPackWorkers`; the worker entry's `servePack` |
 | [Asset analyzer](api/analyzer.md) | `zorzajs/pack/analyze` | **Experimental.** `analyzeAsset`, `formatAnalysis`: what an asset holds and where its bytes go |
