@@ -10,6 +10,7 @@ import {
   TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM, alphaClass, materialFeatures,
   materialFeatures2,
 } from '../render/materials.ts';
+import { featureNames } from './frame-record.ts';
 import type { FogSpace } from '../render/fog.ts';
 import { FEATURE_COLORS, FEATURE_MORPH, FEATURE_SECONDARY_UV } from '../scene-contract/geometry-features.ts';
 import type { MaterialDesc } from '../scene-contract/content-types.ts';
@@ -33,35 +34,10 @@ export interface VariantTraits {
 }
 
 const ALPHA = ['opaque', 'mask', 'blend'] as const;
-const FLAGS: readonly (readonly [number, string])[] = [
-  [UNLIT, 'unlit'], [TEX_BASE, 'base-texture'], [TEX_NORMAL, 'normal-texture'], [TEX_ORM, 'orm-texture'],
-  [TEX_EMISSIVE, 'emissive-texture'], [UVX_NORMAL, 'placed-normal-texture'], [UVX_ORM, 'placed-orm-texture'],
-  [UVX_EMISSIVE, 'placed-emissive-texture'], [FEATURE_COLORS, 'vertex-colors'], [FEATURE_MORPH, 'morph'],
-  [FEATURE_SECONDARY_UV, 'second-uv'], [FEATURE_GLASS, 'glass'], [FEATURE_TRANSMISSION_MAP, 'transmission-texture'],
-  [FEATURE_THICKNESS_MAP, 'thickness-texture'], [FEATURE_GLASS_FALLBACK, 'glass-fallback'], [FEATURE_DISPERSION, 'dispersion'],
-  [FEATURE_CLEARCOAT, 'clearcoat'], [FEATURE_CLEARCOAT_MAP, 'clearcoat-texture'],
-  [FEATURE_CLEARCOAT_ROUGHNESS_MAP, 'clearcoat-roughness-texture'], [FEATURE_CLEARCOAT_NORMAL_MAP, 'clearcoat-normal-texture'],
-  [FEATURE_IMPOSTOR, 'impostor'], [FEATURE_VOLUME_FADE, 'volume-fade'], [FEATURE_BASE_UV, 'animated-base-placement'],
-  [FEATURE_FOG, 'fog'], [FEATURE_ADDITIVE, 'additive'], [FEATURE_DISPLAY_COLOR, 'srgb-output'], [FEATURE_STRETCH, 'per-axis-scale'],
-  [FEATURE_MIRROR, 'mirrored'],
-];
-const SPECULAR_NAMES: Readonly<Record<number, string>> = {
-  [SPECULAR_FACTORS]: 'specular', [SPECULAR_WEIGHT_MAP]: 'specular-weight-texture', [SPECULAR_COLOR_MAP]: 'specular-color-texture',
-  [SPECULAR_BOTH_MAPS]: 'specular-textures',
-};
-
-/** The names of a feature word, without the alpha mode and culling. */
-export function wordFeatures(word: number): string[] {
-  const names = FLAGS.filter(([bit]) => (word & bit) !== 0).map(([, name]) => name);
-  const specular = (word & FEATURE_SPECULAR) >> FEATURE_SPECULAR_SHIFT;
-  if (specular !== 0) names.push(SPECULAR_NAMES[specular] ?? `specular-${specular}`);
-  return names;
-}
-
 function forwardTraits(backend: VariantTraits['backend'], word: number, alpha: number, doubleSided: boolean | null,
   hook: string | null, lead: readonly string[], word2 = 0): VariantTraits {
-  const features = [...lead, ALPHA[alpha], ...(doubleSided ? ['double-sided'] : []), ...wordFeatures(word),
-    ...(word2 === 0 ? [] : [`second-word:${word2}`]), ...(hook === null ? [] : [`hook:${hook}`])];
+  const features = [...lead, ALPHA[alpha], ...(doubleSided ? ['double-sided'] : []), ...featureNames(word, word2),
+    ...(hook === null ? [] : [`hook:${hook}`])];
   return { backend, category: 'forward', features, word, word2, alpha, doubleSided, hook };
 }
 
@@ -129,8 +105,8 @@ export function webgl2Traits(label: string): VariantTraits {
   const depth = /^shadow depth (\d+)(?: hook (.+))?$/.exec(label);
   if (depth) {
     const key = Number(depth[1]);
-    const features = [...(key & 1 ? ['skinned'] : []), ...(key & 2 ? ['per-axis-scale'] : []), ...(key & 4 ? ['mask'] : []),
-      ...(key & 8 ? ['morph'] : []), ...(depth[2] ? [`hook:${depth[2]}`] : [])];
+    const features = [...(key & 1 ? ['skinned'] : []), ...(key & 2 ? featureNames(FEATURE_STRETCH) : []), ...(key & 4 ? ['mask'] : []),
+      ...(key & 8 ? featureNames(FEATURE_MORPH) : []), ...(depth[2] ? [`hook:${depth[2]}`] : [])];
     return { ...other('webgl2', 'shadow', features), hook: depth[2] ?? null };
   }
   return other('webgl2', label.split(' ')[0]);
@@ -179,7 +155,7 @@ export function differences(traits: VariantTraits, material: DeclaredMaterial): 
     asked &= mask;
     have &= mask;
     const found = [
-      ...wordFeatures(have & ~asked).map(n => `+${n}`), ...wordFeatures(asked & ~have).map(n => `-${n}`),
+      ...featureNames(have & ~asked).map(n => `+${n}`), ...featureNames(asked & ~have).map(n => `-${n}`),
     ];
     // A different specular state shows as both fields' names; equal words have none.
     if (have !== asked && found.length === 0) found.push('+specular');
@@ -195,7 +171,9 @@ export function differences(traits: VariantTraits, material: DeclaredMaterial): 
     }
     // The WebGL 2 program number leaves the second word out.
     const word2 = materialFeatures2(m) >>> 0;
-    if (!gl && word2 !== traits.word2) found.push(`second-word:${traits.word2}!=${word2}`);
+    if (!gl && word2 !== traits.word2) {
+      found.push(...featureNames(0, traits.word2 & ~word2).map(n => `+${n}`), ...featureNames(0, word2 & ~traits.word2).map(n => `-${n}`));
+    }
     if (best === null || found.length < best.length) best = found;
   }
   return best!;
