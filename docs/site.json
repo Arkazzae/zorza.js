@@ -177,6 +177,16 @@
       "api": [{ "pages": ["reference/api/screen-effects"] }]
     },
     {
+      "id": "compute",
+      "name": "Compute passes",
+      "import": "zorzajs/compute",
+      "importLine": "import { createCompute } from 'zorzajs/compute';",
+      "summary": "WebGPU compute passes over declared buffers, drawn without a copy through the CPU. The engine never loads it.",
+      "source": "docs/reference/api/compute.md",
+      "guides": [{ "pages": ["guides/compute"] }],
+      "api": [{ "pages": ["reference/api/compute"] }]
+    },
+    {
       "id": "gi-rays",
       "name": "GPU ray queries",
       "import": "zorzajs/gi/rays",
