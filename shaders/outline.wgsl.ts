@@ -21,7 +21,7 @@ fn fs_id() -> @location(0) vec4f {
 // info: radius in pixels, the view's width and height, 1 when the scene depth is read. view: the view's origin in the
 // canvas, then the scene depth's rectangle in use. margin: relative and absolute depth margin of the hidden test.
 // color: per set. line: per set its width and hidden opacity.
-const OutlineStruct = defineStruct('Outline', [
+export const OutlineStruct = defineStruct('Outline', [
   ['info', 'vec4f'], ['view', 'vec4f'], ['margin', 'vec4f'], ['color', 'vec4f', 8], ['line', 'vec4f', 8],
 ]);
 const OUTLINE_UNIFORM = `${OutlineStruct.wgsl}
