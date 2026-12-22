@@ -382,6 +382,8 @@ The coverage checks the startup rule: everything compiles during a load, before 
 | WebGPU | Made after the first frame outside a scene build, as `stats.lateCompiles` counts it |
 | WebGL 2 | Linked inside a frame of the attached engine |
 
+WebGL 2 sets some material differences, such as sidedness, as GL state. They make no new program, so only WebGPU reports them.
+
 It does not see compute pipelines, nor the 2D renderer's own pipelines that do not pass through the engine's cache. `stats.lateCompiles` does not count those either.
 
 ## Frame capture and replay

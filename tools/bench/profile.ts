@@ -41,8 +41,10 @@ export interface ProfileMeasured {
   counts: ProfileRecord['counts'];
 }
 
+/** Records one run of a variant in a browser. */
 export type ProfileMeasure = (variant: Variant, settings: Settings) => Promise<ProfileMeasured>;
 
+/** What the arguments of `profile` ask for. */
 export interface ProfilePlan {
   settings: Settings;
   out: string;
@@ -51,6 +53,7 @@ export interface ProfilePlan {
   candidate: string | undefined;
 }
 
+/** The help text of `profile`. */
 export const profileUsage = (scenes: readonly string[]): string => `Usage: zorzajs profile --scene <id> [options]
 
 Records one run of a bench scene with the engine's trace and writes it as a trace file (zorzajs.trace).
@@ -198,6 +201,7 @@ export async function runProfile(plan: ProfilePlan, measureOn: (port: number) =>
   });
 }
 
+/** Runs `zorzajs profile` and returns its exit status. */
 export async function runProfileCli(args: readonly string[]): Promise<number> {
   const cancel = new AbortController();
   const interrupt = (): void => cancel.abort(new Error('cancelled'));

@@ -80,6 +80,7 @@ export interface ShaderReport {
   readonly coverage: { readonly status: 'pass' | 'fail' | 'incomplete'; readonly reasons: readonly string[] };
 }
 
+/** A running shader inspector. */
 export interface ShaderInspector {
   /** Counts `engine`'s frames, which tells late from load on WebGL 2 and dates first uses. */
   attach(engine: Engine): void;
