@@ -73,12 +73,13 @@ test('every forward variant of the WebGPU renderer is named and traced to the ma
     }
     for (const v of forwardOnes) assert.deepEqual(v.event.loads, ['level']);
     const brick = forwardOnes.find(v => v.materials.includes('level/brick'))!;
-    for (const name of ['base-texture', 'normal-texture', 'orm-texture', 'fog', 'opaque']) {
+    for (const name of ['base colour map', 'normal map', 'ORM map', 'fog', 'opaque']) {
       assert.ok(brick.event.traits.features.includes(name), `${brick.event.key} lacks ${name}`);
     }
     const flame = forwardOnes.find(v => v.materials.includes('level/flame'))!;
     assert.ok(flame.event.traits.features.includes('additive'));
     assert.ok(!flame.event.traits.features.includes('fog'));
+    assert.deepEqual(forwardOnes.flatMap(v => v.event.traits.features).filter(n => /\bbit \d/.test(n)), [], 'every bit has a name');
     for (const e of report.events) assert.ok(e.buildMs !== null && e.buildMs >= 0 && !e.failed, e.key);
     // No engine was attached: no frame was seen, so nothing can be said to pass.
     assert.equal(report.coverage.status, 'incomplete');
@@ -172,13 +173,13 @@ test('WebGL 2 program labels decode to the features their number was made from',
     }
   }
   const coat = webgl2Traits(`forward ${forwardKey(optionsOf(materialFeatures(MATERIALS[7]), 0, 0, true))} hook ripple`);
-  assert.deepEqual([coat.hook, coat.features.includes('clearcoat'), coat.features.includes('custom-environment')], ['ripple', true, true]);
+  assert.deepEqual([coat.hook, coat.features.includes('clear coat'), coat.features.includes('custom-environment')], ['ripple', true, true]);
   assert.deepEqual(webgl2Traits('shadow depth 5').features, ['skinned', 'mask']);
   assert.equal(webgl2Traits('taa resolve').category, 'taa');
   assert.equal(webgpuTraits('output.bgra8unorm').category, 'output');
   const names = (label: string) => differences(webgl2Traits(label), { name: 'x', declaration: 'd', desc: MATERIALS[1], fog: null });
   assert.deepEqual(names(`forward ${forwardKey(optionsOf(materialFeatures(MATERIALS[0]), 0, 0))}`).sort(),
-    ['-base-texture', '-normal-texture', '-orm-texture']);
+    ['-ORM map', '-base colour map', '-normal map']);
 });
 
 /** A context that answers what startProgram and finishProgram ask. */

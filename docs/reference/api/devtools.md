@@ -248,7 +248,7 @@ The debugger works by replacing methods of this engine, its GPU device or its GL
 
 `sceneDraws` counts the draws of the main passes and equals `stats.drawCalls`, which is `engineDrawCalls`. Shadow, depth and post passes are listed and not counted.
 
-The object of a draw names its mesh, submesh, materials and instance slots. Instances have no names. When several materials share the textures of a draw, all are listed. `featureNames(word, word2)` turns the feature words of a material variant into names.
+The object of a draw names its mesh, submesh, materials and instance slots. Instances have no names. When several materials share the textures of a draw, all are listed. `featureNames(word, word2)` turns the feature words of a material variant into names, which the [shader inspector](#shader-inspector) uses too. A bit without a name shows its number.
 
 `batchBreak` is the first key that differs from the draw before. `batchBreak(a, b)` computes it from two `DrawKey` values.
 
@@ -382,7 +382,7 @@ Starts the one inspector of the page. A second call while one runs throws. `cloc
 | `engineLateCompiles` | `stats.lateCompiles` of the attached engine |
 | `coverage` | `{ status, reasons }`: `'pass'`, `'fail'` or `'incomplete'` |
 
-`traits.features` names what the key was made from, such as `normal-texture`, `fog` or `per-axis-scale`. `firstUse` is the frame in which a pass first set the pipeline or program. `bundle: true` means a render bundle recorded it, which draws later. `buildMs` runs from the request to completion. Builds overlap, so do not add them.
+`traits.features` names what the key was made from, such as `normal map`, `fog` or `per-axis scale`, in the words of [`featureNames`](#the-record). `firstUse` is the frame in which a pass first set the pipeline or program. `bundle: true` means a render bundle recorded it, which draws later. `buildMs` runs from the request to completion. Builds overlap, so do not add them.
 
 The coverage checks the startup rule: everything compiles during a load, before the first frame. It fails on a late compile, a failed build, or a build of a `load` still running at the first frame. It is `incomplete` when the engine reports more pipelines than the inspector saw, when no frame was seen, or when nothing compiled.
 

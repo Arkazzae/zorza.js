@@ -185,7 +185,13 @@ const BITS: readonly (readonly [number, string])[] = [
   [FEATURE_MIRROR, 'mirrored'],
 ];
 
-/** Readable names of a feature word pair (render/materials.ts). A bit without a name keeps its number. */
+/** By specular state (SPECULAR_*), from 1. */
+const SPECULAR_NAMES = ['specular', 'specular weight map', 'specular colour map', 'specular maps'];
+
+/**
+ * Readable names of a feature word pair (render/materials.ts), the one spelling of the frame debugger and the shader
+ * inspector. A bit without a name keeps its number.
+ */
 export function featureNames(word: number, word2 = 0): string[] {
   const out: string[] = [];
   let rest = word | 0;
@@ -194,7 +200,7 @@ export function featureNames(word: number, word2 = 0): string[] {
     rest &= ~bit;
   }
   const specular = (word & FEATURE_SPECULAR) >>> FEATURE_SPECULAR_SHIFT;
-  if (specular !== 0) out.push(`specular state ${specular}`);
+  if (specular !== 0) out.push(SPECULAR_NAMES[specular - 1] ?? `specular state ${specular}`);
   rest &= ~FEATURE_SPECULAR;
   for (let bit = 0; bit < 32; bit++) {
     if (rest & (1 << bit)) out.push(`bit ${bit}`);

@@ -382,6 +382,33 @@ test('a retained texture is named with its owner and last use, and gone after re
   }
 });
 
+/**
+ * The name of every one-bit flag of the feature word. A new one in render/materials.ts or geometry-features.ts fails
+ * here until featureNames (frame-record.ts) names it: the KHR lobes' bits of the second word too.
+ */
+const FLAG_NAMES: Readonly<Record<string, string>> = {
+  TEX_BASE: 'base colour map', TEX_NORMAL: 'normal map', TEX_ORM: 'ORM map', TEX_EMISSIVE: 'emissive map',
+  UVX_NORMAL: 'normal map placed apart', UVX_ORM: 'ORM map placed apart', UVX_EMISSIVE: 'emissive map placed apart',
+  UNLIT: 'unlit', FEATURE_COLORS: 'vertex colours', FEATURE_MORPH: 'morph targets', FEATURE_SECONDARY_UV: 'second UV set',
+  FEATURE_GLASS: 'glass', FEATURE_TRANSMISSION_MAP: 'transmission map', FEATURE_THICKNESS_MAP: 'thickness map',
+  FEATURE_GLASS_FALLBACK: 'glass fallback', FEATURE_DISPERSION: 'dispersion', FEATURE_CLEARCOAT: 'clear coat',
+  FEATURE_CLEARCOAT_MAP: 'clear coat map', FEATURE_CLEARCOAT_ROUGHNESS_MAP: 'clear coat roughness map',
+  FEATURE_CLEARCOAT_NORMAL_MAP: 'clear coat normal map', FEATURE_IMPOSTOR: 'impostor', FEATURE_VOLUME_FADE: 'volume fade',
+  FEATURE_BASE_UV: 'animated base placement', FEATURE_FOG: 'fog', FEATURE_ADDITIVE: 'additive',
+  FEATURE_DISPLAY_COLOR: 'display colour', FEATURE_STRETCH: 'per-axis scale', FEATURE_MIRROR: 'mirrored',
+};
+/** Constants of the same families that are masks, shifts or sets of the flags above. */
+const NOT_FLAGS = ['FEATURE_TEXTURES', 'FEATURE_SPECULAR', 'FEATURE_SPECULAR_SHIFT', 'FEATURE_LOW', 'FEATURE_CLEARCOAT_ALL', 'TEX_ALL', 'UVX_ALL', 'UVX_SHIFT'];
+
+test('every feature bit of the engine has a name, and a bit without one shows its number', async () => {
+  const exported: Record<string, unknown> = { ...await import('../../src/render/materials.ts'), ...await import('../../src/scene-contract/geometry-features.ts') };
+  const flags = Object.keys(exported).filter(k => /^(FEATURE|TEX|UVX|UNLIT|LOBE)(_|$)/.test(k) && typeof exported[k] === 'number' && !NOT_FLAGS.includes(k));
+  assert.deepEqual(flags.sort(), Object.keys(FLAG_NAMES).sort(), 'name the new feature bit in frame-record.ts and here');
+  for (const flag of flags) assert.deepEqual(featureNames(exported[flag] as number), [FLAG_NAMES[flag]], flag);
+  assert.deepEqual([1, 2, 3, 4].map(state => featureNames(state << 9)[0]), ['specular', 'specular weight map', 'specular colour map', 'specular maps']);
+  assert.deepEqual(featureNames(1 << 23, 1), ['second word bit 0', 'bit 23']);
+});
+
 test('batch break names the first key that differs, and feature words read by name', () => {
   const key: DrawKey = { view: 0, pass: 0, pipeline: 'p', material: 1, textures: 'x', page: 'v/i', range: '0:6:0', blended: false, firstInstance: 0, instanceCount: 1 };
   const other = (change: Partial<DrawKey>) => batchBreak(key, { ...key, ...change });
