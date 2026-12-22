@@ -179,14 +179,15 @@ export function diagnoseWebGl(record: Gl, notes: GlNotes): DiagnosticBackend {
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, colour, 0);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
       const scissor = gl.isEnabled(gl.SCISSOR_TEST), mask = gl.getParameter(gl.COLOR_WRITEMASK) as boolean[];
-      const depthMask = gl.getParameter(gl.DEPTH_WRITEMASK) as boolean, clear = gl.getParameter(gl.COLOR_CLEAR_VALUE) as Float32Array;
+      const depthMask = gl.getParameter(gl.DEPTH_WRITEMASK) as boolean, func = gl.getParameter(gl.DEPTH_FUNC) as number;
       gl.disable(gl.SCISSOR_TEST);
       gl.colorMask(true, true, true, true);
       gl.depthMask(true);
-      gl.clearColor(0, 0, 0, 0);
-      // The depth is cleared as the engine last cleared its own, so its depth function means the same.
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.clearColor(clear[0], clear[1], clear[2], clear[3]);
+      // The engine's depth is reversed (cleared to 0, nearer is greater); a conventional one clears to 1. clearBufferfv
+      // leaves the clear values of the context alone.
+      const reversed = func === gl.GEQUAL || func === gl.GREATER || func === gl.EQUAL;
+      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+      gl.clearBufferfv(gl.DEPTH, 0, [reversed ? 0 : 1]);
       gl.colorMask(mask[0], mask[1], mask[2], mask[3]);
       gl.depthMask(depthMask);
       if (scissor) gl.enable(gl.SCISSOR_TEST);
@@ -225,6 +226,9 @@ export function diagnoseWebGl(record: Gl, notes: GlNotes): DiagnosticBackend {
         const factors = [gl.BLEND_SRC_RGB, gl.BLEND_DST_RGB, gl.BLEND_SRC_ALPHA, gl.BLEND_DST_ALPHA].map(p => gl.getParameter(p) as number);
         const equations = [gl.BLEND_EQUATION_RGB, gl.BLEND_EQUATION_ALPHA].map(p => gl.getParameter(p) as number);
         const mask = gl.getParameter(gl.COLOR_WRITEMASK) as boolean[], coverage = gl.isEnabled(gl.SAMPLE_ALPHA_TO_COVERAGE);
+        // A draw against a depth prepass tests for equality; here the view's own depth has to be built by these draws.
+        const func = gl.getParameter(gl.DEPTH_FUNC) as number, depthMask = gl.getParameter(gl.DEPTH_WRITEMASK) as boolean;
+        if (func === gl.EQUAL) { gl.depthFunc(gl.GEQUAL); gl.depthMask(true); }
         gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
         gl.useProgram(made.program);
         for (const uniform of made.uniforms) copyUniform(original!, uniform);
@@ -235,6 +239,7 @@ export function diagnoseWebGl(record: Gl, notes: GlNotes): DiagnosticBackend {
         if (view.kind === 'triangleDensity' || (view.kind === 'overdraw' && view.hidden)) gl.disable(gl.DEPTH_TEST);
         draw();
         gl.useProgram(original);
+        if (func === gl.EQUAL) { gl.depthFunc(func); gl.depthMask(depthMask); }
         if (blend) gl.enable(gl.BLEND); else gl.disable(gl.BLEND);
         gl.blendFuncSeparate(factors[0], factors[1], factors[2], factors[3]);
         gl.blendEquationSeparate(equations[0], equations[1]);

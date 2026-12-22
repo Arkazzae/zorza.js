@@ -82,9 +82,9 @@ async function run(): Promise<void> {
 
   // A grid of 8 × 8 cells over 8 units: 128 triangles over 128 × 128 pixels, 1 triangle per 128 pixels.
   const mesh = await engine.createScene(content({ meshes: [grid('grid', 8, 8)], materials: [flat], statics: [{ mesh: 0 }] }));
-  const density = await shoot(engine, diagnostics, 'triangleDensity', mesh, camera, { tile: 64 });
+  const density = await shoot(engine, diagnostics, 'triangleDensity', mesh, camera, { tile: 32 });
   check('the grid\'s triangles are counted exactly', density.triangles === 128, { triangles: density.triangles ?? -1 });
-  // The tile [64, 128) holds the points of the cells it covers: 1/128 a pixel within the boundary vertices' share.
+  // The tile [96, 128) holds the points of the cells it covers: 1/128 a pixel within the boundary vertices' share.
   const inner = at(density, 96, 96);
   check('a mesh of known triangle size gives its density', inner > 0.6 / 128 && inner < 1.6 / 128 && at(density, 8, 8) === 0,
     { inner: round(inner * 128) });
