@@ -84,7 +84,7 @@ export function itemOf(set: DynamicSet, slot: number, k: number): number {
 }
 
 /** The live Instance's members that the snapshot reads besides the public ones (src/scene/instance.ts). */
-type Inner = Instance & { readonly _model?: string; readonly _modelParts?: readonly Instance[]; readonly _anim?: object | null };
+type Inner = Instance & { readonly _model?: string; readonly _modelParts?: readonly Instance[]; readonly _anim?: object | null; readonly _drawn?: Instance };
 
 const numbers = (a: ArrayLike<number>, from: number, n: number): number[] => {
   const out = new Array<number>(n);
@@ -325,7 +325,8 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
       ...(dyn.user !== null && (dyn.user[slot * 3] || dyn.user[slot * 3 + 1] || dyn.user[slot * 3 + 2]) ? { user: numbers(dyn.user, slot * 3, 3) } : {}),
       ...(uv === undefined ? {} : { uv }),
       ...(dyn.fields === null ? {} : { params: fieldValues(dyn, slot) }),
-      castShadows: dyn.castShadow[slot] !== 0, visibility, lightMask: mask,
+      // A model of shared copies alone is held by a hidden anchor that casts no shadow: its first copy tells.
+      castShadows: dyn.castShadow[(o._drawn ?? o).slot] !== 0, visibility, lightMask: mask,
       ...morphOf(o),
     };
   };
