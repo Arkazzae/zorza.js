@@ -85,6 +85,33 @@ The options of `bakeLightmaps` apply unchanged, with its defaults.
 - Probes come from the CPU producer, on the calling thread, as in the CPU bake.
 - Work goes to the GPU in bounded submissions, and `signal` cancels between them.
 
+## Probe updates
+
+`createGpuDiffuseGi` takes the options of [`createDiffuseGi`](gi.md) and writes the same grid, with the probe rays traced in compute. The CPU and worker producers stay the default route; use this one for large grids on WebGPU.
+
+```ts
+import { createGpuDiffuseGi } from 'zorzajs/gi/gpu';
+
+const gi = await createGpuDiffuseGi(device, options);
+
+function frame() {
+  const { start, count } = gi.update(256);
+  if (count) scene.updateIrradianceGrid({ firstProbe: start, probeCount: count, irradiance: gi.grid.irradiance, visibility: gi.grid.visibility, offsets: gi.grid.offsets });
+}
+```
+
+- `update(maxProbes)` publishes the batch the GPU has finished and returns its probe range, then submits the next batch. A result arrives one or more frames after the call that asked for it. While the GPU is busy it returns a count of 0.
+- A batch holds at most `maxProbes` probes and about half a million rays. A probe that moves out of a solid is traced a second time before its range is reported.
+- `settle()` resolves when the submitted batch is ready; `bake()` computes the whole grid and resolves with it.
+- `setMeshTransform`, `setLight`, `setSky` and `setMeshEmission` restart the sweep. Every probe is solved again; there is no spatial invalidation as in the dynamic producer, and no extra rays for probes that change.
+- `rays` counts primary rays. Shadow rays are not counted.
+- The fields agree with the CPU producer to f32 rounding: `examples/gi-probe-check` compares them.
+
+A submission costs a readback of a few milliseconds, whatever its size, so a small grid is bound by that latency. Against a pool of four workers, `examples/gi-probe-check` on an RTX 4070 SUPER measured:
+
+- rays traced per second: more than 10 times the pool's for fields of a million rays or more, about 8 times for a field of 135,000;
+- time for a whole sweep after a change of light alone: only about 2.4 times shorter for the large fields and 1.2 times for the small one. The workers reuse their cached primary hits there, and the GPU traces every ray again.
+
 ## Limits
 
 - The f32 traversal is [not watertight](gi-rays.md#where-it-differs-from-the-cpu-traversal). Rays leave a surface offset along its normal and back along the ray they came by; `examples/gi-path-check` counts the leaks of a closed room.
