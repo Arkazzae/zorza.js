@@ -1,5 +1,8 @@
 // The optional entry `zorzajs/devtools`: frame traces and the GPU memory inspector. The engine never imports it, and
 // the overlay arrives on its own.
+import type { Engine } from '../engine.ts';
+import type { Advice, AdvisorHost, AdvisorOptions, AdvisorRun, AdvisorSwitch } from './advisor.ts';
+import type { EngineRunOptions, EngineSwitchOptions } from './advisor-host.ts';
 import type { Overlay, OverlayOptions } from './ui.ts';
 import type { Trace } from './trace.ts';
 
@@ -46,4 +49,45 @@ export type {
 /** Loads the overlay and shows `trace` in it. */
 export async function openOverlay(trace: Trace, options?: OverlayOptions): Promise<Overlay> {
   return (await import('./ui.ts')).openOverlay(trace, options);
+}
+export type {
+  Advice, AdviceFrame, AdvisorCounters, AdvisorHost, AdvisorOptions, AdvisorRun, AdvisorSwitch, Candidate, Finding, FindingStatus,
+  QualityDifference, Restore, Retained, Saving, SwitchKind,
+} from './advisor.ts';
+export type { EngineRunOptions, EngineSwitchOptions } from './advisor-host.ts';
+
+/**
+ * Loads the advisor and finds what makes a scene miss its frame budget: candidates from a trace's counters, then the
+ * host's switches as paired runs against the original. It applies nothing.
+ * @throws {EngineError} For bad options or switches, or a run with the overlay open.
+ */
+export async function analyzeScene(host: AdvisorHost, options: AdvisorOptions): Promise<Advice> {
+  return (await import('./advisor.ts')).analyzeScene(host, options);
+}
+
+/**
+ * The `run` of an advisor host: resets the application, records the track's frames through a trace and detaches.
+ * Dynamic resolution is off while it draws. Attach nothing else to the engine meanwhile.
+ * @throws {EngineError} When run, for frames or warmup out of range, or an engine that already has a trace.
+ */
+export function engineRun(engine: Engine, options: EngineRunOptions): (signal?: AbortSignal) => Promise<AdvisorRun> {
+  return async signal => (await import('./advisor-host.ts')).runEngine(engine, options, signal);
+}
+
+/** The switches a live engine offers, and for each of the others why it has none. */
+export async function engineSwitches(engine: Engine, options?: EngineSwitchOptions): Promise<AdvisorSwitch[]> {
+  return (await import('./advisor-host.ts')).createEngineSwitches(engine, options);
+}
+
+/** Loads the advisor and writes its report as text. */
+export async function adviceText(advice: Advice): Promise<string> {
+  return (await import('./advisor-report.ts')).adviceText(advice);
+}
+
+/**
+ * Loads the advisor and reads an advice file, from its text or the parsed value.
+ * @throws {EngineError} For text that is not JSON, another format or version, or a missing part.
+ */
+export async function readAdvice(json: unknown): Promise<Advice> {
+  return (await import('./advisor-report.ts')).readAdvice(json);
 }
