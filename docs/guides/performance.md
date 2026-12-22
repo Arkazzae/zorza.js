@@ -121,3 +121,24 @@ await openOverlay(trace, { frames: createFrameDebugger(engine) });
 ```
 
 The overlay stops on the first frame over 25.5 ms and sets it beside an ordinary one.
+
+## Find the cause
+
+A [diagnostic view](../reference/api/devtools.md#diagnostic-views) shows one frame as one number per pixel. Create the views before the scene and pass them to the overlay.
+
+```ts
+const { createDiagnostics } = await import('zorzajs/devtools');
+await openOverlay(trace, { diagnostics: createDiagnostics(engine) });
+```
+
+| Question | View |
+| --- | --- |
+| Is the same pixel shaded many times? | `overdraw` |
+| Are triangles smaller than pixels? | `triangleDensity` |
+| Do too many lights reach a surface? | `lightCount` |
+| Which surfaces read many textures? | `shaderComplexity` (an estimate) |
+| Are textures larger than the screen needs? | `mipLevel` (inferred) |
+| Why does a temporal picture smear or flicker? | `motion` |
+| Why is an object drawn, or not? | [`freezeCulling`](../reference/api/devtools.md#frozen-culling) |
+
+A view shows where to look, not what it costs. Change the scene and time the difference.

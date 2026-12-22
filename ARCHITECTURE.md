@@ -75,10 +75,11 @@ src/
              queries of `shaders/ray-query.wgsl.ts`; the host and the WGSL load on the first `createGpuRays`
   screen-effects/  the optional `zorzajs/screen-effects` entry: antialiasing and motion blur passes for the screen chain
   devtools/  the optional `zorzajs/devtools` entry: a bounded frame trace, its statistics and JSON file, collection
-             through the engine's public methods and stats, a frame debugger that wraps the engine, device or context for
-             the frame it records, and an overlay loaded on its own. It is also the public home of the GPU memory
-             inspector (`gpu/memory-inspector.ts`). The shader inspector installs a watch in gpu/pipeline-cache and gpu/gl
-             while it runs. The engine imports none of it
+             through the engine's public methods and stats, a frame debugger and diagnostic views that wrap the engine,
+             device or context for the frame they record (what they allocate goes through the ledger), and an overlay
+             loaded on its own. It is also the public home of the GPU memory inspector (`gpu/memory-inspector.ts`).
+             The shader inspector installs a watch in gpu/pipeline-cache and gpu/gl while it runs. The engine imports
+             none of it
   ui/        HTML anchors: instances and world points projected to CSS pixels from a 3D or 2D camera; the optional
              `zorzajs/ui` entry: localisation, row and column layout and a menu (type imports of 2D and
              input only)
