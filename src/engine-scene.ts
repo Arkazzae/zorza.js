@@ -5,21 +5,19 @@ import { fail } from './core/assert.ts';
 import { readTransformRotation, type InstanceTransform } from './scene/instance-transform.ts';
 import type { RenderScene } from './render/renderer.ts';
 import { arenaMesh, checkLightCulling, materialSlot, type RenderBackend, type SceneCore } from './render/backend.ts';
-import { ALL_VISIBILITY } from './scene-contract/views.ts';
 import { freeJoints, markJoints } from './render/joints.ts';
-import { I_JOINT_OFFSET, INSTANCE_FLOATS } from './render/instance-layout.ts';
 import type { Many } from './scene/many.ts';
 import type { ParticleSystemCore } from './fx/particle-system.ts';
 import {
   checkUniformMeshScale, despawnDynamic, markDirty, markDirtyRange, markFieldsRange, markStretchedRange,
   setDynamicScale,
-  setDynamicMaterial, setDynamicVisible, spawnDynamic, viewVisibleOf, writeUniformScale, type DynamicSet,
+  setDynamicMaterial, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet,
 } from './render/dynamic-draws.ts';
 import {
   createAttachments, ensureSlots, type Attachments,
 } from './scene/attachments.ts';
 import type { SceneEditor } from './scene/edits.ts';
-import type { MeshPicker, PickInstances } from './scene/mesh-picking.ts';
+import type { MeshPicker } from './scene/mesh-picking.ts';
 import type { LinePicker } from './scene/line-picking.ts';
 import { resetPrimitiveHit } from './scene/pick-hits.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
@@ -27,7 +25,7 @@ import { makeParamsClass } from './scene/params-object.ts';
 import { MaterialEntry, materialObjects } from './scene/material-object.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { Camera } from './scene-contract/camera.ts';
-import { addObject, createObjectRoot, objectAt, readWorldPose, releaseObjects, type ObjectOps, type ObjectRoot } from './scene/instance.ts';
+import { addObject, createObjectRoot, readWorldPose, releaseObjects, type ObjectOps, type ObjectRoot } from './scene/instance.ts';
 import { manyHosts } from './scene/many-hook.ts';
 import { closestNames, indexByName, namedObjects } from './scene/object-names.ts';
 import { addLight, createLightRoot, destroyLights, type LightRoot } from './scene/light-object.ts';
@@ -46,6 +44,10 @@ interface SceneState {
 
 /** The joints and transforms of a destroyed scene: writes land nowhere. */
 const NO_FLOATS = new Float32Array(0);
+
+function noPicker(): never {
+  return fail('pick: no mesh of the scene says pick: true');
+}
 
 function destroyedScene(what: string): never {
   return fail(`${what}: the scene was destroyed`);
@@ -105,9 +107,6 @@ export function wrapScene(
   let volumes: Scene['volumes'] | undefined;
   // The blocks of addMany, which a pick names by. Each takes new slots, so they stay in slot order.
   const blocks: Many[] = [];
-  // pick()'s view of the dynamic slots, refilled on each call (their arrays are replaced when storage grows). It
-  // holds the scene's storage, so it belongs to this scene and goes with it.
-  let pickView: { -readonly [K in keyof PickInstances]: PickInstances[K] } | null = null;
   editor?.onPublished(plan => {
     plan.addMaterials.descs.forEach((m, i) => { materialNames[plan.addMaterials.first + i] = m.name; });
     for (const index of plan.release.materials) materialNames[index] = undefined;
@@ -276,21 +275,12 @@ export function wrapScene(
     markJoints(first, count) {
       if (st !== null) markJoints(st.internal, first, count);
     },
-    pick(ray, hit, mask = ALL_VISIBILITY) {
-      if (st === null) return false;
-      if (picker === null) fail('pick: no mesh of the scene says pick: true');
-      const dyn = st.dyn;
-      // Through a camera view's mask (CameraView.mask), the placements whose visibility bits it admits.
-      // Every field of the view that changes is written below; these do not.
-      const v = pickView ??= { recordWords: INSTANCE_FLOATS, jointWord: I_JOINT_OFFSET, blocks } as unknown as { -readonly [K in keyof PickInstances]: PickInstances[K] };
-      v.count = dyn.count; v.handles = dyn.handles; v.mesh = dyn.mesh; v.visible = viewVisibleOf(dyn, mask);
-      v.staticSlot = dyn.staticSlot;
-      v.transforms = dyn.transforms; v.stretch = dyn.st !== null ? dyn.st.ratios : NO_FLOATS;
-      v.joints = st.internal.joints; v.records = dyn.recordsU32; v.firstItem = dyn.firstItem;
-      const found = meshPicking!.pickMeshes(picker, ray, v, hit, mask);
-      hit.object = found && objects !== null ? objectAt(objects, picker.handle) : null;
-      if (hit.object !== null) meshPicking!.noteSource(hit, objects!.objects[picker.handle & dyn.slotMask]);
-      return found;
+    // The picker before the module: a scene without pickable meshes loaded neither.
+    pick(ray, hit, mask) {
+      return st !== null && (picker === null ? noPicker() : meshPicking!.pickScene(picker, st, objects, blocks, ray, hit, mask));
+    },
+    pickAll(ray, hits, mask) {
+      return st === null ? 0 : picker === null ? noPicker() : meshPicking!.pickAllInScene(picker, st, objects, blocks, ray, hits, mask);
     },
     get pickBytes() { return (st && picker?.bytes) || 0; },
     createGuides(options) {
@@ -328,7 +318,7 @@ export function wrapScene(
       groups = null;
       st = null;
       materials = volumes = undefined;
-      pickView = null;
+      picker = null; // its view holds the scene's storage
       blocks.length = 0;
       if (objects !== null) { releaseObjects(objects); objects = null; }
       if (lights !== null) destroyLights(lights);

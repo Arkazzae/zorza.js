@@ -365,6 +365,16 @@ export interface Scene {
    * frame put them. Throws in a scene where no mesh says `pick: true`; false once the scene is destroyed.
    */
   pick(ray: ArrayLike<number>, hit: MeshHit, mask?: number): boolean;
+  /**
+   * From 0.9.0. Every triangle along the ray that pick could hit, nearest first, written into `hits` (createMeshHit
+   * each). Returns how many there are: more than hits.length means only the nearest hits.length were kept. The entries
+   * of `hits` are reordered, and those past the count are reset. Allocates only for a longer array than any before.
+   * @example
+   * const hits = Array.from({ length: 8 }, createMeshHit);
+   * const found = scene.pickAll(ray, hits);
+   * for (let i = 0; i < Math.min(found, hits.length); i++) use(hits[i]);
+   */
+  pickAll(ray: ArrayLike<number>, hits: MeshHit[], mask?: number): number;
   /** CPU bytes picking holds: 0 in a scene where no mesh says `pick: true`. */
   readonly pickBytes: number;
   /**
@@ -869,7 +879,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     }
     // Picking's code and copy, before any GPU work: its option errors throw with nothing to release, and a scene that
     // picks nothing loads no picker. Without pick or lines the build starts in this call.
-    const pickMeshes = content.meshes.some((m) => m.pick === true);
+    const pickMeshes = content.meshes.some((m) => m.pick);
     const wantsPicking = pickMeshes || sceneOptions?.lines === true;
     const [meshPicking, linePicking] = wantsPicking ? await Promise.all([
       pickMeshes ? import('./scene/mesh-picking.ts') : null,

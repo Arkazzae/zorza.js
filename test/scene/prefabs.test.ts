@@ -23,7 +23,7 @@ const content = (): SceneContent => ({
   materials: [{ name: 'oak', color: [0.6, 0.4, 0.2] }, { name: 'steel', color: [0.5, 0.5, 0.5] }],
 });
 const world = (o: Instance): number[] => [o.worldPosition.x, o.worldPosition.y, o.worldPosition.z];
-const parts = (o: Instance): Instance[] => (o as unknown as { _parts: Instance[] })._modelParts;
+const parts = (o: Instance): Instance[] => (o as unknown as { _modelParts: Instance[] })._modelParts;
 
 for (const backend of ['webgpu', 'webgl2'] as const) {
   test(`a copy of a room has its own nodes, instances, light, camera and tags, and leaves nothing (${backend})`, async () => {

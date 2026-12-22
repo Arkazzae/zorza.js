@@ -103,7 +103,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/anim/world.ts', typeOnly: true, from: ['src/scene/guides.ts'], why: 'skeleton guides read the posed joints' },
     { to: 'src/render/line-pass.ts', typeOnly: true, from: ['src/scene/guides.ts', 'src/scene/gizmo.ts'], why: 'guides and the gizmo are line sets' },
     { to: 'src/render/lines.ts', typeOnly: true, from: ['src/scene/guides.ts', 'src/scene/gizmo.ts'], why: 'guides and the gizmo write line descriptions' },
-    { to: 'src/render/instance-layout.ts', from: ['src/scene/selection-rect.ts'], why: 'rectangle selection reads the joint offset of rigid parts' },
+    { to: 'src/render/instance-layout.ts', from: ['src/scene/selection-rect.ts', 'src/scene/mesh-picking.ts'], why: 'picking reads the joint offset of rigid parts' },
   ],
   'src/anim': [
     { to: 'src/core', why: '§3: anim depends on core only' },

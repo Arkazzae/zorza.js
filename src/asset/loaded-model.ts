@@ -29,4 +29,10 @@ export interface LoadedModel {
   readonly warnings: readonly string[];
   /** Events on the model's clips. Empty when loaded; the game adds its own. */
   readonly events: ModelEvent[];
+  /**
+   * MeshDesc.pick for every mesh of the model, from 0.9.0: Scene.pick hits its objects; 'posed' for a model that skins
+   * or morphs. Set it before createScene: `models: { hero: { ...hero, pick: 'posed' } }`.
+   * @default false
+   */
+  pick?: boolean | 'posed';
 }

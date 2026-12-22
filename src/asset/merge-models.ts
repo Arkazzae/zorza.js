@@ -128,7 +128,10 @@ export async function mergeModels(
     for (const t of pc.textures) textures.push({ ...t, name: `${key}/${t.name ?? ''}` });
     pc.materials.forEach((mat, i) => materials.push(moveMaterialTextures(mat, textureBase, `${key}/${mat.name ?? `material${i}`}`)));
     for (const mesh of pc.meshes) {
-      meshes.push({ ...mesh, name: `${key}/${mesh.name}`, submeshes: mesh.submeshes.map((s) => ({ ...s, material: s.material + materialBase })) });
+      meshes.push({
+        ...mesh, name: `${key}/${mesh.name}`, submeshes: mesh.submeshes.map((s) => ({ ...s, material: s.material + materialBase })),
+        ...(m.pick === undefined ? null : { pick: m.pick }),
+      });
     }
     const sm: SceneModel = {
       key, model: m, owner: key,
