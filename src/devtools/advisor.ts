@@ -462,6 +462,9 @@ export async function analyzeScene(host: AdvisorHost, options: AdvisorOptions): 
   const ordinary = costs.filter(c => c.cost !== null && c.cost <= s.budget).map(c => c.f);
   const notes: string[] = [];
   if (gpu === 'unavailable') notes.push('GPU time was not measured, so GPU attribution is unavailable; CPU evidence stands');
+  else if (frames.every(f => Object.values(f.first.gpuPassMs).every(v => v === null))) {
+    notes.push('GPU time is of whole frames only (as on WebGL 2), so no cost is attributed to a GPU pass');
+  }
 
   let retained: Retained[] | null = null;
   const skipped: { id: string; kind: SwitchKind; reason: string }[] = [];
@@ -578,8 +581,10 @@ export async function analyzeScene(host: AdvisorHost, options: AdvisorOptions): 
       }
       if (change === 'faster') return finish('inconclusive', 'the second round did not repeat the saving', saving);
       if (change === 'slower') return finish('slower', 'the change made frames slower', saving);
-      return Math.abs(saving.medianMs) <= floor ? finish('unchanged', `no move beyond the ${floor} ms of noise`, saving)
-        : finish('inconclusive', 'the pairs disagree: run again on a quieter machine', saving);
+      // "Unchanged" says something only when the noise is small beside the frame and every likely move is inside it.
+      const quiet = noise!.ms <= Math.max(s.minMs, 0.25 * median(pairs.map(p => p.a)));
+      return quiet && saving.lowMs >= -floor && saving.highMs <= floor ? finish('unchanged', `no move beyond ${floor} ms`, saving)
+        : finish('inconclusive', `the noise is ${noise!.ms} ms and the pairs give no clear answer: run again on a quieter machine`, saving);
     } catch (error) {
       if (error instanceof RestoreError) throw error;
       signal?.throwIfAborted();

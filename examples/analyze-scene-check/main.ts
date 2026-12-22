@@ -86,8 +86,12 @@ async function main(): Promise<void> {
   const trial = shadow.findings.find(f => f.id === 'shadows-off');
   check('the shadow trial ran and measured a saving', trial?.saving != null, { status: trial?.status ?? 'missing', savedMs: trial?.saving?.medianMs ?? 0, detail: trial?.detail ?? '' });
   check('the shadow trial shows its quality difference', (trial?.quality?.changed ?? 0) > 0, { changed: trial?.quality?.changed ?? -1 });
-  if (timers && engine.stats.timestampQuery) {
+  if (timers && engine.stats.timestampQuery && backend === 'webgpu') {
     check('the shadow pass is named where the GPU is timed', shadow.gpu === 'measured' && trial?.pass?.name === 'shadow', { gpu: shadow.gpu, passMs: trial?.pass?.originalMs ?? 0 });
+  } else if (timers && engine.stats.timestampQuery) {
+    // WebGL 2 times whole frames, so no pass is named.
+    check('no pass is named where only the frame is timed', shadow.gpu === 'measured' && trial?.pass === null
+      && shadow.notes.some(n => n.includes('whole frames only')), { gpu: shadow.gpu });
   } else {
     check('GPU attribution is flagged unavailable without timers', shadow.gpu === 'unavailable' && trial?.pass === null
       && shadow.skipped.some(k => k.id === 'resolution' && k.reason.includes('not measured')), { gpu: shadow.gpu });

@@ -628,7 +628,7 @@ Trials run in the order of the kinds above. A kind with no switch is listed in `
 3. The median pair must beat the noise, `minSavingMs` and `minSavingRatio`, and all but one pair in five must agree.
 4. A second round of pairs must say the same.
 
-A finding is `confirmed`, `unchanged`, `inconclusive`, `slower`, `incomplete` or `failed`. `saving` holds the median paired saving and an order-statistic interval with its coverage. Savings of two trials are never added.
+A finding is `confirmed`, `unchanged`, `inconclusive`, `slower`, `incomplete` or `failed`. It is `unchanged` only when the noise is under a quarter of the frame and the whole interval lies inside it. `saving` holds the median paired saving and an order-statistic interval with its coverage. Savings of two trials are never added.
 
 In a simulation of 100,000 experiments with no real change, the rule confirmed a saving in at most 0.04 % of trials. The simulation had per-run load noise up to 4 %, frame jitter up to 10 % and stalls, with 5 pairs of 40 frames. Real machines can drift in other ways.
 
@@ -675,7 +675,7 @@ engineSwitches(engine: Engine, options?: EngineSwitchOptions): Promise<AdvisorSw
 | Field | Content |
 | --- | --- |
 | `status` | `'within-budget'`, `'analyzed'` or `'candidates-only'` |
-| `gpu` | `'unavailable'` when no GPU time was measured. No cost is then attributed to a pass |
+| `gpu` | `'unavailable'` when no GPU time was measured. No cost is then attributed to a pass. WebGL 2 times whole frames, so it names no pass either |
 | `original`, `noise` | Percentiles and frames over budget of the original, and the A/A noise |
 | `affected` | Frames over budget with run, frame, view and cost, up to 20 |
 | `candidates` | Source, name, medians on slow and ordinary frames, and frame numbers |
