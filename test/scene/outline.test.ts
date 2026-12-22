@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { buildPack } from '../../src/pack/build.ts';
@@ -16,6 +17,7 @@ import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 type Backend = 'webgpu' | 'webgl2';
 const BACKENDS: readonly Backend[] = ['webgpu', 'webgl2'];
@@ -292,4 +294,10 @@ test('the mask keys of a scene: each geometry row with each material, by what th
   const keys = sceneMaskKeys(geometry, { alphaOf: [0, 1], doubleSidedOf: [0, 1] });
   const want = [0, KEY_MASK | KEY_DOUBLE, KEY_SKINNED, KEY_SKINNED | KEY_MASK | KEY_DOUBLE];
   assert.deepEqual([...keys].sort((a, b) => a - b), want.sort((a, b) => a - b));
+});
+
+test('changing a live set\'s style allocates nothing', async (t) => {
+  const result = await runProbe([fileURLToPath(new URL('./outline-alloc-probe.ts', import.meta.url))]);
+  t.diagnostic(result.stdout.trim());
+  assert.equal(result.status, 0, result.stderr);
 });
