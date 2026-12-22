@@ -1,6 +1,7 @@
 // zorzajs/screen-effects on a GPU. FXAA and SMAA against a supersampled reference, flat areas and alpha unchanged, the
 // GPU's picture against the CPU twin, a resize, a split view, on top of 4x MSAA and of temporal antialiasing; motion
-// blur's length on a bar of known speed, the background beside it, a cut frame and a camera pan.
+// blur's length on a bar of known speed, the background beside it, a cut frame and a camera pan; the same length in a
+// temporal camera view, at render scale 0.5 and in views into textures, and for background alone under a turning camera.
 // node tools/build.ts && node tools/shot.ts --page examples/antialias-check/index.html --url-params "backend=webgl2"
 import { createEngine, lookAt, type Camera, type Engine, type SceneContent, type ScreenPassDesc } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/geometry.ts';
@@ -119,7 +120,7 @@ function twin(gpu: Uint8ClampedArray, cpu: Image): { mean: number; off: number }
 
 /** The pictures side by side at the top of the page, for a person to look at. */
 const sheet = document.createElement('canvas');
-sheet.width = 4 * width; sheet.height = 2 * height;
+sheet.width = 4 * width; sheet.height = 4 * height;
 let shown = 0;
 function show(px: Uint8ClampedArray): void {
   if (shown === 0) document.body.prepend(sheet);
@@ -169,7 +170,7 @@ async function antialiasing(): Promise<void> {
   check('live threshold', lifted.pixels === 0 && clean(engine), { pixels: lifted.pixels });
   engine.resize(200, 120, 1);
   scene.screen!.pass('fxaa').params.threshold = 0.125;
-  scene.screen!.pass('fxaa').params.thresholdMin = 0.0312;
+  scene.screen!.pass('fxaa').params.thresholdMin = 1 / 32;
   engine.frame(scene, camera, 32);
   const small = readCanvas(canvas);
   scene.destroy();
@@ -322,10 +323,149 @@ async function blur(tier: 'low' | 'high'): Promise<void> {
   engine.destroy(); canvas.remove();
 }
 
+/** How far `px` differs from `sharp` along `row`, before `left` and after `right` (first column past the object). */
+function reach(px: Uint8ClampedArray, sharp: Uint8ClampedArray, row: number, left: number, right: number, from = 0, to = width): { before: number; after: number } {
+  let first = left, last = right - 1;
+  for (let x = from; x < to; x++) {
+    if (Math.abs(px[(row * width + x) * 4] - sharp[(row * width + x) * 4]) <= 6) continue;
+    first = Math.min(first, x); last = Math.max(last, x);
+  }
+  return { before: left - first, after: last - (right - 1) };
+}
+const about = (r: { before: number; after: number }, expected: number, within: number): boolean =>
+  Math.abs(r.before - expected) <= within && Math.abs(r.after - expected) <= within;
+
+/**
+ * Motion blur where the picture is not the canvas at full scale. The bar is 16 pixels wide and moves 16 output pixels a
+ * frame with the shutter open for all of it, so every case blurs 8 output pixels past each end.
+ */
+async function blurElsewhere(): Promise<void> {
+  const { engine, canvas } = await makeEngine(width, height, 'low');
+  engine.post.taa = true;
+  const speed = 16, row = height / 2, low = height / 2 + 24;
+  const materials = [{ name: 'white', unlit: true, color: [0.8, 0.8, 0.8] }];
+  const barMesh = slab('bar', 0, 0, 16 * PIXEL, 1, 0);
+
+  // A temporal camera view beside an unjittered one, each with the bar in its middle.
+  {
+    const scene = await engine.createScene({ materials, meshes: [barMesh] } as SceneContent, { screen: motionBlur({ shutter: 1 }), dynamicCapacity: 4 });
+    const bar = scene.add(0, { position: [0, 0, 0] });
+    const rect = (i: number) => ({ x: i * width / 2, y: 0, width: width / 2, height });
+    const list = await engine.prepareViews(scene, [{ camera: front(engine), rect: rect(0), temporalScale: 1 }, { camera: front(engine), rect: rect(1) }]);
+    const run = (shutter: number): Uint8ClampedArray => {
+      scene.screen!.pass('motionBlur').params.shutter = shutter;
+      for (let i = 0; i < 8; i++) {
+        if (i === 0) { list.cut(0); list.cut(1); }
+        bar.position.set((i - 7) * speed * PIXEL, 0, 0);
+        engine.frameViews(scene, list, i * 16);
+      }
+      return readCanvas(canvas);
+    };
+    const sharp = run(0), blurred = run(1);
+    show(blurred);
+    const temporal = reach(blurred, sharp, row, width / 4 - 8, width / 4 + 8, 0, width / 2);
+    const other = reach(blurred, sharp, row, 3 * width / 4 - 8, 3 * width / 4 + 8, width / 2, width);
+    check('temporal camera view blurs over the motion', about(temporal, 8, 2) && clean(engine), temporal);
+    check('the unjittered view beside it is not blurred', other.before === 0 && other.after === 0, other);
+    list.release(); scene.destroy();
+  }
+
+  // Render scale 0.5 under temporal antialiasing: the same length in output pixels.
+  {
+    engine.post.renderScale = 0.5;
+    const scene = await engine.createScene({ materials, meshes: [barMesh] } as SceneContent, { screen: motionBlur({ shutter: 1 }), dynamicCapacity: 4 });
+    const bar = scene.add(0, { position: [0, 0, 0] }), camera = front(engine);
+    const run = (shutter: number): Uint8ClampedArray => {
+      scene.screen!.pass('motionBlur').params.shutter = shutter;
+      for (let i = 0; i < 8; i++) {
+        if (i === 0) engine.cut();
+        bar.position.set((i - 7) * speed * PIXEL, 0, 0);
+        engine.frame(scene, camera, i * 16);
+      }
+      return readCanvas(canvas);
+    };
+    const sharp = run(0), blurred = run(1);
+    show(blurred);
+    const at = reach(blurred, sharp, row, width / 2 - 8, width / 2 + 8);
+    check('render scale 0.5 blurs over the motion', about(at, 8, 3) && engine.stats.renderWidth === width / 2 && clean(engine), { ...at, renderWidth: engine.stats.renderWidth });
+    scene.destroy();
+    engine.post.renderScale = 1;
+  }
+
+  // A camera view into a texture the size of the canvas, shown by a second view over the whole canvas.
+  const monitor = buildMesh({ name: 'monitor', positions: [-2, -1.5, 0, 2, -1.5, 0, 2, 1.5, 0, -2, 1.5, 0], uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices, material: 1 });
+  const content = {
+    textures: [{ name: 'map', usage: 'color', target: { width, height } }],
+    materials: [...materials, { name: 'monitor', unlit: true, colorTexture: 0, sampler: { magFilter: 'nearest', minFilter: 'nearest', mipmapFilter: 'none' } }],
+    meshes: [barMesh, monitor],
+  } as unknown as SceneContent;
+  for (const [textureViews, temporalScale] of [[true, 1], [true, 0.5], [false, 1]] as const) {
+    const scene = await engine.createScene(content, { screen: motionBlur({ shutter: 1, textureViews }), dynamicCapacity: 4 });
+    const bar = scene.add(0, { position: [0, 0, 0], visibility: 1 });
+    scene.add(1, { position: [0, 0, 0], visibility: 2 });
+    const list = await engine.prepareViews(scene, [{ camera: front(engine), destination: 0, mask: 1, temporalScale }, { camera: front(engine), mask: 2 }]);
+    const run = (shutter: number): Uint8ClampedArray => {
+      scene.screen!.pass('motionBlur').params.shutter = shutter;
+      for (let i = 0; i < 8; i++) {
+        if (i === 0) { list.cut(0); list.cut(1); }
+        bar.position.set((i - 7) * speed * PIXEL, 0, 0);
+        engine.frameViews(scene, list, i * 16);
+      }
+      return readCanvas(canvas);
+    };
+    const sharp = run(0), blurred = run(1);
+    if (textureViews) show(blurred);
+    const at = reach(blurred, sharp, row, width / 2 - 8, width / 2 + 8), under = reach(blurred, sharp, low, width / 2 - 8, width / 2 + 8);
+    const name = textureViews ? `texture view at temporalScale ${temporalScale} blurs over the motion` : 'a texture view without textureViews is not blurred';
+    const expected = textureViews ? 8 : 0, within = !textureViews ? 0 : temporalScale < 1 ? 3 : 2;
+    check(name, about(at, expected, within) && about(under, expected, within) && sharp[(row * width + width / 2) * 4] > 150 && clean(engine),
+      { ...at, lowBefore: under.before, lowAfter: under.after });
+    list.release(); scene.destroy();
+  }
+  engine.destroy(); canvas.remove();
+}
+
+/**
+ * Motion blur of background alone: a blended stripe writes no depth, so every pixel is background and its motion comes
+ * from the camera's rotation. A yaw of atan(16 / f) a frame moves the middle 16 pixels, f the focal length in pixels.
+ */
+async function blurBackground(): Promise<void> {
+  const { engine, canvas } = await makeEngine(width, height, 'low');
+  engine.post.taa = true;
+  const fovY = Math.PI / 3, focal = height / 2 / Math.tan(fovY / 2), distance = 10, stripe = 4;
+  const content = {
+    materials: [{ name: 'stripe', unlit: true, color: [0.8, 0.8, 0.8], alphaMode: 'blend' }],
+    meshes: [slab('stripe', 0, 0, stripe * distance / focal, 6, 0, 0, -distance)],
+    statics: [{ mesh: 0 }],
+  } as unknown as SceneContent;
+  const scene = await engine.createScene(content, { screen: motionBlur({ shutter: 1 }) });
+  const camera = engine.createCamera({ projection: 'perspective', fovY, position: [0, 0, 0], target: [0, 0, -1] });
+  const yaw = Math.atan(16 / focal);
+  const run = (shutter: number, step: number): Uint8ClampedArray => {
+    scene.screen!.pass('motionBlur').params.shutter = shutter;
+    for (let i = 0; i < 8; i++) {
+      if (i === 0) engine.cut();
+      const angle = (i - 7) * step;
+      lookAt(camera, 0, 0, 0, Math.sin(angle), 0, -Math.cos(angle));
+      engine.frame(scene, camera, i * 16);
+    }
+    return readCanvas(canvas);
+  };
+  const resting = diffImages(run(0, 0), run(1, 0), width);
+  check('a resting camera leaves the background untouched', resting.pixels === 0 && clean(engine), { pixels: resting.pixels });
+  const sharp = run(0, yaw), blurred = run(1, yaw);
+  show(blurred);
+  const at = reach(blurred, sharp, height / 2, width / 2 - stripe / 2, width / 2 + stripe / 2);
+  check('a pan over background blurs by its length', about(at, 8, 2) && clean(engine), at);
+  scene.destroy(); engine.destroy(); canvas.remove();
+}
+
 async function run(): Promise<void> {
   await antialiasing();
   await blur('low');
   await blur('high');
+  await blurElsewhere();
+  await blurBackground();
   harness.stats.checks = checks;
   finishChecks();
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };
