@@ -72,7 +72,7 @@ node tools/cli.ts dashboard bench/.runs --out dashboard.html
 
 It reads `report.json` of `bench` and `perf` with the raw runs beside it, [trace files](api/devtools.md#trace-file) and [captures](api/devtools.md#frame-capture-and-replay). A folder is searched for `.json` files. `--out` is `dashboard.html` by default.
 
-Revisions are compared only within one profile. A profile is the command, scene, backend, size, quality, frame counts, vsync, browser and adapter. Revisions are in commit time order. Each profile shows p50, p95 and p99 of the frame interval, CPU and GPU time, the startup times and the peak tracked GPU memory, and a table of every row.
+Revisions are compared only within one profile. A profile is the command, scene, backend, size, quality, frame counts, vsync, browser and adapter. The two values of a `--knob` report are separate profiles. Revisions are in commit time order. Each profile shows p50, p95 and p99 of the frame interval, CPU and GPU time, the startup times and the peak tracked GPU memory, and a table of every row.
 
 A report gives the median of its runs. A trace gives nearest-rank percentiles of at least 30 frames. A value that was not measured is shown as missing and never as 0.
 

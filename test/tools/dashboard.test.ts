@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createTrace, exportTrace } from '../../src/devtools/index.ts';
+import { createCapture, createTrace, exportTrace } from '../../src/devtools/index.ts';
 import { runExperiment, type Experiment, type Measure, type Settings } from '../../tools/bench/ab-experiment.ts';
 import { profileFile } from '../../tools/bench/profile.ts';
 import { runDashboardCli } from '../../tools/dashboard/cli.ts';
@@ -140,6 +140,54 @@ test('only matching profiles share a section, and links are relative to the page
   // The older commit comes first.
   const section = html.slice(html.indexOf('<tbody>'), html.indexOf('</tbody>'));
   assert.ok(section.indexOf(OLD.slice(0, 8)) < section.indexOf(NEW.slice(0, 8)));
+});
+
+test('the two values of a knob are not mixed into one profile', async t => {
+  const dir = await folder(t);
+  const twice = revision(NEW);
+  await report(join(dir, 'merge'), async variant => sample(variant.params === 'merge=1' ? 4 : 8), {
+    settings: { ...SETTINGS, knob: { name: 'merge', a: '1', b: '0' } },
+    baseline: { ...twice, variant: { tree: 'candidate', params: 'merge=1' } },
+    candidate: { ...twice, variant: { tree: 'candidate', params: 'merge=0' } },
+  });
+  await report(join(dir, 'backend'), async () => sample(5), { settings: { ...SETTINGS, knob: { name: 'backend', a: 'webgpu', b: 'webgl2' } } });
+  const { rows } = await readArtifacts([dir]);
+  const merge = rows.filter(r => r.source.includes('merge')), backend = rows.filter(r => r.source.includes('backend'));
+  assert.deepEqual(merge.map(r => [r.profile.split(' | ').at(-1), r.timings.cpu[1], r.noisy]), [['merge=1', 4, false], ['merge=0', 8, false]]);
+  assert.deepEqual(backend.map(r => r.profile.split(' | ')[2]), ['webgpu', 'webgl2']);
+});
+
+test('a summary of several profiles reads once, alone or with its folders', async t => {
+  const dir = await folder(t);
+  await report(join(dir, '0-static10k-webgpu'), async () => sample(5));
+  await report(join(dir, '1-static10k-webgl2'), async () => sample(6), { settings: { ...SETTINGS, backend: 'webgl2' } });
+  // The shape `perf` writes for a budget file of several profiles (tools/bench/ab-cli.ts).
+  const profiles = await Promise.all(['0-static10k-webgpu', '1-static10k-webgl2']
+    .map(async name => JSON.parse(await readFile(join(dir, name, 'report.json'), 'utf8'))));
+  await writeFile(join(dir, 'report.json'), JSON.stringify({ schema: 'zorzajs-perf/1', command: 'perf', verdict: 'pass', profiles }));
+  assert.equal((await readArtifacts([dir])).rows.length, 4);
+  const alone = (await readArtifacts([join(dir, 'report.json')])).rows;
+  assert.deepEqual(alone.map(r => [r.runs, r.timings.cpu[1]]), [[5, 5], [5, 5], [5, 6], [5, 6]]);
+});
+
+test('a capture is linked to the rows of its scene and commit, and listed when there is none', async t => {
+  const dir = await folder(t);
+  await writeFile(join(dir, 'trace.json'), trace(NEW));
+  const capture = (build: string): string => {
+    const recorder = createCapture({ meta: { scene: 'static10k', sceneHash: 'static10k', backend: 'webgpu', width: 1, height: 1, build }, warmupFrames: 0 });
+    recorder.frame(0, [1]);
+    recorder.checkpoint({ width: 1, height: 1, data: new Uint8Array(4) });
+    return recorder.finish();
+  };
+  await writeFile(join(dir, 'mine.json'), capture(NEW));
+  await writeFile(join(dir, 'other.json'), capture(OLD));
+  await writeFile(join(dir, 'package.json'), '{"name":"x"}');
+  const data = await readArtifacts([dir]);
+  assert.deepEqual(data.rows.map(r => r.captures), [[join(dir, 'mine.json')]]);
+  assert.deepEqual(data.otherCaptures, [join(dir, 'other.json')]);
+  const html = page(data, dir);
+  assert.ok(html.includes('capture <a href="./mine.json">') && html.includes('Captures of no listed run'));
+  assert.ok(html.includes('not a zorzajs artifact'));
 });
 
 test('bad files are refused with a clear message', async t => {

@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { dashboardPage } from './page.ts';
 import { readArtifacts } from './read.ts';
 
+/** The help text of `dashboard`. */
 export const DASHBOARD_USAGE = `Usage: zorzajs dashboard <file|folder...> [--out dashboard.html]
 
 Reads bench and perf reports, trace files and captures, and writes one HTML page that compares revisions of matching
@@ -22,6 +23,7 @@ function commitTime(commit: string): number | null {
   }
 }
 
+/** Runs `zorzajs dashboard` and returns its exit status. */
 export async function runDashboardCli(args: readonly string[]): Promise<number> {
   try {
     const { values, positionals } = parseArgs({

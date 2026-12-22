@@ -5,6 +5,7 @@
 import { dirname, relative, sep } from 'node:path';
 import { PERCENTILES, SERIES, STARTUP, type Dashboard, type Row, type Series, type Status } from './read.ts';
 
+/** What the page needs besides the rows. */
 export interface PageOptions {
   /** Where the page is written, which its links are relative to. */
   out: string;
@@ -87,7 +88,7 @@ function table(rows: readonly Row[], link: (file: string) => string): string {
     'tracked GPU<br>MiB', 'runs', 'Traces and captures', 'Reasons'];
   const body = rows.map(row => {
     const links = [
-      ...row.traces.map(t => `${link(t.file)}${t.outliers.map(o => ` <span class="outlier">frame ${o.frame}: ${format(o.ms)} ms</span>`).join('')}`),
+      ...row.traces.map(t => `${link(t.file)}${t.outliers.map(o => ` <span class="outlier">${row.kind === 'trace' ? '' : 'worst '}frame ${o.frame}: ${format(o.ms)} ms</span>`).join('')}`),
       ...row.captures.map(c => `capture ${link(c)}`),
     ];
     const cells = [

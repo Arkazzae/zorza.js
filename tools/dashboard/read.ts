@@ -12,16 +12,22 @@ import { MIN_FRAMES, runMetric, type MetricName, type RunSample } from '../bench
 import type { Report, Revision, Settings } from '../bench/ab-experiment.ts';
 import type { ProfileRecord } from '../bench/profile.ts';
 
+/** The timed series of a row. */
 export const SERIES = ['interval', 'cpu', 'gpu'] as const;
+/** One of `SERIES`. */
 export type Series = typeof SERIES[number];
+/** The percentiles of every series. */
 export const PERCENTILES = [50, 95, 99] as const;
+/** The startup times of a row, in this order. */
 export const STARTUP = ['initMs', 'buildMs', 'firstFrameMs'] as const;
 
 /** `pass` is a paired verdict; `recorded` is a measurement nobody judged. Neither is made from a worse one. */
 export type Status = 'pass' | 'recorded' | 'inconclusive' | 'incomplete' | 'fail' | 'failed' | 'unreadable';
 
+/** A slow frame of a trace or raw run. */
 export interface Outlier { frame: number; ms: number }
 
+/** One measurement of one revision. */
 export interface Row {
   /** Path of the artifact. */
   source: string;
@@ -46,6 +52,7 @@ export interface Row {
   captures: string[];
 }
 
+/** Everything read from the given paths. */
 export interface Dashboard {
   rows: Row[];
   /** Files looked at and not read as a row, with the reason. `broken` ones claim a known format. */
@@ -102,12 +109,14 @@ function checkReport(value: Record<string, unknown>): Report {
 }
 
 /** The raw runs of one side, read from the report's own raw/ folder, so that a moved folder still reads. */
-async function rawRuns(report: Report, file: string, side: 'base' | 'candidate', row: Row): Promise<{ run: RunSample; file: string }[]> {
+async function rawRuns(report: Report, file: string, summary: boolean, side: 'base' | 'candidate', row: Row): Promise<{ run: RunSample; file: string }[]> {
   const phase = report.runs.some(r => r.phase === 'ab') ? 'ab' : 'aa';
   const out: { run: RunSample; file: string }[] = [];
   for (const listed of report.runs) {
     if (listed.phase !== phase || listed.side !== side) continue;
-    const path = join(dirname(file), 'raw', basename(listed.file));
+    // A summary of several profiles has each one's raw runs in that profile's folder.
+    const folder = summary ? join(dirname(file), basename(dirname(dirname(listed.file)))) : dirname(file);
+    const path = join(folder, 'raw', basename(listed.file));
     try {
       const run = JSON.parse(await readFile(path, 'utf8')) as RunSample;
       if (!object(run) || typeof run.ok !== 'boolean' || run.side !== side) throw new Error('not a run of this side');
@@ -120,7 +129,16 @@ async function rawRuns(report: Report, file: string, side: 'base' | 'candidate',
   return out;
 }
 
-async function reportRows(report: Report, file: string): Promise<Row[]> {
+/** The settings one side of a report ran with. A knob report runs one commit twice, with value `a` and value `b`. */
+function sideSettings(s: Settings, side: 'base' | 'candidate'): { settings: Settings; knob: string | null } {
+  if (!s.knob) return { settings: s, knob: null };
+  const value = side === 'base' ? s.knob.a : s.knob.b;
+  if (s.knob.name === 'backend') return { settings: { ...s, backend: value as Settings['backend'] }, knob: null };
+  if (s.knob.name === 'tier') return { settings: { ...s, quality: value }, knob: null };
+  return { settings: s, knob: `${s.knob.name}=${value}` };
+}
+
+async function reportRows(report: Report, file: string, summary: boolean): Promise<Row[]> {
   const rows: Row[] = [];
   const sides: ['candidate' | 'baseline', 'candidate' | 'base', Revision | null][] = [
     ['baseline', 'base', report.baseline], ['candidate', 'candidate', report.candidate],
@@ -132,8 +150,10 @@ async function reportRows(report: Report, file: string): Promise<Row[]> {
     row.status = side === 'candidate' ? report.verdict : 'recorded';
     row.reasons = side === 'candidate' ? report.reasons.map(String) : [];
     revisionOf(row, revision);
-    row.profile = profileOf(report.command, report.settings, report.machine?.browser ?? null, report.machine?.adapter ?? null);
-    const raw = await rawRuns(report, file, tree, row);
+    const { settings, knob } = sideSettings(report.settings, tree);
+    row.profile = profileOf(report.command, settings, report.machine?.browser ?? null, report.machine?.adapter ?? null);
+    if (knob) row.profile += ` | ${knob}`;
+    const raw = await rawRuns(report, file, summary, tree, row);
     const good = raw.filter(r => r.run.ok);
     row.runs = good.length;
     for (const { run } of raw) if (!run.ok) row.reasons.push(`a run failed: ${run.error ?? 'no reason'}`);
@@ -257,8 +277,9 @@ export async function readArtifacts(paths: readonly string[]): Promise<Dashboard
     } else files.set(full, true);
   }
   const rows: Row[] = [], notes: Dashboard['notes'] = [];
-  const reports: { report: Report; file: string }[] = [], summaries: { report: Report; file: string }[] = [];
-  const captures: { file: string; scene: string; commit: string }[] = [];
+  type Read = { report: Report; file: string; summary: boolean };
+  const reports: Read[] = [], summaries: Read[] = [];
+  const captures: { file: string; scenes: string[]; commit: string }[] = [];
   for (const [file, named] of files) {
     let kind = 'file';
     try {
@@ -267,15 +288,16 @@ export async function readArtifacts(paths: readonly string[]): Promise<Dashboard
       if (head.schema === 'zorzajs-perf/1') {
         kind = 'report';
         if (Array.isArray(head.profiles)) {
-          for (const profile of head.profiles) summaries.push({ report: checkReport(object(profile) ? profile : {}), file });
-        } else reports.push({ report: checkReport(head), file });
+          for (const profile of head.profiles) summaries.push({ report: checkReport(object(profile) ? profile : {}), file, summary: true });
+        } else reports.push({ report: checkReport(head), file, summary: false });
       } else if (head.format === TRACE_FORMAT) {
         kind = 'trace';
         rows.push(traceRow(readTrace(value), file));
       } else if (head.format === REPLAY_FORMAT) {
         kind = 'capture';
         const capture = readReplay(value);
-        captures.push({ file, scene: capture.meta.scene, commit: (capture.meta.build ?? '').split('+')[0] });
+        // A game's trace names its scene by hash only.
+        captures.push({ file, scenes: [capture.meta.scene, capture.meta.sceneHash], commit: (capture.meta.build ?? '').split('+')[0] });
       } else if (named) {
         throw new Error('not a zorzajs artifact (a bench or perf report, a trace or a capture)');
       } else notes.push({ file, reason: 'not a zorzajs artifact', broken: false });
@@ -288,11 +310,11 @@ export async function readArtifacts(paths: readonly string[]): Promise<Dashboard
   }
   // A summary of several profiles repeats the reports of its folders: one of each is kept, the folder's own first.
   const seen = new Set<string>();
-  for (const { report, file } of [...reports, ...summaries]) {
+  for (const { report, file, summary } of [...reports, ...summaries]) {
     const key = JSON.stringify([report.settings, report.candidate, report.baseline, report.metrics, report.runs]);
     if (seen.has(key)) continue;
     seen.add(key);
-    rows.push(...await reportRows(report, file));
+    rows.push(...await reportRows(report, file, summary));
   }
   // Rows of one revision and profile whose p95 disagree are as noisy as runs that do.
   const groups = new Map<string, Row[]>();
@@ -311,7 +333,7 @@ export async function readArtifacts(paths: readonly string[]): Promise<Dashboard
   for (const row of rows) {
     const scene = row.profile.split(' | ')[1];
     for (const capture of captures) {
-      if (row.commit !== null && capture.commit === row.commit && capture.scene === scene) {
+      if (row.commit !== null && capture.commit === row.commit && capture.scenes.includes(scene)) {
         row.captures.push(capture.file);
         used.add(capture.file);
       }
