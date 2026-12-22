@@ -72,6 +72,25 @@ A texture's source can be an `ImageBitmap`, canvas, `ImageData`, raw pixels (`{ 
 - **Per-instance UVs.** `object.uvScale` and `object.uvOffset` move scale and offset for a single instance.
 - **Per-material animated UVs.** List slots in `animatedUv` to drive transforms with `scene.materials[material].setTextureTransform` (see [Animating a material](#animating-a-material)).
 
+## Video textures
+
+From 0.9.0 a video can fill a color or emissive texture. Create the scene with a picture of the size you want, then point the video at it.
+
+```ts
+import { createVideoTexture } from 'zorzajs/video';
+
+const video = document.createElement('video');
+video.crossOrigin = 'anonymous';
+video.muted = true;
+video.src = 'screen.webm';
+await video.play();
+
+const screen = createVideoTexture(engine, scene, 0, video);
+screen.status; // 'waiting' until the scene is drawn
+```
+
+Each drawn frame copies the newest picture the video has presented. See [Video textures](../reference/api/video.md) for pushed frames, sizes and other origins.
+
 ## Glass, specular, clearcoat, and vertex colors
 
 These stock features draw on both WebGPU and WebGL 2:

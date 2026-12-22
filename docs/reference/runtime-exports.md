@@ -211,6 +211,10 @@ The package manifest is available as the `default` export of a JSON import.
 
 - `createPrefab`
 
+## `zorzajs/readback`
+
+- `createReadback`
+
 ## `zorzajs/screen-effects`
 
 - `antialias`, `motionBlur`

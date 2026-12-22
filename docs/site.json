@@ -229,6 +229,26 @@
       "api": [{ "pages": ["reference/api/compute"] }]
     },
     {
+      "id": "video",
+      "name": "Video textures",
+      "import": "zorzajs/video",
+      "importLine": "import { createVideoTexture } from 'zorzajs/video';",
+      "summary": "A scene texture that follows a video. The engine never loads it.",
+      "source": "docs/reference/api/video.md",
+      "guides": [{ "pages": [{ "doc": "guides/materials", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/video"] }]
+    },
+    {
+      "id": "readback",
+      "name": "Readback",
+      "import": "zorzajs/readback",
+      "importLine": "import { createReadback } from 'zorzajs/readback';",
+      "summary": "The pixels of a frame as a promise. The engine never loads it.",
+      "source": "docs/reference/api/readback.md",
+      "guides": [{ "pages": [{ "doc": "guides/views-portals-and-temporal", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/readback"] }]
+    },
+    {
       "id": "gi-rays",
       "name": "GPU ray queries",
       "import": "zorzajs/gi/rays",
