@@ -152,6 +152,13 @@ test('a CPU update spike names its frame and phase, through a real trace', async
   assert.equal(advice.candidates.filter(c => c.source === 'gpu').length, 0);
 });
 
+test('a stall that cost the frame its GPU sample is still over budget', async () => {
+  const run = await new Scene().run();
+  const rows = run.rows.map(r => (r.frame === 9 ? { ...r, gpuMs: null, cpuMs: { ...r.cpuMs, update: 60, total: 64 } } : r));
+  const advice = await analyzeScene({ trace: { rows } }, { budgetMs: 40 });
+  assert.deepEqual(advice.affected.map(f => [f.frame, f.costMs]), [[9, 64]]);
+});
+
 /** A fake ledger: a load makes resources, a release drops them, except what `keep` holds on to. */
 function memory(keep: (cycle: number) => boolean) {
   let id = 0, cycles = 0;
