@@ -10,6 +10,7 @@ function findingText(f: Finding, index: number): string[] {
   return [
     `${index}. ${f.id} [${f.kind}]: ${f.status}${saved}. ${f.detail}.`,
     `   change: ${f.change}${f.view === null ? '' : `, view ${f.view}`}${f.target === null ? '' : `, target ${f.target}`}`,
+    ...(f.frames.length ? [`   frames: ${f.frames.join(', ')}`] : []),
     ...(f.pass ? [`   pass: ${f.pass.name}, ${ms(f.pass.originalMs)} in the original`] : []),
     ...(f.quality ? [`   quality: mean difference ${f.quality.meanAbs}, largest ${f.quality.maxAbs} of 255, ${(f.quality.changed * 100).toFixed(1)} % of pixels changed`]
       : f.lowersQuality ? ['   quality: lowered on purpose, difference not measured'] : []),

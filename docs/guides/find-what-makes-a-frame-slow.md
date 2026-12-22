@@ -18,7 +18,7 @@ console.log(await adviceText(advice));
 
 `reset` puts back everything the frames depend on: camera, clocks, seeds, animation time and temporal history. `frame(index)` draws the same frame for the same index. Create the engine with `fixedDt` so that the simulation does not follow the wall clock.
 
-Close the overlay and stop frame captures while the advisor times frames.
+Close the overlay and detach any frame debugger while the advisor times frames.
 
 ## Offer your own switches
 

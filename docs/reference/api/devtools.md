@@ -579,7 +579,7 @@ From 0.9.0. Names what the frames over budget have more of, then times your swit
 analyzeScene(host: AdvisorHost, options: AdvisorOptions): Promise<Advice>
 ```
 
-Loads the advisor on first use. It throws an `EngineError` for bad options or switches and for a run with the overlay open. It rejects with the signal's reason on a cancel. It rejects with an `Error` when a switch cannot be restored.
+Loads the advisor on first use. It throws an `EngineError` for bad options or switches. It also throws one for a run whose trace the overlay was reading. It rejects with the signal's reason on a cancel. It rejects with an `Error` when a switch cannot be restored.
 
 <!-- members: zorzajs/devtools AdvisorHost -->
 | `AdvisorHost` field | Default | Meaning |
@@ -679,7 +679,7 @@ engineSwitches(engine: Engine, options?: EngineSwitchOptions): Promise<AdvisorSw
 | `original`, `noise` | Percentiles and frames over budget of the original, and the A/A noise |
 | `affected` | Frames over budget with run, frame, view and cost, up to 20 |
 | `candidates` | Source, name, medians on slow and ordinary frames, and frame numbers |
-| `findings`, `skipped` | Every trial and every switch that did not run |
+| `findings`, `skipped` | Every trial, with the slow frames it is about, and every switch that did not run |
 | `retained` | `label`, `bytes`, `owners` and copies added per cycle; `null` without `host.memory` |
 | `notes` | What the report cannot say |
 

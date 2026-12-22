@@ -119,6 +119,7 @@ test('a costly shadow refresh is confirmed with its pass and frames, and the oth
   assert.equal(found.saving!.pairs, 10);
   assert.equal(found.rounds.length, 2);
   assert.equal(found.pass!.name, 'shadow');
+  assert.ok(found.frames.length > 0 && found.frames.every(f => f % 4 === 0), 'the trial is about the refresh frames');
   assert.ok(advice.affected.every(f => f.frame % 4 === 0), 'the refresh frames are the affected ones');
   const refresh = advice.candidates.find(c => c.source === 'shadow-refresh')!;
   assert.ok(refresh.frames.every(f => f % 4 === 0) && refresh.frames.length > 0);
