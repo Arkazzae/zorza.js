@@ -1213,11 +1213,14 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           options, screenHooks, screenPrograms, linkOutput, outputFragment, programs,
         );
         const makeChain = list === null ? null : await prepareChain(list, options.fog?.space ?? null);
-        checkOpen(mem, 'createScene');
-        const environment = environments!.acquire(options.environment);
         const sceneMem = createMemory(mem);
+        let environment: ReturnType<NonNullable<typeof environments>['acquire']> | undefined;
         let scene: GlRenderScene | undefined;
         try {
+          // The chain first: its linked programs are then the scene scope's, which every failure releases.
+          const chain = makeChain?.(sceneMem) ?? null;
+          checkOpen(mem, 'createScene');
+          environment = environments!.acquire(options.environment);
           const built = await buildGlScene(host, sceneMem, resolveContent(content), options, environment, decoder);
           scene = built.scene;
           if (options.volumes?.length) {
@@ -1234,11 +1237,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           if (options.editable === true) glEdits!.initGlEdits(scene, host, built.content, host.glassFallback());
           // SceneCore.screen, which scene.screen.params writes and the output pass reads (the scene's own fields are gl/scene.ts's).
           (scene as { screen?: GlScreen | null }).screen = makeScreen?.(record, sceneMem) ?? null;
-          (scene as GlChained).chain = makeChain?.(sceneMem) ?? null;
+          (scene as GlChained).chain = chain;
           return scene;
         } catch (error) {
           if (scene !== undefined) releaseScene(scene);
-          else { environment.users--; releaseScope(sceneMem); }
+          else { if (environment !== undefined) environment.users--; releaseScope(sceneMem); }
           throw error;
         }
       },
