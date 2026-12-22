@@ -69,9 +69,14 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/devtools`
 
-- `CPU_PHASES`, `GPU_PASSES`, `TRACE_FORMAT`, `TRACE_MARKS`, `TRACE_VERSION`, `attach`, `createTrace`, `diffMemory`
-- `exportTrace`, `findSpike`, `frameCost`, `inspectMemory`, `nearbyOrdinary`, `openOverlay`, `readTrace`, `statistics`
-- `summarize`, `watchQueue`
+- `CPU_PHASES`, `FRAME_FORMAT`, `FRAME_VERSION`, `GPU_PASSES`, `REPLAY_FORMAT`, `REPLAY_VERSION`, `TRACE_FORMAT`, `TRACE_MARKS`
+- `TRACE_VERSION`, `attach`, `batchBreak`, `createCapture`, `createFrameDebugger`, `createTrace`, `diffMemory`, `exportTrace`
+- `featureNames`, `findSpike`, `frameCost`, `inspectMemory`, `inspectShaders`, `nearbyOrdinary`, `openOverlay`, `readCanvas`
+- `readReplay`, `readTrace`, `replayCapture`, `statistics`, `summarize`, `watchQueue`
+
+## `zorzajs/editing`
+
+- `applyTransform`, `createGizmo`, `createRectSelection`, `createTransform`, `readTransform`, `selectRect`
 
 ## `zorzajs/exchange`
 
