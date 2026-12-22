@@ -210,6 +210,7 @@ export function installFakeWebGpu(options: {
       setScissorRect(): void {},
       setBlendConstant(): void {},
       executeBundles(bundles: Refs[]): void { for (const b of bundles) refs.push(present(b, 'executeBundles')); },
+      dispatchWorkgroups(): void { bump(created, 'dispatch'); },
       end(): void {},
     });
     const device = {
@@ -242,6 +243,11 @@ export function installFakeWebGpu(options: {
         bump(created, 'pipeline');
         const pipeline = { label: d.label };
         return options.slowPipelines ? new Promise((resolve) => setTimeout(() => resolve(pipeline), 0)) : Promise.resolve(pipeline);
+      },
+      createComputePipelineAsync(d: { label?: string }) {
+        alive('createComputePipelineAsync');
+        bump(created, 'computePipeline');
+        return Promise.resolve({ label: d.label });
       },
       createSampler(d: { label?: string } = {}) { alive('createSampler'); bump(created, 'sampler'); return { kind: 'sampler', label: d.label, descriptor: { ...d } }; },
       createBuffer(d: { label?: string; size: number; usage: number; mappedAtCreation?: boolean }) {
