@@ -64,6 +64,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './screen-effects': 'src/screen-effects/index.ts',
   './compute': 'src/compute/index.ts',
   './video': 'src/video/index.ts',
+  './readback': 'src/readback/index.ts',
 };
 
 const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
@@ -83,6 +84,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     types: ['NavMesh', 'NavMeshData', 'Route', 'RouteFollowerOptions'],
   },
   './video': { values: ['createVideoTexture'], types: ['VideoTexture', 'VideoPicture'] },
+  './readback': { values: ['createReadback'], types: ['Readback', 'ReadbackOptions', 'ReadbackResult'] },
   './screen-effects': {
     values: ['antialias', 'motionBlur'],
     types: ['AntialiasOptions', 'MotionBlurOptions', 'ScreenEffect'],

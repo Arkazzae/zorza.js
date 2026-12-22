@@ -61,6 +61,7 @@
     "./screen-effects": "./src/screen-effects/index.ts",
     "./compute": "./src/compute/index.ts",
     "./video": "./src/video/index.ts",
+    "./readback": "./src/readback/index.ts",
     "./package.json": "./package.json"
   },
   "files": [

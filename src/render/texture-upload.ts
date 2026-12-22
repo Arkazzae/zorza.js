@@ -110,6 +110,7 @@ function createViewTarget(device: GPUDevice, mem: GpuMemory, t: ResolvedTexture,
   if (t.usage !== 'color' && t.usage !== 'emissive') fail(`texture ${t.name}: a view target is sampled as color or emissive, not ${t.usage}`);
   return createTexture(device, mem, {
     label: t.name, size: [size.width, size.height], format, mipLevelCount: 1,
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    // 1 is COPY_SRC, for zorzajs/readback; the number keeps every textured scene's download as small as it was.
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | 1,
   }, true);
 }

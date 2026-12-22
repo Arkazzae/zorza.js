@@ -201,6 +201,12 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/gpu', why: 'it copies into a scene texture through the context records' },
     { to: 'src/render', why: 'it copies as a frame of the scene starts, through the frame hook' },
   ],
+  'src/readback': [
+    { to: 'src/core', why: 'the optional frame readback (zorzajs/readback) refuses with the load-time error class' },
+    { to: 'src/engine.ts', typeOnly: true, back: true, why: 'createReadback takes the public engine and scene' },
+    { to: 'src/gpu', why: 'its buffers are released with the scene\'s memory scope' },
+    { to: 'src/render', why: 'it reads a frame of the scene, through the frame hook' },
+  ],
   'src/screen-effects': [
     { to: 'src/core', why: 'the optional screen effects (zorzajs/screen-effects) refuse bad options with the load-time error class' },
     { to: 'src/render/hook-core.ts', typeOnly: true, why: 'each effect is a list of screen passes' },
