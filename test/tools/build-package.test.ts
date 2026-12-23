@@ -40,6 +40,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './compute': 'src/compute/index.ts',
   './background': 'src/render/background.ts',
   './capture': 'src/render/cube-capture.ts',
+  './lights': 'src/lights/index.ts',
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
   './marching-cubes': 'src/asset/marching-cubes.ts',

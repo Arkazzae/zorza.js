@@ -36,7 +36,7 @@ import { fitGlStaticBounds, planGlStatics } from './static-plan.ts';
 import { CULL_HIERARCHY, useHierarchy, staticAxes } from '../static-merge.ts';
 import { loadMorph } from '../morph-load.ts';
 import { LIGHT_LAYERS } from '../material-layout.ts';
-import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
+import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList, type Lamped, type LoadedLamps } from '../lights.ts';
 import {
   ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, coatCode, declaresCoat, declaresOptional, optional, FEATURE_CLEARCOAT, FEATURE_GLASS,
   FEATURE_THICKNESS_MAP,
@@ -421,11 +421,13 @@ export async function buildGlScene(
   checkSceneOpen(mem, 'createScene');
   if (shadowFrame) host.programs.shadowCode = shadowFrame;
   if (mip) host.programs.glassMipText = mip.GLASS_MIP_FRAGMENT_GLSL;
-  const forwardMode = volumeMode | (irradianceGrid?.mode ?? 0) | (casts ? GL_CASTERS : 0);
+  // Shaped lights (zorzajs/lights) bring their own code and forward text.
+  const lamp = await (content.lights.find(l => (l as Lamped).lamp) as Lamped | undefined)?.lamp!(content, opts, host.programs);
+  const forwardMode = volumeMode | (irradianceGrid?.mode ?? 0) | (casts ? GL_CASTERS : 0) | lamp?.m!;
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, forwardMode);
   try {
     if (lineDraw !== null) batch.others.push(...lineDraw.startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
-    const scene = await fillGlScene(host, mem, content, opts, decoder, { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage });
+    const scene = await fillGlScene(host, mem, content, opts, decoder, { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage, lamp });
     return { scene, content };
   } catch (error) {
     dropVariants(host.programs, batch);
@@ -459,13 +461,14 @@ interface GlScenePlan {
   /** The line code, loaded for a scene with SceneOptions.lines, else null. */
   readonly lineDraw: typeof import('./line-draw.ts') | null;
   readonly morphStorage: typeof import('./morph-tables.ts') | null;
+  readonly lamp: LoadedLamps | undefined;
 }
 
 /** The rest of buildGlScene, while its programs compile; a failure leaves the batch to buildGlScene to drop. */
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, decoder: Promise<TextureDecoder>, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage } = plan;
+  const { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage, lamp } = plan;
   const gl = host.record.gl;
   const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder, blocks) : { textures: [], formats: [] };
   checkSceneOpen(mem, 'createScene');
@@ -562,9 +565,9 @@ async function fillGlScene(
   }
 
   const lightCapacity = Math.max(1, opts.maxLights ?? 64, content.lights.length);
-  const lightTable = createGlTable(host.record, mem, 'lights', 'uint', lightCapacity * (LIGHT_FLOATS / 4), host.maxTableRows);
-  const lights = createLightRecords(lightCapacity, lightTable);
-  content.lights.forEach((l, i) => writeLight(lights, i, l));
+  const lightTable = createGlTable(host.record, mem, 'lights', 'uint', (lamp?.n ?? lightCapacity) * (LIGHT_FLOATS / 4), host.maxTableRows);
+  const lights = createLightRecords(lamp?.n ?? lightCapacity, lightTable);
+  lamp ? lamp.f(lights) : content.lights.forEach((l, i) => writeLight(lights, i, l));
 
   const jointCount = IDENTITY_JOINTS + (opts.jointCapacity ?? 1024);
   const joints = new Float32Array(jointCount * JOINT_FLOATS);

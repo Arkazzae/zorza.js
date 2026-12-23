@@ -58,8 +58,9 @@ export function frameSetName(frame: number): string {
   return frame === 0 ? '' : `.f${frame}`;
 }
 
-// [condition as written, as frame set `bit` states it, occurrences allowed in a forward text]
-const CONDITIONS: readonly (readonly [number, string, string, number, number])[] = [
+// [frame bit, condition as written, as that bit states it, occurrences allowed in a forward text]. The shaped lights of
+// zorzajs/lights add theirs (src/lights/shapes.ts), with bits above the ones here.
+export const CONDITIONS: (readonly [number, string, string, number, number])[] = [
   // The flat walk is the one taken: the clustered walk after `else` is dead.
   [FRAME_NO_CLUSTERS, '  if (frame.clusterDims.w == 0u) {\n  for (var li', '  if (true) {\n  for (var li', 1, 1],
   // The shadow lookups of both local walks and of the directional loop, as written or as a light hook composes them.
