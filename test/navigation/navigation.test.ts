@@ -39,8 +39,11 @@ test('closing a door takes the other route, closing both reports the nearest rea
   route = finder.find(START, GOAL);
   assert.equal(route.status, 'unreachable');
   // The north door's near side at the block's edge: 5.5 m west and 1.4 m north of the goal. The south one is 6.0 m.
-  same(points(route), [[1, 3], [3.6, 1.6], [5.5, 1.6]]);
-  near(route.goalMoved, Math.sqrt(5.5 * 5.5 + 1.4 * 1.4));
+  // That point is the door's corner, so the route ends 1 mm short of it, towards the middle of the cell west of the
+  // door: 3.6 to 5.5 by 0.4 to 1.6.
+  const away = Math.hypot(0.95, 0.6), end = [5.5 - 0.001 * 0.95 / away, 1.6 - 0.001 * 0.6 / away];
+  same(points(route), [[1, 3], [3.6, 1.6], end]);
+  near(route.goalMoved, Math.hypot(11 - end[0], 3 - end[1]));
   mesh.setDoorClosed('north', false);
   near(finder.find(START, GOAL).length, AROUND(1.4));
   assert.throws(() => mesh.setDoorClosed('gate', true), /no door "gate"/);

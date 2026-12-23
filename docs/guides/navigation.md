@@ -54,6 +54,8 @@ console.log(JSON.stringify({ vertices, polygons }));
 
 `createNavMesh` checks the result and names the first polygon that is not convex, or the first edge that three polygons share.
 
+A polygon may keep a vertex part way along a side. Rounded coordinates leave such a vertex beside the line, and the mesh accepts it up to 2 µm inside: six decimals, as OBJ files have them, are enough. Write more digits than that rather than fewer. Coordinates rounded to three decimals are refused where the vertex falls inwards.
+
 ## Doors
 
 A door is a list of shared edges with a name. Cut a narrow strip of polygons where the door stands and name the edges on both of its sides, so that a closed door keeps routes clear of the door's own collider.
@@ -63,6 +65,8 @@ const mesh = createNavMesh({ vertices, polygons, doors: { gate: [[2, 8], [3, 9]]
 
 mesh.setDoorClosed('gate', true);   // add the door's collider at the same time
 ```
+
+An edge belongs to one door at most.
 
 A follower on its way through the gate takes another route on its next step. `follower.reachable` turns false when there is none, and `follower.stuck` turns true when something the mesh does not know of blocks the character.
 
