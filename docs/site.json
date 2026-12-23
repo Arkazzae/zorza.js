@@ -100,6 +100,15 @@
       "api": [{ "pages": ["reference/api/modules/audio"] }]
     },
     {
+      "id": "lights",
+      "name": "Lights",
+      "import": "zorzajs/lights",
+      "importLine": "import { areaLight } from 'zorzajs/lights';",
+      "summary": "Rectangular area lights, IES profiles and projected pictures for the 3D renderer.",
+      "source": "docs/reference/api/lights.md",
+      "api": [{ "pages": ["reference/api/lights"] }]
+    },
+    {
       "id": "input",
       "name": "Input",
       "import": "zorzajs/input",

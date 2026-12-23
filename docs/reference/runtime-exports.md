@@ -159,6 +159,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `WHEEL_NOTCH_PX`, `buttonsToMask`, `controlClass`, `isModifierKey`, `keyIndex`, `keyIndexOrRegister`, `keyName`, `padAxisControl`
 - `padButtonControl`, `parseBinding`, `parseControl`, `pushInputEvent`, `virtualModifierOf`
 
+## `zorzajs/lights`
+
+- `PROJECTOR_MAX_SIZE`, `areaLight`, `iesLight`, `parseIes`, `projectorLight`
+
 ## `zorzajs/marching-cubes`
 
 - `CASES`, `EDGES`, `FACES`, `chunkMeshInput`, `chunkRanges`, `createFieldChunk`, `editFieldChunks`, `marchingCubes`
