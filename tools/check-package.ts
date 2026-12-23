@@ -1046,8 +1046,8 @@ function checkCli(consumer: string, localBuild: boolean, cliNode?: string): Outc
     ? run(node, [join(installed, bin), ...args], consumer, env)
     : run('npm', ['exec', '--offline', '--', 'zorzajs', ...args], consumer, env);
   const checks = [checkPackCli(consumer, node, cli, name), checkNodePackCli(consumer, node, cli, `${name} selected nodes`), checkAudioCli(consumer, cli, `${name} audio`)];
-  // --from-npm also tests versions published before init existed.
-  if (localBuild) checks.push(checkInitCli(consumer, cli, `${name} init`, manifest.version));
+  // --from-npm also tests versions published before init and fbx existed.
+  if (localBuild) checks.push(checkInitCli(consumer, cli, `${name} init`, manifest.version), checkFbxCli(consumer, cli, `${name} fbx`));
   return checks;
 }
 
@@ -1106,6 +1106,40 @@ assert.equal((await pack.mesh(0)).submeshes[0].indexCount, 6);
   return read.status === 0
     ? { name, ok: true, detail: `built a GLB pack, inspected the compressed data and loaded its mesh with zorzajs/asset; refused a broken file with "${PACK_REFUSAL.text}"` }
     : { name, ok: false, detail: read.stderr || read.stdout || read.error?.message || 'pack reader failed' };
+}
+
+/** A quad in an ASCII FBX written here, with a camera, which the converter must say it leaves out. */
+const FBX_FIXTURE = `; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+  FBXVersion: 7400
+}
+Objects:  {
+  Geometry: 1, "Geometry::quad", "Mesh" {
+    Vertices: *12 { a: 0,0,0,100,0,0,100,100,0,0,100,0 }
+    PolygonVertexIndex: *4 { a: 0,1,2,-4 }
+  }
+  Model: 2, "Model::quad", "Mesh" {
+  }
+  Model: 3, "Model::view", "Camera" {
+  }
+}
+Connections:  {
+  C: "OO",2,0
+  C: "OO",1,2
+  C: "OO",3,0
+}
+`;
+
+function checkFbxCli(consumer: string, cli: InstalledCli, name: string): Outcome {
+  writeFileSync(join(consumer, 'quad.fbx'), FBX_FIXTURE);
+  const converted = cli(['fbx', 'quad.fbx', '--out', 'public/quad.glb']);
+  if (converted.status !== 0 || !converted.stdout.includes('STATIC MODEL ONLY') || !converted.stdout.includes('2 triangles')) {
+    return { name, ok: false, detail: `fbx failed:\n${converted.stderr || converted.stdout || converted.error?.message}` };
+  }
+  const packed = cli(['pack', 'public/quad.glb', '--out', 'public/quad.bin']);
+  return packed.status === 0
+    ? { name, ok: true, detail: 'converted an FBX quad, named the camera it left out and packed the GLB' }
+    : { name, ok: false, detail: `pack of the converted GLB failed:\n${packed.stderr || packed.stdout || packed.error?.message}` };
 }
 
 function checkAudioCli(consumer: string, cli: InstalledCli, name: string): Outcome {
