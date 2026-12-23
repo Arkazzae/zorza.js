@@ -159,6 +159,20 @@ test('a zero gradient takes the normal of the surrounding triangles', () => {
   }
 });
 
+test('samples near the largest number keep their normals and their crossings', () => {
+  // A plane: inside below x = 1.5, so every crossing is half way between two samples and every normal is +x.
+  for (const big of [1e200, Number.MAX_VALUE]) {
+    const values = Float64Array.from({ length: 36 }, (_, i) => i % 4 < 2 ? big : -big);
+    const g = marchingCubes({ values, dims: [4, 3, 3], spacing: 1 }, { maxTriangles: 100 });
+    assert.equal(g.indices.length / 3, 8);
+    for (let i = 0; i < g.positions.length / 3; i++) {
+      assert.equal(g.positions[i * 3], 1.5);
+      assert.deepEqual(Array.from(g.normals.subarray(i * 3, i * 3 + 3), (n) => n + 0), [1, 0, 0]);
+    }
+    buildMesh({ name: 'huge', ...g });
+  }
+});
+
 test('Marching Cubes limits and bad input are refused', () => {
   const sphere = sampleField(ball(0, 1), CELLS, H, ORIGIN);
   const count = marchingCubes(sphere, { maxTriangles: 1e6 }).indices.length / 3;
