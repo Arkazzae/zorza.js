@@ -45,8 +45,10 @@ interface OutlineHost {
   readonly internal: SceneCore;
 }
 
+/** The instances of a packed node or of a model of scene.add; undefined for any other object. */
 function parts(object: object): readonly Instance[] | undefined {
-  return (object as { readonly _parts?: readonly Instance[] })._parts;
+  const o = object as { readonly _parts?: readonly Instance[]; readonly _modelParts?: readonly Instance[] };
+  return o._parts ?? o._modelParts;
 }
 
 function srgb(c: number): number {

@@ -395,6 +395,24 @@ function frameBase(r: Run, scene: Scene, set: { clear(): void; add(what: never):
 }
 
 for (const backend of BACKENDS) {
+  test(`a model of scene.add is outlined with every part of it (${backend})`, async () => {
+    const built = buildPack([{ file: 'copies.glb', bytes: copiesGlb(), sharedGeometry: true }], { codecs: nodeCodecs }).bytes;
+    const pack = await openPack(built);
+    await withEngine(backend, async (r) => {
+      const scene = await r.engine.createScene({ models: { bolts: { pack, name: 'copies', events: [], warnings: [] } } }, { maxInstances: 512 });
+      const model = scene.add('bolts');
+      const set = (await createOutline(scene)).createSet();
+      const count = counter(backend, r, scene, () => set.clear());
+      // 125 copies of the instanced node, two nodes repeating a mesh and one mesh placed once, a box of one submesh each.
+      assert.equal(count(() => { set.add(model); }), 128);
+      model.remove();
+      r.frame(scene);
+      assert.equal(set.count, 0, 'a removed model leaves its set');
+    });
+  });
+}
+
+for (const backend of BACKENDS) {
   test(`the frame debugger names the outline's passes and the memory inspector their owner (${backend})`, async () => {
     // Before the engine: a scope that exists already is not observed.
     const inspector = inspectMemory();
