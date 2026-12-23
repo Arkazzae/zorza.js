@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { openPack } from '../../src/asset/pack-reader.ts';
+import { openPack, placeSharedModel } from '../../src/asset/pack-reader.ts';
 import { buildPack } from '../../src/pack/build.ts';
 import { lookAt } from '../../src/engine.ts';
 import { addMany, createEngine, createMeshHit, type Engine, type Scene, type SceneContent } from '../../src/index.ts';
@@ -17,6 +17,7 @@ import { sceneMaskKeys, KEY_DOUBLE, KEY_MASK, KEY_SKINNED } from '../../src/rend
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
+import { aimAtCopy, copiesGlb, INSTANCED } from '../pack/shared-fixture.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 import { runProbe } from '../support/probe-process.ts';
 
@@ -356,6 +357,26 @@ for (const backend of BACKENDS) {
       // One submesh: the whole mesh and one copy of it are each one draw; a node that is not in the mesh draws none.
       assert.equal(count(() => { set.add({ staticIndex: 0, sourceNode: 0, sourceInstance: 1 }); }), 1);
       assert.equal(count(() => { set.add({ staticIndex: 0, sourceNode: 5, sourceInstance: 0 }); }), 0);
+      assert.deepEqual(r.errors, []);
+    });
+  });
+
+  test(`a copy of a model packed with sharedGeometry is drawn whole when a pick names it (${backend})`, async () => {
+    const built = buildPack([{ file: 'copies.glb', bytes: copiesGlb(), sharedGeometry: true }], { codecs: nodeCodecs }).bytes;
+    const packed = await (await openPack(built)).content();
+    await withEngine(backend, async (r) => {
+      const scene = await r.engine.createScene({
+        meshes: packed.meshes.map((m) => ({ ...m, pick: true })), materials: packed.materials, textures: packed.textures,
+        statics: placeSharedModel(packed, 'copies', [0, 0, 0]),
+      }, { keepMergedSources: true });
+      const outline = await createOutline(scene);
+      const set = outline.createSet();
+      const count = counter(backend, r, scene, () => outline.clear());
+      const hit = createMeshHit();
+      assert.ok(scene.pick(aimAtCopy(62).ray, hit));
+      assert.deepEqual([hit.sourceNode, hit.sourceInstance, hit.staticIndex >= 0], [INSTANCED, 62, true]);
+      // One box of one submesh: one draw.
+      assert.equal(count(() => { set.add(hit); }), 1);
       assert.deepEqual(r.errors, []);
     });
   });

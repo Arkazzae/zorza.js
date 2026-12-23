@@ -175,12 +175,13 @@ export class OutlineDraws implements SlotSink {
       // An impostor's card is not its silhouette: it is left out.
       if ((variantWord(this.features, variant) & FEATURE_IMPOSTOR) !== 0) continue;
       const g = dyn.itemGeometry[item];
-      if (node < 0) {
+      const mesh = node < 0 ? null : this.meshes[dyn.mesh[slot]];
+      // A copy packed with sharedGeometry is an instance of its own, in a mesh with no ranges: the whole of it.
+      if (node < 0 || mesh?.sources.length === 0) {
         this.push(source, variant, dyn.itemBindGroup[item], g, item, geometry.firstIndex[g], geometry.indexCount[g]);
         continue;
       }
       // Only the copy's triangles: its index ranges within this submesh.
-      const mesh = this.meshes[dyn.mesh[slot]];
       if (!mesh || k + 1 >= mesh.submeshStart.length) continue;
       const first = mesh.submeshFirst[k], end = first + (mesh.submeshStart[k + 1] - mesh.submeshStart[k]) * 3, ranges = mesh.sources;
       for (let r = 0; r < ranges.length; r += 4) {
