@@ -90,7 +90,23 @@ function sourceTexture(
   return { texture, lod, isCube };
 }
 
-function renderFaces(encoder: GPUCommandEncoder, kernel: FacePipeline, group: GPUBindGroup, texture: GPUTexture, level: number): void {
+/** The maps behind a baked environment's specular view, which a capture bakes into again (cube-capture-webgpu.ts). */
+export const bakedMaps = new WeakMap<GPUTextureView, BakedEnvironment>();
+
+/** What one filtered level reads: the radiance cube, its 32² level as a grid, the grid's directions and the roughness. */
+export function prefilterGroup(
+  device: GPUDevice, pipes: EnvironmentPipelines, radiance: GPUTextureView, grid: GPUTextureView, samples: GPUBuffer, params: GPUBuffer,
+): GPUBindGroup {
+  return device.createBindGroup({ layout: pipes.prefilter.layout, entries: [
+    { binding: 0, resource: pipes.sampler },
+    { binding: 2, resource: radiance },
+    { binding: 3, resource: { buffer: params } },
+    { binding: 4, resource: { buffer: samples } },
+    { binding: 5, resource: grid },
+  ] });
+}
+
+export function renderFaces(encoder: GPUCommandEncoder, kernel: FacePipeline, group: GPUBindGroup, texture: GPUTexture, level: number): void {
   for (let face = 0; face < 6; face++) {
     const view = texture.createView({ dimension: '2d', baseArrayLayer: face, arrayLayerCount: 1, baseMipLevel: level, mipLevelCount: 1 });
     const pass = encoder.beginRenderPass({ label: `${texture.label} face ${face}, mip ${level}`, colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store' }] });
@@ -129,14 +145,8 @@ function encodeBake(
   const samples = createBufferWithData(device, scratch, 'environment integration grid', gridDirections(GRID_SIZE), GPUBufferUsage.STORAGE);
   const texelArea = (4 * Math.PI) / (6 * workSize * workSize);
   const filter = (texture: GPUTexture, level: number, roughness: number): void => {
-    const group = device.createBindGroup({ layout: pipes.prefilter.layout, entries: [
-      { binding: 0, resource: pipes.sampler },
-      { binding: 2, resource: radiance },
-      { binding: 3, resource: { buffer: createBufferWithData(device, scratch, 'environment roughness',
-        new Float32Array([roughness, texelArea, 0, 0]), GPUBufferUsage.UNIFORM) } },
-      { binding: 4, resource: { buffer: samples } },
-      { binding: 5, resource: grid },
-    ] });
+    const group = prefilterGroup(device, pipes, radiance, grid, samples, createBufferWithData(device, scratch, 'environment roughness',
+      new Float32Array([roughness, texelArea, 0, 0]), GPUBufferUsage.UNIFORM));
     renderFaces(encoder, pipes.prefilter, group, texture, level);
   };
   const maxMip = specular.mipLevelCount - 1;
@@ -194,7 +204,7 @@ export async function bakeEnvironment(
       });
       irradiance = createTexture(device, mem, {
         label: 'environment irradiance', size: [IRRADIANCE_SIZE, IRRADIANCE_SIZE, 6], format: FORMAT,
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
       });
       const scratch = createMemory(mem);
       try {
@@ -203,11 +213,13 @@ export async function bakeEnvironment(
         // The submitted commands retain scratch storage until the GPU has finished with it.
         releaseScope(scratch);
       }
-      return {
+      const maps = {
         specular, irradiance,
         specularView: specular.createView({ dimension: 'cube' }),
         irradianceView: irradiance.createView({ dimension: 'cube' }),
       };
+      bakedMaps.set(maps.specularView, maps);
+      return maps;
     });
   } catch (error) {
     releaseTexture(mem, specular);
