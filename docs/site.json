@@ -31,6 +31,7 @@
             "guides/procedural-textures",
             "guides/lights-and-shadows",
             "guides/fog",
+            "guides/backgrounds",
             "guides/water-and-atmosphere",
             "guides/particles",
             "guides/post-processing-and-quality"
@@ -136,6 +137,16 @@
       "source": "docs/reference/api/controls.md",
       "guides": [{ "pages": [{ "doc": "guides/scenes-and-instances", "alias": true }] }],
       "api": [{ "pages": ["reference/api/controls"] }]
+    },
+    {
+      "id": "background",
+      "name": "Backgrounds",
+      "import": "zorzajs/background",
+      "importLine": "import { createBackground } from 'zorzajs/background';",
+      "summary": "Screen images, turning skies and background hooks, drawn where no surface is.",
+      "source": "docs/reference/api/background.md",
+      "guides": [{ "pages": [{ "doc": "guides/backgrounds", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/background"] }]
     },
     {
       "id": "editing",
