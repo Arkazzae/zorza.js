@@ -386,6 +386,8 @@ function start(): MemoryInspector {
       setViewWatch(undefined);
       entries.clear();
       nodes.clear();
+      // Nothing is listed any more, so nothing is tracked; the peak stays as what was seen.
+      total.bytes = 0;
     },
   };
   return inspector;
