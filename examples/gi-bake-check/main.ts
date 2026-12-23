@@ -2,7 +2,8 @@
 // error and time against the CPU bake, the denoiser, seams, texels inside solids, agreement with the converged camera
 // image, and the result loaded into a scene on either backend. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/gi-bake-check/index.html --mode origin --frames 5 --timeout 300
-// With `backend=webgl2` the scene renders on WebGL 2 from the same GPU bake. A failed check sets __zorza.error.
+// With `backend=webgl2` the scene renders on WebGL 2 from the same GPU bake; where that browser gives no WebGPU adapter
+// beside WebGL 2, the page draws the CPU bake, as an application would. A failed check sets __zorza.error.
 
 import { createEngine } from '../../src/engine.ts';
 import { diffuseGiMeshes, bakeLightmaps, type LightmapBake, type LightmapBakeOptions } from '../../src/gi/index.ts';
@@ -194,8 +195,24 @@ async function load(bake: LightmapBake<never>): Promise<Uint8ClampedArray> {
   return readCanvas(canvas);
 }
 
+/** A browser whose WebGL 2 comes without a WebGPU adapter: the CPU bake is what such a page draws. */
+async function cpuRoute(): Promise<void> {
+  harness.stats.backend = backend;
+  harness.stats.adapter = 'no WebGPU adapter: the CPU bake alone';
+  const bake = await bakeLightmaps(room() as never, { tileSize: SIZE, tilesPerSide: SIDE, samples: 64, bounces: 3, sky: SKY, lights: LIGHTS });
+  const picture = await load(bake as LightmapBake<never>);
+  let lit = 0;
+  for (let i = 0; i < picture.length; i += 4) if (picture[i] + picture[i + 1] + picture[i + 2] > 60) lit++;
+  check('the CPU bake loads and lights the scene', lit > 20000, { litPixels: lit });
+}
+
 async function run(): Promise<void> {
+  let message = '';
+  await bakeLightmapsGpu(document.createElement('canvas').getContext('webgl2') as never, room() as never)
+    .catch((e: Error) => { message = e.message; });
+  check('a WebGL 2 context is refused with the CPU route named', /WebGPU device.*zorzajs\/gi/.test(message), { message });
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter && backend === 'webgl2') return cpuRoute();
   if (!adapter) throw new Error('No WebGPU adapter');
   const device = await adapter.requestDevice({
     requiredLimits: { maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize },
@@ -203,10 +220,6 @@ async function run(): Promise<void> {
   device.addEventListener('uncapturederror', e => fail((e as GPUUncapturedErrorEvent).error.message));
   harness.stats.backend = backend;
   harness.stats.adapter = `${adapter.info.vendor} ${adapter.info.architecture}`;
-  let message = '';
-  await bakeLightmapsGpu(document.createElement('canvas').getContext('webgl2') as never, room() as never)
-    .catch((e: Error) => { message = e.message; });
-  check('a WebGL 2 context is refused with the CPU route named', /WebGPU device.*zorzajs\/gi/.test(message), { message });
   const { cpu, gpu } = await bakes(device);
   await camera(device);
   await leaks(device);

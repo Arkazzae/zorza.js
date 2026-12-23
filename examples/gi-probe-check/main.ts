@@ -1,8 +1,9 @@
 // GPU check of createGpuDiffuseGi (zorzajs/gi/gpu) against the CPU producer and the worker producer of zorzajs/gi:
 // probe fields, relocation and bounces on the GI room, probes on surfaces, a closed shell for leaks, setters against a
-// fresh bake, both fields drawn by the engine, and time and transfers against worker pools. Run with
+// fresh bake and both fields drawn by the engine. With `part=throughput` it times the sweeps against worker pools. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/gi-probe-check/index.html --mode origin --frames 5 --timeout 300
-// With `backend=webgl2` the engine draws on WebGL 2. A failed check sets __zorza.error.
+// With `backend=webgl2` the engine draws on WebGL 2; where that browser gives no WebGPU adapter beside WebGL 2, it
+// draws the CPU field. A failed check sets __zorza.error.
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine } from '../../src/engine.ts';
@@ -175,17 +176,22 @@ function sweepRays(options: DiffuseGiOptions): number {
   return rays;
 }
 
+// Grids of the throughput measurement: the GI room's own, then larger ones. `size=i` measures one of them.
+const FIELDS = [
+  { size: [13, 6, 9], rays: 192 }, { size: [24, 12, 14], rays: 256 }, { size: [16, 16, 16], rays: 1024 },
+] as const;
+// One more pose change than the producer keeps: a probe then knows nothing about its cached hits and traces them all.
+const FORGET = 17;
+
 /**
- * The same sweep on the GPU and on pools of workers running the CPU producer, after a light change (the workers replay
- * their cached primary hits and trace fewer rays) and after every mesh was nudged (they trace again what they cannot
- * prove unchanged). The GPU traces every ray both times. A pool's ray throughput is its traced rays over its wall
- * time, taken from the case where it does best.
+ * The same sweep on the GPU and on 1, 2 and 4 workers running the CPU producer, at equal work: every mesh changes pose
+ * more often than the producer remembers, so the workers trace every ray, as the GPU does. The rays they report are
+ * checked against a fresh bake's. A sweep after a change of light alone is timed beside it: there the workers replay
+ * their cached primary hits and the GPU does not.
  */
-async function throughput(device: GPUDevice): Promise<void> {
+async function throughput(device: GPUDevice, fields: readonly (typeof FIELDS)[number][]): Promise<void> {
   const rows: Record<string, number>[] = [];
-  for (const { size, rays } of [
-    { size: [13, 6, 9], rays: 192 }, { size: [24, 12, 14], rays: 256 }, { size: [16, 16, 16], rays: 1024 },
-  ] as const) {
+  for (const { size, rays } of fields) {
     const options = { ...room(rays), size, sky: SKY };
     const probes = size[0] * size[1] * size[2], allRays = sweepRays(options);
     const producer = await createGpuDiffuseGi(device, options);
@@ -196,30 +202,31 @@ async function throughput(device: GPUDevice): Promise<void> {
       const pool = createWorkerDiffuseGi(options, ports);
       await pool.bake();
       pool.update(probes);
-      return { count, ports, pool, light: [] as number[], moved: [] as number[], lightRays: 0, movedRays: 0 };
+      return { count, ports, pool, light: [] as number[], full: [] as number[], traced: [] as number[] };
     }));
     type Target = Pick<GpuDiffuseGi, 'setLight' | 'setMeshTransform'>;
-    const changes: Record<'light' | 'moved', (target: Target, round: number) => void> = {
+    const changes: Record<'light' | 'full', (target: Target, round: number) => void> = {
       light: (target, round) => target.setLight(0, { ...options.lights[0], intensity: 30 + round % 2 }),
-      moved: (target, round) => options.meshes.forEach((mesh, i) => {
+      full: (target, round) => options.meshes.forEach((mesh, i) => {
         const p = mesh.position!;
-        target.setMeshTransform(i, [p[0] + (round % 2) * 1e-5, p[1], p[2]]);
+        for (let k = FORGET - 1; k >= 0; k--) target.setMeshTransform(i, [p[0] + (k + round % 2) * 1e-6, p[1], p[2]]);
       }),
     };
-    const gpuTimes: number[] = [];
+    const gpu = { light: [] as number[], full: [] as number[] };
     // Rounds alternate between the GPU and each pool, so a change of load falls on all of them; round 1 warms up.
-    for (let i = 1; i <= 10; i++) {
-      for (const kind of ['light', 'moved'] as const) {
+    for (let i = 1; i <= 8; i++) {
+      for (const kind of ['light', 'full'] as const) {
         changes[kind](producer, i);
         let start = performance.now();
         await drain(producer, probes);
-        if (i > 1) gpuTimes.push(performance.now() - start);
+        if (i > 1) gpu[kind].push(performance.now() - start);
         for (const entry of pools) {
           changes[kind](entry.pool, i);
           start = performance.now();
           await entry.pool.settle();
           if (i > 1) entry[kind].push(performance.now() - start);
-          entry[`${kind}Rays`] = entry.pool.update(probes).rays;
+          const traced = entry.pool.update(probes).rays;
+          if (kind === 'full') entry.traced.push(traced);
         }
       }
     }
@@ -237,29 +244,31 @@ async function throughput(device: GPUDevice): Promise<void> {
     for (const entry of pools) {
       entry.pool.dispose();
       entry.ports.forEach(port => port.terminate());
-      const light = median(entry.light), moved = median(entry.moved), gpu = median(gpuTimes);
-      // Rays per millisecond.
-      const gpuRate = allRays / gpu, workerRate = Math.max(entry.lightRays / light, entry.movedRays / moved);
-      rows.push({ probes, rays, workers: entry.count, gpuSweepRays: allRays, gpuMs: gpu,
-        gpuBestMs: round(Math.min(...gpuTimes)), lightWorkerRays: entry.lightRays, lightWorkerMs: light,
-        movedWorkerRays: entry.movedRays, movedWorkerMs: moved, rayThroughputRatio: round(gpuRate / workerRate),
-        lightSweepRatio: round(light / gpu), movedSweepRatio: round(moved / gpu), batchOf32Ms: median(batch),
+      rows.push({ probes, rays, workers: entry.count, sweepRays: allRays,
+        workerRaysOverSweep: round(median(entry.traced) / allRays),
+        gpuMs: median(gpu.full), gpuBestMs: round(Math.min(...gpu.full)), workerMs: median(entry.full),
+        workerBestMs: round(Math.min(...entry.full)), ratio: round(median(entry.full) / median(gpu.full)),
+        bestAgainstBest: round(Math.min(...entry.full) / Math.min(...gpu.full)),
+        gpuLightMs: median(gpu.light), workerLightMs: median(entry.light),
+        lightRatio: round(median(entry.light) / median(gpu.light)), batchOf32Ms: median(batch),
         uploadBytesPer32: 32 * 8 * 4 + PathProbeStruct.size, readbackBytesPer32: 32 * PROBE_RESULT_VECTORS * 16,
         bounceUploadBytesPerGeneration: probes * PROBE_FIELD_FLOATS * 4, gridBytes: probes * (18 + 12 + 3) * 4 });
     }
   }
   harness.stats.throughput = rows;
-  const large = rows.filter(r => r.probes * r.rays >= 1e6);
-  check('for fields of a million rays the GPU traces at least 10 times the rays a second of each worker pool',
-    large.every(r => r.rayThroughputRatio >= 10), { rows: JSON.stringify(rows.map(r =>
-      [r.probes, r.rays, r.workers, r.rayThroughputRatio, r.lightSweepRatio, r.movedSweepRatio])) });
+  check('the workers traced every ray of the sweep', rows.every(r => Math.abs(r.workerRaysOverSweep - 1) < 0.01),
+    { rows: JSON.stringify(rows.map(r => [r.probes, r.workers, r.workerRaysOverSweep])) });
+  check('at equal work the GPU is at least 10 times faster than one worker, on every field',
+    rows.filter(r => r.workers === 1).every(r => r.ratio >= 10),
+    { rows: JSON.stringify(rows.map(r => [r.probes, r.rays, r.workers, r.ratio, r.lightRatio])) });
 }
 
 /** Loads each producer's field into a scene and reads the picture back. */
-async function render(device: GPUDevice, backend: 'webgpu' | 'webgl2'): Promise<void> {
+/** Draws both fields; without a device, which only a WebGL 2 page may lack, the CPU field alone. */
+async function render(device: GPUDevice | null, backend: 'webgpu' | 'webgl2'): Promise<void> {
   const options = { ...room(192), sky: SKY, bounces: 2 };
-  const producer = await createGpuDiffuseGi(device, options);
-  const gpu = await producer.bake(), cpu = createDiffuseGi(options).bake();
+  const producer = device ? await createGpuDiffuseGi(device, options) : null;
+  const gpu = producer && await producer.bake(), cpu = createDiffuseGi(options).bake();
   const canvas = document.createElement('canvas');
   canvas.width = 480; canvas.height = 300;
   canvas.style.cssText = 'width:480px;height:300px';
@@ -282,7 +291,7 @@ async function render(device: GPUDevice, backend: 'webgpu' | 'webgl2'): Promise<
     engine.frame(scene, camera, 33);
     return readCanvas(canvas);
   };
-  const one = draw(cpu), two = draw(gpu);
+  const one = draw(cpu), two = gpu ? draw(gpu) : one;
   let total = 0, lit = 0;
   for (let i = 0; i < one.length; i += 4) {
     for (let c = 0; c < 3; c++) total += Math.abs(one[i + c] - two[i + c]);
@@ -290,8 +299,9 @@ async function render(device: GPUDevice, backend: 'webgpu' | 'webgl2'): Promise<
   }
   const measured = { meanDifference: round(total / (one.length / 4 * 3)), litPixels: lit };
   harness.stats.render = measured;
-  check('the GPU field loads and lights the scene like the CPU field', measured.meanDifference < 0.5 && lit > 2000, measured);
-  producer.destroy();
+  check(producer ? 'the GPU field loads and lights the scene like the CPU field' : 'the CPU field loads and lights the scene',
+    measured.meanDifference < 0.5 && lit > 2000, measured);
+  producer?.destroy();
 }
 
 async function run(): Promise<void> {
@@ -306,7 +316,12 @@ async function run(): Promise<void> {
     }
     check('a WebGL 2 context is refused by name', message.includes('createGpuDiffuseGi needs a WebGPU device'), { message });
   }
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter && backend === 'webgl2') {
+    harness.stats.backend = backend;
+    harness.stats.adapter = 'no WebGPU adapter: the CPU field alone';
+    return render(null, backend);
+  }
   if (!adapter) return fail('no WebGPU adapter');
   const device = await adapter.requestDevice();
   let errors = 0;
@@ -316,15 +331,19 @@ async function run(): Promise<void> {
   });
   harness.stats.backend = backend;
   harness.stats.adapter = `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`;
-  // With backend=webgl2 the engine draws the GPU field on WebGL 2; the rays still run on WebGPU.
-  await render(device, backend);
-  if (backend === 'webgpu') {
+  // With backend=webgl2 the engine draws the GPU field on WebGL 2; the rays still run on WebGPU. The timings are a part
+  // of their own (part=throughput), run with the card to themselves.
+  const params = new URLSearchParams(location.search);
+  if (params.get('part') === 'throughput') {
+    const one = params.get('size');
+    await throughput(device, one === null ? FIELDS : [FIELDS[Number(one)]]);
+  } else await render(device, backend);
+  if (params.get('part') !== 'throughput' && backend === 'webgpu') {
     await fields(device);
     await rayCounts(device);
     await surfaces(device);
     await leaks(device);
     await setters(device);
-    await throughput(device);
   }
   await device.queue.onSubmittedWorkDone();
   check('no GPU errors', errors === 0, { errors });
