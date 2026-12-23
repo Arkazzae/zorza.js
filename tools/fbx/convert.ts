@@ -17,6 +17,7 @@ import {
   buildPolygons, EAR_WORK, eulerQuat, imageType, quatMul, rotate, SceneOut, type Converted, type EarBudget, type Quat, type Vec3,
 } from './scene.ts';
 
+/** @experimental */
 export interface FbxOptions {
   /** `bytes` bounds the input, the inflated arrays and the textures, each on its own. */
   readonly limits?: ExchangeLimits;
@@ -24,7 +25,7 @@ export interface FbxOptions {
   readonly resolve?: (path: string) => Uint8Array | null;
 }
 
-/** What the file holds and the result, a static model, does not: the losses a user misses first. */
+/** @experimental What the file holds and the result, a static model, does not: the losses a user misses first. */
 export interface FbxMissing {
   readonly skins: number;
   readonly bones: number;
@@ -34,13 +35,14 @@ export interface FbxMissing {
   readonly lights: number;
 }
 
+/** @experimental */
 export interface FbxConverted extends Converted {
   readonly version: number;
   readonly ascii: boolean;
   readonly missing: FbxMissing;
 }
 
-/** Vertices and triangles of the whole scene, unless the caller says otherwise. */
+/** @experimental Vertices and triangles of the whole scene, unless the caller says otherwise. */
 export const FBX_DEFAULT_LIMITS = { bytes: 268435456, vertices: 2_000_000, triangles: 2_000_000 };
 
 const FN = 'fbx';
@@ -510,7 +512,7 @@ function missingOf(objects: Iterable<Obj>): FbxMissing {
   return out;
 }
 
-/** Converts a static FBX scene. Throws EngineError on malformed input; what is not converted is in `losses`. */
+/** @experimental Converts a static FBX scene. Throws EngineError on malformed input; what is not converted is in `losses`. */
 export function importFbx(input: Uint8Array, options: FbxOptions = {}): FbxConverted {
   const limits = limitsOf(FN, { ...FBX_DEFAULT_LIMITS, ...options.limits });
   checkInput(FN, input, limits);

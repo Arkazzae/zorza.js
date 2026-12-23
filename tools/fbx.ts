@@ -73,6 +73,7 @@ function count(converted: FbxConverted): { nodes: number; meshes: number; triang
   return { nodes: nodes.length, meshes: meshes.length, triangles, materials: materials.length, textures: textures.length };
 }
 
+/** @experimental */
 export async function runFbxCli(argv: string[]): Promise<number> {
   let input: string | null = null, out: string | null = null, textures: string | null = null;
   let force = false, strict = false, json = false, maxBytes = FBX_DEFAULT_LIMITS.bytes;
