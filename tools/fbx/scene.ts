@@ -9,11 +9,13 @@ import { exportGltf, type GltfExportInput, type GltfNode } from '../../src/excha
 import { triangulatePolygon } from '../../src/exchange/polygon.ts';
 import type { MaterialDesc, MeshDesc, TextureDesc } from '../../src/scene-contract/content-types.ts';
 
+/** @experimental */
 export interface Converted {
   readonly input: GltfExportInput;
   readonly losses: readonly ExchangeLoss[];
 }
 
+/** @experimental */
 export class SceneOut {
   readonly losses: Losses;
   readonly nodes: (GltfNode & { id: number })[] = [];
@@ -56,13 +58,13 @@ export class SceneOut {
   }
 }
 
-/** The converted scene as one .glb, with what the glTF writer left out added to the losses. */
+/** @experimental The converted scene as one .glb, with what the glTF writer left out added to the losses. */
 export function toGlb(converted: Converted): { glb: Uint8Array; losses: ExchangeLoss[] } {
   const out = exportGltf(converted.input);
   return { glb: out.files[0].bytes, losses: [...converted.losses, ...out.losses] };
 }
 
-/** One polygon mesh as a file holds it: corners in face order. Attributes are per corner, already looked up. */
+/** @experimental One polygon mesh as a file holds it: corners in face order. Attributes are per corner, already looked up. */
 export interface PolygonMesh {
   readonly name: string;
   /** x, y, z per point. */
@@ -83,6 +85,7 @@ export interface PolygonMesh {
 
 /** Corners above which a polygon is never ear clipped, and the sum of corners³ that ear clipping may cost in all. */
 const EAR_CORNERS = 1024;
+/** @experimental */
 export const EAR_WORK = 2e9;
 
 /** Whether `triangulatePolygon` cuts the ring as a fan at once: the same plane and turn test as there. */
@@ -106,10 +109,10 @@ function turnsOneWay(points: ArrayLike<number>, ring: readonly number[]): boolea
   return true;
 }
 
-/** What ear clipping may still cost over all meshes of one file: a shared object, spent by buildPolygons. */
+/** @experimental What ear clipping may still cost over all meshes of one file: a shared object, spent by buildPolygons. */
 export interface EarBudget { left: number }
 
-/** Splits vertices where corner attributes differ, triangulates, and makes a submesh per material. */
+/** @experimental Splits vertices where corner attributes differ, triangulates, and makes a submesh per material. */
 export function buildPolygons(
   fn: string, mesh: PolygonMesh, limits: Limits, losses: Losses, budget: EarBudget = { left: EAR_WORK },
 ): MeshDesc | null {
@@ -188,9 +191,12 @@ export function buildPolygons(
   }, { unit: 1, zUp: false }, losses);
 }
 
+/** @experimental */
 export type Vec3 = [number, number, number];
+/** @experimental */
 export type Quat = [number, number, number, number];
 
+/** @experimental */
 export function quatMul(a: Quat, b: Quat): Quat {
   return [
     a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
@@ -200,7 +206,7 @@ export function quatMul(a: Quat, b: Quat): Quat {
   ];
 }
 
-/** Euler angles in degrees; the first letter of `order` is the axis rotated about first. */
+/** @experimental Euler angles in degrees; the first letter of `order` is the axis rotated about first. */
 export function eulerQuat(degrees: ArrayLike<number>, order: string): Quat {
   let out: Quat = [0, 0, 0, 1];
   for (const letter of order) {
@@ -213,13 +219,14 @@ export function eulerQuat(degrees: ArrayLike<number>, order: string): Quat {
   return out;
 }
 
+/** @experimental */
 export function rotate(q: Quat, v: Vec3): Vec3 {
   const [x, y, z, w] = q;
   const tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
   return [v[0] + w * tx + y * tz - z * ty, v[1] + w * ty + z * tx - x * tz, v[2] + w * tz + x * ty - y * tx];
 }
 
-/** Bytes a converter accepts for a texture: PNG or JPEG, by their first bytes. */
+/** @experimental Bytes a converter accepts for a texture: PNG or JPEG, by their first bytes. */
 export function imageType(bytes: Uint8Array): 'image/png' | 'image/jpeg' | null {
   if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
   return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? 'image/jpeg' : null;

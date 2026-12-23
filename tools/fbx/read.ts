@@ -10,14 +10,17 @@ import { inflateSync } from 'node:zlib';
 import { fail } from '../../src/core/assert.ts';
 import type { Limits } from '../../src/exchange/common.ts';
 
+/** @experimental */
 export type FbxValue = number | string | boolean | Uint8Array | ArrayLike<number>;
 
+/** @experimental */
 export interface FbxNode {
   readonly name: string;
   readonly props: FbxValue[];
   readonly children: FbxNode[];
 }
 
+/** @experimental */
 export interface FbxFile {
   readonly version: number;
   readonly ascii: boolean;
@@ -43,6 +46,7 @@ function checkVersion(version: number): void {
     + 'file in Blender or Autodesk FBX Converter and export it again.');
 }
 
+/** @experimental */
 export function readFbx(input: Uint8Array, limits: Limits): FbxFile {
   const binary = input.length >= 27 && String.fromCharCode(...input.subarray(0, MAGIC.length)) === MAGIC;
   return binary ? readBinary(input, limits) : readAscii(new TextDecoder().decode(input), limits);
