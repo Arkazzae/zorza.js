@@ -9,7 +9,7 @@
 
 import {
   ALBEDO_FIT, ALBEDO_FIT_K, ALBEDO_FIT_Q, DIELECTRIC_F0, FOOTPRINT_KERNEL, FOOTPRINT_MAX, FOOTPRINT_REACH, MIN_ROUGHNESS,
-} from '../src/render/brdf.ts';
+} from '../src/render/material-layout.ts';
 import { wgslFloat as f } from '../src/render/post-tonemap.ts';
 
 // E = K − (1 − x) · P(x, r): Horner in r for each power of x, then in x.

@@ -16,7 +16,7 @@
 // The quad's depth is the sphere centre's plane: an impostor sorts and occludes as a card through its centre.
 
 import { EngineError } from '../../src/core/assert.ts';
-import { MIN_ROUGHNESS } from '../../src/render/brdf.ts';
+import { MIN_ROUGHNESS } from '../../src/render/material-layout.ts';
 import { editText } from '../edit-text.ts';
 import { GL_SURFACE_ANCHOR, GL_VARYING_ANCHOR, GL_VERTEX_MAIN_ANCHOR } from './forward.glsl.ts';
 import impostorView from './impostor-view.glsl.ts';

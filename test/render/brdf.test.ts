@@ -11,7 +11,7 @@ import {
   ALBEDO_FIT, ALBEDO_FIT_K, DIELECTRIC_F0, FOOTPRINT_KERNEL, FOOTPRINT_MAX, FOOTPRINT_REACH, MIN_ROUGHNESS, brdfTerms, brdfTermsSpecular,
   distributionGgx, distributionGgxFiltered, energyCompensation, footprintKernel, footprintRoughness, schlickWeight, specularAlbedo,
   visibilitySmithGgxCorrelated,
-} from '../../src/render/brdf.ts';
+} from '../../src/render/material-layout.ts';
 import { directionalAlbedo, evalFit, fitX, ggx, referenceGrid, singleScatterLoss, smithLambda } from '../../tools/brdf-fit.ts';
 import pbrWgsl, { PBR_SPECULAR_WGSL } from '../../shaders/pbr.wgsl.ts';
 import forwardWgsl, { loadCoatText, MODULE_CLEARCOAT, forwardModuleWgsl, forwardSpecularWgsl } from '../../shaders/forward.wgsl.ts';

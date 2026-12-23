@@ -11,7 +11,7 @@
 // u = ρ² integrated as 1 − u = eᵗ, t uniform, because the energy a smooth surface loses
 // lives in the GGX tail, in the last ~α² of u.
 
-import { ALBEDO_FIT_Q, MIN_ROUGHNESS } from '../src/render/brdf.ts';
+import { ALBEDO_FIT_Q, MIN_ROUGHNESS } from '../src/render/material-layout.ts';
 
 /** GGX Smith Λ for a direction at cosine `mu` from the normal, α = `a`. */
 export function smithLambda(mu: number, a: number): number {

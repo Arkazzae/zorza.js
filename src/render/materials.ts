@@ -8,7 +8,7 @@ import { fail } from '../core/assert.ts';
 import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
 import type { MaterialClearcoat, MaterialDesc, MaterialGlass, MaterialSampler, MaterialSpecular, TextureSlot } from '../scene-contract/content-types.ts';
 import { FEATURE_SECONDARY_UV } from '../scene-contract/geometry-features.ts';
-import { DIELECTRIC_F0 } from './brdf.ts';
+import { DIELECTRIC_F0 } from './material-layout.ts';
 import { resolveMaterial, type ResolvedMaterial } from './content-defaults.ts';
 import type { FogSpace } from './fog.ts';
 import type { HookParam } from './hooks.ts';

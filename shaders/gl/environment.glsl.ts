@@ -8,7 +8,7 @@
 // integration grid is the radiance cube's 32² level read at each texel's centre direction, where linear filtering
 // gives the texel itself. It has no bit reversal either: radicalInverse does it with shifts and masks.
 
-import { ENVIRONMENT_BRDF_SIZE, MIN_ROUGHNESS } from '../../src/render/brdf.ts';
+import { ENVIRONMENT_BRDF_SIZE, MIN_ROUGHNESS } from '../../src/render/material-layout.ts';
 import { GLSL_HEADER } from './common.glsl.ts';
 
 /** Side of the integration grid (environment.wgsl.ts ENV_GRID_SIZE, test/render/gl-environment.test.ts compares them). */

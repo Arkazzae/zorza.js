@@ -3,7 +3,7 @@ import { buildMesh, lookAt } from '../../src/index.ts';
 import { createGpu } from '../../src/gpu/gpu.ts';
 import { release } from '../../src/gpu/resources.ts';
 import { createBuffer } from '../../src/gpu/resources-webgpu.ts';
-import { MIN_ROUGHNESS } from '../../src/render/brdf.ts';
+import { MIN_ROUGHNESS } from '../../src/render/material-layout.ts';
 import { knobsFor } from '../../src/render/quality.ts';
 import { createRenderer, createRenderScene, renderFrame } from '../../src/render/renderer.ts';
 import { createCamera } from '../../src/scene-contract/camera.ts';

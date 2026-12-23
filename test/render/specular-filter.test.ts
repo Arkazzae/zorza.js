@@ -13,7 +13,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   FOOTPRINT_MAX, MIN_ROUGHNESS, brdfTerms, distributionGgxFiltered, energyCompensation, footprintKernel, specularAlbedo,
-} from '../../src/render/brdf.ts';
+} from '../../src/render/material-layout.ts';
 import { linearToSrgb, toneMapNeutral } from '../../src/render/post-tonemap.ts';
 
 /** Display value, 0–255, of a grey radiance: Khronos PBR Neutral, sRGB, as the output pass. */
