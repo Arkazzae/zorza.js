@@ -280,7 +280,8 @@ What changed in the FBX import since the experiment:
 The comparison of this record was repeated for the adopted code on the same files (Godot 4.7.2 headless, the same
 measures): 77 of 101 public and 177 of 178 local files converted; geometry within tolerance for 53 of 72 and 172 of
 177; hierarchy for 119 of 119 and 566 of 566 nodes; 23 of 24 `.obj` bounds. All 254 `.glb` files pack with
-`zorzajs pack` and open with `openPack`. The material figure for the local files was 142 of 153 with the comparison
+`zorzajs pack` and open with `openPack`. Six of them, packed, were drawn by the engine on WebGPU and
+WebGL 2 without GPU errors. The material figure for the local files was 142 of 153 with the comparison
 script of this run, for the experiment's code and for the adopted code alike.
 
 The causes of the three local differences, which the results section leaves open:
