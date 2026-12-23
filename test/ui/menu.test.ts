@@ -217,6 +217,38 @@ test('menu: hiding a dragged slider, or closing the menu, ends the drag', () => 
   assert.equal(changes(), before);
 });
 
+test('menu: menus of one name share the context, which takes the priority of the one that opens', () => {
+  const r = rig();
+  const map = createActionMap(r.input);
+  // A game context between the two menus that reads Enter first when it is higher.
+  const game = map.context('tool', { priority: 200 });
+  const use = map.action('use', { context: game, bindings: ['Enter'] });
+  const pressed: string[] = [];
+  const make = (id: string, priority?: number) => createMenu({
+    actions: map, name: 'm', priority, items: [{ kind: 'button', id, label: id, onPress: () => pressed.push(id) }],
+  });
+  const low = make('low'), high = make('high', 500);
+  const enter = (menu: Menu): boolean => {
+    r.win.dispatch('keydown', { code: 'Enter', key: 'Enter' });
+    r.frame();
+    menu.update();
+    const tool = use.pressed;
+    r.win.dispatch('keyup', { code: 'Enter', key: 'Enter' });
+    r.frame();
+    menu.update();
+    return tool;
+  };
+  high.open();
+  assert.equal(map.getContext('m').priority, 500);
+  assert.equal(enter(high), false, 'above the tool');
+  high.close();
+  low.open();
+  assert.equal(map.getContext('m').priority, 100, 'its own, the default');
+  assert.equal(enter(low), true, 'below the tool, which consumes Enter');
+  assert.deepEqual(pressed, ['high']);
+  low.close();
+});
+
 test('menu: a gamepad navigates, changes, confirms and cancels', () => {
   const { r, menu, move, jump, log, frame } = setup();
   const pad = new FakeGamepad(0);

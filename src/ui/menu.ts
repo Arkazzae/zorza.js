@@ -55,7 +55,10 @@ export interface MenuOptions {
   locale?: Locale;
   /** The context's name, and the prefix of its actions. @default 'ui-menu' */
   name?: string;
-  /** @default 100 */
+  /**
+   * The context's priority while this menu is open; menus of one `name` share the context.
+   * @default 100
+   */
   priority?: number;
   /** Things switched off while the menu is open and then restored, such as a look controller. @default [] */
   suspend?: readonly { enabled: boolean }[];
@@ -189,7 +192,8 @@ export function createMenu(options: MenuOptions): Menu {
   };
   for (const state of items) state.text = describe(state);
 
-  const bundle = controlsOf(map, name, options.priority ?? 100);
+  const priority = options.priority ?? 100;
+  const bundle = controlsOf(map, name, priority);
   let view: MenuView | null = null;
   let open = false, focus = 0, destroyed = false;
   const self = {};
@@ -350,6 +354,8 @@ export function createMenu(options: MenuOptions): Menu {
       if (bundle.open) fail(`ui menu: another '${name}' menu is open`);
       open = true;
       bundle.open = self;
+      // Menus of one name share the context, each with its own priority.
+      bundle.context.priority = priority;
       bundle.context.enabled = true;
       suspend.forEach((target, i) => {
         restored[i] = target.enabled;
