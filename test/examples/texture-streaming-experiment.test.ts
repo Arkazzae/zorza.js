@@ -156,7 +156,7 @@ test('the coarse level keeps whole blocks', () => {
 test('the range reader fetches tails first, then levels it checks', async () => {
   const pngs = [0, 1].map((i) => encodeRgbaPng(64, 64, panelPixels(i, 64), nodeCodecs.deflateRaw!));
   const raw = { ...nodeCodecs, deflateRaw: (bytes: Uint8Array) => bytes };
-  const file = buildPack([{ name: 'corridor', file: 'corridor.glb', bytes: corridorGlb(pngs) }], { compress: ['bc'], imageFallback: false, codecs: raw }).bytes;
+  const file = buildPack([{ file: 'corridor.glb', bytes: corridorGlb(pngs) }], { compress: ['bc'], imageFallback: false, codecs: raw }).bytes;
   const checksums = levelChecksums(file);
   let damaged = -1, asked = 0;
   const range: FetchRange = async (start, end) => {
