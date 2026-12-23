@@ -38,7 +38,7 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | --- | --- | --- | --- |
 | 83-1 Groups | A | done | [Group tests](../../test/scene/groups.test.ts): order, names, IDs, cycles, detach, removal, lamps and cameras; 1,000 moving nodes allocate nothing. |
 | 83-2 Pick rigid parts and `addMany` instances | A | done | [Rigid parts and `addMany`](../../test/scene/pick-parts.test.ts) are picked, in the [engine](../../test/scene/mesh-picking-engine.test.ts) too. |
-| 83-3 Source index of an imported copy | A | done | [Source instance tests](../../test/scene/instance.test.ts) and [the engine pick](../../test/scene/mesh-picking-engine.test.ts) return the node and copy index. |
+| 83-3 Source index of an imported copy | A | done | Copy 62 of 125 answers index 62, as packed, reordered and in a reused slot, in [the part tests](../../test/scene/pick-parts.test.ts). |
 | 83-4 Shared geometry on GLB import | B+ | done | [One mesh for every copy](../../test/scene/shared-geometry.test.ts), and [a GPU page](../../examples/shared-geometry-check/main.ts). |
 | 83-5 Tag queries | B | done | Any and all queries through changes, removal, region unload and slot reuse, in [the group tests](../../test/scene/groups.test.ts). |
 | 83-6 Prefabs | B | done | [Prefab copies](../../test/scene/prefabs.test.ts) with ids, links and removal of their own. |
@@ -242,15 +242,15 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 
 | Experiment | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| X1 Four UV sets and per-texture samplers (0.8.4) | C | absent | [The packer](../../src/pack/materials.ts) rejects UV sets above 1. |
-| X2 CSS 3D elements (0.8.5) | C | done | [Record](experiments/css-3d.md): placement and pointer targeting work, occlusion does not; proposed for later as an optional entry. |
+| X1 Four UV sets and per-texture samplers (0.8.4) | C | done | [Record](experiments/four-uv-sets.md): not adopted; no file seen needs sets 2 or 3, and [decision 15](../architecture/decisions.md) stays. |
+| X2 CSS 3D elements (0.8.5) | C | done | [Record](experiments/css-3d.md): adopted as experimental `zorzajs/css3d` ([tests](../../test/css3d/panels.test.ts), [page](../../examples/css3d-check/main.ts)); the scene cannot cover an element. |
 | X3 Typed shader graph (0.8.6) | C | done | [Record](experiments/shader-graph.md): a graph draws what handwritten hooks draw, with no extra pipeline; not adopted. |
 | X4 Route finding for one NPC (0.8.7) | C | done | [Record](experiments/route-finding.md): adopted as experimental `zorzajs/navigation` ([tests](../../test/navigation/navigation.test.ts), [page](../../examples/route-finding-check/main.ts)); shortest routes, doors and a follower. |
 | X5 WebXR sessions (0.8.7) | C | absent | No XR code ([plan](plan-0.9.0-3d.md#c--experiments-and-decisions-by-090)). |
 | X6 Gaussian splatting (0.8.8) | C | done | [Record](experiments/gaussian-splats.md): works on both backends outside the engine; proposed for later, for one captured object among meshes. |
 | X7 GPU meshlets and visibility buffer (0.8.8) | C | absent | Cluster selection runs [on the CPU](../../src/render/cluster-draws.ts). |
 | X8 NURBS and Marching Cubes (0.8.9) | C | done | [Record](experiments/nurbs-marching-cubes.md): Marching Cubes adopted as experimental `zorzajs/marching-cubes` ([tests](../../test/asset/marching-cubes.test.ts), [page](../../examples/marching-cubes-check/main.ts)); NURBS not adopted. |
-| X9 FBX and USD import, USDZ export (0.8.9) | C | done | [Record](experiments/fbx-usd.md): FBX and USDZ export proposed for later, USD import not adopted. |
+| X9 FBX and USD import, USDZ export (0.8.9) | C | done | [Record](experiments/fbx-usd.md): static FBX adopted as experimental `zorzajs fbx` ([tests](../../test/tools/fbx.test.ts)); USDZ export after 0.9.0, USD import not adopted. |
 | X10 Visual editor scope (0.9.0) | C | absent | Needs rows 85-1 and 89-1 ([plan](plan-0.9.0-3d.md#c--experiments-and-decisions-by-090)). |
 | T1 Animation throttling | trial | done | [Record](experiments/animation-throttling.md): adopted, off by default; about 30 % less animation CPU time for 1,000 characters, equal upload bytes ([tests](../../test/anim/throttle.test.ts)). |
 | T2 Texture streaming and decoding | trial | partial | [Decoding is asynchronous](../../src/render/texture-decode.ts); there is no mip residency. |
