@@ -36,11 +36,11 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| 83-1 Groups | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 83-1 Groups | A | done | [Group tests](../../test/scene/groups.test.ts): order, names, IDs, cycles, detach, removal, lamps and cameras; 1,000 moving nodes allocate nothing. |
 | 83-2 Pick rigid parts and `addMany` instances | A | done | [Rigid parts and `addMany`](../../test/scene/pick-parts.test.ts) are picked, in the [engine](../../test/scene/mesh-picking-engine.test.ts) too. |
-| 83-3 Source index of an imported copy | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 83-3 Source index of an imported copy | A | done | [Source instance tests](../../test/scene/instance.test.ts) and [the engine pick](../../test/scene/mesh-picking-engine.test.ts) return the node and copy index. |
 | 83-4 Shared geometry on GLB import | B+ | done | [One mesh for every copy](../../test/scene/shared-geometry.test.ts), and [a GPU page](../../examples/shared-geometry-check/main.ts). |
-| 83-5 Tag queries | B | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 83-5 Tag queries | B | done | Any and all queries through changes, removal, region unload and slot reuse, in [the group tests](../../test/scene/groups.test.ts). |
 | 83-6 Prefabs | B | done | [Prefab copies](../../test/scene/prefabs.test.ts) with ids, links and removal of their own. |
 | 83-7 Sorted hits and deforming meshes | B | done | [Sorted hits and posed picking](../../test/scene/pick-sorted-posed.test.ts). |
 
@@ -61,12 +61,12 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| 85-1 Rectangle selection and gizmo | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
-| 85-2 Grid, axes, bounds, frustum and cone guides | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 85-1 Rectangle selection and gizmo | A | done | [Gizmo](../../test/scene/gizmo.test.ts) and [rectangle](../../test/scene/selection-rect.test.ts) tests; [the page](../../examples/gizmo-check/main.ts) passes on both backends. |
+| 85-2 Grid, axes, bounds, frustum and cone guides | A | done | [Guide tests](../../test/scene/guides.test.ts): never picked, freed on removal; [the page](../../examples/guides-check/main.ts) passes on both backends. |
 | 85-3 2D menu controls | B | done | [Menu guide](../guides/menus.md) and [check page](../../examples/menu-check/main.ts). |
 | 85-4 Automatic 2D layout | B | done | Rows and columns in [`zorzajs/ui`](../reference/api/ui.md), checked on [the menu page](../../examples/menu-check/main.ts). |
 | 85-5 UI localisation | B | done | Catalogues, plurals and live locale change in [`zorzajs/ui`](../reference/api/ui.md). |
-| 85-6 Skeleton, normal and edge helpers | B | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 85-6 Skeleton, normal and edge helpers | B | done | Joints, normals and edges in [the guide tests](../../test/scene/guides.test.ts); an update allocates nothing. |
 | 85-7 Flight, map and arcball controls | B | done | [Control tests](../../test/scene/controls.test.ts). |
 | 85-8 Projected decals | B | done | [Geometry tool tests](../../test/asset/geometry-tools.test.ts). |
 | 85-9 Rounded boxes | B | done | [Geometry tool tests](../../test/asset/geometry-tools.test.ts). |
@@ -89,10 +89,10 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | 87-1 Screen-space reflections | A | partial | [Passes and CPU twin](../../examples/support/ssr/ssr-math.ts) exist outside the engine; no setting, inputs or probe fallback. |
 | 87-2 Water reflections selectable on their own | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
 | 87-3 GTAO with a world radius | A | absent | The forward pass writes no [normal or ambient target](../../src/render/forward-pass.ts). |
-| 87-4 FXAA | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 87-4 FXAA | A | done | [The antialias page](../../examples/antialias-check/main.ts): nearer the reference, equal to its CPU twin, on both backends. |
 | 87-5 SSAO evaluation | B | partial | [`contactLighting`](../../src/materials/interior.ts) is the candidate; it is not compared with GTAO. |
-| 87-6 SMAA | B | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
-| 87-7 Motion blur | B | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 87-6 SMAA | B | done | [The antialias page](../../examples/antialias-check/main.ts): nearer the reference than FXAA, equal to its CPU twin, on both backends. |
+| 87-7 Motion blur | B | done | [The antialias page](../../examples/antialias-check/main.ts): blurs by the motion only, a resting camera changes nothing. |
 | 87-8 SSGI test | B | absent | Only the bounce term of contact lighting; the test must use [diffuse GI](../reference/api/gi.md). |
 | 87-9 Texture background | B | absent | A scene has [`clearColor`](../../src/engine.ts) only. |
 | 87-10 Six-face camera | B | absent | [Environments](../../src/render/environments.ts) bake given images, with no capture. |
@@ -140,8 +140,8 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
 | M0-1 Camera tracks, captures and a frozen control | A | done | [Measurement tracks](measurement-tracks.md) with ID and depth captures and a recorded control revision. |
-| M1-1 Per-view coordinate record | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
-| M1-2 Separate history validity flags | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| M1-1 Per-view coordinate record | A | done | [View record tests](../../test/render/view-record.test.ts), with the unjittered camera in [its own tests](../../test/render/view-unjitter.test.ts). |
+| M1-2 Separate history validity flags | A | done | [History tests per view](../../test/render/temporal-views.test.ts): cut, resize, replacement and recycled views. |
 | M1-3 Inspector counters | A | absent | No rejection, bounds or Hi-Z counters in [the statistics](../../src/render/stats.ts). |
 | M1-4 `min` depth rule for occlusion | A | partial | [The resolve](../../shaders/post-depth.wgsl.ts) takes `max`; there is no `min` pyramid or hole test. |
 
@@ -206,10 +206,10 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| V1-1 Hierarchy | independent | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
-| V1-2 Conservative bounds | independent | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| V1-1 Hierarchy | independent | done | [Tree tests](../../test/render/cull-tree.test.ts) against the flat scan; [the page](../../examples/culling-check/main.ts) shows equal pictures and counts. |
+| V1-2 Conservative bounds | independent | done | [Scene culling tests](../../test/render/cull-scene.test.ts) and [hook bounds](../../test/render/hook-bounds.test.ts); uncertain items stay visible. |
 | V1-3 Size and distance cutoffs | independent | partial | On a branch: cutoffs work there; the fade at a cutoff is not written. |
-| V1-4 Separate lists per view | independent | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| V1-4 Separate lists per view | independent | done | [Scene culling tests](../../test/render/cull-scene.test.ts) and [the page](../../examples/culling-check/main.ts): each view and shadow keeps its own list. |
 | V2-1 Indirect draws | independent | absent | Only a [benchmark pilot](../../bench/cluster-lod/gpu/pool.ts). |
 | V2-2 Two-phase culling | independent | absent | No early depth phase in [the forward pass](../../src/render/forward-pass.ts). |
 | V2-3 Screen-rectangle test | independent | partial | A [CPU version](../../src/cluster-lod/visibility.ts) covers clusters and authored quads. |
