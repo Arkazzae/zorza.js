@@ -77,7 +77,9 @@ if (hinge) door.setVisible(hinge.source, true);
 
 `authoredCameras(source)` gives one set of camera options per node with a camera, in traversal order. Each has a `node` source index. With no cameras the result is empty. The pose includes parent transforms and roll. The viewport determines aspect. Perspective uses an infinite far plane. Orthographic height uses twice the absolute vertical magnification and a zero near plane becomes a small positive distance. Original values remain in `source.cameras`.
 
-`addAuthoredModel(scene, content, name, options?)` places the baked meshes once and adds one light per referring node. Allow space for hidden lights too. Point and spot lights without a range use `options.defaultRange` (100 scene units by default). Points and lines remain separate in `pack.lines()` and do not follow these visibility flags. From 0.9.0 `model` is the model name, `sources()` lists the source indices and `localVisible(index)` returns the local flag. `movement(index)` returns where groups have moved the node, as translation, scale and rotation quaternion; `zorzajs/snapshot` saves it. This helper restores the initial pose. Use the existing animation API for joint motion.
+`addAuthoredModel(scene, content, name, options?)` places the baked meshes once and adds one light per referring node. Allow space for hidden lights too. Point and spot lights without a range use `options.defaultRange` (100 scene units by default). Points and lines remain separate in `pack.lines()` and do not follow these visibility flags.
+
+From 0.9.0 `model` is the model name, `sources()` lists the source indices and `localVisible(index)` returns the local flag. `movement(index)` returns where groups have moved the node, as translation, scale and rotation quaternion; `zorzajs/snapshot` saves it. This helper restores the initial pose. Use the existing animation API for joint motion.
 
 Import `addAuthoredModel` and the `AuthoredModel` type from `zorzajs`. The reader entry `zorzajs/asset` can inspect the scene and return camera options without depending on engine types.
 
