@@ -60,6 +60,19 @@ test('a hinge inside a group turns its door, and a uniform scale above applies t
   assert.deepEqual(seen, ['house', 'hinge', 'door']);
 });
 
+test('worldPosition of an object in a group is its node\'s only after the frame; a child of an object is current', async (t) => {
+  const s = await open(t);
+  const group = s.scene.createGroup();
+  const linked = s.scene.add('tri'), parent = s.scene.add('tri'), child = s.scene.add('tri', { parent });
+  const node = group.add(linked);
+  s.frame();
+  group.position.x = 5;
+  parent.position.x = 7;
+  near([linked.worldPosition.x, node.worldPosition.x, child.worldPosition.x], [0, 5, 7], 'before the frame');
+  s.frame();
+  near([linked.worldPosition.x], [5], 'after the frame');
+});
+
 test('a node writes only when its subtree changed', async (t) => {
   const s = await open(t);
   const a = s.scene.createGroup(), b = s.scene.createGroup();

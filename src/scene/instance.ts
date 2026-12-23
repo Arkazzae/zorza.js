@@ -10,7 +10,8 @@
 //
 // A child (parent at creation, or set later) has its position, rotation and scale in its parent's space: they are its
 // attachment offset (src/scene/attachments.ts), which the resolver composes into the slot each frame. worldPosition
-// composes the chain on read, so it is right before the frame's resolve too.
+// composes that chain on read, so it is right before the frame's resolve too. A group's node writes the slot at the
+// frame's sync (groups.ts), so until then an object linked into one reads its last pose.
 //
 // One angle (rotation.x, .y, .z) is known only from creation without a quaternion or after rotation.set. Any other
 // writer of the four quaternion numbers (physics, animation, a bulk array, a parent's removal under 'detach', the
@@ -860,7 +861,11 @@ export class Instance {
     setDynamicMorphWeights(this._root.dyn!, s, weights, offset);
   }
 
-  /** Its place in the world in metres, its parents' poses applied, as the next frame draws it. Read-only. */
+  /**
+   * Its place in the world in metres, its parents' poses applied: for a child of an object, as the next frame draws it.
+   * An object in a group (group.add), and a child of one, reads what the last frame wrote: the node's worldPosition is
+   * the current one. Read-only.
+   */
   get worldPosition(): WorldPosition { this._slot(); return this._world ??= new WorldPosition(this); }
 
   /** The object it hangs from, or null. A parent that scene.add did not make reads as null. @default null */
