@@ -117,7 +117,7 @@ test('texture placement: a scale and offset shared by every texture is folded; n
   assert.deepEqual(p.fold, [3, 2, 0.25, 0]);      // the file's own numbers, exactly
   assert.deepEqual(p.residual, {
     baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null, transmission: null, thickness: null,
-    clearcoat: null, clearcoatRoughness: null, clearcoatNormal: null,
+    clearcoat: null, clearcoatRoughness: null, clearcoatNormal: null, sheenColor: null, sheenRoughness: null, diffuseRoughness: null, iridescence: null, iridescenceThickness: null, anisotropy: null,
   });
   assert.deepEqual(p.notes, []);
   // An untransformed or untextured material has no placement at all.
@@ -125,7 +125,7 @@ test('texture placement: a scale and offset shared by every texture is folded; n
   assert.equal(basisSlot(material({})), null);
   const none = {
     baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null, transmission: null, thickness: null,
-    clearcoat: null, clearcoatRoughness: null, clearcoatNormal: null,
+    clearcoat: null, clearcoatRoughness: null, clearcoatNormal: null, sheenColor: null, sheenRoughness: null, diffuseRoughness: null, iridescence: null, iridescenceThickness: null, anisotropy: null,
   };
   assert.deepEqual(placeMaterialUv(material({})), { fold: null, secondary: [], residual: none, total: none, notes: [] });
 });

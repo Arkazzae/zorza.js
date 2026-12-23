@@ -264,6 +264,12 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
           [mat.clearcoat?.texture ?? null, total.clearcoat, 'clearcoatTexture'],
           [mat.clearcoat?.roughnessTexture ?? null, total.clearcoatRoughness, 'clearcoatRoughnessTexture'],
           [mat.clearcoat?.normalTexture ?? null, total.clearcoatNormal, 'clearcoatNormalTexture'],
+          [mat.sheen?.colorTexture ?? null, total.sheenColor, 'sheenColorTexture'],
+          [mat.sheen?.roughnessTexture ?? null, total.sheenRoughness, 'sheenRoughnessTexture'],
+          [mat.diffuseRoughness?.texture ?? null, total.diffuseRoughness, 'diffuseRoughnessTexture'],
+          [mat.iridescence?.texture ?? null, total.iridescence, 'iridescenceTexture'],
+          [mat.iridescence?.thicknessTexture ?? null, total.iridescenceThickness, 'iridescenceThicknessTexture'],
+          [mat.anisotropy?.texture ?? null, total.anisotropy, 'anisotropyTexture'],
         ] as const;
         for (const [ref, map, slot] of refs) {
           if (!ref || ref.texCoord !== set) continue;

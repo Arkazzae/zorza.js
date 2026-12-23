@@ -11,7 +11,7 @@ import type { TextureDesc } from '../scene-contract/content-types.ts';
 import type { FogSpace } from './fog.ts';
 import {
   CLAMP_SAMPLER_KEY, DEFAULT_SAMPLER_KEY, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
-  FEATURE_TRANSMISSION_MAP, GROUP_ABSENT_SHIFT, NO_HOOK_TEXTURES, buildResolvedMaterialTables, featureSpecular, groupFeatures, materialFeatures2,
+  FEATURE_TRANSMISSION_MAP, GROUP_ABSENT_SHIFT, NO_HOOK_TEXTURES, buildResolvedMaterialTables, featureSpecular, groupFeatures, materialFeatures2, FEATURE_LOBES, lobeCode,
   materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, samplerKey,
   withCapacity, dirtyRun, nextDirtyRun, type MaterialHook, type MaterialSet, type SamplerState,
 } from './materials.ts';
@@ -161,6 +161,7 @@ export function makeMaterialGroup(
   // A material with group-1 textures beyond the engine's (specular, glass, the coat) has a group of its own and binds
   // the plain one in the shadow pass.
   const coat = word & FEATURE_CLEARCOAT ? m.clearcoat! : null;
+  const word2 = materialFeatures2(m);
   const extra = spec !== 0 || coat !== null;
   let plainGroup = plain.get(key);
   if (!extra || plainGroup === undefined) {
@@ -172,7 +173,7 @@ export function makeMaterialGroup(
   }
   if (!extra) return { group: plainGroup, plain: plainGroup };
   if (!featureLayout) fail(`material ${i} (${m.name}): KHR_materials_specular, glass or a clear coat needs the extended material layout`);
-  const features = groupFeatures(word, materialFeatures2(m)) | hookGroup;
+  const features = groupFeatures(word, word2) | hookGroup;
   const group = device.createBindGroup({
     label,
     layout: featureLayout(features),
@@ -194,6 +195,7 @@ export function makeMaterialGroup(
           { binding: 21, resource: pick(coat.normalTexture, 'normal', defaults.flatNormal).createView() },
         ]),
       ].filter((_, k) => !((features >>> (GROUP_ABSENT_SHIFT + k)) & 1)),
+      ...((word2 & FEATURE_LOBES) !== 0 ? lobeCode.m!.entries(m, word2, pick, defaults) : []),
     ],
   });
   return { group, plain: plainGroup };

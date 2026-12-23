@@ -80,6 +80,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('sdr-check', 'webgl2'),
   example('blend-order-check', 'both'),
   example('clearcoat-check', 'both'),
+  example('lobes-check', 'both'),
   example('refraction-check', 'both'),
   example('volume-light-check', 'both'),
   example('weather-check', 'both'),

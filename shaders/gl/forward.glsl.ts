@@ -152,7 +152,9 @@ export function forwardFragmentSamplers(o: ForwardGlslOptions): number {
     + (o.mapClearcoat ? 1 : 0) + (o.mapClearcoatRoughness ? 1 : 0) + (o.mapClearcoatNormal ? 1 : 0)
     // lights, the environment and ambient cubes, the lightmaps and the shadow atlas; a custom environment's BRDF table.
     + (lit ? 5 + (o.customEnvironment ? 1 : 0) : 0)
-    + (o.glass && !o.glassFallback ? 1 : 0) + (o.volumeGlass || o.volumeFade ? 2 : 0);
+    + (o.glass && !o.glassFallback ? 1 : 0) + (o.volumeGlass || o.volumeFade ? 2 : 0)
+    // A KHR lobe's maps (materials.ts: bits 1–6 of the second word).
+    + (o.features2 ? Array.from(((o.features2 >>> 1) & 63).toString(2)).filter(Number).length : 0);
 }
 
 /** The uniform name of each unit, as linkForward points the program's samplers at them. */

@@ -80,6 +80,68 @@ For water seen at a grazing angle, try `glass.refractionEdgeFade: 0.06`. This fa
 
 For moving ripples, list `'normal'` in `animatedUv` and scroll the material’s `normalTexture` with `scene.materials[material].setTextureTransform`. The same shading normal steers highlights and refraction. Keep physical depth in the thickness map. Glass does not infer thickness from scene depth.
 
+### Material lobes
+
+`MaterialDesc.sheen` adds a soft lobe that shows at grazing angles, as on cloth, over the material and under its clear coat ([KHR_materials_sheen](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_sheen)). It works on both backends, and a packed glTF file with the extension fills it in.
+
+```ts
+const velvet: MaterialDesc = {
+  name: 'velvet', color: [0.1, 0.02, 0.03], roughness: 0.9,
+  sheen: { color: '#ff8899', roughness: 0.5 },
+};
+```
+
+<!-- members: zorzajs MaterialSheen -->
+| `MaterialSheen` | Default | Contents |
+| --- | --- | --- |
+| `color` | black | Linear RGB or `'#rrggbb'`. Black turns the lobe off, and the material draws as without it. |
+| `roughness` | 0 | In [0, 1]. Values under 0.07 draw as 0.07. |
+| `colorTexture` | none | A `color` texture that multiplies `color`. |
+| `roughnessTexture` | none | A texture whose alpha multiplies `roughness`. It can be `colorTexture`. |
+| `uv` | identity | One placement for both textures, `[a, b, c, d, tx, ty]`. |
+
+The material under the sheen is dimmed by what the sheen reflects. That amount comes from a 16 by 16 table, within 0.014 of the exact integral for a roughness of 0.3 or more and within 0.12 below that. The environment has no levels filtered for this lobe, so sheen reflects the diffuse irradiance, which is exact only under a uniform environment.
+
+`MaterialDesc.diffuseRoughness` makes the diffuse surface rough, as unglazed clay, plaster or felt is: less light comes back toward the viewer from the lit middle and more from the edges ([KHR_materials_diffuse_roughness](https://github.com/KhronosGroup/glTF/pull/2481), a Khronos draft). The model is the energy-preserving Oren-Nayar lobe of Portsmouth, Kutz and Hill (2025), for direct light and for the light of the environment.
+
+<!-- members: zorzajs MaterialDiffuseRoughness -->
+| `MaterialDiffuseRoughness` | Default | Contents |
+| --- | --- | --- |
+| `roughness` | 0 | In [0, 1]. 0 is off, and the material draws as without it. |
+| `texture` | none | A linear texture whose red channel multiplies `roughness`. |
+| `uv` | identity | The texture's placement, `[a, b, c, d, tx, ty]`. |
+
+`MaterialDesc.iridescence` lays a thin film over the surface whose interference tints what it reflects, as on a soap bubble or heat-tinted steel ([KHR_materials_iridescence](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_iridescence)).
+
+<!-- members: zorzajs MaterialIridescence -->
+| `MaterialIridescence` | Default | Contents |
+| --- | --- | --- |
+| `strength` | 0 | In [0, 1]. 0 is off, and the material draws as without it. |
+| `ior` | 1.3 | The film's index of refraction, at least 1. |
+| `thicknessMinimum` | 100 | Thickness in nanometres where the thickness texture is 0. |
+| `thicknessMaximum` | 400 | Thickness in nanometres where the texture is 1, and without a texture. |
+| `strengthTexture` | none | A linear texture whose red channel multiplies `strength`. |
+| `thicknessTexture` | none | A linear texture whose green channel picks the thickness. It can be `strengthTexture`. |
+| `uv` | identity | One placement for both textures, `[a, b, c, d, tx, ty]`. |
+
+The film's colour follows the angle of view and the thickness, and is the same for every light. A film of thickness 0 is no film.
+
+`MaterialDesc.anisotropy` stretches the highlight along a direction of the surface, as on brushed or turned metal ([KHR_materials_anisotropy](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_anisotropy)). The direction is in the frame of the mesh's tangents, which `buildMesh` and the packer generate where a mesh has none.
+
+<!-- members: zorzajs MaterialAnisotropy -->
+| `MaterialAnisotropy` | Default | Contents |
+| --- | --- | --- |
+| `strength` | 0 | In [0, 1]. 0 is off, and the material draws as without it. |
+| `rotation` | 0 | Turn of the direction from the tangent toward the bitangent, in radians. |
+| `texture` | none | A linear texture: the direction in red and green, and blue multiplying `strength`. |
+| `uv` | identity | The texture's placement, `[a, b, c, d, tx, ty]`. It does not turn the direction. |
+
+The environment is read once, about a normal bent along the direction. So its reflection leans the right way but is not smeared along the highlight.
+
+The textures of one material's lobes share one placement, and `createScene` refuses two different ones by name. It refuses a lobe on glass, on a hooked or shader-definition material and on an impostor. An unlit material ignores it.
+
+Where the material's textures are more than a shader stage samples, it draws without some of them, and the console says so. They go in this order: the diffuse roughness map, the sheen roughness map, the iridescence thickness map, the whole iridescence, the whole anisotropy, the whole sheen.
+
 ### Light kinds
 
 | Kind | Required fields in addition to `kind` |

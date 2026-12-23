@@ -304,6 +304,71 @@ export interface MaterialClearcoat {
   readonly uv?: ArrayLike<number>;
 }
 
+/*
+ * The four lobes below (KHR_materials_sheen, _anisotropy, _iridescence, _diffuse_roughness) change how a lit material
+ * reflects. A lobe whose factor is 0 (the default) is off and leaves the material as without it. They are ignored on an
+ * unlit material, and refused with transmission, a custom hook or shader definition and an impostor. Their textures
+ * share one placement (`uv`, [a, b, c, d, tx, ty] as MaterialDesc.normalUv); two that give different ones are refused.
+ * Where one shader stage samples fewer textures than the material has, maps are left out with a console warning.
+ */
+
+/** KHR_materials_sheen: a soft lobe at grazing angles, as on cloth, over the material and under its coat. */
+export interface MaterialSheen {
+  /** Sheen colour, linear RGB or '#rrggbb'; black is off. @default black */
+  readonly color?: readonly [number, number, number] | ArrayLike<number> | string;
+  /** Sheen roughness in [0, 1], drawn as at least 0.07. @default 0 */
+  readonly roughness?: number;
+  /** Index into SceneContent.textures (usage 'color'): the colour, in RGB. */
+  readonly colorTexture?: number;
+  /** Index into SceneContent.textures: the roughness, in A. May be `colorTexture`, whose alpha stays linear. */
+  readonly roughnessTexture?: number;
+  /** One placement for both textures, [a, b, c, d, tx, ty]. @default identity */
+  readonly uv?: ArrayLike<number>;
+}
+
+/**
+ * KHR_materials_diffuse_roughness (a Khronos draft): the diffuse lobe becomes an energy-preserving Oren-Nayar one, as
+ * on unglazed clay, plaster or felt.
+ */
+export interface MaterialDiffuseRoughness {
+  /** Diffuse roughness in [0, 1]; 0 is off. @default 0 */
+  readonly roughness?: number;
+  /** Index into SceneContent.textures: multiplies `roughness`, read in R. @default none */
+  readonly texture?: number;
+  /** The texture's placement, [a, b, c, d, tx, ty]. @default identity */
+  readonly uv?: ArrayLike<number>;
+}
+
+/** KHR_materials_iridescence: a thin film over the surface, whose interference tints what it reflects. */
+export interface MaterialIridescence {
+  /** Strength in [0, 1]; 0 is off. @default 0 */
+  readonly strength?: number;
+  /** Index of refraction of the film, at least 1. @default 1.3 */
+  readonly ior?: number;
+  /** Film thickness in nanometres where the thickness texture is 0. @default 100 */
+  readonly thicknessMinimum?: number;
+  /** Film thickness in nanometres where the texture is 1, and without a texture. @default 400 */
+  readonly thicknessMaximum?: number;
+  /** Index into SceneContent.textures: multiplies `strength`, read in R. @default none */
+  readonly strengthTexture?: number;
+  /** Index into SceneContent.textures: the thickness, read in G. It can be `strengthTexture`. @default none */
+  readonly thicknessTexture?: number;
+  /** One placement for both textures, [a, b, c, d, tx, ty]. @default identity */
+  readonly uv?: ArrayLike<number>;
+}
+
+/** KHR_materials_anisotropy: a highlight stretched along a direction of the tangent plane, as on brushed metal. */
+export interface MaterialAnisotropy {
+  /** Strength in [0, 1]; 0 is off. @default 0 */
+  readonly strength?: number;
+  /** Turn of the direction from the mesh's tangent toward its bitangent, in radians. @default 0 */
+  readonly rotation?: number;
+  /** Index into SceneContent.textures: the direction in RG, in [-1, 1], and B multiplying `strength`. @default none */
+  readonly texture?: number;
+  /** The texture's placement, [a, b, c, d, tx, ty]; it does not turn the direction. @default identity */
+  readonly uv?: ArrayLike<number>;
+}
+
 /**
  * A texture slot whose placement can be animated (MaterialDesc.animatedUv, Material.setTextureTransform): base colour,
  * normal, ORM, emissive, or the specular textures (one placement serves both).
@@ -419,6 +484,14 @@ export interface MaterialDesc {
    * Both backends support a coat over glass.
    */
   readonly clearcoat?: MaterialClearcoat;
+  /** KHR_materials_sheen. */
+  readonly sheen?: MaterialSheen;
+  /** KHR_materials_anisotropy. The mesh's tangents give the direction's frame. */
+  readonly anisotropy?: MaterialAnisotropy;
+  /** KHR_materials_iridescence. */
+  readonly iridescence?: MaterialIridescence;
+  /** KHR_materials_diffuse_roughness. */
+  readonly diffuseRoughness?: MaterialDiffuseRoughness;
   /**
    * A baked impostor (src/pack/impostor.ts): the material draws its mesh,
    * which must be an impostor quad (src/asset/impostor-mesh.ts impostorQuad: the bounding sphere's cube), as a quad

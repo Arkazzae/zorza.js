@@ -46,19 +46,22 @@ export function affineOfTransform(t: TocTextureTransform | null): UvAffine {
  */
 export type UvSlot =
   | 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'specularColor' | 'transmission' | 'thickness'
-  | 'clearcoat' | 'clearcoatRoughness' | 'clearcoatNormal';
+  | 'clearcoat' | 'clearcoatRoughness' | 'clearcoatNormal' | 'sheenColor' | 'sheenRoughness' | 'diffuseRoughness' | 'iridescence' | 'iridescenceThickness' | 'anisotropy';
 export const UV_SLOTS: readonly UvSlot[] = [
   'baseColor', 'normal', 'orm', 'emissive', 'specular', 'specularColor', 'transmission', 'thickness',
-  'clearcoat', 'clearcoatRoughness', 'clearcoatNormal',
+  'clearcoat', 'clearcoatRoughness', 'clearcoatNormal', 'sheenColor', 'sheenRoughness', 'diffuseRoughness', 'iridescence', 'iridescenceThickness', 'anisotropy',
 ];
 
 /** Each slot that holds a tangent-space normal map: the material's own and its coat's. */
 export const NORMAL_SLOTS = ['normal', 'clearcoatNormal'] as const satisfies readonly UvSlot[];
 export type NormalSlot = (typeof NORMAL_SLOTS)[number];
 
-/** Whether the material has a normal map, its own or its coat's: either needs tangents, and turns with its UVs. */
+/**
+ * Whether the material reads its mesh's tangent frame: a normal map, its own or its coat's, or anisotropy. Such a
+ * material needs tangents split at mirrored UV seams and keeps a mirrored placement out of the stored UVs.
+ */
 export function hasNormalMap(m: TocMaterial): boolean {
-  return m.normalTexture !== null || (m.clearcoat?.normalTexture ?? null) !== null;
+  return m.normalTexture !== null || (m.clearcoat?.normalTexture ?? null) !== null || m.anisotropy !== undefined;
 }
 
 /** The texture of each renderer slot. The ORM slot is the metallic-roughness image (an occlusion-only image is not bound). */
@@ -69,6 +72,11 @@ export function slotRefs(m: TocMaterial): Record<UvSlot, TocTextureRef | null> {
     transmission: m.glass?.transmissionTexture ?? null, thickness: m.glass?.thicknessTexture ?? null,
     clearcoat: m.clearcoat?.texture ?? null, clearcoatRoughness: m.clearcoat?.roughnessTexture ?? null,
     clearcoatNormal: m.clearcoat?.normalTexture ?? null,
+    sheenColor: m.sheen?.colorTexture ?? null, sheenRoughness: m.sheen?.roughnessTexture ?? null,
+    diffuseRoughness: m.diffuseRoughness?.texture ?? null,
+    iridescence: m.iridescence?.texture ?? null,
+    iridescenceThickness: m.iridescence?.thicknessTexture ?? null,
+    anisotropy: m.anisotropy?.texture ?? null,
   };
 }
 
@@ -76,7 +84,7 @@ export function slotRefs(m: TocMaterial): Record<UvSlot, TocTextureRef | null> {
 function noSlots<T>(): Record<UvSlot, T | null> {
   return {
     baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null, transmission: null, thickness: null,
-    clearcoat: null, clearcoatRoughness: null, clearcoatNormal: null,
+    clearcoat: null, clearcoatRoughness: null, clearcoatNormal: null, sheenColor: null, sheenRoughness: null, diffuseRoughness: null, iridescence: null, iridescenceThickness: null, anisotropy: null,
   };
 }
 
@@ -146,6 +154,7 @@ const SLOT_LABEL: Record<UvSlot, string> = {
   baseColor: 'baseColorTexture', normal: 'normalTexture', orm: 'metallicRoughnessTexture', emissive: 'emissiveTexture',
   specular: 'specularTexture', specularColor: 'specularColorTexture', transmission: 'transmissionTexture', thickness: 'thicknessTexture',
   clearcoat: 'clearcoatTexture', clearcoatRoughness: 'clearcoatRoughnessTexture', clearcoatNormal: 'clearcoatNormalTexture',
+  sheenColor: 'sheenColorTexture', sheenRoughness: 'sheenRoughnessTexture', diffuseRoughness: 'diffuseRoughnessTexture', iridescence: 'iridescenceTexture', iridescenceThickness: 'iridescenceThicknessTexture', anisotropy: 'anisotropyTexture',
 };
 
 /** A linear part counts as a scale when its off-diagonal terms are rounding noise next to the diagonal. */

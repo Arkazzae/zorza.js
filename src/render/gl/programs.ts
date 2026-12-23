@@ -49,7 +49,7 @@ const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH |
 const FEATURE_NAMES: readonly (readonly [number, string])[] = [];
 
 /** Second-word bits they draw (materials.ts materialFeatures2). */
-const SUPPORTED2 = 0;
+const SUPPORTED2 = 0x1ff;
 
 /**
  * What the WebGL 2 renderer cannot draw yet in a forward feature word, as words for an error message, or null
@@ -152,6 +152,8 @@ export interface GlPrograms {
   coatGlass?: typeof import('./coat-glass.ts').GL_COAT_GLASS;
   /** The texture limits of a context below what WebGL 2 promises (low-limits.ts), set at the start; absent on every other. */
   low?: LowLimits;
+  /** The KHR lobes' text (shaders/gl/lobes.glsl.ts), set by the scene that first declares one, before its programs. */
+  lobes?: typeof import('../../../shaders/gl/lobes.glsl.ts').GL_LOBES;
   byMode?: GlVariant[][];
 }
 
@@ -252,8 +254,10 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
 
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
   const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl);
-  const stock = o.glass && o.clearcoat ? p.coatGlass!.glsl(forwardFragmentGlsl(o, p.rangeCompressed)) : forwardFragmentGlsl(o, p.rangeCompressed);
-  const base = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hook?.textures.length ?? 0) : stock;
+  let stock = o.glass && o.clearcoat ? p.coatGlass!.glsl(forwardFragmentGlsl(o, p.rangeCompressed)) : forwardFragmentGlsl(o, p.rangeCompressed);
+  if (o.features2) stock = p.lobes!.glsl(stock, o.features2);
+  // A lobe program's maps take the hook textures' units, all of the slots' (shaders/gl/lobes.glsl.ts bindLobes).
+  const base = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hook?.textures.length ?? (o.features2 ? 6 : 0)) : stock;
   const fragment = o.volumeGlass || o.volumeFade ? p.volumeGlass!.volumeForwardGlsl(base, o.volumeGlass === true, o.additive === true) : base;
   // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.
   const texts = hook !== null ? glHookTools().gl.hookForwardGlsl(vertex, fragment, hook)
@@ -298,6 +302,7 @@ function finishForward(p: GlPrograms, s: StartedProgram, hook: HookDef | null = 
   p.irradianceText?.bind(gl, program);
   p.volumeGlass?.bindGlVolumeGlass(gl, program, p.volumeDivisor);
   p.coatGlass?.bind(gl, program);
+  p.lobes?.bind(gl, program);
   bindHookTextures(gl, program, hook);
   const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`);
   return { program, firstInstance, stretchBase: gl.getUniformLocation(program, 'stretchBase'), baseVertex: gl.getUniformLocation(program, 'baseVertex') };

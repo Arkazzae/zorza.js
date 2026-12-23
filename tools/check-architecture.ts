@@ -350,7 +350,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
 export const SHADER_TABLES: readonly string[] = [
   'src/render/bindings.ts', 'src/render/output-bindings.ts', 'src/render/frame-uniforms.ts', 'src/render/instance-layout.ts',
   'src/render/lights.ts', 'src/render/material-layout.ts', 'src/render/post-settings.ts', 'src/render/post-tonemap.ts',
-  'src/render/lighting-layout.ts',
+  'src/render/lighting-layout.ts', 'src/render/lobe-layout.ts',
   'src/render/struct-layout.ts', 'src/render/brdf.ts', 'src/render/taa-math.ts', 'src/render/particle-layout.ts',
   'src/render/volume-layout.ts', 'src/render/gl/struct-glsl.ts',
 ];
@@ -508,6 +508,12 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/gl/volume-pass.ts', why: 'WebGL 2 volumetric media, loaded only when a scene declares a volume' },
   { path: 'shaders/volume-glass.wgsl.ts', why: 'WebGPU volumetric transport through glass' },
   { path: 'shaders/gl/volume-glass.glsl.ts', why: 'WebGL 2 volumetric transport through glass' },
+  { path: 'src/render/lobes.ts', why: 'the KHR material lobes, loaded by the first scene that declares one' },
+  { path: 'src/render/gl/lobes.ts', why: 'WebGL 2 half of the KHR material lobes, loaded with them' },
+  { path: 'src/render/lobe-layout.ts', why: 'the KHR lobes\' texture slots, loaded with them' },
+  { path: 'shaders/lobes.wgsl.ts', why: 'WebGPU text of the KHR material lobes' },
+  { path: 'shaders/gl/lobes.glsl.ts', why: 'WebGL 2 text of the KHR material lobes' },
+  { path: 'shaders/sheen-albedo.ts', why: 'the sheen albedo table, loaded with the lobe texts' },
   { path: 'shaders/coat-glass.wgsl.ts', why: 'WebGPU clearcoat over glass, loaded by the first scene that declares one' },
   { path: 'shaders/gl/coat-glass.glsl.ts', why: 'WebGL 2 clearcoat over glass, loaded by the first scene that declares one' },
   { path: 'src/render/coat-glass.ts', why: 'WebGPU clearcoat over glass, loaded by the first scene that declares one' },
