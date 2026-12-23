@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addAuthoredModel } from '../../src/asset/authored-visibility.ts';
+import { loadModel } from '../../src/asset/load-model.ts';
 import type { LoadedModel } from '../../src/asset/loaded-model.ts';
 import { openPack, type Pack } from '../../src/asset/pack-reader.ts';
 import { EngineError } from '../../src/core/assert.ts';
@@ -140,6 +141,17 @@ test('withVariants loads the variant materials and textures; without it they are
   assert.deepEqual(b.meshes, a.meshes.map((m, i) => ({ ...m, submeshes: b.meshes[i].submeshes })));
   assert.deepEqual(b.meshes.map((m) => m.submeshes.length), a.meshes.map((m) => m.submeshes.length));
   assert.equal(withVariants(wrapped), wrapped);
+});
+
+test('a model of loadModel, whose pack streams in, takes variants', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(new Uint8Array(packBytes())));
+  const chair = withVariants(await loadModel('chair.zpk', { name: 'chair' }));
+  await engineWith('webgl2', async (engine) => {
+    const scene = await engine.createScene({ models: { chair } });
+    const o = scene.add('chair');
+    selectVariant(o, 'gold');
+    assert.deepEqual(chairDraws(scene, o), GOLD);
+  });
 });
 
 test('a model loaded without the option lists its variants, and selecting says what is missing', async () => {

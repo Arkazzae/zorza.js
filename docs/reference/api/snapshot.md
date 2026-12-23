@@ -25,7 +25,7 @@ It throws `EngineError` when the scene is destroyed or was created with `SceneOp
 | `cameras` | The cameras to keep, by name |
 | `placements` | The `addAuthoredModel` placements to keep, by an id of your choice |
 | `post` | `engine.post`, to keep the post-processing settings |
-| `variants` | Names the material choice of an object, in place of its materials |
+| `variants` | Names your own material choice of an object, in place of its materials |
 | `onOmitted` | Called once for each kind of thing that the snapshot leaves out |
 
 Without `placements`, the instances of a placement are saved as plain instances.
@@ -185,7 +185,9 @@ A group or linked object keeps its `SceneNode.id`. Another instance gets an id s
 
 ## Material choices
 
-`variants` is `{ of(object): string | null; select(object, variant): boolean }`. `of` returns the name of the object's current choice, or `null` to save its materials. `select` applies a saved name and returns `false` when it does not exist.
+A snapshot saves the variant that [`zorzajs/variants`](variants.md) selected and restores it, with no option to set. The restored content must come from `withVariants`. A name the model lacks is listed in `missing`, and the object keeps the default materials.
+
+The `variants` option is for material choices of your own. It is `{ of(object): string | null; select(object, variant): boolean }`. `of` returns the name of the object's current choice, or `null` to save its materials. `select` applies a saved name and returns `false` when it does not exist. An option you pass replaces the built-in handling.
 
 ## Relation to glTF export
 

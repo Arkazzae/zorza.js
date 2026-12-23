@@ -215,3 +215,7 @@ The package manifest is available as the `default` export of a JSON import.
 
 - `applyLayout`, `computeLayout`, `createLayout`, `createLocale`, `createMenu`, `layoutColumn`, `layoutNode`, `layoutRow`
 - `spriteNode`, `textNode`
+
+## `zorzajs/variants`
+
+- `activeVariant`, `linkVariants`, `selectVariant`, `variantNames`, `withVariants`
