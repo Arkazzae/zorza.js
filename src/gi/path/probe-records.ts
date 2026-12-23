@@ -8,6 +8,9 @@ export const PROBE_FIELD_FLOATS = 33;
 /** vec4 per job of the reduced results. */
 export const PROBE_RESULT_VECTORS = 14;
 
+/** One probe of a batch, 32 B: its origin, then the cosine and sine of its turn about y. */
+export const PathProbeJobStruct = defineStruct('ProbeJob', [['origin', 'vec4f'], ['turn', 'vec4f']]);
+
 /** One batch's constants, 80 B: the receiver's grid as GridLookup reads it, and the batch's size. */
 export const PathProbeStruct = defineStruct('PathProbe', [
   ['lo', 'vec3f'], ['jobs', 'u32'], ['hi', 'vec3f'], ['rays', 'u32'], ['inverse', 'vec3f'], ['reach', 'f32'],
