@@ -469,3 +469,21 @@ test('the packed morph section decodes to what the reader gives the renderer, by
   assert.equal(desc.morph?.attributes, 1);
   assert.equal(sec.rawLength, 2 * 4 * MORPH_WORDS[1] * 4);
 });
+
+test('a target attribute named after something every object has is ignored like any unknown one', async () => {
+  const g = new GltfBuilder();
+  const position = g.accessor(QUAD.positions, 'VEC3', { minMax: true });
+  const moved = g.accessor(QUAD.positions.map(v => v * 0.5), 'VEC3');
+  const mesh = g.mesh({
+    primitives: [{
+      attributes: { POSITION: position, NORMAL: g.accessor(QUAD.normals, 'VEC3'), TEXCOORD_0: g.accessor(QUAD.uvs, 'VEC2') },
+      indices: g.accessor(QUAD.indices, 'SCALAR', { componentType: 5123 }),
+      targets: [{ POSITION: moved, constructor: moved, ['__proto__']: moved, toString: moved }],
+    }],
+  });
+  g.scene([g.node({ mesh })]);
+  const { desc, warnings } = await packed(g.glb());
+  assert.equal(desc.morph?.targetCount, 1);
+  assert.equal(desc.morph?.attributes, 1);
+  for (const name of ['constructor', '__proto__', 'toString']) assert.ok(warnings.some(w => w.includes(name)), name);
+});

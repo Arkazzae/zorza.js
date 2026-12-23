@@ -313,7 +313,7 @@ function readTargets(
     const target = targets[t] as Record<string, unknown>;
     if (typeof target !== 'object' || target === null) fail(glb, `${where} targets[${t}] is not an object`);
     for (const key of Object.keys(target)) {
-      if (!(key in allowed)) { ignored.add(key); continue; }
+      if (!Object.hasOwn(allowed, key)) { ignored.add(key); continue; }
       if (key === 'NORMAL' && !hasNormal) continue;
       if (key === 'TANGENT' && !hasTangent) continue;
       const what = `${where} targets[${t}].${key}`;
