@@ -521,3 +521,20 @@ test('removing a packed node ends the handles under it', async (t) => {
   refuses(() => group.add(s.model.node(0)), /removed/);
   assert.ok(s.model.node(0) === child);
 });
+
+test('a packed node hidden through its group node can be shown after detach', async (t) => {
+  const s = await door(t);
+  const group = s.scene.createGroup();
+  const node = group.add(s.model.node(3));
+  node.visible = false;
+  node.detach();
+  assert.ok(!s.model.isVisible(0) && !s.panel.visible, 'it stays hidden, as an instance does');
+  s.model.setVisible(3, true);
+  assert.ok(s.model.isVisible(0) && s.panel.visible);
+  // Hidden by the group above only: its own flag was never off.
+  const again = group.add(s.model.node(3));
+  group.visible = false;
+  assert.ok(!s.panel.visible);
+  again.detach();
+  assert.ok(s.model.isVisible(0) && s.panel.visible);
+});

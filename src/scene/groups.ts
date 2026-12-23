@@ -49,6 +49,8 @@ export interface AuthoredNode {
   readonly _pose: Float64Array;
   /** @internal Hidden by a group above. */
   _setShown(shown: boolean): void;
+  /** @internal Freed from its group; `own` is the group node's own flag. */
+  _release(own: boolean): void;
 }
 
 /** Levels in a chain of nodes, the root included. */
@@ -885,7 +887,8 @@ class GroupTable implements Groups {
       node._compose();
       node._apply();
       node._shown = node._own;
-      node._show();
+      if (node._kind === KIND_AUTHORED) (node.object as AuthoredNode)._release(node._own);
+      else node._show();
       this.drop(node);
       return;
     }
