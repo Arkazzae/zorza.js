@@ -356,6 +356,16 @@ function sourceMorphExtents(s: VertexStreams, l: MorphLayout): Float64Array {
   return out;
 }
 
+/**
+ * What a submesh can hold: one default material and one choice per material variant. An object switches materials
+ * per submesh (Scene.setMaterial), so parts that differ under any variant draw apart. Without variants it is the material.
+ */
+function drawKey(p: PreparedPart): number | string {
+  const mapped: [variant: number, material: number][] = [];
+  for (const m of p.variantMappings ?? []) if (m.material !== p.material) for (const v of m.variants) mapped.push([v, m.material]);
+  return mapped.length === 0 ? p.material : `${p.material}|${mapped.sort((a, b) => a[0] - b[0]).join(';')}`;
+}
+
 function assembleChunk(parts: PreparedPart[], stride: number, morph: MorphLayout | null, attributes: readonly { size: number }[]): BuiltChunk {
   const vertexCount = parts.reduce((n, p) => n + p.vertexCount, 0);
   const indexCount = parts.reduce((n, p) => n + p.indices.length, 0);
@@ -376,9 +386,12 @@ function assembleChunk(parts: PreparedPart[], stride: number, morph: MorphLayout
   const restMax: Vec3 = [-Infinity, -Infinity, -Infinity];
   let vertexAt = 0;
   let indexAt = 0;
+  let drawn: number | string | undefined;
   for (const p of parts) {
     let sm = submeshes[submeshes.length - 1];
-    if (!sm || sm.material !== p.material) {
+    const key = drawKey(p);
+    if (!sm || key !== drawn) {
+      drawn = key;
       sm = { material: p.material, firstIndex: indexAt, indexCount: 0, boundsMin: [...p.boundsMin], boundsMax: [...p.boundsMax] };
       submeshes.push(sm);
     }
@@ -665,11 +678,12 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
   // 4. Parts grouped by material (first appearance), then split into chunks
   //    of at most 65 535 vertices so every chunk keeps uint16 indices.
   // One pass into a map (insertion order is first appearance): parts and materials can both number in the thousands.
-  const byMaterial = new Map<number, PreparedPart[]>();
+  const byMaterial = new Map<number | string, PreparedPart[]>();
   for (const p of prepared) {
-    const list = byMaterial.get(p.material);
+    const key = drawKey(p);
+    const list = byMaterial.get(key);
     if (list) list.push(p);
-    else byMaterial.set(p.material, [p]);
+    else byMaterial.set(key, [p]);
   }
   const ordered: PreparedPart[] = [...byMaterial.values()].flat();
   const groups: PreparedPart[][] = [];

@@ -35,14 +35,15 @@ const input = (g: GltfBuilder, file = 'door.glb') => ({ file, bytes: g.glb() });
 test('variant bindings follow reordered parts sharing a default draw, including variant-only textures', async () => {
   const g = fixture();
   const result = buildPack([input(g)]);
-  assert.ok(result.warnings.some(w => w.includes(EXT) && w.includes('default material')));
+  assert.deepEqual(result.warnings.filter(w => w.includes(EXT)), []);
   const pack = await openPack(result.bytes);
   const { materials, meshes, models, textures } = pack.toc;
   const variants = models[0].materialVariants!;
   assert.deepEqual(variants.names, ['Night', 'Dawn', 'Night']);
-  assert.deepEqual(variants.bindings.map(b => [b.mesh, b.part]), [[0, 0], [0, 1]]);
-  assert.equal(meshes[0].submeshes.length, 2);
-  assert.deepEqual(meshes[0].parts.map(p => p.name), ['door#0', 'door#2', 'door#1']);
+  assert.deepEqual(variants.bindings.map(b => [b.mesh, b.part]), [[0, 0], [0, 2]]);
+  // The two wood parts differ under 'Night', so each has a submesh of its own.
+  assert.equal(meshes[0].submeshes.length, 3);
+  assert.deepEqual(meshes[0].parts.map(p => p.name), ['door#0', 'door#1', 'door#2']);
   for (const [i, binding] of variants.bindings.entries()) {
     const mesh = meshes[binding.mesh];
     const part = mesh.parts[binding.part];
@@ -116,13 +117,15 @@ test('points and lines retain their own fallback materials and mappings', async 
   assert.deepEqual(variants.lines!.map(b => toc.materials[b.mappings[0].material].name), ['blue', 'red']);
 });
 
-test('required variants still fail and invalid optional mappings never fall back silently', () => {
+test('required variants pack, and invalid mappings never fall back silently', () => {
   const check = (edit: (json: any, primitive: any, mapping: any) => void, message: RegExp = /KHR_materials_variants/) => {
     const g = fixture(), p = g.json.meshes[0].primitives[0];
     edit(g.json, p, p.extensions[EXT].mappings[0]);
     assert.throws(() => buildPack([input(g)]), (error: unknown) => error instanceof GlbError && message.test(error.message));
   };
-  check(j => j.extensionsRequired = [EXT], /requires extension KHR_materials_variants/);
+  const required = fixture();
+  required.json.extensionsRequired = [EXT];
+  assert.ok(buildPack([input(required)]).toc.models[0].materialVariants);
   check(j => delete j.extensions);
   check(j => j.extensions[EXT].variants = []);
   check(j => j.extensions[EXT].variants[0].name = 1);
@@ -183,7 +186,9 @@ test('instanced glass alternatives use the scale of each placement and share equ
   const { toc } = buildPack([input(g)]);
   const bindings = toc.models[0].materialVariants!.bindings;
   assert.deepEqual(bindings.map(b => b.part), [0, 1, 2]);
-  const ids = bindings.map(b => b.mappings[0].material);
+  // Copies with the same alternative are drawn together, so parts are not in instance order.
+  const byInstance = bindings.map(b => [toc.meshes[b.mesh].parts[b.part].instance!, b.mappings[0].material]).sort((a, b) => a[0] - b[0]);
+  const ids = byInstance.map(([, material]) => material);
   assert.equal(ids[0], ids[2]);
   assert.notEqual(ids[0], ids[1]);
   assert.equal(toc.materials[ids[0]].glass!.thicknessScale, undefined);

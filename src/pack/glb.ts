@@ -73,6 +73,8 @@ export const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   'KHR_materials_ior',
   'KHR_materials_dispersion',
   'KHR_materials_clearcoat',
+  // Names and mappings are kept; zorzajs/variants switches an object between them.
+  'KHR_materials_variants',
   'KHR_materials_unlit',
   'KHR_mesh_quantization',
   'EXT_texture_webp',
@@ -170,9 +172,7 @@ export function parseGlb(
     if (!supports(name)) fail(`requires extension ${name}, which the packer does not support`);
   }
   for (const name of used) {
-    if (name === 'KHR_materials_variants') {
-      warnings.push(`${file}: KHR_materials_variants imports names and mappings only; drawing uses the default material`);
-    } else if (!supports(name)) warnings.push(`${file}: ignores extension ${name}`);
+    if (!supports(name)) warnings.push(`${file}: ignores extension ${name}`);
   }
 
   for (const key of ['nodes', 'meshes', 'accessors', 'bufferViews', 'buffers', 'materials', 'textures', 'images',
