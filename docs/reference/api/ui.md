@@ -59,7 +59,7 @@ Creates a closed menu. It throws an `EngineError` for a bad item, a repeated id 
 | `items` | Required list of buttons, choices and sliders, each with `id` and `label`. |
 | `locale` | Resolves `{ key, values }` labels. |
 | `name` | Context name and action prefix. Defaults to `ui-menu`. |
-| `priority` | Context priority. Defaults to 100. |
+| `priority` | Context priority while this menu is open, also when menus share a `name`. Defaults to 100. |
 | `suspend` | Objects whose `enabled` is false while the menu is open. |
 | `toUi(x, y, out)` | Converts a pointer position in CSS px to UI units. Defaults to the same numbers. |
 | `onClose(cancelled)` | Called after the menu closes. |
