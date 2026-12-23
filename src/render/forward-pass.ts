@@ -32,8 +32,8 @@ import { bindGlassMipChain, executeGlassMipChain, type GlassMipChain, type Glass
 import type { LineRenderer } from './line-pass.ts';
 
 // The request is the renderers' shared record (split-request.ts, which WebGL 2 code may import).
-export { createSplitRequest, type SplitRequest } from './split-request.ts';
-import type { SplitRequest } from './split-request.ts';
+export { createSplitRequest, type SplitRequest } from './environment.ts';
+import type { SplitRequest } from './environment.ts';
 
 /**
  * What the main pass draws after the blended items, in the one pass or at the end of part B (ARCHITECTURE §18:

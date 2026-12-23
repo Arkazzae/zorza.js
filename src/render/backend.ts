@@ -29,7 +29,7 @@ import type { PostSettings } from './post-settings.ts';
 import type { SceneChain } from './screen-chain-shared.ts';
 import type { ScreenParamValues } from './screen-hooks.ts';
 import type { SceneOptions } from './renderer.ts';
-import type { SplitRequest } from './split-request.ts';
+import type { SplitRequest } from './environment.ts';
 import type { Stats } from './stats.ts';
 import type { IrradianceGridResource } from './irradiance-grid.ts';
 import type { VolumeStorage } from './volume-fields.ts';
