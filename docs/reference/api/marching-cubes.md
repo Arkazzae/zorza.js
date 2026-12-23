@@ -59,11 +59,13 @@ A refused edit has already changed the field. Raise the limit or undo the edit b
 
 ## Time
 
-Measured on a 20-thread desktop (Node 26) with other work running, one edit of a rolling ground, median of 101, in Node:
+Measured on a 20-thread desktop with other work running, one edit of a rolling ground, median of 101, in Node 26:
 
 | Chunk | Triangles | Field edit | Meshing | `buildMesh` | Together |
 | --- | --- | --- | --- | --- | --- |
 | 16 cells | 1,046 | 0.01 ms | 0.15 ms | 0.30 ms | 0.50 ms |
 | 32 cells | 3,880 | 0.02 ms | 1.22 ms | 1.23 ms | 2.48 ms |
+
+In Chrome 158 the same edit, staging `replaceMesh` included, takes 0.7 to 0.8 ms at 16 cells and 2.9 to 3.8 ms at 32 (median of 60, both backends). The new surface is drawn a frame or two after `commit`.
 
 One edit allocates about 0.2 MB of JavaScript heap at 16 cells and 0.5 MB at 32, besides the typed arrays of the surface and the mesh (50 kB and 180 kB). Meshing keeps its scratch buffers between calls. There is no worker entry: a chunk of 32 cells is within a few milliseconds.
