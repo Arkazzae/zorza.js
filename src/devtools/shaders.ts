@@ -41,10 +41,12 @@ export interface ShaderEvent {
   readonly loads: readonly string[];
   readonly traits: VariantTraits;
   /**
-   * The first time a pass set it: the frame, counted by the attached engine (`null` outside its frames), and whether
-   * that was into a render bundle, which draws later. `null`: never seen in use.
+   * The first draw with it inside a frame of the attached engine: the frame, counted from 1, and whether the draw came
+   * from a render bundle the frame executed. `null`: no frame drew with it.
    */
-  firstUse: { readonly frame: number | null; readonly bundle: boolean } | null;
+  firstUse: { readonly frame: number; readonly bundle: boolean } | null;
+  /** A draw used it outside a frame: during a load, such as a mipmap or an environment bake, or with no engine attached. */
+  usedAtLoad: boolean;
 }
 
 /** A forward variant with the materials that explain it. */
@@ -116,7 +118,7 @@ export function inspectShaders(options: { readonly clock?: () => number } = {}):
     const event: ShaderEvent = {
       backend, kind, key, requestedMs: clock(), builtMs: null, buildMs: null, failed: false, late, afterFirstFrame: after,
       loads: [...loads], traits: kind === 'module' ? webgpuTraits(`module.${key}`) : backend === 'webgpu' ? webgpuTraits(key) : webgl2Traits(key),
-      firstUse: null,
+      firstUse: null, usedAtLoad: false,
     };
     events.push(event);
     return event;
@@ -127,8 +129,8 @@ export function inspectShaders(options: { readonly clock?: () => number } = {}):
     event.failed = failed;
   };
   const used = (event: ShaderEvent, bundle: boolean): void => {
-    // WebGL 2 sets a program while it loads, to bind its samplers: that is not a use.
-    if (event.firstUse === null && (inFrame || bundle)) event.firstUse = { frame: inFrame ? frames : null, bundle };
+    if (!inFrame) event.usedAtLoad = true;
+    else event.firstUse ??= { frame: frames, bundle };
   };
 
   watchCompiles((cache, key, settled, module) => {
@@ -155,18 +157,60 @@ export function inspectShaders(options: { readonly clock?: () => number } = {}):
     restore.push(wrapMethod(owner, name, make as Parameters<typeof wrapMethod>[2]));
   };
   const globals = globalThis as unknown as Record<string, { prototype: object } | undefined>;
-  for (const [type, bundle] of [['GPURenderPassEncoder', false], ['GPURenderBundleEncoder', true]] as const) {
-    wrap(globals[type]?.prototype, 'setPipeline', original => function (...args) {
-      const event = pipelines.get((args[0] as { label: string }).label);
-      if (event) used(event, bundle);
+  // What is set on each encoder or context. Setting is no use: a pass or a context may never draw with it.
+  const current = new WeakMap<object, ShaderEvent>();
+  const set = (on: object, event: ShaderEvent | undefined): void => {
+    if (event) current.set(on, event);
+    else current.delete(on);
+  };
+  /** Wraps the draw methods of `proto`: `drew` hears what was set on the object that drew. */
+  const draws = (proto: object | undefined, names: readonly string[], drew: (on: object, event: ShaderEvent) => void): void => {
+    for (const name of names) {
+      wrap(proto, name, original => function (...args) {
+        const event = current.get(this);
+        if (event) drew(this, event);
+        return original.apply(this, args);
+      });
+    }
+  };
+  const setPipeline = (proto: object | undefined): void => {
+    wrap(proto, 'setPipeline', original => function (...args) {
+      set(this, pipelines.get((args[0] as { label: string }).label));
       return original.apply(this, args);
     });
-  }
-  wrap(globals.WebGL2RenderingContext?.prototype, 'useProgram', original => function (...args) {
-    const event = args[0] ? programs.get(args[0] as object) : undefined;
-    if (event) used(event, false);
+  };
+  const PIPELINE_DRAWS = ['draw', 'drawIndexed', 'drawIndirect', 'drawIndexedIndirect'];
+  const pass = globals.GPURenderPassEncoder?.prototype, bundleEncoder = globals.GPURenderBundleEncoder?.prototype;
+  setPipeline(pass);
+  setPipeline(bundleEncoder);
+  draws(pass, PIPELINE_DRAWS, (_on, event) => used(event, false));
+  // A bundle's draws are only recorded. They count when a pass executes the bundle.
+  const recording = new WeakMap<object, Set<ShaderEvent>>(), bundles = new WeakMap<object, ReadonlySet<ShaderEvent>>();
+  draws(bundleEncoder, PIPELINE_DRAWS, (on, event) => {
+    let found = recording.get(on);
+    if (!found) recording.set(on, found = new Set());
+    found.add(event);
+  });
+  wrap(bundleEncoder, 'finish', original => function (...args) {
+    const bundle = original.apply(this, args);
+    const found = recording.get(this);
+    if (found) bundles.set(bundle as object, found);
+    return bundle;
+  });
+  wrap(pass, 'executeBundles', original => function (...args) {
+    const list = [...args[0] as Iterable<object>];
+    for (const bundle of list) for (const event of bundles.get(bundle) ?? []) used(event, true);
+    // executeBundles leaves the pass with nothing set.
+    current.delete(this);
+    return original.call(this, list);
+  });
+  const context = globals.WebGL2RenderingContext?.prototype;
+  wrap(context, 'useProgram', original => function (...args) {
+    set(this, args[0] ? programs.get(args[0] as object) : undefined);
     return original.apply(this, args);
   });
+  draws(context, ['drawArrays', 'drawArraysInstanced', 'drawElements', 'drawElementsInstanced', 'drawRangeElements'],
+    (_on, event) => used(event, false));
 
   const enter = (): void => {
     frames++;

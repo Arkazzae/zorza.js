@@ -1,6 +1,6 @@
 // Counters the audit installs on the browser's own prototypes, before the engine exists: bytes handed to the GPU
-// (no engine counter or devtools tool reports them) and which WebGPU pipelines a draw was really issued with, through
-// render bundles too (the shader inspector's `firstUse` is set when a bundle is recorded, not when it is drawn).
+// (loads and frames alike) and which WebGPU pipelines a draw was really issued with, through render bundles too, counted
+// apart from the shader inspector as a check on it.
 
 type Method = (this: any, ...args: any[]) => any;
 
