@@ -70,7 +70,7 @@ import type { PostSettings } from './render/post-settings.ts';
 import type { ColorLut } from './render/post-lut.ts';
 import type { Fog } from './render/fog.ts';
 import type { IrradianceGridCaps, IrradianceGridChange } from './render/irradiance-grid.ts';
-import type { Ambient } from './render/ambient.ts';
+import type { Ambient } from './render/environment.ts';
 import type { Environment, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 import type { LineSet, LineSetOptions } from './render/line-pass.ts';
 import type { LinesDesc } from './render/lines.ts';
@@ -133,7 +133,7 @@ export interface SceneOptions extends Omit<RenderSceneOptions, 'volumes' | 'part
 }
 export type { Fog, FogDesc, FogSpace } from './render/fog.ts';
 export type { IrradianceGridCaps, IrradianceGridChange, IrradianceGridDesc, IrradianceGridSetDesc, IrradianceGridSource, IrradianceGridUpdate, IrradianceGridWeight } from './render/irradiance-grid.ts';
-export type { Ambient, AmbientDesc } from './render/ambient.ts';
+export type { Ambient, AmbientDesc } from './render/environment.ts';
 export type { Environment, EnvironmentCube, EnvironmentImage, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 export type { LightKind, ShadowDesc } from './scene-contract/content-types.ts';
 export type { LightCulling } from './render/cluster-lights.ts';

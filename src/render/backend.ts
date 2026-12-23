@@ -13,7 +13,7 @@ import { checkOpen, type GpuMemory } from '../gpu/resources.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import type { ViewDesc, ViewRect } from '../scene-contract/views.ts';
-import type { Ambient } from './ambient.ts';
+import type { Ambient } from './environment.ts';
 import type { LightCulling } from './cluster-lights.ts';
 import type { SceneContent } from '../scene-contract/content-types.ts';
 import type { DynamicSet, JointState } from './dynamic-draws.ts';

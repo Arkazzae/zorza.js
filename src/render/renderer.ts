@@ -101,7 +101,7 @@ import { createFog, writeFogUniforms, type Fog, type FogDesc, type FogSpace } fr
 import {
   createAmbientCube, encodeAmbient, initAmbientPass, prepareAmbient, type AmbientCube, type AmbientPass,
 } from './ambient-pass.ts';
-import { createAmbient, type Ambient, type AmbientDesc } from './ambient.ts';
+import { createAmbient, type Ambient, type AmbientDesc } from './environment.ts';
 import type { VolumeDesc } from './volume-fields.ts';
 import type { GpuVolumes } from './volume-pass.ts';
 

@@ -10,7 +10,7 @@ import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import { toHalf, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { createGlTexture } from '../../gpu/resources-gl.ts';
-import { ambientTexel, createAmbientState, updateAmbient, type Ambient, type AmbientState } from '../ambient.ts';
+import { ambientTexel, createAmbientState, updateAmbient, type Ambient, type AmbientState } from '../environment.ts';
 import { buildEnvironmentData, cubeDirection, ENV_MIPS, ENV_SIZE, IRRADIANCE_SIZE, studioIrradianceTexels } from '../environment.ts';
 
 /** The engine's studio environment on WebGL 2: the prefiltered cube and the sampler both cubes are read through. */

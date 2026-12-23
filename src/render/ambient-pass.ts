@@ -13,7 +13,7 @@ import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type Pip
 import type { GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
 import { IRRADIANCE_SIZE } from './environment.ts';
-import { AMBIENT_UNIFORM_FLOATS, createAmbientState, updateAmbient, type Ambient, type AmbientState } from './ambient.ts';
+import { AMBIENT_UNIFORM_FLOATS, createAmbientState, updateAmbient, type Ambient, type AmbientState } from './environment.ts';
 
 export { AMBIENT_UNIFORM_FLOATS };
 
