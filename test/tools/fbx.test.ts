@@ -231,6 +231,10 @@ test('an object kind named like a property of JavaScript objects is an unknown k
   assert.ok(elements(importFbx(binaryFbx(7400, records)).losses).includes('constructor'));
 });
 
+test('a polygon that cuts cleanly is not reported', () => {
+  assert.ok(!elements(importFbx(binaryFbx(7400, scene())).losses).includes('.faces'));
+});
+
 test('a mesh whose UVs span many tiles is reported with the precision that is left', () => {
   const records = scene();
   records[1].children[0].children[2].children[2] = rec('UV', [{ type: 'd', value: [0, 0, 100, 0, 0, 0.25] }]);

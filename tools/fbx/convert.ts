@@ -14,7 +14,7 @@ import { checkInput, checkVertices, limitsOf, Losses, type ExchangeLimits, type 
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { readFbx, type FbxNode, type FbxValue } from './read.ts';
 import {
-  buildPolygons, EAR_WORK, eulerQuat, imageType, quatMul, rotate, SceneOut, type Converted, type EarBudget, type Quat, type Vec3,
+  buildPolygons, eulerQuat, imageType, quatMul, rotate, SceneOut, type Converted, type Quat, type Vec3,
 } from './scene.ts';
 
 /** @experimental */
@@ -254,8 +254,8 @@ function layer(
 
 interface Geometric { readonly t: Vec3; readonly q: Quat; readonly s: Vec3 }
 
-/** Work that many models can ask of one geometry, and ear clipping: both are bounded over the whole file. */
-interface Budget { work: number; readonly ears: EarBudget }
+/** Work that many models can ask of one geometry, bounded over the whole file. */
+interface Budget { work: number }
 
 function addMesh(out: SceneOut, geometry: Obj, materials: number[], g: Geometric | null, limits: Limits, budget: Budget): number | null {
   const node = geometry.node, where = `geometry '${geometry.name}'`;
@@ -329,7 +329,7 @@ function addMesh(out: SceneOut, geometry: Obj, materials: number[], g: Geometric
   }
   const mesh = buildPolygons(FN, {
     name: geometry.name || 'mesh', points, faceSizes, corners, normals, uvs, colors, faceMaterials, flip,
-  }, limits, out.losses, budget.ears);
+  }, limits, out.losses, out.ears);
   if (!mesh) return null;
   // The engine holds UVs as 16-bit fractions of their range in the mesh, so a far-tiled mesh loses precision.
   const tiles = Math.max(mesh.uvMax[0] - mesh.uvMin[0], mesh.uvMax[1] - mesh.uvMin[1]);
@@ -567,7 +567,7 @@ export function importFbx(input: Uint8Array, options: FbxOptions = {}): FbxConve
   const rootId = root ? out.node({ name: 'fbx-root', ...root }) : null;
 
   const textures = new Textures(out, options, limits);
-  const budget: Budget = { work: 8 * (limits.vertices + limits.triangles), ears: { left: EAR_WORK } };
+  const budget: Budget = { work: 8 * (limits.vertices + limits.triangles) };
   const materialOf = new Map<Obj, number>();
   const meshOf = new Map<string, number | null>();
   /** What a geometry is, read once: many models may share one, and its records and inputs may be many. */

@@ -10,7 +10,7 @@ import {
 } from './common.ts';
 import { buildRaw } from './content.ts';
 import { readMeshes } from './mesh-data.ts';
-import { polygonCost, triangulatePolygon } from './polygon.ts';
+import { earBudget, polygonCost, triangulatePolygon } from './polygon.ts';
 
 /** @experimental */
 export interface PlyImportOptions extends ImportOptions {
@@ -294,6 +294,7 @@ async function readFaces(
     bigger.set(indices);
     indices = bigger;
   };
+  const ears = earBudget();
   // Faces, and the cost of the large ones, since the last call of the pacer.
   let due = 0;
   for (let f = 0; f < element.count;) {
@@ -317,7 +318,7 @@ async function readFaces(
         corners.length = 0;
         triangles.length = 0;
         for (let k = 0; k < n; k++) corners.push(corner());
-        const fanned = triangulatePolygon(vertices.positions, corners, triangles);
+        const fanned = triangulatePolygon(vertices.positions, corners, triangles, ears);
         if (fanned !== null) losses.add('face', fanned);
         due += polygonCost(n);
         for (const k of triangles) indices[used++] = corners[k];
