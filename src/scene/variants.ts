@@ -32,9 +32,23 @@ interface VariantData {
   readonly materials: readonly number[];
   /** Pack material to its index among the materials the scene read; filled when the content is read. */
   local: ReadonlyMap<number, number>;
+  /** For zorzajs/snapshot: chooses `name` on a model object, false when the model has none of that name. */
+  select(object: Instance, name: string): boolean;
+  /** For zorzajs/snapshot: the scene materials that only variants of this object use. */
+  only(object: Instance): readonly number[];
 }
 
-type VariantPack = Pack & { readonly _variants?: VariantData };
+export type VariantPack = Pack & { readonly _variants?: VariantData };
+
+/** What a content read from withVariants carries, for hierarchies: an AuthoredModel holds no pack. */
+export type VariantContent = PackContent & {
+  readonly _variants?: {
+    readonly pack: VariantPack;
+    /** For zorzajs/snapshot: links a restored hierarchy, and chooses `name` on one of its parts. */
+    link(hierarchy: AuthoredModel, model: string): void;
+    select(part: Instance, model: string, name: string): boolean;
+  };
+};
 
 interface Choice {
   readonly name: string;
@@ -43,7 +57,10 @@ interface Choice {
 }
 
 interface Chosen {
+  /** The choice of a model object, or of a part of a linked hierarchy (zorzajs/snapshot and prefabs read it). */
   _variant?: Choice;
+  /** The scene materials only variants of this hierarchy part use (zorzajs/snapshot). */
+  _variantOnly?: readonly number[];
   /** Set by engine-models.ts on a model object. */
   readonly _packed?: readonly [LoadedModel, readonly number[]];
   readonly _modelParts?: readonly Instance[];
@@ -55,8 +72,6 @@ interface Link {
 }
 
 const links = new WeakMap<AuthoredModel, Link>();
-/** Which wrapped pack read a content, for hierarchies: an AuthoredModel holds no pack. */
-const linkedPacks = new WeakMap<PackContent, VariantPack>();
 
 /** The pack material rows of each mapped mesh, with what a material swap cannot draw refused. */
 function readRows(toc: PackToc, entry: TocModel, what: string): Pick<VariantData, 'meshes' | 'materials'> {
@@ -130,12 +145,61 @@ function variantPack(pack: Pack, name: string, data: VariantData): Pack {
         data.local = new Map(toc.materials.map((m, k) => [m, entry.materials[k]]));
         const at = entry.meshes[toc.meshes.indexOf(carrier)], mesh = content.meshes[at];
         content.meshes[at] = { ...mesh, submeshes: mesh.submeshes.slice(0, -data.materials.length) };
-        linkedPacks.set(content, wrapped);
+        // Enumerable, so a copy of the content made by spreading it keeps it.
+        Object.defineProperty(content, '_variants', { configurable: true, enumerable: true, value: contentHook(wrapped, content) });
         return content;
       },
     },
   });
   return wrapped;
+}
+
+function contentHook(pack: VariantPack, content: PackContent): VariantContent['_variants'] {
+  return {
+    pack,
+    link: (hierarchy, model) => void linkVariants(hierarchy, content, model),
+    select(part, model, name) {
+      const data = pack._variants!, entry = pack.toc.models[data.model];
+      const column = entry.materialVariants!.names.indexOf(name) + 1;
+      if (entry.name !== model || column === 0) return false;
+      const rows = data.meshes.get(packMesh(part, data, pack, content, model));
+      if (rows) {
+        swap(part, rows, column, data);
+        (part as Chosen)._variant = { name, copy: () => {} };
+      }
+      return true;
+    },
+  };
+}
+
+/** A hierarchy's parts are plain instances: the scene's mesh names say which pack mesh each draws. */
+function packMesh(part: Instance, data: VariantData, pack: Pack, content: PackContent, model: string): number {
+  const index = part._root.dyn!.mesh[part._slot()];
+  for (const [name, i] of part._root.core.arena.names!) {
+    if (i !== index) continue;
+    const at = content.models.get(model)!.meshes.findIndex((local) => content.meshes[local].name === name);
+    if (at >= 0) return pack.toc.models[data.model].meshes[at];
+  }
+  return -1;
+}
+
+/** The scene material `row[column]` on submesh `s`: the scene's materials lie as the reader returned them. */
+function materialAt(part: Instance, rows: Int32Array, s: number, column: number, data: VariantData): number {
+  const root = part._root, { geometry, firstGeometry } = root.core.arena;
+  const first = firstGeometry[root.dyn!.mesh[part._slot()]];
+  return geometry.material[first + s] + data.local.get(rows[column])! - data.local.get(rows[0])!;
+}
+
+function swap(part: Instance, rows: Rows, column: number, data: VariantData): void {
+  rows.forEach((row, s) => {
+    // A model object refuses setMaterial on itself; the prototype's is the instance's own.
+    if (row !== null) Instance.prototype.setMaterial.call(part, materialAt(part, row, s, column, data), s);
+  });
+}
+
+function onlyOf(part: Instance, rows: Rows, data: VariantData): number[] {
+  return rows.flatMap((row, s) => row === null ? [] : Array.from(row.keys())
+    .filter((column) => row[column] !== row[0]).map((column) => materialAt(part, row, s, column, data)));
 }
 
 /**
@@ -153,16 +217,32 @@ export function withVariants(model: LoadedModel): LoadedModel {
   if (!entry.materialVariants) return model;
   const read = readRows(pack.toc, entry, `withVariants: model '${model.name}'`);
   if (read.materials.length === 0) return model;
-  return { ...model, pack: variantPack(pack, model.name, { model: index, ...read, local: new Map() }) };
+  const data: VariantData = {
+    model: index, ...read, local: new Map(),
+    select(object, name) {
+      if (!entry.materialVariants!.names.includes(name)) return false;
+      selectVariant(object as ModelInstance, name);
+      return true;
+    },
+    only: (object) => partsOf(object as ModelInstance & Chosen, data, wrapped).flatMap(([part, rows]) => onlyOf(part, rows, data)),
+  };
+  const wrapped = variantPack(pack, model.name, data);
+  return { ...model, pack: wrapped };
 }
 
 /**
  * Lets the other functions here take a hierarchy of addAuthoredModel. `content` is what the scene was built from and
- * `model` the name given to addAuthoredModel. Returns the hierarchy.
+ * `model` the name given to addAuthoredModel. Returns the hierarchy. restoreScene and addSubtree link what they place.
  */
 export function linkVariants(hierarchy: AuthoredModel, content: PackContent, model: string): AuthoredModel {
   if (!content.models.has(model)) fail(`linkVariants: model '${model}' is missing from this content`);
   links.set(hierarchy, { content, model });
+  const pack = (content as VariantContent)._variants?.pack;
+  const data = pack?._variants;
+  // A snapshot marks the materials only variants use, so a scene without them can still be restored.
+  if (data && pack!.toc.models[data.model].name === model) {
+    for (const [part, rows] of partsOf(hierarchy as AuthoredModel & Chosen, data, pack!)) (part as Chosen)._variantOnly = onlyOf(part, rows, data);
+  }
   return hierarchy;
 }
 
@@ -174,8 +254,10 @@ function modelOf(target: VariantTarget & Chosen, what: string): { pack: VariantP
     return { pack: model.pack as VariantPack, index: model.pack.modelIndex(model.name), name: model.name };
   }
   if (!link) fail(`${what}: expected an object of scene.add(model), or an addAuthoredModel hierarchy passed through linkVariants`);
-  const pack = linkedPacks.get(link.content) ?? fail(`${what}: the content of model '${link.model}' was not read from withVariants(model)`);
-  return { pack, index: pack.toc.models.findIndex((m) => m.name === link.model), name: link.model };
+  const pack = (link.content as VariantContent)._variants?.pack;
+  const index = pack?.toc.models.findIndex((m) => m.name === link.model) ?? -1;
+  if (!pack || index < 0) fail(`${what}: the content of model '${link.model}' was not read from withVariants(model)`);
+  return { pack, index, name: link.model };
 }
 
 /**
@@ -189,7 +271,16 @@ export function variantNames(target: VariantTarget): readonly string[] {
 
 /** The variant chosen for this object, or null for the materials the file authored as default. */
 export function activeVariant(target: VariantTarget): string | null {
-  return (target as Chosen)._variant?.name ?? null;
+  const link = links.get(target as AuthoredModel);
+  if (!link) return (target as Chosen)._variant?.name ?? null;
+  // A hierarchy's choice is kept by its parts, which restoreScene writes one by one.
+  for (const node of link.content.models.get(link.model)!.authored!.nodes) {
+    for (const part of (target as AuthoredModel).instances(node.source)) {
+      const choice = (part as Chosen)._variant;
+      if (choice) return choice.name;
+    }
+  }
+  return null;
 }
 
 /** Each part with the rows of its mesh. */
@@ -205,18 +296,8 @@ function partsOf(target: VariantTarget & Chosen, data: VariantData, pack: Pack):
     return out;
   }
   const hierarchy = target as AuthoredModel, { content, model } = links.get(hierarchy)!;
-  const entry = content.models.get(model)!, packMeshes = pack.toc.models[data.model].meshes;
-  const byName = new Map(entry.meshes.map((local, i) => [content.meshes[local].name, packMeshes[i]]));
-  // A hierarchy's parts are plain instances: the scene's mesh names say which pack mesh each draws.
-  let names: string[] | undefined;
-  for (const node of entry.authored!.nodes) {
-    for (const part of hierarchy.instances(node.source)) {
-      if (!names) {
-        names = [];
-        for (const [name, i] of part._root.core.arena.names!) names[i] = name;
-      }
-      add(part, byName.get(names[part._root.dyn!.mesh[part._slot()]])!);
-    }
+  for (const node of content.models.get(model)!.authored!.nodes) {
+    for (const part of hierarchy.instances(node.source)) add(part, packMesh(part, data, pack, content, model));
   }
   return out;
 }
@@ -241,17 +322,10 @@ export function selectVariant(target: VariantTarget, name: string | null): void 
     if (name === null || !names) return;
     fail(`selectVariant: model '${modelName}' was loaded without its variant materials; give createScene withVariants(model)`);
   }
+  const choice = name === null ? undefined : { name, copy: (to: VariantTarget) => selectVariant(to, name) };
   for (const [part, rows] of partsOf(chosen, data, pack)) {
-    const root = part._root, slot = part._slot(), { geometry, firstGeometry } = root.core.arena;
-    const first = firstGeometry[root.dyn!.mesh[slot]];
-    for (let s = 0; s < rows.length; s++) {
-      const row = rows[s];
-      if (row === null) continue;
-      // The scene's materials lie as the reader returned them, so the default's place gives the others'.
-      const material = geometry.material[first + s] + data.local.get(row[column])! - data.local.get(row[0])!;
-      // A model object refuses setMaterial on itself; the prototype's is the instance's own.
-      Instance.prototype.setMaterial.call(part, material, s);
-    }
+    swap(part, rows, column, data);
+    if (!chosen._packed) (part as Chosen)._variant = choice;
   }
-  chosen._variant = name === null ? undefined : { name, copy: (to) => selectVariant(to, name) };
+  if (chosen._packed) chosen._variant = choice;
 }
