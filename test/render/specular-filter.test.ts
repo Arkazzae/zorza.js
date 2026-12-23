@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import {
   FOOTPRINT_MAX, MIN_ROUGHNESS, brdfTerms, distributionGgxFiltered, energyCompensation, footprintKernel, specularAlbedo,
 } from '../../src/render/material-layout.ts';
-import { linearToSrgb, toneMapNeutral } from '../../src/render/post-tonemap.ts';
+import { linearToSrgb, toneMapNeutral } from '../../src/render/material-layout.ts';
 
 /** Display value, 0–255, of a grey radiance: Khronos PBR Neutral, sRGB, as the output pass. */
 const mapped = new Float64Array(3);

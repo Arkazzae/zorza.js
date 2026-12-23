@@ -6,7 +6,7 @@ import {
   ACES_NUMERATOR, ACES_DENOMINATOR, ACES_INPUT_WGSL, ACES_OUTPUT_WGSL, AGX_INSET_COLUMNS, AGX_OUTSET_COLUMNS,
   AGX_SLOPE, AGX_SHADOW_STOPS, AGX_LIGHT_STOPS, AGX_TOE_POWER, AGX_SHOULDER_POWER,
   TONEMAP_ACES, TONEMAP_AGX, TONEMAP_LINEAR, wgslFloat, wgslMat3,
-} from '../src/render/post-tonemap.ts';
+} from '../src/render/material-layout.ts';
 
 const f = wgslFloat;
 const [n2, n1, n0] = ACES_NUMERATOR.map(f);

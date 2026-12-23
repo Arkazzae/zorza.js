@@ -7,7 +7,7 @@ import { fail } from '../../core/assert.ts';
 import { release } from '../../gpu/resources.ts';
 import { createBuffer } from '../../gpu/resources-webgpu.ts';
 import { checkShader } from '../../gpu/pipeline-compile.ts';
-import { TONEMAP_ACES, TONEMAP_AGX, TONEMAP_LINEAR, TONEMAP_NEUTRAL } from '../../render/post-tonemap.ts';
+import { TONEMAP_ACES, TONEMAP_AGX, TONEMAP_LINEAR, TONEMAP_NEUTRAL } from '../../render/material-layout.ts';
 import { PathCameraStruct, PathFilterStruct, PathPresentStruct, PATH_WORKGROUP } from './camera-records.ts';
 import {
   bindBuffers, computePipeline, PathTransport, storageLayout, type PathSceneDescription, type PathSceneSetters,

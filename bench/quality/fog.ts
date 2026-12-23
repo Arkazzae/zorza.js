@@ -4,7 +4,7 @@
 // test/bench/quality-fog.test.ts. The facts behind it, with file and line in
 // the vendored sources, are in bench/README.md, Fog.
 
-import { toneMapNeutral } from '../../src/render/post-tonemap.ts';
+import { toneMapNeutral } from '../../src/render/material-layout.ts';
 import type { FogSpec } from './fit.ts';
 
 /** The share of fog colour at distance d: 1 − exp(−(density · d)²) (three.js FogExp2, Babylon.js FOGMODE_EXP2 before its PBR power). */

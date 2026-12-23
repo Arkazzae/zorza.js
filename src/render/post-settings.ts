@@ -5,7 +5,7 @@
 // costs nothing and changes no pixel.
 
 import { defineStruct, f32Index } from './struct-layout.ts';
-import { invertToneMap, TONEMAP_ACES, TONEMAP_AGX, TONEMAP_LINEAR, TONEMAP_NEUTRAL } from './post-tonemap.ts';
+import { invertToneMap, TONEMAP_ACES, TONEMAP_AGX, TONEMAP_LINEAR, TONEMAP_NEUTRAL } from './material-layout.ts';
 import { srgbToLinear } from '../core/math/color.ts';
 
 export type ToneMapper = 'neutral' | 'aces' | 'agx' | 'none';

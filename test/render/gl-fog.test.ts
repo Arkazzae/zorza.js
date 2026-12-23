@@ -11,7 +11,7 @@ import { lookAt } from '../../src/scene-contract/camera.ts';
 import { F_FOG, FrameFogStruct, FrameStruct } from '../../src/render/material-layout.ts';
 import { FEATURE_ADDITIVE, FEATURE_DISPLAY_COLOR, FEATURE_FOG, UNLIT } from '../../src/render/materials.ts';
 import { FLAG_BLOOM, FLAG_DISPLAY_COLOR, POST_FLOATS, PostStruct, toneMapperId } from '../../src/render/post-settings.ts';
-import { sceneToDisplay } from '../../src/render/post-tonemap.ts';
+import { sceneToDisplay } from '../../src/render/material-layout.ts';
 import { f32Index } from '../../src/render/struct-layout.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
 import { forwardFragmentGlsl, loadForwardText, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';

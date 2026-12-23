@@ -4,7 +4,7 @@ import {
   ACES_INPUT_WGSL, ACES_OUTPUT_WGSL, AGX_INSET_COLUMNS, AGX_SLOPE, AGX_SHOULDER_POWER, AGX_TOE_POWER, agxContrast, agxInverse, debugRampValue, linearToSrgb,
   rowsToColumns, toneMap, toneMapAces, toneMapAgx, toneMapNeutral, wgslFloat, TONEMAP_ACES, TONEMAP_AGX, TONEMAP_LINEAR, TONEMAP_NEUTRAL,
   ACES_INPUT_ROWS,
-} from '../../src/render/post-tonemap.ts';
+} from '../../src/render/material-layout.ts';
 import tonemapWgsl from '../../shaders/post-tonemap.wgsl.ts';
 import outputWgsl from '../../shaders/output.wgsl.ts';
 import { generateLut, lutFromStrip, lutIndex, neutralLut, neutralStrip, sampleLut } from '../../src/render/post-lut.ts';

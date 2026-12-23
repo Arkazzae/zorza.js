@@ -2,7 +2,7 @@ import { createOpticalWebGpu } from './optical-webgpu.ts';
 import type { OpticalDepthInput } from './optical-wgsl.ts';
 import type { PostEffects } from './post-scene.ts';
 import tonemap from '../../shaders/post-tonemap.wgsl.ts';
-import { TONEMAP_NEUTRAL } from '../../src/render/post-tonemap.ts';
+import { TONEMAP_NEUTRAL } from '../../src/render/material-layout.ts';
 
 export interface OpticalPresentation {
   encode(encoder: GPUCommandEncoder, canvas: GPUTextureView, color: GPUTextureView, depth?: GPUTextureView): void;

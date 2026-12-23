@@ -21,7 +21,7 @@
 // WebGL transform feedback (fog-samples.ts). The default chart is also
 // checked in for tests on machines without a browser or bench/.vendor.
 import { linearToSrgb, toneMapAces, toneMapAgx, toneMapNeutral, ACES_NUMERATOR, ACES_DENOMINATOR, ACES_INPUT_ROWS,
-  ACES_OUTPUT_ROWS, AGX_INSET_COLUMNS, AGX_OUTSET_COLUMNS, acesFitInverse, agxInverse } from '../../src/render/post-tonemap.ts';
+  ACES_OUTPUT_ROWS, AGX_INSET_COLUMNS, AGX_OUTSET_COLUMNS, acesFitInverse, agxInverse } from '../../src/render/material-layout.ts';
 import { srgbToLinear } from '../../src/core/math/color.ts';
 import { measureChart, OPERATORS, type Chart } from './fog-samples.ts';
 import { readFileSync } from 'node:fs';
