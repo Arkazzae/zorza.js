@@ -111,7 +111,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | 88-5 Rectangular area lights | B | absent | [Light kinds](../../src/render/lights.ts) are point, spot and directional. |
 | 88-6 IES spot profiles | B | absent | [Lights](../../src/render/lights.ts) take no profile. |
 | 88-7 Projected textures | B | absent | [Lights](../../src/render/lights.ts) take no texture. |
-| 88-8 WebGPU compute pass over declared buffers | B | absent | [The pipeline cache](../../src/gpu/pipeline-cache.ts) makes render pipelines only. |
+| 88-8 WebGPU compute pass over declared buffers | B | done | `zorzajs/compute`: [plan and limits](../../test/render/compute.test.ts), and [4,096 particles against a CPU version](../../examples/compute-check/main.ts) within 5e-5 after 600 steps. |
 
 ## 0.8.9
 
@@ -159,7 +159,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | P1-1 Frame debugger | A | done | [Tests](../../test/devtools/frame-debugger.test.ts) and [a GPU page](../../examples/frame-debugger-check/main.ts). |
 | P1-2 Memory inspector | A | done | Owners, peaks, snapshots and the export through `zorzajs/devtools`, with [tests](../../test/render/memory-inspector.test.ts). |
 | P1-3 Diagnostic overlays | A | done | [Tests](../../test/devtools/diagnostics.test.ts) and [a GPU page](../../examples/diagnostic-views-check/main.ts); the occlusion and reactive views wait for rows V2 and U2. |
-| P1-4 Analyze Scene | A | absent | No probe runner, ranking or planted fixtures; needs P0-6 ([plan](plan-0.9.0-performance.md#performance-advisor-and-analyze-scene)). |
+| P1-4 Analyze Scene | A | done | [Planted stalls, shadow refreshes, retained scenes and a clean control](../../test/devtools/advisor.test.ts), and [a GPU page](../../examples/analyze-scene-check/main.ts) with timers on and off. |
 | P2-1 Frame capture and replay | independent | done | [Capture and replay tests](../../test/devtools/replay.test.ts). |
 | P2-2 Shader inspector | independent | done | [Shader inspector tests](../../test/devtools/shaders.test.ts). |
 | P2-3 Asset analyzer and `analyze` | independent | done | `analyze` with [command](../../test/tools/analyze.test.ts) and [estimate](../../test/pack/analyze.test.ts) tests. |
