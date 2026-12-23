@@ -102,12 +102,12 @@ export function createEngineViews(
       let last = views.length - 1;
       while (last > i && views[last].camera !== camera) last--;
       if (last === i) {
-        labels.frame(camera, r.x * kx, r.y * ky, r.width * kx, r.height * ky);
+        labels.frame(camera, r.x * kx, r.y * ky, r.width * kx, r.height * ky, view.width, view.height);
       } else {
         const final = list.rects[last];
         try {
           updateCameraSize(camera, r.width, r.height);
-          labels.frame(camera, r.x * kx, r.y * ky, r.width * kx, r.height * ky);
+          labels.frame(camera, r.x * kx, r.y * ky, r.width * kx, r.height * ky, view.width, view.height);
         } finally {
           updateCameraSize(camera, final.width, final.height);
         }

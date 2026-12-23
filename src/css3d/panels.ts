@@ -216,9 +216,10 @@ function hubOf(host: LabelHost<Camera>): Hub {
     get open() { return hub.labels === null; },
     get count() { return hub.labels?.count ?? 0; },
     get visible() { return hub.labels?.visible ?? 0; },
-    frame(camera, left, top, width, height) {
+    // The engine's frame() draws over the whole canvas and leaves the canvas's size out: it is the rectangle's.
+    frame(camera, left, top, width, height, canvasWidth = width, canvasHeight = height) {
       hub.labels?.frame(camera, left, top, width, height);
-      for (let i = 0; i < hub.layers.length; i++) hub.layers[i]._frame(camera, left, top, width, height);
+      for (let i = 0; i < hub.layers.length; i++) hub.layers[i]._frame(camera, left, top, width, height, canvasWidth, canvasHeight);
     },
     hide() {
       hub.labels?.hide();
@@ -466,15 +467,20 @@ export class Panels {
 
   /**
    * @internal Places and writes every panel. `camera` drew into the rectangle `left`, `top`, `width`, `height` of the
-   * canvas, CSS pixels: what a layer without a view of its own follows.
+   * canvas, CSS pixels of the engine's viewport, `canvasWidth` × `canvasHeight`: what a layer without a view of its own
+   * follows. The page may show the canvas at another size than the viewport, so the rectangle is scaled to what was
+   * measured.
    */
-  _frame(camera: Camera, left: number, top: number, width: number, height: number): void {
+  _frame(camera: Camera, left: number, top: number, width: number, height: number, canvasWidth: number, canvasHeight: number): void {
     const layer = this._layer, view = layer.view;
     let drawn = camera, restoreWidth = 0, restoreHeight = 0;
     let x = left, y = top, w = width, h = height;
     if (view === null) {
-      // The whole canvas: the measured size keeps the fraction of a pixel that the engine's may round away.
-      if (left === 0 && top === 0 && Math.abs(width - layer.width) < 1 && Math.abs(height - layer.height) < 1) { w = layer.width; h = layer.height; }
+      // A rectangle over the whole canvas takes the measured size as it is, with no rounding of a product.
+      const kx = layer.width / canvasWidth, ky = layer.height / canvasHeight;
+      x = left * kx; y = top * ky;
+      w = width === canvasWidth ? layer.width : width * kx;
+      h = height === canvasHeight ? layer.height : height * ky;
     } else {
       let rect;
       if ('list' in view) {
@@ -520,6 +526,9 @@ export class Panels {
       if (p.follow !== null) {
         open = followedFrame(base, inst, p.follow) && open;
         nest(place, base);
+        // An odd number of negative axes mirrors the frame: the panel's front would be on the side away from the
+        // object's +Z, and its text back to front. Its own x axis is turned round.
+        if (pose[7] * pose[8] * pose[9] < 0) { place[0] = -place[0]; place[1] = -place[1]; place[2] = -place[2]; }
       } else if (p.parent !== null) {
         open = p.parent._open && open;
         nest(place, p.parent._place);
