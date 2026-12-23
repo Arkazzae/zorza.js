@@ -47,6 +47,7 @@ const SLOT_LABEL: Record<UvSlot, string> = {
   baseColor: 'baseColorTexture', normal: 'normalTexture', orm: 'metallicRoughnessTexture', emissive: 'emissiveTexture',
   specular: 'specularTexture', specularColor: 'specularColorTexture', transmission: 'transmissionTexture', thickness: 'thicknessTexture',
   clearcoat: 'clearcoatTexture', clearcoatRoughness: 'clearcoatRoughnessTexture', clearcoatNormal: 'clearcoatNormalTexture',
+  sheenColor: 'sheenColorTexture', sheenRoughness: 'sheenRoughnessTexture', diffuseRoughness: 'diffuseRoughnessTexture', iridescence: 'iridescenceTexture', iridescenceThickness: 'iridescenceThicknessTexture', anisotropy: 'anisotropyTexture',
 };
 
 export interface MaterialSamplerChoice {

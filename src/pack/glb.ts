@@ -75,6 +75,10 @@ export const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   'KHR_materials_clearcoat',
   // Names and mappings are kept; zorzajs/variants switches an object between them.
   'KHR_materials_variants',
+  'KHR_materials_sheen',
+  'KHR_materials_diffuse_roughness',
+  'KHR_materials_iridescence',
+  'KHR_materials_anisotropy',
   'KHR_materials_unlit',
   'KHR_mesh_quantization',
   'EXT_texture_webp',

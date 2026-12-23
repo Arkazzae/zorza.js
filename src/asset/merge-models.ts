@@ -9,7 +9,7 @@
 
 import { fail } from '../core/assert.ts';
 import type {
-  MaterialClearcoat, MaterialDesc, MaterialGlass, MaterialSpecular, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc,
+  MaterialAnisotropy, MaterialClearcoat, MaterialDesc, MaterialDiffuseRoughness, MaterialIridescence, MaterialGlass, MaterialSheen, MaterialSpecular, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc,
 } from '../scene-contract/content-types.ts';
 import { placeMesh } from './place-copies.ts';
 import type { ModelSceneContent } from './load-model.ts';
@@ -46,11 +46,18 @@ type Covers<T, L extends readonly PropertyKey[]> = [Exclude<TextureKeys<T>, L[nu
 const MATERIAL_TEXTURES = ['colorTexture', 'normalTexture', 'ormTexture', 'emissiveTexture'] as const satisfies readonly TextureKeys<MaterialDesc>[];
 const SPECULAR_TEXTURES = ['strengthTexture', 'colorTexture'] as const satisfies readonly TextureKeys<MaterialSpecular>[];
 const CLEARCOAT_TEXTURES = ['strengthTexture', 'roughnessTexture', 'normalTexture'] as const satisfies readonly TextureKeys<MaterialClearcoat>[];
+const SHEEN_TEXTURES = ['colorTexture', 'roughnessTexture'] as const satisfies readonly TextureKeys<MaterialSheen>[];
+const DIFFUSE_ROUGHNESS_TEXTURES = ['texture'] as const satisfies readonly TextureKeys<MaterialDiffuseRoughness>[];
+const IRIDESCENCE_TEXTURES = ['strengthTexture', 'thicknessTexture'] as const satisfies readonly TextureKeys<MaterialIridescence>[];
+const ANISOTROPY_TEXTURES = ['texture'] as const satisfies readonly TextureKeys<MaterialAnisotropy>[];
 const GLASS_TEXTURES = ['transmissionTexture', 'thicknessTexture'] as const satisfies readonly TextureKeys<MaterialGlass>[];
 const COVERED: [
   Covers<MaterialDesc, typeof MATERIAL_TEXTURES>, Covers<MaterialSpecular, typeof SPECULAR_TEXTURES>,
   Covers<MaterialClearcoat, typeof CLEARCOAT_TEXTURES>, Covers<MaterialGlass, typeof GLASS_TEXTURES>,
-] = [true, true, true, true];
+  Covers<MaterialSheen, typeof SHEEN_TEXTURES>, Covers<MaterialDiffuseRoughness, typeof DIFFUSE_ROUGHNESS_TEXTURES>,
+  Covers<MaterialIridescence, typeof IRIDESCENCE_TEXTURES>,
+  Covers<MaterialAnisotropy, typeof ANISOTROPY_TEXTURES>,
+] = [true, true, true, true, true, true, true, true];
 void COVERED;
 
 /** A copy of `part` with each texture index of `keys` moved by `base`; `part` itself when it has none. */
@@ -70,6 +77,10 @@ export function moveMaterialTextures(m: MaterialDesc, base: number, name: string
   let out: MaterialDesc = moveTextures({ ...m, name }, MATERIAL_TEXTURES, base);
   if (m.specular !== undefined) out = { ...out, specular: moveTextures(m.specular, SPECULAR_TEXTURES, base) };
   if (m.clearcoat !== undefined) out = { ...out, clearcoat: moveTextures(m.clearcoat, CLEARCOAT_TEXTURES, base) };
+  if (m.sheen !== undefined) out = { ...out, sheen: moveTextures(m.sheen, SHEEN_TEXTURES, base) };
+  if (m.diffuseRoughness !== undefined) out = { ...out, diffuseRoughness: moveTextures(m.diffuseRoughness, DIFFUSE_ROUGHNESS_TEXTURES, base) };
+  if (m.iridescence !== undefined) out = { ...out, iridescence: moveTextures(m.iridescence, IRIDESCENCE_TEXTURES, base) };
+  if (m.anisotropy !== undefined) out = { ...out, anisotropy: moveTextures(m.anisotropy, ANISOTROPY_TEXTURES, base) };
   if (m.glass !== undefined) out = { ...out, glass: moveTextures(m.glass, GLASS_TEXTURES, base) };
   if (m.hookTextures !== undefined) {
     const hook: Record<string, number> = {};

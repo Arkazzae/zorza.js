@@ -141,6 +141,56 @@ A material with `KHR_materials_clearcoat` carries `clearcoat`. The packer writes
 
 Its images carry the usages `clearcoat`, `clearcoatRoughness`, and `clearcoatNormal`, all linear. The engine's reader gives the coat to the material (`MaterialDesc.clearcoat`), its strength and roughness images as linear textures and its normal map as a normal map; both backends draw it. Readers from before the coat ignore the `clearcoat` field, but they reject a pack whose textures carry any of the three usages. A coat with only factors loads in them, and one with textures does not.
 
+## Sheen
+
+A material with `KHR_materials_sheen` carries `sheen`, only when its colour factor is not black, so other packs keep their bytes.
+
+| Field | Contents |
+| --- | --- |
+| `colorFactor` | Linear RGB, each in [0, 1] |
+| `roughnessFactor` | In [0, 1] (0 when the file gives none) |
+| `colorTexture` | The colour, sRGB, read in RGB, or null |
+| `roughnessTexture` | The roughness, linear, read in A, or null |
+
+Its images carry the usages `sheenColor` and `sheenRoughness`. Readers from before sheen ignore the field, but they reject a pack whose textures carry either usage.
+
+## Diffuse roughness
+
+A material with `KHR_materials_diffuse_roughness` carries `diffuseRoughness`, only when its factor is above 0.
+
+| Field | Contents |
+| --- | --- |
+| `factor` | In (0, 1] |
+| `texture` | Multiplies the factor, linear, read in R, or null |
+
+Its image carries the usage `diffuseRoughness`. Readers from before it ignore the field, but they reject a pack whose textures carry the usage.
+
+## Iridescence
+
+A material with `KHR_materials_iridescence` carries `iridescence`, only when its factor is above 0.
+
+| Field | Contents |
+| --- | --- |
+| `factor` | In (0, 1] |
+| `ior` | The film's index of refraction, at least 1 |
+| `thicknessMinimum`, `thicknessMaximum` | The film's thickness in nanometres, at least 0 |
+| `texture` | Multiplies the factor, linear, read in R, or null |
+| `thicknessTexture` | Blends between the two thicknesses, linear, read in G, or null |
+
+Its images carry the usages `iridescence` and `iridescenceThickness`. Readers from before it ignore the field, but they reject a pack whose textures carry either usage.
+
+## Anisotropy
+
+A material with `KHR_materials_anisotropy` carries `anisotropy`, only when its strength is above 0. Its meshes have their tangents split at mirrored UV seams, as normal-mapped ones do.
+
+| Field | Contents |
+| --- | --- |
+| `strength` | In (0, 1] |
+| `rotation` | Radians from the tangent toward the bitangent |
+| `texture` | The direction in RG and the strength in B, linear, or null |
+
+Its image carries the usage `anisotropy`. Readers from before it ignore the field, but they reject a pack whose textures carry the usage.
+
 ## Impostors
 
 A model packed with `--impostor <grid>x<tile>` carries `impostor`, the model drawn from `grid × grid` directions into two atlases of `grid · tile` texels a side, for its distant level. The packer writes it only when asked, so other packs keep their bytes.

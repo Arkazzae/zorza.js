@@ -17,6 +17,10 @@ import type {
   TocSampler,
   TocSpecular,
   TocClearcoat,
+  TocSheen,
+  TocDiffuseRoughness,
+  TocIridescence,
+  TocAnisotropy,
   TocGlass,
   TocTexture,
   TocTextureVariant,
@@ -124,9 +128,9 @@ export class ImageTable {
 
 export function colorSpaceOf(usages: readonly TextureUsage[]): TextureColorSpace {
   // The specular weight is read from A, which an sRGB texture leaves linear: the reader draws both specular slots from the sRGB texture.
-  const srgb = usages.some((u) => u === 'baseColor' || u === 'emissive' || u === 'specular' || u === 'specularColor' || u === 'impostorColor');
+  const srgb = usages.some((u) => u === 'baseColor' || u === 'emissive' || u === 'specular' || u === 'specularColor' || u === 'sheenColor' || u === 'impostorColor');
   const linear = usages.some((u) => u === 'normal' || u === 'occlusion' || u === 'metallicRoughness' || u === 'transmission' || u === 'thickness'
-    || u === 'clearcoat' || u === 'clearcoatRoughness' || u === 'clearcoatNormal' || u === 'impostorNormal');
+    || u === 'clearcoat' || u === 'clearcoatRoughness' || u === 'clearcoatNormal' || u === 'sheenRoughness' || u === 'diffuseRoughness' || u === 'iridescence' || u === 'iridescenceThickness' || u === 'anisotropy' || u === 'impostorNormal');
   return srgb && linear ? 'both' : srgb ? 'srgb' : 'linear';
 }
 
@@ -269,6 +273,7 @@ function finiteVec(v: unknown, n: number): v is number[] {
 const SUPPORTED_MATERIAL_EXTENSIONS = new Set([
   'KHR_materials_emissive_strength', 'KHR_materials_unlit', 'KHR_materials_specular',
   'KHR_materials_ior', 'KHR_materials_transmission', 'KHR_materials_volume', 'KHR_materials_dispersion', 'KHR_materials_clearcoat',
+  'KHR_materials_sheen', 'KHR_materials_diffuse_roughness', 'KHR_materials_iridescence', 'KHR_materials_anisotropy',
 ]);
 
 interface MaterialContext {
@@ -408,6 +413,114 @@ function clearcoatOf(ctx: MaterialContext, ext: any, unlit: boolean, where: stri
   };
 }
 
+/**
+ * KHR_materials_sheen of a glTF material, its defaults filled in; null without it and for a black colour factor, which
+ * turns the lobe off (its textures are then not stored for it). The extension must not be used with
+ * KHR_materials_unlit, and the renderer draws no sheen on glass: it is dropped on either with a warning. The colour is
+ * sRGB in RGB, the roughness linear in A.
+ */
+function sheenOf(ctx: MaterialContext, ext: any, unlit: boolean, glass: boolean, where: string): TocSheen | null {
+  if (ext === undefined) return null;
+  const { glb } = ctx;
+  const fail = (msg: string): never => {
+    throw new GlbError(`${glb.file}: ${where}: KHR_materials_sheen ${msg}`);
+  };
+  if (typeof ext !== 'object' || ext === null || Array.isArray(ext)) fail('is not an object');
+  const color: unknown = ext.sheenColorFactor ?? [0, 0, 0];
+  if (!finiteVec(color, 3) || color.some((c) => c < 0 || c > 1)) fail('sheenColorFactor is not three numbers in [0, 1]');
+  const roughness: unknown = ext.sheenRoughnessFactor ?? 0;
+  if (typeof roughness !== 'number' || !(roughness >= 0 && roughness <= 1)) fail('sheenRoughnessFactor is not a number in [0, 1]');
+  if ((color as number[]).every((c) => c === 0)) return null;
+  if (unlit || glass) {
+    ctx.warn(`${glb.file}: ${where} has KHR_materials_sheen with ${unlit ? 'KHR_materials_unlit' : 'transmission'}, which is not drawn together; drawn without the sheen`);
+    return null;
+  }
+  return {
+    colorFactor: [...color as number[]] as Vec3,
+    roughnessFactor: roughness as number,
+    colorTexture: textureRef(ctx, ext.sheenColorTexture, 'sheenColor', `${where} sheenColorTexture`),
+    roughnessTexture: textureRef(ctx, ext.sheenRoughnessTexture, 'sheenRoughness', `${where} sheenRoughnessTexture`),
+  };
+}
+
+/**
+ * KHR_materials_diffuse_roughness of a glTF material; null without it and for a factor of zero, which is the Lambert
+ * diffuse. Dropped with a warning on an unlit or transmissive material, which the renderer does not draw it on. The
+ * factor's texture is linear, in R.
+ */
+function diffuseRoughnessOf(ctx: MaterialContext, ext: any, unlit: boolean, glass: boolean, where: string): TocDiffuseRoughness | null {
+  if (ext === undefined) return null;
+  const { glb } = ctx;
+  const fail = (msg: string): never => {
+    throw new GlbError(`${glb.file}: ${where}: KHR_materials_diffuse_roughness ${msg}`);
+  };
+  if (typeof ext !== 'object' || ext === null || Array.isArray(ext)) fail('is not an object');
+  const factor: unknown = ext.diffuseRoughnessFactor ?? 0;
+  if (typeof factor !== 'number' || !(factor >= 0 && factor <= 1)) fail('diffuseRoughnessFactor is not a number in [0, 1]');
+  if (factor === 0) return null;
+  if (unlit || glass) {
+    ctx.warn(`${glb.file}: ${where} has KHR_materials_diffuse_roughness with ${unlit ? 'KHR_materials_unlit' : 'transmission'}, which is not drawn together; drawn without it`);
+    return null;
+  }
+  return { factor: factor as number, texture: textureRef(ctx, ext.diffuseRoughnessTexture, 'diffuseRoughness', `${where} diffuseRoughnessTexture`) };
+}
+
+/**
+ * KHR_materials_iridescence of a glTF material, with the extension's defaults; null without it and for a factor of zero,
+ * which the extension defines as no effect. Dropped with a warning on an unlit or transmissive material. The strength is
+ * in R and the thickness in G, both linear.
+ */
+function iridescenceOf(ctx: MaterialContext, ext: any, unlit: boolean, glass: boolean, where: string): TocIridescence | null {
+  if (ext === undefined) return null;
+  const { glb } = ctx;
+  const fail = (msg: string): never => {
+    throw new GlbError(`${glb.file}: ${where}: KHR_materials_iridescence ${msg}`);
+  };
+  if (typeof ext !== 'object' || ext === null || Array.isArray(ext)) fail('is not an object');
+  const number = (name: string, fallback: number, min: number, max: number, range: string): number => {
+    const v: unknown = ext[name] ?? fallback;
+    if (typeof v !== 'number' || !(v >= min && v <= max)) fail(`${name} is not a number ${range}`);
+    return v as number;
+  };
+  const factor = number('iridescenceFactor', 0, 0, 1, 'in [0, 1]');
+  const ior = number('iridescenceIor', 1.3, 1, Number.MAX_VALUE, 'of at least 1');
+  const thicknessMinimum = number('iridescenceThicknessMinimum', 100, 0, Number.MAX_VALUE, 'of at least 0');
+  const thicknessMaximum = number('iridescenceThicknessMaximum', 400, 0, Number.MAX_VALUE, 'of at least 0');
+  if (factor === 0) return null;
+  if (unlit || glass) {
+    ctx.warn(`${glb.file}: ${where} has KHR_materials_iridescence with ${unlit ? 'KHR_materials_unlit' : 'transmission'}, which is not drawn together; drawn without it`);
+    return null;
+  }
+  return {
+    factor, ior, thicknessMinimum, thicknessMaximum,
+    texture: textureRef(ctx, ext.iridescenceTexture, 'iridescence', `${where} iridescenceTexture`),
+    thicknessTexture: textureRef(ctx, ext.iridescenceThicknessTexture, 'iridescenceThickness', `${where} iridescenceThicknessTexture`),
+  };
+}
+
+/**
+ * KHR_materials_anisotropy of a glTF material, with the extension's defaults; null without it and for a strength of
+ * zero, which is the isotropic highlight. Dropped with a warning on an unlit or transmissive material. The texture is
+ * linear: the direction in RG, the strength in B.
+ */
+function anisotropyOf(ctx: MaterialContext, ext: any, unlit: boolean, glass: boolean, where: string): TocAnisotropy | null {
+  if (ext === undefined) return null;
+  const { glb } = ctx;
+  const fail = (msg: string): never => {
+    throw new GlbError(`${glb.file}: ${where}: KHR_materials_anisotropy ${msg}`);
+  };
+  if (typeof ext !== 'object' || ext === null || Array.isArray(ext)) fail('is not an object');
+  const strength: unknown = ext.anisotropyStrength ?? 0, rotation: unknown = ext.anisotropyRotation ?? 0;
+  if (typeof strength !== 'number' || !(strength >= 0 && strength <= 1)) fail('anisotropyStrength is not a number in [0, 1]');
+  if (typeof rotation !== 'number' || !Number.isFinite(rotation)) fail('anisotropyRotation is not a finite number');
+  if (strength === 0) return null;
+  if (unlit || glass) {
+    ctx.warn(`${glb.file}: ${where} has KHR_materials_anisotropy with ${unlit ? 'KHR_materials_unlit' : 'transmission'}, which is not drawn together; drawn without it`);
+    return null;
+  }
+  return { strength: strength as number, rotation: rotation as number, texture: textureRef(ctx, ext.anisotropyTexture, 'anisotropy', `${where} anisotropyTexture`) };
+}
+
 export interface BuiltMaterial {
   material: TocMaterial;
   normalMapped: boolean;
@@ -521,6 +634,10 @@ export function buildMaterial(
   const mrRef = textureRef(ctx, pbr.metallicRoughnessTexture, 'metallicRoughness', `${where} metallicRoughnessTexture`);
   const specular = specularOf(ctx, m.extensions?.KHR_materials_specular, unlit, where);
   const clearcoat = clearcoatOf(ctx, m.extensions?.KHR_materials_clearcoat, unlit, where);
+  const sheen = sheenOf(ctx, m.extensions?.KHR_materials_sheen, unlit, (glass?.transmissionFactor ?? 0) > 0, where);
+  const iridescence = iridescenceOf(ctx, m.extensions?.KHR_materials_iridescence, unlit, (glass?.transmissionFactor ?? 0) > 0, where);
+  const anisotropy = anisotropyOf(ctx, m.extensions?.KHR_materials_anisotropy, unlit, (glass?.transmissionFactor ?? 0) > 0, where);
+  const diffuseRoughness = diffuseRoughnessOf(ctx, m.extensions?.KHR_materials_diffuse_roughness, unlit, (glass?.transmissionFactor ?? 0) > 0, where);
   const occlusion = withChannel(occlusionRef, 'r');
   const roughness = withChannel(mrRef, 'g');
   const metallic = withChannel(mrRef, 'b');
@@ -559,6 +676,10 @@ export function buildMaterial(
     ...(ior !== 1.5 ? { ior } : {}),
     ...(glass ? { glass } : {}),
     ...(clearcoat ? { clearcoat } : {}),
+    ...(sheen ? { sheen } : {}),
+    ...(diffuseRoughness ? { diffuseRoughness } : {}),
+    ...(iridescence ? { iridescence } : {}),
+    ...(anisotropy ? { anisotropy } : {}),
   };
   // Texture transforms: the packer bakes what a scale and an offset cannot express, and says here
   // what the renderer will not show as the file asks (the reader says it again at load).

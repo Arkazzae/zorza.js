@@ -344,12 +344,12 @@ export interface TocMorph {
  */
 export type TextureUsage =
   | 'baseColor' | 'normal' | 'occlusion' | 'metallicRoughness' | 'emissive' | 'specular' | 'specularColor' | 'transmission' | 'thickness'
-  | 'clearcoat' | 'clearcoatRoughness' | 'clearcoatNormal'
+  | 'clearcoat' | 'clearcoatRoughness' | 'clearcoatNormal' | 'sheenColor' | 'sheenRoughness' | 'diffuseRoughness' | 'iridescence' | 'iridescenceThickness' | 'anisotropy'
   | 'impostorColor' | 'impostorNormal';
 /** Every TextureUsage, in the order of the type. */
 export const TEXTURE_USAGES: readonly TextureUsage[] = [
   'baseColor', 'normal', 'occlusion', 'metallicRoughness', 'emissive', 'specular', 'specularColor', 'transmission', 'thickness',
-  'clearcoat', 'clearcoatRoughness', 'clearcoatNormal', 'impostorColor', 'impostorNormal',
+  'clearcoat', 'clearcoatRoughness', 'clearcoatNormal', 'sheenColor', 'sheenRoughness', 'diffuseRoughness', 'iridescence', 'iridescenceThickness', 'anisotropy', 'impostorColor', 'impostorNormal',
 ];
 export type TextureColorSpace = 'srgb' | 'linear' | 'both';
 export type TextureMimeType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/avif';
@@ -500,6 +500,52 @@ export interface TocSpecular {
   colorTexture: TocTextureRef | null;
 }
 
+/** KHR_materials_anisotropy as the file gives it (the extension's defaults filled in). */
+export interface TocAnisotropy {
+  /** anisotropyStrength, in (0, 1]. */
+  strength: number;
+  /** anisotropyRotation, in radians. */
+  rotation: number;
+  /** anisotropyTexture: linear, the direction in RG and the strength in B. */
+  texture: TocTextureRef | null;
+}
+
+/** KHR_materials_iridescence as the file gives it (the extension's defaults filled in). */
+export interface TocIridescence {
+  /** iridescenceFactor, in (0, 1]. */
+  factor: number;
+  /** iridescenceIor, at least 1. */
+  ior: number;
+  /** iridescenceThicknessMinimum, in nm. */
+  thicknessMinimum: number;
+  /** iridescenceThicknessMaximum, in nm. */
+  thicknessMaximum: number;
+  /** iridescenceTexture: linear, in R. */
+  texture: TocTextureRef | null;
+  /** iridescenceThicknessTexture: linear, in G. */
+  thicknessTexture: TocTextureRef | null;
+}
+
+/** KHR_materials_diffuse_roughness as the file gives it (the extension's defaults filled in). */
+export interface TocDiffuseRoughness {
+  /** diffuseRoughnessFactor, in (0, 1]. */
+  factor: number;
+  /** diffuseRoughnessTexture: linear, in R. */
+  texture: TocTextureRef | null;
+}
+
+/** KHR_materials_sheen as the file gives it (the extension's defaults filled in). */
+export interface TocSheen {
+  /** sheenColorFactor, not black. */
+  colorFactor: Vec3;
+  /** sheenRoughnessFactor (0 when absent), in [0, 1]. */
+  roughnessFactor: number;
+  /** sheenColorTexture: sRGB, in RGB. */
+  colorTexture: TocTextureRef | null;
+  /** sheenRoughnessTexture: linear, in A. */
+  roughnessTexture: TocTextureRef | null;
+}
+
 /**
  * KHR_materials_clearcoat as the file gives it (the extension's defaults filled in), kept only for a coat: a factor
  * of zero turns the layer off, and such a material is packed without it.
@@ -566,6 +612,14 @@ export interface TocMaterial {
   glass?: TocGlass;
   /** KHR_materials_clearcoat; written only when the material has a coat, so other packs keep their bytes. */
   clearcoat?: TocClearcoat;
+  /** KHR_materials_sheen; written only when its colour factor is not black, so other packs keep their bytes. */
+  sheen?: TocSheen;
+  /** KHR_materials_diffuse_roughness; written only when its factor is above zero, so other packs keep their bytes. */
+  diffuseRoughness?: TocDiffuseRoughness;
+  /** KHR_materials_iridescence; written only when its factor is above zero, so other packs keep their bytes. */
+  iridescence?: TocIridescence;
+  /** KHR_materials_anisotropy; written only when its strength is above zero, so other packs keep their bytes. */
+  anisotropy?: TocAnisotropy;
   /**
    * What the packer already applied to the uv0 of every part it packed with this material:
    * uv0 = matrix · TEXCOORD_<texCoord>, matrix = [a, b, c, d] (u' = a·u + b·v, v' = c·u + d·v).

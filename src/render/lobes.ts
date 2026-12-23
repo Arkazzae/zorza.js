@@ -1,0 +1,282 @@
+// The KHR material lobes that only scenes with one need: the checks of a material's lobes, its second feature word, its
+// parameter blocks, its textures and their slots on both backends, and the fit to a stage's texture limit. A scene
+// build that first meets a material with a lobe (renderer.ts, gl/scene.ts) loads this into materials.ts lobeCode before
+// it checks the content; a scene edit's checks import it (edit-checks.ts). The shader texts are shaders/lobes.wgsl.ts
+// and shaders/gl/lobes.glsl.ts.
+import { fail } from '../core/assert.ts';
+import { hexToLinear } from '../core/math/color.ts';
+import type { MaterialAnisotropy, MaterialDesc, MaterialDiffuseRoughness, MaterialIridescence, MaterialSheen } from '../scene-contract/content-types.ts';
+import { MATERIAL_FLOATS } from './material-layout.ts';
+import type { ResolvedContent, ResolvedMaterial } from './content-defaults.ts';
+import type { MaterialDefaults } from './materials-webgpu.ts';
+import type { TextureDesc } from '../scene-contract/content-types.ts';
+import type { FogSpace } from './fog.ts';
+import { CLEARCOAT_TEXTURES, FRAME_GROUP, fragmentTextures, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
+import { FEATURE_CLEARCOAT, FEATURE_LOBES, FEATURE_VOLUME_FADE, GROUP_LOBES, hasGlass, lobeCode, materialFeatures, materialFeatures2, validateMaterial } from './materials.ts';
+import {
+  LOBE_MAP_SHIFT, LOBE_SHARED_IRIDESCENCE, LOBE_SHARED_SHEEN, LOBE_SLOTS, lobeBindings, lobeMaps, ML_ANISOTROPY, ML_DIFFUSE, ML_IRIDESCENCE,
+  ML_SHEEN, MLP_LINEAR, MLP_OFFSET, REGION_LOBES, REGION_LOBES_PLACEMENT,
+} from './lobe-layout.ts';
+
+export { LOBE_SHARED_IRIDESCENCE, LOBE_SHARED_SHEEN, LOBE_SLOTS, lobeBindings, lobeMaps };
+
+/** How many textures a material with this second word samples for its lobes. */
+export function lobeSamplers(word2: number): number {
+  let n = 0;
+  for (let mask = lobeMaps(word2); mask !== 0; mask >>>= 1) n += mask & 1;
+  return n;
+}
+
+/** A colour as linear numbers: a '#rrggbb' of a description not yet resolved is read, a bad one is black (refused by checkLobes). */
+function linear(c: MaterialSheen['color']): ArrayLike<number> {
+  if (typeof c !== 'string') return c ?? [0, 0, 0];
+  const out = [0, 0, 0];
+  hexToLinear(out, c);
+  return out;
+}
+
+/** The sheen of a material when it shows: a colour that is not black; a black one is the material without it. */
+function sheenOf(m: MaterialDesc): MaterialSheen | null {
+  const s = m.sheen;
+  if (s == null || m.unlit === true) return null;
+  const c = linear(s.color);
+  return c[0] > 0 || c[1] > 0 || c[2] > 0 ? s : null;
+}
+
+/** The diffuse roughness of a material when it shows: a factor above 0; 0 is the Lambert diffuse, the material without it. */
+function diffuseOf(m: MaterialDesc): MaterialDiffuseRoughness | null {
+  const d = m.diffuseRoughness;
+  return d != null && m.unlit !== true && (d.roughness ?? 0) > 0 ? d : null;
+}
+
+/** The thin film of a material when it shows: a strength above 0; 0 is no film. */
+function filmOf(m: MaterialDesc): MaterialIridescence | null {
+  const f = m.iridescence;
+  return f != null && m.unlit !== true && (f.strength ?? 0) > 0 ? f : null;
+}
+
+/** The anisotropy of a material when it shows: a strength above 0; 0 is the isotropic highlight. */
+function anisotropyOf(m: MaterialDesc): MaterialAnisotropy | null {
+  const a = m.anisotropy;
+  return a != null && m.unlit !== true && (a.strength ?? 0) > 0 ? a : null;
+}
+
+/** The lobes of a material that show, each with its name, in the order their one placement is chosen. */
+function lobesOf(m: MaterialDesc): [name: string, lobe: { readonly uv?: ArrayLike<number> }, textures: (number | undefined)[]][] {
+  const sheen = sheenOf(m), diffuse = diffuseOf(m), out: ReturnType<typeof lobesOf> = [];
+  if (sheen !== null) out.push(['sheen', sheen, [sheen.colorTexture, sheen.roughnessTexture]]);
+  if (diffuse !== null) out.push(['diffuseRoughness', diffuse, [diffuse.texture]]);
+  const film = filmOf(m);
+  if (film !== null) out.push(['iridescence', film, [film.strengthTexture, film.thicknessTexture]]);
+  const aniso = anisotropyOf(m);
+  if (aniso !== null) out.push(['anisotropy', aniso, [aniso.texture]]);
+  return out;
+}
+
+/** The texture of each LOBE_SLOTS slot the material samples (undefined for none), of the lobes that show. */
+export function lobeTextures(m: MaterialDesc): (number | undefined)[] {
+  const sheen = sheenOf(m);
+  const color = sheen?.colorTexture ?? undefined, roughness = sheen?.roughnessTexture ?? undefined;
+  const film = filmOf(m), strength = film?.strengthTexture ?? undefined, thickness = film?.thicknessTexture ?? undefined;
+  return [color, roughness !== color ? roughness : undefined, diffuseOf(m)?.texture ?? undefined, strength, thickness !== strength ? thickness : undefined, anisotropyOf(m)?.texture ?? undefined];
+}
+
+/** The second feature word of a material: 0 where every lobe is off. */
+export function lobeFeatures(m: MaterialDesc): number {
+  if (lobesOf(m).length === 0) return 0;
+  const sheen = sheenOf(m);
+  let word = FEATURE_LOBES;
+  lobeTextures(m).forEach((t, k) => { if (t !== undefined) word |= 1 << (LOBE_MAP_SHIFT + k); });
+  if (sheen !== null && sheen.roughnessTexture != null && sheen.roughnessTexture === sheen.colorTexture) word |= LOBE_SHARED_SHEEN;
+  const film = filmOf(m);
+  if (film !== null && film.thicknessTexture != null && film.thicknessTexture === film.strengthTexture) word |= LOBE_SHARED_IRIDESCENCE;
+  return word;
+}
+
+const DIFFUSE_FIELDS = { roughness: 1, texture: 1, uv: 1 } satisfies Record<keyof MaterialDiffuseRoughness, 1>;
+const FILM_FIELDS = {
+  strength: 1, ior: 1, thicknessMinimum: 1, thicknessMaximum: 1, strengthTexture: 1, thicknessTexture: 1, uv: 1,
+} satisfies Record<keyof MaterialIridescence, 1>;
+const ANISOTROPY_FIELDS = { strength: 1, rotation: 1, texture: 1, uv: 1 } satisfies Record<keyof MaterialAnisotropy, 1>;
+const SHEEN_FIELDS = { color: 1, roughness: 1, colorTexture: 1, roughnessTexture: 1, uv: 1 } satisfies Record<keyof MaterialSheen, 1>;
+
+function checkLobe(lobe: object, name: string, fields: object, textures: readonly string[], where: string, textureCount: number): void {
+  if (typeof lobe !== 'object') fail(`${where}: ${name} must be an object`);
+  for (const key of Object.keys(lobe)) if (!(key in fields)) fail(`${where}: ${name}.${key} is not a field of it`);
+  const l = lobe as Record<string, unknown>;
+  for (const key of textures) {
+    const t = l[key];
+    if (t !== undefined && t !== null && !(Number.isInteger(t) && (t as number) >= 0 && (t as number) < textureCount)) fail(`${where}: ${name}.${key} ${String(t)} out of range`);
+  }
+  const uv = l.uv as ArrayLike<number> | undefined;
+  if (uv !== undefined) {
+    if (uv.length < 6) fail(`${where}: ${name}.uv needs 6 numbers`);
+    for (let k = 0; k < 6; k++) if (!Number.isFinite(uv[k])) fail(`${where}: ${name}.uv has a non-finite number`);
+  }
+}
+
+function unit(v: unknown, what: string): void {
+  if (v !== undefined && !(typeof v === 'number' && v >= 0 && v <= 1)) fail(`${what} must be a number in [0, 1], not ${String(v)}`);
+}
+
+/**
+ * The numbers and textures of a material's lobes (MaterialDesc.sheen, diffuseRoughness), and what a lobe cannot be combined with: an
+ * impostor, a hook, a shader definition and glass. An unlit material ignores its lobes, as it does its other lit terms.
+ */
+export function checkLobes(m: MaterialDesc, where: string, textureCount: number): void {
+  const s = m.sheen;
+  if (s != null) {
+    checkLobe(s, 'sheen', SHEEN_FIELDS, ['colorTexture', 'roughnessTexture'], where, textureCount);
+    unit(s.roughness, `${where}: sheen.roughness`);
+    if (typeof s.color === 'string' && !hexToLinear([0, 0, 0], s.color)) fail(`${where}: sheen.color is '${s.color}', not a colour: '#rrggbb' or '#rgb', or three linear numbers`);
+    const c = linear(s.color);
+    if (!(c.length >= 3 && c[0] >= 0 && c[1] >= 0 && c[2] >= 0 && c[0] <= 1 && c[1] <= 1 && c[2] <= 1)) fail(`${where}: sheen.color must be three numbers in [0, 1]`);
+  }
+  const d = m.diffuseRoughness;
+  if (d != null) {
+    checkLobe(d, 'diffuseRoughness', DIFFUSE_FIELDS, ['texture'], where, textureCount);
+    unit(d.roughness, `${where}: diffuseRoughness.roughness`);
+  }
+  const film = m.iridescence;
+  if (film != null) {
+    checkLobe(film, 'iridescence', FILM_FIELDS, ['strengthTexture', 'thicknessTexture'], where, textureCount);
+    unit(film.strength, `${where}: iridescence.strength`);
+    const atLeast = (v: number | undefined, min: number, name: string): void => {
+      if (v !== undefined && !(Number.isFinite(v) && v >= min)) fail(`${where}: iridescence.${name} must be a number of at least ${min}`);
+    };
+    atLeast(film.ior, 1, 'ior');
+    atLeast(film.thicknessMinimum, 0, 'thicknessMinimum');
+    atLeast(film.thicknessMaximum, 0, 'thicknessMaximum');
+  }
+  const aniso = m.anisotropy;
+  if (aniso != null) {
+    checkLobe(aniso, 'anisotropy', ANISOTROPY_FIELDS, ['texture'], where, textureCount);
+    unit(aniso.strength, `${where}: anisotropy.strength`);
+    if (aniso.rotation !== undefined && !Number.isFinite(aniso.rotation)) fail(`${where}: anisotropy.rotation must be a finite number`);
+  }
+  if (lobeFeatures(m) === 0) return;
+  // One block holds one placement, so the textured lobes of a material must agree on it.
+  const placed = lobesOf(m).filter(([, , textures]) => textures.some(t => t !== undefined && t !== null));
+  for (const [name, lobe] of placed.slice(1)) {
+    if (String(Array.from(lobe.uv ?? [])) !== String(Array.from(placed[0][1].uv ?? []))) {
+      fail(`${where}: ${name}.uv differs from ${placed[0][0]}.uv, and one placement serves the textures of a material's lobes`);
+    }
+  }
+  const other = m.impostor ? 'an impostor' : m.hook !== undefined ? 'a hook' : (m as { shader?: unknown }).shader !== undefined ? 'a shader definition'
+    : hasGlass(m) ? 'glass (transmission)' : null;
+  if (other !== null) fail(`${where}: ${lobesOf(m)[0][0]} cannot be combined with ${other}`);
+}
+
+/** The one placement of a material's lobe textures (the first textured lobe's uv), undefined for the identity. */
+export function lobeUv(m: MaterialDesc): ArrayLike<number> | undefined {
+  return lobesOf(m).find(([, , textures]) => textures.some(t => t !== undefined && t !== null))?.[1].uv;
+}
+
+/**
+ * Material i's lobe blocks of `data` (material-layout.ts ML_*, MLP_*), for `n` materials. `uv` is lobeUv composed as
+ * the material's other placements are; `place` writes a placement at a linear and an offset float.
+ */
+export function packLobes(
+  data: Float32Array, n: number, i: number, m: MaterialDesc, uv: ArrayLike<number>, place: (linear: number, offset: number, t: ArrayLike<number>) => void,
+): void {
+  const at = (REGION_LOBES * n + i) * MATERIAL_FLOATS;
+  const sheen = sheenOf(m);
+  if (sheen !== null) {
+    const c = linear(sheen.color);
+    for (let k = 0; k < 3; k++) data[at + ML_SHEEN + k] = c[k];
+    data[at + ML_SHEEN + 3] = sheen.roughness ?? 0;
+  }
+  data[at + ML_DIFFUSE] = diffuseOf(m)?.roughness ?? 0;
+  const aniso = anisotropyOf(m);
+  if (aniso !== null) {
+    data[at + ML_ANISOTROPY] = aniso.strength!;
+    data[at + ML_ANISOTROPY + 1] = Math.cos(aniso.rotation ?? 0);
+    data[at + ML_ANISOTROPY + 2] = Math.sin(aniso.rotation ?? 0);
+  }
+  const film = filmOf(m);
+  if (film !== null) {
+    data[at + ML_IRIDESCENCE] = film.strength!;
+    data[at + ML_IRIDESCENCE + 1] = film.ior ?? 1.3;
+    data[at + ML_IRIDESCENCE + 2] = film.thicknessMinimum ?? 100;
+    data[at + ML_IRIDESCENCE + 3] = film.thicknessMaximum ?? 400;
+  }
+  const p = (REGION_LOBES_PLACEMENT * n + i) * MATERIAL_FLOATS;
+  place(p + MLP_LINEAR, p + MLP_OFFSET, uv);
+}
+
+/** The lobes' part of a material's group key (materials.ts materialGroupKeys): its textures. */
+export function lobeKey(m: MaterialDesc): string {
+  return `|l${lobeTextures(m).map(t => t ?? -1).join('|')}`;
+}
+
+/** What a material over a stage's textures gives up, in order: the LOBE_SLOTS slot that holds the map, then how. */
+const DROPS: readonly (readonly [number, string, <M extends ResolvedMaterial>(m: M) => M])[] = [
+  [2, 'its diffuse roughness map', m => ({ ...m, diffuseRoughness: { ...m.diffuseRoughness!, texture: undefined } })],
+  [1, 'its sheen roughness map', m => ({ ...m, sheen: { ...m.sheen!, roughnessTexture: undefined } })],
+  [4, 'its iridescence thickness map', m => ({ ...m, iridescence: { ...m.iridescence!, thicknessTexture: undefined } })],
+  [3, 'its iridescence', m => ({ ...m, iridescence: undefined })],
+  [5, 'its anisotropy', m => ({ ...m, anisotropy: undefined })],
+  [0, 'its sheen', m => ({ ...m, sheen: undefined })],
+];
+
+/**
+ * The materials to build with: `materials`, where one that samples more textures than a stage takes (`count` of the
+ * material as it would be drawn, over `limit`) loses lobe maps in a fixed order (the diffuse roughness map, the sheen
+ * roughness map, the iridescence thickness map), then a whole lobe (iridescence, anisotropy, sheen), until it fits. A lobe is
+ * not kept without the map that masks its strength. One console warning names each such material, what it is drawn
+ * without and the limit.
+ */
+export function fitLobes<M extends ResolvedMaterial>(materials: readonly M[], textureCount: number, count: (m: M) => number, limit: number): M[] {
+  return materials.map((m, i) => {
+    if (!m.sheen && !m.diffuseRoughness && !m.iridescence && !m.anisotropy) return m;
+    validateMaterial(m, i, textureCount);
+    if (lobeSamplers(lobeFeatures(m)) === 0 || count(m) <= limit) return m;
+    const dropped: string[] = [];
+    let at = m;
+    for (const [slot, what, drop] of DROPS) {
+      if (count(at) <= limit || lobeTextures(at)[slot] === undefined) continue;
+      at = drop(at);
+      dropped.push(what);
+    }
+    if (dropped.length > 0) console.warn(`[zorza] material ${i} (${m.name}): drawn without ${dropped.join(' and ')}, as one shader stage samples at most ${limit} textures here`);
+    return at;
+  });
+}
+
+/** The lobe maps a material's second word samples (LOBE_SLOTS), as WebGPU group entries in the layout's order. */
+function lobeEntries(
+  m: MaterialDesc, word2: number, pick: (index: number | undefined, usage: TextureDesc['usage'], fallback: GPUTexture) => GPUTexture, defaults: MaterialDefaults,
+): GPUBindGroupEntry[] {
+  const textures = lobeTextures(m), out: GPUBindGroupEntry[] = [];
+  LOBE_SLOTS.forEach((slot, k) => {
+    if ((word2 >>> (LOBE_MAP_SHIFT + k)) & 1) {
+      out.push({ binding: slot.binding, resource: pick(textures[k], slot.usage, slot.usage === 'color' ? defaults.white : defaults.whiteLinear).createView() });
+    }
+  });
+  return out;
+}
+
+/** The WebGPU lobe text loads, and the content is fitted (fitLobes) to the textures a stage of `device` takes. */
+async function openGpuLobes(
+  content: ResolvedContent, fog: FogSpace | null, glassFallback: boolean, volumeFade: boolean, device: GPUDevice,
+): Promise<ResolvedContent> {
+  lobeCode.wgsl = (await import('../../shaders/lobes.wgsl.ts')).forwardLobesWgsl;
+  return { ...content, materials: fitLobes(content.materials, content.textures.length, m => {
+    const word = materialFeatures(m, fog, glassFallback);
+    return fragmentTextures(FRAME_GROUP) + fragmentTextures(MATERIAL_GROUP) + fragmentTextures(SPECULAR_TEXTURES)
+      + ((word & FEATURE_CLEARCOAT) !== 0 ? fragmentTextures(CLEARCOAT_TEXTURES) : 0) + lobeSamplers(materialFeatures2(m))
+      + (volumeFade && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
+  }, device.limits.maxSampledTexturesPerShaderStage) };
+}
+
+/** The group-1 bits (materials.ts groupFeatures) of a lobe material's second word: GROUP_LOBES, and above it its map bits. */
+const lobeGroup = (word2: number): number => GROUP_LOBES | (lobeMaps(word2) << 17);
+
+/**
+ * What materials.ts and the backends call through lobeCode: the code that loads this module sets lobeCode.m to it.
+ */
+export const LOBES = {
+  features: lobeFeatures, check: checkLobes, uv: lobeUv, pack: packLobes, key: lobeKey, textures: lobeTextures,
+  group: lobeGroup, bindings: (group: number) => lobeBindings(group >>> 17), entries: lobeEntries, gpu: openGpuLobes,
+  regions: REGION_LOBES_PLACEMENT + 1,
+};

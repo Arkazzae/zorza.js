@@ -22,7 +22,7 @@ import type { ResolvedContent, ResolvedMaterial } from '../content-defaults.ts';
 import type { FogSpace } from '../fog.ts';
 import { receivesIrradianceGrid } from '../forward-variants.ts';
 import type { HookDef } from '../hook-core.ts';
-import { alphaClass, animatedSlots, materialFeatures, validateMaterial } from '../materials.ts';
+import { alphaClass, animatedSlots, materialFeatures, materialFeatures2, validateMaterial } from '../materials.ts';
 import type { SceneOptions } from '../renderer.ts';
 import type { LowLimits } from './low-limits.ts';
 import { GL_IRRADIANCE_GRID, optionsOf } from './programs.ts';
@@ -46,12 +46,20 @@ interface Reporter { readonly onError: ((message: string) => void) | null }
  * factor.
  */
 const GIVE_WAY: readonly (readonly [field: string, slot: SecondaryUvSlot | null, without: (m: ResolvedMaterial) => ResolvedMaterial])[] = [
+  // A KHR lobe's detail maps go first, as in lobes.ts fitLobes; a whole lobe goes after the coat, as its strength map
+  // cannot go alone.
+  ['diffuseRoughness.texture', null, m => (m.diffuseRoughness ? { ...m, diffuseRoughness: { ...m.diffuseRoughness, texture: undefined } } : m)],
+  ['sheen.roughnessTexture', null, m => (m.sheen ? { ...m, sheen: { ...m.sheen, roughnessTexture: undefined } } : m)],
+  ['iridescence.thicknessTexture', null, m => (m.iridescence ? { ...m, iridescence: { ...m.iridescence, thicknessTexture: undefined } } : m)],
   ['clearcoat.normalTexture', null, m => ({ ...m, clearcoat: { ...m.clearcoat, normalTexture: undefined } })],
   ['clearcoat.roughnessTexture', null, m => ({ ...m, clearcoat: { ...m.clearcoat, roughnessTexture: undefined } })],
   ['specular.colorTexture', 'specularColor', m => ({ ...m, specular: { ...m.specular, colorTexture: undefined } })],
   ['specular.strengthTexture', 'specular', m => ({ ...m, specular: { ...m.specular, strengthTexture: undefined } })],
   ['glass.thicknessTexture', 'thickness', m => ({ ...m, glass: { transmission: 0, ...m.glass, thicknessTexture: undefined } })],
   ['clearcoat', null, m => ({ ...m, clearcoat: undefined })],
+  ['iridescence', null, m => (m.iridescence ? { ...m, iridescence: undefined } : m)],
+  ['anisotropy', null, m => (m.anisotropy ? { ...m, anisotropy: undefined } : m)],
+  ['sheen', null, m => (m.sheen ? { ...m, sheen: undefined } : m)],
   ['normalTexture', 'normal', m => ({ ...m, normalTexture: undefined })],
   ['ormTexture', 'orm', m => ({ ...m, ormTexture: undefined, metallic: 0 })],
   ['emissiveTexture and its emission', 'emissive', m => ({ ...m, emissiveTexture: undefined, emissive: [0, 0, 0] })],
@@ -60,7 +68,7 @@ const GIVE_WAY: readonly (readonly [field: string, slot: SecondaryUvSlot | null,
 /** The samplers material `m`'s forward program declares in its fragment stage, `hook`'s textures among them. */
 function fragmentSamplers(m: ResolvedMaterial, hook: HookDef | null, setup: ForwardSetup): number {
   const word = materialFeatures(m, setup.fog, setup.glassFallback);
-  return forwardFragmentSamplers(optionsOf(word, 0, 0, setup.custom, setup.mode)) + (hook?.textures.length ?? 0)
+  return forwardFragmentSamplers(optionsOf(word, 0, 0, setup.custom, setup.mode, materialFeatures2(m))) + (hook?.textures.length ?? 0)
     + ((setup.mode & GL_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alphaClass(m, setup.glassFallback), hook) ? 1 : 0);
 }
 

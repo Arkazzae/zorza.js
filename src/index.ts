@@ -69,7 +69,7 @@ export {
 export type { Caps } from './gpu/caps.ts';
 export type { GpuOptions } from './gpu/gpu.ts';
 export type {
-  AlphaMode, DirectionalShadow, IndexFormat, LightmapPlacement, LightOptions, LocalLight, MaterialClearcoat,
+  AlphaMode, DirectionalShadow, IndexFormat, LightmapPlacement, LightOptions, LocalLight, MaterialClearcoat, MaterialSheen, MaterialDiffuseRoughness, MaterialIridescence, MaterialAnisotropy,
   TextureOptions, VertexAttributeDesc, VertexLayoutName, ViewTargetSize,
 } from './scene-contract/content-types.ts';
 export type { ViewDesc, ViewPlan } from './scene-contract/views.ts';

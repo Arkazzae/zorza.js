@@ -197,6 +197,25 @@ test('webgl2 limits: the order maps give way in, one sampler each, and what is n
   assert.throws(() => fit(impostor, 7), /material 0 \(imp\).* needs 8 fragment texture units/);
 });
 
+test('webgl2 limits: a KHR lobe\'s maps give way before the coat, and a whole lobe before the normal map', async () => {
+  const { engine } = await start({});
+  // The lobes' code is set by the scene that declares one (materials.ts lobeCode), as it is before a fit.
+  await engine.createScene({ meshes: [panel], materials: [{ sheen: { color: [1, 1, 1] } }] });
+  engine.destroy();
+  // The program samples the instance table, the colour map and the five lit tables, the specular factors need no map,
+  // and each lobe map is one: 7, plus sheen 2, diffuse 1, iridescence 2 and anisotropy 1, 13 in all.
+  const desc = {
+    name: 'lobes', colorTexture: 0,
+    sheen: { color: [1, 1, 1], colorTexture: 0, roughnessTexture: 2 }, diffuseRoughness: { roughness: 1, texture: 2 },
+    iridescence: { strength: 1, strengthTexture: 2, thicknessTexture: 3 }, anisotropy: { strength: 1, texture: 2 },
+  };
+  assert.deepEqual(fit(desc, 13).gone, []);
+  assert.deepEqual(fit(desc, 10).gone, ['diffuseRoughness.texture', 'sheen.roughnessTexture', 'iridescence.thicknessTexture']);
+  const { gone, m } = fit(desc, 7);
+  assert.deepEqual(gone, ['diffuseRoughness.texture', 'sheen.roughnessTexture', 'iridescence.thicknessTexture', 'iridescence', 'anisotropy', 'sheen']);
+  assert.equal(m.colorTexture, 0);
+});
+
 const IRRADIANCE: IrradianceGridDesc = {
   size: [2, 2, 2], bounds: { min: [-1, -1, -1], max: [1, 1, 1] }, irradiance: new Float32Array(8 * 18).fill(0.5),
 };
