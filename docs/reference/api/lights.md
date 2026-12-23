@@ -25,7 +25,7 @@ The scene's `Light` of such a light is a spot's. You can write its position, dir
 | Screen-space and planar reflections | Show what the forward pass lit. |
 | `zorzajs/gi` and lightmap baking | Take their own light lists and refuse these. Declare spot lights there if you need their bounce. |
 | Environment maps | Are pictures you supply, and no scene light changes them. |
-| `createPrefab` | Copies one as a plain spot light. |
+| `createPrefab` and `zorzajs/snapshot` | Copy and save one as a plain spot light. Its size, profile or picture is lost. |
 
 > [!NOTE]
 > `up` is a world direction. A group or a `direction` write turns where the light aims, but never rolls it about that direction.
