@@ -50,7 +50,7 @@ import { CULL_HIERARCHY, useHierarchy } from './static-merge.ts';
 import type { CutoffDesc } from './cutoff.ts';
 import type { StaticChunks } from './static-edits.ts';
 import { planStretch } from './stretch.ts';
-import { prepareDynamicAt, roughGlassVisible, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
+import { prepareDynamicAt, roughGlassVisible, spawnStatics, type DynamicSet, type WebGpuDynamicStores, allocateJointRange, IDENTITY_JOINTS, JOINT_FLOATS } from './dynamic-draws.ts';
 import { createDynamicSet, enableDynamicMorph, setDynamicJointBuffer } from './dynamic-draws-webgpu.ts';
 import { loadMorph } from './morph-load.ts';
 import type { DrawResources, HookDrawStreams } from './draw-list.ts';
@@ -89,7 +89,6 @@ import { hookTools, loadHookTools, usesGeometryHooks, usesScreenHook } from './h
 import type { ShaderDesc } from './material-shaders.ts';
 import { forwardModuleWgsl, loadCoatText, loadGlassText, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
-import { allocateJointRange, IDENTITY_JOINTS, JOINT_FLOATS } from './joints.ts';
 import { checkSceneOpen, type FrameTime, type RenderOutputOverride } from './backend.ts';
 // The benchmark's output handoff lives with the backend interface; the bench and its test import it from here.
 export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutputOverride } from './backend.ts';

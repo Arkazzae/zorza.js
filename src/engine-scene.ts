@@ -5,14 +5,24 @@ import { fail } from './core/assert.ts';
 import { readTransformRotation, type InstanceTransform } from './scene/instance-transform.ts';
 import type { RenderScene } from './render/renderer.ts';
 import { arenaMesh, checkLightCulling, materialSlot, type RenderBackend, type SceneCore } from './render/backend.ts';
-import { freeJoints, markJoints } from './render/joints.ts';
+import {
+  freeJoints,
+  markJoints,
+  checkUniformMeshScale,
+  despawnDynamic,
+  markDirty,
+  markDirtyRange,
+  markFieldsRange,
+  markStretchedRange,
+  setDynamicScale,
+  setDynamicMaterial,
+  setDynamicVisible,
+  spawnDynamic,
+  writeUniformScale,
+  type DynamicSet,
+} from './render/dynamic-draws.ts';
 import type { Many } from './scene/many.ts';
 import type { ParticleSystemCore } from './fx/particle-system.ts';
-import {
-  checkUniformMeshScale, despawnDynamic, markDirty, markDirtyRange, markFieldsRange, markStretchedRange,
-  setDynamicScale,
-  setDynamicMaterial, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet,
-} from './render/dynamic-draws.ts';
 import {
   createAttachments, ensureSlots, type Attachments,
 } from './scene/attachments.ts';

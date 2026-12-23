@@ -8,7 +8,7 @@
 import { parseArgs } from 'node:util';
 import { compileGraph, createAnimThrottle, createAnimWorld, createClip, createSkeleton, type AnimInstance, type JointSink } from '../../src/anim/index.ts';
 import { createCamera, lookAt } from '../../src/scene-contract/camera.ts';
-import { markJoints, type JointState } from '../../src/render/joints.ts';
+import { markJoints, type JointState } from '../../src/render/dynamic-draws.ts';
 import { humanoid40, humanoidClip, skeletonData } from './fixtures.ts';
 
 const { values } = parseArgs({

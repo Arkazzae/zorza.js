@@ -31,7 +31,7 @@ import { checkStatics, DEFAULT_CLEAR_COLOR, type ResolvedContent, type ResolvedM
 import { checkLightmapSet } from '../environment.ts';
 import { createFog, type Fog } from '../fog.ts';
 export { resolveContent } from '../content-defaults.ts';
-import { createDynamicSetOn, spawnMergedStatics, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
+import { createDynamicSetOn, spawnMergedStatics, spawnStatics, type DynamicSet, IDENTITY_JOINTS, JOINT_FLOATS } from '../dynamic-draws.ts';
 import { fitGlStaticBounds, planGlStatics } from './static-plan.ts';
 import { CULL_HIERARCHY, useHierarchy, staticAxes } from '../static-merge.ts';
 import { loadMorph } from '../morph-load.ts';
@@ -44,7 +44,6 @@ import {
   type MaterialTables, type SamplerState,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
-import { IDENTITY_JOINTS, JOINT_FLOATS } from '../joints.ts';
 import { forwardVariantsFor, type FeatureTable } from '../forward-variants.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { FrameTime, SceneOptions } from '../renderer.ts';
