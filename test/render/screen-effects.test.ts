@@ -286,3 +286,76 @@ test('WebGL 2: motion blur is refused, or left out, where temporal antialiasing 
     (await engine.createScene(content(), { screen: motionBlur({ compat: 'skip' }) })).destroy();
   } finally { engine.destroy(); }
 });
+
+// A pass of the game's own that reads a motion tile output by name.
+const PEEK = { name: 'peek', hook: { name: 'peek', wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr + tilesAt(c.uv).rgb; }' }, stage: 'after-temporal', inputs: { tiles: 'motionBlurNeighbours' } } as const;
+
+test('WebGPU: on a frame without motion the motion tile outputs are cleared, not left as they were', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const seen: string[] = [];
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const device = fake.device() as unknown as { createCommandEncoder(d?: unknown): { beginRenderPass(p: GPURenderPassDescriptor): unknown } };
+    const create = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = (d) => {
+      const e = create(d), begin = e.beginRenderPass.bind(e);
+      e.beginRenderPass = (p) => {
+        const color = [...p.colorAttachments][0];
+        if (/^screen (pass|clear) motionBlur(Tiles|Neighbours)/.test(p.label ?? '')) seen.push(`${p.label} ${color!.loadOp}`);
+        return begin(p);
+      };
+      return e;
+    };
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 3, 5, 0, 0, 0);
+    engine.post.taa = true;
+    const scene = await engine.createScene(content(), { screen: [...motionBlur(), PEEK] });
+    let time = 0;
+    const frame = (): string[] => { seen.length = 0; engine.frame(scene, camera, time += 16); return [...seen]; };
+    const cleared = ['screen clear motionBlurTiles clear', 'screen clear motionBlurNeighbours clear'];
+    const drawn = ['screen pass motionBlurTiles clear', 'screen pass motionBlurNeighbours clear'];
+    assert.deepEqual(frame(), cleared, 'the first frame');
+    assert.deepEqual(frame(), drawn);
+    engine.cut();
+    assert.deepEqual(frame(), cleared, 'a cut frame');
+    engine.post.taa = false;
+    assert.deepEqual(frame(), cleared, 'temporal antialiasing turned off');
+    assert.equal(engine.stats.gpuErrors, 0);
+    scene.destroy();
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally { fake.restore(); }
+});
+
+test('WebGL 2: on a frame without motion the motion tile targets are cleared, not left as they were', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low' });
+  try {
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 3, 5, 0, 0, 0);
+    engine.post.taa = true;
+    const scene = await engine.createScene(content(), { screen: [...motionBlur(), PEEK] });
+    // The framebuffer of each draw and clear of a frame, in order.
+    const run = (time: number): { draws: unknown[]; clears: unknown[] } => {
+      const mark = fake.calls.length;
+      engine.frame(scene, camera, time);
+      const draws: unknown[] = [], clears: unknown[] = [];
+      let bound: unknown = null;
+      for (const call of fake.calls.slice(mark)) {
+        if (call[0] === 'bindFramebuffer' && call[1] !== fake.gl.READ_FRAMEBUFFER) bound = call[2];
+        if (call[0] === 'drawArrays') draws.push(bound);
+        if (call[0] === 'clear' || call[0] === 'clearBufferfv') clears.push(bound);
+      }
+      return { draws, clears };
+    };
+    run(16); run(32);
+    const moving = run(48);
+    engine.cut();
+    const cut = run(64);
+    // Tiles and neighbours draw into targets of their own; on the cut frame both are cleared instead.
+    const extra = cut.clears.filter((fbo) => !moving.clears.includes(fbo));
+    assert.equal(extra.length, 2);
+    assert.ok(extra.every((fbo) => moving.draws.includes(fbo)), 'the two targets the passes draw into');
+    scene.destroy();
+  } finally { engine.destroy(); }
+});
