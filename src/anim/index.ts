@@ -6,6 +6,7 @@
 //   poses      SoA local poses; blend, accumulate, additive delta/apply
 //   graph      compileGraph(desc, skeleton, clips): layered state machines and blend trees
 //   world      createAnimWorld(): instances, batched update, procedural layers, joint output
+//   throttle   createAnimThrottle(): fewer poses a second for instances small on screen (world.setInterval)
 //   nodes      modelNodes(pack, model), nodeJoint(nodes, name | id): a packed model's selected nodes as joints
 //   material   createMaterialTracks(pack.clip(i), materials), sampleMaterialTracks(tracks, time, scene): a clip's
 //              texture transform tracks (KHR_animation_pointer) written through Material.setTextureTransform
@@ -48,6 +49,7 @@ export {
   createAnimWorld, type AnimInstance, type AnimInstanceOptions, type AnimStats, type AnimTimings, type AnimWorld,
   type AnimWorldOptions, type JointSink,
 } from './world.ts';
+export { createAnimThrottle, type AnimThrottle, type AnimThrottleOptions, type AnimThrottleStep, type AnimThrottleTarget, type AnimThrottleView } from './throttle.ts';
 export {
   createMaterialTracks, sampleMaterialTracks, PATH_TEXTURE_OFFSET, PATH_TEXTURE_ROTATION, PATH_TEXTURE_SCALE,
   type MaterialTracks, type TextureTransformSink,
