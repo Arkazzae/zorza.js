@@ -9,6 +9,7 @@ import { toHalf } from '../gpu/resources.ts';
 import { fail } from '../core/assert.ts';
 import type { LightmapSetDesc } from '../scene-contract/content-types.ts';
 import { LIGHT_LAYERS } from './frame-uniforms.ts';
+import type { Environment } from './environments.ts';
 
 export const ENV_SIZE = 32;
 export const ENV_MIPS = 6; // 32 … 1
@@ -227,4 +228,15 @@ export function checkLightmapSet(set: LightmapSetDesc, maxSize: number, maxLayer
   if (layers > maxLayers) fail(`lightmaps: ${layers} layers (atlasCount × layersPerAtlas) are more than this device's texture arrays hold (${maxLayers})`);
   if (set.data.length !== width * height * layers * 4) fail('lightmaps: data length does not match width × height × layers × 4');
   return layers;
+}
+
+export interface EnvironmentLifetime { dispose: (() => void) | null }
+
+/** A released handle retains only this small record, never the engine or its device. */
+export function environmentHandle(size: number, lifetime: EnvironmentLifetime): Environment {
+  return Object.freeze({
+    size,
+    get destroyed() { return lifetime.dispose === null; },
+    destroy(): void { lifetime.dispose?.(); },
+  });
 }

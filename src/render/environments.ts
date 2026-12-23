@@ -5,7 +5,7 @@ import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import type { BakedEnvironment } from './environment-bake.ts';
 import { ENV_MIPS, ENV_SIZE, type FrameResources } from './environment.ts';
 
-import { environmentHandle, type EnvironmentLifetime } from './environment-handle.ts';
+import { environmentHandle, type EnvironmentLifetime } from './environment.ts';
 
 export interface EnvironmentImage {
   readonly width: number;
