@@ -123,7 +123,6 @@ class FlightControl implements Flight {
   // Doubles from the start: V8 then stores later values in place instead of boxing them.
   yaw = -0;
   pitch = -0;
-  upright: boolean;
   moveSpeed = -0;
   boost = -0;
   turnSpeed = -0;
@@ -140,14 +139,13 @@ class FlightControl implements Flight {
   readonly motion = new Float64Array(MOTION);
   /** Bits of the keys held (KEYS). */
   held = 0;
-  #wasUpright: boolean;
+  #upright: boolean;
   #gamepads: (() => ArrayLike<FlightGamepad | null>) | null;
   #detach: (() => void) | null = null;
 
   constructor(camera: Camera, canvas: HTMLElement | null, options: FlightOptions) {
     this.camera = camera;
-    this.upright = options.upright ?? true;
-    this.#wasUpright = this.upright;
+    this.#upright = options.upright ?? true;
     this.moveSpeed = options.moveSpeed ?? 5;
     this.boost = options.boost ?? 4;
     this.turnSpeed = options.turnSpeed ?? 2;
@@ -177,13 +175,18 @@ class FlightControl implements Flight {
     writeCamera(this);
   }
 
+  get upright(): boolean { return this.#upright; }
+
+  // Converted when set, not in update: a drag may come in between.
+  set upright(value: boolean) {
+    if (value === this.#upright) return;
+    this.#upright = value;
+    if (value) toHeading(this);
+    else fromHeading(this); // free mode starts from the heading on screen
+  }
+
   update(dt: number): boolean {
     const m = this.motion;
-    if (this.upright !== this.#wasUpright) {
-      this.#wasUpright = this.upright;
-      if (this.upright) toHeading(this);
-      else fromHeading(this); // free mode starts from the heading on screen
-    }
     if (this.upright) fromHeading(this);
     if (!(dt > 0)) {
       writeCamera(this);

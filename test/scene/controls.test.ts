@@ -370,6 +370,19 @@ test('flight: a straight flight is exact at any rate, and matches the exponentia
   near(run(144), expected, 1e-9, '144 Hz');
 });
 
+test('flight: a drag right after setting upright starts from the heading on screen', () => {
+  const canvas = new FakeCanvas();
+  const camera = createCamera({ position: [0, 0, 0], target: [0, 0, -1] });
+  const flight = createFlight(camera, canvas.element, { ...still, upright: false, lookSpeed: 0.01 });
+  canvas.drag(400, 300, 550, 300); // 1.5 rad to the right: looking almost along +X
+  flight.update(0);
+  flight.upright = true;
+  canvas.drag(400, 300, 401, 300); // before any update
+  flight.update(0);
+  near(flight.yaw, -1.51, 1e-9, 'one pixel further');
+  nearAll(camera.target, [Math.sin(1.51), 0, -Math.cos(1.51)], 1e-6, 'view');
+});
+
 // --- Claim, removal and bad input ----------------------------------------------------------------------
 
 test('every control asks the claim hook first, and remove leaves nothing behind', () => {
