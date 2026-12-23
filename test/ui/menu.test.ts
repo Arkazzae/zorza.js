@@ -295,3 +295,43 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     gfx.destroy();
   });
 }
+
+test('menu view: the fill bar of a hidden slider stays hidden through setValue and cancel', async () => {
+  const gfx = await textEngine('webgpu');
+  const { engine } = gfx;
+  const font = engine.createFont({ family: 'serif', rasterizer: fakeRasterizer() });
+  const scene = engine.createScene({ spriteCapacity: 16, textCapacity: 4, glyphCapacity: 256 });
+  const texture = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) });
+  const sprites: { visible: boolean }[] = [];
+  const addGroup = scene.addGroup.bind(scene);
+  scene.addGroup = (...args) => {
+    const group = addGroup(...args), add = group.addSprite.bind(group);
+    group.addSprite = options => { const sprite = add(options); sprites.push(sprite); return sprite; };
+    return group;
+  };
+  const r = rig();
+  const menu = createMenu({
+    actions: createActionMap(r.input),
+    items: [
+      { kind: 'slider', id: 'volume', label: 'Volume', min: 0, max: 1, step: 0.01, value: 0.5, format: v => (v * 10).toFixed(0) },
+      { kind: 'button', id: 'ok', label: 'OK' },
+    ],
+    view: { scene, font, texture, width: 640, height: 360 },
+  });
+  const bar = sprites[1]; // a slider adds its background, then its fill
+  menu.open();
+  assert.equal(bar.visible, true);
+  menu.setValue('volume', 0.8);
+  menu.setHidden('volume', true);
+  assert.equal(bar.visible, false);
+  menu.setValue('volume', 0.81); // the same text, so no new layout puts it right
+  assert.equal(bar.visible, false, 'setValue');
+  menu.cancel();
+  assert.equal(menu.value('volume'), 0.5);
+  assert.equal(bar.visible, false, 'cancel');
+  menu.open();
+  menu.setHidden('volume', false);
+  assert.equal(bar.visible, true, 'shown again');
+  menu.destroy();
+  gfx.destroy();
+});
