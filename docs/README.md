@@ -42,6 +42,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Lights and shadows](guides/lights-and-shadows.md) | Point, spot, and directional lights, layers, channels, shadow cascades and cache, clustered lighting |
 | [Diffuse global illumination](guides/global-illumination.md) | Bake lightmaps for walls and update indirect light as objects and lights move |
 | [Fog](guides/fog.md) | Exponential squared fog, density math, sky opt-out, tone mapping, porting from three.js or Babylon.js |
+| [Backgrounds](guides/backgrounds.md) | Screen images, turning skies and background hooks |
 | [Water, atmosphere, and volumetric media](guides/water-and-atmosphere.md) | Experimental `createWater`, depth screen hooks, `createAtmosphere` clouds/weather, and `SceneOptions.volumes` |
 | [Particles](guides/particles.md) | GPU billboard kinds, emitters, shapes, ground bounce, soft particles, sorting |
 | [Post-processing and quality tiers](guides/post-processing-and-quality.md) | Tone mapping, bloom, DoF, auto exposure, LUTs, dynamic resolution, tier knobs |
@@ -94,6 +95,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Marching Cubes API](reference/api/marching-cubes.md) | `zorzajs/marching-cubes` (experimental): surfaces and editable field chunks |
 | [Content and geometry API](reference/api/content-and-geometry.md) | Scene content, `zorzajs/geometry`, `zorzajs/exr`, `zorzajs/svg` and `zorzajs/font` |
 | [Camera controls API](reference/api/controls.md) | `zorzajs/controls` flight, map and arcball cameras |
+| [Background API](reference/api/background.md) | `zorzajs/background` images, skies and hooks |
 | [Material looks API](reference/api/materials.md) | Experimental `zorzajs/materials` hooks for matcaps, cel shading, rim lighting, reflections, wet surfaces and contact shading |
 | [Screen effects API](reference/api/screen-effects.md) | `zorzajs/screen-effects`: FXAA, SMAA and motion blur as screen passes |
 | [Devtools API](reference/api/devtools.md) | `zorzajs/devtools`: frame traces, statistics, the trace file, the overlay, the frame debugger, the GPU memory and shader inspectors, capture and replay |
