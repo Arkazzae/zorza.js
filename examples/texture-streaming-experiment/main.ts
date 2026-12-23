@@ -37,7 +37,7 @@ const JOBS = number('jobs', 4);
 const MIB = 1024 * 1024;
 const BUDGET = number('budget', 4) * MIB;
 const CAP = params.has('cap') ? number('cap', 0) * MIB : Infinity;
-const WANT = text('want', SCENARIO === 'evict' ? 'screen' : 'all');
+const WANT = text('want', 'all');
 const CAPTURE = params.has('capture');
 // ?editable=0 loads as a game does today; a streamed scene has to be editable.
 const EDITABLE = MODE.endsWith('stream') || text('editable', '1') !== '0';
@@ -232,6 +232,7 @@ async function run(): Promise<void> {
     look();
     streamer = new TextureStreamer<Level>({
       items: loaded.items, cap: CAP, budget: BUDGET, jobs: JOBS,
+      discard: (data) => data.bitmap?.close(),
       load: loaded.load,
       onFailure: (index, error) => { failures.push(`panel-${loaded.panel[index]}: ${(error as Error).message}`); console.warn(`[stream] panel-${loaded.panel[index]} stays coarse: ${(error as Error).message}`); },
       scene: {

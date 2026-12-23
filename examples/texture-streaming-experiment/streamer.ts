@@ -25,6 +25,8 @@ export interface StreamerOptions<D> {
   readonly budget: number;
   /** Loads in flight or waiting for their edit. */
   readonly jobs: number;
+  /** Frees data that was loaded and will not be uploaded. */
+  readonly discard?: (data: D) => void;
   /** Told once for each texture that cannot be raised; it stays at the level it holds. */
   readonly onFailure: (index: number, error: unknown) => void;
 }
@@ -39,8 +41,10 @@ export class TextureStreamer<D> {
   replaced = 0;
   #options: StreamerOptions<D>;
   #order: number[] = [];
-  #loading = new Set<number>();
+  #loading = 0;
   #ready: Loaded<D>[] = [];
+  /** Textures loading, loaded or in the edit being published: none of them is asked for again meanwhile. */
+  #pending = new Set<number>();
   #abort = new AbortController();
   #committing = false;
   #idle = false;
@@ -70,13 +74,15 @@ export class TextureStreamer<D> {
     if (this.#idle || this.destroyed) return;
     this.#startLoads();
     if (!this.#committing) this.#commit();
-    if (!this.#committing && this.#loading.size === 0 && this.#ready.length === 0 && this.#settledNow()) this.#idle = true;
+    if (this.#pending.size === 0 && this.#settledNow()) this.#idle = true;
   }
 
   /** Aborts loads; nothing is uploaded afterwards. The scene may already be destroyed. */
   destroy(): void {
     this.#abort.abort();
+    for (const r of this.#ready) this.#options.discard?.(r.data);
     this.#ready.length = 0;
+    this.#pending.clear();
     this.#idle = true;
   }
 
@@ -97,25 +103,28 @@ export class TextureStreamer<D> {
     for (let pass = 0; pass < 2; pass++) {
       if (pass === 1 && lowering) return;
       for (const index of this.#order) {
-        if (this.#loading.size + this.#ready.length >= this.#options.jobs) return;
+        if (this.#loading + this.#ready.length >= this.#options.jobs) return;
         const item = this.items[index], level = this.targets[index];
         if (pass === 0 ? level <= item.resident : level >= item.resident) continue;
-        if (this.#loading.has(index) || this.#ready.some((r) => r.index === index)) continue;
+        if (this.#pending.has(index)) continue;
         this.#load(index, level);
       }
     }
   }
 
   #load(index: number, level: number): void {
-    this.#loading.add(index);
+    this.#loading++;
+    this.#pending.add(index);
     this.#options.load(index, level, this.#abort.signal).then(
       (data) => {
-        this.#loading.delete(index);
-        if (!this.destroyed) this.#ready.push({ index, level, data });
+        this.#loading--;
+        if (this.destroyed) this.#options.discard?.(data);
+        else this.#ready.push({ index, level, data });
       },
       (error: unknown) => {
-        this.#loading.delete(index);
+        this.#loading--;
         if (this.destroyed) return;
+        this.#pending.delete(index);
         const item = this.items[index];
         item.finest = item.resident;
         this.replan();
@@ -131,7 +140,12 @@ export class TextureStreamer<D> {
     for (let i = 0; i < this.#ready.length; i++) {
       const r = this.#ready[i], item = this.items[r.index];
       // The plan moved on while it loaded.
-      if (r.level !== this.targets[r.index] || r.level === item.resident) { this.#ready.splice(i--, 1); continue; }
+      if (r.level !== this.targets[r.index] || r.level === item.resident) {
+        this.#ready.splice(i--, 1);
+        this.#pending.delete(r.index);
+        this.#options.discard?.(r.data);
+        continue;
+      }
       if (lowering !== r.level > item.resident) continue;
       const size = bytesFrom(item, r.level);
       if (batch.length > 0 && bytes + size > this.#options.budget) break;
@@ -145,7 +159,10 @@ export class TextureStreamer<D> {
       () => {
         this.#committing = false;
         if (this.destroyed) return;
-        for (const r of batch) this.items[r.index].resident = r.level;
+        for (const r of batch) {
+          this.items[r.index].resident = r.level;
+          this.#pending.delete(r.index);
+        }
         this.edits++;
         this.replaced += batch.length;
       },
@@ -153,7 +170,10 @@ export class TextureStreamer<D> {
         this.#committing = false;
         if (this.destroyed) return;
         // An edit the engine refuses will be refused again.
-        for (const r of batch) this.items[r.index].finest = this.items[r.index].resident;
+        for (const r of batch) {
+          this.items[r.index].finest = this.items[r.index].resident;
+          this.#pending.delete(r.index);
+        }
         this.replan();
         for (const r of batch) this.#options.onFailure(r.index, error);
       },

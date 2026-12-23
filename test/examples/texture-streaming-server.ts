@@ -4,7 +4,7 @@
 //   node test/examples/texture-streaming-server.ts --dir <dir> [--port 4401] [--mbit 100] [--latency 30]
 //
 // --mbit 0 sends at once. A request's query can carry faults: ?corrupt=<offset> flips the byte at that file offset,
-// ?missing=<start>-<end> answers 404 to any range that touches those bytes (and cuts a whole download short there).
+// ?missing=<start>-<end> answers any range that touches those bytes short, and cuts a whole download there.
 
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -56,12 +56,13 @@ export async function startDataServer(dir: string, port: number, mbit: number, l
       }
       const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
       const start = range ? Number(range[1]) : 0, end = range ? Math.min(Number(range[2]) + 1, file.length) : file.length;
-      let body = file.subarray(start, end), cut = false;
+      let body = file.subarray(start, end), cut = false, sent = end - start;
       const missing = url.searchParams.get('missing')?.split('-').map(Number);
       if (missing !== undefined && start < missing[1] && end > missing[0]) {
-        if (range) { res.writeHead(404).end(); return; }
-        body = file.subarray(0, missing[0]);
-        cut = true;
+        body = file.subarray(start, Math.max(start, missing[0]));
+        // A range is answered short, which the reader notices without the browser logging an error.
+        if (range) sent = body.length;
+        else cut = true;
       }
       const corrupt = url.searchParams.get('corrupt');
       if (corrupt !== null && Number(corrupt) >= start && Number(corrupt) < start + body.length) {
@@ -70,7 +71,7 @@ export async function startDataServer(dir: string, port: number, mbit: number, l
       }
       await new Promise((done) => setTimeout(done, latencyMs));
       res.writeHead(range ? 206 : 200, {
-        'Content-Type': 'application/octet-stream', 'Content-Length': end - start,
+        'Content-Type': 'application/octet-stream', 'Content-Length': sent,
         ...(range ? { 'Content-Range': `bytes ${start}-${end - 1}/${file.length}` } : {}),
       });
       if (mbit === 0) { if (cut) res.write(body, () => res.destroy()); else res.end(body); return; }

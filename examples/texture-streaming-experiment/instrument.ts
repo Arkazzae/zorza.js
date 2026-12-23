@@ -1,9 +1,9 @@
-// Counts texture uploads and the bytes of the panels' textures from outside the engine, by wrapping the two APIs.
+// Counts the uploads and the held bytes of the panels' textures from outside the engine, by wrapping the two APIs.
 // Import before an engine is created. Panel textures are told apart by their label on WebGPU ('panel-<i>') and by a
 // BC7 or sRGB8 storage on WebGL 2, which nothing else in this scene allocates above 4 × 4.
 
 export const meter = {
-  /** Texture bytes uploaded since the caller last set it to 0. */
+  /** Bytes uploaded to panel textures since the caller last set it to 0. */
   uploaded: 0,
   /** Bytes the panels' textures hold now, and the most they held. */
   held: 0,
@@ -48,13 +48,14 @@ wrap(gpu.GPUDevice?.prototype, 'createTexture', (original) => function (desc: GP
   return texture;
 });
 wrap(gpu.GPUTexture?.prototype, 'destroy', (original) => function () { drop(this as object); original.call(this); });
+const panel = (object: object | null): boolean => object !== null && sizes.has(object);
 wrap(gpu.GPUQueue?.prototype, 'writeTexture', (original) => function (...args) {
-  meter.uploaded += (args[1] as ArrayBufferView).byteLength;
+  if (panel(args[0].texture)) meter.uploaded += (args[1] as ArrayBufferView).byteLength;
   return original.apply(this, args);
 });
 wrap(gpu.GPUQueue?.prototype, 'copyExternalImageToTexture', (original) => function (...args) {
   const [w, h] = args[2] as number[];
-  meter.uploaded += w * h * 4;
+  if (panel(args[1].texture)) meter.uploaded += w * h * 4;
   return original.apply(this, args);
 });
 
@@ -74,12 +75,14 @@ wrap(gl, 'texStorage2D', (original) => function (...args) {
 });
 wrap(gl, 'deleteTexture', (original) => function (texture: object | null) { drop(texture); original.call(this, texture); });
 wrap(gl, 'compressedTexSubImage2D', (original) => function (...args) {
-  meter.uploaded += (args[7] as ArrayBufferView).byteLength;
+  if (panel(bound)) meter.uploaded += (args[7] as ArrayBufferView).byteLength;
   return original.apply(this, args);
 });
 wrap(gl, 'texSubImage2D', (original) => function (...args) {
-  // (target, level, x, y, format, type, image) or (target, level, x, y, width, height, format, type, pixels)
-  const last = args[args.length - 1] as { width?: number; height?: number; byteLength?: number };
-  meter.uploaded += last.byteLength ?? last.width! * last.height! * 4;
+  // A panel's image: (target, level, x, y, format, type, image).
+  if (panel(bound)) {
+    const image = args[args.length - 1] as { width: number; height: number };
+    meter.uploaded += image.width * image.height * 4;
+  }
   return original.apply(this, args);
 });
