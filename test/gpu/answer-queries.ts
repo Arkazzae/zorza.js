@@ -37,7 +37,15 @@ export function answerQueries(context: WebGL2RenderingContext): void {
   after('framebufferRenderbuffer', ((_t: number, point: number, _k: number, buffer: object) => attach(point, gl.RENDERBUFFER, buffer)) as never);
   const parameter = set.getParameter as (p: number) => unknown, programParameter = set.getProgramParameter as (p: object, n: number) => unknown;
   set.getParameter = (p: number) => (p === gl.TEXTURE_BINDING_2D ? textures.get(unit) ?? null : parameter(p));
-  set.getProgramParameter = (p: object, name: number) => (name === gl.ACTIVE_UNIFORMS ? samplers.get(p)?.size ?? 0 : programParameter(p, name));
+  // Uniform block names, read from the sources a program was linked from.
+  const sources = new Map<object, string>(), attachedShaders = new Map<object, object[]>();
+  const blocks = (p: object): string[] => [...new Set((attachedShaders.get(p) ?? []).flatMap(s => [...(sources.get(s) ?? '').matchAll(/uniform\s+(\w+)\s*\{/g)].map(m => m[1])))];
+  after('shaderSource', ((shader: object, text: string) => { sources.set(shader, text); }) as never);
+  after('attachShader', ((p: object, shader: object) => { attachedShaders.set(p, [...attachedShaders.get(p) ?? [], shader]); }) as never);
+  set.getActiveUniformBlockName = (p: object, i: number) => blocks(p)[i];
+  set.getActiveUniformBlockParameter = () => 0;
+  set.getProgramParameter = (p: object, name: number) => (name === gl.ACTIVE_UNIFORMS ? samplers.get(p)?.size ?? 0
+    : name === gl.ACTIVE_UNIFORM_BLOCKS ? blocks(p).length : programParameter(p, name));
   set.getActiveUniform = (p: object, i: number) => ({ name: [...samplers.get(p)!.keys()][i], type: gl.SAMPLER_2D });
   set.getUniform = (p: object, at: { uniform: string }) => samplers.get(p)!.get(at.uniform);
   set.getFramebufferAttachmentParameter = (_t: number, point: number, name: number) => {

@@ -10,6 +10,8 @@ import { createGlBuffer } from '../gpu/resources-gl.ts';
 import type { CaptureMemory } from './capture-memory.ts';
 import { BASE_VARIANTS } from '../render/forward-variants.ts';
 import type { GlRenderScene } from '../render/gl/scene.ts';
+import { LineSetStruct } from '../render/bindings.ts';
+import { ParticleKindStruct } from '../render/particle-layout.ts';
 import { featureNames, type FrameAttachment, type FrameBinding, type FrameDraw, type FrameObject, type FrameResource, type RawPass } from './frame-record.ts';
 import { dynamicEntry, dynamicEntryState, geometryAt, instancesAt, meshOf, wordsOf } from './frame-scene.ts';
 import { openPass, override, selects, type Session } from './frame-session.ts';
@@ -83,6 +85,8 @@ interface ProgramInfo {
   /** Forward variant number, or -1. */
   variant: number;
   depth: boolean;
+  /** A forward, particle or line program: `stats.drawCalls` counts its draws. */
+  counted: boolean;
   samplers: readonly (readonly [name: string, unit: number])[];
   blocks: readonly (readonly [name: string, point: number])[];
 }
@@ -185,7 +189,8 @@ function recordFrame(
     for (let i = 0; typeof count === 'number' && i < count; i++) {
       blocks.push([gl.getActiveUniformBlockName(p, i) ?? `block ${i}`, gl.getActiveUniformBlockParameter(p, i, gl.UNIFORM_BLOCK_BINDING) as number]);
     }
-    out = { label: '', variant: -1, depth: false, samplers, blocks };
+    const has = (block: string): boolean => blocks.some(([name]) => name === block);
+    out = { label: '', variant: -1, depth: false, counted: has(ParticleKindStruct.name) || has(LineSetStruct.name), samplers, blocks };
     const variants = scene()?.variants;
     if (variants) {
       for (const key in variants) {
@@ -193,6 +198,7 @@ function recordFrame(
         if (v.program.program === p) {
           const n = Number(key), base = n % BASE_VARIANTS;
           out.variant = n;
+          out.counted = true;
           out.label = `forward.${base >= 6 ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][(base % 6) >> 1]}.${base % 2 ? 'double' : 'back'}${v.hook ? `.hook-${v.hook.name}` : ''}`;
           break;
         }
@@ -288,8 +294,9 @@ function recordFrame(
     const p = program === null ? null : info(program);
     const indexed = call === 'drawIndexed';
     const s = scene(), target = open('render');
-    // The engine's fullscreen passes are plain triangles of no mesh; everything else in a scene's target is counted.
-    if (p !== null && p.variant >= 0) target.main = true;
+    // The engine's fullscreen passes are plain triangles of no mesh. A soft particle draws after a blit of the scene
+    // target, so its pass holds no surface draw and is a scene pass all the same.
+    if (p !== null && p.counted) target.main = true;
     const k = s === null || vao === null ? -1 : s.vaos.indexOf(vao);
     let drawn: FrameObject | null = null, features: string[] | null = null, material: unknown = null, textures: string | null = null;
     let firstInstance: number | null = null;

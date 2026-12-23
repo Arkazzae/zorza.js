@@ -438,3 +438,24 @@ test('the overlay records a frame and steps through its passes and draws', async
     frames.detach();
   });
 });
+
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: particle and line draws are scene draws, as the engine counts them`, async () => {
+    await rig(backend, async ({ engine }) => {
+      const debug = createFrameDebugger(engine);
+      const fire = { name: 'fire', capacity: 8, maxEmitters: 2, rate: 60, life: 1, size: 0.2 };
+      const scene = await engine.createScene(content(), { dynamicCapacity: 16, particles: [fire], lines: true }), c = camera(engine);
+      // Opaque instances alone, and a split forced as a glass or soft-particle frame makes one: the particles then
+      // draw after a blit, in a pass of the recording with no surface draw in it.
+      scene.add('a', { position: [0, 0, 0] });
+      (scene.internal as unknown as { split: { force: boolean } }).split.force = true;
+      scene.addEmitter('fire', { position: [0, 0, 0] });
+      scene.createLines({ kind: 'segments', positions: new Float32Array([0, 0, 0, 1, 1, 0]) });
+      for (let i = 0; i < 4; i++) engine.frame(scene, c, (clock += 16));
+      const { recording } = debug.capture(() => engine.frame(scene, c, (clock += 16)));
+      assert.ok(engine.stats.particles.draws > 0);
+      assert.equal(recording.totals.sceneDraws, engine.stats.drawCalls);
+      debug.detach();
+    });
+  });
+}
