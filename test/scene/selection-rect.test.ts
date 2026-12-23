@@ -275,3 +275,25 @@ test('bad queries and destroyed scenes are refused', async (t) => {
   rig.scene.destroy();
   refuses({ camera, canvas: rig.canvas, rect }, /destroyed/);
 });
+
+// A click is a rectangle of no size: its opposite clip planes coincide, and rounding used to drop the sliver.
+for (const spec of [PERSPECTIVE, ORTHOGRAPHIC]) for (const precision of ['geometry', 'bounds'] as const) {
+  test(`a rectangle of no width or height takes what it lies on: ${spec.projection}, ${precision}`, async (t) => {
+    const rig = await open(t);
+    rig.scene.add('box');
+    rig.frame();
+    const camera = rig.camera(spec), out = createRectSelection(), next = random(11);
+    const takes = (x: number, y: number, width: number, height: number): boolean =>
+      selectRect(rig.scene, { camera, canvas: rig.canvas, precision, rect: { x, y, width, height } }, out).objects.length === 1;
+    let clicks = 0, lines = 0, rows = 0;
+    for (let n = 0; n < 3000; n++) {
+      const x = 250 + next() * 300, y = 150 + next() * 300;
+      // What a square of 0.002 px around the point takes, the point takes.
+      if (takes(x - 0.001, y - 0.001, 0.002, 0.002)) { clicks++; assert.ok(takes(x, y, 0, 0), `click at ${x}, ${y}`); }
+      if (takes(x - 0.001, y, 0.002, 40)) { lines++; assert.ok(takes(x, y, 0, 40), `line down from ${x}, ${y}`); }
+      if (takes(x, y - 0.001, 40, 0.002)) { rows++; assert.ok(takes(x, y, 40, 0), `line across from ${x}, ${y}`); }
+    }
+    assert.ok(clicks > 300 && lines > 300 && rows > 300, `${clicks} ${lines} ${rows}`);
+    assert.ok(!takes(5, 5, 0, 0), 'a click beside everything');
+  });
+}
