@@ -875,7 +875,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       scene.compute?.(t.frame);
       // After prepareDynamic (it records which instances moved): the shadow views, their caster order and frame fields.
       const sh = scene.shadows;
-      sh.frame?.prepareGlShadows(record, scene.mem, sh, sl, camera, scene.layers, jointsDirty, f, caps.maxTextureSize);
+      sh.frame?.prepareGlShadows(record, scene.mem, sh, sl, camera.shadowCamera ?? camera, scene.layers, jointsDirty, f, caps.maxTextureSize);
       uploadBytes += sh.uploadBytes;
       gl.bindBuffer(gl.UNIFORM_BUFFER, frameBuffer.handle);
       if (scene.fog !== null) writeFogUniforms(f, scene.fog);

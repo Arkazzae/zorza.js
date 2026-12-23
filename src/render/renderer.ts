@@ -1391,7 +1391,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   }
   if (scene.chain !== null) uploadBytes += scene.chain.upload();
   // After prepareDynamic (it records which instances moved): shadow views, then light clusters.
-  scene.shadows.frame?.prepareShadows(scene.shadows, scene.lights, camera, scene.layers, jointsDirty, f);
+  scene.shadows.frame?.prepareShadows(scene.shadows, scene.lights, camera.shadowCamera ?? camera, scene.layers, jointsDirty, f);
   updateClusters(device, scene.clusters, scene.lights, camera, f, u);
   if (scene.fog !== null) writeFogUniforms(f, scene.fog);
   uploadFrameUniforms(device, r.frame, scene.fog !== null);
