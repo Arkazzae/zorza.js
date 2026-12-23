@@ -3,16 +3,12 @@
 // the field of the generation before. `reduce` sums the rays of a job into its six lobes.
 
 import { pathTransportWgsl } from './path-transport.wgsl.ts';
-import { PATH_WORKGROUP, PROBE_FIELD_FLOATS, PROBE_RESULT_VECTORS, PathProbeStruct } from '../src/gi/path/probe-records.ts';
+import { PATH_WORKGROUP, PROBE_FIELD_FLOATS, PROBE_RESULT_VECTORS, PathProbeJobStruct, PathProbeStruct } from '../src/gi/path/probe-records.ts';
 
 // A probe's direction set is the shared one turned about y by the probe's own angle.
 const DIRECTIONS = /* wgsl */ `
 ${PathProbeStruct.wgsl}
-struct ProbeJob {
-  origin: vec4f,
-  // cos and sin of the probe's turn.
-  turn: vec4f,
-}
+${PathProbeJobStruct.wgsl}
 @group(2) @binding(0) var<uniform> run: PathProbe;
 @group(2) @binding(1) var<storage, read> jobs: array<ProbeJob>;
 @group(2) @binding(2) var<storage, read> directions: array<vec4f>;

@@ -4,6 +4,7 @@
  */
 import { pathCameraWgsl, pathGuideWgsl, PATH_DENOISE_WGSL, PATH_PRESENT_WGSL } from '../../../shaders/path-camera.wgsl.ts';
 import { fail } from '../../core/assert.ts';
+import { release } from '../../gpu/resources.ts';
 import { createBuffer } from '../../gpu/resources-webgpu.ts';
 import { checkShader } from '../../gpu/pipeline-compile.ts';
 import { TONEMAP_ACES, TONEMAP_AGX, TONEMAP_LINEAR, TONEMAP_NEUTRAL } from '../../render/post-tonemap.ts';
@@ -286,7 +287,8 @@ class TracerHost implements PathTracer {
     const device = this.#transport.device, pixels = this.width * this.height, denoise = options.denoise === true;
     if (this.#restart) fail('PathTracer.read: no samples yet; call step first');
     const sumBytes = pixels * 32, size = sumBytes + (denoise ? pixels * 16 : 0);
-    const staging = device.createBuffer({ label: 'path.read', size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const mem = this.#transport.memory;
+    const staging = createBuffer(device, mem, 'path.read', size, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST);
     const encoder = device.createCommandEncoder({ label: 'path.read' });
     if (denoise) this.#denoise(encoder);
     encoder.copyBufferToBuffer(this.#sums, 0, staging, 0, sumBytes);
@@ -309,7 +311,7 @@ class TracerHost implements PathTracer {
       }
       return image;
     } finally {
-      staging.destroy();
+      release(mem, staging);
     }
   }
 
