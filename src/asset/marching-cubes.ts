@@ -195,7 +195,10 @@ export function marchingCubes(field: ScalarField, options: MarchingCubesOptions)
     const slot = ((z & 1) * layer + y * row + x) * 3 + axis;
     if (cache[slot] >= 0) return cache[slot];
     const a = first + x + y * sy + z * sz, step = axis === 0 ? 1 : axis === 1 ? sy : sz, b = a + step;
-    const t = Math.min(1 - KEEP, Math.max(KEEP, (iso - values[a]) / (values[b] - values[a])));
+    // Two samples near the largest number differ by more than it: halves of them do not.
+    const at = Number.isFinite(values[b] - values[a]) ? (iso - values[a]) / (values[b] - values[a])
+      : (iso / 2 - values[a] / 2) / (values[b] / 2 - values[a] / 2);
+    const t = Math.min(1 - KEEP, Math.max(KEEP, at));
     const o = next * 3;
     // Lattice integers first, so that two chunks compute the same number for a shared point.
     positions[o] = origin[0] + (offset[0] + x + (axis === 0 ? t : 0)) * spacing;
@@ -203,15 +206,20 @@ export function marchingCubes(field: ScalarField, options: MarchingCubesOptions)
     positions[o + 2] = origin[2] + (offset[2] + z + (axis === 2 ? t : 0)) * spacing;
     // Central differences at both ends, one-sided where the field has no sample, interpolated and negated.
     const px = x + margin, py = y + margin, pz = z + margin;
-    const ax = (values[a + (px < nx - 1 ? 1 : 0)] - values[a - (px > 0 ? 1 : 0)]) / ((px < nx - 1 ? 1 : 0) + (px > 0 ? 1 : 0));
-    const ay = (values[a + (py < ny - 1 ? sy : 0)] - values[a - (py > 0 ? sy : 0)]) / ((py < ny - 1 ? 1 : 0) + (py > 0 ? 1 : 0));
-    const az = (values[a + (pz < nz - 1 ? sz : 0)] - values[a - (pz > 0 ? sz : 0)]) / ((pz < nz - 1 ? 1 : 0) + (pz > 0 ? 1 : 0));
     const qx = px + (axis === 0 ? 1 : 0), qy = py + (axis === 1 ? 1 : 0), qz = pz + (axis === 2 ? 1 : 0);
-    const bx = (values[b + (qx < nx - 1 ? 1 : 0)] - values[b - (qx > 0 ? 1 : 0)]) / ((qx < nx - 1 ? 1 : 0) + (qx > 0 ? 1 : 0));
-    const by = (values[b + (qy < ny - 1 ? sy : 0)] - values[b - (qy > 0 ? sy : 0)]) / ((qy < ny - 1 ? 1 : 0) + (qy > 0 ? 1 : 0));
-    const bz = (values[b + (qz < nz - 1 ? sz : 0)] - values[b - (qz > 0 ? sz : 0)]) / ((qz < nz - 1 ? 1 : 0) + (qz > 0 ? 1 : 0));
-    const gx = -(ax + (bx - ax) * t), gy = -(ay + (by - ay) * t), gz = -(az + (bz - az) * t);
-    const length = Math.sqrt(gx * gx + gy * gy + gz * gz);
+    let gx = 0, gy = 0, gz = 0, length = 0;
+    // Huge samples overflow the differences or their squares; the direction is the same from them scaled down.
+    for (let k = 1; ; k = 2 ** -600) {
+      const ax = (values[a + (px < nx - 1 ? 1 : 0)] * k - values[a - (px > 0 ? 1 : 0)] * k) / ((px < nx - 1 ? 1 : 0) + (px > 0 ? 1 : 0));
+      const ay = (values[a + (py < ny - 1 ? sy : 0)] * k - values[a - (py > 0 ? sy : 0)] * k) / ((py < ny - 1 ? 1 : 0) + (py > 0 ? 1 : 0));
+      const az = (values[a + (pz < nz - 1 ? sz : 0)] * k - values[a - (pz > 0 ? sz : 0)] * k) / ((pz < nz - 1 ? 1 : 0) + (pz > 0 ? 1 : 0));
+      const bx = (values[b + (qx < nx - 1 ? 1 : 0)] * k - values[b - (qx > 0 ? 1 : 0)] * k) / ((qx < nx - 1 ? 1 : 0) + (qx > 0 ? 1 : 0));
+      const by = (values[b + (qy < ny - 1 ? sy : 0)] * k - values[b - (qy > 0 ? sy : 0)] * k) / ((qy < ny - 1 ? 1 : 0) + (qy > 0 ? 1 : 0));
+      const bz = (values[b + (qz < nz - 1 ? sz : 0)] * k - values[b - (qz > 0 ? sz : 0)] * k) / ((qz < nz - 1 ? 1 : 0) + (qz > 0 ? 1 : 0));
+      gx = -(ax + (bx - ax) * t); gy = -(ay + (by - ay) * t); gz = -(az + (bz - az) * t);
+      length = Math.sqrt(gx * gx + gy * gy + gz * gz);
+      if (length < Infinity || k < 1) break;
+    }
     if (length > 0) {
       normals[o] = gx / length;
       normals[o + 1] = gy / length;
