@@ -1243,8 +1243,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const w = view === undefined ? canvas.width : view.width, h = view === undefined ? canvas.height : view.height;
   const volumes = scene.volumes;
   updateCameraSize(camera, w, h);
-  // True when a depth read waits (zorzajs/readback).
-  const depthRead = scene.frameHook?.(r, view);
+  // The scene depth is wanted by the screen hook, or by a read that waits (zorzajs/readback).
+  const hookDepth = scene.frameHook?.(r, view) || (scene.screen?.values.def.depth === true && !view?.texture && !output);
   const drawVolumes = volumes?.prepare(camera) === true;
   // Straight into the canvas (direct-pass.ts) when the scene can and nothing this frame needs the HDR scene colour: no
   // camera view or bench output, screen hook, particles, line set, glass, split request or post effect, full render
@@ -1252,21 +1252,20 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const sd = scene.direct;
   const sp = scene.split;
   const direct = !drawVolumes && sd !== null && !(view || output || scene.outline) && scene.screen === null && scene.chain === null && scene.effects === null
-    && scene.lines === null && !scene.hasBlendedGlass && !sp.force && !sp.depth && !sp.show && !sp.skipBlended && !depthRead
+    && scene.lines === null && !scene.hasBlendedGlass && !sp.force && !sp.depth && !sp.show && !sp.skipBlended && !hookDepth
     && directSettingsOk(r.post, r.knobs.maxRenderScale);
   stats.direct = direct;
   const targets = scene.colorFormat === r.colorFormat ? r.hdrTargets
     : (r.displayTargets ??= createTargets(scene.colorFormat, r.knobs.msaa, r.knobs.maxRenderScale, r.knobs.depthOfField));
   // The pass chain, in a view it has passes for.
   const chain = scene.chain !== null && !output && (!view?.texture || scene.chain.plan.textureViews) ? scene.chain : null;
-  const hookDepth = scene.screen?.values.def.depth === true && !view?.texture && !output;
-  const screenDepth = (chain !== null && chain.claim(targets, !!view?.texture)) || hookDepth || (scene.outline?.depth as boolean) || depthRead!;
+  const screenDepth = (chain !== null && chain.claim(targets, !!view?.texture)) || hookDepth || (scene.outline?.depth as boolean);
   if ((drawVolumes || screenDepth) && !targets.depthReadable) {
     targets.depthReadable = true;
     targets.canvasWidth = 0;
   }
   // A depth hook's pass (screen-depth-pass.ts) reads a copy of the scene colour, made with the targets.
-  if (hookDepth && !targets.screenHook) {
+  if (hookDepth && scene.screen && !targets.screenHook) {
     targets.screenHook = true;
     targets.canvasWidth = 0;
   }
@@ -1286,7 +1285,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform: the HDR way's.
   if (!direct) preparePost(device, r.mem, r.post, targets, r.timer, camera, t, stats, displayColor, screenDepth);
   // A depth hook runs as its own pass in the post chain, before the temporal resolve, at the view's origin.
-  const screenPass = hookDepth ? scene.screen!.depthPass : null;
+  const screenPass = hookDepth && scene.screen?.depthPass || null;
   if (screenPass !== null) { screenPass.x = view?.x ?? 0; screenPass.y = view?.y ?? 0; }
   r.post.screenPass = screenPass;
   // Without a temporal resolve a texture view copies its colour at full size.
