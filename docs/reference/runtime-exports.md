@@ -70,10 +70,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 ## `zorzajs/devtools`
 
 - `CPU_PHASES`, `DIAGNOSTICS`, `FRAME_FORMAT`, `FRAME_VERSION`, `GPU_PASSES`, `REJECTION_COLOURS`, `REPLAY_FORMAT`, `REPLAY_VERSION`
-- `TRACE_FORMAT`, `TRACE_MARKS`, `TRACE_VERSION`, `attach`, `batchBreak`, `bvhHeat`, `createCapture`, `createDiagnostics`
-- `createFrameDebugger`, `createTrace`, `diffMemory`, `exportTrace`, `featureNames`, `findSpike`, `frameCost`, `freezeCulling`
-- `inspectMemory`, `inspectShaders`, `nearbyOrdinary`, `openOverlay`, `readCanvas`, `readReplay`, `readTrace`, `replayCapture`
-- `statistics`, `summarize`, `watchQueue`
+- `TRACE_FORMAT`, `TRACE_MARKS`, `TRACE_VERSION`, `adviceText`, `analyzeScene`, `attach`, `batchBreak`, `bvhHeat`
+- `createCapture`, `createDiagnostics`, `createFrameDebugger`, `createTrace`, `diffMemory`, `engineRun`, `engineSwitches`, `exportTrace`
+- `featureNames`, `findSpike`, `frameCost`, `freezeCulling`, `inspectMemory`, `inspectShaders`, `nearbyOrdinary`, `openOverlay`
+- `readAdvice`, `readCanvas`, `readReplay`, `readTrace`, `replayCapture`, `statistics`, `summarize`, `watchQueue`
 
 ## `zorzajs/editing`
 
