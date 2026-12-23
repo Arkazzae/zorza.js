@@ -29,6 +29,11 @@ import { ambientBasisOf } from './environment.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
 import { environmentHandle, type EnvironmentLifetime } from '../environment-handle.ts';
 
+/** What a capture bakes into again (gl/cube-capture.ts), by the environment made. */
+export const glBakedMaps = new WeakMap<Environment, {
+  readonly binding: GlEnvironmentBinding; readonly irradiance: GlTexture; readonly kernels: GlEnvironmentKernels;
+}>();
+
 /** Engine-local kernels and handles. The studio needs neither, so the first custom bake creates them. */
 export function createCustomEnvironments(record: Gl, mem: GpuMemory, defaultSize: number, floatColor: boolean) {
   const live = new Map<Environment, { binding: GlEnvironmentBinding; lifetime: EnvironmentLifetime }>();
@@ -56,6 +61,7 @@ export function createCustomEnvironments(record: Gl, mem: GpuMemory, defaultSize
         release(mem, baked.irradiance);
       };
       live.set(env, { binding, lifetime });
+      glBakedMaps.set(env, { binding, irradiance: baked.irradiance, kernels });
       return env;
     },
     lookup(environment: Environment) { return live.get(environment)?.binding; },
@@ -152,7 +158,7 @@ export function deleteGlEnvironmentKernels(gl: WebGL2RenderingContext, k: GlEnvi
 }
 
 /** The bake's fixed state: no blending, depth, culling or scissor; its vertex array and framebuffer bound. */
-function beginBake(gl: WebGL2RenderingContext, k: GlEnvironmentKernels): void {
+export function beginBake(gl: WebGL2RenderingContext, k: GlEnvironmentKernels): void {
   gl.disable(gl.BLEND);
   gl.disable(gl.DEPTH_TEST);
   gl.disable(gl.CULL_FACE);
@@ -161,7 +167,7 @@ function beginBake(gl: WebGL2RenderingContext, k: GlEnvironmentKernels): void {
   gl.bindFramebuffer(gl.FRAMEBUFFER, k.framebuffer);
 }
 
-function endBake(gl: WebGL2RenderingContext): void {
+export function endBake(gl: WebGL2RenderingContext): void {
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.bindVertexArray(null);
@@ -175,7 +181,7 @@ function endBake(gl: WebGL2RenderingContext): void {
 }
 
 /** Draws each face of `level` of `cube` with `p` (environment-bake.ts renderFaces). */
-function renderFaces(gl: WebGL2RenderingContext, p: FaceProgram, cube: GlTexture, level: number, params: Float32Array): void {
+export function renderFaces(gl: WebGL2RenderingContext, p: FaceProgram, cube: GlTexture, level: number, params: Float32Array): void {
   const size = Math.max(1, cube.width >> level);
   gl.useProgram(p.program);
   gl.uniform4fv(p.params, params);
