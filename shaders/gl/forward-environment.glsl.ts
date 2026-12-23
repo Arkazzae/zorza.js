@@ -1,6 +1,6 @@
 // The custom environment half of the WebGL 2 forward text (forward.glsl.ts): the split sum with its BRDF table. Only a
 // scene with a custom environment loads it (loadForwardText), so another one never fetches it.
-import { ENVIRONMENT_BRDF_SIZE, MIN_ROUGHNESS } from '../../src/render/brdf.ts';
+import { ENVIRONMENT_BRDF_SIZE, MIN_ROUGHNESS } from '../../src/render/material-layout.ts';
 
 const f = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 

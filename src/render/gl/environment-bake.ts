@@ -20,7 +20,7 @@ import {
   ENV_GRID_SIZE, ENVIRONMENT_BRDF_GLSL, ENVIRONMENT_CUBE_GLSL, ENVIRONMENT_PANORAMA_GLSL, ENVIRONMENT_PREFILTER_GLSL,
   ENVIRONMENT_VERTEX_GLSL, FULLSCREEN_VERTEX_GLSL,
 } from '../../../shaders/gl/environment.glsl.ts';
-import { ENVIRONMENT_BRDF_SIZE } from '../brdf.ts';
+import { ENVIRONMENT_BRDF_SIZE } from '../material-layout.ts';
 import { IRRADIANCE_SIZE } from '../environment.ts';
 import { checkEnvironmentOptions, checkEnvironmentSource, gridDirections, halfPixels } from '../environment-source.ts';
 

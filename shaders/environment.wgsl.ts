@@ -1,5 +1,5 @@
 import { FACE_DIRECTION_WGSL } from './ambient.wgsl.ts';
-import { ENVIRONMENT_BRDF_SIZE, MIN_ROUGHNESS } from '../src/render/brdf.ts';
+import { ENVIRONMENT_BRDF_SIZE, MIN_ROUGHNESS } from '../src/render/material-layout.ts';
 
 export const ENV_GRID_SIZE = 32;
 

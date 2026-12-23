@@ -16,7 +16,7 @@
 
 import { editText } from '../../../shaders/edit-text.ts';
 import { fail } from '../../core/assert.ts';
-import { MIN_ROUGHNESS } from '../brdf.ts';
+import { MIN_ROUGHNESS } from '../material-layout.ts';
 import { checkHookDesc, registerCheckedHooks, type HookDef, type HookDesc, type HookRegistry } from '../hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
 import { MaterialStruct, REGION_HOOK } from '../material-layout.ts';

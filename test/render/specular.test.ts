@@ -13,7 +13,7 @@ import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
-import { DIELECTRIC_F0 } from '../../src/render/brdf.ts';
+import { DIELECTRIC_F0 } from '../../src/render/material-layout.ts';
 import { resolveMaterial, type ResolvedTexture } from '../../src/render/content-defaults.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import {

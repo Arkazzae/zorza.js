@@ -47,7 +47,7 @@ import { FOG_WGSL } from './fog.wgsl.ts';
 import { DISPLAY_SURFACE_WGSL } from './post-tonemap.wgsl.ts';
 import { MORPH_DECLARATIONS_WGSL, MORPH_VERTEX_WGSL } from './morph.wgsl.ts';
 import pbr, { PBR_SPECULAR_WGSL } from './pbr.wgsl.ts';
-import { MIN_ROUGHNESS, ENVIRONMENT_BRDF_SIZE } from '../src/render/brdf.ts';
+import { MIN_ROUGHNESS, ENVIRONMENT_BRDF_SIZE } from '../src/render/material-layout.ts';
 import shadowSample from './shadow-sample.wgsl.ts';
 import { forwardStretchPiece } from './stretch.wgsl.ts';
 import {

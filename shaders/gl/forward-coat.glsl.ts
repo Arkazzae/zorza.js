@@ -1,6 +1,6 @@
 // The clear coat half of the WebGL 2 forward text (forward.glsl.ts): sampleSurface's coat block and the coat's light.
 // Only a scene with a coated material loads it (loadForwardText), so another one never fetches it.
-import { MIN_ROUGHNESS } from '../../src/render/brdf.ts';
+import { MIN_ROUGHNESS } from '../../src/render/material-layout.ts';
 import { MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT, materialFloatsWgsl } from '../../src/render/material-layout.ts';
 
 const m = (v: string, at: number, count: 1 | 2 | 4): string => materialFloatsWgsl(v, at, count);

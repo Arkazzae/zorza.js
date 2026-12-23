@@ -18,7 +18,7 @@ import { installFakeWebGpu, type FakeResource, type FakeWebGpu } from './fakes.t
 import { content, image, material, mesh } from './teardown-scene.ts';
 import { createEngine, lookAt, onResize, type Camera, type Engine, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
-import { ENVIRONMENT_BRDF_SIZE } from '../../src/render/brdf.ts';
+import { ENVIRONMENT_BRDF_SIZE } from '../../src/render/material-layout.ts';
 import { createMemory, release, releaseScope } from '../../src/gpu/resources.ts';
 import { createBuffer, createTexture, replaceBuffer } from '../../src/gpu/resources-webgpu.ts';
 import { EngineError } from '../../src/core/assert.ts';

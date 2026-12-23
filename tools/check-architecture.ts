@@ -351,7 +351,7 @@ export const SHADER_TABLES: readonly string[] = [
   'src/render/bindings.ts', 'src/render/output-bindings.ts', 'src/render/frame-uniforms.ts', 'src/render/instance-layout.ts',
   'src/render/lights.ts', 'src/render/material-layout.ts', 'src/render/post-settings.ts', 'src/render/post-tonemap.ts',
   'src/render/lobe-layout.ts',
-  'src/render/struct-layout.ts', 'src/render/brdf.ts', 'src/render/taa-math.ts', 'src/render/particle-layout.ts',
+  'src/render/struct-layout.ts', 'src/render/taa-math.ts', 'src/render/particle-layout.ts',
   'src/render/volume-layout.ts', 'src/render/gl/struct-glsl.ts',
 ];
 

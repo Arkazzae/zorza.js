@@ -8,7 +8,7 @@ import { createBufferWithData, createTexture } from '../gpu/resources-webgpu.ts'
 import { checkEnvironmentSource, gridDirections, halfPixels } from './environment-source.ts';
 
 import { IRRADIANCE_SIZE } from './environment.ts';
-import { ENVIRONMENT_BRDF_SIZE } from './brdf.ts';
+import { ENVIRONMENT_BRDF_SIZE } from './material-layout.ts';
 import type { EnvironmentSource } from './environments.ts';
 
 // What environments.ts checks createEnvironment's options with, through this module: it loads with the first bake.
