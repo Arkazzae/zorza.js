@@ -93,7 +93,7 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/editing`
 
-- `applyTransform`, `createGizmo`, `createRectSelection`, `createTransform`, `readTransform`, `selectRect`
+- `applyTransform`, `createGizmo`, `createOutline`, `createRectSelection`, `createTransform`, `readTransform`, `selectRect`
 
 ## `zorzajs/exchange`
 
