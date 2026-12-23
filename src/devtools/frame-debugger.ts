@@ -98,10 +98,8 @@ export function createFrameDebugger(engine: Engine, options: FrameDebuggerOption
   let live = true;
   let session: Session | null = null;
 
-  /** Starts recording; the returned call ends it and gives the capture. */
-  const begin = (request: FrameCaptureOptions): (() => FrameCapture) => {
-    if (!live) fail('capture: the frame debugger was detached');
-    if (session !== null) fail('capture: a frame is being recorded');
+  /** The request, checked and with its defaults. */
+  const check = (request: FrameCaptureOptions): { view: number | 'all'; asked: CappedCapture | undefined } => {
     const view = request.view ?? 'all';
     if (view !== 'all' && !(Number.isInteger(view) && view >= 0)) fail(`capture: view must be 'all' or a view index, not ${view}`);
     let asked: CappedCapture | undefined;
@@ -110,6 +108,14 @@ export function createFrameDebugger(engine: Engine, options: FrameDebuggerOption
       if (!(maxBytes > 0)) fail(`capture: maxBytes must be a positive number of bytes, not ${maxBytes}`);
       asked = { passes: request.attachments.passes, maxBytes };
     }
+    return { view, asked };
+  };
+
+  /** Starts recording; the returned call ends it and gives the capture. */
+  const begin = (request: FrameCaptureOptions): (() => FrameCapture) => {
+    if (!live) fail('capture: the frame debugger was detached');
+    if (session !== null) fail('capture: a frame is being recorded');
+    const { view, asked } = check(request);
     const recording: Session = session = {
       get scene() { return tap.scene === null || tap.scene.destroyed ? null : tap.scene.internal; },
       view: 0, only: view, passes: [], scopes: new Set(), unavailable: new Set(), used: new Set(),
@@ -121,7 +127,14 @@ export function createFrameDebugger(engine: Engine, options: FrameDebuggerOption
       recording.scopes.add(mem);
       recording.view = Math.max(0, index);
     });
-    const stop = watch.record(recording, asked);
+    let stop: () => Promise<CapturedAttachment[]>;
+    try {
+      stop = watch.record(recording, asked);
+    } catch (error) {
+      setViewWatch(previousWatch);
+      session = null;
+      throw error;
+    }
     return () => {
       const attachments = stop();
       setViewWatch(previousWatch);
@@ -158,10 +171,14 @@ export function createFrameDebugger(engine: Engine, options: FrameDebuggerOption
       if (!live) fail('capture: the frame debugger was detached');
       return tap.capture(draw, request);
     },
-    next: (request = {}) => tap.next(request),
+    next: async (request = {}) => {
+      // A bad request rejects here, before any frame of the game.
+      if (live) check(request);
+      return tap.next(request);
+    },
     detach() {
       if (!live) return;
-      if (session !== null) fail('detach: a frame is being recorded');
+      if (tap.busy) fail('detach: a frame is being recorded');
       live = false;
       attached.delete(engine);
       tap.detach();

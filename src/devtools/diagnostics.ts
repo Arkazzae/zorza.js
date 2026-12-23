@@ -109,7 +109,14 @@ export function createDiagnostics(engine: Engine): Diagnostics {
     let mem: GpuMemory | null = null;
     const scope = (): GpuMemory => mem ??= memory.open(tap.scene?.internal.mem.parent ?? null);
     const free = (): void => { if (mem !== null) memory.close(mem); };
-    const stop = record(session, scope);
+    let stop: ReturnType<DiagnosticRecorder['record']>;
+    try {
+      stop = record(session, scope);
+    } catch (error) {
+      setViewWatch(previousWatch);
+      free();
+      throw error;
+    }
     return () => {
       const images = stop();
       setViewWatch(previousWatch);
@@ -170,6 +177,8 @@ export function createDiagnostics(engine: Engine): Diagnostics {
           if (closed) return;
           closed = true;
           open.delete(view);
+          // Before the recorder frees its programs: a queued or running recording would still use them.
+          tap.drop(r => r.record === recorder.record, `${kind}: the view was closed`);
           recorder.close();
         },
       };
@@ -179,10 +188,10 @@ export function createDiagnostics(engine: Engine): Diagnostics {
     detach() {
       if (!live) return;
       if (tap.busy) fail('detach: a frame is being recorded');
-      for (const view of open) view.close();
       live = false;
       attached.delete(engine);
       tap.detach();
+      for (const view of open) view.close();
       offCut();
       notes.detach();
       memory.detach();
