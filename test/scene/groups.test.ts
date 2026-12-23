@@ -73,6 +73,19 @@ test('worldPosition of an object in a group is its node\'s only after the frame;
   near([linked.worldPosition.x], [5], 'after the frame');
 });
 
+test('adding a child again moves it to the end', async (t) => {
+  const s = await open(t);
+  const group = s.scene.createGroup();
+  const a = s.scene.createGroup({ name: 'a', parent: group }), b = s.scene.createGroup({ name: 'b', parent: group });
+  const o = s.scene.add('tri'), node = group.add(o);
+  const order = (): string[] => group.children.map((n) => n.name ?? 'object');
+  group.add(a);
+  assert.deepEqual(order(), ['b', 'object', 'a']);
+  assert.equal(group.add(o), node);
+  assert.deepEqual(order(), ['b', 'a', 'object']);
+  assert.equal(b.parent, group);
+});
+
 test('a node writes only when its subtree changed', async (t) => {
   const s = await open(t);
   const a = s.scene.createGroup(), b = s.scene.createGroup();
