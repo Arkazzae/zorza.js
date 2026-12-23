@@ -16,7 +16,7 @@
 // and fog (shaders/fog.wgsl.ts) then gives §17's algebra for both. The soft entry point fades a particle where it
 // nears the scene depth of part A of a split main pass (§20, Frame slots), which only tiers with scene depth have.
 
-import { FrameFogStruct } from '../src/render/frame-uniforms.ts';
+import { FrameFogStruct } from '../src/render/material-layout.ts';
 import { LIGHTS_WGSL } from '../src/render/lights.ts';
 import { FRAME_GROUP, bindingsWgsl, type BindingDef } from '../src/render/bindings.ts';
 import { CURVE_SAMPLES, GROUND_BOUNCE, GROUND_KILL, GROUND_NONE, ParticleFrameStruct, ParticleKindStruct } from '../src/render/particle-layout.ts';

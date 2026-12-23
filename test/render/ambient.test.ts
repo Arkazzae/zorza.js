@@ -17,7 +17,7 @@ import {
 } from '../../src/render/ambient-pass.ts';
 import { createAmbient, createAmbientState, updateAmbient, type Ambient } from '../../src/render/environment.ts';
 import { createMemory, toHalf } from '../../src/gpu/resources.ts';
-import { F_EXPOSURE, F_TIME } from '../../src/render/frame-uniforms.ts';
+import { F_EXPOSURE, F_TIME } from '../../src/render/material-layout.ts';
 import { PASS_AMBIENT } from '../../src/render/post-chain.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';

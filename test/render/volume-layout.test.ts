@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import { volumeCompositeWgsl, volumeMarchWgsl } from '../../shaders/volume.wgsl.ts';
 import { volumeCompositeGlsl, volumeMarchGlsl } from '../../shaders/gl/volume.glsl.ts';
 import type { Fog } from '../../src/render/fog.ts';
-import { F_CAMERA, F_TIME, FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';
+import { F_CAMERA, F_TIME, FRAME_FLOATS } from '../../src/render/material-layout.ts';
 import { createLightRecords, L_COLOR, L_DIR, L_INFO, LIGHT_FLOATS } from '../../src/render/lights.ts';
 import type { StructLayout } from '../../src/render/struct-layout.ts';
 import { glslBlock } from '../../src/render/gl/struct-glsl.ts';

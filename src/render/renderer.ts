@@ -30,7 +30,7 @@ import {
 import { forwardVariantsFor, hookTools, loadHookTools, usesGeometryHooks, usesScreenHook, planStretch } from './forward-variants.ts';
 import {
   F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_JITTER, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
-} from './frame-uniforms.ts';
+} from './material-layout.ts';
 import { createFrameUniforms, uploadFrameUniforms } from './frame-uniforms-webgpu.ts';
 import { lightCount, writeLight, type LightList } from './lights.ts';
 import { createLightList, uploadLights } from './lights-webgpu.ts';
@@ -80,7 +80,7 @@ import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.t
 import { copyPassTimes } from './pass-timers.ts';
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
 import type { QualityKnobs } from './quality.ts';
-import { F_DIRECTIONAL } from './frame-uniforms.ts';
+import { F_DIRECTIONAL } from './material-layout.ts';
 import { createShadowPipelines, ensureShadowHook, ensureShadowMorph, ensureShadowStretch, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
 import { type ScreenPassDesc, engineModuleNames, type HookDef, type HookDesc } from './hook-core.ts';
 import type { ShaderDesc } from './material-shaders.ts';

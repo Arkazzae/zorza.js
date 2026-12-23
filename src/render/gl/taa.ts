@@ -70,7 +70,7 @@ import {
   createTaaBornSlots,
   findBornSlots,
 } from '../taa-math.ts';
-import { F_COUNTS, F_INV_VIEW_PROJ, F_JITTER, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ } from '../frame-uniforms.ts';
+import { F_COUNTS, F_INV_VIEW_PROJ, F_JITTER, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ } from '../material-layout.ts';
 import type { PostSettings } from '../post-settings.ts';
 import type { Stats } from '../stats.ts';
 

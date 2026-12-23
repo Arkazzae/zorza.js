@@ -8,7 +8,7 @@
 import { toHalf } from '../gpu/resources.ts';
 import { fail } from '../core/assert.ts';
 import type { LightmapSetDesc } from '../scene-contract/content-types.ts';
-import { LIGHT_LAYERS } from './frame-uniforms.ts';
+import { LIGHT_LAYERS } from './material-layout.ts';
 import type { Environment } from './environments.ts';
 import { AMBIENT_GROUND, AMBIENT_SKY, AMBIENT_UP, AmbientStruct } from './material-layout.ts';
 

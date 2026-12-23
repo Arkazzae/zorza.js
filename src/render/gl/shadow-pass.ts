@@ -6,7 +6,7 @@ import type { Camera } from '../../scene-contract/camera.ts';
 import { UNIT_BASE, UNIT_HOOK_TEXTURES, UNIT_INSTANCES, UNIT_JOINTS, UNIT_MATERIALS, UNIT_ORDER, UNIT_SHADOW, UNIT_TRANSFORMS } from '../../../shaders/gl/forward-units.glsl.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
 import { STORE_RECORDS, STORE_TRANSFORMS, type DynamicSet } from '../dynamic-draws.ts';
-import { F_TIME } from '../frame-uniforms.ts';
+import { F_TIME } from '../material-layout.ts';
 import type { LightList } from '../lights.ts';
 import type { MeshArena } from '../meshes.ts';
 import { fitCasterLists, SHADOW_CONSTANT_BIAS, type ShadowViews } from '../shadow-views.ts';

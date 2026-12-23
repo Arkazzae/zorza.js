@@ -16,7 +16,7 @@ import { bindShadowScene, prepareShadows } from '../../src/render/shadow-pass.ts
 import { createShadowSystem } from '../../src/render/shadow-maps.ts';
 import type { ShadowPipelines } from '../../src/render/shadow-pipelines.ts';
 import type { StaticWorld } from '../../src/render/static-world.ts';
-import { F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_MATRICES, F_SHADOW_RECTS, FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';
+import { F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_MATRICES, F_SHADOW_RECTS, FRAME_FLOATS } from '../../src/render/material-layout.ts';
 import { TIERS } from '../../src/render/quality.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene-contract/camera.ts';

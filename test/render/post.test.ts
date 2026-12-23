@@ -15,7 +15,7 @@ import {
   writeCocAtInfinity, createPostFrame, createPostSettings, settingsFlags, toneMapperId, writePostUniforms, PostStruct, POST_FLOATS,
   FLAG_BLOOM, FLAG_DITHER, FLAG_DOF, FLAG_LUT, FLAG_SHARPEN, FLAG_VIGNETTE,
 } from '../../src/render/post-settings.ts';
-import { TONEMAP_NONE, TONEMAP_PBR_NEUTRAL } from '../../src/render/frame-uniforms.ts';
+import { TONEMAP_NONE, TONEMAP_PBR_NEUTRAL } from '../../src/render/material-layout.ts';
 import { TIERS } from '../../src/render/quality.ts';
 
 const o = new Float64Array(3);

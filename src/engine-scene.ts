@@ -33,7 +33,7 @@ import { resetPrimitiveHit } from './scene/pick-hits.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { makeParamsClass } from './scene/params-object.ts';
 import { MaterialEntry, materialObjects } from './scene/material-object.ts';
-import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
+import { LIGHT_LAYERS } from './render/material-layout.ts';
 import type { Camera } from './scene-contract/camera.ts';
 import { addObject, createObjectRoot, readWorldPose, releaseObjects, type ObjectOps, type ObjectRoot } from './scene/instance.ts';
 import { manyHosts } from './scene/many-hook.ts';

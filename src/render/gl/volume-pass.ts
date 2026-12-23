@@ -5,7 +5,7 @@ import { linkProgram } from '../../gpu/gl.ts';
 import { COUNT_NONE, record, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { createGlBuffer, createGlTexture } from '../../gpu/resources-gl.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
-import { F_CAMERA, F_TIME } from '../frame-uniforms.ts';
+import { F_CAMERA, F_TIME } from '../material-layout.ts';
 import type { QualityKnobs } from '../quality.ts';
 import { createVolumeVisibility, prepareVolumes, VolumeField, type VolumeCapabilities, type VolumeDesc } from '../volume-fields.ts';
 import { HISTORY_FLOATS, VolumeHistoryClock } from '../volume-history.ts';

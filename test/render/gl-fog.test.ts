@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
-import { F_FOG, FrameFogStruct, FrameStruct } from '../../src/render/frame-uniforms.ts';
+import { F_FOG, FrameFogStruct, FrameStruct } from '../../src/render/material-layout.ts';
 import { FEATURE_ADDITIVE, FEATURE_DISPLAY_COLOR, FEATURE_FOG, UNLIT } from '../../src/render/materials.ts';
 import { FLAG_BLOOM, FLAG_DISPLAY_COLOR, POST_FLOATS, PostStruct, toneMapperId } from '../../src/render/post-settings.ts';
 import { sceneToDisplay } from '../../src/render/post-tonemap.ts';

@@ -25,7 +25,7 @@ import { createShadowSystem, SHADOW_CASCADE, SHADOW_SPOT, type ShadowSystem } fr
 import type { ShadowPipelines } from '../../src/render/shadow-pipelines.ts';
 import type { StaticWorld } from '../../src/render/static-world.ts';
 import { DRAW_FIELDS, D_GEOMETRY, D_INSTANCE_COUNT } from '../../src/render/draw-list.ts';
-import { FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';
+import { FRAME_FLOATS } from '../../src/render/material-layout.ts';
 import { ALPHA_MASK, FEATURE_GLASS, type MaterialSet } from '../../src/render/materials.ts';
 import { LAYOUT_SKINNED, type MeshArena } from '../../src/render/meshes.ts';
 import { TIERS } from '../../src/render/quality.ts';

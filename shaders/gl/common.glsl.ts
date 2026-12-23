@@ -2,7 +2,7 @@
 // one it names, so both backends compute the same values; the declarations come from the same tables
 // (struct-layout.ts glslBlock, glslTableReader).
 
-import { FrameFogStruct, FrameStruct } from '../../src/render/frame-uniforms.ts';
+import { FrameFogStruct, FrameStruct } from '../../src/render/material-layout.ts';
 import { glslBlock } from '../../src/render/gl/struct-glsl.ts';
 
 /** The first lines of every program stage. */

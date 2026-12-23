@@ -7,7 +7,7 @@ import { forwardFragmentGlsl, loadForwardText, forwardVertexGlsl } from '../../s
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type MaterialDesc, type SceneContent } from '../../src/engine.ts';
 import { resolveMaterial } from '../../src/render/content-defaults.ts';
-import { F_JITTER, FrameStruct } from '../../src/render/frame-uniforms.ts';
+import { F_JITTER, FrameStruct } from '../../src/render/material-layout.ts';
 import { createFeatureTable, customIndex, variantHook } from '../../src/render/forward-variants.ts';
 import { FEATURE_MORPH, FEATURE_SECONDARY_UV } from '../../src/scene-contract/geometry-features.ts';
 import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';

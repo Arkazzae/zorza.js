@@ -4,7 +4,7 @@
 
 import type { GpuMemory } from '../gpu/resources.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
-import { FRAME_FLOATS, F_EXPOSURE, F_LAYERS, F_POST, FrameFogStruct, FrameStruct, LIGHT_LAYERS, type FrameUniforms } from './frame-uniforms.ts';
+import { FRAME_FLOATS, F_EXPOSURE, F_LAYERS, F_POST, FrameFogStruct, FrameStruct, LIGHT_LAYERS, type FrameUniforms } from './material-layout.ts';
 
 export function createFrameUniforms(device: GPUDevice, mem: GpuMemory): FrameUniforms {
   const f32 = new Float32Array(FRAME_FLOATS);

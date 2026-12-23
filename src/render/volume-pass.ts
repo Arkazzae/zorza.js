@@ -10,7 +10,7 @@ import type { DrawResources } from './draw-list.ts';
 import { variantWord, type FeatureTable } from './forward-variants.ts';
 import { FEATURE_GLASS, FEATURE_VOLUME_FADE, materialFeatures } from './materials.ts';
 import type { ClusterLights } from './cluster-lights.ts';
-import { F_CAMERA, F_TIME } from './frame-uniforms.ts';
+import { F_CAMERA, F_TIME } from './material-layout.ts';
 import type { Renderer, SceneOptions } from './renderer.ts';
 import type { RenderTargets } from './targets.ts';
 import { createGpuVolumeDensity, type GpuVolumeDensity } from './volume-density-webgpu.ts';
