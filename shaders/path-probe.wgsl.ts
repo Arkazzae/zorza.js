@@ -93,13 +93,66 @@ fn probeLookup(p: vec3f, n: vec3f) -> vec3f {
 }
 `;
 
+// A probe on a face, an edge or a corner: the producer lights the hits at the probe from a start in front of every face
+// it lies on. Those faces are known only once all its rays are traced, so \`trace\` leaves such a hit unlit, marked by
+// AT_PROBE taken off its w, and \`faces\` finds the faces of each job and lights them.
+const AT_PROBE = 8;
+const MAX_FACES = 8;
+
 /**
- * The `trace` kernel. Bindings from group 2: run, jobs, directions, samples (binding 3) and the source field (4).
- * A sample's w is the hit distance over the maximum (1 for a miss), or −1 minus it for the back of a single-sided mesh.
+ * The \`trace\` and \`faces\` kernels. Bindings from group 2: run, jobs, directions, samples (binding 3) and the source
+ * field (4). A sample's w is the hit distance over the maximum (1 for a miss), or −1 minus it for the back of a
+ * single-sided mesh. \`faces\` runs after \`trace\` in generation 0 and leaves no mark behind.
  */
 export function pathProbeTraceWgsl(): string {
   return pathTransportWgsl() + DIRECTIONS + LOOKUP + /* wgsl */ `
 @group(2) @binding(3) var<storage, read_write> samples: array<vec4f>;
+
+// The producer's normal of a hit: the side the ray met on a lit side, the front one on the back of a single-sided mesh.
+fn probeNormal(surface: PathSurface) -> vec3f {
+  return select(-surface.normal, surface.normal, surface.lit);
+}
+
+// A hit within this of the probe, along its normal, is on a face the probe lies on.
+fn probeNear(origin: vec3f) -> f32 {
+  return max(run.near, ${2 ** -22} * max(max(abs(origin.x), abs(origin.y)), abs(origin.z)));
+}
+
+fn probeAlong(surface: PathSurface, direction: vec3f, distance: f32) -> f32 {
+  return abs(distance * dot(direction, surface.normal));
+}
+
+// Whether the origin lies on the plane of the face, to the rounding of their coordinates along its normal. The distance
+// along the ray cannot tell a face through the probe from one a small thickness behind it; this can.
+fn probeOnPlane(origin: vec3f, surface: PathSurface) -> bool {
+  let n = probeNormal(surface);
+  let size = max(abs(origin), abs(surface.position));
+  return abs(dot(origin - surface.position, n)) <= 4.8e-7 * dot(abs(n), size);
+}
+
+// The closest hit of a probe's ray with the producer's rule for a probe on a face: a ray into the face's front hits it
+// at the probe, and a ray out through its back passes it. rayClosest does that for a face exactly through the origin.
+// The f32 origin may also lie a rounding off such a face: behind it, the face's front is found just behind the probe,
+// and a back side met at the probe is passed.
+fn probeHit(origin: vec3f, direction: vec3f) -> RayHit {
+  let near = probeNear(origin);
+  var minimum = -16.0 * near;
+  for (var i = 0u; i < ${MAX_FACES}u; i += 1u) {
+    let behind = rayClosest(Ray(origin, minimum, direction, 0.0), false);
+    if (behind.instance < 0) { break; }
+    if (behind.front != 0u && probeOnPlane(origin, pathSurface(origin, direction, behind))) {
+      return behind;
+    }
+    minimum = behind.distance;
+  }
+  var hit = rayClosest(Ray(origin, 0.0, direction, run.maxRayDistance), true);
+  for (var i = 0u; i < ${MAX_FACES}u; i += 1u) {
+    if (hit.instance < 0 || hit.front != 0u
+      || probeAlong(pathSurface(origin, direction, hit), direction, hit.distance) > near) { break; }
+    hit = rayClosest(Ray(origin, hit.distance, direction, run.maxRayDistance), false);
+  }
+  return hit;
+}
 
 @compute @workgroup_size(${PATH_WORKGROUP})
 fn trace(@builtin(global_invocation_id) id: vec3u) {
@@ -108,7 +161,7 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
   let job = index / run.rays;
   let origin = jobs[job].origin.xyz;
   let direction = probeDirection(job, index % run.rays);
-  let hit = rayClosest(Ray(origin, 0.0, direction, run.maxRayDistance), true);
+  let hit = probeHit(origin, direction);
   if (hit.instance < 0) {
     // The sky is direct light: generation 0 holds it, and a gather adds nothing for a ray that leaves.
     samples[index] = vec4f(select(vec3f(0.0), pathSky(direction), run.generation == 0u), 1.0);
@@ -117,8 +170,10 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
   let distance = max(hit.distance, 0.0);
   let along = distance * run.inverseDistance;
   let surface = pathSurface(origin, direction, hit);
+  let atProbe = run.generation == 0u && probeAlong(surface, direction, distance) <= probeNear(origin);
+  let mark = select(0.0, ${AT_PROBE}.0, atProbe);
   if (!surface.lit) {
-    samples[index] = vec4f(0.0, 0.0, 0.0, -1.0 - along);
+    samples[index] = vec4f(0.0, 0.0, 0.0, -1.0 - along - mark);
     return;
   }
   let material = pathMaterials[surface.mesh];
@@ -126,14 +181,67 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
   var radiance = vec3f(0.0);
   if (run.generation == 0u) {
     radiance = material.emission;
-    if (reflects) {
+    if (reflects && !atProbe) {
       let lifted = pathLift(surface.position, surface.normal, direction, distance);
       radiance += material.albedo * pathDirect(lifted, surface.normal, -direction);
     }
   } else if (reflects) {
     radiance = material.albedo * probeLookup(surface.position + surface.normal * run.lift, surface.normal);
   }
-  samples[index] = vec4f(radiance, along);
+  samples[index] = vec4f(radiance, along - mark);
+}
+
+@compute @workgroup_size(${PATH_WORKGROUP})
+fn faces(@builtin(global_invocation_id) id: vec3u) {
+  let job = id.x;
+  if (job >= run.jobs) { return; }
+  let origin = jobs[job].origin.xyz;
+  let first = job * run.rays;
+  // A sample's w is at most 1 and at least -2, so a marked one is below this.
+  let marked = ${1 - AT_PROBE}.5;
+  var normals: array<vec3f, ${MAX_FACES}>;
+  var count = 0u;
+  for (var ray = 0u; ray < run.rays; ray += 1u) {
+    if (samples[first + ray].w > marked) { continue; }
+    let direction = probeDirection(job, ray);
+    let hit = probeHit(origin, direction);
+    let normal = probeNormal(pathSurface(origin, direction, hit));
+    var known = false;
+    for (var f = 0u; f < min(count, ${MAX_FACES}u); f += 1u) {
+      known = known || dot(normals[f], normal) > 1.0 - 1e-6;
+    }
+    if (!known) {
+      if (count < ${MAX_FACES}u) { normals[count] = normal; }
+      count += 1u;
+    }
+  }
+  if (count == 0u) { return; }
+  var sum = vec3f(0.0);
+  for (var f = 0u; f < min(count, ${MAX_FACES}u); f += 1u) { sum += normals[f]; }
+  var least = 3.4e38;
+  for (var f = 0u; f < min(count, ${MAX_FACES}u); f += 1u) { least = min(least, dot(normals[f], sum)); }
+  // Scaled by the least n · away, so the lift puts the start at least the lift in front of every face. More faces than
+  // are kept, or two within 6 degrees of back to back, leave no such direction: each hit takes its own normal.
+  let lifting = count <= ${MAX_FACES}u && least > 0.1 * length(sum);
+  for (var ray = 0u; ray < run.rays; ray += 1u) {
+    var value = samples[first + ray];
+    if (value.w > marked) { continue; }
+    value.w += ${AT_PROBE}.0;
+    let direction = probeDirection(job, ray);
+    let hit = probeHit(origin, direction);
+    let surface = pathSurface(origin, direction, hit);
+    let material = pathMaterials[surface.mesh];
+    if (surface.lit && any(material.albedo != vec3f(0.0))) {
+      let distance = max(hit.distance, 0.0);
+      var start = pathLift(surface.position, surface.normal, direction, distance);
+      if (lifting) {
+        let e = pathEpsilon(surface.position, distance);
+        start = surface.position - direction * min(e, 0.5 * distance) + sum * (e / least);
+      }
+      value = vec4f(value.rgb + material.albedo * pathDirect(start, surface.normal, -direction), value.w);
+    }
+    samples[first + ray] = value;
+  }
 }
 `;
 }

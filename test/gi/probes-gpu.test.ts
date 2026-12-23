@@ -44,11 +44,11 @@ test('a batch is published by the update after the GPU has finished it', async (
   const grid = producer.grid, irradiance = grid.irradiance;
   assert.equal(producer.pendingProbes, 8);
   assert.deepEqual(producer.update(3), { start: 0, count: 0, complete: false, rays: 0 });
-  // Trace: 3 probes × 64 rays = 192 rays in workgroups of 64. Reduce: 3 jobs in one workgroup.
-  assert.deepEqual(fake.passes.map(p => [p.entry, p.groups]), [['trace', 3], ['reduce', 1]]);
+  // Trace: 3 probes × 64 rays = 192 rays in workgroups of 64. Faces and reduce: 3 jobs in one workgroup.
+  assert.deepEqual(fake.passes.map(p => [p.entry, p.groups]), [['trace', 3], ['faces', 1], ['reduce', 1]]);
   // The GPU is still busy: nothing more is submitted.
   assert.equal(producer.update(3).count, 0);
-  assert.equal(fake.passes.length, 2);
+  assert.equal(fake.passes.length, 3);
   results(fake, [1, 2, 3], () => 0);
   // The copy to the staging buffer happened at submit, so these sums arrive with the next batch.
   await producer.settle();
@@ -72,7 +72,7 @@ test('a probe most of whose rays meet back faces moves past the nearest and is t
   await producer.settle();
   // Probe 0 reported a move: its new origin is traced in a batch of its own, and the range waits for it.
   assert.equal(producer.update(8).count, 0);
-  assert.deepEqual(fake.passes.slice(2).map(p => [p.entry, p.groups]), [['trace', 1], ['reduce', 1]]);
+  assert.deepEqual(fake.passes.slice(3).map(p => [p.entry, p.groups]), [['trace', 1], ['faces', 1], ['reduce', 1]]);
   await producer.settle();
   assert.equal(producer.update(0).count, 8);
   // Past the back face at 0.2 by a tenth of the probe spacing, in steps of 1/254 of it.

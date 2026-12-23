@@ -12,5 +12,5 @@ export const PROBE_RESULT_VECTORS = 14;
 export const PathProbeStruct = defineStruct('PathProbe', [
   ['lo', 'vec3f'], ['jobs', 'u32'], ['hi', 'vec3f'], ['rays', 'u32'], ['inverse', 'vec3f'], ['reach', 'f32'],
   ['dims', 'vec3f'], ['generation', 'u32'], ['maxRayDistance', 'f32'], ['inverseDistance', 'f32'], ['lift', 'f32'],
-  ['unused', 'u32'],
+  ['near', 'f32'],
 ]);
