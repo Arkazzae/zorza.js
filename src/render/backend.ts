@@ -57,6 +57,11 @@ export interface SceneCore extends JointState {
   readonly clusters: { mode: LightCulling };
   readonly layers: Float32Array;
   readonly clearColor: Float64Array;
+  /**
+   * The renderer that made the scene and the engine's frame time, set by the engine: how an entry called with a scene
+   * (zorzajs/background, zorzajs/capture) reaches them.
+   */
+  host?: readonly [backend: RenderBackend, time: FrameTime];
   readonly fog: Fog | null;
   readonly volumes?: VolumeStorage;
   readonly irradianceGrid?: IrradianceGridResource;

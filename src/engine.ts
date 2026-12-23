@@ -903,6 +903,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     let screenModule: typeof import('./scene/screen-object.ts') | undefined;
     try {
       internal = await e.backend.createScene(content, sceneOptions, runtime);
+      internal.host = [e.backend, time];
       if (sceneOptions?.clusterVisibility || content.meshes.some(m => m.clusterLod)) {
         internal.dynamic.clusterDraws = new (await import('./render/cluster-draws.ts')).ClusterDraws(content.meshes, sceneOptions?.clusterVisibility);
       }
