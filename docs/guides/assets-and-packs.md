@@ -206,6 +206,21 @@ const meshes = content.meshes.map((m) =>
 
 Before shipping, confirm every pack is `≤ 16 MiB`, passes `npx zorzajs inspect`, has no unexpected warnings, builds URLs relative to `import.meta.url`, and runs cleanly under `node tools/serve.ts --mode opaque`.
 
+## FBX files
+
+Convert a static FBX prop or level piece to GLB, then pack it. The command is experimental.
+
+```sh
+npx zorzajs fbx crate.fbx --out crate.glb
+npx zorzajs pack crate.glb --out public/crate.bin
+```
+
+Use it when the FBX file is all you have, such as a model from an asset pack. Read the loss list it prints.
+
+For a character, or anything that moves, export glTF from your modelling tool instead. The command drops skeletons, skins, animation and blend shapes. It also gives no result that the tool's own glTF exporter would not give better. `--strict` makes it refuse such a file.
+
+The [tools reference](../reference/tools.md#fbxts) lists the options and what is converted.
+
 ## OBJ, PLY and STL files
 
 Packs and GLB are the formats to ship. For a model that only exists as OBJ, PLY or STL, `zorzajs/exchange` reads it in the page, in a worker or in a Node script:

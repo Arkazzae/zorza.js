@@ -5,7 +5,8 @@
 
 | Tool | Purpose |
 | --- | --- |
-| [`cli.ts`](#clits-npx-zorzajs) | Published npm CLI (`npx zorzajs init`, `pack`, `inspect`, `analyze`, `audio`) |
+| [`cli.ts`](#clits-npx-zorzajs) | Published npm CLI (`npx zorzajs init`, `pack`, `inspect`, `analyze`, `fbx`, `audio`) |
+| [`fbx.ts`](#fbxts) | Convert a static FBX model to GLB (experimental) |
 | [`cli.ts bench`, `cli.ts perf`](#cli-bench-and-perf) | Paired A/B runs and performance budgets, in a checkout of the repository |
 | [`build.ts`](#buildts) | Type-strip `src/`, `shaders/`, and `examples/` into `dist/` |
 | [`serve.ts`](#servets) | Dev server simulating restrictive iframe sandboxes |
@@ -35,6 +36,7 @@ npx zorzajs init <name> [--template <template>] [--lang js|ts] [--yes]
 npx zorzajs pack <a.glb...> --out <file.bin> [--stats]
 npx zorzajs inspect <file.bin>
 npx zorzajs analyze <file.glb|file.gltf|file.bin> [--json] [--max-bytes <n>]
+npx zorzajs fbx <in.fbx> [--out <out.glb>] [--strict] [--textures <dir>] [--json]
 npx zorzajs audio <sprite|manifest|envelope|loudness> ...
 node tools/cli.ts bench --compare <rev> --scene <id> [options]
 node tools/cli.ts perf --budget <file> [options]
@@ -42,7 +44,49 @@ node tools/cli.ts profile --scene <id> [--out <file>] [options]
 node tools/cli.ts dashboard <file|folder...> [--out <file>]
 ```
 
-Entry point for the `zorzajs` binary shipped in the npm package. See the [project generator](../guides/init.md) for templates and defaults. The other commands delegate to `pack.ts`, [`analyze.ts`](#analyzets) and `tools/audio/`.
+Entry point for the `zorzajs` binary shipped in the npm package. See the [project generator](../guides/init.md) for templates and defaults. The other commands delegate to `pack.ts`, [`analyze.ts`](#analyzets), [`fbx.ts`](#fbxts) and `tools/audio/`.
+
+## `fbx.ts`
+
+> [!WARNING]
+> Experimental. The options, the JSON report and what is converted may change in a later minor release.
+
+`zorzajs fbx` converts a static FBX model to one binary glTF file. It prints what it converted and every loss.
+
+```sh
+npx zorzajs fbx crate.fbx                      # writes crate.glb beside crate.fbx
+npx zorzajs fbx crate.fbx --out public/crate.glb --textures art/textures
+node tools/fbx.ts crate.fbx --strict --json    # in a checkout
+```
+
+| Option | Effect |
+| --- | --- |
+| `--out <out.glb>` | The file to write. Without it, the input's path with the `.glb` extension. |
+| `--force` | Overwrite an existing output file. The input is never overwritten. |
+| `--strict` | Write nothing when the file holds skeletons, skins, animation, blend shapes, cameras or lights. |
+| `--textures <dir>` | Read external textures from this folder and below. Without it, the folder of the FBX file. |
+| `--json` | Print the report as JSON, schema `zorza-fbx-report`, version 1. |
+| `--max-bytes <n>` | The largest input, unpacked arrays and textures, each in bytes. Default 268,435,456. |
+
+The exit code is 0 after a conversion, 1 for a file that cannot be converted, and 2 for wrong usage.
+
+### What is converted
+
+| Converted | Not converted |
+| --- | --- |
+| Polygon meshes: positions, normals, the first UV set, the first colour set, a material per polygon | Skeletons, skins, blend shapes and animation |
+| Hierarchy, pivots, rotation orders and geometric transforms | Cameras and lights (their nodes stay) |
+| Units and axis settings, as one root node `fbx-root` | Further UV and colour sets, tangents, smoothing groups, curves and NURBS |
+| Lambert and Phong diffuse, emissive and opacity; shininess as roughness | Specular colour, ambient colour, reflection, layered textures |
+| Diffuse, emissive and normal map textures in PNG or JPEG, embedded or external | Texture UV transforms, clamping, other image types |
+
+Binary and ASCII FBX 7.4 to 7.7 are read. An older file is refused with the exporter setting to change.
+
+When the file holds something of the first two rows on the right, the first line of the output starts with `STATIC MODEL ONLY`. Each authored property that differs from its default and is not read is listed by name.
+
+A texture path inside the file is tried inside the texture folder, then its bare file name is tried there. A path or a link that leads outside the folder is not followed.
+
+The scene may hold 2,000,000 vertices and 2,000,000 triangles. A mesh is held in the engine's 16-bit vertex layout, so a position is exact to the mesh's size divided by 65,535.
 
 ## CLI `profile`
 
