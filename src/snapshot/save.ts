@@ -101,6 +101,10 @@ const xyz = (v: { readonly x: number; readonly y: number; readonly z: number }):
 const sorted = <T>(record: Readonly<Record<string, T>> | undefined): [string, T][] =>
   Object.entries(record ?? {}).sort((a, b) => (a[0] < b[0] ? -1 : 1));
 
+/** Whether a packed node's movement is more than the rounding of linking it, at a scale a snapshot can hold. */
+const moved = (at: Float64Array): boolean => at[3] > 0
+  && (Math.abs(at[3] - 1) > 1e-12 || [0, 1, 2, 4, 5, 6].some(k => Math.abs(at[k]) > 1e-9));
+
 /** One number when the three are equal. */
 const uniform = (x: number, y: number, z: number): number | number[] => (x === y && y === z ? x : [x, y, z]);
 
@@ -157,6 +161,8 @@ export function inspect(scene: Scene, what: string): Inspected {
 export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapshot {
   const state = inspect(scene, 'saveScene');
   const { core, dyn, att, groups } = state;
+  // What groups carry is where the next frame would draw it, a change since the last one included.
+  dyn.syncGroups?.();
   const omitted = new Map<SnapshotOmission['what'], { count: number; ids: string[] }>();
   const omit = (what: SnapshotOmission['what'], id?: string, count = 1): void => {
     if (count === 0) return;
@@ -429,6 +435,8 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
     for (const child of n.children) findPlacementNodes(child);
   };
   for (const top of roots) findPlacementNodes(top);
+  // The movements of the pieces of packed nodes left outside a subtree: their copies are where the model puts them.
+  const atRest = new Set<ArrayLike<number>>();
   // A subtree keeps the placements it holds a packed node of, whole.
   const keptPlacements = root === undefined ? placementList : placementList.filter(([id]) => [...placementNodes.values()].some(at => at.id === id));
   if (root !== undefined) {
@@ -438,7 +446,10 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
       const object = n.object;
       if (object !== null && '_rest' in object && !inside.has(object)) {
         for (const [id, placement] of keptPlacements) {
-          if (placement.sources().includes(object.source) && placement.node(object.source) === object) omit('placement node', `${id}/${object.source}`);
+          if (placement.sources().includes(object.source) && placement.node(object.source) === object) {
+            omit('placement node', `${id}/${object.source}`);
+            for (const piece of object._entries) atRest.add(piece.at);
+          }
         }
       }
       for (const child of n.children) outside(child);
@@ -462,7 +473,11 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
         };
       });
       const light = placement.light(source);
-      return { source, visible: placement.localVisible(source), parts, ...(light ? { light: readLight(light) } : {}) };
+      const at = placement.movement(source);
+      return {
+        source, visible: placement.localVisible(source), parts, ...(light ? { light: readLight(light) } : {}),
+        ...(atRest.has(at) || !moved(at) ? {} : { at: numbers(at, 0, 8) }),
+      };
     }),
   }));
 

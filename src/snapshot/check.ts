@@ -98,6 +98,11 @@ function data(v: unknown, p: string, depth: number): unknown {
 }
 
 const vec = (n: number): Check => list(num(), n);
+/** A packed node's movement: translation, scale, rotation quaternion. Its scale divides, so it is above zero. */
+const movement: Check = (v, p) => {
+  const out = vec(8)(v, p) as number[];
+  return out[3] > 0 ? out : bad(`${p}[3]`, 'a scale above 0', out[3]);
+};
 const params: Check = dictionary((v, p) => Array.isArray(v) ? list(num())(v, p) : num()(v, p));
 const scale: Check = (v, p) => Array.isArray(v) ? vec(3)(v, p) : num()(v, p);
 const tags = list(id);
@@ -139,7 +144,7 @@ const snapshot = record({
   })),
   placements: list(record({
     id, model: id,
-    nodes: list(record({ source: int(0, 0xffffff), visible: bool, parts: list(part), 'light?': light })),
+    nodes: list(record({ source: int(0, 0xffffff), visible: bool, parts: list(part), 'light?': light, 'at?': movement })),
   })),
   blocks: list(record({ mesh: ref, capacity: int(1, MAX_ITEMS), count: int(0, MAX_ITEMS), transforms: list(num()) })),
   materials: list(record({
