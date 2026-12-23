@@ -49,7 +49,7 @@ import { lazyViews, type FrameTime, type RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
 import { prepareDynamicAt, roughGlassVisible, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS, allocateJointRange, JOINT_FLOATS } from '../dynamic-draws.ts';
 import type { Environment } from '../environments.ts';
-import { createFeatureTable } from '../forward-variants.ts';
+import { createFeatureTable, usesGeometryHooks, usesScreenHook } from '../forward-variants.ts';
 import {
   F_CAMERA, F_COUNTS, F_DIRECTIONAL, F_SHADOW_ATLAS, F_EXPOSURE, F_INV_VIEW_PROJ, F_JITTER, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_TIME, F_VIEW, F_VIEW_PROJ,
   F_VIEWPORT, FRAME_FLOATS, FrameFogStruct, FrameStruct, LIGHT_LAYERS,
@@ -69,7 +69,6 @@ import type { QualityKnobs } from '../quality.ts';
 import type { SceneOptions } from '../renderer.ts';
 import type { ScreenHookDef } from '../screen-hooks.ts';
 import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK, type ScreenPassDesc } from '../hook-core.ts';
-import { usesGeometryHooks, usesScreenHook } from '../hook-tools.ts';
 import { loadGlHookTools } from './hook-tools-gl.ts';
 import type { GlScreen } from './screen-hooks.ts';
 import type { GlChainRun, GlScreenChain } from './screen-chain.ts';

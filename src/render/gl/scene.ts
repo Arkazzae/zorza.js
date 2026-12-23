@@ -44,7 +44,7 @@ import {
   type MaterialTables, type SamplerState,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
-import { forwardVariantsFor, type FeatureTable } from '../forward-variants.ts';
+import { forwardVariantsFor, type FeatureTable, hookTools, usesGeometryHooks } from '../forward-variants.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { FrameTime, SceneOptions } from '../renderer.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
@@ -58,7 +58,6 @@ import {
 import type { GlEnvironmentBinding } from './environments.ts';
 import type { GlVolumes } from './volume-pass.ts';
 import type { HookDef } from '../hook-core.ts';
-import { hookTools, usesGeometryHooks } from '../hook-tools.ts';
 import { loadGlHookTools } from './hook-tools-gl.ts';
 import type { InstanceFieldLayout } from '../instance-fields.ts';
 import type { GlLineRenderer } from './lines.ts';

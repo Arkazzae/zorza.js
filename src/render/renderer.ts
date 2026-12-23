@@ -27,7 +27,7 @@ import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent
 import {
   createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, materialLayoutFor, pipelinesFor, type ForwardPipelines,
 } from './forward-pipelines.ts';
-import { forwardVariantsFor } from './forward-variants.ts';
+import { forwardVariantsFor, hookTools, loadHookTools, usesGeometryHooks, usesScreenHook } from './forward-variants.ts';
 import {
   F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_JITTER, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
 } from './frame-uniforms.ts';
@@ -84,7 +84,6 @@ import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
 import { createShadowPipelines, ensureShadowHook, ensureShadowMorph, ensureShadowStretch, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
 import { type ScreenPassDesc, engineModuleNames, type HookDef, type HookDesc } from './hook-core.ts';
-import { hookTools, loadHookTools, usesGeometryHooks, usesScreenHook } from './hook-tools.ts';
 import type { ShaderDesc } from './material-shaders.ts';
 import { forwardModuleWgsl, loadCoatText, loadGlassText, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';

@@ -50,10 +50,20 @@ import {
 } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
 import {
-  BASE_VARIANTS, baseVariant, createFeatureTable, CUSTOM_BLOCKS, CUSTOM_VARIANT_FIRST, FEATURE_INDICES, receivesIrradianceGrid, variantHook, variantWord, variantWord2, type FeatureTable,
+  BASE_VARIANTS,
+  baseVariant,
+  createFeatureTable,
+  CUSTOM_BLOCKS,
+  CUSTOM_VARIANT_FIRST,
+  FEATURE_INDICES,
+  receivesIrradianceGrid,
+  variantHook,
+  variantWord,
+  variantWord2,
+  type FeatureTable,
+  hookTools,
 } from './forward-variants.ts';
 import { createHookRegistry, hookStreamLayout, isShaderDef, type HookRegistry } from './hook-core.ts';
-import { hookTools } from './hook-tools.ts';
 
 // Variant numbers and the feature table moved to forward-variants.ts (shared with the WebGL 2 renderer); WebGPU code
 // keeps importing them from here.

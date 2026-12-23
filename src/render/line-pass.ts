@@ -24,7 +24,7 @@ import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import { setSceneViewport, type RenderTargets } from './targets.ts';
 import type { HookDef } from './hooks.ts';
 import { LINE_HOOK_BINDING, LINE_HOOK_FLOATS } from './hook-core.ts';
-import { hookTools } from './hook-tools.ts';
+import { hookTools } from './forward-variants.ts';
 import { createPackedLines, packLines, POINT_FLOATS, SEGMENT_FLOATS, type LinesDesc, type PackedLines } from './lines.ts';
 
 /** What a scene gives its line sets. */

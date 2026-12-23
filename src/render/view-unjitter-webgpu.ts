@@ -9,7 +9,7 @@
 import { DEPTH_FORMAT, ensureForwardVariants } from './forward-pipelines.ts';
 import { D_BIND_GROUP, D_PIPELINE, DRAW_FIELDS } from './draw-list.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
-import { loadHookTools } from './hook-tools.ts';
+import { loadHookTools } from './forward-variants.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { fillShadowDepth } from './shadow-pipelines.ts';
 import { unjitterHook, unjitterItems, unjitterMaterials, unjitterVariants } from './view-unjitter.ts';

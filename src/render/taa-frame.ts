@@ -42,9 +42,8 @@ import {
 } from './taa-math.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from './draw-list.ts';
 import { DEPTH_FORMAT, ensureMorphLayouts, materialLayoutFor, type ForwardPipelines } from './forward-pipelines.ts';
-import { CUSTOM_VARIANT_FIRST, variantHook, variantWord } from './forward-variants.ts';
+import { CUSTOM_VARIANT_FIRST, variantHook, variantWord, hookTools } from './forward-variants.ts';
 import { hookStreamLayout, isShaderDef } from './hook-core.ts';
-import { hookTools } from './hook-tools.ts';
 import type { HookDef } from './hooks.ts';
 import { FEATURE_STRETCH, hookGroupOf } from './materials.ts';
 import type { WebGpuMorphStore } from './morph.ts';
