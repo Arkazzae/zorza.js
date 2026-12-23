@@ -256,7 +256,7 @@ function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null
   if (lobes) stock = optional.m!.glsl!(stock, lobes);
   // A lobe program's maps take the hook textures' units, all of the slots' (shaders/gl/lobes.glsl.ts bindLobes).
   const grid = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hook?.textures.length ?? (lobes ? 6 : 0)) : stock;
-  const base = p.lamp ? p.lamp(grid, o.features2!) : grid;
+  const base = p.lamp?.(grid, o.features2!) ?? grid;
   const fragment = o.volumeGlass || o.volumeFade ? p.volumeGlass!.volumeForwardGlsl(base, o.volumeGlass === true, o.additive === true) : base;
   // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.
   const texts = hook !== null ? glHookTools().gl.hookForwardGlsl(vertex, fragment, hook)
