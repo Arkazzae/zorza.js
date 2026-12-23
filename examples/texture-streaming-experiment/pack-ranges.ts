@@ -20,7 +20,9 @@ export type FetchRange = (start: number, end: number, signal: AbortSignal) => Pr
 
 export function httpRange(url: string): FetchRange {
   return async (start, end, signal) => {
-    const res = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` }, signal });
+    // no-store: Chrome holds back a request while another for the same URL may still fill the cache, which made the
+    // ranges of one pack arrive one after another, a round trip each. It also means the ranges are never cached.
+    const res = await fetch(url, { cache: 'no-store', headers: { Range: `bytes=${start}-${end - 1}` }, signal });
     if (res.status !== 206) {
       await res.body?.cancel();
       throw new Error(`GET ${url} bytes ${start}-${end - 1}: HTTP ${res.status}, a range needs 206`);
