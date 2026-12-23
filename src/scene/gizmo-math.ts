@@ -46,7 +46,7 @@ export function unitsPerPixel(out: Float64Array, viewProj: ArrayLike<number>, pr
 
 /**
  * The parameter t of the point origin + t·axis (unit) closest to the line of `ray`, or NaN when the two are too close
- * to parallel to tell.
+ * to parallel to tell, or their closest points lie behind the ray's origin: a pointer past the axis's vanishing point.
  */
 export function axisParameter(ray: ArrayLike<number>, origin: ArrayLike<number>, axis: ArrayLike<number>): number {
   let b = 0, ad = 0, dd = 0;
@@ -57,7 +57,9 @@ export function axisParameter(ray: ArrayLike<number>, origin: ArrayLike<number>,
     dd += ray[3 + k] * w;
   }
   const denom = 1 - b * b;
-  return denom > 1e-4 ? (b * dd - ad) / denom : Number.NaN;
+  if (!(denom > 1e-4)) return Number.NaN;
+  const t = (b * dd - ad) / denom;
+  return dd + t * b < 0 ? Number.NaN : t;
 }
 
 /** Writes where `ray` meets the plane through `point` with unit `normal`. False when it runs along it or away. */
