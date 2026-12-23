@@ -11,10 +11,11 @@ import { meshOf } from './frame-scene.ts';
 
 /**
  * What rejected a bound. 'behind': wholly behind the camera. The plane names: wholly outside that frustum plane.
- * 'distance' and 'size': the scene's cutoff. 'hidden': not visible by the game's choice. 'occluded': occlusion
+ * 'distance' and 'size': the scene's cutoff. 'hidden': not visible by the game's choice. 'masked': its visibility bits
+ * are not in the view's mask. 'occluded': occlusion
  * culling, which fills in `tested`; nothing gives it before that feature.
  */
-export type RejectionReason = 'hidden' | 'behind' | 'left' | 'right' | 'bottom' | 'top' | 'near' | 'far' | 'distance' | 'size' | 'occluded';
+export type RejectionReason = 'hidden' | 'masked' | 'behind' | 'left' | 'right' | 'bottom' | 'top' | 'near' | 'far' | 'distance' | 'size' | 'occluded';
 
 /** The bound that was tested. */
 export type Bound =
@@ -52,9 +53,14 @@ export interface FrozenCulling {
   draw(options?: { length?: number; kept?: boolean }): () => void;
 }
 
+/** A camera view draws a placement whose visibility bits its mask shares (scene-contract/views.ts, `admits`). */
+const admits = (mask: number, bits: number): boolean => ((mask & bits) >>> 0) !== 0;
+/** The bits of content that names none, and the mask of a camera that names none (scene-contract/views.ts). */
+const DEFAULT_VISIBILITY = 1, ALL_VISIBILITY = 0xffffffff;
+
 /** Line colour of each reason (linear). */
 export const REJECTION_COLOURS: Readonly<Record<RejectionReason, readonly [number, number, number]>> = {
-  hidden: [0.3, 0.3, 0.3], behind: [1, 0, 1], left: [1, 0, 0], right: [1, 0.3, 0], bottom: [1, 1, 0], top: [1, 0.6, 0.6],
+  hidden: [0.3, 0.3, 0.3], masked: [0.5, 0.25, 0], behind: [1, 0, 1], left: [1, 0, 0], right: [1, 0.3, 0], bottom: [1, 1, 0], top: [1, 0.6, 0.6],
   near: [0.6, 0, 1], far: [0, 0.3, 1], distance: [0, 1, 1], size: [0, 0.4, 0.4], occluded: [1, 1, 1],
 };
 
@@ -75,9 +81,11 @@ const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [
 
 /**
  * What `camera` decides about everything in `scene`. Call it after a frame drew the camera. It reads planes of the
- * camera itself: under a temporal resolve the engine widens them by half a pixel.
+ * camera itself: under a temporal resolve the engine widens them by half a pixel. For a camera view, give its `mask`;
+ * a single camera draws everything.
  */
-export function freezeCulling(scene: Scene, camera: Camera): FrozenCulling {
+export function freezeCulling(scene: Scene, camera: Camera, options: { readonly mask?: number } = {}): FrozenCulling {
+  const mask = (options.mask ?? ALL_VISIBILITY) >>> 0;
   if (scene.destroyed) fail('freezeCulling: the scene was destroyed');
   const core = scene.internal, set = core.dynamic;
   const planes = Float32Array.from(camera.planes), view = camera.view;
@@ -114,7 +122,8 @@ export function freezeCulling(scene: Scene, camera: Camera): FrozenCulling {
     const o = slot * TRANSFORM_FLOATS, t = set.transforms;
     const bound: Bound = { kind: 'sphere', center: [t[o], t[o + 1], t[o + 2]], radius: Math.abs(set.cullRadius[slot] * t[o + 3]) };
     add('instance', slot, meshOf(core, set.itemGeometry[item]).mesh, bound,
-      set.visible[slot] === 0 ? 'hidden' : decide(bound, cut?.slots[slot] ?? 0));
+      set.visible[slot] === 0 ? 'hidden' : !admits(mask, set.visibility?.[slot] ?? DEFAULT_VISIBILITY) ? 'masked'
+        : decide(bound, cut?.slots[slot] ?? 0));
   };
   for (let i = 0; i < set.solidCount; i++) instance(set.sortedSolid[i]);
   for (let i = 0; i < set.blendCount; i++) instance(set.blendItems[i]);
@@ -124,7 +133,7 @@ export function freezeCulling(scene: Scene, camera: Camera): FrozenCulling {
     // A chunk nothing was built into has an inverted box.
     if (b[0] > b[3]) continue;
     const bound: Bound = { kind: 'box', min: [b[0], b[1], b[2]], max: [b[3], b[4], b[5]] };
-    add('chunk', c, null, bound, decide(bound, cut?.chunks[c] ?? 0));
+    add('chunk', c, null, bound, admits(mask, world.chunkVisibility?.[c] ?? DEFAULT_VISIBILITY) ? decide(bound, cut?.chunks[c] ?? 0) : 'masked');
   }
 
   // The frustum's basis and tangents, copied now.
