@@ -179,6 +179,44 @@ test('menu: mouse and touch press, drag, hover and a cancelled touch', () => {
   assert.equal(look.yaw, 0);
 });
 
+test('menu: hiding a dragged slider, or closing the menu, ends the drag', () => {
+  const { r, map, menu, log, frame, pointer } = setup();
+  const changes = () => log.filter(e => typeof e === 'number').length;
+  menu.open();
+  frame();
+  pointer('pointerdown', 140, 150); // x 100..300 is 0..1
+  frame();
+  assert.equal(menu.value('volume'), 0.2);
+  menu.setHidden('volume', true);
+  pointer('pointermove', 260, 150);
+  frame();
+  menu.setHidden('volume', false);
+  pointer('pointermove', 280, 150);
+  frame();
+  assert.equal(menu.value('volume'), 0.2, 'shown again, the old press no longer drags');
+  assert.equal(changes(), 1);
+  assert.equal(r.input.pointers.owner[r.input.pointers.mouse], 16, 'the press stays with the menu until release');
+  pointer('pointerup', 280, 150);
+  frame();
+  assert.equal(r.input.pointers.owner[r.input.pointers.mouse], 0);
+
+  // Closed, and another menu of the same name opened, during a drag.
+  pointer('pointerdown', 140, 150);
+  frame();
+  menu.close();
+  const next = createMenu({ actions: map, items: [{ kind: 'slider', id: 's', label: 'S', min: 0, max: 1, step: 0.1, onChange: v => log.push(v) }] });
+  Object.assign(next.box('s'), { x: 100, y: 140, width: 200, height: 30 });
+  next.open();
+  const before = changes();
+  pointer('pointermove', 260, 150);
+  r.frame();
+  menu.update();
+  next.update();
+  assert.equal(menu.value('volume'), 0.2);
+  assert.equal(next.value('s'), 0);
+  assert.equal(changes(), before);
+});
+
 test('menu: a gamepad navigates, changes, confirms and cancels', () => {
   const { r, menu, move, jump, log, frame } = setup();
   const pad = new FakeGamepad(0);
