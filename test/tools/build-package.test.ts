@@ -46,6 +46,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './prefabs': 'src/scene/prefabs.ts',
   './exchange': 'src/exchange/index.ts',
   './exr': 'src/asset/exr.ts',
+  './css3d': 'src/css3d/index.ts',
   './snapshot': 'src/snapshot/index.ts',
   './svg': 'src/asset/svg.ts',
   './font': 'src/asset/font.ts',
