@@ -28,6 +28,8 @@ import type { PostChain } from '../../src/render/post-chain.ts';
 import { createPostSettings, type PostSettings } from '../../src/render/post-settings.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
+import { viewports } from '../../src/core/viewport.ts';
+import { createBackground } from '../../src/render/background.ts';
 import { installFakeWebGpu } from './fakes.ts';
 // The glass text loads as a scene with a glass material loads it (forward-pipelines.ts).
 await (await import('../../shaders/forward.wgsl.ts')).loadGlassText();
@@ -422,22 +424,164 @@ test('the direct pass\'s frame work (the settings test, the bundles, the dynamic
   assert.ok(drawn > 0);
 });
 
-test('directOutput is off by default: a plain scene draws the HDR way until a game turns it on', async () => {
+/** Draws frames until one goes straight into the canvas; the pipelines for that compile in the background. */
+async function untilDirect(frame: () => void, direct: () => boolean): Promise<number> {
+  for (let n = 1; n <= 200; n++) {
+    frame();
+    if (direct()) return n;
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  return assert.fail('no frame went straight into the canvas');
+}
+
+/** An engine with one plain scene, its camera and a frame to draw. */
+async function lateOptIn(fake: ReturnType<typeof installFakeWebGpu>, directOutput = false) {
+  const engine = await createEngine(fake.canvas, { tier: 'high' });
+  engine.post.directOutput = directOutput;
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 2, 5, 0, 0, 0);
+  let t = 0;
+  const open = async () => {
+    const scene = await engine.createScene(content());
+    return { scene, frame: (): void => engine.frame(scene, camera, t += 16), internal: scene.internal as unknown as { direct: unknown } };
+  };
+  return { engine, open };
+}
+
+test('directOutput is off by default: a scene then builds nothing for it, and turning it on later takes effect with nothing late', async () => {
   const fake = installFakeWebGpu();
   try {
-    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const { engine, open } = await lateOptIn(fake);
     assert.equal(engine.post.directOutput, false);
-    const scene = await engine.createScene(content());
-    const camera = engine.createCamera();
-    lookAt(camera, 0, 0, 5, 0, 0, 0);
-    engine.frame(scene, camera, 0);
+    const { frame, internal } = await open();
+    assert.equal(internal.direct, null, 'no FRAME_DIRECT pipelines or bundles with the setting off');
+    for (let i = 0; i < 8; i++) frame();
+    assert.equal(internal.direct, null);
     assert.equal(engine.stats.direct, false, 'off by default');
+    const before = engine.stats.pipelines, bundles = fake.created.bundle ?? 0;
     engine.post.directOutput = true;
-    engine.frame(scene, camera, 16);
-    assert.equal(engine.stats.direct, true, 'opt-in');
-    scene.destroy();
+    frame();
+    assert.equal(engine.stats.direct, false, 'the HDR way until they are ready');
+    await untilDirect(frame, () => engine.stats.direct);
+    assert.ok(engine.stats.pipelines > before, 'the variants for the canvas');
+    assert.ok((fake.created.bundle ?? 0) > bundles, 'the chunks\' own bundles');
+    engine.post.directOutput = false;
+    frame();
+    assert.equal(engine.stats.direct, false);
+    const made = [engine.stats.pipelines, fake.created.bundle];
+    engine.post.directOutput = true;
+    frame();
+    assert.equal(engine.stats.direct, true, 'on again at once');
+    assert.deepEqual([engine.stats.pipelines, fake.created.bundle], made);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.equal(engine.stats.gpuErrors, 0);
+    assert.deepEqual(fake.misuse, []);
     engine.destroy();
   } finally {
     fake.restore();
+  }
+});
+
+test('directOutput turned on and off again before the pipelines are ready leaves the frames on the HDR path', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const { engine, open } = await lateOptIn(fake);
+    const { frame, internal } = await open();
+    frame();
+    engine.post.directOutput = true;
+    frame();
+    engine.post.directOutput = false;
+    for (let i = 0; i < 100 && internal.direct === null; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      frame();
+    }
+    assert.notEqual(internal.direct, null, 'the preparation finishes');
+    frame();
+    assert.equal(engine.stats.direct, false);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
+
+test('a scene destroyed while its direct pipelines compile gets nothing, and the next scene draws straight in', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const { engine, open } = await lateOptIn(fake);
+    const first = await open();
+    for (let i = 0; i < 8; i++) first.frame();
+    const device = viewports.get(engine)!.device as unknown as { device: GPUDevice };
+    const create = device.device.createRenderPipelineAsync.bind(device.device);
+    const held: (() => void)[] = [];
+    device.device.createRenderPipelineAsync = (d) => new Promise((resolve, reject) => held.push(() => { create(d).then(resolve, reject); }));
+    engine.post.directOutput = true;
+    first.frame();
+    for (let i = 0; i < 100 && held.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 2));
+    assert.ok(held.length > 0, 'compiles are pending');
+    device.device.createRenderPipelineAsync = create;
+    first.scene.destroy();
+    const bundles = fake.created.bundle;
+    for (const release of held) release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(first.internal.direct, null);
+    assert.equal(fake.created.bundle, bundles, 'no bundle was recorded for it');
+    // Its pipelines are the engine's: a second scene built with the setting on draws straight in at once.
+    const second = await open();
+    second.frame();
+    assert.equal(engine.stats.direct, true);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
+
+test('a second scene, built with the setting off, prepares its own when it first meets it on', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const { engine, open } = await lateOptIn(fake);
+    const first = await open(), second = await open();
+    engine.post.directOutput = true;
+    await untilDirect(first.frame, () => engine.stats.direct);
+    assert.equal(second.internal.direct, null, 'not drawn, so not prepared');
+    second.frame();
+    assert.equal(engine.stats.direct, false);
+    await untilDirect(second.frame, () => engine.stats.direct);
+    first.scene.destroy();
+    second.frame();
+    assert.equal(engine.stats.direct, true);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
+
+test('a scene with a background keeps the HDR way, whenever directOutput comes on, and remove() gives the canvas back', async () => {
+  const sky = { image: { width: 2, height: 2, data: new Uint8Array(16) } };
+  for (const onAtLoad of [false, true]) {
+    const fake = installFakeWebGpu();
+    try {
+      const { engine, open } = await lateOptIn(fake, onAtLoad);
+      const { scene, frame } = await open();
+      const background = await createBackground(scene, sky);
+      engine.post.directOutput = true;
+      for (let i = 0; i < 20; i++) {
+        frame();
+        assert.equal(engine.stats.direct, false, `on at load ${onAtLoad}: only the HDR way draws a background`);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      }
+      background.remove();
+      await untilDirect(frame, () => engine.stats.direct);
+      assert.equal(engine.stats.lateCompiles, 0);
+      assert.deepEqual(fake.misuse, []);
+      engine.destroy();
+    } finally {
+      fake.restore();
+    }
   }
 });

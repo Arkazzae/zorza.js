@@ -1652,7 +1652,7 @@ const scene = await engine.createScene({ meshes: content.meshes, textures: conte
 pack.release();
 engine.frame(scene, engine.createCamera(), performance.now());`);
 const GPU_START = ['src/gpu/gpu.ts', 'src/render/webgpu-backend.ts'], GL_START = ['src/render/gl/renderer.ts'];
-const GPU_SCENE = ['src/engine-scene.ts', 'src/render/forward-direct-text.ts'], GL_SCENE = ['src/engine-scene.ts', 'src/render/gl/scene.ts'];
+const GPU_SCENE = ['src/engine-scene.ts'], GL_SCENE = ['src/engine-scene.ts', 'src/render/gl/scene.ts'];
 
 /** The kinds of content whose first frame the check measures, and the ceiling file names. */
 export const FIRST_FRAME_KINDS: Readonly<Record<string, FirstFrameKind>> = {
@@ -1669,7 +1669,7 @@ const options = {};`),
     main: scenePage(`const bytes = new Uint8Array(await (await fetch(new URL('albedo.png', document.baseURI))).arrayBuffer());
 const content = { meshes: [quad], textures: [{ name: 'albedo', usage: 'color', bytes, mime: 'image/png' }], materials: [{ name: 'painted', colorTexture: 0 }], statics: [{ mesh: 0 }] };
 const options = {};`),
-    imports: { webgpu: [GPU_START, GPU_SCENE, ['src/render/texture-upload.ts']], webgl2: [GL_START, GL_SCENE, ['src/render/gl/texture-upload.ts']] },
+    imports: { webgpu: [GPU_START, [...GPU_SCENE, 'src/render/texture-upload.ts']], webgl2: [GL_START, GL_SCENE, ['src/render/gl/texture-upload.ts']] },
   },
   blocks: {
     user: 'an application with a texture pipeline of its own that gives block-compressed levels (CompressedLevels), as read from KTX2 files',
@@ -1680,20 +1680,20 @@ const level = new Uint8Array(await (await fetch(new URL(\`bark-\${family}.bin\`,
 const content = { meshes: [quad], textures: [{ name: 'bark', usage: 'color', compressed: { format, width: 4, height: 4, levels: [level] } }], materials: [{ name: 'bark', colorTexture: 0 }], statics: [{ mesh: 0 }] };
 const options = {};`),
     imports: {
-      webgpu: [GPU_START, GPU_SCENE, ['src/render/texture-blocks.ts', 'src/render/texture-upload.ts']],
+      webgpu: [GPU_START, [...GPU_SCENE, 'src/render/texture-blocks.ts', 'src/render/texture-upload.ts']],
       webgl2: [GL_START, GL_SCENE, ['src/render/gl/texture-upload.ts', 'src/render/texture-blocks.ts']],
     },
   },
   pack: {
     user: 'a game that packs its glTF with zorzajs pack, without texture variants, and opens the pack with the reader',
     backends: START_BACKENDS, uses: ['blockNames'], main: packPage('level.bin'),
-    imports: { webgpu: [GPU_START, GPU_SCENE, ['src/render/texture-upload.ts']], webgl2: [GL_START, GL_SCENE, ['src/render/gl/texture-upload.ts']] },
+    imports: { webgpu: [GPU_START, [...GPU_SCENE, 'src/render/texture-upload.ts']], webgl2: [GL_START, GL_SCENE, ['src/render/gl/texture-upload.ts']] },
   },
   'pack-variants': {
     user: 'a game that packs its glTF with block-compressed variants (zorzajs pack --compress) for devices that sample them',
     backends: START_BACKENDS, uses: ['blocks', 'blockNames'], main: packPage('level-bc.bin'),
     imports: {
-      webgpu: [GPU_START, GPU_SCENE, ['src/render/texture-blocks.ts', 'src/render/texture-upload.ts']],
+      webgpu: [GPU_START, [...GPU_SCENE, 'src/render/texture-blocks.ts', 'src/render/texture-upload.ts']],
       webgl2: [GL_START, GL_SCENE, ['src/render/gl/texture-upload.ts', 'src/render/texture-blocks.ts']],
     },
   },
@@ -1704,7 +1704,7 @@ const options = {};`),
 const content = { meshes: [quad], textures: [], materials: [{ name: 'paint' }], statics: [{ mesh: 0 }] };
 const options = {};`),
     imports: {
-      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/render/taa-frame.ts'], ['src/render/forward-direct-text.ts']],
+      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/render/taa-frame.ts']],
       webgl2: [GL_START, [...GL_SCENE, 'src/render/gl/taa.ts']],
     },
   },
@@ -1715,7 +1715,7 @@ const options = {};`),
 const content = { meshes: [quad], textures: [], materials: [{ name: 'paint' }], statics: [{ mesh: 0 }] };
 const options = { screen: fog };`),
     imports: {
-      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/scene/screen-object.ts', 'src/render/screen-hooks.ts'], ['src/render/forward-direct-text.ts'], ['src/render/screen-output.ts'], ['src/render/screen-depth-pass.ts']],
+      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/scene/screen-object.ts', 'src/render/screen-hooks.ts'], ['src/render/screen-output.ts'], ['src/render/screen-depth-pass.ts']],
       webgl2: [GL_START, [...GL_SCENE, 'src/scene/screen-object.ts'], ['src/render/gl/screen-hooks.ts'], ['src/render/gl/screen-depth-pass.ts']],
     },
   },
@@ -1726,7 +1726,7 @@ const options = { screen: fog };`),
 const content = { meshes: [quad], textures: [], materials: [{ name: 'wall' }], statics: [{ mesh: 0 }] };
 const options = { irradianceGrid: { bounds: { min: [-2, -2, -2], max: [2, 2, 2] }, size: [2, 2, 2], irradiance } };`),
     imports: {
-      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/render/irradiance-grid-webgpu.ts'], ['src/render/forward-direct-text.ts']],
+      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/render/irradiance-grid-webgpu.ts']],
       webgl2: [GL_START, GL_SCENE, ['src/render/gl/irradiance-grid.ts']],
     },
   },
@@ -1741,7 +1741,7 @@ const options = { irradianceGrid: { bounds: { min: [-2, -2, -2], max: [2, 2, 2] 
 const content = { meshes: [quad], textures: [], materials: [{ name: 'wall' }], statics: [{ mesh: 0 }] };
 const options = { irradianceGrid: gi.bake() };`, `import { buildMesh, createEngine } from 'zorzajs';\nimport { createDiffuseGi } from 'zorzajs/gi';`),
     imports: {
-      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/render/irradiance-grid-webgpu.ts'], ['src/render/forward-direct-text.ts']],
+      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/render/irradiance-grid-webgpu.ts']],
       webgl2: [GL_START, GL_SCENE, ['src/render/gl/irradiance-grid.ts']],
     },
   },

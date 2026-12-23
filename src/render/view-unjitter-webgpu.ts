@@ -22,6 +22,8 @@ export async function unjitterScene(r: Renderer, scene: RenderScene): Promise<vo
   // hooks.ts composes the custom variants' text (hookForwardWgsl).
   await loadHookTools();
   const { variants, byPlain } = unjitterVariants(r.forward.features, materials, scene.arena, rekeyed, def.id);
+  // Drawing straight into the canvas, prepared later, needs these variants too.
+  for (const v of variants) scene.directVariants?.add(v);
   await ensureForwardVariants(r.forward, variants, scene.frameSet);
   if (scene.direct !== null) await ensureForwardVariants(r.forward, variants, scene.direct.frame);
   // Their depth pipelines are the plain words' (it moves no vertex), stretch twin rows the stretch ones.

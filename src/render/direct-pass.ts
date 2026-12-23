@@ -11,23 +11,29 @@
 // target and to 3 with rg11b10ufloat, whose 6- and 5-bit mantissas round the HDR way's radiance before it is
 // tone-mapped: there the direct way is the more accurate (examples/direct-check measures both).
 //
-// What a scene needs to draw this way is decided when it is built (directVariantsOk): every forward variant it can
-// draw is an opaque or mask variant whose text FRAME_DIRECT can wrap, the tier renders at full size, and the scene is
-// neither editable nor fogged in display space. Its FRAME_DIRECT pipelines compile with the scene, and its static
-// chunks get bundles of their own (recordDirectBundles), so a frame can switch ways without compiling. Each way makes
+// What a scene needs to draw this way (compileDirect): the tier renders at full size, the scene is neither editable,
+// transparent, lit by lines nor fogged in display space, and every forward variant it can draw is an opaque or mask
+// variant whose text FRAME_DIRECT can wrap. This module and that text load only for a game with directOutput on. A
+// scene built with it on compiles its FRAME_DIRECT pipelines and records their bundles as part of its load; one that
+// meets the setting later does both in the background (prepareDirect) and draws the HDR way until they are ready.
+// Either way no frame compiles. Each way makes
 // its colour targets on its first frame (and on resize) and keeps them; the depth target is one for both ways once the
 // HDR way's exists at the canvas's size (resizeDirectPass), so after both have run there is one depth, not two.
 
+import { issueChecked } from '../gpu/pipeline-cache.ts';
 import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import type { DrawResources } from './draw-list.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
-import { DEPTH_FORMAT } from './forward-pipelines.ts';
+import { directVariantsOk, directWgsl } from './forward-direct-text.ts';
+import { FRAME_DIRECT } from './forward-frame.ts';
+import { DEPTH_FORMAT, ensureForwardVariants, pipelinesFor, type ForwardPipelines } from './forward-pipelines.ts';
 import type { PipelineTable } from './pipeline-table.ts';
 import type { PostChain } from './post-chain.ts';
 import { depthTargetDesc, type RenderTargets } from './targets.ts';
 import { executeBatched, type ChunkVisibility, type ForwardPass } from './forward-pass.ts';
+import type { Renderer, RenderScene } from './renderer.ts';
 import type { StaticWorld } from './static-world.ts';
 
 /** The renderer's canvas pass for frames drawn straight into the canvas. */
@@ -56,6 +62,52 @@ export interface DirectScene {
   readonly bundles: (GPURenderBundle | null)[];
   /** The scene's dynamic draw resources with the FRAME_DIRECT pipelines (bind groups kept in step each frame). */
   readonly resources: DrawResources;
+  /** The renderer's canvas pass, one for all its scenes. */
+  readonly pass: DirectPass;
+  /** What a frame calls: the renderer imports none of this module. */
+  readonly code: typeof CODE;
+}
+
+const passes = new WeakMap<Renderer, DirectPass>();
+
+/**
+ * Compiles `variants` for drawing straight into the canvas, or null when one of them cannot be drawn there. Starts
+ * the compiles before it returns, so the caller's load bracket covers them.
+ */
+export function compileDirect(fp: ForwardPipelines, variants: Iterable<number>, frameSet: number): Promise<void> | null {
+  if (!directVariantsOk(fp, variants)) return null;
+  fp.directText = directWgsl;
+  return ensureForwardVariants(fp, variants, frameSet | FRAME_DIRECT);
+}
+
+/** What `scene` draws straight into the canvas with, once compileDirect has settled. Records the chunks' bundles. */
+export function directScene(r: Renderer, scene: RenderScene): DirectScene {
+  const frame = scene.frameSet | FRAME_DIRECT, pipelines = pipelinesFor(r.forward, frame);
+  let pass = passes.get(r);
+  if (pass === undefined) passes.set(r, pass = initDirectPass(r.gpu.format, r.forward.sampleCount, r.timer.writes[0])); // the main pass's slot (renderer.ts PASS_MAIN)
+  return {
+    frame, pass, code: CODE,
+    bundles: recordDirectBundles(r.device, scene.world, pipelines, r.forward.canvasFormat, r.forward.sampleCount),
+    resources: { ...scene.dynamicResources, pipelines },
+  };
+}
+
+/** compileDirect and directScene for a scene already built: nothing is late, and a destroyed scene gets nothing. */
+export async function prepareDirect(r: Renderer, scene: RenderScene): Promise<void> {
+  const variants = scene.directVariants;
+  if (variants === null || scene.mem.released) return;
+  // A camera view prepared meanwhile adds variants (view-unjitter-webgpu.ts): compile until there is none new.
+  for (let compiled = 0; compiled !== variants.size;) {
+    compiled = variants.size;
+    let ok = true;
+    await issueChecked(r.cache, () => {
+      const made = compileDirect(r.forward, variants, scene.frameSet);
+      ok = made !== null;
+      return made ?? Promise.resolve();
+    });
+    if (!ok || scene.mem.released || r.mem.released) return;
+  }
+  scene.direct = directScene(r, scene);
 }
 
 export function initDirectPass(format: GPUTextureFormat, sampleCount: number, timestampWrites: GPURenderPassTimestampWrites | undefined): DirectPass {
@@ -165,3 +217,5 @@ export function executeDirectPass(
   p.end();
   return triangles;
 }
+
+const CODE = { settingsOk: directSettingsOk, resize: resizeDirectPass, draw: executeDirectPass };
