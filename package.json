@@ -38,6 +38,7 @@
     "./editing": "./src/scene/editing.ts",
     "./prefabs": "./src/scene/prefabs.ts",
     "./exchange": "./src/exchange/index.ts",
+    "./css3d": "./src/css3d/index.ts",
     "./snapshot": "./src/snapshot/index.ts",
     "./exr": "./src/asset/exr.ts",
     "./svg": "./src/asset/svg.ts",

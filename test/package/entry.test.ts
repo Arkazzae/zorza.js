@@ -42,6 +42,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './prefabs': 'src/scene/prefabs.ts',
   './exchange': 'src/exchange/index.ts',
   './exr': 'src/asset/exr.ts',
+  './css3d': 'src/css3d/index.ts',
   './snapshot': 'src/snapshot/index.ts',
   './svg': 'src/asset/svg.ts',
   './font': 'src/asset/font.ts',
@@ -235,6 +236,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'ExchangeLimits', 'ExchangeUnit', 'ExchangeUpAxis', 'ResolveFile', 'ObjImportOptions', 'ObjExportOptions', 'PlyImportOptions',
       'StlImportOptions'],
   },
+  './css3d': { values: ['createPanels', 'Panel', 'Panels'], types: ['PanelOptions', 'PanelsOptions', 'PanelsView', 'PanelTarget'] },
   './snapshot': {
     values: ['hashAsset', 'saveScene', 'restoreScene', 'parseSnapshot', 'snapshotToJson', 'SNAPSHOT_FORMAT', 'SNAPSHOT_VERSION'],
     types: ['SaveOptions', 'SnapshotOmission', 'SnapshotVariants', 'ResolvedAssets', 'RestoredScene', 'RestoreOptions', 'SnapshotMigrations',

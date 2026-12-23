@@ -71,6 +71,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `EngineError`, `Stepper`, `aabb`, `color`, `mat34`, `mat4`, `quat`, `ray`
 - `scalar`, `vec2`, `vec3`, `vec4`
 
+## `zorzajs/css3d`
+
+- `Panel`, `Panels`, `createPanels`
+
 ## `zorzajs/devtools`
 
 - `CPU_PHASES`, `DIAGNOSTICS`, `FRAME_FORMAT`, `FRAME_VERSION`, `GPU_PASSES`, `REJECTION_COLOURS`, `REPLAY_FORMAT`, `REPLAY_VERSION`

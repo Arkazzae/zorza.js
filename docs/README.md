@@ -31,6 +31,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | Guide | Covers |
 | --- | --- |
 | [Scenes and instances](guides/scenes-and-instances.md) | Statics vs. dynamics, spawning, handles, bulk transforms, scale and mirrors, morphs, UV animation, material swaps, teardown |
+| [HTML in the scene](guides/html-in-the-scene.md) | Experimental `zorzajs/css3d`: screens, signs and menus that turn with the camera |
 | [Saving a scene](guides/saving-scenes.md) | Snapshots: ids, packed placements, changed assets and what is left out |
 | [3D picking, points, and lines](guides/picking-and-lines.md) | Triangle picking (`scene.pick`), multi-view picking (`viewAt`, `toOutputPixels`), and 3D point/line sets (`createLines`, `pickLines`) |
 | [Runtime scene edits and world streaming](guides/world-streaming-and-edits.md) | Staged `scene.edit()` updates, groups, mutable meshes, editable textures, `createWorldStreamer`, and `packLevel` |
@@ -97,6 +98,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Screen effects API](reference/api/screen-effects.md) | `zorzajs/screen-effects`: FXAA, SMAA and motion blur as screen passes |
 | [Devtools API](reference/api/devtools.md) | `zorzajs/devtools`: frame traces, statistics, the trace file, the overlay, the frame debugger, the GPU memory and shader inspectors, capture and replay |
 | [World streaming API](reference/api/streaming.md) | `createWorldStreamer`, `createSceneStreamTarget`, `distancePolicy`, and `heightPolicy` |
+| [Elements in the scene API](reference/api/css3d.md) | Experimental `zorzajs/css3d`: `createPanels`, HTML elements placed in a 3D scene |
 | [Scene snapshot API](reference/api/snapshot.md) | `zorzajs/snapshot`: `saveScene`, `restoreScene`, `hashAsset` and the JSON they read and write |
 | [Asset exchange API](reference/api/exchange.md), [model files](reference/api/model-files.md) | `zorzajs/exchange` writes glTF and reads and writes OBJ, PLY and STL (experimental) |
 | [Cluster LOD API](reference/api/cluster-lod.md) | `zorzajs/cluster-lod` builds and streams meshes, selects detail per camera and culls hidden objects |

@@ -229,6 +229,16 @@
       "api": [{ "pages": ["reference/api/exchange", "reference/api/model-files"] }]
     },
     {
+      "id": "css3d",
+      "name": "HTML in the scene",
+      "import": "zorzajs/css3d",
+      "importLine": "import { createPanels } from 'zorzajs/css3d';",
+      "summary": "Screens, signs and menus made of your own HTML, turned and foreshortened by the camera. Experimental.",
+      "source": "docs/guides/html-in-the-scene.md",
+      "guides": [{ "pages": ["guides/html-in-the-scene"] }],
+      "api": [{ "pages": ["reference/api/css3d"] }]
+    },
+    {
       "id": "snapshot",
       "name": "Scene snapshots",
       "import": "zorzajs/snapshot",
