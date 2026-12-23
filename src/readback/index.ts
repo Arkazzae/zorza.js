@@ -4,7 +4,7 @@
 // into a pixel pack buffer and polls a fence (gl.ts). This module keeps the queue: its limit, cancellation and what a
 // destroyed scene does to requests.
 
-import { fail } from '../core/assert.ts';
+import { EngineError, fail } from '../core/assert.ts';
 import type { Engine, Scene } from '../engine.ts';
 import { addFrameHook } from '../render/frame-hooks.ts';
 import type { Gl } from '../gpu/gl.ts';
@@ -99,7 +99,7 @@ export function createReadback(engine: Engine, scene: Scene): Readback {
     return depth;
   }, () => {
     gone = true;
-    for (const p of [...live]) p.settle(new Error('readback: its reader, scene or engine was destroyed'));
+    for (const p of [...live]) p.settle(new EngineError('readback: its reader, scene or engine was destroyed'));
     queued.length = 0;
     copier?.destroy();
   });
