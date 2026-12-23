@@ -406,7 +406,12 @@ test('every feature bit of the engine has a name, and a bit without one shows it
   assert.deepEqual(flags.sort(), Object.keys(FLAG_NAMES).sort(), 'name the new feature bit in frame-record.ts and here');
   for (const flag of flags) assert.deepEqual(featureNames(exported[flag] as number), [FLAG_NAMES[flag]], flag);
   assert.deepEqual([1, 2, 3, 4].map(state => featureNames(state << 9)[0]), ['specular', 'specular weight map', 'specular colour map', 'specular maps']);
-  assert.deepEqual(featureNames(1 << 23, 1), ['second word bit 0', 'bit 23']);
+  assert.deepEqual(featureNames(1 << 23, 1 << 9), ['second word bit 9', 'bit 23']);
+  // The KHR lobes' bits of the second word (render/lobe-layout.ts): the family, its maps, and the two shared maps.
+  const lobes = await import('../../src/render/lobe-layout.ts');
+  assert.deepEqual(featureNames(0, lobes.FEATURE_LOBES), ['KHR lobes']);
+  lobes.LOBE_SLOTS.forEach((slot, k) => assert.deepEqual(featureNames(0, 1 << (lobes.LOBE_MAP_SHIFT + k)), [slot.what.replace('its ', '')]));
+  assert.deepEqual(featureNames(0, lobes.LOBE_SHARED_SHEEN | lobes.LOBE_SHARED_IRIDESCENCE), ['sheen maps shared', 'iridescence maps shared']);
 });
 
 test('batch break names the first key that differs, and feature words read by name', () => {
