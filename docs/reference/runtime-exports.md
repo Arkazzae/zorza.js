@@ -153,6 +153,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `contactLighting`, `localReflection`, `matcap`, `planarReflection`, `reflectCamera`, `reflectionProjection`, `rim`, `toon`
 - `wetSurface`
 
+## `zorzajs/navigation`
+
+- `RouteFinder`, `RouteFollower`, `createNavMesh`
+
 ## `zorzajs/pack`
 
 - `GlbError`, `PackError`, `buildPack`, `createPackWorkers`, `encodeJob`, `glbFromGltf`, `loadGlb`
@@ -181,10 +185,6 @@ The package manifest is available as the `default` export of a JSON import.
 - `axisAngle`, `boxShape`, `buildHull`, `cameraObstruction`, `capsuleShape`, `chain`, `compound`, `convexHull`
 - `createJoint`, `createWaterVolume`, `cylinderShape`, `debugDraw`, `halfSpace`, `heightfield`, `hullFromData`, `prepareJoints`
 - `prepareWater`, `pyramid`, `ragdoll`, `rayCastCollider`, `rotationFromTo`, `sphereShape`, `stack`, `triangleMesh`
-
-## `zorzajs/navigation`
-
-- `RouteFinder`, `RouteFollower`, `createNavMesh`
 
 ## `zorzajs/physics2d`
 
