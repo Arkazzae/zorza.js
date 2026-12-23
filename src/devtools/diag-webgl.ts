@@ -149,6 +149,8 @@ export function diagnoseWebGl(record: Gl, notes: GlNotes): DiagnosticBackend {
     readonly depth: WebGLRenderbuffer;
     readonly unavailable: Set<string>;
     readonly seen: Map<string, number>;
+    /** The size its textures were made at. */
+    readonly made: { readonly width: number; readonly height: number };
     width: number;
     height: number;
   }
@@ -156,24 +158,29 @@ export function diagnoseWebGl(record: Gl, notes: GlNotes): DiagnosticBackend {
   const start = (view: View, session: Session, memory: () => GpuMemory): (() => Promise<RawImage[]>) => {
     scope = memory;
     prepare(view);
-    const full = { width: gl.drawingBufferWidth, height: gl.drawingBufferHeight };
     const targets = new Map<string, Target>();
     const ids = new Map<WebGLFramebuffer | null, number>();
     const main = new Set<string>();
     const velocity = new Map<string, { view: number; fbo: WebGLFramebuffer; width: number; height: number }>();
 
-    const target = (key: string, at: number): Target => {
+    const target = (key: string, at: number, box: Int32Array): Target => {
       let t = targets.get(key);
       if (t !== undefined) return t;
+      // WebGL cannot be asked a texture's size. The canvas holds every view of its own; a view target may be larger, and
+      // the viewport of its first draw covers it.
+      const made = {
+        width: Math.max(gl.drawingBufferWidth, box[0] + box[2]),
+        height: Math.max(gl.drawingBufferHeight, box[1] + box[3]),
+      };
       const previous = {
         texture: gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null,
         renderbuffer: gl.getParameter(gl.RENDERBUFFER_BINDING) as WebGLRenderbuffer | null,
       };
       // Both are left bound where they were made.
       const colour = createGlTexture(record, scope!(), {
-        label: 'diagnostic', width: full.width, height: full.height, internalFormat: gl.RGBA16F, bytesPerTexel: 8,
+        label: 'diagnostic', width: made.width, height: made.height, internalFormat: gl.RGBA16F, bytesPerTexel: 8,
       }, 'target').handle;
-      const depth = createGlRenderbuffer(record, scope!(), 'diagnostic depth', gl.DEPTH_COMPONENT32F, full.width, full.height, 1, 4).handle;
+      const depth = createGlRenderbuffer(record, scope!(), 'diagnostic depth', gl.DEPTH_COMPONENT32F, made.width, made.height, 1, 4).handle;
       const fbo = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, colour, 0);
@@ -193,7 +200,7 @@ export function diagnoseWebGl(record: Gl, notes: GlNotes): DiagnosticBackend {
       if (scissor) gl.enable(gl.SCISSOR_TEST);
       gl.bindTexture(gl.TEXTURE_2D, previous.texture);
       gl.bindRenderbuffer(gl.RENDERBUFFER, previous.renderbuffer);
-      targets.set(key, t = { view: at, fbo, colour, depth, unavailable: new Set(), seen: new Map(), width: 0, height: 0 });
+      targets.set(key, t = { view: at, fbo, colour, depth, unavailable: new Set(), seen: new Map(), made, width: 0, height: 0 });
       return t;
     };
 
@@ -214,9 +221,11 @@ export function diagnoseWebGl(record: Gl, notes: GlNotes): DiagnosticBackend {
       if (forwardText(sources.fragment)) main.add(key);
       if (!main.has(key)) return;
       const readFbo = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-      const t = target(key, session.view);
-      t.width = Math.max(t.width, box[0] + box[2]);
-      t.height = Math.max(t.height, box[1] + box[3]);
+      const t = target(key, session.view, box);
+      const right = box[0] + box[2], top = box[1] + box[3];
+      if (right > t.made.width || top > t.made.height) t.unavailable.add('the pixels outside the first viewport of this framebuffer');
+      t.width = Math.min(t.made.width, Math.max(t.width, right));
+      t.height = Math.min(t.made.height, Math.max(t.height, top));
       const made = view.replacements.get(original!);
       if (!made) {
         t.unavailable.add(made === null ? 'a draw of a program that is not part of this view' : 'a program linked during the frame');
