@@ -25,7 +25,7 @@ function scene(make: (i: number) => Make): LightDesc[] {
 
 export async function measureCost(): Promise<Record<string, unknown>> {
   const cases: [string, LightDesc[]][] = [
-    ['point', scene(() => point)], ['spot', scene(() => spot)], ['area', scene(() => area)], ['ies', scene(() => ies)],
+    ['warm-up', scene(() => point)], ['point', scene(() => point)], ['spot', scene(() => spot)], ['area', scene(() => area)], ['ies', scene(() => ies)],
     ['projector', scene(() => projector)], ['mixed', scene(i => [area, ies, projector, point][i % 4])],
   ];
   const out: Record<string, unknown> = { backend: BACKEND };
@@ -41,7 +41,7 @@ export async function measureCost(): Promise<Record<string, unknown>> {
       await new Promise(requestAnimationFrame);
       engine.frame(made, camera, performance.now());
     }
-    out[`${name} ${culling}`] = { gpuMsMean: Number(engine.stats.gpuMsMean.toFixed(3)), size: `${canvas.width}x${canvas.height}` };
+    if (name !== 'warm-up') out[`${name} ${culling}`] = { gpuMsMean: Number(engine.stats.gpuMsMean.toFixed(3)), size: `${canvas.width}x${canvas.height}` };
     made.destroy();
     engine.destroy();
     canvas.remove();
