@@ -31,7 +31,7 @@ import type { GpuVolumes } from './volume-pass.ts';
 import { bindGlassMipChain, executeGlassMipChain, type GlassMipChain, type GlassMipPipeline } from './glass-mip-pass.ts';
 import type { LineRenderer } from './line-pass.ts';
 
-// The request is the renderers' shared record (split-request.ts, which WebGL 2 code may import).
+// The request is the renderers' shared record (environment.ts, which WebGL 2 code may import).
 export { createSplitRequest, type SplitRequest } from './environment.ts';
 import type { SplitRequest } from './environment.ts';
 

@@ -26,6 +26,9 @@
 //
 // The ambient cube's and the shadow passes' uniform records are at the end of this file: they are small tables the same
 // shaders and renderers read, and a file of their own cost a chunk.
+//
+// Also here, so that they are not files of their own: the BRDF constants, the frame uniform block and the tone
+// map tables, which every first frame loads with this layout.
 
 import { EngineError } from '../core/assert.ts';
 import { defineStruct, f32Index } from './struct-layout.ts';

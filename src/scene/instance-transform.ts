@@ -1,3 +1,6 @@
+// Also here, so that they are not files of their own: the pick records, the block hook, the live vectors and the
+// object names. The hook imports nothing of the scene at run time.
+
 import { fail } from '../core/assert.ts';
 import { fromEuler, type EulerOrder } from '../core/math/quat.ts';
 import type { MeshHit } from './mesh-picking.ts';
