@@ -14,6 +14,7 @@ engine.start(scene, camera, dt => { map.update(dt); });
 | `createFlight` | `(camera, canvas, options?: FlightOptions) => Flight` | Flies from where the camera is, along where it looks. |
 | `createMapControls` | `(camera, canvas, options?: MapControlsOptions) => MapControls` | Looks down at the plane `y = groundHeight`. |
 | `createArcball` | `(camera, canvas, options?: ArcballOptions) => Arcball` | Turns around a target with no pole. |
+| `createStereoCamera` | `(options?: StereoCameraOptions) => StereoCamera` | A left and a right camera derived from one, from 0.9.0. |
 
 A bad option throws `EngineError`. `canvas` may be `null` for a camera that only your code moves. `update(dt)` takes seconds, returns whether motion remains and allocates nothing of its own. A flight also returns true while a key, a stick, a trigger, a bumper in free mode or a pointer is held. `remove()` takes every listener off, releases pointer capture and restores `touch-action`; a second call does nothing.
 
@@ -84,6 +85,39 @@ A left drag or one finger turns the view, and the grabbed point of a virtual sph
 | `claimPointer` | `null` | Lets another tool take a pointer first. |
 
 At creation, `yaw`, `pitch`, `distance` and `target` set the pose. Afterwards read and write `target`, `distance` and `orientation`.
+
+## Stereo pair
+
+The pair has two off-axis eyes, drawn as two [camera views](camera-and-views.md) with their own temporal histories. Call `update` each frame before `frameViews`.
+
+```ts
+import { createStereoCamera } from 'zorzajs/controls';
+
+const stereo = createStereoCamera({ eyeDistance: 0.064, convergence: 3 });
+const views = await engine.prepareViews(scene, stereo.sideBySide(canvas.width, canvas.height));
+function tick(now: number): void {
+  stereo.update(camera, canvas.width / 2 / canvas.height);
+  engine.frameViews(scene, views, now);
+}
+```
+
+<!-- members: zorzajs/controls StereoCameraOptions -->
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `eyeDistance` | `0.064` | Distance between the eyes in world units, 0 or more |
+| `convergence` | `Infinity` | Distance at which both pictures show a point in one place, above 0. `Infinity` keeps the views parallel |
+
+<!-- members: zorzajs/controls StereoCamera -->
+| Member | Meaning |
+| --- | --- |
+| `left`, `right` | The eyes, as cameras |
+| `eyeDistance`, `convergence` | Live values; a bad one throws at the next `update` |
+| `update(camera, aspect?)` | Places the eyes. `aspect` is one eye's. Needs a perspective camera unless projections were given. Allocates nothing |
+| `setProjections(projections)` | Draws with two column-major reverse-Z matrices from outside, or with derived ones again for `null` |
+| `sideBySide(width, height, temporal?)` | Two views over halves of the canvas. `temporal` adds temporal antialiasing |
+| `intoTargets(left, right, temporalScale?)` | Two views into two view targets, `temporalScale` 0.5 to 1 |
+
+Shadow cascades are fitted to the one camera, so both eyes get the same tiles. Each eye still culls, sorts, lights and draws on its own, so a pair costs about two views. A safe area of the camera is not applied to the eyes. A scene with particles draws one view, so it has no stereo pair yet.
 
 ## Claim a pointer
 

@@ -49,7 +49,7 @@ src/
              media and their R8 density writes (`volume-density.ts`), the irradiance grid, the atmosphere producer
              (`atmosphere.ts`), screen-space water (`water.ts`), stats; gl/ the WebGL 2 renderer
   scene-contract/   camera, views, shared scene content and edit records, geometry feature bits
-  scene/     visual guides (line sets), safe-area framing, orbit and follow cameras, flight, map and arcball controls (`zorzajs/controls`),
+  scene/     visual guides (line sets), safe-area framing, orbit and follow cameras, flight, map and arcball controls and the stereo pair (`zorzajs/controls`),
              rectangle selection and the transform gizmo (`zorzajs/editing`),
              instance lifecycle flush, attachments,
              picking, groups, prefabs (`zorzajs/prefabs`), material variants (`zorzajs/variants`), LOD, body bindings, scene edits (RFC 22), world streaming (RFC 24)
