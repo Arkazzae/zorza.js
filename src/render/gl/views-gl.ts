@@ -120,6 +120,8 @@ export interface GlViewHost {
   createTimer(index: number): GlTimer | null;
   bloom(): GlBloom | null;
   dof(): GlDof | null;
+  /** The single camera's temporal resolve, once made. */
+  taa(): GlTaa | null;
   renderView(scene: GlRenderScene, camera: Camera, t: FrameTime, dest: GlViewDestination, state: GlViewState): void;
 }
 
@@ -290,7 +292,10 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
           if (d.width !== rect.width || d.height !== rect.height) views.slots[i].history.frames = 0;
         }
       }
-      // Copy every previous pose before the first view updates the shared scene tables.
+      // Copy every previous pose before the first view updates the shared scene tables; the single camera's resolve
+      // keeps those it last drew.
+      const own = host.taa();
+      if (own !== null && host.post.taa && own.scene === scene) own.snapshot(scene, true);
       for (let i = 0; i < views.slots.length; i++) views.slots[i].dest.taa?.snapshot(scene);
       const stats = host.stats;
       let draws = 0, triangles = 0, dynamicDraws = 0, firstCanvas = true;
