@@ -166,6 +166,12 @@ buildMeshes(input): MeshDesc[]  // splits > 65,535 vertices into uint16 chunks
 fetchPackStream(url, opts?) | openPack(buf, opts?) | openPackStream(stream, opts?) -> Promise<Pack>
 Pack: content(models?, { compression?: engine.caps, editable?: [texture] }), mesh(ref), skeleton(i), clip(i), reducedClip(i), section(i), release(idx?), done, toc;  placeModel(content, name, pos, rot?, scale?)
 packLevel(pack, [{ model, position, rotation?, scale? }], contentOptions?): Promise<{ textures, materials, meshes, statics, textureKeys, textureBytes }>;  PackContent.textureSources: TOC texture per texture
+// zorzajs/marching-cubes (experimental)
+createFieldChunk({ at: [i, j, k], cells: 1…256, step: 2^n, value: (x, y, z) => number, name? }) -> FieldChunk   // above 0 is inside
+editFieldChunks(chunks, { min, max }, (x, y, z, old) => number) -> FieldChunk[]   // the chunks to mesh again, neighbours included
+chunkMeshInput(chunk, { maxTriangles, iso?, material?, wideIndices? }) -> MeshInput   // buildMesh, then addMeshes or replaceMesh (merge: false)
+chunkRanges(at, cells, step) -> MeshRanges; marchingCubes(field, { maxTriangles, maxVertices?, iso?, name? }) -> Geometry; sampleField(value, cells, spacing)
+
 // zorzajs/pack (experimental): buildPack([{ file, bytes, nodes?, attributes?, impostor?, textureVariants?, volumes? }],
 //   { order? = 'priority' | 'input', smallImageBytes? = 262144, nodeAnimation? = true, compress?: ['bc'], imageFallback? = true, codecs? }?) -> { bytes, toc, stats, warnings }
 //   PackCodecs { deflateRaw?, inflate?, zstdDecompress? };  GlbError extends PackError

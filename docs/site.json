@@ -269,6 +269,16 @@
       "api": [{ "pages": ["reference/api/content-and-geometry"] }]
     },
     {
+      "id": "marching-cubes",
+      "name": "Marching Cubes",
+      "import": "zorzajs/marching-cubes",
+      "importLine": "import { createFieldChunk, editFieldChunks, chunkMeshInput } from 'zorzajs/marching-cubes';",
+      "summary": "Experimental. Surfaces from a scalar field that a game changes while it runs: digging, caves and blobs in chunks that join without cracks.",
+      "source": "docs/reference/api/marching-cubes.md",
+      "guides": [{ "pages": [{ "doc": "guides/world-streaming-and-edits", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/marching-cubes"] }]
+    },
+    {
       "id": "exr",
       "name": "OpenEXR",
       "import": "zorzajs/exr",

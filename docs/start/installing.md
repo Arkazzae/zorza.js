@@ -62,6 +62,7 @@ Copy `index.html` next to `site/main.js` and serve `site/`. This puts both rende
 | `zorzajs/physics` | `World`, shapes, joints, queries, `CharacterController`, builders, `debugDraw` | No |
 | `zorzajs/physics2d` | `World2D`, circles and convex polygons, contacts, sensors, queries and snapshots. [2D physics](../reference/api/physics2d.md) | No |
 | `zorzajs/asset` | Streaming and buffer `.bin` pack reader alone | No |
+| `zorzajs/marching-cubes` | Experimental: surfaces from a scalar field, and field chunks a game digs or fills | No |
 | `zorzajs/geometry` | Primitives (`box`, `sphere`, ...), curves, `createModel`, [`tessellate`](../reference/api/content-and-geometry.md#tessellation-and-height-displacement), `buildMesh`, `buildMeshes` | No |
 | `zorzajs/gi` | CPU diffuse-light producer for world-space irradiance grids. [Diffuse GI](../guides/global-illumination.md) | No |
 | `zorzajs/gi/worker` | [Worker entry](../reference/api/gi.md#worker-backed-producers) for an application-supplied GI worker | No |
