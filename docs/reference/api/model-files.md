@@ -41,9 +41,13 @@ const scene = await engine.createScene({
 | `unit` | `1` | Metres per file unit, or `'m'`, `'cm'`, `'mm'`, `'in'` |
 | `up` | `'y'` | `'z'` rotates a Z-up file to Y up: (x, y, z) becomes (x, z, -y) |
 | `limits` | none | `ExchangeLimits`: `bytes` (input and side files together), `vertices`, `triangles`. Without it 256 MiB, 6 000 000 and 2 000 000 |
-| `signal` | none | An `AbortSignal`. With one, the parse gives the event loop a turn about every 12 ms; the promise rejects with the signal's reason. Building the meshes afterwards is not interrupted |
+| `signal` | none | An `AbortSignal`. With one, the parse gives the event loop a turn about every 12 ms; the promise rejects with the signal's reason |
+
+Some work is not interrupted: cutting one polygon into triangles (some tens of milliseconds at the most) and building the meshes after the parse.
 
 None of the three formats states a unit, and OBJ and STL state no up axis, so nothing is converted unless you ask. STL files from CAD and slicers are usually millimetres with Z up: `{ unit: 'mm', up: 'z' }`.
+
+In every text format (OBJ, MTL, ASCII PLY and ASCII STL, and the header of a binary PLY) a line ends at LF, CR LF or a lone CR.
 
 Malformed input throws an `EngineError` that names the line, or the byte offset of a binary file. Counts a header declares are checked against the limits and against the bytes left before anything is allocated.
 
@@ -52,6 +56,8 @@ Malformed input throws an `EngineError` that names the line, or the byte offset 
 `ObjImportOptions.resolve` is a `ResolveFile`: `(path, signal) => bytes, text or undefined`, or a promise of one. It receives the paths the files name, with `/` separators. Without it, libraries and textures are losses.
 
 - Faces may be polygons, concave ones included. Negative indices count back from the last element so far.
+- A concave polygon of more than 1024 corners is cut as a fan from its first corner, which may fold outside the outline; so is a polygon that is not simple. Both are listed in the losses, each with its own message. This holds for PLY too.
+- A material name is all that follows `usemtl` or `newmtl`, without the spaces around it. Spaces inside and `#` belong to the name (`Material #25`), so a comment cannot follow a name on its line: `usemtl red # old` names the material `red # old`.
 - Vertices without `vn` take a normal from their `s` smoothing group. Without `s`, or with `s off`, faces are flat.
 - `vt` has its origin at the bottom left; it is flipped to the engine's top left.
 - MTL: `Kd`, `Ke`, `d`, `Tr`, `Ni`, `Pr`, `Pm`, `map_Kd`, `map_Ke`, `map_Bump` (or `bump`, `norm`) with `-bm` and `-clamp`. `Ni 1` on an opaque material is not applied. Colours are read as linear. Without `Pr`, roughness is estimated from `Ns` and `Ks`.
@@ -62,13 +68,15 @@ Malformed input throws an `EngineError` that names the line, or the byte offset 
 
 `PlyImportOptions.colorSpace` is `'srgb'` or `'linear'`. By default integer colour properties are sRGB and float ones linear. An alpha below 1 makes the material `blend`.
 
-Positions, normals (`nx ny nz`), UVs (`u v`, `s t`, `texture_u texture_v`, `texture_s texture_t`; origin at the bottom left), colours and the `vertex_indices` or `vertex_index` list of any integer type are read. Other properties and elements are skipped and listed. A file without faces gives no mesh.
+Positions, normals (`nx ny nz`), UVs (`u v`, `s t`, `texture_u texture_v`, `texture_s texture_t`; origin at the bottom left), colours and the `vertex_indices` or `vertex_index` list of any integer type are read. Other properties and elements are skipped and listed; what is skipped is not checked, so it may hold `nan`. Element `face` may be declared before `vertex`. A file without faces gives no mesh. A MeshLab `comment TextureFile` line is listed in the losses: the texture is not loaded.
+
+A `uchar` or `char` colour is read over 0 to 255, a `ushort` or `short` one over 0 to 65 535. An `int` or `uint` colour is read over 0 to 255 too: scripts that write their default integer type give such values, and common programs write no colours over the whole 32-bit range. A value above 255 is taken as 255 and listed in the losses.
 
 ### STL
 
 `StlImportOptions.weld` (default `false`) merges vertices: `true` for equal positions, a number to snap positions to a grid of that size in file units first. Unwelded, each triangle has three vertices and the file's normal (or the winding's, where the file's is zero), so it looks faceted. Welded meshes are shaded smooth.
 
-A file whose length is `84 + 50 × triangles` is read as binary, even if its header starts with `solid`.
+A file whose length is `84 + 50 × triangles` is read as binary, even if its header starts with `solid`. The colour Materialise Magics writes into the header (`COLOR=`) and the per-triangle attribute bytes are not read; both are listed in the losses.
 
 ## Exporters
 
@@ -81,6 +89,8 @@ A file whose length is `84 + 50 × triangles` is read as binary, even if its hea
 `content` is an `ExportContent`: `meshes`, `materials` and `textures` of scene content, or an `ImportResult`. Meshes need vertex bytes, as `buildMesh` and the importers make them. Each mesh is written in its own space: `statics` and `lights` are not written and are listed.
 
 `ExportOptions` has `unit` and `up` of the written file, with the importers' defaults. `ObjExportOptions.name` (default `'scene'`) names the library the OBJ refers to, `<name>.mtl`, and the texture files.
+
+`exportObj` gives every object and material a name of its own: a second `part` is written as `part.2`. An object name loses `#`, `\` and runs of spaces; a material name loses line ends and a trailing `\`. Each name written differently is listed in the losses.
 
 Only static geometry is written. Skin, morph targets, lightmap and secondary UVs, custom attributes and tangents are listed in the losses, as is whatever the format cannot hold. [`exportGltf`](exchange.md#gltf-export) reports in the same `ExchangeLoss` records.
 
