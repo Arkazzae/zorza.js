@@ -27,7 +27,7 @@ import { createAmbient, type Ambient } from '../ambient.ts';
 import type { GlIrradianceGrid } from './irradiance-grid.ts';
 import { createGlAmbientCube, type GlAmbientCube } from './environment.ts';
 import type { LightCulling } from '../cluster-lights.ts';
-import { checkStatics, DEFAULT_CLEAR_COLOR, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture } from '../content-defaults.ts';
+import { checkStatics, DEFAULT_CLEAR_COLOR, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture, checkViewContent, noteViewTargets, viewTargetIndices } from '../content-defaults.ts';
 import { checkLightmapSet } from '../environment.ts';
 import { createFog, type Fog } from '../fog.ts';
 export { resolveContent } from '../content-defaults.ts';
@@ -64,7 +64,6 @@ import type { InstanceFieldLayout } from '../instance-fields.ts';
 import type { GlLineRenderer } from './lines.ts';
 import { createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, writeGlTable, type GlTable } from './tables.ts';
-import { checkViewContent, noteViewTargets, viewTargetIndices } from '../view-targets.ts';
 
 /** A texture set: what a WebGPU material bind group binds, for the textures the GL programs sample. */
 export interface GlMaterialGroup {
@@ -204,7 +203,7 @@ export interface GlRenderScene {
   readonly lines: GlLineRenderer | null;
   /** Its view targets (TextureDesc.target) in content order, which camera views draw into (gl/views-gl.ts); else empty. */
   readonly viewTargets: readonly { readonly index: number; readonly texture: GlTexture; readonly width: number; readonly height: number }[];
-  /** Per view target: the union of the visibility bits of the statics drawn with a material sampling it (view-targets.ts). */
+  /** Per view target: the union of the visibility bits of the statics drawn with a material sampling it (content-defaults.ts). */
   readonly viewStaticBits: Uint32Array;
   /** The scene's instance fields (SceneOptions.instanceFields; instance-fields.ts), or null: hooks read them. */
   readonly fieldLayout: InstanceFieldLayout | null;
@@ -340,7 +339,7 @@ export async function buildGlScene(
   }
   checkContent(content, opts, host.programs.rangeCompressed, glassFallback);
   checkStatics(content);
-  // Visibility bits and view targets (camera views, view-targets.ts): checked; an edit keeps them (view-edits.ts).
+  // Visibility bits and view targets (camera views, content-defaults.ts): checked; an edit keeps them (view-edits.ts).
   checkViewContent(content);
   // Baked impostors: on impostor quads only (impostor-checks.ts), as on WebGPU; the check loads only for a scene with one.
   if (content.materials.some(m => impostorFeatures(m) !== 0)) {

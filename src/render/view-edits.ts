@@ -1,6 +1,6 @@
 // Camera views in an editable scene (RFC 22 with views.ts): what a scene edit may do there. A scene build records, from
 // its own content, which materials sample each view target (TextureDesc.target) and the visibility bits of the statics
-// drawing with them (view-targets.ts noteViewTargets), and a view list is planned against that. An edit keeps it true:
+// drawing with them (content-defaults.ts noteViewTargets), and a view list is planned against that. An edit keeps it true:
 // it may add statics with visibility bits of their own (their chunks keep the bits: edit-statics.ts) and anything that
 // does not reach a target, but it may not add a material that samples a target, add a static that draws with one,
 // or release or replace a target. Both appliers run the check when they prepare an edit.
