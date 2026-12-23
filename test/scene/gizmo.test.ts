@@ -630,3 +630,29 @@ test('update at rest and during a drag allocates nothing', async () => {
   const result = await runProbe([fileURLToPath(new URL('./gizmo-alloc-probe.ts', import.meta.url))]);
   assert.equal(result.status, 0, result.stderr + result.stdout);
 });
+
+// An axis running away from the eye ends at a vanishing point on the screen. The line of a ray beyond it still comes
+// closest to the axis somewhere, but behind the camera, where the pointer says nothing.
+for (const handle of ['z', 'scale z'] as const) {
+  test(`a drag of ${handle} past the axis's vanishing point leaves the object in front of the camera`, async (t) => {
+    const rig = await open(t);
+    const spec: CameraSpec = { eye: [0, 1.5, 6], target: [0, 1.5, 0], projection: 'perspective', fovY: 0.8, height: 0 };
+    const box = rig.scene.add('sbox', { position: [1, 0, 0] });
+    rig.frame();
+    const d = make(rig, spec, { mode: handle === 'z' ? 'translate' : 'scale' });
+    d.gizmo.attach(box);
+    d.gizmo.update();
+    const l = gizmoLength(spec, WHOLE, [1, 0, 0]);
+    const from = project(spec, WHOLE, [1, 0, l * 0.7]);
+    rig.canvas.send('pointerdown', ...from);
+    assert.equal(d.gizmo.handle, 'z');
+    // The axis along z from (1, 0, 0) vanishes at the middle of the view; go there and on past it.
+    const at = (s: number): [number, number] => [from[0] + (400 - from[0]) * s, from[1] + (300 - from[1]) * s];
+    for (const s of [0.5, 0.9, 0.98, 1.02, 1.05, 1.1, 1.5]) {
+      rig.canvas.send('pointermove', ...at(s), { buttons: 1 });
+      // Away from the eye at z = 6 the pointer runs toward -z and grows without bound; it never turns round.
+      assert.ok(box.position.z <= 0 && box.position.z > -1e4, `at ${s}: z ${box.position.z}`);
+      assert.ok(box.scale.z > 0 && box.scale.z <= 1, `at ${s}: scale ${box.scale.z}`);
+    }
+  });
+}
