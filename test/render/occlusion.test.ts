@@ -84,6 +84,25 @@ test('the timed main pass ends on its own query, also when the pass splits after
   } finally { engine.destroy(); fake.restore(); }
 });
 
+test('a frame of a culled scene is not drawn straight into the canvas, and is again after remove()', async () => {
+  await withEngine(async (engine, _fake, recorded) => {
+    engine.post.directOutput = true;
+    // Lit opaque materials only: a scene that can draw straight into the canvas.
+    const scene = await engine.createScene({ meshes: [triangle('a')], materials: [{}], statics: [at(0, 0, 0)] });
+    const camera = engine.createCamera();
+    engine.frame(scene, camera, 16);
+    assert.equal(engine.stats.direct, true);
+    const culling = await createOcclusionCulling(scene);
+    recorded.passes.length = 0;
+    engine.frame(scene, camera, 32);
+    assert.equal(engine.stats.direct, false);
+    assert.ok(recorded.passes.includes('forward late'), 'the culling draws');
+    culling.remove();
+    engine.frame(scene, camera, 48);
+    assert.equal(engine.stats.direct, true);
+  });
+});
+
 async function frame(engine: Engine, options: SceneOptions = {}) {
   const scene = await engine.createScene(content(), { mergeStatics: false, ...options });
   const camera = engine.createCamera();

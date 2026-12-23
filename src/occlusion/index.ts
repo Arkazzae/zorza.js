@@ -3,8 +3,10 @@
 
 import { fail } from '../core/assert.ts';
 import type { Scene } from '../engine.ts';
+import type { SceneCore } from '../render/backend.ts';
 import { createOcclusionStats, type OcclusionOptions, type OcclusionStats } from '../render/occlusion-stats.ts';
 import type { Occlusion } from '../render/occlusion.ts';
+import type { WebGpuBackend } from '../render/webgpu-backend.ts';
 
 export type { OcclusionOptions, OcclusionStats } from '../render/occlusion-stats.ts';
 
@@ -29,25 +31,24 @@ export async function createOcclusionCulling(scene: Scene, options: OcclusionOpt
     fail('createOcclusionCulling: options is { counters?: boolean }');
   }
   const internal = scene.internal;
-  if ((internal.backend as string) !== 'webgpu') return { stats: createOcclusionStats('webgl2'), remove() {} };
+  const host = (internal as unknown as SceneCore).host;
+  if (host === undefined) fail('createOcclusionCulling: expected a scene from engine.createScene');
+  const [backend] = host;
+  if (backend.backend !== 'webgpu') return { stats: createOcclusionStats('webgl2'), remove() {} };
   if (internal.edits !== null) fail('createOcclusionCulling: not supported for an editable scene');
   if (internal.viewTargets.length > 0) fail('createOcclusionCulling: not supported in a scene with view targets');
   if (internal.occlusion !== undefined || making.has(internal)) fail('createOcclusionCulling: the scene already has occlusion culling');
   making.add(internal);
   let culling: Occlusion;
   try {
-    culling = await (await import('../render/occlusion.ts')).Occlusion.create(internal.host, internal, options);
+    const { Occlusion } = await import('../render/occlusion.ts');
+    culling = await Occlusion.create((backend as WebGpuBackend).renderer, internal, options);
   } finally {
     making.delete(internal);
   }
-  // A frame drawn straight into the canvas never reaches the main pass the culling takes the place of.
-  const writable = internal as { direct: typeof internal.direct };
-  const direct = internal.direct;
-  writable.direct = null;
   internal.occlusion = culling.execute;
   return new Culling(culling, () => {
     internal.occlusion = undefined;
-    writable.direct = direct;
   });
 }
 

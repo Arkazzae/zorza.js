@@ -448,8 +448,6 @@ export interface SceneEffects extends LateDraws {
 
 export interface RenderScene {
   readonly backend: 'webgpu';
-  /** The renderer that made the scene, for the entries that take a scene (zorzajs/occlusion). */
-  readonly host: Renderer;
   /** Set by createOcclusionCulling (zorzajs/occlusion): draws the main pass in executeForwardPass's place. */
   occlusion?: typeof executeForwardPass;
   /** Colour attachment format shared by the scene's pipelines and bundles. */
@@ -1225,7 +1223,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // Straight into the canvas (direct-pass.ts) when the scene can and nothing this frame needs the HDR scene colour: no
   // camera view or bench output, screen hook, background, particles, line set, glass, split request or post effect, full render
   // scale. Decided each frame; the HDR targets are then left as they are (made by the first frame that needs them).
-  const sd = scene.dynamic.sky === undefined ? scene.direct : null;
+  const sd = (scene.dynamic.sky ?? scene.occlusion) === undefined ? scene.direct : null;
   if (scene.direct === null && r.post.settings.directOutput && scene.directVariants !== null && !scene.directStarted) loadDirect(r, scene);
   const sp = scene.split;
   const direct = !drawVolumes && sd !== null && !(view || output || scene.outline) && scene.screen === null && scene.chain === null && scene.effects === null
