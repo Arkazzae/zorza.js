@@ -35,6 +35,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './physics2d': 'src/physics2d/index.ts',
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
+  './marching-cubes': 'src/asset/marching-cubes.ts',
   './controls': 'src/scene/controls.ts',
   './editing': 'src/scene/editing.ts',
   './prefabs': 'src/scene/prefabs.ts',
@@ -181,6 +182,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     ],
   },
   './exr': { values: ['parseExr'], types: ['RgbeImage'] },
+  './marching-cubes': {
+    values: ['chunkMeshInput', 'chunkRanges', 'createFieldChunk', 'editFieldChunks', 'marchingCubes', 'sampleField'],
+    types: ['ChunkMeshOptions', 'FieldBox', 'FieldChunk', 'FieldChunkOptions', 'MarchingCubesOptions', 'ScalarField'],
+  },
   './svg': { values: ['svgPathShapes', 'svgShapes'], types: ['SvgOptions', 'SvgPathOptions', 'SvgElement', 'SvgSkipped', 'SvgDocument', 'FillRule', 'OutlineShape'] },
   './font': { values: ['parseFont', 'textShapes'], types: ['Font', 'TextShapesOptions', 'TextGlyph', 'TextShapes', 'OutlineShape'] },
   './cluster-lod': {

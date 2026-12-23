@@ -353,6 +353,7 @@ export interface LazyModule {
  * reported once nothing loads it statically any more, so the move and the list change together.
  */
 export const LAZY: readonly LazyModule[] = [
+  { path: 'src/asset/marching-cubes.ts', why: 'the surfaces and editable chunks of zorzajs/marching-cubes' },
   { path: 'src/scene/flight.ts', why: 'the flight camera of zorzajs/controls' },
   { path: 'src/scene/map-controls.ts', why: 'the map camera of zorzajs/controls' },
   { path: 'src/scene/arcball.ts', why: 'the arcball camera of zorzajs/controls' },

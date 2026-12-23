@@ -1,13 +1,12 @@
-// The NURBS tessellator and Marching Cubes of examples/nurbs-marching-cubes-experiment. Expected values are worked
+// The NURBS tessellator of examples/nurbs-experiment. Expected values are worked
 // out from analytic surfaces, finite differences, Euler's formula and the face rule, not from the code under test.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CASES, EDGES, FACES, marchingCubes, sampleField } from '../../examples/nurbs-marching-cubes-experiment/marching-cubes.ts';
 import {
   createNurbsSurface, evaluateNurbs, nurbsNormal, nurbsSphere, nurbsTorus, revolveNurbs, tessellateNurbs,
   type NurbsSurface, type NurbsSurfaceInput,
-} from '../../examples/nurbs-marching-cubes-experiment/nurbs.ts';
+} from '../../examples/nurbs-experiment/nurbs.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import type { Geometry } from '../../src/asset/primitives.ts';
 
@@ -229,148 +228,4 @@ test('NURBS limits and bad input are refused', () => {
   refused({ weights: [1, 1, 0, 1] }, /weights\[2\]/);
   refused({ points: [0, 0, 0, 0, 1, 0, 1, 0, 0, NaN, 1, 0] }, /not finite/);
   assert.throws(() => evaluateNurbs(createNurbsSurface(good), 1.1, 0), /must lie in \[0, 1\]/);
-});
-
-test('the case table draws on each face exactly the segments of the face rule', () => {
-  for (let mask = 0; mask < 256; mask++) {
-    const inside = (c: number): boolean => (mask >> c & 1) === 1;
-    const directed = new Set<string>();
-    for (let i = 0; i < CASES[mask].length; i += 3) for (let k = 0; k < 3; k++) directed.add(`${CASES[mask][i + k]},${CASES[mask][i + (k + 1) % 3]}`);
-    for (const face of FACES) {
-      const onFace = (e: number): boolean => EDGES[e].every((c) => face.includes(c));
-      // The triangle edges in this face that no other triangle of the cell closes.
-      const drawn = [...directed].filter((s) => s.split(',').every((e) => onFace(Number(e))));
-      // By the rule: each run of inside corners is cut off from the side that enters it to the side that leaves it.
-      const expected: string[] = [];
-      const side = (k: number): number => EDGES.findIndex((e) => e.includes(face[k % 4]) && e.includes(face[(k + 1) % 4]));
-      for (let k = 0; k < 4; k++) {
-        if (inside(face[k]) || !inside(face[(k + 1) % 4])) continue;
-        let end = k + 1;
-        while (inside(face[(end + 1) % 4])) end++;
-        expected.push(`${side(k)},${side(end)}`);
-      }
-      assert.deepEqual(drawn.sort(), expected.sort(), `case ${mask}, face ${face}`);
-    }
-    // Only edges with one inside end carry vertices, and each of them does.
-    const crossed = EDGES.flatMap(([a, b], e) => inside(a) !== inside(b) ? [e] : []);
-    assert.deepEqual([...new Set(CASES[mask])].sort((a, b) => a - b), crossed);
-  }
-});
-
-const CELLS = [24, 24, 24] as const, H = 0.125, ORIGIN = [-1.5, -1.5, -1.5] as const;
-const field = (f: (x: number, y: number, z: number) => number) => marchingCubes(sampleField(f, CELLS, H, ORIGIN), { maxTriangles: 1e6 });
-const ball = (cx: number, r: number) => (x: number, y: number, z: number): number => r - Math.hypot(x - cx, y, z);
-
-test('sphere, torus and touching blobs are closed, outward and of the right Euler characteristic', () => {
-  const sphere = field(ball(0, 1));
-  assert.equal(closedManifold(sphere), 2);
-  // Linear interpolation of a distance field is off by at most h^2 / 8r, here 0.002.
-  for (let i = 0; i < sphere.positions.length / 3; i++) {
-    const p = vertex(sphere, i), r = Math.hypot(...p);
-    assert.ok(sphereDistance(p, 1) < 0.003, `${r}`);
-    for (let k = 0; k < 3; k++) assert.ok(Math.abs(sphere.normals[i * 3 + k] - p[k] / r) < 0.01);
-  }
-  assert.ok(Math.abs(signedVolume(sphere) / (4 / 3 * Math.PI) - 1) < 0.02);
-  const torus = field((x, y, z) => 0.3 - Math.hypot(Math.hypot(x, z) - 0.9, y));
-  assert.equal(closedManifold(torus), 0);
-  assert.ok(Math.abs(signedVolume(torus) / (2 * Math.PI ** 2 * 0.9 * 0.3 ** 2) - 1) < 0.05);
-  const merged = field((x, y, z) => Math.max(ball(-0.55, 0.6)(x, y, z), ball(0.55, 0.6)(x, y, z)));
-  assert.equal(closedManifold(merged), 2);
-  const apart = field((x, y, z) => Math.max(ball(-0.7, 0.5)(x, y, z), ball(0.7, 0.5)(x, y, z)));
-  assert.equal(closedManifold(apart), 4);
-  // Two inside samples across a face diagonal: the rule keeps them apart, two octahedra.
-  const values = new Float64Array(5 * 5 * 3).fill(-1);
-  values[1 + 5 * (1 + 5)] = values[2 + 5 * (2 + 5)] = 1;
-  const diagonal = marchingCubes({ values, dims: [5, 5, 3], spacing: 1 }, { maxTriangles: 100 });
-  assert.equal(diagonal.indices.length / 3, 16);
-  assert.equal(closedManifold(diagonal), 4);
-});
-
-test('all 4096 patterns of two neighbouring cells stay closed', () => {
-  for (let pattern = 1; pattern < 4096; pattern++) {
-    const values = new Float64Array(5 * 4 * 4).fill(-1);
-    for (let i = 0; i < 12; i++) if (pattern >> i & 1) values[1 + i % 3 + 5 * (1 + (i / 3 & 1) + 4 * (1 + (i / 6 | 0)))] = 1;
-    const g = marchingCubes({ values, dims: [5, 4, 4], spacing: 1 }, { maxTriangles: 1000 });
-    closedManifold(g);
-    assert.ok(signedVolume(g) > 0, `pattern ${pattern}`);
-  }
-});
-
-test('random fields with ambiguous faces stay closed', () => {
-  let ambiguous = 0;
-  for (let seed = 1; seed <= 20; seed++) {
-    const next = random(seed), n = 10;
-    // Every third seed uses three levels, so that many samples equal the iso value.
-    const values = Float64Array.from({ length: n ** 3 }, (_, i) => {
-      const onBox = [i % n, (i / n | 0) % n, i / n / n | 0].some((c) => c === 0 || c === n - 1);
-      return onBox ? -1 : seed % 3 ? next() * 2 - 1 : Math.floor(next() * 3) - 1;
-    });
-    const at = (p: number[]): boolean => values[p[0] + n * (p[1] + n * p[2])] > 0;
-    for (let axis = 0; axis < 3; axis++) for (let i = 0; i < n ** 3; i++) {
-      const p = [i % n, (i / n | 0) % n, i / n / n | 0];
-      const b = (axis + 1) % 3, c = (axis + 2) % 3;
-      if (p[b] === n - 1 || p[c] === n - 1) continue;
-      const q = (db: number, dc: number): boolean => { const r = p.slice(); r[b] += db; r[c] += dc; return at(r); };
-      if (q(0, 0) === q(1, 1) && q(1, 0) === q(0, 1) && q(0, 0) !== q(1, 0)) ambiguous++;
-    }
-    const g = marchingCubes({ values, dims: [n, n, n], spacing: 0.5 }, { maxTriangles: 1e5 });
-    closedManifold(g);
-    assert.ok(signedVolume(g) > 0, `seed ${seed}`);
-    for (let i = 0; i < g.normals.length; i += 3) assert.ok(Math.abs(Math.hypot(g.normals[i], g.normals[i + 1], g.normals[i + 2]) - 1) < 1e-6);
-    buildMesh({ name: 'random', ...g });
-  }
-  assert.ok(ambiguous > 1000, `${ambiguous} ambiguous faces`);
-});
-
-test('a zero gradient takes the normal of the surrounding triangles', () => {
-  // Along x the samples alternate, so every central difference is zero: the vertices at x = 1.5 and 2.5, between two
-  // interior samples, get no direction from the gradient.
-  const row = [-1, 1, -1, 1, -1];
-  const values = Float64Array.from({ length: 45 }, (_, i) => row[i % 5]);
-  const g = marchingCubes({ values, dims: [5, 3, 3], spacing: 1 }, { maxTriangles: 100 });
-  assert.equal(g.indices.length / 3, 32);
-  // Each inside layer x = 1 and x = 3 is a slab open at the box, its two faces looking along -x and +x.
-  for (let i = 0; i < g.positions.length / 3; i++) {
-    const x = g.positions[i * 3], side = Math.floor(x) % 2 ? 1 : -1;
-    assert.deepEqual(Array.from(g.normals.subarray(i * 3, i * 3 + 3), (n) => n + 0), [side, 0, 0]);
-  }
-});
-
-test('chunks that share a sample layer join without a crack', () => {
-  // A blobby shape across the seam, with an ambiguous lattice pattern from the ripple.
-  const f = (x: number, y: number, z: number): number => 0.9 - Math.hypot(x, y, z) + 0.3 * Math.sin(9 * x) * Math.sin(9 * y) * Math.sin(9 * z);
-  const spacing = 3 / 30, origin = [-1.5, -1.5, -1.5] as const;
-  const whole = marchingCubes(sampleField(f, [30, 30, 30], spacing, origin), { maxTriangles: 1e6 });
-  const chunks = [[0, 13], [13, 17]].map(([from, cells]) =>
-    marchingCubes(sampleField(f, [cells, 30, 30], spacing, origin, [from, 0, 0]), { maxTriangles: 1e6 }));
-  assert.equal(chunks[0].indices.length + chunks[1].indices.length, whole.indices.length);
-  const joined: Geometry = {
-    positions: Float32Array.from([...chunks[0].positions, ...chunks[1].positions]),
-    normals: whole.normals, uvs: whole.uvs, groups: [],
-    indices: Uint32Array.from([...chunks[0].indices, ...[...chunks[1].indices].map((i) => i + chunks[0].positions.length / 3)]),
-  };
-  closedManifold(joined, (i) => key(joined, i));
-  // Each chunk alone is open: the join is what closes it.
-  assert.throws(() => closedManifold(chunks[0], (i) => key(chunks[0], i)), /no neighbour/);
-  // Positions and normals of the shared layer are the same bytes in both chunks.
-  const seamX = Math.fround(origin[0] + 13 * spacing);
-  const layer = (g: Geometry): string[] => Array.from({ length: g.positions.length / 3 }, (_, i) => i).filter((i) => g.positions[i * 3] === seamX)
-    .map((i) => `${key(g, i)}:${Array.from(g.normals.subarray(i * 3, i * 3 + 3))}`).sort();
-  assert.ok(layer(chunks[0]).length > 20);
-  assert.deepEqual(layer(chunks[1]), layer(chunks[0]));
-});
-
-test('Marching Cubes limits and bad input are refused', () => {
-  const sphere = sampleField(ball(0, 1), CELLS, H, ORIGIN);
-  const count = marchingCubes(sphere, { maxTriangles: 1e6 }).indices.length / 3;
-  assert.throws(() => marchingCubes(sphere, { maxTriangles: count - 1 }), new RegExp(`needs ${count} triangles, maxTriangles is ${count - 1}`));
-  assert.equal(marchingCubes(sphere, { maxTriangles: count }).indices.length, count * 3);
-  const flat = { values: new Float64Array(8), dims: [2, 2, 2] as const, spacing: 1 };
-  assert.equal(marchingCubes(flat, { maxTriangles: 1 }).indices.length, 0);
-  assert.throws(() => marchingCubes({ ...flat, values: new Float64Array(7) }, { maxTriangles: 1 }), /values needs 8/);
-  assert.throws(() => marchingCubes({ ...flat, spacing: 0 }, { maxTriangles: 1 }), /spacing/);
-  assert.throws(() => marchingCubes({ ...flat, margin: 1 }, { maxTriangles: 1 }), /at least 4/);
-  assert.throws(() => marchingCubes({ ...flat, values: [0, 0, 0, NaN, 0, 0, 0, 0] }, { maxTriangles: 1 }), /values\[3\] is not finite/);
-  assert.throws(() => marchingCubes(flat, { maxTriangles: 0 }), /maxTriangles/);
-  assert.throws(() => marchingCubes({ ...flat, dims: [1024, 1024, 128] }, { maxTriangles: 1 }), /exceed/);
 });
