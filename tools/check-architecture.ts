@@ -320,7 +320,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
       to: 'src/gi/path/probe-records.ts', from: ['shaders/path-probe.wgsl.ts'],
       why: '§6: WGSL declarations are generated from the struct tables', exception: true, back: true,
     },
-    { to: 'src/core/shading-constants.ts', from: ['shaders/path-transport.wgsl.ts'], why: 'one dielectric F0 for every lobe' },
+    { to: 'src/core/assert.ts', from: ['shaders/path-transport.wgsl.ts'], why: 'one dielectric F0 for every lobe' },
     {
       to: 'src/render', why: '§5, §6: WGSL declarations are generated from the binding, struct and constant tables; §3 does not place shaders',
       exception: true, back: true,

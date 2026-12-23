@@ -1,5 +1,5 @@
 import { fail } from '../core/assert.ts';
-import { IRRADIANCE_GRID_MAX_PROBES as MAX_PROBES } from '../core/shading-constants.ts';
+import { IRRADIANCE_GRID_MAX_PROBES as MAX_PROBES } from '../core/assert.ts';
 
 type Triple = readonly [number, number, number];
 

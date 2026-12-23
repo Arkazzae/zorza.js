@@ -5,7 +5,7 @@ import test from 'node:test';
 import { reference } from '../../bench/gi/reference.ts';
 import { boxesFor, maxRayDistance, probes, receiver, states } from '../../bench/gi/rig.ts';
 import { box } from '../../src/asset/primitives.ts';
-import { DIELECTRIC_F0 } from '../../src/core/shading-constants.ts';
+import { DIELECTRIC_F0 } from '../../src/core/assert.ts';
 import { createDiffuseGi } from '../../src/gi/index.ts';
 
 // One ray pattern samples the small relays too coarsely to compare a single probe: at 1024 rays one probe misses the

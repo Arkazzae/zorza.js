@@ -8,7 +8,7 @@
 
 import { rayQueryWgsl } from './ray-query.wgsl.ts';
 import { MAX_LIGHTS, MAX_MESHES, PathLightStruct, PathMaterialStruct, PathSceneStruct } from '../src/gi/path/records.ts';
-import { DIELECTRIC_F0 } from '../src/core/shading-constants.ts';
+import { DIELECTRIC_F0 } from '../src/core/assert.ts';
 
 /**
  * A hit point is off its triangle by the f32 rounding of its coordinates, so a ray that leaves it starts at least this
