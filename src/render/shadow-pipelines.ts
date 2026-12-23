@@ -30,9 +30,8 @@ import {
   BASE_VARIANTS, baseVariant, DEPTH_FORMAT, ensureMorphLayouts, FEATURE_INDEX_FIRST, materialLayoutFor, PIPELINE_VARIANTS,
   type ForwardPipelines,
 } from './forward-pipelines.ts';
-import { FEATURE_INDICES } from './forward-variants.ts';
+import { FEATURE_INDICES, hookTools } from './forward-variants.ts';
 import { hookStreamLayout, isShaderDef, type HookDef } from './hook-core.ts';
-import { hookTools } from './hook-tools.ts';
 
 const VERTEX = 1;
 

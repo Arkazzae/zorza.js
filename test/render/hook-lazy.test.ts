@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { splitFetches, type SplitMeta } from '../../tools/bench/bundles.ts';
-import { usesGeometryHooks, usesScreenHook } from '../../src/render/hook-tools.ts';
+import { usesGeometryHooks, usesScreenHook } from '../../src/render/forward-variants.ts';
 
 /** The modules that load only for a scene that uses hooks (the words WGSL and GLSL reserve also for one with instance fields). */
 const LAZY = [

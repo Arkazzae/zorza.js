@@ -3,7 +3,7 @@
 // are imported only from WebGL 2 code and arrive with its renderer.
 
 import { EngineError } from '../../core/assert.ts';
-import { loadHookTools, type HookTools } from '../hook-tools.ts';
+import { loadHookTools, type HookTools } from '../forward-variants.ts';
 
 /** The WebGL 2 renderer's part, once loaded (loadGlHookTools). */
 export interface GlHookTools extends HookTools {
