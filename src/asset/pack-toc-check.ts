@@ -514,7 +514,7 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
       if (c.encoding !== CLIP_ENCODING_SAMPLED_F32) fail(`${p}.encoding`, `a clip with material targets is '${CLIP_ENCODING_SAMPLED_F32}'`);
     } else if (skeleton === -1 && !c.properties) {
       // Property targets are checked where they are played (src/anim/property-tracks.ts).
-      fail(`${p}.skeleton`, 'is −1 on a clip without material targets or properties');
+      fail(`${p}.skeleton`, 'is −1 on a clip without material targets');
     }
     fin(c.duration, `${p}.duration`);
     str(c.encoding, `${p}.encoding`);

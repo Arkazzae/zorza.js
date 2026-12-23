@@ -298,3 +298,22 @@ export function bindProperties(world: AnimWorld, instance: AnimInstance, model: 
   world.bindMorph(instance, binding, first);
   return binding;
 }
+
+/** The bindings of a scene's model instances to the scene's materials (src/engine-models.ts), kept here so that the
+ * engine carries none of it. */
+export function modelBindings() {
+  const held = new Map<object, PropertyBinding>();
+  return {
+    /** Binds the instance when its model animates properties. */
+    add(world: AnimWorld, player: { readonly instance: AnimInstance }, model: AnimModel, materials: object, materialMap: ArrayLike<number>): void {
+      if (model.properties) held.set(player, bindProperties(world, player.instance, model, { materials, materialMap }));
+    },
+    /** The instance goes: the file's values come back to the materials it shares. */
+    remove(player: object): void {
+      held.get(player)?.remove();
+      held.delete(player);
+    },
+    /** The scene goes, and its materials with it: nothing is restored. */
+    clear(): void { held.clear(); },
+  };
+}

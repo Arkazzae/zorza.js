@@ -104,8 +104,7 @@ const authored = () => import('./pack-toc-authored.ts');
 async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc> {
   if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
   const toc = parseBaseToc(stored, tocEndOf(header));
-  // A parsed JSON field is never undefined, so presence is what there is to ask.
-  if (toc.models.some(m => 'authored' in m || 'materialVariants' in m) || toc.meshes.some(m => 'placements' in m)) {
+  if (toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => 'placements' in m)) {
     (await authored()).checkAuthoredScenes(tocFields, toc);
   }
   return toc;
@@ -910,9 +909,9 @@ export class Pack {
       const track = words[w + 2];
       const first = words[w + 3];
       if (path > (c.properties ? CLIP_PATH_PROPERTY : CLIP_PATH_TEXTURE_SCALE) || interp > 2) fail(`channel ${k} has an invalid path or interpolation code`);
-      // A property channel carries its float count as a weights channel does; what it names is checked where it is
-      // played (src/anim/property-tracks.ts).
-      if (path === CLIP_PATH_WEIGHTS || path === CLIP_PATH_PROPERTY) {
+      // A property channel (CLIP_PATH_PROPERTY, the other code that is 3 modulo 4) carries its float count as a weights
+      // channel does; what it names is checked where it is played (src/anim/property-tracks.ts).
+      if (path % 4 === CLIP_PATH_WEIGHTS) {
         if (path === CLIP_PATH_WEIGHTS && (n < 1 || joint + n > weightCount)) fail(`channel ${k} drives morph weights ${joint} to ${joint + n - 1} of ${weightCount}`);
         channelWeights ??= new Uint16Array(channelCount);
         channelWeights[k] = n;
