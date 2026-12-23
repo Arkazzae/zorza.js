@@ -280,7 +280,7 @@ Contours are taken not to cross. `extrude` refuses crossed or touching edges. A 
 
 `Font` has `unitsPerEm`, `ascender`, `descender`, `lineGap`, `glyphCount`, `glyphIndex(codePoint)`, `advanceWidth(glyph)`, `kerning(left, right)` and `glyphShapes(glyph, scale?, tolerance?)`. Metrics are in font units.
 
-The reader takes `cmap` formats 4 and 12, and simple and composite `glyf` glyphs. Kerning comes from the `GPOS` pair lookups of the `kern` feature, else from a format 0 `kern` table. CFF outlines, collections and WOFF are refused. A damaged file throws an `EngineError`. There is no shaping beyond kerning.
+The reader takes `cmap` formats 4 and 12, and simple and composite `glyf` glyphs. Kerning comes from the `GPOS` pair lookups of the `kern` feature, else from a format 0 `kern` table. CFF outlines, collections and WOFF are refused. A damaged file throws an `EngineError`, and so does one whose kerning claims more than any font holds: 65536 `GPOS` lookup indices, 16384 pair subtables, or 524288 pairs in a `kern` table, whose pairs must lie inside it. There is no shaping beyond kerning.
 
 ## OpenEXR images (`zorzajs/exr`)
 
