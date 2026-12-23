@@ -63,7 +63,9 @@ function dataUris(json: unknown, max: number): { dataChars: number; dataBytes: n
  * and nothing here says what a frame costs. Rejects with a PackError for input it cannot read.
  * @experimental
  */
-export async function analyzeAsset(bytes: Uint8Array, options: AnalyzeOptions = {}): Promise<AssetAnalysis> {
+export async function analyzeAsset(input: Uint8Array, options: AnalyzeOptions = {}): Promise<AssetAnalysis> {
+  // A plain view of the same bytes: a Node Buffer's slice() is a view too, and its .buffer is then the whole file.
+  const bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
   const { file = 'asset', resolve, maxBytes = ANALYSIS_MAX_BYTES } = options;
   const fail = (message: string): never => {
     throw new GlbError(`${file}: ${message}`);

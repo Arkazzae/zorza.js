@@ -153,7 +153,8 @@ export function decodeReducedClipSection(bytes: Uint8Array, jointCount: number, 
     throw new PackError(`pack: ${what}: ${msg}`);
   };
   if (bytes.length < 16) bad('section too short');
-  const src = bytes.byteOffset % 4 === 0 ? bytes : bytes.slice();
+  // Copied by the constructor, not slice(): a Node Buffer's slice() is a view and would stay misaligned.
+  const src = bytes.byteOffset % 4 ? new Uint8Array(bytes) : bytes;
   const dv = new DataView(src.buffer, src.byteOffset, src.byteLength);
   const c = dv.getUint32(0, true);
   const k = dv.getUint32(4, true);
