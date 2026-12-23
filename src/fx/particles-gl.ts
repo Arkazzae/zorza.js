@@ -183,7 +183,6 @@ export async function createGlParticles(
 /** Checks a started particle program and points its blocks and samplers at their bindings and units. */
 function finishParticleProgram(p: GlPrograms, s: StartedProgram): GlParticleProgram {
   const gl = p.gl, program = finishProgram(gl, s);
-  p.linked++;
   gl.useProgram(program);
   for (const [name, binding] of [[FrameStruct.name, FRAME_BINDING], [ParticleKindStruct.name, PARTICLE_KIND_BINDING], [ParticleFrameStruct.name, PARTICLE_CLOCK_BINDING]] as const) {
     const block = gl.getUniformBlockIndex(program, name);
