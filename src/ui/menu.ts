@@ -319,6 +319,8 @@ export function createMenu(options: MenuOptions): Menu {
     }
     if (!action.held || action.heldTime < nextRepeat[d]) return false;
     nextRepeat[d] += REPEAT_EVERY;
+    // Repeats a long frame passed over are dropped, not played one per frame.
+    if (nextRepeat[d] <= action.heldTime) nextRepeat[d] = action.heldTime + REPEAT_EVERY;
     return true;
   }
 

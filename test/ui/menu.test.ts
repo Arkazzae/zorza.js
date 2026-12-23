@@ -113,6 +113,23 @@ test('menu: close keeps values; a held direction repeats; hidden items are skipp
   assert.equal(log.at(-1), 'closed');
 });
 
+test('menu: a long frame gives one step of a held direction, not the missed ones', () => {
+  const items: MenuItem[] = Array.from({ length: 8 }, (_, i) => ({ kind: 'button', id: `b${i}`, label: `B${i}` }));
+  const { r, menu, frame } = setup({ items });
+  menu.open();
+  frame();
+  r.win.dispatch('keydown', { code: 'ArrowDown', key: 'ArrowDown' });
+  frame();
+  assert.equal(menu.focused, 'b1');
+  r.frame(3000);
+  menu.update();
+  assert.equal(menu.focused, 'b2', 'one repeat for the long frame');
+  for (let i = 0; i < 5; i++) frame(); // 80 ms: the next repeat is 100 ms after the last
+  assert.equal(menu.focused, 'b2');
+  for (let i = 0; i < 2; i++) frame();
+  assert.equal(menu.focused, 'b3');
+});
+
 test('menu: mouse and touch press, drag, hover and a cancelled touch', () => {
   const { menu, look, log, frame, pointer, r } = setup();
   menu.open();
