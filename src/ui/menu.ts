@@ -407,6 +407,8 @@ export function createMenu(options: MenuOptions): Menu {
       const state = find(id), index = items.indexOf(state);
       if (state.hidden === hidden) return;
       state.hidden = hidden;
+      // A press on it ends as a press on nothing: the menu keeps the pointer until release.
+      if (hidden) for (let p = 0; p < capacity; p++) if (held[p] === index + 1) held[p] = -1;
       view?.hide(index, hidden);
       if (hidden && index === focus) step(1);
       else if (!hidden && items[focus].hidden) setFocus(index);
