@@ -25,6 +25,8 @@ import { glScreenDecls, glScreenParamsBlock } from './screen-decls.ts';
 import type { Targets } from './views-gl.ts';
 import { GL_SCREEN_ENGINE_NAMES } from './screen-hooks.ts';
 
+const NO_MOTION = new Float32Array(4);
+
 /** vec4 of a pass's rectangles before its sources': the view's origin, and the scene colour's rectangle. */
 const HEAD = 2;
 /** vec4 after its sources' of a pass that reads motion: the background's reprojection matrix. */
@@ -289,7 +291,16 @@ class ViewState implements GlChainRun {
     const passes = this.chain.plan.passes, stage = after ? 'after-temporal' : 'before-temporal';
     for (let i = 0; i < passes.length; i++) {
       const p = passes[i];
-      if (p.stage !== stage || !runsIn(p, this.intoTexture) || lacksMotion(p, this.temporal ?? null)) continue;
+      if (p.stage !== stage || !runsIn(p, this.intoTexture)) continue;
+      if (lacksMotion(p, this.temporal ?? null)) {
+        // Its readers must not see an earlier frame's motion. A pass on the scene colour just leaves it as it is.
+        if (!p.writesColor) {
+          const gl = this.chain.owner.gl;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, this.slots[p.slot]!.fbo);
+          gl.clearBufferfv(gl.COLOR, 0, NO_MOTION);
+        }
+        continue;
+      }
       if (p.def.effect?.motion === true) this.rects[i].set(this.temporal!.reproject, (HEAD + p.sources.length) * 4);
       this.draw(i, scene, depth);
     }

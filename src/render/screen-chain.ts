@@ -190,6 +190,8 @@ interface PassState {
   readonly groups: GPUBindGroup[];
   readonly color: GPURenderPassColorAttachment;
   readonly desc: GPURenderPassDescriptor;
+  /** Clears the pass's own target on a frame a motion pass is left out: zero is no motion. */
+  readonly clear: GPURenderPassDescriptor;
 }
 
 /** A view's targets and bindings. */
@@ -239,7 +241,15 @@ class ViewState implements ChainRun {
     const passes = this.chain.plan.passes, stage = after ? 'after-temporal' : 'before-temporal';
     for (let i = 0; i < passes.length; i++) {
       const p = passes[i];
-      if (p.stage !== stage || !runsIn(p, this.intoTexture) || lacksMotion(p, this.temporal ?? null)) continue;
+      if (p.stage !== stage || !runsIn(p, this.intoTexture)) continue;
+      if (lacksMotion(p, this.temporal ?? null)) {
+        // Its readers must not see an earlier frame's motion. A pass on the scene colour just leaves it as it is.
+        if (!p.writesColor) {
+          this.passes[i].color.view = this.slots[p.slot]!.view;
+          encoder.beginRenderPass(this.passes[i].clear).end();
+        }
+        continue;
+      }
       if (p.def.effect?.motion === true) this.chain.reprojection(this.passes[i], p, this.temporal!.reproject);
       this.draw(encoder, t, i);
     }
@@ -427,6 +437,7 @@ class Chain implements ScreenChain {
         state = v.passes[i] = {
           uniform: createBuffer(device, v.mem, `screen.${pass.name}.view`, data.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
           data, dirty: true, groups: [], color, desc: { label: `screen pass ${pass.name}`, colorAttachments: [color] },
+          clear: { label: `screen clear ${pass.name}`, colorAttachments: [color] },
         };
       }
       const motion = pass.def.effect?.motion === true;

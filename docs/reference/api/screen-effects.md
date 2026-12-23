@@ -62,7 +62,7 @@ Lengths are in rendered pixels, so a lower render scale keeps the blur's size on
 
 The live parameters `shutter`, `radius` and `depthRange` are on pass `'motionBlur'`.
 
-A frame is not blurred when it has no valid motion: the first frame, a resize, a camera or scene switch, `engine.cut()`, or `engine.post.taa` set to `false` later. Draws with no previous position (changed morph weights, most custom vertex hooks, material shaders) get no object blur of their own. Camera views without a `temporalScale` are not blurred.
+A frame is not blurred when it has no valid motion: the first frame, a resize, a camera or scene switch, `engine.cut()`, or `engine.post.taa` set to `false` later. Draws with no previous position (changed morph weights, most custom vertex hooks, material shaders) get no object blur of their own. Camera views without a `temporalScale` are not blurred. On such a frame `motionBlurTiles` and `motionBlurNeighbours` are cleared, so a pass of your own that reads them sees no motion.
 
 ## `ScreenEffect`
 
