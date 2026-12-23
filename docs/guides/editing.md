@@ -1,6 +1,6 @@
 # Selecting and moving objects
 
-`zorzajs/editing` holds the two tools an editor needs: a rectangle selection and a gizmo that moves, turns and scales the selected object. A scene that does not import it loads none of it.
+`zorzajs/editing` holds the tools an editor needs: a rectangle selection, an outline around what is selected, and a gizmo that moves, turns and scales it. A scene that does not import it loads none of it.
 
 ```ts
 import { createGizmo, selectRect } from 'zorzajs/editing';
@@ -26,6 +26,20 @@ const orbit = createOrbit(camera, canvas, { claimPointer: gizmo.claimPointer });
 A canvas with no camera control needs `touch-action: none` in its CSS, or the browser ends a touch drag to scroll the page.
 
 With one gizmo for each view, claim for all of them: `event => left.claimPointer(event) || right.claimPointer(event)`.
+
+## Show what is selected
+
+`createOutline` draws a line around the selection, over the finished frame. It takes what `selectRect` returns.
+
+```ts
+import { createOutline } from 'zorzajs/editing';
+
+const chosen = (await createOutline(scene)).createSet({ width: 3 });
+chosen.clear();
+chosen.addAll(picked);
+```
+
+Parts behind another surface show dimmed; set `occluded` to 0 to hide them.
 
 ## Undo and redo
 
