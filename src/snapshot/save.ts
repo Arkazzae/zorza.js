@@ -16,7 +16,7 @@ import type { Groups, SceneNode, Taggable } from '../scene/groups.ts';
 import type { SceneCore } from '../render/backend.ts';
 import type { Instance, ObjectRoot } from '../scene/instance.ts';
 import type { Light, LightRoot } from '../scene/light-object.ts';
-import { manyHosts } from '../scene/many-hook.ts';
+import { manyHosts } from '../scene/instance-transform.ts';
 import type { Attachments } from '../scene/attachments.ts';
 import type { Many } from '../scene/many.ts';
 import { parseSnapshot } from './check.ts';

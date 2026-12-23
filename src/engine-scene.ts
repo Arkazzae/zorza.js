@@ -36,7 +36,7 @@ import { MaterialEntry, materialObjects } from './scene/material-object.ts';
 import { LIGHT_LAYERS } from './render/material-layout.ts';
 import type { Camera } from './scene-contract/camera.ts';
 import { addObject, createObjectRoot, readWorldPose, releaseObjects, type ObjectOps, type ObjectRoot } from './scene/instance.ts';
-import { manyHosts } from './scene/many-hook.ts';
+import { manyHosts } from './scene/instance-transform.ts';
 import { closestNames, indexByName, namedObjects } from './scene/object-names.ts';
 import { addLight, createLightRoot, destroyLights, type LightRoot } from './scene/light-object.ts';
 import type { Groups } from './scene/groups.ts';

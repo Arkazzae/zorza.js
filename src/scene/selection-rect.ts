@@ -14,7 +14,7 @@ import type { Camera } from '../scene-contract/camera.ts';
 import { ALL_VISIBILITY, DEFAULT_VISIBILITY, type ViewRect } from '../scene-contract/views.ts';
 import { I_JOINT_OFFSET, INSTANCE_FLOATS } from '../render/instance-layout.ts';
 import { objectAt, type Instance } from './instance.ts';
-import { manyHosts } from './many-hook.ts';
+import { manyHosts } from './instance-transform.ts';
 import type { Scene } from '../engine.ts';
 import type { MeshPicker } from './mesh-picking.ts';
 import type { Many } from './many.ts';

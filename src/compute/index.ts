@@ -8,7 +8,7 @@ import type { Compute, ComputeDesc } from '../render/compute-types.ts';
 import type { RenderScene } from '../render/renderer.ts';
 import type { WebGpuBackend } from '../render/webgpu-backend.ts';
 import type { GlRenderScene } from '../render/gl/scene.ts';
-import { manyHosts } from '../scene/many-hook.ts';
+import { manyHosts } from '../scene/instance-transform.ts';
 
 export type * from '../render/compute-types.ts';
 

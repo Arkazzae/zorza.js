@@ -2,6 +2,13 @@ import { fail } from '../core/assert.ts';
 import { fromEuler, type EulerOrder } from '../core/math/quat.ts';
 import type { MeshHit } from './mesh-picking.ts';
 import type { PrimitiveHit } from './primitive-picking.ts';
+import type { RenderBackend } from '../render/backend.ts';
+import type { DynamicSet } from '../render/dynamic-draws.ts';
+import type { Groups } from './groups.ts';
+import type { LightRoot } from './light-object.ts';
+import type { Many } from './many.ts';
+import type { MeshPicker } from './mesh-picking.ts';
+import type { ObjectRoot } from './instance.ts';
 
 /** Named fields for a dynamic instance. Supply at most one rotation representation. */
 export interface InstanceTransform {
@@ -60,3 +67,32 @@ export function resetPrimitiveHit(h: PrimitiveHit): PrimitiveHit {
   h.set = -1; h.handle = 0; h.kind = null; h.ordinal = -1; h.depth = Infinity; h.distance = Infinity;
   return h;
 }
+
+// What addMany (src/scene/many.ts) reaches in a scene: an internal hook, not a member of Scene. This file imports
+// nothing at run time, so a game that imports addMany does not pull the scene's code into its start.
+
+/** The scene side of a block of instances, made by the scene (src/engine-scene.ts) at its first addMany. */
+export interface ManyHost {
+  /** The scene's instances; null once it is destroyed. */
+  dyn(): DynamicSet | null;
+  /** Reserves `count` new slots in a row for mesh `mesh` (a name or an index), every one visible; returns the first. */
+  reserve(mesh: number | string, count: number): number;
+  /** Notes the block made of the slots last reserved, so a pick can name it. */
+  own(block: Many): void;
+  /** Marks slots [first, first + count) moved. */
+  moved(first: number, count: number): void;
+  /** Shows or hides slot `slot`. */
+  show(slot: number, visible: boolean): void;
+  /** Removes the instance of `handle` (its slot is freed at the next frame). */
+  remove(handle: number): void;
+  /**
+   * What the optional entries read of the scene beside its public members: the picker, the blocks of addMany by first
+   * slot, the objects, the groups and the light objects (null until first used) for zorzajs/editing and
+   * zorzajs/snapshot, and the backend, undefined once the scene is destroyed (zorzajs/compute). A tuple, to keep the
+   * scene's start small.
+   */
+  parts(): readonly [MeshPicker | null, readonly Many[], ObjectRoot | null, Groups | null, LightRoot | null, RenderBackend | undefined];
+}
+
+/** The hook of each scene, set by the scene when it is made. */
+export const manyHosts = new WeakMap<object, ManyHost>();
