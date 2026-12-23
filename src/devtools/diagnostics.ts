@@ -84,11 +84,13 @@ export function createDiagnostics(engine: Engine): Diagnostics {
   const webgpu = engine.backend === 'webgpu';
   const notes = noteBackend(webgpu ? device as unknown as Gpu : device as unknown as Gl, webgpu);
   attached.add(engine);
-  let live = true, backend: Promise<DiagnosticBackend> | null = null, cut = false;
+  let live = true, backend: Promise<DiagnosticBackend> | null = null;
+  /** `stats.frame` when `cut` was last called: the number of the frame before the one that loses its history. */
+  let cutAfter = -1;
   const open = new Set<DiagnosticView>();
   const memory = captureMemory(engine);
 
-  const offCut = override(engine, 'cut', original => () => { cut = true; original(); });
+  const offCut = override(engine, 'cut', original => () => { cutAfter = engine.stats.frame; original(); });
 
   interface Request {
     readonly kind: DiagnosticKind;
@@ -113,8 +115,7 @@ export function createDiagnostics(engine: Engine): Diagnostics {
       setViewWatch(previousWatch);
       images.then(free, free);
       if (engine.stats.frame === before) fail('capture: no frame was drawn');
-      const list = tap.list, wasCut = cut, frame = engine.stats.frame;
-      cut = false;
+      const list = tap.list, wasCut = cutAfter === before, frame = engine.stats.frame;
       const single = engine.stats.taa.historyFrames === 0;
       // The record is live, so it is read now and not when the pixels arrive.
       const histories: HistoryState[] = (list === null ? [null] : list.views.map((_, i) => list.record(i))).map((r) => {
