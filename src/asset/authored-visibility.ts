@@ -47,6 +47,8 @@ interface Entry {
   sibling?: Entry;
   local: boolean;
   visible: boolean;
+  /** Removed with a node handle. */
+  gone?: boolean;
   instances: readonly Instance[];
   light?: Light;
 }
@@ -137,10 +139,11 @@ export function addAuthoredModel(
     }
   };
   const subtree = (source: number, root: Entry): AuthoredNode => {
-    const parts: Instance[] = [], lights: Light[] = [];
+    const parts: Instance[] = [], lights: Light[] = [], below: Entry[] = [];
     const stack = [root];
     while (stack.length) {
       const e = stack.pop()!;
+      below.push(e);
       for (const part of e.instances) if (part.alive) parts.push(part);
       if (e.light?.alive) lights.push(e.light);
       for (let c = e.child; c; c = c.sibling) stack.push(c);
@@ -153,12 +156,11 @@ export function addAuthoredModel(
       }
     });
     const rest = restFrame(root);
-    let gone = false;
     return {
       source,
-      get alive() { return !removed && !gone; },
+      get alive() { return !removed && !root.gone; },
       remove() {
-        gone = true;
+        for (const e of below) e.gone = true;
         for (const part of parts) part.remove();
         for (const light of lights) light.remove();
       },
@@ -198,8 +200,8 @@ export function addAuthoredModel(
     },
     node(source) {
       const entry = get(source);
-      if (!entry.handle?.alive) entry.handle = subtree(source, entry);
-      return entry.handle;
+      // A removed node keeps its handle, which says so.
+      return entry.handle ??= subtree(source, entry);
     },
     remove,
   };

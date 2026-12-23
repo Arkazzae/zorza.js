@@ -488,3 +488,36 @@ test('a steady frame with 1,000 moving nodes allocates nothing', async () => {
     assert.match(output, /"name":"1,000 groups move one by one","sampledBytes":0,/);
   }
 });
+
+/** The door with its lamp under the hinge (node 3 at (2, 0, 0)): the panel is baked from x = 3, the lamp at (3, 3, 2). */
+async function door(t: { after(fn: () => void): void }) {
+  const fixture = authoredFixture();
+  const nodes = fixture.json.nodes as { children?: number[] }[];
+  nodes[3].children!.push(5);
+  (fixture.json.scenes as { nodes: number[] }[])[1].nodes = [3, 4, 8];
+  const pack = await openPack(buildPack([{ file: 'door.glb', bytes: fixture.glb(), authored: true }]).bytes);
+  const content = await pack.content(['door']);
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { backend: 'webgpu' });
+  t.after(() => { engine.destroy(); fake.restore(); });
+  const scene = await engine.createScene({ meshes: content.meshes, materials: content.materials, textures: content.textures }, { groups: true, maxLights: 4 });
+  const camera = engine.createCamera();
+  let now = 0;
+  const frame = (): void => engine.frame(scene, camera, (now += 16));
+  const model = addAuthoredModel(scene, content, 'door');
+  const [panel] = model.instances(0), lamp = model.light(5)!;
+  const panelPose = (): number[] => Array.from(scene.transforms.subarray(panel.slot * 8, panel.slot * 8 + 8));
+  const lampAt = (): number[] => Array.from(lamp.position);
+  return { scene, model, panel, frame, panelPose, lampAt };
+}
+
+test('removing a packed node ends the handles under it', async (t) => {
+  const s = await door(t);
+  const child = s.model.node(0), parent = s.model.node(3);
+  const group = s.scene.createGroup(), node = group.add(child);
+  parent.remove();
+  assert.ok(!child.alive && !node.alive && group.children.length === 0);
+  for (const source of [0, 3, 5]) assert.ok(!s.model.node(source).alive, `node ${source}`);
+  refuses(() => group.add(s.model.node(0)), /removed/);
+  assert.ok(s.model.node(0) === child);
+});
