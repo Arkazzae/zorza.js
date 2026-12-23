@@ -13,6 +13,12 @@
 // contributions did not change since the last update (paused, holding the
 // last frame) unless they have procedural layers or the game set `dirty`.
 //
+// An instance with an interval above 1 (setInterval) takes a new pose only every interval-th update and holds it
+// between them; its graph, events and root motion advance on every update. A held instance writes nothing: its
+// model matrices, version, joints and morph weights stay those of the pose last drawn, so attachments, picking,
+// shadows and motion vectors (the renderer's copy of last frame's joints) agree with the picture. A change that
+// falls on a held update waits for the next one due.
+//
 //   const world = createAnimWorld()
 //   const actor = world.add(skeleton, { graph, sink: scene })      // allocates its joints
 //   scene.add(mesh, { jointOffset: actor.jointOffset })
@@ -100,6 +106,8 @@ export interface AnimInstance {
   jointOffset: number;
   /** Visibility hook: invisible instances only advance their graph. */
   visible: boolean;
+  /** Updates per new pose (setInterval); 1, the default, poses on every update. */
+  readonly interval: number;
   /** Set when the game changed `pose` or anything that needs a re-evaluation; cleared by update. */
   dirty: boolean;
   readonly ik: TwoBoneIK[];
@@ -119,6 +127,8 @@ export interface AnimInstance {
   readonly dirtyJoints: Uint8Array;
   wasVisible: boolean;
   evaluate: boolean;
+  /** A change waits for the instance's next due update. */
+  pending: boolean;
 }
 
 export interface AnimTimings {
@@ -137,6 +147,8 @@ export interface AnimStats {
   evaluated: number;
   invisible: number;
   unchanged: number;
+  /** Visible instances holding their pose over a change until a due update (setInterval). */
+  held: number;
   jointsWritten: number;
   events: number;
   eventsDropped: number;
@@ -185,6 +197,14 @@ export interface AnimWorld {
   crossfade(inst: AnimInstance, layer: number, state: number, duration: number, easing?: Easing): void;
   setWorldTransform(inst: AnimInstance, px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number, scale: number): void;
   setVisible(inst: AnimInstance, visible: boolean): void;
+  /**
+   * Poses the instance on every `frames`-th update only (a whole number from 1, the default) and holds its pose
+   * between them, the instances of one interval spread over the updates. The graph, its events and root motion still
+   * advance on every update. An update poses the instance at once when `dirty` is set (so a graph-less instance,
+   * whose game sets it with every pose, is never held), when it becomes visible again, and while it has IK, look-at
+   * or spring chains. Set `dirty` for a fresh pose, after a camera cut for one.
+   */
+  setInterval(inst: AnimInstance, frames: number): void;
   addTwoBoneIK(inst: AnimInstance, desc: TwoBoneIKDesc): TwoBoneIK;
   addLookAt(inst: AnimInstance, desc: LookAtDesc): LookAt;
   addSpringChain(inst: AnimInstance, desc: SpringChainDesc): SpringChain;
@@ -235,7 +255,7 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
   let freeRing = new Int32Array(16), freeHead = 0, freeCount = 0;
   const clock = { version: 0 };
   const stats: AnimStats = {
-    instances: 0, evaluated: 0, invisible: 0, unchanged: 0, jointsWritten: 0, events: 0, eventsDropped: 0,
+    instances: 0, evaluated: 0, invisible: 0, unchanged: 0, held: 0, jointsWritten: 0, events: 0, eventsDropped: 0,
     ms: timings(), mean: timings(), updates: 0,
   };
   const ring = new Float64Array(RING * 7);
@@ -281,7 +301,7 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
       skeleton: skel, graph: graph ? createGraphInstance(graph, pose) : null,
       pose, input, model, world, sink, jointOffset: Math.max(0, jointOffset), visible: opts.visible !== false, dirty: true,
       ik: [], lookAts: [], springs: [], opKind: [], opIndex: [], morphTargets: [], written: 0,
-      dirtyJoints: new Uint8Array(n), wasVisible: false, evaluate: true,
+      dirtyJoints: new Uint8Array(n), wasVisible: false, evaluate: true, interval: 1, pending: false,
     } satisfies AnimInstance & InstanceState;
     slots[slot] = inst;
     instances.push(inst);
@@ -373,25 +393,35 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
     clearEvents(events);
     frameDt[0] = dt;
     const t0 = now();
-    let evaluated = 0, invisible = 0, unchanged = 0, written = 0;
+    let evaluated = 0, invisible = 0, unchanged = 0, held = 0, written = 0;
     for (let i = 0; i < instances.length; i++) {
       const inst = instances[i];
-      let changed = inst.dirty;
+      // Fresh: this update must pose the instance, whatever its interval.
+      let changed = inst.dirty, fresh = changed;
       if (inst.graph) {
         inst.graph.dt = frameDt[0];
         if (advanceGraphStep(inst.graph, events, inst.id)) changed = true;
       }
       if (inst.opKind.length > 0) changed = true;
       if (inst.visible && !inst.wasVisible) {
-        changed = true;
+        changed = true; fresh = true;
         for (let s = 0; s < inst.springs.length; s++) resetSpringChain(inst.springs[s]);
       }
       inst.wasVisible = inst.visible;
-      inst.evaluate = inst.visible && changed;
+      let hold = false;
+      if (inst.interval > 1 || inst.pending) {
+        changed = changed || inst.pending;
+        // The phase is the id slot's, which a removal does not move, so each interval's instances stay spread.
+        hold = inst.visible && changed && !fresh && inst.opKind.length === 0
+          && (stats.updates + (inst.id & SMALL_SLOT_MASK)) % inst.interval !== 0;
+        inst.pending = hold;
+      }
+      inst.evaluate = inst.visible && changed && !hold;
       inst.dirty = false;
       inst.written = 0;
       if (!inst.visible) invisible++;
       else if (!changed) unchanged++;
+      else if (hold) held++;
       else evaluated++;
     }
     const t1 = now();
@@ -464,7 +494,7 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
     const mean = stats.mean;
     mean.logic = sums[0] * inv; mean.sample = sums[1] * inv; mean.blend = sums[2] * inv; mean.hierarchy = sums[3] * inv;
     mean.procedural = sums[4] * inv; mean.output = sums[5] * inv; mean.total = sums[6] * inv;
-    stats.evaluated = evaluated; stats.invisible = invisible; stats.unchanged = unchanged;
+    stats.evaluated = evaluated; stats.invisible = invisible; stats.unchanged = unchanged; stats.held = held;
     stats.jointsWritten = written; stats.events = events.count; stats.eventsDropped = events.dropped;
   };
 
@@ -495,6 +525,11 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
     },
     setVisible(inst, visible) {
       inst.visible = visible;
+    },
+    setInterval(inst, frames) {
+      if (!inst.alive) return;
+      if (!(Number.isSafeInteger(frames) && frames >= 1)) fail(`anim: interval ${frames} is not a whole number of at least 1`);
+      (inst as { interval: number }).interval = frames;
     },
     addTwoBoneIK(inst, desc) {
       const ik = createTwoBoneIK(inst.skeleton, desc);
