@@ -47,7 +47,7 @@ import { coatCode, dirtyRun, nextDirtyRun } from '../materials.ts';
 import type { ParticleStats } from '../stats.ts';
 import { lazyViews, type FrameTime, type RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
-import { prepareDynamicAt, roughGlassVisible, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
+import { prepareDynamicAt, roughGlassVisible, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS, allocateJointRange, JOINT_FLOATS } from '../dynamic-draws.ts';
 import type { Environment } from '../environments.ts';
 import { createFeatureTable } from '../forward-variants.ts';
 import {
@@ -55,7 +55,6 @@ import {
   F_VIEWPORT, FRAME_FLOATS, FrameFogStruct, FrameStruct, LIGHT_LAYERS,
 } from '../frame-uniforms.ts';
 import { writeFogUniforms } from '../fog.ts';
-import { allocateJointRange, JOINT_FLOATS } from '../joints.ts';
 import { lightCount, LIGHT_FLOATS } from '../lights.ts';
 import { allocatedSize, clampDynRes, createDynRes, dynResFrame, fixedRenderScale, renderedSize, type DynResConfig } from '../post-dynres.ts';
 import { checkColorLut, LUT_DEFAULT_SIZE, neutralLut, type ColorLut } from '../post-lut.ts';
