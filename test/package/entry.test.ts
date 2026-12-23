@@ -38,6 +38,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './geometry': 'src/asset/geometry.ts',
   './marching-cubes': 'src/asset/marching-cubes.ts',
   './controls': 'src/scene/controls.ts',
+  './background': 'src/render/background.ts',
   './editing': 'src/scene/editing.ts',
   './prefabs': 'src/scene/prefabs.ts',
   './variants': 'src/scene/variants.ts',
@@ -169,6 +170,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     values: ['createFlight', 'createMapControls', 'createArcball'],
     types: ['Flight', 'FlightOptions', 'FlightSettings', 'FlightGamepad', 'MapControls', 'MapControlsOptions', 'MapSettings', 'Arcball', 'ArcballOptions', 'ArcballSettings', 'PointerClaim'],
   },
+  './background': { values: ['createBackground'], types: ['Background', 'BackgroundDesc', 'BackgroundFit', 'BackgroundHookDesc', 'BackgroundScene', 'BackgroundSource'] },
   './editing': {
     values: ['selectRect', 'createRectSelection', 'createGizmo', 'createTransform', 'readTransform', 'applyTransform'],
     types: [
