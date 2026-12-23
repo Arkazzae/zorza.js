@@ -511,6 +511,54 @@ async function door(t: { after(fn: () => void): void }) {
   return { scene, model, panel, frame, panelPose, lampAt };
 }
 
+test('a packed node linked after its parent had moved stays where the parent left it', async (t) => {
+  for (const early of [false, true]) {
+    const s = await door(t);
+    // A handle made before the move and one made after it must agree.
+    if (early) s.model.node(5);
+    const cart = s.scene.createGroup(), node = cart.add(s.model.node(3));
+    cart.position.x = 10;
+    s.frame();
+    node.detach();
+    const lampGroup = s.scene.createGroup(), lampNode = lampGroup.add(s.model.node(5));
+    near(xyz(lampNode.worldPosition), [13, 3, 2], 'the lamp node is where the lamp is');
+    const other = s.scene.createGroup();
+    other.add(s.model.node(0));
+    s.frame();
+    near(s.panelPose(), [10, 0, 0, 1, 0, 0, 0, 1], `panel, early ${early}`);
+    near(s.lampAt(), [13, 3, 2], `lamp, early ${early}`);
+    other.position.x = 1;
+    lampGroup.position.y = 1;
+    s.frame();
+    near(s.panelPose(), [11, 0, 0, 1, 0, 0, 0, 1]);
+    near(s.lampAt(), [13, 4, 2]);
+  }
+});
+
+test('a packed node linked after a child of it had moved leaves the child where it is', async (t) => {
+  const s = await door(t);
+  const cart = s.scene.createGroup(), node = cart.add(s.model.node(0));
+  cart.rotation.y = QUARTER;
+  s.frame();
+  node.detach();
+  const turned = [0, 0, 0, 1, 0, Math.SQRT1_2, 0, Math.SQRT1_2];
+  near(s.panelPose(), turned);
+  const pivot = s.scene.createGroup();
+  const whole = pivot.add(s.model.node(3));
+  s.frame();
+  near(s.panelPose(), turned, 'linking the parent moves nothing');
+  near(s.lampAt(), [3, 3, 2]);
+  pivot.rotation.y = QUARTER;
+  s.frame();
+  // Both quarter turns about +y: half a turn for the panel, one for the lamp.
+  near(s.panelPose(), [0, 0, 0, 1, 0, 1, 0, 0]);
+  near(s.lampAt(), [2, 3, -3]);
+  whole.detach();
+  s.scene.createGroup().add(s.model.node(0));
+  s.frame();
+  near(s.panelPose(), [0, 0, 0, 1, 0, 1, 0, 0]);
+});
+
 test('removing a packed node ends the handles under it', async (t) => {
   const s = await door(t);
   const child = s.model.node(0), parent = s.model.node(3);
