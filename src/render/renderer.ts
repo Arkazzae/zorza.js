@@ -694,7 +694,8 @@ async function buildRenderScene(
   const ambient = createAmbient(opts.ambient);
   const glassFallback = r.knobs.opaqueColor === 'previous';
   // A KHR lobe's code loads before any material's feature words are read (materials.ts lobeCode).
-  if (content.materials.some(declaresLobes)) {
+  const lobed = content.materials.some(declaresLobes);
+  if (lobed) {
     lobeCode.m = (await import('./lobes.ts')).LOBES;
     checkSceneOpen(mem, 'createScene');
   }
@@ -714,7 +715,7 @@ async function buildRenderScene(
     checkSceneOpen(mem, 'createScene');
   }
   // A KHR lobe (lobes.ts): its text loads now, and a material that samples more than a stage takes loses maps.
-  if (content.materials.some(declaresLobes)) {
+  if (lobed) {
     content = await lobeCode.m!.gpu(content, fogSpace, glassFallback, volumeFade, device);
     checkSceneOpen(mem, 'createScene');
   }

@@ -7,7 +7,7 @@ import type { SceneOptions } from '../renderer.ts';
 import type { ResolvedContent } from '../content-defaults.ts';
 import type { FogSpace } from '../fog.ts';
 import { LOBE_MAP_SHIFT, LOBE_SLOTS } from '../lobe-layout.ts';
-import { fitLobes, lobeTextures } from '../lobes.ts';
+import { fitLobes, lobeSamplers, lobeTextures } from '../lobes.ts';
 import { FEATURE_VOLUME_FADE, lobeCode, materialFeatures, materialFeatures2 } from '../materials.ts';
 import { optionsOf, type GlPrograms } from './programs.ts';
 
@@ -34,7 +34,7 @@ export async function openGlLobes(
   return { ...content, materials: fitLobes(content.materials, content.textures.length, m => {
     const word = materialFeatures(m, fog, glassFallback);
     // With the two textures of a volumetric fade where the material can take one (volume-pass.ts).
-    return forwardFragmentSamplers(optionsOf(word, 0, 0, custom, 0, materialFeatures2(m)))
+    return forwardFragmentSamplers(optionsOf(word, 0, 0, custom)) + lobeSamplers(materialFeatures2(m))
       + (opts.volumes?.length && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
   }, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number) };
 }

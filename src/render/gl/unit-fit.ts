@@ -22,7 +22,7 @@ import type { ResolvedContent, ResolvedMaterial } from '../content-defaults.ts';
 import type { FogSpace } from '../fog.ts';
 import { receivesIrradianceGrid } from '../forward-variants.ts';
 import type { HookDef } from '../hook-core.ts';
-import { alphaClass, animatedSlots, materialFeatures, materialFeatures2, validateMaterial } from '../materials.ts';
+import { alphaClass, animatedSlots, lobeCode, materialFeatures, materialFeatures2, validateMaterial } from '../materials.ts';
 import type { SceneOptions } from '../renderer.ts';
 import type { LowLimits } from './low-limits.ts';
 import { GL_IRRADIANCE_GRID, optionsOf } from './programs.ts';
@@ -68,7 +68,9 @@ const GIVE_WAY: readonly (readonly [field: string, slot: SecondaryUvSlot | null,
 /** The samplers material `m`'s forward program declares in its fragment stage, `hook`'s textures among them. */
 function fragmentSamplers(m: ResolvedMaterial, hook: HookDef | null, setup: ForwardSetup): number {
   const word = materialFeatures(m, setup.fog, setup.glassFallback);
-  return forwardFragmentSamplers(optionsOf(word, 0, 0, setup.custom, setup.mode, materialFeatures2(m))) + (hook?.textures.length ?? 0)
+  const word2 = materialFeatures2(m);
+  return forwardFragmentSamplers(optionsOf(word, 0, 0, setup.custom, setup.mode)) + (hook?.textures.length ?? 0)
+    + (word2 !== 0 ? lobeCode.m!.samplers(word2) : 0)
     + ((setup.mode & GL_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alphaClass(m, setup.glassFallback), hook) ? 1 : 0);
 }
 
