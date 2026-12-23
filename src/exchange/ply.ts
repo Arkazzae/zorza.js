@@ -10,7 +10,7 @@ import {
 } from './common.ts';
 import { buildRaw } from './content.ts';
 import { readMeshes } from './mesh-data.ts';
-import { triangulatePolygon } from './polygon.ts';
+import { polygonCost, triangulatePolygon } from './polygon.ts';
 
 /** @experimental */
 export interface PlyImportOptions extends ImportOptions {
@@ -23,10 +23,11 @@ export interface PlyImportOptions extends ImportOptions {
 
 type Type = 'i8' | 'u8' | 'i16' | 'u16' | 'i32' | 'u32' | 'f32' | 'f64';
 
-const TYPES: Readonly<Record<string, Type>> = {
+/** A Map, not an object: the key is a word of the file, and an object also has `constructor` and `toString`. */
+const TYPES: ReadonlyMap<string, Type> = new Map<string, Type>(Object.entries({
   char: 'i8', int8: 'i8', uchar: 'u8', uint8: 'u8', short: 'i16', int16: 'i16', ushort: 'u16', uint16: 'u16',
   int: 'i32', int32: 'i32', uint: 'u32', uint32: 'u32', float: 'f32', float32: 'f32', double: 'f64', float64: 'f64',
-};
+} satisfies Record<string, Type>));
 const SIZE: Readonly<Record<Type, number>> = { i8: 1, u8: 1, i16: 2, u16: 2, i32: 4, u32: 4, f32: 4, f64: 8 };
 
 interface Property { readonly name: string; readonly type: Type; /** The type of a list's length; null for a scalar. */ readonly count: Type | null }
@@ -37,26 +38,34 @@ interface Header {
   /** First byte of the data, and the header's lines. */
   readonly body: number;
   readonly lines: number;
+  /** The files that `comment TextureFile` lines name (MeshLab). */
+  readonly textures: readonly string[];
 }
 
 const MAX_HEADER = 65536;
 
 function readHeader(fn: string, input: Uint8Array | string): Header {
-  const head = typeof input === 'string' ? input.slice(0, MAX_HEADER) : new TextDecoder('latin1').decode(input.subarray(0, MAX_HEADER));
+  // One byte more, so that a CR LF across the limit is still seen as one line end.
+  const head = typeof input === 'string' ? input.slice(0, MAX_HEADER + 1) : new TextDecoder('latin1').decode(input.subarray(0, MAX_HEADER + 1));
   const lines = new Lines(head);
   const bad = (what: string): never => fail(`${fn}: line ${lines.line}: ${what}`);
   if (lines.next()?.trim() !== 'ply') fail(`${fn}: line 1: not a PLY file (no 'ply')`);
+  // Lines that end in a lone CR (the original specification's): an LF after `end_header`'s is data then.
+  const bareCr = head.charCodeAt(lines.offset - 1) === 13;
   let format: Header['format'] | null = null;
+  const textures: string[] = [];
   const elements: Element[] = [];
   let body = 0;
-  const lineEnd = (from: number): number => head.indexOf('\n', from);
-  for (let at = lineEnd(0) + 1, line = lines.next(); ; line = lines.next()) {
+  for (let line = lines.next(); ; line = lines.next()) {
     if (line === null) bad(`no 'end_header' in the first ${MAX_HEADER} bytes`);
-    const end = lineEnd(at);
-    at = end < 0 ? head.length : end + 1;
     const t = tokens(line!);
+    if (t[0] === 'comment' && t[1] === 'TextureFile') textures.push(line!.slice(line!.indexOf('TextureFile') + 11).trim().slice(0, 200));
     if (t.length === 0 || t[0] === 'comment' || t[0] === 'obj_info') continue;
-    if (t[0] === 'end_header') { body = at; break; }
+    if (t[0] === 'end_header') {
+      body = lines.offset;
+      if (bareCr && head.startsWith('\r\n', body - 2)) body--;
+      break;
+    }
     if (t[0] === 'format') {
       format = t[1] === 'ascii' ? 'ascii' : t[1] === 'binary_little_endian' ? 'le' : t[1] === 'binary_big_endian' ? 'be' : bad(`unknown format '${t[1]}'`);
     } else if (t[0] === 'element') {
@@ -69,8 +78,8 @@ function readHeader(fn: string, input: Uint8Array | string): Header {
       const element = elements[elements.length - 1] ?? bad('a property before any element');
       const list = t[1] === 'list';
       if (t.length !== (list ? 5 : 3)) bad('a property needs a type and a name');
-      const type = TYPES[t[list ? 3 : 1]] ?? bad(`unknown type '${t[list ? 3 : 1]}'`);
-      const count = list ? TYPES[t[2]] ?? bad(`unknown type '${t[2]}'`) : null;
+      const type = TYPES.get(t[list ? 3 : 1]) ?? bad(`unknown type '${t[list ? 3 : 1]}'`);
+      const count = list ? TYPES.get(t[2]) ?? bad(`unknown type '${t[2]}'`) : null;
       if (count === 'f32' || count === 'f64') bad('the length of a list has a floating type');
       const name = t[list ? 4 : 2];
       if (element.properties.some((p) => p.name === name)) bad(`property '${name}' is declared twice`);
@@ -79,12 +88,17 @@ function readHeader(fn: string, input: Uint8Array | string): Header {
     } else bad(`unknown header line '${t[0].slice(0, 40)}'`);
   }
   if (format === null) bad('no format line');
-  return { format: format!, elements, body, lines: lines.line };
+  return { format: format!, elements, body, lines: lines.line, textures };
 }
 
 /** The values of the data after the header, one at a time, with where they were for messages. */
 interface Source {
   read(type: Type): number;
+  /** Passes over values without reading them: what is skipped may hold `nan` or any other word. */
+  pass(type: Type, values: number): void;
+  /** A place to come back to with `seek`, for an element that is read after a later one. */
+  mark(): readonly [number, number];
+  seek(mark: readonly [number, number]): void;
   where(): string;
   /** What is left, in bytes or characters. */
   left(): number;
@@ -111,6 +125,12 @@ function binarySource(fn: string, bytes: Uint8Array, at: number, little: boolean
       at += SIZE[type];
       return v;
     },
+    pass(type, values) {
+      if (at + SIZE[type] * values > bytes.length) fail(`${fn}: byte ${at}: the file ends inside the data`);
+      at += SIZE[type] * values;
+    },
+    mark: () => [at, 0],
+    seek: (mark) => { at = mark[0]; },
     where: () => `byte ${at}`,
     left: () => bytes.length - at,
     least: (type) => SIZE[type],
@@ -120,19 +140,32 @@ function binarySource(fn: string, bytes: Uint8Array, at: number, little: boolean
 /** ASCII data: numbers separated by spaces and line ends. */
 function asciiSource(fn: string, text: string, line: number): Source {
   let at = 0;
+  /** The next word; `at` is left on what ends it. */
+  const word = (): string => {
+    let c = text.charCodeAt(at);
+    while (c <= 32) {
+      // LF, or a CR that no LF follows.
+      if (c === 10 || (c === 13 && text.charCodeAt(at + 1) !== 10)) line++;
+      c = text.charCodeAt(++at);
+    }
+    if (at >= text.length) fail(`${fn}: line ${line + 1}: the file ends inside the data`);
+    const start = at;
+    while (c > 32) c = text.charCodeAt(++at);
+    return text.slice(start, at);
+  };
   return {
     read(type) {
-      let c = text.charCodeAt(at);
-      while (c <= 32) { if (c === 10) line++; c = text.charCodeAt(++at); }
-      if (at >= text.length) fail(`${fn}: line ${line + 1}: the file ends inside the data`);
-      const start = at;
-      while (c > 32) c = text.charCodeAt(++at);
-      const word = text.slice(start, at);
-      const v = Number(word);
+      const w = word();
+      const v = Number(w);
       const float = type === 'f32' || type === 'f64';
-      if (Number.isNaN(v) || (!float && !Number.isInteger(v))) fail(`${fn}: line ${line + 1}: '${word.slice(0, 40)}' is not ${float ? 'a number' : 'an integer'}`);
+      if (Number.isNaN(v) || (!float && !Number.isInteger(v))) fail(`${fn}: line ${line + 1}: '${w.slice(0, 40)}' is not ${float ? 'a number' : 'an integer'}`);
       return v;
     },
+    pass(_type, values) {
+      for (let i = 0; i < values; i++) word();
+    },
+    mark: () => [at, line],
+    seek: (mark) => { [at, line] = mark; },
     where: () => `line ${line + 1}`,
     left: () => text.length - at,
     least: () => 2,
@@ -161,10 +194,10 @@ function checkRoom(fn: string, element: Element, src: Source): void {
 }
 
 function skip(fn: string, p: Property, src: Source): void {
-  if (p.count === null) { src.read(p.type); return; }
+  if (p.count === null) { src.pass(p.type, 1); return; }
   const n = src.read(p.count);
   if (n < 0 || n * src.least(p.type) > src.left() + 1) fail(`${fn}: ${src.where()}: a list of ${n} values does not fit in the file`);
-  for (let i = 0; i < n; i++) src.read(p.type);
+  src.pass(p.type, n);
 }
 
 async function readVertices(
@@ -191,13 +224,14 @@ async function readVertices(
   }
   properties.forEach((p, i) => { if (!used.has(i)) losses.add(`vertex.${p.name}`, 'property not read'); });
 
-  // Where each property's value goes: an array, the offset in a vertex, the stride, and the divisor.
+  // Where each property's value goes: an array, the offset in a vertex, the stride, and the divisor. `wide` is the
+  // name of a 32-bit integer colour.
   const positions = new Float32Array(count * 3);
   const normals = nxyz ? new Float32Array(count * 3) : undefined;
   const uvs = uv ? new Float32Array(count * 2) : undefined;
   const colors = rgb ? new Float32Array(count * 4).fill(1) : undefined;
-  const target: ({ to: Float32Array; stride: number; offset: number; divide: number; srgb: boolean } | null)[] = properties.map(() => null);
-  const set = (i: number, to: Float32Array, stride: number, offset: number, divide = 1, srgb = false): void => { target[i] = { to, stride, offset, divide, srgb }; };
+  const target: ({ to: Float32Array; stride: number; offset: number; divide: number; srgb: boolean; wide: string | null } | null)[] = properties.map(() => null);
+  const set = (i: number, to: Float32Array, stride: number, offset: number, divide = 1, srgb = false, wide: string | null = null): void => { target[i] = { to, stride, offset, divide, srgb, wide }; };
   xyz.forEach((i, c) => set(i, positions, 3, c));
   nxyz?.forEach((i, c) => set(i, normals!, 3, c));
   uv?.forEach((i, c) => set(i, uvs!, 2, c));
@@ -205,9 +239,12 @@ async function readVertices(
     [...rgb, alpha].forEach((i, c) => {
       if (i < 0) return;
       const type = properties[i].type;
-      const divide = type === 'u8' || type === 'i8' ? 255 : type === 'u16' || type === 'i16' ? 65535 : type === 'u32' || type === 'i32' ? 4294967295 : 1;
+      // `int` and `uint` colours hold 0 to 255: scripts that write their default integer type give such values, and
+      // nothing writes colours over the whole 32-bit range.
+      const wide = type === 'u32' || type === 'i32';
+      const divide = type === 'u8' || type === 'i8' || wide ? 255 : type === 'u16' || type === 'i16' ? 65535 : 1;
       const space = options.colorSpace ?? (type === 'f32' || type === 'f64' ? 'linear' : 'srgb');
-      set(i, colors!, 4, c, divide, c < 3 && space === 'srgb');
+      set(i, colors!, 4, c, divide, c < 3 && space === 'srgb', wide ? properties[i].name : null);
     });
   }
   for (let start = 0; start < count; start += PACE_ITEMS) {
@@ -219,6 +256,7 @@ async function readVertices(
         let value = src.read(properties[i].type);
         if (!Number.isFinite(Math.fround(value))) fail(`${fn}: ${src.where()}: vertex ${v}: '${properties[i].name}' is not a finite number`);
         if (to.to === colors) {
+          if (to.wide !== null && value > 255) losses.add(`vertex.${to.wide}`, 'a 32-bit integer colour is read as 0 to 255; a value above 255 was taken as 255');
           value = Math.min(1, Math.max(0, value / to.divide));
           if (to.srgb) value = srgbToLinear(value);
         }
@@ -256,9 +294,10 @@ async function readFaces(
     bigger.set(indices);
     indices = bigger;
   };
-  for (let start = 0; start < element.count; start += PACE_ITEMS) {
-    const end = Math.min(element.count, start + PACE_ITEMS);
-    for (let f = start; f < end; f++) {
+  // Faces, and the cost of the large ones, since the last call of the pacer.
+  let due = 0;
+  for (let f = 0; f < element.count;) {
+    for (; f < element.count && due < PACE_ITEMS; f++, due++) {
       for (let i = 0; i < element.properties.length; i++) {
         const p = element.properties[i];
         if (i !== list) { skip(fn, p, src); continue; }
@@ -278,10 +317,13 @@ async function readFaces(
         corners.length = 0;
         triangles.length = 0;
         for (let k = 0; k < n; k++) corners.push(corner());
-        if (!triangulatePolygon(vertices.positions, corners, triangles)) losses.add('face', 'a polygon that is not simple was cut as a fan');
+        const fanned = triangulatePolygon(vertices.positions, corners, triangles);
+        if (fanned !== null) losses.add('face', fanned);
+        due += polygonCost(n);
         for (const k of triangles) indices[used++] = corners[k];
       }
     }
+    due = 0;
     const wait = pace();
     if (wait) await wait;
   }
@@ -306,6 +348,18 @@ export async function readPly(input: Uint8Array | string, options: PlyImportOpti
   }
   let vertices: Vertices | null = null;
   let indices = new Uint32Array(0);
+  for (const name of header.textures) losses.add(`comment TextureFile ${name}`, 'the texture is not loaded');
+  const skipElement = async (element: Element): Promise<void> => {
+    for (let r = 0; r < element.count; r++) {
+      for (const p of element.properties) skip(fn, p, src);
+      if (r % PACE_ITEMS === 0) {
+        const wait = pace();
+        if (wait) await wait;
+      }
+    }
+  };
+  // A `face` element declared before `vertex` is passed over and read once the vertices are known.
+  let early: { element: Element; mark: readonly [number, number] } | null = null;
   for (const element of header.elements) {
     if (element.name === 'vertex') checkVertices(fn, element.count, limits, `element 'vertex'`);
     if (element.name === 'face') checkTriangles(fn, element.count, limits, `element 'face'`);
@@ -316,18 +370,21 @@ export async function readPly(input: Uint8Array | string, options: PlyImportOpti
     checkRoom(fn, element, src);
     if (element.name === 'vertex') vertices = await readVertices(fn, element, src, options, pace, losses);
     else if (element.name === 'face') {
-      if (vertices === null) fail(`${fn}: element 'face' comes before element 'vertex'`);
-      indices = await readFaces(fn, element, src, vertices!, limits, pace, losses) as Uint32Array<ArrayBuffer>;
+      if (vertices === null) {
+        if (!header.elements.some((e) => e.name === 'vertex' && e.properties.length > 0)) fail(`${fn}: element 'face' without an element 'vertex'`);
+        early = { element, mark: src.mark() };
+        await skipElement(element);
+      } else indices = await readFaces(fn, element, src, vertices, limits, pace, losses) as Uint32Array<ArrayBuffer>;
     } else {
       losses.add(`element ${element.name}`, 'element not read');
-      for (let r = 0; r < element.count; r++) {
-        for (const p of element.properties) skip(fn, p, src);
-        if (r % PACE_ITEMS === 0) {
-          const wait = pace();
-          if (wait) await wait;
-        }
-      }
+      await skipElement(element);
     }
+  }
+  if (early !== null) {
+    const end = src.mark();
+    src.seek(early.mark);
+    indices = await readFaces(fn, early.element, src, vertices!, limits, pace, losses) as Uint32Array<ArrayBuffer>;
+    src.seek(end);
   }
   if (header.format !== 'ascii' && src.left() > 0) fail(`${fn}: ${src.where()}: ${src.left()} bytes after the last element`);
   return vertices === null ? null : { vertices, indices };

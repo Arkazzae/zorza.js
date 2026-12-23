@@ -120,26 +120,34 @@ export function textOf(input: Uint8Array | string): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
-/** The lines of a text with their numbers from 1, without splitting the whole text at once. */
+/**
+ * The lines of a text with their numbers from 1, without splitting the whole text at once. A line ends at LF, CR LF
+ * or a lone CR. Every text format is read through this.
+ */
 export class Lines {
   line = 0;
-  private at: number;
+  /** Where the next line starts. */
+  offset: number;
   private readonly text: string;
+  /** The next LF and CR, kept so that a text without one of them is not searched again for every line. */
+  private lf = -1;
+  private cr = -1;
 
   constructor(text: string, at = 0, line = 0) {
     this.text = text;
-    this.at = at;
+    this.offset = at;
     this.line = line;
   }
 
   next(): string | null {
-    if (this.at >= this.text.length) return null;
-    let end = this.text.indexOf('\n', this.at);
-    if (end < 0) end = this.text.length;
-    const out = this.text.slice(this.at, this.text.charCodeAt(end - 1) === 13 ? end - 1 : end);
-    this.at = end + 1;
+    const { text, offset: at } = this;
+    if (at >= text.length) return null;
+    if (this.lf < at) this.lf = (text.indexOf('\n', at) + 1 || text.length + 1) - 1;
+    if (this.cr < at) this.cr = (text.indexOf('\r', at) + 1 || text.length + 1) - 1;
+    const end = Math.min(this.lf, this.cr);
+    this.offset = end + (end === this.cr && this.lf === end + 1 ? 2 : 1);
     this.line++;
-    return out;
+    return text.slice(at, end);
   }
 }
 

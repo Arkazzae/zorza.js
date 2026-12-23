@@ -60,6 +60,12 @@ function mapOf(args: string[], key: string, where: string, losses: Losses): MtlM
   return { path, clamp, scale };
 }
 
+/**
+ * The material name of a `newmtl` or `usemtl` line: all that follows the keyword, without the spaces around it.
+ * Spaces inside and `#` belong to the name ('wood  dark', 'Material #25'), so no comment can follow a name.
+ */
+export const materialName = (line: string): string => line.trim().slice(6).trim();
+
 export function parseMtl(fn: string, text: string, file: string, into: Map<string, MtlMaterial>, losses: Losses): void {
   const lines = new Lines(text);
   let m: MtlMaterial | null = null;
@@ -69,7 +75,7 @@ export function parseMtl(fn: string, text: string, file: string, into: Map<strin
     const [key, ...args] = t;
     const where = `${fn}: ${file}: line ${lines.line}`;
     if (key === 'newmtl') {
-      m = { name: line.trim().slice(6).trim() };
+      m = { name: materialName(line) };
       into.set(m.name, m);
       continue;
     }

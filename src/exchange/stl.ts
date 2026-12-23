@@ -60,6 +60,10 @@ function fillNormals(solid: Solid): void {
 async function readBinary(fn: string, bytes: Uint8Array, name: string, limits: Limits, pace: () => Promise<void> | null, losses: Losses): Promise<Solid[]> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const count = view.getUint32(80, true);
+  // Materialise Magics puts `COLOR=` and four bytes, the colour of the whole solid, into the free text.
+  if (new TextDecoder('latin1').decode(bytes.subarray(0, 80)).includes('COLOR=')) {
+    losses.add('header COLOR=', 'the colour of the solid that Magics writes into the header is not read');
+  }
   if (count === 0) return [];
   checkTriangles(fn, count, limits, 'byte 80');
   checkVertices(fn, count * 3, limits, 'byte 80');

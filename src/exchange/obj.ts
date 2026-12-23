@@ -9,8 +9,8 @@ import {
 } from './common.ts';
 import { buildRaw, uniqueName } from './content.ts';
 import { readMeshes } from './mesh-data.ts';
-import { buildMaterials, num, parseMtl, writeMtl, type MtlMaterial, type ResolveFile } from './mtl.ts';
-import { triangulatePolygon } from './polygon.ts';
+import { buildMaterials, materialName, num, parseMtl, writeMtl, type MtlMaterial, type ResolveFile } from './mtl.ts';
+import { polygonCost, triangulatePolygon } from './polygon.ts';
 
 export type { ResolveFile } from './mtl.ts';
 
@@ -102,6 +102,8 @@ export async function importObj(input: Uint8Array | string, options: ObjImportOp
   };
   const corner: number[] = [], cornerUv: number[] = [], cornerNormal: number[] = [], ring: number[] = [], cut: number[] = [];
 
+  // Lines read since the last call of the pacer, and the cost of their large polygons.
+  let due = 0;
   const face = (t: string[]): void => {
     const n = t.length - 1;
     if (n < 3) { losses.add('f', 'a face with fewer than three corners was dropped'); return; }
@@ -115,7 +117,9 @@ export async function importObj(input: Uint8Array | string, options: ObjImportOp
       cornerNormal.push(s[2] ? index(s[2], normals.length / 3, 'normal') : -1);
     }
     cut.length = 0;
-    if (!triangulatePolygon(positions, corner, cut)) losses.add('f', 'a polygon that is not simple was cut as a fan');
+    const fanned = triangulatePolygon(positions, corner, cut);
+    if (fanned !== null) losses.add('f', fanned);
+    due += polygonCost(n);
 
     const key = `${object}\n${group}`;
     let d = draft ?? drafts.get(key);
@@ -172,12 +176,26 @@ export async function importObj(input: Uint8Array | string, options: ObjImportOp
     for (const k of cut) part.push(ring[k]);
   };
 
-  let count = 0;
   for (let line = lines.next(); line !== null; line = lines.next()) {
-    while (line.endsWith('\\')) line = `${line.slice(0, -1)} ${lines.next() ?? ''}`;
+    if (line.endsWith('\\')) {
+      // Joined once: a string grown line by line is copied for every line.
+      const parts: string[] = [];
+      while (line.endsWith('\\')) {
+        parts.push(line.slice(0, -1));
+        line = lines.next() ?? '';
+        if (++due >= PACE_ITEMS) {
+          due = 0;
+          const wait = pace();
+          if (wait) await wait;
+        }
+      }
+      parts.push(line);
+      line = parts.join(' ');
+    }
     const hash = line.indexOf('#');
     const t = tokens(hash < 0 ? line : line.slice(0, hash));
-    if (++count % PACE_ITEMS === 0) {
+    if (++due >= PACE_ITEMS) {
+      due = 0;
       const wait = pace();
       if (wait) await wait;
     }
@@ -203,7 +221,7 @@ export async function importObj(input: Uint8Array | string, options: ObjImportOp
       case 'f': face(t); break;
       case 'o': object = rest(); group = ''; draft = null; break;
       case 'g': group = rest(); draft = null; break;
-      case 'usemtl': material = rest(); break;
+      case 'usemtl': material = materialName(line); break;
       case 's': {
         const s = t[1] === 'off' ? 0 : Number(t[1]);
         if (!Number.isInteger(s) || s < 0) bad(`smoothing group '${rest().slice(0, 40)}'`);
@@ -284,7 +302,14 @@ export function exportObj(content: ExportContent, options: ObjExportOptions = {}
   const base = options.name ?? 'scene';
   if (!/^[^\s\\/]+$/.test(base)) fail(`${fn}: name is '${base}', not a file name without spaces`);
   const meshes = readMeshes(fn, content, spaceOf(fn, options.unit, options.up), losses);
-  const oneLine = (s: string): string => s.replace(/[\r\n#\\]+/g, ' ').trim() || 'unnamed';
+  // What the importer reads back: a `usemtl` or `newmtl` name keeps everything but line ends and a trailing
+  // backslash (a continuation); an `o` name also loses `#` (a comment) and runs of spaces.
+  const materialText = (s: string): string => s.replace(/[\r\n]+/g, ' ').replace(/[\\\s]+$/, '').trim() || 'unnamed';
+  const objectText = (s: string): string => s.replace(/[#\\\s]+/g, ' ').trim() || 'unnamed';
+  const renamed = (element: string, from: string, to: string): string => {
+    if (from !== to) losses.add(element, `written as '${to}'`);
+    return to;
+  };
 
   const used = new Map<number, { name: string; desc: MaterialDesc }>();
   const taken = new Set<string>();
@@ -292,7 +317,8 @@ export function exportObj(content: ExportContent, options: ObjExportOptions = {}
     let m = used.get(index);
     if (m === undefined) {
       const desc = content.materials?.[index] ?? (content.materials ? fail(`${fn}: no material ${index}`) : {});
-      m = { name: uniqueName(oneLine(desc.name ?? `material${index}`), taken), desc };
+      const given = desc.name ?? `material${index}`;
+      m = { name: renamed(`material '${given}'.name`, given, uniqueName(materialText(given), taken)), desc };
       used.set(index, m);
     }
     return m.name;
@@ -300,8 +326,9 @@ export function exportObj(content: ExportContent, options: ObjExportOptions = {}
 
   const out = ['# written by zorzajs', `mtllib ${base}.mtl`];
   let v = 1, t = 1;
+  const objects = new Set<string>();
   for (const mesh of meshes) {
-    out.push(`o ${oneLine(mesh.name)}`);
+    out.push(`o ${renamed(`mesh '${mesh.name}'.name`, mesh.name, uniqueName(objectText(mesh.name), objects))}`);
     const { positions: p, normals: n, uvs } = mesh;
     for (let i = 0; i < mesh.count; i++) out.push(`v ${num(p[i * 3])} ${num(p[i * 3 + 1])} ${num(p[i * 3 + 2])}`);
     if (uvs) for (let i = 0; i < mesh.count; i++) out.push(`vt ${num(uvs[i * 2])} ${num(1 - uvs[i * 2 + 1])}`);
