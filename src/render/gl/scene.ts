@@ -44,12 +44,11 @@ import {
   type MaterialTables, type SamplerState,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
-import { forwardVariantsFor, type FeatureTable, hookTools, usesGeometryHooks } from '../forward-variants.ts';
+import { forwardVariantsFor, type FeatureTable, hookTools, usesGeometryHooks, planStretch } from '../forward-variants.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { FrameTime, SceneOptions } from '../renderer.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
 import { createSplitRequest, type SplitRequest } from '../split-request.ts';
-import { planStretch } from '../stretch.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import {

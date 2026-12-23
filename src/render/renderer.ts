@@ -27,7 +27,7 @@ import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent
 import {
   createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, materialLayoutFor, pipelinesFor, type ForwardPipelines,
 } from './forward-pipelines.ts';
-import { forwardVariantsFor, hookTools, loadHookTools, usesGeometryHooks, usesScreenHook } from './forward-variants.ts';
+import { forwardVariantsFor, hookTools, loadHookTools, usesGeometryHooks, usesScreenHook, planStretch } from './forward-variants.ts';
 import {
   F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_JITTER, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
 } from './frame-uniforms.ts';
@@ -49,7 +49,6 @@ import { buildStaticWorld, cullChunks, planStatics, type StaticWorld, type Stati
 import { CULL_HIERARCHY, useHierarchy } from './static-merge.ts';
 import type { CutoffDesc } from './cutoff.ts';
 import type { StaticChunks } from './static-edits.ts';
-import { planStretch } from './stretch.ts';
 import { prepareDynamicAt, roughGlassVisible, spawnStatics, type DynamicSet, type WebGpuDynamicStores, allocateJointRange, IDENTITY_JOINTS, JOINT_FLOATS } from './dynamic-draws.ts';
 import { createDynamicSet, enableDynamicMorph, setDynamicJointBuffer } from './dynamic-draws-webgpu.ts';
 import { loadMorph } from './morph-load.ts';

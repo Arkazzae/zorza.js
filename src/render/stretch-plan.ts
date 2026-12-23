@@ -6,7 +6,7 @@ import { fail } from '../core/assert.ts';
 import type { ResolvedContent } from './content-defaults.ts';
 import { ALPHA_BLEND, alphaClass } from './materials.ts';
 import { staticAxes, staysInstanced, staticReadsTargets } from './static-merge.ts';
-import type { StretchOptions, StretchPlan } from './stretch.ts';
+import type { StretchOptions, StretchPlan } from './forward-variants.ts';
 
 /**
  * GL spawns every static: it spawns those of a mesh with twins on the twin rows itself, with `twins` as the list for
