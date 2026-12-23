@@ -1,15 +1,17 @@
 // Experiment (0.9.0, four UV sets): the GPU time of vertex fetch for the layouts of layouts.ts, on raw WebGPU or
-// WebGL 2 (?backend=webgl2). One grid of 1025 × 1025 vertices is drawn many times into a 4 × 4 target, so the time is
-// the vertex stage's. Every attribute reaches the varyings, so no fetch can be compiled away, and two layouts of the
-// same data must give the same pixel. The cases take turns frame by frame; the figure is the median of each.
-// ?topology=points draws each vertex once as a point, so that triangle set-up does not set the pace.
+// WebGL 2 (?backend=webgl2). One grid of 1025 × 1025 vertices is drawn many times into a 4 × 4 target. The vertex
+// shader adds every attribute into one varying, so no fetch can be compiled away, every case passes the same amount on,
+// and two layouts of the same data must give the same pixel. The cases take turns frame by frame; the figure is the median of each.
+// ?topology=points draws each vertex once as a point, so that triangle set-up does not set the pace; ?topology=clipped
+// puts those points outside the view, so that no fragment is shaded either.
 
 const QUADS = 1024, STRIP = 14, SIZE = 4;
 const params = new URLSearchParams(location.search);
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const INSTANCES = Number(params.get('instances') ?? 8);
 const FRAMES = Number(params.get('frames') ?? 90);
-const POINTS = params.get('topology') === 'points';
+const TOPOLOGY = params.get('topology') ?? 'triangles';
+const CLIPPED = TOPOLOGY === 'clipped', POINTS = CLIPPED || TOPOLOGY === 'points';
 const WARMUP = 15;
 
 /** The data a case fetches beyond position and normal/tangent: uv (vec4), then `more`, each 4 or 8 bytes. */
@@ -102,7 +104,6 @@ function summary(c: Case, times: number[], pixel: ArrayLike<number>): Row {
 const canvas = document.createElement('canvas');
 canvas.width = canvas.height = SIZE;
 
-/** The varyings and their sum, written once for both shader languages. */
 const moreNames = (c: Case): string[] => c.more.map((_, i) => `m${i}`);
 
 async function webgpu(): Promise<{ rows: Row[]; limits: Record<string, unknown> }> {
@@ -143,16 +144,16 @@ async function webgpu(): Promise<{ rows: Row[]; limits: Record<string, unknown> 
     const layouts: GPUVertexBufferLayout[] = [{ arrayStride: data.stride, attributes: c.separate ? base : [...base, ...added] }];
     if (c.separate && !c.depth) layouts.push({ arrayStride: data.extraStride, attributes: added });
     const names = c.depth ? [] : moreNames(c);
+    const sum = c.depth ? 'pos' : `nt + uv * 0.7${names.map((n, i) => ` + ${c.more[i] === 'color' ? n : `vec4f(${n}, ${n})`} * ${(0.31 + i * 0.17).toFixed(2)}`).join('')}`;
     const code = `
-struct V { @builtin(position) p: vec4f, @location(0) n: vec4f, @location(1) uv: vec4f${names.map((n, i) => `, @location(${2 + i}) ${n}: vec4f`).join('')} };
+struct V { @builtin(position) p: vec4f, @location(0) s: vec4f };
 @vertex fn vs(@location(0) pos: vec4f, @builtin(instance_index) k: u32${c.depth ? '' : ', @location(1) nt: vec4f, @location(2) uv: vec4f'}${added.map((a, i) => `, @location(${a.shaderLocation}) m${i}: ${c.more[i] === 'color' ? 'vec4f' : 'vec2f'}`).join('')}) -> V {
   var o: V;
-  o.p = vec4f(pos.xy * 1.8 - 0.9, f32(k) / 64.0, 1.0);
-  ${c.depth ? 'o.uv = pos;' : 'o.n = nt; o.uv = uv;'}
-  ${names.map((n, i) => `o.${n} = ${c.more[i] === 'color' ? n : `vec4f(${n}, ${n})`};`).join(' ')}
+  o.p = vec4f(pos.xy * ${CLIPPED ? '0.001 + 3.0' : '1.8 - 0.9'}, f32(k) / 64.0, 1.0);
+  o.s = ${sum};
   return o;
 }
-@fragment fn fs(v: V) -> @location(0) vec4f { return fract(v.n + v.uv * 0.7${names.map((n, i) => ` + v.${n} * ${(0.31 + i * 0.17).toFixed(2)}`).join('')}); }`;
+@fragment fn fs(v: V) -> @location(0) vec4f { return fract(v.s); }`;
     const module = device.createShaderModule({ code });
     const pipeline = device.createRenderPipeline({
       layout: 'auto', vertex: { module, entryPoint: 'vs', buffers: layouts },
@@ -235,22 +236,22 @@ async function webgl2(): Promise<{ rows: Row[]; limits: Record<string, unknown> 
     if (!main) shared.set(`${key}|main`, main = make(data.main));
     if (!extra && data.extra) shared.set(`${key}|extra`, extra = make(data.extra));
     const names = c.depth ? [] : moreNames(c);
+    const sum = c.depth ? 'pos' : `nt + uv * 0.7${names.map((n, i) => ` + ${c.more[i] === 'color' ? n : `vec4(${n}, ${n})`} * ${(0.31 + i * 0.17).toFixed(2)}`).join('')}`;
     const vs = `#version 300 es
 layout(location = 0) in vec4 pos;
 ${c.depth ? '' : 'layout(location = 1) in vec4 nt; layout(location = 2) in vec4 uv;'}
 ${names.map((n, i) => `layout(location = ${5 + i}) in ${c.more[i] === 'color' ? 'vec4' : 'vec2'} ${n};`).join('\n')}
-out vec4 v_n; out vec4 v_uv;${names.map(n => ` out vec4 v_${n};`).join('')}
+out vec4 v_sum;
 void main() {
-  gl_Position = vec4(pos.xy * 1.8 - 0.9, float(gl_InstanceID) / 64.0, 1.0);
+  gl_Position = vec4(pos.xy * ${CLIPPED ? '0.001 + 3.0' : '1.8 - 0.9'}, float(gl_InstanceID) / 64.0, 1.0);
   gl_PointSize = 1.0;
-  ${c.depth ? 'v_n = vec4(0.0); v_uv = pos;' : 'v_n = nt; v_uv = uv;'}
-  ${names.map((n, i) => `v_${n} = ${c.more[i] === 'color' ? n : `vec4(${n}, ${n})`};`).join(' ')}
+  v_sum = ${sum};
 }`;
     const fs = `#version 300 es
 precision highp float;
-in vec4 v_n; in vec4 v_uv;${names.map(n => ` in vec4 v_${n};`).join('')}
+in vec4 v_sum;
 out vec4 o;
-void main() { o = fract(v_n + v_uv * 0.7${names.map((n, i) => ` + v_${n} * ${(0.31 + i * 0.17).toFixed(2)}`).join('')}); }`;
+void main() { o = fract(v_sum); }`;
     const program = gl.createProgram();
     gl.attachShader(program, compile(gl.VERTEX_SHADER, vs));
     gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fs));
@@ -319,7 +320,7 @@ try {
     if (rows[a].pixel.join() !== rows[b].pixel.join()) throw new Error(`${rows[a].name} drew ${rows[a].pixel}, ${rows[b].name} drew ${rows[b].pixel}`);
   }
   if (!POINTS && rows.some(r => !r.pixel.some(v => v > 0))) throw new Error('a case drew nothing');
-  harness.stats = { backend, topology: POINTS ? 'points' : 'triangles', vertices: (QUADS + 1) ** 2, instances: INSTANCES, frames: FRAMES, ...result };
+  harness.stats = { backend, topology: TOPOLOGY, vertices: (QUADS + 1) ** 2, instances: INSTANCES, frames: FRAMES, ...result };
   out.textContent = JSON.stringify(harness.stats, null, 1);
   harness.ready = true;
 } catch (error) {

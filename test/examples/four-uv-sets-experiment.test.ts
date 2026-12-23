@@ -84,6 +84,42 @@ test('a set above 1 is refused today, and after the remap the pack holds its val
   assert.deepEqual(points(got), points(C));
 });
 
+test('what the packer and the reader do today with further UV sets, colours and samplers', async () => {
+  const load = async (bytes: Uint8Array) => {
+    const built = pack(bytes), opened = await openPack(built.bytes), content = await opened.content();
+    return { built, content, mesh: content.meshes[0], packed: built.warnings.join('\n'), loaded: content.warnings.join('\n') };
+  };
+  const colours = (g: GltfBuilder, prim: any): void => { prim.attributes.COLOR_0 = g.accessor([1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1], 'VEC4'); };
+
+  const unused = await load(quad({ 0: A, 1: B, 2: C, 3: D }, i => base(i(0))));
+  assert.match(unused.packed, /attribute TEXCOORD_2 is ignored[\s\S]*attribute TEXCOORD_3 is ignored/);
+
+  const second = await load(quad({ 0: A, 1: B }, i => base(i(1), { normalTexture: i(1) })));
+  assert.equal(second.mesh.secondaryUv, undefined, 'one sampled set is baked into uv0');
+  assert.equal(second.packed, '');
+
+  const mixed = await load(quad({ 0: A, 1: B }, i => base(i(0), { normalTexture: i(1) })));
+  assert.equal(mixed.mesh.secondaryUv!.byteLength, 4 * 8);
+
+  const coat = await load(quad({ 0: A, 1: B }, i => base(i(0), { extensions: { KHR_materials_clearcoat: { clearcoatFactor: 1, clearcoatTexture: i(1) } } })));
+  assert.match(coat.loaded, /clearcoatTexture samples the second UV set, which the coat does not read yet; left out/);
+  assert.equal(coat.mesh.secondaryUv!.byteLength, 4 * 8);
+
+  const lightmap = await load(quad({ 0: A, 1: B }, i => base(i(0)), colours));
+  assert.match(lightmap.packed, /TEXCOORD_1 of 'quad' is not kept as lightmap UV: COLOR_0 takes that slot/);
+  assert.equal(lightmap.mesh.vertexColors, true);
+  assert.equal(lightmap.mesh.secondaryUv, undefined);
+
+  const both = await load(quad({ 0: A, 1: B }, i => base(i(0), { normalTexture: i(1) }), colours));
+  assert.equal(both.mesh.vertexColors, true);
+  assert.equal(both.mesh.secondaryUv!.byteLength, 4 * 8);
+
+  const samplers = await load(quad({ 0: A }, i => base(i(0), { normalTexture: i(0) }), (g) => {
+    g.json.textures[1].sampler = g.sampler({ wrapS: 33071, wrapT: 33071 });
+  }));
+  assert.match(samplers.packed, /normalTexture asks for a sampler of its own[^\n]*is sampled like baseColorTexture[^\n]*one sampler serves a material's textures/);
+});
+
 test('a file that samples only set 3 lands on set 0, through the transform override too', () => {
   const source = quad({ 0: A, 3: D }, i => base(i(0, { extensions: { KHR_texture_transform: { texCoord: 3, offset: [0.5, 0] } } })));
   assert.throws(() => pack(source), /uses TEXCOORD_3/);
