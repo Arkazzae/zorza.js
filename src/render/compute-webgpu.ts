@@ -128,7 +128,7 @@ export async function createGpuCompute(host: ComputeHost, desc: ComputeDesc, ali
     get expired() { return timer.expired; },
     passMs: Object.defineProperties({}, Object.fromEntries(frame.map((b, i) => [b.state.pass.name, { enumerable: true, get: () => timer.ms[i] }]))),
   };
-  const sets: LineSet[] = [];
+  const sets = new Set<LineSet>();
   let encoded = -1;
 
   return {
@@ -192,12 +192,17 @@ export async function createGpuCompute(host: ComputeHost, desc: ComputeDesc, ali
       if (lines === null) fail('compute.lines: the scene was created without SceneOptions.lines');
       const set = bufferLines(lookup(plan.buffers, name, 'buffer'), options);
       const made = lines.ops.createLineSet(lines, set.desc, set.options, { buffer: buffers.get(name)!, count: set.count, blend: set.blend });
-      sets.push(made);
+      const remove = made.remove.bind(made);
+      made.remove = () => {
+        sets.delete(made);
+        remove();
+      };
+      sets.add(made);
       return made;
     },
     free() {
       if (mem.released) return;
-      for (const set of sets.splice(0)) set.remove();
+      for (const set of [...sets]) set.remove();
       if (timer !== null) timer.released = true;
       for (const object of owned.splice(0)) release(mem, object);
     },

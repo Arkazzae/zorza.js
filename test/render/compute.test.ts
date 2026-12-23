@@ -330,3 +330,64 @@ test('the passes are timed where timers are on, each with a labelled pass, and n
   const scene = await off.engine.createScene(content());
   assert.equal((await createCompute(scene, counting('refuse'))).gpu, null);
 });
+
+test('thirty-two passes chained each after all before are ordered at once, and forty are refused before ordering', () => {
+  const chained = (n: number): ComputePassDesc[] => Array.from({ length: n }, (_, i) =>
+    pass(`p${i}`, { a: 'read-write' }, { after: Array.from({ length: i }, (_, j) => `p${j}`) })).reverse();
+  let started = performance.now();
+  assert.deepEqual(order(chained(32)), Array.from({ length: 32 }, (_, i) => `p${i}`));
+  assert.ok(performance.now() - started < 1000);
+  started = performance.now();
+  assert.throws(() => order(chained(40)), /40 frame passes exceed the limit of 32/);
+  assert.ok(performance.now() - started < 1000);
+});
+
+test('buffers whose names meet in a module are refused, naming both', () => {
+  const two = (a: ComputeBufferDesc, b: ComputeBufferDesc) => () => plan([a, b], []);
+  assert.throws(two(floats('x'), floats('x_element')), /compute buffer x: its element struct 'x_element' has the name of buffer x_element/);
+  assert.throws(two(floats('x_element'), floats('x')), /buffer x: .*'x_element' has the name of buffer x_element/);
+  // Two structs of one buffer can meet too: the field a_b and the field b of a struct a.
+  assert.throws(() => plan([{ name: 'y', fields: { a_b: { v: 'f32' }, a: { b: { v: 'f32' } } }, count: 1 }], []), /'y_element_a_b'/);
+  plan([floats('x'), floats('x_elements')], []);
+});
+
+test('a buffer too large to allocate is refused by name', () => {
+  assert.throws(() => createCpuCompute({ buffers: [floats('huge', 2 ** 40)], passes: [] }, null, open),
+    (e: Error) => e.name === 'EngineError' && /compute buffer huge: cannot allocate 4398046511104 bytes/.test(e.message));
+});
+
+test('WebGL 2: what a function wrote before it threw reaches the line sets', () => {
+  const fake = createFakeGl();
+  const lr = createGlLineRenderer({ gl: fake.gl, lost: false }, createMemory());
+  const failing: ComputePassDesc['compat'] = (c) => { c.buffers.dots.f32[0] = 1; throw new Error('game code'); };
+  const compute = createCpuCompute(counting(failing), lr, open);
+  compute.lines('dots');
+  const uploads = () => fake.named('bufferSubData').filter((c) => c[1] === fake.gl.ARRAY_BUFFER).length;
+  const first = uploads();
+  assert.throws(() => compute.frame(1), /game code/);
+  assert.equal(uploads(), first + 1);
+  assert.throws(() => compute.run('move'), /game code/);
+  assert.equal(uploads(), first + 2);
+  compute.free();
+  destroyGlLineRenderer(lr);
+});
+
+/** Whether `compute.free` or `remove` still calls a set that was already removed: it holds a set it calls. */
+function held(set: { remove(): void }, release: () => void): boolean {
+  set.remove();
+  let called = false;
+  set.remove = () => { called = true; };
+  release();
+  return called;
+}
+
+test('a removed line set is not held until the passes are removed', async (t) => {
+  const lr = createGlLineRenderer({ gl: createFakeGl().gl, lost: false }, createMemory());
+  const cpu = createCpuCompute(counting('skip'), lr, open);
+  assert.equal(held(cpu.lines('dots'), () => cpu.free()), false);
+  destroyGlLineRenderer(lr);
+  const { engine } = await webgpu(t);
+  const scene = await engine.createScene(content(), { lines: true });
+  const compute = await createCompute(scene, counting('refuse'));
+  assert.equal(held(compute.lines('dots'), () => compute.remove()), false);
+});

@@ -26,7 +26,7 @@ const compute = await createCompute(scene, {
 <!-- members: zorzajs/compute ComputeBufferDesc -->
 | Field | Meaning |
 | --- | --- |
-| `name` | A WGSL identifier of up to 64 characters. The pass body reads and writes the buffer by it, as `array<name_element>` |
+| `name` | A WGSL identifier of up to 64 characters. The pass body reads and writes the buffer by it, as `array<name_element>`. A name that is also an element struct's, such as `x_element` beside `x`, is refused |
 | `fields` | The fields of one element, in order: a type name, `[type, length]` for an array, or an object for a struct |
 | `count` | Elements, 1 or more |
 | `data` | Initial values by field path, such as `position` or `body.velocity`: every element, array entry and component in turn. Fields left out start at 0 |

@@ -4,7 +4,7 @@
 // game's function decides what it allocates.
 
 import { fail } from '../../core/assert.ts';
-import { planCompute } from '../compute-plan.ts';
+import { allocate, planCompute } from '../compute-plan.ts';
 import { bufferLines, computeFront, lookup, passStates, writtenElements, type PassHandle } from '../compute-shared.ts';
 import type { ComputeCpuIn, ComputeDesc, ComputeView, Compute } from '../compute-types.ts';
 import type { LineSet } from '../line-pass.ts';
@@ -42,7 +42,8 @@ export function createCpuCompute(desc: ComputeDesc, lines: GlLineRenderer | null
   }
   const states = passStates(plan, alive);
   const stores = new Map([...plan.buffers.values()].map((b): [string, Store] => {
-    const data = b.data.slice(0);
+    const data = allocate(`compute buffer ${b.name}`, b.bytes);
+    new Uint8Array(data).set(new Uint8Array(b.data));
     const offsets = Object.fromEntries(Object.entries(b.layout.fields).map(([path, f]) => [path, f.offset / 4]));
     return [b.name, {
       data, sets: [], dirty: false,
@@ -69,8 +70,12 @@ export function createCpuCompute(desc: ComputeDesc, lines: GlLineRenderer | null
   const execute = (r: Run): void => {
     if (r.state.dispatch === 0) return;
     r.input.count = r.state.dispatch;
-    r.call(r.input);
-    for (let i = 0; i < r.writes.length; i++) r.writes[i].dirty = true;
+    try {
+      r.call(r.input);
+    } finally {
+      // What it wrote before it threw is in the buffers, and the line sets drawn from them have to show it.
+      for (let i = 0; i < r.writes.length; i++) r.writes[i].dirty = true;
+    }
   };
   const flush = (): void => {
     for (let i = 0; i < storeList.length; i++) {
@@ -80,7 +85,7 @@ export function createCpuCompute(desc: ComputeDesc, lines: GlLineRenderer | null
       s.dirty = false;
     }
   };
-  const drawn: LineSet[] = [];
+  const drawn = new Set<LineSet>();
   let ran = -1;
 
   return {
@@ -89,16 +94,22 @@ export function createCpuCompute(desc: ComputeDesc, lines: GlLineRenderer | null
     frame(number) {
       if (number === ran) return;
       ran = number;
-      for (let i = 0; i < frame.length; i++) execute(frame[i]);
-      flush();
+      try {
+        for (let i = 0; i < frame.length; i++) execute(frame[i]);
+      } finally {
+        flush();
+      }
     },
     run(name) {
       alive('compute.run');
       lookup(states, name, 'pass');
       const r = runs.get(name);
       if (r === undefined) return;
-      execute(r);
-      flush();
+      try {
+        execute(r);
+      } finally {
+        flush();
+      }
     },
     write(name, data, first = 0) {
       alive('compute.write');
@@ -124,13 +135,14 @@ export function createCpuCompute(desc: ComputeDesc, lines: GlLineRenderer | null
       made.remove = () => {
         const i = store.sets.indexOf(records);
         if (i >= 0) store.sets.splice(i, 1);
+        drawn.delete(made);
         remove();
       };
-      drawn.push(made);
+      drawn.add(made);
       return made;
     },
     free() {
-      for (const set of drawn.splice(0)) set.remove();
+      for (const set of [...drawn]) set.remove();
     },
   };
 }

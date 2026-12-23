@@ -202,7 +202,7 @@ export function planBuffer(desc: ComputeBufferDesc, limits: ComputeLimits | null
     }
   }
   const layout: ComputeLayout = { stride, count: desc.count, fields: Object.fromEntries(element.leaves) };
-  const data = new ArrayBuffer(bytes);
+  const data = allocate(where, bytes);
   if (desc.data !== undefined) {
     if (!isRecord(desc.data)) fail(`${where}: data must be an object of field path: values`);
     for (const [path, values] of Object.entries(desc.data)) {
@@ -211,6 +211,15 @@ export function planBuffer(desc: ComputeBufferDesc, limits: ComputeLimits | null
     }
   }
   return { name: desc.name, layout, bytes, wgsl: structs.join(''), data };
+}
+
+/** A buffer of `bytes`, refused by name where the runtime gives none: the CPU path has no device limit to check first. */
+export function allocate(where: string, bytes: number): ArrayBuffer {
+  try {
+    return new ArrayBuffer(bytes);
+  } catch {
+    return fail(`${where}: cannot allocate ${bytes} bytes`);
+  }
 }
 
 /** The body without its comments, for the checks on its text. */
@@ -299,6 +308,8 @@ function planPass(desc: ComputePassDesc, buffers: ReadonlyMap<string, PlannedBuf
 /** The frame passes in order: a stable topological sort of the list by `after` and by writers before readers. */
 function order(passes: readonly PlannedPass[], descs: ReadonlyMap<string, ComputePassDesc>): PlannedPass[] {
   const frame = passes.filter((p) => !p.manual);
+  // Before the ordering, which a list far over the limit would make slow.
+  if (frame.length > MAX_FRAME_PASSES) fail(`compute: ${frame.length} frame passes exceed the limit of ${MAX_FRAME_PASSES}`);
   const before = new Map<PlannedPass, Set<PlannedPass>>(frame.map((p) => [p, new Set<PlannedPass>()]));
   for (const p of passes) {
     const after = descs.get(p.name)!.after;
@@ -327,14 +338,38 @@ function order(passes: readonly PlannedPass[], descs: ReadonlyMap<string, Comput
     sorted.push(p);
   };
   for (const p of frame) visit(p);
-  const reaches = (from: PlannedPass, to: PlannedPass): boolean => [...before.get(from)!].some((q) => q === to || reaches(q, to));
+  // Sorted, so every pass a pass runs after has its own set already.
+  const ancestors = new Map<PlannedPass, Set<PlannedPass>>();
+  for (const p of sorted) {
+    const all = new Set<PlannedPass>();
+    for (const q of before.get(p)!) {
+      all.add(q);
+      for (const r of ancestors.get(q)!) all.add(r);
+    }
+    ancestors.set(p, all);
+  }
   for (const [i, a] of sorted.entries()) for (const b of sorted.slice(i + 1)) {
     const shared = a.buffers.find((x) => x.access === 'read-write' && uses(b, x.buffer.name, 'read-write'));
-    if (shared !== undefined && !reaches(b, a)) {
+    if (shared !== undefined && !ancestors.get(b)!.has(a)) {
       fail(`compute passes ${a.name} and ${b.name}: both write buffer ${shared.buffer.name} and nothing orders them; name one in the other's after`);
     }
   }
   return sorted;
+}
+
+/**
+ * A pass's module declares each buffer's name and the structs of its elements, `<buffer>_element` and on, in one scope:
+ * refuses two of them with one name.
+ */
+function checkModuleNames(buffers: ReadonlyMap<string, PlannedBuffer>): void {
+  const owners = new Map<string, string>([...buffers.keys()].map((name) => [name, `buffer ${name}`]));
+  for (const b of buffers.values()) {
+    for (const [, name] of b.wgsl.matchAll(/^struct (\w+)/gm)) {
+      const other = owners.get(name);
+      if (other !== undefined) fail(`compute buffer ${b.name}: its element struct '${name}' has the name of ${other === `buffer ${name}` ? other : `a struct of ${other}`}; rename one`);
+      owners.set(name, `buffer ${b.name}`);
+    }
+  }
 }
 
 /** Checks createCompute's description and plans it. `limits`: the device's, or null for the CPU path, which has none. */
@@ -347,6 +382,7 @@ export function planCompute(desc: ComputeDesc, limits: ComputeLimits | null): Co
     if (buffers.has(b.name)) fail(`compute buffer ${b.name}: two buffers have this name`);
     buffers.set(b.name, b);
   }
+  checkModuleNames(buffers);
   const passes = new Map<string, PlannedPass>(), descs = new Map<string, ComputePassDesc>();
   for (const d of desc.passes) {
     const p = planPass(d, buffers, limits);
@@ -355,6 +391,5 @@ export function planCompute(desc: ComputeDesc, limits: ComputeLimits | null): Co
     descs.set(p.name, d);
   }
   const frame = order([...passes.values()], descs);
-  if (frame.length > MAX_FRAME_PASSES) fail(`compute: ${frame.length} frame passes exceed the limit of ${MAX_FRAME_PASSES}`);
   return { buffers, passes, frame };
 }
