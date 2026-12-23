@@ -64,6 +64,7 @@ test('release coverage fixes backend choices and independently schedules exercis
   both('gi-crossing');
   both('gi-worker-check');
   both('authored-scene-check');
+  both('variants-check');
   both('gi-response');
   assert.deepEqual(actual('gi-receiver-limited'), [['webgl2', 'limited=1&backend=webgl2']]);
   assert.equal(planGpuPass(['volume-check']).length, 17);

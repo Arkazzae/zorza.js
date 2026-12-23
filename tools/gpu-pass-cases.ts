@@ -141,6 +141,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('gi-worker-check', 'both', { mode: 'origin' }),
   example('gpu-rays-check', 'both', { mode: 'origin', timeout: 300 }),
   example('authored-scene-check', 'both', { mode: 'origin' }),
+  example('variants-check', 'both'),
   example('cluster-gi-check', 'both'),
   example('cluster-stream-check', 'both'),
   example('stretch-glass-check', 'both'),
