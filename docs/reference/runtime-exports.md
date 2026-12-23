@@ -54,6 +54,14 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `AudioEvents`, `EVENT_NAMES`, `EV_ENDED`, `EV_ERROR`, `EV_EXPIRED`, `EV_REAL`, `EV_REFUSED`, `EV_STALLED`
 - `EV_STATE`, `EV_STOLEN`, `EV_STOPPED`, `EV_UNLOCKED`, `EV_VIRTUAL`
 
+## `zorzajs/background`
+
+- `createBackground`
+
+## `zorzajs/capture`
+
+- `CAPTURE_FACES`, `createCubeCapture`
+
 ## `zorzajs/cluster-lod`
 
 - `ClusterGroupStream`, `ClusterStream`, `ClusterVisibility`, `buildClusterMesh`, `packClusterGroups`, `packClusterMesh`
@@ -64,7 +72,7 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/controls`
 
-- `createArcball`, `createFlight`, `createMapControls`
+- `createArcball`, `createFlight`, `createMapControls`, `createStereoCamera`
 
 ## `zorzajs/core`
 
