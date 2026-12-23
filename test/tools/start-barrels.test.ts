@@ -184,3 +184,23 @@ describe('startFilesProblems', () => {
     assert.deepEqual(startFilesProblems(null, { scene: { files: 1, evaluation: null } }).problems, ['scene: tools/esbuild-start-ceiling.json has no ceiling for it']);
   });
 });
+
+describe('the outline passes, which only run once a scene exists', () => {
+  /** The package above with a public entry that asks for an outline pass, which imports modules of the engine. */
+  const withPass = (): Map<string, string> => {
+    const files = pkg();
+    files.set('dist/src/scene/editing.js', `export const outline = () => import('../render/outline-pass.js');\n`);
+    files.set('dist/src/render/outline-pass.js', `import { a } from '../a.js';\nimport { k } from '../k.js';\nexport const pass = a() + k;\n`);
+    return files;
+  };
+  const entries = [...ENTRIES, 'dist/src/scene/editing.js'];
+
+  test('it takes nothing out of the barrels and keeps its own imports', () => {
+    const files = withPass();
+    const plan = planBarrels(files, entries, DIR, LIVE);
+    const without = planBarrels(pkg(), ENTRIES, DIR, LIVE);
+    assert.deepEqual(plan.routed, without.routed);
+    assert.equal(plan.rewritten.has('dist/src/render/outline-pass.js'), false);
+    assert.deepEqual(barrelProblems(files, entries, plan), []);
+  });
+});
