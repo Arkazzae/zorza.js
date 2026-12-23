@@ -387,6 +387,8 @@ export class Occlusion {
     const shared = world as { opaqueBundles: (GPURenderBundle[] | null)[] };
     color.loadOp = 'load';
     depth.depthLoadOp = 'load';
+    // The end the pass has this frame: a split main pass's part A ends on another query than the one pass.
+    if (s.timer) s.timer.endOfPassWriteIndex = timed!.endOfPassWriteIndex;
     main.timestampWrites = s.timer;
     shared.opaqueBundles = this.kept;
     try {

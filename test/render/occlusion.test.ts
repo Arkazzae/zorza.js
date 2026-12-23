@@ -52,6 +52,38 @@ async function withEngine(run: (engine: Engine, fake: FakeWebGpu, recorded: Reco
   } finally { engine.destroy(); fake.restore(); }
 }
 
+test('the timed main pass ends on its own query, also when the pass splits after the culling was made', async () => {
+  const fake = installFakeWebGpu({ timestamps: true });
+  const engine = await createEngine(fake.canvas, { backend: 'webgpu', fixedDt: 1 / 60 });
+  try {
+    const ends = new Map<string, number>();
+    const device = fake.device() as unknown as GPUDevice;
+    const createEncoder = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = (...args) => {
+      const encoder = createEncoder(...args), render = encoder.beginRenderPass.bind(encoder);
+      encoder.beginRenderPass = (d) => {
+        if (d.timestampWrites !== undefined) ends.set(d.label!, d.timestampWrites.endOfPassWriteIndex!);
+        return render(d);
+      };
+      return encoder;
+    };
+    const { scene, camera } = await frame(engine);
+    const { split } = (scene as unknown as { internal: { split: { force: boolean } } }).internal;
+    split.force = true;
+    engine.frame(scene, camera, 32);
+    const plain = ends.get('forward A');
+    split.force = false;
+    await createOcclusionCulling(scene);
+    engine.frame(scene, camera, 48);
+    engine.frame(scene, camera, 64);
+    split.force = true;
+    ends.clear();
+    engine.frame(scene, camera, 80);
+    assert.equal(typeof plain, 'number');
+    assert.equal(ends.get('forward A'), plain);
+  } finally { engine.destroy(); fake.restore(); }
+});
+
 async function frame(engine: Engine, options: SceneOptions = {}) {
   const scene = await engine.createScene(content(), { mergeStatics: false, ...options });
   const camera = engine.createCamera();
