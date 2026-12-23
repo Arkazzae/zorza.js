@@ -23,6 +23,8 @@ export interface EngineRunOptions {
 
 /** Frames drawn after the track so that its last GPU results arrive. */
 const SETTLE = 8;
+/** Rows the trace holds for each frame of the track: one per view, and per further engine call `frame` makes. */
+const ROWS_PER_FRAME = 32;
 
 export async function runEngine(engine: Engine, options: EngineRunOptions, signal?: AbortSignal): Promise<AdvisorRun> {
   const frames = options.frames ?? 90, warmup = options.warmup ?? 30;
@@ -36,7 +38,8 @@ export async function runEngine(engine: Engine, options: EngineRunOptions, signa
   try {
     await options.reset();
     const total = warmup + frames;
-    const trace = createTrace({ capacity: total, warmup });
+    // One row per view of a frame, so a ring of `total` rows would lose the start of a track drawn with views.
+    const trace = createTrace({ capacity: total * ROWS_PER_FRAME + 1, warmup });
     attachment = attach(engine, trace);
     const numbers = new Float64Array(total * 4), stats = engine.stats;
     for (let i = 0; i < total; i++) {
@@ -49,6 +52,10 @@ export async function runEngine(engine: Engine, options: EngineRunOptions, signa
       numbers[i * 4 + 3] = stats.uploadBytes;
     }
     trace.paused = true;
+    // A full ring has dropped rows; harmless only while every one it dropped was a warm-up frame's.
+    if (trace.length === trace.capacity && !trace.at(0).warmup) {
+      fail(`engineRun: the trace lost frames of the track: frame() draws more than ${ROWS_PER_FRAME} views a frame`);
+    }
     const counted = { ...trace.counters };
     for (let i = 0; i < SETTLE; i++) {
       signal?.throwIfAborted();
