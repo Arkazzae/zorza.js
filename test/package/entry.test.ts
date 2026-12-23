@@ -168,8 +168,8 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   },
   './asset': { values: ['fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'placeSharedModel', 'packLevel', 'Pack', 'PackError'], types: ['PackContent', 'PackContentOptions', 'PackLevel', 'PackLines', 'PackPlacement', 'TextureCompression'] },
   './controls': {
-    values: ['createFlight', 'createMapControls', 'createArcball'],
-    types: ['Flight', 'FlightOptions', 'FlightSettings', 'FlightGamepad', 'MapControls', 'MapControlsOptions', 'MapSettings', 'Arcball', 'ArcballOptions', 'ArcballSettings', 'PointerClaim'],
+    values: ['createFlight', 'createMapControls', 'createArcball', 'createStereoCamera'],
+    types: ['Flight', 'FlightOptions', 'FlightSettings', 'FlightGamepad', 'MapControls', 'MapControlsOptions', 'MapSettings', 'Arcball', 'ArcballOptions', 'ArcballSettings', 'PointerClaim', 'StereoCamera', 'StereoCameraOptions', 'StereoView'],
   },
   './background': { values: ['createBackground'], types: ['Background', 'BackgroundDesc', 'BackgroundFit', 'BackgroundHookDesc', 'BackgroundScene', 'BackgroundSource'] },
   './capture': { values: ['createCubeCapture', 'CAPTURE_FACES'], types: ['CapturableScene', 'CaptureEngine', 'CubeCapture', 'CubeCaptureOptions'] },

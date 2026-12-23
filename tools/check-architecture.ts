@@ -378,6 +378,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/scene/flight.ts', why: 'the flight camera of zorzajs/controls' },
   { path: 'src/scene/map-controls.ts', why: 'the map camera of zorzajs/controls' },
   { path: 'src/scene/arcball.ts', why: 'the arcball camera of zorzajs/controls' },
+  { path: 'src/scene/stereo.ts', why: 'the stereo pair of zorzajs/controls' },
   { path: 'src/scene/control-dom.ts', why: 'the listeners of zorzajs/controls' },
   { path: 'src/scene/selection-rect.ts', why: 'the rectangle selection of zorzajs/editing' },
   { path: 'src/scene/gizmo.ts', why: 'the transform gizmo of zorzajs/editing' },

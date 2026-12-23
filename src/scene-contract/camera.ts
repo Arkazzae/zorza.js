@@ -34,6 +34,13 @@ export interface Camera {
   far: number;
   /** Optional rectangle that receives the optical centre of the view. */
   safeArea?: CameraSafeArea;
+  /**
+   * Rewrites the projection each time it is made, before the matrices that follow from it: an off-axis eye, or a
+   * projection from outside (column-major, reverse-Z).
+   */
+  lens?: (proj: Float32Array) => void;
+  /** The camera the shadow cascades are fitted to in place of this one; a stereo pair gives both eyes one. */
+  shadowCamera?: Camera;
   aspect: number;
   readonly view: Float32Array;
   readonly proj: Float32Array;
@@ -129,6 +136,7 @@ function refreshCamera(cam: Camera, width: number, height: number): void {
       proj[13] = dy;
     }
   }
+  cam.lens?.(cam.proj);
   mat4.mul(cam.viewProj, cam.proj, cam.view);
   mat4.invert(cam.invViewProj, cam.viewProj);
   mat4.frustumPlanes(cam.planes, cam.viewProj);
