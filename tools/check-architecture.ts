@@ -135,6 +135,13 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/scene/object-names.ts', why: 'placements name meshes and materials' },
     { to: 'src/scene-contract', typeOnly: true, why: 'the mesh, material and texture descriptions createScene takes' },
   ],
+  'src/css3d': [
+    { to: 'src/core', why: 'the panels refuse bad input with the load-time error class' },
+    { to: 'src/scene-contract/camera.ts', why: 'a view\'s camera is read at its own aspect' },
+    { to: 'src/ui/labels.ts', typeOnly: true, why: 'the panels use the scene\'s label slot, which the frame calls' },
+    { to: 'src/scene/groups.ts', typeOnly: true, why: 'a panel follows a group node' },
+    { to: 'src/engine.ts', typeOnly: true, back: true, why: 'it works through the public scene and view lists' },
+  ],
   'src/snapshot': [
     { to: 'src/core', why: 'scene snapshots refuse bad input with the load-time error class' },
     { to: 'src/pack/sha256.ts', why: 'assets are named by the SHA-256 of their bytes' },
@@ -362,6 +369,9 @@ export interface LazyModule {
  */
 export const LAZY: readonly LazyModule[] = [
   { path: 'src/asset/marching-cubes.ts', why: 'the surfaces and editable chunks of zorzajs/marching-cubes' },
+  { path: 'src/css3d/index.ts', why: 'the optional entry zorzajs/css3d; the engine never loads it' },
+  { path: 'src/css3d/panels.ts', why: 'the panels of zorzajs/css3d' },
+  { path: 'src/css3d/matrix.ts', why: 'the matrices of zorzajs/css3d' },
   { path: 'src/scene/flight.ts', why: 'the flight camera of zorzajs/controls' },
   { path: 'src/scene/map-controls.ts', why: 'the map camera of zorzajs/controls' },
   { path: 'src/scene/arcball.ts', why: 'the arcball camera of zorzajs/controls' },
