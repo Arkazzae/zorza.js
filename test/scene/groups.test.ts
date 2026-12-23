@@ -87,6 +87,22 @@ test('adding a child again moves it to the end', async (t) => {
   assert.ok(b.parent === group);
 });
 
+// `parent` moves an object and nothing else: a child of a linked object is not under the group, only under its parent.
+test('hiding a group does not hide what hangs from its objects by parent, as parent.visible does not', async (t) => {
+  const s = await open(t);
+  const group = s.scene.createGroup();
+  const linked = s.scene.add('tri'), child = s.scene.add('tri', { parent: linked });
+  group.add(linked);
+  const drawn = (): number[] => [linked, child].map((o) => s.scene.internal.dynamic.visible[o.slot]);
+  group.visible = false;
+  s.frame();
+  assert.deepEqual(drawn(), [0, 1]);
+  assert.ok(child.visible);
+  group.visible = true;
+  linked.visible = false;
+  assert.deepEqual(drawn(), [0, 1]);
+});
+
 test('a node writes only when its subtree changed', async (t) => {
   const s = await open(t);
   const a = s.scene.createGroup(), b = s.scene.createGroup();
