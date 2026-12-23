@@ -200,7 +200,7 @@ export interface GlRenderScene {
   /** Its points and lines (SceneOptions.lines), else null: their programs are linked while it loads. */
   readonly lines: GlLineRenderer | null;
   /** Its view targets (TextureDesc.target) in content order, which camera views draw into (gl/views-gl.ts); else empty. */
-  frameHook?: SceneCore['frameHook'];
+  onFrame?: SceneCore['onFrame'];
   readonly viewTargets: readonly { readonly index: number; readonly texture: GlTexture; readonly width: number; readonly height: number }[];
   /** Per view target: the union of the visibility bits of the statics drawn with a material sampling it (content-defaults.ts). */
   readonly viewStaticBits: Uint32Array;

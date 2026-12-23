@@ -534,7 +534,7 @@ export interface RenderScene {
    * Its view targets (TextureDesc.target), in content order: the texture, its content index and size. Camera views
    * draw into them (views-webgpu.ts); empty in a scene without.
    */
-  frameHook?: SceneCore['frameHook'];
+  onFrame?: SceneCore['onFrame'];
   readonly viewTargets: readonly { readonly index: number; readonly texture: GPUTexture; readonly width: number; readonly height: number }[];
   /** Per view target: the union of the visibility bits of the statics drawn with a material sampling it. */
   readonly viewStaticBits: Uint32Array;
@@ -1244,7 +1244,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const volumes = scene.volumes;
   updateCameraSize(camera, w, h);
   // The scene depth is wanted by the screen hook, or by a read that waits (zorzajs/readback).
-  const hookDepth = scene.frameHook?.(r, view) || (scene.screen?.values.def.depth === true && !view?.texture && !output);
+  const hookDepth = scene.onFrame?.(r, view) || (scene.screen?.values.def.depth === true && !view?.texture && !output);
   const drawVolumes = volumes?.prepare(camera) === true;
   // Straight into the canvas (direct-pass.ts) when the scene can and nothing this frame needs the HDR scene colour: no
   // camera view or bench output, screen hook, particles, line set, glass, split request or post effect, full render
@@ -1265,7 +1265,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     targets.canvasWidth = 0;
   }
   // A depth hook's pass (screen-depth-pass.ts) reads a copy of the scene colour, made with the targets.
-  if (hookDepth && scene.screen && !targets.screenHook) {
+  const screenPass = hookDepth && scene.screen?.depthPass || null;
+  if (screenPass && !targets.screenHook) {
     targets.screenHook = true;
     targets.canvasWidth = 0;
   }
@@ -1285,7 +1286,6 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform: the HDR way's.
   if (!direct) preparePost(device, r.mem, r.post, targets, r.timer, camera, t, stats, displayColor, screenDepth);
   // A depth hook runs as its own pass in the post chain, before the temporal resolve, at the view's origin.
-  const screenPass = hookDepth && scene.screen?.depthPass || null;
   if (screenPass !== null) { screenPass.x = view?.x ?? 0; screenPass.y = view?.y ?? 0; }
   r.post.screenPass = screenPass;
   // Without a temporal resolve a texture view copies its colour at full size.
