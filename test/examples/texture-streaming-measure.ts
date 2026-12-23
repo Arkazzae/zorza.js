@@ -75,6 +75,7 @@ const sets: Record<string, Run[]> = {
     [`${link}-full-raw`, 'mode=full&editable=0&pack=corridor', port as number],
     [`${link}-stream`, 'mode=stream', port as number],
     [`${link}-stream-budget2`, 'mode=stream&budget=2', port as number],
+    [`${link}-stream-screen`, 'mode=stream&want=screen', port as number],
     [`${link}-images-full`, 'mode=images-full&editable=0', port as number],
     [`${link}-images-stream`, 'mode=images-stream', port as number],
   ]),
