@@ -144,7 +144,7 @@ const snapshot = record({
   blocks: list(record({ mesh: ref, capacity: int(1, MAX_ITEMS), count: int(0, MAX_ITEMS), transforms: list(num()) })),
   materials: list(record({
     material: ref, color: vec(3), alpha: num(0, 1), 'emissive?': vec(3), 'metallic?': num(0, 1), 'roughness?': num(0, 1),
-    'normalScale?': num(), 'occlusionStrength?': num(0, 1), 'params?': params,
+    'normalScale?': num(), 'occlusionStrength?': num(0, 1), 'params?': params, 'variantOnly?': bool,
   })),
   screen: list(record({ name: id, params })),
   'root?': id,

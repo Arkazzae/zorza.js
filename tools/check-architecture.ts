@@ -153,6 +153,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/pack/sha256.ts', why: 'assets are named by the SHA-256 of their bytes' },
     { to: 'src/asset/authored-visibility.ts', why: 'placements are placed again with addAuthoredModel' },
     { to: 'src/asset/pack-reader.ts', typeOnly: true, why: 'the pack content a placement comes from' },
+    { to: 'src/asset/loaded-model.ts', typeOnly: true, why: 'the model of an object, for its chosen material variant' },
     { to: 'src/scene', why: 'it reads and restores groups, instances, lights and blocks' },
     { to: 'src/render/dynamic-draws.ts', typeOnly: true, why: 'the instance storage it reads' },
     { to: 'src/render/backend.ts', typeOnly: true, why: 'the parts of a live scene' },

@@ -7,6 +7,8 @@ import type { DynamicSet } from '../render/dynamic-draws.ts';
 import { INSTANCE_FLOATS, I_LIGHT_MASK, I_MATERIAL } from '../render/instance-layout.ts';
 import { FEATURE_IMPOSTOR, UNLIT } from '../render/materials.ts';
 import type { AuthoredModel } from '../asset/authored-visibility.ts';
+import type { LoadedModel } from '../asset/loaded-model.ts';
+import type { VariantPack } from '../scene/variants.ts';
 import type { PostSettings } from '../render/post-settings.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import type { Scene } from '../engine.ts';
@@ -24,8 +26,8 @@ import {
 } from './types.ts';
 
 /**
- * Material variants, where the game has a way to choose them. With `variants`, a snapshot keeps a chosen variant's
- * name in place of the materials, and restoreScene selects it again.
+ * Material variants of the game's own. A choice made with zorzajs/variants is saved and restored without this. With
+ * `variants`, a snapshot takes a chosen variant's name from it in place of the materials, and restoreScene gives it back.
  */
 export interface SnapshotVariants {
   /** The variant chosen on `object`, or null for the authored materials. */
@@ -84,7 +86,11 @@ export function itemOf(set: DynamicSet, slot: number, k: number): number {
 }
 
 /** The live Instance's members that the snapshot reads besides the public ones (src/scene/instance.ts). */
-type Inner = Instance & { readonly _model?: string; readonly _modelParts?: readonly Instance[]; readonly _anim?: object | null; readonly _drawn?: Instance };
+type Inner = Instance & {
+  readonly _model?: string; readonly _modelParts?: readonly Instance[]; readonly _anim?: object | null; readonly _drawn?: Instance;
+  // What zorzajs/variants keeps (src/scene/variants.ts).
+  readonly _packed?: readonly [LoadedModel, unknown]; readonly _variant?: { readonly name: string }; readonly _variantOnly?: readonly number[];
+};
 
 const numbers = (a: ArrayLike<number>, from: number, n: number): number[] => {
   const out = new Array<number>(n);
@@ -301,6 +307,7 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
   };
   // The materials the saved objects draw with: a subtree keeps the live values of these alone.
   const usedMaterials = new Set<number>();
+  const variantOnly = new Set<number>();
   const materialsOf = (slot: number): number[] => Array.from({ length: dyn.itemCount[slot] }, (_, k) => {
     const index = dyn.recordsU32[itemOf(dyn, slot, k) * INSTANCE_FLOATS + I_MATERIAL];
     usedMaterials.add(index);
@@ -311,7 +318,8 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
   const look = (o: Inner): Partial<SnapshotNode> => {
     const slot = o.slot, first = itemOf(dyn, slot, 0) * INSTANCE_FLOATS;
     const uv = dyn.uvx !== null && dyn.uvx.on[slot] !== 0 ? numbers(dyn.uvx.values, slot * 4, 4) : undefined;
-    const variant = options.variants?.of(o) ?? null;
+    const variant = options.variants ? options.variants.of(o) : o._variant?.name ?? null;
+    for (const i of (o._packed?.[0].pack as VariantPack | undefined)?._variants?.only(o) ?? o._variantOnly ?? []) variantOnly.add(i);
     const visibility = dyn.visibility === null ? 1 : dyn.visibility[slot];
     const mask = dyn.recordsU32[first + I_LIGHT_MASK];
     const model = o._model;
@@ -486,7 +494,7 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
     const values: Record<string, number | readonly number[]> = {};
     for (const p of declared) values[p.name] = live.params[p.name];
     return {
-      material: material(index), color: [...live.color], alpha: live.alpha,
+      material: material(index), ...(variantOnly.has(index) ? { variantOnly: true } : {}), color: [...live.color], alpha: live.alpha,
       ...(lit ? { emissive: [...live.emissive], metallic: live.metallic, roughness: live.roughness } : {}),
       ...(shaped ? { normalScale: live.normalScale, occlusionStrength: live.occlusionStrength } : {}),
       ...(declared.length > 0 ? { params: values } : {}),

@@ -156,6 +156,8 @@ export interface SnapshotBlock {
 /** The live values of one material (Scene.materials). */
 export interface SnapshotMaterial {
   readonly material: SnapshotRef;
+  /** A material only a variant uses: a scene without it (a model without withVariants) skips these values. */
+  readonly variantOnly?: boolean;
   readonly color: readonly number[];
   readonly alpha: number;
   readonly emissive?: readonly number[];

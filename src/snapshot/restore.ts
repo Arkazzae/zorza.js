@@ -3,6 +3,7 @@
 // failure after that destroys the new scene and puts the engine's post settings back.
 
 import { addAuthoredModel, type AuthoredModel } from '../asset/authored-visibility.ts';
+import type { LoadedModel } from '../asset/loaded-model.ts';
 import type { PackContent } from '../asset/pack-reader.ts';
 import { EngineError, fail } from '../core/assert.ts';
 import type { Engine, Scene, SceneOptions } from '../engine.ts';
@@ -15,6 +16,7 @@ import type { AddOptions, Instance } from '../scene/instance.ts';
 import type { Light } from '../scene/light-object.ts';
 import { addMany, type Many } from '../scene/many.ts';
 import { indexByName } from '../scene/object-names.ts';
+import type { VariantContent, VariantPack } from '../scene/variants.ts';
 import { parseSnapshot, type SnapshotMigrations } from './check.ts';
 import { hashAsset, inspect, itemOf, meshNames, objectIds, screenPasses, serials, type SnapshotVariants } from './save.ts';
 import type {
@@ -208,7 +210,11 @@ function checkHeld(scene: Scene, s: SceneSnapshot): void {
     if (n.mesh !== undefined) mesh(n.mesh);
     n.materials?.forEach(material);
   }
-  for (const p of s.placements) for (const n of p.nodes) for (const part of n.parts) { mesh(part.mesh); part.materials.forEach(material); }
+  for (const p of s.placements) for (const n of p.nodes) for (const part of n.parts) {
+    mesh(part.mesh);
+    // A chosen variant is applied by name; its materials are not asked for.
+    if (part.variant === undefined) part.materials.forEach(material);
+  }
   if (lacking.size > 0) {
     fail(`addSubtree: the scene has no ${[...lacking].join(', ')}; a scene takes no new meshes or materials while it runs, so add them to its content`);
   }
@@ -273,6 +279,16 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, m
     return index < names.length ? index : fail(`no material ${index}`);
   };
 
+  // The game's own `variants` when given; else what zorzajs/variants keeps on a model object or on the pack content.
+  const select = (o: Instance, variant: string, model: string | undefined): boolean => {
+    if (target.variants) return target.variants.select(o, variant);
+    if (model !== undefined) return (target.pack as VariantContent)._variants?.select(o, model, variant) ?? false;
+    return ((o as { readonly _packed?: readonly [LoadedModel] })._packed?.[0].pack as VariantPack | undefined)?._variants?.select(o, variant) ?? false;
+  };
+  const choose = (o: Instance, variant: string | undefined, id: string, model?: string): void => {
+    if (variant !== undefined && !select(o, variant, model)) missing.push({ id, variant });
+  };
+
   // Scene values; a subtree has none.
   const { settings } = s;
   if (settings !== undefined && !target.live) {
@@ -295,8 +311,9 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, m
   }
 
   if (target.materialValues) s.materials.forEach((saved, i) => at(`snapshot.materials[${i}]`, () => {
+    if (saved.variantOnly && !names.includes(saved.material as string)) return;
     const live = scene.materials[materialIndex(saved.material)];
-    const { material: _material, params, ...values } = saved;
+    const { material: _material, variantOnly: _only, params, ...values } = saved;
     Object.assign(live, values);
     if (params) Object.assign(live.params, params);
   }));
@@ -325,6 +342,7 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, m
     const placement = inSlots(scene, wanted, () => addAuthoredModel(scene, target.pack!, saved.model, { defaultRange: 1 }));
     made.push(() => placement.remove());
     placements[saved.id] = placement;
+    (target.pack as VariantContent)._variants?.link(placement, saved.model);
     applyPlacement(placements[saved.id], saved, `snapshot.placements[${i}]`);
   }));
 
@@ -375,10 +393,6 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, m
   const instances = new Map<string, Instance>();
   const nodes = new Map<string, SceneNode>();
   let serial = 0;
-  const choose = (o: Instance, variant: string | undefined, id: string): void => {
-    if (variant !== undefined && !(target.variants?.select(o, variant) ?? false)) missing.push({ id, variant });
-  };
-
   const addInstance = (n: SnapshotNode): Instance => {
     const parent = n.parent === undefined ? undefined : instances.get(n.parent);
     const o = scene.add((n.model ?? n.mesh) as string, {
@@ -480,7 +494,7 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, m
         const mesh = state().dyn.mesh[o.slot];
         if (part === undefined || (meshes.get(mesh) ?? mesh) !== part.mesh) { o.remove(); continue; }
         next++;
-        applyPart(o, part, `${saved.id}/${node.source}`);
+        applyPart(o, part, `${saved.id}/${node.source}`, saved.model);
       }
       if (next !== node.parts.length) fail('parts: the model does not have these meshes');
       const light = placement.light(node.source);
@@ -501,7 +515,7 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, m
     parts.forEach((part, k) => { if (morph[k].length > 0) set.call(part, morph[k]); });
   }
 
-  function applyPart(o: Instance, part: SnapshotPart, id: string): void {
+  function applyPart(o: Instance, part: SnapshotPart, id: string, model: string): void {
     o.tint = part.tint as number[];
     if (part.variant === undefined) {
       const dyn = state().dyn, slot = o.slot;
@@ -510,7 +524,7 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, m
         const index = materialIndex(ref);
         if (dyn.recordsU32[itemOf(dyn, slot, k) * INSTANCE_FLOATS + I_MATERIAL] !== index) o.setMaterial(index, k);
       });
-    } else choose(o, part.variant, id);
+    } else choose(o, part.variant, id, model);
     o.visible = part.visible;
     if (part.morph && part.morph.length > 0) o.setMorphWeights(part.morph);
     if (part.position) o.position.set(part.position[0], part.position[1], part.position[2]);
