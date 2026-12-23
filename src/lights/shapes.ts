@@ -19,6 +19,13 @@ import type { LightDesc } from '../scene-contract/content-types.ts';
 
 export { LAMP_AREA, LAMP_IES, LAMP_PROJECTOR };
 
+/** What a feature adds to one backend's forward text. */
+export interface LampSource {
+  readonly declarations: string;
+  /** [written, replacement] pairs applied where a text has `written`, and nowhere else. */
+  readonly patches?: readonly (readonly [string, string])[];
+}
+
 /** A feature's forward text. Its declarations load with the scene that draws it, in that backend's language only. */
 export interface LampText {
   /** LAMP_AREA, LAMP_IES or LAMP_PROJECTOR. */
@@ -27,8 +34,10 @@ export interface LampText {
   readonly line: string;
   /** Whether the line can replace the light's whole term (before the cone and N·L) or scales its radiance. */
   readonly replaces: boolean;
-  wgsl(): Promise<string>;
-  glsl(): Promise<string>;
+  wgsl(): Promise<LampSource>;
+  glsl(): Promise<LampSource>;
+  /** Refuses, at load, a scene the shape cannot be drawn in. */
+  check?(options: { readonly hooks?: readonly { readonly name: string; readonly wgsl?: string }[] }): void;
 }
 
 /** What a shaped light adds to its spot record. */
@@ -41,8 +50,8 @@ export interface LampShape {
   readonly numbers: readonly [number, number, number];
   readonly up: readonly [number, number, number];
   readonly dims: readonly [number, number];
-  /** vec4s of data, shared by the lights that name the same array. */
-  readonly data: Float32Array;
+  /** vec4s of data, shared by the lights that name the same array, or its lazy loader. */
+  readonly data: Float32Array | (() => Promise<Float32Array>);
 }
 
 export interface ShapedLight { readonly shape: LampShape }
@@ -58,7 +67,7 @@ export interface Lamps {
 }
 
 /** The shapes this page's scenes have loaded, by bit, with the declarations of each backend that asked. */
-const texts = new Map<number, { line: string; replaces: boolean; wgsl?: string; glsl?: string }>();
+const texts = new Map<number, { line: string; replaces: boolean; wgsl?: LampSource; glsl?: LampSource }>();
 let commonGlsl: string | undefined;
 let commonWgsl: string | undefined;
 
@@ -87,7 +96,8 @@ async function load(text: LampText, gl: boolean): Promise<void> {
   if (known.wgsl !== undefined) return;
   known.wgsl = declarations;
   const { bit, line } = text;
-  CONDITIONS.push([bit, DECLARE, `${declarations}${DECLARE}`, 1, 1]);
+  CONDITIONS.push([bit, DECLARE, `${declarations.declarations}${DECLARE}`, 1, 1]);
+  for (const [written, replacement] of declarations.patches ?? []) CONDITIONS.push([bit, written, replacement, 0, 2]);
   CONDITIONS.push(text.replaces ? [bit, TERM, `${line}${TERM}`, 2, 2] : [bit, RADIANCE, `${RADIANCE}${line}`, 2, 2]);
 }
 
@@ -99,7 +109,8 @@ function lampGlsl(fragment: string, features2: number): string {
   let declarations = commonGlsl!, out = fragment;
   for (const [bit, text] of texts) {
     if ((mode & bit) === 0) continue;
-    declarations += text.glsl!;
+    declarations += text.glsl!.declarations;
+    for (const [written, replacement] of text.glsl!.patches ?? []) out = out.replaceAll(written, replacement);
     out = text.replaces
       ? out.replace(TERM_GL, `${text.line}${TERM_GL}`)
       : out.replace(RADIANCE_GL, `${RADIANCE_GL}${text.line}`);
@@ -114,12 +125,18 @@ function lampGlsl(fragment: string, features2: number): string {
 export async function loadLamps(
   content: { readonly lights?: readonly LightDesc[] }, options: { readonly maxLights?: number }, programs?: object,
 ): Promise<Lamps> {
+  const hooks = options as Parameters<NonNullable<LampText['check']>>[0];
   if (programs !== undefined) (programs as { lamp?: typeof lampGlsl }).lamp = lampGlsl;
   const lights = content.lights!;
   // The renderers' light capacity.
   const capacity = Math.max(options.maxLights ?? 64, lights.length);
   const needed = new Set<LampText>();
-  const offsets = new Map<Float32Array, number>();
+  const offsets = new Map<LampShape['data'], number>();
+  const loaded = new Map<LampShape['data'], Float32Array>();
+  for (const light of lights) {
+    const data = (light as Partial<ShapedLight>).shape?.data;
+    if (data !== undefined && !loaded.has(data)) loaded.set(data, typeof data === 'function' ? await data() : data);
+  }
   const headers: number[] = [];
   let mode = 0;
   // vec4s used behind the light slots.
@@ -134,14 +151,17 @@ export async function loadLamps(
     used += 3;
     if (!offsets.has(data)) {
       offsets.set(data, used);
-      used += data.length / 4;
+      used += loaded.get(data)!.length / 4;
     }
     const { shape: _shape, lamp: _lamp, ...rest } = light as LightDesc & ShapedLight & { lamp: unknown };
     void _shape; void _lamp;
     if (text.bit === LAMP_AREA && rest.castShadows === true) fail(`light ${i}: an area light casts no shadows; leave castShadows off`);
     return { ...rest, kind: 'spot', innerAngle, outerAngle } as LightDesc;
   });
-  for (const text of needed) await load(text, programs !== undefined);
+  for (const text of needed) {
+    text.check?.(hooks);
+    await load(text, programs !== undefined);
+  }
   const perRecord = LIGHT_FLOATS / 4;
   const records = Math.ceil(used / perRecord);
   return {
@@ -150,7 +170,7 @@ export async function loadLamps(
     f(list) {
       spots.forEach((l, i) => writeLight(list, i, l));
       const base = capacity * perRecord;
-      for (const [data, at] of offsets) list.f32.set(data, (base + at) * 4);
+      for (const [data, at] of offsets) list.f32.set(loaded.get(data)!, (base + at) * 4);
       lights.forEach((light, i) => {
         const shape = (light as Partial<ShapedLight>).shape;
         if (shape === undefined) return;

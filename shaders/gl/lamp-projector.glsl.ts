@@ -1,6 +1,7 @@
 // The GLSL twin of shaders/lamp-projector.wgsl.ts.
 
-export const LAMP_PROJECTOR_GLSL: string = /* glsl */ `
+export const LAMP_PROJECTOR_GLSL: { readonly declarations: string } = {
+  declarations: /* glsl */ `
 vec3 lampPicture(Light light, vec3 towards) {
   uint at = light.info.x >> 8u;
   vec4 h = lampData(at);
@@ -20,4 +21,5 @@ vec3 lampPicture(Light light, vec3 towards) {
   vec3 bottom = mix(lampData(off + n.y * size.x + c.x).rgb, lampData(off + n.y * size.x + n.x).rgb, t.x);
   return mix(top, bottom, t.y);
 }
-`;
+`,
+};
