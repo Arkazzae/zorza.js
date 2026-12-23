@@ -70,7 +70,8 @@ async function inflate(stored: Uint8Array, rawLength: number, what: string): Pro
   const reader = ds.readable.getReader();
   const writing = writer.write(stored as Uint8Array<ArrayBuffer>).then(() => writer.close());
   writing.catch(() => {}); // the read side reports the same failure
-  const out = new Uint8Array(rawLength);
+  // DEFLATE gives at most 1032 bytes for one, so a claim past that reserves no more and fails below.
+  const out = new Uint8Array(Math.min(rawLength, stored.length * 1032));
   let pos = 0;
   try {
     for (;;) {
@@ -607,13 +608,13 @@ export interface PackLines {
   readonly indices: Uint32Array | null;
 }
 
-/** The floats of a section: a view when it lies on a 4-byte boundary, else a copy. */
+/** The floats of a section, viewed in place: every section the reader hands out starts on a 4-byte boundary. */
 function f32Of(bytes: Uint8Array): Float32Array {
-  return bytes.byteOffset % 4 === 0 ? new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 2) : new Float32Array(bytes.slice().buffer);
+  return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 2);
 }
 
 function u32Of(bytes: Uint8Array): Uint32Array {
-  return bytes.byteOffset % 4 === 0 ? new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 2) : new Uint32Array(bytes.slice().buffer);
+  return new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 2);
 }
 
 function f32View(bytes: Uint8Array, byteOffset: number, count: number): Float32Array {
