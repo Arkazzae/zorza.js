@@ -185,6 +185,12 @@ const BITS: readonly (readonly [number, string])[] = [
   [FEATURE_MIRROR, 'mirrored'],
 ];
 
+/** The second word's bits (render/lobe-layout.ts), from bit 0. */
+const BITS2 = [
+  'KHR lobes', 'sheen colour map', 'sheen roughness map', 'diffuse roughness map', 'iridescence map', 'iridescence thickness map',
+  'anisotropy map', 'sheen maps shared', 'iridescence maps shared',
+];
+
 /** By specular state (SPECULAR_*), from 1. */
 const SPECULAR_NAMES = ['specular', 'specular weight map', 'specular colour map', 'specular maps'];
 
@@ -204,7 +210,7 @@ export function featureNames(word: number, word2 = 0): string[] {
   rest &= ~FEATURE_SPECULAR;
   for (let bit = 0; bit < 32; bit++) {
     if (rest & (1 << bit)) out.push(`bit ${bit}`);
-    if (word2 & (1 << bit)) out.push(`second word bit ${bit}`);
+    if (word2 & (1 << bit)) out.push(BITS2[bit] ?? `second word bit ${bit}`);
   }
   return out;
 }
