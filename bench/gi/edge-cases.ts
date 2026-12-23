@@ -16,7 +16,7 @@
 //
 // So a probe on the edge between a floor and a wall, with the sun behind the wall, reads its floor as shaded, as every
 // probe inside the room near the edge does. `leaks` marks the cases the producer got wrong before this rule.
-import { DIELECTRIC_F0 } from '../../src/core/shading-constants.ts';
+import { DIELECTRIC_F0 } from '../../src/core/assert.ts';
 import { DiffuseMesh } from '../../src/gi/geometry.ts';
 import { createDiffuseGi, type DiffuseGiLight, type DiffuseGiMesh, type DiffuseGiOptions } from '../../src/gi/index.ts';
 import { ProbeRayQuery, ProbeScene } from '../../src/gi/trace/probe.ts';

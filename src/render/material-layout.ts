@@ -29,7 +29,7 @@
 
 import { EngineError } from '../core/assert.ts';
 import { defineStruct, f32Index } from './struct-layout.ts';
-import { DIELECTRIC_F0 } from '../core/shading-constants.ts';
+import { DIELECTRIC_F0 } from '../core/assert.ts';
 import { type FieldDef } from './struct-layout.ts';
 
 export const MaterialStruct = defineStruct('MaterialParams', [

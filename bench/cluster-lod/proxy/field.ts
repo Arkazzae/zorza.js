@@ -9,7 +9,7 @@
 // test/cluster-lod/proxy-gate.test.ts checks against createDiffuseGi on a scene under the limit. Any other `turn`
 // seeds one random rotation per probe, applied to the directions before the probe's own turn: a ray set of the same
 // size and quality, so the difference between two turns is the solver's own sampling error.
-import { DIELECTRIC_F0 } from '../../../src/core/shading-constants.ts';
+import { DIELECTRIC_F0 } from '../../../src/core/assert.ts';
 import { DiffuseMesh, hypotInto } from '../../../src/gi/geometry.ts';
 import type { DiffuseGiOptions } from '../../../src/gi/index.ts';
 import { ProbeRayQuery, ProbeScene } from '../../../src/gi/trace/probe.ts';

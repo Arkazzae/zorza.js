@@ -9,7 +9,7 @@ import { DiffuseMesh, FLOAT32_LIMIT, hypotInto } from '../../src/gi/geometry.ts'
 import { createDiffuseGiCore } from '../../src/gi/producer.ts';
 import { workerOptions } from '../../src/gi/protocol.ts';
 import { ProbeRayQuery, ProbeScene } from '../../src/gi/trace/probe.ts';
-import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES } from '../../src/core/shading-constants.ts';
+import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES } from '../../src/core/assert.ts';
 import { torusProxy } from '../../bench/gi/trace/fixtures.ts';
 
 const floor: DiffuseGiMesh = {

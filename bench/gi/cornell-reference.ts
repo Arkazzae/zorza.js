@@ -25,7 +25,7 @@
 // largest albedo channel, which keeps the estimate unbiased and every throughput channel at most 1. A hard cap of
 // `cap` vertices bounds what roulette leaves: reaching it takes surviving cap − roulette draws of at most the largest
 // albedo in the scene.
-import { DIELECTRIC_F0 } from '../../src/core/shading-constants.ts';
+import { DIELECTRIC_F0 } from '../../src/core/assert.ts';
 import { DiffuseMesh } from '../../src/gi/geometry.ts';
 import type { DiffuseGiGrid, DiffuseGiLight, DiffuseGiMesh, DiffuseGiOptions } from '../../src/gi/index.ts';
 import { ProbeRayQuery, ProbeScene } from '../../src/gi/trace/probe.ts';

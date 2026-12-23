@@ -1,4 +1,4 @@
-import { DIELECTRIC_F0 } from '../core/shading-constants.ts';
+import { DIELECTRIC_F0 } from '../core/assert.ts';
 import { decodeMesh, diffuseGiMeshes, place, type DiffuseGiContentSource, type DiffuseGiContentStaticSource } from './content.ts';
 import { DiffuseMesh } from './geometry.ts';
 import { cone, createDiffuseGi, newLight, readSky, writeLight, type Light } from './producer.ts';

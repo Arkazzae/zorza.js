@@ -1,6 +1,6 @@
 import { replayLight } from './protocol.ts';
 import { fail } from '../core/assert.ts';
-import { IRRADIANCE_GRID_MAX_PROBES } from '../core/shading-constants.ts';
+import { IRRADIANCE_GRID_MAX_PROBES } from '../core/assert.ts';
 import type { DiffuseGiCore } from './core.ts';
 import { createDiffuseGiCore } from './producer.ts';
 import {

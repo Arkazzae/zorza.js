@@ -1,5 +1,5 @@
 import { fail } from '../core/assert.ts';
-import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES as MAX_PROBES } from '../core/shading-constants.ts';
+import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES as MAX_PROBES } from '../core/assert.ts';
 import { DiffuseMesh, FLOAT32_LIMIT, hypotInto, vector } from './geometry.ts';
 import { GridLookup } from './lookup.ts';
 import { ProbeSchedule } from './schedule.ts';
