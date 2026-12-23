@@ -15,7 +15,7 @@ engine.start(scene, camera, dt => { map.update(dt); });
 | `createMapControls` | `(camera, canvas, options?: MapControlsOptions) => MapControls` | Looks down at the plane `y = groundHeight`. |
 | `createArcball` | `(camera, canvas, options?: ArcballOptions) => Arcball` | Turns around a target with no pole. |
 
-A bad option throws `EngineError`. `canvas` may be `null` for a camera that only your code moves. `update(dt)` takes seconds, returns whether motion remains and allocates nothing of its own. `remove()` takes every listener off, releases pointer capture and restores `touch-action`; a second call does nothing.
+A bad option throws `EngineError`. `canvas` may be `null` for a camera that only your code moves. `update(dt)` takes seconds, returns whether motion remains and allocates nothing of its own. A flight also returns true while a key, a stick, a trigger, a bumper in free mode or a pointer is held. `remove()` takes every listener off, releases pointer capture and restores `touch-action`; a second call does nothing.
 
 ## Flight settings
 
