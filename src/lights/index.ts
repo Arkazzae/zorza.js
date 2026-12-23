@@ -3,3 +3,5 @@
 
 export { PROJECTOR_MAX_SIZE, projectorLight, type ProjectorLightOptions, type ProjectorPicture } from './projector.ts';
 export { areaLight, type AreaLightOptions } from './area.ts';
+export { iesLight, type IesLightOptions } from './ies.ts';
+export { parseIes, type IesProfile } from './ies-parse.ts';

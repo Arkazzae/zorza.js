@@ -41,10 +41,10 @@ export function shotOf(pixels: Uint8ClampedArray, late: number, errors: number):
 }
 
 /** The pictures of every case on one canvas, the first of the page (tools/shot.ts takes it), to look at afterwards. */
-const COLUMNS = 5, ROWS = 8;
+const COLUMNS = 8, ROWS = 5;
 const sheet = document.createElement('canvas');
 sheet.width = COLUMNS * SIZE; sheet.height = ROWS * SIZE;
-sheet.style.cssText = `width:${COLUMNS * SIZE}px;height:${ROWS * SIZE}px`;
+sheet.style.cssText = `width:${COLUMNS * SIZE / 2}px;height:${ROWS * SIZE / 2}px`;
 document.body.prepend(sheet);
 let shown = 0;
 
