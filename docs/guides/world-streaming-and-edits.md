@@ -68,6 +68,39 @@ The texture needs `editable: true` in its description and stays RGBA8 at full si
 
 See the [Scene edits API](../reference/api/scene.md#scene-edits) for every `SceneEdit` method and its limits.
 
+### Digging: Marching Cubes chunks
+
+For ground that a game digs or fills, `zorzajs/marching-cubes` (experimental) keeps a scalar field in chunks and meshes them. A dig changes how many triangles a chunk has, so it goes in with `replaceMesh`, not `updateMesh`. Add the chunks in an edit, each as a static of its own with `merge: false`:
+
+```ts
+import { buildMesh } from 'zorzajs';
+import { chunkMeshInput, createFieldChunk, editFieldChunks, type FieldChunk } from 'zorzajs/marching-cubes';
+
+const ground = (x: number, y: number, z: number): number => 4 - y; // above 0 is inside
+const chunks: FieldChunk[] = [];
+for (let x = 0; x < 4; x++) {
+  for (let z = 0; z < 4; z++) chunks.push(createFieldChunk({ at: [x, 0, z], cells: 16, step: 0.5, value: ground }));
+}
+const options = { maxTriangles: 8000 };
+
+const add = scene.edit();
+const first = add.addMeshes(chunks.map((c) => buildMesh(chunkMeshInput(c, options))));
+add.addStatics(chunks.map((c, i) => ({ mesh: first + i, position: [0, 0, 0], merge: false })));
+await add.commit();
+
+async function dig(x: number, y: number, z: number, r: number): Promise<void> {
+  const m = r + 0.5; // a step past the ball, so that the rim's samples change too
+  const touched = editFieldChunks(chunks, { min: [x - m, y - m, z - m], max: [x + m, y + m, z + m] },
+    (px, py, pz, old) => Math.min(old, Math.hypot(px - x, py - y, pz - z) - r));
+  if (touched.length === 0) return;
+  const edit = scene.edit();
+  for (const chunk of touched) edit.replaceMesh(first + chunks.indexOf(chunk), buildMesh(chunkMeshInput(chunk, options)));
+  await edit.commit();
+}
+```
+
+The touched chunks publish together, so no frame shows a seam half dug. Nothing compiles: each replacement keeps its mesh's name, layout and material. The chunk mesh decodes to the same positions as its neighbours along their shared face, so there are no cracks. The [Marching Cubes reference](../reference/api/marching-cubes.md) states the rule, the limits and what an edit costs.
+
 ## World streaming by camera and budget
 
 For an open world or a level split into `.bin` packs, `createWorldStreamer` and `createSceneStreamTarget` load, swap, cancel, retry and release regions on an editable scene. Each frame the streamer asks a policy which level each region needs. It loads that level with your `load` function and publishes it between frames.

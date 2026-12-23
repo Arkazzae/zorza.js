@@ -20,15 +20,17 @@ Checked by searching `src`, `docs`, `examples` and `bench`: there is no NURBS, B
 
 ## Set-up
 
-Base commit `5258be72`. Code: `examples/nurbs-marching-cubes-experiment/`. Nothing is in `src/` or in the package
-exports. Linux 6.18, 20 threads, RTX 4070 SUPER, Node 26.15, other builds running at the same time (load average 22 to 25), so every
+Base commit `5258be72`. Code at the time: `examples/nurbs-marching-cubes-experiment/`, nothing in `src/` or in the
+package exports. Since the decision below, NURBS is in `examples/nurbs-experiment/` and Marching Cubes in
+`src/asset/marching-cubes.ts`; the commands name the present files. Linux 6.18, 20 threads, RTX 4070 SUPER, Node 26.15, other builds running at the same time (load average 22 to 25), so every
 time below is preliminary.
 
 ```
-node --test test/examples/nurbs-marching-cubes-experiment.test.ts
-node examples/nurbs-marching-cubes-experiment/measure.ts
+node --test test/examples/nurbs-experiment.test.ts test/asset/marching-cubes.test.ts
+node examples/nurbs-experiment/measure.ts
 node tools/build.ts
-node tools/shot.ts --page examples/nurbs-marching-cubes-experiment/index.html --url-params "backend=webgl2"
+node tools/shot.ts --page examples/nurbs-experiment/index.html --url-params "backend=webgl2"
+node tools/shot.ts --page examples/marching-cubes-check/index.html --url-params "backend=webgl2"
 ```
 
 ## Rules
@@ -157,7 +159,22 @@ engine imports either, so no download changes.
 
 ## Decisions
 
-These are proposals to the owner.
+**Owner's decision, 2026-12-23: adopted in 0.9.0 as experimental** (Marching Cubes only; NURBS is not adopted). The
+entry is [`zorzajs/marching-cubes`](../../reference/api/marching-cubes.md), its tests
+[`test/asset/marching-cubes.test.ts`](../../../test/asset/marching-cubes.test.ts) and its check page
+[`examples/marching-cubes-check/`](../../../examples/marching-cubes-check/main.ts). The NURBS code and tests stay in
+[`examples/nurbs-experiment/`](../../../examples/nurbs-experiment/main.ts). What changed since the experiment:
+
+- Editable chunks: `createFieldChunk`, `editFieldChunks` and `chunkMeshInput`, re-meshed with `replaceMesh`. No engine
+  code was needed.
+- The seam rule below is answered by `chunkRanges`: equal chunks, a power-of-two step, at most 2^24 steps from the
+  origin. A shared point then decodes to one float32 position. The precision that sharing one box over a whole terrain
+  would lose is not lost: each chunk keeps its own box.
+- Meshing is faster and keeps its scratch buffers. One edit of a 32-cell chunk takes about 2.5 ms in Node, so there is
+  no worker entry.
+- Still open: ambiguity inside a cell, levels of detail, material fields and a game that uses it.
+
+The proposals as they were made:
 
 **NURBS: do not adopt.** It works, but no game need is on record, the shapes games build in code are already covered
 by the primitives, `lathe` and `tube` at the same triangle count and a lower cost, and glTF (the engine's input)

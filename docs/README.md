@@ -88,6 +88,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Physics 3D API](reference/api/physics.md) | `zorzajs/physics` rigid bodies, shapes, joints, queries, CCD, and character controller |
 | [Physics 2D API](reference/api/physics2d.md) | `zorzajs/physics2d` XY rigid bodies, sensors, queries, CCD, and snapshots |
 | [Animation, Audio, Input & Core API](reference/api/modules.md) | `zorzajs/anim`, `zorzajs/audio`, `zorzajs/audio/raw`, `zorzajs/input`, `zorzajs/input/raw`, and `zorzajs/core` (including `Stepper`) |
+| [Marching Cubes API](reference/api/marching-cubes.md) | `zorzajs/marching-cubes` (experimental): surfaces and editable field chunks |
 | [Content and geometry API](reference/api/content-and-geometry.md) | Scene content, `zorzajs/geometry`, `zorzajs/exr`, `zorzajs/svg` and `zorzajs/font` |
 | [Camera controls API](reference/api/controls.md) | `zorzajs/controls` flight, map and arcball cameras |
 | [Material looks API](reference/api/materials.md) | Experimental `zorzajs/materials` hooks for matcaps, cel shading, rim lighting, reflections, wet surfaces and contact shading |
