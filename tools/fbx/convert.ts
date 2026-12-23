@@ -47,6 +47,8 @@ const FN = 'fbx';
 const MAX_NAME = 128;
 const MAX_MODEL_DEPTH = 256;
 const MAX_LOSSES = 2000;
+/** A UV range in one mesh above which the 16-bit layout is coarser than 1/4096 of a tile. */
+const WIDE_UV = 16;
 /** Object kinds that are converted, or reported by a line of their own. */
 const KNOWN_OBJECTS = new Set([
   'Model', 'Geometry', 'Material', 'Texture', 'Video', 'Deformer', 'AnimationStack', 'AnimationLayer', 'AnimationCurveNode',
@@ -199,8 +201,10 @@ function listUnread(objects: Iterable<Obj>, losses: Losses): void {
     else losses.add('more', 'further unread properties are not listed');
   };
   for (const o of objects) {
-    const kind = o.node.name, read = READ_PROPERTIES[kind];
-    if (!read) continue;
+    // The name is the file's: an inherited property of the tables is not a kind.
+    const kind = o.node.name;
+    if (!Object.hasOwn(READ_PROPERTIES, kind)) continue;
+    const read = READ_PROPERTIES[kind];
     for (const [name, values] of o.props.own) {
       if (read.has(name) || values.length === 0) continue;
       const usual = o.props.template?.get(name);
@@ -325,6 +329,9 @@ function addMesh(out: SceneOut, geometry: Obj, materials: number[], g: Geometric
     name: geometry.name || 'mesh', points, faceSizes, corners, normals, uvs, colors, faceMaterials, flip,
   }, limits, out.losses, budget.ears);
   if (!mesh) return null;
+  // The engine holds UVs as 16-bit fractions of their range in the mesh, so a far-tiled mesh loses precision.
+  const tiles = Math.max(mesh.uvMax[0] - mesh.uvMin[0], mesh.uvMax[1] - mesh.uvMin[1]);
+  if (tiles > WIDE_UV) out.losses.add(`${where}.uvs`, `the UVs span ${Math.round(tiles)} tiles and are held in 16 bits, exact to 1/${Math.floor(65535 / tiles)} of a tile`);
   out.count(FN, mesh, limits);
   return out.meshes.push(mesh) - 1;
 }
@@ -561,7 +568,18 @@ export function importFbx(input: Uint8Array, options: FbxOptions = {}): FbxConve
   const budget: Budget = { work: 8 * (limits.vertices + limits.triangles), ears: { left: EAR_WORK } };
   const materialOf = new Map<Obj, number>();
   const meshOf = new Map<string, number | null>();
-  const skinned = new Map<Obj, boolean>();
+  /** What a geometry is, read once: many models may share one, and its records and inputs may be many. */
+  const geometries = new Map<Obj, { mesh: boolean; skin: boolean }>();
+  const geometryOf = (o: Obj): { mesh: boolean; skin: boolean } => {
+    let g = geometries.get(o);
+    if (!g) {
+      geometries.set(o, g = {
+        mesh: child(o.node, 'Vertices') !== undefined,
+        skin: o.inputs.some((i) => i.from.node.name === 'Deformer' && text(i.from.node.props[2]) === 'Skin'),
+      });
+    }
+    return g;
+  };
   const nodeOf = new Map<Obj, number>();
   /** The model's own `Lcl Scaling`, whether any scale above or on it is uneven, and how deep it sits. */
   const above = new Map<Obj, { local: Vec3; uneven: boolean; depth: number }>();
@@ -606,13 +624,9 @@ export function importFbx(input: Uint8Array, options: FbxOptions = {}): FbxConve
     above.set(model, { local: own, uneven, depth: up.depth + 1 });
 
     let mesh: number | null = null;
-    const geometry = model.inputs.find((i) => i.from.node.name === 'Geometry' && child(i.from.node, 'Vertices'))?.from;
+    const geometry = model.inputs.find((i) => i.from.node.name === 'Geometry' && geometryOf(i.from).mesh)?.from;
     if (geometry) {
-      let skin = skinned.get(geometry);
-      if (skin === undefined) {
-        skinned.set(geometry, skin = geometry.inputs.some((i) => i.from.node.name === 'Deformer' && text(i.from.node.props[2]) === 'Skin'));
-      }
-      if (skin) out.losses.add(`model '${model.name}'.skin`, 'placed by its node, not by the bones: it may differ from the posed file');
+      if (geometryOf(geometry).skin) out.losses.add(`model '${model.name}'.skin`, 'placed by its node, not by the bones: it may differ from the posed file');
       const materials: number[] = [];
       for (const { from, property } of model.inputs) {
         if (from.node.name !== 'Material' || property !== '') continue;
