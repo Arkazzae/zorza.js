@@ -190,6 +190,10 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/physics': [
     { to: 'src/core', why: '§12: the module depends on src/core/ only' },
   ],
+  'src/navigation': [
+    { to: 'src/core', why: 'the optional navigation entry refuses bad mesh data with the load-time error class' },
+    { to: 'src/physics/character.ts', typeOnly: true, from: ['src/navigation/route-follower.ts'], why: 'the follower steers a character controller and does not load the physics engine' },
+  ],
   'src/physics2d': [
     { to: 'src/core', why: '§12: the standalone XY solver uses only core' },
   ],
@@ -535,6 +539,7 @@ export const LAZY: readonly LazyModule[] = [
 export const DETERMINISTIC: readonly { path: string; why: string }[] = [
   { path: 'src/physics/', why: '§12: the step path uses only + − × ÷ and Math.sqrt' },
   { path: 'src/physics2d/', why: '§12: the XY step and snapshot replay are deterministic' },
+  { path: 'src/navigation/', why: '§12: a game may replay the routes its characters walk' },
   { path: 'src/core/math/deterministic-angle.ts', why: '§12: both solvers use the same deterministic angle reduction' },
   { path: 'src/asset/pack-format.ts', why: '§3: its quantisers run in the Node packer and in every browser\'s reader, which must agree bit for bit' },
   { path: 'src/asset/pack-codec.ts', why: '§3: its quantisers run in the Node packer and in every browser\'s reader, which must agree bit for bit' },

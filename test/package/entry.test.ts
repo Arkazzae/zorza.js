@@ -33,6 +33,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './input/raw': 'src/input/raw.ts',
   './physics': 'src/physics/index.ts',
   './physics2d': 'src/physics2d/index.ts',
+  './navigation': 'src/navigation/index.ts',
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
   './marching-cubes': 'src/asset/marching-cubes.ts',
@@ -70,6 +71,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     values: ['createCompute'],
     types: ['Compute', 'ComputeDesc', 'ComputeBufferDesc', 'ComputePassDesc', 'ComputeFieldType', 'ComputeFields', 'ComputeScalarType',
       'ComputeAccess', 'ComputeView', 'ComputeCpu', 'ComputeCpuIn', 'ComputePass', 'ComputeLayout', 'ComputeLeaf', 'ComputeLinesOptions', 'ComputeGpuSample'],
+  },
+  './navigation': {
+    values: ['createNavMesh', 'RouteFinder', 'RouteFollower'],
+    types: ['NavMesh', 'NavMeshData', 'Route', 'RouteFollowerOptions'],
   },
   './screen-effects': {
     values: ['antialias', 'motionBlur'],
