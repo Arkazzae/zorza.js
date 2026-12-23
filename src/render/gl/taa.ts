@@ -433,6 +433,8 @@ function buildGlTaa(
     release(mem, prev.transforms); release(mem, prev.joints); release(mem, prev.blocks);
     prev.transforms = prev.joints = prev.blocks = null;
     held = null;
+    // Spawns go unwatched without the copies: the next look starts afresh, as that frame's history does.
+    born.set = null;
   };
   const framebuffer = (): WebGLFramebuffer => {
     const fbo = gl.createFramebuffer();
