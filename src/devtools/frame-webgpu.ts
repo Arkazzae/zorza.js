@@ -15,11 +15,17 @@ import { dynamicEntry, geometryAt, groupMaterials, instancesAt, meshOf, wordsOf 
 import { openPass, override, selects, type Session } from './frame-session.ts';
 import type { CappedCapture, CapturedAttachment } from './frame-debugger.ts';
 
+/** What a view looks at: its texture, and the first mip level and array layer of it. */
+interface ViewNote {
+  readonly texture: GPUTexture;
+  readonly mip: number;
+  readonly layer: number;
+}
+
 /** What was noted as the engine made it. */
 interface Notes {
   readonly groups: WeakMap<object, readonly GPUBindGroupEntry[]>;
-  /** A view's texture. */
-  readonly views: WeakMap<object, GPUTexture>;
+  readonly views: WeakMap<object, ViewNote>;
   readonly samplers: WeakSet<object>;
   readonly bundles: WeakMap<object, readonly Command[]>;
 }
@@ -68,7 +74,7 @@ export function watchWebGpu(gpu: Gpu, attachments: boolean, memory: CaptureMemor
     wrapped.add(texture);
     override(texture, 'createView', create => (descriptor?: GPUTextureViewDescriptor) => {
       const view = create(descriptor);
-      if (attached) notes.views.set(view, texture);
+      if (attached) notes.views.set(view, { texture, mip: descriptor?.baseMipLevel ?? 0, layer: descriptor?.baseArrayLayer ?? 0 });
       return view;
     });
     return texture;
@@ -248,11 +254,14 @@ function recordFrame(
   let wanted = 0;
   let mem: GpuMemory | null = null;
 
-  const textureOf = (view: unknown): GPUTexture | null => {
+  const viewOf = (view: unknown): ViewNote | null => {
     if (typeof view !== 'object' || view === null) return null;
-    // A texture itself may stand where a view is wanted.
-    return notes.views.get(view) ?? ('format' in view ? view as GPUTexture : null);
+    // A texture itself may stand where a view is wanted: its first level and layer.
+    return notes.views.get(view) ?? ('format' in view ? { texture: view as GPUTexture, mip: 0, layer: 0 } : null);
   };
+  const textureOf = (view: unknown): GPUTexture | null => viewOf(view)?.texture ?? null;
+  /** The width or height of mip `level` (https://www.w3.org/TR/webgpu/#abstract-opdef-logical-miplevel-specific-texture-extent). */
+  const levelSize = (size: number, level: number): number => Math.max(1, size >>> level);
   const describeTexture = (texture: GPUTexture): FrameResource => {
     const out: FrameResource = { kind: 'texture', label: canvas.has(texture) ? 'canvas' : texture.label };
     // Only what the object says: the record stays plain JSON.
@@ -343,11 +352,19 @@ function recordFrame(
   };
 
   const attachment = (slot: string, a: GPURenderPassColorAttachment | GPURenderPassDepthStencilAttachment): FrameAttachment => {
-    const texture = textureOf(a.view), depth = slot === 'depth';
+    const viewed = viewOf(a.view), texture = viewed?.texture ?? null, depth = slot === 'depth';
     const out: FrameAttachment = texture === null
       ? { slot, kind: 'unknown', label: (a.view as GPUTextureView).label ?? '', unavailable: 'a view made before the debugger' }
       : { slot, ...describeTexture(texture) };
     if (texture !== null) session.used.add(texture);
+    if (viewed !== null) {
+      // What the pass draws into is one level and one layer (a slice of a 3D texture), not the whole texture.
+      const layer = (a as GPURenderPassColorAttachment).depthSlice ?? viewed.layer;
+      if (out.width !== undefined) out.width = levelSize(out.width, viewed.mip);
+      if (out.height !== undefined) out.height = levelSize(out.height, viewed.mip);
+      if (viewed.mip > 0) out.mipLevel = viewed.mip;
+      if (layer > 0) out.layer = layer;
+    }
     const d = a as GPURenderPassDepthStencilAttachment, c = a as GPURenderPassColorAttachment;
     const load = depth ? d.depthLoadOp : c.loadOp, store = depth ? d.depthStoreOp : c.storeOp;
     if (load !== undefined) out.loadOp = load;
@@ -361,8 +378,11 @@ function recordFrame(
   };
 
   /** Encodes the copy of one attachment of a pass that just ended into a staging buffer, or says why not. */
-  const copy = (encoder: GPUCommandEncoder, pass: RawPass, slot: string, view: unknown): void => {
-    const texture = textureOf(view), where = `capture of ${slot}`;
+  const copy = (
+    toBuffer: GPUCommandEncoder['copyTextureToBuffer'], pass: RawPass, slot: string, view: unknown, slice: number | undefined,
+  ): void => {
+    const viewed = viewOf(view), where = `capture of ${slot}`;
+    const texture = viewed?.texture ?? null;
     if (texture === null) { pass.unavailable.push(`${where}: a view made before the debugger`); return; }
     if (texture.sampleCount > 1) { pass.unavailable.push(`${where}: a multisampled texture cannot be copied`); return; }
     const bpp = TEXEL_BYTES[texture.format];
@@ -370,16 +390,21 @@ function recordFrame(
       pass.unavailable.push(`${where}: ${texture.label || 'the texture'} cannot be copied (made before the debugger, or without its attachments option)`);
       return;
     }
-    const { width, height, format } = texture;
+    const { mip } = viewed!, layer = slice ?? viewed!.layer, { format } = texture;
+    const width = levelSize(texture.width, mip), height = levelSize(texture.height, mip);
     const bytesPerRow = Math.ceil(width * bpp / 256) * 256, size = bytesPerRow * height;
     wanted += size;
     if (wanted > capture!.maxBytes) return;
     const buffer = createBuffer(device, mem ??= memory.open(session.scene?.mem.parent ?? null), 'frame capture', size, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
-    encoder.copyTextureToBuffer(
-      { texture, aspect: slot === 'depth' ? 'depth-only' : 'all' }, { buffer, bytesPerRow, rowsPerImage: height }, { width, height },
+    toBuffer(
+      { texture, mipLevel: mip, origin: { x: 0, y: 0, z: layer }, aspect: slot === 'depth' ? 'depth-only' : 'all' },
+      { buffer, bytesPerRow, rowsPerImage: height }, { width, height },
     );
     copies.push({
-      image: { pass: pass.index, slot, label: canvas.has(texture) ? 'canvas' : texture.label, format, width, height, bytesPerPixel: bpp },
+      image: {
+        pass: pass.index, slot, label: canvas.has(texture) ? 'canvas' : texture.label, format, width, height, bytesPerPixel: bpp,
+        ...(mip > 0 ? { mipLevel: mip } : {}), ...(layer > 0 ? { layer } : {}),
+      },
       buffer, bytesPerRow,
     });
   };
@@ -387,7 +412,9 @@ function recordFrame(
   const selected = (pass: RawPass): boolean => selects(capture, pass);
   const open = (label: string, type: RawPass['type']): RawPass => openPass(session, label, type);
 
-  const wrapPass = (encoder: GPUCommandEncoder, real: GPURenderPassEncoder, pass: RawPass, desc: GPURenderPassDescriptor): void => {
+  const wrapPass = (
+    toBuffer: GPUCommandEncoder['copyTextureToBuffer'], real: GPURenderPassEncoder, pass: RawPass, desc: GPURenderPassDescriptor,
+  ): void => {
     const sink = new PassSink(frame, pass, 'pass');
     const methods = real as unknown as Record<string, ((...a: unknown[]) => void) | undefined>;
     for (const name of SINK) {
@@ -412,24 +439,27 @@ function recordFrame(
       let slot = 0;
       for (const c of desc.colorAttachments) {
         const name = `color${slot++}`;
-        if (c) copy(encoder, pass, name, c.resolveTarget ?? c.view);
+        if (c) copy(toBuffer, pass, name, c.resolveTarget ?? c.view, c.resolveTarget === undefined ? c.depthSlice : undefined);
       }
       const depth = desc.depthStencilAttachment;
       if (depth) {
         if (depth.depthStoreOp === 'discard') pass.unavailable.push('capture of depth: the pass discards it');
-        else copy(encoder, pass, 'depth', depth.view);
+        else copy(toBuffer, pass, 'depth', depth.view, undefined);
       }
     };
   };
 
   const wrapEncoder = (encoder: GPUCommandEncoder): GPUCommandEncoder => {
+    // The capture's own copies go through the method as it was: through the recording one below, each would list as a
+    // pass of the engine's and shift the number of every pass after it.
+    const toBuffer = encoder.copyTextureToBuffer?.bind(encoder);
     const beginRender = encoder.beginRenderPass.bind(encoder);
     encoder.beginRenderPass = (desc: GPURenderPassDescriptor) => {
       const real = beginRender(desc), pass = open(desc.label ?? '', 'render');
       pass.main = /^forward\b/.test(pass.label);
       [...desc.colorAttachments].forEach((c, i) => { if (c) pass.color.push(attachment(`color${i}`, c)); });
       if (desc.depthStencilAttachment) pass.depth = attachment('depth', desc.depthStencilAttachment);
-      wrapPass(encoder, real, pass, desc);
+      wrapPass(toBuffer, real, pass, desc);
       return real;
     };
     const beginCompute = encoder.beginComputePass.bind(encoder);

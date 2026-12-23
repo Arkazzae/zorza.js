@@ -36,6 +36,9 @@ export interface CapturedAttachment {
   format: string;
   width: number;
   height: number;
+  /** The mip level and array layer (or 3D slice) of the texture that were copied, when not 0. WebGPU only. */
+  mipLevel?: number;
+  layer?: number;
   bytesPerPixel: number;
   data: Uint8Array;
 }
