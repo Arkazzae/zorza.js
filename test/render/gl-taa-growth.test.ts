@@ -101,3 +101,36 @@ test('WebGL 2: on the frame the set grows, previous ratios are read where they a
     engine.destroy();
   }
 });
+
+test('WebGL 2: a view list drawn between two frames of a camera leaves it the poses of its own last frame', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const seen = emulate(fake.gl);
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low' });
+  try {
+    engine.post.taa = true;
+    const mesh = buildMesh({ name: 'bank', positions: [-1, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] });
+    const scene = await engine.createScene({ meshes: [mesh], textures: [], materials: [{ name: 'stone' }], statics: [] });
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 3, 5, 0, 0, 0);
+    const views = await engine.prepareViews(scene, [{ camera }]);
+    const mover = scene.add(0, { position: [0.5, 0, 0] });
+    let now = 0;
+    const own = (): number[] => {
+      seen.previous = null;
+      engine.frame(scene, camera, (now += 16));
+      assert.ok(seen.previous !== null, 'the movers read a previous copy');
+      return texel(seen.previous, 2);
+    };
+    own(); own();
+    mover.position.x = 0.625;
+    engine.frameViews(scene, views, (now += 16));
+    mover.position.x = 0.75;
+    engine.frameViews(scene, views, (now += 16));
+    // The camera's history shows the instance at 0.5: two list frames uploaded 0.625 and 0.75 since.
+    assert.deepEqual(own(), [0.5, 0, 0]);
+    mover.position.x = 0.875;
+    assert.deepEqual(own(), [0.75, 0, 0], 'and the frame after, its own last again');
+  } finally {
+    engine.destroy();
+  }
+});

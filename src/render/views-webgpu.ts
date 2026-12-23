@@ -230,7 +230,10 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
       if (d.width !== rect.width || d.height !== rect.height) views.slots[i].history.frames = 0;
     }
   }
-  // The first view uploads this frame's poses. Every mover pass needs the previous poses.
+  // The first view uploads this frame's poses. Every mover pass needs the previous poses; the camera's own resolve
+  // keeps those it last drew.
+  const own = r.post.taa;
+  if (own !== null && own.width !== 0 && own.scene === scene) own.snapshot(scene, true);
   for (let i = 0; i < views.slots.length; i++) views.slots[i].r.post.taa?.snapshot(scene);
   const stats = r.stats;
   let draws = 0, triangles = 0, staticDraws = 0, dynamicDraws = 0, firstCanvas = true;

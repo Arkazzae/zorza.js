@@ -81,7 +81,7 @@ export interface GlTaa extends TaaClock {
   scene: object | null;
   /** A single camera's view record (view-record.ts); a camera view writes its slot's instead. */
   readonly record: ViewRecordWriter;
-  snapshot(scene: GlRenderScene): void;
+  snapshot(scene: GlRenderScene, hold?: boolean): void;
   /** Before the frame uniform's upload: the jitter into `f` and the stats, or (`on` false) zero stats and, turned off, its targets freed. */
   begin(record: ViewRecordWriter, scene: object, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean): void;
   /**
@@ -427,9 +427,12 @@ function buildGlTaa(
   let frameU32: Uint32Array | null = null;
   /** Frees the table copies (TAA turned off, or destroyed). */
   const born = createTaaBornSlots(), zeros = new Float32Array(BORN_RUN * 8);
+  // The transform table a copy held for the camera's next frame was taken from, else null.
+  let held: GlTexture | null = null;
   const dropCopies = (): void => {
     release(mem, prev.transforms); release(mem, prev.joints); release(mem, prev.blocks);
     prev.transforms = prev.joints = prev.blocks = null;
+    held = null;
   };
   const framebuffer = (): WebGLFramebuffer => {
     const fbo = gl.createFramebuffer();
@@ -630,18 +633,22 @@ function buildGlTaa(
 
     viewScale: 0, outputWidth: 0,
     velocityTexture: () => t.velocity?.handle ?? null,
-    snapshot(glScene) {
+    snapshot(glScene, hold) {
       const m = moversData;
       const transforms = glScene.dynamic.stores.tables[STORE_TRANSFORMS].texture, joints = glScene.jointTable.texture;
-      prev.transforms = snapshot(transforms, prev.transforms, 'taa previous transforms');
-      prev.joints = snapshot(joints, prev.joints, 'taa previous joints');
-      m[MV_COUNTS] = transforms.width * transforms.height; m[MV_COUNTS + 1] = joints.width * joints.height;
-      // The copy's stretch region, unknown for another scene. A set that grew since was uploaded whole in its new layout.
-      m[MV_COUNTS + 3] = glScene === moversScene ? glScene.dynamic.capacity * 2 : -1;
-      const blocks = glScene.morph === null ? null : glScene.morph.blocks.texture;
-      if (blocks !== null) prev.blocks = snapshot(blocks, prev.blocks, 'taa previous morph blocks', gl.RGBA32UI);
-      zeroBornSlots(glScene.dynamic, prev.transforms);
-      m[MV_BLOCKS] = blocks === null ? 0 : blocks.width * blocks.height;
+      // A held copy stands until the camera's own frame, unless the set grew or its table was replaced.
+      if (held !== transforms || m[MV_COUNTS + 3] !== glScene.dynamic.capacity * 2) {
+        prev.transforms = snapshot(transforms, prev.transforms, 'taa previous transforms');
+        prev.joints = snapshot(joints, prev.joints, 'taa previous joints');
+        m[MV_COUNTS] = transforms.width * transforms.height; m[MV_COUNTS + 1] = joints.width * joints.height;
+        // The copy's stretch region, unknown for another scene. A set that grew since was uploaded whole in its new layout.
+        m[MV_COUNTS + 3] = glScene === moversScene ? glScene.dynamic.capacity * 2 : -1;
+        const blocks = glScene.morph === null ? null : glScene.morph.blocks.texture;
+        if (blocks !== null) prev.blocks = snapshot(blocks, prev.blocks, 'taa previous morph blocks', gl.RGBA32UI);
+        m[MV_BLOCKS] = blocks === null ? 0 : blocks.width * blocks.height;
+      }
+      held = hold ? transforms : null;
+      zeroBornSlots(glScene.dynamic, prev.transforms!);
       moversScene = glScene;
     },
 

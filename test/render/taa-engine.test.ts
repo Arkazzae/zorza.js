@@ -423,6 +423,46 @@ test('taa: morph instances draw their velocity under the morph draw group, from 
   }
 });
 
+test('taa: a view list drawn between two frames of a camera takes the camera\'s copy of the poses before its own upload', async () => {
+  const { engine, fake, restore } = await start();
+  try {
+    engine.post.taa = true;
+    const scene = await engine.createScene({ ...content(), meshes: [panel, panel] });
+    const h = scene.add(1);
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    const views = await engine.prepareViews(scene, [{ camera }]);
+    const dev = fake.device() as unknown as { queue: { writeBuffer(b: Refs, ...a: unknown[]): void; submit(list: Refs[]): void } };
+    const events: string[] = [];
+    const write = dev.queue.writeBuffer.bind(dev.queue), submit = dev.queue.submit.bind(dev.queue);
+    dev.queue.writeBuffer = (b, ...a) => { if (b.label === 'dynamic transforms') events.push('upload'); write(b, ...a); };
+    dev.queue.submit = (list) => {
+      if (list.some((cb) => cb.refs?.some((r) => r.kind === 'buffer' && r.label === 'taa previous'))) events.push('copy');
+      submit(list);
+    };
+    let now = 0;
+    const frame = (x: number, draw: () => void): string => {
+      events.length = 0;
+      h.position.x = x;
+      draw();
+      return events.join();
+    };
+    const own = (x: number): string => frame(x, () => engine.frame(scene, camera, (now += 16)));
+    const list = (x: number): string => frame(x, () => engine.frameViews(scene, views, (now += 16)));
+    own(0);
+    assert.equal(own(1), 'copy,upload');
+    assert.equal(list(2), 'copy,upload', 'the poses the camera last drew');
+    assert.equal(list(3), 'upload', 'kept across a second list frame');
+    assert.equal(own(4), 'upload', 'the camera\'s own frame reads them');
+    assert.equal(own(5), 'copy,upload');
+    assert.deepEqual(fake.misuse, []);
+    views.release();
+    scene.destroy();
+  } finally {
+    restore();
+  }
+});
+
 test('taa with camera views: their frames neither load nor draw it; the canvas frame does', async () => {
   const { engine, labels, restore } = await start();
   try {

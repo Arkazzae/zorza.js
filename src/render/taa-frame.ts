@@ -111,7 +111,7 @@ export interface TaaFrame {
   /** The resolve's inputs and the previous depth's copy, filled in each frame (encodeTaaFrame). */
   readonly inputs: { -readonly [K in keyof TaaInputs]: TaaInputs[K] };
   readonly depthCopy: { readonly from: GPUTexelCopyTextureInfo; readonly to: GPUTexelCopyTextureInfo; readonly size: [number, number] };
-  readonly snapshot: (scene: RenderScene) => void;
+  readonly snapshot: (scene: RenderScene, hold?: boolean) => void;
   readonly cut: () => void;
   /** Makes the movers' pipelines of a new scene's kinds as load work (renderer.ts createRenderScene). */
   readonly forScene: (scene: RenderScene) => Promise<void>;
@@ -156,7 +156,7 @@ export async function createTaaFrame(
     viewScale: 0, outputWidth: 0, previousDepth: null,
     inputs: { color: null!, format: 'rgba16float', depth: null!, velocity: null!, renderWidth: 0, renderHeight: 0, reproject: null!, reset: false },
     depthCopy: { from: { texture: null! }, to: { texture: null! }, size: [0, 0] },
-    snapshot: (scene) => { if (tf.movers !== null) snapshotTaaPrevious(tf, tf.movers, scene); },
+    snapshot: (scene, hold) => { if (tf.movers !== null) snapshotTaaPrevious(tf, tf.movers, scene, hold); },
     cut: () => { tf.reset = true; tf.record.invalidate('cut'); },
     forScene: (scene) => moversForScene(tf, scene),
   };
@@ -200,6 +200,8 @@ export interface TaaMovers {
   readonly zeros: Float32Array;
   /** The copy's command buffer, submitted on its own (snapshotTaaPrevious). */
   readonly submitList: GPUCommandBuffer[];
+  /** The transform buffer a copy held for the camera's next frame was taken from, else null. */
+  held: GPUBuffer | null;
   desc: GPURenderPassDescriptor | null;
   descDepth: GPUTextureView | null;
   descColor: GPUTextureView | null;
@@ -256,7 +258,7 @@ export async function createTaaMovers(tf: TaaFrame, mem: GpuMemory, forward: For
     viewParams, viewData, viewU32: new Uint32Array(viewData.buffer),
     viewGroup: device.createBindGroup({ label: 'taa movers view', layout: viewLayout, entries: [{ binding: 0, resource: { buffer: viewParams } }] }),
     emptyGroup: device.createBindGroup({ label: 'taa movers empty', layout: emptyLayout, entries: [] }),
-    viewLayout, emptyLayout, prevLayout, prev: null, prevSizes: [-1, -1, -1], prevGroup: null, born: createTaaBornSlots(), zeros: new Float32Array(BORN_RUN * 8), submitList: [null!], desc: null, descDepth: null, descColor: null,
+    viewLayout, emptyLayout, prevLayout, prev: null, prevSizes: [-1, -1, -1], prevGroup: null, born: createTaaBornSlots(), zeros: new Float32Array(BORN_RUN * 8), submitList: [null!], held: null, desc: null, descDepth: null, descColor: null,
   };
   await Promise.all([makeMover(tf, m, 0), makeMover(tf, m, MOVER_SKINNED)]);
   tf.movers = m;
@@ -367,15 +369,18 @@ function requestHookMover(tf: TaaFrame, m: TaaMovers, def: HookDef, kind: number
 /**
  * Copies the scene's transform slots, joint rows and dynamic morph blocks, as the GPU holds them before this frame's
  * upload, into the previous ones (three regions of one buffer, their bounds in the movers' uniform): a command buffer
- * of its own, submitted before the frame's writes, which the queue runs after it. The copy grows with the buffers; a
+ * of its own, submitted before the frame's writes, which the queue runs after it. With `hold` (a view list's frame,
+ * before its upload) the copy is kept for the camera's next frame. The copy grows with the buffers; a
  * slot past it, like one that took a new instance (zeroed here), has no previous transform (the shader).
  */
-function snapshotTaaPrevious(tf: TaaFrame, m: TaaMovers, scene: RenderScene): void {
+function snapshotTaaPrevious(tf: TaaFrame, m: TaaMovers, scene: RenderScene, hold = false): void {
   const device = tf.device, transforms = scene.dynamic.stores.transformBuffer, joints = scene.jointBuffer;
   // WebGPU's morph store (morph.ts createWebGpuMorphStore).
   const morph = (scene.dynamic.morph?.store as WebGpuMorphStore | undefined)?.buffer ?? null;
   const t = transforms.size, j = joints.size, b = morph === null ? 0 : morph.size, sizes = m.prevSizes;
+  let stale = m.held !== transforms;
   if (m.prev === null || sizes[0] !== t || sizes[1] !== j || sizes[2] !== b) {
+    stale = true;
     release(tf.mem, m.prev);
     m.prev = createBuffer(device, tf.mem, 'taa previous', t + j + b, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
     sizes[0] = t; sizes[1] = j; sizes[2] = b;
@@ -383,13 +388,16 @@ function snapshotTaaPrevious(tf: TaaFrame, m: TaaMovers, scene: RenderScene): vo
     const u = m.viewU32;
     u[VV_REGIONS] = t / 16; u[VV_REGIONS + 1] = (t + j) / 16; u[VV_REGIONS + 2] = (t + j + b) / 16;
   }
-  const e = device.createCommandEncoder();
-  e.copyBufferToBuffer(transforms, 0, m.prev, 0, t);
-  e.copyBufferToBuffer(joints, 0, m.prev, t, j);
-  if (morph !== null) e.copyBufferToBuffer(morph, 0, m.prev, t + j, b);
-  m.submitList[0] = e.finish();
-  device.queue.submit(m.submitList);
-  m.submitList[0] = null!;
+  if (stale) {
+    const e = device.createCommandEncoder();
+    e.copyBufferToBuffer(transforms, 0, m.prev, 0, t);
+    e.copyBufferToBuffer(joints, 0, m.prev, t, j);
+    if (morph !== null) e.copyBufferToBuffer(morph, 0, m.prev, t + j, b);
+    m.submitList[0] = e.finish();
+    device.queue.submit(m.submitList);
+    m.submitList[0] = null!;
+  }
+  m.held = hold ? transforms : null;
   zeroBornSlots(tf, m, scene, t);
 }
 
