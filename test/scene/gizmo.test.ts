@@ -10,6 +10,7 @@ import { addMany } from '../../src/scene/many.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { createOrbit } from '../../src/scene/orbit.ts';
 import type { Instance } from '../../src/scene/instance.ts';
+import { COMPILE_FLAGS } from '../allocations/flag-sets.ts';
 import { runProbe } from '../support/probe-process.ts';
 import {
   add, axisAngle, basis, editingRig, gizmoLength, mul, ORTHOGRAPHIC, PERSPECTIVE, project, qmul, rotate, sub, unit, WHOLE,
@@ -627,7 +628,7 @@ test('bad input is refused with what is wrong', async (t) => {
 });
 
 test('update at rest and during a drag allocates nothing', async () => {
-  const result = await runProbe([fileURLToPath(new URL('./gizmo-alloc-probe.ts', import.meta.url))]);
+  const result = await runProbe([...COMPILE_FLAGS, fileURLToPath(new URL('./gizmo-alloc-probe.ts', import.meta.url))]);
   assert.equal(result.status, 0, result.stderr + result.stdout);
 });
 
