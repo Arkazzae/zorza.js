@@ -56,7 +56,7 @@ const texel = (t: Table, at: number): number[] => [...t.data.subarray(at * 4, at
 /** A slot whose rotation the copy holds as all zeros has no previous transform (the shader's mark). */
 const forgotten = (t: Table, slot: number): boolean => t.data.subarray((slot * 2 + 1) * 4, (slot * 2 + 1) * 4 + 4).every((v) => v === 0);
 
-test('WebGL 2: on the frame the set grows, previous ratios are read where they are and every new slot is new', async () => {
+test('WebGL 2: on the frame the set grows, previous ratios are read where they are and moved or new slots have no previous pose', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const seen = emulate(fake.gl);
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low' });
@@ -90,7 +90,13 @@ test('WebGL 2: on the frame the set grows, previous ratios are read where they a
     const third = Math.fround(1 / 3);
     assert.equal(seen.counts[3], capacity * 2, 'where the stretch region of the copy starts');
     assert.deepEqual(texel(previous, seen.counts[3] + 1), [third, 1, third]);
+    // The growth uploaded the mover's new pose over its old one: it must not be read as unmoved.
+    assert.ok(forgotten(previous, 2), 'the moved slot');
     for (let slot = 4; slot < 8; slot++) assert.ok(forgotten(previous, slot), `new slot ${slot}`);
+    assert.ok(!forgotten(previous, 1) && !forgotten(previous, 3), 'still instances keep theirs');
+
+    previous = frame();
+    for (let slot = 1; slot < 8; slot++) assert.ok(!forgotten(previous, slot), `slot ${slot} the frame after`);
   } finally {
     engine.destroy();
   }

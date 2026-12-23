@@ -400,10 +400,12 @@ export function createTaaBornSlots(): TaaBornSlots {
 
 /**
  * Fills `born` from the slots written since the last upload. Call it before prepareDynamic. The first look at a set
- * finds none: a history starts there. Allocates only when the set is new or grew.
+ * finds none: a history starts there. A set that grew since the last look uploaded its present transforms as it did,
+ * over last frame's, so then every written slot is listed. Allocates only when the set is new or grew.
  */
 export function findBornSlots(born: TaaBornSlots, set: DynamicSet): void {
-  if (born.set !== set || born.seen.length < set.capacity) {
+  const grew = born.set === set && born.seen.length < set.capacity;
+  if (born.set !== set || grew) {
     const seen = new Int32Array(set.capacity);
     seen.set(born.set === set ? born.seen : set.handles.subarray(0, set.capacity));
     born.seen = seen;
@@ -411,13 +413,14 @@ export function findBornSlots(born: TaaBornSlots, set: DynamicSet): void {
     born.set = set;
   }
   born.count = 0;
-  for (let k = 0; k < set.dirtyCount; k++) noteSlot(born, set, set.dirtyList[k]);
-  for (let h = set.rangeFirst; h < set.rangeEnd; h++) noteSlot(born, set, h);
+  for (let k = 0; k < set.dirtyCount; k++) noteSlot(born, set, set.dirtyList[k], grew);
+  // A slot of the dirty list is not listed twice.
+  for (let h = set.rangeFirst; h < set.rangeEnd; h++) if (!grew || set.dirty[h] === 0) noteSlot(born, set, h, grew);
 }
 
-function noteSlot(born: TaaBornSlots, set: DynamicSet, slot: number): void {
+function noteSlot(born: TaaBornSlots, set: DynamicSet, slot: number, grew: boolean): void {
   const handle = set.handles[slot];
-  if (born.seen[slot] === handle) return;
+  if (!grew && born.seen[slot] === handle) return;
   born.seen[slot] = handle;
   born.list[born.count++] = slot;
 }
