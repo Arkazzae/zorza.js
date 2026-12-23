@@ -42,7 +42,7 @@ import { createPostChain, initPostPipelines, PASS_COUNT, type PostChain } from '
 import { renderFrame, type FrameTime, type Renderer, type RenderScene, type ViewDestination, type ViewSpan } from './renderer.ts';
 import { initDepthResolve } from './post-depth-pass.ts';
 import { createTargets } from './targets.ts';
-import { createViewRecord, type ViewRecordWriter } from './view-record.ts';
+import { createViewRecord, type ViewRecordWriter } from './taa-math.ts';
 import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
 
 /** One camera view: its camera, its destination (CANVAS or a view target's ordinal), rectangle and mask. */

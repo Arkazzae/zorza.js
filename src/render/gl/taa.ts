@@ -44,14 +44,35 @@ import type { GlPrograms } from './programs.ts';
 import type { GlRenderScene } from './scene.ts';
 import { bindVao, pointVao } from './vertex.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
-import { createViewRecord, type ViewRecordWriter } from '../view-record.ts';
+import {
+  createViewRecord,
+  type ViewRecordWriter,
+  MV_BLOCKS,
+  MV_COUNTS,
+  MV_CURRENT,
+  MV_HOOK,
+  MV_JITTERED,
+  MV_PREVIOUS,
+  MV_RECT,
+  TAA_MOVERS_VIEW,
+  TAA_PARAMS,
+  TAA_VELOCITY_PARAMS,
+  taaBeginFrame,
+  taaSource,
+  trackPanels,
+  TP_PREV,
+  TP_RECT,
+  TP_REPROJECT,
+  VEL_INV_VIEW_PROJ,
+  VEL_PREV_VIEW_PROJ,
+  VEL_RECT,
+  type TaaClock,
+  createTaaBornSlots,
+  findBornSlots,
+} from '../taa-math.ts';
 import { F_COUNTS, F_INV_VIEW_PROJ, F_JITTER, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ } from '../frame-uniforms.ts';
 import type { PostSettings } from '../post-settings.ts';
 import type { Stats } from '../stats.ts';
-import {
-  MV_BLOCKS, MV_COUNTS, MV_CURRENT, MV_HOOK, MV_JITTERED, MV_PREVIOUS, MV_RECT, TAA_MOVERS_VIEW, TAA_PARAMS, TAA_VELOCITY_PARAMS,
-  taaBeginFrame, taaSource, trackPanels, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock, createTaaBornSlots, findBornSlots,
-} from '../taa-math.ts';
 
 /** The most transform slots one write of zeros covers. */
 const BORN_RUN = 64;
@@ -79,7 +100,7 @@ export interface GlTaa extends TaaClock {
   viewScale: number;
   /** The scene of the last frame begun. */
   scene: object | null;
-  /** A single camera's view record (view-record.ts); a camera view writes its slot's instead. */
+  /** A single camera's view record (taa-math.ts); a camera view writes its slot's instead. */
   readonly record: ViewRecordWriter;
   snapshot(scene: GlRenderScene, hold?: boolean): void;
   /** Before the frame uniform's upload: the jitter into `f` and the stats, or (`on` false) zero stats and, turned off, its targets freed. */

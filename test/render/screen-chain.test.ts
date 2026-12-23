@@ -317,7 +317,7 @@ for (const float of [true, false]) {
 }
 
 // ---------------------------------------------------------------------------
-// The history against the per-view record (view-record.ts): cuts and frame gaps
+// The history against the per-view record (taa-math.ts): cuts and frame gaps
 
 /** A trail alone, so the one history flag of the chain is its source's (rect 2 of its uniform, the third float). */
 const TRAILING: ScreenPassDesc[] = [{ name: 'trail', hook: TRAIL, output: {}, history: true, inputs: { last: 'history' }, stage: 'after-temporal' }];

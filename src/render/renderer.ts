@@ -17,7 +17,7 @@ import type { GpuIrradianceGrid } from './irradiance-grid-webgpu.ts';
 import type { IrradianceGridSource } from './irradiance-grid.ts';
 import { createBufferWithData, replaceBuffer } from '../gpu/resources-webgpu.ts';
 import { createMipGenerator, type MipGenerator } from '../gpu/mipmaps.ts';
-import type { ViewRecordWriter } from './view-record.ts';
+import type { ViewRecordWriter } from './taa-math.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES } from '../core/handle.ts';
@@ -77,7 +77,6 @@ import { initDepthResolve } from './post-depth-pass.ts';
 import type { ScreenChain } from './screen-chain.ts';
 import type { SceneScreen } from './screen-output.ts';
 import type { ScreenHookDef, ScreenHookDesc } from './screen-hooks.ts';
-import type { ScreenPassDesc } from './hook-core.ts';
 import type { ScreenChainPlan } from './screen-chain-plan.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
 import { copyPassTimes } from './pass-timers.ts';
@@ -85,7 +84,7 @@ import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHis
 import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
 import { createShadowPipelines, ensureShadowHook, ensureShadowMorph, ensureShadowStretch, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
-import { engineModuleNames, type HookDef, type HookDesc } from './hook-core.ts';
+import { type ScreenPassDesc, engineModuleNames, type HookDef, type HookDesc } from './hook-core.ts';
 import { hookTools, loadHookTools, usesGeometryHooks, usesScreenHook } from './hook-tools.ts';
 import type { ShaderDesc } from './material-shaders.ts';
 import { forwardModuleWgsl, loadCoatText, loadGlassText, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
@@ -184,7 +183,7 @@ export interface Renderer {
   readonly timer: GpuTimer;
   /** A camera view's GPU span (views-webgpu.ts), or null: a single-camera frame's is its timer's. */
   readonly span: ViewSpan | null;
-  /** A camera view's record (view-record.ts), or null: a single camera's is its temporal resolve's, once loaded. */
+  /** A camera view's record (taa-math.ts), or null: a single camera's is its temporal resolve's, once loaded. */
   readonly record: ViewRecordWriter | null;
   readonly stats: Stats;
   readonly history: StatsHistory;
