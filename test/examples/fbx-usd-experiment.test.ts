@@ -1,12 +1,12 @@
-// The USD converter and the USDZ writer of examples/fbx-usd-experiment, on small files written here. Every
+// The USD converter and the USDZ writer of test/examples/fbx-usd, on small files written here. Every
 // expected position is worked out by hand from the formats' transform rules.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { toGlb, type Converted } from '../../tools/fbx/scene.ts';
-import { importUsd } from '../../examples/fbx-usd-experiment/usd.ts';
-import { glbToUsdz } from '../../examples/fbx-usd-experiment/usdz-export.ts';
-import { readZip, writeZip } from '../../examples/fbx-usd-experiment/usdz.ts';
+import { importUsd } from './fbx-usd/usd.ts';
+import { glbToUsdz } from './fbx-usd/usdz-export.ts';
+import { readZip, writeZip } from './fbx-usd/usdz.ts';
 import { exportGltf } from '../../src/exchange/index.ts';
 import { buildPack } from '../../src/pack/index.ts';
 import { fixture } from '../exchange/gltf-fixture.ts';

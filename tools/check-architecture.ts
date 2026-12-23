@@ -295,10 +295,6 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   examples: [
     { to: 'src/*', why: 'test pages use the engine as a game does' },
     { to: 'shaders', why: 'test pages' },
-    {
-      to: 'tools/fbx/scene.ts', from: ['examples/fbx-usd-experiment/main.ts', 'examples/fbx-usd-experiment/matrix.ts', 'examples/fbx-usd-experiment/usd.ts'],
-      why: 'the USD experiment builds its scene as the FBX converter of the CLI does; the module has no Node code', exception: true,
-    },
   ],
   bench: [
     { to: 'src/*', why: 'the benchmark adapters' },

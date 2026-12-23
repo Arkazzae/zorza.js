@@ -1,4 +1,4 @@
-// Runs the converters of examples/fbx-usd-experiment over a list of files, for the record's counts and times. Not a
+// Runs the converters of test/examples/fbx-usd over a list of files, for the record's counts and times. Not a
 // test. Usage: node test/examples/fbx-usd-corpus.ts <list of paths, one a line> <output folder>
 // .usd, .usda, .usdc and .usdz become .glb; .glb becomes .usdz (FBX files are converted by `zorzajs fbx`). Textures are looked for beside each file and
 // below its folder only.
@@ -6,8 +6,8 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { toGlb } from '../../tools/fbx/scene.ts';
-import { importUsd } from '../../examples/fbx-usd-experiment/usd.ts';
-import { glbToUsdz } from '../../examples/fbx-usd-experiment/usdz-export.ts';
+import { importUsd } from './fbx-usd/usd.ts';
+import { glbToUsdz } from './fbx-usd/usdz-export.ts';
 
 const [list, folder] = process.argv.slice(2);
 if (!folder) throw new Error('usage: node test/examples/fbx-usd-corpus.ts <list> <output folder>');

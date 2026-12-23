@@ -1,7 +1,7 @@
 // A parser of the usda text format, from the "USD text file format" grammar of the AOUSD Core Specification and the
 // openusd.org documentation: prims, their metadata, attributes with connections and time samples, relationships.
 
-import { fail } from '../../src/core/assert.ts';
+import { fail } from '../../../src/core/assert.ts';
 
 /** A number, a string or token, an asset or path reference, or a tuple or list of these. */
 export type UsdValue = number | string | { readonly asset: string } | { readonly path: string } | null | UsdValue[];

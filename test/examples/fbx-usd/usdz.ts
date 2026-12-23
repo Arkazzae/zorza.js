@@ -1,8 +1,8 @@
 // The USDZ container, from the "Usdz File Format Specification" on openusd.org: a zip archive without compression
 // or encryption, every file's data at a multiple of 64 bytes, the first file the default layer.
 
-import { crc32 } from '../../src/asset/pack-codec.ts';
-import { fail } from '../../src/core/assert.ts';
+import { crc32 } from '../../../src/asset/pack-codec.ts';
+import { fail } from '../../../src/core/assert.ts';
 
 export interface ZipEntry {
   readonly name: string;

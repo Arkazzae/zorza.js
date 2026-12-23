@@ -2,8 +2,8 @@
 // it (openusd.org: UsdGeom and UsdShade schemas, UsdPreviewSurface and usdz specifications). The input is a .glb, so
 // engine content reaches it through `exportGltf`. What USD or this writer does not hold is listed.
 
-import { fail } from '../../src/core/assert.ts';
-import { Losses, type ExchangeLoss } from '../../src/exchange/common.ts';
+import { fail } from '../../../src/core/assert.ts';
+import { Losses, type ExchangeLoss } from '../../../src/exchange/common.ts';
 import { writeZip, type ZipEntry } from './usdz.ts';
 
 const FN = 'glbToUsdz';

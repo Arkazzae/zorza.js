@@ -1,4 +1,4 @@
-// What `zorzajs fbx` and the USD experiment (examples/fbx-usd-experiment) share: a scene under construction, polygon
+// What `zorzajs fbx` and the USD experiment (test/examples/fbx-usd) share: a scene under construction, polygon
 // meshes built into engine meshes, small quaternion math in float64, and the way out through `exportGltf`. No Node
 // code.
 
