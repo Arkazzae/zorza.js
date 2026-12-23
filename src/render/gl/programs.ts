@@ -45,9 +45,6 @@ const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH |
   | FEATURE_FOG | FEATURE_BASE_UV | FEATURE_SECONDARY_UV | FEATURE_DISPLAY_COLOR | FEATURE_GLASS | FEATURE_TRANSMISSION_MAP | FEATURE_THICKNESS_MAP
   | FEATURE_DISPERSION | FEATURE_GLASS_FALLBACK | FEATURE_CLEARCOAT_ALL | FEATURE_IMPOSTOR | FEATURE_VOLUME_FADE;
 
-/** Bits named in a refusal before the bits beyond SUPPORTED (none at present). */
-const FEATURE_NAMES: readonly (readonly [number, string])[] = [];
-
 /** Second-word bits they draw (materials.ts materialFeatures2). */
 const SUPPORTED2 = 0x1ff;
 
@@ -56,11 +53,10 @@ const SUPPORTED2 = 0x1ff;
  * when it can draw it.
  */
 export function unsupportedFeatures(word: number, word2 = 0): string | null {
-  const problems: string[] = [];
-  for (const [bit, name] of FEATURE_NAMES) if (word & bit) problems.push(name);
-  if (problems.length === 0 && (word & ~SUPPORTED) !== 0) problems.push(`feature bits 0x${((word & ~SUPPORTED) >>> 0).toString(16)}`);
-  if ((word2 & ~SUPPORTED2) !== 0) problems.push(`second-word feature bits 0x${((word2 & ~SUPPORTED2) >>> 0).toString(16)}`);
-  return problems.length > 0 ? problems.join(', ') : null;
+  const extra = (word & ~SUPPORTED) >>> 0, extra2 = (word2 & ~SUPPORTED2) >>> 0;
+  if (extra === 0 && extra2 === 0) return null;
+  return [extra !== 0 && `feature bits 0x${extra.toString(16)}`, extra2 !== 0 && `second-word feature bits 0x${extra2.toString(16)}`]
+    .filter(Boolean).join(', ');
 }
 
 export interface GlForwardProgram {
@@ -141,6 +137,8 @@ export interface GlPrograms {
    * draws one (gl/scene.ts); null before, as no impostor variant starts without it.
    */
   impostorText: ((vertex: string, fragment: string) => { vertex: string; fragment: string }) | null;
+  /** Adds the shaped lights of zorzajs/lights to a forward fragment text (src/lights/shapes.ts), set by their scenes. */
+  lamp?: (fragment: string, features2: number) => string;
   /** Programs linked so far (stats.pipelines). */
   linked: number;
   irradianceText?: {
@@ -191,7 +189,7 @@ export function optionsOf(word: number, layout: number, alpha: number, customEnv
     clearcoat: lit && (word & FEATURE_CLEARCOAT) !== 0, mapClearcoat: lit && (word & FEATURE_CLEARCOAT_MAP) !== 0,
     mapClearcoatRoughness: lit && (word & FEATURE_CLEARCOAT_ROUGHNESS_MAP) !== 0, mapClearcoatNormal: lit && (word & FEATURE_CLEARCOAT_NORMAL_MAP) !== 0,
     impostor,
-    ...(word2 !== 0 ? { features2: word2 } : {}),
+    features2: word2,
   };
 }
 
@@ -253,9 +251,12 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
   const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl);
   let stock = o.glass && o.clearcoat ? p.coatGlass!.glsl(forwardFragmentGlsl(o, p.rangeCompressed)) : forwardFragmentGlsl(o, p.rangeCompressed);
-  if (o.features2) stock = optional.m!.glsl!(stock, o.features2);
+  // The second word below bit 16 is the material lobes'; above it, the shaped lights' (src/lights/lamp-bits.ts).
+  const lobes = o.features2! & 65535;
+  if (lobes) stock = optional.m!.glsl!(stock, lobes);
   // A lobe program's maps take the hook textures' units, all of the slots' (shaders/gl/lobes.glsl.ts bindLobes).
-  const base = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hook?.textures.length ?? (o.features2 ? 6 : 0)) : stock;
+  const grid = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hook?.textures.length ?? (lobes ? 6 : 0)) : stock;
+  const base = p.lamp ? p.lamp(grid, o.features2!) : grid;
   const fragment = o.volumeGlass || o.volumeFade ? p.volumeGlass!.volumeForwardGlsl(base, o.volumeGlass === true, o.additive === true) : base;
   // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.
   const texts = hook !== null ? glHookTools().gl.hookForwardGlsl(vertex, fragment, hook)
@@ -346,7 +347,8 @@ export function planVariant(p: GlPrograms, features: FeatureTable, variant: numb
   // depth program otherwise. One that casts runs its vertex function there too; a surface function does not reach it.
   const casts = depth !== null && (hook === null || hook.castShadows);
   const depthHook = casts && hook !== null && hook.vertex ? hook : null;
-  const stock = optionsOf(word, layout, alpha, custom, forwardMode, word2);
+  // The shaped lights' bits of the forward mode (src/lights/lamp-bits.ts, 16-18) go on as bits of the second word.
+  const stock = optionsOf(word, layout, alpha, custom, forwardMode, word2 | forwardMode & 458752);
   const grid = (forwardMode & GL_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alpha, hook);
   return { layout, alpha, doubleSided, word, forward: grid ? { ...stock, irradianceGrid: (forwardMode & GL_IRRADIANCE_SET) !== 0 ? 'set' : true } : stock, depth: casts ? depth : null, hook, depthHook };
 }

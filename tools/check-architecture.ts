@@ -208,6 +208,12 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render', why: 'it reads a frame of the scene, through the frame hook' },
     { to: 'shaders/readback-depth.wgsl.ts', why: 'the depth resolve a depth read may have to make, loaded by it alone' },
   ],
+  'src/lights': [
+    { to: 'src/core', why: 'the shaped lights (zorzajs/lights) refuse bad options with the load-time error class' },
+    { to: 'src/render', why: 'their records are light records, and their forward text edits sit with the frame set edits' },
+    { to: 'src/scene-contract', why: 'the light descriptions they return' },
+    { to: 'shaders', why: 'the forward text of each shape, loaded with the scene that draws it' },
+  ],
   'src/screen-effects': [
     { to: 'src/core', why: 'the optional screen effects (zorzajs/screen-effects) refuse bad options with the load-time error class' },
     { to: 'src/render/hook-core.ts', typeOnly: true, why: 'each effect is a list of screen passes' },

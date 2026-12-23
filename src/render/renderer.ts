@@ -32,7 +32,7 @@ import {
   F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_JITTER, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
 } from './material-layout.ts';
 import { createFrameUniforms, uploadFrameUniforms } from './frame-uniforms-webgpu.ts';
-import { lightCount, writeLight, type LightList } from './lights.ts';
+import { lightCount, writeLight, type LightList, type Lamped } from './lights.ts';
 import { createLightList, uploadLights } from './lights-webgpu.ts';
 import {
   checkMaterialOverride, coatCode, declaresCoat, declaresOptional, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR,
@@ -787,6 +787,8 @@ async function buildRenderScene(
   // What the scene can never take, so its pipelines can leave it out (forward-frame.ts): no cluster grid, no light with
   // a shadow view, no lightmaps, and its environment's one path. Every view of the scene draws with these pipelines.
   const lightCapacity = Math.max(opts.maxLights ?? 64, content.lights.length);
+  // Shaped lights (zorzajs/lights) bring their own code: a light of theirs carries the loader.
+  const lamp = await (content.lights.find(l => (l as Lamped).lamp) as Lamped | undefined)?.lamp!(content, opts);
   // A scene with a shadow-casting light awaits the shadow pipelines issued at the start; one without never uses them.
   const casts = r.shadowsReady !== null && content.lights.some(l => l.castShadows === true);
   const irradianceGrid = opts.irradianceGrid === undefined ? undefined
@@ -796,7 +798,7 @@ async function buildRenderScene(
     shadows: casts,
     lightmaps: content.lightmaps !== undefined,
     ggx: environment.ggx,
-  }) | volumeMode | (irradianceGrid?.mode ?? 0);
+  }) | volumeMode | (irradianceGrid?.mode ?? 0) | lamp?.m!;
   if ((frameSet & (FRAME_VOLUME_GLASS | FRAME_VOLUME_FADE)) !== 0) {
     r.forward.volumeText ??= await import('../../shaders/volume-glass.wgsl.ts');
   }
@@ -929,8 +931,8 @@ async function buildRenderScene(
   }
   const morph = morphLoad !== null ? (await morphLoad).createMorphMeshes(device, mem, allMeshes, arena) : null;
 
-  const lights = createLightList(device, mem, lightCapacity);
-  content.lights.forEach((l, i) => writeLight(lights, i, l));
+  const lights = createLightList(device, mem, lamp?.n ?? lightCapacity);
+  lamp ? lamp.f(lights) : content.lights.forEach((l, i) => writeLight(lights, i, l));
   // Shadow atlas and light clusters exist before group 0 is created: bundles capture it.
   const shadows = createShadowSystem(device, mem, casts ? r.shadowPipelines : null, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW], shadowFrame);
   if ((frameSet & FRAME_NO_SHADOWS) !== 0 && shadows.viewCount > 0) fail('createScene: shadow views exist in a scene whose pipelines left shadows out');
@@ -939,7 +941,7 @@ async function buildRenderScene(
     shadows.animated = true; shadows.cacheEnabled = false; shadows.materialStride = materials.count;
     shadows.fieldStride = fieldLayout === null ? 0 : fieldLayout.vec4s;
   }
-  const clusters = createClusterLights(device, mem, lights.capacity, opts.lightCulling ?? 'auto', r.res.emptyClusterGrid, r.res.emptyClusterLights);
+  const clusters = createClusterLights(device, mem, lightCapacity, opts.lightCulling ?? 'auto', r.res.emptyClusterGrid, r.res.emptyClusterLights);
   const lightmaps = content.lightmaps ? uploadLightmaps(device, mem, content.lightmaps) : r.res.emptyLightmaps;
   // The ambient cube exists before group 0 too, and is never replaced: bundles capture group 0.
   const ambientCube = createAmbientCube(device, mem, r.ambient, environment.irradiance, r.timer.writes[PASS_AMBIENT]);

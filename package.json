@@ -62,6 +62,7 @@
     "./compute": "./src/compute/index.ts",
     "./video": "./src/video/index.ts",
     "./readback": "./src/readback/index.ts",
+    "./lights": "./src/lights/index.ts",
     "./package.json": "./package.json"
   },
   "files": [

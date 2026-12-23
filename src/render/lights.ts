@@ -50,6 +50,18 @@ const LIGHT_SPOT: u32 = ${LIGHT_SPOT}u;
 const LIGHT_DIRECTIONAL: u32 = ${LIGHT_DIRECTIONAL}u;
 `;
 
+/** What a scene with lights of zorzajs/lights needs at load (src/lights/shapes.ts Lamps). */
+export interface LoadedLamps {
+  readonly n: number;
+  readonly m: number;
+  f(list: LightList): void;
+}
+
+/** A light of zorzajs/lights: it carries the loader of its shape. */
+export interface Lamped {
+  readonly lamp?: (content: object, options: object, programs?: object) => Promise<LoadedLamps>;
+}
+
 /**
  * The scene's lights: the records (CPU copy) and B, the backend's copy (a storage buffer on WebGPU; WebGL 2 keeps
  * none yet: its programs draw no lights). Code that only reads or writes the records takes LightList.
@@ -154,19 +166,20 @@ export function writeLight(list: LightList, i: number, d: LightDesc, keepDirecti
   if (directional) {
     f.fill(0, o + L_POS, o + L_POS + 4);
   } else {
-    f[o + L_POS] = d.position[0]; f[o + L_POS + 1] = d.position[1]; f[o + L_POS + 2] = d.position[2]; f[o + L_POS + 3] = d.range;
+    for (let k = 0; k < 3; k++) f[o + L_POS + k] = d.position[k];
+    f[o + L_POS + 3] = d.range;
   }
   // A light rewritten keeps whether it is visible; a new one is.
   if (list.descs[i] === null) {
     list.liveCount++;
     own[w + O_VISIBLE] = d.visible === false ? 0 : 1;
   }
-  own[w + O_COLOR] = color[0]; own[w + O_COLOR + 1] = color[1]; own[w + O_COLOR + 2] = color[2]; own[w + O_INTENSITY] = intensity;
-  own[w + O_DIR] = dir[0]; own[w + O_DIR + 1] = dir[1]; own[w + O_DIR + 2] = dir[2];
-  own[w + O_INNER] = name === 'spot' ? d.innerAngle : 0; own[w + O_OUTER] = name === 'spot' ? d.outerAngle : 0;
-  if (!keepDirection) {
-    f[o + L_DIR] = dir[0] / dirLen; f[o + L_DIR + 1] = dir[1] / dirLen; f[o + L_DIR + 2] = dir[2] / dirLen;
+  for (let k = 0; k < 3; k++) {
+    own[w + O_COLOR + k] = color[k]; own[w + O_DIR + k] = dir[k];
+    if (!keepDirection) f[o + L_DIR + k] = dir[k] / dirLen;
   }
+  own[w + O_INTENSITY] = intensity;
+  own[w + O_INNER] = name === 'spot' ? d.innerAngle : 0; own[w + O_OUTER] = name === 'spot' ? d.outerAngle : 0;
   if (name === 'spot') {
     writeSpotCone(list, i);
   } else {
@@ -174,7 +187,8 @@ export function writeLight(list: LightList, i: number, d: LightDesc, keepDirecti
     f[o + L_COLOR + 3] = 1;
   }
   writeLightColor(list, i);
-  u[o + L_INFO] = kind;
+  // Above the low byte: where a shaped light's data is (src/lights/shapes.ts), which a rewrite keeps.
+  u[o + L_INFO] = u[o + L_INFO] & -256 | kind;
   u[o + L_INFO + 1] = layer;
   u[o + L_INFO + 3] = (d.channels ?? 0xffffffff) >>> 0;
   list.kind[i] = kind;
@@ -200,7 +214,7 @@ function refreshDirectional(list: LightList): void {
 export function writeLightColor(list: LightList, i: number): void {
   const own = list.own, w = i * LIGHT_OWN, f = list.f32, o = i * LIGHT_FLOATS + L_COLOR;
   const k = own[w + O_INTENSITY] * own[w + O_VISIBLE];
-  f[o] = own[w + O_COLOR] * k; f[o + 1] = own[w + O_COLOR + 1] * k; f[o + 2] = own[w + O_COLOR + 2] * k;
+  for (let c = 0; c < 3; c++) f[o + c] = own[w + O_COLOR + c] * k;
   markLight(list, i);
 }
 
@@ -226,7 +240,7 @@ export function writeLightDirection(list: LightList, i: number): void {
   const l = Math.sqrt(x * x + y * y + z * z);
   if (!(l > 0 && l < Infinity)) return;
   const o = i * LIGHT_FLOATS + L_DIR, f = list.f32;
-  f[o] = x / l; f[o + 1] = y / l; f[o + 2] = z / l;
+  for (let k = 0; k < 3; k++) f[o + k] = own[w + O_DIR + k] / l;
   markLight(list, i);
 }
 
@@ -266,8 +280,9 @@ export function setLightPosition(list: LightList, i: number, x: number, y: numbe
 export function setLightDirection(list: LightList, i: number, x: number, y: number, z: number): void {
   const l = Math.sqrt(x * x + y * y + z * z);
   if (!(l > 0 && l < Infinity)) return;
-  const o = i * LIGHT_FLOATS + L_DIR, w = i * LIGHT_OWN + O_DIR;
-  list.f32[o] = x / l; list.f32[o + 1] = y / l; list.f32[o + 2] = z / l;
+  const w = i * LIGHT_OWN + O_DIR;
   list.own[w] = x; list.own[w + 1] = y; list.own[w + 2] = z;
+  const o = i * LIGHT_FLOATS + L_DIR;
+  list.f32[o] = x / l; list.f32[o + 1] = y / l; list.f32[o + 2] = z / l;
   markLight(list, i);
 }
