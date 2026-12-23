@@ -1,4 +1,4 @@
-// Check page of the NURBS and Marching Cubes experiment: the results drawn as ordinary meshes, lit from the camera
+// Check page of the NURBS experiment: the results drawn as ordinary meshes, lit from the camera
 // with back faces culled, and judged by readback. Background is green; a lit white surface never is.
 
 import { buildMesh, type MeshRanges } from '../../src/asset/mesh-builder.ts';
@@ -6,7 +6,6 @@ import type { Geometry } from '../../src/asset/primitives.ts';
 import { createEngine } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
-import { marchingCubes, sampleField } from './marching-cubes.ts';
 import { createNurbsSurface, nurbsSphere, tessellateNurbs, type NurbsSurface } from './nurbs.ts';
 
 const SIZE = 192, SCALE = SIZE / 3;
@@ -96,39 +95,21 @@ async function main(): Promise<void> {
     }
 
     const radius = (x: number, y: number): number => Math.hypot(x, y);
-    const ball = (x: number, y: number, z: number): number => 1 - Math.hypot(x, y, z);
-    const origin = [-1.2, -1.2, -1.2] as const;
-    const cubes = marchingCubes(sampleField(ball, [24, 24, 24], 0.1, origin), { maxTriangles: 20000 });
     const nurbs = tessellateNurbs(nurbsSphere(1), { segments: { u: 48, v: 24 }, maxTriangles: 2208 });
-    for (const [name, geometry] of [['marching cubes sphere', cubes], ['nurbs sphere', nurbs]] as const) {
-      const image = await draw(name, [geometry]);
-      const inside = image.holes((x, y) => radius(x, y) < 0.95), outside = image.holes((x, y) => radius(x, y) > 1.04);
-      check(`${name}: whole disc`, inside.holes === 0 && outside.holes === outside.of, { inside: inside.holes, outsideNotBackground: outside.of - outside.holes });
-      // Lit along the view: outward normals are bright in the middle and darker towards the rim.
-      const centre = image.luma(0, 0), rim = image.luma(0.9, 0);
-      check(`${name}: normals face out`, centre > 150 && rim < centre - 30, { centre, rim });
-    }
+    const image = await draw('nurbs sphere', [nurbs]);
+    const inside = image.holes((x, y) => radius(x, y) < 0.95), outside = image.holes((x, y) => radius(x, y) > 1.04);
+    check('nurbs sphere: whole disc', inside.holes === 0 && outside.holes === outside.of, { inside: inside.holes, outsideNotBackground: outside.of - outside.holes });
+    // Lit along the view: outward normals are bright in the middle and darker towards the rim.
+    const centre = image.luma(0, 0), rim = image.luma(0.9, 0);
+    check('nurbs sphere: normals face out', centre > 150 && rim < centre - 30, { centre, rim });
 
-    const reversed = { ...cubes, indices: cubes.indices.slice().reverse() };
+    const reversed = { ...nurbs, indices: nurbs.indices.slice().reverse() };
     const inward = await draw('control: winding reversed', [reversed]);
     // Only the ambient light reaches them, so the centre falls below what the check above asks of a sphere.
     check('control: reversed winding shows the unlit far side', inward.luma(0, 0) < 150, { centre: inward.luma(0, 0) });
-    const punctured = await draw('control: triangles removed', [without(cubes, (t) => t.every((i) => cubes.positions[i * 3 + 2] > 0.9))]);
+    const punctured = await draw('control: triangles removed', [without(nurbs, (t) => t.every((i) => nurbs.positions[i * 3 + 2] > 0.9))]);
     const hole = punctured.holes((x, y) => radius(x, y) < 0.95);
     check('control: the hole count sees a removed cap', hole.holes > 100, hole);
-
-    const ring = (x: number, y: number, z: number): number => 0.3 - Math.hypot(Math.hypot(x, y) - 0.9, z);
-    const torus = marchingCubes(sampleField(ring, [28, 28, 8], 0.1, [-1.4, -1.4, -0.4]), { maxTriangles: 20000 });
-    const donut = await draw('marching cubes torus', [torus]);
-    const body = donut.holes((x, y) => radius(x, y) > 0.66 && radius(x, y) < 1.14), middle = donut.holes((x, y) => radius(x, y) < 0.54);
-    check('torus: ring without holes around an open middle', body.holes === 0 && middle.holes === middle.of, { ring: body.holes, middle: middle.of - middle.holes });
-
-    // Two chunks as two meshes. Separate meshes need the same quantisation ranges to keep the seam.
-    const chunks = [0, 12].map((from) => marchingCubes(sampleField(ball, [12, 24, 24], 0.1, origin, [from, 0, 0]), { maxTriangles: 20000 }));
-    const box = { aabbMin: [...origin], aabbMax: [1.2, 1.2, 1.2] };
-    const joined = await draw('two chunks, two meshes', chunks, box);
-    const seam = joined.holes((x, y) => radius(x, y) < 0.95);
-    check('chunks: no crack', seam.holes === 0, seam);
 
     const [left, right] = patches();
     const flat = (x: number, y: number): boolean => Math.abs(x) < 1.1 && Math.abs(y) < 1.1;

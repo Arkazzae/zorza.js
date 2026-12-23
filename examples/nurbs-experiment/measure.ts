@@ -1,11 +1,11 @@
-// Sizes and generation times of the two experiments against the built-in sphere and torus at equal error:
-// node examples/nurbs-marching-cubes-experiment/measure.ts
+// Sizes and generation times of the NURBS experiment against the built-in sphere and torus at equal error:
+// node examples/nurbs-experiment/measure.ts
 // The error is the largest distance from the analytic surface over points of every triangle (vertices lie on it, so
 // the insides decide). Each generator gets its smallest listed size that meets the target.
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { sphere, torus, type Geometry } from '../../src/asset/primitives.ts';
-import { marchingCubes, sampleField, type ScalarField } from './marching-cubes.ts';
+import { marchingCubes, sampleField, type ScalarField } from '../../src/asset/marching-cubes.ts';
 import { nurbsSphere, nurbsTorus, tessellateNurbs } from './nurbs.ts';
 
 type Distance = (x: number, y: number, z: number) => number;
