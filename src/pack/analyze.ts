@@ -58,6 +58,22 @@ function dataUris(json: unknown, max: number): { dataChars: number; dataBytes: n
   return { dataChars, dataBytes };
 }
 
+/** The side files of the buffers and images, and where glbFromGltf puts each buffer: one after another, 4-aligned. */
+function sideUris(json: unknown): Pick<GltfSource, 'buffers' | 'images'> {
+  const document = json as { buffers?: { uri?: unknown; byteLength: number }[]; images?: ({ uri?: unknown } | null)[] };
+  const side = (uri: unknown): string | null => (typeof uri === 'string' && !/^data:/i.test(uri) ? uri : null);
+  const buffers: GltfSource['buffers'][number][] = [];
+  let end = 0;
+  for (const { uri, byteLength } of document.buffers ?? []) {
+    // A buffer without a URI is a meshopt fallback, which takes no place.
+    if (uri === undefined) continue;
+    const offset = Math.ceil(end / 4) * 4, path = side(uri);
+    end = offset + byteLength;
+    if (path !== null) buffers.push({ uri: path, offset, length: byteLength });
+  }
+  return { buffers, images: (document.images ?? []).map((image) => side(image?.uri)) };
+}
+
 /**
  * Describes a GLB, a glTF JSON document or a ZRZ1 pack and lists findings. Sizes of textures in memory are estimates,
  * and nothing here says what a frame costs. Rejects with a PackError for input it cannot read.
@@ -81,18 +97,21 @@ export async function analyzeAsset(input: Uint8Array, options: AnalyzeOptions = 
     if (!isJson(bytes)) return fail('not a GLB, a glTF JSON document or a ZRZ1 pack');
     const text = new TextDecoder().decode(bytes);
     let externalBytes = 0;
+    const read = new Set<string>();
     const glb = await glbFromGltf(text, {
       maxBytes: Math.max(1, Math.min(maxBytes, 2 ** 31)),
       ...(resolve ? {
         resolve: async (uri: string, signal?: AbortSignal) => {
           const found = await resolve(uri, signal);
-          externalBytes += found.length;
+          if (!read.has(uri)) externalBytes += found.length;
+          read.add(uri);
           limit(bytes.length + externalBytes);
           return found;
         },
       } : {}),
     });
-    const source: GltfSource = { textBytes: bytes.length, externalBytes, ...dataUris(JSON.parse(text), maxBytes) };
+    const document: unknown = JSON.parse(text);
+    const source: GltfSource = { textBytes: bytes.length, externalBytes, ...dataUris(document, maxBytes), ...sideUris(document) };
     return analyzeGlb(glb, file, source);
   } catch (error) {
     // Anything a hostile file can still provoke (a nesting too deep to walk, an array too long to make) is a refusal too.

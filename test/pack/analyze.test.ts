@@ -252,3 +252,55 @@ test('names from the file cannot reach the terminal as control characters', asyn
   g.scene([g.node({ mesh })]);
   assert.ok(!formatAnalysis(await run(g.glb())).includes('\u001b'));
 });
+
+/** The control file as glTF JSON, its one buffer and its image moved to side files, and `edit` applied. */
+function sideFiles(edit: (json: any, image: Uint8Array) => void): { json: Uint8Array; files: Map<string, Uint8Array> } {
+  const glb = control(), view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength), jsonLength = view.getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLength)));
+  const bin = glb.slice(28 + jsonLength);
+  const held = json.bufferViews[json.images[0].bufferView];
+  const image = bin.slice(held.byteOffset ?? 0, (held.byteOffset ?? 0) + held.byteLength);
+  json.buffers[0].uri = 'mesh.bin';
+  delete json.images[0].bufferView;
+  json.images[0].uri = 'albedo.png';
+  edit(json, image);
+  return { json: new TextEncoder().encode(JSON.stringify(json)), files: new Map([['mesh.bin', bin], ['albedo.png', image]]) };
+}
+
+const analyzeSide = ({ json, files }: ReturnType<typeof sideFiles>) =>
+  analyzeAsset(json, { file: 'a.gltf', resolve: (uri) => files.get(uri)! });
+const onDisk = ({ json, files }: ReturnType<typeof sideFiles>): number => json.length + [...files.values()].reduce((n, f) => n + f.length, 0);
+
+test('two images naming one side file count it once', async () => {
+  const input = sideFiles((json) => {
+    json.images.push({ ...json.images[0], name: 'again' });
+    json.textures.push({ source: 1 });
+    json.materials.push({ name: 'other', pbrMetallicRoughness: { baseColorTexture: { index: json.textures.length - 1 } }, doubleSided: true });
+  });
+  const a = await analyzeSide(input);
+  assert.equal(a.fileBytes, onDisk(input));
+  assert.equal(sum(a.breakdown), a.fileBytes);
+  assert.ok(a.breakdown.every(b => b.bytes >= 0));
+  const image = input.files.get('albedo.png')!.length;
+  assert.deepEqual(a.breakdown.filter(b => b.category === 'texture').map(b => b.bytes), [image]);
+  assert.equal(a.assets[0].textureBytes, image);
+  // Nothing is repeated on disk, so nothing says that bytes are.
+  assert.ok(!ids(a).includes('duplicate-image'));
+});
+
+test('two buffers naming one side file count it once', async () => {
+  const single = sideFiles(() => {});
+  const input = sideFiles((json) => {
+    json.buffers.push({ ...json.buffers[0] });
+    // The index view reads the second buffer, the rest the first: together they are the one file.
+    const indices = json.meshes[0].primitives[0].indices;
+    json.bufferViews[json.accessors[indices].bufferView].buffer = 1;
+    // And a view of the second buffer over bytes a view of the first reads.
+    json.bufferViews.push({ ...json.bufferViews[json.accessors[json.meshes[0].primitives[0].attributes.POSITION].bufferView], buffer: 1 });
+  });
+  const a = await analyzeSide(input), b = await analyzeSide(single);
+  assert.equal(a.fileBytes, onDisk(input));
+  assert.equal(sum(a.breakdown), a.fileBytes);
+  const content = (r: AssetAnalysis) => r.breakdown.filter(x => x.category !== 'metadata').map(x => [x.name, x.bytes]);
+  assert.deepEqual(content(a), content(b));
+});
