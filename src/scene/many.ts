@@ -4,7 +4,7 @@
 // the block and its index (MeshHit.block, blockIndex). A game that needs those for some of them makes them with scene.add.
 
 import { fail } from '../core/assert.ts';
-import { manyHosts, type ManyHost } from './many-hook.ts';
+import { manyHosts, type ManyHost } from './instance-transform.ts';
 
 // Words of the slot table (dynamic-draws.ts SLOT_INFO, S_GEN), repeated here so that this file loads none of it.
 const SLOT_INFO = 4, S_GEN = 0;
