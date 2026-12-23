@@ -251,6 +251,8 @@ On WebGPU an attachment's size is that of the mip level drawn into, with `mipLev
 
 `sceneDraws` counts the draws of the main passes and equals `stats.drawCalls`, which is `engineDrawCalls`. Shadow, depth and post passes are listed and not counted.
 
+The main passes hold the surface, particle and line draws. On WebGL 2 a blit of the scene target ends a pass. Particles drawn after it are in a pass of their own, which is a main pass too.
+
 The object of a draw names its mesh, submesh, materials and instance slots. Instances have no names. When several materials share the textures of a draw, all are listed. `featureNames(word, word2)` turns the feature words of a material variant into names, which the [shader inspector](#shader-inspector) uses too. A bit without a name shows its number.
 
 `batchBreak` is the first key that differs from the draw before. `batchBreak(a, b)` computes it from two `DrawKey` values.
