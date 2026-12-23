@@ -3,6 +3,17 @@
 // Only the first glyph's horizontal advance adjustment is read. Reads go through the font's DataView, which throws a
 // RangeError past its end; font.ts turns that into its own error.
 
+import { fail } from '../core/assert.ts';
+
+// Offsets in these tables may name the same bytes any number of times, so what a small file claims is bounded here.
+// The heaviest fonts split their class kerning into a few hundred pair subtables, behind `kern` features that list a
+// handful of lookups and are shared by every script; the `kern` table of a large font holds some tens of thousands of
+// pairs. Each limit leaves more than an order of magnitude above that, and bounds a load to a few megabytes and a
+// kerned pair to 16384 coverage searches.
+const MAX_LOOKUP_INDICES = 65536;
+const MAX_SUBTABLES = 16384;
+const MAX_PAIRS = 1 << 19;
+
 /** The adjustment of the advance between two glyphs, in font units. */
 export type Kerning = (left: number, right: number) => number;
 
@@ -72,20 +83,33 @@ function pairValue(view: DataView, at: number, left: number, right: number): num
 /** The pair subtables of each lookup the `kern` features name, in lookup order. */
 function gposLookups(view: DataView, at: number): number[][] {
   const features = at + view.getUint16(at + 6), lookups = at + view.getUint16(at + 8);
-  const wanted = new Set<number>();
+  const wanted = new Set<number>(), featuresRead = new Set<number>();
+  let indices = 0;
   for (let i = 0, n = view.getUint16(features); i < n; i++) {
     const record = features + 2 + i * 6;
     if (view.getUint32(record) !== 0x6b65726e) continue; // 'kern'
     const feature = features + view.getUint16(record + 4);
-    for (let k = 0, m = view.getUint16(feature + 2); k < m; k++) wanted.add(view.getUint16(feature + 4 + k * 2));
+    if (featuresRead.has(feature)) continue;
+    featuresRead.add(feature);
+    const m = view.getUint16(feature + 2);
+    indices += m;
+    if (indices > MAX_LOOKUP_INDICES) fail(`font: GPOS kern features hold more than ${MAX_LOOKUP_INDICES} lookup indices`);
+    for (let k = 0; k < m; k++) wanted.add(view.getUint16(feature + 4 + k * 2));
   }
   const out: number[][] = [];
   const count = view.getUint16(lookups);
+  const lookupsRead = new Set<number>();
+  let held = 0;
   for (const index of [...wanted].sort((a, b) => a - b)) {
     if (index >= count) continue;
     const lookup = lookups + view.getUint16(lookups + 2 + index * 2);
-    const type = view.getUint16(lookup), subtables: number[] = [];
-    for (let k = 0, m = view.getUint16(lookup + 4); k < m; k++) {
+    if (lookupsRead.has(lookup)) continue;
+    lookupsRead.add(lookup);
+    const type = view.getUint16(lookup), subtables: number[] = [], m = view.getUint16(lookup + 4);
+    if (type !== 2 && type !== 9) continue;
+    held += m;
+    if (held > MAX_SUBTABLES) fail(`font: GPOS kern lookups hold more than ${MAX_SUBTABLES} pair subtables`);
+    for (let k = 0; k < m; k++) {
       let sub = lookup + view.getUint16(lookup + 6 + k * 2);
       if (type === 9) {
         if (view.getUint16(sub + 2) !== 2) continue;
@@ -102,12 +126,18 @@ function gposLookups(view: DataView, at: number): number[][] {
 function kernPairs(view: DataView, at: number, end: number): Map<number, number> {
   const pairs = new Map<number, number>();
   if (view.getUint16(at) !== 0) return pairs; // Apple's version 1.0 table is not read.
-  let sub = at + 4;
+  let sub = at + 4, held = 0;
   for (let i = 0, n = view.getUint16(at + 2); i < n && sub + 6 <= end; i++) {
     const length = view.getUint16(sub + 2), flags = view.getUint16(sub + 4);
     // Format 0, horizontal, neither minimum values nor cross-stream.
     if (flags >> 8 === 0 && (flags & 7) === 1) {
       const count = view.getUint16(sub + 6);
+      // The 16-bit length of one large subtable overflows, so the last one is bounded by the table instead, as
+      // other readers do; any other has its pairs inside its own length, which the next subtable starts after.
+      const limit = i === n - 1 ? end : Math.min(end, sub + length);
+      if (sub + 14 + count * 6 > limit) fail(`font: kern subtable ${i} holds ${count} pairs, which run past its end`);
+      held += count;
+      if (held > MAX_PAIRS) fail(`font: kern table holds more than ${MAX_PAIRS} pairs`);
       for (let k = 0; k < count; k++) {
         const record = sub + 14 + k * 6, key = view.getUint32(record), value = view.getInt16(record + 4);
         // Subtables add up, unless one says it overrides.
