@@ -487,6 +487,19 @@ test('every control asks the claim hook first, and remove leaves nothing behind'
   }
 });
 
+test('flight: a press while the pointer is locked is taken without an exception', () => {
+  const canvas = new FakeCanvas();
+  // Pointer Events: setPointerCapture throws while the node document has a locked element.
+  canvas.setPointerCapture = () => { throw new DOMException('locked', 'InvalidStateError'); };
+  Object.assign(canvas, { ownerDocument: { pointerLockElement: canvas, exitPointerLock: () => {} } });
+  const flight = createFlight(createCamera(), canvas.element, { ...still, pointerLock: true });
+  canvas.pointer('pointerdown', 100, 100);
+  assert.equal(flight.update(0.016), true, 'held');
+  canvas.pointer('pointerup', 100, 100);
+  assert.equal(flight.update(0.016), false);
+  flight.remove();
+});
+
 test('controls refuse bad options and arguments', () => {
   const camera = createCamera();
   assert.throws(() => createFlight(camera, null, { deadZone: 1 }), /deadZone/);
