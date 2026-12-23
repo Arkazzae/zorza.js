@@ -1,4 +1,4 @@
-import { AmbientStruct } from '../src/render/lighting-layout.ts';
+import { AmbientStruct } from '../src/render/material-layout.ts';
 // The ambient pass (ARCHITECTURE §23, decision 2): makes one face of a scene's 16² ambient cube per render pass,
 // each texel envIntensity × the environment's irradiance (E/π) at the texel's centre direction plus the hemisphere's
 // E/π (decision 1). Drawn as a full-screen triangle into a face, with the face as the instance index.

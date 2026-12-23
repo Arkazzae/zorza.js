@@ -10,7 +10,7 @@
 // irradiance at its centre direction plus the hemisphere's E/π. The forward text samples that cube by the shading
 // normal in place of the environment cube's last level, so it has no hemisphere code, branch, uniform or feature bit.
 
-import { AMBIENT_GROUND, AMBIENT_SKY, AMBIENT_UP, AmbientStruct } from './lighting-layout.ts';
+import { AMBIENT_GROUND, AMBIENT_SKY, AMBIENT_UP, AmbientStruct } from './material-layout.ts';
 import { fail } from '../core/assert.ts';
 
 /** The hemisphere a scene is built with (SceneOptions.ambient). */

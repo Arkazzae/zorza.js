@@ -14,7 +14,7 @@ import {
 } from '../../src/render/instance-layout.ts';
 import { FrameStruct, F_COUNTS, F_EXPOSURE, F_LAYERS, F_VIEW_PROJ } from '../../src/render/frame-uniforms.ts';
 import { LightStruct } from '../../src/render/lights.ts';
-import { MaterialStruct } from '../../src/render/material-layout.ts';
+import { MaterialStruct, HookShadowViewStruct } from '../../src/render/material-layout.ts';
 import forward from '../../shaders/forward.wgsl.ts';
 import output from '../../shaders/output.wgsl.ts';
 import { DRAW_GROUP, FRAME_GROUP, MATERIAL_GROUP, layoutEntries } from '../../src/render/bindings.ts';
@@ -22,7 +22,6 @@ import { OUTPUT_GROUP } from '../../src/render/output-bindings.ts';
 
 import ambient from '../../shaders/ambient.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
-import { HookShadowViewStruct } from '../../src/render/lighting-layout.ts';
 
 const WGSL_TYPES: Record<string, { align: number; size: number }> = {
   f32: { align: 4, size: 4 }, u32: { align: 4, size: 4 }, i32: { align: 4, size: 4 },

@@ -23,6 +23,9 @@
 //             packed in the hook's declaration order), allocated when a material's hook declares any, and read in
 //             the vertex stage too, through the group 1 layout of such materials (materials.ts GROUP_HOOK)
 //   region 9  KHR_materials_clearcoat (MaterialDesc.clearcoat; the coat block below)
+//
+// The ambient cube's and the shadow passes' uniform records are at the end of this file: they are small tables the same
+// shaders and renderers read, and a file of their own cost a chunk.
 
 import { EngineError } from '../core/assert.ts';
 import { defineStruct, f32Index } from './struct-layout.ts';
@@ -148,3 +151,24 @@ export function materialFloatsWgsl(v: string, at: number, count: 1 | 2 | 4): str
   }
   throw new EngineError(`MaterialParams: no ${count} floats at index ${at}`);
 }
+
+// Uniform records for the ambient cube and the shadow depth passes.
+
+export const AmbientStruct = defineStruct('AmbientParams', [
+  // The sky and ground are premultiplied by intensity / pi. The sky's w carries envIntensity.
+  ['sky', 'vec4f'], ['ground', 'vec4f'], ['up', 'vec4f'],
+]);
+export const AMBIENT_SKY = f32Index(AmbientStruct, 'sky');
+export const AMBIENT_GROUND = f32Index(AmbientStruct, 'ground');
+export const AMBIENT_UP = f32Index(AmbientStruct, 'up');
+
+const VIEW_PROJECTION = ['viewProj', 'mat4x4f'] as const;
+
+export const ShadowViewStruct = defineStruct('ShadowView', [VIEW_PROJECTION]);
+export const HookShadowViewStruct = defineStruct('ShadowView', [
+  VIEW_PROJECTION,
+  // Frame time, material stride, instance field stride, and padding.
+  ['hook', 'vec4f'],
+]);
+export const SHADOW_VIEW_PROJECTION = f32Index(ShadowViewStruct, 'viewProj');
+export const SHADOW_VIEW_HOOK = f32Index(HookShadowViewStruct, 'hook');
