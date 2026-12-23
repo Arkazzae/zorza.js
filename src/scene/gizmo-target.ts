@@ -89,9 +89,7 @@ function instanceTarget(scene: Scene, o: Instance): Target {
     scaleAxes() {
       const st = o._root.dyn!.st;
       if (st === null) return 1;
-      const parts = (o as { readonly _parts?: readonly Instance[] })._parts;
-      if (parts === undefined) return st.capable[o.slot] !== 0 ? 3 : 1;
-      return parts.every((p) => st.capable[p.slot] !== 0) ? 3 : 1;
+      return st.capable[o.slot] !== 0 ? 3 : 1;
     },
     readWorld(p, q) {
       readWorldPose(o, pose);
