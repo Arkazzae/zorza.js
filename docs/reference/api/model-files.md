@@ -56,7 +56,7 @@ Malformed input throws an `EngineError` that names the line, or the byte offset 
 `ObjImportOptions.resolve` is a `ResolveFile`: `(path, signal) => bytes, text or undefined`, or a promise of one. It receives the paths the files name, with `/` separators. Without it, libraries and textures are losses.
 
 - Faces may be polygons, concave ones included. Negative indices count back from the last element so far.
-- A concave polygon of more than 1024 corners is cut as a fan from its first corner, which may fold outside the outline; so is a polygon that is not simple. Both are listed in the losses, each with its own message. This holds for PLY too.
+- A concave polygon of more than 2048 corners is cut as a fan from its first corner, which may fold outside the outline. A polygon that is not simple is cut as a fan in part or whole. Both are listed in the losses, each with its own message. This holds for PLY too.
 - A material name is all that follows `usemtl` or `newmtl`, without the spaces around it. Spaces inside and `#` belong to the name (`Material #25`), so a comment cannot follow a name on its line: `usemtl red # old` names the material `red # old`.
 - Vertices without `vn` take a normal from their `s` smoothing group. Without `s`, or with `s off`, faces are flat.
 - `vt` has its origin at the bottom left; it is flipped to the engine's top left.
