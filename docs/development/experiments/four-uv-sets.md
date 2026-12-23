@@ -12,16 +12,16 @@ Base commit: `10c74d44`. Code: `examples/four-uv-sets-experiment/`. Nothing is i
 ## Set-up
 
 Linux 6.18, 20 threads, Node 26.15, Chrome 158, NVIDIA RTX 4070 SUPER under gamescope. Other builds ran at the same
-time (load average about 24), so **every time below is preliminary**. No phone, Apple or AMD hardware.
+time (load average 13 to 31), so **every time below is preliminary**. No phone, Apple or AMD hardware.
 
 ```sh
 node --test test/examples/four-uv-sets-experiment.test.ts
 node tools/build.ts
 node tools/shot.ts --page examples/four-uv-sets-experiment/index.html \
-  --url-params "backend=webgpu&topology=points" --frames 1 --timeout 240
+  --url-params "backend=webgpu" --frames 1 --timeout 240
 ```
 
-`backend=webgl2` and leaving `topology` out give the other three combinations. The GPU flags are those of
+`backend=webgl2` selects the other backend, and `topology=points` or `topology=clipped` draws points. The GPU flags are those of
 [GPU testing](../gpu-testing.md); WebGPU runs added `--enable-webgpu-developer-features` for unquantised timestamps.
 
 ## What the engine does today
@@ -31,7 +31,7 @@ The premise of decision 15 has moved: a second vertex buffer already exists. `uv
 buffer of `float32x2`, 8 bytes, at location 5. Decision 22 and [assets and packs](../../architecture/assets-and-packs.md)
 mention only `uv.zw`.
 
-Measured on generated GLBs through `buildPack` and `Pack.content()`:
+Measured on generated GLBs through `buildPack` and `Pack.content()` (asserted in the test file):
 
 | File | Kept | Message |
 | --- | --- | --- |
@@ -79,27 +79,30 @@ needs slot 2.
 
 ## Vertex fetch
 
-One grid of 1,050,625 vertices, 8 instances, a 4 × 4 target, every attribute carried to the fragment stage. Cases of
-the same data drew the same pixel in both candidate layouts. Times are GPU milliseconds of one run: the WebGPU median
-and the WebGL 2 25th percentile (its medians were two to three times higher and unstable on the loaded host). A second
-WebGPU triangle run read 13 per cent slower throughout, which shows the noise.
+One grid of 1,050,625 vertices, 8 instances, a 4 × 4 target. The vertex shader adds every attribute into one varying,
+so each case passes the same amount on. Cases of the same data drew the same pixel in both candidate layouts. Times
+are GPU milliseconds of one run: the WebGPU median and the WebGL 2 25th percentile (WebGL 2 medians were two to three
+times higher on the loaded host).
 
-| Case | Points, WebGPU | Points, WebGL 2 | Triangles, WebGPU | Triangles, WebGL 2 |
+| Case | Triangles, WebGPU | Triangles, WebGL 2 | Points, WebGPU | Points, WebGL 2 |
 | --- | ---: | ---: | ---: | ---: |
-| Two sets, 24 | 4.53 | 4.53 | 1.49 | 4.6–5.8 |
-| Two sets mixed, 24 + 8 (today) | 6.55 | 6.54 | 1.49 | 4.6–5.8 |
-| Colour and lightmap, 24 + 4 | 6.55 | 6.54 | 1.49 | 4.6–5.8 |
-| Colour and lightmap, 28 | 6.55 | 6.54 | 1.49 | 4.6–5.8 |
-| Four sets, colour, lightmap, 24 + 12 | 10.57 | 10.56 | 1.61 | 5.1–6.4 |
-| Four sets, colour, lightmap, 36 | 10.57 | 10.56 | 1.65 | 5.1–6.4 |
-| Position only, record of 24, 28 or 36 | 4.53 | 4.53 | 1.49 | 4.6–5.8 |
+| Two sets, 24 | 1.50 | 4.55 | 3.13 | 3.12 |
+| Two sets mixed, 24 + 8 (today) | 1.50 | 4.47 | 3.13 | 3.12 |
+| Colour and lightmap, 24 + 4 | 1.50 | 4.56 | 3.13 | 3.12 |
+| Colour and lightmap, 28 | 1.50 | 4.55 | 3.13 | 3.12 |
+| Four sets, colour, lightmap, 24 + 12 | 1.61 | 4.88 | 3.13 | 3.12 |
+| Four sets, colour, lightmap, 36 | 1.65 | 5.00 | 3.13 | 3.12 |
+| Position only, record of 24, 28 or 36 | 1.50 | 4.55 | 3.13 | 3.12 |
 
-- With triangles, setting them up sets the pace: up to 32 B costs nothing measurable, and 36 B costs 6 to 11 per cent
-  more on WebGPU.
-- With points, the cost followed the number of attributes, not the bytes: four attributes cost the same at 28 and at
-  32 B. The page cannot separate fetching an attribute from passing it to the next stage.
-- Extra stream and one stream are equal on this GPU. A position-only pass did not slow down with a wider record, so
-  the usual argument for a split stream was not observed here. Tile-based phone GPUs may differ and were not measured.
+- With triangles, up to 32 B per vertex costs nothing measurable. 36 B costs about 10 per cent more in one stream and
+  7 per cent more as 24 + 12.
+- The points cases (`topology=points`) did not separate any layout, position only included, so something other than
+  vertex fetch sets their pace. They say nothing about fetch cost. The same holds for points outside the view
+  (`topology=clipped`).
+- An earlier form of the page passed each attribute on in a varying of its own, and its point times rose with the
+  number of attributes. With one varying they do not, so that cost was the varyings.
+- A position-only pass did not slow down with a wider record, so the usual argument for a split stream was not observed
+  here. Tile-based phone GPUs may differ and were not measured.
 
 ## Texture and sampler binding pressure
 
@@ -128,15 +131,15 @@ What `fitGlMaterials` takes off "maps, coat" (with lobes where marked) with a cu
 
 On WebGPU, textures and samplers have separate limits. A lit stage declares 5 textures for the frame, 4 maps, 3 for
 the coat, 2 for specular, 2 for glass and 6 for the lobes: 18 for maps, coat and lobes, above the default 16, which
-the lobes' own fit handles.
+the lobes' own fit handles. The irradiance grid adds none: it reads a storage buffer.
 
 Per-texture samplers:
 
 - **WebGL 2: no extra units.** Sampler state is bound to a texture unit, and every map already has its own.
-- **WebGPU: one binding per distinct sampler.** A lit material stage uses 3 samplers today (shadow, environment,
-  material), up to 5 with a hook and glass. One binding per map would be 17 (4 maps, 2 specular, 2 glass, 3 coat,
-  6 lobes) plus 2 for the frame: 19, above the limit of 16. Binding only the distinct states of a material stays well
-  within it, but each arrangement is another bind group layout, shader text and pipeline.
+- **WebGPU: one binding per distinct sampler, and they fit the default 16.** Today a lit material stage uses 3
+  (shadow, environment, material), up to 5 with a hook and glass. The 16-texture limit leaves at most 11 material and
+  hook maps beside the frame's 5 textures, so one sampler per map is at most about 14. The cost is elsewhere: each
+  arrangement of samplers is another bind group layout, shader text and pipeline.
 
 ## How often it matters
 
@@ -151,7 +154,8 @@ The repository pins 42 Khronos sample models for its quality suite. None were do
 | Primitives with `COLOR_0` | 2 (`BoxVertexColors`, `VertexColorTest`) |
 | Primitives with `COLOR_0` and `TEXCOORD_1` | 0 |
 
-No game file that needs more was found or supplied.
+No game file that needs more was found or supplied. The survey was a throwaway script and is not in the repository;
+nor are the script that ran the lobes-branch rows and the one that printed the irradiance grid column.
 
 ## The offline remap
 
@@ -161,6 +165,10 @@ renames what is left to sets 0 and 1. It refuses by name three or more distinct 
 would turn or mirror against its tangents, a transform that a clip moves, and a missing set. It does not merge sets
 that are Draco-compressed or moved by a morph target.
 
+Renaming a set onto `TEXCOORD_1` displaces an unsampled `TEXCOORD_1`, which a pack would have kept as the lightmap
+set; the report lists it as dropped. meshopt-compressed files were not tried. No such step existed before:
+`tools/pack` holds only `prepare-orm.ts`, which refuses UV sets above 1.
+
 The tests show a file the packer refuses (`TEXCOORD_2`) packing with its values intact, and a duplicate set losing
 its 8-byte buffer. It cannot help with colour plus lightmap, with three distinct sets or with samplers. It was not run
 on a file exported by a modelling tool.
@@ -168,6 +176,7 @@ on a file exported by a modelling tool.
 ## What failed or was not done
 
 - The WebGL 2 medians were unusable under load, and no run was repeated on a quiet machine.
+- No case found the point where vertex fetch, apart from triangle set-up, sets the pace.
 - The vertex page measures raw pipelines, not engine frames.
 - Candidate layouts were not built into the pack format, the arenas, static merging, cluster LOD or either renderer.
 - Phones, Apple GPUs and Safari were not measured.
@@ -183,6 +192,6 @@ when a real file needs it. Do not add UV sets 2 and 3, and do not add per-textur
 
 Decision 15's own condition, exact per-vertex data on lightmapped meshes, is met only by colour plus lightmap, which
 is impossible today. If a game needs it, extend the decision then, for that pair alone: 4 more bytes (28 B), in an
-extra buffer bound only for such meshes. The measurements here show no difference between that and one wider record,
+extra buffer bound only for such meshes. At 28 B the measurements here show no difference between that and one wider record,
 so choose by what the engine's merging and LOD can carry. Also amend the decision's wording: a second buffer for the
 other UV set has shipped.
