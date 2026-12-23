@@ -8,8 +8,10 @@ Can small, explicit subsets of FBX and USD be converted to glTF offline with cor
 materials, with every omission reported, at a size and upkeep that is worth it? Can a static glTF scene be written as
 a USDZ that independent readers accept?
 
-The subsets below were fixed before the code was written. Base commit: `ccb79671`. Code:
-`examples/fbx-usd-experiment/`. Nothing is in `src/` or in the package exports.
+The subsets below were fixed before the code was written. Base commit: `ccb79671`. Code: the FBX import is in
+[`tools/fbx.ts`](../../../tools/fbx.ts) and [`tools/fbx/`](../../../tools/fbx/), the USD import and the USDZ export in
+[`examples/fbx-usd-experiment/`](../../../examples/fbx-usd-experiment/). Nothing is in `src/` or in the package
+exports.
 
 ## Subsets
 
@@ -68,13 +70,13 @@ No Pixar tool was on the machine and none was installed. **No output was checked
 opened in Blender or Apple Quick Look. Babylon.js's USD loader needs browser workers and was not run.
 
 ```
-node --test test/examples/fbx-usd-experiment.test.ts
+node --test test/examples/fbx-usd-experiment.test.ts test/tools/fbx.test.ts
 node test/examples/fbx-usd-corpus.ts <list of files> <output folder>
 ```
 
-The second command gives the conversion counts, the losses and the times. The comparisons with Godot and three.js
-were throwaway scripts and are not in the repository. The page `examples/fbx-usd-experiment/` converts a chosen
-file and lists the losses; it was built and type-checked, not opened in a browser.
+The second command gives the conversion counts, the losses and the times of the USD and USDZ sets; it converted FBX
+too before the adoption. The comparisons with Godot and three.js were throwaway scripts and are not in the repository.
+The page `examples/fbx-usd-experiment/` converts a chosen USD or GLB file and lists the losses; it was built and type-checked, not opened in a browser.
 
 `git diff --stat ccb79671 -- src package.json` is empty, so no page downloads any of this. The package's first-frame
 measure was not run.
@@ -257,7 +259,42 @@ Minified with esbuild, without and with the engine code each part pulls in.
 
 ## Decisions
 
-These are proposals to the owner.
+Owner's decision, 2026-12-23: the FBX import is adopted in 0.9.0 as experimental, as the command
+[`zorzajs fbx`](../../reference/tools.md#fbxts). This overrides "adopt later" below. USD import is not adopted, and
+USDZ export waits until after 0.9.0.
+
+What changed in the FBX import since the experiment:
+
+- It is a command of the CLI, with `--strict`, `--textures`, `--json` and a first line that names skeletons, skins,
+  animation, blend shapes, cameras and lights. It is not a package entry and no page downloads it.
+- The loss list names every authored property of a model, material, texture, video or geometry that differs from its
+  template's value and is not read, and the unread records of the same objects. Without a template, 0 and the empty
+  string count as the default.
+- UVs that span more than 16 tiles in one mesh are reported, with the precision the 16-bit layout leaves.
+- A refused version names the exporter setting to change.
+- Bounds: 500,000 records, 200,000 arrays, 2,000,000 vertices and triangles, 128 characters of a name, 2,000 loss
+  entries, and a budget for geometry that models repeat and for ear clipping. Compressed arrays are inflated with
+  `node:zlib`.
+- An animation stack without curves is not reported as animation.
+
+The comparison of this record was repeated for the adopted code on the same files (Godot 4.7.2 headless, the same
+measures): 77 of 101 public and 177 of 178 local files converted; geometry within tolerance for 53 of 72 and 172 of
+177; hierarchy for 119 of 119 and 566 of 566 nodes; 23 of 24 `.obj` bounds. All 254 `.glb` files pack with
+`zorzajs pack` and open with `openPack`. The material figure for the local files was 142 of 153 with the comparison
+script of this run, for the experiment's code and for the adopted code alike.
+
+The causes of the three local differences, which the results section leaves open:
+
+- One mean UV: the reference cuts quads along another diagonal. Cutting them along the shorter one gives its value.
+- One area: a mesh with polygons of 6 to 13 corners that are not planar, which the two readers cut differently.
+- One mean UV: the converter's output gives the reference's value, 3.8875 by 9.1839. The difference is in the
+  reference's reading of the `.glb`, on a mesh whose UVs span hundreds of tiles.
+
+Worst cases measured on Node 26.15 with files built at the bounds: 7.5 s and 1.2 GB for 2,000,000 triangles with
+every attribute, 1.2 GB for 248,000 models, 13 s for 260 MB of empty text lines. About 330,000 mutated files found one
+unhandled error, an object kind named like a property of JavaScript objects; it is fixed.
+
+The proposals of the experiment:
 
 **FBX import: adopt later, as an offline converter tool for static meshes.** Geometry and hierarchy agree with the
 references apart from the listed cases, and nearly every local file is read. Before adoption: decide whether skins
