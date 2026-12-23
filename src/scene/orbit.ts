@@ -268,6 +268,19 @@ export function createOrbit(camera: Camera, canvas: HTMLElement | null, options:
   if (canvas !== null && typeof (canvas as { addEventListener?: unknown }).addEventListener !== 'function') {
     fail('createOrbit(camera, canvas, options): canvas must be an element or null; pass the options third');
   }
+  // One NaN in the pose or a speed reaches the camera and stays there. A limit may be infinite.
+  for (const name of ['yaw', 'pitch', 'distance', 'damping', 'inertia', 'rotateSpeed', 'panSpeed', 'zoomSpeed'] as const) {
+    const v = options[name];
+    if (v !== undefined && !Number.isFinite(v)) fail(`createOrbit: ${name} is ${v}, not a finite number`);
+  }
+  if (options.target && ![0, 1, 2].every(i => Number.isFinite(options.target![i]))) fail('createOrbit: target is not three finite numbers');
+  for (const name of ['minDistance', 'maxDistance', 'minPitch', 'maxPitch', 'minYaw', 'maxYaw'] as const) {
+    if (Number.isNaN(options[name])) fail(`createOrbit: ${name} is NaN`);
+  }
+  for (const name of ['minTarget', 'maxTarget'] as const) {
+    const v = options[name];
+    if (v && [0, 1, 2].some(i => Number.isNaN(v[i]))) fail(`createOrbit: ${name} holds NaN`);
+  }
   // } development only
   return new OrbitControl(camera, canvas, options);
 }
