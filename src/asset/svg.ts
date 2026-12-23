@@ -277,7 +277,8 @@ const ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>',
 
 function decode(value: string): string {
   return value.replace(/&(#x[0-9a-fA-F]+|#\d+|\w+);/g, (whole, name: string) => {
-    if (name[0] !== '#') return ENTITIES[name] ?? whole;
+    // Own keys only: the name is the file's, and `&constructor;` names no entity.
+    if (name[0] !== '#') return Object.hasOwn(ENTITIES, name) ? ENTITIES[name] : whole;
     const code = name[1] === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1));
     return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
   });
@@ -359,13 +360,19 @@ function transform(list: string): Matrix {
   return m;
 }
 
-/** A presentation property: the style attribute's declaration, else the attribute. */
-function property(tag: Tag, name: string): string | undefined {
-  let value = tag.attributes.get(name);
+/** The declaration of `name` in the style attribute, the last of several. */
+function declared(tag: Tag, name: string): string | undefined {
+  let value: string | undefined;
   for (const declaration of tag.attributes.get('style')?.split(';') ?? []) {
     const colon = declaration.indexOf(':');
     if (declaration.slice(0, colon).trim() === name) value = declaration.slice(colon + 1).replace('!important', '').trim();
   }
+  return value;
+}
+
+/** A presentation property: the style attribute's declaration, else the attribute. */
+function property(tag: Tag, name: string): string | undefined {
+  const value = declared(tag, name) ?? tag.attributes.get(name)?.trim();
   return value === 'inherit' ? undefined : value;
 }
 
@@ -466,19 +473,22 @@ export function svgShapes(svg: string, options: SvgOptions = {}): SvgDocument {
     const isRoot = !seen;
     seen = true;
     const id = tag.attributes.get('id') ?? null;
-    const local = tag.attributes.get('transform');
+    const local = tag.attributes.get('transform')?.trim();
     const fill = property(tag, 'fill') ?? parent.fill;
     const rule = property(tag, 'fill-rule') ?? parent.fillRule;
     if (rule !== 'nonzero' && rule !== 'evenodd') fail(`svg: <${tag.name}> has fill-rule "${rule}"`);
     const visibility = property(tag, 'visibility');
     const scope: Scope = {
-      name: tag.name, fill, fillRule: rule, matrix: local === undefined ? parent.matrix : multiply(parent.matrix, transform(local)),
+      name: tag.name, fill, fillRule: rule, matrix: local === undefined || local === 'none' ? parent.matrix : multiply(parent.matrix, transform(local)),
       visible: visibility === undefined ? parent.visible : visibility === 'visible', skipped: parent.skipped,
     };
     let reason: string | null = null, group = false;
     if (!parent.skipped) {
       const drawn = ['path', 'rect', 'circle', 'ellipse', 'polygon'].includes(tag.name);
+      // CSS's transform has units and an origin that transform() does not read; on the root it only places the picture.
+      const styled = isRoot ? undefined : declared(tag, 'transform');
       if (property(tag, 'display') === 'none') reason = 'display is none';
+      else if (styled !== undefined && styled !== 'none') reason = 'a transform in style is not supported (use the transform attribute)';
       else if (isRoot || tag.name === 'g' || tag.name === 'a') group = true;
       else if (!drawn) reason = 'element not supported';
       else if (fill === 'none') reason = 'fill is none';

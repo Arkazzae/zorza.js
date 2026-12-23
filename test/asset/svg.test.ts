@@ -192,3 +192,35 @@ test('a broken document fails with what is wrong', () => {
   assert.throws(() => svgShapes(svg('<!-- ')), /unterminated/);
   assert.throws(() => svgShapes('<svg>'.repeat(300)), /nest deeper/);
 });
+
+const wrapped = (inner: string) => svgShapes(`<svg xmlns="http://www.w3.org/2000/svg">${inner}</svg>`, { flipY: false });
+const BOX = 'width="10" height="10"';
+
+test('a CSS transform in style, which is not read, lists its element instead of drawing it in the wrong place', () => {
+  const reason = 'a transform in style is not supported (use the transform attribute)';
+  const got = wrapped(`<rect id="a" ${BOX} style="fill: red; transform: translate(100px, 0)"/>`
+    + `<g id="g" style="transform:rotate(45deg)"><rect ${BOX}/></g>`
+    + `<rect id="b" ${BOX} style="transform: none; transform-origin: 1px 1px"/>`);
+  assert.deepEqual(got.elements.map(e => e.id), ['b']);
+  assert.deepEqual(got.skipped, [{ element: 'rect', id: 'a', reason }, { element: 'g', id: 'g', reason }]);
+});
+
+test('transform="none" moves nothing', () => {
+  for (const value of ['none', ' none ']) {
+    const [element] = wrapped(`<g transform="translate(5 0)"><rect ${BOX} transform="${value}"/></g>`).elements;
+    assert.deepEqual(element.shapes[0].extractPoints().shape[0], [5, 0]);
+  }
+});
+
+test('white space round a presentation attribute does not change what it says', () => {
+  assert.deepEqual(wrapped(`<rect ${BOX} fill=" none "/>`).skipped.map(s => s.reason), ['fill is none']);
+  assert.deepEqual(wrapped(`<rect ${BOX} display=" none\n"/>`).skipped.map(s => s.reason), ['display is none']);
+  assert.deepEqual(wrapped(`<rect ${BOX} visibility=" hidden "/>`).skipped.map(s => s.reason), ['not visible']);
+  const [element] = wrapped(`<g fill=" inherit "><rect ${BOX} fill="  red " fill-rule=" evenodd "/></g>`).elements;
+  assert.deepEqual([element.fill, element.fillRule], ['red', 'evenodd']);
+});
+
+test('an entity named after something every object has is left as written', () => {
+  const [element] = wrapped(`<rect ${BOX} id="&constructor;&toString;&__proto__;&amp;"/>`).elements;
+  assert.equal(element.id, '&constructor;&toString;&__proto__;&');
+});

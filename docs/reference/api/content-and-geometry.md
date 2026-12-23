@@ -263,7 +263,7 @@ Cap UVs are `(x, 1 - y)` in outline units. Wall U follows the ring from its firs
 
 An `SvgElement` is `{ element, id, fill, fillRule, shapes }`. It covers `path`, `rect` (rounded corners too), `circle`, `ellipse` and `polygon`. Nested `transform` attributes apply. `fill` and `fill-rule` are inherited from attributes or `style`.
 
-An `SvgSkipped` is `{ element, id, reason }`. Other elements, `fill="none"`, hidden elements and shapes without area are listed there. A skipped element's children are not listed again. CSS style sheets, `viewBox`, strokes, text and references are not applied.
+An `SvgSkipped` is `{ element, id, reason }`. Other elements, `fill="none"`, hidden elements, shapes without area and elements placed by a CSS `transform` in `style` (only the `transform` attribute is read) are listed there. A skipped element's children are not listed again. CSS style sheets, `viewBox`, strokes, text and references are not applied.
 
 Contours are taken not to cross. `extrude` refuses crossed or touching edges. A malformed path or document throws an `EngineError`.
 
