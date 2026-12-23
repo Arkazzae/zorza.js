@@ -5,13 +5,15 @@
 
 import { fail } from '../core/assert.ts';
 import type { CharacterController } from '../physics/character.ts';
-import { NavMeshArrays } from './nav-mesh.ts';
+import { NavMeshArrays, REACH } from './nav-mesh.ts';
 import type { Route, RouteFinder } from './route-finder.ts';
 
 /** A waypoint this close in XZ counts as reached, m. */
 const ARRIVE = 0.02;
 /** Coming this much closer to the next waypoint counts as progress, m. */
 const PROGRESS = 0.05;
+/** A route taken again starts this far back towards where the character came from, m. */
+const BACK = 1e-3;
 
 /** What `new RouteFollower(character, finder, options)` takes. @experimental */
 export interface RouteFollowerOptions {
@@ -25,8 +27,7 @@ export interface RouteFollowerOptions {
 export class RouteFollower {
   readonly character: CharacterController;
   readonly finder: RouteFinder;
-  /** Walking speed, m/s. */
-  speed: number;
+  #speed = 0;
   readonly stuckAfter: number;
   /** The waypoint being walked to; `count` once the route is done. */
   next = 0;
@@ -47,18 +48,26 @@ export class RouteFollower {
   #fall = 0;
   #best = Infinity;
   #since = 0;
+  /** x, z of where the character was before the last step that moved it over the floor. */
+  readonly #before = new Float64Array(2).fill(Number.NaN);
 
   constructor(character: CharacterController, finder: RouteFinder, options: RouteFollowerOptions) {
-    const speed = options?.speed, stuckAfter = options?.stuckAfter ?? 1;
-    if (!(speed > 0 && speed < Infinity)) fail(`route follower: speed must be positive, not ${speed}`);
+    const stuckAfter = options?.stuckAfter ?? 1;
+    this.speed = options?.speed as number;
     if (!(stuckAfter > 0 && stuckAfter < Infinity)) fail(`route follower: stuckAfter must be positive, not ${stuckAfter}`);
     this.character = character;
     this.finder = finder;
-    this.speed = speed;
     this.stuckAfter = stuckAfter;
     this.#mesh = finder.mesh as NavMeshArrays;
     this.#points = new Float64Array(finder.route.waypoints.length);
     this.#portals = new Int32Array(finder.route.portals.length);
+  }
+
+  /** Walking speed, m/s, above 0. */
+  get speed(): number { return this.#speed; }
+  set speed(speed: number) {
+    if (!(speed > 0 && speed < Infinity)) fail(`route follower: speed must be positive, not ${speed}`);
+    this.#speed = speed;
   }
 
   /** True once there is nothing left to walk. */
@@ -69,6 +78,8 @@ export class RouteFollower {
    * its next query rewrites.
    */
   goTo(goal: ArrayLike<number>): Route {
+    // A refused goal leaves the one in hand: a later door change plans towards it.
+    for (let k = 0; k < 3; k++) if (!(Math.abs(goal[k]) <= REACH)) fail(`route follower: the goal must be three numbers within ${REACH} m`);
     for (let k = 0; k < 3; k++) this.#goal[k] = goal[k];
     return this.#plan();
   }
@@ -85,9 +96,10 @@ export class RouteFollower {
     const mesh = this.#mesh;
     if (mesh.revision !== this.#revision && this.count > 0) {
       this.#revision = mesh.revision;
-      // An unreachable goal may have opened up; a route is taken again when a door on it has closed.
+      // An unreachable goal may have opened up; a route is taken again when a door on it has closed. A character that
+      // has arrived stays where it is, pushed or not.
       let again = !this.reachable;
-      for (let i = 0; i < this.#crossed && !again; i++) again = mesh.closed[this.#portals[i]] === 1;
+      for (let i = 0; i < this.#crossed && !again && !this.done; i++) again = mesh.closed[this.#portals[i]] === 1;
       if (again) { this.replans++; this.#plan(); }
     }
     const c = this.character;
@@ -100,7 +112,9 @@ export class RouteFollower {
       else { dx = tx; dz = tz; }
     }
     this.#fall = c.grounded ? 0 : this.#fall + gravity * dt;
+    const x = c.position.x, z = c.position.z;
     c.move(dx, -(this.#fall + gravity * dt) * dt, dz, dt);
+    if (Math.abs(c.position.x - x) > 1e-6 || Math.abs(c.position.z - z) > 1e-6) { this.#before[0] = x; this.#before[1] = z; }
     if (this.next >= this.count) return;
     // Arrival is read from where the character ended up: a blocked move does not skip a waypoint.
     const tx = this.#points[this.next * 3] - c.position.x, tz = this.#points[this.next * 3 + 2] - c.position.z;
@@ -119,6 +133,13 @@ export class RouteFollower {
   #plan(): Route {
     const c = this.character, feet = this.#feet;
     feet[0] = c.position.x; feet[1] = c.position.y - c.shape.boundingRadius; feet[2] = c.position.z;
+    // A character can stand exactly on the corner of a door that has just closed, which floor on both sides shares.
+    // Where it came from tells the side.
+    const bx = this.#before[0] - feet[0], bz = this.#before[1] - feet[2], back = Math.sqrt(bx * bx + bz * bz);
+    if (back > 0) {
+      const t = Math.min(1, BACK / back);
+      feet[0] += bx * t; feet[2] += bz * t;
+    }
     const route = this.finder.find(feet, this.#goal);
     for (let i = 0; i < route.count * 3; i++) this.#points[i] = route.waypoints[i];
     for (let i = 0; i < route.portalCount; i++) this.#portals[i] = route.portals[i];

@@ -9,6 +9,11 @@ import { fail } from '../core/assert.ts';
 /** Vertex coordinates lie within this distance of the origin, m: products of differences stay finite and exact enough. */
 export const REACH = 1e6;
 const MAX_POLYGONS = 1 << 20, MAX_CORNERS = 1 << 22;
+/**
+ * A vertex this far inside the line through its neighbours still counts as on it, m: coordinates written with six
+ * decimals, as OBJ files have them, leave a vertex on a slanted side up to 1.5 µm off it.
+ */
+const FLAT = 2e-6;
 
 /**
  * The JSON form of a navigation mesh. Lengths in metres. The mesh must already be prepared for the radius of the
@@ -18,9 +23,15 @@ const MAX_POLYGONS = 1 << 20, MAX_CORNERS = 1 << 22;
 export interface NavMeshData {
   /** x, y, z of each vertex, y up. */
   readonly vertices: ArrayLike<number>;
-  /** The vertex indices of each polygon, convex in XZ, three or more, in either winding. Neighbours share an edge. */
+  /**
+   * The vertex indices of each polygon, convex in XZ, three or more, in either winding. Neighbours share an edge. A
+   * vertex on a side may stand up to 2 µm inside it, which takes coordinates rounded to six decimals.
+   */
   readonly polygons: ArrayLike<ArrayLike<number>>;
-  /** Named sets of shared edges, each edge as its two vertex indices, that close and open together. */
+  /**
+   * Named sets of shared edges, each edge as its two vertex indices, that close and open together. An edge belongs to
+   * one door at most.
+   */
   readonly doors?: Readonly<Record<string, ArrayLike<ArrayLike<number>>>>;
 }
 
@@ -55,6 +66,11 @@ export class NavMeshArrays implements NavMesh {
   /** Per corner: the same edge in the neighbouring polygon, and the edge's portal; −1 for a wall. */
   readonly twin: Int32Array;
   readonly portal: Int32Array;
+  /**
+   * A point this near a polygon lies on it beyond rounding, m. It grows with the longest edge, so that a point too far
+   * from a shared edge for this is far enough to see through it.
+   */
+  same = 1e-9;
   /** Per portal: 1 while closed; 1 where the floor changes slope across it. */
   closed!: Uint8Array;
   crease!: Uint8Array;
@@ -116,12 +132,18 @@ export class NavMeshArrays implements NavMesh {
         seen.add(v);
         vertex[o + i] = v;
       }
-      let positive = 0, negative = 0, turns = 0, spikes = 0;
       for (let i = 0; i < n; i++) {
-        const a = vertex[o + i] * 3, b = vertex[o + (i + 1) % n] * 3, c = vertex[o + (i + 2) % n] * 3;
+        const a = vertex[o + i] * 3, b = vertex[o + (i + 1) % n] * 3;
+        const ux = positions[b] - positions[a], uz = positions[b + 2] - positions[a + 2];
+        if (ux === 0 && uz === 0) fail(`navmesh: polygon ${p} has an edge of no length in XZ`);
+        this.same = Math.max(this.same, 2e-10 * Math.sqrt(ux * ux + uz * uz));
+      }
+      const ring = this.#outline(o, n), m = ring.length;
+      let positive = 0, negative = 0, turns = 0, spikes = 0;
+      for (let i = 0; i < m; i++) {
+        const a = ring[i] * 3, b = ring[(i + 1) % m] * 3, c = ring[(i + 2) % m] * 3;
         const ux = positions[b] - positions[a], uz = positions[b + 2] - positions[a + 2];
         const wx = positions[c] - positions[b], wz = positions[c + 2] - positions[b + 2];
-        if (ux === 0 && uz === 0) fail(`navmesh: polygon ${p} has an edge of no length in XZ`);
         const cross = ux * wz - uz * wx;
         if (cross > 0) positive++;
         else if (cross < 0) negative++;
@@ -150,8 +172,7 @@ export class NavMeshArrays implements NavMesh {
       portal[first] = portal[c] = this.portalCount++;
     }
     this.closed = new Uint8Array(this.portalCount);
-    const inDoor = new Uint8Array(this.portalCount);
-    let doorPortals = 0;
+    const inDoor = new Map<number, string>();
     for (const [name, list] of Object.entries(data.doors ?? {})) {
       if (!(list?.length >= 1 && list.length <= corners)) fail(`navmesh: door "${name}" has no edges`);
       const portals = new Int32Array(list.length);
@@ -161,11 +182,13 @@ export class NavMeshArrays implements NavMesh {
         const e = corner === undefined ? -1 : portal[corner];
         if (e < 0) fail(`navmesh: door "${name}" edge ${i} is not an edge shared by two polygons`);
         portals[i] = e;
-        if (inDoor[e] === 0) { inDoor[e] = 1; doorPortals++; }
+        const other = inDoor.get(e);
+        if (other !== undefined && other !== name) fail(`navmesh: doors "${other}" and "${name}" both name the edge ${a}-${b}`);
+        inDoor.set(e, name);
       }
       this.#doors.set(name, portals);
     }
-    this.maxNodes = corners - 2 * this.portalCount + 2 * doorPortals;
+    this.maxNodes = corners - 2 * this.portalCount + 2 * inDoor.size;
     this.nodeVertex = new Int32Array(this.maxNodes);
     this.nodeFrom = new Int32Array(this.maxNodes);
     this.nodeTo = new Int32Array(this.maxNodes);
@@ -188,6 +211,28 @@ export class NavMeshArrays implements NavMesh {
     if (!changed) return;
     this.revision++;
     this.#connect();
+  }
+
+  /**
+   * The vertices of the polygon at corners o … o + n without those that make it concave by no more than FLAT: what the
+   * convexity of the polygon is judged on.
+   */
+  #outline(o: number, n: number): number[] {
+    const { positions: pos, vertex } = this, ring: number[] = [];
+    const first = vertex[o] * 3;
+    let area = 0;
+    for (let i = 1; i + 1 < n; i++) {
+      const b = vertex[o + i] * 3, c = vertex[o + i + 1] * 3;
+      area += (pos[b] - pos[first]) * (pos[c + 2] - pos[first + 2]) - (pos[b + 2] - pos[first + 2]) * (pos[c] - pos[first]);
+    }
+    for (let i = 0; i < n; i++) {
+      const a = (ring.length > 0 ? ring[ring.length - 1] : vertex[o + n - 1]) * 3, b = vertex[o + i] * 3, c = vertex[o + (i + 1) % n] * 3;
+      const ux = pos[b] - pos[a], uz = pos[b + 2] - pos[a + 2], wx = pos[c] - pos[b], wz = pos[c + 2] - pos[b + 2];
+      const cross = ux * wz - uz * wx;
+      const flat = Math.sign(area) * cross <= 0 && ux * wx + uz * wz > 0 && Math.abs(cross) <= FLAT * Math.sqrt((ux + wx) * (ux + wx) + (uz + wz) * (uz + wz));
+      if (!flat) ring.push(vertex[o + i]);
+    }
+    return ring;
   }
 
   /** Whether the edge of a corner can be crossed. */
@@ -252,10 +297,12 @@ export class NavMeshArrays implements NavMesh {
       if (d < c) continue;
       const p = polygon[c], a = vertex[polygonStart[p]] * 3, b = vertex[polygonStart[p] + 1] * 3;
       const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
+      // The largest of the fan's normals: a vertex nearly on the first edge would give one made of rounding.
       let nx = 0, ny = 0, nz = 0;
-      for (let k = polygonStart[p] + 2; k < polygonStart[p + 1] && ny === 0; k++) {
+      for (let k = polygonStart[p] + 2; k < polygonStart[p + 1]; k++) {
         const e = vertex[k] * 3, wx = pos[e] - pos[a], wy = pos[e + 1] - pos[a + 1], wz = pos[e + 2] - pos[a + 2];
-        nx = uy * wz - uz * wy; ny = uz * wx - ux * wz; nz = ux * wy - uy * wx;
+        const y = uz * wx - ux * wz;
+        if (Math.abs(y) > Math.abs(ny)) { nx = uy * wz - uz * wy; ny = y; nz = ux * wy - uy * wx; }
       }
       const q = polygon[d];
       for (let k = polygonStart[q]; k < polygonStart[q + 1]; k++) {

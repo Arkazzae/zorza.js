@@ -21,6 +21,8 @@ import { NavMeshArrays, REACH, type NavMesh } from './nav-mesh.ts';
 const EPS = 1e-10;
 /** A point further than this from a polygon, in any direction, is not on it, m. */
 const ON = 1e-6;
+/** How far a route's end moves into its polygon when it lies where floor on both sides of a closed door meets, m. */
+const PULL = 1e-3;
 
 /** The answer of {@link RouteFinder.find}. @experimental */
 export interface Route {
@@ -58,6 +60,11 @@ export class RouteFinder {
   readonly #place: Int32Array;
   #heapSize = 0;
   #generation = 0;
+  // The polygons around one point, a stamp by polygon, and the goal as asked for.
+  readonly #holders: Int32Array;
+  readonly #held: Int32Array;
+  #stamp = 0;
+  readonly #asked = new Float64Array(3);
   // Polygons that hold the goal, stamped, and those that hold the start.
   readonly #atGoal: Int32Array;
   readonly #atStart: Int32Array;
@@ -101,6 +108,8 @@ export class RouteFinder {
     this.#done = new Int32Array(nodes);
     this.#heap = new Int32Array(nodes);
     this.#place = new Int32Array(nodes);
+    this.#holders = new Int32Array(P);
+    this.#held = new Int32Array(P);
     this.#atGoal = new Int32Array(P);
     this.#atStart = new Int32Array(P);
     this.#stack = new Int32Array(mesh.vertex.length * 4);
@@ -111,7 +120,8 @@ export class RouteFinder {
       portals: new Int32Array(mesh.portalCount), portalCount: 0, length: 0, startMoved: 0, goalMoved: 0, searched: 0,
     };
     let bytes = 0;
-    for (const a of [this.#g, this.#f, this.#parent, this.#seen, this.#done, this.#heap, this.#place, this.#atGoal, this.#atStart,
+    for (const a of [this.#g, this.#f, this.#parent, this.#seen, this.#done, this.#heap, this.#place, this.#holders, this.#held,
+      this.#atGoal, this.#atStart,
       this.#stack, this.#trail, this.#chain, this.route.waypoints, this.route.portals]) bytes += a.byteLength;
     this.bytes = bytes;
   }
@@ -119,6 +129,10 @@ export class RouteFinder {
   /**
    * The shortest route from `start` to `goal` (x, y, z each, on or near the floor; the height picks among floors).
    * The returned object is reused by the next call.
+   *
+   * A route never ends where floor on the two sides of a closed door meets, or two parts of the floor touch at a
+   * point: its end lies 1 mm inside the side it arrives on, so that a query from there starts on that side. A start
+   * given on such a line or point is taken to be on the side of the polygon listed first.
    */
   find(start: ArrayLike<number>, goal: ArrayLike<number>): Route {
     const route = this.route, mesh = this.#mesh, point = this.#point, closest = this.#closest, from = this.#from, to = this.#goal;
@@ -134,11 +148,14 @@ export class RouteFinder {
     this.#measure(from, closest);
     route.startMoved = this.#length[0];
     for (let k = 0; k < 3; k++) from[k] = closest[k];
+    this.#asked.set(to);
     point.set(to);
     let goalPolygon = this.#nearest(-1);
     if (mesh.component[goalPolygon] !== mesh.component[startPolygon]) {
-      route.status = 'unreachable';
+      const off = Math.sqrt(closest[3]);
       goalPolygon = this.#nearest(mesh.component[startPolygon]);
+      // A goal on a closed door's line belongs to both sides, and the start's side reaches it.
+      if (!(Math.sqrt(closest[3]) <= off + ON)) route.status = 'unreachable';
     }
     this.#measure(to, closest);
     route.goalMoved = this.#length[0];
@@ -455,20 +472,74 @@ export class RouteFinder {
       arrived = this.#found;
     }
     this.#depth = -1;
+    if (this.route.count > 1 && this.#split(arrived)) this.#pull(arrived);
   }
 
-  /** The portals between two polygons of a node's sector. */
+  /** Whether the route's end is also on floor that no open edge there joins to polygon `p`, which it arrived in. */
+  #split(p: number): boolean {
+    this.#point.set(this.#goal);
+    const count = this.#collect(-1, false);
+    return this.#join(p) < count;
+  }
+
+  /**
+   * Of the polygons #collect found, negates the stamp of those that open edges join to `p`, one of them, `p` included;
+   * returns their number.
+   */
+  #join(p: number): number {
+    const mesh = this.#mesh, held = this.#held, joined = this.#trail, stamp = this.#stamp;
+    joined[0] = p;
+    held[p] = -stamp;
+    let n = 1;
+    for (let i = 0; i < n; i++) {
+      for (let k = mesh.polygonStart[joined[i]]; k < mesh.polygonStart[joined[i] + 1]; k++) {
+        if (!mesh.open(k)) continue;
+        const q = mesh.polygon[mesh.twin[k]];
+        if (held[q] === stamp) { held[q] = -stamp; joined[n++] = q; }
+      }
+    }
+    return n;
+  }
+
+  /** Moves the route's last waypoint from the edge or corner of polygon `p` a little towards its middle. */
+  #pull(p: number): void {
+    const mesh = this.#mesh, pos = mesh.positions, route = this.route, out = route.waypoints, to = this.#goal, point = this.#point;
+    const from = mesh.polygonStart[p], end = mesh.polygonStart[p + 1];
+    let x = 0, z = 0;
+    for (let k = from; k < end; k++) { x += pos[mesh.vertex[k] * 3]; z += pos[mesh.vertex[k] * 3 + 2]; }
+    const dx = x / (end - from) - to[0], dz = z / (end - from) - to[2], t = Math.min(0.5, PULL / Math.sqrt(dx * dx + dz * dz));
+    point[0] = to[0] + dx * t; point[1] = to[1]; point[2] = to[2] + dz * t;
+    this.#closestOn(p);
+    const last = route.count * 3 - 3, before = last - 3;
+    let ex = out[last] - out[before], ey = out[last + 1] - out[before + 1], ez = out[last + 2] - out[before + 2];
+    route.length -= Math.sqrt(ex * ex + ey * ey + ez * ez);
+    for (let k = 0; k < 3; k++) to[k] = out[last + k] = this.#closest[k];
+    ex = out[last] - out[before]; ey = out[last + 1] - out[before + 1]; ez = out[last + 2] - out[before + 2];
+    route.length += Math.sqrt(ex * ex + ey * ey + ez * ez);
+    this.#measure(this.#asked, to);
+    route.goalMoved = this.#length[0];
+  }
+
+  /** The portals between two polygons of a node's sector, in the order a path from `a` to `b` crosses them. */
   #around(node: number, a: number, b: number): void {
-    const mesh = this.#mesh;
-    let between = false;
+    const mesh = this.#mesh, route = this.route, first = route.portalCount;
+    let between = false, backwards = false;
     for (let c = mesh.nodeCorner[node]; a !== b; c = mesh.twin[mesh.previous[c]]) {
       const p = mesh.polygon[c];
       if (p === a || p === b) {
-        if (between) return;
+        if (between) break;
         between = true;
+        backwards = p === b;
       }
-      if (!mesh.open(mesh.previous[c])) return;
+      if (!mesh.open(mesh.previous[c])) break;
       if (between) this.#cross(mesh.portal[mesh.previous[c]]);
+    }
+    // The sector is read one way round, whichever way the path turns.
+    if (!backwards) return;
+    for (let i = first, j = route.portalCount - 1; i < j; i++, j--) {
+      const portal = route.portals[i];
+      route.portals[i] = route.portals[j];
+      route.portals[j] = portal;
     }
   }
 
@@ -515,7 +586,9 @@ export class RouteFinder {
             const p = mesh.cellPolygons[k];
             if (p === polygon || (part >= 0 && mesh.component[p] !== part)) continue;
             this.#closestOn(p);
-            if (closest[3] < best || (closest[3] === best && p < polygon)) { best = closest[3]; polygon = p; }
+            // On the mesh counts as on it: rounding must not decide which side of a shared edge a point is on.
+            const d = closest[3] <= mesh.same * mesh.same ? 0 : closest[3];
+            if (d < best || (d === best && p < polygon)) { best = d; polygon = p; }
           }
         }
       }
@@ -524,22 +597,50 @@ export class RouteFinder {
     return polygon;
   }
 
-  /** Stamps the polygons that hold a point of the mesh, `known` among them: for a point on a shared edge, several. */
+  /**
+   * Stamps the polygons that hold a point of the mesh, `known` among them: for a point on a shared edge, several.
+   * The start is only on those that open edges join to `known`: across a closed door, or across a point where two
+   * floors touch, is another place, and a route must not set out from both.
+   */
   #holding(point: Float64Array, known: number, start: boolean): void {
-    const mesh = this.#mesh, closest = this.#closest;
+    const mesh = this.#mesh;
     this.#point.set(point);
-    const i = Math.floor((point[0] - mesh.originX) / mesh.cellSize), j = Math.floor((point[2] - mesh.originZ) / mesh.cellSize);
-    const cell = Math.max(0, Math.min(mesh.rows - 1, j)) * mesh.columns + Math.max(0, Math.min(mesh.columns - 1, i));
     if (start) this.#atStart[this.#starts++] = known;
     else this.#atGoal[known] = this.#query;
-    for (let k = mesh.cellStart[cell]; k < mesh.cellStart[cell + 1]; k++) {
-      const p = mesh.cellPolygons[k];
-      if (p === known || mesh.component[p] !== mesh.component[known]) continue;
-      this.#closestOn(p);
-      if (!(closest[3] <= ON * ON)) continue;
-      if (start) this.#atStart[this.#starts++] = p;
-      else this.#atGoal[p] = this.#query;
+    const count = this.#collect(mesh.component[known], true);
+    if (start) this.#join(known);
+    for (let i = 0; i < count; i++) {
+      const p = this.#holders[i];
+      if (p === known) continue;
+      if (!start) this.#atGoal[p] = this.#query;
+      else if (this.#held[p] !== this.#stamp) this.#atStart[this.#starts++] = p;
     }
+  }
+
+  /**
+   * The polygons of one connected part, or of any for −1, within ON of #point, or only those it lies on (mesh.same), into #holders;
+   * returns their number. Every grid cell within ON is read: a point a rounding error short of a cell's side has a
+   * neighbour listed only past it.
+   */
+  #collect(part: number, on: boolean): number {
+    const mesh = this.#mesh, held = this.#held, x = this.#point[0] - mesh.originX, z = this.#point[2] - mesh.originZ;
+    const size = mesh.cellSize, right = mesh.columns - 1, far = mesh.rows - 1;
+    if (++this.#stamp === 0x7fffffff) { held.fill(0); this.#stamp = 1; }
+    let count = 0;
+    for (let j = Math.max(0, Math.min(far, Math.floor((z - ON) / size))); j <= Math.min(far, Math.floor((z + ON) / size)); j++) {
+      for (let i = Math.max(0, Math.min(right, Math.floor((x - ON) / size))); i <= Math.min(right, Math.floor((x + ON) / size)); i++) {
+        const cell = j * mesh.columns + i;
+        for (let k = mesh.cellStart[cell]; k < mesh.cellStart[cell + 1]; k++) {
+          const p = mesh.cellPolygons[k];
+          if (held[p] === this.#stamp || (part >= 0 && mesh.component[p] !== part)) continue;
+          this.#closestOn(p);
+          if (!(this.#closest[3] <= (on ? mesh.same * mesh.same : ON * ON))) continue;
+          held[p] = this.#stamp;
+          this.#holders[count++] = p;
+        }
+      }
+    }
+    return count;
   }
 
   /** #closest = the point of polygon p closest to #point in XZ, with the polygon's height there, and the squared distance. */
