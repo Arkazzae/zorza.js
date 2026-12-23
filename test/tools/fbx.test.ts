@@ -224,6 +224,20 @@ test('models that repeat one geometry are bounded by work, also when the mesh co
   assert.equal(importFbx(file).input.meshes!.length, 0);
 });
 
+test('an object kind named like a property of JavaScript objects is an unknown kind', () => {
+  const records = scene();
+  records[1].children.push(rec('constructor', [L(20), S('x\0\x01constructor'), S('')], [rec('Properties70', [], [P('a', 1)])]));
+  records[1].children.push(rec('__proto__', [L(21), S('y\0\x01y'), S('')]));
+  assert.ok(elements(importFbx(binaryFbx(7400, records)).losses).includes('constructor'));
+});
+
+test('a mesh whose UVs span many tiles is reported with the precision that is left', () => {
+  const records = scene();
+  records[1].children[0].children[2].children[2] = rec('UV', [{ type: 'd', value: [0, 0, 100, 0, 0, 0.25] }]);
+  const loss = importFbx(binaryFbx(7400, records)).losses.find((l) => l.element === "geometry 'tri'.uvs")!;
+  assert.match(loss.detail, /span 100 tiles.*1\/655 of a tile/);
+});
+
 test('a long name is cut before it reaches the result', () => {
   const name = 'n'.repeat(100_000);
   const { input } = importFbx(binaryFbx(7400, [rec('Objects', [], [model(1, name, 'Null')])]));
