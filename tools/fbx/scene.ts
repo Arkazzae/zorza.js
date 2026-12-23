@@ -1,12 +1,12 @@
 // What `zorzajs fbx` and the USD experiment (examples/fbx-usd-experiment) share: a scene under construction, polygon
 // meshes built into engine meshes, small quaternion math in float64, and the way out through `exportGltf`. No Node
-// code: the experiment's page loads it.
+// code.
 
 import { fail } from '../../src/core/assert.ts';
 import { checkTriangles, checkVertices, Losses, type ExchangeLoss, type Limits } from '../../src/exchange/common.ts';
 import { buildRaw } from '../../src/exchange/content.ts';
 import { exportGltf, type GltfExportInput, type GltfNode } from '../../src/exchange/gltf-export.ts';
-import { triangulatePolygon } from '../../src/exchange/polygon.ts';
+import { earBudget, triangulatePolygon, type EarBudget } from '../../src/exchange/polygon.ts';
 import type { MaterialDesc, MeshDesc, TextureDesc } from '../../src/scene-contract/content-types.ts';
 
 /** @experimental */
@@ -18,6 +18,7 @@ export interface Converted {
 /** @experimental */
 export class SceneOut {
   readonly losses: Losses;
+  readonly ears = earBudget();
   readonly nodes: (GltfNode & { id: number })[] = [];
   readonly meshes: MeshDesc[] = [];
   readonly materials: MaterialDesc[] = [];
@@ -83,38 +84,9 @@ export interface PolygonMesh {
   readonly flip?: boolean;
 }
 
-/** Corners above which a polygon is never ear clipped, and the sum of corners³ that ear clipping may cost in all. */
-const EAR_CORNERS = 1024;
-/** @experimental */
-export const EAR_WORK = 2e9;
-
-/** Whether `triangulatePolygon` cuts the ring as a fan at once: the same plane and turn test as there. */
-function turnsOneWay(points: ArrayLike<number>, ring: readonly number[]): boolean {
-  const n = ring.length;
-  const normal = [0, 0, 0];
-  for (let i = 0; i < n; i++) {
-    const a = ring[i] * 3, b = ring[(i + 1) % n] * 3;
-    normal[0] += (points[a + 1] - points[b + 1]) * (points[a + 2] + points[b + 2]);
-    normal[1] += (points[a + 2] - points[b + 2]) * (points[a] + points[b]);
-    normal[2] += (points[a] - points[b]) * (points[a + 1] + points[b + 1]);
-  }
-  const [ax, ay, az] = normal.map(Math.abs);
-  let u = 0, v = 1, sign = normal[2];
-  if (ax > ay && ax > az) { u = 1; v = 2; sign = normal[0]; } else if (ay > az) { u = 2; v = 0; sign = normal[1]; }
-  if (sign < 0) [u, v] = [v, u];
-  for (let i = 0; i < n; i++) {
-    const a = ring[i] * 3, b = ring[(i + 1) % n] * 3, c = ring[(i + 2) % n] * 3;
-    if (!((points[b + u] - points[a + u]) * (points[c + v] - points[a + v]) - (points[b + v] - points[a + v]) * (points[c + u] - points[a + u]) >= 0)) return false;
-  }
-  return true;
-}
-
-/** @experimental What ear clipping may still cost over all meshes of one file: a shared object, spent by buildPolygons. */
-export interface EarBudget { left: number }
-
 /** @experimental Splits vertices where corner attributes differ, triangulates, and makes a submesh per material. */
 export function buildPolygons(
-  fn: string, mesh: PolygonMesh, limits: Limits, losses: Losses, budget: EarBudget = { left: EAR_WORK },
+  fn: string, mesh: PolygonMesh, limits: Limits, losses: Losses, ears: EarBudget,
 ): MeshDesc | null {
   const { points, faceSizes, corners, normals, uvs, colors } = mesh;
   const pointCount = Math.floor(points.length / 3);
@@ -154,16 +126,8 @@ export function buildPolygons(
       checkTriangles(fn, triangles += n - 2, limits, mesh.name);
       ring.length = cut.length = 0;
       for (let k = 0; k < n; k++) ring.push(corners[at + k]);
-      let fan = false;
-      if (n > 4 && !turnsOneWay(points, ring)) {
-        // Ear clipping can take corners³ steps, so a file may not ask for any amount of it.
-        const cost = n * n * n;
-        if (n > EAR_CORNERS || cost > budget.left) fan = true; else budget.left -= cost;
-      }
-      if (fan) {
-        for (let k = 1; k + 1 < n; k++) cut.push(0, k, k + 1);
-        losses.add(`mesh '${mesh.name}'.faces`, 'a polygon that is not convex was cut as a fan: too many corners to cut it exactly');
-      } else if (!triangulatePolygon(points, ring, cut)) losses.add(`mesh '${mesh.name}'.faces`, 'a polygon that is not simple was cut as a fan');
+      const fanned = triangulatePolygon(points, ring, cut, ears);
+      if (fanned !== null) losses.add(`mesh '${mesh.name}'.faces`, fanned);
       const material = mesh.faceMaterials[f];
       let part = parts.get(material);
       if (!part) parts.set(material, part = []);

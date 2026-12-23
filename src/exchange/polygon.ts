@@ -8,6 +8,13 @@ import { PACE_ITEMS } from './common.ts';
 /** Above this many corners a concave polygon is cut as a fan: one polygon is cut without a pause. */
 export const EAR_LIMIT = 2048;
 
+/** Ear clipping done for one file, in ring steps and corners tested: what is concave beyond it is cut as a fan. */
+export const EAR_WORK = 2 ** 28;
+
+/** What is left of {@link EAR_WORK}: one per file, shared by all of its polygons. */
+export interface EarBudget { left: number }
+export const earBudget = (): EarBudget => ({ left: EAR_WORK });
+
 /** @internal Corners tested against candidate ears so far: what the growth tests count. */
 export let pointTests = 0;
 
@@ -18,7 +25,7 @@ export const polygonCost = (corners: number): number => corners <= 4 ? 0 : corne
  * Appends to `out` the corner numbers (0 to corners.length - 1) of corners.length - 2 triangles with the winding
  * of the polygon. Returns null, or what to report where part of the ring or all of it was fanned instead.
  */
-export function triangulatePolygon(positions: ArrayLike<number>, corners: ArrayLike<number>, out: number[]): string | null {
+export function triangulatePolygon(positions: ArrayLike<number>, corners: ArrayLike<number>, out: number[], budget: EarBudget): string | null {
   const n = corners.length;
   if (n === 3) { out.push(0, 1, 2); return null; }
   let nx = 0, ny = 0, nz = 0;
@@ -91,6 +98,7 @@ export function triangulatePolygon(positions: ArrayLike<number>, corners: ArrayL
     for (let k = 0; k < among.length; k++) {
       const p = among[k];
       pointTests++;
+      budget.left--;
       if (p === a || p === b || p === c) continue;
       if ((x[p] === x[a] && y[p] === y[a]) || (x[p] === x[b] && y[p] === y[b]) || (x[p] === x[c] && y[p] === y[c])) continue;
       if (turn(a, b, p) >= 0 && turn(b, c, p) >= 0 && turn(c, a, p) >= 0) return p;
@@ -110,6 +118,8 @@ export function triangulatePolygon(positions: ArrayLike<number>, corners: ArrayL
   };
   let i = 0, stall = 0;
   while (ring.length > 3) {
+    // A file may hold any number of large polygons, so the limit on one of them does not bound the whole.
+    if (--budget.left < 0) { fan(ring); return 'a concave polygon was cut as a fan, which may fold outside it: the file asks for too much ear clipping'; }
     const m = ring.length;
     const a = ring[(i + m - 1) % m], b = ring[i % m], c = ring[(i + 1) % m];
     if (isEar(a, b, c)) {

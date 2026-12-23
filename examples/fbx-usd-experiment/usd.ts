@@ -336,7 +336,7 @@ async function mesh(stage: Stage, prim: UsdPrim, inherited: string | undefined):
     name: prim.name, points, faceSizes, corners, faceMaterials,
     normals: normals ?? undefined, uvs: uvs ?? undefined, colors,
     flip: valueOf(prim.attributes.get('orientation')) === 'leftHanded',
-  }, stage.limits, out.losses);
+  }, stage.limits, out.losses, out.ears);
   if (!built) return null;
   out.count(FN, built, stage.limits);
   return out.meshes.push(built) - 1;

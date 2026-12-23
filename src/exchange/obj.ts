@@ -10,7 +10,7 @@ import {
 import { buildRaw, uniqueName } from './content.ts';
 import { readMeshes } from './mesh-data.ts';
 import { buildMaterials, materialName, num, parseMtl, writeMtl, type MtlMaterial, type ResolveFile } from './mtl.ts';
-import { polygonCost, triangulatePolygon } from './polygon.ts';
+import { earBudget, polygonCost, triangulatePolygon } from './polygon.ts';
 
 export type { ResolveFile } from './mtl.ts';
 
@@ -54,6 +54,7 @@ export async function importObj(input: Uint8Array | string, options: ObjImportOp
   const space = spaceOf(fn, options.unit, options.up);
   const pace = pacer(options.signal);
   const losses = new Losses();
+  const ears = earBudget();
 
   const files = new Map<string, Uint8Array | null>();
   let budget = limits.bytes - input.length;
@@ -117,7 +118,7 @@ export async function importObj(input: Uint8Array | string, options: ObjImportOp
       cornerNormal.push(s[2] ? index(s[2], normals.length / 3, 'normal') : -1);
     }
     cut.length = 0;
-    const fanned = triangulatePolygon(positions, corner, cut);
+    const fanned = triangulatePolygon(positions, corner, cut, ears);
     if (fanned !== null) losses.add('f', fanned);
     due += polygonCost(n);
 
