@@ -68,6 +68,8 @@ export function createRectSelection(): RectSelection {
   return { objects: [], members: [], statics: [], groups: [] };
 }
 
+/** The least width and height a rectangle is tested with, in CSS pixels. */
+const MIN_EXTENT = 1e-3;
 const view = new Float64Array(4);
 /** x0, x1, y0, y1 of the rectangle in NDC. */
 const sides = new Float64Array(4);
@@ -252,6 +254,9 @@ export function selectRect(scene: object, query: RectQuery, out: RectSelection =
   x0 = Math.max(x0, view[0]); x1 = Math.min(x1, view[0] + view[2]);
   y0 = Math.max(y0, view[1]); y1 = Math.min(y1, view[1] + view[3]);
   if (x0 > x1 || y0 > y1) return out;
+  // A click, or a line: opposite faces of the volume would coincide, and rounding in the cuts then drops the sliver.
+  if (x1 - x0 < MIN_EXTENT) { x0 -= MIN_EXTENT / 2; x1 += MIN_EXTENT / 2; }
+  if (y1 - y0 < MIN_EXTENT) { y0 -= MIN_EXTENT / 2; y1 += MIN_EXTENT / 2; }
   sides[0] = ((x0 - view[0]) / view[2]) * 2 - 1;
   sides[1] = ((x1 - view[0]) / view[2]) * 2 - 1;
   sides[2] = 1 - ((y1 - view[1]) / view[3]) * 2;
