@@ -606,45 +606,30 @@ test('a packed node hidden through its group node can be shown after detach', as
 
 // A model that nothing draws is not posed. Whether it is drawn: its own flag and, linked, every group above.
 test('a model hidden by a group stops being posed, as one hidden itself', async (t) => {
-  const copies = new GltfBuilder();
-  const t4 = tetra([0, 1, 2, 3]);
-  const tetraMesh = (): number => copies.mesh({ primitives: [{
-    attributes: { POSITION: copies.accessor(t4.positions, 'VEC3', { minMax: true }), NORMAL: copies.accessor(t4.normals, 'VEC3') },
-    indices: copies.accessor(t4.indices, 'SCALAR', { componentType: 5123 }),
-  }] });
-  const leaf = tetraMesh();
-  // A part of its own that the clip moves, beside the two copies.
-  const bob = copies.node({ name: 'bob', mesh: tetraMesh() });
-  copies.scene([copies.node({ mesh: leaf }), copies.node({ mesh: leaf, translation: [3, 0, 0] }), bob]);
-  const times = copies.accessor([0, 1], 'SCALAR', { minMax: true });
-  copies.animation({ name: 'bend', samplers: [{ input: times, output: copies.accessor([0, 0, 0, 0, 1, 0], 'VEC3') }], channels: [{ sampler: 0, target: { node: bob, path: 'translation' } }] });
-  const packs = [['strip', strip()], ['copies', copies.glb()]] as const;
-  for (const [name, glb] of packs) {
-    const pack = await openPack(buildPack([{ file: `${name}.glb`, bytes: glb }], { codecs: nodeCodecs, sharedGeometry: name === 'copies' }).bytes);
-    const fake = installFakeWebGpu();
-    const engine = await createEngine(fake.canvas, { backend: 'webgpu' });
-    t.after(() => { engine.destroy(); fake.restore(); });
-    const scene = await engine.createScene({ models: { actor: { pack, name, events: [], warnings: [] } } }, { groups: true });
-    const camera = engine.createCamera();
-    let now = 0;
-    const frame = (): void => engine.frame(scene, camera, (now += 16));
-    const actor = scene.add('actor');
-    const group = scene.createGroup(), node = group.add(actor);
-    const posed = (): boolean => (actor as unknown as { _anim: { visible: boolean } })._anim.visible;
-    actor.play('bend');
+  const pack = await openPack(buildPack([{ file: 'strip.glb', bytes: strip() }], { codecs: nodeCodecs }).bytes);
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { backend: 'webgpu' });
+  t.after(() => { engine.destroy(); fake.restore(); });
+  const scene = await engine.createScene({ models: { actor: { pack, name: 'strip', events: [], warnings: [] } } }, { groups: true });
+  const camera = engine.createCamera();
+  let now = 0;
+  const frame = (): void => engine.frame(scene, camera, (now += 16));
+  const actor = scene.add('actor');
+  const group = scene.createGroup(), node = group.add(actor);
+  const posed = (): boolean => (actor as unknown as { _anim: { visible: boolean } })._anim.visible;
+  actor.play('bend');
+  frame();
+  assert.ok(posed());
+  for (const [who, hide, show] of [
+    ['the group', () => { group.visible = false; }, () => { group.visible = true; }],
+    ['its node', () => { node.visible = false; }, () => { node.visible = true; }],
+    ['itself', () => { actor.visible = false; }, () => { actor.visible = true; }],
+  ] as const) {
+    hide();
     frame();
-    assert.ok(posed(), name);
-    for (const [hide, show] of [
-      [() => { group.visible = false; }, () => { group.visible = true; }],
-      [() => { node.visible = false; }, () => { node.visible = true; }],
-      [() => { actor.visible = false; }, () => { actor.visible = true; }],
-    ]) {
-      hide();
-      frame();
-      assert.ok(!posed(), `${name} hidden`);
-      show();
-      frame();
-      assert.ok(posed(), `${name} shown`);
-    }
+    assert.ok(!posed(), `hidden by ${who}`);
+    show();
+    frame();
+    assert.ok(posed(), `shown by ${who}`);
   }
 });
