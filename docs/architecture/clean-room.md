@@ -44,6 +44,7 @@ Zorza.js ships zero runtime dependencies and uses no WebAssembly ([`ARCHITECTURE
 | CPU diffuse global illumination | `src/gi/` | Two-level BVH ray traversal & incremental irradiance probe solver |
 | Skeletal animation, IK & clip compression | `src/anim/` | Layered state graphs, analytic two-bone IK, lever-arm keyframe reduction |
 | Standalone 2D renderer & Unicode text layout | `src/2d/` | UTF-16 & Unicode line-break tables, glyph atlas batching, Veltkamp–Dekker fixed-point formatting |
+| Navigation meshes & shortest routes | `src/navigation/` | Lozano-Pérez & Wesley 1979 (visibility graph), Hart, Nilsson & Raphael 1968 (A*), Bungiu et al. 2014 (triangular expansion) |
 | Web Audio middleware & procedural reverb | `src/audio/` | Buses, ducking, snapshots, voice virtualization, synthetic IR convolution (§13) |
 | Frame-snapshotted input & binary replay | `src/input/` | Coalesced DOM event queue, action maps, touch gestures, deterministic replay stream |
 | Cluster LOD DAG *(in development)* | `bench/cluster-lod/` | Garland & Heckbert 1997 QEM, Hoppe 1999 wedge attribute quadrics, Hausdorff error bounds |

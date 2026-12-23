@@ -12,7 +12,9 @@ Mesh generation and crowd simulation are out of scope.
 
 ## Set-up
 
-Base commit `cd667dc4`. Code: `examples/route-finding-experiment/`. Nothing is in `src/` or in the package exports.
+Base commit `cd667dc4`. The code was in `examples/route-finding-experiment/`, with nothing in `src/` or in the
+package exports. The sections up to the decision describe that code, which the module has replaced
+([after adoption](#after-adoption)).
 
 | File | Contents |
 | --- | --- |
@@ -36,9 +38,9 @@ Linux 6.18, 20 threads, Node 26.15. Other builds ran at the same time (load aver
 preliminary**.
 
 ```
-node --test test/examples/route-finding-experiment.test.ts
-node test/examples/route-finding-measure.ts
-node tools/build.ts && node tools/shot.ts --page examples/route-finding-experiment/index.html --url-params backend=webgpu
+node --test test/navigation/navigation.test.ts
+node test/navigation/measure.ts
+node tools/build.ts && node tools/shot.ts --page examples/route-finding-check/index.html --url-params backend=webgpu
 ```
 
 ## Results
@@ -147,6 +149,8 @@ follower.step(dt);                             // each frame, before world.step(
 
 ## Decision (proposal to the owner)
 
+**Owner's decision, 2026-12-23: adopted in 0.9.0 as experimental.** What changed is [below](#after-adoption).
+
 **Adopt later, as the optional entry `zorzajs/navigation`, when a game needs a walking NPC.** The core holds up:
 correct on its graph, deterministic, free of allocation and about 4.6 KB gzip, and it can move as it is. Do not adopt
 it in 0.9.0 without a game, because two choices depend on one:
@@ -157,3 +161,43 @@ it in 0.9.0 without a game, because two choices depend on one:
 
 Before adoption: add a point-location grid for large meshes, size the queue more tightly, and repeat the timings on a
 quiet machine.
+
+## After adoption
+
+The module is [`src/navigation/`](../../../src/navigation/index.ts), the entry `zorzajs/navigation`
+([reference](../../reference/api/navigation.md), [guide](../../guides/navigation.md),
+[check page](../../../examples/route-finding-check/)).
+
+**The search is exact.** A* over portal midpoints and the funnel were replaced by A* over the corners the walls stick
+into, where each corner's neighbours are found by pushing the cone of directions seen from it through the portals
+(Lozano-Pérez and Wesley 1979; the triangular expansion of Bungiu and others, 2014). Polyanya (Cui, Harabor and
+Grastien, IJCAI 2017) is also exact; it was not taken because the size of its queue has no simple bound, and here the
+queue holds each corner once.
+
+**The visibility search of the experiment was wrong in one way.** It let a path pass the single point where two
+missing cells and two present ones meet diagonally, which has no width. So part of the excess length in the table
+above, up to the worst 3.50, was not the finder's. The corrected search and a second, independent one over the mesh
+([meshes.ts](../../../test/navigation/meshes.ts)) both agree with the module to within one part in a million on all
+600 queries of each of the four meshes, and the second also on jittered meshes with closed doors.
+
+**The radius option is gone.** The mesh must be prepared for the agent's radius. The option did not keep the radius,
+and refusing short portals does not refuse narrow passages either: on small triangles it also closes wide ones.
+
+Also: a grid finds the polygon under a point; all arrays have a size proved at load; a moved point lies on the
+prepared mesh and so keeps its distance from every wall; two floors joined by ramps are tested, walked by the
+character controller; the follower plans again when a door on its route closes and reports when it is stuck.
+
+Cost on the same random grids, 600 queries each, Linux 6.18, 20 threads, Node 26.15, load average about 16, so
+**every time is preliminary**. Short: the goal within 4 m of the start in x and in z.
+
+| Mesh | Polygons | Load | Mesh arrays | Finder arrays | Query p50 | p95 | Slowest | Short p50 | Short p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| quads | 96 | 2.2 ms | 19 KB | 14 KB | 0.020 ms | 0.044 ms | 0.08 ms | 0.007 ms | 0.013 ms |
+| quads | 1,010 | 5.7 ms | 191 KB | 135 KB | 0.085 ms | 0.35 ms | 0.99 ms | 0.009 ms | 0.018 ms |
+| quads | 10,016 | 30 ms | 1.9 MB | 1.4 MB | 0.59 ms | 2.8 ms | 6.6 ms | 0.011 ms | 0.026 ms |
+| triangles | 100 | 0.1 ms | 15 KB | 11 KB | 0.011 ms | 0.026 ms | 0.05 ms | 0.008 ms | 0.018 ms |
+| triangles | 986 | 0.5 ms | 145 KB | 95 KB | 0.057 ms | 0.20 ms | 0.79 ms | 0.011 ms | 0.023 ms |
+| triangles | 10,094 | 4.9 ms | 1.5 MB | 0.92 MB | 0.44 ms | 2.0 ms | 5.7 ms | 0.017 ms | 0.040 ms |
+
+Still true: one agent, no avoidance, no mesh generation and no binary form of the mesh. A game has not used the
+module yet.
