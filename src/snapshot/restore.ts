@@ -260,7 +260,6 @@ function inSlots<T>(scene: Scene, wanted: readonly number[], fn: () => T): T {
   }
 }
 
-/** The fields of a saved light for Light.set or addLight; a place its node holds is left out. */
 /**
  * A light linked by a packed node is saved without its place: it is the file's, moved as the node's movement says.
  */
@@ -274,6 +273,7 @@ function carried(light: Light, saved: SnapshotLight, at: readonly number[]): { p
   return fields;
 }
 
+/** The fields of a saved light for Light.set or addLight; a place its node holds is left out. */
 function lightFields(saved: SnapshotLight): Record<string, unknown> {
   const { slot: _slot, name: _name, tags: _tags, ...fields } = saved;
   return fields;
