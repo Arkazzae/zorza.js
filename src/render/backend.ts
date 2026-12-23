@@ -55,7 +55,7 @@ export interface SceneCore extends JointState {
   /** Its view targets (TextureDesc.target): each one's index in `textures`. */
   readonly viewTargets: readonly { readonly index: number }[];
   /** What optional entries do as a frame starts (render/frame-hooks.ts); absent until one is made. */
-  frameHook?: (backend: unknown, view: unknown) => boolean;
+  onFrame?: (backend: unknown, view: unknown) => boolean;
   readonly dynamic: DynamicSet;
   readonly lights: LightList;
   /** The light culling mode Scene.lightCulling reads and writes. */

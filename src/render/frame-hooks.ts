@@ -1,5 +1,5 @@
 // What optional entries (zorzajs/video, zorzajs/readback) do in a scene's frames, through the one field both renderers
-// call (SceneCore.frameHook). Fetched with those entries only.
+// call (SceneCore.onFrame). Fetched with those entries only.
 
 import { record, COUNT_NONE } from '../gpu/resources.ts';
 import type { SceneCore } from './backend.ts';
@@ -21,7 +21,7 @@ export function addFrameHook(scene: SceneCore, hook: FrameHook, release: () => v
   if (all === undefined) {
     const made = all = new Set<FrameHook>();
     hooks.set(scene, made);
-    scene.frameHook = (backend, view) => {
+    scene.onFrame = (backend, view) => {
       let depth = false;
       for (const h of made) if (h(backend, view) === true) depth = true;
       return depth;

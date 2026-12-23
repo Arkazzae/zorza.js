@@ -740,7 +740,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     }
 
     function renderFrame(scene: GlRenderScene, camera: Camera, t: FrameTime): void {
-      scene.frameHook?.(record, view);
+      scene.onFrame?.(record, view);
       const before = drawingScene;
       drawingScene = scene;
       const sampled = record.lost ? null : timer;
