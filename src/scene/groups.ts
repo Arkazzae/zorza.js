@@ -772,7 +772,8 @@ class GroupTable implements Groups {
     if (node !== undefined) {
       for (let a: SceneNode | null = parent; a !== null; a = a._parent) if (a === node) fail('group.add: a group cannot hang from itself or from its own descendant');
       if (depth(parent) + height(node) > MAX_GROUP_DEPTH) refuseDepth();
-      if (node._parent !== parent) this.reparent(node, parent, false);
+      // A child of this group already moves to the end.
+      this.reparent(node, parent, false);
       return node;
     }
     if (depth(parent) + 1 > MAX_GROUP_DEPTH) refuseDepth();
