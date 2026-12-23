@@ -170,6 +170,13 @@ export function addAuthoredModel(
         root.shown = shown;
         refresh(root);
       },
+      _release(own) {
+        if (removed) return;
+        root.shown = true;
+        // Hidden by its own group node: it stays so, and setVisible shows it.
+        if (!own) root.local = false;
+        refresh(root);
+      },
     };
   };
   return {
