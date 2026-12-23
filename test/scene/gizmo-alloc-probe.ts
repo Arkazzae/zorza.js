@@ -27,11 +27,14 @@ const run = (frames: number): void => {
     gizmo.update();
   }
 };
+// V8 tiers up at counts of frames, and the exact samples must come after the last of them.
+run(100_000);
 await checkExactHeap('gizmo idle', run, 2_000, 8);
 transforms[slot * 8] = 0;
 lookAt(camera, ...PERSPECTIVE.eye, ...PERSPECTIVE.target);
 const tip = project(PERSPECTIVE, WHOLE, [gizmoLength(PERSPECTIVE, WHOLE, [0, 0, 0]) * 0.85, 0, 0]);
 rig.canvas.send('pointerdown', ...tip);
 if (!gizmo.dragging) throw new Error('no drag');
+run(100_000);
 await checkExactHeap('gizmo dragging', run, 2_000, 8);
 rig.engine.destroy();
