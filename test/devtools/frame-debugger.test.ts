@@ -459,3 +459,23 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     });
   });
 }
+
+test('webgpu: the first draw of a bundle, and the first draw after one, break at the bundle', async () => {
+  await rig('webgpu', async ({ engine }) => {
+    const debug = createFrameDebugger(engine);
+    // Two meshes of one material far apart: static chunks of their own, so a bundle each.
+    const statics = [0, 1].map(i => ({ mesh: i, position: [i * 400 - 200, 0, 0] as [number, number, number], materials: [0] }));
+    const scene = await engine.createScene(content(statics), { dynamicCapacity: 16, keepMergedSources: true }), c = camera(engine);
+    lookAt(c, 0, 0, 900, 0, 0, 0);
+    plant(scene);
+    engine.frame(scene, c, (clock += 16));
+    const draws = mainDraws(debug.capture(() => engine.frame(scene, c, (clock += 16))).recording);
+    const bundled = draws.filter(d => d.source !== 'pass');
+    assert.ok(bundled.length >= 2, `${bundled.length} bundle draws`);
+    for (let i = 1; i < draws.length; i++) {
+      const [a, b] = [draws[i - 1], draws[i]];
+      assert.equal(b.batchBreak === 'bundle', a.bundle !== b.bundle, `${i}: ${a.bundle} → ${b.bundle}: ${b.batchBreak}`);
+    }
+    debug.detach();
+  });
+});

@@ -220,7 +220,8 @@ class PassSink {
       bindings, batchBreak: null, unavailable,
     });
     pass.keys.push({
-      view: pass.view, pass: 0, pipeline, material, textures: material === null ? null : frame.textureKey(material),
+      // One sink reads one execution of a bundle.
+      view: pass.view, pass: 0, bundle: this.source === 'pass' ? null : this, pipeline, material, textures: material === null ? null : frame.textureKey(material),
       page: `${this.vertex.map(idOf).join()}/${call.startsWith('drawIndexed') ? idOf(this.index) : 0}`,
       range: `${call}:${firstIndex}:${indexCount ?? vertexCount}:${baseVertex}`,
       blended: label !== null && /\.blend\./.test(label), firstInstance, instanceCount,

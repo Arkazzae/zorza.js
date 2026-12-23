@@ -66,7 +66,7 @@ export interface FrameObject {
 
 /** The first thing that differs from the draw before, which is why the two are not one instanced draw. */
 export type BatchBreak =
-  | 'view' | 'pass' | 'pipeline' | 'material' | 'textureSet' | 'geometryPage' | 'geometry' | 'blendOrder' | 'instanceRange';
+  | 'view' | 'pass' | 'bundle' | 'pipeline' | 'material' | 'textureSet' | 'geometryPage' | 'geometry' | 'blendOrder' | 'instanceRange';
 
 /** One draw of a recorded frame. */
 export interface FrameDraw {
@@ -149,6 +149,8 @@ export interface FrameRecording {
 export interface DrawKey {
   view: number;
   pass: number;
+  /** The execution of a render bundle the draw is part of; absent or null for a draw of the pass's own. */
+  bundle?: unknown;
   pipeline: unknown;
   /** The material bind group, or the draw list's bind group number. */
   material: unknown;
@@ -167,6 +169,8 @@ export interface DrawKey {
 export function batchBreak(a: DrawKey, b: DrawKey): BatchBreak {
   if (a.view !== b.view) return 'view';
   if (a.pass !== b.pass) return 'pass';
+  // Nothing joins a draw across a bundle's edge, whatever state the two share.
+  if ((a.bundle ?? null) !== (b.bundle ?? null)) return 'bundle';
   if (a.pipeline !== b.pipeline) return 'pipeline';
   if (a.material !== b.material) return a.textures !== null && a.textures === b.textures ? 'material' : 'textureSet';
   if (a.page !== b.page) return 'geometryPage';
