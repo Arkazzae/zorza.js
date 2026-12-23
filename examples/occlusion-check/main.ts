@@ -1,11 +1,12 @@
 // zorzajs/occlusion must never change the picture. Two engines draw the same scene, one without it and one with
 // it, and every frame's canvas must be byte-identical, the first frame of the culling and the first after each change
 // included: a jump with and without engine.cut(), a slit narrower than a pixel (at an odd size, so that one sample of a pixel may see through it), a door
-// moved and removed, an object spawned, a lower render scale, temporal antialiasing, a view's cut, glass that splits the main pass, sun shadows cast by hidden boxes, two views
+// moved and removed, an object spawned, a lower render scale, temporal antialiasing, a view's cut, a background added and removed, glass that splits the main pass, sun shadows cast by hidden boxes, two views
 // taking turns, a resize to odd sizes, remove(); with 4 samples (tier medium) and 1 (low). WebGL 2 draws the ordinary
 // way and says so. The last check drops every instance on purpose, to show that the comparison sees a missing object.
 import { createEngine, lookAt, type Tier } from '../../src/index.ts';
 import { createOcclusionCulling, type OcclusionCulling } from '../../src/occlusion/index.ts';
+import { createBackground } from '../../src/render/background.ts';
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
@@ -184,6 +185,14 @@ async function run(tier: Tier, taa = false): Promise<void> {
   } else {
     check(`${label}: instances were hidden and drawn early`, hidden > 100 && drawn > 0, { hidden, drawn, groups: state.groups });
   }
+
+  // A background is drawn in the main pass, over what the two phases left uncovered.
+  const image = { width: 2, height: 2, data: Uint8Array.from([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255]) };
+  const backgrounds = await Promise.all(players.map(p => createBackground(p.scene, { image })));
+  let behind = 0;
+  for (let i = 0; i < 4; i++) { const [a, b] = await draw(FRONT); behind = Math.max(behind, differing(a, b)); }
+  check(`${label}: with a background: same picture`, behind === 0, { differing: behind });
+  for (const background of backgrounds) background.remove();
 
   // Two cameras taking the canvas's halves, turning against each other.
   const lists = await Promise.all(players.map(p => p.engine.prepareViews(p.scene, [
