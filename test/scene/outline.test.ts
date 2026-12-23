@@ -11,10 +11,12 @@ import { buildPack } from '../../src/pack/build.ts';
 import { lookAt } from '../../src/engine.ts';
 import { addMany, createEngine, createMeshHit, type Engine, type Scene, type SceneContent } from '../../src/index.ts';
 import { EngineError } from '../../src/core/assert.ts';
+import { createFrameDebugger, inspectMemory } from '../../src/devtools/index.ts';
 import { createOutline, selectRect } from '../../src/scene/editing.ts';
 import type { Camera } from '../../src/scene-contract/camera.ts';
 import { sceneMaskKeys, KEY_DOUBLE, KEY_MASK, KEY_SKINNED } from '../../src/render/outline-draws.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
+import { answerQueries } from '../gpu/answer-queries.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { aimAtCopy, copiesGlb, INSTANCED } from '../pack/shared-fixture.ts';
@@ -86,6 +88,7 @@ interface Run {
 async function withEngine(backend: Backend, run: (r: Run) => Promise<void>): Promise<void> {
   const fake = installFakeWebGpu();
   const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  if (backend === 'webgl2') answerQueries(gl.gl);
   const draws = maskDraws();
   const errors: string[] = [];
   const engine = await createEngine(backend === 'webgl2' ? new FakeCanvas(gl.gl, 640, 360).canvas : fake.canvas, {
@@ -389,6 +392,38 @@ function frameBase(r: Run, scene: Scene, set: { clear(): void; add(what: never):
   const base = r.frame(scene);
   set.add(again as never);
   return base;
+}
+
+for (const backend of BACKENDS) {
+  test(`the frame debugger names the outline's passes and the memory inspector their owner (${backend})`, async () => {
+    // Before the engine: a scope that exists already is not observed.
+    const inspector = inspectMemory();
+    try {
+      await withEngine(backend, async (r) => {
+        const debug = createFrameDebugger(r.engine);
+        const scene = await r.engine.createScene(content());
+        const set = (await createOutline(scene)).createSet();
+        set.add(scene.add(0));
+        r.frame(scene);
+        const { recording } = debug.capture(() => { r.frame(scene); });
+        const labels = recording.passes.map((p) => p.label).filter((label) => label.startsWith('outline'));
+        const final = recording.passes.at(-1)!.label;
+        // WebGL 2 names a pass by its attachments; its last one draws on the canvas.
+        assert.deepEqual(labels, backend === 'webgpu' ? ['outline mask', 'outline ids', 'outline rows', 'outline']
+          // WebGL 2 copies the scene's depth first, when hidden parts are told apart.
+          : ['outline mask', 'outline ids + outline mask', 'outline depth', 'outline rows']);
+        assert.equal(final, backend === 'webgpu' ? 'outline' : 'canvas');
+        const held = inspector.snapshot().resources.filter((x) => x.label.startsWith('outline'));
+        assert.ok(['outline mask', 'outline ids', 'outline rows'].every((label) => held.some((x) => x.label === label)));
+        assert.deepEqual([...new Set(held.map((x) => x.owner))], ['scene 1']);
+        debug.detach();
+        scene.destroy();
+        assert.equal(inspector.snapshot().resources.filter((x) => x.label.startsWith('outline')).length, 0);
+      });
+    } finally {
+      inspector.stop();
+    }
+  });
 }
 
 test('the mask keys of a scene: each geometry row with each material, by what the depth text and the culling need', () => {
