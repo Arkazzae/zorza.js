@@ -294,7 +294,7 @@ The reader takes `cmap` formats 4 and 12, and simple and composite `glyf` glyphs
 | Other channels | Alpha and layered names such as `diffuse.R` are ignored. Subsampled colour and luminance-chroma are refused. |
 | Windows | The image is the display window. Data outside it is cut, and pixels without data are black. |
 | Values | An environment takes finite radiance. Negative values and NaN become 0, and infinity becomes 65504. |
-| Limits | 64 Mi pixels for each window and 128 channels. Sizes are checked against the file before memory is reserved. |
+| Limits | 64 Mi pixels for each window and 128 channels. Sizes are checked against the file before memory is reserved: at most 16384 data window pixels for each byte, and a display window of 8 Mi pixels (4096 × 2048) from any file plus 16384 pixels for each byte. |
 
 A bad file rejects with an `EngineError` that names the problem.
 
