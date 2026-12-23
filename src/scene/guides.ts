@@ -601,10 +601,8 @@ export function createGuides(host: GuideHost, options: GuidesOptions = {}): Guid
     normals(object, o = {}) {
       const slot = slotOf(object, 'normals');
       const length = positive(o.length ?? 0.1, 'normal length');
-      const internal = scene.internal as Scene['internal'] & { readonly meshArena?: readonly number[] };
-      const arena = internal.dynamic.mesh[slot];
-      const index = internal.meshArena === undefined ? arena : internal.meshArena.indexOf(arena);
-      const mesh = host.picker?.meshes[index];
+      // The picking copies go by arena index, as the slots name their meshes.
+      const mesh = host.picker?.meshes[scene.internal.dynamic.mesh[slot]];
       if (!mesh) fail('guides.normals: the mesh of the object keeps no vertex data; give it `pick: true`');
       if (o.mesh !== undefined && o.mesh.vertexCount * 3 !== mesh.positions.length) {
         fail(`guides.normals: mesh ${o.mesh.name} has ${o.mesh.vertexCount} vertices, the object's has ${mesh.positions.length / 3}`);
