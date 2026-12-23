@@ -1,18 +1,21 @@
-// The CSS 3D experiment in the browser: elements placed by css-3d-layer.ts over the engine's canvas, checked against
-// three things that do not use its matrices: the engine's own projection of the same corners (projectAnchors), the
-// pixels the engine drew for a quad of the same size and pose, and the ray from a screen point to the element's plane.
-// Each check() of the page records one case. ?backend=webgpu|webgl2.
+// The check page of zorzajs/css3d in a real browser: elements placed by createPanels over the engine's canvas, checked
+// against three things that do not use its matrices: the engine's own projection of the same corners (projectAnchors),
+// the pixels the engine drew for a quad of the same size and pose, and the ray from a screen point to the element's
+// plane. Each check() of the page records one case. ?backend=webgpu|webgl2. Corners are within 0.01 CSS pixels at
+// device pixel ratio 1.
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import { createLabels } from '../../src/index.ts';
-import { addWorldAnchor, anchorOffset, createAnchors, projectAnchors, A_X, A_Y } from '../../src/ui/anchors.ts';
+import { addInstanceAnchor, addWorldAnchor, anchorOffset, createAnchors, projectAnchors, A_X, A_Y } from '../../src/ui/anchors.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
-import { createCss3dLayer, type Css3dLayer, type Panel, type PanelOptions } from './css-3d-layer.ts';
+import { createPanels, type Panel, type PanelOptions, type Panels } from '../../src/css3d/index.ts';
 
 const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 /** World units per CSS pixel: a 240 × 150 panel is 2.4 × 1.5 m. */
 const UNIT = 0.01, W = 240, H = 150;
+/** The accepted corner error, CSS pixels. */
+const CORNER_PIXELS = devicePixelRatio === 1 ? 0.01 : 0.05;
 const CORNERS: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [1, 1], [0, 1]];
 
 type V3 = [number, number, number];
@@ -66,7 +69,7 @@ function marks(element: HTMLElement): HTMLElement[] {
 }
 
 /** The largest distance between the browser's corners and the engine's, CSS pixels. */
-function cornerError(layer: Css3dLayer, scene: Scene, camera: Camera, items: { marks: HTMLElement[]; pose: Pose; lift?: number }[]): number {
+function cornerError(layer: Panels, scene: Scene, camera: Camera, items: { marks: HTMLElement[]; pose: Pose; lift?: number }[]): number {
   const origin = layer.container.getBoundingClientRect();
   let worst = 0;
   for (const item of items) {
@@ -121,7 +124,7 @@ function outlineDistance(camera: Camera, width: number, height: number, x: numbe
  * Probes a grid of view points: elementFromPoint must give the panel the ray meets first, or nothing of the layer
  * where the ray meets none, and a mouse event there must carry the element pixel the ray meets.
  */
-function pointerCheck(layer: Css3dLayer, camera: Camera, items: { element: HTMLElement; pose: Pose }[], onWrong?: (x: number, y: number) => void): Record<'probes' | 'hits' | 'other' | 'missing' | 'extra' | 'wrong' | 'farthestWrong' | 'offset', number> {
+function pointerCheck(layer: Panels, camera: Camera, items: { element: HTMLElement; pose: Pose }[], onWrong?: (x: number, y: number) => void): Record<'probes' | 'hits' | 'other' | 'missing' | 'extra' | 'wrong' | 'farthestWrong' | 'offset', number> {
   const box = layer.container.getBoundingClientRect();
   let probes = 0, hits = 0, other = 0, missing = 0, extra = 0, offset = 0, farthest = 0;
   const screen = (p: Pose, u: number, v: number): [number, number] => {
@@ -175,7 +178,7 @@ async function setUp(canvas: HTMLCanvasElement, transparent: boolean): Promise<{
   const scene = await engine.createScene({
     meshes: [quad('quad', W * UNIT, H * UNIT, 0), quad('block', 1, 1, 1)],
     materials: [{ name: 'red', unlit: true, color: [1, 0, 0] }, { name: 'green', unlit: true, color: [0, 0.6, 0] }],
-  } as unknown as SceneContent);
+  } as unknown as SceneContent, { groups: true });
   const camera = engine.createCamera({ near: 0.1, far: 100 });
   lookAt(camera, 1.5, 1, 8, 0, 0, 0);
   return { engine, scene, camera };
@@ -198,9 +201,9 @@ async function main(): Promise<void> {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
   const { engine, scene, camera } = await setUp(canvas, false);
   harness.stats = { backend: engine.backend, dpr: devicePixelRatio, checksDone: false };
-  const layer = createCss3dLayer(canvas);
+  const layer = createPanels(scene);
   let now = 0;
-  const draw = (l = layer): void => { engine.frame(scene, camera, now += 16); l.update(camera); };
+  const draw = (): void => { engine.frame(scene, camera, now += 16); };
 
   const panel = (label: string, position: V3, q: Quat, extra: Partial<PanelOptions> = {}): { panel: Panel; element: HTMLElement; marks: HTMLElement[]; pose: Pose } => {
     const e = element(label);
@@ -249,16 +252,16 @@ async function main(): Promise<void> {
     camera.projection = projection; camera.height = 6;
     draw();
     const error = cornerError(layer, scene, camera, all);
-    check(`${projection}: corners on the engine's projection, nested panel included`, error <= 1, { pixels: error });
+    check(`${projection}: corners on the engine's projection, nested panel included`, error <= CORNER_PIXELS, { pixels: error });
     const deep = innerError();
-    check(`${projection}: a DOM child lifted and turned by CSS stands where the world says`, deep <= 1, { pixels: deep });
+    check(`${projection}: a DOM child lifted and turned by CSS stands where the world says`, deep <= CORNER_PIXELS, { pixels: deep });
     const box = layer.container.getBoundingClientRect(), corners = project(scene, camera, CORNERS.map(([u, v]) => at(b.pose, u, v)), box.width, box.height);
     const r = b.element.getBoundingClientRect();
     const bounds = Math.max(
       Math.abs(r.left - box.left - Math.min(...corners.map((c) => c[0]))), Math.abs(r.top - box.top - Math.min(...corners.map((c) => c[1]))),
       Math.abs(r.right - box.left - Math.max(...corners.map((c) => c[0]))), Math.abs(r.bottom - box.top - Math.max(...corners.map((c) => c[1]))),
     );
-    check(`${projection}: getBoundingClientRect is the box of the projected corners`, bounds <= 1, { pixels: bounds });
+    check(`${projection}: getBoundingClientRect is the box of the projected corners`, bounds <= CORNER_PIXELS, { pixels: bounds });
     // The child lifted by CSS covers part of its parent and is not in this probe.
     inner.style.display = 'none';
     const pointer = pointerCheck(layer, camera, all);
@@ -340,49 +343,131 @@ async function main(): Promise<void> {
   draw();
   const box = layer.container.getBoundingClientRect(), corners = project(scene, camera, [at(edge.pose, 1, 0.5)], box.width, box.height);
   const outside = document.elementFromPoint(box.right + 4, box.top + corners[0][1]);
-  check('the layer clips to the canvas', corners[0][0] > box.width + 10 && !outside?.closest('.panel'), { rightEdge: corners[0][0], width: box.width });
+  check('the box clips to the canvas', corners[0][0] > box.width + 10 && !outside?.closest('.panel'), { rightEdge: corners[0][0], width: box.width });
   edge.panel.remove();
+
+  // A follower of a turned, scaled instance, against the engine's instance anchors of the same corners.
+  {
+    const object = scene.add(1);
+    object.position.set(0.5, -0.8, 1);
+    object.quaternion.set(...turned([0.2, 1, 0.4], 0.5));
+    object.scale = 0.8;
+    const e = element('follows'), offset: V3 = [0, 1.2, 0.6];
+    const follower = layer.add(e, { width: W, height: H, unit: UNIT, follow: object, offset });
+    const corners = marks(e);
+    const error = (): number => {
+      const box = layer.container.getBoundingClientRect(), set = createAnchors();
+      const ids = CORNERS.map(([u, v]) => addInstanceAnchor(set, object._handle, offset[0] + (u - 0.5) * W * UNIT, offset[1] - (v - 0.5) * H * UNIT, offset[2]));
+      projectAnchors(set, camera, scene.internal.dynamic, box.width, box.height);
+      return Math.max(...corners.map((m, i) => {
+        const r = m.getBoundingClientRect(), o = anchorOffset(set, ids[i]);
+        return Math.hypot(r.left - box.left - set.out[o + A_X], r.top - box.top - set.out[o + A_Y]);
+      }));
+    };
+    draw();
+    const first = error();
+    object.position.x = -1;
+    draw();
+    const moved = error();
+    check('a panel follows a turned and scaled instance', Math.max(first, moved) <= CORNER_PIXELS, { first, moved });
+
+    // Keyboard and pointer: focus follows the browser's own answer to "can this be seen", visibility included. The
+    // check cannot move focus itself: the runner's frame may not without a user's gesture.
+    const button = e.querySelector('button')!;
+    const reachable = (): boolean => button.checkVisibility({ visibilityProperty: true });
+    const shown = reachable();
+    object.visible = false;
+    draw();
+    const hidden = reachable();
+    object.visible = true;
+    const camera0 = [...camera.position] as V3;
+    lookAt(camera, 0, 0, -8, 0, 0, -16);
+    draw();
+    const behind = reachable();
+    lookAt(camera, ...camera0, 0, 0, 0);
+    draw();
+    check('only a shown element can be seen, so only it takes focus', shown && !hidden && !behind && reachable(), { shown, hidden, behind });
+    follower.remove();
+    object.remove();
+  }
+
+  // A group node, nested, hidden with its parent group.
+  {
+    const group = scene.createGroup({ position: [-1, 0.5, 0] }), node = scene.createGroup({ parent: group });
+    const e = element('group');
+    const q = turned([0, 1, 0], 0.4);
+    node.quaternion.set(...q);
+    layer.add(e, { width: W, height: H, unit: UNIT, follow: node });
+    draw();
+    const item = { marks: marks(e), pose: pose([-1, 0.5, 0], q) };
+    const error = cornerError(layer, scene, camera, [item]);
+    group.visible = false;
+    draw();
+    check('a panel follows a group node and hides with it', error <= CORNER_PIXELS && getComputedStyle(e).visibility === 'hidden', { pixels: error });
+    group.remove();
+    draw();
+    check('the panel of a removed group node is gone', !e.isConnected, {});
+  }
 
   // Writes: a still camera writes nothing.
   draw();
-  const writes = layer.writes;
+  const observer = new MutationObserver(() => {});
+  observer.observe(layer.container, { subtree: true, attributes: true, attributeFilter: ['style'] });
   draw(); draw();
-  check('a still camera writes no style', layer.writes === writes, { writes: layer.writes - writes });
+  const still = observer.takeRecords().length;
+  camera.position[0] += 0.1;
+  draw();
+  const moving = observer.takeRecords().length;
+  observer.disconnect();
+  camera.position[0] -= 0.1;
+  draw();
+  check('a still camera writes no style', still === 0 && moving === all.length, { still, moving });
+
+  // The box clips without being a scroll container, so focus on an element past the edge cannot scroll the view.
+  {
+    const e = element('past the edge');
+    const panel = layer.add(e, { width: W, height: H, unit: UNIT, position: [7, 0, 0] });
+    draw();
+    const box = layer.container, before = a.element.getBoundingClientRect().left - box.getBoundingClientRect().left;
+    e.querySelector('button')!.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    box.scrollLeft = 100;
+    const after = a.element.getBoundingClientRect().left - box.getBoundingClientRect().left;
+    check('nothing past the edge scrolls the view', box.scrollLeft === 0 && after === before, { scrollLeft: box.scrollLeft, moved: after - before });
+    scrollTo(0, 0);
+    panel.remove();
+  }
+
+  // A safe area moves the picture's centre.
+  camera.safeArea = { x: canvas.width / 3, y: 0, width: canvas.width * 2 / 3, height: canvas.height };
+  draw();
+  const safe = cornerError(layer, scene, camera, all);
+  check('a safe area moves the panels with the picture', safe <= CORNER_PIXELS, { pixels: safe });
+  camera.safeArea = undefined;
+
+  // The canvas moved in the page without changing size: fit().
+  document.getElementById('below')!.style.paddingLeft = '57.5px';
+  layer.fit();
+  draw();
+  const shifted = cornerError(layer, scene, camera, all);
+  check('fit() follows a canvas that moved', shifted <= CORNER_PIXELS, { pixels: shifted });
+  document.getElementById('below')!.style.paddingLeft = '';
+  layer.fit();
 
   // Resize, to sizes that are not whole CSS pixels.
   const twoFrames = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
   for (const [width, height] of [[641.5, 360.25], [800, 450]]) {
     canvas.style.width = `${width}px`; canvas.style.height = `${height}px`;
     engine.resize(width, height, devicePixelRatio);
-    // The layer's own ResizeObserver measures the canvas; nothing here calls fit().
+    // The panels' own ResizeObserver measures the canvas; nothing here calls fit().
     await twoFrames();
     draw();
     const error = cornerError(layer, scene, camera, all);
-    check(`resized to ${width} × ${height}`, error <= 1, { pixels: error });
+    check(`resized to ${width} × ${height}`, error <= CORNER_PIXELS, { pixels: error });
   }
 
-  // An ancestor with CSS zoom: the client rectangles scale with it, and so must the corners.
+  // Beside the HTML labels of the same places: a label keeps its size and stays upright, a panel turns and shrinks.
   {
-    const stage = document.getElementById('below')!;
-    stage.style.setProperty('zoom', '1.25');
     draw();
-    const origin = layer.container.getBoundingClientRect();
-    const scale = origin.width / canvas.offsetWidth;
-    layer.fit(); draw();
-    const fitted = layer.container.getBoundingClientRect();
-    const expected = project(scene, camera, CORNERS.map(([u, v]) => at(b.pose, u, v)), fitted.width, fitted.height);
-    const error = Math.max(...b.marks.map((m, i) => {
-      const r = m.getBoundingClientRect();
-      return Math.hypot(r.left - fitted.left - expected[i][0], r.top - fitted.top - expected[i][1]);
-    }));
-    // Recorded, not required: the layer measures in zoomed pixels and writes in unzoomed ones.
-    (harness.stats as Record<string, unknown>).cssZoom = { zoom: 1.25, rectScale: scale, cornerPixels: error };
-    stage.style.removeProperty('zoom');
-    layer.fit(); draw();
-  }
-
-  // Beside the HTML labels of the same places.
-  {
     const labels = createLabels(scene);
     const tag = document.createElement('div');
     tag.className = 'tag';
@@ -390,14 +475,13 @@ async function main(): Promise<void> {
     labels.add(tag, { position: b.pose.centre });
     draw();
     const r = tag.getBoundingClientRect(), [x, y] = centre(b.pose), e = b.element.getBoundingClientRect();
-    (harness.stats as Record<string, unknown>).labels = {
-      centrePixels: Math.hypot((r.left + r.right) / 2 - x, (r.top + r.bottom) / 2 - y),
-      label: [r.width, r.height], panelBounds: [e.width, e.height],
-    };
+    const centrePixels = Math.hypot((r.left + r.right) / 2 - x, (r.top + r.bottom) / 2 - y);
+    (harness.stats as Record<string, unknown>).labels = { centrePixels, label: [r.width, r.height], panelBounds: [e.width, e.height] };
+    check('a label and a panel of one place share its centre', centrePixels <= 0.1, { pixels: centrePixels });
     labels.remove();
   }
 
-  // Two views side by side: a layer each, and its own elements.
+  // Two views side by side: a set of panels each, and their own elements.
   {
     const views = await engine.prepareViews(scene, [
       { camera, rect: { x: 0, y: 0, width: canvas.width / 2, height: canvas.height } },
@@ -405,20 +489,17 @@ async function main(): Promise<void> {
     ]);
     const second = views.views[1].camera;
     lookAt(second, -3, 2, 6, 0, 0, 0);
-    const half = canvas.clientWidth / 2, height = canvas.clientHeight;
-    const layers = [createCss3dLayer(canvas), createCss3dLayer(canvas)];
-    layers.forEach((l, i) => l.setView({ x: i * half, y: 0, width: half, height }));
-    const items = layers.map((l) => {
+    const sets = [createPanels(scene, { view: { list: views, index: 0 } }), createPanels(scene, { view: { list: views, index: 1 } })];
+    const items = sets.map((set) => {
       const e = element('view');
-      l.add(e, { width: W, height: H, unit: UNIT, position: b.pose.centre, quaternion: qb });
+      set.add(e, { width: W, height: H, unit: UNIT, position: b.pose.centre, quaternion: qb });
       return { marks: marks(e), pose: b.pose };
     });
     layer.container.style.visibility = 'hidden';
     engine.frameViews(scene, views, now += 16);
-    layers[0].update(camera); layers[1].update(second);
-    const errors = layers.map((l, i) => cornerError(l, scene, i ? second : camera, [items[i]]));
-    check('split views: each layer follows its view\'s camera', Math.max(...errors) <= 1, { left: errors[0], right: errors[1] });
-    for (const l of layers) l.remove();
+    const errors = sets.map((set, i) => cornerError(set, scene, i ? second : camera, [items[i]]));
+    check('split views: each set follows its view\'s camera', Math.max(...errors) <= CORNER_PIXELS, { left: errors[0], right: errors[1] });
+    for (const set of sets) set.remove();
     views.release();
     layer.container.style.visibility = '';
   }
@@ -427,13 +508,16 @@ async function main(): Promise<void> {
   // element, whether it is in front of it or behind it.
   const over = await setUp(document.getElementById('over') as HTMLCanvasElement, true);
   const overCanvas = document.getElementById('over') as HTMLCanvasElement;
-  const under = createCss3dLayer(overCanvas, { before: true });
+  const holder = document.createElement('div');
+  holder.style.cssText = 'position:absolute;left:11px;top:7px;width:800px;height:450px';
+  overCanvas.before(holder);
+  const under = createPanels(over.scene, { container: holder });
   const behindElement = element('under the canvas');
   under.add(behindElement, { width: W, height: H, unit: UNIT, position: [0, 0, 0] });
   const front = over.scene.add(1), back = over.scene.add(1);
   front.position.set(-0.8, 0, 1);
   back.position.set(0.9, 0, -1.5);
-  const drawOver = (): void => { over.engine.frame(over.scene, over.camera, now += 16); under.update(over.camera); };
+  const drawOver = (): void => { over.engine.frame(over.scene, over.camera, now += 16); };
   drawOver();
   {
     const pixels = readCanvas(overCanvas), area = under.container.getBoundingClientRect();
@@ -455,9 +539,19 @@ async function main(): Promise<void> {
   panel('cuts', [0, 1.3, 0], turned([0, 1, 0], 0.8));
   panel('through', [0, 1.3, 0], turned([0, 1, 0], -0.8));
   panel('floor', [0, -1.5, 6], turned([1, 0, 0], -Math.PI / 2), { width: 300, height: 900 });
-  (harness.stats as Record<string, unknown>).getBoxQuads = typeof (Element.prototype as unknown as { getBoxQuads?: unknown }).getBoxQuads;
   draw();
   drawOver();
+  // Destroying a scene takes its elements out of the page.
+  {
+    const gone = await engine.createScene({ meshes: [quad('gone', 1, 1, 0)], materials: [{ name: 'red' }] } as unknown as SceneContent);
+    const set = createPanels(gone), e = element('gone');
+    set.add(e, { width: W, height: H });
+    engine.frame(gone, camera, now += 16);
+    const shown = e.isConnected && set.container.isConnected;
+    gone.destroy();
+    check('scene.destroy() takes the elements and their box out of the page', shown && !e.isConnected && !set.container.isConnected, {});
+    draw();
+  }
   (harness.stats as Record<string, unknown>).measured = checks.map((c) => `${c.name}: ${JSON.stringify(c.measured)}`);
   finishChecks();
   const tick = (): void => {
