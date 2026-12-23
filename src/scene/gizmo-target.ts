@@ -42,6 +42,10 @@ export interface Target {
   /** What the game attached. */
   readonly object: GizmoObject;
   alive(): boolean;
+  /** Whether group.add or detach changed what holds the object since this target was made. */
+  relinked(): boolean;
+  /** Whether a live physics body moves the object. */
+  held(): boolean;
   /** Which scale handles the object can hold: none, one factor for all axes, or one per axis. */
   scaleAxes(): 0 | 1 | 3;
   /** World position and rotation, as the next frame draws it. */
@@ -81,11 +85,12 @@ function anglesKeeper(owner: { readonly rotation: import('./instance.ts').Rotati
 }
 
 function instanceTarget(scene: Scene, o: Instance): Target {
-  if (o._binding?.body.alive) fail('gizmo: the object follows a physics body; call follow(null) first');
   const angles = anglesKeeper(o);
   return {
     object: o,
     alive: () => o.alive,
+    relinked: () => o._linked !== null,
+    held: () => !!o._binding?.body.alive,
     scaleAxes() {
       const st = o._root.dyn!.st;
       if (st === null) return 1;
@@ -131,6 +136,8 @@ function nodeTarget(n: SceneNode): Target {
   return {
     object: n,
     alive: () => n.alive,
+    relinked: () => false,
+    held: () => false,
     scaleAxes() {
       const o = n.object;
       if (o === null) return n.children.length === 0 ? 3 : 1;
@@ -172,6 +179,8 @@ function memberTarget(object: GizmoMember): Target {
   return {
     object,
     alive: () => block.alive && index < block.count,
+    relinked: () => false,
+    held: () => false,
     scaleAxes: () => 1,
     readWorld(p, q) {
       const t = block.transforms;
@@ -204,14 +213,19 @@ function memberTarget(object: GizmoMember): Target {
   };
 }
 
-/** The target of `object`. An object linked into a group is moved through its node, whose pose its own setters refuse. */
-export function createTarget(scene: Scene, object: GizmoObject, where: string): Target {
+/** An object linked into a group is moved through its node, whose pose its own setters refuse. */
+function linkedTarget(o: Instance, node: SceneNode): Target {
+  return { ...nodeTarget(node), object: o, alive: () => o.alive, relinked: () => o._linked !== node };
+}
+
+/** The target of `object` as it is linked now; a body may hold it (Target.held). */
+export function targetOf(scene: Scene, object: GizmoObject, where: string): Target {
   if (object !== null && typeof object === 'object') {
     let t: Target | null = null;
     if ('block' in object) t = memberTarget(object);
     else if (object instanceof Instance) {
       if (!object.alive) fail(`${where}: the object was removed`);
-      t = object._linked !== null ? nodeTarget(object._linked) : instanceTarget(scene, object);
+      t = object._linked !== null ? linkedTarget(object, object._linked) : instanceTarget(scene, object);
     } else if ('_computeWorld' in object) t = nodeTarget(object);
     if (t !== null) {
       if (!t.alive()) fail(`${where}: the object was removed`);
@@ -219,6 +233,13 @@ export function createTarget(scene: Scene, object: GizmoObject, where: string): 
     }
   }
   return fail(`${where}: expected an object of scene.add, a group node or { block, index } of addMany`);
+}
+
+/** targetOf, refusing an object a physics body moves. */
+export function createTarget(scene: Scene, object: GizmoObject, where: string): Target {
+  const t = targetOf(scene, object, where);
+  if (t.held()) fail(`${where}: the object follows a physics body; call follow(null) first`);
+  return t;
 }
 
 /**

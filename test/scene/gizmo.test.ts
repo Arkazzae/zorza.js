@@ -293,7 +293,7 @@ test('groups, linked objects, block instances and plain meshes are moved and sca
   // An object linked into a group moves through its node, whichever was attached.
   d.gizmo.mode = 'translate';
   d.gizmo.attach(child);
-  assert.equal(d.gizmo.object, group.children[0]);
+  assert.ok(d.gizmo.object === child);
 
   const block = addMany(rig.scene, 'box', 3);
   block.transforms.set([2, 0, 0, 0.5, 0, 0, 0, 1], 8);
@@ -420,7 +420,7 @@ test('a finished drag gives one before and after, and undo and redo restore the 
   assert.equal(d.ended.length, 1);
   assert.equal(seen.length, 2, 'one call per move that changed the pose');
   const change = d.ended[0];
-  assert.equal(change.object, o);
+  assert.ok(change.object === o);
   assert.equal(change.mode, 'translate');
   assert.equal(change.handle, 'x');
   assert.ok(change.changed);
@@ -581,7 +581,7 @@ test('a change of the gizmo, a removed object and remove() end a drag once; remo
   press([0, 0, 0]);
   o.remove();
   d.gizmo.update();
-  assert.equal(d.gizmo.object, null);
+  assert.ok(d.gizmo.object === null);
   assert.equal(d.gizmo.dragging, false);
   assert.equal(d.cancelled.length, changes.length + 1);
   assert.equal(d.started, d.cancelled.length);
@@ -678,5 +678,100 @@ test('a handle is no longer lit after the pointer leaves the canvas', async (t) 
   rig.canvas.send('pointerdown', ...at);
   rig.canvas.send('pointerleave', -50, -50);
   assert.equal(d.gizmo.handle, 'x');
+  assert.ok(d.gizmo.dragging);
+});
+
+// The gizmo is told of an object once; how that object is linked, or what moves it, can change after.
+const GRAB = (): { from: [number, number]; to: [number, number] } => {
+  const l = gizmoLength(PERSPECTIVE, WHOLE, [0, 0, 0]);
+  return { from: project(PERSPECTIVE, WHOLE, [l * 0.7, 0, 0]), to: project(PERSPECTIVE, WHOLE, [l * 0.7 + 1, 0, 0]) };
+};
+async function held(t: Ctx): Promise<{ rig: EditingRig; box: Instance; d: Drag }> {
+  const rig = await open(t);
+  const box = rig.scene.add('sbox');
+  rig.frame();
+  const d = make(rig, PERSPECTIVE);
+  d.gizmo.attach(box);
+  d.gizmo.update();
+  return { rig, box, d };
+}
+const body = (): { alive: boolean; id: number; world: { writePose(): boolean } } => ({ alive: true, id: 1, world: { writePose: () => true } });
+
+test('an object linked into a group after attach is moved through its node', async (t) => {
+  const { rig, box, d } = await held(t);
+  const node = rig.scene.createGroup().add(box);
+  rig.frame();
+  d.gizmo.update();
+  const { from, to } = GRAB();
+  rig.canvas.send('pointerdown', ...from);
+  rig.canvas.send('pointermove', ...to);
+  rig.canvas.send('pointerup', ...to);
+  near([node.position.x, node.position.y, node.position.z], [1, 0, 0], 'the node moved');
+  assert.ok(d.gizmo.object === box);
+  assert.ok(d.ended[0].object === box);
+});
+
+test('a linked object keeps the gizmo and its identity when it leaves the group', async (t) => {
+  const rig = await open(t);
+  const box = rig.scene.add('sbox');
+  const node = rig.scene.createGroup().add(box);
+  rig.frame();
+  const d = make(rig, PERSPECTIVE);
+  d.gizmo.attach(box);
+  d.gizmo.update();
+  assert.ok(d.gizmo.object === box);
+  const { from, to } = GRAB();
+  rig.canvas.send('pointerdown', ...from);
+  rig.canvas.send('pointermove', ...to);
+  rig.canvas.send('pointerup', ...to);
+  const change = d.ended[0];
+  assert.ok(change.object === box);
+  node.detach();
+  rig.frame();
+  d.gizmo.update();
+  assert.ok(d.gizmo.object === box);
+  applyTransform(rig.scene, change.object, change.before);
+  near(resolved(rig, box).position, [0, 0, 0], 'undone after the detach');
+  d.gizmo.update();
+  rig.canvas.send('pointerdown', ...from);
+  rig.canvas.send('pointermove', ...to);
+  rig.canvas.send('pointerup', ...to);
+  near(resolved(rig, box).position, [1, 0, 0], 'dragged after the detach');
+});
+
+test('a link or a body that comes during a drag ends it without a write', async (t) => {
+  for (const how of ['link', 'follow'] as const) {
+    for (const end of ['move', 'escape', 'cancel', 'update', 'up'] as const) {
+      const { rig, box, d } = await held(t);
+      const { from, to } = GRAB();
+      rig.canvas.send('pointerdown', ...from);
+      rig.canvas.send('pointermove', ...to);
+      if (how === 'link') rig.scene.createGroup().add(box); else box.follow(body());
+      const where = `${how}, ${end}`;
+      if (end === 'move') rig.canvas.send('pointermove', from[0], from[1]);
+      else if (end === 'escape') rig.keys.dispatch('keydown', { key: 'Escape', preventDefault() {} });
+      else if (end === 'cancel') d.gizmo.cancel();
+      else if (end === 'update') d.gizmo.update();
+      else rig.canvas.send('pointerup', ...to);
+      assert.ok(!d.gizmo.dragging, where);
+      assert.equal(d.cancelled.length, 1, where);
+      assert.equal(d.ended.length, 0, where);
+      near([box.position.x], [1], `${where}: left where the drag had put it`);
+      d.gizmo.remove();
+    }
+  }
+});
+
+test('a press on an object a body moves is left to others', async (t) => {
+  const { rig, box, d } = await held(t);
+  box.follow(body());
+  const { from, to } = GRAB();
+  rig.canvas.send('pointerdown', ...from);
+  assert.ok(!d.gizmo.dragging);
+  rig.canvas.send('pointermove', ...to);
+  rig.canvas.send('pointerup', ...to);
+  assert.equal(d.started, 0);
+  box.follow(null);
+  rig.canvas.send('pointerdown', ...from);
   assert.ok(d.gizmo.dragging);
 });

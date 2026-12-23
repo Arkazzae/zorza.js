@@ -81,9 +81,9 @@ test('adding a child again moves it to the end', async (t) => {
   const order = (): string[] => group.children.map((n) => n.name ?? 'object');
   group.add(a);
   assert.deepEqual(order(), ['b', 'object', 'a']);
-  assert.equal(group.add(o), node);
+  assert.ok(group.add(o) === node);
   assert.deepEqual(order(), ['b', 'a', 'object']);
-  assert.equal(b.parent, group);
+  assert.ok(b.parent === group);
 });
 
 test('a node writes only when its subtree changed', async (t) => {
@@ -376,7 +376,7 @@ test('a packed node turns with its group, about its own place in the world', asy
     const model = addAuthoredModel(scene, content, 'door');
     // Node 3 is the Hinge at (2, 0, 0); its Panel (node 0) has its baked vertices from x = 3.
     const node = model.node(3);
-    assert.equal(model.node(3), node);
+    assert.ok(model.node(3) === node);
     const [panel] = model.instances(0);
     const pivot = scene.createGroup({ position: [2, 0, 0] });
     const linked = pivot.add(node, { name: 'hinge' });
