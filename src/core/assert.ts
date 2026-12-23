@@ -1,5 +1,7 @@
 // Load-time validation. Frame-loop code must not call these on hot paths:
 // data is validated once when it enters the engine.
+//
+// Also here, so that they are not a file of their own: the shading constants the renderer and src/gi share.
 
 import { ERRORS_LINK } from './errors-link.ts';
 

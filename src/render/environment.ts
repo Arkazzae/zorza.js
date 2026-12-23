@@ -4,6 +4,9 @@
 // (cluster-lights.ts), no lightmaps or no probes. The default environment is
 // a small procedural studio gradient, both cubes filled on the CPU at start-up.
 // Custom environments are built separately by environment-bake.ts.
+//
+// Also here, so that they are not files of their own: the environment handle, the ambient cube and the split
+// request. Each is loaded wherever this module is, and every separate module costs the first frame a file.
 
 import { toHalf } from '../gpu/resources.ts';
 import { fail } from '../core/assert.ts';
