@@ -37,8 +37,50 @@ export interface GltfSource {
   /** Characters of data URIs within that text, and the bytes they decode to. */
   readonly dataChars: number;
   readonly dataBytes: number;
-  /** Bytes of every file the resolver returned. */
+  /** Bytes of every file the resolver returned, each URI once. */
   readonly externalBytes: number;
+  /** The buffers that are side files, with where each starts in the assembled buffer. */
+  readonly buffers: readonly { readonly uri: string; readonly offset: number; readonly length: number }[];
+  /** Per image, its URI when it is a side file, else null. */
+  readonly images: readonly (string | null)[];
+}
+
+/**
+ * Glbs assembled from glTF JSON hold a copy of a side file for every buffer and image that names it. This gives the
+ * offset in the assembled buffer to count such a byte at: one place for all the copies, past every real offset.
+ */
+function countedOnce(r: Reader, source: GltfSource | null): (offset: number) => number {
+  if (!source) return (offset) => offset;
+  const copies = new Map<string, { from: number; length: number }[]>();
+  const add = (uri: string, from: number, length: number): void => {
+    let list = copies.get(uri);
+    if (!list) copies.set(uri, list = []);
+    list.push({ from, length });
+  };
+  for (const b of source.buffers) add(b.uri, b.offset, b.length);
+  list(r.json, 'images').forEach((def, i) => {
+    const uri = source.images[i], view = list(r.json, 'bufferViews')[def?.bufferView];
+    if (uri !== null && view !== undefined) add(uri, view.byteOffset ?? 0, view.byteLength);
+  });
+  const shared: { from: number; length: number; at: number }[] = [];
+  let resource = 0;
+  for (const places of copies.values()) {
+    if (places.length < 2) continue;
+    resource++;
+    for (const { from, length } of places) shared.push({ from, length, at: resource * 2 ** 32 });
+  }
+  shared.sort((a, b) => a.from - b.from);
+  return (offset) => {
+    // The last copy that starts at or before the offset.
+    let low = 0, high = shared.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (shared[mid].from <= offset) low = mid + 1;
+      else high = mid;
+    }
+    const copy = shared[low - 1];
+    return copy !== undefined && offset < copy.from + copy.length ? copy.at + offset - copy.from : offset;
+  };
 }
 
 interface Accessor {
@@ -400,7 +442,9 @@ function packedBytes(mesh: MeshRecord): number {
  * Where the BIN bytes go: each buffer view belongs to the first thing that reads it, and overlapping ranges count
  * once, so the items add up to the bytes of the resources.
  */
-function attribute(r: Reader, meshes: readonly MeshRecord[], images: readonly ImageRecord[], animations: readonly AnalysisAnimation[]): {
+function attribute(
+  r: Reader, meshes: readonly MeshRecord[], images: readonly ImageRecord[], animations: readonly AnalysisAnimation[], place: (offset: number) => number,
+): {
   items: AnalysisBytes[]; attributed: number; unused: { view: number; bytes: number }[];
 } {
   const owners = new Map<number, AnalysisBytes>();
@@ -452,7 +496,8 @@ function attribute(r: Reader, meshes: readonly MeshRecord[], images: readonly Im
         offset + source.byteLength > (r.glb.buffers[source.buffer]?.length ?? -1)) {
       r.fail(`bufferViews[${i}] is outside its buffer`);
     }
-    ranges.push({ offset, end: offset + source.byteLength, view: i });
+    const at = place(offset);
+    ranges.push({ offset: at, end: at + source.byteLength, view: i });
   });
   // A used view before an unused one over the same bytes, so shared bytes count as used.
   ranges.sort((a, b) => a.offset - b.offset || Number(!owners.has(a.view)) - Number(!owners.has(b.view)));
@@ -610,10 +655,14 @@ export function analyzeGlb(bytes: Uint8Array, file: string, source: GltfSource |
   });
 
   // Duplicates and instancing.
+  // Images of one side file are one resource: nothing of it is repeated, and its bytes count once.
+  const resource = (i: ImageRecord): string | number => source?.images[i.index] ?? i.index;
   for (const group of duplicates(images, (i) => i.hash)) {
+    const stored = new Set(group.map(resource)).size;
+    if (stored < 2) continue;
     findings.push(finding(
       'duplicate-image', `${group.length} images hold the same bytes`,
-      `SHA-256 ${group[0].hash!.slice(0, 16)}, ${group[0].report.storedBytes} bytes each, ${group[0].report.storedBytes * (group.length - 1)} bytes repeated in the file (the packer stores one copy)`,
+      `SHA-256 ${group[0].hash!.slice(0, 16)}, ${group[0].report.storedBytes} bytes each, ${group[0].report.storedBytes * (stored - 1)} bytes repeated in the file (the packer stores one copy)`,
       group.map((i) => i.name), 'extract the images and compare their sha256sum',
     ));
   }
@@ -669,7 +718,7 @@ export function analyzeGlb(bytes: Uint8Array, file: string, source: GltfSource |
   findings.push(...density.findings(images));
 
   // Where the bytes go, and what nothing uses.
-  const { items, attributed, unused } = attribute(r, meshes, images, animations);
+  const { items, attributed, unused } = attribute(r, meshes, images, animations, countedOnce(r, source));
   const unusedParts: string[] = [];
   const unusedNames: string[] = [];
   const note = (what: string, names: string[]): void => {
@@ -721,7 +770,7 @@ export function analyzeGlb(bytes: Uint8Array, file: string, source: GltfSource |
   const asset = {
     name: file,
     ...geometryOf(meshes.flatMap((m) => m.primitives)),
-    textureBytes: images.reduce((n, i) => n + i.report.storedBytes, 0),
+    textureBytes: [...new Map(images.map((i) => [resource(i), i.report.storedBytes])).values()].reduce((n, b) => n + b, 0),
     animationBytes: animations.reduce((n, a) => n + a.bytes, 0),
   };
   return complete({
