@@ -245,10 +245,10 @@ async function count(): Promise<void> {
       modules: report.events.length - events.length, byCategory, byFeature,
       unused: events.filter(e => !isDrawn(e)).map(e => e.key),
       // The inspector's own answer to "never used", for comparison with the draws the taps saw.
-      inspectorNeverUsed: events.filter(e => e.firstUse === null).length,
+      inspectorNeverUsed: events.filter(e => e.firstUse === null && !e.usedAtLoad).length,
       // Where the two disagree, by key.
       inspectorUsedOnly: events.filter(e => e.firstUse !== null && !isDrawn(e)).map(e => e.key),
-      drawnOnly: events.filter(e => e.firstUse === null && isDrawn(e)).map(e => e.key),
+      drawnOnly: events.filter(e => e.firstUse === null && !e.usedAtLoad && isDrawn(e)).map(e => e.key),
       late: report.late.map(v => v.event.key), lateCompiles: s.lateCompiles,
       unexpected: report.unexpected.map(v => ({ key: v.event.key, reason: v.reason, nearest: v.nearest })),
       unprepared: report.unprepared, coverage: report.coverage,

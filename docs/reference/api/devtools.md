@@ -382,7 +382,7 @@ Starts the one inspector of the page. A second call while one runs throws. `cloc
 
 | Field | Content |
 | --- | --- |
-| `events` | Each module, pipeline and program: `key`, `traits`, `requestedMs`, `builtMs`, `buildMs`, `failed`, `late`, `afterFirstFrame`, `loads`, `firstUse` |
+| `events` | Each module, pipeline and program: `key`, `traits`, `requestedMs`, `builtMs`, `buildMs`, `failed`, `late`, `afterFirstFrame`, `loads`, `firstUse`, `usedAtLoad` |
 | `variants` | Pipelines and programs with `materials` (`declaration/material`), or `nearest` and how the variant differs from it |
 | `keys` | Sorted keys, for `expected` |
 | `late` | Variants made late |
@@ -391,7 +391,14 @@ Starts the one inspector of the page. A second call while one runs throws. `cloc
 | `engineLateCompiles` | `stats.lateCompiles` of the attached engine |
 | `coverage` | `{ status, reasons }`: `'pass'`, `'fail'` or `'incomplete'` |
 
-`traits.features` names what the key was made from, such as `normal map`, `fog` or `per-axis scale`, in the words of [`featureNames`](#the-record). `firstUse` is the frame in which a pass first set the pipeline or program. `bundle: true` means a render bundle recorded it, which draws later. `buildMs` runs from the request to completion. Builds overlap, so do not add them.
+`traits.features` names what the key was made from, such as `normal map`, `fog` or `per-axis scale`, in the words of [`featureNames`](#the-record). `buildMs` runs from the request to completion. Builds overlap, so do not add them.
+
+A use is a draw. Setting a pipeline or program without drawing is none, and neither is recording a render bundle that no pass executes.
+
+| Field | Meaning |
+| --- | --- |
+| `firstUse` | The first frame of the attached engine that drew with it: `{ frame, bundle }`. `bundle: true` means the draw came from a bundle that the frame executed |
+| `usedAtLoad` | A draw used it outside those frames, as a mipmap or environment bake pipeline does during a load. Without `attach`, every draw lands here |
 
 The coverage checks the startup rule: everything compiles during a load, before the first frame. It fails on a late compile, a failed build, or a build of a `load` still running at the first frame. It is `incomplete` when the engine reports more pipelines than the inspector saw, when no frame was seen, or when nothing compiled.
 

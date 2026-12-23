@@ -195,7 +195,7 @@ function fakeGl(): WebGL2RenderingContext {
 }
 
 test('WebGL 2: a program linked inside a frame is late, its first use is dated, and the prototypes are restored', () => {
-  class Context { useProgram(_program: unknown): void {} }
+  class Context { useProgram(_program: unknown): void {} drawArrays(): void {} }
   const previous = (globalThis as { WebGL2RenderingContext?: unknown }).WebGL2RenderingContext;
   (globalThis as { WebGL2RenderingContext?: unknown }).WebGL2RenderingContext = Context;
   const original = Context.prototype.useProgram;
@@ -209,9 +209,11 @@ test('WebGL 2: a program linked inside a frame is late, its first use is dated, 
     const program = finishProgram(gl, loaded);
     // Binding samplers at load is not a use.
     context.useProgram(program);
+    assert.equal(inspector.report().events[0].usedAtLoad, false);
     engine.frame(null, null, 0);
     engine.frame(null, null, 16, () => {
       context.useProgram(program);
+      context.drawArrays();
       finishProgram(gl, startProgram(gl, 'forward 96', 'v', 'f'));
     });
     stats.lateCompiles = 1;
@@ -240,5 +242,75 @@ test('the coverage is incomplete when the engine built more than the inspector s
     assert.match(coverage.reasons[0], /reports 12 pipelines, the inspector saw 0/);
   } finally {
     inspector.stop();
+  }
+});
+
+/** The classes the inspector wraps, with nothing behind them. */
+function fakeEncoders() {
+  class Pass { setPipeline(_p: unknown): void {} draw(): void {} drawIndexed(): void {} executeBundles(_b: unknown[]): void {} }
+  class Bundle { setPipeline(_p: unknown): void {} draw(): void {} drawIndexed(): void {} finish(): object { return {}; } }
+  class Context { useProgram(_p: unknown): void {} drawArrays(): void {} drawElementsInstanced(): void {} }
+  const globals = globalThis as unknown as Record<string, unknown>;
+  const names = ['GPURenderPassEncoder', 'GPURenderBundleEncoder', 'WebGL2RenderingContext'] as const;
+  const previous = names.map(n => globals[n]);
+  [Pass, Bundle, Context].forEach((c, i) => { globals[names[i]] = c; });
+  return { Pass, Bundle, Context, restore: () => names.forEach((n, i) => { globals[n] = previous[i]; }) };
+}
+
+test('a bundle that is only recorded is no use; executing it is, and the frame is dated', async () => {
+  const fakes = fakeEncoders();
+  const inspector = inspectShaders();
+  try {
+    const engine = fakeEngine({ lateCompiles: 0, pipelines: 0 });
+    inspector.attach(engine as never);
+    const cache = createPipelineCache(device());
+    const [drawn, kept, set] = await Promise.all(['drawn', 'kept', 'set']
+      .map(key => renderPipeline(cache, key, {} as GPURenderPipelineDescriptor)));
+    const record = (pipeline: unknown): object => {
+      const encoder = new fakes.Bundle();
+      encoder.setPipeline(pipeline);
+      encoder.drawIndexed();
+      return encoder.finish();
+    };
+    const executed = record(drawn);
+    record(kept);
+    const use = (key: string) => inspector.report().events.find(e => e.key === key)!.firstUse;
+    assert.deepEqual([use('drawn'), use('kept')], [null, null]);
+    engine.frame(null, null, 0, () => {
+      const pass = new fakes.Pass();
+      pass.executeBundles([executed]);
+      // Set and never drawn with.
+      pass.setPipeline(set);
+    });
+    assert.deepEqual([use('drawn'), use('kept'), use('set')], [{ frame: 1, bundle: true }, null, null]);
+  } finally {
+    inspector.stop();
+    fakes.restore();
+  }
+});
+
+test('a draw of a load is its own kind of use, on both backends', async () => {
+  const fakes = fakeEncoders();
+  const inspector = inspectShaders();
+  try {
+    const engine = fakeEngine({ lateCompiles: 0, pipelines: 0 });
+    inspector.attach(engine as never);
+    const cache = createPipelineCache(device());
+    const mipmap = await renderPipeline(cache, 'mipmap', {} as GPURenderPipelineDescriptor);
+    const pass = new fakes.Pass();
+    pass.setPipeline(mipmap);
+    pass.draw();
+    const gl = fakeGl(), context = new fakes.Context();
+    const bake = finishProgram(gl, startProgram(gl, 'environment cube', 'v', 'f'));
+    context.useProgram(bake);
+    context.drawArrays();
+    const unused = finishProgram(gl, startProgram(gl, 'forward 32', 'v', 'f'));
+    context.useProgram(unused);
+    engine.frame(null, null, 0);
+    assert.deepEqual(inspector.report().events.map(e => [e.key, e.usedAtLoad, e.firstUse]),
+      [['mipmap', true, null], ['environment cube', true, null], ['forward 32', false, null]]);
+  } finally {
+    inspector.stop();
+    fakes.restore();
   }
 });
