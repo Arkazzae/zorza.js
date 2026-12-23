@@ -1,7 +1,7 @@
 import { fail } from '../core/assert.ts';
 import { fromEuler, type EulerOrder } from '../core/math/quat.ts';
 import type { Instance } from '../scene/instance.ts';
-import { LiveVector } from '../scene/live-vector.ts';
+import { LiveVector } from '../scene/instance-transform.ts';
 import type { SystemState } from './particle-system.ts';
 
 export interface EmitterOptions {

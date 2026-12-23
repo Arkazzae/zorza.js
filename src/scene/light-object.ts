@@ -14,7 +14,7 @@ import {
   O_INNER, O_INTENSITY, O_OUTER, O_VISIBLE, writeLight, writeLightColor, writeLightDirection, writeSpotCone, type LightList,
 } from '../render/lights.ts';
 import type { LightDesc, LightKind } from '../scene-contract/content-types.ts';
-import { LiveVector } from './live-vector.ts';
+import { LiveVector } from './instance-transform.ts';
 import { checkLightName, closestNames } from './object-names.ts';
 import type { SceneNode, Tags } from './groups.ts';
 

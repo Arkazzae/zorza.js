@@ -84,7 +84,7 @@ export type {
 } from './scene-contract/content-types.ts';
 export type { Material } from './scene/material-object.ts';
 export type { Light, LightFields } from './scene/light-object.ts';
-export type { LiveVector } from './scene/live-vector.ts';
+export type { LiveVector } from './scene/instance-transform.ts';
 export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
 export { impostorQuad } from './asset/impostor-mesh.ts';
 export { ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, viewAt, toOutputPixels, type ViewRect } from './scene-contract/views.ts';
