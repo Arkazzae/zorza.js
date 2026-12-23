@@ -47,13 +47,15 @@ export async function createProbeHost(device: GPUDevice, options: DiffuseGiOptio
     const run = 'uniform', read = 'read-only-storage', write = 'storage';
     const traceLayout = storageLayout(device, 'path.probe.trace', [run, read, read, write, read]);
     const reduceLayout = storageLayout(device, 'path.probe.reduce', [run, read, read, read, write]);
-    const [trace, reduce] = await Promise.all([
-      computePipeline(device, 'path.probe.trace', pathProbeTraceWgsl(),
-        [transport.rays.bindGroupLayout, transport.layout, traceLayout], 'trace'),
+    const traceWgsl = pathProbeTraceWgsl();
+    const traceLayouts = [transport.rays.bindGroupLayout, transport.layout, traceLayout];
+    const [trace, faces, reduce] = await Promise.all([
+      computePipeline(device, 'path.probe.trace', traceWgsl, traceLayouts, 'trace'),
+      computePipeline(device, 'path.probe.faces', traceWgsl, traceLayouts, 'faces'),
       computePipeline(device, 'path.probe.reduce', pathProbeReduceWgsl(),
         [emptyLayout(device), emptyLayout(device), reduceLayout], 'reduce'),
     ]);
-    return new ProbeHost(device, transport, grid, raysPerProbe, options, trace, reduce, traceLayout, reduceLayout);
+    return new ProbeHost(device, transport, grid, raysPerProbe, options, trace, faces, reduce, traceLayout, reduceLayout);
   } catch (error) {
     transport.destroy();
     throw error;
@@ -70,6 +72,7 @@ class ProbeHost implements GpuDiffuseGi {
   readonly #device: GPUDevice;
   readonly #transport: PathTransport;
   readonly #trace: GPUComputePipeline;
+  readonly #faces: GPUComputePipeline;
   readonly #reduce: GPUComputePipeline;
   readonly #emptyGroup: GPUBindGroup;
   readonly #traceGroup: GPUBindGroup;
@@ -119,11 +122,12 @@ class ProbeHost implements GpuDiffuseGi {
   #destroyed = false;
 
   constructor(device: GPUDevice, transport: PathTransport, grid: DiffuseGiGrid, raysPerProbe: number,
-    options: DiffuseGiOptions, trace: GPUComputePipeline, reduce: GPUComputePipeline,
+    options: DiffuseGiOptions, trace: GPUComputePipeline, faces: GPUComputePipeline, reduce: GPUComputePipeline,
     traceLayout: GPUBindGroupLayout, reduceLayout: GPUBindGroupLayout) {
     this.#device = device;
     this.#transport = transport;
     this.#trace = trace;
+    this.#faces = faces;
     this.#reduce = reduce;
     this.grid = grid;
     this.raysPerProbe = raysPerProbe;
@@ -186,6 +190,8 @@ class ProbeHost implements GpuDiffuseGi {
     run[16] = grid.maxRayDistance;
     run[17] = Math.fround(1 / grid.maxRayDistance);
     run[18] = 1e-3 * Math.min(...[0, 1, 2].map(a => (grid.bounds.max[a] - grid.bounds.min[a]) / (size[a] - 1)));
+    // A hit this near along its normal is on a face the probe lies on: a quarter of the producer's shadow lift.
+    run[19] = 0.25e-6 * Math.min(grid.maxRayDistance, 1);
   }
 
   get pendingProbes(): number {
@@ -330,6 +336,11 @@ class ProbeHost implements GpuDiffuseGi {
     pass.setBindGroup(1, this.#transport.bindGroup);
     pass.setBindGroup(2, this.#traceGroup);
     pass.dispatchWorkgroups(Math.ceil(this.#jobCount * this.raysPerProbe / PATH_WORKGROUP));
+    // The hits at probes that lie on faces are lit once all of a probe's rays have told which faces.
+    if (generation === 0) {
+      pass.setPipeline(this.#faces);
+      pass.dispatchWorkgroups(Math.ceil(this.#jobCount / PATH_WORKGROUP));
+    }
     pass.setPipeline(this.#reduce);
     pass.setBindGroup(0, this.#emptyGroup);
     pass.setBindGroup(1, this.#emptyGroup);
