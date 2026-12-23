@@ -21,6 +21,9 @@ export interface FrameResource {
   width?: number;
   height?: number;
   samples?: number;
+  /** Of an attachment: the mip level and array layer (or 3D slice) drawn into, when not 0. */
+  mipLevel?: number;
+  layer?: number;
   bytes?: number;
   /** Where it is bound: a WebGPU binding number, or a WebGL uniform name, unit or block. */
   binding?: number | string;
