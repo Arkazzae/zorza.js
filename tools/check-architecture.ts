@@ -533,7 +533,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/scene/screen-object.ts', why: 'scene.screen, loaded by createScene with SceneOptions.screen' },
   { path: 'src/scene/light-object.ts', why: 'scene.lights, loaded with the scene methods' },
   { path: 'src/render/irradiance-grid.ts', why: 'Diffuse GI data is copied only in a scene with an irradiance grid' },
-  { path: 'src/render/forward-direct-text.ts', why: 'Direct canvas shaders are composed only when building an eligible scene' },
+  { path: 'src/render/direct-pass.ts', why: 'drawing straight into the canvas, loaded only with PostSettings.directOutput on' },
   { path: 'src/render/irradiance-grid-webgpu.ts', why: 'WebGPU diffuse GI receiver storage' },
   { path: 'src/render/gl/irradiance-grid.ts', why: 'WebGL 2 diffuse GI receiver storage' },
   { path: 'shaders/irradiance-grid.wgsl.ts', why: 'WebGPU diffuse GI fragment sampling' },

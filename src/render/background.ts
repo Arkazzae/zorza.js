@@ -51,9 +51,6 @@ export async function createBackground(scene: BackgroundScene, desc: BackgroundD
     loading.delete(core);
   }
   // The WebGPU one-pass way straight into the canvas (direct-pass.ts) draws no background.
-  const holder = core as unknown as { direct?: unknown };
-  const direct = holder.direct;
-  if (direct !== undefined) holder.direct = null;
   // The background's own scope goes with the scene's, or with remove().
   const owned = { label: 'background', destroy: () => releaseScope(mem) } as unknown as OwnedGpuObject;
   record(core.mem, owned, COUNT_NONE, 0);
@@ -63,7 +60,6 @@ export async function createBackground(scene: BackgroundScene, desc: BackgroundD
     core.dynamic.sky = undefined;
     state.upload = null;
     state.removed = true;
-    if (direct !== undefined) holder.direct = direct;
     release(core.mem, owned);
   };
   return state;

@@ -117,9 +117,9 @@ test('a list one import short or one import long fails against what the page rea
   const imported = await results.get('png webgpu')!;
   const listed = FIRST_FRAME_KINDS.png!.imports.webgpu!;
   const short = listed.map((r) => r.filter((m) => m !== 'src/render/texture-upload.ts')).filter((r) => r.length > 0);
-  assert.deepEqual(differences(short, imported), ['imports src/render/texture-upload.ts in round 3, which the list does not name']);
+  assert.deepEqual(differences(short, imported), ['imports src/render/texture-upload.ts in round 2, which the list does not name']);
   const long = [...listed.slice(0, -1), [...listed.at(-1)!, 'src/render/texture-blocks.ts']];
-  assert.deepEqual(differences(long, imported), ['the list names src/render/texture-blocks.ts in round 3, which the page does not import']);
+  assert.deepEqual(differences(long, imported), ['the list names src/render/texture-blocks.ts in round 2, which the page does not import']);
   // The scene kind's page, which gives no texture, does not import the upload the PNG kind lists.
-  assert.deepEqual(differences(listed, await results.get('scene webgpu')!), ['the list names src/render/texture-upload.ts in round 3, which the page does not import']);
+  assert.deepEqual(differences(listed, await results.get('scene webgpu')!), ['the list names src/render/texture-upload.ts in round 2, which the page does not import']);
 });

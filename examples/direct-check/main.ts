@@ -164,6 +164,42 @@ async function main(): Promise<void> {
       canvas.remove();
     }
   }
+  // Turned on at frame 30 of a scene built with it off: the frames stay on the HDR way while the pipelines compile in
+  // the background, then go straight in, to the picture of a run that had it on from the start, with nothing late.
+  {
+    const plain = await shot({ tier: 'medium', direct: true });
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    document.body.append(canvas);
+    const engine = await createEngine(canvas, { backend: 'webgpu', tier: 'medium', fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+    try {
+      if (engine.backend !== 'webgpu') throw new Error(`direct-check: drawing straight into the canvas is WebGPU's; the engine started ${engine.backend}`);
+      const scene = await engine.createScene(CONTENT, { mergeStatics: false });
+      const camera = engine.createCamera();
+      aimCamera(camera);
+      let f = 0;
+      const frame = (): boolean => { engine.frame(scene, camera, (f++ % FRAMES) * 1000 * FIXED_DT); return engine.stats.direct; };
+      const before: boolean[] = [];
+      for (let i = 0; i < 30; i++) before.push(frame());
+      const pipelines = engine.stats.pipelines;
+      engine.post.directOutput = true;
+      let waited = 0;
+      while (!frame() && waited < 500) { waited++; await new Promise((r) => setTimeout(r, 4)); }
+      for (let i = 0; i < FRAMES; i++) frame();
+      // The picture at the same point of the run's time as the other's last frame.
+      while (f % FRAMES !== 0) frame();
+      const on = engine.stats.direct, back = readCanvas(canvas);
+      let max = 0;
+      for (let i = 0; i < plain.length; i += 4) for (let k = 0; k < 3; k++) max = Math.max(max, Math.abs(plain[i + k] - back[i + k]));
+      const late = engine.stats.lateCompiles, added = engine.stats.pipelines - pipelines;
+      check('turned on at frame 30: prepared in the background, then straight in', before.every((d) => !d) && waited > 0 && on && added > 0 && max === 0 && late === 0,
+        { waited, on, added, max, late });
+      scene.destroy();
+    } finally {
+      engine.destroy();
+      canvas.remove();
+    }
+  }
   {
     await shot({ tier: 'medium', direct: true, frame: (engine, f) => { engine.post.vignette = f === 2 ? 0.3 : 0; } });
     check('switch vignette', lastDirect.join() === 'true,true,false,true' && late === 0, { ways: lastDirect.join(), late });

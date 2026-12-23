@@ -117,6 +117,8 @@ await engine.createScene(content, { screen: [...motionBlur({ shutter: 0.5 })] })
 engine.post.directOutput = true; // WebGPU only; default false
 ```
 
+A scene created with `directOutput` on can draw its first frame that way. Turned on later, it takes effect after a few frames, while the engine prepares in the background.
+
 With `directOutput` on, a frame that needs nothing from the HDR scene color draws straight into the canvas. That frame skips the HDR target and the output pass. `engine.stats.direct` shows which way the last frame went.
 
 To see whether it helps your game, compare `engine.stats.gpuMsMean` with it on and off. That figure needs `stats.timestampQuery`. Alpha-tested foliage on tile-based GPUs is the case to check first.

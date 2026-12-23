@@ -92,10 +92,8 @@ export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutput
 export { forwardVariantsFor } from './forward-variants.ts';
 import { createShadowSystem, type ShadowSystem } from './shadow-maps.ts';
 import { clustersPossible, createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
-import { FRAME_DIRECT, FRAME_NO_SHADOWS, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, sceneFrameSet } from './forward-frame.ts';
-import {
-  directSettingsOk, executeDirectPass, initDirectPass, recordDirectBundles, resizeDirectPass, type DirectPass, type DirectScene,
-} from './direct-pass.ts';
+import { FRAME_NO_SHADOWS, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, sceneFrameSet } from './forward-frame.ts';
+import type { DirectScene } from './direct-pass.ts';
 import { recordShadowBundles } from './static-world.ts';
 import { createFog, writeFogUniforms, type Fog, type FogDesc, type FogSpace } from './fog.ts';
 import {
@@ -174,8 +172,6 @@ export interface Renderer {
   readonly hdrTargets: RenderTargets;
   displayTargets: RenderTargets | null;
   readonly fpass: ForwardPass;
-  /** The main pass of frames drawn straight into the canvas (direct-pass.ts); its targets are made by the first such frame. */
-  readonly direct: DirectPass;
   readonly timer: GpuTimer;
   /** A camera view's GPU span (views-webgpu.ts), or null: a single-camera frame's is its timer's. */
   readonly span: ViewSpan | null;
@@ -264,7 +260,6 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
     defaults: createMaterialDefaults(device, mem, knobs.anisotropy),
     targets, hdrTargets: targets, displayTargets: null,
     fpass: initForwardPass(timer.writes[PASS_MAIN], transparent ? 0 : 1),
-    direct: initDirectPass(gpu.format, sampleCount, timer.writes[PASS_MAIN]),
     timer, span: null, record: null, stats, history: createStatsHistory(),
     canvasTextures: [null, null, null], canvasViews: [null, null, null], canvasSlot: 0, taaLoading: null,
     submitList: [null as unknown as GPUCommandBuffer],
@@ -470,8 +465,15 @@ export interface RenderScene {
   readonly chunkCenter: Float32Array;
   /** What the scene's forward pipelines leave out (forward-frame.ts): their set in ForwardPipelines.byFrame. */
   readonly frameSet: number;
-  /** What the scene draws with on frames that go straight into the canvas (direct-pass.ts), or null: it never does. */
-  readonly direct: DirectScene | null;
+  /**
+   * What the scene draws with on frames that go straight into the canvas (direct-pass.ts), or null: not prepared, or
+   * never drawn that way.
+   */
+  direct: DirectScene | null;
+  /** The variants drawing straight into the canvas compiles, or null when the scene never draws that way. */
+  readonly directVariants: Set<number> | null;
+  /** Set once preparing `direct` in the background has started: it starts once. */
+  directStarted: boolean;
   /**
    * The chunks the last frame drew, nearest its eye first (cullStatic), and how many: this frame's visible chunks start
    * in that order, so sorting them is linear while the camera moves. A camera view keeps its own (views-webgpu.ts).
@@ -650,6 +652,17 @@ export function loadTaa(r: Renderer, format: GPUTextureFormat): Promise<void> {
     });
 }
 
+/**
+ * Prepares what `scene` draws straight into the canvas with, in the background (direct-pass.ts): PostSettings.directOutput
+ * was turned on after the scene's load. Its frames draw the HDR way until it is ready. A failure is reported once.
+ */
+function loadDirect(r: Renderer, scene: RenderScene): void {
+  scene.directStarted = true;
+  void import('./direct-pass.ts').then((code) => code.prepareDirect(r, scene)).catch((error: unknown) => {
+    if (!scene.mem.released && !r.gpu.lost) r.reportError(`engine.post.directOutput: could not prepare (${String(error)})`);
+  });
+}
+
 export async function createRenderScene(r: Renderer, content: SceneContent, opts: SceneOptions = {}, decoder?: Promise<TextureDecoder>, initEdits?: typeof initSceneEdits): Promise<RenderScene> {
   // Temporal antialiasing on when the scene loads is ready for its first frame (loadTaa).
   if (r.post.settings.taa) await loadTaa(r, r.colorFormat);
@@ -802,21 +815,19 @@ async function buildRenderScene(
   if ((frameSet & (FRAME_VOLUME_GLASS | FRAME_VOLUME_FADE)) !== 0) {
     r.forward.volumeText ??= await import('../../shaders/volume-glass.wgsl.ts');
   }
-  // The direct shader is needed only for a scene that can draw straight into its opaque canvas.
-  let directOk = false;
-  if (!r.transparent && r.knobs.maxRenderScale >= 1 && opts.editable !== true && fogSpace !== 'srgb' && opts.lines !== true) {
-    const direct = await import('./forward-direct-text.ts');
-    directOk = direct.directVariantsOk(r.forward, variants);
-    if (directOk) r.forward.directText = direct.directWgsl;
-  }
+  // A scene that can draw straight into its opaque canvas. Its pipelines and bundles for that are built now with
+  // PostSettings.directOutput on, else in the background by the first frame that finds it on (loadDirect).
+  const directVariants = !r.transparent && r.knobs.maxRenderScale >= 1 && opts.editable !== true && fogSpace !== 'srgb' && opts.lines !== true
+    ? variants : null;
+  const directCode = directVariants !== null && r.post.settings.directOutput ? await import('./direct-pass.ts') : null;
   if (glassText !== undefined) await glassText;
   checkSceneOpen(mem, 'createScene');
   beginLoad(r.cache);
   if (morphed) ensureMorphLayouts(r.forward);
   const scenePipelines = pipelinesFor(r.forward, frameSet);
   const jobs = [ensureForwardVariants(r.forward, variants, frameSet)];
-  const directFrame = frameSet | FRAME_DIRECT;
-  if (directOk) jobs.push(ensureForwardVariants(r.forward, variants, directFrame));
+  const directCompiled = directCode?.compileDirect(r.forward, variants, frameSet) ?? null;
+  if (directCompiled !== null) jobs.push(directCompiled);
   // morph.ts itself, for the scene's deltas and blocks below.
   const morphLoad = morphed ? loadMorph() : null;
   // The depth pipelines of what it casts: morph targets, stretched casters (4, and 4 for morph targets), made once by the
@@ -989,10 +1000,6 @@ async function buildRenderScene(
   checkSceneOpen(mem, 'createScene');
   const filler = world.opaqueBundles.find(b => b !== null) ?? world.blendBundles.find(b => b !== null);
   if (filler) prepareBundleBatches(r.fpass, world.chunkCount, filler[0]);
-  // The static chunks' bundles for frames straight into the canvas: the same draws with the FRAME_DIRECT pipelines.
-  const directPipelines = directOk ? pipelinesFor(r.forward, directFrame) : null;
-  const directBundles = directPipelines === null ? null
-    : recordDirectBundles(device, world, directPipelines, r.forward.canvasFormat, r.forward.sampleCount);
   const chunkCenter = new Float32Array(world.chunkCount * 3);
   for (let c = 0; c < world.chunkCount; c++) for (let k = 0; k < 3; k++) {
     chunkCenter[c * 3 + k] = (world.chunkAabb[c * 6 + k] + world.chunkAabb[c * 6 + 3 + k]) * 0.5;
@@ -1040,7 +1047,7 @@ async function buildRenderScene(
     geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
     ...(hookStreams !== undefined ? { hookStreams } : {}),
   });
-  return {
+  const built: RenderScene = {
     backend: 'webgpu',
     mem, colorFormat, arena, materials, fieldLayout, textures, world, chunkCenter, frameSet,
     nearOrder: new Int32Array(world.chunkCount), nearCount: 0, chunkMark: new Uint32Array(world.chunkCount), chunkMarkValue: 0, chunkSortShifts: 0,
@@ -1050,7 +1057,7 @@ async function buildRenderScene(
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && readers[i] === 1),
     roughGlass,
     dynamicResources: dynamicResources(scenePipelines),
-    direct: directPipelines === null ? null : { frame: directFrame, bundles: directBundles!, resources: dynamicResources(directPipelines) },
+    direct: null, directVariants, directStarted: false,
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
     layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, irradianceGrid, effects: null, lines, screen, chain, viewTargets, viewStaticBits,
@@ -1061,6 +1068,8 @@ async function buildRenderScene(
     edits,
     ...(edits !== null ? { meshArena: edits.meshArena, meshNames: edits.meshNames, materialSlot: edits.materialSlot } : {}),
   };
+  if (directCompiled !== null) built.direct = directCode!.directScene(r, built);
+  return built;
 }
 
 
@@ -1249,13 +1258,14 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const hookDepth = scene.onFrame?.(r, view) || (scene.screen?.values.def.depth === true && !view?.texture && !output);
   const drawVolumes = volumes?.prepare(camera) === true;
   // Straight into the canvas (direct-pass.ts) when the scene can and nothing this frame needs the HDR scene colour: no
-  // camera view or bench output, screen hook, particles, line set, glass, split request or post effect, full render
+  // camera view or bench output, screen hook, background, particles, line set, glass, split request or post effect, full render
   // scale. Decided each frame; the HDR targets are then left as they are (made by the first frame that needs them).
-  const sd = scene.direct;
+  const sd = scene.dynamic.sky === undefined ? scene.direct : null;
+  if (scene.direct === null && r.post.settings.directOutput && scene.directVariants !== null && !scene.directStarted) loadDirect(r, scene);
   const sp = scene.split;
   const direct = !drawVolumes && sd !== null && !(view || output || scene.outline) && scene.screen === null && scene.chain === null && scene.effects === null
     && scene.lines === null && !scene.hasBlendedGlass && !sp.force && !sp.depth && !sp.show && !sp.skipBlended && !hookDepth
-    && directSettingsOk(r.post, r.knobs.maxRenderScale);
+    && sd.code.settingsOk(r.post, r.knobs.maxRenderScale);
   stats.direct = direct;
   const targets = scene.colorFormat === r.colorFormat ? r.hdrTargets
     : (r.displayTargets ??= createTargets(scene.colorFormat, r.knobs.msaa, r.knobs.maxRenderScale, r.knobs.depthOfField));
@@ -1275,7 +1285,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // Temporal antialiasing turned on (never on the direct way): its code loads once (loadTaa), and the frames after draw
   // it. Prepared views load their own temporal pass when requested.
   if (r.post.settings.taa && view === undefined) void loadTaa(r, targets.colorFormat);
-  if (direct) resizeDirectPass(device, r.mem, r.direct, w, h, targets);
+  if (direct) sd!.code.resize(device, r.mem, sd!.pass, w, h, targets);
   else if (targets !== r.targets || w !== targets.canvasWidth || h !== targets.canvasHeight) {
     resizeTargets(device, r.mem, targets, w, h);
     resizeForwardPass(r.fpass, targets);
@@ -1413,13 +1423,13 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   if (displayColor || direct) targetClear = displayClearAt(displayClearColor, displayClearSeen, toneMapper, scene);
   if (direct) {
     // Straight into the canvas: the clear colour as the output pass would show it (exposed, tone-mapped, sRGB).
-    const c = r.direct.color.clearValue as GPUColorDict;
+    const c = sd!.pass.color.clearValue as GPUColorDict;
     c.r = targetClear[0]; c.g = targetClear[1]; c.b = targetClear[2];
   } else setClearColor(r.fpass, r.transparent ? null : targetClear);
   const shadowPasses = scene.shadows.frame?.encodeShadows(scene.shadows, encoder) ?? 0;
   const ambientMade = ambientCube.dirty;
   if (ambientMade) encodeAmbient(r.ambient, ambientCube, encoder);
-  const dynTriangles = direct ? executeDirectPass(r.direct, r.fpass, encoder, canvasView(r), sd!, scene.vis, dyn)
+  const dynTriangles = direct ? sd!.code.draw(sd!.pass, r.fpass, encoder, canvasView(r), sd!, scene.vis, dyn)
     : executeForwardPass(r.fpass, encoder, scene.world, scene.vis, dyn, scene.dynamicResources, targets);
   if (direct) {
     // Nothing more: the canvas holds the frame.
