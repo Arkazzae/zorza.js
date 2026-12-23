@@ -105,12 +105,17 @@ function frame() {
 - `settle()` resolves when the submitted batch is ready; `bake()` computes the whole grid and resolves with it.
 - `setMeshTransform`, `setLight`, `setSky` and `setMeshEmission` restart the sweep. Every probe is solved again; there is no spatial invalidation as in the dynamic producer, and no extra rays for probes that change.
 - `rays` counts primary rays. Shadow rays are not counted.
-- The fields agree with the CPU producer to f32 rounding: `examples/gi-probe-check` compares them.
+- The fields agree with the CPU producer to f32 rounding. `examples/gi-probe-check` compares them: on its room the largest irradiance difference is 0.022 % of the largest value, and on probes on faces, edges and corners it is under 1 %. Where rounding leaves a probe a hair off a face, the two can differ by much more; `node bench/gi/gpu-edges.ts` measures those cases against an analytic expectation.
 
-A submission costs a readback of a few milliseconds, whatever its size, so a small grid is bound by that latency. Against a pool of four workers, `examples/gi-probe-check` on an RTX 4070 SUPER measured:
+A submission costs a readback of a few milliseconds, whatever its size, so a small grid is bound by that latency. `examples/gi-probe-check` with `part=throughput` times a whole sweep in which both producers trace every ray. On an RTX 4070 SUPER and a 20-thread CPU under other load, on 23 December 2026, the GPU's median sweep was shorter than the CPU producer's by these factors:
 
-- rays traced per second: more than 10 times the pool's for fields of a million rays or more, about 8 times for a field of 135,000;
-- time for a whole sweep after a change of light alone: only about 2.4 times shorter for the large fields and 1.2 times for the small one. The workers reuse their cached primary hits there, and the GPU traces every ray again.
+| Probes × rays | 1 worker | 2 workers | 4 workers | 4 workers, after a change of light alone |
+| --- | --- | --- | --- | --- |
+| 702 × 192 | 11 | 6.8 | 4.6 | 1.03 |
+| 4,032 × 256 | 36 | 19 | 10 | 3.5 |
+| 4,096 × 1,024 | 17 | 8.7 | 4.7 | 1.2 |
+
+After a change of light alone the workers reuse their cached primary hits and the GPU traces every ray again. Measure on your own content and hardware before you choose.
 
 ## Limits
 
