@@ -5,10 +5,13 @@
 //
 // The loader of the material, mesh and line hook modules (the end of this file) is here too: hooked variants are
 // indexed here, both renderers load this module anyway, and it is not in the hook modules' own import graph.
+//
+// The planning of per-axis scale (SceneOptions.stretch) is here as well: every 3D start runs it, it decides which
+// variants a scene draws, and a file of its own cost a chunk.
 
-import { fail } from '../core/assert.ts';
+import { EngineError, fail } from '../core/assert.ts';
 import { DEFAULT_MATERIALS } from './content-defaults.ts';
-import type { SceneContent } from '../scene-contract/content-types.ts';
+import type { MaterialDesc, SceneContent } from '../scene-contract/content-types.ts';
 import type { FogSpace } from './fog.ts';
 import type { HookDef } from './hook-core.ts';
 import {
@@ -16,8 +19,8 @@ import {
   featureSpecular, geometryFeatures, materialFeatures, materialFeatures2, SPECULAR_STATES, TEX_ALL,
 } from './materials.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC } from './meshes.ts';
-import { EngineError } from '../core/assert.ts';
-import type { MaterialDesc } from '../scene-contract/content-types.ts';
+import type { ResolvedContent } from './content-defaults.ts';
+import type { SceneOptions } from './renderer.ts';
 
 /** Both renderers add the same diffuse receiver to lit solids after surface evaluation. */
 export function receivesIrradianceGrid(word: number, alpha: number, hook: HookDef | null): boolean {
@@ -338,4 +341,26 @@ export function usesGeometryHooks(
     if (m !== null && typeof m === 'object' && ((m as { hook?: unknown }).hook !== undefined || (m as { shader?: unknown }).shader !== undefined)) return true;
   }
   return false;
+}
+
+// Keep the scale planner out of the ordinary uniform-scale startup on both backends.
+
+export type StretchOptions = Pick<SceneOptions, 'stretch' | 'editable' | 'mergeStatics'>;
+export interface StretchPlan {
+  listed: Uint8Array;
+  twins: Uint8Array;
+  stretchMaterials?: Uint8Array;
+  /** WebGPU: SceneOptions.stretch's list, which `listed` is again once the scene's statics spawned (renderer.ts). */
+  own?: Uint8Array;
+}
+
+/** All exceptional values, including invalid input, reach the full scale validator before upload. */
+export async function planStretch(
+  content: ResolvedContent, opts: StretchOptions, readsTargets: ((material: number) => boolean) | null,
+): Promise<StretchPlan> {
+  if (opts.stretch || content.meshes.some(m => m.stretch === true) || content.statics.some(s => typeof s.scale !== 'number' || !(s.scale > 0 && s.scale < Infinity))) {
+    return (await import('./stretch-plan.ts')).buildStretchPlan(content, opts, readsTargets);
+  }
+  const n = content.meshes.length;
+  return { listed: new Uint8Array(n), twins: new Uint8Array(n) };
 }
