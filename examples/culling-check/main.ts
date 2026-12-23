@@ -4,7 +4,7 @@
 import { createEngine, lookAt } from '../../src/index.ts';
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { CULL_HIERARCHY } from '../../src/render/static-plan.ts';
+import { CULL_HIERARCHY } from '../../src/render/static-merge.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const params = new URLSearchParams(location.search);

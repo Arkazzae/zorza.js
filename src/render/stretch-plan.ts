@@ -5,8 +5,7 @@
 import { fail } from '../core/assert.ts';
 import type { ResolvedContent } from './content-defaults.ts';
 import { ALPHA_BLEND, alphaClass } from './materials.ts';
-import { staticAxes, staysInstanced } from './static-merge.ts';
-import { staticReadsTargets } from './static-plan.ts';
+import { staticAxes, staysInstanced, staticReadsTargets } from './static-merge.ts';
 import type { StretchOptions, StretchPlan } from './stretch.ts';
 
 /**

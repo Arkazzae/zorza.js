@@ -1,5 +1,5 @@
 // WebGL 2's statics in chunks. WebGL 2 draws every static
-// through the dynamic set (gl/scene.ts). Planned as the WebGPU scene plans them (static-plan.ts planStatics: cells of
+// through the dynamic set (gl/scene.ts). Planned as the WebGPU scene plans them (static-merge.ts planStatics: cells of
 // the chunk size, the statics a mesh is placed by once merged per chunk and material, the rest instanced), each
 // merged mesh becomes one instance of the dynamic set: one draw and one cull test for a chunk's geometry of a
 // material, where every static was one of each. The per-frame cull tests a sphere centred on the instance origin
@@ -20,7 +20,7 @@ import type { ResolvedContent } from '../content-defaults.ts';
 import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import type { HookDef } from '../hooks.ts';
 import { ALPHA_BLEND, FEATURE_GLASS, FEATURE_IMPOSTOR, type MaterialSet, type MaterialTables } from '../materials.ts';
-import { planStatics, type StaticPlan } from '../static-plan.ts';
+import { planStatics, type StaticPlan } from '../static-merge.ts';
 
 /** How a WebGL 2 scene places its statics. */
 export interface GlStaticPlan {
