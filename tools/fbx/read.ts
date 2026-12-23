@@ -2,7 +2,11 @@
 // specification" (Blender developers, 2013), with the 64-bit record header of versions 7500 and later: a 27-byte
 // header, then records of end offset, property count, property list length, name, properties and nested records.
 // ASCII files hold the same tree as `Name: values { ... }`.
+//
+// The file is untrusted. Records, values, compressed arrays and the bytes they inflate to are all counted against a
+// bound before anything is allocated for them.
 
+import { inflateSync } from 'node:zlib';
 import { fail } from '../../src/core/assert.ts';
 import type { Limits } from '../../src/exchange/common.ts';
 
@@ -22,55 +26,50 @@ export interface FbxFile {
 
 const MAGIC = 'Kaydara FBX Binary  \0\x1a';
 const MAX_DEPTH = 64;
-const MAX_NODES = 1_000_000;
+const MAX_NODES = 500_000;
+/** Property values of a binary file that are not inside an array, and the arrays themselves. */
+const MAX_PROPERTIES = 4_000_000;
+const MAX_ARRAYS = 200_000;
+/** Values of a text file, arrays included. */
+const MAX_TEXT_VALUES = 16_000_000;
 
-const bad = (what: string): never => fail(`importFbx: ${what}`);
+const bad = (what: string): never => fail(`fbx: ${what}`);
 
 function checkVersion(version: number): void {
-  if (!(version >= 7400 && version <= 7700)) bad(`version ${version} is not supported; 7400 to 7700 are`);
+  if (version >= 7400 && version <= 7700) return;
+  if (!Number.isFinite(version)) bad('the file does not state its FBX version');
+  bad(`FBX version ${version} is not supported, 7400 to 7700 are. In the exporter set "FBX version" to FBX 2014/2015 or `
+    + 'newer (Maya and 3ds Max: FBX export options, Advanced, FBX File Format, Version). Without the source, open the '
+    + 'file in Blender or Autodesk FBX Converter and export it again.');
 }
 
-export async function readFbx(input: Uint8Array, limits: Limits): Promise<FbxFile> {
+export function readFbx(input: Uint8Array, limits: Limits): FbxFile {
   const binary = input.length >= 27 && String.fromCharCode(...input.subarray(0, MAGIC.length)) === MAGIC;
   return binary ? readBinary(input, limits) : readAscii(new TextDecoder().decode(input), limits);
 }
 
 /** A zlib stream of exactly `length` bytes; stops as soon as it gives more. */
-async function inflate(stored: Uint8Array, length: number): Promise<Uint8Array> {
-  const stream = new DecompressionStream('deflate');
-  const writer = stream.writable.getWriter();
-  // Errors surface on the reading side.
-  writer.write(stored as Uint8Array<ArrayBuffer>).then(() => writer.close()).catch(() => {});
-  const out = new Uint8Array(length);
-  const reader = stream.readable.getReader();
-  let at = 0;
+function inflate(stored: Uint8Array, length: number): Uint8Array {
+  let out: Uint8Array;
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (at + value.length > length) {
-        await reader.cancel();
-        bad(`a compressed array holds more than its ${length} bytes`);
-      }
-      out.set(value, at);
-      at += value.length;
-    }
+    out = inflateSync(stored, { maxOutputLength: Math.max(1, length) });
   } catch (error) {
-    if (error instanceof Error && error.message.includes('importFbx')) throw error;
-    bad('a compressed array is corrupt');
+    if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') return bad(`a compressed array holds more than its ${length} bytes`);
+    return bad('a compressed array is corrupt');
   }
-  if (at !== length) bad(`a compressed array holds ${at} bytes, not ${length}`);
-  return out;
+  if (out.length !== length) bad(`a compressed array holds ${out.length} bytes, not ${length}`);
+  // A copy, so that the typed array starts on its own alignment.
+  return new Uint8Array(out);
 }
 
-async function readBinary(input: Uint8Array, limits: Limits): Promise<FbxFile> {
+function readBinary(input: Uint8Array, limits: Limits): FbxFile {
   const view = new DataView(input.buffer, input.byteOffset, input.byteLength);
   if (input[22] !== 0) bad('big-endian binary files are not supported');
   const version = view.getUint32(23, true);
   checkVersion(version);
   const wide = version >= 7500;
   const header = wide ? 25 : 13;
-  let at = 27, nodes = 0, budget = limits.bytes;
+  let at = 27, nodes = 0, properties = 0, arrays = 0, budget = limits.bytes;
   const need = (n: number, end: number): void => {
     if (at + n > end) bad(`the file is truncated at byte ${at}`);
   };
@@ -81,7 +80,7 @@ async function readBinary(input: Uint8Array, limits: Limits): Promise<FbxFile> {
   };
   const text = new TextDecoder();
 
-  const property = async (end: number): Promise<FbxValue> => {
+  const property = (end: number): FbxValue => {
     need(1, end);
     const type = String.fromCharCode(input[at++]);
     const fixed = { Y: 2, C: 1, I: 4, F: 4, D: 8, L: 8 }[type];
@@ -116,21 +115,22 @@ async function readBinary(input: Uint8Array, limits: Limits): Promise<FbxFile> {
     const length = count * element;
     budget -= length;
     if (budget < 0) bad(`the arrays are more than limits.bytes (${limits.bytes})`);
+    if (++arrays > MAX_ARRAYS) bad(`more than ${MAX_ARRAYS} arrays`);
     const raw = input.subarray(at, at + stored);
     at += stored;
     if (encoding > 1) bad(`unknown array encoding ${encoding}`);
     if (encoding === 0 && stored !== length) bad(`an array of ${count} elements has ${stored} bytes`);
     // A copy, so that the typed array starts on its own alignment.
-    const data = encoding === 1 ? await inflate(raw, length) : raw.slice();
+    const data = encoding === 1 ? inflate(raw, length) : raw.slice();
     if (type === 'f') return new Float32Array(data.buffer, 0, count);
     if (type === 'd') return new Float64Array(data.buffer, 0, count);
     if (type === 'i') return new Int32Array(data.buffer, 0, count);
     if (type === 'b') return data;
-    return Array.from(new BigInt64Array(data.buffer, 0, count), Number);
+    return Float64Array.from(new BigInt64Array(data.buffer, 0, count), Number);
   };
 
   /** The record at `at`, or null for the all-zero record that ends a list. */
-  const record = async (limit: number, depth: number): Promise<FbxNode | null> => {
+  const record = (limit: number, depth: number): FbxNode | null => {
     if (depth > MAX_DEPTH) bad(`records nest deeper than ${MAX_DEPTH}`);
     need(header, limit);
     const end = size(), count = size(), listLength = size();
@@ -141,23 +141,24 @@ async function readBinary(input: Uint8Array, limits: Limits): Promise<FbxFile> {
     const name = text.decode(input.subarray(at, at + nameLength));
     at += nameLength;
     const listEnd = at + listLength;
-    if (count > listLength) bad(`record ${name} claims ${count} properties in ${listLength} bytes`);
+    if (count > listLength) bad(`record ${name.slice(0, 40)} claims ${count} properties in ${listLength} bytes`);
+    if ((properties += count) > MAX_PROPERTIES) bad(`more than ${MAX_PROPERTIES} properties`);
     const props: FbxValue[] = [];
-    for (let i = 0; i < count; i++) props.push(await property(listEnd));
-    if (at !== listEnd) bad(`the properties of record ${name} do not fill their length`);
+    for (let i = 0; i < count; i++) props.push(property(listEnd));
+    if (at !== listEnd) bad(`the properties of record ${name.slice(0, 40)} do not fill their length`);
     const children: FbxNode[] = [];
     while (at < end) {
-      const child = await record(end, depth + 1);
+      const child = record(end, depth + 1);
       if (!child) break;
       children.push(child);
     }
-    if (at !== end) bad(`record ${name} does not end at its offset`);
+    if (at !== end) bad(`record ${name.slice(0, 40)} does not end at its offset`);
     return { name, props, children };
   };
 
   const children: FbxNode[] = [];
   for (;;) {
-    const node = await record(input.length, 0);
+    const node = record(input.length, 0);
     // The footer after the last record is not needed.
     if (!node) break;
     children.push(node);
@@ -183,9 +184,9 @@ function readAscii(text: string, limits: Limits): FbxFile {
   };
   let nodes = 0, values = 0;
   /** Parsed values take many times their text, so their number is capped too. */
-  const most = Math.floor(limits.bytes / 8);
+  const most = Math.min(MAX_TEXT_VALUES, Math.floor(limits.bytes / 8));
   const scalar = (): FbxValue => {
-    if (kind === 'string') return value.replace(/&(\w+);/g, (all, name: string) => ENTITIES[name] ?? all);
+    if (kind === 'string') return value.replace(/&(\w{1,4});/g, (all, name: string) => (Object.hasOwn(ENTITIES, name) ? ENTITIES[name] : all));
     const n = Number(value);
     // Letters are flags (T, Y, W); integers past 2^53 are ids and stay text.
     return Number.isNaN(n) || (Number.isInteger(n) && !Number.isSafeInteger(n) && /^-?\d+$/.test(value)) ? value : n;
@@ -212,13 +213,20 @@ function readAscii(text: string, limits: Limits): FbxFile {
       next();
       if (++nodes > MAX_NODES) bad(`more than ${MAX_NODES} records`);
       const props: FbxValue[] = [];
-      let count = -1;
+      let count = -1, comma = false;
       while (kind as string === 'string' || kind as string === 'count' || kind as string === 'word' || kind as string === ',') {
-        if (kind as string === 'count') count = Number(value);
-        else if (kind as string !== ',') {
+        // Neither is written twice; a run of them would be work that no bound on values counts.
+        if (kind as string === ',') {
+          if (comma) bad(`two commas in a row in ${name.slice(0, 40)}`);
+          comma = true;
+        } else comma = false;
+        if (kind as string === 'count') {
+          if (count >= 0) bad(`${name.slice(0, 40)} has two array lengths`);
+          count = Number(value);
+        } else if (kind as string !== ',') {
           // A word followed by ':' is the next record's name, not a value of this one.
           if (kind as string === 'word' && text[TOKEN.lastIndex] === ':') break;
-          if (++values > most) bad(`more than ${most} values (limits.bytes / 8)`);
+          if (++values > most) bad(`more than ${most} values`);
           props.push(scalar());
         }
         next();
@@ -231,8 +239,8 @@ function readAscii(text: string, limits: Limits): FbxFile {
       if (count >= 0) {
         // `*count { a: values }` is one array property.
         const values = children.find((c) => c.name === 'a')?.props ?? [];
-        if (values.length !== count) bad(`array ${name} says ${count} values and has ${values.length}`);
-        if (count * 8 > limits.bytes) bad(`array ${name} is more than limits.bytes (${limits.bytes})`);
+        if (values.length !== count) bad(`array ${name.slice(0, 40)} says ${count} values and has ${values.length}`);
+        if (count * 8 > limits.bytes) bad(`array ${name.slice(0, 40)} is more than limits.bytes (${limits.bytes})`);
         out.push({ name, props: [values as number[]], children: [] });
       } else {
         out.push({ name, props, children });
