@@ -33,6 +33,8 @@ export interface LabelContainer {
 
 /** What the frame calls on the labels of its scene. @internal */
 export interface LabelFrame<C> {
+  /** True for a slot that holds no labels yet, only the panels of zorzajs/css3d: createLabels may write it. */
+  readonly open?: boolean;
   readonly count: number;
   readonly visible: number;
   /**
@@ -296,7 +298,7 @@ export class Labels<F> {
   /** @internal */
   constructor(host: LabelHost<unknown>, kind: LabelKind<unknown, F>, source: unknown, options: LabelsOptions | undefined) {
     if (options !== undefined && (options === null || typeof options !== 'object')) fail('createLabels: expected an options object');
-    if (host.labels !== null) fail('createLabels: the scene has labels already; add to them, or call remove() on them first');
+    if (host.labels !== null && !host.labels.open) fail('createLabels: the scene has labels already; add to them, or call remove() on them first');
     this._table = createLabelTable<F>(8);
     this._kind = kind;
     this._source = source;
