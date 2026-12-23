@@ -276,7 +276,7 @@ const lobeGroup = (word2: number): number => GROUP_LOBES | (lobeMaps(word2) << 1
  * What materials.ts and the backends call through lobeCode: the code that loads this module sets lobeCode.m to it.
  */
 export const LOBES = {
-  features: lobeFeatures, check: checkLobes, uv: lobeUv, pack: packLobes, key: lobeKey, textures: lobeTextures,
+  features: lobeFeatures, check: checkLobes, uv: lobeUv, pack: packLobes, key: lobeKey, textures: lobeTextures, samplers: lobeSamplers,
   group: lobeGroup, bindings: (group: number) => lobeBindings(group >>> 17), entries: lobeEntries, gpu: openGpuLobes,
   regions: REGION_LOBES_PLACEMENT + 1,
 };

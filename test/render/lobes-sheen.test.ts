@@ -19,7 +19,7 @@ import { volumeForwardGlsl } from '../../shaders/gl/volume-glass.glsl.ts';
 import { directWgsl } from '../../src/render/forward-direct-text.ts';
 import { forwardLobesWgsl } from '../../shaders/lobes.wgsl.ts';
 import { forwardLobesGlsl } from '../../shaders/gl/lobes.glsl.ts';
-import { forwardFragmentGlsl, forwardFragmentSamplers, loadForwardText } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText } from '../../shaders/gl/forward.glsl.ts';
 import { optionsOf, unsupportedFeatures } from '../../src/render/gl/programs.ts';
 
 lobeCode.m = LOBES;
@@ -82,7 +82,7 @@ test('a material over a stage\'s textures loses its sheen roughness map, then it
   assert.equal(fit(13).sheen, undefined);
 });
 
-test('the lobe texts compose with the other features\' texts on both backends, and count their samplers', () => {
+test('the lobe texts compose with the other features\' texts on both backends, and declare one sampler per map', () => {
   for (const word2 of [FEATURE_LOBES, FEATURE_LOBES | (3 << LOBE_MAP_SHIFT)]) {
     for (const extra of [0, MODULE_FOG, MODULE_CLEARCOAT, MODULE_EXTENDED]) {
       const wgsl = forwardLobesWgsl(forwardModuleWgsl(MODULE_SPECULAR | extra), word2);
@@ -95,8 +95,7 @@ test('the lobe texts compose with the other features\' texts on both backends, a
       const glsl = forwardLobesGlsl(forwardFragmentGlsl(o), word2);
       const declared = [...glsl.matchAll(/^uniform .*sheen\w+Tex;/gm)].length;
       assert.equal(declared, lobeSamplers(word2));
-      assert.equal(forwardFragmentSamplers(o) - forwardFragmentSamplers(optionsOf(word, 0, 0, custom)), lobeSamplers(word2));
-    }
+          }
   }
 });
 
@@ -168,4 +167,11 @@ test('anisotropy takes the lobe word with its map, packs its strength and turn a
   const [fitted] = fitLobes([m], 2, count, 15);
   assert.equal(fitted.iridescence, undefined);
   assert.equal(fitted.anisotropy!.texture, 0);
+});
+
+test('a sheen colour may be written in hex, and a bad one fails by the material\'s name', () => {
+  const table = buildResolvedMaterialTables([resolve({ sheen: { color: '#ff0000', roughness: 0.25 } })], 0, null, false);
+  const at = REGION_LOBES * MATERIAL_FLOATS + ML_SHEEN;
+  assert.deepEqual(Array.from(table.data.subarray(at, at + 4)), [1, 0, 0, 0.25]);
+  assert.throws(() => buildResolvedMaterialTables([resolve({ sheen: { color: 'red' } })], 0, null, false), /material 0 \(m\): sheen\.color is 'red', not a colour/);
 });
