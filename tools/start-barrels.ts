@@ -60,6 +60,14 @@ function parse(code: string): ts.SourceFile {
   return ts.createSourceFile('module.js', code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
 }
 
+/**
+ * Lazy modules an entry without the renderer asks for, which can only run once a scene exists: the outline passes of
+ * `zorzajs/editing`. The analysis cannot know that, and would count them as loading the engine first, so every engine
+ * module they import would leave its barrel in every page. They are left out of it, with what only they import, and
+ * keep their direct imports.
+ */
+const OUTSIDE_THE_PLAN: ReadonlySet<string> = new Set(['dist/src/render/outline-pass.js', 'dist/src/render/gl/outline-pass.js']);
+
 /** The module graph of the package's production files. */
 export class ModuleGraph {
   readonly modules = new Map<string, Module>();
@@ -95,11 +103,11 @@ export class ModuleGraph {
   }
 
   /** Every module the entries can load: static and dynamic imports, transitively. */
-  reachable(entries: Iterable<string>): Set<string> {
+  reachable(entries: Iterable<string>, skip: ReadonlySet<string> = new Set()): Set<string> {
     const seen = new Set<string>();
     const todo = [...entries];
     for (let p = todo.pop(); p !== undefined; p = todo.pop()) {
-      if (seen.has(p)) continue;
+      if (seen.has(p) || skip.has(p)) continue;
       if (!this.modules.has(p)) throw new Error(`no module ${p} in the package`);
       seen.add(p);
       for (const e of this.modules.get(p)!.imports) todo.push(e.target);
@@ -116,10 +124,10 @@ export class ModuleGraph {
    * Every set starts as every module and only shrinks.
    */
   analyse(entries: readonly string[]): { loaded: Map<string, ReadonlySet<string>>; evaluated: Map<string, ReadonlySet<string>>; roots: Set<string> } {
-    const reach = this.reachable(entries);
+    const reach = this.reachable(entries, OUTSIDE_THE_PLAN);
     const entrySet = new Set(entries);
     const roots = new Set(entries);
-    for (const p of reach) for (const e of this.modules.get(p)!.imports) if (e.dynamic) roots.add(e.target);
+    for (const p of reach) for (const e of this.modules.get(p)!.imports) if (e.dynamic && reach.has(e.target)) roots.add(e.target);
     const loaded = new Map<string, ReadonlySet<string>>(), evaluated = new Map<string, ReadonlySet<string>>();
     for (const p of reach) { loaded.set(p, entrySet.has(p) ? new Set() : reach); evaluated.set(p, reach); }
     const order = [...reach].sort();
@@ -367,7 +375,7 @@ export function barrelProblems(files: ReadonlyMap<string, string>, entries: read
   const before = new ModuleGraph(files), now = new ModuleGraph(after);
   const real = (set: Iterable<string>): string[] => [...set].filter(p => !barrelPaths.has(p)).sort();
   for (const entry of entries) {
-    const a = real(before.reachable([entry])), b = real(now.reachable([entry]));
+    const a = real(before.reachable([entry], OUTSIDE_THE_PLAN)), b = real(now.reachable([entry], OUTSIDE_THE_PLAN));
     if (a.join('\n') !== b.join('\n')) problems.push(`${entry} used alone can load ${b.length} modules, not the ${a.length} it loaded before`);
   }
   for (const [path, set] of plan.loaded) {
