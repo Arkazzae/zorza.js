@@ -30,6 +30,8 @@ anim.update(dt);
 | `world.update(dt)` | `(dt: number) => void` | Advances all active graphs, evaluates poses, runs IK/springs, and writes joints to the scene |
 | `world.setParam`, `world.trigger`, `world.crossfade` | graph control | Drives float/bool/trigger graph parameters and manual state crossfades |
 | `world.setVisible`, `world.setWorldTransform`, `world.rootMotionWorld`, `world.bindMorph` | instance state | Culling, root-motion extraction, and morph-target binding |
+| `world.setInterval` | `(inst: AnimInstance, frames: number) => void` | From 0.9.0: a new pose every `frames` updates, held between them; graph time, events and root motion advance every update. `dirty`, a return to view and IK, look-at or spring chains pose at once |
+| `createAnimThrottle` | `(options?: { steps?: { height, interval }[] }) => AnimThrottle` | From 0.9.0: sets intervals from the height on screen ([guide](../../guides/animation.md#fewer-poses-for-distant-characters)). `add(target)`, `remove(target)`, `update(views)`, `reset()`, `count` |
 | `world.events`, `world.stats` | readonly state | Per-frame `AnimEventQueue` and evaluation stats |
 
 ### Graph motions

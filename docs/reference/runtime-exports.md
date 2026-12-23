@@ -29,14 +29,14 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `PARAM_FLOAT`, `PARAM_TRIGGER`, `PATH_MATERIAL_FIRST`, `PATH_ROTATION`, `PATH_SCALE`, `PATH_TEXTURE_OFFSET`, `PATH_TEXTURE_ROTATION`, `PATH_TEXTURE_SCALE`
 - `PATH_TRANSLATION`, `PATH_WEIGHTS`, `POSE_FLOATS_PER_JOINT`, `accumulatePose`, `accumulatePoseAt`, `additiveDelta`, `advanceGraph`, `advanceGraphStep`
 - `applyAdditive`, `applyAdditiveAt`, `applySpringChain`, `blendGraph`, `blendPose`, `blendPoseAt`, `chainPath`, `clearEvents`
-- `clipMask`, `compileGraph`, `computeModel`, `computeModelRange`, `copyPose`, `createAnimWorld`, `createClip`, `createCursors`
-- `createEventQueue`, `createGraphInstance`, `createLookAt`, `createMask`, `createMaterialTracks`, `createPose`, `createPoseIn`, `createReducedClip`
-- `createSampledClip`, `createSkeleton`, `createSpringChain`, `createTwoBoneIK`, `crossfade`, `decodeKey`, `findJoint`, `invertRows`
-- `isAncestorOrSelf`, `jointIndex`, `layerPhase`, `loadModelAnimations`, `modelNodes`, `modelToWorld`, `mulRows`, `nodeJoint`
-- `normalizePose`, `poseDistance`, `pushAnimEvent`, `refreshJoint`, `resetSpringChain`, `restPose`, `rotateJointModel`, `rowsToQuat`
-- `sampleClip`, `sampleClipAt`, `sampleGraph`, `sampleJointChannel`, `sampleJointChannelAt`, `sampleMaterialTracks`, `seekF32`, `seekU16`
-- `shortestArc`, `solveLookAt`, `solveTwoBoneIK`, `startCrossfade`, `stepSpringChain`, `trsToRows`, `worldToModel`, `writeSkin`
-- `writeSkinChanged`
+- `clipMask`, `compileGraph`, `computeModel`, `computeModelRange`, `copyPose`, `createAnimThrottle`, `createAnimWorld`, `createClip`
+- `createCursors`, `createEventQueue`, `createGraphInstance`, `createLookAt`, `createMask`, `createMaterialTracks`, `createPose`, `createPoseIn`
+- `createReducedClip`, `createSampledClip`, `createSkeleton`, `createSpringChain`, `createTwoBoneIK`, `crossfade`, `decodeKey`, `findJoint`
+- `invertRows`, `isAncestorOrSelf`, `jointIndex`, `layerPhase`, `loadModelAnimations`, `modelNodes`, `modelToWorld`, `mulRows`
+- `nodeJoint`, `normalizePose`, `poseDistance`, `pushAnimEvent`, `refreshJoint`, `resetSpringChain`, `restPose`, `rotateJointModel`
+- `rowsToQuat`, `sampleClip`, `sampleClipAt`, `sampleGraph`, `sampleJointChannel`, `sampleJointChannelAt`, `sampleMaterialTracks`, `seekF32`
+- `seekU16`, `shortestArc`, `solveLookAt`, `solveTwoBoneIK`, `startCrossfade`, `stepSpringChain`, `trsToRows`, `worldToModel`
+- `writeSkin`, `writeSkinChanged`
 
 ## `zorzajs/asset`
 

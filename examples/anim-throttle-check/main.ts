@@ -231,7 +231,6 @@ async function bench(count: number): Promise<void> {
       animMs: median(samples[k].anim), engineCpuMs: median(samples[k].cpu), uploadKiB: median(samples[k].kib), gpuMs: median(samples[k].gpu), frameMs: median(samples[k].frame),
     }])),
   };
-  close(c);
   console.log(JSON.stringify(harness.stats.bench));
 }
 
