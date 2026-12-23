@@ -17,12 +17,11 @@
 // so a change to the forward or depth shader cannot drop a hook silently).
 
 import { editText } from '../../shaders/edit-text.ts';
-import { HookShadowViewStruct, ShadowViewStruct } from './lighting-layout.ts';
+import { HookShadowViewStruct, ShadowViewStruct, REGION_HOOK } from './material-layout.ts';
 import { fail } from '../core/assert.ts';
 import { glslReserves, RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
 import { packNamedFloats, PARAM_NAME, PARAM_WIDTH } from './named-floats.ts';
 export { packNamedFloats } from './named-floats.ts';
-import { REGION_HOOK } from './material-layout.ts';
 import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
 import { checkHook, checkVertexStage, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
 import {

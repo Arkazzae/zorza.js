@@ -9,7 +9,7 @@ import { pushDraw } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
 import { F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, F_TIME, MAX_CASCADES, MAX_SHADOW_VIEWS } from './frame-uniforms.ts';
 import { TRANSFORM_FLOATS } from './instance-layout.ts';
-import { SHADOW_VIEW_HOOK, SHADOW_VIEW_PROJECTION } from './lighting-layout.ts';
+import { SHADOW_VIEW_HOOK, SHADOW_VIEW_PROJECTION } from './material-layout.ts';
 import { LIGHT_DIRECTIONAL, LIGHT_POINT, writeShadowWord, LIGHT_FLOATS, L_COLOR, L_DIR, L_INFO, L_POS, type LightList } from './lights.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
 import { allocateAtlas, createCascadeFit, atlasTransform, cascadeSplits, fitCascade, orthoBoxDepths, pointFaceMatrix, spotShadowMatrix } from './shadow-math.ts';

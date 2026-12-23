@@ -9,7 +9,7 @@ import type { DynamicSet, WebGpuDynamicStores } from './dynamic-draws.ts';
 import type { LightList } from './lights.ts';
 import type { MeshArena } from './meshes.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
-import { HookShadowViewStruct } from './lighting-layout.ts';
+import { HookShadowViewStruct } from './material-layout.ts';
 import type { ShadowPipelines } from './shadow-pipelines.ts';
 import type { ShadowSystem } from './shadow-maps.ts';
 import { fitCasterLists, VIEW_STRIDE } from './shadow-views.ts';

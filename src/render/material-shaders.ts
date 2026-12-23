@@ -37,7 +37,7 @@
 // for the definition where it cannot run; it is checked at registration.
 
 import { editText } from '../../shaders/edit-text.ts';
-import { HookShadowViewStruct } from './lighting-layout.ts';
+import { HookShadowViewStruct, REGION_HOOK } from './material-layout.ts';
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MATERIALS, type ResolvedContent, type ResolvedMaterial } from './content-defaults.ts';
 import type { FogSpace } from './fog.ts';
@@ -48,7 +48,6 @@ import {
 } from './hooks.ts';
 import { isShaderDef } from './hook-core.ts';
 import { HOOK_ENGINE_NAMES } from './hook-engine-names.ts';
-import { REGION_HOOK } from './material-layout.ts';
 import { materialFeatures, materialFeatures2 } from './materials.ts';
 import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
 import { checkHook, checkVertexStage, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
