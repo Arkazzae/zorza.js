@@ -38,7 +38,7 @@ import { loadMorph } from '../morph-load.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
 import {
-  ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, coatCode, declaresCoat, declaresLobes, lobeCode, FEATURE_LOBES, FEATURE_CLEARCOAT, FEATURE_GLASS,
+  ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, coatCode, declaresCoat, declaresOptional, optional, FEATURE_CLEARCOAT, FEATURE_GLASS,
   FEATURE_THICKNESS_MAP,
   FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialFeatures2, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, samplerKey, type MaterialHook, type MaterialSet,
   type MaterialTables, type SamplerState,
@@ -285,9 +285,8 @@ export function makeGlMaterialGroup(
     coat: word & FEATURE_CLEARCOAT ? coatCode.m!.glMaps(m.clearcoat!, word, pick) : null,
     // Its hook's textures (MaterialDesc.hookTextures): any texture of the scene, as on WebGPU (materials.ts
     // makeMaterialGroup), sampled with the material's sampler; null for white.
-    // A material with a KHR lobe has no hook: its lobe maps take those units, a slot each (shaders/gl/lobes.glsl.ts).
-    hookTextures: (materialFeatures2(m) & FEATURE_LOBES) !== 0 ? lobeCode.glMaps!(m, materialFeatures2(m), pick)
-      : materialHookTextures(m, hooks).map(t => (t === null ? null : textures[t] ?? fail(`material ${m.name}: texture ${t} is not in the scene`))),
+    // A material of the optional family has no hook: its maps take those units (shaders/gl/lobes.glsl.ts).
+    hookTextures: optional.m?.glMaps?.(m, pick) ?? materialHookTextures(m, hooks).map(t => (t === null ? null : textures[t] ?? fail(`material ${m.name}: texture ${t} is not in the scene`))),
     sampler: samplerFor(host, materialSamplerState(m)),
   };
   // A coat over glass binds its maps elsewhere (gl/coat-glass.ts coatGlassGroup).
@@ -336,10 +335,9 @@ export async function buildGlScene(
 ): Promise<{ readonly scene: GlRenderScene; readonly content: ResolvedContent }> {
   const t0 = performance.now(), low = host.programs.low;
   const glassFallback = host.glassFallback();
-  // A KHR lobe's code loads before any material's feature words are read (materials.ts lobeCode).
-  const lobed = content.materials.some(declaresLobes);
-  if (lobed) {
-    lobeCode.m = (await import('../lobes.ts')).LOBES;
+  // The optional material family (lobes.ts) loads before any material's feature words are read, and fits them.
+  if (content.materials.some(declaresOptional)) {
+    content = await import('./lobes.ts').then(m => m.openGlLobes(content, low?.tight ? null : host.record.gl, opts, glassFallback, environment.ggx));
     checkSceneOpen(mem, 'createScene');
   }
   checkContent(content, opts, host.programs.rangeCompressed, glassFallback);
@@ -363,11 +361,6 @@ export async function buildGlScene(
     coatCode.m = (await import('../coat.ts')).COAT;
     content = await coatCode.m.gl(content, host.programs, low?.tight ? null : host.record.gl, fog?.space ?? null, glassFallback, environment.ggx,
       !glassFallback && fog?.space !== 'srgb' && opts.volumes?.some(v => v.glass) === true, () => import('./coat-glass.ts'));
-    checkSceneOpen(mem, 'createScene');
-  }
-  // A KHR lobe (gl/lobes.ts): its text loads now, and a material that samples more than a stage takes loses maps.
-  if (lobed) {
-    content = await (await import('./lobes.ts')).openGlLobes(content, host.programs, low?.tight ? null : host.record.gl, fog?.space ?? null, glassFallback, environment.ggx, opts);
     checkSceneOpen(mem, 'createScene');
   }
   // The hook modules load only for a scene that uses hooks (hook-tools.ts); one without them has none to register.

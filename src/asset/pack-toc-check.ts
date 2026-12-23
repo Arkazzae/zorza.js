@@ -415,39 +415,6 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
       validateTextureRef(c.roughnessTexture, `${pCoat}.roughnessTexture`, textures.length, false);
       validateTextureRef(c.normalTexture, `${pCoat}.normalTexture`, textures.length, false);
     }
-    if (m.diffuseRoughness !== undefined) {
-      const pRough = `${p}.diffuseRoughness`, d = obj(m.diffuseRoughness, pRough);
-      const factor = fin(d.factor, `${pRough}.factor`);
-      if (!(factor > 0 && factor <= 1)) fail(`${pRough}.factor`, 'expected (0, 1]');
-      validateTextureRef(d.texture, `${pRough}.texture`, textures.length, false);
-    }
-    if (m.iridescence !== undefined) {
-      const pFilm = `${p}.iridescence`, film = obj(m.iridescence, pFilm);
-      const factor = fin(film.factor, `${pFilm}.factor`);
-      if (!(factor > 0 && factor <= 1)) fail(`${pFilm}.factor`, 'expected (0, 1]');
-      if (!(fin(film.ior, `${pFilm}.ior`) >= 1)) fail(`${pFilm}.ior`, 'expected at least 1');
-      for (const key of ['thicknessMinimum', 'thicknessMaximum'] as const) {
-        if (!(fin(film[key], `${pFilm}.${key}`) >= 0)) fail(`${pFilm}.${key}`, 'expected at least 0');
-      }
-      validateTextureRef(film.texture, `${pFilm}.texture`, textures.length, false);
-      validateTextureRef(film.thicknessTexture, `${pFilm}.thicknessTexture`, textures.length, false);
-    }
-    if (m.anisotropy !== undefined) {
-      const pAniso = `${p}.anisotropy`, a = obj(m.anisotropy, pAniso);
-      const strength = fin(a.strength, `${pAniso}.strength`);
-      if (!(strength > 0 && strength <= 1)) fail(`${pAniso}.strength`, 'expected (0, 1]');
-      fin(a.rotation, `${pAniso}.rotation`);
-      validateTextureRef(a.texture, `${pAniso}.texture`, textures.length, false);
-    }
-    if (m.sheen !== undefined) {
-      const pSheen = `${p}.sheen`, s = obj(m.sheen, pSheen);
-      vec(s.colorFactor, `${pSheen}.colorFactor`, 3);
-      if ((s.colorFactor as number[]).some(c => c < 0 || c > 1)) fail(`${pSheen}.colorFactor`, 'expected RGB in [0, 1]');
-      const roughness = fin(s.roughnessFactor, `${pSheen}.roughnessFactor`);
-      if (roughness < 0 || roughness > 1) fail(`${pSheen}.roughnessFactor`, 'expected [0, 1]');
-      validateTextureRef(s.colorTexture, `${pSheen}.colorTexture`, textures.length, false);
-      validateTextureRef(s.roughnessTexture, `${pSheen}.roughnessTexture`, textures.length, false);
-    }
     if (m.secondaryUv !== undefined && m.secondaryUv !== true) fail(`${p}.secondaryUv`, 'expected true');
     if (m.uvBake !== undefined) {
       const b = obj(m.uvBake, `${p}.uvBake`);
@@ -577,5 +544,5 @@ export function parseBaseToc(bytes: Uint8Array, tocEnd: number): PackToc {
 
 // Pass already-loaded field checks to optional validators. A runtime import back from the lazy
 // module would split the shared math and codec modules into extra files on ordinary starts.
-export const tocFields = { arr, bool, fail, fin, int, mul, obj, oneOf, str, vec };
+export const tocFields = { arr, bool, fail, fin, int, mul, obj, oneOf, ref: validateTextureRef, str, vec };
 export type TocFields = typeof tocFields;

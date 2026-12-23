@@ -46,10 +46,12 @@ export function affineOfTransform(t: TocTextureTransform | null): UvAffine {
  */
 export type UvSlot =
   | 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'specularColor' | 'transmission' | 'thickness'
-  | 'clearcoat' | 'clearcoatRoughness' | 'clearcoatNormal' | 'sheenColor' | 'sheenRoughness' | 'diffuseRoughness' | 'iridescence' | 'iridescenceThickness' | 'anisotropy';
-export const UV_SLOTS: readonly UvSlot[] = [
+  | 'clearcoat' | 'clearcoatRoughness' | 'clearcoatNormal' | LobeUvSlot;
+/** The KHR lobes' slots, which pack-toc-lobes.ts adds to `slotRegistry` before a material with a lobe is placed. */
+export type LobeUvSlot = 'sheenColor' | 'sheenRoughness' | 'diffuseRoughness' | 'iridescence' | 'iridescenceThickness' | 'anisotropy';
+export const UV_SLOTS: UvSlot[] = [
   'baseColor', 'normal', 'orm', 'emissive', 'specular', 'specularColor', 'transmission', 'thickness',
-  'clearcoat', 'clearcoatRoughness', 'clearcoatNormal', 'sheenColor', 'sheenRoughness', 'diffuseRoughness', 'iridescence', 'iridescenceThickness', 'anisotropy',
+  'clearcoat', 'clearcoatRoughness', 'clearcoatNormal',
 ];
 
 /** Each slot that holds a tangent-space normal map: the material's own and its coat's. */
@@ -66,26 +68,20 @@ export function hasNormalMap(m: TocMaterial): boolean {
 
 /** The texture of each renderer slot. The ORM slot is the metallic-roughness image (an occlusion-only image is not bound). */
 export function slotRefs(m: TocMaterial): Record<UvSlot, TocTextureRef | null> {
-  return {
+  const refs = {
     baseColor: m.baseColorTexture, normal: m.normalTexture, orm: m.roughness ?? m.metallic, emissive: m.emissiveTexture,
     specular: m.specular?.texture ?? null, specularColor: m.specular?.colorTexture ?? null,
     transmission: m.glass?.transmissionTexture ?? null, thickness: m.glass?.thicknessTexture ?? null,
     clearcoat: m.clearcoat?.texture ?? null, clearcoatRoughness: m.clearcoat?.roughnessTexture ?? null,
     clearcoatNormal: m.clearcoat?.normalTexture ?? null,
-    sheenColor: m.sheen?.colorTexture ?? null, sheenRoughness: m.sheen?.roughnessTexture ?? null,
-    diffuseRoughness: m.diffuseRoughness?.texture ?? null,
-    iridescence: m.iridescence?.texture ?? null,
-    iridescenceThickness: m.iridescence?.thicknessTexture ?? null,
-    anisotropy: m.anisotropy?.texture ?? null,
-  };
+  } as Record<UvSlot, TocTextureRef | null>;
+  slotRegistry.refs?.(m, refs);
+  return refs;
 }
 
 /** A placement record of every slot, each null. */
 function noSlots<T>(): Record<UvSlot, T | null> {
-  return {
-    baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null, transmission: null, thickness: null,
-    clearcoat: null, clearcoatRoughness: null, clearcoatNormal: null, sheenColor: null, sheenRoughness: null, diffuseRoughness: null, iridescence: null, iridescenceThickness: null, anisotropy: null,
-  };
+  return Object.fromEntries(UV_SLOTS.map(slot => [slot, null])) as Record<UvSlot, T | null>;
 }
 
 /** The slot whose placement uv0 carries: the first textured one. */
@@ -150,12 +146,21 @@ export interface UvPlacement {
   notes: string[];
 }
 
-const SLOT_LABEL: Record<UvSlot, string> = {
+export const SLOT_LABEL = {
   baseColor: 'baseColorTexture', normal: 'normalTexture', orm: 'metallicRoughnessTexture', emissive: 'emissiveTexture',
   specular: 'specularTexture', specularColor: 'specularColorTexture', transmission: 'transmissionTexture', thickness: 'thicknessTexture',
   clearcoat: 'clearcoatTexture', clearcoatRoughness: 'clearcoatRoughnessTexture', clearcoatNormal: 'clearcoatNormalTexture',
-  sheenColor: 'sheenColorTexture', sheenRoughness: 'sheenRoughnessTexture', diffuseRoughness: 'diffuseRoughnessTexture', iridescence: 'iridescenceTexture', iridescenceThickness: 'iridescenceThicknessTexture', anisotropy: 'anisotropyTexture',
-};
+} as Record<UvSlot, string>;
+
+/**
+ * The slots as the optional material family extends them. It is handed the lists, so that its module imports nothing
+ * from this one at run time: that import would split the start's math module into a file of its own.
+ */
+export const slotRegistry: {
+  readonly slots: UvSlot[];
+  readonly labels: Record<UvSlot, string>;
+  refs?: (m: TocMaterial, refs: Record<UvSlot, TocTextureRef | null>) => void;
+} = { slots: UV_SLOTS, labels: SLOT_LABEL };
 
 /** A linear part counts as a scale when its off-diagonal terms are rounding noise next to the diagonal. */
 const DIAGONAL_EPS = 1e-9;

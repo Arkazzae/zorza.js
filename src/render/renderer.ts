@@ -35,7 +35,7 @@ import { createFrameUniforms, uploadFrameUniforms } from './frame-uniforms-webgp
 import { lightCount, writeLight, type LightList } from './lights.ts';
 import { createLightList, uploadLights } from './lights-webgpu.ts';
 import {
-  checkMaterialOverride, coatCode, declaresCoat, declaresLobes, lobeCode, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR,
+  checkMaterialOverride, coatCode, declaresCoat, declaresOptional, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR,
   FEATURE_SPECULAR, type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS,
 } from './materials.ts';
 import { createMaterialDefaults, createMaterialSet, uploadMaterialParams, type MaterialDefaults } from './materials-webgpu.ts';
@@ -693,10 +693,9 @@ async function buildRenderScene(
   const colorFormat = fogSpace === 'srgb' ? DISPLAY_COLOR_FORMAT : r.colorFormat;
   const ambient = createAmbient(opts.ambient);
   const glassFallback = r.knobs.opaqueColor === 'previous';
-  // A KHR lobe's code loads before any material's feature words are read (materials.ts lobeCode).
-  const lobed = content.materials.some(declaresLobes);
-  if (lobed) {
-    lobeCode.m = (await import('./lobes.ts')).LOBES;
+  // The optional material family (lobes.ts) loads before any material's feature words are read, and fits them.
+  if (content.materials.some(declaresOptional)) {
+    content = await import('./lobes.ts').then(m => m.openGpuLobes(content, opts, fogSpace, glassFallback, device));
     checkSceneOpen(mem, 'createScene');
   }
   const readers = Uint8Array.from(content.materials, m => materialFeatures(m) & FEATURE_GLASS ? 1 : 0);
@@ -712,11 +711,6 @@ async function buildRenderScene(
     const [coat] = await Promise.all([import('./coat.ts'), loadCoatText()]);
     coatCode.m = coat.COAT;
     content = await coatCode.m.gpu(content, fogSpace, glassFallback, (volumeMode & FRAME_VOLUME_GLASS) !== 0, device);
-    checkSceneOpen(mem, 'createScene');
-  }
-  // A KHR lobe (lobes.ts): its text loads now, and a material that samples more than a stage takes loses maps.
-  if (lobed) {
-    content = await lobeCode.m!.gpu(content, fogSpace, glassFallback, volumeFade, device);
     checkSceneOpen(mem, 'createScene');
   }
   const readsTargets = (m: number): boolean => readers[m] !== 0;

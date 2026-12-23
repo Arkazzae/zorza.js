@@ -5,7 +5,7 @@
 // when packing, the pack reader, which warns again at load, and the tests, so the three agree.
 
 import type { AddressMode, FilterMode, TocMaterial, TocSampler, TocTextureRef } from './pack-format.ts';
-import { slotRefs, UV_SLOTS, type UvSlot } from './texture-transform.ts';
+import { SLOT_LABEL, slotRefs, UV_SLOTS, type UvSlot } from './texture-transform.ts';
 
 /** A sampler state with every field given, as MaterialDesc.sampler takes it ('none': the full-size level only). */
 export interface SamplerState {
@@ -42,13 +42,6 @@ export function describeSampler(s: SamplerState): string {
 }
 
 const UNLIT_SLOTS: readonly UvSlot[] = ['baseColor'];
-
-const SLOT_LABEL: Record<UvSlot, string> = {
-  baseColor: 'baseColorTexture', normal: 'normalTexture', orm: 'metallicRoughnessTexture', emissive: 'emissiveTexture',
-  specular: 'specularTexture', specularColor: 'specularColorTexture', transmission: 'transmissionTexture', thickness: 'thicknessTexture',
-  clearcoat: 'clearcoatTexture', clearcoatRoughness: 'clearcoatRoughnessTexture', clearcoatNormal: 'clearcoatNormalTexture',
-  sheenColor: 'sheenColorTexture', sheenRoughness: 'sheenRoughnessTexture', diffuseRoughness: 'diffuseRoughnessTexture', iridescence: 'iridescenceTexture', iridescenceThickness: 'iridescenceThicknessTexture', anisotropy: 'anisotropyTexture',
-};
 
 export interface MaterialSamplerChoice {
   /** The state every texture of the material is sampled with; null for an untextured material. */

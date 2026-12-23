@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import forwardWgsl, { MODULE_SPECULAR, forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
 import { forwardLobesWgsl } from '../../shaders/lobes.wgsl.ts';
 import { SHEEN_ALBEDO, SHEEN_ALBEDO_SIZE } from '../../shaders/sheen-albedo.ts';
-import { FEATURE_LOBES } from '../../src/render/materials.ts';
+import { FEATURE_LOBES } from '../../src/render/lobe-layout.ts';
 
 void forwardWgsl;
 const text = forwardLobesWgsl(forwardModuleWgsl(MODULE_SPECULAR), FEATURE_LOBES);

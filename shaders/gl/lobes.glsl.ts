@@ -288,5 +288,3 @@ export function bindLobes(gl: WebGL2RenderingContext, program: WebGLProgram): vo
     if (at !== null) gl.uniform1i(at, UNIT_HOOK_TEXTURES + k);
   });
 }
-
-export const GL_LOBES = { glsl: forwardLobesGlsl, bind: bindLobes };

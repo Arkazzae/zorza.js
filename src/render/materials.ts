@@ -70,7 +70,7 @@ export function materialSpecular(m: MaterialDesc): number {
   const s = m.specular;
   if (m.unlit === true) return 0;
   // A lobe is drawn on the specular text, whose dielectric terms it changes (shaders/lobes.wgsl.ts).
-  if (!s && !hasGlass(m) && (m.ior === undefined || m.ior === 1.5) && materialFeatures2(m) === 0) return 0;
+  if (!s && !hasGlass(m) && (m.ior === undefined || m.ior === 1.5) && !materialFeatures2(m)) return 0;
   const weight = has(s?.strengthTexture), color = has(s?.colorTexture);
   return weight ? (color ? SPECULAR_BOTH_MAPS : SPECULAR_WEIGHT_MAP) : color ? SPECULAR_COLOR_MAP : SPECULAR_FACTORS;
 }
@@ -99,8 +99,8 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bit 30      per-axis instance scale: the stretch twin rows (FEATURE_STRETCH)  geometry
  *   bit 31      a mirrored stretch, front faces clockwise (FEATURE_MIRROR)        geometry
  * The second word:
- *   bit 0       a KHR lobe: sheen, anisotropy, iridescence or diffuse roughness (FEATURE_LOBES)  material
- *   bits 1–6    the lobes' maps the pipeline samples (LOBE_MAP_SHIFT, lobe-layout.ts)                material
+ *   bit 0       a KHR lobe: sheen, anisotropy, iridescence or diffuse roughness                   material
+ *   bits 1–6    the lobes' maps the pipeline samples (lobe-layout.ts LOBE_MAP_SHIFT)              material
  *   bit 7       the sheen roughness map is the colour map's texture                               material
  *   bit 8       the iridescence thickness map is the strength map's texture                       material
  *   bits 9–11   reserved for the lobes
@@ -223,29 +223,24 @@ export function materialFeatures(m: MaterialDesc, fog: FogSpace | null = null, g
 }
 
 /**
- * The second word of a material's half (see the layout above): new material features take their bits here, from bit
- * 12, and set them in this function. Every reader of the first word is handed this one with it.
+ * Everything of the second feature word, the optional material family (lobes.ts LOBES): null until a scene build or an
+ * edit meets a material with one of its fields (declaresOptional) and loads it, before the content
+ * is read. A new feature of the word goes behind these calls, not beside them.
  */
-export function materialFeatures2(m: MaterialDesc): number {
-  return declaresLobes(m) ? lobeCode.m!.features(m) : 0;
-}
-
-/** A material has a KHR lobe (FEATURE_LOBES in the second word). */
-export const FEATURE_LOBES = 1;
+export const optional: { m?: typeof import('./lobes.ts').LOBES } = {};
 
 /**
- * The lobes' code (lobes.ts LOBES): a scene build or an edit that declares a lobe loads it and sets it here before its
- * content is read, as coatCode. A lobe that reaches this file without it throws.
+ * Whether a material has a field of the optional family, on or off: its checks need the family's code. A later field of
+ * the family is a name here.
  */
-export const lobeCode: {
-  m?: typeof import('./lobes.ts').LOBES;
-  wgsl?: typeof import('../../shaders/lobes.wgsl.ts').forwardLobesWgsl;
-  glMaps?: typeof import('./gl/lobes.ts').glLobeMaps;
-} = {};
+export const declaresOptional = (m: MaterialDesc): boolean => !!(m?.sheen || m?.diffuseRoughness || m?.iridescence || m?.anisotropy);
 
-/** Whether a material declares a lobe, on or off: its checks need the lobes' code. */
-export function declaresLobes(m: MaterialDesc): boolean {
-  return m != null && (m.sheen != null || m.diffuseRoughness != null || m.iridescence != null || m.anisotropy != null);
+/**
+ * The second word of a material's half (see the layout above): new material features take their bits here, from bit
+ * 12, and set them in the family (lobes.ts). Every reader of the first word is handed this one with it.
+ */
+export function materialFeatures2(m: MaterialDesc): number {
+  return optional.m?.features(m) ?? 0;
 }
 
 function featuresOfPlacement(m: MaterialDesc, p: MaterialPlacement, fog: FogSpace | null, glassFallback: boolean): number {
@@ -282,8 +277,6 @@ export const GROUP_HOOK_TEXTURES_SHIFT = 4;
  * that it leaves out: a coat over glass declares only the maps it samples (coat-glass.ts coatGlassGroup).
  */
 export const GROUP_ABSENT_SHIFT = 8;
-/** The group of a material with a KHR lobe; the six map bits it declares are above it (lobes.ts). */
-export const GROUP_LOBES = 1 << 16;
 
 /**
  * The coat code (coat.ts COAT): a scene build or an edit that declares a `clearcoat` loads it and sets it here before
@@ -316,7 +309,8 @@ export function groupFeatures(word: number, word2 = 0): number {
   return (word & (FEATURE_CLEARCOAT | FEATURE_GLASS)) === (FEATURE_CLEARCOAT | FEATURE_GLASS) ? coatGlassText.wgsl!.group(word)
     : ((word & FEATURE_SPECULAR) !== 0 ? GROUP_SPECULAR : 0) | ((word & FEATURE_GLASS) !== 0 ? GROUP_GLASS : 0)
       | ((word & FEATURE_CLEARCOAT) !== 0 ? GROUP_CLEARCOAT : 0)
-      | ((word2 & FEATURE_LOBES) !== 0 ? lobeCode.m!.group(word2) : 0);
+      // The optional family's bits, above GROUP_ABSENT_SHIFT's, so its layouts are named apart by them too.
+      | (word2 && optional.m!.group(word2));
 }
 
 /**
@@ -411,8 +405,8 @@ export interface MaterialPlacement {
   readonly thickness: ArrayLike<number> | null;
   /** The coat textures' one placement (MaterialClearcoat.uv), which the coat block always applies. */
   readonly clearcoat: ArrayLike<number> | null;
-  /** The KHR lobe textures' one placement (lobes.ts lobeUv), which their block always applies. */
-  readonly lobes?: ArrayLike<number> | null;
+  /** The one placement of the optional family's textures (lobes.ts lobeUv), which its block always applies. */
+  readonly optional?: ArrayLike<number>;
   /** ANIM_* bits of the animated slots. */
   readonly animated: number;
   /** The first textured slot is animated, so nothing is folded and every slot is placed relative to the mesh's UVs. */
@@ -465,7 +459,7 @@ export function materialPlacement(m: MaterialDesc): MaterialPlacement {
     transmission: slot(ANIM_TRANSMISSION, m.glass?.transmissionUv),
     thickness: slot(ANIM_THICKNESS, m.glass?.thicknessUv),
     clearcoat: lit && m.clearcoat ? onRaw(m.clearcoat.uv) ?? null : null,
-    ...(lit && declaresLobes(m) ? { lobes: onRaw(lobeCode.m!.uv(m)) ?? null } : {}),
+    optional: optional.m && onRaw(optional.m.uv(m)),
     animated,
     unfolded,
   };
@@ -758,7 +752,7 @@ export function validateMaterial(m: ResolvedMaterial, i: number, textureCount: n
     }
   }
   if (m.clearcoat !== undefined && m.clearcoat !== null) coatCode.m!.check(m, where, textureCount);
-  if (declaresLobes(m)) lobeCode.m!.check(m, where, textureCount);
+  optional.m?.check(m, where, textureCount);
   if (m.animatedUv !== undefined) {
     if (!Array.isArray(m.animatedUv)) fail(`${where}: animatedUv must be an array of texture slots`);
     const sampled = sampledSlots(m);
@@ -844,14 +838,13 @@ export function buildResolvedMaterialTables(
   if (n > 65535) fail('too many materials');
   const featuresOf = new Uint32Array(n), features2Of = new Uint32Array(n);
   const placements: MaterialPlacement[] = [];
-  let placed = false, specular = false, base = false, glass = false, clearcoat = false, lobes = false;
+  let placed = false, specular = false, base = false, glass = false, clearcoat = false;
   for (let i = 0; i < n; i++) {
     validateMaterial(descs[i], i, textureCount);
     const p = materialPlacement(descs[i]);
     placements.push(p);
     featuresOf[i] = featuresOfPlacement(descs[i], p, fog, glassFallback);
     features2Of[i] = materialFeatures2(descs[i]);
-    if (features2Of[i] & FEATURE_LOBES) lobes = true;
     if (featuresOf[i] & UVX_ALL) placed = true;
     if (featuresOf[i] & FEATURE_SPECULAR) specular = true;
     if (featuresOf[i] & FEATURE_BASE_UV) base = true;
@@ -871,7 +864,7 @@ export function buildResolvedMaterialTables(
   }
   // Regions of N blocks up to the highest one a material uses; one, as it always was, when none needs more.
   const secondaryOf = needsSecondary || descs.some(m => m.secondaryUv?.length) ? Uint8Array.from(descs, secondarySlots) : undefined;
-  const data = new Float32Array(MATERIAL_FLOATS * (lobes ? lobeCode.m!.regions : materialRegions(placed, specular, base, glass, secondaryOf !== undefined, hookParams, clearcoat)) * n);
+  const data = new Float32Array(MATERIAL_FLOATS * (optional.m?.regions(features2Of) || materialRegions(placed, specular, base, glass, secondaryOf !== undefined, hookParams, clearcoat)) * n);
   // Hook parameters: material i's block of region 8, zero where the material sets none. Checked for every hooked
   // material: a name only matches a parameter of a hook that declares some, so the region exists when one is written.
   for (let i = 0; i < n; i++) {
@@ -978,7 +971,7 @@ export function buildResolvedMaterialTables(
       data[b + MB_NORMAL_FRAME] = frame[0]; data[b + MB_NORMAL_FRAME + 1] = frame[1];
       data[b + MB_NORMAL_HANDED] = frame[2];
     }
-    if (features2Of[i] & FEATURE_LOBES) lobeCode.m!.pack(data, n, i, m, p.lobes ?? IDENTITY_UV, place);
+    optional.m?.pack(data, n, i, m, p.optional, place);
     if (featuresOf[i] & FEATURE_CLEARCOAT) {
       coatCode.m!.pack(data, n, i, m.clearcoat!, p.clearcoat ?? IDENTITY_UV, place);
     }
@@ -1359,7 +1352,7 @@ export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf' |
   if (t.secondaryOf?.[material] && !(geometry & FEATURE_SECONDARY_UV)) return false;
   // An impostor material draws on an impostor quad, and an impostor quad with one: only one replaces the other.
   if (((t.featuresOf[material] ^ t.featuresOf[own]) & FEATURE_IMPOSTOR) !== 0) return false;
-  const textured = (t.featuresOf[material] & TEX_ALL) !== 0 || (t.features2Of[material] & 126 /* lobe maps */) !== 0 || featureSpecular(t.featuresOf[material]) > SPECULAR_FACTORS
+  const textured = (t.featuresOf[material] & TEX_ALL) !== 0 || !!optional.m?.textured(t.features2Of[material]) || featureSpecular(t.featuresOf[material]) > SPECULAR_FACTORS
     || (t.featuresOf[material] & (FEATURE_TRANSMISSION_MAP | FEATURE_THICKNESS_MAP)) !== 0;
   return material === own || !textured || t.uvBakeOf[material] === t.uvBakeOf[own];
 }
@@ -1401,7 +1394,7 @@ export function materialGroupKeys(
   // And the hook: the sort key holds no feature index, so a hooked material whose group would match a plain one's (a
   // hook without textures or vertex parameters) needs a group of its own, or both draw in one run with one pipeline.
   const hookKey = m.hook !== undefined ? `|h:${m.hook}` : '';
-  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.strengthTexture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey + impostorKey + hookKey + (word & FEATURE_VOLUME_FADE ? '|vf' : '') + (features2Of[i] !== 0 ? `|w${features2Of[i]}${features2Of[i] & FEATURE_LOBES ? lobeCode.m!.key(m) : ''}` : '');
+  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.strengthTexture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey + impostorKey + hookKey + (word & FEATURE_VOLUME_FADE ? '|vf' : '') + (features2Of[i] !== 0 ? `|w${features2Of[i]}${optional.m!.key(m)}` : '');
   return [key, fullKey];
 }
 

@@ -33,6 +33,7 @@ import { MOVER_MORPH, MOVER_SKINNED, MOVER_STRETCH, TAA_MOVERS_HOOK_ANCHOR, TAA_
 import { volumeForwardGlsl } from '../../shaders/gl/volume-glass.glsl.ts';
 import { createFakeGl, FakeCanvas, type FakeGl, type FakeGlOptions } from '../gpu/fake-gl.ts';
 import { preprocess, samplersOf } from './glsl-text.ts';
+import { LOBE_SLOTS } from '../../src/render/lobe-layout.ts';
 
 /** The samplers a stage's text declares, one a line: a declaration samplersOf cannot read would be one too few. */
 function count(text: string): number {
@@ -56,6 +57,10 @@ function largestUnit(fake: FakeGl): number {
 
 async function start(limits: FakeGlOptions, options: Partial<EngineOptions> = {}): Promise<{ fake: FakeGl; engine: Engine; reports: string[] }> {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'], ...limits }), reports: string[] = [];
+  // The fake finds every name in every program, a real context only a declared one: no program here has a KHR lobe,
+  // and the lobes' code, once a test has loaded it, asks every later program for its samplers (materials.ts optional).
+  const location = fake.gl.getUniformLocation;
+  fake.gl.getUniformLocation = (program, name) => (LOBE_SLOTS.some(slot => slot.name === name) ? null : location(program, name));
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, {
     backend: 'webgl2', tier: 'high', fixedDt: 1 / 60, onError: m => { reports.push(m); }, ...options,
   });
@@ -199,7 +204,7 @@ test('webgl2 limits: the order maps give way in, one sampler each, and what is n
 
 test('webgl2 limits: a KHR lobe\'s maps give way before the coat, and a whole lobe before the normal map', async () => {
   const { engine } = await start({});
-  // The lobes' code is set by the scene that declares one (materials.ts lobeCode), as it is before a fit.
+  // The lobes' code is set by the scene that declares one (materials.ts optional), as it is before a fit.
   await engine.createScene({ meshes: [panel], materials: [{ sheen: { color: [1, 1, 1] } }] });
   engine.destroy();
   // The program samples the instance table, the colour map and the five lit tables, the specular factors need no map,

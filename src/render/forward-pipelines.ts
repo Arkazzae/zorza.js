@@ -43,7 +43,7 @@ import {
   ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_MIRROR, FEATURE_MORPH,
   FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_IMPOSTOR, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, GROUP_CLEARCOAT,
   FEATURE_DISPERSION, FEATURE_GLASS, FEATURE_GLASS_FALLBACK, FEATURE_VOLUME_FADE, FEATURE_TRANSMISSION_MAP, FEATURE_THICKNESS_MAP,
-  FEATURE_SECONDARY_UV, FEATURE_STRETCH, FEATURE_TEXTURES, GROUP_ABSENT_SHIFT, GROUP_GLASS, GROUP_HOOK, GROUP_HOOK_TEXTURES_SHIFT, GROUP_LOBES, FEATURE_LOBES, lobeCode, GROUP_SPECULAR, hookGroupOf,
+  FEATURE_SECONDARY_UV, FEATURE_STRETCH, FEATURE_TEXTURES, GROUP_ABSENT_SHIFT, GROUP_GLASS, GROUP_HOOK, GROUP_HOOK_TEXTURES_SHIFT, GROUP_SPECULAR, hookGroupOf, optional,
   coatGlassText,
   SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT,
   UVX_ALL, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM, featureSpecular, groupFeatures,
@@ -108,7 +108,7 @@ export function materialLayoutFor(fp: ForwardPipelines, features: number): GPUBi
     // Less those a coat over glass leaves out (GROUP_ABSENT_SHIFT).
     ...[...(features & GROUP_SPECULAR ? SPECULAR_TEXTURES : []), ...(features & GROUP_GLASS ? GLASS_TEXTURES : []), ...(features & GROUP_CLEARCOAT ? CLEARCOAT_TEXTURES : [])]
       .filter((_, k) => !((features >>> (GROUP_ABSENT_SHIFT + k)) & 1)),
-    ...(features & GROUP_LOBES ? lobeCode.m!.bindings(features) : []),
+    ...(optional.m?.bindings(features) ?? []),
     ...hookTextureBindings((features >>> GROUP_HOOK_TEXTURES_SHIFT) & 15),
   ]));
 }
@@ -133,8 +133,8 @@ function pipelineLayoutFor(fp: ForwardPipelines, features: number, morph: boolea
 }
 
 function groupSuffix(features: number): string {
-  const textures = (features >>> GROUP_HOOK_TEXTURES_SHIFT) & 15, absent = (features >>> GROUP_ABSENT_SHIFT) & 127;
-  return `${features & GROUP_SPECULAR ? '.specular' : ''}${features & GROUP_GLASS ? '.glass' : ''}${features & GROUP_CLEARCOAT ? '.clearcoat' : ''}${features & GROUP_LOBES ? `.lobes${features >>> 17}` : ''}${features & GROUP_HOOK ? '.hook' : ''}${textures > 0 ? `.t${textures}` : ''}${absent ? `.a${absent}` : ''}`;
+  const textures = (features >>> GROUP_HOOK_TEXTURES_SHIFT) & 15, absent = features >>> GROUP_ABSENT_SHIFT;
+  return `${features & GROUP_SPECULAR ? '.specular' : ''}${features & GROUP_GLASS ? '.glass' : ''}${features & GROUP_CLEARCOAT ? '.clearcoat' : ''}${features & GROUP_HOOK ? '.hook' : ''}${textures > 0 ? `.t${textures}` : ''}${absent ? `.a${absent}` : ''}`;
 }
 
 export interface ForwardPipelines {
@@ -227,13 +227,12 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const alpha = ((base % 6) / 2) | 0;
   const irradiance = (frame & FRAME_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alpha, hook) ? fp.irradianceText : undefined;
   const moduleFrame = irradiance === undefined ? frame & ~(FRAME_IRRADIANCE_GRID | FRAME_IRRADIANCE_SET) : frame;
-  // The KHR lobes' text is an edit of the composed one, per set of maps (shaders/lobes.wgsl.ts).
-  const lobes = (word2 & FEATURE_LOBES) !== 0 ? lobeCode.wgsl! : null;
-  const moduleName = `${forwardModuleName(features)}${coatGlass ? `.cg${coatGlass.maps(word)}` : ''}${lobes !== null ? `.lobes${word2 >>> 0}` : ''}${hook !== null ? `.hook${hook.id}` : ''}${volumeFade ? '.volume-fade' : ''}${frameSetName(moduleFrame)}`;
+  const moduleName = `${forwardModuleName(features)}${coatGlass ? `.cg${coatGlass.maps(word)}` : ''}${hook !== null ? `.hook${hook.id}` : ''}${volumeFade ? '.volume-fade' : ''}${frameSetName(moduleFrame)}${word2 ? `.w${word2 >>> 0}` : ''}`;
   // The cache keeps modules, so build a module's text only on its first use.
   const forwardText = (): string => {
     const stock = coatGlass !== null ? coatGlass.text(forwardModuleWgsl(features), word) : forwardModuleWgsl(features);
-    const moduleText = lobes !== null ? lobes(stock, word2) : stock;
+    // The optional family's text is an edit of the composed one (shaders/lobes.wgsl.ts).
+    const moduleText = word2 ? optional.m!.wgsl!(stock, word2) : stock;
     const text = irradiance?.(moduleText, (frame & FRAME_IRRADIANCE_SET) !== 0) ?? moduleText;
     let composed = volumeGlass ? fp.volumeText!.volumeGlassWgsl(text, fog)
       : hook === null ? text : shader !== null
@@ -243,7 +242,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
     composed = frameSpecializedWgsl(composed, moduleFrame, moduleName);
     return (frame & FRAME_DIRECT) !== 0 ? fp.directText!(composed, moduleName) : composed;
   };
-  const module = hook === null && features === 0 && moduleFrame === FRAME_TYPICAL && lobes === null ? fp.module
+  const module = hook === null && features === 0 && moduleFrame === FRAME_TYPICAL && !word2 ? fp.module
     : fp.cache.shaderModules.get(moduleName) ?? shaderModule(fp.cache, moduleName, forwardText());
   const secondaryUv = (word & FEATURE_SECONDARY_UV) !== 0;
   const maps = {

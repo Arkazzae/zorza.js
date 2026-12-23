@@ -39,19 +39,15 @@ import {
   tocEndOf,
 } from './pack-format.ts';
 import type {
-  PackHeader, PackToc, ReducedClipFields, TextureVariantFormat, TocClearcoat, TocMaterial, TocSection, TocSheen, TocDiffuseRoughness, TocIridescence, TocAnisotropy, TocSpecular, TocTargetSlot, TocTexture,
+  PackHeader, PackToc, ReducedClipFields, TextureVariantFormat, TocClearcoat, TocMaterial, TocSection, TocSpecular, TocTargetSlot, TocTexture,
   TocAuthoredScene, TocTextureRef, TocTextureVariant,
 } from './pack-format.ts';
-import { normalFrameTurns, placeMaterialUv, slotRefs, type UvPlacement, type UvSlot } from './texture-transform.ts';
+import { normalFrameTurns, placeMaterialUv, slotRefs, slotRegistry, type UvPlacement } from './texture-transform.ts';
 import { isDefaultSampler, placeMaterialSampler } from './texture-sampler.ts';
 import type {
   ColorSpace,
   TextureSlot,
   MaterialClearcoat,
-  MaterialSheen,
-  MaterialDiffuseRoughness,
-  MaterialIridescence,
-  MaterialAnisotropy,
   MaterialDesc,
   MaterialSpecular,
   MeshDesc,
@@ -104,12 +100,20 @@ function assertLittleEndian(): void {
 
 /** The optional parts of the reader, one module for one dynamic import. */
 const authored = () => import('./pack-toc-authored.ts');
+/** The material fields of the optional family (pack-toc-lobes.ts), set by the first TOC that has one. */
+let optionalFields: typeof import('./pack-toc-authored.ts').optionalFields | undefined;
 
 async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc> {
   if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
   const toc = parseBaseToc(stored, tocEndOf(header));
-  if (toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => 'placements' in m)) {
-    (await authored()).checkAuthoredScenes(tocFields, toc);
+  const family = toc.materials.some(m => m.sheen || m.diffuseRoughness || m.iridescence || m.anisotropy);
+  if (family || toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => 'placements' in m)) {
+    const more = await authored();
+    more.checkAuthoredScenes(tocFields, toc);
+    if (family) {
+      more.addLobeSlots(slotRegistry);
+      optionalFields = more.optionalFields;
+    }
   }
   return toc;
 }
@@ -1118,7 +1122,7 @@ function toMaterialDesc(
   // KHR_materials_clearcoat: the coat's factors, textures and one placement (toMaterialClearcoat), over transmission too;
   // its slots take no second UV set here.
   const coated = m.clearcoat !== undefined && lit;
-  const lobes = lobeTextureSet(m, uv, warn);
+  const family = optionalFields?.(m, uv, warn);
   const secondary = lit ? rendererSecondary(uv) : [];
   const animatedUv = animatedSlotsOf(m, animated, orm, lit, warn);
   const sampler = placeMaterialSampler(m);
@@ -1149,10 +1153,7 @@ function toMaterialDesc(
     ...(uv.residual.emissive && lit ? { emissiveUv: uv.residual.emissive } : {}),
     ...(m.specular && lit ? { specular: toMaterialSpecular(m.specular, uv, secondary.length > 0, textureIndex, warn) } : {}),
     ...(coated ? { clearcoat: toMaterialClearcoat(m.clearcoat!, uv, textureIndex, warn) } : {}),
-    ...(m.sheen !== undefined && lit ? { sheen: toMaterialSheen(m.sheen, lobes, textureIndex) } : {}),
-    ...(m.iridescence !== undefined && lit ? { iridescence: toMaterialIridescence(m.iridescence, lobes, textureIndex) } : {}),
-    ...(m.anisotropy !== undefined && lit ? { anisotropy: toMaterialAnisotropy(m.anisotropy, lobes, textureIndex) } : {}),
-    ...(m.diffuseRoughness !== undefined && lit ? { diffuseRoughness: toMaterialDiffuseRoughness(m.diffuseRoughness, lobes, textureIndex) } : {}),
+    ...(lit ? family?.(textureIndex) : undefined),
     ...(m.ior !== undefined && lit ? { ior: m.ior } : {}),
     ...(m.glass && lit ? { glass: {
       transmission: m.glass.transmissionFactor,
@@ -1172,84 +1173,6 @@ function toMaterialDesc(
   };
 }
 
-/** The lobe textures of a material that the renderer takes, and the one placement they are all sampled at. */
-interface LobeTextureSet {
-  readonly has: (slot: UvSlot) => boolean;
-  /** `{ uv }` for a lobe with one of these slots' textures, where the placement is not the identity. */
-  readonly place: (...slots: UvSlot[]) => { uv?: NonNullable<UvPlacement['residual'][UvSlot]> };
-}
-
-/** One placement serves the textures of all lobes (MaterialDesc): the first one's. */
-function lobeTextureSet(m: TocMaterial, uv: UvPlacement, warn: (message: string) => void): LobeTextureSet {
-  const slots: readonly (readonly [keyof UvPlacement['residual'], TocTextureRef | null | undefined])[] = [
-    ['sheenColor', m.sheen?.colorTexture], ['sheenRoughness', m.sheen?.roughnessTexture], ['diffuseRoughness', m.diffuseRoughness?.texture],
-    ['iridescence', m.iridescence?.texture], ['iridescenceThickness', m.iridescence?.thicknessTexture], ['anisotropy', m.anisotropy?.texture],
-  ];
-  const kept = slots.filter(([slot, ref]) => {
-    if (ref === null || ref === undefined) return false;
-    if (slot === 'baseColor' || !uv.secondary.includes(slot)) return true;
-    warn(`${slot}Texture samples the second UV set, which a lobe does not read yet; left out`);
-    return false;
-  });
-  const first = kept.length > 0 ? uv.residual[kept[0][0]] : null;
-  for (const [slot] of kept.slice(1)) {
-    if (JSON.stringify(uv.residual[slot]) !== JSON.stringify(first)) warn(`${slot}Texture is placed differently from ${kept[0][0]}Texture, and one placement serves them; sampled at ${kept[0][0]}Texture's`);
-  }
-  const has = (slot: UvSlot): boolean => kept.some(([s]) => s === slot);
-  return { has, place: (...of) => (first && of.some(has) ? { uv: first } : {}) };
-}
-
-/**
- * KHR_materials_sheen of a pack material. The colour comes from the sRGB texture of its image and the roughness from
- * the A of a linear one, or of the colour's texture when both name one image (sRGB leaves A linear).
- */
-function toMaterialSheen(
-  s: TocSheen, lobes: LobeTextureSet, textureIndex: (ref: TocTextureRef, usage: TextureUsage) => number,
-): MaterialSheen {
-  const { has } = lobes;
-  const color = has('sheenColor') ? textureIndex(s.colorTexture!, 'color') : undefined;
-  const shared = color !== undefined && s.roughnessTexture?.texture === s.colorTexture?.texture;
-  return {
-    color: s.colorFactor,
-    roughness: s.roughnessFactor,
-    ...(color !== undefined ? { colorTexture: color } : {}),
-    ...(has('sheenRoughness') ? { roughnessTexture: shared ? color : textureIndex(s.roughnessTexture!, 'orm') } : {}),
-    ...lobes.place('sheenColor', 'sheenRoughness'),
-  };
-}
-
-/** KHR_materials_iridescence of a pack material: its factors, and its two textures (linear) with their placement. */
-function toMaterialIridescence(
-  f: TocIridescence, lobes: LobeTextureSet, textureIndex: (ref: TocTextureRef, usage: TextureUsage) => number,
-): MaterialIridescence {
-  const { has } = lobes;
-  return {
-    strength: f.factor, ior: f.ior, thicknessMinimum: f.thicknessMinimum, thicknessMaximum: f.thicknessMaximum,
-    ...(has('iridescence') ? { strengthTexture: textureIndex(f.texture!, 'orm') } : {}),
-    ...(has('iridescenceThickness') ? { thicknessTexture: textureIndex(f.thicknessTexture!, 'orm') } : {}),
-    ...lobes.place('iridescence', 'iridescenceThickness'),
-  };
-}
-
-/** KHR_materials_anisotropy of a pack material: its factors, and its texture (linear) with its placement. */
-function toMaterialAnisotropy(
-  a: TocAnisotropy, lobes: LobeTextureSet, textureIndex: (ref: TocTextureRef, usage: TextureUsage) => number,
-): MaterialAnisotropy {
-  return {
-    strength: a.strength, rotation: a.rotation,
-    ...(lobes.has('anisotropy') ? { texture: textureIndex(a.texture!, 'orm') } : {}),
-    ...lobes.place('anisotropy'),
-  };
-}
-
-/** KHR_materials_diffuse_roughness of a pack material: its factor, and its texture (linear, R) with its placement. */
-function toMaterialDiffuseRoughness(
-  d: TocDiffuseRoughness, lobes: LobeTextureSet, textureIndex: (ref: TocTextureRef, usage: TextureUsage) => number,
-): MaterialDiffuseRoughness {
-  const { has } = lobes;
-  return { roughness: d.factor, ...(has('diffuseRoughness') ? { texture: textureIndex(d.texture!, 'orm') } : {}), ...lobes.place('diffuseRoughness') };
-}
-
 /** The renderer's slot (MaterialDesc.animatedUv) of a pack file's slot: the file says 'baseColor', and one slot serves both specular textures. */
 function rendererSlot(s: TocTargetSlot): TextureSlot {
   return s === 'baseColor' ? 'color' : s === 'specularColor' ? 'specular' : s;
@@ -1257,8 +1180,7 @@ function rendererSlot(s: TocTargetSlot): TextureSlot {
 
 /** The slots of a placement's second UV set that the renderer samples (MaterialDesc.secondaryUv): not the coat's. */
 function rendererSecondary(uv: UvPlacement): SecondaryUvSlot[] {
-  return uv.secondary.filter((s): s is SecondaryUvSlot => s !== 'clearcoat' && s !== 'clearcoatRoughness' && s !== 'clearcoatNormal'
-    && s !== 'sheenColor' && s !== 'sheenRoughness' && s !== 'diffuseRoughness' && s !== 'iridescence' && s !== 'iridescenceThickness' && s !== 'anisotropy');
+  return uv.secondary.filter((s): s is SecondaryUvSlot => s !== 'clearcoat' && s !== 'clearcoatRoughness' && s !== 'clearcoatNormal');
 }
 
 /**
