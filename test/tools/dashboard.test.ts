@@ -190,6 +190,29 @@ test('a capture is linked to the rows of its scene and commit, and listed when t
   assert.ok(html.includes('not a zorzajs artifact'));
 });
 
+test('a malformed raw run is a reason on its row, and the healthy reports still read', async t => {
+  const dir = await folder(t);
+  await report(join(dir, 'healthy'), async () => sample(5));
+  await report(join(dir, 'broken'), async () => sample(5));
+  const raw = join(dir, 'broken', 'raw');
+  const patch = async (name: string, change: Record<string, unknown>): Promise<void> => {
+    await writeFile(join(raw, name), JSON.stringify({ ...JSON.parse(await readFile(join(raw, name), 'utf8')), ...change }));
+  };
+  await patch('ab-0-candidate.json', { frames: { cpu: [5], interval: {}, gpu: null } });
+  await patch('ab-1-candidate.json', { startup: { initMs: 'x', buildMs: 1, firstFrameMs: 1 } });
+  await patch('ab-2-candidate.json', { counts: { trackedGpuMiB: null } });
+  const data = await readArtifacts([dir]);
+  assert.equal(data.rows.length, 4);
+  const candidate = data.rows.find(r => r.source.includes('broken') && r.side === 'candidate')!;
+  assert.equal(candidate.status, 'incomplete');
+  assert.equal(candidate.runs, 2);
+  for (const [run, why] of [['ab-0-candidate', 'frames.interval'], ['ab-1-candidate', 'startup.initMs'], ['ab-2-candidate', 'counts.']]) {
+    assert.ok(candidate.reasons.some(reason => reason.includes(`${run}.json could not be read`) && reason.includes(why)), `${run}: ${candidate.reasons}`);
+  }
+  assert.ok(data.rows.filter(r => r.source.includes('healthy')).every(r => r.runs === 5 && r.status !== 'incomplete'));
+  assert.match(page(data, dir), /frames\.interval must be an array of numbers/);
+});
+
 test('bad files are refused with a clear message', async t => {
   const dir = await folder(t);
   const errors: string[] = [];
