@@ -37,7 +37,7 @@ export interface TocModel {
   source: string;
   meshes: number[];
   materials: number[];
-  /** Optional KHR_materials_variants import. Rendering still uses the default material. */
+  /** Optional KHR_materials_variants import. Draws use the default material until zorzajs/variants selects another. */
   materialVariants?: TocMaterialVariants;
   /** Index into skeletons, or −1. */
   skeleton: number;
@@ -200,6 +200,11 @@ export interface TocMaterialVariants {
   names: string[];
   /** Pack mesh index and the part within that mesh. Its submesh still supplies the default material. */
   bindings: { mesh: number; part: number; mappings: TocVariantMapping[] }[];
+  /**
+   * From 0.9.0: the meshes were built for switching. Parts that differ under a variant have their own submeshes, and
+   * mirrored seams are split for a variant's normal map.
+   */
+  prepared?: true;
   /** Model-local set of points or lines with an explicit default pack material. */
   lines?: { line: number; material: number; mappings: TocVariantMapping[] }[];
 }

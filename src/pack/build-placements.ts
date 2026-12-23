@@ -159,7 +159,7 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
   const animatedSlots = animatedSlotsOf(pointers);
   const materialOf = materialLookup(build, model, imageIndex, materialMap, volumes, animatedSlots);
   const variants = readMaterialVariants(glb);
-  const materialVariants: TocMaterialVariants | undefined = variants && { names: variants.names, bindings: [] };
+  const materialVariants: TocMaterialVariants | undefined = variants && { names: variants.names, bindings: [], prepared: true };
 
   // Primitive instances grouped by layout: key −1 static, else asset-local skeleton.
   const groups = new Map<number, PartInput[]>();
@@ -310,7 +310,11 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
         }
         const part: PartInput = { prim, material: m.index, normalMapped: m.normalMapped, instanced: instances !== null, moving: joint > 0 };
         if (instances) part.source = { node: i, instance: k };
-        if (mappings) part.variantMappings = bindVariants(glb, mappings, world, materialOf);
+        if (mappings) {
+          part.variantMappings = bindVariants(glb, mappings, world, materialOf);
+          // A variant's normal map needs the mirrored seams split, as one of the default material would.
+          part.normalMapped ||= part.variantMappings.some((v) => builtMaterials[v.material].normalMapped);
+        }
         placed.push(part);
         if (shared) {
           shared.parts.push(part);
