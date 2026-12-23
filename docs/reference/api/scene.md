@@ -46,7 +46,7 @@ Instance setters reject components that cannot be stored as finite float32 value
 | `rotation` | Local Rotation in radians. Starts at zero in XYZ order unless supplied. |
 | `quaternion` | The same rotation as a unit Quaternion, initially [0, 0, 0, 1]. |
 | `scale` | Read a Scale or assign a number or three axis factors. Defaults to 1. |
-| `worldPosition` | Read the current world coordinates including parent transforms before the next frame. |
+| `worldPosition` | Read the current world coordinates including parent transforms before the next frame. An object in a group, or attached to one that is, reads the last frame's: ask its group node. |
 | `parent` | Assign another Instance or model joint in the scene to use the current pose as a local offset. Assign null to detach in place. Reading `parent` returns the owning instance for a joint. Maximum depth 8. |
 | `follow` | Call `follow(body, { interpolate: true, offset: [0, 0, 0] })` to copy a physics pose before child transforms each frame. The offset is in body-local metres. Detach first. Call `follow(null)` before writing position or orientation. Removing the body leaves the last pose. |
 | `tint` | Multiplies the material’s base color. Read linear channels. Assign a hex sRGB color or linear RGB or RGBA. |
