@@ -23,7 +23,7 @@ import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES } from '../core/handle.ts';
 import { updateCameraSize, type Camera } from '../scene-contract/camera.ts';
 import type { MeshDesc, SceneContent } from '../scene-contract/content-types.ts';
-import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
+import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture, checkViewContent, noteViewTargets } from './content-defaults.ts';
 import {
   createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, materialLayoutFor, pipelinesFor, type ForwardPipelines,
 } from './forward-pipelines.ts';
@@ -61,7 +61,6 @@ import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts
 import type { LineRenderer } from './line-pass.ts';
 import { createTargets, resizeTargets, setRenderSize, type RenderTargets } from './targets.ts';
 import { ALL_VISIBILITY, DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
-import { checkViewContent, noteViewTargets } from './view-targets.ts';
 import {
   createPostChain, executePost, initBloomEffect, initDofEffect, preparePost, PASS_AMBIENT, PASS_COUNT,
   type PostChain,
