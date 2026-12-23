@@ -498,6 +498,6 @@ export const CASES: readonly EdgeCase[] = [
   { group: ROUNDED, name: 'float32 corner in three frames, sun behind the z wall', leaks: true, options: rounded([sun([-0.5, -1, 1])], 0.03, true), slack: F32 },
   { group: ROUNDED, name: 'float32 corner in three frames, sun on the room side', leaks: false, options: rounded([sun([-1, -1, -0.5])], 0.03, true), slack: F32 },
   // Double meshes f32 rounds: no face through the probe shades it, whichever way the rounding puts it.
-  { group: ROUNDED, name: 'f32-rounded edge of double meshes, light inside', leaks: false, options: roundedRoom([1.2, 1.1, 0.3]), unshadowed: true },
-  { group: ROUNDED, name: 'f32-rounded corner of double meshes, light inside', leaks: false, options: roundedRoom([1.2, 1.1, -1]), unshadowed: true },
+  { group: ROUNDED, name: 'f32-rounded edge of double meshes, light inside', leaks: false, options: roundedRoom([1.2, 1.1, 0.3]) },
+  { group: ROUNDED, name: 'f32-rounded corner of double meshes, light inside', leaks: false, options: roundedRoom([1.2, 1.1, -1]) },
 ];

@@ -2,7 +2,7 @@ import type { DiffuseMesh } from '../geometry.ts';
 import type { DiffuseGiMesh } from '../types.ts';
 import { buildBottomTree, type BottomTree } from './bottom.ts';
 import {
-  NODE_COUNT as LAYOUT_NODE_COUNT, NODE_FIRST as LAYOUT_NODE_FIRST, NODE_WORDS as LAYOUT_NODE_WORDS,
+  DETERMINANT_NOISE as LAYOUT_DETERMINANT_NOISE, NODE_COUNT as LAYOUT_NODE_COUNT, NODE_FIRST as LAYOUT_NODE_FIRST, NODE_WORDS as LAYOUT_NODE_WORDS,
   SLAB_FAR as LAYOUT_SLAB_FAR, TINY_DIRECTION as LAYOUT_TINY_DIRECTION, TRIANGLE_INDEX as LAYOUT_TRIANGLE_INDEX,
   TRIANGLE_WORDS as LAYOUT_TRIANGLE_WORDS, STACK_SIZE,
 } from './layout.ts';
@@ -12,7 +12,9 @@ import { blocks, ORIGIN_FRONT, PREPARED, prepareOrigins, trace, traceAny, TraceQ
 // Copies that V8 folds into optimized code, where it reads an import at each use (see traverse.ts).
 const NODE_COUNT = LAYOUT_NODE_COUNT, NODE_FIRST = LAYOUT_NODE_FIRST, NODE_WORDS = LAYOUT_NODE_WORDS,
   SLAB_FAR = LAYOUT_SLAB_FAR, TINY_DIRECTION = LAYOUT_TINY_DIRECTION, TRIANGLE_INDEX = LAYOUT_TRIANGLE_INDEX,
-  TRIANGLE_WORDS = LAYOUT_TRIANGLE_WORDS;
+  TRIANGLE_WORDS = LAYOUT_TRIANGLE_WORDS, DETERMINANT_NOISE = LAYOUT_DETERMINANT_NOISE;
+/** Gap records kept for one probe: more faces than meet at any sensible corner. */
+const MAX_GAPS = 16;
 
 /**
  * The probe solver's geometry on the tracing core: one bottom tree and one instance per GI mesh, in mesh order, so an
@@ -24,6 +26,12 @@ export class ProbeScene {
   readonly bounds: Float64Array;
   /** Per mesh, 1 when its records hold the mesh's double v0, e1 and e2 bit for bit: f32 changed nothing. */
   readonly exact: Uint8Array;
+  /**
+   * Per mesh, how far a point of the authored mesh may lie from its records: 2^-23 of its largest coordinate. A record
+   * keeps f32 v0 and f32 edges, so a corner v0 + e can miss the f32 rounding of its vertex, and records that should
+   * meet at an edge then leave a gap or overlap of that size.
+   */
+  readonly tolerance: Float64Array;
   /**
    * Per mesh, the box that bounds where it can change a probe's rays (6 numbers, mesh space): the box of its bottom
    * root, which the traversal tests before any of its triangles, widened by twice the f32 rounding of its largest
@@ -68,12 +76,14 @@ export class ProbeScene {
     }
     this.scene = new TraceScene(trees, meshes.map((_, m) => m));
     const nodes = this.scene.nodes;
+    this.tolerance = new Float64Array(meshes.length);
     this.cacheBoxes = meshes.map((_, m) => {
       const o = this.scene.meshRoots[m] * NODE_WORDS, box = new Float64Array(6);
       let largest = 0;
       for (let a = 0; a < 3; a++) largest = Math.max(largest, -nodes[o + a], nodes[o + 4 + a]);
       // Rounding to f32 moves a coordinate by at most 2^-24 of it; the rounded origin lies in the root box.
       const margin = 2 ** -23 * largest + 2 ** -149;
+      this.tolerance[m] = margin;
       for (let a = 0; a < 3; a++) { box[a] = nodes[o + a] - margin; box[a + 3] = nodes[o + 4 + a] + margin; }
       return box;
     });
@@ -163,6 +173,12 @@ export class ProbeRayQuery {
   /** Local origin in double, before any rounding, per mesh. */
   readonly #exact: Float64Array;
   readonly #stack = new Int32Array(STACK_SIZE);
+  /**
+   * Mesh and record of each face the current probe lies on only to the rounding of its records: its plane holds the
+   * probe's local origin, but the origin is just outside its edges, so the traversal's test misses it (#atGap).
+   */
+  readonly #gaps = new Int32Array(MAX_GAPS * 2);
+  #gapCount = 0;
   /** The blocker of shadow rays traced without one of the caller's (see blocked). */
   readonly #blocker = new Int32Array([-1, -1]);
   /** The scene's triangle records and the query's local origins, held directly for replay. */
@@ -200,7 +216,8 @@ export class ProbeRayQuery {
    * passes through their origin: a ray into its front hits it at distance 0 and a ray out through its back passes it.
    * The records keep every mesh in f32, so the same rule covers a double mesh whose records differ from its
    * triangles, and its hit at 0 is reported as a plain hit at the probe. A double mesh that f32 represents exactly needs
-   * no rounding.
+   * no rounding. A face the rounded origin misses past an edge by no more than the records' rounding counts as holding
+   * it (#atGap), so a probe on the edge or corner of faces lies on each of them.
    */
   preparePrimary(meshes: readonly DiffuseMesh[], ray: Float64Array): void {
     const scene = this.#probe.scene, query = this.#query, origins = query.origins;
@@ -209,6 +226,7 @@ export class ProbeRayQuery {
     // Replay uses these same poses until the next probe. With no rotation
     // in the scene it can skip looking up a mesh object for each ray.
     let rotated = false;
+    this.#gapCount = 0;
     for (let m = 0; m < scene.instanceCount; m++) {
       const o = m * 3;
       rotated ||= meshes[m].rotated;
@@ -216,9 +234,11 @@ export class ProbeRayQuery {
       if (!meshes[m].float32Positions && this.#probe.exact[m] === 1) continue;
       rounded[o] = origins[o]; rounded[o + 1] = origins[o + 1]; rounded[o + 2] = origins[o + 2];
       const rx = rounded[o], ry = rounded[o + 1], rz = rounded[o + 2], b = m * 6;
-      if (rx === origins[o] && ry === origins[o + 1] && rz === origins[o + 2]) continue;
-      if (!(rx >= bounds[b] && rx <= bounds[b + 3] && ry >= bounds[b + 1] && ry <= bounds[b + 4] && rz >= bounds[b + 2] && rz <= bounds[b + 5])) continue;
-      if (!this.#onFace(m)) continue;
+      const same = rx === origins[o] && ry === origins[o + 1] && rz === origins[o + 2], near = this.#probe.tolerance[m];
+      if (!(rx >= bounds[b] - near && rx <= bounds[b + 3] + near && ry >= bounds[b + 1] - near && ry <= bounds[b + 4] + near
+        && rz >= bounds[b + 2] - near && rz <= bounds[b + 5] + near)) continue;
+      // Also where rounding moves nothing: the probe may still lie in a gap between records.
+      if (!this.#onFace(m) || same) continue;
       exact[o] = origins[o]; exact[o + 1] = origins[o + 1]; exact[o + 2] = origins[o + 2];
       this.#fromRounded[m] = 1;
       origins[o] = rx; origins[o + 1] = ry; origins[o + 2] = rz;
@@ -227,19 +247,20 @@ export class ProbeRayQuery {
   }
 
   /**
-   * Whether mesh m's rounded origin lies exactly on one of its triangle records: zero plane distance and inside its
-   * edges. It reads the point from storage rather than taking it as arguments: V8 boxes the doubles of a call it does
-   * not inline.
+   * Whether mesh m's rounded origin lies on one of its triangle records: zero plane distance, and inside its edges or
+   * past them by no more than the records' rounding. The latter are noted for #atGap. It reads the point from storage
+   * rather than taking it as arguments: V8 boxes the doubles of a call it does not inline.
    */
   #onFace(m: number): boolean {
     const scene = this.#probe.scene, nodes = scene.nodes, words = scene.nodeWords, triangles = scene.triangles;
-    const x = this.#rounded[m * 3], y = this.#rounded[m * 3 + 1], z = this.#rounded[m * 3 + 2];
+    const x = this.#rounded[m * 3], y = this.#rounded[m * 3 + 1], z = this.#rounded[m * 3 + 2], near = this.#probe.tolerance[m];
     const stack = this.#stack;
-    let size = 1;
+    let size = 1, found = false;
     stack[0] = scene.meshRoots[m];
     while (size > 0) {
       const o = stack[--size] * NODE_WORDS;
-      if (x < nodes[o] || x > nodes[o + 4] || y < nodes[o + 1] || y > nodes[o + 5] || z < nodes[o + 2] || z > nodes[o + 6]) continue;
+      if (x < nodes[o] - near || x > nodes[o + 4] + near || y < nodes[o + 1] - near || y > nodes[o + 5] + near
+        || z < nodes[o + 2] - near || z > nodes[o + 6] + near) continue;
       const first = words[o + NODE_FIRST] | 0, count = words[o + NODE_COUNT] | 0;
       if (count === 0) {
         stack[size++] = first;
@@ -258,10 +279,63 @@ export class ProbeRayQuery {
         const px = ny * bz - nz * by, py = nz * bx - nx * bz, pz = nx * by - ny * bx;
         const det = ax * px + ay * py + az * pz;
         const u = (sx * px + sy * py + sz * pz) / det, v = (nx * qx + ny * qy + nz * qz) / det;
-        if (u >= 0 && v >= 0 && u + v <= 1) return true;
+        if (u >= 0 && v >= 0 && u + v <= 1) {
+          found = true;
+          continue;
+        }
+        // The tolerance in barycentrics: a distance over the triangle's height above each edge, |n| / the edge.
+        const slack = near / Math.sqrt(nx * nx + ny * ny + nz * nz);
+        const cx = bx - ax, cy = by - ay, cz = bz - az;
+        if (u >= -slack * Math.sqrt(bx * bx + by * by + bz * bz) && v >= -slack * Math.sqrt(ax * ax + ay * ay + az * az)
+          && u + v <= 1 + slack * Math.sqrt(cx * cx + cy * cy + cz * cz)) {
+          found = true;
+          if (this.#gapCount < MAX_GAPS) {
+            this.#gaps[this.#gapCount * 2] = m;
+            this.#gaps[this.#gapCount * 2 + 1] = record;
+            this.#gapCount++;
+          }
+        }
       }
     }
-    return false;
+    return found;
+  }
+
+  /**
+   * Takes a hit at distance 0 on a gap face the ray meets from the front, when it comes before the traversal's hit in
+   * the core's order (distance, mesh, record), and returns whether the ray hits anything. A ray leaving such a face
+   * through its back passes it, as it passes a face through its origin. Rare and out of line (see closest).
+   */
+  #atGap(meshes: readonly DiffuseMesh[], ray: Float64Array, found: boolean): boolean {
+    const triangles = this.#triangles;
+    for (let g = 0; g < this.#gapCount; g++) {
+      const m = this.#gaps[g * 2], record = this.#gaps[g * 2 + 1];
+      if (found && this.distance === 0 && (this.mesh < m || (this.mesh === m && this.record <= record))) continue;
+      let dx = ray[3], dy = ray[4], dz = ray[5];
+      if (meshes[m].rotated) {
+        const r = meshes[m].rotation, wx = dx, wy = dy, wz = dz;
+        dx = r[0] * wx + r[3] * wy + r[6] * wz;
+        dy = r[1] * wx + r[4] * wy + r[7] * wz;
+        dz = r[2] * wx + r[5] * wy + r[8] * wz;
+      }
+      const tr = record * TRIANGLE_WORDS;
+      const ax = triangles[tr + 4], ay = triangles[tr + 5], az = triangles[tr + 6];
+      const bx = triangles[tr + 8], by = triangles[tr + 9], bz = triangles[tr + 10];
+      const det = ax * (dy * bz - dz * by) + ay * (dz * bx - dx * bz) + az * (dx * by - dy * bx);
+      // The traversal's noise bound: a ray in the face's plane meets neither side of it.
+      const noise = Math.abs(ax) * (Math.abs(dy * bz) + Math.abs(dz * by))
+        + Math.abs(ay) * (Math.abs(dz * bx) + Math.abs(dx * bz))
+        + Math.abs(az) * (Math.abs(dx * by) + Math.abs(dy * bx));
+      if (!(det > DETERMINANT_NOISE * noise)) continue;
+      found = true;
+      this.distance = 0;
+      this.mesh = m;
+      this.record = record;
+      this.triangle = this.#triangleWords[tr + TRIANGLE_INDEX] | 0;
+      this.front = true;
+      this.rounded = false;
+      this.#atRounded(meshes);
+    }
+    return found;
   }
 
   /**
@@ -298,7 +372,7 @@ export class ProbeRayQuery {
     if (!trace(this.#scene, ray, query, this.#closest)) {
       this.distance = ray[6];
       this.mesh = -1;
-      return false;
+      return this.#gapCount !== 0 && this.#atGap(meshes, ray, false);
     }
     const hit = query.hitWords;
     this.mesh = hit[0];
@@ -307,6 +381,7 @@ export class ProbeRayQuery {
     this.front = hit[3] === 1;
     this.distance = query.hit[0];
     if (this.distance === 0 && this.#prepared) this.#atRounded(meshes);
+    if (this.#gapCount !== 0) this.#atGap(meshes, ray, true);
     return true;
   }
 

@@ -1,11 +1,9 @@
 // A probe exactly on the edge where two faces of double meshes meet, at coordinates f32 cannot hold. The records keep
-// the faces in f32, which moves each face's plane and edges by a rounding, so a ray leaving the probe near a face can
-// see it at distance 0, pass it, or meet it a rounding off its authored plane. None of these is the right answer, and
-// the double tracer the core replaced, for which the probe lay on both faces, answered many of these rays differently.
-// What the core guarantees is checked here: a face through the probe is a front hit at exactly 0, passed, or met within
-// the f32 rounding of the probe's coordinates from its authored plane; and every answer is a function of the scene and
-// the ray alone, the same from a fresh scene, in any ray order and after a mesh moves away and back, so a grid with
-// such a probe is the same in every bake and an incremental solve equals a fresh one.
+// the faces in f32, which moves each face's plane and edges by a rounding, and the edge can fall into a gap between
+// them. The query counts the probe as lying on both faces, as it does on the authored ones: a ray into a face's front
+// stops on it at 0, the lower mesh first, and every other ray leaves both through their backs. Every answer is also a
+// function of the scene and the ray alone, the same from a fresh scene, in any ray order and after a mesh moves away
+// and back, so a grid with such a probe is the same in every bake and an incremental solve equals a fresh one.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { box } from '../../src/asset/primitives.ts';
@@ -35,8 +33,6 @@ function room(lo: readonly number[], hi: readonly number[]): DiffuseGiMesh[] {
 const inputs = room([1.2, -1, -1], [3.2, 1.1, 1]), probe = [1.2, 1.1, 0.3], RAYS = 4096;
 /** The faces through the probe: mesh, axis of its plane, the plane's authored coordinate. */
 const faces = [[0, 0, 1.2], [3, 1, 1.1]] as const;
-// Half an f32 step at 1.2 is 6e-8: a face's records lie within this of its authored plane.
-const ROUNDING = 2 ** -23 * 1.2;
 
 /** Golden-angle directions over the sphere, as the solver's. */
 function directions(count: number): Float64Array {
@@ -60,30 +56,19 @@ function answers(meshes: readonly DiffuseMesh[], scene: ProbeScene, order: reado
   return out;
 }
 
-test('a probe on an edge of meshes f32 rounds meets each face through it at 0, a rounding away or not at all', () => {
+test('a probe on an edge of meshes f32 rounds meets each face through it from the front at 0', () => {
   const meshes = inputs.map(input => new DiffuseMesh(input)), scene = new ProbeScene(meshes, inputs);
   for (const [mesh] of faces) assert.equal(scene.exact[mesh], 0, `mesh ${mesh}'s records differ from its double triangles`);
   const forward = [...Array(RAYS).keys()], first = answers(meshes, scene, forward), rays = directions(RAYS);
-  // Rays that stop on a face through the probe at 0, rays that meet one a rounding off its plane, and rays into the
-  // front of one (+x for the wall, −y for the ceiling) that pass both.
-  let atZero = 0, nearby = 0, passed = 0;
+  const wrong: string[] = [];
   for (let i = 0; i < RAYS; i++) {
-    const [mesh, , front, distance] = first[i], face = faces.find(([m]) => m === mesh);
-    if (face !== undefined) {
-      if (distance === 0) {
-        assert.equal(front, 1, `ray ${i}: a hit at 0 is on a front face`);
-        atZero++;
-      } else {
-        const offPlane = Math.abs(distance * rays[i * 3 + face[1]]);
-        assert.ok(offPlane <= ROUNDING, `ray ${i}: mesh ${mesh} met ${offPlane} off its plane`);
-        nearby++;
-      }
-    } else if (rays[i * 3] > 0 || rays[i * 3 + 1] > 0) {
-      passed++;
-    }
+    const [mesh, , front, distance] = first[i];
+    // The wall faces +x and the ceiling −y: from the edge itself, a ray with −x or +y arrives at a front.
+    const expected = rays[i * 3] < 0 ? faces[0][0] : rays[i * 3 + 1] > 0 ? faces[1][0] : null;
+    const good = expected === null ? !faces.some(([m]) => m === mesh) : mesh === expected && front === 1 && distance === 0;
+    if (!good) wrong.push(`ray ${i}: mesh ${mesh} front ${front} at ${distance}, expected ${expected}`);
   }
-  console.log(`${atZero} rays stop at 0, ${nearby} meet a face a rounding off its plane, ${passed} into a face's front pass both`);
-  assert.ok(atZero > 0 && nearby > 0 && passed > 0, 'all three answers occur');
+  assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} rays differ`);
 
   const fresh = inputs.map(input => new DiffuseMesh(input));
   assert.deepEqual(answers(fresh, new ProbeScene(fresh, inputs), forward.toReversed()), first, 'a fresh scene, rays in reverse order');
