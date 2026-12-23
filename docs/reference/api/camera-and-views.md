@@ -51,7 +51,7 @@ engine.start(scene, camera, dt => {
 });
 ```
 
-`createOrbit(camera, canvas, options?) => Orbit` writes the pose into `camera` at once, so the first frame is right. `canvas` takes the input; pass `null` for a camera that only your code moves. The options set the starting pose and any field below, and `keyTarget` (default: the canvas) is where keys are read when `enableKeys` is on.
+`createOrbit(camera, canvas, options?) => Orbit` writes the pose into `camera` at once, so the first frame is right. `canvas` takes the input; pass `null` for a camera that only your code moves. The options set the starting pose and any field below, and `keyTarget` (default: the canvas) is where keys are read when `enableKeys` is on. In the development copy, an option that is NaN, or a pose or speed that is not finite, throws `EngineError`.
 
 On the canvas a left drag or one finger turns the camera. A right drag, a Shift drag or two fingers pan, and the wheel, a middle drag or a pinch zoom. The orbit sets the canvas's `touch-action` to `none` until `remove()`.
 

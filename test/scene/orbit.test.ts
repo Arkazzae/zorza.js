@@ -495,3 +495,15 @@ test('orbit: no allocation per frame in orbit.update', async () => {
     assert.match(output, /"name":"orbit.update after orbits of other shapes","sampledBytes":0,/);
   }
 });
+
+test('orbit: the development copy refuses an option that is not a finite number, by name', () => {
+  const make = (options: Record<string, unknown>) => () => createOrbit(createCamera(), null, options as OrbitOptions);
+  for (const name of ['yaw', 'pitch', 'distance', 'damping', 'inertia', 'rotateSpeed', 'panSpeed', 'zoomSpeed']) {
+    for (const bad of [NaN, Infinity]) assert.throws(make({ [name]: bad }), new RegExp(`${name} is `), `${name} ${bad}`);
+  }
+  assert.throws(make({ target: [NaN, 0, 0] }), /target /);
+  for (const name of ['minDistance', 'maxDistance', 'minPitch', 'maxPitch', 'minYaw', 'maxYaw']) assert.throws(make({ [name]: NaN }), new RegExp(`${name} `), name);
+  for (const name of ['minTarget', 'maxTarget']) assert.throws(make({ [name]: [0, NaN, 0] }), new RegExp(`${name} `), name);
+  // A limit may be infinite.
+  createOrbit(createCamera(), null, { maxDistance: Infinity, minYaw: -Infinity, maxYaw: Infinity, minTarget: [-Infinity, 0, -Infinity] });
+});
