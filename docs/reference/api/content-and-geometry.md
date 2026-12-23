@@ -280,7 +280,9 @@ Contours are taken not to cross. `extrude` refuses crossed or touching edges. A 
 
 `Font` has `unitsPerEm`, `ascender`, `descender`, `lineGap`, `glyphCount`, `glyphIndex(codePoint)`, `advanceWidth(glyph)`, `kerning(left, right)` and `glyphShapes(glyph, scale?, tolerance?)`. Metrics are in font units.
 
-The reader takes `cmap` formats 4 and 12, and simple and composite `glyf` glyphs. Kerning comes from the `GPOS` pair lookups of the `kern` feature, else from a format 0 `kern` table. CFF outlines, collections and WOFF are refused. A damaged file throws an `EngineError`, and so does one whose kerning claims more than any font holds: 65536 `GPOS` lookup indices, 16384 pair subtables, or 524288 pairs in a `kern` table, whose pairs must lie inside it. There is no shaping beyond kerning.
+The reader takes `cmap` formats 4 and 12, and simple and composite `glyf` glyphs. Kerning comes from the `GPOS` pair lookups of the `kern` feature, else from a format 0 `kern` table. CFF outlines, collections and WOFF are refused. There is no shaping beyond kerning.
+
+A damaged file throws an `EngineError`. So does kerning past the limits: 65536 `GPOS` lookup indices, 16384 pair subtables, or 524288 pairs in a `kern` table, which must hold them all.
 
 ## OpenEXR images (`zorzajs/exr`)
 
@@ -294,7 +296,8 @@ The reader takes `cmap` formats 4 and 12, and simple and composite `glyf` glyphs
 | Other channels | Alpha and layered names such as `diffuse.R` are ignored. Subsampled colour and luminance-chroma are refused. |
 | Windows | The image is the display window. Data outside it is cut, and pixels without data are black. |
 | Values | An environment takes finite radiance. Negative values and NaN become 0, and infinity becomes 65504. |
-| Limits | 64 Mi pixels for each window and 128 channels. Sizes are checked against the file before memory is reserved: at most 16384 data window pixels for each byte, and a display window of 8 Mi pixels (4096 × 2048) from any file plus 16384 pixels for each byte. |
+| Limits | 64 Mi pixels for each window and 128 channels |
+| Checked against the file | At most 16384 pixels of data window for each byte of file. A display window may have 8 Mi pixels (4096 × 2048) more than that |
 
 A bad file rejects with an `EngineError` that names the problem.
 
