@@ -122,6 +122,8 @@ planter.setMaterial(WET_SOIL, 1); // submesh 1 only
 
 The object, transform, scale/mirror, tint, UV transform, joints, morph weights, attachments, and labels all stay put. Any alpha mode (`opaque`, `mask`, `blend`, `additive`) swaps freely with zero shader compilation, and shadow views refresh automatically when shadow behavior changes (such as switching between `opaque` and `mask`, or to/from `blend`/`additive`). The new material must match the submesh's baked UV state. Statics can't swap materials because they're baked into chunk bundles at build time.
 
+An imported model can declare finishes of its own with `KHR_materials_variants`. Wrap it in `withVariants` from `zorzajs/variants` before `createScene`, then call `selectVariant(object, name)`. The wrapper loads the textures and materials of every variant with the scene. The [reference](../reference/api/variants.md) lists what it refuses.
+
 ## Move the camera
 
 `createOrbit` turns around an object. `zorzajs/controls` adds a flying camera, a map camera and an arcball.

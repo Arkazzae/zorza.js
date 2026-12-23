@@ -157,6 +157,15 @@
       "api": [{ "pages": ["reference/api/prefabs"] }]
     },
     {
+      "id": "variants",
+      "name": "Material variants",
+      "import": "zorzajs/variants",
+      "importLine": "import { selectVariant, withVariants } from 'zorzajs/variants';",
+      "summary": "Lists, selects and resets the finishes of an imported model, one object at a time.",
+      "source": "docs/reference/api/variants.md",
+      "api": [{ "pages": ["reference/api/variants"] }]
+    },
+    {
       "id": "devtools",
       "name": "Devtools",
       "import": "zorzajs/devtools",

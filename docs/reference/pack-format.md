@@ -122,7 +122,9 @@ For optional [`KHR_materials_variants`](https://github.com/KhronosGroup/glTF/tre
 
 The pack includes materials and images used only by alternatives. `pack.content()` loads the default draw materials. Inspect the alternatives through the TOC. A primitive with no matching mapping keeps its default.
 
-Import preserves bindings only. The default material determines baked UVs and tangents. Runtime selection and reset are unavailable. The packer rejects files that require the extension.
+`materialVariants.prepared` is `true` from 0.9.0. The packer then builds meshes for switching: parts with different mappings become separate submeshes, and a variant with a normal map gets tangents. [`zorzajs/variants`](api/variants.md) selects variants at run time.
+
+The default material determines baked UVs and tangents. Pack an older file again when `withVariants` refuses it.
 
 ## Clear coat
 
