@@ -260,6 +260,7 @@ The object of a draw names its mesh, submesh, materials and instance slots. Inst
 | `batchBreak` | The two draws differ in |
 | --- | --- |
 | `view`, `pass` | View or pass |
+| `bundle` | The render bundle: the draws are in two bundles, or one of them is in none. WebGPU only |
 | `pipeline` | Pipeline or program |
 | `textureSet` | Material, with other textures |
 | `material` | Material, with the same textures |
