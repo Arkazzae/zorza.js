@@ -1,11 +1,11 @@
 // USD to scene, from the UsdGeom and UsdShade schema documentation and the UsdPreviewSurface specification on
 // openusd.org. One layer, without composition. The subset is in docs/development/experiments/fbx-usd.md.
 
-import { fail } from '../../src/core/assert.ts';
-import { checkInput, limitsOf, type ExchangeLimits, type Limits } from '../../src/exchange/common.ts';
-import type { MaterialDesc, MaterialSampler } from '../../src/scene-contract/content-types.ts';
+import { fail } from '../../../src/core/assert.ts';
+import { checkInput, limitsOf, type ExchangeLimits, type Limits } from '../../../src/exchange/common.ts';
+import type { MaterialDesc, MaterialSampler } from '../../../src/scene-contract/content-types.ts';
 import { compose, decompose, identity, invert, mul } from './matrix.ts';
-import { buildPolygons, eulerQuat, imageType, SceneOut, type Converted, type Quat, type Vec3 } from '../../tools/fbx/scene.ts';
+import { buildPolygons, eulerQuat, imageType, SceneOut, type Converted, type Quat, type Vec3 } from '../../../tools/fbx/scene.ts';
 import { parseUsda, type UsdAttribute, type UsdPrim, type UsdValue } from './usda.ts';
 import { readZip } from './usdz.ts';
 

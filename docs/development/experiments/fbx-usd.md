@@ -10,8 +10,8 @@ a USDZ that independent readers accept?
 
 The subsets below were fixed before the code was written. Base commit: `ccb79671`. Code: the FBX import is in
 [`tools/fbx.ts`](../../../tools/fbx.ts) and [`tools/fbx/`](../../../tools/fbx/), the USD import and the USDZ export in
-[`examples/fbx-usd-experiment/`](../../../examples/fbx-usd-experiment/). Nothing is in `src/` or in the package
-exports.
+[`test/examples/fbx-usd/`](../../../test/examples/fbx-usd/). That code is kept for reference: no build and no
+package holds it.
 
 ## Subsets
 
@@ -76,7 +76,8 @@ node test/examples/fbx-usd-corpus.ts <list of files> <output folder>
 
 The second command gives the conversion counts, the losses and the times of the USD and USDZ sets; it converted FBX
 too before the adoption. The comparisons with Godot and three.js were throwaway scripts and are not in the repository.
-The page `examples/fbx-usd-experiment/` converts a chosen USD or GLB file and lists the losses; it was built and type-checked, not opened in a browser.
+The experiment had a page that converted a chosen file and listed the losses. It was built and type-checked, not
+opened in a browser, and was removed with the adoption.
 
 `git diff --stat ccb79671 -- src package.json` is empty, so no page downloads any of this. The package's first-frame
 measure was not run.
@@ -272,8 +273,10 @@ What changed in the FBX import since the experiment:
   string count as the default.
 - UVs that span more than 16 tiles in one mesh are reported, with the precision the 16-bit layout leaves.
 - A refused version names the exporter setting to change.
+- Ear clipping is bounded for a whole file, in `src/exchange/polygon.ts`, so the OBJ and PLY importers have the same
+  bound.
 - Bounds: 500,000 records, 200,000 arrays, 2,000,000 vertices and triangles, 128 characters of a name, 2,000 loss
-  entries, and a budget for geometry that models repeat and for ear clipping. Compressed arrays are inflated with
+  entries, and a budget for geometry that models repeat. Compressed arrays are inflated with
   `node:zlib`.
 - An animation stack without curves is not reported as animation.
 
