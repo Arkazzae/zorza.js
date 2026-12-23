@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { batchBreak, createFrameDebugger, createTrace, featureNames, inspectMemory, openOverlay, type DrawKey, type FrameDraw, type FrameRecording } from '../../src/devtools/index.ts';
 import { createEngine, lookAt, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
+import { answerQueries } from '../gpu/answer-queries.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu, type FakeWebGpu } from '../render/fakes.ts';
 import { image, material, mesh } from '../render/teardown-scene.ts';
@@ -45,47 +46,6 @@ function plant(scene: Scene): void {
   scene.add('ghost', { position: [0, 0, 2] });
 }
 
-type Method = (...a: never[]) => unknown;
-
-/**
- * The state queries the fake context lacks, answered from the calls made on it: texture bindings, sampler uniforms and
- * framebuffer attachments.
- */
-function answerQueries(context: WebGL2RenderingContext): void {
-  const gl = context, set = context as unknown as Record<string, Method>;
-  let program: object | null = null, unit: number = gl.TEXTURE0, fbo: object | null = null;
-  const textures = new Map<number, object | null>(), samplers = new Map<object, Map<string, number>>();
-  const attached = new Map<object, Map<number, [type: number, object: object]>>();
-  const after = (name: string, also: (...a: never[]) => void): void => {
-    const original = set[name];
-    set[name] = (...a: never[]) => { also(...a); return original(...a); };
-  };
-  after('activeTexture', ((u: number) => { unit = u; }) as never);
-  after('bindTexture', ((_t: number, texture: object | null) => { textures.set(unit, texture); }) as never);
-  after('useProgram', ((p: object | null) => { program = p; }) as never);
-  after('uniform1i', ((at: { uniform: string }, value: number) => {
-    let of = samplers.get(program!);
-    if (of === undefined) samplers.set(program!, of = new Map());
-    of.set(at.uniform, value);
-  }) as never);
-  after('bindFramebuffer', ((target: number, next: object | null) => { if (target !== gl.READ_FRAMEBUFFER) fbo = next; }) as never);
-  const attach = (point: number, type: number, object: object): void => {
-    let of = attached.get(fbo!);
-    if (of === undefined) attached.set(fbo!, of = new Map());
-    of.set(point, [type, object]);
-  };
-  after('framebufferTexture2D', ((_t: number, point: number, _k: number, texture: object) => attach(point, gl.TEXTURE, texture)) as never);
-  after('framebufferRenderbuffer', ((_t: number, point: number, _k: number, buffer: object) => attach(point, gl.RENDERBUFFER, buffer)) as never);
-  const parameter = set.getParameter as (p: number) => unknown, programParameter = set.getProgramParameter as (p: object, n: number) => unknown;
-  set.getParameter = (p: number) => (p === gl.TEXTURE_BINDING_2D ? textures.get(unit) ?? null : parameter(p));
-  set.getProgramParameter = (p: object, name: number) => (name === gl.ACTIVE_UNIFORMS ? samplers.get(p)?.size ?? 0 : programParameter(p, name));
-  set.getActiveUniform = (p: object, i: number) => ({ name: [...samplers.get(p)!.keys()][i], type: gl.SAMPLER_2D });
-  set.getUniform = (p: object, at: { uniform: string }) => samplers.get(p)!.get(at.uniform);
-  set.getFramebufferAttachmentParameter = (_t: number, point: number, name: number) => {
-    const at = fbo === null ? undefined : attached.get(fbo)?.get(point);
-    return name === gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE ? at?.[0] ?? gl.NONE : at?.[1] ?? null;
-  };
-}
 
 interface Rig { engine: Engine; fake: FakeWebGpu | null; canvas: object; context: object | null }
 
