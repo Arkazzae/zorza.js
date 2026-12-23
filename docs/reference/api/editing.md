@@ -64,7 +64,7 @@ The test reads the poses of the last frame. It does not test what hides what. Ri
 | `onStart` | none | A drag began. |
 | `onChange` | none | The pose changed during a drag. |
 | `onEnd` | none | The drag was released. |
-| `onCancel` | none | The drag was abandoned and the start pose written back. |
+| `onCancel` | none | The drag was abandoned and the start pose written back, where it still can be. |
 
 <!-- members: zorzajs/editing GizmoSnap -->
 | Field | Default | Meaning |
@@ -94,7 +94,7 @@ The test reads the poses of the last frame. It does not test what hides what. Ri
 | `remove` | Cancels, removes the listeners and frees the lines. A second call does nothing. |
 | `alive` | `false` after `remove`. |
 
-A write of `mode`, `space`, `camera` or `view` cancels a drag, as `attach` and `detach` do. Removing the attached object ends its drag with `onCancel`.
+A write of `mode`, `space`, `camera` or `view` cancels a drag, as `attach` and `detach` do. Removing the attached object ends its drag with `onCancel`. So does linking it into or out of a group, or `follow(body)`: it then keeps the pose it has. The gizmo stays on the object through `group.add` and `detach`, and moves it as it is linked at the press. While a live body moves it, a press on a handle is left to other listeners. `object` of a change is the object you attached, a member of a group too.
 
 ## Handles
 

@@ -24,7 +24,7 @@ import {
   snap, turnedLocal, unitsPerPixel,
 } from './gizmo-math.ts';
 import {
-  copyTransform, createTarget, createTransform, type GizmoObject, type GizmoTransform, type Target,
+  copyTransform, createTarget, createTransform, targetOf, type GizmoObject, type GizmoTransform, type Target,
 } from './gizmo-target.ts';
 
 /** The axes the translate and rotate handles follow: the world's, or the object's own. */
@@ -50,7 +50,7 @@ export interface GizmoChange {
   readonly handle: GizmoHandle;
   /** The pose at the press, in the object's parent space. */
   readonly before: GizmoTransform;
-  /** The pose now; after onCancel it equals `before` again, unless the object was removed. */
+  /** The pose now; after onCancel it equals `before` again, where that could be written back (GizmoOptions.onCancel). */
   readonly after: GizmoTransform;
   /** Whether `after` differs from `before`. */
   changed: boolean;
@@ -94,7 +94,10 @@ export interface GizmoOptions {
   onChange?(change: GizmoChange): void;
   /** The drag was released. */
   onEnd?(change: GizmoChange): void;
-  /** Escape, pointercancel, lost capture, blur, cancel(), or a change of the gizmo or of its object during the drag. */
+  /**
+   * Escape, pointercancel, lost capture, blur, cancel(), or a change of the gizmo or of its object during the drag.
+   * An object that was removed, linked into or out of a group, or bound to a body keeps what it has.
+   */
   onCancel?(change: GizmoChange): void;
 }
 
@@ -219,6 +222,12 @@ export function createGizmo(scene: Scene, options: GizmoOptions): Gizmo {
   function layout(): boolean {
     if (target === null) return false;
     if (!target.alive()) { lost(); return false; }
+    if (target.relinked() || target.held()) {
+      // A drag cannot write it as it did at the press.
+      cancel();
+      if (target === null) return false;
+      if (target.relinked()) target = targetOf(scene, target.object, 'gizmo');
+    }
     if (!readView(view, camera, canvas, viewRect)) return false;
     target.readWorld(origin, rotation);
     unitsPerPixel(num, camera.viewProj, camera.proj, origin, view[3]);
@@ -527,7 +536,8 @@ export function createGizmo(scene: Scene, options: GizmoOptions): Gizmo {
     const d = drag;
     if (d === null) return;
     release(d);
-    if (d.target.alive()) {
+    // An object that was linked elsewhere, or that a body took, stays as it is.
+    if (d.target.alive() && !d.target.relinked() && !d.target.held()) {
       write(d.target, d.change.before, d.change.mode);
       if (d.change.mode === 'rotate') d.target.restoreAngles();
       copyTransform(d.change.after, d.change.before);
@@ -547,6 +557,7 @@ export function createGizmo(scene: Scene, options: GizmoOptions): Gizmo {
 
   function update(d: Drag, x: number, y: number): void {
     if (!d.target.alive()) { lost(); return; }
+    if (d.target.relinked() || d.target.held()) { cancel(); return; }
     if (!readView(view, camera, canvas, viewRect)) return;
     copyTransform(after, d.change.after);
     if (!solve(d.shape, x, y, gizmo.snap) || !changedFrom(after, d.change.after)) return;
@@ -573,7 +584,7 @@ export function createGizmo(scene: Scene, options: GizmoOptions): Gizmo {
     if (!alive) return false;
     // While a handle is held, another finger moves neither the camera nor a second handle.
     if (drag !== null) return (took = true);
-    if (e.button !== 0 || !layout()) return false;
+    if (e.button !== 0 || !layout() || target!.held()) return false;
     localPoint(e);
     const h = pick(local[0], local[1], e.pointerType === 'touch');
     if (h === null || !begin(h.shape, local[0], local[1])) return false;
