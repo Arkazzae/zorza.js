@@ -248,6 +248,47 @@ test('taa: an instance in a new or reused slot has its place in last frame\'s tr
   }
 });
 
+test('taa: on the frame the set grows, every slot written since the last upload has no previous transform', async () => {
+  const { engine, fake, restore } = await start();
+  try {
+    engine.post.taa = true;
+    const scene = await engine.createScene({ ...content(), meshes: [panel, panel] }, { dynamicCapacity: 4 });
+    // Slot 1 moves, slot 2 stands still.
+    const a = scene.add(1);
+    scene.add(1);
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    const dev = fake.device() as unknown as {
+      queue: { writeBuffer(b: { label?: string }, offset: number, data: ArrayBufferView, from?: number, size?: number): void };
+    };
+    const zeroed: number[] = [];
+    const write = dev.queue.writeBuffer.bind(dev.queue);
+    dev.queue.writeBuffer = (buffer, offset, data, from, size) => {
+      // 8 floats a slot, 32 bytes.
+      if (buffer.label === 'taa previous') for (let k = 0; k < size! / 8; k++) zeroed.push(offset / 32 + k);
+      write(buffer, offset, data, from, size);
+    };
+    let now = 0;
+    const frame = (): number[] => {
+      zeroed.length = 0;
+      engine.frame(scene, camera, (now += 16));
+      return [...zeroed].sort((x, y) => x - y);
+    };
+    frame(); frame();
+    a.position.x = 1;
+    assert.deepEqual(frame(), [], 'no growth: the moved instance keeps its previous transform');
+    a.position.x = 2;
+    for (let i = 0; i < 4; i++) scene.add(1);
+    // The growth uploads slot 1's new pose over its old one, so it is new too; slot 2 was not written.
+    assert.deepEqual(frame(), [1, 3, 4, 5, 6]);
+    assert.deepEqual(frame(), []);
+    assert.deepEqual(fake.misuse, []);
+    scene.destroy();
+  } finally {
+    restore();
+  }
+});
+
 test('taa: moving instances draw their velocity, from last frame\'s transforms copied in a submit before the frame\'s upload', async () => {
   const { engine, labels, fake, restore } = await start();
   try {
