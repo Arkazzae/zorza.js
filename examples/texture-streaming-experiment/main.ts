@@ -39,6 +39,8 @@ const BUDGET = number('budget', 4) * MIB;
 const CAP = params.has('cap') ? number('cap', 0) * MIB : Infinity;
 const WANT = text('want', SCENARIO === 'evict' ? 'screen' : 'all');
 const CAPTURE = params.has('capture');
+// ?editable=0 loads as a game does today; a streamed scene has to be editable.
+const EDITABLE = MODE.endsWith('stream') || text('editable', '1') !== '0';
 const FOV = Math.PI / 3, WIDTH = 960, HEIGHT = 540;
 const STREAMS = MODE === 'stream' || MODE === 'images-stream';
 const IMAGES = MODE.startsWith('images');
@@ -85,7 +87,12 @@ async function loadFull(): Promise<Loaded> {
 
 async function loadStreamed(): Promise<Loaded> {
   const name = IMAGES ? 'corridor-images' : 'corridor';
-  const range = httpRange(`${DATA}/${name}.bin${location.search}`);
+  const fetchRange = httpRange(`${DATA}/${name}.bin${location.search}`);
+  const range: typeof fetchRange = async (start, end, signal) => {
+    const bytes = await fetchRange(start, end, signal);
+    ranged += bytes.length;
+    return bytes;
+  };
   const checksums: LevelChecksums = await (await fetch(`${DATA}/checksums.json`)).json();
   const abort = new AbortController();
   const coarse: CoarsePack = await openCoarsePack(range, checksums, COARSE, 6, abort.signal);
@@ -133,6 +140,9 @@ async function loadStreamed(): Promise<Loaded> {
     },
   };
 }
+
+/** Bytes asked for by range over the whole run. */
+let ranged = 0;
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
@@ -205,8 +215,7 @@ async function run(): Promise<void> {
     statics: placeModel(loaded.content, 'corridor', [0, 0, 0]),
     lights: [{ kind: 'directional', direction: [-0.1, -0.5, -1], color: [1, 1, 1], intensity: 2.5 }],
   };
-  // Editable in both arms, so that the only difference between them is what is resident.
-  const built = await engine.createScene(content, { editable: true });
+  const built = await engine.createScene(content, { editable: EDITABLE });
   scene = built;
 
   const look = (): void => {
@@ -318,10 +327,12 @@ async function run(): Promise<void> {
       });
     }
     check('no shader compiled late', engine.stats.lateCompiles === 0, { lateCompiles: engine.stats.lateCompiles });
-    check('streaming made no new pipeline', engine.stats.pipelines === figures.pipelinesAtFirstFrame, { at: Number(figures.pipelinesAtFirstFrame), end: engine.stats.pipelines });
+    // Pipelines the engine finishes after the first frame count here too, in both arms: compare this across arms.
+    figures.pipelinesAtEnd = engine.stats.pipelines;
   }
 
   figures.maxGapBeforeFirstFrameMs = maxGapBefore;
+  figures.bytesDownloaded = STREAMS ? ranged : loaded.bytes;
   figures.longTasks = longTasks.length;
   figures.longestTaskMs = longTasks.reduce((n, t) => Math.max(n, t.ms), 0);
   figures.longestTaskAfterFirstFrameMs = longTasks.reduce((n, t) => t.at > t0 + firstFrameMs ? Math.max(n, t.ms) : n, 0);
