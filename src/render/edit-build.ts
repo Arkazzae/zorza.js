@@ -7,7 +7,7 @@ import { ALPHA_BLEND, FEATURE_IMPOSTOR, type MaterialHook, type MaterialSet } fr
 import { LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
 import type { SceneEdits } from './renderer.ts';
 import { staticChunksOfBuild } from './static-edits.ts';
-import type { StaticPlan } from './static-plan.ts';
+import type { StaticPlan } from './static-merge.ts';
 import { strideOf } from './vertex-layout.ts';
 
 /** SceneEdits.groupUsers and groupKeys of a material set built for `n` materials. */

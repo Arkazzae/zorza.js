@@ -46,7 +46,7 @@ import type { FrameResources } from './environment.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment } from './environment-webgpu.ts';
 import { createEnvironmentStore, type Environment, type EnvironmentBinding, type EnvironmentStore } from './environments.ts';
 import { buildStaticWorld, cullChunks, planStatics, type StaticWorld, type StaticWorldInput } from './static-world.ts';
-import { CULL_HIERARCHY, useHierarchy } from './static-plan.ts';
+import { CULL_HIERARCHY, useHierarchy } from './static-merge.ts';
 import type { CutoffDesc } from './cutoff.ts';
 import type { StaticChunks } from './static-edits.ts';
 import { planStretch } from './stretch.ts';

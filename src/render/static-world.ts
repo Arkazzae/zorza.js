@@ -46,8 +46,7 @@ import { ALPHA_BLEND, FEATURE_FOG, materialDisplacement, type MaterialSet } from
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
 import type { MorphMeshes } from './morph.ts';
 import { morph } from './morph-load.ts';
-import { staticAxes, staticUniform } from './static-merge.ts';
-import { planStatics, staticCell, staticReadsTargets, type StaticPlan } from './static-plan.ts';
+import { staticAxes, staticUniform, planStatics, staticCell, staticReadsTargets, type StaticPlan } from './static-merge.ts';
 
 export { planStatics, staticCell, staticReadsTargets, type StaticPlan };
 

@@ -11,7 +11,7 @@
 // table is the views' caster order ranges (ShadowViews.order), bound in place of the dynamic set's draw order while
 // the pass draws.
 //
-// The cascades fit against the box of the statics (static-plan.ts fitGlStaticBounds), which is StaticWorld.bounds for the
+// The cascades fit against the box of the statics (static-merge.ts fitGlStaticBounds), which is StaticWorld.bounds for the
 // same content unless the WebGPU scene merged some statics (a merged mesh's box is that of its moved vertices).
 
 import type { Gl } from '../../gpu/gl.ts';

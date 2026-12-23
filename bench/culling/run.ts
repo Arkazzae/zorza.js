@@ -1,7 +1,7 @@
 // CPU cost of culling, flat loop against hierarchy (src/render/cull-tree.ts): static chunks as WebGPU culls them and
 // static instances as WebGL 2 prepares them, at 1k, 10k and 100k, under a camera that sees most of the scene and one
 // that sees little of it. No GPU: the instance path's writeBuffer does nothing, so its time is culling and draw-list
-// building alone. It is where the thresholds of static-plan.ts CULL_HIERARCHY come from. `node bench/culling/run.ts`.
+// building alone. It is where the thresholds of static-merge.ts CULL_HIERARCHY come from. `node bench/culling/run.ts`.
 
 import { ChunkTree, InstanceGroups } from '../../src/render/cull-tree.ts';
 import { cullChunks, type StaticWorld } from '../../src/render/static-world.ts';

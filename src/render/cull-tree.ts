@@ -1,5 +1,5 @@
 // Bounding volume hierarchies for the CPU frustum tests of a large scene, loaded only when a scene's counts choose them
-// (static-plan.ts CULL_HIERARCHY). Both give exactly the list the flat loop gives, in the flat loop's order, so masks,
+// (static-merge.ts CULL_HIERARCHY). Both give exactly the list the flat loop gives, in the flat loop's order, so masks,
 // near-first order, blend order, batching and prerecorded bundles are those of the flat loop:
 //
 //   ChunkTree       static chunks (static-world.ts cullChunks), a tree over their boxes;

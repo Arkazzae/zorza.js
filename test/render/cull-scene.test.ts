@@ -9,7 +9,7 @@ import type { MeshDesc, StaticInstanceDesc } from '../../src/scene-contract/cont
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { RenderScene } from '../../src/render/renderer.ts';
 import type { GlRenderScene } from '../../src/render/gl/scene.ts';
-import { CULL_HIERARCHY } from '../../src/render/static-plan.ts';
+import { CULL_HIERARCHY } from '../../src/render/static-merge.ts';
 import { DRAW_FIELDS } from '../../src/render/draw-list.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
