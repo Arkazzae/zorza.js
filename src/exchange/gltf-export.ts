@@ -18,6 +18,7 @@ import {
 import { deflateRaw } from '../pack/deflate.ts';
 import { encodeRgbaPng } from '../pack/png-write.ts';
 import { Losses, type ExchangeLoss } from './common.ts';
+import { hasLightmapUvs } from './mesh-data.ts';
 import { DEFAULT_MATERIALS, resolveMaterial, type ResolvedMaterial } from '../render/content-defaults.ts';
 import { indexByName } from '../scene/object-names.ts';
 import { resolveContent } from '../scene/named.ts';
@@ -211,7 +212,8 @@ interface DecodedMesh {
   readonly indices: Uint32Array[];
   position: number;
   normal: number;
-  tangent: number | null;
+  /** The accessor of the tangents, written when first asked for; null where the mesh has none. */
+  tangent(): number | null;
   uv0: number;
   uv1: number | null;
   color: number | null;
@@ -337,11 +339,12 @@ function decodeMesh(ctx: Context, mesh: MeshDesc): DecodedMesh {
     return out;
   };
   const bin = ctx.bin;
+  let tangentAccessor: number | null = null;
   return {
     indices,
     position: bin.accessor(position, 'VEC3', count, ARRAY_BUFFER, { min, max }),
     normal: bin.accessor(normal, 'VEC3', count, ARRAY_BUFFER),
-    tangent: tangents ? bin.accessor(tangent, 'VEC4', count, ARRAY_BUFFER) : null,
+    tangent: () => tangents ? tangentAccessor ??= bin.accessor(tangent, 'VEC4', count, ARRAY_BUFFER) : null,
     uv0: bin.accessor(uv0, 'VEC2', count, ARRAY_BUFFER),
     uv1: mesh.secondaryUv ? bin.accessor(floats('secondaryUv', mesh.secondaryUv, 2), 'VEC2', count, ARRAY_BUFFER) : null,
     color: color ? bin.accessor(color, 'VEC4', count, ARRAY_BUFFER, { normalized: true }) : null,
@@ -365,7 +368,8 @@ function primitivesOf(ctx: Context, mesh: MeshDesc, decoded: DecodedMesh, materi
     const data = top < 0xffff ? Uint16Array.from(indices) : indices;
     const attributes: Json = { POSITION: decoded.position, NORMAL: decoded.normal, TEXCOORD_0: decoded.uv0 };
     const normalMapped = desc.unlit !== true && (desc.normalTexture !== undefined || desc.clearcoat?.normalTexture !== undefined);
-    if (normalMapped && decoded.tangent !== null) attributes.TANGENT = decoded.tangent;
+    const tangent = normalMapped ? decoded.tangent() : null;
+    if (tangent !== null) attributes.TANGENT = tangent;
     if (decoded.uv1 !== null) attributes.TEXCOORD_1 = decoded.uv1;
     if (decoded.color !== null) attributes.COLOR_0 = decoded.color;
     for (const [name, accessor] of decoded.custom) attributes[name] = accessor;
@@ -754,6 +758,7 @@ export function exportGltf(input: GltfExportInput, options: GltfExportOptions = 
         let data = decoded.get(n.mesh);
         if (!data) {
           if (mesh.layout === 'skinned') ctx.losses.once(`mesh '${mesh.name}'.skin`, 'joints and weights are not written; the mesh is at its bind pose');
+          if (hasLightmapUvs(mesh)) ctx.losses.once(`mesh '${mesh.name}'.lightmapUvs`, 'the second UV set is not written');
           if (mesh.morph) ctx.losses.once(`mesh '${mesh.name}'.morph`, 'morph targets are not written');
           if (mesh.clusterLod || mesh.clusterStream) ctx.losses.once(`mesh '${mesh.name}'.clusterLod`, 'cluster levels of detail are not written');
           decoded.set(n.mesh, data = decodeMesh(ctx, mesh));
