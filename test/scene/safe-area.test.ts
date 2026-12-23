@@ -7,8 +7,7 @@ import { A_X, A_Y, addWorldAnchor, anchorOffset, createAnchors, projectAnchors }
 import { rayFromCss } from '../../src/input/picking.ts';
 import * as ray from '../../src/core/math/ray.ts';
 import { createCascadeFit, fitCascade } from '../../src/render/shadow-math.ts';
-import { taaBeginFrame, type TaaClock } from '../../src/render/taa-math.ts';
-import { createViewRecord } from '../../src/render/view-record.ts';
+import { taaBeginFrame, type TaaClock, createViewRecord } from '../../src/render/taa-math.ts';
 import { createEngine } from '../../src/engine.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 

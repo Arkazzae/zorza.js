@@ -42,7 +42,7 @@ import { createCamera, type Camera, type CameraOptions } from './scene-contract/
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
 import { checkLightCulling, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
 import type { GpuViewSample } from './gpu/gpu-sample.ts';
-import type { ViewRecord } from './render/view-record.ts';
+import type { ViewRecord } from './render/taa-math.ts';
 import type { ViewRect, PointerViews } from './scene-contract/views.ts';
 import type { EngineViews } from './engine-views.ts';
 import type { FrameQueue } from './engine-frame-queue.ts';
@@ -89,7 +89,7 @@ export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
 export { impostorQuad } from './asset/impostor-mesh.ts';
 export { ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, viewAt, toOutputPixels, type ViewRect } from './scene-contract/views.ts';
 export type { GpuViewSample } from './gpu/gpu-sample.ts';
-export type { ViewRecord, ViewInvalidation } from './render/view-record.ts';
+export type { ViewRecord, ViewInvalidation } from './render/taa-math.ts';
 export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
 export type { TextureImage, TexturePixels } from './scene-contract/content-types.ts';
 export type { BlockFormat, CompressedLevels } from './gpu/texture-levels.ts';

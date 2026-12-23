@@ -7,9 +7,18 @@ import { test } from 'node:test';
 
 import * as mat4 from '../../src/core/math/mat4.ts';
 import {
-  TAA_ALPHA, TAA_INVALID_VELOCITY, TAA_JITTER_LENGTH, TAA_RG11B10_CHROMA, taaBeginFrame, taaJitter, taaJitterLength, taaResolve, type TaaClock, type TaaFrame,
+  TAA_ALPHA,
+  TAA_INVALID_VELOCITY,
+  TAA_JITTER_LENGTH,
+  TAA_RG11B10_CHROMA,
+  taaBeginFrame,
+  taaJitter,
+  taaJitterLength,
+  taaResolve,
+  type TaaClock,
+  type TaaFrame,
+  createViewRecord,
 } from '../../src/render/taa-math.ts';
-import { createViewRecord } from '../../src/render/view-record.ts';
 import type { Camera } from '../../src/scene-contract/camera.ts';
 
 const W = 16, H = 12;

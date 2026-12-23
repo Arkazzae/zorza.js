@@ -18,7 +18,28 @@ import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, sh
 import { release, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene-contract/camera.ts';
-import { createViewRecord, type ViewRecordWriter } from './view-record.ts';
+import {
+  createViewRecord,
+  type ViewRecordWriter,
+  TAA_VELOCITY_PARAMS,
+  TAA_VELOCITY_VIEW,
+  taaBeginFrame,
+  taaSource,
+  trackPanels,
+  TP_PREV,
+  VEL_INV_VIEW_PROJ,
+  VEL_PREV_VIEW_PROJ,
+  VEL_RECT,
+  VV_CURRENT,
+  VV_HOOK,
+  VV_JITTERED,
+  VV_PREVIOUS,
+  VV_RECT,
+  VV_REGIONS,
+  createTaaBornSlots,
+  findBornSlots,
+  type TaaBornSlots,
+} from './taa-math.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from './draw-list.ts';
 import { DEPTH_FORMAT, ensureMorphLayouts, materialLayoutFor, type ForwardPipelines } from './forward-pipelines.ts';
 import { CUSTOM_VARIANT_FIRST, variantHook, variantWord } from './forward-variants.ts';
@@ -34,10 +55,6 @@ import type { Renderer, RenderScene } from './renderer.ts';
 import type { Stats } from './stats.ts';
 import type { RenderTargets } from './targets.ts';
 import { encodeTaaPass, initTaaPass, prepareTaaResolve, releaseTaaPass, resizeTaaPass, type TaaInputs, type TaaPass } from './taa.ts';
-import {
-  TAA_VELOCITY_PARAMS, TAA_VELOCITY_VIEW, taaBeginFrame, taaSource, trackPanels, TP_PREV, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, VV_CURRENT,
-  VV_HOOK, VV_JITTERED, VV_PREVIOUS, VV_RECT, VV_REGIONS, createTaaBornSlots, findBornSlots, type TaaBornSlots,
-} from './taa-math.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 
 const FRAGMENT = 2;
@@ -79,7 +96,7 @@ export interface TaaFrame {
   reset: boolean;
   /** The scene of the last frame begun: the movers draw its instances. */
   scene: RenderScene | null;
-  /** A single camera's view record (view-record.ts); a camera view writes its slot's instead. */
+  /** A single camera's view record (taa-math.ts); a camera view writes its slot's instead. */
   readonly record: ViewRecordWriter;
   /** Last frame's unjittered view-projection, and this frame's resolve uniform's reprojection. */
   readonly prevViewProj: Float32Array;

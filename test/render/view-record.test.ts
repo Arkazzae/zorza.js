@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { createEngine, lookAt, type Camera, type SceneContent, type ViewList, type ViewRecord } from '../../src/engine.ts';
-import { createViewRecord } from '../../src/render/view-record.ts';
+import { createViewRecord } from '../../src/render/taa-math.ts';
 import { createCamera, updateCamera } from '../../src/scene-contract/camera.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';

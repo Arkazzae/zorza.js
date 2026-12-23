@@ -32,7 +32,7 @@ import type { Stats } from '../stats.ts';
 import type { GlRenderScene } from './scene.ts';
 
 import type { GlTaa } from './taa.ts';
-import { createViewRecord, type ViewRecordWriter } from '../view-record.ts';
+import { createViewRecord, type ViewRecordWriter } from '../taa-math.ts';
 import type { GpuViewSample } from '../../gpu/gpu-sample.ts';
 import type { GlTimer } from '../../gpu/gl-timer.ts';
 import type { GlPrograms } from './programs.ts';

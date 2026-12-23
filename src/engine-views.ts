@@ -6,7 +6,7 @@ import { fail } from './core/assert.ts';
 import type { Clock } from './core/clock.ts';
 import type { ViewHistory } from './render/temporal-view.ts';
 import type { GpuViewSample } from './gpu/gpu-sample.ts';
-import type { ViewRecordWriter } from './render/view-record.ts';
+import type { ViewRecordWriter } from './render/taa-math.ts';
 import type { CameraView, Scene, ViewList } from './engine.ts';
 import type { FrameTime, RenderBackend, ViewListCore } from './render/backend.ts';
 import { ALL_VISIBILITY, CANVAS, type PointerViews, type ViewPlan } from './scene-contract/views.ts';
