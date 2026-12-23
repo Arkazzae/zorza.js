@@ -32,6 +32,7 @@
             "guides/lights-and-shadows",
             "guides/fog",
             "guides/backgrounds",
+            "guides/captured-environments",
             "guides/water-and-atmosphere",
             "guides/particles",
             "guides/post-processing-and-quality"
@@ -147,6 +148,16 @@
       "source": "docs/reference/api/background.md",
       "guides": [{ "pages": [{ "doc": "guides/backgrounds", "alias": true }] }],
       "api": [{ "pages": ["reference/api/background"] }]
+    },
+    {
+      "id": "capture",
+      "name": "Captured environments",
+      "import": "zorzajs/capture",
+      "importLine": "import { createCubeCapture } from 'zorzajs/capture';",
+      "summary": "Environments for reflections and probes, captured from the scene.",
+      "source": "docs/reference/api/capture.md",
+      "guides": [{ "pages": [{ "doc": "guides/captured-environments", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/capture"] }]
     },
     {
       "id": "editing",
