@@ -64,7 +64,7 @@ const sets: Record<string, Run[]> = {
   checks: [
     ['full', 'mode=full', fast.port], ['stream', 'mode=stream', fast.port],
     ['images-full', 'mode=images-full', fast.port], ['images-stream', 'mode=images-stream', fast.port],
-    ['evict', 'mode=stream&scenario=evict&cap=32', fast.port],
+    ['evict', 'mode=stream&scenario=evict&cap=24', fast.port],
     ['cancel', 'mode=stream&scenario=cancel', slow.port], ['cancel-images', 'mode=images-stream&scenario=cancel', slow.port],
     ['fault', `mode=stream&scenario=fault&${faults()}`, fast.port],
   ],
