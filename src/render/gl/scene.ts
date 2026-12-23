@@ -48,7 +48,7 @@ import { forwardVariantsFor, type FeatureTable, hookTools, usesGeometryHooks, pl
 import type { QualityKnobs } from '../quality.ts';
 import type { FrameTime, SceneOptions } from '../renderer.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
-import { createSplitRequest, type SplitRequest } from '../split-request.ts';
+import { createSplitRequest, type SplitRequest } from '../environment.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import {
