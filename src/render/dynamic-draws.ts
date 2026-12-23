@@ -269,6 +269,8 @@ export interface WebGpuDynamicStores extends DynamicStores {
 }
 
 export interface DynamicSet<S extends DynamicStores = DynamicStores> {
+  /** The scene's background (zorzajs/background), drawn after the solids; absent without one. */
+  sky?: import('./background-common.ts').BackgroundState;
   /** Copy followed body poses before resolving child transforms. */
   syncFollowers?: () => void;
   /** Write the poses of changed scene groups (scene/groups.ts) before the flush. */

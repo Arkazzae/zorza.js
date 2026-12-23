@@ -726,6 +726,7 @@ function buildGlTaa(
       const blend = settings.taaBlend;
       u[TP_PREV + 2] = blend > 0 && blend <= 1 ? blend : 0.1;
       u[TP_PREV + 3] = fresh ? 1 : 0;
+      (taa.scene as GlRenderScene | null)?.dynamic.sky?.lock(taa.reproject, taa.viewScale);
       u.set(taa.reproject, TP_REPROJECT);
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.historyFbo[w]);
       gl.useProgram(resolveProgram);

@@ -330,6 +330,8 @@ function encodeSolids(
     if (bundles !== null) pending[n++] = bundles[0];
   }
   executeBatched(p, pass, n);
+  // The background, at the far depth, writes none: the dynamic solids drawn after it cover it.
+  dyn.sky?.encode!(p);
   return encodeDraws(p, dyn.list, 0, end, dynResources);
 }
 

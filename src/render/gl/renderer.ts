@@ -966,6 +966,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const skip = req.skipBlended, lines = scene.lines;
       let opaqueDepth: GlTexture | null = null;
       let triangles = drawList(scene, 0, split || skip ? dyn.glassStart : dyn.opaqueEnd);
+      dyn.sky?.draw!();
       let lineDraws = 0;
       gl.disable(gl.CULL_FACE); // the line quads face the screen: neither side is culled
       // Signed (every bit is -1), as prepareDynamicAt's mask: a small integer is not boxed on the way.

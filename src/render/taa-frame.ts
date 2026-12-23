@@ -686,6 +686,7 @@ export function encodeTaaFrame(tf: TaaFrame, encoder: GPUCommandEncoder, t: Rend
   if (tf.viewScale) taaSource(tf.pass.data, tf, rw, rh, up);
   const inputs = tf.inputs;
   inputs.color = scene; inputs.format = format; inputs.depth = depth; inputs.velocity = tf.velocityView!; inputs.renderWidth = ow; inputs.renderHeight = oh;
+  tf.scene?.dynamic.sky?.lock(tf.reproject, tf.viewScale);
   inputs.reproject = tf.reproject; inputs.reset = tf.reset;
   const resolved = encodeTaaPass(tf.pass, encoder, inputs);
   if (tf.previousDepth !== null) {

@@ -177,6 +177,8 @@ test('every table (each defineStruct in src) follows the WGSL alignment rules', 
  * must leave the list.
  */
 const HAND_LAID: Record<string, string> = {
+  'shaders/background.wgsl.ts:BackgroundUniform': 'the background block (96 B): intensity, yaw, mode, image fit, then the hook\'s parameters laid out from its declaration',
+  'shaders/gl/background.glsl.ts:Background': 'the GLSL copy of BackgroundUniform',
   'src/render/line-hooks.ts:LineHook': 'line hook block (64 B): user values, then parameters laid out from the hook declaration',
   'src/render/gl/hooks.ts:${GL_LINE_HOOK_BLOCK}': 'the GLSL copy of LineHook',
   'src/render/gl/screen-decls.ts:${SCREEN_PARAMS_BLOCK}': 'a screen hook\'s parameters, laid out from its own declaration list',
