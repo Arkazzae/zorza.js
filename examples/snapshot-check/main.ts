@@ -4,13 +4,19 @@
 //   restored    the second engine draws the same picture, to the bit;
 //   again       saving the restored scene gives the same text, byte for byte;
 //   subtree     a group saved alone, removed from the running scene and added again draws the same picture;
-//   changed     a snapshot whose asset bytes changed is refused and names the asset.
+//   changed     a snapshot whose asset bytes changed is refused and names the asset;
+//   carried     a packed door and its lamp, moved by the group that holds them, are restored where they are;
+//   released    the same after the node let go of the door, which linked again in the restored scene does not jump and
+//               moves as the saved one does.
 // ?backend=webgl2 runs every case on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/snapshot-check/index.html --frames 3 [--url-params backend=webgl2]
 
 import { box } from '../../src/asset/primitives.ts';
+import { addAuthoredModel } from '../../src/asset/authored-visibility.ts';
+import { openPack } from '../../src/asset/pack-reader.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
+import { buildPack, glbFromGltf } from '../../src/pack/index.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import { addSubtree, restoreScene, saveScene, snapshotToJson } from '../../src/snapshot/index.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
@@ -94,6 +100,85 @@ function edit(scene: Scene, camera: Camera): void {
   lookAt(camera, 3.5, 3.5, 6, 0, 0.6, 0);
 }
 
+/** A leaf on a hinge, and a lamp the hinge carries (source 0), packed as an authored model. */
+async function packDoor(): Promise<Uint8Array> {
+  const leaf = new Float32Array([
+    0, 0, 0, 1.2, 0, 0, 1.2, 2, 0, 0, 0, 0, 1.2, 2, 0, 0, 2, 0,
+    0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1,
+  ]);
+  const source = {
+    asset: { version: '2.0' },
+    buffers: [{ uri: 'leaf.bin', byteLength: leaf.byteLength }],
+    bufferViews: [{ buffer: 0, byteLength: 72 }, { buffer: 0, byteOffset: 72, byteLength: 72 }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 6, type: 'VEC3', min: [0, 0, 0], max: [1.2, 2, 0] },
+      { bufferView: 1, componentType: 5126, count: 6, type: 'VEC3' },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, material: 0 }] }],
+    materials: [{ name: 'leaf', doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [0.8, 0.5, 0.2, 1], metallicFactor: 0 } }],
+    extensionsUsed: ['KHR_lights_punctual'],
+    extensions: { KHR_lights_punctual: { lights: [{ type: 'point', color: [0.3, 1, 0.5], intensity: 14, range: 6 }] } },
+    nodes: [
+      { name: 'Hinge', translation: [-1.5, 0, 0], children: [1, 2] },
+      { name: 'Leaf', mesh: 0 },
+      { name: 'Lamp', translation: [0.6, 1.5, 0.8], extensions: { KHR_lights_punctual: { light: 0 } } },
+    ],
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+  };
+  const glb = await glbFromGltf(JSON.stringify(source), { resolve: () => new Uint8Array(leaf.buffer) });
+  return buildPack([{ file: 'door.glb', bytes: glb, authored: true }]).bytes;
+}
+
+/** The packed door moved by a group, saved while the group holds it and after it let go. */
+async function movedDoor(first: Rig, second: Rig): Promise<void> {
+  const bytes = await packDoor();
+  const pack = await (await openPack(bytes)).content();
+  // The pack's meshes and materials come first, so the placement's indices hold; the ground follows them.
+  const withDoor = (): SceneContent => ({
+    meshes: [...pack.meshes, buildMesh({ name: 'ground', positions: [-7, 0, -7, 7, 0, -7, 7, 0, 7, -7, 0, 7], indices: [0, 2, 1, 0, 3, 2], material: pack.materials.length })],
+    materials: [...pack.materials, { name: 'ground', color: [0.5, 0.5, 0.5], roughness: 0.9 }],
+    textures: pack.textures,
+    statics: [{ mesh: pack.meshes.length }],
+    lights: [{ name: 'sun', kind: 'directional', direction: [-0.3, -1, -0.5], intensity: 1 }],
+  });
+  const resolve = (): { content: SceneContent; pack: typeof pack; assets: { door: Uint8Array } } =>
+    ({ content: withDoor(), pack, assets: { door: bytes } });
+  const camera = first.engine.createCamera();
+  lookAt(camera, 3.5, 3.5, 6, 0, 0.6, 0);
+
+  for (const released of [false, true]) {
+    const scene = await first.engine.createScene(withDoor(), { groups: true, maxLights: 4 });
+    const model = addAuthoredModel(scene, pack, 'door');
+    const rest = draw(first, scene, camera);
+    const group = scene.createGroup();
+    const node = group.add(model.node(0));
+    group.position.set(1.5, 0.2, -0.5);
+    group.rotation.set(0, 0.9, 0);
+    if (released) { draw(first, scene, camera); node.detach(); }
+    const moved = draw(first, scene, camera);
+    const text = snapshotToJson(saveScene(scene, { assets: { door: bytes }, placements: { door: model }, cameras: { main: camera } }));
+    const r = await restoreScene(second.engine, text, { resolve });
+    const eye = r.cameras.main;
+    const got = diffImages(draw(second, r.scene, eye), moved, W);
+    const shift = diffImages(moved, rest, W).pixels;
+    if (!released) check('carried', shift > 1000 && got.pixels === 0, { shift, ...got });
+    else {
+      // Linked again, then carried the same way in both scenes.
+      const holds = [scene.createGroup(), r.scene.createGroup()];
+      holds[0].add(model.node(0));
+      holds[1].add(r.placements.door.node(0));
+      const linked = diffImages(draw(second, r.scene, eye), moved, W);
+      for (const hold of holds) hold.position.set(-0.8, 0, 0.6);
+      const after = draw(first, scene, camera);
+      const again = diffImages(draw(second, r.scene, eye), after, W);
+      const step = diffImages(after, moved, W).pixels;
+      check('released', shift > 1000 && got.pixels === 0 && linked.pixels === 0 && step > 1000 && again.pixels === 0,
+        { shift, restored: got.pixels, linked: linked.pixels, step, again: again.pixels });
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const first = await rig();
   check('backend', first.engine.backend === BACKEND, { backend: first.engine.backend, asked: BACKEND });
@@ -139,6 +224,8 @@ async function main(): Promise<void> {
   await restoreScene(second.engine, text, { resolve: () => ({ ...resolve(), assets: { level: ASSET.slice(1) } }) })
     .catch((e: Error) => { refused = e.message; });
   check('changed', refused.includes("the asset 'level' changed"), { refused: refused.slice(0, 90) });
+
+  await movedDoor(first, second);
 
   check('clean', first.engine.stats.gpuErrors === 0 && second.engine.stats.gpuErrors === 0 && second.engine.stats.lateCompiles === 0,
     { gpu: first.engine.stats.gpuErrors + second.engine.stats.gpuErrors, late: second.engine.stats.lateCompiles });
