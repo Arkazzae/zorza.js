@@ -1,6 +1,6 @@
 # Editing API
 
-Rectangle selection and a transform gizmo, for editors. The [editing guide](../../guides/editing.md) shows them at work.
+Rectangle selection, selected-object outlines and a transform gizmo, for editors. The [editing guide](../../guides/editing.md) shows them at work.
 
 ```ts
 import { createGizmo, selectRect } from 'zorzajs/editing';
@@ -18,6 +18,7 @@ if (picked.objects[0]) gizmo.attach(picked.objects[0]);
 | `readTransform` | `(scene, object: GizmoObject, out?: GizmoTransform) => GizmoTransform` | Returns the pose of an object in its parent's space. |
 | `applyTransform` | `(scene, object: GizmoObject, t: GizmoTransform) => void` | Writes a pose, only the parts that differ. |
 | `createTransform` | `() => GizmoTransform` | Returns the identity pose. |
+| `createOutline` | `(scene) => Promise<Outline>` | From 0.9.0. Outlines what you select. See [Outline](#outline). |
 
 A bad option, a destroyed scene or a removed object throws `EngineError`.
 
@@ -132,3 +133,64 @@ A parent may be turned, scaled or mirrored: handles move the object where the po
 | `changed` | Whether the two differ. |
 
 A `GizmoTransform` holds `position`, `quaternion` and `scale` as `Float64Array`s, in the parent's space.
+
+## Outline
+
+From 0.9.0, `createOutline(scene)` draws a coloured line around selected objects, groups, instances and statics. The first call loads its code and compiles its pipelines. A scene has one outline: a later call returns it until it is destroyed.
+
+```ts
+import { createOutline } from 'zorzajs/editing';
+
+const outline = await createOutline(scene);
+const chosen = outline.createSet({ color: [1, 0.35, 0.01, 1], width: 3 });
+if (scene.pick(ray, hit)) chosen.select(hit);
+```
+
+The line is drawn after temporal antialiasing, the screen passes and the output pass, so it enters no history and does not shimmer. It is drawn on the canvas, in every canvas view with that view's `mask`. A view into a texture has none. Where objects overlap, the set of the nearer one shows.
+
+### Outline methods
+
+| Method | What it does |
+| --- | --- |
+| `createSet(style?)` | Returns an empty `OutlineSet`. Throws past 8 live sets. |
+| `clear()` | Empties every set. |
+| `prepare()` | Compiles pipelines for meshes and materials that scene edits added. Until then such an object is left out, and reported once to `EngineOptions.onError`. |
+| `destroy()` | Releases everything. A second call does nothing. |
+
+### Outline style
+
+<!-- members: zorzajs/editing OutlineStyle -->
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `color` | `[1, 0.35, 0.01, 1]` | Linear RGB and opacity, each channel drawn from 0 to 1. |
+| `width` | `2` | Output pixels outside the object, above 0 and at most 16. |
+| `occluded` | `0.35` | Opacity, times the colour's, where another surface hides the object. `0` hides it, `1` draws it as the rest. |
+
+### Outline sets
+
+| Member | What it does |
+| --- | --- |
+| `add(what)` | Adds an object, a group, a pick result, a block member or the index of a static. Returns `false` when it is held or names nothing. Allocates. |
+| `addAll(picked)` | Adds the objects, members and statics of a `selectRect` result, but not its groups. Returns how many were new. Adds nothing when one is refused. |
+| `delete(what)` | Removes what an earlier `add` of the same thing put in. Returns `false` when it was not there. |
+| `select(what)` | Replaces the selection. |
+| `clear()` | Empties the set. |
+| `count` | Entries held. A group counts once. |
+| `width`, `occluded`, `setColor(r, g, b, a?)` | Change the style. They allocate nothing. |
+| `remove()` | Drops the set and frees its place. |
+
+`what` is an `Instance`, a `SceneNode`, the index of a static or an `OutlinePick`. A `MeshHit` is an `OutlinePick`: `object`, `block` with `blockIndex`, or `staticIndex`, narrowed to one imported copy by `sourceNode` and `sourceInstance`. A member `{ block, index }` of a rectangle selection or a gizmo is one too. A group covers what is under it at each frame. A removed object leaves its set at the next frame.
+
+Bad input throws `EngineError`: a width or opacity out of range, an object of another scene, a removed object, or a static that is not in the scene.
+
+### What it costs and keeps
+
+With nothing selected a frame has no extra pass or target. With a selection each view has three targets of its size. They are released when the view is resized, when the selection is empty, and by `destroy()` or `scene.destroy()`. Releasing a view list does not release them: clear the sets, or destroy the outline, to free them early.
+
+### Outline limits
+
+- A static needs `MeshDesc.pick` on its mesh. One whose mesh was merged into static geometry also needs `SceneOptions.keepMergedSources`.
+- An editable scene outlines objects and blocks, not statics or imported instanced copies.
+- Blended and glass surfaces are outlined by their full geometry. Cut-outs of `alphaMode: 'mask'` and vertex hooks are followed, a hook's own `discard` is not.
+- Impostors are left out.
+- With `occluded` below 1, surfaces that do not write depth, such as water and blended materials, do not count as hiding.

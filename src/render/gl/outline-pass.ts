@@ -1,6 +1,6 @@
 // The selected-object outline on WebGL 2: the twin of render/outline-pass.ts, which describes the passes. The mask is
 // drawn with the shadow depth programs (hooks included) into a DEPTH24_STENCIL8 texture, the stencil holding the set's
-// number. Loaded by the first Scene.createOutline.
+// number. Loaded by the first createOutline.
 
 import { fail } from '../../core/assert.ts';
 import { finishProgram, startProgram, type Gl } from '../../gpu/gl.ts';
