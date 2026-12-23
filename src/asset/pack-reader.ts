@@ -70,8 +70,8 @@ async function inflate(stored: Uint8Array, rawLength: number, what: string): Pro
   const reader = ds.readable.getReader();
   const writing = writer.write(stored as Uint8Array<ArrayBuffer>).then(() => writer.close());
   writing.catch(() => {}); // the read side reports the same failure
-  // DEFLATE gives at most 1032 bytes for one, so a claim past that reserves no more and fails below.
-  const out = new Uint8Array(Math.min(rawLength, stored.length * 1032));
+  // DEFLATE gives at most 1032 bytes for one, so a claim past twice that reserves no more and fails below.
+  const out = new Uint8Array(Math.min(rawLength, stored.length * 2e3));
   let pos = 0;
   try {
     for (;;) {
@@ -610,7 +610,7 @@ export interface PackLines {
 
 /** The floats of a section, viewed in place: every section the reader hands out starts on a 4-byte boundary. */
 function f32Of(bytes: Uint8Array): Float32Array {
-  return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 2);
+  return f32View(bytes, 0, bytes.byteLength >> 2);
 }
 
 function u32Of(bytes: Uint8Array): Uint32Array {
