@@ -208,7 +208,6 @@ export function installFakeWebGpu(options: {
       draw(): void {},
       drawIndexed(): void {},
       drawIndexedIndirect(args: Refs): void { refs.push(present(args, 'drawIndexedIndirect')); },
-      dispatchWorkgroups(): void {},
       setViewport(): void {},
       setScissorRect(): void {},
       setBlendConstant(): void {},
