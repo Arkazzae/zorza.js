@@ -75,8 +75,8 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| 86-1 Ordered pass chain | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
-| 86-2 Water with contact lighting | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 86-1 Ordered pass chain | A | done | [Chain tests](../../test/render/screen-chain.test.ts) and [release tests](../../test/render/screen-chain-teardown.test.ts); [the page](../../examples/pass-chain-check/main.ts) passes on both backends. |
+| 86-2 Water with contact lighting | A | done | [The chain page](../../examples/pass-chain-check/main.ts) shows water and contact lighting together, on both backends; the outline is row 86-3. |
 | 86-3 Selection mask and outline | A | absent | No mask or outline pass in [the post chain](../../src/render/post-chain.ts). |
 | 86-4 Video uploads | B | absent | [Texture images](../../src/scene-contract/content-types.ts) take no video source. |
 | 86-5 Typed 3D and array textures | B | absent | Hooks bind [2D textures](../../src/render/bindings.ts) only. |
@@ -87,7 +87,7 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
 | 87-1 Screen-space reflections | A | partial | [Passes and CPU twin](../../examples/support/ssr/ssr-math.ts) exist outside the engine; no setting, inputs or probe fallback. |
-| 87-2 Water reflections selectable on their own | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 87-2 Water reflections selectable on their own | A | done | [The chain page](../../examples/pass-chain-check/main.ts) turns water reflections off alone; [the water page](../../examples/water-check/main.ts) passes on both backends. |
 | 87-3 GTAO with a world radius | A | absent | The forward pass writes no [normal or ambient target](../../src/render/forward-pass.ts). |
 | 87-4 FXAA | A | done | [The antialias page](../../examples/antialias-check/main.ts): nearer the reference, equal to its CPU twin, on both backends. |
 | 87-5 SSAO evaluation | B | partial | [`contactLighting`](../../src/materials/interior.ts) is the candidate; it is not compared with GTAO. |
