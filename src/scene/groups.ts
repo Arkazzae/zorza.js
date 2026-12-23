@@ -41,8 +41,8 @@ export interface AuthoredNode {
   readonly _lights: readonly Light[];
   /** @internal The pose of a part that is a copy of a shared mesh (asset/place-copies.ts). */
   readonly _poseCopy: (copy: MeshPlacement, delta: Float64Array, out: Float32Array, at: number, scale: { [axis: number]: number }) => void;
-  /** @internal Position and direction of each light at rest, six numbers a light. */
-  readonly _restLights: Float64Array;
+  /** @internal The same, node by node of the subtree, this one first. */
+  readonly _entries: readonly AuthoredPiece[];
   /** @internal A rigid frame at the node's origin at rest: position, 1, quaternion. */
   readonly _rest: Float64Array;
   /** @internal Where the groups last put that frame. */
@@ -51,6 +51,20 @@ export interface AuthoredNode {
   _setShown(shown: boolean): void;
   /** @internal Freed from its group; `own` is the group node's own flag. */
   _release(own: boolean): void;
+}
+
+/**
+ * @internal What one source node of an AuthoredNode holds. `at` is where the groups last put what the file baked there
+ * (translation, scale, rotation), and `rel` is that within the movement of the whole subtree: a node under it may have
+ * been moved alone before.
+ */
+export interface AuthoredPiece {
+  readonly parts: readonly Instance[];
+  readonly light: Light | undefined;
+  /** The light's position and direction before `at`, six numbers. */
+  readonly restLight: Float64Array | undefined;
+  readonly at: Float64Array;
+  readonly rel: Float64Array;
 }
 
 /** Levels in a chain of nodes, the root included. */
@@ -623,45 +637,103 @@ function applyAuthored(n: SceneNode): void {
   delta[2] = w[2] - (vz + qw * tz + qx * ty - qy * tx);
   delta[3] = s;
   delta[4] = qx; delta[5] = qy; delta[6] = qz; delta[7] = qw;
-  const parts = node._parts;
-  for (let i = 0; i < parts.length; i++) {
-    const o = parts[i];
-    if (!o.alive) continue;
-    const dyn = o._root.dyn!, slot = o._slot(), t = dyn.transforms;
-    for (let k = 0; k < 8; k++) t[slot * 8 + k] = delta[k];
-    if (o._source !== undefined) {
-      // delta ∘ the copy's placement, which is its rest.
-      node._poseCopy(o._source, delta, t, slot * 8, DRAW_IN);
-      if (dyn.st !== null && dyn.st.capable[slot] !== 0) { writeDynamicScale(dyn, slot, n._g.scene.meshNames); continue; }
-      t[slot * 8 + 3] = DRAW_IN[0];
+  for (let e = 0; e < node._entries.length; e++) {
+    const piece = node._entries[e], at = piece.at, parts = piece.parts;
+    compose(at, delta, piece.rel);
+    for (let i = 0; i < parts.length; i++) {
+      const o = parts[i];
+      if (!o.alive) continue;
+      const dyn = o._root.dyn!, slot = o._slot(), t = dyn.transforms;
+      for (let k = 0; k < 8; k++) t[slot * 8 + k] = at[k];
+      if (o._source !== undefined) {
+        // at ∘ the copy's placement, which is its rest.
+        node._poseCopy(o._source, at, t, slot * 8, DRAW_IN);
+        if (dyn.st !== null && dyn.st.capable[slot] !== 0) { writeDynamicScale(dyn, slot, n._g.scene.meshNames); continue; }
+        t[slot * 8 + 3] = DRAW_IN[0];
+      }
+      markDirty(dyn, slot);
     }
-    markDirty(dyn, slot);
+    if (piece.light?.alive) applyAuthoredLight(piece.light, piece.restLight!, at);
   }
-  applyAuthoredLights(node);
 }
 
-function applyAuthoredLights(node: AuthoredNode): void {
-  const lights = node._lights, restLights = node._restLights, s = delta[3], qx = delta[4], qy = delta[5], qz = delta[6], qw = delta[7];
-  for (let i = 0; i < lights.length; i++) {
-    const light = lights[i];
-    if (!light.alive) continue;
-    const list = light._list, at = light.index, kind = list.kind[at], r = i * 6;
-    for (let k = 0; k < 2; k++) {
-      // k 0: the position (scaled and moved); k 1: the direction (turned only).
-      if (k === 0 ? kind === LIGHT_DIRECTIONAL : kind === LIGHT_POINT) continue;
-      const m = k === 0 ? s : 1;
-      const vx = restLights[r + k * 3] * m, vy = restLights[r + k * 3 + 1] * m, vz = restLights[r + k * 3 + 2] * m;
-      const tx = 2 * (qy * vz - qz * vy), ty = 2 * (qz * vx - qx * vz), tz = 2 * (qx * vy - qy * vx);
-      const x = vx + qw * tx + qy * tz - qz * ty, y = vy + qw * ty + qz * tx - qx * tz, z = vz + qw * tz + qx * ty - qy * tx;
-      if (k === 0) {
-        const p = at * LIGHT_FLOATS + L_POS;
-        list.f32[p] = x + delta[0]; list.f32[p + 1] = y + delta[1]; list.f32[p + 2] = z + delta[2];
-        markLight(list, at);
-      } else {
-        const d = at * LIGHT_OWN + O_DIR;
-        list.own[d] = x; list.own[d + 1] = y; list.own[d + 2] = z;
-        writeLightDirection(list, at);
-      }
+function applyAuthoredLight(light: Light, rest: Float64Array, at: Float64Array): void {
+  const list = light._list, i = light.index, kind = list.kind[i];
+  if (kind !== LIGHT_DIRECTIONAL) {
+    turnBy(at, rest, 0);
+    const p = i * LIGHT_FLOATS + L_POS, s = at[W_S];
+    list.f32[p] = s * turned[0] + at[0]; list.f32[p + 1] = s * turned[1] + at[1]; list.f32[p + 2] = s * turned[2] + at[2];
+    markLight(list, i);
+  }
+  if (kind !== LIGHT_POINT) {
+    turnBy(at, rest, 3);
+    const d = i * LIGHT_OWN + O_DIR;
+    list.own[d] = turned[0]; list.own[d + 1] = turned[1]; list.own[d + 2] = turned[2];
+    writeLightDirection(list, i);
+  }
+}
+
+/** v[from .. from + 3) turned by the quaternion of pose q, into `turned`. */
+function turnBy(q: Float64Array, v: Float64Array, from: number): void {
+  const qx = q[W_Q], qy = q[W_Q + 1], qz = q[W_Q + 2], qw = q[W_Q + 3];
+  const vx = v[from], vy = v[from + 1], vz = v[from + 2];
+  const tx = 2 * (qy * vz - qz * vy), ty = 2 * (qz * vx - qx * vz), tz = 2 * (qx * vy - qy * vx);
+  turned[0] = vx + qw * tx + qy * tz - qz * ty;
+  turned[1] = vy + qw * ty + qz * tx - qx * tz;
+  turned[2] = vz + qw * tz + qx * ty - qy * tx;
+}
+
+/** out = a ∘ b for poses of position, one scale and rotation (the layout of _w). `out` is neither of them. */
+function compose(out: Float64Array, a: Float64Array, b: Float64Array): void {
+  turnBy(a, b, 0);
+  const s = a[W_S];
+  out[0] = a[0] + s * turned[0]; out[1] = a[1] + s * turned[1]; out[2] = a[2] + s * turned[2];
+  out[W_S] = s * b[W_S];
+  const qx = a[W_Q], qy = a[W_Q + 1], qz = a[W_Q + 2], qw = a[W_Q + 3];
+  const bx = b[W_Q], by = b[W_Q + 1], bz = b[W_Q + 2], bw = b[W_Q + 3];
+  out[W_Q] = qw * bx + qx * bw + qy * bz - qz * by;
+  out[W_Q + 1] = qw * by - qx * bz + qy * bw + qz * bx;
+  out[W_Q + 2] = qw * bz + qx * by - qy * bx + qz * bw;
+  out[W_Q + 3] = qw * bw - qx * bx - qy * by - qz * bz;
+}
+
+/** out = the inverse of pose a, whose scale is not 0. */
+function invert(out: Float64Array, a: Float64Array): void {
+  out[W_S] = 1 / a[W_S];
+  out[W_Q] = -a[W_Q]; out[W_Q + 1] = -a[W_Q + 1]; out[W_Q + 2] = -a[W_Q + 2]; out[W_Q + 3] = a[W_Q + 3];
+  turnBy(out, a, 0);
+  const s = -out[W_S];
+  out[0] = s * turned[0]; out[1] = s * turned[1]; out[2] = s * turned[2];
+}
+
+/**
+ * Takes a packed node as it is now, before it is linked: its frame's pose, each node's movement within the subtree's,
+ * and the lights' places before their nodes' movement (the game may have moved them).
+ */
+function takeAuthored(node: AuthoredNode): void {
+  const entries = node._entries, root = entries[0].at, back = new Float64Array(8), direction = new Float64Array(8);
+  compose(node._pose, root, node._rest);
+  for (const piece of entries) {
+    const at = piece.at, same = at.every((v, k) => v === root[k]);
+    if (same || root[W_S] === 0) {
+      piece.rel.fill(0);
+      piece.rel[W_S] = 1; piece.rel[W_Q + 3] = 1;
+    } else {
+      invert(back, root);
+      compose(piece.rel, back, at);
+    }
+    const light = piece.light, rest = piece.restLight;
+    if (!light?.alive || at[W_S] === 0) continue;
+    invert(back, at);
+    if (light.kind !== 'directional') {
+      for (let k = 0; k < 3; k++) direction[k] = light.position[k];
+      turnBy(back, direction, 0);
+      for (let k = 0; k < 3; k++) rest![k] = back[W_S] * turned[k] + back[k];
+    }
+    if (light.kind !== 'point') {
+      for (let k = 0; k < 3; k++) direction[k] = light.direction[k];
+      turnBy(back, direction, 0);
+      for (let k = 0; k < 3; k++) rest![3 + k] = turned[k];
     }
   }
 }
@@ -865,6 +937,7 @@ class GroupTable implements Groups {
     const parentWorld = parent._computeWorld();
     if (parentWorld[W_S] === 0) fail('group.add: a packed node cannot keep its place under a group of scale 0');
     const node = this.make(options, authored, KIND_AUTHORED);
+    takeAuthored(authored);
     setLocalFromWorld(node, authored._pose, parent, 1);
     for (const o of authored._parts) o._linked = node;
     for (const light of authored._lights) light._linked = node;

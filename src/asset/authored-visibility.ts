@@ -1,6 +1,7 @@
 // Static positions already include each source node's world matrix. Keep the visibility tree separately:
 // attaching the instances to transformed parents would move the vertices a second time.
 import type { AuthoredNode, Light, Scene } from '../engine.ts';
+import type { AuthoredPiece } from '../scene/groups.ts';
 
 export type { AuthoredNode } from '../engine.ts';
 import * as mat4 from '../core/math/mat4.ts';
@@ -51,6 +52,10 @@ interface Entry {
   gone?: boolean;
   instances: readonly Instance[];
   light?: Light;
+  /** The light's position and direction in the frame its file baked, six numbers. */
+  restLight?: Float64Array;
+  /** Where groups last put what the file baked here (translation, scale, rotation), once a handle holds the node. */
+  at?: Float64Array;
 }
 
 /**
@@ -111,7 +116,12 @@ export function addAuthoredModel(
     }
     for (const { node: source, light } of lights) {
       const node = get(source);
-      node.light = scene.addLight({ ...light, visible: node.visible });
+      const added = node.light = scene.addLight({ ...light, visible: node.visible });
+      const rest = node.restLight = new Float64Array(6);
+      for (let k = 0; k < 3; k++) {
+        if (added.kind !== 'directional') rest[k] = added.position[k];
+        if (added.kind !== 'point') rest[3 + k] = added.direction[k];
+      }
     }
   } catch (error) {
     remove();
@@ -139,23 +149,21 @@ export function addAuthoredModel(
     }
   };
   const subtree = (source: number, root: Entry): AuthoredNode => {
-    const parts: Instance[] = [], lights: Light[] = [], below: Entry[] = [];
+    const parts: Instance[] = [], lights: Light[] = [], entries: AuthoredPiece[] = [], below: Entry[] = [];
     const stack = [root];
     while (stack.length) {
       const e = stack.pop()!;
       below.push(e);
-      for (const part of e.instances) if (part.alive) parts.push(part);
-      if (e.light?.alive) lights.push(e.light);
+      const own = e.instances.filter((part) => part.alive), light = e.light?.alive ? e.light : undefined;
+      parts.push(...own);
+      if (light) lights.push(light);
+      // The root comes first; handles that share a node share where it is.
+      entries.push({
+        parts: own, light, restLight: e.restLight,
+        at: e.at ??= new Float64Array([0, 0, 0, 1, 0, 0, 0, 1]), rel: new Float64Array(8),
+      });
       for (let c = e.child; c; c = c.sibling) stack.push(c);
     }
-    const restLights = new Float64Array(lights.length * 6);
-    lights.forEach((light, i) => {
-      for (let k = 0; k < 3; k++) {
-        if (light.kind !== 'directional') restLights[i * 6 + k] = light.position[k];
-        if (light.kind !== 'point') restLights[i * 6 + 3 + k] = light.direction[k];
-      }
-    });
-    const rest = restFrame(root);
     return {
       source,
       get alive() { return !removed && !root.gone; },
@@ -164,7 +172,7 @@ export function addAuthoredModel(
         for (const part of parts) part.remove();
         for (const light of lights) light.remove();
       },
-      _parts: parts, _poseCopy: poseCopy, _lights: lights, _restLights: restLights, _rest: rest, _pose: rest.slice(),
+      _parts: parts, _poseCopy: poseCopy, _lights: lights, _entries: entries, _rest: restFrame(root), _pose: new Float64Array(8),
       _setShown(shown) {
         if (removed || root.shown === shown) return;
         root.shown = shown;

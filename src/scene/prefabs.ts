@@ -266,7 +266,7 @@ function readNode(host: PrefabHost, node: SceneNode): NodeState {
   let state: NodeState['object'] = null;
   if (object !== null) {
     if ('viewProj' in object) state = { camera: copyCamera(object), tags: tagsOf(host, object) };
-    else if ('_restLights' in object) {
+    else if ('_entries' in object) {
       fail(`createPrefab: '${node.name ?? node.id}' is a node of a packed scene's hierarchy, whose parts cannot be copied; load the model with scene.add`);
     } else if ('_handle' in object) state = readInstance(host, object as Instance);
     else state = readLight(host, object as Light);

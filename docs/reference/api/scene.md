@@ -313,7 +313,8 @@ scene.findByTag({ all: ['interactable', 'door'] }); // [door]
 | `traverse(fn)` | This node and everything under it, parents first. |
 | `alive` | False once the node, its object or the scene is gone. Other members then throw. |
 
-- `add` keeps an object's numbers and reads them in the group's space, as `parent` does for instances. A packed node is the exception: it stays where it is, because its vertices already hold its place. Link it with `group.add(model.node(source))`; the node carries its whole subtree.
+- `add` keeps an object's numbers and reads them in the group's space, as `parent` does for instances. A packed node is the exception: it stays where it is, because its vertices already hold its place. Link it with `group.add(model.node(source))`; the node carries its whole subtree. A part or a subtree that was moved through another packed node before stays where that left it.
+- `detach` leaves a packed node shown or hidden as its group node's own flag was. One hidden that way is shown with the placement's `setVisible(source, true)`. `remove` ends the handles of the whole subtree (`alive` is false).
 - A linked object is posed by its node. Setters of its position, rotation, scale and parent throw for an instance. Writes to a linked light's or camera's pose, and bulk writes to a linked instance's slot, are overwritten the next time the node moves. `visible` of a linked instance or light is its own flag.
 - The poses are written once a frame, after your update and followed bodies and before animation and attachments, and only for subtrees that changed. `worldPosition` of a node is current at once. A linked object reads its new pose after the frame.
 - A group's scale is one number. Unequal axes are accepted only on a group without children, and a negative scale is refused, because an instance slot cannot hold shear. A linked instance of a `stretch: true` mesh keeps its own scale per axis and mirror.
