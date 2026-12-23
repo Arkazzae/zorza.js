@@ -104,10 +104,10 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| 88-1 `KHR_materials_sheen` | A | absent | Not in the [packer's extensions](../../src/pack/materials.ts). |
-| 88-2 `KHR_materials_anisotropy` | A | absent | Not in the [packer's extensions](../../src/pack/materials.ts). |
-| 88-3 `KHR_materials_iridescence` | A | absent | Not in the [packer's extensions](../../src/pack/materials.ts). |
-| 88-4 `KHR_materials_diffuse_roughness` | A | absent | Not in the [packer's extensions](../../src/pack/materials.ts). |
+| 88-1 `KHR_materials_sheen` | A | done | Pack, reader, descriptor and both renderers, with its two maps; loads with the first scene that uses it. [lobes-check](../../examples/lobes-check/main.ts). |
+| 88-2 `KHR_materials_anisotropy` | A | done | Strength, rotation and map; anisotropic GGX for lights, one bent lookup for the environment. [lobes-check](../../examples/lobes-check/main.ts). |
+| 88-3 `KHR_materials_iridescence` | A | done | Thin film with both maps; its Fresnel is taken once per fragment at the view angle. [lobes-check](../../examples/lobes-check/main.ts). |
+| 88-4 `KHR_materials_diffuse_roughness` | A | done | A Khronos draft: energy-preserving Oren-Nayar with its map, on both backends. [lobes-check](../../examples/lobes-check/main.ts). |
 | 88-5 Rectangular area lights | B | absent | [Light kinds](../../src/render/lights.ts) are point, spot and directional. |
 | 88-6 IES spot profiles | B | absent | [Lights](../../src/render/lights.ts) take no profile. |
 | 88-7 Projected textures | B | absent | [Lights](../../src/render/lights.ts) take no texture. |
