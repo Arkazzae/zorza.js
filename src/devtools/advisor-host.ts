@@ -26,14 +26,47 @@ const SETTLE = 8;
 /** Rows the trace holds for each frame of the track: one per view, and per further engine call `frame` makes. */
 const ROWS_PER_FRAME = 32;
 
-export async function runEngine(engine: Engine, options: EngineRunOptions, signal?: AbortSignal): Promise<AdvisorRun> {
+/**
+ * The render scale dynamic resolution was drawing, read once: the runs and trials that follow are compared at it, and
+ * their own frames move what `stats` says.
+ */
+export interface HeldScale {
+  scale: number | null;
+}
+
+/**
+ * Turns dynamic resolution off at the scale it was drawing, or at `scale`, and returns what puts both fields back. Does
+ * nothing while it is off.
+ */
+function hold(engine: Engine, held: HeldScale, scale?: number): () => void {
+  const { dynamicResolution, renderScale } = engine.post;
+  if (!dynamicResolution) return () => {};
+  const at = scale ?? drawnScale(engine, held);
+  engine.post.dynamicResolution = false;
+  engine.post.renderScale = at;
+  return () => {
+    engine.post.renderScale = renderScale;
+    engine.post.dynamicResolution = dynamicResolution;
+  };
+}
+
+/** The scale of `held`, read now when it has none; `post.renderScale` before the first frame. */
+function drawnScale(engine: Engine, held: HeldScale): number {
+  const drawn = engine.stats.renderScale;
+  return held.scale ??= drawn > 0 ? drawn : engine.post.renderScale;
+}
+
+const scaleText = (scale: number): number => Math.round(scale * 1000) / 1000;
+
+export async function runEngine(engine: Engine, options: EngineRunOptions, held: HeldScale, signal?: AbortSignal): Promise<AdvisorRun> {
   const frames = options.frames ?? 90, warmup = options.warmup ?? 30;
   if (!Number.isSafeInteger(frames) || frames < 30) fail('engineRun: frames must be a whole number from 30');
   if (!Number.isSafeInteger(warmup) || warmup < 0) fail('engineRun: warmup must be a whole number from 0');
   const next = options.next ?? (() => new Promise(resolve => requestAnimationFrame(resolve)));
   // A controller that moves the scale would answer each trial for itself.
-  const dynamic = engine.post.dynamicResolution;
-  engine.post.dynamicResolution = false;
+  const notes = engine.post.dynamicResolution
+    ? [`dynamic resolution was on: frames were timed with it off, at the render scale ${scaleText(drawnScale(engine, held))} it was drawing`] : [];
+  const release = hold(engine, held);
   let attachment: ReturnType<typeof attach> | null = null;
   try {
     await options.reset();
@@ -68,10 +101,10 @@ export async function runEngine(engine: Engine, options: EngineRunOptions, signa
     for (let i = warmup; i < total; i++) {
       counters.push({ frame: numbers[i * 4], shadowViewsUpdated: numbers[i * 4 + 1], shadowStaticRenders: numbers[i * 4 + 2], uploadBytes: numbers[i * 4 + 3] });
     }
-    return { rows: trace.frames(), counters, meta: { ...trace.meta }, instrumentation: [...trace.instrumentation] };
+    return { rows: trace.frames(), counters, meta: { ...trace.meta }, instrumentation: [...trace.instrumentation], notes };
   } finally {
     attachment?.detach();
-    engine.post.dynamicResolution = dynamic;
+    release();
   }
 }
 
@@ -109,9 +142,11 @@ export function createEngineSwitches(engine: Engine, options: EngineSwitchOption
     const list = (scene!.internal as unknown as { lights: { wantsShadow: Uint8Array; shadowView: Int32Array } }).lights;
     return Object.values(scene!.lights).filter(light => list.wantsShadow[light.index] !== 0 && list.shadowView[light.index] >= 0);
   };
-  const scale = () => Math.min(engine.post.renderScale, engine.knobs.maxRenderScale);
+  const held: HeldScale = { scale: null };
+  // What the game draws now: under dynamic resolution `post.renderScale` is not read at all.
+  const scale = () => Math.min(engine.post.dynamicResolution ? drawnScale(engine, held) : engine.post.renderScale, engine.knobs.maxRenderScale);
   const lower = () => Math.max(engine.knobs.minRenderScale, scale() * factor);
-  return [
+  const switches: AdvisorSwitch[] = [
     scene ? {
       id: 'shadows-off', kind: 'shadows', change: 'castShadows: false on every shadowed light (refresh and sampling both go)', target: 'shadow',
       unavailable: () => (casting().length === 0 ? 'no light casts shadows' : null),
@@ -128,11 +163,17 @@ export function createEngineSwitches(engine: Engine, options: EngineSwitchOption
       },
     } : gone('give engineSwitches the scene to switch its shadows', 'shadows-off', 'shadows'),
     {
-      id: 'resolution', kind: 'resolution', change: `engine.post.renderScale times ${factor}, not below the tier's bound`,
+      id: 'resolution', kind: 'resolution',
+      get change() {
+        return engine.post.dynamicResolution
+          ? `engine.post.dynamicResolution = false and engine.post.renderScale = ${scaleText(lower())} (${factor} times the ${scaleText(scale())} dynamic resolution was drawing, not below the tier's bound)`
+          : `engine.post.renderScale times ${factor}, not below the tier's bound`;
+      },
       unavailable: () => (lower() >= scale() ? 'the render scale is at the tier\'s lower bound' : null),
       apply() {
-        const before = engine.post.renderScale;
-        engine.post.renderScale = lower();
+        const to = lower(), before = engine.post.renderScale;
+        if (engine.post.dynamicResolution) return hold(engine, held, to);
+        engine.post.renderScale = to;
         return () => { engine.post.renderScale = before; };
       },
     },
@@ -146,4 +187,24 @@ export function createEngineSwitches(engine: Engine, options: EngineSwitchOption
     gone('the engine has no live culling setting', 'culling', 'culling'),
     gone('clips and their rates belong to the application: offer a switch for them', 'animation', 'animation'),
   ];
+  // A controller left on would draw a different scale with and without the change. Each switch is timed and pictured
+  // with it off, and so is the original its picture is compared with.
+  return switches.map((sw): AdvisorSwitch => {
+    if (sw.id !== 'resolution') {
+      const apply = sw.apply.bind(sw);
+      sw.apply = () => {
+        const release = hold(engine, held);
+        try {
+          const restore = apply() as () => void;
+          return () => { restore(); release(); };
+        } catch (error) {
+          release();
+          throw error;
+        }
+      };
+    }
+    return Object.defineProperty(sw, 'baseline', {
+      enumerable: true, get: () => (engine.post.dynamicResolution ? () => hold(engine, held) : undefined),
+    });
+  });
 }

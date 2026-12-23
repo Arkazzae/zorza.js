@@ -71,7 +71,8 @@ export async function analyzeScene(host: AdvisorHost, options: AdvisorOptions): 
  * @throws {EngineError} When run, for frames or warmup out of range, or an engine that already has a trace.
  */
 export function engineRun(engine: Engine, options: EngineRunOptions): (signal?: AbortSignal) => Promise<AdvisorRun> {
-  return async signal => (await import('./advisor-host.ts')).runEngine(engine, options, signal);
+  const held = { scale: null };
+  return async signal => (await import('./advisor-host.ts')).runEngine(engine, options, held, signal);
 }
 
 /** The switches a live engine offers, and for each of the others why it has none. */

@@ -44,6 +44,8 @@ export interface AdvisorRun {
   readonly meta?: TraceMeta;
   /** `trace.instrumentation`: a run with the overlay open is refused. */
   readonly instrumentation?: Iterable<string>;
+  /** What the run changed in order to measure, for the report's notes. */
+  readonly notes?: readonly string[];
 }
 
 /** Puts a switch back. */
@@ -66,6 +68,11 @@ export interface AdvisorSwitch {
   unavailable?(): string | null;
   /** Makes the change and returns what takes it back. If it throws, it has changed nothing. */
   apply(): Restore | Promise<Restore>;
+  /**
+   * Puts the original into the condition the variant is compared under, and returns what takes it back. It is held
+   * while the original's picture for this switch is drawn. Without it the original is drawn as it is.
+   */
+  baseline?(): Restore | Promise<Restore>;
 }
 
 /** What the advisor works through. */
@@ -385,9 +392,9 @@ function difference(a: ReplayImage, b: ReplayImage): QualityDifference | null {
   return { meanAbs: rounded(sum / (pixels * 3)), maxAbs: max, changed: rounded(changed / pixels) };
 }
 
-/** Applies a switch around `work` and takes it back whatever happens. */
-async function withSwitch<T>(sw: AdvisorSwitch, work: () => Promise<T>): Promise<T> {
-  const restore = await sw.apply();
+/** Applies a switch, or its `baseline`, around `work` and takes it back whatever happens. */
+async function withSwitch<T>(sw: AdvisorSwitch, work: () => Promise<T>, side: 'apply' | 'baseline' = 'apply'): Promise<T> {
+  const restore = await sw[side]!();
   let failed = false;
   try {
     return await work();
@@ -474,7 +481,7 @@ export async function analyzeScene(host: AdvisorHost, options: AdvisorOptions): 
   if (measured.length === 0) fail(`analyzeScene: the trace has no frame with a ${s.metric} cost`);
   const over = costs.filter(c => c.cost !== null && c.cost > s.budget).sort((a, b) => b.cost! - a.cost!);
   const ordinary = costs.filter(c => c.cost !== null && c.cost <= s.budget).map(c => c.f);
-  const notes: string[] = [];
+  const notes: string[] = [...start.notes ?? []];
   if (gpu === 'unavailable') notes.push('GPU time was not measured, so GPU attribution is unavailable; CPU evidence stands');
   else if (frames.every(f => Object.values(f.first.gpuPassMs).every(v => v === null))) {
     notes.push('GPU time is of whole frames only (as on WebGL 2), so no cost is attributed to a GPU pass');
@@ -609,11 +616,13 @@ export async function analyzeScene(host: AdvisorHost, options: AdvisorOptions): 
   /** Pictures come from replays of their own, never from a timed run. */
   async function pictures(tried: readonly AdvisorSwitch[]): Promise<void> {
     try {
-      const original = await host.image!(signal);
+      let asItIs: ReplayImage | null = null;
       for (const sw of tried) {
         signal?.throwIfAborted();
         const i = findings.findIndex(f => f.id === sw.id);
         if (findings[i].status === 'failed') continue;
+        const original: ReplayImage = sw.baseline === undefined ? asItIs ??= await host.image!(signal)
+          : await withSwitch(sw, () => host.image!(signal), 'baseline');
         const image = await withSwitch(sw, () => host.image!(signal));
         findings[i] = { ...findings[i], quality: difference(original, image) };
       }
