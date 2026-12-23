@@ -1248,8 +1248,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // scale. Decided each frame; the HDR targets are then left as they are (made by the first frame that needs them).
   const sd = scene.direct;
   const sp = scene.split;
-  const outline = scene.outline;
-  const direct = !drawVolumes && sd !== null && !outline && view === undefined && output === undefined && scene.screen === null && scene.chain === null && scene.effects === null
+  const direct = !drawVolumes && sd !== null && !scene.outline && view === undefined && output === undefined && scene.screen === null && scene.chain === null && scene.effects === null
     && scene.lines === null && !scene.hasBlendedGlass && !sp.force && !sp.depth && !sp.show && !sp.skipBlended
     && directSettingsOk(r.post, r.knobs.maxRenderScale);
   stats.direct = direct;
@@ -1258,7 +1257,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // The pass chain, in a view it has passes for.
   const chain = scene.chain !== null && !output && (!view?.texture || scene.chain.plan.textureViews) ? scene.chain : null;
   const hookDepth = scene.screen?.values.def.depth === true && !view?.texture && !output;
-  const screenDepth = (chain !== null && chain.claim(targets, !!view?.texture)) || hookDepth || (outline?.depth as boolean);
+  const screenDepth = (chain !== null && chain.claim(targets, !!view?.texture)) || hookDepth || (scene.outline?.depth as boolean);
   if ((drawVolumes || screenDepth) && !targets.depthReadable) {
     targets.depthReadable = true;
     targets.canvasWidth = 0;
@@ -1439,7 +1438,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
       chainRun!.finish(encoder, targets, canvasView(r), view);
     }
     // The selection's outline, over the canvas: it enters no target a later frame reads.
-    outline?.(encoder, r, camera, view);
+    scene.outline?.(encoder, r, camera, view);
   }
   // Timer slots written this frame; a pass that did not run must not feed the span.
   r.timer.frameMask = (1 << PASS_MAIN) | (output || direct ? 0 : (1 << PASS_OUTPUT) | r.post.passMask) | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0)
