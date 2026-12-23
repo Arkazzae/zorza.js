@@ -50,13 +50,13 @@ export async function prepareModels(models: SceneModel[]) {
   const byName = new Map(models.map(m => [m.key, m]));
   const animations = new Map<string, AnimModel>();
   let players: AnimPlayers | undefined;
-  const animated = models.filter(m => m.owner === m.key && (m.skeleton >= 0 || m.clips.some(i => m.model.pack.toc.clips[i].properties)));
-  const bindings = new Map<AnimPlayer<ModelInstance>, import('./anim/property-tracks.ts').PropertyBinding>();
-  let bindProperties: typeof import('./anim/property-tracks.ts').bindProperties;
+  const propertied = (m: SceneModel) => m.clips.some(i => m.model.pack.toc.clips[i].properties);
+  const animated = models.filter(m => m.owner === m.key && (m.skeleton >= 0 || propertied(m)));
+  let bindings: ReturnType<typeof import('./anim/property-tracks.ts').modelBindings> | undefined;
   if (animated.length) {
     const [{ loadAnimModel }, { createAnimPlayers }] = await Promise.all([import('./anim/model-anim.ts'), import('./anim/player.ts')]);
     players = createAnimPlayers();
-    if (animated.some(m => m.clips.some(i => m.model.pack.toc.clips[i].properties))) ({ bindProperties } = await import('./anim/property-tracks.ts'));
+    if (animated.some(propertied)) bindings = (await import('./anim/property-tracks.ts')).modelBindings();
     await Promise.all(animated.map(async m => {
       animations.set(m.key, await loadAnimModel(m.model.pack, m.model.name, m.key, m.model.events));
     }));
@@ -75,8 +75,7 @@ export async function prepareModels(models: SceneModel[]) {
       live[slot] = last;
       slots.set(last.object, slot);
     }
-    bindings.get(player)?.remove();
-    bindings.delete(player);
+    bindings?.remove(player);
     players!.remove(player);
   }
   function add(scene: Scene, root: ObjectRoot, key: string, options?: AddOptions): ModelInstance {
@@ -132,10 +131,8 @@ export async function prepareModels(models: SceneModel[]) {
       throw error;
     }
     const o = parts[0] as ModelInstance;
-    if (player && animation.properties) {
-      // Materials are what an instance can reach; lights, cameras and visibility take bindProperties on a placement.
-      bindings.set(player, bindProperties(players!.world, player.instance, animation, { materials: scene.materials, materialMap: m.materials }));
-    }
+    // Materials are what an instance can reach; lights, cameras and visibility take bindProperties on a placement.
+    if (player) bindings?.add(players!.world, player, animation, scene.materials, m.materials);
     if (player) {
       player.object = o;
       slots.set(o, live.length);
@@ -230,8 +227,7 @@ export async function prepareModels(models: SceneModel[]) {
       }
       players.update(dt);
     },
-    // The scene's materials go with it: nothing is restored.
-    destroy() { bindings.clear(); while (live.length) release(live[live.length - 1].object); },
+    destroy() { bindings?.clear(); while (live.length) release(live[live.length - 1].object); },
   };
 }
 
