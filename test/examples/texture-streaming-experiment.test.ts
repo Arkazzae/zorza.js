@@ -158,8 +158,9 @@ test('the range reader fetches tails first, then levels it checks', async () => 
   const raw = { ...nodeCodecs, deflateRaw: (bytes: Uint8Array) => bytes };
   const file = buildPack([{ file: 'corridor.glb', bytes: corridorGlb(pngs) }], { compress: ['bc'], imageFallback: false, codecs: raw }).bytes;
   const checksums = levelChecksums(file);
-  let damaged = -1, asked = 0;
+  let damaged = -1, asked = 0, requests = 0;
   const range: FetchRange = async (start, end) => {
+    requests++;
     asked += end - start;
     const part = file.slice(start, end);
     if (damaged >= start && damaged < end) part[damaged - start] ^= 0xff;
@@ -168,6 +169,8 @@ test('the range reader fetches tails first, then levels it checks', async () => 
   const abort = new AbortController();
   const coarse = await openCoarsePack(range, checksums, 16, 3, abort.signal);
   assert.equal(coarse.bytes, asked);
+  // The header, the TOC, then sections that touch in one request: far fewer than one a section.
+  assert.ok(requests <= 2 + 3 && coarse.pack.toc.sections.length >= 6, `${requests} requests for ${coarse.pack.toc.sections.length} sections`);
   const variant = coarse.pack.toc.textures[0].variants![0];
   // 64 and 32 pixels a side are left out: 16 × 16 and 8 × 8 blocks of 16 bytes, for each of the two textures. The
   // 32-byte header is asked for twice.

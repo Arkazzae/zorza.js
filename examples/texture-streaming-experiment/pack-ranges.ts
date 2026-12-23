@@ -9,6 +9,9 @@ import { crc32, decodePackHeader, packFileLength, tocEndOf, PACK_HEADER_BYTES } 
 import { parsePackToc } from '../../src/asset/pack-format.ts';
 import { openPack, type Pack, type TocTextureVariant } from '../../src/asset/pack-reader.ts';
 
+/** Bytes between two sections that are only their alignment. */
+const MAX_PADDING = 7;
+
 /** CRC-32 of each level of each variant section, by section index. */
 export type LevelChecksums = Readonly<Record<number, readonly number[]>>;
 
@@ -91,18 +94,30 @@ export async function openCoarsePack(
     if (s.codec !== 'raw') throw new Error(`pack: section '${s.name}' is deflated; its levels cannot be read by range`);
     wanted.push({ section, from: s.offset + variant.levels[coarseLevel(variant, coarseSide)].offset, to: s.offset + s.length, variant });
   });
-  await bounded(wanted, jobs, async (w) => {
-    const data = await fetchRange(w.from, w.to, signal);
-    const s = toc.sections[w.section];
-    if (w.variant === null) {
-      if (crc32(data) !== s.crc32) throw new Error(`pack: section '${s.name}' checksum mismatch`);
-    } else {
-      for (let level = coarseLevel(w.variant, coarseSide); level < w.variant.levels.length; level++) {
-        const l = w.variant.levels[level], at = s.offset + l.offset - w.from;
-        check(w.section, level, data.subarray(at, at + l.length));
+  // Sections that touch but for their padding are one request: a request a section costs a round trip each.
+  wanted.sort((a, b) => a.from - b.from);
+  const spans: { from: number; to: number; parts: typeof wanted }[] = [];
+  for (const w of wanted) {
+    const span = spans[spans.length - 1];
+    if (span !== undefined && w.from - span.to <= MAX_PADDING) {
+      span.parts.push(w);
+      span.to = w.to;
+    } else spans.push({ from: w.from, to: w.to, parts: [w] });
+  }
+  await bounded(spans, jobs, async (span) => {
+    const data = await fetchRange(span.from, span.to, signal);
+    for (const w of span.parts) {
+      const s = toc.sections[w.section];
+      if (w.variant === null) {
+        if (crc32(data, w.from - span.from, w.to - span.from) !== s.crc32) throw new Error(`pack: section '${s.name}' checksum mismatch`);
+      } else {
+        for (let level = coarseLevel(w.variant, coarseSide); level < w.variant.levels.length; level++) {
+          const l = w.variant.levels[level], at = s.offset + l.offset - span.from;
+          check(w.section, level, data.subarray(at, at + l.length));
+        }
       }
     }
-    file.set(data, w.from);
+    file.set(data, span.from);
     bytes += data.length;
   });
 
