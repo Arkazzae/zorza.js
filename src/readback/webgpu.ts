@@ -5,12 +5,37 @@ import { fail } from '../core/assert.ts';
 import { release } from '../gpu/resources.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
 import type { SceneCore } from '../render/backend.ts';
+import type { DepthResolvePass } from '../render/post-depth-pass.ts';
 import type { RenderScene, Renderer } from '../render/renderer.ts';
 import { decodeFloats } from './decode.ts';
 import type { ReadbackCopier, ReadbackRequest, ReadbackResult } from './types.ts';
 
 /** Contexts whose canvas textures can be copied from. */
 const readable = new WeakSet<GPUCanvasContext>();
+
+/**
+ * The renderer's depth resolve (post-depth-pass.ts initDepthResolve) for a scene whose renderer has not made it. Made
+ * here from the shader alone: an import of that module would change how the published package splits, and cost every
+ * first frame two files.
+ */
+async function depthResolve(device: GPUDevice): Promise<DepthResolvePass> {
+  const { default: code } = await import('../../shaders/readback-depth.wgsl.ts');
+  const module = device.createShaderModule({ label: 'post.depth', code });
+  // 2 is GPUShaderStage.FRAGMENT.
+  const layout = device.createBindGroupLayout({ label: 'post.depth.group0', entries: [{ binding: 0, visibility: 2, texture: { sampleType: 'depth', viewDimension: '2d', multisampled: true } }] });
+  const pipeline = await device.createRenderPipelineAsync({
+    label: 'post.depth',
+    layout: device.createPipelineLayout({ label: 'post.depth', bindGroupLayouts: [layout] }),
+    vertex: { module, entryPoint: 'vs_fullscreen' },
+    fragment: { module, entryPoint: 'fs_resolve_depth', targets: [] },
+    primitive: { topology: 'triangle-list' },
+    depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'always' },
+  });
+  const depth: GPURenderPassDepthStencilAttachment = {
+    view: undefined as unknown as GPUTextureView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store',
+  };
+  return { pipeline, layout, depth, desc: { label: 'depth resolve', colorAttachments: [], depthStencilAttachment: depth }, bindGroup: null, source: null };
+}
 
 export function createCopier(r: Renderer, core: SceneCore): ReadbackCopier {
   const scene = core as RenderScene;
@@ -27,7 +52,7 @@ export function createCopier(r: Renderer, core: SceneCore): ReadbackCopier {
       if (r.forward.sampleCount > 1 && r.post.depth === null) {
         if (!resolving) {
           resolving = true;
-          void import('../render/post-depth-pass.ts').then((m) => m.initDepthResolve(r.cache)).then((pass) => { r.post.depth ??= pass; });
+          void depthResolve(device).then((pass) => { r.post.depth ??= pass; });
         }
         return false;
       }

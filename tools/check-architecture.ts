@@ -206,6 +206,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/engine.ts', typeOnly: true, back: true, why: 'createReadback takes the public engine and scene' },
     { to: 'src/gpu', why: 'its buffers are released with the scene\'s memory scope' },
     { to: 'src/render', why: 'it reads a frame of the scene, through the frame hook' },
+    { to: 'shaders/readback-depth.wgsl.ts', why: 'the depth resolve a depth read may have to make, loaded by it alone' },
   ],
   'src/screen-effects': [
     { to: 'src/core', why: 'the optional screen effects (zorzajs/screen-effects) refuse bad options with the load-time error class' },
