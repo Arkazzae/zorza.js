@@ -356,10 +356,10 @@ function buildGlTaa(
   const moverPrograms = s.movers, hookPrograms = s.hooks, making = s.making, seen = s.seen;
   const velocityData = new Float32Array(TAA_VELOCITY_PARAMS.size >> 2), resolveData = new Float32Array(TAA_PARAMS.size >> 2);
   const moversData = new Float32Array(TAA_MOVERS_VIEW.size >> 2);
-  // Last frame's transform, joint and morph block tables (copies taken before this frame's upload), where the transforms
-  // copy's stretch region starts (-1: unknown), and the framebuffers the copy reads and writes through.
-  const prev: { transforms: GlTexture | null; joints: GlTexture | null; blocks: GlTexture | null; stretchBase: number } = {
-    transforms: null, joints: null, blocks: null, stretchBase: -1,
+  // Last frame's transform, joint and morph block tables (copies taken before this frame's upload), and the
+  // framebuffers the copy reads and writes through.
+  const prev: { transforms: GlTexture | null; joints: GlTexture | null; blocks: GlTexture | null } = {
+    transforms: null, joints: null, blocks: null,
   };
   let destroyed = false;
   /**
@@ -430,7 +430,6 @@ function buildGlTaa(
   const dropCopies = (): void => {
     release(mem, prev.transforms); release(mem, prev.joints); release(mem, prev.blocks);
     prev.transforms = prev.joints = prev.blocks = null;
-    prev.stretchBase = -1;
   };
   const framebuffer = (): WebGLFramebuffer => {
     const fbo = gl.createFramebuffer();
@@ -519,20 +518,19 @@ function buildGlTaa(
   };
 
   /**
-   * Zeros the new instances' slots in the copy of the transforms: two texels a slot, both in one row. A slot past the
-   * copy's transforms (the stretch region, at `stretchBase` or unknown, -1) has none anyway and is left alone.
+   * Zeros the new instances' slots in the copy of the transforms: two texels a slot, both in one row, all before the
+   * stretch region (at 2 · capacity, as the copied table holds it).
    */
-  const zeroBornSlots = (set: GlRenderScene['dynamic'], copy: GlTexture, stretchBase: number): void => {
+  const zeroBornSlots = (set: GlRenderScene['dynamic'], copy: GlTexture): void => {
     findBornSlots(born, set);
     if (born.count === 0) return;
-    const texels = stretchBase < 0 ? copy.width * copy.height : stretchBase;
     gl.bindTexture(gl.TEXTURE_2D, copy.handle);
     for (let k = 0; k < born.count;) {
       const first = born.list[k], x = (first * 2) % copy.width;
       let n = 1;
       while (n < BORN_RUN && x + n * 2 < copy.width && k + n < born.count && born.list[k + n] === first + n) n++;
       k += n;
-      if ((first + n) * 2 <= texels) gl.texSubImage2D(gl.TEXTURE_2D, 0, x, Math.floor((first * 2) / copy.width), n * 2, 1, gl.RGBA, gl.FLOAT, zeros);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, x, Math.floor((first * 2) / copy.width), n * 2, 1, gl.RGBA, gl.FLOAT, zeros);
     }
     gl.bindTexture(gl.TEXTURE_2D, null);
   };
@@ -553,7 +551,7 @@ function buildGlTaa(
     // A vertex hook's time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z),
     // as floats: the shader reads uint(mv.hook.y). counts.w is a u32 word, so it is read as one and stored as its value.
     if (frame !== null && frameU32 !== null) { m[MV_HOOK] = frame[F_TIME]; m[MV_HOOK + 1] = frameU32[F_COUNTS + 3]; m[MV_HOOK + 2] = frame[F_SHADOW_ATLAS + 2]; }
-    if (end <= 0 || prev.transforms === null || prev.joints === null) { prev.stretchBase = stretchBase; return; }
+    if (end <= 0 || prev.transforms === null || prev.joints === null) return;
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.moversFbo);
     gl.viewport(0, 0, rw, rh);
     gl.enable(gl.DEPTH_TEST);
@@ -564,7 +562,6 @@ function buildGlTaa(
     gl.bindBuffer(gl.UNIFORM_BUFFER, moversParams.handle);
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, m);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, GL_TAA_BINDING, moversParams.handle);
-    prev.stretchBase = stretchBase;
     const tables = dyn.stores.tables;
     bindUnit(0, tables[STORE_RECORDS].texture.handle, null);
     bindUnit(1, tables[STORE_TRANSFORMS].texture.handle, null);
@@ -639,11 +636,11 @@ function buildGlTaa(
       prev.transforms = snapshot(transforms, prev.transforms, 'taa previous transforms');
       prev.joints = snapshot(joints, prev.joints, 'taa previous joints');
       m[MV_COUNTS] = transforms.width * transforms.height; m[MV_COUNTS + 1] = joints.width * joints.height;
-      // The copy's stretch region: where last frame's upload left it, unknown for another scene.
-      m[MV_COUNTS + 3] = glScene === moversScene ? prev.stretchBase : -1;
+      // The copy's stretch region, unknown for another scene. A set that grew since was uploaded whole in its new layout.
+      m[MV_COUNTS + 3] = glScene === moversScene ? glScene.dynamic.capacity * 2 : -1;
       const blocks = glScene.morph === null ? null : glScene.morph.blocks.texture;
       if (blocks !== null) prev.blocks = snapshot(blocks, prev.blocks, 'taa previous morph blocks', gl.RGBA32UI);
-      zeroBornSlots(glScene.dynamic, prev.transforms, m[MV_COUNTS + 3]);
+      zeroBornSlots(glScene.dynamic, prev.transforms);
       m[MV_BLOCKS] = blocks === null ? 0 : blocks.width * blocks.height;
       moversScene = glScene;
     },
