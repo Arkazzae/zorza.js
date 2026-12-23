@@ -157,7 +157,8 @@ function base64(bytes: ArrayLike<number> & { subarray(a: number, b: number): Arr
 
 const fromBase64 = (text: string): Uint8Array => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 
-const digestOf = (body: Omit<ReplayFile, 'digest'>): string => hashBytes(new TextEncoder().encode(JSON.stringify(body)));
+/** Exported for tests, which write changed captures that pass the digest check. */
+export const digestOf = (body: Omit<ReplayFile, 'digest'>): string => hashBytes(new TextEncoder().encode(JSON.stringify(body)));
 
 function checkImage(image: ReplayImage, what: string): void {
   const { width, height, data } = image;
@@ -309,8 +310,11 @@ export function readReplay(json: unknown): ReplayFile {
     previous = c.frame as number;
   });
   if (file.input !== null && typeof file.input !== 'string') bad('capture.input', 'a string or null');
-  list(file.unreproducible, 'capture.unreproducible');
-  list(file.truncated, 'capture.truncated');
+  list(file.unreproducible, 'capture.unreproducible').forEach((item, i) => {
+    const u = object(item, `capture.unreproducible[${i}]`);
+    if (typeof u.kind !== 'string' || typeof u.name !== 'string') bad(`capture.unreproducible[${i}]`, 'a kind and a name');
+  });
+  if (!list(file.truncated, 'capture.truncated').every(t => typeof t === 'string')) bad('capture.truncated', 'strings');
   const { digest, ...body } = file as unknown as ReplayFile;
   if (digestOf(body) !== digest) fail('readReplay: the capture was changed after it was written (its digest differs)');
   return file as unknown as ReplayFile;
