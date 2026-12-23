@@ -19,6 +19,7 @@ import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { aimAtCopy, copiesGlb, INSTANCED } from '../pack/shared-fixture.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
+import { COMPILE_FLAGS } from '../allocations/flag-sets.ts';
 import { runProbe } from '../support/probe-process.ts';
 
 type Backend = 'webgpu' | 'webgl2';
@@ -402,3 +403,11 @@ test('changing a live set\'s style allocates nothing', async (t) => {
   t.diagnostic(result.stdout.trim());
   assert.equal(result.status, 0, result.stderr);
 });
+
+for (const backend of BACKENDS) {
+  test(`${backend}: a steady outlined frame allocates nothing beyond the same frame without one`, async (t) => {
+    const result = await runProbe([...COMPILE_FLAGS, fileURLToPath(new URL('./outline-frame-alloc-probe.ts', import.meta.url)), backend]);
+    t.diagnostic(result.stdout.trim());
+    assert.equal(result.status, 0, result.stderr);
+  });
+}

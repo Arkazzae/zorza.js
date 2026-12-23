@@ -101,6 +101,8 @@ class Outline implements GlOutline {
   private readonly reported = new Set<number>();
   private readonly screens: Screen[] = [];
   private readonly clearZero = new Float32Array(4);
+  private readonly margin = new Float32Array(4);
+  private readonly setIds = Float32Array.from({ length: MAX_OUTLINE_SETS }, (_, i) => (i + 1) / 255);
   private vao: WebGLVertexArrayObject | null = null;
   private destroyed = false;
   /** Stands in for a material without a base colour texture. Made at load: making a texture binds it to a unit in use. */
@@ -207,7 +209,11 @@ class Outline implements GlOutline {
 
   /** As outline-pass.ts syncStatics. */
   private syncStatics(): void {
-    if (this.staticsVersion === this.model.staticsVersion) return;
+    if (this.staticsVersion !== this.model.staticsVersion) this.remakeStatics();
+  }
+
+  /** Apart from syncStatics: a function with closures makes their context on entry, and a steady frame allocates none. */
+  private remakeStatics(): void {
     this.staticsVersion = this.model.staticsVersion;
     this.releaseStatics();
     const indices = this.model.selectedStatics();
@@ -259,9 +265,13 @@ class Outline implements GlOutline {
   }
 
   private stateFor(key: object, mem: GpuMemory, width: number, height: number): ViewState {
-    let v = this.views.get(key);
+    const v = this.views.get(key);
     if (v !== undefined && v.width === width && v.height === height && !v.mem.released) return v;
     if (v !== undefined) this.drop(key, v);
+    return this.makeState(key, mem, width, height);
+  }
+
+  private makeState(key: object, mem: GpuMemory, width: number, height: number): ViewState {
     const record = this.host.record, gl = record.gl, textures: GlTexture[] = [], framebuffers: OwnedGpuObject[] = [];
     const texture = (label: string, internalFormat: GLenum): GlTexture => {
       const t = createGlTexture(record, mem, { label, width, height, internalFormat, bytesPerTexel: 4 }, 'target');
@@ -282,6 +292,7 @@ class Outline implements GlOutline {
       if (status !== gl.FRAMEBUFFER_COMPLETE && !record.lost) fail(`outline: a ${width}×${height} target is incomplete (status 0x${status.toString(16)})`);
       return fb;
     };
+    let v: ViewState;
     try {
       const depth = texture('outline mask', gl.DEPTH24_STENCIL8), ids = texture('outline ids', gl.R8), rows = texture('outline rows', gl.RGBA8);
       const scene = texture('outline depth', gl.DEPTH_COMPONENT32F);
@@ -356,7 +367,7 @@ class Outline implements GlOutline {
     gl.depthMask(false);
 
     // The stencil's numbers as a texture.
-    const [ids, rows, final] = this.screens;
+    const ids = this.screens[0], rows = this.screens[1], final = this.screens[2];
     gl.bindVertexArray(this.vao);
     gl.bindFramebuffer(gl.FRAMEBUFFER, v.ids);
     gl.clearBufferfv(gl.COLOR, 0, this.clearZero);
@@ -365,7 +376,8 @@ class Outline implements GlOutline {
     for (let s = 0; s < MAX_OUTLINE_SETS; s++) {
       if (this.draws.end(SOURCE_LIVE, s) === this.draws.start(SOURCE_LIVE, s) && this.draws.end(SOURCE_STATIC, s) === this.draws.start(SOURCE_STATIC, s)) continue;
       gl.stencilFunc(gl.EQUAL, s + 1, 0xff);
-      gl.uniform1f(ids.at.get('setId')!, (s + 1) / 255);
+      // From an array: a computed fraction passed by itself is boxed for the call.
+      gl.uniform1fv(ids.at.get('setId')!, this.setIds, s, 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     gl.disable(gl.STENCIL_TEST);
@@ -385,8 +397,13 @@ class Outline implements GlOutline {
     gl.bindFramebuffer(gl.FRAMEBUFFER, v.rows);
     gl.useProgram(rows.program);
     gl.uniform4f(rows.at.get('info')!, radius, width, height, sceneDepth === null ? 0 : 1);
-    gl.uniform4f(rows.at.get('margin')!, sceneDepth === null ? width : renderWidth, sceneDepth === null ? height : renderHeight,
-      ortho ? 0 : 0.01, ortho ? 0.0005 : 2e-7);
+    // Through an array, for the same reason as the set numbers: the margins are fractions.
+    const margin = this.margin;
+    margin[0] = sceneDepth === null ? width : renderWidth;
+    margin[1] = sceneDepth === null ? height : renderHeight;
+    margin[2] = ortho ? 0 : 0.01;
+    margin[3] = ortho ? 0.0005 : 2e-7;
+    gl.uniform4fv(rows.at.get('margin')!, margin);
     gl.uniform4fv(rows.at.get('line[0]')!, style, STYLE_WIDTH, MAX_OUTLINE_SETS * 4);
     this.bindTexture(0, v.textures[1].handle);
     this.bindTexture(1, v.textures[0].handle);
