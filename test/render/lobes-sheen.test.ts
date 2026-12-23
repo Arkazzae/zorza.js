@@ -4,11 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveMaterial } from '../../src/render/content-defaults.ts';
 import {
-  FEATURE_FOG, FEATURE_LOBES, buildResolvedMaterialTables, lobeCode, materialFeatures, materialFeatures2,
+  FEATURE_FOG, buildResolvedMaterialTables, optional, materialFeatures, materialFeatures2,
 } from '../../src/render/materials.ts';
 import { LOBES, LOBE_SHARED_SHEEN, fitLobes, lobeSamplers } from '../../src/render/lobes.ts';
 import { MATERIAL_FLOATS } from '../../src/render/material-layout.ts';
-import { LOBE_MAP_SHIFT, ML_SHEEN, MLP_LINEAR, MLP_OFFSET, REGION_LOBES, REGION_LOBES_PLACEMENT } from '../../src/render/lobe-layout.ts';
+import { FEATURE_LOBES, LOBE_MAP_SHIFT, ML_SHEEN, MLP_LINEAR, MLP_OFFSET, REGION_LOBES, REGION_LOBES_PLACEMENT } from '../../src/render/lobe-layout.ts';
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { MODULE_CLEARCOAT, MODULE_EXTENDED, MODULE_FOG, MODULE_SPECULAR, forwardModuleWgsl, loadCoatText } from '../../shaders/forward.wgsl.ts';
 import { MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_MORPH, MODULE_PLACED, MODULE_SECONDARY_UV, MODULE_STRETCH } from '../../shaders/forward.wgsl.ts';
@@ -22,7 +22,7 @@ import { forwardLobesGlsl } from '../../shaders/gl/lobes.glsl.ts';
 import { forwardFragmentGlsl, loadForwardText } from '../../shaders/gl/forward.glsl.ts';
 import { optionsOf, unsupportedFeatures } from '../../src/render/gl/programs.ts';
 
-lobeCode.m = LOBES;
+optional.m = LOBES;
 await loadCoatText();
 await loadForwardText({ glass: false, clearcoat: true, specular: true, secondaryUv: true, customEnvironment: true });
 

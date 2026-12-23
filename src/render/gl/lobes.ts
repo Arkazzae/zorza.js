@@ -5,32 +5,37 @@ import type { GlTexture } from '../../gpu/resources.ts';
 import type { MaterialDesc } from '../../scene-contract/content-types.ts';
 import type { SceneOptions } from '../renderer.ts';
 import type { ResolvedContent } from '../content-defaults.ts';
-import type { FogSpace } from '../fog.ts';
+import { createFog } from '../fog.ts';
 import { LOBE_MAP_SHIFT, LOBE_SLOTS } from '../lobe-layout.ts';
-import { fitLobes, lobeSamplers, lobeTextures } from '../lobes.ts';
-import { FEATURE_VOLUME_FADE, lobeCode, materialFeatures, materialFeatures2 } from '../materials.ts';
-import { optionsOf, type GlPrograms } from './programs.ts';
+import { fitLobes, lobeSamplers, LOBES, lobeTextures } from '../lobes.ts';
+import { coatCode, declaresCoat, FEATURE_VOLUME_FADE, materialFeatures, materialFeatures2, optional } from '../materials.ts';
+import { optionsOf } from './programs.ts';
 
 /** The lobe maps a second word samples, one per LOBE_SLOTS slot, null where it samples none. */
 export function glLobeMaps(
-  m: MaterialDesc, word2: number, pick: (index: number | undefined, usage: string, want: string) => GlTexture | null,
-): (GlTexture | null)[] {
-  const textures = lobeTextures(m);
+  m: MaterialDesc, pick: (index: number | undefined, usage: string, want: string) => GlTexture | null,
+): (GlTexture | null)[] | null {
+  const word2 = materialFeatures2(m), textures = lobeTextures(m);
+  if (word2 === 0) return null;
   return LOBE_SLOTS.map((slot, k) => (((word2 >>> (LOBE_MAP_SHIFT + k)) & 1) !== 0
     ? pick(textures[k], slot.usage, slot.usage === 'color' ? 'rgba8unorm-srgb' : 'rgba8unorm') : null));
 }
 
 /**
- * The lobes' text loads into `programs`, and the content is fitted (fitLobes) to the fragment stage of `gl`; null where
- * every material is fitted later with all else it samples (unit-fit.ts).
+ * For a WebGL 2 scene build with a material of the family: sets materials.ts `optional`, loads the text, and fits the
+ * materials (fitLobes) to the fragment stage of `gl`; null where every material is fitted later with all else it
+ * samples (unit-fit.ts).
  */
 export async function openGlLobes(
-  content: ResolvedContent, programs: GlPrograms, gl: WebGL2RenderingContext | null, fog: FogSpace | null, glassFallback: boolean,
-  custom: boolean, opts: SceneOptions,
+  content: ResolvedContent, gl: WebGL2RenderingContext | null, opts: SceneOptions, glassFallback: boolean, custom: boolean,
 ): Promise<ResolvedContent> {
-  programs.lobes = (await import('../../../shaders/gl/lobes.glsl.ts')).GL_LOBES;
-  lobeCode.glMaps = glLobeMaps;
+  optional.m = LOBES;
+  // The fit validates the materials, which for a coated one needs the coat's code.
+  if (content.materials.some(declaresCoat)) coatCode.m = (await import('../coat.ts')).COAT;
+  const text = await import('../../../shaders/gl/lobes.glsl.ts');
+  Object.assign(LOBES, { glsl: text.forwardLobesGlsl, bind: text.bindLobes, glMaps: glLobeMaps });
   if (gl === null) return content;
+  const fog = opts.fog === undefined ? null : createFog(opts.fog).space;
   return { ...content, materials: fitLobes(content.materials, content.textures.length, m => {
     const word = materialFeatures(m, fog, glassFallback);
     // With the two textures of a volumetric fade where the material can take one (volume-pass.ts).

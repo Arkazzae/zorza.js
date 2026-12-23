@@ -19,6 +19,11 @@ export const ML_IRIDESCENCE = M_PBR;
 export const MLP_LINEAR = M_BASE_COLOR;
 export const MLP_OFFSET = M_EMISSIVE;
 
+/** The second word's bit: the material has a KHR lobe. */
+export const FEATURE_LOBES = 1;
+/** The group bit (materials.ts groupFeatures) of a lobe material's layout; the six map bits it declares are above it. */
+export const GROUP_LOBES = 1 << 16;
+
 /** The first of the lobes' six map bits of the second word, in LOBE_SLOTS order. */
 export const LOBE_MAP_SHIFT = 1;
 

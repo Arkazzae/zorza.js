@@ -28,7 +28,7 @@ import {
   FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_COLORS, FEATURE_DISPERSION, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS,
   FEATURE_GLASS_FALLBACK, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_THICKNESS_MAP, FEATURE_TRANSMISSION_MAP, FEATURE_SPECULAR, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP,
   SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_ALL,
-  UVX_EMISSIVE, UVX_NORMAL, UVX_ORM,
+  UVX_EMISSIVE, UVX_NORMAL, UVX_ORM, optional,
 } from '../materials.ts';
 import { BASE_VARIANTS, receivesIrradianceGrid, variantHook, variantWord, variantWord2, type FeatureTable } from '../forward-variants.ts';
 import type { HookDef, HookRegistry } from '../hook-core.ts';
@@ -152,8 +152,6 @@ export interface GlPrograms {
   coatGlass?: typeof import('./coat-glass.ts').GL_COAT_GLASS;
   /** The texture limits of a context below what WebGL 2 promises (low-limits.ts), set at the start; absent on every other. */
   low?: LowLimits;
-  /** The KHR lobes' text (shaders/gl/lobes.glsl.ts), set by the scene that first declares one, before its programs. */
-  lobes?: typeof import('../../../shaders/gl/lobes.glsl.ts').GL_LOBES;
   byMode?: GlVariant[][];
 }
 
@@ -255,7 +253,7 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
   const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl);
   let stock = o.glass && o.clearcoat ? p.coatGlass!.glsl(forwardFragmentGlsl(o, p.rangeCompressed)) : forwardFragmentGlsl(o, p.rangeCompressed);
-  if (o.features2) stock = p.lobes!.glsl(stock, o.features2);
+  if (o.features2) stock = optional.m!.glsl!(stock, o.features2);
   // A lobe program's maps take the hook textures' units, all of the slots' (shaders/gl/lobes.glsl.ts bindLobes).
   const base = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hook?.textures.length ?? (o.features2 ? 6 : 0)) : stock;
   const fragment = o.volumeGlass || o.volumeFade ? p.volumeGlass!.volumeForwardGlsl(base, o.volumeGlass === true, o.additive === true) : base;
@@ -302,7 +300,7 @@ function finishForward(p: GlPrograms, s: StartedProgram, hook: HookDef | null = 
   p.irradianceText?.bind(gl, program);
   p.volumeGlass?.bindGlVolumeGlass(gl, program, p.volumeDivisor);
   p.coatGlass?.bind(gl, program);
-  p.lobes?.bind(gl, program);
+  optional.m?.bind?.(gl, program);
   bindHookTextures(gl, program, hook);
   const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`);
   return { program, firstInstance, stretchBase: gl.getUniformLocation(program, 'stretchBase'), baseVertex: gl.getUniformLocation(program, 'baseVertex') };

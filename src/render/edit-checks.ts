@@ -10,7 +10,7 @@ import { resolveMaterial, resolveTexture } from './content-defaults.ts';
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../scene-contract/content-types.ts';
 import { COAT } from './coat.ts';
 import { LOBES } from './lobes.ts';
-import { coatCode, declaresCoat, declaresLobes, lobeCode, validateMaterial } from './materials.ts';
+import { coatCode, declaresCoat, declaresOptional, optional, validateMaterial } from './materials.ts';
 import { formatFor, textureSourceKind } from './texture-decode.ts';
 import { validateMesh } from './meshes.ts';
 import { checkStaticScale } from './stretch-plan.ts';
@@ -48,7 +48,7 @@ export const EDIT_DESC_CHECKS = {
     if (namesShader(desc)) fail(`material ${index} (${desc.name}): a material an edit adds cannot name a shader definition yet`);
     // Staging is synchronous, so a coat's code (coat.ts) comes with the editor, and the edit's build reads it too.
     if (declaresCoat(desc)) coatCode.m ??= COAT;
-    if (declaresLobes(desc)) lobeCode.m ??= LOBES;
+    if (declaresOptional(desc)) optional.m ??= LOBES;
     validateMaterial(resolveMaterial(desc, index), index, textureCount);
   },
   static(desc: StaticInstanceDesc, index: number): void {

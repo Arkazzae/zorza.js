@@ -29,8 +29,9 @@ import type {
   Vec3,
   Vec4,
 } from '../asset/pack-format.ts';
-import { bakeFor, hasNormalMap, placeMaterialUv, slotRefs, type UvSlot } from '../asset/texture-transform.ts';
+import { bakeFor, hasNormalMap, placeMaterialUv, slotRefs, slotRegistry, type UvSlot } from '../asset/texture-transform.ts';
 import { placeMaterialSampler } from '../asset/texture-sampler.ts';
+import { addLobeSlots } from '../asset/pack-toc-lobes.ts';
 import type { UvPlacement } from '../asset/texture-transform.ts';
 import { decodeBasisImage } from './basis.ts';
 import { isKtx2 } from './basis-ktx2.ts';
@@ -39,6 +40,8 @@ import { GlbError, bufferViewBytes, chargeBytes, chargeSteps } from './glb.ts';
 import type { Glb } from './glb.ts';
 import { encodeRgbaPng } from './png-write.ts';
 import { sha256Hex } from './sha256.ts';
+
+addLobeSlots(slotRegistry);
 
 export interface ImageRecord {
   name: string;

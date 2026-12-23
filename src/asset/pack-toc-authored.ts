@@ -3,12 +3,15 @@
 import type { TocFields } from './pack-toc-check.ts';
 import { PLACEMENT_BYTES, readPlacements } from './placements.ts';
 
+export { addLobeSlots, optionalFields } from './pack-toc-lobes.ts';
+
 /** The placement section of the mesh `name`, for the reader. */
 export function readMeshPlacements(fields: TocFields, bytes: Uint8Array, name: string): ReturnType<typeof readPlacements> {
   return readPlacements(bytes, (message) => fields.fail(`mesh '${name}'`, message));
 }
 import type { PackToc, TocModel } from './pack-toc.ts';
 import { checkMaterialVariants } from './pack-toc-variants.ts';
+import { checkLobeToc, declaresLobe } from './pack-toc-lobes.ts';
 
 // The GLB importer calls the same checks before copying a projection or a light. Keep glTF's original
 // clipping planes and magnification signs. Runtime projection limits do not apply to these records.
@@ -130,6 +133,9 @@ function checkAuthored(fields: TocFields, model: TocModel, i: number, meshes: un
 
 export function checkAuthoredScenes(fields: TocFields, toc: PackToc): PackToc {
   const { fail } = fields;
+  if (toc.materials.some(declaresLobe)) {
+    checkLobeToc(fields, toc);
+  }
   for (const [i, m] of toc.meshes.entries()) {
     if (m.placements === undefined) continue;
     const p = `meshes[${i}].placements`, held = toc.sections[m.placements];

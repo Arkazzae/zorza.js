@@ -59,6 +59,10 @@ const COVERED: [
   Covers<MaterialAnisotropy, typeof ANISOTROPY_TEXTURES>,
 ] = [true, true, true, true, true, true, true, true];
 void COVERED;
+/** The optional material family's fields and the texture indices of each. */
+const OPTIONAL_TEXTURES: readonly (readonly ['sheen' | 'diffuseRoughness' | 'iridescence' | 'anisotropy', readonly string[]])[] = [
+  ['sheen', SHEEN_TEXTURES], ['diffuseRoughness', DIFFUSE_ROUGHNESS_TEXTURES], ['iridescence', IRIDESCENCE_TEXTURES], ['anisotropy', ANISOTROPY_TEXTURES],
+];
 
 /** A copy of `part` with each texture index of `keys` moved by `base`; `part` itself when it has none. */
 function moveTextures<T extends object>(part: T, keys: readonly string[], base: number): T {
@@ -77,10 +81,10 @@ export function moveMaterialTextures(m: MaterialDesc, base: number, name: string
   let out: MaterialDesc = moveTextures({ ...m, name }, MATERIAL_TEXTURES, base);
   if (m.specular !== undefined) out = { ...out, specular: moveTextures(m.specular, SPECULAR_TEXTURES, base) };
   if (m.clearcoat !== undefined) out = { ...out, clearcoat: moveTextures(m.clearcoat, CLEARCOAT_TEXTURES, base) };
-  if (m.sheen !== undefined) out = { ...out, sheen: moveTextures(m.sheen, SHEEN_TEXTURES, base) };
-  if (m.diffuseRoughness !== undefined) out = { ...out, diffuseRoughness: moveTextures(m.diffuseRoughness, DIFFUSE_ROUGHNESS_TEXTURES, base) };
-  if (m.iridescence !== undefined) out = { ...out, iridescence: moveTextures(m.iridescence, IRIDESCENCE_TEXTURES, base) };
-  if (m.anisotropy !== undefined) out = { ...out, anisotropy: moveTextures(m.anisotropy, ANISOTROPY_TEXTURES, base) };
+  for (const [field, keys] of OPTIONAL_TEXTURES) {
+    const part = m[field];
+    if (part !== undefined) out = { ...out, [field]: moveTextures(part as object, keys, base) };
+  }
   if (m.glass !== undefined) out = { ...out, glass: moveTextures(m.glass, GLASS_TEXTURES, base) };
   if (m.hookTextures !== undefined) {
     const hook: Record<string, number> = {};

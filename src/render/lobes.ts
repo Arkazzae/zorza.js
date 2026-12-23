@@ -1,8 +1,8 @@
-// The KHR material lobes that only scenes with one need: the checks of a material's lobes, its second feature word, its
-// parameter blocks, its textures and their slots on both backends, and the fit to a stage's texture limit. A scene
-// build that first meets a material with a lobe (renderer.ts, gl/scene.ts) loads this into materials.ts lobeCode before
-// it checks the content; a scene edit's checks import it (edit-checks.ts). The shader texts are shaders/lobes.wgsl.ts
-// and shaders/gl/lobes.glsl.ts.
+// The KHR material lobes, the optional material family of the second feature word: the checks of a material's lobes, its
+// word, parameter blocks, textures and group entries, and the fit to a stage's texture limit. A scene build that first
+// meets a material of the family loads it, and it sets materials.ts `optional` (openGpuLobes, gl/lobes.ts openGlLobes);
+// a scene edit's checks import it (edit-checks.ts). The shader texts are shaders/lobes.wgsl.ts and
+// shaders/gl/lobes.glsl.ts.
 import { fail } from '../core/assert.ts';
 import { hexToLinear } from '../core/math/color.ts';
 import type { MaterialAnisotropy, MaterialDesc, MaterialDiffuseRoughness, MaterialIridescence, MaterialSheen } from '../scene-contract/content-types.ts';
@@ -11,14 +11,17 @@ import type { ResolvedContent, ResolvedMaterial } from './content-defaults.ts';
 import type { MaterialDefaults } from './materials-webgpu.ts';
 import type { TextureDesc } from '../scene-contract/content-types.ts';
 import type { FogSpace } from './fog.ts';
-import { CLEARCOAT_TEXTURES, FRAME_GROUP, fragmentTextures, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
-import { FEATURE_CLEARCOAT, FEATURE_LOBES, FEATURE_VOLUME_FADE, GROUP_LOBES, hasGlass, lobeCode, materialFeatures, materialFeatures2, validateMaterial } from './materials.ts';
+import { type BindingDef, CLEARCOAT_TEXTURES, FRAME_GROUP, fragmentTextures, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
+import type { SceneOptions } from './renderer.ts';
+import { coatCode, declaresCoat, declaresOptional, FEATURE_CLEARCOAT, FEATURE_VOLUME_FADE, hasGlass, materialFeatures, materialFeatures2, optional, validateMaterial } from './materials.ts';
 import {
-  LOBE_MAP_SHIFT, LOBE_SHARED_IRIDESCENCE, LOBE_SHARED_SHEEN, LOBE_SLOTS, lobeBindings, lobeMaps, ML_ANISOTROPY, ML_DIFFUSE, ML_IRIDESCENCE,
+  FEATURE_LOBES, GROUP_LOBES, LOBE_MAP_SHIFT, LOBE_SHARED_IRIDESCENCE, LOBE_SHARED_SHEEN, LOBE_SLOTS, lobeBindings, lobeMaps, ML_ANISOTROPY, ML_DIFFUSE, ML_IRIDESCENCE,
   ML_SHEEN, MLP_LINEAR, MLP_OFFSET, REGION_LOBES, REGION_LOBES_PLACEMENT,
 } from './lobe-layout.ts';
 
 export { LOBE_SHARED_IRIDESCENCE, LOBE_SHARED_SHEEN, LOBE_SLOTS, lobeBindings, lobeMaps };
+
+const IDENTITY_UV: readonly number[] = [1, 0, 0, 1, 0, 0];
 
 /** How many textures a material with this second word samples for its lobes. */
 export function lobeSamplers(word2: number): number {
@@ -177,8 +180,10 @@ export function lobeUv(m: MaterialDesc): ArrayLike<number> | undefined {
  * the material's other placements are; `place` writes a placement at a linear and an offset float.
  */
 export function packLobes(
-  data: Float32Array, n: number, i: number, m: MaterialDesc, uv: ArrayLike<number>, place: (linear: number, offset: number, t: ArrayLike<number>) => void,
+  data: Float32Array, n: number, i: number, m: MaterialDesc, uv: ArrayLike<number> = IDENTITY_UV,
+  place: (linear: number, offset: number, t: ArrayLike<number>) => void,
 ): void {
+  if (lobesOf(m).length === 0) return;
   const at = (REGION_LOBES * n + i) * MATERIAL_FLOATS;
   const sheen = sheenOf(m);
   if (sheen !== null) {
@@ -228,7 +233,7 @@ const DROPS: readonly (readonly [number, string, <M extends ResolvedMaterial>(m:
  */
 export function fitLobes<M extends ResolvedMaterial>(materials: readonly M[], textureCount: number, count: (m: M) => number, limit: number): M[] {
   return materials.map((m, i) => {
-    if (!m.sheen && !m.diffuseRoughness && !m.iridescence && !m.anisotropy) return m;
+    if (!declaresOptional(m)) return m;
     validateMaterial(m, i, textureCount);
     if (lobeSamplers(lobeFeatures(m)) === 0 || count(m) <= limit) return m;
     const dropped: string[] = [];
@@ -243,11 +248,11 @@ export function fitLobes<M extends ResolvedMaterial>(materials: readonly M[], te
   });
 }
 
-/** The lobe maps a material's second word samples (LOBE_SLOTS), as WebGPU group entries in the layout's order. */
+/** The lobe maps a material samples (LOBE_SLOTS), as WebGPU group entries in the layout's order. */
 function lobeEntries(
-  m: MaterialDesc, word2: number, pick: (index: number | undefined, usage: TextureDesc['usage'], fallback: GPUTexture) => GPUTexture, defaults: MaterialDefaults,
+  m: MaterialDesc, pick: (index: number | undefined, usage: TextureDesc['usage'], fallback: GPUTexture) => GPUTexture, defaults: MaterialDefaults,
 ): GPUBindGroupEntry[] {
-  const textures = lobeTextures(m), out: GPUBindGroupEntry[] = [];
+  const word2 = lobeFeatures(m), textures = lobeTextures(m), out: GPUBindGroupEntry[] = [];
   LOBE_SLOTS.forEach((slot, k) => {
     if ((word2 >>> (LOBE_MAP_SHIFT + k)) & 1) {
       out.push({ binding: slot.binding, resource: pick(textures[k], slot.usage, slot.usage === 'color' ? defaults.white : defaults.whiteLinear).createView() });
@@ -256,27 +261,52 @@ function lobeEntries(
   return out;
 }
 
-/** The WebGPU lobe text loads, and the content is fitted (fitLobes) to the textures a stage of `device` takes. */
-async function openGpuLobes(
-  content: ResolvedContent, fog: FogSpace | null, glassFallback: boolean, volumeFade: boolean, device: GPUDevice,
+/**
+ * For a WebGPU scene build with a material of the family: sets materials.ts `optional`, loads the text, and fits the
+ * materials (fitLobes) to the textures a stage of `device` takes.
+ */
+export async function openGpuLobes(
+  content: ResolvedContent, opts: SceneOptions, fog: FogSpace | null, glassFallback: boolean, device: GPUDevice,
 ): Promise<ResolvedContent> {
-  lobeCode.wgsl = (await import('../../shaders/lobes.wgsl.ts')).forwardLobesWgsl;
+  optional.m = LOBES;
+  // The fit validates the materials, which for a coated one needs the coat's code.
+  if (content.materials.some(declaresCoat)) coatCode.m = (await import('./coat.ts')).COAT;
+  LOBES.wgsl = (await import('../../shaders/lobes.wgsl.ts')).forwardLobesWgsl;
   return { ...content, materials: fitLobes(content.materials, content.textures.length, m => {
     const word = materialFeatures(m, fog, glassFallback);
     return fragmentTextures(FRAME_GROUP) + fragmentTextures(MATERIAL_GROUP) + fragmentTextures(SPECULAR_TEXTURES)
       + ((word & FEATURE_CLEARCOAT) !== 0 ? fragmentTextures(CLEARCOAT_TEXTURES) : 0) + lobeSamplers(materialFeatures2(m))
-      + (volumeFade && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
+      // With the two textures of a volumetric fade where the material can take one (volume-pass.ts).
+      + (opts.volumes?.length && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
   }, device.limits.maxSampledTexturesPerShaderStage) };
 }
 
-/** The group-1 bits (materials.ts groupFeatures) of a lobe material's second word: GROUP_LOBES, and above it its map bits. */
-const lobeGroup = (word2: number): number => GROUP_LOBES | (lobeMaps(word2) << 17);
+/** The WebGL 2 calls, which gl/lobes.ts and the GLSL set; absent until a WebGL 2 scene build opened the family. */
+interface GlCalls {
+  wgsl?: (text: string, word2: number) => string;
+  glsl?: (fragment: string, word2: number) => string;
+  bind?: (gl: WebGL2RenderingContext, program: WebGLProgram) => void;
+  glMaps?: typeof import('./gl/lobes.ts').glLobeMaps;
+}
+
+type LobeFamily = GlCalls & {
+  readonly features: typeof lobeFeatures; readonly check: typeof checkLobes; readonly uv: typeof lobeUv; readonly pack: typeof packLobes;
+  readonly key: typeof lobeKey; readonly samplers: typeof lobeSamplers; readonly group: (word2: number) => number;
+  readonly bindings: (group: number) => BindingDef[]; readonly entries: typeof lobeEntries;
+  readonly textured: (word2: number) => boolean; readonly regions: (features2Of: Uint32Array) => number;
+};
 
 /**
- * What materials.ts and the backends call through lobeCode: the code that loads this module sets lobeCode.m to it.
+ * The family as materials.ts and the backends call it, through `optional`.
  */
-export const LOBES = {
-  features: lobeFeatures, check: checkLobes, uv: lobeUv, pack: packLobes, key: lobeKey, textures: lobeTextures, samplers: lobeSamplers,
-  group: lobeGroup, bindings: (group: number) => lobeBindings(group >>> 17), entries: lobeEntries, gpu: openGpuLobes,
-  regions: REGION_LOBES_PLACEMENT + 1,
+export const LOBES: LobeFamily = {
+  features: lobeFeatures, check: checkLobes, uv: lobeUv, pack: packLobes, key: lobeKey, samplers: lobeSamplers,
+  /** The group-1 bits of a lobe material's second word. */
+  group: (word2: number): number => GROUP_LOBES | (lobeMaps(word2) << 17),
+  bindings: (group: number): BindingDef[] => (group & GROUP_LOBES ? lobeBindings(group >>> 17) : []),
+  entries: lobeEntries,
+  /** Whether the second word samples a texture, which a material override must find at the same UVs. */
+  textured: (word2: number): boolean => lobeMaps(word2) !== 0,
+  /** The regions of the parameter array, 0 where no material has a lobe. */
+  regions: (features2Of: Uint32Array): number => (features2Of.some(w => (w & FEATURE_LOBES) !== 0) ? REGION_LOBES_PLACEMENT + 1 : 0),
 };

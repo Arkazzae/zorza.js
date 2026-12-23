@@ -7,9 +7,9 @@ import { forwardLobesGlsl } from '../../shaders/gl/lobes.glsl.ts';
 import { resolveMaterial } from '../../src/render/content-defaults.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
 import { LOBES } from '../../src/render/lobes.ts';
-import { lobeCode, materialFeatures, materialFeatures2 } from '../../src/render/materials.ts';
+import { optional, materialFeatures, materialFeatures2 } from '../../src/render/materials.ts';
 
-lobeCode.m = LOBES;
+optional.m = LOBES;
 await loadForwardText({ glass: false, clearcoat: false, specular: true, secondaryUv: false, customEnvironment: false });
 
 test('the lobe text composes with a forward text that has no custom environment in it', () => {
