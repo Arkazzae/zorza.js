@@ -82,7 +82,8 @@ src/
              through the engine's public methods and stats, a frame debugger and diagnostic views that wrap the engine,
              device or context for the frame they record (what they allocate goes through the ledger), and an overlay
              loaded on its own. It is also the public home of the GPU memory inspector (`gpu/memory-inspector.ts`).
-             The shader inspector installs a watch in gpu/pipeline-cache and gpu/gl while it runs. The engine imports
+             The shader inspector installs a watch in gpu/pipeline-cache and gpu/gl while it runs. The performance
+             advisor (`advisor.ts`) runs timed trials of one switch at a time and takes each back. The engine imports
              none of it
   ui/        HTML anchors: instances and world points projected to CSS pixels from a 3D or 2D camera; the optional
              `zorzajs/ui` entry: localisation, row and column layout and a menu (type imports of 2D and
