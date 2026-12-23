@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { createAmbientCube, encodeAmbient, prepareAmbient, type AmbientPass } from '../../src/render/ambient-pass.ts';
-import { createAmbient, createAmbientState, updateAmbient } from '../../src/render/ambient.ts';
+import { createAmbient, createAmbientState, updateAmbient } from '../../src/render/environment.ts';
 import { checkExactHeap } from '../allocations/exact-heap.ts';
 import { countingDevice } from './fakes.ts';
 

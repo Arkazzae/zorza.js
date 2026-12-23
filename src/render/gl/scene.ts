@@ -23,7 +23,7 @@ import {
   type GlBuffer, type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
 import { createGlBuffer } from '../../gpu/resources-gl.ts';
-import { createAmbient, type Ambient } from '../ambient.ts';
+import { createAmbient, type Ambient } from '../environment.ts';
 import type { GlIrradianceGrid } from './irradiance-grid.ts';
 import { createGlAmbientCube, type GlAmbientCube } from './environment.ts';
 import type { LightCulling } from '../cluster-lights.ts';

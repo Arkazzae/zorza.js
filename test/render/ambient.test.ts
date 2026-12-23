@@ -15,7 +15,7 @@ import {
 import {
   AMBIENT_PASS_LABELS, AMBIENT_SIZE, AMBIENT_UNIFORM_FLOATS, createAmbientCube, prepareAmbient, type AmbientCube, type AmbientPass,
 } from '../../src/render/ambient-pass.ts';
-import { createAmbient, createAmbientState, updateAmbient, type Ambient } from '../../src/render/ambient.ts';
+import { createAmbient, createAmbientState, updateAmbient, type Ambient } from '../../src/render/environment.ts';
 import { createMemory, toHalf } from '../../src/gpu/resources.ts';
 import { F_EXPOSURE, F_TIME } from '../../src/render/frame-uniforms.ts';
 import { PASS_AMBIENT } from '../../src/render/post-chain.ts';
