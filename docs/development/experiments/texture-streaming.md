@@ -91,7 +91,7 @@ Medians of three runs on WebGPU. The full arms ran in one session and the stream
 - An `editable` full load took 1.71 s on the slow link: editing by itself costs nothing measurable.
 - Before the first frame the full load uploads 67.1 MB at once. The stream uploads 1.0 MB.
 - After the first frame the stream uploaded at most 2.8 MB between two frames at 4 MiB an edit, and 1.4 MB at 2 MiB.
-- The final pictures of all arms are identical, on each backend.
+- On each backend, the full and streamed final pictures of one format are identical.
 
 ### PNG images
 
