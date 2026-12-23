@@ -11,11 +11,11 @@ import type { RectSelection } from './selection-rect.ts';
 
 /** How one outline set looks. */
 export interface OutlineStyle {
-  /** Linear RGB and opacity, as other engine colours; default an amber (1, 0.35, 0.01, 1). */
+  /** Linear RGB and opacity, as other engine colours; the default is an amber. @default [1, 0.35, 0.01, 1] */
   readonly color?: ArrayLike<number>;
-  /** Width in output pixels outside the object, above 0 and at most 16 (default 2). */
+  /** Width in output pixels outside the object, above 0 and at most 16. @default 2 */
   readonly width?: number;
-  /** Opacity, times the colour's, of the outline where another surface hides the object: 0 hides it, 1 draws it as the rest (default 0.35). */
+  /** Opacity, times the colour's, of the outline where another surface hides the object: 0 hides it, 1 draws it as the rest. @default 0.35 */
   readonly occluded?: number;
 }
 
