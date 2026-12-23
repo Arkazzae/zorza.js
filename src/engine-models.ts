@@ -213,7 +213,9 @@ export async function prepareModels(models: SceneModel[]) {
         if (!o.alive) { release(o); continue; }
         readWorldPose(o, pose);
         players.world.setWorldTransform(p.instance, pose[0], pose[1], pose[2], pose[4], pose[5], pose[6], pose[7], pose[3]);
-        players.world.setVisible(p.instance, o.visible);
+        // Whether it is drawn, its groups counted: in one, `visible` is the node's own flag.
+        const drawn = (o as { readonly _drawn?: Instance })._drawn ?? o;
+        players.world.setVisible(p.instance, drawn._root.dyn!.visible[drawn.slot] !== 0);
       }
       players.update(dt);
     },
