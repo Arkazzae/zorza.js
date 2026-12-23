@@ -95,7 +95,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Animation, Audio, Input & Core API](reference/api/modules.md) | `zorzajs/anim`, `zorzajs/audio`, `zorzajs/audio/raw`, `zorzajs/input`, `zorzajs/input/raw`, and `zorzajs/core` (including `Stepper`) |
 | [Marching Cubes API](reference/api/marching-cubes.md) | `zorzajs/marching-cubes` (experimental): surfaces and editable field chunks |
 | [Content and geometry API](reference/api/content-and-geometry.md) | Scene content, `zorzajs/geometry`, `zorzajs/exr`, `zorzajs/svg` and `zorzajs/font` |
-| [Camera controls API](reference/api/controls.md) | `zorzajs/controls` flight, map and arcball cameras |
+| [Camera controls API](reference/api/controls.md) | `zorzajs/controls` flight, map and arcball cameras, stereo pair |
 | [Background API](reference/api/background.md) | `zorzajs/background` images, skies and hooks |
 | [Captured environments API](reference/api/capture.md) | `zorzajs/capture` environments captured from a scene |
 | [Material looks API](reference/api/materials.md) | Experimental `zorzajs/materials` hooks for matcaps, cel shading, rim lighting, reflections, wet surfaces and contact shading |
