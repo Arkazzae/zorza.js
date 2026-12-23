@@ -24,7 +24,7 @@ export type SwitchKind = typeof SWITCH_KINDS[number];
 /** Kinds whose saving is GPU time, which a CPU clock does not show. */
 const GPU_KINDS: ReadonlySet<SwitchKind> = new Set(['resolution', 'material', 'post']);
 /** The pass a kind acts on, when the switch names no target. */
-const KIND_PASS: Partial<Record<SwitchKind, GpuPass>> = { shadows: 'shadow', resolution: 'main', material: 'main', gi: 'ambient' };
+const KIND_PASS: Partial<Record<SwitchKind, GpuPass>> = { shadows: 'shadow', resolution: 'main', material: 'main' };
 /** CPU phases that are parts of a frame; `render` and `total` contain them. */
 const LEAF_PHASES: readonly CpuPhase[] = ['update', 'frame', 'transforms', 'cull', 'sort', 'drawList', 'encode', 'shadow', 'cluster', 'lifecycle', 'particles'];
 
@@ -256,25 +256,39 @@ function checkSwitches(switches: readonly AdvisorSwitch[]): void {
 /** The frames of a run, warm-up left out, with their views together. */
 interface Frame {
   readonly first: TraceFrame;
-  /** The longest GPU span among the views that have one; views may overlap, so they are not added. */
+  /** The GPU time of the views that have one, in ms (`gpuOf`); null when none has. */
   readonly gpu: number | null;
+  /** Some view has no GPU time, so `gpu` is only the least the frame took. */
+  readonly partial: boolean;
+  /** The view with the longest span. */
   readonly view: number;
 }
 
+/**
+ * The GPU time of one frame's rows. Where every span has its begin and end, the views share a clock and may overlap:
+ * from the first begin to the last end. Without them (WebGL 2's elapsed queries) spans follow one another, so they add.
+ */
+function gpuOf(rows: readonly TraceFrame[]): number | null {
+  const measured = rows.filter(r => r.gpuMs !== null);
+  if (measured.length <= 1) return measured.length === 0 ? null : measured[0].gpuMs;
+  if (measured.every(r => r.gpuBeginMs !== null && r.gpuEndMs !== null)) {
+    return Math.max(...measured.map(r => r.gpuEndMs!)) - Math.min(...measured.map(r => r.gpuBeginMs!));
+  }
+  return measured.reduce((sum, r) => sum + r.gpuMs!, 0);
+}
+
 function framesOf(rows: readonly TraceFrame[]): Frame[] {
-  const out: Frame[] = [], at = new Map<string, number>();
+  const grouped = new Map<string, TraceFrame[]>();
   for (const row of rows) {
     if (row.warmup) continue;
-    const key = `${row.run}/${row.frame}`;
-    const i = at.get(key);
-    if (i === undefined) {
-      at.set(key, out.length);
-      out.push({ first: row, gpu: row.gpuMs, view: row.view });
-    } else if (row.gpuMs !== null && row.gpuMs > (out[i].gpu ?? 0)) {
-      out[i] = { first: out[i].first, gpu: row.gpuMs, view: row.view };
-    }
+    const key = `${row.run}/${row.frame}`, group = grouped.get(key);
+    if (group === undefined) grouped.set(key, [row]);
+    else group.push(row);
   }
-  return out;
+  return [...grouped.values()].map((group): Frame => ({
+    first: group[0], gpu: gpuOf(group), partial: group.some(r => r.gpuMs === null),
+    view: group.reduce((longest, r) => ((r.gpuMs ?? 0) > (longest.gpuMs ?? 0) ? r : longest)).view,
+  }));
 }
 
 /** The cost of a frame, or null when it does not have what the metric needs. */
@@ -282,10 +296,10 @@ function costOf(frame: Frame, s: Settings, timed: boolean): number | null {
   if (s.metric === 'interval') return frame.first.intervalMs;
   const cpu = Math.max(frame.first.callerMs ?? 0, frame.first.cpuMs.total);
   if (!timed) return cpu;
-  if (frame.gpu !== null) return Math.max(cpu, frame.gpu);
-  // Where the original had GPU time, a frame without it would look cheaper than it was. A frame whose CPU time alone
-  // is over budget stays: a stall can cost the readback its sample.
-  return cpu > s.budget ? cpu : null;
+  const cost = Math.max(cpu, frame.gpu ?? 0);
+  // Where the original had GPU time, a frame without all of it would look cheaper than it was. A frame already over
+  // budget by what was measured stays: a stall can cost the readback its sample.
+  return (frame.gpu !== null && !frame.partial) || cost > s.budget ? cost : null;
 }
 
 /** A run's percentile, or null when fewer than MIN_FRAMES of its frames, or than half, have a cost. */
