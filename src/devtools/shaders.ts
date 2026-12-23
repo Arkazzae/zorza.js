@@ -206,10 +206,13 @@ export function inspectShaders(options: { readonly clock?: () => number } = {}):
       engine = next;
       wrap(next, 'frame', framed);
       wrap(next, 'frameViews', framed);
-      // The loop draws between its update and after callbacks.
+      // The loop draws between its update and after callbacks. It skips `after` when the update destroys the scene or
+      // stops the loop, so the frame also ends when the animation callback has returned.
+      const leave = (): void => { inFrame = false; };
       wrap(next, 'start', original => function (scene, camera, update, after) {
         return original.call(this, scene, camera, (dt: number, time: number) => {
           enter();
+          queueMicrotask(leave);
           (update as ((dt: number, time: number) => void) | undefined)?.(dt, time);
         }, () => {
           inFrame = false;
