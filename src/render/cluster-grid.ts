@@ -98,8 +98,10 @@ export function lightSphere(f32: Float32Array, u32: Uint32Array, i: number, sphe
   const o = i * LIGHT_FLOATS;
   const r = f32[o + L_POS + 3];
   sphere[0] = f32[o + L_POS]; sphere[1] = f32[o + L_POS + 1]; sphere[2] = f32[o + L_POS + 2]; sphere[3] = r;
-  if (r <= 0 || u32[o + L_INFO] === LIGHT_DIRECTIONAL) { sphere[3] = 0; return; }
-  if (u32[o + L_INFO] !== LIGHT_SPOT) return;
+  // The kind is info.x's low byte (a shaped light of zorzajs/lights keeps its data's place above it).
+  const kind = u32[o + L_INFO] & 255;
+  if (r <= 0 || kind === LIGHT_DIRECTIONAL) { sphere[3] = 0; return; }
+  if (kind !== LIGHT_SPOT) return;
   // spot = saturate(cos · scale + offset) is zero beyond cos = −offset / scale (the outer cone).
   const scale = f32[o + L_DIR + 3];
   const cosOuter = scale > 0 ? Math.max(-1, Math.min(1, -f32[o + L_COLOR + 3] / scale)) : -1;
