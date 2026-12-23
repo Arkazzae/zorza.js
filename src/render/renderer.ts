@@ -545,7 +545,7 @@ export interface RenderScene {
   /** Its screen pass chain (SceneOptions.screen as a list; screen-chain.ts), else null. */
   readonly chain: ScreenChain | null;
   /** The selected-object outline (createOutline; outline-pass.ts), while something is selected. */
-  outline?: import('./outline-pass.ts').GpuOutline | null;
+  outline?: import('./outline-pass.ts').OutlineHook | null;
   readonly lightmapLayers: number;
   readonly meshCount: number;
   readonly staticInstanceCount: number;
@@ -1249,7 +1249,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const sd = scene.direct;
   const sp = scene.split;
   const outline = scene.outline;
-  const direct = !drawVolumes && sd !== null && view === undefined && output === undefined && scene.screen === null && scene.chain === null && scene.effects === null && !outline
+  const direct = !drawVolumes && sd !== null && !outline && view === undefined && output === undefined && scene.screen === null && scene.chain === null && scene.effects === null
     && scene.lines === null && !scene.hasBlendedGlass && !sp.force && !sp.depth && !sp.show && !sp.skipBlended
     && directSettingsOk(r.post, r.knobs.maxRenderScale);
   stats.direct = direct;
@@ -1258,7 +1258,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // The pass chain, in a view it has passes for.
   const chain = scene.chain !== null && !output && (!view?.texture || scene.chain.plan.textureViews) ? scene.chain : null;
   const hookDepth = scene.screen?.values.def.depth === true && !view?.texture && !output;
-  const screenDepth = (chain !== null && chain.claim(targets, !!view?.texture)) || hookDepth || !!outline?.depth;
+  const screenDepth = (chain !== null && chain.claim(targets, !!view?.texture)) || hookDepth || (outline?.depth as boolean);
   if ((drawVolumes || screenDepth) && !targets.depthReadable) {
     targets.depthReadable = true;
     targets.canvasWidth = 0;
@@ -1439,7 +1439,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
       chainRun!.finish(encoder, targets, canvasView(r), view);
     }
     // The selection's outline, over the canvas: it enters no target a later frame reads.
-    outline?.encode(encoder, canvasView(r), targets, camera, t, view);
+    outline?.(encoder, r, camera, view);
   }
   // Timer slots written this frame; a pass that did not run must not feed the span.
   r.timer.frameMask = (1 << PASS_MAIN) | (output || direct ? 0 : (1 << PASS_OUTPUT) | r.post.passMask) | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0)

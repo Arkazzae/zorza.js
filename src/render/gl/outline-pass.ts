@@ -14,7 +14,9 @@ import {
 import type { Camera } from '../../scene-contract/camera.ts';
 import { ALL_VISIBILITY } from '../../scene-contract/views.ts';
 import type { FrameTime } from '../backend.ts';
-import type { ResolvedStatic } from '../content-defaults.ts';
+import { resolveContent, type ResolvedStatic } from '../content-defaults.ts';
+import type { SceneContent } from '../../scene-contract/content-types.ts';
+import type { PickedContent } from '../outline-pass.ts';
 import { D_BIND_GROUP, D_GEOMETRY, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
 import { enableDynamicMorphOn, prepareDynamicAt, spawnStatics, createDynamicSetOn, STORE_RECORDS, STORE_TRANSFORMS, type DynamicSet } from '../dynamic-draws.ts';
 import {
@@ -488,8 +490,13 @@ export type GlOutlined = GlRenderScene & { outline?: GlOutline | null };
 
 /** Makes the scene's outline pass and links its programs (load time). */
 export async function createGlOutline(
-  host: GlOutlineHost, scene: GlRenderScene, model: OutlineModel, content: OutlineContent,
+  host: GlOutlineHost, scene: GlRenderScene, model: OutlineModel, picker: PickedContent | null,
 ): Promise<GlOutline> {
+  // The picking copies, and the statics with their defaults filled in, to be spawned into the mask's own set.
+  const content: OutlineContent = {
+    meshes: picker?.meshes ?? [],
+    statics: picker === null ? [] : resolveContent({ meshes: [], statics: picker.statics as SceneContent['statics'] }).statics,
+  };
   host.programs.shadowCode ??= await import('./shadow-pass.ts');
   if (scene.mem.released) fail('createOutline: the scene was destroyed');
   const outline = new Outline(host, scene, model, content);
