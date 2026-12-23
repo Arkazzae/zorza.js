@@ -1,9 +1,9 @@
 // Static positions already include each source node's world matrix. Keep the visibility tree separately:
 // attaching the instances to transformed parents would move the vertices a second time.
 import type { AuthoredNode, Light, Scene } from '../engine.ts';
-import type { AuthoredPiece } from '../scene/groups.ts';
 
 export type { AuthoredNode } from '../engine.ts';
+type AuthoredPiece = AuthoredNode['_entries'][number];
 import * as mat4 from '../core/math/mat4.ts';
 import * as quat from '../core/math/quat.ts';
 import { authoredLights } from './authored-view.ts';

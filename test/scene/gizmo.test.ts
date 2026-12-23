@@ -666,7 +666,7 @@ test('a handle is no longer lit after the pointer leaves the canvas', async (t) 
   d.gizmo.attach(box);
   d.gizmo.update();
   const at = project(PERSPECTIVE, WHOLE, [gizmoLength(PERSPECTIVE, WHOLE, [0, 0, 0]) * 0.7, 0, 0]);
-  const colors = (): string[] => rig.scene.internal.lines!.sets.map((set) => String((set.desc as { color: readonly number[] }).color));
+  const colors = (): string[] => rig.scene.internal.lines!.sets.map((set) => String((set.desc as unknown as { color: readonly number[] }).color));
   const unlit = colors();
   rig.canvas.send('pointermove', ...at);
   assert.equal(d.gizmo.handle, 'x');
