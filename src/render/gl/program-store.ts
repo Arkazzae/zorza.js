@@ -1,6 +1,7 @@
 // Cold program store. Building a scene loads the forward and shadow composers in programs.ts.
 import { createHookRegistry } from '../hook-core.ts';
 import { glVertexLayout } from './vertex.ts';
+import type { CountedGl } from '../../gpu/gl.ts';
 import type { GlPrograms } from './programs.ts';
 
 /** Uniform block binding of the frame uniform. */
@@ -16,9 +17,11 @@ export const GL_IRRADIANCE_SET = 1 << 3;
 export const GL_VOLUME_MASK = GL_VOLUME_GLASS | GL_VOLUME_FADE;
 
 export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean, shadows: boolean, parallel = false, volumeDivisor = 2): GlPrograms {
+  // A restored context is the same object: the count starts again with its programs.
+  (gl as CountedGl).linked = 0;
   return {
     gl, parallel, rangeCompressed, shadows, volumeDivisor, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), depth: new Map(), variants: [], customVariants: [],
-    glassMip: null, hooks: createHookRegistry(), particles: new Map(), impostorText: null, linked: 0,
+    glassMip: null, hooks: createHookRegistry(), particles: new Map(), impostorText: null,
   };
 }
 

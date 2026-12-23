@@ -261,8 +261,6 @@ async function linkGlTaa(owner: GlOwner, programs: GlPrograms, s: GlTaaShared): 
     s.velocity = velocity; s.resolve = resolve; s.sampler = sampler;
     s.movers[0] = movers[0]; s.movers[MOVER_SKINNED] = movers[1];
     s.waiting.length = 0;
-    // Its velocity, resolve and plain movers' programs (stats.pipelines); a scene's other kinds count as they link.
-    programs.linked += 4;
   } catch (error) {
     s.dropped = true;
     if (shared.get(programs) === s) shared.delete(programs);
@@ -399,7 +397,6 @@ function buildGlTaa(
       if (s.dropped || owner.lost) { if (!owner.lost) dropProgram(gl, started); return; }
       const q = finishMover(gl, started, kind, hook);
       gl.useProgram(null);
-      programs.linked++;
       if (hook === null) moverPrograms[kind] = q;
       else hookPrograms.set(key - HOOKED, q);
     })();

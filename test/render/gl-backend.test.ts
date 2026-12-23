@@ -272,3 +272,16 @@ test('webgl2: after a context loss frames draw nothing and do not throw; destroy
   assert.deepEqual(fake.calls.filter(c => c[0].startsWith('delete')), []);
   assert.equal(canvas.listeners, 0);
 });
+
+test('webgl2: stats.pipelines counts every program linked, the output, bloom, line and depth of field ones too', async () => {
+  const { fake, engine } = await start();
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  engine.post.bloom = 0.04;
+  engine.post.depthOfField = true;
+  const scene = await engine.createScene(content({ name: 'lit' }), { lines: true });
+  for (let f = 1; f <= 3; f++) engine.frame(scene, camera, f * 16);
+  assert.equal(engine.stats.pipelines, fake.named('linkProgram').length);
+  assert.equal(engine.stats.lateCompiles, 0);
+  engine.destroy();
+});

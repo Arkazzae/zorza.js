@@ -91,7 +91,7 @@ export interface GlScreen {
 export async function prepareGlScreen(
   options: SceneOptions, hooks: Map<string, ScreenHookDef>, compiled: Map<string, WebGLProgram>,
   link: (name: string, fragment: string) => WebGLProgram, base: string,
-  programs: { linked: number; readonly gl: WebGL2RenderingContext; readonly rangeCompressed: boolean },
+  programs: { readonly gl: WebGL2RenderingContext; readonly rangeCompressed: boolean },
 ): Promise<((owner: GlOwner, mem: GpuMemory) => GlScreen) | null> {
   checkScreenParamsHook(options);
   // A list of passes is the chain's (gl/screen-chain.ts), not this hook's.
@@ -103,7 +103,6 @@ export async function prepareGlScreen(
     compiled.set(hook.name, hook.depth
       ? depthPass!.linkGlScreenDepthPass(programs.gl, hook, range, base === outputFragmentGlsl(range, true))
       : link(`output.screen.${hook.name}`, composeGlScreenHook(base, hook)));
-    programs.linked++;
   });
   const values = screenParamValues(def, options.screenParams);
   const program = compiled.get(def.name)!;

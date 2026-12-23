@@ -139,8 +139,6 @@ export interface GlPrograms {
   impostorText: ((vertex: string, fragment: string) => { vertex: string; fragment: string }) | null;
   /** Adds the shaped lights of zorzajs/lights to a forward fragment text (src/lights/shapes.ts), set by their scenes. */
   lamp?: (fragment: string, features2: number) => string;
-  /** Programs linked so far (stats.pipelines). */
-  linked: number;
   irradianceText?: {
     fragment(gl: WebGL2RenderingContext, text: string, options: ForwardGlslOptions, hookTextures: number): string;
     bind(gl: WebGL2RenderingContext, program: WebGLProgram): void;
@@ -276,7 +274,6 @@ function bindHookTextures(gl: WebGL2RenderingContext, program: WebGLProgram, hoo
 /** Checks a started depth program and reads what its draws set. */
 export function finishDepth(p: GlPrograms, s: StartedProgram, hook: HookDef | null = null): GlDepthProgram {
   const gl = p.gl, program = finishProgram(gl, s), label = s.label;
-  p.linked++;
   gl.useProgram(program);
   bindSamplers(gl, program);
   bindHookTextures(gl, program, hook);
@@ -293,7 +290,6 @@ export function finishDepth(p: GlPrograms, s: StartedProgram, hook: HookDef | nu
 /** Checks a started forward program, binds its frame block and samplers, and reads what its draws set. */
 function finishForward(p: GlPrograms, s: StartedProgram, hook: HookDef | null = null): GlForwardProgram {
   const gl = p.gl, program = finishProgram(gl, s), label = s.label;
-  p.linked++;
   gl.useProgram(program);
   const block = gl.getUniformBlockIndex(program, FrameStruct.name);
   if (block !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, block, FRAME_BINDING);
@@ -310,7 +306,6 @@ function finishForward(p: GlPrograms, s: StartedProgram, hook: HookDef | null = 
 /** Checks the started glass mip program and points its source at UNIT_OPAQUE_COLOR and its block at the post uniform. */
 function finishGlassMip(p: GlPrograms, s: StartedProgram): WebGLProgram {
   const gl = p.gl, program = finishProgram(gl, s);
-  p.linked++;
   gl.useProgram(program);
   gl.uniform1i(gl.getUniformLocation(program, 'src'), UNIT_OPAQUE_COLOR);
   gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, PostStruct.name), POST_BINDING);

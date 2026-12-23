@@ -414,6 +414,8 @@ The coverage checks the startup rule: everything compiles during a load, before 
 
 WebGL 2 sets some material differences, such as sidedness, as GL state. They make no new program, so only WebGPU reports them.
 
+On WebGL 2 `stats.pipelines` counts every program the renderer linked, the output, bloom, depth of field, line and environment bake programs included. Before 0.9.0 it left those out, and was below the inspector's count.
+
 It does not see compute pipelines, nor the 2D renderer's own pipelines that do not pass through the engine's cache. `stats.lateCompiles` does not count those either.
 
 ## Frame capture and replay

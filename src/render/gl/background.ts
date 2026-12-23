@@ -41,7 +41,6 @@ export function attachGlBackground(
   }
   const program = finishPrograms(gl, [startProgram(gl, def === null ? 'background' : `background.${def.name}`, BACKGROUND_VERTEX_GLSL, text)])[0];
   own(mem, { gl, handle: program, label: 'background', destroy: () => { if (!host.record.lost) gl.deleteProgram(program); } }, COUNT_NONE, 0);
-  host.programs.linked++;
   gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), FRAME_BINDING);
   gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Background'), BINDING);
   gl.useProgram(program);

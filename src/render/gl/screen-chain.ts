@@ -528,7 +528,6 @@ export interface GlChainLimits extends GlChainContext {
  */
 export async function prepareGlSceneChain(
   owner: GlOwner, passes: readonly ScreenPassDesc[], limits: GlChainLimits, hooks: Map<string, ScreenHookDef>,
-  programs: { linked: number },
 ): Promise<((mem: GpuMemory) => GlScreenChain) | null> {
   const gl = owner.gl, registered = new Set(hooks.keys());
   try {
@@ -537,7 +536,7 @@ export async function prepareGlSceneChain(
       floatTargets: limits.floatTargets, maxSize: limits.maxSize, velocity: limits.velocity,
     }, hooks, null);
     if (plan.passes.length === 0) return null;
-    return prepareGlScreenChain(owner, plan, { rangeCompressed: limits.rangeCompressed, transparent: limits.transparent }, programs);
+    return prepareGlScreenChain(owner, plan, { rangeCompressed: limits.rangeCompressed, transparent: limits.transparent });
   } catch (error) {
     // A hook the compiler refuses keeps no name.
     for (const name of [...hooks.keys()]) if (!registered.has(name)) hooks.delete(name);
@@ -550,12 +549,12 @@ export async function prepareGlSceneChain(
  * programs included.
  */
 export function prepareGlScreenChain(
-  owner: GlOwner, plan: ScreenChainPlan, context: GlChainContext, programs: { linked: number },
+  owner: GlOwner, plan: ScreenChainPlan, context: GlChainContext,
 ): (mem: GpuMemory) => GlScreenChain {
   const gl = owner.gl, made: PassProgram[] = [];
   const drop = (): void => { if (!owner.lost) for (const p of made) gl.deleteProgram(p.program); };
   try {
-    for (const pass of plan.passes) { made.push(linkPass(gl, plan, pass, context)); programs.linked++; }
+    for (const pass of plan.passes) made.push(linkPass(gl, plan, pass, context));
   } catch (error) {
     drop();
     throw error;

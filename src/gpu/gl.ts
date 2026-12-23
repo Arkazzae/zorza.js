@@ -202,6 +202,12 @@ export function linkProgram(
   return finishProgram(gl, startProgram(gl, label, vertex, fragment));
 }
 
+/**
+ * A context that counts the programs finishProgram checked on it: the 3D renderer's stats.pipelines, and, inside a
+ * frame, its stats.lateCompiles.
+ */
+export type CountedGl = WebGL2RenderingContext & { linked?: number };
+
 /** A program handed to the driver by startProgram: compiled and linked, not yet checked. */
 export interface StartedProgram {
   readonly label: string;
@@ -293,6 +299,7 @@ export function finishProgram(gl: WebGL2RenderingContext, s: StartedProgram): We
   gl.detachShader(program, fs);
   gl.deleteShader(vs);
   gl.deleteShader(fs);
+  (gl as CountedGl).linked! += 1;
   return program;
 }
 

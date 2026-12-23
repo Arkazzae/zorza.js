@@ -26,7 +26,7 @@
 
 import { fail } from '../../core/assert.ts';
 import type { Caps } from '../../gpu/caps.ts';
-import { checkGlError, createGl, destroyGl, linkProgram, type Gl } from '../../gpu/gl.ts';
+import { checkGlError, createGl, destroyGl, linkProgram, type Gl, type CountedGl } from '../../gpu/gl.ts';
 import {
   checkOpen, createMemory, mipCount, release, releaseScope, type GlBuffer,
   type GlTexture, type GpuMemory,
@@ -168,7 +168,7 @@ export const glStart = { createGl, destroyGl, createGlBackend };
  */
 export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: GlBackendOptions = {}): Promise<GlBackend> {
   const transparent = options.transparent ?? false;
-  const gl = record.gl, caps = record.caps, mem = createMemory();
+  const gl = record.gl, caps = record.caps, mem = createMemory(), counted = gl as CountedGl;
   // Half-float colour attachments need EXT_color_buffer_float enabled, not only offered (gl.ts capsFromGl). Without it
   // the scene colour is sRGB 8-bit, linear values encoded on write and decoded on read, and the forward programs keep
   // the range above 1 by writing c / (1 + max(c)), which the output pass inverts (forward.glsl.ts RANGE_COMPRESSED).
@@ -414,7 +414,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
     const stats = createStats(), history = createStatsHistory();
     // Programs linked inside frames, which stall the frame that links them (stats.lateCompiles, WebGPU's late pipeline
-    // creations): what programs.linked grew by over each renderFrame. Load work links between frames.
+    // creations): what the context's count of linked programs (gpu/gl.ts) grew by over each renderFrame. Load work
+    // links between frames.
     let lateLinks = 0;
     stats.msaa = samples;
     stats.colorFormat = floatColor ? 'rgba16float' : 'rgba8unorm-srgb';
@@ -524,7 +525,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       return prepareGlSceneChain(record, list, {
         rangeCompressed: programs.rangeCompressed, transparent, fogSpace, floatTargets: floatColor, maxSize: caps.maxTextureSize,
         velocity: canTaa && post.taa,
-      }, screenHooks, programs);
+      }, screenHooks);
     }
 
     function resolveOpaqueDepth(rw: number, rh: number): GlTexture {
@@ -771,7 +772,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       stats.gpuErrors = record.errorCount;
       // After a loss nothing reaches the context: the game destroys the engine and starts a new one once it is restored.
       if (record.lost) return;
-      const linkedBefore = programs.linked;
+      const linkedBefore = counted.linked!;
       // The drawing buffer, not the canvas attributes: a browser may give a smaller buffer than asked for. A camera view
       // (gl/views-gl.ts) draws at its rectangle's size; one into a texture at full scale, its colour copied out as it is.
       const w = view === null ? gl.drawingBufferWidth : view.width, h = view === null ? gl.drawingBufferHeight : view.height;
@@ -1142,8 +1143,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       stats.opaqueColor = split ? 1 : 0;
       stats.opaqueDepth = opaqueDepth !== null ? 1 : 0;
       stats.opaqueColorBytes = targets.opaqueBytes;
-      stats.pipelines = programs.linked;
-      lateLinks += programs.linked - linkedBefore;
+      stats.pipelines = counted.linked!;
+      lateLinks += counted.linked! - linkedBefore;
       stats.lateCompiles = lateLinks;
       stats.renderScale = scale;
       stats.renderWidth = rw; stats.renderHeight = rh;
@@ -1228,7 +1229,6 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
             const { createGlVolumePass } = await import('./volume-pass.ts');
             checkOpen(mem, 'createScene');
             scene.volumes = createGlVolumePass(record, sceneMem, knobs, floatColor, frame, scene, options.volumes, scene.forwardMode & GL_VOLUME_MASK);
-            programs.linked += scene.volumes.programCount;
           }
           // The temporal antialiasing movers' programs the scene's instances need (gl/taa.ts), linked with it.
           checkOpen(mem, 'createScene');

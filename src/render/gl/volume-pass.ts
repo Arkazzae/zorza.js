@@ -22,7 +22,6 @@ export interface GlVolumes {
   readonly fields: readonly VolumeField<GlVolumeDensity>[];
   uploadBytes: number;
   readonly caps: VolumeCapabilities;
-  readonly programCount: number;
   readonly coverage: readonly [WebGLTexture, WebGLTexture] | null;
   prepare(camera: Camera): boolean;
   /** `size`: the frame's targets; `scope`: where a camera view's are made (its list's), null for the canvas's. */
@@ -232,7 +231,6 @@ export function createGlVolumePass(
 
   return {
     fields, caps: { hdr, receiveShadows: shadowMaps, glass: (coverageMode & GL_VOLUME_GLASS) !== 0, fade: (coverageMode & GL_VOLUME_FADE) !== 0, beforeBlended: knobs.opaqueColor === 'exact' },
-    programCount: programs.size + 1 + Number(temporalComposite !== null) + Number(coverageProgram !== null),
     coverage: coverageEnabled ? coverageViews : null,
     uploadBytes: descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))
       + (desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),
