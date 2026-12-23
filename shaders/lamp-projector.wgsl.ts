@@ -2,7 +2,8 @@
 // linear RGB, one vec4 a texel, rows from the top, filtered bilinearly with the edge texels held; outside the picture
 // and behind the light there is no light. Header numbers: tan of the half angle across the width and the height.
 
-export const LAMP_PROJECTOR_WGSL: string = /* wgsl */ `
+export const LAMP_PROJECTOR_WGSL: { readonly declarations: string } = {
+  declarations: /* wgsl */ `
 fn lampPicture(light: Light, towards: vec3f) -> vec3f {
   let at = light.info.x >> 8u;
   let h = lampData(at);
@@ -22,5 +23,5 @@ fn lampPicture(light: Light, towards: vec3f) -> vec3f {
   let bottom = mix(lampData(off + n.y * size.x + c.x).rgb, lampData(off + n.y * size.x + n.x).rgb, t.x);
   return mix(top, bottom, t.y);
 }
-`;
-
+`,
+};

@@ -87,8 +87,8 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './video': { values: ['createVideoTexture'], types: ['VideoTexture', 'VideoPicture'] },
   './readback': { values: ['createReadback'], types: ['Readback', 'ReadbackOptions', 'ReadbackResult'] },
   './lights': {
-    values: ['projectorLight', 'PROJECTOR_MAX_SIZE'],
-    types: ['ProjectorLightOptions', 'ProjectorPicture'],
+    values: ['areaLight', 'projectorLight', 'PROJECTOR_MAX_SIZE'],
+    types: ['AreaLightOptions', 'ProjectorLightOptions', 'ProjectorPicture'],
   },
   './screen-effects': {
     values: ['antialias', 'motionBlur'],

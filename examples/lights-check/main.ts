@@ -2,10 +2,12 @@
 //   node tools/build.ts && node tools/shot.ts --page examples/lights-check/index.html --frames 3
 
 import { finishChecks, harness } from '../lifecycle/harness.ts';
+import { checkArea } from './area.ts';
 import { checkProjector } from './projector.ts';
 
 async function main(): Promise<void> {
   await checkProjector();
+  await checkArea();
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
   const tick = (): void => { h.frame++; requestAnimationFrame(tick); };
