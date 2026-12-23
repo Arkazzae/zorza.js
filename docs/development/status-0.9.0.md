@@ -36,19 +36,19 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| 83-1 Groups | A | in review | On a branch, not yet on `dev`. |
-| 83-2 Pick rigid parts and `addMany` instances | A | in review | On a branch, not yet on `dev`. |
-| 83-3 Source index of an imported copy | A | in review | On a branch, not yet on `dev`. |
-| 83-4 Shared geometry on GLB import | B+ | absent | [The packer](../../src/pack/instancing.ts) expands every copy. |
-| 83-5 Tag queries | B | in review | On a branch, not yet on `dev`. |
-| 83-6 Prefabs | B | absent | [Model spawning](../../src/engine-models.ts) copies no subtree, cameras or IDs. |
-| 83-7 Sorted hits and deforming meshes | B | absent | [Picking](../../src/scene/mesh-picking.ts) keeps the nearest hit on static geometry only. |
+| 83-1 Groups | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 83-2 Pick rigid parts and `addMany` instances | A | done | [Rigid parts and `addMany`](../../test/scene/pick-parts.test.ts) are picked, in the [engine](../../test/scene/mesh-picking-engine.test.ts) too. |
+| 83-3 Source index of an imported copy | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 83-4 Shared geometry on GLB import | B+ | done | [One mesh for every copy](../../test/scene/shared-geometry.test.ts), and [a GPU page](../../examples/shared-geometry-check/main.ts). |
+| 83-5 Tag queries | B | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 83-6 Prefabs | B | done | [Prefab copies](../../test/scene/prefabs.test.ts) with ids, links and removal of their own. |
+| 83-7 Sorted hits and deforming meshes | B | done | [Sorted hits and posed picking](../../test/scene/pick-sorted-posed.test.ts). |
 
 ## 0.8.4
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| 84-1 Live PBR edits | A | in review | On a branch, not yet on `dev`. |
+| 84-1 Live PBR edits | A | done | [Live edits](../../test/render/material-live.test.ts) and [a GPU page](../../examples/material-edit-check/main.ts). |
 | 84-2 Separate AO map | A | partial | [prepare-orm](../../tools/pack/prepare-orm.ts) merges compatible maps offline; the packer drops a separate one. |
 | 84-3 Select and reset material variants | B | partial | Mappings are [imported](../../src/pack/material-variants.ts); there is no list, select or reset. |
 | 84-4 Typed property tracks | B | partial | Only [texture transforms](../../src/pack/pointer.ts) bind. |
@@ -61,12 +61,12 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| 85-1 Rectangle selection and gizmo | A | absent | Only single-ray [picking and dragging](../../src/input/picking.ts) exist. |
-| 85-2 Grid, axes, bounds, frustum and cone guides | A | in review | On a branch, not yet on `dev`. |
+| 85-1 Rectangle selection and gizmo | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 85-2 Grid, axes, bounds, frustum and cone guides | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
 | 85-3 2D menu controls | B | done | [Menu guide](../guides/menus.md) and [check page](../../examples/menu-check/main.ts). |
 | 85-4 Automatic 2D layout | B | done | Rows and columns in [`zorzajs/ui`](../reference/api/ui.md), checked on [the menu page](../../examples/menu-check/main.ts). |
 | 85-5 UI localisation | B | done | Catalogues, plurals and live locale change in [`zorzajs/ui`](../reference/api/ui.md). |
-| 85-6 Skeleton, normal and edge helpers | B | partial | Angle-filtered edges are on `dev` with [tests](../../test/asset/geometry-tools.test.ts); skeleton and normal guides are on a branch. |
+| 85-6 Skeleton, normal and edge helpers | B | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
 | 85-7 Flight, map and arcball controls | B | done | [Control tests](../../test/scene/controls.test.ts). |
 | 85-8 Projected decals | B | done | [Geometry tool tests](../../test/asset/geometry-tools.test.ts). |
 | 85-9 Rounded boxes | B | done | [Geometry tool tests](../../test/asset/geometry-tools.test.ts). |
@@ -75,8 +75,8 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| 86-1 Ordered pass chain | A | in review | On a branch, not yet on `dev`. |
-| 86-2 Water with contact lighting | A | in review | On a branch, not yet on `dev`. |
+| 86-1 Ordered pass chain | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 86-2 Water with contact lighting | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
 | 86-3 Selection mask and outline | A | absent | No mask or outline pass in [the post chain](../../src/render/post-chain.ts). |
 | 86-4 Video uploads | B | absent | [Texture images](../../src/scene-contract/content-types.ts) take no video source. |
 | 86-5 Typed 3D and array textures | B | absent | Hooks bind [2D textures](../../src/render/bindings.ts) only. |
@@ -87,12 +87,12 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
 | 87-1 Screen-space reflections | A | partial | [Passes and CPU twin](../../examples/support/ssr/ssr-math.ts) exist outside the engine; no setting, inputs or probe fallback. |
-| 87-2 Water reflections selectable on their own | A | in review | On a branch, not yet on `dev`. |
+| 87-2 Water reflections selectable on their own | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
 | 87-3 GTAO with a world radius | A | absent | The forward pass writes no [normal or ambient target](../../src/render/forward-pass.ts). |
-| 87-4 FXAA | A | absent | [The output pass](../../src/render/output-pass.ts) writes the canvas directly. |
+| 87-4 FXAA | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
 | 87-5 SSAO evaluation | B | partial | [`contactLighting`](../../src/materials/interior.ts) is the candidate; it is not compared with GTAO. |
-| 87-6 SMAA | B | absent | No SMAA code in [`src`](../../src/index.ts). |
-| 87-7 Motion blur | B | absent | Velocity exists only with [TAA](../../src/render/taa-frame.ts). |
+| 87-6 SMAA | B | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| 87-7 Motion blur | B | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
 | 87-8 SSGI test | B | absent | Only the bounce term of contact lighting; the test must use [diffuse GI](../reference/api/gi.md). |
 | 87-9 Texture background | B | absent | A scene has [`clearColor`](../../src/engine.ts) only. |
 | 87-10 Six-face camera | B | absent | [Environments](../../src/render/environments.ts) bake given images, with no capture. |
@@ -140,8 +140,8 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
 | M0-1 Camera tracks, captures and a frozen control | A | done | [Measurement tracks](measurement-tracks.md) with ID and depth captures and a recorded control revision. |
-| M1-1 Per-view coordinate record | A | in review | On a branch, not yet on `dev`. |
-| M1-2 Separate history validity flags | A | in review | On a branch, not yet on `dev`. |
+| M1-1 Per-view coordinate record | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| M1-2 Separate history validity flags | A | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
 | M1-3 Inspector counters | A | absent | No rejection, bounds or Hi-Z counters in [the statistics](../../src/render/stats.ts). |
 | M1-4 `min` depth rule for occlusion | A | partial | [The resolve](../../shaders/post-depth.wgsl.ts) takes `max`; there is no `min` pyramid or hole test. |
 
@@ -156,14 +156,14 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | P0-5 First profiler tests | A | done | [Trace tests](../../test/devtools/trace.test.ts) cover a full ring, late, stale and out-of-order samples. |
 | P0-6 Paired A/B runner | A | done | [Paired runs](../../test/tools/ab-experiment.test.ts) and `bench --compare`. |
 | P0-7 CI budgets and `perf --budget` | A | done | [Verdict tests](../../test/tools/ab-verdict.test.ts), [budget schema](../reference/performance-budget.schema.json) and `perf --budget`. |
-| P1-1 Frame debugger | A | absent | [The draw list](../../src/render/draw-list-webgpu.ts) records nothing for inspection. |
+| P1-1 Frame debugger | A | done | [Tests](../../test/devtools/frame-debugger.test.ts) and [a GPU page](../../examples/frame-debugger-check/main.ts). |
 | P1-2 Memory inspector | A | done | Owners, peaks, snapshots and the export through `zorzajs/devtools`, with [tests](../../test/render/memory-inspector.test.ts). |
-| P1-3 Diagnostic overlays | A | absent | None of the five [overlay rows](plan-0.9.0-performance.md#diagnostic-views) exists. |
+| P1-3 Diagnostic overlays | A | done | [Tests](../../test/devtools/diagnostics.test.ts) and [a GPU page](../../examples/diagnostic-views-check/main.ts); the occlusion and reactive views wait for rows V2 and U2. |
 | P1-4 Analyze Scene | A | absent | No probe runner, ranking or planted fixtures; needs P0-6 ([plan](plan-0.9.0-performance.md#performance-advisor-and-analyze-scene)). |
-| P2-1 Frame capture and replay | independent | absent | [The input recorder](../../src/input/recorder.ts) is a usable seam. |
-| P2-2 Shader inspector | independent | absent | [The pipeline cache](../../src/gpu/pipeline-cache.ts) counts late compiles only. |
+| P2-1 Frame capture and replay | independent | done | [Capture and replay tests](../../test/devtools/replay.test.ts). |
+| P2-2 Shader inspector | independent | done | [Shader inspector tests](../../test/devtools/shaders.test.ts). |
 | P2-3 Asset analyzer and `analyze` | independent | done | `analyze` with [command](../../test/tools/analyze.test.ts) and [estimate](../../test/pack/analyze.test.ts) tests. |
-| P2-4 Regression dashboard | independent | absent | [The report](../../tools/bench/report.ts) covers one run. |
+| P2-4 Regression dashboard | independent | done | [Dashboard tests](../../test/tools/dashboard.test.ts). |
 
 ## R1 and R2
 
@@ -206,10 +206,10 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| V1-1 Hierarchy | independent | in review | On a branch, not yet on `dev`. |
-| V1-2 Conservative bounds | independent | in review | On a branch, not yet on `dev`. |
+| V1-1 Hierarchy | independent | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
+| V1-2 Conservative bounds | independent | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
 | V1-3 Size and distance cutoffs | independent | partial | On a branch: cutoffs work there; the fade at a cutoff is not written. |
-| V1-4 Separate lists per view | independent | in review | On a branch, not yet on `dev`. |
+| V1-4 Separate lists per view | independent | in review | Merged for the next push to `dev`; fixes from an independent review are pending. |
 | V2-1 Indirect draws | independent | absent | Only a [benchmark pilot](../../bench/cluster-lod/gpu/pool.ts). |
 | V2-2 Two-phase culling | independent | absent | No early depth phase in [the forward pass](../../src/render/forward-pass.ts). |
 | V2-3 Screen-rectangle test | independent | partial | A [CPU version](../../src/cluster-lod/visibility.ts) covers clusters and authored quads. |
