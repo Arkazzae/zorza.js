@@ -411,3 +411,54 @@ test('updating moving guides allocates nothing', async (t) => {
   t.diagnostic(result.stdout.trim());
   assert.equal(result.status, 0, result.stderr);
 });
+
+// An edit gives a mesh an arena index of its own, which is not its content index; the picking copies go by the arena's.
+test('normals of an editable scene are read from the object\'s own mesh after edits moved the indices', async () => {
+  const { engine } = await webgpu();
+  try {
+    const quads = (name: string, n: number) => {
+      const positions: number[] = [], indices: number[] = [];
+      for (let z = 0; z < n; z++) {
+        positions.push(-1, -1, z, 1, -1, z, 1, 1, z, -1, 1, z);
+        indices.push(z * 4, z * 4 + 1, z * 4 + 2, z * 4, z * 4 + 2, z * 4 + 3);
+      }
+      return { ...buildMesh({ name, positions, indices }), pick: true };
+    };
+    const scene = await engine.createScene({ meshes: [quads('a', 1), quads('b', 2)], materials: [{ name: 'm', unlit: true }] }, { editable: true, lines: true });
+    const camera = engine.createCamera();
+    let now = 0;
+    const frame = (): void => { engine.frame(scene, camera, now += 16); };
+    const run = async (edit: ReturnType<typeof scene.edit>): Promise<void> => {
+      const done = edit.commit();
+      for (let k = 0; k < 100 && edit.state !== 'published'; k++) { await new Promise(setImmediate); frame(); }
+      await done;
+    };
+    const release = async (mesh: number): Promise<void> => {
+      const edit = scene.edit();
+      edit.release({ meshes: [mesh] });
+      await run(edit);
+      for (let k = 0; k < 12; k++) { await new Promise((r) => setTimeout(r, 5)); frame(); }
+    };
+    // addMeshes returns the content index of the first.
+    const add = async (...meshes: ReturnType<typeof quads>[]): Promise<number[]> => {
+      const edit = scene.edit(), first = edit.addMeshes(meshes);
+      await run(edit);
+      return meshes.map((_, i) => first + i);
+    };
+    const guides = await scene.createGuides();
+    await release(0);
+    const [x] = await add(quads('x', 5));
+    await release(x);
+    const [c, d] = await add(quads('c', 3), quads('d', 4));
+    // The set-up is pointless unless some mesh's two indices differ.
+    const map = (scene.internal as { meshArena?: readonly number[] }).meshArena!;
+    assert.ok([c, d].some((i) => map[i] !== i), `arena ${map}`);
+    for (const [mesh, n, name] of [[c, 3, 'c'], [d, 4, 'd'], [1, 2, 'b']] as const) {
+      const object = scene.add(mesh);
+      guides.normals(object, { mesh: quads(name, n) }).remove();
+      assert.throws(() => guides.normals(object, { mesh: quads(name, n + 1) }), /vertices/);
+    }
+  } finally {
+    engine.destroy();
+  }
+});
