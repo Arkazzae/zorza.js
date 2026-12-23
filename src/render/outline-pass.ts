@@ -271,7 +271,11 @@ class Outline implements OutlinePass {
 
   /** Remakes the set of selected statics when the selection of them changed. Allocates: a change of selection only. */
   private syncStatics(): void {
-    if (this.staticsVersion === this.model.staticsVersion) return;
+    if (this.staticsVersion !== this.model.staticsVersion) this.remakeStatics();
+  }
+
+  /** Apart from syncStatics: a function with closures makes their context on entry, and a steady frame allocates none. */
+  private remakeStatics(): void {
     this.staticsVersion = this.model.staticsVersion;
     this.releaseStatics();
     const indices = this.model.selectedStatics();
@@ -341,11 +345,16 @@ class Outline implements OutlinePass {
   }
 
   private stateFor(t: RenderTargets, mem: GpuMemory, width: number, height: number): ViewState {
-    let v = this.views.get(t);
+    const v = this.views.get(t);
     if (v !== undefined && v.width === width && v.height === height && !v.mem.released) return v;
     if (v !== undefined) this.drop(t, v);
+    return this.makeState(t, mem, width, height);
+  }
+
+  private makeState(t: RenderTargets, mem: GpuMemory, width: number, height: number): ViewState {
     const device = this.r.device, made: GPUTexture[] = [];
     let buffer: GPUBuffer | null = null;
+    let v: ViewState;
     const make = (label: string, format: GPUTextureFormat): Texture => {
       const texture = createTexture(device, mem, { label, size: [width, height], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }, true);
       made.push(texture);
