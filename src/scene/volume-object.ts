@@ -2,7 +2,7 @@ import { fail } from '../core/assert.ts';
 import type { Named } from '../scene-contract/content-types.ts';
 import type { VolumeDensityRegion } from '../render/volume-density.ts';
 import type { VolumeDesc, VolumeMedium, VolumePose, VolumeStorage } from '../render/volume-fields.ts';
-import { LiveVector } from './live-vector.ts';
+import { LiveVector } from './instance-transform.ts';
 import { namedObjects, type NamedObjects } from './object-names.ts';
 
 export interface Volume {

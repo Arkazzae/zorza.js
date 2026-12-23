@@ -5,7 +5,7 @@
 // (test/2d/pose-sync-alloc-probe.ts): a caller that computes a double and passes it to a setter V8 did not inline boxes
 // it, which is the caller's allocation.
 
-import { LiveVector } from '../../src/scene/live-vector.ts';
+import { LiveVector } from '../../src/scene/instance-transform.ts';
 import { checkExactHeap } from '../allocations/exact-heap.ts';
 
 // `--sites` skips the global heap check and goes straight to sampling, which names the allocation sites.

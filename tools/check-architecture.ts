@@ -240,7 +240,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   ],
   'src/fx': [
     { to: 'src/scene/instance.ts', from: ['src/fx/emitter-object.ts'], typeOnly: true, why: 'the parent of an emitter is an instance' },
-    { to: 'src/scene/live-vector.ts', from: ['src/fx/emitter-object.ts'], why: 'emitters expose the same live position vector as lights' },
+    { to: 'src/scene/instance-transform.ts', from: ['src/fx/emitter-object.ts'], why: 'emitters expose the same live position vector as lights' },
     { to: 'src/core', why: '§3: fx depends on core' },
     { to: 'src/gpu', why: '§3, §18: the particle buffers and pipelines are made through the GPU layer' },
     { to: 'src/render', why: '§3, §18: particles draw in the main pass with the renderer\'s bindings, targets and stats; render reaches them only through its structural hook (SceneEffects)' },
@@ -497,7 +497,6 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/scene/groups.ts', why: 'scene groups and tags, loaded by createScene with SceneOptions.groups' },
   { path: 'src/scene/screen-object.ts', why: 'scene.screen, loaded by createScene with SceneOptions.screen' },
   { path: 'src/scene/light-object.ts', why: 'scene.lights, loaded with the scene methods' },
-  { path: 'src/scene/live-vector.ts', why: 'vectors of lights, volumes and emitters, loaded with the scene methods' },
   { path: 'src/render/irradiance-grid.ts', why: 'Diffuse GI data is copied only in a scene with an irradiance grid' },
   { path: 'src/render/forward-direct-text.ts', why: 'Direct canvas shaders are composed only when building an eligible scene' },
   { path: 'src/render/irradiance-grid-webgpu.ts', why: 'WebGPU diffuse GI receiver storage' },

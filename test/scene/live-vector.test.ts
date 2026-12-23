@@ -5,7 +5,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
-import { LiveVector } from '../../src/scene/live-vector.ts';
+import { LiveVector } from '../../src/scene/instance-transform.ts';
 import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 
 function owner(at = 4): { data: Float32Array; v: LiveVector; told: () => number } {
