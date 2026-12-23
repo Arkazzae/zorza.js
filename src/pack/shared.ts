@@ -43,15 +43,17 @@ export function placementOf(m: Mat4): Omit<MeshPlacement, 'node' | 'instance'> |
 /** Why the triangles of `mesh` are baked whatever places them, or null when they can be shared. */
 function bakedMesh(model: RiggedModel, mesh: any): string | null {
   const materials: any[] = model.json.materials ?? [];
+  // Assigned to `reason`, the name under which the production build codes a phrase (tools/error-codes.ts).
+  let reason: string | null = null;
   for (const p of mesh.primitives) {
-    if (!TRIANGLE_MODES.includes(p?.mode ?? 4)) return 'it has points or lines';
-    if (p?.targets !== undefined) return 'it has morph targets';
     const mappings: any[] = p?.extensions?.KHR_materials_variants?.mappings ?? [];
-    for (const index of [p?.material, ...mappings.map((v) => v?.material)]) {
-      if (materials[index]?.extensions?.KHR_materials_volume?.thicknessFactor > 0) return 'it has a volume material';
-    }
+    const solid = [p?.material, ...mappings.map((v) => v?.material)].some((i) => materials[i]?.extensions?.KHR_materials_volume?.thicknessFactor > 0);
+    if (!TRIANGLE_MODES.includes(p?.mode ?? 4)) reason = 'it has points or lines';
+    else if (p?.targets !== undefined) reason = 'it has morph targets';
+    else if (solid) reason = 'it has a volume material';
+    if (reason !== null) break;
   }
-  return null;
+  return reason;
 }
 
 /**
