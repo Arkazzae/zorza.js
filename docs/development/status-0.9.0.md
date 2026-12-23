@@ -117,10 +117,10 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| 89-1 Versioned JSON scene snapshot | A | absent | [Authored visibility](../../src/asset/authored-visibility.ts) is a base; nothing serialises a scene. |
+| 89-1 Versioned JSON scene snapshot | A | done | [Round trips on both backends](../../test/snapshot/snapshot.test.ts), [subtrees](../../test/snapshot/subtree.test.ts), [refused input](../../test/snapshot/check.test.ts) and [a GPU page](../../examples/snapshot-check/main.ts). |
 | 89-2 Static glTF and GLB export | A | done | [Export](../../test/exchange/gltf-export.test.ts) and [reimport](../../test/exchange/gltf-reimport.test.ts) tests. |
 | 89-3 Variant choice in snapshots | B | absent | Needs rows 84-3 and 89-1, and the [imported mappings](../../src/pack/material-variants.ts). |
-| 89-4 Tags in snapshots | B | absent | Needs rows 83-5 and 89-1 ([plan](plan-0.9.0-3d.md#089--save-scenes-and-exchange-assets)). |
+| 89-4 Tags in snapshots | B | done | [A room added twice](../../test/snapshot/subtree.test.ts) gives distinct matches, and removing one copy removes only its results. |
 | 89-5 OBJ, PLY and STL modules | B | done | [OBJ](../../test/exchange/obj.test.ts) and [PLY and STL](../../test/exchange/ply-stl.test.ts) tests. |
 | 89-6 OpenEXR input | B | done | [Reader tests](../../test/asset/exr.test.ts) and [an environment page](../../examples/exr-environment-check/main.ts). |
 | 89-7 SVG paths and TTF glyphs to extrusion | B | done | [SVG](../../test/asset/svg.test.ts) and [font](../../test/asset/font.test.ts) tests, and [a 3D text page](../../examples/text-3d-check/main.ts). |
