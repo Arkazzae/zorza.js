@@ -42,7 +42,8 @@ export function listenControl(element: HTMLElement, keyTarget: EventTarget, h: C
     if (held.count >= 2 || slot(e.pointerId) >= 0 || !h.down(e, held)) return;
     const s = held.count++;
     ids[s] = e.pointerId; xs[s] = e.clientX; ys[s] = e.clientY;
-    element.setPointerCapture(e.pointerId);
+    // Pointer Events: it throws while the pointer is locked, when every mouse event reaches the locked element anyway.
+    try { element.setPointerCapture(e.pointerId); } catch { /* locked, or no such pointer */ }
   };
   const move = (e: PointerEvent): void => {
     const s = slot(e.pointerId);
