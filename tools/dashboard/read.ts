@@ -108,6 +108,36 @@ function checkReport(value: Record<string, unknown>): Report {
   return r;
 }
 
+/**
+ * Refuses a raw run whose numbers the rows and the page could not read: a wrong type there would stop the whole
+ * dashboard, and every healthy report with it.
+ */
+function checkRun(value: unknown, side: string): RunSample {
+  const bad = (what: string): never => { throw new Error(what); };
+  const numbers = (at: unknown, what: string, keys: readonly string[]): void => {
+    if (at === undefined) return;
+    if (!object(at)) bad(`${what} must be an object`);
+    for (const key of keys) if (!Number.isFinite((at as Record<string, unknown>)[key])) bad(`${what}.${key} must be a number`);
+  };
+  if (!object(value) || typeof value.ok !== 'boolean' || value.side !== side) bad('not a run of this side');
+  const run = value as Record<string, unknown>;
+  // A failed run may hold anything else; only its reason is shown.
+  if (run.ok === false) return value as unknown as RunSample;
+  numbers(run.startup, 'startup', ['initMs', 'buildMs', 'firstFrameMs']);
+  numbers(run.requested, 'requested', ['cpu', 'gpu']);
+  numbers(run.counts, 'counts', ['drawCalls', 'trackedGpuMiB', 'lateCompiles', 'gpuErrors']);
+  if (run.frames !== undefined) {
+    if (!object(run.frames)) bad('frames must be an object');
+    const frames = run.frames as Record<string, unknown>;
+    for (const key of ['cpu', 'interval', 'gpu']) {
+      const series = frames[key];
+      if (key === 'gpu' && (series === null || series === undefined)) continue;
+      if (!Array.isArray(series) || !series.every(Number.isFinite)) bad(`frames.${key} must be an array of numbers`);
+    }
+  }
+  return value as unknown as RunSample;
+}
+
 /** The raw runs of one side, read from the report's own raw/ folder, so that a moved folder still reads. */
 async function rawRuns(report: Report, file: string, summary: boolean, side: 'base' | 'candidate', row: Row): Promise<{ run: RunSample; file: string }[]> {
   const phase = report.runs.some(r => r.phase === 'ab') ? 'ab' : 'aa';
@@ -118,8 +148,7 @@ async function rawRuns(report: Report, file: string, summary: boolean, side: 'ba
     const folder = summary ? join(dirname(file), basename(dirname(dirname(listed.file)))) : dirname(file);
     const path = join(folder, 'raw', basename(listed.file));
     try {
-      const run = JSON.parse(await readFile(path, 'utf8')) as RunSample;
-      if (!object(run) || typeof run.ok !== 'boolean' || run.side !== side) throw new Error('not a run of this side');
+      const run = checkRun(JSON.parse(await readFile(path, 'utf8')), side);
       out.push({ run, file: path });
     } catch (error) {
       row.reasons.push(`raw run ${basename(listed.file)} could not be read: ${(error as Error).message}`);
