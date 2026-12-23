@@ -221,6 +221,39 @@ world.addSpringChain(hero, {
 
 `addTwoBoneIK` takes `root`, `mid`, `end`, `weight` (default `1`), and `maxReach` (`0.999`), exposing runtime `target`, `pole`, `endRotation`, `weight`, and `enabled`. `addLookAt` takes `chain`, `forward` (`+Z`), `up` (`+Y`), `eyeOffset`, `maxYaw` (`70°`), `maxPitch` (`40°`), and `smoothing` (`8` 1/s). `addSpringChain` takes `joints`, `tailLength`, `stiffness` (`80`), `damping` (`5`), `gravity` (`[0, -9.81, 0]`), `radius` (`0.02` m), `colliders` (spheres or capsules), `substep` (`1/120`), `maxSubsteps` (`8`), and `weight`.
 
+## Fewer poses for distant characters
+
+A large crowd spends most of its animation time on characters a few pixels tall. From 0.9.0 an animation throttle gives such a character a new pose every second, third or fourth frame and holds the pose between them. It is off until you create one.
+
+```ts
+import { createAnimThrottle } from 'zorzajs/anim';
+
+const throttle = createAnimThrottle();
+for (const actor of actors) throttle.add(actor); // scene.add of a packed model, or world.add
+
+engine.start(scene, camera, () => {
+  moveActorsAndCamera();
+  throttle.update(camera); // with several views: throttle.update([main, mirror])
+});
+```
+
+With your own `AnimWorld`, call `throttle.update` before `world.update(dt)`.
+
+By default an instance keeps the full rate while it is at least a tenth of the view's height. Below that it is posed every 2nd frame, below a twentieth every 3rd and below a fortieth every 4th. Pass `steps` to change this. The instances of one interval are spread over the frames, so each frame does about the same work.
+
+A held pose differs from the full-rate one. For a walk, the farthest joint lags by up to about 2 pixels at 1080 lines with the default steps. Poses are held, not blended: blending would cost an upload of every instance each frame and would lag further.
+
+What does not change:
+
+- The graph's time, events and root motion advance every frame.
+- Attachments, picking, shadows and motion vectors follow the pose that is drawn.
+- An instance takes a fresh pose when it enters a view, when it comes closer, when `dirty` is set and when it becomes visible again. A character out of view keeps the rate of its distance, so its shadow stays smooth.
+- Instances with IK, look-at or spring chains are posed every frame.
+
+After a camera cut or a teleport call `throttle.reset()`. To set a rate yourself, without the throttle, call `world.setInterval(instance, frames)`; `world.stats.held` counts the poses held in the last update.
+
+The throttle saves CPU time of animation. It does not reduce GPU skinning, and it rarely reduces the bytes uploaded: the renderer uploads one range that covers all changed joints.
+
 ## Joint attachments, removal, and stats
 
 > [!IMPORTANT]
@@ -228,7 +261,7 @@ world.addSpringChain(hero, {
 
 To pin a weapon or prop to a joint (including node-animated wheels), assign `weapon.parent = { owner: body, source: hero, index: handIndex }` ([Attachments](attachments-and-anchors.md#attaching-to-skeleton-joints)).
 
-Inspect `world.stats` for `instances`, `evaluated`, `invisible`, `unchanged`, `jointsWritten`, `events`, and per-stage timings. Pass `{ trackChanges: true }` to `createAnimWorld` to upload only changed joint ranges, and `{ timings: false }` under Node to avoid `performance.now()` allocations. For a `reduced-q16` clip, call `pack.reducedClip(index)` to keep the compressed representation or `pack.clip(index)` to read dequantized samples. Pass the resulting data to `createClip`.
+Inspect `world.stats` for `instances`, `evaluated`, `invisible`, `unchanged`, `held`, `jointsWritten`, `events`, and per-stage timings. Pass `{ trackChanges: true }` to `createAnimWorld` to upload only changed joint ranges, and `{ timings: false }` under Node to avoid `performance.now()` allocations. For a `reduced-q16` clip, call `pack.reducedClip(index)` to keep the compressed representation or `pack.clip(index)` to read dequantized samples. Pass the resulting data to `createClip`.
 
 See `examples/anim/index.html?demo=clips|blend|ik|lookat|springs|crowd`.
 
