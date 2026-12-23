@@ -12,6 +12,9 @@ import { viewVisibleOf, type DynamicSet } from './dynamic-draws.ts';
 import { variantHook, variantWord, type FeatureTable } from './forward-variants.ts';
 import { ALPHA_MASK, FEATURE_IMPOSTOR, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_STRETCH } from './materials.ts';
 import type { GeometryTable, MeshArena } from './meshes.ts';
+import { MAX_OUTLINE_SETS, MAX_OUTLINE_WIDTH, SOURCE_LIVE, SOURCE_STATIC, STYLE_FLOATS, STYLE_WIDTH } from './outline-limits.ts';
+
+export { MAX_OUTLINE_SETS, MAX_OUTLINE_WIDTH, SOURCE_LIVE, SOURCE_STATIC, STYLE_FLOATS, STYLE_WIDTH };
 
 /** What scene/outline.ts holds of a backend's pass. */
 export interface OutlinePass {
@@ -25,13 +28,6 @@ export interface OutlinePass {
   destroy(): void;
 }
 
-export const MAX_OUTLINE_SETS = 8;
-export const MAX_OUTLINE_WIDTH = 16;
-/** The two dynamic sets a mask draws from. */
-export const SOURCE_LIVE = 0, SOURCE_STATIC = 1;
-/** Floats of `OutlineModel.style`: a colour (display sRGB, straight alpha) a set, then width and hidden opacity a set. */
-export const STYLE_FLOATS = MAX_OUTLINE_SETS * 8;
-export const STYLE_WIDTH = MAX_OUTLINE_SETS * 4;
 
 /** Where a selection's slots go: the draws collector. */
 export interface SlotSink {

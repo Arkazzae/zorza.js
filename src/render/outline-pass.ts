@@ -20,7 +20,6 @@ import { shadowDepthMorphStretchWgsl, shadowDepthMorphWgsl, shadowDepthStretchWg
 import { outlineIdWgsl, outlineRowWgsl, outlineWgsl } from '../../shaders/outline.wgsl.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { ALL_VISIBILITY } from '../scene-contract/views.ts';
-import type { FrameTime } from './backend.ts';
 import type { DrawResources } from './draw-list.ts';
 import type { PipelineTable } from './pipeline-table.ts';
 import type { WebGpuMorphStore } from './morph.ts';
@@ -29,7 +28,8 @@ import { initDepthResolve } from './post-depth-pass.ts';
 import { prepareDynamicAt, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
 import { createDynamicSet, enableDynamicMorph } from './dynamic-draws-webgpu.ts';
 import { materialLayoutFor, ensureMorphLayouts, type ForwardPipelines } from './forward-pipelines.ts';
-import type { ResolvedStatic } from './content-defaults.ts';
+import { resolveContent, type ResolvedStatic } from './content-defaults.ts';
+import type { SceneContent } from '../scene-contract/content-types.ts';
 import { hookStreamLayout, isShaderDef } from './hook-core.ts';
 import { hookTools } from './hook-tools.ts';
 import { HookShadowViewStruct, SHADOW_VIEW_HOOK, SHADOW_VIEW_PROJECTION } from './lighting-layout.ts';
@@ -39,6 +39,7 @@ import {
   KEY_DOUBLE, KEY_HOOK, KEY_MASK, KEY_MIRROR, KEY_MORPH, KEY_SKINNED, KEY_STRETCH, MAX_OUTLINE_SETS, OutlineDraws,
   sceneMaskKeys, SOURCE_LIVE, SOURCE_STATIC, STYLE_WIDTH, variantMaskKey, type OutlineMesh, type OutlineModel, type OutlinePass,
 } from './outline-draws.ts';
+import { F_TIME } from './frame-uniforms.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import type { RenderTargets } from './targets.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
@@ -47,21 +48,26 @@ const VERTEX = 1, FRAGMENT = 2;
 const MASK_FORMAT: GPUTextureFormat = 'depth24plus-stencil8';
 const UNIFORM_FLOATS = 12 + MAX_OUTLINE_SETS * 8;
 
-/** The pass a scene's frames call (RenderScene.outline). */
-export interface GpuOutline extends OutlinePass {
-  /** A set treats hidden parts differently: the frame keeps the scene depth. */
-  readonly depth: boolean;
-  /**
-   * Draws the view's outline over `target`, after the output pass: the whole canvas, or the view's rectangle of it.
-   * With nothing selected, releases the view's targets.
-   */
-  encode(
-    encoder: GPUCommandEncoder, target: GPUTextureView, t: RenderTargets, camera: Camera, time: FrameTime,
+/**
+ * What a frame calls while something is selected (RenderScene.outline), after its output pass and screen chain: draws the
+ * outline of `view` over the canvas. A function with one field, to keep the renderer's hook small.
+ */
+export interface OutlineHook {
+  (
+    encoder: GPUCommandEncoder, r: Renderer, camera: Camera,
     view: { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly mask: number } | undefined,
   ): void;
+  /** A set treats hidden parts differently: the frame keeps the scene depth. */
+  readonly depth: boolean;
 }
 
 /** What the static set is made from: the content's placements, by the arena's mesh indices. */
+/** What the mask reads of the scene's picker (scene/mesh-picking.ts), when it has one. */
+export interface PickedContent {
+  readonly meshes: readonly (OutlineMesh | null)[];
+  readonly statics: readonly unknown[];
+}
+
 export interface OutlineContent {
   /** By the arena's mesh index: the picking copies, for imported instanced copies. */
   readonly meshes: readonly (OutlineMesh | null)[];
@@ -188,7 +194,7 @@ async function screenPipelines(cache: PipelineCache, canvasFormat: GPUTextureFor
   return { id, row, final, rowLayout, finalLayout };
 }
 
-class Outline implements GpuOutline {
+class Outline implements OutlinePass {
   private readonly pipelines = new Map<number, GPURenderPipeline>();
   private readonly draws = new OutlineDraws();
   private views = new WeakMap<RenderTargets, ViewState>();
@@ -204,6 +210,10 @@ class Outline implements GpuOutline {
   private readonly reported = new Set<number>();
   private readonly constants: readonly GPUColorDict[] = Array.from({ length: MAX_OUTLINE_SETS }, (_, i) => ({ r: (i + 1) / 255, g: 0, b: 0, a: 1 }));
   private destroyed = false;
+  private readonly hook: OutlineHook = Object.defineProperty(
+    (encoder: GPUCommandEncoder, r: Renderer, camera: Camera, view: Parameters<OutlineHook>[3]) => this.encode(encoder, r, camera, view),
+    'depth', { get: () => this.model.needsDepth },
+  ) as unknown as OutlineHook;
 
   private readonly r: Renderer;
   private readonly scene: RenderScene;
@@ -222,14 +232,12 @@ class Outline implements GpuOutline {
     this.resources = [resources(), resources()];
   }
 
-  get depth(): boolean { return this.model.needsDepth; }
-
   sync(): void {
     if (!this.destroyed && this.model.active) {
-      this.scene.outline = this;
+      this.scene.outline = this.hook;
       return;
     }
-    if (this.scene.outline === this) this.scene.outline = null;
+    if (this.scene.outline === this.hook) this.scene.outline = null;
     this.releaseViews();
     this.releaseStatics();
   }
@@ -380,11 +388,10 @@ class Outline implements GpuOutline {
     this.views.delete(t);
   }
 
-  encode(
-    encoder: GPUCommandEncoder, target: GPUTextureView, t: RenderTargets, camera: Camera, time: FrameTime,
-    view: { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly mask: number } | undefined,
-  ): void {
+  private encode(encoder: GPUCommandEncoder, r: Renderer, camera: Camera, view: Parameters<OutlineHook>[3]): void {
     const scene = this.scene, device = this.r.device, dynamic = scene.dynamic as DynamicSet<WebGpuDynamicStores>;
+    // The targets this frame drew its scene colour into, and its time (renderer.ts).
+    const t = scene.colorFormat === r.colorFormat ? r.hdrTargets : r.displayTargets!;
     const width = view === undefined ? this.r.gpu.canvas.width : view.width, height = view === undefined ? this.r.gpu.canvas.height : view.height;
     this.syncStatics();
     const statics = this.statics?.set ?? null;
@@ -399,7 +406,7 @@ class Outline implements GpuOutline {
     const v = this.stateFor(t, scene.mem, width, height);
     const vd = this.viewData;
     vd.set(camera.viewProj, SHADOW_VIEW_PROJECTION);
-    vd[SHADOW_VIEW_HOOK] = time.time; vd[SHADOW_VIEW_HOOK + 1] = scene.materials.count; vd[SHADOW_VIEW_HOOK + 2] = scene.fieldLayout?.vec4s ?? 0;
+    vd[SHADOW_VIEW_HOOK] = r.frame.f32[F_TIME]; vd[SHADOW_VIEW_HOOK + 1] = scene.materials.count; vd[SHADOW_VIEW_HOOK + 2] = scene.fieldLayout?.vec4s ?? 0;
     device.queue.writeBuffer(this.viewBuffer, 0, vd);
 
     // The scene depth of this frame, or the mask's own where hidden parts are not told apart.
@@ -452,7 +459,9 @@ class Outline implements GpuOutline {
     rows.end();
 
     const color = this.finalColor;
-    color.view = target;
+    // The output pass or the screen chain has drawn on the canvas this frame, so its view is held (renderer.ts
+    // canvasView): no view is made here.
+    color.view = r.canvasViews[r.canvasTextures.indexOf(r.gpu.context.getCurrentTexture())]!;
     const final = encoder.beginRenderPass(this.finalPass);
     if (view !== undefined) {
       final.setViewport(view.x, view.y, view.width, view.height, 0, 1);
@@ -508,7 +517,12 @@ const ALL_PLANES = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0
 const NO_EYE = new Float64Array(6);
 
 /** Makes the scene's outline pass and compiles its pipelines (load time). */
-export async function createGpuOutline(r: Renderer, scene: RenderScene, model: OutlineModel, content: OutlineContent): Promise<GpuOutline> {
+export async function createGpuOutline(r: Renderer, scene: RenderScene, model: OutlineModel, picker: PickedContent | null): Promise<OutlinePass> {
+  // The picking copies, and the statics with their defaults filled in, to be spawned into the mask's own set.
+  const content: OutlineContent = {
+    meshes: picker?.meshes ?? [],
+    statics: picker === null ? [] : resolveContent({ meshes: [], statics: picker.statics as SceneContent['statics'] }).statics,
+  };
   const viewLayout = bindGroupLayout(r.cache, 'shadow.view', [{ binding: 0, visibility: VERTEX, buffer: { type: 'uniform' } }]);
   const screen = await issueChecked(r.cache, () => screenPipelines(r.cache, r.output.canvasFormat));
   // Telling hidden parts apart reads the single-sample scene depth, which multisampled scenes resolve by a pass of
