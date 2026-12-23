@@ -167,6 +167,17 @@
       "api": [{ "pages": ["reference/api/devtools"] }]
     },
     {
+      "id": "navigation",
+      "name": "Route finding",
+      "import": "zorzajs/navigation",
+      "status": "experimental",
+      "importLine": "import { createNavMesh, RouteFinder, RouteFollower } from 'zorzajs/navigation';",
+      "summary": "Shortest routes over a prepared navigation mesh, doors, and a follower for the character controller. The engine never loads it.",
+      "source": "docs/guides/navigation.md",
+      "guides": [{ "pages": ["guides/navigation"] }],
+      "api": [{ "pages": ["reference/api/navigation"] }]
+    },
+    {
       "id": "screen-effects",
       "name": "Screen effects",
       "import": "zorzajs/screen-effects",
