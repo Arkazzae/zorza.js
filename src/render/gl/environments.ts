@@ -6,7 +6,7 @@ import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import type { GlTexture, GpuMemory } from '../../gpu/resources.ts';
 import type { Environment, EnvironmentOptions, EnvironmentSource } from '../environments.ts';
-import { environmentHandle, type EnvironmentLifetime } from '../environment-handle.ts';
+import { environmentHandle, type EnvironmentLifetime } from '../environment.ts';
 import type { GlStudio } from './environment.ts';
 
 /** What a scene draws with: the specular cube, its last level, and for a custom one the BRDF table and ambient basis. */

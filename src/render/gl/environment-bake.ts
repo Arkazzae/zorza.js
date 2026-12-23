@@ -27,7 +27,7 @@ import { checkEnvironmentOptions, checkEnvironmentSource, gridDirections, halfPi
 import type { Environment, EnvironmentOptions, EnvironmentSource } from '../environments.ts';
 import { ambientBasisOf } from './environment.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
-import { environmentHandle, type EnvironmentLifetime } from '../environment-handle.ts';
+import { environmentHandle, type EnvironmentLifetime } from '../environment.ts';
 
 /** What a capture bakes into again (gl/cube-capture.ts), by the environment made. */
 export const glBakedMaps = new WeakMap<Environment, {
