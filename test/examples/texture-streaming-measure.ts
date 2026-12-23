@@ -1,7 +1,7 @@
 // Runs the comparison of examples/texture-streaming-experiment in Chrome and prints one line a run.
 //
 //   node tools/build.ts && node test/examples/texture-streaming-measure.ts --data <dir> [--set checks|times|diff]
-//     [--backend webgpu|webgl2] [--runs 3] [--out <file.jsonl>]
+//     [--backend webgpu|webgl2] [--runs 3] [--only <part of a name>] [--out <file.jsonl>]
 //
 // <dir> comes from texture-streaming-generate.ts. CHROME, CHROME_BIN, CHROME_HEADLESS and CHROME_FLAGS as for
 // tools/shot.ts. `checks` is pass/fail (cancellation, eviction, faults, the final picture); `times` needs the graphics
@@ -18,7 +18,7 @@ import { startDataServer } from './texture-streaming-server.ts';
 const { values } = parseArgs({
   options: {
     data: { type: 'string' }, set: { type: 'string', default: 'checks' }, backend: { type: 'string', default: 'webgpu' },
-    runs: { type: 'string', default: '3' }, out: { type: 'string' },
+    runs: { type: 'string', default: '3' }, out: { type: 'string' }, only: { type: 'string' },
   },
 });
 if (values.data === undefined) throw new Error('--data <dir> is required');
@@ -83,7 +83,7 @@ const sets: Record<string, Run[]> = {
   ],
 };
 
-const only = sets[values.set];
+const only = sets[values.set]?.filter((r) => values.only === undefined || r[0].includes(values.only));
 if (only === undefined) throw new Error(`--set is one of ${Object.keys(sets).join(', ')}`);
 let failed = 0;
 // Runs alternate through the list, so that drift of the machine falls on every arm.
