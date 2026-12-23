@@ -1248,7 +1248,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // scale. Decided each frame; the HDR targets are then left as they are (made by the first frame that needs them).
   const sd = scene.direct;
   const sp = scene.split;
-  const direct = !drawVolumes && sd !== null && !scene.outline && view === undefined && output === undefined && scene.screen === null && scene.chain === null && scene.effects === null
+  const direct = !drawVolumes && sd !== null && !(view || output || scene.outline) && scene.screen === null && scene.chain === null && scene.effects === null
     && scene.lines === null && !scene.hasBlendedGlass && !sp.force && !sp.depth && !sp.show && !sp.skipBlended
     && directSettingsOk(r.post, r.knobs.maxRenderScale);
   stats.direct = direct;
