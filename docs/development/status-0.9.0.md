@@ -50,7 +50,7 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | --- | --- | --- | --- |
 | 84-1 Live PBR edits | A | done | [Live edits](../../test/render/material-live.test.ts) and [a GPU page](../../examples/material-edit-check/main.ts). |
 | 84-2 Separate AO map | A | partial | [prepare-orm](../../tools/pack/prepare-orm.ts) merges compatible maps offline; the packer drops a separate one. |
-| 84-3 Select and reset material variants | B | partial | Mappings are [imported](../../src/pack/material-variants.ts); there is no list, select or reset. |
+| 84-3 Select and reset material variants | B | done | `zorzajs/variants` with [tests on both backends](../../test/scene/variants.test.ts) and [a page](../../examples/variants-check/main.ts); choosing compiles nothing. |
 | 84-4 Typed property tracks | B | done | [Property track tests](../../test/pack/property-tracks.test.ts) and [teardown](../../test/render/property-teardown.test.ts); [the page](../../examples/asset-tracks-check/main.ts) reads both backends back. |
 | 84-5 Directional 2D blending | B | done | `blend2d` nodes with [tests](../../test/anim/blend2d.test.ts). |
 | 84-6 Bump import | B | absent | `EXT_materials_bump` is not in the [packer's extensions](../../src/pack/materials.ts). |
@@ -94,9 +94,9 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | 87-6 SMAA | B | done | [The antialias page](../../examples/antialias-check/main.ts): nearer the reference than FXAA, equal to its CPU twin, on both backends. |
 | 87-7 Motion blur | B | done | [The antialias page](../../examples/antialias-check/main.ts): blurs by the motion only, a resting camera changes nothing. |
 | 87-8 SSGI test | B | absent | Only the bounce term of contact lighting; the test must use [diffuse GI](../reference/api/gi.md). |
-| 87-9 Texture background | B | absent | A scene has [`clearColor`](../../src/engine.ts) only. |
-| 87-10 Six-face camera | B | absent | [Environments](../../src/render/environments.ts) bake given images, with no capture. |
-| 87-11 Stereo camera pair | B | partial | [Views](../../src/render/views-webgpu.ts) have their own histories; there is no eye camera helper. |
+| 87-9 Texture background | B | done | `zorzajs/background` with [tests](../../test/render/background.test.ts) and [a page](../../examples/background-check/main.ts) on both backends. |
+| 87-10 Six-face camera | B | done | `zorzajs/capture` with [tests](../../test/render/cube-capture.test.ts) and [a page](../../examples/cube-capture-check/main.ts): the mirror leaves itself out. |
+| 87-11 Stereo camera pair | B | done | [The stereo page](../../examples/stereo-check/main.ts) measures disparity and separate histories; each eye still builds its own light lists. |
 
 ## 0.8.8
 
@@ -119,7 +119,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | --- | --- | --- | --- |
 | 89-1 Versioned JSON scene snapshot | A | done | [Round trips on both backends](../../test/snapshot/snapshot.test.ts), [subtrees](../../test/snapshot/subtree.test.ts), [refused input](../../test/snapshot/check.test.ts) and [a GPU page](../../examples/snapshot-check/main.ts). |
 | 89-2 Static glTF and GLB export | A | done | [Export](../../test/exchange/gltf-export.test.ts) and [reimport](../../test/exchange/gltf-reimport.test.ts) tests. |
-| 89-3 Variant choice in snapshots | B | absent | Needs rows 84-3 and 89-1, and the [imported mappings](../../src/pack/material-variants.ts). |
+| 89-3 Variant choice in snapshots | B | done | [Two doors with different finishes](../../test/snapshot/variants.test.ts) come back, and one is reset alone. |
 | 89-4 Tags in snapshots | B | done | [A room added twice](../../test/snapshot/subtree.test.ts) gives distinct matches, and removing one copy removes only its results. |
 | 89-5 OBJ, PLY and STL modules | B | done | [OBJ](../../test/exchange/obj.test.ts) and [PLY and STL](../../test/exchange/ply-stl.test.ts) tests. |
 | 89-6 OpenEXR input | B | done | [Reader tests](../../test/asset/exr.test.ts) and [an environment page](../../examples/exr-environment-check/main.ts). |
@@ -172,10 +172,10 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | R1-1 WGSL traversal of the GI records | A | done | `zorzajs/gi/rays` with [host tests](../../test/gi/rays-host.test.ts). |
 | R1-2 Matching hit rules | A | done | [The comparison page](../../examples/gpu-rays-check/main.ts) checks each rule against the TypeScript control. |
 | R1-3 Million-ray comparison | A | done | [The comparison page](../../examples/gpu-rays-check/compare.ts) explains each difference; the method is in [GPU testing](gpu-testing.md). |
-| R2-1 Progressive camera image | A | absent | No integrator or accumulation; [R1](plan-0.9.0.md#r1-one-ray-query-implementation-on-the-gpu) comes first. |
-| R2-2 GPU lightmaps | A | partial | The [bake is on the CPU](../../src/gi/lightmaps.ts); seam blending and guided filtering are new work. |
-| R2-3 Live GI probes in compute | A | partial | [Probes](../../src/gi/producer.ts) run on the CPU or a worker. |
-| R2-4 Cluster proxy evaluation | A | partial | [The proxy](../../bench/cluster-lod/proxy/README.md) is described and not built. |
+| R2-1 Progressive camera image | A | done | [The path page](../../examples/gi-path-check/main.ts) against closed forms and a CPU image; [the reference](../reference/api/gi-gpu.md) has raw and denoised errors. |
+| R2-2 GPU lightmaps | A | done | [The bake page](../../examples/gi-bake-check/main.ts): equal to the CPU bake, largest seam step 0.42 of 255. |
+| R2-3 Live GI probes in compute | A | done | [The probe page](../../examples/gi-probe-check/main.ts). Over 10 times one worker; 4.6 to 10.3 times a pool of four, preliminary. |
+| R2-4 Cluster proxy evaluation | A | done | [Measured and decided](../../bench/cluster-lod/proxy/README.md): no proxy, since its bias stays while the noise falls. |
 
 ## U1 and U2
 
@@ -253,7 +253,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | X9 FBX and USD import, USDZ export (0.8.9) | C | done | [Record](experiments/fbx-usd.md): static FBX adopted as experimental `zorzajs fbx` ([tests](../../test/tools/fbx.test.ts)); USDZ export after 0.9.0, USD import not adopted. |
 | X10 Visual editor scope (0.9.0) | C | absent | Needs rows 85-1 and 89-1 ([plan](plan-0.9.0-3d.md#c--experiments-and-decisions-by-090)). |
 | T1 Animation throttling | trial | done | [Record](experiments/animation-throttling.md): adopted, off by default; about 30 % less animation CPU time for 1,000 characters, equal upload bytes ([tests](../../test/anim/throttle.test.ts)). |
-| T2 Texture streaming and decoding | trial | partial | [Decoding is asynchronous](../../src/render/texture-decode.ts); there is no mip residency. |
+| T2 Texture streaming and decoding | trial | done | [Record](experiments/texture-streaming.md): for a later release; it needs a pack format change. First frame 0.60 s instead of 1.69 s, preliminary. |
 | T3 Resource pooling and frame graph | trial | absent | Overlaps row 86-1 ([trials](plan-0.9.0-performance.md#optimisation-trials)). |
 | T4 Adaptive shadow budgets | trial | absent | [Shadows](../../src/render/shadow-frame.ts) cache casters only. |
 | T5 Pipeline preparation and instancing audit | trial | partial | [Late compiles](../../src/gpu/pipeline-cache.ts) are counted, without variant or batch-break attribution. |
