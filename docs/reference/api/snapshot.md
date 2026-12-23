@@ -144,6 +144,8 @@ Groups and their tree, ids, names, `data` and tags. Mesh and model instances wit
 
 `addMany` blocks, lights, the cameras you name and packed placements. Live material values and hook parameters, and screen pass parameters. Exposure, environment intensity, clear colour, layer intensities, light culling, fog, ambient light and, on request, the post settings.
 
+A packed node that a group has moved also saves that movement, `at`: translation, scale and rotation quaternion, from what the file baked. A restored node is then linked and moved as the saved one would be. Nodes no group has moved have no `at`, and neither does a node moved to scale 0.
+
 Numbers come back equal within float32.
 
 ## What a snapshot cannot hold
@@ -161,7 +163,7 @@ Numbers come back equal within float32.
 - `joint attachment` and `attachment`: attachments other than a saved `instance.parent`, also one that leaves a subtree;
 - `listeners`: event listeners;
 - `animation`: a model's clip, state graph, parameters and layers;
-- `placement node`: a packed node outside the subtree, of a placement the subtree saves;
+- `placement node`: a packed node outside the subtree, of a placement the subtree saves; its copy is where the model puts it;
 - `particles` (emitters), `lines` (line sets, guides among them), `volumes`, `water`, `irradiance grid` and `labels`.
 
 A subtree reports the object kinds only.

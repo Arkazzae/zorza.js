@@ -21,6 +21,11 @@ export interface AuthoredModel {
   sources(): number[];
   /** The node's own flag, as setVisible left it: a hidden ancestor does not change it. */
   localVisible(source: number): boolean;
+  /**
+   * Where groups last put what the file baked for this node: translation, scale, rotation quaternion, eight numbers.
+   * zorzajs/snapshot reads them, and writes them back on restore before the node is linked.
+   */
+  movement(source: number): Float64Array;
   /** Change local visibility. A hidden ancestor still hides the entire subtree. */
   setVisible(source: number, visible: boolean): void;
   /** Effective visibility, including all ancestors. */
@@ -37,6 +42,8 @@ export interface AuthoredModel {
   /** Remove every instance and light in this placement. Safe to repeat. */
   remove(): void;
 }
+
+const unmoved = (): Float64Array => new Float64Array([0, 0, 0, 1, 0, 0, 0, 1]);
 
 interface Entry {
   /** False while a group hides the subtree. */
@@ -160,7 +167,7 @@ export function addAuthoredModel(
       // The root comes first; handles that share a node share where it is.
       entries.push({
         parts: own, light, restLight: e.restLight,
-        at: e.at ??= new Float64Array([0, 0, 0, 1, 0, 0, 0, 1]), rel: new Float64Array(8),
+        at: e.at ??= unmoved(), rel: new Float64Array(8),
       });
       for (let c = e.child; c; c = c.sibling) stack.push(c);
     }
@@ -191,6 +198,7 @@ export function addAuthoredModel(
     model,
     sources: () => [...nodes.keys()],
     localVisible: source => get(source).local,
+    movement: source => get(source).at ??= unmoved(),
     setVisible(source, visible) {
       if (typeof visible !== 'boolean') throw new PackError('addAuthoredModel: expected a boolean for visibility');
       const root = get(source);

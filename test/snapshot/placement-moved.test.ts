@@ -24,6 +24,8 @@ async function doorContent() {
 }
 type Content = Awaited<ReturnType<typeof doorContent>>;
 
+interface Side { engine: Engine; scene: Scene; model: AuthoredModel }
+
 async function open(t: TestContext, content: Content) {
   const a = await rig('webgpu');
   t.after(a.close);
@@ -80,7 +82,7 @@ test('a packed node a group moved and released does not jump when it is linked a
   const b = await reopen(t, content, text);
   same(state(b.engine, b.scene, b.model), moved, 'restored');
   assert.equal(snapshotToJson(saveScene(b.scene, { placements: { door: b.model } })), text, 'saved again');
-  const again = (s: typeof a): number[][] => {
+  const again = (s: Side): number[][] => {
     const group = s.scene.createGroup();
     group.add(s.model.node(3));
     const linked = state(s.engine, s.scene, s.model);
@@ -106,6 +108,17 @@ test('a moved packed light under a group is restored with the movement applied o
   // The saved node lets go and the piece stays where it is.
   b.restored.nodes.get('handle')!.detach();
   same(state(b.engine, b.scene, b.model), moved, 'released');
+});
+
+test('a group change the frame has not drawn yet is in the saved movement', async (t) => {
+  const content = await doorContent();
+  const a = await open(t, content);
+  move(a.scene, a.model, 3);
+  const s = saveScene(a.scene, { placements: { door: a.model } });
+  const moved = state(a.engine, a.scene, a.model);
+  assert.deepEqual(saveScene(a.scene, { placements: { door: a.model } }), s);
+  const b = await reopen(t, content, snapshotToJson(s));
+  same(state(b.engine, b.scene, b.model), moved, 'restored');
 });
 
 test('addSubtree puts the copy of a moved packed node where the original is', async (t) => {
@@ -140,7 +153,7 @@ test('a child a group moved on its own keeps its place in its parent after a res
   const text = snapshotToJson(saveScene(a.scene, { placements: { door: a.model } }));
   const b = await reopen(t, content, text);
   same(state(b.engine, b.scene, b.model), moved, 'restored');
-  const swing = (s: typeof a): number[] => {
+  const swing = (s: Side): number[] => {
     const group = s.scene.createGroup();
     group.add(s.model.node(3));
     group.position.set(0, 1, 0);
@@ -164,4 +177,12 @@ test('a packed node hidden through its group node and detached stays hidden afte
   b.model.setVisible(3, true);
   assert.equal(b.model.instances(0)[0].visible, true);
   assert.equal(b.model.light(5)!.visible, true);
+});
+
+test('a movement for a node the model does not have is refused', async (t) => {
+  const content = await doorContent();
+  const a = await open(t, content);
+  const s = JSON.parse(snapshotToJson(saveScene(a.scene, { placements: { door: a.model } })));
+  Object.assign(s.placements[0].nodes[0], { source: 99, at: [1, 0, 0, 1, 0, 0, 0, 1] });
+  await assert.rejects(reopen(t, content, JSON.stringify(s)), /snapshot\.placements\[0\][^:]*: .*(99|source)/);
 });

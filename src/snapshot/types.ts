@@ -141,6 +141,11 @@ export interface SnapshotPlacement {
     readonly visible: boolean;
     readonly parts: readonly SnapshotPart[];
     readonly light?: SnapshotLight;
+    /**
+     * Where groups moved what the file baked for this node (AuthoredModel.movement): translation, scale, rotation
+     * quaternion. Absent while they have not.
+     */
+    readonly at?: readonly number[];
   }[];
 }
 

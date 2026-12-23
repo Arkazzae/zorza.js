@@ -6,6 +6,7 @@ import { addAuthoredModel, type AuthoredModel } from '../asset/authored-visibili
 import type { LoadedModel } from '../asset/loaded-model.ts';
 import type { PackContent } from '../asset/pack-reader.ts';
 import { EngineError, fail } from '../core/assert.ts';
+import { create, transformQuat } from '../core/math/vec3.ts';
 import type { Engine, Scene, SceneOptions } from '../engine.ts';
 import { INSTANCE_FLOATS, I_MATERIAL } from '../render/instance-layout.ts';
 import type { PostSettings } from '../render/post-settings.ts';
@@ -260,6 +261,19 @@ function inSlots<T>(scene: Scene, wanted: readonly number[], fn: () => T): T {
 }
 
 /** The fields of a saved light for Light.set or addLight; a place its node holds is left out. */
+/**
+ * A light linked by a packed node is saved without its place: it is the file's, moved as the node's movement says.
+ */
+function carried(light: Light, saved: SnapshotLight, at: readonly number[]): { position?: number[]; direction?: number[] } {
+  const turn = at.slice(4), out = create(), fields: { position?: number[]; direction?: number[] } = {};
+  if (saved.position === undefined && saved.kind !== 'directional') {
+    transformQuat(out, light.position, turn);
+    fields.position = [at[3] * out[0] + at[0], at[3] * out[1] + at[1], at[3] * out[2] + at[2]];
+  }
+  if (saved.direction === undefined && saved.kind !== 'point') fields.direction = Array.from(transformQuat(out, light.direction, turn));
+  return fields;
+}
+
 function lightFields(saved: SnapshotLight): Record<string, unknown> {
   const { slot: _slot, name: _name, tags: _tags, ...fields } = saved;
   return fields;
@@ -485,7 +499,11 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, m
   function applyPlacement(placement: AuthoredModel, saved: SnapshotPlacement, path: string): void {
     const sources = placement.sources();
     if (sources.length !== saved.nodes.length) fail(`${path}.nodes: the model has ${sources.length} nodes`);
-    for (const node of saved.nodes) placement.setVisible(node.source, node.visible);
+    for (const node of saved.nodes) {
+      placement.setVisible(node.source, node.visible);
+      // Before anything is linked: linking takes the node's pose and its light's place from here.
+      if (node.at) placement.movement(node.source).set(node.at);
+    }
     saved.nodes.forEach((node, k) => at(`${path}.nodes[${k}]`, () => {
       // Instances removed before the save are missing from `parts`: match the others by mesh, in order.
       let next = 0;
@@ -501,7 +519,7 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, m
       if (light && !node.light) light.remove();
       else if (node.light) {
         const target = light ?? fail('light: the node has none');
-        target.set(lightFields(node.light));
+        target.set({ ...lightFields(node.light), ...(node.at ? carried(target, node.light, node.at) : {}) });
         if (node.light.tags) target.tags.add(...node.light.tags);
       }
     }));
