@@ -5,6 +5,7 @@
 import { createEngine, lookAt, type Engine, type Scene as EngineScene } from '../../src/engine.ts';
 import type { Camera } from '../../src/scene-contract/camera.ts';
 import { material, mesh, pointLight, texture } from '../adapters/zorza.ts';
+import type { SceneContent } from '../../src/scene-contract/content-types.ts';
 import type { FrameArrays } from '../shared/types.ts';
 import type { TrackManifest } from './manifest.ts';
 import { buildTrackScene, type TrackScene } from './scenes.ts';
@@ -17,6 +18,11 @@ export interface PlayOptions {
   readonly height?: number;
   /** GPU timestamps: timed runs only. */
   readonly timestamps?: boolean;
+  /** For the pipeline audit (bench/pipelines): PostSettings.directOutput at scene build, and the load's three stages. */
+  readonly directOutput?: boolean;
+  onEngine?(engine: Engine): void;
+  onContent?(content: SceneContent): void;
+  onScene?(): void;
 }
 
 export interface Player {
@@ -47,11 +53,12 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
   });
   try {
     engine.resize(width, height, 1);
+    options.onEngine?.(engine);
     // The control settings (docs/development/measurement-tracks.md): temporal antialiasing at native scale, nothing
     // that adapts or varies between runs.
     Object.assign(engine.post, {
       taa: true, toneMapper: 'neutral', bloom: 0, lutStrength: 0, vignette: 0, grain: 0, dither: 0, sharpen: 0,
-      autoExposure: false, depthOfField: false, dynamicResolution: false, renderScale: 1, directOutput: false,
+      autoExposure: false, depthOfField: false, dynamicResolution: false, renderScale: 1, directOutput: options.directOutput ?? false,
     });
     const meshMaterial = new Int32Array(track.meshes.length);
     for (let i = track.statics.count - 1; i >= 0; i--) meshMaterial[track.statics.mesh[i]] = track.statics.material[i];
@@ -66,16 +73,19 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
       };
     });
     const lights = track.lights.map((l, i) => pointLight(track.lightPositions.subarray(i * 3, i * 3 + 3), l.color, l.intensity, l.range));
-    const scene = await engine.createScene({
+    const content: SceneContent = {
       meshes: track.meshes.map((m, i) => mesh(m, meshMaterial[i])),
       textures: await Promise.all(track.textures.map(texture)),
       materials: track.materials.map(material), statics, lights,
-    }, {
+    };
+    options.onContent?.(content);
+    const scene = await engine.createScene(content, {
       dynamicCapacity: Math.max(1, moving?.count ?? 0), maxLights: lights.length, chunkSize: track.chunkSize,
       ambient: track.ambient,
       // WebGL 2 keeps instanced statics in the dynamic set, whose handles must be able to number them all.
       maxInstances: track.statics.count + (moving?.count ?? 0),
     });
+    options.onScene?.();
     scene.envIntensity = 0;
     scene.clearColor.set(track.clear);
     let slot = 0;
