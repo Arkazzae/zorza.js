@@ -1,7 +1,7 @@
 // zorzajs/occlusion must never change the picture. Two engines draw the same scene, one without it and one with
-// it, and every frame's canvas must be byte-identical, the first frame after each change included: a jump without
-// engine.cut(), a slit narrower than a pixel (at an odd size, so that one sample of a pixel may see through it), a door
-// moved and removed, an object spawned, glass that splits the main pass, sun shadows cast by hidden boxes, two views
+// it, and every frame's canvas must be byte-identical, the first frame of the culling and the first after each change
+// included: a jump with and without engine.cut(), a slit narrower than a pixel (at an odd size, so that one sample of a pixel may see through it), a door
+// moved and removed, an object spawned, a lower render scale, temporal antialiasing, a view's cut, glass that splits the main pass, sun shadows cast by hidden boxes, two views
 // taking turns, a resize to odd sizes, remove(); with 4 samples (tier medium) and 1 (low). WebGL 2 draws the ordinary
 // way and says so. The last check drops every instance on purpose, to show that the comparison sees a missing object.
 import { createEngine, lookAt, type Tier } from '../../src/index.ts';
@@ -85,7 +85,7 @@ async function open(tier: Tier, occlusion: boolean) {
 type Pose = readonly [Vec, Vec];
 
 const FRONT: Pose = [[0.3, 1.6, 6], [0, 1.4, -5]];
-const STEPS: readonly { name: string; pose: Pose; door?: 'shut' | 'open' | 'gone'; spawn?: boolean; size?: [number, number]; slit?: boolean }[] = [
+const STEPS: readonly { name: string; pose: Pose; door?: 'shut' | 'open' | 'gone'; spawn?: boolean; size?: [number, number]; slit?: boolean; cut?: boolean; scale?: number }[] = [
   { name: 'the wall from the front, door shut', pose: FRONT, door: 'shut' },
   { name: 'door opens', pose: FRONT, door: 'open' },
   { name: 'door shuts', pose: FRONT, door: 'shut' },
@@ -93,6 +93,8 @@ const STEPS: readonly { name: string; pose: Pose; door?: 'shut' | 'open' | 'gone
   { name: 'over the wall (jump, no cut)', pose: [[0, 14, 4], [0, 0, -16]] },
   { name: 'fast turn away', pose: [[0, 14, 4], [30, 0, 6]] },
   { name: 'and back', pose: FRONT },
+  { name: 'a cut to over the wall', pose: [[0, 14, 4], [0, 0, -16]], cut: true },
+  { name: 'a cut back', pose: FRONT, cut: true },
   { name: 'through the slit', pose: [[-5, 1.5, -0.5], [-5, 1.3, -10]] },
   { name: 'behind the wall', pose: [[0, 2, -30], [0, 1, -5]] },
   { name: 'spawned behind the wall', pose: FRONT, spawn: true },
@@ -101,6 +103,8 @@ const STEPS: readonly { name: string; pose: Pose; door?: 'shut' | 'open' | 'gone
   { name: 'a slit narrower than a pixel, odd size', pose: [[-5, 1.5, 20], [-5, 1.3, -10]], size: [321, 181], slit: true },
   { name: 'odd size, the wall from the front', pose: FRONT, size: [255, 143] },
   { name: 'resized back', pose: [[-2, 1.6, 5], [1, 1, -8]], size: [320, 180] },
+  { name: 'at a lower render scale', pose: FRONT, scale: 0.7 },
+  { name: 'at full scale again', pose: [[0, 2, 5], [-1, 1, -8]], scale: 1 },
 ];
 
 function differing(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
@@ -123,9 +127,10 @@ function seenThrough(image: Uint8ClampedArray, width: number, height: number): n
   return rows;
 }
 
-async function run(tier: Tier): Promise<void> {
+async function run(tier: Tier, taa = false): Promise<void> {
   const off = await open(tier, false), on = await open(tier, true);
-  const players = [off, on];
+  const players = [off, on], label = taa ? `${tier} with temporal antialiasing` : tier;
+  for (const p of players) p.engine.post.taa = taa;
   const doors = players.map(p => p.scene.add(1, { position: [0, 2.5, -5], material: WALL }));
   const draw = async (pose: Pose): Promise<[Uint8ClampedArray, Uint8ClampedArray]> => {
     await new Promise(requestAnimationFrame);
@@ -136,8 +141,19 @@ async function run(tier: Tier): Promise<void> {
     });
     return images as [Uint8ClampedArray, Uint8ClampedArray];
   };
-  // Load the lazy parts and settle: the same frames on both.
-  for (let i = 0; i < 4; i++) await draw(FRONT);
+  // The culling's first frames: the one that makes the depth readable, then the first that culls, with no history.
+  // Temporal antialiasing loads on its own time, so each engine's history starts at a frame of its own: its run lets
+  // both settle and cuts both, which starts the two histories together.
+  if (taa) {
+    for (let i = 0; i < 20; i++) await draw(FRONT);
+    for (const p of players) p.engine.cut();
+  }
+  let first = 0;
+  for (let i = 0; i < 4; i++) {
+    const [a, b] = await draw(FRONT);
+    first = Math.max(first, differing(a, b));
+  }
+  check(`${label}: the first frames: same picture`, first === 0, { differing: first });
   let hidden = 0, drawn = 0;
   for (const step of STEPS) {
     players.forEach((p, i) => {
@@ -145,6 +161,8 @@ async function run(tier: Tier): Promise<void> {
       if (step.door === 'open') door.position.x = 2.2;
       else if (step.door === 'shut') door.position.x = 0;
       else if (step.door === 'gone') door.remove();
+      if (step.cut) p.engine.cut();
+      if (step.scale !== undefined) p.engine.post.renderScale = step.scale;
       if (step.spawn) p.scene.add(0, { position: [0, 3, -9], scale: 2, material: 3 });
       if (step.size) { p.canvas.width = step.size[0]; p.canvas.height = step.size[1]; }
     });
@@ -155,16 +173,16 @@ async function run(tier: Tier): Promise<void> {
       worst = Math.max(worst, differing(a, b));
       if (step.slit) through = seenThrough(a, off.canvas.width, off.canvas.height);
     }
-    if (step.slit) check(`${tier}: ${step.name}: something shows through it`, through > 0, { rows: through });
-    check(`${tier}: ${step.name}: same picture`, worst === 0, { differing: worst });
+    if (step.slit) check(`${label}: ${step.name}: something shows through it`, through > 0, { rows: through });
+    check(`${label}: ${step.name}: same picture`, worst === 0, { differing: worst });
     const s = on.culling!.stats;
     if (s !== null) { hidden = Math.max(hidden, s.hidden); drawn = Math.max(drawn, s.drawnEarly); }
   }
   const state = on.culling!.stats;
   if (backend === 'webgl2') {
-    check(`${tier}: WebGL 2 says it draws the ordinary way`, !state.active && state.reason === 'webgl2', { reason: state.reason });
+    check(`${label}: WebGL 2 says it draws the ordinary way`, !state.active && state.reason === 'webgl2', { reason: state.reason });
   } else {
-    check(`${tier}: instances were hidden and drawn early`, hidden > 100 && drawn > 0, { hidden, drawn, groups: state.groups });
+    check(`${label}: instances were hidden and drawn early`, hidden > 100 && drawn > 0, { hidden, drawn, groups: state.groups });
   }
 
   // Two cameras taking the canvas's halves, turning against each other.
@@ -175,6 +193,7 @@ async function run(tier: Tier): Promise<void> {
   let worst = 0;
   for (let i = 0; i < 8; i++) {
     await new Promise(requestAnimationFrame);
+    if (i === 5) lists.forEach(list => list.cut(1));
     const [a, b] = players.map((p, k) => {
       lookAt(p.camera, i % 2 ? -5 : 0, 1.6, 5, i % 2 ? -5 : 0, 1, -8);
       lookAt(p.second, i % 4 < 2 ? 0 : 6, 12, -35, 0, 0, -8);
@@ -183,20 +202,22 @@ async function run(tier: Tier): Promise<void> {
     });
     worst = Math.max(worst, differing(a, b));
   }
-  check(`${tier}: two views: same picture`, worst === 0, { differing: worst });
+  check(`${label}: two views: same picture`, worst === 0, { differing: worst });
   const errors = players.reduce((n, p) => n + p.engine.stats.gpuErrors + p.engine.stats.lateCompiles, 0);
-  check(`${tier}: no GPU errors or late compiles`, errors === 0, { errors });
+  check(`${label}: no GPU errors or late compiles`, errors === 0, { errors });
 
   if (backend === 'webgpu') {
     const { culling } = on.culling as OcclusionCulling & { culling: { fault: { limit: number } } };
     culling.fault.limit = 0;
     let caught = 0;
     for (let i = 0; i < 3; i++) { const [a, b] = await draw(FRONT); caught = Math.max(caught, differing(a, b)); }
-    check(`${tier}: a dropped instance would be seen`, caught > 100, { differing: caught });
+    check(`${label}: a dropped instance would be seen`, caught > 100, { differing: caught });
     on.culling!.remove();
+    // The dropped instances are in the one engine's temporal history; a cut drops both histories.
+    if (taa) for (const p of players) p.engine.cut();
     let after = 0;
     for (let i = 0; i < 3; i++) { const [a, b] = await draw(FRONT); after = Math.max(after, differing(a, b)); }
-    check(`${tier}: after remove(): same picture`, after === 0 && on.culling!.stats.reason === 'removed', { differing: after });
+    check(`${label}: after remove(): same picture`, after === 0 && on.culling!.stats.reason === 'removed', { differing: after });
   }
   off.close();
   on.close();
@@ -207,6 +228,7 @@ async function main(): Promise<void> {
   harness.stats.checks = checks;
   await run('medium');
   await run('low');
+  await run('medium', true);
   finishChecks();
   const tick = () => { harness.frame++; requestAnimationFrame(tick); };
   tick();
