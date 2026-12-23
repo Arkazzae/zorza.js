@@ -40,6 +40,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './controls': 'src/scene/controls.ts',
   './editing': 'src/scene/editing.ts',
   './prefabs': 'src/scene/prefabs.ts',
+  './variants': 'src/scene/variants.ts',
   './exchange': 'src/exchange/index.ts',
   './exr': 'src/asset/exr.ts',
   './css3d': 'src/css3d/index.ts',
@@ -176,6 +177,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     ],
   },
   './prefabs': { values: ['createPrefab'], types: ['Prefab', 'PrefabCopy', 'PrefabSpawnOptions'] },
+  './variants': { values: ['activeVariant', 'linkVariants', 'selectVariant', 'variantNames', 'withVariants'], types: ['VariantTarget'] },
   './geometry': {
     values: [
       'box', 'sphere', 'cylinder', 'cone', 'plane', 'circle', 'ring', 'torus', 'torusKnot', 'capsule', 'lathe', 'tube', 'polyhedron',

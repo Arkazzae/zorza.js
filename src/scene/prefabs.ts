@@ -73,6 +73,8 @@ interface ModelObject extends Instance {
   /** The first part that draws, when the model object itself does not: the state the whole model was given. */
   readonly _drawn?: Instance;
   readonly _player: AnimPlayer<unknown> | undefined;
+  /** The material variant chosen with zorzajs/variants. */
+  readonly _variant?: { copy(to: ModelObject): void };
   /** scene.add of the same model. */
   _again(options: AddOptions): ModelObject;
 }
@@ -97,6 +99,7 @@ interface ModelState {
   params: readonly (readonly [string, number | boolean])[];
   /** The morph weights of each part, in _modelParts order. */
   weights: readonly (ArrayLike<number> | undefined)[];
+  variant: ModelObject['_variant'];
 }
 
 /** An instance attached (not grouped) to another. */
@@ -196,7 +199,7 @@ function readModel(o: ModelObject): ModelState {
     }
   }
   const weights = o._modelParts.map((part) => readSlot(part).spawn.morphWeights);
-  return { again: o._again, options, clip, graph, params, weights };
+  return { again: o._again, options, clip, graph, params, weights, variant: o._variant };
 }
 
 function readInstance(host: PrefabHost, o: Instance): InstanceState {
@@ -307,6 +310,7 @@ function spawnInstance(host: PrefabHost, state: InstanceState, made: Made): Inst
     const model = m.again(m.options);
     made.instances.push(model);
     o = model;
+    m.variant?.copy(model);
     m.weights.forEach((weights, i) => {
       if (weights !== undefined) Instance.prototype.setMorphWeights.call(model._modelParts[i], weights);
     });

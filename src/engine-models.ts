@@ -163,6 +163,8 @@ export async function prepareModels(models: SceneModel[]) {
       // What the guides read (src/scene/guides.ts): every part, and the animated instance. Not `_parts`, which marks a
       // packed node to the groups (src/scene/groups.ts link).
       _modelParts: { value: parts },
+      // Its loaded model and each part's pack mesh, for zorzajs/variants.
+      _packed: { value: [m.model, tocMeshes] },
       _anim: { get: () => (skinned ? player?.instance : null) ?? null },
       // What a prefab copies the model by (src/scene/prefabs.ts).
       _player: { value: player },
