@@ -9,6 +9,7 @@ import { fail } from '../core/assert.ts';
 import { clamp } from '../core/math/scalar.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { listenControl, wheelPixels, type HeldPointers } from './control-dom.ts';
+import { checkNumbers, checkPoint } from './control-options.ts';
 import type { PointerClaim } from './pointer-claim.ts';
 
 /** The part of a W3C Gamepad the flight camera reads. */
@@ -164,6 +165,11 @@ class FlightControl implements Flight {
     this.claimPointer = options.claimPointer ?? null;
     if (!(this.deadZone >= 0 && this.deadZone < 1)) fail(`createFlight: deadZone is ${this.deadZone}, not in [0, 1)`);
     if (!(this.damping >= 0)) fail(`createFlight: damping is ${this.damping}, not at least 0`);
+    checkNumbers('createFlight', {
+      moveSpeed: this.moveSpeed, boost: this.boost, turnSpeed: this.turnSpeed, rollSpeed: this.rollSpeed,
+      lookSpeed: this.lookSpeed, damping: this.damping, yaw: options.yaw ?? 0, pitch: options.pitch ?? 0,
+    });
+    checkPoint('createFlight', 'position', options.position);
     this.position.set(options.position ?? camera.position);
     const fx = camera.target[0] - camera.position[0], fy = camera.target[1] - camera.position[1], fz = camera.target[2] - camera.position[2];
     const length = Math.hypot(fx, fy, fz);

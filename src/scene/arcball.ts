@@ -10,6 +10,7 @@ import { fail } from '../core/assert.ts';
 import { clamp } from '../core/math/scalar.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { listenControl, wheelPixels, type HeldPointers } from './control-dom.ts';
+import { checkNumbers, checkPoint } from './control-options.ts';
 import type { PointerClaim } from './pointer-claim.ts';
 
 /** Options of the control: its settings, which the game may change at any time, and where it starts. */
@@ -128,6 +129,11 @@ class ArcballControl implements Arcball {
     if (!(this.minDistance > 0 && this.maxDistance >= this.minDistance)) fail(`createArcball: distance limits ${this.minDistance} to ${this.maxDistance} are not a positive range`);
     if (!(this.damping >= 0)) fail(`createArcball: damping is ${this.damping}, not at least 0`);
     if (!(this.radius > 0)) fail(`createArcball: radius is ${this.radius}, not positive`);
+    checkNumbers('createArcball', {
+      zoomSpeed: this.zoomSpeed, damping: this.damping, radius: this.radius,
+      yaw: options.yaw ?? 0, pitch: options.pitch ?? 0, distance: options.distance ?? 0,
+    });
+    checkPoint('createArcball', 'target', options.target);
     if (options.target) this.target.set(options.target);
     this.distance = clamp(options.distance ?? 6, this.minDistance, this.maxDistance);
     const yaw = options.yaw ?? 0.6, pitch = options.pitch ?? 0.35;

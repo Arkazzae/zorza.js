@@ -498,6 +498,27 @@ test('controls refuse bad options and arguments', () => {
   assert.throws(() => (createMapControls as (...a: unknown[]) => unknown)(camera, {}), /element or null/);
 });
 
+test('controls refuse an option that is not a finite number, and name it', () => {
+  const camera = createCamera();
+  type Make = (c: Camera, e: null, o: Record<string, unknown>) => unknown;
+  const cases: [Make, string[], string[]][] = [
+    [createFlight as Make, ['yaw', 'pitch', 'moveSpeed', 'boost', 'turnSpeed', 'rollSpeed', 'lookSpeed', 'damping'], ['position']],
+    [createMapControls as Make, ['yaw', 'pitch', 'distance', 'groundHeight', 'rotateSpeed', 'zoomSpeed', 'damping'], ['target']],
+    [createArcball as Make, ['yaw', 'pitch', 'distance', 'zoomSpeed', 'radius', 'damping'], ['target']],
+  ];
+  for (const [make, numbers, points] of cases) {
+    for (const name of numbers) {
+      for (const bad of [NaN, Infinity, '1']) assert.throws(() => make(camera, null, { [name]: bad }), new RegExp(`${name} is `), `${make.name} ${name} ${bad}`);
+    }
+    for (const name of points) {
+      for (const bad of [[NaN, 0, 0], [0, 0, Infinity], [1, 2]]) assert.throws(() => make(camera, null, { [name]: bad }), new RegExp(`${name} `), `${make.name} ${name}`);
+    }
+  }
+  // A bound may be infinite, but not NaN.
+  for (const name of ['minTarget', 'maxTarget']) assert.throws(() => createMapControls(camera, null, { [name]: [NaN, 0, 0] }), new RegExp(name));
+  createMapControls(camera, null, { minTarget: [-Infinity, 0, -5], maxTarget: [5, 0, Infinity], maxDistance: Infinity });
+});
+
 test('flight, map and arcball update without allocating', async () => {
   await checkAllocationProbe(new URL('./controls-alloc-probe.ts', import.meta.url));
 });

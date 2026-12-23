@@ -11,6 +11,7 @@ import { fail } from '../core/assert.ts';
 import { clamp } from '../core/math/scalar.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { listenControl, wheelPixels, type HeldPointers } from './control-dom.ts';
+import { checkNumbers, checkPoint } from './control-options.ts';
 import type { PointerClaim } from './pointer-claim.ts';
 
 /** Options of the control: its settings, which the game may change at any time, and where it starts. */
@@ -161,6 +162,16 @@ class MapControl implements MapControls {
     if (!(this.minDistance > 0 && this.maxDistance >= this.minDistance)) fail(`createMapControls: distance limits ${this.minDistance} to ${this.maxDistance} are not a positive range`);
     if (!(this.minPitch >= 0.01 && this.maxPitch >= this.minPitch && this.maxPitch <= Math.PI / 2)) fail(`createMapControls: pitch limits ${this.minPitch} to ${this.maxPitch} are not within 0.01 to π/2`);
     if (!(this.damping >= 0)) fail(`createMapControls: damping is ${this.damping}, not at least 0`);
+    checkNumbers('createMapControls', {
+      groundHeight: this.groundHeight, rotateSpeed: this.rotateSpeed, zoomSpeed: this.zoomSpeed, damping: this.damping,
+      yaw: options.yaw ?? 0, pitch: options.pitch ?? 0, distance: options.distance ?? 0,
+    });
+    checkPoint('createMapControls', 'target', options.target);
+    for (const name of ['minTarget', 'maxTarget'] as const) {
+      // A bound may be infinite; y is ignored.
+      const v = options[name];
+      if (v && (Number.isNaN(v[0]) || Number.isNaN(v[2]))) fail(`createMapControls: ${name} holds NaN`);
+    }
     if (options.minTarget) this.minTarget.set(options.minTarget);
     if (options.maxTarget) this.maxTarget.set(options.maxTarget);
     if (options.target) this.target.set(options.target);
