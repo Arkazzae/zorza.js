@@ -88,7 +88,7 @@ if (import.meta.main) {
   const count = Number(values.count), size = Number(values.size);
   const pngs = Array.from({ length: count }, (_, i) => encodeRgbaPng(size, size, panelPixels(i, size), nodeCodecs.deflateRaw!));
   const glb = corridorGlb(pngs);
-  const input = [{ name: 'corridor', file: 'corridor.glb', bytes: glb }];
+  const input = [{ file: 'corridor.glb', bytes: glb }];
   // Forty-eight 1024 × 1024 images are past the packer's default budget for one file.
   const budget = { bytes: 2 ** 34 };
   // A section is deflated whole, which leaves no way into its middle by range, so the streamed pack stores them raw:
