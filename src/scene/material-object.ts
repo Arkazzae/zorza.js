@@ -8,7 +8,7 @@ import {
   type MaterialSet,
 } from '../render/materials.ts';
 import type { TextureSlot } from '../scene-contract/content-types.ts';
-import { namedObjects, type NamedObjects } from './object-names.ts';
+import { namedObjects, type NamedObjects } from './instance-transform.ts';
 import { makeParamsClass, type Params } from './params-object.ts';
 
 /**

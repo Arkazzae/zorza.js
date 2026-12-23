@@ -20,7 +20,7 @@ import { encodeRgbaPng } from '../pack/png-write.ts';
 import { Losses, type ExchangeLoss } from './common.ts';
 import { hasLightmapUvs } from './mesh-data.ts';
 import { DEFAULT_MATERIALS, resolveMaterial, type ResolvedMaterial } from '../render/content-defaults.ts';
-import { indexByName } from '../scene/object-names.ts';
+import { indexByName } from '../scene/instance-transform.ts';
 import { resolveContent } from '../scene/named.ts';
 import type {
   LightKind, MaterialDesc, MaterialSampler, MeshDesc, NamedContent, NamedStatic, SecondaryUvSlot, TextureDesc,

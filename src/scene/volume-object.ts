@@ -3,7 +3,7 @@ import type { Named } from '../scene-contract/content-types.ts';
 import type { VolumeDensityRegion } from '../render/volume-density.ts';
 import type { VolumeDesc, VolumeMedium, VolumePose, VolumeStorage } from '../render/volume-fields.ts';
 import { LiveVector } from './instance-transform.ts';
-import { namedObjects, type NamedObjects } from './object-names.ts';
+import { namedObjects, type NamedObjects } from './instance-transform.ts';
 
 export interface Volume {
   /** World position of the centre, in metres. */

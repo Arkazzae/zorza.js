@@ -151,7 +151,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/pack/deflate.ts', why: 'the PNG writer\'s compressor' },
     { to: 'src/render/content-defaults.ts', why: 'materials are read with the defaults createScene gives them' },
     { to: 'src/scene/named.ts', why: 'named createScene content is resolved as createScene does' },
-    { to: 'src/scene/object-names.ts', why: 'placements name meshes and materials' },
+    { to: 'src/scene/instance-transform.ts', why: 'placements name meshes and materials' },
     { to: 'src/scene-contract', typeOnly: true, why: 'the mesh, material and texture descriptions createScene takes' },
   ],
   'src/css3d': [
