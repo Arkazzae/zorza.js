@@ -628,6 +628,8 @@ export function beginTaaFrame(
     st.historyFrames = st.jitterX = st.jitterY = 0;
     // Turned off, its targets go also when the frame skips the post chain (the direct way), which frees them otherwise.
     if (!tf.settings!.taa && tf.width !== 0) releaseTaaFrame(tf.mem, tf);
+    // Spawns go unwatched while off: the next look starts afresh, as that frame's history does.
+    if (!tf.settings!.taa && tf.movers !== null) tf.movers.born.set = null;
     return;
   }
   const viewProj = camera.viewProj;

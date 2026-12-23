@@ -134,3 +134,32 @@ test('WebGL 2: a view list drawn between two frames of a camera leaves it the po
     engine.destroy();
   }
 });
+
+test('WebGL 2: an instance spawned while temporal antialiasing was off keeps its previous pose at its first move after', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const seen = emulate(fake.gl);
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low' });
+  try {
+    engine.post.taa = true;
+    const mesh = buildMesh({ name: 'bank', positions: [-1, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] });
+    const scene = await engine.createScene({ meshes: [mesh], textures: [], materials: [{ name: 'stone' }], statics: [] });
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 3, 5, 0, 0, 0);
+    scene.add(0, { position: [0, 0, 0] });
+    let now = 0;
+    const frame = (): void => { engine.frame(scene, camera, (now += 16)); };
+    frame(); frame();
+    engine.post.taa = false;
+    const late = scene.add(0, { position: [0.5, 0, 0] });
+    frame(); frame();
+    engine.post.taa = true;
+    frame(); frame();
+    late.position.x = 0.75;
+    frame();
+    assert.ok(seen.previous !== null, 'the movers read a previous copy');
+    assert.deepEqual(texel(seen.previous, 2 * 2), [0.5, 0, 0]);
+    assert.ok(!forgotten(seen.previous, 2), 'not taken for new');
+  } finally {
+    engine.destroy();
+  }
+});

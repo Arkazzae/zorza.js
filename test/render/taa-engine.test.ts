@@ -289,6 +289,34 @@ test('taa: on the frame the set grows, every slot written since the last upload 
   }
 });
 
+test('taa: an instance spawned while it was off is not new at its first move once it is on again', async () => {
+  const { engine, fake, restore } = await start();
+  try {
+    engine.post.taa = true;
+    const scene = await engine.createScene({ ...content(), meshes: [panel, panel] });
+    scene.add(1);
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    const dev = fake.device() as unknown as { queue: { writeBuffer(b: { label?: string }, ...a: unknown[]): void } };
+    let zeroed = 0;
+    const write = dev.queue.writeBuffer.bind(dev.queue);
+    dev.queue.writeBuffer = (buffer, ...a) => { if (buffer.label === 'taa previous') zeroed++; write(buffer, ...a); };
+    let now = 0;
+    const frame = (): number => { zeroed = 0; engine.frame(scene, camera, (now += 16)); return zeroed; };
+    frame(); frame();
+    engine.post.taa = false;
+    const late = scene.add(1);
+    frame(); frame();
+    engine.post.taa = true;
+    frame(); frame();
+    late.position.x = 1;
+    assert.equal(frame(), 0, 'its previous transform is the one it was drawn with');
+    scene.destroy();
+  } finally {
+    restore();
+  }
+});
+
 test('taa: moving instances draw their velocity, from last frame\'s transforms copied in a submit before the frame\'s upload', async () => {
   const { engine, labels, fake, restore } = await start();
   try {
