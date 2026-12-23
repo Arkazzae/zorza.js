@@ -634,7 +634,14 @@ export function createGizmo(scene: Scene, options: GizmoOptions): Gizmo {
     cancel();
   };
   const blur = (): void => cancel();
+  // No move follows the pointer out: the highlight would stay.
+  const leave = (): void => {
+    if (drag !== null || hover === null) return;
+    hover = null;
+    draw();
+  };
   const listeners: readonly [string, (e: Event) => void][] = [
+    ['pointerleave', leave],
     ['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', abort], ['lostpointercapture', abort],
   ];
   const keys = options.keyTarget === undefined ? (typeof window === 'undefined' ? null : window) : options.keyTarget;

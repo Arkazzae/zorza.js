@@ -657,3 +657,26 @@ for (const handle of ['z', 'scale z'] as const) {
     }
   });
 }
+
+test('a handle is no longer lit after the pointer leaves the canvas', async (t) => {
+  const rig = await open(t);
+  const box = rig.scene.add('sbox');
+  rig.frame();
+  const d = make(rig, PERSPECTIVE);
+  d.gizmo.attach(box);
+  d.gizmo.update();
+  const at = project(PERSPECTIVE, WHOLE, [gizmoLength(PERSPECTIVE, WHOLE, [0, 0, 0]) * 0.7, 0, 0]);
+  const colors = (): string[] => rig.scene.internal.lines!.sets.map((set) => String((set.desc as { color: readonly number[] }).color));
+  const unlit = colors();
+  rig.canvas.send('pointermove', ...at);
+  assert.equal(d.gizmo.handle, 'x');
+  assert.notDeepEqual(colors(), unlit);
+  rig.canvas.send('pointerleave', -50, -50);
+  assert.equal(d.gizmo.handle, null);
+  assert.deepEqual(colors(), unlit);
+  // A drag keeps its handle wherever the pointer goes.
+  rig.canvas.send('pointerdown', ...at);
+  rig.canvas.send('pointerleave', -50, -50);
+  assert.equal(d.gizmo.handle, 'x');
+  assert.ok(d.gizmo.dragging);
+});
