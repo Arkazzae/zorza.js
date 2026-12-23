@@ -2,7 +2,7 @@
 // A usda matrix4d is written row by row for row vectors, which is this layout read in order.
 
 import * as quat from '../../src/core/math/quat.ts';
-import { rotate, type Quat, type Vec3 } from './scene.ts';
+import { rotate, type Quat, type Vec3 } from '../../tools/fbx/scene.ts';
 
 export interface Trs { readonly position: number[]; readonly rotation: number[]; readonly scale: number[] }
 

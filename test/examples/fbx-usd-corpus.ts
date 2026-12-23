@@ -1,12 +1,11 @@
 // Runs the converters of examples/fbx-usd-experiment over a list of files, for the record's counts and times. Not a
 // test. Usage: node test/examples/fbx-usd-corpus.ts <list of paths, one a line> <output folder>
-// .fbx, .usd, .usda, .usdc and .usdz become .glb; .glb becomes .usdz. Textures are looked for beside each file and
+// .usd, .usda, .usdc and .usdz become .glb; .glb becomes .usdz (FBX files are converted by `zorzajs fbx`). Textures are looked for beside each file and
 // below its folder only.
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
-import { importFbx } from '../../examples/fbx-usd-experiment/fbx.ts';
-import { toGlb } from '../../examples/fbx-usd-experiment/scene.ts';
+import { toGlb } from '../../tools/fbx/scene.ts';
 import { importUsd } from '../../examples/fbx-usd-experiment/usd.ts';
 import { glbToUsdz } from '../../examples/fbx-usd-experiment/usdz-export.ts';
 
@@ -30,7 +29,7 @@ for (const [n, file] of readFileSync(list, 'utf8').split('\n').filter(Boolean).e
       ({ usdz: data, losses } = glbToUsdz(bytes));
       out = join(folder, `${n}.usdz`);
     } else {
-      const converted = extension === '.fbx' ? await importFbx(bytes, { resolve: beside }) : await importUsd(bytes, { resolve: beside });
+      const converted = await importUsd(bytes, { resolve: beside });
       ({ glb: data, losses } = toGlb(converted));
       out = join(folder, `${n}.glb`);
     }

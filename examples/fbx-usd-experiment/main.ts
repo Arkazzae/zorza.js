@@ -1,7 +1,6 @@
-// The experiment's page: converts a chosen .fbx, .usda or .usdz to .glb, or a .glb to .usdz, and lists what was lost.
+// The experiment's page: converts a chosen .usda or .usdz to .glb, or a .glb to .usdz, and lists what was lost.
 
-import { importFbx } from './fbx.ts';
-import { toGlb } from './scene.ts';
+import { toGlb } from '../../tools/fbx/scene.ts';
 import { importUsd } from './usd.ts';
 import { glbToUsdz } from './usdz-export.ts';
 
@@ -21,7 +20,7 @@ chooser.addEventListener('change', async () => {
     if (extension === 'glb') {
       ({ usdz: data, losses } = glbToUsdz(bytes));
       out = 'usdz';
-    } else ({ glb: data, losses } = toGlb(extension === 'fbx' ? await importFbx(bytes) : await importUsd(bytes)));
+    } else ({ glb: data, losses } = toGlb(await importUsd(bytes)));
     URL.revokeObjectURL(link.href);
     link.href = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>]));
     link.download = `${file.name.slice(0, file.name.lastIndexOf('.'))}.${out}`;

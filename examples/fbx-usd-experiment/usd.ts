@@ -5,7 +5,7 @@ import { fail } from '../../src/core/assert.ts';
 import { checkInput, limitsOf, type ExchangeLimits, type Limits } from '../../src/exchange/common.ts';
 import type { MaterialDesc, MaterialSampler } from '../../src/scene-contract/content-types.ts';
 import { compose, decompose, identity, invert, mul } from './matrix.ts';
-import { buildPolygons, eulerQuat, imageType, SceneOut, type Converted, type Quat, type Vec3 } from './scene.ts';
+import { buildPolygons, eulerQuat, imageType, SceneOut, type Converted, type Quat, type Vec3 } from '../../tools/fbx/scene.ts';
 import { parseUsda, type UsdAttribute, type UsdPrim, type UsdValue } from './usda.ts';
 import { readZip } from './usdz.ts';
 
