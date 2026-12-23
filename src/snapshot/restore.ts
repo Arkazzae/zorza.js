@@ -16,7 +16,7 @@ import type { SceneNode } from '../scene/groups.ts';
 import type { AddOptions, Instance } from '../scene/instance.ts';
 import type { Light } from '../scene/light-object.ts';
 import { addMany, type Many } from '../scene/many.ts';
-import { indexByName } from '../scene/object-names.ts';
+import { indexByName } from '../scene/instance-transform.ts';
 import type { VariantContent, VariantPack } from '../scene/variants.ts';
 import { parseSnapshot, type SnapshotMigrations } from './check.ts';
 import { hashAsset, inspect, itemOf, meshNames, objectIds, screenPasses, serials, type SnapshotVariants } from './save.ts';

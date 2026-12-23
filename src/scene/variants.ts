@@ -16,7 +16,7 @@ import type { PackToc, TocModel } from '../asset/pack-toc.ts';
 import { hasNormalMap, slotRefs } from '../asset/texture-transform.ts';
 import type { ModelInstance } from '../engine-models.ts';
 import { Instance } from './instance.ts';
-import { indexByName } from './object-names.ts';
+import { indexByName } from './instance-transform.ts';
 
 /** What a variant is chosen for: an object of scene.add(model), or a hierarchy passed through linkVariants. */
 export type VariantTarget = ModelInstance | AuthoredModel;

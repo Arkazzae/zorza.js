@@ -10,7 +10,7 @@ import type { SceneContent } from './scene-contract/content-types.ts';
 import { forgetReleasedItems } from './render/dynamic-draws.ts';
 import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
 import type { MaterialEntry, Material } from './scene/material-object.ts';
-import { indexByName, type NamedObjects } from './scene/object-names.ts';
+import { indexByName, type NamedObjects } from './scene/instance-transform.ts';
 import { ledgerFromContent } from './scene/edit-ledger.ts';
 import { countDynamicReferences } from './scene/edit-references.ts';
 import { createSceneEditor, type EditApplier, type EditQueue, type SceneEditor } from './scene/edits.ts';

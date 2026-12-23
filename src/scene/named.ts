@@ -5,8 +5,8 @@
 import { fail } from '../core/assert.ts';
 import type { LightDesc, MeshDesc, NamedGeometry, NamedMesh, NamedContent, SceneContent } from '../scene-contract/content-types.ts';
 
-import { checkLightName, indexByName } from './object-names.ts';
-export { checkLightName, closestNames, indexByName, namedObjects, type NamedObjects } from './object-names.ts';
+import { checkLightName, indexByName } from './instance-transform.ts';
+export { checkLightName, closestNames, indexByName, namedObjects, type NamedObjects } from './instance-transform.ts';
 
 /** The content as lists, and whether its lights came as a record (found by name only in `scene.lights`). */
 export interface Resolved {
