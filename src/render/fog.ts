@@ -7,7 +7,7 @@
 
 import { fail } from '../core/assert.ts';
 import { DEFAULT_CLEAR_COLOR } from './content-defaults.ts';
-import { F_FOG } from './frame-uniforms.ts';
+import { F_FOG } from './material-layout.ts';
 import { sceneToDisplay, TONEMAP_NEUTRAL } from './post-tonemap.ts';
 
 /** When the fog is mixed into each surface's colour. */

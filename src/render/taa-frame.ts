@@ -47,7 +47,7 @@ import { hookStreamLayout, isShaderDef } from './hook-core.ts';
 import type { HookDef } from './hooks.ts';
 import { FEATURE_STRETCH, hookGroupOf } from './materials.ts';
 import type { WebGpuMorphStore } from './morph.ts';
-import { F_COUNTS, F_INV_VIEW_PROJ, F_JITTER, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ } from './frame-uniforms.ts';
+import { F_COUNTS, F_INV_VIEW_PROJ, F_JITTER, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ } from './material-layout.ts';
 import { initDepthResolve } from './post-depth-pass.ts';
 import type { PostSettings } from './post-settings.ts';
 import type { Renderer, RenderScene } from './renderer.ts';

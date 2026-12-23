@@ -22,7 +22,7 @@ import {
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { PostStruct } from '../post-settings.ts';
 import type { ShadowDepthGlslOptions } from '../../../shaders/gl/shadow.glsl.ts';
-import { FrameStruct } from '../frame-uniforms.ts';
+import { FrameStruct } from '../material-layout.ts';
 import {
   ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP,
   FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_COLORS, FEATURE_DISPERSION, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS,

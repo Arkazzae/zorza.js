@@ -1,4 +1,4 @@
-import { FRAME_WGSL } from '../src/render/frame-uniforms.ts';
+import { FRAME_WGSL } from '../src/render/material-layout.ts';
 import { LIGHTS_WGSL } from '../src/render/lights.ts';
 import { CompositeStruct, HistoryStruct, VolumeStruct } from '../src/render/volume-layout.ts';
 import shadowSample from './shadow-sample.wgsl.ts';

@@ -17,7 +17,7 @@
 // the assignment when a light is rewritten.
 
 import { defineStruct, f32Index } from './struct-layout.ts';
-import { LIGHT_LAYERS } from './frame-uniforms.ts';
+import { LIGHT_LAYERS } from './material-layout.ts';
 import type { LightDesc } from '../scene-contract/content-types.ts';
 import { fail } from '../core/assert.ts';
 

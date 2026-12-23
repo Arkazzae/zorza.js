@@ -16,7 +16,7 @@
 //
 // Colour: linear RGB times alpha (premultiplied), as the scene's other draws write it; opaque sets have alpha 1.
 
-import { FrameFogStruct } from '../src/render/frame-uniforms.ts';
+import { FrameFogStruct } from '../src/render/material-layout.ts';
 import { FRAME_GROUP, LINE_SET_GROUP, LineSetStruct, bindingsWgsl } from '../src/render/bindings.ts';
 import { FOG_WGSL } from './fog.wgsl.ts';
 import { VIEW_WGSL } from './view.wgsl.ts';

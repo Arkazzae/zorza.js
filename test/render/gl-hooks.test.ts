@@ -19,7 +19,7 @@ import type { GlRenderScene } from '../../src/render/gl/scene.ts';
 import { shadowDepthFragmentGlsl, shadowDepthVertexGlsl } from '../../shaders/gl/shadow.glsl.ts';
 import { TAA_MOVERS_HOOK_ANCHOR, TAA_MOVERS_MAIN_ANCHOR, taaMoversVertexGlsl } from '../../shaders/gl/taa-movers.glsl.ts';
 import { hookDepthGlsl, hookForwardGlsl, hookMoversGlsl } from '../../src/render/gl/hooks.ts';
-import { F_SHADOW_ATLAS } from '../../src/render/frame-uniforms.ts';
+import { F_SHADOW_ATLAS } from '../../src/render/material-layout.ts';
 import { forwardFragmentGlsl, loadForwardText, forwardFragmentSamplers, forwardVertexGlsl, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
 import { FEATURE_FOG, FEATURE_GLASS, FEATURE_SPECULAR_SHIFT, SPECULAR_BOTH_MAPS, TEX_ALL, TEX_BASE, UNLIT } from '../../src/render/materials.ts';
 import { preprocess, samplersOf } from './glsl-text.ts';

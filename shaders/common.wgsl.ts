@@ -4,7 +4,7 @@
 // also used by the shadow depth shader, which has its own group 0.
 
 import { InstanceStruct, INSTANCE_FLAGS_WGSL } from '../src/render/instance-layout.ts';
-import { FRAME_WGSL } from '../src/render/frame-uniforms.ts';
+import { FRAME_WGSL } from '../src/render/material-layout.ts';
 import { LIGHTS_WGSL } from '../src/render/lights.ts';
 import { MaterialStruct } from '../src/render/material-layout.ts';
 import { DRAW_GROUP, FRAME_GROUP, MATERIAL_GROUP, bindingsWgsl } from '../src/render/bindings.ts';

@@ -4,7 +4,7 @@
 // perspective camera with an infinite far plane, an off-axis one and an orthographic one (all rays parallel there).
 
 import { FRAME_GROUP, bindingsWgsl } from '../src/render/bindings.ts';
-import { FRAME_WGSL } from '../src/render/frame-uniforms.ts';
+import { FRAME_WGSL } from '../src/render/material-layout.ts';
 
 /** Where a hook's parameter lies in the block (hook-core.ts HookParam). */
 interface ParamSlot { readonly name: string; readonly type: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'; readonly width: number; readonly offset: number }

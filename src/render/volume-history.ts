@@ -1,4 +1,4 @@
-import { F_INV_VIEW_PROJ, F_TIME, F_VIEW_PROJ } from './frame-uniforms.ts';
+import { F_INV_VIEW_PROJ, F_TIME, F_VIEW_PROJ } from './material-layout.ts';
 import { H_INVERSE, H_OPTIONS, H_PREVIOUS, HISTORY_FLOATS } from './volume-layout.ts';
 import type { VolumeFrame } from './volume-parameters.ts';
 

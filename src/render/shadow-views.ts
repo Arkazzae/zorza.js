@@ -13,7 +13,7 @@
 import * as aabb from '../core/math/aabb.ts';
 import { createDrawList, type DrawList } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
-import { MAX_CASCADES } from './frame-uniforms.ts';
+import { MAX_CASCADES } from './material-layout.ts';
 import type { LightList } from './lights.ts';
 import type { MeshArena } from './meshes.ts';
 import type { QualityKnobs } from './quality.ts';

@@ -53,7 +53,7 @@ import { createFeatureTable, usesGeometryHooks, usesScreenHook } from '../forwar
 import {
   F_CAMERA, F_COUNTS, F_DIRECTIONAL, F_SHADOW_ATLAS, F_EXPOSURE, F_INV_VIEW_PROJ, F_JITTER, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_TIME, F_VIEW, F_VIEW_PROJ,
   F_VIEWPORT, FRAME_FLOATS, FrameFogStruct, FrameStruct, LIGHT_LAYERS,
-} from '../frame-uniforms.ts';
+} from '../material-layout.ts';
 import { writeFogUniforms } from '../fog.ts';
 import { lightCount, LIGHT_FLOATS } from '../lights.ts';
 import { allocatedSize, clampDynRes, createDynRes, dynResFrame, fixedRenderScale, renderedSize, type DynResConfig } from '../post-dynres.ts';

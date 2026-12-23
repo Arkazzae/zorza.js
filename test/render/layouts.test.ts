@@ -12,7 +12,7 @@ import {
   InstanceStruct, INSTANCE_BYTES, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK, I_MATERIAL, I_POS_OFFSET,
   I_POS_SCALE, I_TINT, I_TRANSFORM, I_UV0, writeInstanceFloats,
 } from '../../src/render/instance-layout.ts';
-import { FrameStruct, F_COUNTS, F_EXPOSURE, F_LAYERS, F_VIEW_PROJ } from '../../src/render/frame-uniforms.ts';
+import { FrameStruct, F_COUNTS, F_EXPOSURE, F_LAYERS, F_VIEW_PROJ } from '../../src/render/material-layout.ts';
 import { LightStruct } from '../../src/render/lights.ts';
 import { MaterialStruct, HookShadowViewStruct } from '../../src/render/material-layout.ts';
 import forward from '../../shaders/forward.wgsl.ts';

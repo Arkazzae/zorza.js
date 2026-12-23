@@ -21,7 +21,7 @@ import { createFog, fogFactor, fogPremultiplied, writeFogUniforms } from '../../
 import {
   BASE_VARIANTS, createForwardPipelines, ensureForwardVariants, FEATURE_INDEX_FIRST, featureIndex, moduleFeatures, variantOf, variantWord,
 } from '../../src/render/forward-pipelines.ts';
-import { FRAME_FLOATS, F_FOG, FrameFogStruct, FrameStruct } from '../../src/render/frame-uniforms.ts';
+import { FRAME_FLOATS, F_FOG, FrameFogStruct, FrameStruct } from '../../src/render/material-layout.ts';
 import {
   ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_LOW, FEATURE_MORPH, GROUP_SPECULAR, TEX_ALL, TEX_BASE, UNLIT, buildMaterialTables, groupFeatures,
   materialFeatures,

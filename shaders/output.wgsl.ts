@@ -9,7 +9,7 @@
 import { editText } from './edit-text.ts';
 import fullscreen from './fullscreen.wgsl.ts';
 import tonemap from './post-tonemap.wgsl.ts';
-import { FRAME_WGSL } from '../src/render/frame-uniforms.ts';
+import { FRAME_WGSL } from '../src/render/material-layout.ts';
 import { POST_WGSL } from '../src/render/post-settings.ts';
 import { OUTPUT_GROUP } from '../src/render/output-bindings.ts';
 import { bindingsWgsl } from '../src/render/bindings.ts';

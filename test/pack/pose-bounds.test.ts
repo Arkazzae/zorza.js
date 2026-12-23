@@ -17,7 +17,7 @@ import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { D_INSTANCE_COUNT } from '../../src/render/draw-list.ts';
 import { markDirty, prepareDynamic, spawnDynamic } from '../../src/render/dynamic-draws.ts';
 import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
-import { FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';
+import { FRAME_FLOATS } from '../../src/render/material-layout.ts';
 import { writeLight } from '../../src/render/lights.ts';
 import { createLightList } from '../../src/render/lights-webgpu.ts';
 import type { MaterialSet } from '../../src/render/materials.ts';

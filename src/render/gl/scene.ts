@@ -35,7 +35,7 @@ import { createDynamicSetOn, spawnMergedStatics, spawnStatics, type DynamicSet, 
 import { fitGlStaticBounds, planGlStatics } from './static-plan.ts';
 import { CULL_HIERARCHY, useHierarchy, staticAxes } from '../static-merge.ts';
 import { loadMorph } from '../morph-load.ts';
-import { LIGHT_LAYERS } from '../frame-uniforms.ts';
+import { LIGHT_LAYERS } from '../material-layout.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
 import {
   ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, coatCode, declaresCoat, declaresOptional, optional, FEATURE_CLEARCOAT, FEATURE_GLASS,

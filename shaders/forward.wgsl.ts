@@ -41,7 +41,7 @@ import {
   MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, REGION_BASE_PLACEMENT, REGION_PLACEMENT_A,
   REGION_PLACEMENT_B, REGION_SPECULAR, materialFloatsWgsl,
 } from '../src/render/material-layout.ts';
-import { FrameFogStruct, FrameStruct } from '../src/render/frame-uniforms.ts';
+import { FrameFogStruct, FrameStruct } from '../src/render/material-layout.ts';
 import common from './common.wgsl.ts';
 import { FOG_WGSL } from './fog.wgsl.ts';
 import { DISPLAY_SURFACE_WGSL } from './post-tonemap.wgsl.ts';

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
-import { F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, FrameStruct } from '../../src/render/frame-uniforms.ts';
+import { F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, FrameStruct } from '../../src/render/material-layout.ts';
 import { LIGHT_FLOATS, L_INFO } from '../../src/render/lights.ts';
 import { SHADOW_CONSTANT_BIAS } from '../../src/render/shadow-views.ts';
 import type { GlRenderScene } from '../../src/render/gl/scene.ts';

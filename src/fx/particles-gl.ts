@@ -15,7 +15,7 @@ import { fail } from '../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../gpu/gl.ts';
 import type { GlBuffer, GlTexture, GpuMemory } from '../gpu/resources.ts';
 import { createGlBuffer } from '../gpu/resources-gl.ts';
-import { FrameStruct } from '../render/frame-uniforms.ts';
+import { FrameStruct } from '../render/material-layout.ts';
 import { PARTICLE_RECORD_FLOATS, ParticleFrameStruct, ParticleKindStruct } from '../render/particle-layout.ts';
 import type { GlParticleHost } from '../render/gl/renderer.ts';
 import { FRAME_BINDING, type GlParticleProgram, type GlPrograms } from '../render/gl/programs.ts';

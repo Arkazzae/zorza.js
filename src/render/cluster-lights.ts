@@ -11,7 +11,7 @@ import type { GpuMemory } from '../gpu/resources.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { buildClusters, changedRange, createClusterGrid, CLUSTER_CELLS, type ClusterGrid } from './cluster-grid.ts';
-import { F_CLUSTER_DEPTH, F_CLUSTER_DIMS } from './frame-uniforms.ts';
+import { F_CLUSTER_DEPTH, F_CLUSTER_DIMS } from './material-layout.ts';
 import { lightCount, type LightList } from './lights.ts';
 
 export type LightCulling = 'auto' | 'flat' | 'clustered';

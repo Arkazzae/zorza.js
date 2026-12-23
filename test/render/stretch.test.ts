@@ -45,7 +45,7 @@ import * as shadowFrame from '../../src/render/shadow-pass.ts';
 import { bindShadowScene, prepareShadows } from '../../src/render/shadow-pass.ts';
 import { createShadowSystem, SHADOW_CASCADE } from '../../src/render/shadow-maps.ts';
 import type { StaticWorld } from '../../src/render/static-world.ts';
-import { FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';
+import { FRAME_FLOATS } from '../../src/render/material-layout.ts';
 import { TIERS } from '../../src/render/quality.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';

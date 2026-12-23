@@ -12,7 +12,7 @@ import fullscreen from '../../shaders/fullscreen.wgsl.ts';
 import { bindGroupLayout, issueChecked, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createBufferWithData, createTexture } from '../gpu/resources-webgpu.ts';
-import { FRAME_WGSL } from './frame-uniforms.ts';
+import { FRAME_WGSL } from './material-layout.ts';
 import type { ScreenPassDesc } from './hook-core.ts';
 import type { PostChain } from './post-chain.ts';
 import { initDepthResolve } from './post-depth-pass.ts';

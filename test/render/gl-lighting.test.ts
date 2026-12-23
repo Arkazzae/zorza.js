@@ -10,7 +10,7 @@ import { lookAt } from '../../src/scene-contract/camera.ts';
 import { ambientTexel, createAmbientState, updateAmbient, type Ambient } from '../../src/render/environment.ts';
 import { AMBIENT_TEXEL_WGSL, FACE_BASIS } from '../../shaders/ambient.wgsl.ts';
 import { ENV_MIPS, IRRADIANCE_SIZE, studioIrradianceTexels } from '../../src/render/environment.ts';
-import { F_COUNTS, F_DIRECTIONAL, F_EXPOSURE, F_TIME, FrameStruct } from '../../src/render/frame-uniforms.ts';
+import { F_COUNTS, F_DIRECTIONAL, F_EXPOSURE, F_TIME, FrameStruct } from '../../src/render/material-layout.ts';
 import { FORWARD_SAMPLERS, UNIT_CLEARCOAT, UNIT_CLEARCOAT_ROUGHNESS, UNIT_THICKNESS, UNIT_TRANSMISSION } from '../../shaders/gl/forward.glsl.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
 import { FEATURE_COLORS, FEATURE_STRETCH, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM } from '../../src/render/materials.ts';
