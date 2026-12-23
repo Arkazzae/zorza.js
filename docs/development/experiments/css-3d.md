@@ -10,7 +10,9 @@ be made right?
 
 ## Set-up
 
-Base commit `cd667dc4`. Code: `examples/css-3d-experiment/`. Nothing is in `src/` or in the package exports.
+Base commit `cd667dc4`. Code at that time: `examples/css-3d-experiment/`, with nothing in `src/` or in the package
+exports. The command below ran there; since the adoption the code is in `src/css3d/` and the page in
+[examples/css3d-check/](../../../examples/css3d-check/main.ts).
 
 | File | Contents |
 | --- | --- |
@@ -165,3 +167,18 @@ backends, at every pixel ratio and page zoom tried. Do not adopt it in 0.9.0: oc
 meet, and no game has asked for the feature. If one needs elements inside the scene (a monitor that a character walks
 in front of and behind), decide on the punch-through alpha mode together with the entry, and measure its cost then.
 Name tags and markers stay with `createLabels`.
+
+**Owner's decision, 2026-12-23: adopted in 0.9.0 as experimental.** It is the entry
+[`zorzajs/css3d`](../../reference/api/css3d.md). Changed since the experiment:
+
+- `createPanels(scene)` belongs to a scene as `createLabels` does. The frame hook moves the elements; there is no
+  `update` call. Destroying the scene or the engine removes them.
+- A panel can follow an instance or a group node. Hidden or removed objects, back faces and elements wholly behind the
+  camera are defined, and a hidden element takes no focus.
+- A view is named by its index in a view list, or by a camera and a rectangle.
+- The box clips with `overflow: clip`, so that nothing past the edge scrolls the view.
+- Tests are in [test/css3d/](../../../test/css3d/panels.test.ts). The check page's corner limit is 0.01 CSS pixels at
+  ratio 1.
+
+The limit on occlusion is unchanged. The punch-through alpha mode was not built.
+
