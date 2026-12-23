@@ -28,7 +28,7 @@ It throws `EngineError` in a worker or without a DOM, and on a destroyed scene. 
 | `container` | a box after the canvas | The positioned element that holds the panels, with its corner on the canvas's corner |
 | `view` | — | The canvas view the panels belong to |
 
-Without `view`, the panels cover the whole canvas. With a view list, they follow its last canvas view, as labels do.
+Without `view`, the panels cover the whole canvas, at whatever size the page shows it. With a view list, they follow its last canvas view, as labels do.
 
 `view` takes one of two forms. `{ list, index }` names view `index` of a list from `engine.prepareViews`. `{ camera, rect }` names a camera and its rectangle in output pixels, as `CameraView.rect` does. A view that draws into a texture is refused.
 
@@ -77,7 +77,7 @@ The front of a panel faces its +Z. The element gets its size, `position: absolut
 
 ### Following an object
 
-A follower stands in the object's own space: it moves, turns and scales with it, per-axis scale included. A group node gives its world pose.
+A follower stands in the object's own space: it moves, turns and scales with it, per-axis scale included. A group node gives its world pose. A negative scale moves the panel to the mirrored place, and the front still faces the object's +Z with the content not mirrored.
 
 ### When an element is hidden
 

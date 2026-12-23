@@ -142,6 +142,50 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     }, { stretch: true });
   });
 
+  test(`${backend}: a mirrored object keeps the panel's front on its +Z and its content unmirrored`, async () => {
+    await onBackend(backend, async (w) => {
+      const panels = w.panels();
+      const box = w.scene.add(0);
+      const p = w.add(panels, { follow: box, offset: [0, 0, 0.5] });
+      // Scale, the camera's side that sees the front, and where the element's corner (0, 0) lands. The panel's centre is
+      // 0.5 m from the origin towards that side, 4.5 m from the camera: the 2 m square is 400 / 4.5 pixels wide.
+      const half = 200 / 4.5;
+      const cases = [
+        [[-1, 1, 1], 5, 400 - half, 200 - half],
+        [[1, 1, -1], -5, 400 - half, 200 - half],
+        // Upside down along y, front still +Z: a half turn in the screen's plane.
+        [[1, -1, 1], 5, 400 + half, 200 + half],
+        [[-1, -1, -1], -5, 400 + half, 200 + half],
+      ] as const;
+      for (const [scale, z, x, y] of cases) {
+        box.scale = [...scale];
+        lookAt(w.camera, 0, 0, -z, 0, 0, 0);
+        w.draw();
+        assert.ok(!p.panel.visible, `${scale} from the back`);
+        lookAt(w.camera, 0, 0, z, 0, 0, 0);
+        w.draw();
+        assert.ok(p.panel.visible, `${scale} from the front`);
+        at(p.element, 0, 0, x, y);
+      }
+    }, { stretch: true });
+  });
+
+  test(`${backend}: panels cover a canvas the page shows at another size than the engine's viewport`, async () => {
+    await onBackend(backend, async (w) => {
+      // 800 × 400 to the engine, 1600 × 800 CSS pixels on the page.
+      const host = container(1600, 800), panels = w.panels({ container: html(host) });
+      const p = w.add(panels);
+      w.draw();
+      const box = panels.container.style;
+      assert.deepEqual([box.width, box.height], ['1600px', '800px']);
+      at(p.element, 100, 100, 800, 400);
+      // A view list without a view of the panels' own: they follow its last canvas view, the right half.
+      const list = await w.engine.prepareViews(w.scene, [{ camera: w.camera, rect: { x: 400, y: 0, width: 400, height: 400 } }]);
+      w.engine.frameViews(w.scene, list, 1000);
+      assert.deepEqual([box.left, box.width, box.height], ['800px', '800px', '800px']);
+    });
+  });
+
   test(`${backend}: hidden objects, groups and parents hide their panels, from pointer and focus too`, async () => {
     await onBackend(backend, async (w) => {
       const panels = w.panels();

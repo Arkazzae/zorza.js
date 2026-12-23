@@ -39,9 +39,10 @@ export interface LabelFrame<C> {
   readonly visible: number;
   /**
    * Places and writes every label, `camera` at its final pose for the frame. The camera drew into the rectangle
-   * `left`, `top`, `width`, `height` of the canvas, in CSS pixels from the canvas's top-left corner.
+   * `left`, `top`, `width`, `height` of the canvas, in CSS pixels from the canvas's top-left corner. The canvas's own
+   * size in those pixels follows when the rectangle is only a part of it; labels do not read it.
    */
-  frame(camera: C, left: number, top: number, width: number, height: number): void;
+  frame(camera: C, left: number, top: number, width: number, height: number, canvasWidth?: number, canvasHeight?: number): void;
   hide(): void;
   prune(): void;
   /** The scene was destroyed: every label goes, with the element createLabels made. */
