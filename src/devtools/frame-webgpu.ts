@@ -13,6 +13,7 @@ import type { RenderScene } from '../render/renderer.ts';
 import { featureNames, type FrameAttachment, type FrameBinding, type FrameDraw, type FrameObject, type FrameResource, type RawPass } from './frame-record.ts';
 import { dynamicEntry, geometryAt, groupMaterials, instancesAt, meshOf, wordsOf } from './frame-scene.ts';
 import { openPass, override, selects, type Session } from './frame-session.ts';
+import { tapQueueUploads } from './upload-bytes.ts';
 import type { CappedCapture, CapturedAttachment } from './frame-debugger.ts';
 
 /** What a view looks at: its texture, and the first mip level and array layer of it. */
@@ -495,6 +496,7 @@ function recordFrame(
   };
 
   const restore = [
+    ...tapQueueUploads(device.queue, bytes => { session.uploaded += bytes; }),
     override(device, 'createCommandEncoder', create => (desc) => wrapEncoder(create(desc))),
     override(gpu.context, 'getCurrentTexture', current => () => {
       const texture = current();

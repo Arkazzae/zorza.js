@@ -245,13 +245,15 @@ The debugger works by replacing methods of this engine, its GPU device or its GL
 | `views` | Per view: its `ViewList.record` and the newest GPU span, which belongs to an earlier frame |
 | `passes` | Label, type, view, colour and depth attachments with format, size and samples, compute and copy operations, and draws. `main` marks the scene passes |
 | `passes[].draws` | Call, index, vertex and instance counts, the scene object, pipeline label and feature names, vertex and index buffers, bindings and textures, `batchBreak` |
-| `totals` | `passes`, `draws`, `sceneDraws`, `engineDrawCalls`, `instances`, `complete` |
+| `totals` | `passes`, `draws`, `sceneDraws`, `engineDrawCalls`, `instances`, `uploadBytes`, `complete` |
 
 On WebGPU an attachment's size is that of the mip level drawn into, with `mipLevel` and `layer` when not 0.
 
 `sceneDraws` counts the draws of the main passes and equals `stats.drawCalls`, which is `engineDrawCalls`. Shadow, depth and post passes are listed and not counted.
 
 The main passes hold the surface, particle and line draws. On WebGL 2 a blit of the scene target ends a pass. Particles drawn after it are in a pass of their own, which is a main pass too.
+
+`uploadBytes` counts what the whole frame handed to the GPU, whatever `view` asked for. It is the queue's writes on WebGPU and the buffer and texture uploads on WebGL 2. `stats.uploadBytes` covers only part of that. An image source counts four bytes a texel. A buffer mapped at its creation is not counted, and neither is anything uploaded between frames.
 
 The object of a draw names its mesh, submesh, materials and instance slots. Instances have no names. When several materials share the textures of a draw, all are listed. `featureNames(word, word2)` turns the feature words of a material variant into names, which the [shader inspector](#shader-inspector) uses too. A bit without a name shows its number.
 
@@ -389,6 +391,8 @@ Starts the one inspector of the page. A second call while one runs throws. `cloc
 | `late` | Variants made late |
 | `unexpected` | Variants with a `reason`: `'late'`, `'not-expected'` or `'not-declared'` |
 | `unprepared` | Declared materials that no variant answers |
+| `unused` | Variants that no draw used, in a frame or during a load |
+| `loadBuilds` | `{ count, ms }`: the pipelines and programs requested before the first frame, and the time at least one of them was building. Builds overlap, so `ms` is less than the sum of their `buildMs` |
 | `engineLateCompiles` | `stats.lateCompiles` of the attached engine |
 | `coverage` | `{ status, reasons }`: `'pass'`, `'fail'` or `'incomplete'` |
 

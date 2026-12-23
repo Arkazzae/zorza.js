@@ -18,6 +18,8 @@ export interface Session {
   /** Memory scopes of view lists seen, for labels. */
   readonly scopes: Set<GpuMemory>;
   readonly unavailable: Set<string>;
+  /** Bytes the frame handed to the GPU so far (upload-bytes.ts). */
+  uploaded: number;
   /** GPU objects the frame used, for the memory inspector. */
   readonly used: Set<object>;
 }

@@ -139,6 +139,8 @@ export interface FrameRecording {
     /** engine.stats.drawCalls of the frame; null when the recording holds only some views. */
     engineDrawCalls: number | null;
     instances: number;
+    /** Bytes the whole frame handed to the GPU: queue writes on WebGPU, buffer and texture uploads on WebGL 2. */
+    uploadBytes: number;
     /** False when some draws of the frame could not be listed. */
     complete: boolean;
   };
@@ -235,7 +237,7 @@ export function rawPass(view: number, label: string, type: FramePass['type']): R
 /** Numbers passes and draws, fills in the batch breaks and the totals, and drops passes that did nothing. */
 export function finishRecording(
   backend: FrameRecording['backend'], frame: number, raw: readonly RawPass[], views: FrameViewInfo[],
-  engineDrawCalls: number | null, only: number | 'all', unavailable: string[],
+  engineDrawCalls: number | null, only: number | 'all', unavailable: string[], uploadBytes = 0,
 ): FrameRecording {
   const passes: FramePass[] = [];
   let draws = 0, sceneDraws = 0, instances = 0, complete = true;
@@ -258,7 +260,7 @@ export function finishRecording(
   return {
     format: FRAME_FORMAT, version: FRAME_VERSION, backend, frame,
     views: only === 'all' ? views : views.filter(v => v.index === only), passes,
-    totals: { passes: passes.length, draws, sceneDraws, engineDrawCalls: only === 'all' ? engineDrawCalls : null, instances, complete },
+    totals: { passes: passes.length, draws, sceneDraws, engineDrawCalls: only === 'all' ? engineDrawCalls : null, instances, uploadBytes, complete },
     unavailable,
   };
 }

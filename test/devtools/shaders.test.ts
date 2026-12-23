@@ -314,3 +314,35 @@ test('a draw of a load is its own kind of use, on both backends', async () => {
     fakes.restore();
   }
 });
+
+test('the report lists what no draw used, and what the builds before the first frame took', async () => {
+  const fakes = fakeEncoders();
+  let time = 0;
+  const inspector = inspectShaders({ clock: () => time });
+  try {
+    const engine = fakeEngine({ lateCompiles: 0, pipelines: 0 });
+    inspector.attach(engine as never);
+    const gl = fakeGl(), context = new fakes.Context();
+    const build = (key: string, from: number, to: number) => {
+      time = from;
+      const started = startProgram(gl, key, 'v', 'f');
+      return () => { time = to; return finishProgram(gl, started); };
+    };
+    // Two that overlap (10 to 40) and one apart (50 to 55): 35 milliseconds of building, not the sum of 50.
+    const first = build('forward 0', 10, 30), second = build('forward 32', 20, 40);
+    const program = first();
+    second();
+    const third = build('output', 50, 55)();
+    time = 60;
+    context.useProgram(third);
+    context.drawArrays();
+    engine.frame(null, null, 0, () => { context.useProgram(program); context.drawArrays(); });
+    build('forward 96', 100, 130)();
+    const report = inspector.report();
+    assert.deepEqual(report.unused.map(v => v.event.key), ['forward 32', 'forward 96']);
+    assert.deepEqual(report.loadBuilds, { count: 3, ms: 35 });
+  } finally {
+    inspector.stop();
+    fakes.restore();
+  }
+});
