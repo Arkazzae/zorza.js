@@ -1,6 +1,7 @@
 // Compute passes on WebGL 2, which has no compute shaders (zorzajs/compute): a pass with a CPU function runs it over
-// the buffers' bytes in place of its dispatch, one with compat 'skip' does not run, and createCompute refuses the rest. A line set drawn from a buffer takes its bytes again after a pass wrote them. A frame allocates nothing
-// here; the game's function decides what it allocates.
+// the buffers' bytes in place of its dispatch, one with compat 'skip' does not run, and createCompute refuses the rest.
+// A line set drawn from a buffer takes its bytes again after a pass wrote them. A frame allocates nothing here; the
+// game's function decides what it allocates.
 
 import { fail } from '../../core/assert.ts';
 import { planCompute } from '../compute-plan.ts';
