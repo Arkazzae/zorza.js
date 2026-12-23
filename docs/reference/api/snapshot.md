@@ -170,6 +170,7 @@ These are left out without a report, because the engine cannot see them or canno
 
 - geometry, textures, code and GPU resources, which come from your assets and options;
 - world streaming, atmospheres (their volume is counted), and views and render targets;
+- [compute passes](compute.md) and their buffers: call `createCompute` again after a restore (their line sets are counted under `lines`);
 - joints from `allocateJoints`, and animations you drive through `zorzajs/anim` yourself;
 - texture transforms of materials that you changed;
 - camera tags, after you remove a copy by its root node in place of `remove()`.
