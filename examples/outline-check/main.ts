@@ -159,7 +159,8 @@ const content = (): SceneContent => ({
   textures: [{ name: 'holed', image: holed(), usage: 'color' }],
   materials: [...grey, { name: 'leaves', unlit: true, colorTexture: 0, alphaMode: 'mask', doubleSided: true }],
   meshes: [
-    box('door', DOOR_LO, DOOR_HI, 0), box('floor', [-4, -0.6, -4], [4, -0.4, 4], 1), box('wall', [-1.6, -0.4, -0.1], [0, 2.6, 0.1], 2),
+    // The door is selected as a static too, which takes its picking copy.
+    { ...box('door', DOOR_LO, DOOR_HI, 0), pick: true }, box('floor', [-4, -0.6, -4], [4, -0.4, 4], 1), box('wall', [-1.6, -0.4, -0.1], [0, 2.6, 0.1], 2),
     buildMesh({ name: 'card', material: 3, positions: [-0.8, 0, 0, 0.8, 0, 0, 0.8, 1.6, 0, -0.8, 1.6, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0] }),
     box('arm', [0, -0.15, -0.15], [1.2, 0.15, 0.15], 0, { joints: true }),
     morphBox('bulb'),
@@ -237,6 +238,12 @@ async function door(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
   canvas.width = width; canvas.height = height;
   draw(engine, canvas, scene, camera);
 
+  engine.post.renderScale = 0.5;
+  pixels = draw(engine, canvas, scene, camera);
+  ringCheck('render scale 0.5: the ring is in output pixels', engine, pixels, maskOf([doorShape(camera)], full()));
+  check('the scene is drawn at half size', engine.stats.renderScale === 0.5, { renderScale: engine.stats.renderScale });
+  engine.post.renderScale = 1;
+
   engine.post.taa = true;
   pixels = draw(engine, canvas, scene, camera, 12);
   const first = drawn(pixels);
@@ -308,10 +315,63 @@ async function kinds(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
   scene.destroy();
 }
 
+/** A stretched and a mirrored mesh, a group, and a mesh a vertex hook moves. */
+async function shapes(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
+  const camera = engine.createCamera({ near: 0.1, far: 40 });
+  lookAt(camera, 0, 1.2, 6, 0, 0.8, 0);
+  const lift = {
+    name: 'lift', params: { up: 'f32' as const }, maxDisplacement: 1,
+    wgsl: `fn vertex(v: VertexHookIn) -> VertexHookOut {
+      return VertexHookOut(v.position + vec3f(0.0, v.params.up, 0.0), v.normal, v.tangent);
+    }`,
+  };
+  const source = content();
+  // Longer to one side, so a mirrored one lands elsewhere.
+  const LO: V3 = [0, -0.15, -0.15], HI: V3 = [1.2, 0.15, 0.15];
+  const { scene, set } = await setUp(engine, { ...options, hooks: [lift], groups: true }, {
+    ...source,
+    materials: [...source.materials!, { name: 'lifted', unlit: true, color: [0.35, 0.35, 0.35] as V3, hook: 'lift', hookParams: { up: 0.6 } }],
+    meshes: [...source.meshes, { ...box('bar', LO, HI, 0), stretch: true }, box('lifted', DOOR_LO, DOOR_HI, 4)],
+  });
+  const bar = (scale: V3, p: V3) => ({ solid: hull(corners(LO, HI).map(([x, y, z]) => project(camera, [x * scale[0] + p[0], y * scale[1] + p[1], z * scale[2] + p[2]], width, height))) });
+  for (const [name, scale] of [['a stretched mesh', [1.6, 3, 1]], ['a mirrored mesh', [-1, 2, 1]]] as [string, V3][]) {
+    const object = scene.add(6, { position: [0.1, 0.8, 0], scale });
+    set.select(object);
+    const pixels = draw(engine, canvas, scene, camera);
+    ringCheck(name, engine, pixels, maskOf([bar(scale, [0.1, 0.8, 0])], full()));
+    object.remove();
+  }
+
+  const group = scene.createGroup();
+  const left = scene.add(0, { position: [-1.3, -0.3, 0] }), right = scene.add(0, { position: [1.3, -0.3, 0] });
+  group.add(left);
+  group.add(right);
+  set.select(group);
+  let pixels = draw(engine, canvas, scene, camera);
+  ringCheck('a group', engine, pixels, maskOf([doorShape(camera, width, height, [-1.3, -0.3, 0]), doorShape(camera, width, height, [1.3, -0.3, 0])], full()));
+  left.remove();
+  right.remove();
+
+  const lifted = scene.add(7, { position: [0, -0.3, 0] });
+  set.select(lifted);
+  pixels = draw(engine, canvas, scene, camera);
+  ringCheck('a vertex hook: the outline follows what it moves', engine, pixels, maskOf([doorShape(camera, width, height, [0, 0.3, 0])], full()));
+  scene.destroy();
+}
+
 /** A wall in front of the door's left part: the three settings of occluded. */
 async function occlusion(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
   const camera = engine.createCamera({ near: 0.1, far: 40 });
   lookAt(camera, 0, 1, 5, 0, 0.8, 0);
+  await hidden(engine, canvas, camera, '');
+  const ortho = engine.createCamera({ projection: 'orthographic', height: 3.6, position: [0, 1.6, 5], target: [0, 0.8, 0] });
+  await hidden(engine, canvas, ortho, 'orthographic: ');
+  engine.post.renderScale = 0.5;
+  await hidden(engine, canvas, camera, 'render scale 0.5: ');
+  engine.post.renderScale = 1;
+}
+
+async function hidden(engine: Engine, canvas: HTMLCanvasElement, camera: Camera, label: string): Promise<void> {
   const { scene, set } = await setUp(engine);
   const object = scene.add(0, { position: DOOR_AT });
   scene.add(2, { position: [0.3, 0, 1] });
@@ -344,12 +404,12 @@ async function occlusion(engine: Engine, canvas: HTMLCanvasElement): Promise<voi
     results[occluded] = { ...r, drawn: pure.reduce((x, y) => x + y, 0), gpuErrors: engine.stats.gpuErrors };
   }
   const a = results[1], b = results[0.35], c = results[0];
-  check('occluded 1: hidden parts as the rest', a.hidden > 50 && a.hiddenPure === a.hidden && a.visibleMissing === 0 && clean(engine), a);
-  check('occluded 0.35: hidden parts dimmer', b.hiddenPure === 0 && b.hiddenTinted >= b.hidden * 0.95 && b.visibleMissing === 0, b);
-  check('occluded 0: hidden parts not drawn', c.hiddenPure === 0 && c.hiddenTinted === 0 && c.visibleMissing === 0, c);
+  check(`${label}occluded 1: hidden parts as the rest`, a.hidden > 50 && a.hiddenPure === a.hidden && a.visibleMissing === 0 && clean(engine), a);
+  check(`${label}occluded 0.35: hidden parts dimmer`, b.hiddenPure === 0 && b.hiddenTinted >= b.hidden * 0.95 && b.visibleMissing === 0, b);
+  check(`${label}occluded 0: hidden parts not drawn`, c.hiddenPure === 0 && c.hiddenTinted === 0 && c.visibleMissing === 0, c);
   object.visible = false;
   const gone = drawn(draw(engine, canvas, scene, camera)).reduce((x, y) => x + y, 0);
-  check('a hidden object has no outline', gone === 0, { gone });
+  check(`${label}a hidden object has no outline`, gone === 0, { gone });
   scene.destroy();
 }
 
@@ -486,7 +546,7 @@ async function run(): Promise<void> {
   try {
     harness.stats.backend = engine.backend;
     const only = new URLSearchParams(location.search).get('only');
-    for (const step of [door, kinds, occlusion, split, portal, chain, water]) if (only === null || only === step.name) await step(engine, canvas);
+    for (const step of [door, kinds, shapes, occlusion, split, portal, chain, water]) if (only === null || only === step.name) await step(engine, canvas);
   } finally {
     harness.stats.checks = checks;
   }
