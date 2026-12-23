@@ -18,7 +18,7 @@ Recorded design decisions referenced across `docs/architecture/` and `docs/desig
 | 12 | Mandatory `compat` on rungs 2–5 | Yes; registration fails on every tier if missing. | Delegated |
 | 13 | Custom shader registration window | Before first frame by rule; open after first frame as scene-load work unless late compile hitch measurement fails. | Delegated (measurement open) |
 | 14 | Refraction background source | Per-tier `knobs.opaqueColor`: `'exact'` (split main pass) default all tiers; move a tier to `'previous'` if split adds `> 1.0 ms` on desktop or laptop hardware. | Delegated (measurement open) |
-| 15 | Third per-vertex stream | Not planned (`uv.zw` holds 32 bits). Revisit only if exact per-vertex data is needed on lightmapped meshes. | Delegated |
+| 15 | Third per-vertex stream | Not planned (`uv.zw` holds 32 bits; a material that samples both UV sets adds an 8-byte buffer). Revisit only for colours on a lightmapped mesh ([record](../development/experiments/four-uv-sets.md)). | Delegated |
 | 16 | Custom material verification | Quality suite does not judge game shaders; engine wrapper tested by identity shader + reference meshes + before/after. | Delegated |
 | 17 | Specular anti-aliasing (§7) | Direct lights convolve GGX with closed-form paraboloid kernel; roughness un-widened; env keeps widening; no knob. | Built |
 | 18 | Disputed tiles in quality suite | 32×32 tiles where refs differ `> local limit` group by 8-connectivity and judge against the nearer capable ref (`†`). | Built |
