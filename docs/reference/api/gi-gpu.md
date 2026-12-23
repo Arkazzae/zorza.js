@@ -105,7 +105,7 @@ function frame() {
 - `settle()` resolves when the submitted batch is ready; `bake()` computes the whole grid and resolves with it.
 - `setMeshTransform`, `setLight`, `setSky` and `setMeshEmission` restart the sweep. Every probe is solved again; there is no spatial invalidation as in the dynamic producer, and no extra rays for probes that change.
 - `rays` counts primary rays. Shadow rays are not counted.
-- The fields agree with the CPU producer to f32 rounding. `examples/gi-probe-check` compares them: on its room the largest irradiance difference is 0.022 % of the largest value, and on probes on faces, edges and corners it is under 1 %. Where rounding leaves a probe a hair off a face, the two can differ by much more; `node bench/gi/gpu-edges.ts` measures those cases against an analytic expectation.
+- The fields agree with the CPU producer to f32 rounding. `examples/gi-probe-check` compares them: on its room the largest irradiance difference is 0.022 % of the largest value, and on probes on faces, edges and corners it is under 1 %. `node bench/gi/gpu-edges.ts` compares the two on probes on faces, edges and corners.
 
 A submission costs a readback of a few milliseconds, whatever its size, so a small grid is bound by that latency. `examples/gi-probe-check` with `part=throughput` times a whole sweep in which both producers trace every ray. On an RTX 4070 SUPER and a 20-thread CPU under other load, on 23 December 2026, the GPU's median sweep was shorter than the CPU producer's by these factors:
 

@@ -225,7 +225,7 @@ Restoring the old shadow-ray start with the same reference raises the final erro
 
 ### GPU probes on edges
 
-`node bench/gi/gpu-edges.ts --out <folder>` runs `createGpuDiffuseGi` of `zorzajs/gi/gpu` and the CPU producer on every case of [`edge-cases.ts`](edge-cases.ts) and on the Cornell room with inset 0, in Chrome on the GPU. A case passes when the two fields differ by less than 1 % of the CPU field's largest value, or when the GPU field is no further from the analytic expectation than 1 % or than the CPU's. On 23 December 2026, on an RTX 4070 SUPER, all 50 cases passed. Two cases pass by the second rule: on the f32-rounded edge and corner of double meshes with the light inside, the GPU field is within 0.03 % of the expectation and the CPU field 78 to 79 % from it. The Cornell room differs by 0.11 %.
+`node bench/gi/gpu-edges.ts --out <folder>` runs `createGpuDiffuseGi` of `zorzajs/gi/gpu` and the CPU producer on every case of [`edge-cases.ts`](edge-cases.ts) and on the Cornell room with inset 0, in Chrome on the GPU. A case passes when the two fields differ by less than 1 % of the CPU field's largest value. On 23 December 2026, on an RTX 4070 SUPER, all 50 cases passed; the largest differences were 0.63 % (a hit near an edge) and 0.11 % (the Cornell room).
 
 ### Not covered
 
