@@ -82,7 +82,8 @@ export interface Flight extends FlightSettings {
    * Moves by the motion due over `dt` seconds and writes the camera (position, target one metre ahead, up). Call it
    * once a frame; with `dt` 0 it only writes the camera. Allocates nothing itself (`navigator.getGamepads()` returns
    * an array the browser makes).
-   * @returns Whether the camera is still moving or input is held.
+   * @returns Whether the camera is still moving or input is held: a key, a stick, a trigger, a bumper in free mode or a
+   * pointer on the canvas.
    */
   update(dt: number): boolean;
   /** Drops velocity, pending input and held keys. */
@@ -139,6 +140,8 @@ class FlightControl implements Flight {
   readonly motion = new Float64Array(MOTION);
   /** Bits of the keys held (KEYS). */
   held = 0;
+  /** Pointers down on the canvas. */
+  pointers = 0;
   #upright: boolean;
   #gamepads: (() => ArrayLike<FlightGamepad | null>) | null;
   #detach: (() => void) | null = null;
@@ -188,10 +191,6 @@ class FlightControl implements Flight {
   update(dt: number): boolean {
     const m = this.motion;
     if (this.upright) fromHeading(this);
-    if (!(dt > 0)) {
-      writeCamera(this);
-      return this.moving();
-    }
     m.fill(0, WANT, MOTION);
     const keys = this.enableKeys ? this.held : 0;
     let right = (keys >> 3 & 1) - (keys >> 2 & 1), rise = (keys >> 4 & 1) - (keys >> 5 & 1), back = (keys >> 1 & 1) - (keys & 1);
@@ -213,6 +212,13 @@ class FlightControl implements Flight {
       rise += (b[7]?.value ?? 0) - (b[6]?.value ?? 0);
       roll += (b[4]?.value ?? 0) - (b[5]?.value ?? 0);
       if (b[10]?.pressed) fast = 1;
+    }
+    // Turning leaves no motion due after the update that applies it, so what drives the camera counts by itself.
+    const driven = this.pointers > 0 || turnX !== 0 || turnY !== 0 || (!this.upright && roll !== 0)
+      || (this.enableMove && (right !== 0 || rise !== 0 || back !== 0));
+    if (!(dt > 0)) {
+      writeCamera(this);
+      return driven || this.moving();
     }
     if (this.enableMove) {
       const size = Math.sqrt(right * right + rise * rise + back * back);
@@ -248,7 +254,7 @@ class FlightControl implements Flight {
     }
     translateLocal(this.position, this.orientation, m);
     writeCamera(this);
-    return this.moving();
+    return driven || this.moving();
   }
 
   moving(): boolean {
@@ -267,6 +273,7 @@ class FlightControl implements Flight {
     this.#detach = null;
     detach?.();
     this.held = 0;
+    this.pointers = 0;
   }
 }
 
@@ -373,10 +380,12 @@ function listen(f: FlightControl, element: HTMLElement, keyTarget: EventTarget):
         if (!touch) return false;
         spread = Math.hypot(held.xs[0] - e.clientX, held.ys[0] - e.clientY);
         midX = (held.xs[0] + e.clientX) / 2; midY = (held.ys[0] + e.clientY) / 2;
+        f.pointers = 2;
         return true;
       }
       if (!touch && e.button !== 0) return false;
       if (!touch && f.pointerLock && !locked()) void element.requestPointerLock?.();
+      f.pointers = 1;
       return true;
     },
     move: (_e, held, _index, dx, dy) => {
@@ -386,7 +395,7 @@ function listen(f: FlightControl, element: HTMLElement, keyTarget: EventTarget):
       // Spreading the fingers moves forward, dragging them moves the view's plane with them.
       push(x - midX, midY - y, s - spread);
     },
-    up: () => {},
+    up: (_e, held) => { f.pointers = held.count; },
     wheel: e => {
       if (!f.enableMove) return;
       e.preventDefault();

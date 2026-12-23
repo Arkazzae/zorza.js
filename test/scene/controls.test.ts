@@ -383,6 +383,78 @@ test('flight: a drag right after setting upright starts from the heading on scre
   nearAll(camera.target, [Math.sin(1.51), 0, -Math.cos(1.51)], 1e-6, 'view');
 });
 
+test('flight: update says true while a stick, a trigger, a bumper or a pointer is held', () => {
+  const axes = [0, 0, 0, 0];
+  const buttons = Array.from({ length: 16 }, () => ({ value: 0, pressed: false }));
+  const canvas = new FakeCanvas();
+  const flight = createFlight(createCamera(), canvas.element, { gamepads: () => [{ connected: true, axes, buttons }] });
+  assert.equal(flight.update(0.1), false, 'nothing held');
+  const held = (what: string): void => {
+    assert.equal(flight.update(0.1), true, what);
+    assert.equal(flight.update(0), true, `${what}, dt 0`);
+  };
+  const idle = (): void => { assert.equal(flight.update(0.1), false, 'released'); };
+  for (const axis of [0, 1, 2, 3]) { axes[axis] = 1; held(`axis ${axis}`); axes[axis] = 0; idle(); }
+  buttons[7].value = 1; held('trigger'); buttons[7].value = 0; idle();
+  buttons[4].value = 1;
+  assert.equal(flight.update(0.1), false, 'a bumper does nothing while upright');
+  flight.upright = false; held('bumper in free mode'); buttons[4].value = 0; idle();
+  canvas.pointer('pointerdown', 100, 100);
+  held('a pointer down');
+  canvas.pointer('pointermove', 140, 100);
+  held('a drag');
+  canvas.pointer('pointerup', 140, 100);
+  idle();
+  const touch = (id: number): Record<string, unknown> => ({ pointerType: 'touch', pointerId: id });
+  canvas.pointer('pointerdown', 100, 100, touch(1));
+  canvas.pointer('pointerdown', 200, 100, touch(2));
+  canvas.pointer('pointerup', 100, 100, touch(1));
+  held('one of two fingers');
+  canvas.pointer('pointercancel', 200, 100, touch(2));
+  idle();
+  canvas.pointer('pointerdown', 100, 100);
+  flight.remove();
+  idle();
+});
+
+test('controls: update says true while damped wheel, drag, pinch or key input is still due', () => {
+  const touch = (id: number): Record<string, unknown> => ({ pointerType: 'touch', pointerId: id });
+  const inputs: Record<string, (c: FakeCanvas) => void> = {
+    wheel: c => { c.dispatch('wheel', { offsetX: 400, offsetY: 300, deltaY: 200, deltaMode: 0 }); },
+    drag: c => c.drag(300, 300, 500, 400),
+    pinch: c => {
+      c.pointer('pointerdown', 300, 300, touch(1));
+      c.pointer('pointerdown', 500, 300, touch(2));
+      c.pointer('pointermove', 200, 300, touch(1));
+      c.pointer('pointerup', 200, 300, touch(1));
+      c.pointer('pointerup', 500, 300, touch(2));
+    },
+    key: c => {
+      c.dispatch('keydown', { key: '-', code: 'ArrowLeft' });
+      c.dispatch('keyup', { key: '-', code: 'ArrowLeft' });
+    },
+  };
+  const makes = {
+    flight: (c: FakeCanvas) => createFlight(createCamera(), c.element, { ...still, damping: 0.1 }),
+    map: (c: FakeCanvas) => createMapControls(createCamera(), c.element, { damping: 0.1, enableKeys: true }),
+    arcball: (c: FakeCanvas) => createArcball(createCamera(), c.element, { damping: 0.1, enableKeys: true }),
+  };
+  for (const [kind, make] of Object.entries(makes)) {
+    for (const [name, input] of Object.entries(inputs)) {
+      // A flight's keys act while held, not per press.
+      if (kind === 'flight' && name === 'key') continue;
+      const canvas = new FakeCanvas();
+      const control = make(canvas);
+      updateCamera(control.camera, W / H);
+      input(canvas);
+      assert.equal(control.update(1 / 60), true, `${kind} ${name}`);
+      let frames = 0;
+      while (control.update(1 / 60) && frames < 600) frames++;
+      assert.ok(frames < 600, `${kind} ${name} settles`);
+    }
+  }
+});
+
 // --- Claim, removal and bad input ----------------------------------------------------------------------
 
 test('every control asks the claim hook first, and remove leaves nothing behind', () => {
