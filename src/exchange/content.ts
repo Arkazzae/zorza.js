@@ -75,10 +75,22 @@ export function faceNormal(p: ArrayLike<number>, a: number, b: number, c: number
   out[2] = ax * by - ay * bx;
 }
 
-/** `name`, or `name.2`, `name.3`, ... until it is not in `used`; the result is added to it. */
+/** For each set of taken names, the suffix to try next for a base name that was asked for again. */
+const suffixes = new WeakMap<Set<string>, Map<string, number>>();
+
+/**
+ * `name`, or `name.2`, `name.3`, ... until it is not in `used`; the result is added to it. Names are never taken out
+ * of `used`, so the count resumes where it stopped for that base name.
+ */
 export function uniqueName(name: string, used: Set<string>): string {
   let out = name;
-  for (let k = 2; used.has(out); k++) out = `${name}.${k}`;
+  if (used.has(out)) {
+    let next = suffixes.get(used);
+    if (next === undefined) suffixes.set(used, next = new Map());
+    let k = next.get(name) ?? 2;
+    while (used.has(out = `${name}.${k}`)) k++;
+    next.set(name, k + 1);
+  }
   used.add(out);
   return out;
 }
