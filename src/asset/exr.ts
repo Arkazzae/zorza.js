@@ -17,6 +17,10 @@ const MAGIC = 20000630;
 const MAX_PIXELS = 64 * 1024 * 1024;
 const MAX_CHANNELS = 128;
 const MAX_CHUNK_BYTES = 256 * 1024 * 1024;
+/** Display pixels taken from a file of any size: 4096 by 2048, about 96 MiB of floats. */
+const FREE_DISPLAY_PIXELS = 8 * 1024 * 1024;
+/** And further pixels for each byte of file, of the data window and of a display window past the free ones. */
+const PIXELS_PER_BYTE = 16384;
 /** The largest finite half: what an infinite value becomes, as an environment takes finite radiance only. */
 const HALF_MAX = 65504;
 const UINT = 0, HALF = 1, FLOAT = 2;
@@ -232,7 +236,10 @@ export async function parseExr(input: ArrayBuffer | Uint8Array): Promise<RgbeIma
   if (chunkPixels * bytesPerPixel > MAX_CHUNK_BYTES) fail('EXR: a chunk is larger than 256 MiB');
   // Stored or packed, the chunks cannot describe more than this many pixels per byte of file (RLE 64, DEFLATE about
   // 1032 and PIZ's runs more), so a header that claims a picture its file cannot hold is refused before allocating.
-  if (width * height > MAX_PIXELS || dataWidth * dataHeight / 16384 > bytes.length) fail('EXR: the file is too short for its data window');
+  if (width * height > MAX_PIXELS || dataWidth * dataHeight / PIXELS_PER_BYTE > bytes.length) fail('EXR: the file is too short for its data window');
+  // The display window is what is allocated, and its pixels outside the data window cost the file nothing: a crop
+  // in a picture up to the free size loads however small its file, and a larger one needs the bytes to match.
+  if (width * height > FREE_DISPLAY_PIXELS + bytes.length * PIXELS_PER_BYTE) fail('EXR: the file is too short for its display window');
 
   const out = new Float32Array(width * height * 3);
   for (let chunk = 0; chunk < chunks; chunk++) {

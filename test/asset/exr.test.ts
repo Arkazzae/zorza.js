@@ -139,3 +139,30 @@ test('a truncated or damaged file fails with an EXR message, never another error
     }
   }
 });
+
+/** One G channel of half floats, stored: a data window of one pixel in a display window of `width` by `height`. */
+function cropped(width: number, height: number): Uint8Array {
+  const list = [...Buffer.from('G\0'), ...int(1), ...int(0), ...int(1), ...int(1), 0];
+  const header = [
+    ...int(20000630), ...int(2), ...attribute('channels', 'chlist', list), ...attribute('compression', 'compression', [0]),
+    ...attribute('dataWindow', 'box2i', [0, 0, 0, 0].flatMap(int)),
+    ...attribute('displayWindow', 'box2i', [0, 0, width - 1, height - 1].flatMap(int)), 0,
+  ];
+  return new Uint8Array([...header, ...single(halves(0x3c00))(header.length)]);
+}
+
+test('a display window far larger than the file can account for is refused before it is allocated', async () => {
+  // 172 bytes asking for 64 Mi pixels, 768 MiB of floats.
+  await assert.rejects(parseExr(cropped(8192, 8192)), /EngineError.*EXR: the file is too short for its display window/);
+  await assert.rejects(parseExr(cropped(4096, 3072)), /too short for its display window/);
+});
+
+test('a small data window in a large display window still loads', async () => {
+  // Up to 8 Mi pixels are taken from any file: a 4096 x 2048 environment or a 4K frame.
+  for (const [width, height] of [[1920, 1080], [4096, 2048]]) {
+    const file = cropped(width, height);
+    assert.ok(file.length < 200);
+    const image = await parseExr(file);
+    assert.deepEqual([image.width, image.height, image.data[1], image.data[3 * width * height - 2]], [width, height, 1, 0]);
+  }
+});
