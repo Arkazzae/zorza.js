@@ -44,9 +44,39 @@ export function adviceText(advice: Advice): string {
   return out.join('\n') + '\n';
 }
 
+type Check = (value: unknown) => boolean;
+
+const str: Check = v => typeof v === 'string';
+const num: Check = v => Number.isFinite(v);
+const flag: Check = v => typeof v === 'boolean';
+const orNull = (check: Check): Check => v => v === null || check(v);
+const listOf = (check: Check): Check => v => Array.isArray(v) && v.every(check);
+const shape = (fields: Record<string, Check>): Check => v => v !== null && typeof v === 'object' && !Array.isArray(v)
+  && Object.entries(fields).every(([key, check]) => check((v as Record<string, unknown>)[key]));
+
+/** Every field of the report that `adviceText` or a reader of its type takes. */
+const FIELDS: Record<string, Check> = {
+  status: str, metric: str, gpu: str, budgetMs: v => num(v) && (v as number) > 0, percentile: num, pairs: num,
+  original: shape({ frames: num, p50Ms: num, p95Ms: num, missed: num }),
+  noise: orNull(shape({ ms: num, ratio: num, pairs: num })),
+  affected: listOf(shape({ run: num, frame: num, view: num, costMs: num })),
+  candidates: listOf(shape({ source: str, name: str, over: num, ordinary: orNull(num), frames: listOf(num) })),
+  findings: listOf(shape({
+    id: str, kind: str, status: str, change: str, detail: str, reproduce: str, target: orNull(str), view: orNull(num),
+    frames: listOf(num), lowersQuality: flag, pass: orNull(shape({ name: str, originalMs: num })),
+    saving: orNull(shape({ medianMs: num, ratio: num, lowMs: num, highMs: num, coverage: num, pairs: num })),
+    quality: orNull(shape({ meanAbs: num, maxAbs: num, changed: num })),
+  })),
+  skipped: listOf(shape({ id: str, kind: str, reason: str })),
+  retained: v => v === undefined || orNull(listOf(shape({
+    label: str, kind: str, format: orNull(str), bytes: num, owners: listOf(str), added: listOf(num), status: str,
+  })))(v),
+  notes: listOf(str),
+};
+
 /**
  * Reads an advice file, from its text or the parsed value.
- * @throws {EngineError} For text that is not JSON, another format or version, or a missing part.
+ * @throws {EngineError} For text that is not JSON, another format or version, or a missing or malformed part.
  */
 export function readAdvice(json: unknown): Advice {
   let value = json;
@@ -57,9 +87,8 @@ export function readAdvice(json: unknown): Advice {
   const advice = value as Advice;
   if (advice.format !== ADVICE_FORMAT) fail(`readAdvice: advice.format must be '${ADVICE_FORMAT}'`);
   if (advice.version !== ADVICE_VERSION) fail(`readAdvice: advice.version ${String(advice.version)} is not version ${ADVICE_VERSION}`);
-  for (const key of ['affected', 'candidates', 'findings', 'skipped', 'notes'] as const) {
-    if (!Array.isArray(advice[key])) fail(`readAdvice: advice.${key} must be an array`);
+  for (const [key, check] of Object.entries(FIELDS)) {
+    if (!check((advice as unknown as Record<string, unknown>)[key])) fail(`readAdvice: advice.${key} is missing or malformed`);
   }
-  if (!(advice.budgetMs > 0) || typeof advice.original !== 'object' || advice.original === null) fail('readAdvice: advice.budgetMs and original are needed');
   return advice;
 }
