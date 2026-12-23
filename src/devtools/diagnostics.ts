@@ -99,7 +99,7 @@ export function createDiagnostics(engine: Engine): Diagnostics {
   }
 
   const begin = ({ kind, tile, record }: Request): (() => Promise<DiagnosticImage[]>) => {
-    const session: Session = { scene: null, view: 0, only: 'all', passes: [], scopes: new Set(), unavailable: new Set(), used: new Set() };
+    const session: Session = { scene: null, view: 0, only: 'all', passes: [], scopes: new Set(), unavailable: new Set(), used: new Set(), uploaded: 0 };
     const before = engine.stats.frame, previousWatch = watchView;
     setViewWatch((mem, index, frame) => {
       previousWatch?.(mem, index, frame);

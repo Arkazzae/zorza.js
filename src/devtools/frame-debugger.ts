@@ -121,7 +121,7 @@ export function createFrameDebugger(engine: Engine, options: FrameDebuggerOption
     const { view, asked } = check(request);
     const recording: Session = session = {
       get scene() { return tap.scene === null || tap.scene.destroyed ? null : tap.scene.internal; },
-      view: 0, only: view, passes: [], scopes: new Set(), unavailable: new Set(), used: new Set(),
+      view: 0, only: view, passes: [], scopes: new Set(), unavailable: new Set(), used: new Set(), uploaded: 0,
     };
     const before = engine.stats.frame;
     const previousWatch = watchView;
@@ -161,7 +161,7 @@ export function createFrameDebugger(engine: Engine, options: FrameDebuggerOption
       });
       memoryInspector()?.used(recording.used, stats.frame);
       return {
-        recording: finishRecording(backend, stats.frame, recording.passes, views, stats.drawCalls, view, [...recording.unavailable]),
+        recording: finishRecording(backend, stats.frame, recording.passes, views, stats.drawCalls, view, [...recording.unavailable], recording.uploaded),
         attachments,
       };
     };

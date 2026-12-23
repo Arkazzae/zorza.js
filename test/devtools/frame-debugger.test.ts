@@ -479,3 +479,30 @@ test('webgpu: the first draw of a bundle, and the first draw after one, break at
     debug.detach();
   });
 });
+
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: the recording counts the bytes the frame uploads`, async () => {
+    await rig(backend, async ({ engine, context }) => {
+      const debug = createFrameDebugger(engine);
+      const scene = await engine.createScene(content(), { dynamicCapacity: 16 }), c = camera(engine);
+      plant(scene);
+      const gl = context as WebGL2RenderingContext;
+      const device = backend === 'webgpu' ? (await import('../../src/core/viewport.ts')).viewports.get(engine)!.device as unknown as { device: GPUDevice } : null;
+      const buffer = device ? device.device.createBuffer({ size: 64, usage: GPUBufferUsage.COPY_DST }) : null;
+      // Five floats from the third on, and a 3 by 2 RGBA8 region of a texture.
+      const extra = (): void => {
+        const floats = new Float32Array(16);
+        if (device) device.device.queue.writeBuffer(buffer!, 0, floats, 2, 5);
+        else gl.bufferSubData(gl.ARRAY_BUFFER, 0, floats, 2, 5);
+        if (device) device.device.queue.writeTexture({ texture: null as unknown as GPUTexture }, new Uint8Array(24), { bytesPerRow: 12 }, [3, 2]);
+        else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 3, 2, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(64));
+      };
+      for (let i = 0; i < 3; i++) engine.frame(scene, c, (clock += 16));
+      const plain = debug.capture(() => engine.frame(scene, c, (clock += 16))).recording.totals.uploadBytes!;
+      const more = debug.capture(() => { extra(); engine.frame(scene, c, (clock += 16)); }).recording.totals.uploadBytes!;
+      assert.ok(plain > 0, `${plain}`);
+      assert.equal(more - plain, 20 + 24);
+      debug.detach();
+    });
+  });
+}

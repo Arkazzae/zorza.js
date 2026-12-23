@@ -15,6 +15,7 @@ import { ParticleKindStruct } from '../render/particle-layout.ts';
 import { featureNames, type FrameAttachment, type FrameBinding, type FrameDraw, type FrameObject, type FrameResource, type RawPass } from './frame-record.ts';
 import { dynamicEntry, dynamicEntryState, geometryAt, instancesAt, meshOf, wordsOf } from './frame-scene.ts';
 import { openPass, override, selects, type Session } from './frame-session.ts';
+import { tapContextUploads } from './upload-bytes.ts';
 import type { CappedCapture, CapturedAttachment } from './frame-debugger.ts';
 
 /** Texture units followed. */
@@ -348,6 +349,7 @@ function recordFrame(
     }) : null;
 
   const restore = [
+    ...tapContextUploads(gl, bytes => { session.uploaded += bytes; }),
     tap('useProgram', (p: WebGLProgram | null) => { program = p; }),
     tap('bindFramebuffer', (target: number, fbo: WebGLFramebuffer | null) => {
       const draws = target !== gl.READ_FRAMEBUFFER, reads = target !== gl.DRAW_FRAMEBUFFER;

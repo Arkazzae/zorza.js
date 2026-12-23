@@ -72,6 +72,13 @@ export interface ShaderReport {
   readonly keys: readonly string[];
   readonly late: readonly ShaderVariant[];
   readonly unexpected: readonly UnexpectedVariant[];
+  /** Pipelines and programs no draw used, in a frame or a load (`firstUse` null, `usedAtLoad` false). */
+  readonly unused: readonly ShaderVariant[];
+  /**
+   * The pipelines and programs requested before the first frame, and the time at least one of them was building.
+   * Builds overlap, so `ms` is not the sum of theirs. Without an attached engine, every one counts.
+   */
+  readonly loadBuilds: { readonly count: number; readonly ms: number };
   /** `declaration/material` of declared materials that no variant answers: unused by every mesh, or not prepared. */
   readonly unprepared: readonly string[];
   /** `stats.lateCompiles` of the attached engine, else `null`. */
@@ -308,7 +315,18 @@ export function inspectShaders(options: { readonly clock?: () => number } = {}):
       }
       if (events.length === 0) gaps.push('nothing was compiled while the inspector ran');
       const status = fails.length > 0 ? 'fail' : gaps.length > 0 ? 'incomplete' : 'pass';
+      const startup = events.filter(e => e.kind !== 'module' && (firstFrameMs === null || e.requestedMs <= firstFrameMs));
+      // The union of the builds' intervals; they come in request order.
+      let ms = 0, until = -Infinity;
+      for (const e of startup) {
+        const end = e.builtMs ?? e.requestedMs;
+        if (end <= until) continue;
+        ms += end - Math.max(e.requestedMs, until);
+        until = end;
+      }
       return {
+        unused: variants.filter(v => v.event.firstUse === null && !v.event.usedAtLoad),
+        loadBuilds: { count: startup.length, ms },
         events: [...events], variants, keys: variants.map(v => v.event.key).sort(), late, unexpected,
         unprepared: materials.map(id).filter(m => !answered.has(m)),
         engineLateCompiles: stats?.lateCompiles ?? null,
