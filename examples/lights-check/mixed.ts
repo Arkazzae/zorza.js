@@ -4,7 +4,7 @@
 import { areaLight, iesLight, parseIes, projectorLight } from '../../src/lights/index.ts';
 import type { LightDesc } from '../../src/scene-contract/content-types.ts';
 import { check } from '../lifecycle/harness.ts';
-import { floorContent, render, SIZE, type Shot } from './common.ts';
+import { floorContent, refusal, render, SIZE, WHITE, type Shot } from './common.ts';
 
 const PROFILE = parseIes('IESNA:LM-63-2002\nTILT=NONE\n1 1000 1 4 1 1 2 0 0 0\n1 1 10\n0 20 30 90\n0\n100 100 10 0');
 const PICTURE = { width: 2, height: 1, data: new Uint8Array([255, 40, 40, 255, 40, 40, 255, 255]) };
@@ -50,4 +50,13 @@ export async function checkMixed(): Promise<void> {
   });
   check('mixed: slots after a removal and an addition', difference(expected, swapped) <= 1 && swapped.errors === 0, { worst: difference(expected, swapped), errors: swapped.errors });
   check('mixed: addLight refuses a shaped light', refused.includes('area'), { refused });
+
+  // A material lobe: profiles and pictures light it, an area light is refused at load.
+  const cloth = { ...WHITE, sheen: { color: [0.9, 0.5, 0.2] as const, roughness: 0.4 } };
+  const lobed = await render('mixed sheen', floorContent(shaped(0, 0).slice(1), cloth));
+  const matte = await render('mixed no sheen', floorContent(shaped(0, 0).slice(1)));
+  check('mixed: a sheen material under a profile and a picture', difference(lobed, matte) > 0 && lobed.late === 0 && lobed.errors === 0,
+    { difference: difference(lobed, matte), late: lobed.late, errors: lobed.errors });
+  const message = await refusal(() => render('mixed sheen area', floorContent(shaped(0, 0), cloth)));
+  check('mixed: a sheen material refuses an area light', message?.includes('does not shade') === true, { message: String(message) });
 }

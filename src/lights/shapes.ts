@@ -15,7 +15,7 @@ import { fail } from '../core/assert.ts';
 import { LAMP_AREA, LAMP_IES, LAMP_PROJECTOR } from './lamp-bits.ts';
 import { CONDITIONS } from '../render/forward-frame.ts';
 import { LIGHT_FLOATS, L_INFO, markLight, writeLight, type LightList } from '../render/lights.ts';
-import type { LightDesc } from '../scene-contract/content-types.ts';
+import type { LightDesc, SceneContent } from '../scene-contract/content-types.ts';
 
 export { LAMP_AREA, LAMP_IES, LAMP_PROJECTOR };
 
@@ -37,7 +37,7 @@ export interface LampText {
   wgsl(): Promise<LampSource>;
   glsl(): Promise<LampSource>;
   /** Refuses, at load, a scene the shape cannot be drawn in. */
-  check?(options: { readonly hooks?: readonly { readonly name: string; readonly wgsl?: string }[] }): void;
+  check?(options: { readonly hooks?: readonly { readonly name: string; readonly wgsl?: string }[] }, content: Pick<SceneContent, 'materials'>): void;
 }
 
 /** What a shaped light adds to its spot record. */
@@ -159,7 +159,7 @@ export async function loadLamps(
     return { ...rest, kind: 'spot', innerAngle, outerAngle } as LightDesc;
   });
   for (const text of needed) {
-    text.check?.(hooks);
+    text.check?.(hooks, content as Pick<SceneContent, 'materials'>);
     await load(text, programs !== undefined);
   }
   const perRecord = LIGHT_FLOATS / 4;

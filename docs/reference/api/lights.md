@@ -47,7 +47,7 @@ A flat rectangle that emits evenly from the side `direction` points to, or from 
 
 The surface's radiance is `intensity / (width × height)`, so a larger rectangle of the same intensity looks dimmer up close.
 
-An area light casts no shadows: `castShadows: true` throws when the scene is made. It also throws beside a shader hook with a `light` function, which it cannot call.
+An area light casts no shadows: `castShadows: true` throws when the scene is made. It also throws beside a shader hook with a `light` function, which it cannot call, and beside a material with sheen, anisotropy, iridescence or diffuse roughness, which it does not shade. A material that gets one of these while the game runs shows its base layer under an area light.
 
 Diffuse light is the exact integral over the rectangle, with a small error at grazing views. Highlights are a fit (Heitz and others, 2016). The fit is weakest at middle roughness seen at a grazing angle.
 
