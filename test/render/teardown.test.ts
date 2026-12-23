@@ -22,7 +22,7 @@ import { ENVIRONMENT_BRDF_SIZE } from '../../src/render/material-layout.ts';
 import { createMemory, release, releaseScope } from '../../src/gpu/resources.ts';
 import { createBuffer, createTexture, replaceBuffer } from '../../src/gpu/resources-webgpu.ts';
 import { EngineError } from '../../src/core/assert.ts';
-import { createMeshHit } from '../../src/scene/pick-hits.ts';
+import { createMeshHit } from '../../src/scene/instance-transform.ts';
 import { createLabels } from '../../src/ui/labels-3d.ts';
 import { FakeContainer, FakeElement } from '../ui/label-fakes.ts';
 import { checkAllocationProbe } from '../allocations/flag-sets.ts';

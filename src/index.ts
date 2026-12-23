@@ -36,7 +36,7 @@ export {
 } from './scene/follow-camera.ts';
 export { createSimulationUpdate, type SimulatedWorld, type SimulationUpdateOptions } from './scene/simulation-update.ts';
 export type { MeshHit } from './scene/mesh-picking.ts';
-export { createMeshHit, resetMeshHit, createPrimitiveHit, resetPrimitiveHit } from './scene/pick-hits.ts';
+export { createMeshHit, resetMeshHit, createPrimitiveHit, resetPrimitiveHit } from './scene/instance-transform.ts';
 export type { PickViewport, PrimitiveHit } from './scene/primitive-picking.ts';
 export type { HookDesc, HookParamType } from './render/hooks.ts';
 export type { ShaderDesc } from './render/material-shaders.ts';

@@ -31,7 +31,7 @@ import { hexToLinear } from '../core/math/color.ts';
 import type { EulerOrder } from '../core/math/quat.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { viewAt } from '../scene-contract/views.ts';
-import { createMeshHit } from './pick-hits.ts';
+import { createMeshHit } from './instance-transform.ts';
 import {
   checkUniformMeshScale, DRAW_IN, FIELD_IN, INSTANCE_FLOATS, I_MATERIAL, itemOf, markDirty, SCALE_IN, setDynamicMorphWeights, setDynamicVisible,
   SLOT_INFO, S_GEN, writeDynamicField, writeDynamicScale, writeDynamicTint, writeDynamicUser, writeDynamicUvTransform, writeUniformScale,

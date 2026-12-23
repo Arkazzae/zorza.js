@@ -9,7 +9,7 @@
 
 import type { viewAt } from '../scene-contract/views.ts';
 import { fromNdc } from '../core/math/ray.ts';
-import type { createMeshHit } from './pick-hits.ts';
+import type { createMeshHit } from './instance-transform.ts';
 import type { Instance, InstanceEventType, InstancePointerEvent, ObjectRoot } from './instance.ts';
 
 const DOWN = 0, UP = 1, MOVE = 2, OVER = 3, OUT = 4, CLICK = 5;
