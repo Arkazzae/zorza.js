@@ -29,7 +29,7 @@ import {
 import type { SceneEditor } from './scene/edits.ts';
 import type { MeshPicker } from './scene/mesh-picking.ts';
 import type { LinePicker } from './scene/line-picking.ts';
-import { resetPrimitiveHit } from './scene/pick-hits.ts';
+import { resetPrimitiveHit } from './scene/instance-transform.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { makeParamsClass } from './scene/params-object.ts';
 import { MaterialEntry, materialObjects } from './scene/material-object.ts';

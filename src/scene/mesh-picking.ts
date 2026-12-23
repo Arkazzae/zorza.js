@@ -34,7 +34,7 @@
 import { fail } from '../core/assert.ts';
 import { viewVisibleOf, type DynamicSet } from '../render/dynamic-draws.ts';
 import { I_JOINT_OFFSET, INSTANCE_FLOATS } from '../render/instance-layout.ts';
-import { createMeshHit, resetMeshHit } from './pick-hits.ts';
+import { createMeshHit, resetMeshHit } from './instance-transform.ts';
 import { createPosedMesh, poseMesh, posedBounds, posedBytes, type PosedMesh, type PosedMorphSource } from './posed-picking.ts';
 import { objectAt, type Instance, type ObjectRoot } from './instance.ts';
 import type { Many } from './many.ts';

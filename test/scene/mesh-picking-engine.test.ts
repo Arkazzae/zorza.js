@@ -13,7 +13,7 @@ import { EngineError } from '../../src/core/assert.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { rayFromCss } from '../../src/input/picking.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
-import { createPrimitiveHit } from '../../src/scene/pick-hits.ts';
+import { createPrimitiveHit } from '../../src/scene/instance-transform.ts';
 import { pickBox } from './pick-box.ts';
 
 function content(pick = false): NamedContent {

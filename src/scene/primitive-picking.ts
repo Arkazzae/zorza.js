@@ -19,7 +19,7 @@
 
 import { fail } from '../core/assert.ts';
 import type { Camera } from '../scene-contract/camera.ts';
-import { createPrimitiveHit, resetPrimitiveHit } from './pick-hits.ts';
+import { createPrimitiveHit, resetPrimitiveHit } from './instance-transform.ts';
 
 /** 'points': each vertex of the range; 'segments': pairs of them; 'strip': each vertex joined to the next. */
 export type PrimitiveKind = 'points' | 'segments' | 'strip';
