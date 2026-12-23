@@ -18,6 +18,7 @@ export interface CaptureMemory {
 /** The capture scopes of `engine`, released with it. */
 export function captureMemory(engine: Engine): CaptureMemory {
   const open = new Set<GpuMemory>();
+  let detached = false;
   const releaseAll = (): void => {
     for (const mem of open) releaseScope(mem);
     open.clear();
@@ -36,9 +37,11 @@ export function captureMemory(engine: Engine): CaptureMemory {
     close(mem) {
       open.delete(mem);
       releaseScope(mem);
+      if (detached && open.size === 0) off();
     },
-    // Reads in flight keep their scopes until they settle, or until the engine goes.
+    // Reads in flight keep their scopes, and `destroy` stays wrapped for them, until the last one settles.
     detach() {
+      detached = true;
       if (open.size === 0) off();
     },
   };

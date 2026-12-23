@@ -2,6 +2,7 @@
 import { fail } from '../core/assert.ts';
 import type { Engine } from '../engine.ts';
 import type { FrameQueue } from '../engine-frame-queue.ts';
+import { override } from './frame-session.ts';
 import type { Trace } from './trace.ts';
 
 /** A trace collecting from an engine or a frame queue. */
@@ -12,23 +13,22 @@ export interface Attachment {
 
 const attached = new WeakSet<object>();
 
-/** Replaces methods of `target` and returns what puts them back. */
-function wrap<T extends object>(target: T, what: string, wrappers: (active: () => boolean) => Partial<T>): Attachment {
+/** What stands in for each wrapped method, given the method below it. */
+type Wrappers<T> = { [K in keyof T]?: (next: T[K]) => T[K] };
+
+/** Replaces methods of `target` and returns what puts them back, in any order with the other tools (wrap.ts). */
+function wrap<T extends object>(target: T, what: string, wrappers: (active: () => boolean) => Wrappers<T>): Attachment {
   if (attached.has(target)) fail(`${what}: a trace is already attached`);
   attached.add(target);
   let active = true;
-  const originals: Partial<T> = {}, own = wrappers(() => active);
-  for (const key of Object.keys(own) as (keyof T)[]) {
-    originals[key] = target[key];
-    target[key] = own[key]!;
-  }
+  const own = wrappers(() => active);
+  const undo = (Object.keys(own) as (keyof T)[]).map(key => override(target, key, own[key]!));
   return {
     detach() {
       if (!active) return;
       active = false;
       attached.delete(target);
-      // A method someone else wrapped since stays theirs; ours then only passes through.
-      for (const key of Object.keys(own) as (keyof T)[]) if (target[key] === own[key]) target[key] = originals[key]!;
+      for (const off of undo) off();
     },
   };
 }
@@ -41,7 +41,6 @@ function wrap<T extends object>(target: T, what: string, wrappers: (active: () =
 export function attach(engine: Engine, trace: Trace): Attachment {
   if (engine.destroyed) fail('attach: the engine was destroyed');
   const input = trace.input, stats = engine.stats;
-  const frame = engine.frame, frameViews = engine.frameViews, start = engine.start, cut = engine.cut;
   // A view list's passes write no frame stats of their own that tell the views apart: each view's span comes from
   // ViewList.gpu, and the trace is shown stats without the single camera's result, which is one of those spans.
   const viewStats = Object.create(stats, { timestampQuery: { value: false } }) as typeof stats;
@@ -62,7 +61,7 @@ export function attach(engine: Engine, trace: Trace): Attachment {
     }
   };
   const attachment = wrap<Engine>(engine, 'attach', active => ({
-    frame(scene, camera, now, update) {
+    frame: frame => (scene, camera, now, update) => {
       const before = stats.frame, t0 = performance.now();
       frame(scene, camera, now, update);
       // An update that destroys the scene ends the frame before anything is submitted.
@@ -72,7 +71,7 @@ export function attach(engine: Engine, trace: Trace): Attachment {
       input[2] = NaN;
       trace.commit(stats, 0);
     },
-    frameViews(scene, views, now, update) {
+    frameViews: frameViews => (scene, views, now, update) => {
       const before = stats.frame, t0 = performance.now();
       frameViews(scene, views, now, update);
       if (!active() || stats.frame === before) return;
@@ -87,7 +86,7 @@ export function attach(engine: Engine, trace: Trace): Attachment {
       }
       sampleViews(views);
     },
-    start(scene, camera, update, after) {
+    start: start => (scene, camera, update, after) => {
       start(scene, camera, update, () => {
         if (active()) {
           // The loop hands `after` no timestamp: the engine clock holds the callbacks' interval.
@@ -99,7 +98,7 @@ export function attach(engine: Engine, trace: Trace): Attachment {
         after?.();
       });
     },
-    cut() {
+    cut: cut => () => {
       cut();
       if (active()) trace.mark('cut');
     },
@@ -114,9 +113,8 @@ export function attach(engine: Engine, trace: Trace): Attachment {
 
 /** Records each callback `queue` turns away because the GPU is busy, as a skipped callback with `queuePressure`. */
 export function watchQueue(queue: FrameQueue, trace: Trace): Attachment {
-  const trySubmit = queue.trySubmit;
   const attachment = wrap<FrameQueue>(queue, 'watchQueue', active => ({
-    trySubmit(draw, signal) {
+    trySubmit: trySubmit => (draw, signal) => {
       const wait = trySubmit(draw, signal);
       if (wait === null && active() && queue.available) trace.skip(performance.now(), 'queue');
       return wait;
