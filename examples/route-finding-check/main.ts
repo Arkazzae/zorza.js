@@ -1,15 +1,13 @@
-// The route-finding experiment in the browser: one character walks a prepared navigation mesh through real colliders
-// (two-routes.ts). The page first runs the three cases without drawing and checks them, then shows the walk; the
-// boxes close the doors, which recomputes the route from where the character stands.
+// The route-finding check: one character walks a prepared navigation mesh (two-routes.ts) through real colliders, with
+// zorzajs/navigation. The page first runs the cases without drawing and checks them, then shows the walk; the boxes
+// close the doors, which recomputes the route from where the character stands.
 
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
 import { CharacterController, World, type Body } from '../../src/physics/index.ts';
 import { check, fail, finishChecks, harness } from '../lifecycle/harness.ts';
-import { RouteFollower } from './follow.ts';
-import { createNavMesh } from './nav-mesh.ts';
-import { RouteFinder, type Route } from './route-finder.ts';
+import { createNavMesh, RouteFinder, RouteFollower, type Route } from '../../src/navigation/index.ts';
 import { addRoomColliders, BLOCK, DOORS, GOAL, OUTER_WALLS, roomMesh, START, wallBody, type DoorName, type FloorRect } from './two-routes.ts';
 
 const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -27,11 +25,10 @@ function walker(): {
 } {
   const world = new World({ timestep: DT });
   addRoomColliders(world);
-  const mesh = createNavMesh(roomMesh()), finder = new RouteFinder(mesh, { radius: 0.4 });
+  const mesh = createNavMesh(roomMesh()), finder = new RouteFinder(mesh);
   const character = new CharacterController(world, { radius: 0.3, halfHeight: 0.5, position: [START[0], BODY_Y, START[2]] });
-  const follower = new RouteFollower(character, SPEED);
+  const follower = new RouteFollower(character, finder, { speed: SPEED });
   const doors = new Map<DoorName, Body>();
-  const at = [0, 0, 0];
   return {
     route: finder.route,
     character,
@@ -42,10 +39,7 @@ function walker(): {
       else if (!closed) { doors.get(name)?.remove(); doors.delete(name); }
     },
     plan() {
-      at[0] = character.position.x; at[1] = 0; at[2] = character.position.z;
-      const route = finder.find(at, GOAL);
-      follower.follow(route);
-      return route;
+      return follower.goTo(GOAL);
     },
     step() {
       follower.step(DT);
@@ -75,6 +69,20 @@ function checkRoutes(): void {
     const side = status === 'unreachable' || (closed.length === 0 ? southmost < 2 : northmost > 5);
     check(name, route.status === status && w.follower.done && miss < 0.03 && side, { status: route.status, frames, miss, length: route.length });
   }
+  // The north door closes while the character is on the way to it: the follower takes the other route by itself.
+  const w = walker();
+  w.plan();
+  let frames = 0, southmost = -Infinity;
+  while (!w.follower.done && frames < 900) {
+    if (frames === 30) w.setDoor('north', true);
+    w.step();
+    frames++;
+    const { x, z } = w.character.position;
+    if (x > 5 && x < 7) southmost = Math.max(southmost, z);
+  }
+  const miss = Math.hypot(w.character.position.x - GOAL[0], w.character.position.z - GOAL[2]);
+  check('a door closed on the way: replanned through the south', w.follower.replans === 1 && !w.follower.stuck && miss < 0.03 && southmost > 5,
+    { frames, miss, replans: w.follower.replans });
 }
 
 async function main(): Promise<void> {

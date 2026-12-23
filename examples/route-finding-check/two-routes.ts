@@ -1,14 +1,14 @@
-// The room of the experiment: 12 × 8 m with a block in the middle, so there is a narrow route north of the block
-// (2 m, towards −z) and a wide one south of it (3 m), each with a door. The navigation mesh was prepared by hand on
-// the grid lines below; walls are not moved in by any radius.
+// The room of the route-finding check: 12 × 8 m with a block in the middle, so there is a narrow route north of the
+// block (2 m, towards −z) and a wide one south of it (3 m), each with a door. The navigation mesh was prepared by hand
+// for agents of radius 0.4 m: its walls stand that far inside the room's.
 
 import { boxShape } from '../../src/physics/shapes.ts';
 import type { Body, World } from '../../src/physics/world.ts';
-import type { NavMeshData } from './nav-mesh.ts';
+import type { NavMeshData } from '../../src/navigation/index.ts';
 
 export interface FloorRect { readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number }
 
-const XS = [0, 4, 5.5, 6.5, 8, 12], ZS = [0, 2, 5, 8];
+const XS = [0.4, 3.6, 5.5, 6.5, 8.4, 11.6], ZS = [0.4, 1.6, 5.4, 7.6];
 
 export const BLOCK: FloorRect = { x0: 4, x1: 8, z0: 2, z1: 5 };
 export const OUTER_WALLS: readonly FloorRect[] = [
@@ -29,7 +29,7 @@ export function roomMesh(): NavMeshData {
   const at = (i: number, j: number): number => j * XS.length + i;
   for (let j = 0; j + 1 < ZS.length; j++) {
     for (let i = 0; i + 1 < XS.length; i++) {
-      if (j === 1 && XS[i] >= BLOCK.x0 && XS[i + 1] <= BLOCK.x1) continue;
+      if (j === 1 && XS[i] >= XS[1] && XS[i + 1] <= XS[4]) continue;
       polygons.push([at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]);
     }
   }

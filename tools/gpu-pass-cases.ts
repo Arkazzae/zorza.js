@@ -84,6 +84,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('volume-light-check', 'both'),
   example('weather-check', 'both'),
   example('water-check', 'both'),
+  example('route-finding-check', 'both'),
   example('exr-environment-check', 'both'),
   example('text-3d-check', 'both'),
   example('confluence-check', 'both'),

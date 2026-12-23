@@ -182,6 +182,10 @@ The package manifest is available as the `default` export of a JSON import.
 - `createJoint`, `createWaterVolume`, `cylinderShape`, `debugDraw`, `halfSpace`, `heightfield`, `hullFromData`, `prepareJoints`
 - `prepareWater`, `pyramid`, `ragdoll`, `rayCastCollider`, `rotationFromTo`, `sphereShape`, `stack`, `triangleMesh`
 
+## `zorzajs/navigation`
+
+- `RouteFinder`, `RouteFollower`, `createNavMesh`
+
 ## `zorzajs/physics2d`
 
 - `Body2D`, `CONTACT_BEGIN_2D`, `CONTACT_END_2D`, `MAX_POLYGON_VERTICES_2D`, `RayHit2D`, `SENSOR_ENTER_2D`, `SENSOR_EXIT_2D`, `World2D`
