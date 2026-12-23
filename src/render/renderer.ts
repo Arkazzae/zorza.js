@@ -65,7 +65,7 @@ import {
   type PostChain,
 } from './post-chain.ts';
 import { toneMapperId } from './post-settings.ts';
-import { displayClearAt } from './post-tonemap.ts';
+import { displayClearAt } from './material-layout.ts';
 import {
   createSplitRequest, executeForwardPass, initForwardPass, prepareBundleBatches, prepareSplit, releaseBundleBatches,
   resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass, type LateDraws, type SplitRequest,

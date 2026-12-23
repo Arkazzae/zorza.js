@@ -8,7 +8,7 @@ import { DEFAULT_TIME, boundsOfCopies, copyOffsets, fitCamera, fitScene, readGlb
 import { BABYLON_PBR_FOG_POWER, babylonFog, describeFog, fogFactor, webglHorizonColor } from '../../bench/quality/fog.ts';
 import { MODELS, fileOf } from '../../bench/quality/models.ts';
 import { OTHER_QUALITY_ENGINES, QUALITY_ENGINES, qualityEngines } from '../../bench/quality/suite.ts';
-import { toneMapNeutral } from '../../src/render/post-tonemap.ts';
+import { toneMapNeutral } from '../../src/render/material-layout.ts';
 
 /** A GLB holding one mesh whose POSITION accessor declares this box: all sceneBounds reads. */
 function boxGlb(b: Bounds, extra: Record<string, unknown> = {}): Uint8Array {

@@ -15,7 +15,7 @@ import { OUTPUT_GROUP } from '../src/render/output-bindings.ts';
 import { bindingsWgsl } from '../src/render/bindings.ts';
 import {
   DEBUG_RAMP_BANDS, DEBUG_RAMP_DARK, DEBUG_RAMP_EV_MIN, DEBUG_RAMP_EV_SPAN, DEBUG_RAMP_HUES, wgslFloat,
-} from '../src/render/post-tonemap.ts';
+} from '../src/render/material-layout.ts';
 
 const hues = DEBUG_RAMP_HUES.map(h => `vec3f(${h.map(wgslFloat).join(', ')})`).join(', ');
 

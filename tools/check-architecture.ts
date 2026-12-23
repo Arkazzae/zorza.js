@@ -76,7 +76,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'shaders/path-bake.wgsl.ts', from: ['src/gi/path/bake.ts'], why: '§3: the lightmap kernel compiles its own shader, loaded on request' },
     { to: 'shaders/path-probe.wgsl.ts', from: ['src/gi/path/probe.ts'], why: '§3: the probe kernels compile their own shader, loaded on request' },
     {
-      to: 'src/render/post-tonemap.ts', from: ['src/gi/path/tracer.ts', 'src/gi/path/lightmap-filter.ts'],
+      to: 'src/render/material-layout.ts', from: ['src/gi/path/tracer.ts', 'src/gi/path/lightmap-filter.ts'],
       why: 'the path tracer presents, and the baker measures seams, with the engine\'s tone mapping',
     },
     { to: 'shaders/ray-query.wgsl.ts', from: ['src/gi/rays/host.ts'], why: '§3: the ray query host compiles its own shader, loaded on request' },

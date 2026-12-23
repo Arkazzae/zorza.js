@@ -10,7 +10,7 @@
 // bottom, where WebGPU draws it from its top, so the scene is sampled at (uv.x, 1 − uv.y) over the sub-rectangle. Drawn
 // at the canvas's size, the pixel reads its own texel (texelFetch at gl_FragCoord, both GL origins bottom-left).
 
-import { DEBUG_RAMP_BANDS, DEBUG_RAMP_DARK, DEBUG_RAMP_EV_MIN, DEBUG_RAMP_EV_SPAN, DEBUG_RAMP_HUES, wgslFloat } from '../../src/render/post-tonemap.ts';
+import { DEBUG_RAMP_BANDS, DEBUG_RAMP_DARK, DEBUG_RAMP_EV_MIN, DEBUG_RAMP_EV_SPAN, DEBUG_RAMP_HUES, wgslFloat } from '../../src/render/material-layout.ts';
 import {
   FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DEBUG_RAMP, FLAG_DISPLAY_COLOR, FLAG_DITHER, FLAG_DOF, FLAG_GRAIN, FLAG_LUT, FLAG_SHARPEN, FLAG_VIGNETTE,
   PostStruct,

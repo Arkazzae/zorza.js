@@ -11,7 +11,7 @@ import {
   FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DEBUG_RAMP, FLAG_DITHER, FLAG_DOF, FLAG_GRAIN, FLAG_LUT, FLAG_SHARPEN, FLAG_VIGNETTE, POST_FLOATS,
   PostStruct,
 } from '../../src/render/post-settings.ts';
-import { TONEMAP_AGX } from '../../src/render/post-tonemap.ts';
+import { TONEMAP_AGX } from '../../src/render/material-layout.ts';
 import { f32Index } from '../../src/render/struct-layout.ts';
 import { FORWARD_UNITS } from '../../shaders/gl/forward.glsl.ts';
 import { bloomFragmentGlsl } from '../../shaders/gl/bloom.glsl.ts';

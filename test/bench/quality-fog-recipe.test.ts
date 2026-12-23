@@ -5,7 +5,7 @@ import {
   FACTORS, FOG_HEX, HARD_HEX, LIT, engineFogged, engineToneMap, fogDifference, fogRecipe, hexToSrgb, invert3, neutralInverse, pairings,
   srgbToLinear, webglFogged, type Rgb,
 } from '../../bench/quality/fog-recipe.ts';
-import { linearToSrgb, toneMapNeutral } from '../../src/render/post-tonemap.ts';
+import { linearToSrgb, toneMapNeutral } from '../../src/render/material-layout.ts';
 
 /** A seeded generator, so a failure repeats. */
 function random(seed: number): () => number {

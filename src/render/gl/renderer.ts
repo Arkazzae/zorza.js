@@ -64,7 +64,7 @@ import {
   settingsFlags,
   toneMapperId, writePostUniforms, type PostSettings,
 } from '../post-settings.ts';
-import { displayClearAt } from '../post-tonemap.ts';
+import { displayClearAt } from '../material-layout.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { SceneOptions } from '../renderer.ts';
 import type { ScreenHookDef } from '../screen-hooks.ts';

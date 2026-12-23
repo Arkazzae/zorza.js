@@ -31,7 +31,7 @@ import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { createShadowPipelines, ensureShadowMorph, fillShadowDepth } from '../../src/render/shadow-pipelines.ts';
 import { drawOrder } from '../../src/render/static-world.ts';
 import { sceneColorForDisplay, type ToneMapper } from '../../src/render/post-settings.ts';
-import { linearToSrgb, TONEMAP_ACES, TONEMAP_AGX, TONEMAP_LINEAR, TONEMAP_NEUTRAL, toneMap } from '../../src/render/post-tonemap.ts';
+import { linearToSrgb, TONEMAP_ACES, TONEMAP_AGX, TONEMAP_LINEAR, TONEMAP_NEUTRAL, toneMap } from '../../src/render/material-layout.ts';
 import { srgbToLinear } from '../../src/core/math/color.ts';
 import { FOG_HEX, fogRecipe, hexToSrgb } from '../../bench/quality/fog-recipe.ts';
 import { installFakeWebGpu } from './fakes.ts';

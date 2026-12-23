@@ -4,7 +4,7 @@
 import {
   ACES_INPUT_COLUMNS, ACES_NUMERATOR, ACES_DENOMINATOR, ACES_OUTPUT_COLUMNS, AGX_INSET_COLUMNS, AGX_OUTSET_COLUMNS,
   AGX_SLOPE, AGX_SHADOW_STOPS, AGX_LIGHT_STOPS, AGX_TOE_POWER, AGX_SHOULDER_POWER, TONEMAP_ACES, TONEMAP_AGX, TONEMAP_LINEAR, wgslFloat,
-} from '../../src/render/post-tonemap.ts';
+} from '../../src/render/material-layout.ts';
 
 const f = wgslFloat;
 const mat3 = (columns: readonly number[]): string => `mat3(${columns.map(f).join(', ')})`;

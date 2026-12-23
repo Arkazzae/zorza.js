@@ -2,7 +2,7 @@
  * The float passes of the GPU lightmap bake between tracing and encoding: texels inside solids take their neighbours,
  * a surface-guided filter removes noise within a chart, and seams between charts are blended.
  */
-import { toneMapNeutral } from '../../render/post-tonemap.ts';
+import { toneMapNeutral } from '../../render/material-layout.ts';
 import { decodeMesh, place, type DiffuseGiContentSource, type DiffuseGiContentStaticSource } from '../content.ts';
 import type { LightmapAtlas, LightmapStatic } from '../lightmaps.ts';
 
