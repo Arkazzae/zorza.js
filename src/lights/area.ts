@@ -39,7 +39,12 @@ const TEXT: LampText = {
   line: '    if (light.info.x > 255u) { if (lampIsArea(light)) { direct += lampArea(light, toLight, d2, N, V, NoV, s.roughness, s.footprint, f0, diffuseColor, ms); continue; } }\n',
   wgsl: async () => (await import('../../shaders/lamp-area.wgsl.ts')).LAMP_AREA_WGSL,
   glsl: async () => (await import('../../shaders/gl/lamp-area.glsl.ts')).LAMP_AREA_GLSL,
-  check(options) {
+  check(options, content) {
+    // The same for the material lobes: the area light's text shades the base layer, the coat and the specular alone.
+    const lobed = content.materials?.find(m => m.sheen ?? m.anisotropy ?? m.iridescence ?? m.diffuseRoughness);
+    if (lobed !== undefined) {
+      fail(`area light: material '${lobed.name}' has sheen, anisotropy, iridescence or diffuse roughness, which an area light does not shade; leave one of the two out`);
+    }
     // A light hook replaces the engine's BRDF for one direction; an area light has none to give it.
     const hook = options.hooks?.find(h => /\bfn\s+light\b/.test(h.wgsl ?? ''));
     if (hook !== undefined) fail(`area light: hook '${hook.name}' has a light function, which an area light cannot call; leave one of the two out`);
