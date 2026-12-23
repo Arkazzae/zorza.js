@@ -44,6 +44,7 @@ export interface MenuViewItem {
   readonly item: { readonly kind: string; readonly min?: number; readonly max?: number };
   readonly value: number;
   readonly text: string;
+  readonly hidden: boolean;
   readonly box: LayoutBox;
 }
 
@@ -72,7 +73,7 @@ export function createMenuView(options: MenuViewOptions, items: readonly MenuVie
     const bar = fills[index], state = items[index], { min, max } = state.item, box = state.box;
     if (!bar) return;
     const length = box.width * (state.value - min!) / (max! - min!);
-    bar.visible = length > 0;
+    bar.visible = !state.hidden && length > 0;
     bar.x = box.x - group.x;
     bar.y = box.y - group.y + box.height - 3;
     if (length > 0) bar.width = length;
