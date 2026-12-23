@@ -245,14 +245,14 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | X1 Four UV sets and per-texture samplers (0.8.4) | C | absent | [The packer](../../src/pack/materials.ts) rejects UV sets above 1. |
 | X2 CSS 3D elements (0.8.5) | C | done | [Record](experiments/css-3d.md): placement and pointer targeting work, occlusion does not; proposed for later as an optional entry. |
 | X3 Typed shader graph (0.8.6) | C | done | [Record](experiments/shader-graph.md): a graph draws what handwritten hooks draw, with no extra pipeline; not adopted. |
-| X4 Route finding for one NPC (0.8.7) | C | done | [Record](experiments/route-finding.md): both routes, doors and unreachable goals work; proposed for later as an optional entry. |
+| X4 Route finding for one NPC (0.8.7) | C | done | [Record](experiments/route-finding.md): adopted as experimental `zorzajs/navigation` ([tests](../../test/navigation/navigation.test.ts), [page](../../examples/route-finding-check/main.ts)); shortest routes, doors and a follower. |
 | X5 WebXR sessions (0.8.7) | C | absent | No XR code ([plan](plan-0.9.0-3d.md#c--experiments-and-decisions-by-090)). |
 | X6 Gaussian splatting (0.8.8) | C | done | [Record](experiments/gaussian-splats.md): works on both backends outside the engine; proposed for later, for one captured object among meshes. |
 | X7 GPU meshlets and visibility buffer (0.8.8) | C | absent | Cluster selection runs [on the CPU](../../src/render/cluster-draws.ts). |
 | X8 NURBS and Marching Cubes (0.8.9) | C | done | [Record](experiments/nurbs-marching-cubes.md): Marching Cubes adopted as experimental `zorzajs/marching-cubes` ([tests](../../test/asset/marching-cubes.test.ts), [page](../../examples/marching-cubes-check/main.ts)); NURBS not adopted. |
 | X9 FBX and USD import, USDZ export (0.8.9) | C | done | [Record](experiments/fbx-usd.md): FBX and USDZ export proposed for later, USD import not adopted. |
 | X10 Visual editor scope (0.9.0) | C | absent | Needs rows 85-1 and 89-1 ([plan](plan-0.9.0-3d.md#c--experiments-and-decisions-by-090)). |
-| T1 Animation throttling | trial | partial | [Invisible instances](../../src/anim/world.ts) only advance their graph; no reduced pose rate. |
+| T1 Animation throttling | trial | done | [Record](experiments/animation-throttling.md): adopted, off by default; about 30 % less animation CPU time for 1,000 characters, equal upload bytes ([tests](../../test/anim/throttle.test.ts)). |
 | T2 Texture streaming and decoding | trial | partial | [Decoding is asynchronous](../../src/render/texture-decode.ts); there is no mip residency. |
 | T3 Resource pooling and frame graph | trial | absent | Overlaps row 86-1 ([trials](plan-0.9.0-performance.md#optimisation-trials)). |
 | T4 Adaptive shadow budgets | trial | absent | [Shadows](../../src/render/shadow-frame.ts) cache casters only. |
