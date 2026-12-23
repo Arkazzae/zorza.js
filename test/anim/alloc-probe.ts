@@ -1,7 +1,7 @@
 // Run by alloc.test.ts as `node --expose-gc test/anim/alloc-probe.ts`: builds a
 // world that exercises every runtime path (raw and reduced clips, transitions
 // and interrupt snapshots, 1D and 2D blends, override and additive layers, events,
-// root motion, IK, look-at, springs, invisibility), warms it up, then runs
+// root motion, IK, look-at, springs, invisibility, held poses and the throttle), warms it up, then runs
 // thousands of updates and prints the heap growth and the GC count as JSON.
 
 import { GCProfiler } from 'node:v8';
@@ -10,6 +10,8 @@ import { createSkeleton } from '../../src/anim/skeleton.ts';
 import { createClip } from '../../src/anim/clip.ts';
 import { compileGraph } from '../../src/anim/graph.ts';
 import { createAnimWorld } from '../../src/anim/world.ts';
+import { createAnimThrottle } from '../../src/anim/throttle.ts';
+import { createCamera, lookAt } from '../../src/scene-contract/camera.ts';
 import { compressClip } from '../../src/anim/compress.ts';
 import { humanoid40, humanoidClip, skeletonData, testSink } from './fixtures.ts';
 
@@ -49,6 +51,11 @@ const world = createAnimWorld({ eventCapacity: 64, timings });
 const sink = testSink(64 * skel.jointCount, false);
 const count = 48;
 const triggers: number[] = [];
+const throttle = createAnimThrottle();
+const camera = createCamera();
+camera.aspect = 16 / 9;
+lookAt(camera, 0, 2, 4, 20, 1, 0);
+const views = [camera];
 for (let i = 0; i < count; i++) {
   const inst = world.add(skel, { graph, sink });
   inst.graph!.layers[0].phase = (i * 0.37) % 1;
@@ -58,6 +65,7 @@ for (let i = 0; i < count; i++) {
     world.addSpringChain(inst, { joints: ['Thigh.L', 'Shin.L', 'Foot.L', 'Toe.L'], stiffness: 50 });
   }
   triggers.push(graph.param('go'));
+  throttle.add(inst);
 }
 const go = graph.param('go'), x = graph.param('x'), y = graph.param('y');
 let frame = 0;
@@ -74,6 +82,7 @@ const step = (): void => {
     inst.visible = (frame + i) % 200 > 20;
     world.setWorldTransform(inst, i, 0, Math.sin(frame * 0.02), 0, 0, 0, 1, 1);
   }
+  throttle.update(views);
   world.update(dt);
   sink.dirtyFirst = 0; sink.dirtyEnd = 0;
 };
@@ -85,6 +94,7 @@ function run(n: number): void {
 run(2000);
 run(2000);
 reportProbeProgress('warmed up: 4000 updates');
+if (!world.instances.some((inst) => inst.interval > 1)) throw new Error('nothing was throttled');
 gc();
 await new Promise((r) => setTimeout(r, 20));
 // The profiler records each collection as it ends, on the main thread, so the count holds the window's collections
