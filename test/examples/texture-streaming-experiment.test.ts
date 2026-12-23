@@ -169,8 +169,8 @@ test('the range reader fetches tails first, then levels it checks', async () => 
   const abort = new AbortController();
   const coarse = await openCoarsePack(range, checksums, 16, 3, abort.signal);
   assert.equal(coarse.bytes, asked);
-  // The header, the TOC, then sections that touch in one request: far fewer than one a section.
-  assert.ok(requests <= 2 + 3 && coarse.pack.toc.sections.length >= 6, `${requests} requests for ${coarse.pack.toc.sections.length} sections`);
+  // The header, the TOC, the mesh's sections in one request (they touch), then one tail a texture.
+  assert.equal(requests, 5);
   const variant = coarse.pack.toc.textures[0].variants![0];
   // 64 and 32 pixels a side are left out: 16 × 16 and 8 × 8 blocks of 16 bytes, for each of the two textures. The
   // 32-byte header is asked for twice.
