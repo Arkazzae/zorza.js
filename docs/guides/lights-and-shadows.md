@@ -45,6 +45,18 @@ scene.setLayerIntensity(1, 0.85 + 0.15 * Math.sin(time * 23)); // flicker layer 
 
 Assign `scene.lights.lamp.visible = false` on the live light to hide it while keeping its intensity. Use `const light = scene.addLight(desc)` to reserve a free slot and `light.remove()` to return it. After removal, `light.alive` is false. For a light that will cast shadows later, include it in the initial scene with `castShadows: true, visible: false`. Calling `addLight` with `castShadows: true` throws.
 
+## Area lights, IES profiles and projected pictures
+
+`zorzajs/lights` has three more lights: a glowing rectangle, a light shaped by an `.ies` file and a spot light with a picture. Declare them in `lights` like any other.
+
+```ts
+import { areaLight } from 'zorzajs/lights';
+
+const panel = areaLight({ position: [0, 3, 0], direction: [0, -1, 0], width: 2, height: 1, intensity: 20, range: 12 });
+```
+
+An area light casts no shadows; the other two cast them as a spot light does. See the [reference](../reference/api/lights.md) for options and limits.
+
 ## Layers and channels
 
 Every light belongs to one of 8 **layers** (`0–7`). Calling `scene.setLayerIntensity(layer, value)` scales every light in that layer with a single float per frame, which is ideal for flickering lamps, switching rooms off, or blending day and night.
