@@ -45,6 +45,8 @@ export const GPU_CASES: readonly GpuCase[] = [
   }, 'compressed-check')),
   example('frame-debugger-check', 'both'),
   example('diagnostic-views-check', 'both'),
+  example('compress-check', 'both', { params: 'backend=webgpu' }),
+  example('compress-astc', 'both', { params: 'family=astc' }, 'compress-check'),
   example('identical-meshes-check', 'both'),
   example('material-presets-check', 'both'),
   example('glass-scale-check', 'both'),
