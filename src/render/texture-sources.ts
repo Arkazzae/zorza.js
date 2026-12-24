@@ -92,13 +92,14 @@ export function isCompressed(source: object): source is CompressedLevels {
 
 /**
  * The size a source of `width` × `height` is uploaded at when it is larger than `maxSize` on its longer side (the
- * tier's textureMaxSize): scaled to fit, as uploadTextures has always shrunk bitmaps; null when it fits.
+ * tier's textureMaxSize): scaled to fit, as uploadTextures has always shrunk bitmaps; null when it fits. The sides are
+ * multiples of `step` texels: whole blocks for a picture to compress, which `maxSize`, a power of two, is too.
  */
-export function fitSize(width: number, height: number, maxSize: number): [number, number] | null {
+export function fitSize(width: number, height: number, maxSize: number, step = 1): [number, number] | null {
   const longest = Math.max(width, height);
   if (longest <= maxSize) return null;
-  const s = maxSize / longest;
-  return [Math.max(1, Math.round(width * s)), Math.max(1, Math.round(height * s))];
+  const s = maxSize / longest / step;
+  return [Math.max(1, Math.round(width * s)) * step, Math.max(1, Math.round(height * s)) * step];
 }
 
 /** Bytes per texel of the formats a material texture is created in. */

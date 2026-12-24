@@ -100,7 +100,8 @@ export async function decodeTextures(
         return fail(`texture ${t.name}: the browser could not read its ${kind === 'canvas' ? 'canvas' : `${t.mime} bytes`} (${(e as Error).message})`);
       }
     }
-    const fit = fitSize(bmp.width, bmp.height, cap);
+    // One shrunk to be compressed (TextureOptions.compress) takes whole 4 × 4 blocks.
+    const fit = fitSize(bmp.width, bmp.height, cap, t.compress ? 4 : 1);
     if (fit !== null && editable[i]) fail(`texture ${t.name}: an editable texture keeps its ${bmp.width} × ${bmp.height} texels, past the device's ${deviceMax}`);
     if (fit !== null) {
       const source = bmp;

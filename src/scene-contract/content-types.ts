@@ -157,6 +157,17 @@ export interface TextureOptions {
   readonly colorSpace?: ColorSpace;
   /** Generate a full mip chain on the GPU (default true). */
   readonly mipmaps?: boolean;
+  /**
+   * Compress the picture into blocks on the GPU while it loads: BC7 for color and data and BC5 for normal maps, or
+   * ASTC 4 × 4 on a device without BC. It then takes a quarter of the GPU memory of RGBA8 (a normal map half of RG8)
+   * and loses a little detail, as a pack's `--compress` variants do. The first load that compresses waits for the
+   * encoder's shaders to compile, for a second or two where no cache has them. A picture whose sides are not
+   * multiples of 4, and any picture on a device that samples neither family, stays uncompressed with a console
+   * warning. It has no effect on levels given as `compressed`; an editable texture or a view target that asks for it
+   * is refused.
+   * @default false
+   */
+  readonly compress?: boolean;
 }
 
 /**

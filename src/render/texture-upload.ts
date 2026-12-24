@@ -28,6 +28,9 @@ export type TextureBlocks = typeof import('./texture-blocks.ts');
  * texels whatever form it came in. A canvas is read through createImageBitmap with
  * the decode options below, exactly as a caller converting it would: a 2D
  * canvas stores premultiplied pixels, and that read un-premultiplies them.
+ *
+ * Pictures that ask for it (TextureOptions.compress) go through the block encoder instead (texture-compress-webgpu.ts),
+ * from the same texels and mips.
  */
 export async function uploadTextures(
   device: GPUDevice, mem: GpuMemory, mips: MipGenerator, descs: readonly ResolvedTexture[], maxSize: number,
@@ -37,13 +40,16 @@ export async function uploadTextures(
   // views copy their resolved colour into (views-webgpu.ts), cleared to transparent black.
   const isTarget = (t: ResolvedTexture): boolean => t.target !== undefined;
   const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
+  // The block encoder, for pictures to compress only: its pipelines compile while the pictures decode.
+  const encoder = descs.some((t) => t.compress && !t.compressed) ? import('./texture-encoder-webgpu.ts').then((m) => m.startBlocks(device, mem, mips, descs)) : null;
+  encoder?.catch(() => {}); // awaited below
   // The block-format code, for block-compressed levels only: as the caller requested it beside this module, or now.
-  const [decode, kit] = plain.length === 0 ? [null, null] : await Promise.all([
+  const [decode, kit] = await Promise.all([
     decoder ?? { decodeTextures }, blocks !== undefined ? blocks : plain.some(hasBlocks) ? import('./texture-blocks.ts') : null,
   ]);
-  const { sources, formats, samples } = decode === null ? { sources: [], formats: [], samples: [] }
-    : await decode.decodeTextures(plain, maxSize, device.limits.maxTextureDimension2D, kit === null ? null : kit.webGpuBlockKit(device));
+  const { sources, formats, samples } = await decode.decodeTextures(plain, maxSize, device.limits.maxTextureDimension2D, kit === null ? null : kit.webGpuBlockKit(device));
   try {
+    const session = await encoder;
     checkSceneOpen(mem, 'scene textures');
     const mipped: GPUTexture[] = [];
     let next = 0;
@@ -54,6 +60,8 @@ export async function uploadTextures(
       // Block-compressed levels arrive with their mips and cannot be rendered to: written as they are, with the format
       // of the slot their use fills.
       if (isCompressed(source)) return kit!.createCompressedTexture(device, mem, t.name, source, samples[i]);
+      const compressed = session?.add(t, source, format);
+      if (compressed) return compressed;
       const { width, height } = source;
       const levels = t.mipmaps === false ? 1 : mipCount(width, height);
       const texture = createTexture(device, mem, {
@@ -73,9 +81,10 @@ export async function uploadTextures(
       await mips.ready;
       checkSceneOpen(mem, 'scene textures');
     }
-    const encoder = device.createCommandEncoder({ label: 'texture mips' });
-    for (const texture of mipped) generateMips(mips, texture, encoder);
-    device.queue.submit([encoder.finish()]);
+    const commands = device.createCommandEncoder({ label: 'texture mips' });
+    for (const texture of mipped) generateMips(mips, texture, commands);
+    device.queue.submit([commands.finish()]);
+    await session?.run();
     return textures;
   } finally {
     // Bitmaps decoded, read from a canvas or resized here are this upload's: their pixels go now, not whenever the JS heap is collected.

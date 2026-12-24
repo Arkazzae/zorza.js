@@ -1,7 +1,8 @@
 // The block-format code (gpu/block-formats.ts, render/texture-blocks.ts and each backend's block upload) is loaded only
 // for content that has a block-compressed texture: a scene without textures or with images alone loads none of its
 // modules, on either backend, and one with compressed levels loads them, its levels still checked before anything
-// is created, with the same message as before.
+// is created, with the same message as before. The encoder of pictures compressed at load (TextureOptions.compress) is
+// loaded only for a picture that asks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -11,13 +12,14 @@ import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 
+const ENCODER_MODULES = ['render/texture-compress.ts', 'render/texture-compress-webgpu.ts', 'render/gl/texture-compress.ts'];
 const BLOCK_MODULES = ['gpu/block-formats.ts', 'render/texture-blocks.ts', 'gpu/block-textures-webgpu.ts', 'gpu/block-textures-gl.ts'];
 
 /**
  * The block modules a fresh process loads to build a scene of `kind` on `backend`: a module hook records every source
  * module the engine loads (the scene's own modules, not the test's).
  */
-function blockModulesLoaded(backend: 'webgpu' | 'webgl2', kind: 'none' | 'pixels' | 'compressed'): string[] {
+function blockModulesLoaded(backend: 'webgpu' | 'webgl2', kind: 'none' | 'pixels' | 'compressed' | 'asking'): string[] {
   const root = new URL('../../', import.meta.url).href;
   const script = `
     import { registerHooks } from 'node:module';
@@ -26,8 +28,8 @@ function blockModulesLoaded(backend: 'webgpu' | 'webgl2', kind: 'none' | 'pixels
     const { createEngine } = await import('${root}src/engine.ts');
     const { buildMesh } = await import('${root}src/asset/mesh-builder.ts');
     const mesh = buildMesh({ name: 'quad', positions: [0, 0, 0, 1, 0, 0, 1, 1, 0], indices: [0, 1, 2], uvs: [0, 0, 1, 0, 1, 1] });
-    const textures = ${kind === 'none' ? '[]' : kind === 'pixels'
-      ? "[{ name: 'p', usage: 'color', image: { width: 4, height: 4, data: new Uint8Array(64) } }]"
+    const textures = ${kind === 'none' ? '[]' : kind !== 'compressed'
+      ? `[{ name: 'p', usage: 'color', image: { width: 4, height: 4, data: new Uint8Array(64) }, compress: ${kind === 'asking'} }]`
       : "[{ name: 'c', usage: 'color', compressed: { format: 'bc7-rgba-unorm-srgb', width: 4, height: 4, levels: [new Uint8Array(16), new Uint8Array(16), new Uint8Array(16)] } }]"};
     const materials = [{ name: 'm', unlit: true, ...(textures.length > 0 ? { colorTexture: 0 } : {}) }];
     let canvas, restore = () => {};
@@ -51,7 +53,7 @@ function blockModulesLoaded(backend: 'webgpu' | 'webgl2', kind: 'none' | 'pixels
   assert.equal(run.status, 0, run.stderr);
   const loaded = JSON.parse(run.stdout.trim().split('\n').at(-1)!) as string[];
   assert.ok(loaded.includes('render/texture-decode.ts') || kind === 'none', `${backend} ${kind}: the scene runtime loaded`);
-  return BLOCK_MODULES.filter((m) => loaded.includes(m));
+  return [...BLOCK_MODULES, ...ENCODER_MODULES].filter((m) => loaded.includes(m));
 }
 
 test('a scene without textures or with images alone loads no block-format module; one with compressed levels loads its backend\'s', () => {
@@ -60,6 +62,11 @@ test('a scene without textures or with images alone loads no block-format module
     assert.deepEqual(blockModulesLoaded(backend, 'pixels'), [], `${backend}: images alone`);
   }
   for (const backend of ['webgpu', 'webgl2'] as const) assert.deepEqual(blockModulesLoaded(backend, 'compressed'), BLOCK_MODULES, `${backend}: compressed levels`);
+});
+
+test('a picture to compress loads the block-format modules and its own backend\'s encoder', () => {
+  assert.deepEqual(blockModulesLoaded('webgpu', 'asking'), [...BLOCK_MODULES, 'render/texture-compress.ts', 'render/texture-compress-webgpu.ts']);
+  assert.deepEqual(blockModulesLoaded('webgl2', 'asking'), [...BLOCK_MODULES, 'render/texture-compress.ts', 'render/gl/texture-compress.ts']);
 });
 
 const mesh = buildMesh({ name: 'quad', positions: [0, 0, 0, 1, 0, 0, 1, 1, 0], indices: [0, 1, 2], uvs: [0, 0, 1, 0, 1, 1] });

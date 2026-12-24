@@ -42,6 +42,9 @@ export interface TextureSampledAs {
    * data and the normal use, so what it samples as comes from the use it was uploaded for, not from its format.
    */
   readonly sampledAs?: GPUTextureFormat;
-  /** The bytes its levels took to write: every level, as given (EditReport.uploadBytes). */
+  /**
+   * The bytes filling it wrote to the device (EditReport.uploadBytes): every level, as given; for a picture the engine
+   * compressed (TextureOptions.compress), its texels.
+   */
   readonly uploadBytes?: number;
 }

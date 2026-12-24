@@ -2,8 +2,9 @@
 // format against its usage and the device, the fit of its chain to a tier's size, and each backend's upload. Loaded
 // with the block-format table (gpu/block-formats.ts) only for content that has a block-compressed texture: the
 // renderers request it beside the texture upload when a description gives compressed levels (renderer.ts,
-// gl/scene.ts), so content without one downloads none of this (tools/check-architecture.ts LAZY). One module for both
-// backends keeps a start's list of what to preload with it to one file.
+// gl/scene.ts), so content without one downloads none of this (tools/check-architecture.ts LAZY). The block encoder of
+// pictures compressed at load (texture-compress-webgpu.ts, gl/texture-compress.ts) takes its textures from here too.
+// One module for both backends keeps a start's list of what to preload with it to one file.
 
 import { fail } from '../core/assert.ts';
 import { BLOCK_FORMAT_INFO, checkCompressedLevels, fitCompressedLevels, type BlockSupport, type BlockUse } from '../gpu/block-formats.ts';
@@ -23,8 +24,8 @@ export interface BlockKit {
   fit(t: ResolvedTexture, maxSize: number, deviceMax: number): CompressedLevels;
 }
 
-export { createCompressedTexture } from '../gpu/block-textures-webgpu.ts';
-export { createGlCompressedTexture } from '../gpu/block-textures-gl.ts';
+export { createBlockTexture, createCompressedTexture, gpuBlockSupport } from '../gpu/block-textures-webgpu.ts';
+export { createGlBlockTexture, createGlCompressedTexture, glBlockFormat, glBlockSupport } from '../gpu/block-textures-gl.ts';
 
 /** The checks and the fit of block-compressed descriptions on a WebGPU `device` (its texture-compression features). */
 export function webGpuBlockKit(device: GPUDevice): BlockKit {
