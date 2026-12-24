@@ -260,7 +260,7 @@ await out.commit();
 
 | `SceneEdit` member | Meaning |
 | --- | --- |
-| `addTextures`, `addMaterials`, `addMeshes` | `(descs, { group? }) => number`: the index of the first. Descriptions get `createScene`'s checks when staged; a material names textures, a mesh names materials, by the indices these return. A material an edit adds cannot use a hook or glass yet, and a mesh it adds cannot have morph targets, a secondary UV set or vertex attributes of its own |
+| `addTextures`, `addMaterials`, `addMeshes` | `(descs, { group? }) => number`: the index of the first. Descriptions get `createScene`'s checks when staged; a material names textures, a mesh names materials, by the indices these return. A material an edit adds cannot be glass or name a shader definition, and a mesh it adds cannot have morph targets, a secondary UV set or vertex attributes of its own |
 | `addStatics(descs)` | Static placements (`EditStaticDesc`: `StaticInstanceDesc` with `group?` and `merge?`), each in its group (default 0). `merge: false` keeps a placement instanced, so its mesh's vertices can be updated |
 | `removeStatics(group)` | Removes a group's statics; its assets stay |
 | `replaceTexture(index, desc)`, `replaceMesh(index, desc)` | A new texture or mesh at the same index. A texture keeps its usage; a mesh keeps its name, layout, submesh count, materials and geometry features |
@@ -268,6 +268,20 @@ await out.commit();
 | `writeTextureRegion(index, region, data, layout?)` | Writes a rectangle of RGBA8 texels to an editable texture (`editable: true` on its description: RGBA8 at its image's size on every tier). The texels are copied when staged; writes apply in staging order |
 | `claim(group, refs)`, `release(refs)`, `releaseGroup(group)` | Ownership: `claim` makes a group one more owner of existing assets (a texture two levels share); `release` frees assets nothing refers to; `releaseGroup` removes the group's statics and frees what only it owned and nothing uses (the rest becomes the scene's: `EditReport.retained`) |
 | `commit(options?)`, `abort()`, `state` | `commit({ budgetMs? })` queues the edit or retries a failed one with the same indices; `abort()` gives it up unless it has published. On WebGPU the prepare's CPU work (the static chunks it plans and records, and those it records again when the material set grows) runs in slices of `budgetMs` (default 4), the task yielding between them so frames go on; a chunk is never cut, so one longer than the budget makes a longer slice. The report gives `slices` and `longestSliceMs`, timed from the end of the prepare's loading: decoding and uploading textures, compiling pipelines and writing materials and added meshes await the GPU and are not counted. On WebGL 2 statics are instances spawned at the publish point, so the prepare runs as one slice |
+
+A material an edit adds may name any hook in the scene's `SceneOptions.hooks`, with its own `hookParams` and `hookTextures`. The hook may be one that no material used when the scene was created:
+
+```ts
+const scene = await engine.createScene(content, { editable: true, hooks: [sway] });
+const edit = scene.edit();
+const cloth = edit.addMaterials([{ name: 'cloth', hook: 'sway', hookParams: { amount: 0.2 } }]);
+const flag = edit.addMeshes([flagMesh(cloth)]);
+edit.addStatics([{ mesh: flag, position: [0, 2, 0] }]);
+await edit.commit();
+scene.materials[cloth].params.amount = 0.4;
+```
+
+The hook's programs, shadow programs included, compile while the edit is prepared. `addMaterials` throws `EngineError` when the scene did not register the hook, and for a parameter or texture the hook does not declare. The commit fails when a mesh lacks an attribute the hook reads, and when the hook's textures do not fit the device.
 
 Indices are never reused: a released index stays dead, so a handle a game holds always names what it named. Assets a dynamic instance uses cannot be released until it is despawned. The release is refused, naming the instance count. The backend's limits are listed in [RFC 22](../../design/22-scene-editing.md#open-items), and every limit is refused by name when the edit is prepared.
 
