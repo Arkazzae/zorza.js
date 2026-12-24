@@ -20,6 +20,9 @@
 // blocks and entries (writeMaterialSlots) and puts the new groups at their indices; no block of another material moves
 // and no bundle is recorded again. A released material's slot, and its group once no live material draws with it, are
 // free for the edits after it. An edit whose live materials need more slots than the set has grows it (edit-grow.ts).
+// A material may name any hook the scene registered (renderer.ts made room for them all: parameters, bounds, streams);
+// its forward, shadow and motion variants compile in prepare, and bindLiveHooks (hook-streams.ts) settles at publish
+// whether the shadow cache can stay.
 
 export { initSceneEdits } from './edit-build.ts';
 
@@ -45,14 +48,14 @@ import { ensureForwardVariants, materialLayoutFor } from './forward-pipelines.ts
 import { forwardVariantsFor } from './forward-variants.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import {
-  buildResolvedMaterialTables, FEATURE_GLASS, materialGroupKeys, materialHookGroup, materialSamplerState, writeMaterialSlots, type MaterialSet,
+  buildResolvedMaterialTables, FEATURE_GLASS, materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, writeMaterialSlots, type MaterialSet,
   type MaterialTables,
 } from './materials.ts';
 import { makeMaterialGroup, type MaterialGroupContext } from './materials-webgpu.ts';
-import { fillShadowDepth } from './shadow-pipelines.ts';
+import { ensureShadowHook, fillShadowDepth } from './shadow-pipelines.ts';
 import type { Renderer, RenderScene, SceneEdits } from './renderer.ts';
 import { uploadTextures } from './texture-upload.ts';
-import { hookMeshProblem } from './hook-streams.ts';
+import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget } from './hook-streams.ts';
 import { checkImpostorEdit } from './impostor-checks.ts';
 import { checkViewTargetEdit } from './view-edits.ts';
 
@@ -129,8 +132,8 @@ async function prepareMeshes(
     if (why !== null) fail(`${where} ${why}, which an edit does not replace yet; give the scene the mesh at createScene`);
     for (const sm of desc.submeshes) {
       const tables = materials !== null && sm.material < materials.n ? materials.tables : scene.materials;
-      const hook = tables.hookOf?.[sm.material] ?? 0, problem = hook === 0 ? null : hookMeshProblem(desc, r.forward.hooks.list[hook]!);
-      if (problem !== null) fail(`${where}: material ${contentOf(sm.material)} (${tables.names[sm.material]}): ${problem}`);
+      const hook = tables.hookOf?.[sm.material] ?? 0;
+      if (hook !== 0) checkHookedPlacement(desc, r.forward.hooks.list[hook]!, where, contentOf(sm.material), tables.names[sm.material]);
     }
     const old = edits.meshRanges[index];
     if (old !== undefined) {
@@ -152,8 +155,7 @@ async function prepareMeshes(
     for (const sm of m.submeshes) {
       const t = materials !== null && sm.material < materials.n ? materials.tables : scene.materials;
       const hook = t.hookOf?.[sm.material] ?? 0;
-      const problem = hook === 0 ? null : hookMeshProblem(m, r.forward.hooks.list[hook]!);
-      if (problem !== null) fail(`scene edit: mesh ${first + k} (${m.name}): material ${contentOf(sm.material)} (${t.names[sm.material]}): ${problem}`);
+      if (hook !== 0) checkHookedPlacement(m, r.forward.hooks.list[hook]!, `scene edit: mesh ${first + k} (${m.name})`, contentOf(sm.material), t.names[sm.material]);
     }
   });
   // Their submeshes name slots of the set as the edit leaves it, grown or not.
@@ -300,7 +302,7 @@ export function materialsAfter(set: MaterialSet<GPUBuffer, GPUBindGroup>, m: Pre
     doubleSidedOf: set.doubleSidedOf.slice(), uvFold: set.uvFold.slice(), uv: set.uv.slice(), uvBakeOf: set.uvBakeOf.slice(), names: [...set.names],
     animatedOf: set.animatedOf.slice(), unseen: set.unseen.slice(), unseenIdentity: set.unseenIdentity.slice(),
     ...(set.hookOf !== undefined ? { hookOf: set.hookOf.slice() } : {}), ...(set.noCastOf !== undefined ? { noCastOf: set.noCastOf.slice() } : {}),
-    ...(set.secondaryOf !== undefined ? { secondaryOf: set.secondaryOf.slice() } : {}),
+    ...(set.secondaryOf !== undefined ? { secondaryOf: set.secondaryOf.slice() } : {}), ...(set.hookParamsOf !== undefined ? { hookParamsOf: [...set.hookParamsOf] } : {}),
   };
   const view: MaterialSet<GPUBuffer, GPUBindGroup> = {
     ...set, ...tables, ...(grown !== null ? { params: grown.params, plainGroups: grown.plainGroups } : {}),
@@ -341,10 +343,9 @@ async function prepareMaterials(
   const separateShadow = set.shadowBindGroups !== set.bindGroups;
   for (const [k, m] of resolved.entries()) {
     const i = slots[k], why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
-      : tables.hookOf[i] !== 0 ? 'names a hook'
-        // Fewer regions than the set's are fine (the rest stay zero for its slot): the scene's last hooked, specular or
-        // placed material may have been released.
-        : regions > setRegions || ((tables.specular || tables.clearcoat === true) && !separateShadow) ? 'needs parameter regions or shadow groups the scene was built without' : null;
+      // Fewer regions than the set's are fine (the rest stay zero for its slot): the scene's last hooked, specular or
+      // placed material may have been released.
+      : regions > setRegions || ((tables.specular || tables.clearcoat === true) && !separateShadow) ? 'needs parameter regions or shadow groups the scene was built without' : null;
     if (why !== null) fail(`scene edit: material ${first + k} (${m.name}) ${why}; add it at createScene`);
   }
   for (let i = 0; i < edits.materials.length; i++) {
@@ -357,10 +358,17 @@ async function prepareMaterials(
   // stretch twins the build marked on its own, compiled as load work.
   const liveMeshes = [...edits.meshes.keys()].filter((i) => edits.meshes[i] !== undefined);
   const meshes = liveMeshes.map((i) => edits.meshes[i]!), twins = liveMeshes.map((i) => edits.twins[i] ?? 0);
-  const variants = forwardVariantsFor({ meshes, materials: resolved }, r.forward, edits.fogSpace, twins, edits.glassFallback);
+  // A hook none of the scene's materials named until now compiles here too, its casters' depth pipelines among them.
+  const hookOf = slots.map((i) => tables.hookOf[i]), hooks = r.forward.hooks.list;
+  checkHookTextureBudget(resolved, hookOf, hooks, r.device.limits.maxSampledTexturesPerShaderStage ?? 16, edits.stockTextures, first);
+  const variants = forwardVariantsFor({ meshes, materials: resolved }, r.forward, edits.fogSpace, twins, edits.glassFallback, hookOf);
+  const sp = scene.shadows.viewCount > 0 ? r.shadowPipelines : null, stretched = twins.some((t) => t !== 0);
   beginLoad(r.cache);
   try {
-    await ensureForwardVariants(r.forward, variants, scene.frameSet);
+    const jobs: (Promise<unknown> | undefined)[] = [ensureForwardVariants(r.forward, variants, scene.frameSet)];
+    if (sp !== null) for (const id of new Set(hookOf)) if (id !== 0 && hooks[id]!.castShadows) jobs.push(ensureShadowHook(sp, hooks[id]!, stretched));
+    if (hookOf.some((id) => id !== 0 && hooks[id]!.vertex)) jobs.push(r.post.taa?.forScene(scene));
+    await Promise.all(jobs);
     plan.cancellation.signal.throwIfAborted();
   } finally {
     endLoad(r.cache);
@@ -383,13 +391,13 @@ async function prepareMaterials(
   let nextGroup = set.bindGroups.length;
   for (const [k, m] of resolved.entries()) {
     const i = slots[k];
-    const hookGroup = materialHookGroup(m, edits.hooks);
-    const [key, fullKey] = materialGroupKeys(m, i, tables, materialSamplerState(m), hookGroup);
+    const hookGroup = materialHookGroup(m, edits.hooks), hookTextures = materialHookTextures(m, edits.hooks);
+    const [key, fullKey] = materialGroupKeys(m, i, tables, materialSamplerState(m), hookGroup, hookTextures);
     fullKeys.push(fullKey);
     if (keys.has(fullKey) || fresh.has(fullKey)) continue;
     fresh.add(fullKey);
     const index = freeGroups.pop() ?? nextGroup++;
-    const made = makeMaterialGroup(ctx, m, i, tables.featuresOf[i], key, plain, index, hookGroup);
+    const made = makeMaterialGroup(ctx, m, i, tables.featuresOf[i], key, plain, index, hookGroup, hookTextures);
     groups.push({ fullKey, key, index, group: made.group, plain: made.plain });
   }
   // The sort keys hold a group's index in KEY_BIND_GROUP_BITS.
@@ -581,6 +589,8 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
       edits.groupPlainKeys[g] = undefined;
       edits.freeGroups.push(g);
     }
+    // The first caster a vertex hook moves, or the last one gone, changes how the shadow views draw.
+    if (m !== null || plan.release.materials.length > 0) bindLiveHooks(set, scene.shadows, edits.materials, edits.hooks, scene.fieldLayout?.vec4s ?? 0);
   }
   publishMeshes(scene, prepared.meshes);
   publishVertexUpdates(r, scene, prepared.updates, plan);

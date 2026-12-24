@@ -121,15 +121,22 @@ export function fitGlScene(
   }
   const materials = low.tight
     ? fitGlMaterials(low, reporter, 'createScene', content.materials, 0, content.textures.length, setup, hookOf) : content.materials;
-  for (const [i, m] of materials.entries()) {
+  checkGlHookUnits(low, materials, 0, setup, hookOf);
+  return { ...content, materials };
+}
+
+/** Fails, naming the material (the first is the scene's `first`), for a hook that needs more vertex units, or units in all, than there are. */
+export function checkGlHookUnits(
+  low: LowLimits, materials: readonly ResolvedMaterial[], first: number, setup: ForwardSetup, hookOf: (m: ResolvedMaterial) => HookDef | null,
+): void {
+  for (const [k, m] of materials.entries()) {
     const hook = hookOf(m);
     if (hook === null) continue;
     // A vertex function's text declares the hook's textures too, and the material table when it has parameters.
     const textures = hook.textures.length, vertex = START_VERTEX_SAMPLERS + (hook.vertex ? (hook.params.length > 0 ? 1 : 0) + textures : 0);
-    const what = `material ${i} (${m.name}) with its hook '${hook.name}'`;
+    const what = `material ${first + k} (${m.name}) with its hook '${hook.name}'`;
     need(what, vertex, 'vertex', low);
     // The hook's units by number, and both stages' samplers together, which the context counts against the same limit.
     if (textures > 0) need(what, Math.max(UNIT_HOOK_TEXTURES + textures, vertex + fragmentSamplers(m, hook, setup)), 'combined', low);
   }
-  return { ...content, materials };
 }

@@ -1145,7 +1145,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           await taa?.forScene(scene);
           checkOpen(mem, 'createScene');
           // An editable scene keeps what its edits need (edit-gl.ts), from the content it was built from.
-          if (options.editable === true) glEdits!.initGlEdits(scene, host, built.content, host.glassFallback());
+          if (options.editable === true) glEdits!.initGlEdits(scene, host, built, host.glassFallback());
           // SceneCore.screen, which scene.screen.params writes and the output pass reads (the scene's own fields are gl/scene.ts's).
           (scene as { screen?: GlScreen | null }).screen = makeScreen?.(record, sceneMem) ?? null;
           return scene;
@@ -1172,7 +1172,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       },
       // Scene edits (RFC 22): edit-gl.ts, for the fields GL_EDIT_FIELDS lists; the others are refused by name.
       // Only an editable scene is edited, and its createScene loaded the applier.
-      prepareEdit: (scene, plan) => glEdits!.prepareGlEdit(scene, plan),
+      prepareEdit: (scene, plan) => glEdits!.prepareGlEdit(scene, plan, taa),
       publishEdit: (scene, prepared, plan) => glEdits!.publishGlEdit(scene, prepared as GlPreparedEdit, plan),
       discardEdit: (prepared) => glEdits!.discardGlEdit(prepared as GlPreparedEdit),
       textureSize: (scene, index) => {

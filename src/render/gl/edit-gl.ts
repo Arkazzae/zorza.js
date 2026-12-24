@@ -12,7 +12,9 @@
 // Textures go up as the build's do (gl/texture-upload.ts uploadGlTextureList). Materials take slots and texture sets as on
 // WebGPU; past the set's count the set grows (max(64, 2N)): its tables widened at the new stride and its parameter
 // table grown at the publish point, which the frame's dirty upload then writes whole (frames read the stride from the
-// set's count). There are no bundles on WebGL 2, so nothing is recorded again. Meshes go into the one vertex and index
+// set's count). There are no bundles on WebGL 2, so nothing is recorded again. A material may name any hook the scene
+// registered: prepare checks its textures against the units and its meshes against the hook, and compiles its programs;
+// bindLiveHooks (hook-streams.ts) settles the shadow cache at publish. Meshes go into the one vertex and index
 // buffer of their layout and format: into a free range, or past the last, in a larger buffer this edit makes and
 // fills (copyBufferSubData) when the old one is full; publish puts it in the arena, frees the old one and drops the
 // vertex arrays, which the next draw makes again on it. Statics are dynamic instances on WebGL 2 (gl/scene.ts): an
@@ -36,7 +38,8 @@ import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../ed
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
 import { checkImpostorEdit } from '../impostor-checks.ts';
 import { checkViewTargetEdit } from '../view-edits.ts';
-import { hookMeshProblem } from '../hook-streams.ts';
+import type { HookDef } from '../hook-core.ts';
+import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget, editHooksOf, hookMeshProblem } from '../hook-streams.ts';
 import type { FogSpace } from '../fog.ts';
 import {
   buildResolvedMaterialTables, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_IMPOSTOR, materialFeatures, withCapacity, writeMaterialSlots,
@@ -47,7 +50,8 @@ import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../me
 import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from '../sort.ts';
 import { staticAxes } from '../static-merge.ts';
 import { strideOf } from '../vertex-layout.ts';
-import { dropVariants, ensureVariant, finishVariants, startVariants, unsupportedFeatures } from './programs.ts';
+import { glHookTools } from './hook-tools-gl.ts';
+import { dropVariants, ensureVariant, finishVariants, optionsOf, startVariants, unsupportedFeatures } from './programs.ts';
 import { uploadGlTextureList } from './texture-upload.ts';
 import { glGroupKeys, makeGlMaterialGroup, type GlMaterialGroup, type GlRenderScene, type GlSceneHost } from './scene.ts';
 import { growGlTable, type GlTable } from './tables.ts';
@@ -88,19 +92,24 @@ interface GlEdits {
   readonly fogSpace: FogSpace | null;
   readonly glassFallback: boolean;
   readonly needsSecondary: boolean;
+  /** The scene's hooks by name (SceneOptions.hooks), which its materials and those edits add may name. */
+  readonly hooks: ReadonlyMap<string, HookDef>;
 }
 
 const sceneEdits = new WeakMap<GlRenderScene, GlEdits>();
 
 /**
  * Keeps what an editable scene (SceneOptions.editable) needs for edits: called by the backend right after the build,
- * with the content it was built from. Exposes SceneCore.materialSlot, meshArena and meshNames on the scene.
+ * with the content it was built from and its hooks. Exposes SceneCore.materialSlot, meshArena, meshNames and editHooks
+ * on the scene.
  */
-export function initGlEdits(scene: GlRenderScene, host: GlSceneHost, content: ResolvedContent, glassFallback: boolean): void {
+export function initGlEdits(
+  scene: GlRenderScene, host: GlSceneHost, { content, hooks }: { readonly content: ResolvedContent; readonly hooks: ReadonlyMap<string, HookDef> }, glassFallback: boolean,
+): void {
   const set = scene.materials, arena = scene.arena, groupUsers = new Array<number>(set.bindGroups.length).fill(0), groupKeys: string[] = [];
   for (let i = 0; i < content.materials.length; i++) {
     groupUsers[set.bindGroupOf[i]]++;
-    groupKeys[set.bindGroupOf[i]] ??= glGroupKeys(content.materials[i], i, set as unknown as MaterialTables, host.programs.hooks.byName)[1];
+    groupKeys[set.bindGroupOf[i]] ??= glGroupKeys(content.materials[i], i, set as unknown as MaterialTables, hooks)[1];
   }
   // The statics went into the dynamic set first, one slot each, in their order (gl/scene.ts spawnStatics).
   const staticHandles = new Map<number, number>();
@@ -114,10 +123,13 @@ export function initGlEdits(scene: GlRenderScene, host: GlSceneHost, content: Re
     materialSlot: content.materials.map((_, i) => i), freeMaterialSlots: [], groupUsers, groupKeys, freeGroups: [],
     meshArena: content.meshes.map((_, i) => i), meshNames: new Map(), meshRanges: [], arenaFree: { meshes: [], rows: [] },
     vertexPools: [0, 1].map((l) => pool(arena.vertexBuffers[l] ?? null)), indexPools: [0, 1].map((f) => pool(arena.indexBuffers[f] ?? null)),
-    staticHandles, fogSpace: scene.fog?.space ?? null, glassFallback, needsSecondary: content.meshes.some((m) => m.secondaryUv !== undefined),
+    staticHandles, fogSpace: scene.fog?.space ?? null, glassFallback, needsSecondary: content.meshes.some((m) => m.secondaryUv !== undefined), hooks,
   };
   sceneEdits.set(scene, edits);
-  Object.assign(scene, { materialSlot: edits.materialSlot, meshArena: edits.meshArena, meshNames: edits.meshNames });
+  Object.assign(scene, {
+    materialSlot: edits.materialSlot, meshArena: edits.meshArena, meshNames: edits.meshNames,
+    editHooks: editHooksOf(hooks, edits.fogSpace, glassFallback, scene.fieldLayout),
+  });
 }
 
 /** A rectangle to write to an editable texture's base level, and whether its mips are made again after. */
@@ -271,16 +283,20 @@ const lastPrepare = new WeakMap<GlRenderScene, Promise<void>>();
 /**
  * The load phase: uploads and compiles what `plan` adds. Rejects after freeing what it made. One prepare of a scene
  * runs at a time: an edit aborted while it prepares is discarded only when its prepare settles, and the queue moves on
- * at once, so the next prepare waits for it here; both write into free ranges of the same buffers.
+ * at once, so the next prepare waits for it here; both write into free ranges of the same buffers. `taa`: temporal
+ * antialiasing where it is on, whose velocity programs of the hooks the edit draws with link here too.
  */
-export function prepareGlEdit(scene: GlRenderScene, plan: EditPlan): Promise<GlPreparedEdit> {
+export function prepareGlEdit(scene: GlRenderScene, plan: EditPlan, taa: GlEditMovers | null = null): Promise<GlPreparedEdit> {
   const before = lastPrepare.get(scene);
-  const now = before === undefined ? prepareGlNow(scene, plan) : before.then(() => prepareGlNow(scene, plan));
+  const now = before === undefined ? prepareGlNow(scene, plan, taa) : before.then(() => prepareGlNow(scene, plan, taa));
   lastPrepare.set(scene, now.then(() => {}, () => {}));
   return now;
 }
 
-async function prepareGlNow(scene: GlRenderScene, plan: EditPlan): Promise<GlPreparedEdit> {
+/** What an edit needs of temporal antialiasing (gl/taa.ts GlTaa.forScene). */
+interface GlEditMovers { forScene(scene: object): Promise<void> }
+
+async function prepareGlNow(scene: GlRenderScene, plan: EditPlan, taa: GlEditMovers | null): Promise<GlPreparedEdit> {
   const { signal } = plan.cancellation;
   signal.throwIfAborted();
   checkApplied(plan, GL_EDIT_FIELDS, 'WebGL 2');
@@ -334,7 +350,7 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan): Promise<GlPre
         const g = set.bindGroupOf[slot];
         if (m === undefined || done.has(g)) return;
         done.add(g);
-        regroups.push({ index: g, group: makeGlMaterialGroup(host, m, set.featuresOf[slot], all, formats, descs, host.programs.hooks.byName) });
+        regroups.push({ index: g, group: makeGlMaterialGroup(host, m, set.featuresOf[slot], all, formats, descs, edits.hooks) });
       });
     }
     if (materials !== null) {
@@ -344,8 +360,12 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan): Promise<GlPre
     const slot = slotOf(edits, plan, materials);
     const meshes = await prepareGlMeshes(scene, edits, plan, mem, materials, slot);
     signal.throwIfAborted();
+    if (edits.hooks.size > 0 && (materials !== null || meshes !== null)) {
+      await taa?.forScene(scene);
+      signal.throwIfAborted();
+    }
     if (meshes !== null) for (const m of meshes.descs) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
-    const statics = prepareGlStatics(scene, edits, plan, meshes, slot);
+    const statics = prepareGlStatics(scene, edits, plan, materials, meshes, slot);
     if (meshes !== null) for (const p of meshes.replaced) uploadBytes += p.desc.vertices.byteLength + p.desc.indices.byteLength;
     return { uploadBytes, mem, updates: updates.updates, writes: live, regroups, textures, materials, meshes, statics };
   } catch (e) {
@@ -363,6 +383,18 @@ function slotOf(edits: GlEdits, plan: EditPlan, m: GlPreparedMaterials | null): 
   };
 }
 
+/** The hook of slot `i` as `m` leaves it: a slot no live material holds has none, whatever a released one had there. */
+function hookOfSlot(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMaterials | null, i: number): number {
+  if (m !== null && m.indices.includes(i)) return m.tables.hookOf[i];
+  return edits.materials[i] !== undefined ? scene.materials.hookOf![i] : 0;
+}
+
+/** Refuses the material at slot `i` (`c` in the content) on a mesh its hook cannot draw, as createScene does. */
+function checkGlHooked(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMaterials | null, mesh: MeshDesc, i: number, c: number, where: string): void {
+  const hook = hookOfSlot(scene, edits, m, i);
+  if (hook !== 0) checkHookedPlacement(mesh, edits.host.programs.hooks.list[hook]!, where, c, (m !== null && m.indices.includes(i) ? m.tables : scene.materials).names[i]);
+}
+
 async function prepareGlMaterials(
   scene: GlRenderScene, edits: GlEdits, plan: EditPlan,
   added: readonly { readonly index: number; readonly texture: GlTexture; readonly format: GPUTextureFormat; readonly desc: ResolvedTexture }[],
@@ -373,11 +405,13 @@ async function prepareGlMaterials(
   const textureCount = Math.max(scene.textures.length, ...added.map((t) => t.index + 1));
   let resolved = descs.map((d, k) => resolveMaterial(d, first + k));
   // On a context with a smaller fragment stage than WebGL 2 promises they give up maps as the build's do.
-  if (low?.tight) {
-    const { fitGlMaterials } = await import('./unit-fit.ts');
+  if (low !== undefined && (low.tight || resolved.some((m) => m.hook !== undefined))) {
+    const { checkGlHookUnits, fitGlMaterials } = await import('./unit-fit.ts');
     plan.cancellation.signal.throwIfAborted();
-    resolved = fitGlMaterials(low, host.record, 'scene edit', resolved, first, textureCount,
-      { fog: edits.fogSpace, glassFallback: edits.glassFallback, custom: scene.environment.ggx, mode: scene.forwardMode });
+    const setup = { fog: edits.fogSpace, glassFallback: edits.glassFallback, custom: scene.environment.ggx, mode: scene.forwardMode };
+    const hookOf = (m: ResolvedMaterial): HookDef | null => (m.hook === undefined ? null : edits.hooks.get(m.hook) ?? null);
+    if (low.tight) resolved = fitGlMaterials(low, host.record, 'scene edit', resolved, first, textureCount, setup, hookOf);
+    checkGlHookUnits(low, resolved, first, setup, hookOf);
   }
   for (const [k, m] of resolved.entries()) {
     const problem = unsupportedFeatures(materialFeatures(m, edits.fogSpace, edits.glassFallback));
@@ -391,11 +425,11 @@ async function prepareGlMaterials(
   const count = n > set.count ? Math.max(EDITABLE_MATERIALS, 2 * set.count, n) : set.count;
   const all = Array.from({ length: n }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
   resolved.forEach((m, k) => { all[slots[k]] = m; });
-  const tables = buildResolvedMaterialTables(all, textureCount, edits.fogSpace, edits.glassFallback, edits.needsSecondary, host.programs.hooks.byName);
+  const tables = buildResolvedMaterialTables(all, textureCount, edits.fogSpace, edits.glassFallback, edits.needsSecondary, edits.hooks);
   const regions = tables.data.length / (MATERIAL_FLOATS * n), setRegions = set.data.length / (MATERIAL_FLOATS * set.count);
   for (const [k, m] of resolved.entries()) {
     const i = slots[k], why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
-      : tables.hookOf[i] !== 0 ? 'names a hook' : regions > setRegions ? 'needs parameter regions the scene was built without' : null;
+      : regions > setRegions ? 'needs parameter regions the scene was built without' : null;
     if (why !== null) fail(`scene edit: material ${first + k} (${m.name}) ${why}; add it at createScene`);
   }
   for (let i = 0; i < edits.materials.length; i++) {
@@ -409,7 +443,11 @@ async function prepareGlMaterials(
   const live = [...edits.meshes.keys()].filter(i => edits.meshes[i] !== undefined);
   const meshes = live.map(i => edits.meshes[i]!);
   const twins = live.map(i => scene.arena.twinGeometry[edits.meshArena[i]] >= 0 ? 1 : 0);
-  const variants = [...forwardVariantsFor({ meshes, materials: resolved }, host, edits.fogSpace, twins, edits.glassFallback)];
+  const hookOf = slots.map(i => tables.hookOf[i]), gl = host.record.gl;
+  // The scene's mode is settled: its volumes and irradiance grid sample beside the hook's textures too.
+  checkHookTextureBudget(resolved, hookOf, host.programs.hooks.list, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number,
+    m => glHookTools().gl.forwardFragmentSamplers(optionsOf(materialFeatures(m, edits.fogSpace, edits.glassFallback), 0, 0, scene.environment.ggx, scene.forwardMode)), first);
+  const variants = [...forwardVariantsFor({ meshes, materials: resolved }, host, edits.fogSpace, twins, edits.glassFallback, hookOf)];
   await compileVariants(scene, host, plan.cancellation.signal, variants, `scene edit: materials ${first} to ${first + descs.length - 1}`);
   plan.cancellation.signal.throwIfAborted();
   // Texture sets for full keys the set lacks, at free indices first.
@@ -421,11 +459,11 @@ async function prepareGlMaterials(
   let nextGroup = set.bindGroups.length;
   const fresh = new Set<string>(), fullKeys: string[] = [], groups: { fullKey: string; index: number; group: GlMaterialGroup }[] = [];
   for (const [k, m] of resolved.entries()) {
-    const i = slots[k], [, fullKey] = glGroupKeys(m, i, tables, host.programs.hooks.byName);
+    const i = slots[k], [, fullKey] = glGroupKeys(m, i, tables, edits.hooks);
     fullKeys.push(fullKey);
     if (keys.has(fullKey) || fresh.has(fullKey)) continue;
     fresh.add(fullKey);
-    groups.push({ fullKey, index: freeGroups.pop() ?? nextGroup++, group: makeGlMaterialGroup(host, m, tables.featuresOf[i], textures, formats, textureDescs, host.programs.hooks.byName) });
+    groups.push({ fullKey, index: freeGroups.pop() ?? nextGroup++, group: makeGlMaterialGroup(host, m, tables.featuresOf[i], textures, formats, textureDescs, edits.hooks) });
   }
   if (nextGroup > 1 << KEY_BIND_GROUP_BITS) fail(`scene edit: the live materials would need more than the ${1 << KEY_BIND_GROUP_BITS} texture sets a scene draws`);
   return { indices: slots, free, freeGroups, descs: resolved, tables, n, count, fullKeys, groups };
@@ -507,14 +545,22 @@ async function prepareGlMeshes(
       : (m.attributes?.length ?? 0) > 0 ? 'has vertex attributes of its own' : twin ? 'has stretch twins (SceneOptions.stretch)' : null;
     if (why !== null) fail(`${where} ${why}, which an edit does not place yet on WebGL 2; give the scene the mesh at createScene`);
   };
+  const checkHooks = (given: MeshDesc, d: MeshDesc, where: string): void => {
+    d.submeshes.forEach((sm, j) => checkGlHooked(scene, edits, materials, d, sm.material, given.submeshes[j].material, where));
+  };
   const descs = plan.addMeshes.descs.map((d, k) => toSlots(d, `mesh ${first + k}`));
-  descs.forEach((m, k) => check(m, `scene edit: mesh ${first + k} (${m.name})`, false));
+  descs.forEach((m, k) => {
+    const where = `scene edit: mesh ${first + k} (${m.name})`;
+    check(m, where, false);
+    checkHooks(plan.addMeshes.descs[k], m, where);
+  });
   const replacing = plan.replaceMeshes.map(({ index, desc }) => {
     const a = edits.meshArena[index] ?? -1, where = `scene edit: replaceMesh: mesh ${index} (${desc.name})`;
     if (a < 0) fail(`${where} is not in the scene`);
     const d = toSlots(desc, `mesh ${index}`);
     const streamed = edits.meshes[index]?.clusterStream && d.clusterStream;
     check(d, where, (arena.twinGeometry[a] >= 0 && !streamed) || edits.meshes[index]?.morph !== undefined);
+    checkHooks(desc, d, where);
     giveBack(index);
     return { index, arena: a, desc: d };
   });
@@ -526,11 +572,9 @@ async function prepareGlMeshes(
     // The programs the scene's materials, and this edit's, draw the added meshes with (a kind the scene had none of).
     const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
     materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
-    // Each live slot's hook as the set holds it, as on WebGPU (edit-webgpu.ts): a hooked material's words on the added
-    // meshes get its custom programs, the engine's unjitter hook's among them (view-unjitter.ts). This edit's own
-    // materials name none (prepareMaterials refuses a hook).
-    const hooks = scene.materials.hookOf!;
-    const hookOf = Uint8Array.from(all, (_, i) => (edits.materials[i] !== undefined && !(materials?.indices.includes(i) ?? false) ? hooks[i] : 0));
+    // Each live slot's hook as the edit leaves it, as on WebGPU (edit-webgpu.ts): a hooked material's words on the added
+    // meshes get its custom programs, the engine's unjitter hook's among them (view-unjitter.ts).
+    const hookOf = Uint8Array.from(all, (_, i) => hookOfSlot(scene, edits, materials, i));
     await compileVariants(scene, host, plan.cancellation.signal, [...forwardVariantsFor({ meshes: descs, materials: all }, host, edits.fogSpace, undefined, edits.glassFallback, hookOf)],
       `scene edit: meshes ${first} to ${first + descs.length - 1}`);
   }
@@ -587,9 +631,16 @@ async function prepareGlMeshes(
   };
 }
 
+/** The content index of the material at slot `s` as `plan` leaves the scene, for messages. */
+function contentAt(edits: GlEdits, plan: EditPlan, m: GlPreparedMaterials | null, s: number): number {
+  const k = m === null ? -1 : m.indices.indexOf(s);
+  return k >= 0 ? plan.addMaterials.first + k : edits.materialSlot.indexOf(s);
+}
+
 /** The statics `plan` adds, checked, with their meshes as arena indices and their materials as slots. */
 function prepareGlStatics(
-  scene: GlRenderScene, edits: GlEdits, plan: EditPlan, meshes: GlPreparedMeshes | null, slot: (c: number, what: string) => number,
+  scene: GlRenderScene, edits: GlEdits, plan: EditPlan, materials: GlPreparedMaterials | null, meshes: GlPreparedMeshes | null,
+  slot: (c: number, what: string) => number,
 ): ResolvedStatic[] {
   const { first, descs } = plan.addStatics;
   return descs.map((d, k) => {
@@ -599,6 +650,12 @@ function prepareGlStatics(
     if (a < 0) fail(`${where} names mesh ${d.mesh}, which is not in the scene`);
     if (d.scale !== undefined && staticAxes(d.scale) !== null) fail(`${where} has a per-axis scale, which an edit does not place yet on WebGL 2; place it at createScene`);
     if (d.lightmap !== undefined && scene.lightmaps === null) fail(`${where} names a lightmap the scene has none of`);
+    // A hooked material on a mesh its hook cannot draw: refused here, as the spawn at the publish point must not fail.
+    const mesh = added ? meshes!.descs[d.mesh - meshes!.first] : meshes?.replaced.find((p) => p.index === d.mesh)?.desc ?? edits.meshes[d.mesh]!;
+    mesh.submeshes.forEach((sm, j) => {
+      const c = d.materials?.[j], s = c === undefined ? sm.material : slot(c, where);
+      checkGlHooked(scene, edits, materials, mesh, s, c ?? contentAt(edits, plan, materials, s), where);
+    });
     return {
       ...d, mesh: a, position: d.position ?? [0, 0, 0], rotation: d.rotation ?? [0, 0, 0, 1], scale: d.scale ?? 1,
       ...(d.materials !== undefined ? { materials: d.materials.map((c) => slot(c, where)) } : {}),
@@ -681,6 +738,8 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
     edits.groupKeys[g] = undefined;
     edits.freeGroups.push(g);
   }
+  // The first caster a vertex hook moves, or the last one gone, changes how the shadow views draw.
+  if (m !== null || plan.release.materials.length > 0) bindLiveHooks(set, scene.shadows, edits.materials, edits.hooks, scene.fieldLayout?.vec4s ?? 0);
   for (const index of plan.release.meshes) {
     const a = edits.meshArena[index];
     if (a >= 0) {
