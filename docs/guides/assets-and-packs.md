@@ -89,6 +89,39 @@ const pack = await fetchPackStream(new URL(`levels/forest-${family}.bin`, docume
 const level = await packLevel(pack, placements, { compression: engine.caps });
 ```
 
+### Compress a picture while it loads
+
+Set `compress: true` on a texture to have the engine compress its picture on the GPU. Use it for pictures that no pack prepared: user uploads, generated textures, or a pack without variants.
+
+```ts
+const content = await pack.content();
+const scene = await engine.createScene({
+  meshes: content.meshes,
+  materials: content.materials,
+  textures: content.textures.map((texture) => ({ ...texture, compress: true })),
+  statics: placeModel(content, 'room', [0, 0, 0]),
+});
+```
+
+Color and data then take 1 byte per texel in GPU memory where RGBA8 takes 4, and a normal map takes 1 where RG8 takes 2. The engine picks BC7 and BC5, or ASTC 4 × 4 on a device without BC. The picture still downloads and decodes as before.
+
+Twelve decoded pictures of 2,048 × 2,048 texels with mips (four color, four normal, four ORM), from the upload call to the GPU's last command:
+
+| Upload | GPU memory | WebGPU | WebGL 2 |
+| --- | --- | --- | --- |
+| Uncompressed | 213.3 MiB | 34 ms | 150 ms |
+| BC7 and BC5 | 64.0 MiB | 170 ms | 525 ms |
+| ASTC 4 × 4 | 64.0 MiB | 96 ms | 506 ms |
+
+These are medians of three runs on an Apple M5 in Chrome 159, by `examples/compress-check` at `a04ec73d`. In the same check BC came within 0.3 dB of the packer's encoder, and ASTC lost up to 10 dB against it.
+
+Block compression shows most where three colors meet within 4 texels. A material whose `alphaCutoff` crosses a soft alpha gradient gets a slightly ragged edge, so keep such a mask uncompressed.
+
+> [!NOTE]
+> The first compressed load in a browser also compiles the shaders, off the main thread. The scene waits for them: 0.8 to 2.0 s on WebGPU and 1.2 to 2.6 s on WebGL 2 in the check above. The browser and the driver then keep them, and a later visit's first load took 32 to 53 ms for nine small pictures.
+
+Prefer variants from the packer when you can: they need no work at load, and the packer's ASTC encoder loses less detail. A texture that a scene edit writes to cannot be compressed. The [reference](../reference/api/content-and-geometry.md#pictures-compressed-while-they-load) lists the formats and the pictures that stay uncompressed.
+
 ### How special glTF features pack
 
 Groups over 65,535 vertices split into `<mesh>/0`, `<mesh>/1`, ... sharing one quantization box so seams stay exact with `uint16` indices. `EXT_mesh_gpu_instancing` expands into model-space geometry parts (`<node>[k]`) up to `2²⁶` vertices (skinned instanced nodes are rejected). Non-skinned animated nodes become a synthesized skeleton named `nodes` (up to 256 joints, joint 0 = `(root)`) so you can animate and attach objects to moving wheels or doors like any character. Morph targets pack as one mesh per morphed node (`<model>#morph:<node>`) with `snorm16` deltas, widened culling bounds, and `sampled-f32` clip weight tracks. Point and line primitives (`POINTS`, `LINES`, `LINE_STRIP`, `LINE_LOOP`) pack as the model's point and line sets, read with `pack.lines(model)`. For material rules, see [glTF material handling](materials.md#gltf-material-handling-in-npx-zorzajs-pack).

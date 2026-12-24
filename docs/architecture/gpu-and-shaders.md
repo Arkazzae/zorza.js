@@ -13,6 +13,15 @@ The engine scope owns shared resources: frame and post uniforms, environment cub
 
 Texture uploads (`src/render/materials.ts`, validated up front in `texture-sources.ts`) copy `ImageBitmap` via `copyExternalImageToTexture` (`premultipliedAlpha: false`), read canvases via `createImageBitmap(canvas, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })`, and upload `ImageData` or raw pixel objects via `writeTexture` byte for byte (keeping R and G for `rg8unorm` normals, and shrinking sources larger than `knobs.textureMaxSize` through a bitmap). Mipmaps generate on the GPU via `shaders/mipmap.wgsl.ts` unless `mipmaps: false`.
 
+Pictures that ask for `compress` take another path, loaded on request (`src/render/texture-encoder-webgpu.ts`, `src/render/gl/texture-encoder.ts`). Each is uploaded into a scratch texture with the mips an uncompressed one gets, and every level is encoded from those stored bytes:
+
+- **WebGPU.** Compute shaders (`shaders/block-bc.wgsl.ts`, `block-astc.wgsl.ts`) write the blocks to one storage buffer, and `copyBufferToTexture` fills the block texture.
+- **WebGL 2.** A fragment shader (`shaders/gl/block-bc.glsl.ts`, `block-astc.glsl.ts`) draws each block as one `RGBA32UI` texel. `readPixels` moves them into a pixel buffer, which `compressedTexSubImage2D` reads. The blocks never reach the page's memory.
+- **Slices.** At most 65,536 blocks go out at once, and at most two slices are in flight, so frames keep running during an edit.
+- **Memory.** The ledger and the memory inspector count the block bytes. The scratch texture and buffers belong to the same scope and are released as soon as their work is submitted.
+- **Encoder.** BC7 tries modes 4, 5 and 6 and BC5 is two BC4 blocks, as in the packer (`src/pack/bc.ts`). ASTC tries one weight plane and two, a small part of what `src/pack/astc.ts` tries.
+- **ETC2.** A device that samples ETC2 alone has no encoder and keeps RGBA8.
+
 ## Bind groups (`src/render/bindings.ts`)
 
 Bind-group layouts and WGSL declarations come from one table:

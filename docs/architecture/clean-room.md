@@ -21,6 +21,7 @@ Zorza.js ships zero runtime dependencies and uses no WebAssembly ([`ARCHITECTURE
 | ASTC LDR encoder & decoder (all 14 2D footprints) | `src/pack/astc.ts`, `src/pack/astc-decode.ts` | Khronos Data Format Specification 1.4 (ASTC, ISE trits & quints) |
 | ETC2 / EAC encoder & decoder | `src/pack/etc2.ts`, `src/pack/etc2-decode.ts` | Khronos Data Format Specification 1.4 (ETC2 & EAC) |
 | BC7 / BC5 encoder & decoder | `src/pack/bc.ts`, `src/pack/bc-decode.ts` | Khronos Data Format Specification 1.4 (BPTC & RGTC) |
+| BC7, BC5 and ASTC 4 × 4 encoders on the GPU | `shaders/block-*.wgsl.ts`, `shaders/gl/block-*.glsl.ts` | Khronos Data Format Specification 1.3 (BPTC, RGTC & ASTC) |
 | Basis Universal (`ETC1S` & `UASTC`) + KTX 2.0 | `src/pack/etc1s.ts`, `src/pack/uastc.ts`, `src/pack/ktx2.ts`, `src/pack/basis.ts` | Khronos KTX 2.0 & Data Format Specification 1.4 |
 | Octahedral impostor software rasterizer | `src/pack/impostor.ts` | 3×3 supersampled orthographic CPU rasterizer with alpha test & dilation |
 | Zstandard decoder | `src/pack/zstd.ts` | RFC 8878 (Zstandard Compression, FSE & Huffman) |
