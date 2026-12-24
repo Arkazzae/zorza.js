@@ -43,6 +43,8 @@ export const GPU_CASES: readonly GpuCase[] = [
     params: name === 'fallback' ? 'fallback=1' : 'family=' + name,
     prepare: ['bench/gen/compressed-check.ts', 'dist/examples/compressed-check'],
   }, 'compressed-check')),
+  example('compress-check', 'both', { params: 'backend=webgpu' }),
+  example('compress-astc', 'both', { params: 'family=astc' }, 'compress-check'),
   example('identical-meshes-check', 'both'),
   example('material-presets-check', 'both'),
   example('glass-scale-check', 'both'),
