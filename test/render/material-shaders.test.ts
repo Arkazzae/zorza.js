@@ -13,7 +13,7 @@ import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { resolveMaterial, type ResolvedContent } from '../../src/render/content-defaults.ts';
-import { EDIT_DESC_CHECKS } from '../../src/render/edit-checks.ts';
+import { editDescChecks } from '../../src/render/edit-checks.ts';
 import { CUSTOM_VARIANT_FIRST } from '../../src/render/forward-variants.ts';
 import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
 import { checkHookDesc, createHookRegistry, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
@@ -122,7 +122,7 @@ test('a material naming a definition becomes its hooked material, with its blend
   bad({ name: 'x', shader: 'plain', alphaMode: 'mask' }, /alphaMode 'mask', but shader 'plain' blends 'opaque'/);
   bad({ name: 'x', shader: 'plain', doubleSided: true }, /culls back faces/);
   bad({ name: 'x', shader: 'plain' }, /display-space fog/, 'srgb');
-  assert.throws(() => EDIT_DESC_CHECKS.material({ name: 'x', shader: 'plain' } as never, 0, 0), /cannot name a shader definition yet/);
+  assert.throws(() => editDescChecks().material({ name: 'x', shader: 'plain' } as never, 0, 0), /cannot name a shader definition yet/);
 });
 
 const ground = buildMesh({ name: 'ground', positions: [-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], indices: [0, 2, 1, 0, 3, 2] });

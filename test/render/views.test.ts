@@ -518,8 +518,8 @@ test('WebGL 2: two view lists prepared at once on first use both draw and give t
 });
 
 test('an edit cannot add or replace a view target texture', async () => {
-  const { EDIT_DESC_CHECKS } = await import('../../src/render/edit-checks.ts');
-  assert.throws(() => EDIT_DESC_CHECKS.texture({ name: 't', target: { width: 64, height: 64 } } as never, 3), /texture 3: .*cannot be a view target/);
+  const { editDescChecks } = await import('../../src/render/edit-checks.ts');
+  assert.throws(() => editDescChecks().texture({ name: 't', target: { width: 64, height: 64 } } as never, 3), /texture 3: .*cannot be a view target/);
 });
 
 test('every frame draws its visible chunks nearest the eye first, from last frame\'s order', async () => {
