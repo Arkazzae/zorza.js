@@ -17,7 +17,15 @@
 //            chunk recorded again; against a fresh build with the new image;
 //   reshape  a mesh placed twice as statics and spawned once replaced by another shape (other vertex and index
 //            counts and box): the statics' chunks recorded again, the dynamic instance's records written again;
-//            against a fresh build with the new shape.
+//            against a fresh build with the new shape;
+//   impostor baked impostors and an impostor material of the edit's own, beside a crate it adds;
+//   view     statics added under a live view target, one of them for the map camera alone;
+//   attribute a vertex attribute a hook reads, updated by an edit;
+//   hook     materials with hooks added by an edit: a vertex hook no material named before it (its parameters, its
+//            texture read in the vertex stage, the frame's time, its shadow), a surface hook the scene draws with
+//            already (parameters and texture of its own) and one that casts no shadow, on statics, a spawned instance
+//            and one given the material later, in the slots of a level the edit before released; against a fresh build
+//            at the same frame, with temporal antialiasing too.
 // Every edited scene also checks that nothing compiled inside a frame. backend=webgl2 runs them on WebGL 2
 // (src/render/gl/edit-gl.ts), where the growth check asks only that the set grew past its count. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/edit-check/index.html --frames 3
@@ -453,6 +461,114 @@ async function renderImpostor(tier: Tier, how: 'edited' | 'fresh'): Promise<{ fi
   }
 }
 
+// ---- hook
+
+const HOOKS = [
+  {
+    // Waves along x with time, its height a parameter times a texel of its texture.
+    name: 'wave', maxDisplacement: 1, castShadows: true, params: { height: 'f32', speed: 'f32' }, textures: ['profile'],
+    wgsl: `fn vertex(v: VertexHookIn) -> VertexHookOut {
+  let r = textureSampleLevel(profile, hookSampler, v.uv, 0.0).r;
+  let lift = sin(v.position.x * 4.0 + v.time * v.params.speed) * v.params.height * r;
+  return VertexHookOut(v.position + vec3f(0.0, 0.0, lift), v.normal, v.tangent);
+}`,
+  },
+  {
+    name: 'paint', castShadows: true, params: { amount: 'f32' }, textures: ['coat'],
+    wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = mix(s.base, textureSample(coat, hookSampler, s.uv).rgb, s.params.amount); return o; }',
+  },
+  { name: 'ghost', castShadows: false, wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.emissive = s.base * 0.3; return o; }' },
+];
+
+/** A cloth of 24 × 8 quads standing on the ground, facing +z. */
+function cloth(material: number): MeshDesc {
+  const positions: number[] = [], uvs: number[] = [], indices: number[] = [], nx = 25, ny = 9;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    positions.push((i / (nx - 1) - 0.5) * 2.4, 0.3 + j / (ny - 1) * 1.2, 0);
+    uvs.push(i / (nx - 1), 1 - j / (ny - 1));
+  }
+  for (let j = 0; j + 1 < ny; j++) for (let i = 0; i + 1 < nx; i++) {
+    const a = j * nx + i, b = a + nx;
+    indices.push(a, a + 1, b + 1, a, b + 1, b);
+  }
+  return buildMesh({ name: 'cloth', positions, uvs, indices, material });
+}
+
+/**
+ * Hooked materials an edit adds ('edited'), built with the scene ('fresh'), or built without their hooks ('plain').
+ * 'fresh' and 'plain' run on to frame `until`, the edited scene's last, so that the hook's time agrees. With `taa` the
+ * history starts afresh a few frames before the last one, at the same frame in both.
+ */
+async function renderHook(tier: Tier, how: 'edited' | 'fresh' | 'plain', taa: boolean, until = 0): Promise<{ final: Uint8ClampedArray; frames: number; late: number }> {
+  const { engine, canvas } = await engineOn(tier);
+  try {
+    engine.post.taa = taa;
+    const camera = engine.createCamera();
+    lookAt(camera, 0.5, 3, 7, 0, 0.7, 0);
+    const clock = { f: 0 };
+    const crate = box('crate', 0.45, 0.45, 0.45);
+    const base: SceneContent = {
+      textures: [checker('coat', [200, 80, 60, 255], [240, 220, 180, 255])],
+      materials: [{ name: 'ground', color: [0.55, 0.55, 0.5] }, { name: 'crate', color: [0.5, 0.6, 0.7], roughness: 0.6 },
+        { name: 'painted', color: [0.5, 0.6, 0.7], hook: 'paint', hookParams: { amount: 0.5 }, hookTextures: { coat: 0 } }],
+      meshes: [ground, { ...crate, submeshes: crate.submeshes.map((sm) => ({ ...sm, material: 1 })) }],
+      statics: [{ mesh: 0 }, { mesh: 1, position: [-2.8, 0.05, 1.6], materials: [2] }], lights: [LIGHT],
+    };
+    const hooked = how !== 'plain';
+    // What the edit adds, by the indices its textures, materials and mesh take.
+    const textures = [checker('stripes', [40, 90, 200, 255], [250, 250, 240, 255], 1), checker('profile', [255, 255, 255, 255], [140, 140, 140, 255], 4)];
+    const materials = (t: number, height: number): MaterialDesc[] => [
+      { name: 'wave', colorTexture: t, doubleSided: true, roughness: 0.8, ...(hooked ? { hook: 'wave', hookParams: { height, speed: 5 }, hookTextures: { profile: t + 1 } } : {}) },
+      { name: 'paint', color: [0.3, 0.7, 0.4], ...(hooked ? { hook: 'paint', hookParams: { amount: 0.8 }, hookTextures: { coat: t } } : {}) },
+      { name: 'ghost', color: [0.7, 0.4, 0.8], ...(hooked ? { hook: 'ghost' } : {}) },
+    ] as MaterialDesc[];
+    const statics = (m: number, mesh: number): StaticInstanceDesc[] => [
+      { mesh, position: [-0.6, 0.05, 0.2] }, { mesh, position: [1.6, 0.05, -1.8], rotation: [0, Math.sin(0.3), 0, Math.cos(0.3)] },
+      { mesh: 1, position: [2.6, 0.05, 1.4], materials: [m + 1] }, { mesh: 1, position: [1.2, 0.05, 2.2], materials: [m + 2] },
+    ];
+    const full: SceneContent = {
+      ...base, textures: [...base.textures!, ...textures], materials: [...base.materials!, ...materials(1, 0.2)],
+      meshes: [...base.meshes, cloth(3)], statics: [...base.statics!, ...statics(3, 2)],
+    };
+    const scene = await engine.createScene(how === 'edited' ? base : full, { editable: true, hooks: HOOKS } as SceneOptions);
+    let wave = 3, mesh = 2;
+    if (how === 'edited') {
+      settle(engine, scene, camera, canvas, clock);
+      // A level with the same hooks first, released again: the next one takes its slots, groups and arena entries.
+      const level = (edit: ReturnType<Scene['edit']>, group: number, height: number): void => {
+        const t = edit.addTextures(textures, { group });
+        wave = edit.addMaterials(materials(t, height), { group });
+        mesh = edit.addMeshes([cloth(wave)], { group });
+        edit.addStatics(statics(wave, mesh).map((s) => ({ ...s, group })));
+      };
+      const first = scene.edit();
+      level(first, 1, 0.6);
+      await publish(engine, scene, camera, first, clock);
+      settle(engine, scene, camera, canvas, clock);
+      const gone = scene.edit();
+      gone.releaseGroup(1);
+      await publish(engine, scene, camera, gone, clock);
+      settle(engine, scene, camera, canvas, clock);
+      const second = scene.edit();
+      level(second, 2, 0.2);
+      await publish(engine, scene, camera, second, clock);
+      until = clock.f + 12;
+    }
+    // A cloth of the game's, a crate given the painted material, and the parameter of every cloth written.
+    scene.add(mesh, { position: [-2.6, 0.05, -1.6] });
+    scene.add(1, { position: [0.2, 0.05, 2.6] }).material = wave + 1;
+    if (hooked) scene.materials[wave].params.height = 0.32;
+    while (clock.f < until) {
+      if (taa && clock.f === until - 6) engine.cut();
+      engine.frame(scene, camera, clock.f++ * 1000 * FIXED_DT);
+    }
+    return { final: readCanvas(canvas), frames: clock.f, late: engine.stats.lateCompiles };
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
 // ---- view
 
 /** Visibility bits: the world (both cameras), what only the map camera draws, and the screen only the main camera draws. */
@@ -578,6 +694,17 @@ async function main(): Promise<void> {
     const impDiff = diffImages(imp.final, impFresh.final, W, H);
     check(`${tier}: impostor: impostors, a crate and an impostor material added by an edit as a fresh build draws them`, impDiff.pixels === 0, { pixels: impDiff.pixels, maxDiff: impDiff.maxDiff, at: impDiff.at });
     check(`${tier}: impostor: nothing compiled inside a frame`, imp.late === 0, { lateCompiles: imp.late });
+
+    for (const taa of [false, true]) {
+      const name = `${tier}: hook${taa ? ', temporal antialiasing' : ''}`;
+      const hk = await renderHook(tier, 'edited', taa), hkFresh = await renderHook(tier, 'fresh', taa, hk.frames);
+      const hookDiff = diffImages(hk.final, hkFresh.final, W);
+      check(`${name}: hooked materials an edit adds as a fresh build draws them, shadows included`, hookDiff.pixels === 0, { pixels: hookDiff.pixels, maxDiff: hookDiff.maxDiff, at: hookDiff.at });
+      check(`${name}: nothing compiled inside a frame`, hk.late === 0, { lateCompiles: hk.late });
+      if (taa) continue;
+      const without = diffImages(hk.final, (await renderHook(tier, 'plain', taa, hk.frames)).final, W);
+      check(`${name}: the hooks show`, without.pixels > 1000, { pixels: without.pixels });
+    }
   }
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
