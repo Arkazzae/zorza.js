@@ -65,7 +65,7 @@ const content = {
 | `ormTexture` | `'orm'` | Linear: **R** occlusion, **G** roughness, **B** metallic |
 | `emissiveTexture` | `'emissive'` | sRGB emission |
 
-A texture's source can be an `ImageBitmap`, canvas, `ImageData`, raw pixels (`{ width, height, data }`), encoded bytes (`bytes`, `mime`), or pre-compressed levels (`compressed`). The engine generates a full mip chain for image sources unless `mipmaps: false`.
+A texture's source can be an `ImageBitmap`, canvas, `ImageData`, raw pixels (`{ width, height, data }`), encoded bytes (`bytes`, `mime`), or pre-compressed levels (`compressed`). The engine generates a full mip chain for image sources unless `mipmaps: false`. With `compress: true` it also [compresses the picture on the GPU](assets-and-packs.md#compress-a-picture-while-it-loads).
 
 - **Samplers.** One sampler serves every texture on a material (`wrap: 'repeat' | 'clamp'`, or explicit `sampler` with `addressModeU`/`V`, `magFilter`, `minFilter`, `mipmapFilter`). Anisotropy uses the tier level (`1`, `4`, `8`, or `16`) when all filters are `'linear'`. Materials with matching textures and sampler state share a bind group.
 - **Static placement.** `uvScaleOffset: [scaleU, scaleV, offsetU, offsetV]` tiles and offsets all slots at zero per-frame cost. `normalUv`, `ormUv`, and `emissiveUv` place individual slots as a 2×3 affine transform `[a, b, c, d, tx, ty]`.
