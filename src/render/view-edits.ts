@@ -24,7 +24,7 @@ export function checkViewTargetEdit(
     if (targets.has(i)) fail(`scene edit: texture ${i} is a view target (TextureDesc.target), which an edit cannot release or replace yet`);
   }
   plan.addMaterials.descs.forEach((m, k) => {
-    if (samples(m, targets)) fail(`scene edit: material ${plan.addMaterials.first + k} (${m.name}) samples a view target, which a material an edit adds cannot yet; add it at createScene`);
+    if (samples(m, targets) || Object.values(m.hookTextures ?? {}).some((t) => targets.has(t))) fail(`scene edit: material ${plan.addMaterials.first + k} (${m.name}) samples a view target, which a material an edit adds cannot yet; add it at createScene`);
   });
   const allMeshes = [...meshes];
   plan.addMeshes.descs.forEach((d, k) => { allMeshes[plan.addMeshes.first + k] = d; });
