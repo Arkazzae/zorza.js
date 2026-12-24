@@ -9,11 +9,14 @@ import { fail } from '../core/assert.ts';
 import { resolveMaterial, resolveTexture } from './content-defaults.ts';
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../scene-contract/content-types.ts';
 import { COAT } from './coat.ts';
-import { coatCode, declaresCoat, validateMaterial } from './materials.ts';
+import type { EditHooks } from './backend.ts';
+import { MATERIAL_FLOATS } from './material-layout.ts';
+import { checkHookTextures, coatCode, declaresCoat, hookId, materialFeatures, validateMaterial, writeHookParams } from './materials.ts';
 import { formatFor, textureSourceKind } from './texture-decode.ts';
 import { validateMesh } from './meshes.ts';
 import { checkStaticScale } from './stretch-plan.ts';
 import { namesShader } from './hook-core.ts';
+import { checkHookFields } from './hook-streams.ts';
 
 /** Fails unless `a` holds `n` finite numbers. */
 function finite(a: ArrayLike<number>, n: number, where: string): void {
@@ -21,8 +24,14 @@ function finite(a: ArrayLike<number>, n: number, where: string): void {
   for (let k = 0; k < n; k++) if (!Number.isFinite(a[k])) fail(`${where} has a non-finite number`);
 }
 
-/** The checks, shaped as the scene editor takes them (src/scene/edit-ledger.ts EditDescChecks). */
-export const EDIT_DESC_CHECKS = {
+/** A scene created without hooks: a material naming one is refused. */
+const NO_HOOKS: EditHooks = { byName: new Map(), fog: null, glassFallback: false, fields: null };
+
+/**
+ * The checks, shaped as the scene editor takes them (src/scene/edit-ledger.ts EditDescChecks). `hooks`: what the scene
+ * was built with, which a hooked material an edit adds is checked against as createScene checks its own.
+ */
+export const editDescChecks = (hooks: EditHooks = NO_HOOKS) => ({
   mesh(desc: MeshDesc, index: number, materialCount: number): void {
     validateMesh(desc, index, materialCount);
   },
@@ -38,16 +47,20 @@ export const EDIT_DESC_CHECKS = {
     formatFor(t);
   },
   material(desc: MaterialDesc, index: number, textureCount: number): void {
-    // A portable hook is resolved against the hooks the scene registered when it was built (hooks.ts), which an edit's
-    // materials do not reach yet.
-    if (desc !== null && typeof desc === 'object' && (desc as { hook?: unknown }).hook !== undefined) {
-      fail(`material ${index} (${desc.name}): a material an edit adds cannot use a hook yet`);
-    }
-    // Nor a rung-2 definition (material-shaders.ts) yet.
+    // A rung-2 definition (material-shaders.ts) is a whole program with a blend and a cull of its own: not yet.
     if (namesShader(desc)) fail(`material ${index} (${desc.name}): a material an edit adds cannot name a shader definition yet`);
     // Staging is synchronous, so a coat's code (coat.ts) comes with the editor, and the edit's build reads it too.
     if (declaresCoat(desc)) coatCode.m ??= COAT;
-    validateMaterial(resolveMaterial(desc, index), index, textureCount);
+    const m = resolveMaterial(desc, index);
+    validateMaterial(m, index, textureCount);
+    // A portable hook is one of those the scene registered when it was built (SceneOptions.hooks): its name, what it
+    // cannot be combined with, its parameters, textures and instance fields. What the device has room for (the hook's
+    // textures beside the engine's) and the mesh it is drawn on are the prepare's to check.
+    if (hookId(m, index, materialFeatures(m, hooks.fog, hooks.glassFallback), hooks.byName) === 0) return;
+    const def = hooks.byName.get(m.hook!)!;
+    writeHookParams(m, index, def, new Float32Array(MATERIAL_FLOATS), 0);
+    checkHookTextures(m, index, def, textureCount);
+    checkHookFields(def, hooks.fields);
   },
   static(desc: StaticInstanceDesc, index: number): void {
     if (desc.position !== undefined) finite(desc.position, 3, `static ${index}: position`);
@@ -55,4 +68,4 @@ export const EDIT_DESC_CHECKS = {
     if (desc.rotation !== undefined) finite(desc.rotation, 4, `static ${index}: rotation`);
     if (desc.scale !== undefined) checkStaticScale(desc.scale, index);
   },
-};
+});

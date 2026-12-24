@@ -8,7 +8,7 @@ import type { GlBackend } from './render/gl/renderer.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import type { SceneContent } from './scene-contract/content-types.ts';
 import { forgetReleasedItems } from './render/dynamic-draws.ts';
-import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
+import { editDescChecks } from './render/edit-checks.ts';
 import type { MaterialEntry, Material } from './scene/material-object.ts';
 import { indexByName, type NamedObjects } from './scene/object-names.ts';
 import { ledgerFromContent } from './scene/edit-ledger.ts';
@@ -45,7 +45,7 @@ export function createEditor(backend: RenderBackend, internal: SceneCore, conten
   };
   return createSceneEditor(queue, ledgerFromContent(content), applier, {
     // createScene's checks of each description, at the call that stages it.
-    sceneCore: internal, checks: EDIT_DESC_CHECKS,
+    sceneCore: internal, checks: editDescChecks(internal.editHooks),
     countLive: (meshes, materials) => {
       const map = internal.meshArena, slots = internal.materialSlot;
       if (map === undefined || slots === undefined) {

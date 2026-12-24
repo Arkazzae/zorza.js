@@ -124,7 +124,7 @@ test('a bad description throws at the call that stages it, with createScene\'s m
     ['mesh', () => edit.addMeshes([short]), /mesh 1 \(panel\): \d+ vertex bytes, expected 4 × \d+/],
     ['texture', () => edit.addTextures([{ name: 'n', usage: 'normal', colorSpace: 'srgb', image: { width: 1, height: 1, data: new Uint8Array(4) } }]), /texture n: normal must be linear/],
     ['material', () => edit.addMaterials([{ name: 'odd', alphaMode: 'dither' as 'opaque' }]), /material 1 \(odd\): bad alphaMode dither/],
-    ['hooked material', () => edit.addMaterials([{ name: 'hooked', hook: 'sway' } as never]), /material 1 \(hooked\): a material an edit adds cannot use a hook yet/],
+    ['hooked material', () => edit.addMaterials([{ name: 'hooked', hook: 'sway' } as never]), /material 1 \(hooked\): hook 'sway' is not one of the scene's hooks \(SceneOptions\.hooks\)/],
     ['static', () => edit.addStatics([{ mesh: 0, scale: 0 }]), /static 1: scale must be a finite number other than 0/],
     ['static position', () => edit.addStatics([{ mesh: 0, position: [0, Number.NaN, 0] }]), /static 1: position has a non-finite number/],
   ];
