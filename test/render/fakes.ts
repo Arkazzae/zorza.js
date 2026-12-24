@@ -147,10 +147,11 @@ export interface FakeWebGpu {
  * through a bind group, a bundle or a view), a write to one, a null where a pass expects an object,
  * or any call on a destroyed device throws and is listed in `misuse`. With `lostDeviceNoOps` a
  * destroyed device behaves as a browser's does instead: its calls go on returning (invalid) objects.
- * With `slowPipelines` a pipeline resolves a macrotask later, so a scene build pauses where it awaits them.
+ * With `slowPipelines` a pipeline resolves a macrotask later, so a scene build pauses where it awaits them, and with
+ * `slowWork` so does the queue's onSubmittedWorkDone.
  */
 export function installFakeWebGpu(options: {
-  timestamps?: boolean; width?: number; height?: number; lostDeviceNoOps?: boolean; slowPipelines?: boolean;
+  timestamps?: boolean; width?: number; height?: number; lostDeviceNoOps?: boolean; slowPipelines?: boolean; slowWork?: boolean;
   validationErrorAt?: number;
   /** Further optional features the adapter offers (texture-compression-bc, …). */
   features?: readonly string[];
@@ -316,6 +317,7 @@ export function installFakeWebGpu(options: {
             return recorder(refs);
           },
           copyBufferToBuffer(a: Refs, _ao: number, b: Refs): void { refs.push(a, b); },
+          copyBufferToTexture(a: { buffer: Refs }, b: { texture: Refs }): void { refs.push(a.buffer, b.texture); },
           copyTextureToTexture(a: { texture: Refs }, b: { texture: Refs }): void { refs.push(a.texture, b.texture); },
           copyTextureToBuffer(a: { texture: Refs }, b: { buffer: Refs }): void { refs.push(a.texture, b.buffer); },
           resolveQuerySet(q: Refs, _first: number, _count: number, b: Refs): void { refs.push(q, b); },
@@ -330,6 +332,10 @@ export function installFakeWebGpu(options: {
           alive('submit');
           for (const cb of list) checked(cb, 'submit');
           submitCount++;
+        },
+        onSubmittedWorkDone(): Promise<void> {
+          alive('onSubmittedWorkDone');
+          return options.slowWork ? new Promise((resolve) => setTimeout(resolve, 0)) : Promise.resolve();
         },
       },
     };
