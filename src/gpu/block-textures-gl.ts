@@ -1,8 +1,9 @@
 // Block-compressed textures on WebGL 2: immutable storage of the format's internal format, taken from its extension
-// object, with every level written as given; the ledger (resources.ts) counts their block bytes. A format's extension
-// is enabled (getExtension) when a texture of it is made. Only the WebGL 2 texture upload (render/gl/texture-upload.ts)
-// imports this module, so it and the format table (block-formats.ts) arrive with that dynamic import and no start
-// downloads them (tools/check-architecture.ts LAZY).
+// object, with every level written as given, or filled by the block encoder of pictures compressed at load
+// (render/gl/texture-compress.ts); the ledger (resources.ts) counts their block bytes. A format's extension is enabled
+// (getExtension) when a texture of it is made. Only code the WebGL 2 texture upload (render/gl/texture-upload.ts)
+// loads on request imports this module, so it and the format table (block-formats.ts) arrive with a dynamic import and
+// no start downloads them (tools/check-architecture.ts LAZY).
 
 import { EngineError } from '../core/assert.ts';
 import { BLOCK_FORMAT_INFO, checkCompressedLevels, compressedBytes, type BlockSupport } from './block-formats.ts';
@@ -66,39 +67,52 @@ export function glBlockFormat(gl: WebGL2RenderingContext, format: BlockFormat): 
 export function createGlCompressedTexture(
   owner: GlOwner, mem: GpuMemory, label: string, src: CompressedLevels, sampledAs?: GPUTextureFormat,
 ): GlTexture & TextureSampledAs {
-  checkOpen(mem, label);
   checkCompressedLevels(label, src);
   const gl = owner.gl, internalFormat = glBlockFormat(gl, src.format);
+  const texture = createGlBlockTexture(owner, mem, label, src.format, internalFormat, src.width, src.height, src.levels.length, compressedBytes(src), sampledAs);
+  for (let i = 0; i < src.levels.length; i++) {
+    const w = Math.max(1, src.width >> i), h = Math.max(1, src.height >> i);
+    gl.compressedTexSubImage2D(gl.TEXTURE_2D, i, 0, 0, w, h, internalFormat!, src.levels[i]);
+  }
+  return texture;
+}
+
+/**
+ * The WebGL 2 counterpart of block-textures-webgpu.ts createBlockTexture: immutable storage of a block format with
+ * `levels` mip levels of `bytes` in all and nothing in them yet, left bound to TEXTURE_2D on the active unit.
+ * `internalFormat` is the format's glBlockFormat; null, a context without its extension, is refused.
+ */
+export function createGlBlockTexture(
+  owner: GlOwner, mem: GpuMemory, label: string, format: BlockFormat, internalFormat: GLenum | null, width: number, height: number, levels: number,
+  bytes: number, sampledAs?: GPUTextureFormat, uploadBytes = bytes,
+): GlTexture & TextureSampledAs {
+  checkOpen(mem, label);
+  const gl = owner.gl;
   if (internalFormat === null) {
-    throw new EngineError(`${label}: this WebGL 2 context cannot sample ${src.format} textures (no ${extensionOf(src.format)[0]})`);
+    throw new EngineError(`${label}: this WebGL 2 context cannot sample ${format} textures (no ${extensionOf(format)[0]})`);
   }
   const handle = gl.createTexture();
   if (handle === null) throw new EngineError(`${label}: WebGL could not create a texture (context lost?)`);
   gl.bindTexture(gl.TEXTURE_2D, handle);
-  gl.texStorage2D(gl.TEXTURE_2D, src.levels.length, internalFormat, src.width, src.height);
-  for (let i = 0; i < src.levels.length; i++) {
-    const w = Math.max(1, src.width >> i), h = Math.max(1, src.height >> i);
-    gl.compressedTexSubImage2D(gl.TEXTURE_2D, i, 0, 0, w, h, internalFormat, src.levels[i]);
-  }
-  const uploadBytes = compressedBytes(src);
+  gl.texStorage2D(gl.TEXTURE_2D, levels, internalFormat, width, height);
   const texture: GlTexture & TextureSampledAs = {
-    label, gl, handle, width: src.width, height: src.height, layers: 1, sampledAs, uploadBytes,
+    label, gl, handle, width, height, layers: 1, sampledAs, uploadBytes,
     destroy: () => { if (!owner.lost) gl.deleteTexture(handle); },
   };
-  return record(mem, texture, COUNT_TEXTURE, uploadBytes);
+  return record(mem, texture, COUNT_TEXTURE, bytes);
 }
 
 /** For the memory inspector, as resources-gl.ts watchGlShapes, for block-compressed textures. */
 export function watchGlCompressedShapes(shape: GlShape): () => void {
-  const create = createGlCompressedTexture;
+  const create = createGlBlockTexture;
   // @ts-expect-error a module may reassign its own function declaration (resources.ts watchMemory)
-  createGlCompressedTexture = (...args: Parameters<typeof create>): ReturnType<typeof create> => {
-    const made = create(...args), src = args[3];
-    shape(made, src.format, src.levels.length, 1);
+  createGlBlockTexture = (...args: Parameters<typeof create>): ReturnType<typeof create> => {
+    const made = create(...args);
+    shape(made, args[3], args[7], 1);
     return made;
   };
   return () => {
     // @ts-expect-error as above
-    createGlCompressedTexture = create;
+    createGlBlockTexture = create;
   };
 }
