@@ -19,7 +19,7 @@ import type { ResolvedStatic } from './content-defaults.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { prepareBundleBatches } from './forward-pass.ts';
 import { FEATURE_GLASS, FEATURE_VOLUME_FADE, type MaterialSet } from './materials.ts';
-import { hookMeshProblem } from './hook-streams.ts';
+import { checkHookedPlacement } from './hook-streams.ts';
 import { buildMeshArena, type GeometryTable } from './meshes.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { createDrawList } from './draw-list.ts';
@@ -114,12 +114,11 @@ export async function prepareStatics(
         : content[s.mesh]?.submeshes.some((sm, j) => (materials.featuresOf[s.materials?.[j] ?? sm.material] & (FEATURE_GLASS | FEATURE_VOLUME_FADE)) !== 0) ? 'has a glass or volume-faded material'
           : null;
     if (why !== null) fail(`scene edit: static ${i} ${why}, which an edit does not place yet; place it at createScene`);
-    // A hooked material on a mesh without the vertex attributes its hook reads, as createScene refuses it.
+    // A hooked material on a mesh its hook cannot draw, as createScene refuses it.
     const mesh = content[s.mesh];
     mesh?.submeshes.forEach((sm, j) => {
       const m = s.materials?.[j] ?? sm.material, hook = materials.hookOf?.[m] ?? 0;
-      const problem = hook === 0 ? null : hookMeshProblem(mesh, r.forward.hooks.list[hook]!);
-      if (problem !== null) fail(`scene edit: static ${i}: material ${contentOf(m)} (${materials.names[m]}): ${problem}`);
+      if (hook !== 0) checkHookedPlacement(mesh, r.forward.hooks.list[hook]!, `scene edit: static ${i}`, contentOf(m), materials.names[m]);
     });
     return s;
   });
@@ -127,7 +126,7 @@ export async function prepareStatics(
     if (st.chunks.spawned.has(i)) fail(`scene edit: static ${i} is drawn as a dynamic instance (glass or volume fade), which an edit does not remove yet`);
   }
   // Read from the set as the edit leaves it: a slot it gives a material, or one past a grown set's old room.
-  const noCast = st.noCast === null ? null : (m: number): boolean => st.noCast!(materials, m);
+  const noCast = (m: number): boolean => st.noCast(materials, m);
   const { chunks, touched } = editStaticChunks(st.chunks, content, first, added, plan.removeStatics, st.chunkSize, noCast, replaced);
   const mergeable = (m: number): boolean => st.mergeable(materials, m);
   const recorded: PreparedStatics['recorded'][number][] = [];

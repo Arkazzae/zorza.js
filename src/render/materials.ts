@@ -538,7 +538,7 @@ export interface MaterialSet<P = unknown, G = unknown> {
   hasVertexHooks?: boolean;
   /** Per material: 1 when its hook casts no shadow (HookDesc.castShadows): its items take class 3 and stay out of the depth pass. */
   readonly noCastOf?: Uint8Array;
-  /** Per material: its hook's parameters (hooks.ts HookParam), empty for none; present when a material's hook declares any. */
+  /** Per material: its hook's parameters (hooks.ts HookParam), empty for none; present when region 8 is (material-layout.ts). */
   readonly hookParamsOf?: readonly (readonly HookParam[])[];
   /**
    * Per animated material: 6 numbers, the inverse of the map from the stored uv0 to uv0 as the records carry it (the
@@ -778,11 +778,12 @@ export function buildMaterialTables(
 
 /**
  * `hooks`: the scene's registered hooks by name (hooks.ts HookRegistry.byName), which MaterialDesc.hook names; null
- * where hooks are not drawn, so a material naming one is refused.
+ * where hooks are not drawn, so a material naming one is refused. `hookRoom`: the hook parameters' region and tables
+ * even when no material's hook declares any (an editable scene whose hooks do: an edit's material may name one).
  */
 export function buildResolvedMaterialTables(
   descs: readonly ResolvedMaterial[], textureCount: number, fog: FogSpace | null, glassFallback: boolean, needsSecondary = false,
-  hooks: ReadonlyMap<string, MaterialHook> | null = null,
+  hooks: ReadonlyMap<string, MaterialHook> | null = null, hookRoom = false,
 ): MaterialTables {
   const n = descs.length;
   if (n === 0) fail('scene has no materials');
@@ -802,7 +803,7 @@ export function buildResolvedMaterialTables(
     if (featuresOf[i] & FEATURE_CLEARCOAT) clearcoat = true;
   }
   const hookOf = new Uint8Array(n), noCastOf = new Uint8Array(n);
-  let hookParams = false;
+  let hookParams = hookRoom;
   for (let i = 0; i < n; i++) {
     // An impostor casts no shadow: its items sort with the non-casting solids (sort.ts CLASS_NO_CAST).
     if (featuresOf[i] & FEATURE_IMPOSTOR) noCastOf[i] = 1;
@@ -960,7 +961,7 @@ const NO_PARAMS: readonly HookParam[] = [];
 export const NO_HOOK_TEXTURES: readonly (number | null)[] = [];
 
 /** Refuses a material's hookTextures that name no texture of its hook, or no texture of the scene. */
-function checkHookTextures(m: MaterialDesc, i: number, def: MaterialHook, textureCount: number): void {
+export function checkHookTextures(m: MaterialDesc, i: number, def: MaterialHook, textureCount: number): void {
   const given = m.hookTextures;
   if (given === undefined) return;
   const where = `material ${i} (${m.name}): hookTextures`;
@@ -990,7 +991,7 @@ export function materialHookGroup(m: MaterialDesc, hooks: ReadonlyMap<string, Ma
  * Writes material i's hook parameters (MaterialDesc.hookParams) into its hook block at float `block`, refusing a name
  * its hook does not declare or a value that does not fit the parameter's type.
  */
-function writeHookParams(m: MaterialDesc, i: number, def: MaterialHook, data: Float32Array, block: number): void {
+export function writeHookParams(m: MaterialDesc, i: number, def: MaterialHook, data: Float32Array, block: number): void {
   const values = m.hookParams;
   if (values === undefined) return;
   const where = `material ${i} (${m.name}): hookParams`;
@@ -1019,7 +1020,7 @@ export function materialHookIds(
 }
 
 /** The id of material i's hook (0 for none); refuses a hook the scene has not registered, or one on a material that cannot take one yet. */
-function hookId(m: MaterialDesc, i: number, features: number, hooks: ReadonlyMap<string, MaterialHook> | null): number {
+export function hookId(m: MaterialDesc, i: number, features: number, hooks: ReadonlyMap<string, MaterialHook> | null): number {
   if (m.hook === undefined) return 0;
   const where = `material ${i} (${m.name})`;
   if (typeof m.hook !== 'string') fail(`${where}: hook must be the name of a hook the scene registers`);
@@ -1342,6 +1343,7 @@ export function writeMaterialSlots<P, G>(set: MaterialSet<P, G>, tables: Materia
     set.unseenIdentity[i] = tables.unseenIdentity[i];
     if (set.hookOf) set.hookOf[i] = tables.hookOf[i];
     if (set.noCastOf) set.noCastOf[i] = tables.noCastOf[i];
+    if (set.hookParamsOf) (set.hookParamsOf as (readonly HookParam[])[])[i] = tables.hookParamsOf?.[i] ?? NO_PARAMS;
     if (set.secondaryOf && tables.secondaryOf) set.secondaryOf[i] = tables.secondaryOf[i];
   }
   if (lo < hi) {

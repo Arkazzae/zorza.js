@@ -20,8 +20,9 @@
 //             the base placement block below; docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23)
 //   region 7  the slots of a material that reads the secondary UV set
 //   region 8  a hooked material's hook parameters (MaterialDesc.hookParams; hooks.ts HookParam: 12 floats,
-//             packed in the hook's declaration order), allocated when a material's hook declares any, and read in
-//             the vertex stage too, through the group 1 layout of such materials (materials.ts GROUP_HOOK)
+//             packed in the hook's declaration order), allocated when a material's hook declares any, or a hook of
+//             an editable scene does (an edit's material may name it), and read in the vertex stage too, through
+//             the group 1 layout of such materials (materials.ts GROUP_HOOK)
 //   region 9  KHR_materials_clearcoat (MaterialDesc.clearcoat; the coat block below)
 
 import { EngineError } from '../core/assert.ts';

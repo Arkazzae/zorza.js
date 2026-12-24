@@ -18,7 +18,9 @@ import type { LightCulling } from './cluster-lights.ts';
 import type { SceneContent } from '../scene-contract/content-types.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
 import type { Environment, EnvironmentOptions, EnvironmentSource } from './environments.ts';
-import type { Fog } from './fog.ts';
+import type { Fog, FogSpace } from './fog.ts';
+import type { HookDef } from './hook-core.ts';
+import type { InstanceFieldLayout } from './instance-fields.ts';
 import type { JointState } from './joints.ts';
 import type { LightList } from './lights.ts';
 import type { LineSet, LineSetOptions } from './line-pass.ts';
@@ -85,6 +87,19 @@ export interface SceneCore extends JointState {
    * a material not in the scene. Absent: the same index.
    */
   readonly materialSlot?: readonly number[];
+  /** An editable scene's hooks and what their use depends on: what a hooked material an edit adds is checked against. */
+  readonly editHooks?: EditHooks;
+}
+
+/** SceneCore.editHooks (edit-checks.ts editDescChecks). */
+export interface EditHooks {
+  /** SceneOptions.hooks by name. Shader definitions, which an edit's material cannot name yet, are not among them. */
+  readonly byName: ReadonlyMap<string, HookDef>;
+  /** What the material tables were built with (buildResolvedMaterialTables). */
+  readonly fog: FogSpace | null;
+  readonly glassFallback: boolean;
+  /** The scene's instance fields, of which a hook reads the first ones. */
+  readonly fields: InstanceFieldLayout | null;
 }
 
 /** The arena mesh index of content mesh `index` (SceneCore.meshArena), −1 for one not in the scene. */

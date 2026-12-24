@@ -201,15 +201,16 @@ export function makeMaterialGroup(
  * The GPU half of the materials: the parameter buffer and the bind groups. `capacity` (default the number of
  * materials) sizes the per-material tables and the parameter regions, so that a scene edit can add materials up to it
  * without moving a block (RFC 22); MaterialSet.count is the capacity, which the frame uniform carries as the stride.
+ * `hookRoom`: buildResolvedMaterialTables'.
  */
 export function createMaterialSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, defaults: MaterialDefaults,
   descs: readonly ResolvedMaterial[], textureDescs: readonly Pick<ResolvedTexture, 'name' | 'usage' | 'target'>[], textures: readonly GPUTexture[],
   featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog: FogSpace | null = null, glassFallback = false, needsSecondary = false,
-  hooks: ReadonlyMap<string, MaterialHook> | null = null, capacity = descs.length,
+  hooks: ReadonlyMap<string, MaterialHook> | null = null, capacity = descs.length, hookRoom = false,
 ): MaterialSet<GPUBuffer, GPUBindGroup> {
   const n = descs.length;
-  const tables = withCapacity(buildResolvedMaterialTables(descs, textures.length, fog, glassFallback, needsSecondary, hooks), n, capacity);
+  const tables = withCapacity(buildResolvedMaterialTables(descs, textures.length, fog, glassFallback, needsSecondary, hooks, hookRoom), n, capacity);
   const { data, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names, animatedOf, unseen, unseenIdentity } = tables;
   const bindGroupOf = new Uint16Array(capacity);
   const keys = new Map<string, number>();

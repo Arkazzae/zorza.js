@@ -15,7 +15,7 @@
 // (src/fx/particles-gl.ts), and set as its effects.
 
 import type { TextureDecoder } from '../texture-decode.ts';
-import { checkSceneOpen } from '../backend.ts';
+import { checkSceneOpen, type EditHooks } from '../backend.ts';
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import type { TextureSampledAs } from '../../gpu/texture-levels.ts';
@@ -159,10 +159,11 @@ export interface GlRenderScene {
   readonly textures: GlTexture[];
   /** The format each texture was uploaded as (texture-decode.ts decodeTextures), by index: a scene edit's texture sets check it. */
   readonly textureFormats: GPUTextureFormat[];
-  /** SceneCore.meshArena, meshNames and materialSlot: an editable scene's, set by gl/edit-gl.ts initGlEdits. */
+  /** SceneCore.meshArena, meshNames, materialSlot and editHooks: an editable scene's, set by gl/edit-gl.ts initGlEdits. */
   readonly meshArena?: readonly number[];
   readonly meshNames?: ReadonlyMap<string, number>;
   readonly materialSlot?: readonly number[];
+  readonly editHooks?: EditHooks;
   /** The baked lightmaps (SceneContent.lightmaps: an RGBA16F 2D array, layer atlas × lightmapLayers + light layer), else null. */
   readonly lightmaps: GlTexture | null;
   readonly dynamic: DynamicSet<GlDynamicStores>;
@@ -325,10 +326,13 @@ export function samplerFor(host: GlSceneHost, s: SamplerState): WebGLSampler {
   return sampler;
 }
 
-/** Builds a scene, and gives with it the content it draws: `content`, where a material may have given up maps to fit the context's stage. */
+/**
+ * Builds a scene, and gives with it the content it draws (`content`, where a material may have given up maps to fit the
+ * context's stage) and its hooks by name.
+ */
 export async function buildGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, environment: GlEnvironmentBinding, decoder: Promise<TextureDecoder>,
-): Promise<{ readonly scene: GlRenderScene; readonly content: ResolvedContent }> {
+): Promise<{ readonly scene: GlRenderScene; readonly content: ResolvedContent; readonly hooks: ReadonlyMap<string, HookDef> }> {
   const t0 = performance.now(), low = host.programs.low;
   const glassFallback = host.glassFallback();
   checkContent(content, opts, host.programs.rangeCompressed, glassFallback);
@@ -389,7 +393,7 @@ export async function buildGlScene(
   }
   tools?.streams.checkHookedGeometry(content, hookOf, twins, host.programs.hooks.list, fieldLayout);
   const gl = host.record.gl;
-  tools?.streams.checkHookTextureBudget(content, hookOf, host.programs.hooks.list, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),
+  tools?.streams.checkHookTextureBudget(content.materials, hookOf, host.programs.hooks.list, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),
     m => tools.gl.forwardFragmentSamplers(optionsOf(materialFeatures(m, fog?.space ?? null, glassFallback), 0, 0, environment.ggx)));
   const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf, stretchMaterials)];
   const roughGlass = glassFallback ? null : roughGlassOf(content);
@@ -418,7 +422,7 @@ export async function buildGlScene(
   try {
     if (lineDraw !== null) batch.others.push(...lineDraw.startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
     const scene = await fillGlScene(host, mem, content, opts, decoder, { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage });
-    return { scene, content };
+    return { scene, content, hooks: hookMap };
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -464,7 +468,11 @@ async function fillGlScene(
   const lightmaps = content.lightmaps ? upload!.uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
   // The secondary UV region when a mesh has a secondary stream, as on WebGPU (materials-webgpu.ts createMaterialSet).
   const needsSecondary = content.meshes.some(m => m.secondaryUv !== undefined);
-  const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, needsSecondary, hookMap);
+  // An edit of an editable scene may add a material naming a hook that none of its own does: room for its parameters,
+  // its bounds and its stream come with the scene, as on WebGPU (renderer.ts).
+  const editable = opts.editable === true, sceneHooks = [...hookMap.values()];
+  const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, needsSecondary, hookMap,
+    editable && sceneHooks.some(h => h.params.length > 0));
   for (const [i, s] of content.statics.entries()) {
     if (!s.materials) continue;
     const subs = content.meshes[s.mesh].submeshes, count = content.materials.length;
@@ -528,7 +536,7 @@ async function fillGlScene(
     return b;
   });
   const arena: MeshArena<GlBuffer> = { ...data.tables, vertexBuffers, indexBuffers };
-  const used = [...hookMap.values()].filter(h => materials.hookOf!.includes(h.id));
+  const used = editable ? sceneHooks : sceneHooks.filter(h => materials.hookOf!.includes(h.id));
   if (used.length) hookTools().streams.bindHookBounds(materials, used);
   // Hooks that read mesh vertex attributes: their streams beside the arena's vertex buffers, and the rows a material
   // with such a hook may draw (hook-streams.ts, which spawn and setMaterial check); a scene without them makes neither.
@@ -594,9 +602,7 @@ async function fillGlScene(
   shadowFrame?.bindGlShadows(host.record, mem, shadows, dynamic, arena, host.maxTableRows);
   // Casters a vertex hook moves with time: every active view is drawn each frame (shadow-views.ts `animated`), and the
   // depth programs read the time and the material stride (gl/hooks.ts hookDepthGlsl).
-  if (used.some(h => h.vertex && h.castShadows)) {
-    shadows.animated = true; shadows.cacheEnabled = false; shadows.materialStride = materials.count;
-  }
+  if (used.length) hookTools().streams.bindLiveHooks(materials, shadows, content.materials, hookMap, fieldLayout?.vec4s ?? 0);
   const ambientCube = createGlAmbientCube(host.record, mem);
   // The programs, waited for last, so the work above overlapped their compiling; every variant then finds its own.
   await finishVariants(host.programs, batch, host.mem);

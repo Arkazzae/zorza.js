@@ -84,7 +84,7 @@ import type { ShaderDesc } from './material-shaders.ts';
 import { forwardModuleWgsl, loadCoatText, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { allocateJointRange, IDENTITY_JOINTS, JOINT_FLOATS } from './joints.ts';
-import { checkSceneOpen, type FrameTime, type RenderOutputOverride } from './backend.ts';
+import { checkSceneOpen, type EditHooks, type FrameTime, type RenderOutputOverride } from './backend.ts';
 // The benchmark's output handoff lives with the backend interface; the bench and its test import it from here.
 export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutputOverride } from './backend.ts';
 export { forwardVariantsFor } from './forward-variants.ts';
@@ -536,10 +536,11 @@ export interface RenderScene {
    * a scene built without the option.
    */
   readonly edits: SceneEdits | null;
-  /** SceneCore.meshArena, meshNames and materialSlot: the edit state's, on an editable scene. */
+  /** SceneCore.meshArena, meshNames, materialSlot and editHooks: the edit state's, on an editable scene. */
   readonly meshArena?: readonly number[];
   readonly meshNames?: ReadonlyMap<string, number>;
   readonly materialSlot?: readonly number[];
+  readonly editHooks?: EditHooks;
 }
 
 /** SceneEdits.statics: what the build planned its statics with, and the chunks as the published edits left them. */
@@ -553,9 +554,9 @@ export interface SceneStaticEdits {
   readonly mergeable: (set: MaterialSet, material: number) => boolean;
   /**
    * Whether a material's hook casts no shadow, read from a material set as `mergeable` is: such a material puts its
-   * statics in chunks of their own. Null when the build had none (an edit adds no hooked material).
+   * statics in chunks of their own.
    */
-  readonly noCast: ((set: MaterialSet, material: number) => boolean) | null;
+  readonly noCast: (set: MaterialSet, material: number) => boolean;
   /** buildStaticWorld's inputs that every chunk an edit records again shares with the build. */
   readonly world: Omit<StaticWorldInput, 'mem' | 'arena' | 'materials' | 'statics' | 'plan' | 'mergedMeshBase' | 'pages'>;
   /** Per chunk an edit recorded again: the GPU objects it made for it (released when the chunk is recorded again). */
@@ -585,6 +586,10 @@ export interface SceneEdits {
   readonly glassFallback: boolean;
   readonly needsSecondary: boolean;
   readonly hooks: ReadonlyMap<string, MaterialHook>;
+  /** SceneCore.editHooks. */
+  readonly editHooks: EditHooks;
+  /** The textures the engine's own fragment text samples for a material, which its hook's count beside (checkHookTextureBudget). */
+  readonly stockTextures: (m: ResolvedMaterial) => number;
   /** The arena's pages (arena-pages.ts): a pool per vertex layout (LAYOUT_*) and per index format (INDEX_*). */
   readonly vertexPools: ArenaPool[];
   readonly indexPools: ArenaPool[];
@@ -733,13 +738,14 @@ async function buildRenderScene(
   if (content.materials.some(m => impostorFeatures(m) !== 0)) {
     (await import('./impostor-checks.ts')).checkImpostorContent(content.meshes, content.statics, content.materials);
   }
-  tools?.streams.checkHookTextureBudget(content, hookOf, r.forward.hooks.list, device.limits.maxSampledTexturesPerShaderStage ?? 16, m => {
+  const stockTextures = (m: ResolvedMaterial): number => {
     const word = materialFeatures(m, fogSpace, glassFallback);
     return fragmentTextures(FRAME_GROUP) + fragmentTextures(MATERIAL_GROUP)
       + ((word & FEATURE_SPECULAR) !== 0 ? fragmentTextures(SPECULAR_TEXTURES) : 0)
       + ((word & FEATURE_CLEARCOAT) !== 0 ? fragmentTextures(CLEARCOAT_TEXTURES) : 0)
       + (volumeFade && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
-  });
+  };
+  tools?.streams.checkHookTextureBudget(content.materials, hookOf, r.forward.hooks.list, device.limits.maxSampledTexturesPerShaderStage ?? 16, stockTextures);
   const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf, stretchMaterials);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
   // first such scene); content without them creates nothing more.
@@ -817,6 +823,8 @@ async function buildRenderScene(
     fogSpace, glassFallback, content.meshes.some(m => m.secondaryUv !== undefined), hookMap,
     // An editable scene's materials have room for more, so an edit that adds some moves no block (RFC 22).
     opts.editable === true ? Math.max(EDITABLE_MATERIALS, 2 * content.materials.length) : content.materials.length,
+    // And the hooks' parameters: an edit's material may name any of the scene's hooks.
+    opts.editable === true && sceneHooks.some(h => h.params.length > 0),
   );
   if (materials.secondaryOf) {
     for (const [i, mesh] of content.meshes.entries()) {
@@ -869,10 +877,12 @@ async function buildRenderScene(
   const allTwins = new Uint8Array(allMeshes.length);
   allTwins.set(twins);
   const arena = createMeshArena(device, mem, allMeshes, content.materials.length, skip, stretched ? allTwins : undefined, opts.editable === true);
-  tools?.streams.bindHookBounds(materials, usedHooks);
+  // An edit of an editable scene may add a material naming a hook that none of its own does.
+  const drawnHooks = opts.editable === true ? sceneHooks : usedHooks;
+  tools?.streams.bindHookBounds(materials, drawnHooks);
   // Hooks that read mesh vertex attributes: their streams beside the arena's vertex buffers, and the rows a material with
   // such a hook may draw (hook-streams.ts); a scene without them makes neither.
-  const streamed = usedHooks.filter(h => h.attributes.length > 0);
+  const streamed = drawnHooks.filter(h => h.attributes.length > 0);
   let hookStreams: HookDrawStreams | undefined;
   if (streamed.length > 0) {
     const built = hookTools().streams.buildHookStreams(allMeshes, arena, streamed);
@@ -894,10 +904,7 @@ async function buildRenderScene(
   const shadows = createShadowSystem(device, mem, casts ? r.shadowPipelines : null, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW], shadowFrame);
   if ((frameSet & FRAME_NO_SHADOWS) !== 0 && shadows.viewCount > 0) fail('createScene: shadow views exist in a scene whose pipelines left shadows out');
   // Casters a vertex hook moves with time: every view drawn each frame, without the static cache, the time in its uniform.
-  if (usedHooks.some(h => h.vertex && h.castShadows)) {
-    shadows.animated = true; shadows.cacheEnabled = false; shadows.materialStride = materials.count;
-    shadows.fieldStride = fieldLayout === null ? 0 : fieldLayout.vec4s;
-  }
+  tools?.streams.bindLiveHooks(materials, shadows, content.materials, hookMap, fieldLayout?.vec4s ?? 0);
   const clusters = createClusterLights(device, mem, lights.capacity, opts.lightCulling ?? 'auto', r.res.emptyClusterGrid, r.res.emptyClusterLights);
   const lightmaps = content.lightmaps ? uploadLightmaps(device, mem, content.lightmaps) : r.res.emptyLightmaps;
   // The ambient cube exists before group 0 too, and is never replaced: bundles capture group 0.
@@ -976,7 +983,7 @@ async function buildRenderScene(
   if (optionsList) listed.set(optionsList);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
   const edits = initEdits === undefined ? null : initEdits({
-    content, materials, arena, twins, fogSpace, glassFallback, hookMap, plan, chunkSize, noCast,
+    content, materials, arena, twins, fogSpace, glassFallback, hookMap, fieldLayout, stockTextures, plan, chunkSize, noCast,
     merge: opts.mergeStatics !== false,
     world: {
       device, forward: r.forward, pipelines: scenePipelines, colorFormat, frameBindGroup, jointBuffer: staticJoints, morph, morphLayout: r.forward.morphDrawLayout,
@@ -1010,7 +1017,7 @@ async function buildRenderScene(
     staticInstanceCount: content.statics.length,
     buildMs: performance.now() - t0,
     edits,
-    ...(edits !== null ? { meshArena: edits.meshArena, meshNames: edits.meshNames, materialSlot: edits.materialSlot } : {}),
+    ...(edits !== null ? { meshArena: edits.meshArena, meshNames: edits.meshNames, materialSlot: edits.materialSlot, editHooks: edits.editHooks } : {}),
   };
 }
 

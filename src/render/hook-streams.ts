@@ -10,10 +10,14 @@
 import { fail } from '../core/assert.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import type { ResolvedContent, ResolvedMaterial } from './content-defaults.ts';
+import type { EditHooks } from './backend.ts';
+import type { FogSpace } from './fog.ts';
+import { isShaderDef } from './hook-core.ts';
 import type { HookDef } from './hooks.ts';
 import type { InstanceFieldLayout } from './instance-fields.ts';
 import type { MaterialSet } from './materials.ts';
 import type { MeshArena } from './meshes.ts';
+import type { ShadowViews } from './shadow-views.ts';
 
 /** Refuses a hook whose instance fields are not the first fields of the scene's layout. */
 export function checkHookFields(def: Pick<HookDef, 'name' | 'instance'>, layout: InstanceFieldLayout | null): void {
@@ -37,8 +41,7 @@ export function checkHookedGeometry(
   const check = (mesh: number, material: number, where: string): void => {
     if (material < 0 || material >= hookOf.length || hookOf[material] === 0) return;
     const m = content.meshes[mesh];
-    const why = m.morph !== undefined ? 'morph targets' : m.secondaryUv !== undefined ? 'a secondary UV set'
-      : twins[mesh] && content.materials[material].shader !== undefined ? 'per-axis scale on a custom material shader' : null;
+    const why = hookGeometry(m) ?? (twins[mesh] && content.materials[material].shader !== undefined ? 'per-axis scale on a custom material shader' : null);
     if (why !== null) fail(`${where}: material ${material} (${content.materials[material].name}) has a hook, which cannot draw a mesh with ${why} yet`);
     const missing = hookMeshProblem(m, hooks[hookOf[material]]!);
     if (missing !== null) fail(`${where}: material ${material} (${content.materials[material].name}): ${missing}`);
@@ -47,31 +50,81 @@ export function checkHookedGeometry(
   for (const [i, s] of content.statics.entries()) for (const k of s.materials?.keys() ?? []) check(s.mesh, s.materials![k], `static ${i}`);
 }
 
-/** Each backend counts its stock fragment samplers for this material. Only check hooks that add textures. */
+/** The geometry of `mesh` that no hook can draw yet, for a message, or null. */
+function hookGeometry(mesh: MeshDesc): string | null {
+  return mesh.morph !== undefined ? 'morph targets' : mesh.secondaryUv !== undefined ? 'a secondary UV set' : null;
+}
+
+/** Refuses material `material` (its hook `def`) on a mesh or static an edit adds, as checkHookedGeometry refuses a scene's. */
+export function checkHookedPlacement(mesh: MeshDesc, def: Pick<HookDef, 'name' | 'attributes' | 'unjitter'>, where: string, material: number, name: string): void {
+  // The engine's unjitter hook leaves the plain variant on geometry it cannot take (view-unjitter.ts).
+  const why = def.unjitter ? null : hookGeometry(mesh), missing = why === null ? hookMeshProblem(mesh, def) : null;
+  if (why !== null) fail(`${where}: material ${material} (${name}) has a hook, which cannot draw a mesh with ${why} yet`);
+  if (missing !== null) fail(`${where}: material ${material} (${name}): ${missing}`);
+}
+
+/**
+ * Each backend counts its stock fragment samplers for a material (`stock`). Only hooks that add textures are checked.
+ * `materials`: the scene's, or an edit's, whose first is the scene's material `first`; `hookOf` holds the hook of each.
+ */
 export function checkHookTextureBudget(
-  content: ResolvedContent, hookOf: Uint8Array, hooks: readonly (HookDef | null)[], limit: number, stock: (m: ResolvedMaterial) => number,
+  materials: readonly ResolvedMaterial[], hookOf: ArrayLike<number>, hooks: readonly (HookDef | null)[], limit: number, stock: (m: ResolvedMaterial) => number,
+  first = 0,
 ): void {
-  for (const [i, m] of content.materials.entries()) {
+  for (const [i, m] of materials.entries()) {
     const def = hookOf[i] === 0 ? null : hooks[hookOf[i]]!;
     if (def === null || def.textures.length === 0) continue;
     const engine = stock(m);
     if (engine + def.textures.length > limit) {
-      fail(`material ${i} (${m.name}): hook '${def.name}' samples ${def.textures.length} textures where the engine's shaders already sample ${engine} in the fragment stage, of the ${limit} this device allows`);
+      fail(`material ${first + i} (${m.name}): hook '${def.name}' samples ${def.textures.length} textures where the engine's shaders already sample ${engine} in the fragment stage, of the ${limit} this device allows`);
     }
   }
 }
 
-/** The arena holds undeformed geometry. The same mesh may be drawn with many different materials. */
-export function bindHookBounds(set: MaterialSet, used: readonly HookDef[]): void {
-  set.hasVertexHooks = used.some(h => h.vertex);
-  if (!used.some(h => h.maxDisplacement > 0)) return;
+/**
+ * The arena holds undeformed geometry. The same mesh may be drawn with many different materials. `hooks`: those the
+ * scene's materials name, or all of an editable scene's, whose edits may add a material naming any of them.
+ */
+export function bindHookBounds(set: MaterialSet, hooks: readonly HookDef[]): void {
+  if (!hooks.some(h => h.maxDisplacement > 0)) return;
   const byId = [0];
   let max = 0;
-  for (const h of used) {
+  for (const h of hooks) {
     byId[h.id] = h.maxDisplacement;
     max = Math.max(max, h.maxDisplacement);
   }
   set.hookBounds = { byId, max };
+}
+
+/** SceneCore.editHooks of a scene built with `hooks` (SceneOptions.hooks and its shader definitions, by name). */
+export function editHooksOf(hooks: ReadonlyMap<string, HookDef>, fog: FogSpace | null, glassFallback: boolean, fields: InstanceFieldLayout | null): EditHooks {
+  return { byName: new Map([...hooks].filter(([, h]) => !isShaderDef(h))), fog, glassFallback, fields };
+}
+
+/**
+ * What the hooks of a scene's materials switch on, when it is built and again when an edit adds or releases materials:
+ * static chunks that move (temporal antialiasing), and shadow views drawn every frame, without the static cache and
+ * with the time in their uniform, while a vertex hook moves casters. `materials`: the live ones.
+ */
+export function bindLiveHooks(
+  set: MaterialSet, shadows: Pick<ShadowViews, 'animated' | 'cacheEnabled' | 'materialStride' | 'fieldStride' | 'staticValid'>,
+  materials: Iterable<ResolvedMaterial | undefined>, hooks: ReadonlyMap<string, Pick<HookDef, 'vertex' | 'castShadows'>>, fieldStride: number,
+): void {
+  let moves = false, casts = false;
+  for (const m of materials) {
+    const h = m?.hook === undefined ? undefined : hooks.get(m.hook);
+    if (h === undefined || !h.vertex) continue;
+    moves = true;
+    casts ||= h.castShadows;
+  }
+  set.hasVertexHooks = moves;
+  if (casts) shadows.materialStride = set.count;
+  if (casts === shadows.animated) return;
+  shadows.animated = casts;
+  shadows.cacheEnabled = !casts;
+  shadows.fieldStride = fieldStride;
+  // What the cache held was drawn the other way: every view draws its static casters again.
+  shadows.staticValid.fill(0);
 }
 
 /** Why `mesh` cannot be drawn with `def`'s hook (a missing attribute, or one of another size), or null when it can. */
