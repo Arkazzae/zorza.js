@@ -1,9 +1,12 @@
 // Construction state kept only by an editable WebGPU scene.
 
 import { createArenaPool } from './arena-pages.ts';
-import type { ResolvedContent } from './content-defaults.ts';
+import type { ResolvedContent, ResolvedMaterial } from './content-defaults.ts';
 import type { FogSpace } from './fog.ts';
-import { ALPHA_BLEND, FEATURE_IMPOSTOR, type MaterialHook, type MaterialSet } from './materials.ts';
+import type { HookDef } from './hook-core.ts';
+import { editHooksOf } from './hook-streams.ts';
+import type { InstanceFieldLayout } from './instance-fields.ts';
+import { ALPHA_BLEND, FEATURE_IMPOSTOR, type MaterialSet } from './materials.ts';
 import { LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
 import type { SceneEdits } from './renderer.ts';
 import { staticChunksOfBuild } from './static-edits.ts';
@@ -25,7 +28,9 @@ interface EditBuild {
   readonly twins: Uint8Array;
   readonly fogSpace: FogSpace | null;
   readonly glassFallback: boolean;
-  readonly hookMap: ReadonlyMap<string, MaterialHook>;
+  readonly hookMap: ReadonlyMap<string, HookDef>;
+  readonly fieldLayout: InstanceFieldLayout | null;
+  readonly stockTextures: (m: ResolvedMaterial) => number;
   readonly plan: StaticPlan;
   readonly chunkSize: number;
   readonly noCast: ((material: number) => boolean) | null;
@@ -34,11 +39,12 @@ interface EditBuild {
 }
 
 export function initSceneEdits({
-  content, materials, arena, twins, fogSpace, glassFallback, hookMap, plan, chunkSize, noCast, merge, world,
+  content, materials, arena, twins, fogSpace, glassFallback, hookMap, fieldLayout, stockTextures, plan, chunkSize, noCast, merge, world,
 }: EditBuild): SceneEdits {
   return {
     meshes: [...content.meshes], materials: [...content.materials], textures: [...content.textures], twins, fogSpace, glassFallback,
     needsSecondary: content.meshes.some(m => m.secondaryUv !== undefined), hooks: hookMap,
+    editHooks: editHooksOf(hookMap, fogSpace, glassFallback, fieldLayout), stockTextures,
     // Page 0 of each pool is the build's buffer, all of it in use.
     vertexPools: [0, 1].map(l => createArenaPool(arena.vertexBuffers[l]?.size ?? 0, strideOf(l === LAYOUT_SKINNED ? 'skinned' : 'static'))),
     indexPools: [0, 1].map(f => createArenaPool(arena.indexBuffers[f]?.size ?? 0, 4)),
@@ -50,7 +56,7 @@ export function initSceneEdits({
       // As the build's (an impostor's quad turns to the camera about its instance: never merged).
       mergeable: (set, m) => set.alphaOf[m] !== ALPHA_BLEND && (set.featuresOf[m] & FEATURE_IMPOSTOR) === 0
         && !(set.hookOf !== undefined && set.hookOf[m] !== 0 && world.forward.hooks.list[set.hookOf[m]]!.vertex),
-      noCast: noCast === null ? null : (set, m) => (set.noCastOf?.[m] ?? 0) !== 0,
+      noCast: (set, m) => (set.noCastOf?.[m] ?? 0) !== 0,
       world,
       chunkObjects: [], chunkResources: [], chunkMerged: [],
     },
