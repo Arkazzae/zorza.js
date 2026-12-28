@@ -28,7 +28,7 @@ async function encode(pixels: Uint8Array<ArrayBuffer>): Promise<string> {
 }
 
 /** `open` and `sky` are history.ts's, passed in so this module does not import it back. */
-export async function motion(width: number, mode: Mode, output: CanvasRenderingContext2D, open: typeof Open, sky: number): Promise<void> {
+export async function motion(width: number, mode: Mode, output: OffscreenCanvasRenderingContext2D, open: typeof Open, sky: number): Promise<void> {
   progress(width + ' · ' + mode + ' · motion');
   const h = height(width), half = 4 * h / width, row = Math.floor(h / 4), pixel = 8 / width;
   // The occluder (the mover plane, 0.64 by 0.8 units) centred on the rail row, from x = −1.

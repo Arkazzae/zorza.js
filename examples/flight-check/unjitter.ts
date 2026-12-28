@@ -35,8 +35,7 @@ async function engineOn(width: number, height: number) {
   const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend });
   engine.post.toneMapper = 'none';
   engine.post.dither = 0;
-  const probe = document.createElement('canvas');
-  probe.width = width; probe.height = height;
+  const probe = new OffscreenCanvas(width, height);
   const ctx = probe.getContext('2d', { willReadFrequently: true, alpha: false })!;
   const read = (): Uint8ClampedArray => { ctx.drawImage(canvas, 0, 0); return ctx.getImageData(0, 0, width, height).data; };
   return { canvas, engine, read };
