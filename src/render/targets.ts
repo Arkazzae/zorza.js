@@ -57,6 +57,12 @@ export interface RenderTargets {
   /** Canvas size the targets were allocated for. */
   canvasWidth: number;
   canvasHeight: number;
+  /**
+   * Asked for while a frame is encoded, which keeps them and their size: the next frame makes them again. A later view
+   * of the same frame does not (`frame`, the last one drawn with them), as an earlier one has drawn into them.
+   */
+  remake: boolean;
+  frame: number;
   /** The rendered sub-rectangle this frame (≤ width × height). */
   renderWidth: number;
   renderHeight: number;
@@ -87,7 +93,7 @@ export interface RenderTargets {
 export function createTargets(colorFormat: GPUTextureFormat, sampleCount: number, maxScale = 1, depthReadable = false, copySource = false): RenderTargets {
   return {
     width: 0, height: 0, sampleCount, colorFormat, maxScale: Math.min(1, Math.max(0.1, maxScale)), depthReadable, copySource,
-    canvasWidth: 0, canvasHeight: 0, renderWidth: 0, renderHeight: 0,
+    canvasWidth: 0, canvasHeight: 0, remake: false, frame: -1, renderWidth: 0, renderHeight: 0,
     msaa: null, msaaView: null, depth: null, depthView: null, scene: null, sceneView: null,
     sceneDepth: null, sceneDepthView: null, sceneDepthValid: false,
     opaqueColor: null, opaqueColorView: null, opaqueColorLevel0: null, glassMips: null, opaqueColorBytes: 0, descs: [null, null, null, null, null],
@@ -124,7 +130,7 @@ export function resizeTargets(device: GPUDevice, mem: GpuMemory, t: RenderTarget
   t.screenCopy = null; t.screenCopyView = null;
   t.sceneDepth = null; t.sceneDepthView = null; t.sceneDepthValid = false;
   t.opaqueColor = null; t.opaqueColorView = null; t.opaqueColorLevel0 = null; t.glassMips = null; t.opaqueColorBytes = 0;
-  t.canvasWidth = canvasWidth; t.canvasHeight = canvasHeight;
+  t.canvasWidth = canvasWidth; t.canvasHeight = canvasHeight; t.remake = false;
   const width = allocatedSize(canvasWidth, t.maxScale), height = allocatedSize(canvasHeight, t.maxScale);
   t.width = width; t.height = height;
   t.renderWidth = Math.min(t.renderWidth || width, width); t.renderHeight = Math.min(t.renderHeight || height, height);

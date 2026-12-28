@@ -1,6 +1,7 @@
-// Targets that have to be made again, because something needs to sample their depth, keep their size until the frame is
-// submitted: a zero written in the middle of a frame sized the textures of later passes to nothing, and a later view of
-// the same frame destroyed targets the earlier view had already encoded into.
+// Targets that have to be made again, because something needs to sample their depth, keep their size until the next
+// frame, which makes them again even when a page draws several without a pause (a picture for a file). A zero written in
+// the middle of a frame sized the textures of later passes to nothing, and a later view of the same frame destroyed
+// targets the earlier view had already encoded into.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -56,7 +57,7 @@ test('the first culled frame of a scene with a screen chain sizes nothing to zer
   await withEngine(async (engine) => {
     const s = await scene(engine, { screen });
     await createOcclusionCulling(s.scene);
-    for (let i = 1; i < 4; i++) { engine.frame(s.scene, s.camera, i * 16); await null; }
+    for (let i = 1; i < 4; i++) engine.frame(s.scene, s.camera, i * 16);
   });
 });
 
@@ -68,7 +69,7 @@ test('a first culled frame of two camera views destroys no target it has encoded
       { camera: s.camera, rect: { x: 0, y: 0, width: 32, height: 48 } },
       { camera: engine.createCamera(), rect: { x: 32, y: 0, width: 32, height: 48 } },
     ]);
-    for (let i = 1; i < 4; i++) { engine.frameViews(s.scene, views, i * 16); await null; }
+    for (let i = 1; i < 4; i++) engine.frameViews(s.scene, views, i * 16);
   });
 });
 
