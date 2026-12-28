@@ -111,6 +111,27 @@ await engine.createScene(content, { screen: [...motionBlur({ shutter: 0.5 })] })
 
 `antialias` smooths the finished picture with FXAA or SMAA. `motionBlur` smears what moves along TAA's velocity. See [screen effects](../reference/api/screen-effects.md).
 
+## Temporal upscaling (WebGPU)
+
+From 0.9.0, temporal upscaling draws the scene below the canvas's size and rebuilds the detail from earlier frames. Create the engine without multisampling, then give the scene an upscaler.
+
+```ts
+import { createUpscaler } from 'zorzajs/upscale';
+
+const engine = await createEngine(canvas, { msaa: 1 });
+const scene = await engine.createScene(content);
+const upscaler = await createUpscaler(scene);
+engine.post.renderScale = 2 / 3;
+```
+
+`renderScale` is the fraction of the canvas per axis, for example 0.5, 2/3, 0.75 or 1. At scale 1 the upscaler only antialiases. `sharpen` sharpens the result below scale 1.
+
+Passes of `screen` after the temporal resolve run at the canvas's size. `motionBlur` needs `engine.post.taa = true` before the scene loads, also under upscaling.
+
+Lines and points keep their width in drawn pixels, so they look wider at a lower scale, as with `renderScale` alone. Thin geometry, under about a drawn pixel wide, keeps less contrast than in the full-size picture.
+
+Read `upscaler.reason` to learn why it does not draw, for example on WebGL 2. See the [Upscaling API](../reference/api/upscale.md).
+
 ## Drawing straight into the canvas (WebGPU)
 
 ```ts
