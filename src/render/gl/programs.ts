@@ -111,6 +111,8 @@ export interface GlPrograms {
   /** The scene target is 8-bit: the forward programs write the compressed range (forward.glsl.ts RANGE_COMPRESSED). */
   readonly rangeCompressed: boolean;
   readonly volumeDivisor: number;
+  /** The scene target has samples: set by the renderer from the colour format's real counts, before a scene links. */
+  multisampled?: boolean;
   readonly layouts: readonly GlVertexLayout[];
   /** The tier has shadow maps: variants that can cast link their depth programs. */
   readonly shadows: boolean;
@@ -254,8 +256,7 @@ function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null
   // The second word below bit 16 is the material lobes'; above it, the shaped lights' (src/lights/lamp-bits.ts).
   const lobes = o.features2! & 65535;
   if (lobes) {
-    // volumeDivisor 2: the tier's scene target is multisampled.
-    stock = optional.m!.glsl!(stock, lobes, p.volumeDivisor < 3);
+    stock = optional.m!.glsl!(stock, lobes, p.multisampled);
     vertex = optional.m!.vertex?.(vertex, lobes) ?? vertex;
   }
   // A lobe program's maps take the hook textures' units, all of the slots' (shaders/gl/lobes.glsl.ts bindLobes).

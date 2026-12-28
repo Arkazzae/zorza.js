@@ -247,6 +247,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     const formatSamples = gl.getInternalformatParameter(gl.RENDERBUFFER, colorFormat, gl.SAMPLES) as Int32Array | null | undefined;
     const maxSamples = formatSamples?.[0] ?? 0;
     const samples = knobs.msaa > 1 && maxSamples >= knobs.msaa ? knobs.msaa : 1;
+    programs.multisampled = samples > 1;
     // Soft particles read part A's depth (particle-gpu.ts softCapable): depth of field's tiers, with float targets, MSAA
     // and the exact split. Read live, as the knobs are.
     const softCapable = (): boolean => floatColor && knobs.depthOfField && samples > 1 && knobs.opaqueColor === 'exact';
