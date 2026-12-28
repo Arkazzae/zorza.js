@@ -39,6 +39,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './marching-cubes': 'src/asset/marching-cubes.ts',
   './controls': 'src/scene/controls.ts',
   './background': 'src/render/background.ts',
+  './upscale': 'src/render/upscale.ts',
   './capture': 'src/render/cube-capture.ts',
   './editing': 'src/scene/editing.ts',
   './prefabs': 'src/scene/prefabs.ts',
@@ -188,6 +189,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     values: ['createFlight', 'createMapControls', 'createArcball', 'createStereoCamera'],
     types: ['Flight', 'FlightOptions', 'FlightSettings', 'FlightGamepad', 'MapControls', 'MapControlsOptions', 'MapSettings', 'Arcball', 'ArcballOptions', 'ArcballSettings', 'PointerClaim', 'StereoCamera', 'StereoCameraOptions', 'StereoView'],
   },
+  './upscale': { values: ['createUpscaler'], types: ['Upscaler', 'UpscalerScene'] },
   './background': { values: ['createBackground'], types: ['Background', 'BackgroundDesc', 'BackgroundFit', 'BackgroundHookDesc', 'BackgroundScene', 'BackgroundSource'] },
   './capture': { values: ['createCubeCapture', 'CAPTURE_FACES'], types: ['CapturableScene', 'CaptureEngine', 'CubeCapture', 'CubeCaptureOptions'] },
   './editing': {

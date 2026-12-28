@@ -438,7 +438,7 @@ function zeroBornSlots(tf: TaaFrame, m: TaaMovers, scene: RenderScene, bytes: nu
  * vertex hook's draws with its pipeline (the invalid velocity over what they cover), group 1 their material's group, a
  * hook that only shades as a plain mover. Allocation-free once every kind drawn has its pipeline.
  */
-function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTextureView, rw: number, rh: number): void {
+export function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTextureView, rw: number, rh: number): void {
   const m = tf.movers, scene = tf.scene;
   if (m === null || scene === null || m.prevGroup === null) return;
   const dyn = scene.dynamic, end = dyn.glassStart;
