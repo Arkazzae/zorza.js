@@ -1,4 +1,4 @@
-// The CPU twin of the rectangular area light's shading (shaders/lights-area.wgsl.ts and its GLSL), for tests and the
+// The CPU twin of the rectangular area light's shading (shaders/lamp-area.wgsl.ts and its GLSL), for tests and the
 // check page: the polygon's form factor with horizon clipping, and the LTC lookup.
 
 import { energyCompensation, footprintRoughness, specularAlbedo } from '../render/material-layout.ts';
