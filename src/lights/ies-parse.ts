@@ -61,8 +61,10 @@ export function parseIes(text: string): IesProfile {
     fail('parseIes: type C vertical angles rise from 0 or 90 to 90 or 180');
   }
   const last = horizontal[nh - 1];
-  if (!ascending(horizontal) || horizontal[0] !== 0 || (nh === 1 ? last !== 0 : last !== 90 && last !== 180 && last !== 360)) {
-    fail(`parseIes: horizontal angles ${horizontal[0]} to ${last} are not read (0 alone, or 0 to 90, 180 or 360)`);
+  // 90 to 270 is a luminaire that is symmetric about the plane through those two angles.
+  const across = horizontal[0] === 90 && last === 270;
+  if (!ascending(horizontal) || !(across || horizontal[0] === 0 && (nh === 1 ? last === 0 : last === 90 || last === 180 || last === 360))) {
+    fail(`parseIes: horizontal angles ${horizontal[0]} to ${last} are not read (0 alone, 0 to 90, 180 or 360, or 90 to 270)`);
   }
   const scale = multiplier * ballast * factor;
   if (!(scale > 0)) fail('parseIes: the candela multiplier and the ballast factors must be above 0');
@@ -78,6 +80,8 @@ export function parseIes(text: string): IesProfile {
     let c = h;
     if (last === 90 || last === 180) c = c > 180 ? 360 - c : c;
     if (last === 90) c = c > 90 ? 180 - c : c;
+    // Mirrored in the 90-270 plane; the angles stay where the file has them, so `up` means what it does elsewhere.
+    if (across) c = c < 90 ? 180 - c : c > 270 ? 540 - c : c;
     const [i, t] = place(vertical, v), [j, s] = nh === 1 ? [0, 0] : place(horizontal, c);
     const row = (k: number): number => candela[k * nv + i] * (1 - t) + candela[k * nv + i + 1] * t;
     return nh === 1 ? row(0) : row(j) * (1 - s) + row(j + 1) * s;
