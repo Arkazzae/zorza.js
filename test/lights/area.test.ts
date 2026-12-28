@@ -89,3 +89,14 @@ test('LTC table: a rough lobe seen head on is nearly the clamped cosine, a smoot
   assert.ok(smooth[0] > 50 && rough[0] < 3, `${smooth[0]} ${rough[0]}`);
   assert.ok(smooth[4] > 0.99 && smooth[5] < 0.001);
 });
+
+test('a rectangle wholly below the surface\'s horizon lights it with nothing, highlight included', () => {
+  // The fitted distribution reaches below the horizon at a slanted view; without clipping there first, a rough metal
+  // seen at N·V 0.3 took 0.03 to 0.09 from a panel behind its own plane.
+  const panel: V3[] = [[-2, -0.5, -1.05], [-2, 0.5, -1.05], [-2, 0.5, -0.05], [-2, -0.5, -0.05]];
+  for (const roughness of [0.1, 0.3, 0.5, 0.8]) for (const NoV of [1, 0.7, 0.3, 0.1]) {
+    const got = areaShade(panel, NoV, roughness, 0.9, 0.8);
+    assert.equal(got.specular, 0, `roughness ${roughness}, NoV ${NoV}: ${got.specular}`);
+    assert.equal(got.diffuse, 0);
+  }
+});

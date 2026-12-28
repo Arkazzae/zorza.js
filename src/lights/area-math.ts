@@ -34,11 +34,8 @@ export function ltcAt(out: number[], roughness: number, NoV: number): number[] {
   return out;
 }
 
-/**
- * ∫ cos θ / π over the solid angle of a polygon whose corners are given in the receiver's frame (z along the normal),
- * clipped at its horizon: Lambert's sum over the edges, in [0, 1].
- */
-export function formFactor(corners: readonly V3[]): number {
+/** What a polygon given in the receiver's frame (z along the normal) has above its horizon. */
+function aboveHorizon(corners: readonly V3[]): V3[] {
   const poly: V3[] = [];
   for (let i = 0; i < corners.length; i++) {
     const a = corners[i], b = corners[(i + 1) % corners.length];
@@ -48,6 +45,15 @@ export function formFactor(corners: readonly V3[]): number {
       poly.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 0]);
     }
   }
+  return poly;
+}
+
+/**
+ * ∫ cos θ / π over the solid angle of a polygon whose corners are given in the receiver's frame, clipped at its horizon:
+ * Lambert's sum over the edges, in [0, 1].
+ */
+export function formFactor(corners: readonly V3[]): number {
+  const poly = aboveHorizon(corners);
   let sum = 0;
   for (let i = 0; i < poly.length; i++) {
     const a = poly[i], b = poly[(i + 1) % poly.length];
@@ -69,6 +75,7 @@ export function areaShade(
   const t = ltcAt([], footprintRoughness(roughness * roughness, footprint), NoV);
   const diffuse = albedo * (1 - DIELECTRIC_F0) * formFactor(corners);
   const ms = energyCompensation(f0, specularAlbedo(NoV, roughness));
-  const moved = corners.map((p): V3 => [t[0] * p[0] + t[1] * p[2], t[2] * p[1], t[3] * p[0] + p[2]]);
+  // Clipped at the surface's horizon first: the fitted distribution reaches below it, where the lobe is not.
+  const moved = aboveHorizon(corners).map((p): V3 => [t[0] * p[0] + t[1] * p[2], t[2] * p[1], t[3] * p[0] + p[2]]);
   return { diffuse, specular: (f0 * t[4] + (1 - f0) * t[5]) * ms * formFactor(moved) };
 }
