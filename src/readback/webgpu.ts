@@ -42,7 +42,9 @@ export function createCopier(r: Renderer, core: SceneCore): ReadbackCopier {
   const { device } = r;
   const context = r.gpu.context;
   const pool: GPUBuffer[] = [];
-  let resolving = false;
+  let resolving = false, destroyed = false;
+  /** Why the depth resolve did not compile: depth reads are rejected with it. */
+  let failed: unknown = null;
   const targets = () => (scene.colorFormat === r.colorFormat ? r.hdrTargets : r.displayTargets);
 
   function prepare(request: ReadbackRequest, view: unknown): boolean {
@@ -50,9 +52,10 @@ export function createCopier(r: Renderer, core: SceneCore): ReadbackCopier {
       if (view !== undefined) fail('readback: depth is read from a frame drawn with frame(), not frameViews()');
       // With multisampling the single-sample depth is written by the depth resolve pass, which only its users load.
       if (r.forward.sampleCount > 1 && r.post.depth === null) {
+        if (failed !== null) fail(`readback: depth cannot be read, the pass that resolves it did not compile: ${failed}`);
         if (!resolving) {
           resolving = true;
-          void depthResolve(device).then((pass) => { r.post.depth ??= pass; });
+          void depthResolve(device).then((pass) => { r.post.depth ??= pass; }, (error: unknown) => { failed = error; });
         }
         return false;
       }
@@ -109,8 +112,9 @@ export function createCopier(r: Renderer, core: SceneCore): ReadbackCopier {
       }
       return { ...base, format: 'rgba8unorm', data: rows };
     } finally {
-      // A buffer of a destroyed scene is destroyed with it, and nothing takes it from the pool again.
-      pool.push(buffer);
+      // Nothing takes a buffer from a destroyed reader's pool; with the scene destroyed it is freed already.
+      if (destroyed) release(scene.mem, buffer);
+      else pool.push(buffer);
     }
   }
 
@@ -138,6 +142,7 @@ export function createCopier(r: Renderer, core: SceneCore): ReadbackCopier {
     },
     // Its buffers are the scene's; those of a reader destroyed alone go now.
     destroy() {
+      destroyed = true;
       for (const buffer of pool.splice(0)) release(scene.mem, buffer);
     },
   };

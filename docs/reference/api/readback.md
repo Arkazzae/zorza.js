@@ -54,6 +54,7 @@ The promise rejects in these cases:
 - `texture` is not a view target of the scene.
 - `rect` is not whole pixels, or reaches outside the picture.
 - `depth` is asked on WebGL 2, together with `texture`, or while the scene draws with `frameViews`.
+- `depth` is asked and the pass that resolves a multisampled depth does not compile.
 - 8 reads wait already.
 - `signal` is aborted.
 - The reader, the scene or the engine is destroyed, or the WebGL 2 context is lost.

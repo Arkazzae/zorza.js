@@ -69,7 +69,9 @@ export function createGlCopier(owner: Gl, scene: SceneCore): ReadbackCopier {
     try {
       await passed(sync);
     } catch (error) {
-      pool.push(pooled);
+      // Nothing takes a buffer from a destroyed reader's pool.
+      if (destroyed) release(scene.mem, pooled);
+      else pool.push(pooled);
       throw error;
     } finally {
       syncs.delete(sync);
