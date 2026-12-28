@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { VolumeField, type VolumeDesc } from '../../src/render/volume-fields.ts';
 import type { LightList } from '../../src/render/lights.ts';
-import { V_AMBIENT, V_MARCH } from '../../src/render/volume-layout.ts';
+import { V_AMBIENT, V_EMISSION, V_MARCH } from '../../src/render/volume-layout.ts';
 import { volumeMarchRect, writeVolumeParameters, VOLUME_UNIFORM_FLOATS, type VolumeFrame } from '../../src/render/volume-parameters.ts';
 
 import { volumeMarchGlsl } from '../../shaders/gl/volume.glsl.ts';
@@ -111,4 +111,35 @@ test('volume march scissor covers composite and history taps at odd render sizes
       }
     }
   }
+});
+
+test('a box with its own ambient light adds it through the emission words and leaves the cube out', () => {
+  const writer = { write: () => 0 };
+  const desc: VolumeDesc = {
+    size: { width: 2, height: 2, depth: 2 }, position: [0, 0, 0], halfSize: [1, 1, 1],
+    medium: { scattering: [0.5, 0.25, 1], extinction: 2, emission: [0.125, 0, 0], anisotropy: 0.5 },
+  };
+  const frame: VolumeFrame = {
+    uniform: new Float32Array(1024), fullWidth: 64, fullHeight: 64, marchWidth: 32, marchHeight: 32,
+    ambient: true, ditherSeed: 0, steps: 40, lightSteps: 4, near: 0.1,
+  };
+  const lighting = { lights: { directionalCount: 0 } as LightList, layers: new Float32Array(4), fog: null };
+  const write = (field: VolumeField<typeof writer>): number[] => {
+    const out = new Float32Array(VOLUME_UNIFORM_FLOATS);
+    writeVolumeParameters(out, field, frame, lighting);
+    return [...out.subarray(V_EMISSION, V_EMISSION + 4), out[V_AMBIENT + 3]];
+  };
+  const field = new VolumeField(desc, writer);
+  assert.deepEqual(write(field), [0.125, 0, 0, 0.5, 1]);
+  field.setAmbient([0.5, 1, 0.25]);
+  // emission + scattering × extinction × ambient; the fourth word is the anisotropy and stays.
+  assert.deepEqual(write(field), [0.625, 0.5, 0.5, 0.5, 0]);
+  field.setAmbient(null);
+  assert.deepEqual(write(field), [0.125, 0, 0, 0.5, 1]);
+  assert.deepEqual(write(new VolumeField({ ...desc, ambient: [0, 0, 0] }, writer)), [0.125, 0, 0, 0.5, 0]);
+  for (const ambient of [[1, 1], [-1, 0, 0], [NaN, 0, 0], [Infinity, 0, 0]]) {
+    assert.throws(() => new VolumeField({ ...desc, ambient }, writer), /volume ambient/, String(ambient));
+    assert.throws(() => field.setAmbient(ambient), /volume ambient/, String(ambient));
+  }
+  assert.deepEqual(write(field), [0.125, 0, 0, 0.5, 1], 'a refused value changes nothing');
 });
