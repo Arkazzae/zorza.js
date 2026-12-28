@@ -83,6 +83,7 @@ A picture above the tier's texture limit is shrunk to sides that are multiples o
 | `ior`, `glass` | Index of refraction `1.5` and zero transmission |
 | `wrap`, `sampler` | Repeat and linear filtering, including between mip levels. Sampler fields override wrapping and filtering. |
 | `occlusion` | None: occlusion is the red channel of `ormTexture`. See [A separate occlusion map](#a-separate-occlusion-map). |
+| `bump` | None. See [A height map](#a-height-map). |
 | `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked` | Identity or no placement override |
 | `secondaryUv` | All textures use the primary coordinates. List slots that use the mesh's optional independent UV stream. |
 | `animatedUv`, `colorUv` | No animated slots or starting base-color transform. List the slots that `Material.setTextureTransform` can change at run time. |
@@ -117,6 +118,30 @@ const wall: MaterialDesc = {
 | `sampler` | the material's | Wrapping and filtering of this map. |
 
 Its red channel replaces that of `ormTexture`, scaled by `occlusionStrength`, and darkens ambient and environment light only. It costs one texture and one sampler. `createScene` refuses it on glass, on a hooked, shader-definition or impostor material, and on a mesh without the second UV set when `secondaryUv` lists `'occlusion'`. Its placement cannot be animated, and an unlit material ignores it. `Scene.edit` can add such a material only to a scene that was built with one.
+
+### A height map
+
+`MaterialDesc.bump` bends the shading normal by a height texture, as the draft glTF extension `EXT_materials_bump` describes it (KhronosGroup/glTF 1901df9). No geometry moves. From 0.9.0. **Experimental**: the extension is not ratified, and the field follows it.
+
+```ts
+const material: MaterialDesc = {
+  name: 'wall', roughness: 0.6,
+  bump: { texture: 4, factor: 0.01 }, // 1 cm between a texel of 0 and a texel of 1
+};
+```
+
+<!-- members: zorzajs MaterialBump -->
+| `MaterialBump` | Default | Contents |
+|---|---|---|
+| `texture` | required | A linear texture whose red channel is the height. |
+| `factor` | required | The height of a texel of 1, in metres of `heightSpace`. May be negative. |
+| `heightSpace` | `'object'` | `'object'`: the height scales with the object. `'world'`: it does not. |
+| `uv` | identity | `[a, b, c, d, tx, ty]`, as `normalUv`. |
+| `sampler` | the material's | Its own sampler. |
+
+The height is right under a scale that differs by axis. Statics of a material with an object-space height are drawn instanced, not merged. Where the material also has a normal map, the two are blended by reoriented normal mapping.
+
+The slope is read from four taps one texel apart, or a pixel apart where that is more, and costs one texture and one sampler. `createScene` refuses the field on glass, on a hooked, shader-definition or impostor material, and on a mesh without the second UV set when `secondaryUv` lists `'bump'`. Its placement cannot be animated, and an unlit material ignores it.
 
 ### Material lobes
 

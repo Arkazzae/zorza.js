@@ -28,6 +28,7 @@ Shading runs in linear HDR. Texture usage sets the default color space: `color`,
 | `emissive` | `[0, 0, 0]` | A hex string (sRGB) or three linear numbers, multiplied by `emissiveTexture` (linear values `> 1` allowed) |
 | `normalScale`, `occlusionStrength` | `1`, `1` | Normal map intensity and indirect-light occlusion (`1 + occlusionStrength × (ormTexture.r - 1)`) |
 | `occlusion` | none | [A separate occlusion map](../reference/api/content-and-geometry.md#a-separate-occlusion-map), whose red channel replaces `ormTexture.r` |
+| `bump` | none | [A height map](../reference/api/content-and-geometry.md#a-height-map) that bends the normal (experimental) |
 | `alphaMode`, `alphaCutoff` | `'opaque'`, `0.5` | Transparency mode and `'mask'` discard threshold (see [Alpha modes](#alpha-modes)) |
 | `doubleSided` | `false` | Set `true` to disable back-face culling |
 | `unlit` | `false` | Draws `color × colorTexture × vertexColor × tint` without receiving lighting or shadows (opaque/masked surfaces still cast shadows; fog and tone mapping still apply) |
