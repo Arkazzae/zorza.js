@@ -6,7 +6,11 @@ export interface ReadbackOptions {
   readonly texture?: number;
   /** A part of it in whole pixels, from the top left. @default all of it */
   readonly rect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
-  /** The canvas frame's scene depth in place of its colour: WebGPU only, of an Engine.frame, at the render size. */
+  /**
+   * The canvas frame's scene depth in place of its colour: WebGPU only, of an Engine.frame, at the render size. It is
+   * copied after the task that drew the frame, so camera views drawn to the canvas by frameViews after frame() in that
+   * task replace the depth first: draw them before frame(), or in another task.
+   */
   readonly depth?: boolean;
   /** Rejects the promise with its reason; the frame is not affected. */
   readonly signal?: AbortSignal;

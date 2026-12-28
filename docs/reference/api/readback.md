@@ -47,7 +47,9 @@ A result has `width`, `height`, `rowOrder`, `format` and `data`. `rowOrder` is a
 | `'rgba32float'` | `Float32Array`, 4 a pixel | A view target's scene-linear color |
 | `'depth32float'` | `Float32Array`, 1 a pixel | Reverse-Z depth at the render size: 1 at the near plane, 0 where nothing was drawn |
 
-A view target holds what the last `frameViews` drew into it. Depth is read from a frame drawn with `frame`.
+A view target holds what the last `frameViews` drew into it. Depth is read from a frame drawn with `frame`. It is copied after the task that drew the frame, so camera views drawn
+to the canvas with `frameViews` after `frame` in the same task replace the depth before the copy. Draw them before
+`frame`, or in another task.
 
 The promise rejects in these cases:
 
