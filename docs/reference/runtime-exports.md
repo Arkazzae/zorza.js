@@ -231,6 +231,10 @@ The package manifest is available as the `default` export of a JSON import.
 
 - `svgPathShapes`, `svgShapes`
 
+## `zorzajs/texels`
+
+- `texelTexture`, `writeTextureLayer`
+
 ## `zorzajs/ui`
 
 - `applyLayout`, `computeLayout`, `createLayout`, `createLocale`, `createMenu`, `layoutColumn`, `layoutNode`, `layoutRow`

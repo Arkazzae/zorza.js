@@ -92,6 +92,38 @@ screen.status; // 'waiting' until the scene is drawn
 
 Each drawn frame copies the newest picture the video has presented. See [Video textures](../reference/api/video.md) for pushed frames, sizes and other origins.
 
+## Volume and array textures
+
+From 0.9.0 a texture can be a 3D block or a list of 2D layers that your hooks and screen passes sample. Describe it with `texelTexture` from `zorzajs/texels`.
+
+```ts
+import { texelTexture, writeTextureLayer } from 'zorzajs/texels';
+
+const side = 16;
+const data = new Uint8Array(side * side * side * 4);
+// Fill data: x runs first, then y, then z.
+const content = {
+  meshes: [wall],
+  textures: [texelTexture({ dimension: '3d', width: side, height: side, depth: side, data })],
+  materials: [{ name: 'tinted', hook: 'volume', hookTextures: { grade: 0 } }],
+};
+const volume = {
+  name: 'volume', textures: ['grade'], textureTypes: { grade: '3d' as const },
+  wgsl: `fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
+    var o = s;
+    o.base = textureSample(grade, hookSampler, s.base).rgb;
+    return o;
+  }`,
+};
+const scene = await engine.createScene(content, { hooks: [volume] });
+writeTextureLayer(scene, 0, 3, new Uint8Array(side * side * 4));
+```
+
+`writeTextureLayer` replaces one layer of an array, or one slice of a volume. A layer of a mipmapped array gets new mips. A volume with mipmaps takes no writes. See [Typed textures](../reference/api/texels.md).
+
+> [!NOTE]
+> Mips are off unless you set `mipmaps: true`. A material's own slots, such as `colorTexture`, take 2D textures only.
+
 ## Glass, specular, clearcoat, and vertex colors
 
 These stock features draw on both WebGPU and WebGL 2:
