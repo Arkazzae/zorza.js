@@ -294,6 +294,14 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G30 Particles in scenes with several views | addition | absent | Both backends [refuse them](../../src/render/views-webgpu.ts), because their simulation steps with each view. |
 | G31 Edits that add hooks with 3D or array textures | addition | absent | [The edit's check](../../src/scene/edit-ledger.ts) refuses a typed texture that `createScene` takes. |
 | G32 Edits that add materials reading a view target | addition | absent | [Refused](../../src/render/view-edits.ts), also when only a hook reads the target. |
+| G33 Volume-faded statics in scene edits | addition | absent | [An edit](../../src/render/edit-statics.ts) neither places nor removes a static whose material has `volumeFade` or glass. |
+| G34 Sun beams in deep volumes | addition | absent | [The march](../../shaders/volume.wgsl.ts) reads the sun's shadow at eight fixed places, and its dither covers one step, so long beams break into spots. |
+| G35 Lights with a size | addition | absent | In [a volume](../../shaders/volume.wgsl.ts), and on surfaces, a lamp falls off from a point: the mist burns out around it. |
+| G36 Lights a volume takes | addition | absent | [A volume](../../src/render/volume-fields.ts) has no light mask, and the sun shines into one without `receiveShadows`. |
+| G37 Clear air before the eye | addition | absent | [A medium](../../src/render/volume-fields.ts) begins at the eye; the game writes its grid again as the camera moves. |
+| G38 A screen pass before the volumes | addition | absent | [Every stage](../../src/render/screen-chain-plan.ts) comes after the volume pass. |
+| G39 `surfaceFrame` hooks with `volumeFade` on WebGL 2 | addition | partial | The program could not be built. Fixed in [the text](../../test/render/volume-glass-glsl.test.ts) for every kind of fragment hook; a GPU page is to follow. |
+| G40 WebGL 2 GPU time | addition | absent | 13 to 21 ms where WebGPU takes 2 to 4, in twelve of thirteen places of one game; which pass takes it is not known. |
 | S1 Hulls with an outside origin on meshes | addition | done | The side is asked from the centre of volume, in contacts, sweeps and fast motion: [tests](../../test/physics/hull-origin.test.ts). None of 720 bodies falls through, 31 did. |
 | S2 Sleep on an uneven triangle mesh | addition | done | A mesh contact keeps the points a body rests on: [tests](../../test/physics/mesh-rest.test.ts). None of 288 bodies stays awake on bumps of 4 mm, 39 did. |
 | S3 Ambient and reflection outputs of a surface hook | addition | done | `ambient` and `reflection` of [a surface hook](../reference/api/shaders-and-hooks.md), checked on [a GPU page](../../examples/surface-output-check/main.ts) on both backends. |
