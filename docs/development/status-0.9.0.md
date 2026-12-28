@@ -189,7 +189,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | U1-3 Accumulation | A | done | Clipping, confidence, thin-feature locks and disocclusion in [the shaders](../../shaders/upscale.wgsl.ts); a post that left leaves no ghost on [the page](../../examples/upscale-check/main.ts). |
 | U1-4 Output-size history and pass order | A | done | Output-size history before DoF, bloom and output, sharpening outside it ([the pass](../../src/render/upscale-webgpu.ts)); background, glass, volume and views are on [the page](../../examples/upscale-check/main.ts). |
 | U2-1 Reactive mask | A | absent | No mask in [the forward pass](../../src/render/forward-pass.ts). |
-| U2-2 Independent histories | A | partial | [Views](../../src/render/views-webgpu.ts) keep TAA histories apart; the new mode does not exist. |
+| U2-2 Independent histories | A | partial | TAA views and upscaled canvas views keep [histories of their own](../reference/api/upscale.md), checked on [the page](../../examples/upscale-check/main.ts). A portal's cut under the upscaler is not checked. |
 | U2-3 Dynamic resolution | A | partial | [The controller](../../src/render/post-dynres.ts) works, but history restarts on a scale change. |
 | U2-4 Fallback with a reported reason | A | absent | [Statistics](../../src/render/stats.ts) report no mode or reason. |
 | U2-5 Memory budget | A | partial | [Targets](../../src/render/targets.ts) are tracked; no 1080p and 4K peak record for two views. |
@@ -279,7 +279,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G15 Change a view's mask and keep its history | addition | done | [`ViewList.setMask`](../reference/api/camera-and-views.md) changes a prepared view's mask and keeps its targets and history, checked on [a GPU page](../../examples/view-mask-check/main.ts). |
 | G16 `editable` in the type of scene textures | addition | done | [`SceneContent.textures`](../../src/scene-contract/content-types.ts) names it, with [a test](../../test/scene/edits.test.ts). |
 | G17 Occlusion culling of hooked statics and editable scenes | addition | done | Statics with surface and light hooks, and statics of editable scenes, are culled on [a page](../../examples/occlusion-check/main.ts) and [the tracks](measurement-tracks.md). Vertex hooks, custom material shaders and morphed meshes are not. |
-| G18 Upscaling of a canvas view | addition | absent | [The upscaler](../../src/render/upscale-webgpu.ts) gives the reason `views`. |
+| G18 Upscaling of a canvas view | addition | done | Each canvas view gets [an instance of its own](../reference/api/upscale.md) with its history; `upscale: false` leaves one out, and `Upscaler.view` says what each does. Checked on [the page](../../examples/upscale-check/main.ts). |
 | G19 A smaller directory in packs | addition | absent | [The packer](../../src/pack/build.ts) stores it as plain JSON, about 2 kB a model: 19% of one game's packs. |
 | G20 Shadows of materials with a surface hook | addition | absent | [A hook](../../src/render/hooks.ts) without `castShadows` takes its meshes out of every shadow map without a word. |
 | G21 Near plane and biases of a live shadow | addition | done | [`light.set`](../reference/api/shadow-slots.md) takes `near`, the two biases and `moveThreshold` of a light with a shadow, checked on [a GPU page](../../examples/shadow-slots-check/main.ts). |
