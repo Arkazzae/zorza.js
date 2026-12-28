@@ -164,7 +164,8 @@ Numbers come back equal within float32.
 - `listeners`: event listeners;
 - `animation`: a model's clip, state graph, parameters and layers;
 - `placement node`: a packed node outside the subtree, of a placement the subtree saves; its copy is where the model puts it;
-- `particles` (emitters), `lines` (line sets, guides among them), `volumes`, `water`, `irradiance grid` and `labels`.
+- `particles` (emitters), `lines` (line sets, guides among them), `volumes`, `water`, `irradiance grid` and `labels`;
+- `shaped light`: a light of [`zorzajs/lights`](lights.md), saved as a plain spot light without its size, profile or picture. `ids` holds its name, or its slot in `scene.lights`.
 
 A subtree reports the object kinds only.
 
