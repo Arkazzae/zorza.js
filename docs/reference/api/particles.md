@@ -6,6 +6,12 @@ Declare `particles` in the scene options as a record keyed by kind name or a lis
 
 `scene.particles.kinds` lists the names in declaration order. `timeScale` multiplies the clock speed (default 1, set 0 to pause). Read `time` for elapsed particle seconds and `emitters` for the number of active and draining slots.
 
+## Camera views
+
+A list from `prepareViews` draws particles in every view, on both backends, canvas and texture views alike. Particles move once for each `frame` or `frameViews` call, whatever the number of views. Each view culls, sorts and draws them for its own camera. Soft particles fade against that view's depth.
+
+Emitters have no visibility bits, so a view's mask does not hide them, even when it leaves out the parent instance. `engine.stats.particles` adds up `drawn`, `sorted`, `draws` and `uploadBytes` over the views.
+
 ## `Emitter`
 
 `scene.addEmitter(kind, options?)` takes a kind name and returns an emitter. An unknown name throws. A full kind returns an emitter with `alive === false`. Development builds warn once per full kind. Inactive emitters ignore writes.

@@ -44,9 +44,8 @@ export interface ParticleGpu {
   readonly frameGroup: GPUBindGroup;
   readonly depthLayout: GPUBindGroupLayout | null;
   readonly emptyGroup: GPUBindGroup | null;
-  /** Group 2 of the soft pipelines and the depth view it binds (remade when the view changes). */
-  depthGroup: GPUBindGroup | null;
-  depthView: GPUTextureView | null;
+  /** Group 2 of the soft pipelines for each depth view it was made for (a camera view has its own). */
+  readonly depthGroups: WeakMap<GPUTextureView, GPUBindGroup>;
   /** Shader modules and pipelines this scene's kinds use (named from their features, shared across scenes). */
   readonly pipelineNames: string[];
 }
@@ -148,7 +147,7 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
       return { records, params, order, group, volumeFade: anyFade && k.volumeFade, pipeline: pipelines[i][0], softPipeline: pipelines[i][1] };
     });
     return {
-      device, kinds: gpuKinds, clock, frameGroup: rs.frameBindGroup, depthLayout, depthGroup: null, depthView: null, pipelineNames: names,
+      device, kinds: gpuKinds, clock, frameGroup: rs.frameBindGroup, depthLayout, depthGroups: new WeakMap(), pipelineNames: names,
       emptyGroup: empty && device.createBindGroup({ label: 'particles.empty', layout: empty, entries: [] }),
     };
   } finally {
@@ -156,11 +155,11 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
   }
 }
 
-/** Group 2 of the soft pipelines for this frame's depth view: made when the view changed (first soft frame, resize). */
+/** Group 2 of the soft pipelines for this depth view: made the first time it is asked for (first soft frame, resize). */
 export function depthGroupFor(g: ParticleGpu, view: GPUTextureView): GPUBindGroup {
-  if (g.depthView !== view || g.depthGroup === null) {
-    g.depthGroup = g.device.createBindGroup({ label: 'particles.depth', layout: g.depthLayout!, entries: [{ binding: 0, resource: view }] });
-    g.depthView = view;
+  let group = g.depthGroups.get(view);
+  if (group === undefined) {
+    g.depthGroups.set(view, group = g.device.createBindGroup({ label: 'particles.depth', layout: g.depthLayout!, entries: [{ binding: 0, resource: view }] }));
   }
-  return g.depthGroup;
+  return group;
 }

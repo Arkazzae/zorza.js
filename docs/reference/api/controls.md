@@ -117,7 +117,7 @@ function tick(now: number): void {
 | `sideBySide(width, height, temporal?)` | Two views over halves of the canvas. `temporal` adds temporal antialiasing |
 | `intoTargets(left, right, temporalScale?)` | Two views into two view targets, `temporalScale` 0.5 to 1 |
 
-Shadow cascades are fitted to the one camera, so both eyes get the same tiles. Each eye still culls, sorts, lights and draws on its own, so a pair costs about two views. A safe area of the camera is not applied to the eyes. A scene with particles draws one view, so it has no stereo pair yet.
+Shadow cascades are fitted to the one camera, so both eyes get the same tiles. Each eye still culls, sorts, lights and draws on its own, so a pair costs about two views. A safe area of the camera is not applied to the eyes.
 
 ## Claim a pointer
 

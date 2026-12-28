@@ -23,8 +23,8 @@
 // material that samples a target with bits the plan did not know (dynamic-draws.ts targetBits): a list that would now
 // sample a target it draws into, or sample it before it is drawn, then fails before anything is drawn.
 //
-// Not yet: particles with more than one view (their simulation steps with each prepare) and per-pass GPU times: a view
-// has a span only (renderer.ts).
+// Particles move once a frame, with the first view drawn; each view culls, sorts and draws them for its own camera
+// (src/fx/particle-system.ts). Not yet: per-pass GPU times; a view has a span only (renderer.ts).
 
 import { fail } from '../core/assert.ts';
 import { beginLoad, endLoad, type PipelineCache } from '../gpu/pipeline-cache.ts';
@@ -103,7 +103,6 @@ export async function prepareRenderViews(r: Renderer, scene: RenderScene, specs:
   specs.forEach((v, i) => {
     if (v === null || typeof v !== 'object' || v.camera === null || typeof v.camera !== 'object') fail(`view ${i}: needs a camera`);
   });
-  if (specs.length > 1 && scene.effects !== null) fail('views: a scene with particles draws one view so far (their simulation steps with each view)');
   // Keep the plan's own inputs. A resize or a new target sampler while the pipelines
   // load must still make the first frame replan before any view draws.
   const { width: canvasWidth, height: canvasHeight } = r.gpu.canvas;
@@ -245,7 +244,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
   for (let i = 0; i < views.slots.length; i++) views.slots[i].r.post.taa?.snapshot(scene);
   const stats = r.stats;
   let draws = 0, triangles = 0, staticDraws = 0, dynamicDraws = 0, firstCanvas = true;
-  let visible = 0, moved = 0, culled = 0, uploads = 0, dynamicTriangles = 0, staticTriangles = 0;
+  let visible = 0, moved = 0, culled = 0, uploads = 0, dynamicTriangles = 0, staticTriangles = 0, particles = 0;
   for (let i = 0; i < views.slots.length; i++) {
     const slot = views.slots[i], spec = views.specs[i], rect = views.plan.rects[i], d = slot.dest;
     d.width = rect.width; d.height = rect.height; d.x = rect.x; d.y = rect.y;
@@ -275,7 +274,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     slot.history.frames++;
     draws += stats.drawCalls; triangles += stats.triangles; staticDraws += stats.staticDraws; dynamicDraws += stats.dynamicDraws;
     visible += stats.dynamicVisible; moved += stats.dynamicMoved; culled += stats.culled;
-    uploads += stats.uploadBytes; dynamicTriangles += stats.dynamicTriangles; staticTriangles += stats.staticTriangles;
+    particles += stats.cpuMs.particles; uploads += stats.uploadBytes; dynamicTriangles += stats.dynamicTriangles; staticTriangles += stats.staticTriangles;
   }
   // The frame's counts are every view's; the sizes and per-pass times are the last view's. Memory is the engine's (a
   // view's renderer reports its own scope).
@@ -283,6 +282,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
   stats.dynamicVisible = visible; stats.dynamicMoved = moved; stats.culled = culled;
   stats.instances = stats.staticInstances + visible;
   stats.uploadBytes = uploads; stats.dynamicTriangles = dynamicTriangles; stats.staticTriangles = staticTriangles;
+  stats.cpuMs.particles = particles;
   stats.textureBytes = r.mem.textureBytes; stats.targetBytes = r.mem.targetBytes; stats.bufferBytes = r.mem.bufferBytes;
 }
 

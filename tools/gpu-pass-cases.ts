@@ -119,6 +119,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('upscale-check', 'both', { timeout: 480 }),
   example('view-mask-check', 'both'),
   example('views-check', 'both'),
+  example('views-particles-check', 'both', { timeout: 240 }),
   example('material-edit-check', 'both'),
   example('shared-geometry-check', 'both'),
   example('snapshot-check', 'both'),
