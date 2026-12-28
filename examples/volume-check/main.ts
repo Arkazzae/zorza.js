@@ -1,7 +1,7 @@
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type Engine, type LightDesc, type Scene, type Tier, type VolumeDesc } from '../../src/engine.ts';
-import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
+import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 import { densityIntegral, toSrgbByte, transportChannel } from './reference.ts';
 
 const params = new URLSearchParams(location.search);
@@ -120,6 +120,26 @@ async function pointAndOverlapFixture(engine: Engine, size: VolumeDesc['size']):
   check('overlapping screen projections compose both density boxes back to front',
     Math.abs(red - srgb(scatter)) <= 2 && Math.abs(blue - srgb(scatter * transmittance)) <= 2, { red, blue });
   deck.destroy();
+}
+
+/** A box and its camera moved together far from the origin look as at the origin: the view rays keep their direction. */
+async function farFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
+  const density = new Uint8Array(size.width * size.height * size.depth).fill(255);
+  const shot = async (x: number, z: number): Promise<Uint8ClampedArray> => {
+    const scene = await engine.createScene({ meshes: [] }, {
+      ambient: { sky: [0, 0, 0], ground: [0, 0, 0] },
+      volumes: [{ size, position: [x, 0, z], halfSize: [1, 1, 1], density, medium: { scattering: [0, 0, 0], extinction: 0.5, emission: [0.3, 0.3, 0.3] } }],
+    });
+    scene.clearColor.fill(0);
+    scene.envIntensity = 0;
+    engine.frame(scene, engine.createCamera({ position: [x, 0, z + 4], target: [x, 0, z], near: 0.1 }), 0);
+    const pixels = readCanvas(canvas);
+    scene.destroy();
+    return pixels;
+  };
+  const home = await shot(0, 0), away = await shot(5000, 3500);
+  const d = diffImages(home, away, canvas.width, 8), centre = sample(home, canvas.width / 2, canvas.height / 2)[0];
+  check('a volume far from the origin looks as at the origin', centre > 60 && d.pixels <= 64, { centre, pixels: d.pixels, maxDiff: d.maxDiff });
 }
 
 /** Compares measured emission and background transmission to a CPU integral through an R8 gradient. */
@@ -457,6 +477,12 @@ async function main(): Promise<void> {
     await particleFadeFixture(engine, size);
   }
   if (!sdr && !engine.post.taa) await referenceFixture(engine);
+  if (!sdr) {
+    const taa = engine.post.taa;
+    engine.post.taa = false;
+    await farFixture(engine, size);
+    engine.post.taa = taa;
+  }
   if (params.has('locals')) {
     const taa = engine.post.taa;
     engine.post.taa = false;

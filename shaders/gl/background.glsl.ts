@@ -24,9 +24,10 @@ layout(std140) uniform Background {
 in vec2 v_ndc;
 out vec4 color_out;
 vec3 worldDir(vec2 ndc) {
-  vec4 near = frame.invViewProj * vec4(ndc, 1.0, 1.0);
-  vec4 far = frame.invViewProj * vec4(ndc, 0.5, 1.0);
-  vec3 d = normalize(far.xyz * near.w - near.xyz * far.w);
+  // As the WGSL: the difference of the points at depths 1 and 0, without cancelling the camera's position.
+  vec4 far = frame.invViewProj * vec4(ndc, 0.0, 1.0);
+  vec4 depth = frame.invViewProj[2];
+  vec3 d = normalize(far.xyz * depth.w - depth.xyz * far.w);
   return vec3(bg.a.y * d.x - bg.a.z * d.z, d.y, bg.a.z * d.x + bg.a.y * d.z);
 }
 // The range-compressed scene target of a context without float colour targets holds c / (1 + max c).

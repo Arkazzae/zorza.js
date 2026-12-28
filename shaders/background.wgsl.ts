@@ -1,6 +1,6 @@
 // The background pass (src/render/background.ts): one full-screen triangle drawn in the main pass after the solids, at
 // far depth (0 under reverse-Z), with a greater-equal test and no depth write, so it shades only the pixels nothing
-// covered. The direction of a pixel is the difference of two points unprojected on its ray, which holds for a
+// covered. The direction of a pixel lies between two points unprojected on its ray, at depths 0 and 1, which holds for a
 // perspective camera with an infinite far plane, an off-axis one and an orthographic one (all rays parallel there).
 
 import { FRAME_GROUP, bindingsWgsl } from '../src/render/bindings.ts';
@@ -35,9 +35,11 @@ fn vs_background(@builtin(vertex_index) i: u32) -> BgOut {
 
 // The unit world direction of the ray through \`ndc\`, turned by the background's yaw.
 fn worldDir(ndc: vec2f) -> vec3f {
-  let near = frame.invViewProj * vec4f(ndc, 1.0, 1.0);
-  let far = frame.invViewProj * vec4f(ndc, 0.5, 1.0);
-  let d = normalize(far.xyz * near.w - near.xyz * far.w);
+  // With F the point at depth 0 and C column 2, the point at depth 1 is F + C, and their difference times both w is
+  // F.xyz·C.w − C.xyz·F.w. Subtracting the points themselves would cancel the camera's position in f32.
+  let far = frame.invViewProj * vec4f(ndc, 0.0, 1.0);
+  let depth = frame.invViewProj[2];
+  let d = normalize(far.xyz * depth.w - depth.xyz * far.w);
   return vec3f(bg.a.y * d.x - bg.a.z * d.z, d.y, bg.a.z * d.x + bg.a.y * d.z);
 }
 `;

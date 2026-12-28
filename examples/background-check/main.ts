@@ -113,6 +113,15 @@ async function run(engine: Engine): Promise<void> {
   look(ortho, 0);
   p = draw(flat, ortho);
   check('orthographic', corners(p).every((c) => near(c, RED)), { got: corners(p).join(' | ') });
+  // The same view direction far from the origin shows the same sky: bars one degree wide, which a direction computed
+  // from world positions in f32 cannot hold 20 km out.
+  flat.sky.set({ sky: image(720, 360, (x) => (x >> 1) % 2 ? WHITE : [0, 0, 0]) });
+  const narrow = engine.createCamera({ fovY: 0.35 });
+  const from = (x: number, z: number): Uint8ClampedArray => { lookAt(narrow, x, 0, z, x + 0.6, 0, z - 0.8); return draw(flat, narrow); };
+  const home = from(0, 0);
+  const moved = [[1000, 700], [20000, 14000]].map(([x, z]) => diffImages(home, from(x, z), SIZE, 40).pixels);
+  check('sky far from the origin', moved.every((n) => n <= 16) && clean(), { differing: moved.join() });
+
   flat.destroy();
 
   // A hook: the direction as colour, scaled by a parameter.
