@@ -110,6 +110,13 @@ fn unproject(uv: vec2f, depth: f32) -> vec3f {
   let p = volume.inverseViewProjection * vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), depth, 1.0);
   return p.xyz / p.w;
 }
+// The unit direction of the view ray through uv. From the points at depths 0 and 1 without subtracting them
+// (background.wgsl.ts worldDir): a difference of two world points near the camera loses the ray far from the origin.
+fn viewRayDirection(uv: vec2f) -> vec3f {
+  let far = volume.inverseViewProjection * vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
+  let depth = volume.inverseViewProjection[2];
+  return normalize(far.xyz * depth.w - depth.xyz * far.w);
+}
 
 // Slab clipping with an explicit parallel-axis test. The box spans [-1, 1].
 fn interval(origin: vec3f, direction: vec3f) -> vec2f {
@@ -161,7 +168,7 @@ struct Result {
   let fullPixel = (vec2i(pixel.xy * 2.0) * vec2i(volume.size.xy) - 1) / vec2i(volume.size.zw * 2.0);
   let stopDepth = sceneDepth(fullPixel);
   let origin = unproject(uv, 1.0);
-  let rayDirection = normalize(unproject(uv, 0.5) - origin);
+  let rayDirection = viewRayDirection(uv);
   let boxOrigin = (volume.worldToBox * vec4f(origin, 1.0)).xyz;
   let boxDirection = (volume.worldToBox * vec4f(rayDirection, 0.0)).xyz;
   let hit = interval(boxOrigin, boxDirection);
@@ -256,6 +263,12 @@ fn volumeWorld(uv: vec2f, d: f32) -> vec3f {
   let p = history.inverse * vec4f(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, d, 1.0);
   return p.xyz / p.w;
 }
+// As the march's viewRayDirection.
+fn historyRayDirection(uv: vec2f) -> vec3f {
+  let far = history.inverse * vec4f(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, 0.0, 1.0);
+  let depth = history.inverse[2];
+  return normalize(far.xyz * depth.w - depth.xyz * far.w);
+}
 
 fn stabilize(current: vec4f, pixel: vec2f, center: vec2i, high: vec2i) -> vec4f {
   if (history.options.x == 0.0) { return current; }
@@ -263,7 +276,7 @@ fn stabilize(current: vec4f, pixel: vec2f, center: vec2i, high: vec2i) -> vec4f 
   if (metadata.w == 0.0) { return current; }
   let uv = pixel / composite.size.xy;
   let begin = volumeWorld(uv, 1.0);
-  let rayDirection = normalize(volumeWorld(uv, 0.5) - begin);
+  let rayDirection = historyRayDirection(uv);
   let world = begin + rayDirection * ((metadata.y + metadata.z) * 0.5);
   let projected = history.previous * vec4f(world, 1.0);
   if (projected.w <= 0.0) { return current; }

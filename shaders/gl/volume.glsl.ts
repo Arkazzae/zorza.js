@@ -80,6 +80,12 @@ vec3 unproject(vec2 uv, float depth) {
   vec4 p = volume.inverseViewProjection * vec4(uv * 2.0 - 1.0, depth, 1.0);
   return p.xyz / p.w;
 }
+// As the WGSL viewRayDirection.
+vec3 viewRayDirection(vec2 uv) {
+  vec4 far = volume.inverseViewProjection * vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+  vec4 depth = volume.inverseViewProjection[2];
+  return normalize(far.xyz * depth.w - depth.xyz * far.w);
+}
 vec2 interval(vec3 origin, vec3 direction) {
   vec2 bounds = vec2(-1e30, 1e30);
   for (int axis = 0; axis < 3; axis++) {
@@ -122,7 +128,7 @@ void main() {
   fullPixel.y = int(volume.size.y) - 1 - fullPixel.y;
   float stopDepth = texelFetch(opaqueDepth, fullPixel, 0).r;
   vec3 origin = unproject(uv, 1.0);
-  vec3 rayDirection = normalize(unproject(uv, 0.5) - origin);
+  vec3 rayDirection = viewRayDirection(uv);
   vec3 boxOrigin = (volume.worldToBox * vec4(origin, 1.0)).xyz;
   vec3 boxDirection = (volume.worldToBox * vec4(rayDirection, 0.0)).xyz;
   vec2 hit = interval(boxOrigin, boxDirection);
@@ -200,13 +206,19 @@ vec3 volumeWorld(vec2 uv, float d) {
   vec4 p = history.inverse * vec4(uv * 2.0 - 1.0, d, 1.0);
   return p.xyz / p.w;
 }
+// As the march's viewRayDirection.
+vec3 historyRayDirection(vec2 uv) {
+  vec4 far = history.inverse * vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+  vec4 depth = history.inverse[2];
+  return normalize(far.xyz * depth.w - depth.xyz * far.w);
+}
 vec4 stabilize(vec4 current, vec2 pixel, ivec2 center, ivec2 high) {
   if (history.options.x == 0.0) return current;
   vec4 metadata = texelFetch(volumeDepth, center, 0);
   if (metadata.w == 0.0) return current;
   vec2 uv = pixel / composite.size.xy;
   vec3 begin = volumeWorld(uv, 1.0);
-  vec3 rayDirection = normalize(volumeWorld(uv, 0.5) - begin);
+  vec3 rayDirection = historyRayDirection(uv);
   vec3 world = begin + rayDirection * ((metadata.y + metadata.z) * 0.5);
   vec4 projected = history.previous * vec4(world, 1.0);
   if (projected.w <= 0.0) return current;
