@@ -5,7 +5,8 @@
 //   idle        the frame after the edit uploads as many bytes as a frame before it (no material bytes);
 //   coverage    a masked card that the views' masks leave out, so only its shadow shows, gets an alpha below its
 //               cutoff: the cached shadow goes;
-//   and back    the alpha returns: the shadow is there again.
+//   and back    the alpha returns: the shadow is there again;
+//   lobes       a scene edit adds a lobe material with more maps than a shader stage samples, and it draws.
 // ?backend=webgl2 runs every case on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/material-edit-check/index.html --frames 3 [--url-params backend=webgl2]
 
@@ -99,7 +100,49 @@ function halves(a: Uint8ClampedArray, b: Uint8ClampedArray): [number, number] {
   return [left, right];
 }
 
+/**
+ * An edit adds a lobe material with more maps than a shader stage samples: it commits and draws, fitted as at
+ * createScene (fake devices check which maps go; only a real device refuses the oversized pipeline).
+ */
+async function oversizedLobe(): Promise<void> {
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  document.body.append(canvas);
+  const errors: string[] = [];
+  const engine = await createEngine(canvas, { tier: 'medium', backend: BACKEND, onError: (m: string) => errors.push(m) } as Parameters<typeof createEngine>[1]);
+  const image = { width: 1, height: 1, data: new Uint8Array([200, 200, 255, 255]) };
+  const usages = ['color', 'orm', 'orm', 'orm', 'orm', 'orm', 'color', 'normal', 'orm', 'emissive'] as const;
+  const textures = usages.map((usage, i) => ({ name: `t${i}`, usage, image }));
+  const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3] });
+  const scene = await engine.createScene({
+    meshes: [panel], textures, statics: [{ mesh: 0 }],
+    materials: [{ name: 'cloth', sheen: { color: [1, 1, 1], roughness: 0.5 }, clearcoat: { strength: 1 } }],
+  }, { editable: true });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 4, 0, 0, 0);
+  const edit = scene.edit();
+  edit.addMaterials([{
+    name: 'full', colorTexture: 6, normalTexture: 7, ormTexture: 8, emissiveTexture: 9, emissive: [1, 1, 1],
+    sheen: { color: [1, 1, 1], roughness: 0.5, colorTexture: 0, roughnessTexture: 1 }, diffuseRoughness: { roughness: 1, texture: 2 },
+    iridescence: { strength: 1, strengthTexture: 3, thicknessTexture: 4 }, anisotropy: { strength: 0.5, texture: 5 },
+    clearcoat: { strength: 1, strengthTexture: 1, roughnessTexture: 1 },
+  }]);
+  let end = 'pending';
+  edit.commit().then(() => { end = 'committed'; }, (e: unknown) => { end = String(e); });
+  for (let k = 0; k < 300 && end === 'pending'; k++) {
+    engine.frame(scene, camera, k * 16);
+    await new Promise((done) => setTimeout(done, 5));
+  }
+  engine.frame(scene, camera, 5000);
+  await new Promise((done) => setTimeout(done, 100));
+  check('an edit adds a lobe material with more maps than a stage samples',
+    end === 'committed' && errors.length === 0 && engine.stats.gpuErrors === 0, { end, errors: errors.join(' | '), gpu: engine.stats.gpuErrors });
+  engine.destroy();
+  canvas.remove();
+}
+
 async function main(): Promise<void> {
+  await oversizedLobe();
   const wantAfter = await built(AFTER, 1), wantGone = await built(AFTER, 0.25);
   const r = await rig(BEFORE, 1);
   check('backend', r.engine.backend === BACKEND, { backend: r.engine.backend, asked: BACKEND });

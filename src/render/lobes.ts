@@ -225,14 +225,17 @@ const DROPS: readonly (readonly [number, string, <M extends ResolvedMaterial>(m:
 ];
 
 /**
- * The materials to build with: `materials`, where one that samples more textures than a stage takes (`count` of the
+ * The materials to build with: `materials`, the first of them the scene's material `first`, where one that samples more textures than a stage takes (`count` of the
  * material as it would be drawn, over `limit`) loses lobe maps in a fixed order (the diffuse roughness map, the sheen
  * roughness map, the iridescence thickness map), then a whole lobe (iridescence, anisotropy, sheen), until it fits. A lobe is
  * not kept without the map that masks its strength. One console warning names each such material, what it is drawn
  * without and the limit.
  */
-export function fitLobes<M extends ResolvedMaterial>(materials: readonly M[], textureCount: number, count: (m: M) => number, limit: number): M[] {
-  return materials.map((m, i) => {
+export function fitLobes<M extends ResolvedMaterial>(
+  materials: readonly M[], textureCount: number, count: (m: M) => number, limit: number, first = 0,
+): M[] {
+  return materials.map((m, k) => {
+    const i = first + k;
     if (!declaresOptional(m)) return m;
     validateMaterial(m, i, textureCount);
     if (lobeSamplers(lobeFeatures(m)) === 0 || count(m) <= limit) return m;
@@ -272,13 +275,23 @@ export async function openGpuLobes(
   // The fit validates the materials, which for a coated one needs the coat's code.
   if (content.materials.some(declaresCoat)) coatCode.m = (await import('./coat.ts')).COAT;
   LOBES.wgsl = (await import('../../shaders/lobes.wgsl.ts')).forwardLobesWgsl;
-  return { ...content, materials: fitLobes(content.materials, content.textures.length, m => {
+  return { ...content, materials: fitGpuLobes(content.materials, content.textures.length, fog, glassFallback, !!opts.volumes?.length, device) };
+}
+
+/**
+ * fitLobes to the textures a stage of `device` takes, for a build's materials and those an edit adds, the first of them
+ * the scene's material `first`; `volumes`: the scene has volumetric media.
+ */
+export function fitGpuLobes<M extends ResolvedMaterial>(
+  materials: readonly M[], textureCount: number, fog: FogSpace | null, glassFallback: boolean, volumes: boolean, device: GPUDevice, first = 0,
+): M[] {
+  return fitLobes(materials, textureCount, m => {
     const word = materialFeatures(m, fog, glassFallback);
     return fragmentTextures(FRAME_GROUP) + fragmentTextures(MATERIAL_GROUP) + fragmentTextures(SPECULAR_TEXTURES)
       + ((word & FEATURE_CLEARCOAT) !== 0 ? fragmentTextures(CLEARCOAT_TEXTURES) : 0) + lobeSamplers(materialFeatures2(m))
       // With the two textures of a volumetric fade where the material can take one (volume-pass.ts).
-      + (opts.volumes?.length && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
-  }, device.limits.maxSampledTexturesPerShaderStage) };
+      + (volumes && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
+  }, device.limits.maxSampledTexturesPerShaderStage, first);
 }
 
 /** The WebGL 2 calls, which gl/lobes.ts and the GLSL set; absent until a WebGL 2 scene build opened the family. */
@@ -293,7 +306,7 @@ type LobeFamily = GlCalls & {
   readonly features: typeof lobeFeatures; readonly check: typeof checkLobes; readonly uv: typeof lobeUv; readonly pack: typeof packLobes;
   readonly key: typeof lobeKey; readonly samplers: typeof lobeSamplers; readonly group: (word2: number) => number;
   readonly bindings: (group: number) => BindingDef[]; readonly entries: typeof lobeEntries;
-  readonly textured: (word2: number) => boolean; readonly regions: (features2Of: Uint32Array) => number;
+  readonly textured: (word2: number) => boolean; readonly regions: (features2Of: Uint32Array) => number; readonly fitGpu: typeof fitGpuLobes;
 };
 
 /**
@@ -309,4 +322,6 @@ export const LOBES: LobeFamily = {
   textured: (word2: number): boolean => lobeMaps(word2) !== 0,
   /** The regions of the parameter array, 0 where no material has a lobe. */
   regions: (features2Of: Uint32Array): number => (features2Of.some(w => (w & FEATURE_LOBES) !== 0) ? REGION_LOBES_PLACEMENT + 1 : 0),
+  /** For a WebGPU scene edit, which reaches this module through materials.ts `optional`. */
+  fitGpu: fitGpuLobes,
 };

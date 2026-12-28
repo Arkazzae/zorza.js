@@ -40,7 +40,7 @@ import { checkViewTargetEdit } from '../view-edits.ts';
 import { hookMeshProblem } from '../hook-streams.ts';
 import type { FogSpace } from '../fog.ts';
 import {
-  buildResolvedMaterialTables, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_IMPOSTOR, markAllParams, materialFeatures, materialFeatures2, withCapacity, writeMaterialSlots,
+  buildResolvedMaterialTables, declaresOptional, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_IMPOSTOR, markAllParams, materialFeatures, materialFeatures2, withCapacity, writeMaterialSlots,
   type MaterialSet, type MaterialTables,
 } from '../materials.ts';
 import { MATERIAL_FLOATS } from '../material-layout.ts';
@@ -379,6 +379,12 @@ async function prepareGlMaterials(
     plan.cancellation.signal.throwIfAborted();
     resolved = fitGlMaterials(low, host.record, 'scene edit', resolved, first, textureCount,
       { fog: edits.fogSpace, glassFallback: edits.glassFallback, custom: scene.environment.ggx, mode: scene.forwardMode });
+  } else if (resolved.some(declaresOptional)) {
+    // With the 16 units WebGL 2 promises a lobe material still takes what is left of them, as at createScene.
+    const { fitGlLobes } = await import('./lobes.ts');
+    plan.cancellation.signal.throwIfAborted();
+    resolved = fitGlLobes(resolved, textureCount, edits.fogSpace, edits.glassFallback, scene.environment.ggx, scene.volumes !== undefined,
+      host.record.gl, first);
   }
   for (const [k, m] of resolved.entries()) {
     const problem = unsupportedFeatures(materialFeatures(m, edits.fogSpace, edits.glassFallback), materialFeatures2(m));
