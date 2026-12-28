@@ -1,6 +1,6 @@
 // Specular anti-aliasing against its definition (ARCHITECTURE §7). A smooth white metal sphere
 // under one directional light, seen along −Z without perspective, so the highlight is one fixed
-// half-vector. The definition is the BRDF of src/render/brdf.ts without any filter, integrated
+// half-vector. The definition is the BRDF of src/render/material-layout.ts without any filter, integrated
 // over each pixel's square (a box filter; adaptive subdivision, graded towards the highlight).
 // The shader is that BRDF evaluated once at each pixel centre, with the kernel the screen-space
 // derivatives of a 2×2 quad give, as shaders/forward.wgsl.ts does. Compared: how many pixels a

@@ -164,7 +164,7 @@ test('the check finds the counts.w read of 1af91dc7 through the f32 view, on bot
     'src/render/gl/taa.ts': ['frameU32[F_COUNTS + 3]', 'frame[F_COUNTS + 3]'],
   }));
   assert.deepEqual(found.map(f => `${f.at.replace(/:\d+$/, '')} ${f.constant}`).sort(), [
-    'src/render/gl/taa.ts src/render/frame-uniforms.ts:F_COUNTS',
-    'src/render/taa-frame.ts src/render/frame-uniforms.ts:F_COUNTS',
+    'src/render/gl/taa.ts src/render/material-layout.ts:F_COUNTS',
+    'src/render/taa-frame.ts src/render/material-layout.ts:F_COUNTS',
   ], describe(found));
 });

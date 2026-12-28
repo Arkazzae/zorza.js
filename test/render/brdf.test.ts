@@ -1,4 +1,4 @@
-// The metallic-roughness BRDF (src/render/brdf.ts, shaders/pbr.wgsl.ts):
+// The metallic-roughness BRDF (src/render/material-layout.ts, shaders/pbr.wgsl.ts):
 // the WGSL functions are translated to JavaScript and compared with the CPU
 // mirror, so the two cannot drift apart; the mirror is then integrated over the
 // hemisphere (white furnace) to show what the multiple-scattering compensation

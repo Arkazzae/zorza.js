@@ -53,6 +53,6 @@ test('no field of a struct the engine defines is a word WGSL reserves', async ()
     }
   }
   // The census reads the tree: the frame, light, material, instance, particle, TAA, volume, post and line structs.
-  assert.ok(found.has(join('src', 'render', 'frame-uniforms.ts')) && found.has(join('src', 'render', 'particle-layout.ts')), 'the census finds the engine structs');
+  assert.ok(found.has(join('src', 'render', 'material-layout.ts')) && found.has(join('src', 'render', 'particle-layout.ts')), 'the census finds the engine structs');
   assert.ok(structs >= 20, `${structs} structs`);
 });

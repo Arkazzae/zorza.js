@@ -480,15 +480,18 @@ function iridescenceOf(ctx: MaterialContext, ext: any, unlit: boolean, glass: bo
     throw new GlbError(`${glb.file}: ${where}: KHR_materials_iridescence ${msg}`);
   };
   if (typeof ext !== 'object' || ext === null || Array.isArray(ext)) fail('is not an object');
-  const number = (name: string, fallback: number, min: number, max: number, range: string): number => {
+  const number = (name: string, fallback: number, min: number, max = Number.MAX_VALUE): number => {
     const v: unknown = ext[name] ?? fallback;
-    if (typeof v !== 'number' || !(v >= min && v <= max)) fail(`${name} is not a number ${range}`);
+    if (typeof v !== 'number' || !(v >= min && v <= max)) {
+      if (max === 1) fail(`${name} is not a number in [0, 1]`);
+      fail(`${name} is not a number of at least ${min}`);
+    }
     return v as number;
   };
-  const factor = number('iridescenceFactor', 0, 0, 1, 'in [0, 1]');
-  const ior = number('iridescenceIor', 1.3, 1, Number.MAX_VALUE, 'of at least 1');
-  const thicknessMinimum = number('iridescenceThicknessMinimum', 100, 0, Number.MAX_VALUE, 'of at least 0');
-  const thicknessMaximum = number('iridescenceThicknessMaximum', 400, 0, Number.MAX_VALUE, 'of at least 0');
+  const factor = number('iridescenceFactor', 0, 0, 1);
+  const ior = number('iridescenceIor', 1.3, 1);
+  const thicknessMinimum = number('iridescenceThicknessMinimum', 100, 0);
+  const thicknessMaximum = number('iridescenceThicknessMaximum', 400, 0);
   if (factor === 0) return null;
   if (unlit || glass) {
     ctx.warn(`${glb.file}: ${where} has KHR_materials_iridescence with ${unlit ? 'KHR_materials_unlit' : 'transmission'}, which is not drawn together; drawn without it`);

@@ -33,7 +33,7 @@
 // slope bias, now none on WebGPU, pushed a caster nearly edge-on to the light out of reach. undoShadowKernel
 // (shadow-kernel-lines.ts) puts the blocks of before back first. The shadow texts did not change.
 //
-// The jitter slot (2026-12-14, src/render/frame-uniforms.ts) named the frame block's reserved vec4 for what it now holds,
+// The jitter slot (2026-12-14, src/render/material-layout.ts) named the frame block's reserved vec4 for what it now holds,
 // the temporal resolve's jitter, one line in every text that declares the block. undoJitterSlot (jitter-slot-lines.ts)
 // puts the old name back first, so every hash below is the one of before.
 //
