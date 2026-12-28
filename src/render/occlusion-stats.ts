@@ -22,7 +22,7 @@ export interface OcclusionStats {
   suspended: boolean;
   /** Chunks the view drawn last still draws as without the culling, because what a scene edit made waits its turn. */
   waiting: number;
-  /** Times the whole pool was laid out: at creation, and when a scene edit's draws fit no free range. */
+  /** Times the whole pool was laid out: at creation, and when a scene edit's chunks fit no free range or most records lie unused. */
   layouts: number;
   /** Static instance records the cull can draw or leave out, and the indirect draws they are grouped into. */
   candidates: number;

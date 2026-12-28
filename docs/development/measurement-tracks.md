@@ -94,4 +94,6 @@ CPU time of one engine frame, on a shared machine with a 0.1 ms clock, so prelim
 | One chunk, 12 samples: median, maximum | 0.5, 1.2 ms | 0.3, 1.2 ms |
 | The 64 chunks added at once | 11 to 20 ms | 7 ms |
 
+Those figures took everything in at the commit's first frame. Since then `update()` spends about 1 ms a frame. On city100k the 64 chunks are taken in over 9 or 10 frames. In two runs the worst frame of the 64-chunk commit added 1.2 and 2.5 ms; earlier runs without the last change added up to 4.8 ms. The 2.5 ms is the commit's own frame, where finding the 64 changes is not spread. A full layout, forced, took about 30 ms once.
+
 Open, for a quiet machine: the mean of frames without a commit, with the culling minus without, on interior rose from 0.065 ms to 0.17 and 0.21 ms when each source got bundles of its own (city100k: 0.13 before, 0.07 and 0.13 after). About 130 bundles instead of 2 is the likely cause and is not isolated; two runs without the culling on either side differ by up to 0.27 ms on some tracks. Repeat with `node bench/tracks/run.ts --mode occlusion --track interior --variant edits` and read `meanMs`, here and at `b2364408`'s `src/render/occlusion.ts`.
