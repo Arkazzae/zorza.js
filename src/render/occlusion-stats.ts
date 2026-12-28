@@ -20,6 +20,8 @@ export interface OcclusionStats {
   reason: string;
   /** Whether the view drawn last has put the culling aside because it hid next to nothing; it counts again now and then. */
   suspended: boolean;
+  /** Chunks the view drawn last still draws as without the culling, because what a scene edit made waits its turn. */
+  waiting: number;
   /** Times the whole pool was laid out: at creation, and when a scene edit's draws fit no free range. */
   layouts: number;
   /** Static instance records the cull can draw or leave out, and the indirect draws they are grouped into. */
@@ -59,7 +61,7 @@ export interface HiddenStatic {
 /** Zeroed figures; `reason` names why a scene does not cull by depth, which also clears `active`. */
 export function createOcclusionStats(reason = ''): OcclusionStats {
   return {
-    active: reason === '', reason, suspended: false, layouts: 0, candidates: 0, groups: 0, admitted: 0, outside: 0, hidden: 0, drawnEarly: 0, drawnLate: 0,
+    active: reason === '', reason, suspended: false, layouts: 0, waiting: 0, candidates: 0, groups: 0, admitted: 0, outside: 0, hidden: 0, drawnEarly: 0, drawnLate: 0,
     keptNear: 0, triangles: 0, pyramidWidth: 0, pyramidHeight: 0, pyramidLevels: 0, frame: 0,
   };
 }
