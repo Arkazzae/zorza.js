@@ -33,7 +33,6 @@ export function createEngineViews(
     const vb = r.views;
     if (vb === undefined) fail('prepareViews: this backend draws no camera views');
     if (!Array.isArray(views)) fail('prepareViews: expected an array of views');
-    views.forEach((v, i) => { if (v?.upscale !== undefined && typeof v.upscale !== 'boolean') fail(`view ${i}: upscale must be true or false`); });
     // Keep cameras live. Reusing the caller's descriptor must not move labels or hits away from the rendered view.
     const prepared = Object.freeze(views.map((v, i) => Object.freeze(Object.defineProperty({
       ...v, rect: v?.rect ? Object.freeze({ ...v.rect }) : v?.rect,
