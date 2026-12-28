@@ -1,6 +1,6 @@
 // GPU check of the progressive path tracer (zorzajs/gi/gpu createPathTracer): the direct light and the furnaces against
 // closed forms, the converged image against a brute-force CPU image, convergence with and without the denoiser, restarts,
-// leaks of a closed room and paths per second. Run with
+// leaks of a closed room, an image past one dimension's workgroup limit and paths per second. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/gi-path-check/index.html --mode origin --frames 5 --timeout 300
 // With `backend=webgl2` it checks the refusal. A failed check sets __zorza.error.
 
@@ -209,6 +209,33 @@ async function leaks(device: GPUDevice): Promise<void> {
   tracer.destroy();
 }
 
+/**
+ * More than 65,535 workgroups, the limit of one dimension: the image takes 68,000 and its largest step 65,536. A small
+ * floor under a plain sky, so every pixel above the horizon has the sky's radiance from its first sample.
+ */
+async function large(device: GPUDevice): Promise<void> {
+  const width = 2560, height = 1700;
+  if (Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize) < width * height * 64) return;
+  const tracer = await createPathTracer(device, { meshes: [{ ...rectangle([-1, 0, 1], [2, 0, 0], [0, 0, -2]), albedo: [0.5, 0.5, 0.5] }], sky: [0.25, 0.5, 1] },
+    { width, height, bounces: 1, pathsPerStep: 4194304 });
+  const view: View = { position: [0, 1, 4], target: [0, 1, 0], up: [0, 1, 0], fovY: 1 };
+  await tracer.accumulate(view, 1);
+  for (const denoise of [false, true]) {
+    const got = await tracer.read({ denoise });
+    // The top row and the middle one see the sky; the last pixel is the last a step traces.
+    const sky = [0, width * (height / 4), width * height - 1].every((p, k) =>
+      got.samples[p] >= 1 && (k === 2 || Math.abs(got.radiance[p * 3 + 2] - 1) < 1e-3));
+    let untraced = 0, black = 0;
+    for (let p = 0; p < width * height; p++) {
+      if (got.samples[p] === 0) untraced++;
+      if (got.radiance[p * 3 + 2] === 0) black++;
+    }
+    check(`an image above 65,535 workgroups is traced whole${denoise ? ', denoised too' : ''}`,
+      sky && untraced === 0 && black < width * height * 0.01, { untraced, black });
+  }
+  tracer.destroy();
+}
+
 async function throughput(device: GPUDevice): Promise<void> {
   const meshes = [room([-4, 0, -4], [4, 3, 4], [0.6, 0.6, 0.6], [0.1, 0.1, 0.1]), solid([-1, 0, -1], [0, 1, 0], [0.5, 0.5, 0.5])];
   const tracer = await createPathTracer(device, { meshes, lights: [{ kind: 'point', position: [1, 2, 1], intensity: 4 }] },
@@ -230,7 +257,7 @@ try {
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
     if (!adapter) throw new Error('No WebGPU adapter');
     const device = await adapter.requestDevice({
-      requiredLimits: { maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize },
+      requiredLimits: { maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize, maxBufferSize: adapter.limits.maxBufferSize },
     });
     device.addEventListener('uncapturederror', e => fail((e as GPUUncapturedErrorEvent).error.message));
     harness.stats.backend = 'webgpu';
@@ -239,6 +266,7 @@ try {
     await furnace(device);
     await converge(device);
     await leaks(device);
+    await large(device);
     await throughput(device);
   }
 } catch (e) {

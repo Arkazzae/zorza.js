@@ -36,7 +36,7 @@ The camera is a perspective engine `Camera` or any object with `position`, `targ
 | Option | Type | Default | Effect |
 | --- | --- | --- | --- |
 | `width` | `number` | required | Image width in pixels, 1 to 8192. |
-| `height` | `number` | required | Image height in pixels, 1 to 8192. |
+| `height` | `number` | required | Image height in pixels, 1 to 8192. The image takes 64 bytes a pixel, which must fit `maxStorageBufferBindingSize` and `maxBufferSize`: 2,097,152 pixels at WebGPU's default limits. |
 | `bounces` | `number` | `3` | Surfaces a path reflects from after the first, 0 to 16. At 0 the image holds direct light and the sky and emission one ray away. |
 | `pathsPerStep` | `number` | `262144` | Work bound of one step, 64 to 4,194,304. |
 | `seed` | `number` | `1` | Two seeds give independent images. |

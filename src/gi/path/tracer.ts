@@ -87,8 +87,10 @@ export async function createTracerHost(device: GPUDevice, description: PathScene
   options: PathTracerOptions): Promise<PathTracer> {
   const width = integer(options.width, 1, 8192, 'width'), height = integer(options.height, 1, 8192, 'height');
   const pixels = width * height;
-  const limit = device.limits.maxStorageBufferBindingSize;
-  if (pixels * 64 > limit) fail(`createPathTracer: ${width} × ${height} pixels take ${pixels * 64} bytes, above the device's storage binding limit of ${limit}`);
+  // The guides, 64 bytes a pixel, are the largest buffer: it has to be created and bound whole.
+  const { maxStorageBufferBindingSize: binding, maxBufferSize } = device.limits;
+  if (pixels * 64 > binding) fail(`createPathTracer: ${width} × ${height} pixels take ${pixels * 64} bytes, above the device's storage binding limit of ${binding}`);
+  if (pixels * 64 > maxBufferSize) fail(`createPathTracer: ${width} × ${height} pixels take ${pixels * 64} bytes, above the device's buffer size limit of ${maxBufferSize}`);
   const settings = {
     bounces: integer(options.bounces ?? 3, 0, 16, 'bounces'),
     pathsPerStep: integer(options.pathsPerStep ?? 262144, 64, 4194304, 'pathsPerStep'),
