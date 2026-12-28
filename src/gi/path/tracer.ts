@@ -229,6 +229,8 @@ class TracerHost implements PathTracer {
       this.#restart = true;
     }
     transport.flush();
+    // Nothing to add: accumulate(camera, n) of an image that already has n samples.
+    if (!this.#restart && Math.floor(this.#traced / pixels) >= target) return this.samples;
     const encoder = device.createCommandEncoder({ label: 'path.step' });
     if (this.#restart) {
       this.#restart = false;
@@ -383,7 +385,7 @@ class TracerHost implements PathTracer {
       const pass = encoder.beginComputePass({ label: 'path.denoise' });
       pass.setPipeline(i === 0 ? pipelines.prepare : i === this.#filterGroups.length - 1 ? pipelines.resolve : pipelines.filter);
       pass.setBindGroup(0, group);
-      pass.dispatchWorkgroups(Math.ceil(pixels / PATH_WORKGROUP));
+      this.#groups(pass, pixels);
       pass.end();
     });
   }
@@ -394,9 +396,18 @@ class TracerHost implements PathTracer {
     pass.setBindGroup(0, this.#transport.rays.bindGroup);
     pass.setBindGroup(1, this.#transport.bindGroup);
     pass.setBindGroup(2, group);
-    // 64 invocations per group; a full image at 8192 × 8192 is refused above by the binding limit.
-    pass.dispatchWorkgroups(Math.ceil(count / PATH_WORKGROUP));
+    this.#groups(pass, count);
     pass.end();
+  }
+
+  /**
+   * One workgroup per 64 items, in rows where they pass the limit of one dimension: a large image and the largest
+   * pathsPerStep both can. The kernels count along a row and then down (path-camera.wgsl.ts indexOf).
+   */
+  #groups(pass: GPUComputePassEncoder, items: number): void {
+    const groups = Math.ceil(items / PATH_WORKGROUP);
+    const row = Math.min(groups, this.#transport.device.limits.maxComputeWorkgroupsPerDimension);
+    pass.dispatchWorkgroups(row, Math.ceil(groups / row));
   }
 
   #check(): void {

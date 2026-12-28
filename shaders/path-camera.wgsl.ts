@@ -6,7 +6,17 @@ import { pathTransportWgsl } from './path-transport.wgsl.ts';
 import tonemap from './post-tonemap.wgsl.ts';
 import { PathCameraStruct, PathFilterStruct, PathPresentStruct, PATH_WORKGROUP } from '../src/gi/path/camera-records.ts';
 
-const cameraCommon = /* wgsl */ `
+/**
+ * The invocation's number. A dispatch of more than 65,535 workgroups (the limit of one dimension) takes them in rows,
+ * so the number runs along a row and then down the rows.
+ */
+const INDEX_OF = /* wgsl */ `
+fn indexOf(id: vec3u, groups: vec3u) -> u32 {
+  return id.x + id.y * groups.x * ${PATH_WORKGROUP}u;
+}
+`;
+
+const cameraCommon = INDEX_OF + /* wgsl */ `
 ${PathCameraStruct.wgsl}
 @group(2) @binding(0) var<uniform> pathCamera: PathCamera;
 
@@ -22,9 +32,10 @@ export const pathCameraWgsl = (): string => pathTransportWgsl() + cameraCommon +
 @group(2) @binding(1) var<storage, read_write> pathSums: array<vec4f>;
 
 @compute @workgroup_size(${PATH_WORKGROUP})
-fn samplePaths(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= pathCamera.count) { return; }
-  let pixel = (pathCamera.first + id.x) % (pathCamera.width * pathCamera.height);
+fn samplePaths(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
+  let index = indexOf(id, groups);
+  if (index >= pathCamera.count) { return; }
+  let pixel = (pathCamera.first + index) % (pathCamera.width * pathCamera.height);
   var sum = pathSums[pixel * 2u];
   var more = pathSums[pixel * 2u + 1u];
   for (var s = 0u; s < pathCamera.samples; s += 1u) {
@@ -46,9 +57,10 @@ export const pathGuideWgsl = (): string => pathTransportWgsl() + cameraCommon + 
 @group(2) @binding(1) var<storage, read_write> pathGuides: array<vec4f>;
 
 @compute @workgroup_size(${PATH_WORKGROUP})
-fn guides(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= pathCamera.width * pathCamera.height) { return; }
-  let direction = cameraDirection(id.x, vec2f(0.5));
+fn guides(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
+  let index = indexOf(id, groups);
+  if (index >= pathCamera.width * pathCamera.height) { return; }
+  let direction = cameraDirection(index, vec2f(0.5));
   let hit = rayClosest(Ray(pathCamera.eye, 0.0, direction, PATH_FAR), true);
   var guide = array<vec4f, 4>();
   if (hit.instance >= 0) {
@@ -58,7 +70,7 @@ fn guides(@builtin(global_invocation_id) id: vec3u) {
     guide = array<vec4f, 4>(vec4f(surface.normal, select(0.0, 1.0, filtered)), vec4f(surface.position, hit.distance),
       vec4f(material.albedo, 0.0), vec4f(select(vec3f(0.0), material.emission, surface.lit), 0.0));
   }
-  for (var k = 0u; k < 4u; k += 1u) { pathGuides[id.x * 4u + k] = guide[k]; }
+  for (var k = 0u; k < 4u; k += 1u) { pathGuides[index * 4u + k] = guide[k]; }
 }
 `;
 
@@ -66,7 +78,7 @@ fn guides(@builtin(global_invocation_id) id: vec3u) {
  * prepare: the mean light over the albedo and the variance of its luminance. filter: one à-trous pass at
  * pathFilter.step. resolve: the filtered light times the albedo, plus emission, as (radiance, 1).
  */
-export const PATH_DENOISE_WGSL: string = /* wgsl */ `
+export const PATH_DENOISE_WGSL: string = INDEX_OF + /* wgsl */ `
 ${PathFilterStruct.wgsl}
 @group(0) @binding(0) var<uniform> pathFilter: PathFilter;
 @group(0) @binding(1) var<storage, read> pathGuides: array<vec4f>;
@@ -80,30 +92,32 @@ fn divisor(pixel: u32) -> vec3f {
 }
 
 @compute @workgroup_size(${PATH_WORKGROUP})
-fn prepare(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= pathFilter.width * pathFilter.height) { return; }
-  let sum = source[id.x * 2u];
+fn prepare(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
+  let index = indexOf(id, groups);
+  if (index >= pathFilter.width * pathFilter.height) { return; }
+  let sum = source[index * 2u];
   let n = max(sum.w, 1.0);
   let mean = sum.rgb / n;
-  if (pathGuides[id.x * 4u].w == 0.0) {
-    target_[id.x] = vec4f(mean, 0.0);
+  if (pathGuides[index * 4u].w == 0.0) {
+    target_[index] = vec4f(mean, 0.0);
     return;
   }
-  let light = max(mean - pathGuides[id.x * 4u + 3u].rgb, vec3f(0.0)) / divisor(id.x);
+  let light = max(mean - pathGuides[index * 4u + 3u].rgb, vec3f(0.0)) / divisor(index);
   let y = dot(mean, LUMA);
   var variance = 1e4;
   if (sum.w > 1.0) {
-    let scale = dot(divisor(id.x), LUMA);
-    variance = max(source[id.x * 2u + 1u].x / n - y * y, 0.0) / (n - 1.0) / (scale * scale);
+    let scale = dot(divisor(index), LUMA);
+    variance = max(source[index * 2u + 1u].x / n - y * y, 0.0) / (n - 1.0) / (scale * scale);
   }
-  target_[id.x] = vec4f(light, variance);
+  target_[index] = vec4f(light, variance);
 }
 
 @compute @workgroup_size(${PATH_WORKGROUP})
-fn filterStep(@builtin(global_invocation_id) id: vec3u) {
+fn filterStep(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
+  let index = indexOf(id, groups);
   let width = i32(pathFilter.width);
   let height = i32(pathFilter.height);
-  let i = i32(id.x);
+  let i = i32(index);
   if (i >= width * height) { return; }
   let centre = source[i];
   let normal = pathGuides[i * 4];
@@ -156,13 +170,14 @@ fn filterStep(@builtin(global_invocation_id) id: vec3u) {
 }
 
 @compute @workgroup_size(${PATH_WORKGROUP})
-fn resolve(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= pathFilter.width * pathFilter.height) { return; }
-  var colour = source[id.x].rgb;
-  if (pathGuides[id.x * 4u].w != 0.0) {
-    colour = colour * divisor(id.x) + pathGuides[id.x * 4u + 3u].rgb;
+fn resolve(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
+  let index = indexOf(id, groups);
+  if (index >= pathFilter.width * pathFilter.height) { return; }
+  var colour = source[index].rgb;
+  if (pathGuides[index * 4u].w != 0.0) {
+    colour = colour * divisor(index) + pathGuides[index * 4u + 3u].rgb;
   }
-  target_[id.x] = vec4f(colour, 1.0);
+  target_[index] = vec4f(colour, 1.0);
 }
 `;
 

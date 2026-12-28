@@ -14,7 +14,7 @@ export interface FakeBuffer {
 
 export function fakeComputeDevice(limit = 2 ** 27) {
   const buffers: FakeBuffer[] = [];
-  const passes: { entry: string; groups: number }[] = [];
+  const passes: { entry: string; groups: number; rows: number }[] = [];
   const clears: string[] = [];
   const device = {
     limits: { maxStorageBufferBindingSize: limit, maxComputeWorkgroupsPerDimension: 65535 },
@@ -40,10 +40,12 @@ export function fakeComputeDevice(limit = 2 ** 27) {
       const work: (() => void)[] = [];
       let entry = '';
       const pass = {
-        setPipeline(p: { entry: string }) { entry = p.entry; }, setBindGroup() {}, end() {}, draw() { passes.push({ entry, groups: 1 }); },
-        dispatchWorkgroups(groups: number) {
+        setPipeline(p: { entry: string }) { entry = p.entry; }, setBindGroup() {}, end() {}, draw() { passes.push({ entry, groups: 1, rows: 1 }); },
+        dispatchWorkgroups(groups: number, rows = 1) {
           const name = entry;
-          work.push(() => passes.push({ entry: name, groups }));
+          // As a real device, which drops the whole submission.
+          if (Math.max(groups, rows) > 65535) throw new Error(`${name}: ${groups} × ${rows} workgroups, above 65535 in a dimension`);
+          work.push(() => passes.push({ entry: name, groups, rows }));
         },
       };
       return {
