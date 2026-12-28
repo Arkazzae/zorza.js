@@ -217,3 +217,18 @@ describe('the upscaler, which only runs once a scene exists', () => {
     assert.deepEqual(barrelProblems(files, entries, plan), []);
   });
 });
+
+describe('the volume entry, which asks for a pass the renderer loads too', () => {
+  test('its lazy import leaves the pass in the barrels', () => {
+    const plain = planBarrels(pkg(), ENTRIES, DIR, LIVE);
+    // The same import from another entry takes the pass out of them: nothing of the engine is loaded before it.
+    for (const [name, routed] of [['add-volume', true], ['other', false]] as const) {
+      const files = pkg(), entries = [...ENTRIES, `dist/src/scene/${name}.js`];
+      files.set(`dist/src/scene/${name}.js`, `export const add = () => import('../feature.js');\n`);
+      const plan = planBarrels(files, entries, DIR, LIVE);
+      assert.equal(plan.rewritten.has('dist/src/feature.js'), routed, name);
+      if (routed) assert.deepEqual(plan.routed, plain.routed);
+      assert.deepEqual(barrelProblems(files, entries, plan), []);
+    }
+  });
+});
