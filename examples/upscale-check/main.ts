@@ -1,0 +1,537 @@
+// GPU check of temporal upscaling (zorzajs/upscale; plan 0.9.0, U1). Expectations come from a reference drawn without
+// upscaling or TAA on a 4× larger canvas with 4× MSAA and averaged down in linear light
+// (examples/shared/temporal-measures.ts), and from facts about the content (a red box that left shows no red).
+//
+// At 384 × 216 output and renderScale 0.5, 2/3, 0.75 and 1 it compares, against that reference, the upscaler, the
+// adapted control (the 0.7.2 prepared-view resolve fed the same raster sequence by the same engine, a switch of the
+// upscaler's handle that is not public) and plain bilinear (no upscaler, sharpen 0):
+//   static        a still camera over a textured ground, thin rails and spheres after 48 frames
+//   translated    the camera slides about one output pixel a frame; the error on the reference's edges and everywhere
+//   disocclusion  a red box in front of the rails leaves in one frame
+//   cut           engine.cut() gives the picture a fresh engine draws first
+// Then what the main pass draws besides opaque statics (background, particles, a volume, lines, glass), camera views,
+// the fallbacks (multisampled, dynamic resolution, WebGL 2), the phases of the jitter, the material bias, and that
+// an upscaler removed leaves the picture and target bytes of an engine that never had one.
+//
+//   node tools/build.ts && node tools/shot.ts --page examples/upscale-check/index.html --frames 3 [--url-params backend=webgl2]
+// ?only=quality, extras, drawn or fallbacks runs one part (each takes about a minute on a discrete GPU).
+// ?bench=1 instead reports the median GPU frame time of each at 1920 × 1080 (preliminary, one machine); &lights=48 or
+// more makes it bound by shading. ?bench=cost pairs native TAA with the upscaler at 2/3, five times in alternating
+// order, each pair with a second native TAA run whose difference from the first is the noise of the measurement.
+
+import { box as boxGeometry } from '../../src/asset/primitives.ts';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { createEngine, type Camera, type Engine, type MeshDesc, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
+import { createBackground } from '../../src/render/background.ts';
+import { taaJitter } from '../../src/render/taa-math.ts';
+import { createUpscaler, type Upscaler } from '../../src/render/upscale.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
+import { motionBlur } from '../../src/screen-effects/index.ts';
+import { check, diffImages, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
+import { boxDownsample, meanAbsError, neighbourhoodRange } from '../shared/temporal-measures.ts';
+import { builder, finish, sphere } from '../shared/mesh-gen.ts';
+import { bitmapTexture, checker } from '../shared/texture-gen.ts';
+
+const params = new URLSearchParams(location.search);
+const BACKEND = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+const W = 384, H = 216, SETTLE = 48;
+// ?scales=0.5,1 and ?kinds=temporal narrow a run.
+const SCALES = params.get('scales')?.split(',').map(Number) ?? [0.5, 2 / 3, 0.75, 1];
+const KINDS = (params.get('kinds')?.split(',') ?? ['temporal', 'control', 'bilinear', 'taa']) as Kind[];
+const fix = (v: number): number => +v.toFixed(3);
+
+type Kind = 'temporal' | 'control' | 'bilinear' | 'taa';
+
+const geometry = (name: string, g: ReturnType<typeof boxGeometry>, material: number): MeshDesc =>
+  buildMesh({ name, positions: g.positions, normals: g.normals, uvs: g.uvs, indices: g.indices, material });
+
+/** `open` leaves out the wall, so a background shows; `glass` makes the balls refract. */
+async function content(open = false, glass = false): Promise<SceneContent> {
+  const ball = builder();
+  sphere(ball, 0.35, 32, 16, 4);
+  const floor = buildMesh({ name: 'floor', positions: [-8, 0, -8, 8, 0, -8, 8, 0, 8, -8, 0, 8], uvs: [0, 0, 16, 0, 16, 16, 0, 16], indices: [0, 2, 1, 0, 3, 2], material: 0 });
+  const statics: { mesh: number; position: [number, number, number]; rotation?: [number, number, number] }[] = [
+    { mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0, 2, -3] },
+    { mesh: 3, position: [-1.2, 0.35, -0.5] }, { mesh: 3, position: [1.3, 0.35, -1.2] },
+  ];
+  if (open) statics.splice(1, 1);
+  for (let i = 0; i < 11; i++) statics.push({ mesh: 2, position: [-1.5 + i * 0.3, 1, -1.8] });
+  return {
+    textures: [
+      await bitmapTexture('tiles', 'color', 256, checker(8, 256, [200, 200, 190], [40, 45, 60])),
+      await bitmapTexture('fine', 'color', 256, checker(32, 256, [220, 150, 60], [50, 70, 130])),
+    ],
+    meshes: [floor, geometry('wall', boxGeometry(14, 4, 0.2), 1), geometry('rail', boxGeometry(0.015, 2, 0.015), 2), finish(ball, 'ball', { material: 3 }), geometry('mover', boxGeometry(1.1, 1.1, 0.2), 4)],
+    materials: [
+      { name: 'floor', colorTexture: 0, roughness: 0.9 },
+      { name: 'wall', color: [0.12, 0.14, 0.18], roughness: 0.9 },
+      { name: 'rail', color: [0.9, 0.9, 0.85], roughness: 0.6 },
+      glass ? { name: 'ball', roughness: 0.05, glass: { transmission: 1, thickness: 0.3 } } : { name: 'ball', colorTexture: 1, roughness: 0.5 },
+      { name: 'red', color: [0.8, 0.03, 0.02], roughness: 0.7 },
+    ],
+    statics,
+    lights: [
+      { kind: 'directional', direction: [-0.4, -1, -0.6], color: [1, 1, 1], intensity: 3, castShadows: false },
+      // ?lights=N: point lights over the ground, a load that grows with the pixels shaded.
+      ...Array.from({ length: Number(params.get('lights') ?? '0') }, (_, i) => (
+        { kind: 'point', position: [(i % 8) - 3.5, 1.2, -2.5 + (Math.floor(i / 8) % 6)], color: [0.3, 0.3, 0.3], intensity: 1, range: 6 })),
+    ],
+  } as unknown as SceneContent;
+}
+
+interface Run {
+  readonly engine: Engine;
+  readonly canvas: HTMLCanvasElement;
+  readonly scene: Scene;
+  readonly camera: Camera;
+  readonly reports: string[];
+  readonly upscaler: Upscaler | null;
+  /** Draws one frame after an animation frame; `read` right after for its pixels. */
+  step(): Promise<void>;
+  read(): Uint8ClampedArray;
+  close(): void;
+}
+
+let clock = 0;
+
+interface Options { options?: SceneOptions; tier?: 'medium' | 'high'; msaa?: 1 | 4; width?: number; height?: number; upscaler?: boolean; scale?: number; set?: Record<string, unknown>; open?: boolean; glass?: boolean }
+
+async function run(o: Options = {}): Promise<Run> {
+  const canvas = document.createElement('canvas');
+  canvas.width = o.width ?? W; canvas.height = o.height ?? H;
+  document.body.append(canvas);
+  const reports: string[] = [];
+  const engine = await createEngine(canvas, { backend: BACKEND, tier: o.tier ?? 'medium', msaa: o.msaa ?? 1, fixedDt: 1 / 60, onError: (m) => reports.push(m) });
+  Object.assign(engine.post, { dither: 0, grain: 0, bloom: 0, vignette: 0, sharpen: 0, renderScale: o.scale ?? 1 }, o.set);
+  const scene = await engine.createScene(await content(o.open, o.glass), o.options);
+  const upscaler = o.upscaler ? await createUpscaler(scene) : null;
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 1.5, 3.6, 0, 0.7, -1);
+  return {
+    engine, canvas, scene, camera, reports, upscaler,
+    async step() {
+      await new Promise(requestAnimationFrame);
+      engine.frame(scene, camera, clock += 1000 / 60);
+    },
+    read: () => readCanvas(canvas),
+    close() { engine.destroy(); canvas.remove(); },
+  };
+}
+
+const clean = (r: Run): boolean => r.engine.stats.gpuErrors === 0 && r.engine.stats.lateCompiles === 0 && r.reports.length === 0;
+const problems = (r: Run): Record<string, string | number> => ({ gpuErrors: r.engine.stats.gpuErrors, late: r.engine.stats.lateCompiles, reports: r.reports.join('; ').slice(0, 200) });
+const resolveOld = (r: Run): void => { (r.upscaler as unknown as { control?: boolean }).control = true; };
+
+async function settle(r: Run, frames: number): Promise<void> {
+  for (let i = 0; i < frames; i++) await r.step();
+}
+
+async function open(kind: Kind, scale: number): Promise<Run> {
+  // 'taa' is the single camera's own resolve, which works at native size only.
+  const r = await run({ scale, upscaler: kind === 'temporal' || kind === 'control', set: { taa: kind === 'taa' } });
+  if (kind === 'control') resolveOld(r);
+  return r;
+}
+
+/** The pose of the sliding camera at frame f: about one output pixel a frame at the rails' depth. */
+function slide(camera: Camera, f: number): void {
+  const x = -0.3 + f * 0.0125;
+  lookAt(camera, x, 1.5, 3.6, x, 0.7, -1);
+}
+
+/** The reference of the content as `pose` leaves it: 4 × 4 the pixels, 4 samples each. */
+async function reference(pose: (r: Run) => void): Promise<Uint8ClampedArray> {
+  const r = await run({ msaa: 4, width: W * 4, height: H * 4 });
+  pose(r);
+  await settle(r, 2);
+  const out = boxDownsample(r.read(), W, H, 4);
+  r.close();
+  return out;
+}
+
+function edges(ref: Uint8ClampedArray): Uint8Array {
+  const range = neighbourhoodRange(ref, W, H), mask = new Uint8Array(W * H);
+  for (let p = 0; p < W * H; p++) mask[p] = range[p] > 24 ? 1 : 0;
+  return mask;
+}
+
+function contrast(px: Uint8ClampedArray, mask: Uint8Array): number {
+  const range = neighbourhoodRange(px, W, H);
+  let sum = 0, n = 0;
+  for (let p = 0; p < W * Math.round(H * 0.4); p++) if (mask[p]) { sum += range[p]; n++; }
+  return sum / n;
+}
+
+const addBox = (r: Run) => r.scene.add(4, { position: [0, 0.9, -0.7] });
+const redPixels = (px: Uint8ClampedArray, mask: Uint8Array): number => {
+  let n = 0;
+  for (let p = 0; p < mask.length; p++) if (mask[p] && px[p * 4] > 2 * px[p * 4 + 1] + 20 && px[p * 4] > 2 * px[p * 4 + 2] + 20) n++;
+  return n;
+};
+
+interface Row { [key: string]: number }
+
+async function quality(): Promise<void> {
+  const still = await reference(() => {}), moved = await reference((r) => slide(r.camera, SETTLE - 1));
+  const boxed = await reference(addBox);
+  const revealed = new Uint8Array(W * H);
+  for (let p = 0; p < W * H; p++) {
+    const i = p * 4;
+    revealed[p] = boxed[i] > 2 * boxed[i + 1] + 20 && boxed[i] > 2 * boxed[i + 2] + 20 ? 1 : 0;
+  }
+  const stillEdges = edges(still), movedEdges = edges(moved), table: Record<string, Row> = {};
+  harness.stats.table = table;
+  for (const scale of SCALES) {
+    for (const kind of KINDS) {
+      if (kind === 'taa' && scale !== 1) continue;
+      const row: Row = table[`${kind} ${Math.round(scale * 100)}%`] = {};
+      // Static: the settled picture, and how much it still changes from frame to frame.
+      let r = await open(kind, scale);
+      await settle(r, SETTLE);
+      let previous = r.read(), change = 0;
+      row.staticError = fix(meanAbsError(previous, still));
+      row.staticEdgeError = fix(meanAbsError(previous, still, stillEdges));
+      for (let i = 0; i < 4; i++) {
+        await r.step();
+        const now = r.read();
+        change += meanAbsError(now, previous) / 4;
+        previous = now;
+      }
+      row.staticChange = fix(change);
+      // The thin rails: how much of the reference's local contrast is left where the picture has nothing else (the
+      // top two fifths, where the only edges are theirs). 1 is all of it.
+      row.railContrast = fix(contrast(previous, stillEdges) / contrast(still, stillEdges));
+      const stats = r.engine.stats;
+      if (kind === 'temporal') {
+        const u = r.upscaler!;
+        check(`temporal at ${scale}: draws at the raster scale`, u.active && u.reason === '' && stats.renderWidth === Math.round(W * scale) && stats.width === W, { active: u.active, reason: u.reason, renderWidth: stats.renderWidth });
+        check(`temporal at ${scale}: material bias`, Math.abs(u.mipBias - (scale < 1 ? Math.log2(stats.renderWidth / W) - 1 : 0)) < 1e-6, { mipBias: u.mipBias });
+        // The jitter of a frame is the Halton point of its age in a sequence of ceil(8 (output / raster)²).
+        const phases = Math.ceil(8 * (W / stats.renderWidth) ** 2), expected = new Float32Array(2);
+        const age = stats.taa.historyFrames;
+        taaJitter(age, expected, phases);
+        check(`temporal at ${scale}: ${phases} jitter phases`, Math.abs(expected[0] - stats.taa.jitterX) < 1e-6 && Math.abs(expected[1] - stats.taa.jitterY) < 1e-6, { age, jitter: stats.taa.jitterX, expected: expected[0] });
+      }
+      check(`${kind} at ${scale}: no GPU errors or late compiles`, clean(r), problems(r));
+      r.close();
+      // Translated: a known slide of the camera.
+      r = await open(kind, scale);
+      for (let f = 0; f < SETTLE; f++) { slide(r.camera, f); await r.step(); }
+      const slid = r.read();
+      row.movedError = fix(meanAbsError(slid, moved));
+      row.movedEdgeError = fix(meanAbsError(slid, moved, movedEdges));
+      r.close();
+      // Disocclusion: the box leaves; the frames right after against the picture without it.
+      r = await open(kind, scale);
+      const box = addBox(r);
+      await settle(r, SETTLE);
+      box.remove();
+      await r.step();
+      let after = r.read();
+      row.revealedRed = redPixels(after, revealed);
+      row.revealedError = fix(meanAbsError(after, still, revealed));
+      await settle(r, 7);
+      after = r.read();
+      row.revealedErrorAfter8 = fix(meanAbsError(after, still, revealed));
+      r.close();
+    }
+    const name = (k: Kind): Row => table[`${k} ${Math.round(scale * 100)}%`];
+    const t = name('temporal'), c = name('control'), b = name('bilinear');
+    if (KINDS.length < 4) continue;
+    // At native size there is nothing to reconstruct: accumulated jitter softens textures that one unjittered sample keeps
+    // sharp, so the single camera's TAA is what it is measured against there.
+    const base = scale < 1 ? b : name('taa');
+    check(`static error at ${scale}: under ${scale < 1 ? 'bilinear' : 'native TAA'}`, t.staticError < base.staticError && t.staticEdgeError < base.staticEdgeError, { temporal: t.staticError, control: c.staticError, bilinear: b.staticError, edgeTemporal: t.staticEdgeError, edgeControl: c.staticEdgeError, edgeBilinear: b.staticEdgeError, base: base.staticError });
+    check(`translated error at ${scale}: under ${scale < 1 ? 'bilinear' : 'native TAA'}`, t.movedError < base.movedError, { temporal: t.movedError, control: c.movedError, bilinear: b.movedError, base: base.movedError });
+    check(`disocclusion at ${scale}: no red trail`, t.revealedRed === 0 && revealed.reduce((a, v) => a + v, 0) > 500, { red: t.revealedRed, controlRed: c.revealedRed, error: t.revealedError, control: c.revealedError, bilinear: b.revealedError });
+    if (scale === 0.5 || scale === 0.75) {
+      check(`moving edges at ${scale}: 10% under the adapted control`, t.movedEdgeError <= 0.9 * c.movedEdgeError, { temporal: t.movedEdgeError, control: c.movedEdgeError, ratio: fix(t.movedEdgeError / c.movedEdgeError) });
+      check(`static change at ${scale}: not above the adapted control`, t.staticChange <= c.staticChange + 0.05, { temporal: t.staticChange, control: c.staticChange });
+    }
+  }
+}
+
+/** A cut gives what a fresh engine draws first, and that is a whole picture. */
+async function cut(): Promise<void> {
+  const fresh = await run({ upscaler: true, scale: 0.5 });
+  // Its first temporal frame: the targets take one frame to become readable.
+  do await fresh.step(); while (!fresh.upscaler!.active);
+  const first = fresh.read();
+  fresh.close();
+  const r = await run({ upscaler: true, scale: 0.5 });
+  slide(r.camera, 40);
+  await settle(r, 20);
+  lookAt(r.camera, 0, 1.5, 3.6, 0, 0.7, -1);
+  r.engine.cut();
+  await r.step();
+  const d = diffImages(first, r.read(), W, 1);
+  check('cut: the first frame of a fresh engine', d.pixels === 0 && r.engine.stats.taa.historyFrames === 0, { pixels: d.pixels, maxDiff: d.maxDiff });
+  const still = await reference(() => {});
+  // Frames after the cut until the error is within 10% of what 48 frames reach.
+  const errors: number[] = [];
+  for (let f = 0; f < SETTLE; f++) { await r.step(); errors.push(meanAbsError(r.read(), still)); }
+  r.close();
+  const settled = errors[errors.length - 1];
+  harness.stats.cut = { framesToRecover: 1 + errors.findIndex((e) => e <= 1.1 * settled), settledError: fix(settled) };
+  const bilinear = await run({ scale: 0.5 });
+  await bilinear.step();
+  const plain = meanAbsError(bilinear.read(), still), spatial = meanAbsError(first, still);
+  bilinear.close();
+  check('first frame: spatial, no worse than 1.2 × bilinear', spatial <= 1.2 * plain, { first: fix(spatial), bilinear: fix(plain) });
+}
+
+/** Depth of field after it (its depth lookup is then from output to raster) and an orthographic camera. */
+async function others(): Promise<void> {
+  const ortho = (r: Run): void => { r.camera.projection = 'orthographic'; r.camera.height = 3.2; lookAt(r.camera, 0, 1.5, 3.6, 0, 0.7, -1); };
+  const lens: Record<string, unknown> = { depthOfField: true, focusDistance: 3.2, aperture: 0.2, maxBlur: 0.03 };
+  for (const [name, pose, set] of [['orthographic', ortho, {}], ['depth of field', () => {}, lens]] as const) {
+    const big = await run({ tier: 'high', msaa: 4, width: W * 4, height: H * 4, set });
+    pose(big);
+    await settle(big, 4);
+    const ref = boxDownsample(big.read(), W, H, 4);
+    big.close();
+    const errors: number[] = [];
+    for (const upscaler of [true, false]) {
+      const r = await run({ tier: 'high', scale: 0.5, upscaler, set });
+      pose(r);
+      await settle(r, SETTLE);
+      errors.push(meanAbsError(r.read(), ref));
+      check(`${name}, ${upscaler ? 'upscaled' : 'plain'}: no GPU errors or late compiles`, clean(r), problems(r));
+      r.close();
+    }
+    check(`${name}: under bilinear`, errors[0] < errors[1], { temporal: fix(errors[0]), bilinear: fix(errors[1]) });
+  }
+}
+
+/** The screen chain's passes after it work at output size: an identity one changes nothing, motion blur reaches the whole picture. */
+async function chain(): Promise<void> {
+  const same = { name: 'same', wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr; }' };
+  const take = { name: 'take', wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return fromAt(c.uv).rgb; }' };
+  const identity: SceneOptions = { screen: [
+    { name: 'held', hook: same, output: {}, stage: 'after-temporal' },
+    { name: 'heldBack', hook: take, inputs: { from: 'held' }, stage: 'after-temporal' },
+  ] };
+  const draw = async (options: SceneOptions | undefined, moving: boolean): Promise<Uint8ClampedArray> => {
+    // Motion blur is made only for a scene created with post.taa on; the upscaler then takes the resolve's place.
+    const r = await run({ upscaler: true, scale: 0.5, options, set: { taa: moving } });
+    for (let f = 0; f < SETTLE; f++) { if (moving) slide(r.camera, f * 4); await r.step(); }
+    const out = r.read();
+    check(`chain${moving ? ' moving' : ''}${options ? '' : ' (none)'}: no GPU errors or late compiles`, clean(r) && r.upscaler!.active, problems(r));
+    r.close();
+    return out;
+  };
+  const d = diffImages(await draw(undefined, false), await draw(identity, false), W, 0);
+  check('identity after-temporal hook at 50%: the same picture', d.pixels === 0, { pixels: d.pixels, maxDiff: d.maxDiff });
+  const sharp = await draw(undefined, true), blurred = await draw({ screen: [...motionBlur({ shutter: 1 })] }, true);
+  // Each quarter of the output: a pass left at raster size would reach the top left one alone. The threshold is low
+  // because the top right quarter is mostly plain wall, which a sideways blur does not change.
+  const changed = [0, 0, 0, 0];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) if (Math.abs(sharp[(y * W + x) * 4] - blurred[(y * W + x) * 4]) > 8) changed[(y < H / 2 ? 0 : 2) + (x < W / 2 ? 0 : 1)]++;
+  }
+  check('motion blur after it at 50%: all four quarters', changed.every((n) => n > 40), { changed: changed.join() });
+}
+
+/** A sky of bright squares, so that a background shows and has detail to reconstruct. */
+function squares(): { width: number; height: number; data: Uint8Array } {
+  const width = 256, height = 128, data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) data.set(((x >> 3) + (y >> 3)) & 1 ? [90, 150, 230, 255] : [230, 200, 120, 255], (y * width + x) * 4);
+  }
+  return { width, height, data };
+}
+
+/** What a main pass draws besides opaque statics: each with the scene options it needs and how it is added. */
+const DRAWN: readonly { name: string; open?: boolean; glass?: boolean; options?: SceneOptions; add(scene: Scene): unknown }[] = [
+  { name: 'background', open: true, add: (scene) => createBackground(scene, { sky: squares() }) },
+  {
+    name: 'particles',
+    options: { particles: [{ name: 'sparks', capacity: 400, life: 1, rate: 300, size: 0.1, speed: 0.6, spread: 1, color: [1, 0.55, 0.1, 1], blend: 'additive' }] } as SceneOptions,
+    add: (scene) => scene.addEmitter('sparks', { position: [0, 1.2, 0] }),
+  },
+  {
+    name: 'volume',
+    options: { volumes: [{ size: { width: 16, height: 16, depth: 16 }, position: [0, 1, -0.5], halfSize: [1, 0.6, 0.6], density: new Uint8Array(4096).fill(140), medium: { scattering: [0, 0, 0], extinction: 1.2, emission: [0.5, 0.2, 0.05] } }] } as SceneOptions,
+    add: () => {},
+  },
+  {
+    name: 'lines',
+    options: { lines: true } as SceneOptions,
+    add: (scene) => scene.createLines({ kind: 'segments', positions: Array.from({ length: 16 }, (_, i) => [-1.6 + i * 0.2, 0.1, 0.4, -1.2 + i * 0.2, 1.9, 0]).flat(), color: [0.1, 1, 0.4, 1], size: 2 }),
+  },
+  { name: 'glass', glass: true, add: () => {} },
+];
+
+/** Each drawn upscaled with no GPU error, and as close to the reference as plain scaling of the same frame at least. */
+async function drawn(): Promise<void> {
+  const table: Record<string, Row> = {};
+  harness.stats.drawn = table;
+  for (const d of DRAWN) {
+    const pictures: Uint8ClampedArray[] = [];
+    for (const o of [{ msaa: 4 as const, width: W * 4, height: H * 4 }, { scale: 0.5, upscaler: true }, { scale: 0.5 }]) {
+      const r = await run({ ...o, open: d.open, glass: d.glass, options: d.options });
+      await d.add(r.scene);
+      await settle(r, SETTLE);
+      pictures.push(o.width === undefined ? r.read() : boxDownsample(r.read(), W, H, 4));
+      check(`${d.name}${o.upscaler ? ' upscaled' : o.width ? ' reference' : ' plain'}: no GPU errors or late compiles`, clean(r) && (!o.upscaler || r.upscaler!.active), problems(r));
+      r.close();
+    }
+    const [ref, temporal, plain] = pictures;
+    // Without it the content is another picture: it is in the reference.
+    const bare = await run({ scale: 0.5, open: d.open, options: d.options });
+    await settle(bare, SETTLE);
+    // A volume and glass are part of the scene from its load, so the bare one holds them too.
+    const present = d.name === 'volume' || d.glass ? 1 : diffImages(bare.read(), plain, W, 8).pixels;
+    bare.close();
+    const row = table[d.name] = { temporal: fix(meanAbsError(temporal, ref)), bilinear: fix(meanAbsError(plain, ref)), pixels: present };
+    check(`${d.name}: drawn, and no worse than 1.1 × bilinear upscaled`, present > 0 && row.temporal <= 1.1 * row.bilinear, row);
+  }
+}
+
+/** Camera views are not upscaled: the handle says so and their picture is that of an engine without it. */
+async function views(): Promise<void> {
+  const pictures: Uint8ClampedArray[] = [];
+  for (const upscaler of [false, true]) {
+    const r = await run({ scale: 0.5, upscaler });
+    await settle(r, 6);
+    const list = await r.engine.prepareViews(r.scene, [{ camera: r.camera }]);
+    await new Promise(requestAnimationFrame);
+    r.engine.frameViews(r.scene, list, clock += 1000 / 60);
+    pictures.push(r.read());
+    if (upscaler) {
+      check('views: not upscaled, by name', !r.upscaler!.active && r.upscaler!.reason === 'views', { active: r.upscaler!.active, reason: r.upscaler!.reason });
+      await r.step();
+      check('views: the frame after them is upscaled', r.upscaler!.active && clean(r), { reason: r.upscaler!.reason, ...problems(r) });
+    }
+    r.close();
+  }
+  const d = diffImages(pictures[0], pictures[1], W, 0);
+  check('views: the picture without the upscaler', d.pixels === 0, { pixels: d.pixels, maxDiff: d.maxDiff });
+}
+
+/** Where it cannot run it draws what the settings give without it, and says why. */
+async function fallbacks(): Promise<void> {
+  const same = async (name: string, a: Options, set: Record<string, unknown>, reason: string): Promise<void> => {
+    const pictures: Uint8ClampedArray[] = [], ages: number[] = [];
+    for (const upscaler of [false, true]) {
+      // Set before the scene loads, so both runs load the temporal code at the same point.
+      const r = await run({ ...a, upscaler, set });
+      await settle(r, 8);
+      pictures.push(r.read());
+      ages.push(r.engine.stats.taa.historyFrames);
+      const u = r.upscaler;
+      if (u !== null) check(`fallback ${name}: says why`, !u.active && u.reason === reason, { active: u.active, reason: u.reason });
+      r.close();
+    }
+    const d = diffImages(pictures[0], pictures[1], W, 0);
+    check(`fallback ${name}: the same picture`, d.pixels === 0, { pixels: d.pixels, maxDiff: d.maxDiff, ages: ages.join() });
+  };
+  if (BACKEND === 'webgl2') {
+    await same('webgl2 spatial', { scale: 0.5 }, {}, 'webgl2');
+    await same('webgl2 taa', { scale: 0.5 }, { taa: true }, 'webgl2');
+    return;
+  }
+  await same('multisampled', { scale: 0.5, msaa: 4 }, {}, 'multisampled');
+  await same('multisampled taa', { scale: 0.5, msaa: 4 }, { taa: true }, 'multisampled');
+  await same('dynamic resolution', { scale: 1 }, { dynamicResolution: true, targetGpuMs: 1000 }, 'dynamic-resolution');
+
+  // Removed, an upscaler leaves the picture of an engine that never had one, material bias included.
+  const never = await run({ scale: 0.5 });
+  await settle(never, 4);
+  const off = { targets: never.engine.stats.targetBytes, picture: never.read() };
+  never.close();
+  const r = await run({ scale: 0.5 });
+  await settle(r, 4);
+  const upscaler = await createUpscaler(r.scene);
+  let frames = 0;
+  while (!upscaler.active && frames < 120) { await r.step(); frames++; }
+  await settle(r, 4);
+  const on = { targets: r.engine.stats.targetBytes, bias: upscaler.mipBias };
+  check('made after load', upscaler.active && on.bias < -1.9 && clean(r), { frames, ...on, ...problems(r) });
+  upscaler.remove();
+  await settle(r, 4);
+  const d = diffImages(off.picture, r.read(), W, 0);
+  check('removed: the picture of an engine that never had one', d.pixels === 0 && clean(r), { pixels: d.pixels, maxDiff: d.maxDiff, ...problems(r) });
+  check('removed: targets released', r.engine.stats.targetBytes < on.targets && !upscaler.active, { never: off.targets, on: on.targets, after: r.engine.stats.targetBytes });
+  r.close();
+}
+
+const median = (v: number[]): number => [...v].sort((a, b) => a - b)[v.length >> 1] ?? 0;
+
+/** The median GPU time of a sliding camera at 1920 × 1080, with what creating the scene and its first frame took. */
+async function time(o: Options, set: Record<string, unknown> = {}, old = false): Promise<Row> {
+  const started = performance.now();
+  const r = await run({ ...o, width: 1920, height: 1080 });
+  Object.assign(r.engine.post, { sharpen: 0 }, set);
+  if (old) resolveOld(r);
+  await r.step();
+  const firstFrameMs = performance.now() - started;
+  const times: number[] = [];
+  let last = 0;
+  for (let i = 0; i < 160; i++) {
+    slide(r.camera, i % 48);
+    await r.step();
+    const s = r.engine.stats;
+    if (i > 40 && (s.gpuSampleFrame ?? 0) !== last) { last = s.gpuSampleFrame ?? 0; times.push(s.gpuMs.total); }
+  }
+  const row = { gpuMs: fix(median(times)), samples: times.length, firstFrameMs: fix(firstFrameMs), targetBytes: r.engine.stats.targetBytes, renderWidth: r.engine.stats.renderWidth };
+  r.close();
+  return row;
+}
+
+/** Native TAA against the upscaler at 2/3, paired and in alternating order (the plan's reconstruction cost). */
+async function cost(): Promise<void> {
+  const native: Options = { scale: 1 }, upscaled: Options = { scale: 2 / 3, upscaler: true };
+  const taa: number[] = [], again: number[] = [], temporal: number[] = [], saving: number[] = [], noise: number[] = [];
+  let bytes: Row = {}, samples = Infinity;
+  for (let i = 0; i < 5; i++) {
+    const a = i % 2 === 0 ? await time(native, { taa: true }) : null;
+    const t = await time(upscaled);
+    const b = a ?? await time(native, { taa: true });
+    const c = await time(native, { taa: true });
+    taa.push(b.gpuMs); temporal.push(t.gpuMs); again.push(c.gpuMs);
+    saving.push(100 * (1 - t.gpuMs / b.gpuMs)); noise.push(100 * Math.abs(1 - c.gpuMs / b.gpuMs));
+    bytes = { taaBytes: b.targetBytes, temporalBytes: t.targetBytes, taaFirstFrameMs: b.firstFrameMs, temporalFirstFrameMs: t.firstFrameMs };
+    samples = Math.min(samples, t.samples, b.samples, c.samples);
+  }
+  harness.stats.table = { cost: {
+    taaMs: fix(median(taa)), taaAgainMs: fix(median(again)), temporalMs: fix(median(temporal)), savingPercent: fix(median(saving)),
+    savingMin: fix(Math.min(...saving)), savingMax: fix(Math.max(...saving)), noisePercent: fix(median(noise)), noiseMax: fix(Math.max(...noise)), samples, ...bytes,
+  } };
+  check('cost ran', samples > 10, { samples });
+}
+
+/** Median GPU frame time of every kind at 1920 × 1080 (preliminary). */
+async function bench(): Promise<void> {
+  const table: Record<string, Row> = {};
+  harness.stats.table = table;
+  const measure = async (name: string, o: Options, set: Record<string, unknown> = {}, old = false): Promise<void> => {
+    table[name] = await time(o, set, old);
+  };
+  await measure('native TAA', { scale: 1 }, { taa: true });
+  for (const scale of SCALES) {
+    const pct = `${Math.round(scale * 100)}%`;
+    await measure(`temporal ${pct}`, { scale, upscaler: true });
+    await measure(`control ${pct}`, { scale, upscaler: true }, {}, true);
+    await measure(`bilinear ${pct}`, { scale });
+  }
+  check('bench ran', Object.values(table).every((r) => r.samples > 10), { rows: Object.keys(table).length });
+}
+
+try {
+  const only = params.get('only');
+  if (params.get('bench') === '1') await bench();
+  else if (params.get('bench') === 'cost') await cost();
+  else {
+    if (BACKEND === 'webgpu' && (only ?? 'quality') === 'quality') await quality();
+    if (BACKEND === 'webgpu' && (only ?? 'extras') === 'extras') { await cut(); await others(); await chain(); }
+    if (BACKEND === 'webgpu' && (only ?? 'drawn') === 'drawn') { await drawn(); await views(); }
+    if ((only ?? 'fallbacks') === 'fallbacks') await fallbacks();
+  }
+} catch (error) {
+  check('the page ran', false, { error: error instanceof Error ? `${error.message} ${error.stack?.slice(0, 400)}` : String(error) });
+}
+finishChecks();
+// The runner counts frames once the checks are in.
+const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };
+requestAnimationFrame(tick);
