@@ -30,6 +30,36 @@ The scene's `Light` of such a light is a spot's. You can write its position, dir
 > [!NOTE]
 > `up` is a world direction. A group or a `direction` write turns where the light aims, but never rolls it about that direction.
 
+## Shadows and cost
+
+| Light | Shadows |
+| --- | --- |
+| `areaLight` | None. `castShadows: true` throws. |
+| `iesLight` | One shadow view, as a spot light, for a profile that is dark beyond 80 degrees. |
+| `projectorLight` | One shadow view, as a spot light. |
+
+These lights add no binding, sampler or texture unit. Their data sits behind the light records, in the same buffer or table:
+
+| Data | Bytes |
+| --- | --- |
+| Each shaped light | 48, on top of its light record. |
+| The area lights' fitted table | 32 KB, once per scene. |
+| An IES profile | 1.4 KB for one that is the same all round, 208 KB for one that varies. Lights with the same profile share it. |
+| A projected picture | 16 per texel. Lights with the same picture share it. |
+
+These are preliminary GPU times for sixteen lights of one kind over a floor that fills 1920 × 1080. They were taken on an RTX 4070 SUPER with WebGPU and a flat light list, with other work running on the machine.
+
+| Lights | GPU time |
+| --- | --- |
+| Point | 2.8 ms |
+| Spot | 2.6 ms |
+| Projector | 5.0 ms |
+| IES | 6.5 ms |
+| Area | 9.9 ms |
+| Four each of area, IES, projector and point | 6.1 ms |
+
+Run `examples/lights-check/?cost=1` to measure your machine.
+
 ## `areaLight(options)`
 
 A flat rectangle that emits evenly from the side `direction` points to, or from both sides.
