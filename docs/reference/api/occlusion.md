@@ -21,7 +21,7 @@ It tests against the depth of the frame it is drawing. It does not change the pi
 | --- | --- | --- | --- |
 | `counters` | `boolean` | `false` | Reads the culling counters back into `stats`, a few frames late. Costs a buffer copy a frame |
 
-It throws for a destroyed or editable scene, a scene with view targets, a second call on one scene and an unknown option. With [`zorzajs/upscale`](upscale.md), create the upscaler first.
+It throws for a destroyed or editable scene, a second call on one scene and an unknown option. With [`zorzajs/upscale`](upscale.md), create the upscaler first.
 
 <!-- members: zorzajs/occlusion OcclusionCulling -->
 | Member | Type | Effect |
@@ -41,6 +41,8 @@ Each view first draws the solid static instances it saw last frame. It builds a 
 | Alpha-masked materials | Tested, but they hide nothing |
 | Materials with a surface or light hook | Culled like any other; the opaque ones hide others |
 | Glass, volume-faded and impostor materials, hooks with `fn vertex`, custom material shaders, morphed meshes | Drawn as without the culling |
+| Camera views into the canvas (`prepareViews`, split screen) | Culled, each against its own depth, with its own history; a view's mask filters as without the culling |
+| Camera views into a texture (mirrors, screens in the world) | Drawn whole |
 | Blended draws and dynamic instances | Drawn as without the culling. Dynamic instances hide nothing |
 | Shadows and picking | Not affected |
 | WebGL 2 | Draws as without the culling. `stats.reason` is `'webgl2'` |

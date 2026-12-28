@@ -60,7 +60,8 @@ function statics(): Boxes {
   return list;
 }
 
-async function open(tier: Tier, occlusion: boolean) {
+/** `mirror`: a texture a camera draws into, shown on a panel that the camera's own mask leaves out. */
+async function open(tier: Tier, occlusion: boolean, mirror = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 320;
   canvas.height = 180;
@@ -70,7 +71,10 @@ async function open(tier: Tier, occlusion: boolean) {
   const scene = await engine.createScene({
     // The door is a mesh of its own: an instance takes no unequal scale without SceneOptions.stretch.
     meshes: [cube(), cube(2, 5, 0.3), cube(0.8, 0.8, 0.8, 3)],
-    textures: [{ name: 'holes', usage: 'color', colorSpace: 'srgb', image: await holes() }],
+    textures: [
+      { name: 'holes', usage: 'color', colorSpace: 'srgb', image: await holes() },
+      ...(mirror ? [{ name: 'mirror', usage: 'color' as const, target: { width: 96, height: 64 } }] : []),
+    ],
     materials: [
       // Hooked: the first colour and the wall by a surface hook (culled, the wall hiding), the second colour by a
       // vertex hook (drawn as without the culling), the mask by the surface hook (culled, hiding nothing).
@@ -78,8 +82,9 @@ async function open(tier: Tier, occlusion: boolean) {
       { color: [0.5, 0.5, 0.5], roughness: 0.9 }, { color: [0.7, 0.6, 0.5], roughness: 0.8, hook: 'shade' },
       { colorTexture: 0, alphaMode: 'mask' as const, alphaCutoff: 0.5, hook: 'shade' },
       { color: [0.8, 0.9, 1], roughness: 0, glass: { transmission: 1 } },
+      ...(mirror ? [{ colorTexture: 1, unlit: true }] : []),
     ],
-    statics: statics(),
+    statics: mirror ? [...statics(), { mesh: 0, position: [-3, 1.6, -1] as Vec, scale: [2.4, 1.6, 0.05] as Vec, materials: [GLASS + 1], visibility: 2 }] : statics(),
     lights: [{ kind: 'directional', direction: [0.4, -1, -0.5], color: [1, 1, 1], intensity: 2, castShadows: true, shadow: { cascades: 2, distance: 40 } }],
   }, {
     chunkSize: 6, mergeStatics: false,
@@ -262,12 +267,49 @@ async function run(tier: Tier, taa = false): Promise<void> {
   on.close();
 }
 
+/**
+ * A prepared list beside a view into a texture: the canvas views (one temporal, whose list moves the panel's material to
+ * other programs after the culling was made; one with a mask) are culled, the texture's view is drawn whole.
+ */
+async function runMirror(tier: Tier): Promise<void> {
+  const players = [await open(tier, false, true), await open(tier, true, true)], label = `${tier} beside a mirror`;
+  const lists = await Promise.all(players.map(p => p.engine.prepareViews(p.scene, [
+    { camera: p.second, destination: 0, mask: 1 },
+    { camera: p.camera, temporalScale: 1, rect: { x: 0, y: 0, width: 160, height: 180 } },
+    { camera: p.camera, rect: { x: 160, y: 0, width: 160, height: 180 }, mask: 1 },
+  ])));
+  let first = 0, worst = 0, hidden = 0;
+  for (let i = 0; i < 40; i++) {
+    await new Promise(requestAnimationFrame);
+    if (i === 30) lists.forEach(list => list.cut(1));
+    const [a, b] = players.map((p, k) => {
+      const swing = Math.sin(i / 5);
+      lookAt(p.camera, i === 30 ? -9 : swing * 3, 1.6, 6, 0, 1.4, -5);
+      lookAt(p.second, swing * -6, 3, 4, 0, 1, -10);
+      p.engine.frameViews(p.scene, lists[k], p.tick());
+      return readCanvas(p.canvas);
+    });
+    const n = differing(a, b);
+    if (i < 4) first = Math.max(first, n); else worst = Math.max(worst, n);
+    hidden = Math.max(hidden, players[1].culling!.stats.hidden);
+  }
+  check(`${label}: the first frames: same picture`, first === 0, { differing: first });
+  check(`${label}: moving views: same picture`, worst === 0, { differing: worst });
+  if (backend === 'webgpu') check(`${label}: instances were hidden`, hidden > 50, { hidden });
+  const errors = players.reduce((n, p) => n + p.engine.stats.gpuErrors + p.engine.stats.lateCompiles, 0);
+  check(`${label}: no GPU errors or late compiles`, errors === 0, { errors });
+  for (const list of lists) list.release();
+  for (const p of players) p.close();
+}
+
 async function main(): Promise<void> {
   harness.stats.backend = backend;
   harness.stats.checks = checks;
   await run('medium');
   await run('low');
   await run('medium', true);
+  await runMirror('medium');
+  await runMirror('low');
   finishChecks();
   const tick = () => { harness.frame++; requestAnimationFrame(tick); };
   tick();
