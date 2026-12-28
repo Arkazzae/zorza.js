@@ -33,8 +33,9 @@ export interface OcclusionComparison {
   suspended: number;
   /** The variant's changes: the frame, CPU milliseconds of its draw and of the next without and with occlusion, and the instances counted hidden 8 frames on. */
   steps: { frame: number; name: string; off: number[]; on: number[]; hidden?: number }[];
-  /** Median CPU milliseconds of a draw without and with occlusion. */
+  /** Median CPU milliseconds of a draw without and with occlusion, and the mean over the frames no change was made near. */
   medianMs: number[];
+  meanMs: number[];
   /** Per manifest capture frame: what the counters said a few frames back. */
   counters: Record<string, unknown>[];
 }
@@ -45,7 +46,7 @@ export async function compareOcclusion(
   const { installTap } = await import('./capture.ts');
   const tap = installTap(options.backend);
   const result: OcclusionComparison = {
-    frames: manifest.frames.length, farther: 0, nearer: 0, frameHoles: [], referenceHolesOff: 0, referenceHolesOn: 0, missing: 0, samplesFarther: 0, samplesNearer: 0, colourDiffers: 0, suspended: 0, steps: [], medianMs: [], counters: [],
+    frames: manifest.frames.length, farther: 0, nearer: 0, frameHoles: [], referenceHolesOff: 0, referenceHolesOn: 0, missing: 0, samplesFarther: 0, samplesNearer: 0, colourDiffers: 0, suspended: 0, steps: [], medianMs: [], meanMs: [], counters: [],
   };
   try {
     const off = await openPlayer(manifest, options);
@@ -115,6 +116,11 @@ export async function compareOcclusion(
         step.on = times[1].slice(step.frame, step.frame + 2);
       }
       result.medianMs = times.map((t) => [...t].sort((x, y) => x - y)[t.length >> 1]);
+      const near = new Set(result.steps.flatMap((s) => [s.frame, s.frame + 1]));
+      result.meanMs = times.map((t) => {
+        const still = t.filter((_, i) => !near.has(i));
+        return still.reduce((sum, x) => sum + x, 0) / still.length;
+      });
       for (const player of [off, on]) {
         const s = player.engine.stats;
         if (s.lateCompiles !== 0 || s.gpuErrors !== 0) throw new Error(`late compiles ${s.lateCompiles}, GPU errors ${s.gpuErrors}`);
