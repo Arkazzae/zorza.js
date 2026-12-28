@@ -403,9 +403,9 @@ test('given ASTC, ETC2 and EAC variants are stored as given, one per use in each
   assert.deepEqual(await pack.textureLevels(byName.get('leaf')!.variants![1]), levelsOf('etc2-rgba8unorm-srgb', 32, 32, 2));
   const loaded = async (compression: TextureCompression): Promise<string[]> =>
     (await pack.content(['given'], { compression })).textures.map((t) => `${t.name}:${t.compressed?.format ?? t.mime}`);
-  // (The twins are occlusion alone, which the renderer's ORM slot does not take: they load no texture.)
-  assert.deepEqual(await loaded({ astc: true, etc2: true }), ['leaf:astc-8x8-unorm-srgb', 'image1:eac-rg11unorm', 'photo:image/jpeg']);
-  assert.deepEqual(await loaded({ etc2: true }), ['leaf:etc2-rgba8unorm-srgb', 'image1:eac-rg11unorm', 'photo:image/jpeg']);
+  // (The twins are occlusion alone, which is bound as a map of its own.)
+  assert.deepEqual(await loaded({ astc: true, etc2: true }), ['leaf:astc-8x8-unorm-srgb', 'image1:eac-rg11unorm', 'photo:image/jpeg', 'twin:astc-4x4-unorm', 'twin:image/png']);
+  assert.deepEqual(await loaded({ etc2: true }), ['leaf:etc2-rgba8unorm-srgb', 'image1:eac-rg11unorm', 'photo:image/jpeg', 'twin:image/png', 'twin:image/png']);
   assert.deepEqual(r.toc.textures.filter((t) => t.name === 'twin').map((t) => t.variants?.map((v) => v.format)), [['astc-4x4-unorm'], undefined]);
   // The stats list them, and say what a pack of two families costs.
   const stats = formatStats(r.stats);

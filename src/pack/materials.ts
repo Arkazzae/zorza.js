@@ -36,6 +36,7 @@ import type { UvPlacement } from '../asset/texture-transform.ts';
 import { decodeBasisImage } from './basis.ts';
 import { isKtx2 } from './basis-ktx2.ts';
 import type { ResolvedCodecs } from './codecs.ts';
+import { mergeOrm } from './orm.ts';
 import { GlbError, bufferViewBytes, chargeBytes, chargeSteps } from './glb.ts';
 import type { Glb } from './glb.ts';
 import { encodeRgbaPng } from './png-write.ts';
@@ -66,8 +67,10 @@ export const DECODED_IMAGE_BUDGET = 1024 * 1024 * 1024;
 export class ImageTable {
   images: ImageRecord[] = [];
   byHash = new Map<string, number>();
+  /** The pack index of each pair of images merged into one ORM image (orm.ts), by file and image indices. */
+  merged = new Map<string, number>();
   /** The codecs a KTX2 image's levels are decompressed and its PNG compressed with. */
-  private readonly codecs: ResolvedCodecs;
+  readonly codecs: ResolvedCodecs;
   /** A hard limit on the decoded pixels, in addition to the GLB work budget. */
   private readonly decodedBudget: number;
   private readonly decoded = new Map<string, number>();
@@ -279,7 +282,7 @@ const SUPPORTED_MATERIAL_EXTENSIONS = new Set([
   'KHR_materials_sheen', 'KHR_materials_diffuse_roughness', 'KHR_materials_iridescence', 'KHR_materials_anisotropy',
 ]);
 
-interface MaterialContext {
+export interface MaterialContext {
   glb: Glb;
   images: ImageTable;
   /** Maps a glTF image index to its pack texture index (per input file). */
@@ -287,7 +290,35 @@ interface MaterialContext {
   warn: (m: string) => void;
 }
 
+/** A texture info as read and checked, its image not yet in the table. */
+export interface ReadRef {
+  /** The glTF image index, its name, declared type and encoded bytes. */
+  readonly source: number;
+  readonly name: string;
+  readonly mimeType: unknown;
+  readonly bytes: () => Uint8Array;
+  readonly texCoord: number;
+  readonly sampler: TocSampler;
+  readonly transform: TocTextureTransform | null;
+}
+
 function textureRef(ctx: MaterialContext, info: any, usage: TextureUsage, where: string): TocTextureRef | null {
+  const ref = readRef(ctx, info, where);
+  return ref === null ? null : bindRef(ctx, ref, usage);
+}
+
+/** Puts the image of a read texture info in the table (once per file) and gives its TOC reference. */
+function bindRef(ctx: MaterialContext, ref: ReadRef, usage: TextureUsage): TocTextureRef {
+  let packIndex = ctx.imageIndex.get(ref.source);
+  if (packIndex === undefined) {
+    packIndex = ctx.images.add(ref.bytes(), ref.name, ref.mimeType, ctx.glb.file, ctx.warn, ctx.glb);
+    ctx.imageIndex.set(ref.source, packIndex);
+  }
+  ctx.images.use(packIndex, usage);
+  return { texture: packIndex, texCoord: ref.texCoord, sampler: ref.sampler, transform: ref.transform };
+}
+
+function readRef(ctx: MaterialContext, info: any, where: string): ReadRef | null {
   if (info === undefined) return null;
   const { glb } = ctx;
   const fail = (msg: string): never => {
@@ -314,15 +345,6 @@ function textureRef(ctx: MaterialContext, info: any, usage: TextureUsage, where:
   if (imageDef.uri !== undefined) {
     fail(`image ${source} uses a URI; external and data URIs are not supported (embed images in the GLB)`);
   }
-  let packIndex = ctx.imageIndex.get(source as number);
-  if (packIndex === undefined) {
-    const bytes = bufferViewBytes(glb, imageDef.bufferView, `images[${source}]`);
-    const name = typeof imageDef.name === 'string' && imageDef.name ? imageDef.name : `image${source}`;
-    packIndex = ctx.images.add(bytes, name, imageDef.mimeType, glb.file, ctx.warn, glb);
-    ctx.imageIndex.set(source as number, packIndex);
-  }
-  ctx.images.use(packIndex, usage);
-
   let texCoord = info.texCoord ?? 0;
   let transform: TocTextureTransform | null = null;
   const tt = info.extensions?.KHR_texture_transform;
@@ -339,7 +361,13 @@ function textureRef(ctx: MaterialContext, info: any, usage: TextureUsage, where:
     }
   }
   if (texCoord !== 0 && texCoord !== 1) fail(`uses TEXCOORD_${texCoord}; packs store uv0 and uv1 only`);
-  return { texture: packIndex, texCoord, sampler: samplerOf(glb, tex.sampler, `textures[${ti}]`, ctx.warn), transform };
+  return {
+    source: source as number,
+    name: typeof imageDef.name === 'string' && imageDef.name ? imageDef.name : `image${source}`,
+    mimeType: imageDef.mimeType,
+    bytes: () => bufferViewBytes(glb, imageDef.bufferView, `images[${source}]`),
+    texCoord, sampler: samplerOf(glb, tex.sampler, `textures[${ti}]`, ctx.warn), transform,
+  };
 }
 
 function withChannel(ref: TocTextureRef | null, channel: ColorChannel): TocChannelRef | null {
@@ -347,7 +375,7 @@ function withChannel(ref: TocTextureRef | null, channel: ColorChannel): TocChann
 }
 
 function sameSource(a: TocTextureRef, b: TocTextureRef): boolean {
-  return a.texture === b.texture && a.texCoord === b.texCoord && JSON.stringify(a.transform) === JSON.stringify(b.transform);
+  return a.texture === b.texture && a.texCoord === b.texCoord && JSON.stringify([a.transform, a.sampler]) === JSON.stringify([b.transform, b.sampler]);
 }
 
 /**
@@ -636,8 +664,13 @@ export function buildMaterial(
   const baseColorTexture = textureRef(ctx, pbr.baseColorTexture, 'baseColor', `${where} baseColorTexture`);
   const normalTexture = textureRef(ctx, m.normalTexture, 'normal', `${where} normalTexture`);
   const emissiveTexture = textureRef(ctx, m.emissiveTexture, 'emissive', `${where} emissiveTexture`);
-  const occlusionRef = textureRef(ctx, m.occlusionTexture, 'occlusion', `${where} occlusionTexture`);
-  const mrRef = textureRef(ctx, pbr.metallicRoughnessTexture, 'metallicRoughness', `${where} metallicRoughnessTexture`);
+  const occlusionRead = readRef(ctx, m.occlusionTexture, `${where} occlusionTexture`);
+  const mrRead = readRef(ctx, pbr.metallicRoughnessTexture, `${where} metallicRoughnessTexture`);
+  // Two compatible PNGs become one ORM image; anything else keeps its own occlusion map (orm.ts).
+  const merged = occlusionRead && mrRead && !animated?.has('orm') ? mergeOrm(ctx, occlusionRead, mrRead, `${where}`) : null;
+  const occlusionRef = merged ?? (occlusionRead && bindRef(ctx, occlusionRead, 'occlusion'));
+  const mrRef = merged ?? (mrRead && bindRef(ctx, mrRead, 'metallicRoughness'));
+  if (merged) ctx.images.use(merged.texture, 'occlusion');
   const specular = specularOf(ctx, m.extensions?.KHR_materials_specular, unlit, where);
   const clearcoat = clearcoatOf(ctx, m.extensions?.KHR_materials_clearcoat, unlit, where);
   const sheen = sheenOf(ctx, m.extensions?.KHR_materials_sheen, unlit, (glass?.transmissionFactor ?? 0) > 0, where);
@@ -647,15 +680,9 @@ export function buildMaterial(
   const occlusion = withChannel(occlusionRef, 'r');
   const roughness = withChannel(mrRef, 'g');
   const metallic = withChannel(mrRef, 'b');
-  let ormPacked = false;
-  if (occlusionRef && mrRef) {
-    ormPacked = sameSource(occlusionRef, mrRef);
-    if (!ormPacked) {
-      warn(`${glb.file}: ${where} has occlusion and metallic-roughness in separate images; the ORM slot needs them packed into one`);
-    }
-  } else if (occlusionRef || mrRef) {
-    ormPacked = true;
-  }
+  // False where the occlusion map is in another image than the metallic-roughness one, or placed otherwise in it: the
+  // renderer then binds it on its own (pack-toc-states.ts).
+  const ormPacked = occlusionRef && mrRef ? sameSource(occlusionRef, mrRef) : !!(occlusionRef || mrRef);
 
   const material: TocMaterial = {
     name: typeof m.name === 'string' ? m.name : `material${index}`,
@@ -692,7 +719,9 @@ export function buildMaterial(
   // A transform a clip moves (KHR_animation_pointer, `animated`) is never baked (ARCHITECTURE §8, Material animation).
   const bake = bakeFor(material, animated);
   if (bake) material.uvBake = bake;
-  if (Object.values(slotRefs(material)).some(ref => ref !== null && ref.texCoord !== (bake?.texCoord ?? 0))) {
+  // A separate occlusion map is no slot of its own (texture-transform.ts), yet it may ask for the second UV set.
+  const separate = occlusionRef && !(ormPacked && mrRef) ? occlusionRef : null;
+  if ([...Object.values(slotRefs(material)), separate].some(ref => ref !== null && ref.texCoord !== (bake?.texCoord ?? 0))) {
     material.secondaryUv = true;
   }
   const uv = placeMaterialUv(material, animated);

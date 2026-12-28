@@ -10,7 +10,7 @@ import { fail } from '../core/assert.ts';
 import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
 import type { BindingDef } from './bindings.ts';
 import type { MaterialClearcoat, MaterialDesc, MaterialGlass, MaterialSpecular } from '../scene-contract/content-types.ts';
-import type { ResolvedMaterial } from './content-defaults.ts';
+import type { ResolvedContent, ResolvedMaterial } from './content-defaults.ts';
 import type { HookParam } from './hooks.ts';
 import {
   DIELECTRIC_F0, MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
@@ -54,7 +54,7 @@ function validateImpostor(m: MaterialDesc, where: string): void {
  */
 const MATERIAL_FIELDS = {
   name: 1, color: 1, alpha: 1, emissive: 1, roughness: 1, metallic: 1, normalScale: 1, occlusionStrength: 1, alphaMode: 1, volumeFade: 1,
-  alphaCutoff: 1, doubleSided: 1, hook: 1, hookParams: 1, hookTextures: 1, shader: 1, unlit: 1, specular: 1, ior: 1, clearcoat: 1,
+  alphaCutoff: 1, doubleSided: 1, hook: 1, hookParams: 1, hookTextures: 1, shader: 1, unlit: 1, occlusion: 1, specular: 1, ior: 1, clearcoat: 1,
   impostor: 1, glass: 1, fog: 1, sheen: 1, diffuseRoughness: 1, iridescence: 1, anisotropy: 1, colorTexture: 1, normalTexture: 1, ormTexture: 1, emissiveTexture: 1, wrap: 1, sampler: 1,
   uvScaleOffset: 1, normalUv: 1, ormUv: 1, emissiveUv: 1, uvBaked: 1, secondaryUv: 1, animatedUv: 1, colorUv: 1,
 } satisfies Record<keyof MaterialDesc, 1>;
@@ -145,7 +145,8 @@ export function validateMaterial(m: ResolvedMaterial, i: number, textureCount: n
       const bound = slot === 'specularColor' ? m.unlit !== true && has(m.specular?.colorTexture)
         : slot === 'specular' ? m.unlit !== true && has(m.specular?.strengthTexture)
         : (sampledSlots(m) & textureSlotBit(slot)) !== 0;
-      if (!bound || String(slot) === 'color') fail(`${where}: secondaryUv names unavailable slot ${String(slot)}`);
+      // A map of the states family has a field of its own slot's name (MaterialDesc.occlusion); its check judges it.
+      if ((!bound && (m[slot as 'occlusion'])?.texture == null) || String(slot) === 'color') fail(`${where}: secondaryUv names unavailable slot ${String(slot)}`);
     }
   }
   if (m.clearcoat !== undefined && m.clearcoat !== null) coatCode.m!.check(m, where, textureCount);
@@ -490,7 +491,7 @@ function openTables(
     if (def.params.length > 0) hookParams = true;
   }
   if (all & FEATURE_CLEARCOAT) t.clearcoat = true;
-  if (needsSecondary || descs.some(m => m.secondaryUv?.length)) t.secondaryOf = Uint8Array.from(descs, secondarySlots);
+  if (needsSecondary || descs.some(m => m.secondaryUv?.length)) t.secondaryOf = Uint16Array.from(descs, secondarySlots);
   if (hookParams) t.hookParamsOf = descs.map((m, i) => hookOf[i] === 0 ? NO_PARAMS : hooks!.get(m.hook!)!.params);
   return optional.m?.regions(t.features2Of)
     || materialRegions(t.placed, t.specular, t.base, (all & FEATURE_GLASS) !== 0, t.secondaryOf !== undefined, hookParams, t.clearcoat);
@@ -610,6 +611,19 @@ export function fragmentTextures(defs: readonly BindingDef[]): number {
  * What materials.ts and the backends call through materialOptions: the code that loads this module sets it there.
  * Short keys, as a bundler keeps an object's keys in the start code that reads them.
  */
+/**
+ * A material that reads the second UV set needs the stream on every mesh drawn with it: both backends refuse the scene
+ * otherwise, rather than sample one vertex's worth of zeros.
+ */
+function checkStreams(tables: Pick<MaterialTables, 'secondaryOf' | 'names'>, meshes: ResolvedContent['meshes']): void {
+  for (const [i, mesh] of meshes.entries()) {
+    if (mesh.secondaryUv) continue;
+    for (const { material } of mesh.submeshes) {
+      if (tables.secondaryOf?.[material]) fail(`mesh ${i} (${mesh.name}): material ${material} needs the mesh's secondary UV stream`);
+    }
+  }
+}
+
 export const OPTIONS = {
-  validate: validateMaterial, hookId, open: openTables, pack: packOptions, place: placeTextureTransform, param: writeHookParam, capacity: withCapacity,
+  streams: checkStreams, validate: validateMaterial, hookId, open: openTables, pack: packOptions, place: placeTextureTransform, param: writeHookParam, capacity: withCapacity,
 };

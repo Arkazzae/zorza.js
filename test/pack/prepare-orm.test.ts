@@ -51,7 +51,9 @@ for (const separate of [false, true]) {
     const input = fixture(separate);
     const original = parseGlb(input, 'before');
     const before = await load(input);
-    assert.ok(before.pc.warnings.some(w => w.includes('occlusion dropped')));
+    // Unprepared, the packer merges the two compatible PNGs itself, and an occlusion map alone is bound on its own.
+    assert.equal(before.material.occlusion === undefined, separate);
+    assert.equal(before.material.occlusionStrength, 0.375);
     const { bytes, converted } = prepareOrm(input);
     assert.deepEqual(converted, [0]);
     const glb = parseGlb(bytes, 'after');

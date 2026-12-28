@@ -856,14 +856,7 @@ async function buildRenderScene(
     // An editable scene's materials have room for more, so an edit that adds some moves no block (RFC 22).
     opts.editable === true ? Math.max(EDITABLE_MATERIALS, 2 * content.materials.length) : content.materials.length,
   );
-  if (materials.secondaryOf) {
-    for (const [i, mesh] of content.meshes.entries()) {
-      if (mesh.secondaryUv) continue;
-      for (const { material } of mesh.submeshes) {
-        if (materials.secondaryOf[material]) fail(`mesh ${i} (${mesh.name}): material ${material} needs the mesh's secondary UV stream`);
-      }
-    }
-  }
+  materialOptions.m?.streams(materials, content.meshes);
   // A static's material override must fit the UVs its mesh was packed with; checked here because merging
   // hides which material a mesh came with. Overrides out of range are reported by the static world.
   for (const [i, s] of content.statics.entries()) {

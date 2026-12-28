@@ -82,7 +82,8 @@ export interface GlMaterialGroup {
    */
   readonly coat: readonly (GlTexture | null)[] | null;
   /** Its hook's textures in binding order (MaterialDesc.hookTextures; materials.ts materialHookTextures), null for white. */
-  readonly hookTextures: readonly (GlTexture | null)[];
+  /** A texture of a material family may bring its own sampler (material-states.ts, the occlusion map). */
+  readonly hookTextures: readonly (GlTexture & { readonly sampler?: WebGLSampler } | null)[];
   readonly sampler: WebGLSampler;
 }
 
@@ -261,7 +262,7 @@ export function makeGlMaterialGroup(
   hooks: ReadonlyMap<string, MaterialHook> | null = null,
 ): GlMaterialGroup {
   const pick = (index: number | undefined | null, usage: string, want: string): GlTexture | null => {
-    if (index === undefined || index === null) return null;
+    if (index == null) return null;
     const texture = textures[index], format = formats[index];
     if (texture === undefined || format === undefined) fail(`material ${m.name}: texture ${index} is not in the scene`);
     // A view target (TextureDesc.target) holds the scene colour's float format: a colour slot samples it as linear.
@@ -283,7 +284,7 @@ export function makeGlMaterialGroup(
     // Its hook's textures (MaterialDesc.hookTextures): any texture of the scene, as on WebGPU (materials.ts
     // makeMaterialGroup), sampled with the material's sampler; null for white.
     // A material of the optional family has no hook: its maps take those units (shaders/gl/lobes.glsl.ts).
-    hookTextures: optional.m?.glMaps?.(m, pick) ?? materialHookTextures(m, hooks).map(t => (t === null ? null : textures[t] ?? fail(`material ${m.name}: texture ${t} is not in the scene`))),
+    hookTextures: optional.m?.glMaps?.(m, pick, host, samplerFor) ?? materialHookTextures(m, hooks).map(t => (t === null ? null : textures[t] ?? fail(`material ${m.name}: texture ${t} is not in the scene`))),
     sampler: samplerFor(host, materialSamplerState(m)),
   };
   // A coat over glass binds its maps elsewhere (gl/coat-glass.ts coatGlassGroup).
@@ -488,6 +489,7 @@ async function fillGlScene(
   const needsSecondary = content.meshes.some(m => m.secondaryUv !== undefined);
   const editable = opts.editable === true;
   const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, needsSecondary, hookMap, editable);
+  materialOptions.m?.streams(tables, content.meshes);
   for (const [i, s] of content.statics.entries()) {
     if (!s.materials) continue;
     const subs = content.meshes[s.mesh].submeshes, count = content.materials.length;

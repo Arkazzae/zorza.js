@@ -80,6 +80,7 @@ A picture above the tier's texture limit is shrunk to sides that are multiples o
 | `colorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture`, `specular` | Neutral texture bindings and ordinary PBR specular |
 | `ior`, `glass` | Index of refraction `1.5` and zero transmission |
 | `wrap`, `sampler` | Repeat and linear filtering, including between mip levels. Sampler fields override wrapping and filtering. |
+| `occlusion` | None: occlusion is the red channel of `ormTexture`. See [A separate occlusion map](#a-separate-occlusion-map). |
 | `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked` | Identity or no placement override |
 | `secondaryUv` | All textures use the primary coordinates. List slots that use the mesh's optional independent UV stream. |
 | `animatedUv`, `colorUv` | No animated slots or starting base-color transform. List the slots that `Material.setTextureTransform` can change at run time. |
@@ -93,6 +94,27 @@ Set `glass.transmission` from 0 to 1 to enable transmission on a lit material. I
 For water seen at a grazing angle, try `glass.refractionEdgeFade: 0.06`. This fades the transmitted color to the background directly behind the surface over the outer 6% of the shorter viewport dimension, measured at the projected ray exit. An exit outside the view or behind the camera uses the unrefracted sample. The transition takes a second color sample at the same roughness. Thickness and absorption still follow the full ray. The allowed range is 0 to 0.5. Zero (the default) keeps the previous clamp to the last texel. The blended glass fallback ignores this setting.
 
 For moving ripples, list `'normal'` in `animatedUv` and scroll the material’s `normalTexture` with `scene.materials[material].setTextureTransform`. The same shading normal steers highlights and refraction. Keep physical depth in the thickness map. Glass does not infer thickness from scene depth.
+
+### A separate occlusion map
+
+`MaterialDesc.occlusion` gives the material an ambient occlusion texture of its own, for one that does not share the ORM texture's UVs, placement or sampler. From 0.9.0.
+
+```ts
+const wall: MaterialDesc = {
+  name: 'wall', colorTexture: 0, ormTexture: 1,
+  occlusion: { texture: 2 }, occlusionStrength: 0.8,
+  secondaryUv: ['occlusion'], // the map reads MeshDesc.secondaryUv
+};
+```
+
+<!-- members: zorzajs MaterialOcclusion -->
+| `MaterialOcclusion` | Default | Contents |
+| --- | --- | --- |
+| `texture` | required | A linear texture whose red channel is the occlusion. |
+| `uv` | identity | The map's placement, `[a, b, c, d, tx, ty]`. On the first UV set it applies after `uvScaleOffset`. |
+| `sampler` | the material's | Wrapping and filtering of this map. |
+
+Its red channel replaces that of `ormTexture`, scaled by `occlusionStrength`, and darkens ambient and environment light only. It costs one texture and one sampler. `createScene` refuses it on glass, on a hooked, shader-definition or impostor material, and on a mesh without the second UV set when `secondaryUv` lists `'occlusion'`. Its placement cannot be animated, and an unlit material ignores it. `Scene.edit` can add such a material only to a scene that was built with one.
 
 ### Material lobes
 

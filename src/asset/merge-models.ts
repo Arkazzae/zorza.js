@@ -9,7 +9,7 @@
 
 import { fail } from '../core/assert.ts';
 import type {
-  MaterialAnisotropy, MaterialClearcoat, MaterialDesc, MaterialDiffuseRoughness, MaterialIridescence, MaterialGlass, MaterialSheen, MaterialSpecular, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc,
+  MaterialAnisotropy, MaterialClearcoat, MaterialDesc, MaterialDiffuseRoughness, MaterialIridescence, MaterialGlass, MaterialOcclusion, MaterialSheen, MaterialSpecular, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc,
 } from '../scene-contract/content-types.ts';
 import { placeMesh } from './place-copies.ts';
 import type { ModelSceneContent } from './load-model.ts';
@@ -50,18 +50,19 @@ const SHEEN_TEXTURES = ['colorTexture', 'roughnessTexture'] as const satisfies r
 const DIFFUSE_ROUGHNESS_TEXTURES = ['texture'] as const satisfies readonly TextureKeys<MaterialDiffuseRoughness>[];
 const IRIDESCENCE_TEXTURES = ['strengthTexture', 'thicknessTexture'] as const satisfies readonly TextureKeys<MaterialIridescence>[];
 const ANISOTROPY_TEXTURES = ['texture'] as const satisfies readonly TextureKeys<MaterialAnisotropy>[];
+const OCCLUSION_TEXTURES = ['texture'] as const satisfies readonly TextureKeys<MaterialOcclusion>[];
 const GLASS_TEXTURES = ['transmissionTexture', 'thicknessTexture'] as const satisfies readonly TextureKeys<MaterialGlass>[];
 const COVERED: [
   Covers<MaterialDesc, typeof MATERIAL_TEXTURES>, Covers<MaterialSpecular, typeof SPECULAR_TEXTURES>,
   Covers<MaterialClearcoat, typeof CLEARCOAT_TEXTURES>, Covers<MaterialGlass, typeof GLASS_TEXTURES>,
   Covers<MaterialSheen, typeof SHEEN_TEXTURES>, Covers<MaterialDiffuseRoughness, typeof DIFFUSE_ROUGHNESS_TEXTURES>,
   Covers<MaterialIridescence, typeof IRIDESCENCE_TEXTURES>,
-  Covers<MaterialAnisotropy, typeof ANISOTROPY_TEXTURES>,
-] = [true, true, true, true, true, true, true, true];
+  Covers<MaterialAnisotropy, typeof ANISOTROPY_TEXTURES>, Covers<MaterialOcclusion, typeof OCCLUSION_TEXTURES>,
+] = [true, true, true, true, true, true, true, true, true];
 void COVERED;
 /** The optional material family's fields and the texture indices of each. */
-const OPTIONAL_TEXTURES: readonly (readonly ['sheen' | 'diffuseRoughness' | 'iridescence' | 'anisotropy', readonly string[]])[] = [
-  ['sheen', SHEEN_TEXTURES], ['diffuseRoughness', DIFFUSE_ROUGHNESS_TEXTURES], ['iridescence', IRIDESCENCE_TEXTURES], ['anisotropy', ANISOTROPY_TEXTURES],
+const OPTIONAL_TEXTURES: readonly (readonly ['occlusion' | 'sheen' | 'diffuseRoughness' | 'iridescence' | 'anisotropy', readonly string[]])[] = [
+  ['occlusion', OCCLUSION_TEXTURES], ['sheen', SHEEN_TEXTURES], ['diffuseRoughness', DIFFUSE_ROUGHNESS_TEXTURES], ['iridescence', IRIDESCENCE_TEXTURES], ['anisotropy', ANISOTROPY_TEXTURES],
 ];
 
 /** A copy of `part` with each texture index of `keys` moved by `base`; `part` itself when it has none. */

@@ -1,9 +1,12 @@
 // Optional authored data. The reader loads this module for the first pack that needs it.
 // Writers and synchronous inspection always run the full validation below.
+import type { MaterialDesc } from '../scene-contract/content-types.ts';
+import type { TocMaterial } from './pack-toc.ts';
+import type { UvPlacement } from './texture-transform.ts';
 import type { TocFields } from './pack-toc-check.ts';
 import { PLACEMENT_BYTES, readPlacements } from './placements.ts';
 
-export { addLobeSlots, optionalFields } from './pack-toc-lobes.ts';
+export { addLobeSlots } from './pack-toc-lobes.ts';
 
 /** The placement section of the mesh `name`, for the reader. */
 export function readMeshPlacements(fields: TocFields, bytes: Uint8Array, name: string): ReturnType<typeof readPlacements> {
@@ -11,7 +14,8 @@ export function readMeshPlacements(fields: TocFields, bytes: Uint8Array, name: s
 }
 import type { PackToc, TocModel } from './pack-toc.ts';
 import { checkMaterialVariants } from './pack-toc-variants.ts';
-import { checkLobeToc, declaresLobe } from './pack-toc-lobes.ts';
+import { checkLobeToc, declaresLobe, optionalFields as lobeFields } from './pack-toc-lobes.ts';
+import { occlusionFields, type PlacementTools } from './pack-toc-states.ts';
 
 // The GLB importer calls the same checks before copying a projection or a light. Keep glTF's original
 // clipping planes and magnification signs. Runtime projection limits do not apply to these records.
@@ -129,6 +133,15 @@ function checkAuthored(fields: TocFields, model: TocModel, i: number, meshes: un
   if (usedCameras.size !== cameras) fail(`${p}.cameras`, 'unreferenced camera');
   if (usedLights.size !== lights) fail(`${p}.lights`, 'unreferenced light');
   return worlds;
+}
+
+/** The fields of a lit TOC material that the optional parts of the reader give: the lobes and a separate occlusion map. */
+export function optionalFields(
+  m: TocMaterial, uv: UvPlacement, warn: (message: string) => void,
+): (textureIndex: Parameters<ReturnType<typeof lobeFields>>[0], tools: PlacementTools) => Partial<MaterialDesc> {
+  // The lobes take their slots out of `uv`'s second set first.
+  const lobes = lobeFields(m, uv, warn);
+  return (textureIndex, tools) => ({ ...lobes(textureIndex), ...occlusionFields(m, uv, warn, textureIndex, tools) });
 }
 
 export function checkAuthoredScenes(fields: TocFields, toc: PackToc): PackToc {

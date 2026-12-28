@@ -573,7 +573,9 @@ function material(ctx: Context, index: number, tint: readonly number[] | null): 
   } else {
     const orm = textureInfo(ctx, m, m.ormTexture, 'orm', m.ormUv);
     slot(pbr, 'metallicRoughnessTexture', orm);
-    if (orm && m.occlusionStrength !== 0) out.occlusionTexture = { ...orm, strength: clamp(m.occlusionStrength, 'occlusionStrength', 'occlusionStrength') };
+    const ao = m.occlusion && textureInfo(ctx, { ...m, sampler: m.occlusion.sampler ?? m.sampler }, m.occlusion.texture, 'occlusion', m.occlusion.uv);
+    const occlusion = ao ?? orm;
+    if (occlusion && m.occlusionStrength !== 0) out.occlusionTexture = { ...occlusion, strength: clamp(m.occlusionStrength, 'occlusionStrength', 'occlusionStrength') };
     const normal = textureInfo(ctx, m, m.normalTexture, 'normal', m.normalUv);
     if (normal) out.normalTexture = { ...normal, scale: m.normalScale };
     slot(out, 'emissiveTexture', textureInfo(ctx, m, m.emissiveTexture, 'emissive', m.emissiveUv));

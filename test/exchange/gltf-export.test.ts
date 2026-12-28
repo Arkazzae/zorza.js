@@ -289,3 +289,16 @@ test('content given by name keeps its records', () => {
   assert.equal(a.json.materials[0].name, 'tile');
   assert.equal(a.json.nodes[0].name, 'floor');
 });
+
+test('a separate occlusion map is written as its own occlusion texture, on its UV set and placement', () => {
+  const input = fixture();
+  const [oak, shade] = input.materials!;
+  const occlusion = { texture: oak.normalTexture!, uv: [2, 0, 0, 2, 0.25, 0] };
+  const a = asset({ ...input, materials: [{ ...oak, occlusion, secondaryUv: ['occlusion'] }, shade], meshes: input.meshes!.map((m) => ({ ...m, secondaryUv: new Uint8Array(m.vertexCount * 8) })) });
+  const written = a.json.materials[0];
+  assert.notEqual(written.occlusionTexture.index, undefined);
+  assert.equal(written.occlusionTexture.texCoord, 1);
+  assert.equal(written.occlusionTexture.strength, 0.5);
+  // The second set keeps its own placement, without the material's uvScaleOffset.
+  assert.deepEqual(written.occlusionTexture.extensions.KHR_texture_transform, { offset: [0.25, 0], rotation: 0, scale: [2, 2] });
+});

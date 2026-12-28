@@ -27,6 +27,7 @@ Shading runs in linear HDR. Texture usage sets the default color space: `color`,
 | `metallic` | `0` | Multiplied by `ormTexture.b` (`0` dielectric, `1` metal) |
 | `emissive` | `[0, 0, 0]` | A hex string (sRGB) or three linear numbers, multiplied by `emissiveTexture` (linear values `> 1` allowed) |
 | `normalScale`, `occlusionStrength` | `1`, `1` | Normal map intensity and indirect-light occlusion (`1 + occlusionStrength × (ormTexture.r - 1)`) |
+| `occlusion` | none | [A separate occlusion map](../reference/api/content-and-geometry.md#a-separate-occlusion-map), whose red channel replaces `ormTexture.r` |
 | `alphaMode`, `alphaCutoff` | `'opaque'`, `0.5` | Transparency mode and `'mask'` discard threshold (see [Alpha modes](#alpha-modes)) |
 | `doubleSided` | `false` | Set `true` to disable back-face culling |
 | `unlit` | `false` | Draws `color × colorTexture × vertexColor × tint` without receiving lighting or shadows (opaque/masked surfaces still cast shadows; fog and tone mapping still apply) |
@@ -243,25 +244,23 @@ See [glTF support](../reference/gltf-support.md) for all packer extension limits
 | --- | --- |
 | `pbrMetallicRoughness`, `normalTexture`, `emissiveTexture`, `alphaMode`, `alphaCutoff`, `doubleSided` | Kept |
 | Packed ORM (occlusion + metallicRoughness in one image) | Bound as `ormTexture` |
-| Separate occlusion and metallicRoughness images | Uses only metallicRoughness and warns that it dropped occlusion |
-| Occlusion texture alone | Drops occlusion with a warning. Pack one ORM image with occlusion in red and 1 in green and blue to keep the material’s roughness and metallic factors |
+| Separate occlusion and metallicRoughness images | PNGs of one size, UV set, transform and sampler are merged into one `ormTexture`. Otherwise kept as `MaterialDesc.occlusion` |
+| Occlusion texture alone | Kept as `MaterialDesc.occlusion` |
 | `KHR_materials_emissive_strength`, `KHR_materials_unlit`, `KHR_materials_specular`, `KHR_materials_clearcoat` | Mapped directly to `MaterialDesc` |
 | `KHR_materials_ior`, `KHR_materials_transmission`, `KHR_materials_volume`, `KHR_materials_dispersion` | Mapped to `MaterialDesc.ior` and `MaterialDesc.glass` |
 | `KHR_texture_transform`, `EXT_texture_webp`, `EXT_texture_avif`, `KHR_texture_basisu` | Transforms, UV sets, WebP, AVIF and KTX2/Basis Universal decoded and preserved |
 | `KHR_animation_pointer` | Texture-transform tracks packed into clips and listed in `animatedUv` |
 | Unrecognized `extensionsRequired` or external/data URIs | Fails packing, naming the file and feature |
 
-### Keep a separate occlusion map
+### Separate occlusion maps
 
-From a repository checkout with Node 26, run the [offline converter](../../tools/pack/prepare-orm.ts) before packing. Give it a new output path. It leaves the original GLB untouched.
+From 0.9.0 a separate occlusion map is drawn. Where the two images cannot be merged, it takes a texture and a sampler of its own. On a transmissive material, or where it names a UV set the mesh lacks, the packer drops it with a warning.
+
+The packer does this merge itself, so a file needs no preparation. Where you want the merged GLB for another tool, the [offline converter](../../tools/pack/prepare-orm.ts) writes one. It needs a repository checkout with Node 26, takes PNG sources of up to 8 bits per channel that match in size, UV set and transform, and leaves the original GLB untouched.
 
 ```sh
 node tools/pack/prepare-orm.ts source.glb prepared.glb
 node tools/pack.ts prepared.glb --out prepared.bin
 ```
-
-The converter writes the occlusion map’s red channel and the roughness and metallic map’s green and blue channels into one linear PNG. With only occlusion, it sets green and blue to 255. The material keeps its strength and factors. Existing images remain available to other slots. The intermediate file can grow.
-
-Use a GLB with one embedded BIN chunk and embedded PNG sources of up to 8 bits per channel. The images must match in size, UV set and transform. Texture slots on the same material need compatible samplers. It cannot combine animated texture bindings, APNG, JPEG or compressed texture sources. An image already shared by both slots needs no decoding.
 
 The converter accepts up to 256 MiB per file, 16,777,216 pixels per image and 67,108,864 decoded pixels in total. Check the packer’s warnings after conversion.

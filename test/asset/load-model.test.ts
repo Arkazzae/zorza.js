@@ -107,7 +107,7 @@ test('every texture index of a material moves, nested ones and hook textures too
   const m: MaterialDesc = {
     name: 'all', colorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 3,
     specular: { strengthTexture: 4, colorTexture: 5 }, clearcoat: { strengthTexture: 6, roughnessTexture: 7, normalTexture: 8 },
-    glass: { transmission: 1, transmissionTexture: 9, thicknessTexture: 10 }, hookTextures: { dirt: 11 },
+    glass: { transmission: 1, transmissionTexture: 9, thicknessTexture: 10 }, hookTextures: { dirt: 11 }, occlusion: { texture: 12 },
   };
   const moved = moveMaterialTextures(m, 100, 'x/all');
   // Every number under a key that names a texture, found by walking, not by the list the code keeps.
@@ -115,7 +115,7 @@ test('every texture index of a material moves, nested ones and hook textures too
     typeof v === 'number' && (/Texture$|^texture$/.test(k) || path === 'hookTextures') ? [[`${path}.${k}`, v] as [string, number]]
       : v !== null && typeof v === 'object' && !ArrayBuffer.isView(v) ? indices(v, k) : []));
   const before = indices(m), after = new Map(indices(moved));
-  assert.equal(before.length, 12);
+  assert.equal(before.length, 13);
   for (const [k, v] of before) assert.equal(after.get(k), v + 100, k);
   assert.equal(moved.name, 'x/all');
   assert.equal(m.specular!.strengthTexture, 4, 'the given material is left alone');

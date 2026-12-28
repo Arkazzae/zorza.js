@@ -42,8 +42,9 @@ import type {
   PackHeader, PackToc, ReducedClipFields, TextureVariantFormat, TocClearcoat, TocMaterial, TocSection, TocSpecular, TocTargetSlot, TocTexture,
   TocAuthoredScene, TocTextureRef, TocTextureVariant,
 } from './pack-format.ts';
-import { normalFrameTurns, placeMaterialUv, slotRefs, slotRegistry, type UvPlacement } from './texture-transform.ts';
-import { isDefaultSampler, placeMaterialSampler } from './texture-sampler.ts';
+import { affineOfTransform, normalFrameTurns, placeMaterialUv, slotRefs, slotRegistry, type UvPlacement } from './texture-transform.ts';
+import { isDefaultSampler, placeMaterialSampler, samplerState } from './texture-sampler.ts';
+import * as affine from '../core/math/uv-affine.ts';
 import type {
   ColorSpace,
   TextureSlot,
@@ -106,7 +107,7 @@ let optionalFields: typeof import('./pack-toc-authored.ts').optionalFields | und
 async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc> {
   if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
   const toc = parseBaseToc(stored, tocEndOf(header));
-  const family = toc.materials.some(m => m.sheen || m.diffuseRoughness || m.iridescence || m.anisotropy);
+  const family = toc.materials.some(m => m.sheen || m.diffuseRoughness || m.iridescence || m.anisotropy || (m.occlusion && !(m.ormPacked && (m.roughness ?? m.metallic))));
   if (family || toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => 'placements' in m)) {
     const more = await authored();
     more.checkAuthoredScenes(tocFields, toc);
@@ -1101,20 +1102,10 @@ function toMaterialDesc(
   warn: (message: string) => void,
   animated: ReadonlySet<TocTargetSlot> | null = null,
 ): MaterialDesc {
-  let occlusionStrength = m.occlusionStrength;
-  let orm: TocTextureRef | null = null;
-  const mr = m.roughness ?? m.metallic;
-  if (m.ormPacked && mr) {
-    orm = mr;
-    if (!m.occlusion) occlusionStrength = 0; // R of a metallic-roughness image is undefined
-  } else if (m.ormPacked && m.occlusion) {
-    // Occlusion only: its G and B would scale roughness and metallic, so skip it.
-    warn('occlusion texture without metallic-roughness cannot use the ORM slot; occlusion dropped');
-  } else if (mr) {
-    orm = mr;
-    occlusionStrength = 0;
-    warn('occlusion and metallic-roughness are separate images; bound metallic-roughness as ORM, occlusion dropped');
-  }
+  // The ORM slot is the metallic-roughness image, whose R is undefined without occlusion in it; a map in another image
+  // is a field of its own (pack-toc-states.ts).
+  const orm = m.roughness ?? m.metallic;
+  const occlusionStrength = !m.occlusion && orm ? 0 : m.occlusionStrength;
   const uv = placeMaterialUv(m, animated);
   for (const note of uv.notes) warn(note);
   // KHR_materials_unlit: base colour, vertex colour and alpha only; its other slots are fallbacks for viewers without it.
@@ -1153,7 +1144,7 @@ function toMaterialDesc(
     ...(uv.residual.emissive && lit ? { emissiveUv: uv.residual.emissive } : {}),
     ...(m.specular && lit ? { specular: toMaterialSpecular(m.specular, uv, secondary.length > 0, textureIndex, warn) } : {}),
     ...(coated ? { clearcoat: toMaterialClearcoat(m.clearcoat!, uv, textureIndex, warn) } : {}),
-    ...(lit ? family?.(textureIndex) : undefined),
+    ...(lit ? family?.(textureIndex, { affine, affineOfTransform, samplerState, isDefaultSampler }) : undefined),
     ...(m.ior !== undefined && lit ? { ior: m.ior } : {}),
     ...(m.glass && lit ? { glass: {
       transmission: m.glass.transmissionFactor,
@@ -1180,7 +1171,7 @@ function rendererSlot(s: TocTargetSlot): TextureSlot {
 
 /** The slots of a placement's second UV set that the renderer samples (MaterialDesc.secondaryUv): not the coat's. */
 function rendererSecondary(uv: UvPlacement): SecondaryUvSlot[] {
-  return uv.secondary.filter((s): s is SecondaryUvSlot => s !== 'clearcoat' && s !== 'clearcoatRoughness' && s !== 'clearcoatNormal');
+  return uv.secondary.filter((s): s is Exclude<SecondaryUvSlot, 'occlusion'> => s !== 'clearcoat' && s !== 'clearcoatRoughness' && s !== 'clearcoatNormal');
 }
 
 /**

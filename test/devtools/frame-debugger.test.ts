@@ -369,9 +369,11 @@ test('every feature bit of the engine has a name, and a bit without one shows it
   assert.deepEqual(featureNames(1 << 23, 1 << 9), ['second word bit 9', 'bit 23']);
   // The KHR lobes' bits of the second word (render/lobe-layout.ts): the family, its maps, and the two shared maps.
   const lobes = await import('../../src/render/lobe-layout.ts');
+  const states = await import('../../src/render/state-layout.ts');
   assert.deepEqual(featureNames(0, lobes.FEATURE_LOBES), ['KHR lobes']);
   lobes.LOBE_SLOTS.forEach((slot, k) => assert.deepEqual(featureNames(0, 1 << (lobes.LOBE_MAP_SHIFT + k)), [slot.what.replace('its ', '')]));
   assert.deepEqual(featureNames(0, lobes.LOBE_SHARED_SHEEN | lobes.LOBE_SHARED_IRIDESCENCE), ['sheen maps shared', 'iridescence maps shared']);
+  assert.deepEqual(featureNames(0, states.FEATURE_AO | states.FEATURE_AO_UV1), ['occlusion map', 'occlusion map on the second UV set']);
 });
 
 test('batch break names the first key that differs, and feature words read by name', () => {
@@ -387,9 +389,9 @@ test('batch break names the first key that differs, and feature words read by na
   assert.equal(other({ range: '6:6:0' }), 'geometry');
   assert.equal(other({ firstInstance: 5 }), 'instanceRange');
   assert.equal(batchBreak({ ...key, blended: true }, { ...key, blended: true, firstInstance: 5 }), 'blendOrder');
-  // Bits 0, 2 and 8: a base colour map, an ORM map and vertex colours; bit 30 per-axis scale; bit 12 of the second word.
-  assert.deepEqual(featureNames((1 << 0) | (1 << 2) | (1 << 8) | (1 << 30), 1 << 12),
-    ['base colour map', 'ORM map', 'vertex colours', 'per-axis scale', 'second word bit 12']);
+  // Bits 0, 2 and 8: a base colour map, an ORM map and vertex colours; bit 30 per-axis scale; bit 20 of the second word, which has no name.
+  assert.deepEqual(featureNames((1 << 0) | (1 << 2) | (1 << 8) | (1 << 30), 1 << 20),
+    ['base colour map', 'ORM map', 'vertex colours', 'per-axis scale', 'second word bit 20']);
 });
 
 class El {
