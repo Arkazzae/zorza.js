@@ -53,7 +53,7 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | 84-3 Select and reset material variants | B | done | `zorzajs/variants` with [tests on both backends](../../test/scene/variants.test.ts) and [a page](../../examples/variants-check/main.ts); choosing compiles nothing. |
 | 84-4 Typed property tracks | B | done | [Property track tests](../../test/pack/property-tracks.test.ts) and [teardown](../../test/render/property-teardown.test.ts); [the page](../../examples/asset-tracks-check/main.ts) reads both backends back. |
 | 84-5 Directional 2D blending | B | done | `blend2d` nodes with [tests](../../test/anim/blend2d.test.ts). |
-| 84-6 Bump import | B | absent | `EXT_materials_bump` is not in the [packer's extensions](../../src/pack/materials.ts). |
+| 84-6 Bump import | B | done | Packed, drawn and exported as `MaterialDesc.bump` (experimental, draft extension), with [a GPU page](../../examples/bump-check/main.ts) against exact normals on both backends. |
 | 84-7 AVIF import | B | done | [AVIF tests](../../test/pack/avif.test.ts); [the page](../../examples/asset-tracks-check/main.ts) matches colour and alpha with the same texels. Safari and phones are untested. |
 | 84-8 Material render states | B | absent | [Forward pipelines](../../src/render/forward-pipelines.ts) have no stencil, clipping, alpha hash or wireframe variants. |
 
