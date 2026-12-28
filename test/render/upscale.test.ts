@@ -155,6 +155,31 @@ test('upscale: a frame of camera views is not upscaled and says so; the next fra
   }
 });
 
+test('upscale: directOutput draws the canvas again only while the upscaler is off or removed', async () => {
+  const r = await start(1);
+  try {
+    r.engine.post.directOutput = true;
+    const scene = await r.scene();
+    r.frames(2);
+    assert.equal(r.engine.stats.direct, true, 'the scene can go direct');
+    const upscaler = await createUpscaler(scene);
+    r.frames(12);
+    assert.deepEqual([upscaler.active, r.engine.stats.direct], [true, false]);
+    upscaler.enabled = false;
+    r.frames(3);
+    assert.equal(r.engine.stats.direct, true);
+    upscaler.enabled = true;
+    r.frames(3);
+    assert.deepEqual([upscaler.active, r.engine.stats.direct], [true, false]);
+    upscaler.remove();
+    r.frames(3);
+    assert.equal(r.engine.stats.direct, true);
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.restore();
+  }
+});
+
 const sky = { sky: { width: 8, height: 4, data: new Uint8Array(128).fill(60) } };
 
 test('upscale: a background draws one sample under it, made before or after', async () => {

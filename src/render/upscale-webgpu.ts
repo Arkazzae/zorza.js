@@ -464,6 +464,14 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
       r.frame.f32[F_JITTER + 2] = 0;
     };
 
+    // The one-pass way straight into the canvas (direct-pass.ts) has no temporal step, and may be prepared at any frame
+    // (PostSettings.directOutput): while the upscaler is to draw, each scene's is set aside here.
+    const aside = new Map<RenderScene, NonNullable<RenderScene['direct']>>();
+    const giveBack = (): void => {
+      for (const [s, direct] of aside) if (!s.mem.released) s.direct = direct;
+      aside.clear();
+    };
+
     // The members the frame, the screen chain and the views call or read on post.taa.
     const active = (): TaaFrame => (upscaling ? up : stock);
     const front = {
@@ -482,6 +490,13 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
       // Every argument by name: a rest parameter would allocate an array each frame.
       begin: ((record, camScene, camera, rw, rh, f, st, on) => {
         active().begin(record, camScene, camera, rw, rh, f, st, on);
+        // begin runs on direct frames too, so the next one goes the HDR way.
+        if (!handle.enabled || post.settings.dynamicResolution) {
+          if (aside.size > 0) giveBack();
+        } else if (camScene.direct !== null) {
+          aside.set(camScene, camScene.direct);
+          camScene.direct = null;
+        }
         const bias = upscaling && on ? materialBias(rw / ow) : 0;
         f[F_JITTER + 2] = bias;
         handle.mipBias = bias;
@@ -532,6 +547,7 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
     r.post.taa = front as unknown as TaaFrame;
     return () => {
       stop();
+      giveBack();
       if (scaled !== null) {
         (scaled.t as { maxScale: number }).maxScale = scaled.maxScale;
         scaled.t.canvasWidth = 0;
