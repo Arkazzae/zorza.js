@@ -52,7 +52,8 @@ async function run() {
   await frames(2);
   const rows = trace.frames();
   const gpu = rows.filter(r => r.gpuMs !== null);
-  const expectGpu = backend === 'webgpu' && timestamps && engine.stats.timestampQuery;
+  // Both backends time a single camera where they can: WebGL 2 needs its disjoint-timer extension.
+  const expectGpu = timestamps && engine.stats.timestampQuery;
   check('every draw has a row with an interval and caller time', rows.length === 92
     && rows.slice(1).every(r => r.intervalMs! > 0 && r.callerMs! >= 0 && r.cpuMs.total > 0 && r.drawCalls > 0), { rows: rows.length });
   check('GPU time is attributed to earlier frames, or missing', expectGpu
