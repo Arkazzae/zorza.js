@@ -23,9 +23,10 @@ async function holes(): Promise<ImageBitmap> {
   return createImageBitmap(new ImageData(pixels, size, size), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 }
 
-function cube(width = 1, height = 1, depth = 1) {
-  const shape = box(width, height, depth);
-  return buildMesh({ name: `box ${width} ${height} ${depth}`, positions: shape.positions, indices: shape.indices, normals: shape.normals, uvs: shape.uvs });
+/** A box whose middle lies `x` to the side of the mesh's origin. */
+function cube(width = 1, height = 1, depth = 1, x = 0) {
+  const shape = box(width, height, depth), positions = shape.positions.map((v, i) => (i % 3 === 0 ? v + x : v));
+  return buildMesh({ name: `box ${width} ${height} ${depth} ${x}`, positions, indices: shape.indices, normals: shape.normals, uvs: shape.uvs });
 }
 
 const PALETTE: readonly [number, number, number][] = [[0.9, 0.1, 0.1], [0.1, 0.9, 0.1], [0.15, 0.25, 0.95], [0.9, 0.1, 0.9], [0.1, 0.9, 0.9]];
@@ -52,6 +53,9 @@ function statics(): Boxes {
   put([7, 1.5, -2], [3, 3, 0.1], MASK);
   put([7, 0.5, -3.5], 1, 0);
   put([-4, 1.2, -1.2], [2, 2, 0.05], GLASS);
+  // Mirrored, per-axis scaled: its mesh lies 3 m to one side of the origin and the mirror puts it on the other, in the
+  // doorway, while the unmirrored box would be behind the wall.
+  list.push({ mesh: 2, position: [3, 2.6, -6], scale: [-1, 0.5, 1], materials: [1] });
   return list;
 }
 
@@ -64,7 +68,7 @@ async function open(tier: Tier, occlusion: boolean) {
   Object.assign(engine.post, { toneMapper: 'none', dither: 0, sharpen: 0, renderScale: 1, bloom: 0, dynamicResolution: false, autoExposure: false, depthOfField: false });
   const scene = await engine.createScene({
     // The door is a mesh of its own: an instance takes no unequal scale without SceneOptions.stretch.
-    meshes: [cube(), cube(2, 5, 0.3)],
+    meshes: [cube(), cube(2, 5, 0.3), cube(0.8, 0.8, 0.8, 3)],
     textures: [{ name: 'holes', usage: 'color', colorSpace: 'srgb', image: await holes() }],
     materials: [
       ...PALETTE.map(color => ({ color, unlit: true })),
@@ -74,7 +78,7 @@ async function open(tier: Tier, occlusion: boolean) {
     ],
     statics: statics(),
     lights: [{ kind: 'directional', direction: [0.4, -1, -0.5], color: [1, 1, 1], intensity: 2, castShadows: true, shadow: { cascades: 2, distance: 40 } }],
-  }, { chunkSize: 6 });
+  }, { chunkSize: 6, mergeStatics: false });
   const culling: OcclusionCulling | null = occlusion ? await createOcclusionCulling(scene, { counters: true }) : null;
   scene.clearColor.fill(0.05);
   const camera = engine.createCamera({ fovY: Math.PI / 3, near: 0.05 });
