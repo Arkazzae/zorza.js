@@ -645,7 +645,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   const fixedDt = options.fixedDt === undefined ? 0 : options.fixedDt;
   if (!Number.isFinite(fixedDt) || fixedDt < 0) fail('createEngine: fixedDt must be finite and nonnegative');
   const output = takeRenderOutput(options);
-  const tier = knobsFor(options.tier), knobs = options.msaa === 1 ? { ...tier, msaa: options.msaa } : tier;
+  const tier = knobsFor(options.tier), knobs = options.msaa === 1 ? { ...tier, msaa: 1 as const } : tier;
   const transparent = options.transparent ?? false;
   if (typeof transparent !== 'boolean') fail(`createEngine: transparent must be a boolean, not ${JSON.stringify(transparent)}`);
   // 'auto' unless asked: WebGPU where it starts, else WebGL 2, which draws what WebGPU draws but for the few features it
