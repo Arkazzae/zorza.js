@@ -220,7 +220,7 @@ players.update(dt); // every frame
 
 `player.stop()` fades every property back to the value in the file. Call `binding.remove()` before you remove the player: it restores those values and stops writing.
 
-A property is written only when its animated value changes, so your own writes stay while no clip moves it. Two instances that share a material share its value. A colour blends in linear RGB, and a visibility switch is on from a blended value of 0.5. A layer [masked](#graphs-layers-and-events) by joints leaves properties to the layers below.
+A property is written only when its animated value changes, so your own writes stay while no clip moves it. Two instances that share a material share its value; when one stops or is removed, the value goes back to the one another instance still holds, and to the file's when none does. Removing the placement before the binding is safe: its lights and visibility are left alone. A colour blends in linear RGB, and a visibility switch is on from a blended value of 0.5. A layer [masked](#graphs-layers-and-events) by joints leaves properties to the layers below.
 
 ## Procedural layers: IK, look-at, and spring bones
 
