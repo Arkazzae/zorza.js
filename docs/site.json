@@ -159,6 +159,16 @@
       "api": [{ "pages": ["reference/api/background"] }]
     },
     {
+      "id": "upscale",
+      "name": "Temporal upscaling",
+      "import": "zorzajs/upscale",
+      "importLine": "import { createUpscaler } from 'zorzajs/upscale';",
+      "summary": "Draws the scene below the canvas's size and rebuilds it from several frames, on WebGPU.",
+      "source": "docs/reference/api/upscale.md",
+      "guides": [{ "pages": [{ "doc": "guides/post-processing-and-quality", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/upscale"] }]
+    },
+    {
       "id": "capture",
       "name": "Captured environments",
       "import": "zorzajs/capture",

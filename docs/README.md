@@ -97,6 +97,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Content and geometry API](reference/api/content-and-geometry.md) | Scene content, `zorzajs/geometry`, `zorzajs/exr`, `zorzajs/svg` and `zorzajs/font` |
 | [Camera controls API](reference/api/controls.md) | `zorzajs/controls` flight, map and arcball cameras, stereo pair |
 | [Background API](reference/api/background.md) | `zorzajs/background` images, skies and hooks |
+| [Upscaling API](reference/api/upscale.md) | `zorzajs/upscale` temporal upscaling on WebGPU |
 | [Captured environments API](reference/api/capture.md) | `zorzajs/capture` environments captured from a scene |
 | [Material looks API](reference/api/materials.md) | Experimental `zorzajs/materials` hooks for matcaps, cel shading, rim lighting, reflections, wet surfaces and contact shading |
 | [Occlusion culling API](reference/api/occlusion.md) | `zorzajs/occlusion`: GPU culling of static instances hidden behind others |
