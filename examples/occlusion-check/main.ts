@@ -302,6 +302,48 @@ async function runMirror(tier: Tier): Promise<void> {
   for (const p of players) p.close();
 }
 
+/**
+ * From straight above next to nothing hides anything: the culling is put aside, counts now and then, and is taken up
+ * again at the wall. No frame on the way may differ, under either turn.
+ */
+async function runIdle(tier: Tier): Promise<void> {
+  const off = await open(tier, false), on = await open(tier, true);
+  const label = `${tier} with little hidden`;
+  let worst = 0;
+  const until = async (pose: Pose, frames: number, done: () => boolean): Promise<number> => {
+    let n = 0;
+    while (n < frames && !done()) {
+      await new Promise(requestAnimationFrame);
+      const [a, b] = [off, on].map((p) => {
+        // A little sway, so that a stale history or pyramid would have something to get wrong.
+        lookAt(p.camera, pose[0][0] + Math.sin(n / 7), pose[0][1], pose[0][2], ...pose[1]);
+        p.engine.frame(p.scene, p.camera, p.tick());
+        return readCanvas(p.canvas);
+      });
+      worst = Math.max(worst, differing(a, b));
+      n++;
+    }
+    return n;
+  };
+  const suspended = () => on.culling!.stats.suspended;
+  const ABOVE: Pose = [[0, 45, -14], [0, 0, -15]];
+  if (backend === 'webgpu') {
+    const took = await until(ABOVE, 120, suspended);
+    check(`${label}: put aside`, suspended(), { frames: took, hidden: on.culling!.stats.hidden });
+    await until(ABOVE, 70, () => false);
+    check(`${label}: stays aside from above`, suspended(), { hidden: on.culling!.stats.hidden });
+    const back = await until(FRONT, 60, () => !suspended());
+    check(`${label}: taken up at the wall`, !suspended() && back <= 45, { frames: back });
+    await until(FRONT, 8, () => false);
+    check(`${label}: hides again`, on.culling!.stats.hidden > 100, { hidden: on.culling!.stats.hidden });
+  }
+  check(`${label}: same picture in every frame`, worst === 0, { differing: worst });
+  const errors = [off, on].reduce((n, p) => n + p.engine.stats.gpuErrors + p.engine.stats.lateCompiles, 0);
+  check(`${label}: no GPU errors or late compiles`, errors === 0, { errors });
+  off.close();
+  on.close();
+}
+
 async function main(): Promise<void> {
   harness.stats.backend = backend;
   harness.stats.checks = checks;
@@ -310,6 +352,8 @@ async function main(): Promise<void> {
   await run('medium', true);
   await runMirror('medium');
   await runMirror('low');
+  await runIdle('medium');
+  await runIdle('low');
   finishChecks();
   const tick = () => { harness.frame++; requestAnimationFrame(tick); };
   tick();

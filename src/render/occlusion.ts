@@ -44,6 +44,10 @@ const ARGS_BYTES = 20;
 const COUNTERS = 8;
 const COMPUTE = 4;
 const READBACKS = 3;
+// A view whose culling hides under 1 in 32 of the instances it sees for IDLE_FRAMES frames draws without it, and counts
+// again every PROBE_EVERY frames with the compute passes alone; 1 in 16 hidden turns it back on. Without the counters
+// option the result is read back every SAMPLE_EVERY frames.
+const IDLE_FRAMES = 30, PROBE_EVERY = 30, SAMPLE_EVERY = 4;
 
 /** One indirect draw: the instances of one source that share a pipeline, a material and a geometry. */
 interface Group {
@@ -122,6 +126,11 @@ interface ViewState {
   readonly uniform: GPUBuffer;
   readonly counters: GPUBuffer;
   readonly levels: GPUBuffer;
+  /** Frames of this view; whether it is suspended, since when its results have been low (0: they are not), and the frame it last turned either way. */
+  frames: number;
+  suspended: boolean;
+  lowSince: number;
+  turned: number;
   /** The layout of the pool its buffers and bundles were made for, and the room they have. */
   version: number;
   room: Room;
@@ -145,7 +154,7 @@ interface ViewState {
   levelCount: number;
   /** The memory scope its buffers are in: the view's, or the scene's. */
   readonly mem: GpuMemory;
-  readbacks: { buffer: GPUBuffer; state: 'free' | 'encoded' | 'mapping'; frame: number; groups: number }[];
+  readbacks: { buffer: GPUBuffer; state: 'free' | 'encoded' | 'mapping'; frame: number; of: number; groups: number }[];
   /** The passes of the two phases, rewritten each frame from the main pass's. */
   readonly earlyDesc: GPURenderPassDescriptor;
   readonly lateDesc: GPURenderPassDescriptor;
@@ -452,7 +461,7 @@ export class Occlusion {
       cullDesc.timestampWrites = { querySet: timed.querySet, beginningOfPassWriteIndex: timed.beginningOfPassWriteIndex };
     }
     const s: ViewState = {
-      uniform, counters, levels, version: -1, room: { records: 0, order: 0, groups: 0, chunks: 0 }, sized: [],
+      uniform, counters, levels, frames: 0, suspended: false, lowSince: 0, turned: 0, version: -1, room: { records: 0, order: 0, groups: 0, chunks: 0 }, sized: [],
       admitted: counters, visible: counters, args: [], order: [], cull: [], bundles: [], pyramid: null, read: null, levelGroups: [], source: null,
       sourceView: null, width: 0, height: 0, levelCount: 0, mem, readbacks: [], earlyDesc, lateDesc, cullDesc, buildDesc,
       timer: timed && { querySet: timed.querySet, endOfPassWriteIndex: timed.endOfPassWriteIndex },
@@ -477,10 +486,10 @@ export class Occlusion {
       s.visible = buffer('occlusion history', room.records * 4, STORAGE | GPUBufferUsage.COPY_SRC);
       s.args = ['early', 'late'].map(p => buffer(`occlusion ${p} arguments`, room.groups * ARGS_BYTES, STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_SRC));
       s.order = ['early', 'late'].map(p => buffer(`occlusion ${p} instances`, room.order * 4));
-      s.readbacks = this.counters ? Array.from({ length: READBACKS }, () => ({
+      s.readbacks = Array.from({ length: READBACKS }, () => ({
         buffer: buffer('occlusion readback', COUNTERS * 4 + room.groups * ARGS_BYTES * 2, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST),
-        state: 'free' as const, frame: 0, groups: 0,
-      })) : [];
+        state: 'free' as const, frame: 0, of: 0, groups: 0,
+      }));
       Object.assign(have, room);
     }
     s.cull = [0, 1].map(phase => this.device.createBindGroup({
@@ -547,12 +556,17 @@ export class Occlusion {
       t.depthReadable = t.remake = true;
       return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
     }
-    if (this.changed()) this.update();
-    if (this.groups.length === 0) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
     let s = this.views.get(pass);
     if (!s) this.views.set(pass, s = this.createView(pass));
-    if (s.version !== this.version) this.fit(s);
     this.last = s;
+    s.frames++;
+    this.collect(s);
+    this.stats.suspended = s.suspended;
+    if (s.suspended && s.frames % PROBE_EVERY !== 0) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
+    if (this.changed()) this.update();
+    if (this.groups.length === 0) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
+    if (s.version !== this.version) this.fit(s);
+    if (s.suspended) return this.probe(s, pass, encoder, world, vis, dyn, dynResources, t);
     const main = pass.split ? pass.descA : pass.desc;
     const color = (main.colorAttachments as GPURenderPassColorAttachment[])[0], depth = main.depthStencilAttachment!;
     this.cull(encoder, s, vis, t, color, depth);
@@ -579,9 +593,33 @@ export class Occlusion {
     encoder: GPUCommandEncoder, s: ViewState, vis: { readonly visible: Int32Array; readonly visibleCount: number }, t: RenderTargets,
     color: GPURenderPassColorAttachment, depth: GPURenderPassDepthStencilAttachment,
   ): void {
+    this.prepare(s, vis, t);
+    this.phases(encoder, s, t, color, depth);
+  }
+
+  /**
+   * A suspended view's count: the frame drawn as without the culling, its depth kept, then the late cull alone, whose
+   * history the first culled frame after it draws from.
+   */
+  private probe(s: ViewState, ...[pass, encoder, world, vis, dyn, dynResources, t]: Parameters<typeof executeForwardPass>): ReturnType<typeof executeForwardPass> {
+    const last = pass.split ? pass.depthB : pass.desc.depthStencilAttachment!;
+    const store = last.depthStoreOp;
+    last.depthStoreOp = 'store';
+    let drawn: ReturnType<typeof executeForwardPass>;
+    try {
+      drawn = executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
+    } finally {
+      last.depthStoreOp = store;
+    }
+    this.prepare(s, vis, t);
+    this.late(encoder, s);
+    return drawn;
+  }
+
+  /** What both phases and a probe read: the admitted chunks, the reset counts, the pyramid's size and the uniform. */
+  private prepare(s: ViewState, vis: { readonly visible: Int32Array; readonly visibleCount: number }, t: RenderTargets): void {
     const queue = this.device.queue;
     this.frame++;
-    if (this.counters) this.collect(s);
     this.chunkData.fill(0);
     for (let i = 0; i < vis.visibleCount; i++) this.chunkData[vis.visible[i]] = 1;
     queue.writeBuffer(s.admitted, 0, this.chunkData, 0, this.scene.world.chunkCount);
@@ -591,17 +629,18 @@ export class Occlusion {
     this.sizePyramid(s, t);
     this.uniforms(s);
     queue.writeBuffer(s.uniform, 0, this.uniformData);
+  }
 
+  private phases(encoder: GPUCommandEncoder, s: ViewState, t: RenderTargets, color: GPURenderPassColorAttachment, depth: GPURenderPassDepthStencilAttachment): void {
     const early = (s.earlyDesc.colorAttachments as GPURenderPassColorAttachment[])[0], late = (s.lateDesc.colorAttachments as GPURenderPassColorAttachment[])[0];
     early.view = late.view = color.view;
     early.clearValue = color.clearValue;
     s.earlyDesc.depthStencilAttachment!.view = s.lateDesc.depthStencilAttachment!.view = depth.view;
-    const dispatch = Math.ceil(this.records / 64);
-    let c = encoder.beginComputePass(s.cullDesc);
+    const c = encoder.beginComputePass(s.cullDesc);
     c.setPipeline(this.pipelines.early);
     c.setBindGroup(0, s.cull[0]);
     c.setBindGroup(1, s.read);
-    c.dispatchWorkgroups(dispatch);
+    c.dispatchWorkgroups(Math.ceil(this.records / 64));
     c.end();
 
     let p = encoder.beginRenderPass(s.earlyDesc);
@@ -609,19 +648,24 @@ export class Occlusion {
     if (s.bundles[0].length > 0) p.executeBundles(s.bundles[0]);
     p.end();
 
-    c = encoder.beginComputePass(s.buildDesc);
-    if (!this.fault.stale) this.build(c, s);
-    c.setPipeline(this.pipelines.late);
-    c.setBindGroup(0, s.cull[1]);
-    c.setBindGroup(1, s.read);
-    c.dispatchWorkgroups(dispatch);
-    c.end();
-    if (this.counters) this.copyCounters(encoder, s);
+    this.late(encoder, s);
 
     p = encoder.beginRenderPass(s.lateDesc);
     setSceneViewport(p, t);
     p.executeBundles(s.bundles[1]);
     p.end();
+  }
+
+  /** The pyramid of the depth there is, the late cull against it, and the counts copied out. */
+  private late(encoder: GPUCommandEncoder, s: ViewState): void {
+    const c = encoder.beginComputePass(s.buildDesc);
+    if (!this.fault.stale) this.build(c, s);
+    c.setPipeline(this.pipelines.late);
+    c.setBindGroup(0, s.cull[1]);
+    c.setBindGroup(1, s.read);
+    c.dispatchWorkgroups(Math.ceil(this.records / 64));
+    c.end();
+    if (this.counters || s.suspended || s.frames % SAMPLE_EVERY === 0) this.copyCounters(encoder, s);
   }
 
   /** The cull uniform: the matrix the frame rasterises with (jitter included), its five planes and the sizes. */
@@ -712,6 +756,7 @@ export class Occlusion {
     to.state = 'encoded';
     to.groups = this.groups.length;
     to.frame = this.frame;
+    to.of = s.frames;
   }
 
   /** Maps what earlier frames submitted; never waits. */
@@ -719,10 +764,12 @@ export class Occlusion {
     for (const r of s.readbacks) {
       if (r.state !== 'encoded') continue;
       r.state = 'mapping';
-      const frame = r.frame;
+      const frame = r.frame, of = r.of;
       r.buffer.mapAsync(GPUMapMode.READ).then(() => {
         const words = new Uint32Array(r.buffer.getMappedRange());
-        if (frame >= this.stats.frame) {
+        // Counts from before the view last turned say nothing about it now.
+        if (of > s.turned) this.weigh(s, of, words[0] - words[1], words[2]);
+        if (this.counters && frame >= this.stats.frame) {
           const st = this.stats;
           st.frame = frame;
           st.admitted = words[0]; st.outside = words[1]; st.hidden = words[2]; st.drawnEarly = words[3]; st.drawnLate = words[4]; st.keptNear = words[5];
@@ -731,12 +778,29 @@ export class Occlusion {
             const at = COUNTERS + i * 5, late = COUNTERS + (Math.max(1, r.groups) + i) * 5;
             triangles += (words[at] / 3) * words[at + 1] + (words[late] / 3) * words[late + 1];
           }
+          // A probe draws nothing with what it counts.
+          if (s.suspended) st.drawnEarly = st.drawnLate = triangles = 0;
           st.triangles = triangles;
         }
         r.buffer.unmap();
         r.state = 'free';
       }, () => { r.state = 'free'; });
     }
+  }
+
+  /** Suspends a view whose culling has long hidden next to nothing, and takes it up again when a probe finds more. */
+  private weigh(s: ViewState, frame: number, seen: number, hidden: number): void {
+    if (s.suspended) {
+      if (hidden * 16 < seen || hidden === 0) return;
+      s.suspended = false;
+    } else {
+      if (hidden * 32 >= seen) { s.lowSince = 0; return; }
+      if (s.lowSince === 0) s.lowSince = frame;
+      if (frame - s.lowSince < IDLE_FRAMES) return;
+      s.suspended = true;
+    }
+    s.lowSince = 0;
+    s.turned = s.frames;
   }
 
   /**

@@ -56,6 +56,10 @@ A commit changes what is culled at the frame that first draws it, with no frame 
 
 The first frame after a commit writes the world boxes again, a compute dispatch for the build and one for each edited chunk, and records the indirect draws again. A level streamed in as 60 chunks therefore costs that once, and then an indirect draw for each pipeline, material and mesh of each chunk. The buffers have room to spare, and grow when a commit needs more.
 
+## When it hides little
+
+A view whose culling has hidden under 1 in 32 of the instances it sees for about 30 frames draws without it. Every 30th frame it counts again, with the compute passes alone, and takes the culling up when 1 in 16 are hidden. Neither turn changes the picture, except which of two surfaces at exactly equal depth wins. A view that comes to hide a lot, after a door shuts, say, can draw it all for up to half a second. `stats.suspended` says which state the view drawn last is in.
+
 `engine.stats` draw and triangle counts stay those of the chunks the CPU chose. The figures of the GPU are in `culling.stats`.
 
 ## Why an object is missing
@@ -82,6 +86,7 @@ freezeCulling(scene, camera, { occluded }).draw();
 | --- | --- | --- |
 | `active` | `boolean` | Whether the scene culls by depth |
 | `reason` | `string` | Why it does not: `'webgl2'` or `'removed'`; `''` while active |
+| `suspended` | `boolean` | Whether the view drawn last draws without the culling because it hid next to nothing |
 | `candidates` | `number` | Static instance records the culling can draw or leave out |
 | `groups` | `number` | Indirect draws the records share |
 | `admitted` | `number` | With `counters`: records in the chunks the CPU chose |
