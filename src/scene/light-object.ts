@@ -438,7 +438,7 @@ export function addLight(root: LightRoot, desc: LightDesc): Light {
   }
   if (desc.castShadows === true) noShadowViews(name !== null ? `addLight '${name}'` : 'addLight');
   const slot = freeLightSlot(root.list);
-  if (slot < 0) fail(`addLight: all ${root.list.capacity} light slots are taken; raise SceneOptions.maxLights`);
+  if (slot < 0) fail('addLight: all light slots are taken; raise SceneOptions.maxLights');
   writeLight(root.list, slot, desc);
   return addObject(root, slot, name);
 }

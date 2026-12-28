@@ -290,7 +290,7 @@ test('addLight refuses shadows, a full list and a bad name', async () => {
   await withScene([sun], (scene) => {
     assert.throws(() => scene.addLight({ ...lamp, castShadows: true }), /addLight: shadow views are made with the scene/);
     scene.addLight(lamp);
-    assert.throws(() => scene.addLight(lamp), /addLight: all 2 light slots are taken; raise SceneOptions\.maxLights/);
+    assert.throws(() => scene.addLight(lamp), /addLight: all light slots are taken; raise SceneOptions\.maxLights/);
     assert.throws(() => scene.addLight({ ...lamp, name: 'length' }), /cannot name a light/);
     assert.ok(scene.lights[1].alive, 'an unnamed light added to a list has its index');
   }, 2);
