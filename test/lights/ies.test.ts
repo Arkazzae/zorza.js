@@ -53,6 +53,13 @@ test('the format lines of 1986, 1991 and 1995, a byte-order mark', () => {
   }
 });
 
+test('lines ending in a lone carriage return, a DOS end of file, a format line that names 1986', () => {
+  const text = file([0, 90], [0], [[10, 0]]);
+  for (const same of [text.replaceAll('\r\n', '\r'), `${text}\r\n\x1a`, text.replace('LM-63-2002', 'LM-63-1986')]) {
+    close(parseIes(same).peak, 10);
+  }
+});
+
 test('refusals', () => {
   const refuses = (text: string, part: string): void => {
     assert.throws(() => parseIes(text), (e: Error) => e.message.includes(part), part);

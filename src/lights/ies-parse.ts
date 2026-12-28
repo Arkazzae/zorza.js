@@ -35,9 +35,10 @@ function place(angles: readonly number[], value: number): [number, number] {
 /** Reads the text of an .ies file. Throws EngineError for a file it does not read. */
 export function parseIes(text: string): IesProfile {
   if (typeof text !== 'string') fail('parseIes: expected the text of an .ies file');
-  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+  // Old files end their lines with a lone carriage return, or close with DOS's end-of-file character.
+  const lines = text.replace(/^\uFEFF|\x1a/g, '').split(/\r\n?|\n/);
   const first = lines[0].trim();
-  if (/^IES(NA)?[:\d]/.test(first) && !/^(IESNA:LM-63-(1995|2002)|IESNA91)\b/.test(first)) {
+  if (/^IES(NA)?[:\d]/.test(first) && !/^(IESNA:LM-63-(1986|1991|1995|2002)|IESNA91)\b/.test(first)) {
     fail(`parseIes: the format '${first}' is not read (LM-63 of 1986, 1991, 1995 and 2002 are)`);
   }
   const tilt = lines.findIndex(l => l.trim().startsWith('TILT='));
