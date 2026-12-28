@@ -45,6 +45,18 @@ Shading runs in linear HDR. Texture usage sets the default color space: `color`,
 
 Use `'mask'` for leaves and fences, `'blend'` for translucent panels and fading objects, and `'additive'` with `unlit: true` and HDR `color` values (`> 1`) for fire, sparks, and bloom cores. Under fog, additive surfaces scale by `(1 - f)` so distant sparks fade out naturally.
 
+### Softer cut edges
+
+A `'mask'` material draws each pixel whole or not at all, so its cut edge stays hard under multisampling. `alphaToCoverage: true` sharpens the alpha to about one pixel around `alphaCutoff` and covers that share of the pixel's samples. From 0.9.0. **Experimental**.
+
+```ts
+const leaf: MaterialDesc = { name: 'leaf', alphaMode: 'mask', alphaToCoverage: true, colorTexture: 0 };
+```
+
+It works on the tiers that multisample (`medium` and up). On `low`, which has one sample, the edge is the plain cut-off. Shadows, the depth passes and outlines keep the plain cut-off. On WebGL 2 over a transparent canvas, the pixels of the edge also let more of the page through than their coverage alone would.
+
+`createScene` refuses the field in another mode, on glass, and on a hooked, shader-definition or impostor material. `Scene.edit` can add such a material only to a scene that was built with one, or with a separate occlusion or height map.
+
 ## Textures, samplers, and placement
 
 Textures go in `SceneContent.textures`, referenced by index from materials. Each texture declares its `usage`:

@@ -321,7 +321,7 @@ export function fitGpuLobes<M extends ResolvedMaterial>(
 /** The WebGL 2 calls, which gl/lobes.ts and the GLSL set; absent until a WebGL 2 scene build opened the family. */
 interface GlCalls {
   wgsl?: (text: string, word2: number) => string;
-  glsl?: (fragment: string, word2: number) => string;
+  glsl?: (fragment: string, word2: number, multisampled?: boolean) => string;
   bind?: (gl: WebGL2RenderingContext, program: WebGLProgram) => void;
   /** The states' (material-states.ts): whether a material's statics keep the mesh's own space, and its vertex text's edits. */
   ownSpace?: (m: MaterialDesc) => boolean;

@@ -12,7 +12,7 @@ import { hasGlass, materialPlacement, materialSamplerState, samplerKey } from '.
 import type { MaterialFamily } from './material-family.ts';
 import type { BindingDef } from './bindings.ts';
 import {
-  AO_BINDING, AO_BINDINGS, AO_UNIT, BUMP_BINDING, BUMP_BINDINGS, BUMP_UNIT, FEATURE_AO, FEATURE_AO_UV1, FEATURE_BUMP, GROUP_AO, GROUP_BUMP,
+  AO_BINDING, AO_BINDINGS, AO_UNIT, BUMP_BINDING, BUMP_BINDINGS, BUMP_UNIT, FEATURE_AO, FEATURE_AO_UV1, FEATURE_BUMP, FEATURE_COVERAGE, GROUP_AO, GROUP_BUMP,
   ME_AO_LINEAR, ME_AO_OFFSET, ME_BUMP_FACTOR, ME_BUMP_LINEAR, ME_BUMP_OFFSET, REGION_STATES,
 } from './state-layout.ts';
 
@@ -27,7 +27,7 @@ const MAPS = [
 type StateMap = typeof MAPS[number]['slot'];
 
 /** The fields a material may declare that this family draws. */
-export const declaresStates = (m: MaterialDesc): boolean => !!(m?.occlusion || m?.bump);
+export const declaresStates = (m: MaterialDesc): boolean => !!(m?.occlusion || m?.bump || m?.alphaToCoverage);
 
 /** A map of the family when it shows: an unlit material has no ambient light to darken and no normal to bend. */
 function mapOf<K extends StateMap>(m: MaterialDesc, slot: K): NonNullable<MaterialDesc[K]> | null {
@@ -37,7 +37,7 @@ function mapOf<K extends StateMap>(m: MaterialDesc, slot: K): NonNullable<Materi
 /** The second feature word of a material's states. */
 export function stateFeatures(m: MaterialDesc): number {
   return (mapOf(m, 'occlusion') !== null ? FEATURE_AO | (m.secondaryUv?.includes('occlusion') === true ? FEATURE_AO_UV1 : 0) : 0)
-    | (mapOf(m, 'bump') !== null ? FEATURE_BUMP : 0);
+    | (mapOf(m, 'bump') !== null ? FEATURE_BUMP : 0) | (m.alphaToCoverage === true ? FEATURE_COVERAGE : 0);
 }
 
 /** Whether the statics of a material must keep the mesh's own space: a height measured in it (static-merge.ts). */
@@ -67,10 +67,15 @@ export function checkStates(m: MaterialDesc, where: string, textureCount: number
       fail(`${where}: bump.heightSpace ${String(bump.heightSpace)} is not 'object' or 'world'`);
     }
   }
-  if (m.unlit === true || (m.occlusion == null && bump == null)) return;
+  const coverage: unknown = m.alphaToCoverage;
+  if (coverage !== undefined && typeof coverage !== 'boolean') fail(`${where}: alphaToCoverage must be a boolean`);
+  if (coverage === true && m.alphaMode !== 'mask') fail(`${where}: alphaToCoverage needs alphaMode 'mask'`);
+  const map = m.unlit === true ? null : m.occlusion != null ? 'a separate occlusion map' : bump != null ? 'a bump map' : null;
+  const field = map ?? (coverage === true ? 'alphaToCoverage' : null);
+  if (field === null) return;
   const other = m.impostor ? 'an impostor' : m.hook !== undefined ? 'a hook' : (m as { shader?: unknown }).shader !== undefined ? 'a shader definition'
     : hasGlass(m) ? 'glass (transmission)' : null;
-  if (other !== null) fail(`${where}: ${m.occlusion != null ? 'a separate occlusion map' : 'a bump map'} cannot be combined with ${other}`);
+  if (other !== null) fail(`${where}: ${field} cannot be combined with ${other}`);
 }
 
 /** The state of the sampler of a map of the family: its own, else the material's. */
@@ -146,7 +151,7 @@ export const STATES: MaterialFamily = {
   entries: stateEntries,
   textured: (word2: number): boolean => (word2 & (FEATURE_AO | FEATURE_BUMP)) !== 0,
   regions: (features2Of: Uint32Array): number => features2Of.some(w => (w & FEATURE_BUMP) !== 0) ? REGION_STATES + 2
-    : features2Of.some(w => w >>> 12 !== 0) ? REGION_STATES + 1 : 0,
+    : features2Of.some(w => (w & (FEATURE_AO | FEATURE_BUMP)) !== 0) ? REGION_STATES + 1 : 0,
   ownSpace,
 };
 

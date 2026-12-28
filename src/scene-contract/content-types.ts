@@ -653,6 +653,13 @@ export interface MaterialDesc {
    * unlit material ignores it.
    */
   readonly bump?: MaterialBump;
+  /**
+   * Smooths the cut edge of a `mask` material with the tier's multisampling (experimental): the alpha is sharpened to
+   * about a pixel around `alphaCutoff` and covers that part of the pixel's samples. With one sample it is the plain
+   * cut-off. Shadows, depth and outlines keep the cut-off. Not with glass, a hook, a shader definition or an
+   * impostor.
+   */
+  readonly alphaToCoverage?: boolean;
   /** Slots that sample MeshDesc.secondaryUv. Their placements are relative to that stream, and instance UV transforms apply only to the primary set. */
   readonly secondaryUv?: readonly SecondaryUvSlot[];
   /**

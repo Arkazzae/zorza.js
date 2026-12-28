@@ -19,7 +19,7 @@ const entryOf = (name: string): string => `@fragment\nfn ${name}(in: VsOut, @bui
  * (shaders/output.wgsl.ts: exposure, tone mapping and sRGB through sceneToDisplay, then its triangular dither of
  * frame.post.y 8-bit steps from the same noise at the same pixel), and the wrapped entry points.
  */
-const DIRECT_WGSL = `${DISPLAY_SURFACE_WGSL}
+const directText = (entries: typeof DIRECT_ENTRIES): string => `${DISPLAY_SURFACE_WGSL}
 // Interleaved gradient noise (Jimenez 2014), in [0, 1): the output pass's dither noise (output.wgsl.ts ign).
 fn directIgn(p: vec2f) -> f32 {
   return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715))));
@@ -29,7 +29,7 @@ fn directColor(hdr: vec3f, p: vec2f) -> vec3f {
   let noise = directIgn(p) + directIgn(p + vec2f(37.0, 17.0)) - 1.0;
   return displaySurface(hdr) + noise * (frame.post.y / 255.0);
 }
-${DIRECT_ENTRIES.map(([entry, inner]) => `
+${entries.map(([entry, inner]) => `
 ${entryOf(entry)}
   let c = ${inner}(in, front);
   return vec4f(directColor(c.rgb, in.clip.xy), c.a);
@@ -38,16 +38,21 @@ ${entryOf(entry)}
 
 /** Names FRAME_DIRECT declares at module scope, which a hook drawn that way must not declare (direct-pass.ts). */
 export const DIRECT_NAMES: readonly string[] = [
-  ...[...DIRECT_WGSL.matchAll(/^(?:fn|const)\s+([A-Za-z_]\w*)/gm)].map((m) => m[1]).filter((n) => !n.startsWith('fs_')),
+  ...[...directText(DIRECT_ENTRIES).matchAll(/^(?:fn|const)\s+([A-Za-z_]\w*)/gm)].map((m) => m[1]).filter((n) => !n.startsWith('fs_')),
   ...DIRECT_ENTRIES.map(([, inner]) => inner),
 ];
 
 /** A forward text drawing straight into the canvas: its solid entry points become functions the wrappers call. */
 export function directWgsl(text: string, name: string): string {
-  for (const [entry, inner] of DIRECT_ENTRIES) {
-    text = editText(text, [[entryOf(entry), `fn ${inner}(in: VsOut, front: bool) -> vec4f {`, 1]], `${name}: drawing straight into the canvas`);
+  const what = `${name}: drawing straight into the canvas`;
+  // An alpha-to-coverage mask entry returns its sample mask beside the colour (shaders/material-states.wgsl.ts).
+  const covered = text.includes('fn maskColor(');
+  const entries = covered ? DIRECT_ENTRIES.slice(0, 1) : DIRECT_ENTRIES;
+  if (covered) {
+    text = editText(text, [['return Covered(c, coverMask);', 'return Covered(vec4f(directColor(c.rgb, in.clip.xy), c.a), coverMask);', 1]], what);
   }
-  return `${text}\n${DIRECT_WGSL}`;
+  for (const [entry, inner] of entries) text = editText(text, [[entryOf(entry), `fn ${inner}(in: VsOut, front: bool) -> vec4f {`, 1]], what);
+  return `${text}\n${directText(entries)}`;
 }
 
 /** Whether a forward text can be drawn straight into the canvas (it has the solid entry points FRAME_DIRECT wraps). */
