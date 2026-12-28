@@ -1,6 +1,8 @@
 // Temporal upscaling's maths (src/render/upscale-math.ts, the CPU twin of shaders/upscale.wgsl.ts) against values
 // worked out by hand.
 
+import { forwardStatesWgsl } from '../../shaders/material-states.wgsl.ts';
+import { FEATURE_AO, FEATURE_BUMP } from '../../src/render/state-layout.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import forwardWgsl, { forwardModuleWgsl, MODULE_EXTENDED, MODULE_SPECULAR } from '../../shaders/forward.wgsl.ts';
@@ -120,11 +122,21 @@ test('the material bias edits the material lookups of every forward text and no 
   for (const module of [forwardWgsl, forwardModuleWgsl(MODULE_EXTENDED | MODULE_SPECULAR)]) {
     const out = materialBiasWgsl(module, 'test');
     assert.equal(out.includes('textureSample(baseColorTex'), false);
-    assert.ok(out.includes('materialSample(baseColorTex, uv)'));
-    assert.ok(out.includes('textureSampleBias(t, materialSampler, uv, frame.jitter.z)'));
+    assert.ok(out.includes('materialSample(baseColorTex, materialSampler, uv)'));
+    assert.ok(out.includes('textureSampleBias(t, s, uv, frame.jitter.z)'));
     // The environment, shadow and lightmap lookups are not materials.
     assert.equal(out.split('textureSampleLevel(').length, module.split('textureSampleLevel(').length);
   }
+});
+
+test('the material bias reaches the maps with a sampler of their own, and the height taps shrink with it', () => {
+  const out = materialBiasWgsl(forwardStatesWgsl(forwardModuleWgsl(0), FEATURE_AO | FEATURE_BUMP), 'test');
+  assert.ok(out.includes('materialSample(aoTex, aoSampler, aoUv)'));
+  assert.equal(out.match(/materialSample\(bumpTex, bumpSampler, /g)!.length, 4);
+  assert.ok(out.includes('0.5 * exp2(frame.jitter.z) * (abs(atX) + abs(atY))'));
+  // A hook's textures, which share hookSampler, are its own.
+  const hooked = 'fn h() { let c = textureSample(paint, hookSampler, uv); }';
+  assert.equal(materialBiasWgsl(hooked, 'test'), hooked);
 });
 
 test('the upscaler\'s velocity and depth-of-field texts are edits; the stock texts keep theirs', () => {

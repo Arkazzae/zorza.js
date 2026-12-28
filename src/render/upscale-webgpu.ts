@@ -80,12 +80,18 @@ export function velocityDepthWgsl(text: string): string {
 
 /**
  * A forward text whose material textures are sampled with the bias in frame.jitter.z, log2(raster / output) - 1 below
- * native scale and 0 otherwise. A material shader's and a hook's own textures keep their own lookups.
+ * native scale and 0 otherwise: those of the material's own sampler and of the maps that bring one (the occlusion and
+ * height maps of material-states.wgsl.ts). A material shader's and a hook's own textures keep their own lookups. A
+ * height map's slope is a difference of taps a raster pixel apart, which would filter it to the raster's detail whatever
+ * the mip: the distance shrinks by the same bias, as the normal it stands for is resolved over the upscaler's frames.
  */
 export function materialBiasWgsl(text: string, what: string): string {
-  const out = editText(text, [[/textureSample\((\w+), materialSampler, /g, 'materialSample($1, ', [0, 64]]], what);
+  const out = editText(text, [
+    [/textureSample\((\w+), (materialSampler|aoSampler|bumpSampler), /g, 'materialSample($1, $2, ', [0, 64]],
+    ['0.5 * (abs(atX) + abs(atY))', '0.5 * exp2(frame.jitter.z) * (abs(atX) + abs(atY))', [0, 1]],
+  ], what);
   return out === text ? text : `${out}
-fn materialSample(t: texture_2d<f32>, uv: vec2f) -> vec4f { return textureSampleBias(t, materialSampler, uv, frame.jitter.z); }
+fn materialSample(t: texture_2d<f32>, s: sampler, uv: vec2f) -> vec4f { return textureSampleBias(t, s, uv, frame.jitter.z); }
 `;
 }
 
