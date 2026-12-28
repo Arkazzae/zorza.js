@@ -7,7 +7,7 @@ import { blockLevelBytes } from '../../src/gpu/block-formats.ts';
 import { decodeTextures } from '../../src/render/texture-decode.ts';
 import { textureSourceKind } from '../../src/render/texture-sources.ts';
 import type { ResolvedTexture } from '../../src/render/content-defaults.ts';
-import type { CompressedLevels } from '../../src/scene-contract/content-types.ts';
+import type { CompressedLevels } from '../../src/gpu/texture-levels.ts';
 
 const pixels = (name: string, side: number, extra: object = {}): ResolvedTexture =>
   ({ name, usage: 'orm', colorSpace: 'linear', image: { width: side, height: side, data: new Uint8Array(side * side * 4) }, ...extra }) as ResolvedTexture;
