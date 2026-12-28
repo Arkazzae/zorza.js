@@ -54,7 +54,9 @@ The culling pays when the GPU spends much of the frame on static geometry that i
 
 A commit changes what is culled at the frame that first draws it, with no frame that misses an instance. The culling needs no call. Chunks of one edit have their own instance buffers, so each has its own indirect draws; one early and one late dispatch still test everything.
 
-The first frame after a commit writes the world boxes again, a compute dispatch for the build and one for each edited chunk, and records the indirect draws again. A level streamed in as 60 chunks therefore costs that once, and then an indirect draw for each pipeline, material and mesh of each chunk. The buffers have room to spare, and grow when a commit needs more.
+The first frame after a commit writes and records only what the commit changed: each edited chunk keeps its own ranges in the culling's buffers and its own bundles, and the history of the others stays. A chunk that goes leaves ranges that later chunks take. When none fits, or most of the buffers is left unused, everything is laid out again, which `stats.layouts` counts and which costs as much as switching the culling on. A change that records every chunk again, such as a material table that grows, records every bundle again.
+
+Each edited chunk has its own indirect draw for each pipeline, material and mesh. The buffers of an editable scene are given room to spare, under 1 MB a view.
 
 ## When it hides little
 
@@ -87,6 +89,7 @@ freezeCulling(scene, camera, { occluded }).draw();
 | `active` | `boolean` | Whether the scene culls by depth |
 | `reason` | `string` | Why it does not: `'webgl2'` or `'removed'`; `''` while active |
 | `suspended` | `boolean` | Whether the view drawn last draws without the culling because it hid next to nothing |
+| `layouts` | `number` | Times the whole of the culling's buffers was laid out, the first at creation |
 | `candidates` | `number` | Static instance records the culling can draw or leave out |
 | `groups` | `number` | Indirect draws the records share |
 | `admitted` | `number` | With `counters`: records in the chunks the CPU chose |
