@@ -1,5 +1,5 @@
 // The names a portable hook may not declare at module scope (hooks.ts checkHookDesc): those the engine's WGSL declares
-// (renderer.ts hookEngineNames: engineModuleNames of forwardModuleWgsl(0) and shadowDepthWgsl). Written out here so the
+// (hooks.ts engineModuleNames of forwardModuleWgsl(0) and shadowDepthWgsl). Written out here for both backends, so the
 // WebGL 2 renderer, which loads no WGSL, accepts the same hooks WebGPU accepts; test/render/gl-hooks.test.ts holds the
 // list equal to what the WGSL declares.
 

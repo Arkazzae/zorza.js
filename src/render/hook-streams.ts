@@ -11,11 +11,14 @@ import { fail } from '../core/assert.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import type { ResolvedContent, ResolvedMaterial } from './content-defaults.ts';
 import type { EditHooks } from './backend.ts';
+import type { BindingDef } from './bindings.ts';
+import type { HookDrawStreams } from './draw-list.ts';
 import type { FogSpace } from './fog.ts';
 import { isShaderDef } from './hook-core.ts';
 import type { HookDef } from './hooks.ts';
 import type { InstanceFieldLayout } from './instance-fields.ts';
-import type { MaterialSet } from './materials.ts';
+import { fragmentTextures } from './material-options.ts';
+import { FEATURE_CLEARCOAT, FEATURE_SPECULAR, FEATURE_VOLUME_FADE, materialFeatures, type MaterialSet } from './materials.ts';
 import type { MeshArena } from './meshes.ts';
 import type { ShadowViews } from './shadow-views.ts';
 
@@ -85,7 +88,7 @@ export function checkHookTextureBudget(
  * The arena holds undeformed geometry. The same mesh may be drawn with many different materials. `hooks`: those the
  * scene's materials name, or all of an editable scene's, whose edits may add a material naming any of them.
  */
-export function bindHookBounds(set: MaterialSet, hooks: readonly HookDef[]): void {
+function bindHookBounds(set: MaterialSet, hooks: readonly HookDef[]): void {
   if (!hooks.some(h => h.maxDisplacement > 0)) return;
   const byId = [0];
   let max = 0;
@@ -94,6 +97,30 @@ export function bindHookBounds(set: MaterialSet, hooks: readonly HookDef[]): voi
     max = Math.max(max, h.maxDisplacement);
   }
   set.hookBounds = { byId, max };
+}
+
+/** Calls `add` for each of `hooks` that a material names and whose shadow follows it: `stretched` where it draws on stretch rows. */
+export function hookedCasters(
+  hooks: Iterable<HookDef>, hookOf: Uint8Array, stretchMaterials: Uint8Array | undefined, stretched: boolean, add: (def: HookDef, stretched: boolean) => void,
+): void {
+  for (const h of hooks) {
+    if (h.castShadows && hookOf.includes(h.id)) add(h, stretchMaterials ? stretchMaterials.some((bits, i) => bits !== 0 && hookOf[i] === h.id) : stretched);
+  }
+}
+
+/**
+ * The textures WebGPU's own fragment text samples for a material, of the groups `frame`, `material`, `specular` and
+ * `coat` (bindings.ts), for checkHookTextureBudget; `volumeFade`: the scene's text samples a volumetric fade's two.
+ */
+export function gpuStockTextures(
+  frame: readonly BindingDef[], material: readonly BindingDef[], specular: readonly BindingDef[], coat: readonly BindingDef[],
+  fog: FogSpace | null, glassFallback: boolean, volumeFade: boolean,
+): (m: ResolvedMaterial) => number {
+  return m => {
+    const word = materialFeatures(m, fog, glassFallback);
+    return fragmentTextures(frame) + fragmentTextures(material) + ((word & FEATURE_SPECULAR) !== 0 ? fragmentTextures(specular) : 0)
+      + ((word & FEATURE_CLEARCOAT) !== 0 ? fragmentTextures(coat) : 0) + (volumeFade && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
+  };
 }
 
 /** SceneCore.editHooks of a scene built with `hooks` (SceneOptions.hooks and its shader definitions, by name). */
@@ -143,6 +170,44 @@ export interface HookStreamData {
   readonly data: ReadonlyMap<number, readonly (Uint8Array | null)[]>;
   /** By hook id, for hooks with attributes: 1 for each geometry row whose mesh can be drawn with the hook. */
   readonly rows: ReadonlyMap<number, Uint8Array>;
+}
+
+/** The vertex layouts by number (meshes.ts LAYOUT_STATIC, LAYOUT_SKINNED), for labels. */
+const LAYOUT_NAMES = ['static', 'skinned'];
+
+/** A hook's vertex streams on the device: each layout's, null for a layout without a mesh that has its attributes. */
+export interface HookStream<B> {
+  readonly def: HookDef;
+  readonly buffers: readonly (B | null)[];
+}
+
+/**
+ * What the scene's `hooks` need of its material set and its arena of `meshes`, just built: their bounds, and for those
+ * that read mesh vertex attributes the rows a material with such a hook may draw (MeshArena.hookRows, which spawn and
+ * setMaterial check) and their streams, each made by `make` beside the arena's vertex buffers. Only the hooks a material
+ * names count, but all of them in an `editable` scene: an edit may add a material naming one that none of its own does.
+ */
+export function openHookStreams<B>(
+  set: MaterialSet, arena: MeshArena, meshes: readonly MeshDesc[], hooks: Iterable<HookDef>, editable: boolean, make: (label: string, bytes: Uint8Array) => B,
+): HookStream<B>[] {
+  const drawn = [...hooks].filter(h => editable || set.hookOf!.includes(h.id)), streamed = drawn.filter(h => h.attributes.length > 0);
+  bindHookBounds(set, drawn);
+  if (streamed.length === 0) return [];
+  const built = buildHookStreams(meshes, arena, streamed), rows: (Uint8Array | undefined)[] = [];
+  arena.hookRows = rows;
+  return streamed.map(def => {
+    rows[def.id] = built.rows.get(def.id);
+    return { def, buffers: built.data.get(def.id)!.map((bytes, layout) => bytes === null ? null
+      : make(`hook ${def.name} stream ${LAYOUT_NAMES[layout]}`, bytes)) };
+  });
+}
+
+/** openHookStreams' on WebGPU, as its draw lists take them; undefined when no hook reads an attribute. */
+export function hookDrawStreams(streams: readonly HookStream<GPUBuffer>[], customHook: Uint8Array): HookDrawStreams | undefined {
+  if (streams.length === 0) return undefined;
+  const byHook: (readonly (GPUBuffer | null)[] | undefined)[] = [];
+  for (const { def, buffers } of streams) byHook[def.id] = buffers;
+  return { customHook, byHook };
 }
 
 /** The streams of the scene's hooks that read attributes, from its meshes and their places in the arena. Load time. */

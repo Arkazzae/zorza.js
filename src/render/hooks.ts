@@ -29,9 +29,19 @@ import {
   type HookParamType, type HookParam, type HookAttribute, type HookDesc, type HookDef, type HookRegistry,
 } from './hook-core.ts';
 export {
-  HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, HOOK_STREAM_SLOT, MAX_HOOKS, createHookRegistry, engineModuleNames, hookStreamLayout,
+  HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, HOOK_STREAM_SLOT, MAX_HOOKS, createHookRegistry, hookStreamLayout,
 } from './hook-core.ts';
 export type { HookParamType, HookParam, HookAttribute, HookDesc, HookDef, HookRegistry } from './hook-core.ts';
+
+/** The names an engine module declares at module scope (functions, structs, constants, overrides, variables). */
+export function engineModuleNames(...texts: string[]): Set<string> {
+  const out = new Set<string>();
+  for (const t of texts) {
+    // Attributes may come first: the bindings (@group(g) @binding(b) var …) are module-scope names too.
+    for (const m of t.matchAll(/^\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:fn|struct|const|override|alias|var(?:<[^>]*>)?)\s+([A-Za-z_]\w*)/gm)) out.add(m[1]);
+  }
+  return out;
+}
 
 /** The structs a hook's functions take and return, for a hook that declares no parameters. */
 export const HOOK_ENVIRONMENT: string = environmentText('');

@@ -43,8 +43,8 @@ import { DEFAULT_MATERIALS, type ResolvedContent, type ResolvedMaterial } from '
 import type { FogSpace } from './fog.ts';
 import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
 import {
-  BLOCK_FIELDS, checkTextureNames, DEPTH_VIEW_ANCHOR, hookEnvironment, MAX_HOOKS, packHookParams, type HookDef, type HookParam, type HookParamType,
-  type HookRegistry,
+  BLOCK_FIELDS, checkHookCompiles, checkHookDesc, checkTextureNames, DEPTH_VIEW_ANCHOR, hookEnvironment, MAX_HOOKS, packHookParams, registerCheckedHooks,
+  type HookDef, type HookDesc, type HookParam, type HookParamType, type HookRegistry,
 } from './hooks.ts';
 import { isShaderDef } from './hook-core.ts';
 import { HOOK_ENGINE_NAMES } from './hook-engine-names.ts';
@@ -301,6 +301,26 @@ export async function registerShaders(reg: HookRegistry, device: GPUDevice, desc
   });
 }
 
+/**
+ * The hooks of a WebGPU scene (SceneOptions.hooks) and its definitions (SceneOptions.shaders), registered in `reg` for
+ * the engine's life, by name in that order (a compat names one of the hooks), and the content with each material naming
+ * a definition made a hooked material of it, with its blend and cull. A hook is checked by the portable subset and
+ * compiled on the device before it is registered: one either refuses keeps no name, so its corrected source can take
+ * that name later. `checkOpen` fails for an engine destroyed while they compiled, which then registers nothing.
+ */
+export async function openSceneHooks(
+  reg: HookRegistry, device: GPUDevice, opts: { readonly hooks?: readonly HookDesc[]; readonly shaders?: unknown }, content: ResolvedContent, fog: FogSpace | null,
+  checkOpen: () => void,
+): Promise<{ readonly hooks: ReadonlyMap<string, HookDef>; readonly content: ResolvedContent }> {
+  const descs = opts.hooks ?? [], names = new Set(HOOK_ENGINE_NAMES);
+  if (!Array.isArray(descs)) fail('hooks: expected an array of hook descriptions');
+  const checked = (descs as readonly HookDesc[]).map((d) => checkHookDesc(d, names));
+  await Promise.all(checked.filter((d) => !reg.byName.has(d.name)).map((d) => checkHookCompiles(device, d)));
+  checkOpen();
+  const hooks = registerCheckedHooks(reg, checked), shaders = await registerShaders(reg, device, opts.shaders, shaderEngineNames());
+  return { hooks: new Map([...hooks, ...shaders].map((h) => [h.name, h])), content: withShaderMaterials(content, shaders, fog) };
+}
+
 // ---------------------------------------------------------------------------
 // Materials naming a definition
 
@@ -353,11 +373,13 @@ function definitionOf(
 
 /**
  * The names the WGSL forward modules with fog and with the extended features declare beyond HOOK_ENGINE_NAMES
- * (renderer.ts shaderEngineNames is engineModuleNames of those and of the plain forward and depth modules): with that
- * list, the names a definition may not take, written out so that WebGL 2, which loads no WGSL, refuses the definitions
- * WebGPU refuses. test/render/material-shaders.test.ts holds the two equal.
+ * (engineModuleNames of those and of the plain forward and depth modules has both): with that list, the names a
+ * definition may not take on either backend, written out as WebGL 2 loads no WGSL and a WebGPU scene without hooks
+ * needs none of them. test/render/material-shaders.test.ts holds the list equal to what the WGSL declares.
  */
 export const SHADER_ENGINE_NAMES_BEYOND_HOOKS: readonly string[] = ['fogFactor', 'applyFog', 'UNLIT', 'VERTEX_COLOR'];
+
+const shaderEngineNames = (): Set<string> => new Set([...HOOK_ENGINE_NAMES, ...SHADER_ENGINE_NAMES_BEYOND_HOOKS]);
 
 /** Per engine (its hook registry): the definitions WebGL 2 has checked, by name, and the 'omit' ones it reported. */
 const glDefinitions = new WeakMap<HookRegistry, { readonly byName: Map<string, Omit<ShaderDef, 'id'>>; readonly reported: Set<string> }>();
@@ -385,7 +407,7 @@ export function compatContent(
   if (descs !== undefined && !Array.isArray(descs)) fail('shaders: expected an array of shader definitions');
   let engine = glDefinitions.get(reg);
   if (engine === undefined) glDefinitions.set(reg, engine = { byName: new Map(), reported: new Set() });
-  const names = new Set([...HOOK_ENGINE_NAMES, ...SHADER_ENGINE_NAMES_BEYOND_HOOKS]);
+  const names = shaderEngineNames();
   const scene = new Map<string, Omit<ShaderDef, 'id'>>();
   for (const d of (descs ?? []) as ShaderDesc[]) {
     const c = checkShaderDesc(d, names);

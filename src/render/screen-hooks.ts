@@ -65,8 +65,8 @@ export interface ScreenHookDef {
 }
 
 /**
- * The names the output pass's WGSL declares (renderer.ts screenEngineNames: hooks.ts engineModuleNames of both canvas
- * variants of shaders/output.wgsl.ts), which a screen hook's own may not take. Written out so the WebGL 2 renderer,
+ * The names the output pass's WGSL declares (hooks.ts engineModuleNames of both canvas variants of
+ * shaders/output.wgsl.ts), which a screen hook's own may not take on either backend. Written out so the WebGL 2 renderer,
  * which loads no WGSL, accepts the screen hooks WebGPU accepts; test/render/screen-hooks.test.ts holds the list equal
  * to what the WGSL declares. Names its GLSL output shader declares besides, it gives the hook's another spelling.
  */

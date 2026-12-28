@@ -231,16 +231,6 @@ export function createHookRegistry(): HookRegistry {
   return { byName: new Map(), list: [null] };
 }
 
-/** The names an engine module declares at module scope (functions, structs, constants, overrides, variables). */
-export function engineModuleNames(...texts: string[]): Set<string> {
-  const out = new Set<string>();
-  for (const t of texts) {
-    // Attributes may come first: the bindings (@group(g) @binding(b) var …) are module-scope names too.
-    for (const m of t.matchAll(/^\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:fn|struct|const|override|alias|var(?:<[^>]*>)?)\s+([A-Za-z_]\w*)/gm)) out.add(m[1]);
-  }
-  return out;
-}
-
 /** The vertex buffer layout of a hook's stream (hook-streams.ts), at its attributes' locations. */
 export function hookStreamLayout(def: Pick<HookDef, 'attributes' | 'attributeStride'>): GPUVertexBufferLayout {
   return {

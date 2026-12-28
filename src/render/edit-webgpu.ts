@@ -44,6 +44,8 @@ import { prepareTextureWrites, writeRectangles, type PreparedWrites } from './ed
 import { encodeChunksAgain, growMaterialGroups, grownCount, publishGrowth, widenedTables, type GrownMaterials, type RegrownChunk } from './edit-grow.ts';
 import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
 import { resolveMaterial, resolveTexture, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
+import { CLEARCOAT_TEXTURES, FRAME_GROUP, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
+import { FRAME_VOLUME_FADE } from './forward-frame.ts';
 import { ensureForwardVariants, materialLayoutFor } from './forward-pipelines.ts';
 import { forwardVariantsFor } from './forward-variants.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
@@ -55,7 +57,7 @@ import { makeMaterialGroup, type MaterialGroupContext } from './materials-webgpu
 import { ensureShadowHook, fillShadowDepth } from './shadow-pipelines.ts';
 import type { Renderer, RenderScene, SceneEdits } from './renderer.ts';
 import { uploadTextures } from './texture-upload.ts';
-import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget } from './hook-streams.ts';
+import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget, gpuStockTextures } from './hook-streams.ts';
 import { checkImpostorEdit } from './impostor-checks.ts';
 import { checkViewTargetEdit } from './view-edits.ts';
 
@@ -367,7 +369,8 @@ async function prepareMaterials(
   const meshes = liveMeshes.map((i) => edits.meshes[i]!), twins = liveMeshes.map((i) => edits.twins[i] ?? 0);
   // A hook none of the scene's materials named until now compiles here too, its casters' depth pipelines among them.
   const hookOf = slots.map((i) => tables.hookOf[i]), hooks = r.forward.hooks.list;
-  checkHookTextureBudget(resolved, hookOf, hooks, r.device.limits.maxSampledTexturesPerShaderStage ?? 16, edits.stockTextures, first);
+  checkHookTextureBudget(resolved, hookOf, hooks, r.device.limits.maxSampledTexturesPerShaderStage ?? 16,
+    gpuStockTextures(FRAME_GROUP, MATERIAL_GROUP, SPECULAR_TEXTURES, CLEARCOAT_TEXTURES, edits.fogSpace, edits.glassFallback, (scene.frameSet & FRAME_VOLUME_FADE) !== 0), first);
   const variants = forwardVariantsFor({ meshes, materials: resolved }, r.forward, edits.fogSpace, twins, edits.glassFallback, hookOf);
   const sp = scene.shadows.viewCount > 0 ? r.shadowPipelines : null, stretched = twins.some((t) => t !== 0);
   beginLoad(r.cache);
