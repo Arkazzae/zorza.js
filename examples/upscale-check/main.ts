@@ -22,6 +22,7 @@
 import { box as boxGeometry } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Camera, type Engine, type MeshDesc, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
+import type { ScreenHookDesc, ScreenPassDesc } from '../../src/index.ts';
 import { createBackground } from '../../src/render/background.ts';
 import { taaJitter } from '../../src/render/taa-math.ts';
 import { createUpscaler, type Upscaler } from '../../src/render/upscale.ts';
@@ -94,7 +95,7 @@ interface Run {
 
 let clock = 0;
 
-interface Options { options?: SceneOptions; tier?: 'medium' | 'high'; msaa?: 4; width?: number; height?: number; upscaler?: boolean; scale?: number; set?: Record<string, unknown>; open?: boolean; glass?: boolean }
+interface Options { options?: SceneOptions; tier?: 'low' | 'medium' | 'high'; msaa?: 4; width?: number; height?: number; upscaler?: boolean; scale?: number; set?: Record<string, unknown>; open?: boolean; glass?: boolean }
 
 async function run(o: Options = {}): Promise<Run> {
   const canvas = document.createElement('canvas');
@@ -424,6 +425,52 @@ async function views(): Promise<void> {
   check('views: the picture without the upscaler', d.pixels === 0, { pixels: d.pixels, maxDiff: d.maxDiff });
 }
 
+const hook = (name: string, wgsl: string): ScreenHookDesc => ({ name, wgsl });
+const same = hook('same', 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr; }');
+const take = hook('take', 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return fromAt(c.uv).rgb; }');
+const shown = hook('shown', 'fn display(c: ScreenHookIn, color: vec3f) -> vec3f { return color; }');
+const takeShown = hook('takeShown', 'fn display(c: ScreenHookIn, color: vec3f) -> vec3f { return fromAt(c.uv).rgb; }');
+/** A chain that changes nothing, with targets of the scene's size, of the canvas's and a history. */
+const CHAIN: ScreenPassDesc[] = [
+  { name: 'colour', hook: same, output: {} },
+  { name: 'back', hook: take, inputs: { from: 'colour' } },
+  { name: 'held', hook: same, output: {}, history: true, stage: 'after-temporal' },
+  { name: 'display', hook: shown, output: {}, stage: 'after-output' },
+  { name: 'displayBack', hook: takeShown, inputs: { from: 'display' }, stage: 'after-output' },
+];
+
+/**
+ * Tier 'low' allocates scene targets below the canvas's size, which the upscaler grows: the picture and target bytes come
+ * back when it is off and when it is removed, with and without a screen chain.
+ */
+async function smallerTargets(): Promise<void> {
+  for (const [name, options] of [['low tier', {}], ['low tier with a chain', { screen: CHAIN }]] as const) {
+    const o: Options = { tier: 'low', options };
+    const never = await run(o);
+    await settle(never, 6);
+    const picture = never.read(), bytes = never.engine.stats.targetBytes;
+    never.close();
+    const r = await run(o);
+    await settle(r, 6);
+    const upscaler = await createUpscaler(r.scene);
+    const state = async (label: string, on: boolean): Promise<void> => {
+      await settle(r, 8);
+      const now = r.engine.stats.targetBytes;
+      if (on) check(`${name}, ${label}: upscaling in larger targets`, upscaler.active && now > bytes && clean(r), { never: bytes, now, ...problems(r) });
+      else {
+        const d = diffImages(picture, r.read(), W, 0);
+        check(`${name}, ${label}: the picture and target bytes without an upscaler`, d.pixels === 0 && now === bytes && clean(r),
+          { pixels: d.pixels, maxDiff: d.maxDiff, never: bytes, now, ...problems(r) });
+      }
+    };
+    await state('made', true);
+    upscaler.enabled = false; await state('disabled', false);
+    upscaler.enabled = true; await state('enabled again', true);
+    upscaler.remove(); await state('removed', false);
+    r.close();
+  }
+}
+
 /** Where it cannot run it draws what the settings give without it, and says why. */
 async function fallbacks(): Promise<void> {
   const same = async (name: string, a: Options, set: Record<string, unknown>, reason: string): Promise<void> => {
@@ -469,6 +516,7 @@ async function fallbacks(): Promise<void> {
   check('removed: the picture of an engine that never had one', d.pixels === 0 && clean(r), { pixels: d.pixels, maxDiff: d.maxDiff, ...problems(r) });
   check('removed: targets released', r.engine.stats.targetBytes < on.targets && !upscaler.active, { never: off.targets, on: on.targets, after: r.engine.stats.targetBytes });
   r.close();
+  await smallerTargets();
 }
 
 const median = (v: number[]): number => [...v].sort((a, b) => a - b)[v.length >> 1] ?? 0;

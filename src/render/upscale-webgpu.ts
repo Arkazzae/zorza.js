@@ -226,8 +226,17 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
     let upscaling = false;
     /** Frames drawn while upscaling, for the chain (ChainTemporal.viewScale). */
     let rasterWidth = 0;
-    /** The largest render scale of the targets before the output's size was asked of them. */
-    let scaled: { t: RenderTargets; maxScale: number } | null = null;
+    /** The targets grown to the output's size, with the largest render scale each had before. */
+    const grown = new Map<RenderTargets, number>();
+    // After the frame: the passes still to be encoded size theirs by the targets' canvas size.
+    const remake = (t: RenderTargets): void => queueMicrotask(() => { t.canvasWidth = 0; });
+    const shrink = (): void => {
+      for (const [t, maxScale] of grown) {
+        (t as { maxScale: number }).maxScale = maxScale;
+        remake(t);
+      }
+      grown.clear();
+    };
 
     const drop = (m: GpuMemory): void => {
       for (let i = 0; i < textures.length; i++) releaseTexture(m, textures[i]);
@@ -361,23 +370,26 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
       const reason = !handle.enabled ? '' : s.dynamicResolution ? 'dynamic-resolution' : null;
       if (reason !== null) {
         stop();
+        if (grown.size > 0) shrink();
         const on = stock.prepare(device, m, s, t);
         say(false, reason);
         return on;
       }
       // Targets to make again (the next frame): depth that can be read; colour of the output's size, which a tier that
       // allocates smaller ones does not give; and, for the benchmark's control, depth that can be copied.
-      if (!t.depthReadable) { t.depthReadable = true; t.canvasWidth = 0; }
+      let stale = false;
+      if (!t.depthReadable) { t.depthReadable = true; remake(t); stale = true; }
       if (t.maxScale < 1) {
-        scaled = { t, maxScale: t.maxScale };
-        (t as { maxScale: number }).maxScale = 1; t.canvasWidth = 0;
+        grown.set(t, t.maxScale);
+        (t as { maxScale: number }).maxScale = 1;
+        remake(t);
       }
-      if (bench === true && !t.copyDepth) { t.copyDepth = true; t.canvasWidth = 0; }
+      if (bench === true && !t.copyDepth) { t.copyDepth = true; remake(t); stale = true; }
       // A scene of another colour format (display-space fog) needs its copy made first.
       if (!stock.copyPipelines.has(t.colorFormat)) {
         prepareTaaCopy(stock, t.colorFormat).catch((error: unknown) => r.reportError(`upscaler: ${String(error)}`));
       }
-      if (t.canvasWidth === 0 || !stock.copyPipelines.has(t.colorFormat)) {
+      if (stale || t.width < t.canvasWidth || !stock.copyPipelines.has(t.colorFormat)) {
         stop();
         say(false, 'loading');
         return false;
@@ -550,10 +562,7 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
     return () => {
       stop();
       giveBack();
-      if (scaled !== null) {
-        (scaled.t as { maxScale: number }).maxScale = scaled.maxScale;
-        scaled.t.canvasWidth = 0;
-      }
+      shrink();
       r.frame.f32[F_JITTER + 2] = 0;
       if (r.post.taa === (front as unknown as TaaFrame)) r.post.taa = stock;
     };

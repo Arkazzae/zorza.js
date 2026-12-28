@@ -21,9 +21,9 @@ type Fake = ReturnType<typeof installFakeWebGpu>;
 const upscaleLive = (fake: Fake): string[] => [...fake.live].filter((r) => r.label.startsWith('upscale')).map((r) => r.label);
 const KINDS = ['texture', 'bindGroup', 'bundle', 'pipeline', 'computePipeline', 'buffer', 'shaderModule', 'sampler'] as const;
 
-async function start(msaa: 1 | undefined): Promise<{ fake: Fake; engine: Engine; labels: string[]; samples: string[]; frames(n: number): void; restore(): void; scene(): ReturnType<Engine['createScene']> }> {
+async function start(msaa: 1 | undefined, tier: 'low' | 'high' = 'high'): Promise<{ fake: Fake; engine: Engine; labels: string[]; samples: string[]; frames(n: number): void; restore(): void; scene(): ReturnType<Engine['createScene']> }> {
   const fake = installFakeWebGpu();
-  const engine = await createEngine(fake.canvas, { tier: 'high', msaa, fixedDt: 1 / 60 });
+  const engine = await createEngine(fake.canvas, { tier, msaa, fixedDt: 1 / 60 });
   const dev = fake.device() as unknown as Record<string, (d: { label?: string; code?: string }) => unknown>;
   const labels: string[] = [];
   for (const k of ['createRenderPipelineAsync', 'createComputePipelineAsync', 'createTexture', 'createShaderModule']) {
@@ -176,6 +176,41 @@ test('upscale: directOutput draws the canvas again only while the upscaler is of
     upscaler.remove();
     r.frames(3);
     assert.equal(r.engine.stats.direct, true);
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.restore();
+  }
+});
+
+// Tier 'low' allocates its scene targets at 0.85 of the canvas, which the upscaler needs at full size.
+test('upscale: a tier with smaller targets gets them back while disabled, under dynamic resolution and after remove()', async () => {
+  const r = await start(1, 'low');
+  try {
+    const scene = await r.scene();
+    const look = (): number[] => [r.engine.stats.targetBytes, r.engine.stats.renderWidth];
+    const settle = async (): Promise<number[]> => {
+      for (let i = 0; i < 6; i++) { r.frames(1); await new Promise((done) => setImmediate(done)); }
+      return look();
+    };
+    const never = await settle();
+    assert.equal(never[1], 54, '64 × 0.85: the tier clamps the render scale of 1');
+    const upscaler = await createUpscaler(scene);
+    const on = await settle();
+    // The tier's cap on the render scale holds; the output is the canvas's size.
+    assert.deepEqual([upscaler.active, on[1]], [true, 54]);
+    assert.ok(on[0] > never[0]);
+    upscaler.enabled = false;
+    assert.deepEqual(await settle(), never, 'disabled');
+    upscaler.enabled = true;
+    assert.deepEqual(await settle(), on, 'enabled again');
+    r.engine.post.dynamicResolution = true;
+    const dynamic = await settle();
+    assert.equal(upscaler.reason, 'dynamic-resolution');
+    assert.ok(dynamic[1] <= never[1] && dynamic[0] === never[0], `dynamic resolution: ${dynamic} against ${never}`);
+    r.engine.post.dynamicResolution = false;
+    assert.deepEqual(await settle(), on);
+    upscaler.remove();
+    assert.deepEqual(await settle(), never, 'removed');
     assert.deepEqual(r.fake.misuse, []);
   } finally {
     r.restore();
