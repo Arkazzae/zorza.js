@@ -42,7 +42,7 @@ export async function checkExactHeap(name: string, run: RunFrames, frames?: numb
     { settleMs: 3000, frames, matchEmptyWindow: observerLimit === 'empty', windows: observerLimit === null ? UNSETTLED_WINDOWS : 4 });
   if (observerLimit === 'empty') assert.ok(measured.settled, `${name}: heap growth differs from empty windows or GC ran`);
   else if (observerLimit !== null) assert.ok(measured.settled, `${name}: global heap grew ${measured.perFrame} B/frame`);
-  await sampleExactly(name, run, { observerInclusiveBPerFrame: measured.perFrame, observerWindows: measured.windows });
+  await sampleExactly(name, run, { observerInclusiveBPerFrame: measured.perFrame, observerWindows: measured.windows }, 4);
 }
 
 /**
@@ -58,7 +58,11 @@ export async function checkEarlyFrames(name: string, run: RunFrames): Promise<vo
   await sampleExactly(`${name}, early frames`, run, {});
 }
 
-async function sampleExactly(name: string, run: RunFrames, observed: object): Promise<void> {
+/**
+ * Samples 1,000 frames, and again, `runs` times at most, while the frames that allocated are ones V8 compiled code in:
+ * what a frame allocates itself comes back in every run, a compile does not.
+ */
+async function sampleExactly(name: string, run: RunFrames, observed: object, runs = 1): Promise<void> {
   const session = new Session();
   session.connect();
   const options = { samplingInterval: 1, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true };
@@ -69,20 +73,23 @@ async function sampleExactly(name: string, run: RunFrames, observed: object): Pr
     sampleFrames(run, keep);
     const control = sampledBytes((await session.post('HeapProfiler.stopSampling')).profile.head);
     assert.ok(control > 0, 'the same stack records the escaping positive control');
-    await session.post('HeapProfiler.startSampling', options);
-    // What V8 did meanwhile, for the message only: the profiler charges a compile's allocations to the frame that was
-    // running, so a red that came with one says so.
-    const collections = new GCProfiler();
-    collections.start();
-    const code = codeBytes();
-    sampleFrames(run);
-    const compiled = codeBytes() - code;
-    const collected = collections.stop()?.statistics.length ?? 0;
-    const { profile } = await session.post('HeapProfiler.stopSampling');
-    const bytes = sampledBytes(profile.head);
-    console.log(JSON.stringify({ name, sampledBytes: bytes, positiveControlBytes: control, ...observed }));
-    assert.equal(bytes, 0, `${name}: sampled ${bytes} B in 1,000 frames, while V8's code and bytecode changed by `
-      + `${compiled < 0 ? '' : '+'}${compiled} B and it ran ${collected} collection(s)${sampledSites(profile, inSampleFrames)}`);
+    for (let left = runs; ; left--) {
+      await session.post('HeapProfiler.startSampling', options);
+      // What V8 did meanwhile: the profiler charges a compile's allocations to the frame that was running.
+      const collections = new GCProfiler();
+      collections.start();
+      const code = codeBytes();
+      sampleFrames(run);
+      const compiled = codeBytes() - code;
+      const collected = collections.stop()?.statistics.length ?? 0;
+      const { profile } = await session.post('HeapProfiler.stopSampling');
+      const bytes = sampledBytes(profile.head);
+      console.log(JSON.stringify({ name, sampledBytes: bytes, positiveControlBytes: control, ...observed }));
+      if (bytes > 0 && compiled !== 0 && left > 1) continue;
+      assert.equal(bytes, 0, `${name}: sampled ${bytes} B in 1,000 frames, while V8's code and bytecode changed by `
+        + `${compiled < 0 ? '' : '+'}${compiled} B and it ran ${collected} collection(s)${sampledSites(profile, inSampleFrames)}`);
+      return;
+    }
   } finally {
     session.disconnect();
   }
