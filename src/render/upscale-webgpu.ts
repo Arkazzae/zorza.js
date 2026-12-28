@@ -470,7 +470,8 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
       get record() { return active().record; },
       get scene() { return active().scene; },
       set scene(value: RenderScene | null) { stock.scene = value; up.scene = value; },
-      get width() { return active().width; },
+      // Never 0, so that frameViews calls snapshot below, which is how the upscaler hears of a frame of camera views.
+      get width() { return active().width || 1; },
       get frames() { return active().frames; },
       get reproject() { return active().reproject; },
       get velocityView() { return active().velocityView; },
@@ -485,7 +486,12 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
         f[F_JITTER + 2] = bias;
         handle.mipBias = bias;
       }) satisfies TaaFrame['begin'],
-      snapshot: (s: RenderScene, hold?: boolean) => active().snapshot(s, hold),
+      snapshot: (s: RenderScene, hold?: boolean) => {
+        // frameViews holds the canvas's poses for its views (views-webgpu.ts). Views draw with their own renderers,
+        // which the upscaler is not in front of: they look as without it, and the handle says so.
+        if (hold === true) say(false, 'views');
+        if (active().width !== 0) active().snapshot(s, hold);
+      },
       cut: () => { stock.cut(); up.cut(); },
       forScene: async (s: RenderScene) => {
         await Promise.all([stock.forScene(s), up.forScene(s)]);
