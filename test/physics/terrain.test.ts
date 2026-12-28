@@ -115,7 +115,7 @@ test('mesh ray casts and BVH queries match brute force', () => {
   const out = new Int32Array(4096), stack = new Int32Array(256);
   for (let k = 0; k < 100; k++) {
     const cx = (r() - 0.5) * 6, cz = (r() - 0.5) * 6, e = r();
-    const n = meshQuery(mesh.mesh!, cx - e, -1, cz - e, cx + e, 1, cz + e, out, stack);
+    const n = meshQuery(mesh.mesh!, Float64Array.of(cx - e, -1, cz - e, cx + e, 1, cz + e), out, stack);
     const got = new Set(Array.from(out.subarray(0, n)));
     const m = mesh.mesh!;
     for (let t = 0; t < m.triangleCount; t++) {

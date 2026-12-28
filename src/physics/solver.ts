@@ -58,8 +58,12 @@ export const COUNT_NARROW = 0, COUNT_CONSTRAINTS = 1, COUNT_VISITS = 2, COUNT_PA
 
 export interface Softness { biasRate: number; massScale: number; impulseScale: number }
 
-/** Implicit Euler step of a spring with unit effective mass. */
-export function makeSoft(out: Softness, hertz: number, zeta: number, h: number): Softness {
+/** makeSoft's inputs (hertz, damping ratio, step), in an array: doubles passed to a call that is not inlined are boxed. */
+export const softIn = new Float64Array(3);
+
+/** Implicit Euler step of a spring with unit effective mass, from softIn. */
+export function makeSoft(out: Softness): Softness {
+  const hertz = softIn[0], zeta = softIn[1], h = softIn[2];
   const frequency = 2 * Math.PI * hertz;
   const stiffness = frequency * frequency;
   const drag = 2 * zeta * frequency + h * stiffness;
@@ -118,15 +122,15 @@ export class ContactSolver {
     this.idx = new Int32Array(capacity * 3);
   }
 
-  // Keep the floating point inputs to makeSoft in this small method.
-  // V8 does not always inline it in the much larger prepare loop.
   private prepareSoftness(): void {
     const P = this.prm;
     const h = P[P_H], hertz = P[P_HERTZ], zeta = P[P_ZETA], baumgarte = P[P_BAUMGARTE];
     if (hertz > 0) {
       const contactHertz = Math.min(hertz, 0.25 / h);
-      makeSoft(this.soft, contactHertz, zeta, h);
-      makeSoft(this.softStatic, 2 * contactHertz, zeta, h);
+      softIn[0] = contactHertz; softIn[1] = zeta; softIn[2] = h;
+      makeSoft(this.soft);
+      softIn[0] = 2 * contactHertz;
+      makeSoft(this.softStatic);
       // 'rigid' mode keeps these coefficients for the push-out only (rows
       // are rigid inside the slop band, see solve()).
     } else {

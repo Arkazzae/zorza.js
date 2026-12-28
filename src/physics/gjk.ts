@@ -308,14 +308,6 @@ function addFace(i: number, j: number, k: number): boolean {
   return true;
 }
 
-function addVert(wx: number, wy: number, wz: number, pa: Float64Array, pb: Float64Array): number {
-  const v = vcount++;
-  ev[3 * v] = wx; ev[3 * v + 1] = wy; ev[3 * v + 2] = wz;
-  ea[3 * v] = pa[0]; ea[3 * v + 1] = pa[1]; ea[3 * v + 2] = pa[2];
-  eb[3 * v] = pb[0]; eb[3 * v + 1] = pb[1]; eb[3 * v + 2] = pb[2];
-  return v;
-}
-
 /**
  * Penetration of overlapping cores, starting from a GJK simplex of 4
  * vertices that encloses the origin. On success fills r.n (A→B), r.depth and
@@ -360,7 +352,12 @@ export function epa(A: Convex, B: Convex, r: GjkResult): boolean {
     if (wd < bestW) { bestW = wd; bnx = nx; bny = ny; bnz = nz; }
     if (wd - fdist <= 1e-8 + 1e-5 * (fdist < 0 ? -fdist : fdist)) { epaInfo.exit = 1; break; }
     if (vcount >= EPA_MAX_VERTS) { epaInfo.exit = 3; break; }
-    const nv = addVert(wx, wy, wz, tmpA, tmpB);
+    // Stored here, not in a helper: three doubles handed to a call that is not
+    // inlined are three boxed numbers per iteration.
+    const nv = vcount++;
+    ev[3 * nv] = wx; ev[3 * nv + 1] = wy; ev[3 * nv + 2] = wz;
+    ea[3 * nv] = tmpA[0]; ea[3 * nv + 1] = tmpA[1]; ea[3 * nv + 2] = tmpA[2];
+    eb[3 * nv] = tmpB[0]; eb[3 * nv + 1] = tmpB[1]; eb[3 * nv + 2] = tmpB[2];
     // Remove faces visible from w and collect the horizon.
     let ecount = 0;
     let overflow = false;
