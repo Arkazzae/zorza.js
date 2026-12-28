@@ -1,6 +1,7 @@
 // The typed textures a pass of a screen pass list samples (ScreenPassDesc.textures): their checks and declarations.
 // The pass names them and their descriptions give their shapes, so a hook on its own has none, and screen-hooks.ts,
-// which every scene with a screen hook downloads, knows nothing of them.
+// which every scene with a screen hook downloads, knows nothing of them; screen-chain-plan.ts loads this for a list
+// that names textures.
 
 import { fail } from '../core/assert.ts';
 import { RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
@@ -8,10 +9,10 @@ import type { TexelDimension, TextureDesc } from '../scene-contract/content-type
 import type { ScreenTexture } from './screen-hooks.ts';
 
 /** At most this many typed textures a pass. */
-export const MAX_SCREEN_TEXTURES = 8;
+const MAX_SCREEN_TEXTURES = 8;
 const TEXTURE_NAME = /^[a-z][A-Za-z0-9]{0,31}$/;
 /** WGSL types by shape. */
-export const SCREEN_TEXTURE_TYPES: Readonly<Record<TexelDimension, string>> = { '3d': 'texture_3d<f32>', '2d-array': 'texture_2d_array<f32>' };
+const SCREEN_TEXTURE_TYPES: Readonly<Record<TexelDimension, string>> = { '3d': 'texture_3d<f32>', '2d-array': 'texture_2d_array<f32>' };
 
 /**
  * ScreenPassDesc.textures, checked: names that are none of the engine's, each with a typed texture. `textures` is what
