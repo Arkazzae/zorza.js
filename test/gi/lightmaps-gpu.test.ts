@@ -104,10 +104,23 @@ test('the GPU bake lays out its atlas as the CPU bake and bounds each submission
   assert.equal(fake.passes.length, 2);
   assert.ok(fake.passes.every(p => p.entry === 'bake' && p.groups * 64 >= cpu.coveredTexels / 2));
   assert.ok(fake.buffers.every(b => b.destroyed));
-  // 4096 samples of at most 144 texels pass 2^19 paths, so one submission of 2^21 holds them; 2^20 samples do not.
-  const many = fakeComputeDevice();
-  await bakeLightmapsGpu(many.device, { meshes: [split], statics: [{ mesh: 0 }] }, { tileSize: 16, samples: 65536 });
-  assert.equal(many.passes.length, Math.ceil(65536 / Math.floor(2 ** 21 / cpu.coveredTexels * 2)));
+});
+
+test('a dispatch of a chart with few texels traces at most 256 samples, and an abort acts between dispatches', async () => {
+  const one = { meshes: [split], statics: [{ mesh: 0 }] };
+  // At most 144 texels: 2^21 paths alone would let one invocation loop over more than 14,000 samples.
+  const fake = fakeComputeDevice();
+  await bakeLightmapsGpu(fake.device, one, { tileSize: 16, samples: 1000 });
+  assert.equal(fake.passes.length, 4);
+  // The last dispatch takes the rest: samples 768 to 999 of 1000.
+  assert.deepEqual([...new Uint32Array(fake.all('path.bake')[0].bytes.buffer).subarray(0, 3)], [768, 232, 1000]);
+  const stopped = fakeComputeDevice();
+  const signal = { aborted: false, throwIfAborted() { if (this.aborted) throw new Error('aborted'); } };
+  const queue = stopped.device.queue;
+  queue.onSubmittedWorkDone = () => { signal.aborted = true; return Promise.resolve(undefined); };
+  await assert.rejects(bakeLightmapsGpu(stopped.device, one, { tileSize: 16, samples: 1000, signal }), /aborted/);
+  assert.equal(stopped.passes.length, 1);
+  assert.ok(stopped.buffers.every(b => b.destroyed));
 });
 
 test('the GPU bake refuses what the CPU bake refuses and releases its buffers', async () => {
