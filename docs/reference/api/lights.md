@@ -13,7 +13,7 @@ const scene = await engine.createScene({
 
 Each function returns a `LightDesc` for `SceneContent.lights`. `addLight` refuses one, because the scene loads these lights' shaders and data when it is made.
 
-The scene's `Light` of such a light is a spot's. You can write its position, direction, colour, intensity, range and visibility. Its size, profile or picture stays as made, so do not change its `kind` or cone.
+The scene's `Light` of such a light is a spot's. You can write its position, direction, colour, intensity, range and visibility. Its size, profile or picture stays as made, so a new `kind` or cone angle throws.
 
 ## What sees these lights
 
@@ -25,7 +25,8 @@ The scene's `Light` of such a light is a spot's. You can write its position, dir
 | Screen-space and planar reflections | Show what the forward pass lit. |
 | `zorzajs/gi` and lightmap baking | Take their own light lists and refuse these. Declare spot lights there if you need their bounce. |
 | Environment maps | Are pictures you supply, and no scene light changes them. |
-| `createPrefab` and `zorzajs/snapshot` | Copy and save one as a plain spot light. Its size, profile or picture is lost. |
+| `createPrefab` | Copies keep the size, profile or picture. |
+| `zorzajs/snapshot` | Saves one as a plain spot light, and reports each through `onOmitted` as `'shaped light'`. |
 
 > [!NOTE]
 > `up` is a world direction. A group or a `direction` write turns where the light aims, but never rolls it about that direction.
@@ -114,7 +115,7 @@ Returns an `IesProfile` from the text of an `.ies` file. It reads the LM-63 form
 | `horizontal` | 1 for a profile that is the same all round, else 144. |
 | `samples` | Intensity over `peak`, every half degree vertically and 2.5 degrees horizontally. |
 
-Horizontal angles may cover 0 alone, 0 to 90, 0 to 180 or 0 to 360 degrees. The first three repeat by symmetry.
+Horizontal angles may cover 0 alone, 0 to 90, 0 to 180, 90 to 270 or 0 to 360 degrees. All but the last repeat by symmetry.
 
 ## `projectorLight(picture, options)`
 
