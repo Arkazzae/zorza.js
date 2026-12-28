@@ -43,9 +43,10 @@ fn sheenL(x: f32, alpha: f32) -> f32 {
   return a / (1.0 + b * pow(x, c)) + d * x + e;
 }
 
+// N·V and N·L round past 1 where a surface is met head on, and pow of a negative base is undefined.
 fn sheenLambda(cosTheta: f32, alpha: f32) -> f32 {
   if (cosTheta < 0.5) { return exp(sheenL(cosTheta, alpha)); }
-  return exp(2.0 * sheenL(0.5, alpha) - sheenL(1.0 - cosTheta, alpha));
+  return exp(2.0 * sheenL(0.5, alpha) - sheenL(max(1.0 - cosTheta, 0.0), alpha));
 }
 
 // D · V of the sheen lobe for one light.
