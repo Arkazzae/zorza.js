@@ -276,7 +276,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G11 Statics with light masks in a pack | addition | absent | [A pack](../../src/pack/build.ts) has no light mask, shadow or visibility field for a static. |
 | G12 Irradiance grids that move | addition | absent | [At most four](../../src/render/irradiance-grid.ts), with bounds fixed for the scene's life. |
 | G13 Vertex attributes in scene edits | addition | absent | [Edits](../../src/render/edit-webgpu.ts) refuse such meshes, in added and replaced ones. |
-| G15 Change a view's mask and keep its history | addition | absent | [Prepared lists](../../src/render/views-webgpu.ts) copy the mask once. |
+| G15 Change a view's mask and keep its history | addition | done | [`ViewList.setMask`](../reference/api/camera-and-views.md) changes a prepared view's mask and keeps its targets and history, checked on [a GPU page](../../examples/view-mask-check/main.ts). |
 | G16 `editable` in the type of scene textures | addition | done | [`SceneContent.textures`](../../src/scene-contract/content-types.ts) names it, with [a test](../../test/scene/edits.test.ts). |
 | G17 Occlusion culling of hooked statics and editable scenes | addition | partial | Statics with surface and light hooks are culled and hide others, on [a page](../../examples/occlusion-check/main.ts); editable scenes are still refused. |
 | G18 Upscaling of a canvas view | addition | absent | [The upscaler](../../src/render/upscale-webgpu.ts) gives the reason `views`. |
