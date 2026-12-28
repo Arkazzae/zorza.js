@@ -2,7 +2,7 @@
 // this surface is the shape on" decision has to be taken from a point inside the shape.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, S, run, pos, rot, axisAngle } from './helpers.ts';
+import { World, S, run, pos, rot, axisAngle, slot } from './helpers.ts';
 import { MS, M_COUNT, M_POINTS, PS } from '../../src/physics/store.ts';
 import { heightfield, triangleMesh } from '../../src/physics/mesh-builder.ts';
 import { LOCK_RX, LOCK_RY, LOCK_RZ } from '../../src/physics/store.ts';
@@ -130,3 +130,19 @@ for (const ground of ['mesh', 'box'] as const) {
     assert.equal(B.pos[3 * b + 1], B.prevPos[3 * b + 1]);
   });
 }
+
+test('the reach of a hull is measured from the centre of mass, wherever its origin is', () => {
+  const w = new World();
+  const far = (x: number) => block(-0.15, 0.3).map((v, i) => (i % 3 === 1 ? v + x : v));
+  const reach = (type: 'dynamic' | 'kinematic', offset: number, quaternion = [0, 0, 0, 1]) => {
+    const b = w._createBody({ type, shape: S.convexHull(far(offset)), position: [0, 5, 0], quaternion });
+    return w.bodies.extent[slot(w, b)];
+  };
+  const centred = reach('dynamic', 0);
+  for (const offset of [0.45, -3]) {
+    const off = reach('dynamic', offset, axisAngle(1, 0, 1, 1.1));
+    assert.ok(Math.abs(off - centred) < 1e-9, `offset ${offset}: ${off}, centred ${centred}`);
+  }
+  // A kinematic body turns about its origin, so the offset is part of its reach.
+  assert.ok(reach('kinematic', 0.45) > centred + 0.3);
+});

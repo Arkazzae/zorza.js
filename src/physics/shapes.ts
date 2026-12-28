@@ -120,6 +120,11 @@ export class Shape {
   /** Largest distance from the local origin to the surface. */
   boundingRadius = 0;
   /**
+   * Largest distance from the centre of volume to the surface, for a hull;
+   * 0 for the other shapes, whose centre of volume is the origin.
+   */
+  comRadius = 0;
+  /**
    * Half of the shape's thinnest dimension (distance from its centre to the
    * nearest face). Broad-phase margins and the speculative distance scale
    * with it, so thin bodies do not pair with everything nearby.
@@ -263,6 +268,13 @@ export function hullFromData(hull: HullData, rounding = 0): Shape {
   const r = rounding;
   setAabb(s, x0 - r, y0 - r, z0 - r, x1 + r, y1 + r, z1 + r);
   s.boundingRadius = rmax + r;
+  let cmax = 0;
+  for (let i = 0; i < hull.vertexCount; i++) {
+    const x = v[3 * i] - s.com[0], y = v[3 * i + 1] - s.com[1], z = v[3 * i + 2] - s.com[2];
+    const d = Math.sqrt(x * x + y * y + z * z);
+    if (d > cmax) cmax = d;
+  }
+  s.comRadius = cmax + r;
   // Smallest distance from the centroid to a face plane.
   let inner = Infinity;
   const pl = hull.planes;
