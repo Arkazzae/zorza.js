@@ -294,6 +294,8 @@ export class Occlusion {
   /** CPU milliseconds a frame spends taking waiting sources in; at least one is taken. */
   budget = 1;
   private spent = 0;
+  /** What the last update() took, charged to the frame it ran in. */
+  private updated = 0;
   /** The views served this frame: one that comes again begins the next. */
   private readonly served = new Set<ForwardPass>();
   /** The box dispatches of the writes not yet submitted: one submit a frame, whatever was written. */
@@ -732,6 +734,8 @@ export class Occlusion {
       this.spent = 0;
     }
     this.served.add(pass);
+    this.spent += this.updated;
+    this.updated = 0;
     // A view's first frame has nothing to draw with until it has everything: a load step.
     const budget = s.version < 0 ? Infinity : this.budget;
     let fresh = this.grow(s);
@@ -853,7 +857,11 @@ export class Occlusion {
     this.collect(s);
     this.stats.suspended = s.suspended;
     if (s.suspended && s.frames % PROBE_EVERY !== 0) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
-    if (this.changed()) this.update();
+    if (this.changed()) {
+      const start = performance.now();
+      this.update();
+      this.updated = performance.now() - start;
+    }
     if (s.version !== this.version || s.behind) this.catchUp(s, pass);
     else if (this.served.has(pass)) {
       this.served.clear();
