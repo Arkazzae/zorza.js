@@ -53,6 +53,8 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
 
 A field starts negative, and a fragment that leaves its `x` negative takes the engine's value. Put light that is emitted in `emissive`, which occlusion does not darken. The engine has a field only when the source names it (`.ambient`, `.reflection`), so another hook keeps its shader. A light function reads the values the surface function wrote. An unlit material refuses such a hook.
 
+`ambient` also replaces the scene's own flat or hemisphere light (`SceneOptions.ambient`), which is part of the ambient cube: a hook that wants both adds it itself. `reflection` is the light that arrives, before the material's Fresnel factor. The engine applies that factor and the roughness response, so a value that already holds them counts them twice.
+
 ### Compact attribute formats
 
 From 0.9.0 an attribute's `format` says how its stream is stored on the GPU. The hook reads `f32` to `vec4f` as with `float32`:
