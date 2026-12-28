@@ -32,7 +32,7 @@ export interface OcclusionComparison {
   /** Frames the culling had put itself aside (stats.suspended). */
   suspended: number;
   /** The variant's changes: the frame, CPU milliseconds of its draw and of the next without and with occlusion, and the instances counted hidden 8 frames on. */
-  steps: { frame: number; name: string; off: number[]; on: number[]; hidden?: number }[];
+  steps: { frame: number; name: string; off: number[]; on: number[]; hidden?: number; layouts?: number }[];
   /** Median CPU milliseconds of a draw without and with occlusion, and the mean over the frames no change was made near. */
   medianMs: number[];
   meanMs: number[];
@@ -81,7 +81,7 @@ export async function compareOcclusion(
         times[1].push(on.drawMs);
         if (name !== null) result.steps.push({ frame: f, name, off: [], on: [] });
         if (on.culling?.stats.suspended) result.suspended++;
-        for (const step of result.steps) if (f === step.frame + 8 && on.culling) step.hidden = on.culling.stats.hidden;
+        for (const step of result.steps) if (f === step.frame + 8 && on.culling) { step.hidden = on.culling.stats.hidden; step.layouts = on.culling.stats.layouts; }
         const x = a.engineDepth!, y = b.engineDepth!;
         let farther = 0, nearer = 0;
         for (let i = 0; i < x.length; i++) {

@@ -116,13 +116,15 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
       instanceTrs: scene.transforms.subarray(slot * 8, (slot + count) * 8),
       jointRotations: new Float32Array(0), lightPositions: track.lightPositions,
     };
+    // View lists are drawn without temporal antialiasing here: the comparison reads one unjittered image.
+    if (extras.mirrorPose !== null) engine.post.taa = false;
     const camera = engine.createCamera(manifest.fovY, manifest.near);
     let size: [number, number] = [width, height], drawMs = 0;
     const mirror = engine.createCamera(manifest.fovY, manifest.near);
     if (extras.mirrorPose) lookAt(mirror, ...extras.mirrorPose[0], ...extras.mirrorPose[1]);
     const views = extras.mirrorPose === null ? null : await engine.prepareViews(scene, [
       { camera: mirror, destination: extras.target, mask: 1 },
-      { camera, temporalScale: 1, rect: { x: 0, y: 0, width, height } },
+      { camera, rect: { x: 0, y: 0, width, height } },
     ]);
     return {
       canvas, engine, scene, culling, camera, track, arrays,
@@ -165,7 +167,9 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
  * the same state however long loading took.
  */
 export async function settle(player: Player): Promise<void> {
-  for (let i = 0; player.engine.stats.taa.historyFrames < 2; i++) {
+  // Without temporal antialiasing there is no history to wait for, only the targets' first frames.
+  const held = (): boolean => (player.engine.post.taa ? player.engine.stats.taa.historyFrames >= 2 : player.engine.stats.frame >= 4);
+  for (let i = 0; !held(); i++) {
     if (i > 600) throw new Error('temporal antialiasing did not start');
     await new Promise(requestAnimationFrame);
     player.draw(0);
