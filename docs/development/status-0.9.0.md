@@ -181,13 +181,13 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| U1-0 Depth and motion inputs | A | partial | [TAA](../../src/render/taa-frame.ts) writes motion; no dilated depth or disocclusion targets. |
-| U1-J Jitter phase count | A | partial | [`taaJitterLength`](../../src/render/taa-math.ts) gives it; checks inside the new mode are missing. |
-| U1-B Material sampling bias | A | absent | No variant in [the forward shader](../../shaders/forward.wgsl.ts). |
-| U1-1 Single-sample main camera and benchmark adapter | A | absent | [Canvas views](../../src/render/view-plan.ts) keep a temporal scale of 1. |
-| U1-2 Motion and jitter reuse | A | partial | [Motion passes](../../src/render/taa-frame.ts) exist without mapping between two output scales. |
-| U1-3 Accumulation | A | partial | [The resolve](../../shaders/taa.wgsl.ts) clips colour; no thin-feature tracking or confidence. |
-| U1-4 Output-size history and pass order | A | partial | The resolve runs [before DoF and bloom](../../src/render/post-chain.ts) at render size. |
+| U1-0 Depth and motion inputs | A | done | Dilated depth and motion and a disocclusion mask in [the upscaling shaders](../../shaders/upscale.wgsl.ts); movers keep their own previous depth. |
+| U1-J Jitter phase count | A | done | Phase count and coverage at every scale on [the page](../../examples/upscale-check/main.ts). |
+| U1-B Material sampling bias | A | done | `mipBias`: log2(scale) − 1 below scale 1, 0 in every other frame ([tests](../../test/render/upscale.test.ts)). A variant first compiled later has none. |
+| U1-1 Single-sample main camera and benchmark adapter | A | done | `createEngine({ msaa: 1 })` with `createUpscaler` of [`zorzajs/upscale`](../reference/api/upscale.md); the adapted control runs on [the page](../../examples/upscale-check/main.ts). |
+| U1-2 Motion and jitter reuse | A | done | Motion maps between the two frames' rectangles and removes jitter once ([maths tests](../../test/render/upscale-math.test.ts)). |
+| U1-3 Accumulation | A | done | Clipping, confidence, thin-feature locks and disocclusion in [the shaders](../../shaders/upscale.wgsl.ts); a post that left leaves no ghost on [the page](../../examples/upscale-check/main.ts). |
+| U1-4 Output-size history and pass order | A | done | Output-size history before DoF, bloom and output, sharpening outside it ([the pass](../../src/render/upscale-webgpu.ts)); background, glass, volume and views are on [the page](../../examples/upscale-check/main.ts). |
 | U2-1 Reactive mask | A | absent | No mask in [the forward pass](../../src/render/forward-pass.ts). |
 | U2-2 Independent histories | A | partial | [Views](../../src/render/views-webgpu.ts) keep TAA histories apart; the new mode does not exist. |
 | U2-3 Dynamic resolution | A | partial | [The controller](../../src/render/post-dynres.ts) works, but history restarts on a scale change. |
@@ -233,8 +233,8 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | M2-6 Upscaler comparison | A | absent | Needs U1 and the pinned reference adapter ([criteria](plan-0.9.0.md#proposed-acceptance-criteria)). |
 | M2-7 Visibility correctness | independent | partial | No sample missing on [all five tracks](../../bench/tracks/compare-occlusion.ts); [the page](../../examples/occlusion-check/main.ts) is equal at 1 and 4 samples. Shadows are not compared separately. |
 | M2-8 Visibility cost | independent | partial | Fails, in preliminary timings: city −21% (target −30%), interior +7% (−30%), open field +74% (at most +3%). So [the culling](../reference/api/occlusion.md) is opt-in. |
-| M2-9 Reconstruction quality | A | absent | [The rail comparison](../../test/render/flight-rail-compare.ts) is a starting control. |
-| M2-10 Reconstruction cost | A | absent | Needs U1 ([criteria](plan-0.9.0.md#proposed-acceptance-criteria)). |
+| M2-9 Reconstruction quality | A | partial | Moving edges −21% at 50% and −12% at 75% against the control, with less change between frames ([page](../../examples/upscale-check/main.ts)). Fails at 50%: rail contrast 0.375 against 0.397. |
+| M2-10 Reconstruction cost | A | partial | Preliminary only, on a shared machine; `?bench=cost` of [the page](../../examples/upscale-check/main.ts) waits for a quiet one. |
 | M2-11 Measurement quality | A | partial | [The gate](../../tools/bench/gate.ts) pairs runs; the Apple Metal half is open. |
 | M2-12 Compatibility and published record | A | absent | Runs last, on the finished features ([criteria](plan-0.9.0.md#proposed-acceptance-criteria)). |
 
