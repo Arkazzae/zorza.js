@@ -1,5 +1,5 @@
 // Fits the linearly transformed cosines table of the area lights (src/lights/ltc-table.ts) from the engine's own GGX
-// lobe (src/render/brdf.ts): node tools/fit-ltc.ts. Deterministic: fixed stratified samples and a fixed search.
+// lobe (src/render/material-layout.ts): node tools/fit-ltc.ts. Deterministic: fixed stratified samples and a fixed search.
 //
 // Method: E. Heitz, J. Dupuy, S. Hill and D. Neubelt, "Real-Time Polygonal-Light Shading with Linearly Transformed
 // Cosines", SIGGRAPH 2016. For each roughness and view angle a matrix M turns the clamped cosine distribution into the
