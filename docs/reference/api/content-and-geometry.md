@@ -40,7 +40,7 @@ Omit `materials` to use one default material at index 0. Omit `textures`, `stati
 | --- | --- | --- |
 | `StaticInstanceDesc` | `mesh` | `position` = `[0, 0, 0]`, `rotation` = `[0, 0, 0, 1]`, `scale` = `1`. Omit `materials` for the mesh's materials, `tint` for white, `user` for 0, 0, 0 (the values [hooks](shaders-and-hooks.md#portable-shader-hooks) read; a placement with them is never merged), `fields` for the defaults of the scene's instance fields (`SceneOptions.instanceFields`, by name; a placement with them is never merged), `lightmap` for unbaked lighting, `lightMask` for all channels, `castShadows` for true, and `morphWeights` for the mesh's defaults. |
 | `MaterialDesc` | — | See material defaults below. |
-| `TextureDesc` | `usage` and one of `image`, `bytes` with `mime`, `compressed` or `texels` | `name` = `texture${index}`, `mipmaps` = true (false for `texels`), `compress` = false ([compressed while it loads](#pictures-compressed-while-they-load)). `colorSpace` is sRGB for base color, emissive and specular, or linear for normal, ORM, transmission and thickness. An explicit color space must match the usage. |
+| `TextureDesc` | `usage` and one of `image`, `bytes` with `mime`, `compressed` or `texels` | `name` = `texture${index}`, `mipmaps` = true (false for `texels`), `compress` = false ([compressed while it loads](#pictures-compressed-while-they-load)), `resize` = true ([kept at its own size](#textures-a-tier-must-not-shrink)). `colorSpace` is sRGB for base color, emissive and specular, or linear for normal, ORM, transmission and thickness. An explicit color space must match the usage. |
 | `LightDesc` | `kind` and the fields for that kind | Linear white, intensity `1`, layer `0`, all channels, shadows off. |
 | `MeshDesc` | Name, quantized vertex and index buffers, ranges and submeshes | Optional bounds, vertex colors, morph targets, secondary material UVs and verified indices. Use `buildMesh` to create the buffers from arrays. |
 
@@ -52,6 +52,16 @@ A static's scale can be a number or three axis scales. Each scale component must
 
 - **Formats ([variant formats](../pack-format.md#texture-variants)):** `'bc7-rgba-unorm-srgb'`, `'bc7-rgba-unorm'`, `'bc5-rg-unorm'`; `'astc-<W>x<H>-unorm-srgb'` / `'astc-<W>x<H>-unorm'` (all 14 footprints `4x4`–`12x12`); `'etc2-rgb8unorm-srgb'`, `'etc2-rgb8unorm'`, `'etc2-rgba8unorm-srgb'`, `'etc2-rgba8unorm'`, `'eac-rg11unorm'`.
 - **Usage & limits:** sRGB formats serve `color`, `emissive`, and `specular`; linear formats serve `orm`, `transmission`, and `thickness`; BC5, linear ASTC (X in R, Y in G), or EAC RG11 serve normal maps. Levels exceeding the tier texture limit are dropped while remaining levels stay in whole blocks; `createScene` fails naming the texture if no valid level fits the device limit or the device lacks the format family (`engine.caps.bc`, `.astc`, `.etc2`).
+
+### Textures a tier must not shrink
+
+Each quality tier has a largest texture side, from 1024 texels on `low` to 4096 on `ultra`, and a larger picture is shrunk to it. That mixes neighbouring texels, which spoils a text atlas, a lookup or control map and any texture that holds data. `resize: false` keeps the size on every tier. From 0.9.0.
+
+```ts
+const atlas: TextureDesc = { usage: 'color', image, resize: false };
+```
+
+It holds for pictures and for block-compressed levels, such as a pack's variants. The device's own limit still applies: past it the texture is shrunk and one console warning names it. Mip levels are still made unless `mipmaps` is `false`, which a data texture usually wants.
 
 ### Pictures compressed while they load
 
