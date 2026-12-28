@@ -152,7 +152,7 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
   const cache = r.cache, device = r.device, post = r.post;
   beginLoad(cache);
   try {
-    const velocity = editedCache(cache, editedDevice(device, (text) => velocityDepthWgsl(text), (d) => ({
+    const velocity = editedCache(cache, editedDevice(device, (text) => (text.includes(MOTION_ALONE) ? velocityDepthWgsl(text) : text), (d) => ({
       ...d,
       fragment: d.fragment && {
         ...d.fragment,
@@ -478,13 +478,13 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
       get viewScale() { return upscaling ? rasterWidth / ow : 0; },
       prepare: (_device: GPUDevice, m: GpuMemory, s: PostSettings, t: RenderTargets) => prepare(m, s, t),
       encode: (encoder: GPUCommandEncoder, t: RenderTargets) => (upscaling ? encode(encoder, t) : stock.encode(encoder, t)),
-      begin: (...args: Parameters<TaaFrame['begin']>) => {
-        active().begin(...args);
-        const [, , , rw, , f, , on] = args;
+      // Every argument by name: a rest parameter would allocate an array each frame.
+      begin: ((record, camScene, camera, rw, rh, f, st, on) => {
+        active().begin(record, camScene, camera, rw, rh, f, st, on);
         const bias = upscaling && on ? materialBias(rw / ow) : 0;
         f[F_JITTER + 2] = bias;
         handle.mipBias = bias;
-      },
+      }) satisfies TaaFrame['begin'],
       snapshot: (s: RenderScene, hold?: boolean) => active().snapshot(s, hold),
       cut: () => { stock.cut(); up.cut(); },
       forScene: async (s: RenderScene) => {
