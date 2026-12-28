@@ -65,7 +65,7 @@ export function extrasOf(variant: Variant | undefined, manifest: TrackManifest, 
     return {
       // Its own visibility bit, which the mirror's view leaves out: a view cannot draw what samples its own target.
       content: { ...content, textures, materials, meshes, statics: [...content.statics!, { mesh: meshes.length - 1, materials: [materials.length - 1], position: at.position, rotation: yawed(at.yaw), visibility: 2 }] },
-      steps: none.steps, target: textures.length - 1, mirrorPose: [[...target] as Vec, [...eye] as Vec],
+      steps: none.steps, target: textures.filter((t) => "target" in t).length - 1, mirrorPose: [[...target] as Vec, [...eye] as Vec],
     };
   }
   const frame = (part: number): number => Math.floor(length * part);
@@ -83,8 +83,18 @@ export function extrasOf(variant: Variant | undefined, manifest: TrackManifest, 
     mesh: small, materials: [colour],
     position: [x + ((i / 3 | 0) % 8 - 4) * chunkSize + (i % 3) * chunkSize * 0.2, y + (i % 3) * chunkSize * 0.05, z + ((i / 24 | 0) - 4) * chunkSize + chunkSize * 0.3],
   }));
+  // One cell of its own, which commits of a single chunk add and remove while the sixty-four stand.
+  const one = (group: number, cell: number): NonNullable<Step['add']>[number] => ({
+    group, statics: [0, 1, 2].map((i): StaticInstanceDesc => ({ mesh: small, materials: [colour], position: [x + (cell + i * 0.2) * chunkSize, y, z + 6 * chunkSize] })),
+  });
+  const single: [number, Step][] = [0, 1, 2, 3, 4, 5].map((i) => {
+    const at = i < 3 ? behind + 4 + i * 4 : open + 2 + (i - 3) * 3;
+    const group = 10 + (i >> 1);
+    return [at, i % 2 === 0 ? { name: 'one chunk added', add: [one(group, i)] } : { name: 'one chunk removed', remove: [group] }];
+  });
   const hidden = Array.from({ length: 15 }, (_, i): StaticInstanceDesc => ({ mesh: small, materials: [colour], position: ahead(manifest, walled, 0.4, (i % 5 - 2) * 0.12, ((i / 5 | 0) - 1) * 0.1).position }));
   const steps = new Map<number, Step>([
+    ...single,
     [added, { name: 'sixty chunks added', add: [{ group: 1, statics: zone }] }],
     [walled, { name: 'a wall added in front of what is seen', add: [{ group: 2, statics: [wallAt(wall)] }] }],
     [behind, { name: 'statics added behind the wall', add: [{ group: 3, statics: hidden }] }],
