@@ -7,7 +7,7 @@ import type { PreparedEdit, RenderBackend, SceneCore } from './render/backend.ts
 import type { GlBackend } from './render/gl/renderer.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import type { SceneContent } from './scene-contract/content-types.ts';
-import { forgetReleasedItems } from './render/dynamic-draws.ts';
+import { forgetReleasedItems } from './render/edit-dynamic.ts';
 import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
 import type { MaterialEntry, Material } from './scene/material-object.ts';
 import { indexByName, type NamedObjects } from './scene/instance-transform.ts';

@@ -558,6 +558,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/scene/edit-ledger.ts', why: 'scene edits (RFC 22): what an editable scene owns' },
   { path: 'src/render/edit-build.ts', why: 'construction state only for editable WebGPU scenes' },
   { path: 'src/render/edit-webgpu.ts', why: 'scene edits (RFC 22) on WebGPU' },
+  { path: 'src/render/edit-dynamic.ts', why: 'scene edits (RFC 22): the dynamic set' },
   { path: 'src/render/edit-statics.ts', why: 'scene edits (RFC 22): statics' },
   { path: 'src/render/edit-arena.ts', why: 'scene edits (RFC 22): the mesh arena' },
   { path: 'src/render/edit-grow.ts', why: 'scene edits (RFC 22): a growing material set' },

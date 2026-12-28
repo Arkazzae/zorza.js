@@ -113,7 +113,7 @@ import type { DynamicMorph, MorphBlockStore, MorphTables, WebGpuMorphStore } fro
 import { morph } from './morph-load.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 import { ALL_VISIBILITY, checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
-import { staticAxes, staticUniform, type MergedStatic } from './static-merge.ts';
+import { staticAxes, staticUniform } from './static-merge.ts';
 import {
   BLEND_KEY, blendDepth, CLASS_NO_CAST, createKeySorter, GLASS_KEY, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, NO_CAST_KEY, signedItemKey, signedStateKey, sortKeys,
   type KeySorter,
@@ -868,7 +868,7 @@ export interface SpawnOptions {
 }
 
 /** Queues item `it`'s record for upload. */
-function markCold(set: DynamicSet, it: number): void {
+export function markCold(set: DynamicSet, it: number): void {
   if (set.coldMark[it] !== 0) return;
   set.coldMark[it] = 1;
   set.coldList[set.coldCount++] = it;
@@ -963,52 +963,6 @@ function pushFree(set: DynamicSet, slot: number): void {
   if (tail >= 0) info[tail * SLOT_INFO + S_NEXT] = slot; else set.sigHead[b] = slot;
   set.sigTail[b] = slot;
   set.freeCount++;
-}
-
-/**
- * Lets no released slot keep its items for a later spawn (itemsMatch compares an item's geometry row and material
- * word): a scene edit released materials, and a later one may give a released material's slot (SceneCore.materialSlot)
- * to another, whose keys, variant and blend state the items would not hold. Each such slot's next spawn writes its
- * items afresh, as one of another kind does. One pass over the free queues.
- */
-export function forgetReleasedItems(set: DynamicSet): void {
-  const info = set.slotInfo;
-  for (let b = 0; b < set.sigCount; b++) {
-    // An epoch of −1, which no count of rebuilds equals; bit 0 is kept.
-    for (let slot = set.sigHead[b]; slot >= 0; slot = info[slot * SLOT_INFO + S_NEXT]) info[slot * SLOT_INFO + S_STATE] |= -2;
-  }
-}
-
-/**
- * Writes again what every live instance of arena mesh `mesh` holds of the mesh (its dequantisation and uv0 range from
- * MeshArena.meshInfo, which writeItem folds the material's placement and the instance's UV transform into), after a
- * scene edit replaced the mesh's vertices and ranges in its rows. Everything else the instances hold stays: rows,
- * keys, material, tint, user values, UV transform. Queues their records for upload. One pass over the slots.
- */
-export function refreshMeshRecords(set: DynamicSet, arena: MeshArena, materials: MaterialSet, mesh: number): void {
-  const f = set.records, u32 = set.recordsU32, uvx = set.uvx;
-  for (let slot = 1; slot < set.count; slot++) {
-    if (set.mesh[slot] !== mesh || set.handles[slot] === 0) continue;
-    set.cullRadius[slot] = arena.cullRadius[mesh] + slotDisplacement(set, materials, slot);
-    let it = set.firstItem[slot];
-    for (let s = 0, n = set.itemCount[slot]; s < n; s++, it = set.itemNext[it]) {
-      const o = it * INSTANCE_FLOATS, material = u32[o + I_MATERIAL], w = u32[o + I_POS_SCALE + 3];
-      writeInstanceFloats(f, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, set.tint, slot * 4);
-      u32[o + I_POS_SCALE + 3] = w;
-      if (materials.uvFold[material] !== 0) foldUv(f, o, materials.uv, material * 4);
-      if (uvx !== null && uvx.on[slot] !== 0) foldUv(f, o, uvx.values, slot * UV_FLOATS);
-      markCold(set, it);
-    }
-    markDirty(set, slot);
-  }
-}
-
-/**
- * Forgets the bucket the set keeps for arena mesh `mesh` (meshBucket, which lets a spawn skip its checks): a scene edit
- * gave the index of a released mesh to another, whose submeshes, materials and kind are its own.
- */
-export function forgetMesh(set: DynamicSet, mesh: number): void {
-  if (mesh < set.meshBucket.length) set.meshBucket[mesh] = -1;
 }
 
 /** Takes the oldest free slot of bucket b (which must hold one). */
@@ -1123,7 +1077,7 @@ function initStretch(st: DynamicStretch, slot: number, stretch: boolean): void {
 }
 
 /** Queues slot h's ratios for upload (allocation-free). */
-function markStretchDirty(st: DynamicStretch, h: number): void {
+export function markStretchDirty(st: DynamicStretch, h: number): void {
   if (st.dirty[h] !== 0) return;
   st.dirty[h] = 1;
   st.dirtyList[st.dirtyCount++] = h;
@@ -1620,7 +1574,7 @@ export function checkHoles(set: DynamicSet): void {
  * enters a view unmarked while another leaves it would go unseen. Not markDirty: nothing moved
  * (no upload, and attachments count the moves of their parents there). Allocation-free.
  */
-function markChanged(set: DynamicSet, h: number): void {
+export function markChanged(set: DynamicSet, h: number): void {
   if (set.changed[h] !== 0 || !set.markChanges) return;
   set.changed[h] = 1;
   set.changedList[set.changedCount++] = h;
@@ -1941,7 +1895,7 @@ export function setDynamicVisible(set: DynamicSet, _arena: MeshArena, h: number,
 }
 
 /** 1 when the ratios of slot h have an odd number of negative components (the shader's mirror test). */
-function mirrorOf(r: Float32Array, h: number): number {
+export function mirrorOf(r: Float32Array, h: number): number {
   const o = h * STRETCH_FLOATS;
   return (r[o] < 0 ? 1 : 0) ^ (r[o + 1] < 0 ? 1 : 0) ^ (r[o + 2] < 0 ? 1 : 0);
 }
@@ -2032,22 +1986,6 @@ export function writeUniformScale(set: DynamicSet, h: number, s: number): void {
   markStretchDirty(st, h);
   if (set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) markChanged(set, h);
   setMirrored(set, h, st.mirrored[h] ^ 1);
-}
-
-/**
- * Ratios of stretch-capable slot h written by the attachment resolver (its world under a stretched parent): queued for
- * upload when they changed, a tracked caster marked changed, the items moved to the other rows when the mirror flips.
- * Pass the source array and offset so a non-inlined call never boxes fractional ratios.
- */
-export function setSlotRatios(set: DynamicSet, h: number, source: Float64Array, offset: number): void {
-  const rx = source[offset], ry = source[offset + 1], rz = source[offset + 2];
-  const st = set.st!, r = st.ratios, o = h * STRETCH_FLOATS;
-  if (r[o] === Math.fround(rx) && r[o + 1] === Math.fround(ry) && r[o + 2] === Math.fround(rz)) return;
-  r[o] = rx; r[o + 1] = ry; r[o + 2] = rz;
-  markStretchDirty(st, h);
-  if (set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) markChanged(set, h);
-  const m = mirrorOf(r, h);
-  if (m !== st.mirrored[h]) setMirrored(set, h, m);
 }
 
 /**
@@ -2501,35 +2439,6 @@ export function roughGlassVisible(set: DynamicSet, roughMaterials: Uint8Array): 
     if (roughMaterials[recordsU32[drawOrder[i] * INSTANCE_FLOATS + I_MATERIAL]] === 1) return true;
   }
   return false;
-}
-
-/**
- * Spawns one instance of each merged static mesh (static-merge.ts MergedStatic; arena mesh `meshBase + m.mesh`), as a
- * renderer that draws statics through the dynamic set does with a chunk's merged geometry: unrotated and unscaled at
- * `at[3 m.mesh ..]` (the merge baked the placements in; the mesh is centred there, since the per-frame cull's sphere is
- * centred on the instance origin), with the group's material, tint and light mask, casting when its chunk casts
- * (`chunkCasts`), with its chunk's visibility bits (`chunkVisibility`, null when every static has the default), and its
- * lightmap atlas at the identity placement (uv1 already holds the atlas coordinates). Marked as the renderer's
- * (staticSlot). Returns the slots.
- */
-export function spawnMergedStatics(
-  set: DynamicSet, arena: MeshArena, materials: MaterialSet, merged: readonly MergedStatic[], meshBase: number, chunkCasts: ArrayLike<number>,
-  chunkVisibility: ArrayLike<number> | null, at: ArrayLike<number>,
-): number[] {
-  const slots: number[] = [];
-  for (const m of merged) {
-    // The merged mesh's one submesh has the group's material as its own.
-    const slot = spawnDynamic(set, arena, materials, meshBase + m.mesh, {
-      tint: m.tint, lightMask: m.lightMask, castShadows: chunkCasts[m.chunk] !== 0, visibility: chunkVisibility?.[m.chunk],
-    });
-    set.staticSlot[slot] = 1;
-    slots.push(slot);
-    const o = m.mesh * 3;
-    writeTransform(set.transforms, slot, at[o], at[o + 1], at[o + 2], 0, 0, 0, 1, 1);
-    markDirty(set, slot);
-    if (m.atlas >= 0) setDynamicLightmap(set, slot, m.atlas, 1, 1, 0, 0);
-  }
-  return slots;
 }
 
 /**

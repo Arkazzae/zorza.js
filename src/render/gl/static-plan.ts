@@ -13,14 +13,14 @@
 
 import * as aabb from '../../core/math/aabb.ts';
 import * as mat34 from '../../core/math/mat34.ts';
-import { slotDisplacement, type DynamicSet } from '../dynamic-draws.ts';
-import { TRANSFORM_FLOATS } from '../instance-layout.ts';
+import { markDirty, setDynamicLightmap, slotDisplacement, spawnDynamic, type DynamicSet } from '../dynamic-draws.ts';
+import { TRANSFORM_FLOATS, writeTransform } from '../instance-layout.ts';
 import type { MeshArena } from '../meshes.ts';
 import type { ResolvedContent } from '../content-defaults.ts';
 import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import type { HookDef } from '../hooks.ts';
 import { ALPHA_BLEND, FEATURE_GLASS, FEATURE_IMPOSTOR, type MaterialSet, type MaterialTables } from '../materials.ts';
-import { planStatics, type StaticPlan } from '../static-merge.ts';
+import { planStatics, type MergedStatic, type StaticPlan } from '../static-merge.ts';
 
 /** How a WebGL 2 scene places its statics. */
 export interface GlStaticPlan {
@@ -97,4 +97,33 @@ export function fitGlStaticBounds(out: Float32Array, dyn: DynamicSet, arena: Mes
     aabb.transformMat34(world, local, m34);
     aabb.union(out, out, world);
   }
+}
+
+/**
+ * Spawns one instance of each merged static mesh (static-merge.ts MergedStatic; arena mesh `meshBase + m.mesh`), as a
+ * renderer that draws statics through the dynamic set does with a chunk's merged geometry: unrotated and unscaled at
+ * `at[3 m.mesh ..]` (the merge baked the placements in; the mesh is centred there, since the per-frame cull's sphere is
+ * centred on the instance origin), with the group's material, tint and light mask, casting when its chunk casts
+ * (`chunkCasts`), with its chunk's visibility bits (`chunkVisibility`, null when every static has the default), and its
+ * lightmap atlas at the identity placement (uv1 already holds the atlas coordinates). Marked as the renderer's
+ * (staticSlot). Returns the slots.
+ */
+export function spawnMergedStatics(
+  set: DynamicSet, arena: MeshArena, materials: MaterialSet, merged: readonly MergedStatic[], meshBase: number, chunkCasts: ArrayLike<number>,
+  chunkVisibility: ArrayLike<number> | null, at: ArrayLike<number>,
+): number[] {
+  const slots: number[] = [];
+  for (const m of merged) {
+    // The merged mesh's one submesh has the group's material as its own.
+    const slot = spawnDynamic(set, arena, materials, meshBase + m.mesh, {
+      tint: m.tint, lightMask: m.lightMask, castShadows: chunkCasts[m.chunk] !== 0, visibility: chunkVisibility?.[m.chunk],
+    });
+    set.staticSlot[slot] = 1;
+    slots.push(slot);
+    const o = m.mesh * 3;
+    writeTransform(set.transforms, slot, at[o], at[o + 1], at[o + 2], 0, 0, 0, 1, 1);
+    markDirty(set, slot);
+    if (m.atlas >= 0) setDynamicLightmap(set, slot, m.atlas, 1, 1, 0, 0);
+  }
+  return slots;
 }

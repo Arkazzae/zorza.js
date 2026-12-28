@@ -35,7 +35,7 @@ import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } fro
 import { fail } from '../core/assert.ts';
 import { placeMeshBytes, prepareStatics, publishStatics, type PreparedStatics } from './edit-statics.ts';
 import { freeArenaMesh, MESH_TABLES, moveMeshRows, placeInArena, replaceInArena, type PreparedMeshes } from './edit-arena.ts';
-import { forgetMesh, refreshMeshRecords } from './dynamic-draws.ts';
+import { forgetMesh, refreshMeshRecords } from './edit-dynamic.ts';
 import { prepareVertexUpdates, publishVertexUpdates, type VertexWrite } from './edit-updates.ts';
 import { prepareTextureWrites, writeRectangles, type PreparedWrites } from './edit-writes.ts';
 import { encodeChunksAgain, growMaterialGroups, grownCount, publishGrowth, widenedTables, type GrownMaterials, type RegrownChunk } from './edit-grow.ts';
