@@ -246,6 +246,57 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     draw(scene);
   });
 
+  on('hooked materials and KHR lobes in one edit keep their own parameter blocks, also in each other\'s slots', undefined, async ({ publish, draw }, create) => {
+    const cloth: MaterialDesc = { name: 'cloth', sheen: { color: [1, 0.5, 0.25], roughness: 0.5 } };
+    const scene = await create(content([cloth]), { hooks: [SWAY] });
+    draw(scene);
+    const set = scene.internal.materials, slot = (i: number): number => scene.internal.materialSlot![i];
+    const blockOf = (i: number, region: number): number[] => {
+      const at = (region * set.count + slot(i)) * MATERIAL_FLOATS;
+      return [...set.data.subarray(at, at + MATERIAL_FLOATS)];
+    };
+    const regions = set.data.length / (MATERIAL_FLOATS * set.count), empty = new Array<number>(MATERIAL_FLOATS).fill(0);
+    assert.ok(regions > REGION_HOOK + 1, 'the lobes\' regions follow the hook\'s');
+    const lobes = (i: number): number[][] => Array.from({ length: regions - REGION_HOOK - 1 }, (_, k) => blockOf(i, REGION_HOOK + 1 + k));
+    let hooked = -1, lobed = -1;
+    const place = (e: SceneEdit): void => {
+      e.addStatics([{ mesh: 0, position: [0, 0, 4], materials: [hooked], group: 1 }, { mesh: 0, position: [0, 0, 8], materials: [lobed], group: 1 }]);
+    };
+    const check = (k: number): void => {
+      assert.equal(param(scene, hooked), k);
+      assert.deepEqual(lobes(hooked), lobes(hooked).map(() => empty), 'a hooked material has no lobe');
+      assert.deepEqual(blockOf(lobed, REGION_HOOK), empty, 'a lobe material has no hook parameter');
+      assert.deepEqual(lobes(lobed), lobes(1), 'its lobe is the build\'s');
+      assert.equal(set.features2Of[slot(hooked)], 0);
+      assert.equal(set.features2Of[slot(lobed)], set.features2Of[1]);
+      assert.deepEqual([set.hookOf![slot(lobed)], set.hookParamsOf![slot(lobed)].length], [0, 0]);
+    };
+    await publish(scene, (e) => {
+      hooked = e.addMaterials([{ name: 'sway', hook: 'sway', hookParams: { k: 0.5 } }], { group: 1 });
+      lobed = e.addMaterials([{ ...cloth, name: 'velvet' }], { group: 1 });
+      place(e);
+    });
+    check(0.5);
+    const were = [slot(hooked), slot(lobed)];
+    await publish(scene, (e) => { e.releaseGroup(1); });
+    await publish(scene, (e) => {
+      lobed = e.addMaterials([{ ...cloth, name: 'velvet' }], { group: 1 });
+      hooked = e.addMaterials([{ name: 'sway', hook: 'sway', hookParams: { k: 0.25 } }], { group: 1 });
+      place(e);
+    });
+    assert.deepEqual([slot(lobed), slot(hooked)], were, 'each has the other\'s slot');
+    check(0.25);
+  });
+
+  on('a material that needs regions the scene lacks is the one the message names, not a hooked one beside it', undefined, async ({ publish, draw }, create) => {
+    const scene = await create(content(), { hooks: [SWAY] });
+    draw(scene);
+    await assert.rejects(publish(scene, (e) => { e.addMaterials([{ name: 'sway', hook: 'sway' }, { name: 'cloth', sheen: { color: [1, 1, 1], roughness: 0.5 } }]); }),
+      /material 2 \(cloth\) needs parameter regions .*add it at createScene/);
+    draw(scene);
+    await publish(scene, (e) => { e.addMaterials([{ name: 'sway', hook: 'sway' }]); });
+  });
+
   on('what a hooked material cannot be is refused at the call that stages it, with createScene\'s message', undefined, async ({ engine, draw }, create) => {
     const hooks = [SWAY, TINT, LIT, HEAT];
     const scene = await create(content(), { hooks });

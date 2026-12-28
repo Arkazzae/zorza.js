@@ -434,10 +434,14 @@ async function prepareGlMaterials(
   const all = Array.from({ length: n }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
   resolved.forEach((m, k) => { all[slots[k]] = m; });
   const tables = buildResolvedMaterialTables(all, textureCount, edits.fogSpace, edits.glassFallback, edits.needsSecondary, edits.hooks);
-  const regions = tables.data.length / (MATERIAL_FLOATS * n), setRegions = set.data.length / (MATERIAL_FLOATS * set.count);
+  const setRegions = set.data.length / (MATERIAL_FLOATS * set.count);
+  const lacksRoom = (t: MaterialTables, count: number): boolean => t.data.length / (MATERIAL_FLOATS * count) > setRegions;
+  const lacks = lacksRoom(tables, n);
   for (const [k, m] of resolved.entries()) {
     const i = slots[k], why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
-      : regions > setRegions ? 'needs parameter regions the scene was built without' : null;
+      // The tables answer for all of them: the message names the material that needs the room, by its own.
+      : lacks && lacksRoom(buildResolvedMaterialTables([m], textureCount, edits.fogSpace, edits.glassFallback, false, edits.hooks), 1)
+        ? 'needs parameter regions the scene was built without' : null;
     if (why !== null) fail(`scene edit: material ${first + k} (${m.name}) ${why}; add it at createScene`);
   }
   for (let i = 0; i < edits.materials.length; i++) {

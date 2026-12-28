@@ -342,13 +342,17 @@ async function prepareMaterials(
   for (const { index, desc } of added) textureDescs[index] = desc;
   const tables = buildResolvedMaterialTables(all, textures.length, edits.fogSpace, edits.glassFallback, edits.needsSecondary, edits.hooks);
   // The others draw as they did: their words, classes and the scene's parameter regions stay.
-  const regions = tables.data.length / (MATERIAL_FLOATS * n), setRegions = set.data.length / (MATERIAL_FLOATS * set.count);
-  const separateShadow = set.shadowBindGroups !== set.bindGroups;
+  const setRegions = set.data.length / (MATERIAL_FLOATS * set.count), separateShadow = set.shadowBindGroups !== set.bindGroups;
+  // Fewer regions than the set's are fine (the rest stay zero for its slot): the scene's last hooked, specular or
+  // placed material may have been released.
+  const lacksRoom = (t: MaterialTables, count: number): boolean =>
+    t.data.length / (MATERIAL_FLOATS * count) > setRegions || ((t.specular || t.clearcoat === true) && !separateShadow);
+  const lacks = lacksRoom(tables, n);
   for (const [k, m] of resolved.entries()) {
     const i = slots[k], why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
-      // Fewer regions than the set's are fine (the rest stay zero for its slot): the scene's last hooked, specular or
-      // placed material may have been released.
-      : regions > setRegions || ((tables.specular || tables.clearcoat === true) && !separateShadow) ? 'needs parameter regions or shadow groups the scene was built without' : null;
+      // The tables answer for all of them: the message names the material that needs the room, by its own.
+      : lacks && lacksRoom(buildResolvedMaterialTables([m], textures.length, edits.fogSpace, edits.glassFallback, false, edits.hooks), 1)
+        ? 'needs parameter regions or shadow groups the scene was built without' : null;
     if (why !== null) fail(`scene edit: material ${first + k} (${m.name}) ${why}; add it at createScene`);
   }
   for (let i = 0; i < edits.materials.length; i++) {
