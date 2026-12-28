@@ -269,7 +269,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G3 Shadows of local lights in volumes | addition | done | `localLightShadows` of [a volume](../reference/api/volumes-and-atmosphere.md); the light behind a pillar is measured on [a GPU page](../../examples/volume-shadow-check/main.ts) on both backends. |
 | G5 Which light a light hook shades | addition | done | `index`, `kind` and `dist` in [`LightHookIn`](../reference/api/shaders-and-hooks.md#the-light-in-a-light-hook), checked on [a GPU page](../../examples/light-identity-check/main.ts) on both backends. |
 | G6 Compact hook vertex attributes | addition | done | `unorm8x4`, `float16x2` and `float16x4` for [hooks, meshes and packs](../reference/api/shaders-and-hooks.md), checked on [a GPU page](../../examples/attribute-format-check/main.ts). |
-| G7 Occlusion culling beside a planar mirror | addition | absent | [`zorzajs/occlusion`](../../src/occlusion/index.ts) refuses scenes with view targets. |
+| G7 Occlusion culling beside a planar mirror | addition | done | Canvas views are culled, with their masks; views into textures are drawn whole ([reference](../reference/api/occlusion.md), [page](../../examples/occlusion-check/main.ts)). |
 | G8 One stream for hooks that share attributes | addition | done | [Streams](../../src/render/hook-streams.ts) are shared by attributes and formats: three hooks took 734 kB, now 245 kB, or 82 kB compact. |
 | G9 Merge statics that have vertex attributes | addition | absent | [Static merging](../../src/render/static-merge.ts) leaves them out. |
 | G10 Materials and textures shared between packs | addition | absent | [Each pack](../../src/pack/build.ts) holds its own. |
@@ -278,7 +278,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G13 Vertex attributes in scene edits | addition | absent | [Edits](../../src/render/edit-webgpu.ts) refuse such meshes, in added and replaced ones. |
 | G15 Change a view's mask and keep its history | addition | absent | [Prepared lists](../../src/render/views-webgpu.ts) copy the mask once. |
 | G16 `editable` in the type of scene textures | addition | done | [`SceneContent.textures`](../../src/scene-contract/content-types.ts) names it, with [a test](../../test/scene/edits.test.ts). |
-| G17 Occlusion culling of hooked statics and editable scenes | addition | absent | [The culling](../../src/render/occlusion.ts) draws every hooked material as without it. |
+| G17 Occlusion culling of hooked statics and editable scenes | addition | partial | Statics with surface and light hooks are culled and hide others, on [a page](../../examples/occlusion-check/main.ts); editable scenes are still refused. |
 | G18 Upscaling of a canvas view | addition | absent | [The upscaler](../../src/render/upscale-webgpu.ts) gives the reason `views`. |
 | S1 Hulls with an outside origin on meshes | addition | done | The side is asked from the centre of volume, in contacts, sweeps and fast motion: [tests](../../test/physics/hull-origin.test.ts). None of 720 bodies falls through, 31 did. |
 | S2 Sleep on an uneven triangle mesh | addition | done | A mesh contact keeps the points a body rests on: [tests](../../test/physics/mesh-rest.test.ts). None of 288 bodies stays awake on bumps of 4 mm, 39 did. |
