@@ -149,6 +149,7 @@ With `ResizeObserver`, a page canvas without width or height attributes follows 
 | 0.7.2 | 0.8.0 |
 | --- | --- |
 | `Scene.setScreenParam(name, x, y, z)` | `scene.screen!.params[name] = [x, y, z]`. Assign a number for an `f32`. Without a custom hook, `scene.screen` is null. |
+| `HookDesc.attributes` | Types such as `bend: 'f32'` work as before. From 0.9.0 an entry may also name [how its stream stores the values](../reference/api/shaders-and-hooks.md). |
 | `SceneOptions.screen` | One hook works as before. From 0.9.0 it also takes a [list of screen passes](../reference/api/shaders-and-hooks.md#screen-pass-lists). |
 
 ### Statistics
