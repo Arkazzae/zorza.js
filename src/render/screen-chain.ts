@@ -19,7 +19,6 @@ import { initDepthResolve } from './post-depth-pass.ts';
 import { planScreenChain, type PlannedPass, type ScreenChainPlan } from './screen-chain-plan.ts';
 import { atOutputSize, chainValues, historyHolds, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type SceneChain } from './screen-chain-shared.ts';
 import { SCREEN_DEPTH_FUNCTIONS, screenStructs, type ScreenHookDef } from './screen-hooks.ts';
-import { SCREEN_TEXTURE_TYPES } from './screen-textures.ts';
 import type { RenderTargets } from './targets.ts';
 
 const FRAGMENT = 2;
@@ -79,7 +78,7 @@ ${def.distort ? '  c = sceneTap(distort(hc));\n' : ''}`
 `;
   const typed = def.textures ?? [];
   const at = 6 + pass.sources.length;
-  const textures = typed.length === 0 ? '' : `${typed.map((t, k) => `@group(0) @binding(${at + k}) var ${t.name}: ${SCREEN_TEXTURE_TYPES[t.dimension]};\n`).join('')}@group(0) @binding(${at + typed.length}) var screenSampler: sampler;\n`;
+  const textures = typed.length === 0 ? '' : `${typed.map((t, k) => `@group(0) @binding(${at + k}) var ${t.name}: ${t.dimension === '3d' ? 'texture_3d<f32>' : 'texture_2d_array<f32>'};\n`).join('')}@group(0) @binding(${at + typed.length}) var screenSampler: sampler;\n`;
   return `// ---- screen pass ${pass.name}: hook ${def.name}
 ${FRAME_WGSL}
 ${fullscreen}

@@ -14,7 +14,6 @@ import type { TextureDesc } from '../scene-contract/content-types.ts';
 import {
   checkScreenHookDesc, screenHookOf, screenParamValues, type PendingScreenHook, type ScreenHookDef, type ScreenParamValues,
 } from './screen-hooks.ts';
-import { passTextures, textureEnvironment } from './screen-textures.ts';
 
 export const SCREEN_STAGES: readonly ScreenStage[] = ['before-temporal', 'after-temporal', 'after-output'];
 const FORMATS: readonly ScreenPassFormat[] = ['color', 'rgba8unorm', 'rgba16float', 'r8unorm'];
@@ -188,6 +187,8 @@ export async function planScreenChain(
     if (!SOURCES.includes(name) && !byName.has(name)) fail(`${where}: input ${d.aliases[i]} names an unknown pass '${name}'`);
   }
   checkCycles(drafts, byName);
+  // The checks and declarations of typed textures, for a list that names any.
+  const typed = drafts.some((d) => d.desc.textures !== undefined) ? await import('./screen-textures.ts') : null;
   const order = [...drafts].sort((a, b) => a.stage - b.stage || a.index - b.index);
   for (const [at, d] of order.entries()) for (const name of d.from) {
     const from = byName.get(name);
@@ -203,8 +204,8 @@ export async function planScreenChain(
   for (const d of order) {
     const where = `screen pass ${d.desc.name}`, hook = d.desc.hook as ScreenHookDesc | PendingScreenHook;
     const desc = 'loaded' in hook ? await hook.loaded : hook;
-    const { textures, descs } = passTextures(where, d.desc.textures, context.engineNames);
-    const environment = inputEnvironment(d.aliases) + textureEnvironment(textures);
+    const { textures, descs } = typed?.passTextures(where, d.desc.textures, context.engineNames) ?? { textures: [], descs: [] };
+    const environment = inputEnvironment(d.aliases) + (typed?.textureEnvironment(textures) ?? '');
     let def = checkScreenHookDesc(d.from.includes('depth') ? { ...desc, depth: true } : desc, context.engineNames,
       { environment, afterOutput: d.stage === 2 });
     if (textures.length > 0) def = { ...def, textures };
