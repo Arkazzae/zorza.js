@@ -31,8 +31,8 @@ import { checkStatics, DEFAULT_CLEAR_COLOR, type ResolvedContent, type ResolvedM
 import { checkLightmapSet } from '../environment.ts';
 import { createFog, type Fog } from '../fog.ts';
 export { resolveContent } from '../content-defaults.ts';
-import { createDynamicSetOn, spawnMergedStatics, spawnStatics, type DynamicSet, IDENTITY_JOINTS, JOINT_FLOATS } from '../dynamic-draws.ts';
-import { fitGlStaticBounds, planGlStatics } from './static-plan.ts';
+import { createDynamicSetOn, spawnStatics, type DynamicSet, IDENTITY_JOINTS, JOINT_FLOATS } from '../dynamic-draws.ts';
+import { fitGlStaticBounds, planGlStatics, spawnMergedStatics } from './static-plan.ts';
 import { CULL_HIERARCHY, useHierarchy, staticAxes } from '../static-merge.ts';
 import { loadMorph } from '../morph-load.ts';
 import { LIGHT_LAYERS } from '../material-layout.ts';

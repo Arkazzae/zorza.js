@@ -20,7 +20,7 @@
 // publish point; a rectangle goes up with texSubImage2D and the texture's chain is made again (generateMipmap); a
 // replaced texture has every texture set a live material draws with made again on it; a replaced mesh keeps its arena
 // index and rows, its bytes in ranges of their own, and the records of its instances, statics included, are written
-// again (dynamic-draws.ts refreshMeshRecords).
+// again (edit-dynamic.ts refreshMeshRecords).
 
 import { fail } from '../../core/assert.ts';
 import { adoptScope, createMemory, release, releaseScope, type GlBuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
@@ -30,7 +30,8 @@ import type { ArenaFree } from '../arena-pages.ts';
 import { resolveMaterial, resolveTexture, type ResolvedContent, type ResolvedMaterial, type ResolvedStatic, type ResolvedTexture } from '../content-defaults.ts';
 import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import { fitGlStaticBounds } from './static-plan.ts';
-import { despawnDynamic, forgetMesh, liveSlot, refreshMeshRecords, setDynamicScale, spawnStatics } from '../dynamic-draws.ts';
+import { despawnDynamic, liveSlot, setDynamicScale, spawnStatics } from '../dynamic-draws.ts';
+import { forgetMesh, refreshMeshRecords } from '../edit-dynamic.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from '../edit-apply.ts';
 import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';

@@ -3,7 +3,7 @@
 // (engine.ts createScene, attachments.ts useStretchAttachments), so a game without per-axis scale never downloads it.
 
 import { composeOffset, ensureSlots, parentWorld, writeChild, writeJointWorld, type Attachments, type StretchAttachments } from './attachments.ts';
-import { markDirty, setSlotRatios, STRETCH_FLOATS, TRANSFORM_FLOATS, type DynamicSet } from '../render/dynamic-draws.ts';
+import { markChanged, markDirty, markStretchDirty, mirrorOf, setMirrored, STRETCH_FLOATS, TRANSFORM_FLOATS, type DynamicSet } from '../render/dynamic-draws.ts';
 
 /** Ratios of a parent without a per-axis scale. */
 const ONE_RATIOS = new Float64Array([1, 1, 1, 0]);
@@ -235,3 +235,19 @@ function keepWorldStretched(t: Attachments, dyn: DynamicSet, row: number): void 
 
 /** What attachments.ts runs for a table with rows of kind 1. */
 export const STRETCH_ATTACHMENTS: StretchAttachments = { resolve: resolveStretched, refreshChain: refreshChainStretched, keepWorld: keepWorldStretched };
+
+/**
+ * Ratios of stretch-capable slot h written by the attachment resolver (its world under a stretched parent): queued for
+ * upload when they changed, a tracked caster marked changed, the items moved to the other rows when the mirror flips.
+ * Pass the source array and offset so a non-inlined call never boxes fractional ratios.
+ */
+function setSlotRatios(set: DynamicSet, h: number, source: Float64Array, offset: number): void {
+  const rx = source[offset], ry = source[offset + 1], rz = source[offset + 2];
+  const st = set.st!, r = st.ratios, o = h * STRETCH_FLOATS;
+  if (r[o] === Math.fround(rx) && r[o + 1] === Math.fround(ry) && r[o + 2] === Math.fround(rz)) return;
+  r[o] = rx; r[o + 1] = ry; r[o + 2] = rz;
+  markStretchDirty(st, h);
+  if (set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) markChanged(set, h);
+  const m = mirrorOf(r, h);
+  if (m !== st.mirrored[h]) setMirrored(set, h, m);
+}
