@@ -27,6 +27,8 @@ import { BASE_SLOTS, EXTRA_SLOTS, FAMILY_COLOR, FAMILY_DATA, FAMILY_NORMAL } fro
 
 const FAMILY_NAMES = ['an sRGB colour texture (color, emissive or specular)', 'a normal texture', 'a linear data texture (orm, transmission or thickness)'];
 
+/** A typed texture (TextureDesc.texels): no 2D slot takes it. */
+const FAMILY_TYPED = -1;
 const FAMILY_OF: Readonly<Record<string, number>> = {
   color: FAMILY_COLOR, emissive: FAMILY_COLOR, specular: FAMILY_COLOR,
   normal: FAMILY_NORMAL,
@@ -360,7 +362,10 @@ export function addMaterials(l: EditLedger, first: number, descs: readonly Mater
       const e = liveTexture(l, t, `${where} ${slot}`, ctx);
       if (e.family !== family) fail(`${where}: ${slot} is texture ${t} (${describeName(e.desc)}, usage ${e.desc.usage}); the slot takes ${FAMILY_NAMES[family]}`);
     }
-    for (const [slot, t] of extraSlots(d)) if (t !== undefined && t !== null) liveTexture(l, t, `${where} ${slot}`, ctx);
+    for (const [slot, t] of extraSlots(d)) if (t !== undefined && t !== null) {
+      // A typed texture of the build (usage 'data') goes only into a hook's typed slot, which edits do not fill.
+      if (liveTexture(l, t, `${where} ${slot}`, ctx).family === FAMILY_TYPED) fail(`${where}: ${slot} is texture ${t}, a typed texture; the slot takes a 2D one`);
+    }
     ctx.checks?.material?.(d, i, l.textures.length);
   }
   for (const [k, d] of descs.entries()) placeMaterial(l, first + k, d, owners);
@@ -582,8 +587,8 @@ function textureFacts(d: TextureDesc): { family: number; editable: boolean; widt
   const image = d.image as { readonly width?: unknown; readonly height?: unknown } | undefined;
   const sized = image !== undefined && image !== null && typeof image.width === 'number' && typeof image.height === 'number';
   return {
-    family: FAMILY_OF[d.usage as string] ?? FAMILY_COLOR,
-    editable: (d as EditTextureDesc).editable === true,
+    family: d.usage === 'data' ? FAMILY_TYPED : FAMILY_OF[d.usage as string] ?? FAMILY_COLOR,
+    editable: d.usage !== 'data' && (d as EditTextureDesc).editable === true,
     width: sized ? image.width as number : -1,
     height: sized ? image.height as number : -1,
   };

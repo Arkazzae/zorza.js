@@ -91,7 +91,7 @@ export { ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, viewAt, toOutputPixels, typ
 export type { GpuViewSample } from './gpu/gpu-sample.ts';
 export type { ViewRecord, ViewInvalidation } from './render/taa-math.ts';
 export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
-export type { TextureImage, TexturePixels } from './scene-contract/content-types.ts';
+export type { TexelDimension, TexelFormat, TextureImage, TexturePixels, TextureTexels } from './scene-contract/content-types.ts';
 export type { BlockFormat, CompressedLevels } from './gpu/texture-levels.ts';
 export type { LinesDesc, PrimitiveKind } from './render/lines.ts';
 export type { VolumeDensityRegion, VolumeGridSize } from './render/volume-density.ts';

@@ -104,6 +104,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('pass-chain-check', 'both'),
   example('video-texture-check', 'both'),
   example('readback-check', 'both'),
+  example('typed-texture-check', 'both'),
   example('views-check', 'both'),
   example('material-edit-check', 'both'),
   example('shared-geometry-check', 'both'),

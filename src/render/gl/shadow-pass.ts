@@ -91,7 +91,7 @@ interface ShadowHost {
   emptyAtlas: GlTexture;
   clearDepth: Float32Array<ArrayBuffer>;
   bindUnit(unit: number, texture: WebGLTexture): void;
-  bindMaterialTexture(unit: number, texture: WebGLTexture, sampler: WebGLSampler): void;
+  bindMaterialTexture(unit: number, texture: WebGLTexture, sampler: WebGLSampler, target?: GLenum): void;
   bindMorph(scene: GlRenderScene): void;
 }
 
@@ -164,7 +164,10 @@ export function drawShadows(scene: GlRenderScene, host: ShadowHost): number {
         gl.bindTexture(gl.TEXTURE_2D, mg.base !== null ? mg.base.handle : white.handle);
         gl.bindSampler(UNIT_BASE, mg.sampler);
         // A casting vertex hook samples its textures in the depth pass too (textureSampleLevel).
-        for (let t = 0; t < mg.hookTextures.length; t++) bindMaterialTexture(UNIT_HOOK_TEXTURES + t, (mg.hookTextures[t] ?? white).handle, mg.sampler);
+        for (let t = 0; t < mg.hookTextures.length; t++) {
+          const h = mg.hookTextures[t] ?? white;
+          bindMaterialTexture(UNIT_HOOK_TEXTURES + t, h.handle, mg.sampler, h.target);
+        }
       }
       const l = g.layout[geo], f = g.indexFormat[geo], key = (stream * 2 + l) * 2 + f;
       if (key !== vaoKey) { vaoKey = key; bindVao(scene, gl, layouts, l, f, stream); }

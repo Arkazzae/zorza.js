@@ -21,6 +21,7 @@ import { fragmentTextures } from './material-options.ts';
 import { FEATURE_CLEARCOAT, FEATURE_SPECULAR, FEATURE_VOLUME_FADE, materialFeatures, type MaterialSet } from './materials.ts';
 import type { MeshArena } from './meshes.ts';
 import type { ShadowViews } from './shadow-views.ts';
+import { checkTypedRefs } from './typed-textures.ts';
 
 /** Refuses a hook whose instance fields are not the first fields of the scene's layout. */
 export function checkHookFields(def: Pick<HookDef, 'name' | 'instance'>, layout: InstanceFieldLayout | null): void {
@@ -41,6 +42,8 @@ export function checkHookedGeometry(
   content: ResolvedContent, hookOf: Uint8Array, twins: ArrayLike<number>, hooks: readonly (HookDef | null)[], fields: InstanceFieldLayout | null,
 ): void {
   for (const id of new Set(hookOf)) if (id !== 0) checkHookFields(hooks[id]!, fields);
+  // Which textures the hooks' materials give, 2D or typed (typed-textures.ts).
+  checkTypedRefs(content.textures, content.materials, (i) => hooks[hookOf[i]] ?? null);
   const check = (mesh: number, material: number, where: string): void => {
     if (material < 0 || material >= hookOf.length || hookOf[material] === 0) return;
     const m = content.meshes[mesh];
@@ -68,18 +71,21 @@ export function checkHookedPlacement(mesh: MeshDesc, def: Pick<HookDef, 'name' |
 
 /**
  * Each backend counts its stock fragment samplers for a material (`stock`). Only hooks that add textures are checked.
- * `materials`: the scene's, or an edit's, whose first is the scene's material `first`; `hookOf` holds the hook of each.
+ * `materials`: the scene's, or an edit's, whose first is the scene's material `first` (given by edits only); `hookOf`
+ * holds the hook of each.
  */
 export function checkHookTextureBudget(
   materials: readonly ResolvedMaterial[], hookOf: ArrayLike<number>, hooks: readonly (HookDef | null)[], limit: number, stock: (m: ResolvedMaterial) => number,
-  first = 0,
+  first?: number,
 ): void {
   for (const [i, m] of materials.entries()) {
     const def = hookOf[i] === 0 ? null : hooks[hookOf[i]]!;
     if (def === null || def.textures.length === 0) continue;
+    // createScene has checked its materials' typed textures (checkHookedGeometry); an edit fills no typed slot.
+    if (first !== undefined && def.dims !== undefined) fail(`scene edit: material ${first + i} (${m.name}): hook '${def.name}' samples typed textures; add the material at createScene`);
     const engine = stock(m);
     if (engine + def.textures.length > limit) {
-      fail(`material ${first + i} (${m.name}): hook '${def.name}' samples ${def.textures.length} textures where the engine's shaders already sample ${engine} in the fragment stage, of the ${limit} this device allows`);
+      fail(`material ${(first ?? 0) + i} (${m.name}): hook '${def.name}' samples ${def.textures.length} textures where the engine's shaders already sample ${engine} in the fragment stage, of the ${limit} this device allows`);
     }
   }
 }

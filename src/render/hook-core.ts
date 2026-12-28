@@ -5,7 +5,7 @@
 // them fetches none of that code.
 
 import type { ShaderDef } from './material-shaders.ts';
-import type { MaterialDesc } from '../scene-contract/content-types.ts';
+import type { MaterialDesc, TexelDimension, TextureDesc } from '../scene-contract/content-types.ts';
 import type { HookModule } from '../gpu/hooks/wgsl-subset.ts';
 
 /** A hook parameter's type: one to four floats. */
@@ -78,6 +78,13 @@ export interface ScreenPassDesc {
   readonly textureViews?: boolean;
   /** Initial values of the hook's parameters, by name; the others are 0. */
   readonly params?: Readonly<Record<string, number | readonly number[]>>;
+  /**
+   * Typed textures the pass's hook samples, 8 at most, by the names it uses: each a description made by texelTexture
+   * (zorzajs/texels), whose shape makes the name a `texture_3d<f32>` or a `texture_2d_array<f32>`, sampled with
+   * `screenSampler` (linear, clamped to the edge). One that is also in SceneContent.textures is one texture, which
+   * writeTextureLayer writes; any other is made for the passes.
+   */
+  readonly textures?: Readonly<Record<string, TextureDesc>>;
 }
 
 /** A declared parameter and where it lies in the material's hook block (12 floats, material-layout.ts REGION_HOOK). */
@@ -178,6 +185,12 @@ export interface HookDesc {
    * material's sampler: `textureSampleLevel` in a vertex hook, `textureSample` in a surface hook.
    */
   readonly textures?: readonly string[];
+  /**
+   * The textures of `textures` that are not 2D, by name: `'3d'` declares a `texture_3d<f32>` of that name, `'2d-array'`
+   * a `texture_2d_array<f32>`. Each material that names the hook must give such a texture a typed one of the same shape
+   * (texelTexture of zorzajs/texels); there is no white stand-in for it.
+   */
+  readonly textureTypes?: Readonly<Record<string, TexelDimension>>;
 }
 
 /** A registered hook. */
@@ -213,6 +226,8 @@ export interface HookDef {
   readonly instanceBlocks: number;
   /** The textures it samples, in binding order (empty: none). */
   readonly textures: readonly string[];
+  /** The id of their shapes, at its bits of the group features (hooks.ts packTextureDims); absent when all are 2D. */
+  readonly dims?: number;
   /** The checked module, for the WebGL 2 translation. */
   readonly module: HookModule;
 }

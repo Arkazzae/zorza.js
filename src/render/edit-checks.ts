@@ -44,6 +44,10 @@ export const editDescChecks = (hooks: EditHooks = NO_HOOKS) => ({
     if (desc !== null && typeof desc === 'object' && (desc as { target?: unknown }).target !== undefined) {
       fail(`texture ${index}: a texture an edit adds or replaces cannot be a view target (TextureDesc.target) yet`);
     }
+    // A typed texture is made with its scene only (zorzajs/texels).
+    if (desc !== null && typeof desc === 'object' && desc.texels !== undefined) {
+      fail(`texture ${index}: a texture an edit adds or replaces cannot be a typed one (TextureDesc.texels) yet`);
+    }
     const t = resolveTexture(desc, index);
     // Block-compressed levels, their format against the usage and the device's support for it are checked when the
     // edit is prepared, with the block-format code, which only an edit that adds such a texture loads.

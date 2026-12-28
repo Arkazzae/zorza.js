@@ -30,6 +30,7 @@ import { packNamedFloats } from './named-floats.ts';
 import { fail } from '../core/assert.ts';
 import { glslReserves, RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
 import { SCREEN_PARAMS_GROUP, type HookParam, type ScreenHookDesc } from './hook-core.ts';
+import type { TexelDimension } from '../scene-contract/content-types.ts';
 import { writeFieldValue } from './instance-fields.ts';
 import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from '../gpu/hooks/wgsl-subset.ts';
 
@@ -49,6 +50,11 @@ export interface PendingScreenHook extends ScreenHookDesc {
   readonly loaded: Promise<ScreenHookDesc>;
 }
 
+export interface ScreenTexture {
+  readonly name: string;
+  readonly dimension: TexelDimension;
+}
+
 export interface ScreenHookDef {
   readonly name: string;
   readonly wgsl: string;
@@ -59,6 +65,8 @@ export interface ScreenHookDef {
   readonly distort: boolean;
   readonly grade: boolean;
   readonly display: boolean;
+  /** The typed textures of the pass of a list it is planned for, in binding order; absent without any. */
+  readonly textures?: readonly ScreenTexture[];
   readonly module: HookModule;
   /** An engine-owned pass (ScreenEffect): its source in the backend's language, drawn in place of the hook. */
   readonly effect?: { readonly motion: boolean; readonly source: string };

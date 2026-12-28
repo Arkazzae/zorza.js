@@ -273,6 +273,12 @@ export const GROUP_HOOK_TEXTURES_SHIFT = 4;
  * that it leaves out: a coat over glass declares only the maps it samples (coat-glass.ts coatGlassGroup).
  */
 export const GROUP_ABSENT_SHIFT = 8;
+/**
+ * The id of a hook's texture shapes (HookDef.dims), seven bits from this one; 0 where all are 2D. Above
+ * GROUP_ABSENT_SHIFT's 8 bits, so the pipeline keys that name the absent bits tell shapes apart too, and above the
+ * lobes' bits (16–22) and the occlusion map's (23, state-layout.ts GROUP_AO), which a layout may hold beside them.
+ */
+export const GROUP_HOOK_DIMS_SHIFT = 24;
 
 /**
  * The coat code (coat.ts COAT): a scene build or an edit that declares a `clearcoat` loads it and sets it here before
@@ -292,9 +298,11 @@ export const coatGlassText: { wgsl?: typeof import('./coat-glass.ts').COAT_GLASS
  * The group features a hook's materials and pipelines take: GROUP_HOOK when its vertex hook reads parameters or it
  * samples textures, and its texture count. 0 for a hook that needs neither, whose groups are the engine's.
  */
-export function hookGroupOf(h: Pick<MaterialHook, 'vertex' | 'params' | 'textures'>): number {
+export function hookGroupOf(h: Pick<MaterialHook, 'vertex' | 'params' | 'textures' | 'dims'>): number {
   const textures = h.textures.length;
-  return (textures > 0 || (h.vertex && h.params.length > 0) ? GROUP_HOOK : 0) | (textures << GROUP_HOOK_TEXTURES_SHIFT);
+  return (textures > 0 || (h.vertex && h.params.length > 0) ? GROUP_HOOK : 0) | (textures << GROUP_HOOK_TEXTURES_SHIFT)
+    // Already at its bits (GROUP_HOOK_DIMS_SHIFT); without shapes, undefined, which is 0 here.
+    | h.dims!;
 }
 
 /**
@@ -760,6 +768,7 @@ export interface MaterialHook {
   readonly adjustUv?: boolean;
   readonly params: readonly HookParam[];
   readonly textures: readonly string[];
+  readonly dims?: number;
 }
 
 export const NO_HOOK_TEXTURES: readonly (number | null)[] = [];

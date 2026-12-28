@@ -41,8 +41,10 @@ export async function uploadGlTextureList(
 ): Promise<{ textures: GlTexture[]; formats: readonly GPUTextureFormat[] }> {
   const caps = host.record.caps;
   // View targets (TextureDesc.target) have no pixels: a float texture camera views copy their colour into (gl/views-gl.ts).
-  const isTarget = (t: ResolvedTexture): boolean => t.target !== undefined;
-  const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
+  // Typed textures (TextureDesc.texels) have no picture either: zorzajs/texels, whose descriptions carry the code,
+  // makes them.
+  const isEmpty = (t: ResolvedTexture) => t.target ?? t.texels;
+  const plain = descs.filter((t) => !isEmpty(t));
   // The block encoder, for pictures to compress only (TextureOptions.compress): its programs compile while they decode.
   const encoder = descs.some((t) => t.compress && !t.compressed) ? import('./texture-encoder.ts').then((m) => m.startBlocks(host.record, mem, descs)) : null;
   encoder?.catch(() => {}); // awaited below
@@ -54,7 +56,7 @@ export async function uploadGlTextureList(
     const session = await encoder;
     checkSceneOpen(mem, 'scene textures');
     // One entry for each description, as `decoded` has for those that are no targets.
-    const placed = <T, N>(list: readonly T[], target: N): (T | N)[] => { let next = 0; return descs.map((t) => (isTarget(t) ? target : list[next++])); };
+    const placed = <T, N>(list: readonly T[], target: N): (T | N)[] => { let next = 0; return descs.map((t) => (isEmpty(t) ? target : list[next++])); };
     const sources = placed(decoded.sources, null), formats = placed<GPUTextureFormat, GPUTextureFormat>(decoded.formats, 'rgba16float');
     const samples = placed(decoded.samples, undefined);
     const gl = host.record.gl;
@@ -63,7 +65,7 @@ export async function uploadGlTextureList(
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
     const textures = descs.map((t, i) => {
-      if (isTarget(t)) return createGlViewTarget(host.record, mem, t, !host.programs.rangeCompressed);
+      if (isEmpty(t)) return (t.texels?.make ?? createGlViewTarget)(host.record, mem, t, !host.programs.rangeCompressed) as GlTexture;
       const source = sources[i]!, format = formats[i];
       // Block-compressed levels arrive with their mips: written as they are (createGlCompressedTexture binds it), with
       // the format of the slot their use fills.

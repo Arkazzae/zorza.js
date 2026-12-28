@@ -10,9 +10,11 @@
 
 import { fail } from '../core/assert.ts';
 import type { ScreenHookDesc, ScreenPassDesc, ScreenPassFormat, ScreenStage } from './hook-core.ts';
+import type { TextureDesc } from '../scene-contract/content-types.ts';
 import {
   checkScreenHookDesc, screenHookOf, screenParamValues, type PendingScreenHook, type ScreenHookDef, type ScreenParamValues,
 } from './screen-hooks.ts';
+import { passTextures, textureEnvironment } from './screen-textures.ts';
 
 export const SCREEN_STAGES: readonly ScreenStage[] = ['before-temporal', 'after-temporal', 'after-output'];
 const FORMATS: readonly ScreenPassFormat[] = ['color', 'rgba8unorm', 'rgba16float', 'r8unorm'];
@@ -65,6 +67,8 @@ export interface PlannedPass {
   readonly textureViews: boolean;
   readonly inputs: readonly ScreenInput[];
   readonly sources: readonly ScreenSource[];
+  /** The description of each of its textures (ScreenHookDef.textures), in their order; absent without any. */
+  readonly textures?: readonly TextureDesc[];
   /** The slot of its output, -1 when it writes the colour or keeps history (which has textures of its own). */
   slot: number;
   /** The slot of the copy of the scene colour a writing pass reads, else -1. */
@@ -195,13 +199,15 @@ export async function planScreenChain(
   }
 
   // Each hook checked with the pass's input functions; then what this context cannot run.
-  const checked: ScreenHookDef[] = [], skipped = new Set<Draft>();
+  const checked: ScreenHookDef[] = [], checkedDescs: TextureDesc[][] = [], skipped = new Set<Draft>();
   for (const d of order) {
     const where = `screen pass ${d.desc.name}`, hook = d.desc.hook as ScreenHookDesc | PendingScreenHook;
     const desc = 'loaded' in hook ? await hook.loaded : hook;
-    const environment = inputEnvironment(d.aliases);
+    const { textures, descs } = passTextures(where, d.desc.textures, context.engineNames);
+    const environment = inputEnvironment(d.aliases) + textureEnvironment(textures);
     let def = checkScreenHookDesc(d.from.includes('depth') ? { ...desc, depth: true } : desc, context.engineNames,
       { environment, afterOutput: d.stage === 2 });
+    if (textures.length > 0) def = { ...def, textures };
     for (const a of d.aliases) {
       if (context.engineNames.has(`${a}At`)) fail(`${where}: input alias '${a}' makes '${a}At', a name of the engine's shader`);
     }
@@ -212,14 +218,15 @@ export async function planScreenChain(
     // Only the WebGPU renderer gives a compile check, so its absence is the WebGL 2 renderer.
     if (effect !== undefined) def = { ...def, effect: { motion: effect.motion, source: await effect.load(compile === null ? 'glsl' : 'wgsl') } };
     checked.push(def);
+    checkedDescs.push(descs);
     const size = d.desc.output?.size;
     if (size !== undefined && (size[0] > context.maxSize || size[1] > context.maxSize)) fail(`${where}: output.size is above the context's ${context.maxSize} texels`);
-    const textures = 1 + (def.depth ? 1 : 0) + new Set(d.from.filter((n) => n !== 'color' && n !== 'depth')).size;
+    const bindings = 1 + (def.depth ? 1 : 0) + new Set(d.from.filter((n) => n !== 'color' && n !== 'depth')).size + textures.length;
     const dependency = d.from.find((n) => { const f = byName.get(n); return f !== undefined && skipped.has(f); });
     const reason = effect?.motion === true && context.velocity !== true
       ? 'it reads the per-pixel velocity that only temporal antialiasing writes: set engine.post.taa = true before createScene (engine.caps.taa says whether this device draws it)'
       : d.desc.output?.format === 'rgba16float' && !context.floatTargets ? 'this context cannot draw into rgba16float'
-      : textures > context.maxTextures ? `it binds ${textures} textures and this context takes ${context.maxTextures}`
+      : bindings > context.maxTextures ? `it binds ${bindings} textures and this context takes ${context.maxTextures}`
         : dependency !== undefined ? `its input '${dependency}' is left out here` : null;
     if (reason === null) {
       if (compile !== null) await compile(def, environment);
@@ -231,6 +238,7 @@ export async function planScreenChain(
 
   const kept = order.filter((d) => !skipped.has(d));
   const defs = order.flatMap((d, i) => skipped.has(d) ? [] : [checked[i]]);
+  const bound = order.flatMap((d, i) => skipped.has(d) ? [] : [checkedDescs[i]]);
   for (const def of defs) screenHookOf(registry, def, false);
   const passes: PlannedPass[] = kept.map((d, at): PlannedPass => {
     const def = defs[at], o = d.desc.output;
@@ -245,6 +253,7 @@ export async function planScreenChain(
       return { alias, kind: 'source', source };
     });
     return {
+      ...(bound[at].length === 0 ? {} : { textures: bound[at] }),
       name: d.desc.name, def, values: screenParamValues(def, d.desc.params), stage: SCREEN_STAGES[d.stage],
       writesColor: o === undefined, format: o?.format ?? 'color', scale: o?.scale ?? 1, size: o?.size ?? null,
       history: d.desc.history === true, textureViews: d.desc.textureViews === true, inputs, sources, slot: -1, copySlot: -1,

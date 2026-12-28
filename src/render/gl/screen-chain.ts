@@ -106,6 +106,7 @@ vec4 sceneProject(vec3 world) {
   return vec4(p.xy * vec2(0.5, -0.5) + vec2(0.5 * p.w), p.zw);
 }
 ` : '';
+  const typed = (def.textures ?? []).map((t) => `uniform highp ${t.dimension === '3d' ? 'sampler3D' : 'sampler2DArray'} ${t.name};\n`).join('');
   // The scene colour is encoded as the pass's stage says: a copy made after the output pass holds display colour.
   const base = `${GLSL_HEADER}${packed ? '#define RANGE_COMPRESSED\n' : ''}// ---- screen pass ${pass.name}: hook ${def.name}
 ${FRAME_GLSL}
@@ -132,7 +133,7 @@ vec3 sceneColorAt(vec2 uv) {
   return decodeScene(${straight});
 }
 ${depth}${sources}
-${aliases}
+${typed}${aliases}
 ScreenHookIn screenHookIn() {
   return ScreenHookIn(v_uv, screenRects[0].xy + v_uv * frame.output_.xy, frame.output_.xy, frame.time.x${decls.params});
 }
@@ -344,7 +345,20 @@ class ViewState implements GlChainRun {
     }
     const params = chain.params[i];
     if (params !== null) gl.bindBufferBase(gl.UNIFORM_BUFFER, SCREEN_PARAMS_BINDING, params.handle);
+    // Typed textures take the units after the sources'.
+    const bound = pass.textures;
+    if (bound !== undefined) for (let k = 0; k < bound.length; k++) {
+      const texture = chain.textures[i][k];
+      gl.activeTexture(gl.TEXTURE0 + units + k);
+      gl.bindSampler(units + k, chain.typed);
+      gl.bindTexture(texture.target!, texture.handle);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (bound !== undefined) for (let k = bound.length - 1; k >= 0; k--) {
+      gl.activeTexture(gl.TEXTURE0 + units + k);
+      gl.bindSampler(units + k, null);
+      gl.bindTexture(chain.textures[i][k].target!, null);
+    }
     // Nothing stays bound that a later draw could be drawing into.
     for (let u = units - 1; u >= 0; u--) {
       gl.activeTexture(gl.TEXTURE0 + u);
@@ -380,6 +394,10 @@ class Chain implements GlScreenChain {
   readonly size = new Int32Array(2);
   readonly params: ({ readonly handle: WebGLBuffer } | null)[];
   readonly sampler: WebGLSampler;
+  /** What typed textures are sampled with: linear between texels and levels, clamped. */
+  readonly typed: WebGLSampler;
+  /** Per pass: the typed textures of its hook, made here, before the scene's upload asks for them. */
+  readonly textures: readonly (readonly GlTexture[])[];
 
   readonly owner: GlOwner;
   readonly plan: ScreenChainPlan;
@@ -407,6 +425,12 @@ class Chain implements GlScreenChain {
     gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.textures = plan.passes.map((p) => (p.textures ?? []).map((d) => d.texels!.make(owner, mem, d) as GlTexture));
+    const typed = this.typed = gl.createSampler()!;
+    record(mem, { label: 'screen chain typed sampler', gl, destroy: () => { if (!owner.lost) gl.deleteSampler(typed); } }, COUNT_NONE, 0);
+    gl.samplerParameteri(typed, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.samplerParameteri(typed, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.samplerParameteri(typed, wrap, gl.CLAMP_TO_EDGE);
   }
 
   get transparent(): boolean { return this.context.transparent; }
@@ -506,6 +530,7 @@ function linkPass(gl: WebGL2RenderingContext, plan: ScreenChainPlan, pass: Plann
   gl.uniform1i(gl.getUniformLocation(program, 'screenDepth'), 1);
   for (let k = 0; k < pass.sources.length; k++) gl.uniform1i(gl.getUniformLocation(program, `screenInput${k}`), 2 + k);
   gl.uniform1i(gl.getUniformLocation(program, 'velocityTex'), 2 + pass.sources.length);
+  for (const [k, t] of (pass.def.textures ?? []).entries()) gl.uniform1i(gl.getUniformLocation(program, t.name), 2 + pass.sources.length + k);
   gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), DEPTH_PASS_FRAME_BINDING);
   const params = gl.getUniformBlockIndex(program, SCREEN_PARAMS_BLOCK);
   if (params !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, params, SCREEN_PARAMS_BINDING);

@@ -38,8 +38,10 @@ export async function uploadTextures(
 ): Promise<GPUTexture[]> {
   // View targets (TextureDesc.target) have no pixels to decode: a texture of the scene colour's format that camera
   // views copy their resolved colour into (views-webgpu.ts), cleared to transparent black.
-  const isTarget = (t: ResolvedTexture): boolean => t.target !== undefined;
-  const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
+  // Typed textures (TextureDesc.texels) have no picture to decode either: zorzajs/texels, whose descriptions carry
+  // the code, makes them.
+  const isEmpty = (t: ResolvedTexture) => t.target ?? t.texels;
+  const plain = descs.filter((t) => !isEmpty(t));
   // The block encoder, for pictures to compress only: its pipelines compile while the pictures decode.
   const encoder = descs.some((t) => t.compress && !t.compressed) ? import('./texture-encoder-webgpu.ts').then((m) => m.startBlocks(device, mem, mips, descs)) : null;
   encoder?.catch(() => {}); // awaited below
@@ -54,7 +56,7 @@ export async function uploadTextures(
     const mipped: GPUTexture[] = [];
     let next = 0;
     const textures = descs.map((t) => {
-      if (isTarget(t)) return createViewTarget(device, mem, t, targetFormat);
+      if (isEmpty(t)) return (t.texels?.make ?? createViewTarget)(device, mem, t, targetFormat) as GPUTexture;
       const i = next++;
       const source = sources[i], format = formats[i];
       // Block-compressed levels arrive with their mips and cannot be rendered to: written as they are, with the format
@@ -110,13 +112,14 @@ export function uploadScene(
 
 /** A view target's texture (TextureDesc.target): sampled by materials, written by copies of a view's scene colour. */
 function createViewTarget(device: GPUDevice, mem: GpuMemory, t: ResolvedTexture, format: GPUTextureFormat | null): GPUTexture {
+  // First: a typed texture written without texelTexture reaches here, with no target.
+  if (t.usage !== 'color' && t.usage !== 'emissive') fail(`texture ${t.name}: a view target is sampled as color or emissive, not ${t.usage}; typed textures (texels) are made by texelTexture of zorzajs/texels`);
   const size = t.target!;
   if (format === null) return fail(`texture ${t.name}: a view target needs the scene's colour format (a scene with display-space fog has none to give)`);
   const limit = device.limits.maxTextureDimension2D;
   if (!(Number.isInteger(size.width) && size.width >= 1 && size.width <= limit && Number.isInteger(size.height) && size.height >= 1 && size.height <= limit)) {
     fail(`texture ${t.name}: view target ${String(size.width)} × ${String(size.height)} is not 1 to ${limit} whole pixels a side`);
   }
-  if (t.usage !== 'color' && t.usage !== 'emissive') fail(`texture ${t.name}: a view target is sampled as color or emissive, not ${t.usage}`);
   return createTexture(device, mem, {
     label: t.name, size: [size.width, size.height], format, mipLevelCount: 1,
     // 1 is COPY_SRC, for zorzajs/readback; the number keeps every textured scene's download as small as it was.

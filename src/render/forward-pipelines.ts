@@ -119,7 +119,7 @@ export function materialLayoutFor(fp: ForwardPipelines, features: number): GPUBi
     ...[...(features & GROUP_SPECULAR ? SPECULAR_TEXTURES : []), ...(features & GROUP_GLASS ? GLASS_TEXTURES : []), ...(features & GROUP_CLEARCOAT ? CLEARCOAT_TEXTURES : [])]
       .filter((_, k) => !((features >>> (GROUP_ABSENT_SHIFT + k)) & 1)),
     ...(optional.m?.bindings(features) ?? []),
-    ...hookTextureBindings((features >>> GROUP_HOOK_TEXTURES_SHIFT) & 15),
+    ...hookTextureBindings(features),
   ]));
 }
 

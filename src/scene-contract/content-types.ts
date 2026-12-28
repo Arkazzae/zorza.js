@@ -166,9 +166,10 @@ export interface MorphDesc {
 
 /**
  * What the texture is sampled as; decides the GPU format. 'specular' (KHR_materials_specular) is sRGB RGBA:
- * the specular colour in RGB, the specular weight in A, which an sRGB texture leaves linear.
+ * the specular colour in RGB, the specular weight in A, which an sRGB texture leaves linear. 'data' is a typed texture
+ * (TextureDesc.texels), whose format says what it holds.
  */
-export type TextureUsage = 'color' | 'emissive' | 'normal' | 'orm' | 'specular' | 'transmission' | 'thickness';
+export type TextureUsage = 'color' | 'emissive' | 'normal' | 'orm' | 'specular' | 'transmission' | 'thickness' | 'data';
 export type ColorSpace = 'srgb' | 'linear';
 
 /**
@@ -189,6 +190,35 @@ export interface TexturePixels {
  * premultiplication a canvas stores. ImageData and TexturePixels are uploaded byte for byte.
  */
 export type TextureImage = ImageBitmap | HTMLCanvasElement | OffscreenCanvas | ImageData | TexturePixels;
+
+/** The shape of a typed texture: a volume, or a stack of 2D layers of one size. */
+export type TexelDimension = '3d' | '2d-array';
+
+/**
+ * The formats of a typed texture, all filterable on both backends. An 8-bit one takes its data as bytes, a float one as
+ * a Float32Array, which the engine stores as half floats.
+ */
+export type TexelFormat = 'r8unorm' | 'rg8unorm' | 'rgba8unorm' | 'rgba8unorm-srgb' | 'r16float' | 'rg16float' | 'rgba16float';
+
+/**
+ * The texels of a typed 3D or 2D-array texture: `depth` slices or layers of `height` rows of `width` texels, tightly
+ * packed in that order, with the format's channels per texel.
+ */
+export interface TextureTexels {
+  readonly dimension: TexelDimension;
+  readonly width: number;
+  readonly height: number;
+  /** Slices of a 3D texture, or layers of an array. */
+  readonly depth: number;
+  /** @default 'rgba8unorm' */
+  readonly format?: TexelFormat;
+  readonly data: Uint8Array | Uint8ClampedArray | Float32Array;
+  /**
+   * How the texture is made: set by texelTexture (zorzajs/texels), which is how a description is written. The engine
+   * calls it while the scene loads, with the WebGPU device or the WebGL 2 context's record.
+   */
+  readonly make: (owner: unknown, mem: unknown, desc: { readonly name?: string }, format?: unknown) => unknown;
+}
 
 export interface TextureOptions {
   /** Label for diagnostics (default a name based on the texture index). */
@@ -221,10 +251,15 @@ export interface TextureOptions {
  * chain that cannot start within the device's texture limit then fails createScene, naming the texture.
  */
 export type TextureDesc = TextureOptions & (
-  | { readonly image: TextureImage; readonly bytes?: never; readonly mime?: never; readonly compressed?: never; readonly target?: never }
-  | { readonly image?: never; readonly bytes: Uint8Array; readonly mime: string; readonly compressed?: never; readonly target?: never }
-  | { readonly image?: never; readonly bytes?: never; readonly mime?: never; readonly compressed: CompressedLevels; readonly target?: never }
-  | { readonly image?: never; readonly bytes?: never; readonly mime?: never; readonly compressed?: never; readonly target: ViewTargetSize }
+  | { readonly image: TextureImage; readonly bytes?: never; readonly mime?: never; readonly compressed?: never; readonly target?: never; readonly texels?: never }
+  | { readonly image?: never; readonly bytes: Uint8Array; readonly mime: string; readonly compressed?: never; readonly target?: never; readonly texels?: never }
+  | { readonly image?: never; readonly bytes?: never; readonly mime?: never; readonly compressed: CompressedLevels; readonly target?: never; readonly texels?: never }
+  | { readonly image?: never; readonly bytes?: never; readonly mime?: never; readonly compressed?: never; readonly target: ViewTargetSize; readonly texels?: never }
+  /**
+   * A typed 3D or 2D-array texture, which hooks (HookDesc.textureTypes) and screen passes sample. Its usage is 'data'
+   * and `mipmaps` is off unless true.
+   */
+  | { readonly image?: never; readonly bytes?: never; readonly mime?: never; readonly compressed?: never; readonly target?: never; readonly texels: TextureTexels }
 );
 
 /**

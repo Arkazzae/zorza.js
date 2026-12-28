@@ -101,6 +101,7 @@ export async function createGlParticles(
     const params = createGlBuffer(host.record, mem, `particles.${k.name}.params`, ParticleKindStruct.size, gl.UNIFORM_BUFFER);
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, k.params);
     const sprite = k.features.textured ? scene.textures[k.texture] ?? fail(`particles: kind ${k.name}'s texture ${k.texture} is not in the scene`) : null;
+    if (sprite?.target !== undefined) fail(`particles: kind ${k.name}'s texture ${k.texture} is a typed texture; a sprite takes a 2D one`);
     const soft = softOptions[i];
     return {
       records, order, params, sprite, volumeFade: options[i].volumeFade === true, program: programs.particles.get(particleKey(options[i]))!,

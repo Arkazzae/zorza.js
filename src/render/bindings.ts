@@ -57,18 +57,24 @@ export const MATERIAL_GROUP: readonly BindingDef[] = [
 export const MATERIAL_GROUP_HOOK: readonly BindingDef[] = MATERIAL_GROUP.map(b => b.binding === 0 ? { ...b, visibility: VERTEX | FRAGMENT } : b);
 
 /**
- * Group 1's bindings for a hook's `n` textures (hooks.ts HOOK_TEXTURE_BINDING: 10…) and the sampler they share (18),
+ * Group 1's bindings for a hook's textures (hooks.ts HOOK_TEXTURE_BINDING: 10…) and the sampler they share (18),
  * visible to both stages: a vertex hook samples them with textureSampleLevel. The hook's environment declares them.
+ * `features` is the group features word: their count at GROUP_HOOK_TEXTURES_SHIFT, the id of their shapes at
+ * GROUP_HOOK_DIMS_SHIFT. `shapes` lists the view dimensions of each id; hooks.ts adds one for a hook that declares
+ * shapes, and without one every texture is the default, 2D.
  */
-export function hookTextureBindings(n: number): BindingDef[] {
+export const hookTextureBindings: { (features: number): BindingDef[]; shapes?: GPUTextureViewDimension[][] } = features => {
+  const n = (features >>> 4) & 15;
   if (n === 0) return [];
-  const out: BindingDef[] = [];
+  const out: BindingDef[] = [], shapes = hookTextureBindings.shapes?.[features >>> 24];
   for (let k = 0; k < n; k++) {
-    out.push({ binding: 10 + k, wgsl: `var hookTexture${k}: texture_2d<f32>`, visibility: VERTEX | FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension: '2d' } } });
+    // The hook's environment declares these itself (bindingsWgsl never takes them), so `wgsl` is empty.
+    const viewDimension = shapes?.[k];
+    out.push({ binding: 10 + k, wgsl: '', visibility: VERTEX | FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension } } });
   }
-  out.push({ binding: 18, wgsl: 'var hookSampler: sampler', visibility: VERTEX | FRAGMENT, entry: { sampler: { type: 'filtering' } } });
+  out.push({ binding: 18, wgsl: '', visibility: VERTEX | FRAGMENT, entry: { sampler: { type: 'filtering' } } });
   return out;
-}
+};
 
 /**
  * Group 1 of KHR_materials_specular materials (MaterialDesc.specular): MATERIAL_GROUP and these two
