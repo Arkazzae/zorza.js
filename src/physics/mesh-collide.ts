@@ -6,13 +6,15 @@
 // A contact whose closest feature is the triangle's interior or an inactive
 // (flat or concave) edge is rebuilt with the face normal, so bodies slide
 // over seams without catching. Contacts are grouped by normal into at most
-// four manifolds per pair.
+// four manifolds per pair, each keeping the points in contact before those
+// still apart.
 
 import { centreOfVolume, Convex } from './convex.ts';
 import { gjk, GjkResult } from './gjk.ts';
 import { heightfieldQuery, heightfieldTriangle } from './heightfield.ts';
-import { BF, BF_PX, BF_PY, BF_PZ, BF_SEP, BF_WSEP, buildFromFeatures, ManifoldBuilder, MAX_RAW_POINTS, NP, NP_ID_BASE, reduceManifold, SEP, separationAlong } from './manifold.ts';
+import { BF, BF_PX, BF_PY, BF_PZ, BF_SEP, BF_WSEP, buildFromFeatures, ManifoldBuilder, MAX_RAW_POINTS, NP, NP_FACE_TOL, NP_ID_BASE, reduceManifold, SEP, separationAlong } from './manifold.ts';
 import { closestOnTriangles, sweepTriangles } from './mesh-sweep.ts';
+import { tangentBasis } from './math.ts';
 import { meshQuery, onActiveEdge } from './mesh.ts';
 import { collideConvexPair } from './narrowphase.ts';
 import { SHAPE_MESH, type Shape, type TriangleCollision } from './shapes.ts';
@@ -122,7 +124,7 @@ export function collideMeshPair(w: World, ctx: MeshCollideContext, ca: number, c
     }
     addToGroups(ctx, one);
   }
-  for (let g = 0; g < ctx.count; g++) reduceManifold(ctx.builders[g]);
+  for (let g = 0; g < ctx.count; g++) reduceGroup(ctx.builders[g]);
 }
 
 /** True when the deepest point of m lies on an active edge or vertex of triangle t. */
@@ -151,7 +153,7 @@ function addToGroups(ctx: MeshCollideContext, m: ManifoldBuilder): void {
   const b = ctx.builders[g];
   // Carry a spanning manifold into the next batch so later triangles can
   // extend the support patch even after the raw buffer fills.
-  if (b.count + m.count > MAX_RAW_POINTS) reduceManifold(b);
+  if (b.count + m.count > MAX_RAW_POINTS) reduceGroup(b);
   for (let i = 0; i < m.count; i++) {
     const k = b.next();
     b.pts[3 * k] = m.pts[3 * i]; b.pts[3 * k + 1] = m.pts[3 * i + 1]; b.pts[3 * k + 2] = m.pts[3 * i + 2];
@@ -159,6 +161,146 @@ function addToGroups(ctx: MeshCollideContext, m: ManifoldBuilder): void {
     b.sep[k] = m.sep[i];
     b.ids[k] = m.ids[i];
   }
+}
+
+/** Points closer than this are one point: a mesh vertex or edge is reported by every triangle around it (m²). */
+const SAME_POINT2 = 1e-4 * 1e-4;
+/** The four (or fewer) points chosen from a group. */
+const chosen = new ManifoldBuilder();
+/** The touching points of a group in the plane across its normal: u, v per point. */
+const flat = new Float64Array(2 * MAX_RAW_POINTS);
+/** Their indices in order of u, then v. */
+const order = new Int32Array(MAX_RAW_POINTS);
+/** Indices of their convex outline, counter-clockwise. */
+const outline = new Int32Array(2 * MAX_RAW_POINTS);
+const basis = new Float64Array(6);
+/**
+ * Outline length, twice the signed area of the last turn, and the largest separation that counts as touching: an array,
+ * since a double passed to a call that is not inlined is boxed.
+ */
+const turn = new Float64Array(3);
+
+/** Copies point i of a onto point k of b. */
+function copyPoint(a: ManifoldBuilder, i: number, b: ManifoldBuilder, k: number): void {
+  b.pts[3 * k] = a.pts[3 * i]; b.pts[3 * k + 1] = a.pts[3 * i + 1]; b.pts[3 * k + 2] = a.pts[3 * i + 2];
+  b.sep[k] = a.sep[i]; b.ids[k] = a.ids[i];
+}
+
+/** Twice the signed area of the triangle of flat points a, b, c into turn[1]. */
+function turnOf(a: number, b: number, c: number): void {
+  turn[1] = (flat[2 * b] - flat[2 * a]) * (flat[2 * c + 1] - flat[2 * a + 1]) - (flat[2 * b + 1] - flat[2 * a + 1]) * (flat[2 * c] - flat[2 * a]);
+}
+
+/** Convex outline of the n points in `order` (monotone chain, straight runs dropped); its length to turn[0]. */
+function outlineOf(n: number): void {
+  let h = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    const floor = h;
+    for (let k = 0; k < n; k++) {
+      const i = order[pass === 0 ? k : n - 1 - k];
+      while (h >= floor + 2) {
+        turnOf(outline[h - 2], outline[h - 1], i);
+        if (turn[1] > 1e-10) break;
+        h--;
+      }
+      outline[h++] = i;
+    }
+    // The last point of one chain is the first of the other.
+    h--;
+  }
+  turn[0] = h;
+}
+
+/**
+ * Chooses up to four of the group's points at or below separation turn[2] into `chosen`: the corners of their outline,
+ * and while there are more than four the one that adds least area goes.
+ */
+function chooseTouching(m: ManifoldBuilder): void {
+  tangentBasis(basis, 0, m.n, 0);
+  const P = m.pts, limit = turn[2];
+  let n = 0;
+  for (let i = 0; i < m.count; i++) {
+    if (m.sep[i] > limit) continue;
+    const u = basis[0] * P[3 * i] + basis[1] * P[3 * i + 1] + basis[2] * P[3 * i + 2];
+    const v = basis[3] * P[3 * i] + basis[4] * P[3 * i + 1] + basis[5] * P[3 * i + 2];
+    flat[2 * i] = u; flat[2 * i + 1] = v;
+    let k = n++;
+    for (; k > 0; k--) {
+      const j = order[k - 1];
+      if (flat[2 * j] < u || (flat[2 * j] === u && flat[2 * j + 1] <= v)) break;
+      order[k] = j;
+    }
+    order[k] = i;
+  }
+  chosen.reset();
+  if (n <= 4) {
+    for (let k = 0; k < n; k++) copyPoint(m, order[k], chosen, chosen.count++);
+    return;
+  }
+  outlineOf(n);
+  let h = turn[0];
+  while (h > 4) {
+    let least = Infinity, drop = 0;
+    for (let k = 0; k < h; k++) {
+      turnOf(outline[(k + h - 1) % h], outline[k], outline[(k + 1) % h]);
+      if (turn[1] < least) { least = turn[1]; drop = k; }
+    }
+    for (let k = drop; k < h - 1; k++) outline[k] = outline[k + 1];
+    h--;
+  }
+  for (let k = 0; k < h; k++) copyPoint(m, outline[k], chosen, chosen.count++);
+}
+/**
+ * Reduces the points of one group, which come from several triangles and so stand at different heights, to four.
+ * reduceManifold() picks by area whatever the separation, which suits the coplanar points of one face: here it would
+ * keep a far point still above the surface in place of one the body rests on, and the body would drop and rock for
+ * ever. So the corners of the points in contact (within the face tolerance of the surface, or of the closest point)
+ * are chosen first, and free places go to the points furthest from them.
+ */
+function reduceGroup(m: ManifoldBuilder): void {
+  const P = m.pts;
+  // One point for each place, the deepest.
+  let n = 0, deep = 0;
+  for (let i = 0; i < m.count; i++) {
+    let j = 0;
+    for (; j < n; j++) {
+      const dx = P[3 * i] - P[3 * j], dy = P[3 * i + 1] - P[3 * j + 1], dz = P[3 * i + 2] - P[3 * j + 2];
+      if (dx * dx + dy * dy + dz * dz < SAME_POINT2) break;
+    }
+    if (j === n) copyPoint(m, i, m, n++);
+    else if (m.sep[i] < m.sep[j]) copyPoint(m, i, m, j);
+    if (m.sep[j] < m.sep[deep]) deep = j;
+  }
+  m.count = n;
+  if (n <= 4) return;
+  turn[2] = (m.sep[deep] > 0 ? m.sep[deep] : 0) + NP[NP_FACE_TOL];
+  chooseTouching(m);
+  // The deepest point may lie inside the outline: it takes a free place, or that of its nearest neighbour.
+  let least = Infinity, near = 0, nearest2 = Infinity;
+  for (let j = 0; j < chosen.count; j++) {
+    const dx = P[3 * deep] - chosen.pts[3 * j], dy = P[3 * deep + 1] - chosen.pts[3 * j + 1], dz = P[3 * deep + 2] - chosen.pts[3 * j + 2];
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 < nearest2) { nearest2 = d2; near = j; }
+    if (chosen.sep[j] < least) least = chosen.sep[j];
+  }
+  if (m.sep[deep] < least - 1e-4) copyPoint(m, deep, chosen, chosen.count < 4 ? chosen.count++ : near);
+  // Each free place takes the point furthest from those already chosen.
+  while (chosen.count < 4) {
+    let best = -1, far = 0;
+    for (let i = 0; i < n; i++) {
+      let close = Infinity;
+      for (let j = 0; j < chosen.count; j++) {
+        const dx = P[3 * i] - chosen.pts[3 * j], dy = P[3 * i + 1] - chosen.pts[3 * j + 1], dz = P[3 * i + 2] - chosen.pts[3 * j + 2];
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < close) close = d2;
+      }
+      if (close > far) { far = close; best = i; }
+    }
+    if (best < 0) break;
+    copyPoint(m, best, chosen, chosen.count++);
+  }
+  for (let i = 0; i < chosen.count; i++) copyPoint(chosen, i, m, i);
+  m.count = chosen.count;
 }
 
 // ---- rays ---------------------------------------------------------------------
