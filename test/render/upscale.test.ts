@@ -121,6 +121,26 @@ test('upscale: it runs at the raster scale with a material bias; disabled, remov
   }
 });
 
+test('upscale: canvas resizes leave no textures of the sizes before', async () => {
+  const r = await start(1);
+  try {
+    r.engine.post.renderScale = 0.5;
+    const scene = await r.scene();
+    await createUpscaler(scene);
+    r.frames(12);
+    const at = r.engine.stats.targetBytes;
+    for (let i = 0; i < 3; i++) {
+      r.engine.resize(128, 96, 1);
+      r.frames(3);
+      r.engine.resize(64, 48, 1);
+      r.frames(3);
+    }
+    assert.deepEqual([r.engine.stats.targetBytes, upscaleLive(r.fake).filter((label) => label === 'upscale velocity').length], [at, 1]);
+  } finally {
+    r.restore();
+  }
+});
+
 test('upscale: a multisampled engine and dynamic resolution fall back and say why', async () => {
   for (const [msaa, dynamic, reason] of [[undefined, false, 'multisampled'], [1, true, 'dynamic-resolution']] as const) {
     const r = await start(msaa);

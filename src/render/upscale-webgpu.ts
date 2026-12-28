@@ -249,6 +249,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
       up.velocity = createTexture(device, mem, {
         label: 'upscale velocity', size: [t.width, t.height], format: VELOCITY_FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
       }, true);
+      textures.push(up.velocity);
     } catch (error) {
       drop(mem);
       throw error;
