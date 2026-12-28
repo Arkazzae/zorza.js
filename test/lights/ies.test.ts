@@ -47,6 +47,17 @@ test('quadrant, bilateral and full horizontal symmetry', () => {
   for (const [h, want] of [[90, 0.8], [180, 0.6], [270, 0.4], [315, 0.7]]) close(sample(full, 30, h), want);
 });
 
+test('90 to 270: mirrored in that plane, as the same profile written all round', () => {
+  // Lopsided along the plane (90 is not 270) and across it (180 is not 90).
+  const half = parseIes(file([0, 90], [90, 135, 180, 270], [[100, 100], [80, 80], [50, 50], [20, 20]]));
+  const whole = parseIes(file([0, 90], [0, 45, 90, 135, 180, 270, 360], [[50, 50], [80, 80], [100, 100], [80, 80], [50, 50], [20, 20], [50, 50]]));
+  assert.equal(half.horizontal, IES_HORIZONTAL);
+  assert.deepEqual([...half.samples], [...whole.samples]);
+  close(sample(half, 30, 0), 0.5);
+  close(sample(half, 30, 90), 1);
+  close(sample(half, 30, 270), 0.2);
+});
+
 test('the format lines of 1986, 1991 and 1995, a byte-order mark', () => {
   for (const head of ['[TEST] 1986 has no format line', 'IESNA91', 'IESNA:LM-63-1995', '\uFEFFIESNA:LM-63-2002']) {
     close(parseIes(file([0, 90], [0], [[10, 0]], { head })).peak, 10);
@@ -69,7 +80,7 @@ test('refusals', () => {
   refuses(file([0, 90], [0], [[1, 0]], { tilt: 'lamp.tlt' }), 'only TILT=NONE');
   refuses(file([0, 90], [0], [[1, 0]], { type: 2 }), 'only type C');
   refuses(file([0, 45], [0], [[1, 0]]), 'vertical angles');
-  refuses(file([0, 90], [90, 270], [[1, 0], [1, 0]]), 'horizontal angles 90 to 270');
+  refuses(file([0, 90], [90, 180], [[1, 0], [1, 0]]), 'horizontal angles 90 to 180');
   refuses(file([0, 90], [0], [[1]]), 'expected 18 numbers');
   refuses(file([0, 90], [0], [[-1, 0]]), 'below 0');
   refuses(file([0, 90], [0], [[0, 0]]), 'every candela value is 0');
