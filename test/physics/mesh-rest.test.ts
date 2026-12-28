@@ -2,7 +2,8 @@
 // heights; the four the solver keeps have to be the ones the body stands on, or it drops, rocks and never sleeps.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, S, run } from './helpers.ts';
+import { World, S, run, slot } from './helpers.ts';
+import { BF_AWAKE, MS, M_COUNT, M_POINTS, P_SEP, PS } from '../../src/physics/store.ts';
 import { heightfield, triangleMesh } from '../../src/physics/mesh-builder.ts';
 import type { Shape } from '../../src/physics/shapes.ts';
 
@@ -47,3 +48,30 @@ for (const [kind, floor, at] of floors) {
     bodies.forEach((b, n) => assert.deepEqual([b.position.x, b.position.y, b.position.z], before[n], `cube ${n} crept`));
   });
 }
+
+test('a wide cylinder on a bumpy mesh is not pushed by triangles it is not over', () => {
+  const w = new World();
+  const n = 20, cell = 0.4, vertices: number[] = [], triangles: number[] = [];
+  for (let k = 0; k <= n; k++) for (let i = 0; i <= n; i++) vertices.push(i * cell - 4, ((i * 3 + k * 5) % 7) * 0.0007, k * cell - 4);
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
+    const a = k * (n + 1) + i;
+    triangles.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2);
+  }
+  w._createBody({ type: 'static', shape: triangleMesh(vertices, triangles) });
+  const body = w._createBody({ shape: S.cylinderShape(0.45, 0.2), position: [1, 0.6, -2] });
+  run(w, 300);
+  // The floor rises 4.2 mm, so nothing on it is deeper than that; a resting contact is within contactSlop.
+  let deepest = 0;
+  const K = w.contacts;
+  for (let s = 0; s < 120; s++) {
+    w.step(1 / 60);
+    for (let k = 0; k < K.live.length; k++) {
+      if (!K.live[k]) continue;
+      for (let m = K.manifold[k]; m >= 0; m = K.mnext[m]) {
+        for (let i = 0; i < K.mdata[m * MS + M_COUNT]; i++) deepest = Math.max(deepest, -K.mdata[m * MS + M_POINTS + i * PS + P_SEP]);
+      }
+    }
+  }
+  assert.ok(deepest < 0.001, `a contact ${(deepest * 1000).toFixed(2)} mm deep`);
+  assert.equal(w.bodies.flags[slot(w, body)] & BF_AWAKE, 0, 'still awake');
+});

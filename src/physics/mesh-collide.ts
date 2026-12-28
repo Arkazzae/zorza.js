@@ -121,8 +121,12 @@ export function collideMeshPair(w: World, ctx: MeshCollideContext, ca: number, c
       separationAlong(A, T, nTri, 0);
       const sep = SEP[0];
       if (sep > spec) continue;
+      // Should no feature reach over the triangle, the point kept is the deepest one found on it, at its own
+      // separation: the separation along the face normal is that of the whole plane, which reaches past the triangle.
+      let k = 0;
+      for (let j = 1; j < one.count; j++) if (one.sep[j] < one.sep[k]) k = j;
+      BF[BF_SEP] = one.sep[k] > sep ? one.sep[k] : sep; BF[BF_PX] = one.pts[3 * k]; BF[BF_PY] = one.pts[3 * k + 1]; BF[BF_PZ] = one.pts[3 * k + 2]; BF[BF_WSEP] = sep;
       one.reset();
-      BF[BF_SEP] = sep; BF[BF_PX] = centre[0]; BF[BF_PY] = centre[1]; BF[BF_PZ] = centre[2]; BF[BF_WSEP] = sep;
       buildFromFeatures(A, T, nTri, 2, one, false);
       reduceManifold(one);
       if (one.count === 0) continue;
