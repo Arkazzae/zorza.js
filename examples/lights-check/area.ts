@@ -93,6 +93,18 @@ export async function checkArea(): Promise<void> {
   check('area: one side is dark behind, two sides are alike', one.at(SIZE / 2 - 41, SIZE / 2)[0] === 0 && one.at(SIZE / 2 + 40, SIZE / 2)[0] > 0.02 && Math.abs(front - back) < 0.006,
     { behind: one.at(SIZE / 2 - 41, SIZE / 2)[0], front, back });
 
+  // A panel wholly behind the floor's plane, on the mirror side of a grazing view of rough metal: nothing may light
+  // it. The fitted highlight reaches below the horizon unless the rectangle is clipped there first. Raised above the
+  // floor, the same panel shows.
+  const behind: AreaLightOptions = { position: [-1.5, -0.55, 0], direction: [1, 0, 0], up: [0, 1, 0], width: 2, height: 1, intensity: 8, range: 40 };
+  const metal = { ...WHITE, color: [0.9, 0.9, 0.9] as const, roughness: 0.4, metallic: 1 };
+  const view = [2.4, 0.8, 0] as const;
+  const brightest = (shot: Shot): number => shot.pixels.reduce((most, v, i) => i % 4 === 3 ? most : Math.max(most, v), 0);
+  const under = await render('area behind the floor', floorContent([areaLight(behind)], metal), {}, undefined, view);
+  const over = await render('area above the floor', floorContent([areaLight({ ...behind, position: [-1.5, 0.55, 0] })], metal), {}, undefined, view);
+  check('area: a panel behind the surface lights it with nothing', brightest(under) === 0 && brightest(over) > 100 && under.late === 0 && under.errors === 0,
+    { behind: brightest(under), above: brightest(over), errors: under.errors });
+
   const moved: AreaLightOptions = { ...BASE, position: [0.6, 1.2, 0], intensity: 3 };
   const live = await render('area set live', floorContent([areaLight({ ...BASE, name: 'panel' })]), {}, (scene) => {
     scene.lights.panel.set({ intensity: 3 });

@@ -62,6 +62,8 @@ function show(name: string, source: HTMLCanvasElement): void {
 
 export async function render(
   name: string, content: SceneContent, options: SceneOptions = {}, live?: (scene: Scene, engine: Engine) => void,
+  /** A perspective view of the origin from here, in place of the one straight down. */
+  eye?: readonly [number, number, number],
 ): Promise<Shot> {
   const canvas = document.createElement('canvas');
   canvas.width = SIZE; canvas.height = SIZE;
@@ -74,8 +76,8 @@ export async function render(
     const scene = await engine.createScene(content, { mergeStatics: false, ...options });
     scene.envIntensity = 0;
     scene.clearColor.set([0, 0, 0]);
-    const camera = engine.createCamera({ projection: 'orthographic', height: VIEW, up: [0, 0, -1] });
-    lookAt(camera, 0, 5, 0, 0, 0, 0);
+    const camera = engine.createCamera(eye === undefined ? { projection: 'orthographic', height: VIEW, up: [0, 0, -1] } : {});
+    lookAt(camera, ...(eye ?? [0, 5, 0] as const), 0, 0, 0);
     let t = 0;
     const draw = (): void => { engine.frame(scene, camera, t += 16); };
     draw(); draw();
