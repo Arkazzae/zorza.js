@@ -67,7 +67,8 @@ export async function analyzeScene(host: AdvisorHost, options: AdvisorOptions): 
 
 /**
  * The `run` of an advisor host: resets the application, records the track's frames through a trace and detaches.
- * Dynamic resolution is off while it draws. Attach nothing else to the engine meanwhile.
+ * Dynamic resolution is off while it draws, at the scale the game was drawing on the first call. Attach nothing else to
+ * the engine meanwhile.
  * @throws {EngineError} When run, for frames or warmup out of range, or an engine that already has a trace.
  */
 export function engineRun(engine: Engine, options: EngineRunOptions): (signal?: AbortSignal) => Promise<AdvisorRun> {
