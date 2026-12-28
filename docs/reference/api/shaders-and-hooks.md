@@ -60,10 +60,10 @@ Camera and shadow culling account for the materials actually assigned to the ins
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `index` | `u32` | The light's place in the scene's light list: the number `Light.index` gives. It stays for the light's life; a light added after another was removed may take its number |
-| `kind` | `u32` | 0 point, 1 spot, 2 directional. The shaped lights of `zorzajs/lights` that a light hook can be used with (IES and projector) are spots. Area lights have no light-hook term, and a scene with both is refused |
+| `kind` | `u32` | 0 point, 1 spot, 2 directional. IES and projector lights of `zorzajs/lights` are spots |
 | `dist` | `f32` | Distance from the surface to the light's position, in world units; for a shaped light, to the position it was given. 0 for a directional light |
 
-The sun is a directional light: its `index` is its own place in the list, like any light's.
+The sun is a directional light: its `index` is its own place in the list, like any light's. Area lights have no light-hook term, and a scene with an area light and a light hook is refused.
 
 Baked visibility for each lamp uses `index`. Here a room's meshes carry how much of each of its four lamps reaches each vertex, and the material names the four:
 
