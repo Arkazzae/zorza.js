@@ -310,7 +310,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | S6 Hooks on additive materials | addition | done | Taken from 0.9.0, checked on [a GPU page](../../examples/surface-output-check/main.ts). |
 | S7 Alpha to coverage for masks | addition | absent | [The masked pass](../../shaders/forward.wgsl.ts) discards, so its edges get no multisampling. Built with row 84-8. |
 | S8 First-person layer | addition | absent | [A view](../../src/render/view-plan.ts) cannot lay a camera with its own field of view and depth over another. |
-| S9 Textures the tier must not shrink | addition | absent | [The upload](../../src/render/texture-upload.ts) fits every texture to the tier's largest side. |
+| S9 Textures the tier must not shrink | addition | done | [`resize: false`](../reference/api/content-and-geometry.md#textures-a-tier-must-not-shrink) keeps a picture or its compressed levels at their size on every tier, up to the device's limit, with [tests](../../test/render/texture-resize.test.ts). |
 | S10 Turned probe boxes, one for each room | addition | absent | As G12: [grids](../../src/render/irradiance-grid.ts) lie along the axes. |
 | S11 Box reflection probes for many rooms | addition | absent | [One panorama for a material](../../src/materials/interior.ts). |
 | S12 Textures and parameters all hooks share | addition | absent | Both belong to [a material](../../src/render/hook-core.ts). |
