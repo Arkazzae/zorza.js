@@ -55,7 +55,7 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | 84-5 Directional 2D blending | B | done | `blend2d` nodes with [tests](../../test/anim/blend2d.test.ts). |
 | 84-6 Bump import | B | done | Packed, drawn and exported as `MaterialDesc.bump` (experimental, draft extension), with [a GPU page](../../examples/bump-check/main.ts) against exact normals on both backends. |
 | 84-7 AVIF import | B | done | [AVIF tests](../../test/pack/avif.test.ts); [the page](../../examples/asset-tracks-check/main.ts) matches colour and alpha with the same texels. Safari and phones are untested. |
-| 84-8 Material render states | B | absent | [Forward pipelines](../../src/render/forward-pipelines.ts) have no stencil, clipping, alpha hash or wireframe variants. |
+| 84-8 Material render states | B | partial | Mask materials smooth their edges with [`alphaToCoverage`](../guides/materials.md#softer-cut-edges) on both backends. Clipping, alpha hash, depth and blend states, stencil and wireframe are open. |
 
 ## 0.8.5
 
