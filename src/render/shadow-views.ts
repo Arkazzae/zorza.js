@@ -14,6 +14,7 @@ import * as aabb from '../core/math/aabb.ts';
 import type { DrawList } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
 import { MAX_CASCADES } from './material-layout.ts';
+import type { LightDesc } from '../scene-contract/content-types.ts';
 import type { LightList } from './lights.ts';
 import type { MeshArena } from './meshes.ts';
 import type { QualityKnobs } from './quality.ts';
@@ -50,6 +51,8 @@ export interface LightEntry {
   kind: number;
   first: number;
   count: number;
+  /** The LightDesc.shadow the views were written from; null: they moved to another light. */
+  shadow?: LightDesc['shadow'] | null;
 }
 
 /** What a backend does with the views' data (set once the backend's objects exist). */

@@ -33,6 +33,10 @@ if (hasShadow(scene, near)) setShadowStrength(scene, near, Math.min(1, (seconds 
 
 A light at strength 0 casts nothing visible, so a move at 0 shows no change. Its views are still drawn. Surfaces, [light hooks](shaders-and-hooks.md#portable-shader-hooks) (`l.shadow`) and [volumes](volumes-and-atmosphere.md#point-and-spot-shadows-in-the-medium) follow the strength.
 
+## Changing the settings
+
+A holder's `near`, `normalBias`, `depthBias` and `moveThreshold` can change while the scene runs: `light.set({ shadow: { near: 0.3 } })`, merged over the light's own `shadow`. A sun takes the two biases. The next frame uses them, and a new near plane draws the light's views again. `shadow.resolution`, `cascades` and the rest size the atlas when the scene is made, and `set` refuses them by name.
+
 ## What keeps a move
 
 | Event | The moved slot and the strength |

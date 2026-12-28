@@ -56,18 +56,24 @@ for (const backend of ['webgpu', 'webgl2'] as const satisfies readonly Backend[]
     assert.equal(word(scene, 0), first + 1 | 127 << 8);
     moveShadow(scene, a, b);
     assert.deepEqual([hasShadow(scene, a), hasShadow(scene, b), word(scene, 0), word(scene, 1)], [false, true, 0, first + 1 | 127 << 8]);
+    for (let v = first; v < first + 6; v++) assert.equal(sys.lightOf[v], b.index);
+    // A dark receiver is not fitted: its views sample as lit, every point to depth 1 at w 1, so the old holder's depth
+    // is read through no matrix.
+    b.intensity = 0;
+    frame();
     for (let v = first; v < first + 6; v++) {
-      assert.deepEqual([sys.lightOf[v], sys.near[v], sys.depthBias[v]], [b.index, Math.fround(0.4), 2]);
+      assert.deepEqual([sys.near[v], sys.depthBias[v], sys.paramData[v * 4 + 3]], [Math.fround(0.4), 2, 2]);
       assert.deepEqual([sys.staticValid[v], sys.liveValid[v], sys.pose[v * POSE + 9]], [0, 0, 0]);
-      // Lit until it is fitted: every point to depth 1 at w 1, so the old holder's depth is read through no matrix.
       assert.deepEqual(Array.from(sys.sampleOf[v]), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1]);
     }
+    b.intensity = 1;
     frame();
     assert.equal(sys.updated >= 6, true, 'the moved views are drawn in the first frame');
     assert.equal(sys.pose[first * POSE], 2, 'fitted to the receiver');
 
     moveShadow(scene, b, a);
     setShadowStrength(scene, a, 1);
+    frame();
     assert.equal(records(), loaded);
     scene.destroy();
     r.close();
@@ -112,7 +118,60 @@ for (const backend of ['webgpu', 'webgl2'] as const satisfies readonly Backend[]
     scene.destroy();
     r.close();
   });
+
+  test(`${backend}: Light.set takes the four shadow settings of a holder; only a new near plane draws its views again`, async () => {
+    const r = await rig(backend);
+    const scene = await r.engine.createScene(content(), { shadowCasters: 1 });
+    const camera = r.engine.createCamera();
+    lookAt(camera, 0, 6, 8, 0, 0, 0);
+    let now = 0;
+    const frame = () => r.engine.frame(scene, camera, now += 16.7);
+    const { a, sun } = scene.lights, sys = scene.internal.shadows;
+    frame();
+    frame();
+    const v = sys.entries.find(e => e.light === a.index)!.first;
+    a.set({ shadow: { depthBias: 3, normalBias: 4, moveThreshold: 0.5 } });
+    frame();
+    assert.deepEqual([sys.depthBias[v], sys.normalBias[v], sys.threshold[v], sys.paramData[v * 4 + 2], sys.paramData[v * 4 + 3], sys.staticRenders], [3, 4, 0.5, 4, 3, 0]);
+    a.set({ shadow: { near: 0.3 } });
+    frame();
+    assert.deepEqual([sys.near[v], sys.depthBias[v], sys.staticRenders], [Math.fround(0.3), 3, 6], 'merged over the last settings');
+    a.set({ intensity: 2 });
+    frame();
+    assert.equal(sys.staticRenders, 0);
+    const c = sys.entries.find(e => e.light === sun.index)!.first;
+    sun.set({ shadow: { depthBias: 2 } });
+    frame();
+    assert.deepEqual([sys.depthBias[c], sys.paramData[c * 4 + 3]], [2, 2]);
+    // A light whose shadow is off stays off.
+    a.set({ castShadows: false });
+    a.set({ shadow: { depthBias: 1 } });
+    a.set({ shadow: { near: undefined } });
+    frame();
+    assert.equal(word(scene, a.index), 0);
+    assert.equal(scene.internal.lights.wantsShadow[a.index], 0);
+    scene.destroy();
+    r.close();
+  });
 }
+
+test('Light.set refuses by name what sizes the atlas, a bad value, and a light without views; nothing is written then', async () => {
+  const r = await rig('webgpu');
+  const scene = await r.engine.createScene(content(), { shadowCasters: 1 });
+  const { a, b, sun } = scene.lights;
+  const set = (light: typeof a, shadow: object) => () => light.set({ intensity: 9, shadow });
+  for (const key of ['resolution', 'cascades', 'distance', 'split', 'blend', 'fixedSphere']) {
+    assert.throws(set(a, { [key]: 1 }), new RegExp(`light 'a': shadow\\.${key} sizes the shadow atlas.*make the scene again`));
+  }
+  assert.throws(set(a, { nearr: 1 }), /light 'a': unknown shadow field 'nearr'; set takes near, normalBias, depthBias, moveThreshold/);
+  assert.throws(set(a, null as never), /light 'a': shadow must be an object/);
+  assert.throws(set(a, { near: 0 }), /light 'a': shadow\.near must be positive/);
+  assert.throws(set(a, { depthBias: Number.NaN }), /shadow\.depthBias must be a finite number/);
+  assert.throws(set(sun, { near: 1 }), /light 'sun': shadow\.near is for spot and point lights/);
+  assert.throws(set(b, { near: 1 }), /light 'b': shadow views are made with the scene/);
+  assert.equal(a.intensity, 1);
+  r.close();
+});
 
 test('what a move refuses, each naming the light', async () => {
   const r = await rig('webgpu');

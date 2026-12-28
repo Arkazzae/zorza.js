@@ -248,7 +248,8 @@ export class Light {
    * turned into a point) must be given. May allocate.
    * @returns This light.
    * @throws {EngineError} On an unknown field, a field the kind does not take, `castShadows: true` on a light the
-   * scene gave no shadow views, a shadowed light changing kind, and shadow options (read once, when the scene is made).
+   * scene gave no shadow views, a shadowed light changing kind, and a shadow setting other than near, normalBias, depthBias and moveThreshold (the rest size the
+   * atlas). A new near plane draws the light's shadow views anew in the next frame.
    * @example
    * scene.lights.lamp.set({ kind: 'spot', direction: [0, -1, 0], innerAngle: 0.3, outerAngle: 0.5 });
    */
@@ -257,7 +258,6 @@ export class Light {
     if (fields === null || typeof fields !== 'object') fail(`${label(this)}: set expects an object of light fields`);
     for (const key of Object.keys(fields)) {
       if (!SET_FIELDS.includes(key)) {
-        if (key === 'shadow') fail(`${label(this)}: shadow options are read when the scene is made; give them in the scene's content`);
         if (key === 'name') fail(`${label(this)}: a light keeps its name; remove it and add another`);
         fail(`${label(this)}: set has no field '${key}'${hint(key, SET_FIELDS)}`);
       }
@@ -266,8 +266,10 @@ export class Light {
     if (fields.intensity !== undefined) this._checkIntensity(fields.intensity);
     const list = this._list, i = this.index;
     const kind = fields.kind ?? KINDS[list.kind[i]];
-    if (fields.castShadows === true && list.shadowView[i] < 0) noShadowViews(label(this));
-    const desc = mergeLight(list, i, kind, fields, label(this), this.name);
+    if ((fields.castShadows === true || fields.shadow !== undefined) && list.shadowView[i] < 0) noShadowViews(label(this));
+    // Checked before anything is written; a scene with a shadowed light has the function.
+    const shadow = fields.shadow === undefined ? list.descs[i]?.shadow : list.tune!(i, fields.shadow);
+    const desc = mergeLight(list, i, kind, fields, label(this), this.name, shadow);
     // A component edit may leave the live vector at zero while the renderer keeps its last valid axis.
     const keepDirection = fields.direction === undefined && kind !== 'point' && list.kind[i] !== LIGHT_POINT;
     writeLight(list, i, desc, keepDirection);
@@ -318,9 +320,16 @@ export interface LightFields {
   readonly channels?: number;
   readonly castShadows?: boolean;
   readonly visible?: boolean;
+  /** For a light with shadow views: what Light.set may change of its LightDesc.shadow, merged over it. */
+  readonly shadow?: {
+    readonly near?: number;
+    readonly normalBias?: number;
+    readonly depthBias?: number;
+    readonly moveThreshold?: number;
+  };
 }
 
-const SET_FIELDS: readonly string[] = ['kind', 'color', 'intensity', 'position', 'direction', 'range', 'innerAngle', 'outerAngle', 'layer', 'channels', 'castShadows', 'visible'];
+const SET_FIELDS: readonly string[] = ['shadow', 'kind', 'color', 'intensity', 'position', 'direction', 'range', 'innerAngle', 'outerAngle', 'layer', 'channels', 'castShadows', 'visible'];
 
 function label(light: Light): string {
   return light.name !== null ? `light '${light.name}'` : `light ${light.index}`;
@@ -345,7 +354,7 @@ function noShadowViews(what: string): never {
 }
 
 /** The description of light i after `fields`, from its record and own numbers, for writeLight. */
-function mergeLight(list: LightList, i: number, kind: LightKind, fields: LightFields, what: string, name: string | null): LightDesc {
+function mergeLight(list: LightList, i: number, kind: LightKind, fields: LightFields, what: string, name: string | null, shadow: LightDesc['shadow']): LightDesc {
   const own = list.own, w = i * LIGHT_OWN, f = list.f32, o = i * LIGHT_FLOATS, was = list.kind[i];
   let color: ArrayLike<number> = fields.color === undefined ? [own[w + O_COLOR], own[w + O_COLOR + 1], own[w + O_COLOR + 2]] : [0, 0, 0];
   if (typeof fields.color === 'string') {
@@ -358,7 +367,7 @@ function mergeLight(list: LightList, i: number, kind: LightKind, fields: LightFi
     color, intensity: fields.intensity ?? own[w + O_INTENSITY],
     layer: fields.layer ?? list.u32[o + L_INFO + 1], channels: fields.channels ?? list.u32[o + L_INFO + 3],
     castShadows: fields.castShadows ?? list.wantsShadow[i] !== 0,
-    ...(list.descs[i]?.shadow !== undefined ? { shadow: list.descs[i]!.shadow } : {}),
+    ...(shadow !== undefined ? { shadow } : {}),
   };
   const local = was !== LIGHT_DIRECTIONAL;
   const position = fields.position ?? (local ? [f[o + L_POS], f[o + L_POS + 1], f[o + L_POS + 2]] : undefined);

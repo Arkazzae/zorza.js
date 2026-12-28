@@ -87,6 +87,8 @@ export interface LightList<B = unknown> {
   /** Set by zorzajs/shadow-slots: 255 minus each shadow's strength of 255, and 1 plus wantsShadow as the scene loaded it (0: never moved). */
   fade?: Uint8Array;
   loaded?: Uint8Array;
+  /** Light.set's `shadow`, checked and merged over the light's own. Set where the views are assigned. */
+  tune?(i: number, next: object): NonNullable<LightDesc['shadow']>;
   /** SceneOptions.shadowCasters, when the scene set it: read, and checked, as the views are assigned. */
   casters?: number;
   /** Indices of directional lights, in index order (at most MAX_DIRECTIONAL). */

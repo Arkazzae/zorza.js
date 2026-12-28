@@ -124,6 +124,36 @@ async function main(): Promise<void> {
   check('a removed holder keeps its views and they cannot be moved', !hasShadow(scene, a) && !hasShadow(scene, b) && /was removed/.test(refused), { refused, pixels: same(removed, heldByB) });
   scene.destroy();
 
+  // Light.set on the holder, against a scene that had the value from the start.
+  const set = async (nearB: number, shadow: { near?: number; normalBias?: number; depthBias?: number }): Promise<Pixels> => {
+    const scene = await open(content('b', { nearB }));
+    draw(scene);
+    draw(scene);
+    scene.lights.b.set({ shadow });
+    const pixels = draw(scene);
+    scene.destroy();
+    return pixels;
+  };
+  const neared = await set(0.05, { near: 0.45 });
+  check('a new near plane set on the holder is there in the next frame', same(neared, heldByB) === 0, { pixels: same(neared, heldByB) });
+  const biased = content('b');
+  const lamps = biased.lights as LightDesc[];
+  lamps[1] = { ...lamps[1], shadow: { near: 0.45, depthBias: 12, normalBias: 12 } } as LightDesc;
+  const fromStart = await picture(biased), after = await set(0.45, { depthBias: 12, normalBias: 12 });
+  check('and new biases too', same(after, fromStart) === 0 && same(fromStart, heldByB) > 0, { pixels: same(after, fromStart), changedByTheBiases: same(fromStart, heldByB) });
+  const sunlit = (shadow: { depthBias?: number; normalBias?: number }): SceneContent => ({
+    ...content('none'),
+    lights: [{ kind: 'directional', name: 'sun', direction: [-0.5, -1, -0.3], intensity: 2, castShadows: true, shadow }],
+  });
+  const sunFrom = await picture(sunlit({ depthBias: 40, normalBias: 40 })), sunPlain = await picture(sunlit({}));
+  const sunScene = await open(sunlit({}));
+  draw(sunScene);
+  draw(sunScene);
+  sunScene.lights.sun.set({ shadow: { depthBias: 40, normalBias: 40 } });
+  const sunAfter = draw(sunScene);
+  sunScene.destroy();
+  check('a sun takes new biases in the next frame', same(sunAfter, sunFrom) === 0 && same(sunFrom, sunPlain) > 0, { pixels: same(sunAfter, sunFrom), changedByTheBiases: same(sunFrom, sunPlain) });
+
   // A light hook's l.shadow.
   const hooked: SceneOptions = { hooks: [HOOK] };
   const shadow = await picture(content('a', { hook: true }), hooked), lit = await picture(content('none', { hook: true }), hooked);
