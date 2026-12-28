@@ -1,7 +1,7 @@
 import { GPU_READ, QUAD_WGSL } from './quad-webgpu-shaders.ts';
-import { withErrorScope } from '../gpu/gpu.ts';
 import { checkShader, compilePipeline } from '../gpu/pipeline-compile.ts';
 
+import { withErrorScope } from './quad.ts';
 import type { GpuBase2D, GpuTextureRecord } from './webgpu.ts';
 
 const shader = (canvas: boolean, straight: boolean) => /* wgsl */ `

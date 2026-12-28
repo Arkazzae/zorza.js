@@ -1,9 +1,9 @@
-import { withErrorScope } from '../gpu/gpu.ts';
 import { checkShader, compilePipeline } from '../gpu/pipeline-compile.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
 import { release } from '../gpu/resources.ts';
 import type { Step, FilterPass } from './group-filters.ts';
 import type { TextureRecord } from './scene.ts';
+import { withErrorScope } from './quad.ts';
 import type { GpuBase2D, GpuTextureRecord } from './webgpu.ts';
 
 const bodies = {

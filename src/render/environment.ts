@@ -453,21 +453,6 @@ function applyAmbient(state: AmbientState, a: Ambient, envIntensity: number, env
   return true;
 }
 
-/**
- * One texel of the ambient cube from its unit direction (dx, dy, dz) and the environment's E/π there (er, eg, eb), into
- * out[o..o+2]: shaders/ambient.wgsl.ts ambientTexel on `data` (AmbientState.data), in float32 steps as the GPU takes them.
- */
-export function ambientTexel(
-  out: Float32Array, o: number, data: Float32Array, dx: number, dy: number, dz: number, er: number, eg: number, eb: number,
-): void {
-  const fr = Math.fround;
-  const w = fr(fr(0.5 * fr(fr(fr(dx * data[AMBIENT_UP]) + fr(dy * data[AMBIENT_UP + 1])) + fr(dz * data[AMBIENT_UP + 2]))) + 0.5);
-  const e = data[AMBIENT_SKY + 3];
-  out[o] = fr(fr(fr(er * e) + data[AMBIENT_GROUND]) + fr(fr(data[AMBIENT_SKY] - data[AMBIENT_GROUND]) * w));
-  out[o + 1] = fr(fr(fr(eg * e) + data[AMBIENT_GROUND + 1]) + fr(fr(data[AMBIENT_SKY + 1] - data[AMBIENT_GROUND + 1]) * w));
-  out[o + 2] = fr(fr(fr(eb * e) + data[AMBIENT_GROUND + 2]) + fr(fr(data[AMBIENT_SKY + 2] - data[AMBIENT_GROUND + 2]) * w));
-}
-
 // What asks a scene's frames to split its main pass around an opaque colour capture (ARCHITECTURE §20), shared by
 // both renderers: forward-pass.ts on WebGPU, gl/renderer.ts on WebGL 2. Kept without WGSL so WebGL 2 code can import it.
 

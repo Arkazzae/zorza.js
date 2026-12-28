@@ -12,7 +12,8 @@ import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import { HookShadowViewStruct } from './material-layout.ts';
 import type { ShadowPipelines } from './shadow-pipelines.ts';
 import type { ShadowSystem } from './shadow-maps.ts';
-import { fitCasterLists, VIEW_STRIDE } from './shadow-views.ts';
+import { VIEW_STRIDE } from './shadow-views.ts';
+import { fitCasterLists } from './shadow-frame.ts';
 import { cullChunks, type StaticWorld } from './static-world.ts';
 
 export * from './shadow-frame.ts';
