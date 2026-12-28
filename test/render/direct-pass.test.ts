@@ -585,3 +585,143 @@ test('a scene with a background keeps the HDR way, whenever directOutput comes o
     }
   }
 });
+
+/** Holds every render pipeline the engine asks for from now on; `release` builds them. */
+function holdPipelines(engine: Awaited<ReturnType<typeof createEngine>>) {
+  const { device } = viewports.get(engine)!.device as unknown as { device: GPUDevice };
+  const create = device.createRenderPipelineAsync.bind(device);
+  const held: ((lost?: boolean) => void)[] = [];
+  device.createRenderPipelineAsync = (d) => new Promise((resolve, reject) => held.push((lost) => {
+    if (lost) reject(new Error('device destroyed'));
+    else create(d).then(resolve, reject);
+  }));
+  return {
+    held,
+    async pending(): Promise<void> {
+      for (let i = 0; i < 100 && held.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 2));
+      assert.ok(held.length > 0, 'compiles are pending');
+    },
+    release(lost = false): void {
+      device.createRenderPipelineAsync = create;
+      for (const go of held.splice(0)) go(lost);
+    },
+  };
+}
+
+test('settings and the canvas size changing while the direct pipelines compile: every frame stays on the HDR path, then one switch', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const { engine, open } = await lateOptIn(fake);
+    const { frame, internal } = await open();
+    frame();
+    const hold = holdPipelines(engine);
+    engine.post.directOutput = true;
+    frame();
+    await hold.pending();
+    const changes: (() => void)[] = [
+      () => { engine.post.bloom = 0.05; },
+      () => { engine.post.bloom = 0; engine.post.taa = true; },
+      () => { engine.post.taa = false; engine.post.toneMapper = 'aces'; },
+      () => { fake.canvas.width = 96; fake.canvas.height = 72; engine.resize(96, 72, 1); },
+      () => { engine.post.vignette = 0.3; },
+      () => { engine.post.vignette = 0; },
+    ];
+    for (const change of changes) {
+      change();
+      for (let i = 0; i < 3; i++) {
+        frame();
+        assert.equal(engine.stats.direct, false);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      }
+    }
+    assert.equal(internal.direct, null);
+    hold.release();
+    await untilDirect(frame, () => engine.stats.direct);
+    // Once ready it stays: no frame goes back and forth.
+    for (let i = 0; i < 10; i++) { frame(); assert.equal(engine.stats.direct, true); }
+    assert.deepEqual([...fake.live].filter((r) => r.label === 'canvas colour msaa').map((r) => (r as unknown as { width: number }).width), [96]);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.equal(engine.stats.gpuErrors, 0);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
+
+test('a scene that cannot draw straight in ignores the setting turned on late: no pipelines, no bundles, no report', async (t) => {
+  const fake = installFakeWebGpu();
+  const errors = t.mock.method(console, 'error', () => {});
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 2, 5, 0, 0, 0);
+    const scene = await engine.createScene(content({ name: 'glass', color: [1, 1, 1], alpha: 0.5, alphaMode: 'blend' } as MaterialDesc));
+    // The background effects the first frame queues compile first.
+    for (let i = 0; i < 20; i++) {
+      engine.frame(scene, camera, 16 + i);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    const made = [engine.stats.pipelines, fake.created.bundle, fake.created.shaderModule];
+    engine.post.directOutput = true;
+    for (let i = 0; i < 20; i++) {
+      engine.frame(scene, camera, 32 + i * 16);
+      assert.equal(engine.stats.direct, false);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    assert.deepEqual([engine.stats.pipelines, fake.created.bundle, fake.created.shaderModule], made);
+    assert.equal(errors.mock.callCount(), 0);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
+
+test('a failed background compile is reported once and the frames keep drawing the HDR way', async (t) => {
+  const fake = installFakeWebGpu();
+  const errors = t.mock.method(console, 'error', () => {});
+  try {
+    const { engine, open } = await lateOptIn(fake);
+    const { frame } = await open();
+    frame();
+    const { device } = viewports.get(engine)!.device as unknown as { device: GPUDevice };
+    device.createRenderPipelineAsync = () => Promise.reject(new Error('out of memory'));
+    engine.post.directOutput = true;
+    for (let i = 0; i < 20; i++) {
+      frame();
+      assert.equal(engine.stats.direct, false);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    const reports = errors.mock.calls.filter((c) => String(c.arguments.join(' ')).includes('directOutput'));
+    assert.equal(reports.length, 1);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
+
+test('an engine destroyed while its direct pipelines compile records and reports nothing', async (t) => {
+  const fake = installFakeWebGpu();
+  const errors = t.mock.method(console, 'error', () => {});
+  try {
+    const { engine, open } = await lateOptIn(fake);
+    const { frame } = await open();
+    frame();
+    const hold = holdPipelines(engine);
+    engine.post.directOutput = true;
+    frame();
+    await hold.pending();
+    const bundles = fake.created.bundle;
+    engine.destroy();
+    hold.release(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(fake.created.bundle, bundles);
+    assert.equal(errors.mock.callCount(), 0);
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
