@@ -18,7 +18,7 @@ import type { Scene } from '../engine.ts';
 import type { GizmoMember } from './gizmo-target.ts';
 import type { SceneNode } from './groups.ts';
 import type { Instance } from './instance.ts';
-import type { ManyHost } from './many-hook.ts';
+import type { ManyHost } from './instance-transform.ts';
 import type { Many } from './many.ts';
 import type { MeshPicker } from './mesh-picking.ts';
 import type { Outline, OutlinePick, OutlineSet, OutlineStyle, Selectable } from './outline.ts';

@@ -31,15 +31,15 @@ import { materialLayoutFor, ensureMorphLayouts, type ForwardPipelines } from './
 import { resolveContent, type ResolvedStatic } from './content-defaults.ts';
 import type { SceneContent } from '../scene-contract/content-types.ts';
 import { hookStreamLayout, isShaderDef } from './hook-core.ts';
-import { hookTools } from './hook-tools.ts';
-import { HookShadowViewStruct, SHADOW_VIEW_HOOK, SHADOW_VIEW_PROJECTION } from './lighting-layout.ts';
+import { hookTools } from './forward-variants.ts';
+import { HookShadowViewStruct, SHADOW_VIEW_HOOK, SHADOW_VIEW_PROJECTION } from './material-layout.ts';
 import { hookGroupOf } from './materials.ts';
 import type { MorphMeshes } from './morph.ts';
 import {
   KEY_DOUBLE, KEY_HOOK, KEY_MASK, KEY_MIRROR, KEY_MORPH, KEY_SKINNED, KEY_STRETCH, MAX_OUTLINE_SETS, OutlineDraws,
   sceneMaskKeys, SOURCE_LIVE, SOURCE_STATIC, STYLE_WIDTH, variantMaskKey, type OutlineMesh, type OutlineModel, type OutlinePass,
 } from './outline-draws.ts';
-import { F_TIME } from './frame-uniforms.ts';
+import { F_TIME } from './material-layout.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import type { RenderTargets } from './targets.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
