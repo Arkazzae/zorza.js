@@ -79,7 +79,7 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | 86-2 Water with contact lighting | A | done | [The chain page](../../examples/pass-chain-check/main.ts) shows water and contact lighting together, on both backends; the outline is row 86-3. |
 | 86-3 Selection mask and outline | A | done | In [`zorzajs/editing`](../../src/scene/outline.ts); [its page](../../examples/outline-check/main.ts) passes 40 of 40 on both backends, camera cut, resize, water, portals and split screen among them. |
 | 86-4 Video uploads | B | done | [`zorzajs/video`](../../src/video/index.ts); [its page](../../examples/video-texture-check/main.ts) covers pause, seek, end, scaling and mips, 12 of 12 on both backends. A video from another origin is tested with fakes only. |
-| 86-5 Typed 3D and array textures | B | absent | Hooks bind [2D textures](../../src/render/bindings.ts) only. |
+| 86-5 Typed 3D and array textures | B | done | `texelTexture` of [`zorzajs/texels`](../../src/texels/index.ts) for hooks and screen passes, with [tests](../../test/render/typed-textures.test.ts) and [a GPU page](../../examples/typed-texture-check/main.ts) on both backends. |
 | 86-6 Asynchronous target readback | B | done | [`zorzajs/readback`](../../src/readback/index.ts) reads the canvas, a view target or, on WebGPU, the depth without waiting; [its page](../../examples/readback-check/main.ts) passes 9 of 9 on both backends. |
 
 ## 0.8.7
@@ -142,8 +142,8 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | M0-1 Camera tracks, captures and a frozen control | A | done | [Measurement tracks](measurement-tracks.md) with ID and depth captures and a recorded control revision. |
 | M1-1 Per-view coordinate record | A | done | [View record tests](../../test/render/view-record.test.ts), with the unjittered camera in [its own tests](../../test/render/view-unjitter.test.ts). |
 | M1-2 Separate history validity flags | A | done | [History tests per view](../../test/render/temporal-views.test.ts): cut, resize, replacement and recycled views. |
-| M1-3 Inspector counters | A | absent | No rejection, bounds or Hi-Z counters in [the statistics](../../src/render/stats.ts). |
-| M1-4 `min` depth rule for occlusion | A | partial | [The resolve](../../shaders/post-depth.wgsl.ts) takes `max`; there is no `min` pyramid or hole test. |
+| M1-3 Inspector counters | A | done | `culling.stats` counts records outside, hidden and kept, with the pyramid's size, in [`zorzajs/occlusion`](../reference/api/occlusion.md); `freezeCulling` shows the hidden ones. |
+| M1-4 `min` depth rule for occlusion | A | done | [The pyramid](../../shaders/occlusion.wgsl.ts) keeps the farthest sample of each cell; a slit narrower than a pixel is on [the page](../../examples/occlusion-check/main.ts). |
 
 ## P0, P1 and P2
 
@@ -210,11 +210,11 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | V1-2 Conservative bounds | independent | done | [Scene culling tests](../../test/render/cull-scene.test.ts) and [hook bounds](../../test/render/hook-bounds.test.ts); uncertain items stay visible. |
 | V1-3 Size and distance cutoffs | independent | partial | On a branch: cutoffs work there; the fade at a cutoff is not written. |
 | V1-4 Separate lists per view | independent | done | [Scene culling tests](../../test/render/cull-scene.test.ts) and [the page](../../examples/culling-check/main.ts): each view and shadow keeps its own list. |
-| V2-1 Indirect draws | independent | absent | Only a [benchmark pilot](../../bench/cluster-lod/gpu/pool.ts). |
-| V2-2 Two-phase culling | independent | absent | No early depth phase in [the forward pass](../../src/render/forward-pass.ts). |
-| V2-3 Screen-rectangle test | independent | partial | A [CPU version](../../src/cluster-lod/visibility.ts) covers clusters and authored quads. |
-| V2-4 Occluder admission | independent | absent | No routing rules in [the variants](../../src/render/forward-variants.ts). |
-| V2-5 Fault tests | independent | absent | None of the [six scenarios](plan-0.9.0.md#v2-webgpu-occlusion-and-submission) exists. |
+| V2-1 Indirect draws | independent | done | One indexed indirect draw per pipeline, material and geometry in [the pass](../../src/render/occlusion.ts); other draws stay in the bundles. |
+| V2-2 Two-phase culling | independent | done | Early occluders, a pyramid of this frame, then the rest, in [the pass](../../src/render/occlusion.ts); optional, on WebGPU only. |
+| V2-3 Screen-rectangle test | independent | done | Every cell under the box's rectangle is read in [the shader](../../shaders/occlusion.wgsl.ts); boxes at the near plane stay visible. |
+| V2-4 Occluder admission | independent | done | Only solid stock draws occlude; masks are tested, and hooked, glass and morphed draws keep the ordinary way ([tests](../../test/render/occlusion.test.ts)). |
+| V2-5 Fault tests | independent | done | Door, removed wall, cuts, split views and resize are byte-equal on [the page](../../examples/occlusion-check/main.ts); stale depth and overflow are caught. |
 | V3-1 Cone culling | independent | absent | No cones in [cluster draws](../../src/render/cluster-draws.ts). |
 | V3-2 HLOD | independent | absent | No district proxies in [`src/cluster-lod`](../../src/cluster-lod/visibility.ts). |
 | V3-3 Shadow LOD | independent | absent | The [caster cache](../../src/render/shadow-frame.ts) is the control. |
@@ -231,8 +231,8 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | M2-4 Developer tools off and recording overhead | A | absent | Needs `zorzajs/devtools`; see [the check](plan-0.9.0-performance.md#release-checks). |
 | M2-5 Developer tools trust and delivery | A | absent | Needs a trace format, a budget schema and an example ([check](plan-0.9.0-performance.md#release-checks)). |
 | M2-6 Upscaler comparison | A | absent | Needs U1 and the pinned reference adapter ([criteria](plan-0.9.0.md#proposed-acceptance-criteria)). |
-| M2-7 Visibility correctness | independent | absent | Needs V2 ([criteria](plan-0.9.0.md#proposed-acceptance-criteria)). |
-| M2-8 Visibility cost | independent | absent | Needs V2 ([criteria](plan-0.9.0.md#proposed-acceptance-criteria)). |
+| M2-7 Visibility correctness | independent | partial | No sample missing on [all five tracks](../../bench/tracks/compare-occlusion.ts); [the page](../../examples/occlusion-check/main.ts) is equal at 1 and 4 samples. Shadows are not compared separately. |
+| M2-8 Visibility cost | independent | partial | Fails, in preliminary timings: city −21% (target −30%), interior +7% (−30%), open field +74% (at most +3%). So [the culling](../reference/api/occlusion.md) is opt-in. |
 | M2-9 Reconstruction quality | A | absent | [The rail comparison](../../test/render/flight-rail-compare.ts) is a starting control. |
 | M2-10 Reconstruction cost | A | absent | Needs U1 ([criteria](plan-0.9.0.md#proposed-acceptance-criteria)). |
 | M2-11 Measurement quality | A | partial | [The gate](../../tools/bench/gate.ts) pairs runs; the Apple Metal half is open. |
