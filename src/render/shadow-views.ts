@@ -11,7 +11,7 @@
 // of a view.
 
 import * as aabb from '../core/math/aabb.ts';
-import { createDrawList, type DrawList } from './draw-list.ts';
+import type { DrawList } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
 import { MAX_CASCADES } from './material-layout.ts';
 import type { LightList } from './lights.ts';
@@ -184,19 +184,4 @@ export function createShadowViews(knobs: QualityKnobs, lights: LightList, frame:
     cacheEnabled: true, animated: false, materialStride: 0, fieldStride: 0, trackRemovals: true, snapCascades: true, fitOffset: new Float64Array(3),
     draws: 0, passes: 0, updated: 0, staticRenders: 0, idle: 0, hits: 0, misses: 0, idleTotal: 0, ms: 0,
   };
-}
-
-/**
- * Sizes the per-view caster lists and order to the dynamic set's item capacity. True when they grew (load, or the
- * first frame after spawning grew the set): the backend then replaces its order storage, and every view is redrawn.
- */
-export function fitCasterLists(sys: ShadowViews): boolean {
-  const dyn = sys.dyn!, V = sys.viewCount;
-  if (dyn.itemCapacity === sys.itemCapacity) return false;
-  sys.itemCapacity = dyn.itemCapacity;
-  sys.order = new Uint32Array(V * sys.itemCapacity);
-  sys.lists = [];
-  for (let v = 0; v < V; v++) sys.lists.push(createDrawList(sys.itemCapacity));
-  for (let v = 0; v < V; v++) sys.liveValid[v] = 0;
-  return true;
 }

@@ -265,22 +265,3 @@ export function destroyGpu(gpu: Gpu): void {
   gpu.context.unconfigure();
   gpu.device.destroy();
 }
-
-/**
- * Runs `fn` inside validation + out-of-memory error scopes and throws the
- * first error. Load-time only: it allocates promises.
- */
-export async function withErrorScope<T>(device: GPUDevice, what: string, fn: () => T | Promise<T>): Promise<T> {
-  device.pushErrorScope('out-of-memory');
-  device.pushErrorScope('validation');
-  let value: T;
-  try {
-    value = await fn();
-  } finally {
-    const validation = await device.popErrorScope();
-    const oom = await device.popErrorScope();
-    const err = validation ?? oom;
-    if (err) throw new EngineError(`${what}: ${err.message}`);
-  }
-  return value;
-}

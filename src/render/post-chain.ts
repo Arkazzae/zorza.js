@@ -25,7 +25,7 @@ import {
 } from './post-dynres.ts';
 import { executeBloomDown, executeBloomUp, initBloomPass, lastBloomDesc, resizeBloomPass, type BloomPass } from './bloom-pass.ts';
 import { bindExposurePass, createExposureState, createExposureTarget, executeExposurePass, initExposurePass, type ExposurePass } from './post-exposure-pass.ts';
-import { bindDepthResolve, executeDepthResolve, initDepthResolve, type DepthResolvePass } from './post-depth-pass.ts';
+import { bindDepthResolve, executeDepthResolve, type DepthResolvePass } from './post-depth-pass.ts';
 import { executeDofPass, initDofPass, resizeDofPass, type DofPass } from './post-dof-pass.ts';
 // Temporal antialiasing loads with the first scene or frame that turns it on (renderer.ts loadTaa): types only here.
 import type { TaaFrame } from './taa-frame.ts';
@@ -144,16 +144,6 @@ function lutDescriptor(size: number): GPUTextureDescriptor {
     label: 'colour lut', size: [size, size, size], dimension: '3d', format: 'rgba8unorm',
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
   };
-}
-
-/** Compiles every post pipeline the knobs allow. Load time. `transparent`: a transparent canvas's variants. */
-export async function initPostPipelines(cache: PipelineCache, chain: PostChain, colorFormat: GPUTextureFormat, sampleCount: number, transparent = false): Promise<void> {
-  const k = chain.knobs;
-  const [, , depth] = await Promise.all([
-    initBloomEffect(cache, chain, colorFormat, transparent), initDofEffect(cache, chain),
-    k.depthOfField && sampleCount > 1 ? initDepthResolve(cache) : Promise.resolve(null),
-  ]);
-  chain.depth = depth;
 }
 
 /**

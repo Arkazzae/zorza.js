@@ -5,13 +5,13 @@
 // them, comes with variants-webgpu.ts, which loads with the engine or the first scene that declares what needs it.
 
 import { EngineError } from '../core/assert.ts';
-import { destroyGpu, srgbCanvasView, withErrorScope, type Gpu } from '../gpu/gpu.ts';
+import { destroyGpu, srgbCanvasView, type Gpu } from '../gpu/gpu.ts';
 import { createMemory, release, releaseScope, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
 import type { GpuTimer } from '../gpu/timestamps.ts';
 import type { ColorMapRecord } from './color-map.ts';
 import { textureFormatInfo, type TextureFormat2D } from './texture-formats.ts';
-import { createQuadPipeline, type QuadPipeline2D } from './quad.ts';
+import { createQuadPipeline, withErrorScope, type QuadPipeline2D } from './quad.ts';
 import type { Renderer2D, RendererOptions2D, SceneStyles2D } from './renderer.ts';
 import { QUAD_BYTES, type DrawScene, type Pixels2D, type TextureRecord } from './scene.ts';
 import type { GpuVariants2D } from './variants-webgpu.ts';

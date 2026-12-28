@@ -5,7 +5,7 @@ import { fail } from '../core/assert.ts';
 import type { LightDesc } from '../scene-contract/content-types.ts';
 import type { QualityKnobs } from './quality.ts';
 import type { Camera } from '../scene-contract/camera.ts';
-import { pushDraw } from './draw-list.ts';
+import { createDrawList, pushDraw } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
 import { F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, F_TIME, MAX_CASCADES, MAX_SHADOW_VIEWS } from './material-layout.ts';
 import { TRANSFORM_FLOATS } from './instance-layout.ts';
@@ -462,4 +462,19 @@ export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: 
   }
   sys.idleTotal += sys.idle;
   sys.ms = performance.now() - t0;
+}
+
+/**
+ * Sizes the per-view caster lists and order to the dynamic set's item capacity. True when they grew (load, or the
+ * first frame after spawning grew the set): the backend then replaces its order storage, and every view is redrawn.
+ */
+export function fitCasterLists(sys: ShadowViews): boolean {
+  const dyn = sys.dyn!, V = sys.viewCount;
+  if (dyn.itemCapacity === sys.itemCapacity) return false;
+  sys.itemCapacity = dyn.itemCapacity;
+  sys.order = new Uint32Array(V * sys.itemCapacity);
+  sys.lists = [];
+  for (let v = 0; v < V; v++) sys.lists.push(createDrawList(sys.itemCapacity));
+  for (let v = 0; v < V; v++) sys.liveValid[v] = 0;
+  return true;
 }

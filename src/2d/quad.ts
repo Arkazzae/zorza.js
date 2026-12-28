@@ -1,4 +1,5 @@
 // The stock WebGPU quad pipeline of the 2D renderer (webgpu.ts).
+import { EngineError } from '../core/assert.ts';
 import { checkShader, compilePipeline } from '../gpu/pipeline-compile.ts';
 import { QUAD_WGSL } from './quad-webgpu-shaders.ts';
 import { QUAD_BYTES } from './scene.ts';
@@ -46,4 +47,23 @@ export async function createQuadPipeline(device: GPUDevice, format: GPUTextureFo
   const descriptor = quadDescriptor(module, layout, format, { color: quadAlpha, alpha: quadAlpha });
   const [pipeline] = await Promise.all([compilePipeline(device, `2d quads ${format}`, descriptor), checkShader(module, label, QUAD_WGSL)]);
   return { pipeline, module, layout, frameLayout, textureLayout };
+}
+
+/**
+ * Runs `fn` inside validation + out-of-memory error scopes and throws the
+ * first error. Load-time only: it allocates promises.
+ */
+export async function withErrorScope<T>(device: GPUDevice, what: string, fn: () => T | Promise<T>): Promise<T> {
+  device.pushErrorScope('out-of-memory');
+  device.pushErrorScope('validation');
+  let value: T;
+  try {
+    value = await fn();
+  } finally {
+    const validation = await device.popErrorScope();
+    const oom = await device.popErrorScope();
+    const err = validation ?? oom;
+    if (err) throw new EngineError(`${what}: ${err.message}`);
+  }
+  return value;
 }

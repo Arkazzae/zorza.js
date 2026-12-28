@@ -9,7 +9,8 @@ import { STORE_RECORDS, STORE_TRANSFORMS, type DynamicSet } from '../dynamic-dra
 import { F_TIME } from '../material-layout.ts';
 import type { LightList } from '../lights.ts';
 import type { MeshArena } from '../meshes.ts';
-import { fitCasterLists, SHADOW_CONSTANT_BIAS, type ShadowViews } from '../shadow-views.ts';
+import { fitCasterLists } from '../shadow-frame.ts';
+import { SHADOW_CONSTANT_BIAS, type ShadowViews } from '../shadow-views.ts';
 import type { GlDynamicStores } from './dynamic-tables.ts';
 import type { GlDepthProgram, GlPrograms } from './programs.ts';
 import type { GlRenderScene } from './scene.ts';

@@ -2,7 +2,7 @@
 // ambient-pass.ts make on WebGPU, from the same data. The studio's prefiltered cube is environment.ts
 // buildEnvironmentData, uploaded as it is (RGBA16F, ENV_MIPS levels, half floats, which WebGL 2 filters without an
 // extension). A scene's ambient cube is made on the CPU instead of by six render passes: 16² texels per face, each
-// ambient.ts ambientTexel of the studio's irradiance texel at the same place (environment.ts studioIrradianceTexels,
+// ambientTexel of the studio's irradiance texel at the same place (environment.ts studioIrradianceTexels,
 // the cube the WebGPU pass reads) and the hemisphere, remade on the frames ambient.ts updateAmbient marks. Cube faces
 // are uploaded in cubeDirection's order and orientation, which are GL's too (+X −X +Y −Y +Z −Z, rows top to bottom).
 
@@ -10,7 +10,8 @@ import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import { toHalf, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { createGlTexture } from '../../gpu/resources-gl.ts';
-import { ambientTexel, createAmbientState, updateAmbient, type Ambient, type AmbientState } from '../environment.ts';
+import { createAmbientState, updateAmbient, type Ambient, type AmbientState } from '../environment.ts';
+import { AMBIENT_GROUND, AMBIENT_SKY, AMBIENT_UP } from '../material-layout.ts';
 import { buildEnvironmentData, cubeDirection, ENV_MIPS, ENV_SIZE, IRRADIANCE_SIZE, studioIrradianceTexels } from '../environment.ts';
 
 /** The engine's studio environment on WebGL 2: the prefiltered cube and the sampler both cubes are read through. */
@@ -130,4 +131,19 @@ export function prepareGlAmbient(
   }
   gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
   cube.builds++;
+}
+
+/**
+ * One texel of the ambient cube from its unit direction (dx, dy, dz) and the environment's E/π there (er, eg, eb), into
+ * out[o..o+2]: shaders/ambient.wgsl.ts ambientTexel on `data` (AmbientState.data), in float32 steps as the GPU takes them.
+ */
+export function ambientTexel(
+  out: Float32Array, o: number, data: Float32Array, dx: number, dy: number, dz: number, er: number, eg: number, eb: number,
+): void {
+  const fr = Math.fround;
+  const w = fr(fr(0.5 * fr(fr(fr(dx * data[AMBIENT_UP]) + fr(dy * data[AMBIENT_UP + 1])) + fr(dz * data[AMBIENT_UP + 2]))) + 0.5);
+  const e = data[AMBIENT_SKY + 3];
+  out[o] = fr(fr(fr(er * e) + data[AMBIENT_GROUND]) + fr(fr(data[AMBIENT_SKY] - data[AMBIENT_GROUND]) * w));
+  out[o + 1] = fr(fr(fr(eg * e) + data[AMBIENT_GROUND + 1]) + fr(fr(data[AMBIENT_SKY + 1] - data[AMBIENT_GROUND + 1]) * w));
+  out[o + 2] = fr(fr(fr(eb * e) + data[AMBIENT_GROUND + 2]) + fr(fr(data[AMBIENT_SKY + 2] - data[AMBIENT_GROUND + 2]) * w));
 }

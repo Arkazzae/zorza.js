@@ -3,14 +3,13 @@
 // loads this module; a scene's blend modes, emission, shape batches and colour maps load it with the first scene that
 // declares one, before that scene is ready. A page that declares none of them never fetches it.
 
-import { withErrorScope } from '../gpu/gpu.ts';
 import { beginLoad, bindGroupLayout, createPipelineCache, endLoad, freeze, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
 import { releaseTexture } from '../gpu/resources.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
 import { createGpuColorMaps } from './color-map-webgpu.ts';
 import { colorMapWgsl } from './color-map-webgpu-shaders.ts';
 import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
-import { quadAlpha, quadDescriptor } from './quad.ts';
+import { quadAlpha, quadDescriptor, withErrorScope } from './quad.ts';
 import { quadShader, type QuadRead2D } from './quad-webgpu-variants.ts';
 import { QUAD_WGSL } from './quad-webgpu-shaders.ts';
 import { SHAPE_WGSL } from './shape-webgpu-shaders.ts';

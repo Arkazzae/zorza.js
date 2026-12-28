@@ -27,7 +27,7 @@
 // has a span only (renderer.ts).
 
 import { fail } from '../core/assert.ts';
-import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
+import { beginLoad, endLoad, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createMemory, releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import type { GpuViewSample } from '../gpu/gpu-sample.ts';
 import { watchView } from '../gpu/view-watch.ts';
@@ -38,7 +38,7 @@ import { planViews } from './view-plan.ts';
 import { ALL_VISIBILITY, CANVAS, type ViewDesc, type ViewPlan, type ViewRect } from '../scene-contract/views.ts';
 import { initForwardPass, type ForwardPass } from './forward-pass.ts';
 import type { OutputPass } from './output-pass.ts';
-import { createPostChain, initPostPipelines, PASS_COUNT, type PostChain } from './post-chain.ts';
+import { createPostChain, initBloomEffect, initDofEffect, PASS_COUNT, type PostChain } from './post-chain.ts';
 import { renderFrame, type FrameTime, type Renderer, type RenderScene, type ViewDestination, type ViewSpan } from './renderer.ts';
 import { initDepthResolve } from './post-depth-pass.ts';
 import { createTargets } from './targets.ts';
@@ -313,4 +313,14 @@ export function releaseRenderViews(views: RenderViews): void {
     if (span !== null) span.timer.released = true;
   }
   releaseScope(views.mem);
+}
+
+/** Compiles every post pipeline the knobs allow. Load time. `transparent`: a transparent canvas's variants. */
+async function initPostPipelines(cache: PipelineCache, chain: PostChain, colorFormat: GPUTextureFormat, sampleCount: number, transparent = false): Promise<void> {
+  const k = chain.knobs;
+  const [, , depth] = await Promise.all([
+    initBloomEffect(cache, chain, colorFormat, transparent), initDofEffect(cache, chain),
+    k.depthOfField && sampleCount > 1 ? initDepthResolve(cache) : Promise.resolve(null),
+  ]);
+  chain.depth = depth;
 }

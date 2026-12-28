@@ -1,8 +1,8 @@
-import { withErrorScope } from '../gpu/gpu.ts';
 import { checkShader, compilePipeline } from '../gpu/pipeline-compile.ts';
 import { release } from '../gpu/resources.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
 import type { MaskPass } from './layer-mask.ts';
+import { withErrorScope } from './quad.ts';
 import type { GpuBase2D, GpuTextureRecord } from './webgpu.ts';
 
 const code = /* wgsl */ `
