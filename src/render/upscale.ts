@@ -47,9 +47,9 @@ export interface Upscaler {
   /**
    * Why it does not draw: the WebGL 2 backend, a multisampled main pass (createEngine's `msaa: 1` is needed),
    * PostSettings.dynamicResolution or its textures being made (a few frames at the start); and for a camera view, its
-   * `upscale: false` ('off'), a temporalScale of its own, a texture destination, or a side under 64 pixels ('small'); and for either, textures that would pass maxBytes or that the
-   * device refuses ('memory').
-   * '' while it draws or is disabled. After Engine.frameViews it says what that list's canvas views did.
+   * `upscale: false` ('off'), a temporalScale of its own, a texture destination, or a side under 64 pixels ('small'); and
+   * for either, textures that would pass maxBytes or that the device refuses ('memory'). '' while it draws or is
+   * disabled. After Engine.frameViews it says what that list's canvas views did.
    */
   readonly reason: '' | 'webgl2' | 'multisampled' | 'dynamic-resolution' | 'loading' | 'off' | 'temporal-view' | 'texture-view' | 'small' | 'memory';
   /** The mip level bias material textures are sampled with: log2(renderScale) - 1 below scale 1, else 0. */
