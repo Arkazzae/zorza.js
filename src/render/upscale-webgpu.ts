@@ -234,12 +234,10 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
     let rasterWidth = 0;
     /** The targets grown to the output's size, with the largest render scale each had before. */
     const grown = new Map<RenderTargets, number>();
-    // After the frame: the passes still to be encoded size theirs by the targets' canvas size.
-    const remake = (t: RenderTargets): void => queueMicrotask(() => { t.canvasWidth = 0; });
     const shrink = (): void => {
       for (const [t, maxScale] of grown) {
         (t as { maxScale: number }).maxScale = maxScale;
-        remake(t);
+        t.remake = true;
       }
       grown.clear();
     };
@@ -384,13 +382,13 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
       // Targets to make again (the next frame): depth that can be read; colour of the output's size, which a tier that
       // allocates smaller ones does not give; and, for the benchmark's control, depth that can be copied.
       let stale = false;
-      if (!t.depthReadable) { t.depthReadable = true; remake(t); stale = true; }
+      if (!t.depthReadable) t.depthReadable = t.remake = stale = true;
       if (t.maxScale < 1) {
         grown.set(t, t.maxScale);
         (t as { maxScale: number }).maxScale = 1;
-        remake(t);
+        t.remake = true;
       }
-      if (bench === true && !t.copyDepth) { t.copyDepth = true; remake(t); stale = true; }
+      if (bench === true && !t.copyDepth) t.copyDepth = t.remake = stale = true;
       // A scene of another colour format (display-space fog) needs its copy made first.
       if (!stock.copyPipelines.has(t.colorFormat)) {
         prepareTaaCopy(stock, t.colorFormat).catch((error: unknown) => r.reportError(`upscaler: ${String(error)}`));

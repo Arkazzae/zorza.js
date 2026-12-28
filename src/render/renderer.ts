@@ -1239,6 +1239,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.direct = direct;
   const targets = scene.colorFormat === r.colorFormat ? r.hdrTargets
     : (r.displayTargets ??= createTargets(scene.colorFormat, r.knobs.msaa, r.knobs.maxRenderScale, r.knobs.depthOfField));
+  if (targets.remake && targets.frame !== t.frame) targets.canvasWidth = 0;
+  targets.frame = t.frame;
   // The pass chain, in a view it has passes for.
   const chain = scene.chain !== null && !output && (!view?.texture || scene.chain.plan.textureViews) ? scene.chain : null;
   const screenDepth = (chain !== null && chain.claim(targets, !!view?.texture)) || hookDepth || (scene.outline?.depth as boolean);
