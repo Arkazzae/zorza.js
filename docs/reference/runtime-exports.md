@@ -235,3 +235,7 @@ The package manifest is available as the `default` export of a JSON import.
 ## `zorzajs/variants`
 
 - `activeVariant`, `linkVariants`, `selectVariant`, `variantNames`, `withVariants`
+
+## `zorzajs/video`
+
+- `createVideoTexture`
