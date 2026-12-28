@@ -24,10 +24,13 @@ export interface MeshData {
 }
 
 /**
- * Leaf triangles whose boxes overlap the local box, written to out from 0;
- * returns the count (capped at out.length). stack is scratch space.
+ * Leaf triangles whose boxes overlap the local box (min then max, as
+ * heightfieldQuery takes it), written to out from 0; returns the count
+ * (capped at out.length). stack is scratch space. The box is an array: six
+ * doubles passed to a call that is not inlined are six boxed numbers.
  */
-export function meshQuery(m: MeshData, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, out: Int32Array, stack: Int32Array): number {
+export function meshQuery(m: MeshData, box: Float64Array, out: Int32Array, stack: Int32Array): number {
+  const x0 = box[0], y0 = box[1], z0 = box[2], x1 = box[3], y1 = box[4], z1 = box[5];
   let n = 0, sp = 0;
   stack[sp++] = 0;
   const B = m.nodeBox;

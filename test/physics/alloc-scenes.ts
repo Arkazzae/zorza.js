@@ -5,6 +5,7 @@
 // Prints one JSON object: { scene: { windows: bytes per window, stepsPerWindow, discarded, retained } }.
 import { GCProfiler } from 'node:v8';
 import { createJoint } from '../../src/physics/joints.ts';
+import { heightfield, triangleMesh } from '../../src/physics/mesh-builder.ts';
 import { createWaterVolume } from '../../src/physics/water.ts';
 import { LOCK_RX, LOCK_RY, LOCK_RZ, LOCK_TX, LOCK_TY, LOCK_TZ } from '../../src/physics/store.ts';
 import { World, H, S, obj, ground, table, discStack, axisAngle, rng } from './helpers.ts';
@@ -85,6 +86,27 @@ export function scenes(): Scene[] {
     const upright = w._createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: [-4, 4, 0], locks: LOCK_RX | LOCK_RY });
     createJoint(w, { type: 'fixed', bodyA: obj(w, held), bodyB: obj(w, upright), anchor: [-3.5, 4, 0] });
     out.push({ name: 'joints on locked bodies', world: w });
+  }
+  {
+    // Bodies kept awake on a bumpy triangle mesh and a bumpy heightfield: the box queries, the triangle contacts and their reduction.
+    const w = new World({ enableSleep: false });
+    const n = 20, cell = 0.4;
+    const heights: number[] = [], vertices: number[] = [], triangles: number[] = [];
+    for (let k = 0; k <= n; k++) for (let i = 0; i <= n; i++) {
+      heights.push(((i * 3 + k * 5) % 7) * 0.0007);
+      vertices.push(i * cell - 4, heights[heights.length - 1], k * cell - 4);
+    }
+    for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
+      const a = k * (n + 1) + i;
+      triangles.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2);
+    }
+    w._createBody({ type: 'static', shape: triangleMesh(vertices, triangles) });
+    w._createBody({ type: 'static', shape: heightfield(n + 1, n + 1, heights, cell, cell), position: [6, 0, -4] });
+    const block: number[] = [];
+    for (const x of [-0.3, 0.3]) for (const y of [-0.1, 0.5]) for (const z of [-0.3, 0.3]) block.push(x, y, z);
+    const shapes = [S.convexHull(block), S.boxShape(0.9, 0.3, 0.9), S.cylinderShape(0.45, 0.2), S.sphereShape(0.3)];
+    for (let i = 0; i < 32; i++) w._createBody({ shape: shapes[i % 4], position: [(i % 2 ? 8 : -2) + ((i >> 1) % 4), 0.6, ((i >> 3) % 4) - 2] });
+    out.push({ name: 'mesh and heightfield', world: w });
   }
   return out;
 }

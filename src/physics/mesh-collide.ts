@@ -39,8 +39,12 @@ const box = new Float64Array(6);
 /** World centre of volume of the convex shape being collided. */
 const centre = new Float64Array(3);
 
-/** Local box of the world box `a` (6 numbers) for a frame (position p, row-major rotation m). */
-function toLocalBox(a: Float64Array, ao: number, p: Float64Array, po: number, m: Float64Array, mo: number, grow: 0 | number): void {
+/** The margin toLocalBox adds, in an array: a double passed to a call that is not inlined is boxed. */
+const margin = new Float64Array(1);
+
+/** Local box of the world box `a` (6 numbers), grown by margin[0], for a frame (position p, row-major rotation m). */
+function toLocalBox(a: Float64Array, ao: number, p: Float64Array, po: number, m: Float64Array, mo: number): void {
+  const grow = margin[0];
   const cx = (a[ao] + a[ao + 3]) * 0.5 - p[po], cy = (a[ao + 1] + a[ao + 4]) * 0.5 - p[po + 1], cz = (a[ao + 2] + a[ao + 5]) * 0.5 - p[po + 2];
   const ex = (a[ao + 3] - a[ao]) * 0.5 + grow, ey = (a[ao + 4] - a[ao + 1]) * 0.5 + grow, ez = (a[ao + 5] - a[ao + 2]) * 0.5 + grow;
   for (let r = 0; r < 3; r++) {
@@ -73,7 +77,7 @@ function localCandidates(s: Shape, scratch: TriangleBuffer): number {
   for (;;) {
     const out = scratch.triangles;
     const n = s.type === SHAPE_MESH
-      ? meshQuery(s.mesh!, box[0], box[1], box[2], box[3], box[4], box[5], out, stack)
+      ? meshQuery(s.mesh!, box, out, stack)
       : heightfieldQuery(s.heightfield!, box, out);
     if (n < out.length) return n;
     scratch.triangles = new Int32Array(2 * out.length);
@@ -90,7 +94,8 @@ export function collideMeshPair(w: World, ctx: MeshCollideContext, ca: number, c
   const A = w.proxyA, T = ctx.proxy;
   const spec = NP[0];
   const C = w.colliders;
-  toLocalBox(C.aabb, 6 * ca, C.worldPos, 3 * cb, C.worldMat, 9 * cb, spec);
+  margin[0] = spec;
+  toLocalBox(C.aabb, 6 * ca, C.worldPos, 3 * cb, C.worldMat, 9 * cb);
   const n = localCandidates(s, ctx);
   const flagsOf = s.type === SHAPE_MESH ? s.mesh!.edgeFlags : null;
   centreOfVolume(A, centre, 0);
@@ -444,7 +449,8 @@ export function overlapTriangles(w: World, c: number, s: Shape, probe: Convex, a
 /** Triangles of a mesh or heightfield collider under a world box (used by debug drawing and CCD). */
 export function collectTriangles(w: World, c: number, s: Shape, worldBox: Float64Array, out: TriangleBuffer): number {
   const C = w.colliders;
-  toLocalBox(worldBox, 0, C.worldPos, 3 * c, C.worldMat, 9 * c, 0);
+  margin[0] = 0;
+  toLocalBox(worldBox, 0, C.worldPos, 3 * c, C.worldMat, 9 * c);
   return localCandidates(s, out);
 }
 

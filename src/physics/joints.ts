@@ -21,7 +21,7 @@ import { StateRegistry } from './state.ts';
 import { BF_AWAKE, BODY_DYNAMIC } from './store.ts';
 import type { Body, World } from './world.ts';
 import { EVENT_JOINT_BREAK } from './events.ts';
-import { makeSoft, type Softness } from './solver.ts';
+import { makeSoft, softIn, type Softness } from './solver.ts';
 
 export const JOINT_FIXED = 0, JOINT_BALL = 1, JOINT_HINGE = 2, JOINT_SLIDER = 3, JOINT_DISTANCE = 4, JOINT_SPRING = 5, JOINT_CONE = 6;
 export type JointType = 'fixed' | 'ball' | 'hinge' | 'slider' | 'distance' | 'spring' | 'cone';
@@ -338,7 +338,8 @@ export class JointStore {
       if (firstInner) { this.force[2 * j] = 0; this.force[2 * j + 1] = 0; }
       const po = NPARAM * j;
       if (!(this.flags[j] & JF_SPRING) || !(P[po + J_HERTZ] > 0)) continue;
-      makeSoft(soft, P[po + J_HERTZ], P[po + J_DAMPING], this.stepParams[0]);
+      softIn[0] = P[po + J_HERTZ]; softIn[1] = P[po + J_DAMPING]; softIn[2] = this.stepParams[0];
+      makeSoft(soft);
       this.prepared[3 * j] = soft.biasRate;
       this.prepared[3 * j + 1] = soft.massScale;
       this.prepared[3 * j + 2] = soft.impulseScale;
