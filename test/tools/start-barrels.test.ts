@@ -204,3 +204,16 @@ describe('the outline passes, which only run once a scene exists', () => {
     assert.deepEqual(barrelProblems(files, entries, plan), []);
   });
 });
+
+describe('the upscaler, which only runs once a scene exists', () => {
+  test('its entry takes nothing out of the barrels and its half keeps its own imports', () => {
+    const files = pkg();
+    files.set('dist/src/render/upscale.js', `export const upscaler = () => import('./upscale-webgpu.js');\n`);
+    files.set('dist/src/render/upscale-webgpu.js', `import { a } from '../a.js';\nimport { k } from '../k.js';\nexport const up = a() + k;\n`);
+    const entries = [...ENTRIES, 'dist/src/render/upscale.js'];
+    const plan = planBarrels(files, entries, DIR, LIVE);
+    assert.deepEqual(plan.routed, planBarrels(pkg(), ENTRIES, DIR, LIVE).routed);
+    assert.equal(plan.rewritten.has('dist/src/render/upscale-webgpu.js'), false);
+    assert.deepEqual(barrelProblems(files, entries, plan), []);
+  });
+});
