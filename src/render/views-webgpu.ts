@@ -34,7 +34,7 @@ import { watchView } from '../gpu/view-watch.ts';
 import { createGpuTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { enterView, leaveView, viewHistory, type ViewHistory } from './temporal-view.ts';
-import { planViews } from './view-plan.ts';
+import { planViews, setViewMask } from './view-plan.ts';
 import { ALL_VISIBILITY, CANVAS, type ViewDesc, type ViewPlan, type ViewRect } from '../scene-contract/views.ts';
 import { initForwardPass, type ForwardPass } from './forward-pass.ts';
 import type { OutputPass } from './output-pass.ts';
@@ -81,6 +81,7 @@ export interface RenderViews {
   canvasHeight: number;
   bitsVersion: number;
   released: boolean;
+  setMask(index: number, mask: number): void;
 }
 
 /** The plan's inputs: each target's size, and the union of the bits of its static and dynamic samplers. */
@@ -128,7 +129,11 @@ export async function prepareRenderViews(r: Renderer, scene: RenderScene, specs:
     } finally {
       endLoad(r.cache);
     }
-    return { scene, specs, plan, slots, mem, canvasWidth, canvasHeight, bitsVersion, released: false };
+    const list: RenderViews = {
+      scene, specs, plan, slots, mem, canvasWidth, canvasHeight, bitsVersion, released: false,
+      setMask: (index, mask) => setViewMask(list, index, mask),
+    };
+    return list;
   } catch (e) {
     releaseScope(mem);
     throw e;

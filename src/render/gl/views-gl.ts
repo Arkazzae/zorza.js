@@ -24,7 +24,7 @@ import { createMemory, releaseScope, type GlRenderbuffer, type GlTexture, type G
 import { watchView } from '../../gpu/view-watch.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
 import { enterView, leaveView, viewHistory, type ViewHistory } from '../temporal-view.ts';
-import { planViews } from '../view-plan.ts';
+import { planViews, setViewMask } from '../view-plan.ts';
 import { ALL_VISIBILITY, CANVAS, type ViewPlan } from '../../scene-contract/views.ts';
 import type { ViewBackend, ViewListCore, ViewSpec } from '../backend.ts';
 import type { FrameTime } from '../renderer.ts';
@@ -237,6 +237,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
       const views: GlViews = {
         scene, specs, plan, slots, mem, canvasWidth: gl.drawingBufferWidth, canvasHeight: gl.drawingBufferHeight,
         bitsVersion: scene.dynamic.targetBitsVersion, released: false,
+        setMask(index, mask) { setViewMask(this, index, mask); },
       };
       try {
         specs.forEach((spec, i) => {

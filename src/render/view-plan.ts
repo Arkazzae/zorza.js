@@ -66,6 +66,49 @@ export function planViews(views: readonly ViewDesc[], canvas: ViewTargetSize, ta
   return { rects, samples, resolves };
 }
 
+/** A prepared list as either backend keeps it, for setViewMask. */
+export interface MaskedViews {
+  plan: ViewPlan;
+  readonly specs: readonly (ViewDesc & { readonly lent?: ViewTargetSize })[];
+  readonly slots: readonly { readonly dest: { mask: number } }[];
+  readonly canvasWidth: number;
+  readonly canvasHeight: number;
+  /** Null once released. */
+  readonly scene: {
+    readonly viewTargets: readonly ViewTargetSize[];
+    readonly viewStaticBits: ArrayLike<number>;
+    readonly dynamic: { readonly targetBits: ArrayLike<number> };
+  } | null;
+}
+
+/**
+ * Changes one view's mask in a prepared list, from the next frame. Targets, histories and pipelines stay. Allocation-free
+ * unless the view then samples another set of view targets: the list is planned again, and a mask under which it no longer
+ * holds fails naming the view and changes nothing.
+ */
+export function setViewMask(views: MaskedViews, index: number, mask: number): void {
+  const scene = views.scene;
+  if (scene === null) fail('setMask: the view list was released');
+  if (!(Number.isInteger(index) && index >= 0 && index < views.slots.length)) fail(`setMask: view ${index} out of range (the list has ${views.slots.length})`);
+  if (!(Number.isInteger(mask) && mask >= -0x80000000 && mask <= ALL_VISIBILITY)) fail(`setMask: view ${index}: mask ${String(mask)} is not a 32-bit integer`);
+  const spec = views.specs[index] as { mask?: number }, now = views.plan.samples[index];
+  const fixed = scene.viewTargets, moving = scene.dynamic.targetBits;
+  let replan = false;
+  // admits() without its unsigned shift, whose result is a boxed number for a mask with the top bit.
+  for (let t = 0; t < fixed.length; t++) replan ||= ((mask & (scene.viewStaticBits[t] | (moving[t] ?? 0))) !== 0) !== now.includes(t);
+  if (replan) views.plan = planWith(views, index, mask);
+  spec.mask = mask;
+  views.slots[index].dest.mask = mask >>> 0;
+}
+
+/** The list's plan with one view's mask changed. A function of its own: its closures would cost setViewMask a context a call. */
+function planWith(views: MaskedViews, index: number, mask: number): ViewPlan {
+  const scene = views.scene!, moving = scene.dynamic.targetBits;
+  const targets = [...scene.viewTargets, ...views.specs.flatMap((v) => v.lent ?? [])];
+  return planViews(views.specs.map((v, i) => (i === index ? { ...v, mask } : v)), { width: views.canvasWidth, height: views.canvasHeight },
+    targets, Uint32Array.from(scene.viewStaticBits, (b, t) => (b | (moving[t] ?? 0)) >>> 0));
+}
+
 function checkSize(s: ViewTargetSize, where: string): void {
   if (s === null || typeof s !== 'object' || !(Number.isInteger(s.width) && s.width > 0 && Number.isInteger(s.height) && s.height > 0)) {
     fail(`${where}: size ${s?.width} × ${s?.height} is not a positive whole number of pixels`);

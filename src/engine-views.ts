@@ -34,12 +34,12 @@ export function createEngineViews(
     if (vb === undefined) fail('prepareViews: this backend draws no camera views');
     if (!Array.isArray(views)) fail('prepareViews: expected an array of views');
     // Keep cameras live. Reusing the caller's descriptor must not move labels or hits away from the rendered view.
-    const prepared = Object.freeze(views.map(v => Object.freeze({
+    const prepared = Object.freeze(views.map((v, i) => Object.freeze(Object.defineProperty({
       ...v, rect: v?.rect ? Object.freeze({ ...v.rect }) : v?.rect,
-    })));
-    const specs = prepared.map((v) => ({
+    }, 'mask', { enumerable: true, get: (): number => specs[i].mask }))));
+    const specs = prepared.map((v, i) => ({
       pointerMatrix: scene.pickBytes > 0 && (v?.destination ?? CANVAS) === CANVAS ? new Float32Array(16) : undefined,
-      camera: v?.camera, destination: v?.destination ?? CANVAS, rect: v?.rect ?? null, mask: v?.mask ?? ALL_VISIBILITY, temporalScale: v?.temporalScale,
+      camera: v?.camera, destination: v?.destination ?? CANVAS, rect: v?.rect ?? null, mask: views[i]?.mask ?? ALL_VISIBILITY, temporalScale: v?.temporalScale,
     }));
     const core = await vb.prepare(scene.internal, specs as Parameters<typeof vb.prepare>[1]);
     if (backend() === null || scene.destroyed) { vb.release(core); fail('prepareViews: the engine or the scene was destroyed while the views were prepared'); }
@@ -59,6 +59,10 @@ export function createEngineViews(
         if (!(Number.isInteger(i) && i >= 0 && i < history.length)) fail(`cut: view ${i} out of range (the list has ${history.length})`);
         history[i].history.frames = 0;
         history[i].record.invalidate('cut');
+      },
+      setMask: (i, mask) => {
+        if (core.released || backend() === null) fail('setMask: the view list was released');
+        core.setMask(i, mask);
       },
       release: () => {
         if (core.released) return;

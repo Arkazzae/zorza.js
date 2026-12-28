@@ -188,6 +188,13 @@ export interface ViewList {
   record(index: number): Readonly<ViewRecord>;
   /** A camera cut in view `index`: its frame count and any temporal history restart and the others keep theirs. */
   cut(index: number): void;
+  /**
+   * View `index` draws with `mask` from the next frame (CameraView.mask; `views[index].mask` reads it back). Targets,
+   * histories and pipelines stay, so a temporal view keeps the history of what stays visible; a surface newly shown or
+   * hidden fails the history's depth test. Allocation-free unless the view then samples other view targets: a mask under
+   * which the list no longer holds is refused and changes nothing.
+   */
+  setMask(index: number, mask: number): void;
   /** Releases the views' targets and passes. Safe twice; a released list cannot draw. */
   release(): void;
   readonly released: boolean;
