@@ -282,7 +282,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G18 Upscaling of a canvas view | addition | absent | [The upscaler](../../src/render/upscale-webgpu.ts) gives the reason `views`. |
 | G19 A smaller directory in packs | addition | absent | [The packer](../../src/pack/build.ts) stores it as plain JSON, about 2 kB a model: 19% of one game's packs. |
 | G20 Shadows of materials with a surface hook | addition | absent | [A hook](../../src/render/hooks.ts) without `castShadows` takes its meshes out of every shadow map without a word. |
-| G21 Near plane and biases of a live shadow | addition | absent | [`light.set`](../../src/scene/light-object.ts) refuses shadow options after the scene is made. |
+| G21 Near plane and biases of a live shadow | addition | done | [`light.set`](../reference/api/shadow-slots.md) takes `near`, the two biases and `moveThreshold` of a light with a shadow, checked on [a GPU page](../../examples/shadow-slots-check/main.ts). |
 | G22 Unpacking off the page's thread | addition | absent | [The reader](../../src/asset/pack-reader.ts) unpacks on the caller's thread, up to 0.3 s at a time for 88 MB. |
 | G23 Edit slices of merged statics | addition | absent | [Merging](../../src/render/static-merge.ts) makes one slice of 50 to 200 ms where the budget is 2 ms. |
 | G24 Dynamic resolution while a level loads | addition | absent | Seen once: [the controller](../../src/render/post-dynres.ts) fell to its lower limit during uploads and stayed there. |
