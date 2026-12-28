@@ -372,6 +372,12 @@ export interface SceneOptions {
   jointCapacity?: number;
   /** Light list capacity (default max(64, content lights)). */
   maxLights?: number;
+  /**
+   * How many spot and point lights may have shadows in this scene (a whole number, 0 or more), in place of the tier's 2
+   * or 4. 'low' has no shadows whatever it says. The 32 shadow views stay the limit (a spot takes 1, a point light 6,
+   * a sun 1 per cascade), and every view costs atlas memory: ShadowDesc.resolution is the way to pay less.
+   */
+  shadowCasters?: number;
   /** Merge singleton static meshes per chunk and material (default true). */
   mergeStatics?: boolean;
   /**
@@ -911,6 +917,7 @@ async function buildRenderScene(
   const lights = createLightList(device, mem, lamp?.n ?? lightCapacity);
   lamp ? lamp.f(lights) : content.lights.forEach((l, i) => writeLight(lights, i, l));
   // Shadow atlas and light clusters exist before group 0 is created: bundles capture it.
+  lights.casters = opts.shadowCasters;
   const shadows = createShadowSystem(device, mem, casts ? r.shadowPipelines : null, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW], shadowFrame);
   if ((frameSet & FRAME_NO_SHADOWS) !== 0 && shadows.viewCount > 0) fail('createScene: shadow views exist in a scene whose pipelines left shadows out');
   // Casters a vertex hook moves with time: every view drawn each frame, without the static cache, the time in its uniform.

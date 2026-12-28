@@ -592,6 +592,7 @@ async function fillGlScene(
   const targetIndices = viewTargetIndices(content);
   const viewStaticBits = noteViewTargets(content, targetIndices, dynamic);
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).
+  lights.casters = opts.shadowCasters;
   const shadows = createGlShadows(host.record, mem, host.knobs, lights, shadowFrame);
   if (shadows.viewCount > 0) fitGlStaticBounds(shadows.bounds, dynamic, arena, materials);
   shadowFrame?.bindGlShadows(host.record, mem, shadows, dynamic, arena, host.maxTableRows);
