@@ -1,0 +1,177 @@
+// Temporal upscaling behind zorzajs/upscale (src/render/upscale.ts and upscale-webgpu.ts) on the fake devices: a scene
+// that never asks for it has no upscaler pipeline, target or shader text; with it a single-sample engine draws at the
+// raster scale and samples materials with the bias, and disabled, removed or destroyed it gives its resources back;
+// where it cannot run it says why; the main pass, a background included, draws one sample; a steady frame creates
+// nothing; EngineOptions.msaa takes 1 or 4. examples/upscale-check holds the images on a GPU.
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { createEngine, type Engine, type SceneContent } from '../../src/engine.ts';
+import { createBackground } from '../../src/render/background.ts';
+import { createUpscaler } from '../../src/render/upscale.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { installFakeWebGpu } from './fakes.ts';
+
+const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
+const content = (): SceneContent => ({ meshes: [panel], materials: [{ name: 'grey' }], statics: [{ mesh: 0, position: [0, 0, 0] }] });
+
+type Fake = ReturnType<typeof installFakeWebGpu>;
+const upscaleLive = (fake: Fake): string[] => [...fake.live].filter((r) => r.label.startsWith('upscale')).map((r) => r.label);
+const KINDS = ['texture', 'bindGroup', 'bundle', 'pipeline', 'computePipeline', 'buffer', 'shaderModule', 'sampler'] as const;
+
+async function start(msaa: 1 | 4): Promise<{ fake: Fake; engine: Engine; labels: string[]; samples: string[]; frames(n: number): void; restore(): void; scene(): ReturnType<Engine['createScene']> }> {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { tier: 'high', msaa, fixedDt: 1 / 60 });
+  const dev = fake.device() as unknown as Record<string, (d: { label?: string; code?: string }) => unknown>;
+  const labels: string[] = [];
+  for (const k of ['createRenderPipelineAsync', 'createComputePipelineAsync', 'createTexture', 'createShaderModule']) {
+    const f = dev[k].bind(dev);
+    dev[k] = (d) => { labels.push(`${d.label}${d.code?.includes('materialSample(') ? ' biased' : ''}`); return f(d); };
+  }
+  // Every pipeline that draws with a depth buffer: its label and sample count.
+  const samples: string[] = [];
+  const pipeline = dev.createRenderPipelineAsync.bind(dev);
+  dev.createRenderPipelineAsync = (d) => {
+    const desc = d as { label?: string; depthStencil?: object; multisample?: { count?: number } };
+    if (desc.depthStencil !== undefined) samples.push(`${desc.label} ${desc.multisample?.count ?? 1}`);
+    return pipeline(d);
+  };
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  let t = 0;
+  let scene: Awaited<ReturnType<Engine['createScene']>>;
+  return {
+    fake, engine, labels, samples,
+    async scene() { scene = await engine.createScene(content()); return scene; },
+    frames(n) { for (let i = 0; i < n; i++) engine.frame(scene, camera, t += 16); },
+    restore() { engine.destroy(); fake.restore(); },
+  };
+}
+
+test('upscale: msaa takes 1 or 4', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    for (const msaa of [0, 2, 8]) {
+      await assert.rejects(createEngine(fake.canvas, { msaa: msaa as 1 }), { name: 'EngineError', message: 'createEngine: msaa must be 1 or 4' });
+    }
+  } finally {
+    fake.restore();
+  }
+});
+
+test('upscale: unasked, a render scale below 1 makes no upscaler pipeline, target or shader text', async () => {
+  const r = await start(1);
+  try {
+    r.engine.post.renderScale = 0.5;
+    await r.scene();
+    r.frames(4);
+    assert.ok(!r.labels.some((l) => l.includes('upscale') || l.includes('biased') || l.startsWith('post.taa')), r.labels.join());
+  } finally {
+    r.restore();
+  }
+});
+
+test('upscale: it runs at the raster scale with a material bias; disabled, removed and destroyed, its targets go', async () => {
+  const r = await start(1);
+  try {
+    r.engine.post.renderScale = 0.5;
+    const scene = await r.scene();
+    const upscaler = await createUpscaler(scene);
+    await assert.rejects(createUpscaler(scene), { message: 'createUpscaler: the engine has an upscaler; remove() it first' });
+    // Effects nobody asked for are issued after the first frame, one pipeline a frame: let them all go out first.
+    r.frames(12);
+    assert.deepEqual([upscaler.active, upscaler.reason], [true, '']);
+    // 64 x 48 canvas, 32 x 24 raster: log2(1/2) - 1.
+    assert.equal(upscaler.mipBias, -2);
+    assert.equal(r.engine.stats.renderWidth, 32);
+    assert.ok(r.labels.some((l) => l.endsWith(' biased')), 'the scene\'s material textures are sampled with the bias');
+    assert.ok(upscaleLive(r.fake).includes('upscale history 0'), upscaleLive(r.fake).join());
+    const before = KINDS.map((k) => r.fake.created[k] ?? 0);
+    r.frames(6);
+    assert.deepEqual(KINDS.map((k) => r.fake.created[k] ?? 0), before, KINDS.join());
+    assert.equal(r.engine.stats.lateCompiles, 0);
+    const targets = (): string[] => upscaleLive(r.fake).filter((l) => /history|meta|depth|motion|velocity/.test(l));
+    upscaler.enabled = false;
+    r.frames(2);
+    assert.deepEqual([upscaler.active, upscaler.reason, upscaler.mipBias], [false, '', 0]);
+    assert.deepEqual(targets(), []);
+    upscaler.enabled = true;
+    r.frames(2);
+    assert.equal(upscaler.active, true);
+    upscaler.remove();
+    upscaler.remove();
+    r.frames(2);
+    assert.deepEqual([upscaler.active, upscaler.mipBias], [false, 0]);
+    assert.deepEqual(upscaleLive(r.fake), []);
+    const again = await createUpscaler(scene);
+    r.frames(3);
+    assert.equal(again.active, true);
+    scene.destroy();
+    assert.equal(again.active, false);
+    assert.deepEqual(upscaleLive(r.fake), []);
+    await assert.rejects(createUpscaler(scene), { message: 'createUpscaler: the scene was destroyed' });
+    await assert.rejects(createUpscaler({ destroyed: false }), { message: 'createUpscaler: give the scene createScene returned' });
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.restore();
+  }
+});
+
+test('upscale: a multisampled engine and dynamic resolution fall back and say why', async () => {
+  for (const [msaa, dynamic, reason] of [[4, false, 'multisampled'], [1, true, 'dynamic-resolution']] as const) {
+    const r = await start(msaa);
+    try {
+      Object.assign(r.engine.post, { renderScale: 0.5, dynamicResolution: dynamic });
+      const upscaler = await createUpscaler(await r.scene());
+      r.frames(4);
+      assert.deepEqual([upscaler.active, upscaler.reason], [false, reason]);
+      assert.ok(!upscaleLive(r.fake).some((l) => /history|meta|motion/.test(l)), upscaleLive(r.fake).join());
+      assert.deepEqual(r.fake.misuse, []);
+    } finally {
+      r.restore();
+    }
+  }
+});
+
+const sky = { sky: { width: 8, height: 4, data: new Uint8Array(128).fill(60) } };
+
+test('upscale: a background draws one sample under it, made before or after', async () => {
+  for (const first of ['background', 'upscaler'] as const) {
+    const r = await start(1);
+    try {
+      r.engine.post.renderScale = 0.5;
+      const scene = await r.scene();
+      if (first === 'background') await createBackground(scene, sky);
+      const upscaler = await createUpscaler(scene);
+      if (first === 'upscaler') await createBackground(scene, sky);
+      r.frames(12);
+      assert.equal(upscaler.active, true);
+      assert.ok(r.samples.some((l) => l.startsWith('background')), r.samples.join());
+      assert.deepEqual(r.samples.filter((l) => !l.endsWith(' 1')), []);
+      assert.deepEqual(r.fake.misuse, []);
+    } finally {
+      r.restore();
+    }
+  }
+});
+
+test('upscale: WebGL 2 draws as without it and says why, background included', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const errors: string[] = [];
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', msaa: 1, fixedDt: 1 / 60, onError: (m) => errors.push(m) });
+  try {
+    engine.post.renderScale = 0.5;
+    const scene = await engine.createScene(content());
+    await createBackground(scene, sky);
+    const upscaler = await createUpscaler(scene);
+    const camera = engine.createCamera();
+    for (let i = 0; i < 12; i++) engine.frame(scene, camera, 16 * i);
+    assert.deepEqual([upscaler.active, upscaler.reason, upscaler.mipBias], [false, 'webgl2', 0]);
+    assert.equal(engine.stats.msaa, 1);
+    assert.deepEqual(errors, []);
+  } finally {
+    engine.destroy();
+  }
+});
