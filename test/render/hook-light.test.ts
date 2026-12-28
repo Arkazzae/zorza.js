@@ -47,7 +47,7 @@ test('a light hook has the fixed signature; LightHookIn exists only for a hook t
   assert.ok(!HOOK_ENVIRONMENT.includes('LightHookIn'));
   assert.equal(hookEnvironment([], [], [], [], true), HOOK_ENVIRONMENT + LIGHT_HOOK_IN);
   // Its field names are kept as spelled in GLSL.
-  for (const field of ['direction', 'view', 'normal', 'NoL', 'NoV', 'color', 'shadow', 'brdf', 'LightHookIn']) assert.ok(!glslReserves(field), field);
+  for (const field of ['direction', 'view', 'normal', 'NoL', 'NoV', 'color', 'shadow', 'brdf', 'index', 'kind', 'dist', 'LightHookIn']) assert.ok(!glslReserves(field), field);
 });
 
 test('the light hook takes the BRDF term of both loops in every module a hooked material uses; the shadow comes apart', () => {
@@ -57,12 +57,14 @@ test('the light hook takes the BRDF term of both loops in every module a hooked 
     assert.equal(base.match(FORWARD_LIGHT_TERM)?.length, 3, `module ${f}: the flat and clustered walks of local lights, and the directional loop`);
     const text = hookForwardWgsl(base, light);
     const term = (f & MODULE_SPECULAR) !== 0 ? 'brdfSpecular(N, V, L, NoV, NoL, a, s.footprint, f0, f90, d0Max, s.specular.a, diffuseColor, ms)' : 'brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms)';
-    assert.equal(count(text, `direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, ${term}));`), 3, `module ${f}`);
+    const call = `direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, ${term}, `;
+    assert.equal(count(text, `${call}li, light.info.x & 255u, d2 * invDist));`), 2, `module ${f}: which local light`);
+    assert.equal(count(text, `${call}frame.directional[k + 1u], light.info.x & 255u, 0.0));`), 1, `module ${f}: which directional light`);
     assert.equal(count(text, '{ hookShadow = localShadow(light.info, P, s.ng, L, toLight, d2 * invDist); }'), 2, 'flat and clustered walks');
     assert.equal(count(text, '{ hookShadow = cascadeShadow(light.info.z - 1u, P, s.ng, L, eyeDepth(in.clip.z)); }'), 1);
     assert.equal(count(text, `  let hookSurf = hookLightSurface(in, s);\n${FORWARD_LIGHTS_ANCHOR}`), 1);
     // After the call radiance carries its shadow again, as in the engine's text, for what reads it next.
-    assert.equal(count(text, `${term}));\n    radiance *= hookShadow;`), 3, `module ${f}`);
+    assert.equal(count(text, '));\n    radiance *= hookShadow;'), 3, `module ${f}`);
     assert.equal(text.match(FORWARD_LIGHT_TERM), null, 'no loop keeps the engine term');
     // The hook's inputs reach the fragment stage; the surface stays the engine's.
     assert.equal(count(text, '@location(8) @interpolate(flat) hookUser: vec3f,'), 1);

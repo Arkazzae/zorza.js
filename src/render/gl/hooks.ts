@@ -286,9 +286,10 @@ const SHADE_SURFACE = '\nvec3 shadeSurface(Surface s) {\n';
  * what follows in the loop (a coat's highlight). Count-checked as the anchors are.
  */
 function withLightHook(text: string, glue: string): string {
-  let t = editText(text, [[GL_LIGHT_TERM, `    float hookShadow = 1.0;
-    if (light.info.z != 0u) { hookShadow = $1; }
-    direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, LIGHT_BRDF(L, NoL)));
+  // As in hooks.ts: the local loop's shadow lookup takes toLight, the directional loop's does not.
+  let t = editText(text, [[GL_LIGHT_TERM, (_, shadow: string) => `    float hookShadow = 1.0;
+    if (light.info.z != 0u) { hookShadow = ${shadow}; }
+    direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, LIGHT_BRDF(L, NoL), ${shadow.includes('toLight') ? 'li, light.info.x & 255u, d2 * invDist' : 'frame.directional[k + 1u], light.info.x & 255u, 0.0'}));
     radiance *= hookShadow;`, 2]], 'hooks: the light loops');
   t = replaceOnce(t, GL_LIGHTS_ANCHOR, `  SurfaceHookIn hookSurf = hookLightSurface(s);\n${GL_LIGHTS_ANCHOR}`, 'shadeSurface');
   return replaceOnce(t, SHADE_SURFACE, `${glue}${SHADE_SURFACE}`, 'shadeSurface');
