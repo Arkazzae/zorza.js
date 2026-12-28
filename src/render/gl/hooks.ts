@@ -262,7 +262,8 @@ vec3 hookLightApply(SurfaceHookIn s, LightHookIn l) {
 // ---- hook ${def.name}
 ${hook.text}${paramsGlsl(def)}${instanceGlsl(def, false)}${frameGlue}${uvGlue}${surfaceGlue}${lightGlue}`;
   // Even an unlit hook can read the view (the stock unlit shader normally elides VIEW_GLSL).
-  if (def.surfaceFrame) fr = replaceOnce(fr, '#if !defined(UNLIT) || defined(FOG)', '#if 1', 'the active camera');
+  // A volume-faded text has it already (shaders/gl/volume-glass.glsl.ts).
+  if (def.surfaceFrame && !fr.includes('#if 1\n')) fr = replaceOnce(fr, '#if !defined(UNLIT) || defined(FOG)', '#if 1', 'the active camera');
   if (def.adjustUv) {
     fr = replaceOnce(fr, 'Surface sampleSurface(bool front) {', 'vec2 hookUv();\nSurface sampleSurface(bool front) {', 'the UV prototype');
     fr = replaceOnce(fr, 'vec2 uv = v_uv.xy;', 'vec2 uv = hookUv();', 'the primary coordinates');

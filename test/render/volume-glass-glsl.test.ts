@@ -7,8 +7,11 @@ import { test } from 'node:test';
 import { forwardFragmentGlsl, loadForwardText, type ForwardGlslOptions } from '../../shaders/gl/forward.glsl.ts';
 import { particleFragmentGlsl, type ParticleGlslOptions } from '../../shaders/gl/particles.glsl.ts';
 import { volumeForwardGlsl, volumeParticleGlsl } from '../../shaders/gl/volume-glass.glsl.ts';
-
 import { volumeCompositeGlsl, volumeMarchGlsl } from '../../shaders/gl/volume.glsl.ts';
+import { forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
+import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
+import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
+import { checkHookDesc } from '../../src/render/hooks.ts';
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
 await loadForwardText({ glass: true, clearcoat: true, specular: true, secondaryUv: true, customEnvironment: true });
 
@@ -39,6 +42,25 @@ test('the forward transport edits land once each, the surface transport before t
       assert.equal(count(text, 'vec4 volumeFront('), 1, at);
       assert.equal(count(text, 'background = volumeSegment(background'), glass ? 1 : 0, at);
       assert.equal(count(text, '#if !defined(UNLIT) || defined(FOG)'), glass ? 1 : 0, at);
+    }
+  }
+});
+
+test('every kind of fragment hook takes a volume-faded text, with the camera it reads', () => {
+  const surface = 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }';
+  const light = 'fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return l.color; }';
+  const adjust = 'fn adjustUv(u: UvHookIn) -> vec2f { return u.uv; }';
+  for (const unlit of [false, true]) for (const fog of [false, true]) for (const additive of [false, true]) for (const glass of [false, true]) {
+    if (glass && (unlit || additive)) continue;
+    const o = { ...BLENDED, unlit, fog, additive };
+    const text = volumeForwardGlsl(forwardFragmentGlsl(o, true), glass, additive);
+    for (const surfaceFrame of [false, true]) for (const wgsl of [surface, light, surface + light, ...(surfaceFrame ? [adjust, adjust + surface] : [])]) {
+      if (unlit && wgsl.includes('fn light')) continue;
+      const def = { id: 1, ...checkHookDesc({ name: 'h', wgsl, ...(surfaceFrame ? { surfaceFrame } : {}) }, new Set(HOOK_ENGINE_NAMES)) };
+      const at = `unlit ${unlit}, fog ${fog}, additive ${additive}, glass ${glass}, frame ${surfaceFrame}, ${wgsl}`;
+      const { fragment } = hookForwardGlsl(forwardVertexGlsl(o, ''), text, def);
+      assert.equal(count(fragment, '#if !defined(UNLIT) || defined(FOG)'), glass && !surfaceFrame ? 1 : 0, at);
+      assert.equal(count(fragment, 'vec4 volumeFront('), 1, at);
     }
   }
 });
