@@ -108,9 +108,9 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | 88-2 `KHR_materials_anisotropy` | A | done | Strength, rotation and map; anisotropic GGX for lights, one bent lookup for the environment. [lobes-check](../../examples/lobes-check/main.ts). |
 | 88-3 `KHR_materials_iridescence` | A | done | Thin film with both maps; its Fresnel is taken once per fragment at the view angle. [lobes-check](../../examples/lobes-check/main.ts). |
 | 88-4 `KHR_materials_diffuse_roughness` | A | done | A Khronos draft: energy-preserving Oren-Nayar with its map, on both backends. [lobes-check](../../examples/lobes-check/main.ts). |
-| 88-5 Rectangular area lights | B | absent | [Light kinds](../../src/render/lights.ts) are point, spot and directional. |
-| 88-6 IES spot profiles | B | absent | [Lights](../../src/render/lights.ts) take no profile. |
-| 88-7 Projected textures | B | absent | [Lights](../../src/render/lights.ts) take no texture. |
+| 88-5 Rectangular area lights | B | done | `areaLight` of [`zorzajs/lights`](../../src/lights/index.ts), against [numerical integration](../../test/lights/area.test.ts) and on [its page](../../examples/lights-check/main.ts), 36 of 36 on both backends. It casts no shadows. |
+| 88-6 IES spot profiles | B | done | `iesLight` and [`parseIes`](../../src/lights/ies-parse.ts), with [tests](../../test/lights/ies.test.ts) on hand-made profiles and [the lights page](../../examples/lights-check/ies.ts) on both backends. |
+| 88-7 Projected textures | B | done | `projectorLight` with [its page](../../examples/lights-check/projector.ts) on both backends; no binding or sampler is added, and it casts one spot shadow. |
 | 88-8 WebGPU compute pass over declared buffers | B | done | `zorzajs/compute`: [plan and limits](../../test/render/compute.test.ts), and [4,096 particles against a CPU version](../../examples/compute-check/main.ts) within 5e-5 after 600 steps. |
 
 ## 0.8.9
