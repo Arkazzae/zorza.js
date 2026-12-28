@@ -12,12 +12,12 @@ export interface FakeBuffer {
   destroyed: boolean;
 }
 
-export function fakeComputeDevice(limit = 2 ** 27) {
+export function fakeComputeDevice(limit = 2 ** 27, maxBufferSize = 2 ** 30) {
   const buffers: FakeBuffer[] = [];
   const passes: { entry: string; groups: number; rows: number }[] = [];
   const clears: string[] = [];
   const device = {
-    limits: { maxStorageBufferBindingSize: limit, maxComputeWorkgroupsPerDimension: 65535 },
+    limits: { maxStorageBufferBindingSize: limit, maxBufferSize, maxComputeWorkgroupsPerDimension: 65535 },
     createBuffer(d: { label: string; size: number }) {
       const bytes = new Uint8Array(d.size);
       const buffer = {

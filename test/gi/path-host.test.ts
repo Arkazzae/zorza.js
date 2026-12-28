@@ -33,6 +33,7 @@ test('WebGL 2, bad options and a bad scene are refused by name', async () => {
   await assert.rejects(createPathTracer(fake.device, scene, { ...size, toneMapping: 'filmic' as never }), /unknown tone mapping 'filmic'/);
   await assert.rejects(createPathTracer(fake.device, { meshes: [{ ...triangle, albedo: [2, 0, 0] }] }, size), /albedo/);
   await assert.rejects(createPathTracer(fakeComputeDevice(1024).device, scene, { width: 64, height: 64 }), /storage binding limit of 1024/);
+  await assert.rejects(createPathTracer(fakeComputeDevice(2 ** 27, 2048).device, scene, { width: 64, height: 64 }), /buffer size limit of 2048/);
   assert.equal(fake.buffers.length, 0);
 });
 
