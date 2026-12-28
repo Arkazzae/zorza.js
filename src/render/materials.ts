@@ -1400,43 +1400,6 @@ export function materialGroupKeys(
 }
 
 /**
- * Copies material i of `tables` (built for `n` materials) into slot i of `set`, for each i of `indices`: its parameter
- * blocks, at the set's stride (zero in the regions the set has past the tables'), and its per-material entries; the
- * blocks are marked for upload. This is how a scene edit adds materials within the set's capacity (RFC 22). Their bind
- * group indices are the caller's to set.
- */
-export function writeMaterialSlots<P, G>(set: MaterialSet<P, G>, tables: MaterialTables, n: number, indices: readonly number[]): void {
-  const regions = n === 0 ? 1 : tables.data.length / (MATERIAL_FLOATS * n), N = set.count, setRegions = set.data.length / (MATERIAL_FLOATS * N);
-  if (!(regions <= setRegions)) fail(`material set: ${regions} parameter regions do not fit the set's ${setRegions}`);
-  const names = set.names as string[];
-  for (const i of indices) {
-    if (!(i >= 0 && i < N && i < n)) fail(`material set: slot ${i} is outside the set (${N}) or the tables (${n})`);
-    for (let k = 0; k < setRegions; k++) {
-      const from = (k * n + i) * MATERIAL_FLOATS, to = (k * N + i) * MATERIAL_FLOATS;
-      // A region past the tables' (no material of theirs uses it) is zero, as a build leaves it for a material that does not.
-      if (k < regions) set.data.set(tables.data.subarray(from, from + MATERIAL_FLOATS), to);
-      else set.data.fill(0, to, to + MATERIAL_FLOATS);
-      markParams(set, to);
-    }
-    set.featuresOf[i] = tables.featuresOf[i];
-    set.features2Of[i] = tables.features2Of[i];
-    set.alphaOf[i] = tables.alphaOf[i];
-    set.doubleSidedOf[i] = tables.doubleSidedOf[i];
-    set.uvFold[i] = tables.uvFold[i];
-    set.uv.set(tables.uv.subarray(i * 4, i * 4 + 4), i * 4);
-    set.uvBakeOf[i] = tables.uvBakeOf[i];
-    names[i] = tables.names[i];
-    set.animatedOf[i] = tables.animatedOf[i];
-    set.unseen.set(tables.unseen.subarray(i * 6, i * 6 + 6), i * 6);
-    set.unseenIdentity[i] = tables.unseenIdentity[i];
-    if (set.hookOf) set.hookOf[i] = tables.hookOf[i];
-    if (set.noCastOf) set.noCastOf[i] = tables.noCastOf[i];
-    if (set.hookParamsOf) (set.hookParamsOf as (readonly HookParam[])[])[i] = tables.hookParamsOf?.[i] ?? NO_PARAMS;
-    if (set.secondaryOf && tables.secondaryOf) set.secondaryOf[i] = tables.secondaryOf[i];
-  }
-}
-
-/**
  * `tables` (of `n` materials) with room for `capacity`: every per-material array that long, its slots past `n` zero
  * (no hook, casting, opaque) or empty names, and the parameter regions at stride `capacity` instead of `n` (block k of
  * material i at k · capacity + i). With `capacity` equal to `n`, `tables` itself.

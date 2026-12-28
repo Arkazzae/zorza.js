@@ -1,6 +1,6 @@
 // Scene edits (RFC 22) as a renderer applies them: the CPU side both backends share. It names the fields of a plan,
-// refuses those a backend does not apply yet, resolves what the plan adds as createScene resolves content, and counts
-// the bytes an upload writes, the same way on WebGPU and WebGL 2. It grows with the applier, slice by slice: textures
+// refuses those a backend does not apply yet, resolves what the plan adds as createScene resolves content, writes added
+// materials into their slots, and counts the bytes an upload writes, the same way on WebGPU and WebGL 2. It grows with the applier, slice by slice: textures
 // first, then materials, meshes (arena pages) and statics (chunks and merge groups). Each backend does its own GPU
 // work with what this gives it (edit-webgpu.ts; src/render/gl/ for WebGL 2).
 
@@ -8,6 +8,9 @@ import { fail } from '../core/assert.ts';
 import type { TextureSampledAs } from '../gpu/texture-levels.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import { resolveTexture, type ResolvedTexture } from './content-defaults.ts';
+import type { HookParam } from './hook-core.ts';
+import { MATERIAL_FLOATS } from './material-layout.ts';
+import { markParams, type MaterialSet, type MaterialTables } from './materials.ts';
 import { texelSize } from './texture-decode.ts';
 
 /** A field of an edit plan, for the table of what each backend applies (RFC 22). */
@@ -55,4 +58,41 @@ export function addedTextures(plan: EditPlan): { readonly indices: number[]; rea
  */
 export function uploadedTextureBytes(texture: object, format: string, width: number, height: number): number {
   return (texture as TextureSampledAs).uploadBytes ?? width * height * texelSize(format as GPUTextureFormat);
+}
+
+/**
+ * Copies material i of `tables` (built for `n` materials) into slot i of `set`, for each i of `indices`: its parameter
+ * blocks, at the set's stride (zero in the regions the set has past the tables'), and its per-material entries; the
+ * blocks are marked for upload. This is how a scene edit adds materials within the set's capacity (RFC 22). Their bind
+ * group indices are the caller's to set.
+ */
+export function writeMaterialSlots<P, G>(set: MaterialSet<P, G>, tables: MaterialTables, n: number, indices: readonly number[]): void {
+  const regions = n === 0 ? 1 : tables.data.length / (MATERIAL_FLOATS * n), N = set.count, setRegions = set.data.length / (MATERIAL_FLOATS * N);
+  if (!(regions <= setRegions)) fail(`material set: ${regions} parameter regions do not fit the set's ${setRegions}`);
+  const names = set.names as string[];
+  for (const i of indices) {
+    if (!(i >= 0 && i < N && i < n)) fail(`material set: slot ${i} is outside the set (${N}) or the tables (${n})`);
+    for (let k = 0; k < setRegions; k++) {
+      const from = (k * n + i) * MATERIAL_FLOATS, to = (k * N + i) * MATERIAL_FLOATS;
+      // A region past the tables' (no material of theirs uses it) is zero, as a build leaves it for a material that does not.
+      if (k < regions) set.data.set(tables.data.subarray(from, from + MATERIAL_FLOATS), to);
+      else set.data.fill(0, to, to + MATERIAL_FLOATS);
+      markParams(set, to);
+    }
+    set.featuresOf[i] = tables.featuresOf[i];
+    set.features2Of[i] = tables.features2Of[i];
+    set.alphaOf[i] = tables.alphaOf[i];
+    set.doubleSidedOf[i] = tables.doubleSidedOf[i];
+    set.uvFold[i] = tables.uvFold[i];
+    set.uv.set(tables.uv.subarray(i * 4, i * 4 + 4), i * 4);
+    set.uvBakeOf[i] = tables.uvBakeOf[i];
+    names[i] = tables.names[i];
+    set.animatedOf[i] = tables.animatedOf[i];
+    set.unseen.set(tables.unseen.subarray(i * 6, i * 6 + 6), i * 6);
+    set.unseenIdentity[i] = tables.unseenIdentity[i];
+    if (set.hookOf) set.hookOf[i] = tables.hookOf[i];
+    if (set.noCastOf) set.noCastOf[i] = tables.noCastOf[i];
+    if (set.hookParamsOf) (set.hookParamsOf as (readonly HookParam[])[])[i] = tables.hookParamsOf?.[i] ?? [];
+    if (set.secondaryOf && tables.secondaryOf) set.secondaryOf[i] = tables.secondaryOf[i];
+  }
 }

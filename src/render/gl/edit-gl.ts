@@ -34,7 +34,7 @@ import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import { fitGlStaticBounds } from './static-plan.ts';
 import { despawnDynamic, liveSlot, setDynamicScale, spawnStatics } from '../dynamic-draws.ts';
 import { forgetMesh, refreshMeshRecords } from '../edit-dynamic.ts';
-import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from '../edit-apply.ts';
+import { addedTextures, checkApplied, uploadedTextureBytes, writeMaterialSlots, type EditField } from '../edit-apply.ts';
 import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
 import { checkImpostorEdit } from '../impostor-checks.ts';
@@ -43,7 +43,7 @@ import type { HookDef } from '../hook-core.ts';
 import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget, editHooksOf, hookMeshProblem } from '../hook-streams.ts';
 import type { FogSpace } from '../fog.ts';
 import {
-  buildResolvedMaterialTables, declaresOptional, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_IMPOSTOR, markAllParams, materialFeatures, materialFeatures2, withCapacity, writeMaterialSlots,
+  buildResolvedMaterialTables, declaresOptional, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_IMPOSTOR, markAllParams, materialFeatures, materialFeatures2, withCapacity,
   type MaterialSet, type MaterialTables,
 } from '../materials.ts';
 import { MATERIAL_FLOATS } from '../material-layout.ts';

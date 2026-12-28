@@ -34,7 +34,7 @@ import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from './sort.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import type { PreparedEdit } from './backend.ts';
-import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from './edit-apply.ts';
+import { addedTextures, checkApplied, uploadedTextureBytes, writeMaterialSlots, type EditField } from './edit-apply.ts';
 import { fail } from '../core/assert.ts';
 import { placeMeshBytes, prepareStatics, publishStatics, type PreparedStatics } from './edit-statics.ts';
 import { freeArenaMesh, MESH_TABLES, moveMeshRows, placeInArena, replaceInArena, type PreparedMeshes } from './edit-arena.ts';
@@ -48,7 +48,7 @@ import { ensureForwardVariants, materialLayoutFor } from './forward-pipelines.ts
 import { forwardVariantsFor } from './forward-variants.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import {
-  buildResolvedMaterialTables, FEATURE_GLASS, materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, optional, writeMaterialSlots, type MaterialSet,
+  buildResolvedMaterialTables, FEATURE_GLASS, materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, optional, type MaterialSet,
   type MaterialTables,
 } from './materials.ts';
 import { makeMaterialGroup, type MaterialGroupContext } from './materials-webgpu.ts';
