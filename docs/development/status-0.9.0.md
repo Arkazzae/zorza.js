@@ -78,9 +78,9 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | 86-1 Ordered pass chain | A | done | [Chain tests](../../test/render/screen-chain.test.ts) and [release tests](../../test/render/screen-chain-teardown.test.ts); [the page](../../examples/pass-chain-check/main.ts) passes on both backends. |
 | 86-2 Water with contact lighting | A | done | [The chain page](../../examples/pass-chain-check/main.ts) shows water and contact lighting together, on both backends; the outline is row 86-3. |
 | 86-3 Selection mask and outline | A | done | In [`zorzajs/editing`](../../src/scene/outline.ts); [its page](../../examples/outline-check/main.ts) passes 40 of 40 on both backends, camera cut, resize, water, portals and split screen among them. |
-| 86-4 Video uploads | B | absent | [Texture images](../../src/scene-contract/content-types.ts) take no video source. |
+| 86-4 Video uploads | B | done | [`zorzajs/video`](../../src/video/index.ts); [its page](../../examples/video-texture-check/main.ts) covers pause, seek, end, scaling and mips, 12 of 12 on both backends. A video from another origin is tested with fakes only. |
 | 86-5 Typed 3D and array textures | B | absent | Hooks bind [2D textures](../../src/render/bindings.ts) only. |
-| 86-6 Asynchronous target readback | B | absent | The pattern exists in [the 2D renderer](../../src/2d/variants-webgpu.ts) only. |
+| 86-6 Asynchronous target readback | B | done | [`zorzajs/readback`](../../src/readback/index.ts) reads the canvas, a view target or, on WebGPU, the depth without waiting; [its page](../../examples/readback-check/main.ts) passes 9 of 9 on both backends. |
 
 ## 0.8.7
 
