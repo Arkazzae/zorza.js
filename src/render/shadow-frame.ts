@@ -20,6 +20,13 @@ function shadowOf(d: LightDesc | null): NonNullable<LightDesc['shadow']> {
   return d?.shadow ?? {};
 }
 
+/** One warning a scene for each limit that left lights unshadowed: the first such light, and how many more there are. */
+function warnUnshadowed(lights: LightList, skipped: readonly number[], limit: string): void {
+  if (skipped.length === 0) return;
+  const name = lights.descs[skipped[0]]?.name, more = skipped.length - 1;
+  console.warn(`[zorza] light ${skipped[0]}${name === undefined ? '' : ` '${name}'`} casts no shadow: ${limit}${more > 0 ? ` (${more} more like it)` : ''}`);
+}
+
 /**
  * Assigns views to the lights that ask for shadows (LightDesc.castShadows), capped by the tier's knobs, and places
  * them in the atlas (pages of side knobs.shadowMapSize). Only a scene with a shadow-casting light needs this layout.
@@ -31,6 +38,7 @@ export function assignViews(knobs: QualityKnobs, lights: LightList) {
   const kinds: number[] = [], subs: number[] = [], owners: number[] = [];
   const nears: number[] = [], thresholds: number[] = [], normalBiases: number[] = [], depthBiases: number[] = [];
   let fixedSphere: Float64Array | undefined;
+  const overCasters: number[] = [], overViews: number[] = [];
   let locals = 0, cascadeEntry = -1, cascadeCount = 0;
   let cascadeDistance: number = SHADOW_DEFAULTS.distance, cascadeLambda: number = SHADOW_DEFAULTS.split, cascadeBlend: number = SHADOW_DEFAULTS.blend;
   if (pageSize > 0) {
@@ -52,12 +60,12 @@ export function assignViews(knobs: QualityKnobs, lights: LightList) {
         viewKind = SHADOW_CASCADE;
         res = s.resolution ?? SHADOW_DEFAULTS.cascadeResolution;
       } else {
-        if (locals >= knobs.shadowCasters) continue;
+        if (locals >= knobs.shadowCasters) { overCasters.push(i); continue; }
         count = kind === LIGHT_POINT ? 6 : 1;
         viewKind = kind === LIGHT_POINT ? SHADOW_POINT : SHADOW_SPOT;
         res = s.resolution ?? (kind === LIGHT_POINT ? SHADOW_DEFAULTS.pointResolution : SHADOW_DEFAULTS.spotResolution);
       }
-      if (tiles.length + count > MAX_SHADOW_VIEWS) continue;
+      if (tiles.length + count > MAX_SHADOW_VIEWS) { overViews.push(i); continue; }
       if (!(res > 0 && res <= 1)) fail(`light ${i}: shadow.resolution must be in (0, 1] (a fraction of the tier's shadow map size)`);
       const first = tiles.length;
       for (let k = 0; k < count; k++) {
@@ -80,6 +88,8 @@ export function assignViews(knobs: QualityKnobs, lights: LightList) {
       if (!(nears[first] > 0)) fail(`light ${i}: shadow.near must be positive`);
     }
   }
+  warnUnshadowed(lights, overCasters, `this quality tier shadows ${knobs.shadowCasters} spot and point lights`);
+  warnUnshadowed(lights, overViews, `a scene has ${MAX_SHADOW_VIEWS} shadow views, and a point light takes 6`);
   const V = tiles.length;
   for (const e of entries) writeShadowWord(lights, e.light, true);
   const layout = allocateAtlas(tiles, Math.max(1, pageSize));

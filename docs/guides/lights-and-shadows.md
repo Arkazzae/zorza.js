@@ -152,6 +152,8 @@ Turn shadows on with `castShadows: true` and an optional `shadow` (`ShadowDesc`)
 > [!IMPORTANT]
 > Shadow views are allocated **at `createScene`** in light-array order, up to 32 views total (1 per spot, 6 per point, 1 per directional cascade). You can toggle `castShadows` off and on later with `scene.lights.lamp.set({ castShadows: false })`, but you can't grant shadows to a light that didn't request them at build time or change a shadowed light's `kind`.
 
+A light past the tier's limit, or one whose views no longer fit, casts no shadow. The engine warns once per scene and limit, naming the first such light and counting the rest.
+
 | `ShadowDesc` field | Default | Meaning |
 | --- | --- | --- |
 | `resolution` | `1` (spot/cascade), `0.5` (point face) | Fraction of the tier's atlas page in `(0, 1]`, rounded down to a power of two (`0.5` uses a quarter of the memory). |
