@@ -66,9 +66,9 @@ fn offsetLookup(view: u32, P: vec3f, ng: vec3f, L: vec3f, texel: f32) -> f32 {
 
 // Spot and point lights: texel size grows with the distance from the light.
 fn localShadow(info: vec4u, P: vec3f, ng: vec3f, L: vec3f, toLight: vec3f, dist: f32) -> f32 {
-  var view = info.z - 1u;
+  var view = (info.z & 63u) - 1u;
   if (info.x == LIGHT_POINT) { view += cubeFaceOf(-toLight); }
-  return offsetLookup(view, P, ng, L, frame.shadowParams[view].y * dist);
+  return mix(offsetLookup(view, P, ng, L, frame.shadowParams[view].y * dist), 1.0, f32(info.z >> 8u) / 255.0);
 }
 
 // Cascaded directional light: cascade by view depth, the last part of each

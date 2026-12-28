@@ -154,6 +154,8 @@ Turn shadows on with `castShadows: true` and an optional `shadow` (`ShadowDesc`)
 
 A light past the tier's limit, or one whose views no longer fit, casts no shadow. The engine warns once per scene and limit, naming the first such light and counting the rest. One directional light casts: a second that asks gets the same warning.
 
+To pass views from lamp to lamp while the game runs, use [`zorzajs/shadow-slots`](../reference/api/shadow-slots.md).
+
 `createScene(content, { shadowCasters: 5 })` replaces the tier's number of shadowed spot and point lights, up to the 32 views. `low` still has no shadows. Every view takes a tile of the atlas, so read the memory before raising it:
 
 | Shadowed lights beside four cascades | `high` | `ultra` |

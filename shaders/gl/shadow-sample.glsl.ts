@@ -64,9 +64,9 @@ float offsetLookup(uint view, vec3 P, vec3 ng, vec3 L, float texel) {
 
 // shadow-sample.wgsl.ts localShadow: spot and point lights.
 float localShadow(uvec4 info, vec3 P, vec3 ng, vec3 L, vec3 toLight, float dist) {
-  uint view = info.z - 1u;
+  uint view = (info.z & 63u) - 1u;
   if (info.x == ${LIGHT_POINT}u) { view += cubeFaceOf(-toLight); }
-  return offsetLookup(view, P, ng, L, frame.shadowParams[view].y * dist);
+  return mix(offsetLookup(view, P, ng, L, frame.shadowParams[view].y * dist), 1.0, float(info.z >> 8u) / 255.0);
 }
 
 // shadow-sample.wgsl.ts cascadeShadow: the cascade by view depth, the last part of each cross-faded into the next.

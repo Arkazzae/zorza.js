@@ -7,12 +7,12 @@ import shadowSample from './shadow-sample.wgsl.ts';
 // view's depth bias in texels, so that a lit surface's own texels do not darken the medium just above it.
 const localShadow = /* wgsl */ `fn volumeLocalShadow(info: vec4u, world: vec3f, L: vec3f, distance: f32) -> f32 {
   if (info.z == 0u) { return 1.0; }
-  var view = info.z - 1u;
+  var view = (info.z & 63u) - 1u;
   if ((info.x & 255u) == LIGHT_POINT) { view += cubeFaceOf(-L); }
   let par = frame.shadowParams[view];
   let clip = frame.shadowMatrices[view] * vec4f(world + L * (par.w * par.y * distance), 1.0);
   let coord = clip.xyz / clip.w;
-  return shadowTap(coord.xy, frame.shadowRects[view], i32(par.x), coord.z);
+  return mix(shadowTap(coord.xy, frame.shadowRects[view], i32(par.x), coord.z), 1.0, f32(info.z >> 8u) / 255.0);
 }
 
 `;

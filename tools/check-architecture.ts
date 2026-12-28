@@ -113,6 +113,8 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render/instance-layout.ts', from: ['src/scene/prefabs.ts'], why: 'a copy reads an instance record\'s light mask and joint offset' },
     { to: 'src/anim/player.ts', typeOnly: true, from: ['src/scene/prefabs.ts'], why: 'a copy of a model plays what it played' },
     { to: 'src/anim/graph.ts', typeOnly: true, from: ['src/scene/prefabs.ts'], why: 'a copy of a model runs its graph description' },
+    { to: 'src/engine.ts', typeOnly: true, back: true, from: ['src/scene/shadow-slots.ts'], why: 'shadow slots act on the public scene' },
+    { to: 'src/render/shadow-views.ts', from: ['src/scene/shadow-slots.ts'], why: 'a move rewrites the view records of the scene\'s shadows' },
     { to: 'src/asset/loaded-model.ts', typeOnly: true, from: ['src/scene/variants.ts'], why: 'variants wrap a loaded model' },
     { to: 'src/asset/pack-reader.ts', typeOnly: true, from: ['src/scene/variants.ts'], why: 'variants add their materials to what a pack reads' },
     { to: 'src/asset/pack-toc.ts', typeOnly: true, from: ['src/scene/variants.ts'], why: 'variant mappings are read from the TOC' },
