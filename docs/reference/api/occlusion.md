@@ -54,13 +54,17 @@ The culling pays when the GPU spends much of the frame on static geometry that i
 
 A commit changes what is culled at the frame that first draws it, with no frame that misses an instance. The culling needs no call. Chunks of one edit have their own instance buffers, so each has its own indirect draws; one early and one late dispatch still test everything.
 
-The first frame after a commit writes and records only what the commit changed: each edited chunk keeps its own ranges in the culling's buffers and its own bundles, and the history of the others stays. A chunk that goes leaves ranges that later chunks take. When none fits, or most of the buffers is left unused, everything is laid out again, which `stats.layouts` counts and which costs as much as switching the culling on. A change that records every chunk again, such as a material table that grows, records every bundle again.
+The first frame after a commit writes and records only what the commit changed. Each edited chunk keeps its own ranges in the culling's buffers and its own bundles, and the history of the others stays.
+
+A chunk that goes leaves ranges that later chunks take. When none fits, or most of the buffers is left unused, everything is laid out again, which `stats.layouts` counts and which costs as much as switching the culling on. A change that records every chunk again, such as a material table that grows, records every bundle again.
 
 Each edited chunk has its own indirect draw for each pipeline, material and mesh. The buffers of an editable scene are given room to spare, under 1 MB a view.
 
 ## When it hides little
 
-A view whose culling has hidden under 1 in 32 of the instances it sees for about 30 frames draws without it. Every 30th frame it counts again, with the compute passes alone, and takes the culling up when 1 in 16 are hidden. Neither turn changes the picture, except which of two surfaces at exactly equal depth wins. A view that comes to hide a lot, after a door shuts, say, can draw it all for up to half a second. `stats.suspended` says which state the view drawn last is in.
+A view whose culling has hidden under 1 in 32 of the instances it sees for about 30 frames draws without it. Every 30th frame it counts again, with the compute passes alone, and takes the culling up when 1 in 16 are hidden. Neither turn changes the picture, except which of two surfaces at exactly equal depth wins.
+
+A view that comes to hide a lot, after a door shuts, say, can draw it all for up to half a second. `stats.suspended` says which state the view drawn last is in.
 
 `engine.stats` draw and triangle counts stay those of the chunks the CPU chose. The figures of the GPU are in `culling.stats`.
 
