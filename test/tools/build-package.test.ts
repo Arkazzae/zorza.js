@@ -65,6 +65,8 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './materials': 'src/materials/index.ts',
   './ui': 'src/ui/index.ts',
   './devtools': 'src/devtools/index.ts',
+  './video': 'src/video/index.ts',
+  './readback': 'src/readback/index.ts',
 };
 
 describe('the file map', () => {
