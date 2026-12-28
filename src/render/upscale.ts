@@ -73,10 +73,6 @@ export async function createUpscaler(scene: UpscalerScene): Promise<Upscaler> {
     releaseScope(mem);
     throw error;
   }
-  // The one-pass way straight into the canvas (direct-pass.ts) has no temporal step.
-  const holder = core as unknown as { direct?: unknown };
-  const direct = holder.direct;
-  if (direct !== undefined) holder.direct = null;
   let live = true;
   const stop = (): void => {
     if (!live) return;
@@ -98,7 +94,6 @@ export async function createUpscaler(scene: UpscalerScene): Promise<Upscaler> {
   state.remove = () => {
     if (!live) return;
     stop();
-    if (direct !== undefined && core.dynamic.sky === undefined) holder.direct = direct;
     release(core.mem, owned);
   };
   return state;
