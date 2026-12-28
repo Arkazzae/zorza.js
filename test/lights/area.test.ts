@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as brdf from '../../src/render/brdf.ts';
+import * as brdf from '../../src/render/material-layout.ts';
 import { areaShade, formFactor, ltcAt, type V3 } from '../../src/lights/area-math.ts';
 
 /** ∫∫ of the BRDF over a rectangle of unit radiance, as seen from the origin with normal +z. */
