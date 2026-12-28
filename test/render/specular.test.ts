@@ -22,8 +22,9 @@ import {
 } from '../../src/render/forward-pipelines.ts';
 import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MB_EMISSIVE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, REGION_PLACEMENT_A, REGION_PLACEMENT_B,
-  REGION_SPECULAR, materialRegions,
+  REGION_SPECULAR,
 } from '../../src/render/material-layout.ts';
+import { materialRegions } from '../../src/render/material-options.ts';
 import {
   ALPHA_MASK, ALPHA_OPAQUE, FEATURE_MORPH, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_FACTORS, SPECULAR_STATES, SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, UVX_NORMAL, buildMaterialTables, checkMaterialOverride, featureSpecular, materialSpecular,
 } from '../../src/render/materials.ts';
@@ -35,6 +36,7 @@ import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { installFakeWebGpu } from './fakes.ts';
 import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
+import '../support/material-options.ts';
 /** The forward module the engine makes at start-up: the base text in the typical frame set (forward-frame.ts). */
 const START = `forward${frameSetName(FRAME_TYPICAL)}`;
 

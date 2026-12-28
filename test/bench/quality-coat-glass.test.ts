@@ -11,6 +11,7 @@ import { buildPack } from '../../src/pack/build.ts';
 import { buildMaterialTables, coatCode, FEATURE_CLEARCOAT, FEATURE_GLASS } from '../../src/render/materials.ts';
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
+import '../support/material-options.ts';
 
 // A scene build loads the coat code before it checks a coat (renderer.ts); these tables are built directly.
 coatCode.m = (await import('../../src/render/coat.ts')).COAT;

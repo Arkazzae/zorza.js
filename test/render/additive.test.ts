@@ -45,6 +45,7 @@ import { undoOrthographic } from './view-lines.ts';
 import { undoJitterSlot } from './jitter-slot-lines.ts';
 import { undoHalfVector } from './half-vector-lines.ts';
 import { translate } from './wgsl-scalar.ts';
+import '../support/material-options.ts';
 
 
 const MATERIAL: MaterialDesc = {

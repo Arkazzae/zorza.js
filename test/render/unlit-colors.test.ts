@@ -19,6 +19,7 @@ import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { mergeStatics } from '../../src/render/static-merge.ts';
 import { installFakeWebGpu } from './fakes.ts';
 import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
+import '../support/material-options.ts';
 /** The forward module the engine makes at start-up: the base text in the typical frame set (forward-frame.ts). */
 const START = `forward${frameSetName(FRAME_TYPICAL)}`;
 

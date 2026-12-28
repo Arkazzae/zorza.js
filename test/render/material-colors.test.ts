@@ -13,6 +13,7 @@ import { M_BASE_COLOR, M_EMISSIVE, MATERIAL_FLOATS, MG_ATTENUATION, MS_FACTOR, R
 import { buildMaterialTables } from '../../src/render/materials.ts';
 import { installFakeWebGpu } from './fakes.ts';
 import { holdEditTimer } from '../support/edit-timer.ts';
+import '../support/material-options.ts';
 
 const lin = (byte: number): number => srgbToLinear(byte / 255);
 const f32 = (values: number[]): number[] => values.map(Math.fround);

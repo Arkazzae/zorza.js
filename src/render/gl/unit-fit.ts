@@ -22,7 +22,8 @@ import type { ResolvedContent, ResolvedMaterial } from '../content-defaults.ts';
 import type { FogSpace } from '../fog.ts';
 import { receivesIrradianceGrid } from '../forward-variants.ts';
 import type { HookDef } from '../hook-core.ts';
-import { alphaClass, animatedSlots, optional, materialFeatures, materialFeatures2, validateMaterial } from '../materials.ts';
+import { alphaClass, animatedSlots, optional, materialFeatures, materialFeatures2 } from '../materials.ts';
+import { validateMaterial } from '../material-options.ts';
 import type { SceneOptions } from '../renderer.ts';
 import type { LowLimits } from './low-limits.ts';
 import { GL_IRRADIANCE_GRID, optionsOf } from './programs.ts';
@@ -82,7 +83,7 @@ function need(what: string, units: number, of: 'fragment' | 'vertex' | 'combined
 /**
  * `materials`, the first of them the scene's material `first`, each as it fits the context's fragment stage, with one
  * report, starting with `where`, for all that gave something up. `textureCount` checks a material before its word is
- * read (materials.ts validateMaterial).
+ * read (material-options.ts validateMaterial).
  */
 export function fitGlMaterials(
   low: LowLimits, reporter: Reporter, where: string, materials: readonly ResolvedMaterial[], first: number, textureCount: number,

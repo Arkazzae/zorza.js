@@ -16,6 +16,7 @@ import { createMaterialDefaults, createMaterialSet, samplerDescriptor } from '..
 import { MATERIAL_FLOATS } from '../../src/render/material-layout.ts';
 import { createEngine, lookAt } from '../../src/engine.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import '../support/material-options.ts';
 
 const BASE: MaterialDesc = {
   name: 'm', roughness: 0.5,

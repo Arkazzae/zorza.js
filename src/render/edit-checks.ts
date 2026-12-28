@@ -12,9 +12,8 @@ import { COAT } from './coat.ts';
 import { LOBES } from './lobes.ts';
 import type { EditHooks } from './backend.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
-import {
-  checkHookTextures, coatCode, declaresCoat, declaresOptional, hookId, materialFeatures, optional, validateMaterial, writeHookParams,
-} from './materials.ts';
+import { coatCode, declaresCoat, declaresOptional, materialFeatures, optional } from './materials.ts';
+import { checkHookTextures, hookId, validateMaterial, writeHookParams } from './material-options.ts';
 import { formatFor, textureSourceKind } from './texture-decode.ts';
 import { validateMesh } from './meshes.ts';
 import { checkStaticScale } from './stretch-plan.ts';

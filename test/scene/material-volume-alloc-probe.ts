@@ -5,6 +5,7 @@ import { VolumeField, type VolumeStorage } from '../../src/render/volume-fields.
 import { materialObjects } from '../../src/scene/material-object.ts';
 import { volumeObjects } from '../../src/scene/volume-object.ts';
 import { checkExactHeap } from '../allocations/exact-heap.ts';
+import '../support/material-options.ts';
 
 const core = {
   materials: {

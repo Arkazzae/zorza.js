@@ -8,6 +8,7 @@ import { optionsOf } from '../../src/render/gl/programs.ts';
 import { MATERIAL_FLOATS, MG_ATTENUATION, REGION_GLASS } from '../../src/render/material-layout.ts';
 import { buildMaterialTables, FEATURE_DISPERSION, FEATURE_GLASS, FEATURE_GLASS_FALLBACK } from '../../src/render/materials.ts';
 import { preprocess } from './glsl-text.ts';
+import '../support/material-options.ts';
 // The glass text loads as a scene with a glass material loads it (forward-pipelines.ts).
 await (await import('../../shaders/forward.wgsl.ts')).loadGlassText();
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).

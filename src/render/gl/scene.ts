@@ -40,7 +40,7 @@ import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList, type Lamp
 import {
   ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, coatCode, declaresCoat, declaresOptional, optional, FEATURE_CLEARCOAT, FEATURE_GLASS,
   FEATURE_THICKNESS_MAP,
-  FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialFeatures2, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, samplerKey, type MaterialHook, type MaterialSet,
+  FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialFeatures2, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialOptions, materialSamplerState, needsMaterialOptions, samplerKey, type MaterialHook, type MaterialSet,
   type MaterialTables, type SamplerState,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
@@ -335,6 +335,10 @@ export async function buildGlScene(
 ): Promise<{ readonly scene: GlRenderScene; readonly content: ResolvedContent; readonly hooks: ReadonlyMap<string, HookDef> }> {
   const t0 = performance.now(), low = host.programs.low;
   const glassFallback = host.glassFallback();
+  // What only a material that is not plain needs (material-options.ts), as on WebGPU (renderer.ts).
+  const options = needsMaterialOptions(content, opts.editable === true)
+    ? import('../material-options.ts').then(m => { materialOptions.m = m.OPTIONS; }) : undefined;
+  options?.catch(() => {}); // awaited below
   // The optional material family (lobes.ts) loads before any material's feature words are read, and fits them.
   if (content.materials.some(declaresOptional)) {
     content = await import('./lobes.ts').then(m => m.openGlLobes(content, low?.tight ? null : host.record.gl, opts, glassFallback, environment.ggx));
@@ -367,6 +371,7 @@ export async function buildGlScene(
   const tools = usesGeometryHooks(opts, content.materials) ? await loadGlHookTools() : null;
   let hookMap = new Map<string, HookDef>(), lineHooks: HookDef[] = [];
   if (tools !== null) {
+    await options;
     hookMap = tools.gl.registerGlHooks(host.programs.hooks, opts.hooks ?? []);
     // Rung-2 definitions draw with their compat stand-in here (material-shaders.ts compatContent): a hook, or nothing.
     content = tools.shaders.compatContent(content, opts, host.programs.hooks, fog, host.record);
@@ -421,6 +426,7 @@ export async function buildGlScene(
     needsMip ? import('../../../shaders/gl/down13.glsl.ts') : null,
     blocks,
     text,
+    options,
   ]);
   checkSceneOpen(mem, 'createScene');
   if (shadowFrame) host.programs.shadowCode = shadowFrame;
@@ -483,8 +489,7 @@ async function fillGlScene(
   // An edit of an editable scene may add a material naming a hook that none of its own does: room for its parameters,
   // its bounds and its stream come with the scene, as on WebGPU (renderer.ts).
   const editable = opts.editable === true, sceneHooks = [...hookMap.values()];
-  const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, needsSecondary, hookMap,
-    editable && sceneHooks.some(h => h.params.length > 0));
+  const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, needsSecondary, hookMap, editable);
   for (const [i, s] of content.statics.entries()) {
     if (!s.materials) continue;
     const subs = content.meshes[s.mesh].submeshes, count = content.materials.length;

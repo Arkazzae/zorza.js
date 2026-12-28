@@ -17,8 +17,9 @@ import { encodeDraws } from './draw-list-webgpu.ts';
 import { fail } from '../core/assert.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import {
-  markAllParams, materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, withCapacity, type MaterialSet, type MaterialTables,
+  materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, type MaterialSet, type MaterialTables,
 } from './materials.ts';
+import { markAllParams, withCapacity } from './material-options.ts';
 import { makeMaterialGroup, type MaterialGroupContext } from './materials-webgpu.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import type { PreparedMeshes } from './edit-arena.ts';

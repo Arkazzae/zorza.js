@@ -37,6 +37,7 @@ import forwardWgsl, {
 } from '../../shaders/forward.wgsl.ts';
 import { createEngine, lookAt, type MeshDesc, type Scene, type SceneContent } from '../../src/engine.ts';
 import { countingDevice, fakeContent, frustum, installFakeWebGpu } from './fakes.ts';
+import '../support/material-options.ts';
 
 const f32 = Math.fround;
 
