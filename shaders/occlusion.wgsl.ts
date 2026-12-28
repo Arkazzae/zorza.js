@@ -45,6 +45,7 @@ const OCCLUDER = 0x1000000u;
 @group(0) @binding(7) var<storage, read_write> counters: array<atomic<u32>, 8>;
 @group(1) @binding(0) var<storage, read> pyramid: array<f32>;
 
+// visible: 1 visible to this view in the last late cull, 2 found hidden by it, 0 neither.
 // counters: 0 admitted, 1 outside the view, 2 hidden, 3 drawn early, 4 drawn late, 5 kept at the near plane,
 // 6 and 7 unused.
 
@@ -112,7 +113,7 @@ fn cs_early(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= u32(u.size.w)) { return; }
   let c = candidates[i];
-  if (c.group == NONE || (c.flags & OCCLUDER) == 0u || visible[i] == 0u || admitted[c.flags & CHUNK_MASK] == 0u || !inFrustum(c)) { return; }
+  if (c.group == NONE || (c.flags & OCCLUDER) == 0u || visible[i] != 1u || admitted[c.flags & CHUNK_MASK] == 0u || !inFrustum(c)) { return; }
   atomicAdd(&counters[3], 1u);
   emit(i, c.group);
 }
@@ -127,11 +128,10 @@ fn cs_late(@builtin(global_invocation_id) id: vec3u) {
   atomicAdd(&counters[0], 1u);
   if (!inFrustum(c)) { atomicAdd(&counters[1], 1u); visible[i] = 0u; return; }
   // The same condition as cs_early, on the bit it read: what this holds for has been drawn.
-  let early = (c.flags & OCCLUDER) != 0u && visible[i] != 0u;
-  var seen = true;
-  if (hidden(c)) { atomicAdd(&counters[2], 1u); seen = false; }
-  visible[i] = u32(seen);
-  if (seen && !early) {
+  let early = (c.flags & OCCLUDER) != 0u && visible[i] == 1u;
+  if (hidden(c)) { atomicAdd(&counters[2], 1u); visible[i] = 2u; return; }
+  visible[i] = 1u;
+  if (!early) {
     atomicAdd(&counters[4], 1u);
     emit(i, c.group);
   }

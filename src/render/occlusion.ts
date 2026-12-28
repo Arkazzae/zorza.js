@@ -27,7 +27,7 @@ import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import { F_VIEW_PROJ } from './material-layout.ts';
 import { INSTANCE_FLOATS, I_TRANSFORM } from './instance-layout.ts';
 import { FEATURE_GLASS, FEATURE_IMPOSTOR, FEATURE_VOLUME_FADE } from './materials.ts';
-import { createOcclusionStats, type OcclusionOptions, type OcclusionStats } from './occlusion-stats.ts';
+import { createOcclusionStats, type HiddenStatic, type OcclusionOptions, type OcclusionStats } from './occlusion-stats.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { drawOrder } from './static-world.ts';
 import { setSceneViewport, type RenderTargets } from './targets.ts';
@@ -163,6 +163,8 @@ export class Occlusion {
   private readonly views = new WeakMap<ForwardPass, ViewState>();
   private readonly owned: { mem: GpuMemory; buffers: GPUBuffer[] }[] = [];
   private frame = 0;
+  /** The view drawn last, which readHidden reads. */
+  private last: ViewState | null = null;
 
   private constructor(host: Renderer, scene: RenderScene, pipelines: Pipelines, counters: boolean) {
     this.host = host;
@@ -221,7 +223,7 @@ export class Occlusion {
       u[o + 7] = chunkOf[k] | (group.occluder ? OCCLUDER : 0) | (arena.twinGeometry[mesh] >= 0 ? SYMMETRIC : 0);
     }
     const STORAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
-    this.candidates = createBufferWithData(this.device, mem, 'occlusion candidates', u, STORAGE);
+    this.candidates = createBufferWithData(this.device, mem, 'occlusion candidates', u, STORAGE | GPUBufferUsage.COPY_SRC);
     this.starts = createBufferWithData(this.device, mem, 'occlusion starts', Uint32Array.from(this.groups.length ? this.groups.map(g => g.start) : [0]), STORAGE);
     this.owned.push({ mem, buffers: [this.candidates, this.starts] });
     this.chunkData = new Uint32Array(Math.max(1, world.chunkCount));
@@ -295,7 +297,7 @@ export class Occlusion {
     };
     const uniform = buffer('occlusion uniform', CULL_UNIFORM_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     const admitted = buffer('occlusion chunks', this.chunkData.byteLength);
-    const visible = buffer('occlusion history', Math.max(1, this.records) * 4);
+    const visible = buffer('occlusion history', Math.max(1, this.records) * 4, STORAGE | GPUBufferUsage.COPY_SRC);
     const counters = buffer('occlusion counters', COUNTERS * 4, STORAGE | GPUBufferUsage.COPY_SRC);
     const args = ['early', 'late'].map(p => buffer(`occlusion ${p} arguments`, groups * ARGS_BYTES, STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_SRC));
     const order = ['early', 'late'].map(p => buffer(`occlusion ${p} instances`, this.orderEntries * 4));
@@ -379,6 +381,7 @@ export class Occlusion {
     if (this.groups.length === 0) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
     let s = this.views.get(pass);
     if (!s) this.views.set(pass, s = this.createView(pass));
+    this.last = s;
     const main = pass.split ? pass.descA : pass.desc;
     const color = (main.colorAttachments as GPURenderPassColorAttachment[])[0], depth = main.depthStencilAttachment!;
     this.cull(encoder, s, vis, t, color, depth);
@@ -563,6 +566,38 @@ export class Occlusion {
         r.state = 'free';
       }, () => { r.state = 'free'; });
     }
+  }
+
+  /**
+   * The instances the late cull of the view drawn last found hidden. Copies the history and the boxes and waits for
+   * the GPU: for diagnostics, not for every frame.
+   */
+  async readHidden(): Promise<HiddenStatic[]> {
+    const s = this.last, out: HiddenStatic[] = [];
+    if (s === null || !this.stats.active || s.mem.released) return out;
+    const history = s.visible.size;
+    const to = createBuffer(this.device, s.mem, 'occlusion hidden readback', history + this.candidates.size, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST);
+    const encoder = this.device.createCommandEncoder({ label: 'occlusion hidden' });
+    encoder.copyBufferToBuffer(s.visible, 0, to, 0, history);
+    encoder.copyBufferToBuffer(this.candidates, 0, to, history, this.candidates.size);
+    this.device.queue.submit([encoder.finish()]);
+    try {
+      await to.mapAsync(GPUMapMode.READ);
+      const data = to.getMappedRange();
+      const seen = new Uint32Array(data, 0, history / 4), u = new Uint32Array(data, history), f = new Float32Array(data, history);
+      for (let k = 0; k < this.records; k++) {
+        const o = k * CANDIDATE_WORDS;
+        if (seen[k] !== 2 || u[o + 3] === NONE) continue;
+        out.push({ record: k, geometry: this.groups[u[o + 3]].geometry, min: [f[o], f[o + 1], f[o + 2]], max: [f[o + 4], f[o + 5], f[o + 6]] });
+      }
+      to.unmap();
+    } catch (error) {
+      // The scene was destroyed while the GPU was at work: nothing is left to report.
+      if (!s.mem.released) throw error;
+    } finally {
+      if (!s.mem.released) release(s.mem, to);
+    }
+    return out;
   }
 
   /** Releases the buffers of the culling and of every view it drew. */

@@ -4,16 +4,21 @@
 import { fail } from '../core/assert.ts';
 import type { Scene } from '../engine.ts';
 import type { SceneCore } from '../render/backend.ts';
-import { createOcclusionStats, type OcclusionOptions, type OcclusionStats } from '../render/occlusion-stats.ts';
+import { createOcclusionStats, type HiddenStatic, type OcclusionOptions, type OcclusionStats } from '../render/occlusion-stats.ts';
 import type { Occlusion } from '../render/occlusion.ts';
 import type { WebGpuBackend } from '../render/webgpu-backend.ts';
 
-export type { OcclusionOptions, OcclusionStats } from '../render/occlusion-stats.ts';
+export type { HiddenStatic, OcclusionOptions, OcclusionStats } from '../render/occlusion-stats.ts';
 
 /** One scene's occlusion culling, from createOcclusionCulling. */
 export interface OcclusionCulling {
   /** What the culling does and, with `counters`, what it counted. One object for its life. */
   readonly stats: OcclusionStats;
+  /**
+   * The static instances found hidden in the view drawn last, for diagnostics (freezeCulling of zorzajs/devtools takes
+   * them). It copies and waits for the GPU: not something to call every frame. Empty on WebGL 2 and after remove().
+   */
+  readHidden(): Promise<HiddenStatic[]>;
   /** Draws the scene as without the culling from the next frame on and frees its memory. Destroying the scene does too. */
   remove(): void;
 }
@@ -34,7 +39,7 @@ export async function createOcclusionCulling(scene: Scene, options: OcclusionOpt
   const host = (internal as unknown as SceneCore).host;
   if (host === undefined) fail('createOcclusionCulling: expected a scene from engine.createScene');
   const [backend] = host;
-  if (backend.backend !== 'webgpu') return { stats: createOcclusionStats('webgl2'), remove() {} };
+  if (backend.backend !== 'webgpu') return { stats: createOcclusionStats('webgl2'), readHidden: async () => [], remove() {} };
   if (internal.edits !== null) fail('createOcclusionCulling: not supported for an editable scene');
   if (internal.viewTargets.length > 0) fail('createOcclusionCulling: not supported in a scene with view targets');
   if (internal.occlusion !== undefined || making.has(internal)) fail('createOcclusionCulling: the scene already has occlusion culling');
@@ -64,6 +69,10 @@ class Culling implements OcclusionCulling {
     this.culling = culling;
     this.stats = culling.stats;
     this.detach = detach;
+  }
+
+  readHidden(): Promise<HiddenStatic[]> {
+    return this.culling.readHidden();
   }
 
   remove(): void {

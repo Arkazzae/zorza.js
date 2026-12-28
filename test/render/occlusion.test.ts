@@ -103,6 +103,21 @@ test('a frame of a culled scene is not drawn straight into the canvas, and is ag
   });
 });
 
+test('readHidden() copies the history and the boxes, and frees what it read them through', async () => {
+  await withEngine(async (engine) => {
+    const { scene, camera } = await frame(engine);
+    const culling = await createOcclusionCulling(scene);
+    assert.equal((await culling.readHidden()).length, 0, 'before a culled frame');
+    engine.frame(scene, camera, 32);
+    engine.frame(scene, camera, 48);
+    const bytes = engine.stats.bufferBytes;
+    assert.equal((await culling.readHidden()).length, 0, 'the fake device hides nothing');
+    assert.equal(engine.stats.bufferBytes, bytes);
+    culling.remove();
+    assert.equal((await culling.readHidden()).length, 0, 'after remove()');
+  });
+});
+
 async function frame(engine: Engine, options: SceneOptions = {}) {
   const scene = await engine.createScene(content(), { mergeStatics: false, ...options });
   const camera = engine.createCamera();
