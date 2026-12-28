@@ -16,7 +16,7 @@
 // The renderer loads this module with the first view list a scene prepares (gl/renderer.ts); a view target's texture
 // is made by gl/view-target.ts, which a scene that declares one needs before any list.
 //
-// Not yet: particles with more than one view (their simulation steps with each view).
+// Particles move once a frame, with the first view drawn; each view culls, sorts and draws them for its own camera.
 
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
@@ -223,7 +223,6 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
       specs.forEach((v, i) => {
         if (v === null || typeof v !== 'object' || v.camera === null || typeof v.camera !== 'object') fail(`view ${i}: needs a camera`);
       });
-      if (specs.length > 1 && scene.effects !== null) fail('views: a scene with particles draws one view so far (their simulation steps with each view)');
       const plan = planFor(host.record, scene, specs);
       if (specs.some((v) => v.destination !== CANVAS) && scene.fog?.space === 'srgb') {
         fail('views: a scene with display-space fog has no scene-linear colour to give a view target');
@@ -300,7 +299,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
       for (let i = 0; i < views.slots.length; i++) views.slots[i].dest.taa?.snapshot(scene);
       const stats = host.stats;
       let draws = 0, triangles = 0, dynamicDraws = 0, firstCanvas = true;
-      let visible = 0, moved = 0, culled = 0, uploads = 0, dynamicTriangles = 0;
+      let visible = 0, moved = 0, culled = 0, uploads = 0, dynamicTriangles = 0, particles = 0;
       for (let i = 0; i < views.slots.length; i++) {
         const slot = views.slots[i], spec = views.specs[i], rect = views.plan.rects[i], d = slot.dest;
         d.width = rect.width; d.height = rect.height; d.x = rect.x; d.y = rect.y;
@@ -339,13 +338,14 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
         slot.history.frames++;
         draws += stats.drawCalls; triangles += stats.triangles; dynamicDraws += stats.dynamicDraws;
         visible += stats.dynamicVisible; moved += stats.dynamicMoved; culled += stats.culled;
-        uploads += stats.uploadBytes; dynamicTriangles += stats.dynamicTriangles;
+        particles += stats.cpuMs.particles; uploads += stats.uploadBytes; dynamicTriangles += stats.dynamicTriangles;
       }
       // The frame's counts are every view's; the sizes are the last view's, memory the engine's (its scope holds the views').
       stats.drawCalls = draws; stats.triangles = triangles; stats.dynamicDraws = dynamicDraws;
       stats.dynamicVisible = visible; stats.dynamicMoved = moved; stats.culled = culled;
       stats.instances = stats.staticInstances + visible;
       stats.uploadBytes = uploads; stats.dynamicTriangles = dynamicTriangles;
+      stats.cpuMs.particles = particles;
       stats.textureBytes = host.mem.textureBytes; stats.targetBytes = host.mem.targetBytes; stats.bufferBytes = host.mem.bufferBytes;
     },
 

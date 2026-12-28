@@ -241,7 +241,7 @@ const smoke: ParticleKindDesc = { name: 'smoke', capacity: 8, maxEmitters: 1, ra
 
 /**
  * A scene with every kind of program the renderer makes for one, and frames with every post effect on, with
- * particles or, as a scene with them draws one view, with views that keep a history of their own.
+ * particles or with views that keep a history of their own.
  */
 async function everything(limits: FakeGlOptions, full: SceneContent['materials'], particles = true): Promise<{ fake: FakeGl; reports: string[]; scene: GlRenderScene; caps: unknown }> {
   const { fake, engine, reports } = await start(limits);
