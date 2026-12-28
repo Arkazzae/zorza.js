@@ -150,7 +150,7 @@ async function startWebGpu(canvas: HTMLCanvasElement): Promise<Device> {
   const gpu = await createGpu(canvas, { disableFeatures: others, onError: (m) => console.error(m) });
   const samples = gpu.caps[family] === true;
   if (!samples && family === 'bc') throw new Error('webgpu: this device does not sample bc textures');
-  const device = gpu.device, blocksOf = samples ? null : catchGpuBlocks(device), mips = createMipGenerator(createPipelineCache(device));
+  const device = gpu.device, blocksOf = samples ? null : catchGpuBlocks(device), mips = createMipGenerator(createPipelineCache(device)), root = createMemory();
   const module = device.createShaderModule({ code: READ_WGSL });
   const readers = new Map(['rgba8unorm', 'rgba8unorm-srgb'].map((format) => [format, device.createRenderPipeline({
     layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: format as GPUTextureFormat }] },
@@ -160,7 +160,7 @@ async function startWebGpu(canvas: HTMLCanvasElement): Promise<Device> {
     errors: () => (gpu.errorCount > 0 ? gpu.lastError : null),
     done: async () => { await device.queue.onSubmittedWorkDone(); },
     async upload(descs, maxSize) {
-      const mem = createMemory(createMemory());
+      const mem = createMemory(root);
       const textures = await uploadTextures(device, mem, mips, descs, maxSize);
       return {
         mem, formats: textures.map((t) => t.format), sizes: textures.map((t) => [t.width, t.height]),
@@ -220,6 +220,8 @@ function startWebGl2(canvas: HTMLCanvasElement): Device {
   gl.linkProgram(program);
   const vao = gl.createVertexArray();
   let glError: string | null = null;
+  // An engine's scope, which its scenes are in: the encoder keeps its programs there (gl/texture-compress.ts kernelsIn).
+  const root = createMemory();
   return {
     describe: { renderer: caps.renderer }, samples,
     errors() {
@@ -233,7 +235,7 @@ function startWebGl2(canvas: HTMLCanvasElement): Device {
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     },
     async upload(descs, maxSize) {
-      const mem = createMemory(createMemory());
+      const mem = createMemory(root);
       const { textures, formats } = await uploadGlTextureList({ record, textureMaxSize: maxSize } as unknown as GlSceneHost, mem, descs);
       return {
         mem, formats, sizes: textures.map((t: GlTexture) => [t.width, t.height]),
