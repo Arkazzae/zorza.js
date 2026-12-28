@@ -43,6 +43,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './capture': 'src/render/cube-capture.ts',
   './editing': 'src/scene/editing.ts',
   './prefabs': 'src/scene/prefabs.ts',
+  './shadow-slots': 'src/scene/shadow-slots.ts',
   './variants': 'src/scene/variants.ts',
   './exchange': 'src/exchange/index.ts',
   './exr': 'src/asset/exr.ts',
@@ -200,6 +201,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     ],
   },
   './prefabs': { values: ['createPrefab'], types: ['Prefab', 'PrefabCopy', 'PrefabSpawnOptions'] },
+  './shadow-slots': { values: ['hasShadow', 'moveShadow', 'setShadowStrength'], types: [] },
   './variants': { values: ['activeVariant', 'linkVariants', 'selectVariant', 'variantNames', 'withVariants'], types: ['VariantTarget'] },
   './geometry': {
     values: [

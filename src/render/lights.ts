@@ -12,7 +12,8 @@
 // in that walk, and are listed separately in the frame uniform
 // (frame.directional) for a loop of their own.
 //
-// info.z holds the light's first shadow view + 1 (0 = unshadowed); the shadow
+// info.z holds the light's first shadow view + 1 (0 = unshadowed) in bits 0–7 and, for a spot or point light faded by
+// zorzajs/shadow-slots, 255 minus its strength of 255 in bits 8–15; the shadow
 // system (shadow-maps.ts) assigns views at scene build and writeLight keeps
 // the assignment when a light is rewritten.
 
@@ -83,6 +84,9 @@ export interface LightList<B = unknown> {
   readonly wantsShadow: Uint8Array;
   /** Per light: first shadow view assigned at scene build, or −1. */
   readonly shadowView: Int32Array;
+  /** Set by zorzajs/shadow-slots: 255 minus each shadow's strength of 255, and 1 plus wantsShadow as the scene loaded it (0: never moved). */
+  fade?: Uint8Array;
+  loaded?: Uint8Array;
   /** SceneOptions.shadowCasters, when the scene set it: read, and checked, as the views are assigned. */
   casters?: number;
   /** Indices of directional lights, in index order (at most MAX_DIRECTIONAL). */
@@ -133,7 +137,7 @@ function kindOf(kind: string): number {
 /** Writes the shadow word of light i from its request and assignment. */
 export function writeShadowWord(list: LightList, i: number, enabled: boolean): void {
   const v = list.shadowView[i];
-  list.u32[i * LIGHT_FLOATS + L_INFO + 2] = enabled && list.wantsShadow[i] !== 0 && v >= 0 ? v + 1 : 0;
+  list.u32[i * LIGHT_FLOATS + L_INFO + 2] = enabled && list.wantsShadow[i] !== 0 && v >= 0 ? v + 1 | list.fade?.[i]! << 8 : 0;
   markLight(list, i);
 }
 

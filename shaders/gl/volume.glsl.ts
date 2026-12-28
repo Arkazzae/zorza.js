@@ -15,12 +15,12 @@ void main() {
 // As the WGSL volumeLocalShadow (volume.wgsl.ts).
 const localShadow = /* glsl */ `float volumeLocalShadow(uvec4 info, vec3 world, vec3 L, float distance) {
   if (info.z == 0u) return 1.0;
-  uint view = info.z - 1u;
+  uint view = (info.z & 63u) - 1u;
   if ((info.x & 255u) == ${LIGHT_POINT}u) view += cubeFaceOf(-L);
   vec4 par = frame.shadowParams[view];
   vec4 clip = frame.shadowMatrices[view] * vec4(world + L * (par.w * par.y * distance), 1.0);
   vec3 coord = clip.xyz / clip.w;
-  return shadowTap(coord.xy, frame.shadowRects[view], par.x, coord.z);
+  return mix(shadowTap(coord.xy, frame.shadowRects[view], par.x, coord.z), 1.0, float(info.z >> 8u) / 255.0);
 }
 `;
 
