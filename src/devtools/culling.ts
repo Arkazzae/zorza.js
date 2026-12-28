@@ -5,6 +5,7 @@
 import { fail } from '../core/assert.ts';
 import type { Scene } from '../engine.ts';
 import { TRANSFORM_FLOATS } from '../render/instance-layout.ts';
+import type { HiddenStatic } from '../render/occlusion-stats.ts';
 import type { StaticWorld } from '../render/static-world.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { meshOf } from './frame-scene.ts';
@@ -12,8 +13,8 @@ import { meshOf } from './frame-scene.ts';
 /**
  * What rejected a bound. 'behind': wholly behind the camera. The plane names: wholly outside that frustum plane.
  * 'distance' and 'size': the scene's cutoff. 'hidden': not visible by the game's choice. 'masked': its visibility bits
- * are not in the view's mask. 'occluded': occlusion
- * culling, which fills in `tested`; nothing gives it before that feature.
+ * are not in the view's mask. 'occluded': hidden
+ * behind others, as occlusion culling found it (the `occluded` option).
  */
 export type RejectionReason = 'hidden' | 'masked' | 'behind' | 'left' | 'right' | 'bottom' | 'top' | 'near' | 'far' | 'distance' | 'size' | 'occluded';
 
@@ -30,10 +31,10 @@ export interface Rejection {
   tested?: { mip: number; depth: number };
 }
 
-/** An instance or a static chunk and what the camera decided. */
+/** An instance, a static chunk or a hidden static instance, and what the camera decided. */
 export interface CulledItem {
-  type: 'instance' | 'chunk';
-  /** The instance's slot, or the chunk's index. */
+  type: 'instance' | 'chunk' | 'static';
+  /** The instance's slot, the chunk's index, or the static instance record. */
   id: number;
   mesh: string | null;
   bound: Bound;
@@ -82,9 +83,12 @@ const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [
 /**
  * What `camera` decides about everything in `scene`. Call it after a frame drew the camera. It reads planes of the
  * camera itself: under a temporal resolve the engine widens them by half a pixel. For a camera view, give its `mask`;
- * a single camera draws everything.
+ * a single camera draws everything. Static instances are listed by their chunk; `occluded` adds those that
+ * zorzajs/occlusion found hidden (`await culling.readHidden()`, after the frame that drew the camera).
  */
-export function freezeCulling(scene: Scene, camera: Camera, options: { readonly mask?: number } = {}): FrozenCulling {
+export function freezeCulling(
+  scene: Scene, camera: Camera, options: { readonly mask?: number; readonly occluded?: readonly HiddenStatic[] } = {},
+): FrozenCulling {
   const mask = (options.mask ?? ALL_VISIBILITY) >>> 0;
   if (scene.destroyed) fail('freezeCulling: the scene was destroyed');
   const core = scene.internal, set = core.dynamic;
@@ -134,6 +138,10 @@ export function freezeCulling(scene: Scene, camera: Camera, options: { readonly 
     if (b[0] > b[3]) continue;
     const bound: Bound = { kind: 'box', min: [b[0], b[1], b[2]], max: [b[3], b[4], b[5]] };
     add('chunk', c, null, bound, admits(mask, world.chunkVisibility?.[c] ?? DEFAULT_VISIBILITY) ? decide(bound, cut?.chunks[c] ?? 0) : 'masked');
+  }
+
+  for (const h of options.occluded ?? []) {
+    add('static', h.record, meshOf(core, h.geometry).mesh, { kind: 'box', min: h.min, max: h.max }, 'occluded');
   }
 
   // The frustum's basis and tangents, copied now.

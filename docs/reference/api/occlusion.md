@@ -27,6 +27,7 @@ It throws for a destroyed or editable scene, a scene with view targets, a second
 | Member | Type | Effect |
 | --- | --- | --- |
 | `stats` | `OcclusionStats` | What the culling does and counted. One object for its life |
+| `readHidden` | `() => Promise<HiddenStatic[]>` | The static instances found hidden in the view drawn last. Waits for the GPU: for diagnostics |
 | `remove` | `() => void` | Draws the scene without the culling again and frees its memory |
 
 Destroying the scene also frees the memory.
@@ -46,6 +47,23 @@ Each view first draws the solid static instances it saw last frame. It builds a 
 The culling pays when the GPU spends much of the frame on static geometry that is hidden. Otherwise its passes cost more than they save. Compare `engine.stats.gpuMsMean` with and without it in your scene.
 
 `engine.stats` draw and triangle counts stay those of the chunks the CPU chose. The figures of the GPU are in `culling.stats`.
+
+## Why an object is missing
+
+`freezeCulling` of [`zorzajs/devtools`](devtools.md) lists the hidden instances with the reason `occluded`:
+
+```ts
+const occluded = await culling.readHidden();
+freezeCulling(scene, camera, { occluded }).draw();
+```
+
+<!-- members: zorzajs/occlusion HiddenStatic -->
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `record` | `number` | The static instance record |
+| `geometry` | `number` | The geometry it draws |
+| `min` | `[number, number, number]` | Lower corner of its world box |
+| `max` | `[number, number, number]` | Upper corner |
 
 ## `OcclusionStats`
 

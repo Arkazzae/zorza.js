@@ -7,6 +7,7 @@
 import { createEngine, lookAt, type Tier } from '../../src/index.ts';
 import { createOcclusionCulling, type OcclusionCulling } from '../../src/occlusion/index.ts';
 import { createBackground } from '../../src/render/background.ts';
+import { freezeCulling } from '../../src/devtools/index.ts';
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
@@ -191,6 +192,16 @@ async function run(tier: Tier, taa = false): Promise<void> {
     check(`${label}: WebGL 2 says it draws the ordinary way`, !state.active && state.reason === 'webgl2', { reason: state.reason });
   } else {
     check(`${label}: instances were hidden and drawn early`, hidden > 100 && drawn > 0, { hidden, drawn, groups: state.groups });
+  }
+
+  // What the diagnostics are given: the records the late cull counted as hidden, once the picture stands still.
+  if (backend === 'webgpu') {
+    for (let i = 0; i < 8; i++) await draw(FRONT);
+    const occluded = await on.culling!.readHidden();
+    const listed = freezeCulling(on.scene, on.camera, { occluded }).rejected.filter(r => r.rejection.reason === 'occluded').length;
+    check(`${label}: the hidden instances are read back and listed`, occluded.length > 0 && occluded.length === state.hidden && listed === occluded.length, {
+      read: occluded.length, counted: state.hidden, listed,
+    });
   }
 
   // A background is drawn in the main pass, over what the two phases left uncovered.

@@ -95,7 +95,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './texels': { values: ['texelTexture', 'writeTextureLayer'], types: ['TexelData', 'TexelTextureDesc'] },
   './occlusion': {
     values: ['createOcclusionCulling'],
-    types: ['OcclusionCulling', 'OcclusionOptions', 'OcclusionStats'],
+    types: ['HiddenStatic', 'OcclusionCulling', 'OcclusionOptions', 'OcclusionStats'],
   },
   './screen-effects': {
     values: ['antialias', 'motionBlur'],

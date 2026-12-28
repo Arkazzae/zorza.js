@@ -585,7 +585,7 @@ const remove = frozen.draw({ length: 40 }); // then draw with an inspection came
 | `behind` | It is wholly behind the camera |
 | `left`, `right`, `bottom`, `top`, `near`, `far` | It is wholly outside that frustum plane |
 | `distance`, `size` | The scene's [cutoff](scene-options.md#cutoffs) |
-| `occluded` | Occlusion culling. Reserved: nothing gives this reason yet |
+| `occluded` | A static instance hidden behind others, from the `occluded` option: `await culling.readHidden()` of [`zorzajs/occlusion`](occlusion.md) |
 
 `draw({ length, kept })` draws the frozen frustum and a box around each rejected bound, coloured by reason (`REJECTION_COLOURS`), and returns the call that removes them. The scene needs `lines: true`. `kept: true` draws the kept bounds in green. The tests use the camera's own planes. Under `post.taa` the engine widens them by half a pixel.
 

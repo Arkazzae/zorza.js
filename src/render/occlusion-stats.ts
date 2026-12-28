@@ -42,6 +42,16 @@ export interface OcclusionStats {
   frame: number;
 }
 
+/** A static instance the cull found hidden behind this frame's early depth. */
+export interface HiddenStatic {
+  /** The static instance record, and the geometry it draws. */
+  readonly record: number;
+  readonly geometry: number;
+  /** Its world box, as the test used it. */
+  readonly min: [number, number, number];
+  readonly max: [number, number, number];
+}
+
 /** Zeroed figures; `reason` names why a scene does not cull by depth, which also clears `active`. */
 export function createOcclusionStats(reason = ''): OcclusionStats {
   return {
