@@ -8,7 +8,7 @@ import velocityWgsl from '../../shaders/taa-velocity.wgsl.ts';
 import velocityDrawWgsl from '../../shaders/taa-velocity-draw.wgsl.ts';
 import dofWgsl from '../../shaders/post-dof.wgsl.ts';
 import { taaJitterLength } from '../../src/render/taa-math.ts';
-import { materialBias, materialBiasWgsl, UPSCALE_VELOCITY, upscaleDofWgsl } from '../../src/render/upscale.ts';
+import { materialBias, materialBiasWgsl, upscaleDofWgsl, velocityDepthWgsl } from '../../src/render/upscale-webgpu.ts';
 import {
   clipHistory, depthSlope, dilate, disoccluded, historyConfidence, historyLimit, nearestSample, packMeta, reprojectOutput,
   sampleWeight, thinFeature, unpackMeta,
@@ -128,8 +128,8 @@ test('the material bias edits the material lookups of every forward text and no 
 });
 
 test('the upscaler\'s velocity and depth-of-field texts are edits; the stock texts keep theirs', () => {
-  assert.ok(UPSCALE_VELOCITY.velocity().includes('motion.y, prev.z / prev.w, 0.0)'));
-  assert.ok(UPSCALE_VELOCITY.movers().includes('motion.y, in.was.z / in.was.w, 0.0)'));
+  assert.ok(velocityDepthWgsl(velocityWgsl).includes('motion.y, prev.z / prev.w, 0.0)'));
+  assert.ok(velocityDepthWgsl(velocityDrawWgsl).includes('motion.y, in.was.z / in.was.w, 0.0)'));
   assert.equal(velocityWgsl.includes('prev.z / prev.w'), false);
   assert.equal(velocityDrawWgsl.includes('in.was.z'), false);
   assert.ok(upscaleDofWgsl().includes('post.adapt.w, post.dof.w'));
