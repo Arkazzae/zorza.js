@@ -25,7 +25,7 @@
 | [`start-live.ts`](#start-livets) | Write or check the list of modules live in each reference start, which the start barrels read |
 | [`chrome-gamescope.sh`](#chrome-gamescopesh) | Headless gamescope Chrome wrapper for Linux WebGPU |
 | [`audio/`](#audio-tools) | Audio sprites, library manifests, dialogue envelopes, loudness |
-| [`brdf-fit.ts`](#brdf-fitts) | Refit GGX multiple-scattering polynomial constants (`src/render/brdf.ts`) |
+| [`brdf-fit.ts`](#brdf-fitts) | Refit GGX multiple-scattering polynomial constants (`src/render/material-layout.ts`) |
 
 Screenshots and benchmarks share the DevTools client in `tools/cdp.ts` and the browser settings in `tools/chrome.ts`. Benchmark screenshots and load textures use the PNG codec in `tools/bench/png.ts`.
 
@@ -464,4 +464,4 @@ In a source checkout, the same commands run as `node tools/audio/<command>.ts`.
 node tools/brdf-fit.ts
 ```
 
-Maintenance tool (~1 min): refits the analytic GGX directional-albedo polynomial constants for `src/render/brdf.ts` against numerical hemisphere integrals.
+Maintenance tool (~1 min): refits the analytic GGX directional-albedo polynomial constants for `src/render/material-layout.ts` against numerical hemisphere integrals.

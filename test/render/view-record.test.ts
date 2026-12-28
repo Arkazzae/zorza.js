@@ -1,4 +1,4 @@
-// The per-view record (view-record.ts): what it keeps of this frame and the last, when each history stops being
+// The per-view record (taa-math.ts): what it keeps of this frame and the last, when each history stops being
 // usable and why, the widened culling planes, and views that agree interleaved and isolated on both renderers.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';

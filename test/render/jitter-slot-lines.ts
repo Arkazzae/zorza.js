@@ -1,4 +1,4 @@
-// What the frame block's jitter slot (src/render/frame-uniforms.ts, 2026-12-14) changed in the shader texts: the vec4
+// What the frame block's jitter slot (src/render/material-layout.ts, 2026-12-14) changed in the shader texts: the vec4
 // the shared WGSL/GLSL layout reserved as probeGrid holds the temporal resolve's jitter and is named for it, one line in
 // every text that declares the frame block. Undoing it gives each text of before byte for byte, which
 // test/render/shader-hashes.test.ts, additive.test.ts and shader-composition.test.ts check against their fixtures;

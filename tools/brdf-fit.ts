@@ -1,8 +1,8 @@
-// Numerical reference for the BRDF of src/render/brdf.ts and the fit of its
+// Numerical reference for the BRDF of src/render/material-layout.ts and the fit of its
 // single-scattering directional albedo E_ss(μ, roughness), which the shader uses to
 // compensate the energy lost to multiple scattering (ARCHITECTURE §7).
 //
-//   node tools/brdf-fit.ts      refits and prints the constants for src/render/brdf.ts
+//   node tools/brdf-fit.ts      refits and prints the constants for src/render/material-layout.ts
 //                               with their measured bounds (about a minute)
 //
 // Integrals over the hemisphere use the visible-normal (VNDF) parametrisation of GGX
