@@ -161,6 +161,32 @@ async function run(engine: Engine): Promise<() => void> {
   await cycle(); await cycle();
   check('bytes return', bytes().every((v, i) => v === kept[i]), { after: bytes().join(), before: kept.join() });
 
+  // Two captures attached to one scene at once, with particles: both work, and the particles are drawn throughout.
+  const smoky = await engine.createScene({ meshes: [] }, {
+    particles: { smoke: { capacity: 2000, rate: 1000, life: 4, size: 0.5, speed: 1, spread: 3, blend: 'premultiplied', color: [1, 1, 1, 1] } },
+  });
+  smoky.clearColor.fill(0);
+  smoky.addEmitter('smoke', { position: [0, 0, -5] });
+  const eye = engine.createCamera({ position: [0, 0, 0], target: [0, 0, -1] });
+  const lit = (p: Uint8ClampedArray): number => p.reduce((n, v, i) => n + (i % 4 === 0 && v > 40 ? 1 : 0), 0);
+  for (let i = 0; i < 60; i++) draw(smoky, eye);
+  const whole = lit(draw(smoky, eye));
+  const two = [await createCubeCapture(engine, { size: 16 }), await createCubeCapture(engine, { size: 16 })];
+  let attaching = true;
+  const settled = Promise.allSettled(two.map((c) => c.attach(smoky))).finally(() => { attaching = false; });
+  const during: number[] = [];
+  while (attaching && during.length < 200) {
+    during.push(lit(draw(smoky, eye)));
+    await new Promise((done) => setTimeout(done, 1));
+  }
+  const failed = (await settled).flatMap((s) => (s.status === 'rejected' ? [String(s.reason)] : []));
+  if (failed.length === 0) for (const c of two) c.update();
+  const after = lit(draw(smoky, eye));
+  check('two captures attach to one scene at once and leave its particles', failed.length === 0 && whole > 1000
+    && during.length > 0 && Math.min(...during, after) > whole / 2 && clean(), { whole, during: Math.min(...during), after, frames: during.length, failed: failed.join() });
+  smoky.destroy();
+  for (const c of two) c.destroy();
+
   // What a capture holds, each size read after a frame.
   const plain = await engine.createScene(room());
   const size = (): number[] => { draw(plain, front); return bytes(); };

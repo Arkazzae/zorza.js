@@ -49,6 +49,8 @@ import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
 export interface RenderViewSpec extends ViewDesc {
   readonly pointerMatrix?: Float32Array;
   readonly camera: Camera;
+  /** backend.ts ViewSpec.lent. */
+  readonly lent?: { readonly width: number; readonly height: number; readonly texture: unknown };
 }
 
 interface ViewSlot {
@@ -84,7 +86,7 @@ export interface RenderViews {
 /** The plan's inputs: each target's size, and the union of the bits of its static and dynamic samplers. */
 function planFor(r: Renderer, scene: RenderScene, specs: readonly RenderViewSpec[]): ViewPlan {
   const canvas = r.gpu.canvas;
-  const targets = scene.viewTargets.map((t) => ({ width: t.width, height: t.height }));
+  const targets = [...scene.viewTargets, ...specs.flatMap((v) => v.lent ?? [])].map((t) => ({ width: t.width, height: t.height }));
   const dyn = scene.dynamic.targetBits;
   const samplers = Uint32Array.from(scene.viewStaticBits, (b, t) => (b | (dyn[t] ?? 0)) >>> 0);
   return planViews(specs, { width: canvas.width, height: canvas.height }, targets, samplers);
@@ -241,7 +243,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
   for (let i = 0; i < views.slots.length; i++) {
     const slot = views.slots[i], spec = views.specs[i], rect = views.plan.rects[i], d = slot.dest;
     d.width = rect.width; d.height = rect.height; d.x = rect.x; d.y = rect.y;
-    d.texture = spec.destination === CANVAS ? null : scene.viewTargets[spec.destination].texture;
+    d.texture = spec.destination === CANVAS ? null : (spec.lent?.texture as GPUTexture | undefined) ?? scene.viewTargets[spec.destination].texture;
     d.clear = spec.destination === CANVAS && firstCanvas;
     watchView?.(views.mem, i, t.frame);
     if (spec.destination === CANVAS) firstCanvas = false;
