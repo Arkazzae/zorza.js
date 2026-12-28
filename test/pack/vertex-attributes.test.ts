@@ -95,6 +95,12 @@ test('a selected attribute is kept beside its vertices through the seam split, a
   assert.deepEqual(pairs(mesh, 'bend').map((l) => l.split('|')[1]).sort(), ['0.0000', '0.0000', '0.2510', '0.5020', '1.0000', '1.0000']);
 });
 
+test('normalized bytes are kept as unorm8x4 from two values a vertex; a scalar stays float32, which older readers read', () => {
+  const bytes = { componentType: 5121, normalized: true };
+  const r = pack(glb([[{ ...QUAD, extra: { _one: { values: [0, 64, 255, 128], type: 'SCALAR', ...bytes }, _two: { values: [0, 64, 255, 128, 1, 2, 3, 4], type: 'VEC2', ...bytes } } }]]), ['one', 'two']);
+  assert.deepEqual(r.toc.meshes[0].attributes?.map((x) => x.format), [undefined, 'unorm8x4']);
+});
+
 test('the same arrays give each vertex the same values packed from a file and built in code', async () => {
   const bend = [0.5, -2, 7.25, 1e-3];
   const r = pack(glb([[{ ...QUAD, normalMapped: true, extra: { _bend: { values: bend, type: 'SCALAR' } } }]]), ['bend']);
