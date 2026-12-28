@@ -109,10 +109,11 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/geometry`
 
-- `box`, `buildMesh`, `buildMeshes`, `capsule`, `catmullRomCurve`, `circle`, `cone`, `createModel`
-- `createTessellationController`, `cubicBezierCurve`, `cylinder`, `decal`, `dodecahedron`, `edges`, `extrude`, `icosahedron`
-- `lathe`, `octahedron`, `outline`, `path`, `plane`, `polyhedron`, `quadraticBezierCurve`, `ring`
-- `roundedBox`, `shape`, `sphere`, `tessellate`, `tetrahedron`, `torus`, `torusKnot`, `tube`
+- `box`, `buildMesh`, `buildMeshes`, `capsule`, `catmullRomCurve`, `circle`, `compactAttributes`, `cone`
+- `createModel`, `createTessellationController`, `cubicBezierCurve`, `cylinder`, `decal`, `dodecahedron`, `edges`, `extrude`
+- `icosahedron`, `lathe`, `octahedron`, `outline`, `path`, `plane`, `polyhedron`, `quadraticBezierCurve`
+- `ring`, `roundedBox`, `shape`, `sphere`, `tessellate`, `tetrahedron`, `torus`, `torusKnot`
+- `tube`
 
 ## `zorzajs/gi`
 
