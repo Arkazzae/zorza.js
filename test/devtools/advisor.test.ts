@@ -208,7 +208,7 @@ test('a clean control confirms nothing over 300 seeds of noise with stalls and d
   }
   console.log(`false confirmations: ${false_} of ${trials} trials`);
   assert.equal(trials, 900);
-  // Stated in docs/reference/api/devtools.md: under 1 in 200 trials.
+  // docs/reference/api/devtools.md states these settings, the count and this bound.
   assert.ok(false_ <= 4, `${false_} of ${trials}`);
 });
 

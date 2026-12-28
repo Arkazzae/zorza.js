@@ -124,6 +124,8 @@ A row keeps the status of its artifact or a worse one. A failed, incomplete or u
 
 A row links its worst raw run or trace, with the outlier frames, and the captures of its scene and commit. Links are relative to the page, so keep the artifacts beside it.
 
+A raw run that is missing or holds the wrong types is named in its row's reasons, and the row is then `incomplete`.
+
 The exit status is 0, 1 when a file could not be read, and 2 for a usage error, a file named on its own that is not an artifact, or no run at all.
 
 ## CLI `bench` and `perf`

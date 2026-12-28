@@ -46,7 +46,8 @@ A GPU result arrives some frames after its draw. The trace attaches it to the ro
 | WebGPU, single camera, with `timestamp-query` | Attributed to view 0 |
 | WebGPU view lists, with `timestamp-query` | From 0.9.0, each view's row gets the span of its own passes |
 | WebGPU with `timestamps: false` or without the feature | Missing |
-| WebGL 2, single camera | Missing |
+| WebGL 2, single camera, where the browser has `EXT_disjoint_timer_query_webgl2` | Attributed to view 0 |
+| WebGL 2 with `timestamps: false` or without the extension | Missing |
 | WebGL 2 view lists, where the browser has `EXT_disjoint_timer_query_webgl2` | From 0.9.0, each view's row gets its own span |
 
 A view that loses its history (a cut, a resize, another camera) marks the row `historyReset`.
@@ -246,6 +247,8 @@ The debugger works by replacing methods of this engine, its GPU device or its GL
 | `passes[].draws` | Call, index, vertex and instance counts, the scene object, pipeline label and feature names, vertex and index buffers, bindings and textures, `batchBreak` |
 | `totals` | `passes`, `draws`, `sceneDraws`, `engineDrawCalls`, `instances`, `complete` |
 
+On WebGPU an attachment's size is that of the mip level drawn into, with `mipLevel` and `layer` when not 0.
+
 `sceneDraws` counts the draws of the main passes and equals `stats.drawCalls`, which is `engineDrawCalls`. Shadow, depth and post passes are listed and not counted.
 
 The object of a draw names its mesh, submesh, materials and instance slots. Instances have no names. When several materials share the textures of a draw, all are listed. `featureNames(word, word2)` turns the feature words of a material variant into names, which the [shader inspector](#shader-inspector) uses too. A bit without a name shows its number.
@@ -275,6 +278,8 @@ What cannot be read is listed in `unavailable` on the record, pass, draw or entr
 | WebGL 2: texture made before the debugger | Its format |
 | Frame drawn past the engine's frame methods | The scene's names |
 
+A request that cannot be met rejects its promise and leaves the game's frame alone. `next` rejects a bad request at once. It also rejects when the recorded frame draws nothing, because the scene or engine was destroyed during it, and when you detach while the frame runs. The message says which. Under `engine.start`, a frame whose update changes the level or stops the loop is still recorded if it is drawn.
+
 ### Capturing attachments
 
 Pixels are copied only when a capture asks for them, and arrive after the GPU has finished.
@@ -291,6 +296,8 @@ for (const image of await attachments) show(image.width, image.height, image.for
 | --- | --- | --- |
 | `passes` | `'all'` | Passes by index or label in the record |
 | `maxBytes` | `64 MiB` | Cap on the staging memory of the copies |
+
+Each image is of the mip level and array layer its pass drew into, such as one level of the bloom chain or one shadow layer. `mipLevel` and `layer` name them when not 0. The capture's own copies are not passes of the record.
 
 Over the cap, `attachments` rejects with the number of bytes the copies would take, and nothing is allocated. Rows run top down, tightly packed. The staging buffers are engine memory: the [memory inspector](#gpu-memory) lists them as `frame capture` until the pixels are read, and destroying the engine releases them and rejects `attachments`.
 
@@ -331,7 +338,7 @@ An owner is `engine`, `scene N`, `views N` (shared by a view list) or `views N, 
 
 "Tracked" is the size computed from each description of what the engine created. It is not device-wide video memory: driver padding, the canvas's own buffers, pipelines, programs and other applications are not included.
 
-`inspector.stop()` turns it off and forgets what it saw. A second `inspectMemory()` while it is on returns the same inspector.
+`inspector.stop()` turns it off and forgets what it saw: `trackedBytes` is then 0, and `peakBytes` stays. A second `inspectMemory()` while it is on returns the same inspector.
 
 `ownerFrame` is the last frame a view of a view list drew, and `null` for every other owner. Draws are observed only while the [frame debugger](#frame-debugger) records: `lastUsedFrame` is the last recorded frame that used the resource, and `null` without one.
 
@@ -503,6 +510,8 @@ createDiagnostics(engine: Engine): Diagnostics
 
 Create it right after `createEngine`. A shader, pipeline or program made earlier cannot be replaced, and its draws are listed in `unavailable`. `open(kind, options)` compiles what the view needs, so no shader compiles between the draws of a recorded frame. For a material that appears later, WebGPU compiles when the engine makes it, and WebGL 2 as the next recording starts. A view that is closed, or open and not recording, adds no draw and no pass.
 
+`close()` rejects what the view was asked and has not answered. As with the frame debugger, a frame that draws nothing rejects the request and leaves the game's frame alone.
+
 `open` returns a view with `kind`, `capture(draw)`, `next()` and `close()`, which work like those of the [frame debugger](#frame-debugger). Each returns one `DiagnosticImage` for each view drawn: `width`, `height`, `values`, `unit`, `counts` and `unavailable`. What a recording allocates is engine memory, listed by the [memory inspector](#gpu-memory) until the pixels are read.
 
 <!-- members: zorzajs/devtools DiagnosticOptions -->
@@ -532,11 +541,15 @@ Confirm a cost that a view suggests with a timed run ([performance guide](../../
 
 `motion` needs `post.taa`, as it reads the velocity target of the temporal resolve. `image.vectors` holds x and y for each pixel: current minus previous position, y down. Background pixels hold 0.
 
-`image.rejected` is 1 where the resolve has no history to use: the history was reset, the object has no previous position, or that position is outside the frame. `image.history` says whether the whole history was reset and why, so the first frame after `engine.cut` shows `'cut'`. Depth disocclusion of camera views is decided in the resolve shader and is not listed (`depthRejected` is `null`). `reactive` is `null` until the engine has a reactive mask.
+`image.rejected` is 1 where the resolve has no history to use: the history was reset, the object has no previous position, or that position is outside the frame. `image.history` says whether the whole history was reset and why, so the first frame after `engine.cut` shows `'cut'`, and a later reset for another reason shows that reason.
+
+Depth disocclusion of camera views is decided in the resolve shader and is not listed (`depthRejected` is `null`). `reactive` is `null` until the engine has a reactive mask.
 
 ### Frozen culling
 
-`freezeCulling(scene, camera)` copies what a camera decided, so that another camera can look around while the decisions stay. Call it after a frame drew the camera.
+`freezeCulling(scene, camera, options?)` copies what a camera decided, so that another camera can look around while the decisions stay. Call it after a frame drew the camera.
+
+For a camera view, pass the view's `mask` as `options.mask`; without it every visibility bit is admitted.
 
 ```ts
 import { freezeCulling } from 'zorzajs/devtools';
@@ -552,6 +565,7 @@ const remove = frozen.draw({ length: 40 }); // then draw with an inspection came
 | `reason` | Why the bound was rejected |
 | --- | --- |
 | `hidden` | The game made it invisible |
+| `masked` | Its visibility bits are not in the `mask` you gave |
 | `behind` | It is wholly behind the camera |
 | `left`, `right`, `bottom`, `top`, `near`, `far` | It is wholly outside that frustum plane |
 | `distance`, `size` | The scene's [cutoff](scene-options.md#cutoffs) |
@@ -588,7 +602,7 @@ Loads the advisor on first use. It throws an `EngineError` for bad options or sw
 | `trace` | none | A recorded run whose slow frames are analysed. Without it the first run of `run` is |
 | `switches` | none | What you can change and take back |
 | `image` | none | Draws one fixed pose and reads it, for the quality difference |
-| `memory` | none | `{ snapshot, cycle }`: a [memory inspector](#memory-inspector) snapshot, and one load and release |
+| `memory` | none | `{ snapshot, cycle }`: a [memory inspector](#gpu-memory) snapshot, and one load and release |
 
 <!-- members: zorzajs/devtools AdvisorOptions -->
 | `AdvisorOptions` field | Default | Meaning |
@@ -602,6 +616,8 @@ Loads the advisor on first use. It throws an `EngineError` for bad options or sw
 | `memoryCycles` | `2` | Cycles compared after a first one, from 2 |
 | `signal` | none | Cancels between runs. Settings are restored first |
 | `log` | none | Receives one line per step |
+
+A frame drawn with several views costs their whole GPU span, from the first begin to the last end. Where the timer gives lengths only, as on WebGL 2, the views' times are added. A frame whose views are not all timed is left out unless what was measured is already over budget.
 
 Use `metric: 'interval'` only when the display does not pace the frames. Paced frames all take one refresh period.
 
@@ -618,6 +634,7 @@ Use `metric: 'interval'` only when the display does not pace the frames. Paced f
 | `lowersQuality` | `true` | Whether the variant looks worse on purpose |
 | `unavailable` | none | Returns why the switch cannot be used now, or `null` |
 | `apply` | required | Makes the change and returns what takes it back. If it throws, it has changed nothing |
+| `baseline` | none | Puts the original into the condition the variant is compared under, and returns what takes it back. Held while the original's picture for this switch is drawn |
 
 Trials run in the order of the kinds above. A kind with no switch is listed in `skipped`. So is a shadow switch when the trace shows no shadow work. Without GPU times, `resolution`, `material` and `post` trials are skipped under the `'work'` metric.
 
@@ -630,7 +647,7 @@ Trials run in the order of the kinds above. A kind with no switch is listed in `
 
 A finding is `confirmed`, `unchanged`, `inconclusive`, `slower`, `incomplete` or `failed`. It is `unchanged` only when the noise is under a quarter of the frame and the median saving is within it. `saving` holds the median paired saving and an order-statistic interval with its coverage. Savings of two trials are never added.
 
-In a simulation of 100,000 experiments with no real change, the rule confirmed a saving in at most 0.04 % of trials. The simulation had per-run load noise up to 4 %, frame jitter up to 10 % and stalls, with 5 pairs of 40 frames. Real machines can drift in other ways.
+A test ([`test/devtools/advisor.test.ts`](../../../test/devtools/advisor.test.ts)) simulates 900 trials of switches that change nothing, over 300 seeds. Each run has 4 % load noise and drifts by 0.1 %. Frames jitter by 10 %, and 4 % of them stall. A trial uses 5 pairs of 32 frames. The rule confirmed a saving in 1 trial, and the test fails above 4. This is a simulation: real machines can drift in other ways.
 
 ### `engineRun(engine, options)`
 
@@ -638,7 +655,9 @@ In a simulation of 100,000 experiments with no real change, the rule confirmed a
 engineRun(engine: Engine, options: EngineRunOptions): (signal?: AbortSignal) => Promise<AdvisorRun>
 ```
 
-Returns the `run` of a host. Each call resets, attaches a trace, draws the track and detaches. It turns `engine.post.dynamicResolution` off while it draws. Another [`attach`](#attachengine-trace) on the same engine must be detached first.
+Returns the `run` of a host. Each call resets, attaches a trace, draws the track and detaches. With views, the trace keeps one row per view; a `frame` that draws more than 32 views is refused.
+
+With `engine.post.dynamicResolution` on, a run turns it off while it draws and holds `engine.post.renderScale` at the scale the game was drawing, then puts both back. The function reads that scale on its first call, so make a new one for a new analysis. The run says so in its `notes`, which the report repeats. Another [`attach`](#attachengine-trace) on the same engine must be detached first.
 
 <!-- members: zorzajs/devtools EngineRunOptions -->
 | `EngineRunOptions` field | Default | Meaning |
@@ -658,9 +677,11 @@ engineSwitches(engine: Engine, options?: EngineSwitchOptions): Promise<AdvisorSw
 | Switch | What it does |
 | --- | --- |
 | `shadows-off` | Sets `castShadows: false` on each shadowed light. It removes shadow refresh and sampling together |
-| `resolution` | Lowers `engine.post.renderScale`, not below the tier's bound |
+| `resolution` | Lowers `engine.post.renderScale`, not below the tier's bound. Under dynamic resolution it lowers the scale the game was drawing, and its `change` says to set `dynamicResolution = false` |
 | `bloom-off`, `depth-of-field-off`, `auto-exposure-off`, `taa-off` | Turns that effect off. Skipped when it is off already |
 | `material`, `gi`, `batching`, `culling`, `animation` | Unavailable, with the reason. Offer your own |
+
+With dynamic resolution on, every switch above also turns it off at the scale the game was drawing, and so does its `baseline`. The times and both pictures are then of one fixed resolution. A game that keeps dynamic resolution on will not see these times as they are: the controller spends a saving on resolution.
 
 <!-- members: zorzajs/devtools EngineSwitchOptions -->
 | `EngineSwitchOptions` field | Default | Meaning |
@@ -670,7 +691,7 @@ engineSwitches(engine: Engine, options?: EngineSwitchOptions): Promise<AdvisorSw
 
 ### Advice file
 
-`Advice` is plain JSON with `format` `"zorzajs.advice"` and `version` `1` (`ADVICE_FORMAT`, `ADVICE_VERSION`). `await adviceText(advice)` writes it as text. `await readAdvice(json)` takes the text or the parsed value and throws an `EngineError` for another format or version. `zorzajs dashboard` does not read it.
+`Advice` is plain JSON with `format` `"zorzajs.advice"` and `version` `1` (`ADVICE_FORMAT`, `ADVICE_VERSION`). `await adviceText(advice)` writes it as text. `await readAdvice(json)` takes the text or the parsed value and throws an `EngineError` for another format or version, or a missing or malformed part. `zorzajs dashboard` does not read it.
 
 | Field | Content |
 | --- | --- |
