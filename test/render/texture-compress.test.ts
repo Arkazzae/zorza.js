@@ -26,6 +26,8 @@ interface Rig {
   readonly engine: Engine;
   /** GPU objects alive that an encoder could leave: textures, buffers, framebuffers, vertex arrays and fences. */
   live(): number;
+  /** Compute pipelines made so far on WebGPU, encoder programs on WebGL 2. */
+  encoders(): number;
   readonly misuse: readonly string[];
   close(): void;
 }
@@ -34,12 +36,15 @@ async function rig(backend: Backend, families: readonly Family[] = ['bc']): Prom
   if (backend === 'webgpu') {
     const fake = installFakeWebGpu({ features: families.flatMap((f) => FEATURES[f]), slowWork: true });
     const engine = await createEngine(fake.canvas, { tier: 'high', fixedDt: 1 / 60, onError: (m) => assert.fail(m) });
-    return { engine, live: () => fake.live.size, misuse: fake.misuse, close: () => { engine.destroy(); fake.restore(); } };
+    return { engine, live: () => fake.live.size, encoders: () => fake.created.computePipeline ?? 0, misuse: fake.misuse, close: () => { engine.destroy(); fake.restore(); } };
   }
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float', ...families.flatMap((f) => EXTENSIONS[f])] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend, tier: 'high', fixedDt: 1 / 60, onError: (m) => assert.fail(m) });
   const kinds = new Set(['Texture', 'Buffer', 'Framebuffer', 'VertexArray', 'Sync']);
-  return { engine, live: () => [...fake.live].filter((o) => kinds.has(o.kind)).length, misuse: fake.misuse, close: () => engine.destroy() };
+  return {
+    engine, live: () => [...fake.live].filter((o) => kinds.has(o.kind)).length, misuse: fake.misuse, close: () => engine.destroy(),
+    encoders: () => fake.named('shaderSource').filter((c) => String(c[2]).includes('void encodeBlock()')).length,
+  };
 }
 
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0] });
@@ -124,6 +129,21 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       }
     } finally {
       inspector.stop();
+    }
+  });
+
+  test(`${backend}: an engine compiles its encoder with the first load that compresses, and every later scene finds it`, async () => {
+    const r = await rig(backend);
+    try {
+      const none = r.encoders();
+      (await r.engine.createScene(scene(asking(SET)))).destroy();
+      assert.equal(r.encoders() - none, 2, 'BC7 and BC5');
+      // The scene that compiled them is gone: they are the engine's.
+      (await r.engine.createScene(scene(asking(SET)))).destroy();
+      assert.equal(r.encoders() - none, 2);
+      assert.deepEqual(r.misuse, []);
+    } finally {
+      r.close();
     }
   });
 
