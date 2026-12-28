@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
 import { forwardFragmentGlsl, loadForwardText, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, type MaterialDesc, type SceneContent } from '../../src/engine.ts';
+import { createEngine, lookAt, type MaterialDesc, type SceneContent } from '../../src/engine.ts';
+import { D_PIPELINE, DRAW_FIELDS } from '../../src/render/draw-list.ts';
 import { resolveMaterial } from '../../src/render/content-defaults.ts';
 import { F_JITTER, FrameStruct } from '../../src/render/material-layout.ts';
 import { createFeatureTable, customIndex, variantHook } from '../../src/render/forward-variants.ts';
@@ -319,3 +320,45 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   });
 }
 
+
+// Drawing straight into the canvas prepared after the views (direct-pass.ts prepareDirect): the re-key moved the
+// static draws to the hook's variants, so the direct bundles need FRAME_DIRECT pipelines for those too.
+for (const during of [false, true]) {
+  test(`webgpu: directOutput turned on ${during ? 'while a temporal view list is prepared' : 'after a temporal view list'} has pipelines for the re-keyed draws`, async () => {
+    const { engine, restore } = await start('webgpu');
+    try {
+      const scene = await engine.createScene(content(), { mergeStatics: false });
+      const internal = scene.internal as unknown as {
+        direct: null | { resources: { pipelines: { get(v: number): unknown } } };
+        world: { chunkCount: number; casterLists: { count: number; data: Uint32Array }[] };
+      };
+      const camera = engine.createCamera();
+      lookAt(camera, 0, 0, 5, 0, 0, 0);
+      let t = 0;
+      const frame = (): void => engine.frame(scene, camera, t += 16);
+      const list = [{ camera, mask: 1, destination: 0 }, { camera, mask: 2, temporalScale: 1 }];
+      const on = (): void => { engine.post.directOutput = true; frame(); };
+      if (during) {
+        const views = engine.prepareViews(scene, list);
+        on();
+        await views;
+      } else {
+        await engine.prepareViews(scene, list);
+        on();
+      }
+      for (let i = 0; i < 200 && !engine.stats.direct; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        frame();
+      }
+      assert.equal(engine.stats.direct, true);
+      let draws = 0;
+      for (let c = 0; c < internal.world.chunkCount; c++) {
+        const l = internal.world.casterLists[c];
+        for (let i = 0; i < l.count; i++, draws++) assert.ok(internal.direct!.resources.pipelines.get(l.data[i * DRAW_FIELDS + D_PIPELINE]) !== undefined, `chunk ${c} draw ${i}`);
+      }
+      assert.ok(draws > 0);
+      assert.equal(engine.stats.lateCompiles, 0);
+      assert.equal(engine.stats.gpuErrors, 0);
+    } finally { restore(); }
+  });
+}
