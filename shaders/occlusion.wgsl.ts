@@ -37,7 +37,8 @@ const OCCLUDER = 0x1000000u;
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<storage, read> candidates: array<Candidate>;
-@group(0) @binding(2) var<storage, read> starts: array<u32>;
+/** Per group: where its instances start in the order list, and where its records start among the candidates. */
+@group(0) @binding(2) var<storage, read> starts: array<vec2u>;
 @group(0) @binding(3) var<storage, read> admitted: array<u32>;
 @group(0) @binding(4) var<storage, read_write> visible: array<u32>;
 @group(0) @binding(5) var<storage, read_write> args: array<atomic<u32>>;
@@ -52,7 +53,8 @@ const OCCLUDER = 0x1000000u;
 fn emit(i: u32, group: u32) {
   let at = atomicAdd(&args[group * 5u + 1u], 1u);
   if (at >= u.limit.x) { atomicSub(&args[group * 5u + 1u], 1u); return; }
-  order[starts[group] + at] = i;
+  let start = starts[group];
+  order[start.x + at] = i - start.y;
 }
 
 fn inFrustum(c: Candidate) -> bool {
@@ -185,6 +187,7 @@ fn cs_reduce(@builtin(global_invocation_id) id: vec3u) {
 
 /**
  * Writes each candidate's world box over its mesh box, from the record's transform slot (the math of the vertex shader).
+ * One dispatch writes the candidates of one set of record buffers, from span.x of the pool, span.y of them.
  * A candidate flagged SYMMETRIC is a mesh that may be stretched or mirrored: its box is first made symmetric, which holds
  * every per-axis ratio up to the slot's scale.
  */
@@ -197,14 +200,16 @@ const SYMMETRIC = 0x2000000u;
 @group(0) @binding(0) var<storage, read_write> candidates: array<Candidate>;
 @group(0) @binding(1) var<storage, read> records: array<u32>;
 @group(0) @binding(2) var<storage, read> transforms: array<vec4f>;
+/** First candidate, candidates. */
+@group(0) @binding(3) var<uniform> span: vec4u;
 
 fn turn(q: vec4f, v: vec3f) -> vec3f { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 
 @compute @workgroup_size(64)
 fn cs_box(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
-  if (i >= arrayLength(&candidates)) { return; }
-  var c = candidates[i];
+  if (i >= span.y) { return; }
+  var c = candidates[span.x + i];
   if (c.group == NONE) { return; }
   let slot = records[i * ${recordWords}u + ${transformWord}u];
   let place = transforms[slot * 2u];
@@ -221,7 +226,7 @@ fn cs_box(@builtin(global_invocation_id) id: vec3u) {
   let pad = (abs(centre) + half) * 2e-6 + 1e-5;
   c.lo = centre - half - pad;
   c.hi = centre + half + pad;
-  candidates[i] = c;
+  candidates[span.x + i] = c;
 }
 `;
 }

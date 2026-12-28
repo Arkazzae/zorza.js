@@ -44,7 +44,7 @@ export interface OcclusionStats {
 
 /** A static instance the cull found hidden behind this frame's early depth. */
 export interface HiddenStatic {
-  /** The static instance record, and the geometry it draws. */
+  /** Its place in the culling's list of instances, which a scene edit can change, and the geometry it draws. */
   readonly record: number;
   readonly geometry: number;
   /** Its world box, as the test used it. */
