@@ -30,6 +30,8 @@ A hook declares the shape of such a texture in [`textureTypes`](shaders-and-hook
 | `mipmaps` | Default false. The levels are made on the CPU |
 | `name` | Label for diagnostics |
 
+An engine's hooks can use 127 different lists of texture shapes between them.
+
 `createScene` refuses a wrong shape, format, data length or limit, and a material slot such as `colorTexture` that names the texture. An edit cannot add or replace a typed texture.
 
 ## `writeTextureLayer`
