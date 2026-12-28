@@ -150,7 +150,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
 | P0-1 Bounded trace ring | A | done | [Trace tests](../../test/devtools/trace.test.ts) and [allocation test](../../test/devtools/alloc.test.ts). |
-| P0-2 Tracks, marks and per-view GPU time | A | done | [Tracks, marks and one row per view](../../test/devtools/attach.test.ts), and [a GPU page](../../examples/profiler-check/devtools.ts) that times views on both backends. |
+| P0-2 Tracks, marks and per-view GPU time | A | partial | [Tracks, marks and one row per view with its GPU time](../../test/devtools/attach.test.ts) are tested on fake devices; no GPU page times a view list yet. |
 | P0-3 Percentiles, worst frame, missed budgets | A | done | [Trace tests](../../test/devtools/trace.test.ts). |
 | P0-4 Pause, export and `zorzajs/devtools` | A | done | [`zorzajs/devtools`](../../test/devtools/overlay.test.ts) records, pauses and exports; [`profile`](../../test/tools/profile.test.ts) writes the same trace from a headless run. |
 | P0-5 First profiler tests | A | done | [Trace tests](../../test/devtools/trace.test.ts) cover a full ring, late, stale and out-of-order samples. |
