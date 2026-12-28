@@ -2,7 +2,7 @@
 // that never asks for it has no upscaler pipeline, target or shader text; with it a single-sample engine draws at the
 // raster scale and samples materials with the bias, and disabled, removed or destroyed it gives its resources back;
 // where it cannot run it says why; the main pass, a background included, draws one sample; a steady frame creates
-// nothing; EngineOptions.msaa takes 1 or 4. examples/upscale-check holds the images on a GPU.
+// nothing; EngineOptions.msaa 1 makes it single-sample. examples/upscale-check holds the images on a GPU.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
@@ -21,7 +21,7 @@ type Fake = ReturnType<typeof installFakeWebGpu>;
 const upscaleLive = (fake: Fake): string[] => [...fake.live].filter((r) => r.label.startsWith('upscale')).map((r) => r.label);
 const KINDS = ['texture', 'bindGroup', 'bundle', 'pipeline', 'computePipeline', 'buffer', 'shaderModule', 'sampler'] as const;
 
-async function start(msaa: 1 | 4): Promise<{ fake: Fake; engine: Engine; labels: string[]; samples: string[]; frames(n: number): void; restore(): void; scene(): ReturnType<Engine['createScene']> }> {
+async function start(msaa: 1 | undefined): Promise<{ fake: Fake; engine: Engine; labels: string[]; samples: string[]; frames(n: number): void; restore(): void; scene(): ReturnType<Engine['createScene']> }> {
   const fake = installFakeWebGpu();
   const engine = await createEngine(fake.canvas, { tier: 'high', msaa, fixedDt: 1 / 60 });
   const dev = fake.device() as unknown as Record<string, (d: { label?: string; code?: string }) => unknown>;
@@ -50,14 +50,16 @@ async function start(msaa: 1 | 4): Promise<{ fake: Fake; engine: Engine; labels:
   };
 }
 
-test('upscale: msaa takes 1 or 4', async () => {
-  const fake = installFakeWebGpu();
-  try {
-    for (const msaa of [0, 2, 8]) {
-      await assert.rejects(createEngine(fake.canvas, { msaa: msaa as 1 }), { name: 'EngineError', message: 'createEngine: msaa must be 1 or 4' });
+test('upscale: msaa 1 makes the main pass single-sample; without it the tier keeps its samples', async () => {
+  for (const [msaa, samples] of [[1, 1], [undefined, 4]] as const) {
+    const r = await start(msaa);
+    try {
+      await r.scene();
+      r.frames(1);
+      assert.equal(r.engine.stats.msaa, samples);
+    } finally {
+      r.restore();
     }
-  } finally {
-    fake.restore();
   }
 });
 
@@ -120,7 +122,7 @@ test('upscale: it runs at the raster scale with a material bias; disabled, remov
 });
 
 test('upscale: a multisampled engine and dynamic resolution fall back and say why', async () => {
-  for (const [msaa, dynamic, reason] of [[4, false, 'multisampled'], [1, true, 'dynamic-resolution']] as const) {
+  for (const [msaa, dynamic, reason] of [[undefined, false, 'multisampled'], [1, true, 'dynamic-resolution']] as const) {
     const r = await start(msaa);
     try {
       Object.assign(r.engine.post, { renderScale: 0.5, dynamicResolution: dynamic });
