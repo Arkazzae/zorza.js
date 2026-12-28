@@ -222,6 +222,8 @@ interface Case {
   readonly frame?: (scene: Scene, time: number) => void;
   /** The dynamic flag is the skinned one, in both scenes. */
   readonly skinned?: boolean;
+  /** Pixels that may differ by one step of 255, for values the twin takes to the shader another way (default none). */
+  readonly rounding?: number;
   /** The flag mesh (static and dynamic) of the hooked scene and of the other, when not the plain flag. */
   readonly mesh?: ReturnType<typeof buildMesh>;
   readonly plainMesh?: ReturnType<typeof buildMesh>;
@@ -394,7 +396,8 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.a
   },
   {
     // A surface hook scaling the base colour by the overlay attribute, interpolated, against the overlay as vertex colours.
-    name: 'attribute colour', mesh: attributed, plainMesh: coloured, plain: {}, y: () => 0,
+    // Vertex colours are interpolated from unorm8, the attribute from float32: an RTX 4070 SUPER rounds three pixels apart.
+    name: 'attribute colour', mesh: attributed, plainMesh: coloured, plain: {}, y: () => 0, rounding: 8,
     hook: {
       name: 'overlay', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.attributes.overlay; return o; }',
       castShadows: true, attributes: { bend: 'f32', overlay: 'vec3f' },
@@ -661,7 +664,7 @@ async function main(): Promise<void> {
         continue;
       }
       const d = diffImages(hooked, plain, W);
-      check(`${tier}: ${c.name}`, d.pixels === 0, { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });
+      check(`${tier}: ${c.name}`, d.pixels === 0 || (d.maxDiff <= 1 && d.pixels <= (c.rounding ?? 0)), { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });
       ran.push(`${tier}: ${c.name}`);
       if (c.second) check(`${tier}: ${c.name}: as many draws as without the hook`, hookedDraws === draws, { hooked: hookedDraws, plain: draws });
     }
