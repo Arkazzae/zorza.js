@@ -20,6 +20,7 @@ import {
 import { M_PBR, MATERIAL_FLOATS } from '../../src/render/material-layout.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import '../support/material-options.ts';
 
 const IMP: MaterialDesc = { name: 'imp', alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0, ormTexture: 1, impostor: { grid: 8, kind: 'hemisphere' } } as MaterialDesc;
 const PLAIN: MaterialDesc = { name: 'plain', alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0, ormTexture: 1 } as MaterialDesc;

@@ -13,7 +13,8 @@ import type { TextureDesc } from '../scene-contract/content-types.ts';
 import type { FogSpace } from './fog.ts';
 import { type BindingDef, CLEARCOAT_TEXTURES, FRAME_GROUP, fragmentTextures, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
 import type { SceneOptions } from './renderer.ts';
-import { coatCode, declaresCoat, declaresOptional, FEATURE_CLEARCOAT, FEATURE_VOLUME_FADE, hasGlass, materialFeatures, materialFeatures2, optional, validateMaterial } from './materials.ts';
+import { coatCode, declaresCoat, declaresOptional, FEATURE_CLEARCOAT, FEATURE_VOLUME_FADE, hasGlass, materialFeatures, materialFeatures2, optional } from './materials.ts';
+import { validateMaterial } from './material-options.ts';
 import {
   FEATURE_LOBES, GROUP_LOBES, LOBE_MAP_SHIFT, LOBE_SHARED_IRIDESCENCE, LOBE_SHARED_SHEEN, LOBE_SLOTS, lobeBindings, lobeMaps, ML_ANISOTROPY, ML_DIFFUSE, ML_IRIDESCENCE,
   ML_SHEEN, MLP_LINEAR, MLP_OFFSET, REGION_LOBES, REGION_LOBES_PLACEMENT,

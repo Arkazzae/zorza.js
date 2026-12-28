@@ -24,6 +24,7 @@ import { mergeStatics } from '../../src/render/static-merge.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
 import { builder, finish, quad } from '../../examples/shared/mesh-gen.ts';
 import { countingDevice, fakeContent } from './fakes.ts';
+import '../support/material-options.ts';
 
 const BASE: MaterialDesc = {
   name: 'm', color: [0.5, 0.6, 0.7], emissive: [1, 2, 3], roughness: 0.4, metallic: 0.3, normalScale: 0.8,

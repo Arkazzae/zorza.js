@@ -36,7 +36,7 @@ import { lightCount, writeLight, type LightList, type Lamped } from './lights.ts
 import { createLightList, uploadLights } from './lights-webgpu.ts';
 import {
   checkMaterialOverride, coatCode, declaresCoat, declaresOptional, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR,
-  FEATURE_SPECULAR, type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS,
+  FEATURE_SPECULAR, type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS, materialOptions, needsMaterialOptions,
 } from './materials.ts';
 import { createMaterialDefaults, createMaterialSet, uploadMaterialParams, type MaterialDefaults } from './materials-webgpu.ts';
 import { LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
@@ -709,6 +709,11 @@ async function buildRenderScene(
   const colorFormat = fogSpace === 'srgb' ? DISPLAY_COLOR_FORMAT : r.colorFormat;
   const ambient = createAmbient(opts.ambient);
   const glassFallback = r.knobs.opaqueColor === 'previous';
+  // What only a material that is not plain needs (material-options.ts) loads now, beside the first modules below, and is
+  // awaited before the first material is checked.
+  const options = needsMaterialOptions(content, opts.editable === true)
+    ? import('./material-options.ts').then(m => { materialOptions.m = m.OPTIONS; }) : undefined;
+  options?.catch(() => {}); // awaited below
   // The optional material family (lobes.ts) loads before any material's feature words are read, and fits them.
   if (content.materials.some(declaresOptional)) {
     content = await import('./lobes.ts').then(m => m.openGpuLobes(content, opts, fogSpace, glassFallback, device));
@@ -751,6 +756,7 @@ async function buildRenderScene(
   const sceneHooks: HookDef[] = [];
   let lineHooks: HookDef[] = [];
   if (tools !== null) {
+    await options;
     checkSceneOpen(mem, 'createScene');
     const checkedHooks = hookDescs.map(d => tools.hooks.checkHookDesc(d, hookEngineNames()));
     await Promise.all(checkedHooks.filter(d => !r.forward.hooks.byName.has(d.name)).map(d => tools.hooks.checkHookCompiles(device, d)));
@@ -827,6 +833,7 @@ async function buildRenderScene(
     ? variants : null;
   const directCode = directVariants !== null && r.post.settings.directOutput ? await import('./direct-pass.ts') : null;
   if (glassText !== undefined) await glassText;
+  if (options !== undefined) await options;
   checkSceneOpen(mem, 'createScene');
   beginLoad(r.cache);
   if (morphed) ensureMorphLayouts(r.forward);
@@ -876,8 +883,6 @@ async function buildRenderScene(
     fogSpace, glassFallback, content.meshes.some(m => m.secondaryUv !== undefined), hookMap,
     // An editable scene's materials have room for more, so an edit that adds some moves no block (RFC 22).
     opts.editable === true ? Math.max(EDITABLE_MATERIALS, 2 * content.materials.length) : content.materials.length,
-    // And the hooks' parameters: an edit's material may name any of the scene's hooks.
-    opts.editable === true && sceneHooks.some(h => h.params.length > 0),
   );
   if (materials.secondaryOf) {
     for (const [i, mesh] of content.meshes.entries()) {

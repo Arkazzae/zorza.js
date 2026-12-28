@@ -74,16 +74,6 @@ export const MS_COLOR_UV_LINEAR = M_BASE_COLOR;
 export const MS_COLOR_UV_OFFSET = M_EMISSIVE;
 export const M_SECONDARY_SLOTS = M_EMISSIVE + 2;
 
-/** The regions a scene's parameter array has: up to the highest one its materials use (`base`: an animated base colour). */
-export function materialRegions(
-  placed: boolean, specular: boolean, base = false, glass = false, secondaryUv = false, hookParams = false, clearcoat = false,
-): number {
-  if (clearcoat) return REGION_CLEARCOAT + 1;
-  if (hookParams) return REGION_HOOK + 1;
-  if (secondaryUv) return REGION_SECONDARY_UV + 1;
-  return base ? REGION_BASE_PLACEMENT + 1 : glass ? REGION_GLASS_PLACEMENT + 1 : specular ? REGION_SPECULAR + 1 : placed ? REGION_PLACEMENT_B + 1 : REGION_PARAMETERS + 1;
-}
-
 // Placement block A (N + i), as float indices into the block. A 2×2 linear part is (a, b, c, d),
 // u' = a·u + b·v + offset.x, v' = c·u + d·v + offset.y.
 /** baseColor: linear part of the normal map's placement. */

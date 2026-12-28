@@ -21,6 +21,7 @@ import { forwardLobesWgsl } from '../../shaders/lobes.wgsl.ts';
 import { forwardLobesGlsl } from '../../shaders/gl/lobes.glsl.ts';
 import { forwardFragmentGlsl, loadForwardText } from '../../shaders/gl/forward.glsl.ts';
 import { optionsOf, unsupportedFeatures } from '../../src/render/gl/programs.ts';
+import '../support/material-options.ts';
 
 optional.m = LOBES;
 await loadCoatText();

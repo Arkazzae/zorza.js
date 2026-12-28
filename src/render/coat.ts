@@ -18,11 +18,12 @@ import type { FogSpace } from './fog.ts';
 import type { GlPrograms } from './gl/programs.ts';
 import {
   coatGlassText, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP,
-  materialCoat, validateMaterial,
+  materialCoat,
 } from './materials.ts';
+import { validateMaterial } from './material-options.ts';
 
 /**
- * KHR_materials_clearcoat's numbers and textures (MaterialDesc.clearcoat), as materials.ts validateMaterial reads them.
+ * KHR_materials_clearcoat's numbers and textures (MaterialDesc.clearcoat), as material-options.ts validateMaterial reads them.
  */
 export function checkClearcoat(m: MaterialDesc, where: string, textureCount: number): void {
   const c = m.clearcoat!;
@@ -95,7 +96,7 @@ function coatOverGlass(m: MaterialDesc): boolean {
  * The materials to build with: `materials`, where a coat over glass that `fits` refuses (it gets the material as it
  * would be drawn) loses its coat's normal map, then its roughness map, then its coat, until it fits; without its coat
  * it is the glass it would be without one, fitting or not. One console warning names each such material, what it is
- * drawn without and `limit`. `textureCount` checks a material before its word is read (materials.ts validateMaterial).
+ * drawn without and `limit`. `textureCount` checks a material before its word is read (material-options.ts validateMaterial).
  */
 export function fitCoatGlass<M extends ResolvedMaterial>(
   materials: readonly M[], textureCount: number, fits: (m: M) => boolean, limit: number,

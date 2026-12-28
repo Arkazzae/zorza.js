@@ -29,6 +29,7 @@ import { flushRemovals } from '../../src/scene/lifecycle.ts';
 import { countingDevice, fakeContent, fakeMaterials, frustum } from './fakes.ts';
 import forwardWgsl from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
+import '../support/material-options.ts';
 
 // ---- pack materials, as test/asset/texture-transform.test.ts makes them ----
 

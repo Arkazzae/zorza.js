@@ -8,6 +8,7 @@ import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { buildMaterialTables, coatCode } from '../../src/render/materials.ts';
 import { COAT } from '../../src/render/coat.ts';
 import { stripDevelopmentOnly } from '../../tools/production.ts';
+import '../support/material-options.ts';
 
 // A coat's checks load with the first scene that has one; these tables are built without a scene.
 coatCode.m = COAT;
@@ -43,9 +44,9 @@ test('every field the types have passes, at each of the four places', () => {
 });
 
 test('the production build holds neither the check nor its text', () => {
-  const source = readFileSync(new URL('../../src/render/materials.ts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../../src/render/material-options.ts', import.meta.url), 'utf8');
   assert.ok(source.includes('unknown field'), 'the development source has the check');
-  const production = stripDevelopmentOnly(source, 'src/render/materials.ts');
+  const production = stripDevelopmentOnly(source, 'src/render/material-options.ts');
   for (const text of ['unknown field', 'checkMaterialFields', 'MATERIAL_FIELDS', 'baseColorFactor', 'did you mean']) {
     assert.ok(!production.includes(text), `production keeps ${text}`);
   }

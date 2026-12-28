@@ -21,6 +21,7 @@ import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { parseTexturePointer } from '../../src/pack/pointer.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
+import '../support/material-options.ts';
 
 const POSITIONS = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
 const NORMALS = [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1];

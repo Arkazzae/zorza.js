@@ -4,7 +4,7 @@ import { materialSlot, type SceneCore } from '../render/backend.ts';
 import type { HookParam } from '../render/hook-core.ts';
 import { M_BASE_COLOR, M_EMISSIVE, M_PBR, MATERIAL_FLOATS, MG_ATTENUATION, REGION_GLASS, REGION_HOOK } from '../render/material-layout.ts';
 import {
-  ALPHA_MASK, ALPHA_OPAQUE, FEATURE_GLASS_FALLBACK, FEATURE_IMPOSTOR, hookIn, markParams, setTextureTransform, UNLIT, writeHookParam,
+  ALPHA_MASK, ALPHA_OPAQUE, FEATURE_GLASS_FALLBACK, FEATURE_IMPOSTOR, hookIn, markParams, materialOptions, setTextureTransform, UNLIT,
   type MaterialSet,
 } from '../render/materials.ts';
 import type { TextureSlot } from '../scene-contract/content-types.ts';
@@ -82,7 +82,8 @@ export class MaterialEntry {
         input: hookIn,
         base: o => (REGION_HOOK * o.core().materials.count + o.slot()) * MATERIAL_FLOATS,
         values: o => o.core().materials.data,
-        write: (o, p) => writeHookParam(o.core().materials, o.slot(), p.name),
+        // A material with parameters names a hook, for which its scene's build loaded the options' code.
+        write: (o, p) => materialOptions.m!.param(o.core().materials, o.slot(), p.name),
         where: o => `material ${o.index}`,
       });
       classes.set(layout, P);

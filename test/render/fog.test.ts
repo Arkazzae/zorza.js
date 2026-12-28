@@ -36,6 +36,7 @@ import { srgbToLinear } from '../../src/core/math/color.ts';
 import { FOG_HEX, fogRecipe, hexToSrgb } from '../../bench/quality/fog-recipe.ts';
 import { installFakeWebGpu } from './fakes.ts';
 import { translate } from './wgsl-scalar.ts';
+import '../support/material-options.ts';
 
 
 const MATERIAL: MaterialDesc = {

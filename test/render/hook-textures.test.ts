@@ -20,6 +20,7 @@ import {
 import { GROUP_HOOK, GROUP_HOOK_TEXTURES_SHIFT, hookGroupOf, materialHookTextures, type MaterialHook } from '../../src/render/materials.ts';
 import { createMaterialDefaults, createMaterialSet } from '../../src/render/materials-webgpu.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import '../support/material-options.ts';
 
 const NAMES = engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl);
 const LIFT: HookDesc = {
