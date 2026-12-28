@@ -21,7 +21,7 @@ It tests against the depth of the frame it is drawing. It does not change the pi
 | --- | --- | --- | --- |
 | `counters` | `boolean` | `false` | Reads the culling counters back into `stats`, a few frames late. Costs a buffer copy a frame |
 
-It throws for a destroyed or editable scene, a second call on one scene and an unknown option. With [`zorzajs/upscale`](upscale.md), create the upscaler first.
+It throws for a destroyed scene, a second call on one scene and an unknown option. With [`zorzajs/upscale`](upscale.md), create the upscaler first.
 
 <!-- members: zorzajs/occlusion OcclusionCulling -->
 | Member | Type | Effect |
@@ -43,11 +43,18 @@ Each view first draws the solid static instances it saw last frame. It builds a 
 | Glass, volume-faded and impostor materials, hooks with `fn vertex`, custom material shaders, morphed meshes | Drawn as without the culling |
 | Camera views into the canvas (`prepareViews`, split screen) | Culled, each against its own depth, with its own history; a view's mask filters as without the culling |
 | Camera views into a texture (mirrors, screens in the world) | Drawn whole |
+| Statics that scene edits add, replace or remove | Culled from the first frame that draws them |
 | Blended draws and dynamic instances | Drawn as without the culling. Dynamic instances hide nothing |
 | Shadows and picking | Not affected |
 | WebGL 2 | Draws as without the culling. `stats.reason` is `'webgl2'` |
 
 The culling pays when the GPU spends much of the frame on static geometry that is hidden. Otherwise its passes cost more than they save. Compare `engine.stats.gpuMsMean` with and without it in your scene.
+
+## Editable scenes
+
+A commit changes what is culled at the frame that first draws it, with no frame that misses an instance. The culling needs no call. Chunks of one edit have their own instance buffers, so each has its own indirect draws; one early and one late dispatch still test everything.
+
+The first frame after a commit writes the world boxes again, a compute dispatch for the build and one for each edited chunk, and records the indirect draws again. A level streamed in as 60 chunks therefore costs that once, and then an indirect draw for each pipeline, material and mesh of each chunk. The buffers have room to spare, and grow when a commit needs more.
 
 `engine.stats` draw and triangle counts stay those of the chunks the CPU chose. The figures of the GPU are in `culling.stats`.
 
@@ -63,7 +70,7 @@ freezeCulling(scene, camera, { occluded }).draw();
 <!-- members: zorzajs/occlusion HiddenStatic -->
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `record` | `number` | The static instance record |
+| `record` | `number` | Its place in the culling's list of instances, which a commit can change |
 | `geometry` | `number` | The geometry it draws |
 | `min` | `[number, number, number]` | Lower corner of its world box |
 | `max` | `[number, number, number]` | Upper corner |

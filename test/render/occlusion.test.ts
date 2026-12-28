@@ -215,7 +215,7 @@ test('remove() and destroying the scene both return the buffer bytes', async () 
   });
 });
 
-test('bad options, a second call, a destroyed scene and an editable scene are refused by name', async () => {
+test('bad options, a second call and a destroyed scene are refused by name', async () => {
   await withEngine(async (engine) => {
     const { scene } = await frame(engine);
     for (const options of [1, 'yes', { counter: true }]) {
@@ -230,8 +230,93 @@ test('bad options, a second call, a destroyed scene and an editable scene are re
     gone.scene.destroy();
     await assert.rejects(pending, /destroyed/);
     await assert.rejects(createOcclusionCulling(gone.scene), /destroyed/);
-    const editable = await frame(engine, { editable: true });
-    await assert.rejects(createOcclusionCulling(editable.scene), /editable/);
+  });
+});
+
+type Scene = Awaited<ReturnType<Engine['createScene']>>;
+
+let now = 100;
+const step = (engine: Engine, scene: Scene): void => { engine.frame(scene, engine.createCamera(), now += 16); };
+
+/** A commit whose work ends in the frames drawn while it is pending. */
+async function commit(engine: Engine, scene: Scene, change: (e: ReturnType<Scene['edit']>) => void): Promise<void> {
+  const edit = scene.edit();
+  change(edit);
+  let settled = false;
+  const done = edit.commit().finally(() => { settled = true; });
+  for (let i = 0; i < 200 && !settled; i++) { await new Promise((r) => setTimeout(r, 0)); step(engine, scene); }
+  await done;
+}
+
+/** The instances the chunks' opaque and masked draws hold, which is what the culling has to test here. */
+function records(scene: Scene): number {
+  const world = scene.internal.world;
+  let n = 0;
+  for (let c = 0; c < world.chunkCount; c++) {
+    const list = world.casterLists[c];
+    for (let i = 0; i < list.count; i++) n += list.data[i * 5 + 4];
+  }
+  return n;
+}
+
+/** A level of one cell: statics of both meshes, opaque and masked, in `group`. */
+const level = (cell: number, group: number) => [0, 1, 2].map((k) => ({ mesh: k % 2, position: [cell * 16 + k, 0, -5] as [number, number, number], materials: [k % 2], group }));
+
+test('statics a commit adds, replaces and removes are tested from the frame that draws them', async () => {
+  await withEngine(async (engine, fake, recorded) => {
+    const plain = await engine.createScene(content());
+    step(engine, plain);
+    const base = engine.stats.bufferBytes;
+    const { scene } = await frame(engine, { editable: true });
+    const culling = await createOcclusionCulling(scene);
+    const check = (what: string): void => {
+      recorded.passes.length = 0;
+      step(engine, scene);
+      assert.equal(culling.stats.candidates, records(scene), what);
+      assert.ok(recorded.passes.includes('forward late'), what);
+    };
+    check('the build');
+    await commit(engine, scene, (e) => { e.addStatics(level(3, 1)); e.addStatics(level(4, 2)); });
+    check('two new chunks');
+    // One chunk recorded again and another emptied by one commit.
+    await commit(engine, scene, (e) => { e.removeStatics(1); e.addStatics(level(3, 3).slice(0, 2)); e.removeStatics(2); });
+    check('replaced and removed together');
+    // Commits in consecutive frames, the second of a chunk the first one made.
+    await commit(engine, scene, (e) => e.addStatics(level(5, 4)));
+    step(engine, scene);
+    await commit(engine, scene, (e) => { e.removeStatics(4); e.addStatics(level(6, 5)); });
+    check('consecutive commits');
+    // Many chunks at once: the pool and the chunk list outgrow their buffers.
+    await commit(engine, scene, (e) => { for (let c = 0; c < 60; c++) e.addStatics(level(10 + c, 100 + c)); });
+    check('sixty chunks');
+    const dispatched = fake.created.computePipeline;
+    culling.remove();
+    await commit(engine, scene, (e) => { e.removeStatics(5); e.addStatics(level(7, 6)); });
+    step(engine, scene);
+    const again = await createOcclusionCulling(scene);
+    step(engine, scene);
+    assert.equal(again.stats.candidates, records(scene), 'switched on again after a commit');
+    assert.equal(fake.created.computePipeline, dispatched, 'its pipelines are the ones it had');
+    again.remove();
+    scene.destroy();
+    step(engine, plain);
+    assert.equal(engine.stats.bufferBytes, base, 'all of it freed with the scene');
+  });
+});
+
+test('a scene destroyed while a commit is being built takes the culling with it', async () => {
+  await withEngine(async (engine) => {
+    const { scene } = await frame(engine, { editable: true });
+    await createOcclusionCulling(scene);
+    step(engine, scene);
+    const edit = scene.edit();
+    edit.addStatics(level(3, 1));
+    const done = edit.commit().then(() => null, (error: Error) => error);
+    await new Promise((r) => setTimeout(r, 0));
+    scene.destroy();
+    await done;
+    const other = await frame(engine);
+    step(engine, other.scene);
   });
 });
 
