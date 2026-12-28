@@ -280,8 +280,8 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G16 `editable` in the type of scene textures | addition | done | [`SceneContent.textures`](../../src/scene-contract/content-types.ts) names it, with [a test](../../test/scene/edits.test.ts). |
 | G17 Occlusion culling of hooked statics and editable scenes | addition | absent | [The culling](../../src/render/occlusion.ts) draws every hooked material as without it. |
 | G18 Upscaling of a canvas view | addition | absent | [The upscaler](../../src/render/upscale-webgpu.ts) gives the reason `views`. |
-| S1 Hulls with an outside origin on meshes | addition | absent | Bug: [the one-sided test](../../src/physics/mesh-collide.ts) measures from the collider's origin, so 31 of 216 bodies fall through a floor. |
-| S2 Sleep on an uneven triangle mesh | addition | absent | Bug: 39 of 288 bodies stay awake on bumps of 4 mm; none does on a flat mesh ([world](../../src/physics/world.ts)). |
+| S1 Hulls with an outside origin on meshes | addition | done | The side is asked from the centre of volume, in contacts, sweeps and fast motion: [tests](../../test/physics/hull-origin.test.ts). None of 720 bodies falls through, 31 did. |
+| S2 Sleep on an uneven triangle mesh | addition | done | A mesh contact keeps the points a body rests on: [tests](../../test/physics/mesh-rest.test.ts). None of 288 bodies stays awake on bumps of 4 mm, 39 did. |
 | S3 Ambient and reflection outputs of a surface hook | addition | absent | [Hooks](../../src/render/hooks.ts) can only put both into `emissive`; rows 87-1 and 87-3 need them apart. |
 | S4 Ambient light of volumes in rooms | addition | done | `ambient` of [a volume](../reference/api/volumes-and-atmosphere.md), checked on [a GPU page](../../examples/volume-ambient-check/main.ts); the march does not read irradiance grids. |
 | S5 Instance fields with per-axis scale | addition | absent | Refused in [dynamic draws](../../src/render/dynamic-draws.ts) and three other places. |
