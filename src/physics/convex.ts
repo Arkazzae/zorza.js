@@ -16,6 +16,8 @@ export const CYLINDER_FACE_VERTS = 8;
 /** Largest face polygon this module produces (hull faces are clipped to this). */
 export const MAX_FACE = 32;
 
+const ORIGIN = new Float64Array(3);
+
 export class Convex {
   type = SHAPE_SPHERE;
   radius = 0;
@@ -23,6 +25,8 @@ export class Convex {
   hy = 0;
   hz = 0;
   hull: HullData | null = null;
+  /** Centre of volume in the shape frame (Shape.com), for centreOfVolume(). */
+  com: Float64Array = ORIGIN;
   /** World position of the shape frame. */
   readonly p = new Float64Array(3);
   /** World rotation, row-major. */
@@ -39,6 +43,7 @@ export class Convex {
     this.radius = s.radius;
     this.hx = s.hx; this.hy = s.hy; this.hz = s.hz;
     this.hull = s.hull;
+    this.com = s.com;
   }
 
   setTransform(p: ArrayLike<number>, po: number, m: ArrayLike<number>, mo: number): void {
@@ -157,6 +162,18 @@ export function center(c: Convex, out: Float64Array, o: number): void {
     return;
   }
   out[o] = c.p[0]; out[o + 1] = c.p[1]; out[o + 2] = c.p[2];
+}
+
+/**
+ * World centre of volume, into out[o..o+3): the point of a shape to ask which side of a surface it is on. It lies
+ * inside every convex shape; the origin of a hull's frame may lie anywhere (at a model's feet, or far from it), and
+ * the body's centre of mass may lie outside one child of a compound.
+ */
+export function centreOfVolume(c: Convex, out: Float64Array, o: number): void {
+  const v = c.com, x = v[0], y = v[1], z = v[2], m = c.m, p = c.p;
+  out[o] = m[0] * x + m[1] * y + m[2] * z + p[0];
+  out[o + 1] = m[3] * x + m[4] * y + m[5] * z + p[1];
+  out[o + 2] = m[6] * x + m[7] * y + m[8] * z + p[2];
 }
 
 /** Local point in LP[0..3) to world, written to out[o..]. */

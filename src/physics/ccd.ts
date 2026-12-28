@@ -9,7 +9,7 @@
 // back at the time of impact, keeping its velocity, and the next step's
 // speculative contact resolves the collision.
 
-import { Convex, support } from './convex.ts';
+import { centreOfVolume, Convex, support } from './convex.ts';
 import { gjk, GjkResult } from './gjk.ts';
 import { acos, clamp, quatNormalize, quatToMat3 } from './math.ts';
 import { SHAPE_BOX, SHAPE_HEIGHTFIELD, SHAPE_MESH, SHAPE_PLANE } from './shapes.ts';
@@ -65,11 +65,10 @@ function poseAt(w: World, b: number, c: number, t: number): void {
   moving.setTransform(wp, 0, m9, 0);
 }
 
-/** Whether the body moves inward along the direction from the shape origin to the box core. */
+/** Whether the body moves inward along the direction from the shape's centre (point) to the box core. */
 function approachesBoxCore(): boolean {
   const m = other.m;
-  // The GJK seed points from the moving origin to the box origin.
-  const x = -seed[0], y = -seed[1], z = -seed[2];
+  const x = point.p[0] - other.p[0], y = point.p[1] - other.p[1], z = point.p[2] - other.p[2];
   const px = m[0] * x + m[3] * y + m[6] * z;
   const py = m[1] * x + m[4] * y + m[7] * z;
   const pz = m[2] * x + m[5] * y + m[8] * z;
@@ -117,9 +116,9 @@ function advance(w: World, b: number, c: number, plane: boolean): number {
       }
       if (gr.distance === 0) {
         // Overlapping cores have no GJK normal. Find the direction from the
-        // moving shape's origin instead, if it is outside the other core.
+        // moving shape's centre of volume instead, if it is outside the other core.
+        centreOfVolume(moving, point.p, 0);
         if (other.type === SHAPE_BOX) return approachesBoxCore() ? 0 : limit;
-        point.p[0] = moving.p[0]; point.p[1] = moving.p[1]; point.p[2] = moving.p[2];
         gjk(point, other, seed, 0, gr);
         if (gr.distance === 0) return limit;
       }

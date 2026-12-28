@@ -5,14 +5,14 @@
 // misses nothing. Each triangle is swept by conservative advancement on GJK distances, as the convex colliders are.
 //
 // Triangles are one-sided as for the contacts (mesh-collide.ts): a triangle whose plane has the probe's start centre
-// behind it, or that the probe first touches from its side or back, does not stop it. A hit on a triangle's interior
+// of volume behind it, or that the probe first touches from its side or back, does not stop it. A hit on a triangle's interior
 // or on an inactive edge (flat or concave seam; every edge of a heightfield) reports the face normal when the face
 // opposes the motion, so a probe sliding over a seam does not catch on it. A probe whose core starts inside a triangle
 // gets the face normal, the way out.
 //
 // Closest points are two-sided: a surface of triangles has no inside.
 
-import { Convex } from './convex.ts';
+import { centreOfVolume, Convex } from './convex.ts';
 import { gjk, GjkResult } from './gjk.ts';
 import type { HeightfieldData } from './heightfield.ts';
 import { heightfieldTriangle } from './heightfield.ts';
@@ -25,6 +25,8 @@ const triW = new Float64Array(9);
 const proxy = new Convex();
 const gr = new GjkResult();
 const seed = new Float64Array(3);
+/** World centre of volume of the probe at its start pose. */
+const centre = new Float64Array(3);
 /** The sweep in the collider's frame: box centre, direction, grown half extents, and the slab test's entry time. */
 const L = new Float64Array(10);
 /** Best hit so far: t, normal, point, starts inside (1), triangle (−1: none), normal · direction. */
@@ -65,7 +67,7 @@ function sweepTriangle(w: World, c: number, s: Shape, t: number, probe: Convex, 
   // A triangle of zero area has no face, and the contacts never touch it either.
   if (nx0 === 0 && ny0 === 0 && nz0 === 0) return;
   const sx = A[0], sy = A[1], sz = A[2], ux = A[3], uy = A[4], uz = A[5], tol = A[7];
-  if ((sx - triW[0]) * nx0 + (sy - triW[1]) * ny0 + (sz - triW[2]) * nz0 < 0) return;
+  if ((centre[0] - triW[0]) * nx0 + (centre[1] - triW[1]) * ny0 + (centre[2] - triW[2]) * nz0 < 0) return;
   const limit = R[8] >= 0 ? R[0] + 1e-9 : A[6];
   let time = 0, lastX = 0, lastY = 0, lastZ = 0;
   for (let it = 0; it < 64; it++) {
@@ -216,6 +218,8 @@ export function sweepTriangles(w: World, c: number, s: Shape, probe: Convex, A: 
     L[6 + r] = Math.abs(m0) * hx + Math.abs(m1) * hy + Math.abs(m2) * hz + grow;
   }
   R[0] = A[6]; R[8] = -1;
+  // The probe stands at its start pose here; every triangle's side test reads this.
+  centreOfVolume(probe, centre, 0);
   if (s.type === SHAPE_MESH) sweepMesh(w, c, s, s.mesh!, probe, A);
   else sweepHeightfield(w, c, s, s.heightfield!, probe, A);
   probe.p[0] = A[0]; probe.p[1] = A[1]; probe.p[2] = A[2];
