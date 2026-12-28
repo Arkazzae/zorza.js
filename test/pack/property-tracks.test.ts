@@ -461,3 +461,20 @@ test('a removed placement stops neither the frame loop nor the removal of the bi
     players.update(0.5);
   });
 });
+
+test('a light the file gives no range keeps the one it was placed with at rest and after restore', async () => {
+  // The lamp of light 2 has no range in the file.
+  const t = await play(scene({ reach: [{ at: `${L}/2/range`, keys: [0, 1], values: [4, 4], type: 'SCALAR' }] }));
+  t.binding.remove();
+  const lamp = t.live.lights[4];
+  lamp.range = 10;
+  const binding = bindProperties(t.players.world, t.player.instance, t.model,
+    { authored: t.entry.authored, placement: { light: (node) => t.live.lights[node], setVisible() {} } });
+  for (const back of [() => binding.restore(), () => t.player.stop({ fade: 0 }), () => binding.remove()]) {
+    seek(t, 'reach', 0.5);
+    near(lamp.range, 4, 'animated');
+    back();
+    t.players.update(0);
+    near(lamp.range, 10, 'placed range');
+  }
+});
