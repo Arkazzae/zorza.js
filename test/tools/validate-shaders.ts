@@ -9,6 +9,9 @@ import { loadWaterHook } from '../../src/render/water.ts';
 import { checkScreenHookDesc, SCREEN_ENGINE_NAMES } from '../../src/render/screen-hooks.ts';
 import { composeScreenDepthPass } from '../../src/render/screen-depth-pass.ts';
 import { composeGlScreenDepthPass } from '../../src/render/gl/screen-depth-pass.ts';
+import { blockEncoderWgsl } from '../../src/render/texture-compress-webgpu.ts';
+import { blockEncoderGlsl } from '../../src/render/gl/texture-compress.ts';
+import { BLOCK_VERTEX_GLSL } from '../../shaders/gl/block-fit.glsl.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
 import taaWgsl from '../../shaders/taa.wgsl.ts';
 import velocityWgsl from '../../shaders/taa-velocity.wgsl.ts';
@@ -100,6 +103,11 @@ export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderPro
     glsl.push({ id: `volume-march-${mode}`, vertex: VOLUME_VERTEX_GLSL, fragment: volumeMarchGlsl(sdr, true, true) },
       { id: `volume-local-${mode}`, vertex: VOLUME_VERTEX_GLSL, fragment: volumeMarchGlsl(sdr, true, true, true) },
       { id: `volume-composite-${mode}`, vertex: VOLUME_VERTEX_GLSL, fragment: volumeCompositeGlsl(sdr, true) });
+  }
+  // The encoders of pictures compressed while they load (TextureOptions.compress).
+  for (const family of ['bc', 'astc'] as const) wgsl.push({ id: `block-encoder-${family}`, wgsl: blockEncoderWgsl(family) });
+  for (const kernel of ['bc7', 'bc5', 'astc', 'astcNormal'] as const) {
+    glsl.push({ id: `block-encoder-${kernel}`, vertex: BLOCK_VERTEX_GLSL, fragment: blockEncoderGlsl(kernel) });
   }
   // zorzajs/materials: the ready-made looks composed into the forward shaders they draw with (the matcap unlit).
   for (const [hook, features, word] of [[toon(), 0, 0], [rim(), 0, 0], [matcap(), MODULE_EXTENDED, UNLIT | TEX_BASE]] as const) {
