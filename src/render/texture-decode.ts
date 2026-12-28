@@ -73,7 +73,14 @@ export async function decodeTextures(
     samples.push(formatFor(t));
     return kinds[i] === 'compressed' ? blocks!.format(t, samples[i]) : samples[i];
   });
-  const fitted = descs.map((t, i) => kinds[i] === 'compressed' ? blocks!.fit(t, maxSize, deviceMax) : null);
+  // TextureOptions.resize false: the tier's size does not apply, so only the device's limit shrinks it.
+  const shrunk = (t: ResolvedTexture): void => console.warn(`zorza: texture ${t.name} is past this device's ${deviceMax} texels a side, so it is shrunk although resize is false`);
+  const fitted = descs.map((t, i) => {
+    if (kinds[i] !== 'compressed') return null;
+    const fit = blocks!.fit(t, t.resize === false ? deviceMax : maxSize, deviceMax);
+    if (t.resize === false && fit.width < t.compressed!.width) shrunk(t);
+    return fit;
+  });
   const decode: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
   const sources = await Promise.all(descs.map(async (t, i): Promise<ImageBitmap | TexturePixels | CompressedLevels> => {
     const kind = kinds[i];
@@ -83,7 +90,7 @@ export async function decodeTextures(
     }
     let bmp: ImageBitmap;
     // An editable one is not shrunk to the tier's size, only refused past the device's.
-    const cap = editable[i] ? deviceMax : maxSize;
+    const cap = editable[i] || t.resize === false ? deviceMax : maxSize;
     if (kind === 'pixels') {
       const p = t.image as TexturePixels;
       if (fitSize(p.width, p.height, cap) === null) return p;
@@ -104,6 +111,7 @@ export async function decodeTextures(
     const fit = fitSize(bmp.width, bmp.height, cap, t.compress ? 4 : 1);
     if (fit !== null && editable[i]) fail(`texture ${t.name}: an editable texture keeps its ${bmp.width} × ${bmp.height} texels, past the device's ${deviceMax}`);
     if (fit !== null) {
+      if (t.resize === false) shrunk(t);
       const source = bmp;
       bmp = await createImageBitmap(bmp, { ...decode, resizeWidth: fit[0], resizeHeight: fit[1], resizeQuality: 'high' });
       if (source !== t.image) source.close();

@@ -21,6 +21,7 @@ export type TextureSourceKind = 'pixels' | 'canvas' | 'bitmap' | 'bytes' | 'comp
  */
 export function textureSourceKind(t: TextureDesc): TextureSourceKind {
   const where = `texture ${t.name}`;
+  if (t.resize !== undefined && typeof t.resize !== 'boolean') fail(`${where}: resize must be true or false`);
   const image: unknown = t.image;
   const hasBytes = t.bytes !== undefined && t.bytes !== null;
   const compressed: unknown = t.compressed;

@@ -247,6 +247,13 @@ export interface TextureOptions {
    * @default false
    */
   readonly compress?: boolean;
+  /**
+   * `false` uploads the picture, or its block-compressed levels, at its own size on every tier, past the tier's texture
+   * size: for text atlases, lookup and control maps and data textures, whose texels must not be mixed. Past the
+   * device's limit it is still shrunk, with a console warning.
+   * @default true
+   */
+  readonly resize?: boolean;
 }
 
 /**
