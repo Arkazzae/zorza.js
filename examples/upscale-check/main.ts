@@ -14,7 +14,7 @@
 // an upscaler removed leaves the picture and target bytes of an engine that never had one.
 //
 //   node tools/build.ts && node tools/shot.ts --page examples/upscale-check/index.html --frames 3 [--url-params backend=webgl2]
-// ?only=quality, extras, drawn, fallbacks or views runs one part (each takes about a minute on a discrete GPU).
+// ?only=quality, extras, drawn, fallbacks, views or portal runs one part (each takes about a minute on a discrete GPU).
 // ?bench=1 instead reports the median GPU frame time of each at 1920 × 1080 (preliminary, one machine); &lights=48 or
 // more makes it bound by shading. ?bench=cost pairs native TAA with the upscaler at 2/3, five times in alternating
 // order, each pair with a second native TAA run whose difference from the first is the noise of the measurement.
@@ -80,6 +80,20 @@ async function content(open = false, glass = false): Promise<SceneContent> {
   } as unknown as SceneContent;
 }
 
+/** content() with a monitor that shows view target 0; visibility 2, so that a portal camera with mask 1 leaves it out. */
+async function portalContent(): Promise<SceneContent> {
+  const c = await content();
+  const monitor = buildMesh({
+    name: 'monitor', positions: [-0.9, -0.55, 0, 0.9, -0.55, 0, 0.9, 0.55, 0, -0.9, 0.55, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+    uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3], material: 5,
+  });
+  return {
+    ...c, meshes: [...c.meshes!, monitor], textures: [...c.textures!, { name: 'portal', usage: 'color', target: { width: W, height: H } }],
+    materials: [...c.materials!, { name: 'monitor', unlit: true, colorTexture: 2 }],
+    statics: [...c.statics!, { mesh: 5, position: [0, 0.9, -0.6], visibility: 2 }],
+  } as unknown as SceneContent;
+}
+
 interface Run {
   readonly engine: Engine;
   readonly canvas: HTMLCanvasElement;
@@ -95,7 +109,7 @@ interface Run {
 
 let clock = 0;
 
-interface Options { options?: SceneOptions; tier?: 'low' | 'medium' | 'high'; msaa?: 4; width?: number; height?: number; upscaler?: boolean; scale?: number; set?: Record<string, unknown>; open?: boolean; glass?: boolean }
+interface Options { options?: SceneOptions; tier?: 'low' | 'medium' | 'high'; msaa?: 4; width?: number; height?: number; upscaler?: boolean; scale?: number; set?: Record<string, unknown>; open?: boolean; glass?: boolean; portal?: boolean }
 
 async function run(o: Options = {}): Promise<Run> {
   const canvas = document.createElement('canvas');
@@ -104,7 +118,7 @@ async function run(o: Options = {}): Promise<Run> {
   const reports: string[] = [];
   const engine = await createEngine(canvas, { backend: BACKEND, tier: o.tier ?? 'medium', msaa: o.msaa === 4 ? undefined : 1, fixedDt: 1 / 60, onError: (m) => reports.push(m) });
   Object.assign(engine.post, { dither: 0, grain: 0, bloom: 0, vignette: 0, sharpen: 0, renderScale: o.scale ?? 1 }, o.set);
-  const scene = await engine.createScene(await content(o.open, o.glass), o.options);
+  const scene = await engine.createScene(o.portal ? await portalContent() : await content(o.open, o.glass), o.options);
   const upscaler = o.upscaler ? await createUpscaler(scene) : null;
   const camera = engine.createCamera();
   lookAt(camera, 0, 1.5, 3.6, 0, 0.7, -1);
@@ -543,6 +557,84 @@ async function views(): Promise<void> {
   }
 }
 
+/**
+ * A portal's view cut to another picture: how much of the old one stays on the surface that shows it, and that the rest
+ * of the picture keeps its history. Each mode runs three engines in step: the old picture throughout, the new one
+ * throughout, and the cut.
+ */
+async function portal(): Promise<void> {
+  const modes = [
+    { name: 'canvas view, upscaler 50%', frame: false, o: { upscaler: true, scale: 0.5 } },
+    { name: 'canvas view, upscaler 100%', frame: false, o: { upscaler: true, scale: 1 } },
+    { name: 'canvas view, TAA', frame: false, o: {} },
+    { name: 'frame, upscaler 50%', frame: true, o: { upscaler: true, scale: 0.5 } },
+    { name: 'frame, upscaler 100%', frame: true, o: { upscaler: true, scale: 1 } },
+    { name: 'frame, TAA', frame: true, o: { set: { taa: true } } },
+  ];
+  const table: Record<string, Row> = {};
+  harness.stats.portal = table;
+  const NEXT: [number, number, number, number, number, number] = [3, 3, 2.5, 0, 0.2, -1];
+  for (const mode of modes) {
+    const open = async () => {
+      const r = await run({ ...mode.o, portal: true });
+      const eye = r.engine.createCamera();
+      lookAt(eye, 0, 1.5, 3.6, 0, 0.7, -1);
+      const intoPortal = { camera: eye, destination: 0, mask: 1 };
+      const main = { camera: r.camera, ...(mode.o.upscaler ? {} : { temporalScale: 1 }) };
+      const list = await r.engine.prepareViews(r.scene, mode.frame ? [intoPortal] : [intoPortal, main]);
+      const draw = async (): Promise<void> => {
+        await new Promise(requestAnimationFrame);
+        r.engine.frameViews(r.scene, list, clock += 1000 / 60);
+        if (mode.frame) r.engine.frame(r.scene, r.camera, clock);
+      };
+      return { ...r, eye, list, draw };
+    };
+    const old = await open(), fresh = await open(), cut = await open();
+    lookAt(fresh.eye, ...NEXT);
+    const all = [old, fresh, cut];
+    // Until the upscaler's targets are there, then every history from one start.
+    for (let i = 0; i < 20; i++) for (const r of all) await r.draw();
+    for (const r of all) {
+      r.engine.cut();
+      for (let i = 0; i < r.list.views.length; i++) r.list.cut(i);
+    }
+    for (let i = 0; i < 32; i++) for (const r of all) await r.draw();
+    lookAt(cut.eye, ...NEXT);
+    cut.list.cut(0);
+    const row: Row = table[mode.name] = {};
+    for (let k = 1; k <= 8; k++) {
+      const shots: Uint8ClampedArray[] = [];
+      for (const r of all) { await r.draw(); shots.push(r.read()); }
+      if ((k & (k - 1)) !== 0) continue;
+      const [a, b, x] = shots;
+      let kept = 0, span = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
+      for (let y = 0; y < H; y++) {
+        for (let px = 0; px < W; px++) {
+          const i = (y * W + px) * 4;
+          if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) <= 60) continue;
+          for (let c = 0; c < 3; c++) { kept += (x[i + c] - b[i + c]) * (a[i + c] - b[i + c]); span += (a[i + c] - b[i + c]) ** 2; }
+          x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+      }
+      // Pixels away from the portal: what the cut run draws there is what the run without a cut draws.
+      let outside = 0;
+      for (let y = 0; y < H; y++) {
+        for (let px = 0; px < W; px++) {
+          if (px >= x0 - 8 && px <= x1 + 8 && y >= y0 - 8 && y <= y1 + 8) continue;
+          const i = (y * W + px) * 4;
+          if (x[i] !== a[i] || x[i + 1] !== a[i + 1] || x[i + 2] !== a[i + 2]) outside++;
+        }
+      }
+      row[`left ${k}`] = fix(kept / span);
+      row[`outside ${k}`] = outside;
+      row.box = (x1 - x0 + 1) * (y1 - y0 + 1);
+    }
+    check(`portal cut, ${mode.name}: the rest keeps its history`, row.box > 2000 && [1, 2, 4, 8].every((k) => row[`outside ${k}`] === 0) && clean(cut),
+      { ...row, ...problems(cut) });
+    for (const r of all) r.close();
+  }
+}
+
 const hook = (name: string, wgsl: string): ScreenHookDesc => ({ name, wgsl });
 const same = hook('same', 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr; }');
 const take = hook('take', 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return fromAt(c.uv).rgb; }');
@@ -708,6 +800,7 @@ try {
     if (BACKEND === 'webgpu' && (only ?? 'extras') === 'extras') { await cut(); await others(); await chain(); }
     if (BACKEND === 'webgpu' && (only ?? 'drawn') === 'drawn') await drawn();
     if (BACKEND === 'webgpu' && (only ?? 'views') === 'views') await views();
+    if (BACKEND === 'webgpu' && (only ?? 'portal') === 'portal') await portal();
     if ((only ?? 'fallbacks') === 'fallbacks') await fallbacks();
   }
 } catch (error) {
