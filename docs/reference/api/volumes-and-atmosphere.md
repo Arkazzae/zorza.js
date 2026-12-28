@@ -122,7 +122,26 @@ const scene = await engine.createScene(content, {
 
 How the march, its temporal filter and rough glass work is in [Fog and particles internals](../../architecture/fog-and-particles.md#volume-march).
 
-### Shared atmosphere
+### Adding a volume while the scene runs
+
+From 0.9.0, `addVolume(scene, desc)` of the entry `zorzajs/volumes` adds a box to a running scene. It takes a `VolumeDesc`, checks it as `SceneOptions.volumes` does, and resolves to the `Volume`. A game that adds none downloads none of it.
+
+```ts
+import { addVolume } from 'zorzajs/volumes';
+
+const scene = await engine.createScene(content, { reserveVolumes: true });
+const smoke = await addVolume(scene, { name: 'smoke', size, density, position: [0, 1, 0], halfSize: [2, 1, 2], medium });
+smoke.position.y += 0.5;
+```
+
+- The scene keeps drawing while the shaders compile, and the box appears between two frames. WebGL 2 compiles them in one long frame.
+- The boxes already in the scene keep their pose, medium and density. `scene.volumes` lists the new one with them.
+- Calls run one after another. A refused description changes nothing. A scene destroyed during a call rejects it.
+- There is no call that removes a volume. Set its `extinction` and `emission` to 0, or move it out of view.
+- [`saveScene`](snapshot.md) records the volumes as left out, as it does those given at load.
+
+Glass and `volumeFade` materials are compiled when the scene loads. Set `SceneOptions.reserveVolumes` to make them read volumes added later. It takes the coverage targets and the split main pass those materials need, whether or not a volume is added. Without it they are drawn as before, and a development build warns once.
+
 
 `createAtmosphere` makes one world-aligned density box that holds ground fog and a cloud layer. A ray through it crosses both with one extinction and one sun direction.
 

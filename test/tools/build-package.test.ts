@@ -50,6 +50,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './editing': 'src/scene/editing.ts',
   './prefabs': 'src/scene/prefabs.ts',
   './shadow-slots': 'src/scene/shadow-slots.ts',
+  './volumes': 'src/scene/add-volume.ts',
   './variants': 'src/scene/variants.ts',
   './exchange': 'src/exchange/index.ts',
   './exr': 'src/asset/exr.ts',

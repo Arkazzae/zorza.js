@@ -207,6 +207,15 @@
       "api": [{ "pages": ["reference/api/shadow-slots"] }]
     },
     {
+      "id": "volumes",
+      "name": "Live volumes",
+      "import": "zorzajs/volumes",
+      "importLine": "import { addVolume } from 'zorzajs/volumes';",
+      "summary": "Adds a fog or smoke volume to a scene that is already drawing.",
+      "source": "docs/reference/api/volumes-and-atmosphere.md",
+      "api": [{ "pages": [{ "doc": "reference/api/volumes-and-atmosphere", "alias": true }] }]
+    },
+    {
       "id": "variants",
       "name": "Material variants",
       "import": "zorzajs/variants",

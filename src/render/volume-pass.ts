@@ -1,6 +1,6 @@
 import { volumeCompositeWgsl, volumeMarchWgsl } from '../../shaders/volume.wgsl.ts';
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
-import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { checkOpen, COUNT_NONE, createMemory, record, release, releaseScope, releaseTexture, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { VOLUME_GLASS_GROUP, VOLUME_FADE_GROUP, layoutEntries } from './bindings.ts';
@@ -11,7 +11,7 @@ import { variantWord, type FeatureTable } from './forward-variants.ts';
 import { FEATURE_GLASS, FEATURE_VOLUME_FADE, materialFeatures } from './materials.ts';
 import type { ClusterLights } from './cluster-lights.ts';
 import { F_CAMERA, F_TIME } from './material-layout.ts';
-import type { Renderer, SceneOptions } from './renderer.ts';
+import type { Renderer, RenderScene, SceneOptions } from './renderer.ts';
 import type { RenderTargets } from './targets.ts';
 import { createGpuVolumeDensity, type GpuVolumeDensity } from './volume-density-webgpu.ts';
 import { createVolumeVisibility, prepareVolumes, VolumeField, type VolumeCapabilities, type VolumeDesc } from './volume-fields.ts';
@@ -25,6 +25,8 @@ export interface GpuVolumes {
   fadeGroup?: () => GPUBindGroup;
   glassGroup?: (opaque: GPUTextureView, sampler: GPUSampler) => GPUBindGroup;
   prepare(camera: Camera): boolean;
+  /** Frees what the pass made, but not its density grids: a pass with the same fields has replaced it. */
+  release(): void;
   /**
    * `taaFrames`: -1 when the frame drawing it has no temporal resolve, else its TAA history frames (ForwardPass
    * volumeHistoryFrames). Per draw, as a camera view draws through a renderer whose post chain is not the canvas's.
@@ -69,12 +71,13 @@ const EMPTY_INTERVAL = [-65504, 0, 0, 0];
 
 export async function createGpuVolumePass(
   renderer: Renderer, memory: GpuMemory, outputFormat: GPUTextureFormat, lighting: VolumeLighting & { lights: { buffer: GPUBuffer }; clusters: ClusterLights },
-  ambientCube: GPUTextureView, shadowAtlas: GPUTextureView, descriptors: readonly VolumeDesc[], glass = false, fade = false,
+  ambientCube: GPUTextureView, shadowAtlas: GPUTextureView, descriptors: readonly (VolumeDesc | VolumeField<GpuVolumeDensity>)[],
+  glass = false, fade = false, store = memory,
 ): Promise<GpuVolumes> {
   const { device, cache, knobs } = renderer;
   const coverageEnabled = glass || fade;
-  const fields = descriptors.map((desc) => new VolumeField(desc, createGpuVolumeDensity(device, memory, desc.size),
-    desc.detail === undefined ? null : createGpuVolumeDensity(device, memory, desc.detail.size)));
+  const fields = descriptors.map((desc) => desc instanceof VolumeField ? desc : new VolumeField(desc, createGpuVolumeDensity(device, store, desc.size),
+    desc.detail === undefined ? null : createGpuVolumeDensity(device, store, desc.detail.size)));
   const visibility = createVolumeVisibility(fields.length);
   const divisor = knobs.msaa === 1 ? 4 : 2;
   const msaa = knobs.msaa > 1;
@@ -160,14 +163,18 @@ export async function createGpuVolumePass(
       shaderChecks(cache),
     ]);
   } finally { endLoad(cache); }
+  checkOpen(memory, 'volumes');
+  // The pass's own buffers and targets: released when another replaces it, or with the scene.
+  const own = createMemory(memory);
+  const holder = record(memory, { label: 'volume pass', destroy: () => releaseScope(own) } as OwnedGpuObject, COUNT_NONE, 0);
 
   const sampler = device.createSampler({ label: 'volume density', magFilter: 'linear', minFilter: 'linear' });
   const detailSampler = device.createSampler({
     label: 'volume detail', magFilter: 'linear', minFilter: 'linear',
     addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat',
   });
-  const uniform = fields.map(() => createBuffer(device, memory, 'volume box', VOLUME_UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
-  const compositeUniform = createBuffer(device, memory, 'volume composite', COMPOSITE_UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+  const uniform = fields.map(() => createBuffer(device, own, 'volume box', VOLUME_UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
+  const compositeUniform = createBuffer(device, own, 'volume composite', COMPOSITE_UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
   const compositeRect = new Int32Array(4), marchRect = new Int32Array(4);
   const volumeFloats = new Float32Array(VOLUME_UNIFORM_FLOATS);
   const compositeFloats = new Float32Array(COMPOSITE_UNIFORM_FLOATS);
@@ -202,7 +209,7 @@ export async function createGpuVolumePass(
     for (let i = 0; i < slots.length; i++) if (slots[i].targets === targets) return slots[i];
     for (let i = slots.length - 1; i >= 0; i--) if (slots[i].memory.released) slots.splice(i, 1);
     const made: TargetSlot = {
-      targets, memory: scope ?? memory, width: 0, height: 0, rg: null, metadata: null, coverageColor: null, coverageDepth: null,
+      targets, memory: scope ?? own, width: 0, height: 0, rg: null, metadata: null, coverageColor: null, coverageDepth: null,
       views: [null!, null!, null!, null!], depthView: null, bindGroups: new Array(fields.length), compositeGroup: null,
       fadeGroup: null, glassGroup: null, glassOpaque: null,
       history: new VolumeHistoryClock(fields.length), historyTextures: [], historyGroups: [], historyDepth: null,
@@ -219,6 +226,14 @@ export async function createGpuVolumePass(
     s.history.clear();
   }
 
+  function releaseTargets(s: TargetSlot): void {
+    releaseHistory(s);
+    releaseTexture(s.memory, s.rg);
+    releaseTexture(s.memory, s.metadata);
+    releaseTexture(s.memory, s.coverageColor);
+    releaseTexture(s.memory, s.coverageDepth);
+  }
+
   /**
    * The low-resolution march and coverage targets. A frame routed for the coverage readers alone needs them before
    * any volume is in view, when the scene depth may not be readable yet (renderer.ts renderFrame makes it
@@ -227,11 +242,7 @@ export async function createGpuVolumePass(
   function sizeTargets(s: TargetSlot): void {
     const widthNeeded = Math.ceil(s.targets.width / divisor), heightNeeded = Math.ceil(s.targets.height / divisor);
     if (s.width === widthNeeded && s.height === heightNeeded) return;
-    releaseHistory(s);
-    releaseTexture(s.memory, s.rg);
-    releaseTexture(s.memory, s.metadata);
-    releaseTexture(s.memory, s.coverageColor);
-    releaseTexture(s.memory, s.coverageDepth);
+    releaseTargets(s);
     s.width = widthNeeded;
     s.height = heightNeeded;
     const desc: GPUTextureDescriptor = {
@@ -298,7 +309,7 @@ export async function createGpuVolumePass(
     s.historyDepth = s.depthView;
     s.history.clear();
     for (let i = 0; i < fields.length; i++) {
-      historyUniforms[i] ??= createBuffer(device, memory, 'volume history projection', HISTORY_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+      historyUniforms[i] ??= createBuffer(device, own, 'volume history projection', HISTORY_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
       s.historyTextures[i] ??= createTexture(device, s.memory, {
         label: 'volume history', format: FORMAT, size: [s.width, s.height],
         usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING,
@@ -315,8 +326,12 @@ export async function createGpuVolumePass(
   return {
     fields, caps: { hdr: outputFormat === 'rgba16float' || outputFormat === 'rg11b10ufloat', receiveShadows: shadowMaps, localLightShadows: localShadowMaps, glass, fade,
       beforeBlended: knobs.opaqueColor === 'exact' },
-    uploadBytes: descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))
-      + (desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),
+    release() {
+      for (const s of slots) if (!s.memory.released) releaseTargets(s);
+      release(memory, holder);
+    },
+    uploadBytes: descriptors.reduce((total, desc, i) => total + (desc instanceof VolumeField || desc.density === undefined ? 0 : fields[i].density.write(desc.density))
+      + (desc instanceof VolumeField || desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),
     ...(fade ? { fadeGroup(): GPUBindGroup {
       return slot.fadeGroup ??= device.createBindGroup({
         label: 'volume fade', layout: bindGroupLayout(cache, 'forward.volume-fade', layoutEntries(VOLUME_FADE_GROUP)),
@@ -420,9 +435,17 @@ export async function createGpuVolumePass(
   };
 }
 
+/** A scene's pass over `boxes`: at load, and again when zorzajs/volumes adds one, with `store` for the new grids. */
+export function createGpuVolumes(
+  r: Renderer, scene: RenderScene, boxes: readonly (VolumeDesc | VolumeField<GpuVolumeDensity>)[], store?: GpuMemory,
+): Promise<GpuVolumes> {
+  return createGpuVolumePass(r, scene.mem, scene.colorFormat, scene, scene.ambientCube.view, scene.shadows.atlasView, boxes,
+    (scene.frameSet & FRAME_VOLUME_GLASS) !== 0, (scene.frameSet & FRAME_VOLUME_FADE) !== 0, store);
+}
+
 /** Marks static volume readers for the split and chooses the scene's specialized pipelines. */
 export function gpuVolumeMode(readers: Uint8Array, materials: readonly ResolvedMaterial[], opts: SceneOptions): number {
-  const glass = readers.includes(1) && opts.volumes!.some(v => v.glass);
+  const glass = readers.includes(1) && (opts.reserveVolumes === true || opts.volumes?.some(v => v.glass) === true);
   let fade = opts.particles?.some(kind => kind.volumeFade) === true;
   for (let i = 0; i < materials.length; i++) {
     if (readers[i] === 0 && (materialFeatures(materials[i]) & FEATURE_VOLUME_FADE) !== 0) {
