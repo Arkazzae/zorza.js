@@ -5,9 +5,10 @@
 
 import { fail } from '../core/assert.ts';
 import { COUNT_NONE, createMemory, record, release, releaseScope, type OwnedGpuObject } from '../gpu/resources.ts';
+import { CANVAS } from '../scene-contract/views.ts';
 import type { SceneCore } from './backend.ts';
 import type { RenderScene } from './renderer.ts';
-import type { UpscalerState } from './upscale-webgpu.ts';
+import type { UpscalerState, UpscalerStatus } from './upscale-webgpu.ts';
 import type { WebGpuBackend } from './webgpu-backend.ts';
 
 /** What createUpscaler takes: the scene createScene returned. */
@@ -15,24 +16,34 @@ export interface UpscalerScene {
   readonly destroyed: boolean;
 }
 
+/** What Upscaler.view takes: the list Engine.prepareViews returned. */
+export interface UpscalerViews {
+  readonly views: readonly { readonly destination?: number; readonly temporalScale?: number; readonly upscale?: boolean }[];
+  record(index: number): object;
+}
+
 /**
- * The upscaler of an engine. It draws the picture Engine.frame draws, whichever of its scenes is rendered. Camera views
- * (Engine.frameViews), stereo pairs and cube captures are not upscaled: they are drawn as without it, temporal views
- * with their own resolve. The render scale is PostSettings.renderScale.
+ * The upscaler of an engine. It draws the picture Engine.frame draws, whichever of its scenes is rendered, and the canvas
+ * views of Engine.frameViews that have no temporalScale of their own, each with a history of its own. Views into textures
+ * (cube captures among them) are drawn as without it, temporal views with their own resolve. The render scale is
+ * PostSettings.renderScale.
  */
 export interface Upscaler {
   /** Set false to draw as without the upscaler, at no upscaling cost. True at the start. */
   enabled: boolean;
-  /** True in frames the upscaler draws. */
+  /** True in frames the upscaler draws: Engine.frame's picture, or any view of a list's. */
   readonly active: boolean;
   /**
    * Why it does not draw: the WebGL 2 backend, a multisampled main pass (createEngine's `msaa: 1` is needed),
-   * PostSettings.dynamicResolution, its textures being made (a few frames at the start), or the last frame being one of
-   * camera views (Engine.frameViews), which are not upscaled. '' while it draws or is disabled.
+   * PostSettings.dynamicResolution or its textures being made (a few frames at the start); and for a camera view, its
+   * `upscale: false` ('off'), a temporalScale of its own, a texture destination, or a side under 64 pixels ('small').
+   * '' while it draws or is disabled. After Engine.frameViews it says what that list's canvas views did.
    */
-  readonly reason: '' | 'webgl2' | 'multisampled' | 'dynamic-resolution' | 'loading' | 'views';
+  readonly reason: '' | 'webgl2' | 'multisampled' | 'dynamic-resolution' | 'loading' | 'off' | 'temporal-view' | 'texture-view' | 'small';
   /** The mip level bias material textures are sampled with: log2(renderScale) - 1 below scale 1, else 0. */
   readonly mipBias: number;
+  /** What it does with view `index` of a prepared list: one live object per view. */
+  view(list: UpscalerViews, index: number): Readonly<{ active: boolean; reason: Upscaler['reason'] }>;
   /** Releases what createUpscaler made. The next createUpscaler makes it again. */
   remove(): void;
 }
@@ -59,7 +70,20 @@ export async function createUpscaler(scene: UpscalerScene): Promise<Upscaler> {
   if (engines.has(backend)) fail('createUpscaler: the engine has an upscaler; remove() it first');
   const renderer = backend.backend === 'webgpu' ? (backend as WebGpuBackend).renderer : null;
   const inert = renderer === null ? 'webgl2' : renderer.targets.sampleCount > 1 ? 'multisampled' : '';
-  const state: UpscalerState = { enabled: true, active: false, reason: inert, mipBias: 0, remove: () => {} };
+  const statuses = new WeakMap<object, UpscalerStatus>();
+  const status = (record: object): UpscalerStatus => {
+    let s = statuses.get(record);
+    if (s === undefined) statuses.set(record, s = { active: false, reason: inert || 'loading', mipBias: 0 });
+    return s;
+  };
+  const view = (list: UpscalerViews, index: number): UpscalerStatus => {
+    // record() refuses an index out of range.
+    const s = status(list.record(index)), v = list.views[index];
+    const why = (v.destination ?? CANVAS) !== CANVAS ? 'texture-view' : v.temporalScale !== undefined ? 'temporal-view' : v.upscale === false ? 'off' : null;
+    if (why !== null) s.reason = inert || why;
+    return s;
+  };
+  const state: UpscalerState & Upscaler = { enabled: true, active: false, reason: inert, mipBias: 0, status, view, remove: () => {} };
   // An upscaler that cannot draw holds nothing.
   if (renderer === null || inert !== '') return state;
   const mem = createMemory(core.mem);

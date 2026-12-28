@@ -128,6 +128,8 @@ engine.post.renderScale = 2 / 3;
 
 Passes of `screen` after the temporal resolve run at the canvas's size. `motionBlur` needs `engine.post.taa = true` before the scene loads, also under upscaling.
 
+Canvas views of `engine.frameViews` are upscaled too, each with a history of its own; see [Camera views](../reference/api/upscale.md#camera-views).
+
 Lines and points keep their width in drawn pixels, so they look wider at a lower scale, as with `renderScale` alone. Thin geometry, under about a drawn pixel wide, keeps less contrast than in the full-size picture.
 
 Read `upscaler.reason` to learn why it does not draw, for example on WebGL 2. See the [Upscaling API](../reference/api/upscale.md).

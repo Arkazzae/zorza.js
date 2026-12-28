@@ -237,6 +237,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
       if (d.width !== rect.width || d.height !== rect.height) views.slots[i].history.frames = 0;
     }
   }
+  r.post.taa?.views?.(views);
   // The first view uploads this frame's poses. Every mover pass needs the previous poses; the camera's own resolve
   // keeps those it last drew.
   const own = r.post.taa;

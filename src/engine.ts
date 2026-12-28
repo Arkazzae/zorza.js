@@ -157,6 +157,11 @@ export interface CameraView {
    * Canvas views keep the engine's render scale. WebGL 2 requires floating-point colour targets.
    */
   readonly temporalScale?: number;
+  /**
+   * False draws a canvas view without the upscaler of zorzajs/upscale, for a map or HUD that needs its exact pixels.
+   * By default it upscales every canvas view that has no temporalScale of its own.
+   */
+  readonly upscale?: boolean;
   readonly camera: Camera;
   /** CANVAS (−1, the default) or a view target: the scene's TextureDesc.target textures, numbered 0, 1, … in content order. */
   readonly destination?: number;

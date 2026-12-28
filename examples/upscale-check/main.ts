@@ -14,7 +14,7 @@
 // an upscaler removed leaves the picture and target bytes of an engine that never had one.
 //
 //   node tools/build.ts && node tools/shot.ts --page examples/upscale-check/index.html --frames 3 [--url-params backend=webgl2]
-// ?only=quality, extras, drawn or fallbacks runs one part (each takes about a minute on a discrete GPU).
+// ?only=quality, extras, drawn, fallbacks or views runs one part (each takes about a minute on a discrete GPU).
 // ?bench=1 instead reports the median GPU frame time of each at 1920 × 1080 (preliminary, one machine); &lights=48 or
 // more makes it bound by shading. ?bench=cost pairs native TAA with the upscaler at 2/3, five times in alternating
 // order, each pair with a second native TAA run whose difference from the first is the noise of the measurement.
@@ -404,25 +404,120 @@ async function drawn(): Promise<void> {
   }
 }
 
-/** Camera views are not upscaled: the handle says so and their picture is that of an engine without it. */
-async function views(): Promise<void> {
-  const pictures: Uint8ClampedArray[] = [];
-  for (const upscaler of [false, true]) {
-    const r = await run({ scale: 0.5, upscaler });
-    await settle(r, 6);
-    const list = await r.engine.prepareViews(r.scene, [{ camera: r.camera }]);
-    await new Promise(requestAnimationFrame);
-    r.engine.frameViews(r.scene, list, clock += 1000 / 60);
-    pictures.push(r.read());
-    if (upscaler) {
-      check('views: not upscaled, by name', !r.upscaler!.active && r.upscaler!.reason === 'views', { active: r.upscaler!.active, reason: r.upscaler!.reason });
-      await r.step();
-      check('views: the frame after them is upscaled', r.upscaler!.active && clean(r), { reason: r.upscaler!.reason, ...problems(r) });
+type Rect = { x: number; y: number; width: number; height: number };
+const LEFT: Rect = { x: 0, y: 0, width: W / 2, height: H }, RIGHT: Rect = { x: W / 2, y: 0, width: W / 2, height: H };
+const INSET: Rect = { x: 8, y: 8, width: 128, height: 96 };
+
+/** A run that draws a list of canvas views in place of Engine.frame. */
+async function viewRun(o: Options, views: { rect?: Rect; upscale?: boolean }[]) {
+  const r = await run(o);
+  const list = await r.engine.prepareViews(r.scene, views.map((v) => ({ camera: r.camera, ...v })));
+  const draw = (): void => r.engine.frameViews(r.scene, list, clock += 1000 / 60);
+  return {
+    ...r, list, draw,
+    /** `count` frames, a real one between each two so that what loads meanwhile arrives. */
+    async paced(count: number): Promise<Uint8ClampedArray> {
+      for (let i = 0; i < count; i++) {
+        await new Promise(requestAnimationFrame);
+        draw();
+      }
+      return r.read();
+    },
+  };
+}
+
+/** Pixels of a rectangle in which two pictures differ. */
+function differ(a: Uint8ClampedArray, b: Uint8ClampedArray, rect: Rect, width = W): number {
+  let n = 0;
+  for (let y = rect.y; y < rect.y + rect.height; y++) {
+    for (let x = rect.x; x < rect.x + rect.width; x++) {
+      const i = (y * width + x) * 4;
+      if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) n++;
     }
-    r.close();
   }
-  const d = diffImages(pictures[0], pictures[1], W, 0);
-  check('views: the picture without the upscaler', d.pixels === 0, { pixels: d.pixels, maxDiff: d.maxDiff });
+  return n;
+}
+
+/**
+ * Canvas views (Engine.frameViews), each upscaled with a history of its own: a view beside another draws what it draws
+ * alone, what is done to one leaves the other's picture, and frames without a pause between them draw what paced ones do.
+ */
+async function views(): Promise<void> {
+  const o: Options = { scale: 0.5, upscaler: true };
+  const N = 16;
+  const alone = async (rect: Rect, upscaler: boolean): Promise<Uint8ClampedArray> => {
+    const r = await viewRun({ ...o, upscaler }, [{ rect }]);
+    const out = await r.paced(N);
+    r.close();
+    return out;
+  };
+  const left = await alone(LEFT, true), right = await alone(RIGHT, true), plainRight = await alone(RIGHT, false), plainLeft = await alone(LEFT, false);
+  check('views: a view alone is upscaled', differ(left, plainLeft, LEFT) > 1000 && differ(right, plainRight, RIGHT) > 1000,
+    { left: differ(left, plainLeft, LEFT), right: differ(right, plainRight, RIGHT) });
+
+  const mixed = await viewRun(o, [{ rect: LEFT }, { rect: RIGHT, upscale: false }]);
+  const m = await mixed.paced(N);
+  const u = mixed.upscaler!;
+  check('views: one upscaled beside one not, each as alone', differ(m, left, LEFT) === 0 && differ(m, plainRight, RIGHT) === 0 && clean(mixed),
+    { left: differ(m, left, LEFT), right: differ(m, plainRight, RIGHT), ...problems(mixed) });
+  check('views: says which is which', u.view(mixed.list, 0).active && !u.view(mixed.list, 1).active && u.view(mixed.list, 1).reason === 'off' && u.active,
+    { first: u.view(mixed.list, 0).reason, second: u.view(mixed.list, 1).reason });
+  mixed.close();
+
+  const both = await viewRun(o, [{ rect: LEFT }, { rect: RIGHT }]);
+  const b = await both.paced(N);
+  check('views: both upscaled, each as alone', differ(b, left, LEFT) === 0 && differ(b, right, RIGHT) === 0 && clean(both),
+    { left: differ(b, left, LEFT), right: differ(b, right, RIGHT), ...problems(both) });
+  // What is done to the left view alone.
+  const control = await viewRun(o, [{ rect: LEFT }, { rect: RIGHT }]);
+  await control.paced(N);
+  for (const [name, act] of [['cut', () => both.list.cut(0)], ['setMask', () => both.list.setMask(0, 0)]] as const) {
+    act();
+    const now = await both.paced(1), was = await control.paced(1);
+    check(`views: ${name} of one leaves the other's picture`, differ(now, was, RIGHT) === 0 && differ(now, was, LEFT) > 0,
+      { right: differ(now, was, RIGHT), left: differ(now, was, LEFT) });
+  }
+  both.close(); control.close();
+
+  // A resize of the canvas resizes the view that fills it and not the inset.
+  const inset = [{}, { rect: INSET }];
+  const resized = await viewRun(o, inset), still = await viewRun(o, inset);
+  await resized.paced(N); await still.paced(N);
+  resized.engine.resize(W + 64, H + 32, 1);
+  const after = await resized.paced(4), kept = await still.paced(4);
+  let off = 0;
+  for (let y = INSET.y; y < INSET.y + INSET.height; y++) {
+    for (let x = INSET.x; x < INSET.x + INSET.width; x++) {
+      const i = (y * (W + 64) + x) * 4, k = (y * W + x) * 4;
+      if (after[i] !== kept[k] || after[i + 1] !== kept[k + 1] || after[i + 2] !== kept[k + 2]) off++;
+    }
+  }
+  const ru = resized.upscaler!;
+  check('views: a resize of one leaves the other', off === 0 && ru.view(resized.list, 0).active && ru.view(resized.list, 1).active && clean(resized),
+    { pixels: off, ...problems(resized) });
+  resized.close(); still.close();
+
+  // Frames drawn one after another with no pause, from the one in which both views start (tier 'low' makes each view's
+  // targets again for that).
+  for (const tier of ['medium', 'low'] as const) {
+    const runs = [];
+    for (let k = 0; k < 2; k++) {
+      const r = await viewRun({ ...o, tier }, [{ rect: LEFT }, { rect: RIGHT }]);
+      r.draw();
+      // Time for both views' passes to be made, with no frame drawn.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      runs.push(r);
+    }
+    const [burst, slow] = runs;
+    for (let i = 0; i < N; i++) burst.draw();
+    const fast = burst.read(), want = await slow.paced(N);
+    const all: Rect = { x: 0, y: 0, width: W, height: H };
+    const bu = burst.upscaler!;
+    check(`views, ${tier}: frames without a pause as paced ones`,
+      differ(fast, want, all) === 0 && bu.view(burst.list, 0).active && bu.view(burst.list, 1).active && clean(burst),
+      { pixels: differ(fast, want, all), ...problems(burst) });
+    burst.close(); slow.close();
+  }
 }
 
 const hook = (name: string, wgsl: string): ScreenHookDesc => ({ name, wgsl });
@@ -588,7 +683,8 @@ try {
   else {
     if (BACKEND === 'webgpu' && (only ?? 'quality') === 'quality') await quality();
     if (BACKEND === 'webgpu' && (only ?? 'extras') === 'extras') { await cut(); await others(); await chain(); }
-    if (BACKEND === 'webgpu' && (only ?? 'drawn') === 'drawn') { await drawn(); await views(); }
+    if (BACKEND === 'webgpu' && (only ?? 'drawn') === 'drawn') await drawn();
+    if (BACKEND === 'webgpu' && (only ?? 'views') === 'views') await views();
     if ((only ?? 'fallbacks') === 'fallbacks') await fallbacks();
   }
 } catch (error) {
