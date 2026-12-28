@@ -2,14 +2,18 @@
 import { editText, type ShaderEdit } from '../edit-text.ts';
 import { materialFloatsWgsl } from '../../src/render/material-layout.ts';
 import {
-  AO_UNIT, BUMP_UNIT, FEATURE_AO, FEATURE_AO_UV1, FEATURE_BUMP, ME_AO_LINEAR, ME_AO_OFFSET, ME_BUMP_FACTOR, ME_BUMP_LINEAR, ME_BUMP_OFFSET,
+  AO_UNIT, BUMP_UNIT, FEATURE_AO, FEATURE_AO_UV1, FEATURE_BUMP, FEATURE_COVERAGE, ME_AO_LINEAR, ME_AO_OFFSET, ME_BUMP_FACTOR, ME_BUMP_LINEAR, ME_BUMP_OFFSET,
   REGION_STATES,
 } from '../../src/render/state-layout.ts';
 import { UNIT_HOOK_TEXTURES } from './forward-units.glsl.ts';
 
 const BLOCK = `MaterialParams states = readMaterial(${REGION_STATES}u * blocks + v_ids.x);`;
 
-export function forwardStatesGlsl(fragment: string, word2: number): string {
+/**
+ * `multisampled`: the scene target has samples, over which the draw's SAMPLE_ALPHA_TO_COVERAGE (gl/renderer.ts) spreads
+ * the sharpened alpha of a mask material. With one sample the stock cut-off stays.
+ */
+export function forwardStatesGlsl(fragment: string, word2: number, multisampled?: boolean): string {
   const edits: ShaderEdit[] = [];
   if ((word2 & FEATURE_AO) !== 0) {
     const second = (word2 & FEATURE_AO_UV1) !== 0;
@@ -27,6 +31,13 @@ export function forwardStatesGlsl(fragment: string, word2: number): string {
     );
   }
   if ((word2 & FEATURE_BUMP) !== 0) edits.push(...bumpEdits());
+  if ((word2 & FEATURE_COVERAGE) !== 0 && multisampled === true) {
+    edits.push(
+      ['  if (s.alpha < readMaterial(v_ids.x).emissive.w) { discard; }', `  float edge = (s.alpha - readMaterial(v_ids.x).emissive.w + 1e-5) / max(fwidth(s.alpha), 1e-5) + 0.5;
+  if (edge <= 0.0) { discard; }`, 1],
+      ['  fragColor = vec4(color, 1.0);', '  fragColor = vec4(color, min(edge, 1.0));', 1],
+    );
+  }
   return editText(fragment, edits, 'material states');
 }
 

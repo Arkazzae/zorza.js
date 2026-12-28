@@ -7,7 +7,7 @@ import { editText, type ShaderEdit } from './edit-text.ts';
 import { bindingsWgsl } from '../src/render/bindings.ts';
 import { materialFloatsWgsl } from '../src/render/material-layout.ts';
 import {
-  AO_BINDINGS, BUMP_BINDINGS, FEATURE_AO, FEATURE_AO_UV1, FEATURE_BUMP, ME_AO_LINEAR, ME_AO_OFFSET, ME_BUMP_FACTOR, ME_BUMP_LINEAR,
+  AO_BINDINGS, BUMP_BINDINGS, FEATURE_AO, FEATURE_AO_UV1, FEATURE_BUMP, FEATURE_COVERAGE, ME_AO_LINEAR, ME_AO_OFFSET, ME_BUMP_FACTOR, ME_BUMP_LINEAR,
   ME_BUMP_OFFSET, REGION_STATES,
 } from '../src/render/state-layout.ts';
 
@@ -63,6 +63,29 @@ function bumpEdits(base: string): ShaderEdit[] {
   ];
 }
 
+/**
+ * Alpha to coverage for a mask material: the alpha is sharpened to about a pixel around the cut-off, and the pixel's
+ * samples are taken one by one through `sample_mask`, which needs no alpha channel in the target and leaves the written
+ * alpha alone. Sample 0 is taken from half coverage on, so a single-sample target draws the plain cut-off. The mask
+ * entry point's body becomes maskColor, whose returns the later edits of the text still find.
+ */
+function coverageEdits(): ShaderEdit[] {
+  return [
+    ['@fragment\nfn fs_mask(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {', `var<private> coverMask: u32;
+struct Covered { @location(0) color: vec4f, @builtin(sample_mask) mask: u32 }
+@fragment
+fn fs_mask(in: VsOut, @builtin(front_facing) front: bool) -> Covered {
+  let c = maskColor(in, front);
+  return Covered(c, coverMask);
+}
+
+fn maskColor(in: VsOut, front: bool) -> vec4f {`, 1],
+    ['  if (s.alpha < materials[in.ids.x].emissive.w) { discard; }', `  let edge = (s.alpha - materials[in.ids.x].emissive.w + 1e-5) / max(fwidth(s.alpha), 1e-5) + 0.5;
+  coverMask = u32(dot(step(vec4f(0.5, 0.125, 0.625, 0.875), vec4f(edge)), vec4f(1.0, 2.0, 4.0, 8.0)));
+  if (coverMask == 0u) { discard; }`, 1],
+  ];
+}
+
 export function forwardStatesWgsl(base: string, word2: number): string {
   const edits: ShaderEdit[] = [];
   if ((word2 & FEATURE_AO) !== 0) {
@@ -76,5 +99,6 @@ export function forwardStatesWgsl(base: string, word2: number): string {
     );
   }
   if ((word2 & FEATURE_BUMP) !== 0) edits.push(...bumpEdits(base));
+  if ((word2 & FEATURE_COVERAGE) !== 0) edits.push(...coverageEdits());
   return editText(base, edits, 'material states');
 }

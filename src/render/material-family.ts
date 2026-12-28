@@ -32,9 +32,9 @@ function join(a: MaterialFamily, b: MaterialFamily): MaterialFamily {
       const base = lower(word2) !== 0 ? a.wgsl!(text, lower(word2)) : text;
       return upper(word2) !== 0 ? b.wgsl!(base, word2) : base;
     },
-    glsl: (fragment, word2) => {
+    glsl: (fragment, word2, multisampled) => {
       const base = lower(word2) !== 0 ? a.glsl!(fragment, lower(word2)) : fragment;
-      return upper(word2) !== 0 ? b.glsl!(base, word2) : base;
+      return upper(word2) !== 0 ? b.glsl!(base, word2, multisampled) : base;
     },
     ownSpace: m => b.ownSpace!(m),
     vertex: (text, word2) => b.vertex?.(text, word2) ?? text,

@@ -84,6 +84,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('clearcoat-check', 'both'),
   example('material-states-check', 'both'),
   example('bump-check', 'both'),
+  example('coverage-check', 'both'),
   example('lobes-check', 'both'),
   example('refraction-check', 'both'),
   example('shadow-casters-check', 'both'),

@@ -230,7 +230,7 @@ export const optional: { m?: import('./material-family.ts').MaterialFamily } = {
  * Whether a material has a field of the optional family, on or off: its checks need the family's code. A later field of
  * the family is a name here.
  */
-export const declaresOptional = (m: MaterialDesc): boolean => !!(m?.sheen || m?.diffuseRoughness || m?.iridescence || m?.anisotropy || m?.occlusion || m?.bump);
+export const declaresOptional = (m: MaterialDesc): boolean => !!(m?.sheen || m?.diffuseRoughness || m?.iridescence || m?.anisotropy || m?.occlusion || m?.bump || m?.alphaToCoverage);
 
 /**
  * The second word of a material's half (see the layout above): new material features take their bits here, from bit

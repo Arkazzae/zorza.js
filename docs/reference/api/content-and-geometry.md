@@ -84,6 +84,7 @@ A picture above the tier's texture limit is shrunk to sides that are multiples o
 | `wrap`, `sampler` | Repeat and linear filtering, including between mip levels. Sampler fields override wrapping and filtering. |
 | `occlusion` | None: occlusion is the red channel of `ormTexture`. See [A separate occlusion map](#a-separate-occlusion-map). |
 | `bump` | None. See [A height map](#a-height-map). |
+| `alphaToCoverage` | `false`. See [Softer cut edges](../../guides/materials.md#softer-cut-edges). |
 | `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked` | Identity or no placement override |
 | `secondaryUv` | All textures use the primary coordinates. List slots that use the mesh's optional independent UV stream. |
 | `animatedUv`, `colorUv` | No animated slots or starting base-color transform. List the slots that `Material.setTextureTransform` can change at run time. |

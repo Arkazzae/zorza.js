@@ -653,13 +653,14 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
             programBase = -1;
             if (program.stretchBase !== null) gl.uniform1ui(program.stretchBase, stretchBase);
           }
-          const c = v.cull ? 1 : 0, m = v.mirror ? 1 : 0, bl = v.blend ? 1 : 0;
+          const c = v.cull ? 1 : 0, m = v.mirror ? 1 : 0, bl = v.blend ? 1 : v.coverage ? 2 : 0;
           if (c !== cull) { cull = c; if (c === 1) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE); }
           if (m !== mirror) { mirror = m; gl.frontFace(m === 1 ? gl.CW : gl.CCW); }
           if (bl !== blend) {
             blend = bl;
             if (bl === 1) gl.enable(gl.BLEND); else gl.disable(gl.BLEND);
-            gl.depthMask(bl === 0);
+            if (bl === 2) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); else gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+            gl.depthMask(bl !== 1);
           }
         }
         if (b !== group) {
@@ -699,6 +700,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         gl.drawElementsInstanced(gl.TRIANGLES, count, f === 0 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, (dyn.list.ranges?.[i * 2] ?? g.firstIndex[geo]) * (f === 0 ? 2 : 4), n);
         triangles += (count / 3) * n;
       }
+      // The sky, particles and lines drawn next go into the same samples, and their alpha is not coverage.
+      if (blend === 2) gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       return triangles;
     }
 

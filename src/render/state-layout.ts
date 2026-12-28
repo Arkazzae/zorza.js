@@ -17,6 +17,8 @@ export const GROUP_AO = 1 << 23;
 
 /** The second word's bit: the material has a height map (MaterialDesc.bump). */
 export const FEATURE_BUMP = 1 << 14;
+/** Second word: a mask material's cut edge covers part of the pixel's samples (MaterialDesc.alphaToCoverage). */
+export const FEATURE_COVERAGE = 1 << 15;
 /** The group bit of a layout with the height map and its sampler: the one bit above a hook's texture shape id. */
 export const GROUP_BUMP = 1 << 31;
 

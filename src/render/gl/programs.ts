@@ -46,7 +46,7 @@ const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH |
   | FEATURE_DISPERSION | FEATURE_GLASS_FALLBACK | FEATURE_CLEARCOAT_ALL | FEATURE_IMPOSTOR | FEATURE_VOLUME_FADE;
 
 /** Second-word bits they draw (materials.ts materialFeatures2). */
-const SUPPORTED2 = 0x71ff;
+const SUPPORTED2 = 0xf1ff;
 
 /**
  * What the WebGL 2 renderer cannot draw yet in a forward feature word, as words for an error message, or null
@@ -94,6 +94,8 @@ export interface GlVariant {
   readonly mirror: boolean;
   /** Premultiplied blending, no depth writes. */
   readonly blend: boolean;
+  /** Alpha to coverage (MaterialDesc.alphaToCoverage): a mask variant whose alpha takes the pixel's samples. */
+  readonly coverage: boolean;
   readonly volumeCoverage?: number;
   readonly exactGlass?: boolean;
   /** Its casters' shadow depth program: null for blended variants (they cast none) and in a scene without shadow maps. */
@@ -252,7 +254,8 @@ function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null
   // The second word below bit 16 is the material lobes'; above it, the shaped lights' (src/lights/lamp-bits.ts).
   const lobes = o.features2! & 65535;
   if (lobes) {
-    stock = optional.m!.glsl!(stock, lobes);
+    // volumeDivisor 2: the tier's scene target is multisampled.
+    stock = optional.m!.glsl!(stock, lobes, p.volumeDivisor < 3);
     vertex = optional.m!.vertex?.(vertex, lobes) ?? vertex;
   }
   // A lobe program's maps take the hook textures' units, all of the slots' (shaders/gl/lobes.glsl.ts bindLobes).
@@ -378,6 +381,8 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
   }
   const v: GlVariant = {
     program, layout: plan.layout, cull: plan.doubleSided === 0, mirror: (plan.word & FEATURE_MIRROR) !== 0, blend: plan.alpha === ALPHA_BLEND, depth,
+    // state-layout.ts FEATURE_COVERAGE, not imported: that module stays out of the start.
+    coverage: (plan.forward.features2! & 32768) !== 0,
     hook: plan.hook, exactGlass: plan.forward.glass && !plan.forward.glassFallback, volumeCoverage: plan.forward.volumeGlass ? 1 : plan.forward.volumeFade ? 2 : 0,
   };
   table[variant] = v;
