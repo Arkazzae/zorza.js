@@ -89,7 +89,7 @@ export function pointVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layou
   if (hook !== null && buffer !== null) {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer.handle);
     const stride = hook.def.attributeStride;
-    for (const a of hook.def.attributes) gl.vertexAttribPointer(a.location, a.width, gl.FLOAT, false, stride, baseVertex * stride + a.offset * 4);
+    for (const a of hook.def.attributes) gl.vertexAttribPointer(a.location, a.size, a.glType, a.unorm, stride, baseVertex * stride + a.offset * 4);
   }
 }
 

@@ -279,7 +279,7 @@ function checkKeeps(old: MeshEntry, desc: MeshDesc, where: string): void {
 
 /** A mesh description's vertex attributes as 'name:size,…'. */
 function attributeSignature(desc: MeshDesc): string {
-  return meshAttributes(desc).map((a) => `${a.name}:${a.size}`).join(',');
+  return meshAttributes(desc).map((a) => `${a.name}:${a.size}${a.format === undefined || a.format === 'float32' ? '' : `:${a.format}`}`).join(',');
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {

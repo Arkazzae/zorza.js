@@ -15,7 +15,7 @@
 // game can pose and query it per placement (PackInput.nodes, TocModel.nodes).
 //
 // --attribute keeps an application vertex attribute of the input before it: --attribute bend keeps every
-// primitive's glTF attribute _bend as float32 beside its vertices, which shader hooks and materials read by
+// primitive's glTF attribute _bend beside its vertices (float32, or the format after a colon: bend:unorm8x4), which shader hooks and materials read by
 // name (PackInput.attributes, TocMesh.attributes). Other application attributes are ignored with a warning.
 // --impostor bakes the input before it as an impostor for its distant level (PackInput.impostor,
 // TocModel.impostor): --impostor 8x64 draws it from 8 × 8 directions over the sphere into tiles of 64

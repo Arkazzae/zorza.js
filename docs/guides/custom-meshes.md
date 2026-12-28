@@ -113,7 +113,8 @@ const flag = buildMesh({
 });
 ```
 
-- Values are stored as `float32`, exactly as given, `size` (1 to 4) per vertex in vertex order. The mesh gives them back as `attributes`: `{ name, size, data }`, with `data` holding little-endian `float32` bytes.
+- `buildMesh` stores values as `float32`, exactly as given, `size` (1 to 4) per vertex in vertex order. The mesh gives them back as `attributes`: `{ name, size, data }`, with `data` holding little-endian `float32` bytes.
+- From 0.9.0, `compactAttributes(mesh, { bend: 'float16x2' })` from `zorzajs/geometry` stores attributes in [compact formats](../reference/api/shaders-and-hooks.md#compact-attribute-formats), and each one it changes has a `format`.
 - A mesh has at most 4 attributes and 16 floats a vertex. A name is 1 to 32 letters, digits and underscores starting with a letter, and unique in the mesh, ignoring case.
 - A name must not be a built-in input (`position`, `normal`, `tangent`, `uv`, `uv0`, `uv1`, `color`, `joints`, `weights`, `secondaryUv`, `morph`, `lightmapUv`, `instance`, in any case) or start with `gl_` or `a_`.
 - A vertex copied at a mirrored UV seam takes its values along, and so does every part `buildMeshes` splits a large mesh into.

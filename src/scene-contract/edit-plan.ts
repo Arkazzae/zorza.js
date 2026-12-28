@@ -9,7 +9,7 @@
 // later edit published adds into the hole it reserved below that count. Within one plan an added or replaced index is
 // never also released.
 
-import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from './content-types.ts';
+import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc, VertexAttributeFormat } from './content-types.ts';
 
 /**
  * A static placement as an edit stages it: StaticInstanceDesc with RFC 22's group and merge fields, which the scene's
@@ -50,6 +50,7 @@ export interface EditMeshUpdate {
 export interface EditMeshAttribute {
   readonly name: string;
   readonly size: number;
+  readonly format?: VertexAttributeFormat;
   readonly data: Uint8Array;
 }
 

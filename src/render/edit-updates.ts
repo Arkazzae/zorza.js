@@ -9,7 +9,7 @@
 
 import { fail } from '../core/assert.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
-import { hookMeshProblem } from './hook-streams.ts';
+import { hookMeshProblem, writeHookVertices } from './hook-streams.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { SECONDARY_UV_STRIDE, strideOf } from './vertex-layout.ts';
 
@@ -49,25 +49,22 @@ export function prepareVertexUpdates(r: Renderer, scene: RenderScene, plan: Edit
     const changed = u.attributes.filter((x) => x.runs.length > 0);
     if (changed.length === 0) continue;
     const streams = scene.dynamicResources.hookStreams?.byHook;
+    const written = new Set<GPUBuffer>();
     for (const def of r.forward.hooks.list) {
       if (def === null || def.attributes.length === 0 || !def.attributes.some((x) => changed.some((c) => c.name === x.name))) continue;
       const stream = streams?.[def.id]?.[layout];
       // A hook the scene has no stream of reads nothing here; a mesh the hook cannot draw has no part of its stream.
       if (stream === null || stream === undefined || hookMeshProblem(d, def) !== null) continue;
       if (slot >= 2) fail(`${where}: its vertex attributes are read by hook '${def.name}', whose stream holds the build's meshes only`);
-      const floats = def.attributeStride / 4;
+      // Hooks that read the same attributes share their stream, written once.
+      if (written.has(stream)) continue;
+      written.add(stream);
       for (const c of changed) {
         if (!def.attributes.some((x) => x.name === c.name)) continue;
         runs(c.runs, (first, count) => {
-          const out = new Float32Array(count * floats);
-          for (const x of def.attributes) {
-            const own = d.attributes!.find((y) => y.name === x.name)!;
-            const view = new DataView(own.data.buffer, own.data.byteOffset, own.data.byteLength);
-            for (let v = 0; v < count; v++) {
-              for (let k = 0; k < x.width; k++) out[v * floats + x.offset + k] = view.getFloat32(((first + v) * x.width + k) * 4, true);
-            }
-          }
-          writes.push({ buffer: stream, offset: (base + first) * def.attributeStride, data: new Uint8Array(out.buffer) });
+          const out = new Uint8Array(count * def.attributeStride);
+          writeHookVertices(out, 0, def, d, first, count);
+          writes.push({ buffer: stream, offset: (base + first) * def.attributeStride, data: out });
         });
       }
     }

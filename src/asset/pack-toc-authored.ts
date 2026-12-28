@@ -1,5 +1,6 @@
 // Optional authored data. The reader loads this module for the first pack that needs it.
 // Writers and synchronous inspection always run the full validation below.
+import { attributeElementBytes, attributeFormatProblem } from '../core/attribute-format.ts';
 import type { MaterialDesc } from '../scene-contract/content-types.ts';
 import type { TocMaterial } from './pack-toc.ts';
 import type { UvPlacement } from './texture-transform.ts';
@@ -150,6 +151,16 @@ export function checkAuthoredScenes(fields: TocFields, toc: PackToc): PackToc {
     checkLobeToc(fields, toc);
   }
   checkBumpToc(fields, toc);
+  // Compact vertex attributes (TocVertexAttribute.format): a format this engine knows, and a section of its size.
+  for (const [i, m] of toc.meshes.entries()) {
+    for (const [j, a] of (m.attributes ?? []).entries()) {
+      if (a.format === undefined) continue;
+      const p = `meshes[${i}].attributes[${j}]`, problem = attributeFormatProblem(a.format, a.size);
+      if (problem !== null) fail(`${p}.format`, `'${a.name}' ${problem} (a damaged pack, or one a newer engine wrote)`);
+      const bytes = attributeElementBytes(a.size, a.format), held = toc.sections[a.section].rawLength;
+      if (held !== m.vertexCount * bytes) fail(`${p}.section`, `holds ${held} bytes, expected ${m.vertexCount} × ${bytes}`);
+    }
+  }
   for (const [i, m] of toc.meshes.entries()) {
     if (m.placements === undefined) continue;
     const p = `meshes[${i}].placements`, held = toc.sections[m.placements];

@@ -16,6 +16,8 @@
 // and it composes the hook at fixed anchors in that text (each must occur as often as expected, or composing throws,
 // so a change to the forward or depth shader cannot drop a hook silently).
 
+import { attributeElementBytes, attributeFormatProblem, COMPACT_ATTRIBUTE_FORMATS, dataFormat } from '../core/attribute-format.ts';
+import type { VertexAttributeFormat } from '../scene-contract/content-types.ts';
 import { hookTextureBindings } from './bindings.ts';
 import { editText } from '../../shaders/edit-text.ts';
 import { HookShadowViewStruct, ShadowViewStruct, REGION_HOOK } from './material-layout.ts';
@@ -32,7 +34,7 @@ import {
 export {
   HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, HOOK_STREAM_SLOT, MAX_HOOKS, createHookRegistry, hookStreamLayout,
 } from './hook-core.ts';
-export type { HookParamType, HookParam, HookAttribute, HookDesc, HookDef, HookRegistry } from './hook-core.ts';
+export type { HookParamType, HookParam, HookAttribute, HookAttributeDesc, HookDesc, HookDef, HookRegistry } from './hook-core.ts';
 
 /** The names an engine module declares at module scope (functions, structs, constants, overrides, variables). */
 export function engineModuleNames(...texts: string[]): Set<string> {
@@ -163,11 +165,13 @@ export function packHookParams(hook: string, params: unknown): HookParam[] {
 export function packHookAttributes(hook: string, attributes: unknown): HookAttribute[] {
   if (attributes === undefined) return [];
   if (attributes === null || typeof attributes !== 'object' || Array.isArray(attributes)) {
-    fail(`hook ${hook}: attributes must be an object of mesh attribute name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
+    fail(`hook ${hook}: attributes must be an object of mesh attribute name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f', or { type, format }`);
   }
   const out: HookAttribute[] = [];
   let at = 0;
-  for (const [name, type] of Object.entries(attributes)) {
+  for (const [name, given] of Object.entries(attributes)) {
+    const spelled: { type?: unknown; format?: unknown } = given !== null && typeof given === 'object' ? given : { type: given };
+    const type = spelled.type;
     if (!ATTRIBUTE_NAME.test(name)) fail(`hook ${hook}: attribute name ${name} is not a mesh attribute's: 1 to 32 letters, digits and underscores starting with a letter`);
     // The engine declares the name in its WGSL and its GLSL glue as spelled (a mesh attribute named so cannot be read).
     if (WGSL_RESERVED.has(name)) fail(`hook ${hook}: attribute name ${name} is a word WGSL reserves`);
@@ -175,8 +179,16 @@ export function packHookAttributes(hook: string, attributes: unknown): HookAttri
     if (typeof type !== 'string' || !Object.hasOwn(PARAM_WIDTH, type)) fail(`hook ${hook}: attribute ${name} has type ${String(type)}, not 'f32', 'vec2f', 'vec3f' or 'vec4f'`);
     if (out.length === MAX_HOOK_ATTRIBUTES) fail(`hook ${hook}: reads at most ${MAX_HOOK_ATTRIBUTES} vertex attributes, as a mesh has at most ${MAX_HOOK_ATTRIBUTES}`);
     const width = PARAM_WIDTH[type as HookParamType];
-    out.push({ name, type: type as HookParamType, width, offset: at, location: HOOK_ATTRIBUTE_LOCATION + out.length });
-    at += width;
+    const problem = attributeFormatProblem(spelled.format, width);
+    if (problem !== null) fail(`hook ${hook}: attribute ${name} ${problem}`);
+    const format = (spelled.format ?? 'float32') as VertexAttributeFormat;
+    // The GL types: FLOAT, UNSIGNED_BYTE and HALF_FLOAT.
+    out.push({
+      name, type: type as HookParamType, width, offset: at, location: HOOK_ATTRIBUTE_LOCATION + out.length,
+      ...(format === 'float32' ? { format: (width === 1 ? format : `float32x${width}`) as GPUVertexFormat, size: width, glType: 0x1406, unorm: false }
+        : { format, size: COMPACT_ATTRIBUTE_FORMATS[format].components, glType: format === 'unorm8x4' ? 0x1401 : 0x140b, unorm: format === 'unorm8x4' }),
+    });
+    at += attributeElementBytes(width, format) / 4;
   }
   return out;
 }
@@ -274,7 +286,7 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   return {
     name: d.name, wgsl: d.wgsl, surfaceFrame, adjustUv: adjust !== undefined, vertex: vertex !== undefined, surface: surface !== undefined, light: lightFn !== undefined, maxDisplacement,
     castShadows: d.castShadows === true, receiveIrradianceGrid: d.receiveIrradianceGrid === true,
-    params, attributes, attributeStride: attributes.reduce((n, a) => n + a.width * 4, 0), instance, instanceBlocks, textures,
+    params, attributes, attributeStride: attributes.reduce((n, a) => n + attributeElementBytes(a.width, dataFormat(a.format)), 0), instance, instanceBlocks, textures,
     // Absent when every texture is 2D, so such a hook's record is what it was.
     ...(dims === 0 ? {} : { dims }),
     module,
@@ -303,7 +315,7 @@ export function registerCheckedHooks(reg: HookRegistry, defs: readonly Omit<Hook
     if (known !== undefined) {
       if (known.wgsl !== checked.wgsl || known.surfaceFrame !== checked.surfaceFrame || known.maxDisplacement !== checked.maxDisplacement || known.castShadows !== checked.castShadows
         || known.receiveIrradianceGrid !== checked.receiveIrradianceGrid
-        || !sameParams(known.params, checked.params) || !sameParams(known.attributes, checked.attributes) || !sameParams(known.instance, checked.instance)
+        || !sameParams(known.params, checked.params) || !sameParams(known.attributes, checked.attributes) || String(known.attributes.map((a) => a.format)) !== String(checked.attributes.map((a) => a.format)) || !sameParams(known.instance, checked.instance)
         || known.textures.join() !== checked.textures.join() || known.dims !== checked.dims) {
         fail(`hook ${checked.name}: another scene registered this name with other source or options; hooks keep their name for the engine's life`);
       }

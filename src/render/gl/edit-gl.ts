@@ -40,7 +40,7 @@ import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
 import { checkImpostorEdit } from '../impostor-checks.ts';
 import { checkViewTargetEdit } from '../view-edits.ts';
 import type { HookDef } from '../hook-core.ts';
-import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget, editHooksOf, hookMeshProblem } from '../hook-streams.ts';
+import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget, editHooksOf, hookMeshProblem, writeHookVertices } from '../hook-streams.ts';
 import type { FogSpace } from '../fog.ts';
 import {
   buildResolvedMaterialTables, declaresOptional, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_IMPOSTOR, materialFeatures, materialFeatures2,
@@ -195,26 +195,23 @@ function prepareGlUpdates(scene: GlRenderScene, edits: GlEdits, plan: EditPlan):
     // The streams of the hooks that read a changed attribute.
     const changed = u.attributes.filter((x) => x.runs.length > 0);
     if (changed.length === 0) continue;
+    const written = new Set<unknown>();
     scene.hookStreams.forEach(({ def, buffers }, h) => {
       if (!def.attributes.some((x) => changed.some((c) => c.name === x.name))) return;
       const stream = buffers[layout];
       // A hook the scene has no stream of reads nothing here; a mesh the hook cannot draw has no part of its stream.
       if (stream === null || stream === undefined || hookMeshProblem(d, def) !== null) return;
-      const floats = def.attributeStride / 4;
+      // Hooks that read the same attributes share their stream, written once.
+      if (written.has(stream)) return;
+      written.add(stream);
       for (const c of changed) {
         if (!def.attributes.some((x) => x.name === c.name)) continue;
         for (let k = 0; k < c.runs.length; k += 2) {
           const first = c.runs[k], count = c.runs[k + 1], offset = (base + first) * def.attributeStride;
           if (offset + count * def.attributeStride > stream.size) fail(`${where}: its vertex attributes are read by hook '${def.name}', whose stream holds the build's meshes only`);
-          const out = new Float32Array(count * floats);
-          for (const x of def.attributes) {
-            const own = d.attributes!.find((y) => y.name === x.name)!;
-            const view = new DataView(own.data.buffer, own.data.byteOffset, own.data.byteLength);
-            for (let v = 0; v < count; v++) {
-              for (let i = 0; i < x.width; i++) out[v * floats + x.offset + i] = view.getFloat32(((first + v) * x.width + i) * 4, true);
-            }
-          }
-          updates.push({ layout, secondary: false, hook: h, offset, data: new Uint8Array(out.buffer) });
+          const out = new Uint8Array(count * def.attributeStride);
+          writeHookVertices(out, 0, def, d, first, count);
+          updates.push({ layout, secondary: false, hook: h, offset, data: out });
         }
       }
     });

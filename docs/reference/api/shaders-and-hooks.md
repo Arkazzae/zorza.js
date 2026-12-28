@@ -28,10 +28,31 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 | `maxDisplacement` | Required for a vertex hook. Give the maximum distance a vertex can move in mesh units at scale 1, across every input and time. A bound that is too small can hide visible geometry or its shadow. |
 | `castShadows` | Default `false`. `true` makes hooked meshes cast shadows that follow the deformation |
 | `params` | Default none. Parameters each material sets, by name and type (`'f32'`, `'vec2f'`, `'vec3f'` or `'vec4f'`), at most 12 floats with each parameter inside one `vec4f`. The hook reads them as `v.params.<name>` and `s.params.<name>` |
-| `attributes` | Default none. Mesh vertex attributes the hook reads (`MeshDesc.attributes`, from `buildMesh` or a pack), by name and type: `'f32'` for an attribute of size 1 up to `'vec4f'` for size 4, at most 4. The hook reads them as `v.attributes.<name>` and, interpolated across the triangle, `s.attributes.<name>` |
+| `attributes` | Default none. Mesh vertex attributes the hook reads (`MeshDesc.attributes`, from `buildMesh` or a pack), by name and type: `'f32'` for an attribute of size 1 up to `'vec4f'` for size 4, at most 4. The hook reads them as `v.attributes.<name>` and, interpolated across the triangle, `s.attributes.<name>`. From 0.9.0 an entry may also be `{ type, format }`, to hold the vertex stream in fewer bytes: see [Compact attribute formats](#compact-attribute-formats) |
 | `textures` | Default none. Names of up to 8 textures the hook samples, each a `texture_2d<f32>` of that name, with `hookSampler`, the material's sampler: `textureSampleLevel` in a vertex hook, `textureSample` in a surface hook. Each material that names the hook gives them (`MaterialDesc.hookTextures`), white where it gives none. They share the fragment stage's sampled textures with the engine's, 16 on most devices: the engine's shaders take 9 (11 with `KHR_materials_specular`), so a hook's material takes 7 (or 5); `createScene` refuses a material past that, naming it |
 | `textureTypes` | Default none. From 0.9.0, the shape of a name in `textures`: `'3d'` declares `texture_3d<f32>`, `'2d-array'` declares `texture_2d_array<f32>`. The material must give a typed texture of that shape |
 | `instance` | Default none. The instance fields the hook reads (`SceneOptions.instanceFields`), by name and type: the first fields of the scene's layout, in its order. The hook reads them as `v.instance.<name>` and `s.instance.<name>` |
+
+### Compact attribute formats
+
+From 0.9.0 an attribute's `format` says how its stream is stored on the GPU. The hook reads `f32` to `vec4f` as with `float32`:
+
+```ts
+attributes: {
+  bounce: { type: 'vec3f', format: 'unorm8x4' },   // 4 bytes a vertex in place of 12
+  bend: { type: 'vec2f', format: 'float16x2' },    // 4 bytes in place of 8
+  offset: 'vec3f',                                 // float32, 12 bytes
+}
+```
+
+| `format` | Values a vertex | Bytes a vertex | Holds |
+|---|---|---|---|
+| `'float32'` (default) | 1 to 4 | 4 each | Any float |
+| `'unorm8x4'` | 1 to 4 | 4 | 0 to 1 in steps of 1/255 |
+| `'float16x2'` | 1 or 2 | 4 | About 3 decimal digits, up to ±65504 |
+| `'float16x4'` | 1 to 4 | 8 | As `float16x2` |
+
+A value the format cannot hold is refused when the scene is created. The mesh's own data may be stored in either form: `compactAttributes(mesh, { bounce: 'unorm8x4' })` from `zorzajs/geometry` returns a mesh whose attributes take fewer bytes in memory, and `--attribute bounce:unorm8x4` does the same in a pack. The hook's `format` decides the GPU stream, whichever form the mesh holds, so give both to save both. Hooks that declare the same attribute with the same size and format share one stream.
 
 With `surfaceFrame: true` the fragment inputs also expose world-space `eye`, `view` (towards the active eye, constant camera back axis for orthographic views), `geometricNormal` before the normal map, `tangent`, and `cameraRight` and `cameraUp`, the active camera's unit right and up axes (the first two rows of its view matrix, the same for every fragment of the view). `cameraRight`, `cameraUp` and the camera's back axis make its view frame: `dot(n, s.cameraRight)` and `dot(n, s.cameraUp)` are a world normal's view-space x and y. Reconstruct the bitangent with `cross(s.geometricNormal, s.tangent.xyz) * s.tangent.w`. The handedness accounts for mirrored placement and back faces. Back faces reverse all three frame axes. The frame uses the primary mesh chart. A collapsed tangent projects to zero.
 

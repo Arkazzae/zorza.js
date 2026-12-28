@@ -4,6 +4,7 @@
 // material-shaders.ts, gl/hooks.ts) load on demand (hook-tools.ts), only for a scene that uses hooks: a scene without
 // them fetches none of that code.
 
+import type { VertexAttributeFormat } from '../scene-contract/content-types.ts';
 import type { ShaderDef } from './material-shaders.ts';
 import type { MaterialDesc, TexelDimension, TextureDesc } from '../scene-contract/content-types.ts';
 import type { HookModule } from '../gpu/hooks/wgsl-subset.ts';
@@ -107,8 +108,13 @@ export interface HookAttribute {
   readonly type: HookParamType;
   /** 1–4: the mesh attribute's size. */
   readonly width: number;
-  /** Float index in a vertex's part of the stream. */
+  /** Where it starts in a vertex's part of the stream, in 4-byte words. */
   readonly offset: number;
+  /** How the stream holds it (HookDesc.attributes): its WebGPU vertex format, and WebGL 2's size, type and normalizing. */
+  readonly format: GPUVertexFormat;
+  readonly size: number;
+  readonly glType: number;
+  readonly unorm: boolean;
   /** HOOK_ATTRIBUTE_LOCATION + its index. */
   readonly location: number;
 }
@@ -133,6 +139,18 @@ export const MAX_HOOK_TEXTURES = 8;
 /** Group 1 bindings of a hook's textures, from here (the engine's take 0–9), and of the sampler they share. */
 export const HOOK_TEXTURE_BINDING = 10;
 export const HOOK_SAMPLER_BINDING = 18;
+/** An attribute of HookDesc.attributes with the format its stream holds it in. */
+export interface HookAttributeDesc {
+  /** What the hook reads. */
+  readonly type: HookParamType;
+  /**
+   * How the hook's vertex stream holds it, whatever the mesh stores: `'unorm8x4'` (0 to 1, values outside clamped),
+   * `'float16x2'` for `'f32'` or `'vec2f'`, `'float16x4'`. From 0.9.0.
+   * @default 'float32'
+   */
+  readonly format?: VertexAttributeFormat;
+}
+
 /** The vertex buffer slot of a hook's stream (slot 1 is the secondary UV set's, which a hooked mesh cannot have). */
 export const HOOK_STREAM_SLOT = 1;
 
@@ -172,7 +190,7 @@ export interface HookDesc {
    * `s.attributes.<name>` (interpolated across the triangle). Every mesh drawn with a material naming the hook must
    * have them, with those sizes.
    */
-  readonly attributes?: Readonly<Record<string, HookParamType>>;
+  readonly attributes?: Readonly<Record<string, HookParamType | HookAttributeDesc>>;
   /**
    * The instance fields the hook reads (SceneOptions.instanceFields), by name and type: the first fields of the scene's
    * layout, in its order, so the hook finds them where every scene that registers it puts them. The hook reads them
@@ -250,10 +268,9 @@ export function createHookRegistry(): HookRegistry {
 export function hookStreamLayout(def: Pick<HookDef, 'attributes' | 'attributeStride'>): GPUVertexBufferLayout {
   return {
     arrayStride: def.attributeStride, stepMode: 'vertex',
-    attributes: def.attributes.map((a) => ({ shaderLocation: a.location, offset: a.offset * 4, format: STREAM_FORMATS[a.width - 1] })),
+    attributes: def.attributes.map((a) => ({ shaderLocation: a.location, offset: a.offset * 4, format: a.format })),
   };
 }
-const STREAM_FORMATS: readonly GPUVertexFormat[] = ['float32', 'float32x2', 'float32x3', 'float32x4'];
 
 /** Whether a registered hook is a rung-2 definition (material-shaders.ts). */
 export function isShaderDef(def: HookDef): def is ShaderDef {
