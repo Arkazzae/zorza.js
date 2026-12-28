@@ -142,7 +142,7 @@ async function main(): Promise<void> {
   if (mode === 'occlusion') {
     const { compareOcclusion } = await import('./compare-occlusion.ts');
     const fault = params.get('fault');
-    const result = await compareOcclusion(manifest, { ...options, occlusion: false }, fault, f => { state.frame = f; }, params.get('control') === '1');
+    const result = await compareOcclusion(manifest, { ...options, occlusion: false }, fault, f => { state.frame = f; }, params.get('control') === '1', Number(params.get('burst') ?? 1));
     report.compare = result;
     if (fault) check('the fault is caught', result.samplesFarther > 0, result.samplesFarther);
     else check('no depth sample differs', result.samplesFarther + result.samplesNearer + result.farther + result.nearer + result.missing === 0, result.frameHoles);

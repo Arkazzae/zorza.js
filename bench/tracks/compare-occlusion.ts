@@ -40,7 +40,7 @@ export interface OcclusionComparison {
 }
 
 export async function compareOcclusion(
-  manifest: TrackManifest, options: PlayOptions, fault: string | null, progress: (frame: number) => void, control = false,
+  manifest: TrackManifest, options: PlayOptions, fault: string | null, progress: (frame: number) => void, control = false, burst = 1,
 ): Promise<OcclusionComparison> {
   const { installTap } = await import('./capture.ts');
   const tap = installTap(options.backend);
@@ -57,13 +57,23 @@ export async function compareOcclusion(
       const culling = (on.culling as unknown as { culling: { fault: { stale: boolean; limit: number } } } | null)?.culling;
       const times: number[][] = [[], []];
       for (let f = 0; f < manifest.frames.length; f++) {
-        await new Promise(requestAnimationFrame);
+        // In a burst the frames between two compared ones are drawn without a pause, as a page that writes a video does.
+        const alone = f % burst === burst - 1 || manifest.capture.includes(f);
+        if (alone) await new Promise(requestAnimationFrame);
         progress(f);
         // Late enough for the kept pyramid to hold statics: the first frames have no history, so no static is drawn early.
         if (f === STALE_FROM && fault === 'stale') culling!.fault.stale = true;
         if (fault === 'limit') culling!.fault.limit = 64;
         const name = await off.change(f);
         await on.change(f);
+        if (!alone && name === null) {
+          off.draw(f);
+          times[0].push(off.drawMs);
+          on.draw(f);
+          times[1].push(on.drawMs);
+          if (on.culling?.stats.suspended) result.suspended++;
+          continue;
+        }
         const a: Capture = await tap.capture(off, f);
         times[0].push(off.drawMs);
         const b: Capture = await tap.capture(on, f);
