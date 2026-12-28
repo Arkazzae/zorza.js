@@ -176,6 +176,7 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 ## `zorzajs/navigation`
 
 - `RouteFinder`, `RouteFollower`, `createNavMesh`
+
 ## `zorzajs/occlusion`
 
 - `createOcclusionCulling`
@@ -242,6 +243,10 @@ The package manifest is available as the `default` export of a JSON import.
 
 - `applyLayout`, `computeLayout`, `createLayout`, `createLocale`, `createMenu`, `layoutColumn`, `layoutNode`, `layoutRow`
 - `spriteNode`, `textNode`
+
+## `zorzajs/upscale`
+
+- `createUpscaler`
 
 ## `zorzajs/variants`
 
