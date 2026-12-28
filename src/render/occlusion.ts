@@ -4,18 +4,12 @@
 // The static chunks' draws whose shape the engine knows are grouped by pipeline, material and geometry into one indexed
 // indirect draw each, whose instances a compute pass picks. Chunks share record buffers in sources: the build's chunks
 // one, each chunk a scene edit recorded its own. The candidates of all sources lie in one pool, so one early and one
-// late dispatch cull them all; only the draws are a source's. A chunk recorded again is noticed as the next frame
-// starts to draw, and the pool laid out again before anything is encoded. The CPU keeps choosing chunks as it does without this
-// (frustum, view mask, cutoffs); the GPU then works per instance:
+// late dispatch cull them all; the draws are a source's, in bundles of its own.
 //
-//   1. early pass: the solid opaque instances this view saw last frame are drawn into the main pass's targets;
-//   2. a pyramid of the farthest depth is built from that, and every other instance of an admitted chunk is drawn
-//      unless its box lies behind the pyramid (late pass); what was seen is kept for the next frame's early pass;
-//   3. the ordinary main pass loads those targets and draws the rest: what stayed in the chunks' bundles (hooked,
-//      vertex-hooked, morphed, impostor, glass and volume-faded draws), dynamic instances, blended items.
-//
-// Nothing is left out on the strength of an earlier frame: a cut, a teleport, a door or a new instance changes what is
-// drawn early, and so the cost, never the picture. Alpha-masked draws never occlude; shadows do not read any of this.
+// A source keeps its ranges of the pool while it lives: records, indirect draws and places in the instance lists. A
+// change is noticed as the next culled frame starts, before anything is encoded, and only the sources it touches are
+// written and recorded again. A chunk that leaves a source has its candidates emptied where they are. Ranges of
+// removed sources are reused, first fit; when none fits, or most of a pool is holes, everything is laid out again.
 
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, shaderChecks, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
@@ -36,7 +30,7 @@ import { drawOrder } from './static-world.ts';
 import { setSceneViewport, type RenderTargets } from './targets.ts';
 
 const NONE = 0xffffffff;
-const OCCLUDER = 0x1000000, SYMMETRIC = 0x2000000;
+const OCCLUDER = 0x1000000, SYMMETRIC = 0x2000000, CHUNK_MASK = 0xffffff;
 const CANDIDATE_WORDS = 8;
 /** A group's region of the order buffer starts on 256 bytes, the alignment of a storage binding's offset. */
 const REGION = 64;
@@ -44,6 +38,9 @@ const ARGS_BYTES = 20;
 const COUNTERS = 8;
 const COMPUTE = 4;
 const READBACKS = 3;
+// What a scene that edits change is given beyond what it holds as its buffers grow, so that commits find free ranges:
+// records, indirect draws, places in the instance lists, chunks. Under 1 MB a view.
+const SLACK: Readonly<Room> = { records: 4096, groups: 256, order: 256 * REGION, chunks: 128 };
 // A view whose culling hides under 1 in 32 of the instances it sees for IDLE_FRAMES frames draws without it, and counts
 // again every PROBE_EVERY frames with the compute passes alone; 1 in 16 hidden turns it back on. Without the counters
 // option the result is read back every SAMPLE_EVERY frames.
@@ -64,17 +61,76 @@ interface Source {
   resources: DrawResources;
   readonly instances: GPUBuffer;
   readonly transforms: GPUBuffer;
-  chunks: number[];
-  /** Records up to the last one an opaque or masked draw reaches, and the candidates of each. */
-  records: number;
+  readonly chunks: Set<number>;
+  /** The candidates of its records, group numbers counted from its first; a chunk that left has its own emptied. */
   data: Uint32Array<ArrayBuffer>;
   testable: number;
   groups: Group[];
-  /** Where its records and groups start in the pool. */
+  /** Its ranges of the pool and their sizes: records, indirect draws, places in the instance lists. */
   base: number;
   first: number;
+  orderBase: number;
+  records: number;
+  draws: number;
+  places: number;
+  /** The update that gave it these record places, whose history starts empty, and the last that changed its draws. */
+  born: number;
+  stamp: number;
   /** The box dispatch's span. */
   span: GPUBuffer | null;
+}
+
+/** Ranges of one of the pool's arrays: what is past `end` is free, and so are the holes below it. */
+class Ranges {
+  end = 0;
+  room = 0;
+  private holes: [number, number][] = [];
+  private free = 0;
+
+  /** Whether most of what the dispatches and buffers span is holes. */
+  get sparse(): boolean { return this.free * 2 > this.end; }
+
+  /** The first hole that takes `size`, else the space after the end; −1 when neither does. */
+  take(size: number): number {
+    if (size === 0) return 0;
+    for (let i = 0; i < this.holes.length; i++) {
+      const [at, length] = this.holes[i];
+      if (length < size) continue;
+      if (length === size) this.holes.splice(i, 1);
+      else this.holes[i] = [at + size, length - size];
+      this.free -= size;
+      return at;
+    }
+    if (this.end + size > this.room) return -1;
+    this.end += size;
+    return this.end - size;
+  }
+
+  give(at: number, size: number): void {
+    if (size === 0) return;
+    const holes = this.holes;
+    let i = 0;
+    while (i < holes.length && holes[i][0] < at) i++;
+    holes.splice(i, 0, [at, size]);
+    this.free += size;
+    // Holes that touch are one, and one that reaches the end is no hole.
+    for (let k = Math.max(0, i - 1); k < holes.length - 1 && k <= i; ) {
+      if (holes[k][0] + holes[k][1] !== holes[k + 1][0]) { k++; continue; }
+      holes[k][1] += holes[k + 1][1];
+      holes.splice(k + 1, 1);
+    }
+    const last = holes[holes.length - 1];
+    if (last && last[0] + last[1] === this.end) {
+      this.end = last[0];
+      this.free -= last[1];
+      holes.pop();
+    }
+  }
+
+  clear(): void {
+    this.end = this.free = 0;
+    this.holes = [];
+  }
 }
 
 interface Pipelines {
@@ -131,7 +187,7 @@ interface ViewState {
   suspended: boolean;
   lowSince: number;
   turned: number;
-  /** The layout of the pool its buffers and bundles were made for, and the room they have. */
+  /** The update of the pool its buffers and bundles were made for, and the room they have. */
   version: number;
   room: Room;
   /** Made again when the pool outgrows them: the admitted chunks, the history, arguments and lists, readbacks. */
@@ -142,7 +198,9 @@ interface ViewState {
   args: readonly GPUBuffer[];
   order: readonly GPUBuffer[];
   cull: readonly GPUBindGroup[];
-  bundles: readonly GPURenderBundle[][];
+  /** Each source's early and late bundle, and each phase's as executeBundles takes them. */
+  readonly drawn: Map<Source, (GPURenderBundle | null)[]>;
+  bundles: GPURenderBundle[][];
   pyramid: GPUBuffer | null;
   read: GPUBindGroup | null;
   levelGroups: GPUBindGroup[];
@@ -190,18 +248,22 @@ export class Occlusion {
   private readonly counters: boolean;
   /** By record buffer. */
   private readonly sources = new Map<GPUBuffer, Source>();
-  /** The draws of all sources, in the pool's order, and where each one's instances start in the order lists. */
-  private groups: Group[] = [];
-  private starts = new Uint32Array(0);
-  /** Records in the pool, and the room of its buffers. */
-  private records = 0;
-  private readonly room: Room = { records: 0, order: 0, groups: 0, chunks: 0 };
+  /** The pool's indirect draws by number, undefined where a number is free. */
+  private readonly draws: (Group | undefined)[] = [];
+  private readonly recordRanges = new Ranges();
+  private readonly drawRanges = new Ranges();
+  private readonly placeRanges = new Ranges();
+  private chunkRoom = 0;
   private candidates!: GPUBuffer;
   private startsBuffer!: GPUBuffer;
+  /** The indirect arguments with no instances, by draw number. */
+  private template = new Uint32Array(5);
   private version = 0;
-  /** Per chunk: what it was grouped from. A scene edit, or a view list that moves materials, records it again. */
+  /** Per chunk: what it was grouped from, its source, and the draws its list then held. */
   private readonly seenList: DrawList[] = [];
   private readonly seenBundle: (GPURenderBundle[] | null)[] = [];
+  private readonly sourceOf: (Source | undefined)[] = [];
+  private readonly seenDraws: Uint32Array[] = [];
   /** Per chunk: the bundle of its opaque draws that stay out of the indirect ones, or null. */
   private kept: (GPURenderBundle[] | null)[] = [];
   private chunkData = new Uint32Array(1);
@@ -210,7 +272,6 @@ export class Occlusion {
   private readonly uu: Uint32Array<ArrayBuffer>;
   private readonly zeros = new Uint32Array(COUNTERS);
   private readonly levelData = new Uint32Array(PYRAMID_LEVELS * 64);
-  private template = new Uint32Array(5);
   private readonly views = new WeakMap<ForwardPass, ViewState>();
   private readonly made: ViewState[] = [];
   private frame = 0;
@@ -240,43 +301,214 @@ export class Occlusion {
     return false;
   }
 
-  /** Groups the sources a change touched again and lays the pool out. Between frames' encoding, never inside a pass. */
+  /**
+   * Brings the pool to the chunks as they are. Between frames' encoding, never inside a pass: what it releases, the
+   * frames before have been submitted with.
+   */
   private update(): void {
-    const { world, mem } = this.scene, st = this.scene.edits?.statics;
-    const of = new Map<GPUBuffer, number[]>(), touched = new Set<GPUBuffer>();
-    for (let c = 0; c < world.chunkCount; c++) {
-      // A chunk a scene edit recorded has buffers of its own.
-      const own = st?.chunkObjects[c] as GPUBuffer[] | undefined;
-      const key = own?.length ? named(own, 'static instances') : this.instances;
-      let chunks = of.get(key);
-      if (!chunks) of.set(key, chunks = []);
-      chunks.push(c);
-      if (world.casterLists[c] !== this.seenList[c] || world.opaqueBundles[c] !== this.seenBundle[c]) touched.add(key);
-    }
-    for (const [key, source] of this.sources) {
-      const chunks = of.get(key);
-      if (chunks === undefined) {
-        release(mem, source.span);
-        this.sources.delete(key);
-      } else if (chunks.length !== source.chunks.length) touched.add(key);
-    }
+    const { world } = this.scene, st = this.scene.edits?.statics;
+    const group = new Set<Source>(), bind = new Set<Source>();
+    this.version++;
     this.kept.length = world.chunkCount;
-    for (const [key, chunks] of of) {
-      let source = this.sources.get(key);
-      if (source && !touched.has(key)) continue;
-      const first = chunks.find(c => world.casterLists[c].count > 0) ?? chunks[0];
-      const resources = st?.chunkResources[first] ?? world.resources;
-      if (!source) {
-        const transforms = key === this.instances ? this.transforms : named(st!.chunkObjects[chunks[0]] as GPUBuffer[], 'static transforms');
-        this.sources.set(key, source = { resources, instances: key, transforms, chunks, records: 0, data: new Uint32Array(0), testable: 0, groups: [], base: 0, first: 0, span: null });
+    for (let c = 0; c < world.chunkCount; c++) {
+      const list = world.casterLists[c], listed = list !== this.seenList[c];
+      if (!listed && world.opaqueBundles[c] === this.seenBundle[c]) continue;
+      this.seenList[c] = list;
+      this.seenBundle[c] = world.opaqueBundles[c];
+      let source = this.sourceOf[c];
+      // The same draws recorded again bind something new; other ones (a view list moves materials to other programs)
+      // are grouped again.
+      if (!listed) {
+        if (source) (sameDraws(list, this.seenDraws[c]) ? bind : group).add(source);
+        this.seenDraws[c] = list.data.slice(0, list.count * DRAW_FIELDS);
+        continue;
       }
-      source.resources = resources;
-      source.chunks = chunks;
-      this.group(source);
+      this.seenDraws[c] = list.data.slice(0, list.count * DRAW_FIELDS);
+      if (source) this.leave(source, c);
+      this.kept[c] = null;
+      source = undefined;
+      if (list.count > 0) {
+        // A chunk a scene edit recorded has buffers of its own.
+        const own = st?.chunkObjects[c] as GPUBuffer[] | undefined;
+        const key = own?.length ? named(own, 'static instances') : this.instances;
+        source = this.sources.get(key);
+        if (!source) {
+          const transforms = key === this.instances ? this.transforms : named(own!, 'static transforms');
+          this.sources.set(key, source = {
+            resources: world.resources, instances: key, transforms, chunks: new Set(), data: new Uint32Array(0), testable: 0, groups: [],
+            base: 0, first: 0, orderBase: 0, records: 0, draws: 0, places: 0, born: 0, stamp: 0, span: null,
+          });
+        }
+        source.chunks.add(c);
+        group.add(source);
+      }
+      this.sourceOf[c] = source;
     }
-    this.seenList.length = this.seenBundle.length = world.chunkCount;
-    for (let c = 0; c < world.chunkCount; c++) { this.seenList[c] = world.casterLists[c]; this.seenBundle[c] = world.opaqueBundles[c]; }
-    this.layout();
+    let full = this.candidates === undefined || world.chunkCount > this.chunkRoom;
+    const written: Source[] = [];
+    for (const source of bind) {
+      if (group.has(source) || source.chunks.size === 0) continue;
+      this.rebind(source);
+      source.stamp = this.version;
+    }
+    for (const source of group) {
+      if (source.chunks.size === 0) continue;
+      this.rebind(source, false);
+      this.group(source);
+      source.stamp = this.version;
+      written.push(source);
+      if (!full) full = !this.place(source);
+    }
+    if (full || this.recordRanges.sparse || this.drawRanges.sparse || this.placeRanges.sparse) this.layout();
+    else this.write(written);
+    let candidates = 0, groups = 0;
+    for (const source of this.sources.values()) { candidates += source.testable; groups += source.groups.length; }
+    this.stats.candidates = candidates;
+    this.stats.groups = groups;
+  }
+
+  /** What the source's draws bind, and the bundles of its chunks' other draws with it. */
+  private rebind(source: Source, record = true): void {
+    const { world } = this.scene, st = this.scene.edits?.statics;
+    for (const c of source.chunks) { source.resources = st?.chunkResources[c] ?? world.resources; break; }
+    if (!record) return;
+    for (const c of source.chunks) {
+      const list = world.casterLists[c], d = list.data, others = createDrawList(list.count);
+      for (let o = 0; o < list.count * DRAW_FIELDS; o += DRAW_FIELDS) {
+        if (!this.testable(d[o], d[o + 2])) pushDraw(others, d[o], d[o + 1], d[o + 2], d[o + 3], d[o + 4]);
+      }
+      this.kept[c] = others.count === 0 ? null : [this.bundle(`static.occlusion.chunk${c}`, others, source.resources)];
+    }
+  }
+
+  /** Takes a chunk out of its source: its candidates are emptied where they are, and a source left bare is freed. */
+  private leave(source: Source, chunk: number): void {
+    source.chunks.delete(chunk);
+    if (source.chunks.size === 0) {
+      this.free(source);
+      this.sources.delete(source.instances);
+      release(this.scene.mem, source.span);
+      return;
+    }
+    const u = source.data, records = u.length / CANDIDATE_WORDS;
+    const held = (k: number): boolean => u[k * CANDIDATE_WORDS + 3] !== NONE && (u[k * CANDIDATE_WORDS + 7] & CHUNK_MASK) === chunk;
+    for (let k = 0; k < records; k++) {
+      if (!held(k)) continue;
+      const from = k;
+      for (; k < records && held(k); k++) { u[k * CANDIDATE_WORDS + 3] = NONE; source.testable--; }
+      this.empty(source.base + from, k - from);
+    }
+  }
+
+  /** Marks records of the pool as holding nothing, which the cull skips. */
+  private empty(at: number, records: number): void {
+    if (records === 0 || this.candidates === undefined) return;
+    const data = new Uint32Array(records * CANDIDATE_WORDS);
+    for (let o = 3; o < data.length; o += CANDIDATE_WORDS) data[o] = NONE;
+    this.device.queue.writeBuffer(this.candidates, at * CANDIDATE_WORDS * 4, data);
+  }
+
+  private free(source: Source): void {
+    this.empty(source.base, source.records);
+    this.draws.fill(undefined, source.first, source.first + source.draws);
+    this.template.fill(0, source.first * 5, (source.first + source.draws) * 5);
+    this.recordRanges.give(source.base, source.records);
+    this.drawRanges.give(source.first, source.draws);
+    this.placeRanges.give(source.orderBase, source.places);
+    source.records = source.draws = source.places = 0;
+  }
+
+  /** Keeps the source's ranges when what it holds now fits them, else takes others; false when there are none. */
+  private place(source: Source): boolean {
+    const [records, draws, places] = sizes(source);
+    if (records <= source.records && draws <= source.draws && places <= source.places) return true;
+    this.free(source);
+    const base = this.recordRanges.take(records), first = this.drawRanges.take(draws), orderBase = this.placeRanges.take(places);
+    if (base < 0 || first < 0 || orderBase < 0) return false;
+    Object.assign(source, { base, first, orderBase, records, draws, places, born: this.version });
+    return true;
+  }
+
+  /** Lays every source out again, one after another, in buffers that have grown if they had to. */
+  private layout(): void {
+    const { mem, world } = this.scene, device = this.device;
+    const total = [0, 0, 0];
+    for (const source of this.sources.values()) sizes(source).forEach((n, i) => { total[i] += n; });
+    const edited = this.scene.edits !== null;
+    const grown = (room: number, need: number, key: keyof Room, least: number): number =>
+      (need <= room ? room : Math.max(least, Math.ceil((edited ? need * 1.5 + SLACK[key] : need) / least) * least));
+    const STORAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
+    const records = this.recordRanges, draws = this.drawRanges, places = this.placeRanges;
+    const recordRoom = grown(records.room, total[0], 'records', REGION), drawRoom = grown(draws.room, total[1], 'groups', 16);
+    if (this.candidates === undefined || recordRoom !== records.room) {
+      release(mem, this.candidates ?? null);
+      records.room = recordRoom;
+      this.candidates = createBuffer(device, mem, 'occlusion candidates', Math.max(REGION, recordRoom) * CANDIDATE_WORDS * 4, STORAGE | GPUBufferUsage.COPY_SRC);
+    }
+    if (this.startsBuffer === undefined || drawRoom !== draws.room) {
+      release(mem, this.startsBuffer ?? null);
+      draws.room = drawRoom;
+      this.startsBuffer = createBuffer(device, mem, 'occlusion starts', Math.max(16, drawRoom) * 8, STORAGE);
+      this.template = new Uint32Array(Math.max(16, drawRoom) * (ARGS_BYTES / 4));
+    }
+    places.room = grown(places.room, total[2], 'order', REGION);
+    this.chunkRoom = grown(this.chunkRoom, world.chunkCount, 'chunks', 16);
+    if (this.chunkData.length < this.chunkRoom) this.chunkData = new Uint32Array(this.chunkRoom);
+    records.clear(); draws.clear(); places.clear();
+    this.draws.length = 0;
+    this.template.fill(0);
+    for (const source of this.sources.values()) {
+      const [r, d, p] = sizes(source);
+      Object.assign(source, { base: records.take(r), first: draws.take(d), orderBase: places.take(p), records: r, draws: d, places: p, born: this.version, stamp: this.version });
+    }
+    this.write([...this.sources.values()]);
+    this.stats.layouts++;
+  }
+
+  /** Writes these sources' candidates, instance list starts and arguments, and has their world boxes computed. */
+  private write(sources: readonly Source[]): void {
+    const device = this.device, geometry = this.scene.arena.geometry;
+    let boxes: GPUComputePassEncoder | null = null, encoder: GPUCommandEncoder | null = null;
+    for (const source of sources) {
+      if (source.records === 0) continue;
+      // What the range holds past the source's own records is empty.
+      const data = new Uint32Array(source.records * CANDIDATE_WORDS);
+      for (let o = 3; o < data.length; o += CANDIDATE_WORDS) data[o] = NONE;
+      data.set(source.data);
+      for (let o = 3; o < data.length; o += CANDIDATE_WORDS) if (data[o] !== NONE) data[o] += source.first;
+      device.queue.writeBuffer(this.candidates, source.base * CANDIDATE_WORDS * 4, data);
+      const starts = new Uint32Array(source.draws * 2);
+      let place = source.orderBase;
+      this.draws.fill(undefined, source.first, source.first + source.draws);
+      this.template.fill(0, source.first * 5, (source.first + source.draws) * 5);
+      source.groups.forEach((g, i) => {
+        starts[i * 2] = place;
+        starts[i * 2 + 1] = source.base;
+        place += Math.ceil(g.count / REGION) * REGION;
+        const at = source.first + i;
+        this.draws[at] = g;
+        this.template[at * 5] = geometry.indexCount[g.geometry];
+        this.template[at * 5 + 2] = geometry.firstIndex[g.geometry];
+        this.template[at * 5 + 3] = geometry.baseVertex[g.geometry];
+      });
+      device.queue.writeBuffer(this.startsBuffer, source.first * 8, starts);
+      if (!boxes) {
+        encoder = device.createCommandEncoder({ label: 'occlusion boxes' });
+        boxes = encoder.beginComputePass({ label: 'occlusion boxes' });
+        boxes.setPipeline(this.pipelines.box);
+      }
+      source.span ??= createBuffer(device, this.scene.mem, 'occlusion span', 16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+      const length = source.data.length / CANDIDATE_WORDS;
+      device.queue.writeBuffer(source.span, 0, Uint32Array.of(source.base, length, 0, 0));
+      boxes.setBindGroup(0, device.createBindGroup({
+        label: 'occlusion boxes', layout: this.pipelines.boxes,
+        entries: [this.candidates, source.instances, source.transforms, source.span].map((b, binding) => ({ binding, resource: { buffer: b } })),
+      }));
+      boxes.dispatchWorkgroups(Math.ceil(length / 64));
+    }
+    if (!boxes) return;
+    boxes.end();
+    device.queue.submit([encoder!.finish()]);
   }
 
   /** A source's draws: the testable ones by what they bind, the others a bundle a chunk. */
@@ -322,63 +554,9 @@ export class Occlusion {
       u[o + 3] = index.get(group)!;
       u[o + 7] = chunkOf[k] | (group.occluder ? OCCLUDER : 0) | (arena.twinGeometry[mesh] >= 0 ? SYMMETRIC : 0);
     }
-    source.records = records;
+    // With nothing to test it takes no place in the pool.
     source.testable = testable;
-    source.data = u;
-  }
-
-  /** Puts the sources one after another in the pool, grows its buffers as needed and has the world boxes written. */
-  private layout(): void {
-    const { mem, world } = this.scene, device = this.device;
-    this.groups = [];
-    let records = 0, testable = 0, entries = 0;
-    for (const source of this.sources.values()) {
-      source.base = records;
-      source.first = this.groups.length;
-      records += source.records;
-      testable += source.testable;
-      for (const g of source.groups) this.groups.push(g);
-    }
-    this.starts = new Uint32Array(Math.max(1, this.groups.length) * 2);
-    for (const source of this.sources.values()) {
-      source.groups.forEach((g, i) => {
-        this.starts[(source.first + i) * 2] = entries;
-        this.starts[(source.first + i) * 2 + 1] = source.base;
-        entries += Math.ceil(g.count / REGION) * REGION;
-      });
-    }
-    this.records = records;
-    // Room to spare in a scene that edits change, so that few of them make buffers.
-    const spare = this.scene.edits === null ? 1 : 1.5;
-    const grow = (key: keyof Room, need: number, least: number): boolean => {
-      if (need <= this.room[key]) return false;
-      this.room[key] = Math.max(least, Math.ceil(need * spare / least) * least);
-      return true;
-    };
-    const STORAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
-    if (grow('records', records, REGION)) {
-      release(mem, this.candidates ?? null);
-      this.candidates = createBuffer(device, mem, 'occlusion candidates', this.room.records * CANDIDATE_WORDS * 4, STORAGE | GPUBufferUsage.COPY_SRC);
-    }
-    if (grow('groups', this.groups.length, 16)) {
-      release(mem, this.startsBuffer ?? null);
-      this.startsBuffer = createBuffer(device, mem, 'occlusion starts', this.room.groups * 8, STORAGE);
-    }
-    grow('order', entries, REGION);
-    grow('chunks', world.chunkCount, 16);
-    if (this.chunkData.length < this.room.chunks) this.chunkData = new Uint32Array(this.room.chunks);
-    device.queue.writeBuffer(this.startsBuffer, 0, this.starts);
-    this.template = new Uint32Array(Math.max(1, this.groups.length) * (ARGS_BYTES / 4));
-    const geometry = this.scene.arena.geometry;
-    this.groups.forEach((g, i) => {
-      this.template[i * 5] = geometry.indexCount[g.geometry];
-      this.template[i * 5 + 2] = geometry.firstIndex[g.geometry];
-      this.template[i * 5 + 3] = geometry.baseVertex[g.geometry];
-    });
-    this.boxes();
-    this.version++;
-    this.stats.candidates = testable;
-    this.stats.groups = this.groups.length;
+    source.data = testable === 0 ? new Uint32Array(0) : u;
   }
 
   /** Compiles the compute pipelines as load work, then groups the world's static draws. */
@@ -418,29 +596,6 @@ export class Occlusion {
     return enc.finish();
   }
 
-  /** Writes the candidates and their world boxes, a dispatch a source. */
-  private boxes(): void {
-    const device = this.device, encoder = device.createCommandEncoder({ label: 'occlusion boxes' });
-    const pass = encoder.beginComputePass({ label: 'occlusion boxes' });
-    pass.setPipeline(this.pipelines.box);
-    for (const source of this.sources.values()) {
-      const data = source.data.slice();
-      for (let o = 3; o < data.length; o += CANDIDATE_WORDS) if (data[o] !== NONE) data[o] += source.first;
-      device.queue.writeBuffer(this.candidates, source.base * CANDIDATE_WORDS * 4, data);
-      // With nothing to test its stretch of the pool is marked empty, and there is no box to write.
-      if (source.testable === 0) continue;
-      source.span ??= createBuffer(device, this.scene.mem, 'occlusion span', 16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-      device.queue.writeBuffer(source.span, 0, Uint32Array.of(source.base, source.records, 0, 0));
-      pass.setBindGroup(0, device.createBindGroup({
-        label: 'occlusion boxes', layout: this.pipelines.boxes,
-        entries: [this.candidates, source.instances, source.transforms, source.span].map((b, binding) => ({ binding, resource: { buffer: b } })),
-      }));
-      pass.dispatchWorkgroups(Math.ceil(source.records / 64));
-    }
-    pass.end();
-    device.queue.submit([encoder.finish()]);
-  }
-
   private createView(pass: ForwardPass): ViewState {
     const mem = pass.volumeMemory ?? this.scene.mem;
     const device = this.device;
@@ -462,7 +617,7 @@ export class Occlusion {
     }
     const s: ViewState = {
       uniform, counters, levels, frames: 0, suspended: false, lowSince: 0, turned: 0, version: -1, room: { records: 0, order: 0, groups: 0, chunks: 0 }, sized: [],
-      admitted: counters, visible: counters, args: [], order: [], cull: [], bundles: [], pyramid: null, read: null, levelGroups: [], source: null,
+      admitted: counters, visible: counters, args: [], order: [], cull: [], drawn: new Map(), bundles: [[], []], pyramid: null, read: null, levelGroups: [], source: null,
       sourceView: null, width: 0, height: 0, levelCount: 0, mem, readbacks: [], earlyDesc, lateDesc, cullDesc, buildDesc,
       timer: timed && { querySet: timed.querySet, endOfPassWriteIndex: timed.endOfPassWriteIndex },
     };
@@ -470,41 +625,54 @@ export class Occlusion {
     return s;
   }
 
-  /** Brings a view's buffers, bind groups and bundles to the pool's layout. */
+  /**
+   * Brings a view's buffers, bind groups and bundles to the pool, however many updates it has not seen: the history of
+   * records that changed hands is emptied, and the sources whose draws changed are recorded again.
+   */
   private fit(s: ViewState): void {
-    const room = this.room, have = s.room;
+    const have = s.room;
+    const room: Room = { records: this.recordRanges.room, order: this.placeRanges.room, groups: this.drawRanges.room, chunks: this.chunkRoom };
+    let since = s.version;
     if (have.records < room.records || have.order < room.order || have.groups < room.groups || have.chunks < room.chunks) {
       // The frames that used the old ones are submitted, so they may go now, as a scene edit's own buffers do.
       for (const b of s.sized) release(s.mem, b);
       s.sized = [];
+      s.drawn.clear();
+      since = this.version;
       const STORAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
       const buffer = (label: string, size: number, usage: number = STORAGE): GPUBuffer => {
         s.sized.push(createBuffer(this.device, s.mem, label, size, usage));
         return s.sized[s.sized.length - 1];
       };
       s.admitted = buffer('occlusion chunks', room.chunks * 4);
-      s.visible = buffer('occlusion history', room.records * 4, STORAGE | GPUBufferUsage.COPY_SRC);
-      s.args = ['early', 'late'].map(p => buffer(`occlusion ${p} arguments`, room.groups * ARGS_BYTES, STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_SRC));
-      s.order = ['early', 'late'].map(p => buffer(`occlusion ${p} instances`, room.order * 4));
+      s.visible = buffer('occlusion history', Math.max(REGION, room.records) * 4, STORAGE | GPUBufferUsage.COPY_SRC);
+      s.args = ['early', 'late'].map(p => buffer(`occlusion ${p} arguments`, Math.max(16, room.groups) * ARGS_BYTES, STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_SRC));
+      s.order = ['early', 'late'].map(p => buffer(`occlusion ${p} instances`, Math.max(REGION, room.order) * 4));
       s.readbacks = Array.from({ length: READBACKS }, () => ({
-        buffer: buffer('occlusion readback', COUNTERS * 4 + room.groups * ARGS_BYTES * 2, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST),
+        buffer: buffer('occlusion readback', COUNTERS * 4 + Math.max(16, room.groups) * ARGS_BYTES * 2, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST),
         state: 'free' as const, frame: 0, of: 0, groups: 0,
       }));
       Object.assign(have, room);
     }
+    const live = new Set(this.sources.values());
+    for (const source of s.drawn.keys()) if (!live.has(source)) s.drawn.delete(source);
+    for (const source of live) {
+      if (source.born > since && source.records > 0) this.device.queue.writeBuffer(s.visible, source.base * 4, new Uint32Array(source.records));
+      if (source.stamp > since || !s.drawn.has(source)) s.drawn.set(source, [0, 1].map(phase => this.record(source, phase, s.args[phase], s.order[phase])));
+    }
+    s.bundles = [0, 1].map(phase => [...live].flatMap(source => s.drawn.get(source)![phase] ?? []));
     s.cull = [0, 1].map(phase => this.device.createBindGroup({
       label: 'occlusion cull', layout: this.pipelines.cull,
       entries: [s.uniform, this.candidates, this.startsBuffer, s.admitted, s.visible, s.args[phase], s.order[phase], s.counters]
         .map((b, binding) => ({ binding, resource: { buffer: b } })),
     }));
-    s.bundles = [0, 1].map(phase => this.record(phase, s.args[phase], s.order[phase]));
     s.version = this.version;
   }
 
-  /** The phase's indirect draws as one bundle, encoded by encodeDraws with each draw turned indirect. */
-  private record(phase: number, args: GPUBuffer, order: GPUBuffer): GPURenderBundle[] {
+  /** A source's indirect draws of one phase as a bundle, encoded by encodeDraws with each draw turned indirect. */
+  private record(source: Source, phase: number, args: GPUBuffer, order: GPUBuffer): GPURenderBundle | null {
     const forward = this.host.forward;
-    if (!this.groups.some(g => phase === 1 || g.occluder)) return [];
+    if (source.testable === 0 || !source.groups.some(g => phase === 1 || g.occluder)) return null;
     const device = this.device;
     const enc = device.createRenderBundleEncoder({
       label: `static.occlusion.${phase === 0 ? 'early' : 'late'}`, colorFormats: [this.scene.colorFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: forward.sampleCount,
@@ -519,28 +687,28 @@ export class Occlusion {
       // encodeDraws passes the draw's number as its first instance.
       drawIndexed: (_count: number, _instances: number, _first: number, _base: number, draw: number) => {
         enc.setBindGroup(2, binds[draw]);
-        enc.drawIndexedIndirect(args, draw * ARGS_BYTES);
+        enc.drawIndexedIndirect(args, (source.first + draw) * ARGS_BYTES);
       },
     } as unknown as GPURenderBundleEncoder;
-    for (const source of this.sources.values()) {
-      const list: DrawList = createDrawList(source.groups.length);
-      source.groups.forEach((g, i) => {
-        if (phase === 0 && !g.occluder) return;
-        const at = source.first + i;
-        binds[at] = device.createBindGroup({
-          label: 'draw.static.occlusion', layout: forward.drawLayout,
-          entries: [
-            { binding: 0, resource: { buffer: source.instances } },
-            { binding: 1, resource: { buffer: source.transforms } },
-            { binding: 2, resource: { buffer: this.joints } },
-            { binding: 3, resource: { buffer: order, offset: this.starts[at * 2] * 4, size: Math.ceil(g.count / REGION) * REGION * 4 } },
-          ],
-        });
-        pushDraw(list, g.variant, g.bindGroup, g.geometry, at, 1);
+    const list: DrawList = createDrawList(source.groups.length);
+    let place = source.orderBase;
+    source.groups.forEach((g, i) => {
+      const size = Math.ceil(g.count / REGION) * REGION, at = place;
+      place += size;
+      if (phase === 0 && !g.occluder) return;
+      binds[i] = device.createBindGroup({
+        label: 'draw.static.occlusion', layout: forward.drawLayout,
+        entries: [
+          { binding: 0, resource: { buffer: source.instances } },
+          { binding: 1, resource: { buffer: source.transforms } },
+          { binding: 2, resource: { buffer: this.joints } },
+          { binding: 3, resource: { buffer: order, offset: at * 4, size: size * 4 } },
+        ],
       });
-      if (list.count > 0) encodeDraws(indirect, list, 0, list.count, source.resources);
-    }
-    return [enc.finish()];
+      pushDraw(list, g.variant, g.bindGroup, g.geometry, i, 1);
+    });
+    encodeDraws(indirect, list, 0, list.count, source.resources);
+    return enc.finish();
   }
 
   /**
@@ -564,7 +732,7 @@ export class Occlusion {
     this.stats.suspended = s.suspended;
     if (s.suspended && s.frames % PROBE_EVERY !== 0) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
     if (this.changed()) this.update();
-    if (this.groups.length === 0) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
+    if (this.stats.candidates === 0) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
     if (s.version !== this.version) this.fit(s);
     if (s.suspended) return this.probe(s, pass, encoder, world, vis, dyn, dynResources, t);
     const main = pass.split ? pass.descA : pass.desc;
@@ -623,8 +791,8 @@ export class Occlusion {
     this.chunkData.fill(0);
     for (let i = 0; i < vis.visibleCount; i++) this.chunkData[vis.visible[i]] = 1;
     queue.writeBuffer(s.admitted, 0, this.chunkData, 0, this.scene.world.chunkCount);
-    queue.writeBuffer(s.args[0], 0, this.template);
-    queue.writeBuffer(s.args[1], 0, this.template);
+    queue.writeBuffer(s.args[0], 0, this.template, 0, this.drawRanges.end * 5);
+    queue.writeBuffer(s.args[1], 0, this.template, 0, this.drawRanges.end * 5);
     queue.writeBuffer(s.counters, 0, this.zeros);
     this.sizePyramid(s, t);
     this.uniforms(s);
@@ -640,7 +808,7 @@ export class Occlusion {
     c.setPipeline(this.pipelines.early);
     c.setBindGroup(0, s.cull[0]);
     c.setBindGroup(1, s.read);
-    c.dispatchWorkgroups(Math.ceil(this.records / 64));
+    c.dispatchWorkgroups(Math.ceil(this.recordRanges.end / 64));
     c.end();
 
     let p = encoder.beginRenderPass(s.earlyDesc);
@@ -663,7 +831,7 @@ export class Occlusion {
     c.setPipeline(this.pipelines.late);
     c.setBindGroup(0, s.cull[1]);
     c.setBindGroup(1, s.read);
-    c.dispatchWorkgroups(Math.ceil(this.records / 64));
+    c.dispatchWorkgroups(Math.ceil(this.recordRanges.end / 64));
     c.end();
     if (this.counters || s.suspended || s.frames % SAMPLE_EVERY === 0) this.copyCounters(encoder, s);
   }
@@ -677,7 +845,7 @@ export class Occlusion {
       const row = p >> 1, sign = p === 4 || (p & 1) ? -1 : 1;
       for (let c = 0; c < 4; c++) f[16 + p * 4 + c] = f[c * 4 + 3] + sign * f[c * 4 + row];
     }
-    f[40] = s.width; f[41] = s.height; f[42] = s.levelCount; f[43] = this.records;
+    f[40] = s.width; f[41] = s.height; f[42] = s.levelCount; f[43] = this.recordRanges.end;
     this.uu[44] = this.fault.limit;
   }
 
@@ -749,12 +917,12 @@ export class Occlusion {
   private copyCounters(encoder: GPUCommandEncoder, s: ViewState): void {
     const to = s.readbacks.find(r => r.state === 'free');
     if (!to) return;
-    const args = Math.max(1, this.groups.length) * ARGS_BYTES;
+    const args = Math.max(1, this.drawRanges.end) * ARGS_BYTES;
     encoder.copyBufferToBuffer(s.counters, 0, to.buffer, 0, COUNTERS * 4);
     encoder.copyBufferToBuffer(s.args[0], 0, to.buffer, COUNTERS * 4, args);
     encoder.copyBufferToBuffer(s.args[1], 0, to.buffer, COUNTERS * 4 + args, args);
     to.state = 'encoded';
-    to.groups = this.groups.length;
+    to.groups = this.drawRanges.end;
     to.frame = this.frame;
     to.of = s.frames;
   }
@@ -766,6 +934,8 @@ export class Occlusion {
       r.state = 'mapping';
       const frame = r.frame, of = r.of;
       r.buffer.mapAsync(GPUMapMode.READ).then(() => {
+        // Released since: with the scene, or for a larger one.
+        if (s.mem.released || !s.readbacks.includes(r)) return;
         const words = new Uint32Array(r.buffer.getMappedRange());
         // Counts from before the view last turned say nothing about it now.
         if (of > s.turned) this.weigh(s, of, words[0] - words[1], words[2]);
@@ -810,8 +980,9 @@ export class Occlusion {
   async readHidden(): Promise<HiddenStatic[]> {
     const s = this.last, out: HiddenStatic[] = [];
     if (s === null || !this.stats.active || s.mem.released) return out;
-    if (s.version !== this.version || this.records === 0) return out;
-    const records = this.records, history = records * 4, boxes = records * CANDIDATE_WORDS * 4, groups = this.groups;
+    const records = this.recordRanges.end;
+    if (s.version !== this.version || records === 0) return out;
+    const history = records * 4, boxes = records * CANDIDATE_WORDS * 4, draws = this.draws.slice();
     const to = createBuffer(this.device, s.mem, 'occlusion hidden readback', history + boxes, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST);
     const encoder = this.device.createCommandEncoder({ label: 'occlusion hidden' });
     encoder.copyBufferToBuffer(s.visible, 0, to, 0, history);
@@ -824,7 +995,7 @@ export class Occlusion {
       for (let k = 0; k < records; k++) {
         const o = k * CANDIDATE_WORDS;
         if (seen[k] !== 2 || u[o + 3] === NONE) continue;
-        out.push({ record: k, geometry: groups[u[o + 3]].geometry, min: [f[o], f[o + 1], f[o + 2]], max: [f[o + 4], f[o + 5], f[o + 6]] });
+        out.push({ record: k, geometry: draws[u[o + 3]]!.geometry, min: [f[o], f[o + 1], f[o + 2]], max: [f[o + 4], f[o + 5], f[o + 6]] });
       }
       to.unmap();
     } catch (error) {
@@ -848,12 +1019,27 @@ export class Occlusion {
     for (const v of this.made) {
       if (v.mem.released) continue;
       for (const b of [v.uniform, v.counters, v.levels, v.pyramid, ...v.sized]) release(v.mem, b);
+      v.readbacks = [];
     }
     this.made.length = 0;
     this.sources.clear();
     this.stats.active = false;
     this.stats.reason = 'removed';
   }
+}
+
+/** What the source takes of the pool: records, indirect draws, places in the instance lists. */
+function sizes(source: Source): [number, number, number] {
+  let places = 0;
+  for (const g of source.groups) places += Math.ceil(g.count / REGION) * REGION;
+  return [source.data.length / CANDIDATE_WORDS, source.groups.length, places];
+}
+
+/** Whether a list holds the draws it held. */
+function sameDraws(list: DrawList, seen: Uint32Array): boolean {
+  if (seen.length !== list.count * DRAW_FIELDS) return false;
+  for (let i = 0; i < seen.length; i++) if (seen[i] !== list.data[i]) return false;
+  return true;
 }
 
 /** The buffer of that label among a scene's or a chunk's objects (static-world.ts, renderer.ts make one of each). */

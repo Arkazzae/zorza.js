@@ -320,6 +320,92 @@ test('a scene destroyed while a commit is being built takes the culling with it'
   });
 });
 
+/**
+ * Keeps what writeBuffer put into the pool's candidates and into each view's history: the fake device runs no shader,
+ * so this is what a cull would read.
+ */
+function watch(fake: FakeWebGpu): { held: () => number; zeroed: Map<object, Set<number>> } {
+  const device = fake.device() as unknown as GPUDevice, write = device.queue.writeBuffer.bind(device.queue);
+  let candidates: Uint32Array | null = null, of: object | null = null, end = 0;
+  const zeroed = new Map<object, Set<number>>();
+  device.queue.writeBuffer = (buffer, offset, data, from?, size?) => {
+    const b = buffer as GPUBuffer & { label: string; size: number };
+    if (b.label === 'occlusion candidates') {
+      if (of !== b) { of = b; candidates = new Uint32Array(b.size / 4); }
+      candidates!.set(data as Uint32Array, offset / 4);
+    }
+    if (b.label === 'occlusion uniform') end = new Float32Array((data as ArrayBuffer))[43];
+    if (b.label === 'occlusion history') {
+      let records = zeroed.get(b);
+      if (!records) zeroed.set(b, records = new Set());
+      for (let k = 0; k < (data as Uint32Array).length; k++) records.add(offset / 4 + k);
+    }
+    write(buffer, offset, data, from, size);
+  };
+  // Candidates the cull would test: 8 words each, the fourth the group, the last the chunk and flags.
+  const held = (): number => {
+    let n = 0;
+    for (let o = 0; o < end * 8; o += 8) if (candidates![o + 3] !== 0xffffffff) n++;
+    return n;
+  };
+  return { held, zeroed };
+}
+
+test('ranges that sources leave are emptied and taken again, and the pool is laid out anew only when it must', async () => {
+  await withEngine(async (engine, fake) => {
+    const { scene } = await frame(engine, { editable: true });
+    const pool = watch(fake);
+    const culling = await createOcclusionCulling(scene);
+    const check = (what: string, layouts: number): void => {
+      step(engine, scene);
+      assert.equal(culling.stats.candidates, records(scene), what);
+      assert.equal(pool.held(), records(scene), `${what}: no stale record is left to test`);
+      assert.equal(culling.stats.layouts, layouts, what);
+    };
+    check('the build', 1);
+    await commit(engine, scene, (e) => { for (let c = 0; c < 20; c++) e.addStatics(level(10 + c, 100 + c)); });
+    check('twenty cells, in the room to spare', 1);
+    await commit(engine, scene, (e) => e.removeStatics(105));
+    check('one removed', 1);
+    await commit(engine, scene, (e) => e.addStatics([{ mesh: 1, position: [800, 0, -5], materials: [0], group: 200 }]));
+    check('another mesh in the freed range', 1);
+    await commit(engine, scene, (e) => { e.removeStatics(200); e.addStatics(level(15, 201)); });
+    check('removed and added in one commit', 1);
+    await commit(engine, scene, (e) => { e.removeStatics(0); });
+    check('the build chunks left in place', 1);
+    await commit(engine, scene, (e) => { for (let c = 0; c < 15; c++) e.removeStatics(100 + c); });
+    check('mostly holes', 2);
+    culling.remove();
+    scene.destroy();
+  });
+});
+
+test('a view that has not drawn through several commits takes all of them up', async () => {
+  await withEngine(async (engine, fake, recorded) => {
+    const { scene, camera } = await frame(engine, { editable: true });
+    const pool = watch(fake);
+    const list = await engine.prepareViews(scene, [{ camera: engine.createCamera(), rect: { x: 0, y: 0, width: 32, height: 48 } }]);
+    const culling = await createOcclusionCulling(scene);
+    let time = 1000;
+    const main = (): void => { engine.frame(scene, camera, time += 16); };
+    const views = (): void => { engine.frameViews(scene, list, time += 16); };
+    main(); views(); main(); views();
+    assert.equal(pool.zeroed.size, 0, 'a fresh history needs no emptying');
+    await commit(engine, scene, (e) => e.addStatics(level(3, 1)));
+    main();
+    await commit(engine, scene, (e) => e.addStatics(level(4, 2)));
+    main();
+    pool.zeroed.clear();
+    recorded.bundles.clear();
+    views();
+    const late = [...pool.zeroed.values()];
+    assert.equal(late.length, 1);
+    assert.equal(late[0].size, 6, 'both new cells start with no history');
+    assert.equal(recorded.bundles.get('static.occlusion.late'), 2, 'the last new source recorded, both its draws');
+    assert.equal(culling.stats.candidates, records(scene));
+  });
+});
+
 test('a view whose culling hides next to nothing draws without it, counts now and then, and takes it up again', async () => {
   await withEngine(async (engine, fake, recorded) => {
     // What the counters read back: instances admitted, outside the view, hidden.
