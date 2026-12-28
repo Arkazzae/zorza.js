@@ -59,6 +59,7 @@ An edge that two polygons share can be crossed. Every other edge is a wall. Poly
 - A point off the mesh moves to the nearest point of it. The distance includes height, so of two floors one over another the nearer one is taken. Pass the point of the character's feet, not of its centre.
 - A point on the line of a closed door, or where two parts of the floor touch at one point, has floor on two sides. A route never ends there: its end lies 1 mm inside the side it arrives on, so the next query from there starts on that side, and `goalMoved` says 0.001 for a goal on such a line. A start given exactly there is taken to be on the side of the polygon listed first.
 - A point within about a nanometre of an edge or a corner counts as on it. The distance grows with the longest edge of the mesh, to 0.2 µm for an edge of 1 km.
+- A little further from a line than that, the answer can still be wrong. This takes a sight line that passes a corner within about 0.3 nm for each metre of its length. Such a route can end on the wrong side of a closed door's corner, or be called `'unreachable'` on open floor.
 - The cost of a query grows with the area between the start and the goal, not with the size of the mesh. An unreachable goal reads the whole reachable part for the nearest point.
 
 ## `new RouteFollower(character, finder, options)`
