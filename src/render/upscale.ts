@@ -16,6 +16,12 @@ export interface UpscalerScene {
   readonly destroyed: boolean;
 }
 
+/** What createUpscaler may be given besides the scene. */
+export interface UpscalerOptions {
+  /** Upscaler.maxBytes at the start. No limit by default. */
+  readonly maxBytes?: number;
+}
+
 /** What Upscaler.view takes: the list Engine.prepareViews returned. */
 export interface UpscalerViews {
   readonly views: readonly { readonly destination?: number; readonly temporalScale?: number; readonly upscale?: boolean }[];
@@ -31,15 +37,21 @@ export interface UpscalerViews {
 export interface Upscaler {
   /** Set false to draw as without the upscaler, at no upscaling cost. True at the start. */
   enabled: boolean;
+  /**
+   * The most bytes of textures the upscaler holds, over the engine's own picture and all views together: 48 a pixel of
+   * the output at scale 1. What would pass it is drawn without upscaling, reason 'memory'. Infinity: no limit.
+   */
+  maxBytes: number;
   /** True in frames the upscaler draws: Engine.frame's picture, or any view of a list's. */
   readonly active: boolean;
   /**
    * Why it does not draw: the WebGL 2 backend, a multisampled main pass (createEngine's `msaa: 1` is needed),
    * PostSettings.dynamicResolution or its textures being made (a few frames at the start); and for a camera view, its
-   * `upscale: false` ('off'), a temporalScale of its own, a texture destination, or a side under 64 pixels ('small').
+   * `upscale: false` ('off'), a temporalScale of its own, a texture destination, or a side under 64 pixels ('small'); and for either, textures that would pass maxBytes or that the
+   * device refuses ('memory').
    * '' while it draws or is disabled. After Engine.frameViews it says what that list's canvas views did.
    */
-  readonly reason: '' | 'webgl2' | 'multisampled' | 'dynamic-resolution' | 'loading' | 'off' | 'temporal-view' | 'texture-view' | 'small';
+  readonly reason: '' | 'webgl2' | 'multisampled' | 'dynamic-resolution' | 'loading' | 'off' | 'temporal-view' | 'texture-view' | 'small' | 'memory';
   /** The mip level bias material textures are sampled with: log2(renderScale) - 1 below scale 1, else 0. */
   readonly mipBias: number;
   /** What it does with view `index` of a prepared list: one live object per view. */
@@ -61,7 +73,9 @@ const engines = new WeakSet<object>();
  * const upscaler = await createUpscaler(scene);
  * engine.post.renderScale = 0.67;
  */
-export async function createUpscaler(scene: UpscalerScene): Promise<Upscaler> {
+export async function createUpscaler(scene: UpscalerScene, options: UpscalerOptions = {}): Promise<Upscaler> {
+  const maxBytes = options.maxBytes ?? Infinity;
+  if (!(maxBytes >= 0)) fail('createUpscaler: maxBytes must be a number of bytes, 0 or more');
   if (scene === null || typeof scene !== 'object') fail('createUpscaler: give the scene createScene returned');
   if (scene.destroyed) fail('createUpscaler: the scene was destroyed');
   const core = (scene as unknown as { readonly internal?: SceneCore }).internal;
@@ -83,7 +97,7 @@ export async function createUpscaler(scene: UpscalerScene): Promise<Upscaler> {
     if (why !== null) s.reason = inert || why;
     return s;
   };
-  const state: UpscalerState & Upscaler = { enabled: true, active: false, reason: inert, mipBias: 0, status, view, remove: () => {} };
+  const state: UpscalerState & Upscaler = { enabled: true, active: false, reason: inert, mipBias: 0, maxBytes, status, view, remove: () => {} };
   // An upscaler that cannot draw holds nothing.
   if (renderer === null || inert !== '') return state;
   const mem = createMemory(core.mem);
