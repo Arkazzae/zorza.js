@@ -766,6 +766,9 @@ export interface MaterialHook {
   readonly vertex: boolean;
   /** It declares `fn light` (hooks.ts HookDef.light), which an unlit material has no light loops for. */
   readonly light?: boolean;
+  /** Its surface function writes the ambient or reflection output (HookDef), which an unlit material has no terms for. */
+  readonly ambient?: boolean;
+  readonly reflection?: boolean;
   readonly adjustUv?: boolean;
   readonly params: readonly HookParam[];
   readonly textures: readonly string[];

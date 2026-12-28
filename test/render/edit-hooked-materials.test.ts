@@ -298,15 +298,15 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   });
 
   on('what a hooked material cannot be is refused at the call that stages it, with createScene\'s message', undefined, async ({ engine, draw }, create) => {
-    const hooks = [SWAY, TINT, LIT, HEAT];
+    const glow: HookDesc = { name: 'glow', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.ambient = vec3f(1.0); return o; }' };
+    const hooks = [SWAY, TINT, LIT, HEAT, glow];
     const scene = await create(content(), { hooks });
     draw(scene);
     const edit = scene.edit();
     const cases: [MaterialDesc, RegExp][] = [
       [{ name: 'm', hook: 'wind' }, /material 1 \(m\): hook 'wind' is not one of the scene's hooks \(SceneOptions\.hooks\)/],
-      [{ name: 'm', hook: 'sway', alphaMode: 'additive' } as MaterialDesc, /material 1 \(m\): hook 'sway': an additive material cannot take a hook yet/],
       [{ name: 'm', hook: 'sway', glass: { transmission: 1 } }, /material 1 \(m\): hook 'sway': a glass material cannot take a hook yet/],
-      [{ name: 'm', hook: 'lit', unlit: true }, /material 1 \(m\): hook 'lit' has a light function/],
+      [{ name: 'm', hook: 'glow', unlit: true }, /material 1 \(m\): hook 'glow' writes ambient or reflection light/],
       [{ name: 'm', hook: 'sway', hookParams: { speed: 1 } }, /material 1 \(m\): hookParams: 'speed' is not a parameter of hook 'sway' \(k\)/],
       [{ name: 'm', hook: 'sway', hookParams: { k: [1, 2] } }, /material 1 \(m\): hookParams: k is a f32, which takes a number/],
       [{ name: 'm', hook: 'sway', hookTextures: { colour: 0 } }, /material 1 \(m\): hookTextures: 'colour' is not a texture of hook 'sway'/],

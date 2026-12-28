@@ -143,7 +143,6 @@ test('what slice 1 does not draw is refused at createScene, naming the material 
   const { engine, restore } = await start();
   try {
     await assert.rejects(engine.createScene(content({ hook: 'nope' }), { hooks: [SWAY] }), /material 1 \(flag\): hook 'nope' is not one of the scene's hooks \(SceneOptions\.hooks\)/);
-    await assert.rejects(engine.createScene(content({ hook: 'sway', alphaMode: 'additive' }), { hooks: [SWAY] }), /material 1 \(flag\): hook 'sway': an additive material cannot take a hook yet/);
     const morph = { ...flag, morph: { targetCount: 1, attributes: 1, deltas: new Uint8Array(3 * 4 * 2 * 4), scales: [1, 0, 0] } };
     await assert.rejects(engine.createScene(content({ hook: 'sway' }, { meshes: [ground, morph] } as Partial<SceneContent>), { hooks: [SWAY] }),
       /mesh 1 \(flag\): material 1 \(flag\) has a hook, which cannot draw a mesh with morph targets yet/);

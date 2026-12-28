@@ -33,6 +33,26 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 | `textureTypes` | Default none. From 0.9.0, the shape of a name in `textures`: `'3d'` declares `texture_3d<f32>`, `'2d-array'` declares `texture_2d_array<f32>`. The material must give a typed texture of that shape |
 | `instance` | Default none. The instance fields the hook reads (`SceneOptions.instanceFields`), by name and type: the first fields of the scene's layout, in its order. The hook reads them as `v.instance.<name>` and `s.instance.<name>` |
 
+### Ambient and reflected light from a surface hook
+
+From 0.9.0 a surface function may write two more fields of `SurfaceHookIn`, for light the game computes itself, such as a room's own irradiance or a reflection probe:
+
+| Field | Replaces | Taken through |
+|---|---|---|
+| `ambient: vec3f` | The engine's ambient light for this surface: the ambient cube, the environment's irradiance, lightmaps and the irradiance grid | The material's diffuse part and `occlusion`, as the engine's own |
+| `reflection: vec3f` | The environment's specular light, the coat's too, whatever the environment and its intensity | The material's specular terms and `occlusion`, as the engine's own |
+
+```wgsl
+fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
+  var o = s;
+  o.ambient = roomIrradiance(s.world, o.normal);
+  o.reflection = probeRadiance(s.world, o.normal, o.roughness);
+  return o;
+}
+```
+
+A field starts negative, and a fragment that leaves its `x` negative takes the engine's value. Put light that is emitted in `emissive`, which occlusion does not darken. The engine has a field only when the source names it (`.ambient`, `.reflection`), so another hook keeps its shader. A light function reads the values the surface function wrote. An unlit material refuses such a hook.
+
 ### Compact attribute formats
 
 From 0.9.0 an attribute's `format` says how its stream is stored on the GPU. The hook reads `f32` to `vec4f` as with `float32`:
@@ -72,7 +92,7 @@ Camera and shadow culling account for the materials actually assigned to the ins
 - `instance` fields come from the instance: `AddOptions.params`, `StaticInstanceDesc.fields`, `h.params[name] = value` and the bulk `scene.fields` view set them, so instances sharing a mesh, a material and a draw can each sway in their own direction, at their own phase and with their own wear. A hook's fields must be the first fields of every scene that registers it, in the same order and types, as its pipelines live for the engine's life: `createScene` refuses a scene whose layout does not start with them, naming the hook. A surface hook's attributes and field `vec4f`s share 6 varyings. A static with `fields` is drawn instanced, never merged.
 - The source keeps to a portable subset of WGSL, so the same hook can run on WebGL 2. The subset leaves out `f16`, pointers, atomics, runtime-sized arrays, recursion, `discard`, `textureGather`, comparison and storage textures, 4 × 8 pack functions, `arrayLength`, and workgroup and subgroup operations. `createScene` reports a hook that leaves it, or that WebGPU's compiler refuses, at the hook's own line and column.
 - Hooked materials draw with pipelines of their own, compiled while the scene loads. An engine has 341 combinations of hook (or definition) and material features for its life. A [scene edit](scene.md#scene-edits) can add materials that name a hook of the scene. Statics drawn with a vertex hook are never merged, and a scene with casting vertex hooks redraws its shadow maps every frame.
-- On WebGL 2 a hook draws as on WebGPU: its vertex, surface and light functions, parameters, vertex attributes, instance fields, textures, user values and shadows; `createScene` refuses what it does not draw there yet, naming the hook. Portable hooks support per-axis instance scale (`MeshDesc.stretch`) and mirrored winding. The vertex function runs in mesh space before the stretch. Normals use the inverse transpose and the tangent sign includes the mirror parity. Unsupported combinations include hooks on additive or glass materials and meshes with morph targets or a secondary UV set. `createScene` and `scene.add` refuse those, naming the material. A mesh's attribute values cannot be edited after the scene is built, and instance fields do not mix with per-axis instance scale (`MeshDesc.stretch`) yet.
+- On WebGL 2 a hook draws as on WebGPU: its vertex, surface and light functions, parameters, vertex attributes, instance fields, textures, user values and shadows; `createScene` refuses what it does not draw there yet, naming the hook. Portable hooks support per-axis instance scale (`MeshDesc.stretch`) and mirrored winding. The vertex function runs in mesh space before the stretch. Normals use the inverse transpose and the tangent sign includes the mirror parity. Unsupported combinations include hooks on glass materials and meshes with morph targets or a secondary UV set. `createScene` and `scene.add` refuse those, naming the material. A mesh's attribute values cannot be edited after the scene is built, and instance fields do not mix with per-axis instance scale (`MeshDesc.stretch`) yet.
 
 ### The light in a light hook
 

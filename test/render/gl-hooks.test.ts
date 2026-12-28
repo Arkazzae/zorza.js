@@ -342,7 +342,7 @@ test('webgl2 light hook: both light loops call it with the engine\'s term and th
   }
 });
 
-test('webgl2 light hook: a scene draws it; an unlit material naming one is refused as on WebGPU', async () => {
+test('webgl2 light hook: a scene draws it, and an unlit material naming one draws without it', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'medium', fixedDt: 1 / 60 });
   const camera = engine.createCamera();
@@ -353,8 +353,8 @@ test('webgl2 light hook: a scene draws it; an unlit material naming one is refus
   assert.equal(engine.stats.drawCalls, 2, 'the hooked material apart from the plain one');
   scene.destroy();
   const c = content('lit');
-  await assert.rejects(engine.createScene({ ...c, materials: [c.materials![0], { name: 'flat', unlit: true, hook: 'lit' }] }, { hooks: [{ name: 'lit', wgsl: LIGHT }] }),
-    /hook 'lit' has a light function, and an unlit material draws its base colour without lights/);
+  // An unlit material takes it and leaves the light function out.
+  (await engine.createScene({ ...c, materials: [c.materials![0], { name: 'flat', unlit: true, hook: 'lit' }] }, { hooks: [{ name: 'lit', wgsl: LIGHT }] })).destroy();
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
 });

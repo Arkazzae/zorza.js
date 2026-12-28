@@ -17,7 +17,7 @@
 import { editText } from '../../../shaders/edit-text.ts';
 import { fail } from '../../core/assert.ts';
 import { MIN_ROUGHNESS } from '../material-layout.ts';
-import { checkHookDesc, registerCheckedHooks, type HookDef, type HookDesc, type HookRegistry } from '../hooks.ts';
+import { checkHookDesc, OUTPUT_GLOBAL, registerCheckedHooks, surfaceOutputs, type HookDef, type HookDesc, type HookRegistry } from '../hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
 import { MaterialStruct, REGION_HOOK } from '../material-layout.ts';
 import { glslStruct, glslTableReader } from './struct-glsl.ts';
@@ -208,6 +208,7 @@ export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef):
   v = replaceOnce(v, GL_VARYING_ANCHOR('out'), `${GL_VARYING_ANCHOR('out')}\n${varyings('out')}`, 'the vertex varyings');
   v = replaceOnce(v, GL_IDS_ANCHOR, `${GL_IDS_ANCHOR}\n  v_hookUser = ${USER};${def.attributes.map((_, k) => `\n  v_hookAttr${k} = a_hook${k};`).join('')}${blocks.map((k) => `\n  v_hookInst${k} = hookInstanceBlock(f.inst.transform, uint(frame.shadowAtlas.z), ${k}u);`).join('')}`, 'the vertex stage');
   let fr = replaceOnce(fragment, GL_VARYING_ANCHOR('in'), `${GL_VARYING_ANCHOR('in')}\n${varyings('in')}`, 'the fragment varyings');
+  const unlit = fragment.includes('#define UNLIT');
   const hook = hookGlslNames(def.module, {
     environment: true, entryPoints: def.adjustUv ? ['adjustUv', 'surface', 'light'] : ['surface', 'light'], reserved: checkTextureNames(def, fr, glslIdentifiers(fr)),
   });
@@ -227,11 +228,13 @@ vec2 hookUv() {
   return ${hook.name('adjustUv')}(UvHookIn(${inputs}, frame.camera.xyz, viewDirection(v_world), ng, hookTangent(ng), ${CAMERA_AXES}));
 }
 `;
-  const surfaceIn = `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, ${inputs}${frame})`;
+  // hooks.ts hookText: an optional output starts negative, and a light function reads what the surface function wrote.
+  const outputs = surfaceOutputs(def.wgsl), written = outputs.filter((n) => def[n]);
+  const surfaceIn = (lit: boolean): string => `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, ${outputs.map((n) => (lit && def[n] ? `${OUTPUT_GLOBAL[n]}, ` : 'vec3(-1.0), ')).join('')}${inputs}${frame})`;
   // hooks.ts hookText's hookSurfaceApply: the hook's results replace the surface's.
   const surfaceGlue = !def.surface ? '' : `
 Surface hookSurfaceApply(Surface s0) {
-  SurfaceHookIn h = ${hook.name('surface')}(${surfaceIn});
+  SurfaceHookIn h = ${hook.name('surface')}(${surfaceIn(false)});
   Surface s = s0;
   s.base = h.base;
   s.alpha = h.alpha;
@@ -240,7 +243,7 @@ Surface hookSurfaceApply(Surface s0) {
   s.metallic = clamp(h.metallic, 0.0, 1.0);
   s.occlusion = h.occlusion;
   s.emissive = h.emissive;
-  return s;
+${written.map((n) => `  ${OUTPUT_GLOBAL[n]} = h.${n};\n`).join('')}  return s;
 }
 `;
   // hooks.ts hookText's hookLightSurface and hookLightApply: shadeSurface builds the surface once, after a surface hook,
@@ -248,7 +251,7 @@ Surface hookSurfaceApply(Surface s0) {
   // a function of that name (the translation also renames the hook's light, which the engine's text uses).
   const lightGlue = !def.light ? '' : `
 SurfaceHookIn hookLightSurface(Surface s0) {
-  return ${surfaceIn};
+  return ${surfaceIn(true)};
 }
 vec3 hookLightApply(SurfaceHookIn s, LightHookIn l) {
   return ${hook.name('light')}(s, l);
@@ -267,13 +270,37 @@ ${hook.text}${paramsGlsl(def)}${instanceGlsl(def, false)}${frameGlue}${uvGlue}${
     for (const [map, uv] of [['baseColorTex', 'uv'], ['normalTex', 'uvNormal'], ['ormTex', 'uvOrm'], ['emissiveTex', 'uvEmissive']]) {
       fr = replaceOnce(fr, `texture(${map}, ${uv})`, `textureGrad(${map}, ${uv}, dFdx(v_uv.xy), dFdy(v_uv.xy))`, 'the primary maps');
     }
-    if (!def.surface && !def.light) fr = replaceOnce(fr, GL_SURFACE_ANCHOR, glue + GL_SURFACE_ANCHOR, 'the fragment entry');
+    if (!def.surface && (!def.light || unlit)) fr = replaceOnce(fr, GL_SURFACE_ANCHOR, glue + GL_SURFACE_ANCHOR, 'the fragment entry');
   }
-  if (def.light) fr = withLightHook(fr, glue);
+  if (written.length > 0) fr = withSurfaceOutputs(fr, def);
+  // An unlit program has no shadeSurface for a light function to be called from.
+  const light = def.light && !unlit;
+  if (light) fr = withLightHook(fr, glue);
   if (def.surface) {
-    fr = replaceOnce(fr, GL_SURFACE_ANCHOR, `${def.light ? '' : glue}\nvoid main() {\n  Surface s = hookSurfaceApply(sampleSurface(gl_FrontFacing));`, 'the fragment entry');
+    fr = replaceOnce(fr, GL_SURFACE_ANCHOR, `${light ? '' : glue}\nvoid main() {\n  Surface s = hookSurfaceApply(sampleSurface(gl_FrontFacing));`, 'the fragment entry');
   }
   return { vertex: v, fragment: fr };
+}
+
+/** hooks.ts withSurfaceOutputs on a lit fragment text: the hook's optional outputs in the engine's places. */
+function withSurfaceOutputs(text: string, def: HookDef): string {
+  const written = (['ambient', 'reflection'] as const).filter((n) => def[n]);
+  let t = replaceOnce(text, 'struct Surface {', `${written.map((n) => `vec3 ${OUTPUT_GLOBAL[n]};\n`).join('')}struct Surface {`, 'the surface');
+  t = replaceOnce(t, '!lightmapped && frame.time.w == 0.0', `!lightmapped && frame.time.w == 0.0${written.map((n) => ` && ${OUTPUT_GLOBAL[n]}.x < 0.0`).join('')}`, 'the indirect light');
+  if (def.ambient) t = replaceOnce(t, '#ifdef CUSTOM_ENV\n  {\n', `  if (hookAmbient.x >= 0.0) { indirectDiffuse = hookAmbient; }\n#ifdef CUSTOM_ENV\n  {\n`, 'the ambient output');
+  if (!def.reflection) return t;
+  const pick = (own: string): string => `mix(${own}, hookReflection, bvec3(hookReflection.x >= 0.0))`;
+  // The custom environment's and the coat's functions are in the text only where the program has them.
+  const custom = t.includes('vec3 customEnvironment(Surface s,') ? 1 : 0, coat = t.includes('vec3 coatEnvironment(') ? 1 : 0;
+  return editText(t, [
+    [/  vec3 prefiltered = vec3\(0\.0\);\n  if \(frame\.exposure\.y > 0\.0\) \{\n[\s\S]*?\n  \}\n/g, (block: string) => `${block}  if (hookReflection.x >= 0.0) { prefiltered = hookReflection; }\n`, 1],
+    ['  if (frame.exposure.y > 0.0) {\n    EnvironmentScatter metal', '  if (frame.exposure.y > 0.0 || hookReflection.x >= 0.0) {\n    EnvironmentScatter metal', custom],
+    ['vec3 sharp = textureLod(envCube, direction, lod).rgb;', `vec3 sharp = ${pick('textureLod(envCube, direction, lod).rgb * frame.exposure.y')};`, custom],
+    ['vec3 broad = textureLod(envCube, N, maxMip).rgb;', `vec3 broad = ${pick('textureLod(envCube, N, maxMip).rgb * frame.exposure.y')};`, custom],
+    ['indirect += (single + multiple) * frame.exposure.y;', 'indirect += single + multiple;', custom],
+    ['if (frame.exposure.y <= 0.0) { return vec3(0.0); }', 'if (frame.exposure.y <= 0.0 && hookReflection.x < 0.0) { return vec3(0.0); }', coat],
+    ['vec3 prefiltered = textureLod(envCube, direction, lod).rgb * frame.exposure.y;', `vec3 prefiltered = ${pick('textureLod(envCube, direction, lod).rgb * frame.exposure.y')};`, coat],
+  ], 'hooks: the reflection output');
 }
 
 /** The light loops' shadeSurface of a lit fragment text: its first line, before which a light hook's glue goes. */
