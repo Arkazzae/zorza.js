@@ -40,11 +40,13 @@ Omit `materials` to use one default material at index 0. Omit `textures`, `stati
 | --- | --- | --- |
 | `StaticInstanceDesc` | `mesh` | `position` = `[0, 0, 0]`, `rotation` = `[0, 0, 0, 1]`, `scale` = `1`. Omit `materials` for the mesh's materials, `tint` for white, `user` for 0, 0, 0 (the values [hooks](shaders-and-hooks.md#portable-shader-hooks) read; a placement with them is never merged), `fields` for the defaults of the scene's instance fields (`SceneOptions.instanceFields`, by name; a placement with them is never merged), `lightmap` for unbaked lighting, `lightMask` for all channels, `castShadows` for true, and `morphWeights` for the mesh's defaults. |
 | `MaterialDesc` | — | See material defaults below. |
-| `TextureDesc` | `usage` and one of `image`, `bytes` with `mime`, or `compressed` | `name` = `texture${index}`, `mipmaps` = true, `compress` = false ([compressed while it loads](#pictures-compressed-while-they-load)). `colorSpace` is sRGB for base color, emissive and specular, or linear for normal, ORM, transmission and thickness. An explicit color space must match the usage. |
+| `TextureDesc` | `usage` and one of `image`, `bytes` with `mime`, `compressed` or `texels` | `name` = `texture${index}`, `mipmaps` = true (false for `texels`), `compress` = false ([compressed while it loads](#pictures-compressed-while-they-load)). `colorSpace` is sRGB for base color, emissive and specular, or linear for normal, ORM, transmission and thickness. An explicit color space must match the usage. |
 | `LightDesc` | `kind` and the fields for that kind | Linear white, intensity `1`, layer `0`, all channels, shadows off. |
 | `MeshDesc` | Name, quantized vertex and index buffers, ranges and submeshes | Optional bounds, vertex colors, morph targets, secondary material UVs and verified indices. Use `buildMesh` to create the buffers from arrays. |
 
 A static's scale can be a number or three axis scales. Each scale component must be non-zero. A decoded texture's `image` can be an `ImageBitmap`, canvas, `ImageData` or `TexturePixels`.
+
+**Typed textures (`TextureTexels`).** From 0.9.0 [`texelTexture`](texels.md) of `zorzajs/texels` describes a 3D or 2D-array texture for [hooks](shaders-and-hooks.md#portable-shader-hooks) and screen passes.
 
 **Block-compressed textures (`CompressedLevels`).** Supply a WebGPU block format, first-level dimensions in whole blocks, and pre-encoded mip levels largest first (no mips are generated; `mipmaps: false` keeps only level 0):
 

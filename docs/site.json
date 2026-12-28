@@ -258,6 +258,16 @@
       "api": [{ "pages": ["reference/api/readback"] }]
     },
     {
+      "id": "texels",
+      "name": "Typed textures",
+      "import": "zorzajs/texels",
+      "importLine": "import { texelTexture } from 'zorzajs/texels';",
+      "summary": "3D and 2D-array textures for hooks and screen passes. The engine never loads it.",
+      "source": "docs/reference/api/texels.md",
+      "guides": [{ "pages": [{ "doc": "guides/materials", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/texels"] }]
+    },
+    {
       "id": "gi-rays",
       "name": "GPU ray queries",
       "import": "zorzajs/gi/rays",

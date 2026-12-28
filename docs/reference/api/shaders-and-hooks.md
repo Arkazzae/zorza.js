@@ -30,6 +30,7 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 | `params` | Default none. Parameters each material sets, by name and type (`'f32'`, `'vec2f'`, `'vec3f'` or `'vec4f'`), at most 12 floats with each parameter inside one `vec4f`. The hook reads them as `v.params.<name>` and `s.params.<name>` |
 | `attributes` | Default none. Mesh vertex attributes the hook reads (`MeshDesc.attributes`, from `buildMesh` or a pack), by name and type: `'f32'` for an attribute of size 1 up to `'vec4f'` for size 4, at most 4. The hook reads them as `v.attributes.<name>` and, interpolated across the triangle, `s.attributes.<name>` |
 | `textures` | Default none. Names of up to 8 textures the hook samples, each a `texture_2d<f32>` of that name, with `hookSampler`, the material's sampler: `textureSampleLevel` in a vertex hook, `textureSample` in a surface hook. Each material that names the hook gives them (`MaterialDesc.hookTextures`), white where it gives none. They share the fragment stage's sampled textures with the engine's, 16 on most devices: the engine's shaders take 9 (11 with `KHR_materials_specular`), so a hook's material takes 7 (or 5); `createScene` refuses a material past that, naming it |
+| `textureTypes` | Default none. From 0.9.0, the shape of a name in `textures`: `'3d'` declares `texture_3d<f32>`, `'2d-array'` declares `texture_2d_array<f32>`. The material must give a typed texture of that shape |
 | `instance` | Default none. The instance fields the hook reads (`SceneOptions.instanceFields`), by name and type: the first fields of the scene's layout, in its order. The hook reads them as `v.instance.<name>` and `s.instance.<name>` |
 
 With `surfaceFrame: true` the fragment inputs also expose world-space `eye`, `view` (towards the active eye, constant camera back axis for orthographic views), `geometricNormal` before the normal map, `tangent`, and `cameraRight` and `cameraUp`, the active camera's unit right and up axes (the first two rows of its view matrix, the same for every fragment of the view). `cameraRight`, `cameraUp` and the camera's back axis make its view frame: `dot(n, s.cameraRight)` and `dot(n, s.cameraUp)` are a world normal's view-space x and y. Reconstruct the bitangent with `cross(s.geometricNormal, s.tangent.xyz) * s.tangent.w`. The handedness accounts for mirrored placement and back faces. Back faces reverse all three frame axes. The frame uses the primary mesh chart. A collapsed tangent projects to zero.
@@ -208,6 +209,11 @@ scene.screen!.pass('bright').params.threshold = 1.5;
 | `history` | Keeps the output for the next frame, per view. Needs `output` |
 | `textureViews` | Also runs in views that draw into textures. Not for `'after-output'` |
 | `params` | Initial parameter values by name; 0 where unset |
+| `textures` | Typed textures the hook samples, by name: each a [`texelTexture`](texels.md) description |
+
+A pass's hook can sample typed textures from 0.9.0. The pass's `textures` names up to 8, such as `{ lut: grade }`, and the hook uses those names: a `texture_3d<f32>` or a `texture_2d_array<f32>`, as the description says. It samples them with `screenSampler`, linear and clamped to the edge. They count against the context's sampled textures. A single screen hook outside a list has none.
+
+A description that `SceneContent.textures` also lists is one texture, which `writeTextureLayer` writes.
 
 **Order.** Passes run by stage, and within a stage in the list's order. An input names a pass that has already run. `createScene` checks the whole list and names the pass it refuses: an unknown input, a cycle, a pass that reads its own output, more textures than the context takes, or a format it cannot draw into. It compiles every pass while the scene loads.
 
