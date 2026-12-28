@@ -73,6 +73,7 @@ You can also write `color: '#f00'` for the same red. The renderer converts `'#rg
 | 0.7.2 | 0.8.0 |
 | --- | --- |
 | `TextureDesc` | From 0.9.0 it also describes 3D and 2D-array textures, made by `texelTexture` of `zorzajs/texels` with usage `'data'`. Other descriptions are unchanged. |
+| `SceneContent.textures` | Existing lists work as before. From 0.9.0 the type also names `editable: true`, for textures that scene edits write to. |
 | `MaterialDesc.baseColorFactor` | `color` and `alpha`. Move the fourth component to `alpha` even for masked materials. |
 | `MaterialDesc.emissiveFactor` | `emissive` |
 | `MaterialDesc.roughnessFactor` | `roughness` |
