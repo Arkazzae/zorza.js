@@ -135,6 +135,26 @@ test('upscale: a multisampled engine and dynamic resolution fall back and say wh
   }
 });
 
+test('upscale: a frame of camera views is not upscaled and says so; the next frame is', async () => {
+  const r = await start(1);
+  try {
+    r.engine.post.renderScale = 0.5;
+    const scene = await r.scene();
+    const upscaler = await createUpscaler(scene);
+    r.frames(12);
+    const camera = r.engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    const views = await r.engine.prepareViews(scene, [{ camera }]);
+    r.engine.frameViews(scene, views, 1000);
+    assert.deepEqual([upscaler.active, upscaler.reason], [false, 'views']);
+    r.frames(2);
+    assert.deepEqual([upscaler.active, upscaler.reason], [true, '']);
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.restore();
+  }
+});
+
 const sky = { sky: { width: 8, height: 4, data: new Uint8Array(128).fill(60) } };
 
 test('upscale: a background draws one sample under it, made before or after', async () => {

@@ -16,8 +16,9 @@ export interface UpscalerScene {
 }
 
 /**
- * The upscaler of an engine. It draws the engine's picture, whichever of its scenes is rendered; camera views are not
- * upscaled. The render scale is PostSettings.renderScale.
+ * The upscaler of an engine. It draws the picture Engine.frame draws, whichever of its scenes is rendered. Camera views
+ * (Engine.frameViews), stereo pairs and cube captures are not upscaled: they are drawn as without it, temporal views
+ * with their own resolve. The render scale is PostSettings.renderScale.
  */
 export interface Upscaler {
   /** Set false to draw as without the upscaler, at no upscaling cost. True at the start. */
@@ -26,10 +27,10 @@ export interface Upscaler {
   readonly active: boolean;
   /**
    * Why it does not draw: the WebGL 2 backend, a multisampled main pass (createEngine's `msaa: 1` is needed),
-   * PostSettings.dynamicResolution, or its textures being made (a few frames at the start). '' while it draws or is
-   * disabled.
+   * PostSettings.dynamicResolution, its textures being made (a few frames at the start), or the last frame being one of
+   * camera views (Engine.frameViews), which are not upscaled. '' while it draws or is disabled.
    */
-  readonly reason: '' | 'webgl2' | 'multisampled' | 'dynamic-resolution' | 'loading';
+  readonly reason: '' | 'webgl2' | 'multisampled' | 'dynamic-resolution' | 'loading' | 'views';
   /** The mip level bias material textures are sampled with: log2(renderScale) - 1 below scale 1, else 0. */
   readonly mipBias: number;
   /** Releases what createUpscaler made. The next createUpscaler makes it again. */
