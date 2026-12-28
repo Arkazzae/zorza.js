@@ -215,7 +215,7 @@ export interface EngineOptions {
   tier?: Tier;
   /**
    * 1 draws the main pass with one sample, whatever the tier ('low' has one, the others 4). Temporal upscaling
-   * (zorzajs/upscale) needs it. Any other value keeps the tier's samples. From 0.9.0.
+   * (zorzajs/upscale) needs it. createEngine refuses any other value. From 0.9.0.
    */
   msaa?: 1;
   /** Finite and nonnegative. When positive, each frame advances the simulation by this many seconds. */
@@ -656,6 +656,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   if (options.onError !== undefined && typeof options.onError !== 'function') fail('createEngine: onError must be a function');
   const fixedDt = options.fixedDt === undefined ? 0 : options.fixedDt;
   if (!Number.isFinite(fixedDt) || fixedDt < 0) fail('createEngine: fixedDt must be finite and nonnegative');
+  if ((options.msaa ?? 1) !== 1) fail('createEngine: msaa must be 1 or left out');
   const output = takeRenderOutput(options);
   const tier = knobsFor(options.tier), knobs = options.msaa === 1 ? { ...tier, msaa: 1 as const } : tier;
   const transparent = options.transparent ?? false;

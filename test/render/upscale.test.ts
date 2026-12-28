@@ -52,6 +52,7 @@ async function start(msaa: 1 | undefined, tier: 'low' | 'high' = 'high'): Promis
 }
 
 test('upscale: msaa 1 makes the main pass single-sample; without it the tier keeps its samples', async () => {
+  for (const msaa of [4, 2, 0]) await assert.rejects(createEngine({} as HTMLCanvasElement, { msaa: msaa as unknown as 1 }), /msaa must be 1 or left out/);
   for (const [msaa, samples] of [[1, 1], [undefined, 4]] as const) {
     const r = await start(msaa);
     try {
