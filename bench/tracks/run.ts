@@ -3,7 +3,7 @@
 //
 //   node bench/tracks/run.ts [--track city100k,interior | all] [--mode check|capture|timed|occlusion]
 //     [--backend webgpu|webgl2] [--size 1] [--width 1920 --height 1080] [--loops 3] [--occlusion 1|counters]
-//     [--fault stale|limit] [--out .shots/tracks] [--timeout 600]
+//     [--fault stale|limit] [--variant hooks|edits|mirror] [--control 1] [--out .shots/tracks] [--timeout 600]
 //   node bench/tracks/run.ts --write-manifests
 //
 // --mode capture also writes, per captured frame, raw little-endian arrays (rows top to bottom) with PNG previews and
@@ -55,7 +55,7 @@ async function main(): Promise<number> {
     options: {
       track: { type: 'string', default: 'all' }, mode: { type: 'string', default: 'check' }, backend: { type: 'string', default: 'webgpu' },
       size: { type: 'string', default: '1' }, width: { type: 'string' }, height: { type: 'string' }, loops: { type: 'string' },
-      occlusion: { type: 'string' }, fault: { type: 'string' },
+      occlusion: { type: 'string' }, fault: { type: 'string' }, variant: { type: 'string' }, control: { type: 'string' },
       out: { type: 'string', default: join(ROOT, '.shots', 'tracks') }, timeout: { type: 'string', default: '600' },
       'write-manifests': { type: 'boolean', default: false },
     },
@@ -88,7 +88,7 @@ async function main(): Promise<number> {
     const { cdp } = chrome;
     for (const name of names) {
       const query = new URLSearchParams({ track: name, mode: values.mode, backend: values.backend, size: values.size });
-      for (const k of ['width', 'height', 'loops', 'occlusion', 'fault'] as const) if (values[k]) query.set(k, values[k]);
+      for (const k of ['width', 'height', 'loops', 'occlusion', 'fault', 'variant', 'control'] as const) if (values[k]) query.set(k, values[k]);
       const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
       const session = (await cdp.send('Target.attachToTarget', { targetId, flatten: true })).sessionId as string;
       const evaluate = async (expression: string): Promise<any> => {

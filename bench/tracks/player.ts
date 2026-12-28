@@ -10,6 +10,7 @@ import type { SceneContent } from '../../src/scene-contract/content-types.ts';
 import type { FrameArrays } from '../shared/types.ts';
 import type { TrackManifest } from './manifest.ts';
 import { buildTrackScene, type TrackScene } from './scenes.ts';
+import { extrasOf, SHADE, type Variant } from './variants.ts';
 
 export interface PlayOptions {
   readonly backend: 'webgpu' | 'webgl2';
@@ -19,6 +20,8 @@ export interface PlayOptions {
   readonly height?: number;
   /** createOcclusionCulling (zorzajs/occlusion) on the scene, with or without counters. */
   readonly occlusion?: boolean | { readonly counters: boolean };
+  /** What is played besides the manifest (variants.ts). */
+  readonly variant?: Variant;
   /** GPU timestamps: timed runs only. */
   readonly timestamps?: boolean;
   /** For the pipeline audit (bench/pipelines): PostSettings.directOutput at scene build, and the load's three stages. */
@@ -40,6 +43,10 @@ export interface Player {
   readonly height: number;
   /** Draws frame `index` of the manifest. Frames must be drawn in order from 0 (cuts and history depend on it). */
   draw(index: number): void;
+  /** Makes the variant's changes of frame `index`, ahead of draw(index): its commit, size and cut. */
+  change(index: number): Promise<string | null>;
+  /** CPU milliseconds of the last draw's engine frame. */
+  readonly drawMs: number;
   close(): void;
 }
 
@@ -83,11 +90,14 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
       materials: track.materials.map(material), statics, lights,
     };
     options.onContent?.(content);
-    const scene = await engine.createScene(content, {
+    const extras = extrasOf(options.variant, manifest, content, track.chunkSize);
+    const scene = await engine.createScene(extras.content, {
+      ...(options.variant === 'hooks' ? { hooks: [SHADE] } : {}),
+      ...(options.variant === 'edits' ? { editable: true } : {}),
       dynamicCapacity: Math.max(1, moving?.count ?? 0), maxLights: lights.length, chunkSize: track.chunkSize,
       ambient: track.ambient,
       // WebGL 2 keeps instanced statics in the dynamic set, whose handles must be able to number them all.
-      maxInstances: track.statics.count + (moving?.count ?? 0),
+      maxInstances: track.statics.count + (moving?.count ?? 0) + (options.variant === undefined ? 0 : 1000),
     });
     options.onScene?.();
     const culling = options.occlusion
@@ -107,16 +117,42 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
       jointRotations: new Float32Array(0), lightPositions: track.lightPositions,
     };
     const camera = engine.createCamera(manifest.fovY, manifest.near);
+    let size: [number, number] = [width, height], drawMs = 0;
+    const mirror = engine.createCamera(manifest.fovY, manifest.near);
+    if (extras.mirrorPose) lookAt(mirror, ...extras.mirrorPose[0], ...extras.mirrorPose[1]);
+    const views = extras.mirrorPose === null ? null : await engine.prepareViews(scene, [
+      { camera: mirror, destination: extras.target, mask: 1 },
+      { camera, temporalScale: 1, rect: { x: 0, y: 0, width, height } },
+    ]);
     return {
-      canvas, engine, scene, culling, camera, track, arrays, width, height,
+      canvas, engine, scene, culling, camera, track, arrays,
+      get width() { return size[0]; },
+      get height() { return size[1]; },
+      get drawMs() { return drawMs; },
+      async change(index) {
+        const step = extras.steps.get(index);
+        if (step === undefined) return null;
+        if (step.size) { size = step.size; engine.resize(size[0], size[1], 1); }
+        if (step.cut) engine.cut();
+        if (step.add || step.remove) {
+          const edit = scene.edit();
+          for (const group of step.remove ?? []) edit.removeStatics(group);
+          for (const { group, statics } of step.add ?? []) edit.addStatics(statics.map((s) => ({ ...s, group })));
+          await edit.commit();
+        }
+        return step.name;
+      },
       draw(index) {
         const f = manifest.frames[index];
-        if (f.cut) engine.cut();
+        if (f.cut) { engine.cut(); views?.cut(1); }
         scene.exposure = f.exposure;
         lookAt(camera, f.eye[0], f.eye[1], f.eye[2], f.target[0], f.target[1], f.target[2]);
         track.update(index, arrays);
         if (count > 0) scene.markMoved(slot, count);
-        engine.frame(scene, camera, f.t * 1000);
+        const before = performance.now();
+        if (views) engine.frameViews(scene, views, f.t * 1000);
+        else engine.frame(scene, camera, f.t * 1000);
+        drawMs = performance.now() - before;
         if (errors.length) throw new Error(errors.join('; '));
       },
       close() { engine.destroy(); canvas.remove(); },

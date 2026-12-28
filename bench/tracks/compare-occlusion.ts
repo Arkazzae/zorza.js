@@ -29,32 +29,48 @@ export interface OcclusionComparison {
   samplesNearer: number;
   /** Pixels whose colour before the resolve differs. */
   colourDiffers: number;
+  /** Frames the culling had put itself aside (stats.suspended). */
+  suspended: number;
+  /** The variant's changes: the frame, CPU milliseconds of its draw and of the next without and with occlusion, and the instances counted hidden 8 frames on. */
+  steps: { frame: number; name: string; off: number[]; on: number[]; hidden?: number }[];
+  /** Median CPU milliseconds of a draw without and with occlusion. */
+  medianMs: number[];
   /** Per manifest capture frame: what the counters said a few frames back. */
   counters: Record<string, unknown>[];
 }
 
 export async function compareOcclusion(
-  manifest: TrackManifest, options: PlayOptions, fault: string | null, progress: (frame: number) => void,
+  manifest: TrackManifest, options: PlayOptions, fault: string | null, progress: (frame: number) => void, control = false,
 ): Promise<OcclusionComparison> {
   const { installTap } = await import('./capture.ts');
   const tap = installTap(options.backend);
   const result: OcclusionComparison = {
-    frames: manifest.frames.length, farther: 0, nearer: 0, frameHoles: [], referenceHolesOff: 0, referenceHolesOn: 0, missing: 0, samplesFarther: 0, samplesNearer: 0, colourDiffers: 0, counters: [],
+    frames: manifest.frames.length, farther: 0, nearer: 0, frameHoles: [], referenceHolesOff: 0, referenceHolesOn: 0, missing: 0, samplesFarther: 0, samplesNearer: 0, colourDiffers: 0, suspended: 0, steps: [], medianMs: [], counters: [],
   };
   try {
     const off = await openPlayer(manifest, options);
-    const on = await openPlayer(manifest, { ...options, occlusion: { counters: true } });
+    // The control: both without occlusion, so that what differs between any two players is known.
+    const on = await openPlayer(manifest, control ? options : { ...options, occlusion: { counters: true } });
     try {
       await settle(off);
       await settle(on);
-      const { culling } = on.culling as unknown as { culling: { fault: { stale: boolean; limit: number } } };
+      const culling = (on.culling as unknown as { culling: { fault: { stale: boolean; limit: number } } } | null)?.culling;
+      const times: number[][] = [[], []];
       for (let f = 0; f < manifest.frames.length; f++) {
         await new Promise(requestAnimationFrame);
         progress(f);
         // Late enough for the kept pyramid to hold statics: the first frames have no history, so no static is drawn early.
-        if (f === STALE_FROM && fault === 'stale') culling.fault.stale = true;
-        if (fault === 'limit') culling.fault.limit = 64;
-        const a: Capture = await tap.capture(off, f), b: Capture = await tap.capture(on, f);
+        if (f === STALE_FROM && fault === 'stale') culling!.fault.stale = true;
+        if (fault === 'limit') culling!.fault.limit = 64;
+        const name = await off.change(f);
+        await on.change(f);
+        const a: Capture = await tap.capture(off, f);
+        times[0].push(off.drawMs);
+        const b: Capture = await tap.capture(on, f);
+        times[1].push(on.drawMs);
+        if (name !== null) result.steps.push({ frame: f, name, off: [], on: [] });
+        if (on.culling?.stats.suspended) result.suspended++;
+        for (const step of result.steps) if (f === step.frame + 8 && on.culling) step.hidden = on.culling.stats.hidden;
         const x = a.engineDepth!, y = b.engineDepth!;
         let farther = 0, nearer = 0;
         for (let i = 0; i < x.length; i++) {
@@ -81,9 +97,14 @@ export async function compareOcclusion(
         result.nearer += nearer;
         if (farther + nearer + lost + gained > 0) result.frameHoles.push(f);
         if (manifest.capture.includes(f)) {
-          result.counters.push({ ...on.culling!.stats });
+          result.counters.push({ ...on.culling?.stats });
         }
       }
+      for (const step of result.steps) {
+        step.off = times[0].slice(step.frame, step.frame + 2);
+        step.on = times[1].slice(step.frame, step.frame + 2);
+      }
+      result.medianMs = times.map((t) => [...t].sort((x, y) => x - y)[t.length >> 1]);
       for (const player of [off, on]) {
         const s = player.engine.stats;
         if (s.lateCompiles !== 0 || s.gpuErrors !== 0) throw new Error(`late compiles ${s.lateCompiles}, GPU errors ${s.gpuErrors}`);

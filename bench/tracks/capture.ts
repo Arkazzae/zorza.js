@@ -68,16 +68,16 @@ interface Raw {
 }
 
 function tap(read: (player: Player, index: number) => Promise<Raw>, reference: (player: Player) => TruthPass, close: () => void): Tap {
-  let truth: { player: Player; pass: TruthPass } | null = null;
+  let truth: { player: Player; width: number; pass: TruthPass } | null = null;
   return {
     async capture(player, index) {
       const raw = await read(player, index);
       // The reference is taken with the very matrices and jitter the engine drew with.
       const s = player.engine.stats;
       if (s.renderWidth !== player.width || s.renderHeight !== player.height) throw new Error('capture needs native raster scale');
-      if (truth?.player !== player) {
+      if (truth?.player !== player || truth.width !== player.width) {
         truth?.pass.destroy();
-        truth = { player, pass: reference(player) };
+        truth = { player, width: player.width, pass: reference(player) };
       }
       const t = await truth.pass.render(player.camera.proj, player.camera.view, [s.taa.jitterX, s.taa.jitterY], player.camera.near);
       return { frame: index, width: player.width, height: player.height, ...raw, depth: t.depth, id: t.id };
@@ -96,7 +96,8 @@ function webgpuTap(): Tap {
     if (descriptor.label === 'scene colour' || descriptor.label === 'depth') {
       let of = textures.get(this);
       if (!of) textures.set(this, of = new Map());
-      of.set(descriptor.label, texture);
+      // By size too: a view into a texture has targets of the same labels.
+      of.set(`${descriptor.label} ${texture.width}x${texture.height}`, texture);
     }
     return texture;
   };
@@ -106,9 +107,9 @@ function webgpuTap(): Tap {
     player.draw(index);
     const final = canvasPixels(player.canvas);
     const device = deviceOf(player), { width, height } = player;
-    const color = textures.get(device)?.get('scene colour'), depth = textures.get(device)?.get('depth');
+    const size = `${width}x${height}`, color = textures.get(device)?.get(`scene colour ${size}`), depth = textures.get(device)?.get(`depth ${size}`);
     if (!color || !depth) throw new Error('capture did not see the engine create its scene targets');
-    if (color.width !== width || color.height !== height || depth.sampleCount === 1) {
+    if (depth.sampleCount === 1) {
       throw new Error('capture expects multisampled targets of the canvas size');
     }
     const encoder = device.createCommandEncoder();

@@ -9,6 +9,7 @@
 import { timer } from '../../examples/lifecycle/gpu-timer.ts';
 import { parseManifest, type TrackManifest } from './manifest.ts';
 import { openPlayer, settle, type PlayOptions } from './player.ts';
+import { VARIANTS } from './variants.ts';
 import { TRACKS, type TrackName } from './scenes.ts';
 import type { Capture } from './capture.ts';
 
@@ -133,6 +134,7 @@ async function main(): Promise<void> {
     backend: params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu', size: number('size') ?? 1,
     width: number('width'), height: number('height'),
     occlusion: params.get('occlusion') === 'counters' ? { counters: true } : params.get('occlusion') === '1',
+    variant: VARIANTS.find(v => v === params.get('variant')),
   };
   const report: Record<string, unknown> = { track: name, mode, backend: options.backend, size: options.size };
   const cuts = manifest.events.filter(e => e.name.startsWith('cut:')), turns = manifest.events.filter(e => e.name.startsWith('turn:'));
@@ -140,7 +142,7 @@ async function main(): Promise<void> {
   if (mode === 'occlusion') {
     const { compareOcclusion } = await import('./compare-occlusion.ts');
     const fault = params.get('fault');
-    const result = await compareOcclusion(manifest, { ...options, occlusion: false }, fault, f => { state.frame = f; });
+    const result = await compareOcclusion(manifest, { ...options, occlusion: false }, fault, f => { state.frame = f; }, params.get('control') === '1');
     report.compare = result;
     if (fault) check('the fault is caught', result.samplesFarther > 0, result.samplesFarther);
     else check('no depth sample differs', result.samplesFarther + result.samplesNearer + result.farther + result.nearer + result.missing === 0, result.frameHoles);
