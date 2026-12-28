@@ -320,6 +320,54 @@ test('a scene destroyed while a commit is being built takes the culling with it'
   });
 });
 
+test('a view whose culling hides next to nothing draws without it, counts now and then, and takes it up again', async () => {
+  await withEngine(async (engine, fake, recorded) => {
+    // What the counters read back: instances admitted, outside the view, hidden.
+    const counts = [100, 0, 0];
+    const device = fake.device() as unknown as GPUDevice, create = device.createBuffer.bind(device);
+    device.createBuffer = (d) => {
+      const buffer = create(d);
+      if (d.label === 'occlusion readback') {
+        buffer.getMappedRange = () => { const words = new Uint32Array(d.size / 4); words.set(counts); return words.buffer; };
+      }
+      return buffer;
+    };
+    const { scene, camera } = await frame(engine);
+    const culling = await createOcclusionCulling(scene);
+    let time = 16;
+    const passes = async (): Promise<string[]> => {
+      recorded.passes.length = 0;
+      engine.frame(scene, camera, time += 16);
+      await new Promise((r) => setTimeout(r, 0));
+      return recorded.passes.filter((p) => p.startsWith('occlusion') || p.startsWith('forward'));
+    };
+    const until = async (suspended: boolean): Promise<number> => {
+      let n = 0;
+      while (culling.stats.suspended !== suspended && n < 200) { await passes(); n++; }
+      return n;
+    };
+    await passes();
+    const took = await until(true);
+    assert.ok(took >= 30 && took < 60, `suspended after ${took} frames`);
+    const seen = new Set<string>();
+    let probes = 0;
+    for (let i = 0; i < 90; i++) {
+      const p = await passes();
+      seen.add(p.join(', '));
+      if (p.length > 1) probes++;
+    }
+    assert.deepEqual([...seen].sort(), ['forward', 'forward, occlusion pyramid and late cull']);
+    assert.equal(probes, 3);
+    // Between the two thresholds it stays as it is; above the upper one the next probe takes it up.
+    counts[2] = 4;
+    assert.equal(await until(false), 200);
+    counts[2] = 20;
+    assert.ok(await until(false) <= 40);
+    assert.deepEqual(await passes(), ['occlusion early cull', 'forward early', 'occlusion pyramid and late cull', 'forward late', 'forward']);
+    assert.equal(await until(true), 200);
+  });
+});
+
 test('webgl2 draws the ordinary way and says why', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60 });
