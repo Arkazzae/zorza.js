@@ -6,9 +6,8 @@ import { backend, bytes, destroy, plane } from './shared.ts';
 
 export async function isolation(): Promise<void> {
   const width = 256, height = 144;
-  const canvas = document.createElement('canvas'), probe = document.createElement('canvas');
+  const canvas = document.createElement('canvas'), probe = new OffscreenCanvas(width, height);
   canvas.width = width * 2; canvas.height = height;
-  probe.width = width; probe.height = height;
   const read = probe.getContext('2d', { willReadFrequently: true })!;
   const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend, transparent: true });
   try {

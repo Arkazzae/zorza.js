@@ -36,8 +36,8 @@ function content(): SceneContent {
 }
 
 export async function horizon(): Promise<void> {
-  const canvas = document.createElement('canvas'), probe = document.createElement('canvas');
-  canvas.width = probe.width = width; canvas.height = probe.height = height;
+  const canvas = document.createElement('canvas'), probe = new OffscreenCanvas(width, height);
+  canvas.width = width; canvas.height = height;
   const read = probe.getContext('2d', { willReadFrequently: true, alpha: false })!;
   const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend });
   try {

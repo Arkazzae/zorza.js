@@ -101,7 +101,7 @@ const GATE: Record<'webgpu' | 'webgl2', Partial<Record<Mode, readonly [contrast:
   webgl2: { native: [64.3769, 8.2254], upscale75: [56.2139, 3.3249], upscale50: [27.9384, 2.0776 + 2] },
 };
 
-async function compare(width: number, mode: Mode, output: CanvasRenderingContext2D) {
+async function compare(width: number, mode: Mode, output: OffscreenCanvasRenderingContext2D) {
   const native = rasterScale(mode) !== undefined;
   const both = native || mode === 'portal', temporal = native || mode === 'temporal';
   progress(width + ' · ' + mode);
@@ -203,7 +203,10 @@ export async function history(width: number, native = false): Promise<void> {
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height(width);
   document.body.append(canvas);
-  const output = canvas.getContext('2d', { willReadFrequently: true, alpha: false })!;
+  // The layers are put together and read off the page: Chrome on Linux with Vulkan draws a WebGPU canvas into a 2D canvas
+  // of the page black, and into an OffscreenCanvas as it is. The page's canvas shows a copy.
+  const output = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d', { willReadFrequently: true, alpha: false })!;
+  const shown = canvas.getContext('2d', { alpha: false })!;
   if (native && new URLSearchParams(location.search).has('motion')) {
     // ?motion=1 runs the three scales, ?motion=upscale50 one of them (a slow host runs them as separate pages).
     const only = new URLSearchParams(location.search).get('motion');
@@ -219,5 +222,8 @@ export async function history(width: number, native = false): Promise<void> {
     await (await import('./unjitter.ts')).unjitter();
   }
   const modes: Mode[] = native ? ['portal', 'native', 'upscale75', 'upscale50'] : ['portal', 'split', 'temporal'];
-  for (const mode of modes) await compare(width, mode, output);
+  for (const mode of modes) {
+    await compare(width, mode, output);
+    shown.drawImage(output.canvas, 0, 0);
+  }
 }
