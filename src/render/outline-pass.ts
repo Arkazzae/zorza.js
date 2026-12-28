@@ -39,7 +39,7 @@ import {
   KEY_DOUBLE, KEY_HOOK, KEY_MASK, KEY_MIRROR, KEY_MORPH, KEY_SKINNED, KEY_STRETCH, MAX_OUTLINE_SETS, OutlineDraws,
   sceneMaskKeys, SOURCE_LIVE, SOURCE_STATIC, STYLE_WIDTH, variantMaskKey, type OutlineMesh, type OutlineModel, type OutlinePass,
 } from './outline-draws.ts';
-import { F_TIME } from './material-layout.ts';
+import { F_TIME, F_VIEWPORT } from './material-layout.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import type { RenderTargets } from './targets.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
@@ -430,7 +430,7 @@ class Outline implements OutlinePass {
         ],
       });
     }
-    this.writeUniform(v, t, camera, view, depth !== null);
+    this.writeUniform(v, camera, view, depth !== null);
 
     const pass = encoder.beginRenderPass(v.maskPass);
     for (let source = SOURCE_LIVE; source <= SOURCE_STATIC; source++) {
@@ -502,7 +502,7 @@ class Outline implements OutlinePass {
   }
 
   private writeUniform(
-    v: ViewState, t: RenderTargets, camera: Camera,
+    v: ViewState, camera: Camera,
     view: { readonly x: number; readonly y: number } | undefined, depth: boolean,
   ): void {
     const d = v.data, s = this.model.style;
@@ -513,7 +513,9 @@ class Outline implements OutlinePass {
     const ortho = camera.projection === 'orthographic';
     d[0] = Math.floor(width + 0.5); d[1] = v.width; d[2] = v.height; d[3] = depth ? 1 : 0;
     d[4] = view === undefined ? 0 : view.x; d[5] = view === undefined ? 0 : view.y;
-    d[6] = depth ? t.renderWidth : v.width; d[7] = depth ? t.renderHeight : v.height;
+    // The raster the depth was drawn at, which the frame uniform keeps: an upscaled frame's targets say output size here.
+    const f = this.r.frame.f32;
+    d[6] = depth ? f[F_VIEWPORT] : v.width; d[7] = depth ? f[F_VIEWPORT + 1] : v.height;
     // Reverse-Z: a perspective depth is near / distance, so a relative margin is one in distance; an orthographic one is linear.
     d[8] = ortho ? 0 : 0.01; d[9] = ortho ? 0.0005 : 2e-7;
     for (let k = 0; k < MAX_OUTLINE_SETS * 8; k++) d[12 + k] = s[k];
