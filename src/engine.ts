@@ -608,7 +608,7 @@ function destroyedEngine(what: string): never {
 function mayStretch(content: SceneContent, options: SceneOptions | undefined, webgl2: boolean): boolean {
   if (options?.stretch === true || content.meshes.some(m => m.stretch)) return true;
   if (!content.statics?.some(s => s.scale !== undefined && (typeof s.scale !== 'number' || s.scale <= 0))) return false;
-  return webgl2 || !!content.materials?.some(m => m.glass != null || (m.volumeFade && options?.volumes));
+  return webgl2 || !!content.materials?.some(m => m.glass != null || m.volumeFade);
 }
 
 async function loadStretchAttachments(): Promise<void> {
@@ -861,9 +861,9 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   const buildScene = async (e: EngineState, given: SceneInput, options: SceneOptions | undefined): Promise<Scene> => {
     const particles = options?.particles;
     const kinds = particles === undefined ? undefined : (await import('./fx/particle-system.ts')).particleList(particles);
-    const boxes = options?.volumes;
+    const reserve = options?.reserveVolumes, boxes = options?.volumes ?? (reserve ? [] : undefined);
     const volumeModule = boxes === undefined ? null : await import('./scene/volume-object.ts');
-    const volumes = boxes === undefined ? undefined : volumeModule!.volumeList(boxes);
+    const volumes = boxes === undefined ? undefined : volumeModule!.volumeList(boxes, reserve);
     const sceneOptions = options && { ...options, volumes, particles: kinds };
     // Records and names (src/scene/named.ts), loaded only for content that has one.
     const input = (given.meshes === undefined ? { ...given, meshes: [] } : given) as NamedContent;

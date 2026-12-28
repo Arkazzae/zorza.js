@@ -55,7 +55,7 @@ import {
   dropVariants, ensureVariant, finishVariants, GL_CASTERS, glVariantTable, loadVariantText, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
-import type { GlVolumes } from './volume-pass.ts';
+import type { GlVolumeHost, GlVolumes } from './volume-pass.ts';
 import type { HookDef } from '../hook-core.ts';
 import { loadGlHookTools } from './hook-tools-gl.ts';
 import type { InstanceFieldLayout } from '../instance-fields.ts';
@@ -136,6 +136,10 @@ export interface GlSceneEffects {
 export interface GlRenderScene {
   readonly backend: 'webgl2';
   volumes?: GlVolumes;
+  /** What the renderer makes a volume pass with, for zorzajs/volumes. */
+  volumeHost?: GlVolumeHost;
+  /** The materials and particle kinds of a scene made without reserveVolumes (development builds). */
+  volumeReaders?: readonly { readonly glass?: unknown; readonly volumeFade?: boolean }[];
   /** Runs its compute passes' CPU functions before the frame draws (zorzajs/compute sets it); else absent. */
   compute?: ((frame: number) => void) | null;
   /** The scene's memory scope: everything the scene created, released with it. */
@@ -365,7 +369,7 @@ export async function buildGlScene(
   if (content.materials.some(declaresCoat)) {
     coatCode.m = (await import('../coat.ts')).COAT;
     content = await coatCode.m.gl(content, host.programs, low?.tight ? null : host.record.gl, fog?.space ?? null, glassFallback, environment.ggx,
-      !glassFallback && fog?.space !== 'srgb' && opts.volumes?.some(v => v.glass) === true, () => import('./coat-glass.ts'));
+      !glassFallback && fog?.space !== 'srgb' && !!(opts.reserveVolumes || opts.volumes?.some(v => v.glass)), () => import('./coat-glass.ts'));
     checkSceneOpen(mem, 'createScene');
   }
   // The hook modules load only for a scene that uses hooks (hook-tools.ts); one without them has none to register.
@@ -408,7 +412,7 @@ export async function buildGlScene(
     m => tools.gl.forwardFragmentSamplers(optionsOf(materialFeatures(m, fog?.space ?? null, glassFallback), 0, 0, environment.ggx, 0, materialFeatures2(m))));
   const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf, stretchMaterials)];
   const roughGlass = glassFallback ? null : roughGlassOf(content);
-  const volumeMode = opts.volumes?.length && !glassFallback && fog?.space !== 'srgb'
+  const volumeMode = opts.volumes && !glassFallback && fog?.space !== 'srgb'
     ? (await import('./volume-pass.ts')).glVolumeMode(host, content.materials, opts, hookOf, environment.ggx) : 0;
   if (volumeMode !== 0) host.programs.volumeGlass ??= await import('../../../shaders/gl/volume-glass.glsl.ts');
   const irradianceGrid = opts.irradianceGrid === undefined ? undefined

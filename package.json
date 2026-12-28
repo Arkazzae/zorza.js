@@ -42,6 +42,7 @@
     "./prefabs": "./src/scene/prefabs.ts",
     "./shadow-slots": "./src/scene/shadow-slots.ts",
     "./variants": "./src/scene/variants.ts",
+    "./volumes": "./src/scene/add-volume.ts",
     "./exchange": "./src/exchange/index.ts",
     "./css3d": "./src/css3d/index.ts",
     "./snapshot": "./src/snapshot/index.ts",

@@ -21,7 +21,8 @@ export interface Volume {
   write(density: Uint8Array, region?: VolumeDensityRegion): void;
 }
 
-export function volumeList(boxes: Named<VolumeDesc>): readonly VolumeDesc[] {
+/** An empty list is none, unless `reserve` (SceneOptions.reserveVolumes) asks for a pass without boxes. */
+export function volumeList(boxes: Named<VolumeDesc>, reserve?: boolean): readonly VolumeDesc[] | undefined {
   if (!boxes || typeof boxes !== 'object') fail('volumes must be a list or a record');
   const list = Array.isArray(boxes) ? boxes as VolumeDesc[] : Object.entries(boxes).map(([name, box]) => {
     if (box?.name !== undefined && box.name !== name) fail(`volumes.${name}: use the record key as the name`);
@@ -33,7 +34,7 @@ export function volumeList(boxes: Named<VolumeDesc>): readonly VolumeDesc[] {
       fail(`invalid volume name ${String(name)}`);
     }
   }
-  return list;
+  return reserve || list.length ? list : undefined;
 }
 
 export function volumeObjects(getStorage: () => VolumeStorage | undefined): NamedObjects<Volume> {

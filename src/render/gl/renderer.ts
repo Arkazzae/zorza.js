@@ -1229,10 +1229,14 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           environment = environments!.acquire(options.environment);
           const built = await buildGlScene(host, sceneMem, resolveContent(content), options, environment, decoder);
           scene = built.scene;
-          if (options.volumes?.length) {
-            const { createGlVolumePass } = await import('./volume-pass.ts');
+          scene.volumeHost = [record, knobs, floatColor, frame];
+          // development only {
+          scene.volumeReaders = options.reserveVolumes ? [] : [...built.content.materials ?? [], ...options.particles ?? []];
+          // } development only
+          if (options.volumes) {
+            const { createGlVolumes } = await import('./volume-pass.ts');
             checkOpen(mem, 'createScene');
-            scene.volumes = createGlVolumePass(record, sceneMem, knobs, floatColor, frame, scene, options.volumes, scene.forwardMode & GL_VOLUME_MASK);
+            scene.volumes = createGlVolumes(scene.volumeHost, scene, options.volumes);
           }
           // The temporal antialiasing movers' programs the scene's instances need (gl/taa.ts), linked with it.
           checkOpen(mem, 'createScene');

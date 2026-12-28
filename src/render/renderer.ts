@@ -320,6 +320,12 @@ export interface SceneOptions {
    */
   volumes?: readonly VolumeDesc[];
   /**
+   * Makes the scene ready for volumes added later (zorzajs/volumes): glass and volumeFade materials are compiled to
+   * read them. Without it they never receive a volume that is added.
+   * @experimental
+   */
+  reserveVolumes?: boolean;
+  /**
    * One world-space grid or a weighted set. Lit opaque and masked materials with hooks opt in via HookDesc.receiveIrradianceGrid.
    */
   irradianceGrid?: IrradianceGridSource;
@@ -527,6 +533,10 @@ export interface RenderScene {
   /** The fog of a scene built with one (SceneOptions.fog), written to the frame uniform every frame; else null. */
   readonly fog: Fog | null;
   volumes?: GpuVolumes;
+  /** The renderer that made the scene, for zorzajs/volumes. */
+  renderer?: Renderer;
+  /** The materials and particle kinds of a scene made without reserveVolumes (development builds). */
+  volumeReaders?: readonly { readonly glass?: unknown; readonly volumeFade?: boolean }[];
   /** The hemisphere (Scene.ambient), compared every frame and put into the ambient cube when it changes. */
   readonly ambient: Ambient;
   /** The scene's ambient cube (group 0 binding 10) and what makes it. */
@@ -682,10 +692,14 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
   try {
     if (opts.editable === true && initEdits === undefined) initEdits = (await import('./edit-build.ts')).initSceneEdits;
     const scene = await buildRenderScene(r, resolveContent(content), opts, mem, environment, decoder, initEdits);
-    if (opts.volumes?.length) {
-      const { createGpuVolumePass, volumeDrawBinding } = await import('./volume-pass.ts');
+    scene.renderer = r;
+    // development only {
+    scene.volumeReaders = opts.reserveVolumes ? [] : [...content.materials ?? [], ...opts.particles ?? []];
+    // } development only
+    if (opts.volumes) {
+      const { createGpuVolumes, volumeDrawBinding } = await import('./volume-pass.ts');
       checkSceneOpen(mem, 'createScene');
-      scene.volumes = await createGpuVolumePass(r, mem, scene.colorFormat, scene, scene.ambientCube.view, scene.shadows.atlasView, opts.volumes, (scene.frameSet & FRAME_VOLUME_GLASS) !== 0, (scene.frameSet & FRAME_VOLUME_FADE) !== 0);
+      scene.volumes = await createGpuVolumes(r, scene, opts.volumes);
       if (scene.volumes.caps.fade) scene.dynamicResources.bindCoverage = volumeDrawBinding(r.forward.features);
     }
     // Temporal antialiasing's movers of the scene's kinds (morph targets, stretched instances), as load work.
@@ -724,7 +738,7 @@ async function buildRenderScene(
     checkSceneOpen(mem, 'createScene');
   }
   const readers = Uint8Array.from(content.materials, m => materialFeatures(m) & FEATURE_GLASS ? 1 : 0);
-  const volumeMode = !glassFallback && fogSpace !== 'srgb' && opts.volumes?.length
+  const volumeMode = !glassFallback && fogSpace !== 'srgb' && opts.volumes
     ? (await import('./volume-pass.ts')).gpuVolumeMode(readers, content.materials, opts) : 0;
   // Glass: its forward text loads now, awaited before the check below, so a destroy while it loads compiles nothing.
   const glassText = readers.includes(1) ? loadGlassText() : undefined;

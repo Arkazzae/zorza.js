@@ -2,7 +2,7 @@ import { forwardFragmentSamplers, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_L
 import { volumeCompositeGlsl, volumeMarchGlsl, VOLUME_VERTEX_GLSL, VOLUME_COVERAGE_GLSL } from '../../../shaders/gl/volume.glsl.ts';
 import { fail } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
-import { COUNT_NONE, record, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { COUNT_NONE, record, release, type GlOwner, type GlTexture, type GpuMemory, createMemory, releaseScope, type OwnedGpuObject } from '../../gpu/resources.ts';
 import { createGlBuffer, createGlTexture } from '../../gpu/resources-gl.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
 import { F_CAMERA, F_TIME } from '../material-layout.ts';
@@ -16,7 +16,10 @@ import { FEATURE_GLASS, FEATURE_VOLUME_FADE, materialFeatures } from '../materia
 import type { ResolvedMaterial } from '../content-defaults.ts';
 import type { SceneOptions } from '../renderer.ts';
 import { FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, optionsOf } from './programs.ts';
-import type { GlSceneHost } from './scene.ts';
+import type { GlRenderScene, GlSceneHost } from './scene.ts';
+
+/** The renderer's part of a volume pass: what zorzajs/volumes needs to make one later. */
+export type GlVolumeHost = readonly [owner: GlOwner, knobs: QualityKnobs, hdr: boolean, frameUniform: Float32Array];
 
 export interface GlVolumes {
   readonly fields: readonly VolumeField<GlVolumeDensity>[];
@@ -24,6 +27,8 @@ export interface GlVolumes {
   readonly caps: VolumeCapabilities;
   readonly coverage: readonly [WebGLTexture, WebGLTexture] | null;
   prepare(camera: Camera): boolean;
+  /** Frees what the pass made, but not its density grids: a pass with the same fields has replaced it. */
+  release(): void;
   /** `size`: the frame's targets; `scope`: where a camera view's are made (its list's), null for the canvas's. */
   draw(size: GlVolumeSize, rw: number, rh: number, framebuffer: WebGLFramebuffer, vao: WebGLVertexArrayObject,
     depth: WebGLTexture | null, ambient: boolean, taaFrames: number, scope: GpuMemory | null): void;
@@ -65,7 +70,7 @@ export function glVolumeMode(
   const words = materials.map(m => materialFeatures(m));
   let mode = 0;
   if ((host.programs.low?.combined ?? Infinity) <= UNIT_VOLUME_INTERVAL) return mode;
-  if (opts.volumes!.some(v => v.glass) && words.some(word => (word & FEATURE_GLASS) !== 0)
+  if ((opts.reserveVolumes === true || opts.volumes?.some(v => v.glass) === true) && words.some(word => (word & FEATURE_GLASS) !== 0)
     && words.every(word => (word & FEATURE_GLASS) === 0 || forwardFragmentSamplers(optionsOf(word, 0, 0, custom, GL_VOLUME_GLASS)) <= limit)) mode |= GL_VOLUME_GLASS;
   if ((words.some(word => (word & FEATURE_VOLUME_FADE) !== 0) || opts.particles?.some(k => k.volumeFade))
     && words.every((word, i) => (word & FEATURE_VOLUME_FADE) === 0
@@ -77,14 +82,25 @@ const VOLUME_BINDING = 6;
 const COMPOSITE_BINDING = 7;
 const HISTORY_BINDING = 8;
 
+/** A scene's pass over `boxes`: at load, and again when zorzajs/volumes adds one, with `store` for the new grids. */
+export function createGlVolumes(
+  [owner, knobs, hdr, frameUniform]: GlVolumeHost, scene: GlRenderScene,
+  boxes: readonly (VolumeDesc | VolumeField<GlVolumeDensity>)[], store?: GpuMemory,
+): GlVolumes {
+  return createGlVolumePass(owner, scene.mem, knobs, hdr, frameUniform, scene, boxes, scene.forwardMode & (GL_VOLUME_GLASS | GL_VOLUME_FADE), store);
+}
+
 export function createGlVolumePass(
   owner: GlOwner, memory: GpuMemory, knobs: QualityKnobs, hdr: boolean, frameUniform: Float32Array,
-  lighting: VolumeLighting, descriptors: readonly VolumeDesc[], coverageMode = 0,
+  lighting: VolumeLighting, descriptors: readonly (VolumeDesc | VolumeField<GlVolumeDensity>)[], coverageMode = 0, store = memory,
 ): GlVolumes {
   const { gl } = owner;
   const coverageEnabled = coverageMode !== 0;
-  const fields = descriptors.map((desc) => new VolumeField(desc, createGlVolumeDensity(owner, memory, desc.size),
-    desc.detail === undefined ? null : createGlVolumeDensity(owner, memory, desc.detail.size, true)));
+  const fields = descriptors.map((desc) => desc instanceof VolumeField ? desc : new VolumeField(desc, createGlVolumeDensity(owner, store, desc.size),
+    desc.detail === undefined ? null : createGlVolumeDensity(owner, store, desc.detail.size, true)));
+  // The pass's own programs, buffers and targets: released when another replaces it, or with the scene.
+  const own = createMemory(memory);
+  const holder = record(memory, { label: 'volume pass', destroy: () => releaseScope(own) } as OwnedGpuObject, COUNT_NONE, 0);
   const visibility = createVolumeVisibility(fields.length);
   const divisor = knobs.msaa === 1 ? 4 : 2;
   const frame: VolumeFrame = {
@@ -95,7 +111,7 @@ export function createGlVolumePass(
 
   function program(label: string, fragment: string, block: string, binding: number): WebGLProgram {
     const p = linkProgram(gl, label, VOLUME_VERTEX_GLSL, fragment);
-    record(memory, { gl, handle: p, label, destroy: () => { if (!owner.lost) gl.deleteProgram(p); } }, COUNT_NONE, 0);
+    record(own, { gl, handle: p, label, destroy: () => { if (!owner.lost) gl.deleteProgram(p); } }, COUNT_NONE, 0);
     gl.useProgram(p);
     gl.uniformBlockBinding(p, gl.getUniformBlockIndex(p, block), binding);
     return p;
@@ -134,7 +150,7 @@ export function createGlVolumePass(
   const coverageProgram = coverageEnabled ? linkProgram(gl, 'volume coverage', VOLUME_VERTEX_GLSL, VOLUME_COVERAGE_GLSL) : null;
   const nearLocation = coverageProgram === null ? null : gl.getUniformLocation(coverageProgram, 'nearDepth');
   if (coverageProgram !== null) {
-    record(memory, { gl, handle: coverageProgram, label: 'volume coverage', destroy: () => { if (!owner.lost) gl.deleteProgram(coverageProgram); } }, COUNT_NONE, 0);
+    record(own, { gl, handle: coverageProgram, label: 'volume coverage', destroy: () => { if (!owner.lost) gl.deleteProgram(coverageProgram); } }, COUNT_NONE, 0);
     gl.useProgram(coverageProgram);
     gl.uniform1i(gl.getUniformLocation(coverageProgram, 'volumeColor'), UNIT_BASE);
     gl.uniform1i(gl.getUniformLocation(coverageProgram, 'volumeDepth'), UNIT_NORMAL);
@@ -144,8 +160,8 @@ export function createGlVolumePass(
   const compositeRect = new Int32Array(4);
   const volumeFloats = new Float32Array(VOLUME_UNIFORM_FLOATS);
   const compositeFloats = new Float32Array(COMPOSITE_UNIFORM_FLOATS);
-  const volumeBuffer = createGlBuffer(owner, memory, 'volume box', volumeFloats.byteLength, gl.UNIFORM_BUFFER);
-  const compositeBuffer = createGlBuffer(owner, memory, 'volume composite', compositeFloats.byteLength, gl.UNIFORM_BUFFER);
+  const volumeBuffer = createGlBuffer(owner, own, 'volume box', volumeFloats.byteLength, gl.UNIFORM_BUFFER);
+  const compositeBuffer = createGlBuffer(owner, own, 'volume composite', compositeFloats.byteLength, gl.UNIFORM_BUFFER);
   let historyBuffer: ReturnType<typeof createGlBuffer> | null = null;
   const slots: GlSlot[] = [];
   function framebuffer(scope: GpuMemory, label: string, handle: WebGLFramebuffer): WebGLFramebuffer {
@@ -156,7 +172,7 @@ export function createGlVolumePass(
   function slotFor(size: GlVolumeSize, scope: GpuMemory | null): GlSlot {
     for (let i = 0; i < slots.length; i++) if (slots[i].size === size) return slots[i];
     for (let i = slots.length - 1; i >= 0; i--) if (slots[i].memory.released) slots.splice(i, 1);
-    const at = scope ?? memory;
+    const at = scope ?? own;
     const made: GlSlot = {
       size, memory: at,
       fbo: framebuffer(at, 'volume framebuffer', gl.createFramebuffer() ?? fail('volume pass could not create a framebuffer')),
@@ -176,6 +192,14 @@ export function createGlVolumePass(
     s.history.clear();
   }
 
+  function releaseTargets(s: GlSlot): void {
+    releaseHistory(s);
+    release(s.memory, s.radiance);
+    release(s.memory, s.metadata);
+    release(s.memory, s.coverageColor);
+    release(s.memory, s.coverageDepth);
+  }
+
   // The coverage of the last draw's slot, which the frame's readers bind (gl/renderer.ts drawList).
   const coverageViews: [WebGLTexture, WebGLTexture] = [null!, null!];
   const emptyColor = new Float32Array(4), emptyInterval = new Float32Array([-65504, 0, 0, 0]);
@@ -184,11 +208,7 @@ export function createGlVolumePass(
   function allocTargets(s: GlSlot): void {
     const w = Math.ceil(s.size.width / divisor), h = Math.ceil(s.size.height / divisor);
     if (w === s.width && h === s.height) return;
-    releaseHistory(s);
-    release(s.memory, s.radiance);
-    release(s.memory, s.metadata);
-    release(s.memory, s.coverageColor);
-    release(s.memory, s.coverageDepth);
+    releaseTargets(s);
     s.width = w;
     s.height = h;
     const desc = { width: w, height: h, internalFormat: hdr ? gl.RGBA16F : gl.RGBA8, bytesPerTexel: hdr ? 8 : 4 };
@@ -212,7 +232,7 @@ export function createGlVolumePass(
 
   function bindHistory(s: GlSlot): void {
     if (s.historyTextures.length > 0) return;
-    historyBuffer ??= createGlBuffer(owner, memory, 'volume history projection', HISTORY_FLOATS * 4, gl.UNIFORM_BUFFER);
+    historyBuffer ??= createGlBuffer(owner, own, 'volume history projection', HISTORY_FLOATS * 4, gl.UNIFORM_BUFFER);
     for (let i = 0; i < fields.length; i++) {
       s.historyTextures.push(createGlTexture(owner, s.memory, {
         label: 'volume history', internalFormat: gl.RGBA16F, bytesPerTexel: 8, width: s.width, height: s.height,
@@ -233,8 +253,12 @@ export function createGlVolumePass(
   return {
     fields, caps: { hdr, receiveShadows: shadowMaps, localLightShadows: localShadowMaps, glass: (coverageMode & GL_VOLUME_GLASS) !== 0, fade: (coverageMode & GL_VOLUME_FADE) !== 0, beforeBlended: knobs.opaqueColor === 'exact' },
     coverage: coverageEnabled ? coverageViews : null,
-    uploadBytes: descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))
-      + (desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),
+    release() {
+      for (const s of slots) if (!s.memory.released) releaseTargets(s);
+      release(memory, holder);
+    },
+    uploadBytes: descriptors.reduce((total, desc, i) => total + (desc instanceof VolumeField || desc.density === undefined ? 0 : fields[i].density.write(desc.density))
+      + (desc instanceof VolumeField || desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),
     prepare(camera) { prepareVolumes(visibility, fields, camera); return visibility.count > 0; },
     draw(size, rw, rh, framebuffer, vao, depth, ambient, taaFrames, scope) {
       if (visibility.count === 0 && !coverageEnabled) return;

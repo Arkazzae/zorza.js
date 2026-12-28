@@ -282,7 +282,7 @@ export async function openGpuLobes(
     useStates(states.STATES);
     states.STATES.wgsl = (await import('../../shaders/material-states.wgsl.ts')).forwardStatesWgsl;
   }
-  const lobes = declaresLobes(content), volumes = !!opts.volumes?.length;
+  const lobes = declaresLobes(content), volumes = !!opts.volumes;
   if (lobes) useLobes(LOBES);
   // The fit validates the materials, which for a coated one needs the coat's code.
   if (content.materials.some(declaresCoat)) coatCode.m = (await import('./coat.ts')).COAT;
