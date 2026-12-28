@@ -2,14 +2,66 @@
 // the second word names, applied to the finished module text as the lobes are (lobes.wgsl.ts).
 //
 // A separate occlusion map replaces the ORM texture's R: occlusion = 1 + strength (ao - 1), the glTF occlusionTexture
-// formula (glTF 2.0 § 3.9.3).
+// formula (glTF 2.0 § 3.9.3). A height map (EXT_materials_bump) bends the shading normal (bumpEdits below).
 import { editText, type ShaderEdit } from './edit-text.ts';
 import { bindingsWgsl } from '../src/render/bindings.ts';
 import { materialFloatsWgsl } from '../src/render/material-layout.ts';
-import { AO_BINDINGS, FEATURE_AO, FEATURE_AO_UV1, ME_AO_LINEAR, ME_AO_OFFSET, REGION_STATES } from '../src/render/state-layout.ts';
+import {
+  AO_BINDINGS, BUMP_BINDINGS, FEATURE_AO, FEATURE_AO_UV1, FEATURE_BUMP, ME_AO_LINEAR, ME_AO_OFFSET, ME_BUMP_FACTOR, ME_BUMP_LINEAR,
+  ME_BUMP_OFFSET, REGION_STATES,
+} from '../src/render/state-layout.ts';
 
 /** The states block of the fragment's material, in the fragment stage. */
 const BLOCK = `let states = materials[${REGION_STATES}u * frame.counts.w + in.ids.x];`;
+
+/**
+ * The height map bends the shading normal by its surface gradient (Mikkelsen, "Surface Gradient-Based Bump Mapping"),
+ * from screen derivatives of the position and four height taps one texel apart, or a pixel apart where that is more.
+ * `bumpAxis` is where a unit of height takes a point in the world: the model's linear part applied to the mesh's normal
+ * for an object-space height, which is exact under a scale that differs by axis, and the world normal for a world-space
+ * one. A normal map and the height blend by reoriented normal mapping (Barré-Brisebois and Hill, "Blending in Detail").
+ */
+function bumpEdits(base: string): ShaderEdit[] {
+  // The stretched module's ratios r: n is r's cofactor applied to the mesh's normal, and n r² / |det r| is r applied to it.
+  const axis = base.includes('fn stretchRatios(')
+    ? 'let bumpRatios = stretchRatios(f);\n  o.bumpAxis = quatRotate(f.q, n * bumpRatios * bumpRatios / max(abs(bumpRatios.x * bumpRatios.y * bumpRatios.z), 1e-12)) * f.ps.w;'
+    : 'o.bumpAxis = quatRotate(f.q, n) * f.ps.w;';
+  const uv = base.includes('secondaryUv: vec2f') ? 'select(uv, in.secondaryUv, bumpMore.baseColor.z > 0.5)' : 'uv';
+  return [
+    ['struct VsOut {', 'struct VsOut {\n  @location(8) bumpAxis: vec3f,', 1],
+    ['  o.tint = inst.tint;', `  ${axis}\n  o.tint = inst.tint;`, 1],
+    ['fn sampleSurface(', `${bindingsWgsl(1, BUMP_BINDINGS)}\nfn sampleSurface(`, 1],
+    ['  s.ng = ng;', `  s.ng = ng;
+  {
+    let bumpStates = materials[${REGION_STATES}u * frame.counts.w + in.ids.x];
+    let bumpMore = materials[${REGION_STATES + 1}u * frame.counts.w + in.ids.x];
+    let bumpIn = ${uv};
+    let bumpLinear = ${materialFloatsWgsl('bumpStates', ME_BUMP_LINEAR, 4)};
+    let at = vec2f(dot(bumpLinear.xy, bumpIn), dot(bumpLinear.zw, bumpIn)) + ${materialFloatsWgsl('bumpStates', ME_BUMP_OFFSET, 2)};
+    let atX = dpdx(at);
+    let atY = dpdy(at);
+    let apart = max(1.0 / vec2f(textureDimensions(bumpTex)), 0.5 * (abs(atX) + abs(atY)));
+    let east = textureSample(bumpTex, bumpSampler, at + vec2f(apart.x, 0.0)).r;
+    let west = textureSample(bumpTex, bumpSampler, at - vec2f(apart.x, 0.0)).r;
+    let north = textureSample(bumpTex, bumpSampler, at + vec2f(0.0, apart.y)).r;
+    let south = textureSample(bumpTex, bumpSampler, at - vec2f(0.0, apart.y)).r;
+    let slope = vec2f(east - west, north - south) * ${materialFloatsWgsl('bumpMore', ME_BUMP_FACTOR, 1)} / (2.0 * apart);
+    let surfaceN = normalize(in.normal);
+    let axis = select(in.bumpAxis, surfaceN, bumpMore.baseColor.y > 0.5);
+    let px = dpdx(in.world);
+    let py = dpdy(in.world);
+    let along = max(dot(axis, surfaceN), 1e-12);
+    let tx = px - axis * (dot(px, surfaceN) / along);
+    let ty = py - axis * (dot(py, surfaceN) / along);
+    let det = dot(cross(tx, ty), surfaceN);
+    let tilt = dot(slope, atX) * cross(axis, ty) + dot(slope, atY) * cross(tx, axis);
+    let bent = normalize(max(abs(det), 1e-20) * surfaceN + sign(det) * tilt) * select(-1.0, 1.0, front);
+    let t = s.n + s.ng;
+    let u = 2.0 * dot(bent, s.ng) * s.ng - bent;
+    s.n = normalize(t * (dot(t, u) / max(dot(t, s.ng), 1e-6)) - u);
+  }`, 1],
+  ];
+}
 
 export function forwardStatesWgsl(base: string, word2: number): string {
   const edits: ShaderEdit[] = [];
@@ -23,5 +75,6 @@ export function forwardStatesWgsl(base: string, word2: number): string {
   s.occlusion = 1.0 + m.pbr.w * (textureSample(aoTex, aoSampler, aoUv).r - 1.0);`, 1],
     );
   }
+  if ((word2 & FEATURE_BUMP) !== 0) edits.push(...bumpEdits(base));
   return editText(base, edits, 'material states');
 }

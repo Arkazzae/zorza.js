@@ -270,6 +270,7 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
           [mat.iridescence?.texture ?? null, total.iridescence, 'iridescenceTexture'],
           [mat.iridescence?.thicknessTexture ?? null, total.iridescenceThickness, 'iridescenceThicknessTexture'],
           [mat.anisotropy?.texture ?? null, total.anisotropy, 'anisotropyTexture'],
+          [mat.bump?.texture ?? null, null, 'bumpTexture'],
         ] as const;
         for (const [ref, map, slot] of refs) {
           if (!ref || ref.texCoord !== set) continue;

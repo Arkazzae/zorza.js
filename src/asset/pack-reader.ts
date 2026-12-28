@@ -107,7 +107,7 @@ let optionalFields: typeof import('./pack-toc-authored.ts').optionalFields | und
 async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc> {
   if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
   const toc = parseBaseToc(stored, tocEndOf(header));
-  const family = toc.materials.some(m => m.sheen || m.diffuseRoughness || m.iridescence || m.anisotropy || (m.occlusion && !(m.ormPacked && (m.roughness ?? m.metallic))));
+  const family = toc.materials.some(m => m.sheen || m.diffuseRoughness || m.iridescence || m.anisotropy || m.bump || (m.occlusion && !(m.ormPacked && (m.roughness ?? m.metallic))));
   if (family || toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => 'placements' in m)) {
     const more = await authored();
     more.checkAuthoredScenes(tocFields, toc);
@@ -1171,7 +1171,7 @@ function rendererSlot(s: TocTargetSlot): TextureSlot {
 
 /** The slots of a placement's second UV set that the renderer samples (MaterialDesc.secondaryUv): not the coat's. */
 function rendererSecondary(uv: UvPlacement): SecondaryUvSlot[] {
-  return uv.secondary.filter((s): s is Exclude<SecondaryUvSlot, 'occlusion'> => s !== 'clearcoat' && s !== 'clearcoatRoughness' && s !== 'clearcoatNormal');
+  return uv.secondary.filter((s): s is Exclude<SecondaryUvSlot, 'occlusion' | 'bump'> => s !== 'clearcoat' && s !== 'clearcoatRoughness' && s !== 'clearcoatNormal');
 }
 
 /**

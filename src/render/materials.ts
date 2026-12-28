@@ -99,7 +99,8 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bits 9–11   reserved for the lobes
  *   bit 12      a separate occlusion map (state-layout.ts FEATURE_AO)                            material
  *   bit 13      that map samples the secondary UV stream                                        material
- *   bits 14, 15  the material states family's (state-layout.ts)
+ *   bit 14      a height map (state-layout.ts FEATURE_BUMP)                                      material
+ *   bit 15      the material states family's (state-layout.ts)
  *   bits 16–18  the scene's shaped lights (src/lights/lamp-bits.ts); no material sets them
  * A second word of 0 leaves every module, pipeline name, program key and group key what the first word alone gives.
  * Words with no bits above bit 11 and a second word of 0 use the word itself as the feature table index. Bit 31 makes the word negative as a JavaScript
@@ -229,7 +230,7 @@ export const optional: { m?: import('./material-family.ts').MaterialFamily } = {
  * Whether a material has a field of the optional family, on or off: its checks need the family's code. A later field of
  * the family is a name here.
  */
-export const declaresOptional = (m: MaterialDesc): boolean => !!(m?.sheen || m?.diffuseRoughness || m?.iridescence || m?.anisotropy || m?.occlusion);
+export const declaresOptional = (m: MaterialDesc): boolean => !!(m?.sheen || m?.diffuseRoughness || m?.iridescence || m?.anisotropy || m?.occlusion || m?.bump);
 
 /**
  * The second word of a material's half (see the layout above): new material features take their bits here, from bit
@@ -419,7 +420,7 @@ export interface MaterialPlacement {
 
 export function secondarySlots(m: MaterialDesc): number {
   let bits = 0;
-  // 256: a slot of the material states family (its separate occlusion map), which no ANIM_* bit names.
+  // 256: a slot of the material states family (its occlusion and height maps), which no ANIM_* bit names.
   if (m.secondaryUv) for (const slot of m.secondaryUv) bits |= slot === 'specularColor' ? UV1_SPECULAR_COLOR : textureSlotBit(slot) || 256;
   return bits;
 }

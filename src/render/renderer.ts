@@ -36,7 +36,7 @@ import { lightCount, writeLight, type LightList, type Lamped } from './lights.ts
 import { createLightList, uploadLights } from './lights-webgpu.ts';
 import {
   checkMaterialOverride, coatCode, declaresCoat, declaresOptional, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_GLASS, FEATURE_IMPOSTOR,
-  type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS, materialOptions, needsMaterialOptions,
+  type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS, materialOptions, needsMaterialOptions, optional,
 } from './materials.ts';
 import { createMaterialDefaults, createMaterialSet, uploadMaterialParams, type MaterialDefaults } from './materials-webgpu.ts';
 import type { MeshArena } from './meshes.ts';
@@ -885,7 +885,7 @@ async function buildRenderScene(
   // An impostor's quad turns to the camera about its instance: its statics are instanced too.
   const impostor = (m: number): boolean => (materials.featuresOf[m] & FEATURE_IMPOSTOR) !== 0;
   const plan = planStatics(
-    content.meshes, content.statics, chunkSize, opts.mergeStatics !== false, m => materials.alphaOf[m] !== ALPHA_BLEND && !vertexHooked(m) && !impostor(m), readsTargets,
+    content.meshes, content.statics, chunkSize, opts.mergeStatics !== false, m => materials.alphaOf[m] !== ALPHA_BLEND && !vertexHooked(m) && !impostor(m) && !optional.m?.ownSpace?.(content.materials[m]), readsTargets,
     noCast,
   );
   // Meshes whose every placement was merged need no GPU copy of their own.

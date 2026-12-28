@@ -46,7 +46,7 @@ const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH |
   | FEATURE_DISPERSION | FEATURE_GLASS_FALLBACK | FEATURE_CLEARCOAT_ALL | FEATURE_IMPOSTOR | FEATURE_VOLUME_FADE;
 
 /** Second-word bits they draw (materials.ts materialFeatures2). */
-const SUPPORTED2 = 0x31ff;
+const SUPPORTED2 = 0x71ff;
 
 /**
  * What the WebGL 2 renderer cannot draw yet in a forward feature word, as words for an error message, or null
@@ -247,13 +247,16 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
 }
 
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
-  const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl);
+  let vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl);
   let stock = o.glass && o.clearcoat ? p.coatGlass!.glsl(forwardFragmentGlsl(o, p.rangeCompressed)) : forwardFragmentGlsl(o, p.rangeCompressed);
   // The second word below bit 16 is the material lobes'; above it, the shaped lights' (src/lights/lamp-bits.ts).
   const lobes = o.features2! & 65535;
-  if (lobes) stock = optional.m!.glsl!(stock, lobes);
+  if (lobes) {
+    stock = optional.m!.glsl!(stock, lobes);
+    vertex = optional.m!.vertex?.(vertex, lobes) ?? vertex;
+  }
   // A lobe program's maps take the hook textures' units, all of the slots' (shaders/gl/lobes.glsl.ts bindLobes).
-  const grid = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hook?.textures.length ?? (lobes ? 7 : 0)) : stock;
+  const grid = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hook?.textures.length ?? (lobes ? 8 : 0)) : stock;
   const base = p.lamp?.(grid, o.features2!) ?? grid;
   const fragment = o.volumeGlass || o.volumeFade ? p.volumeGlass!.volumeForwardGlsl(base, o.volumeGlass === true, o.additive === true) : base;
   // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.

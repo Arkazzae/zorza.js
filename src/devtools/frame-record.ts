@@ -199,7 +199,7 @@ const BITS2 = [
   'KHR lobes', 'sheen colour map', 'sheen roughness map', 'diffuse roughness map', 'iridescence map', 'iridescence thickness map',
   'anisotropy map', 'sheen maps shared', 'iridescence maps shared',
   // render/state-layout.ts, from bit 12.
-  undefined, undefined, undefined, 'occlusion map', 'occlusion map on the second UV set',
+  undefined, undefined, undefined, 'occlusion map', 'occlusion map on the second UV set', 'bump map',
 ];
 
 /** By specular state (SPECULAR_*), from 1. */

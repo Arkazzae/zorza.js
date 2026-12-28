@@ -66,7 +66,7 @@ export const MATERIAL_GROUP_HOOK: readonly BindingDef[] = MATERIAL_GROUP.map(b =
 export const hookTextureBindings: { (features: number): BindingDef[]; shapes?: GPUTextureViewDimension[][] } = features => {
   const n = (features >>> 4) & 15;
   if (n === 0) return [];
-  const out: BindingDef[] = [], shapes = hookTextureBindings.shapes?.[features >>> 24];
+  const out: BindingDef[] = [], shapes = hookTextureBindings.shapes?.[features >>> 24 & 127];
   for (let k = 0; k < n; k++) {
     // The hook's environment declares these itself (bindingsWgsl never takes them), so `wgsl` is empty.
     const viewDimension = shapes?.[k];

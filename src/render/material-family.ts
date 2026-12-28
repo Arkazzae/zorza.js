@@ -36,6 +36,8 @@ function join(a: MaterialFamily, b: MaterialFamily): MaterialFamily {
       const base = lower(word2) !== 0 ? a.glsl!(fragment, lower(word2)) : fragment;
       return upper(word2) !== 0 ? b.glsl!(base, word2) : base;
     },
+    ownSpace: m => b.ownSpace!(m),
+    vertex: (text, word2) => b.vertex?.(text, word2) ?? text,
     bind: (gl, program) => { a.bind?.(gl, program); b.bind?.(gl, program); },
     glMaps: (...args) => {
       const own = b.glMaps?.(...args) ?? null, under = lower(a.features(args[0])) !== 0 ? a.glMaps?.(...args) ?? null : null;
