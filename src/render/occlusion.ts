@@ -379,7 +379,7 @@ export class Occlusion {
       this.sourceOf[c] = source;
     }
     if (this.candidates === undefined) return;
-    if (world.chunkCount > this.chunkRoom || this.recordRanges.sparse || this.drawRanges.sparse || this.placeRanges.sparse) this.layout();
+    if (world.chunkCount > this.chunkRoom || this.recordRanges.sparse) this.layout();
     this.tally();
   }
 
