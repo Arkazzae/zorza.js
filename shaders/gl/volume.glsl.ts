@@ -1,5 +1,5 @@
 import { FRAME_GLSL, TABLE_GLSL } from './common.glsl.ts';
-import { LightStruct } from '../../src/render/lights.ts';
+import { LIGHT_POINT, LightStruct } from '../../src/render/lights.ts';
 import { glslBlock, glslStruct, glslTableReader } from '../../src/render/gl/struct-glsl.ts';
 import { CompositeStruct, HistoryStruct, VolumeStruct } from '../../src/render/volume-layout.ts';
 import { SHADOW_SAMPLE_GLSL } from './shadow-sample.glsl.ts';
@@ -12,7 +12,19 @@ void main() {
 }
 `;
 
-export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false, sampledLocal = false): string {
+// As the WGSL volumeLocalShadow (volume.wgsl.ts).
+const localShadow = /* glsl */ `float volumeLocalShadow(uvec4 info, vec3 world, vec3 L, float distance) {
+  if (info.z == 0u) return 1.0;
+  uint view = info.z - 1u;
+  if ((info.x & 255u) == ${LIGHT_POINT}u) view += cubeFaceOf(-L);
+  vec4 par = frame.shadowParams[view];
+  vec4 clip = frame.shadowMatrices[view] * vec4(world + L * (par.w * par.y * distance), 1.0);
+  vec3 coord = clip.xyz / clip.w;
+  return shadowTap(coord.xy, frame.shadowRects[view], par.x, coord.z);
+}
+`;
+
+export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false, sampledLocal = false, localShadows = false): string {
   const updateShadow = shadows ? /* glsl */ `
     if (volume.sunColor.w > 0.0 && i % shadowInterval == 0) {
       float depth = volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz);
@@ -45,7 +57,7 @@ export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = fal
   const localCode = localLights ? TABLE_GLSL + glslStruct(LightStruct) + /* glsl */ `
 uniform highp usampler2D localLightRecords;
 ${glslTableReader(LightStruct, 'readVolumeLight', 'localLightRecords', 'uint')}
-vec3 volumeLocalLights(vec3 world, vec3 viewRay, float g) {
+${localShadows ? localShadow : ''}vec3 volumeLocalLights(vec3 world, vec3 viewRay, float g) {
   vec3 sum = vec3(0.0);
   for (uint i = 0u; i < frame.counts.x; i++) {
     Light light = readVolumeLight(i);
@@ -59,7 +71,7 @@ vec3 volumeLocalLights(vec3 world, vec3 viewRay, float g) {
     float attenuation = 1.0 - (d2 / r2) * (d2 / r2);
     float phase = (1.0 - g * g) * 0.0795774715 / pow(max(1e-6, 1.0 + g * g - 2.0 * g * dot(viewRay, L)), 1.5);
     float layer = frame.layers[light.info.y >> 2u][light.info.y & 3u];
-    sum += light.color.rgb * (phase * attenuation * attenuation * spot * spot * layer / d2);
+    sum += light.color.rgb * (phase * attenuation * attenuation * spot * spot * layer / d2)${localShadows ? '\n      * volumeLocalShadow(light.info, world, L, sqrt(d2))' : ''};
   }
   return sum;
 }
@@ -68,7 +80,7 @@ vec3 volumeLocalLights(vec3 world, vec3 viewRay, float g) {
 precision highp float;
 precision highp int;
 
-${shadows || localLights ? FRAME_GLSL : ''}${shadows ? SHADOW_SAMPLE_GLSL : ''}${localCode}
+${shadows || localLights ? FRAME_GLSL : ''}${shadows || localShadows ? SHADOW_SAMPLE_GLSL : ''}${localCode}
 ${glslBlock(VolumeStruct, 'volume')}uniform mediump sampler3D density;
 uniform highp sampler2D opaqueDepth;
 uniform mediump samplerCube ambientCube;

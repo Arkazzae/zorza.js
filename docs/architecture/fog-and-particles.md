@@ -54,6 +54,8 @@ The volume pass (`SceneOptions.volumes`) clips each march at opaque scene depth,
 
 With `localLightSteps`, each local lighting sample stands for the midpoint of an equal interval of the visible ray. The renderer averages those intervals across the density steps they overlap. Without it, the tier's cadence reuses a jittered density sample for several steps.
 
+With `localLightShadows`, each local light sample projects its point into the light's view (the cube face for a point light) and makes one comparison tap in the shadow atlas, the point moved towards the light by `depthBias` texels. The temporal filter needs no rejection for a moving light: it clamps the old value to the current neighbourhood, so a texel inside a new shadow takes the dark at once, and only texels at the edge blend over a few frames.
+
 ## Atmosphere timeline
 
 In the `createAtmosphere` example of the [volumes reference](../reference/api/volumes-and-atmosphere.md#shared-atmosphere), background cover reaches 1 at 88 seconds and hides both fronts. Their circles leave the box by 168 seconds. At about 5,030 seconds the wind exceeds 250 m/s, which moves the noise more than one grid cell per 60 Hz update. Double-precision drift can begin to merge adjacent grid coordinates at about 1.2 billion seconds.

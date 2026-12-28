@@ -79,7 +79,8 @@ export async function createGpuVolumePass(
   const divisor = knobs.msaa === 1 ? 4 : 2;
   const msaa = knobs.msaa > 1;
   const shadowMaps = knobs.shadowCascades > 0;
-  const fieldVariants = fields.map(field => field.marchVariant(shadowMaps));
+  const localShadowMaps = knobs.shadowMapSize > 0 && knobs.shadowCasters > 0;
+  const fieldVariants = fields.map(field => field.marchVariant(shadowMaps, localShadowMaps));
   const variants = [...new Set(fieldVariants)];
   // Into part B's samples on a frame that splits, else onto the resolved colour (forward-pass.ts prepareSplit
   // overVolume): both made here, as consecutive frames may take either.
@@ -97,7 +98,7 @@ export async function createGpuVolumePass(
   const layouts = variants.map((variant) => {
     const entries = marchEntries.slice();
     if (variant !== 0) entries.push({ binding: 7, visibility: FRAGMENT, buffer: { type: 'uniform' } });
-    if (variant & 1) entries.push(
+    if (variant & 9) entries.push(
       { binding: 8, visibility: FRAGMENT, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
       { binding: 9, visibility: FRAGMENT, sampler: { type: 'comparison' } },
     );
@@ -144,7 +145,7 @@ export async function createGpuVolumePass(
     );
     const marching = (variant: number, layout: GPUBindGroupLayout): Promise<GPURenderPipeline> => {
       const kind = `march.${variant}${coverageEnabled ? ".coverage" : ""}`;
-      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled, (variant & 4) !== 0));
+      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled, (variant & 4) !== 0, (variant & 8) !== 0));
       return renderPipeline(cache, `${key}.${kind}`, {
         layout: pipelineLayout(cache, `${key}.${kind}`, [layout]),
         vertex: { module: march, entryPoint: 'vertex' },
@@ -276,7 +277,7 @@ export async function createGpuVolumePass(
         { binding: 5, resource: (fields[i].detail ?? fields[i].density).view }, { binding: 6, resource: detailSampler },
       ];
       if (variant !== 0) entries.push({ binding: 7, resource: { buffer: renderer.frame.buffer } });
-      if (variant & 1) entries.push(
+      if (variant & 9) entries.push(
         { binding: 8, resource: shadowAtlas }, { binding: 9, resource: renderer.res.shadowSampler },
       );
       if (variant & 2) entries.push(
@@ -312,7 +313,7 @@ export async function createGpuVolumePass(
   }
 
   return {
-    fields, caps: { hdr: outputFormat === 'rgba16float' || outputFormat === 'rg11b10ufloat', receiveShadows: shadowMaps, glass, fade,
+    fields, caps: { hdr: outputFormat === 'rgba16float' || outputFormat === 'rg11b10ufloat', receiveShadows: shadowMaps, localLightShadows: localShadowMaps, glass, fade,
       beforeBlended: knobs.opaqueColor === 'exact' },
     uploadBytes: descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))
       + (desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),

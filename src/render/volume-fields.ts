@@ -40,6 +40,11 @@ export interface VolumeDesc extends VolumePose {
    * the visible ray (integer 1–64). Omit to keep the tier's original cadence. Independent of sun shadows.
    */
   localLightSteps?: number;
+  /**
+   * With localLights enabled, a point or spot light that holds a shadow view casts it in this volume, one comparison tap
+   * per light sample. Default false. No view is added: a light without one stays unshadowed.
+   */
+  localLightShadows?: boolean;
   /** Enable volume transport through refracting glass in this scene. */
   glass?: boolean;
 }
@@ -70,6 +75,8 @@ export interface VolumeCapabilities {
   readonly hdr: boolean;
   /** This quality tier can sample the first directional light's shadow cascades. */
   readonly receiveShadows: boolean;
+  /** This quality tier draws point and spot shadow views, so `localLightShadows` takes effect. */
+  readonly localLightShadows: boolean;
   /** Refracting glass in this scene includes volume transport. */
   readonly glass: boolean;
   /** Blended items can opt in to transport between the viewer and each fragment. */
@@ -97,6 +104,7 @@ export class VolumeField<Texture extends DensityWriter> {
   readonly receiveShadows: boolean;
   readonly localLights: boolean;
   readonly localLightSteps: number;
+  readonly localLightShadows: boolean;
   /** Box-to-world includes half extents. Its columns give the three world half axes. */
   readonly box = mat4.create();
   /** World-to-grid, where the box runs from -1 to 1 on each axis. */
@@ -124,13 +132,16 @@ export class VolumeField<Texture extends DensityWriter> {
       if (!Number.isInteger(steps) || steps < 1 || steps > 64) fail('volume localLightSteps must be an integer in [1, 64]');
     }
     this.localLightSteps = steps ?? 0;
+    this.localLightShadows = desc.localLightShadows === true;
+    if (this.localLightShadows && !this.localLights) fail('volume localLightShadows requires localLights: true');
     this.setPose(desc);
     this.setMedium(desc.medium);
   }
 
-  /** Both backends specialize cascades (1), local lights (2) and independent local samples (4). */
-  marchVariant(shadowMaps: boolean): number {
-    return (shadowMaps && this.receiveShadows ? 1 : 0) | (this.localLights ? 2 : 0) | (this.localLightSteps > 0 ? 4 : 0);
+  /** Both backends specialize cascades (1), local lights (2), independent local samples (4) and local shadows (8). */
+  marchVariant(shadowMaps: boolean, localShadowMaps = false): number {
+    return (shadowMaps && this.receiveShadows ? 1 : 0) | (this.localLights ? 2 : 0) | (this.localLightSteps > 0 ? 4 : 0)
+      | (localShadowMaps && this.localLightShadows ? 8 : 0);
   }
 
   setPose(pose: VolumePose): void {
