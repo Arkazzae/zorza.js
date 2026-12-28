@@ -191,7 +191,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | U2-1 Reactive mask | A | absent | No mask in [the forward pass](../../src/render/forward-pass.ts). |
 | U2-2 Independent histories | A | partial | TAA views and upscaled canvas views keep [histories of their own](../reference/api/upscale.md), checked on [the page](../../examples/upscale-check/main.ts). A portal's cut under the upscaler is not checked. |
 | U2-3 Dynamic resolution | A | partial | [The controller](../../src/render/post-dynres.ts) works, but history restarts on a scale change. |
-| U2-4 Fallback with a reported reason | A | absent | [Statistics](../../src/render/stats.ts) report no mode or reason. |
+| U2-4 Fallback with a reported reason | A | done | Texture memory is asked for before it is used, held to [`maxBytes`](../reference/api/upscale.md#memory), and every fallback has a reason, for the picture and for each view. WebGL 2 draws as before. |
 | U2-5 Memory budget | A | partial | [Targets](../../src/render/targets.ts) are tracked; no 1080p and 4K peak record for two views. |
 
 ## C1
