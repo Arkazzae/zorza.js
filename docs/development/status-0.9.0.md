@@ -302,6 +302,10 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G38 A screen pass before the volumes | addition | absent | [Every stage](../../src/render/screen-chain-plan.ts) comes after the volume pass. |
 | G39 `surfaceFrame` hooks with `volumeFade` on WebGL 2 | addition | partial | The program could not be built. Fixed in [the text](../../test/render/volume-glass-glsl.test.ts) for every kind of fragment hook; a GPU page is to follow. |
 | G40 WebGL 2 GPU time | addition | absent | 13 to 21 ms where WebGPU takes 2 to 4, in twelve of thirteen places of one game; which pass takes it is not known. |
+| G41 A first-person layer in the world's light | addition | absent | The same need as row S8: [a view](../../src/scene-contract/views.ts) cannot lie over another with fresh depth, a field of view of its own and the colour kept. |
+| G42 Values from a surface hook to its light hook | addition | absent | [The light hook](../../src/render/hooks.ts) sees only the engine's own fields of the surface; the game sends a number through `occlusion`. |
+| G43 Light channels of a live instance | addition | absent | `lightMask`, `visibility` and `castShadows` are options of [`scene.add`](../../src/scene/instance.ts) with no setter on the instance. |
+| G44 Depth bias of a material | addition | absent | [A material](../../src/scene-contract/content-types.ts) has none, so paint on steel is moved off its surface by hand. |
 | S1 Hulls with an outside origin on meshes | addition | done | The side is asked from the centre of volume, in contacts, sweeps and fast motion: [tests](../../test/physics/hull-origin.test.ts). None of 720 bodies falls through, 31 did. |
 | S2 Sleep on an uneven triangle mesh | addition | done | A mesh contact keeps the points a body rests on: [tests](../../test/physics/mesh-rest.test.ts). None of 288 bodies stays awake on bumps of 4 mm, 39 did. |
 | S3 Ambient and reflection outputs of a surface hook | addition | done | `ambient` and `reflection` of [a surface hook](../reference/api/shaders-and-hooks.md), checked on [a GPU page](../../examples/surface-output-check/main.ts) on both backends. |
