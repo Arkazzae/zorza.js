@@ -307,7 +307,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | S11 Box reflection probes for many rooms | addition | absent | [One panorama for a material](../../src/materials/interior.ts). |
 | S12 Textures and parameters all hooks share | addition | absent | Both belong to [a material](../../src/render/hook-core.ts). |
 | S13 Light hooks on unlit materials | addition | done | An unlit material takes the hook and leaves its light function out, with [tests](../../test/render/hook-light.test.ts). |
-| S14 Volumes added to a live scene | addition | absent | [Volumes](../../src/render/volume-fields.ts) are an option of `createScene`. |
+| S14 Volumes added to a live scene | addition | done | [`addVolume`](../reference/api/volumes-and-atmosphere.md) adds a box between two frames; [the page](../../examples/add-volume-check/main.ts) matches a scene loaded with the boxes |
 | S15 Distance curves and filters for each sound | addition | absent | [Audio](../../src/audio/types.ts) has three distance models and filters on buses only. |
 | S16 One-way links and costs in route finding | addition | absent | [Polygons](../../src/navigation/index.ts) connect by shared edges, at one cost. |
 | S17 Clips that are already differences | addition | absent | [Clips](../../src/anim/clip.ts) fill missing joints from the rest pose. |
