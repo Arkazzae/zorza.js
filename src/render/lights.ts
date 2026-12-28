@@ -83,6 +83,8 @@ export interface LightList<B = unknown> {
   readonly wantsShadow: Uint8Array;
   /** Per light: first shadow view assigned at scene build, or −1. */
   readonly shadowView: Int32Array;
+  /** SceneOptions.shadowCasters, when the scene set it: read, and checked, as the views are assigned. */
+  casters?: number;
   /** Indices of directional lights, in index order (at most MAX_DIRECTIONAL). */
   readonly directional: Int32Array;
   directionalCount: number;

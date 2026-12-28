@@ -10,6 +10,7 @@ The options of `engine.createScene(content, options)` and the scene's fog, expor
 | `maxInstances` | `max(65535, dynamicCapacity)` | Max live instances; sets `generationLimit`. On WebGL 2 statics are instances too (each instanced static one, each chunk's merged mesh of a material one): they take slots above this maximum where its handle split has room and count against it otherwise (the default 65 535 has none, so `scene.maxInstances` reports 65 535 less the statics). Where that would leave less than half of the maximum, the handle takes more slot bits and the whole maximum stays |
 | `jointCapacity` | `1024` | Initial joint matrix capacity |
 | `maxLights` | `max(64, initial light count)` | Maximum light slots |
+| `shadowCasters` | the tier's (2 or 4) | Spot and point lights that may have shadows ([memory](../../guides/lights-and-shadows.md#shadows)) |
 | `mergeStatics`, `chunkSize`, `keepMergedSources` | `true`, `16`, `false` | Static chunk merging, chunk edge (m), retain merged meshes for spawning. On WebGL 2 each merged mesh is drawn as one instance, culled by its own bounds; an editable scene does not merge there |
 | `cutoff` | off | `{ size?: { hideBelow, showAbove }, distance?: { hideBeyond, showWithin } }` (`CutoffDesc`): camera views leave out what is small or far. See [Cutoffs](#cutoffs) |
 | `lightCulling` | `'auto'` | `'auto'` (clustered ≥ 12 local lights), `'flat'`, or `'clustered'` |

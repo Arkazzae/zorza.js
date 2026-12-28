@@ -85,7 +85,7 @@ export async function createApp3D<K extends string = never>(
   }
   const sceneOptions = setup && snapshot(setup, [
     'volumes', 'particles', 'irradianceGrid', 'hooks', 'shaders', 'screen', 'screenParams', 'instanceFields',
-    'editable', 'dynamicCapacity', 'maxInstances', 'jointCapacity', 'maxLights', 'mergeStatics', 'clusterVisibility',
+    'editable', 'dynamicCapacity', 'maxInstances', 'jointCapacity', 'maxLights', 'shadowCasters', 'mergeStatics', 'clusterVisibility',
     'chunkSize', 'keepMergedSources', 'lightCulling', 'fog', 'ambient', 'environment', 'stretch', 'lines', 'lineHooks',
   ]);
   const cameraOptions = view && snapshot(view, ['position', 'target', 'up', 'projection', 'fovY', 'height', 'near', 'far', 'safeArea']);

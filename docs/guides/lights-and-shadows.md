@@ -152,7 +152,18 @@ Turn shadows on with `castShadows: true` and an optional `shadow` (`ShadowDesc`)
 > [!IMPORTANT]
 > Shadow views are allocated **at `createScene`** in light-array order, up to 32 views total (1 per spot, 6 per point, 1 per directional cascade). You can toggle `castShadows` off and on later with `scene.lights.lamp.set({ castShadows: false })`, but you can't grant shadows to a light that didn't request them at build time or change a shadowed light's `kind`.
 
-A light past the tier's limit, or one whose views no longer fit, casts no shadow. The engine warns once per scene and limit, naming the first such light and counting the rest.
+A light past the tier's limit, or one whose views no longer fit, casts no shadow. The engine warns once per scene and limit, naming the first such light and counting the rest. One directional light casts: a second that asks gets the same warning.
+
+`createScene(content, { shadowCasters: 5 })` replaces the tier's number of shadowed spot and point lights, up to the 32 views. `low` still has no shadows. Every view takes a tile of the atlas, so read the memory before raising it:
+
+| Shadowed lights beside four cascades | `high` | `ultra` |
+| --- | ---: | ---: |
+| 4 spot lights (the tier's number) | 64 MiB | 256 MiB |
+| 4 point lights (the tier's number) | 80 MiB | 320 MiB |
+| 28 spot lights | 256 MiB | 1024 MiB |
+| 28 spot lights at `shadow.resolution` 0.5 | 88 MiB | 352 MiB |
+
+The numbers are for WebGPU; WebGL 2 keeps no static cache and takes half. `shadow.resolution` is the way to pay less: a spot light at 0.5 takes a quarter of a page. Each view with a moving caster in it also costs its draws every frame.
 
 | `ShadowDesc` field | Default | Meaning |
 | --- | --- | --- |

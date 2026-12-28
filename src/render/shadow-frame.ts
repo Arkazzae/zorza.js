@@ -38,9 +38,11 @@ export function assignViews(knobs: QualityKnobs, lights: LightList) {
   const kinds: number[] = [], subs: number[] = [], owners: number[] = [];
   const nears: number[] = [], thresholds: number[] = [], normalBiases: number[] = [], depthBiases: number[] = [];
   let fixedSphere: Float64Array | undefined;
-  const overCasters: number[] = [], overViews: number[] = [];
+  const overCasters: number[] = [], overViews: number[] = [], overSuns: number[] = [];
   let locals = 0, cascadeEntry = -1, cascadeCount = 0;
   let cascadeDistance: number = SHADOW_DEFAULTS.distance, cascadeLambda: number = SHADOW_DEFAULTS.split, cascadeBlend: number = SHADOW_DEFAULTS.blend;
+  const casters = lights.casters ?? knobs.shadowCasters;
+  if (!Number.isSafeInteger(casters) || casters < 0) fail('createScene: shadowCasters must be a whole number, 0 or more');
   if (pageSize > 0) {
     for (let i = 0; i < lights.count; i++) {
       if (lights.wantsShadow[i] === 0) continue;
@@ -48,7 +50,8 @@ export function assignViews(knobs: QualityKnobs, lights: LightList) {
       const kind = lights.kind[i];
       let count = 0, viewKind = SHADOW_SPOT, res = 1;
       if (kind === LIGHT_DIRECTIONAL) {
-        if (cascadeEntry >= 0 || knobs.shadowCascades <= 0) continue;
+        if (knobs.shadowCascades <= 0) continue;
+        if (cascadeEntry >= 0) { overSuns.push(i); continue; }
         count = Math.max(1, Math.min(s.cascades ?? SHADOW_DEFAULTS.cascades, knobs.shadowCascades, MAX_CASCADES));
         if (s.fixedSphere !== undefined) {
           const sphere = s.fixedSphere;
@@ -60,7 +63,7 @@ export function assignViews(knobs: QualityKnobs, lights: LightList) {
         viewKind = SHADOW_CASCADE;
         res = s.resolution ?? SHADOW_DEFAULTS.cascadeResolution;
       } else {
-        if (locals >= knobs.shadowCasters) { overCasters.push(i); continue; }
+        if (locals >= casters) { overCasters.push(i); continue; }
         count = kind === LIGHT_POINT ? 6 : 1;
         viewKind = kind === LIGHT_POINT ? SHADOW_POINT : SHADOW_SPOT;
         res = s.resolution ?? (kind === LIGHT_POINT ? SHADOW_DEFAULTS.pointResolution : SHADOW_DEFAULTS.spotResolution);
@@ -88,8 +91,9 @@ export function assignViews(knobs: QualityKnobs, lights: LightList) {
       if (!(nears[first] > 0)) fail(`light ${i}: shadow.near must be positive`);
     }
   }
-  warnUnshadowed(lights, overCasters, `this quality tier shadows ${knobs.shadowCasters} spot and point lights`);
+  warnUnshadowed(lights, overCasters, `this scene shadows ${casters} spot and point lights (the tier's number, or createScene's shadowCasters)`);
   warnUnshadowed(lights, overViews, `a scene has ${MAX_SHADOW_VIEWS} shadow views, and a point light takes 6`);
+  warnUnshadowed(lights, overSuns, 'a scene shadows one directional light');
   const V = tiles.length;
   for (const e of entries) writeShadowWord(lights, e.light, true);
   const layout = allocateAtlas(tiles, Math.max(1, pageSize));
