@@ -163,6 +163,7 @@ function contrast(px: Uint8ClampedArray, mask: Uint8Array): number {
 }
 
 const addBox = (r: Run) => r.scene.add(4, { position: [0, 0.9, -0.7] });
+const addPost = (r: Run) => r.scene.add(2, { position: [0.12, 1, -0.7] });
 const redPixels = (px: Uint8ClampedArray, mask: Uint8Array): number => {
   let n = 0;
   for (let p = 0; p < mask.length; p++) if (mask[p] && px[p * 4] > 2 * px[p * 4 + 1] + 20 && px[p * 4] > 2 * px[p * 4 + 2] + 20) n++;
@@ -179,6 +180,9 @@ async function quality(): Promise<void> {
     const i = p * 4;
     revealed[p] = boxed[i] > 2 * boxed[i + 1] + 20 && boxed[i] > 2 * boxed[i + 2] + 20 ? 1 : 0;
   }
+  // A thin bright post of its own, in front of the ball and ground: the pixels it covers in the reference.
+  const posted = await reference(addPost), posts = new Uint8Array(W * H);
+  for (let p = 0; p < W * H; p++) posts[p] = Math.abs(posted[p * 4 + 1] - still[p * 4 + 1]) > 48 ? 1 : 0;
   const stillEdges = edges(still), movedEdges = edges(moved), table: Record<string, Row> = {};
   harness.stats.table = table;
   for (const scale of SCALES) {
@@ -234,6 +238,16 @@ async function quality(): Promise<void> {
       after = r.read();
       row.revealedErrorAfter8 = fix(meanAbsError(after, still, revealed));
       r.close();
+      // A thin feature leaves: what its lock or history keeps of it.
+      r = await open(kind, scale);
+      const post = addPost(r);
+      await settle(r, SETTLE);
+      post.remove();
+      await r.step();
+      row.postError = fix(meanAbsError(r.read(), still, posts));
+      await settle(r, 7);
+      row.postErrorAfter8 = fix(meanAbsError(r.read(), still, posts));
+      r.close();
     }
     const name = (k: Kind): Row => table[`${k} ${Math.round(scale * 100)}%`];
     const t = name('temporal'), c = name('control'), b = name('bilinear');
@@ -244,6 +258,7 @@ async function quality(): Promise<void> {
     check(`static error at ${scale}: under ${scale < 1 ? 'bilinear' : 'native TAA'}`, t.staticError < base.staticError && t.staticEdgeError < base.staticEdgeError, { temporal: t.staticError, control: c.staticError, bilinear: b.staticError, edgeTemporal: t.staticEdgeError, edgeControl: c.staticEdgeError, edgeBilinear: b.staticEdgeError, base: base.staticError });
     check(`translated error at ${scale}: under ${scale < 1 ? 'bilinear' : 'native TAA'}`, t.movedError < base.movedError, { temporal: t.movedError, control: c.movedError, bilinear: b.movedError, base: base.movedError });
     check(`disocclusion at ${scale}: no red trail`, t.revealedRed === 0 && revealed.reduce((a, v) => a + v, 0) > 500, { red: t.revealedRed, controlRed: c.revealedRed, error: t.revealedError, control: c.revealedError, bilinear: b.revealedError });
+    check(`a thin post that left at ${scale}: not kept longer than by the control`, t.postErrorAfter8 <= c.postErrorAfter8 + 2 && posts.reduce((a, v) => a + v, 0) > 50, { temporal: t.postError, control: c.postError, after8: t.postErrorAfter8, controlAfter8: c.postErrorAfter8, pixels: posts.reduce((a, v) => a + v, 0) });
     if (scale === 0.5 || scale === 0.75) {
       check(`moving edges at ${scale}: 10% under the adapted control`, t.movedEdgeError <= 0.9 * c.movedEdgeError, { temporal: t.movedEdgeError, control: c.movedEdgeError, ratio: fix(t.movedEdgeError / c.movedEdgeError) });
       check(`static change at ${scale}: not above the adapted control`, t.staticChange <= c.staticChange + 0.05, { temporal: t.staticChange, control: c.staticChange });
