@@ -97,3 +97,30 @@ test('steps stay within their budget, count full samples and restart on a camera
   assert.ok(fake.buffers.every(b => b.destroyed));
   assert.throws(() => tracer.step(view), /destroyed/);
 });
+
+test('more than 65,535 workgroups are dispatched in rows, up to the largest pathsPerStep and image', async () => {
+  const fake = fakeComputeDevice(2 ** 30);
+  // 2560 × 1700 = 4,352,000 pixels: 68,000 workgroups for the image, 65,536 for a step of 4,194,304 paths.
+  const tracer = await createPathTracer(fake.device, scene, { width: 2560, height: 1700, pathsPerStep: 4194304 });
+  tracer.step(view);
+  await tracer.read({ denoise: true });
+  const dispatched = new Map(fake.passes.map(p => [p.entry, [p.groups, p.rows]]));
+  assert.deepEqual(dispatched.get('samplePaths'), [65535, 2]);
+  assert.deepEqual(dispatched.get('guides'), [65535, 2]);
+  for (const entry of ['prepare', 'filterStep', 'resolve']) assert.deepEqual(dispatched.get(entry), [65535, 2], entry);
+  tracer.destroy();
+});
+
+test('accumulate of a count the image already has adds nothing', async () => {
+  const fake = fakeComputeDevice();
+  const tracer = await createPathTracer(fake.device, scene, { width: 16, height: 8, pathsPerStep: 128 });
+  await tracer.accumulate(view, 3);
+  assert.equal(tracer.samples, 3);
+  for (const count of [3, 1]) await tracer.accumulate(view, count);
+  assert.equal(tracer.samples, 3);
+  assert.equal(fake.passes.length, 3);
+  // A moved camera restarts the image, which then needs its samples again.
+  await tracer.accumulate({ ...view, position: [0, 0, 3] }, 1);
+  assert.equal(tracer.samples, 1);
+  tracer.destroy();
+});
