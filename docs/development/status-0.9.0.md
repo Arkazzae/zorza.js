@@ -280,6 +280,14 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G16 `editable` in the type of scene textures | addition | done | [`SceneContent.textures`](../../src/scene-contract/content-types.ts) names it, with [a test](../../test/scene/edits.test.ts). |
 | G17 Occlusion culling of hooked statics and editable scenes | addition | partial | Statics with surface and light hooks are culled and hide others, on [a page](../../examples/occlusion-check/main.ts); editable scenes are still refused. |
 | G18 Upscaling of a canvas view | addition | absent | [The upscaler](../../src/render/upscale-webgpu.ts) gives the reason `views`. |
+| G19 A smaller directory in packs | addition | absent | [The packer](../../src/pack/build.ts) stores it as plain JSON, about 2 kB a model: 19% of one game's packs. |
+| G20 Shadows of materials with a surface hook | addition | absent | [A hook](../../src/render/hooks.ts) without `castShadows` takes its meshes out of every shadow map without a word. |
+| G21 Near plane and biases of a live shadow | addition | absent | [`light.set`](../../src/scene/light-object.ts) refuses shadow options after the scene is made. |
+| G22 Unpacking off the page's thread | addition | absent | [The reader](../../src/asset/pack-reader.ts) unpacks on the caller's thread, up to 0.3 s at a time for 88 MB. |
+| G23 Edit slices of merged statics | addition | absent | [Merging](../../src/render/static-merge.ts) makes one slice of 50 to 200 ms where the budget is 2 ms. |
+| G24 Dynamic resolution while a level loads | addition | absent | Seen once: [the controller](../../src/render/post-dynres.ts) fell to its lower limit during uploads and stayed there. |
+| G25 A tier with single settings changed | addition | absent | [`createEngine`](../../src/render/quality.ts) takes a tier's name and no knobs, and `low` has no shadow maps. |
+| G26 One neutral colour table for the engine | addition | absent | [Each view list](../../src/render/post-chain.ts) computes its own. |
 | S1 Hulls with an outside origin on meshes | addition | done | The side is asked from the centre of volume, in contacts, sweeps and fast motion: [tests](../../test/physics/hull-origin.test.ts). None of 720 bodies falls through, 31 did. |
 | S2 Sleep on an uneven triangle mesh | addition | done | A mesh contact keeps the points a body rests on: [tests](../../test/physics/mesh-rest.test.ts). None of 288 bodies stays awake on bumps of 4 mm, 39 did. |
 | S3 Ambient and reflection outputs of a surface hook | addition | done | `ambient` and `reflection` of [a surface hook](../reference/api/shaders-and-hooks.md), checked on [a GPU page](../../examples/surface-output-check/main.ts) on both backends. |
