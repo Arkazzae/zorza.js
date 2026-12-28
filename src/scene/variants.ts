@@ -159,7 +159,9 @@ function contentHook(pack: VariantPack, content: PackContent): VariantContent['_
     pack,
     link: (hierarchy, model) => void linkVariants(hierarchy, content, model),
     select(part, model, name) {
-      const data = pack._variants!, entry = pack.toc.models[data.model];
+      const data = pack._variants;
+      if (!data) return false;
+      const entry = pack.toc.models[data.model];
       const column = entry.materialVariants!.names.indexOf(name) + 1;
       if (entry.name !== model || column === 0) return false;
       const rows = data.meshes.get(packMesh(part, data, pack, content, model));
@@ -169,6 +171,23 @@ function contentHook(pack: VariantPack, content: PackContent): VariantContent['_
       }
       return true;
     },
+  };
+}
+
+const markedPacks = new WeakSet<Pack>();
+
+/**
+ * For a model that needs no variant materials and so keeps its pack: the contents read from it say which pack they came
+ * from, as those of a wrapped one do, so a hierarchy built from one answers like any other object.
+ */
+function markPack(pack: VariantPack): void {
+  if (markedPacks.has(pack)) return;
+  markedPacks.add(pack);
+  const read = pack.content;
+  pack.content = async function (this: Pack, names?: readonly string[], options?: PackContentOptions) {
+    const content = await read.call(this, names, options);
+    Object.defineProperty(content, '_variants', { configurable: true, enumerable: true, value: contentHook(pack, content) });
+    return content;
   };
 }
 
@@ -214,9 +233,11 @@ export function withVariants(model: LoadedModel): LoadedModel {
   const pack = model.pack as VariantPack;
   if (pack._variants !== undefined) return model;
   const index = pack.modelIndex(model.name), entry = pack.toc.models[index];
-  if (!entry.materialVariants) return model;
-  const read = readRows(pack.toc, entry, `withVariants: model '${model.name}'`);
-  if (read.materials.length === 0) return model;
+  const read = entry.materialVariants && readRows(pack.toc, entry, `withVariants: model '${model.name}'`);
+  if (!read?.materials.length) {
+    markPack(pack);
+    return model;
+  }
   const data: VariantData = {
     model: index, ...read, local: new Map(),
     select(object, name) {

@@ -185,6 +185,24 @@ test('a model without variants lists none, refuses a name and is not wrapped', a
   });
 });
 
+test('a linked hierarchy of a model without variants lists none, and resetting it does nothing', async () => {
+  const bytes = buildPack([{ file: 'lamp.glb', authored: true, bytes: glbs(({ g, lamp }) => {
+    delete g.json.extensions;
+    delete g.json.extensionsUsed;
+    for (const p of (lamp ?? { primitives: [] }).primitives) delete p.extensions;
+  }).lamp }], { codecs: nodeCodecs }).bytes;
+  const lamp = withVariants(loaded(await openPack(bytes), 'lamp'));
+  const content = await lamp.pack.content(['lamp']);
+  await engineWith('webgl2', async (engine) => {
+    const scene = await engine.createScene({ meshes: content.meshes, materials: content.materials, textures: content.textures });
+    const h = linkVariants(addAuthoredModel(scene, content, 'lamp'), content, 'lamp');
+    assert.deepEqual(variantNames(h), []);
+    assert.equal(activeVariant(h), null);
+    selectVariant(h, null);
+    assert.throws(() => selectVariant(h, 'night'), refuses(/'lamp' has no material variants/));
+  });
+});
+
 test('copies of a shared mesh all change, addMany draws the defaults, and a prefab copy keeps the choice', async () => {
   const bytes = packBytes(({ g, chair }) => {
     if (chair) g.json.scenes[0].nodes.push(g.node({ name: 'second', mesh: 0, translation: [2, 0, 0] }));
