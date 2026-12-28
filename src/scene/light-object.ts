@@ -248,8 +248,9 @@ export class Light {
    * turned into a point) must be given. May allocate.
    * @returns This light.
    * @throws {EngineError} On an unknown field, a field the kind does not take, `castShadows: true` on a light the
-   * scene gave no shadow views, a shadowed light changing kind, and a shadow setting other than near, normalBias, depthBias and moveThreshold (the rest size the
-   * atlas). A new near plane draws the light's shadow views anew in the next frame.
+   * scene gave no shadow views, a shadowed light changing kind, and a shadow setting other than near, normalBias,
+   * depthBias and moveThreshold (the rest size the atlas). A new near plane draws the light's shadow views anew in the
+   * next frame.
    * @example
    * scene.lights.lamp.set({ kind: 'spot', direction: [0, -1, 0], innerAngle: 0.3, outerAngle: 0.5 });
    */
