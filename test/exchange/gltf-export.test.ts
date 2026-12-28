@@ -167,6 +167,14 @@ test('the .gltf form writes a buffer and images beside the JSON; encoded images 
   validate({ json: JSON.parse(new TextDecoder().decode(whole.files[0].bytes)), buffer: whole.files[1].bytes });
 });
 
+test('pictures the engine compresses while they load are written from their texels, nothing lost', () => {
+  const plain = fixture(), given = exportGltf(plain, { format: 'glb' });
+  const asked = exportGltf({ ...plain, textures: plain.textures!.map((t) => ({ ...t, compress: true })) }, { format: 'glb' });
+  assert.ok(plain.textures!.some((t) => t.image !== undefined));
+  assert.deepEqual(asked.files[0].bytes, given.files[0].bytes);
+  assert.deepEqual(asked.losses, given.losses);
+});
+
 test('a pixel normal map gets the Z the engine reconstructs', async () => {
   const { inflateSync } = await import('node:zlib');
   const a = asset(fixture());
