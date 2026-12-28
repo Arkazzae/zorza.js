@@ -24,7 +24,7 @@ import { encodeDraws } from './draw-list-webgpu.ts';
 import { CUSTOM_VARIANT_FIRST, BASE_VARIANTS } from './forward-variants.ts';
 import { executeForwardPass, type ForwardPass } from './forward-pass.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
-import { F_VIEW_PROJ } from './frame-uniforms.ts';
+import { F_VIEW_PROJ } from './material-layout.ts';
 import { INSTANCE_FLOATS, I_TRANSFORM } from './instance-layout.ts';
 import { FEATURE_GLASS, FEATURE_IMPOSTOR, FEATURE_VOLUME_FADE } from './materials.ts';
 import { createOcclusionStats, type OcclusionOptions, type OcclusionStats } from './occlusion-stats.ts';
