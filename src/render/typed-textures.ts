@@ -178,6 +178,10 @@ function flatSlots(m: MaterialDesc): [string, number | undefined][] {
     ['glass.transmissionTexture', m.glass?.transmissionTexture], ['glass.thicknessTexture', m.glass?.thicknessTexture],
     ['clearcoat.strengthTexture', m.clearcoat?.strengthTexture], ['clearcoat.roughnessTexture', m.clearcoat?.roughnessTexture],
     ['clearcoat.normalTexture', m.clearcoat?.normalTexture],
+    ['sheen.colorTexture', m.sheen?.colorTexture], ['sheen.roughnessTexture', m.sheen?.roughnessTexture],
+    ['diffuseRoughness.texture', m.diffuseRoughness?.texture], ['anisotropy.texture', m.anisotropy?.texture],
+    ['iridescence.strengthTexture', m.iridescence?.strengthTexture], ['iridescence.thicknessTexture', m.iridescence?.thicknessTexture],
+    ['occlusion.texture', m.occlusion?.texture],
   ];
 }
 
@@ -198,7 +202,7 @@ export function checkTypedRefs(
   for (const [i, m] of materials.entries()) {
     const where = `material ${i} (${m.name})`;
     for (const [slot, t] of flatSlots(m)) {
-      if (t !== undefined && t !== null && typed(t) !== null) fail(`${where}: ${slot} is texture ${t}, a ${typed(t)} texture; the slot takes a 2D one`);
+      if (t !== undefined && t !== null && typed(t) !== null) fail(`${where}: ${slot} is texture ${t} (${textures[t].name}), a ${typed(t)} texture; the slot takes a 2D one`);
     }
     const hook = hookOf(i);
     if (hook === null) continue;
