@@ -316,10 +316,10 @@ class Outline implements GlOutline {
     this.views.delete(key);
   }
 
-  private bindTexture(unit: number, texture: WebGLTexture, sampler: WebGLSampler | null = null): void {
+  private bindTexture(unit: number, texture: WebGLTexture, sampler: WebGLSampler | null = null, target: GLenum = this.host.record.gl.TEXTURE_2D): void {
     const gl = this.host.record.gl;
     gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.bindTexture(target, texture);
     gl.bindSampler(unit, sampler);
   }
 
@@ -486,7 +486,7 @@ class Outline implements GlOutline {
       const group = groups[d[o + D_BIND_GROUP]];
       // A material without a base colour texture keeps the alpha test's sample opaque (a white texel).
       this.bindTexture(UNIT_BASE, group.base !== null ? group.base.handle : this.white, group.sampler);
-      for (let t = 0; t < group.hookTextures.length; t++) this.bindTexture(UNIT_HOOK_TEXTURES + t, group.hookTextures[t]?.handle ?? this.white, group.sampler);
+      for (let t = 0; t < group.hookTextures.length; t++) this.bindTexture(UNIT_HOOK_TEXTURES + t, group.hookTextures[t]?.handle ?? this.white, group.sampler, group.hookTextures[t]?.target);
       const l = g.layout[geo], f = g.indexFormat[geo], vao = (stream * 2 + l) * 2 + f;
       bindVao(scene, gl, programs.layouts, l, f, stream);
       const base = g.baseVertex[geo];

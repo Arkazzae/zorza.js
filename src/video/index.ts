@@ -55,7 +55,7 @@ export function createVideoTexture(engine: Engine, scene: Scene, texture: number
   const target = core.textures[texture] as (GPUTexture | GlTexture) | undefined;
   if (target === undefined) fail(`${where} is not a texture of the scene`);
   const format = webgl ? (core as unknown as GlRenderScene).textureFormats[texture] : (target as GPUTexture).format;
-  if (core.viewTargets.some((t) => t.index === texture) || format !== 'rgba8unorm-srgb') {
+  if (core.viewTargets.some((t) => t.index === texture) || 'writeLayer' in target || format !== 'rgba8unorm-srgb') {
     fail(`${where} must be an uncompressed sRGB picture (usage 'color' or 'emissive'), not ${format}`);
   }
   if (video !== 'frames') {

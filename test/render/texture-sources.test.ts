@@ -26,12 +26,14 @@ function rgba(width: number, height: number, seed = 1): Uint8Array {
   return data;
 }
 
-const COLOR_SPACE: Record<TextureUsage, 'srgb' | 'linear'> = { color: 'srgb', emissive: 'srgb', specular: 'srgb', normal: 'linear', orm: 'linear', transmission: 'linear', thickness: 'linear' };
-const FORMAT: Record<TextureUsage, string> = {
+// 'data' is the typed textures', which take no picture (typed-textures.test.ts).
+type PictureUsage = Exclude<TextureUsage, 'data'>;
+const COLOR_SPACE: Record<PictureUsage, 'srgb' | 'linear'> = { color: 'srgb', emissive: 'srgb', specular: 'srgb', normal: 'linear', orm: 'linear', transmission: 'linear', thickness: 'linear' };
+const FORMAT: Record<PictureUsage, string> = {
   color: 'rgba8unorm-srgb', emissive: 'rgba8unorm-srgb', specular: 'rgba8unorm-srgb', normal: 'rg8unorm', orm: 'rgba8unorm', transmission: 'rgba8unorm', thickness: 'rgba8unorm',
 };
 
-function desc(usage: TextureUsage, image: unknown, extra: { mipmaps?: boolean } = {}): ResolvedTexture {
+function desc(usage: PictureUsage, image: unknown, extra: { mipmaps?: boolean } = {}): ResolvedTexture {
   return { name: `t.${usage}`, usage, colorSpace: COLOR_SPACE[usage], image: image as TextureImage, ...extra };
 }
 
@@ -55,7 +57,7 @@ test('a compressed source without a list of levels is refused before a block upl
 });
 
 test('pixels are checked at load, and every failure names the texture', () => {
-  const k = (image: unknown, usage: TextureUsage = 'color') => () => textureSourceKind(desc(usage, image));
+  const k = (image: unknown, usage: PictureUsage = 'color') => () => textureSourceKind(desc(usage, image));
   throwsNaming(k({ width: 0, height: 1, data: new Uint8Array(0) }), 't.color', /whole numbers of at least 1/);
   throwsNaming(k({ width: 1.5, height: 2, data: new Uint8Array(12) }), 't.color', /whole numbers/);
   throwsNaming(k({ width: 2, height: 2, data: new Uint8Array(15) }), 't.color', /holds 15 bytes; 2 × 2 RGBA needs 16/);
@@ -150,7 +152,7 @@ function stubBitmaps(): { calls: { source: unknown; options: ImageBitmapOptions 
 
 test('pixels upload byte for byte in the format of their usage, with the mip chain generated on the GPU', async () => {
   const { device, mips, rec } = recordingDevice();
-  const usages: TextureUsage[] = ['color', 'emissive', 'specular', 'normal', 'orm'];
+  const usages: PictureUsage[] = ['color', 'emissive', 'specular', 'normal', 'orm'];
   const data = usages.map((_, i) => rgba(8, 4, i + 1));
   const descs = usages.map((u, i) => desc(u, { width: 8, height: 4, data: data[i] }));
   const textures = await uploadTextures(device, createMemory(), mips, descs, 2048);
@@ -186,7 +188,7 @@ function blocks(format: BlockFormat, width: number, height: number, count = mipC
   return { format, width, height, levels };
 }
 
-function compressed(usage: TextureUsage, levels: CompressedLevels, extra: { mipmaps?: boolean } = {}): ResolvedTexture {
+function compressed(usage: PictureUsage, levels: CompressedLevels, extra: { mipmaps?: boolean } = {}): ResolvedTexture {
   return { name: `c.${usage}`, usage, colorSpace: COLOR_SPACE[usage], compressed: levels, ...extra } as ResolvedTexture;
 }
 

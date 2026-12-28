@@ -9,13 +9,14 @@ import type { ResolvedTexture } from '../content-defaults.ts';
 
 /** A view target's texture (TextureDesc.target) on WebGL 2: the scene colour's float format, one level, transparent black. */
 export function createGlViewTarget(record: Gl, mem: GpuMemory, t: ResolvedTexture, floatColor: boolean): GlTexture {
+  // First: a typed texture written without texelTexture reaches here, with no target.
+  if (t.usage !== 'color' && t.usage !== 'emissive') fail(`texture ${t.name}: a view target is sampled as color or emissive, not ${t.usage}; typed textures (texels) are made by texelTexture of zorzajs/texels`);
   const size = t.target!;
   if (!floatColor) fail(`texture ${t.name}: a view target needs float colour targets (EXT_color_buffer_float), which this WebGL 2 context lacks`);
   const limit = record.caps.maxTextureSize;
   if (!(Number.isInteger(size.width) && size.width >= 1 && size.width <= limit && Number.isInteger(size.height) && size.height >= 1 && size.height <= limit)) {
     fail(`texture ${t.name}: view target ${String(size.width)} × ${String(size.height)} is not 1 to ${limit} whole pixels a side`);
   }
-  if (t.usage !== 'color' && t.usage !== 'emissive') fail(`texture ${t.name}: a view target is sampled as color or emissive, not ${t.usage}`);
   const gl = record.gl;
   const texture = createGlTexture(record, mem, { label: t.name, width: size.width, height: size.height, internalFormat: gl.RGBA16F, bytesPerTexel: 8 }, 'target');
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 0);

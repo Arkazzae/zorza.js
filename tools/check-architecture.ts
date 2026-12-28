@@ -215,6 +215,13 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/scene-contract', why: 'the light descriptions they return' },
     { to: 'shaders', why: 'the forward text of each shape, loaded with the scene that draws it' },
   ],
+  'src/texels': [
+    { to: 'src/core', why: 'the optional typed textures (zorzajs/texels) refuse with the load-time error class' },
+    { to: 'src/engine.ts', typeOnly: true, back: true, why: 'writeTextureLayer takes the public scene' },
+    { to: 'src/gpu', why: 'it creates and writes textures through the context records' },
+    { to: 'src/render', why: 'it shares the checks and mips of typed textures with the hooks' },
+    { to: 'src/scene-contract', typeOnly: true, why: 'texelTexture makes a texture description of the content' },
+  ],
   'src/screen-effects': [
     { to: 'src/core', why: 'the optional screen effects (zorzajs/screen-effects) refuse bad options with the load-time error class' },
     { to: 'src/render/hook-core.ts', typeOnly: true, why: 'each effect is a list of screen passes' },
@@ -534,6 +541,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/texture-sources.ts', why: '3D texture sources and their checks, fetched with the first scene runtime' },
   { path: 'src/render/texture-upload.ts', why: '3D texture uploads on WebGPU, fetched when a scene has textures' },
   { path: 'src/render/gl/texture-upload.ts', why: '3D texture uploads on WebGL 2, fetched when a scene has textures' },
+  { path: 'src/render/typed-textures.ts', why: 'typed 3D and array textures: their checks and mips, fetched for content that has one' },
   { path: 'src/render/material-shaders.ts', why: 'custom material definitions (RFC 20 rung 2)' },
   { path: 'src/engine-edits.ts', why: 'scene edits (RFC 22): the editor and its queue' },
   { path: 'src/engine-frame-queue.ts', why: 'optional submission pacing and GPU completion' },

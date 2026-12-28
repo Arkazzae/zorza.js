@@ -4,6 +4,7 @@
 // scope (src/gpu/resources.ts), so a frame creates nothing but the soft particles' depth bind group, the first frame
 // part A's depth exists and after a resize. The draw is encoded at the end of the main pass (forward-pass.ts LateDraws).
 
+import { fail } from '../core/assert.ts';
 import { checkSceneOpen } from '../render/backend.ts';
 import particlesWgsl, {
   PARTICLE_DEPTH_GROUP, PARTICLE_FRAGMENT_CONSTANTS, PARTICLE_GROUP, PARTICLE_RECORD_FLOATS, PARTICLE_VERTEX_CONSTANTS, ParticleFrameStruct,
@@ -124,6 +125,10 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
       label: 'particles', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
     });
     const white = r.defaults.white.createView();
+    const sprite = (kind: string, texture: GPUTexture): GPUTextureView => {
+      if ('writeLayer' in texture) fail(`particles: kind ${kind}'s texture is a typed texture; a sprite takes a 2D one`);
+      return texture.createView();
+    };
     const gpuKinds = kinds.map((k, i): KindGpu => {
       const particles = k.maxEmitters * k.capacity;
       const records = createBuffer(device, mem, `particles.${k.name}.records`, particles * PARTICLE_RECORD_FLOATS * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
@@ -135,7 +140,7 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
           { binding: 0, resource: { buffer: records } },
           { binding: 1, resource: { buffer: params } },
           { binding: 2, resource: { buffer: clock } },
-          { binding: 3, resource: k.texture >= 0 ? rs.textures[k.texture].createView() : white },
+          { binding: 3, resource: k.texture >= 0 ? sprite(k.name, rs.textures[k.texture]) : white },
           { binding: 4, resource: sampler },
           { binding: 5, resource: { buffer: order ?? standIn! } },
         ],

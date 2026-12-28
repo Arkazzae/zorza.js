@@ -52,6 +52,8 @@ export interface GlBuffer extends GlObject {
 
 export interface GlTexture extends GlObject {
   readonly handle: WebGLTexture;
+  /** Where it is bound, set on a typed 3D or array texture only; TEXTURE_2D otherwise. */
+  readonly target?: GLenum;
   readonly width: number;
   readonly height: number;
   /** Layers of a TEXTURE_2D_ARRAY (1 for TEXTURE_2D and TEXTURE_CUBE_MAP). */

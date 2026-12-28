@@ -16,6 +16,7 @@
 // and it composes the hook at fixed anchors in that text (each must occur as often as expected, or composing throws,
 // so a change to the forward or depth shader cannot drop a hook silently).
 
+import { hookTextureBindings } from './bindings.ts';
 import { editText } from '../../shaders/edit-text.ts';
 import { HookShadowViewStruct, ShadowViewStruct, REGION_HOOK } from './material-layout.ts';
 import { fail } from '../core/assert.ts';
@@ -84,9 +85,9 @@ const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
  */
 export function hookEnvironment(
   params: readonly HookParam[], attributes: readonly HookAttribute[] = [], instance: readonly HookParam[] = [], textures: readonly string[] = [],
-  light = false, frame = false,
+  light = false, frame = false, dims = 0,
 ): string {
-  if (light) return `${hookEnvironment(params, attributes, instance, textures, false, frame)}${LIGHT_HOOK_IN}`;
+  if (light) return `${hookEnvironment(params, attributes, instance, textures, false, frame, dims)}${LIGHT_HOOK_IN}`;
   if (!frame && params.length === 0 && attributes.length === 0 && instance.length === 0 && textures.length === 0) return HOOK_ENVIRONMENT;
   let structs = '', fields = '';
   if (params.length > 0) {
@@ -103,10 +104,40 @@ export function hookEnvironment(
   }
   // The material's hook textures (MaterialDesc.hookTextures) and the material's sampler, at their group 1 bindings.
   const bound = textures.length === 0 ? ''
-    : `${textures.map((t, k) => `@group(1) @binding(${HOOK_TEXTURE_BINDING + k}) var ${t}: texture_2d<f32>;\n`).join('')}@group(1) @binding(${HOOK_SAMPLER_BINDING}) var hookSampler: sampler;\n`;
+    : `${textures.map((t, k) => `@group(1) @binding(${HOOK_TEXTURE_BINDING + k}) var ${t}: ${TEXTURE_TYPES[hookTextureBindings.shapes?.[dims >>> 24]?.[k] ?? '2d']}<f32>;\n`).join('')}@group(1) @binding(${HOOK_SAMPLER_BINDING}) var hookSampler: sampler;\n`;
   return `${structs}${environmentText(fields, frame)}${bound}`;
 }
 
+
+/** The WGSL texture type of each view dimension of a hook's texture. */
+export const TEXTURE_TYPES: Readonly<Partial<Record<GPUTextureViewDimension, string>>> = { '2d': 'texture_2d', '3d': 'texture_3d', '2d-array': 'texture_2d_array' };
+
+/** How many distinct shape lists the seven bits of HookDef.dims can name. */
+const MAX_SHAPE_LISTS = 127;
+
+/**
+ * HookDesc.textureTypes over the hook's texture names, as HookDef.dims holds them: the id of this list of shapes in
+ * hookTextureBindings.shapes, at GROUP_HOOK_DIMS_SHIFT; 0 where every texture is 2D.
+ */
+export function packTextureDims(where: string, textures: readonly string[], types: unknown): number {
+  if (types === undefined) return 0;
+  if (types === null || typeof types !== 'object' || Array.isArray(types)) fail(`${where}: textureTypes must be an object of texture name: '3d' | '2d-array'`);
+  const shapes: GPUTextureViewDimension[] = textures.map(() => '2d');
+  for (const [name, type] of Object.entries(types)) {
+    const k = textures.indexOf(name);
+    if (k < 0) fail(`${where}: textureTypes names '${name}', which is not one of its textures (${textures.join(', ') || 'it declares none'})`);
+    if (type !== '3d' && type !== '2d-array') fail(`${where}: texture ${name} has type '${String(type)}', not '3d' or '2d-array'`);
+    shapes[k] = type;
+  }
+  if (shapes.every((s) => s === '2d')) return 0;
+  const lists = hookTextureBindings.shapes ??= [[]];
+  let id = lists.findIndex((list) => list.join() === shapes.join());
+  if (id < 0) {
+    if (lists.length > MAX_SHAPE_LISTS) fail(`${where}: the hooks of this page already use ${MAX_SHAPE_LISTS} different lists of texture shapes, the most there can be`);
+    id = lists.push(shapes) - 1;
+  }
+  return id << 24;
+}
 
 const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const ENV_STRUCTS = ['VertexHookIn', 'VertexHookOut', 'SurfaceHookIn', 'LightHookIn', 'HookParams', 'HookAttributes', 'HookInstance'];
@@ -188,8 +219,9 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   if (d.receiveIrradianceGrid) engineNames = new Set([...engineNames, 'gridLobes', 'gridVisibility', 'gridDiffuse', 'gridCellDiffuse', 'gridRecord', 'irradianceGrid']);
   if (surfaceFrame) engineNames = new Set([...engineNames, 'hookUv', 'hookTangent']);
   const textures = checkTextureNames(d.name, d.textures, engineNames);
+  const dims = packTextureDims(`hook ${d.name}`, textures, d.textureTypes);
   const light = declaresLight(d.wgsl);
-  const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params, attributes, instance, textures, light, surfaceFrame) });
+  const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params, attributes, instance, textures, light, surfaceFrame, dims) });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {
     if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name)) {
@@ -240,6 +272,8 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
     name: d.name, wgsl: d.wgsl, surfaceFrame, adjustUv: adjust !== undefined, vertex: vertex !== undefined, surface: surface !== undefined, light: lightFn !== undefined, maxDisplacement,
     castShadows: d.castShadows === true, receiveIrradianceGrid: d.receiveIrradianceGrid === true,
     params, attributes, attributeStride: attributes.reduce((n, a) => n + a.width * 4, 0), instance, instanceBlocks, textures,
+    // Absent when every texture is 2D, so such a hook's record is what it was.
+    ...(dims === 0 ? {} : { dims }),
     module,
   };
 }
@@ -267,7 +301,7 @@ export function registerCheckedHooks(reg: HookRegistry, defs: readonly Omit<Hook
       if (known.wgsl !== checked.wgsl || known.surfaceFrame !== checked.surfaceFrame || known.maxDisplacement !== checked.maxDisplacement || known.castShadows !== checked.castShadows
         || known.receiveIrradianceGrid !== checked.receiveIrradianceGrid
         || !sameParams(known.params, checked.params) || !sameParams(known.attributes, checked.attributes) || !sameParams(known.instance, checked.instance)
-        || known.textures.join() !== checked.textures.join()) {
+        || known.textures.join() !== checked.textures.join() || known.dims !== checked.dims) {
         fail(`hook ${checked.name}: another scene registered this name with other source or options; hooks keep their name for the engine's life`);
       }
       out.push(known);
@@ -287,9 +321,9 @@ export function registerCheckedHooks(reg: HookRegistry, defs: readonly Omit<Hook
  * the hook's own lines, if it refuses it (what the portable subset accepts, WebGPU may still refuse).
  */
 export async function checkHookCompiles(
-  device: GPUDevice, def: Pick<HookDef, 'name' | 'wgsl' | 'params' | 'attributes' | 'instance' | 'textures' | 'surfaceFrame'>,
+  device: GPUDevice, def: Pick<HookDef, 'name' | 'wgsl' | 'params' | 'attributes' | 'instance' | 'textures' | 'dims' | 'surfaceFrame'>,
 ): Promise<void> {
-  const env = hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame);
+  const env = hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame, def.dims);
   const envLines = env.split('\n').length - 1;
   const module = device.createShaderModule({ label: `hook ${def.name}`, code: `${env}${def.wgsl}` });
   const info = await module.getCompilationInfo();
@@ -345,7 +379,7 @@ const CAMERA_AXES = 'vec3f(frame.view[0][0], frame.view[1][0], frame.view[2][0])
  */
 function hookText(def: HookDef, time: string, surfaceApply: boolean): string {
   const params = def.params.length > 0, attributes = def.attributes.length > 0, instance = def.instance.length > 0;
-  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame)}${def.wgsl}\n
+  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame, def.dims)}${def.wgsl}\n
 // The instance's user values (instance-layout.ts I_USER: pad0–pad2, an f32's bits each).
 fn hookUserOf(inst: Instance) -> vec3f {
   return vec3f(bitcast<f32>(inst.pad0), bitcast<f32>(inst.pad1), bitcast<f32>(inst.pad2));

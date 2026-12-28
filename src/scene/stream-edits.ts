@@ -89,6 +89,16 @@ function textureDescBytes(t: TextureDesc): number {
   if (t.bytes !== undefined) return t.bytes.byteLength;
   // A view target (TextureDesc.target): its size in the scene colour's format, 8 bytes a texel at most.
   if (t.target !== undefined) return t.target.width * t.target.height * 8;
+  // A typed texture: its format's bytes a texel, and with mipmaps: true the chain below, a 3D one halving its depth too.
+  if (t.texels !== undefined) {
+    const volume = t.texels.dimension === '3d', chain = t.mipmaps === true;
+    const format = t.texels.format ?? 'rgba8unorm', size = format === 'r8unorm' ? 1 : format === 'rg8unorm' || format === 'r16float' ? 2 : format === 'rgba16float' ? 8 : 4;
+    let bytes = 0;
+    for (let w = t.texels.width, h = t.texels.height, d = t.texels.depth; ; w = Math.max(1, w >> 1), h = Math.max(1, h >> 1), d = volume ? Math.max(1, d >> 1) : d) {
+      bytes += w * h * d * size;
+      if (!chain || (w === 1 && h === 1 && (!volume || d === 1))) return bytes;
+    }
+  }
   // Its texels (RGBA8, R and G only for a normal map) and, with mipmaps, the chain below them.
   const texel = t.usage === 'normal' ? 2 : 4;
   let bytes = 0;

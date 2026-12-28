@@ -19,6 +19,7 @@ import { initDepthResolve } from './post-depth-pass.ts';
 import { planScreenChain, type PlannedPass, type ScreenChainPlan } from './screen-chain-plan.ts';
 import { atOutputSize, chainValues, historyHolds, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type SceneChain } from './screen-chain-shared.ts';
 import { SCREEN_DEPTH_FUNCTIONS, screenStructs, type ScreenHookDef } from './screen-hooks.ts';
+import { SCREEN_TEXTURE_TYPES } from './screen-textures.ts';
 import type { RenderTargets } from './targets.ts';
 
 const FRAGMENT = 2;
@@ -76,6 +77,9 @@ ${s.history ? `fn screenInputRead${k}(uv: vec2f) -> vec4f {
 ${def.distort ? '  c = sceneTap(distort(hc));\n' : ''}`
     : `  let c = sceneTap(${def.distort ? 'distort(hc)' : 'v.uv'});
 `;
+  const typed = def.textures ?? [];
+  const at = 6 + pass.sources.length;
+  const textures = typed.length === 0 ? '' : `${typed.map((t, k) => `@group(0) @binding(${at + k}) var ${t.name}: ${SCREEN_TEXTURE_TYPES[t.dimension]};\n`).join('')}@group(0) @binding(${at + typed.length}) var screenSampler: sampler;\n`;
   return `// ---- screen pass ${pass.name}: hook ${def.name}
 ${FRAME_WGSL}
 ${fullscreen}
@@ -92,7 +96,7 @@ fn sceneColorAt(uv: vec2f) -> vec3f {
 }
 ${def.depth ? SCREEN_DEPTH_FUNCTIONS : ''}
 ${sources}
-${aliases}
+${textures}${aliases}
 fn screenHookIn(v: FullscreenOut) -> ScreenHookIn {
   return ScreenHookIn(v.uv, post[0].xy + v.uv * frame.output.xy, frame.output.xy, frame.time.x${p ? `, ScreenHookParams(${fields.join(', ')})` : ''});
 }
@@ -310,6 +314,10 @@ class Chain implements ScreenChain {
   readonly params: (GPUBuffer | null)[];
   readonly linear: GPUSampler;
   readonly nearest: GPUSampler;
+  /** What typed textures are sampled with: linear between texels and levels, clamped. */
+  private readonly typed: GPUSampler;
+  /** Per pass: the typed textures of its hook, made here or by the scene's upload before. */
+  private readonly textures: readonly (readonly GPUTexture[])[];
   private readonly size = new Int32Array(2);
 
   readonly device: GPUDevice;
@@ -324,6 +332,7 @@ class Chain implements ScreenChain {
   private readonly canvasFormat: GPUTextureFormat;
 
   constructor(device: GPUDevice, mem: GpuMemory, plan: ScreenChainPlan, made: Compiled, frameBuffer: GPUBuffer) {
+    this.textures = plan.passes.map((p) => (p.textures ?? []).map((d) => d.texels!.make(device, mem, d) as GPUTexture));
     this.device = device;
     this.plan = plan;
     this.frameBuffer = frameBuffer;
@@ -341,6 +350,10 @@ class Chain implements ScreenChain {
     });
     this.linear = device.createSampler({ label: 'screen chain', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     this.nearest = device.createSampler({ label: 'screen chain blit' });
+    this.typed = device.createSampler({
+      label: 'screen chain typed', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
+      addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', addressModeW: 'clamp-to-edge',
+    });
   }
 
   values(name: string): ReturnType<SceneChain['values']> {
@@ -458,6 +471,10 @@ class Chain implements ScreenChain {
           entries.push({ binding: 6 + k, resource: view });
         }
         if (motion) entries.push({ binding: 6 + pass.sources.length, resource: v.velocity! });
+        const bound = this.textures[i], at = 6 + pass.sources.length;
+        // A typed texture's views are of its own shape (zorzajs/texels).
+        for (const [k, texture] of bound.entries()) entries.push({ binding: at + k, resource: texture.createView() });
+        if (bound.length > 0) entries.push({ binding: at + bound.length, resource: this.typed });
         state.groups[parity] = device.createBindGroup({ label: `screen pass ${pass.name}`, layout: this.layouts[i], entries });
       }
     }
@@ -568,11 +585,14 @@ export async function screenChainPipelines(
     const motion = def.effect?.motion === true;
     if (motion) entries.push({ binding: 6 + pass.sources.length, visibility: FRAGMENT, texture: { sampleType: 'float' } });
     for (let k = 0; k < pass.sources.length; k++) entries.push({ binding: 6 + k, visibility: FRAGMENT, texture: { sampleType: 'float' } });
-    const key = `screen.chain.${def.depth ? 'd' : ''}${def.blocks > 0 ? 'p' : ''}${motion ? 'v' : ''}${pass.sources.length}`;
+    const typed = def.textures ?? [], at = 6 + pass.sources.length;
+    for (const [k, t] of typed.entries()) entries.push({ binding: at + k, visibility: FRAGMENT, texture: { sampleType: 'float', viewDimension: t.dimension } });
+    if (typed.length > 0) entries.push({ binding: at + typed.length, visibility: FRAGMENT, sampler: { type: 'filtering' } });
+    const key = `screen.chain.${def.depth ? 'd' : ''}${def.blocks > 0 ? 'p' : ''}${motion ? 'v' : ''}${pass.sources.length}${typed.map((t) => `.${t.dimension}`).join('')}`;
     layouts[i] = bindGroupLayout(cache, key, entries);
     // Everything the module's text depends on besides the hook, which keeps its name's source for the engine's life.
     const signature = `${def.name}.${def.depth}.${pass.writesColor}.${pass.sources.map((s) => Number(s.history)).join('')}.`
-      + `${pass.inputs.map((x) => `${x.alias}=${x.kind}${x.source}`).join(',')}.${transparent}`;
+      + `${pass.inputs.map((x) => `${x.alias}=${x.kind}${x.source}`).join(',')}.${typed.map((t) => `${t.name}=${t.dimension}`).join(',')}.${transparent}`;
     const module = shaderModule(cache, `screen.chain.${signature}`, composeScreenPass(pass, transparent));
     return renderPipeline(cache, `screen.chain.${signature}.${format}`, {
       layout: pipelineLayout(cache, key, [layouts[i]]),
