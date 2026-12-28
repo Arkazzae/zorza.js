@@ -264,7 +264,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| G1 Report refused shadow casters and lift the cap | addition | partial | A light without a shadow is named once in the console, with [tests](../../test/render/shadow-limits.test.ts); a scene option for more lights is open. |
+| G1 Report refused shadow casters and lift the cap | addition | done | Named once in the console, and `shadowCasters` of [`createScene`](../reference/api/scene-options.md) raises the number, checked on [a GPU page](../../examples/shadow-casters-check/main.ts). |
 | G2 Hand a shadow slot to another light | addition | absent | [Shadow views](../../src/render/shadow-frame.ts) are given out once, when the scene is made. |
 | G3 Shadows of local lights in volumes | addition | done | `localLightShadows` of [a volume](../reference/api/volumes-and-atmosphere.md); the light behind a pillar is measured on [a GPU page](../../examples/volume-shadow-check/main.ts) on both backends. |
 | G5 Which light a light hook shades | addition | done | `index`, `kind` and `dist` in [`LightHookIn`](../reference/api/shaders-and-hooks.md#the-light-in-a-light-hook), checked on [a GPU page](../../examples/light-identity-check/main.ts) on both backends. |
