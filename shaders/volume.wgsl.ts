@@ -3,12 +3,26 @@ import { LIGHTS_WGSL } from '../src/render/lights.ts';
 import { CompositeStruct, HistoryStruct, VolumeStruct } from '../src/render/volume-layout.ts';
 import shadowSample from './shadow-sample.wgsl.ts';
 
+// A spot or point light's view at a point of the medium: one comparison tap, the point moved towards the light by the
+// view's depth bias in texels, so that a lit surface's own texels do not darken the medium just above it.
+const localShadow = /* wgsl */ `fn volumeLocalShadow(info: vec4u, world: vec3f, L: vec3f, distance: f32) -> f32 {
+  if (info.z == 0u) { return 1.0; }
+  var view = info.z - 1u;
+  if ((info.x & 255u) == LIGHT_POINT) { view += cubeFaceOf(-L); }
+  let par = frame.shadowParams[view];
+  let clip = frame.shadowMatrices[view] * vec4f(world + L * (par.w * par.y * distance), 1.0);
+  let coord = clip.xyz / clip.w;
+  return shadowTap(coord.xy, frame.shadowRects[view], i32(par.x), coord.z);
+}
+
+`;
+
 // Beer-Lambert transport in steps that follow the grid texels a ray crosses. Distances along the normalised world
 // ray are in metres even after transforming the ray into the density box.
-export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false, coverage = false, sampledLocal = false): string {
+export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false, coverage = false, sampledLocal = false, localShadows = false): string {
   const opaque = multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d';
   const lighting = shadows || localLights ? FRAME_WGSL + LIGHTS_WGSL + '@group(0) @binding(7) var<uniform> frame: Frame;\n' : '';
-  const cascadeCode = shadows ? /* wgsl */ `
+  const cascadeCode = shadows || localShadows ? /* wgsl */ `
 @group(0) @binding(8) var shadowAtlas: texture_depth_2d_array;
 @group(0) @binding(9) var shadowSampler: sampler_comparison;
 ` + shadowSample : '';
@@ -32,7 +46,7 @@ fn localRange(pixel: vec2f, depth: f32) -> vec2u {
   return clusterGrid[(slice * dims.y + tile.y) * dims.x + tile.x];
 }
 
-fn volumeLocalLights(world: vec3f, viewRay: vec3f, pixel: vec2f, depth: f32, g: f32) -> vec3f {
+${localShadows ? localShadow : ''}fn volumeLocalLights(world: vec3f, viewRay: vec3f, pixel: vec2f, depth: f32, g: f32) -> vec3f {
   let range = localRange(pixel, depth);
   var sum = vec3f(0.0);
   for (var i = 0u; i < range.y; i++) {
@@ -49,7 +63,7 @@ fn volumeLocalLights(world: vec3f, viewRay: vec3f, pixel: vec2f, depth: f32, g: 
     let attenuation = 1.0 - (d2 / r2) * (d2 / r2);
     let phase = (1.0 - g * g) * 0.0795774715 / pow(max(1e-6, 1.0 + g * g - 2.0 * g * dot(viewRay, L)), 1.5);
     let layer = frame.layers[light.info.y >> 2u][light.info.y & 3u];
-    sum += light.color.rgb * (phase * attenuation * attenuation * spot * spot * layer / d2);
+    sum += light.color.rgb * (phase * attenuation * attenuation * spot * spot * layer / d2)${localShadows ? '\n      * volumeLocalShadow(light.info, world, L, sqrt(d2))' : ''};
   }
   return sum;
 }

@@ -101,19 +101,20 @@ export function createGlVolumePass(
     return p;
   }
   function marchProgram(variant: number): WebGLProgram {
-    const shadows = (variant & 1) !== 0, local = (variant & 2) !== 0;
-    const march = program(`volume march ${variant}`, volumeMarchGlsl(!hdr, shadows, local, (variant & 4) !== 0), VolumeStruct.name, VOLUME_BINDING);
+    const shadows = (variant & 1) !== 0, local = (variant & 2) !== 0, localShadows = (variant & 8) !== 0;
+    const march = program(`volume march ${variant}`, volumeMarchGlsl(!hdr, shadows, local, (variant & 4) !== 0, localShadows), VolumeStruct.name, VOLUME_BINDING);
     gl.uniform1i(gl.getUniformLocation(march, 'density'), UNIT_BASE);
     gl.uniform1i(gl.getUniformLocation(march, 'opaqueDepth'), UNIT_ORM);
     gl.uniform1i(gl.getUniformLocation(march, 'ambientCube'), UNIT_AMBIENT);
     gl.uniform1i(gl.getUniformLocation(march, 'detailDensity'), UNIT_NORMAL);
     if (variant !== 0) gl.uniformBlockBinding(march, gl.getUniformBlockIndex(march, 'Frame'), FRAME_BINDING);
-    if (shadows) gl.uniform1i(gl.getUniformLocation(march, 'shadowAtlas'), UNIT_SHADOW);
+    if (shadows || localShadows) gl.uniform1i(gl.getUniformLocation(march, 'shadowAtlas'), UNIT_SHADOW);
     if (local) gl.uniform1i(gl.getUniformLocation(march, 'localLightRecords'), UNIT_LIGHTS);
     return march;
   }
   const shadowMaps = knobs.shadowCascades > 0;
-  const fieldVariants = fields.map(field => field.marchVariant(shadowMaps));
+  const localShadowMaps = knobs.shadowMapSize > 0 && knobs.shadowCasters > 0;
+  const fieldVariants = fields.map(field => field.marchVariant(shadowMaps, localShadowMaps));
   const programs = new Map<number, WebGLProgram>();
   for (const variant of new Set(fieldVariants)) programs.set(variant, marchProgram(variant));
   const fieldPrograms = fieldVariants.map(variant => programs.get(variant)!);
@@ -230,7 +231,7 @@ export function createGlVolumePass(
   }
 
   return {
-    fields, caps: { hdr, receiveShadows: shadowMaps, glass: (coverageMode & GL_VOLUME_GLASS) !== 0, fade: (coverageMode & GL_VOLUME_FADE) !== 0, beforeBlended: knobs.opaqueColor === 'exact' },
+    fields, caps: { hdr, receiveShadows: shadowMaps, localLightShadows: localShadowMaps, glass: (coverageMode & GL_VOLUME_GLASS) !== 0, fade: (coverageMode & GL_VOLUME_FADE) !== 0, beforeBlended: knobs.opaqueColor === 'exact' },
     coverage: coverageEnabled ? coverageViews : null,
     uploadBytes: descriptors.reduce((total, desc, i) => total + (desc.density === undefined ? 0 : fields[i].density.write(desc.density))
       + (desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),

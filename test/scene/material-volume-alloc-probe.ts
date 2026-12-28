@@ -22,7 +22,7 @@ const field = new VolumeField({
 }, { write: bytes => bytes.byteLength });
 const storage: VolumeStorage = {
   fields: [field], uploadBytes: 0,
-  caps: { hdr: false, receiveShadows: false, glass: false, fade: false, beforeBlended: true },
+  caps: { hdr: false, receiveShadows: false, localLightShadows: false, glass: false, fade: false, beforeBlended: true },
 };
 const water = materialObjects(() => core).water, mist = volumeObjects(() => storage).mist;
 // Give the caller preboxed fractions, including when V8 disables inlining.

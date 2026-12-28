@@ -32,6 +32,7 @@ Each entry of `SceneOptions.volumes` is a `VolumeDesc`. Box indices follow decla
 | `receiveShadows` | `false` | Samples the first directional light's shadow cascades, where the tier has them |
 | `localLights` | `false` | Scatters the scene's point and spot lights in the medium |
 | `localLightSteps` | the tier's cadence | Point and spot light samples per visible ray, an integer from 1 to 64. Needs `localLights: true` |
+| `localLightShadows` | `false` | Point and spot lights that hold a shadow view cast it in the medium. Needs `localLights: true` |
 | `glass` | `false` | Carries the volume through refracting glass in this scene |
 
 | `VolumeMedium` field | Default | Range and effect |
@@ -54,6 +55,7 @@ A bad descriptor throws `EngineError` when the scene is built:
 - `volume rotation must be a nonzero finite quaternion`;
 - `volume medium requires finite scattering, extinction, emission and anisotropy`;
 - `volume localLightSteps requires localLights: true`, and `volume localLightSteps must be an integer in [1, 64]`;
+- `volume localLightShadows requires localLights: true`;
 - `volume grid dimensions must be positive integers within the device texture limit`.
 
 `scene.volumes[i].write(bytes)` replaces the full density. `scene.volumes[i].write(bytes, region)` writes a box of texels from a `Uint8Array`. The region has `x`, `y`, `z`, `width`, `height` and `depth`, and can specify `byteOffset`, `bytesPerRow` and `bytesPerSlice`. Extents and strides are checked before uploading. `scene.volumes[i].set(pose)` and `scene.volumes[i].medium = medium` update the box between frames.
@@ -69,8 +71,26 @@ The volume pass stops each ray at opaque surfaces. It lights the medium with the
 
 For narrow point or spot lights in dense fog, set `localLights: true, localLightSteps: 24` on that box. More steps give sharper beams, at the cost of more light evaluations. A ray that turns opaque early stops before it uses every step. The count leaves the density march, directional shadows, resolution and temporal filter unchanged.
 
+#### Point and spot shadows in the medium
+
+From 0.9.0, `localLightShadows: true` makes a point or spot light that holds a shadow view cast that shadow inside the box. A flashlight beam then stops behind a pillar or a door frame.
+
+```ts
+const scene = await engine.createScene(content, {
+  volumes: [{ size, position: [0, 2, 0], halfSize: [6, 2, 6], medium: { scattering: [1, 1, 1], extinction: 0.1 },
+    density, localLights: true, localLightSteps: 32, localLightShadows: true }],
+});
+```
+
+- The light asks for the view with `castShadows: true`, and the tier's limits and the 32 views apply as on surfaces. A light without a view lights the medium as before. No view or shadow map is added.
+- A light of `zorzajs/lights` that holds a view (a projector or an IES spot) casts too. An area light casts no shadows.
+- Each local light sample of the march makes one comparison tap for each shadowed light in range. The volume's program binds the shadow atlas and its comparison sampler, one texture and one sampler more on both backends. Without the option nothing changes.
+- A shadow edge is only as sharp as the light samples along the ray: set `localLightSteps` to 24 or more. With the tier's cadence, a ray has 2 or 4 samples.
+- Under temporal antialiasing the shadow trails a moving light by about 2 frames, under 4 at worst, as measured by the [check](../../../examples/volume-shadow-check/main.ts) with a wedge that crosses 0.2 m in 30 frames. The beam's own rim trails by about 1.7 in the same filter.
+- Tier `low` has no shadow maps. The scene builds, the option does nothing, and `volumeCaps.localLightShadows` is `false`.
+
 > [!NOTE]
-> A point or spot light casts no shadow inside a volume. A very small light can stay unresolved, because the volume draws at half or quarter resolution.
+> Without `localLightShadows`, a point or spot light casts no shadow inside a volume. A very small light can stay unresolved, because the volume draws at half or quarter resolution.
 
 `scene.volumeCaps` says what the scene's volumes can do on this device and tier. It is `null` when the scene draws no volumes.
 
@@ -78,6 +98,7 @@ For narrow point or spot lights in dense fog, set `localLights: true, localLight
 | --- | --- |
 | `hdr` | The composite and low-resolution targets hold HDR radiance |
 | `receiveShadows` | The tier can sample the first directional light's shadow cascades |
+| `localLightShadows` | The tier draws point and spot shadow views, so `localLightShadows` takes effect |
 | `glass` | Refracting glass in this scene carries the volume |
 | `fade` | Blended items can use `volumeFade` |
 | `beforeBlended` | The volume pass runs before blended surfaces |
