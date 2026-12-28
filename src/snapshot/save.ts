@@ -40,10 +40,13 @@ export interface SnapshotVariants {
 export interface SnapshotOmission {
   readonly what:
     | 'follow' | 'joint attachment' | 'attachment' | 'listeners' | 'animation' | 'placement node'
-    | 'particles' | 'lines' | 'volumes' | 'water' | 'irradiance grid' | 'labels';
+    | 'particles' | 'lines' | 'volumes' | 'water' | 'irradiance grid' | 'labels' | 'shaped light';
   /** How many there are. */
   readonly count: number;
-  /** The ids of the objects, for the kinds that belong to objects; else empty. */
+  /**
+   * The ids of the objects, for the kinds that belong to objects; else empty. For 'shaped light', each light's name, or
+   * its slot in scene.lights when it has none.
+   */
   readonly ids: readonly string[];
 }
 
@@ -226,6 +229,9 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
     const list = light._list, at = (light.index + 1) * (list.u32.length / list.capacity) - 4, kind = light.kind, linked = light._linked !== null;
     // A light linked on its own keeps its direction in its node's space; a packed node derives it from its pose.
     const aim = light._linked?.object === light ? light._linked._aim : null;
+    // A light of zorzajs/lights holds its shape's place above the kind in info.x (src/lights/shapes.ts). It is saved as
+    // the spot light its record is.
+    if (list.u32[at] > 255) omit('shaped light', light.name ?? String(light.index));
     return {
       slot: light.index,
       ...(light.name === null ? {} : { name: light.name }),

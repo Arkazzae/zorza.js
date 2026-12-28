@@ -17,7 +17,7 @@ import { attach } from './attachments.ts';
 import type { AnimPlayer } from '../anim/player.ts';
 import type { GraphDesc } from '../anim/graph.ts';
 import { Instance, type AddOptions, type ObjectRoot } from './instance.ts';
-import { LIGHT_FLOATS, L_INFO } from '../render/lights.ts';
+import { LIGHT_FLOATS, L_INFO, markLight } from '../render/lights.ts';
 import { addLight, type Light } from './light-object.ts';
 import type { GroupOptions, GroupScene, Linkable, LinkOptions, SceneNode, Taggable, Tags } from './groups.ts';
 
@@ -124,7 +124,8 @@ interface NodeState {
   children: readonly NodeState[];
 }
 
-interface LightState { light: LightDesc & { visible: boolean }; tags: readonly string[] }
+/** `shape`: where a light of zorzajs/lights has its shape in the scene's light data, else 0; a copy reads it there. */
+interface LightState { light: LightDesc & { visible: boolean }; shape: number; tags: readonly string[] }
 interface CameraState { camera: Camera; tags: readonly string[] }
 
 const isModel = (o: Instance): o is ModelObject => '_modelParts' in o;
@@ -251,7 +252,8 @@ function readLight(host: PrefabHost, light: Light): LightState {
   if (kind !== 'directional') { desc.position = Array.from(light.position); desc.range = light.range; }
   if (kind !== 'point') desc.direction = Array.from(light.direction);
   if (kind === 'spot') { desc.innerAngle = light.innerAngle; desc.outerAngle = light.outerAngle; }
-  return { light: desc as unknown as LightState['light'], tags: tagsOf(host, light) };
+  const shape = list.u32[i * LIGHT_FLOATS + L_INFO] >>> 8;
+  return { light: desc as unknown as LightState['light'], shape, tags: tagsOf(host, light) };
 }
 
 function copyCamera(from: Camera): Camera {
@@ -361,6 +363,10 @@ function spawnNode(host: PrefabHost, state: NodeState, parent: SceneNode | null,
   } else if ('light' in object) {
     const lights = host.scene.lights() ?? fail('spawn: the scene was destroyed');
     const light = addLight(lights, object.light);
+    if (object.shape !== 0) {
+      lights.list.u32[light.index * LIGHT_FLOATS + L_INFO] |= object.shape << 8;
+      markLight(lights.list, light.index);
+    }
     made.objects.push(light);
     node = host.add(parent!, light, options);
     tag(host, light, object.tags);
