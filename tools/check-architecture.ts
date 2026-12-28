@@ -211,6 +211,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/lights': [
     { to: 'src/core', why: 'the shaped lights (zorzajs/lights) refuse bad options with the load-time error class' },
     { to: 'src/render', why: 'their records are light records, and their forward text edits sit with the frame set edits' },
+    { to: 'src/scene/light-object.ts', why: 'a shaped light\'s Light refuses a new kind or cone, added when a scene with one loads' },
     { to: 'src/scene-contract', why: 'the light descriptions they return' },
     { to: 'shaders', why: 'the forward text of each shape, loaded with the scene that draws it' },
   ],

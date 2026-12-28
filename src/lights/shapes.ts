@@ -15,6 +15,7 @@ import { fail } from '../core/assert.ts';
 import { LAMP_AREA, LAMP_IES, LAMP_PROJECTOR } from './lamp-bits.ts';
 import { CONDITIONS } from '../render/forward-frame.ts';
 import { LIGHT_FLOATS, L_INFO, markLight, writeLight, type LightList } from '../render/lights.ts';
+import { Light } from '../scene/light-object.ts';
 import type { LightDesc, SceneContent } from '../scene-contract/content-types.ts';
 
 export { LAMP_AREA, LAMP_IES, LAMP_PROJECTOR };
@@ -118,6 +119,39 @@ function lampGlsl(fragment: string, features2: number): string {
   return out.replace(DECLARE_GL, `${declarations}${DECLARE_GL}`);
 }
 
+let guarded = false;
+
+/**
+ * A shaped light's kind and cone are part of its shape: from the first scene with one, `set` and the cone's setters of
+ * such a light refuse to change them. Done from here, so that a game without these lights carries no check.
+ */
+function guardShapes(): void {
+  if (guarded) return;
+  guarded = true;
+  const proto = Light.prototype;
+  const shaped = (light: Light): boolean => light.alive && light._list.u32[light.index * LIGHT_FLOATS + L_INFO] > 255;
+  const refuse = (light: Light, what: string): never => fail(`${light.name !== null ? `light '${light.name}'` : `light ${light.index}`}: its ${what} is part of its shape (zorzajs/lights) and cannot change; remove it, or make the scene with another light`);
+  const set = proto.set;
+  proto.set = function (this: Light, fields) {
+    if (shaped(this) && fields !== null && typeof fields === 'object') {
+      if (fields.kind !== undefined && fields.kind !== 'spot') refuse(this, 'kind');
+      for (const cone of CONE) if (fields[cone] !== undefined && Math.fround(fields[cone]) !== this[cone]) refuse(this, cone);
+    }
+    return set.call(this, fields) as typeof this;
+  };
+  for (const cone of CONE) {
+    const property = Object.getOwnPropertyDescriptor(proto, cone)!;
+    Object.defineProperty(proto, cone, {
+      ...property,
+      set(this: Light, value: number) {
+        if (shaped(this) && Math.fround(value) !== this[cone]) refuse(this, cone);
+        property.set!.call(this, value);
+      },
+    });
+  }
+}
+const CONE = ['innerAngle', 'outerAngle'] as const;
+
 /**
  * The lamps of a scene's content lights. `programs` is the WebGL 2 renderer's program store, whose forward texts it
  * edits.
@@ -126,6 +160,7 @@ export async function loadLamps(
   content: { readonly lights?: readonly LightDesc[] }, options: { readonly maxLights?: number }, programs?: object,
 ): Promise<Lamps> {
   const hooks = options as Parameters<NonNullable<LampText['check']>>[0];
+  guardShapes();
   if (programs !== undefined) (programs as { lamp?: typeof lampGlsl }).lamp = lampGlsl;
   const lights = content.lights!;
   // The renderers' light capacity.
