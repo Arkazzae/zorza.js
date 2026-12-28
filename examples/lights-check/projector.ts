@@ -92,6 +92,12 @@ export async function checkProjector(): Promise<void> {
     });
     if (error !== null) check(`projector: ${name} material`, false, { error });
   }
+  // A light hook takes the engine's term for one light, with the picture already in its radiance.
+  const hooked = await render('light hook', floorContent([projectorLight(quadrants(RGBW), SPOT)], { ...WHITE, hook: 'same' }),
+    { hooks: [{ name: 'same', wgsl: 'fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return l.brdf * l.color * l.shadow; }' }] });
+  const hookDiff = diffImages(hooked.pixels, shot.pixels, SIZE, 1);
+  check('projector: a light hook sees the picture', hookDiff.pixels === 0 && hooked.late === 0 && hooked.errors === 0,
+    { ...hookDiff, late: hooked.late, errors: hooked.errors });
   check('projector: a picture past 512 texels is refused',
     (await refusal(async () => projectorLight({ width: 513, height: 1, data: new Uint8Array(513 * 4) }, SPOT)))?.includes('1 to 512') === true, {});
 }
