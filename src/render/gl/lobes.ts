@@ -35,7 +35,7 @@ export async function openGlLobes(
   if (content.materials.some(states.declaresStates)) {
     const [text, maps] = await Promise.all([import('../../../shaders/gl/material-states.glsl.ts'), import('./material-states.ts')]);
     useStates(states.STATES);
-    Object.assign(states.STATES, { glsl: text.forwardStatesGlsl, bind: text.bindStates, glMaps: maps.glStateMaps });
+    Object.assign(states.STATES, { glsl: text.forwardStatesGlsl, vertex: text.bumpVertexGlsl, bind: text.bindStates, glMaps: maps.glStateMaps });
   }
   const lobes = declaresLobes(content), volumes = !!opts.volumes?.length;
   if (lobes) useLobes(LOBES);
@@ -52,7 +52,7 @@ export async function openGlLobes(
   for (const [i, m] of content.materials.entries()) {
     if (!states.declaresStates(m)) continue;
     const n = glTextures(m, fog, glassFallback, custom, volumes);
-    if (n > limit) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here; give up its occlusion map or another of its maps`);
+    if (n > limit) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here; give up its occlusion map, its bump map or another of its maps`);
   }
   return content;
 }

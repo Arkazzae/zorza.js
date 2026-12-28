@@ -219,6 +219,7 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
       m.normalTexture ? `normal=${m.normalTexture.texture}` : '',
       m.emissiveTexture ? `emissive=${m.emissiveTexture.texture}` : '',
       m.occlusion ? `occlusion=${m.occlusion.texture}.r` : '',
+      m.bump ? `bump=${m.bump.texture.texture}.r` : '',
       m.roughness ? `roughness=${m.roughness.texture}.g` : '',
       m.metallic ? `metallic=${m.metallic.texture}.b` : '',
       m.specular?.texture ? `specular=${m.specular.texture.texture}.a` : '',

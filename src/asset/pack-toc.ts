@@ -344,12 +344,12 @@ export interface TocMorph {
  */
 export type TextureUsage =
   | 'baseColor' | 'normal' | 'occlusion' | 'metallicRoughness' | 'emissive' | 'specular' | 'specularColor' | 'transmission' | 'thickness'
-  | 'clearcoat' | 'clearcoatRoughness' | 'clearcoatNormal' | 'sheenColor' | 'sheenRoughness' | 'diffuseRoughness' | 'iridescence' | 'iridescenceThickness' | 'anisotropy'
+  | 'clearcoat' | 'clearcoatRoughness' | 'clearcoatNormal' | 'sheenColor' | 'sheenRoughness' | 'diffuseRoughness' | 'iridescence' | 'iridescenceThickness' | 'anisotropy' | 'bump'
   | 'impostorColor' | 'impostorNormal';
 /** Every TextureUsage, in the order of the type. */
 export const TEXTURE_USAGES: readonly TextureUsage[] = [
   'baseColor', 'normal', 'occlusion', 'metallicRoughness', 'emissive', 'specular', 'specularColor', 'transmission', 'thickness',
-  'clearcoat', 'clearcoatRoughness', 'clearcoatNormal', 'sheenColor', 'sheenRoughness', 'diffuseRoughness', 'iridescence', 'iridescenceThickness', 'anisotropy', 'impostorColor', 'impostorNormal',
+  'clearcoat', 'clearcoatRoughness', 'clearcoatNormal', 'sheenColor', 'sheenRoughness', 'diffuseRoughness', 'iridescence', 'iridescenceThickness', 'anisotropy', 'impostorColor', 'impostorNormal', 'bump',
 ];
 export type TextureColorSpace = 'srgb' | 'linear' | 'both';
 export type TextureMimeType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/avif';
@@ -500,6 +500,13 @@ export interface TocSpecular {
   colorTexture: TocTextureRef | null;
 }
 
+/** EXT_materials_bump (draft) as the file gives it: the height is the texture's R times `factor`. */
+export interface TocBump {
+  factor: number;
+  heightSpace: 'object' | 'world';
+  texture: TocTextureRef;
+}
+
 /** KHR_materials_anisotropy as the file gives it (the extension's defaults filled in). */
 export interface TocAnisotropy {
   /** anisotropyStrength, in (0, 1]. */
@@ -620,6 +627,8 @@ export interface TocMaterial {
   iridescence?: TocIridescence;
   /** KHR_materials_anisotropy; written only when its strength is above zero, so other packs keep their bytes. */
   anisotropy?: TocAnisotropy;
+  /** EXT_materials_bump; written only when its factor is not zero, so other packs keep their bytes. */
+  bump?: TocBump;
   /**
    * What the packer already applied to the uv0 of every part it packed with this material:
    * uv0 = matrix · TEXCOORD_<texCoord>, matrix = [a, b, c, d] (u' = a·u + b·v, v' = c·u + d·v).

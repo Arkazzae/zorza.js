@@ -294,7 +294,7 @@ export async function openGpuLobes(
   for (const [i, m] of content.materials.entries()) {
     if (!states.declaresStates(m)) continue;
     const n = gpuTextures(m, fog, glassFallback, volumes);
-    if (n > limit) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here; give up its occlusion map or another of its maps`);
+    if (n > limit) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here; give up its occlusion map, its bump map or another of its maps`);
   }
   return content;
 }
@@ -323,6 +323,9 @@ interface GlCalls {
   wgsl?: (text: string, word2: number) => string;
   glsl?: (fragment: string, word2: number) => string;
   bind?: (gl: WebGL2RenderingContext, program: WebGLProgram) => void;
+  /** The states' (material-states.ts): whether a material's statics keep the mesh's own space, and its vertex text's edits. */
+  ownSpace?: (m: MaterialDesc) => boolean;
+  vertex?: (text: string, word2: number) => string;
   glMaps?: (
     m: MaterialDesc, pick: Parameters<typeof import('./gl/lobes.ts').glLobeMaps>[1], host: import('./gl/scene.ts').GlSceneHost,
     samplerFor: typeof import('./gl/scene.ts').samplerFor,

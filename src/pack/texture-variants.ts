@@ -145,7 +145,7 @@ export interface VariantRequest {
 
 const SRGB: readonly TextureUsage[] = ['baseColor', 'emissive', 'specular', 'specularColor', 'sheenColor', 'impostorColor'];
 // An impostor's normal atlas keeps its four channels (normal, depth, coverage): BC7, not BC5.
-const LINEAR: readonly TextureUsage[] = ['occlusion', 'metallicRoughness', 'transmission', 'thickness', 'clearcoat', 'clearcoatRoughness', 'sheenRoughness', 'diffuseRoughness', 'iridescence', 'iridescenceThickness', 'anisotropy', 'impostorNormal'];
+const LINEAR: readonly TextureUsage[] = ['occlusion', 'metallicRoughness', 'transmission', 'thickness', 'clearcoat', 'clearcoatRoughness', 'sheenRoughness', 'diffuseRoughness', 'iridescence', 'iridescenceThickness', 'anisotropy', 'impostorNormal', 'bump'];
 
 /** The uses of an image sampled as `usages`, in the order sRGB colour, linear data, normal map. */
 export function imageUses(usages: readonly TextureUsage[]): BlockUse[] {

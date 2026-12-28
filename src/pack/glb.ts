@@ -79,6 +79,7 @@ export const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   'KHR_materials_diffuse_roughness',
   'KHR_materials_iridescence',
   'KHR_materials_anisotropy',
+  'EXT_materials_bump',
   'KHR_materials_unlit',
   'KHR_mesh_quantization',
   'EXT_texture_webp',

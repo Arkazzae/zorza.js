@@ -576,6 +576,12 @@ function material(ctx: Context, index: number, tint: readonly number[] | null): 
     const ao = m.occlusion && textureInfo(ctx, { ...m, sampler: m.occlusion.sampler ?? m.sampler }, m.occlusion.texture, 'occlusion', m.occlusion.uv);
     const occlusion = ao ?? orm;
     if (occlusion && m.occlusionStrength !== 0) out.occlusionTexture = { ...occlusion, strength: clamp(m.occlusionStrength, 'occlusionStrength', 'occlusionStrength') };
+    const bump = m.bump;
+    const height = bump && textureInfo(ctx, { ...m, sampler: bump.sampler ?? m.sampler }, bump.texture, 'bump', bump.uv);
+    if (height) {
+      if (!Number.isFinite(bump.factor)) fail(`exportGltf: material '${name}': bump.factor is not a finite number`);
+      extension('EXT_materials_bump', { bumpFactor: bump.factor, bumpTexture: height, ...(bump.heightSpace === 'world' ? { heightSpace: 'world' } : {}) });
+    }
     const normal = textureInfo(ctx, m, m.normalTexture, 'normal', m.normalUv);
     if (normal) out.normalTexture = { ...normal, scale: m.normalScale };
     slot(out, 'emissiveTexture', textureInfo(ctx, m, m.emissiveTexture, 'emissive', m.emissiveUv));

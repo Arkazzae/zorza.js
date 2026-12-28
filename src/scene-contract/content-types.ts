@@ -422,7 +422,7 @@ export interface MaterialAnisotropy {
 export type TextureSlot = 'color' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness';
 
 /** Texture slots that can sample the mesh's independent material UVs. Base colour always uses the primary set. */
-export type SecondaryUvSlot = Exclude<TextureSlot, 'color'> | 'specularColor' | 'occlusion';
+export type SecondaryUvSlot = Exclude<TextureSlot, 'color'> | 'specularColor' | 'occlusion' | 'bump';
 
 /**
  * An ambient occlusion map of its own (MaterialDesc.occlusion), for one that does not share the ORM texture's UVs,
@@ -435,6 +435,32 @@ export interface MaterialOcclusion {
   /**
    * Placement, [a, b, c, d, tx, ty] as MaterialDesc.normalUv: on the placed uv0, or on MeshDesc.secondaryUv where
    * MaterialDesc.secondaryUv lists 'occlusion'. Default the identity.
+   * @default identity
+   */
+  readonly uv?: ArrayLike<number>;
+  /** Its own sampler; default the material's. @default the material's */
+  readonly sampler?: MaterialSampler;
+}
+
+/**
+ * A height map that bends the shading normal (MaterialDesc.bump; glTF EXT_materials_bump, a draft of the Vendor
+ * extension at KhronosGroup/glTF 1901df9, so this field is experimental). No geometry moves. Where MaterialDesc also
+ * has a normal map, the two are blended by reoriented normal mapping.
+ */
+export interface MaterialBump {
+  /** A linear texture index; R is the height, 0 to 1. */
+  readonly texture: number;
+  /** The height of a texel of 1, in metres of the space `heightSpace` names. Negative for a map that reads inwards. */
+  readonly factor: number;
+  /**
+   * The space `factor` is measured in. 'object': the mesh's own, so the height scales with the object; its statics are
+   * then drawn instanced, not merged. 'world': the scene's.
+   * @default 'object'
+   */
+  readonly heightSpace?: 'object' | 'world';
+  /**
+   * Placement, [a, b, c, d, tx, ty] as MaterialDesc.normalUv: on the placed uv0, or on MeshDesc.secondaryUv where
+   * MaterialDesc.secondaryUv lists 'bump'.
    * @default identity
    */
   readonly uv?: ArrayLike<number>;
@@ -614,6 +640,11 @@ export interface MaterialDesc {
    * ignores it.
    */
   readonly occlusion?: MaterialOcclusion;
+  /**
+   * A height map for the shading normal (experimental). Not with glass, a hook, a shader definition or an impostor; an
+   * unlit material ignores it.
+   */
+  readonly bump?: MaterialBump;
   /** Slots that sample MeshDesc.secondaryUv. Their placements are relative to that stream, and instance UV transforms apply only to the primary set. */
   readonly secondaryUv?: readonly SecondaryUvSlot[];
   /**

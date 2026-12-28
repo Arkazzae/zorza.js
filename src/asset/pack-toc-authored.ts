@@ -15,7 +15,7 @@ export function readMeshPlacements(fields: TocFields, bytes: Uint8Array, name: s
 import type { PackToc, TocModel } from './pack-toc.ts';
 import { checkMaterialVariants } from './pack-toc-variants.ts';
 import { checkLobeToc, declaresLobe, optionalFields as lobeFields } from './pack-toc-lobes.ts';
-import { occlusionFields, type PlacementTools } from './pack-toc-states.ts';
+import { checkBumpToc, stateFields, type PlacementTools } from './pack-toc-states.ts';
 
 // The GLB importer calls the same checks before copying a projection or a light. Keep glTF's original
 // clipping planes and magnification signs. Runtime projection limits do not apply to these records.
@@ -141,7 +141,7 @@ export function optionalFields(
 ): (textureIndex: Parameters<ReturnType<typeof lobeFields>>[0], tools: PlacementTools) => Partial<MaterialDesc> {
   // The lobes take their slots out of `uv`'s second set first.
   const lobes = lobeFields(m, uv, warn);
-  return (textureIndex, tools) => ({ ...lobes(textureIndex), ...occlusionFields(m, uv, warn, textureIndex, tools) });
+  return (textureIndex, tools) => ({ ...lobes(textureIndex), ...stateFields(m, uv, warn, textureIndex, tools) });
 }
 
 export function checkAuthoredScenes(fields: TocFields, toc: PackToc): PackToc {
@@ -149,6 +149,7 @@ export function checkAuthoredScenes(fields: TocFields, toc: PackToc): PackToc {
   if (toc.materials.some(declaresLobe)) {
     checkLobeToc(fields, toc);
   }
+  checkBumpToc(fields, toc);
   for (const [i, m] of toc.meshes.entries()) {
     if (m.placements === undefined) continue;
     const p = `meshes[${i}].placements`, held = toc.sections[m.placements];

@@ -15,7 +15,7 @@ import { sha256Hex } from './sha256.ts';
 
 /** Every texture reference of a pack material, by slot name. */
 function refsOf(m: TocMaterial): [string, TocTextureRef][] {
-  const all: Record<string, TocTextureRef | null> = { ...slotRefs(m), occlusion: m.occlusion, roughness: m.roughness, metallic: m.metallic };
+  const all: Record<string, TocTextureRef | null> = { ...slotRefs(m), occlusion: m.occlusion, roughness: m.roughness, metallic: m.metallic, bump: m.bump?.texture ?? null };
   return Object.entries(all).filter((e): e is [string, TocTextureRef] => e[1] !== null);
 }
 

@@ -6,7 +6,7 @@ import type { FogSpace } from './fog.ts';
 import type { HookDef } from './hook-core.ts';
 import { editHooksOf } from './hook-streams.ts';
 import type { InstanceFieldLayout } from './instance-fields.ts';
-import { ALPHA_BLEND, FEATURE_IMPOSTOR, type MaterialSet } from './materials.ts';
+import { ALPHA_BLEND, FEATURE_IMPOSTOR, type MaterialSet, optional } from './materials.ts';
 import { LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
 import type { SceneEdits } from './renderer.ts';
 import { staticChunksOfBuild } from './static-edits.ts';
@@ -44,9 +44,11 @@ export function initSceneEdits({
     meshArena: content.meshes.map((_, i) => i), meshNames: new Map<string, number>(), materialSlot: content.materials.map((_, i) => i),
     editHooks: editHooksOf(hookMap, fogSpace, glassFallback, fieldLayout),
   };
+  // By renderer slot, as an edit writes it.
+  const descs = [...content.materials];
   return {
     ...core, core,
-    meshes: [...content.meshes], materials: [...content.materials], textures: [...content.textures], twins, fogSpace, glassFallback,
+    meshes: [...content.meshes], materials: descs, textures: [...content.textures], twins, fogSpace, glassFallback,
     needsSecondary: content.meshes.some(m => m.secondaryUv !== undefined), hooks: hookMap,
     // Page 0 of each pool is the build's buffer, all of it in use.
     vertexPools: [0, 1].map(l => createArenaPool(arena.vertexBuffers[l]?.size ?? 0, strideOf(l === LAYOUT_SKINNED ? 'skinned' : 'static'))),
@@ -58,7 +60,7 @@ export function initSceneEdits({
       chunks: staticChunksOfBuild(content.meshes, content.statics, plan, chunkSize, noCast), chunkSize, merge,
       // As the build's (an impostor's quad turns to the camera about its instance: never merged).
       mergeable: (set, m) => set.alphaOf[m] !== ALPHA_BLEND && (set.featuresOf[m] & FEATURE_IMPOSTOR) === 0
-        && !(set.hookOf !== undefined && set.hookOf[m] !== 0 && world.forward.hooks.list[set.hookOf[m]]!.vertex),
+        && !(set.hookOf !== undefined && set.hookOf[m] !== 0 && world.forward.hooks.list[set.hookOf[m]]!.vertex) && !optional.m?.ownSpace?.(descs[m]!),
       noCast: (set, m) => (set.noCastOf?.[m] ?? 0) !== 0,
       world,
       chunkObjects: [], chunkResources: [], chunkMerged: [],

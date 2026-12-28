@@ -302,3 +302,16 @@ test('a separate occlusion map is written as its own occlusion texture, on its U
   // The second set keeps its own placement, without the material's uvScaleOffset.
   assert.deepEqual(written.occlusionTexture.extensions.KHR_texture_transform, { offset: [0.25, 0], rotation: 0, scale: [2, 2] });
 });
+
+test('a height map is written as EXT_materials_bump, with its space only where it is not the default', () => {
+  const input = fixture();
+  const [oak, shade] = input.materials!;
+  const bump = { texture: oak.normalTexture!, factor: -0.02 };
+  const a = asset({ ...input, materials: [{ ...oak, bump }, { ...shade, bump: { ...bump, factor: 0.5, heightSpace: 'world' as const } }] });
+  assert.ok(a.json.extensionsUsed.includes('EXT_materials_bump'));
+  const [first, second] = a.json.materials.map((m: any) => m.extensions.EXT_materials_bump);
+  assert.equal(first.bumpFactor, -0.02);
+  assert.equal(first.heightSpace, undefined);
+  assert.notEqual(first.bumpTexture.index, undefined);
+  assert.equal(second.heightSpace, 'world');
+});

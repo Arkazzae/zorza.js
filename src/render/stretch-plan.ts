@@ -4,7 +4,7 @@
 
 import { fail } from '../core/assert.ts';
 import type { ResolvedContent } from './content-defaults.ts';
-import { ALPHA_BLEND, alphaClass } from './materials.ts';
+import { ALPHA_BLEND, alphaClass, optional } from './materials.ts';
 import { staticAxes, staysInstanced, staticReadsTargets } from './static-merge.ts';
 import type { StretchOptions, StretchPlan } from './forward-variants.ts';
 
@@ -57,7 +57,8 @@ function stretchMeshes(
     const uses = new Uint32Array(n);
     for (const s of statics) uses[s.mesh]++;
     const mergeable = (m: number): boolean => !(m >= 0 && m < content.materials.length) || (alphaClass(content.materials[m]) !== ALPHA_BLEND
-      && content.materials[m].hook === undefined && content.materials[m].shader === undefined);
+      && content.materials[m].hook === undefined && content.materials[m].shader === undefined
+      && !optional.m?.ownSpace?.(content.materials[m]));
     for (let si = 0; si < statics.length; si++) {
       if (staticAxes(statics[si].scale) === null) continue;
       if (!merge || staysInstanced(content.meshes, statics, uses, si, mergeable)) twins[statics[si].mesh] = 1;

@@ -20,7 +20,7 @@ import type {
   TocSheen,
   TocDiffuseRoughness,
   TocIridescence,
-  TocAnisotropy,
+  TocAnisotropy, TocBump,
   TocGlass,
   TocTexture,
   TocTextureVariant,
@@ -136,7 +136,7 @@ export function colorSpaceOf(usages: readonly TextureUsage[]): TextureColorSpace
   // The specular weight is read from A, which an sRGB texture leaves linear: the reader draws both specular slots from the sRGB texture.
   const srgb = usages.some((u) => u === 'baseColor' || u === 'emissive' || u === 'specular' || u === 'specularColor' || u === 'sheenColor' || u === 'impostorColor');
   const linear = usages.some((u) => u === 'normal' || u === 'occlusion' || u === 'metallicRoughness' || u === 'transmission' || u === 'thickness'
-    || u === 'clearcoat' || u === 'clearcoatRoughness' || u === 'clearcoatNormal' || u === 'sheenRoughness' || u === 'diffuseRoughness' || u === 'iridescence' || u === 'iridescenceThickness' || u === 'anisotropy' || u === 'impostorNormal');
+    || u === 'clearcoat' || u === 'clearcoatRoughness' || u === 'clearcoatNormal' || u === 'sheenRoughness' || u === 'diffuseRoughness' || u === 'iridescence' || u === 'iridescenceThickness' || u === 'anisotropy' || u === 'impostorNormal' || u === 'bump');
   return srgb && linear ? 'both' : srgb ? 'srgb' : 'linear';
 }
 
@@ -279,7 +279,7 @@ function finiteVec(v: unknown, n: number): v is number[] {
 const SUPPORTED_MATERIAL_EXTENSIONS = new Set([
   'KHR_materials_emissive_strength', 'KHR_materials_unlit', 'KHR_materials_specular',
   'KHR_materials_ior', 'KHR_materials_transmission', 'KHR_materials_volume', 'KHR_materials_dispersion', 'KHR_materials_clearcoat',
-  'KHR_materials_sheen', 'KHR_materials_diffuse_roughness', 'KHR_materials_iridescence', 'KHR_materials_anisotropy',
+  'KHR_materials_sheen', 'KHR_materials_diffuse_roughness', 'KHR_materials_iridescence', 'KHR_materials_anisotropy', 'EXT_materials_bump',
 ]);
 
 export interface MaterialContext {
@@ -555,6 +555,29 @@ function anisotropyOf(ctx: MaterialContext, ext: any, unlit: boolean, glass: boo
   return { strength: strength as number, rotation: rotation as number, texture: textureRef(ctx, ext.anisotropyTexture, 'anisotropy', `${where} anisotropyTexture`) };
 }
 
+/**
+ * EXT_materials_bump of a glTF material (the draft at KhronosGroup/glTF 1901df9); null without it and for a factor of
+ * zero, which bends nothing. Dropped with a warning on an unlit or transmissive material.
+ */
+function bumpOf(ctx: MaterialContext, ext: any, unlit: boolean, glass: boolean, where: string): TocBump | null {
+  if (ext === undefined) return null;
+  const { glb } = ctx;
+  const fail = (msg: string): never => {
+    throw new GlbError(`${glb.file}: ${where}: EXT_materials_bump ${msg}`);
+  };
+  if (typeof ext !== 'object' || ext === null || Array.isArray(ext)) fail('is not an object');
+  const factor: unknown = ext.bumpFactor, heightSpace: unknown = ext.heightSpace ?? 'object';
+  if (typeof factor !== 'number' || !Number.isFinite(factor)) fail('bumpFactor is not a finite number');
+  if (heightSpace !== 'object' && heightSpace !== 'world') fail('heightSpace is not "object" or "world"');
+  if (ext.bumpTexture === undefined) fail('has no bumpTexture');
+  if (factor === 0) return null;
+  if (unlit || glass) {
+    ctx.warn(`${glb.file}: ${where} has EXT_materials_bump with ${unlit ? 'KHR_materials_unlit' : 'transmission'}, which is not drawn together; drawn without it`);
+    return null;
+  }
+  return { factor: factor as number, heightSpace: heightSpace as TocBump['heightSpace'], texture: textureRef(ctx, ext.bumpTexture, 'bump', `${where} bumpTexture`)! };
+}
+
 export interface BuiltMaterial {
   material: TocMaterial;
   normalMapped: boolean;
@@ -677,6 +700,7 @@ export function buildMaterial(
   const iridescence = iridescenceOf(ctx, m.extensions?.KHR_materials_iridescence, unlit, (glass?.transmissionFactor ?? 0) > 0, where);
   const anisotropy = anisotropyOf(ctx, m.extensions?.KHR_materials_anisotropy, unlit, (glass?.transmissionFactor ?? 0) > 0, where);
   const diffuseRoughness = diffuseRoughnessOf(ctx, m.extensions?.KHR_materials_diffuse_roughness, unlit, (glass?.transmissionFactor ?? 0) > 0, where);
+  const bump = bumpOf(ctx, m.extensions?.EXT_materials_bump, unlit, (glass?.transmissionFactor ?? 0) > 0, where);
   const occlusion = withChannel(occlusionRef, 'r');
   const roughness = withChannel(mrRef, 'g');
   const metallic = withChannel(mrRef, 'b');
@@ -713,15 +737,16 @@ export function buildMaterial(
     ...(diffuseRoughness ? { diffuseRoughness } : {}),
     ...(iridescence ? { iridescence } : {}),
     ...(anisotropy ? { anisotropy } : {}),
+    ...(bump ? { bump } : {}),
   };
   // Texture transforms: the packer bakes what a scale and an offset cannot express, and says here
   // what the renderer will not show as the file asks (the reader says it again at load).
   // A transform a clip moves (KHR_animation_pointer, `animated`) is never baked (ARCHITECTURE §8, Material animation).
   const bake = bakeFor(material, animated);
   if (bake) material.uvBake = bake;
-  // A separate occlusion map is no slot of its own (texture-transform.ts), yet it may ask for the second UV set.
+  // A separate occlusion map and a height map are no slots of their own (texture-transform.ts), yet may ask for the second UV set.
   const separate = occlusionRef && !(ormPacked && mrRef) ? occlusionRef : null;
-  if ([...Object.values(slotRefs(material)), separate].some(ref => ref !== null && ref.texCoord !== (bake?.texCoord ?? 0))) {
+  if ([...Object.values(slotRefs(material)), separate, bump?.texture ?? null].some(ref => ref !== null && ref.texCoord !== (bake?.texCoord ?? 0))) {
     material.secondaryUv = true;
   }
   const uv = placeMaterialUv(material, animated);
