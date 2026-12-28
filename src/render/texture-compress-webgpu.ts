@@ -174,7 +174,9 @@ async function encodeItems(
     for (const t of spent.splice(0)) release(mem, t);
     // One slice runs while the next is recorded, so pictures' own textures never pile up.
     const before = running;
-    running = queue.onSubmittedWorkDone();
+    // A lost device may reject this wait, whose last one nothing awaits; the engine reports the loss itself, and the load
+    // ends as one without compression does on such a device.
+    running = queue.onSubmittedWorkDone().catch(() => {});
     await before;
     checkSceneOpen(mem, 'scene textures');
   };

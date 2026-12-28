@@ -216,6 +216,27 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   });
 }
 
+test('webgpu: a queue that rejects the wait for its work, as a lost device may, leaves no unhandled rejection', async () => {
+  // The queue's answer comes a task later, when the encoder has long gone on recording or returned: a rejection that
+  // nothing awaits reaches the page (and fails this test).
+  const fake = installFakeWebGpu({ features: FEATURES.bc, lostDeviceNoOps: true });
+  const engine = await createEngine(fake.canvas, { tier: 'high', fixedDt: 1 / 60 });
+  let waits = 0;
+  fake.device()!.queue.onSubmittedWorkDone = () => {
+    waits++;
+    return new Promise((_, reject) => setTimeout(() => reject(new Error('the queue lost its device')), 0));
+  };
+  try {
+    const s = await engine.createScene(scene(asking([{ name: 'large', usage: 'color', image: picture(2048, 1024) }])));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.ok(waits >= 2, `${waits} waits: more than one slice`);
+    s.destroy();
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+});
+
 test('a picture shrunk to the tier\'s size takes sides of whole blocks when it is to be compressed, and only then', async () => {
   const g = globalThis as Record<string, unknown>, saved = [g.ImageData, g.createImageBitmap];
   g.ImageData = class { width: number; height: number; constructor(_: unknown, w: number, h: number) { this.width = w; this.height = h; } };
