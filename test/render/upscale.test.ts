@@ -7,7 +7,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, type Engine, type SceneContent } from '../../src/engine.ts';
+import { createEngine, type Engine, type SceneContent, type ViewList } from '../../src/engine.ts';
 import { createBackground } from '../../src/render/background.ts';
 import { createUpscaler } from '../../src/render/upscale.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
@@ -21,7 +21,7 @@ type Fake = ReturnType<typeof installFakeWebGpu>;
 const upscaleLive = (fake: Fake): string[] => [...fake.live].filter((r) => r.label.startsWith('upscale')).map((r) => r.label);
 const KINDS = ['texture', 'bindGroup', 'bundle', 'pipeline', 'computePipeline', 'buffer', 'shaderModule', 'sampler'] as const;
 
-async function start(msaa: 1 | undefined, tier: 'low' | 'high' = 'high'): Promise<{ fake: Fake; engine: Engine; labels: string[]; samples: string[]; frames(n: number): void; restore(): void; scene(): ReturnType<Engine['createScene']> }> {
+async function start(msaa: 1 | undefined, tier: 'low' | 'high' = 'high'): Promise<{ fake: Fake; engine: Engine; labels: string[]; samples: string[]; frames(n: number): void; now(): number; restore(): void; scene(): ReturnType<Engine['createScene']> }> {
   const fake = installFakeWebGpu();
   const engine = await createEngine(fake.canvas, { tier, msaa, fixedDt: 1 / 60 });
   const dev = fake.device() as unknown as Record<string, (d: { label?: string; code?: string }) => unknown>;
@@ -46,6 +46,7 @@ async function start(msaa: 1 | undefined, tier: 'low' | 'high' = 'high'): Promis
     fake, engine, labels, samples,
     async scene() { scene = await engine.createScene(content()); return scene; },
     frames(n) { for (let i = 0; i < n; i++) engine.frame(scene, camera, t += 16); },
+    now: () => (t += 16),
     restore() { engine.destroy(); fake.restore(); },
   };
 }
@@ -157,21 +158,129 @@ test('upscale: a multisampled engine and dynamic resolution fall back and say wh
   }
 });
 
-test('upscale: a frame of camera views is not upscaled and says so; the next frame is', async () => {
-  const r = await start(1);
+type Started = Awaited<ReturnType<typeof start>>;
+
+/** Frames of a list with the loads between them finished. */
+async function listFrames(r: Started, scene: Parameters<Engine['frameViews']>[0], list: ViewList, n = 8): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    r.engine.frameViews(scene, list, r.now());
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+/** A started engine on a canvas large enough for views worth upscaling, at render scale 0.5. */
+async function startViews(tier: 'low' | 'high' = 'high') {
+  const r = await start(1, tier);
+  r.engine.resize(256, 128, 1);
+  r.engine.post.renderScale = 0.5;
+  const scene = await r.scene();
+  const camera = r.engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  return { r, scene, camera };
+}
+
+const half = (x: number) => ({ x, y: 0, width: 128, height: 128 });
+
+test('upscale: canvas views are upscaled each on its own, and say why when not', async () => {
+  const { r, scene, camera } = await startViews();
   try {
-    r.engine.post.renderScale = 0.5;
-    const scene = await r.scene();
+    const before = await r.engine.prepareViews(scene, [{ camera, rect: half(0) }, { camera, rect: half(128) }]);
     const upscaler = await createUpscaler(scene);
-    r.frames(12);
-    const camera = r.engine.createCamera();
-    lookAt(camera, 0, 0, 5, 0, 0, 0);
-    const views = await r.engine.prepareViews(scene, [{ camera }]);
-    r.engine.frameViews(scene, views, 1000);
-    assert.deepEqual([upscaler.active, upscaler.reason], [false, 'views']);
-    r.frames(2);
+    const after = await r.engine.prepareViews(scene, [
+      { camera, rect: half(0) }, { camera, rect: half(128), upscale: false }, { camera, rect: half(0), temporalScale: 1 },
+      { camera, rect: { x: 0, y: 0, width: 63, height: 100 } },
+    ]);
+    r.engine.frameViews(scene, before, r.now());
+    assert.deepEqual([upscaler.view(before, 0).active, upscaler.view(before, 0).reason], [false, 'loading']);
+    assert.deepEqual([upscaler.active, upscaler.reason], [false, 'loading']);
+    const live = upscaler.view(before, 1);
+    await listFrames(r, scene, before);
+    assert.deepEqual([upscaler.view(before, 0).active, live.active, live.reason, upscaler.active, upscaler.reason], [true, true, '', true, '']);
+    assert.ok(upscaler.mipBias < -1.9);
+    await listFrames(r, scene, after);
+    assert.deepEqual([0, 1, 2, 3].map((i) => upscaler.view(after, i).reason), ['', 'off', 'temporal-view', 'small']);
     assert.deepEqual([upscaler.active, upscaler.reason], [true, '']);
-    assert.deepEqual(r.fake.misuse, []);
+    upscaler.enabled = false;
+    await listFrames(r, scene, before, 2);
+    assert.deepEqual([live.active, live.reason, upscaler.active, upscaler.reason], [false, '', false, '']);
+    upscaler.enabled = true;
+    await listFrames(r, scene, before, 2);
+    assert.equal(live.active, true);
+    await assert.rejects(r.engine.prepareViews(scene, [{ camera, upscale: 1 as unknown as boolean }]), /view 0: upscale must be true or false/);
+    assert.throws(() => upscaler.view(before, 2), /out of range/);
+    assert.deepEqual([r.fake.misuse, r.engine.stats.gpuErrors, r.engine.stats.lateCompiles], [[], 0, 0]);
+  } finally {
+    r.restore();
+  }
+});
+
+test('upscale: a canvas view that starts a frame after another one gets its targets without a pause', async () => {
+  const { r, scene, camera } = await startViews('low');
+  try {
+    const list = await r.engine.prepareViews(scene, [{ camera, rect: half(0) }, { camera, rect: half(128) }]);
+    const upscaler = await createUpscaler(scene);
+    const first = upscaler.view(list, 0), second = upscaler.view(list, 1);
+    // One microtask between frames until the first view's instance draws and the second's is not made yet.
+    for (let i = 0; i < 2000 && !first.active; i++) {
+      r.engine.frameViews(scene, list, r.now());
+      await null;
+    }
+    assert.deepEqual([first.active, second.active, second.reason], [true, false, 'loading']);
+    for (let i = 0; i < 2000 && !second.active; i++) {
+      r.engine.frameViews(scene, list, r.now());
+      await null;
+    }
+    assert.deepEqual([first.active, second.active], [true, true]);
+    for (let i = 0; i < 3; i++) r.engine.frameViews(scene, list, r.now());
+    assert.deepEqual([first.active, second.active, upscaler.reason], [true, true, '']);
+    assert.deepEqual([r.fake.misuse, r.engine.stats.gpuErrors], [[], 0]);
+  } finally {
+    r.restore();
+  }
+});
+
+test('upscale: released lists, resized views and remove() give back what the views took, 50 times', async () => {
+  const { r, scene, camera } = await startViews('low');
+  try {
+    const bytes = () => [r.engine.stats.targetBytes, r.engine.stats.bufferBytes, r.engine.stats.textureBytes];
+    const upscaler = await createUpscaler(scene);
+    const views = () => r.engine.prepareViews(scene, [{ camera }, { camera, rect: half(0) }]);
+    // The first list leaves what the engine keeps: compiled pipelines and the movers' tables.
+    const first = await views();
+    await listFrames(r, scene, first);
+    first.release();
+    const base = bytes();
+    for (let i = 0; i < 50; i++) {
+      const list = await views();
+      await listFrames(r, scene, list, 4);
+      assert.ok(upscaler.view(list, 1).active && r.engine.stats.targetBytes > base[0]);
+      list.release();
+      assert.deepEqual(bytes(), base, `release ${i}`);
+    }
+    const list = await views();
+    await listFrames(r, scene, list);
+    const at = bytes();
+    for (let i = 0; i < 50; i++) {
+      r.engine.resize(320, 160, 1);
+      await listFrames(r, scene, list, 3);
+      r.engine.resize(256, 128, 1);
+      await listFrames(r, scene, list, 3);
+      assert.deepEqual(bytes(), at, `resize ${i}`);
+    }
+    upscaler.remove();
+    await listFrames(r, scene, list, 3);
+    const without = bytes();
+    list.release();
+    // An engine that never had an upscaler holds the same for the same list.
+    const never = await startViews('low');
+    try {
+      const other = await never.r.engine.prepareViews(never.scene, [{ camera: never.camera }, { camera: never.camera, rect: half(0) }]);
+      await listFrames(never.r, never.scene, other, 3);
+      assert.equal(without[0], never.r.engine.stats.targetBytes);
+    } finally {
+      never.r.restore();
+    }
+    assert.deepEqual([r.fake.misuse, r.engine.stats.gpuErrors], [[], 0]);
   } finally {
     r.restore();
   }

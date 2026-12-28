@@ -128,6 +128,8 @@ export interface TaaFrame {
   readonly inputs: { -readonly [K in keyof TaaInputs]: TaaInputs[K] };
   readonly depthCopy: { readonly from: GPUTexelCopyTextureInfo; readonly to: GPUTexelCopyTextureInfo; readonly size: [number, number] };
   readonly snapshot: (scene: RenderScene, hold?: boolean) => void;
+  /** Set on the canvas's by zorzajs/upscale: told a list of camera views before they draw (views-webgpu.ts). */
+  readonly views?: (list: object) => void;
   readonly cut: () => void;
   /** Makes the movers' pipelines of a new scene's kinds as load work (renderer.ts createRenderScene). */
   readonly forScene: (scene: RenderScene) => Promise<void>;

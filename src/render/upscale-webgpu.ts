@@ -26,7 +26,7 @@ import { UPSCALE_ACCUMULATE_WGSL, UPSCALE_PREPARE_WGSL } from '../../shaders/ups
 import { editText } from '../../shaders/edit-text.ts';
 import { fail } from '../core/assert.ts';
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { COUNT_NONE, createMemory, record, release, releaseScope, releaseTexture, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
 import type { DrawList } from './draw-list.ts';
@@ -34,6 +34,7 @@ import { DEPTH_FORMAT, ensureForwardVariants, pipelinesFor, type ForwardPipeline
 import { FRAME_TYPICAL, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
 import { F_JITTER } from './material-layout.ts';
 import { PipelineTable } from './pipeline-table.ts';
+import { CANVAS } from '../scene-contract/views.ts';
 import type { PostChain } from './post-chain.ts';
 import { PostStruct, POST_FLOATS, FLAG_DOF, type PostSettings } from './post-settings.ts';
 import { loadTaa, type Renderer, type RenderScene } from './renderer.ts';
@@ -48,13 +49,20 @@ import {
   historyLimit, UPSCALE_PARAMS, UP_BLEND, UP_JITTER, UP_PREV, UP_RECT, UP_REPROJECT,
 } from './upscale-math.ts';
 import type { Upscaler } from './upscale.ts';
+import type { RenderViews } from './views-webgpu.ts';
 
-/** The handle's fields as this half writes them (upscale.ts hands it out as an Upscaler). */
-export interface UpscalerState {
-  enabled: boolean;
+/** What the upscaler does with one upscaled target (Upscaler and Upscaler.view). */
+export interface UpscalerStatus {
   active: boolean;
   reason: Upscaler['reason'];
   mipBias: number;
+}
+
+/** The handle's fields as this half writes them (upscale.ts hands it out as an Upscaler). */
+export interface UpscalerState extends UpscalerStatus {
+  enabled: boolean;
+  /** The status of the camera view whose record this is (ViewList.record), made on first asking. */
+  status(record: object): UpscalerStatus;
   /** For the engine's own comparison page: resolve with the old history instead. */
   control?: boolean;
   remove(): void;
@@ -160,17 +168,29 @@ interface Shared {
   readonly accumulateLayout: GPUBindGroupLayout;
   readonly dofLayout: GPUBindGroupLayout;
   readonly sampler: GPUSampler;
-}
-
-/** What one upscaled target is made of: its post chain, its memory scope and the resolve that draws while it does not. */
-interface Target {
-  readonly post: PostChain;
-  readonly mem: GpuMemory;
-  readonly stock: TaaFrame;
-  readonly handle: UpscalerState;
+  /** The engine's temporal resolve, whose copy back into a scene colour every target uses. */
+  readonly copies: TaaFrame;
   /** Makes the material bias of a scene ready. */
   readonly bias: (scene: RenderScene) => Promise<void>;
 }
+
+/** What one upscaled target is made of. */
+interface Target {
+  readonly post: PostChain;
+  readonly mem: GpuMemory;
+  /** The resolve that draws while the upscaler does not: the engine's for Engine.frame, none for a camera view. */
+  readonly stock: TaaFrame | null;
+  readonly handle: UpscalerState;
+  readonly status: UpscalerStatus;
+  /** Told after `status` was written. */
+  readonly report: () => void;
+}
+
+/**
+ * A canvas view with a side below this is drawn without upscaling: the neighbourhoods the filter reads and the rows it
+ * accumulates are then most of the picture. A judgement, not a measurement.
+ */
+const MIN_VIEW_SIDE = 64;
 
 /**
  * The state of one upscaled target: its velocity pass and movers, depth and motion at raster size, histories at output
@@ -178,7 +198,10 @@ interface Target {
  */
 async function createInstance(shared: Shared, target: Target): Promise<{ front: TaaFrame; detach: () => void }> {
   const { r, prepared, accumulate, prefilter, prepareLayout, accumulateLayout, dofLayout, sampler } = shared;
-  const { post, mem, stock, handle, bias } = target;
+  const { post, mem, stock, handle, status, report } = target;
+  const { copies, bias } = shared;
+  // A camera view's jitter and history age are not the engine's (stats.taa).
+  const viewStats = stock === null ? { historyFrames: 0, jitterX: 0, jitterY: 0 } : null;
   const device = r.device;
   const up = await createTaaFrame(shared.velocity, mem, post.settings.taaBlend, r.colorFormat);
   up.settings = post.settings;
@@ -291,7 +314,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
       { binding: 3, resource: history[other] }, { binding: 4, resource: meta[other] }, { binding: 5, resource: sampler },
       { binding: 6, resource: history[parity] }, { binding: 7, resource: meta[parity] },
     ] });
-    copyGroups[parity] = device.createBindGroup({ label: 'upscale copy', layout: stock.copyLayout, entries: [{ binding: 2, resource: history[parity] }] });
+    copyGroups[parity] = device.createBindGroup({ label: 'upscale copy', layout: copies.copyLayout, entries: [{ binding: 2, resource: history[parity] }] });
   };
 
   const copyBack = (encoder: GPUCommandEncoder, t: RenderTargets, from: GPUBindGroup): void => {
@@ -301,7 +324,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
       copyTarget = scene;
     }
     const pass = encoder.beginRenderPass(copyDesc);
-    pass.setPipeline(stock.copyPipelines.get(t.colorFormat)!);
+    pass.setPipeline(copies.copyPipelines.get(t.colorFormat)!);
     pass.setBindGroup(0, from);
     pass.setScissorRect(0, 0, ow, oh);
     pass.draw(3);
@@ -338,17 +361,19 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     }
   };
 
-  const say = (active: boolean, reason: UpscalerState['reason']): void => {
-    handle.active = active; handle.reason = reason; handle.mipBias = 0;
+  const say = (active: boolean, reason: UpscalerStatus['reason']): void => {
+    status.active = active; status.reason = reason; status.mipBias = 0;
+    report();
   };
 
   const prepare = (m: GpuMemory, s: PostSettings, t: RenderTargets): boolean => {
     const bench = handle.control;
-    const reason = !handle.enabled ? '' : s.dynamicResolution ? 'dynamic-resolution' : null;
+    const small = stock === null && (t.canvasWidth < MIN_VIEW_SIDE || t.canvasHeight < MIN_VIEW_SIDE);
+    const reason = !handle.enabled ? '' : s.dynamicResolution ? 'dynamic-resolution' : small ? 'small' : null;
     if (reason !== null) {
       stop();
       if (grown.size > 0) shrink();
-      const on = stock.prepare(device, m, s, t);
+      const on = stock?.prepare(device, m, s, t) ?? false;
       say(false, reason);
       return on;
     }
@@ -363,16 +388,16 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     }
     if (bench === true && !t.copyDepth) t.copyDepth = t.remake = stale = true;
     // A scene of another colour format (display-space fog) needs its copy made first.
-    if (!stock.copyPipelines.has(t.colorFormat)) {
-      prepareTaaCopy(stock, t.colorFormat).catch((error: unknown) => r.reportError(`upscaler: ${String(error)}`));
+    if (!copies.copyPipelines.has(t.colorFormat)) {
+      prepareTaaCopy(copies, t.colorFormat).catch((error: unknown) => r.reportError(`upscaler: ${String(error)}`));
     }
-    if (stale || t.width < t.canvasWidth || !stock.copyPipelines.has(t.colorFormat)) {
+    if (stale || t.width < t.canvasWidth || !copies.copyPipelines.has(t.colorFormat)) {
       stop();
       say(false, 'loading');
       return false;
     }
     if (!upscaling) {
-      releaseTaaFrame(m, stock);
+      if (stock !== null) releaseTaaFrame(m, stock);
       upscaling = true;
       up.reset = true;
     }
@@ -422,7 +447,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
       c.from.texture = t.sceneDepth!; c.to.texture = up.previousDepth!; c.size[0] = up.width; c.size[1] = up.height;
       encoder.copyTextureToTexture(c.from, c.to, c.size);
       const w = up.pass.views[0] === resolved ? 0 : 1;
-      copyGroups[w] ??= device.createBindGroup({ label: 'upscale control copy', layout: stock.copyLayout, entries: [{ binding: 2, resource: resolved }] });
+      copyGroups[w] ??= device.createBindGroup({ label: 'upscale control copy', layout: copies.copyLayout, entries: [{ binding: 2, resource: resolved }] });
       copyBack(encoder, t, copyGroups[w]!);
     } else {
       const fresh = up.reset || !valid;
@@ -463,44 +488,44 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     aside.clear();
   };
 
-  // The members the frame, the screen chain and the views call or read on post.taa.
-  const active = (): TaaFrame => (upscaling ? up : stock);
+  // The members the frame, the screen chain and the views call or read on post.taa. A camera view has no resolve of its
+  // own to fall back to: nothing runs then, and `up` answers what is only read.
+  const active = (): TaaFrame | null => (upscaling ? up : stock);
   const front = {
-    get record() { return active().record; },
-    get scene() { return active().scene; },
-    set scene(value: RenderScene | null) { stock.scene = value; up.scene = value; },
-    // Never 0, so that frameViews calls snapshot below, which is how the upscaler hears of a frame of camera views.
-    get width() { return active().width || 1; },
-    get frames() { return active().frames; },
-    get reproject() { return active().reproject; },
-    get velocityView() { return active().velocityView; },
+    get record() { return (active() ?? up).record; },
+    get scene() { return (active() ?? up).scene; },
+    set scene(value: RenderScene | null) { if (stock !== null) stock.scene = value; up.scene = value; },
+    get width() { return active()?.width ?? 0; },
+    get frames() { return (active() ?? up).frames; },
+    get reproject() { return (active() ?? up).reproject; },
+    get velocityView() { return (active() ?? up).velocityView; },
     // Below 1 the after-temporal passes of the screen chain work at output size (screen-chain-shared.ts atOutputSize).
     get viewScale() { return upscaling ? rasterWidth / ow : 0; },
     prepare: (_device: GPUDevice, m: GpuMemory, s: PostSettings, t: RenderTargets) => prepare(m, s, t),
-    encode: (encoder: GPUCommandEncoder, t: RenderTargets) => (upscaling ? encode(encoder, t) : stock.encode(encoder, t)),
+    encode: (encoder: GPUCommandEncoder, t: RenderTargets) => (upscaling ? encode(encoder, t) : stock?.encode(encoder, t)),
     // Every argument by name: a rest parameter would allocate an array each frame.
     begin: ((record, camScene, camera, rw, rh, f, st, on) => {
-      active().begin(record, camScene, camera, rw, rh, f, st, on);
-      // begin runs on direct frames too, so the next one goes the HDR way.
-      if (!handle.enabled || post.settings.dynamicResolution) {
-        if (aside.size > 0) giveBack();
-      } else if (camScene.direct !== null) {
-        aside.set(camScene, camScene.direct);
-        camScene.direct = null;
+      active()?.begin(record, camScene, camera, rw, rh, f, viewStats ?? st, on);
+      // begin runs on direct frames too, so the next one goes the HDR way. A camera view never draws direct.
+      if (stock !== null) {
+        if (!handle.enabled || post.settings.dynamicResolution) {
+          if (aside.size > 0) giveBack();
+        } else if (camScene.direct !== null) {
+          aside.set(camScene, camScene.direct);
+          camScene.direct = null;
+        }
       }
       const bias = upscaling && on ? materialBias(rw / ow) : 0;
       f[F_JITTER + 2] = bias;
-      handle.mipBias = bias;
+      status.mipBias = handle.mipBias = bias;
     }) satisfies TaaFrame['begin'],
     snapshot: (s: RenderScene, hold?: boolean) => {
-      // frameViews holds the canvas's poses for its views (views-webgpu.ts). Views draw with their own renderers,
-      // which the upscaler is not in front of: they look as without it, and the handle says so.
-      if (hold === true) say(false, 'views');
-      if (active().width !== 0) active().snapshot(s, hold);
+      const tf = active();
+      if (tf !== null && tf.width !== 0) tf.snapshot(s, hold);
     },
-    cut: () => { stock.cut(); up.cut(); },
+    cut: () => { stock?.cut(); up.cut(); },
     forScene: async (s: RenderScene) => {
-      await Promise.all([stock.forScene(s), up.forScene(s)]);
+      await Promise.all([stock?.forScene(s), up.forScene(s)]);
       await bias(s);
     },
   };
@@ -601,17 +626,111 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
       if (!s.mem.released) recordStatics(device, s);
     };
 
-    const shared: Shared = { r, velocity, prepared, accumulate, prefilter, prepareLayout, accumulateLayout, dofLayout, sampler };
-    const main = await createInstance(shared, { post, mem, stock, handle, bias: biasScene });
+    const shared: Shared = {
+      r, velocity, prepared, accumulate, prefilter, prepareLayout, accumulateLayout, dofLayout, sampler, copies: stock, bias: biasScene,
+    };
+    const main = await createInstance(shared, { post, mem, stock, handle, status: handle, report: () => {} });
     await main.front.forScene(scene);
     await shaderChecks(cache);
     if (mem.released || r.mem.released) fail('createUpscaler: the scene was destroyed while the upscaler loaded');
 
+    const views = upscaleViews(shared, mem, handle);
+    (main.front as { views?: TaaFrame['views'] }).views = views.frame;
     post.taa = main.front;
-    return main.detach;
+    return () => {
+      views.detach();
+      main.detach();
+    };
   } finally {
     endLoad(cache);
   }
+}
+
+/** One upscaled camera view: its scope, released with its list, and its instance once made. */
+interface ViewEntry {
+  instance: { front: TaaFrame; detach: () => void } | null;
+  readonly list: GpuMemory;
+  readonly own: GpuMemory;
+  readonly marker: OwnedGpuObject;
+}
+
+/**
+ * The camera views of Engine.frameViews: each canvas view without a resolve of its own (temporalScale) and without
+ * `upscale: false` gets an instance, made at its first frame, in list order. `frame` runs before a list's views draw.
+ */
+function upscaleViews(shared: Shared, mem: GpuMemory, handle: UpscalerState): { frame: (list: object) => void; detach: () => void } {
+  const { r } = shared, cache = r.cache;
+  const entries = new Map<PostChain, ViewEntry>();
+  let queue = Promise.resolve();
+  /** The handle says what the last canvas views of a list did: drawn by the upscaler if any was, else why not. */
+  const report = (status: UpscalerStatus): void => {
+    if (status.active) handle.active = true;
+    handle.reason = handle.active || !handle.enabled ? '' : status.reason;
+  };
+
+  const make = (list: RenderViews, post: PostChain, status: UpscalerStatus): ViewEntry => {
+    const own = createMemory(mem);
+    const marker = {
+      label: 'upscaler view',
+      destroy: () => {
+        releaseScope(own);
+        entries.delete(post);
+      },
+    } as unknown as OwnedGpuObject;
+    record(list.mem, marker, COUNT_NONE, 0);
+    const entry: ViewEntry = { instance: null, list: list.mem, own, marker };
+    entries.set(post, entry);
+    const scene = list.scene!;
+    queue = queue.then(async () => {
+      if (own.released || r.mem.released) return;
+      beginLoad(cache);
+      try {
+        const made = await createInstance(shared, { post, mem: own, stock: null, handle, status, report: () => report(status) });
+        await made.front.forScene(scene);
+        if (!own.released) entry.instance = made;
+      } catch (error) {
+        // A list released meanwhile takes what was being made with it.
+        if (!own.released && !r.mem.released) r.reportError(`upscaler: ${String(error)}`);
+      } finally {
+        endLoad(cache);
+      }
+    });
+    return entry;
+  };
+
+  return {
+    frame(object) {
+      const list = object as RenderViews;
+      let first = true;
+      for (let i = 0; i < list.slots.length; i++) {
+        const spec = list.specs[i];
+        if (spec.destination !== CANVAS) continue;
+        if (first) {
+          first = false;
+          handle.active = false; handle.reason = ''; handle.mipBias = 0;
+        }
+        const view = list.slots[i].r, status = handle.status(view.record!);
+        if (spec.temporalScale !== undefined || spec.upscale === false) {
+          status.reason = spec.temporalScale !== undefined ? 'temporal-view' : 'off';
+          report(status);
+          continue;
+        }
+        const entry = entries.get(view.post) ?? make(list, view.post, status);
+        if (entry.instance !== null) view.post.taa = entry.instance.front;
+        else {
+          status.reason = handle.enabled ? 'loading' : '';
+          report(status);
+        }
+      }
+    },
+    detach() {
+      for (const entry of entries.values()) {
+        entry.instance?.detach();
+        // Its destroy drops the entry.
+        release(entry.list, entry.marker);
+      }
+    },
+  };
 }
 
 /** Records the scene's static chunk bundles again, in place, from the pipelines its table holds now. */

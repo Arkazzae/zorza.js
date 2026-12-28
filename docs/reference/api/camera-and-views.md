@@ -150,6 +150,8 @@ The call allocates nothing unless the view then samples other view targets. The 
 
 `temporalScale` alone decides which views get TAA: `engine.post.taa` neither turns it on nor off for them, and a temporal view reads `engine.post.taaBlend`. Set `temporalScale: 1` on a view for its own TAA. On a texture view, values from 0.5 to 1 select a fixed raster scale and reconstruct the full destination rectangle before a later camera samples it. A canvas view keeps the engine's render scale. Check `engine.caps.taa` first.
 
+With [`zorzajs/upscale`](upscale.md#camera-views), canvas views without a `temporalScale` are rebuilt at their rectangle's size from several frames. `upscale: false` on a view turns that off.
+
 The live `list.temporal(i)` reports history age, jitter and raster dimensions, or returns `null` for an unjittered view. See [Per-view temporal antialiasing](../../guides/views-portals-and-temporal.md#per-view-temporal-antialiasing-and-upscaling).
 
 `list.gpu(i)` is view `i`'s GPU time, or `null` with `timestamps: false` or where the device or context has no timer queries. The record is live and fills a few frames late.
