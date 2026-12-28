@@ -921,6 +921,14 @@ function paintRig(textureSize?: (i: number) => { width: number; height: number }
   return { queue, editor, applier, live: { meshes: [], materials: [] } };
 }
 
+test('a scene description may name a texture editable, for the edits that write to it later', () => {
+  // Written as a literal of the public type: the compiler refuses a field the type does not name.
+  const scene: SceneContent = {
+    meshes: [], textures: [{ name: 'floor', usage: 'color', image: { width: 4, height: 4, data: new Uint8Array(64) }, editable: true }],
+  };
+  assert.equal(ledgerFromContent(scene).textures[0]?.editable, true);
+});
+
 test('a 32 × 32 patch from padded source rows is captured tightly packed: 4096 bytes', async () => {
   const r = paintRig();
   const e = r.editor.edit();

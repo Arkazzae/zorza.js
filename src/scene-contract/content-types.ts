@@ -831,7 +831,7 @@ export interface LightmapSetDesc {
 export interface SceneContent {
   readonly meshes: readonly MeshDesc[];
   /** Defaults to an empty list. */
-  readonly textures?: readonly TextureDesc[];
+  readonly textures?: readonly (TextureDesc | import('./edit-plan.ts').EditTextureDesc)[];
   /** Omit to use one default material at index 0. */
   readonly materials?: readonly MaterialDesc[];
   /** Defaults to an empty list. */
