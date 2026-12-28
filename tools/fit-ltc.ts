@@ -7,7 +7,7 @@
 // weighted by Schlick's (1 − V·H)⁵, so that a specular colour gives f0 · n + (1 − f0) · fr. No published table is read.
 
 import { writeFileSync } from 'node:fs';
-import { MIN_ROUGHNESS, distributionGgx, schlickWeight, visibilitySmithGgxCorrelated } from '../src/render/brdf.ts';
+import { MIN_ROUGHNESS, distributionGgx, schlickWeight, visibilitySmithGgxCorrelated } from '../src/render/material-layout.ts';
 
 const SIZE = 32;
 /** Strata per side of each sample set. */

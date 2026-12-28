@@ -1,8 +1,8 @@
 // The CPU twin of the rectangular area light's shading (shaders/lights-area.wgsl.ts and its GLSL), for tests and the
 // check page: the polygon's form factor with horizon clipping, and the LTC lookup.
 
-import { energyCompensation, footprintRoughness, specularAlbedo } from '../render/brdf.ts';
-import { DIELECTRIC_F0 } from '../core/shading-constants.ts';
+import { energyCompensation, footprintRoughness, specularAlbedo } from '../render/material-layout.ts';
+import { DIELECTRIC_F0 } from '../core/assert.ts';
 import { LTC_BASE64, LTC_SIZE } from './ltc-table.ts';
 
 export type V3 = readonly [number, number, number];

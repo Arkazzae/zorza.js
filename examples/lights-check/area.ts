@@ -3,8 +3,8 @@
 // partly below the horizon, live setters and materials with their own forward texts.
 
 import { areaLight, type AreaLightOptions } from '../../src/lights/index.ts';
-import { DIELECTRIC_F0 } from '../../src/core/shading-constants.ts';
-import * as brdf from '../../src/render/brdf.ts';
+import { DIELECTRIC_F0 } from '../../src/core/assert.ts';
+import * as brdf from '../../src/render/material-layout.ts';
 import { check } from '../lifecycle/harness.ts';
 import { floorContent, refusal, render, WHITE, SIZE, world, type Shot } from './common.ts';
 
