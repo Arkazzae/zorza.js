@@ -131,6 +131,8 @@ export interface PropertyTargets {
   readonly placement?: {
     light(node: number): object | undefined;
     setVisible(node: number, visible: boolean): void;
+    /** Empty once the placement was removed: a binding then leaves its visibility alone. */
+    sources?(): readonly number[];
   };
   /** The game's cameras by glTF camera index (authored camera `source`). */
   readonly cameras?: Readonly<Record<number, PropertyCamera>>;
@@ -157,7 +159,47 @@ interface Bound {
   /** The values of the last write; the file's until then. */
   readonly last: Float32Array;
   readonly value: Float32Array;
+  /** The file's value as `value` holds it. */
+  readonly rest: Float32Array;
   readonly write: Write;
+  /** The bound property that writes the same member (the other half of an emission), or null. */
+  half: Bound | null;
+}
+
+/** Whether what this property writes is the file's value: the binding then lets the object go. */
+function atRest(b: Bound): boolean {
+  for (let k = 0; k < b.last.length; k++) if (b.last[k] !== b.rest[k]) return false;
+  const half = b.half;
+  if (half !== null) for (let k = 0; k < half.last.length; k++) if (half.last[k] !== half.rest[k]) return false;
+  return true;
+}
+
+/** One binding's hold on a member of a live object. */
+interface Holder {
+  readonly instance: AnimInstance;
+  readonly bound: Bound;
+}
+
+/**
+ * Who writes each member of each live object, so that a material or a camera that several copies of a model share is
+ * given back to one that still animates it: writers only write on a change of their own, and would not by themselves.
+ */
+const holders = new WeakMap<object, Map<string, Holder[]>>();
+
+function holdersOf(object: object, member: string): Holder[] {
+  let members = holders.get(object);
+  if (members === undefined) holders.set(object, members = new Map());
+  let list = members.get(member);
+  if (list === undefined) members.set(member, list = []);
+  return list;
+}
+
+/** After `own` wrote the file's value: the others that hold another one write theirs again. */
+function handOver(list: readonly Holder[], own: Holder): void {
+  for (let i = 0; i < list.length; i++) {
+    const other = list[i];
+    if (other !== own && other.instance.alive && !atRest(other.bound)) other.bound.write(other.bound.last);
+  }
 }
 
 const clamp = (v: number, row: PointerProperty): number => (v < row.min ? row.min : v > row.max ? row.max : v);
@@ -190,20 +232,44 @@ function lightWrite(name: string, lights: readonly PropertyLight[]): Write {
   return (v) => { for (let i = 0; i < lights.length; i++) if (lights[i].alive) set(lights[i], v); };
 }
 
-function writerOf(entry: AnimProperty, row: PointerProperty, targets: PropertyTargets, partner: () => ArrayLike<number>): Write | null {
+/** What writes a property, and the object and member it writes. */
+interface Target {
+  readonly write: Write;
+  readonly object: object;
+  readonly member: string;
+}
+
+/** A node's visibility. A removed placement refuses the call, and never comes back. */
+function visibleWrite(placement: NonNullable<PropertyTargets['placement']>, node: number): Write {
+  let gone = false;
+  return (v) => {
+    if (gone) return;
+    try {
+      placement.setVisible(node, v[0] >= 0.5);
+    } catch (error) {
+      if (placement.sources?.().length !== 0) throw error;
+      gone = true;
+    }
+  };
+}
+
+function writerOf(entry: AnimProperty, row: PointerProperty, targets: PropertyTargets, partner: () => ArrayLike<number>): Target | null {
   const { authored, placement } = targets;
   if (row.object === 'material') {
     const at = targets.materialMap ? targets.materialMap[entry.index] : entry.index;
     if (targets.materials === undefined || !(at >= 0)) return null;
-    return materialWrite(entry, (targets.materials as Record<number, PropertyMaterial>)[at], partner);
+    const material = (targets.materials as Record<number, PropertyMaterial>)[at];
+    const member = entry.property === 'emissiveStrength' ? 'emissive' : entry.property;
+    return { write: materialWrite(entry, material, partner), object: material, member };
   }
   if (row.object === 'camera') {
     const camera = targets.cameras?.[entry.index];
     if (camera === undefined) return null;
-    return row.name === 'fovY' ? (v) => { camera.fovY = v[0]; } : (v) => { camera.height = 2 * Math.abs(v[0]); };
+    const write: Write = row.name === 'fovY' ? (v) => { camera.fovY = v[0]; } : (v) => { camera.height = 2 * Math.abs(v[0]); };
+    return { write, object: camera, member: row.name };
   }
   if (placement === undefined) return null;
-  if (row.object === 'node') return (v) => { placement.setVisible(entry.index, v[0] >= 0.5); };
+  if (row.object === 'node') return { write: visibleWrite(placement, entry.index), object: placement, member: `visible ${entry.index}` };
   if (authored === undefined) return null;
   // One glTF light can stand on several nodes; each node's light follows.
   const definition = authored.lights.findIndex((l) => l.source === entry.index);
@@ -212,13 +278,15 @@ function writerOf(entry: AnimProperty, row: PointerProperty, targets: PropertyTa
     const light = node.light === definition ? placement.light(node.source) : undefined;
     if (light) lights.push(light as PropertyLight);
   }
-  return lights.length ? lightWrite(row.name, lights) : null;
+  // The lights of one glTF light in one placement are written together, so the first stands for them.
+  return lights.length ? { write: lightWrite(row.name, lights), object: lights[0], member: row.name } : null;
 }
 
 /**
  * Writes the properties `model`'s clips animate to live objects, with every pose the world evaluates for `instance`
  * (a player's `instance`): a blend of two clips writes the blended value, stop() the file's. Two bindings of one
- * material share it, and the last to change its value wins. A switch is on from 0.5. Load time.
+ * material share it: the last to change its value wins, and one that goes back to the file's value (stop(), remove())
+ * leaves the material to another that still holds a value of its own. A switch is on from 0.5. Load time.
  * @example
  * const placement = addAuthoredModel(scene, content, 'lamp');
  * const player = players.add(await loadAnimModel(pack, 'lamp', 'lamp', []), null);
@@ -232,6 +300,7 @@ export function bindProperties(world: AnimWorld, instance: AnimInstance, model: 
   if (!properties?.length) fail(`bindProperties: model '${model.name}' animates no property`);
   if (!instance.alive) fail(`bindProperties: the instance of model '${model.name}' was removed`);
   const bound: Bound[] = [];
+  const holds: { list: Holder[]; holder: Holder }[] = [];
   const unbound: string[] = [];
   const first = properties[0].offset;
   // The weights the world last wrote, for the two halves of an emission.
@@ -248,14 +317,19 @@ export function bindProperties(world: AnimWorld, instance: AnimInstance, model: 
       for (let i = 0; i < held.length; i++) held[i] = Math.max(0, weights[other.offset + i]);
       return held;
     };
-    const write = writerOf(entry, row, targets, partner);
-    if (write === null) { unbound.push(`${entry.property} ${entry.index}`); continue; }
+    const target = writerOf(entry, row, targets, partner);
+    if (target === null) { unbound.push(`${entry.property} ${entry.index}`); continue; }
     const value = Float32Array.from({ length: size }, (_, i) => entry.rest[i]);
-    bound.push({ entry, row, last: value.slice(), value, write });
+    const b: Bound = { entry, row, last: value.slice(), value, rest: Float32Array.from(value, (v) => clamp(v, row)), write: target.write, half: null };
+    bound.push(b);
+    const list = holdersOf(target.object, target.member), holder = { instance, bound: b };
+    list.push(holder);
+    holds.push({ list, holder });
   }
   // A change of either half of an emission writes it again: per entry, the other half's place in `bound` (−1 none).
   const halves = bound.map((b) => b.entry.property !== 'emissive' && b.entry.property !== 'emissiveStrength' ? -1
     : bound.findIndex((o) => o !== b && o.entry.index === b.entry.index && (o.entry.property === 'emissive' || o.entry.property === 'emissiveStrength')));
+  for (let i = 0; i < bound.length; i++) if (halves[i] >= 0) bound[i].half = bound[halves[i]];
   const changed = new Uint8Array(bound.length);
   let alive = true;
   const apply = (): void => {
@@ -274,6 +348,12 @@ export function bindProperties(world: AnimWorld, instance: AnimInstance, model: 
       b.last.set(b.value);
       b.write(b.value);
     }
+    // After every write, so that both halves of an emission are settled.
+    for (let i = 0; i < bound.length; i++) {
+      const half = halves[i];
+      if (changed[i] === 0 && (half < 0 || changed[half] === 0)) continue;
+      if (atRest(bound[i])) handOver(holds[i].list, holds[i].holder);
+    }
   };
   const rest = Float32Array.from(instance.skeleton.restW);
   const binding: PropertyBinding = {
@@ -287,8 +367,13 @@ export function bindProperties(world: AnimWorld, instance: AnimInstance, model: 
       weights = now;
     },
     remove() {
-      binding.restore();
-      alive = false;
+      if (!alive) return;
+      try {
+        binding.restore();
+      } finally {
+        alive = false;
+        for (const { list, holder } of holds) list.splice(list.indexOf(holder), 1);
+      }
     },
     setMorphWeights(next) {
       weights = next;

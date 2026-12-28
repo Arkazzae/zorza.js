@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
+import { addAuthoredModel } from '../../src/asset/authored-visibility.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { createAnimPlayers, type AnimPlayer } from '../../src/anim/player.ts';
 import { loadAnimModel } from '../../src/anim/model-anim.ts';
@@ -12,6 +13,7 @@ import { bindProperties, type PropertyTargets } from '../../src/anim/property-tr
 import { buildPack } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
+import { engineWith } from '../scene/engine-with.ts';
 
 const POSITIONS = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
 const NORMALS = [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1];
@@ -388,4 +390,74 @@ test('a model without a pointer on a property keeps its clips and TOC as they we
   const plain = buildPack([{ file: 'show.glb', bytes: scene({}), authored: true }], { codecs: nodeCodecs });
   assert.equal(plain.toc.clips.length, 0);
   assert.ok(!JSON.stringify(plain.toc).includes('"properties"'));
+});
+
+test('removing, stopping or restoring one copy leaves a shared material and camera to the copy that still animates them', async () => {
+  const R = `${M}/pbrMetallicRoughness/roughnessFactor`, E = `${M}/emissiveFactor`, S = `${M}/extensions/KHR_materials_emissive_strength/emissiveStrength`;
+  const hold = (at: string, value: number[], type = 'SCALAR'): Track => ({ at, keys: [0, 1], values: [...value, ...value], type });
+  // `on` holds roughness 0.9, a yfov of 0.5 and an emission of (0.1, 0.2, 0.3) × 4 throughout.
+  const t = await play(scene({ on: [hold(R, [0.9]), hold('/cameras/0/perspective/yfov', [0.5]), hold(E, [0.1, 0.2, 0.3], 'VEC3'), hold(S, [4])] }));
+  const paint = t.live.materials[t.entry.materials[0]], camera = t.live.cameras[0];
+  const targets: PropertyTargets = { materials: t.live.materials, materialMap: t.entry.materials, cameras: t.live.cameras };
+  const copy = () => {
+    const player = t.players.add(t.model, null);
+    return { player, binding: bindProperties(t.players.world, player.instance, t.model, targets) };
+  };
+  const held = (when: string): void => {
+    near(paint.roughness, 0.9, `${when}: roughness`);
+    near(camera.fovY, 0.5, `${when}: yfov`);
+    near(paint.emissive, [0.4, 0.8, 1.2], `${when}: emission`);
+  };
+  const rest = (when: string): void => {
+    near(paint.roughness, 0.75, `${when}: roughness`);
+    near(camera.fovY, 1, `${when}: yfov`);
+    near(paint.emissive, [0.4, 0.8, 1.2], `${when}: emission`);
+  };
+  t.player.play('on', { fade: 0 });
+  const b = copy();
+  b.player.play('on', { fade: 0 });
+  const run = (): void => { for (let i = 0; i < 4; i++) t.players.update(0.1); };
+  run();
+  held('both play');
+  b.binding.restore();
+  held('b restored');
+  b.binding.remove();
+  held('b removed');
+  t.players.remove(b.player);
+  run();
+  held('a plays on');
+  const c = copy();
+  c.player.play('on', { fade: 0 });
+  run();
+  c.player.stop({ fade: 0 });
+  run();
+  held('c stopped');
+  // The last holder goes: the file's values come back.
+  c.binding.remove();
+  t.binding.remove();
+  rest('all removed');
+});
+
+test('a removed placement stops neither the frame loop nor the removal of the binding', async () => {
+  const all = await open(scene({ blink: [{ at: VISIBLE, keys: [0, 0.5, 1], values: [1, 0, 1], ...bool }] }));
+  // The fixture's image is only a header: nothing here reads its pixels.
+  (globalThis as { createImageBitmap?: unknown }).createImageBitmap ??= async () => ({ width: 4, height: 4, close() {} });
+  await engineWith('webgl2', async (engine) => {
+    const scene = await engine.createScene({ meshes: all.content.meshes, materials: all.content.materials, textures: all.content.textures }, { maxLights: 8 });
+    const placement = addAuthoredModel(scene, all.content, 'show');
+    const players = createAnimPlayers();
+    const player = players.add(await loadAnimModel(all.pack, 'show', 'show', []), null);
+    const binding = bindProperties(players.world, player.instance, player.model, { materials: scene.materials, materialMap: all.entry.materials, placement });
+    player.play('blink', { fade: 0 });
+    players.update(0.25);
+    assert.equal(placement.localVisible(1), true);
+    players.update(0.5);
+    assert.equal(placement.localVisible(1), false);
+    placement.remove();
+    // The clip switches the node on and off a few more times.
+    for (let i = 0; i < 40; i++) players.update(0.1);
+    binding.remove();
+    assert.equal(binding.alive, false);
+    players.update(0.5);
+  });
 });
