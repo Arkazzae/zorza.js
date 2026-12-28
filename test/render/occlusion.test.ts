@@ -4,7 +4,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, type Engine, type SceneContent, type SceneOptions } from '../../src/engine.ts';
+import { createEngine, lookAt, type Engine, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import { createOcclusionCulling } from '../../src/occlusion/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
@@ -235,6 +235,9 @@ test('bad options, a second call and a destroyed scene are refused by name', asy
 
 type Scene = Awaited<ReturnType<Engine['createScene']>>;
 
+/** The culling's own settings, which tests set: the time a frame gives to taking sources in. */
+const inner = (culling: object): { budget: number } => (culling as { culling: { budget: number } }).culling;
+
 let now = 100;
 const step = (engine: Engine, scene: Scene): void => { engine.frame(scene, engine.createCamera(), now += 16); };
 
@@ -269,6 +272,8 @@ test('statics a commit adds, replaces and removes are tested from the frame that
     const base = engine.stats.bufferBytes;
     const { scene } = await frame(engine, { editable: true });
     const culling = await createOcclusionCulling(scene);
+    // Everything is taken in by the frame that first draws it; the spreading has its own test.
+    inner(culling).budget = Infinity;
     const check = (what: string): void => {
       recorded.passes.length = 0;
       step(engine, scene);
@@ -294,6 +299,7 @@ test('statics a commit adds, replaces and removes are tested from the frame that
     await commit(engine, scene, (e) => { e.removeStatics(5); e.addStatics(level(7, 6)); });
     step(engine, scene);
     const again = await createOcclusionCulling(scene);
+    inner(again).budget = Infinity;
     step(engine, scene);
     assert.equal(again.stats.candidates, records(scene), 'switched on again after a commit');
     assert.equal(fake.created.computePipeline, dispatched, 'its pipelines are the ones it had');
@@ -356,6 +362,7 @@ test('ranges that sources leave are emptied and taken again, and the pool is lai
     const { scene } = await frame(engine, { editable: true });
     const pool = watch(fake);
     const culling = await createOcclusionCulling(scene);
+    inner(culling).budget = Infinity;
     const check = (what: string, layouts: number): void => {
       step(engine, scene);
       assert.equal(culling.stats.candidates, records(scene), what);
@@ -386,6 +393,7 @@ test('a view that has not drawn through several commits takes all of them up', a
     const pool = watch(fake);
     const list = await engine.prepareViews(scene, [{ camera: engine.createCamera(), rect: { x: 0, y: 0, width: 32, height: 48 } }]);
     const culling = await createOcclusionCulling(scene);
+    inner(culling).budget = Infinity;
     let time = 1000;
     const main = (): void => { engine.frame(scene, camera, time += 16); };
     const views = (): void => { engine.frameViews(scene, list, time += 16); };
@@ -403,6 +411,93 @@ test('a view that has not drawn through several commits takes all of them up', a
     assert.equal(late[0].size, 6, 'both new cells start with no history');
     assert.equal(recorded.bundles.get('static.occlusion.late'), 2, 'the last new source recorded, both its draws');
     assert.equal(culling.stats.candidates, records(scene));
+  });
+});
+
+/**
+ * What each main pass drew: the bundles it executed, the chunks the cull admitted and the candidates each admitted
+ * chunk has in the pool.
+ */
+function drawnBy(fake: FakeWebGpu): (scene: Scene, what: string) => number {
+  const device = fake.device() as unknown as GPUDevice, write = device.queue.writeBuffer.bind(device.queue);
+  let candidates = new Uint32Array(0), admitted = new Uint32Array(0), of: object | null = null, end = 0;
+  const executed = new Set<GPURenderBundle>();
+  device.queue.writeBuffer = (buffer, offset, data, from?, size?) => {
+    const b = buffer as GPUBuffer & { label: string; size: number };
+    if (b.label === 'occlusion candidates') {
+      if (of !== b) { of = b; candidates = new Uint32Array(b.size / 4); }
+      candidates.set(data as Uint32Array, offset / 4);
+    }
+    if (b.label === 'occlusion uniform') end = new Float32Array(data as ArrayBuffer)[43];
+    if (b.label === 'occlusion chunks') admitted = (data as Uint32Array).slice();
+    write(buffer, offset, data, from, size);
+  };
+  const createEncoder = device.createCommandEncoder.bind(device);
+  device.createCommandEncoder = (...args) => {
+    const encoder = createEncoder(...args), render = encoder.beginRenderPass.bind(encoder);
+    encoder.beginRenderPass = (d) => {
+      const pass = render(d), run = pass.executeBundles.bind(pass);
+      if (d.label === 'forward') pass.executeBundles = (bundles) => { const all = [...bundles]; for (const b of all) executed.add(b); run(all); };
+      return pass;
+    };
+    return encoder;
+  };
+  // Every visible chunk is drawn one way: admitted with all its records, or by its own bundle. Returns how many by the latter.
+  return (scene, what) => {
+    const { world, vis } = scene.internal;
+    let own = 0;
+    for (let i = 0; i < vis.visibleCount; i++) {
+      const c = vis.visible[i], list = world.casterLists[c];
+      if (list.count === 0) continue;
+      const whole = executed.has(world.opaqueBundles[c]![0]);
+      assert.equal(admitted[c] === 1, !whole, `${what}: chunk ${c} is drawn once`);
+      if (whole) { own++; continue; }
+      let held = 0, records = 0;
+      for (let k = 0; k < end; k++) if (candidates[k * 8 + 3] !== 0xffffffff && (candidates[k * 8 + 7] & 0xffffff) === c) held++;
+      for (let k = 0; k < list.count; k++) records += list.data[k * 5 + 4];
+      assert.equal(held, records, `${what}: chunk ${c} is culled whole`);
+    }
+    executed.clear();
+    return own;
+  };
+}
+
+test('what a commit adds is taken in over frames, and every chunk is drawn one way while it waits', async () => {
+  await withEngine(async (engine, fake) => {
+    // From far enough back that every cell the test adds is in the view.
+    const scene = await engine.createScene(content(), { editable: true });
+    const camera = engine.createCamera({ far: 2000 });
+    lookAt(camera, 100, 0, 600, 100, 0, -5);
+    const draw = (): void => { engine.frame(scene, camera, now += 16); };
+    for (let i = 0; i < 4; i++) draw();
+    const check = drawnBy(fake);
+    const culling = await createOcclusionCulling(scene);
+    for (let i = 0; i < 2; i++) { draw(); check(scene, 'the build'); }
+    // One source a frame.
+    inner(culling).budget = 0;
+    const change = async (work: (e: ReturnType<Scene['edit']>) => void): Promise<number> => {
+      const edit = scene.edit();
+      work(edit);
+      await edit.commit();
+      draw();
+      return check(scene, 'after a commit');
+    };
+    const own = await change((e) => { for (let c = 0; c < 8; c++) e.addStatics(level(2 + c, 100 + c)); });
+    assert.ok(own >= 6, `most of eight new chunks wait, ${own}`);
+    assert.equal(culling.stats.waiting, own);
+    // A commit every frame while others wait: a chunk that waits removed, one that waits replaced, one culled removed.
+    await change((e) => { e.removeStatics(106); e.addStatics(level(12, 112)); });
+    await change((e) => { e.removeStatics(107); e.addStatics(level(9, 207)); });
+    await change((e) => e.removeStatics(100));
+    for (let i = 0; i < 12; i++) await change((e) => e.addStatics([{ mesh: i % 2, position: [(20 + i) * 16, 0, -5], materials: [0], group: 300 + i }]));
+    const left0 = culling.stats.waiting;
+    for (let i = 0; i < 40 && culling.stats.waiting > 0; i++) { draw(); check(scene, 'catching up'); }
+    assert.ok(left0 > 0);
+    assert.equal(culling.stats.waiting, 0);
+    draw();
+    assert.equal(check(scene, 'caught up'), 0);
+    assert.equal(culling.stats.candidates, records(scene));
+    scene.destroy();
   });
 });
 

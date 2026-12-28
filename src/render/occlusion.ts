@@ -14,6 +14,11 @@
 // change is noticed as the next culled frame starts, before anything is encoded, and only the sources it touches are
 // written and recorded again. A chunk that leaves a source has its candidates emptied where they are. Ranges of
 // removed sources are reused, first fit; when none fits, or most of a pool is holes, everything is laid out again.
+//
+// What a change removes leaves the pool at once. What it adds or records again waits, and a frame takes waiting sources
+// in, and records a view's bundles of them, for about a millisecond. Until a view has a source's bundles, it draws
+// that source's chunks as without the culling: their own bundles, their candidates not admitted. So a chunk is drawn
+// one way or the other, never both and never neither.
 
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, shaderChecks, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
@@ -43,8 +48,9 @@ const COUNTERS = 8;
 const COMPUTE = 4;
 const READBACKS = 3;
 // What a scene that edits change is given beyond what it holds as its buffers grow, so that commits find free ranges:
-// records, indirect draws, places in the instance lists, chunks. Under 1 MB a view.
-const SLACK: Readonly<Room> = { records: 4096, groups: 256, order: 256 * REGION, chunks: 128 };
+// records, indirect draws, places in the instance lists, chunks. Under 1 MB a view. A zone of many chunks asks for
+// several draws each.
+const SLACK: Readonly<Room> = { records: 4096, groups: 2048, order: 256 * REGION, chunks: 128 };
 // A view whose culling hides under 1 in 32 of the instances it sees for IDLE_FRAMES frames draws without it, and counts
 // again every PROBE_EVERY frames with the compute passes alone; 1 in 16 hidden turns it back on. Without the counters
 // option the result is read back every SAMPLE_EVERY frames.
@@ -202,9 +208,15 @@ interface ViewState {
   args: readonly GPUBuffer[];
   order: readonly GPUBuffer[];
   cull: readonly GPUBindGroup[];
-  /** Each source's early and late bundle, and each phase's as executeBundles takes them. */
-  readonly drawn: Map<Source, (GPURenderBundle | null)[]>;
+  /** Each source's early and late bundle as this view last recorded them, and each phase's as executeBundles takes them. */
+  readonly drawn: Map<Source, Drawn>;
   bundles: GPURenderBundle[][];
+  /** Per chunk: whether this view draws it through the pool, and what the ordinary pass draws of it beside that. */
+  covered: Uint8Array;
+  kept: (GPURenderBundle[] | null)[];
+  /** Chunks drawn as without the culling because their sources wait, and whether any source does. */
+  waiting: number;
+  behind: boolean;
   pyramid: GPUBuffer | null;
   read: GPUBindGroup | null;
   levelGroups: GPUBindGroup[];
@@ -224,6 +236,13 @@ interface ViewState {
   readonly buildDesc: GPUComputePassDescriptor;
   /** The main pass's timer without its beginning, which the early cull writes; undefined in an untimed pass. */
   timer: GPURenderPassTimestampWrites | undefined;
+}
+
+/** A view's bundles of a source, good while the source's stamp is theirs. */
+interface Drawn {
+  readonly stamp: number;
+  readonly born: number;
+  readonly bundles: readonly (GPURenderBundle | null)[];
 }
 
 /** What the pool's buffers have room for. */
@@ -270,6 +289,13 @@ export class Occlusion {
   private readonly seenDraws: Uint32Array[] = [];
   /** Per chunk: the bundle of its opaque draws that stay out of the indirect ones, or null. */
   private kept: (GPURenderBundle[] | null)[] = [];
+  /** Sources not yet taken in, first come first. */
+  private readonly waiting = new Set<Source>();
+  /** CPU milliseconds a frame spends taking waiting sources in; at least one is taken. */
+  budget = 1;
+  private spent = 0;
+  /** The views served this frame: one that comes again begins the next. */
+  private readonly served = new Set<ForwardPass>();
   private chunkData = new Uint32Array(1);
   private readonly uniformData = new ArrayBuffer(CULL_UNIFORM_BYTES);
   private readonly uf: Float32Array<ArrayBuffer>;
@@ -294,7 +320,11 @@ export class Occlusion {
     this.instances = named(scene.mem.owned.keys(), 'static instances');
     this.transforms = named(scene.mem.owned.keys(), 'static transforms');
     this.joints = named(scene.mem.owned.keys(), 'joints.static');
+    // At creation everything is taken in, a load step.
     this.update();
+    for (const source of this.waiting) this.take(source);
+    this.layout();
+    this.tally();
   }
 
   /** Whether a chunk was recorded, added or removed since the pool was laid out. */
@@ -311,7 +341,6 @@ export class Occlusion {
    */
   private update(): void {
     const { world } = this.scene, st = this.scene.edits?.statics;
-    const group = new Set<Source>(), bind = new Set<Source>();
     this.version++;
     this.kept.length = world.chunkCount;
     for (let c = 0; c < world.chunkCount; c++) {
@@ -320,10 +349,10 @@ export class Occlusion {
       this.seenList[c] = list;
       this.seenBundle[c] = world.opaqueBundles[c];
       let source = this.sourceOf[c];
-      // The same draws recorded again bind something new; other ones (a view list moves materials to other programs)
-      // are grouped again.
+      // Draws recorded again bind something new, or (a view list moves materials to other programs) are other ones:
+      // the source waits to be taken in again.
       if (!listed) {
-        if (source) (sameDraws(list, this.seenDraws[c]) ? bind : group).add(source);
+        if (source) this.takeOut(source);
         this.seenDraws[c] = list.data.slice(0, list.count * DRAW_FIELDS);
         continue;
       }
@@ -343,40 +372,50 @@ export class Occlusion {
             resources: world.resources, instances: key, transforms, chunks: new Set(), data: new Uint32Array(0), testable: 0, groups: [],
             base: 0, first: 0, orderBase: 0, records: 0, draws: 0, places: 0, born: 0, stamp: 0, span: null,
           });
-        }
+          this.waiting.add(source);
+        } else this.takeOut(source);
         source.chunks.add(c);
-        group.add(source);
       }
       this.sourceOf[c] = source;
     }
-    let full = this.candidates === undefined || world.chunkCount > this.chunkRoom;
-    const written: Source[] = [];
-    for (const source of bind) {
-      if (group.has(source) || source.chunks.size === 0) continue;
-      this.rebind(source);
-      source.stamp = this.version;
-    }
-    for (const source of group) {
-      if (source.chunks.size === 0) continue;
-      this.rebind(source, false);
-      this.group(source);
-      source.stamp = this.version;
-      written.push(source);
-      if (!full) full = !this.place(source);
-    }
-    if (full || this.recordRanges.sparse || this.drawRanges.sparse || this.placeRanges.sparse) this.layout();
-    else this.write(written);
+    if (this.candidates === undefined) return;
+    if (world.chunkCount > this.chunkRoom || this.recordRanges.sparse || this.drawRanges.sparse || this.placeRanges.sparse) this.layout();
+    this.tally();
+  }
+
+  private tally(): void {
     let candidates = 0, groups = 0;
     for (const source of this.sources.values()) { candidates += source.testable; groups += source.groups.length; }
     this.stats.candidates = candidates;
     this.stats.groups = groups;
   }
 
+  /** Empties a source's ranges of the pool at once and has it wait; its chunks are drawn as without the culling. */
+  private takeOut(source: Source): void {
+    if (this.waiting.has(source)) return;
+    this.free(source);
+    source.data = new Uint32Array(0);
+    source.testable = 0;
+    source.groups = [];
+    source.stamp = this.version;
+    this.waiting.add(source);
+  }
+
+  /** Takes a waiting source into the pool: grouped, placed and written. Before the first layout it is only grouped. */
+  private take(source: Source): void {
+    this.waiting.delete(source);
+    this.rebind(source);
+    this.group(source);
+    source.stamp = ++this.version;
+    if (this.candidates === undefined) return;
+    if (this.place(source)) this.write([source]);
+    else this.layout();
+  }
+
   /** What the source's draws bind, and the bundles of its chunks' other draws with it. */
-  private rebind(source: Source, record = true): void {
+  private rebind(source: Source): void {
     const { world } = this.scene, st = this.scene.edits?.statics;
     for (const c of source.chunks) { source.resources = st?.chunkResources[c] ?? world.resources; break; }
-    if (!record) return;
     for (const c of source.chunks) {
       const list = world.casterLists[c], d = list.data, others = createDrawList(list.count);
       for (let o = 0; o < list.count * DRAW_FIELDS; o += DRAW_FIELDS) {
@@ -392,6 +431,7 @@ export class Occlusion {
     if (source.chunks.size === 0) {
       this.free(source);
       this.sources.delete(source.instances);
+      this.waiting.delete(source);
       release(this.scene.mem, source.span);
       return;
     }
@@ -631,7 +671,7 @@ export class Occlusion {
     }
     const s: ViewState = {
       uniform, counters, levels, frames: 0, suspended: false, lowSince: 0, turned: 0, version: -1, room: { records: 0, order: 0, groups: 0, chunks: 0 }, sized: [],
-      admitted: counters, visible: counters, args: [], order: [], cull: [], drawn: new Map(), bundles: [[], []], pyramid: null, read: null, levelGroups: [], source: null,
+      admitted: counters, visible: counters, args: [], order: [], cull: [], drawn: new Map(), bundles: [[], []], covered: new Uint8Array(0), kept: [], waiting: 0, behind: false, pyramid: null, read: null, levelGroups: [], source: null,
       sourceView: null, width: 0, height: 0, levelCount: 0, mem, readbacks: [], earlyDesc, lateDesc, cullDesc, buildDesc,
       timer: timed && { querySet: timed.querySet, endOfPassWriteIndex: timed.endOfPassWriteIndex },
     };
@@ -639,42 +679,100 @@ export class Occlusion {
     return s;
   }
 
-  /**
-   * Brings a view's buffers, bind groups and bundles to the pool, however many updates it has not seen: the history of
-   * records that changed hands is emptied, and the sources whose draws changed are recorded again.
-   */
-  private fit(s: ViewState): void {
+  /** Buffers of a view that the pool has outgrown are made again, and everything is recorded into them anew. */
+  private grow(s: ViewState): boolean {
     const have = s.room;
     const room: Room = { records: this.recordRanges.room, order: this.placeRanges.room, groups: this.drawRanges.room, chunks: this.chunkRoom };
-    let since = s.version;
-    if (have.records < room.records || have.order < room.order || have.groups < room.groups || have.chunks < room.chunks) {
-      // The frames that used the old ones are submitted, so they may go now, as a scene edit's own buffers do.
-      for (const b of s.sized) release(s.mem, b);
-      s.sized = [];
-      s.drawn.clear();
-      since = this.version;
-      const STORAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
-      const buffer = (label: string, size: number, usage: number = STORAGE): GPUBuffer => {
-        s.sized.push(createBuffer(this.device, s.mem, label, size, usage));
-        return s.sized[s.sized.length - 1];
-      };
-      s.admitted = buffer('occlusion chunks', room.chunks * 4);
-      s.visible = buffer('occlusion history', Math.max(REGION, room.records) * 4, STORAGE | GPUBufferUsage.COPY_SRC);
-      s.args = ['early', 'late'].map(p => buffer(`occlusion ${p} arguments`, Math.max(16, room.groups) * ARGS_BYTES, STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_SRC));
-      s.order = ['early', 'late'].map(p => buffer(`occlusion ${p} instances`, Math.max(REGION, room.order) * 4));
-      s.readbacks = Array.from({ length: READBACKS }, () => ({
-        buffer: buffer('occlusion readback', COUNTERS * 4 + Math.max(16, room.groups) * ARGS_BYTES * 2, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST),
-        state: 'free' as const, frame: 0, of: 0, groups: 0,
-      }));
-      Object.assign(have, room);
+    if (have.records >= room.records && have.order >= room.order && have.groups >= room.groups && have.chunks >= room.chunks) return false;
+    // The frames that used the old ones are submitted, so they may go now, as a scene edit's own buffers do.
+    for (const b of s.sized) release(s.mem, b);
+    s.sized = [];
+    s.drawn.clear();
+    const STORAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
+    const buffer = (label: string, size: number, usage: number = STORAGE): GPUBuffer => {
+      s.sized.push(createBuffer(this.device, s.mem, label, size, usage));
+      return s.sized[s.sized.length - 1];
+    };
+    s.admitted = buffer('occlusion chunks', room.chunks * 4);
+    s.visible = buffer('occlusion history', Math.max(REGION, room.records) * 4, STORAGE | GPUBufferUsage.COPY_SRC);
+    s.args = ['early', 'late'].map(p => buffer(`occlusion ${p} arguments`, Math.max(16, room.groups) * ARGS_BYTES, STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_SRC));
+    s.order = ['early', 'late'].map(p => buffer(`occlusion ${p} instances`, Math.max(REGION, room.order) * 4));
+    s.readbacks = Array.from({ length: READBACKS }, () => ({
+      buffer: buffer('occlusion readback', COUNTERS * 4 + Math.max(16, room.groups) * ARGS_BYTES * 2, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST),
+      state: 'free' as const, frame: 0, of: 0, groups: 0,
+    }));
+    Object.assign(have, room);
+    return true;
+  }
+
+  /** The first source in the pool whose bundles the view has not, or has of an earlier state. */
+  private stale(s: ViewState): Source | undefined {
+    for (const source of this.sources.values()) {
+      if (!this.waiting.has(source) && s.drawn.get(source)?.stamp !== source.stamp) return source;
     }
-    const live = new Set(this.sources.values());
-    for (const source of s.drawn.keys()) if (!live.has(source)) s.drawn.delete(source);
-    for (const source of live) {
-      if (source.born > since && source.records > 0) this.device.queue.writeBuffer(s.visible, source.base * 4, new Uint32Array(source.records));
-      if (source.stamp > since || !s.drawn.has(source)) s.drawn.set(source, [0, 1].map(phase => this.record(source, phase, s.args[phase], s.order[phase])));
+    return undefined;
+  }
+
+  /**
+   * Brings a view towards the pool: records bundles of the sources it lacks and takes waiting ones in, until the
+   * frame's time for that is spent; what is left is drawn as without the culling and comes in later frames.
+   */
+  private catchUp(s: ViewState, pass: ForwardPass): void {
+    if (this.served.has(pass)) {
+      this.served.clear();
+      this.spent = 0;
     }
-    s.bundles = [0, 1].map(phase => [...live].flatMap(source => s.drawn.get(source)![phase] ?? []));
+    this.served.add(pass);
+    // A view's first frame has nothing to draw with until it has everything: a load step.
+    const budget = s.version < 0 ? Infinity : this.budget;
+    let fresh = this.grow(s);
+    let last = performance.now();
+    for (;;) {
+      let source = this.stale(s);
+      if (!source) {
+        source = this.waiting.values().next().value;
+        if (!source) break;
+        this.take(source);
+        fresh = this.grow(s) || fresh;
+      } else {
+        // Records that changed hands start with no history.
+        if (!fresh && source.records > 0 && s.drawn.get(source)?.born !== source.born) {
+          this.device.queue.writeBuffer(s.visible, source.base * 4, new Uint32Array(source.records));
+        }
+        s.drawn.set(source, { stamp: source.stamp, born: source.born, bundles: [0, 1].map(phase => this.record(source!, phase, s.args[phase], s.order[phase])) });
+      }
+      const now = performance.now();
+      this.spent += now - last;
+      last = now;
+      if (this.spent >= budget) break;
+    }
+    this.tally();
+    this.cover(s);
+  }
+
+  /** Which chunks the view draws through the pool and which as without the culling, with the bundles and groups of that. */
+  private cover(s: ViewState): void {
+    const { world } = this.scene;
+    const current = new Set<Source>();
+    for (const source of s.drawn.keys()) if (!this.sources.has(source.instances)) s.drawn.delete(source);
+    for (const source of this.sources.values()) if (!this.waiting.has(source) && s.drawn.get(source)?.stamp === source.stamp) current.add(source);
+    if (s.covered.length < s.room.chunks) s.covered = new Uint8Array(s.room.chunks);
+    s.covered.fill(0);
+    s.kept.length = world.chunkCount;
+    let waiting = 0;
+    for (let c = 0; c < world.chunkCount; c++) {
+      const source = this.sourceOf[c];
+      if (source !== undefined && current.has(source)) {
+        s.covered[c] = 1;
+        s.kept[c] = this.kept[c];
+      } else {
+        s.kept[c] = world.opaqueBundles[c];
+        if (source !== undefined) waiting++;
+      }
+    }
+    s.waiting = waiting;
+    s.behind = current.size < this.sources.size;
+    s.bundles = [0, 1].map(phase => [...current].flatMap(source => s.drawn.get(source)!.bundles[phase] ?? []));
     s.cull = [0, 1].map(phase => this.device.createBindGroup({
       label: 'occlusion cull', layout: this.pipelines.cull,
       entries: [s.uniform, this.candidates, this.startsBuffer, s.admitted, s.visible, s.args[phase], s.order[phase], s.counters]
@@ -746,8 +844,13 @@ export class Occlusion {
     this.stats.suspended = s.suspended;
     if (s.suspended && s.frames % PROBE_EVERY !== 0) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
     if (this.changed()) this.update();
+    if (s.version !== this.version || s.behind) this.catchUp(s, pass);
+    else if (this.served.has(pass)) {
+      this.served.clear();
+      this.spent = 0;
+    }
+    this.stats.waiting = s.waiting;
     if (this.stats.candidates === 0) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
-    if (s.version !== this.version) this.fit(s);
     if (s.suspended) return this.probe(s, pass, encoder, world, vis, dyn, dynResources, t);
     const main = pass.split ? pass.descA : pass.desc;
     const color = (main.colorAttachments as GPURenderPassColorAttachment[])[0], depth = main.depthStencilAttachment!;
@@ -760,7 +863,7 @@ export class Occlusion {
     // The end the pass has this frame: a split main pass's part A ends on another query than the one pass.
     if (s.timer) s.timer.endOfPassWriteIndex = timed!.endOfPassWriteIndex;
     main.timestampWrites = s.timer;
-    shared.opaqueBundles = this.kept;
+    shared.opaqueBundles = s.kept;
     try {
       return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
     } finally {
@@ -803,7 +906,7 @@ export class Occlusion {
     const queue = this.device.queue;
     this.frame++;
     this.chunkData.fill(0);
-    for (let i = 0; i < vis.visibleCount; i++) this.chunkData[vis.visible[i]] = 1;
+    for (let i = 0; i < vis.visibleCount; i++) this.chunkData[vis.visible[i]] = s.covered[vis.visible[i]];
     queue.writeBuffer(s.admitted, 0, this.chunkData, 0, this.scene.world.chunkCount);
     queue.writeBuffer(s.args[0], 0, this.template, 0, this.drawRanges.end * 5);
     queue.writeBuffer(s.args[1], 0, this.template, 0, this.drawRanges.end * 5);
@@ -938,7 +1041,7 @@ export class Occlusion {
     to.state = 'encoded';
     to.groups = this.drawRanges.end;
     to.frame = this.frame;
-    to.of = s.frames;
+    to.of = s.behind ? 0 : s.frames;
   }
 
   /** Maps what earlier frames submitted; never waits. */
@@ -1047,13 +1150,6 @@ function sizes(source: Source): [number, number, number] {
   let places = 0;
   for (const g of source.groups) places += Math.ceil(g.count / REGION) * REGION;
   return [source.data.length / CANDIDATE_WORDS, source.groups.length, places];
-}
-
-/** Whether a list holds the draws it held. */
-function sameDraws(list: DrawList, seen: Uint32Array): boolean {
-  if (seen.length !== list.count * DRAW_FIELDS) return false;
-  for (let i = 0; i < seen.length; i++) if (seen[i] !== list.data[i]) return false;
-  return true;
 }
 
 /** The buffer of that label among a scene's or a chunk's objects (static-world.ts, renderer.ts make one of each). */
