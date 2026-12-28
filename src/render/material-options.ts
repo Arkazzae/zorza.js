@@ -8,6 +8,7 @@
 
 import { fail } from '../core/assert.ts';
 import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
+import type { BindingDef } from './bindings.ts';
 import type { MaterialClearcoat, MaterialDesc, MaterialGlass, MaterialSpecular } from '../scene-contract/content-types.ts';
 import type { ResolvedMaterial } from './content-defaults.ts';
 import type { HookParam } from './hooks.ts';
@@ -594,6 +595,15 @@ function packOptions(
       place(c + MP_BASE_LINEAR, c + MP_BASE_OFFSET, p.base ?? IDENTITY_UV);
     }
   }
+}
+
+const FRAGMENT = 2; // GPUShaderStage.FRAGMENT, as bindings.ts writes it
+
+/** The sampled textures of `defs` the fragment stage sees (a hook's count against maxSampledTexturesPerShaderStage). */
+export function fragmentTextures(defs: readonly BindingDef[]): number {
+  let n = 0;
+  for (const b of defs) if (b.entry.texture !== undefined && (b.visibility & FRAGMENT) !== 0) n++;
+  return n;
 }
 
 /**

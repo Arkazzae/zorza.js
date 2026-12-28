@@ -5,7 +5,8 @@
 // fit the device's limit (coat.ts fitCoatGlass).
 import { coatGlassWgsl as editCoatGlass, OPTIONAL } from '../../shaders/coat-glass.wgsl.ts';
 import type { MaterialDesc } from '../scene-contract/content-types.ts';
-import { FRAME_GROUP, MATERIAL_GROUP, fragmentTextures } from './bindings.ts';
+import { FRAME_GROUP, MATERIAL_GROUP } from './bindings.ts';
+import { fragmentTextures } from './material-options.ts';
 import type { FogSpace } from './fog.ts';
 import {
   FEATURE_SPECULAR, FEATURE_SPECULAR_SHIFT, GROUP_ABSENT_SHIFT, GROUP_CLEARCOAT, GROUP_GLASS, GROUP_SPECULAR,

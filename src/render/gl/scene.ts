@@ -486,9 +486,7 @@ async function fillGlScene(
   const cutoff = opts.cutoff === undefined ? null : new (await import('../cutoff.ts')).Cutoffs(opts.cutoff);
   // The secondary UV region when a mesh has a secondary stream, as on WebGPU (materials-webgpu.ts createMaterialSet).
   const needsSecondary = content.meshes.some(m => m.secondaryUv !== undefined);
-  // An edit of an editable scene may add a material naming a hook that none of its own does: room for its parameters,
-  // its bounds and its stream come with the scene, as on WebGPU (renderer.ts).
-  const editable = opts.editable === true, sceneHooks = [...hookMap.values()];
+  const editable = opts.editable === true;
   const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, needsSecondary, hookMap, editable);
   for (const [i, s] of content.statics.entries()) {
     if (!s.materials) continue;
@@ -529,19 +527,16 @@ async function fillGlScene(
   const placing = planGlStatics(content, tables, host.programs.hooks.list, opts.chunkSize ?? 16, opts.mergeStatics !== false && opts.editable !== true,
     opts.keepMergedSources === true, twins);
   const data = buildMeshArena(placing.meshes, n, placing.skip, stretched ? placing.twins : undefined);
-  const vertexBuffers = data.vertices.map((d, k) => {
-    if (d.byteLength === 0) return null;
-    const b = createGlBuffer(host.record, mem, k === LAYOUT_SKINNED ? 'vertices.skinned' : 'vertices.static', d.byteLength, gl.ARRAY_BUFFER);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, d);
+  const vertexBuffer = (label: string, bytes: Uint8Array): GlBuffer => {
+    const b = createGlBuffer(host.record, mem, label, bytes.byteLength, gl.ARRAY_BUFFER);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, bytes);
     return b;
-  });
+  };
+  const vertexBuffers = data.vertices.map((d, k) => (d.byteLength === 0 ? null : vertexBuffer(k === LAYOUT_SKINNED ? 'vertices.skinned' : 'vertices.static', d)));
   // The secondary UV streams (meshes.ts: one per layout that has a mesh with one, every vertex of the layout).
   if (data.secondary !== null) {
     for (const [layout, bytes] of data.secondary.entries()) {
-      if (bytes === null) continue;
-      const b = createGlBuffer(host.record, mem, `vertices.secondaryUv.${layout}`, bytes.byteLength, gl.ARRAY_BUFFER);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, bytes);
-      vertexBuffers[2 + layout] = b;
+      if (bytes !== null) vertexBuffers[2 + layout] = vertexBuffer(`vertices.secondaryUv.${layout}`, bytes);
     }
   }
   const indexBuffers = data.indices.map((d, k) => {
@@ -553,29 +548,10 @@ async function fillGlScene(
     return b;
   });
   const arena: MeshArena<GlBuffer> = { ...data.tables, vertexBuffers, indexBuffers };
-  const used = editable ? sceneHooks : sceneHooks.filter(h => materials.hookOf!.includes(h.id));
-  if (used.length) hookTools().streams.bindHookBounds(materials, used);
-  // Hooks that read mesh vertex attributes: their streams beside the arena's vertex buffers, and the rows a material
-  // with such a hook may draw (hook-streams.ts, which spawn and setMaterial check); a scene without them makes neither.
-  const streamed = used.filter(h => h.attributes.length > 0);
-  const hookStreams: { def: HookDef; buffers: (GlBuffer | null)[] }[] = [];
-  const hookSlot = new Uint8Array(host.programs.hooks.list.length);
-  if (streamed.length > 0) {
-    const built = hookTools().streams.buildHookStreams(placing.meshes, arena, streamed);
-    const rows: (Uint8Array | undefined)[] = [];
-    for (const h of streamed) {
-      const buffers = built.data.get(h.id)!.map((bytes, layout) => {
-        if (bytes === null) return null;
-        const b = createGlBuffer(host.record, mem, `hook ${h.name} stream ${layout === LAYOUT_SKINNED ? 'skinned' : 'static'}`, bytes.byteLength, gl.ARRAY_BUFFER);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, bytes);
-        return b;
-      });
-      hookStreams.push({ def: h, buffers });
-      hookSlot[h.id] = hookStreams.length;
-      rows[h.id] = built.rows.get(h.id);
-    }
-    arena.hookRows = rows;
-  }
+  // The hooks' bounds, and the streams of those that read mesh vertex attributes (hook-streams.ts).
+  const hooked = hookMap.size > 0 ? hookTools().streams : null, hookSlot = new Uint8Array(host.programs.hooks.list.length);
+  const hookStreams = hooked?.openHookStreams(materials, arena, placing.meshes, hookMap.values(), editable, vertexBuffer) ?? [];
+  hookStreams.forEach((s, k) => { hookSlot[s.def.id] = k + 1; });
 
   const lightCapacity = Math.max(1, opts.maxLights ?? 64, content.lights.length);
   const lightTable = createGlTable(host.record, mem, 'lights', 'uint', (lamp?.n ?? lightCapacity) * (LIGHT_FLOATS / 4), host.maxTableRows);
@@ -622,7 +598,7 @@ async function fillGlScene(
   shadowFrame?.bindGlShadows(host.record, mem, shadows, dynamic, arena, host.maxTableRows);
   // Casters a vertex hook moves with time: every active view is drawn each frame (shadow-views.ts `animated`), and the
   // depth programs read the time and the material stride (gl/hooks.ts hookDepthGlsl).
-  if (used.length) hookTools().streams.bindLiveHooks(materials, shadows, content.materials, hookMap, fieldLayout?.vec4s ?? 0);
+  hooked?.bindLiveHooks(materials, shadows, content.materials, hookMap, fieldLayout?.vec4s ?? 0);
   const ambientCube = createGlAmbientCube(host.record, mem);
   // The programs, waited for last, so the work above overlapped their compiling; every variant then finds its own.
   await finishVariants(host.programs, batch, host.mem);

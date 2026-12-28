@@ -8,7 +8,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
-import forwardDefault, { forwardModuleWgsl, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
+import forwardDefault, { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
@@ -16,16 +16,16 @@ import { resolveMaterial, type ResolvedContent } from '../../src/render/content-
 import { editDescChecks } from '../../src/render/edit-checks.ts';
 import { CUSTOM_VARIANT_FIRST } from '../../src/render/forward-variants.ts';
 import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
-import { checkHookDesc, createHookRegistry, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
+import { checkHookDesc, createHookRegistry, engineModuleNames, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import {
   checkCompat, checkShaderDesc, compatContent, isShaderDef, SHADER_ENGINE_NAMES_BEYOND_HOOKS, shaderDepthWgsl, shaderForwardWgsl, TINT_LOCATION, VARYING_LOCATION, withShaderMaterials, type ShaderDef, type ShaderDesc,
 } from '../../src/render/material-shaders.ts';
-import { shaderEngineNames } from '../../src/render/renderer.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
-const NAMES = shaderEngineNames();
+/** What the modules a definition is appended to declare: the forward text, its fog and extended forms, and the depth text. */
+const NAMES = engineModuleNames(forwardModuleWgsl(0), forwardModuleWgsl(MODULE_FOG), forwardModuleWgsl(MODULE_EXTENDED), shadowDepthWgsl);
 /** The engine's factor-only material as a definition: the oracle of the GPU page. */
 const PLAIN: ShaderDesc = {
   name: 'plain', maxDisplacement: 0, castShadows: true, compat: 'omit',
@@ -184,7 +184,7 @@ test('on the device: a definition\'s pipelines compile at load from its texts, o
 });
 
 test('the names a definition may not take are written out for WebGL 2 as the WGSL declares them', () => {
-  // On a mismatch, write the names shaderEngineNames() has beyond HOOK_ENGINE_NAMES into SHADER_ENGINE_NAMES_BEYOND_HOOKS.
+  // On a mismatch, write the names NAMES has beyond HOOK_ENGINE_NAMES into SHADER_ENGINE_NAMES_BEYOND_HOOKS.
   assert.deepEqual([...HOOK_ENGINE_NAMES, ...SHADER_ENGINE_NAMES_BEYOND_HOOKS].sort(), [...NAMES].sort());
 });
 
