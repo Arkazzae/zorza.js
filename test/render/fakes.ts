@@ -275,7 +275,7 @@ export function installFakeWebGpu(options: {
         const s = Array.isArray(d.size) ? d.size : [d.size.width, d.size.height ?? 1, d.size.depthOrArrayLayers ?? 1];
         const t = resource('texture', d.label ?? '', {
           format: d.format, width: s[0], height: s[1] ?? 1, depthOrArrayLayers: s[2] ?? 1,
-          mipLevelCount: d.mipLevelCount ?? 1, sampleCount: d.sampleCount ?? 1, dimension: d.dimension ?? '2d',
+          mipLevelCount: d.mipLevelCount ?? 1, sampleCount: d.sampleCount ?? 1, dimension: d.dimension ?? '2d', usage: (d as { usage?: number }).usage ?? 0,
           createView: (): Refs => view(t),
         });
         return t;

@@ -556,9 +556,10 @@ function taaReady(tf: TaaFrame, t: RenderTargets): boolean {
     }
     return false;
   }
-  if (!t.depthReadable) {
+  // Made again after the frame: passes still to be encoded size theirs by the targets' canvas size.
+  if ((t.depth!.usage & GPUTextureUsage.TEXTURE_BINDING) === 0) {
     t.depthReadable = true;
-    t.canvasWidth = 0;
+    queueMicrotask(() => { t.canvasWidth = 0; });
     return false;
   }
   return true;
