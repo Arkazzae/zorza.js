@@ -5,6 +5,7 @@
 import { customSignature } from '../asset/vertex-streams.ts';
 import { encodeAttribute } from '../core/attribute-format.ts';
 import type { Vec3, VertexLayoutName } from '../asset/pack-format.ts';
+import { GlbError } from './glb.ts';
 import { chargeMesh } from './budget.ts';
 import { buildMesh } from './geometry.ts';
 import type { PartInput } from './geometry.ts';
@@ -176,7 +177,9 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
         const format = model.attributeFormats.get(a.name);
         // Geometry welds and orders float32 values; a compact format is written from what it gives.
         const bytes = format === undefined ? chunk.attributes[j]
-          : encodeAttribute(`${model.input.file}: mesh ${chunkName}: attribute ${a.name}`, chunk.attributes[j], a.size, format);
+          : encodeAttribute(chunk.attributes[j], a.size, format, (value, v) => {
+            throw new GlbError(`${model.input.file}: mesh ${chunkName}: attribute ${a.name}: value ${value} at vertex ${v} is outside what ${format} holds`);
+          });
         return {
           name: a.name, size: a.size, ...(format === undefined ? {} : { format }),
           section: addSection({ name: `mesh/${chunkName}/attribute/${a.name}`, kind: 'vertices', bytes, compressible: true }),

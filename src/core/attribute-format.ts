@@ -4,8 +4,6 @@
 // loaded by what names a compact format: hooks, the packer, the pack checks and zorzajs/geometry.
 // It is in src/core because the asset, render and scene layers all read it.
 
-import { fail } from './assert.ts';
-
 /**
  * How a vertex attribute's values are stored. `unorm8x4`: four bytes, 0 to 1 in steps of 1/255. `float16x2`,
  * `float16x4`: two or four binary16 values. From 0.9.0.
@@ -79,10 +77,12 @@ export function writeAttributeValue(view: DataView, at: number, format: VertexAt
 }
 
 /**
- * Little-endian float32 values, `size` a vertex, stored as `format`. A value the format cannot hold is refused, naming
- * `where`: outside [0, 1] by more than half a step for unorm8x4, past 65504 either way for the half formats.
+ * Little-endian float32 values, `size` a vertex, stored as `format`. A value the format cannot hold goes to `refuse`,
+ * which throws: outside [0, 1] by more than half a step for unorm8x4, past 65504 either way for the half formats.
  */
-export function encodeAttribute(where: string, floats: Uint8Array, size: number, format: VertexAttributeFormat): Uint8Array {
+export function encodeAttribute(
+  floats: Uint8Array, size: number, format: VertexAttributeFormat, refuse: (value: number, vertex: number) => never,
+): Uint8Array {
   if (format === 'float32') return floats;
   const count = floats.byteLength / (size * 4), stride = attributeElementBytes(size, format);
   const out = new Uint8Array(count * stride);
@@ -91,7 +91,7 @@ export function encodeAttribute(where: string, floats: Uint8Array, size: number,
   for (let v = 0; v < count; v++) {
     for (let c = 0; c < size; c++) {
       const value = from.getFloat32((v * size + c) * 4, true);
-      if (!(value >= low && value <= high)) fail(`${where}: value ${value} at vertex ${v} is outside what ${format} holds (${unorm ? '0 to 1' : '±65504'})`);
+      if (!(value >= low && value <= high)) refuse(value, v);
       writeAttributeValue(to, v * stride, format, c, value);
     }
   }

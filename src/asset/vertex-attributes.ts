@@ -56,7 +56,9 @@ export function compactAttributes(mesh: MeshDesc, formats: Readonly<Record<strin
     if (a.format !== undefined && a.format !== 'float32') fail(`${where} is stored as ${a.format} already`);
     const problem = attributeFormatProblem(format, a.size);
     if (problem !== null) fail(`${where} ${problem}`);
-    if (format !== 'float32') attributes[i] = { name, size: a.size, format, data: encodeAttribute(where, a.data, a.size, format) };
+    if (format === 'float32') continue;
+    const data = encodeAttribute(a.data, a.size, format, (value, v) => fail(`${where}: value ${value} at vertex ${v} is outside what ${format} holds (${format === 'unorm8x4' ? '0 to 1' : '±65504'})`));
+    attributes[i] = { name, size: a.size, format, data };
   }
   return { ...mesh, attributes };
 }
