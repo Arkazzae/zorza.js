@@ -228,6 +228,10 @@ The package manifest is available as the `default` export of a JSON import.
 
 - `antialias`, `motionBlur`
 
+## `zorzajs/shadow-slots`
+
+- `hasShadow`, `moveShadow`, `setShadowStrength`
+
 ## `zorzajs/snapshot`
 
 - `SNAPSHOT_FORMAT`, `SNAPSHOT_VERSION`, `addSubtree`, `hashAsset`, `parseSnapshot`, `restoreScene`, `saveScene`, `snapshotToJson`
