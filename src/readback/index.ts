@@ -85,7 +85,8 @@ export function createReadback(engine: Engine, scene: Scene): Readback {
       try {
         // A later view of the same frame leaves what an earlier one prepared.
         if (!p.prepared) p.prepared = copier.prepare(p.request, view);
-        depth ||= p.request.depth;
+        // Only the frame that serves a depth read keeps its depth: a camera view after it in the same task must not.
+        if (view === undefined) depth ||= p.request.depth;
         i++;
       } catch (error) {
         queued.splice(i, 1);

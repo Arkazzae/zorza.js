@@ -211,6 +211,78 @@ test('WebGPU: engine.start serves a read; a destroy right after the call leaves 
   } finally { s.close(); }
 });
 
+test('WebGPU: a reader destroyed while a copy is in flight frees its buffer, not only the scene', async () => {
+  const r = await webgpu();
+  try {
+    const scene = await r.engine.createScene(content());
+    draw(r.engine, scene);
+    const before = r.engine.stats.bufferBytes;
+    const reader = createReadback(r.engine, scene);
+    const read = settled(reader.read());
+    await turn();
+    draw(r.engine, scene);
+    // The copy is issued by now and its buffer not mapped yet.
+    await null;
+    assert.equal(r.copies.length, 1);
+    reader.destroy();
+    await turn();
+    draw(r.engine, scene);
+    assert.match(read.error!.message, /destroyed/);
+    assert.equal(r.engine.stats.bufferBytes, before);
+  } finally { r.close(); }
+});
+
+test('WebGPU: a depth resolve that does not compile rejects the depth reads', async () => {
+  const r = await webgpu();
+  try {
+    const scene = await r.engine.createScene(content());
+    const device = r.fake.device() as unknown as { createRenderPipelineAsync(d: { label?: string }): Promise<unknown> };
+    const create = device.createRenderPipelineAsync.bind(device);
+    device.createRenderPipelineAsync = (d) => (d.label === 'post.depth' ? Promise.reject(new Error('no such pipeline')) : create(d));
+    draw(r.engine, scene);
+    const depth = settled(pixels(r.engine, scene, { depth: true }));
+    await turn();
+    draw(r.engine, scene);
+    await turn();
+    draw(r.engine, scene);
+    await turn();
+    assert.match(depth.error!.message, /did not compile: Error: no such pipeline/);
+    assert.equal(r.copies.length, 0);
+    const colour = settled(pixels(r.engine, scene));
+    await turn();
+    draw(r.engine, scene);
+    await turn();
+    assert.equal(colour.value?.format, 'rgba8unorm');
+  } finally { r.close(); }
+});
+
+test('WebGPU: a camera view drawn after the frame that serves a depth read keeps no depth for it', async () => {
+  const r = await webgpu();
+  try {
+    const scene = await r.engine.createScene(content());
+    const views = await r.engine.prepareViews(scene, [{ camera: r.engine.createCamera() }]);
+    // The first depth read loads the depth resolve.
+    const first = settled(pixels(r.engine, scene, { depth: true }));
+    await turn();
+    for (let i = 0; i < 3; i++) { draw(r.engine, scene); await turn(); }
+    assert.equal(first.error, undefined);
+    const core = scene.internal, hook = core.onFrame!;
+    const asked: unknown[] = [];
+    core.onFrame = (backend, view) => {
+      const depth = hook(backend, view);
+      asked.push([view === undefined, depth]);
+      return depth;
+    };
+    const second = settled(pixels(r.engine, scene, { depth: true }));
+    await turn();
+    draw(r.engine, scene);
+    r.engine.frameViews(scene, views, 1);
+    await turn();
+    assert.deepEqual(asked, [[true, true], [false, false]]);
+    assert.equal(second.error, undefined);
+  } finally { r.close(); }
+});
+
 test('bad requests, the limit, cancellation and destruction while a read waits', async () => {
   const r = await webgpu();
   try {
@@ -257,6 +329,31 @@ test('bad requests, the limit, cancellation and destruction while a read waits',
     assert.match(last.error!.message, /destroyed/);
     assert.deepEqual(r.fake.misuse, []);
   } finally { r.close(); }
+});
+
+test('WebGL 2: a reader destroyed while its fence waits frees the buffer', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 5, 3).canvas, { backend: 'webgl2', tier: 'medium', fixedDt: 1 / 60 });
+  try {
+    const gl = fake.gl;
+    Object.assign(gl, { clientWaitSync: () => gl.TIMEOUT_EXPIRED });
+    const scene = await engine.createScene(content());
+    draw(engine, scene);
+    const before = engine.stats.bufferBytes;
+    const reader = createReadback(engine, scene);
+    const read = settled(reader.read());
+    await turn();
+    draw(engine, scene);
+    await turn();
+    draw(engine, scene);
+    assert.equal(engine.stats.bufferBytes, before + 5 * 3 * 4);
+    reader.destroy();
+    // Past the next look at the fence.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    draw(engine, scene);
+    assert.match(read.error!.message, /destroyed/);
+    assert.equal(engine.stats.bufferBytes, before);
+  } finally { engine.destroy(); }
 });
 
 test('WebGL 2: a fence is polled without waiting, canvas rows are turned to run from the top, a target read is floats', async () => {
