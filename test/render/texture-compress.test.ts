@@ -202,6 +202,29 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     }
   });
 
+  test(`${backend}: the KHR lobes take compressed pictures in every slot, the sheen colour as sRGB and the rest as data`, async () => {
+    const inspector = inspectMemory(), r = await rig(backend);
+    try {
+      const names = ['sheen', 'sheen roughness', 'diffuse roughness', 'iridescence', 'iridescence thickness', 'anisotropy'];
+      const textures = names.map((name, k): TextureDesc => ({ name, usage: k === 0 ? 'color' : 'orm', image: picture(8, 8), compress: true }));
+      const s = await r.engine.createScene({
+        ...scene(textures),
+        materials: [{
+          name: 'lobes', sheen: { color: [1, 1, 1], roughness: 1, colorTexture: 0, roughnessTexture: 1 }, diffuseRoughness: { roughness: 0.5, texture: 2 },
+          iridescence: { strength: 1, strengthTexture: 3, thicknessTexture: 4 }, anisotropy: { strength: 1, texture: 5 },
+        }],
+      });
+      r.engine.frame(s, r.engine.createCamera(), 0);
+      const held = inspector.snapshot().resources.filter((x) => names.includes(x.label));
+      assert.deepEqual(names.map((n) => held.find((x) => x.label === n)?.format), ['bc7-rgba-unorm-srgb', ...names.slice(1).map(() => 'bc7-rgba-unorm')]);
+      s.destroy();
+      assert.deepEqual(r.misuse, []);
+    } finally {
+      r.close();
+      inspector.stop();
+    }
+  });
+
   test(`${backend}: an engine destroyed while pictures are encoded ends the load with its error and frees everything`, async () => {
     const r = await rig(backend);
     const live = r.live();
