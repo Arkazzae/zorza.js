@@ -267,7 +267,7 @@ test('WebGL 2: the same textures are TEXTURE_3D and TEXTURE_2D_ARRAY, bound on t
   }
 });
 
-// The maps outside the material's base group: each lobe's and the separate occlusion map's.
+// The maps outside the material's base group: each lobe's, the separate occlusion map's and the height map's.
 const FAR_SLOTS: [string, object][] = [
   ['sheen.colorTexture', { sheen: { color: [1, 1, 1], colorTexture: 0 } }],
   ['sheen.roughnessTexture', { sheen: { color: [1, 1, 1], roughnessTexture: 0 } }],
@@ -276,10 +276,11 @@ const FAR_SLOTS: [string, object][] = [
   ['iridescence.strengthTexture', { iridescence: { strength: 1, strengthTexture: 0 } }],
   ['iridescence.thicknessTexture', { iridescence: { strength: 1, thicknessTexture: 0 } }],
   ['occlusion.texture', { occlusion: { texture: 0 } }],
+  ['bump.texture', { bump: { texture: 0, factor: 1 } }],
 ];
 
 for (const backend of ['webgpu', 'webgl2'] as const) {
-  test(`${backend}: a typed texture is refused in every lobe slot and in the occlusion map's`, async () => {
+  test(`${backend}: a typed texture is refused in every lobe slot and in the maps of the material states`, async () => {
     const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
     const canvas = gpu !== null ? gpu.canvas : new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas;
     const engine = await createEngine(canvas, { backend, tier: 'medium', fixedDt: 1 / 60 });

@@ -181,7 +181,7 @@ function flatSlots(m: MaterialDesc): [string, number | undefined][] {
     ['sheen.colorTexture', m.sheen?.colorTexture], ['sheen.roughnessTexture', m.sheen?.roughnessTexture],
     ['diffuseRoughness.texture', m.diffuseRoughness?.texture], ['anisotropy.texture', m.anisotropy?.texture],
     ['iridescence.strengthTexture', m.iridescence?.strengthTexture], ['iridescence.thicknessTexture', m.iridescence?.thicknessTexture],
-    ['occlusion.texture', m.occlusion?.texture],
+    ['occlusion.texture', m.occlusion?.texture], ['bump.texture', m.bump?.texture],
   ];
 }
 
