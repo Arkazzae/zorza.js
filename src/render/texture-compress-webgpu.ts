@@ -48,6 +48,9 @@ interface Kernels {
   readonly modules: Map<'bc' | 'astc', GPUShaderModule>;
 }
 
+/** The module of a family's encoders, whose entry points are the BlockKernel names. */
+export const blockEncoderWgsl = (family: 'bc' | 'astc'): string => BlockJobStruct.wgsl + blockFitWgsl + (family === 'bc' ? blockBcWgsl : blockAstcWgsl);
+
 /** Compiled once per device: later scenes and edits find them here. */
 const kernelsOf = new WeakMap<GPUDevice, Kernels>();
 
@@ -76,7 +79,7 @@ function pipelineOf(device: GPUDevice, kernel: BlockKernel): Promise<GPUComputeP
     const family = kernel === 'bc7' || kernel === 'bc5' ? 'bc' : 'astc';
     let module = modules.get(family);
     if (module === undefined) {
-      module = device.createShaderModule({ label: `block encoder ${family}`, code: BlockJobStruct.wgsl + blockFitWgsl + (family === 'bc' ? blockBcWgsl : blockAstcWgsl) });
+      module = device.createShaderModule({ label: `block encoder ${family}`, code: blockEncoderWgsl(family) });
       modules.set(family, module);
     }
     made = device.createComputePipelineAsync({

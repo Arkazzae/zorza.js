@@ -27,6 +27,8 @@ type TextureBlocks = typeof import('../texture-blocks.ts');
 const TEXTS: Readonly<Record<BlockKernel, string>> = {
   bc7: blockBcGlsl, bc5: `#define BC5\n${blockBcGlsl}`, astc: blockAstcGlsl, astcNormal: `#define NORMAL\n${blockAstcGlsl}`,
 };
+/** The fragment shader of an encoder, drawn with BLOCK_VERTEX_GLSL. */
+export const blockEncoderGlsl = (kernel: BlockKernel): string => blockFitGlsl + TEXTS[kernel];
 
 interface Kernel {
   readonly program: WebGLProgram;
@@ -55,7 +57,7 @@ function startKernel(record: Gl, mem: GpuMemory, kernel: BlockKernel): void {
   const { started } = kernelsIn(mem), gl = record.gl;
   if (started.has(kernel)) return;
   const label = `block encoder ${kernel}`;
-  const program = startProgram(gl, label, BLOCK_VERTEX_GLSL, blockFitGlsl + TEXTS[kernel]);
+  const program = startProgram(gl, label, BLOCK_VERTEX_GLSL, blockEncoderGlsl(kernel));
   started.set(kernel, program);
   let root = mem;
   while (root.parent !== null) root = root.parent;
