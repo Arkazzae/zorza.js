@@ -11,6 +11,7 @@ import type { Backend } from '../gpu/backend.ts';
 import type { Caps } from '../gpu/caps.ts';
 import { checkOpen, type GpuMemory } from '../gpu/resources.ts';
 import type { Camera } from '../scene-contract/camera.ts';
+import type { CaptureTarget } from './cube-capture-types.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import type { ViewDesc, ViewRect } from '../scene-contract/views.ts';
 import type { Ambient } from './environment.ts';
@@ -184,6 +185,8 @@ export interface RenderBackend<S extends SceneCore = SceneCore, E extends Prepar
 export interface ViewSpec extends ViewDesc {
   readonly pointerMatrix?: Float32Array;
   readonly camera: Camera;
+  /** A target of the caller's own at ordinal `destination`, just past the scene's (cube-capture.ts). */
+  readonly lent?: CaptureTarget;
 }
 
 /** A backend's camera views: a list prepared at load, drawn each frame in order, released when done. */

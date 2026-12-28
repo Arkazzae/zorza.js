@@ -149,7 +149,7 @@ interface GlViews extends ViewListCore {
 
 /** The plan's inputs: each target's size, and the union of the bits of its static and dynamic samplers. */
 function planFor(record: Gl, scene: GlRenderScene, specs: readonly ViewSpec[]): ViewPlan {
-  const targets = scene.viewTargets.map((t) => ({ width: t.width, height: t.height }));
+  const targets = [...scene.viewTargets, ...specs.flatMap((v) => v.lent ?? [])].map((t) => ({ width: t.width, height: t.height }));
   const dyn = scene.dynamic.targetBits;
   const samplers = Uint32Array.from(scene.viewStaticBits, (b, t) => (b | (dyn[t] ?? 0)) >>> 0);
   return planViews(specs, { width: record.gl.drawingBufferWidth, height: record.gl.drawingBufferHeight }, targets, samplers);
@@ -303,7 +303,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
       for (let i = 0; i < views.slots.length; i++) {
         const slot = views.slots[i], spec = views.specs[i], rect = views.plan.rects[i], d = slot.dest;
         d.width = rect.width; d.height = rect.height; d.x = rect.x; d.y = rect.y;
-        d.texture = spec.destination === CANVAS ? null : scene.viewTargets[spec.destination].texture;
+        d.texture = spec.destination === CANVAS ? null : (spec.lent?.texture as GlTexture | undefined) ?? scene.viewTargets[spec.destination].texture;
         d.clear = spec.destination === CANVAS && firstCanvas;
         watchView?.(views.mem, i, t.frame);
         if (spec.destination === CANVAS) firstCanvas = false;

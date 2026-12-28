@@ -7,8 +7,8 @@ import { fail } from '../core/assert.ts';
 import { COUNT_NONE, record, release, type OwnedGpuObject } from '../gpu/resources.ts';
 import { createCamera, lookAt } from '../scene-contract/camera.ts';
 import { ALL_VISIBILITY } from '../scene-contract/views.ts';
-import type { FrameTime, RenderBackend, SceneCore, ViewListCore, ViewSpec } from './backend.ts';
-import type { CapturableScene, CaptureEngine, CaptureHalf, CaptureTarget, CubeCapture, CubeCaptureOptions } from './cube-capture-types.ts';
+import type { FrameTime, RenderBackend, SceneCore, ViewListCore } from './backend.ts';
+import type { CapturableScene, CaptureEngine, CaptureHalf, CubeCapture, CubeCaptureOptions } from './cube-capture-types.ts';
 import type { GlBackend } from './gl/renderer.ts';
 import type { Environment } from './environments.ts';
 import type { WebGpuBackend } from './webgpu-backend.ts';
@@ -20,6 +20,15 @@ export const CAPTURE_FACES: readonly (readonly [forward: readonly [number, numbe
   [[1, 0, 0], [0, 1, 0]], [[-1, 0, 0], [0, 1, 0]], [[0, 1, 0], [0, 0, -1]],
   [[0, -1, 0], [0, 0, 1]], [[0, 0, 1], [0, 1, 0]], [[0, 0, -1], [0, 1, 0]],
 ];
+
+// The last attach to each scene: the next one waits for it, whichever capture makes it.
+const turns = new WeakMap<object, Promise<void>>();
+/** Runs `job` once the attaches to `scene` before it have ended, whether they succeeded or not. */
+function inTurn(scene: object, job: () => Promise<void>): Promise<void> {
+  const run = (turns.get(scene) ?? Promise.resolve()).then(job, job);
+  turns.set(scene, run);
+  return run;
+}
 
 /**
  * Makes an environment that is captured from a scene: six faces seen from a point, filtered in place. Give
@@ -57,23 +66,15 @@ export async function createCubeCapture(engine: CaptureEngine, options: CubeCapt
   const at = Float32Array.from(position);
   const maxMip = Math.log2(size / 8), steps = 6 + maxMip + 2;
   const frame: FrameTime = { time: 0, dt: 0, frame: 0 };
-  let source: CapturableScene | null = null, core: SceneCore | null = null, list: ViewListCore | null = null, target: CaptureTarget | null = null;
+  let source: CapturableScene | null = null, core: SceneCore | null = null, list: ViewListCore | null = null;
   let next = 0, draws = 0, attaching = false, destroyed = false;
 
   // The view list is also the scene's to release, so destroying the scene frees its targets.
   let owned: OwnedGpuObject | null = null;
   const detach = (): void => {
     if (owned !== null) release(core!.mem, owned);
-    owned = null; list = null; source = null; core = null; target = null;
+    owned = null; list = null; source = null; core = null;
   };
-  // The face's view target is in the scene's list only while its view list is prepared or drawn.
-  const targets = (scene: SceneCore): CaptureTarget[] => (scene as unknown as { viewTargets: CaptureTarget[] }).viewTargets;
-  const lend = (scene: SceneCore, lent: CaptureTarget): void => { targets(scene).push(lent); };
-  const unlend = (scene: SceneCore, lent: CaptureTarget): void => {
-    const i = targets(scene).indexOf(lent);
-    if (i >= 0) targets(scene).splice(i, 1);
-  };
-
   const drawFace = (face: number): void => {
     const scene = core!, [forward, up] = CAPTURE_FACES[face];
     camera.up.set(up);
@@ -83,11 +84,9 @@ export async function createCubeCapture(engine: CaptureEngine, options: CubeCapt
     const holder = scene as unknown as { effects: unknown };
     const effects = holder.effects;
     holder.effects = null;
-    lend(scene, target!);
     try {
       views.render(list!, frame);
     } finally {
-      unlend(scene, target!);
       holder.effects = effects;
     }
     draws += backend.stats.drawCalls;
@@ -104,9 +103,11 @@ export async function createCubeCapture(engine: CaptureEngine, options: CubeCapt
       attaching = true;
       detach();
       next = 0;
-      const to = (scene as unknown as { readonly internal?: SceneCore }).internal;
-      let lent: CaptureTarget, effects: unknown, holder: { effects: unknown };
-      try {
+      // The scene is left as it is, so frames drawn while this waits show it whole: the face target travels with the
+      // view's description (ViewSpec.lent) instead of joining the scene's targets.
+      const prepare = async (): Promise<void> => {
+        if (destroyed || scene.destroyed) fail('cube capture: it or the scene was destroyed while it was prepared');
+        const to = (scene as unknown as { readonly internal?: SceneCore }).internal;
         if (to?.host === undefined) fail('cube capture: attach takes a scene of createScene');
         if (half !== null && to.host[0] !== backend) fail('cube capture: the scene belongs to another engine');
         if (to.fog?.space === 'srgb') {
@@ -115,26 +116,16 @@ export async function createCubeCapture(engine: CaptureEngine, options: CubeCapt
         [backend, time] = to.host;
         views = backend.views ?? fail('cube capture: this renderer draws no camera views');
         half ??= await makeHalf();
-        lent = half.target(to);
-        holder = to as unknown as { effects: unknown };
-        effects = holder.effects;
-      } catch (error) {
-        attaching = false;
-        throw error;
-      }
-      lend(to, lent);
-      try {
-        const spec: ViewSpec = { camera, destination: lent.index, mask };
-        holder.effects = null;
-        const preparing = views.prepare(to, [spec]);
-        const prepared = await preparing;
+        const lent = half.target(to);
+        const prepared = await views.prepare(to, [{ camera, destination: lent.index, mask, lent }]);
         if (destroyed || scene.destroyed) { views.release(prepared); fail('cube capture: it or the scene was destroyed while it was prepared'); }
-        source = scene; core = to; list = prepared; target = lent;
+        source = scene; core = to; list = prepared;
         owned = { label: 'cube capture views', destroy: () => { if (!prepared.released) views.release(prepared); } } as unknown as OwnedGpuObject;
         record(to.mem, owned, COUNT_NONE, 0);
+      };
+      try {
+        await inTurn(scene, prepare);
       } finally {
-        holder.effects = effects;
-        unlend(to, lent);
         attaching = false;
       }
     },
