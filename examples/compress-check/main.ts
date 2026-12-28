@@ -15,7 +15,9 @@
 // included. GPU errors fail the page.
 //   node tools/build.ts
 //   node tools/shot.ts --page examples/compress-check/index.html --url-params "backend=webgpu&family=astc"
-// backend=webgpu|webgl2; family=bc (default) or astc: the device starts with that block family alone.
+// backend=webgpu|webgl2; family=bc (default) or astc: the device starts with that block family alone. A device without
+// ASTC, as desktop graphics cards are, still runs the ASTC encoder: the blocks are caught on their way to the texture
+// and decoded by the packer's decoder (catchGpuBlocks, catchGlBlocks), and no panel is drawn. stats.decoded says which.
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
@@ -66,9 +68,74 @@ interface Uploaded {
 interface Device {
   readonly describe: Record<string, unknown>;
   upload(descs: readonly ResolvedTexture[], maxSize: number): Promise<Uploaded>;
+  /** Whether the device decodes the family's blocks, or the packer's decoder does in its place. */
+  readonly samples: boolean;
   /** Settles when the GPU has done what was submitted. */
   done(): Promise<void>;
   errors(): string | null;
+}
+
+/** Whole rows of a level's ASTC blocks as RGBA8 texels, by the packer's decoder. */
+function decoded(blocks: Uint8Array, width: number, height: number, srgb: boolean): Uint8Array {
+  const values = decodeAstc(blocks, width, height, 4, 4, srgb);
+  return srgb ? Uint8Array.from(values) : Uint8Array.from(values, (v) => Math.round(v / 257));
+}
+
+/**
+ * Has `device` pass for one with ASTC: a texture of it is a stand-in, and what is copied into one goes to buffers this
+ * returns the reader of. Everything the encoder records runs as it does on a device that has the family.
+ */
+function catchGpuBlocks(device: GPUDevice): (texture: GPUTexture, level: number, width: number, height: number) => Promise<Uint8Array> {
+  const caught = new WeakMap<GPUTexture, { buffer: GPUBuffer; row: number }[]>();
+  Object.defineProperty(device, 'features', { value: new Set([...device.features, 'texture-compression-astc']) });
+  const createTexture = device.createTexture.bind(device), createCommandEncoder = device.createCommandEncoder.bind(device);
+  device.createTexture = (d) => {
+    if (!d.format.startsWith('astc')) return createTexture(d);
+    const [width, height] = d.size as number[], levels: { buffer: GPUBuffer; row: number }[] = [];
+    const texture = { format: d.format, width, height, destroy() { for (const l of levels) l.buffer.destroy(); } } as unknown as GPUTexture;
+    caught.set(texture, levels);
+    return texture;
+  };
+  device.createCommandEncoder = (d) => {
+    const encoder = createCommandEncoder(d), copy = encoder.copyBufferToTexture.bind(encoder);
+    encoder.copyBufferToTexture = (from: GPUTexelCopyBufferInfo, to: GPUTexelCopyTextureInfo, size: Iterable<number> | GPUExtent3D) => {
+      const levels = caught.get(to.texture);
+      if (levels === undefined) { copy(from, to, size as GPUExtent3D); return; }
+      const row = from.bytesPerRow!, bytes = row * ((size as number[])[1] / 4);
+      const buffer = device.createBuffer({ size: bytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      encoder.copyBufferToBuffer(from.buffer, from.offset!, buffer, 0, bytes);
+      levels[to.mipLevel!] = { buffer, row };
+    };
+    return encoder;
+  };
+  return async (texture, level, width, height) => {
+    const { buffer, row } = caught.get(texture)![level], across = Math.ceil(width / 4) * 16, down = Math.ceil(height / 4);
+    await buffer.mapAsync(GPUMapMode.READ);
+    const mapped = new Uint8Array(buffer.getMappedRange()), blocks = new Uint8Array(across * down);
+    for (let y = 0; y < down; y++) blocks.set(mapped.subarray(y * row, y * row + across), y * across);
+    buffer.unmap();
+    return blocks;
+  };
+}
+
+/** As catchGpuBlocks, for a WebGL 2 context: the blocks are read out of the pixel buffer they would be uploaded from. */
+function catchGlBlocks(record: Gl): (texture: WebGLTexture, level: number) => Uint8Array {
+  const gl = record.gl, caught = new WeakMap<object, Uint8Array[]>(), formats = { COMPRESSED_RGBA_ASTC_4x4_KHR: 0x93b0, COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR: 0x93d0 };
+  Object.assign(record.caps, { astc: true });
+  const bound = (): object => gl.getParameter(gl.TEXTURE_BINDING_2D) as object;
+  const getExtension = gl.getExtension.bind(gl) as (name: string) => unknown, texStorage2D = gl.texStorage2D.bind(gl);
+  gl.getExtension = ((name: string) => (name === 'WEBGL_compressed_texture_astc' ? formats : getExtension(name))) as typeof gl.getExtension;
+  gl.texStorage2D = (target, levels, format, width, height) => {
+    if (Object.values(formats).includes(format)) caught.set(bound(), []);
+    else texStorage2D(target, levels, format, width, height);
+  };
+  // The encoder's form alone, from the buffer bound to PIXEL_UNPACK_BUFFER.
+  gl.compressedTexSubImage2D = ((_target: GLenum, level: number, _x: number, _y: number, _w: number, _h: number, _format: GLenum, size: number, offset: number) => {
+    const blocks = new Uint8Array(size);
+    gl.getBufferSubData(gl.PIXEL_UNPACK_BUFFER, offset, blocks);
+    caught.get(bound())![level] = blocks;
+  }) as typeof gl.compressedTexSubImage2D;
+  return (texture, level) => caught.get(texture)![level];
 }
 
 const READ_WGSL = /* wgsl */ `
@@ -81,14 +148,15 @@ const READ_WGSL = /* wgsl */ `
 async function startWebGpu(canvas: HTMLCanvasElement): Promise<Device> {
   const others = ['texture-compression-etc2', family === 'bc' ? 'texture-compression-astc' : 'texture-compression-bc'];
   const gpu = await createGpu(canvas, { disableFeatures: others, onError: (m) => console.error(m) });
-  if (!gpu.caps[family]) throw new Error(`webgpu: this device does not sample ${family} textures`);
-  const device = gpu.device, mips = createMipGenerator(createPipelineCache(device));
+  const samples = gpu.caps[family] === true;
+  if (!samples && family === 'bc') throw new Error('webgpu: this device does not sample bc textures');
+  const device = gpu.device, blocksOf = samples ? null : catchGpuBlocks(device), mips = createMipGenerator(createPipelineCache(device));
   const module = device.createShaderModule({ code: READ_WGSL });
   const readers = new Map(['rgba8unorm', 'rgba8unorm-srgb'].map((format) => [format, device.createRenderPipeline({
     layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: format as GPUTextureFormat }] },
   })]));
   return {
-    describe: { vendor: gpu.adapter.info.vendor, architecture: gpu.adapter.info.architecture },
+    describe: { vendor: gpu.adapter.info.vendor, architecture: gpu.adapter.info.architecture }, samples,
     errors: () => (gpu.errorCount > 0 ? gpu.lastError : null),
     done: async () => { await device.queue.onSubmittedWorkDone(); },
     async upload(descs, maxSize) {
@@ -97,6 +165,7 @@ async function startWebGpu(canvas: HTMLCanvasElement): Promise<Device> {
       return {
         mem, formats: textures.map((t) => t.format), sizes: textures.map((t) => [t.width, t.height]),
         async read(i, level, width, height) {
+          if (blocksOf !== null && textures[i].format.startsWith('astc')) return decoded(await blocksOf(textures[i], level, width, height), width, height, descs[i].colorSpace === 'srgb');
           const format = descs[i].colorSpace === 'srgb' ? 'rgba8unorm-srgb' : 'rgba8unorm', pipeline = readers.get(format)!;
           const target = device.createTexture({ size: [width, height], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
           const row = Math.ceil(width / 64) * 256;
@@ -138,7 +207,9 @@ function startWebGl2(canvas: HTMLCanvasElement): Device {
   const without = ['WEBGL_compressed_texture_etc', ...(family === 'bc' ? ['WEBGL_compressed_texture_astc'] : ['EXT_texture_compression_bptc', 'EXT_texture_compression_rgtc'])];
   const record: Gl = createGl(canvas, context, { disableExtensions: without, onError: (m) => console.error(m) });
   const gl = record.gl, caps = record.caps;
-  if (family === 'bc' ? !(caps.bptc && caps.rgtc) : !caps.astc) throw new Error(`webgl2: this device does not sample ${family} textures`);
+  const samples = family === 'bc' ? caps.bptc && caps.rgtc : caps.astc;
+  if (!samples && family === 'bc') throw new Error('webgl2: this device does not sample bc textures');
+  const blocksOf = samples ? null : catchGlBlocks(record);
   const program = gl.createProgram()!;
   for (const [type, text] of [[gl.VERTEX_SHADER, READ_VERTEX], [gl.FRAGMENT_SHADER, READ_FRAGMENT]] as const) {
     const shader = gl.createShader(type)!;
@@ -150,7 +221,7 @@ function startWebGl2(canvas: HTMLCanvasElement): Device {
   const vao = gl.createVertexArray();
   let glError: string | null = null;
   return {
-    describe: { renderer: caps.renderer },
+    describe: { renderer: caps.renderer }, samples,
     errors() {
       const e = gl.getError();
       if (e !== gl.NO_ERROR) glError ??= `GL error 0x${e.toString(16)}`;
@@ -167,6 +238,7 @@ function startWebGl2(canvas: HTMLCanvasElement): Device {
       return {
         mem, formats, sizes: textures.map((t: GlTexture) => [t.width, t.height]),
         async read(i, level, width, height) {
+          if (blocksOf !== null && formats[i].startsWith('astc')) return decoded(blocksOf(textures[i].handle, level), width, height, descs[i].colorSpace === 'srgb');
           const target = gl.createTexture(), framebuffer = gl.createFramebuffer(), out = new Uint8Array(width * height * 4);
           gl.activeTexture(gl.TEXTURE0);
           gl.bindSampler(0, null);
@@ -385,14 +457,15 @@ async function main(): Promise<void> {
   const t0 = performance.now();
   const pictures = await compare(device);
   await sides(device);
-  const drawn = await draw();
+  // An engine cannot draw with a family its device does not sample.
+  const drawn = device.samples ? await draw() : null;
   const sets = Number(params.get('time') ?? 0);
   const timed = sets > 0 ? await time(device, sets, Number(params.get('size') ?? 2048)) : null;
   await device.done();
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const gpuError = device.errors();
   if (gpuError !== null) failures.push(gpuError);
-  harness.stats = { ...device.describe, seconds: Math.round((performance.now() - t0) / 100) / 10, pictures, drawn, ...(timed === null ? {} : { timed }) };
+  harness.stats = { ...device.describe, seconds: Math.round((performance.now() - t0) / 100) / 10, decoded: device.samples ? 'device' : 'packer', pictures, drawn, ...(timed === null ? {} : { timed }) };
   if (failures.length > 0) throw new Error(`${failures.length} checks failed: ${failures.slice(0, 12).join('; ')}`);
 }
 
