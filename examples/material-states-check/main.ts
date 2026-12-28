@@ -8,6 +8,7 @@
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import type { FogDesc } from '../../src/render/fog.ts';
 import { createEngine, type Engine, type MaterialDesc, type SceneContent } from '../../src/engine.ts';
+import { areaLight } from '../../src/lights/index.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { check, diffImages, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
@@ -129,6 +130,11 @@ async function main(): Promise<void> {
   const foggy = await shot(content({ ...BASE, occlusion, secondaryUv: ['occlusion'] }), 1, fog), foggyBare = await shot(content(BASE), 1, fog);
   const inFog = diffImages(foggy.pixels, foggyBare.pixels, W, 2);
   check('in fog it still darkens', inFog.pixels > 2000 && clean(foggy, foggyBare), { pixels: inFog.pixels, errors: foggy.errors });
+  const panel = areaLight({ position: [0, 0, 1.2], direction: [0, 0, -1], width: 1.2, height: 0.6, intensity: 2, range: 40 });
+  const under = (m: MaterialDesc): SceneContent => ({ ...content(m), lights: [panel] });
+  const lamped = await shot(under({ ...BASE, occlusion, secondaryUv: ['occlusion'] })), lampedBare = await shot(under(BASE));
+  const inLamp = diffImages(lamped.pixels, lampedBare.pixels, W, 2);
+  check('under an area light it still darkens', inLamp.pixels > 2000 && clean(lamped, lampedBare), { pixels: inLamp.pixels, errors: lamped.errors });
   let refusal = '';
   try {
     await shot(content({ ...BASE, occlusion, secondaryUv: ['occlusion'] }, false, false));

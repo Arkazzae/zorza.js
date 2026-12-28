@@ -6,6 +6,8 @@ import { M_BASE_COLOR, M_EMISSIVE, REGION_CLEARCOAT } from './material-layout.ts
 
 /** Second-word bits below this one are the lobes' (lobe-layout.ts). */
 export const STATE_BITS_FIRST = 12;
+/** The family's bits: 12 to 15. From 16 the word is the shaped lights' (src/lights/lamp-bits.ts). */
+export const STATE_BITS = 0xf000;
 /** The second word's bit: the material has a separate occlusion map (MaterialDesc.occlusion). */
 export const FEATURE_AO = 1 << 12;
 /** Second word: that map samples the secondary UV stream (MaterialDesc.secondaryUv lists 'occlusion'). */

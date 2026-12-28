@@ -15,8 +15,11 @@ import { MATERIAL_FLOATS } from '../../src/render/material-layout.ts';
 import { buildResolvedMaterialTables, checkMaterialOverride, groupFeatures, materialFeatures, materialFeatures2, materialSpecular, optional, FEATURE_SECONDARY_UV } from '../../src/render/materials.ts';
 import { STATES } from '../../src/render/material-states.ts';
 import { LOBES } from '../../src/render/lobes.ts';
-import { AO_BINDING, FEATURE_AO, FEATURE_AO_UV1, GROUP_AO, REGION_STATES } from '../../src/render/state-layout.ts';
+import { LAMP_AREA, LAMP_IES, LAMP_PROJECTOR } from '../../src/lights/lamp-bits.ts';
+import { LOBE_MAP_SHIFT, LOBE_SLOTS } from '../../src/render/lobe-layout.ts';
+import { AO_BINDING, FEATURE_AO, FEATURE_AO_UV1, GROUP_AO, REGION_STATES, STATE_BITS } from '../../src/render/state-layout.ts';
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
+import '../support/material-options.ts';
 
 useStates(STATES);
 const PLAIN: MaterialDesc = { name: 'plain' };
@@ -98,4 +101,11 @@ test('with lobes and a coat the map still applies, and each family keeps its bit
   const text = optional.m!.wgsl!(forwardModuleWgsl(MODULE_SPECULAR), word2);
   assert.match(text, /brdfLobes\(/);
   assert.match(text, /textureSample\(aoTex/);
+});
+
+test('the second word: lobes, states and shaped lights keep to their own bits', () => {
+  assert.equal((FEATURE_AO | FEATURE_AO_UV1) & ~STATE_BITS, 0);
+  assert.equal(STATE_BITS & (LAMP_AREA | LAMP_IES | LAMP_PROJECTOR), 0);
+  // The lobes' highest bits are their two shared-map flags, above the maps.
+  assert.ok(LOBE_MAP_SHIFT + LOBE_SLOTS.length + 2 <= 12);
 });
