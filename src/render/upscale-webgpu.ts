@@ -1,0 +1,554 @@
+// Temporal upscaling of the single-sample main canvas camera on WebGPU: the half of `zorzajs/upscale` (upscale.ts)
+// that createUpscaler loads. It stands in front of the temporal resolve: the renderer's `post.taa` is an object with
+// the calls the frame makes on a TaaFrame, which sends them to the resolve it found there, or, while it upscales, to a
+// TaaFrame of its own, of which it uses the jitter, the velocity pass and the movers:
+//   velocity     rgba16float here: xy the motion (taa-math.ts), z the depth the same surface had in last frame's
+//                camera, which the movers know from the instance's previous pose;
+//   cs_prepare   dilated depth, motion and the disocclusion mask at raster resolution (shaders/upscale.wgsl.ts);
+//   cs_accumulate one accumulation into an output-resolution history;
+//   copy         the history goes back into the scene colour in its format (the resolve's copy), over the whole
+//                output rectangle, where the later passes read it. Sharpening is the output pass's (post.sharpen),
+//                after the history and outside it.
+// The scene colour, its depth and the scene draws stay at raster size in the top left of targets allocated at output
+// size. Passes before this one (depth hooks, the chain's before-temporal stage) work at raster size; from here on the
+// post uniform and the targets' render rectangle describe the output: the uniform is replaced by a buffer copy
+// between the passes, and depth of field gets a prefilter text that looks its depth up in the raster.
+//
+// Below native scale the scene's materials are sampled with a bias. Its pipelines are compiled a second time from the
+// biased text, put in the place of the stock ones and the static bundles recorded again; the bias is a frame value,
+// 0 except while the upscaled frame draws, so every other frame draws the same picture as before.
+//
+// Nothing here is in the graph of a game that does not import the entry. Per frame nothing is allocated.
+
+import dofWgsl from '../../shaders/post-dof.wgsl.ts';
+import forwardWgsl from '../../shaders/forward.wgsl.ts';
+import { UPSCALE_ACCUMULATE_WGSL, UPSCALE_PREPARE_WGSL } from '../../shaders/upscale.wgsl.ts';
+import { editText } from '../../shaders/edit-text.ts';
+import { fail } from '../core/assert.ts';
+import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
+import { encodeDraws } from './draw-list-webgpu.ts';
+import type { DrawList } from './draw-list.ts';
+import { DEPTH_FORMAT, ensureForwardVariants, pipelinesFor, type ForwardPipelines } from './forward-pipelines.ts';
+import { FRAME_TYPICAL, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
+import { F_JITTER } from './material-layout.ts';
+import { PipelineTable } from './pipeline-table.ts';
+import { PostStruct, POST_FLOATS, FLAG_DOF, type PostSettings } from './post-settings.ts';
+import { loadTaa, type Renderer, type RenderScene } from './renderer.ts';
+import { f32Index } from './struct-layout.ts';
+import type { RenderTargets } from './targets.ts';
+import {
+  createTaaFrame, createTaaMovers, encodeTaaMovers, prepareTaaCopy, releaseTaaFrame, type TaaFrame,
+} from './taa-frame.ts';
+import { encodeTaaPass, resizeTaaPass } from './taa.ts';
+import { TAA_INVALID_VELOCITY, TAA_RG11B10_CHROMA, taaSource, TP_PREV } from './taa-math.ts';
+import {
+  historyLimit, UPSCALE_PARAMS, UP_BLEND, UP_JITTER, UP_PREV, UP_RECT, UP_REPROJECT,
+} from './upscale-math.ts';
+import type { Upscaler } from './upscale.ts';
+
+/** The handle's fields as this half writes them (upscale.ts hands it out as an Upscaler). */
+export interface UpscalerState {
+  enabled: boolean;
+  active: boolean;
+  reason: Upscaler['reason'];
+  mipBias: number;
+  /** For the engine's own comparison page: resolve with the old history instead. */
+  control?: boolean;
+  remove(): void;
+}
+
+const COMPUTE = 4, FRAGMENT = 2;
+const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
+const P_SCENE_UV = f32Index(PostStruct, 'sceneUv');
+const P_SCENE_SIZE = f32Index(PostStruct, 'sceneSize');
+const P_MISC = f32Index(PostStruct, 'misc');
+const P_BLOOM = f32Index(PostStruct, 'bloom');
+// The w of adapt and of dof, unused by the stock texts: the raster over the output, for depth of field's lookup.
+const P_RASTER_X = f32Index(PostStruct, 'adapt') + 3;
+const P_RASTER_Y = f32Index(PostStruct, 'dof') + 3;
+
+const VELOCITY_FORMAT: GPUTextureFormat = 'rgba16float';
+const MOTION_ALONE = `  return vec4f(min(motion.x, ${float(TAA_INVALID_VELOCITY)}), motion.y, 0.0, 0.0);`;
+const withDepth = (z: string): string => `  return vec4f(min(motion.x, ${float(TAA_INVALID_VELOCITY)}), motion.y, ${z}, 0.0);`;
+
+/** The velocity passes' texts, the camera's and the movers', made to keep the previous depth (z). */
+export function velocityDepthWgsl(text: string): string {
+  return editText(text, [[MOTION_ALONE, withDepth(text.includes('in.was') ? 'in.was.z / in.was.w' : 'prev.z / prev.w'), 1]], 'upscale: velocity');
+}
+
+/**
+ * A forward text whose material textures are sampled with the bias in frame.jitter.z, log2(raster / output) - 1 below
+ * native scale and 0 otherwise. A material shader's and a hook's own textures keep their own lookups.
+ */
+export function materialBiasWgsl(text: string, what: string): string {
+  const out = editText(text, [[/textureSample\((\w+), materialSampler, /g, 'materialSample($1, ', [0, 64]]], what);
+  return out === text ? text : `${out}
+fn materialSample(t: texture_2d<f32>, uv: vec2f) -> vec4f { return textureSampleBias(t, materialSampler, uv, frame.jitter.z); }
+`;
+}
+
+/** The bias of a raster `scale` of the output per axis (the plan's log2(raster / output) - 1 below native). */
+export function materialBias(scale: number): number {
+  return scale < 1 ? Math.log2(scale) - 1 : 0;
+}
+
+/**
+ * Depth of field's prefilter when the colour is at output size and the depth still at raster size: its depth texels
+ * come from the raster position under the output uv.
+ */
+export function upscaleDofWgsl(): string {
+  return editText(dofWgsl, [
+    ['  let hi = vec2i(post.sceneSize.zw) - 1;\n  let p = vec2i(floor(suv * post.sceneSize.xy - 0.5));',
+      '  let raster = vec2f(post.adapt.w, post.dof.w) * post.sceneSize.zw;\n  let hi = vec2i(raster) - 1;\n  let p = vec2i(floor(v.uv * raster - 0.5));', 1],
+  ], 'upscale: depth of field');
+}
+
+/**
+ * The engine's device with other shader texts or colour formats: what a pipeline cache of its own compiles through.
+ * Layouts, buffers and textures are the engine's device's, so what it makes binds with the engine's.
+ */
+function editedDevice(
+  real: GPUDevice, code: (text: string) => string, pipeline: (d: GPURenderPipelineDescriptor) => GPURenderPipelineDescriptor,
+): GPUDevice {
+  return {
+    queue: real.queue, limits: real.limits, features: real.features,
+    createShaderModule: (d: GPUShaderModuleDescriptor) => real.createShaderModule({ label: d.label, code: code(d.code) }),
+    createRenderPipelineAsync: (d: GPURenderPipelineDescriptor) => real.createRenderPipelineAsync(pipeline(d)),
+    createBindGroupLayout: (d: GPUBindGroupLayoutDescriptor) => real.createBindGroupLayout(d),
+    createPipelineLayout: (d: GPUPipelineLayoutDescriptor) => real.createPipelineLayout(d),
+    createBindGroup: (d: GPUBindGroupDescriptor) => real.createBindGroup(d),
+    createBuffer: (d: GPUBufferDescriptor) => real.createBuffer(d),
+    createTexture: (d: GPUTextureDescriptor) => real.createTexture(d),
+    createSampler: (d?: GPUSamplerDescriptor) => real.createSampler(d),
+    createCommandEncoder: (d?: GPUCommandEncoderDescriptor) => real.createCommandEncoder(d),
+  } as unknown as GPUDevice;
+}
+
+/** A cache of its own modules and pipelines whose layouts, load bracket and counts are the engine's cache's. */
+function editedCache(base: PipelineCache, device: GPUDevice): PipelineCache {
+  return {
+    device, shaderModules: new Map(), renderPipelines: new Map(),
+    bindGroupLayouts: base.bindGroupLayouts, pipelineLayouts: base.pipelineLayouts, checks: base.checks,
+    get frozen() { return base.frozen; }, set frozen(v) { base.frozen = v; },
+    get loading() { return base.loading; }, set loading(v) { base.loading = v; },
+    get lateCreations() { return base.lateCreations; }, set lateCreations(v) { base.lateCreations = v; },
+    get pipelineCount() { return base.pipelineCount; }, set pipelineCount(v) { base.pipelineCount = v; },
+  };
+}
+
+interface Sizes { rw: number; rh: number; jx: number; jy: number }
+
+/**
+ * Compiles the passes and stands in front of the temporal resolve (load time). `mem` is the upscaler's own scope,
+ * `handle` what the game holds. Returns what puts the renderer back.
+ */
+export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMemory, handle: UpscalerState): Promise<() => void> {
+  await loadTaa(r, r.colorFormat);
+  const loaded = r.post.taa;
+  if (loaded === null) fail('createUpscaler: the temporal resolve did not load');
+  const stock: TaaFrame = loaded;
+  const cache = r.cache, device = r.device, post = r.post;
+  beginLoad(cache);
+  try {
+    const velocity = editedCache(cache, editedDevice(device, (text) => velocityDepthWgsl(text), (d) => ({
+      ...d,
+      fragment: d.fragment && {
+        ...d.fragment,
+        targets: [...d.fragment.targets].map((t) => (t?.format === 'rg16float' ? { ...t, format: VELOCITY_FORMAT } : t)),
+      },
+    })));
+    const up = await createTaaFrame(velocity, mem, post.settings.taaBlend, r.colorFormat);
+    up.settings = post.settings;
+    await createTaaMovers(up, mem, r.forward);
+    const uniform: GPUBindGroupLayoutEntry = { binding: 0, visibility: COMPUTE, buffer: { type: 'uniform' } };
+    const texture = (binding: number, sampleType: GPUTextureSampleType = 'unfilterable-float'): GPUBindGroupLayoutEntry =>
+      ({ binding, visibility: COMPUTE, texture: { sampleType } });
+    const storage = (binding: number, format: GPUTextureFormat): GPUBindGroupLayoutEntry =>
+      ({ binding, visibility: COMPUTE, storageTexture: { access: 'write-only', format } });
+    const prepareLayout = bindGroupLayout(cache, 'post.upscale.prepare', [
+      uniform, texture(1, 'depth'), texture(2), texture(3), storage(4, 'r32float'), storage(5, 'rgba16float'),
+    ]);
+    const accumulateLayout = bindGroupLayout(cache, 'post.upscale.accumulate', [
+      uniform, texture(1, 'float'), texture(2), texture(3, 'float'), texture(4, 'uint'),
+      { binding: 5, visibility: COMPUTE, sampler: { type: 'filtering' } }, storage(6, 'rgba16float'), storage(7, 'r32uint'),
+    ]);
+    // The pipeline cache holds render pipelines; these two count as it counts them.
+    const make = (name: string, code: string, layout: GPUBindGroupLayout, entryPoint: string): Promise<GPUComputePipeline> => {
+      if (cache.frozen && cache.loading === 0) cache.lateCreations++;
+      cache.pipelineCount++;
+      return device.createComputePipelineAsync({
+        label: name, layout: pipelineLayout(cache, name, [layout]), compute: { module: shaderModule(cache, name, code), entryPoint },
+      });
+    };
+    const dofLayout = bindGroupLayout(cache, 'post.upscale.dof', [
+      { binding: 0, visibility: FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 2, visibility: FRAGMENT, texture: { sampleType: 'depth' } },
+      { binding: 3, visibility: FRAGMENT, sampler: { type: 'filtering' } },
+    ]);
+    const dofPrefilter = (): Promise<GPURenderPipeline> => {
+      const module = shaderModule(cache, 'post.upscale.dof', upscaleDofWgsl());
+      return renderPipeline(cache, 'post.upscale.dof', {
+        layout: pipelineLayout(cache, 'post.upscale.dof', [dofLayout]),
+        vertex: { module, entryPoint: 'vs_fullscreen' },
+        fragment: { module, entryPoint: 'fs_dof_prefilter', targets: [{ format: 'rgba16float' }] },
+        primitive: { topology: 'triangle-list' },
+      });
+    };
+    const [prepared, accumulate, prefilter] = await Promise.all([
+      make('post.upscale.prepare', UPSCALE_PREPARE_WGSL, prepareLayout, 'cs_prepare'),
+      make('post.upscale.accumulate', UPSCALE_ACCUMULATE_WGSL, accumulateLayout, 'cs_accumulate'),
+      post.knobs.depthOfField ? dofPrefilter() : null,
+    ]);
+    const sampler = device.createSampler({ label: 'upscale history', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+    const params = createBuffer(device, mem, 'upscale params', UPSCALE_PARAMS.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    const outputPost = createBuffer(device, mem, 'upscale post', PostStruct.size, GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
+    const data = new Float32Array(UPSCALE_PARAMS.size >> 2), postData = new Float32Array(POST_FLOATS);
+
+    // Raster size: dilated depth (two, so last frame's stays) and motion. Output size: two histories and two metas.
+    const textures: GPUTexture[] = [];
+    let dilated: GPUTextureView[] = [], history: GPUTextureView[] = [], meta: GPUTextureView[] = [], motion: GPUTextureView | null = null;
+    let ow = 0, oh = 0, raw = 0, rah = 0, write = 0, valid = false;
+    const last: Sizes = { rw: 0, rh: 0, jx: 0, jy: 0 };
+    const prepareGroups: (GPUBindGroup | null)[] = [null, null], accumulateGroups: (GPUBindGroup | null)[] = [null, null];
+    const copyGroups: (GPUBindGroup | null)[] = [null, null];
+    let boundColor: GPUTextureView | null = null, boundDepth: GPUTextureView | null = null, boundVelocity: GPUTextureView | null = null;
+    let copyDesc: GPURenderPassDescriptor | null = null, copyTarget: GPUTextureView | null = null;
+    let dofGroup: GPUBindGroup | null = null, dofColor: GPUTextureView | null = null;
+    const computeDesc: GPUComputePassDescriptor = { label: 'upscale prepare and accumulate' };
+    /** The benchmark's control: the old resolve's history is allocated instead. */
+    let control = false;
+    /** The upscaler draws this frame; else the resolve it found does. */
+    let upscaling = false;
+    /** Frames drawn while upscaling, for the chain (ChainTemporal.viewScale). */
+    let rasterWidth = 0;
+    /** The largest render scale of the targets before the output's size was asked of them. */
+    let scaled: { t: RenderTargets; maxScale: number } | null = null;
+
+    const drop = (m: GpuMemory): void => {
+      for (let i = 0; i < textures.length; i++) releaseTexture(m, textures[i]);
+      textures.length = 0; dilated = []; history = []; meta = []; motion = null;
+      prepareGroups[0] = prepareGroups[1] = accumulateGroups[0] = accumulateGroups[1] = copyGroups[0] = copyGroups[1] = null;
+      boundColor = boundDepth = boundVelocity = null; copyDesc = null; copyTarget = null; dofGroup = null; dofColor = null;
+      ow = oh = raw = rah = 0; valid = false;
+    };
+
+    const allocate = (t: RenderTargets): void => {
+      drop(mem);
+      const usage = GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING;
+      const view = (label: string, format: GPUTextureFormat, width: number, height: number, extra = 0): GPUTextureView => {
+        const texture = createTexture(device, mem, { label, size: [width, height], format, usage: usage | extra }, true);
+        textures.push(texture);
+        return texture.createView();
+      };
+      try {
+        // The scene targets' size: the raster never exceeds it, so a change of render scale allocates nothing.
+        if (!control) {
+          dilated = [view('upscale depth 0', 'r32float', t.width, t.height), view('upscale depth 1', 'r32float', t.width, t.height)];
+          motion = view('upscale motion', 'rgba16float', t.width, t.height);
+          history = [view('upscale history 0', 'rgba16float', t.canvasWidth, t.canvasHeight), view('upscale history 1', 'rgba16float', t.canvasWidth, t.canvasHeight)];
+          meta = [view('upscale meta 0', 'r32uint', t.canvasWidth, t.canvasHeight), view('upscale meta 1', 'r32uint', t.canvasWidth, t.canvasHeight)];
+        } else {
+          resizeTaaPass(device, mem, up.pass, t.width, t.height);
+          const previous = createTexture(device, mem, {
+            label: 'upscale control previous depth', size: [t.width, t.height], format: DEPTH_FORMAT, usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING,
+          }, true);
+          textures.push(previous);
+          up.previousDepth = previous;
+          up.pass.previousDepth = previous.createView();
+        }
+        up.velocity = createTexture(device, mem, {
+          label: 'upscale velocity', size: [t.width, t.height], format: VELOCITY_FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+        }, true);
+      } catch (error) {
+        drop(mem);
+        throw error;
+      }
+      up.velocityView = up.velocity.createView();
+      up.velocityDesc = { label: 'taa velocity', colorAttachments: [{ view: up.velocityView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } }] };
+      up.width = t.width; up.height = t.height;
+      ow = t.canvasWidth; oh = t.canvasHeight; raw = t.width; rah = t.height;
+    };
+
+    /** Stops upscaling: the textures go and depth of field reads its own prefilter again. */
+    const stop = (): void => {
+      if (!upscaling) return;
+      upscaling = false;
+      up.outputWidth = 0;
+      drop(mem);
+      releaseTaaFrame(mem, up);
+      const dof = post.dof;
+      if (dof !== null && dof.pipelines[0] !== dof.prefilter) {
+        (dof.pipelines as GPURenderPipeline[])[0] = dof.prefilter;
+        dof.sceneView = null; // resizeDofPass makes its groups again.
+      }
+    };
+
+    const group = (parity: number, t: RenderTargets): void => {
+      const color = t.sceneView!, depth = t.sceneDepthView!, velocity = up.velocityView!;
+      if (color !== boundColor || depth !== boundDepth || velocity !== boundVelocity) {
+        prepareGroups[0] = prepareGroups[1] = accumulateGroups[0] = accumulateGroups[1] = null;
+        boundColor = color; boundDepth = depth; boundVelocity = velocity;
+      }
+      if (prepareGroups[parity] !== null) return;
+      const other = parity ^ 1, buffer = { buffer: params };
+      prepareGroups[parity] = device.createBindGroup({ label: 'upscale prepare', layout: prepareLayout, entries: [
+        { binding: 0, resource: buffer }, { binding: 1, resource: depth }, { binding: 2, resource: velocity },
+        { binding: 3, resource: dilated[other] }, { binding: 4, resource: dilated[parity] }, { binding: 5, resource: motion! },
+      ] });
+      accumulateGroups[parity] = device.createBindGroup({ label: 'upscale accumulate', layout: accumulateLayout, entries: [
+        { binding: 0, resource: buffer }, { binding: 1, resource: color }, { binding: 2, resource: motion! },
+        { binding: 3, resource: history[other] }, { binding: 4, resource: meta[other] }, { binding: 5, resource: sampler },
+        { binding: 6, resource: history[parity] }, { binding: 7, resource: meta[parity] },
+      ] });
+      copyGroups[parity] = device.createBindGroup({ label: 'upscale copy', layout: stock.copyLayout, entries: [{ binding: 2, resource: history[parity] }] });
+    };
+
+    const copyBack = (encoder: GPUCommandEncoder, t: RenderTargets, from: GPUBindGroup): void => {
+      const scene = t.sceneView!;
+      if (copyDesc === null || copyTarget !== scene) {
+        copyDesc = { label: 'upscale copy', colorAttachments: [{ view: scene, loadOp: 'load', storeOp: 'store' }] };
+        copyTarget = scene;
+      }
+      const pass = encoder.beginRenderPass(copyDesc);
+      pass.setPipeline(stock.copyPipelines.get(t.colorFormat)!);
+      pass.setBindGroup(0, from);
+      pass.setScissorRect(0, 0, ow, oh);
+      pass.draw(3);
+      pass.end();
+    };
+
+    /** From here on the frame is at output size: the targets' rectangle, the post uniform, depth of field's depth. */
+    const toOutput = (encoder: GPUCommandEncoder, t: RenderTargets, rw: number, rh: number): void => {
+      postData.set(post.f32);
+      postData[P_SCENE_UV] = ow / t.width; postData[P_SCENE_UV + 1] = oh / t.height;
+      postData[P_SCENE_UV + 2] = ow >= t.width ? 1 : (ow - 0.5) / t.width;
+      postData[P_SCENE_UV + 3] = oh >= t.height ? 1 : (oh - 0.5) / t.height;
+      postData[P_SCENE_SIZE + 2] = ow; postData[P_SCENE_SIZE + 3] = oh;
+      postData[P_MISC + 3] = 1;
+      const bloom = post.bloom;
+      postData[P_BLOOM + 2] = Math.min(1, (0.5 * ow) / Math.max(1, bloom?.width ?? 1)) / t.width;
+      postData[P_BLOOM + 3] = Math.min(1, (0.5 * oh) / Math.max(1, bloom?.height ?? 1)) / t.height;
+      postData[P_RASTER_X] = rw / ow; postData[P_RASTER_Y] = rh / oh;
+      device.queue.writeBuffer(outputPost, 0, postData.buffer, 0, PostStruct.size);
+      // The passes before this one read the raster's values; the copy runs between them and the rest.
+      encoder.copyBufferToBuffer(outputPost, 0, post.buffer, 0, PostStruct.size);
+      t.renderWidth = ow; t.renderHeight = oh;
+      const dof = post.dof;
+      if ((post.flags & FLAG_DOF) !== 0 && dof !== null && prefilter !== null) {
+        (dof.pipelines as GPURenderPipeline[])[0] = prefilter;
+        if (dofGroup === null || dof.groups[0] !== dofGroup || dofColor !== dof.sceneView) {
+          dofColor = dof.sceneView;
+          dofGroup = device.createBindGroup({ label: 'upscale dof', layout: dofLayout, entries: [
+            { binding: 0, resource: { buffer: post.buffer } }, { binding: 1, resource: dof.sceneView! },
+            { binding: 2, resource: dof.depthView! }, { binding: 3, resource: dof.sampler },
+          ] });
+          dof.groups[0] = dofGroup;
+        }
+      }
+    };
+
+    const say = (active: boolean, reason: UpscalerState['reason']): void => {
+      handle.active = active; handle.reason = reason; handle.mipBias = 0;
+    };
+
+    const prepare = (m: GpuMemory, s: PostSettings, t: RenderTargets): boolean => {
+      const bench = handle.control;
+      const reason = !handle.enabled ? '' : s.dynamicResolution ? 'dynamic-resolution' : null;
+      if (reason !== null) {
+        stop();
+        const on = stock.prepare(device, m, s, t);
+        say(false, reason);
+        return on;
+      }
+      // Targets to make again (the next frame): depth that can be read; colour of the output's size, which a tier that
+      // allocates smaller ones does not give; and, for the benchmark's control, depth that can be copied.
+      if (!t.depthReadable) { t.depthReadable = true; t.canvasWidth = 0; }
+      if (t.maxScale < 1) {
+        scaled = { t, maxScale: t.maxScale };
+        (t as { maxScale: number }).maxScale = 1; t.canvasWidth = 0;
+      }
+      if (bench === true && !t.copyDepth) { t.copyDepth = true; t.canvasWidth = 0; }
+      // A scene of another colour format (display-space fog) needs its copy made first.
+      if (!stock.copyPipelines.has(t.colorFormat)) {
+        prepareTaaCopy(stock, t.colorFormat).catch((error: unknown) => r.reportError(`upscaler: ${String(error)}`));
+      }
+      if (t.canvasWidth === 0 || !stock.copyPipelines.has(t.colorFormat)) {
+        stop();
+        say(false, 'loading');
+        return false;
+      }
+      if (!upscaling) {
+        releaseTaaFrame(m, stock);
+        upscaling = true;
+        up.reset = true;
+      }
+      if (raw !== t.width || rah !== t.height || ow !== t.canvasWidth || oh !== t.canvasHeight || control !== (bench === true) || up.velocity === null) {
+        control = bench === true;
+        allocate(t);
+        up.reset = true;
+      }
+      up.outputWidth = ow;
+      rasterWidth = t.renderWidth;
+      say(true, '');
+      return true;
+    };
+
+    const encode = (encoder: GPUCommandEncoder, t: RenderTargets): void => {
+      const rw = t.renderWidth, rh = t.renderHeight, depth = t.sceneDepthView!;
+      // The velocity pass, as encodeTaaFrame (taa-frame.ts) records it, then the movers over it.
+      device.queue.writeBuffer(up.velocityParams, 0, up.velocityData.buffer, up.velocityData.byteOffset, up.velocityData.byteLength);
+      if (up.velocityGroup === null || up.velocityDepth !== depth) {
+        up.velocityGroup = device.createBindGroup({
+          label: 'taa velocity', layout: up.velocityLayout,
+          entries: [{ binding: 0, resource: { buffer: up.velocityParams } }, { binding: 1, resource: depth }],
+        });
+        up.velocityDepth = depth;
+      }
+      const v = encoder.beginRenderPass(up.velocityDesc!);
+      v.setPipeline(up.velocityPipeline);
+      v.setBindGroup(0, up.velocityGroup);
+      v.setScissorRect(0, 0, Math.min(rw, up.width), Math.min(rh, up.height));
+      v.draw(3);
+      v.end();
+      encodeTaaMovers(up, encoder, depth, rw, rh);
+      // A background picture stays where it is on screen (background-common.ts lock).
+      up.scene?.dynamic.sky?.lock(up.reproject);
+      if (control) {
+        // The prepared views' resolve, as a native temporal texture view runs it: Catmull-Rom below full scale, depth
+        // history, the views' current weight (9w / (4 + 5w) of taaBlend).
+        const scale = rw < ow;
+        taaSource(up.pass.data, up, rw, rh, scale);
+        const blend = post.settings.taaBlend, current = blend > 0 && blend <= 1 ? blend : 0.1;
+        up.pass.data[TP_PREV + 2] = 9 * current / (4 + 5 * current);
+        const inputs = up.inputs;
+        inputs.color = t.sceneView!; inputs.format = t.colorFormat; inputs.depth = depth; inputs.velocity = up.velocityView!;
+        inputs.renderWidth = ow; inputs.renderHeight = oh; inputs.reproject = up.reproject; inputs.reset = up.reset;
+        const resolved = encodeTaaPass(up.pass, encoder, inputs);
+        const c = up.depthCopy;
+        c.from.texture = t.sceneDepth!; c.to.texture = up.previousDepth!; c.size[0] = up.width; c.size[1] = up.height;
+        encoder.copyTextureToTexture(c.from, c.to, c.size);
+        const w = up.pass.views[0] === resolved ? 0 : 1;
+        copyGroups[w] ??= device.createBindGroup({ label: 'upscale control copy', layout: stock.copyLayout, entries: [{ binding: 2, resource: resolved }] });
+        copyBack(encoder, t, copyGroups[w]!);
+      } else {
+        const fresh = up.reset || !valid;
+        const d = data;
+        d[UP_RECT] = rw; d[UP_RECT + 1] = rh; d[UP_RECT + 2] = ow; d[UP_RECT + 3] = oh;
+        d[UP_PREV] = fresh ? rw : last.rw; d[UP_PREV + 1] = fresh ? rh : last.rh; d[UP_PREV + 2] = ow; d[UP_PREV + 3] = oh;
+        d[UP_JITTER] = up.jitterX; d[UP_JITTER + 1] = up.jitterY; d[UP_JITTER + 2] = last.jx; d[UP_JITTER + 3] = last.jy;
+        d[UP_BLEND] = historyLimit(post.settings.taaBlend); d[UP_BLEND + 1] = fresh ? 1 : 0;
+        d[UP_BLEND + 2] = Math.ceil(8 * (ow * ow) / (rw * rw)); d[UP_BLEND + 3] = t.colorFormat === 'rg11b10ufloat' ? TAA_RG11B10_CHROMA : 0;
+        d.set(up.reproject, UP_REPROJECT);
+        device.queue.writeBuffer(params, 0, d.buffer, 0, UPSCALE_PARAMS.size);
+        group(write, t);
+        const pass = encoder.beginComputePass(computeDesc);
+        pass.setPipeline(prepared);
+        pass.setBindGroup(0, prepareGroups[write]!);
+        pass.dispatchWorkgroups(Math.ceil(rw / 8), Math.ceil(rh / 8));
+        pass.setPipeline(accumulate);
+        pass.setBindGroup(0, accumulateGroups[write]!);
+        pass.dispatchWorkgroups(Math.ceil(ow / 8), Math.ceil(oh / 8));
+        pass.end();
+        copyBack(encoder, t, copyGroups[write]!);
+        write ^= 1;
+        valid = true;
+      }
+      last.rw = rw; last.rh = rh; last.jx = up.jitterX; last.jy = up.jitterY;
+      up.reset = false;
+      up.frames++;
+      toOutput(encoder, t, rw, rh);
+      // The bias is this frame's alone: the uniform was uploaded with it, and the views that share the array write no bias.
+      r.frame.f32[F_JITTER + 2] = 0;
+    };
+
+    // The members the frame, the screen chain and the views call or read on post.taa.
+    const active = (): TaaFrame => (upscaling ? up : stock);
+    const front = {
+      get record() { return active().record; },
+      get scene() { return active().scene; },
+      set scene(value: RenderScene | null) { stock.scene = value; up.scene = value; },
+      get width() { return active().width; },
+      get frames() { return active().frames; },
+      get reproject() { return active().reproject; },
+      get velocityView() { return active().velocityView; },
+      // Below 1 the after-temporal passes of the screen chain work at output size (screen-chain-shared.ts atOutputSize).
+      get viewScale() { return upscaling ? rasterWidth / ow : 0; },
+      prepare: (_device: GPUDevice, m: GpuMemory, s: PostSettings, t: RenderTargets) => prepare(m, s, t),
+      encode: (encoder: GPUCommandEncoder, t: RenderTargets) => (upscaling ? encode(encoder, t) : stock.encode(encoder, t)),
+      begin: (...args: Parameters<TaaFrame['begin']>) => {
+        active().begin(...args);
+        const [, , , rw, , f, , on] = args;
+        const bias = upscaling && on ? materialBias(rw / ow) : 0;
+        f[F_JITTER + 2] = bias;
+        handle.mipBias = bias;
+      },
+      snapshot: (s: RenderScene, hold?: boolean) => active().snapshot(s, hold),
+      cut: () => { stock.cut(); up.cut(); },
+      forScene: async (s: RenderScene) => {
+        await Promise.all([stock.forScene(s), up.forScene(s)]);
+        await biasScene(s);
+      },
+    };
+
+    /**
+     * Compiles the pipelines of the scene's materials from the biased text, puts them where the stock ones are and records
+     * its static bundles again. Load time; a variant an edit adds later keeps the stock text, so has no bias.
+     */
+    const biased = new Set<string>();
+    let biasCache: PipelineCache | null = null, biasModule: GPUShaderModule | null = null;
+    const biasScene = async (s: RenderScene): Promise<void> => {
+      const frameSet = s.frameSet, table = pipelinesFor(r.forward, frameSet), todo: number[] = [];
+      table.pages.forEach((page, p) => page.forEach((_, i) => {
+        const variant = p * 256 + i;
+        if (!biased.has(`${frameSet}:${variant}`)) todo.push(variant);
+      }));
+      if (todo.length > 0) {
+        biasCache ??= editedCache(cache, editedDevice(device, (text) => materialBiasWgsl(text, 'upscale: material bias'), (d) => d));
+        biasModule ??= shaderModule(biasCache, `forward${frameSetName(FRAME_TYPICAL)}`, frameSpecializedWgsl(forwardWgsl, FRAME_TYPICAL, 'forward'));
+        const shadow: ForwardPipelines = { ...r.forward, cache: biasCache, module: biasModule, pipelines: new PipelineTable(), byFrame: new Map() };
+        await ensureForwardVariants(shadow, todo, frameSet);
+        const made = pipelinesFor(shadow, frameSet);
+        for (const variant of todo) {
+          table.set(variant, made.get(variant)!);
+          biased.add(`${frameSet}:${variant}`);
+        }
+      }
+      if (!s.mem.released) recordStatics(device, s);
+    };
+
+    await front.forScene(scene);
+    await shaderChecks(cache);
+    if (mem.released || r.mem.released) fail('createUpscaler: the scene was destroyed while the upscaler loaded');
+
+    r.post.taa = front as unknown as TaaFrame;
+    return () => {
+      stop();
+      if (scaled !== null) {
+        (scaled.t as { maxScale: number }).maxScale = scaled.maxScale;
+        scaled.t.canvasWidth = 0;
+      }
+      r.frame.f32[F_JITTER + 2] = 0;
+      if (r.post.taa === (front as unknown as TaaFrame)) r.post.taa = stock;
+    };
+  } finally {
+    endLoad(cache);
+  }
+}
+
+/** Records the scene's static chunk bundles again, in place, from the pipelines its table holds now. */
+function recordStatics(device: GPUDevice, scene: RenderScene): void {
+  const world = scene.world;
+  const record = (list: DrawList, chunk: number, bundles: GPURenderBundle[] | null): void => {
+    if (bundles === null) return;
+    const encoder = device.createRenderBundleEncoder({ label: `static.chunk${chunk}.biased`, colorFormats: [scene.colorFormat], depthStencilFormat: DEPTH_FORMAT });
+    encodeDraws(encoder, list, 0, list.count, scene.edits?.statics.chunkResources[chunk] ?? world.resources);
+    bundles[0] = encoder.finish();
+  };
+  for (let c = 0; c < world.chunkCount; c++) {
+    record(world.casterLists[c], c, world.opaqueBundles[c]);
+    record(world.blendLists[c], c, world.blendBundles[c]);
+  }
+}
