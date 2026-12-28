@@ -676,6 +676,12 @@ export function buildMaterialTables(
 }
 
 /**
+ * The second UV streams of a build: its meshes, each of which is then checked to have the stream its materials read;
+ * true or false alone where no mesh is added (an edit).
+ */
+export type MeshStreams = boolean | ResolvedContent['meshes'];
+
+/**
  * `hooks`: the scene's registered hooks by name (hooks.ts HookRegistry.byName), which MaterialDesc.hook names; null
  * where hooks are not drawn, so a material naming one is refused. `editable`: the scene takes edits, whose materials may
  * name any of its hooks, so the hook parameters' region and tables are there when one of the hooks declares any, whether
@@ -683,7 +689,7 @@ export function buildMaterialTables(
  * plain materials alone has not loaded.
  */
 export function buildResolvedMaterialTables(
-  descs: readonly ResolvedMaterial[], textureCount: number, fog: FogSpace | null, glassFallback: boolean, needsSecondary = false,
+  descs: readonly ResolvedMaterial[], textureCount: number, fog: FogSpace | null, glassFallback: boolean, secondary: MeshStreams = false,
   hooks: ReadonlyMap<string, MaterialHook> | null = null, editable = false,
 ): MaterialTables {
   const n = descs.length, options = materialOptions.m;
@@ -709,7 +715,7 @@ export function buildResolvedMaterialTables(
     unseen: new Float64Array(n * 6), unseenIdentity: new Uint8Array(n), hookOf: new Uint8Array(n), noCastOf: new Uint8Array(n),
   };
   // Regions of N blocks up to the highest one a material uses; one, as it always was, when none needs more.
-  const data = tables.data = new Float32Array(MATERIAL_FLOATS * n * (options ? options.open(tables, descs, all, hooks, needsSecondary, editable) : 1));
+  const data = tables.data = new Float32Array(MATERIAL_FLOATS * n * (options ? options.open(tables, descs, all, hooks, secondary, editable) : 1));
   for (let i = 0; i < n; i++) {
     const m = descs[i], so = placements[i].fold;
     const o = i * MATERIAL_FLOATS;

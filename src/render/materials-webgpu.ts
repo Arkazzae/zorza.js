@@ -13,7 +13,7 @@ import {
   CLAMP_SAMPLER_KEY, DEFAULT_SAMPLER_KEY, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
   FEATURE_TRANSMISSION_MAP, GROUP_ABSENT_SHIFT, NO_HOOK_TEXTURES, buildResolvedMaterialTables, featureSpecular, groupFeatures, materialFeatures2, optional,
   materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, samplerKey,
-  materialOptions, dirtyRun, nextDirtyRun, type MaterialHook, type MaterialSet, type SamplerState,
+  materialOptions, dirtyRun, nextDirtyRun, type MaterialHook, type MaterialSet, type MeshStreams, type SamplerState,
 } from './materials.ts';
 
 /**
@@ -209,11 +209,11 @@ export function makeMaterialGroup(
 export function createMaterialSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, defaults: MaterialDefaults,
   descs: readonly ResolvedMaterial[], textureDescs: readonly Pick<ResolvedTexture, 'name' | 'usage' | 'target'>[], textures: readonly GPUTexture[],
-  featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog: FogSpace | null = null, glassFallback = false, needsSecondary = false,
+  featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog: FogSpace | null = null, glassFallback = false, secondary: MeshStreams = false,
   hooks: ReadonlyMap<string, MaterialHook> | null = null, capacity = descs.length,
 ): MaterialSet<GPUBuffer, GPUBindGroup> {
   const n = descs.length;
-  const own = buildResolvedMaterialTables(descs, textures.length, fog, glassFallback, needsSecondary, hooks, capacity > n);
+  const own = buildResolvedMaterialTables(descs, textures.length, fog, glassFallback, secondary, hooks, capacity > n);
   // Room for more only in an editable scene, whose build loaded the options' code (materials.ts needsMaterialOptions).
   const tables = capacity === n ? own : materialOptions.m!.capacity(own, n, capacity);
   const { data, featuresOf, features2Of, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names, animatedOf, unseen, unseenIdentity } = tables;

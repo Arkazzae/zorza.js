@@ -10,7 +10,7 @@ import { fail } from '../core/assert.ts';
 import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
 import type { BindingDef } from './bindings.ts';
 import type { MaterialClearcoat, MaterialDesc, MaterialGlass, MaterialSpecular } from '../scene-contract/content-types.ts';
-import type { ResolvedContent, ResolvedMaterial } from './content-defaults.ts';
+import type { ResolvedMaterial } from './content-defaults.ts';
 import type { HookParam } from './hooks.ts';
 import {
   DIELECTRIC_F0, MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
@@ -23,7 +23,7 @@ import {
   alphaClass, animatedSlots, ANIM_BASE, ANIM_EMISSIVE, ANIM_NORMAL, ANIM_ORM, ANIM_THICKNESS, ANIM_TRANSMISSION, coatCode, dirtyMarks,
   FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_CLEARCOAT, FEATURE_DISPERSION, FEATURE_GLASS, FEATURE_IMPOSTOR, FEATURE_SPECULAR, has, hookIn, IDENTITY_UV,
   markParams, materialSamplerState, optional, sampledSlots, secondarySlots, textureSlotBit, UNLIT, UVX_ALL,
-  type MaterialHook, type MaterialPlacement, type MaterialSet, type MaterialTables,
+  type MaterialHook, type MaterialPlacement, type MeshStreams, type MaterialSet, type MaterialTables,
 } from './materials.ts';
 
 /**
@@ -476,7 +476,7 @@ const NO_PARAMS: readonly HookParam[] = [];
  * its materials have.
  */
 function openTables(
-  t: MaterialTables, descs: readonly ResolvedMaterial[], all: number, hooks: ReadonlyMap<string, MaterialHook> | null, needsSecondary: boolean,
+  t: MaterialTables, descs: readonly ResolvedMaterial[], all: number, hooks: ReadonlyMap<string, MaterialHook> | null, secondary: MeshStreams,
   editable: boolean,
 ): number {
   const { hookOf, noCastOf, featuresOf } = t;
@@ -491,7 +491,18 @@ function openTables(
     if (def.params.length > 0) hookParams = true;
   }
   if (all & FEATURE_CLEARCOAT) t.clearcoat = true;
-  if (needsSecondary || descs.some(m => m.secondaryUv?.length)) t.secondaryOf = Uint16Array.from(descs, secondarySlots);
+  const meshes = typeof secondary === 'boolean' ? [] : secondary;
+  if (secondary === true || meshes.some(m => m.secondaryUv !== undefined) || descs.some(m => m.secondaryUv?.length)) {
+    t.secondaryOf = Uint16Array.from(descs, secondarySlots);
+  }
+  // A material that reads the second UV set needs the stream on every mesh drawn with it: a scene build on either
+  // backend is refused otherwise, rather than sample one vertex's worth of zeros.
+  for (const [i, mesh] of meshes.entries()) {
+    if (mesh.secondaryUv) continue;
+    for (const { material } of mesh.submeshes) {
+      if (t.secondaryOf?.[material]) fail(`mesh ${i} (${mesh.name}): material ${material} needs the mesh's secondary UV stream`);
+    }
+  }
   if (hookParams) t.hookParamsOf = descs.map((m, i) => hookOf[i] === 0 ? NO_PARAMS : hooks!.get(m.hook!)!.params);
   return optional.m?.regions(t.features2Of)
     || materialRegions(t.placed, t.specular, t.base, (all & FEATURE_GLASS) !== 0, t.secondaryOf !== undefined, hookParams, t.clearcoat);
@@ -611,19 +622,6 @@ export function fragmentTextures(defs: readonly BindingDef[]): number {
  * What materials.ts and the backends call through materialOptions: the code that loads this module sets it there.
  * Short keys, as a bundler keeps an object's keys in the start code that reads them.
  */
-/**
- * A material that reads the second UV set needs the stream on every mesh drawn with it: both backends refuse the scene
- * otherwise, rather than sample one vertex's worth of zeros.
- */
-function checkStreams(tables: Pick<MaterialTables, 'secondaryOf' | 'names'>, meshes: ResolvedContent['meshes']): void {
-  for (const [i, mesh] of meshes.entries()) {
-    if (mesh.secondaryUv) continue;
-    for (const { material } of mesh.submeshes) {
-      if (tables.secondaryOf?.[material]) fail(`mesh ${i} (${mesh.name}): material ${material} needs the mesh's secondary UV stream`);
-    }
-  }
-}
-
 export const OPTIONS = {
-  streams: checkStreams, validate: validateMaterial, hookId, open: openTables, pack: packOptions, place: placeTextureTransform, param: writeHookParam, capacity: withCapacity,
+  validate: validateMaterial, hookId, open: openTables, pack: packOptions, place: placeTextureTransform, param: writeHookParam, capacity: withCapacity,
 };

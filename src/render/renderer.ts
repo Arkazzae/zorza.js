@@ -852,11 +852,10 @@ async function buildRenderScene(
   checkSceneOpen(mem, 'createScene');
   const materials = createMaterialSet(
     device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, (f) => materialLayoutFor(r.forward, f),
-    fogSpace, glassFallback, content.meshes.some(m => m.secondaryUv !== undefined), hookMap,
+    fogSpace, glassFallback, content.meshes, hookMap,
     // An editable scene's materials have room for more, so an edit that adds some moves no block (RFC 22).
     opts.editable === true ? Math.max(EDITABLE_MATERIALS, 2 * content.materials.length) : content.materials.length,
   );
-  materialOptions.m?.streams(materials, content.meshes);
   // A static's material override must fit the UVs its mesh was packed with; checked here because merging
   // hides which material a mesh came with. Overrides out of range are reported by the static world.
   for (const [i, s] of content.statics.entries()) {
