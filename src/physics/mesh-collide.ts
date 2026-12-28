@@ -8,7 +8,7 @@
 // over seams without catching. Contacts are grouped by normal into at most
 // four manifolds per pair.
 
-import { Convex } from './convex.ts';
+import { centreOfVolume, Convex } from './convex.ts';
 import { gjk, GjkResult } from './gjk.ts';
 import { heightfieldQuery, heightfieldTriangle } from './heightfield.ts';
 import { BF, BF_PX, BF_PY, BF_PZ, BF_SEP, BF_WSEP, buildFromFeatures, ManifoldBuilder, MAX_RAW_POINTS, NP, NP_ID_BASE, reduceManifold, SEP, separationAlong } from './manifold.ts';
@@ -34,6 +34,8 @@ const cache = new Float64Array(4);
 const one = new ManifoldBuilder();
 const nTri = new Float64Array(3);
 const box = new Float64Array(6);
+/** World centre of volume of the convex shape being collided. */
+const centre = new Float64Array(3);
 
 /** Local box of the world box `a` (6 numbers) for a frame (position p, row-major rotation m). */
 function toLocalBox(a: Float64Array, ao: number, p: Float64Array, po: number, m: Float64Array, mo: number, grow: 0 | number): void {
@@ -89,13 +91,14 @@ export function collideMeshPair(w: World, ctx: MeshCollideContext, ca: number, c
   toLocalBox(C.aabb, 6 * ca, C.worldPos, 3 * cb, C.worldMat, 9 * cb, spec);
   const n = localCandidates(s, ctx);
   const flagsOf = s.type === SHAPE_MESH ? s.mesh!.edgeFlags : null;
+  centreOfVolume(A, centre, 0);
   for (let i = 0; i < n; i++) {
     const t = ctx.triangles[i];
     loadTriangle(w, cb, s, t);
     T.setTriangle(triW, 0, 3, 6, 0);
     const tn = T.triN;
     // One-sided: ignore triangles the shape's centre is behind.
-    const behind = (A.p[0] - triW[0]) * tn[0] + (A.p[1] - triW[1]) * tn[1] + (A.p[2] - triW[2]) * tn[2];
+    const behind = (centre[0] - triW[0]) * tn[0] + (centre[1] - triW[1]) * tn[1] + (centre[2] - triW[2]) * tn[2];
     if (behind < 0) continue;
     one.reset();
     cache[0] = 0; cache[1] = 0; cache[2] = 0; cache[3] = 0;
