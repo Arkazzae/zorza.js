@@ -1,5 +1,5 @@
-// The bits of a scene's shaped lights: bits 16-18 of the second feature word (bits 0-12 are the material lobes' and
-// ambient occlusion's). No material sets them. The same numbers are the scene's forward frame set bits (WebGPU,
+// The bits of a scene's shaped lights: bits 16-18 of the second feature word (bits 0-11 are the material lobes',
+// 12-15 the material states' (render/state-layout.ts)). No material sets them. The same numbers are the scene's forward frame set bits (WebGPU,
 // forward-frame.ts) and forward mode bits (WebGL 2); there gl/programs.ts hands them on as the second word, so a
 // program's key holds them. A light's header names its type by the same number.
 
