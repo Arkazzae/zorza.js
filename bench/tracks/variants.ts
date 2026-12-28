@@ -92,16 +92,23 @@ export function extrasOf(variant: Variant | undefined, manifest: TrackManifest, 
     const group = 10 + (i >> 1);
     return [at, i % 2 === 0 ? { name: 'one chunk added', add: [one(group, i)] } : { name: 'one chunk removed', remove: [group] }];
   });
+  // A cell of the zone is its own group, so that one can be taken back while it still waits to be taken in.
+  const cells = Array.from({ length: 64 }, (_, i) => ({ group: 100 + i, statics: zone.slice(i * 3, i * 3 + 3) }));
+  // A commit a frame right after the zone: a chunk more, and a cell of the zone taken back from the end.
+  const busy: [number, Step][] = Array.from({ length: 8 }, (_, i) => (i % 2 === 0
+    ? [added + 1 + i, { name: 'a chunk added while others wait', add: [one(20 + i, 8 + i)] }]
+    : [added + 1 + i, { name: 'a waiting chunk removed', remove: [163 - i] }]));
   const hidden = Array.from({ length: 15 }, (_, i): StaticInstanceDesc => ({ mesh: small, materials: [colour], position: ahead(manifest, walled, 0.4, (i % 5 - 2) * 0.12, ((i / 5 | 0) - 1) * 0.1).position }));
   const steps = new Map<number, Step>([
     ...single,
-    [added, { name: 'sixty chunks added', add: [{ group: 1, statics: zone }] }],
+    ...busy,
+    [added, { name: 'sixty chunks added', add: cells }],
     [walled, { name: 'a wall added in front of what is seen', add: [{ group: 2, statics: [wallAt(wall)] }] }],
     [behind, { name: 'statics added behind the wall', add: [{ group: 3, statics: hidden }] }],
     [open, { name: 'the wall removed', remove: [2] }],
     [resized, { name: 'a wall added with a resize and a cut', add: [{ group: 2, statics: [wallAt(later)] }], size: [1600, 900], cut: true }],
     [resized + 10, { name: 'the wall removed with a cut', remove: [2], cut: true }],
-    [resized + 20, { name: 'two groups removed, the size back', remove: [1, 3], size: [manifest.width, manifest.height] }],
+    [resized + 20, { name: 'two groups removed, the size back', remove: [3, ...cells.map((c) => c.group)], size: [manifest.width, manifest.height] }],
   ]);
   return { ...none, content: { ...content, materials, meshes }, steps };
 }

@@ -36,6 +36,9 @@ export interface OcclusionComparison {
   /** Median CPU milliseconds of a draw without and with occlusion, and the mean over the frames no change was made near. */
   medianMs: number[];
   meanMs: number[];
+  /** Per frame: CPU milliseconds of the draw without and with occlusion, and the chunks still waiting to be taken in. */
+  ms: number[][];
+  waiting: number[];
   /** Per manifest capture frame: what the counters said a few frames back. */
   counters: Record<string, unknown>[];
 }
@@ -46,7 +49,7 @@ export async function compareOcclusion(
   const { installTap } = await import('./capture.ts');
   const tap = installTap(options.backend);
   const result: OcclusionComparison = {
-    frames: manifest.frames.length, farther: 0, nearer: 0, frameHoles: [], referenceHolesOff: 0, referenceHolesOn: 0, missing: 0, samplesFarther: 0, samplesNearer: 0, colourDiffers: 0, suspended: 0, steps: [], medianMs: [], meanMs: [], counters: [],
+    frames: manifest.frames.length, farther: 0, nearer: 0, frameHoles: [], referenceHolesOff: 0, referenceHolesOn: 0, missing: 0, samplesFarther: 0, samplesNearer: 0, colourDiffers: 0, suspended: 0, steps: [], medianMs: [], meanMs: [], ms: [], waiting: [], counters: [],
   };
   try {
     const off = await openPlayer(manifest, options);
@@ -72,6 +75,7 @@ export async function compareOcclusion(
           times[0].push(off.drawMs);
           on.draw(f);
           times[1].push(on.drawMs);
+          result.waiting.push(on.culling?.stats.waiting ?? 0);
           if (on.culling?.stats.suspended) result.suspended++;
           continue;
         }
@@ -79,6 +83,7 @@ export async function compareOcclusion(
         times[0].push(off.drawMs);
         const b: Capture = await tap.capture(on, f);
         times[1].push(on.drawMs);
+        result.waiting.push(on.culling?.stats.waiting ?? 0);
         if (name !== null) result.steps.push({ frame: f, name, off: [], on: [] });
         if (on.culling?.stats.suspended) result.suspended++;
         for (const step of result.steps) if (f === step.frame + 8 && on.culling) { step.hidden = on.culling.stats.hidden; step.layouts = on.culling.stats.layouts; }
@@ -115,6 +120,7 @@ export async function compareOcclusion(
         step.off = times[0].slice(step.frame, step.frame + 2);
         step.on = times[1].slice(step.frame, step.frame + 2);
       }
+      result.ms = times;
       result.medianMs = times.map((t) => [...t].sort((x, y) => x - y)[t.length >> 1]);
       const near = new Set(result.steps.flatMap((s) => [s.frame, s.frame + 1]));
       result.meanMs = times.map((t) => {
