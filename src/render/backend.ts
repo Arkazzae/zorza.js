@@ -236,6 +236,8 @@ export interface ViewListCore {
   readonly canvasHeight: number;
   readonly plan: { readonly rects: readonly ViewRect[] };
   readonly released: boolean;
+  /** ViewList.setMask: the named view draws with `mask` from the next frame. */
+  setMask(index: number, mask: number): void;
 }
 
 /** Internal alternate output for benchmark runs with single-sample HDR targets (WebGPU only). */

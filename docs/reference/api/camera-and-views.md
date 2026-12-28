@@ -142,6 +142,8 @@ Number targets from zero in their order among the scene's target textures. Give 
 
 Prepared views have independent `list.framesSince(i)` counters. A resize of that view or `list.cut(i)` restarts its counter. Views draw without jitter by default and preserve single-camera history between calls to `frame`.
 
+`list.setMask(i, mask)` changes which visibility bits view `i` draws, from the next frame, without a new list: a game that shows zones by bits keeps its targets, histories and pipelines at every door. A temporal view keeps the history of what stays visible; a surface newly shown or hidden fails the history's depth test and starts from the current frame. On WebGL 2 under MSAA the depth copy takes one sample, so a thin surface newly shown can fade in over a few frames. `list.views[i].mask` reads the mask back. The call allocates nothing, unless the view then samples other view targets: the list is planned again, and a mask under which it no longer holds is refused and changes nothing.
+
 `temporalScale` alone decides which views get TAA: `engine.post.taa` neither turns it on nor off for them, and a temporal view reads `engine.post.taaBlend`. Set `temporalScale: 1` on a view for its own TAA. On a texture view, values from 0.5 to 1 select a fixed raster scale and reconstruct the full destination rectangle before a later camera samples it. A canvas view keeps the engine's render scale. Check `engine.caps.taa` first.
 
 The live `list.temporal(i)` reports history age, jitter and raster dimensions, or returns `null` for an unjittered view. See [Per-view temporal antialiasing](../../guides/views-portals-and-temporal.md#per-view-temporal-antialiasing-and-upscaling).
