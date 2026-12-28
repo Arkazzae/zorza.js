@@ -1,6 +1,10 @@
 // GPU occlusion culling of static instances (zorzajs/occlusion, plan 0.9.0 V2), WebGPU only. Nothing of it is in the
 // engine's start: the renderer calls RenderScene.occlusion, when set, in place of the main pass (executeForwardPass).
 //
+// A culled frame runs an early pass of what was seen last, a depth pyramid from it, a late pass of what the pyramid
+// does not hide, then the ordinary pass (docs/architecture/rendering-pipeline.md); an earlier frame can only change what the frame costs,
+// never the picture.
+//
 // The static chunks' draws whose shape the engine knows are grouped by pipeline, material and geometry into one indexed
 // indirect draw each, whose instances a compute pass picks. Chunks share record buffers in sources: the build's chunks
 // one, each chunk a scene edit recorded its own. The candidates of all sources lie in one pool, so one early and one
@@ -30,7 +34,7 @@ import { drawOrder } from './static-world.ts';
 import { setSceneViewport, type RenderTargets } from './targets.ts';
 
 const NONE = 0xffffffff;
-const OCCLUDER = 0x1000000, SYMMETRIC = 0x2000000, CHUNK_MASK = 0xffffff;
+const OCCLUDER = 0x1000000, SYMMETRIC = 0x2000000;
 const CANDIDATE_WORDS = 8;
 /** A group's region of the order buffer starts on 256 bytes, the alignment of a storage binding's offset. */
 const REGION = 64;
@@ -323,8 +327,9 @@ export class Occlusion {
         this.seenDraws[c] = list.data.slice(0, list.count * DRAW_FIELDS);
         continue;
       }
-      this.seenDraws[c] = list.data.slice(0, list.count * DRAW_FIELDS);
+      // By the draws it had, which seenDraws still holds.
       if (source) this.leave(source, c);
+      this.seenDraws[c] = list.data.slice(0, list.count * DRAW_FIELDS);
       this.kept[c] = null;
       source = undefined;
       if (list.count > 0) {
@@ -390,14 +395,23 @@ export class Occlusion {
       release(this.scene.mem, source.span);
       return;
     }
-    const u = source.data, records = u.length / CANDIDATE_WORDS;
-    const held = (k: number): boolean => u[k * CANDIDATE_WORDS + 3] !== NONE && (u[k * CANDIDATE_WORDS + 7] & CHUNK_MASK) === chunk;
-    for (let k = 0; k < records; k++) {
-      if (!held(k)) continue;
-      const from = k;
-      for (; k < records && held(k); k++) { u[k * CANDIDATE_WORDS + 3] = NONE; source.testable--; }
-      this.empty(source.base + from, k - from);
+    // Its draws name its records; those of neighbouring draws are written as one run.
+    const u = source.data, seen = this.seenDraws[chunk], records = u.length / CANDIDATE_WORDS;
+    let from = 0, to = 0;
+    for (let o = 0; o < seen.length; o += DRAW_FIELDS) {
+      const first = seen[o + 3], end = Math.min(records, first + seen[o + 4]);
+      if (first !== to) {
+        this.empty(source.base + from, to - from);
+        from = first;
+      }
+      to = Math.max(first, end);
+      for (let k = first; k < end; k++) {
+        if (u[k * CANDIDATE_WORDS + 3] === NONE) continue;
+        u[k * CANDIDATE_WORDS + 3] = NONE;
+        source.testable--;
+      }
     }
+    this.empty(source.base + from, to - from);
   }
 
   /** Marks records of the pool as holding nothing, which the cull skips. */
