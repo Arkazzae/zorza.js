@@ -8,7 +8,7 @@
 import { fail } from '../core/assert.ts';
 import type { Scene } from '../engine.ts';
 import { LIGHT_DIRECTIONAL, writeShadowWord, type LightList } from '../render/lights.ts';
-import { POSE, SHADOW_DEFAULTS, type ShadowViews } from '../render/shadow-views.ts';
+import { SHADOW_DEFAULTS, type ShadowViews } from '../render/shadow-views.ts';
 import type { Light } from './light-object.ts';
 
 /**
@@ -55,27 +55,21 @@ export function moveShadow(scene: Scene, from: Light, to: Light): void {
   if (list.shadowView[j] >= 0) fail(`moveShadow: ${what(to)} already has shadow views`);
   const s = list.descs[j]!.shadow;
   const near = setting(to, 'near', s?.near ?? SHADOW_DEFAULTS.near);
-  const normalBias = setting(to, 'normalBias', s?.normalBias ?? SHADOW_DEFAULTS.normalBias);
-  const depthBias = setting(to, 'depthBias', s?.depthBias ?? SHADOW_DEFAULTS.depthBias);
-  const threshold = setting(to, 'moveThreshold', s?.moveThreshold ?? SHADOW_DEFAULTS.moveThreshold);
+  setting(to, 'normalBias', s?.normalBias ?? SHADOW_DEFAULTS.normalBias);
+  setting(to, 'depthBias', s?.depthBias ?? SHADOW_DEFAULTS.depthBias);
+  setting(to, 'moveThreshold', s?.moveThreshold ?? SHADOW_DEFAULTS.moveThreshold);
   if (!(near > 0)) fail(`moveShadow: ${what(to)}: shadow.near must be positive`);
 
+  // The views change hands here; the next frame writes the receiver's settings into them and draws them (shadow-frame.ts
+  // retune, which Light.set's shadow goes through too).
   const sys: ShadowViews = scene.internal.shadows;
   const first = list.shadowView[i];
-  for (let e = 0; e < sys.entries.length; e++) if (sys.entries[e].first === first) sys.entries[e].light = j;
-  for (let v = first; v < sys.viewCount && sys.lightOf[v] === i; v++) {
-    sys.lightOf[v] = j;
-    sys.near[v] = near; sys.normalBias[v] = normalBias; sys.depthBias[v] = depthBias; sys.threshold[v] = threshold;
-    // No pose, no static depth and no moving casters: fitted and drawn anew. Until then (a light out of sight or dark)
-    // the view samples as lit, as before a first fit, so the old holder's depth is never read through it.
-    sys.pose.fill(0, v * POSE, (v + 1) * POSE);
-    sys.staticValid[v] = 0;
-    sys.liveValid[v] = 0;
-    const m = sys.sampleOf[v];
-    m.fill(0);
-    m[14] = 1;
-    m[15] = 1;
+  for (let e = 0; e < sys.entries.length; e++) {
+    if (sys.entries[e].first !== first) continue;
+    sys.entries[e].light = j;
+    sys.entries[e].shadow = null;
   }
+  for (let v = first; v < sys.viewCount && sys.lightOf[v] === i; v++) sys.lightOf[v] = j;
 
   // What each light was loaded with, for a snapshot: a restored scene starts as this one did.
   const loaded = list.loaded ??= new Uint8Array(list.capacity);

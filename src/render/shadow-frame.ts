@@ -20,6 +20,54 @@ function shadowOf(d: LightDesc | null): NonNullable<LightDesc['shadow']> {
   return d?.shadow ?? {};
 }
 
+/** The settings Light.set takes: what goes into a view's matrix and uniforms. The rest sizes the atlas or the cascades. */
+const TUNABLE: readonly string[] = ['near', 'normalBias', 'depthBias', 'moveThreshold'];
+const SIZING: readonly string[] = ['resolution', 'cascades', 'distance', 'split', 'blend', 'fixedSphere'];
+
+function tune(lights: LightList, i: number, next: object): NonNullable<LightDesc['shadow']> {
+  const name = lights.descs[i]?.name;
+  const what = name === undefined ? `light ${i}` : `light '${name}'`;
+  if (next === null || typeof next !== 'object') fail(`${what}: shadow must be an object of ${TUNABLE.join(', ')}`);
+  const merged: Record<string, unknown> = { ...lights.descs[i]?.shadow };
+  for (const [key, value] of Object.entries(next)) {
+    if (SIZING.includes(key)) fail(`${what}: shadow.${key} sizes the shadow atlas, which is made with the scene; give it in the light's description and make the scene again`);
+    if (!TUNABLE.includes(key)) fail(`${what}: unknown shadow field '${key}'; set takes ${TUNABLE.join(', ')}`);
+    if (lights.kind[i] === LIGHT_DIRECTIONAL && (key === 'near' || key === 'moveThreshold')) fail(`${what}: shadow.${key} is for spot and point lights`);
+    if (value === undefined) continue;
+    if (!(Number.isFinite(value) && (key !== 'near' || (value as number) > 0))) fail(`${what}: shadow.${key} must be ${key === 'near' ? 'positive' : 'a finite number'}`);
+    merged[key] = value;
+  }
+  return merged as NonNullable<LightDesc['shadow']>;
+}
+
+/**
+ * A light's shadow settings changed (Light.set), or its views moved to another light (zorzajs/shadow-slots, which
+ * leaves e.shadow null): writes them into the views. A new near plane or a move draws them anew, static casters
+ * included; a cascade has neither, and takes its biases at once.
+ */
+function retune(sys: ShadowViews, e: LightEntry, s: LightDesc['shadow']): void {
+  const moved = e.shadow === null;
+  const near = Math.fround(s?.near ?? SHADOW_DEFAULTS.near);
+  e.shadow = s;
+  for (let v = e.first; v < e.first + e.count; v++) {
+    const redraw = e.kind !== SHADOW_CASCADE && (moved || near !== sys.near[v]);
+    sys.near[v] = near;
+    sys.threshold[v] = s?.moveThreshold ?? SHADOW_DEFAULTS.moveThreshold;
+    sys.paramData[v * 4 + 2] = sys.normalBias[v] = s?.normalBias ?? SHADOW_DEFAULTS.normalBias;
+    sys.paramData[v * 4 + 3] = sys.depthBias[v] = s?.depthBias ?? SHADOW_DEFAULTS.depthBias;
+    if (!redraw) continue;
+    // No pose, no static depth and no moving casters: fitted and drawn anew. Until then (a light out of sight or dark)
+    // the view samples as lit, as before a first fit, so another light's depth is never read through it.
+    sys.pose.fill(0, v * POSE, (v + 1) * POSE);
+    sys.staticValid[v] = 0;
+    sys.liveValid[v] = 0;
+    const m = sys.sampleOf[v];
+    m.fill(0);
+    m[14] = 1;
+    m[15] = 1;
+  }
+}
+
 /** One warning a scene for each limit that left lights unshadowed: the first such light, and how many more there are. */
 function warnUnshadowed(lights: LightList, skipped: readonly number[], limit: string): void {
   if (skipped.length === 0) return;
@@ -42,6 +90,7 @@ export function assignViews(knobs: QualityKnobs, lights: LightList) {
   let locals = 0, cascadeEntry = -1, cascadeCount = 0;
   let cascadeDistance: number = SHADOW_DEFAULTS.distance, cascadeLambda: number = SHADOW_DEFAULTS.split, cascadeBlend: number = SHADOW_DEFAULTS.blend;
   const casters = lights.casters ?? knobs.shadowCasters;
+  lights.tune = (i, next) => tune(lights, i, next);
   if (!Number.isSafeInteger(casters) || casters < 0) fail('createScene: shadowCasters must be a whole number, 0 or more');
   if (pageSize > 0) {
     for (let i = 0; i < lights.count; i++) {
@@ -79,7 +128,7 @@ export function assignViews(knobs: QualityKnobs, lights: LightList) {
         normalBiases.push(s.normalBias ?? SHADOW_DEFAULTS.normalBias);
         depthBiases.push(s.depthBias ?? SHADOW_DEFAULTS.depthBias);
       }
-      entries.push({ light: i, kind: viewKind, first, count });
+      entries.push({ light: i, kind: viewKind, first, count, shadow: lights.descs[i]?.shadow });
       lights.shadowView[i] = first;
       if (viewKind === SHADOW_CASCADE) {
         cascadeEntry = entries.length - 1; cascadeCount = count;
@@ -422,6 +471,8 @@ export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: 
   const lf = lights.f32, lu = lights.u32, cam = camera.planes;
   for (let ei = 0; ei < sys.entries.length; ei++) {
     const e = sys.entries[ei];
+    const desc = lights.descs[e.light];
+    if (desc !== null && desc.shadow !== e.shadow) retune(sys, e, desc.shadow);
     const o = e.light * LIGHT_FLOATS;
     const px = lf[o + L_POS], py = lf[o + L_POS + 1], pz = lf[o + L_POS + 2], range = lf[o + L_POS + 3];
     // Active: shadows on, contributes light, and (local lights) reaches the camera frustum.

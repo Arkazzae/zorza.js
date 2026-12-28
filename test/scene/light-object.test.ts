@@ -212,7 +212,7 @@ test('set changes several fields, the kind too, and refuses what it cannot do', 
     assert.throws(() => s.set({ kind: 'point' }), /a point light needs a position and a range/);
     assert.throws(() => s.set({ range: 3 }), /a directional light has no range/);
     assert.throws(() => l.set({ intensty: 2 } as never), /set has no field 'intensty'; did you mean 'intensity'\?/);
-    assert.throws(() => l.set({ shadow: { near: 1 } } as never), /shadow options are read when the scene is made/);
+    assert.throws(() => l.set({ shadow: { near: 1 } } as never), /shadow views are made with the scene/);
     assert.throws(() => l.set({ castShadows: true }), /shadow views are made with the scene; put the light into the scene's content with castShadows: true and visible: false/);
     assert.throws(() => l.set({ name: 'x' } as never), /a light keeps its name/);
   });
