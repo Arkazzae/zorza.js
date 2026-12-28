@@ -34,6 +34,7 @@ import type { GlSceneHost } from '../../src/render/gl/scene.ts';
 import { uploadGlTextureList } from '../../src/render/gl/texture-upload.ts';
 import { uploadTextures } from '../../src/render/texture-upload.ts';
 import type { TextureDesc, TexturePixels } from '../../src/scene-contract/content-types.ts';
+import { readCanvas } from '../lifecycle/harness.ts';
 import { bricks, flats, gradient, leaves, normals, orm, picture, static_ } from './pictures.ts';
 
 const params = new URLSearchParams(location.search);
@@ -326,15 +327,15 @@ async function drawPanel(how: 'plain' | 'scene' | 'edit'): Promise<{ pixels: Uin
     await done;
   }
   for (let k = 0; k < 8; k++) engine.frame(scene, camera, now += 1000 / 60);
-  const copy = document.createElement('canvas');
-  copy.width = canvas.width;
-  copy.height = canvas.height;
-  const context = copy.getContext('2d', { willReadFrequently: true })!;
-  context.drawImage(canvas, 0, 0);
-  canvas.replaceWith(copy);
+  // Read through an OffscreenCanvas (readCanvas): Chrome on Linux draws a WebGPU canvas into a 2D canvas of the page black.
+  const pixels = readCanvas(canvas), shown = document.createElement('canvas');
+  shown.width = canvas.width;
+  shown.height = canvas.height;
+  shown.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(pixels), shown.width, shown.height), 0, 0);
+  canvas.replaceWith(shown);
   const { textureBytes } = engine.stats;
   engine.destroy();
-  return { pixels: context.getImageData(0, 0, copy.width, copy.height).data, textureBytes };
+  return { pixels, textureBytes };
 }
 
 /** The lit panel three ways, as mean and largest differences in 1/255. */
