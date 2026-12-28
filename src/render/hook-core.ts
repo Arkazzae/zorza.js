@@ -228,6 +228,9 @@ export interface HookDef {
   readonly unjitter?: boolean;
   /** It declares `fn light`: both light loops of its materials call it (hookForwardWgsl). */
   readonly light: boolean;
+  /** Its surface function writes SurfaceHookIn.ambient or .reflection (hooks.ts surfaceOutputs). Absent otherwise. */
+  readonly ambient?: boolean;
+  readonly reflection?: boolean;
   readonly maxDisplacement: number;
   readonly castShadows: boolean;
   /** Only a portable hook can opt into the stock diffuse receiver. */

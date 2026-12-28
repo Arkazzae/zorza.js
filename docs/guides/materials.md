@@ -223,7 +223,7 @@ const scene = await engine.createScene(
 
 To receive [diffuse GI](../reference/api/gi.md#rendering-the-grid) on a lit opaque or masked material, set `receiveIrradianceGrid: true` on the hook. The default is `false`.
 
-Hooks cannot be placed on additive or glass materials, or on meshes with morph targets or a secondary UV set. See [portable shader hooks](../reference/api/shaders-and-hooks.md#portable-shader-hooks).
+Hooks cannot be placed on glass materials, or on meshes with morph targets or a secondary UV set. See [portable shader hooks](../reference/api/shaders-and-hooks.md#portable-shader-hooks).
 
 ### Ready-made looks (`zorzajs/materials`)
 

@@ -14,7 +14,7 @@
 //   consistent    the engine term, zeroed unless NoL and NoV are the cosines of the normal with the direction and the
 //                 view (NoV clamped at 1e-4, as the engine clamps it), against no hook: a wrong cosine darkens it.
 // And a toon ramp, which must differ from no hook and draw the same image twice, and an unlit material naming a light
-// hook, which createScene refuses. Every hooked frame checks that nothing compiled late. ?backend=webgl2 runs every
+// hook, which draws without it. Every hooked frame checks that nothing compiled late. ?backend=webgl2 runs every
 // case on WebGL 2 (src/render/gl/hooks.ts withLightHook). Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/light-hook-check/index.html --frames 3
 
@@ -153,13 +153,10 @@ async function main(): Promise<void> {
     const changed = diffImages(toon, plain, W, 8), stable = diffImages(toon, again, W);
     check(`toon ${tier}`, changed.pixels > 2000 && stable.pixels === 0 && late === 0, { changed: changed.pixels, stable: stable.pixels, late });
   }
-  let refused = '';
-  try {
-    await render('low', content({ unlit: true, hook: 'toon' }), { hooks: [TOON] });
-  } catch (e) {
-    refused = String((e as Error).message);
-  }
-  check('unlit refused', /an unlit material draws its base colour without lights/.test(refused), { refused });
+  const flat = await render('low', content({ unlit: true }), {});
+  const flatToon = await render('low', content({ unlit: true, hook: 'toon' }), { hooks: [TOON] });
+  const left = diffImages(flatToon, flat, W);
+  check('unlit leaves the light function out', left.maxDiff <= (BACKEND === 'webgl2' ? 1 : 0), left);
   (globalThis as unknown as { __zorza: { stats: Record<string, unknown> } }).__zorza.stats.skipped = skipped;
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;

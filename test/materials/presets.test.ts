@@ -82,7 +82,7 @@ const quad = buildMesh({
   name: 'quad', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3],
 });
 
-test('a WebGL 2 scene builds and draws each look, and refuses the toon on an unlit material', async () => {
+test('a WebGL 2 scene builds and draws each look, and draws the toon on an unlit material without its light', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'medium', fixedDt: 1 / 60 });
   const camera = engine.createCamera();
@@ -107,7 +107,8 @@ test('a WebGL 2 scene builds and draws each look, and refuses the toon on an unl
   scene.materials[0].params.fill = [0.2, 0.2, 0.3];
   scene.destroy();
   const unlitToon = { ...content, materials: [{ name: 'flat', unlit: true, hook: 'toon' }], statics: [{ mesh: 0, position: [0, 0, 0] }] } as unknown as SceneContent;
-  await assert.rejects(engine.createScene(unlitToon, { hooks: [toon()] }), /hook 'toon' has a light function, and an unlit material draws its base colour without lights/);
+  // An unlit material takes the toon hook and leaves its light function out.
+  (await engine.createScene(unlitToon, { hooks: [toon()] })).destroy();
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
 });

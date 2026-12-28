@@ -50,13 +50,13 @@ export function engineModuleNames(...texts: string[]): Set<string> {
 export const HOOK_ENVIRONMENT: string = environmentText('');
 
 /** The environment's text; `fields` is appended to the fields of VertexHookIn and SurfaceHookIn. */
-function environmentText(fields: string, frame = false): string {
+function environmentText(fields: string, frame = false, outputs: readonly SurfaceOutput[] = []): string {
   const inputs = `world: vec3f, uv: vec2f, time: f32, user: vec3f${fields}`
     + (frame ? ', eye: vec3f, view: vec3f, geometricNormal: vec3f, tangent: vec4f, cameraRight: vec3f, cameraUp: vec3f' : '');
   return /* wgsl */ `
 struct VertexHookIn { position: vec3f, normal: vec3f, tangent: vec3f, uv: vec2f, time: f32, user: vec3f${fields} }
 struct VertexHookOut { position: vec3f, normal: vec3f, tangent: vec3f }
-struct SurfaceHookIn { base: vec3f, alpha: f32, normal: vec3f, roughness: f32, metallic: f32, occlusion: f32, emissive: vec3f, ${inputs} }${frame ? `\nstruct UvHookIn { ${inputs} }` : ''}
+struct SurfaceHookIn { base: vec3f, alpha: f32, normal: vec3f, roughness: f32, metallic: f32, occlusion: f32, emissive: vec3f, ${outputs.map((n) => `${n}: vec3f, `).join('')}${inputs} }${frame ? `\nstruct UvHookIn { ${inputs} }` : ''}
 `;
 }
 
@@ -80,6 +80,18 @@ function declaresLight(source: string): boolean {
   return /\bfn\s+light\b/.test(source);
 }
 
+/** A surface hook's optional outputs, as SurfaceHookIn names them. */
+export type SurfaceOutput = 'ambient' | 'reflection';
+
+/**
+ * The optional outputs a hook's environment has: those its source names as a field (`.ambient`, `.reflection`), outside
+ * comments. A parameter, attribute or instance field of the same name (`s.params.ambient`) is not one.
+ */
+export function surfaceOutputs(source: string): SurfaceOutput[] {
+  const code = source.split(/\/\/.*|\/\*[\s\S]*?\*\//).join(' ');
+  return (['ambient', 'reflection'] as const).filter((n) => new RegExp(`(?<!\\b(?:params|attributes|instance)\\s*)\\.\\s*${n}\\b`).test(code));
+}
+
 /** A mesh attribute's name as the pack format has it (src/asset/pack-format.ts vertexAttributeNameProblem). */
 const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 
@@ -90,10 +102,10 @@ const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
  */
 export function hookEnvironment(
   params: readonly HookParam[], attributes: readonly HookAttribute[] = [], instance: readonly HookParam[] = [], textures: readonly string[] = [],
-  light = false, frame = false, dims = 0,
+  light = false, frame = false, dims = 0, outputs: readonly SurfaceOutput[] = [],
 ): string {
-  if (light) return `${hookEnvironment(params, attributes, instance, textures, false, frame, dims)}${LIGHT_HOOK_IN}`;
-  if (!frame && params.length === 0 && attributes.length === 0 && instance.length === 0 && textures.length === 0) return HOOK_ENVIRONMENT;
+  if (light) return `${hookEnvironment(params, attributes, instance, textures, false, frame, dims, outputs)}${LIGHT_HOOK_IN}`;
+  if (!frame && outputs.length === 0 && params.length === 0 && attributes.length === 0 && instance.length === 0 && textures.length === 0) return HOOK_ENVIRONMENT;
   let structs = '', fields = '';
   if (params.length > 0) {
     structs += `\nstruct HookParams { ${params.map((p) => `${p.name}: ${p.type}`).join(', ')} }`;
@@ -110,7 +122,7 @@ export function hookEnvironment(
   // The material's hook textures (MaterialDesc.hookTextures) and the material's sampler, at their group 1 bindings.
   const bound = textures.length === 0 ? ''
     : `${textures.map((t, k) => `@group(1) @binding(${HOOK_TEXTURE_BINDING + k}) var ${t}: ${TEXTURE_TYPES[hookTextureBindings.shapes?.[dims >>> 24]?.[k] ?? '2d']}<f32>;\n`).join('')}@group(1) @binding(${HOOK_SAMPLER_BINDING}) var hookSampler: sampler;\n`;
-  return `${structs}${environmentText(fields, frame)}${bound}`;
+  return `${structs}${environmentText(fields, frame, outputs)}${bound}`;
 }
 
 
@@ -149,7 +161,7 @@ const ENV_STRUCTS = ['VertexHookIn', 'VertexHookOut', 'SurfaceHookIn', 'LightHoo
 /** Names the composition adds to the engine's modules; a hook may not declare them. */
 const COMPOSED_NAMES = [
   'hookVertexApply', 'hookSurfaceApply', 'hookOctDecode', 'hookUserOf', 'hookUser', 'hookParamsOf', 'hookAttributesOf', 'HookAttrIn',
-  'hookInstanceBlock', 'hookInstanceOf', 'hookInstanceAt', 'hookSampler', 'hookLightApply', 'hookLightSurface',
+  'hookInstanceBlock', 'hookInstanceOf', 'hookInstanceAt', 'hookSampler', 'hookLightApply', 'hookLightSurface', 'hookAmbient', 'hookReflection',
   ...ENV_STRUCTS,
 ];
 
@@ -235,8 +247,8 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   if (surfaceFrame) engineNames = new Set([...engineNames, 'hookUv', 'hookTangent']);
   const textures = checkTextureNames(d.name, d.textures, engineNames);
   const dims = packTextureDims(`hook ${d.name}`, textures, d.textureTypes);
-  const light = declaresLight(d.wgsl);
-  const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params, attributes, instance, textures, light, surfaceFrame, dims) });
+  const light = declaresLight(d.wgsl), outputs = surfaceOutputs(d.wgsl);
+  const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params, attributes, instance, textures, light, surfaceFrame, dims, outputs) });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {
     if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name)) {
@@ -287,6 +299,8 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
     name: d.name, wgsl: d.wgsl, surfaceFrame, adjustUv: adjust !== undefined, vertex: vertex !== undefined, surface: surface !== undefined, light: lightFn !== undefined, maxDisplacement,
     castShadows: d.castShadows === true, receiveIrradianceGrid: d.receiveIrradianceGrid === true,
     params, attributes, attributeStride: attributes.reduce((n, a) => n + attributeElementBytes(a.width, dataFormat(a.format)), 0), instance, instanceBlocks, textures,
+    // Only a surface function writes them; absent otherwise, so such a hook's record is what it was.
+    ...(surface !== undefined ? Object.fromEntries(outputs.map((n) => [n, true])) : {}),
     // Absent when every texture is 2D, so such a hook's record is what it was.
     ...(dims === 0 ? {} : { dims }),
     module,
@@ -338,7 +352,7 @@ export function registerCheckedHooks(reg: HookRegistry, defs: readonly Omit<Hook
 export async function checkHookCompiles(
   device: GPUDevice, def: Pick<HookDef, 'name' | 'wgsl' | 'params' | 'attributes' | 'instance' | 'textures' | 'dims' | 'surfaceFrame'>,
 ): Promise<void> {
-  const env = hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame, def.dims);
+  const env = hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame, def.dims, surfaceOutputs(def.wgsl));
   const envLines = env.split('\n').length - 1;
   const module = device.createShaderModule({ label: `hook ${def.name}`, code: `${env}${def.wgsl}` });
   const info = await module.getCompilationInfo();
@@ -394,7 +408,7 @@ const CAMERA_AXES = 'vec3f(frame.view[0][0], frame.view[1][0], frame.view[2][0])
  */
 function hookText(def: HookDef, time: string, surfaceApply: boolean): string {
   const params = def.params.length > 0, attributes = def.attributes.length > 0, instance = def.instance.length > 0;
-  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame, def.dims)}${def.wgsl}\n
+  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame, def.dims, surfaceOutputs(def.wgsl))}${def.wgsl}\n
 // The instance's user values (instance-layout.ts I_USER: pad0–pad2, an f32's bits each).
 fn hookUserOf(inst: Instance) -> vec3f {
   return vec3f(bitcast<f32>(inst.pad0), bitcast<f32>(inst.pad1), bitcast<f32>(inst.pad2));
@@ -463,12 +477,14 @@ fn hookUv(in: VsOut, front: bool) -> vec2f {
   return adjustUv(UvHookIn(${inputs}, frame.camera.xyz, viewDirection(in.world), ng, hookTangent(in, ng), ${CAMERA_AXES}));
 }
 `;
-  const surfaceIn = `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, ${inputs}${frame})`;
+  // An optional output starts negative (the engine's own); a light function reads what the surface function wrote.
+  const outputs = surfaceOutputs(def.wgsl);
+  const surfaceIn = (lit: boolean): string => `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, ${outputs.map((n) => (lit && def[n] ? `${OUTPUT_GLOBAL[n]}, ` : 'vec3f(-1.0), ')).join('')}${inputs}${frame})`;
   if (def.surface && surfaceApply) {
     // The hook's results replace the surface's; roughness and metallic are kept in range as sampleSurface keeps them.
     text += `
-fn hookSurfaceApply(in: VsOut, s0: Surface) -> Surface {
-  let h = surface(${surfaceIn});
+${outputs.filter((n) => def[n]).map((n) => `var<private> ${OUTPUT_GLOBAL[n]}: vec3f;\n`).join('')}fn hookSurfaceApply(in: VsOut, s0: Surface) -> Surface {
+  let h = surface(${surfaceIn(false)});
   var s = s0;
   s.base = h.base;
   s.alpha = h.alpha;
@@ -477,7 +493,7 @@ fn hookSurfaceApply(in: VsOut, s0: Surface) -> Surface {
   s.metallic = clamp(h.metallic, 0.0, 1.0);
   s.occlusion = h.occlusion;
   s.emissive = h.emissive;
-  return s;
+${outputs.filter((n) => def[n]).map((n) => `  ${OUTPUT_GLOBAL[n]} = h.${n};\n`).join('')}  return s;
 }
 `;
   }
@@ -486,7 +502,7 @@ fn hookSurfaceApply(in: VsOut, s0: Surface) -> Surface {
     // named light (the light's record) hides the hook's function.
     text += `
 fn hookLightSurface(in: VsOut, s0: Surface) -> SurfaceHookIn {
-  return ${surfaceIn};
+  return ${surfaceIn(true)};
 }
 fn hookLightApply(s: SurfaceHookIn, l: LightHookIn) -> vec3f {
   return light(s, l);
@@ -494,6 +510,41 @@ fn hookLightApply(s: SurfaceHookIn, l: LightHookIn) -> vec3f {
 `;
   }
   return text;
+}
+
+/** Where a surface hook's optional output waits for shadeSurface, on both backends. */
+export const OUTPUT_GLOBAL: Readonly<Record<SurfaceOutput, string>> = { ambient: 'hookAmbient', reflection: 'hookReflection' };
+
+/**
+ * A forward text with the hook's optional outputs in the engine's places (after the lobes' and the irradiance grid's
+ * edits): `ambient` over the irradiance from the lightmaps, the ambient cube and the grid, and `reflection` over every
+ * sample of the environment's specular light (the material's, and a coat's). Both are values a fragment may leave
+ * negative, and it then takes the engine's. A scene without ambient light or an environment runs the indirect terms for it.
+ */
+function withSurfaceOutputs(text: string, def: HookDef): string {
+  const unset = (['ambient', 'reflection'] as const).filter((n) => def[n]).map((n) => ` && ${OUTPUT_GLOBAL[n]}.x < 0.0`).join('');
+  text = editText(text, [['!lightmapped && frame.time.w == 0.0', `!lightmapped && frame.time.w == 0.0${unset}`, 1]], 'hooks: the indirect light');
+  if (def.ambient) {
+    const line = '  if (frame.post.w > 0.0) {\n    let indirect';
+    text = editText(text, [[line, `  if (hookAmbient.x >= 0.0) { indirectDiffuse = hookAmbient; }\n${line}`, 1]], 'hooks: the ambient output');
+  }
+  if (!def.reflection) return text;
+  const pick = (own: string): string => `select(${own}, hookReflection, hookReflection.x >= 0.0)`;
+  const sample = (name: string): RegExp => new RegExp(`let ${name} = (textureSampleLevel\\(envCube, envSampler, [^;]*)\\.rgb;`, 'g');
+  const coat = text.includes('fn coatEnvironment(') ? 1 : 0;
+  return editText(text, [
+    // The studio environment's one sample, whether the frame has an environment or not.
+    [/  var prefiltered = vec3f\(0\.0\);\n  if \(envOn\) \{\n[\s\S]*?\n  \}\n/g, (block: string) => `${block}  if (hookReflection.x >= 0.0) { prefiltered = hookReflection; }\n`, 1],
+    // A custom environment's two (customEnvironment).
+    ['  if (frame.exposure.y > 0.0) {\n    let metal', '  if (frame.exposure.y > 0.0 || hookReflection.x >= 0.0) {\n    let metal', 1],
+    [sample('sharp'), (_: string, read: string) => `let sharp = ${pick(`${read}.rgb * frame.exposure.y`)};`, 1],
+    [sample('broad'), (_: string, read: string) => `let broad = ${pick(`${read}.rgb * frame.exposure.y`)};`, 1],
+    ['indirect += (single + multiple) * frame.exposure.y;', 'indirect += single + multiple;', 1],
+    // The coat's (coat.wgsl.ts coatEnvironment).
+    ['if (frame.exposure.y <= 0.0) { return vec3f(0.0); }', 'if (frame.exposure.y <= 0.0 && hookReflection.x < 0.0) { return vec3f(0.0); }', coat],
+    [/let prefiltered = (textureSampleLevel\(envCube, envSampler, direction, lod\))\.rgb \* frame\.exposure\.y;/g,
+      (_: string, read: string) => `let prefiltered = ${pick(`${read}.rgb * frame.exposure.y`)};`, coat],
+  ], 'hooks: the reflection output');
 }
 
 /** shadeSurface's line before its light loops, where the surface a light hook sees is built. */
@@ -591,8 +642,9 @@ export function hookForwardWgsl(module: string, def: HookDef): string {
         `textureSampleGrad(${map}, materialSampler, uv, dpdx(in.uv.xy), dpdy(in.uv.xy))`, 1, 'the primary maps');
     }
   }
-  if (def.surface) text = replaceAll(text, FORWARD_SURFACE_ANCHOR, 'let s = hookSurfaceApply(in, sampleSurface(in, front));', 3, 'the forward fragment entry points');
+  if (def.surface) text = replaceAll(text, FORWARD_SURFACE_ANCHOR, 'let s = hookSurfaceApply(in, sampleSurface(in, front));', module.includes('fn fs_additive(') ? 4 : 3, 'the forward fragment entry points');
   if (def.light) text = withLightHook(text);
+  if (def.ambient || def.reflection) text = withSurfaceOutputs(text, def);
   return text + hookText(def, 'frame.time.x', true);
 }
 

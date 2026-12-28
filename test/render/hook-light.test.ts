@@ -1,7 +1,7 @@
 // Light hooks (src/render/hooks.ts, RFC 20 rung 1 `light`): a hook's `fn light(s: SurfaceHookIn, l: LightHookIn) ->
 // vec3f` takes the place of the BRDF term at the end of both light loops of shadeSurface, in every module text a
 // hooked material can use (the specular text's brdfSpecular included); a hook without one composes as it did, and an
-// unlit material, which has no light loops, cannot name one.
+// unlit material, which has no light loops, leaves it out.
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
@@ -106,9 +106,8 @@ test('the light function translates to GLSL ES 3.00', () => {
   assert.ok(!glsl.includes('struct LightHookIn'), 'the environment is the engine\'s to declare');
 });
 
-test('an unlit material cannot name a light hook; a surface hook it can', () => {
+test('an unlit material takes a light hook, whose light function it leaves out', () => {
   const hooks = new Map([['toon', { ...def(TOON), id: 1 }], ['tint', { ...def(TINT), id: 2 }]]);
   const unlit = (hook: string) => resolveMaterial({ name: 'u', unlit: true, hook }, 0);
-  assert.throws(() => materialHookIds([unlit('toon')], hooks, null, false), /material 0 \(u\): hook 'toon' has a light function, and an unlit material draws its base colour without lights/);
-  assert.deepEqual([...materialHookIds([unlit('tint'), resolveMaterial({ name: 'lit', hook: 'toon' }, 1)], hooks, null, false)], [2, 1]);
+  assert.deepEqual([...materialHookIds([unlit('tint'), unlit('toon')], hooks, null, false)], [2, 1]);
 });

@@ -21,7 +21,7 @@ import {
 } from './material-layout.ts';
 import {
   alphaClass, animatedSlots, ANIM_BASE, ANIM_EMISSIVE, ANIM_NORMAL, ANIM_ORM, ANIM_THICKNESS, ANIM_TRANSMISSION, coatCode, dirtyMarks,
-  FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_CLEARCOAT, FEATURE_DISPERSION, FEATURE_GLASS, FEATURE_IMPOSTOR, FEATURE_SPECULAR, has, hookIn, IDENTITY_UV,
+  FEATURE_BASE_UV, FEATURE_CLEARCOAT, FEATURE_DISPERSION, FEATURE_GLASS, FEATURE_IMPOSTOR, FEATURE_SPECULAR, has, hookIn, IDENTITY_UV,
   markParams, materialSamplerState, optional, sampledSlots, secondarySlots, textureSlotBit, UNLIT, UVX_ALL,
   type MaterialHook, type MaterialPlacement, type MeshStreams, type MaterialSet, type MaterialTables,
 } from './materials.ts';
@@ -268,12 +268,11 @@ export function hookId(m: MaterialDesc, i: number, features: number, hooks: Read
   if (hooks === null) fail(`${where}: hook '${m.hook}': hooks are drawn on WebGPU only so far`);
   const def = hooks.get(m.hook);
   if (def === undefined) fail(`${where}: hook '${m.hook}' is not one of the scene's hooks (SceneOptions.hooks)`);
-  if (features & FEATURE_ADDITIVE) fail(`${where}: hook '${m.hook}': an additive material cannot take a hook yet`);
   if (features & FEATURE_GLASS) fail(`${where}: hook '${m.hook}': a glass material cannot take a hook yet`);
   if (def.adjustUv && ((features & (UVX_ALL | FEATURE_BASE_UV)) || secondarySlots(m) || m.alphaMode === 'mask')) {
     fail(`${where}: hook '${m.hook}' uses adjustUv, which requires shared primary UVs and no alpha mask`);
   }
-  if (def.light === true && (features & UNLIT) !== 0) fail(`${where}: hook '${m.hook}' has a light function, and an unlit material draws its base colour without lights`);
+  if ((def.ambient || def.reflection) && (features & UNLIT) !== 0) fail(`${where}: hook '${m.hook}' writes ambient or reflection light, and an unlit material draws its base colour without any`);
   return def.id;
 }
 
