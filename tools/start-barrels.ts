@@ -70,6 +70,13 @@ const OUTSIDE_THE_PLAN: ReadonlySet<string> = new Set([
   'dist/src/render/outline-pass.js', 'dist/src/render/gl/outline-pass.js', 'dist/src/render/upscale-webgpu.js',
 ]);
 
+/**
+ * Entries whose dynamic imports only run on a scene that exists: `zorzajs/volumes` asks for the pass the renderer loads
+ * itself. The pass stays in the plan by the renderer's import. The entry's are not counted: when they run, every module
+ * the pass takes from a barrel is loaded.
+ */
+const AFTER_A_SCENE: ReadonlySet<string> = new Set(['dist/src/scene/add-volume.js']);
+
 /** The module graph of the package's production files. */
 export class ModuleGraph {
   readonly modules = new Map<string, Module>();
@@ -112,7 +119,7 @@ export class ModuleGraph {
       if (seen.has(p) || skip.has(p)) continue;
       if (!this.modules.has(p)) throw new Error(`no module ${p} in the package`);
       seen.add(p);
-      for (const e of this.modules.get(p)!.imports) todo.push(e.target);
+      for (const e of this.modules.get(p)!.imports) if (!e.dynamic || !AFTER_A_SCENE.has(p)) todo.push(e.target);
     }
     return seen;
   }
@@ -139,7 +146,7 @@ export class ModuleGraph {
         let l: Set<string> | null = entrySet.has(p) ? new Set() : null;
         let g: Set<string> | null = null;
         for (const { from, dynamic } of this.importers.get(p) ?? []) {
-          if (!reach.has(from)) continue;
+          if (!reach.has(from) || (dynamic && AFTER_A_SCENE.has(from))) continue;
           if (!entrySet.has(p)) {
             const c = dynamic ? evaluated.get(from)! : loaded.get(from)!;
             l = l === null ? new Set(c) : intersect(l, c);
