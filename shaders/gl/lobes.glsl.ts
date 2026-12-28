@@ -37,7 +37,7 @@ float sheenL(float x, float alpha) {
 
 float sheenLambda(float cosTheta, float alpha) {
   if (cosTheta < 0.5) { return exp(sheenL(cosTheta, alpha)); }
-  return exp(2.0 * sheenL(0.5, alpha) - sheenL(1.0 - cosTheta, alpha));
+  return exp(2.0 * sheenL(0.5, alpha) - sheenL(max(1.0 - cosTheta, 0.0), alpha));
 }
 
 float sheenDV(float NoV, float NoL, float NoH, float roughness) {

@@ -8,8 +8,16 @@ import forwardWgsl, { MODULE_SPECULAR, forwardModuleWgsl } from '../../shaders/f
 import { forwardLobesWgsl } from '../../shaders/lobes.wgsl.ts';
 import { SHEEN_ALBEDO, SHEEN_ALBEDO_SIZE } from '../../shaders/sheen-albedo.ts';
 import { FEATURE_LOBES } from '../../src/render/lobe-layout.ts';
+import { resolveMaterial } from '../../src/render/content-defaults.ts';
+import { materialFeatures, optional } from '../../src/render/materials.ts';
+import { LOBES } from '../../src/render/lobes.ts';
+import { forwardLobesGlsl } from '../../shaders/gl/lobes.glsl.ts';
+import { forwardFragmentGlsl, loadForwardText } from '../../shaders/gl/forward.glsl.ts';
+import { optionsOf } from '../../src/render/gl/programs.ts';
 
 void forwardWgsl;
+optional.m = LOBES;
+await loadForwardText({ glass: false, clearcoat: false, specular: true, secondaryUv: false, customEnvironment: false });
 const text = forwardLobesWgsl(forwardModuleWgsl(MODULE_SPECULAR), FEATURE_LOBES);
 
 function body(name: string): { params: string[]; code: string } {
@@ -239,4 +247,24 @@ test('the anisotropic lobe is the extension\'s, holds its projected area and tur
   const a = 0.3, NoV = 0.6, NoL = 0.35, sv = Math.sqrt(1 - NoV * NoV), sl = Math.sqrt(1 - NoL * NoL);
   const iso = 0.5 / (NoL * Math.sqrt(NoV * NoV * (1 - a * a) + a * a) + NoV * Math.sqrt(NoL * NoL * (1 - a * a) + a * a));
   assert.ok(Math.abs(anisoV(NoV, NoL, sv * 0.6, sv * 0.8, sl, 0, a, a) - iso) < 1e-9);
+});
+
+// N·V and N·L of a surface met head on are 1 only to rounding (forward.wgsl.ts does not clamp them), so the Λ fit is
+// evaluated a little past 1, where its second branch would raise a negative number to a fractional power.
+test('a cosine rounded above 1 shades as 1', () => {
+  const { sheenDV } = translated(), above = 1 + 2 ** -23;
+  for (const r of [0.07, 0.4, 1]) {
+    const want = sheenDV(1, 1, 1, r);
+    for (const [NoV, NoL] of [[above, 1], [1, above], [above, above]]) {
+      const got = sheenDV(NoV, NoL, 1, r);
+      assert.ok(Math.abs(got - want) <= 1e-5 * want, `roughness ${r}, N·V ${NoV}, N·L ${NoL}: ${got} vs ${want}`);
+    }
+  }
+  // The GLSL twin, which the translation above does not read.
+  const glsl = forwardLobesGlsl(forwardFragmentGlsl(optionsOf(materialFeatures(resolveMaterial({ name: 'm', sheen: { color: [1, 1, 1] } }, 0)), 0, 0, false, 0, FEATURE_LOBES)), FEATURE_LOBES);
+  const code = /float sheenL\(float x, float alpha\) \{([^}]*)\}\s*float sheenLambda\(float cosTheta, float alpha\) \{([\s\S]*?)\n\}/.exec(glsl)!;
+  const lambda = new Function(`const mix = (a, b, t) => a + (b - a) * t, pow = Math.pow, exp = Math.exp, max = Math.max;
+    const sheenL = (x, alpha) => {${code[1].replace(/float (\w+) =/g, 'const $1 =')}};
+    return (cosTheta, alpha) => {${code[2]}};`)() as (cosTheta: number, alpha: number) => number;
+  for (const alpha of [0.0049, 0.16, 1]) assert.equal(lambda(above, alpha), lambda(1, alpha));
 });

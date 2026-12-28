@@ -6,6 +6,7 @@
 //   channels maps whose four channels differ against the factors they stand for (the colour decoded from sRGB, the
 //            alpha linear), with two textures and with one for both: the same bound;
 //   on       the lobe against the plain material, under each environment: it must change the frame;
+//   head on  a sheen surface met and lit along its normal, in 90 orientations: one colour (N·V, N·L round past 1);
 //   combined every lobe with a normal map, a coat and fog: it draws, with nothing compiled late and no GPU error.
 // ?show=1 leaves one labelled canvas per lobe on the page to look at. ?backend=webgl2 runs on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/lobes-check/index.html --frames 3
@@ -177,6 +178,51 @@ function keep(pixels: Uint8ClampedArray, label: string): void {
   c.fillText(label, x + 8, y + 18);
 }
 
+/** One stream of orientations over the calls, so each roughness meets its own. */
+let seed = 7;
+const random = (): number => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed / 2 ** 32; };
+
+/**
+ * A wall met head on by an orthographic camera and lit along the same line: N·V and N·L are 1 to rounding, above or
+ * below as the orientation has it, so all orientations must give one colour. Returns how many gave each colour.
+ */
+async function headOn(roughness: number): Promise<{ colours: Record<string, number>; errors: number }> {
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  document.body.append(canvas);
+  const engine: Engine = await createEngine(canvas, { tier: 'medium', fixedDt: 0.25, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  try {
+    engine.post.dither = 0;
+    const cross = (a: number[], b: number[]): number[] => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const unit = (a: number[]): number[] => a.map(v => v / Math.hypot(...a));
+    const colours: Record<string, number> = {};
+    for (let k = 0; k < 90; k++) {
+      const n = unit([random() * 2 - 1, random() * 2 - 1, random() * 2 - 1]);
+      const u = unit(cross(Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], n)), v = cross(n, u);
+      const corners = [[-3, -3], [3, -3], [3, 3], [-3, 3]].flatMap(([a, b]) => [0, 1, 2].map(i => a * u[i] + b * v[i]));
+      const scene = await engine.createScene({
+        meshes: [buildMesh({ name: 'wall', positions: corners, indices: [0, 1, 2, 0, 2, 3] })],
+        materials: [{ name: 'cloth', color: [0.2, 0.2, 0.2], roughness: 1, sheen: { color: [0.3, 0.3, 0.3], roughness } }],
+        statics: [{ mesh: 0 }],
+        lights: [{ kind: 'directional', direction: n.map(x => -x), intensity: 1.5 }],
+      } as unknown as SceneContent);
+      scene.envIntensity = 0;
+      const camera = engine.createCamera({ projection: 'orthographic', height: 2 });
+      lookAt(camera, n[0] * 5, n[1] * 5, n[2] * 5, 0, 0, 0);
+      engine.frame(scene, camera, k * 16);
+      const p = readCanvas(canvas);
+      const seen = new Set<string>();
+      for (let y = 20; y < H; y += 40) for (let x = 20; x < W; x += 40) seen.add([...p.subarray((y * W + x) * 4, (y * W + x) * 4 + 3)].join());
+      for (const c of seen) colours[c] = (colours[c] ?? 0) + 1;
+      scene.destroy();
+    }
+    return { colours, errors: engine.stats.gpuErrors };
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
 async function editRefusal(): Promise<string> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
@@ -244,6 +290,12 @@ async function main(): Promise<void> {
     const bare = await shot(tier, 'hdr', { ...BASE, normalTexture: 2, clearcoat: { strength: 0.6, roughness: 0.2 } } as MaterialDesc, true);
     const dc = diffImages(combined.pixels, bare.pixels, W);
     check(`combined ${tier}`, dc.pixels > 500 && clean(combined, bare), { ...dc, errors: combined.errors, late: combined.late });
+  }
+  for (const roughness of show ? [] : [1, 0.4]) {
+    const { colours, errors } = await headOn(roughness);
+    // One 8-bit step apart is rounding.
+    const levels = Object.keys(colours).map(c => Number(c.split(',')[0]));
+    check(`sheen of roughness ${roughness} is even over surfaces met head on`, Math.max(...levels) - Math.min(...levels) <= 1 && errors === 0, { colours: JSON.stringify(colours), errors });
   }
   // A lobe's parameter blocks and textures are a scene build's: an edit of a scene without one refuses it by name.
   const refusal = await editRefusal();
