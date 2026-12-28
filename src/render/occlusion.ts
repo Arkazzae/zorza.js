@@ -377,10 +377,11 @@ export class Occlusion {
    * pass with what they drew loaded and their draws left out of the chunks' bundles.
    */
   readonly execute: typeof executeForwardPass = (pass, encoder, world, vis, dyn, dynResources, t) => {
-    // The pyramid samples the main pass's depth: targets made for that arrive with the next frame.
-    if (!t.depthReadable) {
+    // The pyramid samples the main pass's depth: targets made for that arrive with the next frame. They keep their size
+    // until then, which later passes of this one read.
+    if ((t.depth!.usage & GPUTextureUsage.TEXTURE_BINDING) === 0) {
       t.depthReadable = true;
-      t.canvasWidth = 0;
+      queueMicrotask(() => { t.canvasWidth = 0; });
       return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
     }
     if (this.groups.length === 0) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);

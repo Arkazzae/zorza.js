@@ -149,6 +149,8 @@ test('taa at the low tier: targets made without a readable depth are made again 
     for (let i = 0; i < 4; i++) {
       engine.frame(scene, camera, i * 16);
       counts.push(engine.stats.taa.historyFrames);
+      // A game draws one frame a task; the targets are made again once the frame that asked for it is over.
+      await null;
     }
     assert.equal(engine.stats.direct, false);
     assert.ok(counts.at(-1)! >= 2, `the resolve runs once the depth is readable: ${counts.join()}`);
