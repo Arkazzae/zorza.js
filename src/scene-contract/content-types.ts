@@ -5,6 +5,7 @@
 // Everything here is validated once in Renderer.createScene; the frame loop
 // assumes it is valid.
 
+import type { VertexAttributeFormat } from '../core/attribute-format.ts';
 import type { CompressedLevels } from '../gpu/texture-levels.ts';
 
 export type VertexLayoutName = 'static' | 'skinned';
@@ -20,10 +21,17 @@ export interface SubmeshDesc {
   readonly material: number;
 }
 
-/** A mesh's own vertex attribute: `size` little-endian float32 values a vertex, in vertex order (MeshInput.attributes). */
+export type { VertexAttributeFormat };
+
+/**
+ * A mesh's own vertex attribute: `size` values a vertex, in vertex order (MeshInput.attributes), stored little-endian as
+ * `format` says.
+ */
 export interface VertexAttributeDesc {
   readonly name: string;
   readonly size: 1 | 2 | 3 | 4;
+  /** @default 'float32', `size` × 4 bytes a vertex. A compact format takes a whole element a vertex, whatever `size`. */
+  readonly format?: VertexAttributeFormat;
   readonly data: Uint8Array;
 }
 

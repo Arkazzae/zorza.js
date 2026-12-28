@@ -108,7 +108,7 @@ async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc>
   if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
   const toc = parseBaseToc(stored, tocEndOf(header));
   const family = toc.materials.some(m => m.sheen || m.diffuseRoughness || m.iridescence || m.anisotropy || m.bump || (m.occlusion && !(m.ormPacked && (m.roughness ?? m.metallic))));
-  if (family || toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => 'placements' in m)) {
+  if (family || toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => 'placements' in m || m.attributes?.some(a => a.format))) {
     const more = await authored();
     more.checkAuthoredScenes(tocFields, toc);
     if (family) {
@@ -768,7 +768,7 @@ export class Pack {
       ...(m.attributes ?? []).map((a) => this.section(a.section)),
     ]);
     // The TOC check made sure each section holds `size` float32 for every vertex.
-    const attributes = (m.attributes ?? []).map((a, k): VertexAttributeDesc => ({ name: a.name, size: a.size as VertexAttributeDesc['size'], data: attributeBytes[k] as Uint8Array }));
+    const attributes = (m.attributes ?? []).map((a, k): VertexAttributeDesc => ({ name: a.name, size: a.size as VertexAttributeDesc['size'], format: a.format, data: attributeBytes[k] as Uint8Array }));
     if (this.verify) {
       const n = m.indexCount;
       const view = m.indexFormat === 'uint16'

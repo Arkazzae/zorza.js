@@ -33,4 +33,6 @@ export {
 export { buildMesh, buildMeshes, type MeshInput, type MeshRanges, type SubmeshInput } from './mesh-builder.ts';
 export type { MeshDesc, SubmeshDesc } from '../scene-contract/content-types.ts';
 export type { VertexAttributeInput } from './vertex-attributes.ts';
+export { compactAttributes } from './vertex-attributes.ts';
+export type { VertexAttributeFormat } from '../scene-contract/content-types.ts';
 export type { IndexFormat, VertexAttributeDesc, VertexLayoutName } from '../scene-contract/content-types.ts';

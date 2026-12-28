@@ -67,10 +67,14 @@ export interface PackInput {
   nodes?: readonly NodeSelector[];
   /**
    * Application vertex attributes this model's meshes keep (TocMesh.attributes, MeshInput.attributes), by name: `bend`
-   * keeps the glTF attribute `_bend` of every primitive that has it, as float32 untouched, in this order. A mesh is made
+   * keeps the glTF attribute `_bend` of every primitive that has it, with its values untouched, in this order. A mesh is made
    * of parts with the same attributes, so parts with and without one are packed into separate meshes. Names follow
    * the pack format's rules (vertexAttributeNameProblem). Absent or empty: every application attribute is ignored with
    * a warning, and the model is packed as it was without the option, byte for byte.
+   *
+   * A name may carry the format its values are stored in: `'bounce:unorm8x4'`, `'float16x2'`, `'float16x4'` or
+   * `'float32'` (VertexAttributeFormat, from 0.9.0). Without one an attribute whose accessors are all normalized unsigned
+   * bytes is kept as `unorm8x4`, and any other as float32. A value the format cannot hold fails the pack.
    */
   attributes?: readonly string[];
   /**

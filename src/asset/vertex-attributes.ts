@@ -6,6 +6,8 @@
 // The field is the renderer's MeshDesc.attributes (VertexAttributeDesc, src/render/content-types.ts).
 
 import type { MeshDesc, VertexAttributeDesc } from '../scene-contract/content-types.ts';
+import { fail } from '../core/assert.ts';
+import { attributeElementBytes, attributeFormatProblem, encodeAttribute, readAttributeValue, type VertexAttributeFormat } from '../core/attribute-format.ts';
 
 /** One attribute as a game gives it to buildMesh: `size` finite numbers a vertex, in vertex order. */
 export interface VertexAttributeInput {
@@ -24,12 +26,37 @@ export function attributeSignature(mesh: MeshDesc): string {
   return attributesOf(mesh).map((a) => `${a.name}:${a.size}`).join(',');
 }
 
-/** Attribute `name` of a mesh as float32 values, or null. */
+/** Attribute `name` of a mesh as float32 values, `size` a vertex, or null. */
 export function attributeValues(mesh: MeshDesc, name: string): Float32Array | null {
   const a = attributesOf(mesh).find((x) => x.name === name);
   if (a === undefined) return null;
   const view = new DataView(a.data.buffer, a.data.byteOffset, a.data.byteLength);
-  const out = new Float32Array(a.data.byteLength / 4);
-  for (let i = 0; i < out.length; i++) out[i] = view.getFloat32(i * 4, true);
+  const stride = attributeElementBytes(a.size, a.format), out = new Float32Array(a.data.byteLength / stride * a.size);
+  for (let i = 0; i < out.length; i++) out[i] = readAttributeValue(view, Math.floor(i / a.size) * stride, a.format, i % a.size);
   return out;
+}
+
+/**
+ * The mesh with the named attributes stored compactly, for a mesh made with float32 ones (buildMesh, a model, an
+ * import): the memory falls from 4 bytes a value to `unorm8x4` 4 bytes a vertex, `float16x2` 4 or `float16x4` 8. A
+ * hook reads them as before, whatever format it declares its own stream in. `unorm8x4` holds 0 to 1 in steps of 1/255;
+ * the half formats hold ±65504 with 11 bits of precision. From 0.9.0.
+ * @throws {EngineError} On a name the mesh does not have, a format that does not fit the attribute's size, an
+ * attribute that is compact already, or a value the format cannot hold.
+ * @example
+ * const wall = compactAttributes(buildMesh({ name: 'wall', positions, indices, attributes: [{ name: 'bounce', size: 3, values }] }), { bounce: 'unorm8x4' });
+ */
+export function compactAttributes(mesh: MeshDesc, formats: Readonly<Record<string, VertexAttributeFormat>>): MeshDesc {
+  const attributes = [...(mesh.attributes ?? [])];
+  for (const [name, format] of Object.entries(formats)) {
+    const i = attributes.findIndex((a) => a.name === name);
+    const where = `compactAttributes: mesh ${mesh.name}: attribute ${name}`;
+    if (i < 0) fail(`${where} is not in the mesh`);
+    const a = attributes[i];
+    if (a.format !== undefined && a.format !== 'float32') fail(`${where} is stored as ${a.format} already`);
+    const problem = attributeFormatProblem(format, a.size);
+    if (problem !== null) fail(`${where} ${problem}`);
+    if (format !== 'float32') attributes[i] = { name, size: a.size, format, data: encodeAttribute(where, a.data, a.size, format) };
+  }
+  return { ...mesh, attributes };
 }

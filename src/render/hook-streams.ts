@@ -1,12 +1,13 @@
 // The vertex streams of hooks that read mesh vertex attributes (RFC 20 rung 1; hooks.ts HookDesc.attributes,
 // MeshDesc.attributes). A hook's stream holds, for every vertex of a layout's arena buffer, the attributes it reads in
-// its declaration order (HookDef.attributeStride bytes a vertex), so the draw's base vertex finds a mesh's values as it
+// its declaration order and formats (HookDef.attributeStride bytes a vertex; hooks that read the same ones share it), so the draw's base vertex finds a mesh's values as it
 // finds its vertices: the stream is bound beside the layout's vertex buffer (hooks.ts HOOK_STREAM_SLOT) by the hook's
 // pipelines, forward and depth, and the pipeline stays a function of (hook, word). A vertex of a mesh without the
 // attributes holds zeros, and such a mesh is refused where a material with the hook is put on it (hookMeshProblem):
 // at createScene, spawn and setMaterial, through the rows table. Only a layout one of whose uploaded meshes has every
 // attribute gets a stream, and a scene without such hooks none.
 
+import { attributeElementBytes, attributeFormatProblem, dataFormat, readAttributeValue, writeAttributeValue } from '../core/attribute-format.ts';
 import { fail } from '../core/assert.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import type { ResolvedContent, ResolvedMaterial } from './content-defaults.ts';
@@ -166,8 +167,29 @@ export function hookMeshProblem(mesh: MeshDesc, def: Pick<HookDef, 'name' | 'att
     const own = mesh.attributes?.find((x) => x.name === a.name);
     if (own === undefined) return `hook '${def.name}' reads vertex attribute ${a.name} (${a.type}), which mesh ${mesh.name} does not have`;
     if (own.size !== a.width) return `hook '${def.name}' reads vertex attribute ${a.name} as ${a.type}, but mesh ${mesh.name} has it with ${own.size} value${own.size === 1 ? '' : 's'} a vertex`;
+    const problem = attributeFormatProblem(own.format, own.size);
+    if (problem !== null) return `vertex attribute ${a.name} of mesh ${mesh.name} ${problem}`;
+    const bytes = mesh.vertexCount * attributeElementBytes(own.size, own.format);
+    if (own.data.byteLength < bytes) return `vertex attribute ${a.name} of mesh ${mesh.name} holds ${own.data.byteLength} bytes, fewer than the ${bytes} of its vertices`;
   }
   return null;
+}
+
+/**
+ * Writes what `def` reads of `count` vertices of `mesh`, from vertex `first`, into `out` from byte `at`: each attribute
+ * as the stream's format has it, from the format the mesh stores. The words are copied where the two are the same.
+ */
+export function writeHookVertices(out: Uint8Array, at: number, def: Pick<HookDef, 'attributes' | 'attributeStride'>, mesh: MeshDesc, first: number, count: number): void {
+  const stride = def.attributeStride, to = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  for (const a of def.attributes) {
+    const own = mesh.attributes!.find((x) => x.name === a.name)!;
+    const from = new DataView(own.data.buffer, own.data.byteOffset, own.data.byteLength);
+    const want = dataFormat(a.format), have = own.format ?? 'float32', bytes = attributeElementBytes(a.width, have);
+    for (let v = 0, o = at + a.offset * 4, i = first * bytes; v < count; v++, o += stride, i += bytes) {
+      if (want === have) for (let k = 0; k < bytes; k += 4) to.setUint32(o + k, from.getUint32(i + k, true), true);
+      else for (let k = 0; k < a.width; k++) writeAttributeValue(to, o, want, k, readAttributeValue(from, i, have, k));
+    }
+  }
 }
 
 /** A scene's hook streams, before upload. */
@@ -201,10 +223,15 @@ export function openHookStreams<B>(
   if (streamed.length === 0) return [];
   const built = buildHookStreams(meshes, arena, streamed), rows: (Uint8Array | undefined)[] = [];
   arena.hookRows = rows;
+  const made = new Map<readonly (Uint8Array | null)[], (B | null)[]>();
   return streamed.map(def => {
     rows[def.id] = built.rows.get(def.id);
-    return { def, buffers: built.data.get(def.id)!.map((bytes, layout) => bytes === null ? null
-      : make(`hook ${def.name} stream ${LAYOUT_NAMES[layout]}`, bytes)) };
+    const data = built.data.get(def.id)!;
+    let buffers = made.get(data);
+    if (buffers === undefined) {
+      made.set(data, buffers = data.map((bytes, layout) => bytes === null ? null : make(`hook ${def.name} stream ${LAYOUT_NAMES[layout]}`, bytes)));
+    }
+    return { def, buffers };
   });
 }
 
@@ -226,32 +253,30 @@ export function buildHookStreams(meshes: readonly MeshDesc[], arena: MeshArena, 
     const layout = arena.geometry.layout[arena.firstGeometry[m]];
     vertices[layout] = Math.max(vertices[layout], arena.firstVertex[m] + meshes[m].vertexCount);
   }
+  // Hooks that read the same attributes in the same formats and order share one stream.
+  const built = new Map<string, readonly [(Uint8Array | null)[], Uint8Array]>();
   for (const def of hooks) {
     if (def.attributes.length === 0) continue;
-    const ok = new Uint8Array(arena.geometry.count), streams: (Uint8Array | null)[] = [null, null];
-    const floats = def.attributeStride / 4;
-    for (let m = 0; m < meshes.length; m++) {
-      const mesh = meshes[m];
-      if (arena.uploaded[m] === 0 || hookMeshProblem(mesh, def) !== null) continue;
-      const first = arena.firstGeometry[m];
-      const count = arena.submeshCount[m], twin = arena.twinGeometry[m];
-      ok.fill(1, first, first + count);
-      // The stretch and mirror rows draw these same vertices.
-      if (twin >= 0) ok.fill(1, twin, twin + 2 * count);
-      const layout = arena.geometry.layout[first];
-      streams[layout] ??= new Uint8Array(vertices[layout] * def.attributeStride);
-      const out = new Float32Array(streams[layout]!.buffer);
-      const base = arena.firstVertex[m];
-      for (const a of def.attributes) {
-        const own = mesh.attributes!.find((x) => x.name === a.name)!;
-        const view = new DataView(own.data.buffer, own.data.byteOffset, own.data.byteLength);
-        for (let v = 0; v < mesh.vertexCount; v++) {
-          for (let c = 0; c < a.width; c++) out[(base + v) * floats + a.offset + c] = view.getFloat32((v * a.width + c) * 4, true);
-        }
+    const key = def.attributes.map((a) => `${a.name}:${a.width}:${a.format}`).join();
+    let made = built.get(key);
+    if (made === undefined) {
+      const ok = new Uint8Array(arena.geometry.count), streams: (Uint8Array | null)[] = [null, null];
+      for (let m = 0; m < meshes.length; m++) {
+        const mesh = meshes[m];
+        if (arena.uploaded[m] === 0 || hookMeshProblem(mesh, def) !== null) continue;
+        const first = arena.firstGeometry[m];
+        const count = arena.submeshCount[m], twin = arena.twinGeometry[m];
+        ok.fill(1, first, first + count);
+        // The stretch and mirror rows draw these same vertices.
+        if (twin >= 0) ok.fill(1, twin, twin + 2 * count);
+        const layout = arena.geometry.layout[first];
+        streams[layout] ??= new Uint8Array(vertices[layout] * def.attributeStride);
+        writeHookVertices(streams[layout]!, arena.firstVertex[m] * def.attributeStride, def, mesh, 0, mesh.vertexCount);
       }
+      built.set(key, made = [streams, ok]);
     }
-    data.set(def.id, streams);
-    rows.set(def.id, ok);
+    data.set(def.id, made[0]);
+    rows.set(def.id, made[1]);
   }
   return { data, rows };
 }

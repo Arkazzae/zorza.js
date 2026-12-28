@@ -2,6 +2,7 @@
 // size each section. The packer (src/pack/) fills a PackToc, and the reader (src/asset/pack-reader.ts) trusts one
 // once pack-toc-check.ts has validated it.
 
+import type { VertexAttributeFormat } from '../scene-contract/content-types.ts';
 import type { BlockFormat } from '../gpu/texture-levels.ts';
 import type { VertexLayoutName } from './pack-codec.ts';
 
@@ -249,10 +250,15 @@ export function vertexAttributeListProblem(list: readonly { readonly name: strin
   return null;
 }
 
-/** A mesh's vertex attribute in the TOC: its values in a 'vertices' section, `size` little-endian float32 a vertex in vertex order. */
+/**
+ * A mesh's vertex attribute in the TOC: its values in a 'vertices' section in vertex order, `size` little-endian float32
+ * a vertex, or one element of `format` a vertex (attribute-format.ts).
+ */
 export interface TocVertexAttribute {
   name: string;
   size: number;
+  /** Written for a compact format only, so other packs keep their bytes. */
+  format?: VertexAttributeFormat;
   section: number;
 }
 

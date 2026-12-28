@@ -23,6 +23,7 @@
 // discarded at once. A running prepare stops at its next checkpoint, and the queue moves on. Destroying the scene
 // fails its queued edits the same way.
 
+import { attributeElementBytes } from '../core/attribute-format.ts';
 import { EngineError, fail } from '../core/assert.ts';
 import { indexByName } from './instance-transform.ts';
 import type { Instance } from './instance.ts';
@@ -808,7 +809,7 @@ function meshUpdate(index: number, before: MeshDesc, after: MeshDesc): EditMeshU
   const stride = after.vertexCount > 0 ? after.vertices.byteLength / after.vertexCount : 0;
   const secondary = before.secondaryUv !== undefined && after.secondaryUv !== undefined ? changedRuns(before.secondaryUv, after.secondaryUv, 8) : new Uint32Array(0);
   const was = meshAttributes(before);
-  const attributes = meshAttributes(after).map((a, k) => ({ name: a.name, runs: changedRuns(was[k].data, a.data, a.size * 4) }));
+  const attributes = meshAttributes(after).map((a, k) => ({ name: a.name, runs: changedRuns(was[k].data, a.data, attributeElementBytes(a.size, a.format)) }));
   return { index, desc: after, vertices: changedRuns(before.vertices, after.vertices, stride), secondaryUv: secondary, attributes };
 }
 

@@ -3,6 +3,7 @@
 // the skeletons the model is written with (rigs) and, per morphed node, its default weights and the rig that
 // drives them.
 
+import { attributeFormatProblem, parseAttributeSelection, type VertexAttributeFormat } from '../core/attribute-format.ts';
 import { vertexAttributeNameProblem } from '../asset/pack-format.ts';
 import { GlbError, chargeBytes, chargeSteps, readFloatAccessor } from './glb.ts';
 import type { Glb, NodeInfo } from './glb.ts';
@@ -23,6 +24,8 @@ export interface RiggedModel extends ModelBuild {
   readonly skinToLocal: Map<number, number>;
   /** The application vertex attributes the input selects (PackInput.attributes). */
   readonly attributes: readonly string[];
+  /** The compact format of those stored in one, by name (attribute-format.ts); the rest are float32. */
+  readonly attributeFormats: ReadonlyMap<string, VertexAttributeFormat>;
   /** The selected nodes (PackInput.nodes), by node index. */
   readonly selected: number[];
   /** The skeleton made from the model's animated or selected nodes, if any. */
@@ -166,7 +169,10 @@ export function rigModel(build: PackBuild, model: ModelBuild): RiggedModel {
   const animatedNodes = findAnimatedNodes(glb, nodes, skinJoints);
   // Selected vertex attributes: names a mesh can have, each once (in any case), and of one size in every primitive
   // that has them, since meshes match attributes by name; a name no primitive has fails, as a missing node does.
-  const attributes = input.attributes ?? [];
+  // A selection may name the format its values are stored in ('bounce:unorm8x4'); one that is normalized bytes in every
+  // primitive is kept as such without one.
+  const selections = (input.attributes ?? []).map(parseAttributeSelection), attributes = selections.map((s) => s.name);
+  const attributeFormats = new Map<string, VertexAttributeFormat>();
   attributes.forEach((name, k) => {
     const problem = vertexAttributeNameProblem(name);
     if (problem !== null) throw new GlbError(`${input.file}: attribute '${String(name)}' ${problem}`);
@@ -174,14 +180,23 @@ export function rigModel(build: PackBuild, model: ModelBuild): RiggedModel {
       throw new GlbError(`${input.file}: attribute '${name}' is selected twice`);
     }
     const types = new Set<string>();
+    let unormBytes = true;
     for (const m of meshDefs) {
       for (const p of Array.isArray(m?.primitives) ? m.primitives : []) {
         const accessor = p?.attributes?.[`_${name}`];
-        if (accessor !== undefined) types.add(String(json.accessors?.[accessor]?.type));
+        if (accessor === undefined) continue;
+        const a = json.accessors?.[accessor];
+        types.add(String(a?.type));
+        unormBytes &&= a?.componentType === 5121 && a.normalized === true;
       }
     }
     if (types.size === 0) throw new GlbError(`${input.file}: attribute '${name}' is selected, but no primitive has a _${name} attribute`);
     if (types.size > 1) throw new GlbError(`${input.file}: attribute '${name}' is ${[...types].join(separator)} in others; a mesh attribute has one size`);
+    const format = selections[k].format ?? (unormBytes ? 'unorm8x4' : 'float32');
+    const size = ['SCALAR', 'VEC2', 'VEC3', 'VEC4'].indexOf([...types][0]) + 1;
+    const unfit = attributeFormatProblem(format, size);
+    if (unfit !== null) throw new GlbError(`${input.file}: attribute '${name}' ${unfit}`);
+    if (format !== 'float32') attributeFormats.set(name, format);
   });
   // Selected nodes (select.ts): joints of the skeleton made from the moving nodes, or of the model's skin.
   const selected = input.nodes && input.nodes.length > 0 ? resolveSelection(glb, nodes, input.nodes) : [];
@@ -266,5 +281,5 @@ export function rigModel(build: PackBuild, model: ModelBuild): RiggedModel {
       first,
     });
   }
-  return Object.assign(model, { built, underJoint, skinToLocal, attributes, selected, rigid, morphTargets, weightKeys, rigs, morphOf });
+  return Object.assign(model, { built, underJoint, skinToLocal, attributes, attributeFormats, selected, rigid, morphTargets, weightKeys, rigs, morphOf });
 }

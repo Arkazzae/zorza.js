@@ -211,7 +211,8 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
         const pa = `${p}.attributes[${j}]`, a = obj(v, pa);
         const name = str(a.name, `${pa}.name`), size = int(a.size, `${pa}.size`, 1, 4);
         const section = sectionKind(a.section, `${pa}.section`, 'vertices');
-        if (section.rawLength !== vertexCount * size * 4) fail(`${pa}.section`, `holds ${section.rawLength} bytes, expected ${vertexCount} × ${size * 4}`);
+        // A compact format's bytes are checked with the optional parts (pack-toc-authored.ts).
+        if (a.format === undefined && section.rawLength !== vertexCount * size * 4) fail(`${pa}.section`, `holds ${section.rawLength} bytes, expected ${vertexCount} × ${size * 4}`);
         return { name, size };
       });
       if (list.length === 0) fail(`${p}.attributes`, 'is empty (written only for a mesh with attributes)');
