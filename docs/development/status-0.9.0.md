@@ -14,7 +14,7 @@ States `absent` and `partial` without a branch come from reading the code at `4f
 | done | The item is on `dev`, with a test or a record |
 | deferred | Outside this cycle |
 
-A items must pass. B and B+ items pass, or get a recorded deferral that names the failed check. C items end with evidence and a decision. "Independent" marks a rendering milestone that may miss 0.9.0, "trial" an optimisation trial and "none" a deferred proposal.
+A items must pass. B and B+ items pass, or get a recorded deferral that names the failed check. C items end with evidence and a decision. "Independent" marks a rendering milestone that may miss 0.9.0, "trial" an optimisation trial, "none" a deferred proposal and "addition" a need found while [two games](#additions-from-two-games) were built.
 
 Acceptance paragraphs are not rows: they are the proof a row needs. An item that two plans share has one row. The five [PlayCanvas additions](plan-0.9.0-3d.md#playcanvas-priorities) sit in the 0.8.3 to 0.8.5 tables. The roadmap's "First implementation changes" are rows 82-1 to 82-3.
 
@@ -257,6 +257,47 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | T3 Resource pooling and frame graph | trial | absent | Overlaps row 86-1 ([trials](plan-0.9.0-performance.md#optimisation-trials)). |
 | T4 Adaptive shadow budgets | trial | absent | [Shadows](../../src/render/shadow-frame.ts) cache casters only. |
 | T5 Pipeline preparation and instancing audit | trial | partial | [Late compiles](../../src/gpu/pipeline-cache.ts) are counted, without variant or batch-break attribution. |
+
+## Additions from two games
+
+Needs found while two games were built on the engine. In scope for 0.9.0 by the decision of 28 December 2026. A row that is not worth its cost goes back to the owner with the reason.
+
+| Item | Priority | State | Proof or gap |
+| --- | --- | --- | --- |
+| G1 Report refused shadow casters and lift the cap | addition | partial | A light without a shadow is named once in the console, with [tests](../../test/render/shadow-limits.test.ts); a scene option for more lights is open. |
+| G2 Hand a shadow slot to another light | addition | absent | [Shadow views](../../src/render/shadow-frame.ts) are given out once, when the scene is made. |
+| G3 Shadows of local lights in volumes | addition | done | `localLightShadows` of [a volume](../reference/api/volumes-and-atmosphere.md); the light behind a pillar is measured on [a GPU page](../../examples/volume-shadow-check/main.ts) on both backends. |
+| G5 Which light a light hook shades | addition | done | `index`, `kind` and `dist` in [`LightHookIn`](../reference/api/shaders-and-hooks.md#the-light-in-a-light-hook), checked on [a GPU page](../../examples/light-identity-check/main.ts) on both backends. |
+| G6 Compact hook vertex attributes | addition | absent | [Hook streams](../../src/render/hook-streams.ts) are 32-bit floats, in the pack too. |
+| G7 Occlusion culling beside a planar mirror | addition | absent | [`zorzajs/occlusion`](../../src/occlusion/index.ts) refuses scenes with view targets. |
+| G8 One stream for hooks that share attributes | addition | absent | [Each hook](../../src/render/hook-streams.ts) stores its own copy. |
+| G9 Merge statics that have vertex attributes | addition | absent | [Static merging](../../src/render/static-merge.ts) leaves them out. |
+| G10 Materials and textures shared between packs | addition | absent | [Each pack](../../src/pack/build.ts) holds its own. |
+| G11 Statics with light masks in a pack | addition | absent | [A pack](../../src/pack/build.ts) has no light mask, shadow or visibility field for a static. |
+| G12 Irradiance grids that move | addition | absent | [At most four](../../src/render/irradiance-grid.ts), with bounds fixed for the scene's life. |
+| G13 Vertex attributes in scene edits | addition | absent | [Edits](../../src/render/edit-webgpu.ts) refuse such meshes, in added and replaced ones. |
+| G15 Change a view's mask and keep its history | addition | absent | [Prepared lists](../../src/render/views-webgpu.ts) copy the mask once. |
+| G16 `editable` in the type of scene textures | addition | done | [`SceneContent.textures`](../../src/scene-contract/content-types.ts) names it, with [a test](../../test/scene/edits.test.ts). |
+| G17 Occlusion culling of hooked statics and editable scenes | addition | absent | [The culling](../../src/render/occlusion.ts) draws every hooked material as without it. |
+| G18 Upscaling of a canvas view | addition | absent | [The upscaler](../../src/render/upscale-webgpu.ts) gives the reason `views`. |
+| S1 Hulls with an outside origin on meshes | addition | absent | Bug: [the one-sided test](../../src/physics/mesh-collide.ts) measures from the collider's origin, so 31 of 216 bodies fall through a floor. |
+| S2 Sleep on an uneven triangle mesh | addition | absent | Bug: 39 of 288 bodies stay awake on bumps of 4 mm; none does on a flat mesh ([world](../../src/physics/world.ts)). |
+| S3 Ambient and reflection outputs of a surface hook | addition | absent | [Hooks](../../src/render/hooks.ts) can only put both into `emissive`; rows 87-1 and 87-3 need them apart. |
+| S4 Ambient light of volumes in rooms | addition | done | `ambient` of [a volume](../reference/api/volumes-and-atmosphere.md), checked on [a GPU page](../../examples/volume-ambient-check/main.ts); the march does not read irradiance grids. |
+| S5 Instance fields with per-axis scale | addition | absent | Refused in [dynamic draws](../../src/render/dynamic-draws.ts) and three other places. |
+| S6 Hooks on additive materials | addition | absent | Refused in [the material checks](../../src/render/material-options.ts). |
+| S7 Alpha to coverage for masks | addition | absent | [The masked pass](../../shaders/forward.wgsl.ts) discards, so its edges get no multisampling. Built with row 84-8. |
+| S8 First-person layer | addition | absent | [A view](../../src/render/view-plan.ts) cannot lay a camera with its own field of view and depth over another. |
+| S9 Textures the tier must not shrink | addition | absent | [The upload](../../src/render/texture-upload.ts) fits every texture to the tier's largest side. |
+| S10 Turned probe boxes, one for each room | addition | absent | As G12: [grids](../../src/render/irradiance-grid.ts) lie along the axes. |
+| S11 Box reflection probes for many rooms | addition | absent | [One panorama for a material](../../src/materials/interior.ts). |
+| S12 Textures and parameters all hooks share | addition | absent | Both belong to [a material](../../src/render/hook-core.ts). |
+| S13 Light hooks on unlit materials | addition | absent | Refused in [the material checks](../../src/render/material-options.ts). |
+| S14 Volumes added to a live scene | addition | absent | [Volumes](../../src/render/volume-fields.ts) are an option of `createScene`. |
+| S15 Distance curves and filters for each sound | addition | absent | [Audio](../../src/audio/types.ts) has three distance models and filters on buses only. |
+| S16 One-way links and costs in route finding | addition | absent | [Polygons](../../src/navigation/index.ts) connect by shared edges, at one cost. |
+| S17 Clips that are already differences | addition | absent | [Clips](../../src/anim/clip.ts) fill missing joints from the rest pose. |
+| S18 A game's own tone curve, and Vite's dev server | addition | absent | [Tone mappers](../../src/render/material-layout.ts) are a fixed list; the docs do not name the Vite option a late import needs. |
 
 ## Cannot be checked on this host
 
