@@ -45,6 +45,11 @@ export interface VolumeDesc extends VolumePose {
    * per light sample. Default false. No view is added: a light without one stays unshadowed.
    */
   localLightShadows?: boolean;
+  /**
+   * The light that reaches the medium from all around, linear RGB, each 0 or more: it replaces the environment's
+   * ambient light in this box. For a room that the sky does not reach. Absent: the environment's.
+   */
+  ambient?: ArrayLike<number>;
   /** Enable volume transport through refracting glass in this scene. */
   glass?: boolean;
 }
@@ -111,6 +116,9 @@ export class VolumeField<Texture extends DensityWriter> {
   readonly worldToBox = mat4.create();
   /** Two vec4s: scattering | extinction, emission | anisotropy. */
   readonly medium = new Float32Array(8);
+  /** VolumeDesc.ambient, while `ownAmbient`. */
+  readonly ambient = new Float32Array(3);
+  ownAmbient = false;
   /** Grid texels per box unit on each axis over the texels along the grid's diagonal (writeVolumeParameters). */
   readonly chord = new Float32Array(3);
   readonly name?: string;
@@ -136,6 +144,14 @@ export class VolumeField<Texture extends DensityWriter> {
     if (this.localLightShadows && !this.localLights) fail('volume localLightShadows requires localLights: true');
     this.setPose(desc);
     this.setMedium(desc.medium);
+    this.setAmbient(desc.ambient);
+  }
+
+  setAmbient(value: ArrayLike<number> | null | undefined): void {
+    const own = value !== undefined && value !== null;
+    if (own && !check3(value, 0, Infinity)) fail('volume ambient must be three finite linear RGB values, each 0 or more');
+    if (own) this.ambient.set(value);
+    this.ownAmbient = own;
   }
 
   /** Both backends specialize cascades (1), local lights (2), independent local samples (4) and local shadows (8). */

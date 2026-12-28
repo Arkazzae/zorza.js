@@ -101,7 +101,10 @@ export function writeVolumeParameters(
     out.fill(0, sunColor, sunColor + 4);
   }
   if (field.localLightSteps > 0) out[V_AMBIENT] = field.localLightSteps;
-  out[V_AMBIENT + 3] = frame.ambient ? 1 : 0;
+  out[V_AMBIENT + 3] = frame.ambient && !field.ownAmbient ? 1 : 0;
+  // A box with its own ambient light: the march adds scattering × ambient × density × extinction per metre for the
+  // cube's, which is what an emission of that size per unit of density adds. No march text or binding changes.
+  if (field.ownAmbient) for (let i = 0; i < 3; i++) out[V_EMISSION + i] += medium[i] * medium[3] * field.ambient[i];
   const fog = lighting.fog;
   if (fog !== null && fog.space === 'hdr') {
     out[V_FOG] = fog.color[0]; out[V_FOG + 1] = fog.color[1]; out[V_FOG + 2] = fog.color[2]; out[V_FOG + 3] = fog.density;

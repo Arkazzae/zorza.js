@@ -32,6 +32,7 @@ Each entry of `SceneOptions.volumes` is a `VolumeDesc`. Box indices follow decla
 | `receiveShadows` | `false` | Samples the first directional light's shadow cascades, where the tier has them |
 | `localLights` | `false` | Scatters the scene's point and spot lights in the medium |
 | `localLightSteps` | the tier's cadence | Point and spot light samples per visible ray, an integer from 1 to 64. Needs `localLights: true` |
+| `ambient` | the environment's | Ambient light of the medium, linear RGB, each 0 or more; see [Ambient light in a room](#ambient-light-in-a-room) |
 | `localLightShadows` | `false` | Point and spot lights that hold a shadow view cast it in the medium. Needs `localLights: true` |
 | `glass` | `false` | Carries the volume through refracting glass in this scene |
 
@@ -56,6 +57,7 @@ A bad descriptor throws `EngineError` when the scene is built:
 - `volume medium requires finite scattering, extinction, emission and anisotropy`;
 - `volume localLightSteps requires localLights: true`, and `volume localLightSteps must be an integer in [1, 64]`;
 - `volume localLightShadows requires localLights: true`;
+- `volume ambient must be three finite linear RGB values, each 0 or more`;
 - `volume grid dimensions must be positive integers within the device texture limit`.
 
 `scene.volumes[i].write(bytes)` replaces the full density. `scene.volumes[i].write(bytes, region)` writes a box of texels from a `Uint8Array`. The region has `x`, `y`, `z`, `width`, `height` and `depth`, and can specify `byteOffset`, `bytesPerRow` and `bytesPerSlice`. Extents and strides are checked before uploading. `scene.volumes[i].set(pose)` and `scene.volumes[i].medium = medium` update the box between frames.
@@ -70,6 +72,21 @@ The volume pass stops each ray at opaque surfaces. It lights the medium with the
 - `volumeFade: true` on a blended material or a particle kind fades and scatters it through the volume in front of it.
 
 For narrow point or spot lights in dense fog, set `localLights: true, localLightSteps: 24` on that box. More steps give sharper beams, at the cost of more light evaluations. A ray that turns opaque early stops before it uses every step. The count leaves the density march, directional shadows, resolution and temporal filter unchanged.
+
+#### Ambient light in a room
+
+A box takes its ambient light from the environment, so smoke in a cellar is lit by the sky. From 0.9.0, `ambient` gives one box a colour of its own in place of that light.
+
+```ts
+const smoke = { size, position: [0, -2, 0], halfSize: [3, 1.5, 3], medium: { scattering: [1, 1, 1], extinction: 0.3 }, density,
+  ambient: [0.02, 0.018, 0.015] };
+const scene = await engine.createScene(content, { volumes: { smoke } });
+scene.volumes.smoke.ambient = [0.4, 0.3, 0.2]; // the lamp in the room came on
+```
+
+The colour is the light arriving from every direction, as a uniform environment of that colour would give. It is linear RGB, each 0 or more, and `scene.envIntensity` does not scale it. Set it between frames; `null` gives the box the environment's light again. It needs no new shader, binding or upload, and it does not change directional, point or spot light.
+
+The box does not read the [irradiance grid](gi.md). For smoke in a room with probes, take the colour from your own probe data.
 
 #### Point and spot shadows in the medium
 
