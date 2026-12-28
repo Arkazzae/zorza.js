@@ -202,10 +202,10 @@ export interface EngineOptions {
   backend?: BackendPreference;
   tier?: Tier;
   /**
-   * Samples of the main pass, 1 or 4, over the tier's own (4 from 'medium' up, 1 on 'low'). Temporal upscaling
-   * (zorzajs/upscale) needs 1. From 0.9.0.
+   * 1 draws the main pass with one sample, whatever the tier ('low' has one, the others 4). Temporal upscaling
+   * (zorzajs/upscale) needs it. Any other value keeps the tier's samples. From 0.9.0.
    */
-  msaa?: 1 | 4;
+  msaa?: 1;
   /** Finite and nonnegative. When positive, each frame advances the simulation by this many seconds. */
   fixedDt?: number;
   /** false turns GPU timing off even where the device or context offers it. */
@@ -645,9 +645,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   const fixedDt = options.fixedDt === undefined ? 0 : options.fixedDt;
   if (!Number.isFinite(fixedDt) || fixedDt < 0) fail('createEngine: fixedDt must be finite and nonnegative');
   const output = takeRenderOutput(options);
-  const tier = knobsFor(options.tier), msaa = options.msaa ?? tier.msaa;
-  if (msaa !== 1 && msaa !== 4) fail('createEngine: msaa must be 1 or 4');
-  const knobs = { ...tier, msaa };
+  const tier = knobsFor(options.tier), knobs = options.msaa === 1 ? { ...tier, msaa: options.msaa } : tier;
   const transparent = options.transparent ?? false;
   if (typeof transparent !== 'boolean') fail(`createEngine: transparent must be a boolean, not ${JSON.stringify(transparent)}`);
   // 'auto' unless asked: WebGPU where it starts, else WebGL 2, which draws what WebGPU draws but for the few features it

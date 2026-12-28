@@ -94,14 +94,14 @@ interface Run {
 
 let clock = 0;
 
-interface Options { options?: SceneOptions; tier?: 'medium' | 'high'; msaa?: 1 | 4; width?: number; height?: number; upscaler?: boolean; scale?: number; set?: Record<string, unknown>; open?: boolean; glass?: boolean }
+interface Options { options?: SceneOptions; tier?: 'medium' | 'high'; msaa?: 4; width?: number; height?: number; upscaler?: boolean; scale?: number; set?: Record<string, unknown>; open?: boolean; glass?: boolean }
 
 async function run(o: Options = {}): Promise<Run> {
   const canvas = document.createElement('canvas');
   canvas.width = o.width ?? W; canvas.height = o.height ?? H;
   document.body.append(canvas);
   const reports: string[] = [];
-  const engine = await createEngine(canvas, { backend: BACKEND, tier: o.tier ?? 'medium', msaa: o.msaa ?? 1, fixedDt: 1 / 60, onError: (m) => reports.push(m) });
+  const engine = await createEngine(canvas, { backend: BACKEND, tier: o.tier ?? 'medium', msaa: o.msaa === 4 ? undefined : 1, fixedDt: 1 / 60, onError: (m) => reports.push(m) });
   Object.assign(engine.post, { dither: 0, grain: 0, bloom: 0, vignette: 0, sharpen: 0, renderScale: o.scale ?? 1 }, o.set);
   const scene = await engine.createScene(await content(o.open, o.glass), o.options);
   const upscaler = o.upscaler ? await createUpscaler(scene) : null;
