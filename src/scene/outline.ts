@@ -5,7 +5,7 @@
 import { fail } from '../core/assert.ts';
 import type { Scene } from '../engine.ts';
 import type { GizmoObject } from './gizmo-target.ts';
-import { manyHosts } from './many-hook.ts';
+import { manyHosts } from './instance-transform.ts';
 import type { MeshHit } from './mesh-picking.ts';
 import type { RectSelection } from './selection-rect.ts';
 
