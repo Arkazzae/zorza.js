@@ -74,7 +74,7 @@ export interface PackInput {
    *
    * A name may carry the format its values are stored in: `'bounce:unorm8x4'`, `'float16x2'`, `'float16x4'` or
    * `'float32'` (VertexAttributeFormat, from 0.9.0). Without one an attribute whose accessors are all normalized unsigned
-   * bytes is kept as `unorm8x4`, and any other as float32. A value the format cannot hold fails the pack.
+   * bytes, two or more a vertex, is kept as `unorm8x4`, and any other as float32. A value the format cannot hold fails the pack.
    */
   attributes?: readonly string[];
   /**

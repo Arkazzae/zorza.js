@@ -169,8 +169,9 @@ export function rigModel(build: PackBuild, model: ModelBuild): RiggedModel {
   const animatedNodes = findAnimatedNodes(glb, nodes, skinJoints);
   // Selected vertex attributes: names a mesh can have, each once (in any case), and of one size in every primitive
   // that has them, since meshes match attributes by name; a name no primitive has fails, as a missing node does.
-  // A selection may name the format its values are stored in ('bounce:unorm8x4'); one that is normalized bytes in every
-  // primitive is kept as such without one.
+  // A selection may name the format its values are stored in ('bounce:unorm8x4'); one of two values or more that is
+  // normalized bytes in every primitive is kept as such without one. A scalar takes 4 bytes either way, so it stays
+  // float32, which an engine older than 0.9.0 reads.
   const selections = (input.attributes ?? []).map(parseAttributeSelection), attributes = selections.map((s) => s.name);
   const attributeFormats = new Map<string, VertexAttributeFormat>();
   attributes.forEach((name, k) => {
@@ -192,8 +193,8 @@ export function rigModel(build: PackBuild, model: ModelBuild): RiggedModel {
     }
     if (types.size === 0) throw new GlbError(`${input.file}: attribute '${name}' is selected, but no primitive has a _${name} attribute`);
     if (types.size > 1) throw new GlbError(`${input.file}: attribute '${name}' is ${[...types].join(separator)} in others; a mesh attribute has one size`);
-    const format = selections[k].format ?? (unormBytes ? 'unorm8x4' : 'float32');
     const size = ['SCALAR', 'VEC2', 'VEC3', 'VEC4'].indexOf([...types][0]) + 1;
+    const format = selections[k].format ?? (unormBytes && size > 1 ? 'unorm8x4' : 'float32');
     const unfit = attributeFormatProblem(format, size);
     if (unfit !== null) throw new GlbError(`${input.file}: attribute '${name}' ${unfit}`);
     if (format !== 'float32') attributeFormats.set(name, format);

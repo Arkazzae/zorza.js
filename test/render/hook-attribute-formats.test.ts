@@ -107,7 +107,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   });
 }
 
-test('the packer keeps a named format, and normalized bytes as unorm8x4; the loader refuses a damaged one', async () => {
+test('the packer keeps a named format; the loader refuses a damaged one', async () => {
   const g = new GltfBuilder();
   const attributes = {
     POSITION: g.accessor(QUAD.positions, 'VEC3', { minMax: true }),
@@ -119,7 +119,7 @@ test('the packer keeps a named format, and normalized bytes as unorm8x4; the loa
   const bytes = g.glb();
   const build = (names: string[]) => buildPack([{ file: 'a.glb', bytes, attributes: names }], { codecs: nodeCodecs });
 
-  const r = await build(['bounce:unorm8x4', 'wet']);
+  const r = await build(['bounce:unorm8x4', 'wet:unorm8x4']);
   const toc = r.toc.meshes[0];
   assert.deepEqual(toc.attributes!.map((a) => [a.name, a.size, a.format, r.toc.sections[a.section].rawLength]), [['bounce', 3, 'unorm8x4', 16], ['wet', 1, 'unorm8x4', 16]]);
   const loaded = await (await openPack(r.bytes)).mesh(0);
