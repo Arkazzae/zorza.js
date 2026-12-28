@@ -9,7 +9,7 @@ not batch, and what does a frame upload? Would a change of warm-up or grouping w
 
 ## Set-up
 
-- Base commit: `a6a0ba71`. The audit is `bench/pipelines/`. Nothing in `src/` changed.
+- Base commit: `a6a0ba71`. The audit is `bench/pipelines/`. The audit itself changed nothing in `src/`.
 - Host: Linux 6.18, RTX 4070 SUPER, Chrome stable in gamescope, 1280 × 720, tier `high`.
 - Eight scenes: the tracks `city100k` (city), `interior` and `forest1m` (forest, thinned to `--size 0.1`), and the viewer
   scenes `materials` (many materials), `sun` (shadowed city), `pack` (BoomBox, CesiumMilkTruck, DamagedHelmet and Fox
@@ -159,21 +159,34 @@ Five alternating pairs, control against candidate, WebGPU, shader cache off. Med
 - CPU and GPU frame medians: equal to within 0.1 ms. No late compile, no GPU error.
 - WebGL 2 has no direct path, so the condition does not reach it. It was not timed against a control.
 
+**This first form was not adopted.** `directOutput` is a post setting that a game can turn on at any time, and the guide
+shows it with no ordering rule. With the condition alone, turning it on after `createScene` leaves that scene on the HDR
+path, silently, because compiling then would be a late compile.
+
 ## Decision
 
-**Do not adopt as it stands.** `src/` is unchanged.
+**Adopted in a second form.** A scene built with `directOutput` on prepares the canvas path as part of its load, as
+before. A scene that meets the setting later compiles the variants and records the bundles in the background, draws the
+HDR way until they are ready, and then draws straight in. No frame compiles. The path's code also left the first frame
+of a game that does not use it, 3.4 KB minified (1.3 KB brotli) on WebGPU.
 
-The candidate loses in one case. `directOutput` is a post setting that a game can turn on at any time, and the guide
-shows it with no ordering rule. With the condition, turning it on after `createScene` leaves that scene on the HDR path,
-silently, because compiling then would be a late compile.
+The second form against its base `1dbbacaf`, WebGPU, `directOutput` off, ten alternating pairs, both shader caches off.
+Medians, ranges in brackets. Other agents loaded the machine (load average 16 to 45 on 20 threads), so read the paired
+difference and not the absolute times.
 
-It is a proposal for the owner: if "set `directOutput` before `createScene`" is an acceptable contract, the one line
-saves the figures above. It then needs that sentence in the guide and reference page, and a check that
-`examples/direct-check` still passes. The ranges overlap on four of five scenes, so the times need a quiet machine.
+| Scene | Pipelines | `sceneBuildMs` control | candidate | Paired difference, median | Pairs faster |
+| --- | --- | --- | --- | ---: | ---: |
+| sun | 23 → 21 | 469 (269–698) | 269 (208–386) | −178 ms | 10 of 10 |
+| city100k | 30 → 27 | 424 (341–1059) | 321 (249–1038) | −106 ms | 9 of 10 |
+
+The sampled frames hashed the same in all runs of a scene. No late compile and no GPU error.
+
+Turning the setting on late has two costs. The frames until the pipelines are ready draw the HDR way, and the bundles of
+all static chunks are then recorded in one task between two frames. That task was not timed.
 
 ## The devtools on real scenes
 
-First use of the tools on these scenes. `createFrameDebugger`'s `sceneDraws` equalled `engineDrawCalls`, and `totals`
+First use of the tools on these scenes. The findings below describe `a6a0ba71`; the fixes followed the audit. `createFrameDebugger`'s `sceneDraws` equalled `engineDrawCalls`, and `totals`
 were complete, in every run but one kind. No `unexpected` or `unprepared` variant was reported.
 
 | Finding | Where |
@@ -191,4 +204,5 @@ were complete, in every run but one kind. No `unexpected` or `unprepared` varian
 - No software adapter, Apple or phone GPU.
 - No scene with morph targets, a shader hook, camera views or scene edits, so their variants were not audited.
 - WebGL 2 pipeline build time was not separated from the scene build.
-- The times are preliminary. Repeat the A/B on a quiet machine before relying on them.
+- The times of the load table and of the first A/B are preliminary. The second A/B was paired, on a loaded machine too.
+  Repeat it on an idle one before quoting absolute times.
