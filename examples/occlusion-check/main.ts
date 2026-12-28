@@ -1,7 +1,7 @@
 // zorzajs/occlusion must never change the picture. Two engines draw the same scene, one without it and one with
 // it, and every frame's canvas must be byte-identical, the first frame of the culling and the first after each change
 // included: a jump with and without engine.cut(), a slit narrower than a pixel (at an odd size, so that one sample of a pixel may see through it), a door
-// moved and removed, an object spawned, a lower render scale, temporal antialiasing, a view's cut, a background added and removed, glass that splits the main pass, sun shadows cast by hidden boxes, two views
+// moved and removed, hooked materials, an object spawned, a lower render scale, temporal antialiasing, a view's cut, a background added and removed, glass that splits the main pass, sun shadows cast by hidden boxes, two views
 // taking turns, a resize to odd sizes, remove(); with 4 samples (tier medium) and 1 (low). WebGL 2 draws the ordinary
 // way and says so. The last check drops every instance on purpose, to show that the comparison sees a missing object.
 import { createEngine, lookAt, type Tier } from '../../src/index.ts';
@@ -72,14 +72,25 @@ async function open(tier: Tier, occlusion: boolean) {
     meshes: [cube(), cube(2, 5, 0.3), cube(0.8, 0.8, 0.8, 3)],
     textures: [{ name: 'holes', usage: 'color', colorSpace: 'srgb', image: await holes() }],
     materials: [
-      ...PALETTE.map(color => ({ color, unlit: true })),
-      { color: [0.5, 0.5, 0.5], roughness: 0.9 }, { color: [0.7, 0.6, 0.5], roughness: 0.8 },
-      { colorTexture: 0, alphaMode: 'mask' as const, alphaCutoff: 0.5 },
+      // Hooked: the first colour and the wall by a surface hook (culled, the wall hiding), the second colour by a
+      // vertex hook (drawn as without the culling), the mask by the surface hook (culled, hiding nothing).
+      ...PALETTE.map((color, i) => ({ color, unlit: true, ...(i === 0 ? { hook: 'shade' } : i === 1 ? { hook: 'lift' } : {}) })),
+      { color: [0.5, 0.5, 0.5], roughness: 0.9 }, { color: [0.7, 0.6, 0.5], roughness: 0.8, hook: 'shade' },
+      { colorTexture: 0, alphaMode: 'mask' as const, alphaCutoff: 0.5, hook: 'shade' },
       { color: [0.8, 0.9, 1], roughness: 0, glass: { transmission: 1 } },
     ],
     statics: statics(),
     lights: [{ kind: 'directional', direction: [0.4, -1, -0.5], color: [1, 1, 1], intensity: 2, castShadows: true, shadow: { cascades: 2, distance: 40 } }],
-  }, { chunkSize: 6, mergeStatics: false });
+  }, {
+    chunkSize: 6, mergeStatics: false,
+    hooks: [
+      { name: 'shade', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.8; return o; }', castShadows: true },
+      {
+        name: 'lift', maxDisplacement: 0.4, castShadows: true,
+        wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, 0.4, 0.0), v.normal, v.tangent); }',
+      },
+    ],
+  });
   const culling: OcclusionCulling | null = occlusion ? await createOcclusionCulling(scene, { counters: true }) : null;
   scene.clearColor.fill(0.05);
   const camera = engine.createCamera({ fovY: Math.PI / 3, near: 0.05 });
@@ -199,7 +210,8 @@ async function run(tier: Tier, taa = false): Promise<void> {
     for (let i = 0; i < 8; i++) await draw(FRONT);
     const occluded = await on.culling!.readHidden();
     const listed = freezeCulling(on.scene, on.camera, { occluded }).rejected.filter(r => r.rejection.reason === 'occluded').length;
-    check(`${label}: the hidden instances are read back and listed`, occluded.length > 0 && occluded.length === state.hidden && listed === occluded.length, {
+    check(`${label}: the hidden instances are read back and listed`, // The counters are of a frame a few back: under temporal antialiasing its jitter is another, and a box or two differ.
+      occluded.length > 0 && Math.abs(occluded.length - state.hidden) <= (taa ? 4 : 0) && listed === occluded.length, {
       read: occluded.length, counted: state.hidden, listed,
     });
   }

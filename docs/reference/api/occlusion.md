@@ -39,7 +39,8 @@ Each view first draws the solid static instances it saw last frame. It builds a 
 | Case | What happens |
 | --- | --- |
 | Alpha-masked materials | Tested, but they hide nothing |
-| Glass, volume-faded, impostor, hooked and custom materials, morphed meshes | Drawn as without the culling |
+| Materials with a surface or light hook | Culled like any other; the opaque ones hide others |
+| Glass, volume-faded and impostor materials, hooks with `fn vertex`, custom material shaders, morphed meshes | Drawn as without the culling |
 | Blended draws and dynamic instances | Drawn as without the culling. Dynamic instances hide nothing |
 | Shadows and picking | Not affected |
 | WebGL 2 | Draws as without the culling. `stats.reason` is `'webgl2'` |

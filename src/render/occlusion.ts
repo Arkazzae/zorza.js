@@ -9,7 +9,7 @@
 //   2. a pyramid of the farthest depth is built from that, and every other instance of an admitted chunk is drawn
 //      unless its box lies behind the pyramid (late pass); what was seen is kept for the next frame's early pass;
 //   3. the ordinary main pass loads those targets and draws the rest: what stayed in the chunks' bundles (hooked,
-//      custom, morphed, impostor, glass and volume-faded draws), dynamic instances, blended items.
+//      vertex-hooked, morphed, impostor, glass and volume-faded draws), dynamic instances, blended items.
 //
 // Nothing is left out on the strength of an earlier frame: a cut, a teleport, a door or a new instance changes what is
 // drawn early, and so the cost, never the picture. Alpha-masked draws never occlude; shadows do not read any of this.
@@ -21,7 +21,7 @@ import { fail } from '../core/assert.ts';
 import { CULL_UNIFORM_BYTES, occlusionBoxWgsl, occlusionCullWgsl, occlusionDepthWgsl, occlusionReduceWgsl, PYRAMID_LEVELS } from '../../shaders/occlusion.wgsl.ts';
 import { createDrawList, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
-import { CUSTOM_VARIANT_FIRST, BASE_VARIANTS } from './forward-variants.ts';
+import { BASE_VARIANTS, variantHook } from './forward-variants.ts';
 import { executeForwardPass, type ForwardPass } from './forward-pass.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import { F_VIEW_PROJ } from './material-layout.ts';
@@ -255,9 +255,14 @@ export class Occlusion {
     return new Occlusion(host, scene, made, options.counters === true);
   }
 
-  /** A shape the mesh's box holds, drawn by a stock program: no hook, morph target, impostor, glass or volume fade. */
+  /**
+   * A shape the mesh's box holds and whose depth is the mesh's own: no vertex hook (a material shader is one), morph
+   * target, impostor, glass or volume fade. A surface or light hook only colours; a discard leaves no depth to hide with.
+   */
   private testable(variant: number, geometry: number): boolean {
-    if (variant >= CUSTOM_VARIANT_FIRST || this.scene.arena.geometry.morph[geometry] !== 0) return false;
+    if (this.scene.arena.geometry.morph[geometry] !== 0) return false;
+    const hook = variantHook(this.host.forward.features, variant);
+    if (hook !== 0 && this.host.forward.hooks.list[hook]!.vertex) return false;
     const word = this.host.forward.features.words[(variant / BASE_VARIANTS) | 0];
     return (word & (FEATURE_GLASS | FEATURE_IMPOSTOR | FEATURE_VOLUME_FADE)) === 0;
   }
