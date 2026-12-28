@@ -721,7 +721,21 @@ export class World {
       const x = C.localPos[3 * c] - cx, y = C.localPos[3 * c + 1] - cy, z = C.localPos[3 * c + 2] - cz;
       C.comOffset[3 * c] = x; C.comOffset[3 * c + 1] = y; C.comOffset[3 * c + 2] = z;
       const s = this.shapes[C.shape[c]];
-      const e = Math.sqrt(x * x + y * y + z * z) + s.boundingRadius;
+      // How far the surface reaches from the centre of mass, which the body turns about.
+      let e = Math.sqrt(x * x + y * y + z * z) + s.boundingRadius;
+      if (s.comRadius > 0) {
+        // A hull built away from its origin: the same bound by way of its centre of
+        // volume, which is the shorter one there. For a hull centred on its origin
+        // the two differ by roundoff only, and the first is kept.
+        const Q = C.localRot, q = 4 * c, qx = Q[q], qy = Q[q + 1], qz = Q[q + 2], qw = Q[q + 3];
+        const px = s.com[0], py = s.com[1], pz = s.com[2];
+        const tx = 2 * (qy * pz - qz * py), ty = 2 * (qz * px - qx * pz), tz = 2 * (qx * py - qy * px);
+        const dx = x + px + qw * tx + qy * tz - qz * ty;
+        const dy = y + py + qw * ty + qz * tx - qx * tz;
+        const dz = z + pz + qw * tz + qx * ty - qy * tx;
+        const byCentre = Math.sqrt(dx * dx + dy * dy + dz * dz) + s.comRadius;
+        if (byCentre < e * (1 - 1e-9)) e = byCentre;
+      }
       if (e > extent && !s.isStaticOnly) extent = e;
       if (s.thickness < thick) thick = s.thickness;
     }
