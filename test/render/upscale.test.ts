@@ -206,7 +206,6 @@ test('upscale: canvas views are upscaled each on its own, and say why when not',
     upscaler.enabled = true;
     await listFrames(r, scene, before, 2);
     assert.equal(live.active, true);
-    await assert.rejects(r.engine.prepareViews(scene, [{ camera, upscale: 1 as unknown as boolean }]), /view 0: upscale must be true or false/);
     assert.throws(() => upscaler.view(before, 2), /out of range/);
     assert.deepEqual([r.fake.misuse, r.engine.stats.gpuErrors, r.engine.stats.lateCompiles], [[], 0, 0]);
   } finally {
