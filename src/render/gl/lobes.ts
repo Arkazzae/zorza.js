@@ -4,8 +4,8 @@ import { forwardFragmentSamplers } from '../../../shaders/gl/forward.glsl.ts';
 import type { GlTexture } from '../../gpu/resources.ts';
 import type { MaterialDesc } from '../../scene-contract/content-types.ts';
 import type { SceneOptions } from '../renderer.ts';
-import type { ResolvedContent } from '../content-defaults.ts';
-import { createFog } from '../fog.ts';
+import type { ResolvedContent, ResolvedMaterial } from '../content-defaults.ts';
+import { createFog, type FogSpace } from '../fog.ts';
 import { LOBE_MAP_SHIFT, LOBE_SLOTS } from '../lobe-layout.ts';
 import { fitLobes, lobeSamplers, LOBES, lobeTextures } from '../lobes.ts';
 import { coatCode, declaresCoat, FEATURE_VOLUME_FADE, materialFeatures, materialFeatures2, optional } from '../materials.ts';
@@ -36,10 +36,21 @@ export async function openGlLobes(
   Object.assign(LOBES, { glsl: text.forwardLobesGlsl, bind: text.bindLobes, glMaps: glLobeMaps });
   if (gl === null) return content;
   const fog = opts.fog === undefined ? null : createFog(opts.fog).space;
-  return { ...content, materials: fitLobes(content.materials, content.textures.length, m => {
+  return { ...content, materials: fitGlLobes(content.materials, content.textures.length, fog, glassFallback, custom, !!opts.volumes?.length, gl) };
+}
+
+/**
+ * fitLobes to the fragment stage of `gl`, for a build's materials and those an edit adds, the first of them the scene's
+ * material `first`; `custom`: the scene has a custom environment, `volumes`: it has volumetric media.
+ */
+export function fitGlLobes<M extends ResolvedMaterial>(
+  materials: readonly M[], textureCount: number, fog: FogSpace | null, glassFallback: boolean, custom: boolean, volumes: boolean,
+  gl: WebGL2RenderingContext, first = 0,
+): M[] {
+  return fitLobes(materials, textureCount, m => {
     const word = materialFeatures(m, fog, glassFallback);
     // With the two textures of a volumetric fade where the material can take one (volume-pass.ts).
     return forwardFragmentSamplers(optionsOf(word, 0, 0, custom)) + lobeSamplers(materialFeatures2(m))
-      + (opts.volumes?.length && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
-  }, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number) };
+      + (volumes && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
+  }, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number, first);
 }

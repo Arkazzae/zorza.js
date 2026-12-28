@@ -45,7 +45,7 @@ import { ensureForwardVariants, materialLayoutFor } from './forward-pipelines.ts
 import { forwardVariantsFor } from './forward-variants.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import {
-  buildResolvedMaterialTables, FEATURE_GLASS, materialGroupKeys, materialHookGroup, materialSamplerState, writeMaterialSlots, type MaterialSet,
+  buildResolvedMaterialTables, FEATURE_GLASS, materialGroupKeys, materialHookGroup, materialSamplerState, optional, writeMaterialSlots, type MaterialSet,
   type MaterialTables,
 } from './materials.ts';
 import { makeMaterialGroup, type MaterialGroupContext } from './materials-webgpu.ts';
@@ -322,7 +322,10 @@ async function prepareMaterials(
   if (descs.length === 0 && plan.replaceTextures.length === 0) return null;
   const edits = scene.edits ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
   const set = scene.materials;
-  const resolved = descs.map((d, k) => resolveMaterial(d, first + k));
+  // A lobe material takes what a stage has left of textures, as at createScene.
+  const given = descs.map((d, k) => resolveMaterial(d, first + k));
+  const textureCount = Math.max(scene.textures.length, ...added.map((t) => t.index + 1));
+  const resolved = optional.m?.fitGpu(given, textureCount, edits.fogSpace, edits.glassFallback, scene.volumes !== undefined, r.device, first) ?? given;
   // Their slots: the lowest a released material gave back, then past the last slot in use.
   const free = [...edits.freeMaterialSlots].sort((a, b) => b - a);
   let next = edits.materials.length;
