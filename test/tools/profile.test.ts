@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -63,8 +62,8 @@ test('the file is a readable trace that names its commit; what was not recorded 
 test('a baseline is resolved to its commit hash and saved with its trace', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'zorza-profile-'));
   try {
-    const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-    const parent = execFileSync('git', ['rev-parse', 'HEAD~1'], { encoding: 'utf8' }).trim();
+    const head = 'a'.repeat(40);
+    const parent = 'b'.repeat(40);
     const asked: string[] = [];
     // The builds are withBuilds' own work (test/tools/ab-cli.test.ts); here only the revisions matter.
     const builds: typeof withBuilds = async (sources, body) => body({
