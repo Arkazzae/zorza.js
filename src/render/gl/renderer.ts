@@ -677,7 +677,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           // A coat's maps (coat.ts bindGlCoat; over glass they are the hook textures, shaders/gl/coat-glass.glsl.ts).
           if (mg.coat !== null) coatCode.m!.glBind(mg.coat, mg.sampler, bindUnit);
           // A hook's textures, with the material's sampler, white where it gives none (UNIT_HOOK_TEXTURES onward).
-          for (let t = 0; t < mg.hookTextures.length; t++) bindUnit(UNIT_HOOK_TEXTURES + t, (mg.hookTextures[t] ?? white).handle, mg.sampler);
+          // A texture of a material family may bring its own sampler (material-states.ts, the occlusion map).
+          for (let t = 0; t < mg.hookTextures.length; t++) { const h = mg.hookTextures[t] ?? white; bindUnit(UNIT_HOOK_TEXTURES + t, h.handle, (h as { sampler?: WebGLSampler }).sampler ?? mg.sampler); }
         }
         const l = g.layout[geo], f = g.indexFormat[geo], k = (stream * 2 + l) * 2 + f;
         if (k !== vaoKey) { vaoKey = k; bindVao(scene, gl, layouts, l, f, stream); }

@@ -387,7 +387,25 @@ export interface MaterialAnisotropy {
 export type TextureSlot = 'color' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness';
 
 /** Texture slots that can sample the mesh's independent material UVs. Base colour always uses the primary set. */
-export type SecondaryUvSlot = Exclude<TextureSlot, 'color'> | 'specularColor';
+export type SecondaryUvSlot = Exclude<TextureSlot, 'color'> | 'specularColor' | 'occlusion';
+
+/**
+ * An ambient occlusion map of its own (MaterialDesc.occlusion), for one that does not share the ORM texture's UVs,
+ * placement or sampler. Its R channel (linear) replaces the ORM texture's R; MaterialDesc.occlusionStrength scales it,
+ * and it darkens ambient light only.
+ */
+export interface MaterialOcclusion {
+  /** A linear texture index; R is read. */
+  readonly texture: number;
+  /**
+   * Placement, [a, b, c, d, tx, ty] as MaterialDesc.normalUv: on the placed uv0, or on MeshDesc.secondaryUv where
+   * MaterialDesc.secondaryUv lists 'occlusion'. Default the identity.
+   * @default identity
+   */
+  readonly uv?: ArrayLike<number>;
+  /** Its own sampler; default the material's. @default the material's */
+  readonly sampler?: MaterialSampler;
+}
 
 /** Dielectric transmission and volume (KHR_materials_transmission and KHR_materials_volume). */
 export interface MaterialGlass {
@@ -556,6 +574,11 @@ export interface MaterialDesc {
    * only when both were packed with the same one; the scene build and spawn check it.
    */
   readonly uvBaked?: ArrayLike<number>;
+  /**
+   * A separate ambient occlusion map. Not with glass, a hook, a shader definition or an impostor; an unlit material
+   * ignores it.
+   */
+  readonly occlusion?: MaterialOcclusion;
   /** Slots that sample MeshDesc.secondaryUv. Their placements are relative to that stream, and instance UV transforms apply only to the primary set. */
   readonly secondaryUv?: readonly SecondaryUvSlot[];
   /**

@@ -51,7 +51,7 @@ crate.scale.set(2, 1, 1);
 | Colors look washed out or too dark | You passed sRGB values, such as a hex color from a design tool | Material factors, lights, tints, fog and `clearColor` are linear RGB. Convert with `color.fromHex(out, 0xRRGGBB)` from `zorzajs/core`. |
 | Textures are upside down | The mesh is your own, with UVs from three.js or another bottom-left convention | Zorza uses the glTF top-left UV origin and never applies `flipY`. Write `v = 1 - v`; `geometry.*` primitives already use top-left. |
 | `npx zorzajs pack` refuses a `.glb` | The error names what it refused | See [The packer refuses a GLB](#the-packer-refuses-a-glb). |
-| `npx zorzajs pack` succeeds, but ambient occlusion or a material extension is missing | stderr `warning:` lines, or `PackContent.warnings` after loading | Pack occlusion and metallic-roughness into one ORM image (R occlusion, G roughness, B metallic). The packer skips unsupported optional extensions with a warning. |
+| `npx zorzajs pack` succeeds, but ambient occlusion or a material extension is missing | stderr `warning:` lines, or `PackContent.warnings` after loading | The packer drops an occlusion map on a transmissive material or on a UV set the mesh lacks. The packer skips unsupported optional extensions with a warning. |
 | A 2D canvas texture is black in headless Chrome on Linux | It happens only under headless Vulkan or gamescope, where an accelerated 2D canvas reads back as transparent black | Pass `{ willReadFrequently: true }` to `canvas.getContext('2d', …)`. |
 
 A clear coat is drawn on both backends.

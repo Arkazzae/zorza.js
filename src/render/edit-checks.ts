@@ -10,9 +10,11 @@ import { resolveMaterial, resolveTexture } from './content-defaults.ts';
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../scene-contract/content-types.ts';
 import { COAT } from './coat.ts';
 import { LOBES } from './lobes.ts';
+import { statesInUse, useLobes } from './material-family.ts';
+import { declaresStates } from './material-states.ts';
 import type { EditHooks } from './backend.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
-import { coatCode, declaresCoat, declaresOptional, materialFeatures, optional } from './materials.ts';
+import { coatCode, declaresCoat, declaresOptional, materialFeatures } from './materials.ts';
 import { checkHookTextures, hookId, validateMaterial, writeHookParams } from './material-options.ts';
 import { formatFor, textureSourceKind } from './texture-decode.ts';
 import { validateMesh } from './meshes.ts';
@@ -53,7 +55,11 @@ export const editDescChecks = (hooks: EditHooks = NO_HOOKS) => ({
     if (namesShader(desc)) fail(`material ${index} (${desc.name}): a material an edit adds cannot name a shader definition yet`);
     // Staging is synchronous, so a coat's code (coat.ts) comes with the editor, and the edit's build reads it too.
     if (declaresCoat(desc)) coatCode.m ??= COAT;
-    if (declaresOptional(desc)) optional.m ??= LOBES;
+    if (declaresOptional(desc)) {
+      useLobes(LOBES);
+      // The states' texts load with a scene build (lobes.ts openGpuLobes), which an edit does not do yet.
+      if (declaresStates(desc) && !statesInUse()) fail(`material ${index} (${desc.name}): an edit can add an occlusion map only to a scene built with a material that has one`);
+    }
     const m = resolveMaterial(desc, index);
     validateMaterial(m, index, textureCount);
     // A portable hook is one of those the scene registered when it was built (SceneOptions.hooks): its name, what it

@@ -15,6 +15,7 @@ import { type BindingDef, CLEARCOAT_TEXTURES, FRAME_GROUP, MATERIAL_GROUP, SPECU
 import type { SceneOptions } from './renderer.ts';
 import { coatCode, declaresCoat, declaresOptional, FEATURE_CLEARCOAT, FEATURE_VOLUME_FADE, hasGlass, materialFeatures, materialFeatures2, optional } from './materials.ts';
 import { fragmentTextures, validateMaterial } from './material-options.ts';
+import { useLobes, useStates } from './material-family.ts';
 import {
   FEATURE_LOBES, GROUP_LOBES, LOBE_MAP_SHIFT, LOBE_SHARED_IRIDESCENCE, LOBE_SHARED_SHEEN, LOBE_SLOTS, lobeBindings, lobeMaps, ML_ANISOTROPY, ML_DIFFUSE, ML_IRIDESCENCE,
   ML_SHEEN, MLP_LINEAR, MLP_OFFSET, REGION_LOBES, REGION_LOBES_PLACEMENT,
@@ -265,18 +266,46 @@ function lobeEntries(
   return out;
 }
 
+/** Whether a material declares a lobe, on or off (a material of the states family alone does not). */
+export const declaresLobes = (content: ResolvedContent): boolean => content.materials.some(m => !!(m.sheen || m.diffuseRoughness || m.iridescence || m.anisotropy));
+
 /**
- * For a WebGPU scene build with a material of the family: sets materials.ts `optional`, loads the text, and fits the
- * materials (fitLobes) to the textures a stage of `device` takes.
+ * For a WebGPU scene build with a material of an optional family (materials.ts declaresOptional): loads the code and
+ * texts of the states (material-states.ts) and of the lobes where declared, sets materials.ts `optional`, fits the
+ * lobes (fitLobes) to the textures a stage of `device` takes, and refuses a material that still samples more.
  */
 export async function openGpuLobes(
   content: ResolvedContent, opts: SceneOptions, fog: FogSpace | null, glassFallback: boolean, device: GPUDevice,
 ): Promise<ResolvedContent> {
-  optional.m = LOBES;
+  const states = await import('./material-states.ts');
+  if (content.materials.some(states.declaresStates)) {
+    useStates(states.STATES);
+    states.STATES.wgsl = (await import('../../shaders/material-states.wgsl.ts')).forwardStatesWgsl;
+  }
+  const lobes = declaresLobes(content), volumes = !!opts.volumes?.length;
+  if (lobes) useLobes(LOBES);
   // The fit validates the materials, which for a coated one needs the coat's code.
   if (content.materials.some(declaresCoat)) coatCode.m = (await import('./coat.ts')).COAT;
-  LOBES.wgsl = (await import('../../shaders/lobes.wgsl.ts')).forwardLobesWgsl;
-  return { ...content, materials: fitGpuLobes(content.materials, content.textures.length, fog, glassFallback, !!opts.volumes?.length, device) };
+  if (lobes) {
+    LOBES.wgsl = (await import('../../shaders/lobes.wgsl.ts')).forwardLobesWgsl;
+    content = { ...content, materials: fitGpuLobes(content.materials, content.textures.length, fog, glassFallback, volumes, device) };
+  }
+  const limit = device.limits.maxSampledTexturesPerShaderStage;
+  for (const [i, m] of content.materials.entries()) {
+    if (!states.declaresStates(m)) continue;
+    const n = gpuTextures(m, fog, glassFallback, volumes);
+    if (n > limit) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here; give up its occlusion map or another of its maps`);
+  }
+  return content;
+}
+
+/** How many textures a fragment stage samples for `m` as it would be drawn on WebGPU. */
+function gpuTextures(m: MaterialDesc, fog: FogSpace | null, glassFallback: boolean, volumes: boolean): number {
+  const word = materialFeatures(m, fog, glassFallback);
+  return fragmentTextures(FRAME_GROUP) + fragmentTextures(MATERIAL_GROUP) + fragmentTextures(SPECULAR_TEXTURES)
+    + ((word & FEATURE_CLEARCOAT) !== 0 ? fragmentTextures(CLEARCOAT_TEXTURES) : 0) + optional.m!.samplers(materialFeatures2(m))
+    // With the two textures of a volumetric fade where the material can take one (volume-pass.ts).
+    + (volumes && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
 }
 
 /**
@@ -286,13 +315,7 @@ export async function openGpuLobes(
 export function fitGpuLobes<M extends ResolvedMaterial>(
   materials: readonly M[], textureCount: number, fog: FogSpace | null, glassFallback: boolean, volumes: boolean, device: GPUDevice, first = 0,
 ): M[] {
-  return fitLobes(materials, textureCount, m => {
-    const word = materialFeatures(m, fog, glassFallback);
-    return fragmentTextures(FRAME_GROUP) + fragmentTextures(MATERIAL_GROUP) + fragmentTextures(SPECULAR_TEXTURES)
-      + ((word & FEATURE_CLEARCOAT) !== 0 ? fragmentTextures(CLEARCOAT_TEXTURES) : 0) + lobeSamplers(materialFeatures2(m))
-      // With the two textures of a volumetric fade where the material can take one (volume-pass.ts).
-      + (volumes && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
-  }, device.limits.maxSampledTexturesPerShaderStage, first);
+  return fitLobes(materials, textureCount, m => gpuTextures(m, fog, glassFallback, volumes), device.limits.maxSampledTexturesPerShaderStage, first);
 }
 
 /** The WebGL 2 calls, which gl/lobes.ts and the GLSL set; absent until a WebGL 2 scene build opened the family. */
@@ -300,14 +323,19 @@ interface GlCalls {
   wgsl?: (text: string, word2: number) => string;
   glsl?: (fragment: string, word2: number) => string;
   bind?: (gl: WebGL2RenderingContext, program: WebGLProgram) => void;
-  glMaps?: typeof import('./gl/lobes.ts').glLobeMaps;
+  glMaps?: (
+    m: MaterialDesc, pick: Parameters<typeof import('./gl/lobes.ts').glLobeMaps>[1], host: import('./gl/scene.ts').GlSceneHost,
+    samplerFor: typeof import('./gl/scene.ts').samplerFor,
+  ) => ReturnType<typeof import('./gl/lobes.ts').glLobeMaps>;
 }
 
 type LobeFamily = GlCalls & {
   readonly features: typeof lobeFeatures; readonly check: typeof checkLobes; readonly uv: typeof lobeUv; readonly pack: typeof packLobes;
   readonly key: typeof lobeKey; readonly samplers: typeof lobeSamplers; readonly group: (word2: number) => number;
-  readonly bindings: (group: number) => BindingDef[]; readonly entries: typeof lobeEntries;
-  readonly textured: (word2: number) => boolean; readonly regions: (features2Of: Uint32Array) => number; readonly fitGpu: typeof fitGpuLobes;
+  readonly bindings: (group: number) => BindingDef[];
+  readonly entries: (m: MaterialDesc, pick: Parameters<typeof lobeEntries>[1], defaults: MaterialDefaults, device: GPUDevice,
+    sampler: typeof import('./materials-webgpu.ts').materialSampler) => GPUBindGroupEntry[];
+  readonly textured: (word2: number) => boolean; readonly regions: (features2Of: Uint32Array) => number; readonly fitGpu?: typeof fitGpuLobes;
 };
 
 /**

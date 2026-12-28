@@ -130,7 +130,7 @@ export function makeMaterialGroup(
   // A texture fits a slot when its GPU format does: base colour, emissive and specular share
   // rgba8unorm-srgb (one image may feed all), normal and ORM have their own formats.
   const pick = (index: number | undefined, usage: TextureDesc['usage'], fallback: GPUTexture): GPUTexture => {
-    if (index === undefined || index === null) return fallback;
+    if (index == null) return fallback;
     const t = textures[index] ?? fail(`material ${i} (${m.name}): texture ${index} is not in the scene`);
     // A view target (TextureDesc.target) holds the scene colour's float format: a colour slot samples it as linear.
     const target = textureDescs[index]?.target !== undefined && (usage === 'color' || usage === 'emissive');
@@ -161,7 +161,8 @@ export function makeMaterialGroup(
   // A material with group-1 textures beyond the engine's (specular, glass, the coat) has a group of its own and binds
   // the plain one in the shadow pass.
   const coat = word & FEATURE_CLEARCOAT ? m.clearcoat! : null;
-  const extra = spec !== 0 || coat !== null;
+  const own = optional.m?.entries(m, pick, defaults, device, materialSampler) ?? [];
+  const extra = spec !== 0 || coat !== null || own[0];
   let plainGroup = plain.get(key);
   if (!extra || plainGroup === undefined) {
     // A vertex hook with parameters reads them through a layout of its own (materialHookGroup).
@@ -194,7 +195,7 @@ export function makeMaterialGroup(
           { binding: 21, resource: pick(coat.normalTexture, 'normal', defaults.flatNormal).createView() },
         ]),
       ].filter((_, k) => !((features >>> (GROUP_ABSENT_SHIFT + k)) & 1)),
-      ...(optional.m?.entries(m, pick, defaults) ?? []),
+      ...own,
     ],
   });
   return { group, plain: plainGroup };

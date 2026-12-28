@@ -109,9 +109,10 @@ test('webgl2 secondary UVs: the stream at its own attribute, re-pointed with the
   const q = buildMesh({ name: 'q', positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3] });
   const uv1 = new Uint8Array(Float32Array.of(0, 0, 0, 2, 2, 2, 2, 0).buffer);
   const scene = await engine.createScene({
-    meshes: [q, { ...q, name: 'q1', secondaryUv: uv1 }],
+    // The first mesh has no second set, so it draws a material that reads none.
+    meshes: [{ ...q, submeshes: q.submeshes.map(s => ({ ...s, material: 1 })) }, { ...q, name: 'q1', secondaryUv: uv1 }],
     textures: [{ name: 'n', usage: 'normal', image: { width: 2, height: 2, data: new Uint8Array(16).fill(128) } }],
-    materials: [{ name: 'm', normalTexture: 0, secondaryUv: ['normal'] }],
+    materials: [{ name: 'm', normalTexture: 0, secondaryUv: ['normal'] }, { name: 'p' }],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [2, 0, 0] }],
     // Unmerged: the first mesh keeps its own vertices, ahead of the second's in the layout's stream.
   }, { mergeStatics: false });
@@ -127,6 +128,11 @@ test('webgl2 secondary UVs: the stream at its own attribute, re-pointed with the
   const pointers = fake.named('vertexAttribPointer').filter(c => c[1] === SECONDARY_UV_LOCATION).map(c => c[6]);
   assert.ok(pointers.includes(4 * 8), 'the second mesh starts at vertex 4');
   scene.destroy();
+  // A mesh without the stream under a material that reads it is refused, as on WebGPU.
+  await assert.rejects(engine.createScene({
+    meshes: [q], textures: [{ name: 'n', usage: 'normal', image: { width: 2, height: 2, data: new Uint8Array(16).fill(128) } }],
+    materials: [{ name: 'm', normalTexture: 0, secondaryUv: ['normal'] }], statics: [{ mesh: 0, position: [0, 0, 0] }],
+  }), /mesh 0 \(q\): material 0 needs the mesh's secondary UV stream/);
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
 });

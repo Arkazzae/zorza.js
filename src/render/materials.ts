@@ -63,7 +63,7 @@ export function materialSpecular(m: MaterialDesc): number {
   const s = m.specular;
   if (m.unlit === true) return 0;
   // A lobe is drawn on the specular text, whose dielectric terms it changes (shaders/lobes.wgsl.ts).
-  if (!s && !hasGlass(m) && (m.ior === undefined || m.ior === 1.5) && !materialFeatures2(m)) return 0;
+  if (!s && !hasGlass(m) && (m.ior === undefined || m.ior === 1.5) && !(materialFeatures2(m) & 1)) return 0;
   const weight = has(s?.strengthTexture), color = has(s?.colorTexture);
   return weight ? (color ? SPECULAR_BOTH_MAPS : SPECULAR_WEIGHT_MAP) : color ? SPECULAR_COLOR_MAP : SPECULAR_FACTORS;
 }
@@ -97,7 +97,10 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bit 7       the sheen roughness map is the colour map's texture                               material
  *   bit 8       the iridescence thickness map is the strength map's texture                       material
  *   bits 9–11   reserved for the lobes
- *   bits 12–31  unassigned
+ *   bit 12      a separate occlusion map (state-layout.ts FEATURE_AO)                            material
+ *   bit 13      that map samples the secondary UV stream                                        material
+ *   bits 14, 15  the material states family's (state-layout.ts)
+ *   bits 16–18  the scene's shaped lights (src/lights/lamp-bits.ts); no material sets them
  * A second word of 0 leaves every module, pipeline name, program key and group key what the first word alone gives.
  * Words with no bits above bit 11 and a second word of 0 use the word itself as the feature table index. Bit 31 makes the word negative as a JavaScript
  * int32; the table (forward-variants.ts) stores words as int32 and only masks them, never compares them.
@@ -220,13 +223,13 @@ export function materialFeatures(m: MaterialDesc, fog: FogSpace | null = null, g
  * edit meets a material with one of its fields (declaresOptional) and loads it, before the content
  * is read. A new feature of the word goes behind these calls, not beside them.
  */
-export const optional: { m?: typeof import('./lobes.ts').LOBES } = {};
+export const optional: { m?: import('./material-family.ts').MaterialFamily } = {};
 
 /**
  * Whether a material has a field of the optional family, on or off: its checks need the family's code. A later field of
  * the family is a name here.
  */
-export const declaresOptional = (m: MaterialDesc): boolean => !!(m?.sheen || m?.diffuseRoughness || m?.iridescence || m?.anisotropy);
+export const declaresOptional = (m: MaterialDesc): boolean => !!(m?.sheen || m?.diffuseRoughness || m?.iridescence || m?.anisotropy || m?.occlusion);
 
 /**
  * The second word of a material's half (see the layout above): new material features take their bits here, from bit
@@ -408,7 +411,8 @@ export interface MaterialPlacement {
 
 export function secondarySlots(m: MaterialDesc): number {
   let bits = 0;
-  if (m.secondaryUv) for (const slot of m.secondaryUv) bits |= slot === 'specularColor' ? UV1_SPECULAR_COLOR : textureSlotBit(slot);
+  // 256: a slot of the material states family (its separate occlusion map), which no ANIM_* bit names.
+  if (m.secondaryUv) for (const slot of m.secondaryUv) bits |= slot === 'specularColor' ? UV1_SPECULAR_COLOR : textureSlotBit(slot) || 256;
   return bits;
 }
 
@@ -569,7 +573,7 @@ export interface MaterialSet<P = unknown, G = unknown> {
   shadowsStale?: boolean;
   /** Per material: ANIM_* bits of its animated slots (MaterialDesc.animatedUv). */
   readonly animatedOf: Uint8Array;
-  readonly secondaryOf?: Uint8Array;
+  readonly secondaryOf?: Uint16Array;
   /** Per material: the id of its hook (hooks.ts HookDef.id; MaterialDesc.hook), 0 for none; absent in sets without hooks. */
   readonly hookOf?: Uint8Array;
   /** A scene edit can reuse a material slot. Look up displacement by the stable hook id instead. */
@@ -614,7 +618,7 @@ export interface MaterialTables {
   readonly uvBakeOf: Uint16Array;
   readonly names: readonly string[];
   readonly animatedOf: Uint8Array;
-  secondaryOf?: Uint8Array;
+  secondaryOf?: Uint16Array;
   readonly hookOf: Uint8Array;
   readonly noCastOf: Uint8Array;
   hookParamsOf?: readonly (readonly HookParam[])[];

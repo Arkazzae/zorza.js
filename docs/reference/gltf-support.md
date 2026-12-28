@@ -23,7 +23,7 @@ To write glTF files from engine content, see [glTF export](api/exchange.md#gltf-
 | Skins | Supported with limits | Keeps inverse bind matrices and rest transforms. A skin can contain 256 joints. The packer keeps and renormalizes each vertex's four strongest influences. |
 | Animation | Supported with limits | Keeps joint or rigid-mesh node TRS and morph-weight tracks with `STEP`, `LINEAR`, and `CUBICSPLINE` interpolation. A model cannot combine a skin with rigid node animation. `--no-node-animation` bakes rigid nodes at rest, and its clips then move no node, including selected ones. |
 | Textures, images, and samplers | Supported with limits | Stores embedded PNG and JPEG bytes for browser decoding. KTX2 images of Basis Universal data are decoded and stored as PNG (`KHR_texture_basisu` below). Supports wrapping and minification, magnification, and mip filters. Each packed material has one sampler. |
-| Metallic-roughness materials | Supported with limits | Keeps base color, metallic and roughness factors and maps, occlusion, emissive, normal mapping, double-sidedness, and `OPAQUE`, `MASK`, and `BLEND` alpha. Occlusion and metallic-roughness use a shared ORM texture. |
+| Metallic-roughness materials | Supported with limits | Keeps base color, metallic and roughness factors and maps, occlusion, emissive, normal mapping, double-sidedness, and `OPAQUE`, `MASK`, and `BLEND` alpha. Occlusion and metallic-roughness share an ORM texture; a separate occlusion map is merged into it or keeps a binding of its own (not on transmissive materials). |
 | Perspective and orthographic cameras | Opt-in | Use `authored: true` to preserve the projection and each lens placement. See [authored cameras](api/pack-reader.md#authored-scenes). |
 
 ## Extensions

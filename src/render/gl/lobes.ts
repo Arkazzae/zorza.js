@@ -1,13 +1,15 @@
 // The WebGL 2 half of the KHR material lobes (../lobes.ts): loads their text, fits the materials to the context's
 // fragment stage and gives each lobe map its texture. A scene that declares a lobe (scene.ts) loads it.
 import { forwardFragmentSamplers } from '../../../shaders/gl/forward.glsl.ts';
+import { fail } from '../../core/assert.ts';
 import type { GlTexture } from '../../gpu/resources.ts';
 import type { MaterialDesc } from '../../scene-contract/content-types.ts';
 import type { SceneOptions } from '../renderer.ts';
 import type { ResolvedContent, ResolvedMaterial } from '../content-defaults.ts';
 import { createFog, type FogSpace } from '../fog.ts';
 import { LOBE_MAP_SHIFT, LOBE_SLOTS } from '../lobe-layout.ts';
-import { fitLobes, lobeSamplers, LOBES, lobeTextures } from '../lobes.ts';
+import { declaresLobes, fitLobes, LOBES, lobeTextures } from '../lobes.ts';
+import { useLobes, useStates } from '../material-family.ts';
 import { coatCode, declaresCoat, FEATURE_VOLUME_FADE, materialFeatures, materialFeatures2, optional } from '../materials.ts';
 import { optionsOf } from './programs.ts';
 
@@ -22,21 +24,45 @@ export function glLobeMaps(
 }
 
 /**
- * For a WebGL 2 scene build with a material of the family: sets materials.ts `optional`, loads the text, and fits the
- * materials (fitLobes) to the fragment stage of `gl`; null where every material is fitted later with all else it
- * samples (unit-fit.ts).
+ * For a WebGL 2 scene build with a material of an optional family, as ../lobes.ts openGpuLobes: sets materials.ts
+ * `optional`, loads the texts, fits the lobes (fitLobes) to the fragment stage of `gl` and refuses a material that still
+ * samples more. With `gl` null every material is fitted later with all else it samples (unit-fit.ts).
  */
 export async function openGlLobes(
   content: ResolvedContent, gl: WebGL2RenderingContext | null, opts: SceneOptions, glassFallback: boolean, custom: boolean,
 ): Promise<ResolvedContent> {
-  optional.m = LOBES;
+  const states = await import('../material-states.ts');
+  if (content.materials.some(states.declaresStates)) {
+    const [text, maps] = await Promise.all([import('../../../shaders/gl/material-states.glsl.ts'), import('./material-states.ts')]);
+    useStates(states.STATES);
+    Object.assign(states.STATES, { glsl: text.forwardStatesGlsl, bind: text.bindStates, glMaps: maps.glStateMaps });
+  }
+  const lobes = declaresLobes(content), volumes = !!opts.volumes?.length;
+  if (lobes) useLobes(LOBES);
   // The fit validates the materials, which for a coated one needs the coat's code.
   if (content.materials.some(declaresCoat)) coatCode.m = (await import('../coat.ts')).COAT;
-  const text = await import('../../../shaders/gl/lobes.glsl.ts');
-  Object.assign(LOBES, { glsl: text.forwardLobesGlsl, bind: text.bindLobes, glMaps: glLobeMaps });
+  if (lobes) {
+    const text = await import('../../../shaders/gl/lobes.glsl.ts');
+    Object.assign(LOBES, { glsl: text.forwardLobesGlsl, bind: text.bindLobes, glMaps: glLobeMaps });
+  }
   if (gl === null) return content;
   const fog = opts.fog === undefined ? null : createFog(opts.fog).space;
-  return { ...content, materials: fitGlLobes(content.materials, content.textures.length, fog, glassFallback, custom, !!opts.volumes?.length, gl) };
+  if (lobes) content = { ...content, materials: fitGlLobes(content.materials, content.textures.length, fog, glassFallback, custom, volumes, gl) };
+  const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
+  for (const [i, m] of content.materials.entries()) {
+    if (!states.declaresStates(m)) continue;
+    const n = glTextures(m, fog, glassFallback, custom, volumes);
+    if (n > limit) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here; give up its occlusion map or another of its maps`);
+  }
+  return content;
+}
+
+/** How many textures the fragment stage samples for `m` as it would be drawn on WebGL 2. */
+function glTextures(m: MaterialDesc, fog: FogSpace | null, glassFallback: boolean, custom: boolean, volumes: boolean): number {
+  const word = materialFeatures(m, fog, glassFallback);
+  // With the two textures of a volumetric fade where the material can take one (volume-pass.ts).
+  return forwardFragmentSamplers(optionsOf(word, 0, 0, custom)) + optional.m!.samplers(materialFeatures2(m))
+    + (volumes && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
 }
 
 /**
@@ -47,10 +73,5 @@ export function fitGlLobes<M extends ResolvedMaterial>(
   materials: readonly M[], textureCount: number, fog: FogSpace | null, glassFallback: boolean, custom: boolean, volumes: boolean,
   gl: WebGL2RenderingContext, first = 0,
 ): M[] {
-  return fitLobes(materials, textureCount, m => {
-    const word = materialFeatures(m, fog, glassFallback);
-    // With the two textures of a volumetric fade where the material can take one (volume-pass.ts).
-    return forwardFragmentSamplers(optionsOf(word, 0, 0, custom)) + lobeSamplers(materialFeatures2(m))
-      + (volumes && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
-  }, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number, first);
+  return fitLobes(materials, textureCount, m => glTextures(m, fog, glassFallback, custom, volumes), gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number, first);
 }

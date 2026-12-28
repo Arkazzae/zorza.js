@@ -329,7 +329,7 @@ async function prepareMaterials(
   // A lobe material takes what a stage has left of textures, as at createScene.
   const given = descs.map((d, k) => resolveMaterial(d, first + k));
   const textureCount = Math.max(scene.textures.length, ...added.map((t) => t.index + 1));
-  const resolved = optional.m?.fitGpu(given, textureCount, edits.fogSpace, edits.glassFallback, scene.volumes !== undefined, r.device, first) ?? given;
+  const resolved = optional.m?.fitGpu?.(given, textureCount, edits.fogSpace, edits.glassFallback, scene.volumes !== undefined, r.device, first) ?? given;
   // Their slots: the lowest a released material gave back, then past the last slot in use.
   const free = [...edits.freeMaterialSlots].sort((a, b) => b - a);
   let next = edits.materials.length;
