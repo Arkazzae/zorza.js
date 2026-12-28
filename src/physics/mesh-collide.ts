@@ -115,7 +115,7 @@ export function collideMeshPair(w: World, ctx: MeshCollideContext, ca: number, c
       const sep = SEP[0];
       if (sep > spec) continue;
       one.reset();
-      BF[BF_SEP] = sep; BF[BF_PX] = A.p[0]; BF[BF_PY] = A.p[1]; BF[BF_PZ] = A.p[2]; BF[BF_WSEP] = sep;
+      BF[BF_SEP] = sep; BF[BF_PX] = centre[0]; BF[BF_PY] = centre[1]; BF[BF_PZ] = centre[2]; BF[BF_WSEP] = sep;
       buildFromFeatures(A, T, nTri, 2, one, false);
       reduceManifold(one);
       if (one.count === 0) continue;
