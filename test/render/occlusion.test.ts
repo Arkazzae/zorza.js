@@ -152,6 +152,25 @@ test('two phases around the pyramid ahead of the main pass, one indirect draw pe
   });
 });
 
+test('a surface hook is culled and hides, a vertex hook and a custom shader stay out', async () => {
+  await withEngine(async (engine, _fake, recorded) => {
+    const tint = 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }';
+    const lift = 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position, v.normal, v.tangent); }';
+    const scene = await engine.createScene({
+      meshes: [triangle('a')], materials: [{ hook: 'tint' }, { hook: 'tint', alphaMode: 'mask' }, { hook: 'lift' }],
+      statics: [at(0, 0, 0), at(1, 0, 1), at(2, 0, 2)],
+    }, { mergeStatics: false, hooks: [{ name: 'tint', wgsl: tint }, { name: 'lift', wgsl: lift, maxDisplacement: 1 }] });
+    const camera = engine.createCamera();
+    engine.frame(scene, camera, 16);
+    const culling = await createOcclusionCulling(scene);
+    assert.equal(culling.stats.candidates, 2, 'the two surface-hooked statics');
+    engine.frame(scene, camera, 32);
+    engine.frame(scene, camera, 48);
+    assert.equal(recorded.bundles.get('static.occlusion.early'), 1, 'only the opaque one hides');
+    assert.equal(recorded.bundles.get('static.occlusion.late'), 2);
+  });
+});
+
 test('remove() and destroying the scene both return the buffer bytes', async () => {
   await withEngine(async (engine) => {
     const camera = engine.createCamera(), plain = await engine.createScene(content());
