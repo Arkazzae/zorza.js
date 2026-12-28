@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World, S, run, pos, rot, axisAngle } from './helpers.ts';
+import { MS, M_COUNT, M_POINTS, PS } from '../../src/physics/store.ts';
 import { heightfield, triangleMesh } from '../../src/physics/mesh-builder.ts';
 import { LOCK_RX, LOCK_RY, LOCK_RZ } from '../../src/physics/store.ts';
 import { continuousCollision } from '../../src/physics/ccd.ts';
@@ -57,6 +58,41 @@ for (const [kind, floor, at] of floors) {
     assert.ok(hit.normal[1] > 0.999, `normal ${hit.normal[1]}`);
   });
 }
+
+test('every contact point of an off-origin hull on a bumpy mesh lies by the hull', () => {
+  // A 0.3 × 0.2 × 0.24 m block, its origin 0.86 m from its middle, posed at random just above 2 cm bumps. Where a
+  // triangle's face finds nothing to clip against, the narrow phase places a point of its own.
+  const middle = [0.4, -0.7, 0.3], half = [0.15, 0.1, 0.12], points: number[] = [], v: number[] = [], t: number[] = [];
+  for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) points.push(middle[0] + x * half[0], middle[1] + y * half[1], middle[2] + z * half[2]);
+  for (let j = 0; j <= 12; j++) for (let i = 0; i <= 12; i++) v.push((i - 6) / 4, ((i * 3 + j * 5) % 7) * 0.003, (j - 6) / 4);
+  for (let j = 0; j < 12; j++) for (let i = 0; i < 12; i++) { const a = j * 13 + i; t.push(a, a + 13, a + 1, a + 1, a + 13, a + 14); }
+  const floor = triangleMesh(v, t), hull = S.convexHull(points);
+  let seed = 7, seen = 0;
+  const random = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let n = 0; n < 40; n++) {
+    const q = [random() - 0.5, random() - 0.5, random() - 0.5, random() - 0.5], l = Math.hypot(...q);
+    const [x, y, z, s] = q.map((c) => c / l);
+    const at = [random() - 0.5, 0.12 + 0.1 * random(), random() - 0.5];
+    // The body's origin that puts the block's middle at `at`.
+    const tx = 2 * (y * middle[2] - z * middle[1]), ty = 2 * (z * middle[0] - x * middle[2]), tz = 2 * (x * middle[1] - y * middle[0]);
+    const origin = [at[0] - (middle[0] + s * tx + y * tz - z * ty), at[1] - (middle[1] + s * ty + z * tx - x * tz), at[2] - (middle[2] + s * tz + x * ty - y * tx)];
+    const w = new World({ gravity: [0, 0, 0] });
+    w._createBody({ type: 'static', shape: floor });
+    const b = w.slotOf(w._createBody({ shape: hull, position: origin, quaternion: [x, y, z, s] }));
+    w.fixedStep();
+    const K = w.contacts, M = K.mdata;
+    for (let e = w.bodies.contactHead[b]; e >= 0; e = K.edgeNext[e]) {
+      for (let m = K.manifold[e >> 1]; m >= 0; m = K.mnext[m]) {
+        for (let j = 0; j < M[m * MS + M_COUNT]; j++, seen++) {
+          const o = m * MS + M_POINTS + j * PS;
+          const away = Math.hypot(M[o] - at[0], M[o + 1] - at[1], M[o + 2] - at[2]);
+          assert.ok(away < 0.3, `pose ${n}: a contact point ${away} m from the middle of the hull`);
+        }
+      }
+    }
+  }
+  assert.ok(seen > 40, `only ${seen} contact points`);
+});
 
 test('a compound child rests on a mesh while the centre of mass of its body hangs below it', () => {
   const w = new World();
