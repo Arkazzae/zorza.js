@@ -4,6 +4,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Scene, type SceneContent } from '../../src/engine.ts';
+import type { HookDesc } from '../../src/render/hook-core.ts';
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { holdEditTimer } from '../support/edit-timer.ts';
@@ -60,6 +61,10 @@ test('webgl2: the first lobe by an edit is refused by name; a scene with one tak
 
 const image = { width: 1, height: 1, data: new Uint8Array(4).fill(200) };
 const TEXTURES = (['color', 'orm', 'orm', 'orm', 'orm', 'orm', 'color', 'normal', 'orm', 'emissive'] as const).map((usage, i) => ({ name: `t${i}`, usage, image }));
+const TINT: HookDesc = {
+  name: 'tint', castShadows: true, textures: ['colour'],
+  wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * textureSample(colour, hookSampler, s.uv).rgb; return o; }',
+};
 /** Six lobe maps, the four base maps and a coat with two: more textures than a stage of 16 takes. */
 const full: MaterialDesc = {
   name: 'full', colorTexture: 6, normalTexture: 7, ormTexture: 8, emissiveTexture: 9, emissive: [1, 1, 1], sheen: { color: [1, 1, 1], roughness: 0.5, colorTexture: 0, roughnessTexture: 1 },
@@ -69,16 +74,17 @@ const full: MaterialDesc = {
 
 /**
  * Builds `full` with a scene, then adds it by an edit of a scene that has a lobe: what each was warned of and draws with.
+ * The edit adds a hooked material before it, whose own check of the stage must not stand in for the lobe's.
  */
 async function fitBoth(engine: Awaited<ReturnType<typeof createEngine>>, warnings: string[]): Promise<void> {
   const built = await engine.createScene({ ...content([full]), textures: TEXTURES });
   const fromBuild = warnings.splice(0);
   assert.equal(fromBuild.length, 1, fromBuild.join('\n'));
   assert.match(fromBuild[0], /material 0 \(full\): drawn without .*, as one shader stage samples at most 16 textures here/);
-  const scene = await engine.createScene({ ...content([{ ...cloth, clearcoat: { strength: 1 } }]), textures: TEXTURES }, { editable: true });
+  const scene = await engine.createScene({ ...content([{ ...cloth, clearcoat: { strength: 1 } }]), textures: TEXTURES }, { editable: true, hooks: [TINT] });
   assert.deepEqual(warnings.splice(0), []);
   const edit = scene.edit();
-  edit.addMaterials([full]);
+  edit.addMaterials([{ name: 'tinted', hook: 'tint' }, full]);
   const done = edit.commit();
   let settled = false;
   done.finally(() => { settled = true; }).catch(() => {}); // awaited below
@@ -89,7 +95,7 @@ async function fitBoth(engine: Awaited<ReturnType<typeof createEngine>>, warning
   }
   await done;
   // The same maps go, named by the material's place in this scene, and the same features are left.
-  assert.deepEqual(warnings.splice(0), [fromBuild[0].replace('material 0 ', 'material 1 ')]);
+  assert.deepEqual(warnings.splice(0), [fromBuild[0].replace('material 0 ', 'material 2 ')]);
   const features = (of: Scene, name: string): number => of.internal.materials.features2Of[of.internal.materials.names.indexOf(name)];
   assert.equal(features(scene, 'full'), features(built, 'full'));
 }
@@ -110,8 +116,9 @@ test('webgpu: a lobe material an edit adds is fitted to the stage\'s textures as
   }
 });
 
-test('webgl2 at 16 units: a lobe material an edit adds is fitted as at createScene, and no program samples more', async (t) => {
-  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'], maxTextureImageUnits: 16 });
+// With 12 vertex units the context is one of those below WebGL 2's promise (gl/low-limits.ts), though its fragment stage is not.
+for (const vertex of [16, 12]) test(`webgl2 at 16 units and ${vertex} in the vertex stage: a lobe material an edit adds is fitted as at createScene, and no program samples more`, async (t) => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'], maxTextureImageUnits: 16, maxVertexTextureImageUnits: vertex });
   const warnings: string[] = [];
   t.mock.method(console, 'warn', (s: string) => warnings.push(s));
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2' });
