@@ -154,6 +154,8 @@ export class Occlusion {
   /** Per chunk: the bundle of its opaque draws that stay out of the indirect ones, or null. */
   private readonly kept: (GPURenderBundle[] | null)[] = [];
   private readonly chunkData: Uint32Array<ArrayBuffer>;
+  /** Per chunk: the bundle the groups were made from. A chunk recorded again since is drawn by its new one, untested. */
+  private readonly built: (GPURenderBundle[] | null)[];
   private readonly uniformData = new ArrayBuffer(CULL_UNIFORM_BYTES);
   private readonly uf: Float32Array<ArrayBuffer>;
   private readonly uu: Uint32Array<ArrayBuffer>;
@@ -186,6 +188,7 @@ export class Occlusion {
     const byKey = new Map<string, Group>();
     const groupOf = new Array<Group | undefined>(n);
     const chunkOf = new Uint32Array(n);
+    this.built = world.opaqueBundles.slice();
     for (let c = 0; c < world.chunkCount; c++) {
       const list = world.casterLists[c], d = list.data;
       const others = createDrawList(list.count);
@@ -377,6 +380,9 @@ export class Occlusion {
    * pass with what they drew loaded and their draws left out of the chunks' bundles.
    */
   readonly execute: typeof executeForwardPass = (pass, encoder, world, vis, dyn, dynResources, t) => {
+    // A view into a texture (a mirror, a screen in the world) is drawn whole: its targets are its own, and a pyramid and
+    // history for it would cost what its few pixels save.
+    if (t.copySource) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
     // The pyramid samples the main pass's depth: targets made for that arrive with the next frame. They keep their size
     // until then, which later passes of this one read.
     if ((t.depth!.usage & GPUTextureUsage.TEXTURE_BINDING) === 0) {
@@ -392,6 +398,8 @@ export class Occlusion {
     const color = (main.colorAttachments as GPURenderPassColorAttachment[])[0], depth = main.depthStencilAttachment!;
     this.cull(encoder, s, vis, t, color, depth);
 
+    // Recorded again since the groups were made (a view list moves materials to other programs): drawn as it is now.
+    for (let c = 0; c < world.chunkCount; c++) if (world.opaqueBundles[c] !== this.built[c]) this.kept[c] = world.opaqueBundles[c];
     const load = color.loadOp, depthLoad = depth.depthLoadOp, timed = main.timestampWrites, bundles = world.opaqueBundles;
     const shared = world as { opaqueBundles: (GPURenderBundle[] | null)[] };
     color.loadOp = 'load';
@@ -418,7 +426,11 @@ export class Occlusion {
     this.frame++;
     if (this.counters) this.collect(s);
     this.chunkData.fill(0);
-    for (let i = 0; i < vis.visibleCount; i++) this.chunkData[vis.visible[i]] = 1;
+    const bundles = this.scene.world.opaqueBundles;
+    for (let i = 0; i < vis.visibleCount; i++) {
+      const c = vis.visible[i];
+      if (bundles[c] === this.built[c]) this.chunkData[c] = 1;
+    }
     queue.writeBuffer(s.admitted, 0, this.chunkData);
     queue.writeBuffer(s.args[0], 0, this.template);
     queue.writeBuffer(s.args[1], 0, this.template);
@@ -608,7 +620,8 @@ export class Occlusion {
 
   /** Releases the buffers of the culling and of every view it drew. */
   release(): void {
-    for (const { mem, buffers } of this.owned) for (const b of buffers) release(mem, b);
+    // A released view list took its buffers with it.
+    for (const { mem, buffers } of this.owned) if (!mem.released) for (const b of buffers) release(mem, b);
     this.owned.length = 0;
     this.stats.active = false;
     this.stats.reason = 'removed';

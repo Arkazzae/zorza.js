@@ -27,7 +27,7 @@ export interface OcclusionCulling {
  * Makes the scene test its static instances against the depth of the frame it is drawing, and leave out the hidden ones.
  * The picture stays the same, except which of two surfaces at exactly equal depth wins. A load step: await it before
  * the first frame that should use it. WebGPU only; on WebGL 2 the scene draws as before and `stats.reason` is 'webgl2'.
- * Refused for an editable scene and for one with view targets.
+ * A camera view into a texture is drawn whole. Refused for an editable scene.
  */
 export async function createOcclusionCulling(scene: Scene, options: OcclusionOptions = {}): Promise<OcclusionCulling> {
   if (typeof scene !== 'object' || scene === null) fail('createOcclusionCulling: expected a scene from engine.createScene');
@@ -41,7 +41,6 @@ export async function createOcclusionCulling(scene: Scene, options: OcclusionOpt
   const [backend] = host;
   if (backend.backend !== 'webgpu') return { stats: createOcclusionStats('webgl2'), readHidden: async () => [], remove() {} };
   if (internal.edits !== null) fail('createOcclusionCulling: not supported for an editable scene');
-  if (internal.viewTargets.length > 0) fail('createOcclusionCulling: not supported in a scene with view targets');
   if (internal.occlusion !== undefined || making.has(internal)) fail('createOcclusionCulling: the scene already has occlusion culling');
   making.add(internal);
   let culling: Occlusion;

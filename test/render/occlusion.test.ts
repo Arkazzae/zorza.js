@@ -171,6 +171,26 @@ test('a surface hook is culled and hides, a vertex hook and a custom shader stay
   });
 });
 
+test('beside a view into a texture the canvas view is culled and the other drawn whole', async () => {
+  await withEngine(async (engine, _fake, recorded) => {
+    const scene = await engine.createScene({
+      meshes: [triangle('a')], textures: [{ usage: 'color', target: { width: 16, height: 16 } }],
+      materials: [{ unlit: true }, { unlit: true, colorTexture: 0 }], statics: [at(0, 0, 0), { ...at(1, 0, 1), visibility: 2 }],
+    }, { mergeStatics: false });
+    const camera = engine.createCamera(), mirror = engine.createCamera();
+    const culling = await createOcclusionCulling(scene);
+    // Temporal, so that the material showing the target is moved to other programs and its chunk recorded again.
+    const views = await engine.prepareViews(scene, [{ camera: mirror, destination: 0, mask: 1 }, { camera, temporalScale: 1 }]);
+    for (let i = 1; i < 4; i++) { engine.frameViews(scene, views, i * 16); await null; }
+    recorded.passes.length = 0;
+    engine.frameViews(scene, views, 80);
+    assert.equal(recorded.passes.filter(p => p === 'occlusion early cull').length, 1, 'one view is culled');
+    assert.equal(recorded.passes.filter(p => p === 'forward early').length, 1);
+    views.release();
+    culling.remove();
+  });
+});
+
 test('remove() and destroying the scene both return the buffer bytes', async () => {
   await withEngine(async (engine) => {
     const camera = engine.createCamera(), plain = await engine.createScene(content());
