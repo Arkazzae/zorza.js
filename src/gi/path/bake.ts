@@ -37,8 +37,11 @@ export interface GpuLightmapBake<T extends DiffuseGiContentStaticSource> extends
   readonly embeddedTexels: number;
 }
 
-/** Texels traced together, and paths of one dispatch: bounds on the memory and time of one submission. */
-const CHUNK = 1 << 18, PATHS_PER_DISPATCH = 1 << 21;
+/**
+ * Texels traced together, and paths and samples of one dispatch: bounds on the memory and time of one submission. A
+ * chart of few texels has few paths for many samples, and one invocation traces its samples one after another.
+ */
+const CHUNK = 1 << 18, PATHS_PER_DISPATCH = 1 << 21, SAMPLES_PER_DISPATCH = 256;
 /** A texel whose paths more often start on the back of a single-sided surface lies inside a solid. */
 const INSIDE_SHARE = 0.25;
 
@@ -95,7 +98,7 @@ export async function bakeOnGpu<T extends DiffuseGiContentStaticSource>(device: 
       for (let first = 0; first < count; first += capacity) {
         const size = Math.min(capacity, count - first);
         device.queue.writeBuffer(texelBuffer, 0, texels.buffer, first * 32, size * 32);
-        const step = Math.max(1, Math.floor(PATHS_PER_DISPATCH / size));
+        const step = Math.min(SAMPLES_PER_DISPATCH, Math.max(1, Math.floor(PATHS_PER_DISPATCH / size)));
         for (let sample = 0; sample < samples; sample += step) {
           options.signal?.throwIfAborted();
           device.queue.writeBuffer(uniform, 0, new Uint32Array([sample, Math.min(step, samples - sample), samples,

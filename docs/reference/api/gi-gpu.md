@@ -83,7 +83,7 @@ The options of `bakeLightmaps` apply unchanged, with its defaults.
 - A seam is an edge that two triangles of one receiver share on faces within about 8 degrees, with different atlas coordinates. `bake.seams` reports the largest step across the seams before and after blending, in 8-bit display steps under neutral tone mapping.
 - `bake.embeddedTexels` counts the texels filled from their neighbours.
 - Probes come from the CPU producer, on the calling thread, as in the CPU bake.
-- Work goes to the GPU in bounded submissions, and `signal` cancels between them.
+- Work goes to the GPU in submissions of bounded size, at most 256 samples of a texel each, and `signal` cancels between them.
 
 ## Probe updates
 
