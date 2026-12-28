@@ -4,10 +4,12 @@
 // error that leaves). What glTF cannot hold is never dropped silently: it is listed in `losses`, each element once.
 //
 // References: glTF 2.0 specification (Khronos) and its extensions KHR_lights_punctual, KHR_node_visibility,
-// KHR_texture_transform, KHR_materials_unlit/emissive_strength/ior/specular/transmission/volume/dispersion/clearcoat
-// EXT_texture_webp and EXT_texture_avif.
+// KHR_texture_transform, KHR_materials_unlit/emissive_strength/ior/specular/transmission/volume/dispersion/clearcoat,
+// KHR_materials_sheen/anisotropy/iridescence, KHR_materials_diffuse_roughness (a draft), EXT_texture_webp and
+// EXT_texture_avif.
 
 import { fail } from '../core/assert.ts';
+import { hexToLinear } from '../core/math/color.ts';
 import * as quat from '../core/math/quat.ts';
 import * as uvAffine from '../core/math/uv-affine.ts';
 import { buildMesh } from '../asset/mesh-builder.ts';
@@ -368,7 +370,10 @@ function primitivesOf(ctx: Context, mesh: MeshDesc, decoded: DecodedMesh, materi
     const data = top < 0xffff ? Uint16Array.from(indices) : indices;
     const attributes: Json = { POSITION: decoded.position, NORMAL: decoded.normal, TEXCOORD_0: decoded.uv0 };
     const normalMapped = desc.unlit !== true && (desc.normalTexture !== undefined || desc.clearcoat?.normalTexture !== undefined);
-    const tangent = normalMapped ? decoded.tangent() : null;
+    // Anisotropy turns the highlight from the tangent, so its direction needs the mesh's own.
+    const anisotropic = desc.unlit !== true && (desc.anisotropy?.strength ?? 0) > 0;
+    const tangent = normalMapped || anisotropic ? decoded.tangent() : null;
+    if (anisotropic && tangent === null) ctx.losses.once(`mesh '${mesh.name}'.tangents`, 'the mesh has no tangents for its anisotropic material');
     if (tangent !== null) attributes.TANGENT = tangent;
     if (decoded.uv1 !== null) attributes.TEXCOORD_1 = decoded.uv1;
     if (decoded.color !== null) attributes.COLOR_0 = decoded.color;
@@ -469,7 +474,8 @@ function textureTransform(ctx: Context, m: uvAffine.UvAffineLike, material: stri
   return { offset: [tx, ty], rotation, scale: [sx, sy] };
 }
 
-type Slot = 'color' | SecondaryUvSlot | 'clearcoat';
+/** 'lobe' is a linear lobe map; the two sheen slots are sRGB colour and, in alpha, linear roughness. */
+type Slot = 'color' | SecondaryUvSlot | 'clearcoat' | 'sheenColor' | 'sheenRoughness' | 'lobe';
 
 /** A textureInfo for one slot of a material, or undefined when the slot has no texture the file can hold. */
 function textureInfo(ctx: Context, desc: ResolvedMaterial, index: number | undefined, slot: Slot, own?: ArrayLike<number>): Json | undefined {
@@ -478,9 +484,9 @@ function textureInfo(ctx: Context, desc: ResolvedMaterial, index: number | undef
   if (!texture) fail(`exportGltf: material '${desc.name}' refers to missing texture ${index}`);
   const name = texture.name ?? `texture${index}`;
   const normal = slot === 'normal' || (slot === 'clearcoat' && texture.usage === 'normal');
-  const srgb = slot === 'color' || slot === 'emissive' || slot === 'specularColor';
-  // The specular strength is read from alpha, which either colour space leaves linear.
-  if (slot !== 'specular' && texture.colorSpace !== undefined && texture.colorSpace !== (srgb ? 'srgb' : 'linear')) {
+  const srgb = slot === 'color' || slot === 'emissive' || slot === 'specularColor' || slot === 'sheenColor';
+  // The specular strength and the sheen roughness are read from alpha, which either colour space leaves linear.
+  if (slot !== 'specular' && slot !== 'sheenRoughness' && texture.colorSpace !== undefined && texture.colorSpace !== (srgb ? 'srgb' : 'linear')) {
     ctx.losses.once(`texture '${name}'.colorSpace`, `${texture.colorSpace} colour space in a slot glTF reads as ${srgb ? 'sRGB' : 'linear'}`);
   }
   const source = image(ctx, index, texture, name, normal);
@@ -498,7 +504,8 @@ function textureInfo(ctx: Context, desc: ResolvedMaterial, index: number | undef
 
   // Primary slots sit on uv0 placed by uvScaleOffset, then by their own transform; secondary ones have only their own
   // (MaterialDesc.secondaryUv; render/materials.ts materialPlacement).
-  const secondary = slot !== 'color' && slot !== 'clearcoat' && desc.secondaryUv?.includes(slot) === true;
+  const secondary = slot !== 'color' && slot !== 'clearcoat' && slot !== 'sheenColor' && slot !== 'sheenRoughness' && slot !== 'lobe'
+    && desc.secondaryUv?.includes(slot) === true;
   let placement: uvAffine.UvAffineLike = own ?? uvAffine.create();
   if (!secondary && desc.uvScaleOffset !== undefined) {
     const so = numbers(`material '${desc.name}' uvScaleOffset`, desc.uvScaleOffset, [1, 1, 0, 0]);
@@ -602,6 +609,7 @@ function material(ctx: Context, index: number, tint: readonly number[] | null): 
     const glass = m.glass;
     if (glass) glassExtensions(ctx, m, glass, extension, clamp);
   }
+  lobeExtensions(ctx, m, extension, clamp);
   if (Object.keys(extensions).length > 0) out.extensions = extensions;
   const at = ctx.materials.push(out) - 1;
   ctx.materialOf.set(key, at);
@@ -636,6 +644,71 @@ function glassExtensions(
     extension('KHR_materials_volume', volume);
   }
   if ((glass.dispersion ?? 0) > 0) extension('KHR_materials_dispersion', { dispersion: glass.dispersion });
+}
+
+/** The lobes that show: a black sheen and a zero strength or roughness draw nothing, and the extensions say the same. */
+function lobeExtensions(
+  ctx: Context, m: ResolvedMaterial,
+  extension: (id: string, value: Json) => void, clamp: (value: number, field: string, path: string) => number,
+): void {
+  const what = `material '${m.name}'`;
+  const unlit = m.unlit === true;
+  // KHR_materials_unlit excludes the lobes.
+  const write = (field: string, id: string, value: () => Json): void => {
+    if (unlit) ctx.losses.once(`${what}.${field}`, 'a lobe of an unlit material is not written');
+    else extension(id, value());
+  };
+  const info = (target: Json, key: string, index: number | undefined, slot: Slot, uv: ArrayLike<number> | undefined): void => {
+    const found = textureInfo(ctx, m, index, slot, uv);
+    if (found) target[key] = found;
+  };
+  const atLeast = (value: number, min: number, field: string): number => {
+    if (!(Number.isFinite(value) && value >= min)) fail(`exportGltf: ${what}: ${field} must be a finite number of at least ${min}, not ${value}`);
+    return value;
+  };
+
+  const sheen = m.sheen;
+  if (sheen) {
+    let color = sheen.color ?? [0, 0, 0];
+    if (typeof color === 'string') {
+      const linear = [0, 0, 0];
+      if (!hexToLinear(linear, color)) fail(`exportGltf: ${what}: sheen.color '${color}' is not a colour`);
+      color = linear;
+    }
+    const factor = numbers(`${what} sheen.color`, color, [0, 0, 0]).map((v) => clamp(v, 'sheen colour', 'sheen.color'));
+    if (factor.some((v) => v > 0)) write('sheen', 'KHR_materials_sheen', () => {
+      const out: Json = { sheenColorFactor: factor, sheenRoughnessFactor: clamp(sheen.roughness ?? 0, 'sheen roughness', 'sheen.roughness') };
+      info(out, 'sheenColorTexture', sheen.colorTexture, 'sheenColor', sheen.uv);
+      info(out, 'sheenRoughnessTexture', sheen.roughnessTexture, 'sheenRoughness', sheen.uv);
+      return out;
+    });
+  }
+  const diffuse = m.diffuseRoughness;
+  if (diffuse && (diffuse.roughness ?? 0) > 0) write('diffuseRoughness', 'KHR_materials_diffuse_roughness', () => {
+    const out: Json = { diffuseRoughnessFactor: clamp(diffuse.roughness!, 'diffuse roughness', 'diffuseRoughness.roughness') };
+    info(out, 'diffuseRoughnessTexture', diffuse.texture, 'lobe', diffuse.uv);
+    return out;
+  });
+  const film = m.iridescence;
+  if (film && (film.strength ?? 0) > 0) write('iridescence', 'KHR_materials_iridescence', () => {
+    const out: Json = {
+      iridescenceFactor: clamp(film.strength!, 'iridescence strength', 'iridescence.strength'),
+      iridescenceIor: atLeast(film.ior ?? 1.3, 1, 'iridescence.ior'),
+      iridescenceThicknessMinimum: atLeast(film.thicknessMinimum ?? 100, 0, 'iridescence.thicknessMinimum'),
+      iridescenceThicknessMaximum: atLeast(film.thicknessMaximum ?? 400, 0, 'iridescence.thicknessMaximum'),
+    };
+    info(out, 'iridescenceTexture', film.strengthTexture, 'lobe', film.uv);
+    info(out, 'iridescenceThicknessTexture', film.thicknessTexture, 'lobe', film.uv);
+    return out;
+  });
+  const anisotropy = m.anisotropy;
+  if (anisotropy && (anisotropy.strength ?? 0) > 0) write('anisotropy', 'KHR_materials_anisotropy', () => {
+    const rotation = anisotropy.rotation ?? 0;
+    if (!Number.isFinite(rotation)) fail(`exportGltf: ${what}: anisotropy.rotation is not a finite number`);
+    const out: Json = { anisotropyStrength: clamp(anisotropy.strength!, 'anisotropy strength', 'anisotropy.strength'), anisotropyRotation: rotation };
+    info(out, 'anisotropyTexture', anisotropy.texture, 'lobe', anisotropy.uv);
+    return out;
+  });
 }
 
 // ---------------------------------------------------------------------------

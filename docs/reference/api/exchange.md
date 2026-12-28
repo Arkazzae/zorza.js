@@ -66,9 +66,9 @@ A placement is a static with optional `id`, `name`, `parent`, `visible` and `alt
 
 ### What the file holds
 
-- Meshes: positions, normals, UVs, the second UV set, vertex colours and custom attributes (as `_name`). Tangents are written where a material has a normal map.
+- Meshes: positions, normals, UVs, the second UV set, vertex colours and custom attributes (as `_name`). Tangents are written where a material has a normal map or anisotropy; a mesh with an anisotropic material and no tangents is listed in `losses`.
 - Materials: metallic-roughness factors and textures, normal, occlusion, emissive, alpha modes, double-sidedness, unlit and samplers.
-- Extensions, where the material has the value: emissive strength, IOR, specular, transmission, volume, dispersion, clearcoat and texture transform.
+- Extensions, where the material has the value: emissive strength, IOR, specular, transmission, volume, dispersion, clearcoat, sheen, anisotropy, iridescence, diffuse roughness (`KHR_materials_diffuse_roughness`, a draft) and texture transform. A sheen, iridescence, anisotropy or diffuse roughness that draws nothing (black, or zero) is not written; on an unlit material they are listed in `losses`, which glTF does not allow them on.
 - Perspective cameras without a far plane unless the input gives `zfar`, and orthographic cameras.
 - Point, spot and directional lights (`KHR_lights_punctual`).
 
