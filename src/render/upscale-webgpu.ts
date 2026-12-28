@@ -119,8 +119,10 @@ function editedDevice(
     createBindGroupLayout: (d: GPUBindGroupLayoutDescriptor) => real.createBindGroupLayout(d),
     createPipelineLayout: (d: GPUPipelineLayoutDescriptor) => real.createPipelineLayout(d),
     createBindGroup: (d: GPUBindGroupDescriptor) => real.createBindGroup(d),
-    createBuffer: (d: GPUBufferDescriptor) => real.createBuffer(d),
-    createTexture: (d: GPUTextureDescriptor) => real.createTexture(d),
+    // The engine's own methods, for the ledger (resources-webgpu.ts) alone: the temporal frame keeps this device and
+    // makes its buffers and textures through it.
+    createBuffer: real.createBuffer.bind(real),
+    createTexture: real.createTexture.bind(real),
     createSampler: (d?: GPUSamplerDescriptor) => real.createSampler(d),
     createCommandEncoder: (d?: GPUCommandEncoderDescriptor) => real.createCommandEncoder(d),
   } as unknown as GPUDevice;
