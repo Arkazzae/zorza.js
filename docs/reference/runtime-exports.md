@@ -260,3 +260,7 @@ The package manifest is available as the `default` export of a JSON import.
 ## `zorzajs/video`
 
 - `createVideoTexture`
+
+## `zorzajs/volumes`
+
+- `addVolume`
