@@ -21,7 +21,7 @@ It tests against the depth of the frame it is drawing. It does not change the pi
 | --- | --- | --- | --- |
 | `counters` | `boolean` | `false` | Reads the culling counters back into `stats`, a few frames late. Costs a buffer copy a frame |
 
-It throws for a destroyed or editable scene, a scene with view targets, a second call on one scene and an unknown option.
+It throws for a destroyed or editable scene, a scene with view targets, a second call on one scene and an unknown option. With [`zorzajs/upscale`](upscale.md), create the upscaler first.
 
 <!-- members: zorzajs/occlusion OcclusionCulling -->
 | Member | Type | Effect |

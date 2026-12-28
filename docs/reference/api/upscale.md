@@ -37,4 +37,4 @@ engine.post.renderScale = 2 / 3;
 
 In those cases the frame is the one you get without the upscaler: temporal antialiasing where `post.taa` is on, else the spatial upscale.
 
-The render scale is `PostSettings.renderScale`. Camera views, stereo pairs and cube captures are not upscaled. Pipelines of a material first compiled after `createUpscaler` sample without the bias.
+The render scale is `PostSettings.renderScale`. Camera views, stereo pairs and cube captures are not upscaled. Pipelines of a material first compiled after `createUpscaler` sample without the bias. With [`zorzajs/occlusion`](occlusion.md), create the upscaler first: the draws the culling made before it keep sampling without the bias.
