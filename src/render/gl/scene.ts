@@ -485,11 +485,8 @@ async function fillGlScene(
   checkSceneOpen(mem, 'createScene');
   const lightmaps = content.lightmaps ? upload!.uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
   const cutoff = opts.cutoff === undefined ? null : new (await import('../cutoff.ts')).Cutoffs(opts.cutoff);
-  // The secondary UV region when a mesh has a secondary stream, as on WebGPU (materials-webgpu.ts createMaterialSet).
-  const needsSecondary = content.meshes.some(m => m.secondaryUv !== undefined);
   const editable = opts.editable === true;
-  const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, needsSecondary, hookMap, editable);
-  materialOptions.m?.streams(tables, content.meshes);
+  const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, content.meshes, hookMap, editable);
   for (const [i, s] of content.statics.entries()) {
     if (!s.materials) continue;
     const subs = content.meshes[s.mesh].submeshes, count = content.materials.length;
