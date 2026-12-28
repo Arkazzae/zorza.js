@@ -113,7 +113,7 @@ Twelve decoded pictures of 2,048 × 2,048 texels with mips (four color, four nor
 | BC7 and BC5 | 64.0 MiB | 170 ms | 525 ms |
 | ASTC 4 × 4 | 64.0 MiB | 96 ms | 506 ms |
 
-These are medians of three runs on an Apple M5 in Chrome 159, by `examples/compress-check` at `a04ec73d`. The WebGL 2 times of BC and ASTC include setting up the encoder's shaders again in every run, which a game does once. In the same check BC came within 0.3 dB of the packer's encoder, and ASTC lost up to 10 dB against it.
+These are medians of three runs on an Apple M5 in Chrome 159, by `examples/compress-check` at `8103f55c`. The WebGL 2 times of BC and ASTC include setting up the encoder's shaders again in every run, which a game does once. In the same check BC came within 0.3 dB of the packer's encoder, and ASTC lost up to 10 dB against it.
 
 Block compression shows most where three colors meet within 4 texels. A material whose `alphaCutoff` crosses a soft alpha gradient gets a slightly ragged edge, so keep such a mask uncompressed.
 
