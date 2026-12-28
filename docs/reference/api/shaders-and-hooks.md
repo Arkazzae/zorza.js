@@ -53,6 +53,31 @@ Camera and shadow culling account for the materials actually assigned to the ins
 - Hooked materials draw with pipelines of their own, compiled while the scene loads. An engine has 341 combinations of hook (or definition) and material features for its life. A [scene edit](scene.md#scene-edits) can add materials that name a hook of the scene. Statics drawn with a vertex hook are never merged, and a scene with casting vertex hooks redraws its shadow maps every frame.
 - On WebGL 2 a hook draws as on WebGPU: its vertex, surface and light functions, parameters, vertex attributes, instance fields, textures, user values and shadows; `createScene` refuses what it does not draw there yet, naming the hook. Portable hooks support per-axis instance scale (`MeshDesc.stretch`) and mirrored winding. The vertex function runs in mesh space before the stretch. Normals use the inverse transpose and the tangent sign includes the mirror parity. Unsupported combinations include hooks on additive or glass materials and meshes with morph targets or a secondary UV set. `createScene` and `scene.add` refuse those, naming the material. A mesh's attribute values cannot be edited after the scene is built, and instance fields do not mix with per-axis instance scale (`MeshDesc.stretch`) yet.
 
+### The light in a light hook
+
+`fn light` runs once for each light that reaches the surface. `LightHookIn` holds `direction`, `view`, `normal`, `NoL`, `NoV`, `color`, `shadow` and `brdf`, and from 0.9.0 says which light it is:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `index` | `u32` | The light's place in the scene's light list: the number `Light.index` gives. It stays for the light's life; a light added after another was removed may take its number |
+| `kind` | `u32` | 0 point, 1 spot, 2 directional. The shaped lights of `zorzajs/lights` that a light hook can be used with (IES and projector) are spots. Area lights have no light-hook term, and a scene with both is refused |
+| `dist` | `f32` | Distance from the surface to the light's position, in world units; for a shaped light, to the position it was given. 0 for a directional light |
+
+The sun is a directional light: its `index` is its own place in the list, like any light's.
+
+Baked visibility for each lamp uses `index`. Here a room's meshes carry how much of each of its four lamps reaches each vertex, and the material names the four:
+
+```wgsl
+// params: { lamps: 'vec4f' }, the four lamps' Light.index; attributes: { visibility: 'vec4f' }.
+fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f {
+  let lamps = vec4u(s.params.lamps);
+  let v = s.attributes.visibility;
+  let seen = select(1.0, v.x, l.index == lamps.x) * select(1.0, v.y, l.index == lamps.y)
+    * select(1.0, v.z, l.index == lamps.z) * select(1.0, v.w, l.index == lamps.w);
+  return l.brdf * (l.color * l.shadow * seen);
+}
+```
+
 ## Custom material definitions
 
 A definition is a whole vertex and fragment program (RFC 20, rung 2). It keeps the engine's instancing, batching, draw order, culling, lights, shadows and fog. A scene registers definitions in `SceneOptions.shaders`. A material names one in `MaterialDesc.shader`, with its values in `hookParams` and its textures in `hookTextures`:

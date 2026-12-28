@@ -322,11 +322,13 @@ test('webgl2 light hook: both light loops call it with the engine\'s term and th
       const o = optionsOf(word, 0, 0, custom);
       const where = `word ${word}, custom ${custom}`;
       const { fragment } = hookForwardGlsl(forwardVertexGlsl(o, ''), forwardFragmentGlsl(o), lit);
-      assert.equal(count(fragment, 'direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, LIGHT_BRDF(L, NoL)));'), 2, where);
+      const call = 'direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, LIGHT_BRDF(L, NoL), ';
+      assert.equal(count(fragment, `${call}li, light.info.x & 255u, d2 * invDist));`), 1, `${where}: which local light`);
+      assert.equal(count(fragment, `${call}frame.directional[k + 1u], light.info.x & 255u, 0.0));`), 1, `${where}: which directional light`);
       assert.equal(count(fragment, 'direct += LIGHT_BRDF(L, NoL) * radiance;'), 0, where);
       // The shadow stays apart from the radiance the hook gets, which takes it after the call, for a coat's line.
       assert.equal(count(fragment, 'radiance *='), 2, where);
-      assert.ok(fragment.includes('LIGHT_BRDF(L, NoL)));\n    radiance *= hookShadow;'), where);
+      assert.equal(count(fragment, '));\n    radiance *= hookShadow;'), 2, where);
       assert.equal(count(fragment, '  SurfaceHookIn hookSurf = hookLightSurface(s);'), 1, where);
       assert.ok(fragment.indexOf('vec3 hookLightApply(SurfaceHookIn s, LightHookIn l)') < fragment.indexOf('vec3 shadeSurface(Surface s)'), where);
       // The engine's text has a local named light: the translation renames the hook's function.

@@ -63,9 +63,12 @@ struct SurfaceHookIn { base: vec3f, alpha: f32, normal: vec3f, roughness: f32, m
  * instance's), in world space: `direction` towards the light, `view` towards the eye, the shading `normal`, their
  * cosines `NoL` and `NoV`, the light's `color` at the surface (colour × intensity × attenuation × spot × layer, without
  * shadow), its `shadow` (1 lit, 0 shadowed) and `brdf`, the engine's own BRDF term for it (diffuse and specular), so
- * `l.brdf * (l.color * l.shadow)` is what the engine adds. Declared in the environment of a hook that declares `light`.
+ * `l.brdf * (l.color * l.shadow)` is what the engine adds. It also says which light it is: `index`, its place in the
+ * scene's light list (Light.index); `kind`, 0 point, 1 spot (the shaped lights of zorzajs/lights too), 2 directional;
+ * and `dist`, the distance from the surface to the light's position, 0 for a directional light.
+ * Declared in the environment of a hook that declares `light`.
  */
-export const LIGHT_HOOK_IN: string = 'struct LightHookIn { direction: vec3f, view: vec3f, normal: vec3f, NoL: f32, NoV: f32, color: vec3f, shadow: f32, brdf: vec3f }\n';
+export const LIGHT_HOOK_IN: string = 'struct LightHookIn { direction: vec3f, view: vec3f, normal: vec3f, NoL: f32, NoV: f32, color: vec3f, shadow: f32, brdf: vec3f, index: u32, kind: u32, dist: f32 }\n';
 
 /**
  * Whether a hook's environment declares LightHookIn: its source names `fn light` (checking and composing ask the same
@@ -494,9 +497,10 @@ export const FORWARD_LIGHT_TERM: RegExp = /    if \(light\.info\.z != 0u\) \{ ra
 function withLightHook(text: string): string {
   // radiance carries its shadow again after the call, as in the engine's own text: what follows the light term (the
   // clear coat's lobe, forward-wgsl clearcoat edits) reads it.
-  text = editText(text, [[FORWARD_LIGHT_TERM, `    var hookShadow = 1.0;
-    if (light.info.z != 0u) { hookShadow = $1; }
-    direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, $2));
+  // A local light's shadow lookup takes toLight; the directional loop's does not, and has no distance.
+  text = editText(text, [[FORWARD_LIGHT_TERM, (_, shadow: string, term: string) => `    var hookShadow = 1.0;
+    if (light.info.z != 0u) { hookShadow = ${shadow}; }
+    direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, ${term}, ${shadow.includes('toLight') ? 'li, light.info.x & 255u, d2 * invDist' : 'frame.directional[k + 1u], light.info.x & 255u, 0.0'}));
     radiance *= hookShadow;`, 3]], 'hooks: the light loops');
   return replaceAll(text, FORWARD_LIGHTS_ANCHOR, `  let hookSurf = hookLightSurface(in, s);\n${FORWARD_LIGHTS_ANCHOR}`, 1, 'shadeSurface');
 }

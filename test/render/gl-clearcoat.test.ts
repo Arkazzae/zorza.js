@@ -60,7 +60,7 @@ test('webgl2 coat under a light hook: the radiance takes its shadow again before
   const lit = { id: 1, ...checkHookDesc({ name: 'lit', wgsl: 'fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return l.brdf * (l.color * l.shadow); }' }, new Set(HOOK_ENGINE_NAMES)) };
   const o = optionsOf(TEX_ALL | FEATURE_CLEARCOAT_ALL, 0, 0);
   const { fragment } = hookForwardGlsl(forwardVertexGlsl(o, ''), forwardFragmentGlsl(o), lit);
-  const after = 'LIGHT_BRDF(L, NoL)));\n    radiance *= hookShadow;\n#ifdef CLEARCOAT\n    coatDirect += coatSpecular(';
+  const after = '));\n    radiance *= hookShadow;\n#ifdef CLEARCOAT\n    coatDirect += coatSpecular(';
   assert.equal(fragment.split(after).length - 1, 2);
 });
 
