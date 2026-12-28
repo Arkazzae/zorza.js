@@ -49,7 +49,7 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
 | 84-1 Live PBR edits | A | done | [Live edits](../../test/render/material-live.test.ts) and [a GPU page](../../examples/material-edit-check/main.ts). |
-| 84-2 Separate AO map | A | partial | [prepare-orm](../../tools/pack/prepare-orm.ts) merges compatible maps offline; the packer drops a separate one. |
+| 84-2 Separate AO map | A | done | A map with its own UVs or image stays separate ([material-states](../../src/render/material-states.ts)); the packer still merges compatible PNGs ([orm](../../src/pack/orm.ts)). `material-states-check` passes 11 of 11 on both backends. |
 | 84-3 Select and reset material variants | B | done | `zorzajs/variants` with [tests on both backends](../../test/scene/variants.test.ts) and [a page](../../examples/variants-check/main.ts); choosing compiles nothing. |
 | 84-4 Typed property tracks | B | done | [Property track tests](../../test/pack/property-tracks.test.ts) and [teardown](../../test/render/property-teardown.test.ts); [the page](../../examples/asset-tracks-check/main.ts) reads both backends back. |
 | 84-5 Directional 2D blending | B | done | `blend2d` nodes with [tests](../../test/anim/blend2d.test.ts). |
