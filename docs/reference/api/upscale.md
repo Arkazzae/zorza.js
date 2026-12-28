@@ -14,7 +14,7 @@ engine.post.renderScale = 2 / 3;
 
 ## `createUpscaler`
 
-`createUpscaler(scene) => Promise<Upscaler>` loads the upscaler and draws with it from the next frames. It serves the engine that the scene belongs to, and it goes with the scene. It throws for a destroyed scene, or while the engine has an upscaler. Call it while loading.
+`createUpscaler(scene, options?) => Promise<Upscaler>` loads the upscaler and draws with it from the next frames. It serves the engine that the scene belongs to, and it goes with the scene. It throws for a destroyed scene, or while the engine has an upscaler. Call it while loading. The one option is `maxBytes`, the value of `Upscaler.maxBytes` at the start.
 
 ## `Upscaler`
 
@@ -25,6 +25,7 @@ engine.post.renderScale = 2 / 3;
 | `active` | `true` in frames the upscaler draws: the picture of `Engine.frame`, or any view of a list's |
 | `reason` | Why it does not draw, or `''` |
 | `mipBias` | The texture level bias of the materials: `log2(renderScale) - 1` below scale 1, else 0 |
+| `maxBytes` | The most bytes of textures it holds, over all instances together. `Infinity` (no limit) by default |
 | `view(list, index)` | `{ active, reason }` of one view of a prepared list: one live object per view |
 | `remove()` | Releases it. The next `createUpscaler` makes it again |
 
@@ -38,6 +39,7 @@ engine.post.renderScale = 2 / 3;
 | `'temporal-view'` | A camera view with a `temporalScale` of its own |
 | `'texture-view'` | A view into a texture |
 | `'small'` | A canvas view with a side under 64 pixels |
+| `'memory'` | Its textures would pass `maxBytes`, or the device refused them |
 
 In those cases the frame is the one you get without the upscaler: temporal antialiasing where `post.taa` is on, else the spatial upscale.
 
@@ -48,6 +50,19 @@ In those cases the frame is the one you get without the upscaler: temporal antia
 A view's history is made at its first frame, a few frames before it draws with it, and released with the list. After `frameViews`, `active` and `reason` say what that list's canvas views did; `view(list, i)` says it for one.
 
 Views into textures are not upscaled here: their histories are those of the per-view temporal antialiasing (`temporalScale`). Stereo pairs and cube captures are drawn as without the upscaler.
+
+## Memory
+
+The upscaler's textures take 48 bytes a pixel of the output, at any render scale:
+
+| Output | One view or the whole canvas | Two views side by side |
+| --- | --- | --- |
+| 1920 × 1080 | 99.5 MB | 99.5 MB together |
+| 3840 × 2160 | 398 MB | 398 MB together |
+
+`maxBytes` covers the picture of `Engine.frame` and every view. Views ask in list order, and a lower `maxBytes` takes the last ones first. A view or picture over it is drawn as without the upscaler. It costs no frame and allocates nothing while refused.
+
+The device can also refuse textures that are within `maxBytes`. At a later resize it says so only after the frame, so that one frame can be lost before the view falls back. It is asked again at another size, or when `maxBytes` or another instance's memory changes.
 
 ## Render scale
 

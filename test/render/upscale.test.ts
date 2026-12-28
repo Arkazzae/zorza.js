@@ -385,3 +385,92 @@ test('upscale: WebGL 2 draws as without it and says why, background included', a
     engine.destroy();
   }
 });
+
+/** Textures made through the fake device under a label that starts with `upscale`, from here on. */
+function countTextures(fake: Fake): () => number {
+  const dev = fake.device() as unknown as { createTexture(d: { label?: string }): unknown };
+  const create = dev.createTexture.bind(dev);
+  let made = 0;
+  dev.createTexture = (d) => { if (d.label?.startsWith('upscale')) made++; return create(d); };
+  return () => made;
+}
+const liveTextures = (fake: Fake): number => [...fake.live].filter((x) => x.kind === 'texture' && x.label.startsWith('upscale')).length;
+
+test('upscale: maxBytes holds all instances together, in list order, and costs no allocation while it refuses', async () => {
+  const { r, scene, camera } = await startViews();
+  try {
+    // A view of 128 by 128 takes 48 bytes a pixel.
+    const one = 48 * 128 * 128;
+    const upscaler = await createUpscaler(scene, { maxBytes: one + 1000 });
+    const list = await r.engine.prepareViews(scene, [{ camera, rect: half(0) }, { camera, rect: half(128) }]);
+    const first = upscaler.view(list, 0), second = upscaler.view(list, 1);
+    const bytes = () => r.engine.stats.targetBytes;
+    const made = countTextures(r.fake);
+    await listFrames(r, scene, list);
+    assert.deepEqual([first.active, second.active, second.reason, upscaler.active], [true, false, 'memory', true]);
+    assert.equal(liveTextures(r.fake), 8);
+    const held = bytes(), count = made();
+    await listFrames(r, scene, list, 20);
+    assert.deepEqual([made(), bytes()], [count, held], 'a refusal allocates nothing, frame after frame');
+    upscaler.maxBytes = Infinity;
+    await listFrames(r, scene, list, 2);
+    assert.deepEqual([first.active, second.active, bytes() > held], [true, true, true]);
+    upscaler.maxBytes = one + 1000;
+    await listFrames(r, scene, list, 2);
+    assert.deepEqual([first.active, second.active, second.reason, bytes()], [true, false, 'memory', held]);
+    upscaler.maxBytes = 0;
+    await listFrames(r, scene, list, 2);
+    assert.deepEqual([first.reason, second.reason, upscaler.reason, liveTextures(r.fake)], ['memory', 'memory', 'memory', 0]);
+    // Engine.frame's instance is refused like a view.
+    r.frames(2);
+    assert.deepEqual([upscaler.active, upscaler.reason, liveTextures(r.fake)], [false, 'memory', 0]);
+    // A released list gives its share to the next one.
+    upscaler.maxBytes = one + 1000;
+    await listFrames(r, scene, list, 2);
+    list.release();
+    const next = await r.engine.prepareViews(scene, [{ camera, rect: half(128) }]);
+    await listFrames(r, scene, next);
+    assert.equal(upscaler.view(next, 0).active, true);
+    assert.deepEqual([r.fake.misuse, r.engine.stats.gpuErrors], [[], 0]);
+    await assert.rejects(createUpscaler(scene, { maxBytes: -1 }), /maxBytes must be a number/);
+  } finally {
+    r.restore();
+  }
+});
+
+test('upscale: textures the device refuses leave the view as without the upscaler until a change', async () => {
+  const { r, scene, camera } = await startViews();
+  try {
+    const dev = r.fake.device() as unknown as { popErrorScope(): Promise<{ message: string } | null> };
+    const pop = dev.popErrorScope.bind(dev);
+    let full = true;
+    dev.popErrorScope = () => pop().then((e) => (full ? { message: 'out of memory' } : e));
+    const made = countTextures(r.fake);
+    const upscaler = await createUpscaler(scene);
+    const list = await r.engine.prepareViews(scene, [{ camera, rect: half(0) }]);
+    const view = upscaler.view(list, 0);
+    await listFrames(r, scene, list);
+    assert.deepEqual([view.active, view.reason, liveTextures(r.fake)], [false, 'memory', 0]);
+    const count = made();
+    await listFrames(r, scene, list, 20);
+    assert.equal(made(), count, 'the same size is not tried again');
+    // A resize asks again, with textures of its own, before anything draws with them.
+    full = false;
+    r.engine.resize(512, 256, 1);
+    const other = await r.engine.prepareViews(scene, [{ camera }]);
+    await listFrames(r, scene, other);
+    assert.equal(upscaler.view(other, 0).active, true);
+    // Out of memory at a later resize: the answer comes after the frame.
+    full = true;
+    r.engine.resize(640, 320, 1);
+    await listFrames(r, scene, other);
+    assert.deepEqual([upscaler.view(other, 0).active, upscaler.view(other, 0).reason], [false, 'memory']);
+    full = false;
+    r.engine.resize(512, 256, 1);
+    await listFrames(r, scene, other);
+    assert.equal(upscaler.view(other, 0).active, true);
+    assert.deepEqual([r.fake.misuse, r.engine.stats.gpuErrors], [[], 0]);
+  } finally {
+    r.restore();
+  }
+});

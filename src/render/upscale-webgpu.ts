@@ -61,6 +61,8 @@ export interface UpscalerStatus {
 /** The handle's fields as this half writes them (upscale.ts hands it out as an Upscaler). */
 export interface UpscalerState extends UpscalerStatus {
   enabled: boolean;
+  /** Upscaler.maxBytes. */
+  maxBytes: number;
   /** The status of the camera view whose record this is (ViewList.record), made on first asking. */
   status(record: object): UpscalerStatus;
   /** For the engine's own comparison page: resolve with the old history instead. */
@@ -172,7 +174,17 @@ interface Shared {
   readonly copies: TaaFrame;
   /** Makes the material bias of a scene ready. */
   readonly bias: (scene: RenderScene) => Promise<void>;
+  /** The bytes of textures each instance's scope holds or is about to, in the order they were admitted (maxBytes). */
+  readonly held: Map<GpuMemory, number>;
 }
+
+/**
+ * Bytes of an instance's textures: at raster size two r32float depths and two rgba16float motions, at output size two
+ * rgba16float histories and two r32uint metas, so 24 a pixel of each.
+ */
+const textureBytes = (rw: number, rh: number, ow: number, oh: number): number => 24 * (rw * rh + ow * oh);
+/** The same textures, for the probe at preparation. */
+const PROBE_FORMATS: readonly GPUTextureFormat[] = ['r32float', 'r32float', 'rgba16float', 'rgba16float', 'rgba16float', 'rgba16float', 'r32uint', 'r32uint'];
 
 /** What one upscaled target is made of. */
 interface Target {
@@ -184,6 +196,9 @@ interface Target {
   readonly status: UpscalerStatus;
   /** Told after `status` was written. */
   readonly report: () => void;
+  /** The output size at preparation: the canvas's, or the view's rectangle. */
+  readonly width: number;
+  readonly height: number;
 }
 
 /**
@@ -199,7 +214,7 @@ const MIN_VIEW_SIDE = 64;
 async function createInstance(shared: Shared, target: Target): Promise<{ front: TaaFrame; detach: () => void }> {
   const { r, prepared, accumulate, prefilter, prepareLayout, accumulateLayout, dofLayout, sampler } = shared;
   const { post, mem, stock, handle, status, report } = target;
-  const { copies, bias } = shared;
+  const { copies, bias, held } = shared;
   // A camera view's jitter and history age are not the engine's (stats.taa).
   const viewStats = stock === null ? { historyFrames: 0, jitterX: 0, jitterY: 0 } : null;
   const device = r.device;
@@ -237,6 +252,62 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     grown.clear();
   };
 
+  // What the other instances hold, against maxBytes. An instance that keeps its size counts only those admitted before
+  // it, so a lower maxBytes takes the last ones first; one that asks for more counts them all.
+  let used = 0, past = false, kept = false;
+  const add = (bytes: number, owner: GpuMemory): void => {
+    if (owner.released) held.delete(owner);
+    else if (owner === mem) past = true;
+    else if (!(past && kept)) used += bytes;
+  };
+  const fits = (bytes: number): boolean => {
+    used = 0; past = false; kept = held.get(mem) === bytes;
+    held.forEach(add);
+    return used + bytes <= handle.maxBytes;
+  };
+  /** The device's last refusal: the size refused (0 for none), what the others held and maxBytes then. */
+  let denied = 0, deniedUsed = 0, deniedMax = 0, probing = false, refused = false, generation = 0;
+  const deny = (bytes: number): void => {
+    denied = bytes; deniedUsed = used; deniedMax = handle.maxBytes;
+  };
+  /** Allocates an instance's textures aside and lets them go: whether the device has room, without risking a frame. */
+  const probe = async (width: number, height: number, bytes: number): Promise<void> => {
+    probing = true;
+    device.pushErrorScope('out-of-memory');
+    // Through the ledger, in a scope that goes at once: nothing is held while the device answers.
+    const aside = createMemory();
+    for (let i = 0; i < PROBE_FORMATS.length; i++) {
+      createTexture(device, aside, {
+        label: 'upscale probe', size: [width, height], format: PROBE_FORMATS[i], usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+      }, true);
+    }
+    const answer = device.popErrorScope();
+    releaseScope(aside);
+    const error = await answer;
+    probing = false;
+    if (error === null) denied = 0;
+    else deny(bytes);
+  };
+  /** Whether the textures for these targets may be made: within maxBytes, and not what the device refused last. */
+  const admit = (t: RenderTargets): boolean => {
+    const bytes = textureBytes(Math.max(t.width, t.canvasWidth), Math.max(t.height, t.canvasHeight), t.canvasWidth, t.canvasHeight);
+    if (!fits(bytes)) return false;
+    if (denied !== 0) {
+      // Again only at another size, or when maxBytes or another instance's memory changed.
+      if (!probing && (bytes !== denied || used !== deniedUsed || handle.maxBytes !== deniedMax)) {
+        probe(t.canvasWidth, t.canvasHeight, bytes).catch(() => { probing = false; });
+      }
+      return false;
+    }
+    if (held.get(mem) !== bytes) held.set(mem, bytes);
+    return true;
+  };
+  {
+    const bytes = textureBytes(target.width, target.height, target.width, target.height);
+    // Nothing is allocated for a size the budget or the filter would not take.
+    if (fits(bytes) && (stock !== null || Math.min(target.width, target.height) >= MIN_VIEW_SIDE)) await probe(target.width, target.height, bytes);
+  }
+
   const drop = (m: GpuMemory): void => {
     for (let i = 0; i < textures.length; i++) releaseTexture(m, textures[i]);
     textures.length = 0; dilated = []; history = []; meta = []; motion = null;
@@ -247,6 +318,9 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
 
   const allocate = (t: RenderTargets): void => {
     drop(mem);
+    // A device out of memory answers only after the frame: that frame may be lost, and the next ones draw without.
+    const mine = ++generation, bytes = held.get(mem)!;
+    device.pushErrorScope('out-of-memory');
     const usage = GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING;
     const view = (label: string, format: GPUTextureFormat, width: number, height: number, extra = 0): GPUTextureView => {
       const texture = createTexture(device, mem, { label, size: [width, height], format, usage: usage | extra }, true);
@@ -276,6 +350,8 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     } catch (error) {
       drop(mem);
       throw error;
+    } finally {
+      device.popErrorScope().then((error) => { if (error !== null && mine === generation) deny(bytes); }, () => {});
     }
     up.velocityView = up.velocity.createView();
     up.velocityDesc = { label: 'taa velocity', colorAttachments: [{ view: up.velocityView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } }] };
@@ -369,8 +445,12 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
   const prepare = (m: GpuMemory, s: PostSettings, t: RenderTargets): boolean => {
     const bench = handle.control;
     const small = stock === null && (t.canvasWidth < MIN_VIEW_SIDE || t.canvasHeight < MIN_VIEW_SIDE);
-    const reason = !handle.enabled ? '' : s.dynamicResolution ? 'dynamic-resolution' : small ? 'small' : null;
+    let reason: UpscalerStatus['reason'] | null = !handle.enabled ? '' : s.dynamicResolution ? 'dynamic-resolution' : small ? 'small' : null;
+    refused = reason === null && bench !== true && !admit(t);
+    if (refused) reason = 'memory';
     if (reason !== null) {
+      // The control (bench) has textures of its own, which maxBytes does not count.
+      held.delete(mem);
       stop();
       if (grown.size > 0) shrink();
       const on = stock?.prepare(device, m, s, t) ?? false;
@@ -508,7 +588,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
       active()?.begin(record, camScene, camera, rw, rh, f, viewStats ?? st, on);
       // begin runs on direct frames too, so the next one goes the HDR way. A camera view never draws direct.
       if (stock !== null) {
-        if (!handle.enabled || post.settings.dynamicResolution) {
+        if (!handle.enabled || post.settings.dynamicResolution || refused) {
           if (aside.size > 0) giveBack();
         } else if (camScene.direct !== null) {
           aside.set(camScene, camScene.direct);
@@ -531,6 +611,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
   };
 
   const detach = (): void => {
+    held.delete(mem);
     stop();
     giveBack();
     shrink();
@@ -627,9 +708,10 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
     };
 
     const shared: Shared = {
-      r, velocity, prepared, accumulate, prefilter, prepareLayout, accumulateLayout, dofLayout, sampler, copies: stock, bias: biasScene,
+      r, velocity, prepared, accumulate, prefilter, prepareLayout, accumulateLayout, dofLayout, sampler, copies: stock, bias: biasScene, held: new Map(),
     };
-    const main = await createInstance(shared, { post, mem, stock, handle, status: handle, report: () => {} });
+    const { width, height } = r.gpu.canvas;
+    const main = await createInstance(shared, { post, mem, stock, handle, status: handle, report: () => {}, width, height });
     await main.front.forScene(scene);
     await shaderChecks(cache);
     if (mem.released || r.mem.released) fail('createUpscaler: the scene was destroyed while the upscaler loaded');
@@ -668,7 +750,7 @@ function upscaleViews(shared: Shared, mem: GpuMemory, handle: UpscalerState): { 
     handle.reason = handle.active || !handle.enabled ? '' : status.reason;
   };
 
-  const make = (list: RenderViews, post: PostChain, status: UpscalerStatus): ViewEntry => {
+  const make = (list: RenderViews, post: PostChain, status: UpscalerStatus, size: { width: number; height: number }): ViewEntry => {
     const own = createMemory(mem);
     const marker = {
       label: 'upscaler view',
@@ -680,12 +762,12 @@ function upscaleViews(shared: Shared, mem: GpuMemory, handle: UpscalerState): { 
     record(list.mem, marker, COUNT_NONE, 0);
     const entry: ViewEntry = { instance: null, list: list.mem, own, marker };
     entries.set(post, entry);
-    const scene = list.scene!;
+    const scene = list.scene!, { width, height } = size;
     queue = queue.then(async () => {
       if (own.released || r.mem.released) return;
       beginLoad(cache);
       try {
-        const made = await createInstance(shared, { post, mem: own, stock: null, handle, status, report: () => report(status) });
+        const made = await createInstance(shared, { post, mem: own, stock: null, handle, status, report: () => report(status), width, height });
         await made.front.forScene(scene);
         if (!own.released) entry.instance = made;
       } catch (error) {
@@ -715,7 +797,7 @@ function upscaleViews(shared: Shared, mem: GpuMemory, handle: UpscalerState): { 
           report(status);
           continue;
         }
-        const entry = entries.get(view.post) ?? make(list, view.post, status);
+        const entry = entries.get(view.post) ?? make(list, view.post, status, list.plan.rects[i]);
         if (entry.instance !== null) view.post.taa = entry.instance.front;
         else {
           status.reason = handle.enabled ? 'loading' : '';

@@ -413,8 +413,21 @@ async function viewRun(o: Options, views: { rect?: Rect; upscale?: boolean }[]) 
   const r = await run(o);
   const list = await r.engine.prepareViews(r.scene, views.map((v) => ({ camera: r.camera, ...v })));
   const draw = (): void => r.engine.frameViews(r.scene, list, clock += 1000 / 60);
+  const loading = (): boolean => views.some((_, i) => r.upscaler?.view(list, i).reason === 'loading');
   return {
     ...r, list, draw,
+    /**
+     * N frames from a fresh history, once every view's instance is there: when that is depends on the device, and the
+     * jitter's phase would differ with it.
+     */
+    async settled(count: number): Promise<Uint8ClampedArray> {
+      for (let i = 0; i < 600 && (i < 2 || loading()); i++) {
+        await new Promise(requestAnimationFrame);
+        draw();
+      }
+      for (let i = 0; i < views.length; i++) list.cut(i);
+      return this.paced(count);
+    },
     /** `count` frames, a real one between each two so that what loads meanwhile arrives. */
     async paced(count: number): Promise<Uint8ClampedArray> {
       for (let i = 0; i < count; i++) {
@@ -447,7 +460,7 @@ async function views(): Promise<void> {
   const N = 16;
   const alone = async (rect: Rect, upscaler: boolean): Promise<Uint8ClampedArray> => {
     const r = await viewRun({ ...o, upscaler }, [{ rect }]);
-    const out = await r.paced(N);
+    const out = await r.settled(N);
     r.close();
     return out;
   };
@@ -456,7 +469,7 @@ async function views(): Promise<void> {
     { left: differ(left, plainLeft, LEFT), right: differ(right, plainRight, RIGHT) });
 
   const mixed = await viewRun(o, [{ rect: LEFT }, { rect: RIGHT, upscale: false }]);
-  const m = await mixed.paced(N);
+  const m = await mixed.settled(N);
   const u = mixed.upscaler!;
   check('views: one upscaled beside one not, each as alone', differ(m, left, LEFT) === 0 && differ(m, plainRight, RIGHT) === 0 && clean(mixed),
     { left: differ(m, left, LEFT), right: differ(m, plainRight, RIGHT), ...problems(mixed) });
@@ -464,13 +477,23 @@ async function views(): Promise<void> {
     { first: u.view(mixed.list, 0).reason, second: u.view(mixed.list, 1).reason });
   mixed.close();
 
+  // Room for one view's textures: 48 bytes a pixel. The first of the list takes it.
+  const tight = await viewRun(o, [{ rect: LEFT }, { rect: RIGHT }]);
+  tight.upscaler!.maxBytes = 48 * LEFT.width * LEFT.height;
+  const t = await tight.settled(N);
+  const tu = tight.upscaler!;
+  check('views: maxBytes for one upscales the first and leaves the second as without',
+    differ(t, left, LEFT) === 0 && differ(t, plainRight, RIGHT) === 0 && tu.view(tight.list, 1).reason === 'memory' && clean(tight),
+    { left: differ(t, left, LEFT), right: differ(t, plainRight, RIGHT), second: tu.view(tight.list, 1).reason, ...problems(tight) });
+  tight.close();
+
   const both = await viewRun(o, [{ rect: LEFT }, { rect: RIGHT }]);
-  const b = await both.paced(N);
+  const b = await both.settled(N);
   check('views: both upscaled, each as alone', differ(b, left, LEFT) === 0 && differ(b, right, RIGHT) === 0 && clean(both),
     { left: differ(b, left, LEFT), right: differ(b, right, RIGHT), ...problems(both) });
   // What is done to the left view alone.
   const control = await viewRun(o, [{ rect: LEFT }, { rect: RIGHT }]);
-  await control.paced(N);
+  await control.settled(N);
   for (const [name, act] of [['cut', () => both.list.cut(0)], ['setMask', () => both.list.setMask(0, 0)]] as const) {
     act();
     const now = await both.paced(1), was = await control.paced(1);
@@ -482,7 +505,7 @@ async function views(): Promise<void> {
   // A resize of the canvas resizes the view that fills it and not the inset.
   const inset = [{}, { rect: INSET }];
   const resized = await viewRun(o, inset), still = await viewRun(o, inset);
-  await resized.paced(N); await still.paced(N);
+  await resized.settled(N); await still.settled(N);
   resized.engine.resize(W + 64, H + 32, 1);
   const after = await resized.paced(4), kept = await still.paced(4);
   let off = 0;
