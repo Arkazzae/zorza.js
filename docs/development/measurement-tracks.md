@@ -66,3 +66,32 @@ Alternate the order of paired runs and repeat them at least five times. The fram
 ## Not covered
 
 The tracks hold no precomputed levels of detail, streamed pages or delayed assets, so level switches and streaming gaps need their own fixtures. No track has glass, water, particles, portals or shadows.
+
+## Occlusion culling, 2026-12-28
+
+Every frame of a track is drawn without and with [occlusion culling](../reference/api/occlusion.md) and every depth sample compared:
+
+```
+node bench/tracks/run.ts --mode occlusion --track city100k [--variant hooks|edits|mirror] [--burst 8] [--control 1] [--fault stale|limit]
+```
+
+`--variant edits` adds and removes statics through scene edits while the camera moves, with a resize and a cut; `--control 1` draws both frames without the culling.
+
+| Run | Depth samples that differ |
+| --- | --- |
+| Five tracks | 0 |
+| `hooks` on city100k, and on interior with `--burst 8` | 0 |
+| `edits` on city100k and interior, and on interior with `--burst 8` | 0 |
+| `mirror` on interior | 0 |
+| `--fault stale` and `--fault limit` on city100k | caught: 2.1 and 33 million |
+
+With `--control 1` no pixel differs in colour either. With the culling on, some do, at bit-identical depth, so surfaces at exactly equal depth are the likely cause. The `mirror` run's comparison with the reference image does not count: it reports the same holes with and without the culling.
+
+CPU time of one engine frame, on a shared machine with a 0.1 ms clock, so preliminary. Taken from `--variant edits`, as the first frame after a commit with the culling minus without:
+
+| Commit, with 64 edited chunks standing | city100k | interior |
+| --- | --- | --- |
+| One chunk, 12 samples: median, maximum | 0.5, 1.2 ms | 0.3, 1.2 ms |
+| The 64 chunks added at once | 11 to 20 ms | 7 ms |
+
+Open, for a quiet machine: the mean of frames without a commit, with the culling minus without, on interior rose from 0.065 ms to 0.17 and 0.21 ms when each source got bundles of its own (city100k: 0.13 before, 0.07 and 0.13 after). About 130 bundles instead of 2 is the likely cause and is not isolated; two runs without the culling on either side differ by up to 0.26 ms on some tracks. Repeat with `node bench/tracks/run.ts --mode occlusion --track interior --variant edits` and read `meanMs`, here and at `b2364408`'s `src/render/occlusion.ts`.
