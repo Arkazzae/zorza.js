@@ -217,7 +217,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | V2-5 Fault tests | independent | done | Door, removed wall, cuts, split views and resize are byte-equal on [the page](../../examples/occlusion-check/main.ts); stale depth and overflow are caught. |
 | V3-1 Cone culling | independent | absent | No cones in [cluster draws](../../src/render/cluster-draws.ts). |
 | V3-2 HLOD | independent | absent | No district proxies in [`src/cluster-lod`](../../src/cluster-lod/visibility.ts). |
-| V3-3 Shadow LOD | independent | absent | The [caster cache](../../src/render/shadow-frame.ts) is the control. |
+| V3-3 Shadow LOD | independent | in review | A coarser caster cut is on a branch and keeps the picture; its whole-frame time is not measured yet. |
 | V3-4 Rooms, portals and terrain | independent | absent | No connectivity or horizon test ([plan](plan-0.9.0.md#v3-conditional-work-for-large-scenes)). |
 | V3-5 Software occlusion and precomputed visibility for WebGL 2 | none | deferred | [Follow-ups](plan-0.9.0.md#v3-conditional-work-for-large-scenes) if measurements justify them. |
 
@@ -255,7 +255,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | T1 Animation throttling | trial | done | [Record](experiments/animation-throttling.md): adopted, off by default; about 30 % less animation CPU time for 1,000 characters, equal upload bytes ([tests](../../test/anim/throttle.test.ts)). |
 | T2 Texture streaming and decoding | trial | done | [Record](experiments/texture-streaming.md): for a later release; it needs a pack format change. First frame 0.60 s instead of 1.69 s, preliminary. |
 | T3 Resource pooling and frame graph | trial | absent | Overlaps row 86-1 ([trials](plan-0.9.0-performance.md#optimisation-trials)). |
-| T4 Adaptive shadow budgets | trial | absent | [Shadows](../../src/render/shadow-frame.ts) cache casters only. |
+| T4 Adaptive shadow budgets | trial | in review | Trial finished on a branch: shadows were stale in most frames of a moving sun, so not adopted. |
 | T5 Pipeline preparation and instancing audit | trial | partial | [Late compiles](../../src/gpu/pipeline-cache.ts) are counted, without variant or batch-break attribution. |
 
 ## Additions from two games
@@ -268,9 +268,9 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G2 Hand a shadow slot to another light | addition | absent | [Shadow views](../../src/render/shadow-frame.ts) are given out once, when the scene is made. |
 | G3 Shadows of local lights in volumes | addition | done | `localLightShadows` of [a volume](../reference/api/volumes-and-atmosphere.md); the light behind a pillar is measured on [a GPU page](../../examples/volume-shadow-check/main.ts) on both backends. |
 | G5 Which light a light hook shades | addition | done | `index`, `kind` and `dist` in [`LightHookIn`](../reference/api/shaders-and-hooks.md#the-light-in-a-light-hook), checked on [a GPU page](../../examples/light-identity-check/main.ts) on both backends. |
-| G6 Compact hook vertex attributes | addition | absent | [Hook streams](../../src/render/hook-streams.ts) are 32-bit floats, in the pack too. |
+| G6 Compact hook vertex attributes | addition | done | `unorm8x4`, `float16x2` and `float16x4` for [hooks, meshes and packs](../reference/api/shaders-and-hooks.md), checked on [a GPU page](../../examples/attribute-format-check/main.ts). |
 | G7 Occlusion culling beside a planar mirror | addition | absent | [`zorzajs/occlusion`](../../src/occlusion/index.ts) refuses scenes with view targets. |
-| G8 One stream for hooks that share attributes | addition | absent | [Each hook](../../src/render/hook-streams.ts) stores its own copy. |
+| G8 One stream for hooks that share attributes | addition | done | [Streams](../../src/render/hook-streams.ts) are shared by attributes and formats: three hooks took 734 kB, now 245 kB, or 82 kB compact. |
 | G9 Merge statics that have vertex attributes | addition | absent | [Static merging](../../src/render/static-merge.ts) leaves them out. |
 | G10 Materials and textures shared between packs | addition | absent | [Each pack](../../src/pack/build.ts) holds its own. |
 | G11 Statics with light masks in a pack | addition | absent | [A pack](../../src/pack/build.ts) has no light mask, shadow or visibility field for a static. |
@@ -282,17 +282,17 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G18 Upscaling of a canvas view | addition | absent | [The upscaler](../../src/render/upscale-webgpu.ts) gives the reason `views`. |
 | S1 Hulls with an outside origin on meshes | addition | done | The side is asked from the centre of volume, in contacts, sweeps and fast motion: [tests](../../test/physics/hull-origin.test.ts). None of 720 bodies falls through, 31 did. |
 | S2 Sleep on an uneven triangle mesh | addition | done | A mesh contact keeps the points a body rests on: [tests](../../test/physics/mesh-rest.test.ts). None of 288 bodies stays awake on bumps of 4 mm, 39 did. |
-| S3 Ambient and reflection outputs of a surface hook | addition | absent | [Hooks](../../src/render/hooks.ts) can only put both into `emissive`; rows 87-1 and 87-3 need them apart. |
+| S3 Ambient and reflection outputs of a surface hook | addition | done | `ambient` and `reflection` of [a surface hook](../reference/api/shaders-and-hooks.md), checked on [a GPU page](../../examples/surface-output-check/main.ts) on both backends. |
 | S4 Ambient light of volumes in rooms | addition | done | `ambient` of [a volume](../reference/api/volumes-and-atmosphere.md), checked on [a GPU page](../../examples/volume-ambient-check/main.ts); the march does not read irradiance grids. |
 | S5 Instance fields with per-axis scale | addition | absent | Refused in [dynamic draws](../../src/render/dynamic-draws.ts) and three other places. |
-| S6 Hooks on additive materials | addition | absent | Refused in [the material checks](../../src/render/material-options.ts). |
+| S6 Hooks on additive materials | addition | done | Taken from 0.9.0, checked on [a GPU page](../../examples/surface-output-check/main.ts). |
 | S7 Alpha to coverage for masks | addition | absent | [The masked pass](../../shaders/forward.wgsl.ts) discards, so its edges get no multisampling. Built with row 84-8. |
 | S8 First-person layer | addition | absent | [A view](../../src/render/view-plan.ts) cannot lay a camera with its own field of view and depth over another. |
 | S9 Textures the tier must not shrink | addition | absent | [The upload](../../src/render/texture-upload.ts) fits every texture to the tier's largest side. |
 | S10 Turned probe boxes, one for each room | addition | absent | As G12: [grids](../../src/render/irradiance-grid.ts) lie along the axes. |
 | S11 Box reflection probes for many rooms | addition | absent | [One panorama for a material](../../src/materials/interior.ts). |
 | S12 Textures and parameters all hooks share | addition | absent | Both belong to [a material](../../src/render/hook-core.ts). |
-| S13 Light hooks on unlit materials | addition | absent | Refused in [the material checks](../../src/render/material-options.ts). |
+| S13 Light hooks on unlit materials | addition | done | An unlit material takes the hook and leaves its light function out, with [tests](../../test/render/hook-light.test.ts). |
 | S14 Volumes added to a live scene | addition | absent | [Volumes](../../src/render/volume-fields.ts) are an option of `createScene`. |
 | S15 Distance curves and filters for each sound | addition | absent | [Audio](../../src/audio/types.ts) has three distance models and filters on buses only. |
 | S16 One-way links and costs in route finding | addition | absent | [Polygons](../../src/navigation/index.ts) connect by shared edges, at one cost. |
