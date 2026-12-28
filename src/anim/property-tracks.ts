@@ -232,6 +232,15 @@ function lightWrite(name: string, lights: readonly PropertyLight[]): Write {
   return (v) => { for (let i = 0; i < lights.length; i++) if (lights[i].alive) set(lights[i], v); };
 }
 
+/**
+ * The range of lights the file gives none: placing chose theirs (addAuthoredModel's defaultRange), while the clips rest
+ * at the packer's stand-in `rest`. That value therefore gives each light back the range it was placed with.
+ */
+function unrangedWrite(lights: readonly PropertyLight[], rest: number): Write {
+  const placed = lights.map((l) => l.range), stand = Math.fround(rest);
+  return (v) => { for (let i = 0; i < lights.length; i++) if (lights[i].alive) lights[i].range = v[0] === stand ? placed[i] : v[0]; };
+}
+
 /** What writes a property, and the object and member it writes. */
 interface Target {
   readonly write: Write;
@@ -279,7 +288,9 @@ function writerOf(entry: AnimProperty, row: PointerProperty, targets: PropertyTa
     if (light) lights.push(light as PropertyLight);
   }
   // The lights of one glTF light in one placement are written together, so the first stands for them.
-  return lights.length ? { write: lightWrite(row.name, lights), object: lights[0], member: row.name } : null;
+  if (!lights.length) return null;
+  const write = row.name === 'range' && authored.lights[definition].range === undefined ? unrangedWrite(lights, entry.rest[0]) : lightWrite(row.name, lights);
+  return { write, object: lights[0], member: row.name };
 }
 
 /**
