@@ -143,10 +143,13 @@ async function run(tier: Tier, taa = false): Promise<void> {
     return images as [Uint8ClampedArray, Uint8ClampedArray];
   };
   // The culling's first frames: the one that makes the depth readable, then the first that culls, with no history.
-  // Temporal antialiasing loads on its own time, so each engine's history starts at a frame of its own: its run lets
-  // both settle and cuts both, which starts the two histories together.
+  // Temporal antialiasing loads on its own time, so each engine's history starts at a frame of its own: its run waits
+  // until both resolve and then cuts both, which starts the two histories together.
   if (taa) {
-    for (let i = 0; i < 20; i++) await draw(FRONT);
+    for (let i = 0; i < 600 && !players.every(p => p.engine.stats.taa.historyFrames > 8); i++) await draw(FRONT);
+    check(`${label}: both engines resolve temporally`, players.every(p => p.engine.stats.taa.historyFrames > 8), {
+      history: players.map(p => p.engine.stats.taa.historyFrames).join(' '),
+    });
     for (const p of players) p.engine.cut();
   }
   let first = 0;
