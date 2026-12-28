@@ -118,7 +118,7 @@ const content = (hookTextures: Record<string, number>, textures: TextureDesc[] =
 async function refusals(create: (c: SceneContent) => Promise<unknown>): Promise<void> {
   await assert.rejects(create(content({ lut: 0 })), /material 0 \(flag\): hook 'grade' samples tiles as a 2d-array texture, and hookTextures gives none/);
   await assert.rejects(create(content({ lut: 1, tiles: 1 })), /samples lut as a 3d texture, and hookTextures gives a 2d-array one/);
-  await assert.rejects(create({ ...content({ lut: 0, tiles: 1 }), materials: [{ name: 'm', color: [1, 1, 1], colorTexture: 0 }] }), /colorTexture is texture 0, a 3d texture; the slot takes a 2D one/);
+  await assert.rejects(create({ ...content({ lut: 0, tiles: 1 }), materials: [{ name: 'm', color: [1, 1, 1], colorTexture: 0 }] }), /colorTexture is texture 0 \(lut\), a 3d texture; the slot takes a 2D one/);
 }
 
 test('WebGPU: a typed texture is created in its shape, written level by level, written by layer, released with its scene', async () => {
@@ -266,6 +266,43 @@ test('WebGL 2: the same textures are TEXTURE_3D and TEXTURE_2D_ARRAY, bound on t
     engine.destroy();
   }
 });
+
+// The maps outside the material's base group: each lobe's and the separate occlusion map's.
+const FAR_SLOTS: [string, object][] = [
+  ['sheen.colorTexture', { sheen: { color: [1, 1, 1], colorTexture: 0 } }],
+  ['sheen.roughnessTexture', { sheen: { color: [1, 1, 1], roughnessTexture: 0 } }],
+  ['diffuseRoughness.texture', { diffuseRoughness: { roughness: 0.5, texture: 0 } }],
+  ['anisotropy.texture', { anisotropy: { strength: 1, texture: 0 } }],
+  ['iridescence.strengthTexture', { iridescence: { strength: 1, strengthTexture: 0 } }],
+  ['iridescence.thicknessTexture', { iridescence: { strength: 1, thicknessTexture: 0 } }],
+  ['occlusion.texture', { occlusion: { texture: 0 } }],
+];
+
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: a typed texture is refused in every lobe slot and in the occlusion map's`, async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const canvas = gpu !== null ? gpu.canvas : new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas;
+    const engine = await createEngine(canvas, { backend, tier: 'medium', fixedDt: 1 / 60 });
+    // Without the limit the fake device would leave the lobes' maps out, and nothing would sample them.
+    if (gpu !== null) Object.assign((gpu.device() as unknown as { limits: object }).limits, { maxSampledTexturesPerShaderStage: 16 });
+    const plainHook: HookDesc = { name: 'plain', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }' };
+    try {
+      for (const [slot, patch] of FAR_SLOTS) {
+        const scene = (hooked: boolean) => engine.createScene({
+          textures: [LUT], meshes: [flag], materials: [{ name: 'm', ...patch }, ...(hooked ? [{ name: 'h', hook: 'plain' }] : [])],
+          statics: [{ mesh: 0, position: [0, 0, 0] }], lights: [],
+        }, hooked ? { hooks: [plainHook] } : {});
+        // Without hooks, the slot check of the material set, which names the texture.
+        await assert.rejects(scene(false), /texture lut \(data, [a-z0-9-]+\) cannot be used as (color|orm) /, slot);
+        // With hooks in the scene, the typed-texture check, which names the slot too.
+        await assert.rejects(scene(true), new RegExp(`material 0 \\(m\\): ${slot.replace('.', '\\.')} is texture 0 \\(lut\\), a 3d texture`), slot);
+      }
+    } finally {
+      engine.destroy();
+      gpu?.restore();
+    }
+  });
+}
 
 const LUT_PASS = {
   name: 'lutpass',
