@@ -129,10 +129,10 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| 90-1 Combined door test, on both backends | A | absent | Needs 0.8.3 to 0.8.9 and [U1, U2, R2](plan-0.9.0.md#delivery-order). |
-| 90-2 Two-room game example | B | absent | Needs rows 83-6, 84-3 and 85-3 ([plan](plan-0.9.0-3d.md#090--integrate-and-qualify)). |
-| 90-3 PlayCanvas checks together | B+ and B | absent | Needs rows 83-4, 83-5, 84-5, 85-4 and 85-5 ([checks](plan-0.9.0-3d.md#playcanvas-priorities)). |
-| 90-4 Release checks for each version | A | partial | [Package ceiling checks](../../tools/check-package.ts) exist; no feature of the cycle has a record yet. |
+| 90-1 Combined door test, on both backends | A | done | [The page](../../examples/door-check/main.ts) saves and restores the level with the door on both backends: 21 checks on WebGPU, 18 on WebGL 2, 16 with the optional features left out. |
+| 90-2 Two-room game example | B | done | [The page](../../examples/two-rooms-check/main.ts) plays two rooms made from prefabs through a menu, a save and a reload: 12 checks on each backend. |
+| 90-3 PlayCanvas checks together | B+ and B | done | [The page](../../examples/additions-check/main.ts) checks tags, animation blending, menus and languages in one scene: 12 checks on each backend. |
+| 90-4 Release checks for each version | A | partial | [Package ceilings](../../tools/check-package.ts) are checked, and [a tool](setup-and-testing.md) writes the release record from the links of this ledger. It runs when the features are complete. |
 | 90-5 Proposals to revisit: 3D panels, behaviour graphs, navmesh generation, crowds, retargeting, baked animation, OIT, OpenPBR, floating origin, 3D Tiles | none | deferred | [Listed for after 0.9.0](plan-0.9.0-3d.md#revisit-after-090). |
 
 ## M0 and M1
@@ -248,7 +248,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | X4 Route finding for one NPC (0.8.7) | C | done | [Record](experiments/route-finding.md): adopted as experimental `zorzajs/navigation` ([tests](../../test/navigation/navigation.test.ts), [page](../../examples/route-finding-check/main.ts)); shortest routes, doors and a follower. |
 | X5 WebXR sessions (0.8.7) | C | done | [Tried with a fake headset](experiments/webxr.md), 17 of 17 on WebGL 2. Not in 0.9.0: no headset to test with. Later as an optional entry; WebGPU waits for the browsers. |
 | X6 Gaussian splatting (0.8.8) | C | done | [Record](experiments/gaussian-splats.md): works on both backends outside the engine; proposed for later, for one captured object among meshes. |
-| X7 GPU meshlets and visibility buffer (0.8.8) | C | absent | Cluster selection runs [on the CPU](../../src/render/cluster-draws.ts). |
+| X7 GPU meshlets and visibility buffer (0.8.8) | C | done | [Tried](experiments/meshlets.md) and not adopted: a compute pass picks the same triangles, but the card gains little for a second geometry path. Selection on the GPU may come later. |
 | X8 NURBS and Marching Cubes (0.8.9) | C | done | [Record](experiments/nurbs-marching-cubes.md): Marching Cubes adopted as experimental `zorzajs/marching-cubes` ([tests](../../test/asset/marching-cubes.test.ts), [page](../../examples/marching-cubes-check/main.ts)); NURBS not adopted. |
 | X9 FBX and USD import, USDZ export (0.8.9) | C | done | [Record](experiments/fbx-usd.md): static FBX adopted as experimental `zorzajs fbx` ([tests](../../test/tools/fbx.test.ts)); USDZ export after 0.9.0, USD import not adopted. |
 | X10 Visual editor scope (0.9.0) | C | done | [An editor built from the public entries](experiments/editor.md) works in one page, 10 of 10 on both backends. No visual editor; the example stays as the recipe. |
@@ -283,14 +283,14 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G19 A smaller directory in packs | addition | done | [The directory is compressed](../reference/api/pack-reader.md): 8.91 MB became 615 KB in one game pack, and the file 10.99 became 2.70 MB. Opening it takes 65 ms instead of 34. |
 | G20 Shadows of materials with a surface hook | addition | done | A hook without `fn vertex` casts the shadows of its meshes by default: [check page](../../examples/hook-shadow-check/main.ts). |
 | G21 Near plane and biases of a live shadow | addition | done | [`light.set`](../reference/api/shadow-slots.md) takes `near`, the two biases and `moveThreshold` of a light with a shadow, checked on [a GPU page](../../examples/shadow-slots-check/main.ts). |
-| G22 Unpacking off the page's thread | addition | done | [`zorzajs/fetch-pack`](../reference/api/pack-reader.md) loads and unpacks in a worker, and the reader itself works in slices of 8 ms. The browser page is still queued. |
+| G22 Unpacking off the page's thread | addition | done | [`zorzajs/fetch-pack`](../reference/api/pack-reader.md) loads and unpacks in a worker, and the reader itself works in slices of 8 ms. The page passes with and without its worker. |
 | G23 Edit slices of merged statics | addition | done | An edit merges, encodes and records [in steps](../guides/world-streaming-and-edits.md): the longest slice of a chunk of 500 statics fell from 620 to 14 ms at most (preliminary). One step can still pass 2 ms. |
 | G24 Dynamic resolution while a level loads | addition | partial | Not reproducible at dev 8a7edbc2: 720 frames of the same level at scale 1, longest 4.63 ms. A test that the scale climbs again is in work. |
 | G25 A tier with single settings changed | addition | done | `createEngine({ tier, knobs })` changes [single settings of a tier](../guides/post-processing-and-quality.md): [check page](../../examples/knobs-check/main.ts). |
 | G26 One neutral colour table for the engine | addition | absent | [Each view list](../../src/render/post-chain.ts) computes its own. |
 | G27 A game's own film curve | addition | done | [`createFilmCurve`](../reference/api/tone.md) of `zorzajs/tone` draws a tone curve of the game's own after bloom, on both backends: [check page](../../examples/tone-check/main.ts). |
 | G28 Strength of automatic exposure | addition | done | [`createExposureMeter`](../reference/api/tone.md) corrects the exposure by a chosen part and can weigh the middle of the picture more: [check page](../../examples/tone-check/main.ts). |
-| G29 A clip plane for a camera view | addition | absent | [A view](../../src/scene-contract/views.ts) leaves out whole placements by their mask, so a mirror in the floor of a merged building sees the floor's underside. |
+| G29 A clip plane for a camera view | addition | done | [`CameraView.clip`](../reference/api/camera-and-views.md#clip-a-view-at-a-plane) draws only what lies beyond a plane, medium included. [The page](../../examples/view-clip-check/main.ts) passes 80 checks on each backend. |
 | G30 Particles in scenes with several views | addition | done | [Particles](../reference/api/particles.md#camera-views) move once a frame and are culled, sorted and drawn for each view's camera, checked on [a GPU page](../../examples/views-particles-check/main.ts) on both backends. |
 | G31 Edits that add hooks with 3D or array textures | addition | done | An edit adds materials whose hook samples the scene's typed textures: [check page](../../examples/edit-sources-check/main.ts). |
 | G32 Edits that add materials reading a view target | addition | done | An edit adds materials and statics that show a view target: [check page](../../examples/edit-sources-check/main.ts). The target itself stays the scene's. |
