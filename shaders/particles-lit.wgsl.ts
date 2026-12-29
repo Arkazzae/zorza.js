@@ -66,7 +66,8 @@ fn lampRange(q: vec3f) -> vec2u {
   let clip = frame.viewProj * vec4f(q, 1.0);
   let uv = clamp(vec2f(clip.x, -clip.y) / clip.w * 0.5 + 0.5, vec2f(0.0), vec2f(1.0));
   let tile = min(vec2u(uv * vec2f(dims.xy)), dims.xy - 1u);
-  let depth = max(eyeDepth(clip.z / clip.w), 1e-6);
+  // Not from clip.z, which gives no depth where CameraView.clip tilts the near plane.
+  let depth = max(-(frame.view * vec4f(q, 1.0)).z, 1e-6);
   let slice = u32(clamp(floor(log2(depth) * frame.clusterDepth.y + frame.clusterDepth.z), 0.0, f32(dims.z - 1u)));
   return clusterGrid[(slice * dims.y + tile.y) * dims.x + tile.x];
 }
