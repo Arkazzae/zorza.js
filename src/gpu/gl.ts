@@ -109,7 +109,8 @@ export function capsFromGl(gl: WebGL2RenderingContext, disabled?: readonly strin
   };
 }
 
-function contextLost(what: string): never {
+/** The refusal every call over a lost context gives. */
+export function contextLost(what: string): never {
   throw new EngineError(`${what}: The WebGL 2 context is lost. Destroy the engine and recreate it after restoration.`);
 }
 
