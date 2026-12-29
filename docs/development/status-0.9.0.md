@@ -55,7 +55,7 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | 84-5 Directional 2D blending | B | done | `blend2d` nodes with [tests](../../test/anim/blend2d.test.ts). |
 | 84-6 Bump import | B | done | Packed, drawn and exported as `MaterialDesc.bump` (experimental, draft extension), with [a GPU page](../../examples/bump-check/main.ts) against exact normals on both backends. |
 | 84-7 AVIF import | B | done | [AVIF tests](../../test/pack/avif.test.ts); [the page](../../examples/asset-tracks-check/main.ts) matches colour and alpha with the same texels. Safari and phones are untested. |
-| 84-8 Material render states | B | partial | Depth bias, tests and writes, multiply, premultiplied, [coverage](../guides/materials.md#softer-cut-edges) and [edges as lines](../reference/api/wireframe.md) are in. [Stencil](experiments/stencil.md) is not; clipping and alpha hash are open. |
+| 84-8 Material render states | B | partial | Depth bias, tests and writes, multiply, premultiplied, [coverage](../guides/materials.md#softer-cut-edges), [alpha hash](../../test/render/alpha-hash.test.ts) and edges as lines are in; [stencil](experiments/stencil.md) is not. Clipping is open. |
 
 ## 0.8.5
 
@@ -302,7 +302,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G38 A screen pass before the volumes | addition | done | The pass input [`beforeVolumes`](../reference/api/shaders-and-hooks.md) reads the picture before volumes and blended surfaces, the same with and without a box: [check page](../../examples/before-volumes-check/main.ts). |
 | G39 `surfaceFrame` hooks with `volumeFade` on WebGL 2 | addition | done | The program could not be built. Fixed for every kind of fragment hook ([tests](../../test/render/volume-glass-glsl.test.ts)) and drawn on both backends on [a GPU page](../../examples/add-volume-check/main.ts). |
 | G40 WebGL 2 GPU time | addition | partial | WebGL 2 draws the sun's [static casters](../../src/render/gl/shadows.ts) again every frame, 11.7 M triangles against 2.0 M on WebGPU in one view of the game. The rest is shading, not yet split. |
-| G41 A first-person layer in the world's light | addition | absent | The same need as row S8: [a view](../../src/scene-contract/views.ts) cannot lie over another with fresh depth, a field of view of its own and the colour kept. |
+| G41 A first-person layer in the world's light | addition | done | [`createFirstPersonLayer`](../reference/api/first-person.md): own angle of view and depth, the light and shadows of the world, both backends, with [a page](../../examples/first-person-check/main.ts). |
 | G42 Values from a surface hook to its light hook | addition | done | [`SurfaceHookIn.custom`](../reference/api/shaders-and-hooks.md) hands two numbers from the surface function to the light function. |
 | G43 Light channels of a live instance | addition | done | `lightMask`, `visibility` and `castShadows` of an [object](../reference/api/scene.md) can be written while it lives, without an allocation. |
 | G44 Depth bias of a material | addition | done | [`depthBias`](../guides/materials.md#paint-and-stamps-that-lie-on-a-surface) moves a surface in the depth test only, as a number of steps or with a slope, on both backends. |
@@ -330,7 +330,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | S5 Instance fields with per-axis scale | addition | done | One scene takes [instance fields and per-axis scale](../reference/api/scene-options.md), also on WebGL 2: [check page](../../examples/instance-stretch-check/main.ts). |
 | S6 Hooks on additive materials | addition | done | Taken from 0.9.0, checked on [a GPU page](../../examples/surface-output-check/main.ts). |
 | S7 Alpha to coverage for masks | addition | done | [`alphaToCoverage`](../guides/materials.md#softer-cut-edges) on mask materials smooths their edges with multisampling on both backends: [check page](../../examples/coverage-check/main.ts). |
-| S8 First-person layer | addition | absent | [A view](../../src/render/view-plan.ts) cannot lay a camera with its own field of view and depth over another. |
+| S8 First-person layer | addition | done | [`createFirstPersonLayer`](../reference/api/first-person.md), the same work as row G41; decals, ambient occlusion and reflections leave the weapon alone. |
 | S9 Textures the tier must not shrink | addition | done | [`resize: false`](../reference/api/content-and-geometry.md#textures-a-tier-must-not-shrink) keeps a picture or its compressed levels at their size on every tier, up to the device's limit, with [tests](../../test/render/texture-resize.test.ts). |
 | S10 Turned probe boxes, one for each room | addition | done | As G12: [`probeBoxes`](../reference/api/probe-boxes.md) takes boxes turned any way. |
 | S11 Box reflection probes for many rooms | addition | absent | [One panorama for a material](../../src/materials/interior.ts). |
