@@ -124,7 +124,9 @@ The engine requests these adapter features when the adapter offers them, and rep
 
 On WebGL 2, the same three fields come from extensions: `bc` from `EXT_texture_compression_bptc` and `EXT_texture_compression_rgtc`, `astc` from `WEBGL_compressed_texture_astc`, and `etc2` from `WEBGL_compressed_texture_etc`.
 
-Device creation asks for the adapter's real buffer and texture size limits, while bind-group layouts stay inside WebGPU's default limits.
+Device creation asks for the adapter's real buffer and texture size limits. From 0.9.0 it also asks for the textures one shader stage may sample. The default is 16, and most desktops and Android phones offer more. Bind-group layouts stay inside WebGPU's other default limits.
+
+Where a material samples more than 16 textures on such a device, the development build says so once in the console. A device that offers only 16 draws that material without some of its maps, or refuses it.
 
 ## Restrictive embeds
 

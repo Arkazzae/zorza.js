@@ -22,7 +22,7 @@ import { BASE_VARIANTS, featureIndex, variantWord } from '../../src/render/forwa
 import { MATERIAL_FLOATS, MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT } from '../../src/render/material-layout.ts';
 import {
   ALPHA_OPAQUE, buildMaterialTables, FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_GLASS, GROUP_CLEARCOAT,
-  coatCode, coatGlassText, GROUP_ABSENT_SHIFT, GROUP_GLASS, GROUP_SPECULAR, groupFeatures, TEX_BASE,
+  coatCode, glassMapsText, GROUP_ABSENT_SHIFT, GROUP_GLASS, GROUP_SPECULAR, groupFeatures, TEX_BASE,
 } from '../../src/render/materials.ts';
 import { createMaterialSet, type MaterialDefaults } from '../../src/render/materials-webgpu.ts';
 import { LAYOUT_STATIC } from '../../src/render/meshes.ts';
@@ -77,7 +77,7 @@ test('coat bits: the coat and which maps it samples, only on a lit material with
   assert.throws(() => words({ ...MATERIAL, clearcoat: { strength: 1, normalTexture: 3 } }), /clearcoat.normalTexture 3 out of range/);
   // Over glass the coat keeps its bits; its layout leaves out the optional maps it does not sample, one bit each in the
   // order specular weight, specular colour, transmission, thickness, coat strength, roughness, normal (shaders/coat-glass.wgsl.ts).
-  coatGlassText.wgsl = (await import('../../src/render/coat-glass.ts')).COAT_GLASS;
+  glassMapsText.wgsl = (await import('../../src/render/coat-glass.ts')).COAT_GLASS;
   const glassy = words({ ...COATED, glass: { transmission: 1 } });
   assert.equal(glassy & (FEATURE_CLEARCOAT_ALL | FEATURE_GLASS), FEATURE_CLEARCOAT | FEATURE_GLASS);
   assert.equal(groupFeatures(glassy), GROUP_SPECULAR | GROUP_GLASS | GROUP_CLEARCOAT | (0b1111111 << GROUP_ABSENT_SHIFT));

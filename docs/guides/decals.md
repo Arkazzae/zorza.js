@@ -85,7 +85,7 @@ A mask surface keeps its holes: decals do not change alpha.
 
 ## Count the textures of a material
 
-One shader stage takes 16 textures on most devices. Decals add one to every surface on WebGPU, and two on WebGL 2. These are WebGL 2's counts for a lit surface with base colour, normal and ORM maps, its shadows and its lightmaps:
+One shader stage takes 16 textures on most WebGL 2 devices. A WebGPU device takes what it offers, often 48 and never under 16. Decals add one to every surface on WebGPU, and two on WebGL 2. These are WebGL 2's counts for a lit surface with base colour, normal and ORM maps, its shadows and its lightmaps:
 
 | Scene | Without decals | With decals |
 | --- | --- | --- |

@@ -10,7 +10,7 @@ import {
 } from '../../../shaders/gl/forward-units.glsl.ts';
 import type { HookDef } from '../hook-core.ts';
 import { receivesIrradianceGrid } from '../forward-variants.ts';
-import { ALPHA_BLEND, FEATURE_GLASS, optional, type MaterialTables } from '../materials.ts';
+import { ALPHA_BLEND, FEATURE_GLASS, FEATURE_TEXTURES, optional, type MaterialTables } from '../materials.ts';
 import { fragmentSamplers, GL_IRRADIANCE_GRID, hookSamplers, optionsOf, type GlVariant } from './programs.ts';
 import type { GlMaterialGroup, GlRenderScene } from './scene.ts';
 
@@ -160,7 +160,9 @@ function checkTextures(
     const id = first === undefined ? i : first + k;
     k++;
     if (n > limit && taking.length > 0) {
-      fail(`${who}: material ${id} (${names[i]}) would sample ${n} textures with ${taking.join(' and ')}, more than the ${limit} one shader stage takes here; give up one of its maps`);
+      const adding = taking.join(' and ');
+      const help = (word & FEATURE_TEXTURES) !== 0 || word2 || hookSamplers(hook) ? 'give up one of its maps' : `it has no map to give up, so draw it without ${adding}`;
+      fail(`${who}: material ${id} (${names[i]}) would sample ${n} textures with ${adding}, more than the ${limit} one shader stage takes here; ${help}`);
     }
   }
 }

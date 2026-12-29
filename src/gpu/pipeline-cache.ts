@@ -61,11 +61,20 @@ export async function shaderChecks(cache: PipelineCache): Promise<void> {
   await Promise.all(cache.checks.splice(0));
 }
 
+// development only {
+/** The textures the fragment stage samples from each layout, and whether that has been said. */
+const fragmentTextures = new WeakMap<GPUBindGroupLayout, number>();
+let toldTextures = false;
+// } development only
+
 export function bindGroupLayout(cache: PipelineCache, key: string, entries: GPUBindGroupLayoutEntry[]): GPUBindGroupLayout {
   let layout = cache.bindGroupLayouts.get(key);
   if (!layout) {
     layout = cache.device.createBindGroupLayout({ label: key, entries });
     cache.bindGroupLayouts.set(key, layout);
+    // development only {
+    fragmentTextures.set(layout, entries.filter((e) => e.texture !== undefined && (e.visibility & 2) !== 0).length);
+    // } development only
   }
   return layout;
 }
@@ -75,6 +84,15 @@ export function pipelineLayout(cache: PipelineCache, key: string, layouts: GPUBi
   if (!layout) {
     layout = cache.device.createPipelineLayout({ label: key, bindGroupLayouts: layouts });
     cache.pipelineLayouts.set(key, layout);
+    // development only {
+    // A material's shaders (the forward keys) may pass the 16 textures every device takes where this one takes more:
+    // said once, so that the author of a game learns it on the desktop.
+    const n = layouts.reduce((sum, l) => sum + (fragmentTextures.get(l) ?? 0), 0);
+    if (n > 16 && key.startsWith('forward') && !toldTextures) {
+      toldTextures = true;
+      console.warn(`[zorza] a material's shader samples ${n} textures (${key}), which this device takes. A device that takes only 16 in one stage draws such a material without some of its maps, or refuses it`);
+    }
+    // } development only
   }
   return layout;
 }

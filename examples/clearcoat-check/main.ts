@@ -21,7 +21,7 @@
 //   glass maps         a coat with its three maps over glass with a transmission map and neither specular map nor a
 //                      thickness map, against that glass: it must change the frame;
 //   glass full         glass with all seven optional maps (specular weight and colour, transmission, thickness and the
-//                      coat's three): on WebGPU, with the 16 textures a stage samples by default, it is drawn without
+//                      coat's three): on a WebGPU device that samples only 16 textures a stage, it is drawn without
 //                      the coat's normal map (coat.ts fitCoatGlass), so to the bit as the material without that map.
 // Every coated frame also checks that nothing compiled late, and after another frame that the GPU reported no error. ?backend=webgl2 runs every case on WebGL 2
 // (shaders/gl/forward.glsl.ts CLEARCOAT). Run with
@@ -152,9 +152,9 @@ async function main(): Promise<void> {
     const fullLate = late, fullErrors = errors, fullWarnings = warnings.filter(w => w.startsWith('[zorza]')).length;
     const gFlat = await shot(tier, { ...COAT_MAPS, normalTexture: undefined }, GLASS_FULL);
     const gf = diffImages(gFull, gFlat, W);
-    // WebGPU samples at most 16 textures a stage by default, one short of all seven maps: the coat's normal map goes,
-    // with one warning. A WebGL 2 context with 32 units keeps it, so the frames differ there.
-    const fits = BACKEND === 'webgl2';
+    // A WebGPU device with 16 textures a stage is one short of all seven maps: the coat's normal map goes, with one
+    // warning. One that offers more, and a WebGL 2 context with 32 units, keeps it, so the frames differ there.
+    const fits = BACKEND === 'webgl2' || ((await navigator.gpu.requestAdapter())?.limits.maxSampledTexturesPerShaderStage ?? 16) > 16;
     check(`glass full ${tier}`, (fits ? gf.pixels > 0 && fullWarnings === 0 : gf.pixels === 0 && fullWarnings === 1)
       && fullLate === 0 && fullErrors === 0 && late === 0 && errors === 0, { ...gf, fullWarnings, fullLate, fullErrors });
   }

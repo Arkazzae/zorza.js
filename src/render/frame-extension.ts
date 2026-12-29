@@ -126,7 +126,7 @@ const textures = (defs: readonly BindingDef[]): number => defs.filter((b) => b.e
 
 /** The textures of group 1 for a set of group features, as materialLayoutFor (forward-pipelines.ts) lays it out. */
 function materialTextures(features: number): number {
-  // Less those a coat over glass leaves out (GROUP_ABSENT_SHIFT).
+  // Less the maps glass does not sample (GROUP_ABSENT_SHIFT).
   const maps = [...(features & GROUP_SPECULAR ? SPECULAR_TEXTURES : []), ...(features & GROUP_GLASS ? GLASS_TEXTURES : []), ...(features & GROUP_CLEARCOAT ? CLEARCOAT_TEXTURES : [])]
     .filter((_, k) => !((features >>> (GROUP_ABSENT_SHIFT + k)) & 1));
   return textures(MATERIAL_GROUP) + textures(maps) + textures(optional.m?.bindings(features) ?? []) + textures(hookTextureBindings(features));
@@ -155,7 +155,10 @@ function checkTextures(
     k++;
     if (n <= limit) continue;
     const adding = extensions.map((extension) => extension.label).join(' and ');
-    fail(`${who}: material ${id} (${names[i]}) would sample ${n} textures with ${adding}, more than the ${limit} one shader stage takes here; give up one of its maps`);
+    // The material group's own textures are bound with or without maps: only what is beyond them can be given up.
+    const own = materialTextures(groupFeatures(word, words.features2Of[i]) | (hook === null ? 0 : hookGroupOf(hook))) > textures(MATERIAL_GROUP);
+    const help = own ? 'give up one of its maps' : `it has no map to give up, so draw it without ${adding}${(word & FEATURE_GLASS) !== 0 && (frame & FRAME_VOLUME_GLASS) !== 0 ? ' or without volumetric glass' : ''}`;
+    fail(`${who}: material ${id} (${names[i]}) would sample ${n} textures with ${adding}, more than the ${limit} one shader stage takes here; ${help}`);
   }
 }
 

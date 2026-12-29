@@ -23,7 +23,7 @@ import {
   alphaClass, animatedSlots, ANIM_BASE, ANIM_EMISSIVE, ANIM_NORMAL, ANIM_ORM, ANIM_THICKNESS, ANIM_TRANSMISSION, coatCode, dirtyMarks,
   FEATURE_BASE_UV, FEATURE_CLEARCOAT, FEATURE_DISPERSION, FEATURE_GLASS, FEATURE_IMPOSTOR, FEATURE_SPECULAR, has, hookIn, IDENTITY_UV,
   markParams, materialSamplerState, optional, sampledSlots, secondarySlots, textureSlotBit, UNLIT, UVX_ALL,
-  type MaterialHook, type MaterialPlacement, type MeshStreams, type MaterialSet, type MaterialTables,
+  type MaterialHook, type MaterialPlacement, type MeshStreams, type MaterialSet, type MaterialTables, glassMapsText,
 } from './materials.ts';
 
 /**
@@ -725,10 +725,17 @@ export function fragmentTextures(defs: readonly BindingDef[]): number {
   return n;
 }
 
+/** Loads which maps each glass word of WebGPU samples (coat-glass.ts), for materials with glass among them. */
+function loadGlassMaps(materials: readonly (MaterialDesc | null | undefined)[]): Promise<void> | undefined {
+  if (glassMapsText.wgsl || !materials.some((m) => m?.glass)) return undefined;
+  return import('./coat-glass.ts').then((m) => { glassMapsText.wgsl = m.COAT_GLASS; });
+}
+
 /**
  * What materials.ts and the backends call through materialOptions: the code that loads this module sets it there.
  * Short keys, as a bundler keeps an object's keys in the start code that reads them.
  */
 export const OPTIONS = {
+  glass: loadGlassMaps,
   validate: validateMaterial, hookId, open: openTables, pack: packOptions, place: placeTextureTransform, param: writeHookParam, capacity: withCapacity,
 };
