@@ -21,6 +21,7 @@ import { validateMesh } from './meshes.ts';
 import { checkStaticScale } from './stretch-plan.ts';
 import { namesShader } from './hook-core.ts';
 import { checkHookFields } from './hook-streams.ts';
+import { checkTypedMaterial } from './typed-textures.ts';
 
 /** Fails unless `a` holds `n` finite numbers. */
 function finite(a: ArrayLike<number>, n: number, where: string): void {
@@ -54,7 +55,7 @@ export const editDescChecks = (hooks: EditHooks = NO_HOOKS) => ({
     textureSourceKind(t);
     formatFor(t);
   },
-  material(desc: MaterialDesc, index: number, textureCount: number): void {
+  material(desc: MaterialDesc, index: number, textureCount: number, textureAt: (t: number) => TextureDesc | undefined): void {
     // A rung-2 definition (material-shaders.ts) is a whole program with a blend and a cull of its own: not yet.
     if (namesShader(desc)) fail(`material ${index} (${desc.name}): a material an edit adds cannot name a shader definition yet`);
     // Staging is synchronous, so a coat's code (coat.ts) comes with the editor, and the edit's build reads it too.
@@ -73,6 +74,7 @@ export const editDescChecks = (hooks: EditHooks = NO_HOOKS) => ({
     const def = hooks.byName.get(m.hook!)!;
     writeHookParams(m, index, def, new Float32Array(MATERIAL_FLOATS), 0);
     checkHookTextures(m, index, def, textureCount);
+    checkTypedMaterial(textureAt, m, index, def);
     checkHookFields(def, hooks.fields);
   },
   static(desc: StaticInstanceDesc, index: number): void {
