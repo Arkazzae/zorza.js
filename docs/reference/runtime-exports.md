@@ -245,6 +245,10 @@ The package manifest is available as the `default` export of a JSON import.
 
 - `texelTexture`, `writeTextureLayer`
 
+## `zorzajs/tone`
+
+- `createExposureMeter`, `createFilmCurve`
+
 ## `zorzajs/ui`
 
 - `applyLayout`, `computeLayout`, `createLayout`, `createLocale`, `createMenu`, `layoutColumn`, `layoutNode`, `layoutRow`
