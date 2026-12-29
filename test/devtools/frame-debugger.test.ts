@@ -51,13 +51,13 @@ interface Rig { engine: Engine; fake: FakeWebGpu | null; canvas: object; context
 
 let clock = 0;
 
-async function rig(backend: Backend, run: (r: Rig) => Promise<void>): Promise<void> {
+async function rig(backend: Backend, run: (r: Rig) => Promise<void>, options: { msaa?: 1 } = {}): Promise<void> {
   const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
   const gl = fake ? null : createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl;
   if (gl) answerQueries(gl);
   const canvas = fake ? fake.canvas : new FakeCanvas(gl!, 64, 48).canvas;
   try {
-    const engine = await createEngine(canvas, { backend, tier: 'high', fixedDt: 1 / 60, onError: m => assert.fail(m) });
+    const engine = await createEngine(canvas, { backend, tier: 'high', fixedDt: 1 / 60, onError: m => assert.fail(m), ...options });
     await run({ engine, fake, canvas, context: gl });
     engine.destroy();
     assert.deepEqual(fake?.misuse ?? [], []);
@@ -508,3 +508,17 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     });
   });
 }
+
+test('webgl2: a screen pass that draws into the framebuffer it copied from is a pass of its own', async () => {
+  await rig('webgl2', async ({ engine }) => {
+    const debug = createFrameDebugger(engine);
+    const hook = { name: 'half', wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr * 0.5; }', glsl: 'vec3 grade(ScreenHookIn c, vec3 hdr) { return hdr * 0.5; }' };
+    const scene = await engine.createScene(content(), { dynamicCapacity: 16, screen: [{ name: 'show', hook }] }), c = camera(engine);
+    plant(scene);
+    engine.frame(scene, c, (clock += 16));
+    const { recording } = debug.capture(() => engine.frame(scene, c, (clock += 16)));
+    assert.equal(mainDraws(recording).length, Object.keys(PLANTED).length);
+    assert.ok(recording.passes.some((p) => p.type === 'blit' && p.operations.some((o) => /copy/.test(o))));
+    debug.detach();
+  }, { msaa: 1 });
+});

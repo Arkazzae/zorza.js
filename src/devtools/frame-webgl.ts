@@ -369,6 +369,8 @@ function recordFrame(
     tap('drawArraysInstanced', (_mode: number, _first: number, count: number, n: number) => draw('draw', count, n, null, 0)),
     tap('drawElements', (_mode: number, count: number, type: number, offset: number) => draw('drawIndexed', count, 1, type, offset)),
     tap('drawElementsInstanced', (_mode: number, count: number, type: number, offset: number, n: number) => draw('drawIndexed', count, n, type, offset)),
+    // A screen pass copies the scene colour and draws into the framebuffer it copied from, which stays bound without MSAA.
+    tap('copyTexSubImage2D', () => { close(); open('blit').operations.push('copy of the framebuffer into a texture'); }),
     tap('blitFramebuffer', () => {
       const source = attachmentsOf(readFbo === drawFbo ? drawFbo : null).label;
       close();
