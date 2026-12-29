@@ -1,6 +1,6 @@
 # Upscaler comparison (plan 0.9.0, M2-6)
 
-Zorza's temporal upscaler (`zorzajs/upscale`) against the pinned reference, `pmndrs/upscaler` at commit `f6e52098` (MIT), on one device and on the same frames. The reference is fetched for measuring only; the engine uses none of its code.
+Zorza's temporal upscaler (`zorzajs/upscale`) against the pinned reference, `pmndrs/upscaler` at its release v0.6.2 (commit `eb932493`, MIT), on one device and on the same frames. The reference is fetched for measuring only; the engine uses none of its code.
 
 ```sh
 sh bench/upscaler/fetch.sh
@@ -19,7 +19,7 @@ Zorza draws the frame once per run. The adapter (`bench/upscaler/adapter.ts`) wa
 - **Memory**: textures and buffers each side makes, its outputs included. The inputs are listed beside them: the velocity target the engine draws for both, and the reference's exact-size copies of colour, velocity and depth.
 - **Floor**: the raster stretched to the output, with no upscaler.
 
-The reference runs with its default settings, except sharpening, which is off on both sides. The copy of its output into the scene colour rounds to `rg11b10ufloat` as the engine's own copy does.
+The reference runs with its default settings, except sharpening, which is off on both sides. The copy of its output goes into the `rg11b10ufloat` scene colour as the engine's own copy does. Both upscalers round their history to half floats before storing it.
 
 ## Results
 
@@ -34,3 +34,4 @@ Being measured again, on a quiet card. The earlier table is withdrawn: the refer
 - One card and one backend. The reference is WebGPU only.
 - The adapter was checked for the jitter's sign (the four sign choices and none), not for every setting of the reference.
 - Times count only when nothing else uses the card.
+- One open bias of Zorza's upscaler, cause not known. On a lit checkered wall and floor (384×216, half scale, half-float scene, still, 600 frames) it is brighter than 4× MSAA without TAA. In mean 8-bit R, G, B: +0.17, −0.04, −0.33 with a history cut toward zero, +0.50, +0.27, −0.03 rounded.
