@@ -84,8 +84,9 @@ Occlusion takes away ambient light only, never direct light or emission. A refle
 - Volumes, blended surfaces, glass, particles and water come afterwards and receive neither effect.
 - A clear coat's own reflection stays the environment's. Sheen and iridescence are treated as part of the base reflection, approximately.
 - A reflection shows only what is on screen. It fades near the screen's edge.
-- A scene takes one of each. `createScene` refuses them with fog of `space: 'srgb'`, with `opaqueColor: 'previous'`, together with `zorzajs/occlusion`, and on WebGL 2.
+- A scene takes one of each. `createScene` refuses them with fog of `space: 'srgb'`, with `opaqueColor: 'previous'`, and on WebGL 2.
 - Decals made after the scene loaded (`zorzajs/decals`) and probe boxes work with them: a decaled surface is occluded and reflects as its new values say.
+- Occlusion culling (`zorzajs/occlusion`) works with them: it draws the static instances it keeps before the rest, into the same targets.
 - With `compat: 'skip'` an effect that cannot be drawn is left out instead.
 
 <!-- members: zorzajs/screen-effects AmbientOcclusionOptions -->

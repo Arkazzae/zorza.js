@@ -29,12 +29,13 @@ import { createDrawList, DRAW_FIELDS, pushDraw, type DrawList, type DrawResource
 import { encodeDraws } from './draw-list-webgpu.ts';
 import { BASE_VARIANTS, variantHook, variantWord2 } from './forward-variants.ts';
 import { executeForwardPass, type ForwardPass } from './forward-pass.ts';
-import { DEPTH_FORMAT } from './forward-pipelines.ts';
+import { DEPTH_FORMAT, pipelinesFor } from './forward-pipelines.ts';
 import { F_VIEW_PROJ } from './material-layout.ts';
 import { INSTANCE_FLOATS, I_TRANSFORM } from './instance-layout.ts';
 import { FEATURE_GLASS, FEATURE_IMPOSTOR, FEATURE_VOLUME_FADE, optional } from './materials.ts';
 import { createOcclusionStats, type HiddenStatic, type OcclusionOptions, type OcclusionStats } from './occlusion-stats.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
+import type { StaticCuller } from './screen-inputs.ts';
 import { drawOrder } from './static-world.ts';
 import { setSceneViewport, type RenderTargets } from './targets.ts';
 
@@ -238,6 +239,8 @@ interface ViewState {
   readonly buildDesc: GPUComputePassDescriptor;
   /** The main pass's timer without its beginning, which the early cull writes; undefined in an untimed pass. */
   timer: GPURenderPassTimestampWrites | undefined;
+  /** The first extra target the two phases' passes were given (screen-space effects), null without them. */
+  extra: GPUTextureView | null;
 }
 
 /** A view's bundles of a source, good while the source's stamp is theirs. */
@@ -256,7 +259,7 @@ interface Room {
 }
 
 /** One scene's occlusion culling: the instance groups, and for every view its buffers, bundles and pyramid. */
-export class Occlusion {
+export class Occlusion implements StaticCuller {
   readonly stats: OcclusionStats = createOcclusionStats();
   /**
    * Fault injection for the tests that show the comparison catches holes; never set it otherwise. `stale` keeps the
@@ -311,6 +314,16 @@ export class Occlusion {
   private frame = 0;
   /** The view drawn last, which readHidden reads. */
   private last: ViewState | null = null;
+  // What begin() changed of the main pass, for end() to put back; the view a suspended frame counts after it.
+  private culled: GPURenderPassDescriptor | null = null;
+  private colorLoad: GPULoadOp = 'clear';
+  private depthLoad: GPULoadOp = 'clear';
+  private timed: GPURenderPassTimestampWrites | undefined;
+  private probed: ViewState | null = null;
+  private probedDepth: GPURenderPassDepthStencilAttachment | null = null;
+  private probedStore: GPUStoreOp = 'store';
+  private probedVis: { readonly visible: Int32Array; readonly visibleCount: number } | null = null;
+  private probedTargets: RenderTargets | null = null;
 
   private constructor(host: Renderer, scene: RenderScene, pipelines: Pipelines, counters: boolean) {
     this.host = host;
@@ -657,10 +670,15 @@ export class Occlusion {
 
   private bundle(label: string, list: DrawList, resources: DrawResources): GPURenderBundle {
     const enc = this.device.createRenderBundleEncoder({
-      label, colorFormats: [this.scene.colorFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: this.host.forward.sampleCount,
+      label, colorFormats: this.formats(), depthStencilFormat: DEPTH_FORMAT, sampleCount: this.host.forward.sampleCount,
     });
     encodeDraws(enc, list, 0, list.count, resources);
     return enc.finish();
+  }
+
+  /** What the statics' pipelines of the scene's frame set write: the colour, and the extra targets of screen-space effects. */
+  private formats(): GPUTextureFormat[] {
+    return pipelinesFor(this.host.forward, this.scene.frameSet).inputs?.formats(this.scene.colorFormat) ?? [this.scene.colorFormat];
   }
 
   private createView(pass: ForwardPass): ViewState {
@@ -681,7 +699,7 @@ export class Occlusion {
       uniform, counters, levels, frames: 0, suspended: false, lowSince: 0, turned: 0, version: -1, room: { records: 0, order: 0, groups: 0, chunks: 0 }, sized: [],
       admitted: counters, visible: counters, args: [], order: [], cull: [], drawn: new Map(), bundles: [[], []], covered: new Uint8Array(0), kept: [], waiting: 0, behind: false, pyramid: null, read: null, levelGroups: [], source: null,
       sourceView: null, width: 0, height: 0, levelCount: 0, mem, readbacks: [], earlyDesc, lateDesc, cullDesc, buildDesc,
-      timer: undefined,
+      timer: undefined, extra: null,
     };
     this.made.push(s);
     return s;
@@ -797,7 +815,7 @@ export class Occlusion {
     if (source.testable === 0 || !source.groups.some(g => phase === 1 || g.occluder)) return null;
     const device = this.device;
     const enc = device.createRenderBundleEncoder({
-      label: `static.occlusion.${phase === 0 ? 'early' : 'late'}`, colorFormats: [this.scene.colorFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: forward.sampleCount,
+      label: `static.occlusion.${phase === 0 ? 'early' : 'late'}`, colorFormats: this.formats(), depthStencilFormat: DEPTH_FORMAT, sampleCount: forward.sampleCount,
     });
     const binds: GPUBindGroup[] = [];
     const indirect = {
@@ -838,13 +856,36 @@ export class Occlusion {
    * pass with what they drew loaded and their draws left out of the chunks' bundles.
    */
   readonly execute: typeof executeForwardPass = (pass, encoder, world, vis, dyn, dynResources, t) => {
+    const kept = this.begin(pass, encoder, vis, t, null);
+    const bundles = world.opaqueBundles, shared = world as { opaqueBundles: readonly (GPURenderBundle[] | null)[] };
+    if (kept !== null) shared.opaqueBundles = kept;
+    let drawn: ReturnType<typeof executeForwardPass>;
+    try {
+      drawn = executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
+    } finally {
+      shared.opaqueBundles = bundles;
+      this.restore();
+    }
+    this.count(encoder);
+    return drawn;
+  };
+
+  /**
+   * The statics' two phases, before a main pass that this sets to load them; returns the chunks' bundles without their
+   * draws, or null when the frame is drawn whole. `colors`: the main pass's attachments where it writes more than the
+   * scene colour (screen-space effects, render/screen-inputs.ts). end() follows the main pass.
+   */
+  begin(
+    pass: ForwardPass, encoder: GPUCommandEncoder, vis: { readonly visible: Int32Array; readonly visibleCount: number },
+    t: RenderTargets, colors: Iterable<GPURenderPassColorAttachment | null> | null,
+  ): readonly (GPURenderBundle[] | null)[] | null {
     // A view into a texture (a mirror, a screen in the world) is drawn whole: its targets are its own, and a pyramid and
     // history for it would cost what its few pixels save.
-    if (t.copySource) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
+    if (t.copySource) return null;
     // The pyramid samples the main pass's depth: targets made for that arrive with the next frame.
     if ((t.depth!.usage & GPUTextureUsage.TEXTURE_BINDING) === 0) {
       t.depthReadable = t.remake = true;
-      return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
+      return null;
     }
     let s = this.views.get(pass);
     if (!s) this.views.set(pass, s = this.createView(pass));
@@ -852,7 +893,7 @@ export class Occlusion {
     s.frames++;
     this.collect(s);
     this.stats.suspended = s.suspended;
-    if (s.suspended && s.frames % PROBE_EVERY !== 0) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
+    if (s.suspended && s.frames % PROBE_EVERY !== 0) return null;
     if (this.changed()) {
       const start = performance.now();
       this.update();
@@ -864,7 +905,7 @@ export class Occlusion {
       this.spent = 0;
     }
     this.stats.waiting = s.waiting;
-    if (this.stats.candidates === 0) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
+    if (this.stats.candidates === 0) return null;
     const main = pass.split ? pass.descA : pass.desc, timed = main.timestampWrites;
     // The main pass's timer spans all of it: the early cull's beginning to the late phase's end. A view of a list has
     // queries only while zorzajs/pass-times runs, and others when it runs again, so they are read from the pass.
@@ -872,53 +913,70 @@ export class Occlusion {
       s.cullDesc.timestampWrites = timed && { querySet: timed.querySet, beginningOfPassWriteIndex: timed.beginningOfPassWriteIndex };
       s.timer = timed && { querySet: timed.querySet, endOfPassWriteIndex: timed.endOfPassWriteIndex };
     }
-    if (s.suspended) return this.probe(s, pass, encoder, world, vis, dyn, dynResources, t);
+    if (s.suspended) {
+      // A suspended view's count: the frame drawn as without the culling, its depth kept, then the late cull alone, whose
+      // history the first culled frame after it draws from.
+      const last = pass.split ? pass.depthB : pass.desc.depthStencilAttachment!;
+      this.probed = s;
+      this.probedDepth = last;
+      this.probedStore = last.depthStoreOp!;
+      this.probedVis = vis;
+      this.probedTargets = t;
+      last.depthStoreOp = 'store';
+      return null;
+    }
     const color = (main.colorAttachments as GPURenderPassColorAttachment[])[0], depth = main.depthStencilAttachment!;
-    this.cull(encoder, s, vis, t, color, depth);
+    if (colors !== null) this.extraTargets(s, colors as GPURenderPassColorAttachment[]);
+    this.prepare(s, vis, t);
+    this.phases(encoder, s, t, color, depth);
 
-    const load = color.loadOp, depthLoad = depth.depthLoadOp, bundles = world.opaqueBundles;
-    const shared = world as { opaqueBundles: (GPURenderBundle[] | null)[] };
+    this.culled = main;
+    this.colorLoad = color.loadOp;
+    this.depthLoad = depth.depthLoadOp!;
+    this.timed = timed;
     color.loadOp = 'load';
     depth.depthLoadOp = 'load';
     // The end the pass has this frame: a split main pass's part A ends on another query than the one pass.
     if (s.timer) s.timer.endOfPassWriteIndex = timed!.endOfPassWriteIndex;
     main.timestampWrites = s.timer;
-    shared.opaqueBundles = s.kept;
-    try {
-      return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
-    } finally {
-      color.loadOp = load;
-      depth.depthLoadOp = depthLoad;
-      main.timestampWrites = timed;
-      shared.opaqueBundles = bundles;
-    }
-  };
-
-  private cull(
-    encoder: GPUCommandEncoder, s: ViewState, vis: { readonly visible: Int32Array; readonly visibleCount: number }, t: RenderTargets,
-    color: GPURenderPassColorAttachment, depth: GPURenderPassDepthStencilAttachment,
-  ): void {
-    this.prepare(s, vis, t);
-    this.phases(encoder, s, t, color, depth);
+    return s.kept;
   }
 
-  /**
-   * A suspended view's count: the frame drawn as without the culling, its depth kept, then the late cull alone, whose
-   * history the first culled frame after it draws from.
-   */
-  private probe(s: ViewState, ...[pass, encoder, world, vis, dyn, dynResources, t]: Parameters<typeof executeForwardPass>): ReturnType<typeof executeForwardPass> {
-    const last = pass.split ? pass.depthB : pass.desc.depthStencilAttachment!;
-    const store = last.depthStoreOp;
-    last.depthStoreOp = 'store';
-    let drawn: ReturnType<typeof executeForwardPass>;
-    try {
-      drawn = executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
-    } finally {
-      last.depthStoreOp = store;
+  /** After the main pass: what begin() set is put back, and a suspended view counts. */
+  end(encoder: GPUCommandEncoder): void {
+    this.restore();
+    this.count(encoder);
+  }
+
+  private restore(): void {
+    const main = this.culled;
+    if (main !== null) {
+      (main.colorAttachments as GPURenderPassColorAttachment[])[0].loadOp = this.colorLoad;
+      main.depthStencilAttachment!.depthLoadOp = this.depthLoad;
+      main.timestampWrites = this.timed;
+      this.culled = null;
     }
-    this.prepare(s, vis, t);
+    if (this.probedDepth !== null) this.probedDepth.depthStoreOp = this.probedStore;
+    this.probedDepth = null;
+  }
+
+  private count(encoder: GPUCommandEncoder): void {
+    const s = this.probed;
+    if (s === null) return;
+    this.probed = null;
+    this.prepare(s, this.probedVis!, this.probedTargets!);
     this.late(encoder, s);
-    return drawn;
+  }
+
+  /** Gives the two phases' passes the extra targets of the main pass, again when those are new (a resize). */
+  private extraTargets(s: ViewState, colors: readonly GPURenderPassColorAttachment[]): void {
+    if (s.extra === colors[1].view) return;
+    s.extra = colors[1].view as GPUTextureView;
+    for (const [desc, loadOp] of [[s.earlyDesc, 'clear'], [s.lateDesc, 'load']] as const) {
+      const to = desc.colorAttachments as GPURenderPassColorAttachment[];
+      to.length = 1;
+      for (let k = 1; k < colors.length; k++) to.push({ view: colors[k].view, loadOp, storeOp: 'store', clearValue: colors[k].clearValue });
+    }
   }
 
   /** What both phases and a probe read: the admitted chunks, the reset counts, the pyramid's size and the uniform. */

@@ -7,6 +7,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { textureBytes } from '../../src/gpu/resources-webgpu.ts';
 import { createEngine, lookAt, type Engine, type SceneContent, type ScreenPassDesc } from '../../src/index.ts';
 import { createDecals } from '../../src/decals/index.ts';
+import { createOcclusionCulling } from '../../src/occlusion/index.ts';
 import { ambientOcclusion, antialias, screenReflections } from '../../src/screen-effects/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
@@ -257,4 +258,57 @@ test('a view into a texture runs the effects that asked for those views, and no 
 
 test('the targets the reflections write count eight bytes a sample', () => {
   assert.equal(textureBytes({ format: 'rgba16uint', size: [4, 4], sampleCount: 4, usage: 0 }), 4 * 4 * 8 * 4);
+});
+
+test('with occlusion culling its two phases draw into the extra targets, which the main pass then loads', async () => {
+  const fake = installFakeWebGpu({ width: 320, height: 240 });
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 3, 5, 0, 0, 0);
+    const device = fake.device()!;
+    const seen = new Map<string, string>(), bundles: GPURenderBundleEncoderDescriptor[] = [];
+    const bundle = device.createRenderBundleEncoder.bind(device), create = device.createCommandEncoder.bind(device);
+    device.createRenderBundleEncoder = (d) => { bundles.push(d); return bundle(d); };
+    device.createCommandEncoder = (d) => {
+      const e = create(d), begin = e.beginRenderPass.bind(e);
+      e.beginRenderPass = (p) => {
+        seen.set(p.label!, [...p.colorAttachments].map((a) => a!.loadOp).join() + ` depth ${p.depthStencilAttachment?.depthLoadOp}`);
+        return begin(p);
+      };
+      return e;
+    };
+    const many = { ...content(), statics: Array.from({ length: 24 }, (_, i) => ({ mesh: 0, position: [(i % 6) - 3, 0, -(i >> 2)] })) } as unknown as SceneContent;
+    const scene = await engine.createScene(many, { screen: [...ambientOcclusion(), ...screenReflections()], keepMergedSources: true });
+    const slot = scene.internal.occlusion;
+    const frame = (n: number): void => { seen.clear(); engine.frame(scene, camera, n * 16); };
+    const culling = await createOcclusionCulling(scene, { counters: true });
+    assert.equal(scene.internal.occlusion, slot, 'the effects keep the main pass');
+    await assert.rejects(createOcclusionCulling(scene), /already has occlusion culling/);
+    for (let f = 1; f < 4; f++) frame(f);
+    assert.equal(culling.stats.active, true, culling.stats.reason);
+    assert.equal(seen.get('forward early'), 'clear,clear,clear,clear depth clear');
+    assert.equal(seen.get('forward late'), 'load,load,load,load depth load');
+    assert.equal(seen.get('forward A'), 'load,load,load,load depth load');
+    const early = bundles.filter((d) => d.label!.startsWith('static.occlusion'));
+    assert.ok(early.length > 0 && early.every((d) => [...d.colorFormats].length === 4), early.map((d) => d.label).join());
+    // New targets, and a frame set with decals: the phases follow both.
+    engine.resize(200, 120, 1);
+    frame(4); frame(5);
+    await createDecals(scene, { materials: [{ name: 'soot', color: [0, 0, 0, 1] }], textureSize: 4 });
+    bundles.length = 0;
+    frame(6); frame(7);
+    assert.ok(bundles.every((d) => !d.label!.startsWith('static.occlusion') || [...d.colorFormats].length === 4));
+    assert.equal(seen.get('forward early'), 'clear,clear,clear,clear depth clear');
+    culling.remove();
+    frame(8);
+    assert.equal(seen.has('forward early'), false);
+    assert.equal(seen.get('forward A'), 'clear,clear,clear,clear depth clear');
+    assert.equal(engine.stats.gpuErrors, 0);
+    assert.equal(engine.stats.lateCompiles, 0);
+    scene.destroy();
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+    assert.equal(fake.live.size, 0);
+  } finally { fake.restore(); }
 });
