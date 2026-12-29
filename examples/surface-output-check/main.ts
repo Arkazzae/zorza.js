@@ -98,9 +98,25 @@ async function main(): Promise<void> {
     same('additive: a hook that changes nothing', await draw(additive, 'none'), added);
     same('additive: both as the engine computes them', await draw(additive, 'both'), added, BAKED);
     differs('additive: other outputs change the picture', await draw(additive, 'room'), added);
+    // `custom`: what the surface function writes is what the light function reads, and zero where nothing writes it.
+    const lit = (name: string, body: string, light: string): HookDesc => ({ name, wgsl: `${body}\nfn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { ${light} }` });
+    const keep = 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }';
+    HOOKS.push(
+      lit('carry', 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.custom = s.custom + vec2f(0.75, 0.25); return o; }', 'return vec3f(s.custom, 0.0) * l.color;'),
+      lit('given', keep, 'return vec3f(0.75, 0.25, 0.0) * l.color;'),
+      lit('unwritten', keep, 'return vec3f(s.custom + vec2f(0.2, 0.4), 0.0) * l.color;'),
+      lit('zero', keep, 'return vec3f(0.2, 0.4, 0.0) * l.color;'),
+    );
+    for (const [name, material] of Object.entries(MATERIALS)) {
+      same(`${name}: a light function reads the custom values its surface function wrote`, await draw(material, 'carry'), await draw(material, 'given'));
+      same(`${name}: custom is zero where nothing writes it`, await draw(material, 'unwritten'), await draw(material, 'zero'));
+    }
+    differs('custom values change the picture', await draw(MATERIALS.plain, 'carry'), await draw(MATERIALS.plain, 'zero'));
     const unlit = { color: [0.6, 0.5, 0.4], unlit: true } as Omit<MaterialDesc, 'name'>;
     HOOKS.push({ name: 'lit', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }\nfn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return vec3f(1.0, 0.0, 1.0); }' });
     same('unlit: a light function is left out', await draw(unlit, 'lit'), await draw(unlit, null));
+    HOOKS.push(lit('keeps', 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.custom = vec2f(1.0); return o; }', 'return vec3f(s.custom, 1.0);'));
+    same('unlit: custom is written and nothing reads it', await draw(unlit, 'keeps'), await draw(unlit, null));
     let refused = '';
     try { await draw(unlit, 'both'); } catch (e) { refused = String((e as Error).message); }
     check('unlit: outputs refused', /writes ambient or reflection light, and an unlit material/.test(refused), { refused });

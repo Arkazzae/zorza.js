@@ -230,7 +230,7 @@ vec2 hookUv() {
 `;
   // hooks.ts hookText: an optional output starts negative, and a light function reads what the surface function wrote.
   const outputs = surfaceOutputs(def.wgsl), written = outputs.filter((n) => def[n]);
-  const surfaceIn = (lit: boolean): string => `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, ${outputs.map((n) => (lit && def[n] ? `${OUTPUT_GLOBAL[n]}, ` : 'vec3(-1.0), ')).join('')}${inputs}${frame})`;
+  const surfaceIn = (lit: boolean): string => `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, ${outputs.map((n) => (lit && def[n] ? `${OUTPUT_GLOBAL[n]}, ` : n === 'custom' ? 'vec2(0.0), ' : 'vec3(-1.0), ')).join('')}${inputs}${frame})`;
   // hooks.ts hookText's hookSurfaceApply: the hook's results replace the surface's.
   const surfaceGlue = !def.surface ? '' : `
 Surface hookSurfaceApply(Surface s0) {
@@ -260,7 +260,7 @@ vec3 hookLightApply(SurfaceHookIn s, LightHookIn l) {
   // Before shadeSurface (and the entry): the hook's text, its reads and its glue.
   const glue = `
 // ---- hook ${def.name}
-${hook.text}${paramsGlsl(def)}${instanceGlsl(def, false)}${frameGlue}${uvGlue}${surfaceGlue}${lightGlue}`;
+${def.custom ? `vec2 ${OUTPUT_GLOBAL.custom};\n` : ''}${hook.text}${paramsGlsl(def)}${instanceGlsl(def, false)}${frameGlue}${uvGlue}${surfaceGlue}${lightGlue}`;
   // Even an unlit hook can read the view (the stock unlit shader normally elides VIEW_GLSL).
   // A volume-faded text has it already (shaders/gl/volume-glass.glsl.ts).
   if (def.surfaceFrame && !fr.includes('#if 1\n')) fr = replaceOnce(fr, '#if !defined(UNLIT) || defined(FOG)', '#if 1', 'the active camera');
@@ -273,7 +273,7 @@ ${hook.text}${paramsGlsl(def)}${instanceGlsl(def, false)}${frameGlue}${uvGlue}${
     }
     if (!def.surface && (!def.light || unlit)) fr = replaceOnce(fr, GL_SURFACE_ANCHOR, glue + GL_SURFACE_ANCHOR, 'the fragment entry');
   }
-  if (written.length > 0) fr = withSurfaceOutputs(fr, def);
+  if (def.ambient || def.reflection) fr = withSurfaceOutputs(fr, def);
   // An unlit program has no shadeSurface for a light function to be called from.
   const light = def.light && !unlit;
   if (light) fr = withLightHook(fr, glue);
