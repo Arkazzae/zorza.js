@@ -25,7 +25,7 @@ A view draws an emitter when the emitter's `visibility` bits overlap the view's 
 | `rate` | Particles per second. Zero stops the stream and still allows bursts. |
 | `visibility` | Live visibility bits, as an instance's: a camera view draws the emitter when they overlap its mask. Not 0, default 1. The parent's bits are not taken over. Also an `addEmitter` option. |
 | `lightMask` | The [lights](#lit-particles) a `lit` kind's emitter takes, as an instance's mask does; live. 32 bits, default `0xffffffff`. Also an `addEmitter` option. |
-| `burst(count)` | Queue a nonnegative integer count for the next frame. The ring drops excess particles. |
+| `burst(count)` | Queue a nonnegative integer count for the next frame. The ring drops excess particles. While `timeScale` is 0 the count waits, and spawns in the first frame in which the clock runs again. |
 | `alive` | True while the source can emit. |
 | `remove(options?)` | Returns true on first removal. Existing particles finish their lives and hold the slot. Pass `{ now: true }` to clear them and free it immediately. |
 

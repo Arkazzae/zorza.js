@@ -185,6 +185,7 @@ export class Emitter {
     if (!value) st.acc[this._slot] = 0;
   }
 
+  /** Spawns in the next frame; while `timeScale` is 0 the count waits for the first frame in which the clock runs. */
   burst(count: number): void {
     if (!Number.isSafeInteger(count) || count < 0) fail('emitter.burst: expected a nonnegative integer');
     if (this.alive) this.root.state!.bursts[this._slot] += count;

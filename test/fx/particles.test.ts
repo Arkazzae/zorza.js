@@ -228,9 +228,42 @@ test('bursts spawn in the next frame; beyond the ring they are dropped and count
   assert.equal(r.engine.stats.particles.live, 0);
   assert.equal(r.engine.stats.particles.drawn, 0);
   assert.equal(r.draws.length, 0);
-  e.burst(8);
+  r.engine.destroy(); r.fake.restore();
+});
+
+test('a burst at a standing clock waits, and spawns once where the emitter is when it runs again', async () => {
+  const r = await rig();
+  const scene = await r.engine.createScene(content(), { particles: [fire] });
+  const e = scene.addEmitter('fire');
+  if (!e.alive) throw new Error('expected an emitter');
+  const counts = () => [r.engine.stats.particles.spawned, r.engine.stats.particles.live, r.engine.stats.particles.dropped];
   frame(r, scene);
-  assert.equal(r.engine.stats.particles.spawned, 8);
+  scene.particles!.timeScale = 0;
+  e.burst(2);
+  frame(r, scene);
+  e.burst(3);
+  frame(r, scene);
+  assert.deepEqual(counts(), [0, 0, 0]);
+  e.position.set(1, 2, 3);
+  scene.particles!.timeScale = 1;
+  frame(r, scene);
+  assert.deepEqual(counts(), [5, 5, 0]);
+  const rec = recordsOf(scene, 0);
+  for (let i = 0; i < 5; i++) assert.deepEqual([...rec.subarray(i * PARTICLE_RECORD_FLOATS, i * PARTICLE_RECORD_FLOATS + 3)], [1, 2, 3], `particle ${i}`);
+  frame(r, scene);
+  assert.equal(r.engine.stats.particles.spawned, 0, 'only once');
+  // More than the ring of 8 holds: the excess is counted when it spawns, and not before.
+  for (let f = 0; f < 62; f++) frame(r, scene);
+  scene.particles!.timeScale = 0;
+  e.burst(20);
+  frame(r, scene);
+  frame(r, scene);
+  assert.deepEqual(counts(), [0, 0, 0]);
+  scene.particles!.timeScale = 1;
+  frame(r, scene);
+  assert.deepEqual(counts(), [8, 8, 12]);
+  frame(r, scene);
+  assert.deepEqual(counts(), [0, 8, 0]);
   r.engine.destroy(); r.fake.restore();
 });
 
