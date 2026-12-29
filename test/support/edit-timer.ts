@@ -7,8 +7,10 @@
 // pipeline), so nothing a test waits for stalls; a timeout of exactly PUBLISH_WITHOUT_FRAME_MS from anywhere is held
 // too. When t ends, node:test restores setTimeout and the held timers are cleared.
 //
-// It also ends at once the slicer's wait for a frame (src/render/edit-slice.ts, IDLE_MS): these tests draw no frame
-// while an edit prepares, and a prepare slowed past its budget by a loaded machine must not then outlast their wait.
+// It also gives a commit that names no budget one slice, however long that takes. These tests wait a fixed number of
+// turns for a prepare and then draw the frame that publishes it: a prepare that a loaded machine slows past 4 ms would
+// be cut, outlast that wait, miss the frame and leave the test waiting for good. With a budget of the test's own the
+// slicer's wait for a frame (src/render/edit-slice.ts, IDLE_MS) ends at once, since no frame comes while it prepares.
 //
 // A test that commits an edit and inspects it before its own frame calls it first; a file whose tests all do installs
 // it for each with beforeEach(holdEditTimer). A test of publishing without a frame needs the timer and does not call
@@ -29,6 +31,8 @@ export function holdEditTimer(t: TestContext | SuiteContext): void {
   const setTimeout = globalThis.setTimeout, held: NodeJS.Timeout[] = [];
   // Frames are taken to be coming, or an edit would publish as soon as it is prepared.
   t.mock.method(frameClock, 'quiet', () => false);
+  const budgetMs = frameClock.budgetMs;
+  frameClock.budgetMs = Number.MAX_VALUE;
   t.mock.method(globalThis, 'setTimeout', (run: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
     if (ms === IDLE_MS) return setTimeout(run, 0, ...args);
     if (ms !== PUBLISH_WITHOUT_FRAME_MS) return setTimeout(run, ms, ...args);
@@ -37,5 +41,5 @@ export function holdEditTimer(t: TestContext | SuiteContext): void {
     return timer;
   });
   // A test that fails before its edit publishes leaves the timer armed; were it not unref'd, the process would wait.
-  t.after(() => { for (const timer of held) clearTimeout(timer); });
+  t.after(() => { frameClock.budgetMs = budgetMs; for (const timer of held) clearTimeout(timer); });
 }

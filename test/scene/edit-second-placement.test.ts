@@ -35,7 +35,8 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         let now = 0;
         const commit = async (edit: ReturnType<typeof scene.edit>): Promise<void> => {
           let done = false, error: unknown;
-          edit.commit().then(() => { done = true; }, (e: unknown) => { done = true; error = e; });
+          // One slice: how the work is cut is not looked at here, and on a loaded machine many slices take many frames.
+          edit.commit({ budgetMs: 1e9 }).then(() => { done = true; }, (e: unknown) => { done = true; error = e; });
           for (let k = 0; k < 300 && !done; k++) { await new Promise((r) => setTimeout(r, 1)); engine.frame(scene, camera, now += 16); }
           assert.equal(error, undefined);
           assert.ok(done);
