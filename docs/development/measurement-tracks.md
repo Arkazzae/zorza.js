@@ -277,3 +277,24 @@ Measured on 29 December 2026 at `6e271b498` with Chrome 158 in gamescope on Linu
 node tools/build.ts
 node tools/shot.ts --page examples/screen-effects-check/index.html --url-params "backend=webgpu&cost=1" --timed --frames 3
 ```
+
+## Lighting 50,000 particles
+
+The [particle check](../../examples/particle-lights-check/cost.ts) emits 50,000 particles of 2 cm in one burst above a box. With the sun casting shadows, lighting the particles took the whole frame from 0.165 to 0.167 ms on WebGPU and from 0.201 to 0.213 ms on WebGL 2. Larger particles cover more pixels and can cost more.
+
+| High tier, 1920 × 1080 | WebGPU frame, ms | WebGPU main pass, ms | WebGL 2 frame, ms | Samples, WebGPU / WebGL 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Unlit particles, sun casting shadows | 0.165 | 0.138 | 0.201 | 371 / 60 |
+| Lit, sun without shadows | 0.155 | 0.128 | 0.205 | 370 / 25 |
+| Lit, sun without shadows and four point lights | 0.180 | 0.154 | 0.240 | 371 / 24 |
+| Lit, sun casting shadows | 0.167 | 0.140 | 0.213 | 367 / 32 |
+| Lit, sun casting shadows, two pushes and two swirls | 0.177 | 0.150 | 0.222 | 370 / 34 |
+
+These are median GPU times from five rounds in alternating order at `f1c8aacc3`, on the [same machine](#screen-effects-at-1080p). Each round leaves out 60 warm-up frames per variant. All clock samples in the measured windows were at P0. WebGL 2 reports only the whole frame. Its paced run dropped out of P0, so we used uncapped frames without pacing there. Fewer timer results arrived that way.
+
+Build once with `node tools/build.ts`. Use the [browser flags](gpu-testing.md) of each backend for its command.
+
+```sh
+node tools/shot.ts --page examples/particle-lights-check/index.html --url-params "cost=1&backend=webgpu&rounds=5" --frames 3 --timeout 220 --timed
+CHROME_FLAGS="$CHROME_FLAGS --disable-gpu-vsync --disable-frame-rate-limit" node tools/shot.ts --page examples/particle-lights-check/index.html --url-params "cost=1&backend=webgl2&rounds=5" --frames 3 --timeout 220
+```
