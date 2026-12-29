@@ -247,8 +247,14 @@ interface ViewState {
 interface Drawn {
   readonly stamp: number;
   readonly born: number;
-  readonly bundles: readonly (GPURenderBundle | null)[];
+  /** Early and late, a bundle for every RECORD_GROUPS of the source's groups that draws in the phase. */
+  readonly bundles: readonly GPURenderBundle[][];
+  /** How many of the source's groups are recorded; the view draws the source through them once all are. */
+  next: number;
 }
+
+/** Groups a bundle holds at most: the steps a source's recording is spread over frames by. */
+const RECORD_GROUPS = 32;
 
 /** What the pool's buffers have room for. */
 interface Room {
@@ -299,6 +305,11 @@ export class Occlusion implements StaticCuller {
   /** CPU milliseconds a frame spends taking waiting sources in; at least one is taken. */
   budget = 1;
   private spent = 0;
+  /**
+   * Whether the culling was made before the scene was first drawn and has drawn nothing since: then the first view
+   * records everything in its first frame, which is behind the loading screen.
+   */
+  private loading: boolean;
   /** What the last update() took, charged to the frame it ran in. */
   private updated = 0;
   /** The views served this frame: one that comes again begins the next. */
@@ -331,6 +342,8 @@ export class Occlusion implements StaticCuller {
     this.device = host.device;
     this.pipelines = pipelines;
     this.counters = counters;
+    // Every cull of the static chunks gives out a stamp, the views' too (renderer.ts orderNearFirst).
+    this.loading = scene.chunkMarkValue === 0;
     this.uf = new Float32Array(this.uniformData);
     this.uu = new Uint32Array(this.uniformData);
     // The build's buffers: the first of their labels, which a scene edit's chunks take again.
@@ -731,19 +744,31 @@ export class Occlusion implements StaticCuller {
     return true;
   }
 
-  /** The first source in the pool whose bundles the view has not, or has of an earlier state. */
-  private stale(s: ViewState): Source | undefined {
-    for (const source of this.sources.values()) {
-      if (!this.waiting.has(source) && s.drawn.get(source)?.stamp !== source.stamp) return source;
+  /**
+   * A source in the pool whose bundles the view has not, or has of an earlier state: that of the nearest such chunk in
+   * view (`visible` lists them nearest first; near chunks hide the most), else any.
+   */
+  private stale(s: ViewState, visible: Int32Array, count: number): Source | undefined {
+    const behind = (source: Source): boolean => !this.waiting.has(source) && !this.recorded(s, source);
+    for (let i = 0; i < count; i++) {
+      const source = this.sourceOf[visible[i]];
+      if (source !== undefined && behind(source)) return source;
     }
+    for (const source of this.sources.values()) if (behind(source)) return source;
     return undefined;
+  }
+
+  /** Whether the view has bundles of all the source draws now. */
+  private recorded(s: ViewState, source: Source): boolean {
+    const drawn = s.drawn.get(source);
+    return drawn !== undefined && drawn.stamp === source.stamp && drawn.next >= source.groups.length;
   }
 
   /**
    * Brings a view towards the pool: records bundles of the sources it lacks and takes waiting ones in, until the
    * frame's time for that is spent; what is left is drawn as without the culling and comes in later frames.
    */
-  private catchUp(s: ViewState, pass: ForwardPass): void {
+  private catchUp(s: ViewState, pass: ForwardPass, visible: Int32Array, count: number): void {
     if (this.served.has(pass)) {
       this.served.clear();
       this.spent = 0;
@@ -751,23 +776,32 @@ export class Occlusion implements StaticCuller {
     this.served.add(pass);
     this.spent += this.updated;
     this.updated = 0;
-    // A view's first frame has nothing to draw with until it has everything: a load step.
-    const budget = s.version < 0 ? Infinity : this.budget;
+    // A frame of play, a view's first one too, takes the budget: what is not recorded yet is drawn as without the culling.
+    const budget = this.loading ? Infinity : this.budget;
+    this.loading = false;
     let fresh = this.grow(s);
     let last = performance.now();
     for (;;) {
-      let source = this.stale(s);
+      let source = this.stale(s, visible, count);
       if (!source) {
         source = this.waiting.values().next().value;
         if (!source) break;
         this.take(source);
         fresh = this.grow(s) || fresh;
       } else {
-        // Records that changed hands start with no history.
-        if (!fresh && source.records > 0 && s.drawn.get(source)?.born !== source.born) {
-          this.device.queue.writeBuffer(s.visible, source.base * 4, new Uint32Array(source.records));
+        let drawn = s.drawn.get(source);
+        if (drawn?.stamp !== source.stamp) {
+          // Records that changed hands start with no history.
+          if (!fresh && source.records > 0 && drawn?.born !== source.born) {
+            this.device.queue.writeBuffer(s.visible, source.base * 4, new Uint32Array(source.records));
+          }
+          s.drawn.set(source, drawn = { stamp: source.stamp, born: source.born, bundles: [[], []], next: 0 });
         }
-        s.drawn.set(source, { stamp: source.stamp, born: source.born, bundles: [0, 1].map(phase => this.record(source!, phase, s.args[phase], s.order[phase])) });
+        const from = drawn.next, to = drawn.next = Math.min(source.groups.length, from + RECORD_GROUPS);
+        for (let phase = 0; phase < 2; phase++) {
+          const bundle = this.record(source, phase, s.args[phase], s.order[phase], from, to);
+          if (bundle !== null) drawn.bundles[phase].push(bundle);
+        }
       }
       const now = performance.now();
       this.spent += now - last;
@@ -783,7 +817,7 @@ export class Occlusion implements StaticCuller {
     const { world } = this.scene;
     const current = new Set<Source>();
     for (const source of s.drawn.keys()) if (!this.sources.has(source.instances)) s.drawn.delete(source);
-    for (const source of this.sources.values()) if (!this.waiting.has(source) && s.drawn.get(source)?.stamp === source.stamp) current.add(source);
+    for (const source of this.sources.values()) if (!this.waiting.has(source) && this.recorded(s, source)) current.add(source);
     if (s.covered.length < s.room.chunks) s.covered = new Uint8Array(s.room.chunks);
     s.covered.fill(0);
     s.kept.length = world.chunkCount;
@@ -809,10 +843,13 @@ export class Occlusion implements StaticCuller {
     s.version = this.version;
   }
 
-  /** A source's indirect draws of one phase as a bundle, encoded by encodeDraws with each draw turned indirect. */
-  private record(source: Source, phase: number, args: GPUBuffer, order: GPUBuffer): GPURenderBundle | null {
+  /** The indirect draws of one phase of a source's groups `from` to `to` as a bundle, encoded by encodeDraws with each draw turned indirect. */
+  private record(source: Source, phase: number, args: GPUBuffer, order: GPUBuffer, from: number, to: number): GPURenderBundle | null {
     const forward = this.host.forward;
-    if (source.testable === 0 || !source.groups.some(g => phase === 1 || g.occluder)) return null;
+    const draws = (i: number): boolean => source.groups[i].live > 0 && (phase === 1 || source.groups[i].occluder);
+    let some = false;
+    for (let i = from; i < to && !some; i++) some = draws(i);
+    if (source.testable === 0 || !some) return null;
     const device = this.device;
     const enc = device.createRenderBundleEncoder({
       label: `static.occlusion.${phase === 0 ? 'early' : 'late'}`, colorFormats: this.formats(), depthStencilFormat: DEPTH_FORMAT, sampleCount: forward.sampleCount,
@@ -835,7 +872,7 @@ export class Occlusion implements StaticCuller {
     source.groups.forEach((g, i) => {
       const size = Math.ceil(g.count / REGION) * REGION, at = place;
       place += size;
-      if (g.live === 0 || (phase === 0 && !g.occluder)) return;
+      if (i < from || i >= to || !draws(i)) return;
       binds[i] = device.createBindGroup({
         label: 'draw.static.occlusion', layout: forward.drawLayout,
         entries: [
@@ -899,7 +936,7 @@ export class Occlusion implements StaticCuller {
       this.update();
       this.updated = performance.now() - start;
     }
-    if (s.version !== this.version || s.behind) this.catchUp(s, pass);
+    if (s.version !== this.version || s.behind) this.catchUp(s, pass, vis.visible, vis.visibleCount);
     else if (this.served.has(pass)) {
       this.served.clear();
       this.spent = 0;

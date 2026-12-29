@@ -54,7 +54,9 @@ The culling pays when the GPU spends much of the frame on static geometry that i
 
 A commit needs no call. A removed chunk leaves the culling at once. A chunk that is new or changed is drawn whole, without a test, until the culling has taken it in. No frame misses an instance or draws one twice.
 
-Taking chunks in stops after about 1 ms of a frame and goes on in the next, so a big commit does not stall one frame. `stats.waiting` counts the chunks still drawn without a test. Creation, and a view's first frame, take everything at once. Each edited chunk keeps its own ranges, bundles and history.
+Taking chunks in stops after about 1 ms of a frame and goes on in the next, so a big commit does not stall one frame. `stats.waiting` counts the chunks still drawn without a test. Creation takes every chunk in at once. So does the first culled frame of a culling made before the scene was drawn, so make it behind the loading screen. Each edited chunk keeps its own ranges, bundles and history.
+
+A culling made during play, and a view that comes later, records its bundles at about 1 ms a frame too, the chunks nearest the camera first. What is not recorded yet is drawn without a test, so no frame misses an instance. A step is at most 32 groups, and the statics of `createScene` are culled once all their groups are recorded.
 
 A chunk that goes leaves ranges that later chunks take. When none fits, or most of the instance buffer is left unused, everything is laid out again at once, past the 1 ms. `stats.layouts` counts these. It costs about as much as switching the culling on, about 30 ms with 100,000 instances on a desktop.
 

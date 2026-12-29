@@ -2,7 +2,7 @@
 // it, and every frame's canvas must be byte-identical, the first frame of the culling and the first after each change
 // included: a jump with and without engine.cut(), a slit narrower than a pixel (at an odd size, so that one sample of a pixel may see through it), a door
 // moved and removed, hooked materials, an object spawned, a lower render scale, temporal antialiasing, a view's cut, a background added and removed, glass that splits the main pass, sun shadows cast by hidden boxes, two views
-// taking turns, a resize to odd sizes, several commits in one frame, remove(); with 4 samples (tier medium) and 1 (low). WebGL 2 draws the ordinary
+// taking turns, a resize to odd sizes, several commits in one frame, the culling made during play, remove(); with 4 samples (tier medium) and 1 (low). WebGL 2 draws the ordinary
 // way and says so. The last check drops every instance on purpose, to show that the comparison sees a missing object.
 import { createEngine, lookAt, type Tier } from '../../src/index.ts';
 import { createOcclusionCulling, type OcclusionCulling } from '../../src/occlusion/index.ts';
@@ -344,6 +344,15 @@ async function runIdle(tier: Tier): Promise<void> {
   on.close();
 }
 
+// Cubes in rows behind the wall, and every tenth before it. Each commit stands a little higher and further than the
+// one before it, so that no two faces of different colours share a plane, where the order of drawing would show.
+const cubes = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({
+  mesh: 0, scale: 0.15, materials: [(from + i) % PALETTE.length], group: from,
+  position: [
+    ((i % 40) - 20) * 0.25 + from * 0.3, 0.2 + (i % 7) * 0.2 + from * 0.013,
+    (i % 10 === 0 ? -2 - from * 0.2 : -6 - Math.floor(i / 280) * 0.3) - from * 0.017,
+  ] as Vec,
+}));
 /**
  * Several commits between two drawn frames, small ones that fit the culling's pool and then one that does not: the
  * frame that takes them in lays the pool out anew while it still has the small ones' boxes to compute.
@@ -365,15 +374,6 @@ async function runEdits(tier: Tier): Promise<void> {
       worst = Math.max(worst, differing(a, b));
     }
   };
-  // Cubes in rows behind the wall, and every tenth before it. Each commit stands a little higher and further than the
-  // one before it, so that no two faces of different colours share a plane, where the order of drawing would show.
-  const cubes = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({
-    mesh: 0, scale: 0.15, materials: [(from + i) % PALETTE.length], group: from,
-    position: [
-      ((i % 40) - 20) * 0.25 + from * 0.3, 0.2 + (i % 7) * 0.2 + from * 0.013,
-      (i % 10 === 0 ? -2 - from * 0.2 : -6 - Math.floor(i / 280) * 0.3) - from * 0.017,
-    ] as Vec,
-  }));
   await draw(6);
   const layouts = on.culling!.stats.layouts;
   // No frame is drawn while these are pending, so each publishes on the engine's timer.
@@ -394,6 +394,55 @@ async function runEdits(tier: Tier): Promise<void> {
   on.close();
 }
 
+/**
+ * Culling switched on over a scene that is already being drawn: it records a step a frame (here the least there is), and
+ * what it has not recorded yet is drawn as without the culling. Every frame on the way must be the picture without it.
+ */
+async function runLate(tier: Tier): Promise<void> {
+  const off = await open(tier, false, false, true), on = await open(tier, false, false, true);
+  const players = [off, on], label = `${tier} with the culling made during play`;
+  let worst = 0, frames = 0;
+  const draw = async (): Promise<void> => {
+    await new Promise(requestAnimationFrame);
+    const [a, b] = players.map((p) => {
+      lookAt(p.camera, ...FRONT[0], ...FRONT[1]);
+      p.engine.frame(p.scene, p.camera, p.tick());
+      return readCanvas(p.canvas);
+    });
+    worst = Math.max(worst, differing(a, b));
+    frames++;
+  };
+  // Every commit's chunks are recorded on their own, so there is something to spread.
+  for (const p of players) {
+    for (let from = 1; from <= 6; from++) {
+      const edit = p.scene.edit();
+      edit.addStatics(cubes(from, 40));
+      await edit.commit();
+    }
+  }
+  for (let i = 0; i < 6; i++) await draw();
+  const culling = await createOcclusionCulling(on.scene, { counters: true });
+  if (backend === 'webgpu') (culling as OcclusionCulling & { culling: { budget: number } }).culling.budget = 0;
+  frames = 0;
+  let waited = 0;
+  do {
+    await draw();
+    waited = Math.max(waited, culling.stats.waiting);
+    // The first frames may only make the depth readable, with nothing counted as waiting yet.
+  } while (frames < 200 && (frames < 3 || culling.stats.waiting > 0));
+  const took = frames;
+  for (let i = 0; i < 8; i++) await draw();
+  check(`${label}: same picture in every frame`, worst === 0, { differing: worst });
+  if (backend === 'webgpu') {
+    check(`${label}: taken in over frames, then all of it`, took > 4 && waited > 0 && culling.stats.waiting === 0, { frames: took, waited });
+    check(`${label}: hides`, culling.stats.hidden > 100, { hidden: culling.stats.hidden });
+  }
+  const errors = players.reduce((n, p) => n + p.engine.stats.gpuErrors + p.engine.stats.lateCompiles, 0);
+  check(`${label}: no GPU errors or late compiles`, errors === 0, { errors });
+  off.close();
+  on.close();
+}
+
 async function main(): Promise<void> {
   harness.stats.backend = backend;
   harness.stats.checks = checks;
@@ -406,6 +455,8 @@ async function main(): Promise<void> {
   await runIdle('low');
   await runEdits('medium');
   await runEdits('low');
+  await runLate('medium');
+  await runLate('low');
   finishChecks();
   const tick = () => { harness.frame++; requestAnimationFrame(tick); };
   tick();
