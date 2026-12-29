@@ -1285,13 +1285,13 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const volumes = scene.volumes;
   updateCameraSize(camera, w, h);
   // The scene depth is wanted by the screen hook, or by a read that waits (zorzajs/readback).
-  // A water in view reads the opaque depth; its prepare asks for the split the depth and colour come from.
+  // A water in view reads the opaque depth inside the split its prepare asks for, and nothing after the main pass.
   const wet = scene.water?.prepare(camera, view, t.time);
   // A camera view's post chain made no depth resolve for a water that came after it.
   if (wet && r.post.depth === null && r.forward.sampleCount > 1) r.post.depth = scene.water!.resolve();
-  // The screen hook's own pass has a condition of its own: a water or a read that waits wants the depth, not the hook.
+  // The screen hook's own pass has a condition of its own: a read that waits wants the depth, not the hook.
   const hooked = scene.screen?.values.def.depth === true && !view?.texture && !output;
-  const hookDepth = scene.onFrame?.(r, view) || wet || hooked;
+  const hookDepth = scene.onFrame?.(r, view) || hooked;
   const drawVolumes = volumes?.prepare(camera) === true;
   // Straight into the canvas (direct-pass.ts) when the scene can and nothing this frame needs the HDR scene colour: no
   // camera view or bench output, screen hook, background, particles, line set, glass, split request or post effect, full render
@@ -1310,7 +1310,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // The pass chain, in a view it has passes for.
   const chain = scene.chain !== null && !output && (!view?.texture || scene.chain.plan.textureViews) ? scene.chain : null;
   const screenDepth = (chain !== null && chain.claim(targets, !!view?.texture)) || hookDepth || (scene.outline?.depth as boolean);
-  if ((drawVolumes || screenDepth) && !targets.depthReadable) {
+  if ((drawVolumes || wet || screenDepth) && !targets.depthReadable) {
     targets.depthReadable = true;
     targets.canvasWidth = 0;
   }

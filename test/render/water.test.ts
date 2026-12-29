@@ -418,6 +418,24 @@ test('a water in view does not run a depth hook in a view into a texture', async
   }
 });
 
+test('a water alone resolves the depth once: nothing after the main pass reads it', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const scene = await engine.createScene(content);
+    await createWaters(scene, [{ bounds }]);
+    const camera = cameraAt(engine, 0, 4, 8), drawnPasses = passes(fake);
+    for (let i = 0; i < 3; i++) engine.frame(scene, camera, i * 16);
+    drawnPasses();
+    engine.frame(scene, camera, 64);
+    const all = drawnPasses();
+    assert.ok(all.includes('water'), all.join());
+    assert.equal(all.filter((label) => label === 'depth resolve').length, 1, all.join());
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally { fake.restore(); }
+});
+
 test('the waters of a scene with linear fog compile the fog text, and no others do', async () => {
   const fake = installFakeWebGpu();
   try {
