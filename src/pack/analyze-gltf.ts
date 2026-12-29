@@ -397,7 +397,7 @@ function readImages(r: Reader, findings: AnalysisFinding[]): ImageRecord[] {
     }
     // Colour type 0 or 2 without tRNS, and JPEG, have no alpha.
     const alpha = sniffed?.mimeType !== 'image/jpeg' && !(sniffed?.mimeType === 'image/png' && bytes && (bytes[25] === 0 || bytes[25] === 2));
-    const gpuBytes = gpuEstimate(width, height, mipLevels, !alpha && ![...usages[i]].some((u) => u.endsWith('normal')));
+    const gpuBytes = gpuEstimate(width, height, mipLevels, !alpha && ![...usages[i]].some((u) => u.toLowerCase().endsWith('normal')));
     if (bytes) chargeBytes(r.glb, bytes.length, `hashing images[${i}]`);
     return {
       index: i, name, width, height, gpuBytes,

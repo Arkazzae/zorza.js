@@ -3,6 +3,7 @@
 
 import { openPack } from '../asset/pack-reader.ts';
 import { PACK_FLAG_DEFLATE_TOC, PACK_HEADER_BYTES, UNORM16_MAX, VERTEX_OFFSET_POSITION, VERTEX_OFFSET_UV, type PackToc, type TocMaterial, type TocTextureRef } from '../asset/pack-format.ts';
+import { PLACEMENT_BYTES, STATIC_BYTES } from '../asset/placements.ts';
 import { slotRefs } from '../asset/texture-transform.ts';
 import {
   canonicalJson, complete, duplicates, finding, fullMipLevels, gpuEstimate, triangleAreas, uniqueNames, TexelDensity,
@@ -46,6 +47,19 @@ export async function analyzePack(bytes: Uint8Array, file: string, maxBytes: num
     items.push({ name, category, bytes: n });
   };
 
+  /** How often a mesh kept once is placed, and the largest factor of its copies on area; 1 and 1 for a baked mesh. */
+  const placed = (m: PackToc['meshes'][number]): { count: number; areaScale: number } => {
+    if (m.placements === undefined) return { count: 1, areaScale: 1 };
+    const raw = sections[m.placements], dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    const stride = m.placementRange ? STATIC_BYTES : PLACEMENT_BYTES;
+    const [first, count] = m.placementRange ?? [0, raw.byteLength / stride];
+    let volume = 0;
+    for (let at = first * stride; at < (first + count) * stride; at += stride) {
+      volume = Math.max(volume, Math.abs(dv.getFloat32(at + 28, true) * dv.getFloat32(at + 32, true) * dv.getFloat32(at + 36, true)));
+    }
+    const areaScale = volume ** (2 / 3);
+    return { count, areaScale };
+  };
   const meshNames = uniqueNames(toc.meshes.map((m) => m.name), 'mesh');
   const materialNames = uniqueNames(toc.materials.map((m) => m.name), 'material');
   const textureNames = uniqueNames(toc.textures.map((t) => t.name), 'texture');
@@ -58,11 +72,12 @@ export async function analyzePack(bytes: Uint8Array, file: string, maxBytes: num
       ...(m.morph ? [{ name: 'morph targets', section: m.morph.section }] : []),
     ];
     claim(`mesh ${meshNames[i]}`, 'geometry', [...streams.map((s) => s.section), m.indices]);
+    if (m.placements !== undefined && !claimed.has(m.placements)) claim('placements of shared meshes', 'instancing', [m.placements]);
     const attributes = streams.map((s) => ({ name: s.name, bytes: toc.sections[s.section].rawLength })).sort((a, b) => b.bytes - a.bytes);
     return {
       name: meshNames[i], triangles: m.indexCount / 3, vertices: m.vertexCount,
       streamBytes: attributes.reduce((n, a) => n + a.bytes, 0), indexBytes: toc.sections[m.indices].rawLength,
-      indexWidth: m.indexFormat === 'uint16' ? 2 : 4, placements: 1, attributes,
+      indexWidth: m.indexFormat === 'uint16' ? 2 : 4, placements: placed(m).count, attributes,
       materials: [...new Set(m.submeshes.map((s) => materialNames[s.material]))],
     };
   });
@@ -200,6 +215,7 @@ export async function analyzePack(bytes: Uint8Array, file: string, maxBytes: num
       for (let c = 0; c < 2; c++) uvs[v * 2 + c] = m.uv0Offset[c] + m.uv0Scale[c] * vertices.getUint16(at + VERTEX_OFFSET_UV + c * 2, true) / UNORM16_MAX;
     }
     const indices = meshIndices[k];
+    const { areaScale } = placed(m);
     for (const s of m.submeshes) {
       const material = toc.materials[s.material];
       const areas = triangleAreas(indices.subarray(s.firstIndex, s.firstIndex + s.indexCount), positions, uvs);
@@ -208,7 +224,7 @@ export async function analyzePack(bytes: Uint8Array, file: string, maxBytes: num
         if (m.skeleton >= 0 || material.uvBake || ref.texCoord !== 0) { density.skip(ref.texture); continue; }
         const scale = ref.transform ? Math.abs(ref.transform.scale[0] * ref.transform.scale[1]) : 1;
         const t = toc.textures[ref.texture];
-        density.use(ref.texture, areas.uv * scale, areas.surface, t.width * t.height, meshNames[k]);
+        density.use(ref.texture, areas.uv * scale, areas.surface * areaScale, t.width * t.height, meshNames[k]);
       }
     }
   }
@@ -265,7 +281,9 @@ export async function analyzePack(bytes: Uint8Array, file: string, maxBytes: num
     file, kind: 'pack', fileBytes: bytes.length, breakdown: items, assets, meshes, materials, variants, textures: textures.map((t) => t.report), animations, findings,
     notes: [
       ...tocNote,
-      'A pack has its placements baked: instancing and EXT_mesh_gpu_instancing are judged on the GLB it was packed from.',
+      toc.meshes.some((m) => m.placements !== undefined)
+        ? 'Meshes with placements are kept once and drawn once a copy; the others have their placements baked.'
+        : 'A pack has its placements baked: instancing and EXT_mesh_gpu_instancing are judged on the GLB it was packed from.',
       'Texel density is not judged for skinned meshes, baked UV transforms or second UV sets.',
     ],
   });

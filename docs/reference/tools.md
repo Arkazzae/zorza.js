@@ -307,7 +307,7 @@ Each finding names what it affects, the evidence and a way to check it.
 | `unused-data` | Meshes, materials, images, accessors, buffer views or pack sections nothing refers to |
 | `unsupported-extension`, `unsupported-image` | What the packer ignores or refuses |
 
-The texel density check assumes glTF units are metres. It leaves out skinned meshes and Draco primitives. Analyse the GLB for instancing: a pack has its placements baked.
+The texel density check assumes glTF units are metres. It leaves out skinned meshes and Draco primitives. Analyse the GLB for instancing: a pack has its placements baked, unless it was packed with `--shared-geometry` or `statics`. Then the copies are counted, and the largest one sets the texel density.
 
 `--json` prints schema `zorza-asset-analysis`, version 1: the `AssetAnalysis` record of [`analyzeAsset`](api/analyzer.md). `--max-bytes` sets the largest input, side files included; the default is 512 MiB. A glTF document can name files in its own folder and below only.
 
