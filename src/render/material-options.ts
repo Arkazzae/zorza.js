@@ -41,10 +41,10 @@ function validateImpostor(m: MaterialDesc, where: string): void {
   if (!has(m.colorTexture) || !has(m.ormTexture)) fail(`${where}: an impostor needs its colour atlas as colorTexture and its normal atlas (a linear RGBA texture, usage 'orm') as ormTexture`);
   if (m.alphaMode !== 'mask') fail(`${where}: an impostor draws in mask mode (its coverage against alphaCutoff), not ${String(m.alphaMode)}`);
   const not: [boolean, string][] = [
-    [m.hook !== undefined, 'a hook'], [m.clearcoat !== undefined && m.clearcoat !== null, 'clearcoat'], [m.glass !== undefined && m.glass !== null, 'glass'],
+    [m.hook !== undefined, 'hook'], [m.clearcoat !== undefined && m.clearcoat !== null, 'clearcoat'], [m.glass !== undefined && m.glass !== null, 'glass'],
     [m.specular !== undefined && m.specular !== null, 'specular'], [has(m.normalTexture) || has(m.emissiveTexture), 'normal or emissive texture'],
     [m.normalUv !== undefined || m.ormUv !== undefined || m.emissiveUv !== undefined || m.colorUv !== undefined || m.uvScaleOffset !== undefined || m.uvBaked !== undefined, 'texture placements'],
-    [(m.secondaryUv?.length ?? 0) > 0, 'a second UV set'], [(m.animatedUv?.length ?? 0) > 0, 'animated UVs'],
+    [(m.secondaryUv?.length ?? 0) > 0, 'second UV set'], [(m.animatedUv?.length ?? 0) > 0, 'animated UVs'],
   ];
   for (const [bad, what] of not) if (bad) fail(`${where}: an impostor takes no ${what}`);
 }
