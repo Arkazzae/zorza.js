@@ -97,3 +97,22 @@ CPU time of one engine frame, on a shared machine with a 0.1 ms clock, so prelim
 Those figures took everything in at the commit's first frame. Since then `update()` spends about 1 ms a frame. On city100k the 64 chunks are taken in over 9 or 10 frames. In two runs the worst frame of the 64-chunk commit added 1.2 and 2.5 ms; earlier runs without the last change added up to 4.8 ms. The 2.5 ms is the commit's own frame, where finding the 64 changes is not spread. A full layout, forced, took about 30 ms once.
 
 Open, for a quiet machine: the mean of frames without a commit, with the culling minus without, on interior rose from 0.065 ms to 0.17 and 0.21 ms when each source got bundles of its own (city100k: 0.13 before, 0.07 and 0.13 after). About 130 bundles instead of 2 is the likely cause and is not isolated; two runs without the culling on either side differ by up to 0.27 ms on some tracks. Repeat with `node bench/tracks/run.ts --mode occlusion --track interior --variant edits` and read `meanMs`, here and at `b2364408`'s `src/render/occlusion.ts`.
+
+## Cutoffs and their fade, 2026-12-29
+
+`--variant cutoff` plays a track with a size cutoff of 4 and 8 pixels, and `--variant fade` with the same cutoff fading. One loop of city100k at 960×540, on a shared machine, so preliminary:
+
+```
+node bench/tracks/run.ts --mode timed --track city100k --loops 1 [--backend webgl2] [--variant cutoff|fade]
+```
+
+| Backend, variant | GPU ms, median | CPU ms, median | Triangles |
+| --- | --- | --- | --- |
+| WebGPU, none | 0.59 | 0.4 | 396,360 |
+| WebGPU, cutoff | 0.75 | 0.4 | 396,360 |
+| WebGPU, fade | 0.67 | 0.4 | 396,360 |
+| WebGL 2, none | 2.16 | 5.0 | 352,872 |
+| WebGL 2, cutoff | 1.19 | 14.2 | 27,300 |
+| WebGL 2, fade | 1.20 | 13.6 | 83,940 |
+
+WebGPU draws this city's statics by chunk, and no chunk is ever that small, so those rows show only the price of the variant, within the noise here. On WebGL 2 every instance is judged alone. The fade keeps drawing what is inside the band, hence more triangles. The CPU time of judging 100,000 instances outweighs what the GPU saves, with and without the fade.
