@@ -134,7 +134,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       });
       const scene = await engine.createScene(
         { meshes: [bent(1)], materials: [{ name: 'm' }, { name: 'hooked', hook: 'tint' }], statics: [{ mesh: 0, scale: [1, 2, 1] }] },
-        { editable: true, hooks: [{ name: 'tint', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.attributes.bend; return o; }', glsl: 'void surface(inout SurfaceHookIn s) { s.base *= s.attributes.bend; }', attributes: { bend: 'f32' } }] },
+        { editable: true, hooks: [{ name: 'tint', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.attributes.bend; return o; }', attributes: { bend: 'f32' } }] },
       );
       const camera = engine.createCamera();
       let now = 0, done = false, error: unknown;
