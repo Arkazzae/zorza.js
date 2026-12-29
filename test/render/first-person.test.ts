@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
+import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { createDecals } from '../../src/decals/index.ts';
 import { createFirstPersonLayer } from '../../src/first-person/index.ts';
 import { createUpscaler } from '../../src/render/upscale.ts';
@@ -544,4 +545,90 @@ test('WebGL 2 draws the layer in its own depth range and rewrites it for the tem
     assert.equal(engine.stats.dynamicDraws, 3);
     assert.deepEqual(fake.misuse, []);
   } finally { engine.destroy(); }
+});
+
+/**
+ * A cluster mesh of `groups` pairs of leaf quads, each pair with a coarse quad: every second pair is too coarse for any
+ * view, so a cut is about one index range a pair.
+ */
+function clustered(name: string, groups: number): MeshDesc {
+  const positions: number[] = [];
+  const quad = (x0: number, x1: number): number[] => {
+    const f = positions.length / 3;
+    positions.push(x0, 0, 0, x1, 0, 0, x1, 0, 1, x0, 0, 1);
+    return [f, f + 2, f + 1, f, f + 3, f + 2];
+  };
+  const at = (k: number): number => (k / groups) * 4 - 2;
+  const leaves = Array.from({ length: groups * 2 }, (_, k) => quad(at(k / 2), at((k + 1) / 2)));
+  const coarse = Array.from({ length: groups }, (_, k) => quad(at(k), at(k + 1)));
+  const own = leaves.flat();
+  const mesh = buildMesh({ name, positions, indices: [...own, ...own, ...coarse.flat()] });
+  const clusters = [...leaves.map((_, k) => [-1, k >> 1, own.length + k * 6, 6]), ...coarse.map((_, k) => [k, -1, own.length * 2 + k * 6, 6])];
+  return {
+    ...mesh, submeshes: [{ ...mesh.submeshes[0], indexCount: own.length }],
+    clusterLod: {
+      pixelError: 1, radius: 3, groups: Float64Array.from(Array.from({ length: groups }, (_, k) => [0, 0, 0.5, 3, k % 2 ? 1e-9 : 10]).flat()),
+      clusters: Int32Array.from(clusters.flat()),
+    },
+  };
+}
+
+interface Drawing { list: { count: number; data: Uint32Array; ranges?: Uint32Array }; drawOrder: Uint32Array; itemInstance: Uint32Array }
+
+/** Every instance each world draw of the last frame draws, with what it draws it with. */
+function drawn(scene: Scene): string[] {
+  const { list, drawOrder, itemInstance } = (scene as unknown as { internal: { dynamic: Drawing } }).internal.dynamic;
+  const out: string[] = [];
+  for (let i = 0; i < list.count; i++) {
+    const [pipeline, group, geometry, first, count] = list.data.subarray(i * 5, i * 5 + 5);
+    const range = `${list.ranges![i * 2]}+${list.ranges![i * 2 + 1]}`;
+    for (let j = first; j < first + count; j++) out.push(`${pipeline} ${group} ${geometry} ${range} of ${itemInstance[drawOrder[j]]}`);
+  }
+  return out.sort();
+}
+
+test("cluster cuts beside the layer: the world's draws are those without it", async () => {
+  const cluster: SceneContent = {
+    meshes: [triangle('crate'), clustered('rock', 6), triangle('lamp'), buildMesh({
+      name: 'gun', positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2, 0, 1, 2, 0, 1, 2],
+    })],
+    materials: [{ doubleSided: true }, { alphaMode: 'blend', alpha: 0.5 }],
+  };
+  for (const backend of ['webgpu', 'webgl2'] as const) {
+    for (const rocks of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
+      const gl = backend === 'webgl2' ? createFakeGl({ extensions: ['EXT_color_buffer_float'] }) : null;
+      const engine = await createEngine(fake?.canvas ?? new FakeCanvas(gl!.gl, 64, 48).canvas, { backend, fixedDt: 1 / 60 });
+      try {
+        const scene = await engine.createScene(cluster, { maxLights: 8, maxInstances: 16 });
+        const camera = engine.createCamera({ position: [0, 4, 9], target: [0, 0, 0] });
+        for (let k = 0; k < rocks; k++) scene.add('rock', { position: [0, 0, -k] });
+        for (let k = 0; k < 3; k++) {
+          scene.add('crate', { position: [k, 1, 0] });
+          scene.add('lamp', { position: [k, 2, 0], materials: [1] });
+        }
+        draw(engine, scene, camera);
+        const without = drawn(scene), triangles = engine.stats.triangles;
+        assert.ok(without.length > rocks * 2 + 6, `a cut of many ranges: ${without.length}`);
+        scene.add('gun', { position: [0.2, 3.6, 8], visibility: 2 });
+        await createFirstPersonLayer(scene, options);
+        const counts: number[] = [];
+        if (gl !== null) {
+          const native = gl.gl as unknown as { drawElementsInstanced(...a: number[]): void };
+          const call = native.drawElementsInstanced.bind(native);
+          native.drawElementsInstanced = (...a) => { counts.push(a[1]); call(...a); };
+        }
+        for (let i = 0; i < 2; i++) {
+          counts.length = 0;
+          draw(engine, scene, camera);
+        }
+        const what = `${backend}, ${rocks} rocks`;
+        assert.deepEqual(drawn(scene), without, what);
+        // WebGL 2 counts the world's triangles alone.
+        assert.equal(engine.stats.triangles, triangles + (gl === null ? 3 : 0), what);
+        if (gl !== null) assert.equal(counts.filter((c) => c === 9).length, 1, `${what}: the layer is drawn once: ${counts}`);
+        assert.deepEqual(fake?.misuse ?? gl!.misuse, []);
+      } finally { engine.destroy(); fake?.restore(); }
+    }
+  }
 });
