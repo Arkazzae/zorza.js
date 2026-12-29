@@ -173,11 +173,9 @@ export class WebGpuLayer {
     const count = core.strip(dyn);
     dyn.stores.write(STORE_ORDER, 0, dyn.drawOrder.buffer, 0, count * 4);
     this.upload();
-    // The layer's glass reads the opaque colour, which only a split main pass makes.
-    if (glass && !pass.split) this.split(pass, t);
-    // Volumes composite after a main pass that does not split: after the layer then, whose lifted depth they read.
-    const volumes = pass.split ? null : pass.volumes;
-    if (volumes !== null) pass.volumes = null;
+    // The layer's glass reads the opaque colour, which only a split main pass makes. A medium splits it too: it is then
+    // composited between the parts, before the layer, whatever else is in view.
+    if ((glass || pass.volumes !== null) && !pass.split) this.split(pass, t, glass);
     const color = pass.split ? pass.colorB : pass.color, depth = pass.split ? pass.depthB : pass.depth;
     const colorStore = color.storeOp, depthStore = depth.depthStoreOp;
     color.storeOp = 'store';
@@ -188,17 +186,15 @@ export class WebGpuLayer {
     } finally {
       color.storeOp = colorStore;
       depth.depthStoreOp = depthStore;
-      if (volumes !== null) pass.volumes = volumes;
     }
     this.draw(encoder, pass, color, depth.view, t, colorStore, depthStore!);
     if (depthStore === 'store') this.lift(encoder, t);
-    volumes?.draw(encoder, t, false, pass.volumeHistoryFrames, pass.volumeMemory);
     return triangles + core.triangles;
   };
 
-  private split(pass: ForwardPass, t: RenderTargets): void {
+  private split(pass: ForwardPass, t: RenderTargets, glass: boolean): void {
     const r = this.r, scene = this.scene, depthStore = pass.depth.depthStoreOp!;
-    prepareSplit(r.device, r.cache, r.mem, pass, t, r.post, scene.split, r.knobs, false, true, scene.roughGlass?.mipPipeline ?? null);
+    prepareSplit(r.device, r.cache, r.mem, pass, t, r.post, scene.split, r.knobs, false, glass, glass ? scene.roughGlass?.mipPipeline ?? null : null);
     if (pass.split) pass.depthB.depthStoreOp = depthStore;
   }
 

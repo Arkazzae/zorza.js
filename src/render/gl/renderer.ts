@@ -941,7 +941,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const capture = req.force || req.depth || req.show || wantsDepth || chain?.plan.beforeVolumes || (glassInView && !req.skipBlended);
       // Volumes split the pass only for what would draw over them (forward-pass.ts prepareSplit overVolume); else they
       // composite onto the resolved colour after it.
-      const overVolume = (scene.forwardMode & GL_VOLUME_MASK) !== 0 || dyn.glassStart < dyn.list.count || fx !== null || scene.lines !== null;
+      // A first-person layer is drawn over the media, so they split the pass for it too.
+      const overVolume = (scene.forwardMode & GL_VOLUME_MASK) !== 0 || dyn.glassStart < dyn.list.count || fx !== null || scene.lines !== null
+        || scene.firstPerson !== undefined;
       const split = knobs.opaqueColor === 'exact' && (capture || (drawVolumes && overVolume) || (scene.forwardMode & GL_VOLUME_FADE) !== 0);
       const opaque = split && capture ? fitOpaque() : null, shown = req.show ? opaque : null;
       // A first-person layer takes its instances out of the world's draws; read first, for rough glass among them.

@@ -111,6 +111,11 @@ const content = (): SceneContent => ({
   statics: [{ mesh: 2, position: [0, 0, -5] }],
 });
 
+const medium = {
+  size: { width: 2, height: 2, depth: 2 }, position: [0, 0, 0] as [number, number, number], halfSize: [3, 3, 3] as [number, number, number],
+  medium: { scattering: [0.1, 0.1, 0.1] as [number, number, number], extinction: 2 }, density: new Uint8Array(8).fill(200),
+};
+
 /** A scene with a world crate and a weapon of the layer's bits, both before the camera. */
 async function populate(engine: Engine, material = 0, editable = false) {
   const scene = await engine.createScene(content(), { maxLights: 8, editable });
@@ -298,6 +303,51 @@ test('a layer of another scene of the engine draws its velocity, made before the
       assert.deepEqual(fake.misuse, [], order);
     } finally { engine.destroy(); fake.restore(); }
   }
+});
+
+test('a medium is composited before the layer, whatever else is in view; without one the pass stays whole', async () => {
+  for (const volumes of [undefined, [medium]]) {
+    await withEngine(async (engine, fake, passes) => {
+      (fake.device()!.limits as unknown as Record<string, number>).maxTextureDimension3D = 2048;
+      const scene = await engine.createScene(content(), { maxLights: 8, volumes });
+      scene.add('gun', { visibility: 2 }).position.set(0.2, -0.2, -0.5);
+      const camera = engine.createCamera();
+      await createFirstPersonLayer(scene, options);
+      for (let i = 0; i < 3; i++) draw(engine, scene, camera);
+      passes.length = 0;
+      draw(engine, scene, camera);
+      assert.equal(passes.includes('forward B'), volumes !== undefined, passes.join());
+      if (volumes !== undefined) assert.ok(passes.indexOf('volume composite') < passes.indexOf('first person'), passes.join());
+    });
+  }
+});
+
+test('WebGL 2: a medium is composited before the layer is drawn', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const gl = fake.gl as unknown as Record<string, (...a: never[]) => unknown>;
+  const texts = new Map<unknown, string>(), programs = new Map<unknown, string>(), events: string[] = [];
+  const wrap = (name: string, seen: (...a: unknown[]) => void): void => {
+    const call = gl[name].bind(gl);
+    gl[name] = (...a: unknown[]) => { seen(...a); return call(...a as never[]); };
+  };
+  wrap('shaderSource', (shader, text) => texts.set(shader, text as string));
+  wrap('attachShader', (program, shader) => programs.set(program, (programs.get(program) ?? '') + texts.get(shader)));
+  wrap('useProgram', (program) => {
+    const text = programs.get(program) ?? '';
+    if (/froxel|march|volume/i.test(text) && !text.includes('shadeSurface')) events.push('medium');
+  });
+  wrap('depthRange', (from) => { if (from !== 0) events.push('layer'); });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60 });
+  try {
+    const scene = await engine.createScene(content(), { maxLights: 8, volumes: [medium] });
+    scene.add('gun', { visibility: 2 }).position.set(0.2, -0.2, -0.5);
+    const camera = engine.createCamera();
+    await createFirstPersonLayer(scene, options);
+    for (let i = 0; i < 3; i++) draw(engine, scene, camera);
+    events.length = 0;
+    draw(engine, scene, camera);
+    assert.ok(events.includes('medium') && events.lastIndexOf('medium') < events.indexOf('layer'), events.join());
+  } finally { engine.destroy(); }
 });
 
 test('a glass part of the layer splits the main pass it reads from, and a blended one does not', async () => {
