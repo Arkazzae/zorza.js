@@ -108,3 +108,35 @@ test('many rings side by side nest in time that grows about linearly', () => {
   const small = time(5000), large = time(20000);
   assert.ok(large < 10 * small, `${small.toFixed(0)} ms for 5000 rings, ${large.toFixed(0)} ms for 20000`);
 });
+
+test('the steps of nesting come from the budget, grow with the points and not with their square, and run out by name', () => {
+  const ring = (n: number, r: number): Point[] => Array.from({ length: n }, (_, i) => [r * Math.cos(i * 2 * Math.PI / n), r * Math.sin(i * 2 * Math.PI / n)]);
+  const budget = { steps: 1 << 28 };
+  const [only] = nestContours([ring(20_000, 1000), ring(20_000, 900)], 'evenodd', budget);
+  assert.equal(only.holes.length, 1);
+  const used = (1 << 28) - budget.steps;
+  // Every point against every edge of the ring round it would be 20,000 × 20,000.
+  assert.ok(used > 20_000 && used < 5e6, `${used} steps`);
+  assert.throws(() => nestContours([ring(100, 10), ring(100, 9)], 'evenodd', { steps: 50 }), /the contours nest too finely: more than \d+ steps; raise the tolerance for curves, or simplify or split the shapes/);
+});
+
+test('a ring whose edges span its whole height keeps a few list entries an edge', () => {
+  // A comb of tall teeth round a small square: every long edge passes every band.
+  const comb: Point[] = [];
+  for (let i = 0; i < 20_000; i++) comb.push([i, 0], [i + 0.5, 1000]);
+  comb.push([20_000, -10], [0, -10]);
+  const budget = { steps: 1 << 28 };
+  const shapes = nestContours([comb, [[100.4, -8], [100.6, -8], [100.6, -5], [100.4, -5]]], 'evenodd', budget);
+  assert.equal(shapes.length, 1);
+  assert.equal(shapes[0].holes.length, 1);
+  assert.ok((1 << 28) - budget.steps < 2e6, `${(1 << 28) - budget.steps} steps`);
+});
+
+test('a spike of many points across the closing edge is cleaned in time that grows with them', () => {
+  const out: Point[] = Array.from({ length: 200_000 }, (_, i) => [200_000 - i, 0]);
+  const start = performance.now();
+  const shapes = nestContours([[...out, [0, 0], [0, 9], [-9, 9], [-9, 0], ...out.toReversed()]], 'nonzero');
+  assert.equal(shapes.length, 1);
+  assert.equal(shapes[0].getPoints().length, 4);
+  assert.ok(performance.now() - start < 3_000);
+});

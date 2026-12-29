@@ -224,3 +224,50 @@ test('an entity named after something every object has is left as written', () =
   const [element] = wrapped(`<rect ${BOX} id="&constructor;&toString;&__proto__;&amp;"/>`).elements;
   assert.equal(element.id, '&constructor;&toString;&__proto__;&');
 });
+
+// The bounds of one document. Each of these takes the reader without them many seconds, minutes or more memory than a
+// page has; the limits of time are many times what the case takes, so a loaded machine stays under them.
+const ringData = (n: number, r: number): string =>
+  `M${Array.from({ length: n }, (_, i) => `${(r * Math.cos(i * 2 * Math.PI / n)).toFixed(4)} ${(r * Math.sin(i * 2 * Math.PI / n)).toFixed(4)}`).join('L')}Z`;
+const doc = (body: string, head = ''): string => `${head}<svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+function within(seconds: number, run: () => void): void {
+  const start = performance.now();
+  run();
+  const took = (performance.now() - start) / 1000;
+  assert.ok(took < seconds, `took ${took.toFixed(1)} s`);
+}
+
+test('the points are counted over the whole document, not per element', () => {
+  // 70 circles of some 22,000 points each: every one is far under the limit, all of them over it.
+  assert.throws(() => svgShapes(doc('<circle r="1e7"/>'.repeat(100))), /more than \d+ points in the document; raise the tolerance for curves, or simplify or split the file/);
+});
+
+test('two nested loops in one short path nest in seconds', () => {
+  within(60, () => {
+    const { elements } = svgShapes(doc('<path d="M0 0C4e9 4e9 -4e9 4e9 0 0ZM0 1e6C3e9 3e9 -3e9 3e9 0 1e6Z"/>'));
+    assert.equal(elements[0].shapes.length, 1);
+    assert.equal(elements[0].shapes[0].holes.length, 0, 'both loops turn the same way, so the inner one is no hole');
+  });
+});
+
+test('two nested rings of 100,000 points give one shape with one hole', () => {
+  within(15, () => {
+    const [{ shapes }] = svgShapes(doc(`<path fill-rule="evenodd" d="${ringData(100_000, 1000)}${ringData(100_000, 900)}"/>`)).elements;
+    assert.equal(shapes.length, 1);
+    assert.equal(shapes[0].holes.length, 1);
+    assert.equal((shapes[0].holes[0] as readonly unknown[]).length, 100_000);
+  });
+});
+
+test('a long number in a length and many <!> are read in time that grows with their length', () => {
+  within(5, () => {
+    const { skipped } = svgShapes(doc(`<rect width="${'1'.repeat(100_000)}x" height="1"/>`));
+    assert.equal(skipped[0].reason, 'a length with a unit other than px');
+  });
+  within(5, () => assert.equal(svgShapes(doc('<rect width="2" height="1"/>', '<!>'.repeat(400_000))).elements.length, 1));
+});
+
+test('a doctype with an internal subset is still passed over', () => {
+  const { elements } = svgShapes(doc('<rect width="2" height="1"/>', '<!DOCTYPE svg [ <!ENTITY a ">"> ]>\n<!x>'));
+  assert.equal(elements.length, 1);
+});

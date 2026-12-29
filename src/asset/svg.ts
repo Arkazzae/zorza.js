@@ -6,7 +6,7 @@
 // are the document's user units. What it leaves out it lists.
 
 import { fail } from '../core/assert.ts';
-import { flattenCubic, nestContours, type FillRule, type Point } from './contours.ts';
+import { flattenCubic, nestContours, NEST_STEPS, type FillRule, type NestBudget, type Point } from './contours.ts';
 import type { OutlineShape } from './shape.ts';
 
 export type { FillRule, OutlineShape };
@@ -49,7 +49,11 @@ export interface SvgDocument {
 type Matrix = readonly [number, number, number, number, number, number];
 
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
+// For the whole document. A point costs about 120 bytes in the shapes returned and three times that while they are made,
+// so this is some 120 MB kept and 400 MB at the peak: as much as one element was let ask for, and more than a page on
+// a phone can give.
 const MAX_POINTS = 1 << 20;
+const TOO_MANY = 'raise the tolerance for curves, or simplify or split the file';
 const MAX_DEPTH = 256;
 
 const multiply = (m: Matrix, n: Matrix): Matrix => [
@@ -58,10 +62,15 @@ const multiply = (m: Matrix, n: Matrix): Matrix => [
   m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
 ];
 
+/** What one document may ask for, whatever its elements: points of its contours, and the steps of nesting them. */
+interface Budget extends NestBudget { points: number }
+
+const budgetOf = (): Budget => ({ points: MAX_POINTS, steps: NEST_STEPS });
+
 /** Collects contours drawn in local coordinates, as transformed points. */
 class Pen {
   readonly contours: Point[][] = [];
-  private points = 0;
+  private readonly budget: Budget;
   private current: Point[] | null = null;
   /** The current point and the subpath's start, in local coordinates. */
   x = 0;
@@ -73,7 +82,8 @@ class Pen {
   /** The most the matrix stretches a length, for the arc steps. */
   private readonly stretch: number;
 
-  constructor(m: Matrix, tolerance: number) {
+  constructor(m: Matrix, tolerance: number, budget: Budget) {
+    this.budget = budget;
     this.m = m;
     this.tolerance = tolerance;
     const [a, b, c, d] = m;
@@ -89,7 +99,7 @@ class Pen {
   }
 
   private grow(n: number): void {
-    if ((this.points += n) > MAX_POINTS) fail(`svg: more than ${MAX_POINTS} points; raise the tolerance`);
+    if ((this.budget.points -= n) < 0) fail(`svg: more than ${MAX_POINTS} points in the document; ${TOO_MANY}`);
   }
 
   move(x: number, y: number): void {
@@ -132,7 +142,7 @@ class Pen {
     const radius = Math.max(rx, ry) * this.stretch;
     const widest = 2 * Math.acos(Math.max(-1, 1 - this.tolerance / radius));
     const steps = Math.max(Math.ceil(Math.abs(sweep) / Math.min(widest, Math.PI / 2) - 1e-9), 1);
-    if (!(steps <= MAX_POINTS)) fail(`svg: more than ${MAX_POINTS} points; raise the tolerance`);
+    if (!(steps <= MAX_POINTS)) fail(`svg: more than ${MAX_POINTS} points in the document; ${TOO_MANY}`);
     const c = Math.cos(rotation), s = Math.sin(rotation);
     for (let i = 1; i < steps; i++) {
       const a = start + sweep * i / steps, px = rx * Math.cos(a), py = ry * Math.sin(a);
@@ -268,9 +278,9 @@ function settings({ tolerance = 0.1, flipY = true }: SvgOptions): { tolerance: n
 export function svgPathShapes(d: string, options: SvgPathOptions = {}): OutlineShape[] {
   const { tolerance, root } = settings(options);
   if (typeof d !== 'string') fail('svgPathShapes: d must be a string');
-  const pen = new Pen(root, tolerance);
+  const budget = budgetOf(), pen = new Pen(root, tolerance, budget);
   drawPath(pen, d);
-  return nestContours(pen.contours, options.fillRule ?? 'nonzero');
+  return nestContours(pen.contours, options.fillRule ?? 'nonzero', budget);
 }
 
 const ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -304,8 +314,9 @@ function* tags(svg: string): Generator<Tag> {
     if (svg.startsWith('<?', pos)) { pos = past('?>'); continue; }
     if (svg.startsWith('<!', pos)) {
       // A doctype may hold an internal subset in brackets.
-      const open = svg.indexOf('[', pos), close = svg.indexOf('>', pos);
-      if (open >= 0 && open < close) pos = svg.indexOf(']', open);
+      // The bracket is looked for up to the first > only: searching the whole text from each <! is quadratic.
+      const close = svg.indexOf('>', pos), open = close < 0 ? -1 : svg.slice(pos, close).indexOf('[');
+      if (open >= 0) pos = svg.indexOf(']', pos + open);
       if (pos < 0) fail('svg: unterminated doctype');
       pos = past('>');
       continue;
@@ -380,7 +391,8 @@ function property(tag: Tag, name: string): string | undefined {
 function length(tag: Tag, name: string, missing = 0): number | null {
   const value = tag.attributes.get(name)?.trim();
   if (value === undefined || value === 'auto') return missing;
-  const match = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(px)?$/.exec(value);
+  // Each digit can be read one way only: \d+\.?\d* tries every split of a run of digits that ends in something else.
+  const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(px)?$/.exec(value);
   return match ? Number(match[1]) : null;
 }
 
@@ -460,7 +472,7 @@ interface Scope {
 export function svgShapes(svg: string, options: SvgOptions = {}): SvgDocument {
   const { tolerance, root } = settings(options);
   if (typeof svg !== 'string') fail('svgShapes: svg must be a string');
-  const elements: SvgElement[] = [], skipped: SvgSkipped[] = [];
+  const elements: SvgElement[] = [], skipped: SvgSkipped[] = [], budget = budgetOf();
   const open: Scope[] = [];
   let seen = false;
   for (const tag of tags(svg)) {
@@ -494,10 +506,10 @@ export function svgShapes(svg: string, options: SvgOptions = {}): SvgDocument {
       else if (fill === 'none') reason = 'fill is none';
       else if (!scope.visible) reason = 'not visible';
       else {
-        const pen = new Pen(scope.matrix, tolerance);
+        const pen = new Pen(scope.matrix, tolerance, budget);
         reason = drawShape(pen, tag);
         if (reason === null) {
-          const shapes = nestContours(pen.contours, rule);
+          const shapes = nestContours(pen.contours, rule, budget);
           if (shapes.length === 0) reason = 'encloses no area';
           else elements.push({ element: tag.name as SvgElement['element'], id, fill, fillRule: rule, shapes });
         }
