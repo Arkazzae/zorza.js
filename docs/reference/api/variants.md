@@ -73,7 +73,8 @@ import { linkVariants, selectVariant, withVariants } from 'zorzajs/variants';
 
 const shop = withVariants(model);
 const content = await shop.pack.content([shop.name]);
-const scene = await engine.createScene(content);
+const { meshes, textures, materials } = content;
+const scene = await engine.createScene({ meshes, textures, materials });
 const counter = linkVariants(addAuthoredModel(scene, content, shop.name), content, shop.name);
 selectVariant(counter, 'Cobalt');
 ```

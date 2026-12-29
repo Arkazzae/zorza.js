@@ -63,7 +63,8 @@ saveScene(scene, { onOmitted: ({ what, count }) => console.warn(`${count} × ${w
 import { addSubtree, saveScene } from 'zorzajs/snapshot';
 
 const saved = saveScene(scene, { root: room });
-const copy = addSubtree(engine, scene, saved, { parent: house });
+const annex = scene.createGroup({ id: 'annex' });
+const copy = addSubtree(engine, scene, saved, { parent: annex });
 copy.remove();
 ```
 

@@ -36,9 +36,10 @@ Every option is checked when the function runs: a value out of range throws an `
 The color is the base color times one texture, given as the material's `hookTextures.matcap`. The texture is a picture of a lit sphere. It holds the whole look, so use the hook on an unlit material:
 
 ```ts
+import type { SceneContent } from 'zorzajs';
 import { matcap } from 'zorzajs/materials';
 
-const content = {
+const content: SceneContent = {
   meshes,
   textures: [{ usage: 'color', image: clayBitmap }],
   materials: [{ name: 'clay', unlit: true, wrap: 'clamp', hook: 'matcap', hookTextures: { matcap: 0 } }],

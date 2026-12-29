@@ -128,7 +128,9 @@ It counts as a texture of each such material: against the texture limit, and aga
 From 0.9.0 a hook declares values that the scene sets once for all of them, such as the sun's direction or a count of lamps. `shared` names them by type, at most 16 `vec4f` a hook, and the hook reads them as `s.globals.<name>` and `v.globals.<name>`:
 
 ```ts
-const floor = { name: 'floor', shared: { sun: 'vec3f', lampCount: 'f32' }, wgsl };
+import { setHookShared, type HookDesc } from 'zorzajs';
+
+const floor: HookDesc = { name: 'floor', shared: { sun: 'vec3f', lampCount: 'f32' }, wgsl };
 
 const scene = await engine.createScene(content, {
   hooks: [floor, wall],
