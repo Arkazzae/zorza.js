@@ -588,6 +588,8 @@ export interface RenderScene {
 export interface SceneStaticEdits {
   /** The live statics by chunk (static-edits.ts); replaced when an edit that touches chunks publishes. */
   chunks: StaticChunks;
+  /** The dynamic instance of each static drawn through the dynamic set (chunks.spawned), by content index. */
+  readonly handles: Map<number, number>;
   readonly chunkSize: number;
   /** SceneOptions.mergeStatics. */
   readonly merge: boolean;
@@ -703,6 +705,9 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
       checkSceneOpen(mem, 'createScene');
       scene.volumes = await createGpuVolumes(r, scene, opts.volumes);
       if (scene.volumes.caps.fade) scene.dynamicResources.bindCoverage = volumeDrawBinding(r.forward.features);
+      // development only {
+      (await import('./volume-warning.ts')).warnUnfadedBlends(content, scene.volumes.fields);
+      // } development only
     }
     // Temporal antialiasing's movers of the scene's kinds (morph targets, stretched instances), as load work.
     checkSceneOpen(mem, 'createScene');
@@ -1017,7 +1022,7 @@ async function buildRenderScene(
   if (optionsList) listed.set(optionsList);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
   const edits = initEdits === undefined ? null : initEdits({
-    content, materials, arena, twins, fogSpace, glassFallback, hookMap, fieldLayout, plan, chunkSize, noCast,
+    content, materials, arena, dynamic, twins, fogSpace, glassFallback, hookMap, fieldLayout, plan, chunkSize, noCast,
     merge: opts.mergeStatics !== false,
     world: {
       device, forward: r.forward, pipelines: scenePipelines, colorFormat, frameBindGroup, jointBuffer: staticJoints, morph, morphLayout: r.forward.morphDrawLayout,

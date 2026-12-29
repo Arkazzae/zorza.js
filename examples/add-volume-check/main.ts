@@ -1,6 +1,7 @@
 // zorzajs/volumes on both backends: a volume added to a running scene. Every picture after an add is compared, byte for
 // byte, with a fresh engine that loaded the same boxes: with and without MSAA, over targets whose depth nothing had read,
 // behind glass and volumeFade in a scene that reserved them, through volumeFade with a surfaceFrame hook, and beside a box that has already been moved.
+// And scene edits that place, replace and remove glass and volumeFade statics in a scene with a box, against a fresh build.
 //   node tools/build.ts && node tools/shot.ts --page examples/add-volume-check/index.html [--url-params backend=webgl2]
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { box } from '../../src/asset/primitives.ts';
@@ -133,6 +134,43 @@ async function main(): Promise<void> {
   const clear = await loaded(high, faded(), { volumes: [{ ...FOG, medium: { ...FOG.medium, extinction: 0 } }] });
   check('volumeFade takes a surfaceFrame hook', differs(stock.pixels, clear.pixels) > 1000 && differs(stock.pixels, hooked.pixels) === 0 && stock.errors + hooked.errors === 0,
     { fade: differs(stock.pixels, clear.pixels), hooked: differs(stock.pixels, hooked.pixels), errors: stock.errors + hooked.errors });
+
+  // Glass (material 1) and volumeFade (material 2) statics placed, replaced and removed by edits.
+  const base = content(true), panes = (list: [material: number, x: number, group: number][]): SceneContent => ({
+    ...base,
+    statics: [...base.statics!.slice(0, 2), ...list.map(([material, x, group]) => ({ mesh: 2, materials: [material], position: [x, 1.2, 2.5], group }))],
+  });
+  const e = await session(high, panes([[1, -2.4, 1], [2, 2.4, 2]]), { volumes: [FOG], editable: true });
+  e.picture();
+  const commit = async (edit: ReturnType<Scene['edit']>): Promise<Pixels> => {
+    let settled = false;
+    const done = edit.commit().finally(() => { settled = true; });
+    while (!settled) {
+      await new Promise(requestAnimationFrame);
+      e.draw();
+    }
+    await done;
+    return e.picture();
+  };
+  const steps: [string, [number, number, number][], (edit: ReturnType<Scene['edit']>) => void][] = [
+    ['placed', [[1, -2.4, 1], [2, 2.4, 2], [1, 0.6, 3], [2, -0.6, 4]], (edit) => {
+      edit.addStatics([{ mesh: 2, materials: [1], position: [0.6, 1.2, 2.5], group: 3 }, { mesh: 2, materials: [2], position: [-0.6, 1.2, 2.5], group: 4 }]);
+    }],
+    ['replaced', [[2, 2.4, 2], [1, 0.6, 3], [2, -0.6, 4], [2, -3, 5]], (edit) => {
+      edit.removeStatics(1);
+      edit.addStatics([{ mesh: 2, materials: [2], position: [-3, 1.2, 2.5], group: 5 }]);
+    }],
+    ['removed', [[1, 0.6, 3]], (edit) => { edit.removeStatics(2); edit.removeStatics(4); edit.removeStatics(5); }],
+  ];
+  for (const [name, left, stage] of steps) {
+    const edit = e.scene.edit();
+    stage(edit);
+    const after = await commit(edit);
+    const fresh = await loaded(high, panes(left), { volumes: [FOG], editable: true });
+    check(`glass and volumeFade statics ${name} by an edit draw as a fresh build`, differs(after, fresh.pixels) === 0 && e.errors() + fresh.errors === 0,
+      { pixels: differs(after, fresh.pixels), errors: e.errors() + fresh.errors });
+  }
+  e.close();
 
   // A second box, beside one that has been moved; two calls at once; a refused one.
   const moved = [0.8, 1.4, 0];

@@ -18,6 +18,8 @@ import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { prepareBundleBatches } from './forward-pass.ts';
+import { despawnDynamic, spawnStatics } from './dynamic-draws.ts';
+import { FRAME_VOLUME_FADE } from './forward-frame.ts';
 import { FEATURE_GLASS, FEATURE_VOLUME_FADE, type MaterialSet } from './materials.ts';
 import { checkHookedPlacement } from './hook-streams.ts';
 import { buildMeshArena, type GeometryTable } from './meshes.ts';
@@ -68,6 +70,10 @@ export interface PreparedStatics {
   readonly chunks: StaticChunks;
   /** Per touched chunk: its world of one chunk (null: the edit leaves it empty), what it made, and its merged meshes. */
   readonly recorded: readonly { readonly chunk: number; readonly world: StaticWorld | null; readonly objects: OwnedGpuObject[]; readonly merged: ChunkMerged[] }[];
+  /** Statics for the dynamic set, with their content indices; meshes as arena indices. */
+  readonly spawn: readonly { readonly index: number; readonly desc: ResolvedStatic }[];
+  /** Content indices of removed statics that the dynamic set draws. */
+  readonly despawn: readonly number[];
 }
 
 
@@ -108,12 +114,20 @@ export async function prepareStatics(
   // Streaming can reuse a retired row. Use the same placement as the mesh upload and commit.
   const arenaOf = (c: number): number => (c >= meshes.first && c < meshes.first + meshes.descs.length
     ? meshes.indices[c - meshes.first] : edits.meshArena[c] ?? -1);
+  const features = (s: ResolvedStatic, mesh: MeshDesc | undefined, mask: number): boolean =>
+    mesh?.submeshes.some((sm, j) => (materials.featuresOf[s.materials?.[j] ?? sm.material] & mask) !== 0) === true;
+  // As the build chooses (renderer.ts): a material that reads the scene's targets draws from the dynamic set.
+  const readers = FEATURE_GLASS | (scene.volumes !== undefined ? FEATURE_VOLUME_FADE : 0);
+  const spawns = (s: ResolvedStatic): boolean => features(s, content[s.mesh], readers);
   const added = descs.map((d, k) => {
     const s = resolveStatic(d), i = first + k;
     const why = content[s.mesh]?.clusterLod || content[s.mesh]?.clusterStream ? 'has a view-dependent cluster cut' : staticAxes(s.scale) !== null ? 'has a per-axis scale'
-        : content[s.mesh]?.submeshes.some((sm, j) => (materials.featuresOf[s.materials?.[j] ?? sm.material] & (FEATURE_GLASS | FEATURE_VOLUME_FADE)) !== 0) ? 'has a glass or volume-faded material'
-          : null;
+        : null;
     if (why !== null) fail(`scene edit: static ${i} ${why}, which an edit does not place yet; place it at createScene`);
+    // The volume readers and their pipelines are chosen when the scene loads (volume-pass.ts gpuVolumeMode).
+    if (scene.volumes !== undefined && (scene.frameSet & FRAME_VOLUME_FADE) === 0 && features(s, content[s.mesh], FEATURE_VOLUME_FADE)) {
+      fail(`scene edit: static ${i} has a volumeFade material, and the scene was made without one; give createScene a material with volumeFade: true`);
+    }
     // A hooked material on a mesh its hook cannot draw, as createScene refuses it.
     const mesh = content[s.mesh];
     mesh?.submeshes.forEach((sm, j) => {
@@ -122,12 +136,20 @@ export async function prepareStatics(
     });
     return s;
   });
-  for (const i of plan.removeStatics) {
-    if (st.chunks.spawned.has(i)) fail(`scene edit: static ${i} is drawn as a dynamic instance (glass or volume fade), which an edit does not remove yet`);
+  const despawn = plan.removeStatics.filter((i) => st.chunks.spawned.has(i));
+  const spawn = added.flatMap((s, k) => (spawns(s) ? [{ index: first + k, desc: { ...s, mesh: arenaOf(s.mesh) } }] : []));
+  // The publish point spawns them and must not fail; a removed one's slot is free only after the next frame.
+  const set = scene.dynamic;
+  if (spawn.length > set.maxSlots - set.count + set.freeCount) {
+    fail(`scene edit: no instance slot for ${spawn.length} glass or volume-faded statics; raise SceneOptions.maxInstances`);
+  }
+  // A mesh the build merged everywhere was never uploaded.
+  for (const { index, desc } of spawn) {
+    if (meshes.arena.uploaded[desc.mesh] === 0) uploadLate(r, scene, meshes, mem, content[added[index - first].mesh], desc.mesh);
   }
   // Read from the set as the edit leaves it: a slot it gives a material, or one past a grown set's old room.
   const noCast = (m: number): boolean => st.noCast(materials, m);
-  const { chunks, touched } = editStaticChunks(st.chunks, content, first, added, plan.removeStatics, st.chunkSize, noCast, replaced);
+  const { chunks, touched } = editStaticChunks(st.chunks, content, first, added, plan.removeStatics, st.chunkSize, noCast, replaced, spawns);
   const mergeable = (m: number): boolean => st.mergeable(materials, m);
   const recorded: PreparedStatics['recorded'][number][] = [];
   for (const c of touched) {
@@ -174,7 +196,7 @@ export async function prepareStatics(
     if (scene.shadows.viewCount > 0) recordShadowBundles(world, r.device, r.shadowPipelines!.depth, scene.shadows.currentGroup!, materials.shadowBindGroups);
     recorded.push({ chunk: c, world, objects: [...mem.owned.keys()].filter((o) => !before.has(o)), merged });
   }
-  return { chunks, recorded };
+  return { chunks, recorded, spawn, despawn };
 }
 
 /** `targets` (morph targets per arena mesh) with zeros up to `n` meshes. */
@@ -256,6 +278,14 @@ export function publishStatics(r: Renderer, scene: RenderScene, p: PreparedStati
   if (b[0] <= b[3]) w.bounds.set(b);
   if (filler !== null) prepareBundleBatches(r.fpass, count, filler);
   w.tree?.update(w.chunkAabb, count, p.recorded.map((c) => c.chunk));
+  for (const i of p.despawn) {
+    despawnDynamic(scene.dynamic, st.handles.get(i)!);
+    st.handles.delete(i);
+  }
+  if (p.spawn.length > 0) {
+    const slots = spawnStatics(scene.dynamic, scene.arena, scene.materials, p.spawn.map((s) => s.desc), p.spawn.map((_, k) => k));
+    slots.forEach((slot, k) => st.handles.set(p.spawn[k].index, scene.dynamic.handles[slot]));
+  }
   // Every shadow view draws its static casters again at its next update.
   scene.shadows.staticValid.fill(0);
   st.chunks = p.chunks;

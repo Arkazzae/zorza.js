@@ -43,7 +43,7 @@ import type { HookDef } from '../hook-core.ts';
 import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget, editHooksOf, hookMeshProblem, writeHookVertices } from '../hook-streams.ts';
 import type { FogSpace } from '../fog.ts';
 import {
-  buildResolvedMaterialTables, declaresOptional, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_IMPOSTOR, materialFeatures, materialFeatures2,
+  buildResolvedMaterialTables, declaresOptional, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR, materialFeatures, materialFeatures2,
   type MaterialSet, type MaterialTables,
 } from '../materials.ts';
 import { markAllParams, withCapacity } from '../material-options.ts';
@@ -53,7 +53,7 @@ import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from '../sort.ts';
 import { staticAxes } from '../static-merge.ts';
 import { strideOf } from '../vertex-layout.ts';
 import { glHookTools } from './hook-tools-gl.ts';
-import { dropVariants, ensureVariant, finishVariants, loadVariantText, optionsOf, startVariants, unsupportedFeatures } from './programs.ts';
+import { dropVariants, ensureVariant, finishVariants, loadVariantText, optionsOf, startVariants, unsupportedFeatures, GL_VOLUME_FADE } from './programs.ts';
 import { uploadGlTextureList } from './texture-upload.ts';
 import { glGroupKeys, makeGlMaterialGroup, type GlMaterialGroup, type GlRenderScene, type GlSceneHost } from './scene.ts';
 import { growGlTable, type GlTable } from './tables.ts';
@@ -667,6 +667,11 @@ function prepareGlStatics(
     mesh.submeshes.forEach((sm, j) => {
       const c = d.materials?.[j], s = c === undefined ? sm.material : slot(c, where);
       checkGlHooked(scene, edits, materials, mesh, s, c ?? contentAt(edits, plan, materials, s), where);
+      // The volume readers and their programs are chosen when the scene loads (volume-pass.ts glVolumeMode).
+      if (scene.volumes !== undefined && (scene.forwardMode & GL_VOLUME_FADE) === 0
+        && ((materials?.tables.featuresOf ?? scene.materials.featuresOf)[s] & FEATURE_VOLUME_FADE) !== 0) {
+        fail(`${where} has a volumeFade material, and the scene was made without one; give createScene a material with volumeFade: true`);
+      }
     });
     return {
       ...d, mesh: a, position: d.position ?? [0, 0, 0], rotation: d.rotation ?? [0, 0, 0, 1], scale: d.scale ?? 1,
