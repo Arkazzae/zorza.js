@@ -35,7 +35,7 @@ import { fitGlStaticBounds } from './static-plan.ts';
 import { leaveSceneLine, prepareInLine } from '../scene-line.ts';
 import { type MeshNames, despawnDynamic, liveSlot, setDynamicScale, spawnStatics } from '../dynamic-draws.ts';
 import { forgetMesh, markReplaced, refreshMeshRecords } from '../edit-dynamic.ts';
-import { addedTextures, checkApplied, uploadedTextureBytes, writeMaterialSlots, type EditField } from '../edit-apply.ts';
+import { addedTextures, changesCuts, checkApplied, uploadedTextureBytes, writeMaterialSlots, type EditField } from '../edit-apply.ts';
 import { freeArenaMesh, markHookRows, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
 import { checkImpostorEdit } from '../impostor-checks.ts';
@@ -790,7 +790,8 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
   for (const u of plan.updateMeshes) edits.meshes[u.index] = { ...u.desc, submeshes: edits.meshes[u.index]!.submeshes };
   // Casters drawn from vertices, materials or textures that changed: every shadow view draws its casters again.
   if (plan.updateMeshes.length > 0 || (meshes !== null && meshes.replaced.length > 0)
-    || prepared.textures.length > 0 || prepared.regroups.length > 0 || m !== null) scene.shadows.staticValid.fill(0);
+    || prepared.textures.length > 0 || prepared.regroups.length > 0 || m !== null
+    || changesCuts(plan, edits.materials, scene.materials.alphaOf)) scene.shadows.staticValid.fill(0);
   // Casters came, went or changed: each shadow view asks again whether its static cache pays (shadow-cache.ts).
   if (prepared.statics.length > 0 || plan.removeStatics.length > 0 || plan.updateMeshes.length > 0 || meshes !== null || m !== null) scene.shadows.cache?.decided.fill(-1);
   // The statics: removed ones despawned, added ones spawned, each a dynamic instance as the build's are.
