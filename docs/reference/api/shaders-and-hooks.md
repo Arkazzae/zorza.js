@@ -233,6 +233,8 @@ The sun is a directional light: its `index` is its own place in the list, like a
 
 Baked visibility for each lamp uses `index`. Here a room's meshes carry how much of each of its four lamps reaches each vertex, and the material names the four:
 
+On a [first-person layer with shadows of its own](first-person.md#shadows-of-its-own), `shadow` is the layer's map and `color` carries the world's share.
+
 ```wgsl
 // params: { lamps: 'vec4f' }, the four lamps' Light.index; attributes: { visibility: 'vec4f' }.
 fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f {
