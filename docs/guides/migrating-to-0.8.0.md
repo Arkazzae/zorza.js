@@ -147,8 +147,10 @@ With `ResizeObserver`, a page canvas without width or height attributes follows 
 
 | 0.7.2 | 0.8.0 |
 | --- | --- |
-| `createWaterScreen(options)` | `const lake = createWater(options)` returns immediately. Pass `water: lake` beside `meshes` in the first argument of `engine.createScene`. |
-| `WaterScreenOptions`, `WaterScreenOptions.slope` | `WaterOptions`, `waves`. Change a field directly, for example `lake.height += 0.01`. |
+| `createWaterScreen(options)` | From 0.9.0, `await createWaters(scene, [options])` from `zorzajs/water`, after `createScene`; `list[0]` has the live fields. |
+| `WaterScreenOptions`, `WaterScreenOptions.slope` | From 0.9.0, `WaterDesc` of `zorzajs/water`, and `waves`. Change a field directly, for example `lake.height += 0.01`. |
+
+In 0.9.0 `sky` defaults to `null`, which reflects the scene's environment, and `scatter` sets the light of the water itself. Version 0.8 reflected and tinted with `[0.32, 0.51, 0.74]`.
 
 ### Screen hooks
 

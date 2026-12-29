@@ -29,7 +29,7 @@ All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/phy
 | --- | --- |
 | [Load a .glb from an address](api/packer.md#loadglb) | **Experimental.** `await loadGlb(url, { worker?, pack?, signal? })` from `zorzajs/pack` returns `{ name, pack, warnings, events }`. It packs on a worker it starts and terminates itself; a page that refuses the worker packs on its own thread with one warning. Read the meshes with `await model.pack.content()`. |
 | [Pack GLB files in the page](api/packer.md) | **Experimental.** `buildPack(inputs, options?)` from `zorzajs/pack` returns `{ bytes, toc, stats, warnings }` synchronously. Open `bytes` with `openPack`. An input it cannot pack throws `GlbError`, which extends `PackError`. Without `options.codecs` it uses its own inflate and deflate. |
-| [Draw water over a bed](api/shaders-and-hooks.md#water-over-an-opaque-bed) | **Experimental.** `createWater({ bounds, ... })` returns a `Water` at once. Give it to `createScene` beside `meshes` as `water`, supply the bed and banks as opaque geometry, and write its fields (`river.height = 0.5`) at any time. |
+| [Draw water over a bed](api/water.md) | **Experimental.** `await createWaters(scene, [{ bounds, ... }])` from `zorzajs/water` returns `{ list, remove }`. Supply the bed and banks as opaque geometry; write a water's fields at any time and call `ripple(x, z)` where a drop falls. |
 | [Drive fog and clouds from time](api/volumes-and-atmosphere.md#shared-atmosphere) | **Experimental.** `createAtmosphere(options)` returns `volume` and `lights` for the scene. Call `update(seconds, scene)` before each frame. `budget: true` bounds the work per update; `fieldTime` and `pendingCells` report the published field and the one in progress. |
 | [Update GI as meshes move](api/gi.md#spatial-updates) | `createDynamicDiffuseGi(options)` from `zorzajs/gi`. Its `update(maxProbes)` returns `rangeCount` spans in `starts` and `counts`; upload each with `scene.updateIrradianceGrid`, passing `offsets` as well. Both producers take `sky` and `bounces` (0–8) and have `setSky` and `setMeshEmission`. |
 | [Resolve a view on its own](api/camera-and-views.md#camera-views-and-portals) | Set `temporalScale` on a `CameraView`: 1 for its own TAA, 0.5–1 on a texture view to upscale. `list.temporal(i)` returns history age, jitter and raster size, or `null`. Check `engine.caps.taa` first. |
@@ -90,7 +90,7 @@ nodeWorldPose(scene, object, animInstance, joint, out, offset = 0) -> boolean   
 
 // Scene content & options
 SceneContent { meshes: MeshDesc[]; textures?: TextureDesc[]; materials?: MaterialDesc[]; statics?: StaticInstanceDesc[]; lights?: LightDesc[] }
-SceneInput extends NamedContent with optional meshes, models?: Record<string, LoadedModel>, water?: Water and statics that can also take { model }
+SceneInput extends NamedContent with optional meshes, models?: Record<string, LoadedModel> and statics that can also take { model }
   // meshes, materials and lights accept lists or records keyed by name
 loadModel(url, { name?, init? }?) -> Promise<LoadedModel>   // experimental
 ModelScene.add(model: K, options?) -> ModelInstance   // clips, playing, play(name, options?), stop(options?), joint(name), setGraph(desc), params, trigger(name)
@@ -142,8 +142,8 @@ ShaderDesc { name; wgsl: 'fn vertex(v: MaterialVertexIn) -> MaterialVertexOut' a
 scene.materials[material].params[name] = value   // a hook parameter of everything drawn with the material
 ScreenHookDesc { name; wgsl: 'fn distort(c: ScreenHookIn) -> vec2f', 'fn grade(c, hdr) -> vec3f' and/or 'fn display(c, color) -> vec3f'; depth? = false; params? (≤ 16 floats) }   // SceneOptions.screen, screenParams; scene.screen!.params[name] = value
   // depth: true adds sceneDepthAt(uv), sceneWorldAt(uv, depth), sceneProject(world); runs before TAA, DoF and bloom; no display
-createWater({ bounds: [minX, minZ, maxX, maxZ], height? = 0, waves? = 0.035, reach? = 24, foam? = 0.12, refraction? = 0.65, reflectance? = 0.0204,
-  absorption? = [0.58, 0.16, 0.09], sky? = [0.32, 0.51, 0.74] | '#rrggbb' }): Water   // experimental; createScene({ meshes, …, water }); every option is a live field
+createWaters(scene, [{ bounds | outline: [x, z, …], height? = 0, waves? = 0.035, reach? = 24, foam? = 0.12, refraction? = 0.65, reflectance? = 0.0204,
+  absorption?, sky? = null, scatter?, depth?, visibility?, rings?, mirror?: { texture, camera } }]): Promise<{ list: Water[], remove() }>   // experimental, zorzajs/water; water.ripple(x, z, strength? = 1)
 createAtmosphere({ position, halfSize, size, medium, cloudBase, cloudTop, sun, fog? = 0, coverage? = 0, growth? = 0, wind? = [0, 0], acceleration? = [0, 0],
   fronts? (≤ 2), detailSize?, flash?, localLightSteps?, budget?: cells | true (12,288) }): Atmosphere   // experimental; SceneOptions.volumes: [volume]
 Atmosphere: volume, lights, update(seconds, scene?, volumeIndex = 0, flashIndex = 1) -> bytes, fieldTime, pendingCells, coverageAt(x, z), densityAt(x, y, z), transmittance(from, to, steps = 64)

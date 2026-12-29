@@ -25,7 +25,8 @@ For the export names available from each package entry, see the [runtime export 
 | [Cluster LOD](api/cluster-lod.md) | `zorzajs/cluster-lod` | Per-camera detail, depth culling, paged meshes and GI proxies |
 | [Diffuse GI](api/gi.md) | `zorzajs/gi`, `zorzajs/gi/worker`, `zorzajs` | Synchronous and worker-backed diffuse GI producers, lightmap baking and irradiance grids |
 | [GPU ray queries](api/gi-rays.md) | `zorzajs/gi/rays` | **Experimental.** The tracing core's scene traced by a WGSL compute shader |
-| [Shaders, hooks, and water](api/shaders-and-hooks.md) | `zorzajs` | Portable material hooks, custom material definitions, screen hooks, depth hooks, and experimental `createWater` |
+| [Shaders and hooks](api/shaders-and-hooks.md) | `zorzajs` | Portable material hooks, custom material definitions, screen hooks and depth hooks |
+| [Water](api/water.md) | `zorzajs/water` | Flat waters with their own shapes, rings and reflections (experimental) |
 | [Volumetric media](api/volumes-and-atmosphere.md#volumetric-media) | `zorzajs` | **Experimental.** Density fields, `createAtmosphere`, shadows, local lights, glass and volume packs |
 | [Particles](api/particles.md) | `zorzajs` | `Particles`, `EmitterOptions`, `ParticleKindDesc` |
 | [World streaming](api/streaming.md) | `zorzajs` | `createWorldStreamer`, `distancePolicy`, `heightPolicy`, `createSceneStreamTarget`, `WorldStreamer`, `EditStreamTarget` |

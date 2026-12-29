@@ -14,6 +14,6 @@
     "docs/reference/api/modules.md": { "cells": 3 },
     "docs/reference/api/scene-options.md": { "cells": 4 },
     "docs/reference/api/scene.md": { "cells": 11 },
-    "docs/reference/api/shaders-and-hooks.md": { "paragraphs": 8, "cells": 9, "sentences": 4 }
+    "docs/reference/api/shaders-and-hooks.md": { "paragraphs": 7, "cells": 9, "sentences": 4 }
   }
 }

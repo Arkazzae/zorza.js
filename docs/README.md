@@ -45,7 +45,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Backgrounds](guides/backgrounds.md) | Screen images, turning skies and background hooks |
 | [Decals](guides/decals.md) | Bullet marks, soot, stains and footprints on whatever is hit |
 | [Captured environments](guides/captured-environments.md) | Reflections and probes captured from the scene |
-| [Water, atmosphere, and volumetric media](guides/water-and-atmosphere.md) | Experimental `createWater`, depth screen hooks, `createAtmosphere` clouds/weather, and `SceneOptions.volumes` |
+| [Water, atmosphere, and volumetric media](guides/water-and-atmosphere.md) | Experimental `zorzajs/water`, depth screen hooks, `createAtmosphere` clouds/weather, and `SceneOptions.volumes` |
 | [Particles](guides/particles.md) | GPU billboard kinds, emitters, shapes, ground bounce, soft particles, sorting |
 | [Post-processing and quality tiers](guides/post-processing-and-quality.md) | Tone mapping, bloom, DoF, auto exposure, LUTs, dynamic resolution, tier knobs |
 
@@ -122,7 +122,8 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Packer API](reference/api/packer.md) | Experimental `zorzajs/pack` and `zorzajs/pack/worker`: `buildPack` and `createPackWorkers` |
 | [Asset analyzer](reference/api/analyzer.md) | `zorzajs/pack/analyze`, behind `zorzajs analyze` |
 | [Pack reader API](reference/api/pack-reader.md) | `zorzajs/asset`: `fetchPackStream`, `openPack`, `placeModel`, and `packLevel` |
-| [Shaders and hooks API](reference/api/shaders-and-hooks.md) | Portable material hooks, custom definitions, screen hooks, depth hooks, and `createWater` |
+| [Shaders and hooks API](reference/api/shaders-and-hooks.md) | Portable material hooks, custom definitions, screen hooks and depth hooks |
+| [Water API](reference/api/water.md) | `createWaters`: shapes, live fields, rings, mirror views |
 | [Compute passes API](reference/api/compute.md) | `zorzajs/compute`: declared buffers, WebGPU compute passes, their WebGL 2 path, and buffers drawn as lines. Guide: [compute passes](guides/compute.md) |
 | [Volumetric media](reference/api/volumes-and-atmosphere.md#volumetric-media) | Experimental density fields, `createAtmosphere`, shadows, local light sampling, glass and packs |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
