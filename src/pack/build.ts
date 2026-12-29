@@ -243,6 +243,12 @@ export interface BuildOptions {
    * the file (its GLB and the sidecar files it brings) between a floor and a cap (glb.ts defaultBudget). Default: those.
    */
   budget?: PackBudget;
+  /**
+   * A pack whose textures this one shares: `toc` of the opened library (openPack), and the `name` this pack records and
+   * the reader's messages give. An image the library holds in the same way (same bytes, same uses, same block families
+   * and footprint) is left out, and Pack.content then needs the library (PackContentOptions.library). Default: none.
+   */
+  library?: { readonly name: string; readonly toc: PackToc };
 }
 
 

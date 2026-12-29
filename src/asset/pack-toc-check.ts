@@ -301,7 +301,7 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
     oneOf(t.mimeType, `${p}.mimeType`, ['image/png', 'image/jpeg', 'image/webp', 'image/avif'] as const);
     const variants = t.variants === undefined ? [] : arr(t.variants, `${p}.variants`);
     if (t.section === -1) {
-      if (variants.length === 0) fail(`${p}.section`, 'is −1 (no image) but the texture has no variants');
+      if (variants.length === 0 && !toc.library) fail(`${p}.section`, 'is −1 (no image) but the texture has no variants');
     } else sectionKind(t.section, `${p}.section`, 'image');
     int(t.width, `${p}.width`, 0, 1 << 16);
     int(t.height, `${p}.height`, 0, 1 << 16);

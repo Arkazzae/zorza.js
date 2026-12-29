@@ -14,6 +14,7 @@ import {
 } from './texture-variants.ts';
 import { impostorMipChain } from './impostor.ts';
 import { inImage } from './build-state.ts';
+import { libraryImages } from './library.ts';
 import type { PackBuild } from './build-state.ts';
 import type { EncodedTexture, PreparedTexture, TextureVariantStats } from './build.ts';
 
@@ -34,12 +35,16 @@ export interface PlannedVariants {
   readonly leaveOut: boolean;
   readonly steps: readonly ImageStep[];
   readonly textures: readonly PreparedTexture[];
+  /** Images left in the library (BuildOptions.library), by index: no variants and no image section here. */
+  readonly shared: ReadonlySet<number>;
 }
 
 /** The variants as stored: their sections per image, the image sections left out, and their stats. */
 export interface StoredVariants {
   readonly variantSections: { format: TocTextureVariant['format']; seq: number; width: number; height: number; levels: { offset: number; length: number }[] }[][];
   readonly dropped: ReadonlySet<number>;
+  /** PlannedVariants.shared. */
+  readonly shared: ReadonlySet<number>;
   readonly textureVariants: TextureVariantStats[];
 }
 
@@ -81,8 +86,10 @@ export function planVariantsOf(build: PackBuild): PlannedVariants {
   }
   const steps: ImageStep[] = [];
   const toEncode: PreparedTexture[] = [];
+  const shared = libraryImages(build);
   if (families.length > 0 || givenVariants.length > 0) {
     for (let i = 0; i < images.images.length; i++) {
+      if (shared.has(i)) continue;
       const img = images.images[i], given = givenVariants[i] ?? [];
       const uses = imageUses(img.usages);
       const later = { warnings: [] as string[] };
@@ -153,7 +160,7 @@ export function planVariantsOf(build: PackBuild): PlannedVariants {
       toEncode.push({ plan, file: modelFiles[imageModel[i]].file, name: img.name });
     }
   }
-  return { families, leaveOut, steps, textures: toEncode };
+  return { families, leaveOut, steps, textures: toEncode, shared };
 }
 
 /** The variants of every image stored from their blocks (one entry per planned texture), with their warnings. */
@@ -161,7 +168,7 @@ export function storeVariants(build: PackBuild, planned: PlannedVariants, encode
   const { options, warn, addSection, images, models, imageSection, imageModel } = build;
   const { families, leaveOut, steps, textures: toEncode } = planned;
   const variantSections: { format: TocTextureVariant['format']; seq: number; width: number; height: number; levels: { offset: number; length: number }[] }[][] = [];
-  const dropped = new Set<number>();
+  const dropped = new Set<number>([...planned.shared].map((i) => imageSection[i]));
   const textureVariants: TextureVariantStats[] = [];
   for (const { image: i, warnings: deferred, texture, slots, given } of steps) {
     const img = images.images[i];
@@ -204,5 +211,5 @@ export function storeVariants(build: PackBuild, planned: PlannedVariants, encode
       missing, reason, image,
     });
   }
-  return { variantSections, dropped, textureVariants };
+  return { variantSections, dropped, shared: planned.shared, textureVariants };
 }

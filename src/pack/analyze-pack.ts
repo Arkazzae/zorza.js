@@ -90,7 +90,7 @@ export async function analyzePack(bytes: Uint8Array, file: string, maxBytes: num
       }
     }
     const report: AnalysisTexture = {
-      name: textureNames[i], format: t.section < 0 ? 'block variants only' : t.mimeType, width: t.width, height: t.height,
+      name: textureNames[i], format: t.library ? 'in the library' : t.section < 0 ? 'block variants only' : t.mimeType, width: t.width, height: t.height,
       storedBytes: (t.section < 0 ? 0 : toc.sections[t.section].length) + (t.variants ?? []).reduce((n, v) => n + toc.sections[v.section].length, 0),
       mipLevels: levels, mips: levels === 1 ? 'none' : variants.length > 0 ? 'stored' : 'generated',
       decodedBytes: t.width * t.height * 4,

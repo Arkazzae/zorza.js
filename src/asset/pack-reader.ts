@@ -514,6 +514,11 @@ export interface PackContentOptions {
    * used only as a normal map.
    */
   readonly editable?: readonly (string | number)[];
+  /**
+   * The opened library pack of a pack that left textures there (BuildOptions.library). Keep it open, and do not
+   * release() it, while packs still read from it. Needed only by a pack that names a library.
+   */
+  readonly library?: Pack;
 }
 
 /** A set of models turned into the renderer's content records (indices are local to this object). */
@@ -978,6 +983,7 @@ export class Pack {
    */
   async content(modelNames?: readonly string[], options: PackContentOptions = {}): Promise<PackContent> {
     const t = this.toc;
+    if (t.library !== undefined) return (await authored()).libraryContent(this, tocFields, modelNames, options);
     const models = (modelNames ?? t.models.map((m) => m.name)).map((n) => this.modelIndex(n));
     const compression = options.compression ?? {};
     const editable = editableTextures(t, options.editable ?? []);

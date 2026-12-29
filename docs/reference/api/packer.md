@@ -208,6 +208,7 @@ Each input becomes one model, named after the first `extras.name` of the GLB's `
 | `imageFallback` | `true` | `false` leaves out the image of a texture that has a variant for every way it is sampled. | `--no-image-fallback` |
 | `codecs` | the packer's own | Compression codecs ([below](#codecs)). | Node's zlib |
 | `budget` | grows with each file | What packing each input file may cost, in bytes and steps ([below](#budget)). | `--budget-bytes`, `--budget-steps` |
+| `library` | none | A pack whose textures this one shares, `{ name, toc }` ([below](#shared-libraries)). | `--library` |
 
 `compress` takes these families ([texture variants](../pack-format.md#texture-variants)):
 
@@ -461,6 +462,35 @@ for (const worker of workers) worker.terminate();
 `dispose()` refuses the running build and those waiting with a `PackError`: `pack workers are disposed`. It tells every worker to stop serving its port. A second `dispose()` does nothing, and a `build()` after it rejects with the same error.
 
 A pack worker serves one pool, so a new pool needs new workers, as it does after a port fails. Terminating the workers is the application's. The pool's watchdog timer does not keep a Node process alive.
+
+## Shared libraries
+
+From 0.9.0 several packs can share one set of textures. The library is an ordinary pack. A pack built with `library` leaves out each image the library holds in the same way and records the library's `name`.
+
+```ts
+import { buildPack } from 'zorzajs/pack';
+import { openPack, packLevel } from 'zorzajs';
+
+const common = buildPack([{ file: 'common.glb', bytes: commonGlb }], { compress: ['bc'] }).bytes;
+const { toc } = await openPack(common);
+const zone = buildPack([{ file: 'zone.glb', bytes: zoneGlb }], { compress: ['bc'], library: { name: 'common.bin', toc } });
+
+const library = await openPack(common);
+const level = await packLevel(await openPack(zone.bytes), [{ model: 'zone', position: [0, 0, 0] }], { library });
+```
+
+An image is the same only when all of these agree. Otherwise the pack stores its own copy and a warning says why.
+
+- The file's bytes, by content hash.
+- The uses: the library uses the image for everything this pack does. A base colour that is also a data texture here is not taken.
+- The block variants: the same families, in the same ASTC footprint. Build both with the same `compress` and `astcBlock`.
+- The image itself: a library built without image fallback does not serve a pack that keeps images.
+
+Images that the packer makes itself, such as merged ORM maps, match only when both builds use the same codecs. Materials stay in each pack. Impostor atlases are never shared.
+
+`content()` and `packLevel` need the opened library. Without it, or with a pack that lacks a named texture, they throw a `PackError` with the texture, its hash, the library's name and the models of the pack you gave. A library that only gained textures still serves older packs.
+
+Keep the library open while packs read from it, and do not `release()` it between them. In a streamed region its textures are on the GPU once and leave with the last level that uses them. For a scene made at once, use [`joinLevels`](pack-reader.md#joinlevelslevels). `loadModel` and a `models` entry of `createScene` do not take a library.
 
 ## `PackResult`
 

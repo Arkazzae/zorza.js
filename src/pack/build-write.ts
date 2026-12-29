@@ -16,7 +16,7 @@ export const GENERATOR = 'Zorza.js tools/pack.ts v1';
 /** The pack of a build whose variants are stored: its sections ordered, its TOC remapped, and both written. */
 export function writeBuild(build: PackBuild, inputs: readonly PackInput[], stored: StoredVariants): ReturnType<typeof writePack> {
   const { options, codecs, warnings, images, pending, imageSection, models, meshes, materials, skeletons, clips, densityVolumes } = build;
-  const { variantSections, dropped } = stored;
+  const { variantSections, dropped, shared } = stored;
   // Loading order, then section indices remapped to it.
   const order = options.order ?? 'priority';
   const small = options.smallImageBytes ?? 256 * 1024;
@@ -49,11 +49,11 @@ export function writeBuild(build: PackBuild, inputs: readonly PackInput[], store
       if (l.indices >= 0) l.indices = finalIndex[l.indices];
     }
   }
-  const textures = images.images.map((img, i) => textureEntry(
+  const textures = images.images.map((img, i) => Object.assign(textureEntry(
     img,
     dropped.has(imageSection[i]) ? -1 : finalIndex[imageSection[i]],
     (variantSections[i] ?? []).map((v) => ({ format: v.format, section: finalIndex[v.seq], width: v.width, height: v.height, levels: v.levels })),
-  ));
+  ), shared.has(i) ? { library: true as const } : null));
   const unlisted = build.unlisted;
   if (unlisted > 0) warnings.push(`${unlisted} more warnings are not listed; the first ${MAX_WARNINGS} are`);
   const written = writtenFor(inputs, () => writePack(sorted.map((p) => p.input), {
@@ -70,6 +70,8 @@ export function writeBuild(build: PackBuild, inputs: readonly PackInput[], store
     nodes: [],
     lights: [],
     probes: [],
+    // Only a pack that leaves something in the library names it, so that every other pack keeps its bytes.
+    ...(shared.size === 0 ? {} : { library: { name: options.library!.name } }),
   }, codecs));
   return written;
 }

@@ -91,6 +91,7 @@ export function writePack(inputs: SectionInput[], body: Omit<PackToc, 'sections'
       skeletons: body.skeletons,
       clips: body.clips,
       ...(body.volumes === undefined ? {} : { volumes: body.volumes }),
+      ...(body.library === undefined ? {} : { library: body.library }),
       nodes: body.nodes,
       lights: body.lights,
       probes: body.probes,

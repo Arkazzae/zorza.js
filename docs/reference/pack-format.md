@@ -42,6 +42,8 @@ A mesh kept once (`--shared-geometry`) has `placements`, a `vertices` section of
 
 A model packed with `statics` has one section of 64-byte records for all its meshes. Each mesh names it in `placements` and picks its own records with `placementRange`, `[first, count]`. A record holds the 48 bytes above, then the light mask, the visibility bits, the edit group (`uint32` each, group 0 for none) and a `uint32` of flags whose bit 0 turns shadows off.
 
+A pack built with a library has `library.name`, and each texture left there has `library: true`, `section` −1 and no variants. Its `hash` finds it in the library. A reader from before 0.9.0 refuses such a pack.
+
 ## Authored scene metadata
 
 The optional `models[i].authored` object records one selected scene. Its `source` is the glTF index or −1 for a file with no scenes. The separate `models[i].nodes` array still selects joints. The header and section layout stay unchanged.

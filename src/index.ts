@@ -59,6 +59,7 @@ export {
   type StreamRegionView, type StreamSource, type StreamStats, type StreamTarget, type WorldStreamer,
 } from './scene/streaming.ts';
 export { createSceneStreamTarget } from './scene/stream-scene.ts';
+export { joinLevels } from './scene/join-levels.ts';
 export type { EditStreamTarget, EditStreamTargetOptions, StreamLevelContent, StreamPlacement } from './scene/stream-edits.ts';
 export { createLabels, type Label3D as Label, type Labels3D as Labels, type LabelOptions, type LabelTarget } from './ui/labels-3d.ts';
 export type { LabelPosition, LabelsOptions } from './ui/labels.ts';

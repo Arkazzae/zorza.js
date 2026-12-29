@@ -5,10 +5,40 @@ import type { MaterialDesc } from '../scene-contract/content-types.ts';
 import type { TocMaterial, TocMesh } from './pack-toc.ts';
 import type { UvPlacement } from './texture-transform.ts';
 import type { TocFields } from './pack-toc-check.ts';
-import type { Pack } from './pack-reader.ts';
+import type { Pack, PackContent, PackContentOptions } from './pack-reader.ts';
 import { PLACEMENT_BYTES, STATIC_BYTES, readPlacements } from './placements.ts';
 
 export { addLobeSlots } from './pack-toc-lobes.ts';
+
+/**
+ * Pack.content of a pack that left textures in a library (BuildOptions.library). It reads a view of the pack whose
+ * table of contents has the library's entries in those places, with the library's sections after its own, so content()
+ * itself needs to know nothing about libraries.
+ */
+export async function libraryContent(
+  pack: Pack, fields: TocFields, modelNames: readonly string[] | undefined, options: PackContentOptions,
+): Promise<PackContent> {
+  const { toc } = pack, { library } = options;
+  const name = toc.library!.name, own = toc.sections.length;
+  const held = new Map(library?.toc.textures.map((t) => [t.hash, t]));
+  const textures = toc.textures.map((t) => {
+    if (t.library === undefined) return t;
+    const refuse = (message: string): never => fields.fail(`texture '${t.name}' (hash ${t.hash})`, `is in the library '${name}'${message}`);
+    if (library === undefined) return refuse(', which content() was not given; open that pack and pass it as { library }');
+    const found = held.get(t.hash);
+    const given = `the library given (models from ${library.toc.models.map((m) => m.source).join(', ') || 'no file'}; ${library.toc.textures.length} textures)`;
+    if (found === undefined || found.library !== undefined) return refuse(`, and ${given} does not hold it`);
+    const missing = t.usages.filter((u) => !found.usages.includes(u));
+    if (missing.length > 0) return refuse(`, and ${given} holds it for ${found.usages.join('+')}, not for ${missing.join('+')}`);
+    const moved = (section: number): number => (section < 0 ? section : section + own);
+    return { ...found, name: t.name, section: moved(found.section), variants: found.variants?.map((v) => ({ ...v, section: moved(v.section) })) };
+  });
+  const view = new (pack.constructor as typeof Pack)(
+    pack.header, { ...toc, textures, sections: toc.sections.concat(library?.toc.sections ?? []), library: undefined },
+    (i) => (i < own ? pack.section(i) : library!.section(i - own)), () => {}, pack.done, pack.verify,
+  );
+  return view.content(modelNames, options);
+}
 
 /** Statics sections by pack: its meshes share one, which in buffer mode is inflated on every read. */
 const statics = new WeakMap<Pack, Map<number, Promise<Uint8Array>>>();
