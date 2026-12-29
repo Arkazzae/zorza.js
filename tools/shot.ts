@@ -96,7 +96,7 @@ interface ConsoleEntry { target: string; level: string; source: string; text: st
 // "Buffer usages (…) is invalid. … - While calling [Device].CreateBuffer([BufferDescriptor])."
 const GPU_ERROR = / - While [a-z]+ \[|\[Invalid [A-Za-z]+|is invalid due to a previous error|GPUValidationError|GPUOutOfMemoryError|GPUInternalError/;
 
-// Chrome's own WebGL errors reach the log as warnings; under a profile they are the failure looked for.
+// Chrome's own WebGL errors reach the log as warnings, and the draw or call they name did nothing: a run fails on them.
 const GL_ERROR = /WebGL: (INVALID|OUT_OF_MEMORY)|GL_INVALID|GL_OUT_OF_MEMORY/;
 
 function sanitize(page: string): string {
@@ -640,9 +640,9 @@ async function main(): Promise<number> {
     result.gpuErrors = gpuErrorReport(gpuMessages, ...pageGpuErrors);
     result.console = { errors: consoleEntries.filter(e => e.level === 'error'), warnings: consoleEntries.filter(e => e.level === 'warning') };
     result.exceptions = exceptions;
+    const gl = consoleEntries.filter(e => GL_ERROR.test(e.text)).map(e => e.text);
     if (profileName !== null) {
       // Without the record the script did not run, and the run proves nothing about the profile.
-      const gl = consoleEntries.filter(e => GL_ERROR.test(e.text)).map(e => e.text);
       result.profile = { name: profileName, errors: [...profileRecord?.errors ?? [], ...gl], refusedLinks: profileRecord?.refusedLinks ?? [],
         lowPrecision: profileRecord?.lowPrecision ?? [] };
       if (profileRecord === null) result.error ??= `device profile ${profileName} was not installed in the page`;
@@ -651,6 +651,7 @@ async function main(): Promise<number> {
     if (!result.error && exceptions.length) result.error = `${exceptions.length} uncaught exception(s)`;
     if (!result.error && result.console.errors.length) result.error = `${result.console.errors.length} console error(s)`;
     if (!result.error && result.gpuErrors.count) result.error = `${result.gpuErrors.count} GPU validation error(s)`;
+    if (!result.error && gl.length) result.error = `${gl.length} WebGL error(s): ${gl[0]}`;
     if (result.error) {
       const stderr = chrome?.stderr().trim();
       if (stderr) process.stderr.write(stderr.slice(-6000) + '\n');
