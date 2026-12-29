@@ -180,3 +180,27 @@ test('tone: a removed film curve leaves nothing in the pipeline cache', async ()
     r.end();
   }
 });
+
+test('tone: a film curve that does not compile says why and breaks no later scene', async () => {
+  const r = await rig();
+  try {
+    const device = r.fake.device() as unknown as {
+      createShaderModule: (d: { label: string }) => object;
+      createRenderPipelineAsync: (d: { fragment?: { module: { bad?: boolean } } }) => Promise<object>;
+    };
+    const module = device.createShaderModule.bind(device), pipeline = device.createRenderPipelineAsync.bind(device);
+    // The composed text alone fails, as for a name it declares twice; the film's own text passes.
+    device.createShaderModule = d => d.label.startsWith('output.film.')
+      ? { bad: true, getCompilationInfo: async () => ({ messages: [{ type: 'error', lineNum: 1, linePos: 1, message: "redeclaration of 'screenParams'" }] }) }
+      : module(d);
+    device.createRenderPipelineAsync = async d => {
+      if (d.fragment?.module.bad === true) throw new Error('Invalid ShaderModule');
+      return pipeline(d);
+    };
+    await assert.rejects(createFilmCurve(r.scene, film), /redeclaration of 'screenParams'/);
+    assert.deepEqual(filmEntries(r.scene), []);
+    (await r.engine.createScene(content)).destroy();
+  } finally {
+    r.end();
+  }
+});

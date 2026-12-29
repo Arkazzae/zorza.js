@@ -7,7 +7,7 @@ import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.t
 import { editText } from '../../shaders/edit-text.ts';
 import { fail } from '../core/assert.ts';
 import {
-  beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderModule, type PipelineCache,
+  beginLoad, bindGroupLayout, endLoad, issueChecked, pipelineLayout, renderPipeline, shaderModule, type PipelineCache,
 } from '../gpu/pipeline-cache.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
 import { createBufferWithData } from '../gpu/resources-webgpu.ts';
@@ -118,23 +118,20 @@ export async function attachFilm(r: Renderer, scene: RenderScene, mem: GpuMemory
   if (hookBlock) entries.push({ binding: 0, visibility: FRAGMENT, buffer: { type: 'uniform' } });
   if (filmBlock) entries.push({ binding: 1, visibility: FRAGMENT, buffer: { type: 'uniform' } });
   const name = `output.film.${films++}`, pipelineKey = `${name}.${output.canvasFormat}`;
+  const key = `output.film${hookBlock ? '.hook' : ''}${filmBlock ? '.params' : ''}`;
+  const layout = entries.length > 0 ? bindGroupLayout(cache, key, entries) : null;
   // Its own text under a name of its own: nothing else would find them, so they leave the cache with the curve.
   const drop = (): void => { cache.shaderModules.delete(name); cache.renderPipelines.delete(pipelineKey); };
-  let layout: GPUBindGroupLayout | null = null, made: Promise<GPURenderPipeline>;
-  beginLoad(cache);
-  try {
+  const made = issueChecked(cache, () => {
     const module = shaderModule(cache, name, composeFilm(hook === null ? stock : composeScreenHook(stock, hook), film));
-    const key = `output.film${hookBlock ? '.hook' : ''}${filmBlock ? '.params' : ''}`;
-    if (entries.length > 0) layout = bindGroupLayout(cache, key, entries);
-    made = renderPipeline(cache, pipelineKey, {
+    return renderPipeline(cache, pipelineKey, {
       layout: layout === null ? pipelineLayout(cache, 'output', [output.layout]) : pipelineLayout(cache, key, [output.layout, layout]),
       vertex: { module, entryPoint: 'vs_fullscreen' },
       fragment: { module, entryPoint: 'fs_output', targets: [{ format: output.canvasFormat }] },
       primitive: { topology: 'triangle-list' },
     });
-  } finally {
-    endLoad(cache);
-  }
+  });
+  made.catch(drop);
   const pipeline = await made;
   const buffer = filmBlock
     ? createBufferWithData(device, mem, 'film.params', film.data, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST) : null;
