@@ -119,6 +119,8 @@ export class LayerCore {
 
   /** Items left out of this frame's layer (refuseReaders). */
   left = 0;
+  /** Last frame's scale by the temporal target of each view, so its previous matrix is the one that view drew with. */
+  readonly scales = new WeakMap<object, number>();
   private reader: ((variant: number) => string | undefined) | undefined;
   private report: ((message: string) => void) | undefined;
 
@@ -190,13 +192,14 @@ export class LayerCore {
   }
 
   /**
-   * Takes the layer's instances out of the set's draw list and order, so that no later pass of the world (the main pass,
-   * temporal antialiasing's movers) draws them as the world's. The layer's order goes behind what is left, where its own
-   * draws point. Returns the items of both, for the order's upload.
+   * Takes the instances of every layer of the scene (`owner`, LayerList.owner) out of the set's draw list and order, so
+   * that no later pass of the world (the main pass, temporal antialiasing's movers) draws them as the world's. The order
+   * of this layer, the one the view draws, goes behind what is left, where its own draws point. Returns the items of
+   * both, for the order's upload.
    */
-  strip(set: DynamicSet): number {
+  strip(set: DynamicSet, owner: Uint32Array): number {
     const list = set.list, d = list.data, order = set.drawOrder, inst = set.itemInstance, bits = set.visibility!;
-    const others = ~this.bits, ranges = list.ranges;
+    const ranges = list.ranges;
     let n = 0, out = 0, glass = -1, opaque = -1, first = -1, from = 0;
     for (let i = 0; i < list.count; i++) {
       if (i === set.glassStart) glass = out;
@@ -208,7 +211,9 @@ export class LayerCore {
         from = n;
         for (let j = first, end = j + d[o + D_INSTANCE_COUNT]; j < end; j++) {
           const it = order[j];
-          if ((bits[inst[it]] & others) !== 0) order[n++] = it;
+          // A layer's instance has all its bits among that layer's, so its lowest bit names the only one it can be in.
+          const b = bits[inst[it]];
+          if (b !== 0 && (b & ~owner[31 - Math.clz32(b & -b)]) !== 0) order[n++] = it;
         }
       }
       if (n === from) continue;
@@ -343,5 +348,52 @@ export class LayerCore {
     const left = Math.max(0, Math.floor((x0 * 0.5 + 0.5) * width) - 1), right = Math.min(width, Math.ceil((x1 * 0.5 + 0.5) * width) + 1);
     const top = Math.max(0, Math.floor((0.5 - y1 * 0.5) * height) - 1), bottom = Math.min(height, Math.ceil((0.5 - y0 * 0.5) * height) + 1);
     s[0] = left; s[1] = top; s[2] = Math.max(0, right - left); s[3] = Math.max(0, bottom - top);
+  }
+}
+
+/** The layers of one scene, in the order they were made. No two share a visibility bit. */
+export class LayerList {
+  readonly layers: LayerCore[] = [];
+  /** By bit: the bits of the layer that holds it, 0 where none does. */
+  readonly owner = new Uint32Array(32);
+  private warned = false;
+
+  add(layer: LayerCore): void {
+    this.layers.push(layer);
+    this.own(layer.bits, layer.bits);
+  }
+
+  remove(layer: LayerCore): void {
+    this.layers.splice(this.layers.indexOf(layer), 1);
+    this.own(layer.bits, 0);
+  }
+
+  /** The layer a view with `mask` draws: the first made of those whose bits it holds, else null. */
+  pick(mask: number): LayerCore | null {
+    let picked: LayerCore | null = null;
+    for (let i = 0; i < this.layers.length; i++) {
+      const layer = this.layers[i];
+      if ((mask & layer.bits) === 0) continue;
+      if (picked === null) {
+        picked = layer;
+        continue;
+      }
+      // development only {
+      if (!this.warned) {
+        this.warned = true;
+        console.warn(`[zorza] a view's mask holds the bits of several first-person layers: it draws the layer of visibility ${picked.bits} and leaves the instances of the others out; give each camera view or camera.mask one layer's bits`);
+      }
+      // } development only
+    }
+    return picked;
+  }
+
+  /** The statics a scene edit adds, refused as at creation. */
+  refuseAdded(descs: readonly { readonly visibility?: number }[]): void {
+    for (const layer of this.layers) layer.refuseAdded(descs);
+  }
+
+  private own(bits: number, value: number): void {
+    for (let i = 0; i < 32; i++) if ((bits & (1 << i)) !== 0) this.owner[i] = value;
   }
 }

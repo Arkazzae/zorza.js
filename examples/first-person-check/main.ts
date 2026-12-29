@@ -2,8 +2,8 @@
 // camera's own angle of view it is byte for byte the weapon drawn as a world object (lamps, a shadowed sun, occlusion
 // culling), clustered and flat light walks draw one picture, motion blur shows that its motion vectors follow it on the
 // screen (also nearer than the world's near plane and while zooming), a glass part draws, and a cutoff fade leaves it.
-// Skinned and morphing weapons, area and projector lights, a mirror view beside it, a resize mid-run and, on WebGPU,
-// temporal upscaling. Both backends.
+// Skinned and morphing weapons, area and projector lights, a mirror view beside it, a resize mid-run, four layers in four
+// split screen views and, on WebGPU, temporal upscaling. Both backends.
 import { createEngine, lookAt, type Camera, type Engine, type MaterialDesc, type MeshDesc, type Scene, type SceneContent, type SceneOptions, type Tier } from '../../src/index.ts';
 import { areaLight, projectorLight } from '../../src/lights/index.ts';
 import { reflectCamera } from '../../src/materials/reflection.ts';
@@ -578,6 +578,71 @@ async function mirrored(): Promise<void> {
     { differsFromFrame: beside, layered: drawn });
 }
 
+/**
+ * Split screen: four canvas views, each with a camera, a weapon and a layer of an angle of its own, over one world. Each
+ * quarter is the picture of the same scene with that one player's layer and view alone. `mode`: without antialiasing,
+ * with a temporal resolve of each view's own, or with temporal upscaling; the eyes and weapons move in the last two.
+ */
+async function split(mode: 'sharp' | 'temporal' | 'upscaled'): Promise<void> {
+  const rects = [0, 1, 2, 3].map((k) => ({ x: (k % 2) * W / 2, y: (k >> 1) * H / 2, width: W / 2, height: H / 2 }));
+  const fovs = [40, 50, 60, 68].map((degrees) => degrees * Math.PI / 180);
+  const upscale = mode === 'upscaled', still = mode === 'sharp';
+  let errors = 0;
+  const draw = async (players: readonly number[], layered: boolean): Promise<Uint8ClampedArray> => {
+    const rig = await open([{ mesh: 0, position: [0, 0, -0.4] }, { mesh: 1, position: [0, -0.5, -2] }, { mesh: 2, position: [0.45, 0.2, -0.9] }],
+      { lightCulling: 'clustered' }, 'medium', 60, false, upscale ? { msaa: 1 } : {});
+    // Player k stands k·8 cm along the wall, its weapon before its own eye and seen by no other.
+    const cameras = rects.map(() => rig.engine.createCamera({ fovY: FOV, near: NEAR }));
+    const guns = cameras.map((_, k) => rig.scene.add('gun', { visibility: 2 << k, materials: [LIT] }));
+    const pose = (frame: number): void => cameras.forEach((camera, k) => {
+      const x = k * 0.08 + (still ? 0 : Math.sin(frame / 3 + k) * 0.01);
+      lookAt(camera, x, 0, 0, x + (k - 1.5) * 0.1, 0, -1);
+      guns[k].position.set(x + 0.1, -0.06 - k * 0.01, -0.55);
+      guns[k].rotation.set(0.2, 0.3 - k * 0.2, 0);
+    });
+    pose(0);
+    const upscaler = upscale ? await upscaledBy(rig) : null;
+    if (layered) for (const k of players) await createFirstPersonLayer(rig.scene, { visibility: 2 << k, fovY: fovs[k] });
+    const list = await rig.engine.prepareViews(rig.scene, players.map((k) => ({
+      camera: cameras[k], mask: 1 | 2 << k, rect: rects[k], ...mode === 'temporal' ? { temporalScale: 1 } : {},
+    })));
+    let time = 0;
+    const frame = (i: number): void => {
+      pose(i);
+      rig.engine.frameViews(rig.scene, list, (time += 16));
+    };
+    if (upscaler !== null) {
+      for (let i = 0; i < 120 && !players.every((_, v) => upscaler.view(list, v).active); i++) {
+        frame(0);
+        await new Promise(requestAnimationFrame);
+      }
+      if (!players.every((_, v) => upscaler.view(list, v).active)) throw new Error(`the upscaler did not start: ${upscaler.view(list, 0).reason}`);
+      // The histories of both runs start at the same frame.
+      players.forEach((_, v) => list.cut(v));
+    }
+    for (let i = 0; i < (still ? 3 : 24); i++) frame(i);
+    const image = readCanvas(rig.canvas);
+    errors += rig.engine.stats.gpuErrors;
+    list.release();
+    rig.close();
+    return image;
+  };
+  const inside = (image: Uint8ClampedArray, k: number): Uint8ClampedArray => {
+    const { x, y, width, height } = rects[k], out = new Uint8ClampedArray(width * height * 4);
+    for (let row = 0; row < height; row++) out.set(image.subarray(((y + row) * W + x) * 4, ((y + row) * W + x + width) * 4), row * width * 4);
+    return out;
+  };
+  const together = await draw([0, 1, 2, 3], true), world = await draw([0, 1, 2, 3], false);
+  for (let k = 0; k < 4; k++) {
+    const alone = await draw([k], true);
+    // Temporal histories meet within the threshold the other pictures in motion are held to.
+    const differs = diffImages(inside(alone, k), inside(together, k), W / 2, still ? 1 : 8);
+    const layer = diffImages(inside(world, k), inside(together, k), W / 2, 8).pixels;
+    check(`${mode}: split screen quarter ${k + 1} draws its own layer as it does alone`, differs.pixels === 0 && layer > 30 && errors === 0,
+      { pixels: differs.pixels, maxDiff: differs.maxDiff, at: differs.at, fromNoLayer: layer, errors });
+  }
+}
+
 /** The canvas resized while the layer is on: the picture is that of a layer made at the new size. */
 async function resized(upscale: boolean): Promise<void> {
   const depthHook = { name: 'depth', depth: true, wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr + vec3f(sceneDepthAt(c.uv)) * 0.2; }' };
@@ -661,6 +726,9 @@ async function main(): Promise<void> {
   await media();
   await mirrored();
   await resized(false);
+  await split('sharp');
+  await split('temporal');
+  if (backend === 'webgpu') await split('upscaled');
   if (backend === 'webgpu') await upscaled();
   if (backend === 'webgpu') await resized(true);
   if (backend === 'webgpu') await culled();

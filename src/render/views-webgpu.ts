@@ -206,6 +206,8 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, i
     if (post.taa !== null) {
       post.taa.viewScale = spec.temporalScale!;
       await post.taa.forScene(scene);
+      // First-person layers made before the view move in it from its first frame.
+      for (const layer of r.firstPersonLayers ?? []) await layer.prepareMovers(post.taa);
     }
   }
   return {
