@@ -6,6 +6,8 @@ import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneO
 import { createFirstPersonLayer, type FirstPersonLayer } from '../../src/first-person/index.ts';
 import { createOcclusionCulling } from '../../src/occlusion/index.ts';
 import { motionBlur } from '../../src/screen-effects/index.ts';
+import { createDecals } from '../../src/decals/index.ts';
+import { probeBoxes } from '../../src/render/probe-boxes.ts';
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
@@ -220,6 +222,87 @@ async function cutoff(): Promise<void> {
     { world, fadedWorld, layer, fadedLayer });
 }
 
+const GUN_AT: Vec = [0.12, -0.1, -0.45];
+
+/** The weapon inside a decal's box, which covers nothing else; decals made before the layer or after it. */
+async function decals(): Promise<void> {
+  const paint = async (rig: Rig): Promise<void> => {
+    const pool = await createDecals(rig.scene, { materials: [{ name: 'paint', color: [1, 0, 0, 1] }] });
+    pool.add({ material: 'paint', position: GUN_AT, normal: [0, 1, 0], size: [0.3, 0.3, 0.3] });
+  };
+  const statics = [{ mesh: 1, position: [0, -0.5, -2] as Vec }];
+  const draw = async (steps: readonly ('decals' | 'layer')[]): Promise<{ image: Uint8ClampedArray; errors: number }> => {
+    const rig = await open(statics);
+    gun(rig, LIT, GUN_AT).rotation.set(0.2, 0.3, 0);
+    for (const step of steps) {
+      if (step === 'decals') await paint(rig);
+      else await layerOf(rig);
+      rig.shot();
+    }
+    const image = rig.shot(), errors = rig.engine.stats.gpuErrors;
+    rig.close();
+    return { image, errors };
+  };
+  const world = await draw([]), painted = await draw(['decals']), layer = await draw(['layer']);
+  const marked = diffImages(world.image, painted.image, W, 4).pixels;
+  for (const [name, steps] of [['before', ['decals', 'layer']], ['after', ['layer', 'decals']]] as const) {
+    const drawn = await draw(steps);
+    const d = diffImages(layer.image, drawn.image, W, 1);
+    check(`decals made ${name} the layer: the weapon takes none`, d.pixels === 0 && marked > 100 && drawn.errors === 0,
+      { pixels: d.pixels, maxDiff: d.maxDiff, markedAsWorld: marked, errors: drawn.errors });
+  }
+}
+
+/** A probe box around the weapon, added before the layer or after it: the light is that of a world object there. */
+async function boxes(): Promise<void> {
+  const irradiance = new Float32Array(8 * 18);
+  for (let i = 0; i < irradiance.length; i += 3) irradiance[i] = 2;
+  const statics = [{ mesh: 1, position: [0, -0.5, -2] as Vec }];
+  const draw = async (steps: readonly ('box' | 'layer')[]): Promise<{ image: Uint8ClampedArray; errors: number }> => {
+    const rig = await open(statics, { irradianceGrid: probeBoxes({ maxBoxes: 4, maxProbes: 64 }) });
+    gun(rig, LIT, GUN_AT).rotation.set(0.2, 0.3, 0);
+    for (const step of steps) {
+      if (step === 'box') rig.scene.updateIrradianceGrid({ boxId: 'room', box: { position: GUN_AT, size: [0.6, 0.6, 0.6], probes: [2, 2, 2], fade: 0.05, irradiance } });
+      else await layerOf(rig, FOV);
+      rig.shot();
+    }
+    const image = rig.shot(), errors = rig.engine.stats.gpuErrors;
+    rig.close();
+    return { image, errors };
+  };
+  const dark = await draw([]), world = await draw(['box']);
+  const lit = diffImages(dark.image, world.image, W, 4).pixels;
+  for (const [name, steps] of [['before', ['box', 'layer']], ['after', ['layer', 'box']]] as const) {
+    const drawn = await draw(steps);
+    const d = diffImages(world.image, drawn.image, W, 1);
+    check(`a probe box added ${name} the layer lights the weapon as a world object`, d.pixels === 0 && lit > 100 && drawn.errors === 0,
+      { pixels: d.pixels, maxDiff: d.maxDiff, lit, errors: drawn.errors });
+  }
+}
+
+/** Occlusion culling with the layer on draws the picture drawn without it, the weapon over hidden and seen instances. */
+async function culled(): Promise<void> {
+  const statics = [
+    { mesh: 0, position: [-0.9, 0, -2] as Vec }, { mesh: 1, position: [0, -0.5, -2] as Vec },
+    ...Array.from({ length: 12 }, (_, i) => ({ mesh: 2, position: [-1.4 + i * 0.22, 0, -3] as Vec })),
+  ];
+  const rig = await open(statics);
+  gun(rig, LIT, GUN_AT);
+  await layerOf(rig);
+  rig.shot();
+  const whole = rig.shot();
+  const culling = await createOcclusionCulling(rig.scene, { counters: true });
+  let image = whole;
+  for (let i = 0; i < 8; i++) {
+    image = rig.shot();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  const d = diffImages(whole, image, W, 1), hidden = culling.stats.hidden;
+  check('occlusion culling leaves the picture around the layer as it was', d.pixels === 0 && hidden > 0 && clean(rig),
+    { pixels: d.pixels, maxDiff: d.maxDiff, hidden, errors: rig.engine.stats.gpuErrors });
+  rig.close();
+}
+
 async function glass(): Promise<void> {
   const rig = await open([{ mesh: 1, position: [0, -0.5, -2] }, { mesh: 2, position: [0.2, -0.2, -1.2] }]);
   const bare = rig.shot();
@@ -241,6 +324,9 @@ async function main(): Promise<void> {
   await vectors();
   await glass();
   await cutoff();
+  await decals();
+  await boxes();
+  if (backend === 'webgpu') await culled();
   harness.stats.backend = backend;
   harness.stats.checks = checks;
   finishChecks();

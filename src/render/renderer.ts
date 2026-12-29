@@ -578,8 +578,8 @@ export interface RenderScene {
   readonly chain: ScreenChain | null;
   /** The selected-object outline (createOutline; outline-pass.ts), while something is selected. */
   outline?: import('./outline-pass.ts').OutlineHook | null;
-  /** The entries of group 0, for a first-person layer's own group (zorzajs/first-person). */
-  readonly frameEntries: GPUBindGroupEntry[];
+  /** Group 0 of the forward variants where an extension added bindings to it (frame-extension.ts). */
+  frameExtended?: { readonly layout: GPUBindGroupLayout; readonly entries: readonly GPUBindGroupEntry[] };
   firstPerson?: import('./first-person.ts').WebGpuLayer;
   readonly lightmapLayers: number;
   readonly meshCount: number;

@@ -135,6 +135,7 @@ export async function attachGlDecals(host: GlParticleHost, scene: GlRenderScene,
     gl.uniform1i(gl.getUniformLocation(program, DECAL_DATA_UNIFORM), dataUnit);
     gl.uniform1i(gl.getUniformLocation(program, DECAL_MAPS_UNIFORM), mapsUnit);
   };
+  scene.decalData = { unit: dataUnit, texture: data };
   scene.decals = (camera, view) => {
     pool.prepare(camera, time.time, view?.mask);
     if (programs.forward.size !== linked) {
