@@ -256,3 +256,24 @@ Set `backend` to `webgpu` for the other side, and add one of `lamps=64`, `lamps=
 | Surface hook with 8 samples | 1.69–1.77 | 1.34–1.53 |
 
 The light list was the dearest part on WebGL 2, which then walked every light in each fragment. It has light clusters since, not yet timed. Without clusters WebGPU pays the same, so ANGLE is not the cause.
+
+## Screen effects at 1080p
+
+The [hall](../../examples/screen-effects-check/main.ts) has a mirror floor across the lower half of the view. Reflections trace rays there. Ambient occlusion uses a radius of 0.6 world units. The last row uses full-resolution occlusion.
+
+| WebGPU, 1920 × 1080 | Low, GPU ms | Low, targets MiB | High, GPU ms | High, targets MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Neither effect | 0.086 | 11.43 | 0.113 | 71.19 |
+| Ambient occlusion | 0.648 | 33.34 | 1.316 | 156.88 |
+| Ambient occlusion at half width and height | 0.288 | 31.19 | 0.750 | 153.92 |
+| Reflections | 0.202 | 39.05 | 0.697 | 188.52 |
+| Both effects | 0.756 | 47.62 | 1.885 | 224.12 |
+
+Each time covers the whole frame. The [cost run](../../examples/screen-effects-check/cost.ts) takes the median of 78 to 80 GPU samples per row after 30 warm-up frames. Target memory comes from `stats.targetBytes`. Low uses one sample per pixel and high uses 4× MSAA. WebGL 2 has neither effect.
+
+Measured on 29 December 2026 at `6e271b498` with Chrome 158 in gamescope on Linux, an i7-12700K and an RTX 4070 SUPER (driver 620.85.02). All clock samples during the measured frames were at P0, 2640 to 2790 MHz. To repeat with the [WebGPU browser flags](gpu-testing.md), run
+
+```sh
+node tools/build.ts
+node tools/shot.ts --page examples/screen-effects-check/index.html --url-params "backend=webgpu&cost=1" --timed --frames 3
+```
