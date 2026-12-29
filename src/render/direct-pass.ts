@@ -80,14 +80,20 @@ export function compileDirect(fp: ForwardPipelines, variants: Iterable<number>, 
   return ensureForwardVariants(fp, variants, frameSet | FRAME_DIRECT);
 }
 
-/** What `scene` draws straight into the canvas with, once compileDirect has settled. Records the chunks' bundles. */
-export function directScene(r: Renderer, scene: RenderScene): DirectScene {
+/** Milliseconds of bundle recording one task does when the scene is already being drawn: 19 200 statics take about 10. */
+const RECORD_SLICE_MS = 4;
+
+/**
+ * What `scene` draws straight into the canvas with, once compileDirect has settled. Records the chunks' bundles that
+ * `bundles` does not hold yet.
+ */
+export function directScene(r: Renderer, scene: RenderScene, bundles: (GPURenderBundle | null)[] = []): DirectScene {
   const frame = scene.frameSet | FRAME_DIRECT, pipelines = pipelinesFor(r.forward, frame);
   let pass = passes.get(r);
   if (pass === undefined) passes.set(r, pass = initDirectPass(r.gpu.format, r.forward.sampleCount, r.timer.writes[0])); // the main pass's slot (renderer.ts PASS_MAIN)
   return {
     frame, pass, code: CODE,
-    bundles: recordDirectBundles(r.device, scene.world, pipelines, r.forward.canvasFormat, r.forward.sampleCount),
+    bundles: recordDirectBundles(r.device, scene.world, pipelines, r.forward.canvasFormat, r.forward.sampleCount, bundles),
     resources: { ...scene.dynamicResources, pipelines },
   };
 }
@@ -107,7 +113,17 @@ export async function prepareDirect(r: Renderer, scene: RenderScene): Promise<vo
     });
     if (!ok || scene.mem.released || r.mem.released) return;
   }
-  scene.direct = directScene(r, scene);
+  // The scene is on screen: record a few milliseconds' worth and let a frame be drawn, so that none waits for all the
+  // chunks. Only an editable scene changes its chunks, and none draws straight in.
+  const bundles: (GPURenderBundle | null)[] = [];
+  const pipelines = pipelinesFor(r.forward, scene.frameSet | FRAME_DIRECT);
+  for (;;) {
+    recordDirectBundles(r.device, scene.world, pipelines, r.forward.canvasFormat, r.forward.sampleCount, bundles, performance.now() + RECORD_SLICE_MS);
+    if (bundles.length === scene.world.chunkCount) break;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (scene.mem.released || r.mem.released) return;
+  }
+  scene.direct = directScene(r, scene, bundles);
 }
 
 export function initDirectPass(format: GPUTextureFormat, sampleCount: number, timestampWrites: GPURenderPassTimestampWrites | undefined): DirectPass {
@@ -165,10 +181,11 @@ export function resizeDirectPass(device: GPUDevice, mem: GpuMemory, pass: Direct
 /** Records each static chunk's opaque bundle with the FRAME_DIRECT pipelines (scene build). */
 export function recordDirectBundles(
   device: GPUDevice, world: StaticWorld, pipelines: PipelineTable, format: GPUTextureFormat, sampleCount: number,
+  out: (GPURenderBundle | null)[] = [], until = Infinity,
 ): (GPURenderBundle | null)[] {
   const resources: DrawResources = { ...world.resources, pipelines };
-  const out: (GPURenderBundle | null)[] = [];
-  for (let c = 0; c < world.chunkCount; c++) {
+  // At least one chunk a call, so a slow device still gets to the end.
+  for (let c = out.length, first = c; c < world.chunkCount && (c === first || performance.now() < until); c++) {
     const list = world.casterLists[c];
     if (list.count === 0) { out.push(null); continue; }
     const label = `static.chunk${c}.direct`;
