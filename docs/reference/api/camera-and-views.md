@@ -223,7 +223,8 @@ The plane is read every frame, so writing into the array moves it, without a new
 - Depth fog, light clusters, shadow cascades, volumes, glass, particles and `volumeFade` materials are as in an unclipped view. A volume is seen from the plane on.
 - Soft particles are drawn hard, because their fade reads the depth at another place than the particle.
 - Screen passes that read depth and the screen effects run in it, also with `textureViews: true`. Its depth is its own, so a pass takes places from `sceneWorldAt`, never `near / depth`.
-- With multisampling, a place read back from depth in a clipped view is off: a pass gets one sample's depth for the pixel, and here depth also changes across a pixel with the plane's tilt. Without multisampling it is as in any view.
+- With multisampling, a pass may find a place read back from depth off in a clipped view. It gets one sample's depth for the pixel, and here depth also changes across a pixel with the plane's tilt.
+- The screen effects take each depth at the place it was read, so they are not off. Without multisampling a pass is not either.
 - The camera's matrices stay clipped after the frame, until its next update.
 - Depth is coarser in a clipped view, the more so the closer the camera is to the plane.
 
