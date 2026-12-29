@@ -136,3 +136,11 @@ test('a TOC of over 1 MiB made of the densest records the writer emits opens, an
     assert.equal(opened.toc.models[0].materialVariants!.bindings[0].mappings.length, variants);
   }
 });
+
+test('a material field that is null is refused by name, not by a TypeError', async () => {
+  const base = open('legacy-0.5.0.bin');
+  for (const material of [{ sheen: null }, { diffuseRoughness: null }, { iridescence: null }, { anisotropy: null }, { bump: null }, { bump: { factor: 1, heightSpace: 'object', texture: null } }]) {
+    const bytes = write(base, (toc) => Object.assign(toc.materials[0], material));
+    await assert.rejects(openPack(bytes), (e) => e instanceof PackError || e instanceof EngineError, JSON.stringify(material));
+  }
+});

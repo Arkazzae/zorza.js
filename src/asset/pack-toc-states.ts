@@ -26,7 +26,7 @@ export function checkBumpToc(fields: TocFields, toc: PackToc): void {
     const p = `materials[${i}].bump`, bump = obj(m.bump, p);
     if (fin(bump.factor, `${p}.factor`) === 0) fail(`${p}.factor`, 'must be nonzero');
     oneOf(bump.heightSpace, `${p}.heightSpace`, ['object', 'world'] as const);
-    fields.ref(bump.texture, `${p}.texture`, toc.textures.length, false);
+    fields.ref(obj(bump.texture, `${p}.texture`), `${p}.texture`, toc.textures.length, false);
   }
 }
 

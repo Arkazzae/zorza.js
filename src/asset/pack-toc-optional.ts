@@ -13,7 +13,7 @@ export let optionalFields: typeof import('./pack-toc-authored.ts').optionalField
 
 /** Checks what `toc` holds beyond the base format and registers its material slots. */
 export async function readOptionalFields(toc: PackToc): Promise<PackToc> {
-  const family = toc.materials.some(m => m.sheen || m.diffuseRoughness || m.iridescence || m.anisotropy || m.bump || (m.occlusion && !(m.ormPacked && (m.roughness ?? m.metallic))));
+  const family = toc.materials.some(m => 'sheen' in m || 'diffuseRoughness' in m || 'iridescence' in m || 'anisotropy' in m || 'bump' in m || (m.occlusion && !(m.ormPacked && (m.roughness ?? m.metallic))));
   if (family || toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => 'placements' in m || m.attributes?.some(a => a.format))) {
     const more = await authored();
     more.checkAuthoredScenes(tocFields, toc);
