@@ -15,7 +15,7 @@
 import { checkSceneOpen } from '../backend.ts';
 import { type GpuMemory } from '../../gpu/resources.ts';
 import { fail } from '../../core/assert.ts';
-import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
+import { contextLost, dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
 import {
   forwardFragmentSamplers, FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, loadForwardText, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, type ForwardGlslOptions,
 } from '../../../shaders/gl/forward.glsl.ts';
@@ -329,7 +329,7 @@ export function finishDepth(p: GlPrograms, s: StartedProgram, hook: HookDef | nu
   bindHookTextures(gl, program, hook);
   return {
     program,
-    firstInstance: gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`),
+    firstInstance: gl.getUniformLocation(program, 'firstInstance') ?? (gl.isContextLost() ? contextLost(label) : fail(`${label}: the program has no firstInstance uniform`)),
     stretchBase: gl.getUniformLocation(program, 'stretchBase'),
     baseVertex: gl.getUniformLocation(program, 'baseVertex'),
     viewProj: gl.getUniformLocation(program, 'shadowViewProj') ?? fail(`${label}: the program has no shadowViewProj uniform`),
@@ -349,7 +349,7 @@ function finishForward(p: GlPrograms, s: StartedProgram, hook: HookDef | null = 
   p.coatGlass?.bind(gl, program);
   optional.m?.bind?.(gl, program);
   bindHookTextures(gl, program, hook);
-  const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`);
+  const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? (gl.isContextLost() ? contextLost(label) : fail(`${label}: the program has no firstInstance uniform`));
   return { program, firstInstance, stretchBase: gl.getUniformLocation(program, 'stretchBase'), baseVertex: gl.getUniformLocation(program, 'baseVertex') };
 }
 

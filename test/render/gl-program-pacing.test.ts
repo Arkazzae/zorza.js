@@ -141,3 +141,15 @@ test('a lost context between two programs starts no further one', async () => {
   assert.ok(t.state.links.length <= 2);
   t.engine.destroy();
 });
+
+test('a context lost while a program links rejects the edit by naming the lost context', async () => {
+  const t = await open(OPENGL);
+  t.frame();
+  const gl = t.fake.gl as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const parameter = gl.getProgramParameter!.bind(gl), location = gl.getUniformLocation!.bind(gl);
+  // Lost at the question that reads the link: a lost context then answers null for what it is asked.
+  gl.getProgramParameter = (program, what) => { if (what !== 0x91b1) t.state.lost = true; return t.state.lost ? null : parameter(program, what); };
+  gl.getUniformLocation = (...args) => (t.state.lost ? null : location(...args));
+  await assert.rejects(t.commit(t.ask()), /context is lost/);
+  t.engine.destroy();
+});
