@@ -532,7 +532,7 @@ class Chain implements GlScreenChain {
     at.continuous = continuous; at.fresh = dest?.fresh === true; at.intoTexture = intoTexture;
     at.renderWidth = renderWidth; at.renderHeight = renderHeight; at.width = width; at.height = height;
     at.temporal = temporal;
-    if (!intoTexture) this.canvasTargets = targets;
+    if (dest === null) this.canvasTargets = targets;
     let v = this.views.get(targets);
     if (v === undefined) { v = new ViewState(this, mem); this.views.set(targets, v); }
     v.intoTexture = at.intoTexture;
