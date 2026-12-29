@@ -133,6 +133,16 @@ test('orbit: without a canvas no listener is added, keyTarget included', () => {
   assert.deepEqual([...o.camera.target], [1, 2, 3], 'code still moves the camera');
 });
 
+test('orbit: a pointer that is already gone cannot be captured, and the drag goes on without the capture', () => {
+  class Gone extends FakeElement {
+    override setPointerCapture(): void { throw new DOMException('no active pointer', 'NotFoundError'); }
+  }
+  const el = new Gone(), o = orbitOn(el);
+  const yaw = o.yaw;
+  assert.doesNotThrow(() => drag(el, 100, 100, 50, 0));
+  assert.notEqual(o.yaw, yaw, 'the moves after the press turned the view');
+});
+
 test('orbit: without damping a drag and the wheel move the pose in the handler, exactly as before', () => {
   const el = new FakeElement(), o = orbitOn(el);
   o.yaw = 0.25; o.pitch = 1.4; o.distance = 80; // written directly, as the viewer's cam= does

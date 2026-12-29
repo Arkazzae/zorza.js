@@ -483,7 +483,7 @@ function listen(o: OrbitControl, element: HTMLElement, keyTarget: EventTarget): 
       spread = Math.hypot(xs[0] - xs[1], ys[0] - ys[1]);
       midX = (xs[0] + xs[1]) / 2; midY = (ys[0] + ys[1]) / 2;
     } else return;
-    element.setPointerCapture(e.pointerId);
+    try { element.setPointerCapture(e.pointerId); } catch { /* the pointer is gone, or a synthetic event has none */ }
   };
 
   const move = (e: PointerEvent): void => {
