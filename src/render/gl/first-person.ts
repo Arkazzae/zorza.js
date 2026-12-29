@@ -19,6 +19,7 @@ import { MV_CURRENT, MV_JITTERED, MV_PREVIOUS } from '../taa-math.ts';
 import { FRAME_BINDING } from './program-store.ts';
 import type { GlBackend } from './renderer.ts';
 import type { GlRenderScene } from './scene.ts';
+import type { GlLayerShadows } from './first-person-shadows.ts';
 
 const LIFT_VERTEX = `${GLSL_HEADER}
 void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }
@@ -40,7 +41,9 @@ export interface GlLayerHost {
   drawList(scene: GlRenderScene, begin: number, end: number): number;
   readonly frameBuffer: GlBuffer;
   resolveOpaqueDepth(width: number, height: number): GlTexture;
-  bindUnit(unit: number, texture: WebGLTexture, sampler?: WebGLSampler | null): void;
+  bindUnit(unit: number, texture: WebGLTexture, sampler?: WebGLSampler | null, target?: GLenum): void;
+  /** Camera cuts so far. */
+  cuts(): number;
 }
 
 /** gl/taa.ts drawMovers, as the layer calls it: draws [from, end) of the list into `fbo`, every vertex, writing depth. */
@@ -111,6 +114,8 @@ export class GlLayer {
 
   /** Takes a layer off: its instances are world objects again. */
   remove(core: LayerCore): void {
+    core.shadows?.release();
+    core.shadows = null;
     core.active = false;
     this.layers.remove(core);
   }
@@ -171,15 +176,24 @@ export class GlLayer {
     const core = this.core;
     if (!core.active) return false;
     const gl = this.record.gl, c = scene.dynamic.list.count, glass = c + core.glassStart;
+    // Its own maps and lights table first, which also set the shadow fields of its frame block.
+    const shadows = core.shadows as GlLayerShadows | null;
+    if (shadows !== null) {
+      shadows.draw(host, core);
+      gl.bindBuffer(gl.UNIFORM_BUFFER, this.frameBuffer.handle);
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, core.frame);
+    }
     gl.bindBufferBase(gl.UNIFORM_BUFFER, FRAME_BINDING, this.frameBuffer.handle);
     gl.depthRange(LAYER_FROM, 1);
     // The particles bound over units that decals and probes hold.
     scene.rebind?.();
     const decals = scene.decalData;
     if (decals !== undefined) host.bindUnit(decals.unit, this.noDecals.handle, null);
+    shadows?.bind(host, false);
     host.drawList(scene, c, glass);
     if (!scene.split.skipBlended) host.drawList(scene, glass, c + core.list.count);
     gl.depthRange(0, 1);
+    shadows?.bind(host, true);
     if (decals !== undefined) host.bindUnit(decals.unit, decals.texture, null);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, FRAME_BINDING, host.frameBuffer.handle);
     const passes = scene as { readonly chain?: unknown; readonly screen?: { readonly pass?: unknown } | null };

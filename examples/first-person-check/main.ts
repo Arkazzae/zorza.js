@@ -5,7 +5,7 @@
 // Skinned and morphing weapons, area and projector lights, a mirror view beside it, a resize mid-run, four layers in four
 // split screen views and, on WebGPU, temporal upscaling. Both backends.
 import { createEngine, lookAt, type Camera, type Engine, type MaterialDesc, type MeshDesc, type Scene, type SceneContent, type SceneOptions, type Tier } from '../../src/index.ts';
-import { areaLight, projectorLight } from '../../src/lights/index.ts';
+import { areaLight, projectorLight, withDecay } from '../../src/lights/index.ts';
 import { reflectCamera } from '../../src/materials/reflection.ts';
 import { createUpscaler, type Upscaler } from '../../src/render/upscale.ts';
 import { createFirstPersonLayer, type FirstPersonLayer } from '../../src/first-person/index.ts';
@@ -725,17 +725,26 @@ interface Held {
   material?: number;
   more?: More;
   options?: SceneOptions;
+  /** What the lamps are instead of plain point lamps: of another fall-off, or ones that throw a picture. */
+  shape?: 'decay' | 'projector';
+  /** The bar is left out, for an edit to bring. */
+  noBar?: true;
 }
 
 /** A plate and a bar over it, both the layer's, seen from above and a little in front, under lamps of their own. */
 async function hands(held: Held = {}): Promise<Rig> {
-  const lamps = Object.entries(held.lamps ?? { lamp: [0, 0.5, -0.95] as Vec }).map(([name, position]) => ({
-    name, kind: 'point' as const, position, range: 6, intensity: held.intensity ?? 0.6, castShadows: true,
-  }));
+  const white = { width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) };
+  const lamps = Object.entries(held.lamps ?? { lamp: [0, 0.5, -0.95] as Vec }).map(([name, position]) => {
+    const plain = { name, kind: 'point' as const, position, range: 6, intensity: held.intensity ?? 0.6, castShadows: true };
+    if (held.shape === 'decay') return withDecay(plain, 1.2);
+    if (held.shape !== 'projector') return plain;
+    const direction: Vec = [-position[0], -0.15 - position[1], -0.6 - position[2]];
+    return { ...projectorLight(white, { position, direction, outerAngle: 1.2, range: 6, intensity: plain.intensity, castShadows: true }), name };
+  });
   const rig = await open(held.statics ?? [], held.options, 'medium', 0, false,
     { ...held.more, meshes: OWN_MESHES(), lights: lamps, dark: true });
   lookAt(rig.camera, 0, 0, 0, 0, -0.14, -0.6);
-  for (const [name, position] of [['plate', [0, -0.15, -0.6]], ['bar', [0, -0.08, -0.6]]] as [string, Vec][]) {
+  for (const [name, position] of [['plate', [0, -0.15, -0.6]], ...held.noBar === true ? [] : [['bar', [0, -0.08, -0.6]]]] as [string, Vec][]) {
     const part = rig.scene.add(name, { visibility: 2, materials: [held.material ?? LIT], castShadows: held.casting === true });
     part.position.set(...position);
   }
@@ -790,6 +799,71 @@ async function ownShadows(): Promise<void> {
   const clear = await picture({ lamps: through.lamps, casting: true }, {}), inside = await picture(through, {});
   const black = darker(inside.image, clear.image);
   check('a weapon that reaches into a wall is not black', black.darker < 100 && inside.errors === 0, { ...black, errors: inside.errors });
+}
+
+/** A lamp with a header behind the light slots keeps its fall-off or picture in the layer's records, and its shadows. */
+async function ownShapes(shape: 'decay' | 'projector'): Promise<void> {
+  const picture = async (held: Held, shadows: object | null): Promise<{ image: Uint8ClampedArray; errors: number }> => {
+    const rig = await hands({ ...held, shape });
+    await shadowed(rig, shadows);
+    // The world's maps fade in.
+    for (let i = 0; i < 40; i++) rig.shot();
+    const image = rig.shot(), errors = rig.engine.stats.gpuErrors;
+    rig.close();
+    return { image, errors };
+  };
+  const plain = await picture({}, null), own = await picture({}, {});
+  const shade = darker(own.image, plain.image);
+  const lamps = { lamp: [0, 0.8, 0.1] as Vec }, lid = { lamps, statics: [{ mesh: LID, position: [0, 0.25, 0.05] as Vec }] };
+  const out = light((await picture({ lamps, intensity: 0 }, {})).image);
+  const open_ = light((await picture({ lamps }, {})).image) - out, under = light((await picture(lid, {})).image) - out;
+  check(`a ${shape} lamp: the layer keeps its light, its own shadow and the world's`,
+    shade.darker > 150 && shade.darker < 2000 && shade.brighter < 20 && open_ > 20000 && under < open_ / 10 && plain.errors + own.errors === 0,
+    { ...shade, open: open_, under, errors: plain.errors + own.errors });
+}
+
+/**
+ * A bar an edit brings after the layer (on WebGL 2 it lies in a page of buffers past the first), drawn with a hook that
+ * reads a vertex attribute to raise it from 3 cm below: it shades the plate as the bar the scene was made with does.
+ */
+async function ownEdit(): Promise<void> {
+  const hook = {
+    name: 'lifted', attributes: { lift: 'f32' as const }, maxDisplacement: 1, castShadows: true,
+    wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.attributes.lift, 0.0), v.normal, v.tangent); }',
+  };
+  const plain = mesh('bar', 0.3, 0.02, 0.02), shape = box(0.3, 0.02, 0.02), count = shape.positions.length / 3;
+  const bent = buildMesh({
+    name: 'bent', positions: shape.positions, indices: shape.indices, normals: shape.normals, uvs: shape.uvs, material: 5,
+    attributes: [{ name: 'lift', size: 1, values: new Array<number>(count).fill(0.03) }],
+  });
+  const material = { color: [0.8, 0.8, 0.8] as Vec, roughness: 0.4, hook: 'lifted' };
+  const picture = async (edited: boolean): Promise<{ image: Uint8ClampedArray; errors: number; late: number }> => {
+    const rig = await hands({ noBar: edited ? true : undefined, more: { materials: [material] }, options: { editable: true, hooks: [hook] } });
+    await shadowed(rig);
+    rig.shot();
+    if (edited) {
+      const edit = rig.scene.edit();
+      const first = edit.addMeshes([{ ...bent, boundsMin: plain.boundsMin, boundsMax: [0.15, 0.04, 0.01] }]);
+      const done = edit.commit();
+      for (let i = 0; i < 300 && edit.state !== 'published' && edit.state !== 'failed'; i++) {
+        rig.shot();
+        await new Promise(requestAnimationFrame);
+      }
+      await done;
+      rig.scene.add(first, { visibility: 2, materials: [5], castShadows: false }).position.set(0, -0.11, -0.6);
+    }
+    for (let i = 0; i < 40; i++) {
+      rig.shot();
+      await new Promise(requestAnimationFrame);
+    }
+    const image = rig.shot(), errors = rig.engine.stats.gpuErrors, late = rig.engine.stats.lateCompiles;
+    rig.close();
+    return { image, errors, late };
+  };
+  const made = await picture(false), brought = await picture(true);
+  const d = diffImages(made.image, brought.image, W, 8);
+  check('a part an edit brings into the layer casts into its map as one the scene was made with', d.pixels < 20 && made.errors + brought.errors === 0 && brought.late === 0,
+    { pixels: d.pixels, maxDiff: d.maxDiff, errors: brought.errors, late: brought.late });
 }
 
 /** When a lamp's map comes and goes: a flash at once, a change of lamps by fading, a removed lamp not at all. */
@@ -868,11 +942,12 @@ async function main(): Promise<void> {
   await split('sharp');
   await split('temporal');
   if (backend === 'webgpu') await split('upscaled');
-  if (backend === 'webgpu') {
-    await ownShadows();
-    await ownLamps();
-    await ownHook();
-  }
+  await ownShadows();
+  await ownShapes('decay');
+  await ownShapes('projector');
+  await ownEdit();
+  await ownLamps();
+  await ownHook();
   if (backend === 'webgpu') await upscaled();
   if (backend === 'webgpu') await resized(true);
   if (backend === 'webgpu') await culled();

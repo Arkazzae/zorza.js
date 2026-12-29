@@ -6,6 +6,7 @@
 //
 // The layers of a scene share the atlas, the buffers and the pipelines: one layer is drawn in a submission.
 
+import { LIGHT_FLOATS } from './lights.ts';
 import { firstPersonShadowWgsl } from '../../shaders/first-person-shadow.wgsl.ts';
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, shaderModule } from '../gpu/pipeline-cache.ts';
 import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
@@ -73,6 +74,8 @@ class SharedShadows {
     this.recordFloats = new Float32Array(floats);
     this.recordWords = new Uint32Array(this.recordFloats.buffer);
     this.records = createBuffer(device, mem, 'first person light records', floats * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+    // Once, whole: the headers and data a shaped lamp keeps behind the light slots never change. A frame writes the slots.
+    device.queue.writeBuffer(this.records, 0, scene.lights.f32);
     this.viewBuffer = createBuffer(device, mem, 'first person shadow views', MAX_LAYER_MAPS * VIEW_STRIDE, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     this.place = createBuffer(device, mem, 'first person shadow place', 16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     if (depth !== null) {
@@ -139,12 +142,13 @@ class SharedShadows {
     const eye = this.eye;
     eye[0] = frame[F_CAMERA]; eye[1] = frame[F_CAMERA + 1]; eye[2] = frame[F_CAMERA + 2];
     state.choose(lights, scene.layers, eye, frame[F_TIME], r.post.cuts);
-    this.recordFloats.set(lights.f32);
+    const floats = lights.count * LIGHT_FLOATS;
+    for (let i = 0; i < floats; i++) this.recordFloats[i] = lights.f32[i];
     let solids = 0;
     const list = core.list;
     for (let i = 0; i < core.glassStart; i++) solids += list.data[i * DRAW_FIELDS + D_INSTANCE_COUNT];
     this.views.build(state, lights, scene.dynamic, core.order, this.depth === null ? 0 : solids, core.bounds, eye, this.side, core.frame, this.recordWords);
-    queue.writeBuffer(this.records, 0, this.recordFloats);
+    if (floats > 0) queue.writeBuffer(this.records, 0, this.recordFloats, 0, floats);
     if (this.depth !== null) this.draw(encoder, core, state.settings.size);
     if (scene.shadows.viewCount > 0) this.scale(encoder, state, eye);
   }

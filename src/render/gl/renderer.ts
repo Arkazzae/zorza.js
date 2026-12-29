@@ -715,7 +715,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     }
 
     const shadowHost = { programs, frame, emptyAtlas, white, clearDepth, bindUnit, bindMaterialTexture: bindUnit, bindMorph };
-    const layerHost = { drawList, frameBuffer, resolveOpaqueDepth, bindUnit };
+    const layerHost = { drawList, frameBuffer, resolveOpaqueDepth, bindUnit, cuts: () => cuts };
 
     // Camera views (gl/views-gl.ts): the view a frame draws as, null for a single-camera frame. Each view draws with
     // targets, framebuffers and post state of its own (GlViewState), swapped in for its frame, and into its destination:
