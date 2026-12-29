@@ -4,7 +4,11 @@
 //   node bench/tracks/run.ts [--track city100k,interior | all] [--mode check|capture|timed|occlusion]
 //     [--backend webgpu|webgl2] [--size 1] [--width 1920 --height 1080] [--loops 3] [--occlusion 1|counters]
 //     [--fault stale|limit] [--variant hooks|edits|mirror|cutoff|fade] [--control 1] [--burst 1] [--out .shots/tracks] [--timeout 600]
+//     [--msaa 1|4] [--scale 2/3] [--upscaler 1] [--paced 1]   (timed: settings.ts)
 //   node bench/tracks/run.ts --write-manifests
+//
+// --paced 1 holds each frame of a timed run until the card has finished all but the one before (tools/bench/pace.ts),
+// so that nearly every WebGPU frame has a timing and a run lasts seconds. The report says `paced: true`.
 //
 // --mode capture also writes, per captured frame, raw little-endian arrays (rows top to bottom) with PNG previews and
 // a capture.json naming their types and sizes.
@@ -15,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { PACE_SCRIPT } from '../../tools/bench/pace.ts';
 import { encodePng } from '../../tools/bench/png.ts';
 import { build } from '../../tools/build.ts';
 import { removeProfile, startChrome, stopChrome } from '../../tools/cdp.ts';
@@ -22,6 +27,7 @@ import { CHROME, CHROME_FLAGS, CHROME_HEADLESS, UNCAPPED_FLAGS } from '../../too
 import { startServer } from '../../tools/serve.ts';
 import { createManifest, serializeManifest } from './manifest.ts';
 import { TRACKS, type TrackName } from './scenes.ts';
+import { timedSettings } from './settings.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = resolve(HERE, '../..');
 
@@ -55,6 +61,7 @@ async function main(): Promise<number> {
     options: {
       track: { type: 'string', default: 'all' }, mode: { type: 'string', default: 'check' }, backend: { type: 'string', default: 'webgpu' },
       size: { type: 'string', default: '1' }, width: { type: 'string' }, height: { type: 'string' }, loops: { type: 'string' },
+      msaa: { type: 'string' }, scale: { type: 'string' }, upscaler: { type: 'string' }, paced: { type: 'string' },
       occlusion: { type: 'string' }, fault: { type: 'string' }, variant: { type: 'string' }, control: { type: 'string' }, burst: { type: 'string' },
       out: { type: 'string', default: join(ROOT, '.shots', 'tracks') }, timeout: { type: 'string', default: '600' },
       'write-manifests': { type: 'boolean', default: false },
@@ -68,6 +75,9 @@ async function main(): Promise<number> {
   const names = values.track === 'all' ? [...TRACKS] : values.track.split(',') as TrackName[];
   for (const n of names) if (!TRACKS.includes(n)) throw new Error(`unknown track ${n}: ${TRACKS.join(', ')}`);
   if (!['check', 'capture', 'timed', 'occlusion'].includes(values.mode)) throw new Error('--mode is check, capture, timed or occlusion');
+  timedSettings(values, values.mode, values.backend);
+  const paced = values.paced === '1';
+  if (paced && values.mode !== 'timed') throw new Error('--paced is for --mode timed');
 
   const out = resolve(values.out), dist = join(out, 'dist');
   const built = await build({
@@ -89,7 +99,7 @@ async function main(): Promise<number> {
     const { cdp } = chrome;
     for (const name of names) {
       const query = new URLSearchParams({ track: name, mode: values.mode, backend: values.backend, size: values.size });
-      for (const k of ['width', 'height', 'loops', 'occlusion', 'fault', 'variant', 'control', 'burst'] as const) if (values[k]) query.set(k, values[k]);
+      for (const k of ['width', 'height', 'loops', 'occlusion', 'fault', 'variant', 'control', 'burst', 'msaa', 'scale', 'upscaler'] as const) if (values[k]) query.set(k, values[k]);
       const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
       const session = (await cdp.send('Target.attachToTarget', { targetId, flatten: true })).sessionId as string;
       const evaluate = async (expression: string): Promise<any> => {
@@ -110,6 +120,7 @@ async function main(): Promise<number> {
       await cdp.send('Runtime.enable', {}, session);
       await cdp.send('Log.enable', {}, session);
       await cdp.send('Page.enable', {}, session);
+      if (paced) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: PACE_SCRIPT }, session);
       await cdp.send('Page.navigate', { url: server.pageUrl('bench/tracks/index.html', query.toString()) }, session);
       const started = Date.now();
       let reported = started;
@@ -123,7 +134,7 @@ async function main(): Promise<number> {
       }
       const state = await evaluate('({ error: __zorza.error, stats: __zorza.stats })') as { error: string | null; stats: Record<string, unknown> };
       if (state.error) failed++;
-      console.log(JSON.stringify({ error: state.error, ...(values.mode === 'timed' ? { uncapped: true } : {}), ...state.stats }));
+      console.log(JSON.stringify({ error: state.error, ...(values.mode === 'timed' ? { uncapped: true } : {}), ...(paced ? { paced: true } : {}), ...state.stats }));
       if (values.mode === 'capture' && !state.error) {
         const directory = join(out, name, values.backend);
         await mkdir(directory, { recursive: true });
