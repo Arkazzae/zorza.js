@@ -110,6 +110,8 @@ export interface GlParticleHost {
   readonly stats: ParticleStats;
   /** The sprites' sampler (particle-gpu.ts's: linear, clamped, trilinear). */
   readonly sampler: WebGLSampler;
+  /** A notice that is no GPU error (stats.gpuErrors does not count it). */
+  notify(message: string): void;
   /**
    * Whether a scene built now draws soft particles (particle-gpu.ts softCapable): the tier has scene depth (depth of
    * field, so float colour targets), MSAA and the exact split. Read live, as the knobs are.
@@ -1205,7 +1207,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
     return {
       backend: 'webgl2', gl: record, stats, mem, caps: gpuCaps, post, defaultEnvironment: studioHandle,
-      particleHost: { record, programs, features, maxTableRows: caps.maxTextureSize, stats: stats.particles, sampler: particleSampler!, soft: softCapable },
+      particleHost: { record, programs, features, maxTableRows: caps.maxTextureSize, stats: stats.particles, sampler: particleSampler!, soft: softCapable, notify },
       output: { transparent, fragment: outputFragment, link: linkOutput },
       async createEnvironment(source, options) {
         return environments!.create(source, options);

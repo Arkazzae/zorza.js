@@ -35,6 +35,7 @@ export interface GlOutlineHost {
   readonly record: Gl;
   readonly programs: GlPrograms;
   readonly maxTableRows: number;
+  notify(message: string): void;
 }
 
 /** The pass a scene's frames call (GlRenderScene's `outline`), on the scene while something is selected. */
@@ -481,7 +482,7 @@ class Outline implements GlOutline {
       if (made === undefined) {
         if (!this.reported.has(next)) {
           this.reported.add(next);
-          this.host.record.report('outline: a mesh or material added after createOutline has no mask program; await outline.prepare()');
+          this.host.notify('outline: a mesh or material added after createOutline has no mask program; await outline.prepare()');
         }
         continue;
       }
