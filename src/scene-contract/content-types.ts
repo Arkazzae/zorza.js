@@ -745,6 +745,12 @@ export interface StaticInstanceDesc {
   /** Unit quaternion [x, y, z, w], default [0, 0, 0, 1]. */
   readonly rotation?: ArrayLike<number>;
   /**
+   * false keeps the placement's mesh as it was built, instead of baking its vertices into the static geometry of its
+   * chunk (default true). It then costs a draw of its own. For a mesh that edits replace or update, and for tiles that
+   * share a border: baking quantises positions again over the bounds of each chunk.
+   */
+  readonly merge?: boolean;
+  /**
    * Uniform scale, or three numbers: a per-axis scale (ARCHITECTURE §5), negative on a mirrored axis. A negative number
    * mirrors through the origin. No component may be 0. A placement that is merged bakes it into its vertices exactly
    * (normals through the inverse transpose, the tangent handedness and the winding of a mirror redone); an instanced

@@ -65,6 +65,27 @@ const raised = buildMesh({ ...terrainInput, positions: editedPositions, ranges: 
 // Same box and uv0 range: only the moved vertices and their generated normals and tangents differ.
 ```
 
+## Tiles that meet
+
+Positions are stored in 16 bits over the box of each mesh, so two terrain tiles can round one shared border differently. The gap is a fraction of a millimetre, and it shows as sparkling cracks along the seam. Two settings close it:
+
+```ts
+// One box for every tile, in each tile's own coordinates, with room for the lowest and the highest ground.
+const ranges = { aabbMin: [0, -20, 0], aabbMax: [32, 60, 32] };
+const meshes = [buildMesh({ ...west, ranges }), buildMesh({ ...east, ranges })];
+const scene = await engine.createScene({
+  meshes,
+  statics: [
+    { mesh: 0, position: [0, 0, 0], merge: false },
+    { mesh: 1, position: [32, 0, 0], merge: false },
+  ],
+});
+```
+
+`ranges` makes both tiles round on one grid. `merge: false` keeps the engine from baking a tile into the static geometry of its chunk, which rounds again over the bounds of that chunk. Each tile then costs a draw of its own.
+
+Give the two border rows the same coordinates and heights, and place the tiles at whole numbers of metres. A wider height range makes each step coarser: over 80 m it is 1.2 mm. `buildMeshes` does the same for the parts it splits one input into.
+
 ## Change a mesh in a running scene
 
 Build the mesh with `mutable: true` and pinned `ranges`, and create the scene with `editable: true`. Later, build it again with its own `ranges` and stage the result with a scene edit's `updateMesh`:
