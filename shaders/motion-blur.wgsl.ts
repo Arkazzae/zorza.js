@@ -93,7 +93,9 @@ fn fs_output(v: FullscreenOut) -> @location(0) vec4f {
   // so neighbouring pixels tap at different places along the line.
   let jitter = fract(52.9829189 * fract(dot(vec2f(p), vec2f(0.06711056, 0.00583715)))) - 0.5;
   var total = 1.0 / here;
-  var sum = c * total;
+  // The taps' differences from the pixel are summed, so taps that all read it give it back to the bit: a weighted
+  // mean a hair below it would lose a whole step on a device that cuts off at the write.
+  var sum = vec4f(0.0);
   for (var i = 0; i < TAPS; i++) {
     let t = (f32(i) + 0.5 + jitter) / f32(TAPS) * 2.0 - 1.0;
     let q = clamp(p + vec2i(round(longest * t)), vec2i(0), last);
@@ -103,8 +105,8 @@ fn fs_output(v: FullscreenOut) -> @location(0) vec4f {
     let w = inFront(depth, other) * cone(d, there) + inFront(other, depth) * cone(d, here)
       + 2.0 * cylinder(d, there) * cylinder(d, here);
     total += w;
-    sum += textureLoad(sceneColor, q, 0) * w;
+    sum += (textureLoad(sceneColor, q, 0) - c) * w;
   }
-  return sum / total;
+  return c + sum / total;
 }
 `;
