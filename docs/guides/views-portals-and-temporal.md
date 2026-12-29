@@ -94,6 +94,7 @@ The views share the rest:
 - The sun's cascades are fitted to each camera, so the sun is drawn again for each view. One or two cascades, or `fixedSphere`, keep that cheap.
 - Lamp shadows are shared. A shadow director takes the cameras of all players: `director.update([first, second], dt)`.
 - HTML labels follow the last canvas view.
+- The speakers. `createListeners(audio)` gives each player a listener: see [sound for several players](audio.md#sound-for-several-players).
 - The processor's time for culling, light clusters and draws is paid once a view.
 
 One mirror target can serve four players: four views with `destination: 0` and a `rect` each, then the views that sample it. Views with a `rect` into one target keep each other's parts.

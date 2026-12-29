@@ -166,6 +166,7 @@ After `node tools/build.ts`, run `node tools/gpu-pass.ts` to execute the cases i
 | `examples/environment/index.html` | `"tier=high&rotation=0.75"` | Shared HDR diffuse and specular light; `source=constant`, `source=cube` and `intensity=0` exercise uniform HDR, sRGB cubemap orientation and the off path; `source=furnace` verifies linear reflected energy  Add `backend=webgl2` for the WebGL 2 bake; at `tier=low` (no MSAA) the two backends' spheres match within a few steps. |
 | `examples/anim/index.html` | `"demo=blend&shot=1"` | `demo=clips\|blend\|ik\|lookat\|springs\|crowd` on procedural rig or pack (`file=`, `model=`) |
 | `examples/audio/index.html` | *(none)* | Offline `OfflineAudioContext` verification suite (`stats.checks`) |
+| `examples/listeners-check/index.html` | *(none)* | Several listeners (`src/audio/listeners.ts`), rendered through an `OfflineAudioContext`: a fire beside four players is as loud as beside one, a change of listener does not click, and a player who leaves moves nothing for the others |
 | `examples/input/index.html` | `"script=1"` | Scripted replay verification of devices, actions, look, touch, gestures, picking |
 | `examples/lifecycle/index.html` | `"mode=demo"` | `mode=demo` (~25 s to ready), `anchors`, `shadow`, `teardown`, `churn` (pass `--timeout 300`) |
 
