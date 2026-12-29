@@ -80,6 +80,12 @@ export function createGpuPassTimes(root: Renderer, parent: GpuMemory, to: PassTi
       begin: { querySet: q!, beginningOfPassWriteIndex: p * 2 }, end: { querySet: q!, endOfPassWriteIndex: p * 2 + 1 }, both: w![p],
     });
     (r.post as { ts: PostChain['ts'] }).ts = s === null ? null : { bloom: stamps(BLOOM), dof: stamps(DOF), depth: stamps(DEPTH) };
+    // The post chain sets the bloom's slots only while it is timed (executePost), so what it set last is taken out here.
+    if (s === null) {
+      const { bloom, exposure } = r.post;
+      if (bloom !== null) for (const desc of [...bloom.downDescs, ...bloom.upDescs]) desc.timestampWrites = undefined;
+      if (exposure !== null) exposure.desc.timestampWrites = undefined;
+    }
   }
 
   function publish(): void {
