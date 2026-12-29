@@ -64,7 +64,8 @@ export function createGpuPassTimes(root: Renderer, parent: GpuMemory, to: PassTi
   const { device } = root, passes = to.names.length, count = ENGINE + passes;
   const own = Math.ceil((count * 16) / ALIGN) * ALIGN, bytes = own + 2 * ALIGN;
   const states = new Map<Renderer, State>(), sums = new Float64Array(count);
-  let current: State | null = null, newest = 0, released = false;
+  // Frames of this scene: stats.frame counts those of the engine's other scenes too.
+  let current: State | null = null, newest = 0, frames = 0, released = false;
 
   const writesOf = (querySet: GPUQuerySet, p: number): GPURenderPassTimestampWrites =>
     ({ querySet, beginningOfPassWriteIndex: p * 2, endOfPassWriteIndex: p * 2 + 1 });
@@ -171,12 +172,13 @@ export function createGpuPassTimes(root: Renderer, parent: GpuMemory, to: PassTi
     frame(r) {
       if (released) return;
       if (current !== null && current.pending) collect(current);
-      const now = root.stats.frame + 1;
       const s = states.get(r) ?? make(r);
+      // A frame begins when its first view comes round again, or the single camera.
+      if (s === current || s.drawn === frames) frames++;
       // The last view of the frame before is collected above; a view list made again leaves renderers behind.
-      for (const other of states.values()) if (other !== s && now - other.drawn > IDLE) drop(other);
+      for (const other of states.values()) if (other !== s && frames - other.drawn > IDLE) drop(other);
       s.ran.fill(0);
-      s.drawn = now;
+      s.drawn = frames;
       s.pending = true;
       current = s;
     },
