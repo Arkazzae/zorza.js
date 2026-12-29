@@ -481,7 +481,8 @@ class PackWorkerPool {
   }
 
   #receive(channel: Channel, data: unknown): void {
-    if (this.#disposed || channel.failed) return;
+    // fetchPack's worker may serve the same worker: its messages are its own.
+    if (this.#disposed || channel.failed || isRecord(data) && data.zorzaFetch !== undefined) return;
     const request = channel.request;
     if (request === null || !isRecord(data) || data.zorzaPack !== PACK_PROTOCOL || data.id !== request.id || !this.#take(channel, request, data)) {
       this.#fail(channel, new PackError(`pack worker ${channel.index} sent a malformed reply`));
