@@ -300,11 +300,11 @@ export interface PreparedMaterials {
  */
 export function materialsAfter(set: MaterialSet<GPUBuffer, GPUBindGroup>, m: PreparedMaterials | null): MaterialSet<GPUBuffer, GPUBindGroup> {
   if (m === null) return set;
-  const separate = set.shadowBindGroups !== set.bindGroups, grown = m.grown;
-  const bindGroups = [...(grown?.bindGroups ?? set.bindGroups)], shadowBindGroups = separate ? [...(grown?.shadowBindGroups ?? set.shadowBindGroups)] : bindGroups;
+  const grown = m.grown;
+  const bindGroups = [...(grown?.bindGroups ?? set.bindGroups)], shadowBindGroups = [...(grown?.shadowBindGroups ?? set.shadowBindGroups)];
   for (const g of m.groups) {
     bindGroups[g.index] = g.group;
-    if (separate) shadowBindGroups[g.index] = g.plain;
+    shadowBindGroups[g.index] = g.plain;
   }
   // Its tables: copies, at the grown stride when the set grows.
   const tables = grown !== null ? widenedTables(set, grown.count) : {
@@ -352,17 +352,17 @@ async function prepareMaterials(
   for (const { index, desc } of added) textureDescs[index] = desc;
   const tables = buildResolvedMaterialTables(all, textures.length, edits.fogSpace, edits.glassFallback, edits.needsSecondary, edits.hooks);
   // The others draw as they did: their words, classes and the scene's parameter regions stay.
-  const setRegions = set.data.length / (MATERIAL_FLOATS * set.count), separateShadow = set.shadowBindGroups !== set.bindGroups;
+  const setRegions = set.data.length / (MATERIAL_FLOATS * set.count);
   // Fewer regions than the set's are fine (the rest stay zero for its slot): the scene's last hooked, specular or
   // placed material may have been released.
   const lacksRoom = (t: MaterialTables, count: number): boolean =>
-    t.data.length / (MATERIAL_FLOATS * count) > setRegions || ((t.specular || t.clearcoat === true) && !separateShadow);
+    t.data.length / (MATERIAL_FLOATS * count) > setRegions;
   const lacks = lacksRoom(tables, n);
   for (const [k, m] of resolved.entries()) {
     const i = slots[k], why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
       // The tables answer for all of them: the message names the material that needs the room, by its own.
       : lacks && lacksRoom(buildResolvedMaterialTables([m], textures.length, edits.fogSpace, edits.glassFallback, false, edits.hooks), 1)
-        ? 'needs parameter regions or shadow groups the scene was built without' : null;
+        ? 'needs parameter regions the scene was built without' : null;
     if (why !== null) fail(`scene edit: material ${first + k} (${m.name}) ${why}; add it at createScene`);
   }
   for (let i = 0; i < edits.materials.length; i++) {
@@ -572,12 +572,12 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
   const m = prepared.materials;
   if (m !== null) {
     if (m.grown !== null) publishGrowth(scene, m.grown, prepared.regrown);
-    const set = scene.materials, keys = set.keys!, separateShadow = set.shadowBindGroups !== set.bindGroups;
+    const set = scene.materials, keys = set.keys!;
     // The groups at their indices, in the arrays every DrawResources of the scene binds from.
     for (const g of m.groups) {
       keys.set(g.fullKey, g.index);
       set.bindGroups[g.index] = g.group;
-      if (separateShadow) set.shadowBindGroups[g.index] = g.plain;
+      set.shadowBindGroups[g.index] = g.plain;
       set.plainGroups?.set(g.key, g.plain);
       if (edits !== null) {
         edits.groupUsers[g.index] = 0;

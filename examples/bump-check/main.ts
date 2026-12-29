@@ -103,6 +103,15 @@ function content(k: Case, bumped: boolean, extra: Partial<MaterialDesc> = {}): S
   } as unknown as SceneContent;
 }
 
+/** `world` with a wall behind its quad, and its sun casting shadows or not. */
+function behind(world: SceneContent, castShadows: boolean): SceneContent {
+  const wall = buildMesh({ name: 'wall', positions: [-4, -3, -1, 4, -3, -1, 4, 3, -1, -4, 3, -1], uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3], material: 1 });
+  return {
+    ...world, meshes: [...world.meshes, wall], materials: [...world.materials!, BASE],
+    statics: [...world.statics!, { mesh: world.meshes.length, position: [0, 0, 0] }], lights: [{ ...world.lights![0]!, castShadows }],
+  } as SceneContent;
+}
+
 interface Shot { pixels: Uint8ClampedArray; late: number; errors: number }
 
 async function shot(world: SceneContent, back = false, merge = false): Promise<Shot> {
@@ -176,6 +185,16 @@ async function main(): Promise<void> {
   const lone = await shot(content(k, true));
   shots.push(occluded);
   check('beside a separate occlusion map', diffImages(occluded.pixels, lone.pixels, W, 2).pixels > 2000, {});
+  // A height map or an occlusion map alone, on a caster in a shadow: the depth pass binds the material's plain group.
+  for (const [name, world] of [
+    ['a height map', content(k, true)],
+    ['a separate occlusion map', content(k, false, { occlusion: { texture: 0, sampler: { addressModeU: 'clamp-to-edge' } } })],
+  ] as const) {
+    const shadowed = await shot(behind(world, true)), unshadowed = await shot(behind(world, false));
+    shots.push(shadowed, unshadowed);
+    const moved = diffImages(shadowed.pixels, unshadowed.pixels, W, 2).pixels;
+    check(`${name} casts a shadow`, moved > 1000 && shadowed.errors === 0, { moved, errors: shadowed.errors });
+  }
   check('no late compiles or GPU errors', shots.every(s => s.late === 0 && s.errors === 0), { errors: shots.map(s => s.errors).join(''), late: shots.map(s => s.late).join('') });
   let refusal = '';
   try {

@@ -64,8 +64,7 @@ export function growMaterialGroups(
   if (bytes > limit) fail(`scene edit: ${count} material slots need a ${bytes}-byte parameter buffer, past the device's ${limit}`);
   // At the set's own count (a texture replaced, RFC 22 replaceTextures) the groups are made again on its buffer.
   const params = count === set.count ? set.params : createBuffer(r.device, mem, 'material params', bytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
-  const separate = set.shadowBindGroups !== set.bindGroups;
-  const bindGroups = [...set.bindGroups], shadowBindGroups = separate ? [...set.shadowBindGroups] : bindGroups;
+  const bindGroups = [...set.bindGroups], shadowBindGroups = [...set.shadowBindGroups];
   const plainGroups = new Map<string, GPUBindGroup>(), made = new Set<number>(), full: MaterialGroupContext = { ...ctx, params };
   for (const s of live) {
     const g = set.bindGroupOf[s];
@@ -77,7 +76,7 @@ export function growMaterialGroups(
     if (fullKey !== edits.groupKeys[g]) fail(`scene edit: material ${s} (${m.name}) would key group ${g} as ${fullKey}, which the set keys as ${edits.groupKeys[g]}`);
     const group = makeMaterialGroup(full, m, s, tables.featuresOf[s], key, plainGroups, g, hookGroup, hookTextures);
     bindGroups[g] = group.group;
-    if (separate) shadowBindGroups[g] = group.plain;
+    shadowBindGroups[g] = group.plain;
   }
   return { count, params, bindGroups, shadowBindGroups, plainGroups };
 }
@@ -144,7 +143,7 @@ export function publishGrowth(scene: RenderScene, grown: GrownMaterials, chunks:
   const set = scene.materials as Mutable<MaterialSet<GPUBuffer, GPUBindGroup>>, old = set.params, grows = grown.params !== old;
   if (grows) Object.assign(set, widenedTables(set, grown.count), { params: grown.params });
   set.bindGroups.splice(0, set.bindGroups.length, ...grown.bindGroups);
-  if (set.shadowBindGroups !== set.bindGroups) set.shadowBindGroups.splice(0, set.shadowBindGroups.length, ...grown.shadowBindGroups);
+  set.shadowBindGroups.splice(0, set.shadowBindGroups.length, ...grown.shadowBindGroups);
   set.plainGroups?.clear();
   for (const [key, group] of grown.plainGroups) set.plainGroups?.set(key, group);
   if (grows) {

@@ -131,7 +131,8 @@ test('bind groups: a coated material\'s group has the coat textures at 19–21, 
   // Without a coat: the groups of before.
   let set = createMaterialSet(device, createMemory(), plainLayout, defaults, [MATERIAL].map(resolveMaterial), descs, textures, featureLayout);
   assert.deepEqual(asked, []);
-  assert.equal(set.shadowBindGroups, set.bindGroups);
+  assert.equal(set.shadowBindGroups.length, 1);
+  assert.equal(set.shadowBindGroups[0], set.bindGroups[0]);
   const materials: MaterialDesc[] = [
     { ...MATERIAL, colorTexture: 0 },
     { ...MATERIAL, name: 'coated', colorTexture: 0, clearcoat: { strength: 1, strengthTexture: 1, roughnessTexture: 1, normalTexture: 2 } },
