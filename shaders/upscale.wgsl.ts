@@ -12,7 +12,7 @@
 
 import {
   UPSCALE_DEPTH_FLOOR, UPSCALE_DEPTH_TOLERANCE, UPSCALE_GAMMA, UPSCALE_KERNEL, UPSCALE_LOCK_RELEASE, UPSCALE_NEAR, UPSCALE_PARAMS,
-  UPSCALE_SIMILAR, UPSCALE_SPEED_HALF, UPSCALE_WEIGHT_RANGE,
+  UPSCALE_SIMILAR, UPSCALE_SPEED_HALF, UPSCALE_STILL_GAMMA, UPSCALE_WEIGHT_RANGE,
 } from '../src/render/upscale-math.ts';
 import { TAA_INVALID_VELOCITY } from '../src/render/taa-math.ts';
 
@@ -292,8 +292,13 @@ fn cs_accumulate(@builtin(global_invocation_id) id: vec3u) {
   let dev = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
   let cy = toYCoCg(current.rgb);
   var hy = toYCoCg(h.rgb);
-  let rangeLo = min(mean - GAMMA * dev, cy);
-  let rangeHi = max(mean + GAMMA * dev, cy);
+  // Wider for a surface that stands still: its history holds detail that the 3 × 3 samples of one jittered frame do
+  // not, and a box of those alone moves it with every frame. A reactive surface can change in place, so it keeps the
+  // narrow box.
+  let still = select(1.0 - clamp(speed, 0.0, 1.0), 0.0, motion.w > 0.5);
+  let reach = (GAMMA + ${float(UPSCALE_STILL_GAMMA)} * still) * dev;
+  let rangeLo = min(mean - reach, cy);
+  let rangeHi = max(mean + reach, cy);
   let past = hy.yz - clamp(hy.yz, rangeLo.yz, rangeHi.yz);
   let spare = up.blend.w * max(hy.x, 0.0);
   hy = vec3f(hy.x, hy.yz - clamp(dot(past, vec2f(0.8, 0.4)), -spare, spare) * vec2f(1.0, 0.5));

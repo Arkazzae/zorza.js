@@ -39,6 +39,8 @@ export const UPSCALE_DEPTH_TOLERANCE = 0.01;
 export const UPSCALE_DEPTH_FLOOR = 1e-6;
 /** Deviations either side of the neighbourhood mean the history may stay within. */
 export const UPSCALE_GAMMA = 1.0;
+/** Deviations added to them for a surface that stands still and is not reactive, less as it moves toward a pixel a frame. */
+export const UPSCALE_STILL_GAMMA = 1.0;
 /** Output pixels of motion a frame at which the history keeps half its weight. */
 export const UPSCALE_SPEED_HALF = 4;
 /** Luma difference, as a share of the brighter, under which two samples belong to one feature. */
@@ -119,17 +121,18 @@ export function disoccluded(expected: number, previous: ArrayLike<number>, slope
 }
 
 /**
- * `history` (YCoCg) moved toward the current colour until it is inside mean ± gamma · deviation widened to hold that
- * colour, after taking back what the rg11b10ufloat rounding of blue explains (taa-math.ts TAA_RG11B10_CHROMA).
+ * `history` (YCoCg) moved toward the current colour until it is inside mean ± (gamma + still · stillGamma) · deviation
+ * widened to hold that colour (`still` 1 for a surface that stands, 0 for one that moves or is reactive), after taking back what the rg11b10ufloat rounding of blue explains (taa-math.ts TAA_RG11B10_CHROMA).
  */
 export function clipHistory(
   history: ArrayLike<number>, mean: ArrayLike<number>, deviation: ArrayLike<number>, current: ArrayLike<number>,
-  chroma: number, out: Float64Array,
+  chroma: number, out: Float64Array, still = 0,
 ): void {
   const lo = [0, 0, 0], hi = [0, 0, 0];
   for (let k = 0; k < 3; k++) {
-    lo[k] = Math.min(mean[k] - UPSCALE_GAMMA * deviation[k], current[k]);
-    hi[k] = Math.max(mean[k] + UPSCALE_GAMMA * deviation[k], current[k]);
+    const reach = (UPSCALE_GAMMA + UPSCALE_STILL_GAMMA * still) * deviation[k];
+    lo[k] = Math.min(mean[k] - reach, current[k]);
+    hi[k] = Math.max(mean[k] + reach, current[k]);
   }
   const past = (k: number): number => history[k] - Math.min(Math.max(history[k], lo[k]), hi[k]);
   const spare = chroma * Math.max(history[0], 0), back = Math.min(Math.max(0.8 * past(1) + 0.4 * past(2), -spare), spare);
