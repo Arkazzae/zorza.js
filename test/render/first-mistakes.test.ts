@@ -71,6 +71,35 @@ test('a three.js material name is answered with the engine\'s', async () => {
   engine.destroy();
 });
 
+test('a three.js or engine name from another place is answered with where it lives here', async () => {
+  const engine = await start();
+  const materials: Record<string, string> = {
+    metalness: 'metallic', alphaTest: 'alphaCutoff', emissiveIntensity: 'emissive \\(times the intensity\\)',
+    clearcoatRoughness: 'clearcoat\\.roughness', transmission: 'glass\\.transmission', thickness: 'glass\\.thickness',
+  };
+  for (const [theirs, ours] of Object.entries(materials)) {
+    await assert.rejects(engine.createScene(content({ [theirs]: 0 })), new RegExp(`unknown field ${theirs}; did you mean ${ours}\\?`));
+  }
+  const options: Record<string, string> = {
+    antialias: 'msaa', alpha: 'transparent', powerPreference: 'gpu\\.powerPreference', pixelRatio: 'knobs\\.maxDpr',
+    maxDpr: 'knobs\\.maxDpr', shadowMapSize: 'knobs\\.shadowMapSize',
+  };
+  for (const [theirs, ours] of Object.entries(options)) {
+    await assert.rejects(createEngine(glCanvas(), { [theirs]: 1 } as never), new RegExp(`unknown option ${theirs}; did you mean ${ours}\\?`));
+  }
+  engine.destroy();
+});
+
+test('a name near none of the known ones gets no guess', async () => {
+  const engine = await start();
+  for (const name of ['wireframe', 'visible', 'toneMapped', 'envMap', 'flatShading']) {
+    await assert.rejects(engine.createScene(content({ [name]: 0 })), (e: Error) => e.message.includes(`unknown field ${name}; docs/reference/api/materials.md lists the fields`) && !e.message.includes('did you mean'));
+  }
+  await assert.rejects(createEngine(glCanvas(), { wireframe: true } as never), /unknown option wireframe; the options are backend, tier, knobs,/);
+  await assert.rejects(engine.createScene(content(), { wireframe: true } as never), /unknown option wireframe; docs\/reference\/api\/scene-options\.md lists the options/);
+  engine.destroy();
+});
+
 test('a spawn of a merged mesh names it', async () => {
   const engine = await start();
   const scene = await engine.createScene({ ...content(), statics: [{ mesh: 0 }] });

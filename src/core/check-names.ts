@@ -12,6 +12,10 @@ const RENAMED: Readonly<Record<string, string>> = {
   transmissionFactor: 'transmission', thicknessFactor: 'thickness',
   map: 'colorTexture', normalMap: 'normalTexture', roughnessMap: 'ormTexture', metalnessMap: 'ormTexture', emissiveMap: 'emissiveTexture',
   aoMap: 'occlusion', bumpMap: 'bump', opacity: 'alpha', transparent: 'alphaMode', side: 'doubleSided',
+  metalness: 'metallic', alphaTest: 'alphaCutoff', emissiveIntensity: 'emissive (times the intensity)',
+  clearcoatRoughness: 'clearcoat.roughness', transmission: 'glass.transmission', thickness: 'glass.thickness',
+  antialias: 'msaa', alpha: 'transparent', powerPreference: 'gpu.powerPreference', pixelRatio: 'knobs.maxDpr',
+  maxDpr: 'knobs.maxDpr', shadowMapSize: 'knobs.shadowMapSize',
 };
 
 /** Edit distance of two names, letters compared without case. */
@@ -26,7 +30,13 @@ function distance(a: string, b: string): number {
   return row[b.length];
 }
 
-/** Refuses a name of `object` that `known` does not have, naming the place, the name and the closest name it has. */
+/** A list of names longer than this is left to the page of the reference that has it. */
+const LISTED = 200;
+
+/**
+ * Refuses a name of `object` that `known` does not have, naming the place, the name and what was probably meant: the
+ * name that replaced it, else one only a few letters away, else the names there are.
+ */
 export function checkNames(object: object, known: Readonly<Record<string, 1>>, where: string, prefix = '', noun = 'field'): void {
   for (const key of Object.keys(object)) {
     // An accessor is a member of the game's own object, which createApp3D leaves alone: only a written value is a name.
@@ -34,8 +44,13 @@ export function checkNames(object: object, known: Readonly<Record<string, 1>>, w
     const renamed = Object.hasOwn(RENAMED, key) ? RENAMED[key] : undefined;
     let closest = '', best = Infinity;
     for (const name of Object.keys(known)) { const d = distance(key, name); if (d < best) { best = d; closest = name; } }
-    const hint = renamed !== undefined && Object.hasOwn(known, renamed.split(' ')[0]) ? `${prefix}${renamed}` : `${prefix}${closest}`;
-    fail(`${where}: unknown ${noun} ${prefix}${key}; did you mean ${hint}?`);
+    const hint = renamed !== undefined && Object.hasOwn(known, renamed.split(/[ .]/)[0]) ? renamed
+      : best <= Math.max(2, key.length / 3) ? closest : undefined;
+    const unknown = `${where}: unknown ${noun} ${prefix}${key}`;
+    if (hint !== undefined) fail(`${unknown}; did you mean ${prefix}${hint}?`);
+    const names = Object.keys(known).join(', ');
+    const page = noun === 'option' ? 'scene-options' : 'materials';
+    fail(names.length <= LISTED ? `${unknown}; the ${noun}s are ${names}` : `${unknown}; docs/reference/api/${page}.md lists the ${noun}s`);
   }
 }
 // } development only
