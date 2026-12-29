@@ -236,6 +236,8 @@ export interface HookDef {
   /** Its surface function writes SurfaceHookIn.ambient or .reflection (hooks.ts surfaceOutputs). Absent otherwise. */
   readonly ambient?: boolean;
   readonly reflection?: boolean;
+  /** Its surface function writes or reads SurfaceHookIn.custom, which the light function then reads. */
+  readonly custom?: boolean;
   readonly maxDisplacement: number;
   readonly castShadows: boolean;
   /** It moves vertices and its description says nothing of shadows, which the development build warns about once. */

@@ -56,7 +56,7 @@ function environmentText(fields: string, frame = false, outputs: readonly Surfac
   return /* wgsl */ `
 struct VertexHookIn { position: vec3f, normal: vec3f, tangent: vec3f, uv: vec2f, time: f32, user: vec3f${fields} }
 struct VertexHookOut { position: vec3f, normal: vec3f, tangent: vec3f }
-struct SurfaceHookIn { base: vec3f, alpha: f32, normal: vec3f, roughness: f32, metallic: f32, occlusion: f32, emissive: vec3f, ${outputs.map((n) => `${n}: vec3f, `).join('')}${inputs} }${frame ? `\nstruct UvHookIn { ${inputs} }` : ''}
+struct SurfaceHookIn { base: vec3f, alpha: f32, normal: vec3f, roughness: f32, metallic: f32, occlusion: f32, emissive: vec3f, ${outputs.map((n) => `${n}: ${n === 'custom' ? 'vec2f' : 'vec3f'}, `).join('')}${inputs} }${frame ? `\nstruct UvHookIn { ${inputs} }` : ''}
 `;
 }
 
@@ -80,16 +80,19 @@ function declaresLight(source: string): boolean {
   return /\bfn\s+light\b/.test(source);
 }
 
-/** A surface hook's optional outputs, as SurfaceHookIn names them. */
-export type SurfaceOutput = 'ambient' | 'reflection';
+/**
+ * A surface hook's optional outputs, as SurfaceHookIn names them. `ambient` and `reflection` replace light of the
+ * engine's; `custom` is two values of the hook's own that the surface function writes and the light function reads.
+ */
+export type SurfaceOutput = 'ambient' | 'reflection' | 'custom';
 
 /**
- * The optional outputs a hook's environment has: those its source names as a field (`.ambient`, `.reflection`), outside
+ * The optional outputs a hook's environment has: those its source names as a field (`.ambient`, `.reflection`, `.custom`), outside
  * comments. A parameter, attribute or instance field of the same name (`s.params.ambient`) is not one.
  */
 export function surfaceOutputs(source: string): SurfaceOutput[] {
   const code = source.split(/\/\/.*|\/\*[\s\S]*?\*\//).join(' ');
-  return (['ambient', 'reflection'] as const).filter((n) => new RegExp(`(?<!\\b(?:params|attributes|instance)\\s*)\\.\\s*${n}\\b`).test(code));
+  return (['ambient', 'reflection', 'custom'] as const).filter((n) => new RegExp(`(?<!\\b(?:params|attributes|instance)\\s*)\\.\\s*${n}\\b`).test(code));
 }
 
 /** A mesh attribute's name as the pack format has it (src/asset/pack-format.ts vertexAttributeNameProblem). */
@@ -161,7 +164,7 @@ const ENV_STRUCTS = ['VertexHookIn', 'VertexHookOut', 'SurfaceHookIn', 'LightHoo
 /** Names the composition adds to the engine's modules; a hook may not declare them. */
 const COMPOSED_NAMES = [
   'hookVertexApply', 'hookSurfaceApply', 'hookOctDecode', 'hookUserOf', 'hookUser', 'hookParamsOf', 'hookAttributesOf', 'HookAttrIn',
-  'hookInstanceBlock', 'hookInstanceOf', 'hookInstanceAt', 'hookSampler', 'hookLightApply', 'hookLightSurface', 'hookAmbient', 'hookReflection',
+  'hookInstanceBlock', 'hookInstanceOf', 'hookInstanceAt', 'hookSampler', 'hookLightApply', 'hookLightSurface', 'hookAmbient', 'hookReflection', 'hookCustom',
   ...ENV_STRUCTS,
 ];
 
@@ -478,13 +481,13 @@ fn hookUv(in: VsOut, front: bool) -> vec2f {
   return adjustUv(UvHookIn(${inputs}, frame.camera.xyz, viewDirection(in.world), ng, hookTangent(in, ng), ${CAMERA_AXES}));
 }
 `;
-  // An optional output starts negative (the engine's own); a light function reads what the surface function wrote.
+  // Light of the engine's starts negative (its own), `custom` zero; a light function reads what the surface function wrote.
   const outputs = surfaceOutputs(def.wgsl);
-  const surfaceIn = (lit: boolean): string => `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, ${outputs.map((n) => (lit && def[n] ? `${OUTPUT_GLOBAL[n]}, ` : 'vec3f(-1.0), ')).join('')}${inputs}${frame})`;
+  const surfaceIn = (lit: boolean): string => `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, ${outputs.map((n) => (lit && def[n] ? `${OUTPUT_GLOBAL[n]}, ` : n === 'custom' ? 'vec2f(0.0), ' : 'vec3f(-1.0), ')).join('')}${inputs}${frame})`;
   if (def.surface && surfaceApply) {
     // The hook's results replace the surface's; roughness and metallic are kept in range as sampleSurface keeps them.
     text += `
-${outputs.filter((n) => def[n]).map((n) => `var<private> ${OUTPUT_GLOBAL[n]}: vec3f;\n`).join('')}fn hookSurfaceApply(in: VsOut, s0: Surface) -> Surface {
+${outputs.filter((n) => def[n]).map((n) => `var<private> ${OUTPUT_GLOBAL[n]}: ${n === 'custom' ? 'vec2f' : 'vec3f'};\n`).join('')}fn hookSurfaceApply(in: VsOut, s0: Surface) -> Surface {
   let h = surface(${surfaceIn(false)});
   var s = s0;
   s.base = h.base;
@@ -514,7 +517,7 @@ fn hookLightApply(s: SurfaceHookIn, l: LightHookIn) -> vec3f {
 }
 
 /** Where a surface hook's optional output waits for shadeSurface, on both backends. */
-export const OUTPUT_GLOBAL: Readonly<Record<SurfaceOutput, string>> = { ambient: 'hookAmbient', reflection: 'hookReflection' };
+export const OUTPUT_GLOBAL: Readonly<Record<SurfaceOutput, string>> = { ambient: 'hookAmbient', reflection: 'hookReflection', custom: 'hookCustom' };
 
 /**
  * A forward text with the hook's optional outputs in the engine's places (after the lobes' and the irradiance grid's

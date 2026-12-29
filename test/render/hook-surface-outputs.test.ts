@@ -50,6 +50,30 @@ test('a hook that names neither composes the text it did', () => {
   }
 });
 
+test('custom is two values of the hook\'s own: written by surface, read by light, zero when nothing writes it', () => {
+  const both = def(`${surface('o.custom = vec2f(s.uv.x, 1.0);')}\nfn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return l.color * s.custom.x; }`);
+  assert.deepEqual([both.custom, both.ambient, both.reflection], [true, undefined, undefined]);
+  const lit = def('fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return l.color * s.custom.y; }');
+  assert.equal(lit.custom, undefined);
+  const wgsl = hookForwardWgsl(forwardModuleWgsl(0), both);
+  assert.equal(count(wgsl, 'var<private> hookCustom: vec2f;'), 1);
+  assert.match(wgsl, /fn hookLightSurface[\s\S]*?s0\.emissive, hookCustom, /);
+  assert.match(wgsl, /fn hookSurfaceApply[\s\S]*?s0\.emissive, vec2f\(0\.0\), /);
+  // It is no light of the engine's: the indirect terms are the stock ones.
+  assert.equal(count(wgsl, '!lightmapped && frame.time.w == 0.0)'), 1);
+  assert.match(hookForwardWgsl(forwardModuleWgsl(0), lit), /fn hookLightSurface[\s\S]*?s0\.emissive, vec2f\(0\.0\), /);
+  for (const word of [0, TEX_ALL, UNLIT | TEX_BASE]) {
+    const o = optionsOf(word, 0, 0, false);
+    const { fragment } = hookForwardGlsl(forwardVertexGlsl(o, ''), forwardFragmentGlsl(o), both);
+    assert.equal(count(fragment, 'vec2 hookCustom;'), 1, `word ${word}`);
+    assert.ok(fragment.indexOf('vec2 hookCustom;') < fragment.indexOf('hookCustom = h.custom;'), `word ${word}`);
+    assert.ok(!fragment.includes('vec3 hookCustom'), `word ${word}`);
+  }
+  // Unused: the text to the byte.
+  const plain = def(surface('o.base = s.base * 0.5;'));
+  assert.ok(!/custom: vec2f|hookCustom/.test(hookForwardWgsl(forwardModuleWgsl(0), plain)));
+});
+
 test('WebGPU: both outputs compose into every forward text, the lightmaps, the grid and the coat included', () => {
   const d = def(`${BOTH}\n${LIGHT}`);
   for (const f of [0, MODULE_PLACED, MODULE_EXTENDED, MODULE_SPECULAR, MODULE_FOG, MODULE_DISPLAY_COLOR, MODULE_ADDITIVE, MODULE_CLEARCOAT, MODULE_CLEARCOAT | MODULE_SPECULAR | MODULE_FOG]) {

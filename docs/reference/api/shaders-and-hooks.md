@@ -55,6 +55,24 @@ A field starts negative, and a fragment that leaves its `x` negative takes the e
 
 `ambient` also replaces the scene's own flat or hemisphere light (`SceneOptions.ambient`), which is part of the ambient cube: a hook that wants both adds it itself. `reflection` is the light that arrives, before the material's Fresnel factor. The engine applies that factor and the roughness response, so a value that already holds them counts them twice.
 
+### Values from the surface function to the light function
+
+From 0.9.0 `SurfaceHookIn.custom` (`vec2f`) is for values of the hook's own. The surface function writes it and the light function reads it, for each light, so what is looked up once per fragment is not looked up again per light. It starts at zero and stays there when nothing writes it.
+
+```wgsl
+fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
+  var o = s;
+  o.custom = vec2f(wetness(s.world), bakedSunlight(s.uv));
+  return o;
+}
+fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f {
+  let sun = select(1.0, s.custom.y, l.kind == 2u);
+  return mix(l.brdf, l.brdf * 0.4, s.custom.x) * l.color * l.shadow * sun;
+}
+```
+
+The values pass within one fragment and take no varying. A hook that does not name `.custom` keeps its shader.
+
 ### Compact attribute formats
 
 From 0.9.0 an attribute's `format` says how its stream is stored on the GPU. The hook reads `f32` to `vec4f` as with `float32`:
