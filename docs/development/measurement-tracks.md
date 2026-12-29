@@ -28,7 +28,7 @@ To run the control, overlay the harness on a checkout of the tag:
 
 ```sh
 git worktree add ../zorza-control v0.8.2
-cd ../zorza-control && git checkout <harness revision> -- bench/tracks bench/adapters/zorza.ts
+cd ../zorza-control && git checkout <harness revision> -- bench/tracks bench/adapters/zorza.ts tools/chrome.ts
 ```
 
 ## The card's clock
@@ -70,6 +70,27 @@ Alternate the order of paired runs and repeat them at least five times. The fram
 ## Not covered
 
 The tracks hold no precomputed levels of detail, streamed pages or delayed assets, so level switches and streaming gaps need their own fixtures. No track has glass, water, particles, portals or shadows.
+
+## 0.9.0 against 0.8.2, 2026-12-29
+
+Medians of three rounds in alternating order, at 1920 × 1080 on an otherwise idle machine with the [clock held](#the-cards-clock). RTX 4070 SUPER with driver 620.85.02, i7-12700K, Chrome 158 in gamescope, Linux 6.18. 0.9.0 is `8547e694`, and the control is `c07ae3b5` with the same harness. No optional entry is loaded, so the table shows what the engine's own changes cost.
+
+| Track | GPU, 0.8.2 and 0.9.0 | Change | GPU p95 | CPU | Scene build |
+| --- | --- | --- | --- | --- | --- |
+| WebGPU `city100k` | 0.416, 0.432 ms | +16 µs, +3.8% | 0.444, 0.457 ms | 0.9, 0.9 ms | 209, 189 ms |
+| WebGPU `interior` | 0.458, 0.474 ms | +16 µs, +3.5% | 0.498, 0.509 ms | 0.6, 0.6 ms | 102, 63 ms |
+| WebGPU `openfield` | 0.395, 0.405 ms | +10 µs, +2.5% | 0.437, 0.444 ms | 0.7, 0.7 ms | 118, 83 ms |
+| WebGPU `forest1m` | 0.843, 0.854 ms | +11 µs, +1.3% | 0.931, 0.945 ms | 0.7, 0.7 ms | 945, 965 ms |
+| WebGPU `mountains` | not held | – | – | 1.5, 1.5 ms | 321, 293 ms |
+| WebGL 2 `city100k` | 0.714, 0.723 ms | +9 µs, +1.3% | 0.911, 0.923 ms | 1.3, 1.4 ms | 213, 212 ms |
+| WebGL 2 `interior` | 0.626, 0.643 ms | +17 µs, +2.7% | 0.786, 0.795 ms | 0.1, 0.1 ms | 210, 200 ms |
+| WebGL 2 `openfield` | 0.591, 0.601 ms | +10 µs, +1.7% | 0.670, 0.683 ms | 0.3, 0.3 ms | 214, 213 ms |
+| WebGL 2 `forest1m` | not held | – | – | 13.2, 13.2 ms | 535, 1,099 ms |
+| WebGL 2 `mountains` | 0.487, 0.503 ms | +16 µs, +3.3% | 0.626, 0.548 ms | 0.3, 0.3 ms | 267, 280 ms |
+
+`mountains` on WebGPU and `forest1m` on WebGL 2 wait for the CPU. The card lowers its clock there, so their GPU times do not count.
+
+A frame of 0.9.0 takes 0.01 to 0.02 ms more GPU time on every track, whatever the track holds. `forest1m` takes twice as long to build on WebGL 2, because 0.9.0 sorts its million instances into a tree for culling.
 
 ## Occlusion culling, 2026-12-28
 
