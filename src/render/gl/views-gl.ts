@@ -24,7 +24,7 @@ import { createMemory, releaseScope, type GlRenderbuffer, type GlTexture, type G
 import { watchView } from '../../gpu/view-watch.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
 import { enterView, leaveView, viewHistory, type ViewHistory } from '../temporal-view.ts';
-import { planViews, setViewMask } from '../view-plan.ts';
+import { planViews, setViewMask, sumParticles } from '../view-plan.ts';
 import { ALL_VISIBILITY, CANVAS, type ViewPlan } from '../../scene-contract/views.ts';
 import type { ViewBackend, ViewListCore, ViewSpec } from '../backend.ts';
 import type { FrameTime } from '../renderer.ts';
@@ -336,6 +336,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
         }
         if (views.released) return;
         slot.history.frames++;
+        sumParticles(i, stats.particles);
         draws += stats.drawCalls; triangles += stats.triangles; dynamicDraws += stats.dynamicDraws;
         visible += stats.dynamicVisible; moved += stats.dynamicMoved; culled += stats.culled;
         particles += stats.cpuMs.particles; uploads += stats.uploadBytes; dynamicTriangles += stats.dynamicTriangles;
