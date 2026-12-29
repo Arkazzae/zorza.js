@@ -46,11 +46,12 @@ The 3D engine starts with [6 fragment texture units](../start/requirements.md#te
 - **[Scene edits](../guides/world-streaming-and-edits.md).** An edit can add materials with hooks, typed textures and view targets, meshes with vertex attributes, and glass or volume-faded statics. Publishing a large edit is cut into slices with a time budget.
 - **[Packs for many zones](../reference/api/packer.md#shared-libraries).** Several packs share textures through a library. [`zorzajs/fetch-pack`](../reference/api/pack-reader.md) reads and inflates packs in a worker while the game draws.
 - **[Dense meshes](../reference/api/cluster-lod.md).** Cluster meshes load their detail group by group, and `shadowError` lets them cast from a coarser cut.
-- **[Views](../guides/views-portals-and-temporal.md).** `CameraView.clip` cuts a view at a plane, so a mirror or a door shows nothing that stands before it. A prepared view can change its mask without losing its history.
+- **[Views](../guides/views-portals-and-temporal.md).** `CameraView.clip` cuts a view at a plane, so a mirror or a door shows nothing that stands before it. `volumes: false` keeps the mist out of a view. A prepared view can change its mask without losing its history.
 
 ## Light
 
 - **[Probe boxes](../reference/api/probe-boxes.md).** One box of irradiance probes for each room, turned any way, arriving and leaving with the zones of a level. They also light particles.
+- **[Reflection probes](../reference/api/reflection-probes.md).** Each room reflects itself: a captured picture for each box, moved to fit its walls, blended across doorways and replaced one at a time when a lamp goes out.
 - **[Moving shadows between lamps](../reference/api/shadow-slots.md).** `createShadowDirector` chooses which of your lamps cast, by distance, view, brightness and a priority of yours, and fades each change.
 - **[Area lights, IES profiles and projected pictures](../reference/api/lights.md)**, from `zorzajs/lights`.
 - **[Global illumination on the GPU](../reference/api/gi-gpu.md)** (WebGPU, experimental). A path tracer, a lightmap bake with filtering and seam blending, and probe updates in bounded batches.
