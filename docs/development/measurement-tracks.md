@@ -139,22 +139,24 @@ Open, for a quiet machine: the mean of frames without a commit, with the culling
 
 ## Cutoffs and their fade, 2026-12-29
 
-`--variant cutoff` plays a track with a size cutoff of 4 and 8 pixels, and `--variant fade` with the same cutoff fading. One loop of city100k at 960×540, on a shared machine, so preliminary:
+`--variant cutoff` plays a track with a size cutoff of 4 and 8 pixels, and `--variant fade` with the same cutoff fading. Medians of two rounds of city100k on an otherwise idle machine, with the [clock held](#the-cards-clock) where the table does not say otherwise:
 
 ```
-node bench/tracks/run.ts --mode timed --track city100k --loops 1 [--backend webgl2] [--variant cutoff|fade]
+node bench/tracks/run.ts --mode timed --track city100k --width 1920 --height 1080 [--backend webgl2] [--variant cutoff|fade]
 ```
 
 | Backend, variant | GPU ms, median | CPU ms, median | Triangles |
 | --- | --- | --- | --- |
-| WebGPU, none | 0.59 | 0.4 | 396,360 |
-| WebGPU, cutoff | 0.75 | 0.4 | 396,360 |
-| WebGPU, fade | 0.67 | 0.4 | 396,360 |
-| WebGL 2, none | 2.16 | 5.0 | 352,872 |
-| WebGL 2, cutoff | 1.19 | 14.2 | 27,300 |
-| WebGL 2, fade | 1.20 | 13.6 | 83,940 |
+| WebGPU, none | 0.43 | 0.9 | 396,360 |
+| WebGPU, cutoff | 0.44 | 0.9 | 396,360 |
+| WebGPU, fade | 0.44 | 0.9 | 396,360 |
+| WebGL 2, none | 0.73 | 1.4 | 352,648 |
+| WebGL 2, cutoff | under 0.64, clock not held | 2.7 | 94,372 |
+| WebGL 2, fade | under 0.66, clock not held | 2.7 and 3.4 | 261,804 |
 
-WebGPU draws this city's statics by chunk, and no chunk is ever that small, so those rows show only the price of the variant, within the noise here. On WebGL 2 every instance is judged alone. The fade keeps drawing what is inside the band, hence more triangles. The CPU time of judging 100,000 instances outweighs what the GPU saves, with and without the fade.
+WebGPU draws this city's statics by chunk, and no chunk is ever that small, so those rows show only the price of the variant. On WebGL 2 every instance is judged alone. The fade keeps drawing what is inside the band, hence more triangles.
+
+Judging 100,000 instances takes the CPU 1.3 ms a frame, more than the GPU saves in this city. The frame then waits for the CPU and the card lowers its clock, so the last two GPU times are upper bounds.
 
 ## Reactive mark of the upscaler, 2026-12-29
 
