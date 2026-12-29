@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { attach, createTrace, exportTrace, readTrace, statistics, watchQueue } from '../../src/devtools/index.ts';
-import { createEngine, type Engine, type SceneContent } from '../../src/engine.ts';
+import { createEngine, lookAt, type Engine, type SceneContent } from '../../src/engine.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { createUpscaler } from '../../src/render/upscale.ts';
 import { installFakeWebGpu, type FakeWebGpu } from '../render/fakes.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 
@@ -91,6 +92,32 @@ test('WebGPU without timers, and a view list: a row per view, GPU time missing',
     assert.deepEqual([statistics(trace.frames()).gpu.count, statistics(trace.frames()).gpu.p95], [0, null]);
     assert.ok(!readTrace(exportTrace(trace)).instrumentation.includes('gpu-timestamps'));
   });
+});
+
+test('an upscaled view that keeps its picture over a change of the render scale is no history reset; a cut is one', async () => {
+  const fake = installFakeWebGpu({ width: 320, height: 160 });
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high', msaa: 1, onError: m => { throw new Error(m); } });
+    engine.resize(320, 160, 1);
+    const scene = await engine.createScene(content), camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    await createUpscaler(scene);
+    const views = await engine.prepareViews(scene, [{ camera }]), trace = createTrace();
+    attach(engine, trace);
+    const marks: Record<number, readonly string[]> = {};
+    for (let f = 1; f <= 24; f++) {
+      if (f === 16) engine.post.renderScale = 0.75;
+      if (f === 20) views.cut(0);
+      engine.frameViews(scene, views, f * 16);
+      await settle();
+      marks[f] = trace.at(trace.length - 1).marks.filter(m => m === 'historyReset');
+      if (f === 16) assert.ok(views.record(0).colorAge > 0 && views.record(0).reason === 'resize', 'the upscaler kept the colour');
+    }
+    assert.deepEqual([marks[16], marks[20], marks[24]], [[], ['historyReset'], []]);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
 });
 
 test('WebGPU view lists: each view row gets its own GPU span, once', async () => {
