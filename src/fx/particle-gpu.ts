@@ -48,9 +48,9 @@ export interface KindGpu {
 export interface ParticleGpu {
   readonly device: GPUDevice;
   readonly kinds: KindGpu[];
-  /** The particle clock (ParticleFrameStruct), written every frame. */
   /** The scene's forces (particle-forces.ts), when a kind takes them. */
   readonly forces: GPUBuffer | null;
+  /** The particle clock (ParticleFrameStruct), written every frame. */
   readonly clock: GPUBuffer;
   readonly depthLayout: GPUBindGroupLayout | null;
   readonly emptyGroup: GPUBindGroup | null;
