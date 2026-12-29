@@ -415,6 +415,7 @@ export class ScreenInputs implements ForwardInputs {
       resolve.desc.timestampWrites = undefined;
       executeDepthResolve(resolve, encoder, t);
     }
+    pass.water?.encode(encoder, pass, t, dyn);
     pass.volumes?.draw(encoder, t, true, pass.volumeHistoryFrames, pass.volumeMemory);
 
     // Part B, as executeSplit (forward-pass.ts) draws it.
