@@ -36,6 +36,7 @@ export interface ForwardInputs {
   /** The colour targets of an opaque or masked pipeline, or of a bundle of them: `color`, then the extra ones. */
   targets(first: GPUColorTargetState): GPUColorTargetState[];
   formats(color: GPUTextureFormat): GPUTextureFormat[];
+  attachments(t: RenderTargets): readonly GPURenderPassColorAttachment[];
 }
 
 /** One effect of the scene's list: what it was made with and its live parameters. */
@@ -69,6 +70,7 @@ interface View {
   depth: GPUTextureView | null;
   picture: GPUTextureView | null;
   readonly inputs: Owned[];
+  readonly extra: GPURenderPassColorAttachment[];
   occlusion: Owned[];
   trace: Owned | null;
   groups: GPUBindGroup[];
@@ -232,7 +234,7 @@ export class ScreenInputs implements ForwardInputs {
       const colorComposite: GPURenderPassColorAttachment = { view: undefined as unknown as GPUTextureView, loadOp: 'load', storeOp: 'store' };
       const pass = (label: string): GPURenderPassDescriptor => ({ label, colorAttachments: [{ view: undefined as unknown as GPUTextureView, loadOp: 'clear', storeOp: 'store' }] });
       v = {
-        width: 0, height: 0, mem: this.memory!, depth: null, picture: null, inputs: [], occlusion: [], trace: null, groups: [],
+        width: 0, height: 0, mem: this.memory!, depth: null, picture: null, inputs: [], extra: [], occlusion: [], trace: null, groups: [],
         descA: { label: 'forward A', colorAttachments: [color] }, color, colorAfter, colorComposite,
         descAfter: { label: 'forward after effects', colorAttachments: [colorAfter] },
         composite: { label: 'screen effects composite', colorAttachments: [colorComposite] },
@@ -241,6 +243,14 @@ export class ScreenInputs implements ForwardInputs {
       this.views.set(t, v);
     }
     return v;
+  }
+
+  /**
+   * The attachments after the colour for a pass that draws with the scene's opaque pipelines once the effects ran
+   * (zorzajs/first-person): nobody reads what it writes there, and the effects never see what it draws.
+   */
+  attachments(t: RenderTargets): readonly GPURenderPassColorAttachment[] {
+    return this.viewOf(t).extra;
   }
 
   private release(v: View): void {
@@ -263,6 +273,8 @@ export class ScreenInputs implements ForwardInputs {
     if (this.reflected) v.trace = make('screen effects reflections', 'rgba16float', this.traceScale);
     const colors = v.descA.colorAttachments as GPURenderPassColorAttachment[];
     colors.length = 1;
+    v.extra.length = 0;
+    for (const x of v.inputs) v.extra.push({ view: x.view, loadOp: 'load', storeOp: 'discard' });
     for (const x of v.inputs) colors.push({ view: x.view, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } });
   }
 

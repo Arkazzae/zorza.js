@@ -5,7 +5,7 @@
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneOptions, type Tier } from '../../src/index.ts';
 import { createFirstPersonLayer, type FirstPersonLayer } from '../../src/first-person/index.ts';
 import { createOcclusionCulling } from '../../src/occlusion/index.ts';
-import { motionBlur } from '../../src/screen-effects/index.ts';
+import { ambientOcclusion, motionBlur, screenReflections } from '../../src/screen-effects/index.ts';
 import { createDecals } from '../../src/decals/index.ts';
 import { probeBoxes } from '../../src/render/probe-boxes.ts';
 import { box } from '../../src/asset/primitives.ts';
@@ -23,12 +23,12 @@ const mesh = (name: string, w: number, h: number, d: number) => {
   return buildMesh({ name, positions: shape.positions, indices: shape.indices, normals: shape.normals, uvs: shape.uvs });
 };
 
-// Materials: the wall, the unlit weapon, the lit floor and weapon, glass.
-const WALL = 0, RED = 1, LIT = 2, GLASS = 3;
+// Materials: the wall, the unlit weapon, the lit floor and weapon, glass, a floor that reflects.
+const WALL = 0, RED = 1, LIT = 2, GLASS = 3, GLOSS = 4;
 
 interface Rig { engine: Engine; scene: Scene; camera: Camera; canvas: HTMLCanvasElement; shot(): Uint8ClampedArray; close(): void }
 
-async function open(statics: { mesh: number; position: Vec }[], options: SceneOptions = {}, tier: Tier = 'medium', lamps = 0, taa = false): Promise<Rig> {
+async function open(statics: { mesh: number; position: Vec; material?: number }[], options: SceneOptions = {}, tier: Tier = 'medium', lamps = 0, taa = false): Promise<Rig> {
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -40,8 +40,9 @@ async function open(statics: { mesh: number; position: Vec }[], options: SceneOp
     materials: [
       { color: [0, 1, 0], unlit: true }, { color: [1, 0, 0], unlit: true }, { color: [0.8, 0.8, 0.8], roughness: 0.4 },
       { color: [0.8, 0.9, 1], roughness: 0.3, glass: { transmission: 1 } },
+      { color: [0.9, 0.9, 0.9], roughness: 0.05, metallic: 1 },
     ],
-    statics: statics.map((s) => ({ ...s, materials: [s.mesh === 0 ? WALL : LIT] })),
+    statics: statics.map((s) => ({ ...s, materials: [s.material ?? (s.mesh === 0 ? WALL : LIT)] })),
     lights: [
       { kind: 'directional', direction: [-0.3, -1, -0.2], color: [1, 1, 1], intensity: 1, castShadows: true, shadow: { cascades: 2, distance: 20 } },
       ...Array.from({ length: lamps }, (_, i) => ({
@@ -303,6 +304,56 @@ async function culled(): Promise<void> {
   rig.close();
 }
 
+/**
+ * With ambient occlusion and screen reflections, both drawn before the layer: the weapon keeps the pixels it has without
+ * them, and it is not in the floor's reflection, where the same weapon as a world object is.
+ */
+async function screenSpace(): Promise<void> {
+  const statics = [{ mesh: 1, position: [0, -0.2, -0.6] as Vec, material: GLOSS }, { mesh: 2, position: [0.25, 0, -1] as Vec }];
+  let errors = 0;
+  const draw = async (effects: boolean, weapon: 'world' | 'layer' | null, material: number, decals = false): Promise<Uint8ClampedArray> => {
+    const rig = await open(statics, effects ? { screen: [...ambientOcclusion({ radius: 0.5 }), ...screenReflections()] } : {});
+    if (weapon !== null) gun(rig, material, [0.1, -0.09, -0.45]);
+    if (weapon === 'layer') await layerOf(rig, FOV);
+    rig.shot();
+    // Decals on top move the scene to another frame set, which the effects' outputs hold in and the layer follows.
+    if (decals) (await createDecals(rig.scene, { materials: [{ name: 'paint', color: [0, 0, 1, 1] }] })).add({ material: 'paint', position: [0.1, -0.09, -0.45], normal: [0, 1, 0], size: [0.1, 0.1, 0.3] });
+    rig.shot();
+    const image = rig.shot();
+    errors += rig.engine.stats.gpuErrors;
+    rig.close();
+    return image;
+  };
+  const reddish = (image: Uint8ClampedArray, i: number): boolean => image[i] > image[i + 1] + 40;
+  const red = (image: Uint8ClampedArray): number => {
+    let n = 0;
+    for (let i = 0; i < image.length; i += 4) if (reddish(image, i)) n++;
+    return n;
+  };
+  const world = await draw(false, 'world', RED), worldFx = await draw(true, 'world', RED);
+  const layer = await draw(false, 'layer', RED), layerFx = await draw(true, 'layer', RED);
+  check("the weapon of the layer is not in the floor's reflection",
+    red(worldFx) > red(world) + 30 && red(layer) > 100 && red(layerFx) === red(layer) && errors === 0,
+    { world: red(world), worldReflected: red(worldFx), layer: red(layer), layerWithEffects: red(layerFx), errors });
+  // The lit weapon where the red one is, without the silhouette's own pixels.
+  const lit = await draw(false, 'layer', LIT), litFx = await draw(true, 'layer', LIT), bare = await draw(true, null, LIT);
+  let compared = 0, differing = 0;
+  for (let i = 0; i < layer.length; i += 4) {
+    if (![0, -4, 4, -4 * W, 4 * W].every((o) => reddish(layer, i + o))) continue;
+    compared++;
+    if ([0, 1, 2].some((c) => Math.abs(lit[i + c] - litFx[i + c]) > 1)) differing++;
+  }
+  const effect = diffImages(await draw(false, null, LIT), bare, W, 2).pixels;
+  const marked = await draw(true, 'layer', LIT, true);
+  let painted = 0;
+  for (let i = 0; i < layer.length; i += 4) {
+    if ([0, -4, 4, -4 * W, 4 * W].every((o) => reddish(layer, i + o)) && [0, 1, 2].some((c) => Math.abs(litFx[i + c] - marked[i + c]) > 1)) painted++;
+  }
+  check('decals beside the effects leave the weapon of the layer as it is', painted === 0 && errors === 0, { painted, errors });
+  check('ambient occlusion and reflections leave the weapon of the layer as it is', compared > 100 && differing === 0 && effect > 0 && errors === 0,
+    { compared, differing, effect, errors });
+}
+
 async function glass(): Promise<void> {
   const rig = await open([{ mesh: 1, position: [0, -0.5, -2] }, { mesh: 2, position: [0.2, -0.2, -1.2] }]);
   const bare = rig.shot();
@@ -327,6 +378,7 @@ async function main(): Promise<void> {
   await decals();
   await boxes();
   if (backend === 'webgpu') await culled();
+  if (backend === 'webgpu') await screenSpace();
   harness.stats.backend = backend;
   harness.stats.checks = checks;
   finishChecks();
