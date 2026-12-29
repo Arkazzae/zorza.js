@@ -88,6 +88,7 @@ Volumes are linear gains (1 is unchanged, 0 is silent) unless a name ends in `Db
 | `AudioEngine` | class | The engine `createAudio()` returns; its methods are below. |
 | `createMusic` | `(audio: AudioEngine, options?: MusicOptions) => MusicPlayer` | The music player of `audio`, made on the first call with its options. Later calls return the same player; their options do not count. |
 | `createDialogue` | `(audio: AudioEngine, options?: DialogueOptions) => DialogueSystem` | The dialogue system of `audio`, made on the first call with its options. Later calls return the same system; their options do not count. |
+| `createRooms` | `(audio: AudioEngine) => RoomAcoustics` | Several reverbs and occlusion for `audio`, from 0.9.0. Later calls return the same object. See [Rooms](#rooms). |
 
 After `dispose()`, the music player plays nothing and the dialogue system says nothing. `createDialogue()` also gives the engine the code that makes loudness envelopes, so `Sound.envelope` reads 0 until it has run.
 
@@ -180,6 +181,9 @@ Bus methods throw an `EngineError` for an unknown bus name.
 | `duration` | `number` | Length of the clip in seconds (a stream: `NaN` until known). |
 | `loop` | `boolean` | Whether this play loops. |
 | `muted` | `boolean` | Silences this play without stopping it. |
+| `gain` | `number` | A second linear gain, 0 and up, that volume and fades do not touch. A write ramps over 20 ms. From 0.9.0. |
+| `lowpass` | `number` | Cutoff in Hz of this sound's low-pass; `Infinity` is none. A write ramps over 20 ms. From 0.9.0. |
+| `reverbSend` | `number` | How much goes to the shared reverb, 0 and up. Throws with `reverb: null`. From 0.9.0. |
 | `endTime` | `number` | Context time at which a short decoded sound ends; `Infinity` for loops and streams. |
 | `envelope` | `number` | Loudness (RMS, linear) heard now, for sounds with an envelope after `createDialogue()`; else 0. |
 | `id` | `number` | The number `audio.events` reports for this play; 0 for a refused play. |
@@ -233,6 +237,8 @@ Supply at least one of `src`, `variants` and `languages`.
 | `ref` | `1` | Distance in world units where gain starts to fall. |
 | `max` | `10000` | Distance where the linear model stops reducing gain. |
 | `rolloff` | `1` | How quickly gain falls. Zero keeps the volume constant. |
+| `curve` | none | `[metres, gain]` points from near to far, in place of the four fields above. Straight lines between them, the end values beyond. From 0.9.0. |
+| `air` | `0` | Air takes high tones with distance: a low-pass at 50000 / √(`air` × metres) Hz. 1 is still air. From 0.9.0. |
 
 <!-- members: zorzajs/audio PlayOptions -->
 | `PlayOptions` field | Default | Meaning |
@@ -241,6 +247,9 @@ Supply at least one of `src`, `variants` and `languages`.
 | `pitch` | `SoundDef.pitch` | Playback rate. |
 | `detune` | `0` | Cents on top of `pitch`. |
 | `pan` | `0` | −1 left to 1 right, for sounds with `spatial: 'none'`. |
+| `gain` | `1` | A second gain beside `volume`; see `Sound.gain`. |
+| `lowpass` | `Infinity` | Cutoff in Hz of this play's low-pass. |
+| `reverbSend` | `0` | How much goes to the shared reverb, 0 and up. |
 | `loop` | `SoundDef.loop` | Loop this play. |
 | `when` | now | Context time to start, sample-accurate for decoded sounds. |
 | `offset` | `0` | Seconds into the clip. |
@@ -256,6 +265,28 @@ Supply at least one of `src`, `variants` and `languages`.
 | `onEnd` | none | See above. |
 
 `LoadProgress` has `done` and `total` (files), `failed`, `bytesLoaded` and `bytesTotal` (0 when the server sends no length).
+
+### Rooms
+
+From 0.9.0. `createRooms(audio)` returns a `RoomAcoustics`. A game that never imports it does not download its code. Guide: [Sound in rooms](../../guides/audio.md#sound-in-rooms).
+
+| Member | What it does |
+| --- | --- |
+| `add(name, reverb)` | Adds a reverb, a preset name or `ReverbParams`, with a bus `name` under `reverb`. At most 7. Makes its impulse response now. |
+| `send(sound, name, level): boolean` | How much of a `Sound` goes to the reverb `name`, 0 and up. `false` once it is over. Throws for an unknown reverb. |
+| `setOcclusion(query, options?)` | `query(from, to)` answers 0 (free) to 1 (blocked), from the listener to a sound. `null` takes it away. |
+
+A `SoundOcclusionQuery` gets two `SoundOcclusionPoint`s with `x`, `y` and `z`, which the engine reuses. Each spatial sound is asked when it starts. After that `update()` asks `perFrame` of them in turn, and the answers are smoothed.
+
+<!-- members: zorzajs/audio SoundOcclusionOptions -->
+| `SoundOcclusionOptions` field | Default | Meaning |
+| --- | --- | --- |
+| `perFrame` | `4` | Sounds asked about in one `update()`. |
+| `gain` | `0.35` | Gain of a wholly blocked sound, 0 to 1. |
+| `lowpass` | `900` | Cutoff in Hz of a wholly blocked sound, 10 to 20000. |
+| `time` | `0.15` | Time constant of the smoothing in seconds; 0 is at once. |
+
+A send leaves a sound after its own gain and low-pass and before its panning. It carries the distance gain and the bus volumes, but not a bus's filters or compressor.
 
 ### Music
 

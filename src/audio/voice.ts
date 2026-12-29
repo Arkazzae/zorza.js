@@ -38,6 +38,9 @@ export const V_VIRTUAL = 3;   // no channel; position keeps advancing
 export const V_PAUSED = 4;    // no channel; position frozen
 export const V_STOPPING = 5;  // has a channel, fading out until stopAt
 
+/** Reverbs a sound can send to: the shared one and seven of createRooms(). */
+export const MAX_SENDS = 8;
+
 export const WAIT_UNLOCK = 1;
 export const WAIT_LOAD = 2;
 export const WAIT_TIME = 4;
@@ -82,6 +85,13 @@ export class MediaPlayer {
   }
 }
 
+/** A channel's send to one reverb. */
+export interface Send {
+  readonly node: GainNode;
+  readonly track: ParamTrack;
+  last: number;
+}
+
 export class Channel {
   readonly index: number;
   readonly gate: GainNode;
@@ -108,6 +118,12 @@ export class Channel {
   lastPan = 0.5;
   lastAux = 0.5;
   readonly onEnded: (e: Event) => void;
+  /** The low-pass after aux, once a voice on this channel needed one. */
+  filter: BiquadFilterNode | null = null;
+  filterTrack: ParamTrack | null = null;
+  lastHz = 0.5;
+  /** By reverb index; a hole is null. */
+  readonly sends: (Send | null)[] = [];
 
   constructor(ctx: BaseAudioContext, index: number) {
     this.index = index;
@@ -146,15 +162,38 @@ export class Channel {
     const oldOut = this.out;
     oldOut.disconnect();
     if (route !== this.route) {
-      this.aux.disconnect();
+      this.tail.disconnect(oldOut);
       this.route = route;
-      this.aux.connect(this.out);
+      this.tail.connect(this.out);
     }
     this.out.connect(dest);
     this.dest = dest;
   }
 
+  /** The node that feeds the panner and the sends. */
+  get tail(): AudioNode { return this.filter ?? this.aux; }
+
+  /** Puts the low-pass between aux and what aux fed. */
+  insert(filter: BiquadFilterNode): void {
+    this.aux.disconnect();
+    this.filter = filter;
+    this.aux.connect(filter);
+    filter.connect(this.out);
+    for (const s of this.sends) if (s) filter.connect(s.node);
+  }
+
+  addSend(ctx: BaseAudioContext, index: number, input: AudioNode, now: number): Send {
+    const node = ctx.createGain(), track = new ParamTrack(0);
+    track.bind(node.gain, now);
+    this.tail.connect(node);
+    node.connect(input);
+    while (this.sends.length <= index) this.sends.push(null);
+    return this.sends[index] = { node, track, last: 0 };
+  }
+
   dispose(): void {
+    this.filter?.disconnect();
+    for (const s of this.sends) s?.node.disconnect();
     this.source?.disconnect();
     this.gate.disconnect(); this.amp.disconnect(); this.aux.disconnect(); this.stereo.disconnect();
     this.panner?.disconnect();
@@ -229,6 +268,31 @@ export class Voice {
   listenerVersion = -1;
   model = 1; ref = 1; maxDistance = 10000; rolloff = 1;
   coneInner = 360; coneOuter = 360; coneOuterGain = 0;
+
+  // shaping (shaping.ts). Fractions from the start, so that writes reuse their number boxes.
+  /** The environment's gain, apart from volume and fades. */
+  gain = 0.5;
+  /** Hz; Infinity: none. */
+  lowpass = Infinity;
+  /** Strength of air absorption; 0: none. */
+  air = 0.5;
+  /** [metres, gain, …] instead of a distance model. */
+  curve: Float64Array | null = null;
+  /** From the last measureSpatial(). */
+  distance = 0.5;
+  distanceGain = 0.5;
+  coneFactor = 0.5;
+  /** The aux node's gain (setAux). */
+  aux = 0.5;
+  /** Whether the frame must write this voice's shape (it has, or had, something of its own). */
+  shaped = false;
+  readonly sends = new Float64Array(MAX_SENDS);
+  sendMask = 0;
+  /** Occlusion as heard (-1: never asked) and as last answered; rooms.ts turns it into the two values below. */
+  occlusion = -0.5;
+  occlusionTarget = 0.5;
+  occlusionGain = 0.5;
+  occlusionHz = Infinity;
 
   /** The Sound object of the play that holds this voice (audio.ts), null when free. */
   owner: object | null = null;

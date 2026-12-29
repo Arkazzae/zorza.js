@@ -28,6 +28,13 @@ export interface DistanceParams {
   max?: number;
   /** @default 1 */
   rolloff?: number;
+  /**
+   * Gain at chosen distances, as `[metres, gain]` points from near to far: straight lines between them, the end
+   * values beyond them. It takes the place of `model`, `ref`, `max` and `rolloff`. @default none
+   */
+  curve?: readonly (readonly [number, number])[];
+  /** How much of the high tones air takes with distance: 1 is still air, 10 is ten times thicker. @default 0 */
+  air?: number;
 }
 
 export interface ConeParams {
@@ -110,6 +117,12 @@ export interface PlayOptions {
   detune?: number;
   /** Stereo place from −1 (left) to 1 (right), for sounds with spatial 'none'. @default 0 */
   pan?: number;
+  /** A second linear gain beside `volume`, for what stands in the way; see `Sound.gain`. @default 1 */
+  gain?: number;
+  /** Cutoff in Hz of this play's own low-pass, above 0. @default Infinity */
+  lowpass?: number;
+  /** How much goes to the shared reverb, 0 and up (linear). @default 0 */
+  reverbSend?: number;
   /** Whether the play loops. @default SoundDef.loop */
   loop?: boolean;
   /** Context time in seconds to start at (sample-accurate for decoded sounds); a past time starts now. @default now */

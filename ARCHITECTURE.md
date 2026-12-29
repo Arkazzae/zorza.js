@@ -74,7 +74,7 @@ src/
   physics2d/ deterministic XY rigid bodies, contacts, sensors, queries, and CCD
   navigation/ the optional `zorzajs/navigation` entry (experimental): shortest routes over a prepared navigation mesh
              and a follower that walks a character controller (type import of physics only). The engine never imports it
-  audio/     Web Audio buses, voices, spatializer, music, dialogue, reverb
+  audio/     Web Audio buses, voices, spatializer, music, dialogue, reverbs, occlusion
   input/     frame-snapshotted devices, action maps, look, touch, gestures, picking, replay
   fx/        GPU billboard particles (a WebGPU and a WebGL 2 module)
   gi/        CPU producers of diffuse irradiance grids (`zorzajs/gi`), the full sweep and the dynamic one that re-solves

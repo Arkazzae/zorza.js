@@ -6,7 +6,7 @@
 //   const door = audio.play('door/open', { volume: 0.8 });   // door.volume = 0.5; door.stop({ fade: 0.2 })
 //   …each frame: audio.setListenerFromView(camera.view); audio.update(dt);
 //
-// Music and dialogue are asked for by name, createMusic(audio) and createDialogue(audio), so a game that only plays
+// Music, dialogue and rooms are asked for by name (createMusic, createDialogue, createRooms), so a game that only plays
 // sounds does not download them. The module never fetches on its own initiative and needs nothing from the host page:
 // the game passes URLs (or bytes) and the host volume.
 
@@ -34,6 +34,7 @@ export function createAudio(options: AudioOptions = {}): AudioEngine {
 export { AudioEngine, Sound, type SoundPosition } from './audio.ts';
 export { MusicPlayer, createMusic, type MusicTrackDef, type MusicPlayOptions, type MusicOptions } from './music.ts';
 export { DialogueSystem, createDialogue, type LineDef, type SayOptions, type SubtitleEvent, type DialogueOptions, type SubtitlePhase } from './dialogue.ts';
+export { RoomAcoustics, createRooms, type SoundOcclusionPoint, type SoundOcclusionQuery, type SoundOcclusionOptions } from './rooms.ts';
 export type { AudioEvents } from './events.ts';
 export { dbToGain, gainToDb, type Curve as AutomationCurve } from './automation.ts';
 export { REVERB_PRESETS, generateImpulse } from './reverb.ts';
