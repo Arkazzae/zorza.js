@@ -26,6 +26,8 @@ interface PendingCommand {
 
 export class Cdp {
   private socket: WebSocket;
+  /** How long a command without a limit of its own waits for its reply; unset, it waits as long as the connection lasts. */
+  replyLimitMs?: number;
   private nextId = 0;
   private pending = new Map<number, PendingCommand>();
   private listeners = new Set<(event: CdpEvent) => void>();
@@ -77,7 +79,7 @@ export class Cdp {
     });
   }
 
-  async send(method: string, params: Record<string, unknown> = {}, sessionId?: string, timeoutMs?: number): Promise<Record<string, any>> {
+  async send(method: string, params: Record<string, unknown> = {}, sessionId?: string, timeoutMs = this.replyLimitMs): Promise<Record<string, any>> {
     if (this.socket.readyState !== WebSocket.OPEN) throw new Error(`${method}: DevTools connection closed`);
     const id = ++this.nextId;
     this.socket.send(JSON.stringify({ id, method, params, sessionId }));
