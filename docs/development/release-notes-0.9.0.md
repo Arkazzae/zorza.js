@@ -30,7 +30,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 
 - **[Probe boxes](../reference/api/probe-boxes.md).** One box of irradiance probes for each room, turned any way, arriving and leaving with the zones of a level. They also light particles.
 - **[Reflection probes](../reference/api/reflection-probes.md).** A room reflects itself. You capture a picture for its box, and the engine moves it to fit the walls and blends it across doorways. Replace one alone, for example when a lamp goes out.
-- **[Moving shadows between lamps](../reference/api/shadow-slots.md).** `createShadowDirector` chooses which of your lamps cast, by distance, view, brightness and a priority of yours, and fades each change.
+- **[Moving shadows between lamps](../reference/api/shadow-slots.md).** `createShadowDirector` chooses which of your lamps cast, by distance, view, brightness and a priority of yours, and fades each change. On a split screen it weighs the lamps for every player.
 - **[Many lamps on WebGL 2](../guides/lights-and-shadows.md#clustered-lighting-many-lights).** From 12 lamps on, a pixel walks only the lamps near it, as on WebGPU, and so do volumes and lit particles. Name `maxLights` if you add the lamps while the scene runs. A shadow view with many still casters [draws again only what moves](../guides/lights-and-shadows.md#static-shadow-cache).
 - **Shadows at rest.** The shadow of a lamp that no moving object reaches costs next to nothing in a frame, on both backends. With several cameras, a lamp that only some of them see is no longer drawn again in every frame.
 - **[Area lights, IES profiles and projected pictures](../reference/api/lights.md)**, from `zorzajs/lights`.
@@ -57,6 +57,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **[Ambient occlusion and screen reflections](../reference/api/screen-effects.md#ambientocclusion-and-screenreflections)** (WebGPU). Corners and contacts darken in ambient light alone. Smooth floors reflect what is on screen, and the environment where a ray finds nothing.
 - **[First-person layer](../reference/api/first-person.md).** Hands and a weapon take an angle of view of their own and never sink into a wall. The world's lamps light them and shadow them. On a split screen each player has a layer of their own.
 - **[Exposure and tone curve](../reference/api/tone.md).** Meter by the middle of the picture, and draw your own film curve.
+- **[Values by view](../reference/api/camera-and-views.md#values-by-view).** Each player of a split screen has an exposure, a focus distance, screen effects and hook values of their own. The view's object is read every frame.
 - **[Video textures](../reference/api/video.md) and [reading pixels back](../reference/api/readback.md)**, on both backends.
 - **[Single settings of a tier](../guides/post-processing-and-quality.md#single-settings-of-a-tier).** `createEngine({ knobs })` keeps `low` and changes one value of it.
 
