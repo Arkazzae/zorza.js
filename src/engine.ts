@@ -214,6 +214,15 @@ export interface EngineOptions {
   backend?: BackendPreference;
   tier?: Tier;
   /**
+   * Single settings of the tier, merged over it once at the start; engine.knobs shows the result. createEngine refuses
+   * an unknown name, a value out of range and settings that do not fit each other. From 0.9.0.
+   *
+   * ```ts
+   * createEngine(canvas, { tier: 'low', knobs: { shadowMapSize: 512, shadowCascades: 1 } });
+   * ```
+   */
+  knobs?: Partial<QualityKnobs>;
+  /**
    * 1 draws the main pass with one sample, whatever the tier ('low' has one, the others 4). Temporal upscaling
    * (zorzajs/upscale) needs it. createEngine refuses any other value. From 0.9.0.
    */
@@ -658,7 +667,9 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   if (!Number.isFinite(fixedDt) || fixedDt < 0) fail('createEngine: fixedDt must be finite and nonnegative');
   if ((options.msaa ?? 1) !== 1) fail('createEngine: msaa must be 1 or left out');
   const output = takeRenderOutput(options);
-  const tier = knobsFor(options.tier), knobs = options.msaa === 1 ? { ...tier, msaa: 1 as const } : tier;
+  const tier = knobsFor(options.tier), one = options.msaa === 1 ? { ...tier, msaa: 1 as const } : tier;
+  const own = options.knobs ? await import('./render/knobs.ts') : undefined;
+  const knobs = own ? own.mergeKnobs(one, options.knobs!, options.msaa) : one;
   const transparent = options.transparent ?? false;
   if (typeof transparent !== 'boolean') fail(`createEngine: transparent must be a boolean, not ${JSON.stringify(transparent)}`);
   // 'auto' unless asked: WebGPU where it starts, else WebGL 2, which draws what WebGPU draws but for the few features it
@@ -681,6 +692,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   });
   let backend: RenderBackend;
   try {
+    own?.checkKnobLimits(options.knobs!, opened);
     backend = opened.gpu
       ? await (await (gpuModule ?? import('./render/webgpu-backend.ts'))).createWebGpuBackend(opened.gpu, knobs, { timestamps: options.timestamps, transparent })
       : await opened.glModule.createGlBackend(opened.gl, knobs, { transparent, timestamps: options.timestamps });

@@ -213,6 +213,34 @@ Pass `tier` to `createEngine(canvas, { tier })` (`'low'`, `'medium'`, `'high'` d
 
 Try tiers in the viewer with `?scene=post&tier=low` or `?scene=dynres`.
 
+### Single settings of a tier
+
+From 0.9.0, `knobs` changes single values of the tier. The merged record is `engine.knobs`. A weak machine can keep `low` and still get the shadow of the sun:
+
+```ts
+const engine = await createEngine(canvas, { tier: 'low', knobs: { shadowMapSize: 512, shadowCascades: 1 } });
+```
+
+`createEngine` refuses an unknown name, a value out of range, and settings that do not fit each other:
+
+- `minRenderScale` above `maxRenderScale`.
+- `shadowMapSize` 0 with `shadowCasters` or `shadowCascades` above 0.
+- `depthOfField` with `dofSamples` 0.
+- `knobs.msaa` together with the `msaa` option.
+- `shadowMapSize` or `textureMaxSize` above the device's texture side.
+
+| Knob | Accepted values |
+| --- | --- |
+| `msaa` | 1 or 4 |
+| `shadowMapSize` | 0, or a power of two from 16 up |
+| `shadowCasters`, `shadowCascades` | Whole numbers up to 32 and 4 |
+| `bloomMips`, `bloomDivisor` | 0 to 8; 2 or 4 |
+| `depthOfField`, `dofSamples` | Boolean; 0 to 64 |
+| `minRenderScale`, `maxRenderScale` | 0.1 to 1 |
+| `textureMaxSize`, `environmentSize` | Powers of two from 16; environments up to 256 |
+| `anisotropy`, `maxDpr` | 1 to 16; a number above 0 |
+| `opaqueColor` | `'exact'` or `'previous'` |
+
 ## Reference
 
 - [Post-processing API](../reference/api/post-processing.md): every `engine.post` field and the LUT helpers.

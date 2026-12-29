@@ -530,6 +530,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/compute-shared.ts', why: 'compute passes: what both backends share' },
   { path: 'src/render/compute-webgpu.ts', why: 'compute passes on WebGPU' },
   { path: 'src/render/gl/compute.ts', why: 'compute passes on WebGL 2' },
+  { path: 'src/render/knobs.ts', why: 'EngineOptions.knobs, loaded only when given' },
   { path: 'src/occlusion/index.ts', why: 'the optional entry zorzajs/occlusion; the engine never loads it' },
   { path: 'src/render/occlusion-stats.ts', why: 'the options and figures of zorzajs/occlusion' },
   { path: 'src/render/occlusion.ts', why: 'hierarchical depth occlusion on WebGPU (zorzajs/occlusion)' },
