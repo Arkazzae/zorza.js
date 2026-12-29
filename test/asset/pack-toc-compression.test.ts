@@ -115,9 +115,9 @@ test('a damaged or lying compressed TOC is refused in both modes', async () => {
     ['cut deflate', withToc(compressed.bytes, stored.slice(0, stored.length - 20)), /TOC (is not valid deflate-raw|inflates to)/],
     ['claims less', claiming(length - 1), new RegExp(`TOC inflates to more than ${length - 1} bytes`)],
     ['claims more', claiming(length + 1), new RegExp(`TOC inflates to ${length} bytes, expected ${length + 1}`)],
-    ['claims nothing', claiming(0), /unpacked TOC length 0 is out of range/],
-    ['claims too much', claiming(PACK_MAX_TOC_BYTES + 1), /unpacked TOC length \d+ is out of range/],
-    ['too short for a length', withToc(compressed.bytes, stored.slice(0, 3)), /unpacked TOC length 0 is out of range/],
+    ['claims nothing', claiming(0), /TOC inflates to more than 0 bytes/],
+    ['claims past the limit', claiming(0xffffffff), new RegExp(`TOC inflates to ${length} bytes, expected ${PACK_MAX_TOC_BYTES}`)],
+    ['too short for a length', withToc(compressed.bytes, stored.slice(0, 3)), /TOC (is not valid deflate-raw|inflates to)/],
   ];
   for (const [label, bytes, message] of cases) {
     const refused = (error: unknown): boolean => error instanceof PackError && message.test(error.message);
