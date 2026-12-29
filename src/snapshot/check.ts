@@ -124,6 +124,7 @@ const node = record({
   'placement?': id, 'source?': int(0, 0xffffff), 'materials?': refs, 'variant?': id, 'tint?': vec(4), 'user?': vec(3),
   'uv?': vec(4), 'params?': params, 'castShadows?': bool, 'visibility?': int(1, 0xffffffff),
   'lightMask?': int(0, 0xffffffff), 'onParentRemoved?': oneOf('remove', 'detach'), 'morph?': list(list(num())),
+  'parts?': list(record({ castShadows: bool, visibility: int(1, 0xffffffff), lightMask: int(0, 0xffffffff) })),
 });
 
 const part = record({
