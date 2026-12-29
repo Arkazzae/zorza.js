@@ -368,6 +368,8 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
   const stop = (): void => {
     if (!upscaling) return;
     upscaling = false;
+    // The other resolve wrote its view record when it last drew: the passes with a history continue nothing from there.
+    stock?.record.invalidate('resolve');
     up.outputWidth = 0;
     drop(mem);
     releaseTaaFrame(mem, up);
@@ -485,6 +487,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
       if (stock !== null) releaseTaaFrame(m, stock);
       upscaling = true;
       up.reset = true;
+      up.record.invalidate('resolve');
     }
     if (raw !== t.width || rah !== t.height || ow !== t.canvasWidth || oh !== t.canvasHeight || control !== (bench === true) || up.velocity === null) {
       control = bench === true;

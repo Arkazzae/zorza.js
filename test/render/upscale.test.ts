@@ -691,3 +691,73 @@ test('upscale: another scene with display-space fog, made after the upscaler, co
     r.restore();
   }
 });
+
+test('upscale: a pass with a history reads nothing from before missed frames when the upscaler is switched on or off', async () => {
+  const r = await start(1);
+  try {
+    r.engine.post.renderScale = 0.5;
+    r.engine.post.taa = true;
+    // Whether the history input holds something, as each frame's pass was told: its uniform's flag.
+    const flags = new Map<object, number>();
+    let bound: object | null = null, read: number | undefined;
+    const device = r.fake.device() as unknown as {
+      createCommandEncoder(): { beginRenderPass(p: { label?: string }): { setBindGroup(i: number, g: { refs: object[] }): void } };
+      queue: { writeBuffer(b: { label?: string }, o: number, d: ArrayBuffer, ...rest: []): void };
+    };
+    const write = device.queue.writeBuffer.bind(device.queue);
+    device.queue.writeBuffer = (b, o, d, ...rest) => {
+      if (b.label === 'screen.trail.view') flags.set(b, new Float32Array(d)[10]);
+      write(b, o, d, ...rest);
+    };
+    const encoder = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = () => {
+      const e = encoder(), begin = e.beginRenderPass.bind(e);
+      e.beginRenderPass = (p) => {
+        const pass = begin(p);
+        if (p.label !== 'screen pass trail') return pass;
+        const bind = pass.setBindGroup.bind(pass);
+        pass.setBindGroup = (i, g) => { bind(i, g); bound = g.refs[3]; };
+        return pass;
+      };
+      return e;
+    };
+    const hook = { name: 'trail', wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return mix(hdr, beforeAt(c.uv).rgb, beforeAt(c.uv).a); }' };
+    const level = await r.engine.createScene(content(), { screen: [{ name: 'trail', hook, output: {}, history: true, inputs: { before: 'history' } }] });
+    const menu = await r.engine.createScene(content());
+    const camera = r.engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    const draw = async (scene: typeof level): Promise<void> => {
+      bound = null;
+      r.engine.frame(scene, camera, r.now());
+      read = bound === null ? undefined : flags.get(bound);
+      for (let k = 0; k < 4; k++) await new Promise((done) => setImmediate(done));
+    };
+    const settle = async (): Promise<void> => { for (let i = 0; i < 4; i++) await draw(level); };
+    const afterMenu = async (change: () => void): Promise<number | undefined> => {
+      await settle();
+      for (let i = 0; i < 3; i++) await draw(menu);
+      change();
+      await draw(level);
+      return read;
+    };
+    // TAA's own resolve draws first, as in a game that makes the upscaler later.
+    await settle();
+    const upscaler = await createUpscaler(level);
+    await settle();
+    assert.deepEqual([upscaler.active, read], [true, 1]);
+    // Off after the menu first: TAA's record is still of this scene, from before the upscaler. Then on again.
+    const off = await afterMenu(() => { upscaler.enabled = false; });
+    assert.deepEqual([upscaler.active, off], [false, 0], 'switched off');
+    // On again after the menu, where the upscaler's record is of this scene, from before it was switched off.
+    upscaler.enabled = true;
+    await settle();
+    upscaler.enabled = false;
+    await draw(level);
+    for (let i = 0; i < 3; i++) await draw(menu);
+    upscaler.enabled = true;
+    await draw(level);
+    assert.deepEqual([upscaler.active, read], [true, 0], 'switched on again');
+  } finally {
+    r.restore();
+  }
+});
