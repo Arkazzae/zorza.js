@@ -176,7 +176,7 @@ test('webgpu: an added mesh whose hooked material reads an attribute it lacks fa
   }
 });
 
-test('webgl2: added and replaced meshes write their attributes into the layout\'s stream, which grows with the buffer', async () => {
+test('webgl2: added and replaced meshes write their attributes into the stream of the page they lie in', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60, onError: () => {} });
   const scene = await engine.createScene(content([quad('floor', 0, 0)]), OPTIONS);
@@ -189,22 +189,25 @@ test('webgl2: added and replaced meshes write their attributes into the layout\'
     added = e.addMeshes([quad('a', 2, 1, glow(0.25, 0.5, 0.75, 1))]);
     e.addStatics([{ mesh: added }]);
   });
-  const stream = gl.hookStreams[0].buffers[0]!;
-  assert.equal(stream, gl.hookStreams[1].buffers[0], 'the two hooks share it');
+  const slotOf = (mesh: number): number => gl.arena.geometry.vertexSlot[gl.arena.firstGeometry[gl.meshArena![mesh]]];
+  const slot = slotOf(added), stream = gl.hookStreams[0].buffers[slot]!;
+  assert.ok(slot >= 2, 'added meshes lie in pages past the build\'s buffers');
+  assert.equal(stream, gl.hookStreams[1].buffers[slot], 'the two hooks share it');
   const stride = 24, at = gl.arena.firstVertex[gl.meshArena![added]];
-  assert.equal(stream.size, gl.arena.vertexBuffers[0]!.size / stride * 4);
+  assert.equal(stream.size, gl.vertexPages[slot]!.size / stride * 4);
   const written = (): (readonly unknown[])[] => fake.calls.filter((c, i) => c[0] === 'bufferSubData'
-    && fake.calls.slice(0, i).reverse().find((b) => b[0] === 'bindBuffer' && b[1] === c[1])?.[2] === gl.hookStreams[0].buffers[0]!.handle);
+    && fake.calls.slice(0, i).reverse().find((b) => b[0] === 'bindBuffer' && b[1] === c[1])?.[2] === stream.handle);
   const first = written().at(-1)!;
   assert.equal(first[2], at * 4);
   assert.deepEqual([...new Float32Array((first[3] as Uint8Array).buffer)], [0.25, 0.5, 0.75, 1]);
-  // A larger mesh grows the vertex buffer, and the stream with it, keeping what it held.
+  // The next mesh goes beside it, into the same page and stream.
   let big = -1;
   await publish(engine, scene, (e) => {
     big = e.addMeshes([quad('b', 4, 1, glow(2, 3, 4, 5))]);
     e.addStatics([{ mesh: big }]);
   });
-  assert.equal(gl.hookStreams[0].buffers[0]!.size, gl.arena.vertexBuffers[0]!.size / stride * 4);
+  assert.equal(slotOf(big), slot);
+  assert.equal(gl.hookStreams[0].buffers[slot], stream);
   assert.equal(written().at(-1)![2], gl.arena.firstVertex[gl.meshArena![big]] * 4);
   scene.add(added).remove();
   assert.throws(() => scene.add(0, { materials: [1] }), /attribute/);
