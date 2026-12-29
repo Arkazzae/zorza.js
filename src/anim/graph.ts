@@ -62,8 +62,11 @@ export interface ParamDesc {
 export type MotionDesc = string | ClipMotionDesc | Blend1dDesc | Blend2dDesc | BlendDesc;
 export interface ClipMotionDesc {
   clip: string;
-  /** Additive layers only: the pose deltas are taken against (default 'first': the clip's first frame). */
-  reference?: 'first' | 'rest' | { clip: string; time?: number };
+  /**
+   * Additive layers only: the pose deltas are taken against (default 'first': the clip's first frame). An additive
+   * clip (createClip) already holds deltas: it takes 'none', which is then the default, and no other value does.
+   */
+  reference?: 'first' | 'rest' | 'none' | { clip: string; time?: number };
 }
 export interface Blend1dDesc {
   /** Float parameter that positions the blend. */
@@ -409,11 +412,19 @@ export function compileGraph(desc: GraphDesc, skel: Skeleton, clips: ClipSet): A
   const restReference = createPose(skel.jointCount, skel.weightCount);
   restPose(restReference, skel);
   const referenceCache = new Map<string, Pose>();
+  // A new pose is no difference; subtracting it changes nothing but picks the w ≥ 0 rotations that adding needs.
+  const noReference = createPose(skel.jointCount, skel.weightCount);
   const referenceOf = (clip: AnimClip, ref: ClipMotionDesc['reference']): Pose => {
+    if (clip.additive) {
+      if (ref !== undefined && ref !== 'none') fail(`graph: clip '${clip.name}' is additive and takes no reference but 'none'`);
+      return noReference;
+    }
+    if (ref === 'none') fail(`graph: clip '${clip.name}': reference 'none' needs a clip made with createClip(…, { additive: true })`);
     if (ref === 'rest') return restReference;
     const src = ref === undefined || ref === 'first' ? clip : getClip(ref.clip);
     const time = ref === undefined || ref === 'first' ? 0 : ref.time ?? 0;
     const key = `${src.name}@${time}`;
+    if (src.additive) fail(`graph: clip '${clip.name}': the reference clip '${src.name}' is additive and holds no pose`);
     let p = referenceCache.get(key);
     if (!p) {
       p = createPose(skel.jointCount, skel.weightCount);
@@ -423,6 +434,7 @@ export function compileGraph(desc: GraphDesc, skel: Skeleton, clips: ClipSet): A
     return p;
   };
   const makeLeaf = (clip: AnimClip, additive: boolean, ref: ClipMotionDesc['reference']): number => {
+    if (clip.additive && !additive) fail(`graph: clip '${clip.name}' is additive and plays on additive layers only`);
     const evs = (desc.events ?? []).filter((e) => e.clip === clip.name).slice().sort((a, b) => a.time - b.time);
     for (const e of evs) {
       if (!(e.time >= 0 && e.time <= clip.duration)) fail(`graph: event '${e.name}' at ${e.time} s lies outside clip '${clip.name}' (${clip.duration} s)`);

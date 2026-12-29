@@ -55,7 +55,9 @@ export interface AnimClip {
   readonly duration: number;
   readonly jointCount: number;
   readonly encoding: number;
-  /** Rest pose with every constant channel folded in. */
+  /** The keys are differences from a pose rather than a pose (ClipOptions.additive). */
+  readonly additive: boolean;
+  /** Rest pose, or for an additive clip the neutral difference, with every constant channel folded in. */
   readonly baseT: Float32Array;
   readonly baseR: Float32Array;
   readonly baseS: Float32Array;
@@ -135,9 +137,35 @@ const EMPTY_U16 = new Uint16Array(0);
 const EMPTY_U32 = new Uint32Array(0);
 const EMPTY_F32 = new Float32Array(0);
 
+export interface ClipOptions {
+  /**
+   * The keys are differences, made beforehand, to be added to another pose: a move, a turn applied after the base
+   * rotation, a scale factor and a morph weight offset. A joint, path or weight without a channel is then no
+   * difference (0, identity, scale 1, 0) instead of the rest pose. Such a clip plays on additive graph layers, where
+   * nothing is subtracted from it (`reference: 'none'`, its default). The packer's compressor drops a channel that
+   * holds the rest value throughout; a difference equal to a rest value that is not neutral is lost that way, so pack
+   * such a clip uncompressed.
+   */
+  readonly additive?: boolean;
+}
+
 /** A runtime clip from the pack reader's ClipData or ReducedClipData. Load time. */
-export function createClip(skel: Skeleton, data: ClipData | ReducedClipData): AnimClip {
-  return 'keyFrames' in data ? createReducedClip(skel, data) : createSampledClip(skel, data);
+export function createClip(skel: Skeleton, data: ClipData | ReducedClipData, options?: ClipOptions): AnimClip {
+  return 'keyFrames' in data ? createReducedClip(skel, data, options) : createSampledClip(skel, data, options);
+}
+
+/** The pose a clip starts from before its channels: the rest pose, or the neutral difference of an additive clip. */
+function basePose(skel: Skeleton, name: string, options: ClipOptions | undefined): {
+  additive: boolean; baseT: Float32Array; baseR: Float32Array; baseS: Float32Array; baseW: Float32Array;
+} {
+  const additive = options?.additive ?? false;
+  if (typeof additive !== 'boolean') fail(`clip '${name}': additive must be true or false`);
+  if (!additive) {
+    return { additive, baseT: Float32Array.from(skel.restT), baseR: Float32Array.from(skel.restR), baseS: Float32Array.from(skel.restS), baseW: Float32Array.from(skel.restW) };
+  }
+  const baseR = new Float32Array(skel.jointCount * 4);
+  for (let j = 0; j < skel.jointCount; j++) baseR[j * 4 + 3] = 1;
+  return { additive, baseT: new Float32Array(skel.jointCount * 3), baseR, baseS: new Float32Array(skel.jointCount * 3).fill(1), baseW: new Float32Array(skel.weightCount) };
 }
 
 function checkJoints(skel: Skeleton, name: string, joints: ArrayLike<number>, paths?: ArrayLike<number>, counts?: ArrayLike<number>): void {
@@ -198,10 +226,10 @@ function weightChannels(skel: Skeleton, data: ClipData, baseW: Float32Array, tra
   return out;
 }
 
-export function createSampledClip(skel: Skeleton, data: ClipData): AnimClip {
+export function createSampledClip(skel: Skeleton, data: ClipData, options?: ClipOptions): AnimClip {
   const n = skel.jointCount;
   checkJoints(skel, data.name, data.channelJoint, data.channelPath, data.channelWeights);
-  const baseT = Float32Array.from(skel.restT), baseR = Float32Array.from(skel.restR), baseS = Float32Array.from(skel.restS);
+  const { additive, baseT, baseR, baseS, baseW } = basePose(skel, data.name, options);
   const animatedList: number[] = [];
   const d = data.data;
   for (let c = 0; c < data.channelJoint.length; c++) {
@@ -246,13 +274,12 @@ export function createSampledClip(skel: Skeleton, data: ClipData): AnimClip {
     animated[chJoint[i]] = 1;
     tracks.add(data.channelTrack[c]);
   });
-  const baseW = Float32Array.from(skel.restW);
   const w = weightChannels(skel, data, baseW, tracks);
   const trackCount = data.trackKeyCount.length;
   let duration = data.duration;
   if (!(duration >= 0)) duration = 0;
   return {
-    name: data.name, duration, jointCount: n, encoding: ENCODING_SAMPLED,
+    name: data.name, duration, jointCount: n, encoding: ENCODING_SAMPLED, additive,
     baseT, baseR, baseS,
     channelCount: m, chJoint, chPath, chInterp, chCursor, chFirst, chKeys: EMPTY_U32,
     cursorCount: trackCount,
@@ -265,10 +292,10 @@ export function createSampledClip(skel: Skeleton, data: ClipData): AnimClip {
   };
 }
 
-export function createReducedClip(skel: Skeleton, data: ReducedClipData): AnimClip {
+export function createReducedClip(skel: Skeleton, data: ReducedClipData, options?: ClipOptions): AnimClip {
   const n = skel.jointCount;
   checkJoints(skel, data.name, data.channelJoint);
-  const baseT = Float32Array.from(skel.restT), baseR = Float32Array.from(skel.restR), baseS = Float32Array.from(skel.restS);
+  const { additive, baseT, baseR, baseS, baseW } = basePose(skel, data.name, options);
   const animatedList: number[] = [];
   const v = [0, 0, 0, 0];
   for (let c = 0; c < data.channelJoint.length; c++) {
@@ -297,7 +324,7 @@ export function createReducedClip(skel: Skeleton, data: ReducedClipData): AnimCl
     animated[chJoint[i]] = 1;
   });
   return {
-    name: data.name, duration: Math.max(0, data.duration), jointCount: n, encoding: ENCODING_REDUCED,
+    name: data.name, duration: Math.max(0, data.duration), jointCount: n, encoding: ENCODING_REDUCED, additive,
     baseT, baseR, baseS,
     channelCount: m, chJoint, chPath, chInterp, chCursor, chFirst, chKeys,
     cursorCount: m,
@@ -306,7 +333,7 @@ export function createReducedClip(skel: Skeleton, data: ReducedClipData): AnimCl
     frameRate: data.frameRate, frameCount: data.frameCount, keyFrames: data.keyFrames, keyValues: data.keyValues, ranges,
     animated, scratch: new Float64Array(12), nlerp: true,
     // 'reduced-q16' clips never carry weights channels (pack-format CLIP_PATH_WEIGHTS).
-    baseW: Float32Array.from(skel.restW), weightChannelCount: 0, wWeight: EMPTY_U16, wCount: EMPTY_U16, wInterp: EMPTY_U8,
+    baseW, weightChannelCount: 0, wWeight: EMPTY_U16, wCount: EMPTY_U16, wInterp: EMPTY_U8,
     wTrack: EMPTY_U32, wFirst: EMPTY_U32, weightAnimated: new Uint8Array(skel.weightCount),
   };
 }
@@ -337,8 +364,9 @@ export function decodeKey(
 /**
  * Sets out[j] = 1 for every joint `clip` moves and leaves the other entries,
  * so one array can collect several clips: joints with an animated channel,
- * and joints a constant channel holds away from the rest pose. A channel that
- * never leaves the rest pose does not count (the packer drops those from
+ * and joints a constant channel holds away from the rest pose (for an additive
+ * clip, away from no difference). A channel that
+ * never leaves it does not count (the packer drops those from
  * reduced clips). As a graph layer's mask (LayerDesc.mask) it makes the layer
  * own exactly the joints its clip animates, so several clips play on one
  * skeleton at once. Load time.
@@ -348,17 +376,19 @@ export function clipMask(skel: Skeleton, clip: AnimClip, out: Float32Array = new
   if (clip.jointCount !== n) fail(`clipMask: clip '${clip.name}' was built for another skeleton (${clip.jointCount} joints, not ${n})`);
   if (out.length !== n + skel.weightCount) fail(`clipMask: the mask has ${out.length} entries for ${n} joints and ${skel.weightCount} morph weights`);
   // Morph weights after the joints: those a channel animates or a constant one holds away from rest.
-  for (let i = 0; i < skel.weightCount; i++) if (clip.weightAnimated[i] === 1 || differs(clip.baseW[i], skel.restW[i])) out[n + i] = 1;
+  const add = clip.additive;
+  for (let i = 0; i < skel.weightCount; i++) if (clip.weightAnimated[i] === 1 || differs(clip.baseW[i], add ? 0 : skel.restW[i])) out[n + i] = 1;
   const bt = clip.baseT, br = clip.baseR, bs = clip.baseS, rt = skel.restT, rr = skel.restR, rs = skel.restS;
   for (let j = 0; j < n; j++) {
     let moves = clip.animated[j] === 1;
-    for (let i = j * 3; i < j * 3 + 3 && !moves; i++) moves = differs(bt[i], rt[i]) || differs(bs[i], rs[i]);
+    for (let i = j * 3; i < j * 3 + 3 && !moves; i++) moves = differs(bt[i], add ? 0 : rt[i]) || differs(bs[i], add ? 1 : rs[i]);
     if (!moves) {
       // q and −q are the same rotation.
       let same = true, flipped = true;
       for (let i = j * 4; i < j * 4 + 4; i++) {
-        if (differs(br[i], rr[i])) same = false;
-        if (differs(br[i], -rr[i])) flipped = false;
+        const r = add ? Number(i === j * 4 + 3) : rr[i];
+        if (differs(br[i], r)) same = false;
+        if (differs(br[i], -r)) flipped = false;
       }
       moves = !same && !flipped;
     }

@@ -85,6 +85,10 @@ A graph is plain data compiled once at load. Declare `params` as `'float'`, `'bo
 
 Layer 0 is the base layer. Additional layers use `blend: 'override'` (replacing masked joints) or `blend: 'additive'` (adding deltas relative to `reference: 'first' | 'rest' | { clip, time }`), weighted by a number or float parameter name and masked with joint names like `['spine']` or `createMask(skeleton, [...])`. States can play a clip (`'walk'` or `{ motion, speed, loop }`), a 1D blend tree (`{ blend1d: 'speed', points: [{ at, motion }] }`), a [directional 2D blend](#blend-movement-from-two-axes), or a weighted blend (`{ blend: [{ weight, motion }] }`). The children of a blend stay phase-locked.
 
+Some clips are differences already: a breath or a recoil made as offsets in a modelling tool or by code. From 0.9.0, create one with `createClip(skeleton, data, { additive: true })`. A joint the clip leaves out then means no change, not the rest pose, and an additive layer adds the clip as it is (`reference: 'none'`, the default for such a clip). It plays on additive layers only.
+
+The packer's compressor drops a channel that holds the rest value throughout, so pack difference clips without compression if one may do that.
+
 Transitions accept `from` (a state, a list, or `'*'`), `to`, `duration` (default `0.25 s`), `easing` (`'linear'`, `'smooth'`, `'in'`, `'out'`, `'in-out'`), `when` guards (`'flag'`, `'!flag'`, `'speed > 0.5'`), `trigger`, `exitTime`, `offset`, and `interruptible`. For game-driven blends, call `world.crossfade(inst, layerIdx, stateIdx, seconds, easing?)`. For root motion, configure `rootMotion: { joint, axes: 'xz' | 'xyz' }` and read displacement via `world.rootMotionWorld(inst, out)`. Hiding an instance with `world.setVisible(inst, false)` skips pose evaluation and skinning while keeping graph clocks and events running.
 
 Read clip and state events right after `world.update(dt)` from the preallocated `world.events` queue:
