@@ -691,8 +691,11 @@ export interface SceneEdits {
   readonly statics: SceneStaticEdits;
   /** The arena entries edits may take again (arena-pages.ts ArenaFree). */
   readonly arenaFree: ArenaFree;
-  /** Where each mesh an edit added lies in the pools, by content index. */
-  readonly meshRanges: ({ readonly vertex: ArenaRange; readonly index: ArenaRange } | undefined)[];
+  /**
+   * Where each mesh an edit wrote lies in the pools, by content index. `build`: a mesh of the build that an edit
+   * uploaded, whose arena entries stay its own.
+   */
+  readonly meshRanges: ({ readonly vertex: ArenaRange; readonly index: ArenaRange; readonly build?: true } | undefined)[];
 }
 
 /**
