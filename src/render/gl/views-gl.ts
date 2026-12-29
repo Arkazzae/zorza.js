@@ -122,6 +122,8 @@ export interface GlViewHost {
   createTimer(index: number): GlTimer | null;
   bloom(): GlBloom | null;
   dof(): GlDof | null;
+  /** Loads bloom for a view that asks for it while engine.post does not. */
+  loadBloom(): Promise<void>;
   /** The single camera's temporal resolve, once made. */
   taa(): GlTaa | null;
   renderView(scene: GlRenderScene, camera: Camera, t: FrameTime, dest: GlViewDestination, state: GlViewState): void;
@@ -232,6 +234,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
       if (!host.floatColor && specs.some((v) => v.temporalScale !== undefined)) {
         fail('views: temporalScale requires floating-point colour targets (EXT_color_buffer_float)');
       }
+      if (specs.some((v) => v.values?.bloom)) await host.loadBloom();
       const mem = createMemory(host.mem);
       const slots: GlViewSlot[] = [];
       const gl = host.record.gl;
@@ -335,11 +338,13 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
         const saved = enterView(stats, slot.history);
         try {
           if (scene.volumes !== undefined) scene.volumes.hidden = spec.hideVolumes === true;
+          spec.values?.enter();
           spec.clip?.enter();
           host.renderView(scene, spec.camera, t, d, slot.state);
           spec.pointerMatrix?.set(spec.camera.invViewProj);
         } finally {
           spec.clip?.leave();
+          spec.values?.leave();
           if (scene.volumes !== undefined) scene.volumes.hidden = false;
           leaveView(stats, saved, slot.history);
         }

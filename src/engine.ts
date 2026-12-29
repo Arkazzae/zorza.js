@@ -28,6 +28,7 @@
 // it held: every method reaches the state through one variable that destroy
 // sets to null.
 
+import type { ViewPostField } from './render/view-values.ts';
 import type { AddOptions, Instance } from './scene/instance.ts';
 import type { GpuOptions } from './gpu/gpu.ts';
 import { openBackend, type Backend, type BackendFailure, type BackendPreference } from './gpu/backend.ts';
@@ -183,6 +184,21 @@ export interface CameraView {
    * prepareViews. Default true.
    */
   readonly volumes?: boolean;
+  /**
+   * A factor on Scene.exposure in this view (default 1), on top of automatic exposure where that is on: the meter reads
+   * the light before exposure, so it does not undo the factor. Canvas views only. Read every frame from the object given
+   * to prepareViews, as are hookShared, screenParams and post: name a field there for the list to read it at all.
+   */
+  exposure?: number;
+  /**
+   * Values the hooks share (HookDesc.shared, by name) that replace the scene's while this view is drawn. For colour
+   * (surface): a shadow drawn during the view reads them too, and a kept one keeps what it was drawn with.
+   */
+  hookShared?: Readonly<Record<string, number | ArrayLike<number>>>;
+  /** Parameters of screen passes that replace the scene's in this view, by pass name (a single hook: the hook's name). */
+  screenParams?: Readonly<Record<string, Readonly<Record<string, number | ArrayLike<number>>>>>;
+  /** Fields of engine.post that replace the engine's in this view. Canvas views only. */
+  post?: Partial<Pick<PostSettings, ViewPostField>>;
 }
 
 /** A prepared view list (Engine.prepareViews). */

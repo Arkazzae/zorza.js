@@ -11,6 +11,9 @@ import type { CameraView, Scene, ViewList } from './engine.ts';
 import type { FrameTime, RenderBackend, ViewListCore } from './render/backend.ts';
 import { ALL_VISIBILITY, CANVAS, type PointerViews, type ViewPlan } from './scene-contract/views.ts';
 
+/** CameraView's fields that view-values.ts draws. */
+const OWN_VALUES = ['exposure', 'hookShared', 'screenParams', 'post'] as const;
+
 export interface EngineViews {
   prepareViews(scene: Scene, views: readonly CameraView[]): Promise<ViewList>;
   frameViews(scene: Scene, list: ViewList, now: number, update?: (dt: number, time: number) => void): ViewListCore | null;
@@ -40,15 +43,20 @@ export function createEngineViews(
         'mask', { enumerable: true, get: (): number => specs[i].mask });
       // The caller's own object says whether the view draws volumes, so the list's view reads it too.
       if (v?.volumes !== undefined) Object.defineProperty(view, 'volumes', { enumerable: true, get: (): boolean => given[i].volumes !== false });
+      for (const key of OWN_VALUES) if (v?.[key] !== undefined) Object.defineProperty(view, key, { enumerable: true, get: (): unknown => given[i][key] });
       return Object.freeze(view);
     }));
     // Loaded with the first list that clips a view.
     const clip = views.some(v => v?.clip !== undefined) ? await import('./render/view-clip.ts') : null;
+    // Loaded with the first list in which a view has values of its own.
+    const values = views.some(v => OWN_VALUES.some(key => v?.[key] !== undefined)) ? await import('./render/view-values.ts') : null;
     const specs = prepared.map((v, i) => ({
       pointerMatrix: scene.pickBytes > 0 && (v?.destination ?? CANVAS) === CANVAS ? new Float32Array(16) : undefined,
       get hideVolumes(): boolean { return given[i]?.volumes === false; },
       camera: v?.camera, destination: v?.destination ?? CANVAS, rect: v?.rect ?? null, mask: views[i]?.mask ?? ALL_VISIBILITY, temporalScale: v?.temporalScale, upscale: v?.upscale,
       clip: v?.clip === undefined ? undefined : clip!.createViewClip(scene.internal, v.camera, v.clip, i, (v.destination ?? CANVAS) === CANVAS, v.temporalScale !== undefined),
+      values: !OWN_VALUES.some(key => given[i]?.[key] !== undefined) ? undefined
+        : values!.createViewValues(scene.internal, r.post, given[i], i, (v.destination ?? CANVAS) === CANVAS),
     }));
     const core = await vb.prepare(scene.internal, specs as Parameters<typeof vb.prepare>[1]);
     if (backend() === null || scene.destroyed) { vb.release(core); fail('prepareViews: the engine or the scene was destroyed while the views were prepared'); }

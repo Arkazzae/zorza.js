@@ -82,6 +82,21 @@ The old list keeps drawing until the new one resolves, so the canvas does not go
 
 A view whose rectangle changes size starts its TAA history again.
 
+## Split screen for several players
+
+Give each player a canvas view with its own `rect`, camera and, where players see different things, a mask bit of their own.
+
+A player's exposure, focus distance, screen pass parameters and shared hook values are fields of the view: see [values by view](../reference/api/camera-and-views.md#values-by-view).
+
+The views share the rest:
+
+- `engine.post`, except the fields a view replaces. TAA runs in a view only with `temporalScale: 1`.
+- The sun's cascades are fitted to each camera, so the sun is drawn again for each view. One or two cascades, or `fixedSphere`, keep that cheap.
+- Lamp shadows are shared. HTML labels follow the last canvas view.
+- The processor's time for culling, light clusters and draws is paid once a view.
+
+One mirror target can serve four players: four views with `destination: 0` and a `rect` each, then the views that sample it. Views with a `rect` into one target keep each other's parts.
+
 ## Portals and view targets
 
 A view can render into a texture target that a material in the scene samples in the same frame.

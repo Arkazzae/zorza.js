@@ -1206,7 +1206,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     // Camera views (views-gl.ts), made when a scene first prepares a list (backend.ts lazyViews).
     const viewHost: GlViewHost = {
       record, stats, mem, floatColor, post, programs, notify, white,
-      bloom: () => bloom, dof: () => dof, taa: () => taa, renderView,
+      bloom: () => bloom, dof: () => dof, taa: () => taa, renderView, loadBloom: () => loadPost(true, false),
       createTimer: (index) => timer === null ? null : timerModule!.createGlTimer(record, index),
     };
 

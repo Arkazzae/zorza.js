@@ -197,6 +197,32 @@ When a list has a temporal view, `prepareViews` makes every opaque material whos
 
 When the shot changes, call `engine.cut()` before resuming `frame`, even when reusing the same camera. In a view list, call `list.cut(i)` for the view whose shot changed. Helper constants and coordinate utilities exported from `zorzajs`: `CANVAS` (`-1`, default destination), `DEFAULT_VISIBILITY` (`1`), `ALL_VISIBILITY` (`0xffffffff`), `toOutputPixels(out, cssX, cssY, cssW, cssH, canvasW, canvasH)`, and `viewAt(views, plan, x, y)` (returns the view index under output pixel `(x, y)` or `-1`). See the [picking and lines guide](../../guides/picking-and-lines.md#picking-across-multiple-views).
 
+## Values by view
+
+A view may replace some of the scene's and the engine's values while it is drawn, so that each player of a split screen has a picture of their own.
+
+```ts
+const player = { camera, rect, exposure: 1.4, hookShared: { wet: 0 }, screenParams: { hurt: { amount: 0.6 } }, post: { focusDistance: 2 } };
+const list = await engine.prepareViews(scene, [player, other]);
+player.screenParams = { hurt: { amount: 0 } }; // read every frame
+```
+
+| Field | What it replaces |
+| --- | --- |
+| `exposure` | A factor on `scene.exposure`, default 1. With automatic exposure it applies on top: the meter reads the light before exposure. |
+| `hookShared` | Values of [`HookDesc.shared`](shaders-and-hooks.md), by name |
+| `screenParams` | Parameters of screen passes, by pass name (a single hook: the hook's name) |
+| `post` | `toneMapper`, `bloom`, `bloomRadius`, `lutStrength`, `vignette`, `grain`, `grainSeed`, `dither`, `sharpen`, `taaBlend` |
+| `post` | `focusDistance`, `aperture`, `maxBlur`, `exposureCompensation`, `autoExposureMin`, `autoExposureMax`, `adaptBrighter`, `adaptDarker` |
+
+The other fields of `engine.post` size targets or pick passes, so they stay the engine's, as does the colour LUT. `prepareViews` refuses them by name.
+
+The list reads each field from the object you gave it, every frame. A field must be there, not `undefined`, when the list is prepared to be read at all. Set it to `undefined` later and the view draws the scene's value again.
+
+`exposure` and `post` are for canvas views. A view into a texture keeps scene-linear light, so the view that shows it applies them.
+
+`hookShared` is for colour, in `surface`. A shadow drawn while the view is drawn reads the view's value too, and a kept shadow keeps what it was drawn with, so do not give a view its own value of anything that shapes geometry.
+
 ## Clip a view at a plane
 
 A mirror camera stands behind its mirror and looks through it, so whatever lies behind the mirror is in its way: the floor's slab, the pipes under it. `CameraView.clip` takes a world plane `[nx, ny, nz, d]`, and the view draws only what has `n·p + d > 0`. It tilts the near plane of that view's projection onto the plane, so there is no other pass, shader or pipeline.

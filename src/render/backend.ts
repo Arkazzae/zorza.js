@@ -218,6 +218,8 @@ export interface ViewSpec extends ViewDesc {
   readonly hideVolumes?: boolean;
   /** CameraView.clip as view-clip.ts made it. */
   readonly clip?: { enter(): void; leave(): void };
+  /** The view's own values (CameraView.exposure, .post and the like) as view-values.ts made them. */
+  readonly values?: { enter(): void; leave(): void; readonly bloom: boolean };
 }
 
 /** A backend's camera views: a list prepared at load, drawn each frame in order, released when done. */
