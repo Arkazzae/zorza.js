@@ -61,6 +61,7 @@ interface GlSlot {
   coverageDepth: GlTexture | null;
   readonly history: VolumeHistoryClock;
   readonly historyTextures: GlTexture[];
+  readonly framebuffers: OwnedGpuObject[];
 }
 
 /**
@@ -183,23 +184,23 @@ export function createGlVolumePass(
   const compositeBuffer = createGlBuffer(owner, own, 'volume composite', compositeFloats.byteLength, gl.UNIFORM_BUFFER);
   let historyBuffer: ReturnType<typeof createGlBuffer> | null = null;
   const slots: GlSlot[] = [];
-  function framebuffer(scope: GpuMemory, label: string, handle: WebGLFramebuffer): WebGLFramebuffer {
-    record(scope, { gl, handle, label, destroy: () => { if (!owner.lost) gl.deleteFramebuffer(handle); } }, COUNT_NONE, 0);
+  function framebuffer(held: OwnedGpuObject[], scope: GpuMemory, label: string, handle: WebGLFramebuffer): WebGLFramebuffer {
+    held.push(record(scope, { gl, handle, label, destroy: () => { if (!owner.lost) gl.deleteFramebuffer(handle); } }, COUNT_NONE, 0));
     return handle;
   }
   /** The slot of `size`, made by the first frame that draws into it; also forgets the slots of released lists. */
   function slotFor(size: GlVolumeSize, scope: GpuMemory | null): GlSlot {
     for (let i = 0; i < slots.length; i++) if (slots[i].size === size) return slots[i];
     for (let i = slots.length - 1; i >= 0; i--) if (slots[i].memory.released) slots.splice(i, 1);
-    const at = scope ?? own;
+    const at = scope ?? own, framebuffers: OwnedGpuObject[] = [];
     const made: GlSlot = {
       size, memory: at,
-      fbo: framebuffer(at, 'volume framebuffer', gl.createFramebuffer() ?? fail('volume pass could not create a framebuffer')),
+      fbo: framebuffer(framebuffers, at, 'volume framebuffer', gl.createFramebuffer() ?? fail('volume pass could not create a framebuffer')),
       coverageFbo: coverageEnabled
-        ? framebuffer(at, 'volume coverage framebuffer', gl.createFramebuffer() ?? fail('volume coverage could not create a framebuffer'))
+        ? framebuffer(framebuffers, at, 'volume coverage framebuffer', gl.createFramebuffer() ?? fail('volume coverage could not create a framebuffer'))
         : null,
       width: 0, height: 0, radiance: null, metadata: null, coverageColor: null, coverageDepth: null,
-      history: new VolumeHistoryClock(fields.length), historyTextures: [],
+      history: new VolumeHistoryClock(fields.length), historyTextures: [], framebuffers,
     };
     slots.push(made);
     return made;
@@ -273,7 +274,11 @@ export function createGlVolumePass(
     fields, caps: { hdr, receiveShadows: shadowMaps, localLightShadows: localShadowMaps, glass: (coverageMode & GL_VOLUME_GLASS) !== 0, fade: (coverageMode & GL_VOLUME_FADE) !== 0, beforeBlended: knobs.opaqueColor === 'exact' },
     coverage: coverageEnabled ? coverageViews : null,
     release() {
-      for (const s of slots) if (!s.memory.released) releaseTargets(s);
+      for (const s of slots) {
+        if (s.memory.released) continue;
+        releaseTargets(s);
+        for (const f of s.framebuffers) release(s.memory, f);
+      }
       release(memory, holder);
     },
     uploadBytes: descriptors.reduce((total, desc, i) => total + (desc instanceof VolumeField || desc.density === undefined ? 0 : fields[i].density.write(desc.density))
