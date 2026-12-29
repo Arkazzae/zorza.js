@@ -283,6 +283,8 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes, hooks: readonly (H
   for (const p of m.replaced) {
     edits.meshes[p.index] = p.desc;
     edits.meshRanges[p.index] = p.ranges;
+    // A mesh the build merged away has its rows' marks only from here.
+    markHookRows(a, hooks, p.arena, p.desc);
   }
   if (m.replacedMarks !== null) refreshMeshRecords(scene.dynamic, a, scene.materials, m.replacedMarks);
   if (m.replaced.length > 0) scene.shadows.staticValid.fill(0);

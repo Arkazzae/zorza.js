@@ -924,6 +924,7 @@ function publishGlMeshes(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMesh
   for (const p of m.replaced) {
     edits.meshes[p.index] = p.desc;
     edits.meshRanges[p.index] = p.ranges;
+    markHookRows(a, edits.host.programs.hooks.list, p.arena, p.desc);
   }
   if (m.replacedMarks !== null) {
     refreshMeshRecords(scene.dynamic, a, scene.materials, m.replacedMarks);
