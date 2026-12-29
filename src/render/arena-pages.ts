@@ -115,4 +115,10 @@ export interface ArenaFree {
 }
 
 /** A copy of `free` for a prepare to take from. */
+/** Makes `to` hold what `from` holds. One by one: a long list spread into splice() overflows the stack. */
+export function refill<T>(to: T[], from: readonly T[]): void {
+  to.length = 0;
+  for (const item of from) to.push(item);
+}
+
 export const copyArenaFree = (free: ArenaFree): ArenaFree => ({ meshes: [...free.meshes], rows: free.rows.map((r) => ({ ...r })) });
