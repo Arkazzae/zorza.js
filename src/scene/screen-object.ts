@@ -26,10 +26,10 @@ function paramsObject(values: ScreenParamValues, paramsClass: typeof makeParamsC
 /** `scene.screen` of a built scene, or null when it has no values a game may set. */
 export function screenObject(scene: Pick<SceneCore, 'chain' | 'screen'>, paramsClass: typeof makeParamsClass): Scene['screen'] {
   const chain = scene.chain, single = scene.screen?.values;
-  // The values a game may set: the single hook's, or each pass's but water's, which the Water object writes.
+  // The values a game may set: the single hook's, or each pass's and effect's.
   const named = new Map<string, ScreenParamValues>();
-  if (chain) { for (const p of [...chain.plan.passes, ...chain.plan.inputs?.effects ?? []]) if (!p.values.water) named.set(p.name, p.values); }
-  else if (single && !single.water) named.set(single.def.name, single);
+  if (chain) { for (const p of [...chain.plan.passes, ...chain.plan.inputs?.effects ?? []]) named.set(p.name, p.values); }
+  else if (single) named.set(single.def.name, single);
   if (named.size === 0) return null;
   const made = new Map<string, { readonly params: Params }>();
   const pass = (name: string): { readonly params: Params } => {

@@ -44,6 +44,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './background': 'src/render/background.ts',
   './upscale': 'src/render/upscale.ts',
   './tone': 'src/render/tone.ts',
+  './water': 'src/water/index.ts',
   './capture': 'src/render/cube-capture.ts',
   './editing': 'src/scene/editing.ts',
   './prefabs': 'src/scene/prefabs.ts',
@@ -225,6 +226,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   },
   './upscale': { values: ['createUpscaler'], types: ['Upscaler', 'UpscalerScene'] },
   './tone': { values: ['createExposureMeter', 'createFilmCurve'], types: ['ExposureMeter', 'ExposureMeterOptions', 'FilmCurve', 'FilmCurveOptions', 'HookParamType', 'ToneScene'] },
+  './water': { values: ['createWaters'], types: ['Water', 'WaterColor', 'WaterDesc', 'WaterMirror', 'WaterRingLook', 'WaterScene', 'Waters'] },
   './background': { values: ['createBackground'], types: ['Background', 'BackgroundDesc', 'BackgroundFit', 'BackgroundHookDesc', 'BackgroundScene', 'BackgroundSource'] },
   './capture': { values: ['createCubeCapture', 'CAPTURE_FACES'], types: ['CapturableScene', 'CaptureEngine', 'CubeCapture', 'CubeCaptureOptions'] },
   './editing': {

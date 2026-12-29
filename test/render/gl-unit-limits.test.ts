@@ -11,7 +11,7 @@ import { createEngine, impostorQuad, lookAt, type Engine, type EngineOptions, ty
 import type { ParticleKindDesc } from '../../src/fx/particles.ts';
 import { resolveMaterial } from '../../src/render/content-defaults.ts';
 import { createHookRegistry, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
-import { createWater } from '../../src/render/water.ts';
+import { createWaters } from '../../src/water/index.ts';
 import { ALPHA_OPAQUE, FEATURE_CLEARCOAT_ALL, FEATURE_GLASS, FEATURE_SPECULAR_SHIFT, FEATURE_THICKNESS_MAP, FEATURE_TRANSMISSION_MAP, FEATURE_VOLUME_FADE, SPECULAR_BOTH_MAPS, TEX_ALL, UNLIT } from '../../src/render/materials.ts';
 import { coatGlassGlsl } from '../../src/render/gl/coat-glass.ts';
 import { registerGlHooks, hookDepthGlsl, hookForwardGlsl, hookMoversGlsl } from '../../src/render/gl/hooks.ts';
@@ -249,7 +249,7 @@ async function everything(limits: FakeGlOptions, full: SceneContent['materials']
   engine.post.bloom = 0.1;
   const environment = await engine.createEnvironment({ width: 8, height: 4, data: new Float32Array(8 * 4 * 3).fill(0.5) }, { size: 32 });
   const content: SceneInput = {
-    meshes: [panel, bear, morphed, impostorQuad('far', [0, 0, 0], 1, 3)], textures: [...textures, { name: 'mirror', usage: 'color', target: { width: 32, height: 32 } }], water: createWater({ bounds: [-9, -9, 9, 9] }),
+    meshes: [panel, bear, morphed, impostorQuad('far', [0, 0, 0], 1, 3)], textures: [...textures, { name: 'mirror', usage: 'color', target: { width: 32, height: 32 } }],
     materials: [
       { name: 'leaf', alphaMode: 'mask', colorTexture: 0 }, { name: 'veil', alphaMode: 'blend', alpha: 0.5, colorTexture: 0, volumeFade: true },
       { name: 'waves', hook: 'wave', hookParams: { k: 1 }, hookTextures: { height: 0, tint: 0 } },
@@ -262,6 +262,7 @@ async function everything(limits: FakeGlOptions, full: SceneContent['materials']
     environment, hooks: HOOKS, irradianceGrid: IRRADIANCE, volumes: [volume(true)], ...(particles ? { particles: [smoke] } : {}), lines: true, fog: { color: [0.5, 0.5, 0.5], density: 0.01 },
   };
   const scene = await engine.createScene(content, options);
+  await createWaters(scene, [{ bounds: [-9, -9, 9, 9] }]);
   for (let i = 0; i < full!.length; i++) scene.add(1, { materials: [4 + i] });
   if (particles) scene.addEmitter('smoke', { position: [0, 0, 0] });
   const camera = engine.createCamera();
@@ -297,7 +298,7 @@ test('webgl2 limits: at 13 every program of a scene with every feature fits, the
     const built = programs(fake), text = fake.named('shaderSource').map(c => c[2]).join('\n');
     // The scene did ask for them all: glass, the volumes in it and on their own, the grid, a hook, an impostor, particles, the
     // post effects with last frame's tables, and the water that reads the depth.
-    for (const name of ['opaqueColor', 'volumeCoverage', 'density', 'irradianceGrid', 'tint', 'v_impPoint', 'morphDeltas', 'spriteTex', 'velocityTex', 'prevBlocks', 'cocTex', 'exposureState', 'screenDepth']) {
+    for (const name of ['opaqueColor', 'volumeCoverage', 'density', 'irradianceGrid', 'tint', 'v_impPoint', 'morphDeltas', 'spriteTex', 'velocityTex', 'prevBlocks', 'cocTex', 'exposureState', 'opaqueDepth']) {
       assert.match(text, new RegExp(`(uniform|in) [^;]*\\b${name}\\b`), name);
     }
     for (const p of built) assert.ok(p.fragment <= 13 && p.vertex <= 16 && p.fragment + p.vertex <= 32, `${p.fragment} + ${p.vertex}: ${p.text.slice(0, 200)}`);

@@ -16,7 +16,7 @@ import type { ScreenInputs } from './screen-inputs.ts';
 import type { ScreenHookDesc, ScreenPassDesc, ScreenPassFormat, ScreenStage } from './hook-core.ts';
 import type { TextureDesc } from '../scene-contract/content-types.ts';
 import {
-  checkScreenHookDesc, screenHookOf, screenParamValues, type PendingScreenHook, type ScreenHookDef, type ScreenParamValues,
+  checkScreenHookDesc, screenHookOf, screenParamValues, type ScreenHookDef, type ScreenParamValues,
 } from './screen-hooks.ts';
 
 export const SCREEN_STAGES: readonly ScreenStage[] = ['before-temporal', 'after-temporal', 'after-output'];
@@ -240,8 +240,7 @@ export async function planScreenChain(
   // Each hook checked with the pass's input functions; then what this context cannot run.
   const checked: ScreenHookDef[] = [], checkedDescs: TextureDesc[][] = [], skipped = new Set<Draft>();
   for (const d of order) {
-    const where = `screen pass ${d.desc.name}`, hook = d.desc.hook as ScreenHookDesc | PendingScreenHook;
-    const desc = 'loaded' in hook ? await hook.loaded : hook;
+    const where = `screen pass ${d.desc.name}`, desc = d.desc.hook as ScreenHookDesc;
     const { textures, descs } = typed?.passTextures(where, d.desc.textures, context.engineNames) ?? { textures: [], descs: [] };
     const environment = inputEnvironment(d.aliases) + (typed?.textureEnvironment(textures) ?? '');
     let def = checkScreenHookDesc(d.from.includes('depth') ? { ...desc, depth: true } : desc, context.engineNames,

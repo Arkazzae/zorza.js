@@ -30,6 +30,7 @@ import type { QualityKnobs } from './quality.ts';
 import type { GpuVolumes } from './volume-pass.ts';
 import { bindGlassMipChain, executeGlassMipChain, type GlassMipChain, type GlassMipPipeline } from './glass-mip-pass.ts';
 import type { LineRenderer } from './line-pass.ts';
+import type { WebGpuWater } from './water-webgpu.ts';
 
 // The request is the renderers' shared record (environment.ts, which WebGL 2 code may import).
 export { createSplitRequest, type SplitRequest } from './environment.ts';
@@ -89,6 +90,8 @@ export interface ForwardPass {
   shown: GPUTextureView | null;
   /** Drawn after the blended items this frame (the scene's particles), set by the renderer; null: nothing. */
   late: LateDraws | null;
+  /** The scene's waters (zorzajs/water), which draw between the parts of a split frame, else null. */
+  water?: WebGpuWater | null;
   volumes: GpuVolumes | null;
   /**
    * The volume pass's temporal input, set with `volumes`: -1 on a frame without the temporal resolve (a camera
@@ -354,6 +357,7 @@ function executeSplit(
     resolve.desc.timestampWrites = undefined; // timed with the gap (PASS_GLASS); the post chain times its own run
     executeDepthResolve(resolve, encoder, t);
   }
+  pass.water?.encode(encoder, pass, t, dyn);
   pass.volumes?.draw(encoder, t, true, pass.volumeHistoryFrames, pass.volumeMemory);
   const b = encoder.beginRenderPass(pass.descB);
   setSceneViewport(b, t);

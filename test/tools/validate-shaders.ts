@@ -7,10 +7,8 @@ import { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG, MODULE_GLASS, MODULE_MO
 import { gridCell, irradianceGridWgsl } from '../../shaders/irradiance-grid.wgsl.ts';
 import { PROBE_BOXES_WGSL } from '../../shaders/probe-boxes.wgsl.ts';
 import { PROBE_BOXES_GLSL } from '../../shaders/gl/probe-boxes.glsl.ts';
-import { loadWaterHook } from '../../src/render/water.ts';
-import { checkScreenHookDesc, SCREEN_ENGINE_NAMES } from '../../src/render/screen-hooks.ts';
-import { composeScreenDepthPass } from '../../src/render/screen-depth-pass.ts';
-import { composeGlScreenDepthPass } from '../../src/render/gl/screen-depth-pass.ts';
+import waterWgsl from '../../shaders/water.wgsl.ts';
+import { WATER_FRAGMENT_GLSL, WATER_VERTEX_GLSL, waterUnderGlsl } from '../../shaders/gl/water.glsl.ts';
 import { blockEncoderWgsl } from '../../src/render/texture-compress-webgpu.ts';
 import { blockEncoderGlsl } from '../../src/render/gl/texture-compress.ts';
 import { BLOCK_VERTEX_GLSL } from '../../shaders/gl/block-fit.glsl.ts';
@@ -151,12 +149,10 @@ function validate(command: string, args: string[], label: string): void {
 async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'zorza-shaders-'));
   const { wgsl, glsl } = shaderValidationCases();
-  const hook = checkScreenHookDesc(await loadWaterHook(), new Set(SCREEN_ENGINE_NAMES));
-  // The water hook reads depth, so the engine draws it as a pass of its own before the temporal resolve.
-  wgsl.push({ id: 'screen-depth-water', wgsl: composeScreenDepthPass(hook, false) },
-    { id: 'screen-depth-water-transparent', wgsl: composeScreenDepthPass(hook, true) });
-  glsl.push({ id: 'screen-depth-water', vertex: OUTPUT_VERTEX_GLSL, fragment: composeGlScreenDepthPass(hook, false, false) },
-    { id: 'screen-depth-water-transparent-sdr', vertex: OUTPUT_VERTEX_GLSL, fragment: composeGlScreenDepthPass(hook, true, true) });
+  wgsl.push({ id: 'water', wgsl: waterWgsl });
+  glsl.push({ id: 'water', vertex: WATER_VERTEX_GLSL, fragment: WATER_FRAGMENT_GLSL },
+    { id: 'water-under-absorb', vertex: OUTPUT_VERTEX_GLSL, fragment: waterUnderGlsl(false) },
+    { id: 'water-under-haze', vertex: OUTPUT_VERTEX_GLSL, fragment: waterUnderGlsl(true) });
   try {
     for (const shader of wgsl) {
       const file = join(dir, `${shader.id}.wgsl`);

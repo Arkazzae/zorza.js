@@ -14,6 +14,7 @@
 // profile, and the material features unsupportedFeatures lists. Particles are made after the scene, by the engine
 // (src/fx/particles-gl.ts), and set as its effects.
 
+import type { GlWater } from './water.ts';
 import type { TextureDecoder } from '../texture-decode.ts';
 import { checkSceneOpen, type EditHooks, type SceneCore } from '../backend.ts';
 import { fail } from '../../core/assert.ts';
@@ -201,6 +202,8 @@ export interface GlRenderScene {
   readonly irradianceGrid?: GlIrradianceGrid;
   /** Its particles (SceneOptions.particles; src/fx/particles-gl.ts), set by the engine once they are made, else null. */
   effects: GlSceneEffects | null;
+  /** Set by createWaters (zorzajs/water); null while it loads. */
+  water?: GlWater | null;
   /**
    * Its morph targets (a scene with a mesh that has some, else null): the deltas as the pack stores them, four u32
    * words a texel, and the dynamic set's blocks (morph.ts), both read by the morph programs' vertex stages.

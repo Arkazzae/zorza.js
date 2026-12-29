@@ -5,7 +5,7 @@ import { plane, sphere } from '../../src/asset/primitives.ts';
 import { buildClusterMesh } from '../../src/cluster-lod/index.ts';
 import { createDiffuseGi } from '../../src/gi/index.ts';
 import { contactLighting, localReflection, wetSurface } from '../../src/materials/index.ts';
-import { createWater } from '../../src/render/water.ts';
+import { createWaters } from '../../src/water/index.ts';
 import { timer } from '../lifecycle/gpu-timer.ts';
 import { check, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
@@ -66,13 +66,13 @@ export async function profile(backend: 'webgl2' | 'webgpu'): Promise<void> {
         { color: [0.82,0.23,0.07], roughness: 0.34 },
       ],
       statics: [{ mesh: 0 }, { mesh: 1, position: [-0.54,0.14,0.6] }, { mesh: 2, position: [0.78,0,0.09] }],
-      water: off === 'water' ? createWater({ bounds: [-3,-1,3,3], height: -0.15, waves: 0.03 }) : undefined,
     }, { hooks: [tiles, reflection], irradianceGrid: off === 'gi' ? undefined : indirect,
       screen: off === 'contacts' || off === 'water' ? undefined : contactLighting(),
       screenParams: off === 'contacts' || off === 'water' ? undefined : { contact: [8,0.33,1.2,0.7] },
       volumes: off === 'haze' ? undefined : [{ size: { width: 4, height: 4, depth: 4 }, density: new Uint8Array(64).fill(210),
         position: [0,0,1.5], halfSize: [2.4,1.2,1.4], medium: { scattering: [0.09,0.11,0.12], extinction: 0.14 },
         receiveShadows: true, localLights: true }] });
+    if (off === 'water') await createWaters(scene, [{ bounds: [-3,-1,3,3], height: -0.15, waves: 0.03 }]);
     scene.envIntensity = 0;
     scene.exposure = off === 'exposure' ? 0.5 : 1;
     const clock = timer(canvas, engine), cpu: number[] = [];

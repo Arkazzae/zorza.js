@@ -1,10 +1,10 @@
 // Screen pass chains (SceneOptions.screen as a list): the plan (order, shared scratch targets, refusals), the passes a
 // frame encodes on the fake devices of both backends, what is left after a resize, a view list and a failed build, and
-// water beside contact lighting. Pictures are examples/pass-chain-check's.
+// Pictures are examples/pass-chain-check's.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, createWater, lookAt, type Engine, type SceneContent, type ScreenPassDesc } from '../../src/index.ts';
+import { createEngine, lookAt, type Engine, type SceneContent, type ScreenPassDesc } from '../../src/index.ts';
 import { contactLighting } from '../../src/materials/interior.ts';
 import { planScreenChain, type ScreenChainContext } from '../../src/render/screen-chain-plan.ts';
 import { historyHolds } from '../../src/render/screen-chain-shared.ts';
@@ -258,46 +258,6 @@ test('WebGPU: a portal and the canvas view run their own chain in either order, 
     assert.equal(fake.live.size, 0);
     assert.deepEqual(fake.misuse, []);
   } finally { fake.restore(); }
-});
-
-test('WebGPU: water runs after contact lighting in one scene, each with its own parameters', async () => {
-  const fake = installFakeWebGpu();
-  try {
-    const engine = await createEngine(fake.canvas, { tier: 'low' });
-    const camera = engine.createCamera();
-    lookAt(camera, 0, 3, 5, 0, 0, 0);
-    const water = createWater({ bounds: [-2, -2, 2, 2], height: 0.25 });
-    const scene = await engine.createScene({ ...content(), water }, { screen: contactLighting(), screenParams: { contact: [4, 1, 0.5, 0.1] } });
-    const seen = labels(fake);
-    engine.frame(scene, camera, 0);
-    assert.deepEqual(seen.filter((x) => x.startsWith('screen pass')), ['screen pass contactLighting', 'screen pass zorzaWater']);
-    scene.screen!.params.contact = [2, 1, 0.5, 0.1];
-    assert.throws(() => scene.screen!.pass('zorzaWater'), /no screen pass/);
-    water.height = 0.5;
-    water.reflections = false;
-    engine.frame(scene, camera, 16);
-    assert.equal(engine.stats.gpuErrors, 0);
-    scene.destroy();
-    await assert.rejects(async () => engine.createScene({ ...content(), water }, { screen: SAME }), /list of passes, or one hook that reads depth/);
-    engine.destroy();
-    assert.deepEqual(fake.misuse, []);
-    assert.equal(fake.live.size, 0);
-  } finally { fake.restore(); }
-});
-
-test('water.reflections off uploads a reach of 0 and keeps the number written', async () => {
-  const water = createWater({ bounds: [0, 0, 1, 1], reach: 9, reflections: false });
-  let sent: Record<string, readonly number[]> = {};
-  const block = { data: new Float32Array(16), dirty: false };
-  const made = (water as unknown as { createScene(create: (c: object, o: { screenParams: Record<string, readonly number[]> }) => Promise<object>, c: object, o: undefined): Promise<object> });
-  await made.createScene(async (_c, o) => { sent = o.screenParams; return { destroyed: false, internal: { screen: { values: block } } }; }, {}, undefined);
-  // waterPlane: height, reach, refraction, reflectance.
-  assert.equal(sent.waterPlane[1], 0);
-  assert.equal(block.data[5], 0);
-  water.reflections = true;
-  assert.equal(block.data[5], 9);
-  assert.equal(water.reach, 9);
-  assert.throws(() => { water.reflections = 1 as unknown as boolean; }, /water.reflections/);
 });
 
 // ---------------------------------------------------------------------------

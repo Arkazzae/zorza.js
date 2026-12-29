@@ -43,6 +43,7 @@
     "./decals": "./src/decals/index.ts",
     "./upscale": "./src/render/upscale.ts",
     "./tone": "./src/render/tone.ts",
+    "./water": "./src/water/index.ts",
     "./capture": "./src/render/cube-capture.ts",
     "./editing": "./src/scene/editing.ts",
     "./prefabs": "./src/scene/prefabs.ts",

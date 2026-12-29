@@ -1,9 +1,10 @@
 // A small integrated renderer check. Camera A sees two colour-coded skies through a cut.
 // Camera B sees its texture on the wall over a displaced riverbed.
-import { createAtmosphere, createEngine, createWater, lookAt, updateCamera } from '../../src/index.ts';
+import { createAtmosphere, createEngine, lookAt, updateCamera } from '../../src/index.ts';
 import type { AtmosphereOptions } from '../../src/render/atmosphere.ts';
 import { buildMesh, createTessellationController } from '../../src/asset/geometry.ts';
 import { createDynamicDiffuseGi } from '../../src/gi/index.ts';
+import { createWaters } from '../../src/water/index.ts';
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 import { bytes, plane } from '../flight-check/shared.ts';
 import { GpuObjects } from './gpu-objects.ts';
@@ -95,7 +96,6 @@ async function run() {
       meshes: [{ ...bed, albedo: [0.8, 0.8, 0.8] }],
       lights: [{ kind: 'point', position: [-2, 1, 1], color: [1, 0.2, 0.03], intensity: 22, range: 5 }],
     });
-    const water = createWater({ bounds: [-4, -1, 4, 8], waves: 0, foam: 0, reflectance: 0.42 });
     const scene = await engine.createScene({
       textures: [{ usage: 'color', target: { width: 160, height: 96 } }],
       meshes: [plane('wall', 4, 3), buildMesh(bed), plane('portal', 1, 0.6, 2), plane('amber', 3, 2, 3), plane('blue', 3, 2, 4)],
@@ -109,8 +109,8 @@ async function run() {
         { mesh: 3, position: [0, 1, -1], visibility: portal, castShadows: false },
         { mesh: 4, position: [8, 1, -1], visibility: portal, castShadows: false }],
       lights: weather.lights,
-      water,
     }, { mergeStatics: false, volumes: [weather.volume], irradianceGrid: gi.bake() });
+    const water = (await createWaters(scene, [{ bounds: [-4, -1, 4, 8], waves: 0, foam: 0, reflectance: 0.42 }])).list[0];
     scene.envIntensity = 0;
     const views = await engine.prepareViews(scene, [
       { camera: other, mask: portal, destination: 0, temporalScale: 0.75 }, { camera, mask: main, temporalScale: 1 },

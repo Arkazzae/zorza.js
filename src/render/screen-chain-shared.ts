@@ -1,5 +1,5 @@
 // What the two backends' screen pass chains share per frame (screen-chain.ts, gl/screen-chain.ts): the scene's
-// chain as Scene.screen and water reach it, the sizes of the targets of one view, and whether its history holds.
+// chain as Scene.screen reaches it, the sizes of the targets of one view, and whether its history holds.
 
 import type { PlannedPass, ScreenChainPlan, ScreenSlot, ScreenSource } from './screen-chain-plan.ts';
 import type { ScreenParamValues } from './screen-hooks.ts';
@@ -31,7 +31,7 @@ export function lacksMotion(pass: PlannedPass, temporal: ChainTemporal | null): 
   return pass.def.effect?.motion === true && (temporal === null || temporal.frames <= 1);
 }
 
-/** A scene's pass chain as the engine's scene and water see it. */
+/** A scene's pass chain as the engine's scene sees it. */
 export interface SceneChain {
   readonly plan: ScreenChainPlan;
   /** The parameter values of the pass called `name`, or undefined. */

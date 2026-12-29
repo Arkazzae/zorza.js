@@ -1,266 +1,318 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createEngine, createWater, lookAt, type Water } from '../../src/index.ts';
+import { createEngine, lookAt, type Engine, type Scene, type SceneContent } from '../../src/index.ts';
+import { createWaters, type Water, type WaterDesc } from '../../src/water/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { checkScreenHookDesc, sameScreenHook, SCREEN_ENGINE_NAMES, type ScreenParamValues } from '../../src/render/screen-hooks.ts';
-import { loadWaterHook } from '../../src/render/water.ts';
-import { hexToLinear, srgbToLinear } from '../../src/core/math/color.ts';
+import { ringSlope, triangulateOutline } from '../../src/render/water-shape.ts';
+import { MAX_RINGS, W_OUTLINE, W_RINGS, WaterSet, WaterState, type WaterView } from '../../src/render/water.ts';
+import { srgbToLinear } from '../../src/core/math/color.ts';
 import { checkAllocationProbe } from '../allocations/flag-sets.ts';
-import { installFakeWebGpu } from './fakes.ts';
+import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
 
-const names = new Set(SCREEN_ENGINE_NAMES);
 const bounds = [-3, -5, 3, 5] as const;
-const depth = {
-  name: 'readDepth', depth: true,
-  wgsl: `fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f {
-    let d = sceneDepthAt(c.uv);
-    let p = sceneProject(sceneWorldAt(c.uv, d));
-    return vec3f(p.z / max(p.w, 0.00001));
-  }`,
-};
 const mesh = buildMesh({ name: 'bank', positions: [-1, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 2, 1] });
-const content = { meshes: [mesh], textures: [], materials: [{ name: 'stone' }], statics: [{ mesh: 0 }] };
-/** The scene's parameter block (SceneCore.screen.values). */
-const blockOf = (scene: { readonly internal: unknown }): ScreenParamValues =>
-  (scene.internal as { screen: { values: ScreenParamValues } }).screen.values;
+const content: SceneContent = { meshes: [mesh], textures: [], materials: [{ name: 'stone' }], statics: [{ mesh: 0 }] };
 const f32 = (values: readonly number[]): number[] => values.map(Math.fround);
+const uniform = (water: Water, from: number, count: number): number[] => Array.from((water as WaterState).data.subarray(from, from + count));
 
-test('depth names are opt-in and the resource layout is part of the screen hook identity', () => {
-  assert.throws(() => checkScreenHookDesc({ ...depth, depth: false }, names), /sceneDepthAt/);
-  assert.throws(() => checkScreenHookDesc({ ...depth, depth: 1 as unknown as boolean }, names), /boolean/);
-  const identity = { name: 'same', wgsl: 'fn distort(c: ScreenHookIn) -> vec2f { return c.uv; }' };
-  const ordinary = checkScreenHookDesc(identity, names);
-  assert.ok(sameScreenHook(ordinary, checkScreenHookDesc({ ...identity, depth: false }, names)));
-  assert.ok(!sameScreenHook(ordinary, checkScreenHookDesc({ ...identity, depth: true }, names)));
-  assert.equal(checkScreenHookDesc(depth, names).blocks, 0);
-});
-
-test('the water hook reads depth, grades and packs four vec4f in a fixed order', async () => {
-  const def = checkScreenHookDesc(await loadWaterHook(), names);
-  assert.ok(def.depth && def.grade && !def.display && !def.distort);
-  assert.equal(def.name, 'zorzaWater');
-  assert.equal(def.blocks, 4);
-  assert.deepEqual(def.params.map((p) => [p.name, p.offset]), [['shore', 0], ['waterPlane', 4], ['extinction', 8], ['environment', 12]]);
-});
-
-test('createWater returns the options as fields, with the defaults of the air to water interface', () => {
-  const lake = createWater({ bounds });
-  assert.deepEqual(lake.bounds, bounds);
-  assert.deepEqual([lake.height, lake.waves, lake.reach, lake.foam, lake.refraction, lake.reflectance], [0, 0.035, 24, 0.12, 0.65, 0.0204]);
-  assert.deepEqual(lake.absorption, [0.58, 0.16, 0.09]);
-  assert.deepEqual(lake.sky, [0.32, 0.51, 0.74]);
-  const river = createWater({ bounds, height: 8, waves: 0.5, reach: 30, foam: 0, refraction: 0, reflectance: 1, absorption: [1, 0, 0], sky: [0, 0, 2] });
-  assert.deepEqual([river.height, river.waves, river.reach, river.foam, river.refraction, river.reflectance], [8, 0.5, 30, 0, 0, 1]);
-  assert.deepEqual(river.absorption, [1, 0, 0]);
-  assert.deepEqual(river.sky, [0, 0, 2]);
-});
-
-test('a field keeps the number written, not its float32', () => {
-  const lake = createWater({ bounds });
-  lake.height = 0.1;
-  assert.ok(lake.height === 0.1);
-  for (let i = 0; i < 1000; i++) lake.height += 1e-4;
-  assert.ok(Math.abs(lake.height - 0.2) < 1e-12);
-});
-
-test('vector fields read as frozen arrays, new after a write only', () => {
-  const lake = createWater({ bounds });
-  const read = lake.absorption;
-  assert.ok(Object.isFrozen(read) && Object.isFrozen(lake.bounds) && Object.isFrozen(lake.sky));
-  assert.ok(lake.absorption === read);
-  assert.throws(() => { (read as unknown as number[])[0] = 5; }, TypeError);
-  lake.absorption = [1, 2, 3];
-  assert.ok(lake.absorption !== read);
-  assert.deepEqual(lake.absorption, [1, 2, 3]);
-  const before = lake.bounds;
-  lake.bounds = [0, 0, 1, 1];
-  assert.deepEqual(lake.bounds, [0, 0, 1, 1]);
-  assert.ok(before !== lake.bounds);
-  const sky = lake.sky;
-  lake.sky = '#fff';
-  assert.ok(lake.sky !== sky);
-});
-
-test('sky takes an sRGB string and reads as linear numbers', () => {
-  const lake = createWater({ bounds, sky: '#80ff00' });
-  assert.deepEqual(lake.sky, [srgbToLinear(128 / 255), 1, 0]);
-  lake.sky = '#0F0';
-  assert.deepEqual(lake.sky, [0, 1, 0]);
-  for (const bad of ['#ggg', '0f0', '#12345', '#1234567', 'red', '']) {
-    assert.throws(() => { lake.sky = bad; }, new RegExp(`water\\.sky: '${bad}' is not a colour`));
+/** The area the triangles cover, and the outline's own, both without sign. */
+function areas(o: readonly number[], triangles: readonly number[]): [number, number] {
+  let covered = 0, own = 0;
+  for (let i = 0; i < triangles.length; i += 3) {
+    const [a, b, c] = [triangles[i], triangles[i + 1], triangles[i + 2]];
+    covered += Math.abs((o[b * 2] - o[a * 2]) * (o[c * 2 + 1] - o[a * 2 + 1]) - (o[b * 2 + 1] - o[a * 2 + 1]) * (o[c * 2] - o[a * 2])) / 2;
   }
-  assert.deepEqual(lake.sky, [0, 1, 0]);
-  const out = [7, 7, 7];
-  assert.ok(!hexToLinear(out, '#12'));
-  assert.deepEqual(out, [7, 7, 7]);
-  assert.ok(hexToLinear(out, '#000000'));
-  assert.deepEqual(out, [0, 0, 0]);
+  for (let i = 0; i < o.length; i += 2) own += (o[i] * o[(i + 3) % o.length] - o[(i + 2) % o.length] * o[i + 1]) / 2;
+  return [covered, Math.abs(own)];
+}
+
+test('an outline is cut into triangles that cover it, in either winding', () => {
+  // An L of 3 by 3 with a 2 by 2 corner gone: area 5. A star-like comb, and a square with a point on a straight edge.
+  const shapes = [
+    [0, 0, 3, 0, 3, 1, 1, 1, 1, 3, 0, 3],
+    [0, 0, 6, 0, 6, 4, 5, 1, 4, 4, 3, 1, 2, 4, 1, 1, 0, 4],
+    [0, 0, 1, 0, 2, 0, 2, 2, 0, 2],
+  ];
+  for (const shape of shapes) {
+    const reversed: number[] = [];
+    for (let i = shape.length - 2; i >= 0; i -= 2) reversed.push(shape[i], shape[i + 1]);
+    for (const o of [shape, reversed]) {
+      const [covered, own] = areas(o, triangulateOutline(o, 'w'));
+      assert.ok(Math.abs(covered - own) < 1e-9, `${covered} of ${own}: ${o.join(' ')}`);
+    }
+  }
+  assert.equal(areas(shapes[0], triangulateOutline(shapes[0], 'w'))[0], 5);
+});
+
+test('an outline that is no simple polygon is refused by name', () => {
+  for (const [outline, message] of [
+    [[0, 0, 1, 0], /3 to 32 points/],
+    [Array.from({ length: 66 }, (_, i) => i), /3 to 32 points/],
+    [[0, 0, 1, 0, 1], /3 to 32 points/],
+    [[0, 0, 1, 0, 1, NaN], /finite/],
+    [[0, 0, 2, 2, 2, 0, 0, 2], /crosses itself/],
+    [[0, 0, 4, 0, 4, 2, 2, 0, 0, 2], /crosses itself/],
+    [[0, 0, 1, 1, 2, 2], /no area|crosses itself/],
+    [[0, 0, 0, 0, 1, 0, 1, 1], /repeats/],
+  ] as const) assert.throws(() => triangulateOutline(outline, 'water.outline'), message, outline.join(' '));
+});
+
+test('a ring travels at its speed, is a wave of its length and is gone after its life', () => {
+  const [speed, wavelength, life] = [2, 0.4, 3];
+  // At age 1 the crest stands 2 units out; the tilt there is 0.35 × (1 − 1/3)² / √(1 + 2 / 0.4).
+  assert.ok(Math.abs(ringSlope(2, 1, 1, speed, wavelength, life) - 0.35 * (4 / 9) / Math.sqrt(6)) < 1e-12);
+  // Half a wave off the crest it tilts the other way; two waves off there is nothing.
+  assert.ok(ringSlope(2.2, 1, 1, speed, wavelength, life) < 0);
+  assert.equal(ringSlope(2.81, 1, 1, speed, wavelength, life), 0);
+  assert.equal(ringSlope(2, -0.1, 1, speed, wavelength, life), 0);
+  assert.equal(ringSlope(6, 3, 1, speed, wavelength, life), 0);
+  assert.equal(ringSlope(2, 1, 2, speed, wavelength, life), 2 * ringSlope(2, 1, 1, speed, wavelength, life));
+});
+
+test('a water takes its description as live fields with the air to water defaults, packed into its block', () => {
+  const water = new WaterState({ bounds }, 'w');
+  assert.deepEqual(water.bounds, bounds);
+  assert.deepEqual(water.outline, [-3, -5, 3, -5, 3, 5, -3, 5]);
+  assert.deepEqual([water.height, water.waves, water.reach, water.foam, water.refraction, water.reflectance, water.depth, water.visibility, water.visible, water.reflections],
+    [0, 0.035, 24, 0.12, 0.65, 0.0204, Infinity, 1, true, true]);
+  assert.equal(water.sky, null);
+  assert.deepEqual(water.absorption, [0.58, 0.16, 0.09]);
+  assert.deepEqual(water.scatter, [0.013, 0.117, 0.155]);
+  assert.deepEqual(uniform(water, 0, 28), f32([...bounds, 0, 24, 0.65, 0.0204, 0.58, 0.16, 0.09, 0.12, 0, 0, 0, 0.035,
+    0.013, 0.117, 0.155, 1e30, 4, 0, 0, 0, 0.6, 2 * Math.PI / 0.15, 0.15, 2.5]));
+  assert.deepEqual(uniform(water, W_OUTLINE, 10), [-3, -5, 3, -5, 3, 5, -3, 5, 0, 0]);
+  assert.equal(water.vertexCount, 6);
+
+  water.dirty = false;
+  water.height = 0; water.sky = null; water.bounds = [...bounds] as const;
+  water.dirty = false;
+  water.height = 0.1;
+  assert.ok(water.dirty);
+  assert.equal(water.height, 0.1, 'a field keeps the number written, not its float32');
+  water.sky = '#80ff00';
+  assert.deepEqual(water.sky, [srgbToLinear(128 / 255), 1, 0]);
+  assert.deepEqual(uniform(water, 12, 3), f32([srgbToLinear(128 / 255), 1, 0]));
+  assert.equal(uniform(water, 22, 1)[0], 2, 'the sky colour replaces the environment');
+  water.sky = null;
+  assert.equal(uniform(water, 22, 1)[0], 0);
+  water.reflections = false;
+  assert.equal(water.reach, 24);
+  assert.equal(uniform(water, 5, 1)[0], 0, 'no march: a reach of 0');
+  water.reach = 8;
+  water.reflections = true;
+  assert.equal(uniform(water, 5, 1)[0], 8);
+  water.depth = 2;
+  assert.equal(uniform(water, 19, 1)[0], 2);
+  water.outline = [0, 0, 4, 0, 4, 3];
+  assert.deepEqual(water.bounds, [0, 0, 4, 3]);
+  assert.equal(water.vertexCount, 3);
+  assert.deepEqual(uniform(water, W_OUTLINE, 8), [0, 0, 4, 0, 4, 3, 0, 0]);
+  assert.ok(Object.isFrozen(water.outline) && Object.isFrozen(water.bounds) && Object.isFrozen(water.absorption) && Object.isFrozen(water.scatter));
 });
 
 test('every field refuses a value out of its range by name, before it writes anything', () => {
   const bad: [keyof Water, unknown][] = [
     ['bounds', [0, 0, 0, 1]], ['bounds', [0, 0, 1, Infinity]], ['bounds', [1, 0, 0, 1]], ['bounds', [0, 0, 1]],
+    ['outline', [0, 0, 1, 1, 1, 0, 0, 1]], ['outline', 5],
     ['height', NaN], ['height', 1e39], ['height', '1'], ['waves', -1], ['reach', 0], ['reach', 1e-50], ['foam', -0.1],
-    ['refraction', -0.5], ['refraction', 1.01], ['reflectance', 1.1], ['reflectance', -1e-9],
+    ['refraction', -0.5], ['refraction', 1.01], ['reflectance', 1.1], ['reflectance', -1e-9], ['depth', 0], ['depth', NaN],
     ['absorption', [1, 1, 1e99]], ['absorption', [1, -1, 1]], ['absorption', [1, 1]],
-    ['sky', [1, -1, 1]], ['sky', [1, 1, NaN]], ['sky', 5],
+    ['sky', [1, -1, 1]], ['sky', '#ggg'], ['sky', 5], ['scatter', 'red'], ['scatter', [1, 1, NaN]],
+    ['visibility', 0], ['visibility', 1.5], ['visible', 1], ['reflections', 0],
   ];
   for (const [field, value] of bad) {
-    assert.throws(() => createWater({ bounds, [field]: value } as never), new RegExp(`water\\.${field}:`), `${field} ${String(value)} at creation`);
-    const lake = createWater({ bounds, absorption: [1, 2, 3] });
-    const before = JSON.stringify([lake.bounds, lake.height, lake.waves, lake.reach, lake.foam, lake.refraction, lake.reflectance, lake.absorption, lake.sky]);
-    assert.throws(() => { (lake as unknown as Record<string, unknown>)[field] = value; }, new RegExp(`water\\.${field}:`), `${field} ${String(value)}`);
-    assert.equal(JSON.stringify([lake.bounds, lake.height, lake.waves, lake.reach, lake.foam, lake.refraction, lake.reflectance, lake.absorption, lake.sky]), before);
+    assert.throws(() => new WaterState({ bounds, [field]: value } as never, 'w'), /water\.|bounds or outline/, `${field} ${String(value)} at creation`);
+    const water = new WaterState({ bounds, absorption: [1, 2, 3] }, 'w');
+    const before = Array.from(water.data);
+    assert.throws(() => { (water as unknown as Record<string, unknown>)[field] = value; }, new RegExp(`water\\.${field}:`), `${field} ${String(value)}`);
+    assert.deepEqual(Array.from(water.data), before, field);
   }
-  assert.throws(() => createWater(null as never), /createWater: expected an options object/);
+  assert.throws(() => new WaterState(null as never, 'waters[0]'), /waters\[0\]: expected an object/);
+  assert.throws(() => new WaterState({}, 'w'), /bounds or outline, one of the two/);
+  assert.throws(() => new WaterState({ bounds, outline: [0, 0, 1, 0, 1, 1] }, 'w'), /one of the two/);
+  assert.throws(() => new WaterState({ bounds, rings: { speed: 0 } }, 'w'), /rings\.speed/);
+  assert.throws(() => new WaterState({ bounds, mirror: { texture: 0.5, camera: { viewProj: new Float32Array(16) } } }, 'w'), /mirror/);
+  assert.throws(() => new WaterSet([], { depth: false }), /1 to 16/);
+  assert.throws(() => new WaterSet(Array.from({ length: 17 }, () => ({ bounds })), { depth: false }), /1 to 16/);
+  const water = new WaterState({ bounds }, 'w');
+  assert.throws(() => { (water as unknown as Record<string, number>).slope = 1; }, TypeError);
 });
 
-test('the old name slope throws and names waves; an unknown field cannot be added', () => {
-  assert.throws(() => createWater({ bounds, slope: 0 } as never), /slope is called waves/);
-  const lake = createWater({ bounds });
-  assert.throws(() => { (lake as unknown as Record<string, number>).slope = 1; }, TypeError);
+const ring = (water: WaterState, i: number): number[] => uniform(water, W_RINGS + i * 4, 4);
+const ringCount = (water: WaterState): number => uniform(water, 21, 1)[0];
+
+test('rings start at the next frame, end after their life, and the 33rd replaces the oldest', () => {
+  const water = new WaterState({ bounds, rings: { life: 2 } }, 'w');
+  water.ripple(1, 2);
+  water.ripple(-1, 0.5, 3);
+  assert.equal(ringCount(water), 2);
+  water.advance(10);
+  assert.deepEqual(ring(water, 0), [1, 2, 10, 1]);
+  assert.deepEqual(ring(water, 1), [-1, 0.5, 10, 3]);
+  water.dirty = false;
+  water.advance(11);
+  assert.ok(!water.dirty, 'a ring on its way uploads nothing');
+  water.ripple(0, 0);
+  water.advance(11);
+  water.advance(12.5);
+  assert.equal(ringCount(water), 3, 'the dead ones ahead of a live one stay and skip themselves');
+  water.advance(13);
+  assert.equal(ringCount(water), 0);
+  assert.ok(water.dirty);
+  for (let i = 0; i < MAX_RINGS; i++) water.ripple(i, 0);
+  water.advance(20);
+  assert.equal(ringCount(water), MAX_RINGS);
+  assert.deepEqual(ring(water, (3 + MAX_RINGS - 1) % MAX_RINGS), [MAX_RINGS - 1, 0, 20, 1]);
+  // Three went before the 32: the next one lands where the oldest of the 32 sits.
+  water.ripple(99, 0);
+  water.advance(21);
+  assert.deepEqual(ring(water, 3), [99, 0, 21, 1]);
+  for (const bad of [[NaN, 0], [0, Infinity], [0, 0, 0], [0, 0, -1]] as const) assert.throws(() => water.ripple(...(bad as [number, number])), /water\.ripple/);
 });
 
-test('a scene with water packs the fields into the hook block and a write reaches it once', async () => {
-  const fake = installFakeWebGpu();
-  try {
-    const engine = await createEngine(fake.canvas);
-    const lake = createWater({ bounds, height: 8, absorption: [1, 0, 0], foam: 0, sky: [0.1, 0.2, 0.3], waves: 0.5 });
-    const scene = await engine.createScene({ ...content, water: lake });
-    const block = blockOf(scene);
-    assert.deepEqual([...block.data], f32([...bounds, 8, 24, 0.65, 0.0204, 1, 0, 0, 0, 0.1, 0.2, 0.3, 0.5]));
-    const camera = engine.createCamera();
-    lookAt(camera, 0, 3, 5, 0, 0, 0);
-    engine.frame(scene, camera, 1);
-    assert.ok(!block.dirty);
-    lake.height = 8; lake.bounds = [...bounds]; lake.sky = [0.1, 0.2, 0.3];
-    assert.ok(!block.dirty, 'an unchanged value marks nothing');
-    lake.height = 0.1;
-    assert.ok(block.dirty);
-    assert.ok(block.data[4] === Math.fround(0.1));
-    const writes: [keyof Water, unknown, number, number][] = [
-      ['waves', 0.25, 15, 0.25], ['reach', 3, 5, 3], ['foam', 0.5, 11, 0.5], ['refraction', 0.3, 6, 0.3], ['reflectance', 0.7, 7, 0.7],
-      ['absorption', [4, 5, 6], 9, 5], ['sky', [7, 8, 9], 14, 9], ['bounds', [-1, -2, 3, 4], 1, -2],
-    ];
-    for (const [field, value, at, expected] of writes) {
-      engine.frame(scene, camera, 17);
-      assert.ok(!block.dirty);
-      (lake as unknown as Record<string, unknown>)[field] = value;
-      assert.ok(block.dirty, field);
-      assert.ok(block.data[at] === Math.fround(expected), field);
+test('the same calls at the same frame times give the same bytes', () => {
+  const run = (): number[] => {
+    const water = new WaterState({ outline: [0, 0, 4, 0, 4, 4] }, 'w');
+    for (let frame = 0; frame < 200; frame++) {
+      if (frame % 7 === 0) water.ripple((frame % 11) / 3, (frame % 5) / 2, 1 + (frame % 3));
+      water.advance(frame / 60);
     }
-    assert.equal(scene.screen, null);
-    scene.destroy();
-    lake.height = 2;
-    assert.ok(block.data[4] === Math.fround(0.1), 'a write after destroy does not reach the dead scene');
-    engine.destroy();
-  } finally { fake.restore(); }
+    return Array.from(water.data);
+  };
+  assert.deepEqual(run(), run());
 });
 
-test('a water belongs to one live scene; after destroy it serves another and keeps its numbers', async () => {
+/** A camera's planes and inverse view-projection, as the engine writes them. */
+function cameraAt(engine: Engine, x: number, y: number, z: number, tx = 0, ty = 0, tz = 0) {
+  const camera = engine.createCamera();
+  lookAt(camera, x, y, z, tx, ty, tz);
+  return camera;
+}
+
+test('a view holds the waters its mask admits, its frustum touches and its near plane starts under', async () => {
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas);
-    const lake = createWater({ bounds });
-    const loading = engine.createScene({ ...content, water: lake });
-    await assert.rejects(engine.createScene({ ...content, water: lake }), /water belongs to another scene/);
-    const first = await loading;
-    await assert.rejects(engine.createScene({ ...content, water: lake }), /water belongs to another scene/);
-    lake.height = 3; lake.absorption = [2, 2, 2];
-    first.destroy();
-    lake.reach = 7;
-    const second = await engine.createScene({ ...content, water: lake });
-    assert.ok(second !== first);
-    const block = blockOf(second);
-    assert.deepEqual([block.data[4], block.data[5], block.data[8]], [3, 7, 2]);
-    lake.height = 4;
-    assert.ok(block.data[4] === 4);
+    const scene = await engine.createScene(content);
+    const split = { depth: false };
+    const mirrorCamera = { viewProj: new Float32Array(16).fill(2) };
+    const set = new WaterSet([
+      { bounds: [-2, -2, 2, 2] },
+      { bounds: [100, -2, 104, 2], visibility: 2 },
+      { bounds: [-2, -12, 2, -8], mirror: { texture: 0, camera: mirrorCamera }, visibility: 4 },
+    ], split);
+    const texture = {};
+    set.targets[2] = texture;
+    const camera = cameraAt(engine, 0, 3, 6);
+    engine.frame(scene, camera, 1);
+    const view = (mask: number, drawn: unknown = null): WaterView => ({ mask, texture: drawn });
+    assert.ok(set.select(camera, undefined, 0));
+    assert.deepEqual([...set.surface], [1, 0, 1], 'the second one is off to the side');
+    assert.deepEqual([...set.under], [0, 0, 0]);
+    assert.ok(split.depth);
+    assert.deepEqual(uniform(set.list[2], 28, 16), new Array(16).fill(2), 'the mirror camera is read');
+    assert.ok(!set.select(camera, view(2), 0));
+    assert.ok(!split.depth, 'nothing in view asks for no split');
+    assert.ok(set.select(camera, view(5), 0));
+    assert.deepEqual([...set.surface], [1, 0, 1]);
+    assert.ok(set.select(camera, view(5, texture), 0));
+    assert.deepEqual([...set.surface], [1, 0, 0], 'a view drawing into a mirror leaves its water out');
+    set.list[0].visible = false;
+    assert.ok(!set.select(camera, view(1), 0));
+    set.list[0].visible = true;
+    const low = cameraAt(engine, 0, -1, 1, 0, -1, -5);
+    engine.frame(scene, low, 17);
+    assert.ok(set.select(low, view(1), 0));
+    assert.deepEqual([...set.under], [1, 0, 0]);
+    const beside = cameraAt(engine, 20, -1, 1, 20, -1, -5);
+    engine.frame(scene, beside, 33);
+    assert.ok(!set.select(beside, view(1), 0));
+    set.drop();
+    assert.ok(!set.select(camera, undefined, 0));
     engine.destroy();
-    // The engine's destroy destroyed the scene: the water is free again.
-    const other = await createEngine(fake.canvas);
-    const third = await other.createScene({ ...content, water: lake });
-    assert.ok(blockOf(third).data[4] === 4);
-    other.destroy();
+    // A request for depth that stood before stays.
+    const asked = { depth: true };
+    new WaterSet([{ bounds }], asked).drop();
+    assert.ok(asked.depth);
   } finally { fake.restore(); }
 });
 
-test('water refuses a single screen hook without depth and screenParams beside it, and stays free', async () => {
-  const fake = installFakeWebGpu();
-  try {
-    const engine = await createEngine(fake.canvas);
-    const lake = createWater({ bounds });
-    const flat = { name: 'flat', wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr; }' };
-    await assert.rejects(engine.createScene({ ...content, water: lake }, { screen: flat }), /a list of passes, or one hook that reads depth/);
-    await assert.rejects(engine.createScene({ ...content, water: lake }, { screenParams: { shore: [0, 0, 1, 1] } }), /instead of SceneOptions\.screenParams/);
-    await assert.rejects(engine.createScene({ ...content, water: {} as Water }), /water must be made by createWater/);
-    const scene = await engine.createScene({ ...content, water: lake });
-    assert.ok(!scene.destroyed);
-    engine.destroy();
-  } finally { fake.restore(); }
-});
+/** Records the labels of the render passes and the draws in each, from the device's encoders. */
+function watch(fake: FakeWebGpu): string[] {
+  const seen = [] as string[];
+  const device = fake.device() as unknown as { createCommandEncoder(): Record<string, unknown> };
+  const make = device.createCommandEncoder.bind(device);
+  device.createCommandEncoder = () => {
+    const encoder = make();
+    const begin = (encoder.beginRenderPass as (d: GPURenderPassDescriptor) => Record<string, unknown>).bind(encoder);
+    encoder.beginRenderPass = (d: GPURenderPassDescriptor) => {
+      const pass = begin(d);
+      if (!String(d.label).startsWith('water')) return pass;
+      seen.push(String(d.label));
+      let pipeline = '';
+      pass.setPipeline = (p: { label: string }) => { pipeline = p.label.split('.').slice(0, -2).join('.'); };
+      pass.draw = (n: number) => { seen.push(`${pipeline} ${n}`); };
+      return pass;
+    };
+    return encoder;
+  };
+  return seen;
+}
 
-test('a scene that fails to build gives the water back', async () => {
-  const fake = installFakeWebGpu();
-  try {
-    const engine = await createEngine(fake.canvas);
-    const lake = createWater({ bounds });
-    await assert.rejects(engine.createScene({ ...content, statics: [{ mesh: 5 }], water: lake }));
-    // Destroyed while the scene loads.
-    const loading = engine.createScene({ ...content, water: lake });
-    engine.destroy();
-    await assert.rejects(loading, /engine was destroyed/);
-    const again = await createEngine(fake.canvas);
-    const scene = await again.createScene({ ...content, water: lake });
-    assert.ok(!scene.destroyed);
-    again.destroy();
-  } finally { fake.restore(); }
-});
+const two: WaterDesc[] = [{ bounds: [-2, -2, 2, 2] }, { outline: [3, 0, 5, 0, 5, 2, 4, 2, 4, 4, 3, 4], visibility: 2 }];
 
-test('the backend begins in the createScene call: a shared environment is held while a water scene loads', async () => {
-  const fake = installFakeWebGpu();
-  try {
-    const engine = await createEngine(fake.canvas);
-    const environment = await engine.createEnvironment({ width: 2, height: 1, data: new Float32Array([3, 2, 1, 0.1, 0.2, 0.3]) }, { size: 16 });
-    const pending = engine.createScene({ ...content, water: createWater({ bounds }) }, { environment });
-    assert.throws(() => environment.destroy(), /loading scene uses it/);
-    const scene = await pending;
-    scene.destroy();
-    environment.destroy();
-    engine.destroy();
-  } finally { fake.restore(); }
-});
-
-test('writing every field of a bound and an unbound water allocates nothing', async () => {
-  await checkAllocationProbe(new URL('./water-alloc-probe.ts', import.meta.url));
-});
-
-for (const tier of ['low', 'medium', 'high'] as const) {
-  test(tier + ' depth-only and water hooks survive resizing, sharing, interleaved views and teardown', async () => {
+for (const tier of ['low', 'high'] as const) {
+  test(`${tier}: waters draw between the parts of the main pass, per view, and go with remove`, async () => {
     const fake = installFakeWebGpu();
     try {
       const engine = await createEngine(fake.canvas, { tier });
-      const camera = engine.createCamera();
-      lookAt(camera, 0, 3, 5, 0, 0, 0);
-      const plain = await engine.createScene(content);
-      const read = await engine.createScene(content, { screen: depth });
-      const water = await engine.createScene({ ...content, water: createWater({ bounds }) });
-      engine.frame(plain, camera, 1);
-      engine.frame(read, camera, 17);
-      engine.frame(water, camera, 33);
-      engine.resize(512, 288, 1);
-      engine.frame(read, camera, 49);
-      engine.frame(water, camera, 65);
-      const views = await engine.prepareViews(water, [0, 256].map(x => ({
-        camera, rect: { x, y: 0, width: 256, height: 288 },
-      })));
-      engine.frameViews(water, views, 81);
-      engine.frameViews(water, views, 97);
+      const scene = await engine.createScene(content);
+      const camera = cameraAt(engine, 0, 8, 12);
+      engine.frame(scene, camera, 1);
+      const bytes = engine.stats.bufferBytes;
+      const seen = watch(fake);
+      const waters = await createWaters(scene, two);
+      assert.equal(waters.list.length, 2);
+      engine.frame(scene, camera, 17);
+      assert.deepEqual(seen.splice(0), ['water', 'water.surface 6', 'water.surface 12']);
+      assert.equal(engine.stats.opaqueColor, 1);
       const groups = fake.created.bindGroup;
-      engine.frameViews(water, views, 113);
-      assert.equal(fake.created.bindGroup, groups);
+      engine.frame(scene, camera, 33);
+      assert.equal(fake.created.bindGroup, groups, 'bindings are made once');
+      seen.length = 0;
+      waters.list[1].visible = false;
+      waters.list[0].visible = false;
+      engine.frame(scene, camera, 49);
+      assert.equal(seen.length, 0, seen.join());
+      assert.equal(engine.stats.opaqueColor, 0, 'no split without a water in view');
+      waters.list[0].visible = waters.list[1].visible = true;
+      const views = await engine.prepareViews(scene, [
+        { camera, mask: 1, rect: { x: 0, y: 0, width: 32, height: 48 } },
+        { camera, mask: 2, rect: { x: 32, y: 0, width: 32, height: 48 } },
+      ]);
+      engine.frameViews(scene, views, 65);
+      assert.deepEqual(seen.splice(0), ['water', 'water.surface 6', 'water', 'water.surface 12']);
       views.release();
-      engine.frame(water, camera, 129);
-      engine.frame(plain, camera, 145);
+      const under = cameraAt(engine, 0, -1, 0, 0, -1, -4);
+      engine.frame(scene, under, 81);
+      assert.ok(seen.includes('water.under.absorb 3') && seen.includes('water.under.haze 3'), seen.join());
+      seen.length = 0;
+      waters.remove();
+      waters.remove();
+      engine.frame(scene, camera, 97);
+      assert.equal(seen.length, 0, seen.join());
+      assert.equal(engine.stats.opaqueColor, 0);
+      // What the targets took for the split stays with them; the water's own buffers are gone.
+      assert.equal([...fake.live].filter((r) => r.label.startsWith('water')).length, 0);
+      assert.equal(engine.stats.bufferBytes, bytes);
+      const again = await createWaters(scene, two);
+      engine.frame(scene, camera, 113);
+      assert.deepEqual(seen.splice(0), ['water', 'water.surface 6', 'water.surface 12']);
+      engine.resize(512, 288, 1);
+      engine.frame(scene, camera, 129);
+      assert.equal(again.list.length, 2);
+      scene.destroy();
+      assert.equal([...fake.live].filter((r) => r.label.startsWith('water')).length, 0);
       engine.destroy();
       assert.deepEqual(fake.misuse, []);
       assert.equal(fake.live.size, 0);
@@ -268,28 +320,52 @@ for (const tier of ['low', 'medium', 'high'] as const) {
   });
 }
 
-test('a failed content read gives the water back', async () => {
+test('a mirror view draws no water from its own target, and the main view reflects it', async () => {
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas);
-    const lake = createWater({ bounds });
-    await assert.rejects(engine.createScene({ ...content, water: lake, get meshes(): never { throw new Error('unavailable meshes'); } }), /unavailable meshes/);
-    const scene = await engine.createScene({ ...content, water: lake });
-    assert.equal(scene.screen, null);
+    const scene = await engine.createScene({
+      ...content, textures: [{ name: 'mirror', usage: 'color', target: { width: 64, height: 64 } }],
+      materials: [{ name: 'stone', colorTexture: 0 }],
+      statics: [{ mesh: 0, visibility: 4 }],
+    });
+    const camera = cameraAt(engine, 0, 4, 8), mirror = cameraAt(engine, 0, -4, 8);
+    const seen = watch(fake);
+    await createWaters(scene, [{ bounds, mirror: { texture: 0, camera: mirror } }]);
+    const views = await engine.prepareViews(scene, [{ camera: mirror, destination: 0, mask: 3 }, { camera }]);
+    engine.frameViews(scene, views, 1);
+    assert.deepEqual(seen, ['water', 'water.surface 6']);
+    views.release();
     engine.destroy();
+    assert.deepEqual(fake.misuse, []);
   } finally { fake.restore(); }
 });
 
-test('a hook name alone does not make a water', async () => {
+test('createWaters refuses what it cannot draw, and a refused call leaves the scene free', async () => {
   const fake = installFakeWebGpu();
   try {
-    const other = await createEngine(fake.canvas);
-    const custom = await other.createScene(content, { screen: {
-      name: 'zorzaWater', params: { gain: 'f32' }, wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr * c.params.gain; }',
-    } });
-    assert.ok(custom.screen);
-    custom.screen.params.gain = 2;
-    assert.equal(custom.screen.params.gain, 2);
-    other.destroy();
+    const engine = await createEngine(fake.canvas);
+    const scene = await engine.createScene(content);
+    const camera = { viewProj: new Float32Array(16) };
+    await assert.rejects(createWaters(null as never, [{ bounds }]), /scene createScene returned/);
+    await assert.rejects(createWaters({ destroyed: false }, [{ bounds }]), /scene createScene returned/);
+    await assert.rejects(createWaters(scene, []), /1 to 16/);
+    await assert.rejects(createWaters(scene, [{ bounds }, { bounds: [0, 0, 0, 1] }]), /water\.bounds/);
+    await assert.rejects(createWaters(scene, [{ bounds, mirror: { texture: 0, camera } }]), /waters\[0\]\.mirror\.texture 0 is not a view target/);
+    const loading = createWaters(scene, [{ bounds }]);
+    await assert.rejects(createWaters(scene, [{ bounds }]), /has waters/);
+    (await loading).remove();
+    const fogged = await engine.createScene(content, { fog: { color: [0.5, 0.5, 0.5], density: 0.1, space: 'srgb' } });
+    await assert.rejects(createWaters(fogged, [{ bounds }]), /scene-linear/);
+    const late = createWaters(scene, [{ bounds }]);
+    scene.destroy();
+    await assert.rejects(late);
+    await assert.rejects(createWaters(scene, [{ bounds }]), /destroyed/);
+    engine.destroy();
+    assert.equal(fake.live.size, 0);
   } finally { fake.restore(); }
+});
+
+test('writing every live field, rings and frames with waters allocate nothing', async () => {
+  await checkAllocationProbe(new URL('./water-alloc-probe.ts', import.meta.url));
 });

@@ -2,7 +2,8 @@
 // reflects in it. The water's depth hook runs as its own pass before the temporal resolve, so the resolve blends
 // frames that already hold the water. Run after it, the hook would shade the resolved image with this frame's
 // jittered depth, and the water's edges would change from frame to frame.
-import { createEngine, createWater, lookAt } from '../../src/index.ts';
+import { createEngine, lookAt } from '../../src/index.ts';
+import { createWaters } from '../../src/water/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, readCanvas } from '../lifecycle/harness.ts';
 import { W, H, panel } from '../weather-check/shared.ts';
@@ -28,7 +29,7 @@ export async function waterTaa(backend: 'webgpu' | 'webgl2'): Promise<void> {
     engine.post.sharpen = 0;
     engine.post.taa = true; // its code loads while the scene is made
     // Flat, foamless water: nothing in the image moves with time.
-    const water = createWater({ bounds: [-4, -1, 4, 8], waves: 0, refraction: 0, foam: 0, reflectance: 0.5, reach: 10 });
+    const pool = { bounds: [-4, -1, 4, 8] as const, waves: 0, refraction: 0, foam: 0, reflectance: 0.5, reach: 10 };
     const scene = await engine.createScene({
       textures: [], materials: [
         { unlit: true, color: [0.018, 0.202, 0.093] }, { unlit: true, color: [0.45, 0.45, 0.45] },
@@ -37,8 +38,8 @@ export async function waterTaa(backend: 'webgpu' | 'webgl2'): Promise<void> {
       meshes: [panel('wall', 4, 3), bed, panel('red', 0.23, 0.23, 2), panel('blue', 0.32, 0.32, 3)],
       statics: [{ mesh: 0, position: [0, 0, -1] }, { mesh: 1 }, { mesh: 3, position: [0, 0.65, 2.5] },
         { mesh: 2, position: [1.5, 0.91, -0.99] }],
-      water,
     });
+    const water = (await createWaters(scene, [pool])).list[0];
     const camera = engine.createCamera({ near: 0.05, fovY: Math.PI / 3 });
     lookAt(camera, 0, 2.5, 5, 0, 0, 0.5);
     let time = 0, errors = 0, late = 0;
