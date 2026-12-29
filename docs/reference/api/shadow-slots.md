@@ -27,6 +27,8 @@ if (hasShadow(scene, near)) setShadowStrength(scene, near, Math.min(1, (seconds 
 
 From 0.9.0. A game with many lamps gives them to `createShadowDirector`, which decides who casts. The candidates that hold views at that moment are the slots, so declare as many of them with `castShadows` as the scene may cast. Call `update` once a frame.
 
+With several players, give `update` their cameras as a list: `director.update([first, second], dt)`. Each lamp weighs what it weighs to the camera to which it matters most, so the slots are shared between the players' rooms.
+
 ```ts
 import { createShadowDirector } from 'zorzajs/shadow-slots';
 
