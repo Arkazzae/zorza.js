@@ -776,8 +776,9 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
     gl.bufferSubData(gl.ARRAY_BUFFER, u.offset, u.data);
   }
   for (const u of plan.updateMeshes) edits.meshes[u.index] = { ...u.desc, submeshes: edits.meshes[u.index]!.submeshes };
-  // Casters drawn from vertices that changed: every shadow view draws its casters again.
-  if (plan.updateMeshes.length > 0 || (meshes !== null && meshes.replaced.length > 0)) scene.shadows.staticValid.fill(0);
+  // Casters drawn from vertices, materials or textures that changed: every shadow view draws its casters again.
+  if (plan.updateMeshes.length > 0 || (meshes !== null && meshes.replaced.length > 0)
+    || prepared.textures.length > 0 || prepared.regroups.length > 0 || m !== null) scene.shadows.staticValid.fill(0);
   // The statics: removed ones despawned, added ones spawned, each a dynamic instance as the build's are.
   for (const i of plan.removeStatics) {
     const h = edits.staticHandles.get(i);

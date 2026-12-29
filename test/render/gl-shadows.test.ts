@@ -223,3 +223,105 @@ test('webgl2 shadows: the cascades fit against the same static box as the WebGPU
   assert.ok(glBounds[3] - glBounds[0] >= 16, 'the floor spans the box');
   gpu.destroy();
 });
+
+/** The frame's copies of cached depth (the renderer's own blits copy colour). */
+const depthCopies = (fake: FakeGl) => fake.named('blitFramebuffer').filter(c => c[9] === fake.gl.DEPTH_BUFFER_BIT);
+
+/** A scene with one mover under the point light, its frames after the first with the calls they made. */
+async function withMover() {
+  const { fake, engine } = await start();
+  const scene = await engine.createScene(content(), { dynamicCapacity: 4, editable: true });
+  const sh = glScene(scene).shadows, camera = engine.createCamera();
+  lookAt(camera, 0, 6, 10, 0, 0, 0);
+  let now = 0;
+  const frame = (): void => {
+    fake.calls.length = 0;
+    engine.frame(scene, camera, (now += 16));
+  };
+  frame();
+  const still = engine.stats.shadowBytes;
+  const mover = scene.add('crate');
+  mover.position.set(2, 0.5, 2.6);
+  frame();
+  let x = 2;
+  /** One frame with the mover somewhere new. */
+  const move = (): void => {
+    mover.position.set((x += 0.05), 0.5, 2.6);
+    frame();
+  };
+  return { fake, engine, scene, sh, camera, frame, move, still, mover };
+}
+
+test('webgl2 shadow cache: made for the first mover, then only the movers are drawn over a copy of the still depth', async () => {
+  const { fake, engine, sh, move, still } = await withMover();
+  assert.equal(engine.stats.shadowBytes, 2 * still, 'a second atlas');
+  assert.ok(depthCopies(fake).length > 0);
+  const filled = engine.stats.shadowStaticRenders;
+  move();
+  assert.ok(filled > 0);
+  assert.equal(engine.stats.shadowStaticRenders, 0, 'no still caster is drawn again');
+  assert.ok(depthCopies(fake).length > 0);
+  const cached = engine.stats.shadowDraws;
+  sh.cache!.on = false;
+  move();
+  assert.deepEqual(depthCopies(fake), []);
+  assert.ok(engine.stats.shadowDraws > cached, `${engine.stats.shadowDraws} draws without the cache, ${cached} with it`);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+  assert.equal(fake.live.size, 0);
+});
+
+test('webgl2 shadow cache: a view whose static depth went stale draws everything straight into the atlas', async () => {
+  const { fake, engine, scene, move } = await withMover();
+  const edit = scene.edit();
+  edit.addStatics([{ mesh: 1, position: [2, 0, 3] }]);
+  const done = edit.commit();
+  let settled = false;
+  void done.then(() => { settled = true; });
+  // The frame that publishes the edit: the only one of these without a copy.
+  let without = 0;
+  for (let f = 0; f < 200 && !settled; f++) {
+    move();
+    if (depthCopies(fake).length === 0) without++;
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  await done;
+  move();
+  if (depthCopies(fake).length === 0) { without++; move(); }
+  assert.ok(without >= 1, 'the stale views drew directly');
+  assert.ok(depthCopies(fake).length > 0, 'the cache fills again after');
+  engine.destroy();
+  assert.equal(fake.live.size, 0);
+});
+
+test('webgl2 shadow cache: a driver that refuses the depth copy draws the still casters every time, with one warning', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const { fake, engine, scene, sh, camera } = await withRefusal();
+  assert.equal(sh.cache!.on, false);
+  assert.equal(engine.stats.shadowBytes, sh.pageSize * sh.pageSize * sh.pages * 4, 'the cache was released');
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(String(warn.mock.calls[0].arguments[0]), /refuses the copy of static shadow depth \(error 0x502\)/);
+  fake.calls.length = 0;
+  scene.add('crate').position.set(2.5, 0.5, 2.6);
+  engine.frame(scene, camera, 1000);
+  assert.deepEqual(depthCopies(fake), []);
+  assert.ok(engine.stats.shadowStaticRenders > 0);
+  engine.destroy();
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(fake.live.size, 0);
+});
+
+/** As withMover, on a context whose depth blit raises INVALID_OPERATION. */
+async function withRefusal() {
+  const { fake, engine } = await start();
+  const gl = fake.gl as unknown as { getError(): number };
+  // The error is raised from the copy on; the drain before it reads none.
+  gl.getError = () => (depthCopies(fake).length > 0 ? 0x502 : 0);
+  const scene = await engine.createScene(content(), { dynamicCapacity: 4 });
+  const sh = glScene(scene).shadows, camera = engine.createCamera();
+  lookAt(camera, 0, 6, 10, 0, 0, 0);
+  engine.frame(scene, camera, 16);
+  scene.add('crate').position.set(2, 0.5, 2.6);
+  engine.frame(scene, camera, 32);
+  return { fake, engine, scene, sh, camera };
+}

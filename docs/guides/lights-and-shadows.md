@@ -165,7 +165,7 @@ To pass views from lamp to lamp while the game runs, use [`zorzajs/shadow-slots`
 | 28 spot lights | 256 MiB | 1024 MiB |
 | 28 spot lights at `shadow.resolution` 0.5 | 88 MiB | 352 MiB |
 
-The numbers are for WebGPU; WebGL 2 keeps no static cache and takes half. `shadow.resolution` is the way to pay less: a spot light at 0.5 takes a quarter of a page. Each view with a moving caster in it also costs its draws every frame.
+The numbers are for WebGPU. WebGL 2 takes half, and the other half only once a mover stands in a shadow view. `shadow.resolution` is the way to pay less: a spot light at 0.5 takes a quarter of a page. Each view with a moving caster in it also costs its draws every frame.
 
 | `ShadowDesc` field | Default | Meaning |
 | --- | --- | --- |
@@ -194,6 +194,8 @@ Set `moveThreshold` (say `0.2` m) on gently swaying lamps so they don't blow the
 ## Clustered lighting (many lights)
 
 With fewer than 12 local lights, fragments walk the light list directly (`flat`). At 12 or more local lights, `lightCulling: 'auto'` switches to a `16 × 9 × 24` screen-space depth grid built on the CPU with zero allocations and bit-identical output. You can override this at build time via `SceneOptions.lightCulling` or live via `scene.lightCulling = 'flat' | 'clustered' | 'auto'` (switching to `'clustered'` requires `lightCulling: 'clustered'` or `maxLights >= 12` at scene build). If too many overlapping lights near the camera fill the cluster index buffer (`stats.clusterOverflow > 0`), the renderer drops back to flat shading for 30 frames.
+
+On WebGL 2 the second atlas is made the first time a mover stands over still casters, and is kept until the scene is destroyed, also when no mover is left. Statics whose casting vertex hook can read the time count as movers. A driver that refuses the depth copy draws the still casters every time, and a development build warns once.
 
 Try `examples/viewer/index.html` with `?scene=shadows`, `?scene=sun`, `?scene=daylight` (the city of `sun` under a hemisphere, with no fill light and no environment), or `?scene=lights500` (useful flags: `shadows=0`, `shadowcache=0`, `shadowdebug=live|cache`, `lights=N`, `cluster=flat|clustered|auto`; on any scene, `env=0` turns the environment off and `ambient=I&ambientsky=r,g,b&ambientground=r,g,b&ambientdir=x,y,z` sets the hemisphere).
 
