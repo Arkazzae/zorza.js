@@ -188,6 +188,7 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, i
     Object.assign(settings, { renderScale: spec.temporalScale, dynamicResolution: false, bloom: 0, autoExposure: false, depthOfField: false });
   }
   const post: PostChain = { ...own, settings };
+  fpass.post = post;
   await initPostPipelines(r.cache, post, scene.colorFormat, sampleCount, r.transparent);
   const color: GPURenderPassColorAttachment = { ...r.output.color };
   const output: OutputPass = { ...r.output, bindGroup: null, color, desc: { label: 'output view', colorAttachments: [color] } };
