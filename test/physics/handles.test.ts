@@ -427,9 +427,10 @@ test('creating and destroying bodies, colliders and joints reproduces the record
   // 0.5.1 creates contacts in collider-slot order and computes spring coefficients from unit-mass stiffness.
   // 0.7.2: a sphere given an off-centre collider by addCollider gets the gyroscopic term back.
   // 0.9.0: a collider added or removed gives the new centre of mass the velocity the body has there, and the broad-phase
-  // box of a moving collider reaches ahead of it, so contacts are found in another order.
+  // box of a moving collider reaches ahead of it, so contacts are found in another order. A pair whose joint came or went
+  // is asked for in the next step.
   assert.deepEqual(churn(300), {
-    hashes: [3775294370, 3048363778, 3885615920, 4089978319, 2938943921, 761811185, 1823507285, 903473426, 396072320, 689438408],
-    events: 3634782966, count: 622,
+    hashes: [3775294370, 3650946017, 2232283298, 2250552974, 1902248619, 1597895664, 2381436031, 4098446230, 1680681810, 2315359328],
+    events: 4256268023, count: 628,
   });
 });

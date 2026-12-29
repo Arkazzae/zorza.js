@@ -300,6 +300,8 @@ export const KF_BEGAN = 4;
 export const KF_DISABLED = 8;
 /** Narrow phase found the surfaces within touchSlop this step. */
 export const KF_GEOM = 16;
+/** Whether the pair may still collide is to be asked again (World._refilter). */
+export const KF_REFILTER = 32;
 
 // Manifold layout (stride MS): normal, count, friction impulse (world),
 // twist impulse, rolling impulse (world), then points of stride PS.

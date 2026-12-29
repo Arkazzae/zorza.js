@@ -39,7 +39,7 @@ import { hashWords, StateRegistry } from './state.ts';
 import {
   BF_ALLOW_SLEEP, BF_AWAKE, BF_BULLET, BF_CCD, BF_GYRO, BodyStore, BODY_DYNAMIC, BODY_KINEMATIC, BODY_STATIC,
   CF_EV_BEGIN, CF_EV_END, CF_EV_PERSIST, CF_SENSOR, ColliderStore, COMBINE_AVERAGE, COMBINE_GEOMETRIC, COMBINE_MAX,
-  COMBINE_MIN, COMBINE_MULTIPLY, ContactStore, KF_DISABLED, KF_GEOM, KF_SENSOR, KF_TOUCHING,
+  COMBINE_MIN, COMBINE_MULTIPLY, ContactStore, KF_DISABLED, KF_GEOM, KF_REFILTER, KF_SENSOR, KF_TOUCHING,
   LOCK_RX, LOCK_RY, LOCK_RZ, LOCK_TX, LOCK_TY, LOCK_TZ, MS, M_COUNT, M_FX, M_NX, M_POINTS, M_RX, M_TWIST,
   PS, P_ID, P_IMPULSE, P_SEP, P_SPEED, P_TOTAL, P_X,
 } from './store.ts';
@@ -983,10 +983,32 @@ export class World {
       if (C.tree[c] === 1) this.lookAhead(b);
       tree.moveProxy(p, bounds);
     }
+    this.markMoved(c);
+  }
+
+  /** Puts collider c in the buffer the next broad phase asks pairs for. */
+  private markMoved(c: number): void {
+    const C = this.colliders;
     if (!C.moved[c]) {
       C.moved[c] = 1;
       this.moveBuf[this.moveMeta[0]++] = c;
     }
+  }
+
+  /**
+   * @internal Whether bodies a and b may collide has changed (a joint between them came, went or broke). Pairs are
+   * only asked for when a box is left, so the next step asks for one body's colliders again, and it checks the
+   * contacts the two have: one no longer allowed ends there, with its event.
+   */
+  _refilter(a: number, b: number): void {
+    const C = this.colliders, B = this.bodies, K = this.contacts;
+    for (let e = B.contactHead[a]; e >= 0; e = K.edgeNext[e]) {
+      const k = e >> 1;
+      if (K.bodyA[k] === b || K.bodyB[k] === b) K.flags[k] |= KF_REFILTER;
+    }
+    // A dynamic body's colliders, else a moving one's: static bodies ask only the moving tree.
+    const asks = B.type[a] === BODY_DYNAMIC || (B.type[b] !== BODY_DYNAMIC && B.type[a] !== BODY_STATIC) ? a : b;
+    for (let c = B.colliderHead[asks]; c >= 0; c = C.next[c]) this.markMoved(c);
   }
 
   /**
@@ -1502,7 +1524,11 @@ export class World {
         if (!awakeA && !awakeB) continue;
         const ca = K.colliderA[k], cb = K.colliderB[k];
         if (!this.fatOverlap(ca, cb)) { this.destroyContact(k, true); continue; }
-        const flags = K.flags[k];
+        let flags = K.flags[k];
+        if ((flags & KF_REFILTER) !== 0) {
+          if (!this._shouldCollide(ca, cb)) { this.destroyContact(k, true); continue; }
+          K.flags[k] = flags &= ~KF_REFILTER;
+        }
         const spec = B.spec[ba] + B.spec[bb];
         // Tight boxes apart by more than the speculative distance: nothing to do.
         const ab = C.aabb, oa = 6 * ca, ob = 6 * cb;
