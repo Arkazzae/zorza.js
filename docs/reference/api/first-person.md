@@ -76,3 +76,4 @@ Each view keeps the motion of its own hands, with `temporalScale: 1` or the upsc
 - Volumes (`zorzajs/volumes`) are composited before the layer, so a medium never dims or hides its instances.
 - Ambient occlusion and screen reflections (`zorzajs/screen-effects`) are drawn before the layer. Its instances get neither, hide nothing from them and are not in reflections.
 - `engine.post.taa`, views with `temporalScale` and `createUpscaler` may come before the layer or after it. On WebGPU, the motion of a layer made first may take a few frames to arrive.
+- `freezeCulling` of `zorzajs/devtools` decides by the world camera. It can call an instance of a layer rejected although the layer draws it, and the other way round.
