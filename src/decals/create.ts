@@ -32,6 +32,8 @@ export async function createSceneDecals(scene: Scene, core: SceneCore, options: 
     const { attachGlDecals } = await import('./gl.ts');
     await attachGlDecals((backend as GlBackend).particleHost, core as unknown as GlRenderScene, time, pool, textures);
   }
+  // For saveScene, which tells what it leaves out.
+  (core as { decalPool?: DecalPool }).decalPool = pool;
   const open = (): void => {
     if (scene.destroyed) fail('decals: the scene was destroyed');
   };

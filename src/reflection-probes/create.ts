@@ -32,6 +32,8 @@ export async function createSceneProbes(scene: Scene, core: SceneCore, max: numb
   const probes: ReflectionBackend = { fill: half.fill, upload: (first, end) => half.upload(set.data, first, end) };
   set = createReflectionSet(max, size, cellSize, open, probes);
   half.upload(set.data, 0, set.data.length);
+  // For saveScene, which tells what it leaves out.
+  (core as { probeSet?: ReflectionSet }).probeSet = set;
   return {
     add: (desc) => set.add(desc),
     get intensity() { return set.intensity; },
