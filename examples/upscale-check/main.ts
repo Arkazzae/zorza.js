@@ -251,16 +251,20 @@ async function quality(): Promise<void> {
       let previous = r.read(), change = 0;
       row.staticError = fix(meanAbsError(previous, still));
       row.staticEdgeError = fix(meanAbsError(previous, still, stillEdges));
-      for (let i = 0; i < 4; i++) {
+      // The thin rails: how much of the reference's local contrast is left where the picture has nothing else (the
+      // top two fifths, where the only edges are theirs). 1 is all of it. One frame's figure follows its jitter phase,
+      // from about two thirds to 1.3 times the mean, so both this and the change are means over 32 frames, the whole
+      // jitter sequence at half scale.
+      let rails = 0;
+      for (let i = 0; i < 32; i++) {
         await r.step();
         const now = r.read();
-        change += meanAbsError(now, previous) / 4;
+        change += meanAbsError(now, previous) / 32;
+        rails += contrast(now, stillEdges) / contrast(still, stillEdges) / 32;
         previous = now;
       }
       row.staticChange = fix(change);
-      // The thin rails: how much of the reference's local contrast is left where the picture has nothing else (the
-      // top two fifths, where the only edges are theirs). 1 is all of it.
-      row.railContrast = fix(contrast(previous, stillEdges) / contrast(still, stillEdges));
+      row.railContrast = fix(rails);
       const stats = r.engine.stats;
       if (kind === 'temporal') {
         const u = r.upscaler!;
