@@ -39,6 +39,7 @@ export function deleteGlPrograms(p: GlPrograms, lost: boolean): void {
   p.depth.clear();
   p.variants.length = 0;
   p.customVariants.length = 0;
-  // Scenes can hold a table after its program store is closed. Empty those arrays in place too.
-  p.byMode?.forEach(table => { table.length = 0; });
+  // Scenes can hold a table after its program store is closed. Empty those arrays in place too. The list is sparse and its
+  // indices hold high mode bits, so a walk by index (forEach) would step through hundreds of millions of holes.
+  for (const table of Object.values(p.byMode ?? [])) table.length = 0;
 }
