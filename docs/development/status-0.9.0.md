@@ -192,7 +192,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | U2-2 Independent histories | A | done | TAA views and upscaled canvas views keep [histories of their own](../reference/api/upscale.md). A portal's cut leaves less than a TAA view at every scale on [the page](../../examples/upscale-check/main.ts). |
 | U2-3 Dynamic resolution | A | partial | [The controller](../../src/render/post-dynres.ts) works, but history restarts on a scale change. |
 | U2-4 Fallback with a reported reason | A | done | Texture memory is asked for before it is used, held to [`maxBytes`](../reference/api/upscale.md#memory), and every fallback has a reason, for the picture and for each view. WebGL 2 draws as before. |
-| U2-5 Memory budget | A | partial | [Targets](../../src/render/targets.ts) are tracked; no 1080p and 4K peak record for two views. |
+| U2-5 Memory budget | A | done | [Measured peaks](measurement-tracks.md) at 1080p and 4K for one view, two views and a view beside a texture; [a test](../../test/render/target-budget.test.ts) holds the bytes over 20 rounds of changes. |
 
 ## C1
 
@@ -319,7 +319,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G56 Cloth | addition | done | [`zorzajs/cloth`](../reference/api/cloth.md): nets with pins, wind and colliders, drawn as skinned meshes; twenty nets step in 0.75 ms. |
 | G57 Sound in rooms | addition | done | [`createRooms`](../guides/audio.md) has up to eight reverbs with a send for each sound, and asks the game what is blocked: [check page](../../examples/sound-rooms-check/main.ts). |
 | G58 Instance fields with per-axis scale | addition | done | The same as row S5: [fields and per-axis scale](../reference/api/scene-options.md) go together in one scene. |
-| G59 A camera view without the volumes | addition | absent | [A view](../../src/scene-contract/views.ts) chooses instances by its mask and always draws the volumes, so a mirror's picture gets the mist twice. |
+| G59 A camera view without the volumes | addition | done | [`CameraView.volumes`](../reference/api/camera-and-views.md): `false` leaves the medium out of a view, read every frame, on both backends; [the page](../../examples/view-clip-check/main.ts) passes. |
 | G60 A fourth value from a screen pass | addition | done | `grade` and `display` may return four numbers into an output with alpha: [check page](../../examples/pass-chain-check/main.ts). |
 | G61 Picking in large edited worlds | addition | done | [`scene.pick`](../reference/api/scene.md) finds placements through a tree, takes those of scene edits and has a greatest distance. |
 | G62 First culled frame of a view | addition | absent | [A view's first culled frame](../reference/api/occlusion.md) records the bundles of the whole world at once: 43 to 67 ms in a game with 25 packs. |
@@ -333,7 +333,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | S8 First-person layer | addition | done | [`createFirstPersonLayer`](../reference/api/first-person.md), the same work as row G41; decals, ambient occlusion and reflections leave the weapon alone. |
 | S9 Textures the tier must not shrink | addition | done | [`resize: false`](../reference/api/content-and-geometry.md#textures-a-tier-must-not-shrink) keeps a picture or its compressed levels at their size on every tier, up to the device's limit, with [tests](../../test/render/texture-resize.test.ts). |
 | S10 Turned probe boxes, one for each room | addition | done | As G12: [`probeBoxes`](../reference/api/probe-boxes.md) takes boxes turned any way. |
-| S11 Box reflection probes for many rooms | addition | absent | [One panorama for a material](../../src/materials/interior.ts). |
+| S11 Box reflection probes for many rooms | addition | done | [`createReflectionProbes`](../reference/api/reflection-probes.md): up to 64 boxes, corrected to their walls and blended across doorways, on both backends; [the page](../../examples/reflection-probes-check/main.ts) passes. |
 | S12 Textures and parameters all hooks share | addition | absent | Both belong to [a material](../../src/render/hook-core.ts). |
 | S13 Light hooks on unlit materials | addition | done | An unlit material takes the hook and leaves its light function out, with [tests](../../test/render/hook-light.test.ts). |
 | S14 Volumes added to a live scene | addition | done | [`addVolume`](../reference/api/volumes-and-atmosphere.md) adds a box between two frames; [the page](../../examples/add-volume-check/main.ts) matches a scene loaded with the boxes |
