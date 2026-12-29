@@ -80,12 +80,15 @@ export interface PickStaticSource {
   readonly materials?: readonly number[];
 }
 
+/** The field of a material that picking reads. */
+export interface PickMaterialSource { readonly depthBias?: number | { readonly constant?: number } }
+
 /** The fields of scene content (SceneContent) that picking reads. */
 export interface PickContentSource {
   readonly meshes: readonly PickMeshSource[];
   readonly statics?: readonly PickStaticSource[];
   /** MaterialDesc.depthBias: a biased surface is hit as much nearer (or farther) as it is drawn. */
-  readonly materials?: readonly { readonly depthBias?: number | { readonly constant?: number } }[];
+  readonly materials?: readonly PickMaterialSource[];
 }
 
 /** Internal selection for standalone picker clients. */
@@ -223,7 +226,7 @@ export interface MeshPicker {
   dead: number;
   tree: PlaceTree;
   /** Per content material the fraction of a hit's distance its depth bias takes off; null where none has one. */
-  readonly bias: Float64Array | null;
+  bias: Float64Array | null;
   /** Whether the copies keep uv0 (SceneOptions.pickUv). */
   readonly uv: boolean;
   /** The content's placements, all of them, as given: what an outline draws a selected static from. */
@@ -313,15 +316,14 @@ export function createMeshPicker(content: PickContentSource, options?: PickOptio
   const statics = content.statics ?? [];
   let count = 0;
   for (const s of statics) if (s.mesh >= 0 && s.mesh < n && meshes[s.mesh] !== null) count++;
-  // One step of a float depth buffer is 2^-23 of the depth, and reversed depth goes as 1 / distance.
-  const steps = (content.materials ?? []).map((m) => (typeof m.depthBias === 'number' ? m.depthBias : m.depthBias?.constant ?? 0) * 2 ** -23);
   const p: MeshPicker = {
     handle: 0, meshes, staticCount: 0, staticPlace: new Float64Array(count * STATIC_FLOATS), staticMesh: new Int32Array(count),
     staticIndex: new Int32Array(count), staticVisibility: new Uint32Array(count), staticSource: new Int32Array(count * 2),
     staticWeights: new Array<ArrayLike<number> | undefined>(count), staticMaterials: new Array<readonly number[] | undefined>(count),
-    dead: 0, tree: NO_TREE, bias: steps.some((b) => b !== 0) ? Float64Array.from(steps) : null, uv, statics, bytes,
+    dead: 0, tree: NO_TREE, bias: null, uv, statics, bytes,
   };
   p.bytes += staticBytes(p);
+  addBias(p, 0, content.materials ?? []);
   for (let j = 0; j < statics.length; j++) {
     const s = statics[j];
     if (s.mesh >= 0 && s.mesh < n && meshes[s.mesh] !== null) addPlacement(p, s, s.mesh, j);
@@ -442,6 +444,7 @@ export interface PickEditPlan {
   readonly replaceMeshes: readonly { readonly index: number; readonly desc: PickMeshSource }[];
   readonly updateMeshes: readonly { readonly index: number; readonly desc: PickMeshSource }[];
   readonly addStatics: { readonly first: number; readonly descs: readonly PickStaticSource[] };
+  readonly addMaterials?: { readonly first: number; readonly descs: readonly PickMaterialSource[] };
   /** Static indices, ascending. */
   readonly removeStatics: readonly number[];
   readonly release: { readonly meshes: readonly number[] };
@@ -501,6 +504,7 @@ export function syncPickMeshes(p: MeshPicker, plan: PickEditPlan, meshArena: Arr
     if (was >= 0) put(u.index, u.desc, was);
   }
   plan.addMeshes.descs.forEach((m, k) => { if (m.pick === true || m.pick === 'posed') put(plan.addMeshes.first + k, m, -1); });
+  if (plan.addMaterials !== undefined) addBias(p, plan.addMaterials.first, plan.addMaterials.descs);
   const { first, descs } = plan.addStatics;
   if (descs.length > 0) {
     reserve(p, descs.length);
@@ -517,6 +521,22 @@ export function syncPickMeshes(p: MeshPicker, plan: PickEditPlan, meshArena: Arr
   if (compacting) compact(p);
   if (compacting || stale || p.staticCount - p.tree.treed > Math.max(LOOSE_FLOOR, p.tree.treed >> 3)) buildPlaceTree(p);
   if (error !== null) throw error;
+}
+
+/** Takes in the depth bias of the materials numbered from `first`. */
+function addBias(p: MeshPicker, first: number, materials: readonly PickMaterialSource[]): void {
+  for (let k = 0; k < materials.length; k++) {
+    const bias = materials[k].depthBias;
+    // One step of a float depth buffer is 2^-23 of the depth, and reversed depth goes as 1 / distance.
+    const step = (typeof bias === 'number' ? bias : bias?.constant ?? 0) * 2 ** -23;
+    if (step === 0) continue;
+    if (p.bias === null || p.bias.length < first + materials.length) {
+      const next = new Float64Array(first + materials.length);
+      if (p.bias !== null) next.set(p.bias);
+      p.bias = next;
+    }
+    p.bias[first + k] = step;
+  }
 }
 
 /** Where the placement numbered `index` is, or −1. */

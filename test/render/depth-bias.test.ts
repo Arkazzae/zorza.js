@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { materialState, stateBits, stateKinds, stateOf } from '../../src/render/render-states.ts';
 import type { MaterialDesc, SceneContent } from '../../src/scene-contract/content-types.ts';
-import { createMeshHit, createMeshPicker, pickMeshes, type PickInstances } from '../../src/scene/mesh-picking.ts';
+import { createMeshHit, createMeshPicker, pickMeshes, syncPickMeshes, type PickInstances } from '../../src/scene/mesh-picking.ts';
 
 const material = (depthBias: unknown, name = 'm'): MaterialDesc => ({ name, depthBias }) as MaterialDesc;
 
@@ -83,4 +83,23 @@ test('multiply and premultiplied are states that change the text, the others cha
   for (const [alphaMode, mode] of [['multiply', 1], ['premultiplied', 2]] as const) {
     assert.deepEqual(materialState({ alphaMode } as MaterialDesc, 'x'), { constant: 0, slope: 0, test: true, write: false, mode });
   }
+});
+
+test('a material that an edit adds is picked with its bias', () => {
+  const quad = buildMesh({
+    name: 'quad', pick: true, positions: [-1, 1, 0, 1, 1, 0, 1, -1, 0, -1, -1, 0], indices: [0, 2, 1, 0, 3, 2],
+    normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], uvs: [0, 0, 1, 0, 1, 1, 0, 1],
+  });
+  const none: PickInstances = {
+    count: 1, handles: new Int32Array(1), mesh: new Int32Array(1), visible: new Uint8Array(1), transforms: new Float32Array(8), stretch: new Float32Array(0),
+  };
+  const picker = createMeshPicker({ meshes: [quad], materials: [{ name: 'plate' }], statics: [{ mesh: 0, materials: [0] }] } as unknown as SceneContent);
+  syncPickMeshes(picker, {
+    addMeshes: { first: 1, descs: [] }, replaceMeshes: [], updateMeshes: [], removeStatics: [], release: { meshes: [] },
+    addMaterials: { first: 1, descs: [{ depthBias: 700 }] },
+    addStatics: { first: 1, descs: [{ mesh: 0, materials: [1], position: [0, 0, -0.00007] }] },
+  }, [0]);
+  const hit = createMeshHit();
+  assert.ok(pickMeshes(picker, Float32Array.of(0.25, 0.25, 1, 0, 0, -1), none, hit));
+  assert.equal(hit.staticIndex, 1);
 });
