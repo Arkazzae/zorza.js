@@ -128,7 +128,7 @@ Device creation asks for the adapter's real buffer and texture size limits, whil
 
 ## Restrictive embeds
 
-Zorza is built to run inside opaque-origin sandboxed iframes (no storage, strict CSP, `blob:` workers without WebGPU, `Range` ignored outside media) and spawns no workers of its own. See [Restrictive embeds](../guides/restrictive-embeds.md), which also shows how to [test in such an iframe](../guides/restrictive-embeds.md#testing-locally).
+Zorza is built to run inside opaque-origin sandboxed iframes (no storage, strict CSP, `blob:` workers without WebGPU, `Range` ignored outside media). It needs no worker: `loadGlb` and `fetchPack` start one, and do the work on the page's thread where the host refuses it. See [Restrictive embeds](../guides/restrictive-embeds.md), which also shows how to [test in such an iframe](../guides/restrictive-embeds.md#testing-locally).
 
 ## Developer machine
 
