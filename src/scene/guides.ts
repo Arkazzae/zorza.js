@@ -607,12 +607,16 @@ export function createGuides(host: GuideHost, options: GuidesOptions = {}): Guid
       if (o.mesh !== undefined && o.mesh.vertexCount * 3 !== mesh.positions.length) {
         fail(`guides.normals: mesh ${o.mesh.name} has ${o.mesh.vertexCount} vertices, the object's has ${mesh.positions.length / 3}`);
       }
-      const normals = o.mesh === undefined ? vertexNormals(mesh.positions, mesh.indices) : storedNormals(o.mesh, 'guides.normals');
-      const d = desc(mesh.positions.length / 3 * 2, o, MAGENTA);
+      // A posed mesh's copy is its latest pose as floats, read live; any other holds the stored 16-bit values
+      // (mesh-picking.ts).
+      const positions = mesh.posed !== null ? mesh.positions as Float32Array
+        : Float32Array.from(mesh.positions, (v, i) => mesh.lo[i % 3] + (v / 65535) * mesh.extent[i % 3]);
+      const normals = o.mesh === undefined ? vertexNormals(positions, mesh.indices) : storedNormals(o.mesh, 'guides.normals');
+      const d = desc(positions.length / 3 * 2, o, MAGENTA);
       const pose = new Float64Array(POSE_FLOATS);
       return guide('normals', [d], () => {
         readWorldPose(object, pose);
-        d.count = normalSegments(d.positions, mesh.positions, normals, pose, length);
+        d.count = normalSegments(d.positions, positions, normals, pose, length);
       });
     },
 

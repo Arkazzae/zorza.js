@@ -170,7 +170,7 @@ type PickMesh = NonNullable<MeshPicker['meshes'][number]>;
 
 /** Whether a triangle of the mesh under `model` (rigid parts posed by their joints) touches the volume. */
 function meshTouches(camera: Camera, mesh: PickMesh, joints: Float32Array | null, jointOffset: number): boolean {
-  const pos = mesh.positions, idx = mesh.indices;
+  const pos = mesh.positions, idx = mesh.indices, lo = mesh.lo, extent = mesh.extent;
   for (let t = 0; t < mesh.trees.length; t++) {
     const tree = mesh.trees[t];
     if (tree.joint < 0 || joints === null) multiply(toClip, camera.viewProj, model);
@@ -189,7 +189,8 @@ function meshTouches(camera: Camera, mesh: PickMesh, joints: Float32Array | null
       const f = tree.order[k] * 3;
       for (let v = 0; v < 3; v++) {
         const p = idx[f + v] * 3;
-        clipVertex(tri, v * 4, pos[p], pos[p + 1], pos[p + 2]);
+        // As the picker decodes its copy (mesh-picking.ts).
+        clipVertex(tri, v * 4, lo[0] + (pos[p] / 65535) * extent[0], lo[1] + (pos[p + 1] / 65535) * extent[1], lo[2] + (pos[p + 2] / 65535) * extent[2]);
       }
       if (triangleTouches()) return true;
     }

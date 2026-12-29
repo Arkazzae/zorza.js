@@ -32,6 +32,7 @@ Store the [Instance](../reference/api/scene.md#instance) returned by `scene.add`
 | `Scene.syncBody` | Call `crate.follow(body)` once. To resume moving it yourself call `crate.follow(null)`. |
 | `MeshHit.handle` | `hit.object`, null for a static, bulk instance or miss |
 | `SceneOptions.pick`, `PickOptions`, `SceneOptions.stretch` lists | Mark each participating mesh with `pick: true` or `stretch: true`. |
+| `Scene.pick` | Calls stay as they are. From 0.9.0 it also takes `maxDistance` after the mask and meets statics that scene edits add. See [mesh picking](../reference/api/scene.md#mesh-picking). |
 | `Scene.meshIndex(name)` | Pass the mesh name directly to `scene.add(name)`. |
 | `InstanceTransform` | Pass `position`, `rotation` or `quaternion`, and `scale` in `AddOptions`. |
 | `AttachOptions` | Set `parent` and `onParentRemoved` in `AddOptions`. Use `parent: actor.joint(name)` for a joint of a loaded model. |
