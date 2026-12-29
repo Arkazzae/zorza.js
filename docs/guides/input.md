@@ -150,6 +150,10 @@ Without a gamepad number, `held`, `pressed`, `released`, `button` and `axis` ans
 
 Mouse buttons are `'left'`, `'middle'`, `'right'`, `'back'` and `'forward'`. Gamepad buttons are `'A'`, `'B'`, `'X'`, `'Y'`, `'LB'`, `'RB'`, `'LT'`, `'RT'`, `'Select'`, `'Start'`, `'LS'`, `'RS'`, `'Up'`, `'Down'`, `'Left'`, `'Right'`, `'Home'` and `'Touchpad'`, in the standard layout every browser uses. The letters name places, as on an Xbox gamepad: `'A'` is the bottom button, the cross on a PlayStation gamepad, and `'B'` the right one. A binding names the same button with `Pad` in front: `'Start'` here is `PadStart` in a binding.
 
+Positions and sizes are the canvas's own CSS pixels, inside its border, also when a transform or zoom scales the canvas or what holds it. Touch control radii and gesture distances are in the same pixels. Relative motion, `moveX`, `moveY` and what pointer lock reports, stays in page pixels. A turned canvas is not followed.
+
+The canvas is measured again on a press, on a scroll and when the window or the canvas changes size. After a change of transform alone, positions follow from the next press.
+
 `input.keyboard.held` is `false` while the player types into a text field on the page, so typing a name does not walk the character. `input.keyboard.rawHeld` ignores that.
 
 ## Contexts: gameplay and a menu
