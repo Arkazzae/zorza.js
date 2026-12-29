@@ -9,7 +9,8 @@ test('stepping and writing cloth allocates nothing that stays, and next to nothi
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
   const run = await runProbe([...flags, join(dirname(fileURLToPath(import.meta.url)), 'alloc-probe.ts')]);
   assert.equal(run.status, 0, run.stderr || run.signal || 'cloth allocation probe failed');
-  const { bytesPerFrame } = JSON.parse(run.stdout.trim()) as { bytesPerFrame: number };
-  // Numbers a function V8 did not inline hands back can be boxed now and then; a leak or an array a frame is far more.
-  assert.ok(bytesPerFrame < 128, `${bytesPerFrame.toFixed(0)} bytes a frame`);
+  const bytes = JSON.parse(run.stdout.trim()) as Record<string, number>;
+  // Numbers a function V8 did not inline hands back can be boxed now and then; a query that boxed its numbers would
+  // show as thousands of bytes, a leak or an array a frame as far more.
+  for (const [wall, perStep] of Object.entries(bytes)) assert.ok(perStep < 128, `${wall}: ${perStep.toFixed(0)} bytes a step`);
 });
