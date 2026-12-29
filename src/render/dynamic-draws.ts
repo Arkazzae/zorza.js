@@ -961,8 +961,9 @@ function bucketOf(set: DynamicSet, sig: number): number {
 function pushFree(set: DynamicSet, slot: number): void {
   const info = set.slotInfo, o = slot * SLOT_INFO, b = info[o + S_SIG], tail = set.sigTail[b];
   info[o + S_NEXT] = -1;
-  // The release epoch: a rebuild after it unlists the slot's items (they are holes until then).
-  info[o + S_STATE] = (info[o + S_STATE] & 1) | (set.rebuilds << 1);
+  // The release epoch: a rebuild after it unlists the slot's items (they are holes until then). A negative one is a
+  // scene edit's mark (edit-dynamic.ts forgetReleasedItems) on a removal that was still waiting: it stays.
+  if (info[o + S_STATE] >= 0) info[o + S_STATE] = (info[o + S_STATE] & 1) | (set.rebuilds << 1);
   if (tail >= 0) info[tail * SLOT_INFO + S_NEXT] = slot; else set.sigHead[b] = slot;
   set.sigTail[b] = slot;
   set.freeCount++;

@@ -10,14 +10,17 @@ import { MESH_FLOATS, type MeshArena } from './meshes.ts';
  * Lets no released slot keep its items for a later spawn (itemsMatch compares an item's geometry row and material
  * word): a scene edit released materials, and a later one may give a released material's slot (SceneCore.materialSlot)
  * to another, whose keys, variant and blend state the items would not hold. Each such slot's next spawn writes its
- * items afresh, as one of another kind does. One pass over the free queues.
+ * items afresh, as one of another kind does. One pass over the free queues and the removals still waiting for the
+ * frame's flush: the instances removed with the release, and the statics the edit itself took away (WebGL 2), join a
+ * queue only then, and releaseDynamic keeps the mark.
  */
 export function forgetReleasedItems(set: DynamicSet): void {
   const info = set.slotInfo;
+  // An epoch of −1, which no count of rebuilds equals; bit 0 is kept.
   for (let b = 0; b < set.sigCount; b++) {
-    // An epoch of −1, which no count of rebuilds equals; bit 0 is kept.
     for (let slot = set.sigHead[b]; slot >= 0; slot = info[slot * SLOT_INFO + S_NEXT]) info[slot * SLOT_INFO + S_STATE] |= -2;
   }
+  for (let k = 0; k < set.pendingCount; k++) info[set.pending[k] * SLOT_INFO + S_STATE] |= -2;
 }
 
 /**
