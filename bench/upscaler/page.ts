@@ -5,9 +5,12 @@
 //   still         48 frames of a still camera
 //   translated    the camera slides about one output pixel a frame; the error everywhere and on the truth's edges
 //   disocclusion  a red box in front of the rails leaves in one frame: red pixels left where it was
-// GPU time is the resolver's compute passes alone (timestamps), the median over the sliding frames of two alternating
-// rounds; the adapter's copies into the reference's exact-size inputs are reported apart. Memory is the textures each
-// side makes; the velocity target both read is reported apart too.
+//   steadiness    32 more frames of the still camera: how many pixels a frame change by more than 20 of 255 levels
+//                 in some channel from the frame before (mean of the 32)
+// GPU time (timestamps) is each side's compute passes plus the pass that writes its picture into the scene colour, the
+// median over the sliding frames of two alternating rounds; the adapter's copies into the reference's exact-size inputs
+// are reported apart. Memory is the textures and buffers each side makes, its outputs included; the velocity target
+// the engine draws for both and the reference's input copies are reported apart.
 
 import { box as boxGeometry } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -150,19 +153,31 @@ async function main(): Promise<void> {
   const still = await truth(() => {}), moved = await truth((r) => slide(r.camera, SETTLE - 1));
   const boxed = await truth((r) => { addBox(r); });
   const table: Record<string, Record<string, number>> = {};
+  const only = params.get('only') === 'ours' ? ['ours'] as const : ['ours', 'reference'] as const;
   harness.stats.table = table;
-  const times: Record<Gpu['mode'], number[]> = { ours: [], reference: [] }, conversion: number[] = [];
+  const times: Record<Gpu['mode'], number[]> = { ours: [], reference: [] }, copies: Record<Gpu['mode'], number[]> = { ours: [], reference: [] }, conversion: number[] = [];
   const names = { ours: 'zorza', reference: 'reference' } as const;
-  for (const mode of ['ours', 'reference'] as const) {
+  for (const mode of only) {
     const row: Record<string, number> = (table[names[mode]] = {});
     let r = await run(mode);
     await settle(r, SETTLE);
     let px = r.read();
     row.stillError = fix(meanAbsError(px, still));
     row.stillEdgeError = fix(meanAbsError(px, still, edges(still)));
-    row.textureBytes = mode === 'ours' ? gpu.bytes.zorza : gpu.bytes.reference;
+    row.ownBytes = mode === 'ours' ? gpu.bytes.zorza : gpu.bytes.reference;
     row.velocityBytes = gpu.bytes.zorzaVelocity;
     row.conversionBytes = gpu.bytes.conversion;
+    // Frame to frame, the camera still.
+    let last = px, changed = 0;
+    for (let f = 0; f < 32; f++) {
+      await settle(r, 1);
+      const next = r.read();
+      for (let i = 0; i < next.length; i += 4) {
+        if (Math.max(Math.abs(next[i] - last[i]), Math.abs(next[i + 1] - last[i + 1]), Math.abs(next[i + 2] - last[i + 2])) > 20) changed++;
+      }
+      last = next;
+    }
+    row.unsteadyPixels = Math.round(changed / 32);
     r.close();
 
     r = await run(mode);
@@ -191,22 +206,26 @@ async function main(): Promise<void> {
   plain.close();
   // Time: two alternating rounds, the first frames of each left out.
   for (let round = 0; round < 2; round++) {
-    for (const mode of (round === 0 ? ['ours', 'reference'] : ['reference', 'ours']) as Gpu['mode'][]) {
+    for (const mode of round === 0 ? only : [...only].reverse()) {
       const r = await run(mode);
       await settle(r, 8, (f) => slide(r.camera, f));
-      gpu.times.length = gpu.conversionTimes.length = 0;
+      gpu.times.length = gpu.copyTimes.length = gpu.conversionTimes.length = 0;
       await settle(r, 120, (f) => slide(r.camera, f % SETTLE));
       times[mode].push(...gpu.times);
+      copies[mode].push(...gpu.copyTimes);
       if (mode === 'reference') conversion.push(...gpu.conversionTimes);
       r.close();
     }
   }
-  table.zorza.gpuMs = fix(median(times.ours) / 1e6);
-  table.reference.gpuMs = fix(median(times.reference) / 1e6);
-  table.reference.conversionMs = fix(median(conversion) / 1e6);
-  table.zorza.samples = times.ours.length;
-  table.reference.samples = times.reference.length;
-  check('both sides were measured', times.ours.length > 50 && times.reference.length > 50 && table.zorza.textureBytes > 0 && table.reference.textureBytes > 0, { table: JSON.stringify(table) });
+  for (const mode of only) {
+    const row = table[names[mode]];
+    row.computeMs = fix(median(times[mode]) / 1e6);
+    row.copyMs = fix(median(copies[mode]) / 1e6);
+    row.gpuMs = fix(row.computeMs + row.copyMs);
+    row.samples = times[mode].length;
+  }
+  if (table.reference) table.reference.conversionMs = fix(median(conversion) / 1e6);
+  check('every side was measured', only.every((mode) => times[mode].length > 50 && copies[mode].length > 50 && table[names[mode]].ownBytes > 0), { table: JSON.stringify(table) });
 }
 
 try {
