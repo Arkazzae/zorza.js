@@ -256,7 +256,7 @@ function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null
   let vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl);
   let stock = o.glass && o.clearcoat ? p.coatGlass!.glsl(forwardFragmentGlsl(o, p.rangeCompressed)) : forwardFragmentGlsl(o, p.rangeCompressed);
   // The second word below bit 16 is the material lobes'; above it, the shaped lights' (src/lights/lamp-bits.ts).
-  const lobes = o.features2! & 65535;
+  const lobes = o.features2! & ~458752;
   if (lobes) {
     stock = optional.m!.glsl!(stock, lobes, p.multisampled);
     vertex = optional.m!.vertex?.(vertex, lobes) ?? vertex;
@@ -352,7 +352,7 @@ export function planVariant(p: GlPrograms, features: FeatureTable, variant: numb
   const casts = depth !== null && (hook === null || hook.castShadows);
   const depthHook = casts && hook !== null && hook.vertex ? hook : null;
   // The shaped lights' bits of the forward mode (src/lights/lamp-bits.ts, 16-18) go on as bits of the second word.
-  const stock = optionsOf(word, layout, alpha, custom, forwardMode, word2 & ~0xf80000 | forwardMode & 458752);
+  const stock = optionsOf(word, layout, alpha, custom, forwardMode, (optional.m?.render?.textWord(word2) ?? word2) | forwardMode & 458752);
   const grid = (forwardMode & GL_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alpha, hook);
   return { layout, alpha, doubleSided, word, forward: grid ? { ...stock, irradianceGrid: forwardMode & (GL_IRRADIANCE_GRID | GL_IRRADIANCE_SET | GL_IRRADIANCE_BOXES) } : stock, depth: casts ? depth : null, hook, depthHook };
 }

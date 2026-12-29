@@ -85,8 +85,8 @@ export function createReactive(up: TaaFrame, mem: GpuMemory, cache: PipelineCach
     const m = up.movers!, own = ensure(), skinned = (kind & SKINNED) !== 0, morph = (kind & MORPH) !== 0;
     const name = `${skinned ? 'skinned' : 'static'}${morph ? '.morph' : ''}${(kind & STRETCH) !== 0 ? '.stretch' : ''}`;
     // Bits 8 to 12 of a kind: the material's render state (render-states.ts), whose depth bias adds to the pass's own.
-    const state = kind >>> 8 ? optional.m!.render!.of(kind << 11) : null;
-    pipelines.set(kind, await renderPipeline(cache, `post.upscale.reactive.${name}${state !== null ? `.d${kind >>> 8}` : ''}`, {
+    const state = optional.m?.render?.of(kind << 11);
+    pipelines.set(kind, await renderPipeline(cache, `post.upscale.reactive.${name}${kind >>> 8 || ''}`, {
       layout: pipelineLayout(cache, `post.upscale.reactive${morph ? '.morph' : ''}`, [own.viewLayout, m.emptyLayout, morph ? ensureMorphLayouts(m.forward) : m.forward.drawLayout, m.prevLayout]),
       vertex: { module: own.module, entryPoint: `vs_velocity_${name.split('.').join('_')}`, buffers: [vertexBufferLayout(skinned ? 'skinned' : 'static')] },
       fragment: { module: own.module, entryPoint: 'fs_velocity', targets: [{ format, writeMask: GPUColorWrite.ALPHA }] },
@@ -171,7 +171,7 @@ export function createReactive(up: TaaFrame, mem: GpuMemory, cache: PipelineCach
       // An edit of a scene with view targets may add the first material showing one (view-edits.ts). The render states the
       // page has met come along: their draws take pipelines of their own.
       if ((any || (scene.edits != null && scene.viewTargets.length > 0)) && up.movers !== null) {
-        const states = [0, ...(optional.m?.render?.words() ?? []).map((w) => w >>> 11)];
+        const states = optional.m?.render?.kinds() ?? [0];
         await Promise.all(states.flatMap((s) => [make(s), make(s | SKINNED)]));
       }
     },

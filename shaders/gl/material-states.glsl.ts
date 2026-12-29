@@ -13,7 +13,7 @@ const BLOCK = `MaterialParams states = readMaterial(${REGION_STATES}u * blocks +
  * `multisampled`: the scene target has samples, over which the draw's SAMPLE_ALPHA_TO_COVERAGE (gl/renderer.ts) spreads
  * the sharpened alpha of a mask material. With one sample the stock cut-off stays.
  */
-export function forwardStatesGlsl(fragment: string, word2: number, multisampled?: boolean): string {
+export function forwardStatesGlsl(fragment: string, word2: number, multisampled?: boolean, mode = 0): string {
   const edits: ShaderEdit[] = [];
   if ((word2 & FEATURE_AO) !== 0) {
     const second = (word2 & FEATURE_AO_UV1) !== 0;
@@ -38,7 +38,32 @@ export function forwardStatesGlsl(fragment: string, word2: number, multisampled?
       ['  fragColor = vec4(color, 1.0);', '  fragColor = vec4(color, min(edge, 1.0));', 1],
     );
   }
+  if (mode !== 0) edits.push(...blendModeEdits(mode));
   return editText(fragment, edits, 'material states');
+}
+
+/** As material-states.wgsl.ts MODE_EDITS, in the fragment's main; `mode` 1 multiply, 2 premultiplied. */
+function blendModeEdits(mode: number): ShaderEdit[] {
+  const hdrFog = '  color = mix(color, frame.fog.rgb, fogF);', displayFog = '  color = mix(color, frame.fog.rgb, fogFactor());';
+  const out = '  fragColor = vec4(color * s.alpha, s.alpha);';
+  if (mode === 2) {
+    return [
+      [hdrFog, '  color = mix(color, frame.fog.rgb * s.alpha, fogF);', 1],
+      [displayFog, '  color = mix(color, frame.fog.rgb * s.alpha, fogFactor());', 1],
+      [out, '  fragColor = vec4(color, s.alpha);', 1],
+    ];
+  }
+  return [
+    [hdrFog, '', 1],
+    [displayFog, '  color = mix(color, vec3(1.0), fogFactor());', 1],
+    // The multiplier is a factor, which the 8-bit target's compressed range is not to touch.
+    ['  color /= 1.0 + max(color.r, max(color.g, color.b));', '', 1],
+    [out, `#if defined(FOG) && !defined(DISPLAY_COLOR)
+  fragColor = vec4(color * s.alpha, s.alpha) * (1.0 - fogFactor());
+#else
+${out}
+#endif`, 1],
+  ];
 }
 
 /** As material-states.wgsl.ts bumpEdits; the vertex half is bumpVertexGlsl below. */

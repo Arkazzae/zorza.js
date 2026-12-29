@@ -28,7 +28,7 @@ const MAPS = [
 type StateMap = typeof MAPS[number]['slot'];
 
 /** The fields a material may declare that this family draws. */
-export const declaresStates = (m: MaterialDesc): boolean => !!(m?.occlusion || m?.bump || m?.alphaToCoverage || m?.depthBias);
+export const declaresStates = (m: MaterialDesc): boolean => !!(m?.occlusion || m?.bump || m?.alphaToCoverage || m?.depthBias || (m?.depthTest ?? m?.depthWrite) !== undefined || m?.alphaMode === 'multiply' || m?.alphaMode === 'premultiplied');
 
 /** A map of the family when it shows: an unlit material has no ambient light to darken and no normal to bend. */
 function mapOf<K extends StateMap>(m: MaterialDesc, slot: K): NonNullable<MaterialDesc[K]> | null {
@@ -68,7 +68,11 @@ export function checkStates(m: MaterialDesc, where: string, textureCount: number
       fail(`${where}: bump.heightSpace ${String(bump.heightSpace)} is not 'object' or 'world'`);
     }
   }
-  materialState(m, where);
+  if (materialState(m, where)?.mode) {
+    // These two change the blended entry point's line, which glass, a definition and an impostor have their own of.
+    const own = m.impostor ? 'an impostor' : (m as { shader?: unknown }).shader !== undefined ? 'a shader definition' : hasGlass(m) ? 'glass (transmission)' : m.volumeFade ? 'volumeFade' : null;
+    if (own !== null) fail(`${where}: alphaMode '${m.alphaMode}' cannot be combined with ${own}`);
+  }
   const coverage: unknown = m.alphaToCoverage;
   if (coverage !== undefined && typeof coverage !== 'boolean') fail(`${where}: alphaToCoverage must be a boolean`);
   if (coverage === true && m.alphaMode !== 'mask') fail(`${where}: alphaToCoverage needs alphaMode 'mask'`);

@@ -5,15 +5,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { materialState, stateBits, stateOf, stateWords } from '../../src/render/render-states.ts';
+import { materialState, stateBits, stateKinds, stateOf } from '../../src/render/render-states.ts';
 import type { MaterialDesc, SceneContent } from '../../src/scene-contract/content-types.ts';
 import { createMeshHit, createMeshPicker, pickMeshes, type PickInstances } from '../../src/scene/mesh-picking.ts';
 
 const material = (depthBias: unknown, name = 'm'): MaterialDesc => ({ name, depthBias }) as MaterialDesc;
 
 test('a number is the constant, and zero is the default state', () => {
-  assert.deepEqual(materialState(material(8), 'x'), { constant: 8, slope: 0 });
-  assert.deepEqual(materialState(material({ slope: -1.5 }), 'x'), { constant: 0, slope: -1.5 });
+  assert.deepEqual(materialState(material(8), 'x'), { constant: 8, slope: 0, test: true, write: false, mode: 0 });
+  assert.deepEqual(materialState(material({ slope: -1.5 }), 'x'), { constant: 0, slope: -1.5, test: true, write: false, mode: 0 });
   for (const none of [undefined, 0, {}, { constant: 0, slope: 0 }]) assert.equal(materialState(material(none), 'x'), null);
 });
 
@@ -34,9 +34,10 @@ test('equal values share an id in bits 19 to 23, and the 32nd distinct one is re
   assert.throws(() => stateBits(material(1000, 'stamp')), /material \(stamp\).*render state 32 of this page, and 31 is the most/);
   // The ids already given stay.
   assert.equal(stateBits(material(1)), first);
-  assert.deepEqual(stateOf(2 << 19 | 0x8000), { constant: 1, slope: 1 });
+  assert.deepEqual(stateOf(2 << 19 | 0x8000), { constant: 1, slope: 1, test: true, write: false, mode: 0 });
   assert.equal(stateOf(0x8000), null);
-  assert.equal(stateWords().length, 31);
+  // The default and 31, above the movers' own bits.
+  assert.deepEqual([stateKinds().length, stateKinds()[0], stateKinds()[31]], [32, 0, 31 << 8]);
 });
 
 test('picking takes a biased surface as much nearer as it is drawn', () => {
@@ -63,5 +64,23 @@ test('picking takes a biased surface as much nearer as it is drawn', () => {
     assert.equal(hitStatic(500, order), 0);
     assert.equal(hitStatic(700, order), 1);
     assert.equal(hitStatic(-700, order), 0);
+  }
+});
+
+test('a depth test or write that differs from the alpha mode\'s default is a state of its own', () => {
+  const of = (m: object): unknown => materialState(m as MaterialDesc, 'x');
+  assert.equal(of({ depthTest: true, depthWrite: true }), null);
+  assert.equal(of({ alphaMode: 'blend', depthWrite: false, depthTest: true }), null);
+  assert.deepEqual(of({ alphaMode: 'blend', depthTest: false }), { constant: 0, slope: 0, test: false, write: false, mode: 0 });
+  assert.deepEqual(of({ alphaMode: 'additive', depthWrite: true }), { constant: 0, slope: 0, test: true, write: true, mode: 0 });
+  assert.throws(() => of({ depthTest: false }), /depthTest: false needs a blended alphaMode/);
+  assert.throws(() => of({ alphaMode: 'mask', depthWrite: false }), /depthWrite: false needs a blended alphaMode/);
+  assert.throws(() => of({ alphaMode: 'blend', depthTest: 0 }), /depthTest must be a boolean/);
+  assert.throws(() => of({ depthWrite: 'no' }), /depthWrite must be a boolean/);
+});
+
+test('multiply and premultiplied are states that change the text, the others change none', () => {
+  for (const [alphaMode, mode] of [['multiply', 1], ['premultiplied', 2]] as const) {
+    assert.deepEqual(materialState({ alphaMode } as MaterialDesc, 'x'), { constant: 0, slope: 0, test: true, write: false, mode });
   }
 });

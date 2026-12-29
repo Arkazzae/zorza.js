@@ -35,7 +35,9 @@ export async function openGlLobes(
   if (content.materials.some(states.declaresStates)) {
     const [text, maps] = await Promise.all([import('../../../shaders/gl/material-states.glsl.ts'), import('./material-states.ts')]);
     useStates(states.STATES);
-    Object.assign(states.STATES, { glsl: text.forwardStatesGlsl, vertex: text.bumpVertexGlsl, bind: text.bindStates, glMaps: maps.glStateMaps });
+    const glsl = (fragment: string, word2: number, multisampled?: boolean): string =>
+      text.forwardStatesGlsl(fragment, word2, multisampled, states.STATES.render!.of(word2)?.mode);
+    Object.assign(states.STATES, { glsl, vertex: text.bumpVertexGlsl, bind: text.bindStates, glMaps: maps.glStateMaps });
   }
   const lobes = declaresLobes(content), volumes = !!opts.volumes?.length;
   if (lobes) useLobes(LOBES);

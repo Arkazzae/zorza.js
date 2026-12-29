@@ -563,7 +563,7 @@ function material(ctx: Context, index: number, tint: readonly number[] | null): 
   const out: Json = { name, pbrMetallicRoughness: pbr };
   const slot = (target: Json, field: string, info: Json | undefined): void => { if (info) target[field] = info; };
   slot(pbr, 'baseColorTexture', textureInfo(ctx, m, m.colorTexture, 'color', m.colorUv));
-  if (m.alphaMode === 'additive') lose('alphaMode', 'additive blending is written as BLEND');
+  if (m.alphaMode !== 'opaque' && m.alphaMode !== 'mask' && m.alphaMode !== 'blend') lose('alphaMode', `${m.alphaMode} blending is written as BLEND`);
   if (m.alphaMode !== 'opaque') out.alphaMode = m.alphaMode === 'mask' ? 'MASK' : 'BLEND';
   if (m.alphaMode === 'mask') out.alphaCutoff = m.alphaCutoff;
   if (m.doubleSided) out.doubleSided = true;

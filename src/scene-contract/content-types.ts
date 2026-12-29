@@ -300,8 +300,13 @@ export interface ViewTargetSize {
  * shadow) whose colour × alpha is added to what lies behind it, hiding none of it: fire, sparks, glow, light shafts.
  * Alpha (factor × texture × tint × vertex colour) scales what it adds; lit or unlit like any material; in fog its light
  * fades out rather than towards the fog colour. Pipeline variants of its own (ARCHITECTURE §6, §7).
+ *
+ * `'multiply'` and `'premultiplied'` are drawn among the blended surfaces too. Multiply scales what lies behind by the
+ * surface's colour, by as much as its alpha says: stains, shade, tinted glass; use it with `unlit`, or light on the
+ * surface scales as well. Premultiplied takes the colour as already multiplied by the alpha, so a colour above the alpha
+ * glows.
  */
-export type AlphaMode = 'opaque' | 'mask' | 'blend' | 'additive';
+export type AlphaMode = 'opaque' | 'mask' | 'blend' | 'additive' | 'multiply' | 'premultiplied';
 
 /**
  * How a material's textures are sampled (field names as in GPUSamplerDescriptor). Every field is
@@ -687,6 +692,16 @@ export interface MaterialDesc {
    * `constant` alone, read from the mesh's materials and a static's overrides.
    */
   readonly depthBias?: number | { readonly constant?: number; readonly slope?: number };
+  /**
+   * `false`: a blended or additive surface draws over whatever stands in front of it, as a marker seen through walls
+   * does. It keeps its place among the blended surfaces, so those drawn after it cover it. Picking ignores this.
+   */
+  readonly depthTest?: boolean;
+  /**
+   * `true` on a blended or additive surface writes its depth, so that blended surfaces behind it drawn later are hidden.
+   * Opaque and mask surfaces always write theirs.
+   */
+  readonly depthWrite?: boolean;
   /** Slots that sample MeshDesc.secondaryUv. Their placements are relative to that stream, and instance UV transforms apply only to the primary set. */
   readonly secondaryUv?: readonly SecondaryUvSlot[];
   /**

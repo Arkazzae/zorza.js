@@ -280,7 +280,8 @@ export async function openGpuLobes(
   const states = await import('./material-states.ts');
   if (content.materials.some(states.declaresStates)) {
     useStates(states.STATES);
-    states.STATES.wgsl = (await import('../../shaders/material-states.wgsl.ts')).forwardStatesWgsl;
+    const { forwardStatesWgsl } = await import('../../shaders/material-states.wgsl.ts');
+    states.STATES.wgsl = (text, word2) => forwardStatesWgsl(text, word2, states.STATES.render!.of(word2)?.mode);
   }
   const lobes = declaresLobes(content), volumes = !!opts.volumes;
   if (lobes) useLobes(LOBES);

@@ -42,6 +42,8 @@ Shading runs in linear HDR. Texture usage sets the default color space: `color`,
 | `'mask'` | Draws where alpha `>= alphaCutoff` and discards elsewhere | Yes | Yes (alpha-tested) |
 | `'blend'` | Mixes the surface with what sits behind it by alpha | No (sorted far-to-near) | No |
 | `'additive'` | Adds `color × alpha` without darkening anything | No (sorted with blend) | No |
+| `'multiply'` | Scales what lies behind by the colour. See [Multiply and premultiplied](#multiply-and-premultiplied). | No (sorted with blend) | No |
+| `'premultiplied'` | As `'blend'`, with a colour already multiplied by alpha | No (sorted with blend) | No |
 
 Use `'mask'` for leaves and fences, `'blend'` for translucent panels and fading objects, and `'additive'` with `unlit: true` and HDR `color` values (`> 1`) for fire, sparks, and bloom cores. Under fog, additive surfaces scale by `(1 - f)` so distant sparks fade out naturally.
 
@@ -68,6 +70,26 @@ const stamp: MaterialDesc = { name: 'stamp', colorTexture: 0, depthBias: 4 };
 Positive draws in front. A number counts steps of the depth buffer, each about 1.2e-7 of the distance: 1000 steps are 0.5 mm seen from 4 m. `{ constant, slope }` adds `slope` times the depth change of the triangle over a pixel, which helps on surfaces seen at a grazing angle. Use the smallest value that works, as a large one shows the surface through things just in front of it.
 
 Shadows do not move. CPU picking counts `constant`, not `slope`, and reads the materials of a mesh and of a static: an override given to `Scene.add` and a later material edit do not change it. A page takes 31 distinct values in all, and `createScene` refuses the next one.
+
+### Drawing through walls
+
+`depthTest: false` on a `'blend'` or `'additive'` material draws it over whatever stands in front, as a marker seen through walls does. `depthWrite: true` on one writes its depth, so that a blended surface behind it and drawn later is hidden. From 0.9.0. **Experimental**.
+
+```ts
+const marker: MaterialDesc = { name: 'marker', unlit: true, alphaMode: 'blend', depthTest: false };
+```
+
+A surface without a depth test keeps its place in the far to near order of the blended surfaces, and those drawn after it cover it. Picking ignores `depthTest`. `createScene` refuses `false` for either field on an opaque or mask material: what draws after such a surface would cover it. Each combination counts among the 31 values of `depthBias`.
+
+### Multiply and premultiplied
+
+`alphaMode: 'multiply'` scales what lies behind by the surface's colour, by as much as its alpha says: stains, soot, tinted film. Use it with `unlit`, or the light on the surface scales as well. `'premultiplied'` takes the colour as already multiplied by the alpha, so a colour brighter than its alpha glows. From 0.9.0. **Experimental**.
+
+```ts
+const soot: MaterialDesc = { name: 'soot', unlit: true, alphaMode: 'multiply', colorTexture: 0 };
+```
+
+Both sort with the blended surfaces and cast no shadow. Fog fades a multiplier to nothing. Neither goes with glass, `volumeFade`, a shader definition or an impostor. A glTF export writes them as `BLEND`.
 
 ## Textures, samplers, and placement
 

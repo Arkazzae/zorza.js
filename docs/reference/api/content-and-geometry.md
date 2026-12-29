@@ -87,7 +87,7 @@ A picture above the tier's texture limit is shrunk to sides that are multiples o
 | `emissive` | `[0, 0, 0]`. A hex string (sRGB) or three linear numbers, which may exceed `1`. |
 | `roughness`, `metallic` | `1` and `0`. Packed materials retain the glTF values, including glTF's metallic default. |
 | `normalScale`, `occlusionStrength` | `1` and `1` |
-| `alphaMode`, `alphaCutoff` | `'opaque'` and `0.5`. Other modes are `'mask'`, `'blend'` and `'additive'`. The cutoff applies to masks. |
+| `alphaMode`, `alphaCutoff` | `'opaque'` and `0.5`. Other modes are `'mask'`, `'blend'`, `'additive'`, `'multiply'` and `'premultiplied'`. The cutoff applies to masks. |
 | `doubleSided`, `unlit`, `fog` | False, false and true |
 | `reactive` | False. A hint for [`zorzajs/upscale`](upscale.md#reactive-surfaces): the brightness of this surface changes where it stands |
 | `colorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture`, `specular` | Neutral texture bindings and ordinary PBR specular |
@@ -97,6 +97,7 @@ A picture above the tier's texture limit is shrunk to sides that are multiples o
 | `bump` | None. See [A height map](#a-height-map). |
 | `alphaToCoverage` | `false`. See [Softer cut edges](../../guides/materials.md#softer-cut-edges). |
 | `depthBias` | `0`. A number or `{ constant, slope }`; positive draws in front. See [Paint and stamps](../../guides/materials.md#paint-and-stamps-that-lie-on-a-surface). |
+| `depthTest`, `depthWrite` | As the alpha mode draws. See [Drawing through walls](../../guides/materials.md#drawing-through-walls). |
 | `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked` | Identity or no placement override |
 | `secondaryUv` | All textures use the primary coordinates. List slots that use the mesh's optional independent UV stream. |
 | `animatedUv`, `colorUv` | No animated slots or starting base-color transform. List the slots that `Material.setTextureTransform` can change at run time. |

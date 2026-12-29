@@ -27,12 +27,12 @@ import { fail } from '../core/assert.ts';
 import { CULL_UNIFORM_BYTES, occlusionBoxWgsl, occlusionCullWgsl, occlusionDepthWgsl, occlusionReduceWgsl, PYRAMID_LEVELS } from '../../shaders/occlusion.wgsl.ts';
 import { createDrawList, DRAW_FIELDS, pushDraw, type DrawList, type DrawResources } from './draw-list.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
-import { BASE_VARIANTS, variantHook } from './forward-variants.ts';
+import { BASE_VARIANTS, variantHook, variantWord2 } from './forward-variants.ts';
 import { executeForwardPass, type ForwardPass } from './forward-pass.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import { F_VIEW_PROJ } from './material-layout.ts';
 import { INSTANCE_FLOATS, I_TRANSFORM } from './instance-layout.ts';
-import { FEATURE_GLASS, FEATURE_IMPOSTOR, FEATURE_VOLUME_FADE } from './materials.ts';
+import { FEATURE_GLASS, FEATURE_IMPOSTOR, FEATURE_VOLUME_FADE, optional } from './materials.ts';
 import { createOcclusionStats, type HiddenStatic, type OcclusionOptions, type OcclusionStats } from './occlusion-stats.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { drawOrder } from './static-world.ts';
@@ -644,6 +644,8 @@ export class Occlusion {
     const hook = variantHook(this.host.forward.features, variant);
     if (hook !== 0 && this.host.forward.hooks.list[hook]!.vertex) return false;
     const word = this.host.forward.features.words[(variant / BASE_VARIANTS) | 0];
+    // A surface drawn without a depth test shows through what hides its box (render-states.ts).
+    if (optional.m?.render?.of(variantWord2(this.host.forward.features, variant))?.test === false) return false;
     return (word & (FEATURE_GLASS | FEATURE_IMPOSTOR | FEATURE_VOLUME_FADE)) === 0;
   }
 

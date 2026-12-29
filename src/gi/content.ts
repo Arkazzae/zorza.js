@@ -605,7 +605,7 @@ export async function diffuseGiMeshes(content: DiffuseGiContentSource, options: 
   const included = (i: number): boolean => {
     const m = materials[i];
     if (m === undefined) fail(`GI content: a submesh uses material ${i}, which the content does not have`);
-    return !(m.alphaMode === 'blend' || m.alphaMode === 'additive' || m.glass !== undefined || m.unlit === true || m.impostor !== undefined);
+    return !((m.alphaMode !== undefined && m.alphaMode !== 'opaque' && m.alphaMode !== 'mask') || m.glass !== undefined || m.unlit === true || m.impostor !== undefined);
   };
 
   // Each texture is read and reduced once, when a kept material first needs it.
