@@ -275,3 +275,19 @@ test('copies of AnimatedMorphCube keep weights of their own', { skip: !existsSyn
     copy.remove();
   });
 });
+
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`a copy of a lamp keeps its radius and its shadow settings, as its own (${backend})`, async () => {
+    await engineWith(backend, async (engine) => {
+      const scene = await engine.createScene({ ...content(), lights: [{ kind: 'point', name: 'lamp', position: [0, 1, 0], range: 5, radius: 0.3, shadow: { near: 0.4, depthBias: 2 } }] }, { groups: true, maxLights: 4 });
+      const room = scene.createGroup({ name: 'room' });
+      room.add(scene.lights.lamp, { name: 'lamp' });
+      const copy = createPrefab(room).spawn({ position: [3, 0, 0] });
+      const made = copy.find('lamp')!.object as typeof scene.lights.lamp;
+      const list = scene.internal.lights;
+      const source = list.descs[scene.lights.lamp.index]!, own = list.descs[made.index]!;
+      assert.deepEqual([(own as { radius?: number }).radius, own.shadow], [0.3, { near: 0.4, depthBias: 2 }]);
+      assert.notEqual(own.shadow, source.shadow);
+    });
+  });
+}

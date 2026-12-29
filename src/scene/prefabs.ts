@@ -255,7 +255,9 @@ function readLight(host: PrefabHost, light: Light): LightState {
     kind, color: Array.from(light.color), intensity: light.intensity, visible: light.visible,
     layer: list.u32[i * LIGHT_FLOATS + L_INFO + 1], channels: list.u32[i * LIGHT_FLOATS + L_INFO + 3],
   };
-  if (kind !== 'directional') { desc.position = Array.from(light.position); desc.range = light.range; }
+  const { radius, shadow } = (list.descs[i] ?? {}) as { radius?: number; shadow?: object };
+  if (shadow !== undefined) desc.shadow = { ...shadow };
+  if (kind !== 'directional') { desc.position = Array.from(light.position); desc.range = light.range; if (radius !== undefined) desc.radius = radius; }
   if (kind !== 'point') desc.direction = Array.from(light.direction);
   if (kind === 'spot') { desc.innerAngle = light.innerAngle; desc.outerAngle = light.outerAngle; }
   const shape = list.u32[i * LIGHT_FLOATS + L_INFO] >>> 8;
