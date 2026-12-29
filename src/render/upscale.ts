@@ -105,10 +105,17 @@ export async function createUpscaler(scene: UpscalerScene, options: UpscalerOpti
   let detach: () => void;
   try {
     const { attachUpscaler } = await import('./upscale-webgpu.ts');
+    // `mem` hangs off the scene's scope, which is released only once: nothing may be made in it after that.
+    if (scene.destroyed) fail('createUpscaler: the scene was destroyed');
     detach = await attachUpscaler(renderer, core as unknown as RenderScene, mem, state);
+    if (scene.destroyed) {
+      detach();
+      fail('createUpscaler: the scene was destroyed');
+    }
   } catch (error) {
     engines.delete(backend);
     releaseScope(mem);
+    if (scene.destroyed) fail('createUpscaler: the scene was destroyed');
     throw error;
   }
   let live = true;
