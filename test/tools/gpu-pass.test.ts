@@ -73,7 +73,7 @@ test('release coverage fixes backend choices and independently schedules exercis
   assert.ok(plan.every(run => Number.isSafeInteger(run.timeout) && run.timeout > 0));
 });
 
-test('only the worker examples use origin mode: GI on both release backends, pack workers beside their opaque run', () => {
+test('the worker examples use origin mode, and the two-room game plain mode, where its canvas may take DOM focus', () => {
   const cases = planGpuPass().filter(run => run.mode !== undefined);
   assert.deepEqual(cases.map(({ id, backend, mode }) => [id, backend, mode]), [
     ['fetch-pack-check', 'auto', 'origin'],
@@ -90,6 +90,8 @@ test('only the worker examples use origin mode: GI on both release backends, pac
     ['gi-probe-check', 'webgl2', 'origin'],
     ['authored-scene-check', 'webgpu', 'origin'],
     ['authored-scene-check', 'webgl2', 'origin'],
+    ['two-rooms-check', 'webgpu', 'plain'],
+    ['two-rooms-check', 'webgl2', 'plain'],
   ]);
   // Asking for the page runs it in both frames.
   assert.deepEqual(planGpuPass(['pack-worker-check']).map(({ page, mode }) => [page, mode]), [

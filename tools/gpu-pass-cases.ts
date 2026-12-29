@@ -198,6 +198,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('authored-scene-check', 'both', { mode: 'origin' }),
   example('door-check', 'both', { timeout: 300 }),
   example('door-check-plain', 'both', { params: 'features=off' }, 'door-check'),
+  example('two-rooms-check', 'both', { mode: 'plain' }),
   example('variants-check', 'both'),
   example('cluster-gi-check', 'both'),
   example('cluster-motion-check', 'both', { timeout: 120 }),
