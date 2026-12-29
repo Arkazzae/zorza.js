@@ -37,7 +37,7 @@ import { createDrawList, pushDraw, type DrawList, type DrawResources, type HookD
 import { encodeDraws } from './draw-list-webgpu.ts';
 import type { InstanceFieldLayout } from './instance-fields.ts';
 import { BASE_VARIANTS, DEPTH_FORMAT, featureIndexOf, variantOf, type ForwardPipelines } from './forward-pipelines.ts';
-import { isOwnIndex, variantWord2, wordIndexOf } from './forward-variants.ts';
+import { isOwnIndex, variantWord2, rowIndexOf } from './forward-variants.ts';
 import {
   ALL_CHANNELS, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL,
   I_POS_OFFSET, I_POS_SCALE, I_TRANSFORM, I_USER, STRETCH_FLOATS, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale, writeTransform,
@@ -194,7 +194,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
       // a hooked material's a custom one, which geometry a hook cannot take yet has none of.
       const word = materials.featuresOf[material] | arena.geometry.features[geometry];
       const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0, word2 = materials.features2Of[material];
-      const index = hook !== 0 ? wordIndexOf(forward.features, word, hook, word2) : featureIndexOf(forward.features, word, word2);
+      const index = hook !== 0 ? rowIndexOf(forward.features, word, hook, word2, materials.secondaryOf?.[material]) : featureIndexOf(forward.features, word, word2);
       if (index < 0) fail(`static mesh ${mesh}: material ${material} (${materials.names[material]}) has a hook, which cannot draw this mesh yet (morph targets, a secondary UV set or a stretched custom shader)`);
       const variant = variantOf(index, arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]);
       items.push({

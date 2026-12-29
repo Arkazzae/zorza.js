@@ -273,7 +273,9 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     const scene = await create({ ...content(), meshes: [quad('wall'), { ...second, secondaryUv: new Uint8Array(4 * 8) }] }, { hooks: [TINT] });
     draw(scene);
     await assert.rejects(publish(scene, (e) => {
-      const tint = e.addMaterials([{ name: 'tint', hook: 'tint' }]);
+      const texture = e.addTextures([{ name: 'o', usage: 'orm', image: { width: 1, height: 1, data: new Uint8Array(4) } }]);
+      // A hooked material that reads the set itself: one that does not draws the mesh without it.
+      const tint = e.addMaterials([{ name: 'tint', hook: 'tint', ormTexture: texture, secondaryUv: ['orm'] }]);
       e.addStatics([{ mesh: 1, position: [8, 0, 0], materials: [tint] }]);
     }), /static 2: material 1 \(tint\) has a hook, which cannot draw a mesh with a secondary UV set yet/);
     draw(scene);

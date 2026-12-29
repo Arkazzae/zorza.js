@@ -123,7 +123,10 @@ test('webgpu: a mesh with morph targets, a secondary UV set or vertex attributes
     const scene = await engine.createScene(content(), { editable: true });
     const base = tri('uv1');
     const edit = scene.edit();
-    edit.addMeshes([{ ...base, secondaryUv: new Uint8Array(base.vertexCount * 8) }]);
+    // A set that a material on the mesh reads; one nothing reads is left behind (second-uv-drops.test.ts).
+    const texture = edit.addTextures([{ name: 'o', usage: 'orm', image: { width: 1, height: 1, data: new Uint8Array(4) } }]);
+    const material = edit.addMaterials([{ name: 'o', ormTexture: texture, secondaryUv: ['orm'] }]);
+    edit.addMeshes([{ ...base, submeshes: base.submeshes.map((s) => ({ ...s, material })), secondaryUv: new Uint8Array(base.vertexCount * 8) }]);
     await assert.rejects(edit.commit(), /scene edit: mesh 1 \(uv1\) has a secondary UV set, which an edit does not add yet/);
     edit.abort();
     engine.destroy();

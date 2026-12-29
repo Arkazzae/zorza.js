@@ -174,6 +174,15 @@ export function wordIndexOf(table: FeatureTable, word: number, hook: number, wor
   return map?.get((word >>> 0) * 256 + hook) ?? -1;
 }
 
+/**
+ * wordIndexOf for a material on a row. A hook's program reads no second UV set, so a hooked pair on geometry with one
+ * takes the index of the word without it, unless the material reads the set itself (`reads`, its secondaryOf).
+ */
+export function rowIndexOf(table: FeatureTable, word: number, hook: number, word2: number, reads: number | undefined): number {
+  const index = wordIndexOf(table, word, hook, word2);
+  return index >= 0 || reads ? index : wordIndexOf(table, word & ~FEATURE_SECONDARY_UV, hook, word2);
+}
+
 /** The hook id of a variant (0 for an engine variant). */
 export function variantHook(table: FeatureTable, variant: number): number {
   const index = (variant / BASE_VARIANTS) | 0;
@@ -275,8 +284,8 @@ export function forwardVariantsFor(
         // A hooked material on geometry a hook cannot take yet is refused where it is placed (hooks.ts); its words get
         // custom indices here, which needs the forward pipelines.
         if (fp === null) fail('forwardVariantsFor: content with hooked materials needs the forward pipelines');
-        if ((word & (FEATURE_MORPH | FEATURE_SECONDARY_UV)) !== 0 || (m.shader !== undefined && (word & FEATURE_STRETCH) !== 0)) continue;
-        out.add(variantOf(customIndex(fp.features, hook, word, `material ${i} (${m.name})`, word2), k & 1, alphaClass(m, glassFallback), m.doubleSided ? 1 : 0));
+        if ((word & FEATURE_MORPH) !== 0 || (m.shader !== undefined && (word & FEATURE_STRETCH) !== 0) || ((word & FEATURE_SECONDARY_UV) !== 0 && m.secondaryUv?.length)) continue;
+        out.add(variantOf(customIndex(fp.features, hook, word & ~FEATURE_SECONDARY_UV, `material ${i} (${m.name})`, word2), k & 1, alphaClass(m, glassFallback), m.doubleSided ? 1 : 0));
         continue;
       }
       const index = isOwnIndex(word, word2) ? word

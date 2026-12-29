@@ -394,7 +394,8 @@ function hookOfSlot(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMaterials
 /** Refuses the material at slot `i` (`c` in the content) on a mesh its hook cannot draw, as createScene does. */
 function checkGlHooked(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMaterials | null, mesh: MeshDesc, i: number, c: number, where: string): void {
   const hook = hookOfSlot(scene, edits, m, i);
-  if (hook !== 0) checkHookedPlacement(mesh, edits.host.programs.hooks.list[hook]!, where, c, (m !== null && m.indices.includes(i) ? m.tables : scene.materials).names[i]);
+  const t = m !== null && m.indices.includes(i) ? m.tables : scene.materials;
+  if (hook !== 0) checkHookedPlacement(mesh, edits.host.programs.hooks.list[hook]!, where, c, t.names[i], !!t.secondaryOf?.[i]);
 }
 
 async function prepareGlMaterials(

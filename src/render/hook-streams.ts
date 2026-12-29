@@ -9,7 +9,7 @@
 
 import { attributeElementBytes, attributeFormatProblem, dataFormat, readAttributeValue, writeAttributeValue } from '../core/attribute-format.ts';
 import { fail } from '../core/assert.ts';
-import type { MeshDesc } from '../scene-contract/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../scene-contract/content-types.ts';
 import type { ResolvedContent, ResolvedMaterial } from './content-defaults.ts';
 import type { EditHooks } from './backend.ts';
 import type { BindingDef } from './bindings.ts';
@@ -19,7 +19,7 @@ import { isShaderDef } from './hook-core.ts';
 import type { HookDef } from './hooks.ts';
 import type { InstanceFieldLayout } from './instance-fields.ts';
 import { fragmentTextures } from './material-options.ts';
-import { FEATURE_CLEARCOAT, FEATURE_SPECULAR, FEATURE_VOLUME_FADE, materialFeatures, type MaterialSet } from './materials.ts';
+import { FEATURE_CLEARCOAT, FEATURE_SPECULAR, FEATURE_VOLUME_FADE, hasGlass, materialFeatures, type MaterialSet } from './materials.ts';
 import type { MeshArena } from './meshes.ts';
 import type { ShadowViews } from './shadow-views.ts';
 import { carried, type AttributeMerge } from './static-merge.ts';
@@ -37,7 +37,7 @@ export function checkHookFields(def: Pick<HookDef, 'name' | 'instance'>, layout:
 }
 
 /**
- * Refuses a hooked material on geometry a hook cannot take yet (morph targets, a secondary UV set), or
+ * Refuses a hooked material on geometry a hook cannot take yet (morph targets, a second UV set it reads), or
  * on a mesh without the vertex attributes its hook reads (hook-streams.ts hookMeshProblem).
  */
 export function checkHookedGeometry(
@@ -49,7 +49,7 @@ export function checkHookedGeometry(
   const check = (mesh: number, material: number, where: string): void => {
     if (material < 0 || material >= hookOf.length || hookOf[material] === 0) return;
     const m = content.meshes[mesh];
-    const why = hookGeometry(m) ?? (twins[mesh] && content.materials[material].shader !== undefined ? 'per-axis scale on a custom material shader' : null);
+    const why = hookGeometry(m, !!content.materials[material].secondaryUv?.length) ?? (twins[mesh] && content.materials[material].shader !== undefined ? 'per-axis scale on a custom material shader' : null);
     if (why !== null) fail(`${where}: material ${material} (${content.materials[material].name}) has a hook, which cannot draw a mesh with ${why} yet`);
     const missing = hookMeshProblem(m, hooks[hookOf[material]]!);
     if (missing !== null) fail(`${where}: material ${material} (${content.materials[material].name}): ${missing}`);
@@ -58,15 +58,71 @@ export function checkHookedGeometry(
   for (const [i, s] of content.statics.entries()) for (const k of s.materials?.keys() ?? []) check(s.mesh, s.materials![k], `static ${i}`);
 }
 
-/** The geometry of `mesh` that no hook can draw yet, for a message, or null. */
-function hookGeometry(mesh: MeshDesc): string | null {
-  return mesh.morph !== undefined ? 'morph targets' : mesh.secondaryUv !== undefined ? 'a secondary UV set' : null;
+// A second UV set an edit cannot bring. A glTF model packed again brings its mesh one for an occlusion map on TEXCOORD_1,
+// which an edit then refuses, though the game that draws it never showed that map.
+
+/** The statics that may put another material on a mesh's submeshes. */
+type Placements = readonly { readonly mesh: number; readonly materials?: ArrayLike<number> }[];
+
+/** The materials on mesh `index`: its submeshes' and what its statics put on them. */
+const materialsOn = (mesh: MeshDesc, index: number, statics: Placements): number[] =>
+  [...mesh.submeshes.map((s) => s.material as number), ...statics.flatMap((s) => (s.mesh === index ? Array.from(s.materials ?? []) : []))];
+
+/** The maps on the second set that a scene can draw without. */
+const spare = (slot: string): boolean => slot === 'occlusion' || slot === 'bump';
+
+/** Whether `m` reads the set for a map that only the set can give: every map but the spare ones. */
+const needsSet = (m: MaterialDesc | undefined): boolean => !!m?.secondaryUv?.some((slot) => !spare(slot));
+
+const withoutSet = <M extends MeshDesc>({ secondaryUv: _, ...mesh }: M): M => mesh as unknown as M;
+
+/** `m`, which reads the set for spare maps alone, without them. */
+const withoutSpare = <M extends MaterialDesc>(m: M): M =>
+  ({ ...m, ...Object.fromEntries(m.secondaryUv!.map((slot) => [slot, undefined])), secondaryUv: undefined });
+
+/**
+ * Takes the second set from what a scene edit adds, at its commit, in place. An edit adds no mesh with one, so an added
+ * mesh loses it unless a material on it needs it: one that reads another map from it, or one of an earlier edit or of
+ * createScene that reads any. An added material that read it for occlusion or bump alone is drawn without them, as a
+ * streamed level is (stream-edits.ts). A mesh that keeps its set is refused by the edit's prepare, by name.
+ */
+export function settleSecondUv(
+  meshes: Map<number, MeshDesc>, added: Map<number, MaterialDesc>, statics: Placements,
+  materialAt: (i: number) => MaterialDesc | undefined,
+): void {
+  const spareOnly = (i: number): boolean => !!added.get(i)?.secondaryUv?.length && !needsSet(added.get(i));
+  // A material createScene drew without its spare maps is still described with them.
+  const reads = (m: MaterialDesc | undefined): boolean =>
+    needsSet(m) || (!!m?.secondaryUv?.length && !(m.unlit !== true && (m.hook !== undefined || m.shader !== undefined || !!m.impostor || hasGlass(m))));
+  const lost = new Set<number>();
+  for (const [k, mesh] of meshes) {
+    if (mesh.secondaryUv === undefined) continue;
+    const on = materialsOn(mesh, k, statics);
+    if (on.some((i) => !spareOnly(i) && reads(materialAt(i)))) continue;
+    meshes.set(k, withoutSet(mesh));
+    for (const i of on) if (spareOnly(i)) lost.add(i);
+  }
+  for (const i of lost) {
+    const m = added.get(i)!;
+    // development only {
+    console.warn(`[zorza] scene edit: material '${m.name}' is drawn without its ${m.secondaryUv!.join(' and ')} map, which reads TEXCOORD_1, as an edit adds no mesh with a second UV set; put the map on TEXCOORD_0, or give the model to createScene`);
+    // } development only
+    added.set(i, withoutSpare(m));
+  }
+}
+
+/**
+ * The geometry of `mesh` that no hook can draw yet, for a message, or null. A second UV set is one only for a material
+ * that reads it (`reads`): a hook's program does not, and a hooked draw leaves the set unbound.
+ */
+function hookGeometry(mesh: MeshDesc, reads: boolean): string | null {
+  return mesh.morph !== undefined ? 'morph targets' : mesh.secondaryUv !== undefined && reads ? 'a secondary UV set' : null;
 }
 
 /** Refuses material `material` (its hook `def`) on a mesh or static an edit adds, as checkHookedGeometry refuses a scene's. */
-export function checkHookedPlacement(mesh: MeshDesc, def: Pick<HookDef, 'name' | 'attributes' | 'unjitter'>, where: string, material: number, name: string): void {
+export function checkHookedPlacement(mesh: MeshDesc, def: Pick<HookDef, 'name' | 'attributes' | 'unjitter'>, where: string, material: number, name: string, reads: boolean): void {
   // The engine's unjitter hook leaves the plain variant on geometry it cannot take (view-unjitter.ts).
-  const why = def.unjitter ? null : hookGeometry(mesh), missing = why === null ? hookMeshProblem(mesh, def) : null;
+  const why = def.unjitter ? null : hookGeometry(mesh, reads), missing = why === null ? hookMeshProblem(mesh, def) : null;
   if (why !== null) fail(`${where}: material ${material} (${name}) has a hook, which cannot draw a mesh with ${why} yet`);
   if (missing !== null) fail(`${where}: material ${material} (${name}): ${missing}`);
 }

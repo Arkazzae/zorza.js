@@ -112,10 +112,10 @@ export interface LiveCounts {
 export interface EditDescChecks {
   /** The added materials as the scene will draw them: what the edit stages and prepares. */
   drawn?(materials: readonly MaterialDesc[]): readonly MaterialDesc[];
-  /** At commit: rewrites in place the added meshes and materials whose second UV set an edit cannot bring. */
+  /** At commit: takes, in place, the second UV set from the added meshes that nothing needs it on. */
   settle?(
     meshes: Map<number, MeshDesc>, materials: Map<number, MaterialDesc>, statics: readonly EditStaticDesc[],
-    materialAt: (i: number) => MaterialDesc | undefined, lost: ReadonlySet<number>,
+    materialAt: (i: number) => MaterialDesc | undefined,
   ): void;
   mesh?(desc: MeshDesc, index: number, materialCount: number): void;
   texture?(desc: TextureDesc, index: number): void;

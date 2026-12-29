@@ -179,7 +179,7 @@ export interface HookAttributeDesc {
   readonly format?: VertexAttributeFormat;
 }
 
-/** The vertex buffer slot of a hook's stream (slot 1 is the secondary UV set's, which a hooked mesh cannot have). */
+/** The vertex buffer slot of a hook's stream: the second UV set's, which a hooked draw leaves unbound as its program reads none. */
 export const HOOK_STREAM_SLOT = 1;
 
 export interface HookDesc {

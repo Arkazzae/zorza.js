@@ -143,7 +143,7 @@ export async function prepareStatics(
     const mesh = content[s.mesh];
     mesh?.submeshes.forEach((sm, j) => {
       const m = s.materials?.[j] ?? sm.material, hook = materials.hookOf?.[m] ?? 0;
-      if (hook !== 0) checkHookedPlacement(mesh, r.forward.hooks.list[hook]!, `scene edit: static ${i}`, contentOf(m), materials.names[m]);
+      if (hook !== 0) checkHookedPlacement(mesh, r.forward.hooks.list[hook]!, `scene edit: static ${i}`, contentOf(m), materials.names[m], !!materials.secondaryOf?.[m]);
     });
     return s;
   });
