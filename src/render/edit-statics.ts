@@ -31,6 +31,7 @@ import type { ChunkTree } from './cull-tree.ts';
 import { buildStaticWorld, recordShadowBundles, type StaticWorld } from './static-world.ts';
 import { freeArenaMesh, moveMeshRows, placeInArena, type PreparedMeshes } from './edit-arena.ts';
 import { allocateRange, type ArenaRange } from './arena-pages.ts';
+import { writePageStreams } from './edit-hook-streams.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -42,7 +43,7 @@ type Typed = Uint8Array | Uint16Array | Uint32Array | Int32Array | Float32Array 
  * frame may still draw only at the publish point (PreparedMeshes.held). Returns them.
  */
 export function placeMeshBytes(
-  r: Renderer, scene: RenderScene, state: Pick<PreparedMeshes, 'vertexPools' | 'indexPools' | 'opened' | 'vertexPages' | 'indexPages'>,
+  r: Renderer, scene: RenderScene, state: Pick<PreparedMeshes, 'vertexPools' | 'indexPools' | 'opened' | 'vertexPages' | 'indexPages' | 'streams'>,
   mem: GpuMemory, m: MeshDesc, layout: number, format: number,
 ): { vertex: ArenaRange; index: ArenaRange } {
   const open = (vertex: boolean, layoutOrFormat: number) => (page: number, size: number): void => {
@@ -61,6 +62,7 @@ export function placeMeshBytes(
   // Index writes are whole words: a uint16 mesh with an odd count is padded.
   const indices = m.indices.byteLength % 4 === 0 ? m.indices : Uint8Array.from({ length: index.size }, (_, i) => m.indices[i] ?? 0);
   r.device.queue.writeBuffer(pageBuffer(false, index.page * 2 + format), index.offset, indices as Uint8Array<ArrayBuffer>);
+  if (state.streams !== null) writePageStreams(r.device, mem, state.streams, r.forward.hooks.list, m, layout, state.vertexPools[layout], vertex);
   return { vertex, index };
 }
 
@@ -196,6 +198,7 @@ export async function prepareStatics(
       ...st.world, morph, mem, arena: meshes.arena, materials, plan: alone, mergedMeshBase: 0, mergedMeshIndex: mergedIndex,
       statics: statics.map((s) => ({ ...s, mesh: arenaOf(s.mesh) })),
       pages: { vertexPages: meshes.vertexPages, indexPages: meshes.indexPages },
+      hookStreams: meshes.streams?.draw ?? st.world.hookStreams,
     });
     if (scene.shadows.viewCount > 0) recordShadowBundles(world, r.device, r.shadowPipelines!.depth, scene.shadows.currentGroup!, materials.shadowBindGroups);
     recorded.push({ chunk: c, world, objects: [...mem.owned.keys()].filter((o) => !before.has(o)), merged });
@@ -234,6 +237,7 @@ function uploadLate(r: Renderer, scene: RenderScene, meshes: PreparedMeshes, mem
   uploaded[a] = 1;
   firstVertex[a] = t.firstVertex[0];
   meshes.arena = { ...arena, geometry: g, uploaded, firstVertex };
+  meshes.late.push({ arena: a, desc: m });
 }
 
 /** Puts the recorded chunks in the scene's world, grows what is sized by chunks, and frees what they replace. */

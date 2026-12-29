@@ -35,7 +35,7 @@ import { fitGlStaticBounds } from './static-plan.ts';
 import { despawnDynamic, liveSlot, setDynamicScale, spawnStatics } from '../dynamic-draws.ts';
 import { forgetMesh, refreshMeshRecords } from '../edit-dynamic.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, writeMaterialSlots, type EditField } from '../edit-apply.ts';
-import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
+import { freeArenaMesh, markHookRows, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
 import { checkImpostorEdit } from '../impostor-checks.ts';
 import { checkViewTargetEdit, noteEditedTargets } from '../view-edits.ts';
@@ -208,7 +208,6 @@ function prepareGlUpdates(scene: GlRenderScene, edits: GlEdits, plan: EditPlan):
         if (!def.attributes.some((x) => x.name === c.name)) continue;
         for (let k = 0; k < c.runs.length; k += 2) {
           const first = c.runs[k], count = c.runs[k + 1], offset = (base + first) * def.attributeStride;
-          if (offset + count * def.attributeStride > stream.size) fail(`${where}: its vertex attributes are read by hook '${def.name}', whose stream holds the build's meshes only`);
           const out = new Uint8Array(count * def.attributeStride);
           writeHookVertices(out, 0, def, d, first, count);
           updates.push({ layout, secondary: false, hook: h, offset, data: out });
@@ -272,6 +271,9 @@ interface GlPreparedMeshes {
   /** Buffers this edit made to hold more than the old ones (by layout, by format), or null where the old one is kept. */
   readonly vertexBuffers: (GlBuffer | null)[];
   readonly indexBuffers: (GlBuffer | null)[];
+  /** Hook streams this edit made (`slots[layout]` takes `buffer`, and frees what it had), and the bytes written to streams. */
+  readonly streams: readonly { readonly slots: (GlBuffer | null)[]; readonly layout: number; readonly buffer: GlBuffer }[];
+  readonly streamBytes: number;
 }
 
 const editsOf = (scene: GlRenderScene): GlEdits => sceneEdits.get(scene) ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
@@ -366,6 +368,7 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan, taa: GlEditMov
     if (meshes !== null) for (const m of meshes.descs) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
     const statics = prepareGlStatics(scene, edits, plan, materials, meshes, slot);
     if (meshes !== null) for (const p of meshes.replaced) uploadBytes += p.desc.vertices.byteLength + p.desc.indices.byteLength;
+    uploadBytes += meshes?.streamBytes ?? 0;
     return { uploadBytes, mem, updates: updates.updates, writes: live, regroups, textures, materials, meshes, statics };
   } catch (e) {
     releaseScope(mem);
@@ -556,7 +559,7 @@ async function prepareGlMeshes(
   const toSlots = (d: MeshDesc, what: string): MeshDesc => ({ ...d, submeshes: d.submeshes.map((sm) => ({ ...sm, material: slot(sm.material, what) })) });
   const check = (m: MeshDesc, where: string, twin: boolean): void => {
     const why = m.morph !== undefined ? 'has morph targets' : m.secondaryUv !== undefined ? 'has a secondary UV set'
-      : (m.attributes?.length ?? 0) > 0 ? 'has vertex attributes of its own' : twin ? 'has stretch twins (SceneOptions.stretch)' : null;
+      : twin ? 'has stretch twins (SceneOptions.stretch)' : null;
     if (why !== null) fail(`${where} ${why}, which an edit does not place yet on WebGL 2; give the scene the mesh at createScene`);
   };
   const checkHooks = (given: MeshDesc, d: MeshDesc, where: string): void => {
@@ -635,14 +638,60 @@ async function prepareGlMeshes(
     base = replaceInArena(base, own[k], p.arena);
   });
   descs.forEach((m, k) => write(m, ranges[k], tables!, k));
+  const grownVertices = arena.vertexBuffers.map((b, k) => vertexBuffers[k] ?? b);
+  const written = writeGlStreams(scene, host, mem, grownVertices, [
+    ...replacing.map((p, k) => ({ mesh: p.desc, ...replacedRanges[k] })), ...descs.map((mesh, k) => ({ mesh, ...ranges[k] })),
+  ]);
   const placed = tables !== null ? placeInArena(base, tables, free) : { arena: base, indices: [] };
   const after = { ...placed.arena, vertexBuffers: arena.vertexBuffers.map((b, k) => vertexBuffers[k] ?? b), indexBuffers: arena.indexBuffers.map((b, k) => indexBuffers[k] ?? b) };
   if (after.geometry.count > 1 << KEY_GEOMETRY_BITS) fail(`scene edit: ${after.geometry.count} geometry rows, past the ${1 << KEY_GEOMETRY_BITS} a scene draws`);
   return {
     first, descs, arena: after, indices: placed.indices, ranges: ranges.map((r) => ({ vertex: r.vertex, index: r.index })),
     replaced: replacing.map((p, k) => ({ ...p, ranges: { vertex: replacedRanges[k].vertex, index: replacedRanges[k].index } })),
-    vertexPools, indexPools, held, free, vertexBuffers, indexBuffers,
+    vertexPools, indexPools, held, free, vertexBuffers, indexBuffers, ...written,
   };
+}
+
+/**
+ * Writes what each hook reads of the placed meshes into the stream of their layout, at the base vertex they were placed
+ * at. A stream the build had no need of, or one shorter than the vertex buffer now is, is made here in the buffer's
+ * room, with the old stream's bytes; publish swaps it in.
+ */
+function writeGlStreams(
+  scene: GlRenderScene, host: GlSceneHost, mem: GpuMemory, vertices: readonly (GlBuffer | null)[],
+  placed: readonly { readonly mesh: MeshDesc; readonly layout: number; readonly vertex: { readonly offset: number } }[],
+): Pick<GlPreparedMeshes, 'streams' | 'streamBytes'> {
+  const gl = host.record.gl, streams: GlPreparedMeshes['streams'][number][] = [], done = new Set<unknown>();
+  let streamBytes = 0;
+  for (const { def, buffers } of scene.hookStreams) {
+    // Hooks that read the same attributes share their streams.
+    if (done.has(buffers)) continue;
+    done.add(buffers);
+    for (let layout = 0; layout < 2; layout++) {
+      const own = placed.filter((p) => p.layout === layout && hookMeshProblem(p.mesh, def) === null);
+      if (own.length === 0) continue;
+      const stride = strideOf(own[0].mesh.layout), size = vertices[layout]!.size / stride * def.attributeStride;
+      const old = buffers[layout];
+      let buffer = old;
+      if (buffer === null || buffer.size < size) {
+        buffer = createGlBuffer(host.record, mem, `hook ${def.name} stream ${layout}`, size, gl.ARRAY_BUFFER);
+        if (old !== null) {
+          gl.bindBuffer(gl.COPY_READ_BUFFER, old.handle);
+          gl.bindBuffer(gl.COPY_WRITE_BUFFER, buffer.handle);
+          gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, old.size);
+        }
+        streams.push({ slots: buffers as (GlBuffer | null)[], layout, buffer });
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer.handle);
+      for (const { mesh, vertex } of own) {
+        const bytes = new Uint8Array(mesh.vertexCount * def.attributeStride);
+        writeHookVertices(bytes, 0, def, mesh, 0, mesh.vertexCount);
+        gl.bufferSubData(gl.ARRAY_BUFFER, vertex.offset / stride * def.attributeStride, bytes);
+        streamBytes += bytes.byteLength;
+      }
+    }
+  }
+  return { streams, streamBytes };
 }
 
 /** The content index of the material at slot `s` as `plan` leaves the scene, for messages. */
@@ -825,7 +874,12 @@ function publishGlMeshes(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMesh
     if (m.indexBuffers[k] !== null) release(scene.mem, a.indexBuffers[k] ?? null);
   }
   if (m.arena !== scene.arena) Object.assign(a, m.arena, { geometry: Object.assign(a.geometry, m.arena.geometry) });
-  if (grew) {
+  // A hook stream made for it takes the old one's place, which the vertex arrays point at too.
+  for (const s of m.streams) {
+    release(scene.mem, s.slots[s.layout]);
+    s.slots[s.layout] = s.buffer;
+  }
+  if (grew || m.streams.length > 0) {
     for (const vao of scene.vaos) if (vao !== null) gl.deleteVertexArray(vao);
     scene.vaos.fill(null);
     scene.vaoBase.fill(-1);
@@ -844,6 +898,7 @@ function publishGlMeshes(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMesh
     edits.meshes[content] = desc;
     edits.meshRanges[content] = m.ranges[k];
     if (!edits.meshNames.has(desc.name)) edits.meshNames.set(desc.name, content);
+    markHookRows(a, edits.host.programs.hooks.list, at, desc);
   });
 }
 

@@ -22,6 +22,7 @@ import { fragmentTextures } from './material-options.ts';
 import { FEATURE_CLEARCOAT, FEATURE_SPECULAR, FEATURE_VOLUME_FADE, materialFeatures, type MaterialSet } from './materials.ts';
 import type { MeshArena } from './meshes.ts';
 import type { ShadowViews } from './shadow-views.ts';
+import { carried, type AttributeMerge } from './static-merge.ts';
 import { checkTypedRefs } from './typed-textures.ts';
 
 /** Refuses a hook whose instance fields are not the first fields of the scene's layout. */
@@ -210,6 +211,30 @@ export function writeHookVertices(out: Uint8Array, at: number, def: Pick<HookDef
     }
   }
 }
+
+/** How the static merge carries vertex attributes: the hooks of a merged mesh find them as on the meshes it was made of. */
+export const mergeAttributes: AttributeMerge = {
+  key: (mesh) => (mesh.attributes ?? []).map((a) => `${a.name}:${a.size}:${a.format ?? 'float32'}`).join(),
+  join(meshes, units) {
+    const first = meshes[units[0].mesh].attributes;
+    if (!first?.length) return {};
+    let total = 0;
+    for (const u of units) total += u.verts.length;
+    return {
+      attributes: first.map((a, k) => {
+        const bytes = attributeElementBytes(a.size, a.format), data = new Uint8Array(total * bytes);
+        let at = 0;
+        for (const u of units) {
+          const from = meshes[u.mesh].attributes![k].data;
+          for (const v of u.verts) for (let b = 0; b < bytes; b++) data[at++] = from[v * bytes + b];
+        }
+        return { ...a, data };
+      }),
+    };
+  },
+};
+
+carried.m = mergeAttributes;
 
 /** A scene's hook streams, before upload. */
 export interface HookStreamData {

@@ -74,6 +74,9 @@ export interface DrawResources {
 export interface HookDrawStreams {
   /** The engine's hook id of each custom index (forward-variants.ts FeatureTable.customHook). */
   readonly customHook: Uint8Array;
-  /** By hook id: each layout's stream, undefined for a hook that reads no attribute. */
+  /**
+   * By hook id: the stream beside each vertex buffer, by GeometryTable.vertexSlot (a scene's own by layout, then an
+   * editable scene's arena pages), undefined for a hook that reads no attribute.
+   */
   readonly byHook: readonly ((readonly (GPUBuffer | null)[]) | undefined)[];
 }

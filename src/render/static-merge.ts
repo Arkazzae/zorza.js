@@ -60,6 +60,20 @@ export interface MergeInput {
   readonly uses?: ArrayLike<number>;
 }
 
+/**
+ * How vertex attributes follow their vertices into a merged mesh, set by hook-streams.ts, which a scene with hooks
+ * loads. Without it meshes with attributes stay instanced.
+ */
+export const carried: { m?: AttributeMerge } = {};
+
+/** The vertex attributes of meshes being merged: what must agree for two to share a merged mesh, and the joined streams. */
+export interface AttributeMerge {
+  /** Names, sizes and formats in order; '' for a mesh without attributes. */
+  key(mesh: MeshDesc): string;
+  /** The attributes of the merged mesh whose vertices are `verts` of each unit's mesh, in the units' order. */
+  join(meshes: readonly MeshDesc[], units: readonly { readonly mesh: number; readonly verts: Int32Array }[]): { attributes?: MeshDesc['attributes'] };
+}
+
 /** Largest mesh, in vertices, that is merged; bigger ones are drawn as they are. */
 export const MERGE_MAX_VERTICES = 16384;
 
@@ -104,8 +118,8 @@ interface Unit {
 
 /**
  * Whether static `si` stays instanced rather than merged: its mesh is placed more than once (`uses` counts the
- * placements per mesh), skinned, over `maxVertices` vertices, or has morph targets, a secondary UV set or vertex
- * attributes of its own, or one of its materials may not be
+ * placements per mesh), skinned, over `maxVertices` vertices, has morph targets or a secondary UV set, or vertex
+ * attributes that nothing carries (`carried`) or that edits may update (`mutable`), or one of its materials may not be
  * merged. mergeStatics decides with it, and the scene build asks it ahead (which placements with a per-axis scale need
  * stretch twins).
  */
@@ -115,11 +129,11 @@ export function staysInstanced(
 ): boolean {
   const s = statics[si], m = meshes[s.mesh];
   const materialOf = (k: number): number => s.materials?.[k] ?? m.submeshes[k].material;
-  // Keep the vertex order of meshes with morph deltas, an independent material UV stream or vertex attributes of their own.
+  // Keep the vertex order of meshes with morph deltas, an independent material UV stream or attributes edits update.
   // A placement with user values keeps a record of its own (merged geometry has none to hold them), and so does one
   // that asks not to be merged (a scene edit's `merge: false`: a mesh whose vertices edits update in place).
   return !(uses[s.mesh] === 1 && !m.clusterLod && !m.clusterStream && m.layout === 'static' && m.vertexCount <= maxVertices && m.morph === undefined && m.secondaryUv === undefined
-    && !m.attributes?.length && s.user === undefined && s.fields === undefined && (s as { readonly merge?: boolean }).merge !== false
+    && !(m.attributes?.length && (!carried.m || (m as { readonly mutable?: boolean }).mutable)) && s.user === undefined && s.fields === undefined && (s as { readonly merge?: boolean }).merge !== false
     && m.submeshes.every((_, k) => mergeableMaterial(materialOf(k))));
 }
 
@@ -159,7 +173,7 @@ export function mergeStatics(input: MergeInput): MergeResult {
       const chunk = input.chunkOf ? input.chunkOf(si) : 0;
       // uv.zw is a lightmap UV on some meshes and vertex colours on others, so the two never share a merged mesh.
       const colors = m.vertexColors === true;
-      const key = `${chunk}|${material}|${tint.join(',')}|${atlas}|${lightMask}${colors ? '|c' : ''}`;
+      const key = `${chunk}|${material}|${tint.join(',')}|${atlas}|${lightMask}${colors ? '|c' : ''}${carried.m?.key(m)}`;
       let g = groups.get(key);
       if (!g) { g = { chunk, material, tint, atlas, lightMask, colors, units: [] }; groups.set(key, g); }
       g.units.push({ stat: si, mesh: s.mesh, verts: Int32Array.from(verts), local });
@@ -236,6 +250,7 @@ export function mergeStatics(input: MergeInput): MergeResult {
       aabbMin: enc.aabbMin, aabbMax: enc.aabbMax, uvMin: enc.uvMin, uvMax: enc.uvMax,
       // The colour bytes pass through decode and encode unchanged: uv1 is plain unorm16, and no lightmap moves it here.
       ...(g.colors ? { vertexColors: true } : {}),
+      ...carried.m?.join(meshes, g.units),
       submeshes: [{ firstIndex: 0, indexCount: icount, material: g.material }],
     });
     merged.push({ mesh: outMeshes.length - 1, chunk: g.chunk, material: g.material, tint: g.tint, atlas: g.atlas, lightMask: g.lightMask, sources });

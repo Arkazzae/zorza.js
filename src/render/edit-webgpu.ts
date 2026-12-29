@@ -37,7 +37,7 @@ import type { PreparedEdit } from './backend.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, writeMaterialSlots, type EditField } from './edit-apply.ts';
 import { fail } from '../core/assert.ts';
 import { placeMeshBytes, prepareStatics, publishStatics, type PreparedStatics } from './edit-statics.ts';
-import { freeArenaMesh, MESH_TABLES, moveMeshRows, placeInArena, replaceInArena, type PreparedMeshes } from './edit-arena.ts';
+import { freeArenaMesh, markHookRows, MESH_TABLES, moveMeshRows, placeInArena, replaceInArena, type PreparedMeshes } from './edit-arena.ts';
 import { forgetMesh, refreshMeshRecords } from './edit-dynamic.ts';
 import { prepareVertexUpdates, publishVertexUpdates, type VertexWrite } from './edit-updates.ts';
 import { prepareTextureWrites, writeRectangles, type PreparedWrites } from './edit-writes.ts';
@@ -58,6 +58,8 @@ import { ensureShadowHook, fillShadowDepth } from './shadow-pipelines.ts';
 import type { Renderer, RenderScene, SceneEdits } from './renderer.ts';
 import { uploadTextures } from './texture-upload.ts';
 import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget, gpuStockTextures } from './hook-streams.ts';
+import type { HookDef } from './hook-core.ts';
+import { prepareHookStreams, publishHookStreams, releasePageStreams } from './edit-hook-streams.ts';
 import { checkImpostorEdit } from './impostor-checks.ts';
 import { checkViewTargetEdit, editedStaticTargets, noteEditedStatics, noteEditedTargets } from './view-edits.ts';
 
@@ -105,10 +107,11 @@ async function prepareMeshes(
   const vertexPools = edits === null ? [] : edits.vertexPools.map(clonePool), indexPools = edits === null ? [] : edits.indexPools.map(clonePool);
   const opened: { vertex: boolean; slot: number; buffer: GPUBuffer }[] = [], held: PreparedMeshes['held'][number][] = [];
   const ranges: { vertex: ArenaRange; index: ArenaRange }[] = [];
+  const streams = prepareHookStreams(scene.dynamicResources.hookStreams), late: PreparedMeshes['late'] = [];
   if (edits === null) {
     return {
       first, descs, tables: null, ranges, vertexPools, indexPools, opened, held, arena: scene.arena, vertexPages: [], indexPages: [], indices: [],
-      free: { meshes: [], rows: [] }, replaced: [],
+      free: { meshes: [], rows: [] }, replaced: [], streams, late,
     };
   }
   const free = copyArenaFree(edits.arenaFree);
@@ -120,7 +123,7 @@ async function prepareMeshes(
     // Statics this edit removes may still draw it until it publishes.
     held.push({ vertex: true, pool: layout, range: at.vertex }, { vertex: false, pool: format, range: at.index });
   }
-  const pages = { vertexPools, indexPools, opened, vertexPages: [...edits.vertexPages], indexPages: [...edits.indexPages] };
+  const pages = { vertexPools, indexPools, opened, vertexPages: [...edits.vertexPages], indexPages: [...edits.indexPages], streams };
   // Replacements: the new bytes in ranges of their own, and the same arena index and rows rewritten (a replacement
   // keeps the submesh count); the ranges of a mesh an edit placed are given back at the publish point (the frames before
   // it draw the old mesh from them), a build mesh's stay in page 0.
@@ -131,7 +134,7 @@ async function prepareMeshes(
     const a = edits.meshArena[index] ?? -1, where = `scene edit: replaceMesh: mesh ${index} (${desc.name})`;
     if (a < 0) fail(`${where} is not in the scene`);
     const why = desc.morph !== undefined || edits.meshes[index]?.morph !== undefined ? 'has morph targets'
-      : desc.secondaryUv !== undefined ? 'has a secondary UV set' : (desc.attributes?.length ?? 0) > 0 ? 'has vertex attributes'
+      : desc.secondaryUv !== undefined ? 'has a secondary UV set'
         : base.twinGeometry[a] >= 0 && !(edits.meshes[index]?.clusterStream && desc.clusterStream) ? 'has stretch twins (SceneOptions.stretch)' : null;
     if (why !== null) fail(`${where} ${why}, which an edit does not replace yet; give the scene the mesh at createScene`);
     for (const sm of desc.submeshes) {
@@ -150,12 +153,11 @@ async function prepareMeshes(
     base = replaceInArena(base, t, a);
     replaced.push({ index, arena: a, desc, ranges: at });
   }
-  if (descs.length === 0) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, held, free, replaced, ...arenaAfter(scene, base, null, opened, free) };
+  if (descs.length === 0) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, held, free, replaced, streams, late, ...arenaAfter(scene, base, null, opened, free) };
   descs.forEach((m, k) => {
-    const why = m.morph !== undefined ? 'has morph targets' : m.secondaryUv !== undefined ? 'has a secondary UV set'
-      : (m.attributes?.length ?? 0) > 0 ? 'has vertex attributes of its own' : null;
+    const why = m.morph !== undefined ? 'has morph targets' : m.secondaryUv !== undefined ? 'has a secondary UV set' : null;
     if (why !== null) fail(`scene edit: mesh ${first + k} (${m.name}) ${why}, which an edit does not add yet; add it at createScene`);
-    // A submesh with a hooked material whose hook reads vertex attributes, which an added mesh has none of.
+    // A submesh with a hooked material: the mesh needs what its hook reads, as at createScene.
     for (const sm of m.submeshes) {
       const t = materials !== null && sm.material < materials.n ? materials.tables : scene.materials;
       const hook = t.hookOf?.[sm.material] ?? 0;
@@ -193,7 +195,7 @@ async function prepareMeshes(
   // The sort keys hold a row in KEY_GEOMETRY_BITS: rows released meshes gave back are taken first.
   const rows = after.arena.geometry.count;
   if (rows > 1 << KEY_GEOMETRY_BITS) fail(`scene edit: ${rows} geometry rows, past the ${1 << KEY_GEOMETRY_BITS} a scene draws`);
-  return { first, descs, tables, ranges, vertexPools, indexPools, opened, held, free, replaced, ...after };
+  return { first, descs, tables, ranges, vertexPools, indexPools, opened, held, free, replaced, streams, late, ...after };
 }
 
 /**
@@ -219,7 +221,7 @@ function publishMeshTable<K extends typeof MESH_TABLES[number]>(
 }
 
 /** Appends the prepared meshes to the scene's arena, in place, and hands every DrawResources the page buffers. */
-function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
+function publishMeshes(scene: RenderScene, m: PreparedMeshes, hooks: readonly (HookDef | null)[]): void {
   const edits = scene.edits;
   if (edits === null) return;
   edits.vertexPools.splice(0, edits.vertexPools.length, ...m.vertexPools);
@@ -227,6 +229,7 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
   // The page arrays as the prepare left them, in the arrays every DrawResources holds.
   edits.vertexPages.splice(0, edits.vertexPages.length, ...m.vertexPages);
   edits.indexPages.splice(0, edits.indexPages.length, ...m.indexPages);
+  publishHookStreams(scene.dynamicResources.hookStreams, m.streams);
   // The ranges it gave back, free from now on: the frames before this point drew from them, the frames after draw what
   // replaces them. A page they leave empty goes; the last submitted frame may still read it, which WebGPU allows.
   for (const h of m.held) {
@@ -234,6 +237,7 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
     const pages = h.vertex ? edits.vertexPages : edits.indexPages, slot = h.range.page * 2 + h.pool;
     release(scene.mem, pages[slot] ?? null);
     pages[slot] = null;
+    if (h.vertex) releasePageStreams(scene.mem, scene.dynamicResources.hookStreams, slot);
   }
   const t = m.tables, a = scene.arena as Mutable<MeshArena<GPUBuffer>>, base = a.submeshCount.length;
   edits.arenaFree.meshes.splice(0, edits.arenaFree.meshes.length, ...m.free.meshes);
@@ -255,8 +259,10 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
       edits.meshes[content] = desc;
       edits.meshRanges[content] = m.ranges[k];
       if (!edits.meshNames.has(desc.name)) edits.meshNames.set(desc.name, content);
+      markHookRows(a, hooks, at, desc);
     });
   }
+  for (const l of m.late) markHookRows(a, hooks, l.arena, l.desc);
   // A replaced mesh: its description and ranges as the edit leaves them, and what every live instance of it holds of
   // the mesh written again.
   for (const p of m.replaced) {
@@ -525,12 +531,14 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     // What the statics wrote: the buffers of the chunks they recorded again (made with their contents) and the bytes of
     // the meshes they put in the pools.
     if (statics !== null) {
-      for (const [o, entry] of mem.owned) if (!written.has(o) && !meshes.opened.some((p) => p.buffer === o)) uploadBytes += entry.bytes;
+      // Pages and their hook streams are room: what went into them is counted by the meshes' bytes.
+      for (const [o, entry] of mem.owned) if (!written.has(o) && !meshes.opened.some((p) => p.buffer === o) && !meshes.streams?.made.has(o)) uploadBytes += entry.bytes;
       for (const c of statics.recorded) for (const m of c.merged) uploadBytes += m.vertex.size + m.index.size;
     }
     // A grown set's groups are new objects: every chunk the statics did not record is recorded again with them.
     const regrown = materials === null || materials.grown === null ? [] : await encodeChunksAgain(r, scene, view, meshes, new Set(statics?.recorded.map((c) => c.chunk) ?? []), slicer);
     slicer.end();
+    uploadBytes += meshes.streams?.bytes ?? 0;
     const targetBits = scene.edits === null ? null : editedStaticTargets(scene.dynamic, scene.viewTargets, slotted.addStatics.descs,
       plannedMeshes(scene.edits, slotted), addedMaterials);
     return { targetBits, uploadBytes, mem, textures, materials, meshes, statics, regrown, updates: updates.writes, writes, slices: slicer.slices, longestSliceMs: slicer.longestMs };
@@ -618,7 +626,7 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
     // The first caster a vertex hook moves, or the last one gone, changes how the shadow views draw.
     if (m !== null || plan.release.materials.length > 0) bindLiveHooks(set, scene.shadows, edits.materials, edits.hooks, scene.fieldLayout?.vec4s ?? 0);
   }
-  publishMeshes(scene, prepared.meshes);
+  publishMeshes(scene, prepared.meshes, r.forward.hooks.list);
   publishVertexUpdates(r, scene, prepared.updates, plan);
   if (prepared.statics !== null) publishStatics(r, scene, prepared.statics);
   // A released mesh is one nothing draws or spawns any more: its content index leaves the scene, and the arena index and

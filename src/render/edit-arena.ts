@@ -5,6 +5,9 @@
 import { EngineError } from '../core/assert.ts';
 import type { ArenaFree, ArenaPool, ArenaRange } from './arena-pages.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
+import type { PreparedHookStreams } from './edit-hook-streams.ts';
+import type { HookDef } from './hook-core.ts';
+import { hookMeshProblem } from './hook-streams.ts';
 import { INDEX_U32, type GeometryTable, type MeshArena } from './meshes.ts';
 import { FEATURE_MIRROR, FEATURE_STRETCH } from './materials.ts';
 import { strideOf } from './vertex-layout.ts';
@@ -35,6 +38,10 @@ export interface PreparedMeshes {
   arena: MeshArena<GPUBuffer>;
   vertexPages: (GPUBuffer | null)[];
   indexPages: (GPUBuffer | null)[];
+  /** The hook streams as this edit leaves them (edit-hook-streams.ts), or null in a scene without streams. */
+  readonly streams: PreparedHookStreams | null;
+  /** Build meshes this edit uploads for the first time, by arena index: their rows are marked for hooks at publish. */
+  readonly late: { readonly arena: number; readonly desc: MeshDesc }[];
   /** The arena index of each added mesh. */
   readonly indices: readonly number[];
   /** The meshes replaced: their content and arena indices, descriptions (materials as slots) and new ranges. */
@@ -188,4 +195,24 @@ export function replaceInArena<B>(arena: MeshArena<B>, t: MeshArena<never>, a: n
   for (const key of ROW_TABLES) if (key !== 'mesh') replaceRow(key);
   for (const key of MESH_TABLES) replaceMesh(key);
   return out;
+}
+
+/**
+ * Says which hooks can draw the rows of arena mesh `a`, which now holds `mesh` (MeshArena.hookRows, checked by spawn
+ * and setMaterial): a row an edit appended or took over from a released mesh.
+ */
+export function markHookRows(arena: MeshArena<unknown>, hooks: readonly (HookDef | null)[], a: number, mesh: MeshDesc): void {
+  const rows = arena.hookRows as (Uint8Array | undefined)[] | undefined;
+  rows?.forEach((own, id) => {
+    let table = own!;
+    if (table.length < arena.geometry.count) {
+      table = new Uint8Array(arena.geometry.count);
+      table.set(own!);
+      rows[id] = table;
+    }
+    const fits = hookMeshProblem(mesh, hooks[id]!) === null ? 1 : 0;
+    const first = arena.firstGeometry[a], count = arena.submeshCount[a], twin = arena.twinGeometry[a];
+    table.fill(fits, first, first + count);
+    if (twin >= 0) table.fill(fits, twin, twin + 2 * count);
+  });
 }

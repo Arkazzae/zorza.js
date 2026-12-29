@@ -249,7 +249,7 @@ export function updateMesh(l: EditLedger, index: number, desc: MeshDesc, ctx: Le
   for (const a of meshAttributes(desc)) {
     if (a.data.byteLength !== desc.vertexCount * a.size * 4) fail(`${where}: the update's attribute '${a.name}' holds ${a.data.byteLength} bytes, not ${a.size} float32 for each of its ${desc.vertexCount} vertices`);
   }
-  // A mesh with vertex attributes or morph targets is never merged.
+  // A mutable mesh with vertex attributes, or one with morph targets, is never merged.
   const merged = old.attributes !== '' ? '' : describeStaticsOf(l, s => s.desc.mesh === index && s.desc.merge !== false);
   if (merged !== '') fail(`${where} is merged into static geometry (${merged}); place it with merge: false to update its vertices`);
   ctx.checks?.mesh?.(desc, index, l.materials.length);

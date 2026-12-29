@@ -118,7 +118,8 @@ const flag = buildMesh({
 - A mesh has at most 4 attributes and 16 floats a vertex. A name is 1 to 32 letters, digits and underscores starting with a letter, and unique in the mesh, ignoring case.
 - A name must not be a built-in input (`position`, `normal`, `tangent`, `uv`, `uv0`, `uv1`, `color`, `joints`, `weights`, `secondaryUv`, `morph`, `lightmapUv`, `instance`, in any case) or start with `gl_` or `a_`.
 - A vertex copied at a mirrored UV seam takes its values along, and so does every part `buildMeshes` splits a large mesh into.
-- Values are never moved by a transform. Once the renderer reads attributes, a mesh that has them is not merged into static geometry; it stays instanced.
+- Values are never moved by a transform, also when static geometry is merged. From 0.9.0, in a scene with hooks, statics of meshes whose attribute names, sizes and formats agree merge like other statics. A `mutable` mesh with attributes stays instanced.
+- A merged mesh is not kept for later spawns: set `SceneOptions.keepMergedSources`, or place the static with a scene edit's `merge: false`, as for any other mesh.
 - With `mutable: true`, a scene edit's `updateMesh` uploads only the vertices whose values changed in each attribute, seam copies included. `replaceMesh` and `updateMesh` keep a mesh's attribute names and sizes.
 - Packs keep the same attributes from glTF files: see `--attribute` in [Tools](../reference/tools.md#packts).
 
