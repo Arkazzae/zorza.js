@@ -174,3 +174,50 @@ test('a signal stops a long parse from outside', async () => {
   setTimeout(() => abort.abort(new Error('stop')), 5);
   await assert.rejects(parse, /stop/);
 });
+
+test('a smoothing group goes on across g and ends at o', async () => {
+  // Two faces at a right angle along the edge (0 0 0)-(1 0 0), in two groups and in two objects.
+  const faces = 'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 -1\ns 1\n';
+  const h = Math.SQRT1_2;
+  const split = await importObj(`${faces}g a\nf 1 2 3\ng b\nf 1 2 4\n`);
+  assert.equal(split.meshes.length, 2);
+  for (const mesh of split.meshes) close(decode(mesh).normals[0], [0, h, h]);
+  const objects = await importObj(`${faces}o a\nf 1 2 3\no b\nf 1 2 4\n`);
+  close(decode(objects.meshes[0]).normals[0], [0, 0, 1]);
+  close(decode(objects.meshes[1]).normals[0], [0, 1, 0]);
+});
+
+test('a second o of a used name is a second mesh', async () => {
+  const r = await importObj('v 0 0 0\nv 1 0 0\nv 1 1 0\no part\nf 1 2 3\no part\nf 1 3 2\n');
+  assert.deepEqual(r.meshes.map((m) => [m.name, decode(m).indices.length]), [['part', 3], ['part.2', 3]]);
+});
+
+test('s on and a bare s are smoothing group 1', async () => {
+  const faces = 'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 -1\n';
+  for (const s of ['s on', 's']) {
+    const d = decode((await importObj(`${faces}${s}\nf 1 2 3\ns 1\nf 1 2 4\n`)).meshes[0]);
+    assert.equal(d.positions.length, 4, s);
+    close(d.normals[0], [0, Math.SQRT1_2, Math.SQRT1_2]);
+  }
+});
+
+test('a library that is no library, and a colour with a number missing, are losses', async () => {
+  const obj = 'mtllib a.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\n';
+  const page = await importObj(obj, { resolve: () => '<!DOCTYPE html>\n<html><body>Not found</body></html>\n' });
+  assert.equal(page.meshes.length, 1);
+  assert.deepEqual(page.losses.map((l) => l.element), ['mtllib a.mtl', 'usemtl red']);
+  const two = await importObj(obj, { resolve: () => 'newmtl red\nKd 0.8 0.2\n' });
+  assert.equal(two.materials[0].color, undefined);
+  assert.ok(two.losses.some((l) => l.element === 'Kd'), JSON.stringify(two.losses));
+});
+
+test('an OBJ and MTL in Latin-1 keep names that differ in an accented letter', async () => {
+  const latin = (s: string): Uint8Array => Uint8Array.from(s, (c) => c.charCodeAt(0));
+  const obj = 'mtllib a.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nusemtl T\u00fcr\nf 1 2 3\nusemtl T\u00f6r\nf 1 2 4\n';
+  const mtl = 'newmtl T\u00fcr\nKd 1 0 0\nnewmtl T\u00f6r\nKd 0 0 1\n';
+  for (const bytes of [latin, (s: string) => new TextEncoder().encode(s)]) {
+    const r = await importObj(bytes(obj), { resolve: () => bytes(mtl) });
+    assert.deepEqual(r.materials.map((m) => [m.name, m.color]), [['T\u00fcr', [1, 0, 0]], ['T\u00f6r', [0, 0, 1]]]);
+    assert.deepEqual(r.losses.filter((l) => l.element !== 'Ni'), []);
+  }
+});

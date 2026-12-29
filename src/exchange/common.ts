@@ -121,6 +121,20 @@ export function textOf(input: Uint8Array | string): string {
 }
 
 /**
+ * As textOf, for the formats that old programs write in their own code page (OBJ and MTL): bytes that are not valid
+ * UTF-8 are read as windows-1252, so that names which differ in an accented letter stay apart.
+ */
+export function legacyTextOf(input: Uint8Array | string): string {
+  if (typeof input === 'string') return textOf(input);
+  try {
+    // The decoder takes a byte order mark off itself.
+    return new TextDecoder('utf-8', { fatal: true }).decode(input);
+  } catch {
+    return new TextDecoder('windows-1252').decode(input);
+  }
+}
+
+/**
  * The lines of a text with their numbers from 1, without splitting the whole text at once. A line ends at LF, CR LF
  * or a lone CR. Every text format is read through this.
  */

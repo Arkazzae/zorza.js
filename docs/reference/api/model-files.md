@@ -58,7 +58,10 @@ Malformed input throws an `EngineError` that names the line, or the byte offset 
 - Faces may be polygons, concave ones included. Negative indices count back from the last element so far.
 - A concave polygon of more than 2048 corners is cut as a fan from its first corner, which may fold outside the outline. A polygon that is not simple is cut as a fan in part or whole. Both are listed in the losses, each with its own message. This holds for PLY too.
 - A material name is all that follows `usemtl` or `newmtl`, without the spaces around it. Spaces inside and `#` belong to the name (`Material #25`), so a comment cannot follow a name on its line: `usemtl red # old` names the material `red # old`.
-- Vertices without `vn` take a normal from their `s` smoothing group. Without `s`, or with `s off`, faces are flat.
+- Vertices without `vn` take a normal from their `s` smoothing group, which goes on across `g` and ends at `o`. Without `s`, or with `s off`, faces are flat. `s on` and a bare `s` are group 1.
+- A second `o` with a used name starts a mesh of its own, named `part.2`.
+- An OBJ or MTL whose bytes are not valid UTF-8 is read as windows-1252 (Latin-1).
+- A library without any `newmtl`, such as a server's error page, is listed in the losses and the model loads without it. So is a colour with two numbers.
 - `vt` has its origin at the bottom left; it is flipped to the engine's top left.
 - MTL: `Kd`, `Ke`, `d`, `Tr`, `Ni`, `Pr`, `Pm`, `map_Kd`, `map_Ke`, `map_Bump` (or `bump`, `norm`) with `-bm` and `-clamp`. `Ni 1` on an opaque material is not applied. Colours are read as linear. Without `Pr`, roughness is estimated from `Ns` and `Ks`.
 - `map_Bump` is read as a tangent-space normal map. A grayscale PNG or JPEG there is a height map: it is not converted, and is listed in the losses.
