@@ -3,6 +3,7 @@
 
 import type { PointerClaim } from './pointer-claim.ts';
 import { at, locate } from './pointer-place.ts';
+import { holdTouchAction } from './touch-action.ts';
 
 /** The pointers a control holds: `count` of them, their ids and last places on the element (pointer-place.ts). */
 export interface HeldPointers {
@@ -71,8 +72,7 @@ export function listenControl(element: HTMLElement, keyTarget: EventTarget, h: C
   const keyUp = (e: Event): void => h.keyUp?.(e as KeyboardEvent);
   const blur = (): void => h.blur?.();
 
-  const touchAction = element.style.touchAction;
-  element.style.touchAction = 'none'; // the page must not scroll or zoom under a touch drag
+  const releaseTouchAction = holdTouchAction(element);
   element.addEventListener('pointerdown', down);
   element.addEventListener('pointermove', move);
   element.addEventListener('pointerup', up);
@@ -96,7 +96,7 @@ export function listenControl(element: HTMLElement, keyTarget: EventTarget, h: C
     keyTarget.removeEventListener('blur', blur);
     for (let s = 0; s < held.count; s++) if (element.hasPointerCapture(ids[s])) element.releasePointerCapture(ids[s]);
     ids[0] = ids[1] = -1; held.count = 0;
-    element.style.touchAction = touchAction;
+    releaseTouchAction();
   };
 }
 
