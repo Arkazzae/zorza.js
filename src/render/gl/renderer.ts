@@ -913,6 +913,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // The camera's light clusters, into the lights table and the frame block.
       // The block is the engine's: a scene without clusters must not keep the last scene's.
       u[F_CLUSTER_DIMS + 3] = 0;
+      // Nor the statistics, which a scene with clusters writes over.
+      stats.clustered = stats.clusterEntries = stats.clusterOverflow = stats.clusterUploadBytes = stats.cpuMs.cluster = 0;
       scene.clusters.build?.(camera, f, u, stats);
       gl.bindBuffer(gl.UNIFORM_BUFFER, frameBuffer.handle);
       if (scene.fog !== null) writeFogUniforms(f, scene.fog);

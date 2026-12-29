@@ -250,6 +250,8 @@ for (const [name, lights, options] of [
     };
     assert.equal(draw(s.scene), 1);
     assert.equal(draw(next), 0);
+    const stats = s.engine.stats;
+    assert.deepEqual([stats.clustered, stats.clusterEntries, stats.clusterOverflow, stats.clusterUploadBytes, stats.cpuMs.cluster], [0, 0, 0, 0, 0]);
     assert.equal(draw(s.scene), 1, 'and back');
     // A change of level: the old scene is gone before the new one's next frame.
     s.scene.destroy();
