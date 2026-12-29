@@ -236,13 +236,13 @@ async function pair(a: Feature, b: Feature): Promise<void> {
   const msaa = [...need][0] ?? 4;
   if (!await alone(msaa, a) || !await alone(msaa, b)) return;
   const orders = a.attach && b.attach ? [[a, b], [b, a]] : [[a, b]];
-  const outcomes: string[] = [];
+  const outcomes: string[] = [], refused: string[] = [];
   for (const order of orders) {
     const name = order.map((f) => f.id).join('+');
     const result = await render(msaa, order);
     outcomes.push(result.kind);
     if (result.kind === 'clash') continue;
-    if (result.kind === 'refused') { refusal(name, result.message); continue; }
+    if (result.kind === 'refused') { refusal(name, result.message); refused.push(result.message); continue; }
     if (result.kind === 'thrown') { finding(name, result.message); continue; }
     if (result.kind !== 'ok') continue;
     const problems = [...result.problems];
@@ -269,7 +269,8 @@ async function pair(a: Feature, b: Feature): Promise<void> {
     }
     if (problems.length > 0) finding(name, problems.join('; '));
   }
-  if (outcomes.includes('refused') && outcomes.includes('ok')) finding(`${a.id}+${b.id}`, `refused in one order only (${outcomes.join(', ')})`);
+  // A refused order is a rule only where its message names the order to use.
+  if (refused.some((m) => !/; call \w+ before \w+$/.test(m)) && outcomes.includes('ok')) finding(`${a.id}+${b.id}`, `refused in one order only (${outcomes.join(', ')})`);
 }
 
 function pairs(): [Feature, Feature | null][] {
