@@ -26,7 +26,7 @@ import {
   PARTICLE_CLOCK_BINDING, PARTICLE_KIND_BINDING, PARTICLE_SAMPLERS, particleFragmentGlsl, particleKey, particleVertexGlsl,
   UNIT_PARTICLE_DEPTH, UNIT_PARTICLE_ORDER, UNIT_PARTICLE_RECORDS, UNIT_PARTICLE_SPRITE, type ParticleGlslOptions,
 } from '../../shaders/gl/particles.glsl.ts';
-import { UNIT_AMBIENT, UNIT_LIGHTS, UNIT_OPAQUE_COLOR, UNIT_SHADOW, UNIT_VOLUME_INTERVAL, type ForwardGlslOptions } from '../../shaders/gl/forward.glsl.ts';
+import { UNIT_AMBIENT, UNIT_LIGHTS, UNIT_OPAQUE_COLOR, UNIT_SHADOW, UNIT_VOLUME_COLOR, type ForwardGlslOptions } from '../../shaders/gl/forward.glsl.ts';
 import { GL_IRRADIANCE_BOXES, GL_IRRADIANCE_SET } from '../render/gl/program-store.ts';
 import type { Kind } from './particle-kinds.ts';
 import { compileKinds, createParticleSystem, type ParticleKinds, type ParticleSystemCore, type ParticleWriter } from './particle-system.ts';
@@ -166,6 +166,7 @@ export async function createGlParticles(
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, PARTICLE_CLOCK_BINDING, clock.handle);
+    if (gridKind !== 0) scene.irradianceGrid!.bind!();
     let volumeBound = false;
     let lastKind = -1, lastProgram: GlParticleProgram | null = null;
     for (let i = 0; i < st.drawN; i++) {
@@ -176,9 +177,9 @@ export async function createGlParticles(
         gl.activeTexture(gl.TEXTURE0 + UNIT_OPAQUE_COLOR);
         gl.bindTexture(gl.TEXTURE_2D, coverage[0]);
         gl.bindSampler(UNIT_OPAQUE_COLOR, null);
-        gl.activeTexture(gl.TEXTURE0 + UNIT_VOLUME_INTERVAL);
+        gl.activeTexture(gl.TEXTURE0 + UNIT_VOLUME_COLOR);
         gl.bindTexture(gl.TEXTURE_2D, coverage[1]);
-        gl.bindSampler(UNIT_VOLUME_INTERVAL, null);
+        gl.bindSampler(UNIT_VOLUME_COLOR, null);
         volumeBound = true;
       }
       if (k !== lastKind) {
@@ -222,6 +223,8 @@ function finishParticleProgram(p: GlPrograms, s: StartedProgram): GlParticleProg
     if (at !== null) gl.uniform1i(at, unit);
   }
   p.volumeGlass?.bindGlVolumeGlass(gl, program, p.volumeDivisor);
+  const interval = gl.getUniformLocation(program, 'volumeInterval');
+  if (interval !== null) gl.uniform1i(interval, UNIT_VOLUME_COLOR);
   const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${s.label}: the program has no firstInstance uniform`);
   return { program, firstInstance, lightMask: gl.getUniformLocation(program, 'lightMask') };
 }
