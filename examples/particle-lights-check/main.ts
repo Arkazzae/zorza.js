@@ -5,16 +5,19 @@
 // a lamp's shadow, the sun's cascades (a wall with a window), the irradiance grid and probe boxes, soft and volume-faded pipelines (the grid beside them), a kind that is not lit, and two camera views.
 // ?backend=webgl2 runs it on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/particle-lights-check/index.html [--url-params backend=webgl2]
+// ?cost=1 times five variants of 50,000 particles. Add &rounds=1 to 10 (default 3).
 
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Emitter, type Engine, type LightDesc, type ParticleKindDesc, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { probeBoxes } from '../../src/render/probe-boxes.ts';
-import { check, finishChecks, readCanvas } from '../lifecycle/harness.ts';
+import { check, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
+import { measureCost } from './cost.ts';
 import { lampOnParticle, pushOnParticle, srgb8, type TwinLamp } from './twin.ts';
 
-const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+const params = new URLSearchParams(location.search);
+const BACKEND = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 /** Odd, so that one pixel's centre is the particle's. */
 const SIZE = 161;
 /** sRGB steps a pixel may differ from the twin: rounding of the 16-bit float target and of the normal. */
@@ -79,8 +82,12 @@ function near(name: string, got: number, linear: number): void {
   check(name, Math.abs(got - want) <= TOLERANCE, { got, want });
 }
 
-function lampAt(position: [number, number, number], extra: Partial<LightDesc> = {}): LightDesc {
-  return { kind: 'point', position, range: RANGE, intensity: INTENSITY, ...extra } as LightDesc;
+type Lamp = Pick<LightDesc, 'channels' | 'castShadows' | 'intensity' | 'layer'> &
+  ({ kind?: 'point' } | Pick<Extract<LightDesc, { kind: 'spot' }>, 'kind' | 'direction' | 'innerAngle' | 'outerAngle'>);
+
+function lampAt(position: [number, number, number], extra: Lamp = {}): LightDesc {
+  const lamp = { position, range: RANGE, intensity: INTENSITY };
+  return extra.kind === 'spot' ? { ...lamp, ...extra } : { kind: 'point', ...lamp, ...extra };
 }
 
 async function lamps(): Promise<void> {
@@ -88,7 +95,7 @@ async function lamps(): Promise<void> {
   check('backend', r.engine.backend === BACKEND, { backend: r.engine.backend });
   const emitter = puff(r.scene);
   check('no lamp: dark', r.pixel() === 0, { got: r.pixel() });
-  const one = (name: string, position: [number, number, number], extra: Partial<LightDesc> = {}, twin: Partial<TwinLamp> = {}): void => {
+  const one = (name: string, position: [number, number, number], extra: Lamp = {}, twin: Partial<TwinLamp> = {}): void => {
     const light = r.scene.addLight(lampAt(position, extra));
     near(name, r.pixel(), lampOnParticle({ position, intensity: INTENSITY, range: RANGE, ...twin }, AT, N));
     light.remove();
@@ -101,12 +108,12 @@ async function lamps(): Promise<void> {
   one('lamp behind: nothing', [0, 0, -2]);
   one('lamp out of range', [RANGE + 0.5, 0, 0]);
   const cone = { direction: [-1, 0, 0] as [number, number, number], inner: 0.3, outer: 0.6 };
-  const spot = { kind: 'spot', direction: cone.direction, innerAngle: cone.inner, outerAngle: cone.outer } as unknown as Partial<LightDesc>;
+  const spot: Lamp = { kind: 'spot', direction: cone.direction, innerAngle: cone.inner, outerAngle: cone.outer };
   one('spot towards it', [2, 0, 0], spot, { cone });
   one('spot half in its cone', [2, 0.95, 0], spot, { cone });
   one('spot past it', [2, 2, 0], spot, { cone });
 
-  const lamp = r.scene.addLight(lampAt([2, 0, 0], { channels: 2 } as Partial<LightDesc>));
+  const lamp = r.scene.addLight(lampAt([2, 0, 0], { channels: 2 }));
   const full = lampOnParticle({ position: [2, 0, 0], intensity: INTENSITY, range: RANGE }, AT, N);
   emitter.lightMask = 1;
   near('a lamp outside the mask gives nothing', r.pixel(), 0);
@@ -114,7 +121,7 @@ async function lamps(): Promise<void> {
   near('a lamp inside the mask', r.pixel(), full);
   lamp.remove();
 
-  const sun = r.scene.addLight({ kind: 'directional', direction: [0, 0, -1], intensity: 1, channels: 4 } as LightDesc);
+  const sun = r.scene.addLight({ kind: 'directional', direction: [0, 0, -1], intensity: 1, channels: 4 });
   emitter.lightMask = 4;
   near('a directional light inside the mask', r.pixel(), 1 / Math.PI);
   emitter.lightMask = 1;
@@ -122,7 +129,7 @@ async function lamps(): Promise<void> {
   emitter.lightMask = 0xffffffff;
   sun.remove();
 
-  const layered = r.scene.addLight(lampAt([2, 0, 0], { layer: 3 } as Partial<LightDesc>));
+  const layered = r.scene.addLight(lampAt([2, 0, 0], { layer: 3 }));
   r.scene.setLayerIntensity(3, 0.5);
   near('a lamp\'s layer at half', r.pixel(), full * 0.5);
   r.scene.setLayerIntensity(3, 1);
@@ -148,8 +155,10 @@ async function shadows(): Promise<void> {
   for (const [name, wall] of [['open', false], ['walled', true]] as const) {
     for (const kind of ['point', 'spot'] as const) {
       // A plate between the lamp and the particle, edge-on to the camera.
-      const statics: SceneContent['statics'] = wall ? [{ mesh: 0, position: [1.6, 0, 0], scale: [0.1, 1.5, 1.5] }] as unknown as SceneContent['statics'] : [];
-      const lamp = lampAt([3, 0, 0], { castShadows: true, ...(kind === 'spot' ? { kind, direction: [-1, 0, 0], innerAngle: 0.4, outerAngle: 0.6 } : {}) } as Partial<LightDesc>);
+      const statics: SceneContent['statics'] = wall ? [{ mesh: 0, position: [1.6, 0, 0], scale: [0.1, 1.5, 1.5] }] : [];
+      const lamp = lampAt([3, 0, 0], kind === 'spot'
+        ? { castShadows: true, kind, direction: [-1, 0, 0], innerAngle: 0.4, outerAngle: 0.6 }
+        : { castShadows: true });
       const r = await rig(content([lamp], statics));
       puff(r.scene);
       r.pixel();
@@ -260,9 +269,9 @@ async function unlitAndViews(): Promise<void> {
  * value is the particle's wrapped Lambert for a normal towards the camera, side-on to the sun: intensity × 1/4π.
  */
 async function sun(): Promise<void> {
-  const wall = [{ mesh: 0, position: [1.6, 3, 0], scale: [0.1, 3, 4] }, { mesh: 0, position: [1.6, -3, 0], scale: [0.1, 3, 4] }] as unknown as SceneContent['statics'];
-  const light = (extra: Partial<LightDesc> = {}): LightDesc =>
-    ({ kind: 'directional', direction: [-1, 0, 0], intensity: Math.PI, castShadows: true, ...extra }) as LightDesc;
+  const wall: SceneContent['statics'] = [{ mesh: 0, position: [1.6, 3, 0], scale: [0.1, 3, 4] }, { mesh: 0, position: [1.6, -3, 0], scale: [0.1, 3, 4] }];
+  const light = (extra: Partial<Extract<LightDesc, { kind: 'directional' }>> = {}): LightDesc =>
+    ({ kind: 'directional', direction: [-1, 0, 0], intensity: Math.PI, castShadows: true, ...extra });
   // The pixel at the centre of a particle at height y, after the cascades have been drawn.
   const at = async (y: number, lights: LightDesc[], statics: SceneContent['statics'], mask?: number): Promise<number> => {
     const r = await rig(content(lights, statics));
@@ -287,8 +296,8 @@ async function sun(): Promise<void> {
   check('dust in the beam: as without the wall', Math.abs(beam - open) <= TOLERANCE && open > dark + 20, { beam, open, dark });
   near('dust in the beam: the sun', await at(0, [light()], wall), 0.25);
   near('dust half behind the edge of the window', await at(1.5, [light()], wall), 0.125);
-  near('a sun outside the emitter\'s mask', await at(0, [light({ channels: 2 } as Partial<LightDesc>)], [], 1), 0);
-  near('past the last cascade: lit', await at(3, [light({ shadow: { distance: 3 } } as Partial<LightDesc>)], wall), 0.25);
+  near('a sun outside the emitter\'s mask', await at(0, [light({ channels: 2 })], [], 1), 0);
+  near('past the last cascade: lit', await at(3, [light({ shadow: { distance: 3 } })], wall), 0.25);
 
   // Two views, each with cascades of its own camera: the beam in one, the shadow in the other.
   const v = await rig(content([light()], wall), {}, SIZE * 2);
@@ -380,19 +389,22 @@ async function forced(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  await lamps();
-  await shadows();
-  await grid();
-  await boxes();
-  await softAndFaded();
-  await gridBesideFade();
-  await unlitAndViews();
-  await sun();
-  await forced();
+  if (params.get('cost') === '1') {
+    harness.stats.cost = await measureCost(BACKEND, Number(params.get('rounds') ?? 3));
+  } else {
+    await lamps();
+    await shadows();
+    await grid();
+    await boxes();
+    await softAndFaded();
+    await gridBesideFade();
+    await unlitAndViews();
+    await sun();
+    await forced();
+  }
   finishChecks();
-  const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
-  const tick = (): void => { h.frame++; requestAnimationFrame(tick); };
+  const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
 }
 
-main().catch((e: unknown) => { const h = (globalThis as unknown as { __zorza: { error: string | null } }).__zorza; h.error = e instanceof Error ? `${e.message}\n${e.stack}` : String(e); });
+main().catch((e: unknown) => fail(e instanceof Error ? e.stack ?? e.message : String(e)));
