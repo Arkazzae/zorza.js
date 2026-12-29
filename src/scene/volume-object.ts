@@ -18,6 +18,8 @@ export interface Volume {
   /** The light channels the box takes (VolumeDesc.lightMask). */
   get lightMask(): number;
   set lightMask(value: number);
+  /** Move the clear air before the eye (VolumeDesc.nearFade) of a box made with one; null turns it off. */
+  set nearFade(value: ArrayLike<number> | null);
   /** Change part of the pose, preserving omitted components. */
   set(pose: Partial<VolumePose>): void;
   /** Replace all R8 density bytes or a rectangular region. */
@@ -64,6 +66,7 @@ export function volumeObjects(getStorage: () => VolumeStorage | undefined): Name
       set ambient(value: ArrayLike<number> | null) { getStorage()!.fields[i].setAmbient(value); },
       get lightMask(): number { return getStorage()!.fields[i].lightMask; },
       set lightMask(value: number) { getStorage()!.fields[i].setLightMask(value); },
+      set nearFade(value: ArrayLike<number> | null) { getStorage()!.fields[i].setNearFade(value); },
       set(value) {
         if (value.position !== undefined) pose.position = value.position;
         if (value.halfSize !== undefined) pose.halfSize = value.halfSize;

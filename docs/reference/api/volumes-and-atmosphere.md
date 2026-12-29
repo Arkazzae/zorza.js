@@ -36,6 +36,7 @@ Each entry of `SceneOptions.volumes` is a `VolumeDesc`. Box indices follow decla
 | `localLightShadows` | `false` | Point and spot lights that hold a shadow view cast it in the medium. Needs `localLights: true` |
 | `glass` | `false` | Carries the volume through refracting glass in this scene |
 | `lightMask` | every channel | The light channels the box takes; see [Which lights reach a box](#which-lights-reach-a-box) |
+| `nearFade` | none | Clear air before the eye, `[from, to]` metres; see [Clear air before the eye](#clear-air-before-the-eye) |
 
 | `VolumeMedium` field | Default | Range and effect |
 | --- | --- | --- |
@@ -60,7 +61,8 @@ A bad descriptor throws `EngineError` when the scene is built:
 - `volume localLightShadows requires localLights: true`;
 - `volume ambient must be three finite linear RGB values, each 0 or more`;
 - `volume grid dimensions must be positive integers within the device texture limit`;
-- `volume smoke: lightMask must be an integer from 0 to 4294967295`, with the box's name or index.
+- `volume smoke: lightMask must be an integer from 0 to 4294967295`, with the box's name or index;
+- `volume smoke: nearFade must be [from, to] in metres with 0 <= from < to`.
 
 `scene.volumes[i].write(bytes)` replaces the full density. `scene.volumes[i].write(bytes, region)` writes a box of texels from a `Uint8Array`. The region has `x`, `y`, `z`, `width`, `height` and `depth`, and can specify `byteOffset`, `bytesPerRow` and `bytesPerSlice`. Extents and strides are checked before uploading. `scene.volumes[i].set(pose)` and `scene.volumes[i].medium = medium` update the box between frames.
 
@@ -91,6 +93,22 @@ scene.volumes.gas.lightMask = 0; // no light at all: only emission and ambient l
 - A directional light outside the mask leaves the box without a sun. No other directional light takes its place.
 - Set `lightMask` on the `Volume` between frames. No shader is compiled.
 - In a box with `localLights`, give `lightMask` in the `VolumeDesc` if you will change it later; `0xffffffff` keeps every light. Without it, a later change throws.
+
+#### Clear air before the eye
+
+Dusty air puts the same veil over a near thing as over a far one. From 0.9.0, `nearFade: [from, to]` keeps the box's medium away from the eye. There is none up to `from` metres, and it starts smoothly up to `to` metres.
+
+```ts
+const dust = { size, position: [0, 2, 0], halfSize: [6, 2, 6], medium, density, nearFade: [0.16, 2.1] };
+const scene = await engine.createScene(content, { volumes: { dust } });
+scene.volumes.dust.nearFade = [1, 4]; // or null: the medium starts at the eye
+```
+
+- The distance is measured along the view ray from the eye. Under an orthographic camera it is the view depth.
+- Set it on the `Volume` between frames. Only a box that had a `nearFade` in its `VolumeDesc` takes one; otherwise the set throws.
+- It changes what the eye sees. Sunlight still passes through the whole medium on its way to a point.
+- A box without it keeps its shader, and `addVolume` takes it as `createScene` does.
+- `volumeFade` surfaces and glass see the medium from `from` metres, spread evenly from there. A surface inside the ramp takes a little more than its share.
 
 #### Ambient light in a room
 

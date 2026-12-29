@@ -81,6 +81,12 @@ export function writeVolumeParameters(
 ): void {
   for (let i = 0; i < 16; i++) out[V_INVERSE_VIEW_PROJECTION + i] = frame.uniform[F_INV_VIEW_PROJ + i];
   out.set(field.worldToBox, V_WORLD_TO_BOX);
+  // The near fade rides in the bottom row of worldToBox, which the march never reads of an affine transform. Without a
+  // value the fade ends before the eye.
+  if (field.faded) {
+    out[V_WORLD_TO_BOX + 3] = field.ownNearFade ? field.nearFade[0] : -2;
+    out[V_WORLD_TO_BOX + 7] = field.ownNearFade ? field.nearFade[1] : -1;
+  }
   // field.medium: scattering | extinction, then emission | anisotropy.
   const medium = field.medium;
   for (let i = 0; i < 4; i++) {

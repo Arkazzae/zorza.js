@@ -100,7 +100,7 @@ export async function createGpuVolumePass(
   ];
   const layouts = variants.map((variant) => {
     const entries = marchEntries.slice();
-    if (variant !== 0) entries.push({ binding: 7, visibility: FRAGMENT, buffer: { type: 'uniform' } });
+    if (variant & 15) entries.push({ binding: 7, visibility: FRAGMENT, buffer: { type: 'uniform' } });
     if (variant & 9) entries.push(
       { binding: 8, visibility: FRAGMENT, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
       { binding: 9, visibility: FRAGMENT, sampler: { type: 'comparison' } },
@@ -148,7 +148,7 @@ export async function createGpuVolumePass(
     );
     const marching = (variant: number, layout: GPUBindGroupLayout): Promise<GPURenderPipeline> => {
       const kind = `march.${variant}${coverageEnabled ? ".coverage" : ""}`;
-      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled, (variant & 4) !== 0, (variant & 8) !== 0, (variant & 16) !== 0));
+      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled, (variant & 4) !== 0, (variant & 8) !== 0, (variant & 16) !== 0, (variant & 32) !== 0));
       return renderPipeline(cache, `${key}.${kind}`, {
         layout: pipelineLayout(cache, `${key}.${kind}`, [layout]),
         vertex: { module: march, entryPoint: 'vertex' },
@@ -287,7 +287,7 @@ export async function createGpuVolumePass(
         { binding: 4, resource: ambientCube },
         { binding: 5, resource: (fields[i].detail ?? fields[i].density).view }, { binding: 6, resource: detailSampler },
       ];
-      if (variant !== 0) entries.push({ binding: 7, resource: { buffer: renderer.frame.buffer } });
+      if (variant & 15) entries.push({ binding: 7, resource: { buffer: renderer.frame.buffer } });
       if (variant & 9) entries.push(
         { binding: 8, resource: shadowAtlas }, { binding: 9, resource: renderer.res.shadowSampler },
       );

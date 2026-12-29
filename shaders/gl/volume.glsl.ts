@@ -24,7 +24,7 @@ const localShadow = /* glsl */ `float volumeLocalShadow(uvec4 info, vec3 world, 
 }
 `;
 
-export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false, sampledLocal = false, localShadows = false, masked = false): string {
+export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false, sampledLocal = false, localShadows = false, masked = false, faded = false): string {
   const updateShadow = shadows ? /* glsl */ `
     if (volume.sunColor.w > 0.0 && i % shadowInterval == 0) {
       // As the WGSL march: one read for the interval's steps, anywhere among them by the pixel's dither.
@@ -146,7 +146,10 @@ void main() {${masked ? '\n  volumeLightMask = uint(volume.ambient.y) | (uint(vo
   vec3 boxOrigin = (volume.worldToBox * vec4(origin, 1.0)).xyz;
   vec3 boxDirection = (volume.worldToBox * vec4(rayDirection, 0.0)).xyz;
   vec2 hit = interval(boxOrigin, boxDirection);
-  float entry = max(0.0, hit.x), exit = hit.y;
+  ${faded ? `// As the WGSL march: nearFade counts from the eye, and the ray starts where the medium does.
+  float toNear = volume.march.w / dot(rayDirection, volume.cameraForward.xyz);
+  vec2 fade = vec2(volume.worldToBox[0].w, volume.worldToBox[1].w);
+  float entry = max(max(0.0, hit.x), fade.x - toNear), exit = hit.y;` : 'float entry = max(0.0, hit.x), exit = hit.y;'}
   if (stopDepth > 0.0) exit = min(exit, dot(unproject(uv, stopDepth) - origin, rayDirection));
   if (exit <= entry) {
     scattered = vec4(0.0);
@@ -167,7 +170,7 @@ void main() {${masked ? '\n  volumeLightMask = uint(volume.ambient.y) | (uint(vo
     float densityDistance = 0.0;
     for (int i = 0; i < count; i++) {
       float t = entry + ds * (float(i) + dither);
-      densityDistance += sampleDensity(boxOrigin + boxDirection * t, origin + rayDirection * t) * ds;
+      densityDistance += sampleDensity(boxOrigin + boxDirection * t, origin + rayDirection * t)${faded ? ' * smoothstep(fade.x, fade.y, t + toNear)' : ''} * ds;
       if (densityDistance * volume.scattering.w > 6.907755) break;
     }
     transmittance = exp(-densityDistance * volume.scattering.w);
@@ -186,7 +189,7 @@ void main() {${masked ? '\n  volumeLightMask = uint(volume.ambient.y) | (uint(vo
       vec3 worldPoint = origin + rayDirection * t;
       ${updateShadow}
       ${updateLocal}
-      float densitySample = sampleDensity(boxPoint, worldPoint);
+      float densitySample = sampleDensity(boxPoint, worldPoint)${faded ? ' * smoothstep(fade.x, fade.y, t + toNear)' : ''};
       if (densitySample <= 0.0) continue;
       float sigma = densitySample * volume.scattering.w;
       float stepTransmittance = exp(-sigma * ds);
