@@ -52,3 +52,15 @@ test('one grid of a set moves and uploads its header and probes', () => {
   assert.equal(packed.data[start], 100);
   assert.deepEqual(packed.data.slice(0, start), first);
 });
+
+test('bounds the grid has already are no move, so a range of probes may come with the whole grid', () => {
+  const packed = packIrradianceGrid(grid({ bounds: { min: [0.1, 0, 0], max: [2, 4, 8] } }));
+  const header = packed.data.slice(0, 16), offset = packed.data[16 + 30];
+  packed.write({ bounds: { min: [0.1, 0, 0], max: [2, 4, 8] }, irradiance, firstProbe: 1, probeCount: 2 });
+  assert.deepEqual([packed.first, packed.end], [48, 112]);
+  assert.deepEqual(packed.data.slice(0, 16), header);
+  // The probes stay where their offsets put them.
+  assert.equal(packed.data[16 + 30], offset);
+  assert.notEqual(offset, 0);
+  assert.throws(() => packed.write({ bounds: { min: [0.2, 0, 0], max: [2, 4, 8] }, irradiance, firstProbe: 1, probeCount: 2 }), /replace every probe/);
+});

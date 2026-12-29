@@ -173,6 +173,11 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
     if (data[15] === 1) data[7] = Math.fround(1 / Math.max(...spacing));
   }
   place({ min, max, inverseSpan });
+  /** Whether the grid has these bounds already, as when a caller hands on a whole grid with a range of probes. */
+  function held(bounds: IrradianceGridDesc['bounds']): boolean {
+    for (let i = 0; i < 3; i++) if (Math.fround(bounds.min[i]) !== data[i] || Math.fround(bounds.max[i]) !== data[12 + i]) return false;
+    return true;
+  }
   function write(update: IrradianceGridChange): void {
     if ('weight' in update) fail('irradianceGrid.update: a weight requires a grid set');
     if (storage === undefined && update.gridId !== undefined) fail('irradianceGrid.update: gridId requires a grid set');
@@ -187,7 +192,7 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
     if (ranged && irradiance.length !== probes * RGB_PER_PROBE) {
       fail('irradianceGrid.update: with probeCount, irradiance must hold the whole grid');
     }
-    const moved = update.bounds === undefined ? undefined : checkedBounds(update.bounds, size);
+    const moved = update.bounds === undefined || held(update.bounds) ? undefined : checkedBounds(update.bounds, size);
     if (moved !== undefined && count !== probes) fail('irradianceGrid.update: new bounds must replace every probe');
     const next = moved === undefined ? spacing : moved.inverseSpan;
     const moments = update.visibility;
