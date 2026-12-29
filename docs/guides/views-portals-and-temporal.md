@@ -162,7 +162,7 @@ const hands = await createFirstPersonLayer(scene, { visibility: 2, fovY: 0.9 });
 scene.add('rifle', { visibility: 2 });
 ```
 
-The weapon is lit and shadowed like any object at its place. See [First-person layer](../reference/api/first-person.md) for what draws it and its limits.
+The weapon is lit and shadowed like any object at its place. See [First-person layer](../reference/api/first-person.md) for what draws it and its limits. On a split screen, make [one layer for each player](../reference/api/first-person.md#several-layers), with a mask bit of its own.
 
 ## Per-view temporal antialiasing and upscaling
 

@@ -13,7 +13,7 @@ import { checkSceneOpen } from '../backend.ts';
 import { createDrawList, DRAW_FIELDS } from '../draw-list.ts';
 import { STORE_ORDER } from '../dynamic-draws.ts';
 import { variantHook } from '../forward-variants.ts';
-import { LAYER_FROM, LayerCore, layerViewProjection } from '../first-person-core.ts';
+import { LAYER_FROM, LayerCore, LayerList, layerViewProjection } from '../first-person-core.ts';
 import { F_CAMERA, F_PROJ, F_VIEWPORT, FRAME_FLOATS } from '../material-layout.ts';
 import { MV_CURRENT, MV_JITTERED, MV_PREVIOUS } from '../taa-math.ts';
 import { FRAME_BINDING } from './program-store.ts';
@@ -46,8 +46,12 @@ export interface GlLayerHost {
 /** gl/taa.ts drawMovers, as the layer calls it: draws [from, end) of the list into `fbo`, every vertex, writing depth. */
 export type GlLayerMovers = (scene: GlRenderScene, width: number, height: number, from: number, end: number, fbo: WebGLFramebuffer, force: boolean) => void;
 
+/** Every layer of one scene: they share these objects, as one view draws one of them at a time. */
 export class GlLayer {
-  readonly core: LayerCore;
+  readonly layers = new LayerList();
+  /** The layer of the view being drawn, or of the last one that drew any. */
+  core!: LayerCore;
+  private readonly backend: GlBackend;
   private readonly record: GlBackend['gl'];
   private readonly scene: GlRenderScene;
   private readonly frameBuffer: GlBuffer;
@@ -60,16 +64,15 @@ export class GlLayer {
   private fbo: WebGLFramebuffer | null = null;
   private depth: GlTexture | null = null;
   private velocityTarget: GlTexture | null = null;
-  /** Last frame's scale by velocity target, one a view, so each view's previous matrix is the one it drew with. */
-  private readonly scales = new WeakMap<GlTexture, number>();
   private released = false;
   /** The program, the vertex array and the framebuffer: deleted by remove() or with the scene. */
   private readonly handles: GlObject[] = [];
 
-  constructor(record: GlBackend['gl'], scene: GlRenderScene, core: LayerCore, lift: WebGLProgram) {
+  constructor(backend: GlBackend, scene: GlRenderScene, lift: WebGLProgram) {
+    const record = backend.particleHost.record;
+    this.backend = backend;
     this.record = record;
     this.scene = scene;
-    this.core = core;
     this.lift = lift;
     const gl = record.gl;
     this.liftLayer = gl.getUniformLocation(lift, 'layer');
@@ -91,20 +94,47 @@ export class GlLayer {
     this.handles.push(own(this.scene.mem, { gl: record.gl, label: 'first person', destroy: () => { if (!record.lost) destroy(); } }, COUNT_NONE, 0));
   }
 
+  /** Adds a layer, which the views that hold its bits draw from the next frame. */
+  add(core: LayerCore): void {
+    // Every static of a WebGL 2 scene is in the set.
+    core.refuseStatics(this.scene.dynamic, null);
+    const { record, programs, features } = this.backend.particleHost;
+    if (this.scene.readsDepth !== undefined) {
+      core.refuseReaders((v) => {
+        const hook = programs.hooks.list[variantHook(features, v)];
+        return hook?.sceneDepth !== undefined ? hook.name : undefined;
+      }, (message) => (record.onError ?? console.error)(message));
+    }
+    this.layers.add(core);
+    this.core ??= core;
+  }
+
+  /** Takes a layer off: its instances are world objects again. */
+  remove(core: LayerCore): void {
+    core.active = false;
+    this.layers.remove(core);
+  }
+
   /**
    * Before the main pass, the frame block `world` complete: takes the layer's instances out of the world's draw list and
    * puts their draws after its end, where draw and velocity find them.
    */
   begin(scene: GlRenderScene, world: Float32Array, mask: number): void {
-    const core = this.core;
-    core.active = world[F_PROJ + 15] === 0 && (mask & core.bits) !== 0;
-    // The renderer counts the triangles whether or not the layer is drawn.
-    if (!core.active) { core.triangles = 0; return; }
+    // The renderer counts the triangles whether or not a layer is drawn.
+    this.core.active = false;
+    this.core.triangles = 0;
+    const core = world[F_PROJ + 15] === 0 ? this.layers.pick(mask) : null;
+    if (core === null) return;
+    this.core = core;
     const dyn = scene.dynamic;
     core.collect(dyn, scene.arena.geometry, world, mask);
-    if (core.items === 0 && core.left === 0) { core.active = false; return; }
-    const count = core.strip(dyn);
+    const empty = core.items === 0 && core.left === 0;
+    // With one layer and nothing of it in view there is nothing to take out; another's instances may be in view.
+    if (empty && this.layers.layers.length === 1) return;
+    const count = core.strip(dyn, this.layers.owner);
     dyn.stores.write(STORE_ORDER, 0, dyn.drawOrder.buffer, 0, count * 4);
+    if (empty) return;
+    core.active = true;
     const layer = core.list, geometry = scene.arena.geometry;
     let list = dyn.list;
     // Cluster cuts make more draws than there are items and can fill the list: it grows to hold the layer's behind them.
@@ -191,8 +221,8 @@ export class GlLayer {
     layerViewProjection(mv, mv, k, near, MV_JITTERED, MV_JITTERED);
     layerViewProjection(mv, mv, k, near, MV_CURRENT, MV_CURRENT);
     // Last frame's with last frame's angle of view, so zooming moves the vectors too.
-    layerViewProjection(mv, mv, this.scales.get(velocity) ?? k, near, MV_PREVIOUS, MV_PREVIOUS);
-    this.scales.set(velocity, k);
+    layerViewProjection(mv, mv, core.scales.get(velocity) ?? k, near, MV_PREVIOUS, MV_PREVIOUS);
+    core.scales.set(velocity, k);
     if (this.fbo === null) {
       const fbo = this.fbo = gl.createFramebuffer();
       this.holds(() => gl.deleteFramebuffer(fbo));
@@ -222,7 +252,7 @@ export class GlLayer {
   release(): void {
     if (this.released) return;
     this.released = true;
-    this.core.active = false;
+    if (this.core !== undefined) this.core.active = false;
     const mem = this.scene.mem;
     for (const handle of this.handles) release(mem, handle);
     release(mem, this.frameBuffer);
@@ -231,10 +261,8 @@ export class GlLayer {
   }
 }
 
-/** zorzajs/first-person on WebGL 2: a load step. */
-export async function createGlLayer(backend: GlBackend, scene: GlRenderScene, core: LayerCore): Promise<GlLayer> {
-  // Every static of a WebGL 2 scene is in the set.
-  core.refuseStatics(scene.dynamic, null);
+/** zorzajs/first-person on WebGL 2: what the layers of a scene share. A load step. */
+export async function createGlLayer(backend: GlBackend, scene: GlRenderScene): Promise<GlLayer> {
   const { record, programs } = backend.particleHost, gl = record.gl;
   const started = startProgram(gl, 'first person depth', LIFT_VERTEX, LIFT_FRAGMENT);
   await programsSettled(gl, programs.parallel, [started], () => record.lost);
@@ -243,11 +271,5 @@ export async function createGlLayer(backend: GlBackend, scene: GlRenderScene, co
   // Nothing records the program yet.
   if (scene.mem.released) gl.deleteProgram(lift);
   checkSceneOpen(scene.mem, 'createFirstPersonLayer');
-  if (scene.readsDepth !== undefined) {
-    core.refuseReaders((v) => {
-      const hook = programs.hooks.list[variantHook(backend.particleHost.features, v)];
-      return hook?.sceneDepth !== undefined ? hook.name : undefined;
-    }, (message) => (record.onError ?? console.error)(message));
-  }
-  return new GlLayer(record, scene, core, lift);
+  return new GlLayer(backend, scene, lift);
 }

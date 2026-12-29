@@ -213,7 +213,7 @@ test("the layer's group 0 follows the scene's: made again once per swap, never p
   });
 });
 
-test('antialiasing turned on before the layer is made moves it; turned on after, it compiles nothing', async () => {
+test('antialiasing turned on before the layer is made or after it moves the layer, with no late compile', async () => {
   for (const after of [false, true]) {
     await withEngine(async (engine, _fake, passes) => {
       const { scene, camera } = await populate(engine);
@@ -226,7 +226,8 @@ test('antialiasing turned on before the layer is made moves it; turned on after,
       passes.length = 0;
       draw(engine, scene, camera);
       assert.ok(passes.includes('first person'), passes.join());
-      assert.equal(passes.includes('first person velocity'), !after, passes.join());
+      assert.ok(passes.includes('first person velocity'), `${after}: ${passes.join()}`);
+      assert.equal(engine.stats.lateCompiles, 0);
     });
   }
 });
@@ -392,10 +393,10 @@ test('the layer is refused with a reason', async () => {
     await refused({ ...options, fovY: 4 }, /fovY/);
     await refused({ ...options, near: 0 }, /near/);
     const [first, second] = [createFirstPersonLayer(scene, options), createFirstPersonLayer(scene, options)];
-    await assert.rejects(second, /already has/);
+    await assert.rejects(second, /shares a bit with a layer of the scene whose visibility is 2/);
     const layer = await first;
     assert.throws(() => { layer.fovY = Number.NaN; }, /fovY/);
-    await refused(options, /already has/);
+    await refused({ ...options, visibility: 6 }, /visibility 6 shares a bit .* visibility is 2/);
     const marked = await engine.createScene({ ...content(), statics: [{ mesh: 2, position: [0, 0, -5], visibility: 2 }] });
     await assert.rejects(createFirstPersonLayer(marked, options), /static/);
     const gone = createFirstPersonLayer(await engine.createScene(content()), options);

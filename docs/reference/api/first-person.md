@@ -17,7 +17,7 @@ A dynamic instance is in the layer when all its visibility bits are the layer's.
 
 ## `createFirstPersonLayer`
 
-`createFirstPersonLayer(scene: Scene, options: FirstPersonOptions): Promise<FirstPersonLayer>` is a load step. Await it before the first frame that should use it. A scene holds one layer.
+`createFirstPersonLayer(scene: Scene, options: FirstPersonOptions): Promise<FirstPersonLayer>` is a load step. Await it before the first frame that should use it. Call it once for each layer: a scene may hold several, for [split screen](#several-layers).
 
 <!-- members: zorzajs/first-person FirstPersonOptions -->
 | Field | Type | Default | Range and effect |
@@ -26,7 +26,7 @@ A dynamic instance is in the layer when all its visibility bits are the layer's.
 | `fovY` | `number` | required | The layer's vertical field of view in radians, over 0 and under π |
 | `near` | `number` | `0.01` | The layer's near plane in metres, positive. The world keeps its camera's |
 
-It throws for a destroyed scene, a second layer, an unknown option, a value out of range and a static placement with one of the layer's bits. A scene edit that places such a static is refused the same way.
+It throws for a destroyed scene, a bit another layer holds, an unknown option, a value out of range and a static placement with one of the layer's bits. A scene edit that places such a static is refused the same way.
 
 <!-- members: zorzajs/first-person FirstPersonLayer -->
 | Member | Type | Effect |
@@ -39,9 +39,26 @@ It throws for a destroyed scene, a second layer, an unknown option, a value out 
 
 Use `toWorld` for what starts at the weapon but belongs to the world, such as a tracer or smoke at the muzzle.
 
+## Several layers
+
+Split screen takes one layer and one mask bit for each player. No two layers may share a bit, so there is room for 31.
+
+```ts
+const hands = [2, 4].map((visibility) => createFirstPersonLayer(scene, { visibility, fovY: 0.9 }));
+await Promise.all(hands);
+const views = await engine.prepareViews(scene, [
+  { camera: left, mask: 1 | 2, rect: leftHalf },
+  { camera: right, mask: 1 | 4, rect: rightHalf },
+]);
+```
+
+A view or frame draws one layer: the one whose bits its mask holds. A mask that holds none draws none. A mask that holds several draws the first made of them and leaves the others' instances out, and a development build warns once. The default mask holds every bit.
+
+Each view keeps the motion of its own hands, with `temporalScale: 1` or the upscaler. The layers share their GPU memory, so one more layer takes none.
+
 ## What draws it
 
-- A perspective camera that draws into the canvas, with a view mask that holds the layer's bits.
+- A perspective camera that draws into the canvas, with a view mask or `camera.mask` that holds the layer's bits.
 - A view into a texture, such as a mirror, draws the instances as world objects, with its own angle of view.
 - An orthographic camera draws them as world objects.
 
@@ -58,5 +75,4 @@ Use `toWorld` for what starts at the weapon but belongs to the world, such as a 
 - Decals (`zorzajs/decals`) do not mark the instances of the layer.
 - Volumes (`zorzajs/volumes`) are composited before the layer, so a medium never dims or hides its instances.
 - Ambient occlusion and screen reflections (`zorzajs/screen-effects`) are drawn before the layer. Its instances get neither, hide nothing from them and are not in reflections.
-- Make the layer after antialiasing is on, else its instances keep the camera's motion vectors. After turning `engine.post.taa` on, call `remove()` and make the layer again.
-- `createUpscaler` may come before the layer or after it, for any scene of the engine.
+- `engine.post.taa`, views with `temporalScale` and `createUpscaler` may come before the layer or after it. On WebGPU, the motion of a layer made first may take a few frames to arrive.

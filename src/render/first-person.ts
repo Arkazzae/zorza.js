@@ -19,7 +19,7 @@ import { encodeDraws } from './draw-list-webgpu.ts';
 import type { DrawResources } from './draw-list.ts';
 import { variantHook } from './forward-variants.ts';
 import { STORE_ORDER } from './dynamic-draws.ts';
-import { LAYER_FROM, LayerCore, layerViewProjection } from './first-person-core.ts';
+import { LAYER_FROM, LayerCore, LayerList, layerViewProjection } from './first-person-core.ts';
 import { executeForwardPass, prepareSplit, type ForwardPass } from './forward-pass.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import { LIGHT_FLOATS } from './lights.ts';
@@ -62,12 +62,13 @@ interface Lift {
 /** shaders/decals.wgsl.ts DECAL_DATA_BINDING, not imported: the decals' text is not the layer's to load. */
 const DECAL_DATA = 12;
 
+/** Every layer of one scene: a view draws one of them in its own submission, so they share these objects. */
 export class WebGpuLayer {
-  readonly core: LayerCore;
+  readonly layers = new LayerList();
+  /** The layer of the view being drawn, or of the last one that drew any. */
+  core!: LayerCore;
   private readonly r: Renderer;
   private readonly scene: RenderScene;
-  /** Last frame's scale of each temporal resolve, so its previous matrix is the one it drew with. */
-  private readonly scales = new WeakMap<TaaFrame, number>();
   private readonly frameBuffer: GPUBuffer;
   private readonly cellBuffer: GPUBuffer;
   private readonly lightBuffer: GPUBuffer;
@@ -89,15 +90,16 @@ export class WebGpuLayer {
   private readonly movers = new Map<TaaFrame['cache'], TaaMovers>();
   /** The velocity pass of each temporal frame, its depth as large as that frame. */
   private readonly passes = new Map<TaaFrame, { depth: GPUTexture; color: GPUTextureView; desc: GPURenderPassDescriptor }>();
+  /** Movers being made, so that a layer and a temporal frame that load together make one set. */
+  private readonly preparing = new Map<TaaFrame['cache'], Promise<void>>();
   private released = false;
   private readonly drawColor: GPURenderPassColorAttachment = { view: undefined as unknown as GPUTextureView, loadOp: 'load', storeOp: 'store' };
   private readonly drawDepth: GPURenderPassDepthStencilAttachment = { view: undefined as unknown as GPUTextureView, depthLoadOp: 'load', depthStoreOp: 'store' };
   private readonly drawDesc: GPURenderPassDescriptor = { label: 'first person', colorAttachments: [this.drawColor], depthStencilAttachment: this.drawDepth };
 
-  private constructor(r: Renderer, scene: RenderScene, core: LayerCore, lift: GPURenderPipeline, store: GPURenderPipeline, depthLayout: GPUBindGroupLayout) {
+  private constructor(r: Renderer, scene: RenderScene, lift: GPURenderPipeline, store: GPURenderPipeline, depthLayout: GPUBindGroupLayout) {
     this.r = r;
     this.scene = scene;
-    this.core = core;
     this.liftPipeline = lift;
     this.storePipeline = store;
     this.depthLayout = depthLayout;
@@ -129,7 +131,7 @@ export class WebGpuLayer {
   }
 
   /** Load work: the two depth pipelines and, where temporal antialiasing is loaded, the layer's movers. */
-  static async create(r: Renderer, scene: RenderScene, core: LayerCore): Promise<WebGpuLayer> {
+  static async create(r: Renderer, scene: RenderScene): Promise<WebGpuLayer> {
     const cache = r.cache, samples = r.forward.sampleCount;
     beginLoad(cache);
     let pipelines: GPURenderPipeline[], layout: GPUBindGroupLayout;
@@ -149,7 +151,7 @@ export class WebGpuLayer {
     } finally {
       endLoad(cache);
     }
-    const layer = new WebGpuLayer(r, scene, core, pipelines[0], pipelines[1], layout);
+    const layer = new WebGpuLayer(r, scene, pipelines[0], pipelines[1], layout);
     // An upscaler made later, for whichever scene, finds the layer here; it leaves with its scene.
     const layers = r.firstPersonLayers ??= new Set();
     layers.add(layer);
@@ -161,20 +163,47 @@ export class WebGpuLayer {
     return layer;
   }
 
+  /** Adds a layer, which the views that hold its bits draw from the next frame. */
+  add(core: LayerCore): void {
+    core.refuseStatics(this.scene.dynamic, this.scene.world.chunkVisibility);
+    const r = this.r;
+    if (this.scene.depth !== undefined) {
+      core.refuseReaders((v) => {
+        const hook = r.forward.hooks.list[variantHook(r.forward.features, v)];
+        return hook?.sceneDepth !== undefined ? hook.name : undefined;
+      }, r.reportError);
+    }
+    this.layers.add(core);
+    this.core ??= core;
+  }
+
+  /** Takes a layer off: its instances are world objects again. */
+  remove(core: LayerCore): void {
+    core.active = false;
+    this.layers.remove(core);
+  }
+
   /**
    * In place of the main pass (RenderScene.firstPerson): the world's main pass without the layer's instances, then the
    * layer over it. A view into a texture draws them as the world objects they are.
    */
   readonly main: typeof executeForwardPass = (pass, encoder, world, vis, dyn, dynResources, t) => {
-    const core = this.core, scene = this.scene, run = scene.occlusion ?? executeForwardPass, frame = this.r.frame.f32;
-    core.active = !t.copySource && frame[F_PROJ + 15] === 0 && (pass.lineMask & core.bits) !== 0;
-    if (!core.active) return run(pass, encoder, world, vis, dyn, dynResources, t);
-    const glass = core.collect(dyn, scene.arena.geometry, frame, pass.lineMask);
-    if (core.items === 0 && core.left === 0) return run(pass, encoder, world, vis, dyn, dynResources, t);
-    const count = core.strip(dyn);
+    const scene = this.scene, run = scene.occlusion ?? executeForwardPass, frame = this.r.frame.f32, mask = pass.lineMask;
+    this.core.active = false;
+    this.core.triangles = 0;
+    const core = !t.copySource && frame[F_PROJ + 15] === 0 ? this.layers.pick(mask) : null;
+    if (core === null) return run(pass, encoder, world, vis, dyn, dynResources, t);
+    this.core = core;
+    const glass = core.collect(dyn, scene.arena.geometry, frame, mask);
+    const empty = core.items === 0 && core.left === 0;
+    // With one layer and nothing of it in view there is nothing to take out; another's instances may be in view.
+    if (empty && this.layers.layers.length === 1) return run(pass, encoder, world, vis, dyn, dynResources, t);
+    const count = core.strip(dyn, this.layers.owner);
     // A water takes the opaque picture again for the glass it finds in the draw list, which the layer's has just left.
     if (glass) dyn.blendedGlassVisible = true;
     dyn.stores.write(STORE_ORDER, 0, dyn.drawOrder.buffer, 0, count * 4);
+    if (empty) return run(pass, encoder, world, vis, dyn, dynResources, t);
+    core.active = true;
     this.upload();
     // The layer's glass reads the opaque colour, which only a split main pass makes. A medium splits it too: it is then
     // composited between the parts, before the layer, whatever else is in view.
@@ -197,7 +226,8 @@ export class WebGpuLayer {
 
   private split(pass: ForwardPass, t: RenderTargets, glass: boolean): void {
     const r = this.r, scene = this.scene, depthStore = pass.depth.depthStoreOp!;
-    prepareSplit(r.device, r.cache, r.mem, pass, t, r.post, scene.split, r.knobs, false, glass, glass ? scene.roughGlass?.mipPipeline ?? null : null);
+    // A camera view's targets take what they lack from its list's memory, which fpass.volumeMemory names.
+    prepareSplit(r.device, r.cache, pass.volumeMemory ?? r.mem, pass, t, r.post, scene.split, r.knobs, false, glass, glass ? scene.roughGlass?.mipPipeline ?? null : null);
     if (pass.split) pass.depthB.depthStoreOp = depthStore;
   }
 
@@ -329,12 +359,26 @@ export class WebGpuLayer {
 
   /**
    * The layer's movers for the temporal frame `tf`: that frame's, drawing every vertex, writing a depth of their own.
-   * Load work, from createFirstPersonLayer and createUpscaler only: a layer made while antialiasing is off keeps the
-   * camera's vectors, so that no frame compiles.
+   * Load work, from createFirstPersonLayer, createUpscaler and the first frame that finds them missing: antialiasing
+   * turned on after the layer and camera views' frames keep the camera's vectors until they arrive.
    */
-  async prepareMovers(tf: TaaFrame): Promise<void> {
-    if (this.released || this.movers.has(tf.cache)) return;
+  prepareMovers(tf: TaaFrame): Promise<void> {
+    let made = this.preparing.get(tf.cache);
+    if (made === undefined) this.preparing.set(tf.cache, made = this.loadMovers(tf));
+    return made;
+  }
+
+  private requestMovers(tf: TaaFrame): void {
+    if (this.preparing.has(tf.cache)) return;
+    this.prepareMovers(tf).catch((error: unknown) => {
+      if (!this.released && !this.r.mem.released) this.r.reportError(`createFirstPersonLayer: could not prepare the layer's motion (${String(error)})`);
+    });
+  }
+
+  private async loadMovers(tf: TaaFrame): Promise<void> {
+    if (this.released || this.scene.mem.released) return;
     await createTaaMovers(tf, this.r.mem, this.r.forward);
+    if (this.released || this.scene.mem.released) return;
     beginLoad(tf.cache);
     let movers: TaaMovers;
     try {
@@ -368,15 +412,16 @@ export class WebGpuLayer {
    */
   velocity(tf: TaaFrame, encoder: GPUCommandEncoder, rw: number, rh: number): void {
     const core = this.core, main = tf.movers, m = this.movers.get(tf.cache);
-    if (m === undefined || !core.active || core.glassStart === 0 || main === null || main.prevGroup === null) return;
+    if (!core.active || core.glassStart === 0 || main === null || main.prevGroup === null) return;
+    if (m === undefined) { this.requestMovers(tf); return; }
     const device = this.r.device;
     const v = m.viewData, from = main.viewData, near = core.near;
     v.set(from);
     layerViewProjection(v, from, core.scale, near, VV_JITTERED, VV_JITTERED);
     layerViewProjection(v, from, core.scale, near, VV_CURRENT, VV_CURRENT);
     // Last frame's with last frame's angle of view, so zooming moves the vectors too.
-    layerViewProjection(v, from, this.scales.get(tf) ?? core.scale, near, VV_PREVIOUS, VV_PREVIOUS);
-    this.scales.set(tf, core.scale);
+    layerViewProjection(v, from, core.scales.get(tf) ?? core.scale, near, VV_PREVIOUS, VV_PREVIOUS);
+    core.scales.set(tf, core.scale);
     const fr = main.frame, fu = main.frameU32;
     if (fr !== null && fu !== null) { v[VV_HOOK] = fr[F_TIME]; v[VV_HOOK + 1] = fu[F_COUNTS + 3]; v[VV_HOOK + 2] = fr[F_SHADOW_ATLAS + 2]; }
     device.queue.writeBuffer(m.viewParams, 0, v.buffer, v.byteOffset, v.byteLength);
@@ -392,7 +437,7 @@ export class WebGpuLayer {
   release(): void {
     if (this.released) return;
     this.released = true;
-    this.core.active = false;
+    if (this.core !== undefined) this.core.active = false;
     this.r.firstPersonLayers!.delete(this);
     const mem = this.scene.mem;
     for (const x of [this.frameBuffer, this.cellBuffer, this.lightBuffer, this.depthParams, this.noDecals]) release(mem, x);
@@ -403,16 +448,9 @@ export class WebGpuLayer {
 }
 
 
-/** zorzajs/first-person on WebGPU: a load step. */
-export async function createWebGpuLayer(r: Renderer, scene: RenderScene, core: LayerCore): Promise<WebGpuLayer> {
-  core.refuseStatics(scene.dynamic, scene.world.chunkVisibility);
-  if (scene.depth !== undefined) {
-    core.refuseReaders((v) => {
-      const hook = r.forward.hooks.list[variantHook(r.forward.features, v)];
-      return hook?.sceneDepth !== undefined ? hook.name : undefined;
-    }, r.reportError);
-  }
-  const layer = await WebGpuLayer.create(r, scene, core);
+/** zorzajs/first-person on WebGPU: what the layers of a scene share. A load step. */
+export async function createWebGpuLayer(r: Renderer, scene: RenderScene): Promise<WebGpuLayer> {
+  const layer = await WebGpuLayer.create(r, scene);
   checkSceneOpen(scene.mem, 'createFirstPersonLayer');
   return layer;
 }
