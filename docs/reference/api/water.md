@@ -92,4 +92,8 @@ Waters are drawn after the opaque surfaces and before volumes, glass and blended
 - A water cannot be picked, and casts and receives no shadow.
 - One water does not reflect or refract another.
 
-A water costs a split main pass, one draw and one uniform upload when a field changes. A view in which no water is visible takes none of it.
+## Cost
+
+The waters in a view share one split of the main pass. Each visible surface takes one draw. On WebGPU without MSAA, a second draw writes its depth. The engine uploads a water's uniforms when a field changes.
+
+When the camera's near plane dips below the surface within a water's bounds, the engine adds two full-screen draws for that water. The first applies absorption and the second adds scattered light. If the view misses all the waters, the engine skips the water pass.
