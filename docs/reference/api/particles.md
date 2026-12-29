@@ -106,6 +106,6 @@ A scene has no fixed limit on its number of kinds; each takes its own buffers, 3
 | `align`, `stretch` | `'camera'`, `0` | `'camera'` or `'velocity'` (length extended by `speed × stretch` m) |
 | `blend`, `sort` | `'additive'`, `false` | `'additive'` or `'premultiplied'`; `sort: true` sorts live particles per emitter on CPU |
 | `texture`, `sheet` | none | Texture index in `SceneContent.textures`; sprite sheet `{ columns, rows, frames?, fps?, randomStart? }` |
-| `soft` | `0` | Depth fade distance in meters (`high`/`ultra` tiers) |
+| `soft` | `0` | Depth fade distance in meters (`high`/`ultra` tiers with MSAA: with `msaa: 1`, as the [upscaler](upscale.md) asks, edges stay hard) |
 | `lit`, `fog` | `false`, `true` | [Shade with the scene's light](#lit-particles); apply scene fog |
 | `forces` | `false` | Take the scene's [pushes and swirls](#forces) |
