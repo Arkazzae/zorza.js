@@ -18,7 +18,7 @@ import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK, type ScreenPassDesc } from '../hook-core.ts';
 import { BEFORE_VOLUMES, planScreenChain, type PlannedPass, type ScreenChainPlan } from '../screen-chain-plan.ts';
 import type { ScreenHookDef } from '../screen-hooks.ts';
-import { atOutputSize, chainValues, historyHolds, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type SceneChain } from '../screen-chain-shared.ts';
+import { atOutputSize, chainValues, historyHolds, isLate, KeptViews, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type KeptView, type SceneChain } from '../screen-chain-shared.ts';
 import { glslIdentifiers } from './identifiers.ts';
 import { DEPTH_PASS_FRAME_BINDING } from './screen-depth-pass.ts';
 import { glScreenDecls, glScreenParamsBlock } from './screen-decls.ts';
@@ -87,7 +87,12 @@ vec4 screenInputRead${k}(vec2 uv) {
     const value = !color ? '' : written === packed ? `decodeScene(screenInputTap${k}(uv).rgb), `
       : written ? 'stored / max(1.0 - max(stored.r, max(stored.g, stored.b)), 1.0 / 256.0), ' : `screenInputTap${k}(uv).rgb, `;
     const stored = written && !packed ? `  vec3 stored = screenInputTap${k}(uv).rgb;\n` : '';
-    const read = s.history
+    // '<pass>@last': the stored four values (a colour decoded), zeros while there are none or a value is not finite.
+    const last = `  if (screenRects[${HEAD + k}].z == 0.0) { return vec4(0.0); }
+  vec4 value = screenInputTap${k}(uv);
+  if (any(equal(floatBitsToUint(value) & uvec4(0x7f800000u), uvec4(0x7f800000u)))) { return vec4(0.0); }
+  return ${color ? `vec4(${value}value.a)` : 'value'};`;
+    const read = s.last ? last : s.history
       ? `  if (screenRects[${HEAD + k}].z == 0.0) { return vec4(0.0); }
   return vec4(${color ? value : `screenInputTap${k}(uv).rgb, `}1.0);`
       : color ? `  return vec4(${value}screenInputTap${k}(uv).a);` : `  return screenInputTap${k}(uv);`;
@@ -240,7 +245,10 @@ interface PassProgram {
 class ViewState implements GlChainRun {
   width = 0; height = 0; canvasWidth = 0; canvasHeight = 0; color: GlTexture | null = null;
   slots: (Target | null)[] = [];
-  histories: (Target[] | null)[] = [];
+  /** The two textures of each pass that has a pair. */
+  histories: (readonly Target[] | null)[] = [];
+  /** The store of this view's kept passes, or null in a chain that keeps none. */
+  kept: KeptView<Target> | null = null;
   screen: Target | null = null;
   display: WebGLFramebuffer | null = null;
   parity = 0;
@@ -276,7 +284,7 @@ class ViewState implements GlChainRun {
   /** Makes the view's targets for the sizes of `targets`, releasing those it had. */
   allocate(targets: Targets): void {
     for (const s of this.slots) this.free(s);
-    for (const h of this.histories) if (h !== null) for (const t of h) this.free(t);
+    for (const [i, h] of this.histories.entries()) if (h !== null && !this.chain.plan.passes[i].keep) for (const t of h) this.free(t);
     this.free(this.screen);
     this.slots = []; this.histories = []; this.screen = null; this.display = null;
     const { plan } = this.chain, size = this.chain.size;
@@ -287,11 +295,12 @@ class ViewState implements GlChainRun {
       targetSize(s, s.display ? this.canvasWidth : targets.width, s.display ? this.canvasHeight : targets.height, size, 0);
       return this.chain.target(this.mem, `screen chain ${i}`, s.format, s.display, size[0], size[1]);
     });
-    this.histories = plan.passes.map((p) => {
-      if (!p.history || !runsIn(p, this.intoTexture)) return null;
+    this.histories = plan.passes.map((p, i) => {
+      if (!p.pair || !runsIn(p, this.intoTexture)) return null;
       const late = p.stage === 'after-output';
       targetSize(p, late ? this.canvasWidth : targets.width, late ? this.canvasHeight : targets.height, size, 0);
-      const make = (): Target => this.chain.target(this.mem, `screen history ${p.name}`, p.format, late, size[0], size[1]);
+      const make = (mem = this.mem): Target => this.chain.target(mem, `screen history ${p.name}`, p.format, late, size[0], size[1]);
+      if (p.keep) { const m = this.chain.sceneMem; return this.kept!.pairs[i] ??= [make(m), make(m)]; }
       return [make(), make()];
     });
     if (plan.afterOutput && !this.intoTexture) {
@@ -309,7 +318,7 @@ class ViewState implements GlChainRun {
         // Its readers must not see an earlier frame's motion. A pass on the scene colour just leaves it as it is.
         if (!p.writesColor) {
           const gl = this.chain.owner.gl;
-          gl.bindFramebuffer(gl.FRAMEBUFFER, this.slots[p.slot]!.fbo);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, p.pair ? this.histories[i]![this.parity].fbo : this.slots[p.slot]!.fbo);
           gl.clearBufferfv(gl.COLOR, 0, NO_MOTION);
         }
         continue;
@@ -334,7 +343,8 @@ class ViewState implements GlChainRun {
       color = copy;
     } else {
       w = this.used[i * 2]; h = this.used[i * 2 + 1];
-      into = pass.history ? this.histories[i]![this.parity].fbo : this.slots[pass.slot]!.fbo;
+      into = pass.pair ? this.histories[i]![this.parity].fbo : this.slots[pass.slot]!.fbo;
+      if (pass.keep) this.kept!.written[i] = 1;
       color = late ? this.screen!.texture.handle : this.color!.handle;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, into);
@@ -349,7 +359,7 @@ class ViewState implements GlChainRun {
       else if (motion && u === 2 + sources) texture = this.temporal!.velocityTexture();
       else if (u > 1) {
         const s = pass.sources[u - 2], source = plan.passes[s.pass];
-        texture = s.pass === BEFORE_VOLUMES ? this.targets!.opaque!.handle : (source.history ? this.histories[s.pass]![s.history ? this.parity ^ 1 : this.parity] : this.slots[source.slot]!).texture.handle;
+        texture = s.pass === BEFORE_VOLUMES ? this.targets!.opaque!.handle : (source.pair ? this.histories[s.pass]![isLate(s) ? this.parity ^ 1 : this.parity] : this.slots[source.slot]!).texture.handle;
       }
       gl.activeTexture(gl.TEXTURE0 + u);
       gl.bindSampler(u, u === 1 ? null : chain.sampler);
@@ -403,6 +413,8 @@ class Chain implements GlScreenChain {
     renderWidth: 0, renderHeight: 0, width: 0, height: 0,
   };
   private readonly views = new WeakMap<Targets, ViewState>();
+  private readonly keeps: KeptViews<Target> | null;
+  readonly sceneMem: GpuMemory;
   private canvasTargets: Targets | null = null;
   readonly size = new Int32Array(2);
   readonly params: ({ readonly handle: WebGLBuffer } | null)[];
@@ -421,6 +433,8 @@ class Chain implements GlScreenChain {
     this.owner = owner;
     this.plan = plan;
     this.programs = programs;
+    this.sceneMem = mem;
+    this.keeps = plan.passes.some((p) => p.keep) ? new KeptViews(plan.passes.length) : null;
     this.context = context;
     const gl = owner.gl;
     this.params = plan.passes.map((p) => {
@@ -516,13 +530,17 @@ class Chain implements GlScreenChain {
     v.temporal = at.temporal ?? null;
     v.targets = targets;
     let made = false;
-    if (v.width !== targets.width || v.height !== targets.height || v.canvasWidth !== at.width || v.canvasHeight !== at.height || v.color !== targets.color) {
+    // A view's targets keep their place among the views for as long as the list does, the canvas's for the scene.
+    const kept = this.keeps === null ? null : this.keeps.next(frame, at.intoTexture);
+    if (v.kept !== kept || v.width !== targets.width || v.height !== targets.height || v.canvasWidth !== at.width || v.canvasHeight !== at.height || v.color !== targets.color) {
+      v.kept = kept;
       v.width = targets.width; v.height = targets.height; v.canvasWidth = at.width; v.canvasHeight = at.height; v.color = targets.color;
       v.allocate(targets);
       made = true;
     }
     v.holds = historyHolds(v.key, at.frame, at.camera, at.cuts, at.continuous) && !made && !at.fresh;
-    v.parity ^= 1;
+    // Kept textures outlive a view's targets, so their turn is the store's.
+    v.parity = kept === null ? v.parity ^ 1 : (kept.parity ^= 1);
     v.renderWidth = at.renderWidth; v.renderHeight = at.renderHeight;
     this.rectangles(v, at);
     return v;
@@ -542,11 +560,13 @@ class Chain implements GlScreenChain {
       data[0] = at.x; data[1] = at.y;
       data[4] = full ? at.width : at.renderWidth; data[5] = full ? at.height : at.renderHeight;
       for (let k = 0; k < pass.sources.length; k++) {
-        const s = pass.sources[k], j = (HEAD + k) * 4, size = s.history ? v.before : used;
+        const s = pass.sources[k], j = (HEAD + k) * 4, late = isLate(s);
+        // A kept output has a fixed size and is there whenever it was ever drawn.
+        const stays = late && passes[s.pass].keep, size = late && !stays ? v.before : used;
         // The picture before the volumes is at render size, whatever the passes work at.
         const before = s.pass === BEFORE_VOLUMES;
         data[j] = before ? v.renderWidth : size[s.pass * 2]; data[j + 1] = before ? v.renderHeight : size[s.pass * 2 + 1];
-        data[j + 2] = s.history && v.holds ? 1 : 0;
+        data[j + 2] = late && (stays ? v.kept!.written[s.pass] === 1 : v.holds) ? 1 : 0;
       }
     }
   }

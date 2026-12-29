@@ -17,7 +17,7 @@ import type { ScreenPassDesc } from './hook-core.ts';
 import type { PostChain } from './post-chain.ts';
 import { initDepthResolve } from './post-depth-pass.ts';
 import { BEFORE_VOLUMES, planScreenChain, type PlannedPass, type ScreenChainPlan } from './screen-chain-plan.ts';
-import { atOutputSize, chainValues, historyHolds, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type SceneChain } from './screen-chain-shared.ts';
+import { atOutputSize, chainValues, historyHolds, isLate, KeptViews, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type KeptView, type SceneChain } from './screen-chain-shared.ts';
 import { SCREEN_DEPTH_FUNCTIONS, screenStructs, type ScreenHookDef } from './screen-hooks.ts';
 import type { RenderTargets } from './targets.ts';
 
@@ -65,6 +65,10 @@ fn screenInputTap${k}(uv: vec2f) -> vec4f ${tap(`screenInput${k}`, `post[${HEAD 
 ${s.history ? `fn screenInputRead${k}(uv: vec2f) -> vec4f {
   if (post[${HEAD + k}].z == 0.0) { return vec4f(0.0); }
   return vec4f(screenInputTap${k}(uv).rgb, 1.0);
+}` : s.last ? `fn screenInputRead${k}(uv: vec2f) -> vec4f {
+  if (post[${HEAD + k}].z == 0.0) { return vec4f(0.0); }
+  let value = screenInputTap${k}(uv);
+  return select(value, vec4f(0.0), any((bitcast<vec4u>(value) & vec4u(0x7f800000u)) == vec4u(0x7f800000u)));
 }` : `fn screenInputRead${k}(uv: vec2f) -> vec4f { ${s.pass !== BEFORE_VOLUMES ? `return screenInputTap${k}(uv);`
     : `let c = screenInputTap${k}(uv); return vec4f(${straight}, 1.0);`} }`}`).join('\n');
   const aliases = pass.inputs.map((i) => `fn ${i.alias}At(uv: vec2f) -> vec4f { return ${
@@ -227,7 +231,10 @@ class ViewState implements ChainRun {
   scene: GPUTextureView | null = null;
   depth: GPUTextureView | null = null;
   slots: (Target | null)[] = [];
-  histories: (Target[] | null)[] = [];
+  /** The two textures of each pass that has a pair. */
+  histories: (readonly Target[] | null)[] = [];
+  /** The store of this view's kept passes, or null in a chain that keeps none. */
+  kept: KeptView<Target> | null = null;
   screen: Target | null = null;
   display: GPUTextureView | null = null;
   readonly passes: PassState[] = [];
@@ -260,7 +267,7 @@ class ViewState implements ChainRun {
   release(): void {
     const mem = this.mem;
     for (const s of this.slots) if (s !== null) releaseTexture(mem, s.texture);
-    for (const h of this.histories) if (h !== null) for (const x of h) releaseTexture(mem, x.texture);
+    for (const [i, h] of this.histories.entries()) if (h !== null && !this.chain.plan.passes[i].keep) for (const x of h) releaseTexture(mem, x.texture);
     if (this.screen !== null) releaseTexture(mem, this.screen.texture);
     this.slots = []; this.histories = []; this.screen = null; this.display = null; this.blit = null;
     for (const p of this.passes) p.groups.length = 0;
@@ -274,7 +281,7 @@ class ViewState implements ChainRun {
       if (lacksMotion(p, this.temporal ?? null)) {
         // Its readers must not see an earlier frame's motion. A pass on the scene colour just leaves it as it is.
         if (!p.writesColor) {
-          this.passes[i].color.view = this.slots[p.slot]!.view;
+          this.passes[i].color.view = p.pair ? this.histories[i]![this.parity].view : this.slots[p.slot]!.view;
           encoder.beginRenderPass(this.passes[i].clear).end();
         }
         continue;
@@ -302,7 +309,8 @@ class ViewState implements ChainRun {
       state.color.view = late ? this.screen!.view : t.sceneView!;
     } else {
       w = this.used[i * 2]; h = this.used[i * 2 + 1];
-      state.color.view = pass.history ? this.histories[i]![this.parity].view : this.slots[pass.slot]!.view;
+      state.color.view = pass.pair ? this.histories[i]![this.parity].view : this.slots[pass.slot]!.view;
+      if (pass.keep) this.kept!.written[i] = 1;
     }
     const p = encoder.beginRenderPass(state.desc);
     p.setViewport(0, 0, w, h, 0, 1);
@@ -337,6 +345,8 @@ class Chain implements ScreenChain {
     x: 0, y: 0, frame: 0, camera: null as unknown as object, cuts: 0, continuous: false, fresh: false, intoTexture: false,
   };
   readonly views = new WeakMap<RenderTargets, ViewState>();
+  private readonly keeps: KeptViews<Target> | null;
+  private readonly sceneMem: GpuMemory;
   readonly blitColor: GPURenderPassColorAttachment = {
     view: undefined as unknown as GPUTextureView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 },
   };
@@ -363,6 +373,8 @@ class Chain implements ScreenChain {
 
   constructor(device: GPUDevice, mem: GpuMemory, plan: ScreenChainPlan, made: Compiled, frameBuffer: GPUBuffer) {
     this.textures = plan.passes.map((p) => (p.textures ?? []).map((d) => d.texels!.make(device, mem, d) as GPUTexture));
+    this.sceneMem = mem;
+    this.keeps = plan.passes.some((p) => p.keep) ? new KeptViews(plan.passes.length) : null;
     this.device = device;
     this.plan = plan;
     this.frameBuffer = frameBuffer;
@@ -424,7 +436,10 @@ class Chain implements ScreenChain {
     v.temporal = at.temporal ?? null;
     const velocity = v.temporal?.velocityView ?? null;
     let made = false;
-    if (v.width !== t.width || v.height !== t.height || v.canvasWidth !== t.canvasWidth || v.canvasHeight !== t.canvasHeight) {
+    // A view's targets keep their place among the views for as long as the list does, the canvas's for the scene.
+    const kept = this.keeps === null ? null : this.keeps.next(frame, at.intoTexture);
+    if (v.kept !== kept || v.width !== t.width || v.height !== t.height || v.canvasWidth !== t.canvasWidth || v.canvasHeight !== t.canvasHeight) {
+      v.kept = kept;
       this.allocate(v, t);
       made = true;
     }
@@ -433,7 +448,8 @@ class Chain implements ScreenChain {
       this.bind(v, t);
     }
     v.holds = historyHolds(v.key, at.frame, at.camera, at.cuts, at.continuous) && !made && !at.fresh;
-    v.parity ^= 1;
+    // Kept textures outlive a view's targets, so their turn is the store's.
+    v.parity = kept === null ? v.parity ^ 1 : (kept.parity ^= 1);
     this.uniforms(v, t, at);
     return v;
   }
@@ -443,8 +459,8 @@ class Chain implements ScreenChain {
     v.release();
     v.width = t.width; v.height = t.height; v.canvasWidth = t.canvasWidth; v.canvasHeight = t.canvasHeight;
     const { device } = this, mem = v.mem, plan = this.plan, size = this.size;
-    const make = (label: string, format: GPUTextureFormat, width: number, height: number, copy: number): Target => {
-      const texture = createTexture(device, mem, {
+    const make = (label: string, format: GPUTextureFormat, width: number, height: number, copy: number, into = mem): Target => {
+      const texture = createTexture(device, into, {
         label, size: [width, height], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | copy,
       }, true);
       return { texture, view: texture.createView(), width, height };
@@ -459,10 +475,11 @@ class Chain implements ScreenChain {
       return make(`screen chain ${i}`, format, size[0], size[1], GPUTextureUsage.COPY_DST);
     });
     v.histories = plan.passes.map((p, i) => {
-      if (!p.history || !runsIn(p, v.intoTexture)) return null;
+      if (!p.pair || !runsIn(p, v.intoTexture)) return null;
       const late = p.stage === 'after-output';
       targetSize(p, late ? t.canvasWidth : t.width, late ? t.canvasHeight : t.height, size, 0);
-      return [make(`screen history ${p.name}`, this.formats[i], size[0], size[1], 0), make(`screen history ${p.name}`, this.formats[i], size[0], size[1], 0)];
+      const one = (into?: GpuMemory): Target => make(`screen history ${p.name}`, this.formats[i], size[0], size[1], 0, into);
+      return p.keep ? v.kept!.pairs[i] ??= [one(this.sceneMem), one(this.sceneMem)] : [one(), one()];
     });
     if (plan.afterOutput && !v.intoTexture) {
       v.screen = make('screen chain display', this.canvasFormat, t.canvasWidth, t.canvasHeight, GPUTextureUsage.COPY_SRC);
@@ -499,8 +516,8 @@ class Chain implements ScreenChain {
         for (const [k, s] of pass.sources.entries()) {
           const source = plan.passes[s.pass];
           // The picture before the volumes is the forward pass's; its own history is the other texture of the pair; an
-          // earlier pass's output is the one just drawn.
-          const view = s.pass === BEFORE_VOLUMES ? t.opaqueColorLevel0! : source.history ? v.histories[s.pass]![s.history ? parity ^ 1 : parity].view : v.slots[source.slot]!.view;
+          // earlier pass's output is the one just drawn. Of a pair, a read a frame late takes the other texture.
+          const view = s.pass === BEFORE_VOLUMES ? t.opaqueColorLevel0! : source.pair ? v.histories[s.pass]![isLate(s) ? parity ^ 1 : parity].view : v.slots[source.slot]!.view;
           entries.push({ binding: 6 + k, resource: view });
         }
         if (motion) entries.push({ binding: 6 + pass.sources.length, resource: v.velocity! });
@@ -542,11 +559,13 @@ class Chain implements ScreenChain {
       put(state, 0, at.x); put(state, 1, at.y);
       put(state, 4, full ? t.canvasWidth : t.renderWidth); put(state, 5, full ? t.canvasHeight : t.renderHeight);
       for (let k = 0; k < pass.sources.length; k++) {
-        const s = pass.sources[k], j = (HEAD + k) * 4, size = s.history ? v.before : used;
+        const s = pass.sources[k], j = (HEAD + k) * 4, late = isLate(s);
+        // A kept output has a fixed size and is there whenever it was ever drawn.
+        const stays = late && passes[s.pass].keep, size = late && !stays ? v.before : used;
         // The picture before the volumes is at render size, whatever the passes work at.
         const before = s.pass === BEFORE_VOLUMES;
         put(state, j, before ? t.renderWidth : size[s.pass * 2]); put(state, j + 1, before ? t.renderHeight : size[s.pass * 2 + 1]);
-        put(state, j + 2, s.history && v.holds ? 1 : 0);
+        put(state, j + 2, late && (stays ? v.kept!.written[s.pass] === 1 : v.holds) ? 1 : 0);
       }
       if (!state.dirty) continue;
       state.dirty = false;
@@ -627,7 +646,7 @@ export async function screenChainPipelines(
     const key = `screen.chain.${def.depth ? 'd' : ''}${def.blocks > 0 ? 'p' : ''}${motion ? 'v' : ''}${pass.sources.length}${typed.map((t) => `.${t.dimension}`).join('')}`;
     layouts[i] = bindGroupLayout(cache, key, entries);
     // Everything the module's text depends on besides the hook, which keeps its name's source for the engine's life.
-    const signature = `${def.name}.${def.depth}.${pass.writesColor}.${pass.sources.map((s) => Number(s.history)).join('')}.`
+    const signature = `${def.name}.${def.depth}.${pass.writesColor}.${pass.sources.map((s) => (s.last ? 2 : Number(s.history))).join('')}.`
       + `${pass.inputs.map((x) => `${x.alias}=${x.kind}${x.source}`).join(',')}.${typed.map((t) => `${t.name}=${t.dimension}`).join(',')}.${transparent}`;
     const module = shaderModule(cache, `screen.chain.${signature}`, composeScreenPass(pass, transparent));
     return renderPipeline(cache, `screen.chain.${signature}.${format}`, {

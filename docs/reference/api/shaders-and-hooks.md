@@ -288,8 +288,8 @@ scene.screen!.pass('bright').params.threshold = 1.5;
 | --- | --- |
 | `name` | Required, unique in the list: a letter, then up to 63 letters, digits, `_` or `-`. Not `color`, `depth`, `history` or `beforeVolumes` |
 | `hook` | Required `ScreenHookDesc`. Its parameters and functions are those of a single screen hook |
-| `inputs` | What the hook reads, as `alias: source`: `'color'`, `'depth'`, `'history'`, `'beforeVolumes'` or an earlier pass with an `output`. Each alias declares `fn <alias>At(uv: vec2f) -> vec4f` |
-| `output` | The pass's own target: `scale` (up to 1) or `size: [width, height]`, and a `format`: `'color'`, `'rgba8unorm'`, `'rgba16float'` or `'r8unorm'`. Without it the pass writes the scene color |
+| `inputs` | What the hook reads, as `alias: source`: `'color'`, `'depth'`, `'history'`, `'beforeVolumes'`, a pass with an `output`, or `'<pass>@last'`. Each alias declares `fn <alias>At(uv: vec2f) -> vec4f` |
+| `output` | The pass's own target: `scale` (up to 1) or `size: [width, height]`, a `format` (`'color'`, `'rgba8unorm'`, `'rgba16float'`, `'r8unorm'`) and `keep`. Without it the pass writes the scene color |
 | `stage` | `'before-temporal'` (default), `'after-temporal'` or `'after-output'` |
 | `compat` | `'refuse'` (default) makes `createScene` fail where the context cannot run the pass. `'skip'` leaves it out, along with the passes that read it, which need `'skip'` too |
 | `history` | Keeps the output for the next frame, per view. Needs `output` |
@@ -301,7 +301,7 @@ A pass's hook can sample typed textures from 0.9.0. The pass's `textures` names 
 
 A description that `SceneContent.textures` also lists is one texture, which `writeTextureLayer` writes.
 
-**Order.** Passes run by stage, and within a stage in the list's order. An input names a pass that has already run. `createScene` checks the whole list and names the pass it refuses: an unknown input, a cycle, a pass that reads its own output, more textures than the context takes, or a format it cannot draw into. It compiles every pass while the scene loads.
+**Order.** Passes run by stage, and within a stage in the list's order. An input names a pass that has already run, or a last frame with `@last`. `createScene` checks the whole list and names the pass it refuses: an unknown input, a cycle, a pass that reads what it is drawing, more textures than the context takes, or a format it cannot draw into. It compiles every pass while the scene loads.
 
 **Stages.** `before-temporal` and `after-temporal` passes work on scene-linear color at render size, before depth of field and bloom. In a texture view at a `temporalScale` below 1, `after-temporal` passes work at the view's full size, which the resolve has filled. They use `distort` and `grade`, and cannot declare `display`. `after-output` passes work on the finished picture at the view's output size. They use `distort` and `display`, and cannot declare `grade`.
 
@@ -327,6 +327,24 @@ fn grade(c: ScreenHookIn, hdr: vec3f) -> vec4f { return vec4f(light, transparenc
 - The pass's own `'history'` input still reads `.a` as 1 while there is a last frame and 0 while there is none.
 
 **History.** An input `'history'` reads the pass's own output of the last frame. Its alpha is 0 while there is none: on the first frame, after a cut, after a resize, and when the view changes camera or misses a frame. `engine.cut()` cuts the single camera and `list.cut(i)` a camera view. With TAA, frames of a view list drawn between a single camera's own are not missed frames.
+
+**Passes that feed each other.** From 0.9.0 an input `'<pass>@last'` reads what a pass left in the last frame. It names any pass with an `output`, itself too, before or after it in the list. So the first pass of a frame can go on from what the last one left, as a fluid solver does.
+
+```ts
+const size = { size: [256, 256], format: 'rgba16float', keep: true } as const;
+const solver: ScreenPassDesc[] = [
+  { name: 'move', hook: move, output: { size: [256, 256], format: 'rgba16float' }, inputs: { state: 'correct@last' } },
+  { name: 'correct', hook: correct, output: size, inputs: { moved: 'move' } },
+];
+```
+
+- The alias gives all four values as stored, and `vec4f(0.0)` while there are none. A value that is not a finite number reads as `vec4f(0.0)` too.
+- A pass read this way draws into two textures by turns. Other passes have one, as before.
+- Without `keep` it is empty where `'history'` is: on the first frame, after a cut, a resize, a change of camera or a missed frame.
+
+**Keeping it.** `output.keep` keeps such an output, or a `history`, over `engine.cut()`, `list.cut(i)`, a missed frame and a new view list. It needs a fixed `output.size`. A simulation wants it, since a cut moves the camera and not the world.
+
+A kept output has one copy for each view that runs the passes. It goes by the view's place among the canvas views, or among the views into textures. The single camera is the first canvas view. The copies live until `scene.destroy()`.
 
 **Targets.** Passes whose outputs are not needed at the same time share targets. Each view has its own, counted in `stats.targetBytes`, and `scene.destroy()` releases them.
 

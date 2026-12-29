@@ -5,6 +5,9 @@
 // own. A pass runs after the passes of earlier stages and, within its stage, in the list's order, so an input names a
 // pass that has run: the graph cannot hold a cycle, and one the list describes is reported as such.
 //
+// An input '<pass>@last' reads what a pass left in the last frame, so it names any pass with an output, whatever the
+// order. Such a pass, like one with history, has two textures of its own and draws into them by turns.
+//
 // Scratch targets: the output of a pass is needed from the pass to its last reader, the copy of the scene colour a
 // writing pass reads only during the pass. Targets of one size and format whose spans do not overlap share a slot.
 
@@ -17,6 +20,10 @@ import {
 
 export const SCREEN_STAGES: readonly ScreenStage[] = ['before-temporal', 'after-temporal', 'after-output'];
 const FORMATS: readonly ScreenPassFormat[] = ['color', 'rgba8unorm', 'rgba16float', 'r8unorm'];
+/** The end of an input that reads a pass's output of the last frame. */
+const LAST = '@last';
+/** The pass an input names, without the end that asks for its last frame. */
+const named = (from: string): string => (from.endsWith(LAST) ? from.slice(0, -LAST.length) : from);
 /** The input that reads the scene colour as it was before the volumes and the blended surfaces. */
 const BEFORE_VOLUMES_INPUT = 'beforeVolumes';
 /** ScreenSource.pass of that input: no pass writes it, the forward pass does (opaqueColor). */
@@ -43,11 +50,13 @@ export interface ScreenChainContext {
   readonly splits?: boolean;
 }
 
-/** A texture a pass binds besides the scene colour and depth: an earlier pass's output, or its own history. */
+/** A texture a pass binds besides the scene colour and depth: an earlier pass's output, its own history, or '@last'. */
 export interface ScreenSource {
   readonly history: boolean;
   /** The pass's place in ScreenChainPlan.passes, or BEFORE_VOLUMES. */
   readonly pass: number;
+  /** An input '<pass>@last': what that pass left in the last frame. */
+  readonly last?: true;
 }
 
 export interface ScreenInput {
@@ -68,13 +77,18 @@ export interface PlannedPass {
   readonly scale: number;
   /** A fixed size, or null for `scale`. */
   readonly size: readonly [number, number] | null;
+  /** The pass reads its own last output through 'history'. */
   readonly history: boolean;
+  /** Its output is kept over cuts, missed frames and view lists (ScreenPassOutput.keep). */
+  readonly keep: boolean;
+  /** Its output has two textures, read a frame late by 'history' or '@last'. */
+  pair: boolean;
   readonly textureViews: boolean;
   readonly inputs: readonly ScreenInput[];
   readonly sources: readonly ScreenSource[];
   /** The description of each of its textures (ScreenHookDef.textures), in their order; absent without any. */
   readonly textures?: readonly TextureDesc[];
-  /** The slot of its output, -1 when it writes the colour or keeps history (which has textures of its own). */
+  /** The slot of its output, -1 when it writes the colour or has two textures of its own (pair). */
   slot: number;
   /** The slot of the copy of the scene colour a writing pass reads, else -1. */
   copySlot: number;
@@ -137,8 +151,10 @@ function readDraft(desc: ScreenPassDesc, index: number): Draft {
   if (desc.textureViews === true && SCREEN_STAGES[stage] === 'after-output') fail(`${where}: a view into a texture has no output pass, so textureViews cannot be used after it`);
   const o = desc.output;
   if (o !== undefined) {
-    if (!isRecord(o)) fail(`${where}: output must be { scale?, size?, format? }`);
+    if (!isRecord(o)) fail(`${where}: output must be { scale?, size?, format?, keep? }`);
     if (o.format !== undefined && !FORMATS.includes(o.format as ScreenPassFormat)) fail(`${where}: output format '${String(o.format)}' is not one of ${FORMATS.join(', ')}`);
+    if (o.keep !== undefined && typeof o.keep !== 'boolean') fail(`${where}: output.keep must be a boolean`);
+    if (o.keep === true && o.size === undefined) fail(`${where}: output.keep needs a fixed output.size, which no resize or render scale changes`);
     if (o.scale !== undefined && o.size !== undefined) fail(`${where}: give output.scale or output.size, not both`);
     if (o.scale !== undefined && !(typeof o.scale === 'number' && o.scale > 0 && o.scale <= 1)) fail(`${where}: output.scale must be above 0 and at most 1`);
     if (o.size !== undefined && !(Array.isArray(o.size) && o.size.length === 2 && o.size.every((n) => Number.isInteger(n) && n > 0))) {
@@ -190,7 +206,14 @@ export async function planScreenChain(
   }
   for (const d of drafts) for (const [i, name] of d.from.entries()) {
     const where = `screen pass ${d.desc.name}`;
-    if (name === d.desc.name) fail(`${where}: input ${d.aliases[i]} reads and writes the same target; keep the last frame with history: true and read 'history'`);
+    if (name === d.desc.name) fail(`${where}: input ${d.aliases[i]} reads and writes the same target; read the last frame as '${name}@last'`);
+    if (name !== named(name)) {
+      const from = byName.get(named(name));
+      if (from === undefined) fail(`${where}: input ${d.aliases[i]} names an unknown pass '${named(name)}'`);
+      if (from.desc.output === undefined) fail(`${where}: pass '${named(name)}' writes the scene colour and has no output, so there is no last frame of it to read`);
+      if (d.desc.textureViews === true && from.desc.textureViews !== true) fail(`${where}: it runs in views into textures, so its input '${name}' needs textureViews too`);
+      continue;
+    }
     if (name === 'history' && d.desc.history !== true) fail(`${where}: input ${d.aliases[i]} reads 'history', which needs history: true`);
     if (!SOURCES.includes(name) && !byName.has(name)) fail(`${where}: input ${d.aliases[i]} names an unknown pass '${name}'`);
   }
@@ -238,6 +261,7 @@ export async function planScreenChain(
     const size = d.desc.output?.size;
     if (size !== undefined && (size[0] > context.maxSize || size[1] > context.maxSize)) fail(`${where}: output.size is above the context's ${context.maxSize} texels`);
     const bindings = 1 + (def.depth ? 1 : 0) + new Set(d.from.filter((n) => n !== 'color' && n !== 'depth')).size + textures.length;
+    // A pass read a frame late may come later in the order: it is looked at again below.
     const dependency = d.from.find((n) => { const f = byName.get(n); return f !== undefined && skipped.has(f); });
     const before = d.from.includes(BEFORE_VOLUMES_INPUT);
     const reason = before && d.stage === 2 ? "it reads 'beforeVolumes', the scene's radiance, which a pass after the output pass does not work in"
@@ -255,6 +279,19 @@ export async function planScreenChain(
     skipped.add(d);
   }
 
+  // Readers of a pass left out, through '@last' too, which may name a pass decided after them.
+  for (let more = skipped.size > 0; more;) {
+    more = false;
+    for (const d of order) {
+      if (skipped.has(d)) continue;
+      const gone = d.from.find((n) => { const f = byName.get(named(n)); return f !== undefined && skipped.has(f); });
+      if (gone === undefined) continue;
+      if (d.desc.compat !== 'skip') fail(`screen pass ${d.desc.name}: its input '${gone}' is left out here (compat: 'skip' leaves the pass out)`);
+      skipped.add(d);
+      more = true;
+    }
+  }
+
   const kept = order.filter((d) => !skipped.has(d));
   const defs = order.flatMap((d, i) => skipped.has(d) ? [] : [checked[i]]);
   const bound = order.flatMap((d, i) => skipped.has(d) ? [] : [checkedDescs[i]]);
@@ -266,19 +303,24 @@ export async function planScreenChain(
     const inputs: ScreenInput[] = d.from.map((name, i): ScreenInput => {
       const alias = d.aliases[i];
       if (name === 'color' || name === 'depth') return { alias, kind: name, source: -1 };
-      const history = name === 'history';
-      const pass = history ? at : name === BEFORE_VOLUMES_INPUT ? BEFORE_VOLUMES : kept.indexOf(byName.get(name)!);
-      let source = sources.findIndex((s) => s.history === history && s.pass === pass);
-      if (source < 0) source = sources.push({ history, pass }) - 1;
+      const history = name === 'history', last = name !== named(name);
+      const pass = history ? at : name === BEFORE_VOLUMES_INPUT ? BEFORE_VOLUMES : kept.indexOf(byName.get(named(name))!);
+      let source = sources.findIndex((s) => s.history === history && (s.last === true) === last && s.pass === pass);
+      if (source < 0) source = sources.push(last ? { history, pass, last } : { history, pass }) - 1;
       return { alias, kind: 'source', source };
     });
     return {
       ...(bound[at].length === 0 ? {} : { textures: bound[at] }),
       name: d.desc.name, def, values: screenParamValues(def, d.desc.params), stage: SCREEN_STAGES[d.stage],
       writesColor: o === undefined, format: o?.format ?? 'color', scale: o?.scale ?? 1, size: o?.size ?? null,
-      history: d.desc.history === true, textureViews: d.desc.textureViews === true, inputs, sources, slot: -1, copySlot: -1,
+      history: d.desc.history === true, keep: o?.keep === true, pair: d.desc.history === true, textureViews: d.desc.textureViews === true,
+      inputs, sources, slot: -1, copySlot: -1,
     };
   });
+  for (const p of passes) for (const s of p.sources) if (s.last === true) passes[s.pass].pair = true;
+  for (const p of passes) {
+    if (p.keep && !p.pair) fail(`screen pass ${p.name}: output.keep keeps what is read a frame late, and nothing reads it through 'history' or '${p.name}@last'`);
+  }
   return {
     passes, slots: assignSlots(passes), needsDepth: passes.some((p) => p.def.depth),
     textureViews: passes.some((p) => p.textureViews), textureDepth: passes.some((p) => p.textureViews && p.def.depth),
@@ -301,7 +343,7 @@ export function assignSlots(passes: readonly PlannedPass[]): ScreenSlot[] {
     const display = p.stage === 'after-output';
     if (p.writesColor) {
       p.copySlot = take({ display, format: 'color', scale: 1, size: null }, at, at);
-    } else if (!p.history) {
+    } else if (!p.pair) {
       let last = at;
       for (const [j, other] of passes.entries()) if (other.sources.some((s) => !s.history && s.pass === at)) last = j;
       p.slot = take({ display, format: p.format, scale: p.scale, size: p.size }, at, last);

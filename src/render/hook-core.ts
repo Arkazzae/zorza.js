@@ -53,6 +53,13 @@ export interface ScreenPassOutput {
   readonly size?: readonly [number, number];
   /** @default 'color' */
   readonly format?: ScreenPassFormat;
+  /**
+   * From 0.9.0: keeps what the last frame left over engine.cut() and ViewList.cut(), a missed frame and a change of
+   * the view list, for an output read by 'history' or '<pass>@last'. Needs `size`. One copy for each view that runs the
+   * passes, by its place among the canvas views or among the texture views; the single camera is the first canvas view.
+   * @default false
+   */
+  readonly keep?: boolean;
 }
 
 /** One pass of a screen pass chain (SceneOptions.screen given as a list). */
@@ -64,7 +71,11 @@ export interface ScreenPassDesc {
   /**
    * What the hook reads besides the scene colour, each under an alias that declares `fn <alias>At(uv: vec2f) -> vec4f`:
    * 'color' (the scene colour), 'depth' (the scene depth in x), 'history' (this pass's output of the last frame; .a is 0
-   * while there is none), 'beforeVolumes' (the opaque surfaces and the sky before volumes and blended surfaces) or the name of a pass that runs before this one and has an output of its own.
+   * while there is none), 'beforeVolumes' (the opaque surfaces and the sky before volumes and blended surfaces) or the
+   * name of a pass that runs before this one and has an output of its own.
+   *
+   * From 0.9.0 also '<pass>@last': what any pass with an output (this one too, before or after it in the list) left in
+   * the last frame, all four values as stored; all 0 while there is none, or where a value is not a finite number.
    */
   readonly inputs?: Readonly<Record<string, string>>;
   /** The pass's own target. Absent: the pass writes the scene colour, for the passes after it. */
