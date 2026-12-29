@@ -138,7 +138,7 @@ async function lamps(): Promise<void> {
   near('two lamps among 18, walked flat', r.pixel(), want);
   r.scene.lightCulling = 'clustered';
   near('two lamps among 18, through the clusters', r.pixel(), want);
-  check('the clusters were walked', BACKEND === 'webgl2' || r.engine.stats.clustered === 1, { clustered: r.engine.stats.clustered });
+  check('the clusters were walked', r.engine.stats.clustered === 1, { clustered: r.engine.stats.clustered });
   check('no late compile, no GPU error', r.engine.stats.lateCompiles === 0 && r.engine.stats.gpuErrors === 0,
     { late: r.engine.stats.lateCompiles, gpu: r.engine.stats.gpuErrors });
   close(r);

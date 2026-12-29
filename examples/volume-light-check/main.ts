@@ -113,7 +113,7 @@ async function run(tier: 'medium' | 'low'): Promise<void> {
     budget.setLayerIntensity(1, 1);
     budget.lightCulling = 'clustered';
     const clusters = diffImages(frame(budget, positions[0]), images[1][0], W);
-    check(label + ' clustered and flat', clusters.pixels === 0 && (backend === 'webgl2' || engine.stats.clustered === 1),
+    check(label + ' clustered and flat', clusters.pixels === 0 && engine.stats.clustered === 1,
       { ...clusters, clustered: engine.stats.clustered });
     engine.post.taa = true;
     engine.cut();

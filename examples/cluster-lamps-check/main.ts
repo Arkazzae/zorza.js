@@ -1,14 +1,15 @@
 // GPU check of the clustered light walk against the flat one (SceneOptions.lightCulling), on both backends: the same
 // picture to the pixel with plain, metal, coated, glass, masked and skinned surfaces; point, spot, shadowed and shaped
 // lamps with light channels; a light hook; decals; volume-faded surfaces; a perspective, an orthographic and a
-// near-the-lamps camera; camera views with a mirror; lamps added at run time; and an index list that overflows.
+// near-the-lamps camera; camera views with a mirror; lamps added at run time; volumes with lamps and lit particles;
+// and an index list that overflows.
 //   node tools/build.ts && node tools/shot.ts --page examples/cluster-lamps-check/index.html --frames 3
 // ?backend=webgl2 runs it on WebGL 2.
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { box } from '../../src/asset/primitives.ts';
 import { createDecals } from '../../src/decals/index.ts';
-import { createEngine, type Engine, type LightDesc, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
+import { createEngine, type Engine, type LightDesc, type Scene, type SceneContent, type SceneOptions, type VolumeDesc } from '../../src/engine.ts';
 import { areaLight, iesLight, parseIes } from '../../src/lights/index.ts';
 import { reflectCamera } from '../../src/materials/index.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
@@ -86,11 +87,11 @@ interface Rig {
   close(): void;
 }
 
-async function open(made: SceneContent, options: SceneOptions = {}): Promise<Rig> {
+async function open(made: SceneContent, options: SceneOptions = {}, tier: 'medium' | 'low' = 'medium'): Promise<Rig> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend: BACKEND });
+  const engine = await createEngine(canvas, { tier, fixedDt: 1 / 60, backend: BACKEND });
   engine.post.dither = 0;
   const camera = engine.createCamera({ position: [0, 6, 9], target: [0, 0, 0] });
   const scene = await engine.createScene(made, options);
@@ -191,9 +192,64 @@ async function faded(): Promise<void> {
   rig.close();
 }
 
+/**
+ * The march of a box with lamps and the lit particles walk the froxel's lamps too: one lamp lost at a froxel's border
+ * would change a pixel. Three boxes take the walk's variants (a count of samples and the cadence, shadows, a channel
+ * mask, lamps with a radius), and particles stand in them.
+ */
+async function media(): Promise<void> {
+  const size = { width: 4, height: 4, depth: 4 };
+  const lit = (x: number, extra: Partial<VolumeDesc>): VolumeDesc => ({ size, position: [x, 1.2, 0], halfSize: [2.6, 1.6, 6], localLights: true,
+    medium: { scattering: [0.9, 0.9, 0.9], extinction: 0.09 }, density: new Uint8Array(size.width * size.height * size.depth).fill(255), ...extra });
+  const made = content([...lamps(60).map((light, i) => (i % 5 === 0 ? { ...light, radius: 0.4 } as LightDesc : light)), ...special]);
+  const materials = made.materials!.map((m, i) => (i === 1 ? { name: 'screen', unlit: true, colorTexture: 1 } : m));
+  const textures = [...made.textures!, { name: 'mirror', usage: 'color' as const, target: { width: 128, height: 128 } }];
+  const statics = made.statics!.map(s => (s.materials![0] === 1 ? { ...s, visibility: 2 } : s));
+  for (const tier of ['medium', 'low'] as const) {
+    const rig = await open({ ...made, materials, textures, statics }, {
+      maxLights: 96,
+      volumes: [lit(-4.5, { localLightSteps: 16, localLightShadows: true, receiveShadows: true }), lit(0.8, {}), lit(6, { lightMask: 2 })],
+      particles: [{ name: 'steam', capacity: 16, maxEmitters: 4, life: 200, size: 1.2, color: [1, 1, 1, 0.6], blend: 'premultiplied', lit: true }],
+    }, tier);
+    rig.engine.post.taa = false;
+    for (const x of [-4, -1, 2, 5]) rig.scene.addEmitter('steam', { position: [x, 1.6, 1.5] }).burst(1);
+    const name = tier === 'low' ? 'quarter-size march' : 'half-size march';
+    alike(`${name}: boxes and particles among the lamps`, rig);
+    const shown = readCanvas(rig.canvas);
+    const boxes = [...rig.scene.volumes];
+    for (const volume of boxes) volume.lightMask = 0;
+    rig.engine.frame(rig.scene, rig.camera, rig.time += 16);
+    const unlit = diffImages(readCanvas(rig.canvas), shown, W, 2);
+    check(`${name}: the lamps show in the medium`, unlit.pixels > 2000, { pixels: unlit.pixels });
+    for (const [i, volume] of boxes.entries()) volume.lightMask = i === 2 ? 2 : 0xffffffff;
+    const flat = rig.engine.createCamera({ projection: 'orthographic', height: 11, position: [0, 7, 7], target: [0, 0, 0] });
+    alike(`${name}: orthographic camera`, rig, time => rig.engine.frame(rig.scene, flat, time));
+    lookAt(rig.camera, 0.3, 0.9, 1.3, 0, 0.7, 0);
+    alike(`${name}: a camera among the lamps`, rig);
+    lookAt(rig.camera, 0, 6, 9, 0, 0, 0);
+    const mirror = rig.engine.createCamera(), side = rig.engine.createCamera({ position: [-9, 4, 0], target: [0, 0, 0] });
+    const list = await rig.engine.prepareViews(rig.scene, [
+      { camera: mirror, destination: 0, mask: 1, clip: [0, 1, 0, -0.005] },
+      { camera: rig.camera, rect: { x: 0, y: 0, width: W / 2, height: H } },
+      { camera: side, rect: { x: W / 2, y: 0, width: W / 2, height: H } },
+    ]);
+    // The temporal history of a view keeps the walk before: each walk starts from a cut.
+    alike(`${name}: two canvas views and a clipped mirror into a texture`, rig, time => {
+      reflectCamera(rig.camera, mirror, [0, 1, 0, 0]);
+      for (const i of [0, 1, 2]) list.cut(i);
+      rig.engine.frameViews(rig.scene, list, time);
+    });
+    rig.close();
+  }
+}
+
 /** Forty lamps that each reach every cell are more pairs than the index list holds: the frame walks flat. */
 async function overflow(): Promise<void> {
-  const rig = await open(content(lamps(40).map(light => ({ ...light, range: 500, intensity: 0.4 }) as LightDesc)));
+  // A box with lamps reads the same grid, so it walks flat with the surfaces.
+  const rig = await open(content(lamps(40).map(light => ({ ...light, range: 500, intensity: 0.4 }) as LightDesc)), {
+    volumes: [{ size: { width: 4, height: 4, depth: 4 }, position: [0, 1.2, 0], halfSize: [6, 1.6, 6], localLights: true,
+      medium: { scattering: [0.02, 0.02, 0.02], extinction: 0.02 }, density: new Uint8Array(64).fill(255) }],
+  });
   const draw = (time: number): void => rig.engine.frame(rig.scene, rig.camera, time);
   const flat = shot(rig, 'flat', draw), over = shot(rig, 'clustered', draw);
   const d = diffImages(over.pixels, flat.pixels, W, 0);
@@ -203,7 +259,7 @@ async function overflow(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  for (const run of [surfaces, orthographic, views, hooked, faded, overflow]) await run();
+  for (const run of [surfaces, orthographic, views, hooked, faded, media, overflow]) await run();
   finishChecks();
   harness.ready = true;
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };

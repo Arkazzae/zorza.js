@@ -200,3 +200,30 @@ test('webgl2 clusters: a context lost while a clustered scene is drawn stops not
   assert.equal(engine.stats.clusterEntries, 0);
   engine.destroy();
 });
+
+/** A box with lamps and lit particles: what walks the lamps beside the surfaces. */
+const media: SceneOptions = {
+  volumes: [{ size: { width: 2, height: 2, depth: 2 }, position: [0, 0, 0], halfSize: [4, 3, 8], localLights: true, medium: { scattering: [0.1, 0.1, 0.1], extinction: 0.1 },
+    density: new Uint8Array(8).fill(255) }],
+  particles: [{ name: 'steam', capacity: 4, maxEmitters: 1, life: 2, size: 1, color: [1, 1, 1, 1], blend: 'premultiplied', lit: true }],
+};
+
+test('webgl2 clusters: the march and the lit particles walk the froxel, with no lit surface in the scene', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, WIDTH, HEIGHT).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  const scene = await engine.createScene({ ...content(lamps(24)), statics: [{ mesh: 0, position: [0, 0, -1], materials: [1] }] }, media);
+  scene.addEmitter('steam', { position: [0, 0, 0] }).burst(1);
+  engine.frame(scene, camera, 16);
+  assert.equal(engine.stats.clustered, 1);
+  const texts = fake.named('shaderSource').map(c => c[2] as string);
+  for (const [name, declared] of [['march', 'vec3 volumeLocalLights('], ['lit particles', 'void particleLamps(']]) {
+    const walking = texts.filter(text => text.includes(declared));
+    assert.ok(walking.length > 0, name);
+    for (const text of walking) {
+      assert.ok(text.includes('uvec2 lamps = froxelLamps(frame.counts.x, '), name);
+      assert.ok(!/k < frame\.counts\.x/.test(text), `${name}: the flat walk over every lamp`);
+    }
+  }
+});

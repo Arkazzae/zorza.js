@@ -5,7 +5,8 @@
 // Parameters: lamps (default 0; over 64 they stand on a square grid), range (metres, default 14, or 6 over 64 lamps, so
 // that the clusters' index list holds them), flat=1 (no light clusters), sun=1, tex=1, hook=1,
 // w=1920 (the canvas width, 16:9), move=1 (a swaying camera, so the grid is built and written every frame), views=2
-// (two camera views side by side, two cameras; same=1 gives both the same one, so the second writes nothing).
+// (two camera views side by side, two cameras; same=1 gives both the same one, so the second writes nothing),
+// volume=1 (a box of medium over the floor with the lamps and their shadows, 16 samples; every 16th lamp casts).
 // stats.cpu holds the medians of the frame's CPU times and what the light clusters wrote.
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { box } from '../../src/asset/primitives.ts';
@@ -17,6 +18,7 @@ const q = new URLSearchParams(location.search);
 const backend = q.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const lamps = Number(q.get('lamps') ?? 0), sun = q.get('sun') === '1', tex = q.get('tex') === '1', hook = q.get('hook') === '1';
 const width = Number(q.get('w') ?? 3840), move = q.get('move') === '1', views = q.get('views') === '2', same = q.get('same') === '1';
+const volume = q.get('volume') === '1';
 const range = Number(q.get('range') ?? (lamps > 64 ? 6 : 14));
 const SIDE = 1024;
 
@@ -51,6 +53,7 @@ async function main(): Promise<void> {
   const columns = lamps > 64 ? Math.ceil(Math.sqrt(lamps)) : 16, along = lamps > 64 ? 75 / (columns - 1) : 5;
   const lights: LightDesc[] = Array.from({ length: lamps }, (_, i) => ({
     kind: 'point', position: [-37.5 + (i % columns) * along, 2.5, -37.5 + Math.floor(i / columns) * (lamps > 64 ? along : 10)], range, intensity: 8,
+    ...(volume && i % 16 === 0 ? { castShadows: true } : {}),
   }));
   if (sun) lights.push({ kind: 'directional', direction: [0.4, -1, 0.3], intensity: 3, castShadows: true });
   const content: SceneContent = {
@@ -67,7 +70,13 @@ async function main(): Promise<void> {
     lights,
   };
   const camera = engine.createCamera({ position: [0, 14, 40], target: [0, 0, 0], fovY: 0.9 });
-  const scene = await engine.createScene(content, { lightCulling: q.get('flat') === '1' ? 'flat' : 'auto', ...(hook ? { hooks: [NOISE] } : {}) });
+  const scene = await engine.createScene(content, {
+    lightCulling: q.get('flat') === '1' ? 'flat' : 'auto', ...(hook ? { hooks: [NOISE] } : {}),
+    ...(volume ? { volumes: [{
+      size: { width: 4, height: 4, depth: 4 }, position: [0, 4, 0], halfSize: [42, 4, 42], localLights: true, localLightShadows: true, localLightSteps: 16,
+      medium: { scattering: [0.05, 0.05, 0.05], extinction: 0.01 }, density: new Uint8Array(64).fill(255),
+    }] } : {}),
+  });
   const second = engine.createCamera({ position: same ? [0, 14, 40] : [40, 14, 0], target: [0, 0, 0], fovY: 0.9 });
   const half = canvas.width / 2;
   const list = views ? await engine.prepareViews(scene, [

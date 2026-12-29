@@ -1,10 +1,11 @@
 // `lit` particles under lamps on WebGL 2: the GLSL ES 3.00 text of shaders/particles-lit.wgsl.ts, over the particle
-// programs (particles.glsl.ts). The lamps are walked flat, as the WebGL 2 forward programs walk them, and an
-// emitter's light mask is a uniform of its draw.
+// programs (particles.glsl.ts). The lamps walked are the froxel's where the scene has clusters (froxel.glsl.ts),
+// and an emitter's light mask is a uniform of its draw.
 
 import { LIGHT_POINT, LightStruct } from '../../src/render/lights.ts';
 import { glslStruct, glslTableReader } from '../../src/render/gl/struct-glsl.ts';
 import { editText } from '../edit-text.ts';
+import { froxelGlsl } from './froxel.glsl.ts';
 
 const WRAP = 0.5 / Math.PI;
 
@@ -97,10 +98,15 @@ float lampShadow(uvec4 info, vec3 q, vec3 L, vec3 toLight, float dist) {
   return mix(lit, 1.0, float(info.z >> 8u) / 255.0);
 }
 
-// particles-lit.wgsl.ts particleLamps, the flat walk: fill + x n.x + y n.y + z n.z.
+${froxelGlsl('lights')}
+// particles-lit.wgsl.ts particleLamps: fill + x n.x + y n.y + z n.z, over the lamps of the froxel holding q.
 void particleLamps(vec3 q) {
-  uint count = frame.counts.x;
-  for (uint li = 0u; li < count; li++) {
+  vec4 clip = frame.viewProj * vec4(q, 1.0);
+  vec2 uv = clamp(vec2(clip.x, -clip.y) / clip.w * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+  // Not from clip.z, which gives no depth where CameraView.clip tilts the near plane.
+  uvec2 lamps = froxelLamps(frame.counts.x, uv, max(-(frame.view * vec4(q, 1.0)).z, 1e-6));
+  for (uint k = 0u; k < lamps.y; k++) {
+    uint li = lampIndex(lamps.x, k);
     vec4 posRange = uintBitsToFloat(texelFetch(lights, tableCoord(li * ${LightStruct.size >> 4}u), 0));
     vec3 toLight = posRange.xyz - q;
     float d2 = max(dot(toLight, toLight), 1e-4);

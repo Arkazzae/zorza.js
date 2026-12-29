@@ -40,7 +40,7 @@ From 0.9.0 a `lit` kind takes the ambient light (environment diffuse and `scene.
 - A lamp with `castShadows` is shadowed by one comparison sample of its map for each of the particle's four corners.
 - A [sun with `castShadows`](#the-suns-shadow-on-particles) shadows them too.
 - Area, IES and projector lights count as their spot cone, without their shape, profile or picture.
-- The cost is in the vertex stage, per particle and per lamp that reaches it. WebGL 2 walks every light of the list for them, with light clusters or without.
+- The cost is in the vertex stage, per particle and per lamp that reaches it. With light clusters only the lamps of the particle's cluster are walked, on both backends; without them every light of the list is.
 
 ### The sun's shadow on particles
 

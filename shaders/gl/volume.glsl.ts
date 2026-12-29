@@ -3,6 +3,7 @@ import { LIGHT_POINT, LightStruct } from '../../src/render/lights.ts';
 import { glslBlock, glslStruct, glslTableReader } from '../../src/render/gl/struct-glsl.ts';
 import { CompositeStruct, HistoryStruct, VolumeStruct } from '../../src/render/volume-layout.ts';
 import { SHADOW_SAMPLE_GLSL } from './shadow-sample.glsl.ts';
+import { froxelGlsl } from './froxel.glsl.ts';
 
 export const VOLUME_VERTEX_GLSL: string = /* glsl */ `#version 300 es
 
@@ -46,7 +47,7 @@ export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = fal
       while (need > 0) {
         if (left == 0) {
           float at = entry + (float(nextLight) + 0.5) * lightStep;
-          incident = volumeLocalLights(origin + rayDirection * at, rayDirection, g);
+          incident = volumeLocalLights(origin + rayDirection * at, rayDirection, originDepth + at * dot(rayDirection, volume.cameraForward.xyz), g);
           nextLight++;
           left = count;
         }
@@ -55,18 +56,24 @@ export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = fal
         left -= overlap;
         need -= overlap;
       }
-` : 'if (i % lightInterval == 0) local = volumeLocalLights(worldPoint, rayDirection, g);';
+` : 'if (i % lightInterval == 0) local = volumeLocalLights(worldPoint, rayDirection, originDepth + t * dot(rayDirection, volume.cameraForward.xyz), g);';
   const localCode = localLights ? TABLE_GLSL + glslStruct(LightStruct) + /* glsl */ `
 uniform highp usampler2D localLightRecords;
 ${glslTableReader(LightStruct, 'readVolumeLight', 'localLightRecords', 'uint')}${sized ? '\nuniform highp usampler2D localLightRadius;' : ''}
-${localShadows ? localShadow : ''}${masked ? '// Set by main from the Volume block, which is declared below.\nuint volumeLightMask;\n' : ''}vec3 volumeLocalLights(vec3 world, vec3 viewRay, float g) {
+${localShadows ? localShadow : ''}${masked ? '// Set by main from the Volume block, which is declared below.\nuint volumeLightMask;\n' : ''}${froxelGlsl('localLightRecords')}// The pixel whose depth the march read, rows from the top (main).
+vec2 marchedPixel;
+vec3 volumeLocalLights(vec3 world, vec3 viewRay, float depth, float g) {
   vec3 sum = vec3(0.0);
-  for (uint i = 0u; i < frame.counts.x; i++) {
-    Light light = readVolumeLight(i);${masked ? '\n    if ((light.info.w & volumeLightMask) == 0u) continue;' : ''}
-    vec3 delta = light.posRange.xyz - world;
+  uvec2 lamps = froxelLamps(frame.counts.x, marchedPixel * frame.viewport.zw, depth);
+  for (uint k = 0u; k < lamps.y; k++) {
+    uint i = lampIndex(lamps.x, k);
+    // The range before the lamp's other texels: most lamps of a froxel miss the sample.
+    vec4 posRange = uintBitsToFloat(texelFetch(localLightRecords, tableCoord(i * ${LightStruct.size >> 4}u), 0));
+    vec3 delta = posRange.xyz - world;
     float d2 = max(dot(delta, delta), 1e-4);
-    float r2 = light.posRange.w * light.posRange.w;
+    float r2 = posRange.w * posRange.w;
     if (d2 >= r2) continue;
+    Light light = readVolumeLight(i);${masked ? '\n    if ((light.info.w & volumeLightMask) == 0u) continue;' : ''}
     vec3 L = delta * inversesqrt(d2);
     float spot = clamp(dot(-L, light.dir.xyz) * light.dir.w + light.color.w, 0.0, 1.0);
     if (spot <= 0.0) continue;
@@ -140,7 +147,7 @@ void main() {${masked ? '\n  volumeLightMask = uint(volume.ambient.y) | (uint(vo
   // Select in top-down coordinates like WebGPU, then flip the selected depth texel to GL's rows.
   vec2 marchPixel = vec2(gl_FragCoord.x, volume.size.w - gl_FragCoord.y);
   ivec2 fullPixel = (ivec2(marchPixel * 2.0) * ivec2(volume.size.xy) - 1) / ivec2(volume.size.zw * 2.0);
-  fullPixel.y = int(volume.size.y) - 1 - fullPixel.y;
+${localLights ? '  marchedPixel = vec2(fullPixel) + 0.5;\n' : ''}  fullPixel.y = int(volume.size.y) - 1 - fullPixel.y;
   float stopDepth = texelFetch(opaqueDepth, fullPixel, 0).r;
   vec3 origin = unproject(uv, 1.0);
   vec3 rayDirection = viewRayDirection(uv);
