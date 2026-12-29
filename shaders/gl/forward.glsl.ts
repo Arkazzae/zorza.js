@@ -75,7 +75,8 @@ export interface ForwardGlslOptions {
    * table, where forward.wgsl.ts branches on frame.post.w. A program of its own, so the studio's text stays as it was.
    */
   readonly customEnvironment: boolean;
-  readonly irradianceGrid?: boolean | 'set';
+  /** The scene's GL_IRRADIANCE bits where this variant receives its irradiance grid. */
+  readonly irradianceGrid?: number;
   /**
    * Display colour (FEATURE_DISPLAY_COLOR, a scene's 'srgb' fog): the surface exposed and tone-mapped in the fragment
    * (forward.wgsl.ts forwardDisplayWgsl), the fog mixed in display RGB, and the output pass told not to map it again.

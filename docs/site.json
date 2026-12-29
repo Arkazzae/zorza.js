@@ -276,6 +276,16 @@
       "api": [{ "pages": ["reference/api/tone"] }]
     },
     {
+      "id": "probe-boxes",
+      "name": "Probe boxes",
+      "import": "zorzajs/probe-boxes",
+      "importLine": "import { probeBoxes } from 'zorzajs/probe-boxes';",
+      "summary": "Irradiance probes in many turned boxes, one for each room, that arrive and leave while the game runs.",
+      "source": "docs/reference/api/probe-boxes.md",
+      "guides": [{ "pages": [{ "doc": "guides/global-illumination", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/probe-boxes"] }]
+    },
+    {
       "id": "occlusion",
       "name": "Occlusion culling",
       "import": "zorzajs/occlusion",

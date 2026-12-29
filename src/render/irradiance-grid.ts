@@ -1,4 +1,5 @@
 import { fail } from '../core/assert.ts';
+import type { ProbeBoxChange, ProbeBoxesSource } from './probe-boxes.ts';
 import { IRRADIANCE_GRID_MAX_PROBES as MAX_PROBES } from '../core/assert.ts';
 
 type Triple = readonly [number, number, number];
@@ -51,8 +52,8 @@ export interface IrradianceGridWeight {
   readonly weight: number;
 }
 
-export type IrradianceGridSource = IrradianceGridDesc | IrradianceGridSetDesc;
-export type IrradianceGridChange = IrradianceGridUpdate | IrradianceGridWeight;
+export type IrradianceGridSource = IrradianceGridDesc | IrradianceGridSetDesc | ProbeBoxesSource;
+export type IrradianceGridChange = IrradianceGridUpdate | IrradianceGridWeight | ProbeBoxChange;
 
 export interface IrradianceGridUpdate {
   /** Required for a set of grids. Omit for a single grid. */
@@ -91,6 +92,10 @@ export interface IrradianceGridCaps {
   readonly allocatedGrids?: number;
   /** Allocated grids with nonzero weight. */
   readonly activeGrids?: number;
+  /** Probe boxes (`zorzajs/probe-boxes`): the resident boxes. */
+  readonly boxes?: number;
+  /** Probe boxes: cells of the lookup table that more than eight boxes cover. Those cells leave the largest out. */
+  readonly crowdedCells?: number;
 }
 
 export interface IrradianceGridResource {
@@ -120,6 +125,10 @@ export interface PackedIrradianceGrid {
   readonly ends?: readonly number[];
   readonly active: number;
   write(desc: IrradianceGridChange): void;
+  /** Probe boxes: the buffer holds a cell table, and one change can touch several ranges, which `flush` gives. */
+  readonly boxes?: boolean;
+  flush?(upload: (first: number, end: number) => void): void;
+  report?(caps: { -readonly [K in keyof IrradianceGridCaps]: IrradianceGridCaps[K] }): void;
 }
 
 function gridProbeCount(size: Triple): number {
@@ -180,7 +189,8 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
   }
   function write(update: IrradianceGridChange): void {
     if ('weight' in update) fail('irradianceGrid.update: a weight requires a grid set');
-    if (storage === undefined && update.gridId !== undefined) fail('irradianceGrid.update: gridId requires a grid set');
+    if (storage === undefined && ('boxId' in update || update.gridId !== undefined)) fail('irradianceGrid.update: gridId requires a grid set, boxId probe boxes');
+    if ('box' in update || !('irradiance' in update)) fail('irradianceGrid.update: expected irradiance');
     const first = update.firstProbe === undefined ? 0 : update.firstProbe;
     const irradiance = update.irradiance, ranged = update.probeCount !== undefined;
     const count = ranged ? update.probeCount : irradiance.length / RGB_PER_PROBE;
@@ -192,7 +202,8 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
     if (ranged && irradiance.length !== probes * RGB_PER_PROBE) {
       fail('irradianceGrid.update: with probeCount, irradiance must hold the whole grid');
     }
-    const moved = update.bounds === undefined || held(update.bounds) ? undefined : checkedBounds(update.bounds, size);
+    const bounds = 'bounds' in update ? update.bounds : undefined;
+    const moved = bounds === undefined || held(bounds) ? undefined : checkedBounds(bounds, size);
     if (moved !== undefined && count !== probes) fail('irradianceGrid.update: new bounds must replace every probe');
     const next = moved === undefined ? spacing : moved.inverseSpan;
     const moments = update.visibility;
@@ -264,7 +275,7 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
 
 const MAX_GRIDS = 4;
 
-function checkedWeight(value: number): number {
+export function checkedWeight(value: number): number {
   if (typeof value !== 'number' || !(value >= 0 && value <= 1) || (value > 0 && Math.fround(value) === 0)) {
     fail('irradianceGrid.weight: expected a finite weight from 0 to 1');
   }
@@ -277,6 +288,7 @@ function checkedWeight(value: number): number {
  * directly into a view of the shared allocation, including for whole-array updates with a probe range.
  */
 export function packIrradianceField(desc: IrradianceGridSource): PackedIrradianceGrid {
+  if ('pack' in desc) return desc.pack();
   if (!('grids' in desc)) return packIrradianceGrid(desc);
   const grids = desc.grids;
   if (!Array.isArray(grids) || grids.length === 0 || grids.length > MAX_GRIDS) {
@@ -310,6 +322,7 @@ export function packIrradianceField(desc: IrradianceGridSource): PackedIrradianc
   const packed = {
     probes, data, visibility: members.some(m => m.visibility), ends, active, first: 0, end: length,
     write(change: IrradianceGridChange) {
+      if ('boxId' in change) fail('irradianceGrid.update: a grid set has no boxes');
       const i = byId.get(change.gridId ?? '');
       if (i === undefined) fail(`irradianceGrid.update: unknown gridId '${String(change.gridId)}'`);
       const at = i * 4;

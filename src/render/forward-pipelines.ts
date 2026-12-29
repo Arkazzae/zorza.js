@@ -28,7 +28,7 @@
 // first frame, and an edit those it adds. All creation is asynchronous.
 
 import { PipelineTable } from './pipeline-table.ts';
-import { FRAME_DIRECT, FRAME_IRRADIANCE_GRID, FRAME_IRRADIANCE_SET, FRAME_TYPICAL, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
+import { FRAME_DIRECT, FRAME_IRRADIANCE_BOXES, FRAME_IRRADIANCE_GRID, FRAME_IRRADIANCE_SET, FRAME_TYPICAL, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
 import forwardWgsl, {
   forwardModuleName, forwardModuleWgsl, loadGlassText, loadImpostorText, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED,
   MODULE_CLEARCOAT, MODULE_DISPERSION, MODULE_IMPOSTOR, MODULE_GLASS, MODULE_GLASS_FALLBACK, MODULE_SECONDARY_UV, MODULE_SPECULAR, MODULE_STRETCH,
@@ -148,7 +148,7 @@ function groupSuffix(features: number): string {
 }
 
 export interface ForwardPipelines {
-  irradianceText?: (text: string, multiple: boolean) => string;
+  irradianceText?: (text: string, frame: number) => string;
   directText?: (text: string, name: string) => string;
   volumeText?: typeof import('../../shaders/volume-glass.wgsl.ts');
   readonly frameLayout: GPUBindGroupLayout;
@@ -236,14 +236,14 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const frameName = frameSetName(frame);
   const alpha = ((base % 6) / 2) | 0;
   const irradiance = (frame & FRAME_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alpha, hook) ? fp.irradianceText : undefined;
-  const moduleFrame = irradiance === undefined ? frame & ~(FRAME_IRRADIANCE_GRID | FRAME_IRRADIANCE_SET) : frame;
+  const moduleFrame = irradiance === undefined ? frame & ~(FRAME_IRRADIANCE_GRID | FRAME_IRRADIANCE_SET | FRAME_IRRADIANCE_BOXES) : frame;
   const moduleName = `${forwardModuleName(features)}${coatGlass ? `.cg${coatGlass.maps(word)}` : ''}${hook !== null ? `.hook${hook.id}` : ''}${volumeFade ? '.volume-fade' : ''}${frameSetName(moduleFrame)}${word2 ? `.w${word2 >>> 0}` : ''}`;
   // The cache keeps modules, so build a module's text only on its first use.
   const forwardText = (): string => {
     const stock = coatGlass !== null ? coatGlass.text(forwardModuleWgsl(features), word) : forwardModuleWgsl(features);
     // The optional family's text is an edit of the composed one (shaders/lobes.wgsl.ts).
     const moduleText = word2 ? optional.m!.wgsl!(stock, word2) : stock;
-    const text = irradiance?.(moduleText, (frame & FRAME_IRRADIANCE_SET) !== 0) ?? moduleText;
+    const text = irradiance?.(moduleText, frame) ?? moduleText;
     let composed = volumeGlass ? fp.volumeText!.volumeGlassWgsl(text, fog)
       : hook === null ? text : shader !== null
         ? hookTools().shaders.shaderForwardWgsl(text, shader)

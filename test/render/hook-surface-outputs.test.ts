@@ -99,7 +99,7 @@ test('WebGL 2: both outputs compose into the same programs', () => {
       for (const grid of [false, true]) {
         const o = optionsOf(word, 0, 0, custom);
         const stock = forwardFragmentGlsl(o);
-        const { fragment } = hookForwardGlsl(forwardVertexGlsl(o, ''), grid ? irradianceGridGlsl(stock, false) : stock, d);
+        const { fragment } = hookForwardGlsl(forwardVertexGlsl(o, ''), grid ? irradianceGridGlsl(stock) : stock, d);
         const where = `word ${word}, custom ${custom}, grid ${grid}`;
         assert.equal(count(fragment, 'if (hookAmbient.x >= 0.0) { indirectDiffuse = hookAmbient; }'), 1, where);
         assert.equal(count(fragment, 'if (hookReflection.x >= 0.0) { prefiltered = hookReflection; }'), 1, where);

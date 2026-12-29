@@ -4,7 +4,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG, MODULE_GLASS, MODULE_MORPH, MODULE_SPECULAR, MODULE_STRETCH } from '../../shaders/forward.wgsl.ts';
-import { irradianceGridWgsl } from '../../shaders/irradiance-grid.wgsl.ts';
+import { irradianceGridWgsl, useProbeBoxesWgsl } from '../../shaders/irradiance-grid.wgsl.ts';
+import { PROBE_BOXES_WGSL } from '../../shaders/probe-boxes.wgsl.ts';
+import { PROBE_BOXES_GLSL } from '../../shaders/gl/probe-boxes.glsl.ts';
 import { loadWaterHook } from '../../src/render/water.ts';
 import { checkScreenHookDesc, SCREEN_ENGINE_NAMES } from '../../src/render/screen-hooks.ts';
 import { composeScreenDepthPass } from '../../src/render/screen-depth-pass.ts';
@@ -20,7 +22,7 @@ import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
 import { volumeMarchWgsl, volumeCompositeWgsl } from '../../shaders/volume.wgsl.ts';
 import { volumeGlassWgsl } from '../../shaders/volume-glass.wgsl.ts';
 import { forwardFragmentGlsl, loadForwardText, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
-import { irradianceGridGlsl } from '../../shaders/gl/irradiance-grid.glsl.ts';
+import { irradianceGridGlsl, useProbeBoxesGlsl } from '../../shaders/gl/irradiance-grid.glsl.ts';
 import { outputFragmentGlsl, OUTPUT_VERTEX_GLSL } from '../../shaders/gl/output.glsl.ts';
 import { TAA_FRAGMENT_GLSL } from '../../shaders/gl/taa.glsl.ts';
 import { TAA_VELOCITY_FRAGMENT_GLSL } from '../../shaders/gl/taa-velocity.glsl.ts';
@@ -62,6 +64,7 @@ export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderPro
     { id: 'forward-stock', wgsl: forwardModuleWgsl(0) },
     { id: 'forward-morph-stretch-fog', wgsl: forwardModuleWgsl(MODULE_EXTENDED | MODULE_MORPH | MODULE_STRETCH | MODULE_FOG) },
     { id: 'forward-grid', wgsl: irradianceGridWgsl(forwardModuleWgsl(0)) },
+    { id: 'forward-probe-boxes', wgsl: (useProbeBoxesWgsl(PROBE_BOXES_WGSL), irradianceGridWgsl(forwardModuleWgsl(0), 'boxes')) },
     { id: 'forward-volume-glass', wgsl: volumeGlassWgsl(forwardModuleWgsl(MODULE_GLASS | MODULE_SPECULAR), false) },
     { id: 'taa', wgsl: taaWgsl },
     { id: 'taa-velocity', wgsl: velocityWgsl },
@@ -87,6 +90,7 @@ export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderPro
     { id: 'shapes', vertex: SHAPE_GL_VERTEX, fragment: SHAPE_GL_FRAGMENT },
     { id: 'forward-stock', vertex: forwardVertexGlsl(stock, attributes), fragment: forwardFragmentGlsl(stock) },
     { id: 'forward-grid', vertex: forwardVertexGlsl(stock, attributes), fragment: irradianceGridGlsl(forwardFragmentGlsl(stock)) },
+    { id: 'forward-probe-boxes', vertex: forwardVertexGlsl(stock, attributes), fragment: (useProbeBoxesGlsl(PROBE_BOXES_GLSL), irradianceGridGlsl(forwardFragmentGlsl(stock), 'boxes')) },
     { id: 'forward-volume-glass', vertex: forwardVertexGlsl(glass, attributes), fragment: volumeForwardGlsl(forwardFragmentGlsl(glass), true, false) },
     { id: 'taa', vertex: OUTPUT_VERTEX_GLSL, fragment: TAA_FRAGMENT_GLSL },
     { id: 'taa-velocity', vertex: OUTPUT_VERTEX_GLSL, fragment: TAA_VELOCITY_FRAGMENT_GLSL },

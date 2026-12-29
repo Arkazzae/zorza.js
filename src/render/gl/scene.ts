@@ -417,7 +417,7 @@ export async function buildGlScene(
     ? (await import('./volume-pass.ts')).glVolumeMode(host, content.materials, opts, hookOf, environment.ggx) : 0;
   if (volumeMode !== 0) host.programs.volumeGlass ??= await import('../../../shaders/gl/volume-glass.glsl.ts');
   const irradianceGrid = opts.irradianceGrid === undefined ? undefined
-    : (await import('./irradiance-grid.ts')).prepareGlIrradianceGrid(host.record, mem, opts.irradianceGrid,
+    : await (await import('./irradiance-grid.ts')).loadGlIrradianceGrid(host.record, mem, opts.irradianceGrid,
       host.programs, host.features, variants, environment.ggx, volumeMode);
   // The block-compressed texture code only for content that has such a texture, requested beside the texture upload.
   const blocks = content.textures.some((t) => t.compressed) ? import('../texture-blocks.ts') : null;

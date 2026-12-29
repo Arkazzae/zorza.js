@@ -830,7 +830,7 @@ async function buildRenderScene(
   // A scene with a shadow-casting light awaits the shadow pipelines issued at the start; one without never uses them.
   const casts = r.shadowsReady !== null && content.lights.some(l => l.castShadows === true);
   const irradianceGrid = opts.irradianceGrid === undefined ? undefined
-    : (await import('./irradiance-grid-webgpu.ts')).createGpuIrradianceGrid(device, mem, opts.irradianceGrid, r.forward);
+    : await (await import('./irradiance-grid-webgpu.ts')).loadGpuIrradianceGrid(device, mem, opts.irradianceGrid, r.forward);
   const frameSet = sceneFrameSet({
     clusters: clustersPossible(opts.lightCulling ?? 'auto', Math.max(1, lightCapacity)),
     shadows: casts,

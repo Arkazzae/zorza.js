@@ -14,6 +14,8 @@ export const GL_VOLUME_GLASS = 1 << 0;
 export const GL_VOLUME_FADE = 1 << 1;
 export const GL_IRRADIANCE_GRID = 1 << 2;
 export const GL_IRRADIANCE_SET = 1 << 3;
+/** Probe boxes; bit 4 is GL_CASTERS (programs.ts). */
+export const GL_IRRADIANCE_BOXES = 1 << 5;
 export const GL_VOLUME_MASK = GL_VOLUME_GLASS | GL_VOLUME_FADE;
 
 export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean, shadows: boolean, parallel = false, volumeDivisor = 2): GlPrograms {
