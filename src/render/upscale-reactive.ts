@@ -4,7 +4,8 @@
 // upscaler's accumulate pass then weighs its history there by how much the picture changed. The draws are those of the
 // movers' pass (taa-frame.ts), with its shader edited: only vertices of a marked material are rasterized. Surfaces that
 // write no depth (blended, additive, glass, particles) are not marked, nor are a vertex hook's and a material
-// shader's.
+// shader's. There is no discard: the mark of an alpha-masked surface also lands on what shows through its holes, which
+// only makes the upscaler compare brightness there. Materials from index MARKS on are not marked.
 
 import velocityDrawWgsl from '../../shaders/taa-velocity-draw.wgsl.ts';
 import { editText } from '../../shaders/edit-text.ts';
@@ -30,7 +31,7 @@ export function reactiveWgsl(text: string): string {
     ['@group(3) @binding(0) var<storage, read> prev: array<vec4f>;',
       `@group(3) @binding(0) var<storage, read> prev: array<vec4f>;\n@group(0) @binding(1) var<uniform> marks: array<vec4u, ${MARKS / 128}>;`, 1],
     ['velView.jittered * world, moving || none);',
-      'velView.jittered * world, ((marks[(f.inst.material >> 7u) % 64u][(f.inst.material >> 5u) & 3u] >> (f.inst.material & 31u)) & 1u) != 0u);', 1],
+      `velView.jittered * world, f.inst.material < ${MARKS}u && ((marks[f.inst.material >> 7u][(f.inst.material >> 5u) & 3u] >> (f.inst.material & 31u)) & 1u) != 0u);`, 1],
     [/@fragment\nfn fs_velocity[\s\S]*$/g, '@fragment\nfn fs_velocity(in: VelocityOut) -> @location(0) vec4f {\n  return vec4f(0.0, 0.0, 0.0, 1.0);\n}\n', 1],
   ], 'upscale: reactive');
 }
