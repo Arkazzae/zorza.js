@@ -5,8 +5,13 @@
 //
 //   node tools/shot.ts --page examples/viewer/index.html [--out .shots/viewer.png]
 //     [--frames 300] [--mode opaque|origin|plain] [--size 1920x1080] [--dpr 1]
-//     [--url-params "scene=materials&tier=high&shot=1"] [--timeout 60] [--root dist]
+//     [--url-params "scene=materials&tier=high&shot=1"] [--timeout 60] [--limit <s>] [--root dist]
 //     [--ranges media|all] [--headful] [--device android[:<serial>] | --cdp <endpoint>]
+//
+// Every run ends. --timeout bounds the wait for __zorza.ready. After it, each DevTools command has that long too, at
+// least 5 s and at most 60 s, so a page or a browser that stops answering fails the run. --limit bounds the whole run,
+// clean-up included: at it the browser is killed, the report is printed and the process exits 1. Its default is the sum
+// of what the steps may take, plus two minutes.
 //
 // --cdp runs the page in a Chrome that already listens for remote debugging (127.0.0.1:9222, or its
 // ws://…/devtools/browser/… address); --device android runs it in the Chrome of a phone attached over adb
@@ -38,7 +43,9 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { BROWSER_DID_NOT_START, BrowserStartError, removeProfile, startChrome, stopChrome, type Cdp, type ChromeStart } from './cdp.ts';
+import {
+  BROWSER_DID_NOT_START, BrowserStartError, CHROME_START_LIMIT_MS, profileProcesses, removeProfile, startChrome, stopChrome, type Cdp, type ChromeStart,
+} from './cdp.ts';
 import { trackMachine } from './bench/machine.ts';
 import { summarizeHeapSamples } from './bench/heap-sampling.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
@@ -98,6 +105,7 @@ async function main(): Promise<number> {
       cdp: { type: 'string' },
       'url-params': { type: 'string', default: '' },
       timeout: { type: 'string', default: '60' },
+      limit: { type: 'string' },
       root: { type: 'string', default: join(ENGINE_ROOT, 'dist') },
       ranges: { type: 'string', default: 'media' },
       headful: { type: 'boolean', default: false },
@@ -118,6 +126,11 @@ async function main(): Promise<number> {
   const overrideViewport = !remote || values.size !== undefined || values.dpr !== undefined;
   const dpr = Number(values.dpr ?? '1');
   const timeoutMs = Number(values.timeout) * 1000;
+  const commandMs = Math.min(60_000, Math.max(5000, timeoutMs));
+  const runBudgetMs = Math.max(15_000, (frames / 60) * 4000);
+  // Two Chrome starts, readiness (twice with allocation sampling, which waits for its warm-up), the frames, the rest.
+  const limitMs = values.limit !== undefined ? Number(values.limit) * 1000
+    : 2 * CHROME_START_LIMIT_MS + timeoutMs * (allocationInterval === null ? 1 : 2) + runBudgetMs + 120_000;
   const size = /^(\d+)x(\d+)$/.exec(values.size ?? '1920x1080');
   const root = resolve(values.root);
   const page = (values.page ?? '').replace(/^\/+/, '');
@@ -137,7 +150,7 @@ async function main(): Promise<number> {
   let device: AndroidDevice | null = null;
   const machine = values['timing-health'] ? trackMachine() : null;
 
-  const cleanup = async (): Promise<void> => {
+  const release = async (): Promise<void> => {
     if (chrome) {
       const browser = chrome;
       chrome = null;
@@ -157,9 +170,32 @@ async function main(): Promise<number> {
     }
     if (server) { await server.close().catch(() => {}); server = null; }
   };
-  const onSignal = (): void => { void cleanup().then(() => process.exit(130)); };
+  // A second caller (a signal, the run's limit) also waits for a clean-up that is already under way.
+  let cleaning: Promise<unknown> = Promise.resolve();
+  const cleanup = async (): Promise<void> => { await (cleaning = Promise.all([cleaning, release()])); };
+  // Clean-up itself can hang (a browser or a phone that never answers): after 15 s what is left of the local browser
+  // is killed and the process ends.
+  const stop = async (code: number): Promise<void> => {
+    const running = profile;
+    await Promise.race([cleanup().catch(() => {}), sleep(15_000)]);
+    for (const pid of running ? profileProcesses(running) : []) {
+      try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+    }
+    process.exit(code);
+  };
+  const onSignal = (): void => { void stop(130); };
   process.once('SIGINT', onSignal);
   process.once('SIGTERM', onSignal);
+
+  let expired = false, reported = false;
+  const expire = (): void => {
+    expired = true;
+    // After the report only a handle that keeps the process alive is left.
+    if (reported) { void stop(Number(process.exitCode ?? 1)); return; }
+    result.ok = false;
+    result.error = `the run did not end within ${limitMs / 1000} s (--limit)`;
+    process.stdout.write(JSON.stringify(result, null, 2) + '\n', () => { void stop(1); });
+  };
 
   try {
     if (!page) throw new Error('--page <path inside --root> is required, e.g. --page examples/viewer/index.html');
@@ -167,6 +203,9 @@ async function main(): Promise<number> {
     if (!size) throw new Error('--size must look like 1920x1080');
     if (!(frames >= 1) || !Number.isInteger(frames)) throw new Error('--frames must be a positive integer');
     if (!(timeoutMs > 0 && timeoutMs <= 0x7fffffff)) throw new Error('--timeout must be positive and fit a Node timer in milliseconds');
+    if (!(limitMs > 0 && limitMs <= 0x7fffffff)) throw new Error('--limit must be positive and fit a Node timer in milliseconds');
+    // Unreferenced: it fires only while something else still keeps the process running.
+    setTimeout(expire, limitMs).unref();
     if (allocationInterval !== null && (!Number.isInteger(allocationInterval) || allocationInterval < 1
       || !Number.isInteger(allocationWarmup) || allocationWarmup < 1 || mode !== 'plain')) {
       throw new Error('--heap-sampling needs a positive byte interval, positive warm-up frame count and plain mode');
@@ -248,6 +287,7 @@ async function main(): Promise<number> {
       };
     }
     const cdp = chrome!.cdp;
+    cdp.replyLimitMs = commandMs;
 
     // Every target (page, frames, workers) is attached paused, gets its log
     // domains enabled, and only then runs, so load-time errors are never lost.
@@ -456,7 +496,7 @@ async function main(): Promise<number> {
       samplingInterval: allocationInterval, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true,
     });
     await evaluate('(globalThis.__zorzaShot.lastFrame = globalThis.__zorza.frame, globalThis.__zorzaShot.started = true)');
-    const runDeadline = Date.now() + Math.max(15000, (frames / 60) * 4000);
+    const runDeadline = Date.now() + runBudgetMs;
     let stalledSince = Date.now(), lastFrame = startFrame;
     for (;;) {
       const s = await state();
@@ -533,11 +573,15 @@ async function main(): Promise<number> {
     if (reported.error) throw new Error(`page reported __zorza.error during readback: ${reported.error}`);
   } catch (error) {
     result.error = (error as Error).message;
+    // A page or browser that stopped answering would only make the final read wait as long again.
+    if (/no DevTools reply/.test(result.error!)) checkPageErrors = undefined;
     if (error instanceof BrowserStartError) {
       result.chromeStart = { ok: false, failure: error.failure, attempts: error.attempts };
       process.stderr.write(`shot: ${error.message}\n`);
     }
   } finally {
+    // At the limit the report is out and the process is ending: nothing more to measure or print.
+    if (expired) await new Promise<never>(() => {});
     if (machine) {
       await machine.finish(profile);
       result.machine = machine.data;
@@ -558,6 +602,8 @@ async function main(): Promise<number> {
     result.ok = !result.error;
     await cleanup();
   }
+  if (expired) await new Promise<never>(() => {});
+  reported = true;
   process.stdout.write(JSON.stringify(result, null, 2) + '\n');
   return result.ok ? 0 : result.chromeStart ? BROWSER_DID_NOT_START : 1;
 }

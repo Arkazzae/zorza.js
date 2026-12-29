@@ -505,6 +505,37 @@ for (const [mode, method] of [['plain', 'Page.navigate'], ['plain', 'Runtime.eva
   });
 }
 
+// A page or a browser that stops answering after the page was ready, where no readiness timer runs any more.
+for (const [what, hangs, args, message] of [
+  ['the screenshot never comes', (c: CdpCommand) => c.method === 'Page.captureScreenshot',
+    ['--timeout', '1'], /Page\.captureScreenshot: no DevTools reply within 5000 ms/],
+  ['the page stops answering in the frame run', (c: CdpCommand) => String(c.params.expression).includes('__zorzaShot.done'),
+    ['--timeout', '1'], /Runtime\.evaluate: no DevTools reply within 5000 ms/],
+  ['the browser does not open a tab', (c: CdpCommand) => c.method === 'Target.createTarget' && c.sessionId === undefined,
+    ['--timeout', '30', '--limit', '3'], /^the run did not end within 3 s \(--limit\)$/],
+] as const) {
+  test(`shot.ts ends within its limit when ${what}`, async () => {
+    const browser = pageBrowser();
+    let tabs = 0;
+    const cdp = await startFakeCdp((command, peer) => {
+      // The first tab is the one that reads the device's facts.
+      const first = command.method === 'Target.createTarget' && ++tabs === 1;
+      return !first && hangs(command) ? new Promise<never>(() => {}) : browser(command, peer);
+    });
+    try {
+      const { root, out } = pageRoot();
+      const run = await shot(['--page', 'page.html', '--root', root, '--mode', 'plain', '--frames', '2', ...args, '--out', out,
+        '--cdp', `127.0.0.1:${cdp.port}`], process.env, child => {
+        const guard = setTimeout(() => child.kill('SIGKILL'), 20_000);
+        child.once('close', () => clearTimeout(guard));
+      });
+      assert.equal(run.code, 1, `exit signal ${run.signal} ${run.stderr}`);
+      assert.match(run.json?.error, message);
+      assert.equal(run.json?.ok, false);
+    } finally { await cdp.close(); }
+  });
+}
+
 test('shot.ts rejects invalid readiness timers before connecting to the browser', async () => {
   const { root, out } = pageRoot();
   for (const timeout of ['NaN', '0', '2147484']) {
