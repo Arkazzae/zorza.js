@@ -260,7 +260,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 
 ## Additions from two games
 
-Needs found while two games were built on the engine. In scope for 0.9.0 by the decision of 28 December 2026. A row that is not worth its cost goes back to the owner with the reason.
+Needs found while two games were built on the engine. In scope for 0.9.0 by the decision of 28 December 2026. A row that is not worth its cost goes back to the owner with the reason. Rows P1 to P3 are what a third game had changed in its own copy of the engine.
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
@@ -330,6 +330,10 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G67 Depth in a clipped view | addition | done | A [clipped view](../reference/api/camera-and-views.md#clip-a-view-at-a-plane) draws passes that read depth and the screen effects; [`sceneWorldAt`](../../test/render/view-clip-depth.test.ts) is right there. See the [page](../../examples/view-clip-check/main.ts). |
 | G68 A cut-out made in a hook, in the shadow | addition | deferred | The shadow tests the alpha of `colorTexture`, not a hook's, as [the manual says](../reference/api/shaders-and-hooks.md). Workaround: give the material the picture too. |
 | G69 Edits behind a loading screen | addition | done | With no frame in the last 50 ms [an edit publishes at once](../../test/render/edit-publish.test.ts), and its slices do not wait for frames: [the guide](../guides/world-streaming-and-edits.md). |
+| G70 Lamps of volumes and particles on WebGL 2 | addition | done | A [volume](../reference/api/volumes-and-atmosphere.md) and a [lit particle](../reference/api/particles.md) walk only the lamps near them, as surfaces do: [check page](../../examples/cluster-lamps-check/main.ts). |
+| P1 Many colliders removed at once | addition | done | [`removeColliders(ids)`](../reference/api/physics.md) takes shapes off a 3D or 2D body [with one update of its mass](../../test/physics/remove-colliders.test.ts). |
+| P2 Many meshes replaced in one edit | addition | done | An edit copies the scene's tables and walks its instances [once, however many meshes it replaces](../../test/render/edit-replace-copies.test.ts), on both backends. |
+| P3 Hidden from the camera, still casting | addition | done | [`camera.mask`](../reference/api/camera-and-views.md) and an instance's `visibility` hide a wall and [keep its shadow](../../test/render/camera-mask.test.ts): [check page](../../examples/view-mask-check/main.ts). |
 | S1 Hulls with an outside origin on meshes | addition | done | The side is asked from the centre of volume, in contacts, sweeps and fast motion: [tests](../../test/physics/hull-origin.test.ts). None of 720 bodies falls through, 31 did. |
 | S2 Sleep on an uneven triangle mesh | addition | done | A mesh contact keeps the points a body rests on: [tests](../../test/physics/mesh-rest.test.ts). None of 288 bodies stays awake on bumps of 4 mm, 39 did. |
 | S3 Ambient and reflection outputs of a surface hook | addition | done | `ambient` and `reflection` of [a surface hook](../reference/api/shaders-and-hooks.md), checked on [a GPU page](../../examples/surface-output-check/main.ts) on both backends. |

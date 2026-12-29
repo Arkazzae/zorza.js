@@ -21,17 +21,17 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 
 - **[Occlusion culling](../reference/api/occlusion.md)** (WebGPU). `createOcclusionCulling(scene)` leaves out statics hidden behind others, tested against the depth of the frame being drawn. It pays where the GPU spends much of a frame on hidden statics. In our [test scenes](measurement-tracks.md#what-the-culling-costs) it took 11% off the GPU time of a dense city and added 11% in a building of small rooms. Compare `engine.stats.gpuMsMean` with and without it.
 - **[Size and distance cutoffs](../reference/api/scene-options.md).** Small and far statics stop drawing at limits you set, and `fade: true` dissolves them instead of cutting. In a scene of a thousand static chunks and more, culling walks a hierarchy instead of testing each one.
-- **[Scene edits](../guides/world-streaming-and-edits.md).** An edit can add materials that use the scene's hooks, typed textures and view targets, meshes with vertex attributes, and more statics of its glass and volume-faded materials. On WebGPU the work before an edit appears is cut into slices of `budgetMs`, now also inside a chunk. So are the copies for picking, on both backends.
+- **[Scene edits](../guides/world-streaming-and-edits.md).** An edit can add materials that use the scene's hooks, typed textures and view targets, meshes with vertex attributes, and more statics of its glass and volume-faded materials. On WebGPU the work before an edit appears is cut into slices of `budgetMs`, now also inside a chunk. So are the copies for picking, on both backends. An edit that replaces many meshes copies the scene's tables once, not once for each.
 - **[Packs for many zones](../reference/api/packer.md#shared-libraries).** Several packs share textures through a library. [`zorzajs/fetch-pack`](../reference/api/pack-reader.md) reads and inflates packs in a worker while the game draws.
 - **[Dense meshes](../reference/api/cluster-lod.md).** Cluster meshes load their detail group by group, and `shadowError` lets them cast from a coarser cut.
-- **[Views](../guides/views-portals-and-temporal.md).** `CameraView.clip` cuts a view at a plane, so a mirror or a door shows nothing that stands before it. `volumes: false` keeps the mist out of a view. A prepared view can change its mask without losing its history.
+- **[Views](../guides/views-portals-and-temporal.md).** `CameraView.clip` cuts a view at a plane, so a mirror or a door shows nothing that stands before it. `volumes: false` keeps the mist out of a view. A prepared view can change its mask without losing its history. Without views, [`camera.mask`](../reference/api/camera-and-views.md) hides what you mark and keeps its shadow.
 
 ## Light
 
 - **[Probe boxes](../reference/api/probe-boxes.md).** One box of irradiance probes for each room, turned any way, arriving and leaving with the zones of a level. They also light particles.
 - **[Reflection probes](../reference/api/reflection-probes.md).** A room reflects itself. You capture a picture for its box, and the engine moves it to fit the walls and blends it across doorways. Replace one alone, for example when a lamp goes out.
 - **[Moving shadows between lamps](../reference/api/shadow-slots.md).** `createShadowDirector` chooses which of your lamps cast, by distance, view, brightness and a priority of yours, and fades each change.
-- **[Many lamps on WebGL 2](../guides/lights-and-shadows.md#clustered-lighting-many-lights).** From 12 lamps on, a pixel walks only the lamps near it, as on WebGPU. Name `maxLights` if you add the lamps while the scene runs. A shadow view with many still casters [draws again only what moves](../guides/lights-and-shadows.md#static-shadow-cache).
+- **[Many lamps on WebGL 2](../guides/lights-and-shadows.md#clustered-lighting-many-lights).** From 12 lamps on, a pixel walks only the lamps near it, as on WebGPU, and so do volumes and lit particles. Name `maxLights` if you add the lamps while the scene runs. A shadow view with many still casters [draws again only what moves](../guides/lights-and-shadows.md#static-shadow-cache).
 - **[Area lights, IES profiles and projected pictures](../reference/api/lights.md)**, from `zorzajs/lights`.
 - **[Global illumination on the GPU](../reference/api/gi-gpu.md)** (WebGPU). A path tracer, a lightmap bake with filtering and seam blending, and probe updates in bounded batches.
 - **[Captured environments](../guides/captured-environments.md) and [backgrounds](../guides/backgrounds.md).** Reflections can show the scene itself. The sky you see can be an image, a turning panorama or a hook, apart from the environment that lights the scene.
@@ -65,6 +65,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **[Animation](../guides/animation.md).** Directional 2D blends, clips that hold differences, glTF animation pointers, and fewer poses for characters that are small on screen.
 - **[Cloth](../guides/cloth.md).** Curtains, flags and coats with pins, wind and colliders.
 - **[Particles](../guides/particles.md)** take lamps and probes, stand in the shadow of a casting sun, and appear in every camera view. A kind with `forces: true` gives way to [pushes and swirls](../guides/particles.md#dust-that-gives-way) that the game sets.
+- **[Breaking things](../reference/api/physics.md).** `removeColliders(ids)` takes any number of shapes off a body with one update of its mass.
 - **[Digging](../guides/world-streaming-and-edits.md#digging-marching-cubes-chunks).** `zorzajs/marching-cubes` turns a field into a surface that the game changes.
 - **[Sound in rooms](../guides/audio.md#sound-in-rooms).** Up to eight reverbs with a send for each sound, a distance curve, a low-pass, and your answer to what is blocked.
 
@@ -81,6 +82,9 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 
 - **Phones with few texture units.** The 3D engine starts on WebGL 2 with fewer than 16. One Android phone with Brave reported 13. A material that needs more [gives up maps in a fixed order](../start/requirements.md#texture-units-on-webgl-2), and one message says so.
 - **Temporal antialiasing.** A new object no longer takes the motion of the one whose place it got. A single broken pixel no longer spreads. Still edges flicker less in camera views.
+- **Pointers.** On a canvas that CSS scales, or one with a border, the controls, `zorzajs/input` and the events of objects and sprites find the right place.
+- **Animation.** A marker at the very start of a clip is sent, the events of a crossfade are not lost, and a stopped actor stays stopped.
+- **Bounced light.** Walls that stand exactly on the bounds of an irradiance grid throw their light back into the room.
 - **Far from the origin.** Volumes stay in place when the camera is far from the origin of the world.
 - **React's strict mode.** It starts a second engine on the canvas and destroys the first. On WebGPU that no longer stops the second one from drawing.
 - **Physics.** Boxes and hulls come to rest on uneven triangle ground, and hulls whose origin lies outside them no longer fall through. [Some replays differ](../guides/migrating-to-0.9.0.md#physics-replays).
