@@ -58,7 +58,7 @@ A last frame's result can still be on its way when you export. `trace.counters` 
 | --- | --- |
 | `expired` | The row had left the ring |
 | `duplicate` | The row already had a result, or a (frame, view) row was recorded twice |
-| `dropped` | An overwritten readback, a run, frame or view with no row, or a span of 0 |
+| `dropped` | An overwritten readback, a run, frame or view with no row, or a span that is no time. A span of 0 is stored: browsers round timestamps |
 
 ## Backends
 

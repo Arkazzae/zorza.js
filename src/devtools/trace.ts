@@ -256,7 +256,8 @@ export function createTrace(options: TraceOptions = {}): Trace {
       return DROPPED;
     }
     if (!Number.isNaN(rArrived[s])) { counters.duplicate++; return DUPLICATE; }
-    if (!(result[SPAN] > 0 && result[SPAN] < Infinity)) { counters.dropped++; return DROPPED; }
+    // A span of 0 is a measurement: a browser rounds timestamps (Chrome to 0.1 ms), and a cheap view ends where it began.
+    if (!(result[SPAN] >= 0 && result[SPAN] < Infinity)) { counters.dropped++; return DROPPED; }
     rGpu[s] = result[SPAN];
     rBegin[s] = result[BEGIN];
     rEnd[s] = result[END];
