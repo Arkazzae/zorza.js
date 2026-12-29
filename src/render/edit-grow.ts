@@ -112,7 +112,7 @@ export async function encodeChunksAgain(
   const record = (list: DrawList, label: string, res: DrawResources, colour: boolean): GPURenderBundle[] | null => {
     if (list.count === 0) return null;
     const enc = r.device.createRenderBundleEncoder(colour
-      ? { label, colorFormats: [scene.colorFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: r.forward.sampleCount }
+      ? { label, colorFormats: (label.endsWith('.opaque') ? res.pipelines.inputs?.formats(scene.colorFormat) : undefined) ?? [scene.colorFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: r.forward.sampleCount }
       : { label, colorFormats: [], depthStencilFormat: DEPTH_FORMAT, sampleCount: 1 });
     encodeDraws(enc, list, 0, list.count, res);
     return [enc.finish({ label })];

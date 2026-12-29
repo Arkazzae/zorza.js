@@ -108,7 +108,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Occlusion culling API](reference/api/occlusion.md) | `zorzajs/occlusion`: GPU culling of static instances hidden behind others |
 | [Pass times API](reference/api/pass-times.md) | `zorzajs/pass-times`: GPU time of each screen pass, and of the engine's passes under a view list |
 | [Probe boxes API](reference/api/probe-boxes.md) | `zorzajs/probe-boxes`: irradiance probes in many turned boxes, one for each room |
-| [Screen effects API](reference/api/screen-effects.md) | `zorzajs/screen-effects`: FXAA, SMAA and motion blur as screen passes |
+| [Screen effects API](reference/api/screen-effects.md) | `zorzajs/screen-effects`: FXAA, SMAA, motion blur, ambient occlusion and reflections |
 | [Devtools API](reference/api/devtools.md) | `zorzajs/devtools`: frame traces, statistics, the trace file, the overlay, the frame debugger, the GPU memory and shader inspectors, capture and replay |
 | [World streaming API](reference/api/streaming.md) | `createWorldStreamer`, `createSceneStreamTarget`, `distancePolicy`, and `heightPolicy` |
 | [Elements in the scene API](reference/api/css3d.md) | Experimental `zorzajs/css3d`: `createPanels`, HTML elements placed in a 3D scene |

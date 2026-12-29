@@ -12,6 +12,7 @@
 // writing pass reads only during the pass. Targets of one size and format whose spans do not overlap share a slot.
 
 import { fail } from '../core/assert.ts';
+import type { ScreenInputs } from './screen-inputs.ts';
 import type { ScreenHookDesc, ScreenPassDesc, ScreenPassFormat, ScreenStage } from './hook-core.ts';
 import type { TextureDesc } from '../scene-contract/content-types.ts';
 import {
@@ -84,6 +85,8 @@ export interface PlannedPass {
   /** Its output has two textures, read a frame late by 'history' or '@last'. */
   pair: boolean;
   readonly textureViews: boolean;
+  /** compat: 'skip': an effect inside the main pass may be left out where it cannot run. */
+  readonly skippable: boolean;
   readonly inputs: readonly ScreenInput[];
   readonly sources: readonly ScreenSource[];
   /** The description of each of its textures (ScreenHookDef.textures), in their order; absent without any. */
@@ -116,6 +119,10 @@ export interface ScreenChainPlan {
   readonly afterOutput: boolean;
   /** A pass reads 'beforeVolumes': the forward pass of a view that runs the chain keeps its opaque picture. */
   readonly beforeVolumes: boolean;
+  /** The list's effects inside the main pass, on WebGPU (screen-inputs.ts); its passes are not in `passes`. */
+  readonly inputs?: ScreenInputs;
+  /** The frame set bit of the pipelines that write their outputs. */
+  readonly frame?: number;
 }
 
 /** The input functions a pass's aliases declare, for the subset checker and the device's compile check. */
@@ -255,7 +262,7 @@ export async function planScreenChain(
     }
     const effect = desc.effect;
     // Only the WebGPU renderer gives a compile check, so its absence is the WebGL 2 renderer.
-    if (effect !== undefined) def = { ...def, effect: { motion: effect.motion, source: await effect.load(compile === null ? 'glsl' : 'wgsl') } };
+    if (effect !== undefined) def = { ...def, effect: { motion: effect.motion, source: await effect.load(compile === null ? 'glsl' : 'wgsl'), ...(effect.forward ? { forward: effect.forward } : {}) } };
     checked.push(def);
     checkedDescs.push(descs);
     const size = d.desc.output?.size;
@@ -314,6 +321,7 @@ export async function planScreenChain(
       name: d.desc.name, def, values: screenParamValues(def, d.desc.params), stage: SCREEN_STAGES[d.stage],
       writesColor: o === undefined, format: o?.format ?? 'color', scale: o?.scale ?? 1, size: o?.size ?? null,
       history: d.desc.history === true, keep: o?.keep === true, pair: d.desc.history === true, textureViews: d.desc.textureViews === true,
+      skippable: d.desc.compat === 'skip',
       inputs, sources, slot: -1, copySlot: -1,
     };
   });
@@ -325,6 +333,24 @@ export async function planScreenChain(
     passes, slots: assignSlots(passes), needsDepth: passes.some((p) => p.def.depth),
     textureViews: passes.some((p) => p.textureViews), textureDepth: passes.some((p) => p.textureViews && p.def.depth),
     beforeVolumes: passes.some((p) => p.sources.some((s) => s.pass === BEFORE_VOLUMES)),
+    copiesColor: passes.some((p) => p.writesColor && p.stage !== 'after-output'), afterOutput: passes.some((p) => p.stage === 'after-output'),
+  };
+}
+
+/**
+ * `plan` without its effects inside the main pass (ScreenEffect.forward), which are not passes of the chain: inputs that
+ * name a pass by its place keep naming it, and the slots are given anew.
+ */
+export function chainOnly(plan: ScreenChainPlan): ScreenChainPlan {
+  const kept = plan.passes.filter((p) => p.def.effect?.forward === undefined);
+  const place = (at: number): number => at < 0 ? at : kept.indexOf(plan.passes[at]);
+  const passes = kept.map((p): PlannedPass => ({
+    ...p, slot: -1, copySlot: -1, sources: p.sources.map((s) => ({ ...s, pass: place(s.pass) })),
+  }));
+  return {
+    passes, slots: assignSlots(passes), needsDepth: passes.some((p) => p.def.depth),
+    textureViews: passes.some((p) => p.textureViews), textureDepth: passes.some((p) => p.textureViews && p.def.depth),
+    beforeVolumes: plan.beforeVolumes,
     copiesColor: passes.some((p) => p.writesColor && p.stage !== 'after-output'), afterOutput: passes.some((p) => p.stage === 'after-output'),
   };
 }

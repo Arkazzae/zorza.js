@@ -121,6 +121,18 @@ await engine.createScene(content, { screen: [...motionBlur({ shutter: 0.5 })] })
 
 `antialias` smooths the finished picture with FXAA or SMAA. `motionBlur` smears what moves along TAA's velocity. See [screen effects](../reference/api/screen-effects.md).
 
+## Ambient occlusion and reflections (WebGPU)
+
+From 0.9.0, `ambientOcclusion` darkens corners and contacts, and `screenReflections` mirrors what is on screen in smooth surfaces.
+
+```ts
+import { ambientOcclusion, screenReflections } from 'zorzajs/screen-effects';
+
+await engine.createScene(content, { screen: [...ambientOcclusion(), ...screenReflections()] });
+```
+
+Occlusion changes only ambient light, so a scene lit mostly by direct light shows little of it. Reflections need an environment or probe to fall back to where a ray leaves the screen. See [screen effects](../reference/api/screen-effects.md).
+
 ## Temporal upscaling (WebGPU)
 
 From 0.9.0, temporal upscaling draws the scene below the canvas's size and rebuilds the detail from earlier frames. Create the engine without multisampling, then give the scene an upscaler.

@@ -125,8 +125,8 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     types: ['Decal', 'DecalChange', 'DecalDesc', 'DecalImage', 'DecalMaterialDesc', 'DecalPixels', 'DecalPoolOptions', 'Decals'],
   },
   './screen-effects': {
-    values: ['antialias', 'motionBlur'],
-    types: ['AntialiasOptions', 'MotionBlurOptions', 'ScreenEffect'],
+    values: ['antialias', 'motionBlur', 'ambientOcclusion', 'screenReflections'],
+    types: ['AntialiasOptions', 'MotionBlurOptions', 'ScreenEffect', 'AmbientOcclusionOptions', 'ScreenReflectionsOptions'],
   },
   './devtools': {
     values: [

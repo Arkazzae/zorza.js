@@ -44,6 +44,7 @@ import { checkHookDesc, hookForwardWgsl } from '../../src/render/hooks.ts';
 import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { TEX_BASE, UNLIT } from '../../src/render/materials.ts';
+import { screenInputCases, screenInputsWgsl } from '../render/screen-inputs-cases.ts';
 // The glass text loads as a scene with a glass material loads it (forward-pipelines.ts).
 await (await import('../../shaders/forward.wgsl.ts')).loadGlassText();
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
@@ -123,6 +124,10 @@ export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderPro
     const { vertex, fragment } = hookForwardGlsl(forwardVertexGlsl(o, attributes), forwardFragmentGlsl(o), def);
     wgsl.push({ id: `forward-preset-${hook.name}`, wgsl: hookForwardWgsl(forwardModuleWgsl(features), def) });
     glsl.push({ id: `forward-preset-${hook.name}`, vertex, fragment });
+  }
+  // The forward texts that write what zorzajs/screen-effects reads: each edit, with each set of outputs.
+  for (const [name, text] of screenInputCases()) {
+    for (const inputs of [1, 2, 3]) wgsl.push({ id: `screen-inputs-${inputs}-${name.replaceAll(/\W+/g, '-')}`, wgsl: screenInputsWgsl(text(), inputs) });
   }
   return { wgsl, glsl };
 }

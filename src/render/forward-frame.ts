@@ -34,6 +34,10 @@ export const FRAME_IRRADIANCE_GRID = 256;
 export const FRAME_IRRADIANCE_SET = 512;
 /** An additional bit for probe boxes, found through a cell table (probe-boxes.ts). */
 export const FRAME_IRRADIANCE_BOXES = 1024;
+/** Opaque and masked surfaces write the ambient light for ambient occlusion (screen-inputs.ts). 2048: reflection probes. */
+export const FRAME_INPUT_AMBIENT = 1 << 21;
+/** As FRAME_INPUT_AMBIENT, the specular ambient light and reflectance for screen-space reflections. */
+export const FRAME_INPUT_SPECULAR = 1 << 22;
 
 /**
  * The frame set of a typical scene: up to 64 lights (a cluster grid), a light that casts, no lightmaps and the default

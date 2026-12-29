@@ -841,13 +841,13 @@ async function buildRenderScene(
     shadows: casts,
     lightmaps: content.lightmaps !== undefined,
     ggx: environment.ggx,
-  }) | volumeMode | (irradianceGrid?.mode ?? 0) | lamp?.m! | cutoff?.fade!;
+  }) | volumeMode | (irradianceGrid?.mode ?? 0) | lamp?.m! | cutoff?.fade! | chainPlan?.frame!;
   if ((frameSet & (FRAME_VOLUME_GLASS | FRAME_VOLUME_FADE)) !== 0) {
     r.forward.volumeText ??= await import('../../shaders/volume-glass.wgsl.ts');
   }
   // A scene that can draw straight into its opaque canvas. Its pipelines and bundles for that are built now with
   // PostSettings.directOutput on, else in the background by the first frame that finds it on (loadDirect).
-  const directVariants = !r.transparent && r.knobs.maxRenderScale >= 1 && opts.editable !== true && fogSpace !== 'srgb' && opts.lines !== true
+  const directVariants = !r.transparent && r.knobs.maxRenderScale >= 1 && opts.editable !== true && fogSpace !== 'srgb' && opts.lines !== true && chainPlan?.inputs === undefined
     ? variants : null;
   const directCode = directVariants !== null && r.post.settings.directOutput ? await import('./direct-pass.ts') : null;
   if (glassText !== undefined) await glassText;
@@ -856,6 +856,7 @@ async function buildRenderScene(
   beginLoad(r.cache);
   if (morphed) ensureMorphLayouts(r.forward);
   const scenePipelines = pipelinesFor(r.forward, frameSet);
+  scenePipelines.inputs = chainPlan?.inputs;
   const jobs = [ensureForwardVariants(r.forward, variants, frameSet)];
   const directCompiled = directCode?.compileDirect(r.forward, variants, frameSet) ?? null;
   if (directCompiled !== null) jobs.push(directCompiled);
@@ -1071,6 +1072,8 @@ async function buildRenderScene(
     edits,
     ...edits?.core,
   };
+  // The screen-space effects draw the main pass themselves, split after the opaque surfaces.
+  chainPlan?.inputs?.install(built);
   if (directCompiled !== null) built.direct = directCode!.directScene(r, built);
   return built;
 }

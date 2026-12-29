@@ -168,6 +168,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('impostor-draw-check', 'both'),
   example('taa-check', 'both'),
   example('ssr-check', 'both'),
+  example('screen-effects-check', 'both'),
   example('post-check', 'auto'),
   example('volume-check', 'both', { smoke: true }),
   example('weather-map', 'both'),

@@ -100,7 +100,7 @@ src/
              (`zorzajs/tone`, a game's own exposure meter and film curve, is render/tone.ts with a half per backend)
   pass-times/ the optional `zorzajs/pass-times` entry: GPU times of screen pass lists and of view lists' passes
   decals/    the optional `zorzajs/decals` entry: a pool of boxes the forward shader reads from clusters of their own
-  screen-effects/  the optional `zorzajs/screen-effects` entry: antialiasing and motion blur passes for the screen chain
+  screen-effects/  the optional `zorzajs/screen-effects` entry: antialiasing, motion blur, ambient occlusion and reflections
   devtools/  the optional `zorzajs/devtools` entry: a bounded frame trace, its statistics and JSON file, collection
              through the engine's public methods and stats, a frame debugger and diagnostic views that wrap the engine,
              device or context for the frame they record (what they allocate goes through the ledger), and an overlay

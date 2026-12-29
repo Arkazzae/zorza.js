@@ -50,8 +50,9 @@ export async function unjitterScene(r: Renderer, scene: RenderScene): Promise<vo
     }
     if (!moved) continue;
     const label = `static.chunk${c}.opaque`;
-    const enc = r.device.createRenderBundleEncoder({ label, colorFormats: [scene.colorFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: r.forward.sampleCount });
-    encodeDraws(enc, list, 0, list.count, scene.edits?.statics.chunkResources[c] ?? w.resources);
+    const resources = scene.edits?.statics.chunkResources[c] ?? w.resources;
+    const enc = r.device.createRenderBundleEncoder({ label, colorFormats: resources.pipelines.inputs?.formats(scene.colorFormat) ?? [scene.colorFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: r.forward.sampleCount });
+    encodeDraws(enc, list, 0, list.count, resources);
     w.opaqueBundles[c] = [enc.finish({ label })];
   }
   unjitterItems(scene.dynamic, materials, scene.arena, live, def.id);
