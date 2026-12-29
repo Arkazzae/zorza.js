@@ -85,7 +85,7 @@ const scene = await engine.createScene(content, {
 });
 ```
 
-Shadows still come from hidden objects. See [Cutoffs](../reference/api/scene-options.md#cutoffs).
+Shadows still come from hidden objects. With `fade: true` things dissolve across the two numbers instead of popping. See [Cutoffs](../reference/api/scene-options.md#cutoffs).
 
 In a WebGPU scene where much static geometry stands behind other geometry, the GPU can leave out what is hidden:
 

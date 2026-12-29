@@ -439,11 +439,12 @@ export async function buildGlScene(
   if (mip) host.programs.glassMipText = mip.GLASS_MIP_FRAGMENT_GLSL;
   // Shaped lights (zorzajs/lights) bring their own code and forward text.
   const lamp = await (content.lights.find(l => (l as Lamped).lamp) as Lamped | undefined)?.lamp!(content, opts, host.programs);
-  const forwardMode = volumeMode | (irradianceGrid?.mode ?? 0) | (casts ? GL_CASTERS : 0) | lamp?.m!;
+  const cutoff = opts.cutoff === undefined ? null : (await import('../cutoff.ts')).createCutoffs(opts.cutoff, opts.shaders, host.programs);
+  const forwardMode = volumeMode | (irradianceGrid?.mode ?? 0) | (casts ? GL_CASTERS : 0) | lamp?.m! | cutoff?.fade!;
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, forwardMode);
   try {
     if (lineDraw !== null) batch.others.push(...lineDraw.startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
-    const scene = await fillGlScene(host, mem, content, opts, decoder, { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage, lamp });
+    const scene = await fillGlScene(host, mem, content, opts, decoder, { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage, lamp, cutoff });
     return { scene, content, hooks: hookMap };
   } catch (error) {
     dropVariants(host.programs, batch);
@@ -478,18 +479,18 @@ interface GlScenePlan {
   readonly lineDraw: typeof import('./line-draw.ts') | null;
   readonly morphStorage: typeof import('./morph-tables.ts') | null;
   readonly lamp: LoadedLamps | undefined;
+  readonly cutoff: import('../cutoff.ts').Cutoffs | null;
 }
 
 /** The rest of buildGlScene, while its programs compile; a failure leaves the batch to buildGlScene to drop. */
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, decoder: Promise<TextureDecoder>, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage, lamp } = plan;
+  const { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage, lamp, cutoff } = plan;
   const gl = host.record.gl;
   const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder, blocks) : { textures: [], formats: [] };
   checkSceneOpen(mem, 'createScene');
   const lightmaps = content.lightmaps ? upload!.uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
-  const cutoff = opts.cutoff === undefined ? null : new (await import('../cutoff.ts')).Cutoffs(opts.cutoff);
   const editable = opts.editable === true;
   const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, content.meshes, hookMap, editable);
   for (const [i, s] of content.statics.entries()) {

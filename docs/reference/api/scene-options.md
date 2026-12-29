@@ -12,7 +12,7 @@ The options of `engine.createScene(content, options)` and the scene's fog, expor
 | `maxLights` | `max(64, initial light count)` | Maximum light slots |
 | `shadowCasters` | the tier's (2 or 4) | Spot and point lights that may have shadows ([memory](../../guides/lights-and-shadows.md#shadows)) |
 | `mergeStatics`, `chunkSize`, `keepMergedSources` | `true`, `16`, `false` | Static chunk merging, chunk edge (m), retain merged meshes for spawning. On WebGL 2 each merged mesh is drawn as one instance, culled by its own bounds; an editable scene does not merge there |
-| `cutoff` | off | `{ size?: { hideBelow, showAbove }, distance?: { hideBeyond, showWithin } }` (`CutoffDesc`): camera views leave out what is small or far. See [Cutoffs](#cutoffs) |
+| `cutoff` | off | `{ size?: { hideBelow, showAbove }, distance?: { hideBeyond, showWithin }, fade? }` (`CutoffDesc`): camera views leave out what is small or far. See [Cutoffs](#cutoffs) |
 | `lightCulling` | `'auto'` | `'auto'` (clustered ≥ 12 local lights), `'flat'`, or `'clustered'` |
 | `fog` | none | `{ space?, color?, density? }` enables fog variants and live `scene.fog` |
 | `ambient` | off | `{ sky?, ground?, intensity?, direction? }` (`AmbientDesc`): first values of `scene.ambient` (defaults `[1, 1, 1]`, `[1, 1, 1]`, `0`, `[0, 1, 0]`); a negative or non-finite value or a zero direction fails naming the field |
@@ -46,6 +46,12 @@ const scene = await engine.createScene(content, {
 Give `size`, `distance` or both. Each pair needs a gap: `hideBelow < showAbove` and `showWithin < hideBeyond`. Between the two numbers an object stays as it was, so it does not flicker at the limit. Every camera keeps its own state, and a new object starts visible.
 
 Size is the height a bounding sphere projects to in output pixels of the view, so dynamic resolution and the render scale do not change what is drawn. Distance runs from the camera to the sphere.
+
+### Fading instead of popping
+
+From 0.9.0, `fade: true` makes each pair the two ends of a fade. A part is whole at `showAbove` or `showWithin`, gone at `hideBelow` or `hideBeyond`, and between them loses its pixels by an ordered dither. The pattern is fixed to the screen, so it holds still under temporal antialiasing. There is no gap to stop flicker, since there is no step.
+
+The fade is measured for each drawn mesh, from the sphere around its box. Shadows do not fade, because shadow views are not cut. It does not reach the materials of `SceneOptions.shaders`, so `createScene` refuses the two together.
 
 Cutoffs apply to camera views only. Shadow views and picking still see hidden objects. A dynamic instance is judged alone, by its cull sphere.
 

@@ -281,8 +281,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     if (drawFbo === null || resolveFbo === null || opaqueFbo === null || opaqueDepthFbo === null || emptyVao === null) fail('WebGL could not create the 3D renderer objects (context lost?)');
 
     // The frame uniform: std140 places FrameStruct's fields where WGSL does (gl/struct-glsl.ts glslBlock).
-    // Sized for the fog programs' block (FrameFogStruct); the fog field is uploaded only for a scene with fog.
-    const frameBuffer: GlBuffer = createGlBuffer(record, mem, 'frame uniforms', FrameFogStruct.size, gl.UNIFORM_BUFFER);
+    // Sized for FRAME_FLOATS; the fields after FrameStruct are uploaded only for a scene with fog or a cutoff fade.
+    const frameBuffer: GlBuffer = createGlBuffer(record, mem, 'frame uniforms', FRAME_FLOATS * 4, gl.UNIFORM_BUFFER);
     gl.bindBuffer(gl.UNIFORM_BUFFER, null);
     const frame = new Float32Array(FRAME_FLOATS), frameU32 = new Uint32Array(frame.buffer);
     const frameFloats = FrameStruct.size >> 2;
@@ -851,7 +851,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const v = camera.view, eye = camera.position, ortho = camera.proj[15] !== 0, ea = dynamicEyeAxis;
       ea[0] = eye[0]; ea[1] = eye[1]; ea[2] = eye[2];
       ea[3] = ortho ? -v[2] : 0; ea[4] = ortho ? -v[6] : 0; ea[5] = ortho ? -v[10] : 0;
-      dyn.cutoff?.view(camera, h);
+      dyn.cutoff?.view(camera, h, f);
       prepareDynamicAt(dyn, scene.arena, planes, ea, scene.hasBlendedGlass, view === null ? ALL_VISIBILITY : view.mask | 0);
       dyn.clusterDraws?.prepare(dyn, scene.arena.geometry, camera, w, h, view === null ? ALL_VISIBILITY : view.mask, gl, scene.arena);
       // Particles (gl/particles.ts) with the final camera, after the instances their emitters may follow.
@@ -891,7 +891,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       uploadBytes += sh.uploadBytes;
       gl.bindBuffer(gl.UNIFORM_BUFFER, frameBuffer.handle);
       if (scene.fog !== null) writeFogUniforms(f, scene.fog);
-      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, f, 0, scene.fog !== null ? FrameFogStruct.size >> 2 : frameFloats);
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, f, 0, scene.fog !== null || dyn.cutoff ? FRAME_FLOATS : frameFloats);
       gl.bindBufferBase(gl.UNIFORM_BUFFER, FRAME_BINDING, frameBuffer.handle);
       // The post uniform (post-chain.ts preparePost) with the effects the output pass draws on WebGL 2.
       let flags = settingsFlags(ps, rw < w || rh < h) & postFlags;

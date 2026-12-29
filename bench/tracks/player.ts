@@ -94,6 +94,7 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
     const scene = await engine.createScene(extras.content, {
       ...(options.variant === 'hooks' ? { hooks: [SHADE] } : {}),
       ...(options.variant === 'edits' ? { editable: true } : {}),
+      ...(options.variant === 'cutoff' || options.variant === 'fade' ? { cutoff: { size: { hideBelow: 4, showAbove: 8 }, fade: options.variant === 'fade' } } : {}),
       dynamicCapacity: Math.max(1, moving?.count ?? 0), maxLights: lights.length, chunkSize: track.chunkSize,
       ambient: track.ambient,
       // WebGL 2 keeps instanced statics in the dynamic set, whose handles must be able to number them all.
