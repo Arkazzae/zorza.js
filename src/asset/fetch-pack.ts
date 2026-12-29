@@ -92,14 +92,16 @@ function hostOf(worker: Worker, own: boolean): Host {
     if (event.data === null) {
       alive = true;
       clearTimeout(probe);
+      // Idle from the start: a load given up while the worker was still starting leaves it no pack to end with.
+      idleSoon(host);
       answered.resolve(true);
     } else {
       jobs.get(event.data.id)?.(event.data);
     }
   });
   worker.addEventListener('error', (event) => {
-    // Taken here: the page's console gets the one warning, or the pack's promise the error.
-    event.preventDefault();
+    // The engine's own worker is reported by the one warning or the pack's promise; a game's keeps its console error.
+    if (own) event.preventDefault();
     fail((event as ErrorEvent).message || 'its module did not load');
   });
   // A game's own worker may be a MessagePort-like object that queues until started.
@@ -132,7 +134,6 @@ async function hostFor(given: Worker | false | undefined): Promise<Host | null> 
     }
     host = shared;
   }
-  clearTimeout(host.idle);
   const ready = await host.ready;
   if (!ready && !host.own) throw new PackError('fetchPack: the worker given does not answer; does it import zorzajs/fetch-pack/worker?');
   return ready ? host : null;
@@ -222,11 +223,16 @@ function readOn(host: Host, url: string, options: FetchPackOptions): Promise<Pac
   clearTimeout(host.idle);
   host.jobs.set(id, receive);
   signal?.addEventListener('abort', given, { once: true });
-  host.worker.postMessage({
-    // The worker resolves a relative address against its own file, not the page.
-    id, url: new URL(url, globalThis.document?.baseURI ?? globalThis.location?.href).href, verify,
-    init: { ...rest, ...(headers === undefined ? {} : { headers: [...new Headers(headers)] }) },
-  } satisfies FetchPackRequest);
+  try {
+    host.worker.postMessage({
+      // The worker resolves a relative address against its own file, not the page.
+      id, url: new URL(url, globalThis.document?.baseURI ?? globalThis.location?.href).href, verify,
+      init: { ...rest, ...(headers === undefined ? {} : { headers: [...new Headers(headers)] }) },
+    } satisfies FetchPackRequest);
+  } catch (e) {
+    // What cannot be cloned (a stream as init.body) ends the load here, and the worker may stop.
+    fail(e);
+  }
   return opened.promise;
 }
 
@@ -256,7 +262,6 @@ export async function fetchPack(url: string | URL, options: FetchPackOptions = {
     stop = (): void => reject(signal.reason);
     signal.addEventListener('abort', stop, { once: true });
   })]).finally(() => signal.removeEventListener('abort', stop!));
-  if (signal?.aborted && host !== null) idleSoon(host);
   signal?.throwIfAborted();
   return host === null ? fetchPackStream(String(url), options) : readOn(host, String(url), options);
 }

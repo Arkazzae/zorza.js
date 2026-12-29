@@ -4,10 +4,11 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { PACK_FLAG_DEFLATE_TOC, decodePackHeader } from '../../src/asset/pack-format.ts';
 import { PackError, fetchPackStream, openPack } from '../../src/asset/pack-reader.ts';
 import { FETCH_WORKER_IDLE_MS, fetchPack } from '../../src/asset/fetch-pack.ts';
 import { serveFetchPack, type FetchPackScope } from '../../src/asset/fetch-pack-worker.ts';
-import { buildPack } from '../../src/pack/build.ts';
+import { buildPack, type BuildOptions } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, fakePng, grid } from '../pack/fixtures.ts';
 
@@ -204,11 +205,83 @@ test('a load given up or refused before the worker answers settles', LIMIT, asyn
   await assert.rejects(waiting, /the worker given does not answer/);
 });
 
+test('a load given up while the worker starts still lets it stop', LIMIT, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let probe: (() => void) | undefined;
+  class SlowWorker extends FakeWorker {
+    override postMessage(message: unknown): void {
+      if (message === null) probe = () => super.postMessage(null);
+      else super.postMessage(message);
+    }
+  }
+  globals.Worker = SlowWorker;
+  try {
+    const module = await import(`../../src/asset/fetch-pack.ts?${'slow'}`) as typeof import('../../src/asset/fetch-pack.ts');
+    const stop = new AbortController();
+    const load = module.fetchPack('level.bin', { init: { signal: stop.signal } });
+    stop.abort();
+    await assert.rejects(load, { name: 'AbortError' });
+    const worker = workers.at(-1)!;
+    probe!();
+    await new Promise((resume) => setImmediate(() => setImmediate(resume)));
+    assert.equal(worker.terminated, false);
+    t.mock.timers.tick(module.FETCH_WORKER_IDLE_MS + 1);
+    assert.equal(worker.terminated, true);
+  } finally {
+    globals.Worker = FakeWorker;
+  }
+});
+
+test('a request that cannot be sent to the worker ends the load', LIMIT, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const module = await import(`../../src/asset/fetch-pack.ts?${'clone'}`) as typeof import('../../src/asset/fetch-pack.ts');
+  await assert.rejects(module.fetchPack('level.bin', { init: { body: new ReadableStream() } }), { name: 'DataCloneError' });
+  t.mock.timers.tick(module.FETCH_WORKER_IDLE_MS + 1);
+  assert.equal(workers.at(-1)!.terminated, true);
+});
+
+test('only the engine\'s own worker has its error taken from the console', LIMIT, async () => {
+  for (const [own, worker] of [[false, new SilentWorker()], [true, null]] as const) {
+    let taken = false;
+    const module = await import(`../../src/asset/fetch-pack.ts?${'error' + own}`) as typeof import('../../src/asset/fetch-pack.ts');
+    globals.Worker = SilentWorker;
+    const load = module.fetchPack('level.bin', worker === null ? {} : { worker: worker as unknown as Worker });
+    const target = worker ?? workers.at(-1)!;
+    target.emit('error', { message: 'broken', preventDefault: () => { taken = true; } });
+    await load.then((p) => p.done, () => {});
+    assert.equal(taken, own);
+    globals.Worker = FakeWorker;
+  }
+});
+
+/** A pack of `count` boxes, each a file of its own with one texture of its own, so that the TOC passes 4 KiB. */
+function boxes(prefix: string, count: number, options: BuildOptions = {}) {
+  return buildPack(Array.from({ length: count }, (_, i) => model(`${prefix}${i}`, 2 + (i % 3))), { codecs: nodeCodecs, ...options });
+}
+
+test('a library and a pack that names it, both with a compressed TOC, read through the worker', LIMIT, async () => {
+  const common = boxes('shared', 12);
+  const library = { name: 'common.bin', toc: (await openPack(common.bytes)).toc };
+  const zone = boxes('shared', 12, { library });
+  assert.equal(decodePackHeader(common.bytes).flags, PACK_FLAG_DEFLATE_TOC);
+  assert.equal(decodePackHeader(zone.bytes).flags, PACK_FLAG_DEFLATE_TOC);
+  assert.ok(zone.toc.textures.some((texture) => texture.library === true));
+  files.set('/game/common.bin', common.bytes);
+  files.set('/game/zone.bin', zone.bytes);
+  const [held, read] = await Promise.all([fetchPack('common.bin'), fetchPack('zone.bin')]);
+  await Promise.all([held.done, read.done]);
+  assert.deepEqual(read.toc.library, { name: 'common.bin' });
+  const content = await read.content(undefined, { library: held });
+  const want = await (await openPack(zone.bytes)).content(undefined, { library: await openPack(common.bytes) });
+  assert.deepEqual(content.textures, want.textures);
+  assert.deepEqual(content.materials, want.materials);
+});
+
 test('a worker that fails while it reads fails its packs', LIMIT, async () => {
   const release = hold();
   try {
     const pack = await fetchPack('level.bin');
-    const worker = workers.filter((w) => !(w instanceof SilentWorker)).at(-1)!;
+    const worker = workers.filter((w) => w.constructor === FakeWorker && !w.terminated).at(-1)!;
     worker.emit('error', { message: 'out of memory' });
     await assert.rejects(pack.done, /fetchPack: the worker failed: out of memory/);
     assert.equal(worker.terminated, true);

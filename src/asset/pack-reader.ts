@@ -77,7 +77,10 @@ async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc>
   return readOptionalFields(parseBaseToc(stored, tocEndOf(header)));
 }
 
-/** How long sections decode back to back before the thread is given up to the page: half a frame at 60 Hz. */
+/**
+ * How long sections decode back to back before a visible page gets a task to draw in: half a frame at 60 Hz. Where
+ * nothing draws (a hidden tab, whose timers run about once a second, a worker, Node) sections never wait.
+ */
 const SLICE_MS = 8;
 /**
  * One section decodes at a time, those of every pack in one line: a pause between sections is only a pause when the
@@ -87,7 +90,7 @@ let turn: Promise<unknown> = Promise.resolve(), sliceStart = 0;
 
 function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean): Promise<Uint8Array> {
   const done = turn.then(async () => {
-    if (performance.now() - sliceStart > SLICE_MS) {
+    if (performance.now() - sliceStart > SLICE_MS && globalThis.document?.hidden === false) {
       // A task of its own, after which the page has had its turn to draw.
       await new Promise((resume) => setTimeout(resume));
       sliceStart = performance.now();
