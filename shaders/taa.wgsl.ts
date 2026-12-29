@@ -4,7 +4,7 @@
 // for; the constants are generated from it.
 
 import fullscreen from './fullscreen.wgsl.ts';
-import { TAA_GAMMA, TAA_INVALID_VELOCITY, TAA_PANEL, TAA_PARAMS } from '../src/render/taa-math.ts';
+import { HALF_BITS, HALF_MAX, HALF_ROUND, TAA_GAMMA, TAA_INVALID_VELOCITY, TAA_PANEL, TAA_PARAMS } from '../src/render/taa-math.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
@@ -43,6 +43,12 @@ fn sound(v: vec4f) -> bool { return all((bitcast<vec4u>(v) & vec4u(0x7f800000u))
 fn kept(v: vec4f) -> vec4f { return select(vec4f(0.0), v, sound(v)); }
 // Several texels are read as they are and their sum is tested once: one that is not finite makes the sum not finite, and
 // only then are they guarded one by one. A sum of finite texels that overflows takes that way too, with the same result.
+
+// Made a half float here, so that the device's conversion, whichever way it rounds, keeps it (taa-math.ts HALF_ROUND).
+fn storable(v: vec4f) -> vec4f {
+  let held = clamp(v, vec4f(-${HALF_MAX}.0), vec4f(${HALF_MAX}.0));
+  return bitcast<vec4f>((bitcast<vec4u>(held) + vec4u(${HALF_ROUND}u)) & vec4u(${HALF_BITS}u));
+}
 
 @fragment
 fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
@@ -263,6 +269,6 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   // 5: blend, each side weighted by 1 / (1 + luma).
   let wc = alpha / (1.0 + luma(c.rgb));
   let wh = (1.0 - alpha) / (1.0 + luma(hc));
-  return vec4f(c.rgb * wc + hc * wh, c.a * wc + ha * wh) / (wc + wh);
+  return storable(vec4f(c.rgb * wc + hc * wh, c.a * wc + ha * wh) / (wc + wh));
 }
 ` as string;

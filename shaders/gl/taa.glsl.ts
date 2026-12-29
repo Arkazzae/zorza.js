@@ -13,7 +13,7 @@
 // the resolved colour, which is next frame's history.
 
 import { glslBlock } from '../../src/render/gl/struct-glsl.ts';
-import { TAA_GAMMA, TAA_INVALID_VELOCITY, TAA_PANEL, TAA_PARAMS } from '../../src/render/taa-math.ts';
+import { HALF_BITS, HALF_MAX, HALF_ROUND, TAA_GAMMA, TAA_INVALID_VELOCITY, TAA_PANEL, TAA_PARAMS } from '../../src/render/taa-math.ts';
 import { GLSL_HEADER } from './common.glsl.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
@@ -46,6 +46,11 @@ float luma(vec3 c) {
   return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
+// Made a half float here, so that the device's conversion, whichever way it rounds, keeps it (taa-math.ts HALF_ROUND).
+vec4 storable(vec4 v) {
+  vec4 held = clamp(v, vec4(-${HALF_MAX}.0), vec4(${HALF_MAX}.0));
+  return uintBitsToFloat((floatBitsToUint(held) + uvec4(${HALF_ROUND}u)) & uvec4(${HALF_BITS}u));
+}
 // taa.wgsl.ts: NaN or infinity, by the bits.
 bool sound(vec4 v) { return all(notEqual(floatBitsToUint(v) & 0x7f800000u, uvec4(0x7f800000u))); }
 vec4 kept(vec4 v) { return sound(v) ? v : vec4(0.0); }
@@ -270,6 +275,6 @@ void main() {
   // 5: blend, each side weighted by 1 / (1 + luma).
   float wc = alpha / (1.0 + luma(c.rgb));
   float wh = (1.0 - alpha) / (1.0 + luma(hc));
-  fragColor = vec4(c.rgb * wc + hc * wh, c.a * wc + ha * wh) / (wc + wh);
+  fragColor = storable(vec4(c.rgb * wc + hc * wh, c.a * wc + ha * wh) / (wc + wh));
 }
 `;

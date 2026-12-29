@@ -145,6 +145,13 @@ export const TAA_GAMMA = 1.0;
  * MSAA, Catmull-Rom at 50%) holds with 2⁻⁷.
  */
 export const TAA_RG11B10_CHROMA = 2 ** -7;
+/**
+ * A history is made a half float before it is stored: how a device converts an f32 to a half float is not fixed (WebGPU
+ * on Vulkan and WebGL 2 allow cutting off), and a blend cut off in every frame drifts down and stops up to one step over
+ * its weight short of the current colour. Rounded here, it is kept by any conversion. The bits added are half a half
+ * float's step, the bits kept its sign, exponent and ten bits of mantissa. Below 2⁻¹⁴ the step stays 2⁻²⁴.
+ */
+export const HALF_MAX = 65504, HALF_ROUND = 0x1000, HALF_BITS = 0xffffe000;
 /** A velocity x at or above this marks a pixel without a valid previous position. */
 export const TAA_INVALID_VELOCITY = 1e4;
 /**

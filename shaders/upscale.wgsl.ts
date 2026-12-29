@@ -14,7 +14,7 @@ import {
   UPSCALE_DEPTH_FLOOR, UPSCALE_DEPTH_TOLERANCE, UPSCALE_GAMMA, UPSCALE_KERNEL, UPSCALE_LOCK_RELEASE, UPSCALE_NEAR, UPSCALE_PARAMS,
   UPSCALE_SIMILAR, UPSCALE_SPEED_HALF, UPSCALE_STILL_GAMMA, UPSCALE_WEIGHT_RANGE,
 } from '../src/render/upscale-math.ts';
-import { TAA_INVALID_VELOCITY } from '../src/render/taa-math.ts';
+import { HALF_BITS, HALF_MAX, HALF_ROUND, TAA_INVALID_VELOCITY } from '../src/render/taa-math.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
@@ -178,6 +178,12 @@ fn historyAt(pos: vec2f) -> vec4f {
 
 fn tone(y: f32) -> f32 { return y / (1.0 + y); }
 
+// Made a half float here, so that the device's conversion, whichever way it rounds, keeps it (taa-math.ts HALF_ROUND).
+fn storable(v: vec4f) -> vec4f {
+  let held = clamp(v, vec4f(-${HALF_MAX}.0), vec4f(${HALF_MAX}.0));
+  return bitcast<vec4f>((bitcast<vec4u>(held) + vec4u(${HALF_ROUND}u)) & vec4u(${HALF_BITS}u));
+}
+
 @compute @workgroup_size(8, 8)
 fn cs_accumulate(@builtin(global_invocation_id) id: vec3u) {
   let size = up.rect.xy;
@@ -238,7 +244,7 @@ fn cs_accumulate(@builtin(global_invocation_id) id: vec3u) {
     // No history: the current frame alone, which the next frames' samples replace at once.
     let s = spatial(p + up.jitter.xy);
     let weight = clamp(total, 0.05, up.blend.x);
-    textureStore(historyOut, o, s);
+    textureStore(historyOut, o, storable(s));
     let life = select(0.0, 1.0, thin && nearWeight >= ${float(UPSCALE_NEAR)});
     textureStore(metaOut, o, vec4u(packMeta(weight, life, tone(centre)), 0u, 0u, 0u));
     return;
@@ -341,7 +347,7 @@ fn cs_accumulate(@builtin(global_invocation_id) id: vec3u) {
   let wh = weight / (1.0 + luma(hc));
   var result = current;
   if (wc + wh > 1.0e-6) { result = vec4f(current.rgb * wc + hc * wh, current.a * wc + ha * wh) / (wc + wh); }
-  textureStore(historyOut, o, max(result, vec4f(0.0)));
+  textureStore(historyOut, o, storable(max(result, vec4f(0.0))));
   textureStore(metaOut, o, vec4u(packMeta(weight + total, life, lockLuma), 0u, 0u, 0u));
 }
 
