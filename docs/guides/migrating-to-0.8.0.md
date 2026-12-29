@@ -143,6 +143,7 @@ With `ResizeObserver`, a page canvas without width or height attributes follows 
 | 0.7.2 | 0.8.0 |
 | --- | --- |
 | `Engine.resize(width, height, dpr)` in a resize observer | Remove the observer for automatic sizing. Calling `resize` switches to manual sizing for good. Keep it for an offscreen canvas or a browser without `ResizeObserver`. |
+| `viewAt(views, plan, x, y)` | Works as before. From 0.9.0 it also takes the game's own list, `viewAt(list.views, list, x, y)`, where a view without a `destination` is the canvas. |
 
 ### Water
 
