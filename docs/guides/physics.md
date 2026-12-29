@@ -11,7 +11,7 @@ async function main() {
   const engine = await createEngine(canvas);
   const scene = await engine.createScene({
     meshes: [buildMesh({ name: 'crate', ...geometry.box() })],
-    materials: [{ baseColorFactor: [0.8, 0.5, 0.2, 1] }],
+    materials: [{ color: [0.8, 0.5, 0.2] }],
     lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
   });
   const camera = engine.createCamera({ position: [4, 3, 6] });
