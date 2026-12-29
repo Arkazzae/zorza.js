@@ -20,6 +20,7 @@ import { bakeUv } from './uv.ts';
 import { normalFrameTurns } from '../asset/texture-transform.ts';
 import { extractLines, LINE_MODES, type SourceLines } from './lines.ts';
 import { planShared } from './shared.ts';
+import { planStatics } from './statics.ts';
 import type { MeshPlacement } from '../asset/placements.ts';
 import type { PackBuild } from './build-state.ts';
 import type { RiggedModel } from './build-rigs.ts';
@@ -45,7 +46,7 @@ export interface PlacedModel extends RiggedModel {
   /** Primitive instances grouped by layout: key −1 static, else asset-local skeleton. */
   readonly groups: Map<number, PartInput[]>;
   /** Nodes that keep their own group, keyed by source index. All authored nodes can change visibility independently. */
-  readonly nodeGroups: Map<number, { key: number; parts: PartInput[]; baseName: string; instances: number }>;
+  readonly nodeGroups: Map<number, { key: number; parts: PartInput[]; baseName: string; instances: number; placements?: MeshPlacement[] }>;
   /** Where geometry without a skin goes: the static group (−1), or the one mesh of a rigidly animated model (0). */
   readonly unskinnedKey: number;
   /** The meshes kept once (PackInput.sharedGeometry), by glTF mesh: their parts and copies. Empty without the option. */
@@ -171,7 +172,10 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
   let instanceCount = 0;
   let expandedVertices = 0;
   const customInstanceAttributes = new Set<string>();
-  const sharedPlan = planShared(model, warn);
+  // With statics every mesh node is a static; without, sharedGeometry may keep some meshes once.
+  const statics = input.statics === undefined ? undefined : planStatics(model);
+  const sharedPlan = statics === undefined ? planShared(model, warn)
+    : new Map([...statics].flatMap(([i, s]) => (s.baked || s.placements.length === 0 ? [] : [[i, s.placements] as const])));
   const sharedGroups: PlacedModel['sharedGroups'] = new Map();
   chargePlacements(model, sharedPlan);
   for (const i of nodes.order) {
@@ -190,6 +194,9 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
       warn(`${input.file}: static mesh node '${n.name ?? i}' is parented to a joint; baked at its rest position (it will not follow animation)`);
     }
     const baseName = typeof n.name === 'string' && n.name ? n.name : typeof mesh.name === 'string' && mesh.name ? mesh.name : `node${i}`;
+    // A static nothing of shows is not packed; one that cannot be shared is baked for its node.
+    const own = statics?.get(i);
+    if (own !== undefined && own.placements.length === 0) continue;
     // An instanced node is its mesh placed once per instance and not once more at the node itself
     // (instancing.ts); an ordinary node is the same loop with its one placement.
     // A mesh kept once (shared.ts): the node adds its placements, and the first such node extracts the parts, in the
@@ -318,8 +325,8 @@ export function placeNodes(build: PackBuild, model: RiggedModel): PlacedModel {
         placed.push(part);
         if (shared) {
           shared.parts.push(part);
-        } else if (model.authored || morphTargets.has(i)) {
-          const g = nodeGroups.get(i) ?? { key, parts: [] as PartInput[], baseName, instances: instances?.count ?? 0 };
+        } else if (model.authored || morphTargets.has(i) || own !== undefined) {
+          const g = nodeGroups.get(i) ?? { key, parts: [] as PartInput[], baseName, instances: instances?.count ?? 0, placements: own?.placements };
           g.parts.push(part);
           nodeGroups.set(i, g);
         } else {

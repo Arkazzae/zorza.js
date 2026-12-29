@@ -16,7 +16,7 @@ import type { RiggedModel } from './build-rigs.ts';
 export const MAX_PLACEMENTS = 1 << 20;
 
 /** Primitive modes drawn as triangles: list, strip and fan. */
-const TRIANGLE_MODES: readonly unknown[] = [4, 5, 6];
+export const TRIANGLE_MODES: readonly unknown[] = [4, 5, 6];
 
 /** How far, of an axis's length, a matrix may be from its rotation × scale before it counts as sheared. */
 const SHEAR = 1e-5;
@@ -41,7 +41,7 @@ export function placementOf(m: Mat4): Omit<MeshPlacement, 'node' | 'instance'> |
 }
 
 /** Why the triangles of `mesh` are baked whatever places them, or null when they can be shared. */
-function bakedMesh(model: RiggedModel, mesh: any): string | null {
+export function bakedMesh(model: RiggedModel, mesh: any): string | null {
   const materials: any[] = model.json.materials ?? [];
   // Assigned to `reason`, the name under which the production build codes a phrase (tools/error-codes.ts).
   let reason: string | null = null;

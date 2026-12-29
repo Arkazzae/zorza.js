@@ -40,6 +40,8 @@ A mesh with application vertex attributes (`--attribute`) lists them in `attribu
 
 A mesh kept once (`--shared-geometry`) has `placements`, a `vertices` section of one 48-byte little-endian record per copy: `float32` position (3), rotation quaternion (4) and scale per axis (3), then the glTF node index (`uint32`) and its instance (`int32`, −1 without `EXT_mesh_gpu_instancing`). The vertices are in the mesh's own space, and a record places them in model space. The packer writes the field only for such a mesh. Readers from before it ignore the field and load one copy at the origin.
 
+A model packed with `statics` has one section of 64-byte records for all its meshes. Each mesh names it in `placements` and picks its own records with `placementRange`, `[first, count]`. A record holds the 48 bytes above, then the light mask, the visibility bits, the edit group (`uint32` each, group 0 for none) and a `uint32` of flags whose bit 0 turns shadows off.
+
 ## Authored scene metadata
 
 The optional `models[i].authored` object records one selected scene. Its `source` is the glTF index or −1 for a file with no scenes. The separate `models[i].nodes` array still selects joints. The header and section layout stay unchanged.

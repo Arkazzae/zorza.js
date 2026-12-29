@@ -279,6 +279,11 @@ export interface TocMesh {
    * model space (PackInput.sharedGeometry). Written only for such a mesh, so other packs keep their bytes.
    */
   placements?: number;
+  /**
+   * From 0.9.0 (PackInput.statics): the mesh's records within `placements`, [first, count] of 64-byte records of the
+   * model's statics section, which its meshes share.
+   */
+  placementRange?: [number, number];
   /** Section index of the index bytes (indexCount × 2 or 4, padded to a multiple of 4). */
   indices: number;
   /** uint16 exactly when vertexCount ≤ 65 535. */

@@ -38,7 +38,13 @@ export function planCopies(model: SceneModel, tocMeshes: readonly number[]): Cop
   for (const i of order) {
     const copies = descs[i].placements;
     if (copies === undefined) part(i);
-    else for (const copy of copies) part(i, { position: copy.position, quaternion: copy.rotation, scale: copy.scale }, copy);
+    else for (const copy of copies) {
+      const { position, rotation, scale, lightMask, castShadows, visibility } = copy;
+      part(i, {
+        position, quaternion: rotation, scale, ...(lightMask === undefined ? null : { lightMask }),
+        ...(castShadows === undefined ? null : { castShadows }), ...(visibility === undefined ? null : { visibility }),
+      }, copy);
+    }
   }
   return {
     meshes, tocMeshes: toc, extra, sources,

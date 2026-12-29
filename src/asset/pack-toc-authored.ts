@@ -2,16 +2,28 @@
 // Writers and synchronous inspection always run the full validation below.
 import { attributeElementBytes, attributeFormatProblem } from '../core/attribute-format.ts';
 import type { MaterialDesc } from '../scene-contract/content-types.ts';
-import type { TocMaterial } from './pack-toc.ts';
+import type { TocMaterial, TocMesh } from './pack-toc.ts';
 import type { UvPlacement } from './texture-transform.ts';
 import type { TocFields } from './pack-toc-check.ts';
-import { PLACEMENT_BYTES, readPlacements } from './placements.ts';
+import type { Pack } from './pack-reader.ts';
+import { PLACEMENT_BYTES, STATIC_BYTES, readPlacements } from './placements.ts';
 
 export { addLobeSlots } from './pack-toc-lobes.ts';
 
-/** The placement section of the mesh `name`, for the reader. */
-export function readMeshPlacements(fields: TocFields, bytes: Uint8Array, name: string): ReturnType<typeof readPlacements> {
-  return readPlacements(bytes, (message) => fields.fail(`mesh '${name}'`, message));
+/** Statics sections by pack: its meshes share one, which in buffer mode is inflated on every read. */
+const statics = new WeakMap<Pack, Map<number, Promise<Uint8Array>>>();
+
+/** The placements of the mesh `m`, for the reader. */
+export async function readMeshPlacements(pack: Pack, fields: TocFields, m: TocMesh): Promise<ReturnType<typeof readPlacements>> {
+  const index = m.placements!, range = m.placementRange;
+  const fail = (message: string): never => fields.fail(`mesh '${m.name}'`, message);
+  if (range === undefined) return readPlacements(await pack.section(index), fail);
+  let held = statics.get(pack);
+  if (held === undefined) statics.set(pack, held = new Map());
+  let section = held.get(index);
+  if (section === undefined) held.set(index, section = pack.section(index));
+  const bytes = await section;
+  return readPlacements(bytes.subarray(range[0] * STATIC_BYTES, (range[0] + range[1]) * STATIC_BYTES), fail, STATIC_BYTES);
 }
 import type { PackToc, TocModel } from './pack-toc.ts';
 import { checkMaterialVariants } from './pack-toc-variants.ts';
@@ -162,11 +174,22 @@ export function checkAuthoredScenes(fields: TocFields, toc: PackToc): PackToc {
     }
   }
   for (const [i, m] of toc.meshes.entries()) {
-    if (m.placements === undefined) continue;
+    if (m.placements === undefined) {
+      if (m.placementRange !== undefined) fail(`meshes[${i}].placementRange`, 'needs placements');
+      continue;
+    }
     const p = `meshes[${i}].placements`, held = toc.sections[m.placements];
     if (m.layout !== 'static') fail(p, 'only a static mesh has placements');
-    if (held?.kind !== 'vertices' || held.rawLength === 0 || held.rawLength % PLACEMENT_BYTES !== 0) {
-      fail(p, `is not a 'vertices' section of a whole number of ${PLACEMENT_BYTES}-byte records`);
+    const bytes = m.placementRange === undefined ? PLACEMENT_BYTES : STATIC_BYTES;
+    if (held?.kind !== 'vertices' || held.rawLength === 0 || held.rawLength % bytes !== 0) {
+      fail(p, `is not a 'vertices' section of a whole number of ${bytes}-byte records`);
+    }
+    if (m.placementRange !== undefined) {
+      const q = `meshes[${i}].placementRange`, range = m.placementRange as unknown, count = held.rawLength / STATIC_BYTES;
+      const [first, n] = Array.isArray(range) && range.length === 2 ? range as number[] : [NaN, NaN];
+      if (!(Number.isInteger(first) && Number.isInteger(n) && first >= 0 && n >= 1 && first + n <= count)) {
+        fail(q, `is not [first, count] within the section's ${count} records`);
+      }
     }
   }
   for (const [i, model] of toc.models.entries()) {

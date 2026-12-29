@@ -180,12 +180,13 @@ export async function mergeModels(
     if (sm.skinned || sm.clips.length > 0) {
       fail(`createScene: model '${key}' is ${sm.skinned ? 'skinned' : 'animated'}, and a static never moves; place it with scene.add('${key}')`);
     }
-    const { position = [0, 0, 0], rotation = [0, 0, 0, 1], scale = 1 } = place;
+    const { position = [0, 0, 0], rotation = [0, 0, 0, 1], scale = 1, ...own } = place;
     sm.meshes.forEach((mesh, i) => {
       if (sm.copies?.[i].placements === undefined) { statics.push({ ...place, mesh }); return; }
       const desc = { name: meshes[mesh].name ?? key, placements: sm.copies[i].placements };
       for (const copy of placeMesh(mesh, desc, position, rotation, scale, (message) => fail(`createScene: a static of model '${key}': ${message}`))) {
-        statics.push({ ...place, ...copy });
+        // What the static says itself (its tint, its light mask) goes over what the pack says of the copy.
+        statics.push({ ...place, ...copy, ...own });
       }
     });
   }

@@ -46,6 +46,12 @@ export interface MeshPlacement {
   readonly node: number;
   /** Its EXT_mesh_gpu_instancing instance, or −1 for a node that places the mesh itself. */
   readonly instance: number;
+  /** The static's flags from PackInput.statics, as StaticInstanceDesc takes them; absent for the defaults. */
+  readonly lightMask?: number;
+  readonly castShadows?: boolean;
+  readonly visibility?: number;
+  /** The scene edit group the static is added in. */
+  readonly group?: number;
 }
 
 /** A range of a mesh's indices that is one instance of an imported instanced node (MeshDesc.instanceSources). */
