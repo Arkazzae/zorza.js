@@ -42,4 +42,6 @@ On WebGL 2 the queries cannot nest, and the engine times a whole frame with one 
 
 On WebGPU a single camera's engine passes are the numbers of `stats.gpuMs`. Passes can overlap on the GPU, above all on tile-based ones, so their sum may exceed the frame's time.
 
+`stats.gpuMs` belongs to the engine, not to a scene. When several scenes of one engine draw, a single camera's `engine` times, and the `shadow` and `ambient` of a view list, may be those of another scene's frame. The `screen` times are the scene's own.
+
 Measuring is not free. Each readback allocates what the graphics API makes for it, and on WebGPU each view adds a small command buffer. Turn it on to look, and off with `remove()`.
