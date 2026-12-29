@@ -49,6 +49,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('compress-astc', 'both', { params: 'family=astc' }, 'compress-check'),
   example('identical-meshes-check', 'both'),
   example('knobs-check', 'both'),
+  example('tone-check', 'both'),
   example('material-presets-check', 'both'),
   example('glass-scale-check', 'both'),
   example('pack-in-browser-check', 'auto', { prepare: ['bench/gen/pack-in-browser-check.ts', 'dist/examples/pack-in-browser-check'] }),

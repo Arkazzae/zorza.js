@@ -16,6 +16,9 @@ import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { bloomMipSizes, PostStruct } from '../post-settings.ts';
 import { POST_BINDING } from './programs.ts';
 
+/** The meter a context draws with in place of its chains' own (gl/tone.ts, zorzajs/tone). */
+export const GL_METERS: WeakMap<WebGL2RenderingContext, { readonly program: WebGLProgram; set(): void }> = new WeakMap();
+
 export interface GlBloom {
   readonly gl: WebGL2RenderingContext;
   readonly first: WebGLProgram;
@@ -138,7 +141,9 @@ export function drawGlBloom(
       const next = 1 - b.current;
       gl.bindFramebuffer(gl.FRAMEBUFFER, b.stateFramebuffers[next]);
       gl.viewport(0, 0, 1, 1);
-      gl.useProgram(b.exposure);
+      const own = GL_METERS.get(gl);
+      gl.useProgram(own === undefined ? b.exposure : own.program);
+      own?.set();
       gl.bindTexture(gl.TEXTURE_2D, b.levels[mips - 1].handle);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, b.state[b.current].handle);

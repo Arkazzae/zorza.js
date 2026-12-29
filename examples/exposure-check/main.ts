@@ -3,12 +3,16 @@
 // transparent canvas's frame whose left 40 % nothing covers, against their CPU twin (src/render/exposure-math.ts).
 // Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/exposure-check/index.html --frames 5
+// The meter of zorzajs/tone (shaders/exposure-weighted.wgsl.ts and its GLSL) runs over the same frame, at strength
+// 0.32 and centre weight 1.
 // A failed check sets __zorza.error, so tools/shot.ts exits non-zero.
 
 import BLOOM_WGSL, { BLOOM_TRANSPARENT_WGSL } from '../../shaders/bloom.wgsl.ts';
 import EXPOSURE_WGSL, { EXPOSURE_TRANSPARENT_WGSL } from '../../shaders/post-exposure.wgsl.ts';
 import { bloomFragmentGlsl, EXPOSURE_FRAGMENT_GLSL, EXPOSURE_TRANSPARENT_GLSL } from '../../shaders/gl/bloom.glsl.ts';
 import { GLSL_HEADER } from '../../shaders/gl/common.glsl.ts';
+import { EXPOSURE_WEIGHTED_TRANSPARENT_WGSL, EXPOSURE_WEIGHTED_WGSL } from '../../shaders/exposure-weighted.wgsl.ts';
+import { EXPOSURE_WEIGHTED_GLSL, EXPOSURE_WEIGHTED_TRANSPARENT_GLSL } from '../../shaders/gl/exposure-weighted.glsl.ts';
 import { bloomDownLevel, bloomFirstLevel, exposureFrame, type ExposureState, type RgbaImage } from '../../src/render/exposure-math.ts';
 import { bloomMipSizes, POST_FLOATS, PostStruct } from '../../src/render/post-settings.ts';
 import { f32Index } from '../../src/render/struct-layout.ts';
@@ -18,6 +22,7 @@ Object.assign(globalThis, { __zorza: harness });
 
 const W = 160, H = 96, LEVELS = bloomMipSizes(W, H, 2, 6);
 const PARAMS = { key: 0.18, min: 2 ** -4, max: 2 ** 4, snap: true, brighter: 3, darker: 1, dt: 1 / 60 };
+const WEIGHTED = { ...PARAMS, strength: 0.32, centerWeight: 1 };
 
 function toHalf(v: number): number {
   const f = new Float32Array([v]), x = new Uint32Array(f.buffer)[0];
@@ -43,37 +48,39 @@ function fixture(): Float32Array {
   return data.map((v) => fromHalf(toHalf(v)));
 }
 
-function postUniform(): Float32Array {
+function postUniform(strength = 0, centerWeight = 0): Float32Array {
   const f = new Float32Array(POST_FLOATS);
   const at = (field: string): number => f32Index(PostStruct, field);
   f.set([1, 1, 1, 1], at('sceneUv'));
   f.set([W, H, W, H], at('sceneSize'));
   f.set([0, 0.7, Math.min(1, (0.5 * W) / LEVELS[0][0]) / W, Math.min(1, (0.5 * H) / LEVELS[0][1]) / H], at('bloom'));
   f.set([PARAMS.key, PARAMS.min, PARAMS.max, 1], at('exposure'));
-  f.set([PARAMS.brighter, PARAMS.darker, PARAMS.dt, 0], at('adapt'));
+  f.set([PARAMS.brighter, PARAMS.darker, PARAMS.dt, strength], at('adapt'));
+  f.set([0, 0, 0, centerWeight], at('dof'));
   return f;
 }
 
-function twin(scene: Float32Array, transparent: boolean): ExposureState {
+function twin(scene: Float32Array, transparent: boolean, params: Parameters<typeof exposureFrame>[3] = PARAMS): ExposureState {
   let level: RgbaImage = bloomFirstLevel({ width: W, height: H, data: scene }, W, H, LEVELS[0][0], LEVELS[0][1], transparent);
   for (let i = 1; i < LEVELS.length; i++) level = bloomDownLevel(level, LEVELS[i][0], LEVELS[i][1], transparent);
-  return exposureFrame(level, transparent, { adapted: 0, multiplier: 1, initialised: false, metered: 0 }, PARAMS);
+  return exposureFrame(level, transparent, { adapted: 0, multiplier: 1, initialised: false, metered: 0 }, params);
 }
 
-async function webgpu(scene: Float32Array, transparent: boolean, errors: string[]): Promise<number[]> {
+async function webgpu(scene: Float32Array, transparent: boolean, errors: string[], weighted = false): Promise<number[]> {
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter) throw new Error('no WebGPU adapter');
   const device = await adapter.requestDevice();
   device.addEventListener('uncapturederror', (e) => errors.push((e as GPUUncapturedErrorEvent).error.message));
   const bloom = device.createShaderModule({ code: transparent ? BLOOM_TRANSPARENT_WGSL : BLOOM_WGSL });
-  const exposure = device.createShaderModule({ code: transparent ? EXPOSURE_TRANSPARENT_WGSL : EXPOSURE_WGSL });
+  const exposure = device.createShaderModule({ code: weighted
+    ? (transparent ? EXPOSURE_WEIGHTED_TRANSPARENT_WGSL : EXPOSURE_WEIGHTED_WGSL) : (transparent ? EXPOSURE_TRANSPARENT_WGSL : EXPOSURE_WGSL) });
   const pipe = (module: GPUShaderModule, entry: string, format: GPUTextureFormat, writeMask = 0xf) => device.createRenderPipelineAsync({
     layout: 'auto', vertex: { module, entryPoint: 'vs_fullscreen' }, fragment: { module, entryPoint: entry, targets: [{ format, writeMask }] },
     primitive: { topology: 'triangle-list' },
   });
   const [first, down, meter] = await Promise.all([pipe(bloom, 'fs_bloom_first', 'rgba16float'), pipe(bloom, 'fs_bloom_down', 'rgba16float'), pipe(exposure, 'fs_exposure', 'rgba8unorm', 0)]);
   const post = device.createBuffer({ size: POST_FLOATS * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  device.queue.writeBuffer(post, 0, postUniform());
+  device.queue.writeBuffer(post, 0, weighted ? postUniform(WEIGHTED.strength, WEIGHTED.centerWeight) : postUniform());
   const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
   const tex = (w: number, h: number) => device.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST });
   const sceneTex = tex(W, H);
@@ -102,7 +109,7 @@ async function webgpu(scene: Float32Array, transparent: boolean, errors: string[
   return [...new Float32Array(read.getMappedRange().slice(0))];
 }
 
-function webgl(scene: Float32Array, transparent: boolean, errors: string[]): number[] | null {
+function webgl(scene: Float32Array, transparent: boolean, errors: string[], weighted = false): number[] | null {
   const gl = document.createElement('canvas').getContext('webgl2');
   if (!gl) { errors.push('no WebGL 2'); return null; }
   if (!gl.getExtension('EXT_color_buffer_float')) { errors.push('no EXT_color_buffer_float'); return null; }
@@ -122,7 +129,9 @@ void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2
     return p;
   };
   const first = program(bloomFragmentGlsl('first', transparent)), down = program(bloomFragmentGlsl('down', transparent));
-  const meter = program(transparent ? EXPOSURE_TRANSPARENT_GLSL : EXPOSURE_FRAGMENT_GLSL);
+  const meter = program(weighted
+    ? (transparent ? EXPOSURE_WEIGHTED_TRANSPARENT_GLSL : EXPOSURE_WEIGHTED_GLSL) : (transparent ? EXPOSURE_TRANSPARENT_GLSL : EXPOSURE_FRAGMENT_GLSL));
+  if (weighted) { gl.useProgram(meter); gl.uniform2f(gl.getUniformLocation(meter, 'meter'), WEIGHTED.strength, WEIGHTED.centerWeight); }
   const ubo = gl.createBuffer();
   gl.bindBuffer(gl.UNIFORM_BUFFER, ubo);
   gl.bufferData(gl.UNIFORM_BUFFER, postUniform(), gl.STATIC_DRAW);
@@ -175,6 +184,13 @@ async function main(): Promise<void> {
       // [0] adapted, [1] multiplier, [2] initialised, [3] metered (log2): half-float levels against the twin's doubles.
       const pass = Math.abs(state[3] - want.metered) < 0.02 && Math.abs(state[0] - want.adapted) < 0.02 && Math.abs(state[1] / want.multiplier - 1) < 0.02 && state[2] === 1;
       checks.push({ name: `${api} ${transparent ? 'transparent' : 'opaque'} meter`, pass, metered: state[3], want: want.metered, multiplier: state[1] });
+    }
+  }
+  for (const transparent of [false, true]) {
+    const want = twin(scene, transparent, WEIGHTED), name = transparent ? 'transparent' : 'opaque';
+    for (const [api, state] of [['WGSL', await webgpu(scene, transparent, errors, true)], ['GLSL', webgl(scene, transparent, errors, true)]] as const) {
+      const pass = state !== null && Math.abs(state[3] - want.metered) < 0.02 && Math.abs(state[1] / want.multiplier - 1) < 0.02;
+      checks.push({ name: `${api} ${name} weighted meter`, pass, metered: state?.[3] ?? NaN, want: want.metered, multiplier: state?.[1] ?? NaN });
     }
   }
   // The point of the transparent meter: it reads the covered part, which the opaque one underestimates.

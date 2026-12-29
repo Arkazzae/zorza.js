@@ -95,6 +95,8 @@ export interface GlBackend extends RenderBackend<GlRenderScene> {
   readonly gl: Gl;
   /** What a scene's particles are made with (src/fx/particles-gl.ts); the engine sets them as the scene's effects. */
   readonly particleHost: GlParticleHost;
+  /** The output stage's text and how a program of it is linked (zorzajs/tone composes into it); the canvas's variant. */
+  readonly output: { readonly transparent: boolean; readonly fragment: string; link(label: string, fragment: string): WebGLProgram };
 }
 
 /** What the renderer gives a scene's particles (src/fx/particles-gl.ts). */
@@ -1181,6 +1183,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     return {
       backend: 'webgl2', gl: record, stats, mem, caps: gpuCaps, post, defaultEnvironment: studioHandle,
       particleHost: { record, programs, maxTableRows: caps.maxTextureSize, stats: stats.particles, sampler: particleSampler!, soft: softCapable },
+      output: { transparent, fragment: outputFragment, link: linkOutput },
       async createEnvironment(source, options) {
         return environments!.create(source, options);
       },
