@@ -206,7 +206,7 @@ export async function createGpuVolumePass(
   const frame: VolumeFrame = {
     uniform: renderer.frame.f32, fullWidth: 0, fullHeight: 0, marchWidth: 0, marchHeight: 0, ambient: false, ditherSeed: 0,
     steps: knobs.msaa === 1 ? 20 : knobs.dofSamples === 64 ? 64 : 40,
-    lightSteps: knobs.msaa === 1 ? 2 : 4, near: 0,
+    lightSteps: knobs.msaa === 1 ? 2 : 4, near: 0, sampleRise: msaa ? 0.375 : undefined,
   };
   const historyUniforms: GPUBuffer[] = [];
   const historyFrom: GPUTexelCopyTextureInfo = { texture: null! };

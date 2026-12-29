@@ -89,7 +89,7 @@ test('SDR volume metadata packs opaque depth identically whether the ray hits or
   const miss = /if \(exit <= entry\) \{[^}]*depths = ([^;]+);/;
   const sdr = volumeMarchGlsl(true);
   assert.equal(miss.exec(sdr)?.[1], 'vec4(packDepth(stopDepth), 0.0, 0.0)');
-  assert.match(sdr, /depths = vec4\(packDepth\(stopDepth\), packDepth\(volume\.march\.w/);
+  assert.match(sdr, /depths = vec4\(packDepth\(stopDepth\), packDepth\(originDepth/);
   assert.match(sdr, /vec2\(floor\(bits \/ 256\.0\), mod\(bits, 256\.0\)\) \/ 255\.0/);
   assert.match(volumeCompositeGlsl(true), /dot\(stored\.rg, vec2\(65280\.0, 255\.0\)\) \/ 65535\.0/);
   const hdr = volumeMarchGlsl(false);

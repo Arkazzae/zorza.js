@@ -31,7 +31,7 @@ export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLig
       // One read for the interval's steps, anywhere among them by the pixel's dither: reads held from fixed places
       // drew a beam's edge as spots. An interval of one step reads at the step itself.
       let at = t + ds * dither * f32(min(shadowInterval, count - i) - 1u);
-      let depth = volume.march.w + at * dot(rayDirection, volume.cameraForward.xyz);
+      let depth = originDepth + at * dot(rayDirection, volume.cameraForward.xyz);
       let view = u32(volume.sunColor.w) - 1u;
       sceneShadow = cascadeShadow(view, origin + rayDirection * at, volume.sunDirection.xyz, volume.sunDirection.xyz, depth);
     }
@@ -86,7 +86,7 @@ ${localShadows ? localShadow : ''}fn volumeLocalLights(world: vec3f, viewRay: ve
       while (need > 0u) {
         if (left == 0u) {
           let at = entry + (f32(nextLight) + 0.5) * lightStep;
-          let depth = volume.march.w + at * dot(rayDirection, volume.cameraForward.xyz);
+          let depth = originDepth + at * dot(rayDirection, volume.cameraForward.xyz);
           incident = volumeLocalLights(origin + rayDirection * at, rayDirection, vec2f(fullPixel) + 0.5, depth, g);
           nextLight += 1u;
           left = count;
@@ -98,7 +98,7 @@ ${localShadows ? localShadow : ''}fn volumeLocalLights(world: vec3f, viewRay: ve
       }
 ` : /* wgsl */ `
     if (i % lightInterval == 0u) {
-      let depth = volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz);
+      let depth = originDepth + t * dot(rayDirection, volume.cameraForward.xyz);
       local = volumeLocalLights(worldPoint, rayDirection, vec2f(fullPixel) + 0.5, depth, g);
     }
 `;
@@ -106,6 +106,7 @@ ${localShadows ? localShadow : ''}fn volumeLocalLights(world: vec3f, viewRay: ve
 ${lighting}${cascadeCode}${localCode}
 ${VolumeStruct.wgsl}
 @group(0) @binding(0) var<uniform> volume: Volume;
+var<private> originDepth: f32;
 @group(0) @binding(1) var density: texture_3d<f32>;
 @group(0) @binding(2) var linearClamp: sampler;
 @group(0) @binding(3) var opaqueDepth: ${opaque};
@@ -186,18 +187,29 @@ struct Result {
   let stopDepth = sceneDepth(fullPixel);
   let origin = unproject(uv, 1.0);
   let rayDirection = viewRayDirection(uv);
+  // The view depth the ray starts at: the near distance, but for a clipped view's tilted near plane.
+  originDepth = volume.march.w;
+  if (originDepth < 0.0) { originDepth = dot(origin, volume.cameraForward.xyz) + volume.cameraForward.w; }
   let boxOrigin = (volume.worldToBox * vec4f(origin, 1.0)).xyz;
   let boxDirection = (volume.worldToBox * vec4f(rayDirection, 0.0)).xyz;
   let hit = interval(boxOrigin, boxDirection);
   ${faded ? `// Metres from the eye to the near plane, where the ray starts: nearFade counts from the eye. The ray starts where
   // the medium does.
-  let toNear = volume.march.w / dot(rayDirection, volume.cameraForward.xyz);
+  let toNear = originDepth / dot(rayDirection, volume.cameraForward.xyz);
   let fade = vec2f(volume.worldToBox[0].w, volume.worldToBox[1].w);
   let entry = max(max(0.0, hit.x), fade.x - toNear);` : 'let entry = max(0.0, hit.x);'}
   var exit = hit.y;
   if (stopDepth > 0.0) {
-    exit = min(exit, dot(unproject(uv, stopDepth) - origin, rayDirection));
+    var toStop = dot(unproject(uv, stopDepth) - origin, rayDirection);
+    // A tilted near plane's depth belongs to the ray it was taken on: the texel read gives the view depth on its own ray.
+    if (volume.march.w < 0.0) {
+      let stop = unproject((vec2f(fullPixel) + ${multisampled ? 'vec2f(0.375, 0.125)' : '0.5'}) / volume.size.xy, stopDepth);
+      toStop = (dot(stop, volume.cameraForward.xyz) + volume.cameraForward.w - originDepth) / dot(rayDirection, volume.cameraForward.xyz);
+    }
+    exit = min(exit, toStop);
   }
+  // A clipped view's ray that does not meet the plane ahead of the eye has its near point behind it: it sees nothing.
+  if (originDepth <= 0.0) { exit = entry; }
   if (exit <= entry) {
     return Result(vec4f(0.0), vec4f(stopDepth, 0.0, 0.0, 0.0)${coverage ? ", vec4f(0.0), vec4f(-65504.0, 0.0, 0.0, 0.0)" : ""});
   }
@@ -254,7 +266,7 @@ struct Result {
       let source = volume.scattering.xyz * illumination * sigma + volume.emission.xyz * densitySample;
       var integral = ds;
       if (sigma > 1e-5) { integral = (1.0 - stepTransmittance) / sigma; }
-      let viewDepth = volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz);
+      let viewDepth = originDepth + t * dot(rayDirection, volume.cameraForward.xyz);
       let fogDepth = viewDepth * volume.fog.w;
       let fogWeight = 1.0 - exp(-fogDepth * fogDepth);
       scatter += transmittance * mix(source * integral, volume.fog.xyz * (1.0 - stepTransmittance), fogWeight);
@@ -266,8 +278,8 @@ struct Result {
   // Metres along the ray to view depth: view depth = near + metres * scale. Never 0 here, so w also marks the texel
   // as one whose ray meets the medium (the composite's fallback reads the entry's view depth from it).
   let scale = dot(rayDirection, volume.cameraForward.xyz);
-  ${coverage ? `let nearest = -(volume.march.w + entry * scale);
-  let farthest = volume.march.w + exit * scale;` : ''}
+  ${coverage ? `let nearest = -(originDepth + entry * scale);
+  let farthest = originDepth + exit * scale;` : ''}
   return Result(color, vec4f(stopDepth, entry, exit, scale)${coverage ? ', color, vec4f(nearest, farthest, 0.0, 0.0)' : ''});
 }
 `;
@@ -335,16 +347,18 @@ ${historyBlock}
 fn sceneDepth(pixel: vec2i) -> f32 {
   return textureLoad(opaqueDepth, pixel, 0);
 }
-fn viewDepth(z: f32) -> f32 {
+// \`at\` is the full-resolution position z was read at, which a clipped view's depth depends on.
+fn viewDepth(z: f32, at: vec2f) -> f32 {
   let p = composite.projectionDepth;
-  return (p.x - z * p.y) / max(p.z - z * p.w, 1e-6);
+  let ray = (at / composite.size.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) + composite.tilt.zw) * composite.tilt.xy;
+  return (p.x - z * p.y) / max(p.z - z * p.w - (ray.x + ray.y), 1e-6);
 }
 
 @fragment fn blend(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let p = pixel.xy * composite.size.zw / composite.size.xy - 0.5;
   let origin = vec2i(floor(p));
   let fraction = fract(p);
-  let depth = viewDepth(sceneDepth(vec2i(pixel.xy)));
+  let depth = viewDepth(sceneDepth(vec2i(pixel.xy)), pixel.xy);
   let high = vec2i(composite.size.zw) - 1;
   var sum = vec4f(0.0);
   var normalization = 0.0;
@@ -354,12 +368,14 @@ fn viewDepth(z: f32) -> f32 {
   var nearest = vec4f(0.0);
   var nearestDistance = 1.0e30;
   var nearestEntry = 0.0;
-  let near = viewDepth(1.0);
+  let near = viewDepth(1.0, pixel.xy);
   for (var y = 0; y < 2; y++) {
     for (var x = 0; x < 2; x++) {
       let coord = clamp(origin + vec2i(x, y), vec2i(0), high);
       let metadata = textureLoad(depths, coord, 0);
-      let coarseDepth = viewDepth(metadata.r);
+      // The full-resolution texel the march read for this one.
+      let read = ((coord * 2 + 1) * vec2i(composite.size.xy) - 1) / vec2i(composite.size.zw * 2.0);
+      let coarseDepth = viewDepth(metadata.r, vec2f(read) + 0.5);
       let distance = abs(coarseDepth - depth);
       let rel = max(0.005 * min(depth, coarseDepth), 0.02);
       let weight = (1.0 - abs(f32(x) - fraction.x)) * (1.0 - abs(f32(y) - fraction.y)) * exp(-distance / rel);
