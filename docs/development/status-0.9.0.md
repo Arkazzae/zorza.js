@@ -228,8 +228,8 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | M2-1 `city100k` and `interior` tracks | A | partial | [Both tracks](measurement-tracks.md) exist; the M2 run is still to do. |
 | M2-2 `openfield`, `forest1m` and `mountains` tracks | A | partial | [All three tracks](measurement-tracks.md) exist; the M2 run is still to do. |
 | M2-3 Flight and Confluence tracks | A | partial | [Flight](../../examples/flight-check/README.md) and [Confluence](../../examples/confluence-check/README.md) exist; no M2 run. |
-| M2-4 Developer tools off and recording overhead | A | absent | Needs `zorzajs/devtools`; see [the check](plan-0.9.0-performance.md#release-checks). |
-| M2-5 Developer tools trust and delivery | A | absent | Needs a trace format, a budget schema and an example ([check](plan-0.9.0-performance.md#release-checks)). |
+| M2-4 Developer tools off and recording overhead | A | partial | The [release checks](devtools-release-checks.md) are tested on both backends; the overhead still has to be measured on a quiet computer. |
+| M2-5 Developer tools trust and delivery | A | partial | Trust and delivery have [tests and documents](devtools-release-checks.md); the measured overhead is missing. |
 | M2-6 Upscaler comparison | A | absent | Needs U1 and the pinned reference adapter ([criteria](plan-0.9.0.md#proposed-acceptance-criteria)). |
 | M2-7 Visibility correctness | independent | partial | No sample missing on [all five tracks](../../bench/tracks/compare-occlusion.ts), also with hooks, live scene edits and a mirror; [the page](../../examples/occlusion-check/main.ts) is equal at 1 and 4 samples. Shadows are not compared separately. |
 | M2-8 Visibility cost | independent | partial | First timings fail: city −21% (target −30%), interior +7% (−30%), open field +74% (at most +3%). A view that hides little now puts [the culling](../reference/api/occlusion.md) aside, not timed yet. So it is opt-in. |
@@ -254,9 +254,9 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | X10 Visual editor scope (0.9.0) | C | absent | Needs rows 85-1 and 89-1 ([plan](plan-0.9.0-3d.md#c--experiments-and-decisions-by-090)). |
 | T1 Animation throttling | trial | done | [Record](experiments/animation-throttling.md): adopted, off by default; about 30 % less animation CPU time for 1,000 characters, equal upload bytes ([tests](../../test/anim/throttle.test.ts)). |
 | T2 Texture streaming and decoding | trial | done | [Record](experiments/texture-streaming.md): for a later release; it needs a pack format change. First frame 0.60 s instead of 1.69 s, preliminary. |
-| T3 Resource pooling and frame graph | trial | absent | Overlaps row 86-1 ([trials](plan-0.9.0-performance.md#optimisation-trials)). |
+| T3 Resource pooling and frame graph | trial | done | [Measured](experiments/resource-pooling.md): no two targets of one shape are free at different times, so a pool saves nothing. Not adopted. |
 | T4 Adaptive shadow budgets | trial | in review | Trial finished on a branch: shadows were stale in most frames of a moving sun, so not adopted. |
-| T5 Pipeline preparation and instancing audit | trial | partial | [Late compiles](../../src/gpu/pipeline-cache.ts) are counted, without variant or batch-break attribution. |
+| T5 Pipeline preparation and instancing audit | trial | done | [The audit](experiments/pipeline-and-batching-audit.md) moved the late compiles of the direct output path into the background, 3.4 kB off the first frame. |
 
 ## Additions from two games
 
@@ -311,8 +311,8 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G47 Emitters shown to chosen views | addition | done | [`visibility`](../reference/api/particles.md) of an emitter, set at `addEmitter` or live, chooses the camera views that draw it. It is simulated all the same: [check page](../../examples/views-particles-check/main.ts). |
 | G48 Culling while a world loads | addition | done | [The culling](../../src/render/occlusion.ts) submits its boxes before a buffer can be freed; 111 of 111 checks on [a GPU page](../../examples/occlusion-check/main.ts). |
 | G49 A pixel that is not a number | addition | absent | [Temporal antialiasing](../../shaders/taa.wgsl.ts) keeps one for good, and a moving camera spreads it. |
-| G51 A volume that is a function | addition | absent | [A box](../../src/render/volume-fields.ts) is a grid of density with one colour; flames, gas and veils need density, colour and glow at each point. |
-| G52 Lamps on particles | addition | absent | [`lit` particles](../reference/api/particles.md) take ambient light and the first directional light, so steam stays dark beside a lamp. |
+| G51 A volume that is a function | addition | done | [`zorzajs/volume-hooks`](../reference/api/volume-hooks.md): a WGSL function gives density, colour and glow at each point of a box, on both backends. |
+| G52 Lamps on particles | addition | done | [Lit particles](../reference/api/particles.md#lit-particles) take point and spot lights with their shadows, the irradiance grid and a light mask per emitter. |
 | G53 Decals on the live world | addition | absent | [Mesh decals](../reference/api/content-and-geometry.md) are cut out of geometry arrays into a new mesh; nothing lays a mark on placed statics while the game runs. |
 | G54 Several waters | addition | absent | [Water](../../src/materials/index.ts) is one rectangle a scene with reflections from the screen only. |
 | G55 Which lamps cast shadows | addition | done | [`createShadowDirector`](../reference/api/shadow-slots.md) chooses the lamps by distance, view, brightness and priority: [check page](../../examples/shadow-director-check/main.ts). |
