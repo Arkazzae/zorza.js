@@ -264,6 +264,9 @@ export function freeLight(list: LightList, i: number): void {
   list.own.fill(0, i * LIGHT_OWN, (i + 1) * LIGHT_OWN);
   list.kind[i] = LIGHT_DIRECTIONAL;
   list.wantsShadow[i] = 0;
+  // What zorzajs/shadow-slots kept is of the lamp that left, not of the slot: the next one is saved as it is made.
+  list.fade?.fill(0, i, i + 1);
+  list.loaded?.fill(0, i, i + 1);
   list.descs[i] = null;
   list.liveCount--;
   markLight(list, i);

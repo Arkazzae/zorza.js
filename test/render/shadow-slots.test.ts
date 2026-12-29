@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { lookAt, type LightDesc, type Scene, type SceneContent } from '../../src/engine.ts';
-import { createLightRecords, LIGHT_FLOATS, L_INFO, writeLight, writeShadowWord } from '../../src/render/lights.ts';
+import { createLightRecords, freeLight, LIGHT_FLOATS, L_INFO, writeLight, writeShadowWord, type LightList } from '../../src/render/lights.ts';
 import { POSE } from '../../src/render/shadow-views.ts';
 import { hasShadow, moveShadow, setShadowStrength } from '../../src/scene/shadow-slots.ts';
 import { restoreScene, saveScene } from '../../src/snapshot/index.ts';
@@ -226,3 +226,48 @@ test('frames after a move, and a fade running each frame, stay within the heap m
   t.diagnostic(result.stdout.trim());
   assert.equal(result.status, 0, result.stderr);
 });
+
+// Every field of the list: 'slot' holds something for each light and freeLight clears it, 'kept' stays with the slot,
+// 'list' is about the list as a whole. A new field does not compile until it says which it is.
+const AFTER_A_FREE: Record<keyof LightList, 'slot' | 'kept' | 'list'> = {
+  capacity: 'list', f32: 'slot', u32: 'slot', buffer: 'list', count: 'list', liveCount: 'list', dirtyFirst: 'list',
+  dirtyEnd: 'list', kind: 'slot', wantsShadow: 'slot', shadowView: 'kept', fade: 'slot', loaded: 'slot', tune: 'list',
+  casters: 'list', directional: 'list', directionalCount: 'list', descs: 'slot', own: 'slot',
+};
+
+test('a freed light slot keeps nothing of its light', () => {
+  const list = createLightRecords(1, null);
+  writeLight(list, 0, point('a', -2, true));
+  const fresh = createLightRecords(1, null);
+  freeLight(fresh, 0);
+  list.fade = Uint8Array.of(7);
+  list.loaded = Uint8Array.of(2);
+  freeLight(list, 0);
+  for (const [name, after] of Object.entries(AFTER_A_FREE) as [keyof LightList, string][]) {
+    if (after !== 'slot') continue;
+    const value = list[name] as ArrayLike<unknown>;
+    // The free record is what a slot freed without ever having had a light holds: kind directional, the rest zero.
+    const want = (fresh[name] as ArrayLike<unknown> | undefined) ?? new Uint8Array(1);
+    assert.deepEqual(Array.from(value), Array.from(want), name);
+  }
+});
+
+for (const backend of ['webgpu', 'webgl2'] as const satisfies readonly Backend[]) {
+  test(`${backend}: a light made in the slot of a moved and removed lamp is saved without its shadow`, async () => {
+    const r = await rig(backend);
+    const options = { shadowCasters: 1, maxLights: 8 };
+    const scene = await r.engine.createScene(content(), options);
+    const { a, b } = scene.lights;
+    moveShadow(scene, a, b);
+    a.remove();
+    const made = scene.addLight({ kind: 'point', name: 'new', position: [0, 3, 0], range: 4 });
+    assert.equal(made.index, 0, 'the slot of a');
+    const saved = saveScene(scene);
+    assert.equal(saved.lights.find(l => l.name === 'new')!.castShadows, false);
+    const restored = await restoreScene(r.engine, saved, { resolve: () => ({ content: content(), options }) });
+    assert.equal(hasShadow(restored.scene, restored.scene.lights.new), false);
+    restored.scene.destroy();
+    scene.destroy();
+    r.close();
+  });
+}
