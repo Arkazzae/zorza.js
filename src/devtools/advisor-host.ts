@@ -4,6 +4,7 @@
 import { fail } from '../core/assert.ts';
 import type { Engine } from '../engine.ts';
 import { attach } from './attach.ts';
+import { recorded } from './frame-tap.ts';
 import { createTrace } from './trace.ts';
 import type { AdvisorCounters, AdvisorRun, AdvisorSwitch } from './advisor.ts';
 
@@ -62,6 +63,8 @@ export async function runEngine(engine: Engine, options: EngineRunOptions, held:
   const frames = options.frames ?? 90, warmup = options.warmup ?? 30;
   if (!Number.isSafeInteger(frames) || frames < 30) fail('engineRun: frames must be a whole number from 30');
   if (!Number.isSafeInteger(warmup) || warmup < 0) fail('engineRun: warmup must be a whole number from 0');
+  // A recorder in the control would be timed as part of the game (the advisor itself refuses the overlay).
+  if (recorded(engine)) fail('engineRun: detach the frame debugger and the diagnostics first: they would be timed with the frames');
   const next = options.next ?? (() => new Promise(resolve => requestAnimationFrame(resolve)));
   // A controller that moves the scale would answer each trial for itself.
   const notes = engine.post.dynamicResolution

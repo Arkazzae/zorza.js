@@ -60,6 +60,22 @@ A last frame's result can still be on its way when you export. `trace.counters` 
 | `duplicate` | The row already had a result, or a (frame, view) row was recorded twice |
 | `dropped` | An overwritten readback, a run, frame or view with no row, or a span of 0 |
 
+## Backends
+
+The tools attach to the 3D engine. None of them is in a game that does not import `zorzajs/devtools`.
+
+| Tool | WebGPU | WebGL 2 |
+| --- | --- | --- |
+| Trace, overlay and statistics | Yes | Yes. GPU time needs `EXT_disjoint_timer_query_webgl2` |
+| Frame debugger | Yes | Yes. A copied attachment has no mip level or layer |
+| GPU memory inspector | Yes | Yes |
+| Shader inspector | Yes | Yes |
+| Frame capture and replay | Yes | Yes. A capture replays on the backend it was made on |
+| Diagnostic views | Yes | Yes. `lightCount` is the number of local lights |
+| Frozen culling | Yes | Yes |
+| BVH traversal view | Yes | No: the GI ray queries need compute shaders |
+| Performance advisor | Yes | Yes. Its GPU findings need GPU time |
+
 ## `createTrace(options)`
 
 ```ts
@@ -674,6 +690,8 @@ engineRun(engine: Engine, options: EngineRunOptions): (signal?: AbortSignal) => 
 Returns the `run` of a host. Each call resets, attaches a trace, draws the track and detaches. With views, the trace keeps one row per view; a `frame` that draws more than 32 views is refused.
 
 With `engine.post.dynamicResolution` on, a run turns it off while it draws and holds `engine.post.renderScale` at the scale the game was drawing, then puts both back. The function reads that scale on its first call, so make a new one for a new analysis. The run says so in its `notes`, which the report repeats. Another [`attach`](#attachengine-trace) on the same engine must be detached first.
+
+From 0.9.0 a run is also refused while a [frame debugger](#frame-debugger) or [diagnostic views](#diagnostic-views) are attached, because their wrappers would be timed with the game.
 
 <!-- members: zorzajs/devtools EngineRunOptions -->
 | `EngineRunOptions` field | Default | Meaning |

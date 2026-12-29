@@ -2,7 +2,7 @@
 // the devtools tests that run a loop or need the state queries a recorder makes.
 import assert from 'node:assert/strict';
 import { createEngine, lookAt, type Camera, type Engine } from '../../src/engine.ts';
-import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu, type FakeWebGpu } from '../render/fakes.ts';
 
 export type Backend = 'webgpu' | 'webgl2';
@@ -13,6 +13,8 @@ export interface Rig {
   readonly camera: Camera;
   readonly fake: FakeWebGpu | null;
   readonly gl: WebGL2RenderingContext | null;
+  /** Every call made on the fake context, by name. */
+  readonly glCalls: FakeGl['calls'] | null;
   /** Runs the queued animation callbacks and what they queued to run after them. */
   step(): Promise<void>;
   /** The timestamp of the next frame, 16 ms after the last. */
@@ -59,7 +61,8 @@ function answerState(gl: WebGL2RenderingContext): void {
 
 export async function rig(backend: Backend, run: (r: Rig) => Promise<void>, options: { timestamps?: boolean } = {}): Promise<void> {
   const fake = backend === 'webgpu' ? installFakeWebGpu(options) : null;
-  const gl = fake ? null : createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl;
+  const fakeGl = fake ? null : createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const gl = fakeGl?.gl ?? null;
   const frames: ((now: number) => void)[] = [];
   const g = globalThis as unknown as Record<string, unknown>;
   if (gl) {
@@ -76,6 +79,7 @@ export async function rig(backend: Backend, run: (r: Rig) => Promise<void>, opti
     lookAt(camera, 0, 0, 20, 0, 0, 0);
     await run({
       engine, camera, fake, gl, now,
+      glCalls: fakeGl?.calls ?? null,
       async step() {
         if (fake) fake.stepFrame(now());
         else for (const fn of frames.splice(0)) fn(now());
