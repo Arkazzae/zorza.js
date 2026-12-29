@@ -32,7 +32,7 @@ import { createShadowDirector } from 'zorzajs/shadow-slots';
 
 const director = createShadowDirector(scene, { candidates: lamps, reach: lamp => rooms.seen(lamp.name) });
 director.setPriority(scene.lights.stairs, 3);
-engine.run(scene, camera, dt => director.update(camera, dt));
+engine.start(scene, camera, dt => director.update(camera, dt));
 ```
 
 A lamp weighs its priority times the root of its brightness, times a factor that falls to 0 at `maxRanges` ranges from the eye. A lamp whose light falls outside the view weighs half. An orthographic camera counts distance from its target and has nothing outside.
