@@ -50,6 +50,17 @@ for (const [name, set] of ways) {
   });
 }
 
+test('a look-at added off eases from the pose it finds when it first comes on', () => {
+  const world = createAnimWorld({ timings: false }), inst = world.add(skel, {});
+  const look = world.addLookAt(inst, { chain: [{ joint: 'Neck' }, { joint: 'Head' }] });
+  look.enabled = false;
+  look.target.set([-2, 1.6, 1]);
+  run(world, 30);
+  look.enabled = true;
+  run(world, 1);
+  assert.ok(headYaw(inst) < -4 * DEG && headYaw(inst) > -10 * DEG, `${headYaw(inst) / DEG}`);
+});
+
 test('a spring chain that was off while its character moved starts on the animated pose', () => {
   const world = createAnimWorld({ timings: false }), inst = world.add(skel, {});
   const chain = world.addSpringChain(inst, { joints: ['Hair0', 'Hair1', 'Hair2'], stiffness: 60, damping: 4 });

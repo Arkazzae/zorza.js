@@ -105,8 +105,8 @@ export function createLookAt(skel: Skeleton, desc: LookAtDesc): LookAt {
 }
 
 /** For a layer that was off: its next solve eases from the direction of the pose it finds, not from the old one. */
-export function restartLookAt(la: LookAt): void {
-  if (la.dir[0] === la.dir[0]) la.dir.fill(0);
+export function restartLookAt(la: LookAt, neverSolved = true): void {
+  if (neverSolved || la.dir[0] === la.dir[0]) la.dir.fill(0);
 }
 
 const s = new Float64Array(24);
