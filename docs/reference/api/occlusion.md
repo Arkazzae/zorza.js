@@ -66,7 +66,7 @@ Each edited chunk has its own indirect draw for each pipeline, material and mesh
 
 A view whose culling has hidden under 1 in 32 of the instances it sees for about 30 frames draws without it. Every 30th frame it counts again, with the compute passes alone, and takes the culling up when 1 in 16 are hidden. Neither turn changes the picture, except which of two surfaces at exactly equal depth wins.
 
-A view that comes to hide a lot, after a door shuts, say, can draw it all for up to half a second. `stats.suspended` says which state the view drawn last is in.
+A view that comes to hide a lot, after a door shuts, say, can draw it all for up to half a second. After an edit it takes the change in first, at about 1 ms a frame. `stats.suspended` says which state the view drawn last is in.
 
 `engine.stats` draw and triangle counts stay those of the chunks the CPU chose. The figures of the GPU are in `culling.stats`.
 
