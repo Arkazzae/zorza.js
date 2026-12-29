@@ -195,8 +195,13 @@ export const PUBLISH_WITHOUT_FRAME_MS = 50;
 /** With no frame for this long, a prepare does not pace its slices by frames until one comes (edit-slice.ts). */
 const NO_LOOP_MS = 1000;
 
-/** Whether no frame came for `ms` before now. A test that has to see a prepared edit replaces it (edit-timer.ts). */
-export const frameClock = { quiet: (framed: number, ms: number): boolean => performance.now() - framed > ms };
+/** What an edit asks the clock. A test that has to see a prepared edit replaces both (test/support/edit-timer.ts). */
+export const frameClock = {
+  /** Whether no frame came for `ms` before now. */
+  quiet: (framed: number, ms: number): boolean => performance.now() - framed > ms,
+  /** The budget of a slice, in ms, where a commit names none. */
+  budgetMs: 4,
+};
 
 /** The engine's queue: one per engine, shared by its scenes. */
 export interface EditQueue {
@@ -648,7 +653,7 @@ function settleAdded(r: EditRecord): void {
 function commit(r: EditRecord, options: CommitOptions | undefined): Promise<EditReport> {
   const ed = r.editor;
   if (r.state !== 'open' && r.state !== 'failed') fail(`commit: edit ${r.id} is ${r.state}`);
-  const budgetMs = options?.budgetMs ?? 4;
+  const budgetMs = options?.budgetMs ?? frameClock.budgetMs;
   if (!(typeof budgetMs === 'number' && Number.isFinite(budgetMs) && budgetMs > 0)) fail(`commit: budgetMs ${String(budgetMs)} is not a positive number of milliseconds`);
   if (ed.destroyed) return Promise.reject(new EngineError(`commit: edit ${r.id}: the scene was destroyed`));
   if (r.state === 'open') {
