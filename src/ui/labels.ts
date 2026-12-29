@@ -387,7 +387,7 @@ export class Labels<F> {
    * Removes every label with its element, and the `<div>` createLabels made. The scene can get new labels after it.
    * Destroying the scene does the same. Safe to call twice.
    */
-  remove(): void {
+  readonly remove = (): void => {
     const host = this._host;
     if (host === null) return;
     const t = this._table;
@@ -398,7 +398,7 @@ export class Labels<F> {
     if (host.labels !== null) host.labels = null;
     this._host = null;
     this._source = null;
-  }
+  };
 }
 
 /**

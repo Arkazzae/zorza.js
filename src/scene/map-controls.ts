@@ -221,11 +221,11 @@ class MapControl implements MapControls {
     this.motion.fill(0, PAN_X, PIVOT_X);
   }
 
-  remove(): void {
+  readonly remove = (): void => {
     const detach = this.#detach;
     this.#detach = null;
     detach?.();
-  }
+  };
 }
 
 /** Keeps the target on the ground and in bounds, and writes the camera (allocation-free). */

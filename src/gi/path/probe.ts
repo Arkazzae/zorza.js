@@ -278,11 +278,11 @@ class ProbeHost implements GpuDiffuseGi {
     this.#restart();
   }
 
-  destroy(): void {
+  readonly destroy = (): void => {
     if (this.#destroyed) return;
     this.#destroyed = true;
     this.#transport.destroy();
-  }
+  };
 
   #check(): void {
     if (this.#destroyed) fail('The GPU probe producer was destroyed');

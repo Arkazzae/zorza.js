@@ -339,11 +339,11 @@ class TracerHost implements PathTracer {
     this.#transport.setMeshEmission(index, emission);
   }
 
-  destroy(): void {
+  readonly destroy = (): void => {
     if (this.#destroyed) return;
     this.#destroyed = true;
     this.#transport.destroy();
-  }
+  };
 
   /** Writes the camera's basis into the uniform, and restarts the image when the view differs from the last step's. */
   #look(camera: PathTracerCamera): void {
