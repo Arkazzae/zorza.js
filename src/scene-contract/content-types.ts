@@ -109,8 +109,9 @@ export interface MeshDesc {
   readonly secondaryUv?: Uint8Array;
   /**
    * The mesh's own vertex attributes, in order (MeshInput.attributes, TocMesh.attributes), read by name by shader hooks
-   * and materials; names and sizes take part in pipeline and batch compatibility. A mesh with attributes is never merged
-   * into static geometry.
+   * and materials; names and sizes take part in pipeline and batch compatibility. In a scene with hooks, statics of meshes
+   * whose attribute names, sizes and formats agree merge into static geometry like other statics, their attributes with
+   * them; a `mutable` mesh with attributes stays instanced, so that updates reach it.
    */
   readonly attributes?: readonly VertexAttributeDesc[];
   /**

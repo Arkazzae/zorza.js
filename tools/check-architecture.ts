@@ -643,6 +643,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/edit-dynamic.ts', why: 'scene edits (RFC 22): the dynamic set' },
   { path: 'src/render/edit-statics.ts', why: 'scene edits (RFC 22): statics' },
   { path: 'src/render/edit-arena.ts', why: 'scene edits (RFC 22): the mesh arena' },
+  { path: 'src/render/edit-hook-streams.ts', why: 'scene edits (RFC 22): the vertex streams of hooks beside the arena pages' },
   { path: 'src/render/edit-grow.ts', why: 'scene edits (RFC 22): a growing material set' },
   { path: 'src/scene/mesh-picking.ts', why: 'triangle picking (MeshDesc.pick, SceneOptions.pick)' },
   { path: 'src/scene/instance-events.ts', why: 'pointer events of scene objects, loaded by the first on()' },

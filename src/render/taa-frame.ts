@@ -512,9 +512,8 @@ function drawMovers(
         if (statics && group1 === -1) p.setBindGroup(2, r.drawBindGroup);
         p.setPipeline(pl);
         bound = -1 - key;
+        if (def.attributes.length > 0) vertexSlot = -1;
         if (morphGroup) { p.setBindGroup(2, r.drawBindGroup); morphGroup = false; }
-        // A hook's pipeline draws one layout, so its stream is bound with the pipeline (draw-list-webgpu.ts encodeDraws).
-        if (def.attributes.length > 0) { p.setVertexBuffer(1, streams!.byHook[def.id]![layout]!); }
       }
       const b = d[o + D_BIND_GROUP];
       if (b !== group1) { p.setBindGroup(1, groups[b]); group1 = b; }
@@ -530,7 +529,12 @@ function drawMovers(
       if (group1 !== -1) { p.setBindGroup(1, m.emptyGroup); group1 = -1; }
     }
     const vs = g.vertexSlot[geo];
-    if (vs !== vertexSlot) { p.setVertexBuffer(0, (vs < 2 ? r.vertexBuffers[vs] : r.vertexPages![vs])!); vertexSlot = vs; }
+    if (vs !== vertexSlot) {
+      p.setVertexBuffer(0, (vs < 2 ? r.vertexBuffers[vs] : r.vertexPages![vs])!);
+      // A hook's stream beside that buffer (draw-list-webgpu.ts encodeDraws).
+      if (def !== null && def.vertex && def.attributes.length > 0) p.setVertexBuffer(1, streams!.byHook[def.id]![vs]!);
+      vertexSlot = vs;
+    }
     const is = g.indexSlot[geo];
     if (is !== indexSlot) { p.setIndexBuffer((is < 2 ? r.indexBuffers[is] : r.indexPages![is])!, (is & 1) === 0 ? 'uint16' : 'uint32'); indexSlot = is; }
     const ranges = statics ? undefined : scene.dynamic.list.ranges;

@@ -52,10 +52,9 @@ export function prepareVertexUpdates(r: Renderer, scene: RenderScene, plan: Edit
     const written = new Set<GPUBuffer>();
     for (const def of r.forward.hooks.list) {
       if (def === null || def.attributes.length === 0 || !def.attributes.some((x) => changed.some((c) => c.name === x.name))) continue;
-      const stream = streams?.[def.id]?.[layout];
+      const stream = streams?.[def.id]?.[slot];
       // A hook the scene has no stream of reads nothing here; a mesh the hook cannot draw has no part of its stream.
       if (stream === null || stream === undefined || hookMeshProblem(d, def) !== null) continue;
-      if (slot >= 2) fail(`${where}: its vertex attributes are read by hook '${def.name}', whose stream holds the build's meshes only`);
       // Hooks that read the same attributes share their stream, written once.
       if (written.has(stream)) continue;
       written.add(stream);

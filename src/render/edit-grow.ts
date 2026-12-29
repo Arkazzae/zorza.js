@@ -123,6 +123,7 @@ export async function encodeChunksAgain(
     const resources: DrawResources = {
       ...(st.chunkResources[c] ?? w.resources), materialBindGroups: set.bindGroups, geometry: meshes.arena.geometry,
       vertexPages: meshes.vertexPages, indexPages: meshes.indexPages,
+      ...(meshes.streams !== null ? { hookStreams: meshes.streams.draw } : {}),
     };
     const shadow = shadows === null || w.chunkCasts[c] === 0 ? undefined
       : record(opaqueList, `static.chunk${c}.depth`, { ...resources, pipelines: shadows, materialBindGroups: set.shadowBindGroups, frameBindGroup: scene.shadows.currentGroup! }, false);

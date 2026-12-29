@@ -106,6 +106,8 @@ The new description types add optional flags. Existing mesh and texture descript
 | `SceneEdit.addTextures(descs, options?)` | Pass a readonly array of `EditTextureDesc`. Set `editable: true` for RGBA8 textures you plan to update with `writeTextureRegion`. |
 | `SceneEdit.replaceTexture(index, desc)` | Pass an `EditTextureDesc` with the same usage as the texture it replaces. |
 
+From 0.9.0, edits add and replace meshes that have vertex attributes. In a scene with hooks, statics of such meshes also merge into static geometry, like other statics. So `scene.add` of a mesh whose every placement was merged needs `SceneOptions.keepMergedSources`.
+
 ### Orbit camera
 
 The orbit is an object that holds its camera and its canvas: `createOrbit(camera, canvas, options)` replaces six functions, and `orbit.update(dt)` eases the pose and writes the camera.

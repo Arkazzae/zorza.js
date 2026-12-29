@@ -21,6 +21,10 @@
 //   impostor baked impostors and an impostor material of the edit's own, beside a crate it adds;
 //   view     statics added under a live view target, one of them for the map camera alone;
 //   attribute a vertex attribute a hook reads, updated by an edit;
+//   streamed meshes with attributes of their own added by edits to a build that had none: crates coloured by a
+//            compact attribute a surface hook reads (their statics merged per chunk) and a grid lifted by one a vertex
+//            hook reads, one crate spawned too, the grid then replaced; against a fresh build of the same, which
+//            draws fewer calls than one without merging;
 //   hook     materials with hooks added by an edit: a vertex hook no material named before it (its parameters, its
 //            texture read in the vertex stage, the frame's time, its shadow), a surface hook the scene draws with
 //            already (parameters and texture of its own) and one that casts no shadow, on statics, a spawned instance
@@ -261,6 +265,72 @@ async function renderAttribute(tier: Tier, how: 'edited' | 'fresh'): Promise<{ f
       bytes = (await publish(engine, scene, camera, edit, clock)).uploadBytes;
     }
     return { final: settle(engine, scene, camera, canvas, clock), bytes, late: engine.stats.lateCompiles };
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
+// ---- streamed
+
+/** A surface hook that colours by the `tint` attribute, stored as unorm8x4. */
+const PAINT = {
+  name: 'paint', attributes: { tint: { type: 'vec3f', format: 'unorm8x4' } },
+  wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.attributes.tint; return o; }',
+} as const;
+
+/** A box whose `tint` runs from `low` at its left face to `high` at its right one. */
+function tintedBox(name: string, material: number, low: number[], high: number[]): MeshDesc {
+  const mesh = box(name, 0.4, 0.5, 0.4, material);
+  const position = new Uint16Array(mesh.vertices.buffer, mesh.vertices.byteOffset, mesh.vertexCount * 12);
+  const data = new Float32Array(mesh.vertexCount * 3);
+  for (let v = 0; v < mesh.vertexCount; v++) data.set(position[v * 12] > 32767 ? high : low, v * 3);
+  return { ...mesh, attributes: [{ name: 'tint', size: 3, data: new Uint8Array(data.buffer) }] };
+}
+
+/** The bent grid as a mesh that is not updated, under the material given. */
+function hill(material: number, lifted: boolean): MeshDesc {
+  const grid = bentGrid(lifted);
+  return { ...grid, name: 'hill', submeshes: grid.submeshes.map((s) => ({ ...s, material })) };
+}
+
+const zoneMeshes = (lifted: boolean): MeshDesc[] => [
+  tintedBox('red', 1, [1, 0.1, 0.1], [1, 0.9, 0.2]), tintedBox('blue', 1, [0.1, 0.2, 1], [0.2, 1, 0.9]), hill(2, lifted),
+];
+const zoneStatics = (first: number): StaticInstanceDesc[] => [
+  { mesh: first, position: [1, 0.05, 1] }, { mesh: first + 1, position: [2.5, 0.05, 2] },
+  { mesh: first + 2, position: [-2, 0.2, 0], scale: 0.5 },
+];
+
+/** The zone added by edits ('edited'), or built with the scene, merged ('fresh') or not ('apart'). */
+async function renderStreamed(tier: Tier, how: 'edited' | 'fresh' | 'apart'): Promise<{ final: Uint8ClampedArray; calls: number; late: number }> {
+  const { engine, canvas } = await engineOn(tier);
+  try {
+    const camera = engine.createCamera();
+    lookAt(camera, 3, 5, 7, 0, 0, 0);
+    const clock = { f: 0 };
+    const content = (meshes: MeshDesc[], statics: StaticInstanceDesc[]): SceneContent => ({
+      materials: [{ name: 'ground', color: [0.55, 0.55, 0.5] }, { name: 'paint', hook: 'paint' } as MaterialDesc, { name: 'lift', hook: 'lift' } as MaterialDesc],
+      meshes: [ground, ...meshes], statics: [{ mesh: 0 }, ...statics], lights: [LIGHT],
+    });
+    const options = { hooks: [LIFT, PAINT], keepMergedSources: true, ...(how === 'apart' ? { mergeStatics: false } : {}) } as SceneOptions;
+    let scene: Scene;
+    if (how === 'edited') {
+      scene = await engine.createScene(content([], []), { ...options, editable: true });
+      settle(engine, scene, camera, canvas, clock);
+      let edit = scene.edit();
+      edit.addMeshes(zoneMeshes(false));
+      edit.addStatics(zoneStatics(1));
+      await publish(engine, scene, camera, edit, clock);
+      edit = scene.edit();
+      edit.replaceMesh(3, hill(2, true));
+      await publish(engine, scene, camera, edit, clock);
+    } else scene = await engine.createScene(content(zoneMeshes(true), zoneStatics(1)), options);
+    scene.add(1, { position: [1.5, 1.3, -1] });
+    const final = settle(engine, scene, camera, canvas, clock);
+    // WebGPU's static draws; WebGL 2 draws statics as instances.
+    const calls = (scene.internal as unknown as { world?: { totalDraws: number } }).world?.totalDraws ?? 0;
+    return { final, calls, late: engine.stats.lateCompiles };
   } finally {
     engine.destroy();
     canvas.remove();
@@ -668,6 +738,24 @@ async function main(): Promise<void> {
     const lifted = Array.from({ length: N * N }, (_, v) => Math.hypot(((v % N) / (N - 1) - 0.5) * SIZE - 0.5, (Math.floor(v / N) / (N - 1) - 0.5) * SIZE - 0.5) <= 1.2).filter(Boolean).length;
     check(`${tier}: attribute: only the changed values went up`, at.bytes === lifted * 4 && lifted > 0, { bytes: at.bytes, expected: lifted * 4 });
     check(`${tier}: attribute: nothing compiled inside a frame`, at.late === 0, { lateCompiles: at.late });
+
+    const sd = await renderStreamed(tier, 'edited'), sdf = await renderStreamed(tier, 'fresh'), apart = await renderStreamed(tier, 'apart');
+    // On WebGL 2 an edit's statics are instances, so the build it equals to the bit is the unmerged one.
+    const streamedDiff = diffImages(sd.final, BACKEND === 'webgl2' ? apart.final : sdf.final, W);
+    check(`${tier}: streamed: meshes with attributes added and replaced by edits as a fresh build draws them, shadows included`, streamedDiff.pixels === 0, { pixels: streamedDiff.pixels, maxDiff: streamedDiff.maxDiff, at: streamedDiff.at });
+    // Merged positions are quantised over the merged box, so an edge may differ by a pixel from the build without merging.
+    const apartDiff = diffImages(sdf.final, apart.final, W);
+    check(`${tier}: streamed: merged statics keep their attributes`, apartDiff.pixels < W * H / 200, { pixels: apartDiff.pixels, maxDiff: apartDiff.maxDiff });
+    // The crates' colours come from their attribute alone: their material is white.
+    let red = 0, blue = 0;
+    for (let i = 0; i < sd.final.length; i += 4) {
+      const [r, g, b] = sd.final.subarray(i, i + 3);
+      if (r > 2 * b && r > g + 30) red++;
+      if (b > 2 * r && b > g + 30) blue++;
+    }
+    check(`${tier}: streamed: the attribute colours show`, red > 100 && blue > 100, { red, blue });
+    check(`${tier}: streamed: nothing compiled inside a frame`, sd.late === 0, { lateCompiles: sd.late });
+    if (BACKEND === 'webgpu') check(`${tier}: streamed: the two crates draw as one`, sdf.calls < apart.calls, { merged: sdf.calls, apart: apart.calls });
 
     const g = await renderGrowth(tier, 'edited'), gf = await renderGrowth(tier, 'fresh');
     const growthDiff = diffImages(g.final, gf.final, W);

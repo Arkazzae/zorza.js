@@ -29,6 +29,7 @@ export function encodeDraws(
   // The vertex and index slots bound (GeometryTable.vertexSlot, indexSlot): a row's layout and index format on page 0.
   const bindCoverage = targets === undefined ? undefined : r.bindCoverage;
   let pipeline = -1, bindGroup = -1, vertexSlot = -1, indexSlot = -1, triangles = 0, morph = false, secondarySlot = -1;
+  let streams: readonly (GPUBuffer | null)[] | undefined;
   for (let i = begin; i < end; i++) {
     const o = i * DRAW_FIELDS;
     const p = d[o + D_PIPELINE], b = d[o + D_BIND_GROUP], geo = d[o + D_GEOMETRY];
@@ -36,17 +37,18 @@ export function encodeDraws(
       enc.setPipeline(r.pipelines.get(p)!); pipeline = p;
       bindCoverage?.(enc, p, targets!);
       if ((g.morph[geo] !== 0) !== morph) { morph = !morph; enc.setBindGroup(2, morph ? r.morphDrawBindGroup! : r.drawBindGroup); }
-      // A hook's pipeline draws one layout, so its stream is bound with the pipeline (a secondary UV set's slot,
-      // which a hooked mesh cannot have).
-      const hs = r.hookStreams;
-      if (hs !== undefined && p >= CUSTOM_VARIANT_FIRST) {
-        const streams = hs.byHook[hs.customHook[((p - CUSTOM_VARIANT_FIRST) / BASE_VARIANTS) | 0]];
-        if (streams !== undefined) { enc.setVertexBuffer(1, streams[g.layout[geo]]!); secondarySlot = -1; }
-      }
+      // A hook's stream runs beside its vertex buffer, so it is bound again with it.
+      streams = r.hookStreams !== undefined && p >= CUSTOM_VARIANT_FIRST ? r.hookStreams.byHook[r.hookStreams.customHook[((p - CUSTOM_VARIANT_FIRST) / BASE_VARIANTS) | 0]] : undefined;
+      if (streams !== undefined) vertexSlot = -1;
     }
     if (b !== bindGroup) { enc.setBindGroup(1, r.materialBindGroups[b]); bindGroup = b; }
     const vs = g.vertexSlot[geo];
-    if (vs !== vertexSlot) { enc.setVertexBuffer(0, (vs < 2 ? r.vertexBuffers[vs] : r.vertexPages![vs])!); vertexSlot = vs; }
+    if (vs !== vertexSlot) {
+      enc.setVertexBuffer(0, (vs < 2 ? r.vertexBuffers[vs] : r.vertexPages![vs])!);
+      // In the slot of a secondary UV set, which a hooked mesh cannot have.
+      if (streams !== undefined) { enc.setVertexBuffer(1, streams[vs]!); secondarySlot = -1; }
+      vertexSlot = vs;
+    }
     if (r.secondaryUv === true && (g.features[geo] & FEATURE_SECONDARY_UV) !== 0 && secondarySlot !== vs) {
       enc.setVertexBuffer(1, (vs < 2 ? r.vertexBuffers[2 + vs] : r.secondaryPages![vs])!);
       secondarySlot = vs;
