@@ -178,19 +178,12 @@ void main() {
     vec2 sx = dx0 - dc;
     vec2 sy = dy0 - dc;
     float slope = (sx.x * sx.y < 0.0 ? min(abs(sx.x), abs(sx.y)) : 0.0) + (sy.x * sy.y < 0.0 ? min(abs(sy.x), abs(sy.y)) : 0.0);
-    // The jitter also moves a silhouette by up to a pixel: a depth inside the neighbourhood's range is its other side.
-    float was = old + dc - clip.z / clip.w;
-    float room = max(1.0e-6, 0.01 * max(dc, old)) + slope;
-    if (clip.w <= 0.0 || was < farthest - room || was > nearest + room) {
+    if (clip.w <= 0.0 || abs(old - clip.z / clip.w) > max(1.0e-6, 0.01 * max(dc, old)) + slope) {
       fragColor = c;
       return;
     }
-    // The neighbourhood's depth range beyond what that slope spans across it. Where nothing moves, nothing trails, and
-    // the edge is averaged as any other pixel.
-    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) {
-      alpha = max(alpha, 0.35 * min(1.0, 4.0 * max(abs(vel.x), abs(vel.y))));
-      panel = false;
-    }
+    // The neighbourhood's depth range beyond what that slope spans across it.
+    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) { alpha = max(alpha, 0.35); panel = false; }
   }
   vec2 at = clamp(prev, vec2(0.5), taa.prev.xy - 0.5);
   vec4 h = textureLod(historyTex, vec2(at.x, taa.prev.y - at.y) / taa.rect.zw, 0.0);
