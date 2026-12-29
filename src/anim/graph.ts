@@ -816,7 +816,7 @@ function computeLeafWeights(state: GraphState, params: Float32Array): void {
     if (type === NODE_BLEND2D) {
       computeBlend2d(state, state.spaces[i] as Blend2dSpace, params, i);
     } else if (type === NODE_BLEND1D) {
-      const x = params[state.nodeParam[i]];
+      const x = params[state.nodeParam[i]] || 0; // a NaN parameter reads as 0, as in a blend2d
       for (let c = 0; c < count; c++) nodeW[state.children[first + c]] = 0;
       if (count === 1 || x <= state.childValue[first]) nodeW[state.children[first]] = w;
       else if (x >= state.childValue[first + count - 1]) nodeW[state.children[first + count - 1]] = w;
