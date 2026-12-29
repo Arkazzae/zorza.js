@@ -14,7 +14,7 @@ import { matcap, rim, toon } from '../../src/materials/index.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { checkHookDesc, hookForwardWgsl, type HookDesc } from '../../src/render/hooks.ts';
 import { FEATURE_LOBES, LOBE_MAP_SHIFT, LOBE_SLOTS } from '../../src/render/lobe-layout.ts';
-import { FEATURE_AO, FEATURE_AO_UV1, FEATURE_BUMP, FEATURE_COVERAGE } from '../../src/render/state-layout.ts';
+import { FEATURE_AO, FEATURE_AO_UV1, FEATURE_BUMP, FEATURE_COVERAGE, FEATURE_HASH } from '../../src/render/state-layout.ts';
 
 await forward.loadGlassText();
 await forward.loadCoatText();
@@ -23,9 +23,11 @@ await forward.loadImpostorText();
 const { MODULE_EXTENDED: EXTENDED, MODULE_SPECULAR: SPECULAR, MODULE_FOG: FOG, MODULE_SECONDARY_UV: UV1, MODULE_CLEARCOAT: COAT, MODULE_STRETCH: STRETCH } = forward;
 const base = (features = 0): string => forward.forwardModuleWgsl(features);
 
-/** The fade at a cutoff, as the frame set adds it: each edit where its anchor is. */
-const faded = (text: string): string => CUTOFF_FADE_EDITS.reduce(
-  (t, [written, replacement]) => countShaderAnchor(t, written) === 0 ? t : editText(t, [[written, replacement, 1]], 'cutoff fade'), text);
+/** The fade at a cutoff, as the frame set adds it: each edit where its anchor is, a declaration (no anchor) once. */
+const faded = (text: string): string => CUTOFF_FADE_EDITS.reduce((t, [written, replacement]) => {
+  if (written === '') return t.includes(replacement) ? t : t + replacement;
+  return countShaderAnchor(t, written) === 0 ? t : editText(t, [[written, replacement, 1]], 'cutoff fade');
+}, text);
 
 const hooked = (text: string, hook: HookDesc): string => hookForwardWgsl(text, { id: 1, ...checkHookDesc(hook, new Set(HOOK_ENGINE_NAMES)) });
 
@@ -53,6 +55,8 @@ export function screenInputCases(): [string, () => string][] {
     ['bump map', () => forwardStatesWgsl(base(full), FEATURE_BUMP)],
     ['bump map, stretched', () => forwardStatesWgsl(base(full | STRETCH | FOG), FEATURE_BUMP)],
     ['alpha to coverage', () => forwardStatesWgsl(base(full), FEATURE_COVERAGE)],
+    ['alpha hash', () => forwardStatesWgsl(base(full), FEATURE_HASH)],
+    ['alpha hash under a cutoff fade', () => faded(forwardStatesWgsl(base(full | FOG), FEATURE_HASH | FEATURE_AO | FEATURE_BUMP))],
     ['alpha to coverage with everything', () => faded(forwardStatesWgsl(base(full | FOG), FEATURE_COVERAGE | FEATURE_AO | FEATURE_BUMP))],
     ['material lobes', () => forwardLobesWgsl(base(full), lobes)],
     ['material lobes with maps and fog', () => forwardLobesWgsl(base(full | FOG), everyMap)],
