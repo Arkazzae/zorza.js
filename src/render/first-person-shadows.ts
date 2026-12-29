@@ -14,7 +14,7 @@ import { release } from '../gpu/resources.ts';
 import { createDrawList, pushDraw, DRAW_FIELDS, D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, type DrawList, type DrawResources } from './draw-list.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
 import type { LayerCore } from './first-person-core.ts';
-import { LayerShadowState, LayerShadowViews, LayerShapes, MAP_BORDER, MAX_LAYER_MAPS, type LayerShadowSettings } from './first-person-shadow-core.ts';
+import { claimShared, LayerShadowState, LayerShadowViews, LayerShapes, MAP_BORDER, MAX_LAYER_MAPS, type LayerShadowSettings, type SharedByScene } from './first-person-shadow-core.ts';
 import { FRAME_NO_SHADOWS } from './forward-frame.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import { FEATURE_INDICES } from './forward-variants.ts';
@@ -29,7 +29,6 @@ const LIGHTS = 1, ATLAS = 2;
 
 /** What the layers with shadows of one scene share. */
 class SharedShadows {
-  layers = 0;
   private atlas: GPUTexture | null = null;
   private atlasView: GPUTextureView | null = null;
   private passes: GPURenderPassDescriptor[] = [];
@@ -299,13 +298,11 @@ export class WebGpuLayerShadows {
 
   /** The layer is removed: with the last one that has shadows, what they shared is released. */
   release(): void {
-    if (--this.shared.layers > 0) return;
     this.done();
-    this.shared.release();
   }
 }
 
-const scenes = new WeakMap<RenderScene, Promise<SharedShadows>>();
+const scenes = new WeakMap<RenderScene, SharedByScene<SharedShadows>>();
 
 async function createShared(r: Renderer, scene: RenderScene): Promise<SharedShadows> {
   const cache = r.cache;
@@ -339,13 +336,12 @@ export async function createLayerShadows(r: Renderer, scene: RenderScene, settin
   if ((scene.frameSet & FRAME_NO_SHADOWS) !== 0 && r.shadowsReady !== null) {
     await (await import('./frame-extension.ts')).shadowFrameSet(r, scene, 'createFirstPersonLayer');
   }
-  let made = scenes.get(scene);
-  if (made === undefined) {
-    scenes.set(scene, made = createShared(r, scene));
-    made.catch(() => scenes.delete(scene));
+  const { shared, done } = await claimShared(scenes, scene, () => createShared(r, scene));
+  try {
+    shared.grow(settings);
+  } catch (error) {
+    done();
+    throw error;
   }
-  const shared = await made;
-  shared.layers++;
-  shared.grow(settings);
-  return new WebGpuLayerShadows(new LayerShadowState(settings), shared, () => scenes.delete(scene));
+  return new WebGpuLayerShadows(new LayerShadowState(settings), shared, done);
 }

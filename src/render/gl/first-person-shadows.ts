@@ -17,7 +17,7 @@ import { createGlTexture } from '../../gpu/resources-gl.ts';
 import { checkSceneOpen } from '../backend.ts';
 import { createDrawList, D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS, pushDraw } from '../draw-list.ts';
 import { STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
-import { LayerShadowState, LayerShadowViews, LayerShapes, MAP_BORDER, type LayerShadowSettings } from '../first-person-shadow-core.ts';
+import { claimShared, LayerShadowState, LayerShadowViews, LayerShapes, MAP_BORDER, type LayerShadowSettings, type SharedByScene } from '../first-person-shadow-core.ts';
 import type { LayerCore } from '../first-person-core.ts';
 import { LIGHT_DIRECTIONAL, LIGHT_FLOATS } from '../lights.ts';
 import { F_CAMERA, F_TIME, F_VIEWPORT, FrameStruct } from '../material-layout.ts';
@@ -94,7 +94,6 @@ export interface GlLayerShadowHost {
 
 /** What the layers with shadows of one scene share. */
 class GlSharedShadows {
-  layers = 0;
   private readonly backend: GlBackend;
   private readonly scene: GlRenderScene;
   private readonly world: WebGLProgram;
@@ -410,13 +409,11 @@ export class GlLayerShadows {
 
   /** The layer is removed: with the last one that has shadows, what they shared is released. */
   release(): void {
-    if (--this.shared.layers > 0) return;
     this.done();
-    this.shared.release();
   }
 }
 
-const scenes = new WeakMap<GlRenderScene, Promise<GlSharedShadows>>();
+const scenes = new WeakMap<GlRenderScene, SharedByScene<GlSharedShadows>>();
 
 async function createShared(backend: GlBackend, scene: GlRenderScene): Promise<GlSharedShadows> {
   const { record, programs } = backend.particleHost, gl = record.gl;
@@ -431,14 +428,13 @@ async function createShared(backend: GlBackend, scene: GlRenderScene): Promise<G
 
 /** The shadows of a layer of `scene`, everything they need made. Load time. */
 export async function createGlLayerShadows(backend: GlBackend, scene: GlRenderScene, settings: LayerShadowSettings): Promise<GlLayerShadows> {
-  let made = scenes.get(scene);
-  if (made === undefined) {
-    scenes.set(scene, made = createShared(backend, scene));
-    made.catch(() => scenes.delete(scene));
+  const { shared, done } = await claimShared(scenes, scene, () => createShared(backend, scene));
+  try {
+    shared.grow(settings);
+    await shared.casterPrograms();
+  } catch (error) {
+    done();
+    throw error;
   }
-  const shared = await made;
-  shared.layers++;
-  shared.grow(settings);
-  await shared.casterPrograms();
-  return new GlLayerShadows(new LayerShadowState(settings), shared, () => scenes.delete(scene));
+  return new GlLayerShadows(new LayerShadowState(settings), shared, done);
 }
