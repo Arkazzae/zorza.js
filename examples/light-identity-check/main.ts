@@ -2,7 +2,7 @@
 // quad's material names the index it wants, the kind that light has and where it stands; its hook paints the quad red
 // for the light of that index when the kind and the distance agree, blue when one does not, and nothing for the other
 // lights. A sun, a point light, a spot, an IES light (a shaped light of zorzajs/lights, a spot to the engine), a second
-// point light and a second directional light, each drawn alone this way, in the flat walk and, on WebGPU, the clustered
+// point light and a second directional light, each drawn alone this way, in the flat walk and in the clustered
 // one; then a light removed and another added in its slot. ?backend=webgl2 runs it on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/light-identity-check/index.html --frames 3
 
@@ -81,7 +81,7 @@ async function run(culling: 'flat' | 'clustered'): Promise<void> {
     then?.(scene);
     engine.frame(scene, camera, 16);
     const seen = colours(readCanvas(canvas));
-    if (culling === 'clustered' && BACKEND === 'webgpu') check(`clustered ${w.want}: the clustered walk ran`, engine.stats.clustered === 1, { clustered: engine.stats.clustered });
+    if (culling === 'clustered') check(`clustered ${w.want}: the clustered walk ran`, engine.stats.clustered === 1, { clustered: engine.stats.clustered });
     scene.destroy();
     return seen;
   };
@@ -115,7 +115,7 @@ async function run(culling: 'flat' | 'clustered'): Promise<void> {
 
 async function main(): Promise<void> {
   await run('flat');
-  if (BACKEND === 'webgpu') await run('clustered');
+  await run('clustered');
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
   const tick = (): void => { h.frame++; requestAnimationFrame(tick); };

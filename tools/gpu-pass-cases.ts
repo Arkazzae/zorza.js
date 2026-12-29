@@ -125,6 +125,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('flight-quality', 'both', { params: 'quality=1', timeout: 120 }, 'flight-check'),
   example('flight-panel', 'both', { params: 'panel=1', timeout: 120 }, 'flight-trail-check'),
   example('light-hook-check', 'both'),
+  example('cluster-lamps-check', 'both'),
   example('light-identity-check', 'both'),
   example('attribute-format-check', 'both'),
   example('texture-size-check', 'both'),
