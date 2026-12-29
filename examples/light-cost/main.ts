@@ -2,15 +2,22 @@
 // shadowed sun, material textures and a surface hook switched on one at a time. Not a check: stats.gpu holds the GPU
 // p50 of 200 frames (docs/development/measurement-tracks.md).
 //   node tools/build.ts && node tools/shot.ts --page examples/light-cost/index.html --url-params "backend=webgl2&lamps=64"
-// Parameters: lamps (default 0), flat=1 (no light clusters), sun=1, tex=1, hook=1.
+// Parameters: lamps (default 0; over 64 they stand on a square grid), range (metres, default 14, or 6 over 64 lamps, so
+// that the clusters' index list holds them), flat=1 (no light clusters), sun=1, tex=1, hook=1,
+// w=1920 (the canvas width, 16:9), move=1 (a swaying camera, so the grid is built and written every frame), views=2
+// (two camera views side by side, two cameras; same=1 gives both the same one, so the second writes nothing).
+// stats.cpu holds the medians of the frame's CPU times and what the light clusters wrote.
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { box } from '../../src/asset/primitives.ts';
 import { createEngine, type LightDesc, type SceneContent } from '../../src/engine.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import { fail, harness } from '../lifecycle/harness.ts';
 
 const q = new URLSearchParams(location.search);
 const backend = q.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const lamps = Number(q.get('lamps') ?? 0), sun = q.get('sun') === '1', tex = q.get('tex') === '1', hook = q.get('hook') === '1';
+const width = Number(q.get('w') ?? 3840), move = q.get('move') === '1', views = q.get('views') === '2', same = q.get('same') === '1';
+const range = Number(q.get('range') ?? (lamps > 64 ? 6 : 14));
 const SIDE = 1024;
 
 const noise = (seed: number): Uint8Array => {
@@ -36,13 +43,14 @@ const NOISE = { name: 'noise', textures: ['sheet'], wgsl: `fn surface(s: Surface
 
 async function main(): Promise<void> {
   const canvas = document.createElement('canvas');
-  canvas.width = 3840; canvas.height = 2160;
+  canvas.width = width; canvas.height = width * 9 / 16;
   canvas.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh';
   document.body.append(canvas);
   const engine = await createEngine(canvas, { tier: 'high', backend, fixedDt: 1 / 60 });
   const geometry = (name: string, g: ReturnType<typeof box>) => buildMesh({ name, positions: g.positions, indices: g.indices, normals: g.normals });
+  const columns = lamps > 64 ? Math.ceil(Math.sqrt(lamps)) : 16, along = lamps > 64 ? 75 / (columns - 1) : 5;
   const lights: LightDesc[] = Array.from({ length: lamps }, (_, i) => ({
-    kind: 'point', position: [-37.5 + (i % 16) * 5, 2.5, -37.5 + Math.floor(i / 16) * 10], range: 14, intensity: 8,
+    kind: 'point', position: [-37.5 + (i % columns) * along, 2.5, -37.5 + Math.floor(i / columns) * (lamps > 64 ? along : 10)], range, intensity: 8,
   }));
   if (sun) lights.push({ kind: 'directional', direction: [0.4, -1, 0.3], intensity: 3, castShadows: true });
   const content: SceneContent = {
@@ -60,15 +68,34 @@ async function main(): Promise<void> {
   };
   const camera = engine.createCamera({ position: [0, 14, 40], target: [0, 0, 0], fovY: 0.9 });
   const scene = await engine.createScene(content, { lightCulling: q.get('flat') === '1' ? 'flat' : 'auto', ...(hook ? { hooks: [NOISE] } : {}) });
+  const second = engine.createCamera({ position: same ? [0, 14, 40] : [40, 14, 0], target: [0, 0, 0], fovY: 0.9 });
+  const half = canvas.width / 2;
+  const list = views ? await engine.prepareViews(scene, [
+    { camera, rect: { x: 0, y: 0, width: half, height: canvas.height } },
+    { camera: second, rect: { x: half, y: 0, width: half, height: canvas.height } },
+  ]) : null;
+  const cpu: Record<'cluster' | 'render', number[]> = { cluster: [], render: [] };
+  const median = (values: number[]): number => values.sort((a, b) => a - b)[values.length >> 1];
   let errors = 0;
-  engine.start(scene, camera, () => {
+  const frame = (time: number): void => {
+    if (move) lookAt(camera, Math.sin(harness.frame * 0.05) * 3, 14, 40, 0, 0, 0);
+    if (list === null) engine.frame(scene, camera, time);
+    else engine.frameViews(scene, list, time);
     harness.frame++;
     errors += engine.stats.gpuErrors;
+    cpu.cluster.push(engine.stats.cpuMs.cluster);
+    cpu.render.push(engine.stats.cpuMs.render);
     if (harness.frame === 200) {
-      harness.stats.gpu = { p50: engine.stats.gpuMsP50, triangles: engine.stats.triangles, samples: engine.stats.gpuSamples, errors };
+      harness.stats.gpu = {
+        p50: engine.stats.gpuMsP50, triangles: engine.stats.triangles, samples: engine.stats.gpuSamples, errors, views: engine.stats.gpuSampleView,
+        clusterMs: median(cpu.cluster), renderMs: median(cpu.render), clustered: engine.stats.clustered,
+        entries: engine.stats.clusterEntries, overflow: engine.stats.clusterOverflow, uploadBytes: engine.stats.clusterUploadBytes,
+      };
       harness.ready = true;
     }
-  });
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
 }
 
 main().catch(error => { fail(error instanceof Error ? `${error.message}\n${error.stack}` : String(error)); });
