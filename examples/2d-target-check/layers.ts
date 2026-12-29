@@ -93,7 +93,8 @@ export async function checkLayers(engine: Engine2D, canvas: HTMLCanvasElement, w
 /** Reuse the same buffers as the tail changes from stock to batched and back. */
 async function checkSlotTransitions(engine: Engine2D, canvas: HTMLCanvasElement, width: number, height: number): Promise<void> {
   const gl = engine.backend === 'webgl2' ? canvas.getContext('webgl2')! : null;
-  const limit = gl && gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) >= 32 ? 32 : 16;
+  // The slots of the renderer's batches: the largest power of two the fragment stage takes, 32 at most.
+  const limit = gl ? 1 << Math.min(5, 31 - Math.clz32(gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS))) : 16;
   const camera = engine.createCamera({ x: width / 2, y: height / 2 });
   const first = engine.createRenderTarget(1, 1), last = engine.createRenderTarget(1, 1);
   const red = engine.createScene({ clearColor: [1, 0, 0, 0.5] });

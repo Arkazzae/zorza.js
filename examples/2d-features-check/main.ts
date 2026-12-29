@@ -147,7 +147,8 @@ async function main(): Promise<void> {
   const plain = engine.createScene(), batch = engine.createScene({ batchTextures: true, textCapacity: 2, picking: true });
   await Promise.all([plain.ready, batch.ready]);
   const gl = engine.backend === 'webgl2' ? canvas.getContext('webgl2') : null;
-  const slots = gl && gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) >= 32 ? 32 : 16;
+  // As the renderer batches them: the largest power of two the fragment stage takes, 32 at most (a phone may take 13).
+  const slots = gl ? 1 << Math.min(5, 31 - Math.clz32(gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS))) : 16;
   await checkSlots(engine, camera, slots);
   await checkRegions(engine, camera, slots);
   const sprites: Sprite2D[] = [];
