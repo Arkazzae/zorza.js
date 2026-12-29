@@ -261,3 +261,30 @@ test('bad links, areas and costs are refused by name', () => {
   assert.deepEqual(moved.links[0].from, [4, 0, 1]);
   near(moved.links[0].cost, 2.5);
 });
+
+test('a link that costs "only when nothing else" is not searched for bound by bound', () => {
+  const w = 30, vertices: number[] = [], polygons: number[][] = [];
+  for (let j = 0; j <= w; j++) for (let i = 0; i <= w; i++) vertices.push(i, 0, j);
+  for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) {
+    if (i === w >> 1 || (i % 4 === 2 && j % 4 === 2)) continue;
+    const a = j * (w + 1) + i;
+    polygons.push([a, a + 1, a + w + 2, a + w + 1]);
+  }
+  const m = w >> 1, mesh = createNavMesh({ vertices, polygons, links: [{ from: [m - 0.5, 0, 0.5], to: [m + 1.5, 0, 0.5], kind: 'teleport' }] });
+  const route = new RouteFinder(mesh).find([0.5, 0, w - 0.5], [w - 0.5, 0, w - 0.5], { links: new Map([['teleport', 1e9]]) });
+  assert.equal(route.status, 'found');
+  assert.ok(route.searched < 100_000, `looked through ${route.searched} polygons`);
+});
+
+test('parts are reached over links listed against their way', () => {
+  const vertices: number[] = [], polygons: number[][] = [], links: { from: number[]; to: number[]; kind: string }[] = [], n = 40;
+  for (let i = 0; i < n; i++) {
+    const v = vertices.length / 3;
+    vertices.push(i * 4, 0, 0, i * 4 + 2, 0, 0, i * 4 + 2, 0, 2, i * 4, 0, 2);
+    polygons.push([v, v + 1, v + 2, v + 3]);
+    if (i > 0) links.unshift({ from: [i * 4 - 2, 0, 1], to: [i * 4, 0, 1], kind: 'jump' });
+  }
+  const finder = new RouteFinder(createNavMesh({ vertices, polygons, links }));
+  for (let k = 0; k < 2; k++) assert.equal(finder.find([1, 0, 1], [(n - 1) * 4 + 1, 0, 1]).status, 'found');
+  assert.equal(finder.find([(n - 1) * 4 + 1, 0, 1], [1, 0, 1]).status, 'unreachable');
+});
