@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { buildMesh, type MeshInput } from '../../src/asset/mesh-builder.ts';
 import { buildAlignedMesh } from '../../src/asset/aligned-mesh.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
+import { impostorQuadProblem } from '../../src/render/impostor-checks.ts';
 import { loadPositionGrid } from '../../src/render/vertex-layout.ts';
 import { buildPack, type PackInput } from '../../src/pack/build.ts';
 import { buildMeshArena, MESH_FLOATS, MI_POS_OFFSET, MI_POS_SCALE, validateMesh } from '../../src/render/meshes.ts';
@@ -139,6 +140,7 @@ test('negative coordinates and a mesh of one point keep the grid', () => {
 const square: MeshInput = { name: 'square', positions: [0.1, 0, 0, 1.3, 0, 0, 1.3, 1, 0, 0.1, 1, 0], indices: [0, 1, 2, 0, 2, 3] };
 
 test('a step that cannot be one is refused by name', () => {
+  assert.match(impostorQuadProblem(buildAlignedMesh(square, STEP))!, /^has a position step/);
   assert.throws(() => buildAlignedMesh(square, 0.001), /mesh 'square': positionStep 0\.001 is not a power of two; the next one below is 0\.0009765625/);
   for (const bad of [0, -0.5, NaN, Infinity, '0.5' as unknown as number]) {
     assert.throws(() => buildAlignedMesh(square, bad), /positionStep must be a positive number of metres/);
@@ -198,6 +200,21 @@ test('merged statics keep the grid, so chunks of different materials still meet'
       validateMesh(m, 0, 2);
       for (let c = 0; c < 3; c++) assert.equal(m.boundsMax![c], Math.max(...decoded(m).map((p) => p[c])));
     }
+  }
+});
+
+test('merging rounds a mesh without a step to the step of the meshes it merges with, by half a step at most', () => {
+  const wall: MeshInput = { name: 'wall', positions: [0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0], indices: [0, 1, 2, 0, 2, 3], material: 0 };
+  const loose: MeshInput = { ...wall, name: 'loose', positions: (wall.positions as number[]).map((v, i) => v * 0.0317 + i * 0.0000731) };
+  const statics = [0, 1].map((mesh) => ({ mesh, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }) as unknown as ResolvedStatic);
+  const [merged] = mergeStatics({ meshes: [buildAlignedMesh(wall, STEP), buildMesh(loose)], statics, mergeableMaterial: () => true }).meshes;
+  assert.equal(merged.positionStep, STEP);
+  const points = decoded(merged);
+  assert.equal(apart(points.slice(0, 4), decoded(buildAlignedMesh(wall, STEP))), 0, 'the wall keeps its corners');
+  const own = decoded(buildMesh(loose));
+  assert.ok(apart(points.slice(4), own) > 0, 'the other mesh is rounded');
+  for (const [i, p] of points.slice(4).entries()) {
+    for (let c = 0; c < 3; c++) assert.ok(Math.abs(p[c] - own[i][c]) <= STEP / 2 + 1e-5, `vertex ${i}, axis ${c}: ${p[c]} for ${own[i][c]}`);
   }
 });
 

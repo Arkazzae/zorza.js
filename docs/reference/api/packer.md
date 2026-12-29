@@ -183,6 +183,7 @@ npx zorzajs pack level.glb --position-step 1/2048 props.glb --out level.bin
 - A node or a placement that turns or scales a mesh rounds it again. A corner in the middle of a neighbour's edge still leaves a crack.
 - Skinned meshes keep their own box, since a posed surface meets nothing exactly. So do impostor models, whose quad is measured by its box. `buildClusterMesh` has no such option.
 - Static merging keeps the grid, so the draw calls stay as they were. A merged chunk wider than 65,535 steps takes a coarser step, as a mesh does.
+- A mesh without a step that static merging joins with such meshes is rounded to their step, by up to half a step on each axis (0.24 mm at 1/2048 m, 7.8 mm at 1/64 m). `merge: false` on its static keeps its own shape.
 - The mesh gets `positionStep`, a box of 65,535 steps in `aabbMin` and `aabbMax`, and its own box in `boundsMin` and `boundsMax`, which culls it. Code that moves such a mesh moves both pairs; `createScene` refuses bounds outside the wide box, which catches some such mistakes.
 - `updateMesh` keeps the culling box, as it keeps the other boxes. Vertices that leave it are refused: add the mesh with wider `boundsMin` and `boundsMax`, or use `replaceMesh`.
 - `SceneOptions.cutoff` with `fade` measures the wide box in its shader, so these objects do not fade: they go at once at the end of the range.

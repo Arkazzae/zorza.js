@@ -10,10 +10,11 @@ import type { MaterialDesc, MeshDesc } from '../scene-contract/content-types.ts'
 import { impostorFeatures } from './materials.ts';
 
 /** Why `mesh` cannot draw an impostor, or null: a static four-vertex quad whose box is a cube (impostorQuad's). */
-export function impostorQuadProblem(mesh: Pick<MeshDesc, 'layout' | 'vertexCount' | 'morph' | 'secondaryUv' | 'aabbMin' | 'aabbMax'>): string | null {
+export function impostorQuadProblem(mesh: Pick<MeshDesc, 'layout' | 'vertexCount' | 'morph' | 'secondaryUv' | 'aabbMin' | 'aabbMax' | 'positionStep'>): string | null {
   if (mesh.layout !== 'static') return 'is skinned';
   if (mesh.morph !== undefined) return 'has morph targets';
   if (mesh.secondaryUv !== undefined) return 'has a secondary UV set';
+  if (mesh.positionStep !== undefined) return 'has a position step, which widens the box that gives an impostor its size';
   if (mesh.vertexCount !== 4) return `has ${mesh.vertexCount} vertices, not an impostor quad's 4`;
   const ex = mesh.aabbMax[0] - mesh.aabbMin[0], ey = mesh.aabbMax[1] - mesh.aabbMin[1], ez = mesh.aabbMax[2] - mesh.aabbMin[2];
   const tol = 1e-5 * Math.max(ex, ey, ez);
