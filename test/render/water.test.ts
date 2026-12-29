@@ -381,6 +381,43 @@ test('a screen pass that reads beforeVolumes gets the opaque picture with the wa
   }
 });
 
+/** The labels of the render passes of each submitted frame or view, in order. */
+function passes(fake: FakeWebGpu): () => string[] {
+  const seen: string[] = [];
+  const device = fake.device() as unknown as { createCommandEncoder(): Record<string, (...args: never[]) => unknown> };
+  const make = device.createCommandEncoder.bind(device);
+  device.createCommandEncoder = () => {
+    const encoder = make(), begin = encoder.beginRenderPass.bind(encoder) as (d: GPURenderPassDescriptor) => unknown;
+    encoder.beginRenderPass = ((d: GPURenderPassDescriptor) => { seen.push(d.label!); return begin(d); }) as never;
+    return encoder;
+  };
+  return () => seen.splice(0);
+}
+
+test('a water in view does not run a depth hook in a view into a texture', async () => {
+  for (const temporal of [false, true]) {
+    const fake = installFakeWebGpu();
+    try {
+      const engine = await createEngine(fake.canvas, { tier: 'high' });
+      const scene = await engine.createScene({
+        ...content, textures: [{ name: 'portal', usage: 'color', target: { width: 64, height: 64 } }],
+      }, { screen: { name: 'haze', depth: true, wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr * sceneDepthAt(c.uv); }' } });
+      await createWaters(scene, [{ bounds }]);
+      const camera = cameraAt(engine, 0, 4, 8);
+      const views = await engine.prepareViews(scene, [{ camera, destination: 0, ...temporal ? { temporalScale: 1 } : {} }, { camera }]);
+      const drawnPasses = passes(fake);
+      for (let i = 0; i < 3; i++) engine.frameViews(scene, views, i * 16);
+      drawnPasses();
+      engine.frameViews(scene, views, 64);
+      const all = drawnPasses();
+      assert.equal(all.filter((label) => label === 'screen hook').length, 1, `${temporal}: ${all.join()}`);
+      views.release();
+      engine.destroy();
+      assert.deepEqual(fake.misuse, []);
+    } finally { fake.restore(); }
+  }
+});
+
 test('the waters of a scene with linear fog compile the fog text, and no others do', async () => {
   const fake = installFakeWebGpu();
   try {
