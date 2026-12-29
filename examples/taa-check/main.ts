@@ -19,8 +19,8 @@ import { createLabels } from '../../src/ui/labels-3d.ts';
 //   compiles      TAA's code loads with the first scene or frame that turns it on; the cases that toggle it load it
 //                 with their scene. lateCompiles 0 through every toggle; the pipeline count is the stock count (an
 //                 engine that never turns TAA on) plus TAA's own from the first frame, unchanged by toggles.
-//   runtime       turned on after the scene loaded, with frames that yield as rAF does: TAA runs within 60 frames,
-//                 its first frame a fresh history, nothing compiled late.
+//   runtime       turned on after the scene loaded, with frames that yield as rAF does: TAA runs once its programs are
+//                 compiled, its first frame a fresh history, nothing compiled late.
 //   memory        targetBytes rises with TAA on; off again, TAA's own targets go and the resolved single-sample scene
 //                 depth its first frame made stays (4 bytes a pixel with MSAA, kept until a resize as after depth of
 //                 field): on the HDR way, and on an engine whose TAA-off frame draws straight into the canvas, against
@@ -492,7 +492,7 @@ async function historyAndCompiles(): Promise<void> {
   });
 }
 
-/** Turned on after the scene loaded, with frames that yield as rAF does: TAA starts within a few frames, nothing compiles late. */
+/** Turned on after the scene loaded, with frames that yield as rAF does: TAA starts once its programs are compiled, nothing compiles late. */
 async function runtimeEnable(): Promise<void> {
   await runCase('turned on after load', async () => {
     const r = await moverRun('rigid');
@@ -500,13 +500,16 @@ async function runtimeEnable(): Promise<void> {
       need(r.o.engine, 'taa');
       frameAt(r, 0);
       postOf(r.o.engine).taa = true;
+      // Its programs compile on threads of the browser, for as long as the machine's other work lets them: at least 60
+      // frames, and more until 20 s have passed.
       let first = -1;
-      for (let f = 1; f <= 60 && first < 0; f++) {
+      const until = performance.now() + 20_000;
+      for (let f = 1; first < 0 && (f <= 60 || performance.now() < until); f++) {
         await new Promise((done) => setTimeout(done, 0));
         frameAt(r, f);
         if (ran(r.o.engine)) first = f;
       }
-      check('turned on after load: runs within 60 yielding frames, nothing late', first > 0 && taaStats(r.o.engine)!.historyFrames === 0 && errorsOf(r.o.engine).late === 0,
+      check('turned on after load: runs once compiled, nothing late', first > 0 && taaStats(r.o.engine)!.historyFrames === 0 && errorsOf(r.o.engine).late === 0,
         { firstFrame: first, ...errorsOf(r.o.engine) });
     } finally { closeRun(r); }
   });
