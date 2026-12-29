@@ -185,7 +185,7 @@ test('tone: the meter forgets the chain of a released view list', async () => {
     const camera = r.engine.createCamera({ position: [0, 3, 6] });
     // Two in turn: the engine itself still holds what it drew last.
     for (let i = 0; i < 2; i++) {
-      const list = await r.engine.prepareViews(r.scene, [{ camera, viewport: [0, 0, 0.5, 1] }]);
+      const list = await r.engine.prepareViews(r.scene, [{ camera, rect: { x: 0, y: 0, width: 32, height: 48 } }]);
       r.engine.frameViews(r.scene, list, 16 * (i + 1));
       list.release();
     }
