@@ -6,6 +6,8 @@
 //   taa        the engine's TAA, on the canvas and as a camera view
 //   upscaler   zorzajs/upscale at renderScale 1 and 0.5 (WebGPU)
 //   trail      a screen pass with history that keeps the brightest it saw
+//   volume hook  zorzajs/volume-hooks: the bad value is the medium's, in the volume's own temporal history (under TAA).
+//                Such a medium counts as none, so the bad frame itself differs by little too
 // Each with the camera still and swaying from the bad frame on. Every later frame has to be the other engine's to within
 // one level of a channel: the bad frame's pixel took no sample into the history, and the auto exposure metered it as
 // black. `without` is a hash of the picture that never had it, to compare builds by.
@@ -16,6 +18,7 @@ import { createEngine, type Scene, type SceneContent, type SceneOptions } from '
 import type { ScreenPassDesc } from '../../src/index.ts';
 import { createUpscaler } from '../../src/render/upscale.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
+import { volumeHook } from '../../src/volume-hooks/index.ts';
 import { check, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -52,11 +55,25 @@ const TRAIL: ScreenPassDesc[] = [
   { name: 'show', hook: { name: 'show', wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return fromAt(c.uv).rgb; }' }, inputs: { from: 'trail' } },
 ];
 
-interface Mode { name: string; taa?: boolean; view?: boolean; upscale?: number; trail?: boolean }
+/** A thin even medium that gives sqrt(-1) (bad 1) or 1 / 0 (bad 2) around the spot. */
+const MEDIUM = volumeHook({ name: 'spot-medium', params: { bad: 'f32' }, wgsl: `fn medium(c: MediumIn) -> Medium {
+  var m = Medium(0.6, vec3f(0.3), vec3f(0.05, 0.08, 0.15));
+  if (c.params.bad > 0.0 && all(abs(c.world.xy - vec2f(0.3, 0.2)) < vec2f(0.05))) {
+    var v = 0.0;
+    if (c.params.bad < 1.5) { v = sqrt(-c.params.bad); }
+    else { v = 1.0 / (c.params.bad - 2.0); }
+    m.extinction = v;
+    m.emission = vec3f(v);
+  }
+  return m;
+}` });
+
+interface Mode { name: string; taa?: boolean; view?: boolean; upscale?: number; trail?: boolean; hooked?: boolean }
 const MODES: Mode[] = [
   { name: 'none' }, { name: 'taa', taa: true }, { name: 'taa, camera view', view: true },
   ...(BACKEND === 'webgpu' ? [{ name: 'upscaler 100%', upscale: 1 }, { name: 'upscaler 50%', upscale: 0.5 }] : []),
   { name: 'trail', trail: true },
+  { name: 'volume hook', taa: true, hooked: true },
 ];
 
 let clock = 0;
@@ -68,13 +85,19 @@ async function open(mode: Mode, volume: boolean) {
   const reports: string[] = [];
   const engine = await createEngine(canvas, { backend: BACKEND, tier: 'medium', msaa: 1, fixedDt: 1 / 60, onError: (m) => reports.push(m) });
   Object.assign(engine.post, { dither: 0, grain: 0, autoExposure: true, taa: mode.taa === true, renderScale: mode.upscale ?? 1 });
-  const scene: Scene = await engine.createScene(content, { ...options, ...(volume ? {} : { volumes: [] }), ...(mode.trail ? { screen: TRAIL } : {}) });
+  const box = mode.hooked ? MEDIUM.volume({ position: [0.3, 0.2, 0.6], halfSize: [0.7, 0.5, 0.4] }) : null;
+  const scene: Scene = await engine.createScene(content, { ...options, ...(volume ? {} : { volumes: [] }), ...(box ? { volumes: [box] } : {}), ...(mode.trail ? { screen: TRAIL } : {}) });
   if (mode.upscale !== undefined) await createUpscaler(scene);
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 4, 0, 0, 0);
   const list = mode.view ? await engine.prepareViews(scene, [{ camera, temporalScale: 1 }]) : null;
   return {
     engine, reports, scene, camera,
+    /** 0, or the bad value of this frame: the wall's, or the medium's. */
+    give(bad: number): void {
+      if (box !== null) box.set({ bad });
+      else scene.materials[0]!.params['bad'] = bad;
+    },
     draw(now: number): void {
       if (list !== null) engine.frameViews(scene, list, now);
       else engine.frame(scene, camera, now);
@@ -112,14 +135,14 @@ async function main(): Promise<void> {
           const volume = bad === 1;
           const hit = await open(mode, volume), never = await open(mode, volume);
           const row: Record<string, string> = table[`${mode.name}, ${what}, ${sway ? 'swaying' : 'still'}`] = {};
-          let off = 0, seen = 0;
+          let off = 0, seen = 0, spot = 0;
           for (let i = 0; i < FRAMES; i++) {
             await new Promise(requestAnimationFrame);
             clock += 1000 / 60;
             for (const r of [hit, never]) {
               const x = sway && i > BAD ? 0.3 * Math.sin((i - BAD) / 20) : 0;
               lookAt(r.camera, x, 0, 4, x, 0, 0);
-              r.scene.materials[0]!.params['bad'] = r === hit && i === BAD ? bad : 0;
+              r.give(r === hit && i === BAD ? bad : 0);
               r.draw(clock);
             }
             const k = i - BAD;
@@ -127,12 +150,12 @@ async function main(): Promise<void> {
             const [pixels, most] = apart(hit.read(), never.read());
             row[`frame ${k}`] = `${pixels} px, ${most}`;
             if (k === 1 || k === 90) row[`without ${k}`] = hash(never.read());
-            if (k === 0) seen = pixels; else off = Math.max(off, most);
+            if (k === 0) { seen = pixels; spot = most; } else off = Math.max(off, most);
           }
           const clean = [hit, never].every((r) => r.engine.stats.gpuErrors === 0 && r.reports.length === 0);
           const name = `${BACKEND}: ${mode.name}, ${what}, ${sway ? 'swaying' : 'still'}`;
           // Without a history the bad frame is the only one it can be seen in.
-          check(name, clean && (off <= 1 && (mode.name !== 'none' || seen > 0)), { ...row, reports: [...hit.reports, ...never.reports].join('; ').slice(0, 200) });
+          check(name, clean && off <= 1 && (mode.name !== 'none' || seen > 0) && (mode.hooked !== true || spot < 16), { ...row, reports: [...hit.reports, ...never.reports].join('; ').slice(0, 200) });
           hit.close(); never.close();
         }
       }
