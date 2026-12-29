@@ -63,7 +63,7 @@ let builtWorker: typeof worker;
 let builtWorkers: typeof workers;
 const table = errorTable();
 const doc = errorsDoc(table);
-const LINK = /^https:\/\/github\.com\/Arkazzae\/zorza\.js\/blob\/(?:main|v[\d.]+)\/docs\/reference\/errors\.md#(ze[0-9a-z]{5})$/;
+const LINK = /^https:\/\/github\.com\/Arkazzae\/zorza\.js\/blob\/(?:main|v[\w.-]+)\/docs\/reference\/errors\.md#(ze[0-9a-z]{5})$/;
 
 before(async () => {
   // The production form of every module zorzajs/pack loads, as the package ships it (tools/build-package.ts).
