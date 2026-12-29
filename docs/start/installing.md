@@ -146,7 +146,7 @@ EngineError: ZEW5LEC crate https://github.com/Arkazzae/zorza.js/blob/v0.8.2/docs
 
 Look up a code in the [error reference](../reference/errors.md). The two copies have the same declarations.
 
-Some checks are in the development copy only, so run your game with it while you write. A misspelt field of a material, such as `colour`, is refused there. The production copy ignores the field and draws the material without it. The hints for option names that an earlier version used are there too.
+Some checks are in the development copy only, so run your game with it while you write. A misspelt field of a material, such as `colour`, is refused there, and so is a misspelt engine, scene or light option. The production copy ignores the name and goes on without it. A scene that was not awaited and a second engine on one canvas are named there too, and so are the option names of an earlier version.
 
 | Tool | Copy it loads |
 | --- | --- |
