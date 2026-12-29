@@ -74,6 +74,8 @@ export class LayerShadowState {
   private lit = new Uint8Array(0);
   private back = new Uint8Array(0);
   private readonly wanted: Int32Array;
+  /** The score last computed and the best or least of a search: V8 boxes a number that a call returns. */
+  private readonly scores = new Float64Array(2);
   private wantedCount = 0;
   private time = -1;
   private cuts = -1;
@@ -151,18 +153,21 @@ export class LayerShadowState {
   private rank(lights: LightList, layers: ArrayLike<number>, eye: ArrayLike<number>): void {
     this.wantedCount = 0;
     while (this.wantedCount < this.lamps.length) {
-      let best = -1, score = 0;
+      const scores = this.scores;
+      let best = -1;
+      scores[1] = 0;
       for (let i = 0; i < lights.count; i++) {
         if (lights.wantsShadow[i] === 0 || !holds(lights, layers, i) || this.isWanted(i)) continue;
-        const s = this.score(lights, layers, eye, i);
-        if (s > score) { score = s; best = i; }
+        this.score(lights, layers, eye, i);
+        if (scores[0] > scores[1]) { scores[1] = scores[0]; best = i; }
       }
       if (best < 0) return;
       this.wanted[this.wantedCount++] = best;
     }
   }
 
-  private score(lights: LightList, layers: ArrayLike<number>, eye: ArrayLike<number>, i: number): number {
+  /** Into scores[0]. */
+  private score(lights: LightList, layers: ArrayLike<number>, eye: ArrayLike<number>, i: number): void {
     const f = lights.f32, o = i * LIGHT_FLOATS, range = f[o + L_POS + 3];
     const x = eye[0] - f[o + L_POS], y = eye[1] - f[o + L_POS + 1], z = eye[2] - f[o + L_POS + 2];
     const d2 = x * x + y * y + z * z, r = d2 / (range * range);
@@ -174,7 +179,7 @@ export class LayerShadowState {
     }
     const colour = 0.2126 * f[o + L_COLOR] + 0.7152 * f[o + L_COLOR + 1] + 0.0722 * f[o + L_COLOR + 2];
     const s = colour * layers[lights.u32[o + L_INFO + 1]] * window * window * spot * spot / Math.max(d2, 0.01);
-    return this.mapOf(i) === null ? s : s * KEEP;
+    this.scores[0] = this.mapOf(i) === null ? s : s * KEEP;
   }
 
   private mapOf(light: number): LampMap | null {
@@ -189,12 +194,15 @@ export class LayerShadowState {
 
   /** Of the maps whose light is not wanted, the one to give up: the one that shows least at the moment. */
   private lastUnwanted(lights: LightList, layers: ArrayLike<number>, eye: ArrayLike<number>): LampMap | null {
-    let last: LampMap | null = null, low = Infinity;
+    const scores = this.scores;
+    let last: LampMap | null = null;
+    scores[1] = Infinity;
     for (let k = 0; k < this.lamps.length; k++) {
       const map = this.lamps[k];
       if (this.isWanted(map.light)) continue;
-      const s = map.strength * this.score(lights, layers, eye, map.light);
-      if (s < low) { low = s; last = map; }
+      this.score(lights, layers, eye, map.light);
+      scores[0] *= map.strength;
+      if (scores[0] < scores[1]) { scores[1] = scores[0]; last = map; }
     }
     return last;
   }
@@ -247,11 +255,11 @@ const DEPTH_MARGIN = 0.1;
 const SIDE_STEP = 0.05;
 
 /**
- * The sun's view into `vp`: orthographic along (dx, dy, dz), round the casters' box, its centre on a whole texel, its
- * depth holding `all` (the whole layer). Returns the world size of one texel.
+ * The sun's view into `vp`: orthographic along the direction at from[o], round the casters' box, its centre on a whole
+ * texel, its depth holding `all` (the whole layer). Writes the world size of one texel to texel[map].
  */
-export function fitSun(vp: Float32Array, dx: number, dy: number, dz: number, casters: Float32Array, all: Float32Array, size: number): number {
-  const r = lightRotation(rotation, dx, dy, dz);
+export function fitSun(texels: Float32Array, map: number, vp: Float32Array, from: Float32Array, o: number, casters: Float32Array, all: Float32Array, size: number): void {
+  const r = lightRotation(rotation, from[o], from[o + 1], from[o + 2]);
   const sx = casters[3] - casters[0], sy = casters[4] - casters[1], sz = casters[5] - casters[2];
   const radius = Math.max(1, Math.ceil(Math.sqrt(sx * sx + sy * sy + sz * sz) * 0.5 / SIDE_STEP)) * SIDE_STEP;
   const half = radius * size / (size - 2 * MAP_BORDER - 2), texel = 2 * half / size;
@@ -266,32 +274,34 @@ export function fitSun(vp: Float32Array, dx: number, dy: number, dz: number, cas
   }
   orthoReverseZ(ortho, x - half, x + half, y - half, y + half, -high - DEPTH_MARGIN, -low + DEPTH_MARGIN);
   mat4.mul(vp, ortho, r);
-  return texel;
+  texels[map] = texel;
 }
 
 /**
- * A lamp's view into `vp`: from (px, py, pz) towards the casters, opened to hold their box, at most 120°. Returns the
- * world size of one texel a metre from the lamp, or 0 when the lamp gets no map: a corner of `all`, the whole layer's
- * box, is not in front of it, so a part of the layer would be behind its view.
+ * A lamp's view into `vp`: from the position at from[o] towards the casters, opened to hold their box, at most 120°.
+ * Writes to texel[map] the world size of one texel a metre from the lamp, or 0 when the lamp gets no map: a corner of
+ * `all`, the whole layer's box, is not in front of it, so a part of the layer would be behind its view.
  */
-export function fitLamp(vp: Float32Array, px: number, py: number, pz: number, casters: Float32Array, all: Float32Array, size: number): number {
+export function fitLamp(texels: Float32Array, map: number, vp: Float32Array, from: Float32Array, o: number, casters: Float32Array, all: Float32Array, size: number): void {
+  const px = from[o], py = from[o + 1], pz = from[o + 2];
+  texels[map] = 0;
   let ax = (casters[0] + casters[3]) * 0.5 - px, ay = (casters[1] + casters[4]) * 0.5 - py, az = (casters[2] + casters[5]) * 0.5 - pz;
   const length = Math.sqrt(ax * ax + ay * ay + az * az);
-  if (!(length > 0)) return 0;
+  if (!(length > 0)) return;
   ax /= length; ay /= length; az /= length;
   let near = Infinity;
   for (let c = 0; c < 8; c++) {
     const p = cornerOf(all, c);
     near = Math.min(near, (p[0] - px) * ax + (p[1] - py) * ay + (p[2] - pz) * az);
   }
-  if (!(near > 0.01)) return 0;
+  if (!(near > 0.01)) return;
   let tangent = 0;
   for (let c = 0; c < 8; c++) {
     const p = cornerOf(casters, c), x = p[0] - px, y = p[1] - py, z = p[2] - pz;
     const t = x * ax + y * ay + z * az;
     tangent = Math.max(tangent, Math.sqrt(Math.max(0, x * x + y * y + z * z - t * t)) / t);
   }
-  return spotShadowMatrix(vp, px, py, pz, ax, ay, az, Math.min(Math.atan(tangent), MAX_HALF_ANGLE), near * 0.5, size);
+  texels[map] = spotShadowMatrix(vp, px, py, pz, ax, ay, az, Math.min(Math.atan(tangent), MAX_HALF_ANGLE), near * 0.5, size);
 }
 
 /** The views of one layer's maps in one frame: what the maps are drawn with and what the frame block says of them. */
@@ -326,17 +336,15 @@ export class LayerShadowViews {
     frame[F_CASCADE_INFO + 2] = 0;
     if (!casterBounds(casters, set, order, count, eye, reach)) return;
     if (state.sun >= 0) {
-      const o = state.sun * LIGHT_FLOATS + L_DIR;
-      this.texel[0] = fitSun(this.viewProj[0], f[o], f[o + 1], f[o + 2], casters, all, size);
+      fitSun(this.texel, 0, this.viewProj[0], f, state.sun * LIGHT_FLOATS + L_DIR, casters, all, size);
       this.write(frame, 0, 0, 1, size, side);
       records[state.sun * LIGHT_FLOATS + L_INFO + 2] = 1;
     }
     for (let k = 0; k < state.lamps.length; k++) {
       const map = state.lamps[k];
       if (map.light < 0) continue;
-      const o = map.light * LIGHT_FLOATS + L_POS;
-      const texel = this.texel[1 + k] = fitLamp(this.viewProj[1 + k], f[o], f[o + 1], f[o + 2], casters, all, size);
-      if (texel === 0) continue;
+      fitLamp(this.texel, 1 + k, this.viewProj[1 + k], f, map.light * LIGHT_FLOATS + L_POS, casters, all, size);
+      if (this.texel[1 + k] === 0) continue;
       const view = 1 + 6 * k;
       // A point light picks one of six views by the direction to the fragment: all six name its one map.
       this.write(frame, 1 + k, view, 6, size, side);
