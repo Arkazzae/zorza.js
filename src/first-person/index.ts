@@ -84,6 +84,10 @@ export async function createFirstPersonLayer(scene: Scene, options: FirstPersonO
       drawn = await createGlLayer(backend as GlBackend, internal as unknown as GlRenderScene, state);
     }
     if (scene.destroyed) fail('createFirstPersonLayer: the scene was destroyed');
+  } catch (error) {
+    // Whatever tripped over the released scene, the caller hears what happened.
+    if (scene.destroyed) fail('createFirstPersonLayer: the scene was destroyed');
+    throw error;
   } finally {
     making.delete(internal);
   }

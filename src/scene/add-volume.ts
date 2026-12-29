@@ -32,7 +32,8 @@ const last = new WeakMap<object, Promise<unknown>>();
  * @example
  * const fog = await addVolume(scene, { size, density, position: [0, 1, 0], halfSize: [4, 1, 4], medium });
  */
-export function addVolume(scene: Scene, desc: VolumeDesc): Promise<Volume> {
+export async function addVolume(scene: Scene, desc: VolumeDesc): Promise<Volume> {
+  if (scene.destroyed) fail('addVolume: the scene was destroyed');
   const internal = scene.internal;
   const next = (last.get(internal) ?? Promise.resolve()).catch(() => {}).then(() => add(scene, internal as RenderScene | GlRenderScene, desc));
   last.set(internal, next);

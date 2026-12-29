@@ -114,6 +114,7 @@ export async function createReflectionProbes(scene: Scene, options: ReflectionPr
     return await createSceneProbes(scene, core, max, size, cellSize);
   } catch (error) {
     loading.delete(core);
+    if (scene.destroyed) fail('createReflectionProbes: the scene was destroyed');
     throw error;
   }
 }
