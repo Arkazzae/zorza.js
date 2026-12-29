@@ -226,11 +226,14 @@ export function materialFeatures(m: MaterialDesc, fog: FogSpace | null = null, g
  */
 export const optional: { m?: import('./material-family.ts').MaterialFamily } = {};
 
+/** The fields a material may declare that the material states family draws (material-states.ts). */
+export const declaresStates = (m: MaterialDesc): boolean => !!(m?.occlusion || m?.bump || m?.alphaToCoverage || m?.depthBias || (m?.depthTest ?? m?.depthWrite) !== undefined || m?.alphaMode === 'multiply' || m?.alphaMode === 'premultiplied');
+
 /**
  * Whether a material has a field of the optional family, on or off: its checks need the family's code. A later field of
- * the family is a name here.
+ * the family is a name here, or in declaresStates.
  */
-export const declaresOptional = (m: MaterialDesc): boolean => !!(m?.sheen || m?.diffuseRoughness || m?.iridescence || m?.anisotropy || m?.occlusion || m?.bump || m?.alphaToCoverage || m?.depthBias || (m?.depthTest ?? m?.depthWrite) !== undefined || m?.alphaMode === 'multiply' || m?.alphaMode === 'premultiplied');
+export const declaresOptional = (m: MaterialDesc): boolean => !!(m?.sheen || m?.diffuseRoughness || m?.iridescence || m?.anisotropy) || declaresStates(m);
 
 /**
  * The second word of a material's half (see the layout above): new material features take their bits here, from bit

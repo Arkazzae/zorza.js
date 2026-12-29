@@ -79,6 +79,19 @@ export const stateKinds = (): number[] => [0, ...states.map((_, i) => (i + 1) <<
 /** The word a forward text is composed from: without the state's id where the state leaves the text alone. */
 const textWord = (word2: number): number => stateOf(word2)?.mode ? word2 : word2 & ~STATE_ID;
 
+/**
+ * For the passes that draw moving surfaces again (taa-frame.ts, upscale-reactive.ts): adds the depth bias of a kind's
+ * state, in its bits 8 to 12, to theirs, and returns what the pipeline's name takes for it.
+ */
+function mover(depth: GPUDepthStencilState, kind: number): number | string {
+  const state = stateOf(kind << 11);
+  if (state !== null) {
+    depth.depthBias! += state.constant;
+    depth.depthBiasSlopeScale! += state.slope;
+  }
+  return kind >>> 8 || '';
+}
+
 /** Applies a word's state to the depth state and the target of a forward pipeline (forward-pipelines.ts compileVariant). */
 function pipeline(depth: GPUDepthStencilState, target: GPUColorTargetState, word2: number): void {
   const state = stateOf(word2);
@@ -115,4 +128,4 @@ function gl(word2: number, coverage: boolean): GlDrawState | null {
 }
 
 /** What both backends call of the states, through materials.ts `optional`. */
-export const RENDER_STATES = { pipeline, gl, of: stateOf, kinds: stateKinds, textWord };
+export const RENDER_STATES = { pipeline, gl, mover, of: stateOf, kinds: stateKinds, textWord };

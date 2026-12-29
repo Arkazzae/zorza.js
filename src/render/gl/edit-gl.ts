@@ -43,12 +43,11 @@ import type { HookDef } from '../hook-core.ts';
 import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget, editHooksOf, hookMeshProblem, writeHookVertices } from '../hook-streams.ts';
 import type { FogSpace } from '../fog.ts';
 import {
-  buildResolvedMaterialTables, declaresOptional, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR, materialFeatures, materialFeatures2,
+  buildResolvedMaterialTables, declaresOptional, declaresStates, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR, materialFeatures, materialFeatures2,
   type MaterialSet, type MaterialTables,
 } from '../materials.ts';
 import { fitStateMaps } from '../lobes.ts';
 import { markAllParams, withCapacity, withRegions } from '../material-options.ts';
-import { declaresStates } from '../material-states.ts';
 import { MATERIAL_FLOATS } from '../material-layout.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
 import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from '../sort.ts';

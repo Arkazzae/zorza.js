@@ -9,7 +9,7 @@ import { createFog, type FogSpace } from '../fog.ts';
 import { LOBE_MAP_SHIFT, LOBE_SLOTS } from '../lobe-layout.ts';
 import { declaresLobes, fitLobes, LOBES, lobeTextures } from '../lobes.ts';
 import { useLobes, useStates } from '../material-family.ts';
-import { coatCode, declaresCoat, FEATURE_VOLUME_FADE, materialFeatures, materialFeatures2 } from '../materials.ts';
+import { coatCode, declaresCoat, declaresStates, FEATURE_VOLUME_FADE, materialFeatures, materialFeatures2 } from '../materials.ts';
 import { fragmentSamplers, optionsOf } from './programs.ts';
 
 /** The lobe maps a second word samples, one per LOBE_SLOTS slot, null where it samples none. */
@@ -30,8 +30,7 @@ export function glLobeMaps(
 export async function openGlLobes(
   content: ResolvedContent, gl: WebGL2RenderingContext | null, opts: SceneOptions, glassFallback: boolean, custom: boolean,
 ): Promise<ResolvedContent> {
-  const states = await import('../material-states.ts');
-  if (content.materials.some(states.declaresStates)) await openGlStates();
+  if (content.materials.some(declaresStates)) await openGlStates();
   const lobes = declaresLobes(content), volumes = !!opts.volumes?.length;
   if (lobes) useLobes(LOBES);
   // The fit validates the materials, which for a coated one needs the coat's code.
@@ -45,7 +44,7 @@ export async function openGlLobes(
   if (lobes) content = { ...content, materials: fitGlLobes(content.materials, content.textures.length, fog, glassFallback, custom, volumes, gl) };
   const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
   for (const [i, m] of content.materials.entries()) {
-    if (!states.declaresStates(m)) continue;
+    if (!declaresStates(m)) continue;
     const n = glTextures(m, fog, glassFallback, custom, volumes);
     if (n > limit) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here; give up its occlusion map, its bump map or another of its maps`);
   }

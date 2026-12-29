@@ -27,9 +27,6 @@ const MAPS = [
 ] as const;
 type StateMap = typeof MAPS[number]['slot'];
 
-/** The fields a material may declare that this family draws. */
-export const declaresStates = (m: MaterialDesc): boolean => !!(m?.occlusion || m?.bump || m?.alphaToCoverage || m?.depthBias || (m?.depthTest ?? m?.depthWrite) !== undefined || m?.alphaMode === 'multiply' || m?.alphaMode === 'premultiplied');
-
 /** A map of the family when it shows: an unlit material has no ambient light to darken and no normal to bend. */
 function mapOf<K extends StateMap>(m: MaterialDesc, slot: K): NonNullable<MaterialDesc[K]> | null {
   return m.unlit === true ? null : m[slot] ?? null;

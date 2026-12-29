@@ -13,7 +13,7 @@ import type { TextureDesc } from '../scene-contract/content-types.ts';
 import type { FogSpace } from './fog.ts';
 import { type BindingDef, CLEARCOAT_TEXTURES, FRAME_GROUP, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
 import type { SceneOptions } from './renderer.ts';
-import { coatCode, declaresCoat, declaresOptional, FEATURE_CLEARCOAT, FEATURE_VOLUME_FADE, hasGlass, materialFeatures, materialFeatures2, optional } from './materials.ts';
+import { coatCode, declaresCoat, declaresOptional, declaresStates, FEATURE_CLEARCOAT, FEATURE_VOLUME_FADE, hasGlass, materialFeatures, materialFeatures2, optional } from './materials.ts';
 import { fragmentTextures, validateMaterial } from './material-options.ts';
 import { useLobes, useStates } from './material-family.ts';
 import {
@@ -277,8 +277,7 @@ export const declaresLobes = (content: ResolvedContent): boolean => content.mate
 export async function openGpuLobes(
   content: ResolvedContent, opts: SceneOptions, fog: FogSpace | null, glassFallback: boolean, device: GPUDevice,
 ): Promise<ResolvedContent> {
-  const states = await import('./material-states.ts');
-  if (content.materials.some(states.declaresStates)) await openGpuStates();
+  if (content.materials.some(declaresStates)) await openGpuStates();
   const lobes = declaresLobes(content), volumes = !!opts.volumes;
   if (lobes) useLobes(LOBES);
   // The fit validates the materials, which for a coated one needs the coat's code.
@@ -289,7 +288,7 @@ export async function openGpuLobes(
   }
   const limit = device.limits.maxSampledTexturesPerShaderStage;
   for (const [i, m] of content.materials.entries()) {
-    if (!states.declaresStates(m)) continue;
+    if (!declaresStates(m)) continue;
     const n = gpuTextures(m, fog, glassFallback, volumes);
     if (n > limit) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here; give up its occlusion map, its bump map or another of its maps`);
   }

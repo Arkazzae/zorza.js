@@ -50,8 +50,8 @@ import { ensureForwardVariants, materialLayoutFor } from './forward-pipelines.ts
 import { forwardVariantsFor } from './forward-variants.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import {
-  buildResolvedMaterialTables, FEATURE_GLASS, materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, optional, type MaterialSet,
-  type MaterialTables,
+  buildResolvedMaterialTables, declaresStates, FEATURE_GLASS, materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, optional,
+  type MaterialSet, type MaterialTables,
 } from './materials.ts';
 import { makeMaterialGroup, type MaterialGroupContext } from './materials-webgpu.ts';
 import { ensureShadowHook, fillShadowDepth } from './shadow-pipelines.ts';
@@ -62,7 +62,6 @@ import type { HookDef } from './hook-core.ts';
 import { prepareHookStreams, publishHookStreams, releasePageStreams } from './edit-hook-streams.ts';
 import { checkImpostorEdit } from './impostor-checks.ts';
 import { fitStateMaps, gpuTextures, openGpuStates } from './lobes.ts';
-import { declaresStates } from './material-states.ts';
 import { checkHeldTextureEdit, checkViewTargetEdit, editedStaticTargets, noteEditedStatics, noteEditedTargets } from './view-edits.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */

@@ -11,10 +11,10 @@ import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '..
 import { COAT } from './coat.ts';
 import { LOBES } from './lobes.ts';
 import { statesInUse, useLobes } from './material-family.ts';
-import { checkStates, declaresStates } from './material-states.ts';
+import { checkStates } from './material-states.ts';
 import type { EditHooks } from './backend.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
-import { coatCode, declaresCoat, declaresOptional, materialFeatures } from './materials.ts';
+import { coatCode, declaresCoat, declaresOptional, declaresStates, materialFeatures } from './materials.ts';
 import { checkHookTextures, hookId, validateMaterial, writeHookParams } from './material-options.ts';
 import { formatFor, textureSourceKind } from './texture-decode.ts';
 import { validateMesh } from './meshes.ts';

@@ -229,11 +229,8 @@ export interface TaaMovers {
 const MOVER_SKINNED = 1, MOVER_STRETCH = 2, MOVER_MORPH = 4;
 /** Rigid unjittered panels use the static vertex layout and the same depth test as other movers. */
 const PANEL = 8, FIXED_PANEL = 16;
-/** Bits 8 to 12 of a kind are the material's render state (render-states.ts), whose depth bias adds to the movers' own. */
-const moverDepth = (kind: number): GPUDepthStencilState => {
-  const state = optional.m?.render?.of(kind << 11);
-  return { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'greater-equal', depthBias: 64 + (state?.constant ?? 0), depthBiasSlopeScale: 1 + (state?.slope ?? 0) };
-};
+/** The movers' depth state, before a material's own bias (render-states.ts mover). */
+const moverDepth = (): GPUDepthStencilState => ({ format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'greater-equal', depthBias: 64, depthBiasSlopeScale: 1 });
 /** The most transform slots one write of zeros covers (zeroBornSlots). */
 const BORN_RUN = 64;
 
@@ -296,7 +293,8 @@ async function makeMover(tf: TaaFrame, m: TaaMovers, kind: number): Promise<void
   const name = `${skinned ? 'skinned' : 'static'}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}`;
   const panel = kind & (PANEL | FIXED_PANEL);
   const suffix = panel === FIXED_PANEL ? '.fixed-panel' : panel === PANEL ? '.panel' : '';
-  m.pipelines.set(kind, await renderPipeline(cache, `post.taa.movers.${name}${suffix}${kind >>> 8 || ''}`, {
+  const depthStencil = moverDepth(), state = optional.m?.render?.mover(depthStencil, kind) ?? '';
+  m.pipelines.set(kind, await renderPipeline(cache, `post.taa.movers.${name}${suffix}${state}`, {
     layout,
     vertex: {
       module: m.module, entryPoint: `vs_velocity_${name.split('.').join('_')}`,
@@ -305,7 +303,7 @@ async function makeMover(tf: TaaFrame, m: TaaMovers, kind: number): Promise<void
     },
     fragment: { module: m.module, entryPoint: 'fs_velocity', targets: [{ format: TAA_VELOCITY_FORMAT }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: moverDepth(kind),
+    depthStencil,
   }));
   m.pending.delete(kind);
 }
@@ -374,12 +372,13 @@ async function makeHookMover(tf: TaaFrame, m: TaaMovers, def: HookDef, kind: num
   ]);
   const vertices = vertexBufferLayout(skinned ? 'skinned' : 'static');
   const key = kind << 16 | def.id;
-  m.hookPipelines.set(key, await renderPipeline(cache, `${name}.${skinned ? 'skinned' : 'static'}${kind >>> 8 || ''}`, {
+  const depthStencil = moverDepth(), state = optional.m?.render?.mover(depthStencil, kind) ?? '';
+  m.hookPipelines.set(key, await renderPipeline(cache, `${name}.${skinned ? 'skinned' : 'static'}${state}`, {
     layout: pl,
     vertex: { module, entryPoint: `vs_velocity_${skinned ? 'skinned' : 'static'}_hook`, buffers: def.attributes.length > 0 ? [vertices, hookStreamLayout(def)] : [vertices] },
     fragment: { module, entryPoint: 'fs_velocity', targets: [{ format: TAA_VELOCITY_FORMAT }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: moverDepth(kind),
+    depthStencil,
   }));
   m.hookPending.delete(key);
 }
