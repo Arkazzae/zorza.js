@@ -510,6 +510,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     v.draw(3);
     v.end();
     encodeTaaMovers(up, encoder, depth, rw, rh);
+    up.scene?.firstPerson?.velocity(up, encoder, rw, rh);
     // The control (bench) resolves with the old history, which reads no mark.
     if (!control && handle.unmarked !== true) reactive.encode(encoder, depth, rw, rh);
     // A background picture stays where it is on screen (background-common.ts lock).

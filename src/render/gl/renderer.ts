@@ -713,6 +713,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     }
 
     const shadowHost = { programs, frame, emptyAtlas, white, clearDepth, bindUnit, bindMaterialTexture: bindUnit, bindMorph };
+    const layerHost = { drawList, frameBuffer, resolveOpaqueDepth, bindUnit };
 
     // Camera views (gl/views-gl.ts): the view a frame draws as, null for a single-camera frame. Each view draws with
     // targets, framebuffers and post state of its own (GlViewState), swapped in for its frame, and into its destination:
@@ -941,6 +942,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const overVolume = (scene.forwardMode & GL_VOLUME_MASK) !== 0 || dyn.glassStart < dyn.list.count || fx !== null || scene.lines !== null;
       const split = knobs.opaqueColor === 'exact' && (capture || (drawVolumes && overVolume) || (scene.forwardMode & GL_VOLUME_FADE) !== 0);
       const opaque = split && capture ? fitOpaque() : null, shown = req.show ? opaque : null;
+      // A first-person layer takes its instances out of the world's draws; read first, for rough glass among them.
+      const roughSeen = scene.roughGlass !== null && roughGlassVisible(dyn, scene.roughGlass);
+      scene.firstPerson?.begin(scene, f, intoTexture ? 0 : view?.mask ?? -1);
 
       // The main pass: every dynamic draw, opaque then blended (the list's order), into the render size's sub-rectangle.
       gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
@@ -1000,7 +1004,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
         // Rough glass in view reads opaqueColor's smaller levels (forward-pass.ts prepareSplit's glassMips).
-        if (!skip && scene.roughGlass !== null && programs.glassMip !== null && roughGlassVisible(dyn, scene.roughGlass)) {
+        if (!skip && roughSeen && programs.glassMip !== null) {
           drawGlassMips(opaque!, rw, rh);
         }
         if (drawVolumes || ((scene.forwardMode & GL_VOLUME_FADE) !== 0 || (glassInView && (scene.forwardMode & GL_VOLUME_GLASS) !== 0))) {
@@ -1021,6 +1025,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // The particles after the blended items, as WebGPU's late draws (forward-pass.ts LateDraws).
       if (!skip && fx !== null) fx.draw(emptyVao!, opaqueDepth);
       if (lines !== null) lineDraws += encodeGlTopLines(lines, lineMask, skip);
+      if (scene.firstPerson?.draw(layerHost, scene, taaOn || dofOn)) opaqueDepth = null;
       // Under MSAA the samples resolve first and the volumes composite onto the resolved colour.
       const resolvedFirst = !split && drawVolumes && samples > 1;
       if (resolvedFirst) blitScene(resolveFbo, gl.COLOR_BUFFER_BIT, rw, rh);

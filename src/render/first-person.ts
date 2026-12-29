@@ -1,0 +1,338 @@
+// The first-person layer on WebGPU (zorzajs/first-person; the shared half is first-person-core.ts). The layer takes
+// the place of the main pass's call: it takes its instances out of the world's draw list, runs the main pass, and draws
+// them in one more pass over its result, with the scene's own forward pipelines. A second frame block holds the layer's
+// projection, a narrow depth range keeps the world behind it, and a group 0 of its own binds that block with a light
+// grid of one cell. Nothing is compiled for colour. Then their depth is rewritten to what the world's projection gives
+// (shaders/first-person-depth.wgsl.ts), and temporal antialiasing draws their velocity in a pass of its own, clipped at
+// the layer's near plane.
+
+import { firstPersonDepthWgsl } from '../../shaders/first-person-depth.wgsl.ts';
+import velocityDrawWgsl from '../../shaders/taa-velocity-draw.wgsl.ts';
+import { editText } from '../../shaders/edit-text.ts';
+import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
+import { createBuffer } from '../gpu/resources-webgpu.ts';
+import { createTexture } from '../gpu/resources-webgpu.ts';
+import { release } from '../gpu/resources.ts';
+import { checkSceneOpen } from './backend.ts';
+import { encodeDraws } from './draw-list-webgpu.ts';
+import type { DrawResources } from './draw-list.ts';
+import { STORE_ORDER } from './dynamic-draws.ts';
+import { LAYER_FROM, LayerCore, layerViewProjection } from './first-person-core.ts';
+import { executeForwardPass, prepareSplit, type ForwardPass } from './forward-pass.ts';
+import { DEPTH_FORMAT } from './forward-pipelines.ts';
+import { LIGHT_FLOATS } from './lights.ts';
+import { F_CAMERA, F_CLUSTER_DIMS, F_COUNTS, F_PROJ, F_SHADOW_ATLAS, F_TIME, FRAME_FLOATS, FrameStruct } from './material-layout.ts';
+import type { Renderer, RenderScene } from './renderer.ts';
+import type { RenderTargets } from './targets.ts';
+import { createTaaMovers, drawMovers, makeMover, moversForScene, type TaaFrame, type TaaMovers } from './taa-frame.ts';
+import { VV_CURRENT, VV_HOOK, VV_JITTERED, VV_PREVIOUS } from './taa-math.ts';
+
+/** The movers' vertices are drawn whether or not the instance moved: the eye's motion alone moves the layer's pixels. */
+const ALWAYS_MOVING: readonly (readonly [string, string, number])[] = [
+  ['o.clip = select(vec4f(2.0, 2.0, 0.5, 1.0), velView.jittered * world, moving || none);', 'o.clip = velView.jittered * world;', 1],
+];
+
+export class WebGpuLayer {
+  readonly core: LayerCore;
+  private readonly r: Renderer;
+  private readonly scene: RenderScene;
+  /** Last frame's scale of each temporal resolve, so its previous matrix is the one it drew with. */
+  private readonly scales = new WeakMap<TaaFrame, number>();
+  private readonly frameBuffer: GPUBuffer;
+  private readonly cellBuffer: GPUBuffer;
+  private readonly lightBuffer: GPUBuffer;
+  private readonly resources: DrawResources;
+  private readonly frameGroup: GPUBindGroup;
+  private readonly liftPipeline: GPURenderPipeline;
+  private readonly storePipeline: GPURenderPipeline;
+  private readonly depthLayout: GPUBindGroupLayout;
+  private readonly depthParams: GPUBuffer;
+  private readonly depthValues = new Float32Array(4);
+  private scratch: GPUTexture | null = null;
+  private scratchView: GPUTextureView | null = null;
+  private source: GPUTextureView | null = null;
+  private liftGroup: GPUBindGroup | null = null;
+  private storeGroup: GPUBindGroup | null = null;
+  private readonly liftDesc: GPURenderPassDescriptor;
+  private readonly storeDesc: GPURenderPassDescriptor;
+  private movers: TaaMovers | null = null;
+  private velocityDepth: GPUTexture | null = null;
+  private velocityDesc: GPURenderPassDescriptor | null = null;
+  private velocityView: GPUTextureView | null = null;
+  private released = false;
+  private readonly drawColor: GPURenderPassColorAttachment = { view: undefined as unknown as GPUTextureView, loadOp: 'load', storeOp: 'store' };
+  private readonly drawDepth: GPURenderPassDepthStencilAttachment = { view: undefined as unknown as GPUTextureView, depthLoadOp: 'load', depthStoreOp: 'store' };
+  private readonly drawDesc: GPURenderPassDescriptor = { label: 'first person', colorAttachments: [this.drawColor], depthStencilAttachment: this.drawDepth };
+
+  private constructor(r: Renderer, scene: RenderScene, core: LayerCore, lift: GPURenderPipeline, store: GPURenderPipeline, depthLayout: GPUBindGroupLayout) {
+    this.r = r;
+    this.scene = scene;
+    this.core = core;
+    this.liftPipeline = lift;
+    this.storePipeline = store;
+    this.depthLayout = depthLayout;
+    const device = r.device, mem = scene.mem, lights = scene.lights.f32.length / LIGHT_FLOATS;
+    this.frameBuffer = createBuffer(device, mem, 'first person frame', FRAME_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    this.cellBuffer = createBuffer(device, mem, 'first person light cell', 8, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+    this.lightBuffer = createBuffer(device, mem, 'first person lights', lights * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+    this.depthParams = createBuffer(device, mem, 'first person depth', 16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    const entries = scene.frameEntries.map((e) => e.binding === 0 ? { binding: 0, resource: { buffer: this.frameBuffer } }
+      : e.binding === 8 ? { binding: 8, resource: { buffer: this.cellBuffer } }
+        : e.binding === 9 ? { binding: 9, resource: { buffer: this.lightBuffer } } : e);
+    this.frameGroup = device.createBindGroup({ label: 'first person frame', layout: r.forward.frameLayout, entries });
+    this.resources = { ...scene.dynamicResources };
+    const depth = (): GPURenderPassDepthStencilAttachment => ({ view: undefined as unknown as GPUTextureView, depthLoadOp: 'load', depthStoreOp: 'store' });
+    this.liftDesc = { label: 'first person depth lift', colorAttachments: [], depthStencilAttachment: { ...depth(), depthLoadOp: 'clear', depthClearValue: 0 } };
+    this.storeDesc = { label: 'first person depth store', colorAttachments: [], depthStencilAttachment: depth() };
+  }
+
+  /** Load work: the two depth pipelines and, where temporal antialiasing is loaded, the layer's movers. */
+  static async create(r: Renderer, scene: RenderScene, core: LayerCore): Promise<WebGpuLayer> {
+    const cache = r.cache, samples = r.forward.sampleCount;
+    beginLoad(cache);
+    let pipelines: GPURenderPipeline[], layout: GPUBindGroupLayout;
+    try {
+      const module = shaderModule(cache, `first-person.depth.x${samples}`, firstPersonDepthWgsl(samples));
+      layout = bindGroupLayout(cache, `first-person.depth.x${samples}`, [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth', multisampled: samples > 1 } },
+      ]);
+      pipelines = await Promise.all(['fs_lift', 'fs_store'].map((entryPoint) => renderPipeline(cache, `first-person.${entryPoint}.x${samples}`, {
+        layout: pipelineLayout(cache, `first-person.depth.x${samples}`, [layout]),
+        vertex: { module, entryPoint: 'vs_fullscreen' },
+        fragment: { module, entryPoint, targets: [] },
+        depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'always' },
+        multisample: { count: samples },
+      })));
+    } finally {
+      endLoad(cache);
+    }
+    const layer = new WebGpuLayer(r, scene, core, pipelines[0], pipelines[1], layout);
+    if (r.post.taa !== null) await layer.prepareMovers(r.post.taa);
+    return layer;
+  }
+
+  /**
+   * In place of the main pass (RenderScene.firstPerson): the world's main pass without the layer's instances, then the
+   * layer over it. A view into a texture draws them as the world objects they are.
+   */
+  readonly main: typeof executeForwardPass = (pass, encoder, world, vis, dyn, dynResources, t) => {
+    const core = this.core, scene = this.scene, run = scene.occlusion ?? executeForwardPass, frame = this.r.frame.f32;
+    core.active = !t.copySource && frame[F_PROJ + 15] === 0 && (pass.lineMask & core.bits) !== 0;
+    if (!core.active) return run(pass, encoder, world, vis, dyn, dynResources, t);
+    const glass = core.collect(dyn, scene.arena.geometry, frame, pass.lineMask);
+    if (core.items === 0) return run(pass, encoder, world, vis, dyn, dynResources, t);
+    const count = core.strip(dyn);
+    dyn.stores.write(STORE_ORDER, 0, dyn.drawOrder.buffer, 0, count * 4);
+    this.upload();
+    // The layer's glass reads the opaque colour, which only a split main pass makes.
+    if (glass && !pass.split) this.split(pass, t);
+    // Volumes composite after a main pass that does not split: after the layer then, whose lifted depth they read.
+    const volumes = pass.split ? null : pass.volumes;
+    if (volumes !== null) pass.volumes = null;
+    const color = pass.split ? pass.colorB : pass.color, depth = pass.split ? pass.depthB : pass.depth;
+    const colorStore = color.storeOp, depthStore = depth.depthStoreOp;
+    color.storeOp = 'store';
+    depth.depthStoreOp = 'store';
+    let triangles: number;
+    try {
+      triangles = run(pass, encoder, world, vis, dyn, dynResources, t);
+    } finally {
+      color.storeOp = colorStore;
+      depth.depthStoreOp = depthStore;
+      if (volumes !== null) pass.volumes = volumes;
+    }
+    this.draw(encoder, pass, color, depth.view, t, colorStore, depthStore!);
+    if (depthStore === 'store') this.lift(encoder, t);
+    volumes?.draw(encoder, t, false, pass.volumeHistoryFrames, pass.volumeMemory);
+    return triangles + core.triangles;
+  };
+
+  private split(pass: ForwardPass, t: RenderTargets): void {
+    const r = this.r, scene = this.scene, depthStore = pass.depth.depthStoreOp!;
+    prepareSplit(r.device, r.cache, r.mem, pass, t, r.post, scene.split, r.knobs, false, true, scene.roughGlass?.mipPipeline ?? null);
+    if (pass.split) pass.depthB.depthStoreOp = depthStore;
+  }
+
+  /** The layer's frame block, its lights and its draw order. */
+  private upload(): void {
+    const core = this.core, r = this.r, queue = r.device.queue, scene = this.scene;
+    core.buildFrame(r.frame.f32);
+    if (core.frameU32[F_CLUSTER_DIMS + 3] !== 0) {
+      core.cullLights(scene.lights);
+      queue.writeBuffer(this.cellBuffer, 0, core.cell.buffer);
+      if (core.cell[1] > 0) queue.writeBuffer(this.lightBuffer, 0, core.lights.buffer, 0, core.cell[1] * 4);
+    }
+    queue.writeBuffer(this.frameBuffer, 0, core.frame.buffer, 0, scene.fog !== null || scene.dynamic.cutoff ? FRAME_FLOATS * 4 : FrameStruct.size);
+    // Edits and growth replace what the scene's resources name.
+    Object.assign(this.resources, scene.dynamicResources);
+    this.resources.frameBindGroup = this.frameGroup;
+  }
+
+  /** The layer's pass over the main pass's result: its solids, then its glass and blended items. */
+  private draw(
+    encoder: GPUCommandEncoder, pass: ForwardPass, color: GPURenderPassColorAttachment, depth: GPUTextureView, t: RenderTargets,
+    colorStore: GPUStoreOp, depthStore: GPUStoreOp,
+  ): void {
+    const core = this.core, list = core.list;
+    this.drawColor.view = color.view;
+    this.drawColor.resolveTarget = color.resolveTarget;
+    this.drawColor.storeOp = colorStore;
+    this.drawDepth.view = depth;
+    this.drawDepth.depthStoreOp = depthStore;
+    const p = encoder.beginRenderPass(this.drawDesc);
+    p.setViewport(0, 0, t.renderWidth, t.renderHeight, LAYER_FROM, 1);
+    encodeDraws(p, list, 0, core.glassStart, this.resources);
+    if (!pass.skipBlended && list.count > core.glassStart) {
+      // A split frame's group 3, which the main pass's part B filled.
+      const targets = pass.split ? pass.drawTargets : undefined;
+      const group = targets?.glass ?? targets?.opaque ?? null;
+      if (group !== null) p.setBindGroup(3, group);
+      encodeDraws(p, list, core.glassStart, list.count, this.resources, targets);
+    }
+    p.end();
+  }
+
+  /** The layer's depth as the world's projection gives it, for what reads the frame's depth after the layer. */
+  private lift(encoder: GPUCommandEncoder, t: RenderTargets): void {
+    const core = this.core, r = this.r;
+    // Targets just made for a first reader arrive with the next frame.
+    if (!t.depthReadable || (t.depth!.usage & GPUTextureUsage.TEXTURE_BINDING) === 0) return;
+    core.cover(t.renderWidth, t.renderHeight);
+    const s = core.scissor;
+    if (s[2] === 0 || s[3] === 0) return;
+    this.bindDepth(t);
+    const values = this.depthValues;
+    values[0] = LAYER_FROM;
+    values[1] = r.frame.f32[F_CAMERA + 3] / (core.near * (1 - LAYER_FROM));
+    r.device.queue.writeBuffer(this.depthParams, 0, values);
+    for (let k = 0; k < 2; k++) {
+      const p = encoder.beginRenderPass(k === 0 ? this.liftDesc : this.storeDesc);
+      p.setViewport(0, 0, t.renderWidth, t.renderHeight, 0, 1);
+      p.setScissorRect(s[0], s[1], s[2], s[3]);
+      p.setPipeline(k === 0 ? this.liftPipeline : this.storePipeline);
+      p.setBindGroup(0, k === 0 ? this.liftGroup! : this.storeGroup!);
+      p.draw(3);
+      p.end();
+    }
+  }
+
+  private bindDepth(t: RenderTargets): void {
+    const device = this.r.device, mem = this.scene.mem, depth = t.depthView!;
+    let scratch = this.scratch;
+    // A texture in between as large as the depth: a pass's attachments share one size.
+    if (scratch === null || scratch.width !== t.width || scratch.height !== t.height) {
+      release(mem, scratch);
+      scratch = this.scratch = createTexture(device, mem, {
+        label: 'first person depth', size: [t.width, t.height], format: DEPTH_FORMAT, sampleCount: t.sampleCount,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      }, true);
+      this.scratchView = scratch.createView();
+      this.source = null;
+    }
+    if (this.source === depth) return;
+    this.source = depth;
+    const group = (view: GPUTextureView): GPUBindGroup => device.createBindGroup({
+      label: 'first person depth', layout: this.depthLayout,
+      entries: [{ binding: 0, resource: { buffer: this.depthParams } }, { binding: 1, resource: view }],
+    });
+    this.liftGroup = group(depth);
+    this.storeGroup = group(this.scratchView!);
+    this.liftDesc.depthStencilAttachment!.view = this.scratchView!;
+    this.storeDesc.depthStencilAttachment!.view = depth;
+  }
+
+  /**
+   * The layer's movers: temporal antialiasing's, drawing every vertex, writing a depth of their own. Load work; with
+   * antialiasing turned on later they are made as its frames ask for them.
+   */
+  private async prepareMovers(tf: TaaFrame): Promise<void> {
+    await createTaaMovers(tf, this.r.mem, this.r.forward);
+    const movers = this.movers = this.makeMovers(tf.movers!), cache = this.r.cache;
+    beginLoad(cache);
+    try {
+      // The plain static and skinned pipelines, then the kinds the scene draws besides them.
+      await Promise.all([makeMover(tf, movers, 0), makeMover(tf, movers, 1)]);
+      await moversForScene({ ...tf, movers }, this.scene);
+    } finally {
+      endLoad(cache);
+    }
+  }
+
+  private makeMovers(main: TaaMovers): TaaMovers {
+    const device = this.r.device, mem = this.scene.mem;
+    const viewParams = createBuffer(device, mem, 'first person movers view', main.viewData.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    const viewData = new Float32Array(main.viewData.length);
+    const text = editText(velocityDrawWgsl, ALWAYS_MOVING, 'first person movers');
+    return {
+      ...main, tag: '.layer', write: true, text, module: shaderModule(this.r.cache, 'post.taa.movers.layer', text),
+      pipelines: new Map(), pending: new Set(), hookPipelines: new Map(), hookPending: new Set(), viewParams, viewData, viewU32: new Uint32Array(viewData.buffer),
+      viewGroup: device.createBindGroup({ label: 'first person movers view', layout: main.viewLayout, entries: [{ binding: 0, resource: { buffer: viewParams } }] }),
+      desc: null, descDepth: null, descColor: null,
+    };
+  }
+
+  /**
+   * After temporal antialiasing's movers (and the upscaler's): the layer's velocity over the velocity target, with last
+   * frame's layer matrices, depth-tested only against itself, since the layer lies over everything.
+   */
+  velocity(tf: TaaFrame, encoder: GPUCommandEncoder, rw: number, rh: number): void {
+    const core = this.core, main = tf.movers;
+    if (!core.active || core.glassStart === 0 || main === null || main.prevGroup === null) return;
+    const device = this.r.device, mem = this.scene.mem;
+    const m = this.movers ??= this.makeMovers(main);
+    const v = m.viewData, from = main.viewData, near = core.near;
+    v.set(from);
+    layerViewProjection(v, from, core.scale, near, VV_JITTERED, VV_JITTERED);
+    layerViewProjection(v, from, core.scale, near, VV_CURRENT, VV_CURRENT);
+    // Last frame's with last frame's angle of view, so zooming moves the vectors too.
+    layerViewProjection(v, from, this.scales.get(tf) ?? core.scale, near, VV_PREVIOUS, VV_PREVIOUS);
+    this.scales.set(tf, core.scale);
+    const fr = main.frame, fu = main.frameU32;
+    if (fr !== null && fu !== null) { v[VV_HOOK] = fr[F_TIME]; v[VV_HOOK + 1] = fu[F_COUNTS + 3]; v[VV_HOOK + 2] = fr[F_SHADOW_ATLAS + 2]; }
+    device.queue.writeBuffer(m.viewParams, 0, v.buffer, v.byteOffset, v.byteLength);
+    const color = tf.velocityView!;
+    let depth = this.velocityDepth;
+    if (depth === null || depth.width !== tf.width || depth.height !== tf.height) {
+      release(mem, depth);
+      depth = this.velocityDepth = createTexture(device, mem, {
+        label: 'first person velocity depth', size: [tf.width, tf.height], format: DEPTH_FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      }, true);
+      this.velocityView = null;
+    }
+    if (this.velocityView !== color) {
+      this.velocityView = color;
+      this.velocityDesc = {
+        label: 'first person velocity',
+        colorAttachments: [{ view: color, loadOp: 'load', storeOp: 'store' }],
+        depthStencilAttachment: { view: depth.createView(), depthLoadOp: 'clear', depthClearValue: 0, depthStoreOp: 'discard' },
+      };
+    }
+    const p = encoder.beginRenderPass(this.velocityDesc!);
+    p.setViewport(0, 0, rw, rh, 0, 1);
+    p.setScissorRect(0, 0, Math.min(rw, tf.width), Math.min(rh, tf.height));
+    p.setBindGroup(0, m.viewGroup);
+    p.setBindGroup(3, main.prevGroup);
+    drawMovers(tf, m, this.scene, p, this.resources, core.list.data, core.glassStart, false, false);
+    p.end();
+  }
+
+  release(): void {
+    if (this.released) return;
+    this.released = true;
+    this.core.active = false;
+    const mem = this.scene.mem;
+    for (const x of [this.frameBuffer, this.cellBuffer, this.lightBuffer, this.depthParams, this.movers?.viewParams ?? null]) release(mem, x);
+    release(mem, this.scratch);
+    release(mem, this.velocityDepth);
+  }
+}
+
+
+/** zorzajs/first-person on WebGPU: a load step. */
+export async function createWebGpuLayer(r: Renderer, scene: RenderScene, core: LayerCore): Promise<WebGpuLayer> {
+  core.refuseStatics(scene.dynamic, scene.world.chunkVisibility);
+  const layer = await WebGpuLayer.create(r, scene, core);
+  checkSceneOpen(scene.mem, 'createFirstPersonLayer');
+  return layer;
+}

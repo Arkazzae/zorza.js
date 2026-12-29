@@ -565,7 +565,7 @@ export interface RenderScene {
    * Its view targets (TextureDesc.target), in content order: the texture, its content index and size. Camera views
    * draw into them (views-webgpu.ts); empty in a scene without.
    */
-  onFrame?: SceneCore['onFrame'];
+  onFrame?: NonNullable<SceneCore['onFrame']>;
   readonly viewTargets: readonly { readonly index: number; readonly texture: GPUTexture; readonly width: number; readonly height: number }[];
   /** Per view target: the union of the visibility bits of the statics drawn with a material sampling it. */
   readonly viewStaticBits: Uint32Array;
@@ -578,6 +578,9 @@ export interface RenderScene {
   readonly chain: ScreenChain | null;
   /** The selected-object outline (createOutline; outline-pass.ts), while something is selected. */
   outline?: import('./outline-pass.ts').OutlineHook | null;
+  /** The entries of group 0, for a first-person layer's own group (zorzajs/first-person). */
+  readonly frameEntries: GPUBindGroupEntry[];
+  firstPerson?: import('./first-person.ts').WebGpuLayer;
   readonly lightmapLayers: number;
   readonly meshCount: number;
   /** The build's material descriptions by content index, for what reads their hints (upscale-reactive.ts). */
@@ -1266,7 +1269,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // Straight into the canvas (direct-pass.ts) when the scene can and nothing this frame needs the HDR scene colour: no
   // camera view or bench output, screen hook, background, particles, line set, glass, split request or post effect, full render
   // scale. Decided each frame; the HDR targets are then left as they are (made by the first frame that needs them).
-  const sd = (scene.dynamic.sky ?? scene.occlusion) === undefined ? scene.direct : null;
+  const sd = (scene.dynamic.sky ?? scene.occlusion ?? scene.firstPerson) === undefined ? scene.direct : null;
   if (scene.direct === null && r.post.settings.directOutput && scene.directVariants !== null && !scene.directStarted) loadDirect(r, scene);
   const sp = scene.split;
   const direct = !drawVolumes && sd !== null && !(view || output || scene.outline) && scene.screen === null && scene.chain === null && scene.effects === null
@@ -1439,7 +1442,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const ambientMade = ambientCube.dirty;
   if (ambientMade) encodeAmbient(r.ambient, ambientCube, encoder);
   const dynTriangles = direct ? sd!.code.draw(sd!.pass, r.fpass, encoder, canvasView(r), sd!, scene.vis, dyn)
-    : (scene.occlusion ?? executeForwardPass)(r.fpass, encoder, scene.world, scene.vis, dyn, scene.dynamicResources, targets);
+    : (scene.firstPerson?.main ?? scene.occlusion ?? executeForwardPass)(r.fpass, encoder, scene.world, scene.vis, dyn, scene.dynamicResources, targets);
   if (direct) {
     // Nothing more: the canvas holds the frame.
   } else if (output) {

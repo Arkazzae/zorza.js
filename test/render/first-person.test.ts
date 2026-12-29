@@ -1,0 +1,240 @@
+// zorzajs/first-person: its matrices and lists against hand-computed values, then on fake devices what a frame draws,
+// how it is refused and that it frees what it made. The picture itself is checked on a GPU (examples/first-person-check).
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import * as mat4 from '../../src/core/math/mat4.ts';
+import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
+import { createFirstPersonLayer } from '../../src/first-person/index.ts';
+import { layerToWorld, layerViewProjection, LayerCore } from '../../src/render/first-person-core.ts';
+import { LIGHT_FLOATS, type LightList } from '../../src/render/lights.ts';
+import type { Camera } from '../../src/scene-contract/camera.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
+
+const rad = (deg: number): number => deg * Math.PI / 180;
+const near = (actual: number, expected: number, what: string): void => assert.ok(Math.abs(actual - expected) < 1e-5, `${what}: ${actual}, not ${expected}`);
+
+/** NDC x, y, z of a world point under a column-major view-projection. */
+function project(m: ArrayLike<number>, p: readonly number[]): number[] {
+  const at = (row: number): number => m[row] * p[0] + m[4 + row] * p[1] + m[8 + row] * p[2] + m[12 + row];
+  return [at(0) / at(3), at(1) / at(3), at(2) / at(3)];
+}
+
+/** A view-projection from an eye, with a jitter offset on both axes. */
+function viewProjection(fovY: number, eye: number[], target: number[], jitter: number[]): { view: Float32Array; proj: Float32Array; m: Float32Array } {
+  const view = mat4.lookAt(mat4.create(), eye, target, [0, 1, 0]) as Float32Array;
+  const proj = mat4.perspectiveReverseZ(mat4.create(), fovY, 2, 0.1) as Float32Array;
+  proj[8] = jitter[0];
+  proj[9] = jitter[1];
+  return { view, proj, m: mat4.mul(mat4.create(), proj, view) as Float32Array };
+}
+
+test('the layer matrix shows the layer angle of view and near plane and keeps the jitter', () => {
+  // 90° of world, 60° of layer: the point 1 up and 2 ahead is at y 1/2 in the world and 1/(2 tan 30°) in the layer.
+  const plain = viewProjection(rad(90), [0, 0, 0], [0, 0, -1], [0, 0]);
+  const k = Math.tan(rad(45)) / Math.tan(rad(30));
+  const out = new Float32Array(16);
+  layerViewProjection(out, plain.m, k, 0.01);
+  near(project(plain.m, [0, 1, -2])[1], 0.5, 'world y');
+  near(project(out, [0, 1, -2])[1], 0.8660254, 'layer y');
+  near(project(out, [0, 1, -2])[2], 0.005, 'depth: near over distance');
+
+  // A turned, moved camera with jitter: the offset (−jitter in NDC, since w = −z) is added, not scaled.
+  const eye = [3, 2, 1], target = [-1, 0, -4], jitter = [0.02, -0.03];
+  const world = viewProjection(rad(75), eye, target, jitter), clean = viewProjection(rad(75), eye, target, [0, 0]);
+  const point = [1, 0.5, -2];
+  const base = project(clean.m, point), scaled = Math.tan(rad(37.5)) / Math.tan(rad(25));
+  layerViewProjection(out, world.m, scaled, 0.01);
+  near(project(out, point)[0], base[0] * scaled - jitter[0], 'x');
+  near(project(out, point)[1], base[1] * scaled - jitter[1], 'y');
+  // In place, as the movers' uniform is rewritten.
+  const inPlace = new Float32Array(world.m);
+  layerViewProjection(inPlace, inPlace, scaled, 0.01);
+  assert.deepEqual([...inPlace], [...out]);
+});
+
+test('toWorld gives the point the world projection puts where the layer draws it, as far from the eye', () => {
+  const { view } = viewProjection(rad(90), [0, 0, 0], [0, 0, -1], [0, 0]);
+  const camera = { view, fovY: rad(90), projection: 'perspective' } as unknown as Camera;
+  const out = [0, 0, 0];
+  layerToWorld(out, [0.1, -0.2, -0.5], camera, rad(60));
+  const k = Math.tan(rad(45)) / Math.tan(rad(30));
+  near(out[0], 0.1 * k, 'x');
+  near(out[1], -0.2 * k, 'y');
+  near(out[2], -0.5, 'z');
+  layerToWorld(out, [0.1, -0.2, -0.5], { ...camera, projection: 'orthographic' } as unknown as Camera, rad(60));
+  assert.deepEqual(out, [0.1, -0.2, -0.5]);
+});
+
+test('the layer lists every light that reaches it, in order, and none that does not', () => {
+  const lights = (at: number[][]): LightList => {
+    const f32 = new Float32Array(at.length * LIGHT_FLOATS);
+    at.forEach((l, i) => f32.set(l, i * LIGHT_FLOATS));
+    return { capacity: at.length, count: at.length, f32 } as unknown as LightList;
+  };
+  const core = new LayerCore(2, 1, 0.01);
+  core.bounds.set([-1, -1, -3, 1, 1, -1]);
+  // x, y, z, range. Range 0 is a directional light, walked apart from the cells.
+  core.cullLights(lights([[0, 0, 0, 2], [0, 0, 0, 0.9], [3, 0, -2, 2.1], [3, 0, -2, 1.9], [0, 0, 0, 0]]));
+  assert.deepEqual([...core.lights.subarray(0, core.cell[1])], [0, 2]);
+  core.cullLights(lights(Array.from({ length: 200 }, () => [0, 0, -2, 5])));
+  assert.equal(core.cell[1], 200);
+  assert.equal(core.lights[199], 199);
+});
+
+const triangle = (name: string) => buildMesh({ name, positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2] });
+const content = (): SceneContent => ({
+  meshes: [triangle('crate'), triangle('gun'), triangle('wall')],
+  materials: [{}, { alphaMode: 'blend', alpha: 0.5 }, { glass: { transmission: 1 } }],
+  statics: [{ mesh: 2, position: [0, 0, -5] }],
+});
+
+/** A scene with a world crate and a weapon of the layer's bits, both before the camera. */
+async function populate(engine: Engine, material = 0) {
+  const scene = await engine.createScene(content(), { maxLights: 8 });
+  scene.add('crate').position.set(0, 0, -3);
+  const gun = scene.add('gun', { visibility: 2, materials: [material] });
+  gun.position.set(0.2, -0.2, -0.5);
+  return { scene, camera: engine.createCamera(), gun };
+}
+
+async function withEngine(run: (engine: Engine, fake: FakeWebGpu, passes: string[]) => Promise<void>): Promise<void> {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { backend: 'webgpu', fixedDt: 1 / 60 });
+  try {
+    const passes: string[] = [];
+    const device = fake.device() as unknown as GPUDevice, create = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = (...args) => {
+      const encoder = create(...args), render = encoder.beginRenderPass.bind(encoder);
+      encoder.beginRenderPass = (d) => { passes.push(d.label!); return render(d); };
+      return encoder;
+    };
+    await run(engine, fake, passes);
+    assert.deepEqual(fake.misuse, []);
+  } finally { engine.destroy(); fake.restore(); }
+}
+
+let time = 0;
+const draw = (engine: Engine, scene: Scene, camera: Camera): void => { engine.frame(scene, camera, (time += 16.7)); };
+const memory = (e: Engine): number[] => [e.stats.bufferBytes, e.stats.textureBytes, e.stats.targetBytes];
+const options = { visibility: 2, fovY: rad(50) };
+
+test('a frame draws the layer in a pass of its own, out of the world draws, until remove()', async () => {
+  await withEngine(async (engine, _fake, passes) => {
+    const { scene, camera } = await populate(engine);
+    draw(engine, scene, camera);
+    assert.equal(engine.stats.dynamicDraws, 2);
+    const before = memory(engine);
+    const layer = await createFirstPersonLayer(scene, options);
+    passes.length = 0;
+    draw(engine, scene, camera);
+    assert.equal(engine.stats.dynamicDraws, 1);
+    assert.ok(passes.indexOf('first person') > passes.indexOf('forward'), passes.join());
+    // Zooming is a value, not a load.
+    layer.fovY = rad(30);
+    draw(engine, scene, camera);
+    layer.remove();
+    layer.remove();
+    passes.length = 0;
+    draw(engine, scene, camera);
+    assert.equal(engine.stats.dynamicDraws, 2);
+    assert.ok(!passes.includes('first person'));
+    assert.deepEqual(memory(engine), before);
+    // Another may follow.
+    await createFirstPersonLayer(scene, options);
+  });
+});
+
+test('temporal antialiasing draws the layer velocity and reads its depth rewritten', async () => {
+  await withEngine(async (engine, _fake, passes) => {
+    engine.post.taa = true;
+    const { scene, camera } = await populate(engine);
+    await createFirstPersonLayer(scene, options);
+    for (let i = 0; i < 4; i++) draw(engine, scene, camera);
+    passes.length = 0;
+    draw(engine, scene, camera);
+    for (const label of ['first person', 'first person depth lift', 'first person depth store', 'first person velocity']) {
+      assert.ok(passes.includes(label), `${label} in ${passes.join()}`);
+    }
+    assert.ok(passes.indexOf('first person velocity') > passes.indexOf('first person depth store'));
+  });
+});
+
+test('a glass part of the layer splits the main pass it reads from, and a blended one does not', async () => {
+  for (const [material, split] of [[1, false], [2, true]] as const) {
+    await withEngine(async (engine, _fake, passes) => {
+      const { scene, camera } = await populate(engine, material);
+      await createFirstPersonLayer(scene, options);
+      for (let i = 0; i < 2; i++) draw(engine, scene, camera);
+      passes.length = 0;
+      draw(engine, scene, camera);
+      assert.equal(passes.includes('forward B'), split, passes.join());
+      assert.ok(passes.includes('first person'));
+    });
+  }
+});
+
+test('the layer is refused with a reason', async () => {
+  await withEngine(async (engine) => {
+    const { scene } = await populate(engine);
+    const refused = (o: unknown, pattern: RegExp): Promise<void> => assert.rejects(createFirstPersonLayer(scene, o as never), pattern);
+    await refused(undefined, /options is/);
+    await refused({ ...options, fov: 1 }, /options is/);
+    await refused({ ...options, visibility: 0 }, /visibility/i);
+    await refused({ ...options, visibility: 3 }, /bit 0/);
+    await refused({ ...options, fovY: 0 }, /fovY/);
+    await refused({ ...options, fovY: 4 }, /fovY/);
+    await refused({ ...options, near: 0 }, /near/);
+    const [first, second] = [createFirstPersonLayer(scene, options), createFirstPersonLayer(scene, options)];
+    await assert.rejects(second, /already has/);
+    const layer = await first;
+    assert.throws(() => { layer.fovY = Number.NaN; }, /fovY/);
+    await refused(options, /already has/);
+    const marked = await engine.createScene({ ...content(), statics: [{ mesh: 2, position: [0, 0, -5], visibility: 2 }] });
+    await assert.rejects(createFirstPersonLayer(marked, options), /static/);
+    const gone = createFirstPersonLayer(await engine.createScene(content()), options);
+    scene.destroy();
+    await assert.rejects(createFirstPersonLayer(scene, options), /destroyed/);
+    await gone;
+  });
+});
+
+test('destroying the scene frees what the layer made', async () => {
+  await withEngine(async (engine) => {
+    engine.post.taa = true;
+    const empty = async (layer: boolean): Promise<number[]> => {
+      const { scene, camera } = await populate(engine);
+      if (layer) await createFirstPersonLayer(scene, options);
+      for (let i = 0; i < 4; i++) draw(engine, scene, camera);
+      scene.destroy();
+      return memory(engine);
+    };
+    await empty(false);
+    const without = await empty(false);
+    assert.deepEqual(await empty(true), without);
+  });
+});
+
+test('WebGL 2 draws the layer in its own depth range and rewrites it for the temporal resolve', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60 });
+  try {
+    engine.post.taa = true;
+    const { scene, camera } = await populate(engine);
+    const layer = await createFirstPersonLayer(scene, options);
+    for (let i = 0; i < 4; i++) draw(engine, scene, camera);
+    fake.calls.length = 0;
+    draw(engine, scene, camera);
+    assert.deepEqual(fake.named('depthRange').map((c) => c.slice(1)), [[1 - 1 / 64, 1], [0, 1]]);
+    assert.ok(fake.named('colorMask').some((c) => c[1] === false), 'the depth is rewritten');
+    // A WebGL 2 scene holds its statics in the set: the wall and the crate.
+    assert.equal(engine.stats.dynamicDraws, 2);
+    layer.remove();
+    fake.calls.length = 0;
+    draw(engine, scene, camera);
+    assert.deepEqual(fake.named('depthRange'), []);
+    assert.equal(engine.stats.dynamicDraws, 3);
+    assert.deepEqual(fake.misuse, []);
+  } finally { engine.destroy(); }
+});

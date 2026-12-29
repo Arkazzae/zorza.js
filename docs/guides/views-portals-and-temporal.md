@@ -151,6 +151,19 @@ const { data, width } = await read; // Float32Array, linear RGBA, top row first
 
 Without `texture` it reads the canvas, as bytes. See [Readback](../reference/api/readback.md) for depth, rectangles and cancellation.
 
+## Draw hands and a weapon
+
+`zorzajs/first-person` gives the instances of chosen visibility bits an angle of view of their own and keeps walls from cutting them.
+
+```ts
+import { createFirstPersonLayer } from 'zorzajs/first-person';
+
+const hands = await createFirstPersonLayer(scene, { visibility: 2, fovY: 0.9 });
+scene.add('rifle', { visibility: 2 });
+```
+
+The weapon is lit and shadowed like any object at its place. See [First-person layer](../reference/api/first-person.md) for what draws it and its limits.
+
 ## Per-view temporal antialiasing and upscaling
 
 A prepared view draws without sub-pixel jitter unless it sets `temporalScale`, so it does not disturb single-camera history. To give a view TAA with its own history, check `engine.caps.taa` and set `temporalScale` on that `CameraView`:

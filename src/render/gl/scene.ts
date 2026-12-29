@@ -211,7 +211,7 @@ export interface GlRenderScene {
   /** Its points and lines (SceneOptions.lines), else null: their programs are linked while it loads. */
   readonly lines: GlLineRenderer | null;
   /** Its view targets (TextureDesc.target) in content order, which camera views draw into (gl/views-gl.ts); else empty. */
-  onFrame?: SceneCore['onFrame'];
+  onFrame?: NonNullable<SceneCore['onFrame']>;
   /** Set by createDecals (zorzajs/decals): updates and binds its textures for this frame's camera. */
   decals?: (camera: Camera, view?: { readonly mask: number } | null) => void;
   readonly viewTargets: readonly { readonly index: number; readonly texture: GlTexture; readonly width: number; readonly height: number }[];
@@ -219,6 +219,7 @@ export interface GlRenderScene {
   readonly viewStaticBits: Uint32Array;
   /** The scene's instance fields (SceneOptions.instanceFields; instance-fields.ts), or null: hooks read them. */
   readonly fieldLayout: InstanceFieldLayout | null;
+  firstPerson?: import('./first-person.ts').GlLayer;
   /** A blended material is glass: its items in view split the frame too (dynamic-draws.ts blendedGlassVisible). */
   readonly hasBlendedGlass: boolean;
   /** By material, 1 for rough glass: a frame with one in view builds opaqueColor's mip chain. Null without any. */
