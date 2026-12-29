@@ -34,7 +34,6 @@ import {
   type EditDescChecks, type EditKind, type EditLedger, type LedgerContext, type LiveCounts, type TextureRegion, type TextureSourceLayout,
 } from './edit-ledger.ts';
 import { meshAttributes } from '../scene-contract/edit-plan.ts';
-import { createEditSlicer, macrotask, runSliced } from '../render/edit-slice.ts';
 import type { EditIndices, EditMeshDesc, EditMeshUpdate, EditPlan, EditReplace, EditStaticDesc, EditTextureDesc, EditTextureWrite } from '../scene-contract/edit-plan.ts';
 
 /** How the renderer backend applies a plan to its scene (RenderBackend's prepareEdit, publishEdit, discardEdit). */
@@ -724,21 +723,37 @@ async function follow(r: EditRecord, planned: EditPlan, prepared: unknown): Prom
   if (r.state !== 'preparing') return prepared;
   try {
     const made = ed.follower!(planned);
-    if (typeof made === 'function') r.followed = { install: made, slices: 0, longestMs: 0 };
-    else {
-      // A task of their own, so that these slices are not the tail of the backend's last one.
-      await macrotask();
-      planned.cancellation.signal.throwIfAborted();
-      const slicer = createEditSlicer(planned.budgetMs, undefined, undefined, planned.cancellation.signal);
-      const install = await runSliced(made, slicer);
-      slicer.end();
-      r.followed = { install, slices: slicer.slices, longestMs: slicer.longestMs };
-    }
+    r.followed = typeof made === 'function' ? { install: made, slices: 0, longestMs: 0 }
+      : await inSlices(made, planned.budgetMs, planned.cancellation.signal);
   } catch (e) {
     ed.applier.discard(prepared);
     throw e;
   }
   return prepared;
+}
+
+/**
+ * Runs `steps` a slice of `budgetMs` at a time, each in a task of its own so that a frame can be drawn between two,
+ * the first too: it must not be the tail of the backend's last one. Not edit-slice.ts's slicer: an import of it here
+ * would give it a file of its own, in the preload list of every 3D start.
+ */
+async function inSlices(steps: Generator<unknown, () => void, void>, budgetMs: number, signal: AbortSignal): Promise<NonNullable<EditRecord['followed']>> {
+  let slices = 0, longestMs = 0;
+  for (;;) {
+    await new Promise<void>((resolve) => {
+      // A message is a task without the delay a browser puts on a timer.
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => { channel.port1.close(); resolve(); };
+      channel.port2.postMessage(0);
+    });
+    signal.throwIfAborted();
+    const start = performance.now();
+    let step = steps.next();
+    while (!step.done && performance.now() - start < budgetMs) step = steps.next();
+    slices++;
+    longestMs = Math.max(longestMs, performance.now() - start);
+    if (step.done) return { install: step.value, slices, longestMs };
+  }
 }
 
 /** Replays the edit against the published ledger with the game's live references: its plan, next ledger and report. */
