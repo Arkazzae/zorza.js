@@ -187,9 +187,11 @@ export async function createGlParticles(
         gl.bindBufferBase(gl.UNIFORM_BUFFER, PARTICLE_KIND_BINDING, kg.params.handle);
         gl.activeTexture(gl.TEXTURE0 + UNIT_PARTICLE_RECORDS);
         gl.bindTexture(gl.TEXTURE_2D, kg.records.texture.handle);
+        gl.bindSampler(UNIT_PARTICLE_RECORDS, null);
         if (kg.order !== null) {
           gl.activeTexture(gl.TEXTURE0 + UNIT_PARTICLE_ORDER);
           gl.bindTexture(gl.TEXTURE_2D, kg.order.texture.handle);
+          gl.bindSampler(UNIT_PARTICLE_ORDER, null);
         }
         if (kg.texture >= 0) {
           gl.activeTexture(gl.TEXTURE0 + UNIT_PARTICLE_SPRITE);
