@@ -272,3 +272,31 @@ test('WebGL 2: the queries of a view list that is gone are deleted', async () =>
   } finally { engine.destroy(); }
   assert.deepEqual(fake.misuse, []);
 });
+
+test('WebGL 2: a timed scene that draws none of its passes leaves the next scene of the task its queries', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float', 'EXT_disjoint_timer_query_webgl2'] });
+  const gl = fake.gl as unknown as Record<string, unknown> & { QUERY_RESULT_AVAILABLE: number };
+  let open: object | null = null;
+  gl.createQuery = () => ({});
+  gl.deleteQuery = () => {};
+  gl.getQuery = () => open;
+  gl.beginQuery = (_t: number, q: object) => { open = q; };
+  gl.endQuery = () => { open = null; };
+  gl.getQueryParameter = (_q: unknown, p: number) => (p === gl.QUERY_RESULT_AVAILABLE ? true : 2_000_000);
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low' });
+  try {
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 3, 5, 0, 0, 0);
+    const bare = await engine.createScene(content()), scene = await engine.createScene(content(), { screen: LIST });
+    await createPassTimes(bare);
+    const times = await createPassTimes(scene);
+    for (let f = 1; f < 6; f++) {
+      engine.frame(bare, camera, f * 16);
+      engine.frame(scene, camera, f * 16);
+      await settle();
+    }
+    assert.deepEqual({ ...times.screen }, { first: 2, second: 2 });
+    assert.equal(open, null);
+  } finally { engine.destroy(); }
+  assert.deepEqual(fake.misuse, []);
+});

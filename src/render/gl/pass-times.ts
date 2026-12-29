@@ -23,6 +23,9 @@ export interface GlPassTimes extends GlPassTiming {
 /** Frames a view may go undrawn before its queries are deleted: its view list is gone. */
 const IDLE = 120;
 
+/** Ends the query a context's pass times hold open. Another scene's may: its frame drew none of its passes. */
+const held = new WeakMap<object, () => void>();
+
 interface State {
   readonly timers: readonly GlTimer[];
   /** The passes drawn in the frame being drawn. */
@@ -43,6 +46,7 @@ export function createGlPassTimes(owner: GlBase, to: PassTimingsState): GlPassTi
   const letGo = (): void => {
     if (!holding) return;
     holding = false;
+    held.delete(gl);
     if (!owner.lost) gl.endQuery(ext.TIME_ELAPSED_EXT);
   };
   // A frame that draws none of the passes must not leave the query open past its task.
@@ -84,10 +88,11 @@ export function createGlPassTimes(owner: GlBase, to: PassTimingsState): GlPassTi
       s.ran.fill(0);
       s.drawn = frames;
       current = s;
-      letGo();
+      held.get(gl)?.();
       if (gl.getQuery(ext.TIME_ELAPSED_EXT, gl.CURRENT_QUERY) === null) {
         gl.beginQuery(ext.TIME_ELAPSED_EXT, hold);
         holding = true;
+        held.set(gl, letGo);
         if (!queued) { queued = true; queueMicrotask(afterFrame); }
       }
     },
