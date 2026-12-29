@@ -107,19 +107,18 @@ export interface PostChain {
   readonly ts: { bloom: PassTimestamps; dof: PassTimestamps; depth: PassTimestamps } | null;
 }
 
-/** Synchronous part: buffers, the neutral LUT, controller state. */
+/** Synchronous part: buffers, the neutral LUT (or `from`'s table, as a camera view shares the engine's), controller state. */
 export function createPostChain(
-  device: GPUDevice, mem: GpuMemory, knobs: QualityKnobs, black: GPUTextureView, timer: GpuTimer,
+  device: GPUDevice, mem: GpuMemory, knobs: QualityKnobs, black: GPUTextureView, timer: GpuTimer, from?: PostChain,
 ): PostChain {
   const buffer = createBuffer(device, mem, 'post', PostStruct.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
   const f32 = new Float32Array(POST_FLOATS);
   const exposureState = createExposureState(device, mem);
   const exposureTarget = knobs.bloomMips > 0 ? createExposureTarget(device, mem) : null;
-  const lutDesc = lutDescriptor(LUT_DEFAULT_SIZE);
-  const lut = createTexture(device, mem, lutDesc);
-  const lutView = lut.createView({ dimension: '3d' });
-  const neutral = neutralLut(LUT_DEFAULT_SIZE);
-  device.queue.writeTexture({ texture: lut }, neutral.data, { bytesPerRow: LUT_DEFAULT_SIZE * 4, rowsPerImage: LUT_DEFAULT_SIZE }, [LUT_DEFAULT_SIZE, LUT_DEFAULT_SIZE, LUT_DEFAULT_SIZE]);
+  const lutDesc = from?.lutDesc ?? lutDescriptor(LUT_DEFAULT_SIZE);
+  const lut = from?.lut ?? createTexture(device, mem, lutDesc);
+  const lutView = from?.lutView ?? lut.createView({ dimension: '3d' });
+  if (!from) device.queue.writeTexture({ texture: lut }, neutralLut().data, { bytesPerRow: LUT_DEFAULT_SIZE * 4, rowsPerImage: LUT_DEFAULT_SIZE }, [LUT_DEFAULT_SIZE, LUT_DEFAULT_SIZE, LUT_DEFAULT_SIZE]);
   const writes = (pass: number): PassTimestamps => ({
     begin: { querySet: timer.querySet!, beginningOfPassWriteIndex: pass * 2 },
     end: { querySet: timer.querySet!, endOfPassWriteIndex: pass * 2 + 1 },
@@ -131,7 +130,7 @@ export function createPostChain(
     dynres: createDynRes(maxScale),
     dynresConfig: { minScale: Math.min(knobs.minRenderScale, maxScale), maxScale, targetMs: 14 },
     bloom: null, exposure: null, depth: null, dof: null, taa: null, taaOn: false, screenPass: null, passes: null, cuts: 0,
-    lut, lutDesc, lutView, lutSize: LUT_DEFAULT_SIZE, lutNeutral: true,
+    lut, lutDesc, lutView, lutSize: from?.lutSize ?? LUT_DEFAULT_SIZE, lutNeutral: from?.lutNeutral ?? true,
     inputs: { postBuffer: buffer, bloomView: black, lutView, dofView: black, exposureState },
     outputDirty: true, scale: maxScale, flags: 0, needsDepth: false, dynresOn: false, exposureOn: false, timerSamples: 0,
     passMask: 0,

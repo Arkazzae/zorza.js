@@ -660,3 +660,29 @@ test('a view with volumes: false marches none, the other views do, and the flag 
     engine.destroy();
   } finally { fake.restore(); }
 });
+
+test('camera views grade with the engine\'s colour table: a view list makes none of its own, and a new table reaches them', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const { engine, camera } = await engineOn(fake);
+    const scene = await engine.createScene(content());
+    const device = fake.device() as unknown as { createTexture(d: GPUTextureDescriptor): GPUTexture; createBindGroup(d: GPUBindGroupDescriptor): GPUBindGroup };
+    const make = device.createTexture.bind(device), tables: GPUTextureDescriptor[] = [];
+    device.createTexture = (d) => { if (d.label === 'colour lut') tables.push(d); return make(d); };
+    const views = await engine.prepareViews(scene, [{ camera }, { camera }]);
+    engine.frameViews(scene, views, 16);
+    assert.equal(tables.length, 0);
+    engine.setColorLut({ size: 4, data: new Uint8Array(256).fill(128) });
+    engine.frameViews(scene, views, 32);
+    views.release();
+    const again = await engine.prepareViews(scene, [{ camera }]);
+    engine.frameViews(scene, again, 48);
+    assert.equal(tables.length, 1, 'the engine\'s own, at the new size');
+    again.release();
+    assert.deepEqual([fake.misuse, engine.stats.gpuErrors], [[], 0]);
+    scene.destroy();
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
