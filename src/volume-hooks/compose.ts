@@ -65,6 +65,9 @@ ${wgsl}
 
 fn mediumAt(p: vec3f, world: vec3f) -> Medium {
   var m = medium(MediumIn(p * 0.5 + 0.5, world, mediumFrame.info.x, sampleDensity(p, world)${params.length > 0 ? `, MediumParams(${fields(params, 'mediumFrame.values')})` : ''}));
+  // A medium that is not finite, by the bits, is none at this step: it would reach the temporal history.
+  if (any((bitcast<vec4u>(vec4f(m.extinction, m.scattering)) & vec4u(0x7f800000u)) == vec4u(0x7f800000u))
+    || any((bitcast<vec3u>(m.emission) & vec3u(0x7f800000u)) == vec3u(0x7f800000u))) { m = Medium(0.0, vec3f(0.0), vec3f(0.0)); }
   m.extinction = max(m.extinction, 0.0);
   m.scattering = clamp(m.scattering, vec3f(0.0), vec3f(1.0));
   m.emission = max(m.emission, vec3f(0.0));
@@ -104,6 +107,9 @@ ${textures.map((t) => `uniform highp ${GLSL_SHAPES[t.dimension]} ${t.name};\n`).
   const text = `${declared}${hook.text}
 Medium mediumAt(vec3 p, vec3 world) {
   Medium m = ${hook.name('medium')}(MediumIn(p * 0.5 + 0.5, world, mediumFrame.info.x, sampleDensity(p, world)${p ? `, MediumParams(${fields(params, 'mediumFrame.values')})` : ''}));
+  // As the WGSL: a medium that is not finite, by the bits, is none at this step.
+  if (any(equal(floatBitsToUint(vec4(m.extinction, m.scattering)) & 0x7f800000u, uvec4(0x7f800000u)))
+    || any(equal(floatBitsToUint(m.emission) & 0x7f800000u, uvec3(0x7f800000u)))) m = Medium(0.0, vec3(0.0), vec3(0.0));
   m.extinction = max(m.extinction, 0.0);
   m.scattering = clamp(m.scattering, vec3(0.0), vec3(1.0));
   m.emission = max(m.emission, vec3(0.0));
