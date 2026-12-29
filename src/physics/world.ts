@@ -110,7 +110,12 @@ export interface BodyDef extends ColliderMaterial {
   gravityScale?: number;
   /** Slices of the footprint for buoyancy on curved water surfaces, an integer from 1 to 4. @default 1 */
   buoyancySlices?: number;
-  /** Mass, kg; above 0 it overrides shapes and density and the inertia scales with it, 0 or less is ignored, a value that is not finite throws. @default from the shapes and density */
+  /**
+   * Mass, kg; above 0 it overrides shapes and density and the inertia scales with it, 0 or less is ignored, a value
+   * that is not finite throws.
+   *
+   * @default from the shapes and density
+   */
   mass?: number;
   /** Centre of mass x, y, z in the body frame, m; the body turns about it. @default the shapes' centroid */
   centerOfMass?: ArrayLike<number>;

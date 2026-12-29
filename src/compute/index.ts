@@ -18,8 +18,9 @@ const taken = new WeakSet<object>();
 
 /**
  * Adds compute passes over declared buffers to `scene`: checks the description against the device's limits, compiles
- * every pass and makes the buffers. Textures (storageTexture) are the scene's and outlive remove(). From then on each frame runs the frame passes before it draws. A load step, like
- * prepareViews: call it while the game loads. A scene takes one set of passes at a time; `remove()` frees it.
+ * every pass and makes the buffers. Textures (storageTexture) are the scene's and outlive remove(). From then on each
+ * frame runs the frame passes before it draws. A load step, like prepareViews: call it while the game loads. A scene
+ * takes one set of passes at a time; `remove()` frees it.
  */
 export async function createCompute(scene: Scene, desc: ComputeDesc): Promise<Compute> {
   const host = manyHosts.get(scene) ?? fail('createCompute: expected a scene of createScene');

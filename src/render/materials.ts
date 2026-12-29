@@ -343,15 +343,16 @@ function texturesOfPlacement(m: MaterialDesc, p: MaterialPlacement): number {
 export const has = (t: number | undefined | null): boolean => t !== undefined && t !== null;
 
 /*
- * Material animation (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23; owner decision 23). MaterialDesc.animatedUv lists the slots
- * whose placement Material.setTextureTransform may move; it is known at scene build, where their variants compile. An
- * animated slot is always placed in the fragment stage, from its block of the parameter array (the base colour from
- * region 6, FEATURE_BASE_UV; normal, ORM and emissive from the placement regions, UVX_*; the specular textures from
- * their block, which always places them), so moving it is a write to that block and one upload, for every instance
- * and static drawn with the material. When the animated slot is the one uv0 carries (the first textured one: base
- * colour, then normal, ORM, emissive, specular), nothing is folded into the records: they carry the mesh's UVs (and an
- * instance's own UV transform), and every textured slot of the material is placed in the fragment stage relative to
- * them, the others at their own placement composed with what would have been folded.
+ * Material animation (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23; owner
+ * decision 23). MaterialDesc.animatedUv lists the slots whose placement Material.setTextureTransform may move; it is
+ * known at scene build, where their variants compile. An animated slot is always placed in the fragment stage, from its
+ * block of the parameter array (the base colour from region 6, FEATURE_BASE_UV; normal, ORM and emissive from the
+ * placement regions, UVX_*; the specular textures from their block, which always places them), so moving it is a write
+ * to that block and one upload, for every instance and static drawn with the material. When the animated slot is the
+ * one uv0 carries (the first textured one: base colour, then normal, ORM, emissive, specular), nothing is folded into
+ * the records: they carry the mesh's UVs (and an instance's own UV transform), and every textured slot of the material
+ * is placed in the fragment stage relative to them, the others at their own placement composed with what would have
+ * been folded.
  */
 /** Animated slot bits (MaterialTables.animatedOf, from MaterialDesc.animatedUv), in the order the first textured slot is chosen in. */
 export const ANIM_BASE = 1;
@@ -960,7 +961,8 @@ export function materialGroupKeys(
   const dispersionKey = word & FEATURE_DISPERSION ? '|dispersion' : '';
   const glassKey = glass === null ? '' : `|g${alphaOf[i]}:${doubleSidedOf[i]}|${transmission ?? -1}|${thickness ?? -1}`;
   // And the fog bit, which picks the fog module: in a scene with fog, a material that opts out on the same textures
-  // as one that does not draws with its own group and pipeline. Only a word with the bit adds to the key, so the flag adds no suffix when unset. The shadow pass uses the plain group through `key`.
+  // as one that does not draws with its own group and pipeline. Only a word with the bit adds to the key, so the flag
+  // adds no suffix when unset. The shadow pass uses the plain group through `key`.
   const fogKey = featuresOf[i] & FEATURE_FOG ? '|fog' : '';
   // The additive bit likewise (it picks the additive module and entry point): an additive and a blended material on
   // the same textures receive distinct groups.

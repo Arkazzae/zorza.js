@@ -4,8 +4,9 @@
 // keeps (base colour, normal, metallic-roughness as the ORM slot, emissive, the two KHR_materials_specular textures,
 // transmission and thickness) becomes a material channel of its animation's clip (pack-format CLIP_PATH_TEXTURE_*). Any
 // other pointer is left out with a warning naming the animation and the pointer; a malformed one is refused. The KHR_materials_clearcoat textures
-// are among those left out: a clip target names a slot the renderer draws (TocTargetSlot), and the coat is not one yet. The slots such channels move are never baked into the UVs
-// (texture-transform.ts bakeFor), so the packer reads them before it builds the materials.
+// are among those left out: a clip target names a slot the renderer draws (TocTargetSlot), and the coat is not one yet.
+// The slots such channels move are never baked into the UVs (texture-transform.ts bakeFor), so the packer reads them
+// before it builds the materials.
 
 import { CLIP_PATH_PROPERTY, CLIP_PATH_TEXTURE_OFFSET, CLIP_PATH_TEXTURE_ROTATION, CLIP_PATH_TEXTURE_SCALE } from '../asset/pack-format.ts';
 import type { TocTargetSlot } from '../asset/pack-format.ts';
@@ -114,7 +115,8 @@ function checkTarget(glb: Glb, property: PointerProperty, index: number, where: 
 /**
  * Per animation (glTF index), the material channels of its pointer channels; every other pointer channel is named in a
  * warning and left out. Fails, naming the animation, on a malformed pointer, a pointer channel without a sampler, a
- * missing object or one of another kind, an unknown interpolation and a switch that is not stepped. Values are read and checked when the clip is built (skin.ts buildClips).
+ * missing object or one of another kind, an unknown interpolation and a switch that is not stepped. Values are read and
+ * checked when the clip is built (skin.ts buildClips).
  */
 export function readPointerChannels(glb: Glb, warn: (m: string) => void): PointerChannel[][] {
   const animations: any[] = glb.json.animations ?? [];

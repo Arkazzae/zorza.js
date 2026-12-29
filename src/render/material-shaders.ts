@@ -328,8 +328,9 @@ export async function openSceneHooks(
 /**
  * The content with each material naming a definition (MaterialDesc.shader) made a hooked material of it: its hook is
  * the definition, its alpha mode and sidedness the definition's blend and cull (a masked one keeps the material's
- * alphaCutoff, which its coverage meets), and its fog off where the definition opts out. Refuses a material that also names a hook, gives an alpha mode or sidedness the definition does not have,
- * or has engine textures or extensions (the definition shades it), and any in a scene with display-space fog.
+ * alphaCutoff, which its coverage meets), and its fog off where the definition opts out. Refuses a material that also
+ * names a hook, gives an alpha mode or sidedness the definition does not have, or has engine textures or extensions
+ * (the definition shades it), and any in a scene with display-space fog.
  */
 export function withShaderMaterials(content: ResolvedContent, defs: readonly ShaderDef[], fog: FogSpace | null): ResolvedContent {
   const materials = content.materials ?? DEFAULT_MATERIALS;

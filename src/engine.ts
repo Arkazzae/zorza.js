@@ -402,9 +402,10 @@ export interface Scene {
    * give one from the near plane with a unit direction) among the static placements and the live, visible dynamic
    * instances of the meshes that say `pick: true`. Writes it to hit (createMeshHit) and
    * returns whether there was one; hit.object is the object of scene.add that was hit, or null (hit.block and
-   * blockIndex name an instance of addMany, hit.sourceNode and sourceInstance an imported instanced copy). Allocation-free. Instances are tested where their transforms are now, attached children where the last
-   * frame put them. Throws in a scene where no mesh says `pick: true`; false once the scene is destroyed. From 0.9.0
-   * statics placed by scene edits are among them, and only hits with t below `maxDistance` count (default all).
+   * blockIndex name an instance of addMany, hit.sourceNode and sourceInstance an imported instanced copy).
+   * Allocation-free. Instances are tested where their transforms are now, attached children where the last frame put
+   * them. Throws in a scene where no mesh says `pick: true`; false once the scene is destroyed. From 0.9.0 statics
+   * placed by scene edits are among them, and only hits with t below `maxDistance` count (default all).
    */
   pick(ray: ArrayLike<number>, hit: MeshHit, mask?: number, maxDistance?: number): boolean;
   /**

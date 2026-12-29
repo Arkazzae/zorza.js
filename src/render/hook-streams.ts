@@ -1,11 +1,11 @@
 // The vertex streams of hooks that read mesh vertex attributes (RFC 20 rung 1; hooks.ts HookDesc.attributes,
 // MeshDesc.attributes). A hook's stream holds, for every vertex of a layout's arena buffer, the attributes it reads in
-// its declaration order and formats (HookDef.attributeStride bytes a vertex; hooks that read the same ones share it), so the draw's base vertex finds a mesh's values as it
-// finds its vertices: the stream is bound beside the layout's vertex buffer (hooks.ts HOOK_STREAM_SLOT) by the hook's
-// pipelines, forward and depth, and the pipeline stays a function of (hook, word). A vertex of a mesh without the
-// attributes holds zeros, and such a mesh is refused where a material with the hook is put on it (hookMeshProblem):
-// at createScene, spawn and setMaterial, through the rows table. Only a layout one of whose uploaded meshes has every
-// attribute gets a stream, and a scene without such hooks none.
+// its declaration order and formats (HookDef.attributeStride bytes a vertex; hooks that read the same ones share it),
+// so the draw's base vertex finds a mesh's values as it finds its vertices: the stream is bound beside the layout's
+// vertex buffer (hooks.ts HOOK_STREAM_SLOT) by the hook's pipelines, forward and depth, and the pipeline stays a
+// function of (hook, word). A vertex of a mesh without the attributes holds zeros, and such a mesh is refused where a
+// material with the hook is put on it (hookMeshProblem): at createScene, spawn and setMaterial, through the rows table.
+// Only a layout one of whose uploaded meshes has every attribute gets a stream, and a scene without such hooks none.
 
 import { attributeElementBytes, attributeFormatProblem, dataFormat, readAttributeValue, writeAttributeValue } from '../core/attribute-format.ts';
 import { fail } from '../core/assert.ts';

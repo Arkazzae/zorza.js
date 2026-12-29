@@ -4,9 +4,9 @@
 // envIntensity, a field of the record or the environment's version changed since it was last made: eleven numbers and
 // a counter compared per frame, nothing else. SceneOptions.ambient is checked at createScene, which throws naming the
 // field; the live record cannot check its own writes, and a frame never throws (ARCHITECTURE §1), so a frame that finds
-// it bad keeps the cube's last valid light and reports the problem once through the engine's onError. A scene whose cube would be black (envIntensity 0 and a hemisphere of
-// intensity 0 or black colours) makes no pass at all, and the frame word time.w = 0 tells the forward text to skip
-// both environment lookups.
+// it bad keeps the cube's last valid light and reports the problem once through the engine's onError. A scene whose
+// cube would be black (envIntensity 0 and a hemisphere of intensity 0 or black colours) makes no pass at all, and the
+// frame word time.w = 0 tells the forward text to skip both environment lookups.
 
 import ambientWgsl from '../../shaders/ambient.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';

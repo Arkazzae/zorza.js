@@ -4,10 +4,10 @@
 // The directions are an N × N octahedral grid: tile (i, j) is the model seen from the direction decoded at
 // ((i + 0.5) / N, (j + 0.5) / N), i to the right and j down in the atlas. A 'sphere' grid covers every direction
 // (octahedral, decodeOctahedral); a 'hemisphere' grid only those above the model's horizon (+y up, hemi-octahedral,
-// decodeHemiOctahedral), twice the tiles there, for props that are never seen from below (trees, buildings). Each tile is an orthographic view fitted to the model's bounding
-// sphere (centre c, radius r), so every tile has the same scale and the sphere's centre at the tile's centre: the
-// camera sits on the direction d, looks along −d, its right is the world's up crossed with d (z when d is vertical),
-// its up d crossed with right. Depth runs along d.
+// decodeHemiOctahedral), twice the tiles there, for props that are never seen from below (trees, buildings). Each tile
+// is an orthographic view fitted to the model's bounding sphere (centre c, radius r), so every tile has the same scale
+// and the sphere's centre at the tile's centre: the camera sits on the direction d, looks along −d, its right is the
+// world's up crossed with d (z when d is vertical), its up d crossed with right. Depth runs along d.
 //
 //   colour atlas  base colour × the factor × the vertex colour (linear), stored sRGB, with straight coverage in alpha;
 //   normal atlas  the normal in the model's frame (instances rotate it) octahedral in rg, the depth toward the viewer

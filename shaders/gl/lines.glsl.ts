@@ -1,9 +1,9 @@
 // GLSL text of shaders/lines.wgsl.ts for the WebGL 2 renderer (src/render/gl/lines.ts): the same quads, sizes in
 // output pixels, coverage at the edges and near-plane clipping, computed in WebGPU's clip space and turned into GL's
-// at the end (CLIP_GLSL glClip); frame.output is frame.output_ in GLSL, where output is a reserved word. GLSL ES 3.00 has no screen-linear varyings: the offset from the mark's centre
-// travels multiplied by w, with w beside it, so their perspective-correct quotient is linear on screen. A fog program
-// (a set of a scene with fog) declares the fog frame block in both stages and mixes the colour as lines.wgsl.ts does
-// with applyFog over its premultiplied colour.
+// at the end (CLIP_GLSL glClip); frame.output is frame.output_ in GLSL, where output is a reserved word. GLSL ES 3.00
+// has no screen-linear varyings: the offset from the mark's centre travels multiplied by w, with w beside it, so their
+// perspective-correct quotient is linear on screen. A fog program (a set of a scene with fog) declares the fog frame
+// block in both stages and mixes the colour as lines.wgsl.ts does with applyFog over its premultiplied colour.
 
 import { editText } from '../edit-text.ts';
 import { glslBlock } from '../../src/render/gl/struct-glsl.ts';

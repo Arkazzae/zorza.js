@@ -141,8 +141,9 @@ export function fitGlMaterials(
 }
 
 /**
- * The content a scene builds with on such a context: its materials fitted (fitGlMaterials), or a failure that names what needs more vertex units or units in all than there are: morph
- * targets, a hook, or the scene's particles. `hooks` are the scene's by name; a name not among them is refused later.
+ * The content a scene builds with on such a context: its materials fitted (fitGlMaterials), or a failure that names
+ * what needs more vertex units or units in all than there are: morph targets, a hook, or the scene's particles. `hooks`
+ * are the scene's by name; a name not among them is refused later.
  */
 export function fitGlScene(
   low: LowLimits, reporter: Reporter, content: ResolvedContent, opts: SceneOptions, hooks: ReadonlyMap<string, HookDef>,
