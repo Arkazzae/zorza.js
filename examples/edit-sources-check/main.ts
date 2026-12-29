@@ -2,7 +2,8 @@
 // a typed 2D-array texture, a material showing a view target and a hook sampling that target. A second camera draws a
 // cube into the target; the main camera sees the three panels. Built at createScene against added by one edit, without
 // and with temporal resolve in the main view: the pictures must agree, and nothing may compile inside a frame.
-// With a temporal view the edges are left out of the comparison.
+// A temporal view's edges follow the jitter's phase, so the built scene first draws as many frames as the edited one
+// spent publishing, and both pictures are read at one phase.
 //   node tools/build.ts && node tools/shot.ts --page examples/edit-sources-check/index.html [--url-params backend=webgl2]
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { box } from '../../src/asset/primitives.ts';
@@ -52,7 +53,7 @@ async function main(): Promise<void> {
   let now = 0, errors = 0;
   const g = box(1, 0.6, 0.4);
 
-  const shot = async (edited: boolean, temporal: boolean): Promise<Uint8ClampedArray> => {
+  const shot = async (edited: boolean, temporal: boolean, lead = 0): Promise<{ pixels: Uint8ClampedArray; lead: number }> => {
     const panels = () => [{ mesh: 1, position: [0, 0, 0] as [number, number, number], visibility: MAIN },
       { mesh: 2, position: [0, 0, 0] as [number, number, number], visibility: MAIN }, { mesh: 3, position: [0, 0, 0] as [number, number, number], visibility: MAIN }];
     const content = {
@@ -67,7 +68,8 @@ async function main(): Promise<void> {
     } as unknown as SceneContent;
     const scene = await engine.createScene(content, { hooks: HOOKS, editable: true, mergeStatics: false });
     const views = await engine.prepareViews(scene, [{ camera: map, destination: 0, mask: MAP }, { camera, mask: MAIN, ...(temporal ? { temporalScale: 1 } : {}) }]);
-    const draw = (): void => { engine.frameViews(scene, views, now += 1000 / 60); errors += engine.stats.gpuErrors; };
+    let frames = 0;
+    const draw = (): void => { engine.frameViews(scene, views, now += 1000 / 60); errors += engine.stats.gpuErrors; frames++; };
     draw();
     if (edited) {
       const edit = scene.edit();
@@ -79,28 +81,29 @@ async function main(): Promise<void> {
       void done.then(() => { published = true; }, () => { published = true; });
       for (let k = 0; k < 240 && !published; k++) { draw(); await new Promise((r) => setTimeout(r, 0)); }
       await done;
+    } else {
+      while (frames < lead) draw();
     }
+    const before = frames;
     for (let i = 0; i < FRAMES; i++) draw();
     const pixels = readCanvas(canvas);
     views.release();
     scene.destroy();
-    return pixels;
+    return { pixels, lead: before };
   };
   /** The colour at the centre of the pixel column `x` of the canvas, a quarter down. */
   const at = (p: Uint8ClampedArray, x: number): number[] => [...p.subarray((H * 0.4 * W + x) * 4, (H * 0.4 * W + x) * 4 + 3)];
 
   for (const temporal of [false, true]) {
     const label = temporal ? 'temporal view: ' : '';
-    const built = await shot(false, temporal), added = await shot(true, temporal);
+    const edited = await shot(true, temporal);
+    const added = edited.pixels, built = (await shot(false, temporal, edited.lead)).pixels;
     // The panels are what they claim: the layer's green and blue halves, and the cube in both readings of the target.
     const left = at(built, 36), right = at(built, 108), screen = at(built, 240), mirrored = at(built, 400);
     check(`${label}the typed layer is read`, left[1] > 100 && left[2] < 60 && right[2] > 100 && right[1] < 60, { left: left.join(), right: right.join() });
     check(`${label}the target is shown and sampled`, screen[0] > 80 && mirrored[0] > 80, { screen: screen.join(), mirrored: mirrored.join() });
-    // A temporal view's panel edges depend on the frames its history began with, plain panels added by an edit too, so
-    // there the panels are compared inside.
-    const inside = [36, 108, 240, 400].every((x) => at(added, x).every((v, i) => Math.abs(v - at(built, x)[i]) <= 3));
     const d = diffImages(added, built, W, 3);
-    check(`${label}added by an edit as built`, temporal ? inside : d.pixels === 0, { pixels: d.pixels, max: d.maxDiff, at: d.at });
+    check(`${label}added by an edit as built`, d.pixels === 0, { pixels: d.pixels, max: d.maxDiff, at: d.at });
   }
   check('no GPU errors', errors === 0, { errors });
   check('nothing compiled inside a frame', engine.stats.lateCompiles === 0, { lateCompiles: engine.stats.lateCompiles });
