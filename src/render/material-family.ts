@@ -21,7 +21,9 @@ function join(a: MaterialFamily, b: MaterialFamily): MaterialFamily {
     check: (m, where, count) => { a.check(m, where, count); b.check(m, where, count); },
     uv: m => a.uv(m),
     pack: (data, n, i, m, uv, place) => { a.pack(data, n, i, m, uv, place); b.pack(data, n, i, m, uv, place); },
-    key: m => a.key(m) + b.key(m),
+    // A set keys a material while one family is loaded and an edit keys it again after the other joined: a family adds
+    // to the key only for its own materials (b.key is empty without its maps, a.key never is).
+    key: m => (a.features(m) !== 0 ? a.key(m) : '') + b.key(m),
     samplers: word2 => a.samplers(lower(word2)) + b.samplers(word2),
     group: word2 => (lower(word2) !== 0 ? a.group(lower(word2)) : 0) | b.group(word2),
     bindings: group => [...a.bindings(group), ...b.bindings(group)],
