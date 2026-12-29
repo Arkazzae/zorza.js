@@ -32,7 +32,7 @@ A hook declares the shape of such a texture in [`textureTypes`](shaders-and-hook
 
 An engine's hooks can use 127 different lists of texture shapes between them.
 
-`createScene` refuses a wrong shape, format, data length or limit, and a material slot such as `colorTexture` that names the texture. From 0.9.0 a material that a [scene edit](../../guides/world-streaming-and-edits.md) adds may sample the scene's typed textures through its hook, checked as `createScene` checks it. An edit cannot add or replace a typed texture itself, so make them with the scene.
+`createScene` refuses a wrong shape, format, data length or limit, and a material slot such as `colorTexture` that names the texture. From 0.9.0 a material that a [scene edit](../../guides/world-streaming-and-edits.md) adds may sample the scene's typed textures through its hook, checked as `createScene` checks it. An edit cannot add, replace or release a typed texture, even an unused one, so make them with the scene.
 
 ## `writeTextureLayer`
 

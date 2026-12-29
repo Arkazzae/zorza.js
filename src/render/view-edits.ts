@@ -26,7 +26,7 @@ export function checkViewTargetEdit(plan: EditPlan, targets: ReadonlySet<number>
 
 /**
  * Refuses, by name, a texture that `plan` would release or replace under a holder that is no material
- * (texture-holders.ts), and the release of a storage texture, whoever holds it. `textures` is the scene's list, `descs`
+ * (texture-holders.ts), and the release of a typed texture, whoever holds it. `textures` is the scene's list, `descs`
  * their descriptions by index. Both appliers run it when they prepare an edit. (A typed texture cannot be replaced at
  * all: its usage is 'data', which no replacement has.)
  */
@@ -37,8 +37,8 @@ export function checkHeldTextureEdit(plan: EditPlan, textures: object, descs: re
     if (what !== undefined) fail(`scene edit: texture ${index} is held by ${what}, so an edit cannot replace it`);
   }
   for (const index of plan.release.textures) {
-    // Compute and screen passes share the scene's storage texture by its description, and outlive their own removal.
-    if (descs[index]?.texels?.make !== undefined) fail(`scene edit: texture ${index} is a storage texture (storageTexture), which an edit cannot release`);
+    // Compute and screen passes share a typed texture by its description, outlive their own removal and say nothing here.
+    if (descs[index]?.texels?.make !== undefined) fail(`scene edit: texture ${index} is a typed texture (texelTexture, storageTexture), which an edit cannot release`);
     const what = held.find((h) => h.texture === index)?.what;
     if (what !== undefined) fail(`scene edit: texture ${index} is held by ${what}, so an edit cannot release it`);
   }
