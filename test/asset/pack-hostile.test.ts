@@ -106,7 +106,7 @@ test('a TOC of brackets is refused before it is parsed, compressed or plain', as
     for (const compressed of [true, false]) {
       const file = tocOnly(json, compressed);
       assert.ok(!compressed || file.length < 8192, `${file.length} bytes of file`);
-      await assert.rejects(openPack(file), (e) => e instanceof PackError && /more lists and objects/.test(e.message));
+      await assert.rejects(openPack(file), (e) => e instanceof PackError && /more lists and objects|TOC inflates to more than \d+ bytes/.test(e.message));
     }
   }
   assert.equal(parse.mock.calls.filter((c) => String(c.arguments[0]).length > 1 << 20).length, 0);

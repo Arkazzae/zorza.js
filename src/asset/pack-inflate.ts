@@ -32,11 +32,15 @@ export async function inflate(stored: Uint8Array, rawLength: number, what: strin
   return out;
 }
 
+/** The most a TOC may shrink past its first MiB. Tables of 4000 near-copies of every entry reach 53, DEFLATE's end is 1032. */
+const TOC_RATIO = 200;
+
 /**
  * The JSON of a TOC stored compressed: the u32 in front is its length, which bounds what is inflated. A claim past the
- * limit, or a stored form too short to hold one, fails as data of another length does.
+ * limit, or a stored form too short to hold one, fails as data of another length does. Parsing takes up to some twenty
+ * times the text, so what a small file may ask for follows from its size.
  */
 export function unpackToc(stored: Uint8Array): Promise<Uint8Array> {
   const length = (stored[0] | stored[1] << 8 | stored[2] << 16 | stored[3] << 24) >>> 0;
-  return inflate(stored.subarray(4), Math.min(length, PACK_MAX_TOC_BYTES), 'TOC');
+  return inflate(stored.subarray(4), Math.min(length, PACK_MAX_TOC_BYTES, 2 ** 20 + TOC_RATIO * stored.length), 'TOC');
 }

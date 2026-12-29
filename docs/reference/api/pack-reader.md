@@ -17,6 +17,8 @@ Import it from `zorzajs` or from `zorzajs/asset`, which holds the reader alone. 
 
 ## Opening a pack
 
+From 0.9.0 a pack whose directory asks for the same bytes many times over is refused as damaged. Models, meshes and clips may still share sections and names.
+
 ### `fetchPackStream(url, options?)`
 
 ```ts
