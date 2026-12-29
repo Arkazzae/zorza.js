@@ -7,7 +7,7 @@ import type { SceneOptions } from '../renderer.ts';
 import type { ResolvedContent, ResolvedMaterial } from '../content-defaults.ts';
 import { createFog, type FogSpace } from '../fog.ts';
 import { LOBE_MAP_SHIFT, LOBE_SLOTS } from '../lobe-layout.ts';
-import { declaresLobes, fitLobes, LOBES, lobeTextures, drawnContent } from '../lobes.ts';
+import { declaresLobes, drawnContent, fitLobes, fitStateMaps, LOBES, lobeTextures } from '../lobes.ts';
 import { useLobes, useStates } from '../material-family.ts';
 import { coatCode, declaresCoat, declaresStates, FEATURE_VOLUME_FADE, materialFeatures, materialFeatures2 } from '../materials.ts';
 import { fragmentSamplers, optionsOf } from './programs.ts';
@@ -24,11 +24,13 @@ export function glLobeMaps(
 
 /**
  * For a WebGL 2 scene build with a material of an optional family, as ../lobes.ts openGpuLobes: sets materials.ts
- * `optional`, loads the texts, fits the lobes (fitLobes) to the fragment stage of `gl` and refuses a material that still
- * samples more. With `gl` null every material is fitted later with all else it samples (unit-fit.ts).
+ * `optional`, loads the texts, fits the maps to the fragment stage of `record`'s
+ * context (the occlusion and height maps, then the lobes with fitLobes) and refuses a material that still
+ * samples more. With `tight` every material is fitted later with all else it samples (unit-fit.ts).
  */
 export async function openGlLobes(
-  content: ResolvedContent, gl: WebGL2RenderingContext | null, opts: SceneOptions, glassFallback: boolean, custom: boolean,
+  content: ResolvedContent, record: Reporter & { readonly gl: WebGL2RenderingContext }, tight: boolean | undefined, opts: SceneOptions,
+  glassFallback: boolean, custom: boolean,
 ): Promise<ResolvedContent> {
   content = drawnContent(content);
   if (content.materials.some(declaresStates)) await openGlStates();
@@ -37,17 +39,46 @@ export async function openGlLobes(
   // The fit validates the materials, which for a coated one needs the coat's code.
   if (content.materials.some(declaresCoat)) coatCode.m = (await import('../coat.ts')).COAT;
   if (lobes) await loadGlLobes();
-  if (gl === null) return content;
+  if (tight === true) return content;
+  const gl = record.gl;
   const fog = opts.fog === undefined ? null : createFog(opts.fog).space;
+  // The occlusion and height maps first, then the lobes': the order unit-fit.ts takes on a smaller stage. The two
+  // textures of a volumetric fade are not counted: the fade turns off where they do not fit (volume-pass.ts).
+  const mapped = content.materials.map(declaresStates);
+  content = { ...content, materials: fitGlStates(content.materials, 0, 'createScene', record, fog, glassFallback, custom, false, gl) };
   if (lobes) content = { ...content, materials: fitGlLobes(content.materials, content.textures.length, fog, glassFallback, custom, volumes, gl) };
   const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
   for (const [i, m] of content.materials.entries()) {
-    if (!declaresStates(m)) continue;
-    const n = glTextures(m, fog, glassFallback, custom, volumes);
+    if (!mapped[i]) continue;
+    const n = glTextures(m, fog, glassFallback, custom, false);
     // A lost context reads every limit as 0 before its event has come.
-    if (n > limit && !gl.isContextLost()) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here; give up its occlusion map, its bump map or another of its maps`);
+    if (n > limit && !gl.isContextLost()) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here, even without its occlusion and bump maps; give up another of its maps`);
   }
   return content;
+}
+
+/** Where a report goes: onError, else the console, as unit-fit.ts reports what it takes off. */
+interface Reporter { readonly onError: ((message: string) => void) | null }
+
+/**
+ * fitStateMaps to the fragment stage of `gl`, for a build's materials and those an edit adds, the first of them the
+ * scene's material `first`, with one report, starting with `where`, for all that gave a map up.
+ */
+export function fitGlStates<M extends ResolvedMaterial>(
+  materials: readonly M[], first: number, where: string, reporter: Reporter, fog: FogSpace | null, glassFallback: boolean,
+  custom: boolean, volumes: boolean, gl: WebGL2RenderingContext,
+): M[] {
+  // A lost context reads every limit as 0.
+  const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number || Infinity;
+  const reduced: string[] = [];
+  const fitted = fitStateMaps(materials, m => (declaresStates(m) ? glTextures(m, fog, glassFallback, custom, volumes) : 0), limit, first,
+    (i, m, fields) => reduced.push(`material ${i} (${m.name}) without ${fields.join(', ')}`));
+  if (reduced.length > 0) {
+    const message = `${where}: this WebGL 2 context samples at most ${limit} textures in a fragment stage, so it draws ${reduced.join('; ')}`;
+    if (reporter.onError !== null) reporter.onError(message);
+    else console.error('[zorza gl]', message);
+  }
+  return fitted;
 }
 
 /** As ../lobes.ts loadGpuLobes, with the GLSL, its binding and the maps of a material. */

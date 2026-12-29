@@ -140,15 +140,15 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   });
 }
 
-test('an added material over the stage\'s textures loses its height map, then its occlusion map, and is named', (t) => {
+test('an added material over the stage\'s textures loses its occlusion map, then its height map, and is named', (t) => {
   const warned: string[] = [];
   t.mock.method(console, 'warn', (m: string) => warned.push(m));
   const m = resolveMaterial({ name: 'wall', occlusion: { texture: 0 }, bump: { texture: 1, factor: 1 }, secondaryUv: ['occlusion'] }, 0);
   const count = (x: typeof m): number => 14 + (x.occlusion ? 1 : 0) + (x.bump ? 1 : 0);
   assert.equal(fitStateMaps([m], count, 16, 3)[0], m);
   const one = fitStateMaps([m], count, 15, 3)[0];
-  assert.deepEqual([one.bump, one.occlusion !== undefined], [undefined, true]);
+  assert.deepEqual([one.occlusion, one.bump !== undefined, one.secondaryUv], [undefined, true, undefined]);
   const none = fitStateMaps([m], count, 14, 3)[0];
   assert.deepEqual([none.bump, none.occlusion, none.secondaryUv], [undefined, undefined, undefined]);
-  assert.match(warned[1], /material 3 \(wall\): drawn without its height map and its separate occlusion map/);
+  assert.match(warned[1], /material 3 \(wall\): drawn without its separate occlusion map and its height map/);
 });

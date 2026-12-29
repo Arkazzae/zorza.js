@@ -59,21 +59,27 @@ On WebGL 2 without `EXT_color_buffer_float`, 2D bloom uses an SDR emission path 
 
 ### Texture units on WebGL 2
 
-WebGL 2 promises 16 textures in each shader stage, 32 in all. A few contexts answer less. The engine checks this when it starts, and a context that keeps the promise is not affected.
+WebGL 2 promises 16 textures in each shader stage, 32 in all. A few contexts answer less. The engine checks this when it starts. A material can ask for more than 16, so `createScene` counts them on every context.
 
 The 3D engine starts with at least 6 fragment units (`MAX_TEXTURE_IMAGE_UNITS`), 4 vertex units (`MAX_VERTEX_TEXTURE_IMAGE_UNITS`) and 27 units in all (`MAX_COMBINED_TEXTURE_IMAGE_UNITS`). Below that, `createEngine` throws an `EngineError` that lists each limit that is too low, with the value it needs.
 
 `createScene` counts what each material samples. A material that fits draws in full. One that does not fit gives up maps in this order until it does:
 
-1. The clear coat's normal map, then its roughness map.
-2. The specular color map, then the specular strength map.
-3. The glass thickness map.
-4. The clear coat, when it has a strength map.
-5. The normal map.
-6. The ORM map: the surface is drawn as a dielectric with its `roughness` factor.
-7. The emissive map, with the emission.
+1. The maps of their own for `occlusion` and `bump`.
+2. The lobes' detail maps: `diffuseRoughness.texture`, `sheen.roughnessTexture` and `iridescence.thicknessTexture`.
+3. The clear coat's `clearcoat.normalTexture` and `clearcoat.roughnessTexture`.
+4. The `specular.colorTexture`, then the `specular.strengthTexture`.
+5. The `glass.thicknessTexture`.
+6. A whole `clearcoat` with a strength map, then `iridescence`, `anisotropy` and `sheen` with theirs.
+7. The `normalTexture`.
+8. The `ormTexture`: the surface is drawn as a dielectric with its `roughness` factor.
+9. The `emissiveTexture`, with the emission.
+
+A context with all 16 units starts at step 1 too. Past that it takes off only lobe maps, lobes and, over glass, the clear coat: each [material feature](../reference/api/materials.md) says how.
 
 `onError` gets one report for each scene, naming each such material and what it is drawn without. Materials added by a scene edit follow the same order and report. The base color map, the transmission map, a hook's textures and any map in `animatedUv` are always kept. If a material still does not fit, `createScene` throws an `EngineError` with its name, the units it needs and the units there are.
+
+A context with fewer units in all than the `occlusion` or `bump` map's own unit (30 and 31) draws without that map and reports it the same way.
 
 - Volumetric glass, volume fading and the irradiance grid turn off where they do not fit. Read `scene.volumeCaps` and `scene.irradianceGridCaps`.
 - Morph targets need 6 vertex units and particles need 31 units in all. `createScene` throws without them.

@@ -13,7 +13,7 @@ import type { TextureDesc } from '../scene-contract/content-types.ts';
 import type { FogSpace } from './fog.ts';
 import { type BindingDef, CLEARCOAT_TEXTURES, FRAME_GROUP, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
 import type { SceneOptions } from './renderer.ts';
-import { coatCode, declaresCoat, declaresOptional, declaresStates, FEATURE_CLEARCOAT, FEATURE_VOLUME_FADE, hasGlass, materialFeatures, materialFeatures2, optional } from './materials.ts';
+import { animatedSlots, coatCode, declaresCoat, declaresOptional, declaresStates, FEATURE_CLEARCOAT, FEATURE_VOLUME_FADE, hasGlass, materialFeatures, materialFeatures2, optional } from './materials.ts';
 import { fragmentTextures, validateMaterial } from './material-options.ts';
 import { useLobes, useStates } from './material-family.ts';
 import {
@@ -393,21 +393,31 @@ export async function openGpuStates(): Promise<void> {
 }
 
 /**
- * The materials a scene edit adds, the first of them the scene's material `first`, where one with a bump or a separate
- * occlusion map samples more textures than a stage takes loses them, the height map first. The edit and a streamed level
- * that bring one go on, where createScene refuses it. One console warning names each such material.
+ * `materials`, the first of them the scene's material `first`, where one with a separate occlusion or a bump map samples
+ * more textures than a stage takes loses them, the occlusion map first: it darkens ambient light only. A map that
+ * animatedUv lists stays. A scene edit and a streamed level that bring one go on. `dropped` is told of each such
+ * material; without it one console warning names each.
  */
-export function fitStateMaps<M extends ResolvedMaterial>(materials: readonly M[], count: (m: M) => number, limit: number, first: number): M[] {
+export function fitStateMaps<M extends ResolvedMaterial>(
+  materials: readonly M[], count: (m: M) => number, limit: number, first: number, dropped?: (index: number, m: M, fields: ('occlusion' | 'bump')[]) => void,
+): M[] {
   return materials.map((m, k) => {
-    const dropped: string[] = [];
+    const gone: ('occlusion' | 'bump')[] = [];
     let at = m;
-    for (const slot of ['bump', 'occlusion'] as const) {
-      if (at[slot] === undefined || count(at) <= limit) continue;
+    for (const slot of ['occlusion', 'bump'] as const) {
+      if (at[slot] == null || count(at) <= limit) continue;
       const secondaryUv = at.secondaryUv?.filter(s => s !== slot);
-      at = { ...at, [slot]: undefined, secondaryUv: secondaryUv?.length ? secondaryUv : undefined };
-      dropped.push(slot === 'bump' ? 'its height map' : 'its separate occlusion map');
+      const next = { ...at, [slot]: undefined, secondaryUv: secondaryUv?.length ? secondaryUv : undefined };
+      if (animatedSlots(next) !== animatedSlots(at)) continue;
+      at = next;
+      gone.push(slot);
     }
-    if (dropped.length > 0) console.warn(`[zorza] material ${first + k} (${m.name}): drawn without ${dropped.join(' and ')}, as one shader stage samples at most ${limit} textures here`);
+    if (gone.length === 0) return at;
+    if (dropped !== undefined) dropped(first + k, m, gone);
+    else {
+      const maps = gone.map(slot => (slot === 'bump' ? 'its height map' : 'its separate occlusion map'));
+      console.warn(`[zorza] material ${first + k} (${m.name}): drawn without ${maps.join(' and ')}, as one shader stage samples at most ${limit} textures here`);
+    }
     return at;
   });
 }

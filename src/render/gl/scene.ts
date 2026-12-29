@@ -369,7 +369,7 @@ export async function buildGlScene(
   options?.catch(() => {}); // awaited below
   // The optional material family (lobes.ts) loads before any material's feature words are read, and fits them.
   if (content.materials.some(declaresOptional)) {
-    content = await import('./lobes.ts').then(m => m.openGlLobes(content, low?.tight ? null : host.record.gl, opts, glassFallback, environment.ggx));
+    content = await import('./lobes.ts').then(m => m.openGlLobes(content, host.record, low?.tight, opts, glassFallback, environment.ggx));
     checkSceneOpen(mem, 'createScene');
   }
   checkContent(content, opts, host.programs.rangeCompressed, glassFallback);
