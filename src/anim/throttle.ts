@@ -42,8 +42,8 @@ export type AnimThrottleTarget = AnimInstance | { readonly alive: boolean };
 
 export interface AnimThrottle {
   /**
-   * Puts an instance under the throttle. Its height is that of its joints now, times its world scale. Load time; a
-   * removed one leaves by itself.
+   * Puts an instance under the throttle. Its height is that of its joints now, times its world scale; joints at one
+   * point give none, and it keeps the full rate. Load time; a removed one leaves by itself.
    */
   add(target: AnimThrottleTarget): void;
   /** Takes it out and back to a new pose every update. No-op when it is not under the throttle. */
@@ -153,7 +153,8 @@ export function createAnimThrottle(options: AnimThrottleOptions = {}): AnimThrot
         if (y < y0) y0 = y; else if (y > y1) y1 = y;
         if (z < z0) z0 = z; else if (z > z1) z1 = z;
       }
-      const height = Math.max(x1 - x0, y1 - y0, z1 - z0);
+      // Joints at one point (a single animated node: a fan, a door) say nothing of the size: full rate.
+      const height = Math.max(x1 - x0, y1 - y0, z1 - z0) || Infinity;
       entries.push({ target, inst, x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2, height, seen: false });
     },
     remove(target) {
