@@ -53,8 +53,13 @@ function hold(engine: Engine, held: HeldScale, scale?: number): () => void {
 
 /** The scale of `held`, read now when it has none; `post.renderScale` before the first frame. */
 function drawnScale(engine: Engine, held: HeldScale): number {
+  return held.scale ??= scaleNow(engine);
+}
+
+/** What the last frame was drawn at. */
+function scaleNow(engine: Engine): number {
   const drawn = engine.stats.renderScale;
-  return held.scale ??= drawn > 0 ? drawn : engine.post.renderScale;
+  return drawn > 0 ? drawn : engine.post.renderScale;
 }
 
 const scaleText = (scale: number): number => Math.round(scale * 1000) / 1000;
@@ -146,8 +151,9 @@ export function createEngineSwitches(engine: Engine, options: EngineSwitchOption
     return Object.values(scene!.lights).filter(light => list.wantsShadow[light.index] !== 0 && list.shadowView[light.index] >= 0);
   };
   const held: HeldScale = { scale: null };
-  // What the game draws now: under dynamic resolution `post.renderScale` is not read at all.
-  const scale = () => Math.min(engine.post.dynamicResolution ? drawnScale(engine, held) : engine.post.renderScale, engine.knobs.maxRenderScale);
+  // What the game draws now: under dynamic resolution `post.renderScale` is not read at all. Reading holds nothing: a list
+  // may be shown long before it is used, and the controller moves meanwhile. The first trial holds the scale.
+  const scale = () => Math.min(engine.post.dynamicResolution ? held.scale ?? scaleNow(engine) : engine.post.renderScale, engine.knobs.maxRenderScale);
   const lower = () => Math.max(engine.knobs.minRenderScale, scale() * factor);
   const switches: AdvisorSwitch[] = [
     scene ? {
@@ -174,6 +180,7 @@ export function createEngineSwitches(engine: Engine, options: EngineSwitchOption
       },
       unavailable: () => (lower() >= scale() ? 'the render scale is at the tier\'s lower bound' : null),
       apply() {
+        if (engine.post.dynamicResolution) drawnScale(engine, held);
         const to = lower(), before = engine.post.renderScale;
         if (engine.post.dynamicResolution) return hold(engine, held, to);
         engine.post.renderScale = to;

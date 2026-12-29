@@ -186,3 +186,27 @@ test('a gi switch is credited with no pass: the ambient timer is of the ambient 
   const advice = await analyzeScene({ run: async () => ({ rows }), switches: [gi] }, { budgetMs: 16 });
   assert.equal(advice.findings[0].pass, null);
 });
+
+for (const backend of BACKENDS) {
+  test(`${backend}: a switch list shown early goes by the scale drawn when it is used`, () => rig(backend, async (r) => {
+    const scene = await r.engine.createScene(content);
+    const post = r.engine.post;
+    const draw = (): void => r.engine.frame(scene, r.camera, r.now());
+    /** The controller settles at `scale`. */
+    const settle = (scale: number): void => {
+      post.dynamicResolution = false;
+      post.renderScale = scale;
+      draw();
+      post.dynamicResolution = true;
+      post.renderScale = 1;
+      post.targetGpuMs = 16;
+      for (let i = 0; i < 4; i++) draw();
+    };
+    settle(1);
+    const resolution = (await engineSwitches(r.engine, { scene })).find(s => s.id === 'resolution')!;
+    assert.equal(resolution.unavailable!(), null);
+    assert.match(resolution.change, /times the 1 dynamic resolution was drawing/);
+    settle(r.engine.knobs.minRenderScale);
+    assert.match(resolution.unavailable!() ?? '', /lower bound/);
+  }, { timestamps: false }));
+}
