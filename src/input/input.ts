@@ -21,6 +21,7 @@
 // array, so it is called only after a gamepad has been seen.
 
 import { EngineError } from '../core/assert.ts';
+import { holdTouchAction } from '../scene/touch-action.ts';
 import {
   CONTROL_COUNT, CONTROL_PRESSED, CONTROL_RELEASED, CTRL_MOUSE_BASE, CTRL_MOUSE_X, CTRL_MOUSE_Y, CTRL_POINTER, CTRL_TOUCH_BASE,
   CTRL_WHEEL_DOWN, CTRL_WHEEL_LEFT, CTRL_WHEEL_RIGHT, CTRL_WHEEL_UP, CTRL_WHEEL_X, CTRL_WHEEL_Y, KEY_CAPACITY, MAX_PADS,
@@ -1127,6 +1128,7 @@ export function createInput(options: InputOptions = {}): Input {
     listeners.push([t, type, fn, opts]);
   };
 
+  let releaseTouch: (() => void) | null = null;
   if (element) {
     on(element, 'pointerdown', onPointerDown);
     on(element, 'pointermove', onPointerMove);
@@ -1138,7 +1140,7 @@ export function createInput(options: InputOptions = {}): Input {
     if (options.touchAction ?? true) {
       const st = element.style;
       if (st) {
-        st.setProperty('touch-action', 'none');
+        releaseTouch = holdTouchAction(element as unknown as HTMLElement);
         st.setProperty('user-select', 'none');
         st.setProperty('-webkit-user-select', 'none');
         st.setProperty('-webkit-touch-callout', 'none');
@@ -1203,6 +1205,8 @@ export function createInput(options: InputOptions = {}): Input {
     for (const [t, type, fn, opts] of listeners) t.removeEventListener(type, fn, opts);
     listeners.length = 0;
     if (ro) { ro.disconnect(); ro = null; }
+    releaseTouch?.();
+    releaseTouch = null;
     input.exitPointerLock();
   }
 

@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { axialDeadZone, radialDeadZone } from '../../src/input/index.ts';
 import { CONTROL_PRESSED, CONTROL_RELEASED, CTRL_POINTER, CTRL_TOUCH_BASE, CTRL_WHEEL_DOWN, CTRL_WHEEL_UP, CTRL_WHEEL_Y, Key, MOUSE_LEFT, MOUSE_RIGHT, PAD_A, PAD_LT, PAD_LX, PAD_LY, POINTER_TOUCH, keyIndex, padAxisControl, padButtonControl } from '../../src/input/raw.ts';
-import { FakeControl, FakeGamepad, rig } from './fake-dom.ts';
+import { createInput } from '../../src/input/index.ts';
+import { holdTouchAction } from '../../src/scene/touch-action.ts';
+import { FakeControl, FakeDocument, FakeElement, FakeGamepad, FakeWindow, rig } from './fake-dom.ts';
 
 const near = (a: number, b: number, eps = 1e-6, msg = ''): void => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} vs ${b}`);
 
@@ -456,4 +458,17 @@ test('keyIndex resolves codes; unknown codes are registered once', () => {
   assert.ok(k > 0);
   assert.equal(r.input.keyboard.held('SomeFutureKey' as never), true);
   assert.throws(() => r.input.keyboard.held('NeverSeenKey' as never), /unknown key 'NeverSeenKey'/);
+});
+
+test('touch-action stays none under a live input when a control on the canvas is removed, and comes back after both', () => {
+  const element = new FakeElement();
+  const style = element.style as unknown as { touchAction: string };
+  style.touchAction = 'auto';
+  const control = holdTouchAction(element as unknown as HTMLElement);
+  const input = createInput({ element, window: new FakeWindow(), document: new FakeDocument(), navigator: null, resizeObserver: null });
+  control();
+  assert.equal(style.touchAction, 'none');
+  input.detach();
+  input.detach();
+  assert.equal(style.touchAction, 'auto');
 });
