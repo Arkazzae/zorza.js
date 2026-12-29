@@ -4,13 +4,15 @@
 //   node bench/tracks/run.ts [--track city100k,interior | all] [--mode check|capture|timed|replay|occlusion]
 //     [--backend webgpu|webgl2] [--size 1] [--width 1920 --height 1080] [--loops 3] [--occlusion 1|counters]
 //     [--fault stale|limit] [--variant hooks|edits|mirror|cutoff|fade] [--control 1] [--burst 1] [--shadows 1] [--out .shots/tracks] [--timeout 600]
-//     [--msaa 1|4] [--scale 2/3] [--upscaler 1] [--paced 1]   (timed: settings.ts)
+//     [--msaa 1|4] [--scale 2/3] [--upscaler 1] [--paced 1 [--short 1]]   (timed: settings.ts)
 //     [--series all|native,flat,tree,visible,scaled,scaled-visible,upscaled,combined,repeat] (timed or replay)
 //   node bench/tracks/run.ts --mode occlusion --msaa 1 --track all
 //   node bench/tracks/run.ts --write-manifests
 //
 // --paced 1 holds each frame of a timed run until the card has finished all but the one before (tools/bench/pace.ts),
 // so that nearly every WebGPU frame has a timing and a run lasts seconds. The report says `paced: true`.
+// --short 1 uses at least 700 ms and three full passes for cards that downclock on sustained light workloads.
+// Check the card's clock throughout each recording. Keep these runs separate from the default three-second runs.
 //
 // --mode capture also writes, per captured frame, raw little-endian arrays (rows top to bottom) with PNG previews and
 // a capture.json naming their types and sizes.
@@ -29,7 +31,7 @@ import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS, UNCAPPED_FLAGS } 
 import { startServer } from '../../tools/serve.ts';
 import { createManifest, serializeManifest } from './manifest.ts';
 import { TRACKS, type TrackName } from './scenes.ts';
-import { timedSettings } from './settings.ts';
+import { recording, timedSettings } from './settings.ts';
 import { trackCase, trackSeries } from './series.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = resolve(HERE, '../..');
@@ -64,7 +66,7 @@ async function main(): Promise<number> {
     options: {
       track: { type: 'string', default: 'all' }, mode: { type: 'string', default: 'check' }, backend: { type: 'string', default: 'webgpu' },
       size: { type: 'string', default: '1' }, width: { type: 'string' }, height: { type: 'string' }, loops: { type: 'string' },
-      msaa: { type: 'string' }, scale: { type: 'string' }, upscaler: { type: 'string' }, paced: { type: 'string' }, series: { type: 'string' },
+      msaa: { type: 'string' }, scale: { type: 'string' }, upscaler: { type: 'string' }, paced: { type: 'string' }, series: { type: 'string' }, short: { type: 'string' },
       occlusion: { type: 'string' }, fault: { type: 'string' }, variant: { type: 'string' }, control: { type: 'string' }, burst: { type: 'string' }, shadows: { type: 'string' },
       out: { type: 'string', default: join(ROOT, '.shots', 'tracks') }, timeout: { type: 'string', default: '600' },
       'write-manifests': { type: 'boolean', default: false },
@@ -79,6 +81,7 @@ async function main(): Promise<number> {
   for (const n of names) if (!TRACKS.includes(n)) throw new Error(`unknown track ${n}: ${TRACKS.join(', ')}`);
   if (!['check', 'capture', 'timed', 'replay', 'occlusion'].includes(values.mode)) throw new Error('--mode is check, capture, timed, replay or occlusion');
   timedSettings(values, values.mode, values.backend);
+  const protocol = recording(values, values.mode, values.backend);
   for (const k of ['width', 'height', 'loops', 'burst', 'timeout'] as const) {
     if (values[k] !== undefined && !(Number.isSafeInteger(Number(values[k])) && Number(values[k]) > 0)) throw new Error(`--${k} needs a positive integer`);
   }
@@ -116,6 +119,7 @@ async function main(): Promise<number> {
     const browser = (await cdp.send('Browser.getVersion')).product as string;
     for (const name of names) for (const entry of series) {
       const query = new URLSearchParams({ track: name, mode: values.mode, backend: values.backend, size: values.size });
+      if (protocol.short) { query.set('short', '1'); query.set('paced', '1'); }
       if (entry !== null) for (const [k, v] of Object.entries(trackCase(entry))) query.set(k, v);
       for (const k of ['width', 'height', 'loops', 'occlusion', 'fault', 'variant', 'control', 'burst', 'shadows', 'msaa', 'scale', 'upscaler'] as const) if (values[k]) query.set(k, values[k]);
       const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });

@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { timedSettings } from '../../bench/tracks/settings.ts';
+import { recording, timedSettings } from '../../bench/tracks/settings.ts';
 import { measuredSamples, trackCase, trackSeries } from '../../bench/tracks/series.ts';
 
 test('a run that asks for nothing keeps the control settings', () => {
   assert.deepEqual(timedSettings({}, 'check', 'webgpu'), { msaa: undefined, scale: 1, upscaler: false });
   assert.deepEqual(timedSettings({ msaa: null, scale: null, upscaler: null }, 'timed', 'webgl2'), { msaa: undefined, scale: 1, upscaler: false });
+});
+
+test('the short window requires paced WebGPU and three complete passes, without changing ordinary runs', () => {
+  const short = { paced: '1', short: '1' };
+  assert.deepEqual(recording({}, 'timed', 'webgpu'), { short: false, minimumMs: 3000, samples: 240 });
+  assert.deepEqual(recording(short, 'timed', 'webgpu'), { short: true, minimumMs: 700, samples: 120 });
+  for (const bad of [{ loops: '2' }, { loops: '3.5' }, { paced: '0' }, { short: '2' }]) {
+    assert.throws(() => recording({ ...short, ...bad }, 'timed', 'webgpu'), /short/);
+  }
+  assert.throws(() => recording(short, 'timed', 'webgl2'), /short/);
+  assert.throws(() => recording(short, 'replay', 'webgpu'), /short/);
 });
 
 test('the sample count, the scale and the upscaler are read', () => {
