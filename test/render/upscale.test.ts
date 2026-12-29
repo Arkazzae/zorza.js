@@ -671,3 +671,23 @@ test('upscale: a scene made before the upscaler, other than its own, has the tex
     r.restore();
   }
 });
+
+test('upscale: another scene with display-space fog, made after the upscaler, compiles no late pipeline', async () => {
+  const r = await start(1, 'low');
+  try {
+    r.engine.post.renderScale = 0.5;
+    r.engine.post.taa = false;
+    const first = await r.engine.createScene(content());
+    await createUpscaler(first);
+    const other = await r.engine.createScene(content(), { fog: { space: 'srgb', density: 0.05 } });
+    const camera = r.engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    for (const scene of [first, other]) for (let i = 0; i < 6; i++) {
+      r.engine.frame(scene, camera, r.now());
+      await new Promise((done) => setTimeout(done, 0));
+    }
+    assert.equal(r.engine.stats.lateCompiles, 0);
+  } finally {
+    r.restore();
+  }
+});

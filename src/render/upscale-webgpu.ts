@@ -473,7 +473,8 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     if (bench === true && !t.copyDepth) t.copyDepth = t.remake = stale = true;
     // A scene of another colour format (display-space fog) needs its copy made first.
     if (!copies.copyPipelines.has(t.colorFormat)) {
-      prepareTaaCopy(copies, t.colorFormat).catch((error: unknown) => r.reportError(`upscaler: ${String(error)}`));
+      beginLoad(r.cache);
+      prepareTaaCopy(copies, t.colorFormat).catch((error: unknown) => r.reportError(`upscaler: ${String(error)}`)).finally(() => endLoad(r.cache));
     }
     if (stale || t.width < t.canvasWidth || !copies.copyPipelines.has(t.colorFormat)) {
       stop();
