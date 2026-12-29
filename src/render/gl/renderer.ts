@@ -900,6 +900,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const sh = scene.shadows;
       sh.frame?.prepareGlShadows(record, scene.mem, sh, sl, camera.shadowCamera ?? camera, scene.layers, jointsDirty, f, caps.maxTextureSize);
       uploadBytes += sh.uploadBytes;
+      // The camera's light clusters, into the lights table and the frame block.
+      scene.clusters.build?.(camera, f, u, stats);
       gl.bindBuffer(gl.UNIFORM_BUFFER, frameBuffer.handle);
       if (scene.fog !== null) writeFogUniforms(f, scene.fog);
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, f, 0, scene.fog !== null || dyn.cutoff ? FRAME_FLOATS : frameFloats);

@@ -16,7 +16,7 @@
 
 import type { GlWater } from './water.ts';
 import type { TextureDecoder } from '../texture-decode.ts';
-import { checkSceneOpen, type EditHooks, type SceneCore } from '../backend.ts';
+import { checkSceneOpen, type EditHooks, type SceneCore, CLUSTER_THRESHOLD } from '../backend.ts';
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import type { TextureSampledAs } from '../../gpu/texture-levels.ts';
@@ -56,6 +56,7 @@ import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts
 import {
   dropVariants, ensureVariant, finishVariants, GL_CASTERS, glVariantTable, loadVariantText, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
   fragmentSamplers,
+  GL_CLUSTERS,
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
 import type { GlVolumeHost, GlVolumes } from './volume-pass.ts';
@@ -182,7 +183,8 @@ export interface GlRenderScene {
   /** Shadow views, atlas and their per-frame state. */
   readonly shadows: GlShadows;
   /** The light culling mode Scene.lightCulling reads and writes: the GL programs always walk the flat list. */
-  readonly clusters: { mode: LightCulling };
+  /** The light lookup; `build` and `layer` in a scene with clusters (gl/clusters.ts). */
+  readonly clusters: { mode: LightCulling } & Partial<import('./clusters.ts').GlClusters>;
   readonly layers: Float32Array;
   joints: Float32Array;
   readonly jointTable: GlTable;
@@ -447,14 +449,20 @@ export async function buildGlScene(
   // The block-compressed texture code only for content that has such a texture, requested beside the texture upload.
   const blocks = content.textures.some((t) => t.compressed) ? import('../texture-blocks.ts') : null;
   const casts = host.programs.shadows && content.lights.some(l => l.castShadows);
+  // Clustered lamps (clusters.ts) for a scene that asks for them, or names or holds lamps enough: the default light
+  // capacity alone does not, so a scene of a few lamps downloads nothing for them.
+  const clustering = opts.lightCulling === 'clustered'
+    || (opts.lightCulling !== 'flat' && Math.max(opts.maxLights ?? 0, content.lights.length) >= CLUSTER_THRESHOLD)
+    ? import('./clusters.ts') : null;
   const texturesNeeded = content.textures.length || content.lightmaps;
   const needsMip = roughGlass !== null && host.programs.glassMipText === undefined;
   // The glass, coat and custom environment text of the forward programs, beside the other code the scene waits for.
   const text = loadVariantText(host.features, variants, environment.ggx);
-  const [upload, shadowFrame, mip] = await Promise.all([
+  const [upload, shadowFrame, mip, clusterCode] = await Promise.all([
     texturesNeeded ? import('./texture-upload.ts') : null,
     casts ? import('./shadow-pass.ts') : null,
     needsMip ? import('../../../shaders/gl/down13.glsl.ts') : null,
+    clustering,
     blocks,
     text,
     options,
@@ -462,14 +470,15 @@ export async function buildGlScene(
   checkSceneOpen(mem, 'createScene');
   if (shadowFrame) host.programs.shadowCode = shadowFrame;
   if (mip) host.programs.glassMipText = mip.GLASS_MIP_FRAGMENT_GLSL;
+  if (clusterCode) host.programs.clusters = clusterCode.clusterGlsl;
   // Shaped lights (zorzajs/lights) bring their own code and forward text.
   const lamp = await (content.lights.find(l => (l as Lamped).lamp) as Lamped | undefined)?.lamp!(content, opts, host.programs);
   const cutoff = opts.cutoff === undefined ? null : (await import('../cutoff.ts')).createCutoffs(opts.cutoff, opts.shaders, host.programs);
-  const forwardMode = volumeMode | (irradianceGrid?.mode ?? 0) | (casts ? GL_CASTERS : 0) | lamp?.m! | cutoff?.fade!;
+  const forwardMode = volumeMode | (irradianceGrid?.mode ?? 0) | (casts ? GL_CASTERS : 0) | (clusterCode ? GL_CLUSTERS : 0) | lamp?.m! | cutoff?.fade!;
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, forwardMode);
   try {
     if (lineDraw !== null) batch.others.push(...lineDraw.startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
-    const scene = await fillGlScene(host, mem, content, opts, decoder, { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage, lamp, cutoff });
+    const scene = await fillGlScene(host, mem, content, opts, decoder, { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage, lamp, cutoff, clusterCode });
     return { scene, content, hooks: hookMap };
   } catch (error) {
     dropVariants(host.programs, batch);
@@ -505,13 +514,14 @@ interface GlScenePlan {
   readonly morphStorage: typeof import('./morph-tables.ts') | null;
   readonly lamp: LoadedLamps | undefined;
   readonly cutoff: import('../cutoff.ts').Cutoffs | null;
+  readonly clusterCode: typeof import('./clusters.ts') | null;
 }
 
 /** The rest of buildGlScene, while its programs compile; a failure leaves the batch to buildGlScene to drop. */
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, decoder: Promise<TextureDecoder>, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage, lamp, cutoff } = plan;
+  const { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage, lamp, cutoff, clusterCode } = plan;
   const gl = host.record.gl;
   const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder, blocks) : { textures: [], formats: [] };
   checkSceneOpen(mem, 'createScene');
@@ -584,8 +594,10 @@ async function fillGlScene(
   hookStreams.forEach((s, k) => { hookSlot[s.def.id] = k + 1; });
 
   const lightCapacity = Math.max(1, opts.maxLights ?? 64, content.lights.length);
-  const lightTable = createGlTable(host.record, mem, 'lights', 'uint', (lamp?.n ?? lightCapacity) * (LIGHT_FLOATS / 4), host.maxTableRows);
-  const lights = createLightRecords(lamp?.n ?? lightCapacity, lightTable);
+  const records = lamp?.n ?? lightCapacity;
+  const lightTable = createGlTable(host.record, mem, 'lights', 'uint',
+    records * (LIGHT_FLOATS / 4) + (clusterCode?.glClusterTexels(lightCapacity, records) ?? 0), host.maxTableRows);
+  const lights = createLightRecords(records, lightTable);
   lamp ? lamp.f(lights) : content.lights.forEach((l, i) => writeLight(lights, i, l));
 
   const jointCount = IDENTITY_JOINTS + (opts.jointCapacity ?? 1024);
@@ -643,7 +655,8 @@ async function fillGlScene(
   return {
     backend: 'webgl2', mem, arena, vaos: new Array<WebGLVertexArrayObject | null>(4 * (1 + hookStreams.length)).fill(null),
     vaoBase: new Int32Array(4 * (1 + hookStreams.length)).fill(-1), hookStreams, hookSlot, materials, textures, textureFormats: [...formats], dynamic, lights, shadows,
-    clusters: { mode: opts.lightCulling ?? 'auto' }, layers: new Float32Array(LIGHT_LAYERS).fill(1),
+    clusters: clusterCode?.createGlClusters(gl, mem, lights, lightCapacity, opts.lightCulling ?? 'auto') ?? { mode: opts.lightCulling ?? 'auto' },
+    layers: new Float32Array(LIGHT_LAYERS).fill(1),
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient: createAmbient(opts.ambient),

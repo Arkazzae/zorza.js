@@ -39,6 +39,12 @@ import type { Stats } from './stats.ts';
 import type { IrradianceGridResource } from './irradiance-grid.ts';
 import type { VolumeStorage } from './volume-fields.ts';
 
+/**
+ * Minimum local-light capacity for clustered culling in 'auto' mode. The threshold trades CPU cluster build
+ * cost against fewer fragment light evaluations (ARCHITECTURE §7).
+ */
+export const CLUSTER_THRESHOLD = 12;
+
 export function checkLightCulling(mode: LightCulling): void {
   if (mode !== 'auto' && mode !== 'flat' && mode !== 'clustered') fail('lightCulling must be auto, flat or clustered');
 }

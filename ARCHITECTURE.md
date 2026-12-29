@@ -208,7 +208,7 @@ Up to 32 shadow views allocate at scene build (1 per spot, 6 per point, N cascad
 
 ### Clustered lighting
 
-A `16 × 9 × 24` logarithmic depth grid builds allocation-free on the CPU with a stable counting sort, so each cluster lists its lights in the flat loop's ascending order (`test/render/cluster-grid.test.ts`). It switches on automatically at 12 or more local lights (`lightCulling: 'auto'`) and falls back to flat for 30 frames on overflow.
+A `16 × 9 × 24` logarithmic depth grid builds allocation-free on the CPU with a stable counting sort, so each cluster lists its lights in the flat loop's ascending order (`test/render/cluster-grid.test.ts`). It switches on automatically at 12 or more local lights (`lightCulling: 'auto'`) and falls back to flat for 30 frames on overflow. WebGL 2 keeps the grid behind the light records in the light table (`src/render/gl/clusters.ts`), loaded only for a scene that names or holds 12 lamps.
 
 ### Post-processing and internal resolution
 

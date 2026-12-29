@@ -13,7 +13,7 @@ The options of `engine.createScene(content, options)` and the scene's fog, expor
 | `shadowCasters` | the tier's (2 or 4) | Spot and point lights that may have shadows ([memory](../../guides/lights-and-shadows.md#shadows)) |
 | `mergeStatics`, `chunkSize`, `keepMergedSources` | `true`, `16`, `false` | Static chunk merging, chunk edge (m), retain merged meshes for spawning. On WebGL 2 each merged mesh is drawn as one instance, culled by its own bounds; an editable scene does not merge there |
 | `cutoff` | off | `{ size?: { hideBelow, showAbove }, distance?: { hideBeyond, showWithin }, fade? }` (`CutoffDesc`): camera views leave out what is small or far. See [Cutoffs](#cutoffs) |
-| `lightCulling` | `'auto'` | `'auto'` (clustered ≥ 12 local lights), `'flat'`, or `'clustered'` |
+| `lightCulling` | `'auto'` | `'auto'` (clustered ≥ 12 local lights), `'flat'`, or `'clustered'`. WebGL 2 `'auto'` also wants `maxLights` named, or content lights, of 12 or more |
 | `fog` | none | `{ space?, color?, density? }` enables fog variants and live `scene.fog` |
 | `ambient` | off | `{ sky?, ground?, intensity?, direction? }` (`AmbientDesc`): first values of `scene.ambient` (defaults `[1, 1, 1]`, `[1, 1, 1]`, `0`, `[0, 1, 0]`); a negative or non-finite value or a zero direction fails naming the field |
 | `environment` | `engine.defaultEnvironment` | A live `Environment` from this engine. `scene.envIntensity` scales diffuse and specular light from it |

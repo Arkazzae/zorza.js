@@ -406,7 +406,8 @@ export interface SceneOptions {
   keepMergedSources?: boolean;
   /**
    * How fragments find their local lights: 'flat' walks the whole light list, 'clustered' a froxel
-   * grid built on the CPU each frame, 'auto' (default) picks clusters from CLUSTER_THRESHOLD local lights.
+   * grid built on the CPU each frame, 'auto' (default) picks clusters from CLUSTER_THRESHOLD local lights. WebGL 2
+   * loads them only where maxLights is named, or content lights are, CLUSTER_THRESHOLD or more, or for 'clustered'.
    */
   lightCulling?: LightCulling;
   /**
