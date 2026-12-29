@@ -113,6 +113,18 @@ Check out the tag that matches the engine version your game installed, so the pa
 | `ffmpeg` and `ffprobe` (optional) | Only for the audio prep scripts in `tools/audio/` |
 | Chrome and `gamescope` (Linux only) | For automated browser tests (`tools/shot.ts`) and benchmarks (`tools/bench.ts`). macOS uses headless Chrome directly |
 
+## Write the release record
+
+`tools/release-record.ts` takes each row of the [0.9.0 ledger](status-0.9.0.md) as a feature. The row's fixtures are the tests and check pages that its proof links to. Run the pages on a GPU first, then the tool:
+
+```sh
+node tools/build.ts
+node tools/gpu-pass.ts --out .shots/gpu-pass
+node tools/release-record.ts --gpu .shots/gpu-pass --tests
+```
+
+It writes `docs/development/release-record-0.9.0.md` with the commit, the result by feature and backend, the deferrals and the failed pages. Quiet-machine timings go by hand between the two `quiet-machine` comments, and a later run keeps them. `--check` writes nothing and exits 1 when an A or B row failed or did not run.
+
 ## Build the standalone archive
 
 End users download `zorza-standalone.zip` from [GitHub Releases](https://github.com/Arkazzae/zorza.js/releases). To build and check it yourself, you need a clone with Node 24 or later, `zip` and `unzip`. These commands use the same compiled package and pinned esbuild version as the release workflow:
