@@ -88,8 +88,10 @@ const SLICE_MS = 8;
  */
 let turn: Promise<unknown> = Promise.resolve(), sliceStart = 0;
 
-function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean): Promise<Uint8Array> {
+function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean, of?: { init?: RequestInit }): Promise<Uint8Array> {
   const done = turn.then(async () => {
+    // A pack given up by the signal of its request leaves the line to the next one.
+    of?.init?.signal?.throwIfAborted();
     if (performance.now() - sliceStart > SLICE_MS && globalThis.document?.hidden === false) {
       // A task of its own, after which the page has had its turn to draw.
       await new Promise((resume) => setTimeout(resume));
@@ -218,7 +220,7 @@ export async function openPackStream(stream: ReadableStream<Uint8Array>, options
     const finishSection = (i: number, stored: Uint8Array): void => {
       const s = (toc as PackToc).sections[i];
       completeSections = i + 1;
-      const p = decodeSection(s, stored, verify).then(
+      const p = decodeSection(s, stored, verify, options as { init?: RequestInit }).then(
         (bytes) => {
           if (!released.has(i)) sections[i].resolve(bytes);
           options.onSection?.(i, bytes);
