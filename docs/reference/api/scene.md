@@ -360,7 +360,7 @@ await out.commit();
 | `SceneEdit` member | Meaning |
 | --- | --- |
 | `addTextures`, `addMaterials`, `addMeshes` | `(descs, { group? }) => number`: the index of the first. Descriptions get `createScene`'s checks when staged; a material names textures, a mesh names materials, by the indices these return. A material an edit adds cannot be glass or name a shader definition, and a mesh it adds cannot have morph targets or a secondary UV set. Its vertex attributes come with it, from 0.9.0 |
-| `addStatics(descs)` | Static placements (`EditStaticDesc`: `StaticInstanceDesc` with `group?` and `merge?`), each in its group (default 0). `merge: false` keeps a placement instanced, so its mesh's vertices can be updated |
+| `addStatics(descs)` | Static placements (`EditStaticDesc`: `StaticInstanceDesc` with `group?`), each in its group (default 0). `merge: false` keeps a placement instanced, so its mesh's vertices can be updated |
 | `removeStatics(group)` | Removes a group's statics; its assets stay |
 | `replaceTexture(index, desc)`, `replaceMesh(index, desc)` | A new texture or mesh at the same index. A texture keeps its usage; a mesh keeps its name, layout, submesh count, materials and geometry features |
 | `updateMesh(index, desc)` | New vertices for a mesh built with `buildMesh`'s `mutable: true`, built again with the mesh as its `ranges`: only the vertices whose bytes changed go up. Refused while a merged static places the mesh |

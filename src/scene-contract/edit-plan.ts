@@ -11,15 +11,10 @@
 
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc, VertexAttributeFormat } from './content-types.ts';
 
-/**
- * A static placement as an edit stages it: StaticInstanceDesc with RFC 22's group and merge fields, which the scene's
- * own content types gain with the backend support.
- */
+/** A static placement as an edit stages it: StaticInstanceDesc with RFC 22's group field. */
 export interface EditStaticDesc extends StaticInstanceDesc {
   /** The placement's group, a non-negative integer (default 0): edits remove and release statics by whole groups. */
   readonly group?: number;
-  /** Merge into the group's static geometry (default true); false for a large singleton expected to be replaced. */
-  readonly merge?: boolean;
 }
 
 /**
