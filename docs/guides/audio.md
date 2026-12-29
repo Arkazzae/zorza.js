@@ -223,6 +223,43 @@ rooms.setOcclusion((from, to) => (from.x - 2) * (to.x - 2) < 0 ? 1 : 0, { gain: 
 
 `setOcclusion` takes your answer to one question: how much stands between the listener and a sound, from 0 to 1. A raycast of your physics fits. The engine asks a few sounds each frame, in turn, so the cost stays small with many sounds.
 
+## Sound for several players
+
+The players of a split screen share one pair of speakers, so they hear one mix. `createListeners(audio)` gives the engine a listener for each, up to four. A game that never calls it does not download the code.
+
+```ts
+import { createAudio, createListeners } from 'zorzajs/audio';
+
+const audio = createAudio();
+audio.define('fire', { src: 'sfx/fire.ogg', loop: true, spatial: 'equalpower' });
+audio.define('breath', { src: 'sfx/breath.ogg', loop: true, spatial: 'stereo' });
+await audio.load(['fire', 'breath']);
+const listeners = createListeners(audio);
+
+// The listener's index, 0 to 3, then position, forward and up of that player.
+listeners.set(0, 0, 1.7, 0, 0, 0, -1, 0, 1, 0);
+listeners.set(1, 12, 1.7, 0, 0, 0, -1, 0, 1, 0);
+
+const fire = audio.play('fire', { x: 10, z: -2 });
+audio.play('breath', { x: 12, y: 1.6, listener: 1 });   // only player 1 hears it
+audio.update(1 / 60);
+console.log(fire.listener);                             // 1: the nearer player
+
+listeners.remove(1);                                    // player 1 leaves
+```
+
+Listener 0 is the one `audio.setListener()` moves, so the code of a game for one player stays. `play({ listener })`, `sound.listener` and `rooms.setListenerLevel()` need `createListeners()` and throw without it.
+
+A sound in the world plays once, heard by the listener for whom it is loudest: by distance, cone and walls. So four players at one fire hear it as loud as one player does. Its side and its low-pass are those of that listener.
+
+Another listener takes the sound over when it is louder by 1.5 dB. The change glides over 0.12 s. A listener that moves more than 3 m from one `update()` to the next takes over at once, as after a respawn.
+
+A play with `listener` is for that player alone: breath, own hands, a message on one part of the screen. While that listener is away, the sound is silent and keeps its place in time. It takes no channel, unless it is a stream. A sound without a place stays as it is.
+
+`listeners.setSide(index, side)` is for players who sit side by side. A side of −0.5 moves what the left player hears to the left, so each can tell whose sounds are whose. It is off by default.
+
+With [rooms](#sound-in-rooms), each player stands in a room of its own. `rooms.setListenerLevel(1, 'cell', 0.8)` sets how much of that echo the sounds of listener 1 get. The bus volume of a reverb still counts for everyone. The occlusion query gets the listener's index as its third argument.
+
 ## Play music
 
 `createMusic(audio)` returns the music player of `audio`. A game that never imports it does not download its code.
