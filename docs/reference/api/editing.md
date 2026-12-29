@@ -155,7 +155,7 @@ The line is drawn after temporal antialiasing, the screen passes and the output 
 | `createSet(style?)` | Returns an empty `OutlineSet`. Throws past 8 live sets. |
 | `clear()` | Empties every set. |
 | `prepare()` | Compiles pipelines for meshes and materials that scene edits added. Until then such an object is left out, and reported once to `EngineOptions.onError`. |
-| `destroy()` | Releases everything. A second call does nothing. |
+| `destroy()` | Releases its targets and buffers. Its programs stay with the scene, for a later outline. A second call does nothing. |
 
 ### Outline style
 
