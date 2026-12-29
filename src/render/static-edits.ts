@@ -7,7 +7,7 @@
 // placed once is merged and one placed more often is instanced (static-merge.ts). A touched chunk is planned alone with
 // the scene's counts of placements, which gives it the merged groups and instanced statics a build of the whole live
 // content gives that cell: merging never crosses chunks. A chunk keeps its index for the scene's life; an edit's new
-// cell takes the next one.
+// cell takes the next one. A replaced mesh has another box, so its placements move to the cells a build would give them.
 
 import type { ResolvedStatic } from './content-defaults.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
@@ -73,6 +73,17 @@ export function editStaticChunks(
     uses: [...before.uses], spawned,
   };
   const touched = new Set<number>(), changed = new Set<number>();
+  /** The chunk of the static's cell, a new one when the cell has none. */
+  const chunkAt = (s: ResolvedStatic): number => {
+    const cell = staticCell(meshes, s, chunkSize, noCastMaterial);
+    let c = chunks.chunkOfCell.get(cell);
+    if (c === undefined) {
+      c = chunks.cells.length;
+      chunks.cells.push(cell);
+      chunks.chunkOfCell.set(cell, c);
+    }
+    return c;
+  };
   for (const i of removed) {
     const s = chunks.statics[i];
     if (s === undefined) continue;
@@ -87,6 +98,15 @@ export function editStaticChunks(
     chunks.statics[i] = undefined;
     chunks.chunkOf[i] = -1;
   }
+  // A replacement's box can put a placement's centre in another cell. A chunk is planned as one cell: a placement left
+  // behind would plan a second chunk beside it, which nothing installs.
+  if (replaced.size > 0) {
+    chunks.statics.forEach((s, i) => {
+      if (s === undefined || chunks.chunkOf[i] < 0 || !replaced.has(s.mesh)) return;
+      touched.add(chunks.chunkOf[i]);
+      chunks.chunkOf[i] = chunkAt(s);
+    });
+  }
   added.forEach((s, k) => {
     if (spawns(s)) {
       chunks.statics[first + k] = s;
@@ -94,13 +114,7 @@ export function editStaticChunks(
       spawned.add(first + k);
       return;
     }
-    const cell = staticCell(meshes, s, chunkSize, noCastMaterial);
-    let c = chunks.chunkOfCell.get(cell);
-    if (c === undefined) {
-      c = chunks.cells.length;
-      chunks.cells.push(cell);
-      chunks.chunkOfCell.set(cell, c);
-    }
+    const c = chunkAt(s);
     touched.add(c);
     while (chunks.uses.length <= s.mesh) chunks.uses.push(0);
     chunks.uses[s.mesh]++;
