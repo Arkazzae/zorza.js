@@ -78,7 +78,7 @@ test('two frames stay queued when asked', async () => {
   assert.equal(calls, 2);
 });
 
-test('a WebGL 2 page waits for a fence, polled until the card has passed it', async () => {
+test('a WebGL 2 page waits for a fence, looked at frame after frame until the card has passed it', async () => {
   const p = page(false);
   let passed = false;
   const deleted: object[] = [];
@@ -89,10 +89,6 @@ test('a WebGL 2 page waits for a fence, polled until the card has passed it', as
   };
   class Canvas { getContext(_type: string): unknown { return gl; } }
   p.scope.HTMLCanvasElement = Canvas;
-  p.scope.MessageChannel = class {
-    port1: { onmessage: (() => void) | null } = { onmessage: null };
-    port2 = { postMessage: (): void => { setImmediate(() => this.port1.onmessage!()); } };
-  };
   pace(p.scope, 0, 1);
   new Canvas().getContext.call({}, 'webgl2');
   let calls = 0;
@@ -101,9 +97,9 @@ test('a WebGL 2 page waits for a fence, polled until the card has passed it', as
   await p.frame();
   await p.frame();
   assert.equal(calls, 1, 'the second frame waits for the first one\'s fence');
+  assert.ok(deleted.length === 0);
   passed = true;
-  await new Promise(resolve => setImmediate(resolve));
-  await new Promise(resolve => setImmediate(resolve));
+  await p.frame();
   assert.equal(calls, 2);
   assert.ok(deleted.length >= 1);
 });
