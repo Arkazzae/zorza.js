@@ -6,7 +6,7 @@
 
 import { UNIT_HOOK_TEXTURES } from '../../../shaders/gl/forward-units.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
-import { WATER_FRAGMENT_GLSL, WATER_VERTEX_GLSL, waterUnderGlsl } from '../../../shaders/gl/water.glsl.ts';
+import { foggedWaterGlsl, WATER_FRAGMENT_GLSL, WATER_VERTEX_GLSL, waterUnderGlsl } from '../../../shaders/gl/water.glsl.ts';
 import { fail } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
 import { record, COUNT_NONE, type GlTexture, type GpuMemory, type OwnedGpuObject } from '../../gpu/resources.ts';
@@ -26,7 +26,7 @@ export interface GlWater {
   /**
    * Draws the view's waters into `framebuffer`, which holds the scene's colour and depth, over `opaque` (the picture
    * of part A) and its depth, reflecting `environment`, and leaves it bound. `resolved` is that depth if the frame has
-   * resolved it already, else `resolve` makes it. `glass`, where glass will refract the picture, takes it again.
+   * resolved it already, else `resolve` makes it. `glass`, where glass or a screen pass will read the picture, takes it again.
    */
   draw(
     framebuffer: WebGLFramebuffer, opaque: GlTexture | null, resolved: GlTexture | null, resolve: (rw: number, rh: number) => GlTexture,
@@ -50,7 +50,7 @@ export async function glWater(backend: GlBackend, scene: SceneCore, set: WaterSe
     gl.useProgram(null);
     return program;
   };
-  const surface = link('water', WATER_VERTEX_GLSL, WATER_FRAGMENT_GLSL);
+  const surface = scene.fog ? link('water.fog', ...foggedWaterGlsl()) : link('water', WATER_VERTEX_GLSL, WATER_FRAGMENT_GLSL);
   const absorb = link('water.under.absorb', OUTPUT_VERTEX_GLSL, waterUnderGlsl(false));
   const haze = link('water.under.haze', OUTPUT_VERTEX_GLSL, waterUnderGlsl(true));
   const sampler = (min: GLenum, mag: GLenum): WebGLSampler => {

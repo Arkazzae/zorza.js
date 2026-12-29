@@ -1007,7 +1007,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
         // The waters, over part A's picture and depth; what glass and volumes read after them holds them too.
-        if (wet) scene.water!.draw(drawFbo!, opaque, opaqueDepth, resolveOpaqueDepth, scene.environment.cube.handle, rw, rh, glassInView && opaqueFbo);
+        if (wet) scene.water!.draw(drawFbo!, opaque, opaqueDepth, resolveOpaqueDepth, scene.environment.cube.handle, rw, rh, (glassInView || chain?.plan.beforeVolumes === true) && opaqueFbo);
         // Rough glass in view reads opaqueColor's smaller levels (forward-pass.ts prepareSplit's glassMips).
         if (!skip && roughSeen && programs.glassMip !== null) {
           drawGlassMips(opaque!, rw, rh);

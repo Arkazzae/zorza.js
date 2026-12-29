@@ -3,7 +3,8 @@
 // as there: GL's rows count from the bottom, so the scene and its depth are read at 1 − uv.y. A view target is sampled
 // as its materials sample it, without a turn.
 
-import { CLIP_GLSL, FRAME_GLSL, GLSL_HEADER } from './common.glsl.ts';
+import { editText } from '../edit-text.ts';
+import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, VIEW_GLSL } from './common.glsl.ts';
 
 const BLOCK = `${FRAME_GLSL}
 layout(std140) uniform Water {
@@ -75,10 +76,14 @@ const RAY = `
 struct WaterRay { vec3 start; vec3 direction; };
 WaterRay waterViewRay(vec2 uv) {
   vec3 start = sceneWorldAt(uv, 1.0);
-  vec3 span = sceneWorldAt(uv, 0.000001) - start;
+  vec3 span = frame.proj[2][2] < 0.0 ? start - frame.camera.xyz : sceneWorldAt(uv, 0.000001) - start;
   float squared = dot(span, span);
   if (!(squared > 1e-12 && squared < 1e30)) { return WaterRay(start, vec3(0.0)); }
   return WaterRay(start, span * inversesqrt(squared));
+}
+vec3 waterSceneAt(WaterRay view, vec2 uv, float depth) {
+  if (depth <= 0.0 && frame.proj[2][2] < 0.0) { return view.start + view.direction * 1000000.0; }
+  return sceneWorldAt(uv, max(depth, 0.000001));
 }
 vec2 pixelUv() {
   return vec2(gl_FragCoord.x, frame.viewport.y - gl_FragCoord.y) * frame.viewport.zw;
@@ -244,7 +249,7 @@ void main() {
   vec3 surface = view.start + viewRay * ((height - view.start.y) / viewRay.y);
   vec4 waterClip = sceneProject(surface);
   float depth = sceneDepthAt(uv);
-  vec3 floorPoint = sceneWorldAt(uv, max(depth, 0.000001));
+  vec3 floorPoint = waterSceneAt(view, uv, depth);
   bool nearer = waterClip.z <= depth * waterClip.w;
 
   float waves = water.sky.w;
@@ -337,7 +342,7 @@ vec3 waterBehind(vec2 uv) {
   vec3 viewRay = view.direction;
   float height = water.plane.x;
   if (!(start.y < height) || !(dot(viewRay, viewRay) > 0.0) || !waterInside(start.xz)) { return vec3(1.0); }
-  vec3 hit = sceneWorldAt(uv, max(sceneDepthAt(uv), 0.000001));
+  vec3 hit = waterSceneAt(view, uv, sceneDepthAt(uv));
   float submerged = waterBound(length(hit - start), height - start.y, -viewRay.y);
   submerged = waterExit(start.xz, viewRay.xz, submerged);
   return exp(-water.extinction.xyz * submerged);
@@ -347,3 +352,23 @@ void main() {
   fragColor = ${haze ? 'vec4(water.scatter.xyz * (vec3(1.0) - through), 0.0)' : 'vec4(through, 1.0)'};
 }
 `;
+
+const HAZE = `${VIEW_GLSL}${FOG_GLSL}
+float waterFog;
+vec3 waterHazed(vec3 light) { return mix(light, frame.fog.rgb, waterFog); }
+vec3 waterSurround(`;
+
+/** shaders/water.wgsl.ts foggedWaterWgsl: the surface's two stages in a scene with linear fog. */
+export const foggedWaterGlsl = (): [vertex: string, fragment: string] => [
+  editText(WATER_VERTEX_GLSL, [[FRAME_GLSL, FRAME_FOG_GLSL, 1]], 'water fog vertex'),
+  editText(WATER_FRAGMENT_GLSL, [
+    [FRAME_GLSL, FRAME_FOG_GLSL, 1],
+    ['vec3 waterSurround(', HAZE, 1],
+    ['return water.sky.xyz; }', 'return waterHazed(water.sky.xyz); }', 1],
+    ['return textureLod(envCube, up, 0.0).rgb * frame.exposure.y;', 'return waterHazed(textureLod(envCube, up, 0.0).rgb * frame.exposure.y);', 1],
+    ['vec4 waterClip = ', 'waterFog = fogFactor();\n  vec4 waterClip = ', 1],
+    ['vec3 bottom = bedMissing ? vec3(0.0) : sceneColorAt(uv);', 'vec3 bottom = bedMissing ? vec3(0.0) : sceneColorAt(uv);\n  if (depth <= 0.0) { bottom = waterHazed(bottom); }', 1],
+    ['bottom * transmittance + water.scatter.xyz *', 'bottom * transmittance + waterHazed(water.scatter.xyz) *', 1],
+    ['vec3(0.87, 0.94, 0.96), foam)', 'waterHazed(vec3(0.87, 0.94, 0.96)), foam)', 1],
+  ], 'water fog'),
+];
