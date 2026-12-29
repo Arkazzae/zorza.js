@@ -90,6 +90,7 @@ Volumes are linear gains (1 is unchanged, 0 is silent) unless a name ends in `Db
 | `createMusic` | `(audio: AudioEngine, options?: MusicOptions) => MusicPlayer` | The music player of `audio`, made on the first call with its options. Later calls return the same player; their options do not count. |
 | `createDialogue` | `(audio: AudioEngine, options?: DialogueOptions) => DialogueSystem` | The dialogue system of `audio`, made on the first call with its options. Later calls return the same system; their options do not count. |
 | `createRooms` | `(audio: AudioEngine) => RoomAcoustics` | Several reverbs and occlusion for `audio`, from 0.9.0. Later calls return the same object. See [Rooms](#rooms). |
+| `createListeners` | `(audio: AudioEngine) => AudioListeners` | Up to four listeners for a split screen, from 0.9.0. Later calls return the same object. See [Listeners](#listeners). |
 
 After `dispose()`, the music player plays nothing and the dialogue system says nothing. `createDialogue()` also gives the engine the code that makes loudness envelopes, so `Sound.envelope` reads 0 until it has run.
 
@@ -134,7 +135,7 @@ After `dispose()`, the music player plays nothing and the dialogue system says n
 | `unlocked: boolean` | Whether sound is allowed yet. |
 | `context: BaseAudioContext` | The audio context, made on first read. |
 | `now: number` | The context clock in seconds; 0 before the context exists. |
-| `setListener(px, py, pz, fx, fy, fz, ux, uy, uz)` | Places the listener: position, forward and up. |
+| `setListener(px, py, pz, fx, fy, fz, ux, uy, uz)` | Places the listener: position, forward and up. With several listeners, it is listener 0. |
 | `setListenerFromView(view)` | Places the listener from a 4×4 view matrix. |
 | `setListenerLookAt(eye, target, up)` | Places the listener at `eye`, facing `target`. |
 | `setMasterVolume(v, time?)` | Master gain, 0 and up, ramped over `time` (0.02 s). |
@@ -188,6 +189,7 @@ Bus methods throw an `EngineError` for an unknown bus name.
 | `endTime` | `number` | Context time at which a short decoded sound ends; `Infinity` for loops and streams. |
 | `envelope` | `number` | Loudness (RMS, linear) heard now, for sounds with an envelope after `createDialogue()`; else 0. |
 | `id` | `number` | The number `audio.events` reports for this play; 0 for a refused play. |
+| `listener` | `number` | The listener that hears it, 0 to 3. −1 when nobody does, when it is over, or without a place and no named listener. Needs `createListeners()`; reading it without throws. From 0.9.0. |
 | `stop(options?: { fade?: number }): boolean` | method | Stops after `fade` seconds (default: the sound's `fadeOut`). `false` when already over. |
 | `fade(to, time, curve?, from?): boolean` | method | Volume to `to` over `time` seconds; `curve` is `'linear'` (default), `'exponential'`, `'equal-power'`; `from` jumps first. |
 | `pause(): boolean` | method | Holds the play where it is. |
@@ -251,6 +253,7 @@ Supply at least one of `src`, `variants` and `languages`.
 | `gain` | `1` | A second gain beside `volume`; see `Sound.gain`. |
 | `lowpass` | `Infinity` | Cutoff in Hz of this play's low-pass. |
 | `reverbSend` | `0` | How much goes to the shared reverb, 0 and up. |
+| `listener` | none | The only listener that hears the play, 0 to 3; silent while it is away. No effect on the volume of a sound without a place. Needs `createListeners()`. From 0.9.0. |
 | `loop` | `SoundDef.loop` | Loop this play. |
 | `when` | now | Context time to start, sample-accurate for decoded sounds. |
 | `offset` | `0` | Seconds into the clip. |
@@ -275,19 +278,38 @@ From 0.9.0. `createRooms(audio)` returns a `RoomAcoustics`. A game that never im
 | --- | --- |
 | `add(name, reverb)` | Adds a reverb, a preset name or `ReverbParams`, with a bus `name` under `reverb`. At most 7. Makes its impulse response now. |
 | `send(sound, name, level): boolean` | How much of a `Sound` goes to the reverb `name`, 0 and up. `false` once it is over. Throws for an unknown reverb. |
-| `setOcclusion(query, options?)` | `query(from, to)` answers 0 (free) to 1 (blocked), from the listener to a sound. `null` takes it away. |
+| `setOcclusion(query, options?)` | `query(from, to, listener)` answers 0 (free) to 1 (blocked), from a listener to a sound. `null` takes it away. |
+| `setListenerLevel(listener, name, level, time?)` | How much of the reverb `name` a listener hears, 0 and up, default 1. Ramps over `time` seconds, or 20 ms. Needs `createListeners()`; throws without it and for bad input. |
 
-A `SoundOcclusionQuery` gets two `SoundOcclusionPoint`s with `x`, `y` and `z`, which the engine reuses. Each spatial sound is asked when it starts. After that `update()` asks `perFrame` of them in turn, and the answers are smoothed.
+A `SoundOcclusionQuery` gets two `SoundOcclusionPoint`s with `x`, `y` and `z`, which the engine reuses, and the listener's index. Each spatial sound is asked when it starts. After that `update()` asks `perFrame` questions, the sounds in turn, and the answers are smoothed.
+
+With several listeners, the one that hears a sound is asked. So is one that would hear it louder if nothing stood between them.
 
 <!-- members: zorzajs/audio SoundOcclusionOptions -->
 | `SoundOcclusionOptions` field | Default | Meaning |
 | --- | --- | --- |
-| `perFrame` | `4` | Sounds asked about in one `update()`. |
+| `perFrame` | `4` | Questions in one `update()`. A sound that starts or changes listener asks at once besides. |
 | `gain` | `0.35` | Gain of a wholly blocked sound, 0 to 1. |
 | `lowpass` | `900` | Cutoff in Hz of a wholly blocked sound, 10 to 20000. |
 | `time` | `0.15` | Time constant of the smoothing in seconds; 0 is at once. |
 
 A send leaves a sound after its own gain and low-pass and before its panning. It carries the distance gain and the bus volumes, but not a bus's filters or compressor.
+
+### Listeners
+
+From 0.9.0. `createListeners(audio)` returns an `AudioListeners`. A game that never imports it does not download its code. Guide: [Sound for several players](../../guides/audio.md#sound-for-several-players).
+
+Listener 0 is the one `audio.setListener()` moves. After `audio.dispose()` the methods change nothing.
+
+| `AudioListeners` member | What it does |
+| --- | --- |
+| `set(index, px, py, pz, fx, fy, fz, ux, uy, uz)` | Places listener `index`, 0 to 3; one that is not there yet comes. Throws for another index. |
+| `setFromView(index, view)` | Places a listener from a 4×4 view matrix. |
+| `setLookAt(index, eye, target, up)` | Places a listener at `eye`, facing `target`. |
+| `remove(index): boolean` | Takes a listener away; `false` when there was none. Throws for the only one. |
+| `setSide(index, side)` | Moves what that listener hears to the left (−1) or the right (1); 0, the default, moves nothing. |
+| `has(index): boolean` | Whether there is a listener at `index`. |
+| `count: number` | How many listeners there are, 1 to 4. |
 
 ### Music
 
@@ -345,7 +367,7 @@ A track has one sound, an intro and a loop, or stems.
 | `queued: number` | Lines waiting. |
 | `sound: Sound \| null` | The `Sound` of the line playing, `null` when none. |
 | `mouth(speaker): number` | 0 closed to 1 open, for the speaker's line at the time the listener hears it. |
-| `setSpeakerPosition(name, x, y, z)` | Places a speaker; a speaker never placed follows the listener. |
+| `setSpeakerPosition(name, x, y, z)` | Places a speaker; a speaker never placed is at the lowest listener, centred. |
 | `soundsOf(ids?): string[]` | The sound names of lines, for `audio.load()`. |
 | `onSubtitle: ((e: SubtitleEvent) => void) \| null` | Runs inside `update()` for each `'start'`, `'end'` and `'drop'`. One object is reused for every call. |
 
