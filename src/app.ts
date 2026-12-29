@@ -2,7 +2,7 @@
 import { appControls, type AppControls } from './core/app-controls.ts';
 import { fail } from './core/assert.ts';
 import { createEngine, updateCamera } from './engine.ts';
-import type { Camera, CameraOptions, Engine, EngineOptions, MaterialDesc, Scene, SceneOptions } from './engine.ts';
+import type { Camera, CameraOptions, Engine, EngineOptions, MaterialDesc, Scene, SceneInput, SceneOptions } from './engine.ts';
 import type { NamedGeometry } from './scene-contract/content-types.ts';
 import type { Instance } from './scene/instance.ts';
 
@@ -36,22 +36,47 @@ function record(value: unknown, path: string): void {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`createApp3D: ${path} must be an object`);
 }
 
+// The keys createApp3D copies from each options object. `satisfies` keeps every list equal to its type's keys, so an
+// option that is added cannot be left behind: the type check fails here. A key createApp3D does not take belongs in an
+// Exclude of the type and must be refused by name.
+export const ENGINE_KEYS = {
+  backend: 1, tier: 1, knobs: 1, msaa: 1, fixedDt: 1, timestamps: 1, transparent: 1, onError: 1, gpu: 1,
+} satisfies Record<keyof EngineOptions, 1>;
+export const GPU_KEYS = { powerPreference: 1, disableFeatures: 1 } satisfies Record<keyof NonNullable<EngineOptions['gpu']>, 1>;
+export const SCENE_KEYS = {
+  volumes: 1, reserveVolumes: 1, particles: 1, irradianceGrid: 1, hooks: 1, hookShared: 1, shaders: 1, screen: 1, screenParams: 1,
+  instanceFields: 1, editable: 1, dynamicCapacity: 1, maxInstances: 1, jointCapacity: 1, maxLights: 1, shadowCasters: 1, mergeStatics: 1,
+  cutoff: 1, clusterVisibility: 1, chunkSize: 1, keepMergedSources: 1, lightCulling: 1, fog: 1, ambient: 1, environment: 1, stretch: 1,
+  lines: 1, lineHooks: 1, pickUv: 1, groups: 1,
+} satisfies Record<keyof SceneOptions, 1>;
+/** What belongs in the content of engine.createScene: refused by name. */
+export const CONTENT_KEYS = {
+  meshes: 1, materials: 1, textures: 1, lights: 1, statics: 1, models: 1, lightmaps: 1,
+} satisfies Record<keyof SceneInput, 1>;
+export const CAMERA_KEYS = {
+  position: 1, target: 1, up: 1, projection: 1, fovY: 1, height: 1, near: 1, far: 1, safeArea: 1,
+} satisfies Record<keyof CameraOptions, 1>;
+export const GEOMETRY_KEYS = {
+  name: 1, material: 1, positions: 1, indices: 1, normals: 1, uvs: 1, pick: 1, stretch: 1,
+} satisfies Record<keyof NamedGeometry | 'name', 1>;
+export const MATERIAL_KEYS = {
+  name: 1, color: 1, alpha: 1, emissive: 1, roughness: 1, metallic: 1, normalScale: 1, occlusionStrength: 1, occlusion: 1, bump: 1,
+  alphaMode: 1, alphaToCoverage: 1, alphaHash: 1, depthBias: 1, depthTest: 1, depthWrite: 1, volumeFade: 1, alphaCutoff: 1,
+  doubleSided: 1, hook: 1, hookParams: 1, hookTextures: 1, shader: 1, unlit: 1, specular: 1, ior: 1, clearcoat: 1, sheen: 1,
+  diffuseRoughness: 1, iridescence: 1, anisotropy: 1, impostor: 1, glass: 1, fog: 1, colorTexture: 1, normalTexture: 1,
+  ormTexture: 1, emissiveTexture: 1, wrap: 1, sampler: 1, uvScaleOffset: 1, normalUv: 1, ormUv: 1, emissiveUv: 1, uvBaked: 1,
+  secondaryUv: 1, animatedUv: 1, colorUv: 1, reactive: 1,
+} satisfies Record<keyof MaterialDesc, 1>;
+
 // Options may come from class getters. Copy the declared fields once, leaving unrelated getters untouched.
-function snapshot<T extends object>(source: T, keys: readonly (keyof T)[]): T {
+function snapshot<T extends object>(source: T, keys: Record<keyof T, 1>): T {
   const out = {} as T;
-  for (const key of keys) {
-    const value = source[key];
-    if (value !== undefined) out[key] = value;
+  for (const key in keys) {
+    const value = source[key as keyof T];
+    if (value !== undefined) out[key as keyof T] = value;
   }
   return out;
 }
-
-const materialFields: readonly (keyof MaterialDesc)[] = [
-  'name', 'color', 'alpha', 'emissive', 'roughness', 'metallic', 'normalScale', 'occlusionStrength', 'occlusion', 'bump', 'alphaMode', 'alphaToCoverage', 'alphaHash', 'depthBias', 'depthTest', 'depthWrite',
-  'volumeFade', 'alphaCutoff', 'doubleSided', 'hook', 'hookParams', 'hookTextures', 'shader', 'unlit', 'specular',
-  'ior', 'clearcoat', 'sheen', 'diffuseRoughness', 'iridescence', 'anisotropy', 'impostor', 'glass', 'fog', 'colorTexture', 'normalTexture', 'ormTexture', 'emissiveTexture',
-  'wrap', 'sampler', 'uvScaleOffset', 'normalUv', 'ormUv', 'emissiveUv', 'uvBaked', 'secondaryUv', 'animatedUv', 'colorUv',
-];
 
 /**
  * Create an engine, a scene and a camera ready for picking at the current canvas size.
@@ -69,26 +94,22 @@ export async function createApp3D<K extends string = never>(
   if (given !== undefined) record(given, 'objects');
 
   // Snapshot the descriptions before requesting a device. Getters are evaluated once, including names.
-  const engineOptions = snapshot<EngineOptions>(settings, ['backend', 'tier', 'knobs', 'msaa', 'fixedDt', 'timestamps', 'transparent', 'onError', 'gpu']);
+  const engineOptions = snapshot<EngineOptions>(settings, ENGINE_KEYS);
   if (backend !== undefined) {
     if (engineOptions.backend !== undefined) fail('createApp3D: set backend only once, either at the top level or in engine');
     engineOptions.backend = backend;
   }
   if (engineOptions.gpu !== undefined) {
     record(engineOptions.gpu, 'engine.gpu');
-    engineOptions.gpu = snapshot(engineOptions.gpu, ['powerPreference', 'disableFeatures']);
+    engineOptions.gpu = snapshot(engineOptions.gpu, GPU_KEYS);
   }
   if (setup) {
-    for (const key of ['meshes', 'materials', 'textures', 'lights', 'statics', 'models', 'lightmaps']) {
+    for (const key in CONTENT_KEYS) {
       if (key in setup) fail(`createApp3D: scene.${key} belongs in the content passed to engine.createScene`);
     }
   }
-  const sceneOptions = setup && snapshot(setup, [
-    'volumes', 'particles', 'irradianceGrid', 'hooks', 'shaders', 'screen', 'screenParams', 'instanceFields',
-    'editable', 'dynamicCapacity', 'maxInstances', 'jointCapacity', 'maxLights', 'shadowCasters', 'mergeStatics', 'clusterVisibility',
-    'chunkSize', 'keepMergedSources', 'lightCulling', 'fog', 'ambient', 'environment', 'stretch', 'lines', 'lineHooks',
-  ]);
-  const cameraOptions = view && snapshot(view, ['position', 'target', 'up', 'projection', 'fovY', 'height', 'near', 'far', 'safeArea']);
+  const sceneOptions = setup && snapshot(setup, SCENE_KEYS);
+  const cameraOptions = view && snapshot(view, CAMERA_KEYS);
   const names = Object.keys(given ?? {}) as K[];
   const meshes: Record<string, NamedGeometry> = Object.create(null);
   const materials: Record<string, MaterialDesc> = Object.create(null);
@@ -99,10 +120,8 @@ export async function createApp3D<K extends string = never>(
     const { geometry, material } = item;
     record(geometry, `objects.${name}.geometry`);
     record(material, `objects.${name}.material`);
-    const shape = snapshot<NamedGeometry & { name?: string }>(geometry, [
-      'name', 'material', 'positions', 'indices', 'normals', 'uvs', 'pick', 'stretch',
-    ]);
-    const surface = snapshot(material, materialFields);
+    const shape = snapshot<NamedGeometry & { name?: string }>(geometry, GEOMETRY_KEYS);
+    const surface = snapshot(material, MATERIAL_KEYS);
     if ((shape.name !== undefined && shape.name !== name) || (surface.name !== undefined && surface.name !== name)) {
       fail(`createApp3D: geometry and material names must match the object key '${name}'`);
     }

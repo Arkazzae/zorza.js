@@ -11,7 +11,8 @@
 
 import { PackError } from '../asset/pack-format.ts';
 import { checkBuildOptions, checkInputs, listed, namedOptions } from './build-arguments.ts';
-import type { BuildOptions, PackInput, PackResult } from './build.ts';
+import type { BuildOptions, PackInput, PackResult, TextureVariantInput } from './build.ts';
+import type { VolumeSidecarInput } from './volume-sidecar.ts';
 import { defaultBudget, GlbError } from './limits.ts';
 import {
   BATCH_OVERHEAD_BYTES, batchSize, DEFAULT_BAND_TEXELS, isRecord, MAX_BAND_TEXELS, MIN_BATCH_TEXELS, PACK_PROTOCOL, viewOf, wholeView,
@@ -741,9 +742,14 @@ class PackWorkerPool {
 }
 
 /** The fields of an entry of a PackInput's textureVariants and volumes, and of its impostor, as buildPack reads them. */
-const VARIANT_FIELDS = ['image', 'file', 'bytes'] as const;
-const VOLUME_FIELDS = ['name', 'file', 'bytes', 'width', 'height', 'depth', 'codec'] as const;
-const IMPOSTOR_FIELDS = ['grid', 'tile', 'kind'] as const;
+// `satisfies` keeps each equal to its type's keys, so a field that is added cannot be left behind on the way to a worker.
+const VARIANT_FIELDS = { image: 1, file: 1, bytes: 1 } satisfies Record<keyof TextureVariantInput, 1>;
+const VOLUME_FIELDS = { name: 1, file: 1, bytes: 1, width: 1, height: 1, depth: 1, codec: 1 } satisfies Record<keyof VolumeSidecarInput, 1>;
+const IMPOSTOR_FIELDS = { grid: 1, tile: 1, kind: 1 } satisfies Record<keyof NonNullable<PackInput['impostor']>, 1>;
+/** The rest of a PackInput. Its bytes and lists are read first; statics is a function, refused by name. */
+const INPUT_FIELDS = {
+  file: 1, nodes: 1, attributes: 1, impostor: 1, scene: 1, authored: 1, extras: 1, sharedGeometry: 1,
+} satisfies Record<Exclude<keyof PackInput, 'bytes' | 'textureVariants' | 'volumes' | 'statics'>, 1>;
 
 /**
  * Lets go of the pool's copy of `b`'s inputs: what a request of the build still waiting on a port holds of `b` (a stale
@@ -788,18 +794,18 @@ function namedInput(input: unknown): unknown {
       if (!isRecord(v)) return v;
       const entry: Record<string, unknown> = {};
       keep(entry, 'bytes', v.bytes);
-      for (const field of fields) if (field !== 'bytes') keep(entry, field, v[field]);
+      for (const field in fields) if (field !== 'bytes') keep(entry, field, v[field]);
       return entry;
     });
   }
-  for (const key of ['file', 'nodes', 'attributes', 'impostor', 'scene', 'authored', 'extras', 'sharedGeometry'] as const) keep(own, key, input[key]);
+  for (const key in INPUT_FIELDS) keep(own, key, input[key]);
   for (const key of ['nodes', 'attributes', 'extras'] as const) {
     const list = own[key];
     if (Array.isArray(list)) own[key] = listed(list, (v) => v);
   }
   if (isRecord(own.impostor)) {
     const impostor = own.impostor, kept: Record<string, unknown> = {};
-    for (const field of IMPOSTOR_FIELDS) keep(kept, field, impostor[field]);
+    for (const field in IMPOSTOR_FIELDS) keep(kept, field, impostor[field]);
     own.impostor = kept;
   }
   return own;

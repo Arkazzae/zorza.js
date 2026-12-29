@@ -142,7 +142,9 @@ export function checkBuildOptions(options: unknown): BuildOptions {
     }
     if (toc.library !== undefined) throw new PackError(`PackBuildOptions.library '${name}' uses a library itself; a library holds its own textures`);
   }
-  const own: Record<string, unknown> = { order, compressToc, smallImageBytes, nodeAnimation, compress, astcBlock, encode, imageFallback, codecs, budget, library };
+  const own: Record<string, unknown> = {
+    order, compressToc, smallImageBytes, nodeAnimation, compress, astcBlock, encode, imageFallback, codecs, budget, library,
+  } satisfies Record<keyof BuildOptions, unknown>;
   for (const key of Object.keys(own)) if (own[key] === undefined) delete own[key];
   return own as BuildOptions;
 }
@@ -160,7 +162,10 @@ export function checkBudgetOption(budget: unknown): asserts budget is PackBudget
 }
 
 /** The options of a build on pack workers, as buildPack reads its own, and transferInputs. */
-const OPTION_FIELDS = ['order', 'compressToc', 'smallImageBytes', 'nodeAnimation', 'compress', 'astcBlock', 'encode', 'imageFallback', 'codecs', 'budget', 'library', 'transferInputs'] as const;
+const OPTION_FIELDS = {
+  order: 1, compressToc: 1, smallImageBytes: 1, nodeAnimation: 1, compress: 1, astcBlock: 1, encode: 1, imageFallback: 1, codecs: 1,
+  budget: 1, library: 1, transferInputs: 1,
+} satisfies Record<keyof BuildOptions | 'transferInputs', 1>;
 
 /**
  * `options` as buildPack reads them, into an object of their own: each option read once by name, its own or inherited,
@@ -170,7 +175,7 @@ const OPTION_FIELDS = ['order', 'compressToc', 'smallImageBytes', 'nodeAnimation
 export function namedOptions(options: unknown, forLoad = false): unknown {
   if (!isObject(options)) return options;
   const own: Record<string, unknown> = {};
-  for (const key of OPTION_FIELDS) {
+  for (const key in OPTION_FIELDS) {
     if (forLoad && key === 'transferInputs') continue;
     const v = options[key];
     if (v !== undefined) own[key] = v;
