@@ -262,7 +262,8 @@ export const SCREEN_DEPTH_FUNCTIONS: string = `fn sceneDepthAt(uv: vec2f) -> f32
 }
 fn sceneWorldAt(uv: vec2f, depth: f32) -> vec3f {
   let p = frame.invViewProj * vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), depth, 1.0);
-  return p.xyz / max(p.w, 1e-8);
+  let w = max(p.w, 1e-8);
+  return (p.xyz + frame.camera.xyz * (w - p.w)) / w;
 }
 fn sceneProject(world: vec3f) -> vec4f {
   let p = frame.viewProj * vec4f(world, 1.0);

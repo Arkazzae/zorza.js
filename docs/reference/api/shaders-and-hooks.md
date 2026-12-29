@@ -96,7 +96,7 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
 
 In a [clipped view](camera-and-views.md#clip-a-view-at-a-plane) the depth is that view's own: it holds what the view drew, so nothing that the clip plane took away, and `sceneWorldAt` gives the world position as in any view. A frame that skips blended surfaces draws no such surface, and does not split.
 
-The depth is raw, so metres come from `sceneWorldAt`, as above, and never from `near / depth`. A clipped view's depth does not follow the near plane at all. With a surface frame, `dot(wall - s.world, -s.view)` is the same distance signed. Where nothing lies behind, the depth is 0 and `sceneWorldAt` gives the far plane, or a very distant point with an infinite one.
+The depth is raw, so metres come from `sceneWorldAt`, as above, and never from `near / depth`. A clipped view's depth does not follow the near plane at all: there `sceneWorldAt` still gives the place, and a distant point for depth 0. With a surface frame, `dot(wall - s.world, -s.view)` is the same distance signed. Where nothing lies behind, the depth is 0 and `sceneWorldAt` gives the far plane, or a very distant point with an infinite one.
 
 The limits:
 
