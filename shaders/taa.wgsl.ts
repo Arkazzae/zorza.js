@@ -158,9 +158,16 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
     let sx = dx0 - dc;
     let sy = dy0 - dc;
     let slope = select(0.0, min(abs(sx.x), abs(sx.y)), sx.x * sx.y < 0.0) + select(0.0, min(abs(sy.x), abs(sy.y)), sy.x * sy.y < 0.0);
-    if (clip.w <= 0.0 || abs(old - clip.z / clip.w) > max(1.0e-6, 0.01 * max(dc, old)) + slope) { return c; }
-    // The neighbourhood's depth range beyond what that slope spans across it.
-    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) { alpha = max(alpha, 0.35); panel = false; }
+    // The jitter also moves a silhouette by up to a pixel: a depth inside the neighbourhood's range is its other side.
+    let was = old + dc - clip.z / clip.w;
+    let room = max(1.0e-6, 0.01 * max(dc, old)) + slope;
+    if (clip.w <= 0.0 || was < farthest - room || was > nearest + room) { return c; }
+    // The neighbourhood's depth range beyond what that slope spans across it. Where nothing moves, nothing trails, and
+    // the edge is averaged as any other pixel.
+    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) {
+      alpha = max(alpha, 0.35 * min(1.0, 4.0 * max(abs(vel.x), abs(vel.y))));
+      panel = false;
+    }
   }
   let lo = vec2f(0.5) / taa.rect.zw;
   let uvHi = (taa.prev.xy - 0.5) / taa.rect.zw;
