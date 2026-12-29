@@ -7,6 +7,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type Engine, type SceneContent, type SceneOptions, type ViewList } from '../../src/engine.ts';
 import { createOcclusionCulling } from '../../src/occlusion/index.ts';
 import { createPassTimes } from '../../src/pass-times/index.ts';
+import { createWaters } from '../../src/water/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
 
@@ -771,5 +772,19 @@ test('a mesh of the build replaced, then the old one released and another view r
     step(engine, scene);
     await secondView(engine, scene);
     assert.equal(culling.stats.candidates, records(scene));
+  });
+});
+
+test('a water is drawn in a culled frame too, between the parts of the split main pass', async () => {
+  await withEngine(async (engine, _fake, recorded) => {
+    const { scene, camera } = await frame(engine);
+    await createOcclusionCulling(scene);
+    await createWaters(scene, [{ bounds: [-5, -10, 10, 2], height: -0.5 }]);
+    engine.frame(scene, camera, 32);
+    engine.frame(scene, camera, 48);
+    recorded.passes.length = 0;
+    engine.frame(scene, camera, 64);
+    const order = recorded.passes.filter((p) => /^(forward|water)/.test(p));
+    assert.deepEqual(order, ['forward early', 'forward late', 'forward A', 'water', 'forward B']);
   });
 });

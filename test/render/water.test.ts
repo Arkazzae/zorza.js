@@ -6,6 +6,8 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { ringSlope, triangulateOutline } from '../../src/render/water-shape.ts';
 import { MAX_RINGS, W_OUTLINE, W_RINGS, WaterSet, WaterState, type WaterView } from '../../src/render/water.ts';
 import { srgbToLinear } from '../../src/core/math/color.ts';
+import type { SceneEdit } from '../../src/scene/edits.ts';
+import type { HeldTextures } from '../../src/render/texture-holders.ts';
 import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
 
@@ -237,6 +239,12 @@ test('a view holds the waters its mask admits, its frustum touches and its near 
   } finally { fake.restore(); }
 });
 
+/** One frame's draws of the waters: the colour pass and, without MSAA, the pass that writes their depth. */
+const drawn = (tier: string, ...counts: number[]): string[] => {
+  const pass = (label: string, pipeline: string): string[] => [label, ...counts.map((n) => `${pipeline} ${n}`)];
+  return [...pass('water', 'water.surface'), ...tier === 'low' ? pass('water depth', 'water.depth') : []];
+};
+
 /** Records the labels of the render passes and the draws in each, from the device's encoders. */
 function watch(fake: FakeWebGpu): string[] {
   const seen = [] as string[];
@@ -274,7 +282,7 @@ for (const tier of ['low', 'high'] as const) {
       const waters = await createWaters(scene, two);
       assert.equal(waters.list.length, 2);
       engine.frame(scene, camera, 17);
-      assert.deepEqual(seen.splice(0), ['water', 'water.surface 6', 'water.surface 12']);
+      assert.deepEqual(seen.splice(0), drawn(tier, 6, 12));
       assert.equal(engine.stats.opaqueColor, 1);
       const groups = fake.created.bindGroup;
       engine.frame(scene, camera, 33);
@@ -291,7 +299,7 @@ for (const tier of ['low', 'high'] as const) {
         { camera, mask: 2, rect: { x: 32, y: 0, width: 32, height: 48 } },
       ]);
       engine.frameViews(scene, views, 65);
-      assert.deepEqual(seen.splice(0), ['water', 'water.surface 6', 'water', 'water.surface 12']);
+      assert.deepEqual(seen.splice(0), [...drawn(tier, 6), ...drawn(tier, 12)]);
       views.release();
       const under = cameraAt(engine, 0, -1, 0, 0, -1, -4);
       engine.frame(scene, under, 81);
@@ -307,7 +315,7 @@ for (const tier of ['low', 'high'] as const) {
       assert.equal(engine.stats.bufferBytes, bytes);
       const again = await createWaters(scene, two);
       engine.frame(scene, camera, 113);
-      assert.deepEqual(seen.splice(0), ['water', 'water.surface 6', 'water.surface 12']);
+      assert.deepEqual(seen.splice(0), drawn(tier, 6, 12));
       engine.resize(512, 288, 1);
       engine.frame(scene, camera, 129);
       assert.equal(again.list.length, 2);
@@ -338,6 +346,80 @@ test('a mirror view draws no water from its own target, and the main view reflec
     views.release();
     engine.destroy();
     assert.deepEqual(fake.misuse, []);
+  } finally { fake.restore(); }
+});
+
+test('a screen pass that reads beforeVolumes gets the opaque picture with the waters in it', async () => {
+  for (const tier of ['low', 'high'] as const) {
+    const fake = installFakeWebGpu();
+    try {
+      const engine = await createEngine(fake.canvas, { tier });
+      const hook = { name: 'meter', wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr + maskAt(c.uv).rgb; }' };
+      const scene = await engine.createScene(content, { screen: [{ name: 'meter', hook, inputs: { mask: 'beforeVolumes' } }] });
+      const camera = cameraAt(engine, 0, 8, 12);
+      const order: string[] = [];
+      const device = fake.device() as unknown as { createCommandEncoder(): Record<string, (...args: never[]) => unknown> };
+      const make = device.createCommandEncoder.bind(device);
+      device.createCommandEncoder = () => {
+        const encoder = make();
+        for (const key of ['beginRenderPass', 'copyTextureToTexture']) {
+          const call = encoder[key].bind(encoder) as (...args: unknown[]) => unknown;
+          encoder[key] = (...args: unknown[]) => {
+            order.push(key === 'beginRenderPass' ? (args[0] as GPURenderPassDescriptor).label! : 'copy');
+            return call(...args);
+          };
+        }
+        return encoder;
+      };
+      await createWaters(scene, [{ bounds }]);
+      engine.frame(scene, camera, 1);
+      const after = order.slice(order.indexOf('water') + 1);
+      assert.ok(order.includes('water') && after.includes(tier === 'low' ? 'copy' : 'water picture'), `${tier}: ${order.join()}`);
+      engine.destroy();
+      assert.deepEqual(fake.misuse, []);
+    } finally { fake.restore(); }
+  }
+});
+
+test('the waters of a scene with linear fog compile the fog text, and no others do', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas);
+    const texts: string[] = [];
+    const device = fake.device() as unknown as { createShaderModule(d: { label: string; code: string }): unknown };
+    const make = device.createShaderModule.bind(device);
+    device.createShaderModule = (d) => { if (d.label.startsWith('water')) texts.push(d.code); return make(d); };
+    for (const fog of [undefined, { color: [0.5, 0.5, 0.5] as [number, number, number], density: 0.1 }]) {
+      const scene = await engine.createScene(content, { fog });
+      await createWaters(scene, [{ bounds }]);
+      scene.destroy();
+    }
+    assert.equal(texts.length, 2);
+    assert.ok(!texts[0].includes('waterHazed') && texts[1].includes('waterHazed(vec3f(0.87'));
+    engine.destroy();
+  } finally { fake.restore(); }
+});
+
+test('an edit can neither release nor replace the texture of a mirror', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas);
+    const scene = await engine.createScene({
+      ...content, textures: [{ name: 'mirror', usage: 'color', target: { width: 64, height: 64 } }],
+      materials: [{ name: 'stone' }],
+    }, { editable: true });
+    const holders = () => (scene as unknown as { internal: { textures: HeldTextures } }).internal.textures.holders ?? [];
+    const waters = await createWaters(scene, [{ bounds, mirror: { texture: 0, camera: engine.createCamera() } }]);
+    assert.deepEqual(holders(), [{ texture: 0, what: 'the mirror of a water (createWaters)', follows: false }]);
+    for (const stage of [(e: SceneEdit) => e.release({ textures: [0] }), (e: SceneEdit) => e.replaceTexture(0, { name: 'mirror', usage: 'color', image: { width: 4, height: 4, data: new Uint8Array(64) } })]) {
+      const edit = scene.edit();
+      stage(edit);
+      await assert.rejects(edit.commit(), /texture 0 is a view target/);
+      if (edit.state === 'failed') edit.abort();
+    }
+    waters.remove();
+    assert.deepEqual(holders(), []);
+    engine.destroy();
   } finally { fake.restore(); }
 });
 

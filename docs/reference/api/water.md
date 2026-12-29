@@ -77,12 +77,15 @@ Where the picture starts under a water, the water absorbs and scatters what lies
 
 ## Order and limits
 
-Waters are drawn after the opaque surfaces and before volumes, glass and blended surfaces, so those cover and tint the water correctly. The surface writes depth, which depth of field reads. On the `low` tier of WebGPU it writes none, so there a surface behind the water is not hidden by it.
+Waters are drawn after the opaque surfaces and before volumes, glass and blended surfaces, so those cover and tint the water correctly. The surface writes depth, on every tier, which depth of field reads. A screen pass that reads `beforeVolumes` gets the waters in its picture.
 
 - A water does not reflect glass, blended surfaces, particles or volumes, and it refracts none of them.
-- The surface takes no fog of its own; the bed and the reflected surfaces carry theirs.
+- In a scene with fog, the light the water adds (scatter, foam, sky, environment) takes the fog at the surface's depth. The bed and the reflected surfaces carry their own. A view from under the water adds none.
+- A water's reflection is drawn at the render scale of its view.
+- Screen reflections of `zorzajs/screen-effects` do not show a water.
+- A water's mirror texture cannot be released or replaced by a scene edit.
 - The surface is flat. Waterfalls and displaced waves are other work.
-- An [outline](editing.md#outline-limits) treats what lies under a water as hidden by it, except on the `low` tier of WebGPU.
+- An [outline](editing.md#outline-limits) treats what lies under a water as hidden by it.
 - A water cannot be picked, and casts and receives no shadow.
 - One water does not reflect or refract another.
 

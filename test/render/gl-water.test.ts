@@ -50,3 +50,25 @@ test('without float colour targets the call is refused by name and the scene sta
   engine.frame(scene, camera, 1);
   engine.destroy();
 });
+
+test('a screen pass that reads beforeVolumes gets the opaque picture taken again with the waters in it', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  const hook = { name: 'meter', wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr; }', glsl: 'vec3 grade(ScreenHookIn c, vec3 hdr) { return hdr + maskAt(c.uv).rgb; }' };
+  const scene = await engine.createScene(content, { screen: [{ name: 'meter', hook, inputs: { mask: 'beforeVolumes' } }] });
+  const camera = engine.createCamera({ near: 0.1, far: 50 });
+  lookAt(camera, 0, 3, 5, 0, 0, 0);
+  engine.frame(scene, camera, 1);
+  const count = () => {
+    const before = fake.named('blitFramebuffer').length;
+    engine.frame(scene, camera, 17);
+    return fake.named('blitFramebuffer').length - before;
+  };
+  const without = count();
+  const waters = await createWaters(scene, [{ bounds: [-2, -2, 2, 2] }]);
+  // The part's picture and depth for the water, then the picture again.
+  assert.ok(count() >= without + 2);
+  waters.remove();
+  assert.equal(count(), without);
+  engine.destroy();
+});
