@@ -19,7 +19,7 @@
 // Particles move once a frame, with the first view drawn; each view culls, sorts and draws them for its own camera.
 
 import { fail } from '../../core/assert.ts';
-import type { Gl } from '../../gpu/gl.ts';
+import { contextLost, type Gl } from '../../gpu/gl.ts';
 import { createMemory, releaseScope, type GlRenderbuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { watchView } from '../../gpu/view-watch.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
@@ -261,6 +261,8 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
           const { createGlTaa } = await import('./taa.ts');
           watchView?.(mem, i);
           const taa = await createGlTaa(host.record, mem, host.post, host.programs, host.notify, () => mem.released || host.record.lost, host.white);
+          // No history came: a lost context says so; the other way is a renderer destroyed meanwhile.
+          if (!taa && !mem.released && host.record.lost) contextLost('prepareViews');
           if (!taa) fail('views: renderer closed while preparing temporal history');
           slots[i].dest.taa = taa;
           taa.viewScale = scale;
