@@ -165,6 +165,9 @@ export interface StreamPackOptions extends OpenPackOptions {
   onProgress?: (loaded: number, total: number) => void;
 }
 
+/** A section of a stream is reserved whole up to this; past it, as its bytes arrive: the directory's claim alone costs nothing. */
+const STREAM_RESERVE_BYTES = 8 << 20;
+
 /** Opens a pack held completely in memory. */
 export async function openPack(buffer: ArrayBuffer | Uint8Array, options: OpenPackOptions = {}): Promise<Pack> {
   assertLittleEndian();
@@ -243,7 +246,7 @@ export async function openPackStream(stream: ReadableStream<Uint8Array>, options
     const advance = (): void => {
       const list = (toc as PackToc).sections;
       while (current < list.length && list[current].length === 0) finishSection(current++, new Uint8Array(0));
-      buf = current < list.length ? new Uint8Array(list[current].length) : null;
+      buf = current < list.length ? new Uint8Array(Math.min(list[current].length, STREAM_RESERVE_BYTES)) : null;
       filled = 0;
     };
 
@@ -304,13 +307,19 @@ export async function openPackStream(stream: ReadableStream<Uint8Array>, options
           at += skip;
           continue;
         }
-        const b = buf as Uint8Array;
-        const take = Math.min(b.length - filled, chunk.length);
+        let b = buf as Uint8Array;
+        const take = Math.min(s.length - filled, chunk.length);
+        if (filled + take > b.length) {
+          // Doubling, and never past the section: the buffer ends exactly its length.
+          const more = new Uint8Array(Math.min(s.length, Math.max(b.length * 2, filled + take)));
+          more.set(b.subarray(0, filled));
+          b = buf = more;
+        }
         b.set(chunk.subarray(0, take), filled);
         filled += take;
         chunk = chunk.subarray(take);
         at += take;
-        if (filled === b.length) {
+        if (filled === s.length) {
           finishSection(current++, b);
           advance();
         }

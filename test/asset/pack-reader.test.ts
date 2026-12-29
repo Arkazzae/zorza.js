@@ -280,3 +280,31 @@ test('TOC structure errors are reported with the offending field', async () => {
   });
   await assert.rejects(openPack(past), /truncated/);
 });
+
+test('stream mode reserves no memory for bytes a section claims and the stream has not sent', async () => {
+  const claim = 512 << 20;
+  const bytes = withToc(samplePack(), (t) => {
+    const last = t.sections[t.sections.length - 1];
+    last.length = last.rawLength = claim;
+    last.codec = 'raw';
+  });
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const before = process.memoryUsage().arrayBuffers;
+  const opening = openPackStream(new ReadableStream<Uint8Array>({ start: (c) => void (controller = c) }), { verify: false });
+  controller.enqueue(bytes.slice());
+  const pack = await opening;
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(process.memoryUsage().arrayBuffers - before < 64 << 20, 'the claim alone reserved the section');
+  controller.close();
+  await assert.rejects(pack.done, /stream ended after/);
+});
+
+test('stream mode joins a section longer than it reserves at once from its parts', async () => {
+  const bytes = buildPack([model('slab', 4, 3, 20 << 20)], { codecs: nodeCodecs }).bytes;
+  const whole = await openPack(bytes);
+  assert.ok(whole.toc.sections.some((s) => s.length > 16 << 20), 'a section above the reserve');
+  const pack = await openPackStream(chunked(bytes, () => 1 << 20));
+  const [got, expected] = await Promise.all([allSections(pack), allSections(whole)]);
+  await pack.done;
+  for (let i = 0; i < got.length; i++) assert.ok(Buffer.from(got[i]).equals(expected[i]), `section ${i}`);
+});
