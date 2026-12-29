@@ -55,7 +55,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **[Temporal upscaling](../guides/post-processing-and-quality.md#temporal-upscaling-webgpu)** (WebGPU). The scene is drawn below the canvas size and rebuilt from several frames, also while dynamic resolution changes that size. Each canvas view keeps its own history.
 - **[Lists of screen passes](../reference/api/shaders-and-hooks.md#screen-pass-lists).** Passes read each other, the depth, the picture before the volumes and their own last frame, and one can rest while you do not need it. [Antialiasing and motion blur](../reference/api/screen-effects.md) are ready to use.
 - **[Ambient occlusion and screen reflections](../reference/api/screen-effects.md#ambientocclusion-and-screenreflections)** (WebGPU). Corners and contacts darken in ambient light alone. Smooth floors reflect what is on screen, and the environment where a ray finds nothing.
-- **[First-person layer](../reference/api/first-person.md).** Hands and a weapon take an angle of view of their own and never sink into a wall. The world's lamps light them and shadow them.
+- **[First-person layer](../reference/api/first-person.md).** Hands and a weapon take an angle of view of their own and never sink into a wall. The world's lamps light them and shadow them. On a split screen each player has a layer of their own.
 - **[Exposure and tone curve](../reference/api/tone.md).** Meter by the middle of the picture, and draw your own film curve.
 - **[Video textures](../reference/api/video.md) and [reading pixels back](../reference/api/readback.md)**, on both backends.
 - **[Single settings of a tier](../guides/post-processing-and-quality.md#single-settings-of-a-tier).** `createEngine({ knobs })` keeps `low` and changes one value of it.
@@ -84,13 +84,13 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **Phones with few texture units.** The 3D engine starts on WebGL 2 with fewer than 16. One Android phone with Brave reported 13. A material that needs more [gives up maps in a fixed order](../start/requirements.md#texture-units-on-webgl-2), and one message says so.
 - **Temporal antialiasing.** A new object no longer takes the motion of the one whose place it got. A single broken pixel no longer spreads. Still edges flicker less in camera views.
 - **Pointers.** On a canvas that CSS scales, or one with a border, the controls, `zorzajs/input` and the events of objects and sprites find the right place.
-- **Animation.** A marker at the very start of a clip is sent, the events of a crossfade are not lost, and a stopped actor stays stopped.
+- **Animation.** A marker at the very start of a clip is sent, the events of a crossfade are not lost, and a stopped actor stays stopped. A look-at or a spring chain that was off starts afresh when it comes on again.
 - **Bounced light.** Walls that stand exactly on the bounds of an irradiance grid throw their light back into the room.
 - **Far from the origin.** Volumes stay in place when the camera is far from the origin of the world.
 - **Levels baked into world coordinates.** On WebGL 2, statics whose meshes lie far from their own origin are left out of the view and the shadow maps like any others. Before, each was drawn in every frame. Panes of glass among them sort by the middle of their mesh.
 - **Scene edits.** On WebGPU, an edit that places a mesh with `stretch` a second time no longer draws it from another mesh. An object that takes the place of a removed static no longer shows its baked light. The shadow of a cut-out follows an edit of its texture.
 - **React's strict mode.** It starts a second engine on the canvas and destroys the first. On WebGPU that no longer stops the second one from drawing.
-- **Physics.** Boxes and hulls come to rest on uneven triangle ground, and hulls whose origin lies outside them no longer fall through. A joint made between touching bodies ends their contact, and bodies collide again as soon as their joint is gone. [Record your replays again](../guides/migrating-to-0.9.0.md#physics-replays).
+- **Physics.** Boxes and hulls come to rest on uneven triangle ground, and hulls whose origin lies outside them no longer fall through. A joint made between touching bodies ends their contact, and bodies collide again as soon as their joint is gone. A chain of joints that the solver cannot hold may still fly about, but it no longer breaks the world with numbers that are not finite. [Record your replays again](../guides/migrating-to-0.9.0.md#physics-replays).
 - **Slow first draw.** The engine tests a new WebGPU device with one small draw. When you ask for `backend: 'webgpu'` it now gives a busy machine ten seconds for it, not two. The automatic choice still moves to WebGL 2 after two.
 - **Damaged packs.** What a pack can make its reader do is bounded by its size, so a broken or hostile file ends in an error.
 
