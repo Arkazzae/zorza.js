@@ -706,21 +706,30 @@ function checkContents(info: PackInfo, packageDir: string): Outcome {
   };
 }
 
+/** The README's examples that must run as plain JavaScript too. */
+const README_EXAMPLES: readonly string[] = ['first-sprite', 'first-model'];
+
 // Compile the examples readers copy against the installed declarations. Published versions have their own guides.
 function guideExamples(consumer: string, readme: string): string[] {
-  const files: string[] = [];
-  function add(name: string, code: string): void {
-    const file = name + '.ts';
-    writeFileSync(join(consumer, file), code);
-    files.push(file);
+  const sources = guideSources(readme);
+  for (const [name, code] of sources) {
+    writeFileSync(join(consumer, name + '.ts'), code);
+    if (!README_EXAMPLES.includes(name)) continue;
+    writeFileSync(join(consumer, name + '.mjs'), code);
+    const syntax = run(process.execPath, ['--check', name + '.mjs'], consumer);
+    if (syntax.status !== 0) throw new Error(name + ' must run as JavaScript\n' + syntax.stderr);
   }
-  for (const id of ['first-sprite', 'first-model']) {
+  return sources.map(([name]) => name + '.ts');
+}
+
+/** The examples of the README and the guides by name, each with the declarations it needs; throws when a page's changed. */
+export function guideSources(readme: string): [name: string, code: string][] {
+  const sources: [string, string][] = [];
+  const add = (name: string, code: string): void => { sources.push([name, code]); };
+  for (const id of README_EXAMPLES) {
     const section = readme.split('<!-- ' + id + ' -->')[1] ?? '';
     const code = /^\s*```js\r?\n([\s\S]*?)\r?\n```/.exec(section)?.[1];
     if (!code) throw new Error('Missing README example ' + id);
-    writeFileSync(join(consumer, id + '.mjs'), code);
-    const syntax = run(process.execPath, ['--check', id + '.mjs'], consumer);
-    if (syntax.status !== 0) throw new Error(id + ' must run as JavaScript\n' + syntax.stderr);
     add(id, code);
   }
   const blocks = (page: string, language = 'ts'): string[] => Array.from(
@@ -728,9 +737,10 @@ function guideExamples(consumer: string, readme: string): string[] {
   ).filter(block => block[1] === language).map(block => block[2]!);
   const engine = "declare const engine: import('zorzajs').Engine;\n";
   const quick = blocks('start/quick-start'), game = blocks('start/first-game');
-  if (quick.length !== 2 || game.length !== 6) throw new Error('Review the quick start and first game examples');
+  if (quick.length !== 3 || game.length !== 6) throw new Error('Review the quick start and first game examples');
   add('quick-start', quick[0]!);
-  add('packed-level', engine + "import { loadModel } from 'zorzajs';\n" + quick[1]);
+  add('moved-camera', "declare const camera: ReturnType<import('zorzajs').Engine['createCamera']>;\n" + quick[1]);
+  add('packed-level', engine + "import { loadModel } from 'zorzajs';\n" + quick[2]);
   add('first-game', game.slice(0, 5).join('\n'));
   add('sprite', blocks('reference/api/2d')[0]!);
   // Qualify the exact guide snippets, including the public entry points used outside the main bundle.
@@ -758,7 +768,7 @@ function guideExamples(consumer: string, readme: string): string[] {
   add('pack-reader', engine + blocks('reference/api/pack-reader')[0] + '\nvoid scene;');
   add('load-glb', engine + blocks('guides/packing-in-the-browser')[0]);
   add('instances', engine + blocks('guides/scenes-and-instances')[0]);
-  return files;
+  return sources;
 }
 
 function checkTypes(consumer: string, temp: string, versions: readonly string[], local: boolean): Outcome[] {

@@ -5,6 +5,7 @@
 // createEngine page and the createEngine2D page. Then the checks of the
 // development copy: imports that cross between it and the production files, and
 // what Node and a bundle must show with the development condition and without it.
+// And that the guides' examples it compiles are still where it looks for them.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants as zlibConstants } from 'node:zlib';
 import { errorCode, errorsUrl, errorTable } from '../../tools/error-codes.ts';
 import {
-  brotliUnitProblem, bundleProblems, compareStart, errorsLinks, GATED_BROTLI_QUALITY, measuredBytes, MEASURED_ERRORS_REF, SERVED_BROTLI_QUALITY, versionlessErrorsLink, conditionProblems, copyImportProblems, ENTRY_CONDITIONS, externalizedModules, hashlessChunks, KNOWN_ERROR,
+  brotliUnitProblem, bundleProblems, compareStart, errorsLinks, GATED_BROTLI_QUALITY, measuredBytes, MEASURED_ERRORS_REF, SERVED_BROTLI_QUALITY, versionlessErrorsLink, conditionProblems, copyImportProblems, ENTRY_CONDITIONS, externalizedModules, guideSources, hashlessChunks, KNOWN_ERROR,
   knownProductionMessage, lowerCeiling, nodeSpecifiers, PACK_REFUSAL, ROLLDOWN_VERSION, START_BACKENDS, START_BACKENDS_2D, START_BROTLI, START_CEILING_FILE,
   START_PAGES, startFiles, startSize, VITE_VERSION, type ConditionRun, type StartCeiling, type ViteManifest,
 } from '../../tools/check-package.ts';
@@ -35,6 +36,13 @@ const manifest = (): Record<string, { file: string; isEntry?: boolean; isDynamic
   [GL]: { file: 'assets/gl.js', isDynamicEntry: true, imports: ['_gl.js'] },
   '_gl.js': { file: 'assets/gl-chunk.js' },
   '../node_modules/zorzajs/dist/src/render/lazy.js': { file: 'assets/lazy.js', isDynamicEntry: true },
+});
+
+test('the examples the package check compiles are where it looks for them in the README and the guides', async () => {
+  // guideSources throws when a page gained or lost an example; `check-package` itself runs only in CI and before a release.
+  const names = guideSources(await readFile(join(ROOT, 'README.md'), 'utf8')).map(([name]) => name);
+  for (const name of ['first-sprite', 'first-model', 'quick-start', 'moved-camera', 'packed-level', 'first-game']) assert.ok(names.includes(name), name);
+  assert.equal(new Set(names).size, names.length);
 });
 
 describe('the files of each start', () => {
