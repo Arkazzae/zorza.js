@@ -378,8 +378,7 @@ async function main(): Promise<void> {
     // The right view's centre in CSS pixels of the page.
     const css = [W / 2 * 0.75, H / 2 * 0.5], out = [0, 0];
     toOutputPixels(out, css[0], css[1], W / 2, H / 2, canvas.width, canvas.height);
-    const plan = { rects: views.rects, samples: [], resolves: [] };
-    const v = viewAt(views.views.map((x) => ({ destination: -1, ...x })), plan, out[0], out[1]);
+    const v = viewAt(views.views, views, out[0], out[1]);
     const r = views.rects[v], ray = new Float32Array(6), hit = createMeshHit();
     rayFromCss(ray, out[0] - r.x, out[1] - r.y, r.width, r.height, b.invViewProj);
     const hitMasked = scene.pick(ray, hit, WORLD) ? hit.object : null;

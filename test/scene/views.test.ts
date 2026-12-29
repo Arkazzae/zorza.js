@@ -105,3 +105,10 @@ test('a pick in an offset viewport finds its view and the object under the point
   assert.equal(viewAt(views, plan, 1280, 10), -1, 'past the canvas: no view');
   assert.equal(viewAt([{ destination: 0 }], planViews([{ destination: 0 }], CANVAS_SIZE, [MAP], []), 10, 10), -1, 'a texture view is not under the pointer');
 });
+
+test('a view list as the game writes it: a view without a destination draws into the canvas', () => {
+  const rects = [{ x: 0, y: 0, width: 400, height: 600 }, { x: 400, y: 0, width: 400, height: 600 }, { x: 0, y: 0, width: 64, height: 64 }];
+  const views = [{}, {}, { destination: 0 }];
+  assert.equal(viewAt(views, { rects }, 10, 10), 0, 'the texture target over it is not on the canvas');
+  assert.equal(viewAt(views, { rects }, 500, 10), 1);
+});
