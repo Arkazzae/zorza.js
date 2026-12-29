@@ -109,7 +109,7 @@ export function createLocale(options: LocaleOptions): Locale {
         text = value[entry.rules.select(count)] ?? value.other;
       }
       if (values === undefined) return text;
-      return text.replace(/\{(\w+)\}/g, (whole, name: string) => Object.hasOwn(values, name) ? String(values[name]) : whole);
+      return text.replace(/\{([^{}]+)\}/g, (whole, name: string) => Object.hasOwn(values, name) ? String(values[name]) : whole);
     },
 
     set(locale) {

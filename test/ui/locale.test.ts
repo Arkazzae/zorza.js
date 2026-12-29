@@ -54,3 +54,8 @@ test('locale: bad input is refused when the locale is made or set', () => {
   assert.throws(() => locale.set('fr'), /no catalogue/);
   assert.throws(() => locale.t('keys'), /numeric count/);
 });
+
+test('a placeholder is all that stands between braces, in any letters', () => {
+  const locale = createLocale({ locale: 'pl', catalogues: { pl: { line: '{ilość} × {first-name} {{x}} {none}' } } });
+  assert.equal(locale.t('line', { 'ilość': 3, 'first-name': 'Ola', x: 1 }), '3 × Ola {1} {none}');
+});
