@@ -24,7 +24,8 @@ export function textureFromCanvas(
   const { limit } = viewport(engine);
   const { width, height } = canvas;
   if (!width || !height || width > limit || height > limit) fail('2D texture: dimensions lie outside the GPU limits');
-  const context = canvas.getContext('2d');
+  // The union's two getContext overload sets resolve to the string one in some compile orders: the type is named.
+  const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   if (!context) fail('2D texture: a readable 2D canvas context is required');
   const { data } = context.getImageData(0, 0, width, height);
   // The engine records ownership and upload bytes through its usual texture path.
