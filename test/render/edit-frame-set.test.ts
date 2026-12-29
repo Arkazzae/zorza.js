@@ -229,3 +229,44 @@ test('webgpu: createUpscaler behind an edit that waits for a frame gets its turn
     fake.restore();
   }
 });
+
+test('webgpu: an edit made while the upscaler gives an earlier scene its mip bias draws with it', async () => {
+  const fake = installFakeWebGpu({ width: 320, height: 180 });
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high', fixedDt: 1 / 60, msaa: 1 });
+    engine.post.renderScale = 2 / 3;
+    // The second scene casts shadows and the first does not: another frame set, so its bias has pipelines to compile.
+    const own = await engine.createScene({ ...content(false, false), lights: [] });
+    const scene = await engine.createScene({ ...content(false, false), lights: [{ kind: 'directional', direction: [0.3, -1, 0.2], castShadows: true }] }, { mergeStatics: false, editable: true });
+    const device = fake.device()!, seen = watch(device, 'no such text');
+    // They are held back until the edit has recorded what it can.
+    let release = (): void => {}, gate: Promise<void> | null = null, held = 0;
+    const biased = new WeakSet<GPUShaderModule>(), module = device.createShaderModule.bind(device), made = device.createRenderPipelineAsync.bind(device);
+    device.createShaderModule = (d) => { const m = module(d); if (d.code.includes('fn materialSample(')) biased.add(m); return m; };
+    device.createRenderPipelineAsync = async (d) => {
+      if (gate !== null && d.fragment && biased.has(d.fragment.module)) { held++; await gate; }
+      return made(d);
+    };
+    await createUpscaler(own);
+    gate = new Promise<void>((resolve) => { release = resolve; });
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    let now = 0, done = false;
+    for (let i = 0; i < 20 && held === 0; i++) { engine.frame(scene, camera, now += 16); await tick(); }
+    const committed = edit(scene, true).then(() => { done = true; });
+    for (let i = 0; i < 5 * SLOW; i++) await tick();
+    assert.ok(held > 0 && !done, 'the bias is on its way');
+    release();
+    for (let i = 0; i < 5 * SLOW; i++) await tick();
+    for (let i = 0; i < 600 && !done; i++) { engine.frame(scene, camera, now += 16); await tick(); }
+    await committed;
+    seen.set.length = 0;
+    engine.frame(scene, camera, now += 16);
+    const drawn = seen.set.filter((p) => seen.code.has(p)).map((p) => seen.code.get(p)!);
+    assert.ok(drawn.length > 0 && drawn.every((c) => c.includes('fn materialSample(')), 'every static is drawn with the mip bias');
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
