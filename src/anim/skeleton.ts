@@ -115,15 +115,31 @@ export function invertRows(out: Float64Array, o: number, m: Float64Array, mo: nu
   return true;
 }
 
+/** The offset that joint `j`'s rest matrix turns into the model-space vector `v`. */
+export function restLocal(m: Float64Array, j: number, v: ArrayLike<number>, out: Float64Array, o: number): void {
+  const inv = new Float64Array(12);
+  if (!invertRows(inv, 0, m, j * 12)) inv.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
+  for (let a = 0; a < 3; a++) out[o + a] = inv[a * 4] * v[0] + inv[a * 4 + 1] * v[1] + inv[a * 4 + 2] * v[2];
+}
+
+/** Whether the 3×4 turns space inside out (negative determinant). */
+export function mirrors(m: Float64Array, o: number): boolean {
+  return m[o] * (m[o + 5] * m[o + 10] - m[o + 6] * m[o + 9]) - m[o + 1] * (m[o + 4] * m[o + 10] - m[o + 6] * m[o + 8])
+    + m[o + 2] * (m[o + 4] * m[o + 9] - m[o + 5] * m[o + 8]) < 0;
+}
+
 /**
  * Unit quaternion of the rotation part of a 3×4 (columns normalised, so a
- * uniform or per-axis scale without shear is removed).
+ * uniform or per-axis scale without shear is removed). For a mirroring matrix,
+ * that of its negative.
  */
 export function rowsToQuat(out: Float32Array | Float64Array, oo: number, m: Float64Array, o: number): void {
   let sx = Math.sqrt(m[o] * m[o] + m[o + 4] * m[o + 4] + m[o + 8] * m[o + 8]);
   let sy = Math.sqrt(m[o + 1] * m[o + 1] + m[o + 5] * m[o + 5] + m[o + 9] * m[o + 9]);
   let sz = Math.sqrt(m[o + 2] * m[o + 2] + m[o + 6] * m[o + 6] + m[o + 10] * m[o + 10]);
   sx = sx > 0 ? 1 / sx : 0; sy = sy > 0 ? 1 / sy : 0; sz = sz > 0 ? 1 / sz : 0;
+  // A mirroring matrix has no quaternion: take that of its negative, a rotation. −1 commutes with every rotation.
+  if (mirrors(m, o)) { sx = -sx; sy = -sy; sz = -sz; }
   const m00 = m[o] * sx, m01 = m[o + 1] * sy, m02 = m[o + 2] * sz;
   const m10 = m[o + 4] * sx, m11 = m[o + 5] * sy, m12 = m[o + 6] * sz;
   const m20 = m[o + 8] * sx, m21 = m[o + 9] * sy, m22 = m[o + 10] * sz;
