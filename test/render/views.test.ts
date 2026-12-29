@@ -625,3 +625,38 @@ test('each view keeps its own chunk order: two far-apart cameras in turn sort in
     fake.restore();
   }
 });
+
+test('a view with volumes: false marches none, the other views do, and the flag turns back without a compile', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const { engine, camera } = await engineOn(fake);
+    (fake.device()!.limits as unknown as Record<string, number>).maxTextureDimension3D = 2048;
+    const scene = await engine.createScene(content([{ mesh: 0 }], true), {
+      volumes: [{
+        size: { width: 2, height: 2, depth: 2 }, position: [0.5, 0.5, 0], halfSize: [1, 1, 1],
+        medium: { scattering: [0, 0, 0], extinction: 0.5 }, density: new Uint8Array(8).fill(200),
+      }],
+    });
+    let marches = 0;
+    const device = fake.device() as unknown as GPUDevice, createEncoder = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = (...args) => {
+      const encoder = createEncoder(...args), begin = encoder.beginRenderPass.bind(encoder);
+      encoder.beginRenderPass = (d) => { if (d.label === 'volume march') marches++; return begin(d); };
+      return encoder;
+    };
+    const mirror = { camera, destination: 0, volumes: false };
+    const views = await engine.prepareViews(scene, [mirror, { camera }]);
+    let time = 0;
+    const frame = (): number => { marches = 0; engine.frameViews(scene, views, time += 16); return marches; };
+    for (let f = 0; f < 4; f++) frame();
+    const pipelines = engine.stats.pipelines;
+    assert.equal(frame(), 1, 'the canvas view alone');
+    mirror.volumes = true;
+    assert.equal(frame(), 2, 'both views');
+    mirror.volumes = false;
+    assert.equal(frame(), 1);
+    assert.equal(engine.stats.pipelines, pipelines);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally { fake.restore(); }
+});
