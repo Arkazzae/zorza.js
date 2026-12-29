@@ -6,7 +6,7 @@
 //   node tools/shot.ts --page examples/viewer/index.html [--out .shots/viewer.png]
 //     [--frames 300] [--mode opaque|origin|plain] [--size 1920x1080] [--dpr 1]
 //     [--url-params "scene=materials&tier=high&shot=1"] [--timeout 60] [--limit <s>] [--root dist]
-//     [--ranges media|all] [--headful] [--device android[:<serial>] | --cdp <endpoint>]
+//     [--ranges media|all] [--headful] [--device android[:<serial>] | --cdp <endpoint>] [--device-profile <name>]
 //
 // Every run ends. --timeout bounds the wait for __zorza.ready. After it, each DevTools command has that long too, at
 // least 5 s and at most 60 s, so a page or a browser that stops answering fails the run. --limit bounds the whole run,
@@ -19,6 +19,9 @@
 // closes its own tabs only, never the browser, and the result gains `target` and `device` (tools/device/remote.ts):
 // what the device is, what each backend offers there, and for a phone its battery and thermal state before and after.
 // A remote page keeps the browser's own viewport unless --size or --dpr is given.
+//
+// --device-profile narrows the page to the limits and features of a weak device (tools/device-profiles.ts). The report
+// gains `profile`; a call such a device would refuse, or any WebGL error, fails the run.
 //
 // Allocation diagnostics use --mode plain --heap-sampling 512 [--allocation-warmup 120].
 // The report attributes sampled bytes to engine source stacks and checks a positive control.
@@ -46,6 +49,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   BROWSER_DID_NOT_START, BrowserStartError, CHROME_START_LIMIT_MS, profileProcesses, removeProfile, startChrome, stopChrome, type Cdp, type ChromeStart,
 } from './cdp.ts';
+import { deviceProfile, deviceProfileScript, type ProfileRecord } from './device-profiles.ts';
 import { trackMachine } from './bench/machine.ts';
 import { summarizeHeapSamples } from './bench/heap-sampling.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
@@ -87,6 +91,9 @@ interface ConsoleEntry { target: string; level: string; source: string; text: st
 // "Buffer usages (…) is invalid. … - While calling [Device].CreateBuffer([BufferDescriptor])."
 const GPU_ERROR = / - While [a-z]+ \[|\[Invalid [A-Za-z]+|is invalid due to a previous error|GPUValidationError|GPUOutOfMemoryError|GPUInternalError/;
 
+// Chrome's own WebGL errors reach the log as warnings; under a profile they are the failure looked for.
+const GL_ERROR = /WebGL: (INVALID|OUT_OF_MEMORY)|GL_INVALID|GL_OUT_OF_MEMORY/;
+
 function sanitize(page: string): string {
   return page.replace(/\/index\.html$/, '').replace(/\.html$/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'page';
 }
@@ -103,6 +110,7 @@ async function main(): Promise<number> {
       dpr: { type: 'string' },
       device: { type: 'string' },
       cdp: { type: 'string' },
+      'device-profile': { type: 'string' },
       'url-params': { type: 'string', default: '' },
       timeout: { type: 'string', default: '60' },
       limit: { type: 'string' },
@@ -144,6 +152,8 @@ async function main(): Promise<number> {
   const exceptions: ConsoleEntry[] = [];
   const pageGpuErrors: unknown[] = [];
   let checkPageErrors: (() => Promise<void>) | undefined;
+  let profileRecord = null as ProfileRecord | null;
+  let profileName: string | null = null;
   let server: ServeHandle | null = null;
   let chrome: { cdp: Cdp; stderr: () => string; close(): Promise<void> } | null = null;
   let profile = '';
@@ -214,6 +224,8 @@ async function main(): Promise<number> {
     if (values.ranges !== 'media' && values.ranges !== 'all') throw new Error('--ranges must be media or all');
     if (!(await stat(join(root, page)).catch(() => null))?.isFile()) throw new Error(`${join(root, page)} does not exist (run node tools/build.ts first?)`);
     const width = Number(size[1]), height = Number(size[2]);
+    profileName = values['device-profile'] ?? null;
+    const narrow = profileName === null ? null : deviceProfileScript(deviceProfile(profileName));
     const target = parseTarget(values.device, values.cdp);
     if (target.kind !== 'local') {
       // These change how this machine starts Chrome or measure this machine, not the remote browser.
@@ -304,7 +316,11 @@ async function main(): Promise<number> {
     // target that is still waiting for the debugger.
     const attach = async (sessionId: string): Promise<void> => {
       const s = (m: string, p: Record<string, unknown> = {}): Promise<any> => cdp.send(m, p, sessionId).catch(() => null);
+      // Before the paused target runs: a frame of another process takes the script like the page, a worker runs it now.
+      const kind = sessions.get(sessionId)?.type;
       await Promise.all([
+        ...(narrow === null ? [] : kind === 'iframe' ? [s('Page.enable'), s('Page.addScriptToEvaluateOnNewDocument', { source: narrow })]
+          : [s('Runtime.evaluate', { expression: narrow })]),
         s('Runtime.enable'),
         s('Log.enable'),
         s('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }),
@@ -350,6 +366,7 @@ async function main(): Promise<number> {
     await ps('Runtime.enable');
     await ps('Log.enable');
     await ps('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+    if (narrow !== null) await ps('Page.addScriptToEvaluateOnNewDocument', { source: narrow });
     // A tab in the background gets no animation frames.
     if (opened) await ps('Page.bringToFront');
     // Headless windows keep some browser chrome, so --window-size alone gives a shorter
@@ -398,10 +415,12 @@ async function main(): Promise<number> {
     checkPageErrors = async () => {
       const report = await evaluate(`(() => {
         const s = globalThis.__zorza;
-        return s && { error: s.error == null ? null : String(s.error), gpuErrors: s.gpuErrors, statErrors: s.stats?.gpuErrors };
+        return s && { error: s.error == null ? null : String(s.error), gpuErrors: s.gpuErrors, statErrors: s.stats?.gpuErrors,
+          profile: globalThis.__zorzaProfile ?? null };
       })()`);
       if (!report) throw new Error('page context disappeared during readback');
       pageGpuErrors.push(report.gpuErrors, report.statErrors);
+      profileRecord = report.profile;
       if (report.error) throw new Error(`page reported __zorza.error during readback: ${report.error}`);
     };
     const state = (): Promise<{ ready: boolean; error: string | null; frame: number | null } | null> =>
@@ -592,6 +611,14 @@ async function main(): Promise<number> {
     result.gpuErrors = gpuErrorReport(gpuMessages, ...pageGpuErrors);
     result.console = { errors: consoleEntries.filter(e => e.level === 'error'), warnings: consoleEntries.filter(e => e.level === 'warning') };
     result.exceptions = exceptions;
+    if (profileName !== null) {
+      // Without the record the script did not run, and the run proves nothing about the profile.
+      const gl = consoleEntries.filter(e => GL_ERROR.test(e.text)).map(e => e.text);
+      result.profile = { name: profileName, errors: [...profileRecord?.errors ?? [], ...gl], refusedLinks: profileRecord?.refusedLinks ?? [],
+        lowPrecision: profileRecord?.lowPrecision ?? [] };
+      if (profileRecord === null) result.error ??= `device profile ${profileName} was not installed in the page`;
+      else if (result.profile.errors.length) result.error ??= `${result.profile.errors.length} call(s) refused under ${profileName}: ${result.profile.errors[0]}`;
+    }
     if (!result.error && exceptions.length) result.error = `${exceptions.length} uncaught exception(s)`;
     if (!result.error && result.console.errors.length) result.error = `${result.console.errors.length} console error(s)`;
     if (!result.error && result.gpuErrors.count) result.error = `${result.gpuErrors.count} GPU validation error(s)`;
