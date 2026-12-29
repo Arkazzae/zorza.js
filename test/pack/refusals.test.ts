@@ -3,7 +3,9 @@
 // (review-pack/errors.test.ts and container-headers.test.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildPack, GlbError } from '../../src/pack/index.ts';
+import { PACK_MAX_TOC_BYTES, PACK_VERSION } from '../../src/asset/pack-format.ts';
+import { buildPack, GlbError, PackError } from '../../src/pack/index.ts';
+import { writePack } from '../../src/pack/writer.ts';
 import { GltfBuilder } from './fixtures.ts';
 import { encodeTestKtx2 } from './ktx2-encode.ts';
 import { rgbaPng } from './png-encode.ts';
@@ -85,4 +87,13 @@ test('null entries elsewhere are refused by name: a scene, an image, a mesh, a s
     const e = refusal(base(edit));
     assert.ok(e instanceof GlbError && message.test(e.message), `${what}: ${String(e)}`);
   }
+});
+
+test('a directory larger than a reader opens is refused when the pack is written', () => {
+  // One long string stands for the entries of some 46,000 authored nodes, at a fraction of their memory.
+  const body = {
+    format: 'zorza-pack' as const, version: PACK_VERSION, generator: 'x'.repeat(PACK_MAX_TOC_BYTES),
+    models: [], meshes: [], materials: [], textures: [], skeletons: [], clips: [], nodes: [], lights: [], probes: [],
+  };
+  assert.throws(() => writePack([], body), (e) => e instanceof PackError && /a reader opens at most 67108864/.test(e.message));
 });
