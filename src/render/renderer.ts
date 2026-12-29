@@ -1389,7 +1389,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   if (!direct) {
     r.fpass.volumes = drawVolumes || volumes?.fadeGroup !== undefined || (glassInView && volumes?.glassGroup !== undefined) ? volumes! : null;
     // This renderer's resolve, not the canvas's: a camera view's is off (above) while the canvas frames keep theirs.
-    r.fpass.volumeHistoryFrames = r.post.taaOn ? stats.taa.historyFrames : -1;
+    r.fpass.volumeHistoryFrames = r.post.taaOn ? r.post.taa!.frames : -1;
     // What would draw over the volumes in part B: glass and blended items in view, the scene's particles and lines (not
     // culled yet), a coverage reader. Without them the volumes composite after the one main pass.
     const overVolume = volumes?.fadeGroup !== undefined || volumes?.glassGroup !== undefined || dyn.glassStart < dyn.list.count
