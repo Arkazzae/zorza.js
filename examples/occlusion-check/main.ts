@@ -188,7 +188,7 @@ async function run(tier: Tier, taa = false): Promise<void> {
     first = Math.max(first, differing(a, b));
   }
   check(`${label}: the first frames: same picture`, first === 0, { differing: first });
-  let hidden = 0, drawn = 0;
+  let hidden = 0, drawn = 0, outside = 0, near = 0;
   for (const step of STEPS) {
     players.forEach((p, i) => {
       const door = doors[i];
@@ -210,13 +210,16 @@ async function run(tier: Tier, taa = false): Promise<void> {
     if (step.slit) check(`${label}: ${step.name}: something shows through it`, through > 0, { rows: through });
     check(`${label}: ${step.name}: same picture`, worst === 0, { differing: worst });
     const s = on.culling!.stats;
-    if (s !== null) { hidden = Math.max(hidden, s.hidden); drawn = Math.max(drawn, s.drawnEarly); }
+    hidden = Math.max(hidden, s.hidden); drawn = Math.max(drawn, s.drawnEarly);
+    outside = Math.max(outside, s.outside); near = Math.max(near, s.keptNear);
   }
   const state = on.culling!.stats;
   if (backend === 'webgl2') {
     check(`${label}: WebGL 2 says it draws the ordinary way`, !state.active && state.reason === 'webgl2', { reason: state.reason });
   } else {
     check(`${label}: instances were hidden and drawn early`, hidden > 100 && drawn > 0, { hidden, drawn, groups: state.groups });
+    // The floor reaches behind the camera, so its box has no rectangle on the screen: it is kept, and the picture has it.
+    check(`${label}: instances were outside the view, and kept at the near plane`, outside > 0 && near > 0, { outside, near });
   }
 
   // What the diagnostics are given: the records the late cull counted as hidden, once the picture stands still.
@@ -228,6 +231,17 @@ async function run(tier: Tier, taa = false): Promise<void> {
       occluded.length > 0 && Math.abs(occluded.length - state.hidden) <= (taa ? 4 : 0) && listed === occluded.length, {
       read: occluded.length, counted: state.hidden, listed,
     });
+    // In a still picture each instance counts once: outside the view, hidden, or drawn in one of the two phases.
+    const { admitted, drawnEarly, drawnLate } = state, counted = state.outside + state.hidden + drawnEarly + drawnLate;
+    check(`${label}: the counters add up`, admitted > 0 && Math.abs(admitted - counted) <= (taa ? 4 : 0), {
+      admitted, outside: state.outside, hidden: state.hidden, drawnEarly, drawnLate,
+    });
+    // The tier low draws below the canvas's size.
+    const { renderWidth, renderHeight } = on.engine.stats, width = (renderWidth + 1) >> 1, height = (renderHeight + 1) >> 1;
+    check(`${label}: the pyramid goes from half the drawn size to one cell`,
+      state.pyramidWidth === width && state.pyramidHeight === height && state.pyramidLevels === 1 + Math.ceil(Math.log2(Math.max(width, height))), {
+        width: state.pyramidWidth, height: state.pyramidHeight, levels: state.pyramidLevels,
+      });
   }
 
   // A background is drawn in the main pass, over what the two phases left uncovered.
