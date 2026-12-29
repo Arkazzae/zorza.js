@@ -4,6 +4,7 @@
 // bytes that are no Uint8Array, an option of the wrong kind. A module of its own and light: the pack workers' client
 // imports it.
 
+import { positionStepProblem } from '../asset/position-grid.ts';
 import { PackError } from '../asset/pack-format.ts';
 import { BLOCK_FORMAT_INFO, TEXTURE_BLOCK_FORMATS } from '../asset/texture-variant-formats.ts';
 import type { BuildOptions, PackInput } from './build.ts';
@@ -38,12 +39,17 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-export type SceneOptions = Pick<PackInput, 'scene' | 'authored' | 'extras' | 'sharedGeometry'>;
+export type SceneOptions = Pick<PackInput, 'scene' | 'authored' | 'extras' | 'sharedGeometry' | 'positionStep'>;
 
 /** Snapshot by index before loadGlb yields to fetch. The file itself decides the upper bound on scene. */
 export function sceneOptions(input: SceneOptions, path: string): SceneOptions {
-  const { scene, authored, extras, sharedGeometry } = input;
+  const { scene, authored, extras, sharedGeometry, positionStep } = input;
   const out: SceneOptions = {};
+  if (positionStep !== undefined) {
+    const problem = positionStepProblem(positionStep);
+    if (problem !== null) throw new GlbError(`${path}: ${problem}`);
+    out.positionStep = positionStep;
+  }
   if (sharedGeometry !== undefined) {
     if (typeof sharedGeometry !== 'boolean') throw new GlbError(`${path}: sharedGeometry must be a boolean`);
     out.sharedGeometry = sharedGeometry;

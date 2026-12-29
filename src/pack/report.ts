@@ -70,6 +70,7 @@ export function formatStats(stats: PackStats): string {
             `(${share}% of this mesh), ${formatBytes(i.tocBytes)} of TOC`,
         );
       }
+      if (m.positionStep !== undefined) out.push(`    position step: ${metres(m.positionStep)} (1/${1 / m.positionStep} m)`);
       if (m.copies !== undefined) {
         out.push(`    shared geometry: ${m.copies} copies of this mesh, ${formatBytes(m.copies * 48)} of placements before compression`);
       }

@@ -176,7 +176,11 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
     const mo = node >= 0 ? morphOf.get(node) : null;
     const owner = owners?.get(node);
     reservedWork = chargeMesh(glb, parts, `building mesh '${meshName}'`, owners ? reservedWork : 0);
-    const mesh = buildMesh(layout, parts, (m) => warn(`${input.file}: mesh '${meshName}': ${m}`), mo ? { weightRanges: weightRangesOf(mo.defaults, weightKeys.get(node)) } : {});
+    const mesh = buildMesh(layout, parts, (m) => warn(`${input.file}: mesh '${meshName}': ${m}`), {
+      ...(mo ? { weightRanges: weightRangesOf(mo.defaults, weightKeys.get(node)) } : {}),
+      // An impostor's quad turns to the camera about its box, so it keeps its own.
+      ...(input.positionStep === undefined || input.impostor ? {} : { positionStep: input.positionStep }),
+    });
     if (!mesh) {
       warn(`${input.file}: mesh '${meshName}' has no triangles left; skipped`);
       continue;
@@ -253,6 +257,8 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
         indexCount: chunk.indexCount,
         positionOffset: mesh.ranges.positionOffset,
         positionScale: mesh.ranges.positionScale,
+        // Only with a position step, so other packs keep their bytes.
+        ...(mesh.positionStep === undefined ? {} : { positionStep: mesh.positionStep }),
         uv0Offset: mesh.ranges.uv0Offset,
         uv0Scale: mesh.ranges.uv0Scale,
         hasUv0: mesh.hasUv0,
@@ -344,6 +350,7 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
       uv0ErrorTexels: texelError,
       instancedNodes: placements ? 0 : key === unskinnedKey && node < 0 ? instancedNodes : Number(instances > 0),
       instances: placements ? 0 : key === unskinnedKey && node < 0 ? instanceCount : instances,
+      ...(mesh.positionStep === undefined ? {} : { positionStep: mesh.positionStep }),
       // Set only for a mesh kept once, so the stats of other packs are as they were.
       ...(placements ? { copies: placements.length } : {}),
       rawBytes: mesh.chunks.reduce((n, c) => n + c.vertexBytes.length + c.indexBytes.length, 0),

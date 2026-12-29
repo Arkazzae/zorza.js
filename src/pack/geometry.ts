@@ -20,6 +20,7 @@ import {
   MORPH_FLOATS, customSignature, generateTangents, normalizeSourceTangents, quantRangesOf, quantizeStreams,
 } from '../asset/vertex-streams.ts';
 import type { QuantRanges, VertexStreams } from '../asset/vertex-streams.ts';
+import { onGrid, positionGrid } from '../asset/position-grid.ts';
 import { emptyErrors, measureQuantization, type QuantErrors } from './quant-errors.ts';
 import { fail } from '../core/assert.ts';
 import type { SourcePrimitive } from './primitives.ts';
@@ -189,6 +190,8 @@ export interface BuildMeshOptions {
    * mesh with morph targets cover every vertex moved by every target anywhere in its range.
    */
   weightRanges?: ArrayLike<number>;
+  /** PackInput.positionStep, a power of two already checked; a skinned mesh ignores it. */
+  positionStep?: number;
 }
 
 
@@ -222,6 +225,8 @@ export interface BuiltMesh {
   vertexStride: number;
   /** Shared by every chunk, so seams between chunks dequantise identically. */
   ranges: QuantRanges;
+  /** The step the ranges are a grid of (position-grid.ts), when one was asked for. */
+  positionStep?: number;
   hasUv0: boolean;
   hasUv1: boolean;
   /** A part has COLOR_0: uv.zw holds vertex colours in every vertex (VERTEX_OFFSET_COLOR), and hasUv1 is false. */
@@ -503,8 +508,16 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     return { input: p, streams, indices };
   });
 
-  // 2. Quantisation ranges over the whole group.
+  // 2. Quantisation ranges over the whole group. A position step swaps the group's box for one of its grid's; skinned
+  // meshes keep their own, since a posed surface meets nothing exactly.
   const ranges = quantRangesOf(work.map((w) => w.streams));
+  let step: number | undefined;
+  if (options.positionStep !== undefined && layout === 'static') {
+    const grid = positionGrid(ranges.positionOffset, ranges.positionOffset.map((v, c) => v + ranges.positionScale[c]), options.positionStep);
+    step = grid.step;
+    ranges.positionOffset = grid.offset;
+    ranges.positionScale = grid.scale;
+  }
   const hasUv0 = work.some((w) => w.streams.uv0);
   // Vertex colours take uv.zw for the whole mesh (parts without COLOR_0 get white), so the lightmap
   // UV of any of its parts cannot be kept: COLOR_0 is what the file shows, TEXCOORD_1 as a lightmap
@@ -643,6 +656,17 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
         }
       }
     }
+    // On a grid the culling box is that of the rounded positions; a morphed mesh's reach rounds outward.
+    if (step !== undefined) {
+      for (let c = 0; c < 3; c++) {
+        bmin[c] = onGrid(bmin[c], step);
+        bmax[c] = onGrid(bmax[c], step);
+        if (morph) {
+          mmin[c] = Math.floor(mmin[c] / step) * step + 0;
+          mmax[c] = Math.ceil(mmax[c] / step) * step + 0;
+        }
+      }
+    }
     prepared.push({
       name: w.input.prim.name,
       material: w.input.material,
@@ -728,6 +752,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     layout,
     vertexStride: stride,
     ranges,
+    ...(step === undefined ? {} : { positionStep: step }),
     hasUv0,
     hasUv1,
     hasColor,

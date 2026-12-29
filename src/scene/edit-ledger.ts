@@ -270,8 +270,18 @@ export function updateMesh(l: EditLedger, index: number, desc: MeshDesc, ctx: Le
   // A mutable mesh with vertex attributes, or one with morph targets, is never merged.
   const merged = old.attributes !== '' ? '' : describeStaticsOf(l, s => s.desc.mesh === index && s.desc.merge !== false);
   if (merged !== '') fail(`${where} is merged into static geometry (${merged}); place it with merge: false to update its vertices`);
-  ctx.checks?.mesh?.(desc, index, l.materials.length);
-  l.meshes[index] = { ...old, desc };
+  // A mesh on a shared grid is culled by the box of its vertices, which an update keeps as it keeps the other boxes.
+  const step = o.positionStep;
+  let kept = desc;
+  if (step) {
+    const lo = desc.boundsMin, hi = desc.boundsMax;
+    if (!lo || !hi || !o.boundsMin || !o.boundsMax || [0, 1, 2].some((k) => lo[k] < o.boundsMin![k] || hi[k] > o.boundsMax![k])) {
+      fail(`${where}: the vertices leave the box the mesh is culled by (boundsMin to boundsMax); give the mesh wider bounds when you add it, or use replaceMesh`);
+    }
+    kept = { ...desc, positionStep: step, boundsMin: o.boundsMin, boundsMax: o.boundsMax };
+  }
+  ctx.checks?.mesh?.(kept, index, l.materials.length);
+  l.meshes[index] = { ...old, desc: kept };
 }
 
 /** What a replacement or an update keeps: name, layout, submeshes and their materials, geometry features; no morph. */

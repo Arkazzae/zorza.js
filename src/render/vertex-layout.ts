@@ -12,6 +12,7 @@
 // sign (0 → −1, 1 → +1). normalTangent holds octahedral normal and tangent.
 // uv.xy is uv0 quantised to the mesh UV range, uv.zw is the lightmap UV.
 
+import { gridCorner } from '../asset/position-grid.ts';
 import { encodeSnorm16, decode as octDecode, fromSnorm16 } from '../core/math/octahedral.ts';
 import type { VertexLayoutName } from '../scene-contract/content-types.ts';
 import { roundStep } from '../core/math/round-step.ts';
@@ -69,6 +70,8 @@ export interface EncodedVertices {
   bytes: Uint8Array;
   aabbMin: number[];
   aabbMax: number[];
+  /** Set by encodeSteps with a step. */
+  grid?: { positionStep: number; boundsMin: number[]; boundsMax: number[] };
   uvMin: number[];
   uvMax: number[];
 }
@@ -91,8 +94,12 @@ export function encodeVertices(layout: VertexLayoutName, s: VertexStreams): Enco
   return drain(encodeSteps(layout, s));
 }
 
-/** encodeVertices in steps of 2,048 vertices, for a scene edit's merge, which frames run between. */
-export function* encodeSteps(layout: VertexLayoutName, s: VertexStreams): Generator<void, EncodedVertices> {
+/**
+ * encodeVertices in steps of 2,048 vertices, for a scene edit's merge, which frames run between. With `step`, positions
+ * are rounded to its multiples in a box of 65,535 of them (of twice as many, and so on, where the box does not fit),
+ * and `grid` gives the fields such a mesh has: a merged mesh keeps the grid of the meshes in it (asset/position-grid.ts).
+ */
+export function* encodeSteps(layout: VertexLayoutName, s: VertexStreams, step = 0): Generator<void, EncodedVertices> {
   const n = s.count;
   const stride = strideOf(layout);
   const bytes = new Uint8Array(n * stride);
@@ -114,6 +121,14 @@ export function* encodeSteps(layout: VertexLayoutName, s: VertexStreams): Genera
     }
   }
   if (n === 0) { lo.fill(0); hi.fill(0); uvLo.fill(0); uvHi.fill(0); }
+  let grid: EncodedVertices['grid'];
+  if (step) {
+    // One step for all three axes: the meshes', doubled until the widest fits.
+    while (lo.some((v, k) => (hi[k] - v) / step > 65534)) step *= 2;
+    const snap = (v: number): number => roundStep(v / step) * step;
+    grid = { positionStep: step, boundsMin: lo.map(snap), boundsMax: hi.map(snap) };
+    for (let k = 0; k < 3; k++) hi[k] = (lo[k] = gridCorner(grid.boundsMin[k] / step, grid.boundsMax[k] / step) * step) + 65535 * step;
+  }
   const inv = [0, 0, 0], uvInv = [0, 0];
   for (let k = 0; k < 3; k++) inv[k] = hi[k] > lo[k] ? 1 / (hi[k] - lo[k]) : 0;
   for (let k = 0; k < 2; k++) uvInv[k] = uvHi[k] > uvLo[k] ? 1 / (uvHi[k] - uvLo[k]) : 0;
@@ -149,7 +164,7 @@ export function* encodeSteps(layout: VertexLayoutName, s: VertexStreams): Genera
       if (sum > 0) bytes[b + 28 + largest] += 255 - total;
     }
   }
-  return { bytes, aabbMin: lo, aabbMax: hi, uvMin: uvLo, uvMax: uvHi };
+  return { bytes, aabbMin: lo, aabbMax: hi, uvMin: uvLo, uvMax: uvHi, grid };
 }
 
 /** Inverse of encodeVertices (up to quantisation). Load/tool time only. */

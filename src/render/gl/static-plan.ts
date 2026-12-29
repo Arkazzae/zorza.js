@@ -38,10 +38,12 @@ export interface GlStaticPlan {
 
 /** A merged mesh centred on its box: the box moved by −centre (the vertex bytes are relative to it), and the centre. */
 function centred(m: MeshDesc, at: Float64Array, k: number): MeshDesc {
-  const lo = m.aabbMin, hi = m.aabbMax;
+  // The box it is culled by, whose centre lies on half the grid of a mesh with a position step.
+  const lo = m.boundsMin ?? m.aabbMin, hi = m.boundsMax ?? m.aabbMax;
   const c = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
   at[k * 3] = c[0]; at[k * 3 + 1] = c[1]; at[k * 3 + 2] = c[2];
-  return { ...m, aabbMin: [lo[0] - c[0], lo[1] - c[1], lo[2] - c[2]], aabbMax: [hi[0] - c[0], hi[1] - c[1], hi[2] - c[2]] };
+  const move = (v: ArrayLike<number>): number[] => [v[0] - c[0], v[1] - c[1], v[2] - c[2]];
+  return { ...m, aabbMin: move(m.aabbMin), aabbMax: move(m.aabbMax), ...(m.boundsMin ? { boundsMin: move(lo), boundsMax: move(hi) } : {}) };
 }
 
 /** WebGL 2's statics, planned (merged per chunk and material when `merge`). */

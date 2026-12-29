@@ -75,6 +75,7 @@ async function scaled(mesh: MeshDesc, axes: readonly number[], slicer: EditSlice
       }
     }
   }
-  const { boundsMin: _min, boundsMax: _max, stretch: _stretch, ...rest } = mesh;
+  // A baked scale rounds again, on the box of the result.
+  const { boundsMin: _min, boundsMax: _max, positionStep: _step, stretch: _stretch, ...rest } = mesh;
   return { ...rest, vertices: enc.bytes, indices, aabbMin: enc.aabbMin, aabbMax: enc.aabbMax, uvMin: enc.uvMin, uvMax: enc.uvMax };
 }

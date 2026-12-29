@@ -86,11 +86,18 @@ export interface MeshDesc {
   readonly aabbMin: ArrayLike<number>;
   readonly aabbMax: ArrayLike<number>;
   /**
-   * Box that holds the mesh wherever it can be drawn, when that is more than
+   * Set when the positions are multiples of this step (buildAlignedMesh, PackInput.positionStep): aabbMin to
+   * aabbMax is then 65,535 steps, far wider than the mesh, and boundsMin/boundsMax are the box it is culled by.
+   */
+  readonly positionStep?: number;
+  /**
+   * Box that holds the mesh wherever it can be drawn, when that is not
    * the box above: a skinned mesh under its clips (the packer measures every
-   * clip pose, ARCHITECTURE.md §8). Dynamic instances are culled with the
+   * clip pose, ARCHITECTURE.md §8), or a mesh with a position step, whose own
+   * box is much tighter. Dynamic instances are culled with the
    * sphere around it; absent, with the sphere around the dequantisation box.
-   * Both or neither. Joints moved beyond the clips (IK, look-at, springs,
+   * Both or neither. Code that moves a mesh with a position step by changing
+   * aabbMin and aabbMax moves these with them. Joints moved beyond the clips (IK, look-at, springs,
    * blends and layers that reach poses no clip contains) are not known when
    * packing: a game that does that widens the box before createScene.
    */

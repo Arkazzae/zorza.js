@@ -16,7 +16,9 @@ export function warnUnfadedBlends(content: SceneContent, boxes: readonly { reado
     if (material === undefined) continue;
     // The centre of the mesh's box, scaled, turned by the static's quaternion and moved to it.
     const k = s.scale ?? 1, scale = typeof k === 'number' ? [k, k, k] : k;
-    const [x, y, z] = [0, 1, 2].map((a) => (mesh.aabbMin[a] + mesh.aabbMax[a]) * 0.5 * scale[a]);
+    // On a shared grid the decode box is far wider than the mesh, whose own box is the one with a centre to speak of.
+    const lo = mesh.positionStep && mesh.boundsMin || mesh.aabbMin, hi = mesh.positionStep && mesh.boundsMax || mesh.aabbMax;
+    const [x, y, z] = [0, 1, 2].map((a) => (lo[a] + hi[a]) * 0.5 * scale[a]);
     const [qx, qy, qz, qw] = Array.from(s.rotation ?? [0, 0, 0, 1]), length = Math.hypot(qx, qy, qz, qw);
     const u = qx / length, v = qy / length, w = qz / length, r = qw / length;
     const tx = 2 * (v * z - w * y), ty = 2 * (w * x - u * z), tz = 2 * (u * y - v * x);
