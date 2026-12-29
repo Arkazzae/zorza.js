@@ -6,6 +6,7 @@ import type { GpuMemory } from '../gpu/resources.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
 import type { GpuMedium, VolumeHookScene } from '../render/volume-hook.ts';
 import { BLOCK_FLOATS, mediumWgsl } from './compose.ts';
+import { holdTexture } from '../render/texture-holders.ts';
 import { sceneTextureOf, writeMediumBlock, type MediumDefinition, type MediumState } from './definition.ts';
 
 const FRAGMENT = 2;
@@ -29,6 +30,7 @@ export function gpuMedium(def: MediumDefinition, state: MediumState, cache: Pipe
     layout,
     wgsl: (march) => mediumWgsl(march, def.wgsl, def.params, def.textures),
     bind(memory: GpuMemory) {
+      for (const t of def.textures) holdTexture(scene.textures, t.index, `volume hook ${def.name}`, true);
       const block = new Float32Array(BLOCK_FLOATS);
       const buffer = createBuffer(device, memory, `volume hook ${def.name}`, block.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
       const samplers = def.textures.map((t) => {

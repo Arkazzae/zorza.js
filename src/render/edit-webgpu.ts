@@ -63,7 +63,7 @@ import { prepareHookStreams, publishHookStreams, releasePageStreams } from './ed
 import { checkImpostorEdit } from './impostor-checks.ts';
 import { fitStateMaps, gpuTextures, openGpuStates } from './lobes.ts';
 import { declaresStates } from './material-states.ts';
-import { checkViewTargetEdit, editedStaticTargets, noteEditedStatics, noteEditedTargets } from './view-edits.ts';
+import { checkHeldTextureEdit, checkViewTargetEdit, editedStaticTargets, noteEditedStatics, noteEditedTargets } from './view-edits.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */
 export const WEBGPU_EDIT_FIELDS: readonly EditField[] = [
@@ -501,6 +501,7 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     checkImpostorEdit(plan, scene.edits.meshes, scene.edits.materials);
     // It keeps the scene's view targets as its build recorded them (view-edits.ts).
     checkViewTargetEdit(plan, new Set(scene.viewTargets.map((t) => t.index)));
+    checkHeldTextureEdit(plan, scene.textures, scene.edits.textures);
   }
   const mem = createMemory(scene.mem);
   try {

@@ -41,13 +41,13 @@ export async function createParticles(r: Renderer, rs: RenderScene, descs: Parti
   const system = createParticleSystem(kinds, rs.dynamic, r.stats.particles, writer, gpu.pipelineNames) as ParticleSystem;
   (system as { encode: SceneEffects['encode'] }).encode = (p, targets, depth) => {
     const st = system.debug;
-    if (st !== null) encodeDraws(st, gpu, p, targets, depth, rs.volumes?.fadeGroup);
+    if (st !== null) encodeDraws(st, gpu, rs.textures, p, targets, depth, rs.volumes?.fadeGroup);
   };
   return system;
 }
 
 /** The frame's draws at the end of the main pass (forward-pass.ts LateDraws). */
-function encodeDraws(st: SystemState, gpu: ParticleGpu, p: GPURenderPassEncoder, t: RenderTargets, depth: boolean, fadeGroup?: () => GPUBindGroup): void {
+function encodeDraws(st: SystemState, gpu: ParticleGpu, textures: RenderScene['textures'], p: GPURenderPassEncoder, t: RenderTargets, depth: boolean, fadeGroup?: () => GPUBindGroup): void {
   const n = st.drawN;
   if (n === 0) return;
   const softOk = depth && t.sceneDepthView !== null && gpu.depthLayout !== null;
@@ -67,7 +67,12 @@ function encodeDraws(st: SystemState, gpu: ParticleGpu, p: GPURenderPassEncoder,
     }
     const pipeline = soft ? kg.softPipeline! : kg.pipeline;
     if (pipeline !== lastPipeline) { p.setPipeline(pipeline); lastPipeline = pipeline; }
-    if (k !== lastKind) { p.setBindGroup(1, kg.group); lastKind = k; }
+    if (k !== lastKind) {
+      // Only after an edit replaced the sprite.
+      if (kg.texture >= 0 && textures[kg.texture] !== kg.sprite) { kg.sprite = textures[kg.texture]; kg.group = kg.bind(); }
+      p.setBindGroup(1, kg.group);
+      lastKind = k;
+    }
     p.draw(4, st.drawCount[i], 0, st.drawFirst[i]);
   }
 }

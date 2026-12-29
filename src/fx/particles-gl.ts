@@ -11,9 +11,10 @@
 // them through GlRenderScene.effects (gl/scene.ts GlSceneEffects); this module loads no WGSL.
 
 import { checkSceneOpen } from '../render/backend.ts';
+import { holdTexture } from '../render/texture-holders.ts';
 import { fail } from '../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../gpu/gl.ts';
-import type { GlBuffer, GlTexture, GpuMemory } from '../gpu/resources.ts';
+import type { GlBuffer, GpuMemory } from '../gpu/resources.ts';
 import { createGlBuffer } from '../gpu/resources-gl.ts';
 import { FrameStruct } from '../render/material-layout.ts';
 import { PARTICLE_RECORD_FLOATS, ParticleFrameStruct, ParticleKindStruct } from '../render/particle-layout.ts';
@@ -45,7 +46,8 @@ interface KindGl {
   readonly records: GlTable;
   readonly order: GlTable | null;
   readonly params: GlBuffer;
-  readonly sprite: GlTexture | null;
+  /** The kind's scene texture, read from the scene at each draw as a scene edit may replace it; −1: none. */
+  readonly texture: number;
   readonly program: GlParticleProgram;
   readonly volumeFade: boolean;
   /** A soft kind's twin that fades against part A's depth; null for the others. */
@@ -123,9 +125,10 @@ export async function createGlParticles(
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, k.params);
     const sprite = k.features.textured ? scene.textures[k.texture] ?? fail(`particles: kind ${k.name}'s texture ${k.texture} is not in the scene`) : null;
     if (sprite?.target !== undefined) fail(`particles: kind ${k.name}'s texture ${k.texture} is a typed texture; a sprite takes a 2D one`);
+    if (sprite !== null) holdTexture(scene.textures, k.texture, `particle kind '${k.name}'`, true);
     const soft = softOptions[i];
     return {
-      records, order, params, sprite, volumeFade: options[i].volumeFade === true, program: programs.particles.get(particleKey(options[i]))!,
+      records, order, params, texture: k.features.textured ? k.texture : -1, volumeFade: options[i].volumeFade === true, program: programs.particles.get(particleKey(options[i]))!,
       softProgram: soft !== null ? programs.particles.get(particleKey(soft))! : null,
       lit: k.features.lit,
     };
@@ -188,9 +191,9 @@ export async function createGlParticles(
           gl.activeTexture(gl.TEXTURE0 + UNIT_PARTICLE_ORDER);
           gl.bindTexture(gl.TEXTURE_2D, kg.order.texture.handle);
         }
-        if (kg.sprite !== null) {
+        if (kg.texture >= 0) {
           gl.activeTexture(gl.TEXTURE0 + UNIT_PARTICLE_SPRITE);
-          gl.bindTexture(gl.TEXTURE_2D, kg.sprite.handle);
+          gl.bindTexture(gl.TEXTURE_2D, scene.textures[kg.texture]!.handle);
           gl.bindSampler(UNIT_PARTICLE_SPRITE, host.sampler);
         }
       }
