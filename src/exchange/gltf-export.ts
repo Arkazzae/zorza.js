@@ -551,6 +551,12 @@ function material(ctx: Context, index: number, tint: readonly number[] | null): 
   if (m.impostor !== undefined) lose('impostor', 'impostor rendering is not written');
   if (m.volumeFade === true) lose('volumeFade', 'volume fading is not written');
   if (m.fog === false) lose('fog', 'the exemption from fog is not written');
+  const bias = m.depthBias;
+  if (typeof bias === 'number' ? bias !== 0 : bias?.constant || bias?.slope) lose('depthBias', 'a depth bias is not written');
+  if (m.depthTest === false) lose('depthTest', 'drawing without a depth test is not written');
+  if (m.depthWrite === true && m.alphaMode !== 'opaque' && m.alphaMode !== 'mask') lose('depthWrite', 'writing the depth of a blended surface is not written');
+  if (m.alphaToCoverage === true) lose('alphaToCoverage', 'alpha to coverage is not written');
+  if (m.alphaHash === true) lose('alphaHash', 'the dithered cut is written as a cut at alphaCutoff');
   if ((m.animatedUv?.length ?? 0) > 0) lose('animatedUv', 'texture transform animation is not written');
 
   const color = rgb(m.color, 'color');
