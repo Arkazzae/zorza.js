@@ -6,9 +6,9 @@
 //   const door = audio.play('door/open', { volume: 0.8 });   // door.volume = 0.5; door.stop({ fade: 0.2 })
 //   …each frame: audio.setListenerFromView(camera.view); audio.update(dt);
 //
-// Music, dialogue and rooms are asked for by name (createMusic, createDialogue, createRooms, createListeners), so a game that only plays
-// sounds does not download them. The module never fetches on its own initiative and needs nothing from the host page:
-// the game passes URLs (or bytes) and the host volume.
+// Music, dialogue, rooms and further listeners are asked for by name (createMusic, createDialogue, createRooms,
+// createListeners), so a game that only plays sounds does not download them. The module never fetches on its own
+// initiative and needs nothing from the host page: the game passes URLs (or bytes) and the host volume.
 
 import { EngineError } from '../core/assert.ts';
 import { AudioEngine } from './audio.ts';

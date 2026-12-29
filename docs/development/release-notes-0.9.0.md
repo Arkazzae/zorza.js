@@ -70,6 +70,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **[Breaking things](../reference/api/physics.md).** `removeColliders(ids)` takes any number of shapes off a body with one update of its mass, and what stays moves on as before. Falling rubble costs less: with 60 pieces of wall breaking up over 4,000 buildings, the mean step takes 1.6 ms instead of 2.6.
 - **[Digging](../guides/world-streaming-and-edits.md#digging-marching-cubes-chunks).** `zorzajs/marching-cubes` turns a field into a surface that the game changes.
 - **[Sound in rooms](../guides/audio.md#sound-in-rooms).** Up to eight reverbs with a send for each sound, a distance curve, a low-pass, and your answer to what is blocked.
+- **[Sound for several players](../guides/audio.md#sound-for-several-players).** `createListeners(audio)` gives a split screen up to four listeners. A sound in the world plays once, as loud as the player nearest to it hears it.
 
 ## Tools for building
 
