@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   CPU_PHASES, createTrace, exportTrace, GPU_PASSES, findSpike, nearbyOrdinary, readTrace, statistics, summarize, type Trace,
+  analyzeScene,
 } from '../../src/devtools/index.ts';
 import { createStats } from '../../src/render/stats.ts';
 
@@ -69,7 +70,7 @@ test('a full ring keeps the newest rows, and a result for an evicted row is coun
   assert.equal(sample(3, 5), 'stored');
   assert.equal(sample(3, 6), 'duplicate');
   assert.equal(sample(4, 5, 1), 'dropped');
-  assert.equal(sample(4, 0), 'dropped');
+  assert.equal(sample(4, -1), 'dropped');
   assert.equal(sample(4, 5, 0, 2), 'dropped');
   assert.equal(trace.sample({ run: 1, frame: 4, view: 0, beginMs: 100, endMs: 108, spanMs: 8, arrivalFrame: 9 }), 'stored');
   assert.deepEqual(trace.counters, { expired: 1, duplicate: 1, dropped: 3 });
@@ -94,7 +95,7 @@ test('a new run drops late results of the old one, and clear empties everything'
   assert.deepEqual([trace.length, trace.run, trace.counters.dropped, trace.skipped().length], [0, 3, 0, 0]);
 });
 
-test('GPU times stay missing without timers, with a zero span, and readbacks lost between records are counted', () => {
+test('GPU times stay missing without timers, a span of 0 is a time, and readbacks lost between records are counted', () => {
   const trace = createTrace(), s = createStats();
   s.gpuSampleFrame = 1; s.gpuSampleView = 0; s.gpuMs.total = 3;
   s.frame = 2;
@@ -105,12 +106,12 @@ test('GPU times stay missing without timers, with a zero span, and readbacks los
   trace.record(16, s);
   s.frame = 2; s.gpuSampleFrame = 1; s.gpuSampleView = 0; s.gpuMs.total = 0; s.gpuSamples = 1;
   trace.record(32, s);
-  assert.deepEqual([trace.at(0).gpuMs, trace.counters.dropped], [null, 1]);
+  assert.deepEqual([trace.at(0).gpuMs, trace.counters.dropped], [0, 0]);
   s.frame = 3; trace.record(48, s);
   // Three more readbacks finished since, and stats hold only the last.
   s.frame = 4; s.gpuSampleFrame = 3; s.gpuMs.total = 6; s.gpuMs.main = 5; s.gpuSamples = 4;
   trace.record(64, s);
-  assert.equal(trace.counters.dropped, 3);
+  assert.equal(trace.counters.dropped, 2);
   const row = trace.at(2);
   assert.deepEqual([row.gpuMs, row.gpuPassMs.main, row.gpuPassMs.bloom], [6, 5, null]);
 });
@@ -251,4 +252,19 @@ test('readTrace refuses bad input by field', () => {
   assert.throws(() => createTrace({ capacity: 0 }), /capacity/);
   assert.throws(() => createTrace({ warmup: 1.5 }), /warmup/);
   assert.throws(() => trace.at(28), /out of range/);
+});
+
+test('a view timed at 0 keeps its frame among those the percentiles are taken over', async () => {
+  const trace = createTrace({ capacity: 400 }), s = createStats();
+  let now = 0;
+  for (let f = 1; f <= 90; f++) {
+    s.frame = f;
+    for (let view = 0; view < 3; view++) trace.record(now += view === 0 ? 16.7 : 0, s, view);
+    [[0, 6], [3, 8], [8, 8]].forEach(([begin, end], view) => trace.sample({
+      run: 1, frame: f, view, spanMs: end - begin, ...(end > begin ? { beginMs: f * 17 + begin, endMs: f * 17 + end } : {}), arrivalFrame: f,
+    }));
+  }
+  const advice = await analyzeScene({ trace: { rows: trace.frames() } }, { budgetMs: 16 });
+  // The first two overlap, and the third adds nothing: the frame is as long as their union.
+  assert.deepEqual([advice.original.frames, advice.original.p95Ms], [90, 8]);
 });

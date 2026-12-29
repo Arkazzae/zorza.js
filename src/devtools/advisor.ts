@@ -284,8 +284,10 @@ interface Frame {
  * from the first begin to the last end. Without them (WebGL 2's elapsed queries) spans follow one another, so they add.
  */
 function gpuOf(rows: readonly TraceFrame[]): number | null {
-  const measured = rows.filter(r => r.gpuMs !== null);
+  let measured = rows.filter(r => r.gpuMs !== null);
   if (measured.length <= 1) return measured.length === 0 ? null : measured[0].gpuMs;
+  // A span of 0 adds nothing, and arrives without its ends.
+  if (measured.some(r => r.gpuMs! > 0)) measured = measured.filter(r => r.gpuMs! > 0);
   if (measured.every(r => r.gpuBeginMs !== null && r.gpuEndMs !== null)) {
     return Math.max(...measured.map(r => r.gpuEndMs!)) - Math.min(...measured.map(r => r.gpuBeginMs!));
   }
