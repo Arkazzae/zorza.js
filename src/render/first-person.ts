@@ -196,8 +196,9 @@ export class WebGpuLayer {
     this.core = core;
     const glass = core.collect(dyn, scene.arena.geometry, frame, mask);
     const empty = core.items === 0 && core.left === 0;
-    // With one layer and nothing of it in view there is nothing to take out; another's instances may be in view.
-    if (empty && this.layers.layers.length === 1) return run(pass, encoder, world, vis, dyn, dynResources, t);
+    // With one layer and nothing of it in view there is nothing to take out; another's instances may be in view, once an
+    // instance has visibility bits of its own.
+    if (empty && (this.layers.layers.length === 1 || dyn.visibility === null)) return run(pass, encoder, world, vis, dyn, dynResources, t);
     const count = core.strip(dyn, this.layers.owner);
     // A water takes the opaque picture again for the glass it finds in the draw list, which the layer's has just left.
     if (glass) dyn.blendedGlassVisible = true;

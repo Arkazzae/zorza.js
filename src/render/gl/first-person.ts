@@ -129,8 +129,9 @@ export class GlLayer {
     const dyn = scene.dynamic;
     core.collect(dyn, scene.arena.geometry, world, mask);
     const empty = core.items === 0 && core.left === 0;
-    // With one layer and nothing of it in view there is nothing to take out; another's instances may be in view.
-    if (empty && this.layers.layers.length === 1) return;
+    // With one layer and nothing of it in view there is nothing to take out; another's instances may be in view, once an
+    // instance has visibility bits of its own.
+    if (empty && (this.layers.layers.length === 1 || dyn.visibility === null)) return;
     const count = core.strip(dyn, this.layers.owner);
     dyn.stores.write(STORE_ORDER, 0, dyn.drawOrder.buffer, 0, count * 4);
     if (empty) return;
