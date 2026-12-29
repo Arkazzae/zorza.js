@@ -776,7 +776,10 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
   writeGlRectangles(gl, prepared.writes);
   const m = prepared.materials;
   if (m !== null) publishGlMaterials(scene, edits, m, plan);
-  const meshes = prepared.meshes;
+  const meshes = prepared.meshes, clusters = scene.dynamic.centred?.clusters;
+  // A static of a cluster mesh stays at its origin (static-centre.ts).
+  meshes?.descs.forEach((d, k) => { if (d.clusterLod || d.clusterStream) clusters?.add(meshes.indices[k]!); });
+  meshes?.replaced.forEach((p) => { if (p.desc.clusterLod || p.desc.clusterStream) clusters?.add(p.arena); });
   if (meshes !== null) publishGlMeshes(scene, edits, meshes, gl);
   // The vertex updates, into the buffers the arena has now (a larger one this edit made holds the old bytes too).
   for (const u of prepared.updates) {
@@ -799,12 +802,14 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
     // released before the next draw (flushRemovals), so nothing draws it unmirrored.
     const slot = liveSlot(scene.dynamic, h), st = scene.dynamic.st;
     if (st !== null && slot >= 0 && st.mirrored[slot] !== 0) setDynamicScale(scene.dynamic, slot, 1, 1, 1);
+    scene.dynamic.centred?.release(scene.dynamic, scene.arena, slot);
     despawnDynamic(scene.dynamic, h);
     edits.staticHandles.delete(i);
   }
   if (prepared.statics.length > 0) {
     const slots = spawnStatics(scene.dynamic, scene.arena, scene.materials, prepared.statics, prepared.statics.map((_, k) => k));
     slots.forEach((s, k) => edits.staticHandles.set(plan.addStatics.first + k, scene.dynamic.handles[s]));
+    scene.dynamic.centred?.place(scene.dynamic, scene.arena, scene.materials, slots);
   }
   if (scene.shadows.viewCount > 0 && (prepared.statics.length > 0 || plan.removeStatics.length > 0 || (meshes !== null && meshes.replaced.length > 0))) {
     fitGlStaticBounds(scene.shadows.bounds, scene.dynamic, scene.arena, scene.materials);
@@ -919,7 +924,10 @@ function publishGlMeshes(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMesh
     edits.meshes[p.index] = p.desc;
     edits.meshRanges[p.index] = p.ranges;
   }
-  if (m.replacedMarks !== null) refreshMeshRecords(scene.dynamic, a, scene.materials, m.replacedMarks);
+  if (m.replacedMarks !== null) {
+    refreshMeshRecords(scene.dynamic, a, scene.materials, m.replacedMarks);
+    scene.dynamic.centred?.refresh(scene.dynamic, a, scene.materials, m.replacedMarks);
+  }
   m.descs.forEach((desc, k) => {
     const content = m.first + k, at = m.indices[k];
     edits.meshArena[content] = at;

@@ -261,6 +261,8 @@ class Outline implements GlOutline {
       }
       const slots = spawnStatics(set, arena, scene.materials, this.content.statics, indices);
       indices.forEach((index, k) => this.staticSlots.set(index, slots[k]));
+      set.centred = scene.dynamic.centred?.twin();
+      set.centred?.place(set, arena, scene.materials, slots);
       prepareDynamicAt(set, arena, ALL_PLANES, NO_EYE, false, ALL_VISIBILITY);
     } catch (error) {
       this.releaseStatics();
