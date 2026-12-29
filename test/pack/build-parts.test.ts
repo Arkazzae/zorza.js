@@ -22,14 +22,15 @@ const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).di
 const ASTC_6 = "image 'data': 64 × 100 is not a whole number of 6 × 6 blocks; its ASTC variants use 4 × 4 blocks";
 const ASTC_8 = "image 'data': 64 × 100 is not a whole number of 8 × 8 blocks; its ASTC variants use 4 × 4 blocks";
 
-// Digests, sizes and warnings recorded from buildPack at 6577142c, before the split.
+// Digests, sizes and warnings recorded from buildPack at 6577142c, before the split and before 0.9.0 stored large tables
+// of contents compressed, so without that.
 const PINNED: [string, BuildOptions, string, number, string[]][] = [
-  ['bc, astc 6×6, etc2', { compress: ['bc', 'astc', 'etc2'], astcBlock: [6, 6] },
+  ['bc, astc 6×6, etc2', { compressToc: false, compress: ['bc', 'astc', 'etc2'], astcBlock: [6, 6] },
     'f0e9242b09a235f69153903a545064cd58c7d5aa9ef3311a8b4d2a23f4302d17', 99298, [ASTC_6]],
-  ['bc', { compress: ['bc'] }, 'c87a2e3de2d24c94464437547c8114f1f669e198316c479fb896f44382d5afe4', 77566, []],
-  ['etc2', { compress: ['etc2'] }, 'b5ef438381be3a4e7e1a47fa871819cf4d4acaad131a8d8246d1dc4391b2b0af', 78130, []],
-  ['astc 4×4', { compress: ['astc'] }, '19d8466862c095d48206f3b89e69ae7ac137f93e82791a621158829a633443a7', 78308, []],
-  ['astc 8×8', { compress: ['astc'], astcBlock: [8, 8] }, 'dd99af3eb5535d28b5e8f8938fa832b8ffa5fc0c97e49806204384b6dc7bbc43', 73916, [ASTC_8]],
+  ['bc', { compressToc: false, compress: ['bc'] }, 'c87a2e3de2d24c94464437547c8114f1f669e198316c479fb896f44382d5afe4', 77566, []],
+  ['etc2', { compressToc: false, compress: ['etc2'] }, 'b5ef438381be3a4e7e1a47fa871819cf4d4acaad131a8d8246d1dc4391b2b0af', 78130, []],
+  ['astc 4×4', { compressToc: false, compress: ['astc'] }, '19d8466862c095d48206f3b89e69ae7ac137f93e82791a621158829a633443a7', 78308, []],
+  ['astc 8×8', { compressToc: false, compress: ['astc'], astcBlock: [8, 8] }, 'dd99af3eb5535d28b5e8f8938fa832b8ffa5fc0c97e49806204384b6dc7bbc43', 73916, [ASTC_8]],
 ];
 
 /** The three formats with Node's zlib as the codecs: checked against buildPack in the same process only. */
