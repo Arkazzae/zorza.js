@@ -487,6 +487,43 @@ test('every control asks the claim hook first, and remove leaves nothing behind'
   }
 });
 
+test('two controls on one canvas: touch-action comes back with the last of them, in either order', () => {
+  for (const first of [0, 1]) {
+    const canvas = new FakeCanvas();
+    canvas.style.touchAction = 'pan-y';
+    const controls = [createMapControls(createCamera(), canvas.element, {}), createOrbit(createCamera(), canvas.element)];
+    controls[first].remove();
+    controls[first].remove();
+    assert.equal(canvas.style.touchAction, 'none', 'the other still listens');
+    controls[1 - first].remove();
+    assert.equal(canvas.style.touchAction, 'pan-y');
+    // Taken again afterwards, with what the element has by then.
+    canvas.style.touchAction = 'manipulation';
+    createOrbit(createCamera(), canvas.element).remove();
+    assert.equal(canvas.style.touchAction, 'manipulation');
+  }
+});
+
+test('flight: a refused pointer lock is swallowed, and the drag looks around', async () => {
+  const canvas = new FakeCanvas();
+  let asked = 0;
+  Object.assign(canvas, {
+    ownerDocument: { pointerLockElement: null },
+    requestPointerLock: () => { asked++; return Promise.reject(new DOMException('refused', 'SecurityError')); },
+  });
+  const camera = createCamera();
+  const flight = createFlight(camera, canvas.element, { ...still, pointerLock: true });
+  flight.update(0);
+  const before = [...camera.target];
+  canvas.drag(100, 100, 200, 100);
+  flight.update(0);
+  // An unhandled rejection would fail this test once the microtasks have run.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(asked, 1);
+  assert.notDeepEqual([...camera.target], before);
+  flight.remove();
+});
+
 test('flight: a press while the pointer is locked is taken without an exception', () => {
   const canvas = new FakeCanvas();
   // Pointer Events: setPointerCapture throws while the node document has a locked element.

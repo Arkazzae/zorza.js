@@ -391,7 +391,8 @@ function listen(f: FlightControl, element: HTMLElement, keyTarget: EventTarget):
         return true;
       }
       if (!touch && e.button !== 0) return false;
-      if (!touch && f.pointerLock && !locked()) void element.requestPointerLock?.();
+      // A refused lock (a frame without allow-pointer-lock, a press right after Escape) leaves the drag to look around.
+      if (!touch && f.pointerLock && !locked()) (element.requestPointerLock?.() as Promise<void> | undefined)?.catch(() => {});
       f.pointers = 1;
       return true;
     },

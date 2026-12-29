@@ -16,6 +16,7 @@ import { clamp } from '../core/math/scalar.ts';
 import { fail } from '../core/assert.ts';
 import type { PointerClaim } from './pointer-claim.ts';
 import { at, locate } from './pointer-place.ts';
+import { holdTouchAction } from './touch-action.ts';
 
 // Layout of OrbitControl.motion: three blocks of six channels (yaw, pitch, log distance, target x, y, z).
 const INPUT = 0;   // what input asked for and has not reached the pose yet; eased at `damping`
@@ -570,8 +571,7 @@ function listen(o: OrbitControl, element: HTMLElement, keyTarget: EventTarget): 
     done();
   };
 
-  const touchAction = element.style.touchAction;
-  element.style.touchAction = 'none'; // the page must not scroll or zoom under a touch drag
+  const releaseTouchAction = holdTouchAction(element);
   element.addEventListener('pointerdown', down);
   element.addEventListener('pointermove', move);
   element.addEventListener('pointerup', up);
@@ -592,7 +592,7 @@ function listen(o: OrbitControl, element: HTMLElement, keyTarget: EventTarget): 
     for (let s = 0; s < count; s++) if (element.hasPointerCapture(ids[s])) element.releasePointerCapture(ids[s]);
     ids[0] = ids[1] = -1; count = 0; mode = NONE;
     m.fill(0, GLIDE, GLIDE + 6);
-    element.style.touchAction = touchAction;
+    releaseTouchAction();
   };
 }
 

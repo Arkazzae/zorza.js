@@ -16,7 +16,9 @@ engine.start(scene, camera, dt => { map.update(dt); });
 | `createArcball` | `(camera, canvas, options?: ArcballOptions) => Arcball` | Turns around a target with no pole. |
 | `createStereoCamera` | `(options?: StereoCameraOptions) => StereoCamera` | A left and a right camera derived from one, from 0.9.0. |
 
-A bad option throws `EngineError`. `canvas` may be `null` for a camera that only your code moves. `update(dt)` takes seconds, returns whether motion remains and allocates nothing of its own. A flight also returns true while a key, a stick, a trigger, a bumper in free mode or a pointer is held. `remove()` takes every listener off, releases pointer capture and restores `touch-action`; a second call does nothing.
+A bad option throws `EngineError`. `canvas` may be `null` for a camera that only your code moves. `update(dt)` takes seconds, returns whether motion remains and allocates nothing of its own. A flight also returns true while a key, a stick, a trigger, a bumper in free mode or a pointer is held.
+
+`remove()` takes every listener off and releases pointer capture; a second call does nothing. The canvas gets its own `touch-action` back when the last control on it is removed.
 
 ## Flight settings
 
@@ -37,7 +39,7 @@ A drag or one finger looks around. Two fingers move: spread them to go forward, 
 | `enableMove` | `true` | Whether keys, sticks, the wheel and two fingers move. |
 | `enableKeys` | `true` | Whether keys are read. The canvas then needs a `tabindex`, or set `keyTarget`. |
 | `enableGamepad` | `true` | Whether the first connected gamepad is read in `update`. |
-| `pointerLock` | `false` | Whether a mouse press locks the pointer, so the mouse looks without a button. |
+| `pointerLock` | `false` | Whether a mouse press locks the pointer, so the mouse looks without a button. A refused lock leaves drag-to-look; the document's `pointerlockerror` event reports it. |
 | `claimPointer` | `null` | Lets another tool take a pointer first. |
 
 At creation, `position`, `yaw` and `pitch` replace the camera's own pose, `keyTarget` sets where keys are read and `gamepads` replaces `navigator.getGamepads()`. Afterwards read and write `position` (metres), `yaw` and `pitch` (radians) and, in free mode, `orientation`, a camera-to-world quaternion.
