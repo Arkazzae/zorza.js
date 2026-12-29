@@ -549,7 +549,7 @@ export interface AddOptions {
   material?: number | string;
   /** The material of each submesh in order: indices into the scene's materials. @default the mesh's own */
   materials?: readonly number[];
-  /** Whether it draws into shadow maps (blended materials never do). @default true */
+  /** Whether it draws into shadow maps. Blended materials need a hook with positive shadowOpacity. @default true */
   castShadows?: boolean;
   /** Visibility bits: a camera view draws it when they overlap the view's mask. Not 0. @default 1 */
   visibility?: number;
@@ -819,7 +819,7 @@ export class Instance {
   }
 
   /**
-   * Whether it casts shadows; a material that casts none (blended, or a hook's) casts none either way. Takes the truth
+   * Whether it casts shadows. A material that casts none stays out of the maps either way. Takes the truth
    * value. From 0.9.0. @default true
    */
   get castShadows(): boolean { const s = this._slot(); return this._root.dyn!.castShadow[s] !== 0; }

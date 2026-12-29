@@ -85,7 +85,7 @@ Supply either rotation or quaternion. Set `pick` and `stretch` on the mesh befor
 | `visible` | Draw the object, default true. |
 | `material` | Override all parts with one material, default the mesh's own. |
 | `materials` | Override each submesh in order, default the mesh's own. |
-| `castShadows` | Default true. Blended materials never cast shadows. |
+| `castShadows` | Default true. A blended material needs a hook with positive [`shadowOpacity`](shaders-and-hooks.md#partial-shadows) to cast a shadow. |
 | `visibility` | Nonzero bits tested against the camera's or view's mask, default 1. Shadows ignore them. |
 | `lightMask` | Light channel bits, default all. A light reaches the object when the two masks share a bit. |
 | `user` | Three numbers for hooks, default [0, 0, 0]. |

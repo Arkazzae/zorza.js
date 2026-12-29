@@ -42,7 +42,7 @@ A material with a hook, a shader definition, glass or an impostor is drawn witho
 | --- | --- | --- | --- |
 | `'opaque'` | Ignores alpha | Yes | Yes |
 | `'mask'` | Draws where alpha `>= alphaCutoff` and discards elsewhere | Yes | Yes (alpha-tested) |
-| `'blend'` | Mixes the surface with what sits behind it by alpha | No (sorted far-to-near) | No |
+| `'blend'` | Mixes the surface with what sits behind it by alpha | No (sorted far-to-near) | Only with [`shadowOpacity`](../reference/api/shaders-and-hooks.md#partial-shadows) |
 | `'additive'` | Adds `color × alpha` without darkening anything | No (sorted with blend) | No |
 | `'multiply'` | Scales what lies behind by the colour. See [Multiply and premultiplied](#multiply-and-premultiplied). | No (sorted with blend) | No |
 | `'premultiplied'` | As `'blend'`, with a colour already multiplied by alpha | No (sorted with blend) | No |
