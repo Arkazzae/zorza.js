@@ -229,6 +229,8 @@ interface ViewState {
   width: number;
   height: number;
   levelCount: number;
+  /** Where each level lies in its pyramid and how large it is, as the cull uniform takes it. */
+  readonly table: Uint32Array;
   /** The memory scope its buffers are in: the view's, or the scene's. */
   readonly mem: GpuMemory;
   readbacks: { buffer: GPUBuffer; state: 'free' | 'encoded' | 'mapping'; frame: number; of: number; groups: number }[];
@@ -711,7 +713,7 @@ export class Occlusion implements StaticCuller {
     const s: ViewState = {
       uniform, counters, levels, frames: 0, suspended: false, lowSince: 0, turned: 0, version: -1, room: { records: 0, order: 0, groups: 0, chunks: 0 }, sized: [],
       admitted: counters, visible: counters, args: [], order: [], cull: [], drawn: new Map(), bundles: [[], []], covered: new Uint8Array(0), kept: [], waiting: 0, behind: false, pyramid: null, read: null, levelGroups: [], source: null,
-      sourceView: null, width: 0, height: 0, levelCount: 0, mem, readbacks: [], earlyDesc, lateDesc, cullDesc, buildDesc,
+      sourceView: null, width: 0, height: 0, levelCount: 0, table: new Uint32Array(PYRAMID_LEVELS * 4), mem, readbacks: [], earlyDesc, lateDesc, cullDesc, buildDesc,
       timer: undefined, extra: null,
     };
     // Only release() walks this list, and the views of released lists took their buffers with them.
@@ -1081,6 +1083,8 @@ export class Occlusion implements StaticCuller {
     }
     f[40] = s.width; f[41] = s.height; f[42] = s.levelCount; f[43] = this.recordRanges.end;
     this.uu[44] = this.fault.limit;
+    // The uniform's array is every view's: each puts its own pyramid's table in it.
+    this.uu.set(s.table, 48);
   }
 
   private sizePyramid(s: ViewState, t: RenderTargets): void {
@@ -1104,12 +1108,12 @@ export class Occlusion implements StaticCuller {
     }
     if (resized || s.width !== t.renderWidth || s.height !== t.renderHeight) {
       s.width = t.renderWidth; s.height = t.renderHeight;
-      const u = this.uu, levels = this.levelData;
+      const u = s.table, levels = this.levelData;
       let offset = 0, w = (s.width + 1) >> 1, h = (s.height + 1) >> 1, count = 0;
       levels[0] = s.width; levels[1] = s.height; levels[2] = w; levels[3] = h;
-      u.fill(0, 48, 48 + PYRAMID_LEVELS * 4);
+      u.fill(0);
       for (;;) {
-        u[48 + count * 4] = offset; u[49 + count * 4] = w; u[50 + count * 4] = h;
+        u[count * 4] = offset; u[count * 4 + 1] = w; u[count * 4 + 2] = h;
         count++;
         if ((w === 1 && h === 1) || count === PYRAMID_LEVELS) break;
         const next = offset + w * h, nw = (w + 1) >> 1, nh = (h + 1) >> 1;

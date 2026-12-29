@@ -882,3 +882,30 @@ test('a water is drawn in a culled frame too, between the parts of the split mai
     assert.deepEqual(order, ['forward early', 'forward late', 'forward A', 'water', 'forward B']);
   });
 });
+
+test('each view hands the cull the levels of its own depth pyramid', async () => {
+  await withEngine(async (engine, fake) => {
+    const { scene, camera } = await frame(engine);
+    const list = await engine.prepareViews(scene, [{ camera: engine.createCamera(), rect: { x: 0, y: 0, width: 24, height: 40 } }]);
+    const culling = await createOcclusionCulling(scene);
+    inner(culling).budget = Infinity;
+    const device = fake.device() as unknown as GPUDevice, write = device.queue.writeBuffer.bind(device.queue);
+    // What an upload says of the view's size, and of the first level in the table behind it.
+    const uploads: { size: number[]; level: number[] }[] = [];
+    device.queue.writeBuffer = (buffer, offset, data, from?, size?) => {
+      if ((buffer as GPUBuffer & { label: string }).label === 'occlusion uniform') {
+        const f = new Float32Array(data as ArrayBuffer), u = new Uint32Array(data as ArrayBuffer);
+        uploads.push({ size: [f[40], f[41]], level: [u[49], u[50]] });
+      }
+      write(buffer, offset, data, from, size);
+    };
+    let time = 3000;
+    for (let i = 0; i < 2; i++) {
+      engine.frame(scene, camera, time += 16);
+      engine.frameViews(scene, list, time += 16);
+    }
+    engine.frame(scene, camera, time += 16);
+    assert.ok(new Set(uploads.map((u) => u.size.join('x'))).size > 1, 'views of two sizes');
+    for (const u of uploads) assert.deepEqual(u.level, u.size.map((n) => (n + 1) >> 1), `a view of ${u.size.join('x')}`);
+  });
+});
