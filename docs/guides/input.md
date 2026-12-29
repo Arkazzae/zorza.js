@@ -454,4 +454,24 @@ requestAnimationFrame(frame);
 
 `zorzajs/input/raw` has what the names stand for: the control ids (`Key.KeyW`, `MOUSE_LEFT`, `PAD_A`), the records of the event queue (`EV_KEY_DOWN`, `P_X`) and `pushInputEvent`. Use it to read `input.controls` by id or to write events into `input.queue` yourself, for example from a network or a test. A game that reads actions and keys by name does not need it.
 
+```ts
+import { createInput } from 'zorzajs/input';
+import { EV_KEY_DOWN, EV_KEY_UP, Key, pushInputEvent } from 'zorzajs/input/raw';
+
+const input = createInput({ element: document.getElementById('view') as HTMLCanvasElement });
+
+/** Presses or releases W as the keyboard would; the next beginFrame() reads it. */
+function key(down: boolean): void {
+  input.queue.scratch.fill(0);
+  if (down) pushInputEvent(input.queue, EV_KEY_DOWN, Key.KeyW, performance.now(), 4);
+  else pushInputEvent(input.queue, EV_KEY_UP, Key.KeyW, performance.now(), 1);
+}
+
+key(true);
+input.beginFrame();
+console.log(input.controls[Key.KeyW]); // 1 while the key is down
+```
+
+The last argument of `pushInputEvent` is how many numbers of `queue.scratch` the event uses: 4 for a key pressed, 1 for a key released.
+
 Reference: [Input](../reference/api/modules.md#input-zorzajsinput-srcinputindexts), [Binding names](../reference/api/modules.md#binding-names), [Migrating to 0.8.0](migrating-to-0.8.0.md).
