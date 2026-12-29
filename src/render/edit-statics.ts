@@ -26,7 +26,8 @@ import { buildMeshArena, type GeometryTable } from './meshes.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { createDrawList } from './draw-list.ts';
 import { editStaticChunks, planChunk, type StaticChunks } from './static-edits.ts';
-import { staticAxes } from './static-merge.ts';
+import { CULL_HIERARCHY, staticAxes, useHierarchy } from './static-merge.ts';
+import type { ChunkTree } from './cull-tree.ts';
 import { buildStaticWorld, recordShadowBundles, type StaticWorld } from './static-world.ts';
 import { freeArenaMesh, moveMeshRows, placeInArena, type PreparedMeshes } from './edit-arena.ts';
 import { allocateRange, type ArenaRange } from './arena-pages.ts';
@@ -74,6 +75,8 @@ export interface PreparedStatics {
   readonly spawn: readonly { readonly index: number; readonly desc: ResolvedStatic }[];
   /** Content indices of removed statics that the dynamic set draws. */
   readonly despawn: readonly number[];
+  /** The hierarchy's class (cull-tree.ts), loaded when the edit takes a world without one past the count that wants it. */
+  readonly Tree: typeof ChunkTree | null;
 }
 
 
@@ -197,7 +200,10 @@ export async function prepareStatics(
     if (scene.shadows.viewCount > 0) recordShadowBundles(world, r.device, r.shadowPipelines!.depth, scene.shadows.currentGroup!, materials.shadowBindGroups);
     recorded.push({ chunk: c, world, objects: [...mem.owned.keys()].filter((o) => !before.has(o)), merged });
   }
-  return { chunks, recorded, spawn, despawn };
+  // A scene built below the count chose the flat loop; publishStatics cannot wait for a module.
+  const count = Math.max(scene.world.chunkCount, ...recorded.map((c) => c.chunk + 1));
+  const Tree = scene.world.tree === null && useHierarchy(count, CULL_HIERARCHY.chunks) ? (await import('./cull-tree.ts')).ChunkTree : null;
+  return { chunks, recorded, spawn, despawn, Tree };
 }
 
 /** `targets` (morph targets per arena mesh) with zeros up to `n` meshes. */
@@ -278,7 +284,8 @@ export function publishStatics(r: Renderer, scene: RenderScene, p: PreparedStati
   w.totalTriangles = triangles;
   if (b[0] <= b[3]) w.bounds.set(b);
   if (filler !== null) prepareBundleBatches(r.fpass, count, filler);
-  w.tree?.update(w.chunkAabb, count, p.recorded.map((c) => c.chunk));
+  if (w.tree !== null) w.tree.update(w.chunkAabb, count, p.recorded.map((c) => c.chunk));
+  else if (p.Tree !== null) w.tree = new p.Tree(w.chunkAabb, count);
   for (const i of p.despawn) {
     despawnDynamic(scene.dynamic, st.handles.get(i)!);
     st.handles.delete(i);

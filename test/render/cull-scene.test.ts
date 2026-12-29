@@ -187,6 +187,49 @@ test('webgpu: with the chunk tree the camera and every shadow view list the chun
 // --- Cutoffs -----------------------------------------------------------------------------------------------------
 
 /** A unit quad at the origin: its cull sphere is centred on the origin with radius |centre| + half diagonal = √2. */
+test('webgpu: an editable scene that edits take past the count gets the chunk tree, and lists what the flat loop lists', async () => {
+  const fake = installFakeWebGpu(), threshold = CULL_HIERARCHY.chunks;
+  try {
+    const make = async () => {
+      const engine = await createEngine(fake.canvas, { tier: 'high' });
+      const scene = await engine.createScene(content(11, 100), { editable: true, chunkSize: 8 });
+      return { engine, scene, camera: engine.createCamera(), world: (scene.internal as unknown as RenderScene).world };
+    };
+    const grown = await make();
+    const built = grown.world.chunkCount;
+    CULL_HIERARCHY.chunks = built + 20;
+    assert.equal(grown.world.tree, null);
+    const flat = await make();
+    const random = rng(5);
+    const added = Array.from({ length: 60 }, (_, i) => ({ ...unstretched(random), group: 1, position: [300 + i * 16, 0, 0] as [number, number, number] }));
+    await publish(grown.engine, grown.scene, (e) => { e.addStatics(added); });
+    assert.ok(grown.world.chunkCount >= built + 20, `${grown.world.chunkCount} chunks`);
+    assert.ok(grown.world.tree !== null);
+    CULL_HIERARCHY.force = false;
+    await publish(flat.engine, flat.scene, (e) => { e.addStatics(added); });
+    assert.equal(flat.world.tree, null);
+    const views = rng(9);
+    let kept = 0;
+    for (let v = 0; v < 16; v++) {
+      const state = Math.floor(views() * 1e9);
+      for (const side of [flat, grown]) {
+        aim(side.camera, rng(state));
+        side.engine.frame(side.scene, side.camera, 16 * v);
+      }
+      const want = gpuLists(flat.scene);
+      assert.deepEqual(gpuLists(grown.scene), want, `view ${v}`);
+      kept += want.visible.length;
+    }
+    assert.ok(kept > 0);
+    flat.engine.destroy();
+    grown.engine.destroy();
+  } finally {
+    CULL_HIERARCHY.chunks = threshold;
+    CULL_HIERARCHY.force = null;
+    fake.restore();
+  }
+});
+
 const ONE: SceneContent = { meshes: [quad('one', 1)], materials: [{ name: 'a' }], lights: [LIGHTS[0]] };
 
 test('webgl2: a cutoff by distance hides beyond hideBeyond and shows again only within showWithin, from camera views only', async () => {
