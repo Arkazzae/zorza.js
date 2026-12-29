@@ -30,6 +30,12 @@ import { quat } from 'zorzajs/core';
 const turn = quat.fromAxisAngle(quat.create(), [0, 1, 0], Math.PI / 2);
 ```
 
+## Camera position
+
+`camera.position` and `camera.target` are `Float32Array(3)`s in world metres. Set both with `lookAt(camera, ex, ey, ez, tx, ty, tz)`, or write one with an array: `camera.position.set([0, 6, 8])`.
+
+`camera.position.set(x, y, z)` is `Float32Array.set`, which takes an array and an offset. With three numbers it throws a `RangeError` or writes nothing. The `position` of an object in the scene does take `set(x, y, z)`.
+
 ## Depth and clip space
 
 Zorza uses WebGPU NDC (`z` in `[0, 1]`) with **reverse-Z** and an infinite far plane. The near plane maps to `1.0` and infinity maps to `0.0`, which is why `createCamera(fovY, near)` has no `far` argument. An orthographic camera (`projection: 'orthographic'`) keeps reverse-Z between its `near` (`1.0`) and a finite `far` (`0.0`). The depth buffer is `depth32float`, cleared to `0.0`, with compare function `greater-equal`.

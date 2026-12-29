@@ -144,7 +144,9 @@ Without the condition you get the production copy, which production builds use. 
 EngineError: ZEW5LEC crate https://github.com/Arkazzae/zorza.js/blob/v0.8.2/docs/reference/errors.md#zew5lec
 ```
 
-Look up a code in the [error reference](../reference/errors.md). Apart from error messages and shader comments, the two copies are the same code with the same declarations.
+Look up a code in the [error reference](../reference/errors.md). The two copies have the same declarations.
+
+Some checks are in the development copy only, so run your game with it while you write. A misspelt field of a material, such as `colour`, is refused there. The production copy ignores the field and draws the material without it. The hints for option names that an earlier version used are there too.
 
 | Tool | Copy it loads |
 | --- | --- |

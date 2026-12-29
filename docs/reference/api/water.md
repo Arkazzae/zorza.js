@@ -47,6 +47,8 @@ It refuses a scene with fog in `'srgb'` space, a tier whose `knobs.opaqueColor` 
 | `rings` | `{ speed?, wavelength?, life? }`, each above 0 | — | The look of the rings: `speed` 0.6 units a second, `wavelength` 0.15 units, `life` 2.5 seconds |
 | `mirror` | `{ texture, camera }` | — | A mirror view the water reflects, below |
 
+Water shallower than `foam` is all foam, and draws as a pale sheet. For a puddle or another shallow water, set `foam: 0`, or a value under its depth.
+
 A colour is three linear numbers of 0 or more, or `'#rrggbb'` or `'#rgb'`. Reading `bounds`, `outline`, `absorption`, `sky` or `scatter` gives a frozen copy; assign a whole array to change one.
 
 ## Rings

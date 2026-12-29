@@ -49,7 +49,9 @@ The environment is copied, so destroy it at once if nothing else uses it. An env
 
 The smallest box around the point takes its weight. The next smallest takes that part of what is left, and so on, up to eight. What no box takes comes from the scene's environment. The boxes are found and weighed as for [probe boxes](probe-boxes.md#which-box-lights-a-point).
 
-The reflected ray is followed to the wall of the box, and the light is read in the direction of that point from `origin`. So walls sit where the box's faces are. Size the box to the room.
+The reflected ray is followed to the wall of the box, and the light is read in the direction of that point from `origin`. So the reflection shows walls where the box's faces are.
+
+A box has no weight on its own faces. Make the box at least `fade` larger than the room on every side, or the floor and walls that lie on a face take no light from it. A small `fade`, such as 0.1 m, keeps the reflected walls close to the real ones.
 
 Rooms that meet at a doorway must overlap there by their fade width. Two boxes that only touch leave the environment on the shared face.
 
