@@ -248,7 +248,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     scene.add(1, { materials: [bend] });
     draw(scene);
     // The wall has no such attribute: refused where the material is put on it, as createScene and spawn refuse it.
-    assert.throws(() => scene.add(0, { materials: [bend] }), /has a hook that reads vertex attributes mesh 0 does not have/);
+    assert.throws(() => scene.add(0, { materials: [bend] }), /has a hook that reads vertex attributes mesh 0 \(wall\) does not have/);
     await assert.rejects(publish(scene, (e) => { e.addStatics([{ mesh: 0, position: [12, 0, 0], materials: [bend] }]); }),
       new RegExp(`static 3: material ${bend} \\(bend\\): hook 'bend' reads vertex attribute bend \\(f32\\), which mesh wall does not have`));
     await assert.rejects(publish(scene, (e) => { e.addMeshes([quad('bare', bend)]); }),

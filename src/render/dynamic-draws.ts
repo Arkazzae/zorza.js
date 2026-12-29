@@ -1108,6 +1108,23 @@ function noteTargetSampler(set: DynamicSet, material: number, bits: number): voi
   }
 }
 
+/**
+ * The pipeline index of `material` on geometry row `geometry` of `mesh`. A hooked material's word has a custom index
+ * (forward-variants.ts customIndex), given at build for the geometry a hook can take; on other geometry (morph targets
+ * or a secondary UV set) there is none, and a hook that reads vertex attributes needs the row to have their stream.
+ */
+function indexOn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, material: number, geometry: number, mesh: number): number {
+  const word = materials.featuresOf[material] | arena.geometry.features[geometry];
+  const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0;
+  const word2 = materials.features2Of[material];
+  const index = hook !== 0 ? rowIndexOf(set.features!, word, hook, word2, materials.secondaryOf?.[material]) : isOwnIndex(word, word2) ? word : featureIndexOf(set.features!, word, word2);
+  if (index < 0) fail(`spawn: material ${material} (${materials.names[material]}) has a hook, which cannot draw mesh ${mesh}${meshName(arena.names, mesh)}'s geometry yet (morph targets, a secondary UV set or a stretched custom shader)`);
+  if (!hookRowFits(arena, materials, material, geometry)) {
+    fail(`spawn: material ${material} (${materials.names[material]}) has a hook that reads vertex attributes mesh ${mesh}${meshName(arena.names, mesh)} does not have (MeshDesc.attributes)`);
+  }
+  return index;
+}
+
 /** Item `it` becomes submesh `s` of `mesh` on `slot`: its sort key, pipeline and texture set, and its whole record. */
 function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it: number, slot: number, mesh: number, s: number, opts: SpawnOptions): void {
   // The light mask is computed here, not passed in: a value above 2^31 passed to a call that is not inlined is boxed.
@@ -1121,15 +1138,7 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   // The feature word: the material's half and the geometry's. One with nothing above bit 11 is its own index; any
   // other was given one when the scene was built.
   const word = materials.featuresOf[material] | arena.geometry.features[geometry];
-  // A hooked material's word has a custom index (forward-variants.ts customIndex), given at build for the geometry a
-  // hook can take; on other geometry (morph targets or a secondary UV set) there is none.
-  const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0;
-  const word2 = materials.features2Of[material];
-  const index = hook !== 0 ? rowIndexOf(set.features!, word, hook, word2, materials.secondaryOf?.[material]) : isOwnIndex(word, word2) ? word : featureIndexOf(set.features!, word, word2);
-  if (index < 0) fail(`spawn: material ${material} (${materials.names[material]}) has a hook, which cannot draw mesh ${mesh}'s geometry yet (morph targets, a secondary UV set or a stretched custom shader)`);
-  if (!hookRowFits(arena, materials, material, geometry)) {
-    fail(`spawn: material ${material} (${materials.names[material]}) has a hook that reads vertex attributes mesh ${mesh} does not have (MeshDesc.attributes)`);
-  }
+  const index = indexOn(set, arena, materials, material, geometry, mesh);
   const variant = variantOf(index, arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]);
   set.itemGeometry[it] = geometry;
   set.itemVariant[it] = variant;
@@ -1347,6 +1356,9 @@ function checkSpawn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, m
     const material = mats !== undefined && s < mats.length ? mats[s] : arena.geometry.material[g0 + s];
     if (!(material >= 0 && material < materials.alphaOf.length)) fail(`spawn: material ${material} out of range`);
     if (mats !== undefined) checkMaterialOverride(materials, arena.geometry.material[g0 + s], material, `spawn: mesh ${mesh} submesh ${s}`, arena.geometry.features[g0 + s]);
+    // writeItem refuses a hook the row it takes cannot take: asked here too, before anything changes. A bucket kept
+    // for the mesh has passed, and an edit keeps it so (a replacement keeps the attributes its hooks read).
+    if (materials.hookOf !== undefined) indexOn(set, arena, materials, material, (set.st?.listed[mesh] === 1 ? arena.twinGeometry[mesh] : g0) + s, mesh);
   }
   const bucket = bucketOf(set, signatureOf(arena, mesh, mats));
   if (mats === undefined) {
