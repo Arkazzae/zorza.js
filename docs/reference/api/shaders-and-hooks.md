@@ -1,6 +1,6 @@
 # Shaders, hooks, and screen effects API
 
-Portable material hooks, WebGPU custom material definitions, post-pass screen hooks, depth-reading screen hooks, and experimental screen-space water (`createWater`). For core engine, scene, camera, and post APIs, see [Engine](engine.md), [Scene options](scene-options.md), [Scene](scene.md), [Camera, views and labels](camera-and-views.md) and [Post-processing](post-processing.md).
+Portable material hooks, WebGPU custom material definitions, post-pass screen hooks, depth-reading screen hooks. Water is in [its own page](water.md). For core engine, scene, camera, and post APIs, see [Engine](engine.md), [Scene options](scene-options.md), [Scene](scene.md), [Camera, views and labels](camera-and-views.md) and [Post-processing](post-processing.md).
 
 ## Portable shader hooks
 
@@ -354,55 +354,3 @@ A kept output has one copy for each view that runs the passes. It goes by the vi
 [`zorzajs/pass-times`](pass-times.md) gives each pass of a list its GPU time.
 
 Ready-made antialiasing and motion blur passes are in [screen effects](screen-effects.md).
-
-### Water over an opaque bed
-
-> [!WARNING]
-> Screen-space water is experimental. Its options, defaults and picture may change in a minor release, and the limits below apply.
-
-`createWater(options): Water` makes water over an opaque bed and returns at once; its shader loads with the scene. Give it to `engine.createScene` beside `meshes` as `water`. Supply the bed, the banks and obstacles as opaque geometry, with the surface open.
-
-```ts
-import { createWater } from 'zorzajs';
-
-const river = createWater({ bounds: [-3, -18, 3, 10], height: 0.4, reach: 18 });
-const scene = await engine.createScene({ meshes, materials, statics, water: river });
-river.height += 0.1 * dt;
-```
-
-Every option is a field of the returned `Water` with the same name, range and default. A write reaches the next frame, compiles nothing and allocates nothing. A write that changes nothing uploads nothing. A value out of range throws an `EngineError` that names the field, and the field keeps its value.
-
-<!-- members: zorzajs WaterOptions -->
-| Field | Unit and range | Default | What it does |
-| --- | --- | --- | --- |
-| `bounds` | `[minX, minZ, maxX, maxZ]`, world units, each minimum below its maximum | required | The rectangle the surface covers |
-| `height` | world units, finite | `0` | Height of the surface |
-| `waves` | 0 or more | `0.035` | The shader uses scene time to animate the surface normal. `waves` sets the tilt. The surface height stays fixed. Set `0` for a flat mirror. |
-| `reach` | world units, above 0 | `24` | Farthest a reflected ray looks for a surface |
-| `foam` | world units, 0 or more | `0.12` | Depth of water over which foam at a bank or obstacle fades out; `0` turns foam off |
-| `refraction` | 0 to 1 | `0.65` | How far the bed seen through the surface shifts towards where the refracted ray meets it; `0` shows the bed straight behind |
-| `reflectance` | 0 to 1 | `0.0204` | Share of light reflected when seen straight down (Schlick's F0); it rises to 1 at grazing angles |
-| `absorption` | three numbers per world unit, each 0 or more | `[0.58, 0.16, 0.09]` | Absorption of red, green and blue along the path through the water |
-| `sky` | three linear numbers, each 0 or more, or `'#rrggbb'` or `'#rgb'` | `[0.32, 0.51, 0.74]` | Colour reflected where a reflected ray finds no surface, and the tint of light scattered in the water |
-| `reflections` | boolean | `true` | From 0.9.0. `false` skips the search of the screen and reflects `sky` alone; refraction, absorption and foam stay |
-
-Reading `bounds`, `absorption` or `sky` gives a frozen array of linear numbers; assign a whole array to change one.
-
-A `Water` belongs to one live scene. Giving it to a second scene throws; after the first scene's `destroy()` it may be given to another and keeps its numbers.
-
-From 0.9.0 `SceneOptions.screen` beside `water` may be a [list of passes](#screen-pass-lists), or one hook that reads depth, such as `contactLighting()`. Water then runs after the other passes before the temporal resolve. Another single hook throws; put it in a list. `scene.screen` covers the other passes and is null with water alone. It needs scene-linear colour: a scene with fog in `'srgb'` space refuses it.
-
-**Optical model & reflection march:**
-
-- `bounds` is `[minX, minZ, maxX, maxZ]` in world coordinates; the camera looks down onto a horizontal surface.
-- Optical thickness from the bed drives RGB Beer–Lambert attenuation (capped past `ln 1024 ≈ 6.93` over the smallest absorption coefficient), foreground-occlusion tests on refracted points, and vertical-depth shore foam.
-- Reflected rays clip to `reach` and march across the screen in up to 24 growing steps (up to 1/12 of the viewport diagonal), bisecting crossings to a quarter pixel. Rays pass behind nearer foreground occluders (posts, overhanging trunks), though surfaces narrower on screen than the step size can be missed.
-- Where Fresnel reflection weight (outside foam) falls below `1/32` (steep downward angles), the march fades to the linear `sky` color (fading in up to `1/16`), which is also used for screen-edge fades and misses.
-
-Use the [water control](../../../examples/water-check/main.ts) for the mirrored marker, perspective, bed slope, resolution and per-view tests, and [its temporal case](../../../examples/water-check/taa.ts) for water under temporal antialiasing at full and half render scale. It also draws one scene at the origin, at 1 km and at 10 km, and the three images agree to within 1% of their pixels. A mirror scene at `reach` 10 and 1000, and absorbing water at `reach` 0.05 and 1000, give identical images. When a near-plane sample starts underwater, absorption and in-scattering apply up to the nearest visible surface, side wall or waterline. The model omits internal reflection. A single depth layer cannot resolve overlapping transparent surfaces, curved waterfall sheets or a hidden reflector. Output alpha is unchanged. For a reflection that must show objects outside the main view use a separate camera and a view texture.
-
-The water is a [hook with depth](#depth-in-a-screen-hook), so it runs before the temporal resolve, depth of field and bloom, and those stages treat it as part of the scene. This has two limits:
-
-- Blended surfaces, particles and volumetric media are drawn before the water and are part of the color it reads. The water treats them as bed: it tints and refracts them as if they lay at the depth of the bed behind them.
-- The water writes no depth. Depth of field therefore blurs the water surface by the depth of the bed under it, not by the depth of the surface.
-

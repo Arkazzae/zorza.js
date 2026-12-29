@@ -297,6 +297,16 @@
       "api": [{ "pages": ["reference/api/tone"] }]
     },
     {
+      "id": "water",
+      "name": "Water",
+      "import": "zorzajs/water",
+      "importLine": "import { createWaters } from 'zorzajs/water';",
+      "summary": "Flat waters of any outline that refract their bed, reflect the scene and take rings from the game.",
+      "source": "docs/reference/api/water.md",
+      "guides": [{ "pages": [{ "doc": "guides/water-and-atmosphere", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/water"] }]
+    },
+    {
       "id": "probe-boxes",
       "name": "Probe boxes",
       "import": "zorzajs/probe-boxes",
