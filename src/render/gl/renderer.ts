@@ -582,10 +582,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, 0);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels - 1);
       if (!mipsProbed) {
-        // Once: WebGL refuses a draw it takes for a feedback loop (INVALID_OPERATION) instead of drawing it.
+        // Once: WebGL refuses a draw it takes for a feedback loop (INVALID_OPERATION) instead of drawing it. Another
+        // flag is a leftover: Chrome 158 leaves one behind a program deleted while it compiled.
         mipsProbed = true;
         const error = gl.getError();
-        if (error !== gl.NO_ERROR) reportFrame(`glass mip chain: WebGL error 0x${error.toString(16)}; rough glass may look sharp`);
+        if (error === gl.INVALID_OPERATION) reportFrame(`glass mip chain: WebGL error 0x${error.toString(16)}; rough glass may look sharp`);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
       gl.viewport(0, 0, rw, rh);
