@@ -370,14 +370,23 @@ export class JointStore {
     frameAxes(fB, bx);
   }
 
+  /**
+   * Applies the impulses carried from the last substep. One that alone would
+   * push each dynamic body of its joint past CARRY_LIMIT times the world's
+   * speed limits is dropped: on joints that cannot be satisfied it grows from
+   * step to step until the state is no longer finite. The check only reads, so
+   * any other joint is applied unchanged.
+   */
   warmStart(w: World): void {
     const high = this.meta[0], I = this.impulse;
+    const maxV = CARRY_LIMIT * w.config.maxLinearSpeed, maxW = CARRY_LIMIT * w.config.maxAngularSpeed;
     bind(w);
     for (let j = 0; j < high; j++) {
       if (!this.active(w, j)) continue;
       this.frames(w, j);
       const o = NIMP * j, t = this.type[j];
       const a = this.bodyA[j], b = this.bodyB[j];
+      keepVelocities(a, b);
       if (t === JOINT_FIXED || t === JOINT_BALL || t === JOINT_HINGE || t === JOINT_CONE) {
         IMP[0] = I[o + I_P]; IMP[1] = I[o + I_P + 1]; IMP[2] = I[o + I_P + 2];
         applyLinear(a, b, rA);
@@ -415,6 +424,10 @@ export class JointStore {
         if (s !== 0) { swingAxis(); IMP[0] = -sw[0] * s; IMP[1] = -sw[1] * s; IMP[2] = -sw[2] * s; applyAngular(a, b); }
         const tw = I[o + I_TWLO] - I[o + I_TWHI];
         if (tw !== 0) { IMP[0] = bx[0] * tw; IMP[1] = bx[1] * tw; IMP[2] = bx[2] * tw; applyAngular(a, b); }
+      }
+      if (!held(0, a, maxV, maxW) && !held(6, b, maxV, maxW)) {
+        restoreVelocities(a, b);
+        I.fill(0, o, o + NIMP);
       }
     }
   }
@@ -1157,6 +1170,36 @@ function applyLinear(a: number, b: number, ra: Float64Array): void {
   vel[o + 3] += iw[o] * tx + iw[o + 3] * ty + iw[o + 4] * tz;
   vel[o + 4] += iw[o + 3] * tx + iw[o + 1] * ty + iw[o + 5] * tz;
   vel[o + 5] += iw[o + 4] * tx + iw[o + 5] * ty + iw[o + 2] * tz;
+}
+
+/**
+ * How many times the speed limits a carried impulse may change a body's speed.
+ * Not 1: in a hard landing a ragdoll's joints carry impulses that alone turn a
+ * limb over thirty times faster than the limit, and the other joints cancel it.
+ */
+const CARRY_LIMIT = 100;
+
+/** Velocities of a joint's two bodies before its carried impulse. */
+const was = new Float64Array(12);
+
+function keepVelocities(a: number, b: number): void {
+  for (let k = 0; k < 6; k++) { was[k] = vel[6 * a + k]; was[6 + k] = vel[6 * b + k]; }
+}
+
+function restoreVelocities(a: number, b: number): void {
+  for (let k = 0; k < 6; k++) { vel[6 * a + k] = was[k]; vel[6 * b + k] = was[6 + k]; }
+}
+
+/**
+ * Whether body `i` is dynamic and changed by no more than the limits since
+ * keepVelocities (false for a change that is not a number).
+ */
+function held(at: number, i: number, maxV: number, maxW: number): boolean {
+  if (btype[i] !== BODY_DYNAMIC) return false;
+  const o = 6 * i;
+  const x = vel[o] - was[at], y = vel[o + 1] - was[at + 1], z = vel[o + 2] - was[at + 2];
+  const u = vel[o + 3] - was[at + 3], v = vel[o + 4] - was[at + 4], t = vel[o + 5] - was[at + 5];
+  return x * x + y * y + z * z <= maxV * maxV && u * u + v * v + t * t <= maxW * maxW;
 }
 
 /** Angular impulse IMP: −IMP on A, +IMP on B. */
