@@ -274,3 +274,25 @@ test('frames with a director that fades and moves stay within the heap measureme
   t.diagnostic(result.stdout.trim());
   assert.equal(result.status, 0, result.stderr);
 });
+
+test('a list of cameras lights the shadows of every room one of them stands in', async () => {
+  // Twelve slots: eight for spots, four for points; the two first holders are in rooms 0 to 5.
+  const { r, scene, camera, lamps } = await setUp(corridor(8, 4), 8);
+  try {
+    const director = createShadowDirector(scene, { candidates: lamps, reach: (l) => l.alive });
+    const other = r.engine.createCamera();
+    // One player in the middle of room 10, one in the middle of room 20, each looking along the corridor.
+    lookAt(camera, 10 * ROOM + 6, 1.6, 0, 10 * ROOM + 12, 1.6, 0);
+    lookAt(other, 20 * ROOM + 6, 1.6, 0, 20 * ROOM + 12, 1.6, 0);
+    const players = [camera, other];
+    for (let i = 0; i < 1200; i++) director.update(players, DT);
+    const rooms = lamps.filter((l) => hasShadow(scene, l)).map((l) => Number(/^r(\d+)k/.exec(l.name!)![1]));
+    const near = (room: number): number => rooms.filter((n) => Math.abs(n - room) <= 1).length;
+    assert.ok(near(10) >= 4 && near(20) >= 4, `rooms holding shadows: ${rooms.join(' ')}`);
+    assert.equal(near(10) + near(20), rooms.length);
+    // One camera alone takes them all to its own room again.
+    for (let i = 0; i < 1200; i++) director.update([camera], DT);
+    assert.equal(lamps.filter((l) => hasShadow(scene, l) && Math.abs(Number(/^r(\d+)k/.exec(l.name!)![1]) - 10) <= 1).length, rooms.length);
+    assert.throws(() => director.update([], DT), /update: the list of cameras is empty/);
+  } finally { r.close(); }
+});
