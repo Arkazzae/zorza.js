@@ -576,6 +576,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
   // own to fall back to: nothing runs then, and `up` answers what is only read.
   const active = (): TaaFrame | null => (upscaling ? up : stock);
   const front = {
+    under: stock === null ? [up] : [up, stock],
     get record() { return (active() ?? up).record; },
     get scene() { return (active() ?? up).scene; },
     set scene(value: RenderScene | null) { if (stock !== null) stock.scene = value; up.scene = value; },
@@ -721,6 +722,8 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
     const { width, height } = r.gpu.canvas;
     const main = await createInstance(shared, { post, mem, stock, handle, status: handle, report: () => {}, width, height });
     await main.front.forScene(scene);
+    // First-person layers made before, on any scene of the engine, draw their motion with the upscaler's movers too.
+    for (const layer of r.firstPersonLayers ?? []) for (const tf of main.front.under!) await layer.prepareMovers(tf);
     await shaderChecks(cache);
     if (mem.released || r.mem.released) fail('createUpscaler: the scene was destroyed while the upscaler loaded');
 

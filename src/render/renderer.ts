@@ -184,6 +184,8 @@ export interface Renderer {
   /** Temporal antialiasing's load (loadTaa), once started; null before. */
   taaLoading: Promise<void> | null;
   readonly submitList: GPUCommandBuffer[];
+  /** zorzajs/first-person: the layers of this renderer's scenes, for what arrives later (the upscaler). */
+  firstPersonLayers?: Set<import('./first-person.ts').WebGpuLayer>;
 }
 
 export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: RendererOptions = {}): Promise<Renderer> {

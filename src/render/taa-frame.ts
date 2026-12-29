@@ -111,6 +111,8 @@ export interface TaaFrame {
   readonly invViewProj: Float32Array;
   /** Moving instances' velocity (shaders/taa-velocity-draw.wgsl.ts), once made (createTaaMovers); null before. */
   movers: TaaMovers | null;
+  /** The frames a stand-in (the upscaler's front) draws with, for what copies their movers: it has none of its own. */
+  readonly under?: readonly TaaFrame[];
   /**
    * What the start calls, on this frame: prepareTaaChain, encodeTaaFrame, beginTaaFrame and a cut (Engine.cut). The
    * renderer, the post chain and the backend reach them through the object they hold, so the start names none of
