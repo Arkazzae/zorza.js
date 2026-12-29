@@ -27,6 +27,7 @@ Most 0.8.2 projects run without a change. This page lists what a project of 0.8.
 | WebGL 2 draws a material that reads a second UV set the mesh lacks | It is refused, as on WebGPU. |
 | `engine.stats.shadowStaticRenders` on WebGL 2 counts the views whose statics changed | It counts every view drawn with its statics. `shadowDraws` shows whether there is more work. |
 | `createOrbit` takes a `NaN` option | The development copy [throws](../reference/api/camera-and-views.md#orbit-camera), also for a pose or speed that is not finite. |
+| A hook declares a function or a texture named `fragDepth`, `hookAmbient`, `hookReflection` or `hookCustom` | `createScene` refuses the hook: the names are the engine's now. Rename yours. |
 
 ## Types
 
