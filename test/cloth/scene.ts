@@ -17,8 +17,9 @@ export function fakeScene(): FakeScene {
     object: {
       position: { x: 0, y: 0, z: 0, set(x: number, y: number, z: number) { this.x = x; this.y = y; this.z = z; } },
       scale: 1,
+      alive: true,
       removed: false,
-      remove() { this.removed = true; return true; },
+      remove() { this.removed = true; this.alive = false; return true; },
     },
     allocateJoints: (n: number) => (high += n) - n,
     freeJoints: (_first: number, n: number) => { scene.freed += n; },
