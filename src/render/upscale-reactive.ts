@@ -101,7 +101,11 @@ export function createReactive(up: TaaFrame, mem: GpuMemory, cache: PipelineCach
     if (pending.has(kind)) return;
     pending.add(kind);
     beginLoad(cache);
-    void make(kind).finally(() => endLoad(cache));
+    make(kind).catch((error: unknown) => {
+      // What failed stays in `pending`, so it is told once and not made again. Not after destroy or a lost device.
+      const host = up.host;
+      if (host !== null && !host.mem.released && !host.gpu.lost) host.reportError(`upscaler: could not make the reactive marks' pipeline of kind ${kind} (${error instanceof Error ? error.message : String(error)})`);
+    }).finally(() => endLoad(cache));
   };
 
   const draw = (scene: RenderScene, p: GPURenderPassEncoder, r: RenderScene['dynamicResources'], d: Uint32Array, end: number, statics: boolean): void => {

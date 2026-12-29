@@ -111,6 +111,10 @@ export interface TaaFrame {
   readonly invViewProj: Float32Array;
   /** Moving instances' velocity (shaders/taa-velocity-draw.wgsl.ts), once made (createTaaMovers); null before. */
   movers: TaaMovers | null;
+  /** The renderer a failure of what a frame asks for is told to (requested); set once by who made these passes. */
+  host: Pick<Renderer, 'reportError' | 'mem' | 'gpu'> | null;
+  /** The messages told to it. */
+  readonly told: Set<string>;
   /** The frames a stand-in (the upscaler's front) draws with, for what copies their movers: it has none of its own. */
   readonly under?: readonly TaaFrame[];
   /**
@@ -172,7 +176,7 @@ export async function createTaaFrame(
     copyGroups: [null, null], copyFrom: [null, null], copyDesc: null, copyTarget: null,
     width: 0, height: 0, frames: 0, reset: true, scene: null, record: createViewRecord(),
     prevViewProj: new Float32Array(16), reproject: new Float32Array(16), jitter: new Float32Array(2), jitterX: 0, jitterY: 0,
-    scratch: new Float32Array(16), proj: new Float32Array(16), viewProj: new Float32Array(16), invViewProj: new Float32Array(16), movers: null,
+    scratch: new Float32Array(16), proj: new Float32Array(16), viewProj: new Float32Array(16), invViewProj: new Float32Array(16), movers: null, host: null, told: new Set(),
     prepare: (d, m, s, t) => prepareTaaChain(tf, d, m, s, t),
     encode: (encoder, t) => encodeTaaFrame(tf, encoder, t),
     begin: (record, scene, camera, rw, rh, f, st, on) => beginTaaFrame(tf, record, scene, camera, rw, rh, f, st, on),
@@ -260,6 +264,7 @@ export async function loadTaaFrame(r: Renderer, format: GPUTextureFormat, viewCo
       r.targets.sampleCount > 1 && !r.post.depth ? initDepthResolve(cache) : null]);
     r.post.depth ??= depth;
     tf.settings = r.post.settings;
+    tf.host = r;
     if (!r.mem.released) r.post.taa = tf;
   } finally {
     endLoad(cache);
@@ -358,6 +363,21 @@ export async function moversForScene(tf: TaaFrame, scene: RenderScene): Promise<
 }
 
 /**
+ * A pipeline a frame asked for and nothing awaits: a failure is told to the engine's error report once, and not after
+ * the engine is destroyed or its device lost. What failed stays asked for, so it is not made again.
+ */
+function requested(tf: TaaFrame, made: Promise<void>, what: string): void {
+  made.catch((error: unknown) => {
+    const host = tf.host;
+    if (host === null || host.mem.released || host.gpu.lost) return;
+    const message = `engine.post.taa: could not make ${what} (${error instanceof Error ? error.message : String(error)})`;
+    if (tf.told.has(message)) return;
+    tf.told.add(message);
+    host.reportError(message);
+  });
+}
+
+/**
  * Starts making a kind's pipeline as load work, for a kind no scene asked for when it loaded (TAA turned on after):
  * its draws are skipped (they keep the camera's motion) until it is in.
  */
@@ -365,7 +385,7 @@ function requestMover(tf: TaaFrame, m: TaaMovers, kind: number): void {
   if (m.pending.has(kind)) return;
   m.pending.add(kind);
   beginLoad(tf.cache);
-  void makeMover(tf, m, kind).finally(() => endLoad(tf.cache));
+  requested(tf, makeMover(tf, m, kind).finally(() => endLoad(tf.cache)), 'the pipeline of moving instances');
 }
 
 /**
@@ -518,7 +538,11 @@ export function drawMovers(
       const key = kind << 16 | def.id;
       if (-1 - key !== bound) {
         const pl = m.hookPipelines.get(key);
-        if (pl === undefined) { requestHookMover(tf, m, def, kind); continue; }
+        if (pl === undefined) {
+          const made = requestHookMover(tf, m, def, kind);
+          if (made !== null) requested(tf, made, `the pipeline of hook '${def.name}' for moving instances`);
+          continue;
+        }
         if (statics && group1 === -1) p.setBindGroup(2, r.drawBindGroup);
         p.setPipeline(pl);
         bound = -1 - key;
@@ -579,7 +603,7 @@ function taaReady(tf: TaaFrame, t: RenderTargets): boolean {
     if (!tf.copyLoading.has(format)) {
       tf.copyLoading.add(format);
       beginLoad(tf.cache);
-      void prepareTaaCopy(tf, format).finally(() => endLoad(tf.cache));
+      requested(tf, prepareTaaCopy(tf, format).finally(() => endLoad(tf.cache)), `the copy into ${format}`);
     }
     return false;
   }
