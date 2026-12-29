@@ -2,6 +2,7 @@
 
 import { BLOCK_FAMILIES, BLOCK_FORMAT_INFO } from '../asset/texture-variant-formats.ts';
 import { openPack } from '../asset/pack-reader.ts';
+import { PACK_FLAG_DEFLATE_TOC, PACK_HEADER_BYTES } from '../asset/pack-format.ts';
 import { fail } from '../core/assert.ts';
 import type { PackStats } from './build.ts';
 import { formatBytes, pad, padL } from './text.ts';
@@ -123,7 +124,9 @@ export function formatStats(stats: PackStats): string {
     );
   }
   out.push(`${pad('sections total', 44)} ${pad('', 9)} ${padL(raw, 10)} ${padL(stored, 10)}`);
-  out.push(`TOC ${stats.tocLength} B JSON`);
+  out.push(stats.tocStoredLength < stats.tocLength
+    ? `TOC ${stats.tocLength} B JSON, stored compressed in ${stats.tocStoredLength} B`
+    : `TOC ${stats.tocLength} B JSON`);
   out.push(`total ${stats.totalBytes} bytes (${formatBytes(stats.totalBytes)})`);
   return out.join('\n');
 }
@@ -153,7 +156,7 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
   out.push(`${file}: ${bytes.length} bytes (${formatBytes(bytes.length)}), format v${h.version}, ${toc.generator}`);
   const firstSection = toc.sections[0];
   out.push(
-    `header ok; TOC at ${h.tocOffset}, ${h.tocLength} B JSON, ` +
+    `header ok; TOC at ${h.tocOffset}, ${h.flags & PACK_FLAG_DEFLATE_TOC ? `${h.tocLength} B compressed (${new DataView(bytes.buffer, bytes.byteOffset).getUint32(PACK_HEADER_BYTES, true)} B JSON)` : `${h.tocLength} B JSON`}, ` +
       `CRC-32 ${h.tocCrc32.toString(16).padStart(8, '0')} ok; sections from ${firstSection ? firstSection.offset : '-'} in loading order`,
   );
   out.push('');

@@ -1,10 +1,11 @@
 // Writes the pack container: 32-byte header, UTF-8 JSON TOC (zero-padded to 8 bytes),
 // then sections in the order given (the caller decides loading priority),
 // each 8-aligned, deflate-raw where it saves space and never for encoded
-// images. Deterministic: fixed compression settings, no timestamps. Without
+// images. A TOC of DEFLATE_TOC_FROM bytes or more is stored compressed too. Deterministic: fixed compression settings, no timestamps. Without
 // the deflateRaw codec every section is stored raw.
 
 import {
+  PACK_FLAG_DEFLATE_TOC,
   PACK_HEADER_BYTES,
   PACK_SECTION_ALIGN,
   PACK_VERSION,
@@ -30,8 +31,17 @@ export interface WrittenPack {
   bytes: Uint8Array;
   sections: TocSection[];
   toc: PackToc;
+  /** The TOC's JSON in bytes. */
   tocLength: number;
+  /** The bytes it takes in the file: smaller than tocLength when it is stored compressed. */
+  tocStoredLength: number;
 }
+
+/**
+ * A TOC whose JSON is at least this long is stored compressed. A shorter one saves a few hundred bytes at most, and
+ * plain it stays readable by 0.8.
+ */
+export const DEFLATE_TOC_FROM = 4096;
 
 /** The settings sections are compressed with (BuildOptions.codecs.deflateRaw). */
 export const SECTION_DEFLATE: DeflateSettings = { level: 9, memLevel: 9 };
@@ -54,8 +64,24 @@ export function encodeSection(input: SectionInput, codecs: PackCodecs = {}): { s
   return { stored: input.bytes, codec: 'raw' };
 }
 
-/** `body.sections` is ignored; sections are written from `inputs`, in that order. */
-export function writePack(inputs: SectionInput[], body: Omit<PackToc, 'sections'>, codecs: PackCodecs = {}): WrittenPack {
+/** The TOC as the file holds it when compressed, or null when it is to stay plain. */
+function deflatedToc(json: Uint8Array, codecs: PackCodecs): Uint8Array | null {
+  if (json.length < DEFLATE_TOC_FROM || codecs.deflateRaw === undefined) return null;
+  const data = codecs.deflateRaw(json, SECTION_DEFLATE);
+  if (data.length + 4 >= json.length) return null;
+  const stored = new Uint8Array(data.length + 4);
+  new DataView(stored.buffer).setUint32(0, json.length, true);
+  stored.set(data, 4);
+  return stored;
+}
+
+/**
+ * `body.sections` is ignored; sections are written from `inputs`, in that order. `compressToc: false` keeps the TOC
+ * plain at any size, for a pack that readers before 0.9.0 open.
+ */
+export function writePack(
+  inputs: SectionInput[], body: Omit<PackToc, 'sections'>, codecs: PackCodecs = {}, options: { compressToc?: boolean } = {},
+): WrittenPack {
   const encoded = inputs.map((input) => encodeSection(input, codecs));
 
   // Section offsets depend on the TOC length and the TOC lists the offsets:
@@ -97,21 +123,26 @@ export function writePack(inputs: SectionInput[], body: Omit<PackToc, 'sections'
       probes: body.probes,
     };
     const json = new TextEncoder().encode(JSON.stringify(toc));
-    const needed = alignUp(PACK_HEADER_BYTES + json.length, PACK_SECTION_ALIGN);
+    const deflated = options.compressToc === false ? null : deflatedToc(json, codecs);
+    const toStore = deflated ?? json;
+    const needed = alignUp(PACK_HEADER_BYTES + toStore.length, PACK_SECTION_ALIGN);
     if (needed > dataStart) {
       dataStart = needed;
       continue;
     }
     // Self-check: never write a pack the reader would reject.
-    validatePackToc(JSON.parse(new TextDecoder().decode(json)), PACK_HEADER_BYTES + json.length);
+    validatePackToc(JSON.parse(new TextDecoder().decode(json)), PACK_HEADER_BYTES + toStore.length);
     const total = sections.length ? pos : dataStart;
     const out = new Uint8Array(total);
     out.set(
-      encodePackHeader({ version: PACK_VERSION, tocOffset: PACK_HEADER_BYTES, tocLength: json.length, flags: 0, tocCrc32: crc32(json) }),
+      encodePackHeader({
+        version: PACK_VERSION, tocOffset: PACK_HEADER_BYTES, tocLength: toStore.length,
+        flags: deflated === null ? 0 : PACK_FLAG_DEFLATE_TOC, tocCrc32: crc32(toStore),
+      }),
       0,
     );
-    out.set(json, PACK_HEADER_BYTES);
+    out.set(toStore, PACK_HEADER_BYTES);
     for (let i = 0; i < sections.length; i++) out.set(encoded[i].stored, sections[i].offset);
-    return { bytes: out, sections, toc, tocLength: json.length };
+    return { bytes: out, sections, toc, tocLength: json.length, tocStoredLength: toStore.length };
   }
 }

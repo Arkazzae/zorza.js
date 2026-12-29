@@ -5,7 +5,8 @@
 // The pack format has one checksum for a section, which a part of it cannot be checked against, so the experiment
 // carries one CRC-32 per level beside the pack (LevelChecksums). Adoption would need those in the TOC.
 
-import { crc32, decodePackHeader, packFileLength, tocEndOf, PACK_HEADER_BYTES } from '../../src/asset/pack-codec.ts';
+import { crc32, decodePackHeader, packFileLength, tocEndOf, PACK_HEADER_BYTES, PACK_FLAG_DEFLATE_TOC } from '../../src/asset/pack-codec.ts';
+import { unpackToc } from '../../src/asset/pack-inflate.ts';
 import { parsePackToc } from '../../src/asset/pack-format.ts';
 import { openPack, type Pack, type TocTextureVariant } from '../../src/asset/pack-reader.ts';
 
@@ -73,7 +74,8 @@ export async function openCoarsePack(
   const header = decodePackHeader(head);
   const end = tocEndOf(header);
   const start = await fetchRange(0, end, signal);
-  const toc = parsePackToc(start.subarray(header.tocOffset, end), end);
+  const stored = start.subarray(header.tocOffset, end);
+  const toc = parsePackToc(header.flags & PACK_FLAG_DEFLATE_TOC ? await unpackToc(stored) : stored, end);
   const file = new Uint8Array(packFileLength(header, toc));
   file.set(start);
   let bytes = head.length + start.length;

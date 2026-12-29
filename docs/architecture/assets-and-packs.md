@@ -4,7 +4,7 @@ Internals for the `ZRZ1` binary pack format (`src/asset/pack-format.ts`, which r
 
 ## Binary pack layout (`ZRZ1`, little-endian)
 
-A `.bin` pack starts with a 32-byte header: magic `ZRZ1` (bytes `0..3`), format version `u32` `1` (`4..7`, other versions rejected), TOC offset `u64` always `32` (`8..15`), exact TOC byte length `u32` (`16..19`), flags `u32` `0` (`20..23`, non-zero bits rejected), TOC CRC-32 `u32` (`24..27`), and header `[0..27]` CRC-32 `u32` (`28..31`).
+A `.bin` pack starts with a 32-byte header: magic `ZRZ1` (bytes `0..3`), format version `u32` `1` (`4..7`, other versions rejected), TOC offset `u64` always `32` (`8..15`), exact TOC byte length `u32` (`16..19`), flags `u32` (`20..23`; bit 0 marks a compressed TOC, other bits are rejected), TOC CRC-32 `u32` (`24..27`), and header `[0..27]` CRC-32 `u32` (`28..31`). A TOC of 4 KiB or more is stored as its length (`u32`) and the JSON deflate-raw (`src/asset/pack-inflate.ts` unpacks it, never past that length); offsets, the length and the CRC-32 in the header describe the stored form.
 
 Immediately after the header sits a UTF-8 JSON table of contents zero-padded to 8-byte alignment, listing `sections` (`name`, `kind`, `offset`, `length`, `rawLength`, `codec`, `crc32`), `models`, `meshes`, `materials`, `textures`, `skeletons`, `clips`, `nodes`, `lights`, and `probes`. Sections follow at 8-byte aligned, strictly ascending offsets, compressed individually with `raw` or `deflate-raw` (`DecompressionStream`). Index sections pad to 4 bytes (`indexCount` is authoritative).
 

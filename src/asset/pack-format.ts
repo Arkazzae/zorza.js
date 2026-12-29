@@ -10,10 +10,10 @@
 //   4   u32  format version
 //   8   u64  TOC offset, always 32
 //   16  u32  TOC stored byte length (exact, without padding)
-//   20  u32  flags (reserved, 0 in v1)
+//   20  u32  flags: bit 0, the TOC is stored as u32 JSON length + deflate-raw JSON; every other bit is 0
 //   24  u32  CRC-32 of the stored TOC bytes
 //   28  u32  CRC-32 of header bytes 0..27
-//   32  TOC (UTF-8 JSON), zero-padded up to the first section (a multiple of 8)
+//   32  TOC (UTF-8 JSON, or its compressed form above), zero-padded up to the first section (a multiple of 8)
 //   ..  sections in loading-priority order, ascending offsets, each 8-aligned,
 //       raw or deflate-raw; the file ends where the last section ends
 //

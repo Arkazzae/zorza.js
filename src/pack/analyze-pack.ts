@@ -2,7 +2,7 @@
 // reports what a game would load. Vertex data is decoded as pack-codec.ts lays it out.
 
 import { openPack } from '../asset/pack-reader.ts';
-import { UNORM16_MAX, VERTEX_OFFSET_POSITION, VERTEX_OFFSET_UV, type PackToc, type TocMaterial, type TocTextureRef } from '../asset/pack-format.ts';
+import { PACK_FLAG_DEFLATE_TOC, PACK_HEADER_BYTES, UNORM16_MAX, VERTEX_OFFSET_POSITION, VERTEX_OFFSET_UV, type PackToc, type TocMaterial, type TocTextureRef } from '../asset/pack-format.ts';
 import { slotRefs } from '../asset/texture-transform.ts';
 import {
   canonicalJson, complete, duplicates, finding, fullMipLevels, gpuEstimate, triangleAreas, uniqueNames, TexelDensity,
@@ -258,9 +258,13 @@ export async function analyzePack(bytes: Uint8Array, file: string, maxBytes: num
     ));
   }
 
+  const tocNote = pack.header.flags & PACK_FLAG_DEFLATE_TOC
+    ? [`The TOC is stored compressed: ${pack.header.tocLength} bytes in the file, ${new DataView(bytes.buffer, bytes.byteOffset).getUint32(PACK_HEADER_BYTES, true)} bytes of JSON.`]
+    : [];
   return complete({
     file, kind: 'pack', fileBytes: bytes.length, breakdown: items, assets, meshes, materials, variants, textures: textures.map((t) => t.report), animations, findings,
     notes: [
+      ...tocNote,
       'A pack has its placements baked: instancing and EXT_mesh_gpu_instancing are judged on the GLB it was packed from.',
       'Texel density is not judged for skinned meshes, baked UV transforms or second UV sets.',
     ],

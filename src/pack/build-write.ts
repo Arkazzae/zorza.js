@@ -72,7 +72,7 @@ export function writeBuild(build: PackBuild, inputs: readonly PackInput[], store
     probes: [],
     // Only a pack that leaves something in the library names it, so that every other pack keeps its bytes.
     ...(shared.size === 0 ? {} : { library: { name: options.library!.name } }),
-  }, codecs));
+  }, codecs, { compressToc: options.compressToc }));
   return written;
 }
 

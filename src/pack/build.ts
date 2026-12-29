@@ -186,7 +186,10 @@ export interface PackStats {
   /** One entry per texture that needs a variant; empty without BuildOptions.compress. */
   textureVariants: TextureVariantStats[];
   sections: { name: string; kind: string; rawLength: number; length: number; codec: string }[];
+  /** The TOC's JSON in bytes. */
   tocLength: number;
+  /** The bytes the TOC takes in the file: fewer than tocLength when it is stored compressed. */
+  tocStoredLength: number;
   totalBytes: number;
 }
 
@@ -195,6 +198,12 @@ export type SectionOrder = 'priority' | 'input';
 /** @experimental The options of buildPack; zorzajs/pack exports them as PackBuildOptions. */
 export interface BuildOptions {
   order?: SectionOrder;
+  /**
+   * False stores the TOC as plain JSON at any size, which readers before 0.9.0 open. By default a TOC of 4 KiB or more
+   * is stored compressed (pack header flag 1), which only readers from 0.9.0 open.
+   * @default true
+   */
+  compressToc?: boolean;
   /** Images up to this many bytes count as small and load with the geometry (default 256 KiB). */
   smallImageBytes?: number;
   /**
@@ -361,6 +370,7 @@ export function preparePack(inputs: PackInput[], buildOptions: BuildOptions = {}
         textureVariants,
         sections: written.sections.map((s) => ({ name: s.name, kind: s.kind, rawLength: s.rawLength, length: s.length, codec: s.codec })),
         tocLength: written.tocLength,
+        tocStoredLength: written.tocStoredLength,
         totalBytes: written.bytes.length,
       },
     };
