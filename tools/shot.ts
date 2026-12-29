@@ -59,7 +59,7 @@ import { summarizeHeapSamples } from './bench/heap-sampling.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS, UNCAPPED_FLAGS } from './chrome.ts';
 import { PACE_SCRIPT } from './bench/pace.ts';
 import { SERVE_MODES, startServer, type ServeHandle, type ServeMode } from './serve.ts';
-import { gpuErrorReport } from './shot-errors.ts';
+import { gpuErrorReport, webglErrors } from './shot-errors.ts';
 import type { AndroidDevice } from './device/adb.ts';
 import { browserFacts, connectEndpoint, deviceReport, openTarget, parseTarget, type DeviceReport, type OpenTarget } from './device/remote.ts';
 
@@ -95,9 +95,6 @@ interface ConsoleEntry { target: string; level: string; source: string; text: st
 // Chrome logs uncaptured WebGPU errors as "rendering" warnings such as
 // "Buffer usages (…) is invalid. … - While calling [Device].CreateBuffer([BufferDescriptor])."
 const GPU_ERROR = / - While [a-z]+ \[|\[Invalid [A-Za-z]+|is invalid due to a previous error|GPUValidationError|GPUOutOfMemoryError|GPUInternalError/;
-
-// Chrome's own WebGL errors reach the log as warnings, and the draw or call they name did nothing: a run fails on them.
-const GL_ERROR = /WebGL: (INVALID|OUT_OF_MEMORY)|GL_INVALID|GL_OUT_OF_MEMORY/;
 
 function sanitize(page: string): string {
   return page.replace(/\/index\.html$/, '').replace(/\.html$/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'page';
@@ -640,7 +637,7 @@ async function main(): Promise<number> {
     result.gpuErrors = gpuErrorReport(gpuMessages, ...pageGpuErrors);
     result.console = { errors: consoleEntries.filter(e => e.level === 'error'), warnings: consoleEntries.filter(e => e.level === 'warning') };
     result.exceptions = exceptions;
-    const gl = consoleEntries.filter(e => GL_ERROR.test(e.text)).map(e => e.text);
+    const gl = webglErrors(consoleEntries.map(e => e.text));
     if (profileName !== null) {
       // Without the record the script did not run, and the run proves nothing about the profile.
       result.profile = { name: profileName, errors: [...profileRecord?.errors ?? [], ...gl], refusedLinks: profileRecord?.refusedLinks ?? [],
