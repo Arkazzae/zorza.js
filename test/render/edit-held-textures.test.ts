@@ -115,7 +115,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const edit = r.scene.edit();
       assert.throws(() => edit.replaceTexture(0, picture('flat', 1)), /a replacement keeps the usage/);
       edit.abort();
-      assert.match(await r.commit((e) => e.release({ textures: [0] })), /texture 0 is a storage texture .*cannot release/);
+      assert.match(await r.commit((e) => e.release({ textures: [0] })), /texture 0 is a typed texture .*cannot release/);
       await r.frame(2);
       assert.deepEqual(r.misuse(), []);
     } finally {
