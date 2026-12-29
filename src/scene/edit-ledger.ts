@@ -18,6 +18,7 @@
 // Indices are never reused (edit-plan.ts): a released index, or one reserved by an edit that never published, is null
 // here for good.
 
+import { attributeElementBytes } from '../core/attribute-format.ts';
 import { fail } from '../core/assert.ts';
 import { FEATURE_COLORS, FEATURE_SECONDARY_UV, geometryFeatures } from '../scene-contract/geometry-features.ts';
 import type { MaterialDesc, MeshDesc, SceneContent, TextureDesc } from '../scene-contract/content-types.ts';
@@ -263,7 +264,8 @@ export function updateMesh(l: EditLedger, index: number, desc: MeshDesc, ctx: Le
   }
   if ((desc.secondaryUv?.byteLength ?? 0) !== (o.secondaryUv?.byteLength ?? 0)) fail(`${where}: the update's secondary UV stream has another size than the mesh's`);
   for (const a of meshAttributes(desc)) {
-    if (a.data.byteLength !== desc.vertexCount * a.size * 4) fail(`${where}: the update's attribute '${a.name}' holds ${a.data.byteLength} bytes, not ${a.size} float32 for each of its ${desc.vertexCount} vertices`);
+    const bytes = attributeElementBytes(a.size, a.format);
+    if (a.data.byteLength !== desc.vertexCount * bytes) fail(`${where}: the update's attribute '${a.name}' holds ${a.data.byteLength} bytes, not ${bytes} for each of its ${desc.vertexCount} vertices`);
   }
   // A mutable mesh with vertex attributes, or one with morph targets, is never merged.
   const merged = old.attributes !== '' ? '' : describeStaticsOf(l, s => s.desc.mesh === index && s.desc.merge !== false);
