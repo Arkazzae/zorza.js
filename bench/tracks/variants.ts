@@ -1,13 +1,14 @@
 // What a track is played with besides its manifest, for the occlusion comparison: a surface hook on every material
 // (hooks), statics that scene edits add and remove while the camera moves (edits), and a camera view into a texture
-// shown on a panel beside the canvas's view (mirror).
+// shown on a panel beside the canvas's view (mirror). cutoff and fade change no content: the player gives the scene a size
+// cutoff (SceneOptions.cutoff), without and with its fade.
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { box } from '../../src/asset/primitives.ts';
 import type { MeshDesc, SceneContent, StaticInstanceDesc } from '../../src/scene-contract/content-types.ts';
 import type { TrackManifest } from './manifest.ts';
 
-export const VARIANTS = ['hooks', 'edits', 'mirror'] as const;
+export const VARIANTS = ['hooks', 'edits', 'mirror', 'cutoff', 'fade'] as const;
 export type Variant = typeof VARIANTS[number];
 
 type Vec = [number, number, number];
@@ -53,7 +54,7 @@ const yawed = (yaw: number): [number, number, number, number] => [0, Math.sin(ya
 
 export function extrasOf(variant: Variant | undefined, manifest: TrackManifest, content: SceneContent, chunkSize: number): Extras {
   const none = { content, steps: new Map<number, Step>(), target: -1, mirrorPose: null };
-  if (variant === undefined) return none;
+  if (variant === undefined || variant === 'cutoff' || variant === 'fade') return none;
   if (variant === 'hooks') return { ...none, content: { ...content, materials: content.materials!.map((m) => ({ ...m, hook: SHADE.name })) } };
   const materials = [...content.materials!], meshes = [...content.meshes], length = manifest.frames.length;
   if (variant === 'mirror') {

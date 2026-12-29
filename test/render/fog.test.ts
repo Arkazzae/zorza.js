@@ -120,7 +120,9 @@ test('the frame block: the fog modules declare FrameStruct and one vec4 after it
   assert.equal(FrameFogStruct.size, FrameStruct.size + 16);
   for (const [k, v] of Object.entries(FrameStruct.offset)) assert.equal(FrameFogStruct.offset[k], v, k);
   assert.equal(F_FOG * 4, FrameStruct.size);
-  assert.equal(FRAME_FLOATS * 4, FrameFogStruct.size);
+  // The cutoff fade's vec4 follows (cutoff.ts): the buffer holds it too.
+  // The vec4 after it is the cutoff fade's (cutoff.ts).
+  assert.equal(FRAME_FLOATS * 4, FrameFogStruct.size + 16);
   const f = new Float32Array(FRAME_FLOATS).fill(-1);
   writeFogUniforms(f, createFog({ color: [0.25, 0.5, 0.75], density: 0.02 }));
   assert.deepEqual([...f.subarray(F_FOG, F_FOG + 4)], [0.25, 0.5, 0.75, Math.fround(0.02)]);
@@ -427,7 +429,7 @@ test('a scene without fog creates no fog module and uploads the frame block it a
     engine.frame(scene, camera, 32);
     let last = frameUploads[frameUploads.length - 1];
     assert.ok(frameUploads.length > uploads);
-    assert.equal(last.byteLength, FrameFogStruct.size);
+    assert.equal(last.byteLength, FRAME_FLOATS * 4);
     assert.deepEqual([...last.subarray(F_FOG, F_FOG + 4)], [0.5, 0.6, 0.7, 0.02].map(Math.fround));
     // Written by the game at run time: the next frame carries it, and nothing is compiled.
     scene.fog!.density = 0.1;

@@ -7,9 +7,14 @@
 // every static chunk by the sphere around its box; both hold the geometry, so what is hidden is at least as small and
 // as far as the thresholds say. State is per camera. Allocation-free once a camera has drawn.
 
+import { CUTOFF_FADE_EDITS } from '../../shaders/cutoff-fade.wgsl.ts';
+import { cutFadeGlsl } from '../../shaders/gl/cutoff-fade.glsl.ts';
 import { fail } from '../core/assert.ts';
 import type { Camera } from '../scene-contract/camera.ts';
+import { FRAME_FLOATS } from './material-layout.ts';
+import type { GlPrograms } from './gl/programs.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
+import type { CONDITIONS } from './forward-frame.ts';
 import { TRANSFORM_FLOATS } from './instance-layout.ts';
 
 /** Camera-view cutoffs. Each pair has a gap: what was hidden comes back only past the second number. */
@@ -18,7 +23,20 @@ export interface CutoffDesc {
   readonly size?: { readonly hideBelow: number; readonly showAbove: number };
   /** World units from the camera to the bounding sphere: hidden beyond `hideBeyond`, shown again within `showWithin` (less). */
   readonly distance?: { readonly hideBeyond: number; readonly showWithin: number };
+  /**
+   * Fade instead of pop: between the two thresholds of a pair a part loses its pixels by an ordered dither, and it is
+   * gone at `hideBelow` or `hideBeyond`. The pair then spans the fade, not a hysteresis. Not with SceneOptions.shaders.
+   * @default false
+   */
+  readonly fade?: boolean;
 }
+
+type Conditions = typeof CONDITIONS;
+
+/** The frame set bit (forward-frame.ts) of a scene that fades, and its WebGL 2 forward mode bit (gl/programs.ts). */
+export const FRAME_CUTOFF_FADE = 1 << 26;
+/** The floats of frame.cut: the last vec4 of the frame buffer. */
+export const F_CUT = FRAME_FLOATS - 4;
 
 const TOO_SMALL = 1;
 const TOO_FAR = 2;
@@ -35,6 +53,10 @@ export class Cutoffs {
   private readonly showAbove: number;
   private readonly hideBeyond: number;
   private readonly showWithin: number;
+  /** The frame set bit of a scene that fades (forward-frame.ts), 0 without. */
+  readonly fade: number;
+  /** With fade, the four numbers of frame.cut. */
+  readonly cut: Float32Array | null;
   private readonly states = new WeakMap<Camera, ViewState>();
   private camera!: Camera;
   private state!: ViewState;
@@ -52,14 +74,22 @@ export class Cutoffs {
     if (distance !== undefined && !(Number.isFinite(distance.hideBeyond) && Number.isFinite(distance.showWithin) && distance.showWithin > 0 && distance.hideBeyond > distance.showWithin)) {
       fail(`createScene: cutoff.distance needs 0 < showWithin < hideBeyond, got ${distance.showWithin} and ${distance.hideBeyond}`);
     }
+    const fade = desc.fade ?? false;
+    if (typeof fade !== 'boolean') fail('createScene: cutoff.fade must be true or false');
+    this.fade = fade ? FRAME_CUTOFF_FADE : 0;
+    // A pair without size or distance leaves its share of the fade at 1.
+    this.cut = fade ? Float32Array.of(size?.hideBelow ?? -1, size ? 1 / (size.showAbove - size.hideBelow) : 1,
+      distance?.hideBeyond ?? 1e30, distance ? 1 / (distance.hideBeyond - distance.showWithin) : 1) : null;
     this.hideBelow = size?.hideBelow ?? 0;
-    this.showAbove = size?.showAbove ?? 0;
+    // A fading part is drawn down to the threshold where it is gone, and again from there: it has no step to flicker at.
+    this.showAbove = fade ? this.hideBelow : size?.showAbove ?? 0;
     this.hideBeyond = distance?.hideBeyond ?? Infinity;
-    this.showWithin = distance?.showWithin ?? Infinity;
+    this.showWithin = fade ? this.hideBeyond : distance?.showWithin ?? Infinity;
   }
 
   /** The camera view about to be culled, `height` output pixels tall. Allocates only for a camera not seen before. */
-  view(camera: Camera, height: number): void {
+  view(camera: Camera, height: number, frame: Float32Array): void {
+    if (this.cut !== null) frame.set(this.cut, F_CUT);
     let state = this.states.get(camera);
     if (state === undefined) {
       state = { slots: new Uint8Array(0), handles: new Int32Array(0), chunks: new Uint8Array(0) };
@@ -126,4 +156,22 @@ export class Cutoffs {
     }
     return n;
   }
+}
+
+/**
+ * The cutoffs of a scene being loaded, with the fade's shader text where it asks for one. `into` takes the fade: the
+ * programs of WebGL 2, or WebGPU's frame set edits (forward-frame.ts CONDITIONS), handed in because an import of that
+ * module here would give it a file of its own in every page's start. Both texts are imported with this module: a lazy
+ * one each would cost every page an entry in its preload list.
+ */
+export function createCutoffs(desc: CutoffDesc, shaders: readonly unknown[] | undefined, into: GlPrograms | Conditions): Cutoffs {
+  const cutoff = new Cutoffs(desc);
+  if (cutoff.fade !== 0) {
+    if (shaders !== undefined && shaders.length > 0) fail('createScene: cutoff.fade does not reach the materials of SceneOptions.shaders; leave one of the two out');
+    if (!Array.isArray(into)) (into as GlPrograms).cutFade = (texts, bits) => (bits & FRAME_CUTOFF_FADE ? cutFadeGlsl(texts.vertex, texts.fragment) : texts);
+    else if (!(into as Conditions).some(c => c[0] === FRAME_CUTOFF_FADE)) {
+      for (const [written, replacement, min, max] of CUTOFF_FADE_EDITS) (into as Conditions).push([FRAME_CUTOFF_FADE, written, replacement, min, max]);
+    }
+  }
+  return cutoff;
 }

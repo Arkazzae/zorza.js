@@ -411,7 +411,8 @@ export const FrameFogStruct = defineStruct('Frame', [
   ['fog', 'vec4f'],
 ]);
 
-export const FRAME_FLOATS = FrameFogStruct.size >> 2;
+/** The frame block with fog, and the vec4 after it that a scene with a cutoff fade writes (cutoff.ts). */
+export const FRAME_FLOATS = (FrameFogStruct.size >> 2) + 4;
 export const F_VIEW_PROJ = f32Index(FrameStruct, 'viewProj');
 export const F_VIEW = f32Index(FrameStruct, 'view');
 export const F_PROJ = f32Index(FrameStruct, 'proj');

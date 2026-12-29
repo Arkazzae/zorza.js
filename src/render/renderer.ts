@@ -90,7 +90,7 @@ export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutput
 export { forwardVariantsFor } from './forward-variants.ts';
 import { createShadowSystem, type ShadowSystem } from './shadow-maps.ts';
 import { clustersPossible, createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
-import { FRAME_NO_SHADOWS, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, sceneFrameSet } from './forward-frame.ts';
+import { CONDITIONS, FRAME_NO_SHADOWS, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, sceneFrameSet } from './forward-frame.ts';
 import type { DirectScene } from './direct-pass.ts';
 import { recordShadowBundles } from './static-world.ts';
 import { createFog, writeFogUniforms, type Fog, type FogDesc, type FogSpace } from './fog.ts';
@@ -831,12 +831,13 @@ async function buildRenderScene(
   const casts = r.shadowsReady !== null && content.lights.some(l => l.castShadows === true);
   const irradianceGrid = opts.irradianceGrid === undefined ? undefined
     : await (await import('./irradiance-grid-webgpu.ts')).loadGpuIrradianceGrid(device, mem, opts.irradianceGrid, r.forward);
+  const cutoff = opts.cutoff === undefined ? null : (await import('./cutoff.ts')).createCutoffs(opts.cutoff, opts.shaders, CONDITIONS);
   const frameSet = sceneFrameSet({
     clusters: clustersPossible(opts.lightCulling ?? 'auto', Math.max(1, lightCapacity)),
     shadows: casts,
     lightmaps: content.lightmaps !== undefined,
     ggx: environment.ggx,
-  }) | volumeMode | (irradianceGrid?.mode ?? 0) | lamp?.m!;
+  }) | volumeMode | (irradianceGrid?.mode ?? 0) | lamp?.m! | cutoff?.fade!;
   if ((frameSet & (FRAME_VOLUME_GLASS | FRAME_VOLUME_FADE)) !== 0) {
     r.forward.volumeText ??= await import('../../shaders/volume-glass.wgsl.ts');
   }
@@ -914,7 +915,6 @@ async function buildRenderScene(
 
   const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK_SIZE;
   if (!(chunkSize > 0)) fail('chunkSize must be positive');
-  const cutoff = opts.cutoff === undefined ? null : new (await import('./cutoff.ts')).Cutoffs(opts.cutoff);
   // A vertex hook works in the mesh's own space, so statics drawn with one are instanced, never merged.
   const vertexHooked = (m: number): boolean => hookOf[m] !== 0 && r.forward.hooks.list[hookOf[m]]!.vertex;
   const noCast = materials.noCastOf!.includes(1) ? (m: number) => materials.noCastOf![m] !== 0 : null;
@@ -1349,7 +1349,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   uploadLights(device, scene.lights);
   // The frame uniform is uploaded once shadows and clusters have written their fields (below).
   const c1 = performance.now();
-  scene.dynamic.cutoff?.view(camera, h);
+  scene.dynamic.cutoff?.view(camera, h, f);
   cullStatic(scene, camera, planes, view === undefined ? ALL_VISIBILITY : view.mask);
   const c2 = performance.now();
 
@@ -1413,7 +1413,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   scene.shadows.frame?.prepareShadows(scene.shadows, scene.lights, camera.shadowCamera ?? camera, scene.layers, jointsDirty, f);
   updateClusters(device, scene.clusters, scene.lights, camera, f, u);
   if (scene.fog !== null) writeFogUniforms(f, scene.fog);
-  uploadFrameUniforms(device, r.frame, scene.fog !== null);
+  uploadFrameUniforms(device, r.frame, scene.fog !== null || !!scene.dynamic.cutoff);
   const c3 = performance.now();
 
   const encoder = device.createCommandEncoder();

@@ -3,7 +3,7 @@
 //
 //   node bench/tracks/run.ts [--track city100k,interior | all] [--mode check|capture|timed|occlusion]
 //     [--backend webgpu|webgl2] [--size 1] [--width 1920 --height 1080] [--loops 3] [--occlusion 1|counters]
-//     [--fault stale|limit] [--variant hooks|edits|mirror] [--control 1] [--burst 1] [--out .shots/tracks] [--timeout 600]
+//     [--fault stale|limit] [--variant hooks|edits|mirror|cutoff|fade] [--control 1] [--burst 1] [--out .shots/tracks] [--timeout 600]
 //   node bench/tracks/run.ts --write-manifests
 //
 // --mode capture also writes, per captured frame, raw little-endian arrays (rows top to bottom) with PNG previews and

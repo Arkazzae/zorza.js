@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
-import { F_FOG, FrameFogStruct, FrameStruct } from '../../src/render/material-layout.ts';
+import { F_FOG, FRAME_FLOATS, FrameStruct } from '../../src/render/material-layout.ts';
 import { FEATURE_ADDITIVE, FEATURE_DISPLAY_COLOR, FEATURE_FOG, UNLIT } from '../../src/render/materials.ts';
 import { FLAG_BLOOM, FLAG_DISPLAY_COLOR, POST_FLOATS, PostStruct, toneMapperId } from '../../src/render/post-settings.ts';
 import { sceneToDisplay } from '../../src/render/material-layout.ts';
@@ -47,7 +47,7 @@ const content: SceneContent = {
 };
 
 /** The frame block uploads of the last frame, by their float counts. */
-const frameUploads = (fake: FakeGl) => fake.named('bufferSubData').filter(c => c[1] === fake.gl.UNIFORM_BUFFER && (c[5] === FrameStruct.size >> 2 || c[5] === FrameFogStruct.size >> 2));
+const frameUploads = (fake: FakeGl) => fake.named('bufferSubData').filter(c => c[1] === fake.gl.UNIFORM_BUFFER && (c[5] === FrameStruct.size >> 2 || c[5] === FRAME_FLOATS));
 
 test('webgl2 fog: the live fog in the frame block of a scene with fog only; materials that opt out and line sets that do keep plain programs', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
@@ -68,7 +68,7 @@ test('webgl2 fog: the live fog in the frame block of a scene with fog only; mate
   fake.calls.length = 0;
   engine.frame(scene, camera, 16);
   const upload = frameUploads(fake).at(-1)!;
-  assert.equal(upload[5], FrameFogStruct.size >> 2);
+  assert.equal(upload[5], FRAME_FLOATS);
   const f = upload[3] as Float32Array;
   assert.deepEqual([...f.subarray(F_FOG, F_FOG + 4)].map(v => Math.round(v * 100) / 100), [0.3, 0.4, 0.5, 0.08]);
   scene.destroy();

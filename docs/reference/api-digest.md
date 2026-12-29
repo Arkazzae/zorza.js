@@ -95,7 +95,7 @@ SceneInput extends NamedContent with optional meshes, models?: Record<string, Lo
 loadModel(url, { name?, init? }?) -> Promise<LoadedModel>   // experimental
 ModelScene.add(model: K, options?) -> ModelInstance   // clips, playing, play(name, options?), stop(options?), joint(name), setGraph(desc), params, trigger(name)
 SceneOptions { dynamicCapacity? = 1024, maxInstances?, jointCapacity? = 1024, maxLights?, mergeStatics? = true, chunkSize? = 16,
-  keepMergedSources? = false, cutoff?: { size?: { hideBelow, showAbove }, distance?: { hideBeyond, showWithin } }, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { space?: 'hdr' | 'srgb', color?, density? }, ambient?: AmbientDesc,
+  keepMergedSources? = false, cutoff?: { size?: { hideBelow, showAbove }, distance?: { hideBeyond, showWithin }, fade? = false }, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { space?: 'hdr' | 'srgb', color?, density? }, ambient?: AmbientDesc,
   environment?: Environment, stretch?: boolean | 'static', particles?: ParticleKinds, lines? = false, hooks?: HookDesc[], shaders?: ShaderDesc[] }
 StaticInstanceDesc { mesh; position?; rotation?; scale?: s | [sx, sy, sz]; materials?; tint?; lightMask?; castShadows?; morphWeights? }
 MaterialDesc { name?; color?: '#rrggbb' | [r, g, b]; alpha? = 1; emissive?: '#rrggbb' | [r, g, b]; roughness?; metallic?;

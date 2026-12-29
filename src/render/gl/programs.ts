@@ -145,6 +145,8 @@ export interface GlPrograms {
   impostorText: ((vertex: string, fragment: string) => { vertex: string; fragment: string }) | null;
   /** Adds the shaped lights of zorzajs/lights to a forward fragment text (src/lights/shapes.ts), set by their scenes. */
   lamp?: (fragment: string, features2: number) => string;
+  /** Adds the fade at the cutoffs to a forward program's texts (shaders/gl/cutoff-fade.glsl.ts), set by its scenes. */
+  cutFade?: (texts: { vertex: string; fragment: string }, features2: number) => { vertex: string; fragment: string };
   irradianceText?: {
     fragment(gl: WebGL2RenderingContext, text: string, options: ForwardGlslOptions, hookTextures: number): string;
     bind(gl: WebGL2RenderingContext, program: WebGLProgram): void;
@@ -252,11 +254,17 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
   return o.features2 ? `${key}:${o.features2 >>> 0}` : key;
 }
 
+/**
+ * The bits of the forward mode that a program's second feature word carries on: the shaped lights' (src/lights/lamp-bits.ts,
+ * 16 to 18) and the cutoff fade's (cutoff.ts, 26). They pick a text of their own and are no material's.
+ */
+const MODE_WORD2 = 67567616;
+
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
   let vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl);
   let stock = o.glass && o.clearcoat ? p.coatGlass!.glsl(forwardFragmentGlsl(o, p.rangeCompressed)) : forwardFragmentGlsl(o, p.rangeCompressed);
-  // The second word below bit 16 is the material lobes'; above it, the shaped lights' (src/lights/lamp-bits.ts).
-  const lobes = o.features2! & ~458752;
+  // The rest of the second word is the material lobes' and states'.
+  const lobes = o.features2! & ~MODE_WORD2;
   if (lobes) {
     stock = optional.m!.glsl!(stock, lobes, p.multisampled);
     vertex = optional.m!.vertex?.(vertex, lobes) ?? vertex;
@@ -266,8 +274,10 @@ function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null
   const base = p.lamp?.(grid, o.features2!) ?? grid;
   const fragment = o.volumeGlass || o.volumeFade ? p.volumeGlass!.volumeForwardGlsl(base, o.volumeGlass === true, o.additive === true) : base;
   // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.
-  const texts = hook !== null ? glHookTools().gl.hookForwardGlsl(vertex, fragment, hook)
+  let texts = hook !== null ? glHookTools().gl.hookForwardGlsl(vertex, fragment, hook)
     : o.impostor === true ? p.impostorText!(vertex, fragment) : { vertex, fragment };
+  // Set by any scene that fades, so it asks the program's own bits.
+  texts = p.cutFade?.(texts, o.features2!) ?? texts;
   return startProgram(p.gl, `forward ${forwardKey(o)}${hook !== null ? ` hook ${hook.name}` : o.impostor === true ? ' impostor' : ''}`, texts.vertex, texts.fragment);
 }
 
@@ -351,8 +361,7 @@ export function planVariant(p: GlPrograms, features: FeatureTable, variant: numb
   // depth program otherwise. One that casts runs its vertex function there too; a surface function does not reach it.
   const casts = depth !== null && (hook === null || hook.castShadows);
   const depthHook = casts && hook !== null && hook.vertex ? hook : null;
-  // The shaped lights' bits of the forward mode (src/lights/lamp-bits.ts, 16-18) go on as bits of the second word.
-  const stock = optionsOf(word, layout, alpha, custom, forwardMode, (optional.m?.render?.textWord(word2) ?? word2) | forwardMode & 458752);
+  const stock = optionsOf(word, layout, alpha, custom, forwardMode, (optional.m?.render?.textWord(word2) ?? word2) | forwardMode & MODE_WORD2);
   const grid = (forwardMode & GL_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alpha, hook);
   return { layout, alpha, doubleSided, word, forward: grid ? { ...stock, irradianceGrid: forwardMode & (GL_IRRADIANCE_GRID | GL_IRRADIANCE_SET | GL_IRRADIANCE_BOXES) } : stock, depth: casts ? depth : null, hook, depthHook };
 }
