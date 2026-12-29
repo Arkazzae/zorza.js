@@ -7,6 +7,7 @@ import {
   PACK_FLAG_DEFLATE_TOC, PACK_HEADER_BYTES, PACK_MAX_TOC_BYTES, PackError, crc32, decodePackHeader, encodePackHeader,
 } from '../../src/asset/pack-format.ts';
 import { openPack, openPackStream } from '../../src/asset/pack-reader.ts';
+import { writePack } from '../../src/pack/writer.ts';
 import { analyzeAsset } from '../../src/pack/analyze.ts';
 import { buildPack } from '../../src/pack/build.ts';
 import { inspectPack } from '../../src/pack/report.ts';
@@ -132,4 +133,13 @@ test('inspect and analyze name both sizes', async () => {
   assert.match(report, new RegExp(`${tocStoredLength} B compressed \\(${tocLength} B JSON\\)`));
   const analysis = await analyzeAsset(compressed.bytes, { file: 'parts.bin' });
   assert.ok(analysis.notes.some((n) => n.includes(`${tocStoredLength} bytes in the file, ${tocLength} bytes of JSON`)));
+});
+
+test('a directory that shrinks further than a reader inflates is stored plain, and opens', async () => {
+  const written = writePack([], {
+    format: 'zorza-pack', version: 1, generator: 'x'.repeat(4 << 20),
+    models: [], meshes: [], materials: [], textures: [], skeletons: [], clips: [], nodes: [], lights: [], probes: [],
+  }, nodeCodecs);
+  assert.equal(decodePackHeader(written.bytes).flags & PACK_FLAG_DEFLATE_TOC, 0);
+  assert.equal((await openPack(written.bytes)).toc.generator.length, 4 << 20);
 });
