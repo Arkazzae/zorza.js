@@ -73,6 +73,41 @@ fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f {
 
 The values pass within one fragment and take no varying. A hook that does not name `.custom` keeps its shader.
 
+### The scene behind a blended surface
+
+From 0.9.0 the hook of a blended material (`alphaMode` `'blend'`, `'additive'`, `'premultiplied'` or `'multiply'`) may ask how far away the opaque scene is, for soft edges where a sheet of smoke, water or glow meets a wall. It has the three functions of a [screen hook with depth](#depth-in-a-screen-hook):
+
+| Function | Result |
+|---|---|
+| `sceneDepthAt(uv: vec2f) -> f32` | The opaque depth at a screen point, top left first. The near plane is 1, the clear value 0 |
+| `sceneWorldAt(uv: vec2f, depth: f32) -> vec3f` | The world position of that depth |
+| `sceneProject(world: vec3f) -> vec4f` | A world position as `uv * w`, depth and `w` |
+
+```wgsl
+fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
+  var o = s;
+  let p = sceneProject(s.world);
+  let uv = p.xy / p.w;
+  let gap = length(sceneWorldAt(uv, sceneDepthAt(uv)) - s.world);
+  o.alpha = s.alpha * clamp(gap / 0.5, 0.0, 1.0);
+  return o;
+}
+```
+
+In a [clipped view](camera-and-views.md#clip-a-view-at-a-plane) the depth is that view's own: it holds what the view drew, so nothing that the clip plane took away, and `sceneWorldAt` gives the world position as in any view. A frame that skips blended surfaces draws no such surface, and does not split.
+
+The depth is raw, so metres come from `sceneWorldAt`, as above, and never from `near / depth`. A clipped view's depth does not follow the near plane at all. With a surface frame, `dot(wall - s.world, -s.view)` is the same distance signed. Where nothing lies behind, the depth is 0 and `sceneWorldAt` gives the far plane, or a very distant point with an infinite one.
+
+The limits:
+
+- A frame that draws such a surface splits its main pass and copies or resolves the depth between the parts, on every tier. A frame that draws none does neither.
+- Its statics draw one by one like moving instances, not in chunks, and sort by distance with those, not with the blended statics in chunks. A static with a per-axis scale is refused.
+- The functions belong to the fragment stage: `fn vertex` may not reach them. Opaque and masked materials, and those with glass or `volumeFade`, are refused by name.
+- The depth holds opaque surfaces and [waters](water.md): over a pool it is the water surface, on both backends. It has one sample per pixel: an antialiased edge behind the sheet may differ by a pixel.
+- It holds the world, not the instances of a [first-person layer](first-person.md), which are drawn later. Ambient occlusion and screen reflections have run before such a surface.
+- Such a hook cannot draw on an instance of that layer, whose projection is not the depth's: the instance is left out and `onError` says so once.
+- It is one more texture of the hook: a hook that declares eight textures may not call it, and it counts against the device's limit.
+
 ### Compact attribute formats
 
 From 0.9.0 an attribute's `format` says how its stream is stored on the GPU. The hook reads `f32` to `vec4f` as with `float32`:
