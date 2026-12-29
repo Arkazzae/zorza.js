@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { materialState, stateBits, stateKinds, stateOf } from '../../src/render/render-states.ts';
 import type { MaterialDesc, SceneContent } from '../../src/scene-contract/content-types.ts';
+import { createEngine } from '../../src/engine.ts';
+import { installFakeWebGpu } from './fakes.ts';
 import { createMeshHit, createMeshPicker, pickMeshes, syncPickMeshes, type PickInstances } from '../../src/scene/mesh-picking.ts';
 
 const material = (depthBias: unknown, name = 'm'): MaterialDesc => ({ name, depthBias }) as MaterialDesc;
@@ -102,4 +104,16 @@ test('a material that an edit adds is picked with its bias', () => {
   const hit = createMeshHit();
   assert.ok(pickMeshes(picker, Float32Array.of(0.25, 0.25, 1, 0, 0, -1), none, hit));
   assert.equal(hit.staticIndex, 1);
+});
+
+test('a scene whose only material has a bias of NaN is refused, as beside another state', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, {});
+    const mesh = buildMesh({ name: 'a', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] });
+    await assert.rejects(engine.createScene({ meshes: [mesh], materials: [material(NaN, 'rivet')], statics: [{ mesh: 0 }] } as SceneContent), /material \(rivet\): depthBias\.constant/);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
 });
