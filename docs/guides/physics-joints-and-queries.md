@@ -48,6 +48,10 @@ strap.setSpring(4, 0.7, 1.5);   // 4 Hz, damping ratio 0.7, rest length 1.5 m
 
 `hinge.force` and `hinge.torque` are the joint's largest force (N) and torque (N·m) in the last fixed step. With `breakForce` or `breakTorque` set, a joint that passes it breaks: `hinge.broken` turns true and it holds nothing more. `hinge.remove()` takes it away. In both cases the two bodies collide again from the next step. Removing either body removes the joint too.
 
+## Chains the solver cannot hold
+
+A light or small body held by two hard joints far from its centre may shake or fly about: the solver takes joints one at a time. Give that body the mass and inertia of its neighbours, or put the anchors on it. An impulse carried between steps that would alone pass a hundred times `maxLinearSpeed` or `maxAngularSpeed` is dropped: the numbers stay finite, but such a chain stays wild.
+
 ## Hang a lamp on a rope
 
 The builders make common setups: `stack`, `pyramid`, `chain` and `ragdoll` return `Body` and `Joint` objects.
