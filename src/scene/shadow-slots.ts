@@ -61,7 +61,9 @@ export function moveShadow(scene: Scene, from: Light, to: Light): void {
   const sys: ShadowViews = scene.internal.shadows;
   const first = list.shadowView[i];
   // The views say their kind: a removed light's record no longer does.
-  const held = sys.entries.find((e) => e.first === first)!.kind;
+  let k = 0;
+  while (sys.entries[k].first !== first) k++;
+  const held = sys.entries[k].kind;
   if (held === SHADOW_CASCADE) fail(`moveShadow: ${what(from)} is directional: shadow slots are for spot and point lights`);
   if ((held === SHADOW_POINT) !== (list.kind[j] === LIGHT_POINT)) fail(`moveShadow: ${what(to)} is not of the kind of ${what(from)}: a point light has six views, a spot light one`);
   if (list.shadowView[j] >= 0) fail(`moveShadow: ${what(to)} already has shadow views`);
