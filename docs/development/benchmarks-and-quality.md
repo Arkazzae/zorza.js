@@ -31,3 +31,25 @@ CI doesn't run any of these suites because the GPU runs need real hardware and t
 ## Relative base in an opaque sandbox
 
 Measured with the installed package and Vite 8.4.0 in `tools/serve.ts --mode opaque`: a build with Vite's default `base: '/'` is blocked before any script runs. The `base: './'` build starts on WebGPU, and on WebGL 2 when WebGPU is unavailable. [Running in restrictive embeds](../guides/restrictive-embeds.md) gives the setting to game authors.
+
+## 0.9.0 image comparison
+
+The [quality suite](../../bench/quality/README.md) compared the renderer at `93fb925ec` with 0.8.2 (`c07ae3b50`). Both used Chrome 158.0.8127.88 under Linux on an RTX 4070 SUPER, 1280 × 960 pixels, glTF Sample Assets `e124e8d8`, three.js 0.187.0 and Babylon.js 9.38.0. Each backend kept all 51 verdicts. The reference images matched between runs.
+
+| Backend | Agree | Differ | References disagree | Identical Zorza RGB images | Changed pixels above 2/255 | Peak channel change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| WebGPU | 47 | 1 | 3 | 50/51 | 405 | 76/255 |
+| WebGL 2 | 46 | 2 | 3 | 50/51 | 6 | 12/255 |
+
+Only `TextureTransformMultiTest` changed. The pixel counts use the largest absolute channel difference at each of its 1,228,800 pixels. It still agrees on both backends. `PotOfCoalsAnimationPointer` differs on both, as does `EnvironmentAndLights` on WebGL 2. The references disagree for `DispersionTest`, `EnvironmentOrientation` and `EnvironmentSpecular`.
+
+### Frames with both options off
+
+The [frame test](../../test/render/optional-frame.test.ts) uses instrumented devices. It renders 24 frames at 160 × 90 with 4× MSAA, including a cut, with occlusion and upscaling off. The draw and pass sequences, live resource counts, target bytes and texture bytes matched 0.8.2 (`c07ae3b50`) for plain rendering and native TAA.
+
+| Backend | Plain buffers | Plain textures | TAA buffers | TAA textures |
+| --- | ---: | ---: | ---: | ---: |
+| WebGPU | 21 | 14 | 25 | 18 |
+| WebGL 2 | 4 | 13 | 7 | 19 |
+
+The existing material uniform grew by 16 bytes for the fade control. The tests saw no new GPU object, synchronous readback, late compilation or device error after startup. The [WebGPU allocation probe](../../test/render/upscale-alloc.test.ts) measured 0.32 bytes per frame on the plain path and 48.32 with native TAA. These tests complement the browser checks. They cannot detect a fault specific to a driver.
