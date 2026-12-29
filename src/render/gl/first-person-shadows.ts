@@ -117,6 +117,9 @@ class GlSharedShadows {
   /** The depth program of each variant seen, null for one whose items cast nothing. */
   private readonly depth = new Map<number, GlDepthProgram | null>();
   private preparing = false;
+  /** Variants whose programs could not be made: not asked for again for their own sake, only along with a new kind. */
+  private readonly failed = new Set<number>();
+  private readonly wanting: number[] = [];
   private readonly clear = new Float32Array(1);
   private readonly handles: GlObject[] = [];
 
@@ -237,26 +240,30 @@ class GlSharedShadows {
     if (this.casters.capacity < core.glassStart) this.casters = createDrawList(2 * core.glassStart);
     const casters = this.casters;
     casters.count = 0;
-    let solids = 0, missing = false;
+    let solids = 0;
+    const wanting = this.wanting;
+    wanting.length = 0;
     for (let i = 0; i < core.glassStart; i++) {
       const o = i * DRAW_FIELDS;
       let program = this.depth.get(d[o + D_PIPELINE]);
       // A variant made since (an edit's new pair): the world's depth program serves, where the scene has world maps.
       if (program === undefined) {
         const made = scene.variants[d[o + D_PIPELINE]].depth;
-        if (made === null) missing = true;
-        else this.depth.set(d[o + D_PIPELINE], program = made);
+        if (made !== null) this.depth.set(d[o + D_PIPELINE], program = made);
+        else if (!this.failed.has(d[o + D_PIPELINE])) wanting.push(d[o + D_PIPELINE]);
       }
       if (!program) continue;
       solids += d[o + D_INSTANCE_COUNT];
       pushDraw(casters, d[o + D_PIPELINE], d[o + D_BIND_GROUP], d[o + D_GEOMETRY], d[o + D_FIRST_INSTANCE], d[o + D_INSTANCE_COUNT]);
     }
     // A kind that came after the load: its casters join once their programs are made.
-    if (missing && !this.preparing) {
+    if (wanting.length > 0 && !this.preparing) {
       this.preparing = true;
-      this.casterPrograms().then(() => { this.preparing = false; }, (error: unknown) => {
+      const asked = wanting.slice();
+      this.casterPrograms().catch((error: unknown) => {
+        for (const p of asked) this.failed.add(p);
         if (!this.scene.mem.released) (this.backend.particleHost.record.onError ?? console.error)(`createFirstPersonLayer: could not prepare the layer's shadow casters (${String(error)})`);
-      });
+      }).finally(() => { this.preparing = false; });
     }
     this.shapes.collect(scene.dynamic, scene.arena, core.order, this.backend.particleHost.programs.shadows ? solids : 0, eye, state.settings);
     state.choose(lights, scene.layers, eye, frame[F_TIME], host.cuts(), this.shapes);

@@ -60,6 +60,10 @@ class SharedShadows {
   /** The engine's feature words the depth pipelines were asked for. */
   private words = 0;
   private customWords = FEATURE_INDICES;
+  /** The words the last request reached, met or not, and whether one is under way. */
+  private tried = 0;
+  private customTried = FEATURE_INDICES;
+  private preparing = false;
 
   private readonly r: Renderer;
   private readonly scene: RenderScene;
@@ -134,9 +138,13 @@ class SharedShadows {
       if (hook.castShadows) jobs.push(ensureShadowHook(sp, hook, (table.words[i] & FEATURE_STRETCH) !== 0));
     }
     endLoad(this.r.cache);
-    this.words = table.next;
-    this.customWords = table.customNext;
-    return Promise.all(jobs).then(() => fillShadowDepth(sp));
+    const next = this.tried = table.next, customNext = this.customTried = table.customNext;
+    // Only what was made is passed over from then on: a failed request is made again with the next new kind.
+    return Promise.all(jobs).then(() => {
+      fillShadowDepth(sp);
+      this.words = next;
+      this.customWords = customNext;
+    });
   }
 
   /** Before the layer's pass: its maps drawn, its records written and scaled by the world's shadow. */
@@ -161,10 +169,11 @@ class SharedShadows {
   private draw(encoder: GPUCommandEncoder, core: LayerCore, size: number): void {
     const r = this.r, sp = this.depth!, views = this.views, table = r.forward.features;
     // A word the engine gave out since the load: its casters join once their pipelines are made.
-    if (table.next > this.words || table.customNext > this.customWords) {
+    if (!this.preparing && (table.next > this.tried || table.customNext > this.customTried)) {
+      this.preparing = true;
       this.casterPipelines().catch((error: unknown) => {
         if (!this.scene.mem.released) r.reportError(`createFirstPersonLayer: could not prepare the layer's shadow casters (${String(error)})`);
-      });
+      }).finally(() => { this.preparing = false; });
     }
     const list = core.list;
     if (this.casters.capacity < core.glassStart) this.casters = createDrawList(2 * core.glassStart);
