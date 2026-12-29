@@ -567,7 +567,7 @@ async function fillGlScene(
   };
 
   // The statics in chunks (gl/static-plan.ts): merged per chunk and material, each merged mesh after the content's.
-  const placing = planGlStatics(content, tables, host.programs.hooks.list, opts.chunkSize ?? 16, opts.mergeStatics !== false && opts.editable !== true,
+  const placing = planGlStatics(content, tables, hookMap.size > 0 ? host.programs.hooks.list : [], opts.chunkSize ?? 16, opts.mergeStatics !== false && opts.editable !== true,
     opts.keepMergedSources === true, twins);
   const data = buildMeshArena(placing.meshes, n, placing.skip, stretched ? placing.twins : undefined);
   const vertexBuffer = (label: string, bytes: Uint8Array): GlBuffer => {

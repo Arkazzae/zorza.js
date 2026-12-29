@@ -255,3 +255,41 @@ test('webgpu: statics with attributes merge at the build and in an edit, their v
     fake.restore();
   }
 });
+
+// hook-streams.ts, once a scene with hooks has loaded it, stays loaded for the page.
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: a scene without hooks keeps its meshes with attributes instanced after a scene with hooks`, async () => {
+    const gpu = backend === 'webgpu' ? await webgpu() : null;
+    const gl = gpu === null ? createFakeGl({ extensions: ['EXT_color_buffer_float'] }) : null;
+    const engine = gpu?.engine ?? await createEngine(new FakeCanvas(gl!.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60 });
+    try {
+      const built = (material: number): MeshDesc[] => [quad('a', 0, material, glow(1, 2, 3, 4)), quad('b', 2, material, glow(5, 6, 7, 8))];
+      const options = { editable: true } as SceneOptions;
+      const hooked = await engine.createScene(content(built(1)), OPTIONS);
+      hooked.destroy();
+      // Not editable and not: the build of each decides alone, and `add` finds the meshes uploaded.
+      for (const each of [{}, options]) {
+        const scene = await engine.createScene({ ...content(built(0)), materials: [{ name: 'plain' }] }, each);
+        // As 0.8.2 draws them: not merged, so one draw a mesh.
+        if (gpu !== null) assert.equal((scene as Scene).internal.world.totalDraws, 2);
+        scene.add('a');
+        scene.add('b');
+        engine.frame(scene, engine.createCamera(), 16);
+        scene.destroy();
+      }
+      if (gpu !== null) {
+        const scene = await engine.createScene({ ...content(built(0)), materials: [{ name: 'plain' }] }, options);
+        let first = 0;
+        await publish(engine, scene, (e) => {
+          first = e.addMeshes([quad('c', 4, 0, glow(11, 12, 13, 14))]);
+          e.addStatics([{ mesh: first, position: [40, 0, 0] }]);
+        });
+        scene.add(first);
+        assert.deepEqual(gpu.fake.misuse, []);
+      }
+      engine.destroy();
+    } finally {
+      gpu?.fake.restore();
+    }
+  });
+}

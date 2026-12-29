@@ -949,7 +949,7 @@ async function buildRenderScene(
   // An impostor's quad turns to the camera about its instance: its statics are instanced too.
   const impostor = (m: number): boolean => (materials.featuresOf[m] & FEATURE_IMPOSTOR) !== 0;
   const plan = planStatics(
-    content.meshes, content.statics, chunkSize, opts.mergeStatics !== false, m => materials.alphaOf[m] !== ALPHA_BLEND && !vertexHooked(m) && !impostor(m) && !optional.m?.ownSpace?.(content.materials[m]), readsTargets,
+    content.meshes, content.statics, chunkSize, opts.mergeStatics !== false, (m, attributes) => (hookMap.size > 0 || !attributes?.length) && materials.alphaOf[m] !== ALPHA_BLEND && !vertexHooked(m) && !impostor(m) && !optional.m?.ownSpace?.(content.materials[m]), readsTargets,
     noCast,
   );
   // Meshes whose every placement was merged need no GPU copy of their own.
