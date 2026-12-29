@@ -1,5 +1,5 @@
 import { buildMesh } from '../asset/mesh-builder.ts';
-import type { ClusterLodData } from '../core/cluster-lod.ts';
+import { clusterIndices, type ClusterLodData } from '../core/cluster-lod.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { buildClusterLodDag } from './dag/build.ts';
 import type { ClusterLodDagOptions } from './dag/types.ts';
@@ -16,6 +16,12 @@ export interface ClusterMeshInput extends Omit<ClusterLodMesh, 'material'> {
 export interface ClusterMeshOptions extends Omit<ClusterLodDagOptions, 'timing'> {
   /** Maximum projected displacement in output pixels. Defaults to one. Zero preserves the original draw order. */
   readonly pixelError?: number;
+  /**
+   * Cast shadows with a coarser cut of this object-space error, in the mesh's units before an instance's scale, instead
+   * of the full mesh. About one texel of the shadow map that sees the mesh closest is a good start; compare the picture.
+   * Absent: the full mesh casts. Picking and the camera are not affected.
+   */
+  readonly shadowError?: number;
 }
 
 export interface ClusterMesh extends MeshDesc {
@@ -45,6 +51,8 @@ export function buildClusterMesh(input: Omit<ClusterMeshInput, 'material'> & { m
   }
   const pixelError = options.pixelError ?? 1;
   if (!(Number.isFinite(pixelError) && pixelError >= 0)) throw new RangeError('Cluster LOD pixelError must be finite and nonnegative');
+  const { shadowError } = options;
+  if (shadowError !== undefined && !(Number.isFinite(shadowError) && shadowError >= 0)) throw new RangeError('Cluster LOD shadowError must be finite and nonnegative');
   const { name, positions, indices, normals, uvs, material = 0, pick, stretch } = input;
   const dag = buildClusterLodDag({ positions, indices, normals, uvs, material }, options);
   const source = buildMesh({ name, positions, indices, normals, uvs, material, pick, stretch, wideIndices: true });
@@ -98,6 +106,17 @@ export function buildClusterMesh(input: Omit<ClusterMeshInput, 'material'> & { m
     groups[i * 5 + 4] = g.error + pad;
   });
   dag.clusters.forEach((c, i) => clusters.set([c.producedBy, c.belongsTo, first.length + c.indexOffset, c.indexCount], 4 * i));
-  return { ...source, vertices, vertexCount, indices: new Uint8Array(all.buffer),
-    indexFormat: vertexCount > 65535 ? 'uint32' : 'uint16', fallbackReason: null, clusterLod: { groups, clusters, pixelError, radius } };
+  let pool = all, lod: ClusterLodData = { groups, clusters, pixelError, radius };
+  if (shadowError !== undefined) {
+    const cut = clusterIndices(lod, all, shadowError);
+    // A cut no smaller than the source would only cost memory.
+    if (cut.length < first.length) {
+      pool = vertexCount > 65535 ? new Uint32Array(all.length + cut.length) : new Uint16Array(all.length + cut.length);
+      pool.set(all);
+      pool.set(cut, all.length);
+      lod = { ...lod, caster: [all.length, cut.length] };
+    }
+  }
+  return { ...source, vertices, vertexCount, indices: new Uint8Array(pool.buffer),
+    indexFormat: vertexCount > 65535 ? 'uint32' : 'uint16', fallbackReason: null, clusterLod: lod };
 }

@@ -105,7 +105,9 @@ export function packClusterMesh(mesh: ClusterMesh, pageBytes = 128 * 1024): { ma
     const indices = n <= 65535 ? new Uint16Array(cut) : cut;
     add(error, vertices.subarray(0, 24 * n), new Uint8Array(indices.buffer), n <= 65535 ? 'uint16' : 'uint32', cut.length);
   }
-  add(0, mesh.vertices, mesh.indices, mesh.indexFormat, sub.indexCount);
+  // A shadow caster cut ends the pool, and streamed meshes do not carry one.
+  const whole = lod.caster ? mesh.indices.subarray(0, lod.caster[0] * pool.BYTES_PER_ELEMENT) : mesh.indices;
+  add(0, mesh.vertices, whole, mesh.indexFormat, sub.indexCount);
   return { manifest: { version: 1, name: mesh.name, material: sub.material, levels, pageBytes,
     aabbMin: Array.from(mesh.aabbMin), aabbMax: Array.from(mesh.aabbMax), uvMin: Array.from(mesh.uvMin), uvMax: Array.from(mesh.uvMax),
     pick: !!mesh.pick, stretch: !!mesh.stretch, radius: lod.radius, pixelError: lod.pixelError,

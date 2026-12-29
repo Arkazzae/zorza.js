@@ -409,6 +409,7 @@ function cullCasters(sys: ShadowViews, v: number, local: boolean, lx: number, ly
     if (moved[h] !== 0 || (h >= mf && h < me) || (jointsDirty && layoutOf[mesh[h]] === LAYOUT_SKINNED)) { dirty = true; break; }
   }
   castersDirty = dirty;
+  dyn.clusterDraws?.cast(list, arena.geometry);
   return n - base;
 }
 

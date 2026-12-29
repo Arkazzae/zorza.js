@@ -20,7 +20,23 @@ Pass one primitive. Use `Float32Array` for XYZ positions, XYZ normals and UV pai
 
 `pixelError` defaults to one output pixel. Zero draws the original indices in their original order. The selector accounts for projection, scale and near-plane intersections. The builder limits clusters to `clusterTriangles` triangles (1–128, default 128) and `clusterVertices` vertices (3–256, default 256). `groupClusters` requests 8–32 clusters per group (default 16). `stopRatio` defaults to 0.85 and stops a group that retains too many triangles.
 
-Static placements of clustered or streamed meshes take the per-view instance path. The current level supplies its original mesh for picking and shadow casting. The camera cut has no effect on another camera or on [GI geometry](gi.md#from-scene-content). The hierarchy requires a rigid mesh with one material. Keep skinned, morphing and UV2 lightmap receivers on ordinary meshes. Use a separate dense mesh for details in front of baked walls.
+Static placements of clustered or streamed meshes take the per-view instance path. The current level supplies its original mesh for picking and, without [`shadowError`](#cast-shadows-with-a-coarser-cut), for shadow casting. The camera cut has no effect on another camera or on [GI geometry](gi.md#from-scene-content). The hierarchy requires a rigid mesh with one material. Keep skinned, morphing and UV2 lightmap receivers on ordinary meshes. Use a separate dense mesh for details in front of baked walls.
+
+## Cast shadows with a coarser cut
+
+From 0.9.0, `shadowError` makes a mesh cast with a coarser cut of itself. Picking and the camera keep their own detail.
+
+```ts
+import { buildClusterMesh } from 'zorzajs/cluster-lod';
+
+const rock = buildClusterMesh({ name: 'rock', positions, normals, uvs, indices }, { shadowError: 0.02 });
+```
+
+`shadowError` is an error in the mesh's units, before an instance's scale. It is finite and at least 0, and absent by default. The builder stores the cut after the cluster pool, so the mesh's index data grows by the cut. If the cut is no smaller than the source, the full mesh casts. A bad value throws a `RangeError`.
+
+One cut serves every light and cascade. Choose the error for the closest shadow view that sees the mesh: about one texel of its shadow map is a good start. A larger error can open gaps at contacts or make a surface shadow itself. Compare against a mesh without the option.
+
+The option saves shadow triangles only, and only in frames that draw a shadow view. Meshes built by `packClusterMesh` and `packClusterGroups` do not carry it. The [shadow LOD check](../../../examples/shadow-lod-check/main.ts) draws it on both backends, and the [trial record](../../development/experiments/shadow-budgets.md) has the timings.
 
 ## Stream levels
 
