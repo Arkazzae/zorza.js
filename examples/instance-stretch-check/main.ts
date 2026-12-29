@@ -1,5 +1,7 @@
 // GPU check of instance fields together with per-axis instance scale: statics, instances and a static an edit adds,
-// stretched and mirrored, whose hook takes its colour and a lift from instance fields. The reference bakes the lift,
+// stretched and mirrored, whose hook takes its colour and a lift from instance fields. An edit places a static of
+// uniform scale only, so the edited scene has a reference of its own. A pick does not run a hook, so picks are
+// compared with the reference without the lift. The reference bakes the lift,
 // the scale, the rotation and the place into the vertices and the colour into a material, with no hook and no scale.
 // ?backend=webgl2 runs it there. Run with node tools/shot.ts --page examples/instance-stretch-check/index.html
 
@@ -22,6 +24,9 @@ const PLACES: readonly Place[] = [
   { position: [0, 0.7, 0.3], yaw: -0.4, scale: [1.3, 0.5, 0.9], tint: [0.2, 0.8, 0.4], lift: 0.5 },
   { position: [1.7, 0.7, 0], yaw: 0.9, scale: [-0.6, -1.1, -1.2], tint: [0.3, 0.4, 1], lift: 0.1 },
 ];
+
+/** The places of the edited scene: its static has one scale for the three axes. */
+const EDITED: readonly Place[] = [{ ...PLACES[0], scale: [0.9, 0.9, 0.9] }, ...PLACES.slice(1)];
 
 // An octahedron with flat faces, so that the normals under a per-axis scale show in the light.
 const TIPS: readonly V3[] = [[0.6, 0, 0], [0, 0.6, 0], [0, 0, 0.6], [-0.6, 0, 0], [0, -0.6, 0], [0, 0, -0.6]];
@@ -63,7 +68,7 @@ const floor = { name: 'floor', roughness: 0.9 };
 
 type How = 'reference' | 'unlifted' | 'fields' | 'edit';
 
-async function render(how: How, taa: boolean) {
+async function render(how: How, taa: boolean, places: readonly Place[] = PLACES) {
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height; document.body.append(canvas);
   const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend });
@@ -72,14 +77,14 @@ async function render(how: How, taa: boolean) {
     engine.post.taa = taa;
     const reference = how === 'reference' || how === 'unlifted';
     const content = (reference ? {
-      meshes: [ground, ...PLACES.map((q, i) => solid(`baked${i}`, placed(how === 'unlifted' ? { ...q, lift: 0 } : q), q.scale[0] * q.scale[1] * q.scale[2] < 0, i + 1))],
-      materials: [floor, ...PLACES.map((q, i) => ({ name: `m${i}`, color: q.tint, roughness: 0.6 }))],
-      statics: [{ mesh: 0 }, ...PLACES.map((_, i) => ({ mesh: i + 1 }))],
+      meshes: [ground, ...places.map((q, i) => solid(`baked${i}`, placed(how === 'unlifted' ? { ...q, lift: 0 } : q), q.scale[0] * q.scale[1] * q.scale[2] < 0, i + 1))],
+      materials: [floor, ...places.map((q, i) => ({ name: `m${i}`, color: q.tint, roughness: 0.6 }))],
+      statics: [{ mesh: 0 }, ...places.map((_, i) => ({ mesh: i + 1 }))],
       lights,
     } : {
       meshes: [ground, solid('solid', undefined, false, 1, true)],
       materials: [floor, { name: 'tinted', roughness: 0.6, hook: 'tinted' }],
-      statics: [{ mesh: 0 }, ...(how === 'fields' ? [{ mesh: 1, position: PLACES[0].position, rotation: rotation(PLACES[0]), scale: PLACES[0].scale, fields: fields(PLACES[0]) }] : [])],
+      statics: [{ mesh: 0 }, ...(how === 'fields' ? [{ mesh: 1, position: places[0].position, rotation: rotation(places[0]), scale: places[0].scale, fields: fields(places[0]) }] : [])],
       lights,
     }) as SceneContent;
     const options = reference ? { mergeStatics: false } : {
@@ -94,7 +99,7 @@ async function render(how: How, taa: boolean) {
     const draw = (): void => engine.frame(scene, camera, frame++ * 1000 / 60);
     if (how === 'edit') {
       const edit = scene.edit();
-      edit.addStatics([{ mesh: 1, position: PLACES[0].position, rotation: rotation(PLACES[0]), scale: PLACES[0].scale, fields: fields(PLACES[0]), group: 1 }]);
+      edit.addStatics([{ mesh: 1, position: places[0].position, rotation: rotation(places[0]), scale: places[0].scale, fields: fields(places[0]), group: 1 }]);
       let published = false;
       const done = edit.commit();
       void done.then(() => { published = true; });
@@ -103,12 +108,12 @@ async function render(how: How, taa: boolean) {
     }
     if (!reference) {
       // Added with other values, then moved to the final ones: by the setters for one, by the bulk views for the other.
-      const [a, b] = PLACES.slice(1).map((q) => scene.add(1 as number, { position: q.position, quaternion: rotation(q), scale: [1, 1, 1], params: { lift: 0 } }));
+      const [a, b] = places.slice(1).map((q) => scene.add(1 as number, { position: q.position, quaternion: rotation(q), scale: [1, 1, 1], params: { lift: 0 } }));
       draw();
-      a.scale = [...PLACES[1].scale];
-      a.params.tint = PLACES[1].tint;
-      a.params.lift = PLACES[1].lift;
-      const s = b.slot, q = PLACES[2], u = Math.max(...q.scale.map(Math.abs));
+      a.scale = [...places[1].scale];
+      a.params.tint = places[1].tint;
+      a.params.lift = places[1].lift;
+      const s = b.slot, q = places[2], u = Math.max(...q.scale.map(Math.abs));
       scene.transforms[s * 8 + 3] = u;
       scene.stretch.set([q.scale[0] / u, q.scale[1] / u, q.scale[2] / u], s * 4);
       scene.markMoved(s, 1);
@@ -121,7 +126,7 @@ async function render(how: How, taa: boolean) {
     const pixels = readCanvas(canvas);
     // One ray down through each placement, from above its middle.
     const hit = createMeshHit();
-    const picks = PLACES.map((q) => {
+    const picks = places.map((q) => {
       const [x, y, z] = placed(q)([0.05, 0, 0.05]);
       return scene.pick([x, y + 5, z, 0, -1, 0], hit) ? hit.t : -1;
     });
@@ -137,11 +142,14 @@ async function main() {
   const control = diffImages(reference.pixels, unlifted.pixels, width, 8);
   check('the lift shows', control.pixels > 500, { changed: control.pixels });
   for (const how of ['fields', 'edit'] as const) {
-    const actual = (await render(how, false))!;
+    const places = how === 'edit' ? EDITED : PLACES;
+    const actual = (await render(how, false, places))!;
+    const baked = how === 'edit' ? (await render('reference', false, places))! : reference;
+    const flat = how === 'edit' ? (await render('unlifted', false, places))! : unlifted;
     // The two quantise their vertices over different boxes, so an edge pixel or two may differ.
-    const d = diffImages(actual.pixels, reference.pixels, width, 8);
+    const d = diffImages(actual.pixels, baked.pixels, width, 8);
     check(`${how}: the picture is the baked one's`, d.pixels <= 40, { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });
-    check(`${how}: picking meets the stretched surfaces`, actual.picks.every((t, i) => t > 0 && Math.abs(t - reference.picks[i]) < 0.01), { got: actual.picks.join(), want: reference.picks.join() });
+    check(`${how}: picking meets the stretched surfaces`, actual.picks.every((t, i) => t > 0 && Math.abs(t - flat.picks[i]) < 0.01), { got: actual.picks.join(), want: flat.picks.join() });
   }
   const resolved = await render('fields', true);
   if (resolved === null) harness.stats.taaSkipped = true;
