@@ -1,9 +1,9 @@
-// One load of a scene at a time: the prepares of its edits (a streamed region's among them) and what adds to its
-// forward shader after it was built (frame-extension.ts, createDecals on WebGL 2). Each reads the scene's frame set,
-// mode and tables, compiles for them across awaits and then writes: two of them at once would compile for a state the
-// other is about to leave. An edit holds its place until it is published or discarded, since what it compiled and
-// recorded is for the state it read; the edit queue does either within a frame, or a few dozen milliseconds without
-// one (scene/edits.ts). Load time.
+// One load of a scene at a time: the prepares of its edits (a streamed region's among them), what adds to its forward
+// shader after it was built (frame-extension.ts, createDecals on WebGL 2) and createUpscaler's bias of it. Each reads the
+// scene's frame set, mode and tables, compiles for them across awaits and then writes: two of them at once would compile
+// for a state the other is about to leave. An edit holds its place until it is published or discarded, since what it
+// compiled and recorded is for the state it read; the edit queue does either within a frame, or a few dozen milliseconds
+// without one (scene/edits.ts). Load time.
 
 /** Each scene's line: settled once every place taken before now has been left. */
 const lines = new WeakMap<object, Promise<void>>();

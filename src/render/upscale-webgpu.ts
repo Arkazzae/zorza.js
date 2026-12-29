@@ -38,6 +38,7 @@ import { createReactive } from './upscale-reactive.ts';
 import { CANVAS } from '../scene-contract/views.ts';
 import type { PostChain } from './post-chain.ts';
 import { PostStruct, POST_FLOATS, FLAG_DOF, type PostSettings } from './post-settings.ts';
+import { joinSceneLine } from './scene-line.ts';
 import { loadTaa, type Renderer, type RenderScene } from './renderer.ts';
 import { f32Index } from './struct-layout.ts';
 import type { RenderTargets } from './targets.ts';
@@ -724,15 +725,24 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
     };
     const { width, height } = r.gpu.canvas;
     const main = await createInstance(shared, { post, mem, stock, handle, status: handle, report: () => {}, width, height });
-    await main.front.forScene(scene);
-    // First-person layers made before, on any scene of the engine, draw their motion with the upscaler's movers too.
-    for (const layer of r.firstPersonLayers ?? []) for (const tf of main.front.under!) await layer.prepareMovers(tf);
-    await shaderChecks(cache);
-    if (mem.released || r.mem.released) fail('createUpscaler: the scene was destroyed while the upscaler loaded');
+    // In the scene's line (scene-line.ts) until post.taa is set: what moves the scene's frame set waits, and then finds the
+    // upscaler attached (frame-extension.ts refuses it), or goes first, and the bias is made for the set it left.
+    const place = joinSceneLine(scene);
+    let views: ReturnType<typeof upscaleViews>;
+    try {
+      if (place.ahead !== null) await place.ahead;
+      await main.front.forScene(scene);
+      // First-person layers made before, on any scene of the engine, draw their motion with the upscaler's movers too.
+      for (const layer of r.firstPersonLayers ?? []) for (const tf of main.front.under!) await layer.prepareMovers(tf);
+      await shaderChecks(cache);
+      if (mem.released || r.mem.released) fail('createUpscaler: the scene was destroyed while the upscaler loaded');
 
-    const views = upscaleViews(shared, mem, handle);
-    (main.front as { views?: TaaFrame['views'] }).views = views.frame;
-    post.taa = main.front;
+      views = upscaleViews(shared, mem, handle);
+      (main.front as { views?: TaaFrame['views'] }).views = views.frame;
+      post.taa = main.front;
+    } finally {
+      place.leave();
+    }
     return () => {
       views.detach();
       main.detach();
