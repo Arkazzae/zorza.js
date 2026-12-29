@@ -35,7 +35,7 @@ river.reflectance = 0.1;                    // mirror more of the surroundings
 river.ripple(1, -4);                        // a ring where a drop falls
 ```
 
-Foam covers water shallower than `foam`, 0.12 world units by default. A puddle of that depth draws as a pale sheet: set `foam: 0` for it.
+Foam is full where the water ends and fades out to a depth of `foam`, 0.12 world units by default. A puddle of 0.05 is half foam and draws as a pale sheet: set `foam: 0` for it.
 
 The fields, their ranges and defaults are in the [water reference](../reference/api/water.md).
 

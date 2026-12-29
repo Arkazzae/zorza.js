@@ -58,7 +58,7 @@ const floor = geometry.box(8, 0.2, 8);
 const lamp = { kind: 'point', position: [0, 2.5, 0], intensity: 20, range: 10 } as const;
 
 const gi = createDiffuseGi({
-  bounds: { min: [-4.2, -0.2, -4.2], max: [4.2, 3.2, 4.2] },
+  bounds: { min: [-4.05, -0.05, -4.05], max: [4.05, 3.05, 4.05] },
   size: [7, 3, 7],
   raysPerProbe: 64,
   maxRayDistance: 12,
@@ -68,7 +68,7 @@ const gi = createDiffuseGi({
 const { irradiance } = gi.bake();
 
 const rooms = probeBoxes({ maxBoxes: 4, maxProbes: 1024, boxes: [
-  { id: 'room', position: [0, 1.5, 0], size: [8.4, 3.4, 8.4], probes: [7, 3, 7], fade: 0.1, irradiance },
+  { id: 'room', position: [0, 1.5, 0], size: [8.1, 3.1, 8.1], probes: [7, 3, 7], fade: 0.05, irradiance },
 ] });
 const scene = await engine.createScene({
   materials: { red: { color: [0.8, 0.1, 0.1] }, white: { color: '#cccccc' } },
@@ -89,7 +89,7 @@ The smallest box around the point takes its weight. The next smallest takes that
 
 A box's weight rises from 0 at its faces to its full value `fade` inward. Rooms that meet at a doorway must overlap there by their fade width, the larger of the two. Then their weights add to 1 across the join. In the shared stretch the smaller box has the larger part: two thirds at its middle. Boxes that only touch both weigh 0 on the shared face, and a dark line, or the ambient light, shows there.
 
-A surface that lies on a face takes nothing from the box, since the weight there is 0. Make the box at least `fade` larger than the room on every side. A small `fade`, such as 0.1 m, is enough for a room of its own.
+A surface that lies on a face takes nothing from the box, since the weight there is 0. Make the box larger than the room by `fade` on every side, but by less than half the thickness of the walls. The producer then moves the outer probes into the room. Behind the walls they would see no light, and darken the floor and the walls. A small `fade`, such as 0.05 m, is enough for a room of its own.
 
 ## Changes
 

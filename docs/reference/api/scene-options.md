@@ -22,7 +22,7 @@ The options of `engine.createScene(content, options)` and the scene's fog, expor
 | `particles` | none | `ParticleKinds` enables `scene.particles` |
 | `volumes` | none | Density boxes (`VolumeDesc`), a list or a record by name. See [Volumetric media](volumes-and-atmosphere.md#volumetric-media). Experimental |
 | `reserveVolumes` | `false` | Glass and `volumeFade` materials read volumes [added while the scene runs](volumes-and-atmosphere.md#adding-a-volume-while-the-scene-runs) |
-| `stretch` | none | Set `stretch: true` on individual meshes or pass `true` here to enable per-axis scale and mirrors on dynamic instances. Use `'static'` for per-axis placement at load time with uniform-scale spawns. This lets fixed scenes skip unused variants on both backends. Editable scenes retain the full variant set. |
+| `stretch` | none | Set `stretch: true` on individual meshes or pass `true` here to enable per-axis scale and mirrors on dynamic instances of the meshes given to `createScene`. A mesh that a scene edit adds takes one scale for all axes. Use `'static'` for per-axis placement at load time with uniform-scale spawns. This lets fixed scenes skip unused variants on both backends. Editable scenes retain the full variant set. |
 | `groups` | `false` | `true` loads [groups and tags](scene.md#groups-and-tags) with the scene. |
 | `lines` | `false` | `true` makes what points and lines draw with (WebGPU pipelines, WebGL 2 programs) while the scene loads and enables `scene.createLines`. See [Points and lines](scene.md#points-and-lines) |
 | `lineHooks` | none | Names of `hooks` whose `fn vertex` the sets of `createLines` may use. Needs `lines`. See [Point and line hooks](shaders-and-hooks.md#point-and-line-hooks) |

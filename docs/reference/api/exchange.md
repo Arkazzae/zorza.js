@@ -116,7 +116,7 @@ PNG, JPEG, WebP and AVIF bytes are copied as they are. RGBA pixels are encoded t
 
 Light intensity is written unchanged: candela for point and spot lights, lux for directional ones, as the packer reads it. A colour above 1 is divided down, and the intensity is multiplied by the same factor. Spot angles are cone half-angles in radians. glTF limits them to π/2, and the inner angle is kept at least 0.001 below the outer one.
 
-The export does not write skins, morph targets, hooks, custom shaders, impostors, particles, volumes, lightmaps, light shadows or channels. A skinned mesh is written at its bind pose. An `additive` material is written as `BLEND`. Each case is listed in `losses`.
+The export does not write skins, morph targets, hooks, custom shaders, impostors, particles, volumes, lightmaps, light shadows or channels. A skinned mesh is written at its bind pose. An `additive`, `multiply` or `premultiplied` material is written as `BLEND`. Each case is listed in `losses`.
 
 Depth bias, `depthTest: false`, the depth write of a blended material, alpha to coverage and alpha hash have no place in the file and are listed too. `MaterialDesc.reactive` is not written and not listed: it changes only how the engine's own temporal resolve treats the surface.
 
