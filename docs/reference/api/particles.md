@@ -57,6 +57,8 @@ From 0.9.0, when the first directional light casts and the tier has cascades, ea
 
 Validated at `createScene` (invalid values throw `EngineError` naming kind and field).
 
+A scene has no fixed limit on its number of kinds; each takes its own buffers, 32 bytes for each of its `capacity` × `maxEmitters` particles. Kinds that differ only in `ground.height` share their pipelines, so a building takes one kind for each storey.
+
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `name` | required in lists | Unique kind name |
