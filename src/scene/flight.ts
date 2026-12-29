@@ -10,6 +10,7 @@ import { clamp } from '../core/math/scalar.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { listenControl, wheelPixels, type HeldPointers } from './control-dom.ts';
 import { checkNumbers, checkPoint } from './control-options.ts';
+import { at } from './pointer-place.ts';
 import type { PointerClaim } from './pointer-claim.ts';
 
 /** The part of a W3C Gamepad the flight camera reads. */
@@ -384,8 +385,8 @@ function listen(f: FlightControl, element: HTMLElement, keyTarget: EventTarget):
       const touch = e.pointerType === 'touch';
       if (held.count === 1) {
         if (!touch) return false;
-        spread = Math.hypot(held.xs[0] - e.clientX, held.ys[0] - e.clientY);
-        midX = (held.xs[0] + e.clientX) / 2; midY = (held.ys[0] + e.clientY) / 2;
+        spread = Math.hypot(held.xs[0] - at[0], held.ys[0] - at[1]);
+        midX = (held.xs[0] + at[0]) / 2; midY = (held.ys[0] + at[1]) / 2;
         f.pointers = 2;
         return true;
       }

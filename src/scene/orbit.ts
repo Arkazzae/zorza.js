@@ -15,6 +15,7 @@ import type { Camera } from '../scene-contract/camera.ts';
 import { clamp } from '../core/math/scalar.ts';
 import { fail } from '../core/assert.ts';
 import type { PointerClaim } from './pointer-claim.ts';
+import { at, locate } from './pointer-place.ts';
 
 // Layout of OrbitControl.motion: three blocks of six channels (yaw, pitch, log distance, target x, y, z).
 const INPUT = 0;   // what input asked for and has not reached the pose yet; eased at `damping`
@@ -474,12 +475,14 @@ function listen(o: OrbitControl, element: HTMLElement, keyTarget: EventTarget): 
       else if (e.button === 2) next = PAN;
       if (!touch && !(next === ROTATE ? o.enableRotate : next === PAN ? o.enablePan : next === DOLLY && o.enableZoom)) return;
       mode = next; touchDrag = touch; count = 1;
-      ids[0] = e.pointerId; xs[0] = e.clientX; ys[0] = e.clientY;
+      locate(e, element);
+      ids[0] = e.pointerId; xs[0] = at[0]; ys[0] = at[1];
       m.fill(0, GLIDE, GLIDE + 6); // a grab stops a glide
       resetSpeed(e.timeStamp);
-      if (mode === DOLLY) cursorAt(e.offsetX, e.offsetY);
+      if (mode === DOLLY) cursorAt(at[0], at[1]);
     } else if (count === 1 && touch && touchDrag) {
-      ids[1] = e.pointerId; xs[1] = e.clientX; ys[1] = e.clientY; count = 2; mode = PINCH;
+      locate(e, element);
+      ids[1] = e.pointerId; xs[1] = at[0]; ys[1] = at[1]; count = 2; mode = PINCH;
       spread = Math.hypot(xs[0] - xs[1], ys[0] - ys[1]);
       midX = (xs[0] + xs[1]) / 2; midY = (ys[0] + ys[1]) / 2;
     } else return;
@@ -489,8 +492,9 @@ function listen(o: OrbitControl, element: HTMLElement, keyTarget: EventTarget): 
   const move = (e: PointerEvent): void => {
     const s = slot(e.pointerId);
     if (s < 0) return;
-    const dx = e.clientX - xs[s], dy = e.clientY - ys[s];
-    xs[s] = e.clientX; ys[s] = e.clientY;
+    locate(e, element);
+    const dx = at[0] - xs[s], dy = at[1] - ys[s];
+    xs[s] = at[0]; ys[s] = at[1];
     for (let c = 0; c < 6; c++) before[c] = m[INPUT + c];
     if (mode === ROTATE) {
       if (o.enableRotate) rotateBy(o, dx, dy);
@@ -502,7 +506,7 @@ function listen(o: OrbitControl, element: HTMLElement, keyTarget: EventTarget): 
       const cx = (xs[0] + xs[1]) / 2, cy = (ys[0] + ys[1]) / 2, d = Math.hypot(xs[0] - xs[1], ys[0] - ys[1]);
       if (o.enablePan) panBy(o, cx - midX, cy - midY, height());
       if (o.enableZoom && d > 0 && spread > 0) {
-        cursorAt(cx - (e.clientX - e.offsetX), cy - (e.clientY - e.offsetY));
+        cursorAt(cx, cy);
         m[INPUT + 2] += Math.log(spread / d);
       }
       midX = cx; midY = cy; spread = d;
@@ -537,7 +541,8 @@ function listen(o: OrbitControl, element: HTMLElement, keyTarget: EventTarget): 
     if (!o.enableZoom) return;
     e.preventDefault();
     const pixels = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1; // lines and pages to pixels
-    cursorAt(e.offsetX, e.offsetY);
+    locate(e, element);
+    cursorAt(at[0], at[1]);
     m[INPUT + 2] += e.deltaY * pixels * o.zoomSpeed;
     done();
   };
