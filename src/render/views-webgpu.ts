@@ -51,6 +51,8 @@ export interface RenderViewSpec extends ViewDesc {
   readonly camera: Camera;
   /** backend.ts ViewSpec.lent. */
   readonly lent?: { readonly width: number; readonly height: number; readonly texture: unknown };
+  /** backend.ts ViewSpec.clip. */
+  readonly clip?: { enter(): void; leave(): void };
 }
 
 interface ViewSlot {
@@ -264,9 +266,11 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     const sceneOrder = scene.nearOrder, sceneCount = scene.nearCount, own = slot.order;
     scene.nearOrder = own.nearOrder; scene.nearCount = own.nearCount;
     try {
+      spec.clip?.enter();
       renderFrame(slot.r, scene, spec.camera, t, undefined, d as ViewDestination);
       spec.pointerMatrix?.set(spec.camera.invViewProj);
     } finally {
+      spec.clip?.leave();
       leaveView(stats, saved, slot.history);
       own.nearOrder = scene.nearOrder; own.nearCount = scene.nearCount;
       scene.nearOrder = sceneOrder; scene.nearCount = sceneCount;

@@ -700,6 +700,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/view-plan.ts', why: 'camera views (Engine.prepareViews): the plan of a view list' },
   { path: 'src/render/views-webgpu.ts', why: 'camera views (Engine.prepareViews) on WebGPU' },
   { path: 'src/render/gl/views-gl.ts', why: 'camera views (Engine.prepareViews) on WebGL 2' },
+  { path: 'src/render/view-clip.ts', why: 'a clipped camera view (CameraView.clip)' },
   { path: 'src/render/gl/environment-bake.ts', why: 'custom environments on WebGL 2 (Engine.createEnvironment): the bake' },
   { path: 'shaders/gl/environment.glsl.ts', why: 'custom environments on WebGL 2: the bake\'s GLSL' },
   { path: 'src/render/morph.ts', why: 'morph targets (MeshDesc.morph)' },

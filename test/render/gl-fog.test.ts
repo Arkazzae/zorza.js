@@ -27,7 +27,7 @@ test('webgl2 fog text: both stages declare the fog block; the colour is mixed be
   assert.ok(!forwardVertexGlsl(plain, '').includes('vec4 fog;'), 'a program without fog keeps the plain frame block');
   const fragment = forwardFragmentGlsl(fogged, true);
   assert.ok(fragment.indexOf('color = mix(color, frame.fog.rgb, fogF);') < fragment.indexOf('color /= 1.0 + max(color.r'));
-  assert.ok(fragment.includes('float x = frame.fog.w * eyeDepth(max(gl_FragCoord.z, 1e-30));'));
+  assert.ok(fragment.includes('float x = frame.fog.w * fragDepth(gl_FragCoord);'));
   assert.ok(forwardFragmentGlsl(optionsOf(FEATURE_FOG | FEATURE_ADDITIVE, 0, 2)).includes('color *= 1.0 - fogF;'));
   // Unlit surfaces are fogged too, so the view depth is there without lighting.
   assert.match(forwardFragmentGlsl(optionsOf(FEATURE_FOG | UNLIT, 0, 0)), /#if !defined\(UNLIT\) \|\| defined\(FOG\)\n\nfloat eyeDepth|#if !defined\(UNLIT\) \|\| defined\(FOG\)\n[\s\S]*float eyeDepth/);

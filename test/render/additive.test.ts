@@ -338,7 +338,7 @@ const perspective = (near: number): number[][] => [[1, 0, 0, 0], [0, 1, 0, 0], [
 
 /** The fragment entry points of a module text, translated: what fs_additive and fs_blend return for a colour and alpha. */
 function fragments(text: string, fog: boolean) {
-  const t = translate(text, fog ? ['fs_additive', 'fs_blend', 'applyFog', 'fogFactor', 'eyeDepth'] : ['fs_additive', 'fs_blend'], true);
+  const t = translate(text, fog ? ['fs_additive', 'fs_blend', 'applyFog', 'fogFactor', 'eyeDepth', 'fragDepth'] : ['fs_additive', 'fs_blend'], true);
   const at = { colour: [0, 0, 0], alpha: 1 };
   // sampleSurface and shadeSurface are the shading, which additive does not change: stand-ins that give the surface's
   // alpha and the colour it shades to (lit or unlit alike).
