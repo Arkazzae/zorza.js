@@ -99,3 +99,16 @@ test('webgl2: addVolume leaves no volume framebuffer of the camera views behind'
   views.release();
   assert.deepEqual(fake.misuse, []);
 });
+
+for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(`${backend}: volumes receive lamp shadows the scene asked for when the engine keeps none`, async t => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const gl = gpu === null ? createFakeGl({ extensions: ['EXT_color_buffer_float'] }) : null;
+    const engine = await createEngine(gpu?.canvas ?? new FakeCanvas(gl!.gl, 64, 48).canvas, { backend, tier: 'high', knobs: { shadowCasters: 0 } });
+    t.after(() => { engine.destroy(); gpu?.restore(); });
+    if (gpu !== null) (gpu.device()!.limits as unknown as Record<string, number>).maxTextureDimension3D = 2048;
+    const scene = await engine.createScene({ ...content, lights: [{ kind: 'point', position: [0, 2, 0], range: 6, castShadows: true }] },
+      { shadowCasters: 2, volumes: [{ ...volume, localLights: true }] });
+    assert.equal(scene.volumeCaps!.localLightShadows, true);
+  });
+}
