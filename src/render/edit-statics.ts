@@ -163,6 +163,7 @@ export async function prepareStatics(
   const { chunks, touched } = editStaticChunks(st.chunks, content, first, added, plan.removeStatics, st.chunkSize, noCast, replaced, spawns);
   const mergeable = (m: number): boolean => st.mergeable(materials, m, addedMaterials);
   const recorded: PreparedStatics['recorded'][number][] = [];
+  const baked = (s: ResolvedStatic): boolean => staticAxes(s.scale) !== null && meshes.arena.twinGeometry[arenaOf(s.mesh)] < 0;
   for (const c of touched) {
     // Past the slice's budget the task yields, so a frame can run (edit-slice.ts). Nothing draws the chunk until the
     // edit publishes, so a frame between its steps draws the old one whole.
@@ -172,8 +173,9 @@ export async function prepareStatics(
     for (const old of st.chunkMerged[c] ?? []) {
       meshes.held.push({ vertex: true, pool: old.layout, range: old.vertex }, { vertex: false, pool: old.format, range: old.index });
     }
-    const { statics, plan: alone } = await runSliced(planChunkSteps(chunks, c, content, st.chunkSize, st.merge, mergeable, noCast), slicer);
+    const { indices, statics, plan: alone } = await runSliced(planChunkSteps(chunks, c, content, st.chunkSize, st.merge, mergeable, noCast, baked), slicer);
     if (statics.length === 0) { recorded.push({ chunk: c, world: null, objects: [], merged: [] }); continue; }
+    for (const si of alone.instanced) if (baked(statics[si])) refuseBaked(indices[si], content[statics[si].mesh]);
     // An instanced placement of a mesh the build merged everywhere, and so never uploaded: its bytes go up now.
     for (const si of alone.instanced) {
       const a = arenaOf(statics[si].mesh);
@@ -222,6 +224,13 @@ export async function prepareStatics(
 async function breathe(slicer: EditSlicer | null): Promise<void> {
   const due = slicer?.next();
   if (due !== undefined) await due;
+}
+
+/** A static merged with its scale per axis baked in that an edit would have to draw instanced, named with why. */
+function refuseBaked(index: number, m: MeshDesc): never {
+  const why = m.clusterLod || m.clusterStream ? 'has cluster LOD' : m.layout !== 'static' ? 'has a skinned layout' : m.morph !== undefined ? 'has morph targets'
+    : m.secondaryUv !== undefined ? 'has a secondary UV set' : m.attributes?.length ? 'has vertex attributes that updates change (mutable)' : 'has a material that is not merged';
+  fail(`scene edit: static ${index} (mesh '${m.name}') is merged with its scale per axis and cannot be drawn instanced, as it would be now: the mesh ${why}; give the scene the mesh stretch: true at createScene`);
 }
 
 /** `targets` (morph targets per arena mesh) with zeros up to `n` meshes. */
