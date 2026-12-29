@@ -165,3 +165,23 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     } finally { engine.destroy(); fake?.restore(); }
   });
 }
+
+test('the array given to prepareViews may be used again while the list still loads', async () => {
+  const { fake, engine, scene, drawn } = await setup('webgpu');
+  try {
+    const camera = engine.createCamera(), array: CameraView[] = [];
+    // A clipped view loads its module first. The list reads the camera as it takes the view, so the value is written and
+    // the array emptied right after that, while the module loads.
+    const view: { -readonly [K in keyof CameraView]: CameraView[K] } = {
+      destination: 0, clip: [0, 1, 0, 10],
+      get camera() { queueMicrotask(() => { view.hookShared = { gain: 9 }; array.length = 0; }); return camera; },
+    };
+    array.push(view);
+    const views = await engine.prepareViews(scene, array);
+    assert.equal(array.length, 0);
+    let time = 16;
+    for (let k = 0; k < 4; k++) { await settle(); engine.frameViews(scene, views, time += 16); }
+    assert.ok(drawn.some((d) => d.gain === 9), 'the view into the texture drew with it');
+    assert.deepEqual(fake!.misuse, []);
+  } finally { engine.destroy(); fake?.restore(); }
+});
