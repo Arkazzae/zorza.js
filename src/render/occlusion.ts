@@ -714,6 +714,8 @@ export class Occlusion implements StaticCuller {
       sourceView: null, width: 0, height: 0, levelCount: 0, mem, readbacks: [], earlyDesc, lateDesc, cullDesc, buildDesc,
       timer: undefined, extra: null,
     };
+    // Only release() walks this list, and the views of released lists took their buffers with them.
+    for (let k = this.made.length - 1; k >= 0; k--) if (this.made[k].mem.released) this.made.splice(k, 1);
     this.made.push(s);
     return s;
   }

@@ -69,3 +69,27 @@ test('webgl2: the outline\'s notice of a missing mask program is no GPU error', 
   assert.match(said.join(), /no mask program/);
   assert.equal(engine.stats.gpuErrors, 0);
 });
+
+test('webgpu: the culling keeps nothing of a released view list', async (t) => {
+  const fake = installFakeWebGpu();
+  type Culling = { createView(...args: unknown[]): unknown; made: unknown[] };
+  const proto = Occlusion.prototype as unknown as Culling, createView = proto.createView;
+  let culling: Culling | null = null;
+  proto.createView = function (this: Culling, ...args) { culling = this; return createView.apply(this, args); };
+  const engine = await createEngine(fake.canvas, { fixedDt: 1 / 60 });
+  t.after(() => { engine.destroy(); proto.createView = createView; fake.restore(); });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  const scene = await engine.createScene(content());
+  await createOcclusionCulling(scene);
+  let time = 0;
+  const kept: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const views = await engine.prepareViews(scene, [{ camera, rect: { x: 0, y: 0, width: 32, height: 32 } }]);
+    for (let f = 0; f < 3; f++) { engine.frameViews(scene, views, time += 16); await settle(); }
+    kept.push(culling!.made.length);
+    views.release();
+  }
+  assert.deepEqual(kept, kept.map(() => kept[0]));
+  assert.deepEqual(fake.misuse, []);
+});
