@@ -48,10 +48,11 @@ export interface Upscaler {
    * Why it does not draw: the WebGL 2 backend, a multisampled main pass (createEngine's `msaa: 1` is needed),
    * or its textures being made (a few frames at the start); and for a camera view, its
    * `upscale: false` ('off'), a temporalScale of its own, a texture destination, or a side under 64 pixels ('small'); and
-   * for either, textures that would pass maxBytes or that the device refuses ('memory'). '' while it draws or is
+   * for either, textures that would pass maxBytes or that the device refuses ('memory'); and a camera view whose
+   * upscaler could not be made ('failed', and the error went to onError). '' while it draws or is
    * disabled. After Engine.frameViews it says what that list's canvas views did.
    */
-  readonly reason: '' | 'webgl2' | 'multisampled' | 'loading' | 'off' | 'temporal-view' | 'texture-view' | 'small' | 'memory';
+  readonly reason: '' | 'webgl2' | 'multisampled' | 'loading' | 'off' | 'temporal-view' | 'texture-view' | 'small' | 'memory' | 'failed';
   /** The mip level bias material textures are sampled with: log2(renderScale) - 1 below scale 1, else 0. */
   readonly mipBias: number;
   /** What it does with view `index` of a prepared list: one live object per view. */
