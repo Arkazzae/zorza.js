@@ -357,7 +357,7 @@ export interface SceneOptions {
   /**
    * Named floats every instance carries beyond `user`, in order (instance-fields.ts): each a type ('f32' up to
    * 'vec4f') or { type, default }, 16 floats at most. Spawns, statics and Scene.setField set them; portable hooks
-   * read them (HookDesc.instance). Not yet with per-axis instance scale (`stretch`).
+   * read them (HookDesc.instance).
    */
   instanceFields?: InstanceFieldsDesc;
   /**
@@ -787,7 +787,7 @@ async function buildRenderScene(
   const hookOf = materialHookIds(content.materials, hookMap, fogSpace, glassFallback);
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones.
   // The words WGSL and GLSL reserve, which a field may not be named, load only for a scene that declares fields.
-  const fieldLayout = opts.instanceFields === undefined ? null
+  let fieldLayout = opts.instanceFields === undefined ? null
     : (await import('./instance-fields.ts')).packInstanceFields(opts.instanceFields);
   // A screen hook (screen-hooks.ts): checked, compiled on the device the first time its name is seen, kept for the engine's life.
   screenTools?.checkScreenParamsHook(opts);
@@ -815,8 +815,8 @@ async function buildRenderScene(
   // first such scene); content without them creates nothing more.
   const morphed = content.meshes.some(m => m.morph !== undefined);
   const stretched = twins.some(t => t !== 0), stretchedMorph = content.meshes.some((m, i) => twins[i] !== 0 && m.morph !== undefined);
-  // Fields take the place behind the transform slots where the stretch ratios would be (instance-fields.ts).
-  if (fieldLayout !== null && stretched) fail('instanceFields: not yet in a scene with per-axis instance scale (SceneOptions.stretch)');
+  // Fields and stretch ratios share the region behind the transform slots (instance-fields.ts).
+  if (stretched) fieldLayout = fieldLayout?.stretched() ?? null;
   // What the scene can never take, so its pipelines can leave it out (forward-frame.ts): no cluster grid, no light with
   // a shadow view, no lightmaps, and its environment's one path. Every view of the scene draws with these pipelines.
   const lightCapacity = Math.max(opts.maxLights ?? 64, content.lights.length);

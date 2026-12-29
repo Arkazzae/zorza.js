@@ -40,7 +40,7 @@ import { BASE_VARIANTS, DEPTH_FORMAT, featureIndexOf, variantOf, type ForwardPip
 import { isOwnIndex, variantWord2, wordIndexOf } from './forward-variants.ts';
 import {
   ALL_CHANNELS, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL,
-  I_POS_SCALE, I_TRANSFORM, I_USER, STRETCH_FLOATS, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale, writeTransform,
+  I_POS_OFFSET, I_POS_SCALE, I_TRANSFORM, I_USER, STRETCH_FLOATS, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale, writeTransform,
 } from './instance-layout.ts';
 import { ALPHA_BLEND, FEATURE_FOG, materialDisplacement, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
@@ -166,14 +166,16 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
   // A stretched instanced static gives the set a stretch region: (instanced + 1) × 48 B, the slots, then their ratios.
   const stretchedAny = plan.instanced.some(si => staticAxes(input.statics[si].scale) !== null);
   const slots = instancedCount + 1;
-  // Instance fields (SceneOptions.instanceFields; instance-fields.ts) take the place behind the slots instead: a block a slot.
+  // Instance fields (SceneOptions.instanceFields; instance-fields.ts) take the place behind the slots too: a block a slot,
+  // which in a scene with per-axis scale holds the ratios as well.
   const fieldLayout = input.fields ?? null;
-  if (stretchedAny && fieldLayout !== null) fail('instanceFields: not yet in a scene with per-axis instance scale (a static placed with one)');
-  const behind = stretchedAny ? STRETCH_FLOATS : fieldLayout !== null ? fieldLayout.floats : 0;
+  const both = fieldLayout?.both;
+  const behind = fieldLayout !== null ? fieldLayout.vec4s * 4 : stretchedAny ? STRETCH_FLOATS : 0;
   const data = new Float32Array(slots * (TRANSFORM_FLOATS + behind));
   const transforms = behind > 0 ? data.subarray(0, slots * TRANSFORM_FLOATS) : data;
-  const ratios = stretchedAny ? data.subarray(slots * TRANSFORM_FLOATS) : null;
-  const fieldValues = fieldLayout !== null ? data.subarray(slots * TRANSFORM_FLOATS) : null;
+  // Where fields and ratios share the region, each is put together on its own and written there at the end.
+  const ratios = !stretchedAny ? null : both ? new Float32Array(slots * STRETCH_FLOATS) : data.subarray(slots * TRANSFORM_FLOATS);
+  const fieldValues = fieldLayout === null ? null : both ? new Float32Array(slots * fieldLayout.floats) : data.subarray(slots * TRANSFORM_FLOATS);
   if (fieldValues !== null) for (let h = 0; h < slots; h++) fieldValues.set(fieldLayout!.defaults, h * fieldLayout!.floats);
   if (ratios !== null) for (let h = 0; h < slots; h++) { ratios[h * 4] = 1; ratios[h * 4 + 1] = 1; ratios[h * 4 + 2] = 1; }
   writeTransform(transforms, 0, 0, 0, 0, 0, 0, 0, 1, 1);
@@ -265,6 +267,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     // The material's texture placement joins the mesh's uv0 range in the record (instance-layout.ts foldUv).
     if (materials.uvFold[it.material] !== 0) foldUv(f, o, materials.uv, it.material * 4);
     u[o + I_TRANSFORM] = it.transform;
+    if (fieldLayout !== null) f[o + I_POS_OFFSET + 3] = fieldLayout.tag;
     if (it.user !== null) for (let c = 0; c < 3; c++) f[o + I_USER + c] = c < it.user.length ? it.user[c] : 0;
     u[o + I_JOINT_OFFSET] = 0;
     u[o + I_MATERIAL] = it.material;
@@ -300,6 +303,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     chunkTriangles[it.chunk] += tris;
     totalTriangles += tris;
   }
+  both?.write(data, slots * TRANSFORM_FLOATS, fieldLayout!, fieldValues!, ratios, 0, slots);
   const records = createBufferWithData(device, mem, 'static instances', f, GPUBufferUsage.STORAGE);
   const transformBuffer = createBufferWithData(device, mem, 'static transforms', data, GPUBufferUsage.STORAGE);
   const orderBuffer = createBufferWithData(device, mem, 'static draw order', order, GPUBufferUsage.STORAGE);

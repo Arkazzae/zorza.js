@@ -11,6 +11,10 @@
 // stretched content allocates N slots × 48 B, so arrayLength(&transforms) is 3·N vec4 and slot h's ratios are at
 // 2·N + h. No binding, layout or bind group is added.
 //
+// A scene with instance fields too keeps both in that region (instance-fields.ts): V vec4 a slot, the fields' and then
+// the ratios, so arrayLength(&transforms) is (2 + V)·N and slot h's ratios are at 2·N + h·V + V − 1. The record's
+// posOffset.w holds V; it is 0 in every other scene, which reads as V = 1.
+//
 // The pieces pre-scale the local vertex, normal and tangent and call the unchanged finishVertex and depthVertex:
 //   position  r ⊙ p
 //   normal    n ⊙ (r.y r.z, r.x r.z, r.x r.y) · m: the cofactor det(S)·S⁻¹ of S = diag(r), the inverse transpose
@@ -30,9 +34,11 @@
  */
 const STRETCH_FETCH_WGSL = /* wgsl */ `
 // Per-axis instance scale (ARCHITECTURE §5, §6): only in the modules of scenes with stretched instances.
-// The per-axis ratios of the instance's slot: in the region behind the 2·N vec4 of the N slots (3·N in all).
+// The per-axis ratios of the instance's slot: in the region behind the 2·N vec4 of the N slots, V vec4 a slot with the
+// ratios last (V is 1 without instance fields, and then the record says 0).
 fn stretchRatios(f: Fetched) -> vec3f {
-  return transforms[arrayLength(&transforms) / 3u * 2u + f.inst.transform].xyz;
+  let v = max(u32(f.inst.posOffset.w), 1u);
+  return transforms[arrayLength(&transforms) / (2u + v) * 2u + f.inst.transform * v + v - 1u].xyz;
 }
 `;
 

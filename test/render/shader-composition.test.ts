@@ -13,6 +13,7 @@ import { optionsOf } from '../../src/render/gl/programs.ts';
 import { undoJitterSlot } from './jitter-slot-lines.ts';
 import { undoHalfVector } from './half-vector-lines.ts';
 import { undoShadowStrength } from './shadow-strength-lines.ts';
+import { undoRatioStride } from './ratio-stride-lines.ts';
 import {
   FEATURE_CLEARCOAT, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS,
   FEATURE_IMPOSTOR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_STRETCH, TEX_ALL, TEX_ORM,
@@ -65,7 +66,7 @@ test('forward shader composition preserves every stock module family and its com
           for (const uv of [0, MODULE_SECONDARY_UV]) {
             const features = geometry | fog | material | placement | uv;
             const name = forward.forwardModuleName(features);
-            digest.update(name).update('\0').update(undoJitterSlot(undoHalfVector(undoShadowStrength(forward.forwardModuleWgsl(features), name), name), name)).update('\0');
+            digest.update(name).update('\0').update(undoJitterSlot(undoHalfVector(undoShadowStrength(undoRatioStride(forward.forwardModuleWgsl(features), name), name), name), name)).update('\0');
             variants++;
           }
         }
@@ -83,7 +84,7 @@ test('forward shader composition preserves every stock module family and its com
 
 test('GLSL line, irradiance and impostor variants match the reviewed compositions', () => {
   const digest = createHash('sha256');
-  const hash = (text: string): void => { digest.update(undoJitterSlot(undoHalfVector(undoShadowStrength(text, 'glsl'), 'glsl'), 'glsl')).update('\0'); };
+  const hash = (text: string): void => { digest.update(undoJitterSlot(undoHalfVector(undoShadowStrength(undoRatioStride(text, 'glsl'), 'glsl'), 'glsl'), 'glsl')).update('\0'); };
   for (const range of [false, true]) {
     for (const [fog, display] of [[false, false], [true, false], [false, true], [true, true]]) {
       for (const shape of ['square', 'round', 'segment'] as const) {

@@ -121,12 +121,12 @@ test('spawns, reused slots, instance.params, the bulk view and growth keep each 
     assert.throws(() => scene.add(1, { params: { nope: 1 } }), /spawn: 'nope' is not one of the scene's instance fields \(dir, amount, shade, spare\)/);
     assert.throws(() => scene.add(1, { params: { amount: [1, 2] } }), /spawn: amount is a f32, which takes a number/);
     scene.destroy();
-    // Statics with fields are placed instanced; the scene's hooks must read a prefix; fields and stretch do not mix yet.
+    // Statics with fields are placed instanced; the scene's hooks must read a prefix; with a stretched mesh too.
     const withStatic = await engine.createScene(content([{ mesh: 1, position: [0, 0, 0], fields: { amount: 1 } }]), { hooks: [HOOK], instanceFields: FIELDS } as SceneOptions);
     assert.equal((withStatic.internal as unknown as { world: { mergedStatics: number } }).world.mergedStatics, 1, 'the ground merges, the flag with fields does not');
     withStatic.destroy();
     await assert.rejects(engine.createScene(content(), { hooks: [HOOK], instanceFields: { amount: 'f32', dir: 'vec3f', shade: 'vec4f' } } as SceneOptions), /hook fields reads instance fields/);
-    await assert.rejects(engine.createScene({ ...content(), meshes: [{ ...ground, stretch: true }, flag] }, { hooks: [HOOK], instanceFields: FIELDS } as SceneOptions), /instanceFields: not yet in a scene with per-axis instance scale/);
+    (await engine.createScene({ ...content(), meshes: [{ ...ground, stretch: true }, flag] }, { hooks: [HOOK], instanceFields: FIELDS } as SceneOptions)).destroy();
     await assert.rejects(engine.createScene({ ...content([{ mesh: 1, position: [0, 0, 0], fields: { amount: 1 } }]), materials: [{ name: 'ground' }, { name: 'flag' }] } as SceneContent),
       /static 1: fields given, but the scene declares no instance fields/);
     // A stock scene: no fields, an empty view, transform buffers of the size they always had.
@@ -204,7 +204,7 @@ test('one setDynamicField uploads one block and an unchanged value none; a set w
   }
 });
 
-test('a hook keeps its pipelines across scenes whose layouts differ past its fields; WebGL 2 draws them too, without stretch', async () => {
+test('a hook keeps its pipelines across scenes whose layouts differ past its fields; WebGL 2 draws them too, with stretch', async () => {
   const fake = installFakeWebGpu();
   const engine = await createEngine(fake.canvas, { tier: 'medium', fixedDt: 1 / 60 });
   try {
@@ -250,10 +250,9 @@ test('a hook keeps its pipelines across scenes whose layouts differ past its fie
     scene.add(1).params.amount = 0.5;
     glEngine.frame(scene, glEngine.createCamera(), 16);
     scene.destroy();
-    await assert.rejects(glEngine.createScene(content([{ mesh: 1, position: [0, 0, 0], scale: [1, 2, 1] }]), { hooks: [HOOK], instanceFields: FIELDS } as SceneOptions),
-      /instanceFields: not yet in a scene with per-axis instance scale \(a static placed with one\)/);
-    await assert.rejects(glEngine.createScene(content(), { hooks: [HOOK], instanceFields: FIELDS, stretch: true } as SceneOptions),
-      /instanceFields: not yet in a scene with per-axis instance scale \(SceneOptions.stretch\)/);
+    // With per-axis scale, from a static or from the option.
+    (await glEngine.createScene(content([{ mesh: 1, position: [0, 0, 0], scale: [1, 2, 1] }]), { hooks: [HOOK], instanceFields: FIELDS } as SceneOptions)).destroy();
+    (await glEngine.createScene(content(), { hooks: [HOOK], instanceFields: FIELDS, stretch: true } as SceneOptions)).destroy();
     // Fields without hooks, as on WebGPU.
     const plain = { ...content(), materials: [{ name: 'ground' }, { name: 'flag' }] } as SceneContent;
     const unhooked = await glEngine.createScene(plain, { instanceFields: FIELDS } as SceneOptions);
