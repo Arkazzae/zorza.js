@@ -1,7 +1,8 @@
 // Steady frames of what a first-person layer's shadows decide on the CPU, on both backends: the choice of the lamps, with
 // two that trade places so that the maps fade, and the fit of the views to casters that move.
 import type { DynamicSet } from '../../src/render/dynamic-draws.ts';
-import { LayerShadowState, LayerShadowViews, shadowSettings } from '../../src/render/first-person-shadow-core.ts';
+import type { MeshArena } from '../../src/render/meshes.ts';
+import { LayerShadowState, LayerShadowViews, LayerShapes, shadowSettings } from '../../src/render/first-person-shadow-core.ts';
 import { TRANSFORM_FLOATS } from '../../src/render/instance-layout.ts';
 import { createLightRecords, LIGHT_FLOATS, L_COLOR, writeLight } from '../../src/render/lights.ts';
 import { FRAME_FLOATS } from '../../src/render/material-layout.ts';
@@ -13,7 +14,9 @@ for (let i = 1; i < 5; i++) writeLight(lights, i, { kind: i % 2 ? 'point' : 'spo
 const count = 8;
 const transforms = new Float32Array(count * TRANSFORM_FLOATS);
 const itemInstance = new Int32Array(count), cullRadius = new Float32Array(count).fill(0.1);
-const set = { transforms, itemInstance, cullRadius } as unknown as DynamicSet;
+const set = { transforms, itemInstance, cullRadius, mesh: new Int32Array(count), st: null } as unknown as DynamicSet;
+const arena = { aabbs: Float32Array.of(-0.05, -0.05, -0.05, 0.05, 0.05, 0.05), bounds: Float32Array.of(0, 0, 0, Math.hypot(0.05, 0.05, 0.05)), cullRadius: new Float32Array(1).fill(0.1) } as unknown as MeshArena<unknown>;
+const shapes = new LayerShapes();
 const order = Uint32Array.from({ length: count }, (_, i) => i);
 for (let i = 0; i < count; i++) {
   itemInstance[i] = i;
@@ -30,8 +33,9 @@ const run = (frames: number): void => {
     const strong = 1 + ((at / 60 | 0) % 4);
     for (let i = 1; i < 5; i++) lights.f32[i * LIGHT_FLOATS + L_COLOR] = i === strong ? 8 : 1;
     transforms[0] = Math.sin(at / 9) * 0.1;
-    state.choose(lights, layers, eye, at, 0);
-    views.build(state, lights, set, order, count, all, eye, 512, frame, records);
+    shapes.collect(set, arena, order, count, eye, settings);
+    state.choose(lights, layers, eye, at, 0, shapes);
+    views.build(state, shapes, lights, all, 512, frame, records);
   }
 };
 run(20_000);

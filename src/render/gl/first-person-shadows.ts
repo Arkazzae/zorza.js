@@ -17,7 +17,7 @@ import { createGlTexture } from '../../gpu/resources-gl.ts';
 import { checkSceneOpen } from '../backend.ts';
 import { createDrawList, D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS, pushDraw } from '../draw-list.ts';
 import { STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
-import { LayerShadowState, LayerShadowViews, MAP_BORDER, type LayerShadowSettings } from '../first-person-shadow-core.ts';
+import { LayerShadowState, LayerShadowViews, LayerShapes, MAP_BORDER, type LayerShadowSettings } from '../first-person-shadow-core.ts';
 import type { LayerCore } from '../first-person-core.ts';
 import { LIGHT_DIRECTIONAL, LIGHT_FLOATS } from '../lights.ts';
 import { F_CAMERA, F_TIME, F_VIEWPORT, FrameStruct } from '../material-layout.ts';
@@ -111,6 +111,7 @@ class GlSharedShadows {
   private side = 0;
   private maps = 0;
   private readonly views = new LayerShadowViews();
+  private readonly shapes = new LayerShapes();
   private readonly recordFloats: Float32Array<ArrayBuffer>;
   private readonly recordWords: Uint32Array;
   private casters = createDrawList(16);
@@ -229,7 +230,6 @@ class GlSharedShadows {
     const scene = this.scene, gl = this.backend.particleHost.record.gl, lights = scene.lights, frame = core.frame;
     const eye = this.eye;
     eye[0] = frame[F_CAMERA]; eye[1] = frame[F_CAMERA + 1]; eye[2] = frame[F_CAMERA + 2];
-    state.choose(lights, scene.layers, eye, frame[F_TIME], host.cuts());
     // The records of the light slots in use. A shaped lamp's headers and data lie behind the slots and stay the world's.
     const floats = lights.count * LIGHT_FLOATS;
     for (let i = 0; i < floats; i++) this.recordFloats[i] = lights.f32[i];
@@ -258,7 +258,9 @@ class GlSharedShadows {
         if (!this.scene.mem.released) (this.backend.particleHost.record.onError ?? console.error)(`createFirstPersonLayer: could not prepare the layer's shadow casters (${String(error)})`);
       });
     }
-    this.views.build(state, lights, scene.dynamic, core.order, solids, core.bounds, eye, this.side, frame, this.recordWords);
+    this.shapes.collect(scene.dynamic, scene.arena, core.order, solids, eye, state.settings);
+    state.choose(lights, scene.layers, eye, frame[F_TIME], host.cuts(), this.shapes);
+    this.views.build(state, this.shapes, lights, core.bounds, this.side, frame, this.recordWords);
     const target = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer;
     // Uploads bind their texture on the active unit: the atlas's, whose 2D binding nothing samples.
     gl.activeTexture(gl.TEXTURE0 + UNIT_SHADOW);
