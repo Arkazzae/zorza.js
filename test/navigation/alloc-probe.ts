@@ -20,7 +20,10 @@ const queries = (frames: number): void => {
 };
 queries(40);
 if (found === 0 || cut === 0) throw new Error('the probe needs routes found and cut off');
-await checkExactHeap('route queries', queries);
+// A query searches the mesh, which the default 200,000 frames a window make minutes of on a CI runner: a tenth of them
+// under ten times the bound a frame holds a window to the same 2,000 B.
+const FRAMES = 20_000, LIMIT = 0.1;
+await checkExactHeap('route queries', queries, FRAMES, LIMIT);
 
 // Areas by column, a border point every 0.3 m, a link over the block and a ladder back.
 const weighed = createNavMesh({
@@ -44,4 +47,4 @@ const costly = (frames: number): void => {
 };
 costly(60);
 if (taken === 0 || walked === 0) throw new Error('the probe needs routes with and without links');
-await checkExactHeap('weighed route queries', costly);
+await checkExactHeap('weighed route queries', costly, FRAMES, LIMIT);
