@@ -75,3 +75,27 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     assert.deepEqual(Array.from(kept.position), [1, 8, 9]);
   });
 }
+
+test('webgl2: addVolume leaves no volume framebuffer of the camera views behind', async t => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const gl = fake.gl as unknown as Record<string, (o?: object) => object>;
+  const live = new Set<object>();
+  const create = gl.createFramebuffer, remove = gl.deleteFramebuffer;
+  gl.createFramebuffer = () => { const f = create(); live.add(f); return f; };
+  gl.deleteFramebuffer = f => { live.delete(f!); return remove(f); };
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  t.after(() => engine.destroy());
+  const scene = await engine.createScene(content, { reserveVolumes: true, volumes: [volume] });
+  const camera = engine.createCamera();
+  const views = await engine.prepareViews(scene, [0, 32].map(x => ({ camera, rect: { x, y: 0, width: 32, height: 48 } })));
+  engine.frameViews(scene, views, 16);
+  const held: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    await addVolume(scene, volume);
+    engine.frameViews(scene, views, 32 + i * 16);
+    held.push(live.size);
+  }
+  assert.deepEqual(held, held.map(() => held[0]));
+  views.release();
+  assert.deepEqual(fake.misuse, []);
+});
