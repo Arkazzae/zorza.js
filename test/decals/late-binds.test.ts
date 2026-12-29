@@ -111,6 +111,14 @@ for (const textures of [0, 6]) for (const order of ['first', 'last'] as const) {
       await frame();
       for (const step of order === 'first' ? [holders, passes] : [passes, holders]) await step();
       for (let f = 0; f < 5; f++) await frame();
+      // A frame walks no table of variant numbers: the hook's are past 61 440, and every empty place costs.
+      const each = Array.prototype.forEach, long: number[] = [];
+      Array.prototype.forEach = function (this: unknown[], ...args: Parameters<typeof each>): void {
+        if (this.length > 4096) long.push(this.length);
+        each.apply(this, args);
+      };
+      try { engine.frame(scene, camera, now += 16); } finally { Array.prototype.forEach = each; }
+      assert.deepEqual(long, []);
       assert.deepEqual([...gl.read].sort(), Object.keys(HELD).sort());
       assert.deepEqual([...gl.found], []);
     } finally { engine.destroy(); }

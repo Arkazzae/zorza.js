@@ -170,6 +170,12 @@ export const GL_REFLECTIONS = 1 << 9;
 /** The forward mode bit of a scene with clustered lamps (clusters.ts), carried on into features2. */
 export const GL_CLUSTERS = 1 << 28;
 
+/**
+ * A table of glVariantTable: indexed by variant number, up to 65 535 places of which few are filled. `made` holds the
+ * filled ones side by side, for a walk a frame can afford (free-units.ts).
+ */
+export type GlVariantTable = GlVariant[] & { made?: GlVariant[] };
+
 export function glVariantTable(p: GlPrograms, custom: boolean, mode = 0): GlVariant[] {
   if (mode === 0) return custom ? p.customVariants : p.variants;
   const sets = p.byMode ??= [];
@@ -422,6 +428,7 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
     hook: plan.hook, exactGlass: plan.forward.glass && !plan.forward.glassFallback, volumeCoverage: plan.forward.volumeGlass ? 1 : plan.forward.volumeFade ? 2 : 0,
   };
   table[variant] = v;
+  ((table as GlVariantTable).made ??= []).push(v);
   return v;
 }
 
