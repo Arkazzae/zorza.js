@@ -83,8 +83,8 @@ test('every map a material can name: built with the scene, each draw binds its p
   }
 });
 
-// What an edit can add is bounded by what the scene was built with: the states family needs one of its materials, and
-// the other records their parameter regions.
+// Scenes built with one record of the states family, and with every record that has parameters of its own: what an edit
+// adds beside them takes the slots and parameter regions they left.
 const SEEDS: Record<string, readonly MaterialDesc[]> = {
   'the states family': [SLOTS['occlusion.texture']],
   'every record with parameters': [SLOTS['occlusion.texture'], SLOTS['specular.colorTexture'], SLOTS['clearcoat.normalTexture'],
@@ -133,5 +133,6 @@ test('every map a material can name: added by an edit, each draw binds its pipel
     }
   }
   // All but glass, which no edit adds.
-  assert.deepEqual(added, { 'the states family': 16, 'every record with parameters': 16 });
+  const all = Object.values(CASES).filter((m) => m.glass === undefined).length;
+  assert.deepEqual(added, { 'the states family': all, 'every record with parameters': all });
 });
