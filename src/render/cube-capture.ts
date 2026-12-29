@@ -111,7 +111,7 @@ export async function createCubeCapture(engine: CaptureEngine, options: CubeCapt
         if (to?.host === undefined) fail('cube capture: attach takes a scene of createScene');
         if (half !== null && to.host[0] !== backend) fail('cube capture: the scene belongs to another engine');
         if (to.fog?.space === 'srgb') {
-          fail('cube capture: a scene with display-space fog keeps no linear colour to capture; use fog space \'linear\'');
+          fail('cube capture: a scene with display-space fog keeps no linear colour to capture; use fog space \'hdr\'');
         }
         [backend, time] = to.host;
         views = backend.views ?? fail('cube capture: this renderer draws no camera views');

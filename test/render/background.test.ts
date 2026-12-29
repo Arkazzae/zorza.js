@@ -123,6 +123,6 @@ test('createBackground refuses what it cannot draw on, by name, before it loads 
   await assert.rejects(createBackground(null as never, desc), /give the scene createScene returned/);
   await assert.rejects(createBackground(scene({ host }, true), desc), /the scene was destroyed/);
   await assert.rejects(createBackground(scene({}), desc), /give the scene createScene returned/);
-  await assert.rejects(createBackground(scene({ host, fog: { space: 'srgb' }, dynamic: {} }), desc), /display-space fog/);
+  await assert.rejects(createBackground(scene({ host, fog: { space: 'srgb' }, dynamic: {} }), desc), /display-space fog keeps.*use fog space 'hdr'/);
   await assert.rejects(createBackground(scene({ host, fog: null, dynamic: { sky: {} } }), desc), /has a background/);
 });
