@@ -68,7 +68,8 @@ async function render(deform: boolean, test: boolean, taa: boolean) {
       statics: [{ mesh: 0 }, { mesh: 1, position: [-1.6, 0.5, 0], scale: [-1.5, 1, 0.5] }],
       lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], intensity: 3, castShadows: true }],
     };
-    const scene = await engine.createScene(content, { hooks: hook ? [hook] : [] });
+    // The panel's one static merges, and the same mesh is added below.
+    const scene = await engine.createScene(content, { hooks: hook ? [hook] : [], keepMergedSources: true });
     const cam = engine.createCamera();
     lookAt(cam, 0, 2.7, 6, 0, 0.85, 0);
     const plain = scene.add(1, { position: [0, 0.2, 0] });
