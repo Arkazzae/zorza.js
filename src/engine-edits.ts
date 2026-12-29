@@ -41,6 +41,12 @@ export function createEditor(backend: RenderBackend, internal: SceneCore, conten
       // rows draw other vertices: no released instance slot keeps items drawn with them.
       if (plan.release.materials.length > 0 || plan.release.meshes.length > 0 || plan.replaceMeshes.length > 0) forgetReleasedItems(internal.dynamic);
     },
+    // The game may have spawned instances while the edit prepared.
+    noRoom: (prepared) => {
+      const set = internal.dynamic, need = prepared.spawns ?? 0;
+      return need > set.maxSlots - set.count + set.freeCount
+        ? `scene edit: no instance slot for ${need} statics drawn as instances; raise SceneOptions.maxInstances` : null;
+    },
     discard: (prepared) => backend.discardEdit(prepared),
     uploadBytes: (prepared) => prepared.uploadBytes,
     slices: (prepared) => ({ count: prepared.slices ?? 1, longestMs: prepared.longestSliceMs ?? 0 }),

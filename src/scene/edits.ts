@@ -42,6 +42,8 @@ export interface EditApplier<P = unknown> {
   prepare(plan: EditPlan): Promise<P>;
   /** Installs a prepared edit between frames. Synchronous; does not fail. */
   publish(prepared: P, plan: EditPlan): void;
+  /** At the publish point: why the scene has no room for a prepared edit any more, or null. */
+  noRoom?(prepared: P): string | null;
   /** Frees a prepared edit that will not be published; safe after the scene was released. */
   discard(prepared: P): void;
   /** The bytes a prepared edit wrote to the GPU (EditReport.uploadBytes); 0 when left out. */
@@ -239,7 +241,7 @@ export function publishEdits(q: EditQueue): void {
   q.head = null;
   let taken: string | null;
   try {
-    taken = takenReleases(ed, r, plan);
+    taken = takenReleases(ed, r, plan) ?? ed.applier.noRoom?.(prepared) ?? null;
   } catch (e) {
     dropPrepared(q, r, prepared, e);
     throw e;

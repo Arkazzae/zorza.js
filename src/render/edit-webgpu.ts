@@ -549,7 +549,7 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     uploadBytes += meshes.streams?.bytes ?? 0;
     const targetBits = scene.edits === null ? null : editedStaticTargets(scene.dynamic, scene.viewTargets, slotted.addStatics.descs,
       plannedMeshes(scene.edits, slotted), addedMaterials);
-    return { targetBits, uploadBytes, mem, textures, materials, meshes, statics, regrown, updates: updates.writes, writes, slices: slicer.slices, longestSliceMs: slicer.longestMs };
+    return { targetBits, uploadBytes, mem, textures, materials, meshes, statics, regrown, updates: updates.writes, writes, slices: slicer.slices, longestSliceMs: slicer.longestMs, spawns: statics?.spawn.length ?? 0 };
   } catch (e) {
     releaseScope(mem);
     throw e;

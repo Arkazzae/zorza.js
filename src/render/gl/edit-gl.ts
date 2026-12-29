@@ -222,6 +222,7 @@ function prepareGlUpdates(scene: GlRenderScene, edits: GlEdits, plan: EditPlan):
 /** A prepared WebGL 2 edit: what it made, in its own scope, and what publish installs. */
 export interface GlPreparedEdit {
   readonly uploadBytes: number;
+  readonly spawns: number;
   readonly mem: GpuMemory;
   /**
    * The changed runs of the vertex updates, by layout: written at the publish point into the buffer the arena has then,
@@ -368,7 +369,7 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan, taa: GlEditMov
     const statics = prepareGlStatics(scene, edits, plan, materials, meshes, slot);
     if (meshes !== null) for (const p of meshes.replaced) uploadBytes += p.desc.vertices.byteLength + p.desc.indices.byteLength;
     uploadBytes += meshes?.streamBytes ?? 0;
-    return { uploadBytes, mem, updates: updates.updates, writes: live, regroups, textures, materials, meshes, statics };
+    return { uploadBytes, mem, updates: updates.updates, writes: live, regroups, textures, materials, meshes, statics, spawns: statics.length };
   } catch (e) {
     releaseScope(mem);
     throw e;
