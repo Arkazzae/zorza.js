@@ -7,8 +7,8 @@
 //   cs_accumulate (output resolution): the jittered samples near each output pixel, weighted by how close they land,
 //     added to the history reprojected into the same pixel.
 //
-// Outputs: dilated depth r32float; motion rgba16float (x, y motion in raster pixels, z disocclusion 0 or 1, w free for
-// a reactive weight); history rgba16float (scene-linear colour, alpha); meta r32uint (packMeta).
+// Outputs: dilated depth r32float; motion rgba16float (x, y motion in raster pixels, z disocclusion 0 or 1, w 1 on a
+// reactive surface); history rgba16float (scene-linear colour, alpha); meta r32uint (packMeta).
 
 import {
   UPSCALE_DEPTH_FLOOR, UPSCALE_DEPTH_TOLERANCE, UPSCALE_GAMMA, UPSCALE_KERNEL, UPSCALE_LOCK_RELEASE, UPSCALE_NEAR, UPSCALE_PARAMS,
@@ -88,7 +88,7 @@ fn cs_prepare(@builtin(global_invocation_id) id: vec3u) {
     lost = !found;
   }
   textureStore(dilatedOut, p, vec4f(nearest, 0.0, 0.0, 0.0));
-  textureStore(motionOut, p, vec4f(vel, select(0.0, 1.0, lost), 0.0));
+  textureStore(motionOut, p, vec4f(vel, select(0.0, 1.0, lost), textureLoad(velocityTex, p, 0).w));
 }
 `;
 
@@ -256,9 +256,32 @@ fn cs_accumulate(@builtin(global_invocation_id) id: vec3u) {
     }
   }
   let speed = length(motion.xy * ratio);
-  let lock = clamp(life * 2.0, 0.0, 1.0) * (1.0 - clamp(speed, 0.0, 1.0));
   // Rectification toward the current colour (upscale-math.ts clipHistory).
   let mean = m1 / 9.0;
+  // A reactive surface: its picture can change while it stands still. The brightness of 3 × 3 samples against the
+  // history over the same ground says how much of the history goes. Near native scale the samples stand two texels
+  // apart, as 3 × 3 neighbouring ones miss too much of a change there; further below it that ground is so wide that
+  // the difference of a still picture's aliasing reads as a change.
+  var keep = 1.0;
+  if (motion.w > 0.5) {
+    let wide = ratio.x < 1.25;
+    let apart = select(1, 2, wide);
+    let middle = prevPixel + (vec2f(k) + 0.5 - up.jitter.xy - p) * ratio;
+    let extent = vec2f(textureDimensions(historyTex));
+    var now = 0.0;
+    var then3 = 0.0;
+    for (var y = -1; y <= 1; y++) {
+      for (var x = -1; x <= 1; x++) {
+        now += toYCoCg(load(k + apart * vec2i(x, y)).rgb).x;
+        let at = clamp(middle + vec2f(f32(x * apart), f32(y * apart)) * ratio, vec2f(0.5), up.prev.zw - 0.5);
+        then3 += toYCoCg(textureSampleLevel(historyTex, linearSampler, at / extent, 0.0).rgb).x;
+      }
+    }
+    let change = abs(then3 - now) / (then3 + now + 0.9);
+    keep = 1.0 - smoothstep(select(0.1, 0.08, wide), select(0.3, 0.2, wide), change);
+    life *= keep;
+  }
+  let lock = clamp(life * 2.0, 0.0, 1.0) * (1.0 - clamp(speed, 0.0, 1.0));
   let dev = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
   let cy = toYCoCg(current.rgb);
   var hy = toYCoCg(h.rgb);
@@ -279,7 +302,7 @@ fn cs_accumulate(@builtin(global_invocation_id) id: vec3u) {
   // How much of the history's brightness the clip took away lowers its weight.
   let clipped = abs(hy.x - kept.x) / max(max(hy.x, kept.x), 1.0e-4);
   let limit = up.blend.x / (1.0 + speed / ${float(UPSCALE_SPEED_HALF)});
-  let weight = min(stored, limit) * (1.0 - clamp(clipped, 0.0, 1.0));
+  let weight = min(stored, limit) * (1.0 - clamp(clipped, 0.0, 1.0)) * keep;
   let hc = fromYCoCg(kept);
   let ha = clamp(h.a, amin, amax);
   // Each side also weighted by 1 / (1 + luma), so a lone bright sample cannot dominate.

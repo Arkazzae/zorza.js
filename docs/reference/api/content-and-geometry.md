@@ -89,6 +89,7 @@ A picture above the tier's texture limit is shrunk to sides that are multiples o
 | `normalScale`, `occlusionStrength` | `1` and `1` |
 | `alphaMode`, `alphaCutoff` | `'opaque'` and `0.5`. Other modes are `'mask'`, `'blend'` and `'additive'`. The cutoff applies to masks. |
 | `doubleSided`, `unlit`, `fog` | False, false and true |
+| `reactive` | False. A hint for [`zorzajs/upscale`](upscale.md#reactive-surfaces): the brightness of this surface changes where it stands |
 | `colorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture`, `specular` | Neutral texture bindings and ordinary PBR specular |
 | `ior`, `glass` | Index of refraction `1.5` and zero transmission |
 | `wrap`, `sampler` | Repeat and linear filtering, including between mip levels. Sampler fields override wrapping and filtering. |
