@@ -70,6 +70,24 @@ export function checkHookedPlacement(mesh: MeshDesc, def: Pick<HookDef, 'name' |
   if (missing !== null) fail(`${where}: material ${material} (${name}): ${missing}`);
 }
 
+// development only {
+/** The hooks already warned about. */
+const warned = new WeakSet<HookDef>();
+
+/**
+ * Warns once for each hook that moves vertices and says nothing of shadows, when a material that could cast one names
+ * it, at createScene or in an edit: its meshes cast none, which looks like a shadow that is broken.
+ */
+function warnQuietCasters(materials: readonly ResolvedMaterial[], hookOf: ArrayLike<number>, hooks: readonly (HookDef | null)[]): void {
+  for (const [i, m] of materials.entries()) {
+    const def = hookOf[i] === 0 ? null : hooks[hookOf[i]]!;
+    if (def === null || !def.quiet || warned.has(def) || m.alphaMode === 'blend' || m.alphaMode === 'additive') continue;
+    warned.add(def);
+    console.warn(`[zorza] hook '${def.name}' moves vertices and has no castShadows, so the meshes of material ${m.name} cast no shadow; set castShadows: true (deformed shadows) or false`);
+  }
+}
+// } development only
+
 /**
  * Each backend counts its stock fragment samplers for a material (`stock`). Only hooks that add textures are checked.
  * `materials`: the scene's, or an edit's, whose first is the scene's material `first` (given by edits only); `hookOf`
@@ -79,6 +97,9 @@ export function checkHookTextureBudget(
   materials: readonly ResolvedMaterial[], hookOf: ArrayLike<number>, hooks: readonly (HookDef | null)[], limit: number, stock: (m: ResolvedMaterial) => number,
   first?: number,
 ): void {
+  // development only {
+  warnQuietCasters(materials, hookOf, hooks);
+  // } development only
   for (const [i, m] of materials.entries()) {
     const def = hookOf[i] === 0 ? null : hooks[hookOf[i]]!;
     if (def === null || def.textures.length === 0) continue;
