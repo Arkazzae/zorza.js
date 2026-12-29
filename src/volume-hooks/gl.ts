@@ -1,5 +1,6 @@
 // A volume hook on WebGL 2: the units, the block binding and the sampler objects its box's march draws with.
 
+import { UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward-units.glsl.ts';
 import { fail } from '../core/assert.ts';
 import { record, COUNT_NONE, type GlOwner, type GlTexture, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import { createGlBuffer } from '../gpu/resources-gl.ts';
@@ -10,8 +11,8 @@ import { sceneTextureOf, writeMediumBlock, type MediumDefinition, type MediumSta
 
 /** Past the frame's block and the volume pass's own three (6 to 8). */
 export const MEDIUM_BINDING = 9;
-/** Units 0 to 3: the march's own textures start at 5 (shaders/gl/forward-units.glsl.ts UNIT_BASE). */
-const FIRST_UNIT = 0;
+/** The units of material hooks' textures, whose owners bind them again at every use. */
+const FIRST_UNIT = UNIT_HOOK_TEXTURES;
 
 export function glMedium(def: MediumDefinition, state: MediumState, owner: GlOwner, scene: VolumeHookScene<GlTexture>): GlMedium {
   const { gl } = owner;
@@ -57,7 +58,7 @@ export function glMedium(def: MediumDefinition, state: MediumState, owner: GlOwn
       };
     },
     unbind() {
-      // These units hold the forward pass's data textures, which a filtering sampler would leave incomplete.
+      // Another owner of these units may read an integer table, which a filtering sampler would leave incomplete.
       for (let k = 0; k < def.textures.length; k++) gl.bindSampler(FIRST_UNIT + k, null);
     },
   };
