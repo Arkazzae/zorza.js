@@ -115,15 +115,24 @@ Check out the tag that matches the engine version your game installed, so the pa
 
 ## Write the release record
 
-`tools/release-record.ts` takes each row of the [0.9.0 ledger](status-0.9.0.md) as a feature. The row's fixtures are the tests and check pages that its proof links to. Run the pages on a GPU first, then the tool:
+`tools/release-record.ts` takes each row of the [0.9.0 ledger](status-0.9.0.md) as a feature. The row's fixtures are the tests and check pages that its proof links to. Run the pages on a GPU and the package check first, then the tool:
 
 ```sh
 node tools/build.ts
 node tools/gpu-pass.ts --out .shots/gpu-pass
-node tools/release-record.ts --gpu .shots/gpu-pass --tests
+node tools/check-package.ts > .shots/check-package.txt
+node tools/release-record.ts --gpu .shots/gpu-pass --package-log .shots/check-package.txt --tests
 ```
 
-It writes `docs/development/release-record-0.9.0.md` with the commit, the result by feature and backend, the deferrals and the failed pages. Quiet-machine timings go by hand between the two `quiet-machine` comments, and a later run keeps them. `--check` writes nothing and exits 1 when an A or B row failed or did not run.
+It writes `docs/development/release-record-0.9.0.md`, or the file `--out` names:
+
+- the commit, and the result of each feature by backend;
+- the revision, browser, adapter, backends and page size of the passes, and the runs with GPU errors;
+- the deferrals, the failed pages and the points the ledger lists as open;
+- startup bytes against 0.8.2, from the `v0.8.2` tag. Without `--package-log` they are the committed ceilings;
+- the page of the docs with a code example of each package entry.
+
+A done row without a fixture that links a document under `docs/development` reads "evaluated". Quiet-machine timings go by hand between the two `quiet-machine` comments, and a later run keeps them. `--check` writes nothing and exits 1 when a row failed or did not run.
 
 ## Build the standalone archive
 
