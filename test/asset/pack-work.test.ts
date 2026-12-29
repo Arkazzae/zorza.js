@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { crc32, encodePackHeader, PACK_FLAG_DEFLATE_TOC, PACK_VERSION, PackError } from '../../src/asset/pack-format.ts';
-import { openPack } from '../../src/asset/pack-reader.ts';
+import { openPack, openPackStream } from '../../src/asset/pack-reader.ts';
 import { clipSectionLayout } from '../../src/asset/pack-toc.ts';
 
 const V = [0, 0, 0], VERTICES = 43690; // one mebibyte of vertices
@@ -18,11 +18,11 @@ const mesh = () => ({
 });
 
 /** A pack of these sections with `body` as the rest of its directory, checksums right. */
-function pack(sections: { kind: string; raw: Uint8Array; claim?: number }[], body: object): Uint8Array {
-  const stored = sections.map((s) => new Uint8Array(deflateRawSync(s.raw)));
+function pack(sections: { kind: string; raw: Uint8Array; claim?: number; asIs?: boolean }[], body: object): Uint8Array {
+  const stored = sections.map((s) => s.asIs ? s.raw : new Uint8Array(deflateRawSync(s.raw)));
   let at = 1 << 20;
   const list = sections.map((s, i) => {
-    const entry = { name: 's', kind: s.kind, offset: at, length: stored[i].length, rawLength: s.claim ?? s.raw.length, codec: 'deflate-raw', crc32: crc32(stored[i]) };
+    const entry = { name: 's', kind: s.kind, offset: at, length: stored[i].length, rawLength: s.claim ?? s.raw.length, codec: s.asIs ? 'raw' : 'deflate-raw', crc32: crc32(stored[i]) };
     at = Math.ceil((at + stored[i].length) / 8) * 8;
     return entry;
   });
@@ -133,4 +133,18 @@ test('a small compressed directory may not ask for a text out of proportion to i
   file.set(encodePackHeader({ version: PACK_VERSION, flags: PACK_FLAG_DEFLATE_TOC, tocOffset: 32, tocLength: stored.length, tocCrc32: crc32(stored) }), 0);
   file.set(stored, 32);
   await assert.rejects(openPack(file), (e) => e instanceof PackError && /TOC inflates to more than/.test(e.message));
+});
+
+// A worker has no document, as here. Raw sections decode in microtasks alone, so only a task of the line's own lets a
+// message in: the abort that fetchPack sends its worker is one.
+test('a pack given up by a message is left after a few sections, where there is no page', async (t) => {
+  const file = pack(Array.from({ length: 64 }, () => ({ kind: 'vertices', raw: new Uint8Array(1 << 19), asIs: true })), { models: [] });
+  const stop = new AbortController(), { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => { stop.abort(); };
+  t.after(() => port1.close());
+  let decoded = 0;
+  const options = { init: { signal: stop.signal }, onSection: () => { if (decoded++ === 0) port2.postMessage(0); } };
+  const opened = await openPackStream(new ReadableStream({ start(c) { c.enqueue(file); c.close(); } }), options);
+  await assert.rejects(opened.done, { name: 'AbortError' });
+  assert.ok(decoded < 64, `${decoded} sections were decoded`);
 });
