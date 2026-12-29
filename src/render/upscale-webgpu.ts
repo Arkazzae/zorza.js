@@ -781,6 +781,8 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
 /** One upscaled camera view: its scope, released with its list, and its instance once made. */
 interface ViewEntry {
   instance: { front: TaaFrame; detach: () => void } | null;
+  /** Its making failed: it stays as without the upscaler. */
+  failed: boolean;
   readonly list: GpuMemory;
   readonly own: GpuMemory;
   readonly marker: OwnedGpuObject;
@@ -810,7 +812,7 @@ function upscaleViews(shared: Shared, mem: GpuMemory, handle: UpscalerState): { 
       },
     } as unknown as OwnedGpuObject;
     record(list.mem, marker, COUNT_NONE, 0);
-    const entry: ViewEntry = { instance: null, list: list.mem, own, marker };
+    const entry: ViewEntry = { instance: null, failed: false, list: list.mem, own, marker };
     entries.set(post, entry);
     const scene = list.scene!, { width, height } = size;
     queue = queue.then(async () => {
@@ -822,7 +824,9 @@ function upscaleViews(shared: Shared, mem: GpuMemory, handle: UpscalerState): { 
         if (!own.released) entry.instance = made;
       } catch (error) {
         // A list released meanwhile takes what was being made with it.
-        if (!own.released && !r.mem.released) r.reportError(`upscaler: ${String(error)}`);
+        if (own.released || r.mem.released) return;
+        entry.failed = true;
+        r.reportError(`upscaler: ${String(error)}`);
       } finally {
         endLoad(cache);
       }
@@ -850,7 +854,7 @@ function upscaleViews(shared: Shared, mem: GpuMemory, handle: UpscalerState): { 
         const entry = entries.get(view.post) ?? make(list, view.post, status, list.plan.rects[i]);
         if (entry.instance !== null) view.post.taa = entry.instance.front;
         else {
-          status.reason = handle.enabled ? 'loading' : '';
+          status.reason = !handle.enabled ? '' : entry.failed ? 'failed' : 'loading';
           report(status);
         }
       }

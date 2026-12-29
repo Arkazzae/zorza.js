@@ -761,3 +761,26 @@ test('upscale: a pass with a history reads nothing from before missed frames whe
     r.restore();
   }
 });
+
+test('upscale: a canvas view whose upscaler could not be made says so', async (t) => {
+  const { r, scene, camera } = await startViews();
+  try {
+    const upscaler = await createUpscaler(scene);
+    const device = r.fake.device() as unknown as { createBuffer(d: { label?: string }): GPUBuffer };
+    const create = device.createBuffer.bind(device);
+    device.createBuffer = (d) => {
+      if (d.label === 'upscale params') throw new Error('no buffer today');
+      return create(d);
+    };
+    const said = t.mock.method(console, 'error', () => {});
+    const list = await r.engine.prepareViews(scene, [{ camera, rect: half(0) }]);
+    await listFrames(r, scene, list, 12);
+    assert.deepEqual([upscaler.view(list, 0).active, upscaler.view(list, 0).reason, upscaler.reason], [false, 'failed', 'failed']);
+    assert.match(said.mock.calls.map((c) => c.arguments.join(' ')).join(), /no buffer today/);
+    upscaler.enabled = false;
+    await listFrames(r, scene, list, 1);
+    assert.equal(upscaler.view(list, 0).reason, '');
+  } finally {
+    r.restore();
+  }
+});

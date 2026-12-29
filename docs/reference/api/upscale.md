@@ -39,6 +39,7 @@ engine.post.renderScale = 2 / 3;
 | `'texture-view'` | A view into a texture |
 | `'small'` | A canvas view with a side under 64 pixels |
 | `'memory'` | Its textures would pass `maxBytes`, or the device refused them |
+| `'failed'` | A canvas view whose upscaler could not be made. The error went to `onError` |
 
 In those cases the frame is the one you get without the upscaler: temporal antialiasing where `post.taa` is on, else the spatial upscale.
 
@@ -70,6 +71,8 @@ The upscaler's textures take 48 bytes a pixel of the output, at any render scale
 | 3840 × 2160 | 398 MB | 398 MB together |
 
 `maxBytes` covers the picture of `Engine.frame` and every view. Views ask in list order, and a lower `maxBytes` takes the last ones first. A view or picture over it is drawn as without the upscaler. It costs no frame and allocates nothing while refused.
+
+After frames of `Engine.frame`, the textures of the single camera stay held and count too. A game that changes to split screen needs a `maxBytes` that holds both, or the views stay at `'memory'`.
 
 The device can also refuse textures that are within `maxBytes`. At a later resize it says so only after the frame, so that one frame can be lost before the view falls back. It is asked again at another size, or when `maxBytes` or another instance's memory changes.
 
