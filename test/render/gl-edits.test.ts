@@ -1,7 +1,7 @@
 // Scene edits (RFC 22) on WebGL 2 (src/render/gl/edit-gl.ts), on the call-recording context (test/gpu/fake-gl.ts):
 // the fields streaming stages. A level of a texture, a material, meshes and statics goes in as one edit and comes out
 // as a group; released slots, texture sets and arena entries go to the next level; the material set grows past its
-// count; a vertex buffer that is full is replaced by a larger one at the publish point, its vertex arrays dropped.
+// count; added meshes go into pages beside the build's buffers (gl-pages.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -146,7 +146,7 @@ test('webgl2: past its count the material set grows, its parameter table with it
   engine.destroy();
 });
 
-test('webgl2: meshes past a full vertex buffer go into a larger one at the publish point, the vertex arrays dropped', async () => {
+test('webgl2: added meshes go into a page beside the build\'s buffer, which stays where it is', async () => {
   const { fake, engine } = await start();
   const scene = await engine.createScene(content(), { editable: true });
   const gl = scene.internal as unknown as GlRenderScene, clock = { t: 0 };
@@ -156,10 +156,11 @@ test('webgl2: meshes past a full vertex buffer go into a larger one at the publi
   const meshes = Array.from({ length: 8 }, (_, k) => quad(`q${k}`, k * 3));
   const report = await publish(engine, scene, (e) => { first = e.addMeshes(meshes); }, clock);
   assert.equal(report.uploadBytes, meshes.reduce((n, m) => n + m.vertices.byteLength + m.indices.byteLength, 0));
-  assert.notEqual(gl.arena.vertexBuffers[0], old, 'a larger buffer');
-  assert.ok(gl.arena.vertexBuffers[0]!.size >= old.size + meshes.reduce((n, m) => n + m.vertices.byteLength, 0));
-  assert.ok(fake.named('copyBufferSubData').length > 0, 'the old bytes copied over');
-  assert.ok(fake.named('deleteVertexArray').length > vaos, 'the vertex arrays made again on the new buffer');
+  assert.equal(gl.arena.vertexBuffers[0], old, 'the build\'s buffer');
+  assert.equal(gl.vertexPages[2]!.size, Math.ceil(256 * 1024 / 24) * 24, 'one page of the least size, in whole vertices');
+  assert.equal(gl.arena.indexBuffers[2]!.size, 256 * 1024);
+  assert.equal(fake.named('copyBufferSubData').length, 0, 'nothing copied');
+  assert.equal(fake.named('deleteVertexArray').length, vaos, 'the vertex arrays stay');
   for (let k = 0; k < meshes.length; k++) scene.add(first + k);
   engine.frame(scene, engine.createCamera(), clock.t += 16);
   assert.deepEqual(fake.misuse, []);
@@ -177,7 +178,7 @@ test('webgl2: an edit discarded after its prepare leaves the bytes the draws rea
   engine.frame(scene, camera, clock.t += 16);
   // Where the live mesh's vertices are: its row's base vertex in its layout's buffer.
   const at = gl.meshArena![a], row = gl.arena.firstGeometry[at], mesh = quad('a', 3);
-  const stride = mesh.vertices.byteLength / mesh.vertexCount, buffer = gl.arena.vertexBuffers[gl.arena.geometry.layout[row]]!.handle;
+  const stride = mesh.vertices.byteLength / mesh.vertexCount, buffer = gl.vertexPages[gl.arena.geometry.vertexSlot[row]]!.handle;
   const first = gl.arena.geometry.baseVertex[row] * stride, end = first + mesh.vertices.byteLength;
   /** bufferSubData calls since `from` into the live mesh's vertex bytes. */
   const hits = (from: number): number[] => {

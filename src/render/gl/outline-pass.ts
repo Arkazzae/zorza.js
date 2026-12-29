@@ -28,7 +28,7 @@ import { finishDepth, startDepth, type GlDepthProgram, type GlPrograms } from '.
 import type { GlRenderScene } from './scene.ts';
 import type { FeatureTable } from '../forward-variants.ts';
 import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
-import { bindVao, pointVao } from './vertex.ts';
+import { bindRow } from './vertex.ts';
 
 /** What the pass needs of the renderer. */
 export interface GlOutlineHost {
@@ -505,13 +505,8 @@ class Outline implements GlOutline {
       // A material without a base colour texture keeps the alpha test's sample opaque (a white texel).
       this.bindTexture(UNIT_BASE, group.base !== null ? group.base.handle : this.kept.white, group.sampler);
       for (let t = 0; t < group.hookTextures.length; t++) this.bindTexture(UNIT_HOOK_TEXTURES + t, group.hookTextures[t]?.handle ?? this.kept.white, group.sampler, group.hookTextures[t]?.target);
-      const l = g.layout[geo], f = g.indexFormat[geo], vao = (stream * 2 + l) * 2 + f;
-      bindVao(scene, gl, programs.layouts, l, f, stream);
-      const base = g.baseVertex[geo];
-      if (scene.vaoBase[vao] !== base) {
-        pointVao(scene, gl, programs.layouts, l, base, stream);
-        scene.vaoBase[vao] = base;
-      }
+      const f = g.indexFormat[geo], base = g.baseVertex[geo];
+      bindRow(scene, gl, programs.layouts, geo, stream);
       if (program!.baseVertex !== null) gl.uniform1i(program!.baseVertex, base);
       gl.uniform1ui(program!.firstInstance, d[o + 3]);
       gl.drawElementsInstanced(gl.TRIANGLES, ranges[k * 2 + 1], f === 0 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, ranges[k * 2] * (f === 0 ? 2 : 4), 1);

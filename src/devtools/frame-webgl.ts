@@ -300,10 +300,14 @@ function recordFrame(
     let firstInstance: number | null = null;
     const unavailable: string[] = [];
     let page = `${k}`, range = `${call}:${offset}:${count}`;
+    let vertex: GlBuffer | null = null, index: GlBuffer | null = null;
     if (indexed && s !== null && k >= 0) {
       const format = type === gl.UNSIGNED_INT ? 1 : 0, layout = (k >> 1) & 1;
-      const baseVertex = s.vaoBase[k], geo = geometryAt(s, layout, format, offset / (format ? 4 : 2), baseVertex);
-      page = `${layout}/${format}`;
+      const baseVertex = s.vaoAt[3 * k], vs = s.vaoAt[3 * k + 1], is = s.vaoAt[3 * k + 2];
+      const geo = geometryAt(s, layout, format, offset / (format ? 4 : 2), baseVertex, vs, is);
+      vertex = s.vertexPages[vs]!;
+      index = s.arena.indexBuffers[is]!;
+      page = `${vs}/${is}`;
       range = `${call}:${offset}:${count}:${baseVertex}`;
       const location = program === null ? undefined : firstInstanceOf(s, program);
       firstInstance = location === undefined ? null : locations.get(location) ?? null;
@@ -325,14 +329,12 @@ function recordFrame(
     target.draws.push({
       index: 0, call, indexCount: indexed ? count : null, vertexCount: indexed ? null : count, instanceCount,
       firstInstance, source: 'pass', bundle: null, object: drawn, pipeline: { label: p?.label ?? null, features },
-      vertexBuffers: indexed && s !== null && k >= 0 ? [s.arena.vertexBuffers[(k >> 1) & 1]!.label] : [],
-      indexBuffer: indexed && s !== null && k >= 0 ? s.arena.indexBuffers[k & 1]!.label : null,
+      vertexBuffers: vertex === null ? [] : [vertex.label],
+      indexBuffer: index?.label ?? null,
       bindings: p === null ? [] : bindings(p), batchBreak: null, unavailable,
     });
-    if (indexed && s !== null && k >= 0) {
-      session.used.add(s.arena.vertexBuffers[(k >> 1) & 1]!);
-      session.used.add(s.arena.indexBuffers[k & 1]!);
-    }
+    if (vertex !== null) session.used.add(vertex);
+    if (index !== null) session.used.add(index);
     target.keys.push({
       view: target.view, pass: 0, pipeline: program, material, textures, page, range,
       blended: p !== null && p.variant >= 0 && ((p.variant % BASE_VARIANTS) % 6) >> 1 === 2, firstInstance, instanceCount,

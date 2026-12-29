@@ -14,10 +14,11 @@
 // table grown at the publish point, which the frame's dirty upload then writes whole (frames read the stride from the
 // set's count). There are no bundles on WebGL 2, so nothing is recorded again. A material may name any hook the scene
 // registered: prepare checks its textures against the units and its meshes against the hook, and compiles its programs;
-// bindLiveHooks (hook-streams.ts) settles the shadow cache at publish. Meshes go into the one vertex and index
-// buffer of their layout and format: into a free range, or past the last, in a larger buffer this edit makes and
-// fills (copyBufferSubData) when the old one is full; publish puts it in the arena, frees the old one and drops the
-// vertex arrays, which the next draw makes again on it. Statics are dynamic instances on WebGL 2 (gl/scene.ts): an
+// bindLiveHooks (hook-streams.ts) settles the shadow cache at publish. Meshes go into pages of their layout's vertex
+// buffer and their format's index buffer (arena-pages.ts), as on WebGPU: page 0 is the build's buffer, a range no page
+// holds opens a new one, nothing is moved, and an emptied page is released. A hook has a stream beside each page its
+// meshes are in. The browser fills a new buffer with zeros, so pages are made and filled in slices of the edit's
+// budget, each byte counted at what that costs the GPU's process. Statics are dynamic instances on WebGL 2 (gl/scene.ts): an
 // added one is spawned at the publish point, a removed one despawned. A vertex update writes its changed runs at the
 // publish point; a rectangle goes up with texSubImage2D and the texture's chain is made again (generateMipmap); a
 // replaced texture has every texture set a live material draws with made again on it; a replaced mesh keeps its arena
@@ -28,7 +29,8 @@ import { fail } from '../../core/assert.ts';
 import { adoptScope, createMemory, release, releaseScope, type GlBuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { createGlBuffer } from '../../gpu/resources-gl.ts';
 import type { EditPlan } from '../../scene-contract/edit-plan.ts';
-import { refill, type ArenaFree } from '../arena-pages.ts';
+import { allocateRange, clonePool, createArenaPool, freeRange, MIN_PAGE, poolBytes, refill, type ArenaFree, type ArenaPool, type ArenaRange } from '../arena-pages.ts';
+import { createEditSlicer, frameYield } from '../edit-slice.ts';
 import { resolveMaterial, resolveTexture, type ResolvedContent, type ResolvedMaterial, type ResolvedStatic, type ResolvedTexture } from '../content-defaults.ts';
 import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import { fitGlStaticBounds } from './static-plan.ts';
@@ -65,10 +67,15 @@ export const GL_EDIT_FIELDS: readonly EditField[] = [
   'release.meshes', 'updateMeshes', 'addStatics', 'removeStatics',
 ];
 
-/** Free ranges of one vertex or index buffer, and the end of its last used byte. */
-interface GlPool {
-  used: number;
-  free: { offset: number; size: number }[];
+/** The most a new page holds beyond what is asked for. */
+const MAX_PAGE = 4 * 1024 * 1024;
+/** What a byte of a new page, or written into one, is counted as in a slice: 0.7 ms a megabyte (Chrome, ANGLE on GL). */
+const MS_PER_BYTE = 0.7 / (1024 * 1024);
+
+/** Where a mesh an edit placed lies: a range of a vertex page of its layout, and of an index page of its format. */
+interface Placed {
+  readonly vertex: ArenaRange;
+  readonly index: ArenaRange;
 }
 
 /** What an editable WebGL 2 scene keeps of its build and its published edits. */
@@ -84,12 +91,12 @@ interface GlEdits {
   readonly freeGroups: number[];
   readonly meshArena: number[];
   readonly meshNames: Map<string, number>;
-  /** Where each mesh an edit added lies in its layout's vertex buffer and its format's index buffer. */
-  readonly meshRanges: ({ readonly vertex: { offset: number; size: number }; readonly index: { offset: number; size: number } } | undefined)[];
+  /** Where each mesh an edit added or replaced lies, by content index. */
+  readonly meshRanges: (Placed | undefined)[];
   readonly arenaFree: ArenaFree;
   /** By layout, and by index format. */
-  readonly vertexPools: GlPool[];
-  readonly indexPools: GlPool[];
+  readonly vertexPools: ArenaPool[];
+  readonly indexPools: ArenaPool[];
   /** The dynamic handle of each live static, by static index. */
   readonly staticHandles: Map<number, number>;
   readonly fogSpace: FogSpace | null;
@@ -120,12 +127,13 @@ export function initGlEdits(
   for (let slot = 1; slot < scene.dynamic.count && k < content.statics.length; slot++) {
     if (scene.dynamic.staticSlot[slot] === 1) staticHandles.set(k++, scene.dynamic.handles[slot]);
   }
-  const pool = (b: GlBuffer | null): GlPool => ({ used: b === null ? 0 : b.size, free: [] });
   const edits: GlEdits = {
     host, meshes: [...content.meshes], materials: [...content.materials], textures: [...content.textures],
     materialSlot: content.materials.map((_, i) => i), freeMaterialSlots: [], groupUsers, groupKeys, freeGroups: [],
     meshArena: content.meshes.map((_, i) => i), meshNames: new Map(), meshRanges: [], arenaFree: { meshes: [], rows: [] },
-    vertexPools: [0, 1].map((l) => pool(arena.vertexBuffers[l] ?? null)), indexPools: [0, 1].map((f) => pool(arena.indexBuffers[f] ?? null)),
+    // Page 0 of each pool is the build's buffer, all of it in use.
+    vertexPools: [0, 1].map((l) => createArenaPool(arena.vertexBuffers[l]?.size ?? 0, strideOf(l === LAYOUT_SKINNED ? 'skinned' : 'static'))),
+    indexPools: [0, 1].map((f) => createArenaPool(arena.indexBuffers[f]?.size ?? 0, 4)),
     staticHandles, fogSpace: scene.fog?.space ?? null, glassFallback, needsSecondary: content.meshes.some((m) => m.secondaryUv !== undefined), hooks,
   };
   sceneEdits.set(scene, edits);
@@ -175,22 +183,22 @@ function writeGlRectangles(gl: WebGL2RenderingContext, writes: readonly GlTextur
  * run's vertices, as edit-updates.ts writes it on WebGPU).
  */
 function prepareGlUpdates(scene: GlRenderScene, edits: GlEdits, plan: EditPlan): { updates: GlPreparedEdit['updates']; bytes: number } {
-  const updates: { layout: number; secondary: boolean; hook: number; offset: number; data: Uint8Array }[] = [], arena = scene.arena;
+  const updates: { slot: number; secondary: boolean; hook: number; offset: number; data: Uint8Array }[] = [], arena = scene.arena;
   for (const u of plan.updateMeshes) {
     const d = u.desc, where = `scene edit: updateMesh: mesh ${u.index} (${d.name})`;
     const a = edits.meshArena[u.index] ?? -1;
     if (a < 0) fail(`${where} is not in the scene`);
     if (arena.uploaded[a] === 0) fail(`${where} was merged into static geometry and never uploaded (set SceneOptions.keepMergedSources)`);
-    const layout = arena.meshLayout[a], base = arena.firstVertex[a], stride = strideOf(d.layout);
+    const layout = arena.meshLayout[a], slot = arena.geometry.vertexSlot[arena.firstGeometry[a]], base = arena.firstVertex[a], stride = strideOf(d.layout);
     for (let k = 0; k < u.vertices.length; k += 2) {
       const f = u.vertices[k], n = u.vertices[k + 1];
-      updates.push({ layout, secondary: false, hook: -1, offset: (base + f) * stride, data: d.vertices.subarray(f * stride, (f + n) * stride) });
+      updates.push({ slot, secondary: false, hook: -1, offset: (base + f) * stride, data: d.vertices.subarray(f * stride, (f + n) * stride) });
     }
     if (u.secondaryUv.length > 0) {
       if (arena.vertexBuffers[2 + layout] == null || d.secondaryUv === undefined) fail(`${where}: its secondary UV set is not on the build's stream`);
       for (let k = 0; k < u.secondaryUv.length; k += 2) {
         const f = u.secondaryUv[k], n = u.secondaryUv[k + 1];
-        updates.push({ layout, secondary: true, hook: -1, offset: (base + f) * 8, data: d.secondaryUv.subarray(f * 8, (f + n) * 8) });
+        updates.push({ slot, secondary: true, hook: -1, offset: (base + f) * 8, data: d.secondaryUv.subarray(f * 8, (f + n) * 8) });
       }
     }
     // The streams of the hooks that read a changed attribute.
@@ -199,7 +207,7 @@ function prepareGlUpdates(scene: GlRenderScene, edits: GlEdits, plan: EditPlan):
     const written = new Set<unknown>();
     scene.hookStreams.forEach(({ def, buffers }, h) => {
       if (!def.attributes.some((x) => changed.some((c) => c.name === x.name))) return;
-      const stream = buffers[layout];
+      const stream = buffers[slot];
       // A hook the scene has no stream of reads nothing here; a mesh the hook cannot draw has no part of its stream.
       if (stream === null || stream === undefined || hookMeshProblem(d, def) !== null) return;
       // Hooks that read the same attributes share their stream, written once.
@@ -211,7 +219,7 @@ function prepareGlUpdates(scene: GlRenderScene, edits: GlEdits, plan: EditPlan):
           const first = c.runs[k], count = c.runs[k + 1], offset = (base + first) * def.attributeStride;
           const out = new Uint8Array(count * def.attributeStride);
           writeHookVertices(out, 0, def, d, first, count);
-          updates.push({ layout, secondary: false, hook: h, offset, data: out });
+          updates.push({ slot, secondary: false, hook: h, offset, data: out });
         }
       }
     });
@@ -223,12 +231,15 @@ function prepareGlUpdates(scene: GlRenderScene, edits: GlEdits, plan: EditPlan):
 export interface GlPreparedEdit {
   readonly uploadBytes: number;
   readonly spawns: number;
+  /** The slices the pages and the meshes went up in, and the longest (EditReport.slices, longestSliceMs). */
+  readonly slices: number;
+  readonly longestSliceMs: number;
   readonly mem: GpuMemory;
   /**
-   * The changed runs of the vertex updates, by layout: written at the publish point into the buffer the arena has then,
-   * its secondary UV stream, or (`hook` ≥ 0) the stream of scene.hookStreams[hook].
+   * The changed runs of the vertex updates, by vertex slot: written at the publish point into that page's buffer,
+   * the layout's secondary UV stream, or (`hook` ≥ 0) the stream of scene.hookStreams[hook].
    */
-  readonly updates: readonly { readonly layout: number; readonly secondary: boolean; readonly hook: number; readonly offset: number; readonly data: Uint8Array }[];
+  readonly updates: readonly { readonly slot: number; readonly secondary: boolean; readonly hook: number; readonly offset: number; readonly data: Uint8Array }[];
   /** Rectangles written to live editable textures at the publish point, in the order staged (a texture this edit adds or replaces took its own in the prepare). */
   readonly writes: readonly GlTextureWrite[];
   /** With replaced textures: every texture set a live material draws with, made again on the textures as the edit leaves them. */
@@ -255,31 +266,38 @@ interface GlPreparedMaterials {
   readonly groups: readonly { readonly fullKey: string; readonly index: number; readonly group: GlMaterialGroup }[];
 }
 
+interface GlNewStream {
+  readonly slots: (GlBuffer | null)[];
+  readonly slot: number;
+  readonly buffer: GlBuffer;
+}
+
 interface GlPreparedMeshes {
   readonly first: number;
   readonly descs: readonly MeshDesc[];
   /** The meshes replaced: content and arena indices, descriptions (materials as slots) and new ranges. */
-  readonly replaced: readonly { readonly index: number; readonly arena: number; readonly desc: MeshDesc; readonly ranges: { readonly vertex: { offset: number; size: number }; readonly index: { offset: number; size: number } } }[];
+  readonly replaced: readonly { readonly index: number; readonly arena: number; readonly desc: MeshDesc; readonly ranges: Placed }[];
   readonly arena: MeshArena<GlBuffer>;
   /** A byte for each arena mesh, 1 for the replaced ones (edit-dynamic.ts markReplaced); null with none. */
   readonly replacedMarks: Uint8Array | null;
   readonly indices: readonly number[];
-  readonly ranges: readonly { readonly vertex: { offset: number; size: number }; readonly index: { offset: number; size: number } }[];
+  readonly ranges: readonly Placed[];
   /** Copies of the scene's pools with this edit's ranges taken. */
-  readonly vertexPools: GlPool[];
-  readonly indexPools: GlPool[];
+  readonly vertexPools: ArenaPool[];
+  readonly indexPools: ArenaPool[];
   /**
    * The ranges of the meshes it releases and replaces (by layout or format), freed at the publish point: until then the
    * draws read them, and an edit discarded after its prepare (aborted, or a release taken up) leaves them as they were.
    */
-  readonly held: { readonly vertex: boolean; readonly pool: number; readonly offset: number; readonly size: number }[];
+  readonly held: { readonly vertex: boolean; readonly pool: number; readonly range: ArenaRange }[];
   readonly free: ArenaFree;
-  /** Buffers this edit made to hold more than the old ones (by layout, by format), or null where the old one is kept. */
-  readonly vertexBuffers: (GlBuffer | null)[];
-  readonly indexBuffers: (GlBuffer | null)[];
-  /** Hook streams this edit made (`slots[layout]` takes `buffer`, and frees what it had), and the bytes written to streams. */
-  readonly streams: readonly { readonly slots: (GlBuffer | null)[]; readonly layout: number; readonly buffer: GlBuffer }[];
+  /** The pages this edit opened, by slot. */
+  readonly opened: readonly { readonly vertex: boolean; readonly slot: number; readonly buffer: GlBuffer }[];
+  /** Hook streams this edit made for pages (`slots[slot]` takes `buffer`), and the bytes written to streams. */
+  readonly streams: readonly GlNewStream[];
   readonly streamBytes: number;
+  readonly slices: number;
+  readonly longestSliceMs: number;
 }
 
 const editsOf = (scene: GlRenderScene): GlEdits => sceneEdits.get(scene) ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
@@ -371,7 +389,10 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan, taa: GlEditMov
     const statics = prepareGlStatics(scene, edits, plan, materials, meshes, slot);
     if (meshes !== null) for (const p of meshes.replaced) uploadBytes += p.desc.vertices.byteLength + p.desc.indices.byteLength;
     uploadBytes += meshes?.streamBytes ?? 0;
-    return { uploadBytes, mem, updates: updates.updates, writes: live, regroups, textures, materials, meshes, statics, spawns: statics.length };
+    return {
+      uploadBytes, mem, updates: updates.updates, writes: live, regroups, textures, materials, meshes, statics, spawns: statics.length,
+      slices: meshes?.slices ?? 1, longestSliceMs: meshes?.longestSliceMs ?? 0,
+    };
   } catch (e) {
     releaseScope(mem);
     throw e;
@@ -528,32 +549,6 @@ async function compileVariants(scene: GlRenderScene, host: GlSceneHost, signal: 
   }
 }
 
-/** Takes `size` bytes, a multiple of `unit`, from the smallest free range that holds them, else past the last. */
-function allocate(pool: GlPool, size: number, unit: number): number {
-  const need = Math.ceil(size / unit) * unit;
-  let best = -1;
-  for (let k = 0; k < pool.free.length; k++) if (pool.free[k].size >= need && (best < 0 || pool.free[k].size < pool.free[best].size)) best = k;
-  if (best >= 0) {
-    const r = pool.free[best], offset = r.offset;
-    r.offset += need;
-    r.size -= need;
-    if (r.size === 0) pool.free.splice(best, 1);
-    return offset;
-  }
-  const offset = Math.ceil(pool.used / unit) * unit;
-  pool.used = offset + need;
-  return offset;
-}
-
-/** Gives a range back, joined with the ranges it touches. */
-function freeRegion(pool: GlPool, offset: number, size: number): void {
-  for (let k = pool.free.length - 1; k >= 0; k--) {
-    const r = pool.free[k];
-    if (r.offset + r.size === offset || offset + size === r.offset) { offset = Math.min(offset, r.offset); size += r.size; pool.free.splice(k, 1); }
-  }
-  pool.free.push({ offset, size });
-}
-
 async function prepareGlMeshes(
   scene: GlRenderScene, edits: GlEdits, plan: EditPlan, mem: GpuMemory, materials: GlPreparedMaterials | null,
   slot: (c: number, what: string) => number,
@@ -561,8 +556,7 @@ async function prepareGlMeshes(
   const { first } = plan.addMeshes;
   if (plan.addMeshes.descs.length === 0 && plan.release.meshes.length === 0 && plan.replaceMeshes.length === 0) return null;
   const host = edits.host, gl = host.record.gl, arena = scene.arena;
-  const copyPool = (p: GlPool): GlPool => ({ used: p.used, free: p.free.map((f) => ({ ...f })) });
-  const vertexPools = edits.vertexPools.map(copyPool), indexPools = edits.indexPools.map(copyPool);
+  const vertexPools = edits.vertexPools.map(clonePool), indexPools = edits.indexPools.map(clonePool);
   const free: ArenaFree = { meshes: [...edits.arenaFree.meshes], rows: edits.arenaFree.rows.map((r) => ({ ...r })) };
   // The released and replaced meshes an edit placed give their ranges back at the publish point (a mesh of the build
   // keeps its bytes). Not here: a range freed now could take this edit's bytes, written below, while draws still read
@@ -571,8 +565,8 @@ async function prepareGlMeshes(
   const giveBack = (index: number): void => {
     const at = edits.meshRanges[index], a = edits.meshArena[index];
     if (at === undefined || a < 0) return;
-    held.push({ vertex: true, pool: arena.meshLayout[a], offset: at.vertex.offset, size: at.vertex.size },
-      { vertex: false, pool: arena.geometry.indexFormat[arena.firstGeometry[a]], offset: at.index.offset, size: at.index.size });
+    held.push({ vertex: true, pool: arena.meshLayout[a], range: at.vertex },
+      { vertex: false, pool: arena.geometry.indexFormat[arena.firstGeometry[a]], range: at.index });
   };
   for (const index of plan.release.meshes) giveBack(index);
   // Submeshes' materials as slots; what an edit cannot add or replace yet, refused by name.
@@ -601,7 +595,6 @@ async function prepareGlMeshes(
     giveBack(index);
     return { index, arena: a, desc: d };
   });
-  const vertexBuffers: (GlBuffer | null)[] = [null, null], indexBuffers: (GlBuffer | null)[] = [null, null];
   const count = materials?.count ?? scene.materials.count;
   const tables = descs.length > 0 ? buildMeshArena(descs, count).tables : null;
   const own = replacing.map(p => buildMeshArena([p.desc], count).tables);
@@ -616,103 +609,95 @@ async function prepareGlMeshes(
       `scene edit: meshes ${first} to ${first + descs.length - 1}`);
   }
   plan.cancellation.signal.throwIfAborted();
-  // Ranges for every mesh the edit places, replacements first; then the buffers that must grow to hold them.
+  // Ranges for every mesh the edit places, replacements first, and the pages the free ranges do not hold them in.
+  const wanted: { vertex: boolean; slot: number; size: number; label: string }[] = [];
+  const take = (pool: ArenaPool, vertex: boolean, k: number, bytes: number): ArenaRange => allocateRange(pool, bytes, (page, size) => {
+    const kind = vertex ? (k === LAYOUT_SKINNED ? 'vertices.skinned' : 'vertices.static') : k === INDEX_U32 ? 'indices.u32' : 'indices.u16';
+    wanted.push({ vertex, slot: page * 2 + k, size, label: `${kind} page${page}` });
+  }, Math.min(Math.max(poolBytes(pool).used / 4, MIN_PAGE), MAX_PAGE));
   const place = (m: MeshDesc, layout: number, format: number) => ({
-    vertex: { offset: allocate(vertexPools[layout], m.vertices.byteLength, strideOf(m.layout)), size: m.vertices.byteLength },
-    index: { offset: allocate(indexPools[format], m.indices.byteLength, 4), size: Math.ceil(m.indices.byteLength / 4) * 4 },
-    layout, format,
+    vertex: take(vertexPools[layout], true, layout, m.vertices.byteLength), index: take(indexPools[format], false, format, m.indices.byteLength), layout, format,
   });
   const replacedRanges = replacing.map((p, k) => place(p.desc, own[k].meshLayout[0], own[k].geometry.indexFormat[own[k].firstGeometry[0]]));
   const ranges = descs.map((m, k) => place(m, tables!.meshLayout[k], tables!.geometry.indexFormat[tables!.firstGeometry[k]]));
-  const grow = (pools: GlPool[], buffers: readonly (GlBuffer | null)[], out: (GlBuffer | null)[], target: GLenum, label: (k: number) => string): void => {
-    for (let k = 0; k < 2; k++) {
-      const old = buffers[k], need = pools[k].used;
-      if (need <= (old?.size ?? 0)) continue;
-      // Unbound from any vertex array before an element buffer is bound.
-      gl.bindVertexArray(null);
-      const next = createGlBuffer(host.record, mem, label(k), Math.max(need, 2 * (old?.size ?? 0)), target);
-      if (old !== null) {
-        gl.bindBuffer(gl.COPY_READ_BUFFER, old.handle);
-        gl.bindBuffer(gl.COPY_WRITE_BUFFER, next.handle);
-        gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, old.size);
-      }
-      out[k] = next;
-    }
+  // Made and filled a slice at a time: frames drawn between two read none of it.
+  let made = 0;
+  const slicer = createEditSlicer(plan.budgetMs, () => performance.now() + made * MS_PER_BYTE,
+    frameYield(plan.nextFrame, plan.cancellation.signal, plan.noLoop), plan.cancellation.signal);
+  const turn = async (bytes: number): Promise<void> => {
+    const due = slicer.next();
+    if (due !== undefined) await due;
+    made += bytes;
+    // Unbound from any vertex array before an element buffer is bound: a frame may have left one.
+    gl.bindVertexArray(null);
   };
-  grow(vertexPools, arena.vertexBuffers, vertexBuffers, gl.ARRAY_BUFFER, (k) => (k === LAYOUT_SKINNED ? 'vertices.skinned' : 'vertices.static'));
-  grow(indexPools, arena.indexBuffers, indexBuffers, gl.ELEMENT_ARRAY_BUFFER, (k) => (k === INDEX_U32 ? 'indices.u32' : 'indices.u16'));
-  // The bytes, into ranges no draw reads: of the old buffer, or of this edit's larger one.
-  gl.bindVertexArray(null);
-  const write = (m: MeshDesc, r: ReturnType<typeof place>, t: MeshArena<never>, k: number): void => {
-    const vb = vertexBuffers[r.layout] ?? arena.vertexBuffers[r.layout]!, ib = indexBuffers[r.format] ?? arena.indexBuffers[r.format]!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, vb.handle);
+  const opened: { vertex: boolean; slot: number; buffer: GlBuffer }[] = [];
+  for (const p of wanted) {
+    await turn(p.size);
+    opened.push({ vertex: p.vertex, slot: p.slot, buffer: createGlBuffer(host.record, mem, p.label, p.size, p.vertex ? gl.ARRAY_BUFFER : gl.ELEMENT_ARRAY_BUFFER) });
+  }
+  // The scene's pages and this edit's. Page 0 is all in use: no range of an edit's lies there.
+  const pageAt = (vertex: boolean, slot: number): GlBuffer => opened.find((o) => o.vertex === vertex && o.slot === slot)?.buffer
+    ?? (vertex ? scene.vertexPages : scene.arena.indexBuffers)[slot]!;
+  const streams: GlNewStream[] = [];
+  let streamBytes = 0;
+  const write = async (m: MeshDesc, r: ReturnType<typeof place>, t: MeshArena<never>, k: number): Promise<void> => {
+    await turn(m.vertices.byteLength + m.indices.byteLength);
+    gl.bindBuffer(gl.ARRAY_BUFFER, pageAt(true, r.vertex.page * 2 + r.layout).handle);
     gl.bufferSubData(gl.ARRAY_BUFFER, r.vertex.offset, m.vertices);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib.handle);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, pageAt(false, r.index.page * 2 + r.format).handle);
     gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, r.index.offset, m.indices);
-    moveMeshRows(t, k, m, { vertex: { page: 0, offset: r.vertex.offset, size: r.vertex.size }, index: { page: 0, offset: r.index.offset, size: r.index.size } });
+    moveMeshRows(t, k, m, r);
+    streamBytes += writeGlStreams(scene, host, mem, vertexPools[r.layout], m, r, streams);
   };
   // A replacement keeps its arena index and rows (replaceInArena); the added meshes go at free entries first.
   let base: MeshArena<GlBuffer> = arena;
-  replacing.forEach((p, k) => {
-    write(p.desc, replacedRanges[k], own[k], 0);
+  for (const [k, p] of replacing.entries()) {
+    await write(p.desc, replacedRanges[k], own[k], 0);
     // Copies at the first replacement, then writes into them: nothing else holds them before this returns.
     base = replaceInArena(base, own[k], p.arena, base !== arena);
-  });
-  descs.forEach((m, k) => write(m, ranges[k], tables!, k));
-  const grownVertices = arena.vertexBuffers.map((b, k) => vertexBuffers[k] ?? b);
-  const written = writeGlStreams(scene, host, mem, grownVertices, [
-    ...replacing.map((p, k) => ({ mesh: p.desc, ...replacedRanges[k] })), ...descs.map((mesh, k) => ({ mesh, ...ranges[k] })),
-  ]);
+  }
+  for (const [k, m] of descs.entries()) await write(m, ranges[k], tables!, k);
+  slicer.end();
   const placed = tables !== null ? placeInArena(base, tables, free) : { arena: base, indices: [] };
-  const after = { ...placed.arena, vertexBuffers: arena.vertexBuffers.map((b, k) => vertexBuffers[k] ?? b), indexBuffers: arena.indexBuffers.map((b, k) => indexBuffers[k] ?? b) };
+  const after = placed.arena;
   if (after.geometry.count > 1 << KEY_GEOMETRY_BITS) fail(`scene edit: ${after.geometry.count} geometry rows, past the ${1 << KEY_GEOMETRY_BITS} a scene draws`);
   return {
     first, descs, arena: after, replacedMarks: markReplaced(replacing, arena.submeshCount.length), indices: placed.indices, ranges: ranges.map((r) => ({ vertex: r.vertex, index: r.index })),
     replaced: replacing.map((p, k) => ({ ...p, ranges: { vertex: replacedRanges[k].vertex, index: replacedRanges[k].index } })),
-    vertexPools, indexPools, held, free, vertexBuffers, indexBuffers, ...written,
+    vertexPools, indexPools, held, free, opened, streams, streamBytes, slices: slicer.slices, longestSliceMs: slicer.longestMs,
   };
 }
 
 /**
- * Writes what each hook reads of the placed meshes into the stream of their layout, at the base vertex they were placed
- * at. A stream the build had no need of, or one shorter than the vertex buffer now is, is made here in the buffer's
- * room, with the old stream's bytes; publish swaps it in.
+ * Writes what each hook reads of a placed mesh into the stream beside its vertex page, at the base vertex it was placed
+ * at, and returns the bytes written. A page without a stream has one made here, as long as the page, and noted in
+ * `streams`, which publish puts beside the pages.
  */
 function writeGlStreams(
-  scene: GlRenderScene, host: GlSceneHost, mem: GpuMemory, vertices: readonly (GlBuffer | null)[],
-  placed: readonly { readonly mesh: MeshDesc; readonly layout: number; readonly vertex: { readonly offset: number } }[],
-): Pick<GlPreparedMeshes, 'streams' | 'streamBytes'> {
-  const gl = host.record.gl, streams: GlPreparedMeshes['streams'][number][] = [], done = new Set<unknown>();
-  let streamBytes = 0;
+  scene: GlRenderScene, host: GlSceneHost, mem: GpuMemory, pool: ArenaPool, mesh: MeshDesc,
+  { layout, vertex }: { readonly layout: number; readonly vertex: ArenaRange }, streams: GlNewStream[],
+): number {
+  const gl = host.record.gl, slot = vertex.page * 2 + layout, done = new Set<unknown>();
+  let written = 0;
   for (const { def, buffers } of scene.hookStreams) {
     // Hooks that read the same attributes share their streams.
-    if (done.has(buffers)) continue;
+    if (done.has(buffers) || hookMeshProblem(mesh, def) !== null) continue;
     done.add(buffers);
-    for (let layout = 0; layout < 2; layout++) {
-      const own = placed.filter((p) => p.layout === layout && hookMeshProblem(p.mesh, def) === null);
-      if (own.length === 0) continue;
-      const stride = strideOf(own[0].mesh.layout), size = vertices[layout]!.size / stride * def.attributeStride;
-      const old = buffers[layout];
-      let buffer = old;
-      if (buffer === null || buffer.size < size) {
-        buffer = createGlBuffer(host.record, mem, `hook ${def.name} stream ${layout}`, size, gl.ARRAY_BUFFER);
-        if (old !== null) {
-          gl.bindBuffer(gl.COPY_READ_BUFFER, old.handle);
-          gl.bindBuffer(gl.COPY_WRITE_BUFFER, buffer.handle);
-          gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, old.size);
-        }
-        streams.push({ slots: buffers as (GlBuffer | null)[], layout, buffer });
-      }
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer.handle);
-      for (const { mesh, vertex } of own) {
-        const bytes = new Uint8Array(mesh.vertexCount * def.attributeStride);
-        writeHookVertices(bytes, 0, def, mesh, 0, mesh.vertexCount);
-        gl.bufferSubData(gl.ARRAY_BUFFER, vertex.offset / stride * def.attributeStride, bytes);
-        streamBytes += bytes.byteLength;
-      }
+    const stride = strideOf(mesh.layout);
+    let buffer = buffers[slot] ?? streams.find((s) => s.slots === buffers && s.slot === slot)?.buffer;
+    if (buffer === undefined) {
+      const size = pool.pages[vertex.page]!.size / stride * def.attributeStride;
+      buffer = createGlBuffer(host.record, mem, `hook ${def.name} stream page${vertex.page}.${layout}`, size, gl.ARRAY_BUFFER);
+      streams.push({ slots: buffers as (GlBuffer | null)[], slot, buffer });
     }
+    const bytes = new Uint8Array(mesh.vertexCount * def.attributeStride);
+    writeHookVertices(bytes, 0, def, mesh, 0, mesh.vertexCount);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer.handle);
+    gl.bufferSubData(gl.ARRAY_BUFFER, vertex.offset / stride * def.attributeStride, bytes);
+    written += bytes.byteLength;
   }
-  return { streams, streamBytes };
+  return written;
 }
 
 /** The content index of the material at slot `s` as `plan` leaves the scene, for messages. */
@@ -781,9 +766,10 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
   meshes?.descs.forEach((d, k) => { if (d.clusterLod || d.clusterStream) clusters?.add(meshes.indices[k]!); });
   meshes?.replaced.forEach((p) => { if (p.desc.clusterLod || p.desc.clusterStream) clusters?.add(p.arena); });
   if (meshes !== null) publishGlMeshes(scene, edits, meshes, gl);
-  // The vertex updates, into the buffers the arena has now (a larger one this edit made holds the old bytes too).
+  // The vertex updates, into the buffers of their meshes' pages.
   for (const u of prepared.updates) {
-    const buffer = u.hook >= 0 ? scene.hookStreams[u.hook].buffers[u.layout]! : scene.arena.vertexBuffers[u.secondary ? 2 + u.layout : u.layout]!;
+    const buffer = u.hook >= 0 ? scene.hookStreams[u.hook].buffers[u.slot]!
+      : u.secondary ? scene.arena.vertexBuffers[2 + u.slot]! : scene.vertexPages[u.slot]!;
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer.handle);
     gl.bufferSubData(gl.ARRAY_BUFFER, u.offset, u.data);
   }
@@ -897,27 +883,34 @@ function publishGlMaterials(scene: GlRenderScene, edits: GlEdits, m: GlPreparedM
 function publishGlMeshes(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMeshes, gl: WebGL2RenderingContext): void {
   edits.vertexPools.splice(0, 2, ...m.vertexPools);
   edits.indexPools.splice(0, 2, ...m.indexPools);
-  // The ranges it gave back, free from now on: no draw after this point reads them.
-  for (const h of m.held) freeRegion((h.vertex ? edits.vertexPools : edits.indexPools)[h.pool], h.offset, h.size);
+  // Index pages go beside the build's two index buffers, by slot.
+  const indexPages = scene.arena.indexBuffers as (GlBuffer | null)[];
+  for (const o of m.opened) (o.vertex ? scene.vertexPages : indexPages)[o.slot] = o.buffer;
+  for (const s of m.streams) s.slots[s.slot] = s.buffer;
+  // The ranges it gave back, free from now on: no draw after this point reads them. A page they leave empty goes, with
+  // the streams beside it.
+  let released = false;
+  for (const h of m.held) {
+    if (!freeRange((h.vertex ? edits.vertexPools : edits.indexPools)[h.pool], h.range)) continue;
+    const pages = h.vertex ? scene.vertexPages : indexPages, slot = h.range.page * 2 + h.pool;
+    release(scene.mem, pages[slot] ?? null);
+    pages[slot] = null;
+    released = true;
+    if (!h.vertex) continue;
+    for (const { buffers } of scene.hookStreams) {
+      release(scene.mem, buffers[slot] ?? null);
+      (buffers as (GlBuffer | null)[])[slot] = null;
+    }
+  }
   refill(edits.arenaFree.meshes, m.free.meshes);
   refill(edits.arenaFree.rows, m.free.rows);
   const a = scene.arena as { -readonly [K in keyof MeshArena<GlBuffer>]: MeshArena<GlBuffer>[K] }, base = a.submeshCount.length;
-  // A larger buffer: the old one freed, and the vertex arrays dropped, which the next draw makes again on the new one.
-  const grew = m.vertexBuffers.some((b) => b !== null) || m.indexBuffers.some((b) => b !== null);
-  for (let k = 0; k < 2; k++) {
-    if (m.vertexBuffers[k] !== null) release(scene.mem, a.vertexBuffers[k] ?? null);
-    if (m.indexBuffers[k] !== null) release(scene.mem, a.indexBuffers[k] ?? null);
-  }
   if (m.arena !== scene.arena) Object.assign(a, m.arena, { geometry: Object.assign(a.geometry, m.arena.geometry) });
-  // A hook stream made for it takes the old one's place, which the vertex arrays point at too.
-  for (const s of m.streams) {
-    release(scene.mem, s.slots[s.layout]);
-    s.slots[s.layout] = s.buffer;
-  }
-  if (grew || m.streams.length > 0) {
+  // The vertex arrays point at pages by slot, and a later page may take a released one's: all are dropped, and the
+  // next draws make them again.
+  if (released) {
     for (const vao of scene.vaos) if (vao !== null) gl.deleteVertexArray(vao);
     scene.vaos.fill(null);
-    scene.vaoBase.fill(-1);
   }
   // A replaced mesh: its description and ranges, and what every live instance of it holds of the mesh written again
   // (statics included: they are the dynamic set's instances on WebGL 2).
