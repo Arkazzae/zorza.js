@@ -4,14 +4,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGlPrograms, deleteGlPrograms } from '../../src/render/gl/program-store.ts';
-import { GL_CASTERS, GL_CLUSTERS, GL_REFLECTIONS, glVariantTable, type GlVariant, type GlVariantTable } from '../../src/render/gl/programs.ts';
+import { GL_CASTERS, GL_CLUSTERS, GL_REFLECTIONS, glVariantTable, type GlVariant } from '../../src/render/gl/programs.ts';
 import { createFakeGl } from '../gpu/fake-gl.ts';
 
 for (const lost of [false, true]) {
   test(`webgl2: closing the program store empties the tables of every mode and walks no holes${lost ? ', after a lost context too' : ''}`, () => {
     const p = createGlPrograms(createFakeGl().gl, false, true);
     const tables = [0, GL_CASTERS, GL_REFLECTIONS, GL_CLUSTERS].flatMap(mode => [glVariantTable(p, false, mode), glVariantTable(p, true, mode)]);
-    for (const table of tables as GlVariantTable[]) {
+    for (const table of tables) {
       table.push({} as GlVariant);
       table.made = [table[0]];
     }
@@ -23,6 +23,6 @@ for (const lost of [false, true]) {
       getOwnPropertyDescriptor: (list, key) => { step(); return Reflect.getOwnPropertyDescriptor(list, key); },
     });
     deleteGlPrograms(p, lost);
-    assert.deepEqual(tables.map((table: GlVariantTable) => [table.length, table.made]), tables.map(() => [0, undefined]));
+    assert.deepEqual(tables.map(table => [table.length, table.made]), tables.map(() => [0, undefined]));
   });
 }

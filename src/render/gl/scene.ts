@@ -55,7 +55,7 @@ import { createSplitRequest, type SplitRequest } from '../environment.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import {
-  dropVariants, ensureVariant, finishVariants, GL_CASTERS, glVariantTable, loadVariantText, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
+  dropVariants, ensureVariant, finishVariants, GL_CASTERS, glVariantTable, loadVariantText, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant, type GlVariantTable,
   fragmentSamplers,
   GL_CLUSTERS,
 } from './programs.ts';
@@ -249,7 +249,7 @@ export interface GlRenderScene {
   /** What asks its frames to split the main pass (gl/renderer.ts renderFrame; test switches for now). */
   readonly split: SplitRequest;
   /** Its variant table (GlPrograms.variants, or customVariants with a custom environment), what its draws name. */
-  readonly variants: readonly GlVariant[];
+  readonly variants: Readonly<GlVariantTable>;
   /** The variants by number, as the WebGPU scene's pipelines (Scene.setMaterial checks a variant exists). */
   readonly dynamicResources: { readonly pipelines: readonly (GlVariant | undefined)[] };
   readonly meshCount: number;

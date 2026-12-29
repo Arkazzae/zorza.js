@@ -193,18 +193,15 @@ function recordFrame(
     const has = (block: string): boolean => blocks.some(([name]) => name === block);
     out = { label: '', variant: -1, depth: false, counted: has(ParticleKindStruct.name) || has(LineSetStruct.name), samplers, blocks };
     const variants = scene()?.variants;
-    if (variants) {
-      for (const key in variants) {
-        const v = variants[key];
-        if (v.program.program === p) {
-          const n = Number(key), base = n % BASE_VARIANTS;
-          out.variant = n;
-          out.counted = true;
-          out.label = `forward.${base >= 6 ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][(base % 6) >> 1]}.${base % 2 ? 'double' : 'back'}${v.hook ? `.hook-${v.hook.name}` : ''}`;
-          break;
-        }
-        if (v.depth?.program === p) { out.depth = true; out.label = 'shadow depth'; break; }
+    for (const v of variants?.made ?? []) {
+      if (v.program.program === p) {
+        const n = variants!.indexOf(v), base = n % BASE_VARIANTS;
+        out.variant = n;
+        out.counted = true;
+        out.label = `forward.${base >= 6 ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][(base % 6) >> 1]}.${base % 2 ? 'double' : 'back'}${v.hook ? `.hook-${v.hook.name}` : ''}`;
+        break;
       }
+      if (v.depth?.program === p) { out.depth = true; out.label = 'shadow depth'; break; }
     }
     out.label ||= samplers.length ? `engine program (${samplers.map(s => s[0]).join(', ')})` : 'engine program';
     programs.set(p, out);
@@ -428,8 +425,7 @@ function samplerType(gl: WebGL2RenderingContext, type: number): boolean {
 
 /** The forward or depth program's `firstInstance` location. */
 function firstInstanceOf(scene: GlRenderScene, program: WebGLProgram): WebGLUniformLocation | undefined {
-  for (const key in scene.variants) {
-    const v = scene.variants[key];
+  for (const v of scene.variants.made ?? []) {
     if (v.program.program === program) return v.program.firstInstance;
     if (v.depth?.program === program) return v.depth.firstInstance;
   }
