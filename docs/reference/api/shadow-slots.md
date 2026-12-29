@@ -21,7 +21,7 @@ if (hasShadow(scene, near)) setShadowStrength(scene, near, Math.min(1, (seconds 
 | `moveShadow(scene, from, to)` | `to` takes the views, the atlas tiles and the strength of `from` |
 | `setShadowStrength(scene, light, strength)` | 1 (the start) is the full shadow, 0 is none |
 
-`from` and `to` are spot or point lights of the same kind. A sun keeps its cascades: both functions throw for a directional light. `moveShadow` also throws for a removed `to`, a `from` without views and a `to` that has them.
+`from` and `to` are spot or point lights of the same kind. A sun keeps its cascades: both functions throw for a directional light. Neither `moveShadow` nor the director takes an [area light](lights.md), or a shaped light that shines farther than 80 degrees from its direction. `moveShadow` also throws for a removed `to`, a `from` without views and a `to` that has them.
 
 ## Letting the director choose
 

@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { lookAt, type LightDesc, type Scene, type SceneContent } from '../../src/engine.ts';
 import { createLightRecords, freeLight, LIGHT_FLOATS, L_INFO, writeLight, writeShadowWord, type LightList } from '../../src/render/lights.ts';
 import { POSE } from '../../src/render/shadow-views.ts';
-import { hasShadow, moveShadow, setShadowStrength } from '../../src/scene/shadow-slots.ts';
+import { createShadowDirector, hasShadow, moveShadow, setShadowStrength } from '../../src/scene/shadow-slots.ts';
 import { restoreScene, saveScene } from '../../src/snapshot/index.ts';
+import { areaLight, iesLight, parseIes, projectorLight } from '../../src/lights/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { rig, type Backend } from '../snapshot/world.ts';
 import { runProbe } from '../support/probe-process.ts';
@@ -297,5 +298,36 @@ for (const backend of ['webgpu', 'webgl2'] as const satisfies readonly Backend[]
     restored.scene.destroy();
     scene.destroy();
     r.close();
+  });
+}
+
+/** A profile that shines to 90 degrees from its direction, or is dark from 60 on. */
+const profile = (wide: boolean) => parseIes(`IESNA:LM-63-2002\nTILT=NONE\n1 1000 1 4 1 1 2 0 0 0\n1 1 10\n0 30 60 90\n0\n100 90 ${wide ? '60 30' : '0 0'}`);
+
+for (const backend of ['webgpu', 'webgl2'] as const satisfies readonly Backend[]) {
+  test(`${backend}: no shadow moves to an area light, or to a shaped light wider than a shadow reaches`, async () => {
+    const r = await rig(backend);
+    const down = { position: [0, 3, 0], direction: [0, -1, 0], range: 8 } as const;
+    const scene = await r.engine.createScene({
+      ...world(),
+      lights: [
+        { name: 'spot', kind: 'spot', ...down, innerAngle: 0.4, outerAngle: 0.7, castShadows: true },
+        areaLight({ name: 'panel', ...down, width: 2, height: 1 }),
+        iesLight(profile(true), { name: 'flood', ...down }),
+        iesLight(profile(false), { name: 'narrow', ...down }),
+        projectorLight({ width: 4, height: 4, data: new Uint8Array(64) }, { name: 'slide', ...down, outerAngle: 0.5 }),
+      ],
+    }, { shadowCasters: 1 });
+    const { spot, panel, flood, narrow, slide } = scene.lights;
+    const area = /light 'panel' is an area light, which casts no shadows/;
+    const wide = /light 'flood' shines farther than 80 degrees from its direction/;
+    assert.throws(() => moveShadow(scene, spot, panel), area);
+    assert.throws(() => moveShadow(scene, spot, flood), wide);
+    assert.throws(() => createShadowDirector(scene, { candidates: [spot, panel] }), area);
+    assert.throws(() => createShadowDirector(scene, { candidates: [spot, flood] }), wide);
+    assert.deepEqual([spot, panel, flood].map((l) => hasShadow(scene, l)), [true, false, false]);
+    moveShadow(scene, spot, narrow);
+    moveShadow(scene, narrow, slide);
+    assert.equal(hasShadow(scene, slide), true);
   });
 }
