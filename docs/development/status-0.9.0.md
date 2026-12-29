@@ -300,7 +300,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G36 Lights a volume takes | addition | absent | [A volume](../../src/render/volume-fields.ts) has no light mask, and the sun shines into one without `receiveShadows`. |
 | G37 Clear air before the eye | addition | absent | [A medium](../../src/render/volume-fields.ts) begins at the eye; the game writes its grid again as the camera moves. |
 | G38 A screen pass before the volumes | addition | absent | [Every stage](../../src/render/screen-chain-plan.ts) comes after the volume pass. |
-| G39 `surfaceFrame` hooks with `volumeFade` on WebGL 2 | addition | partial | The program could not be built. Fixed in [the text](../../test/render/volume-glass-glsl.test.ts) for every kind of fragment hook; a GPU page is to follow. |
+| G39 `surfaceFrame` hooks with `volumeFade` on WebGL 2 | addition | done | The program could not be built. Fixed for every kind of fragment hook ([tests](../../test/render/volume-glass-glsl.test.ts)) and drawn on both backends on [a GPU page](../../examples/add-volume-check/main.ts). |
 | G40 WebGL 2 GPU time | addition | absent | 13 to 21 ms where WebGPU takes 2 to 4, in twelve of thirteen places of one game; which pass takes it is not known. |
 | G41 A first-person layer in the world's light | addition | absent | The same need as row S8: [a view](../../src/scene-contract/views.ts) cannot lie over another with fresh depth, a field of view of its own and the colour kept. |
 | G42 Values from a surface hook to its light hook | addition | absent | [The light hook](../../src/render/hooks.ts) sees only the engine's own fields of the surface; the game sends a number through `occlusion`. |
