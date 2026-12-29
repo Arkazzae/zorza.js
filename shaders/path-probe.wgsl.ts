@@ -182,7 +182,9 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
       radiance += material.albedo * pathDirect(lifted, surface.normal, -direction);
     }
   } else if (reflects) {
-    radiance = material.albedo * probeLookup(surface.position + surface.normal * run.lift, surface.normal);
+    let lifted = surface.position + surface.normal * run.lift;
+    let onBound = clamp(lifted, run.lo, run.hi);
+    radiance = material.albedo * probeLookup(select(lifted, onBound, abs(lifted - onBound) < vec3f(run.lift)), surface.normal);
   }
   samples[index] = vec4f(radiance, along - mark);
 }
