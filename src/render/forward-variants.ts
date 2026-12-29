@@ -268,6 +268,8 @@ export function forwardVariantsFor(
     const features = materialFeatures(m, fog, glassFallback), word2 = materialFeatures2(m), hook = hookOf?.[i] ?? 0;
     for (const k of kinds) {
       if (stretchMaterials && (k & FEATURE_STRETCH) && !(stretchMaterials[i] & (k & FEATURE_MIRROR ? 2 : 1))) continue;
+      // An impostor draws on impostor quads only (impostor-checks.ts), and its text replaces the vertex entry of a plain one.
+      if ((features & FEATURE_IMPOSTOR) !== 0 && (k & (FEATURE_MORPH | FEATURE_SECONDARY_UV | LAYOUT_SKINNED)) !== 0) continue;
       const word = features | (k & ~1);
       if (hook !== 0) {
         // A hooked material on geometry a hook cannot take yet is refused where it is placed (hooks.ts); its words get

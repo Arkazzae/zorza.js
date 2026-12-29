@@ -10,12 +10,13 @@ import { impostorQuad } from '../../src/asset/impostor-mesh.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { resolveMaterial } from '../../src/render/content-defaults.ts';
+import { createFeatureTable, forwardVariantsFor, variantWord } from '../../src/render/forward-variants.ts';
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { moduleFeatures } from '../../src/render/forward-pipelines.ts';
 import { checkImpostorContent, checkImpostorEdit, impostorQuadProblem } from '../../src/render/impostor-checks.ts';
 import type { EditPlan } from '../../src/scene-contract/edit-plan.ts';
 import {
-  buildMaterialTables, FEATURE_IMPOSTOR, materialFeatures, materialGroupKeys, materialSamplerState, overrideFits, TEX_BASE, TEX_ORM, UNLIT,
+  buildMaterialTables, FEATURE_IMPOSTOR, FEATURE_MORPH, FEATURE_SECONDARY_UV, materialFeatures, materialGroupKeys, materialSamplerState, overrideFits, TEX_BASE, TEX_ORM, UNLIT,
 } from '../../src/render/materials.ts';
 import { M_PBR, MATERIAL_FLOATS } from '../../src/render/material-layout.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
@@ -176,5 +177,48 @@ test('on the engine: impostor statics load and draw with no late compile on both
     editable.destroy();
   } finally {
     glEngine.destroy();
+  }
+});
+
+// Every material is listed on every kind of geometry of the scene, and the impostor's text does not compose on these.
+test('an impostor is not listed on a second UV set or morph targets, and a scene that has those beside it loads', async () => {
+  const tri = { positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0], indices: [0, 1, 2], material: 0 };
+  const uvs = buildMesh({ name: 'uv2', ...tri }), still = buildMesh({ name: 'morph', ...tri });
+  const morph = { ...still, morph: { targetCount: 1, attributes: 1, deltas: new Uint8Array(3 * 8), scales: [1, 0, 0], weights: [0] }, boundsMin: still.aabbMin, boundsMax: still.aabbMax };
+  const two = { ...uvs, secondaryUv: new Uint8Array(new Float32Array(6).buffer) };
+  const card = impostorQuad('far', [0, 0, 0], 1, 1);
+  const scene = (meshes: unknown[]): SceneContent => ({
+    meshes, materials: [PLAIN, IMP], lights: [], statics: [{ mesh: 0 }],
+    textures: [{ name: 'c', usage: 'color', image: { width: 4, height: 4, data: new Uint8Array(64) } }, { name: 'n', usage: 'orm', image: { width: 4, height: 4, data: new Uint8Array(64) } }],
+  }) as unknown as SceneContent;
+  const table = createFeatureTable();
+  const listed = [...forwardVariantsFor(scene([two, morph, card]), { features: table })].map((v) => variantWord(table, v));
+  const impostors = listed.filter((w) => (w & FEATURE_IMPOSTOR) !== 0);
+  assert.ok(impostors.length > 0);
+  assert.deepEqual(impostors.filter((w) => (w & (FEATURE_MORPH | FEATURE_SECONDARY_UV)) !== 0), []);
+
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    for (const other of [two, morph]) {
+      const loaded = await engine.createScene(scene([other, card]));
+      engine.frame(loaded, camera, 16);
+      loaded.destroy();
+      // The first impostor, brought by an edit.
+      const editable = await engine.createScene({ ...scene([other]), materials: [PLAIN] }, { editable: true });
+      const edit = editable.edit(), material = edit.addMaterials([IMP]), mesh = edit.addMeshes([impostorQuad('far', [0, 0, 0], 1, material)]);
+      edit.addStatics([{ mesh, position: [0, 1, 0] }]);
+      let committed = false;
+      const done = edit.commit().then(() => { committed = true; });
+      for (let f = 0; f < 40 && !committed; f++) { await new Promise((r) => setImmediate(r)); engine.frame(editable, camera, 32 + f * 16); }
+      await done;
+      editable.destroy();
+    }
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.equal(engine.stats.gpuErrors, 0);
+    engine.destroy();
+  } finally {
+    fake.restore();
   }
 });
