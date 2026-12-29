@@ -9,12 +9,11 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `ALL_VISIBILITY`, `CANVAS`, `DEFAULT_MAX_INSTANCES`, `DEFAULT_VISIBILITY`, `EngineError`, `MAX_ATTACH_DEPTH`, `Pack`, `PackError`
 - `addAuthoredModel`, `addMany`, `authoredCameras`, `buildMesh`, `buildMeshes`, `checkBackendSupport`, `checkSupport`, `createApp3D`
 - `createAtmosphere`, `createBodyBindings`, `createEngine`, `createFollowCamera`, `createLabels`, `createMeshHit`, `createModel`, `createOrbit`
-- `createPostSettings`, `createPrimitiveHit`, `createRenderLoop`, `createSceneStreamTarget`, `createSimulationUpdate`, `createWater`, `createWorldStreamer`, `distancePolicy`
-- `fetchPackStream`, `frameBounds`, `generateLut`, `geometry`, `heightPolicy`, `impostorQuad`, `isWebGPUAvailable`, `joinLevels`
-- `loadModel`, `lookAt`, `lutFromImage`, `lutFromStrip`, `neutralLut`, `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`
-- `onResize`, `openPack`, `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`, `placeSharedModel`, `resetFollowCamera`
-- `resetMeshHit`, `resetPrimitiveHit`, `sceneColorForDisplay`, `spriteCell`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`, `viewAt`
-- `writeScale`
+- `createPostSettings`, `createPrimitiveHit`, `createRenderLoop`, `createSceneStreamTarget`, `createSimulationUpdate`, `createWorldStreamer`, `distancePolicy`, `fetchPackStream`
+- `frameBounds`, `generateLut`, `geometry`, `heightPolicy`, `impostorQuad`, `isWebGPUAvailable`, `joinLevels`, `loadModel`
+- `lookAt`, `lutFromImage`, `lutFromStrip`, `neutralLut`, `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `onResize`
+- `openPack`, `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`, `placeSharedModel`, `resetFollowCamera`, `resetMeshHit`
+- `resetPrimitiveHit`, `sceneColorForDisplay`, `spriteCell`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`, `viewAt`, `writeScale`
 
 ## `zorzajs/2d`
 
@@ -253,6 +252,10 @@ The package manifest is available as the `default` export of a JSON import.
 
 - `createReadback`
 
+## `zorzajs/reflection-probes`
+
+- `createReflectionProbes`
+
 ## `zorzajs/screen-effects`
 
 - `ambientOcclusion`, `antialias`, `motionBlur`, `screenReflections`
@@ -301,6 +304,10 @@ The package manifest is available as the `default` export of a JSON import.
 ## `zorzajs/volumes`
 
 - `addVolume`
+
+## `zorzajs/water`
+
+- `createWaters`
 
 ## `zorzajs/wireframe`
 
