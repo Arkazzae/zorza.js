@@ -69,7 +69,7 @@ export async function render(
   canvas.width = SIZE; canvas.height = SIZE;
   canvas.style.cssText = 'position:absolute;left:-4000px';
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: 'medium', maxDpr: 1, fixedDt: 1 / 60, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend: BACKEND });
   try {
     engine.post.dither = 0;
     engine.post.toneMapper = "none";

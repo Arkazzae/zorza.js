@@ -39,7 +39,7 @@ async function rig(made: SceneContent, options: SceneOptions = {}, width = SIZE)
   canvas.width = width; canvas.height = SIZE;
   canvas.style.width = `${width}px`; canvas.style.height = `${SIZE}px`;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: 'high', fixedDt: 1 / 60, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: 'high', fixedDt: 1 / 60, backend: BACKEND });
   engine.post.directOutput = false;
   engine.post.dither = 0;
   engine.post.bloom = 0;

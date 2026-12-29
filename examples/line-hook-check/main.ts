@@ -81,7 +81,7 @@ async function render(mode: Mode, c: Case, hooked: boolean): Promise<Uint8Clampe
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: mode.tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: mode.tier, fixedDt: FIXED_DT, backend: BACKEND });
   try {
     Object.assign(engine.post, { dither: 0, ...(mode.scale !== undefined ? { renderScale: mode.scale } : {}) });
     const scene: Scene = await engine.createScene(CONTENT, {

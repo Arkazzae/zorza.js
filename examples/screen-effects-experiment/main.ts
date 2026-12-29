@@ -51,7 +51,7 @@ const fixed = (v: number): number => Math.round(v * 100) / 100;
 const median = (values: number[]): number => [...values].sort((a, b) => a - b)[values.length >> 1] ?? NaN;
 
 async function makeEngine(): Promise<{ engine: Engine; camera: Camera }> {
-  const engine = await createEngine(canvas, { tier: 'high', fixedDt: 1 / 60, onError: fail, maxPixelRatio: 1 } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: 'high', fixedDt: 1 / 60, onError: fail });
   engine.resize(width, height, 1);
   Object.assign(engine.post, { directOutput: false, autoExposure: false, dither: 0, vignette: 0, grain: 0, bloom: 0, sharpen: 0 });
   return { engine, camera: engine.createCamera() };

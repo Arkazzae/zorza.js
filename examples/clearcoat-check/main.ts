@@ -91,7 +91,7 @@ async function shot(tier: Tier, coat: MaterialDesc['clearcoat'] | undefined, gla
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier, fixedDt: 0.25, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier, fixedDt: 0.25, backend: BACKEND });
   try {
     engine.post.dither = 0;
     const scene = await engine.createScene(content(coat, glass), { mergeStatics: false });

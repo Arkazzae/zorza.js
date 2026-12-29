@@ -60,7 +60,7 @@ async function main(): Promise<void> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60 });
   try {
     const readFrame = createFrameReader(canvas.width, canvas.height);
     // The time from engine.frame's call to the image read back (which waits for the GPU), and its CPU part.

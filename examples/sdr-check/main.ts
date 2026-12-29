@@ -108,9 +108,9 @@ async function render(float: boolean, effects: boolean): Promise<Run> {
   document.body.append(canvas);
   const reports: string[] = [];
   const engine: Engine = await createEngine(canvas, {
-    backend: 'webgl2', tier: 'high', fixedDt: 1 / 60, maxDpr: 1, onError: (m: string) => reports.push(m),
+    backend: 'webgl2', tier: 'high', fixedDt: 1 / 60, onError: (m: string) => reports.push(m),
     gpu: { disableFeatures: float ? [] : ['EXT_color_buffer_float'] },
-  } as Parameters<typeof createEngine>[1]);
+  });
   try {
     Object.assign(engine.post, { dither: 0, grain: 0, vignette: 0, renderScale: 1, toneMapper: 'neutral', bloom: effects ? 0.6 : 0, autoExposure: effects });
     const scene = await engine.createScene(content());

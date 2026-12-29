@@ -43,7 +43,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { backend: 'webgpu', tier: s.tier, fixedDt: FIXED_DT, maxDpr: 1, gpu: { disableFeatures: s.disable ?? [] } } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { backend: 'webgpu', tier: s.tier, fixedDt: FIXED_DT, gpu: { disableFeatures: s.disable ?? [] } });
   if (engine.backend !== 'webgpu') {
     engine.destroy();
     throw new Error(`direct-check: drawing straight into the canvas is WebGPU's; the engine started ${engine.backend}`);
@@ -132,7 +132,7 @@ async function main(): Promise<void> {
     const canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
     document.body.append(canvas);
-    const engine = await createEngine(canvas, { backend: 'webgpu', tier: 'medium', fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+    const engine = await createEngine(canvas, { backend: 'webgpu', tier: 'medium', fixedDt: FIXED_DT });
     engine.post.directOutput = true; // opt-in since 0.6.0
     try {
       if (engine.backend !== 'webgpu') throw new Error(`direct-check: drawing straight into the canvas is WebGPU's; the engine started ${engine.backend}`);
@@ -173,7 +173,7 @@ async function main(): Promise<void> {
     const canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
     document.body.append(canvas);
-    const engine = await createEngine(canvas, { backend: 'webgpu', tier: 'medium', fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+    const engine = await createEngine(canvas, { backend: 'webgpu', tier: 'medium', fixedDt: FIXED_DT });
     try {
       if (engine.backend !== 'webgpu') throw new Error(`direct-check: drawing straight into the canvas is WebGPU's; the engine started ${engine.backend}`);
       const scene = await engine.createScene(CONTENT, { mergeStatics: false });

@@ -150,7 +150,7 @@ async function run(): Promise<void> {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH; canvas.height = HEIGHT;
   document.body.append(canvas);
-  const engine: Engine = await createEngine(canvas, { tier: 'high', fixedDt: 1 / 60, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine: Engine = await createEngine(canvas, { tier: 'high', fixedDt: 1 / 60, backend: BACKEND });
   engine.post.directOutput = false;
   engine.post.dither = 0;
   const camera = engine.createCamera(FOV);

@@ -47,7 +47,7 @@ async function main(): Promise<void> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend: BACKEND });
   engine.post.directOutput = false;
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 3.2, 0, 0, 0);

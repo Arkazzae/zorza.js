@@ -205,7 +205,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
   // The backend the page asks for, or a failure: a start on another backend must not pass in its place.
-  const engine = await createEngine(canvas, { backend: BACKEND, tier: s.tier, fixedDt: FIXED_DT, maxDpr: 1, onError: (m: string) => { reported.push(m); } } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { backend: BACKEND, tier: s.tier, fixedDt: FIXED_DT, onError: (m: string) => { reported.push(m); } });
   if (engine.backend !== BACKEND) { engine.destroy(); throw new Error(`material-shader-check?backend=${BACKEND} started ${engine.backend}`); }
   // The frames this page compares are drawn different ways otherwise (direct-pass.ts): keep every one HDR.
   engine.post.directOutput = false;

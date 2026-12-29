@@ -98,7 +98,7 @@ async function rig(width: number, height: number, o: Options = {}): Promise<Rig>
   canvas.width = width; canvas.height = height;
   document.body.append(canvas);
   // Soft particles need the high tier.
-  const engine = await createEngine(canvas, { tier: 'high', fixedDt: 1 / 60, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: 'high', fixedDt: 1 / 60, backend: BACKEND });
   engine.post.directOutput = false;
   engine.post.dither = 0;
   engine.post.taa = false;

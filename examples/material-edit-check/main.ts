@@ -59,7 +59,7 @@ async function rig(finish: Values, cardAlpha: number): Promise<Rig> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend: BACKEND });
   engine.post.directOutput = false;
   engine.post.dither = 0;
   const scene = await engine.createScene(content(finish, cardAlpha), { mergeStatics: false });
@@ -111,7 +111,7 @@ async function oversizedLobe(): Promise<void> {
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
   const errors: string[] = [];
-  const engine = await createEngine(canvas, { tier: 'medium', backend: BACKEND, onError: (m: string) => errors.push(m) } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: 'medium', backend: BACKEND, onError: (m: string) => errors.push(m) });
   const image = { width: 1, height: 1, data: new Uint8Array([200, 200, 255, 255]) };
   const usages = ['color', 'orm', 'orm', 'orm', 'orm', 'orm', 'color', 'normal', 'orm', 'emissive'] as const;
   const textures = usages.map((usage, i) => ({ name: `t${i}`, usage, image }));
@@ -169,7 +169,7 @@ async function balls(material: Material, byEdit: boolean): Promise<{ pixels: Uin
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend: BACKEND });
   engine.post.directOutput = false;
   engine.post.dither = 0;
   const floor = buildMesh({ name: 'floor', positions: [-6, -1, -6, 6, -1, -6, 6, -1, 6, -6, -1, 6], indices: [0, 2, 1, 0, 3, 2] });

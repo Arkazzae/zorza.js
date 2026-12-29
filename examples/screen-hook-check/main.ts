@@ -84,7 +84,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: s.tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND, ...(s.transparent ? { transparent: true } : {}) } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: s.tier, fixedDt: FIXED_DT, backend: BACKEND, ...(s.transparent ? { transparent: true } : {}) });
   // The frames this page compares are drawn different ways otherwise (direct-pass.ts): keep every one HDR.
   engine.post.directOutput = false;
   try {
@@ -154,7 +154,7 @@ async function alternate(tier: Tier, sizes: readonly (readonly [number, number])
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, backend: BACKEND });
   // The frames this page compares are drawn different ways otherwise (direct-pass.ts): keep every one HDR.
   engine.post.directOutput = false;
   try {

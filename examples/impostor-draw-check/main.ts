@@ -88,7 +88,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine: Engine = await createEngine(canvas, { backend: BACKEND, tier: s.tier ?? 'low', fixedDt: 1 / 60, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  const engine: Engine = await createEngine(canvas, { backend: BACKEND, tier: s.tier ?? 'low', fixedDt: 1 / 60 });
   try {
     Object.assign(engine.post, { dither: 0, grain: 0 });
     const scene = await engine.createScene(s.content, { mergeStatics: s.merge === true });
