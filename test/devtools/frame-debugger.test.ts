@@ -389,9 +389,9 @@ test('batch break names the first key that differs, and feature words read by na
   assert.equal(other({ range: '6:6:0' }), 'geometry');
   assert.equal(other({ firstInstance: 5 }), 'instanceRange');
   assert.equal(batchBreak({ ...key, blended: true }, { ...key, blended: true, firstInstance: 5 }), 'blendOrder');
-  // Bits 0, 2 and 8: a base colour map, an ORM map and vertex colours; bit 30 per-axis scale; bit 20 of the second word, which has no name.
-  assert.deepEqual(featureNames((1 << 0) | (1 << 2) | (1 << 8) | (1 << 30), 1 << 20),
-    ['base colour map', 'ORM map', 'vertex colours', 'per-axis scale', 'second word bit 20']);
+  // Bits 0, 2 and 8: a base colour map, an ORM map and vertex colours; bit 30 per-axis scale; bit 29 of the second word, which has no name.
+  assert.deepEqual(featureNames((1 << 0) | (1 << 2) | (1 << 8) | (1 << 30), 1 << 29),
+    ['base colour map', 'ORM map', 'vertex colours', 'per-axis scale', 'second word bit 29']);
 });
 
 class El {
@@ -521,4 +521,13 @@ test('webgl2: a screen pass that draws into the framebuffer it copied from is a 
     assert.ok(recording.passes.some((p) => p.type === 'blit' && p.operations.some((o) => /copy/.test(o))));
     debug.detach();
   }, { msaa: 1 });
+});
+
+test('the material states of the second word read by name', async () => {
+  const states = await import('../../src/render/state-layout.ts');
+  assert.deepEqual(featureNames(0, states.FEATURE_COVERAGE), ['alpha to coverage']);
+  assert.deepEqual(featureNames(0, states.FEATURE_HASH), ['alpha hash']);
+  // Five bits hold the state's number: one name, whatever the number.
+  assert.deepEqual(featureNames(0, 5 << states.STATE_ID_SHIFT), ['render state']);
+  assert.deepEqual(featureNames(0, states.STATE_ID), ['render state']);
 });

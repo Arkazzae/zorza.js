@@ -148,3 +148,39 @@ test('WebGPU: a recording lists its targets in the ledger and frees them', async
     inspector.stop();
   }
 });
+
+test('WebGPU: a view that tests depth draws with the depth bias of the material', async () => {
+  const fake = installFakeWebGpu();
+  const made: GPURenderPipelineDescriptor[] = [];
+  try {
+    // Every descriptor the device is asked for, the views' own with the engine's.
+    const adapterOf = navigator.gpu.requestAdapter.bind(navigator.gpu);
+    navigator.gpu.requestAdapter = async (options) => {
+      const adapter = (await adapterOf(options))!, deviceOf = adapter.requestDevice.bind(adapter);
+      adapter.requestDevice = async (descriptor) => {
+        const device = await deviceOf(descriptor), create = device.createRenderPipelineAsync.bind(device);
+        device.createRenderPipelineAsync = (wanted) => { made.push(wanted); return create(wanted); };
+        return device;
+      };
+      return adapter;
+    };
+    const engine = await createEngine(fake.canvas, { backend: 'webgpu', tier: 'high', fixedDt: 1 / 60, onError: (m) => assert.fail(m) });
+    const diagnostics = createDiagnostics(engine);
+    const scene = await engine.createScene({ ...content, materials: [material('decal', { depthBias: { constant: -4, slope: -1 } })] });
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 20, 0, 0, 0);
+    scene.add('a');
+    engine.frame(scene, camera, 16);
+    for (const kind of ['overdraw', 'shaderComplexity', 'lightCount', 'mipLevel'] as const) {
+      made.length = 0;
+      const view = await diagnostics.open(kind, { hidden: false });
+      const biased = made.filter((d) => d.label!.startsWith(`diagnostic ${kind} forward.`)).map((d) => [d.depthStencil!.depthBias ?? 0, d.depthStencil!.depthBiasSlopeScale ?? 0]);
+      assert.ok(biased.some(([constant, slope]) => constant === -4 && slope === -1), `${kind}: ${JSON.stringify(biased)}`);
+      view.close();
+    }
+    diagnostics.detach();
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
