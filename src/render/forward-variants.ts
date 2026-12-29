@@ -370,7 +370,7 @@ export async function planStretch(
   content: ResolvedContent, opts: StretchOptions, readsTargets: ((material: number) => boolean) | null,
 ): Promise<StretchPlan> {
   if (opts.stretch || content.meshes.some(m => m.stretch === true) || content.statics.some(s => typeof s.scale !== 'number' || !(s.scale > 0 && s.scale < Infinity))) {
-    return (await import('./stretch-plan.ts')).buildStretchPlan(content, opts, readsTargets);
+    return (await import('./stretch-plan.ts')).buildStretchPlan(content, opts, readsTargets, usesGeometryHooks(opts as HookOptions, content.materials));
   }
   const n = content.meshes.length;
   return { listed: new Uint8Array(n), twins: new Uint8Array(n) };

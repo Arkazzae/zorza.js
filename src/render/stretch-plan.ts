@@ -6,7 +6,7 @@ import { fail } from '../core/assert.ts';
 import type { ResolvedContent } from './content-defaults.ts';
 import { ALPHA_BLEND, alphaClass, optional } from './materials.ts';
 import { staticAxes, staysInstanced, staticReadsTargets } from './static-merge.ts';
-import { usesGeometryHooks, type HookOptions, type StretchOptions, type StretchPlan } from './forward-variants.ts';
+import type { StretchOptions, StretchPlan } from './forward-variants.ts';
 
 /**
  * GL spawns every static: it spawns those of a mesh with twins on the twin rows itself, with `twins` as the list for
@@ -14,11 +14,11 @@ import { usesGeometryHooks, type HookOptions, type StretchOptions, type StretchP
  * targets, such as glass: the meshes of those with a per-axis scale are listed while they spawn, and `listed` is
  * `own`, SceneOptions.stretch's list, again after (renderer.ts), so the game's spawns of them are refused as on GL.
  */
-export function buildStretchPlan(content: ResolvedContent, opts: StretchOptions, readsTargets: ((m: number) => boolean) | null): StretchPlan {
+export function buildStretchPlan(
+  content: ResolvedContent, opts: StretchOptions, readsTargets: ((m: number) => boolean) | null, hooked: boolean,
+): StretchPlan {
   for (const [i, s] of content.statics.entries()) checkStaticScale(s.scale, i);
-  const { listed, twins } = stretchMeshes(
-    content, opts.stretch, readsTargets !== null && opts.mergeStatics !== false, usesGeometryHooks(opts as HookOptions, content.materials),
-  );
+  const { listed, twins } = stretchMeshes(content, opts.stretch, readsTargets !== null && opts.mergeStatics !== false, hooked);
   const own = readsTargets === null ? undefined : listed.slice();
   if (readsTargets !== null) for (const s of content.statics) {
     if (staticAxes(s.scale) && (content.meshes[s.mesh].clusterLod || content.meshes[s.mesh].clusterStream || staticReadsTargets(content.meshes, s, readsTargets))) listed[s.mesh] = twins[s.mesh] = 1;
