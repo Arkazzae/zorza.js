@@ -123,7 +123,7 @@ async function main(): Promise<void> {
     const veil = { alpha: 0.6, alphaMode: 'blend', volumeFade: true, ...(hook ? { hook } : {}) } as const;
     return {
       ...base,
-      materials: [...base.materials, { name: 'veil', color: [0, 0, 0.8], unlit: true, ...veil }, { name: 'litVeil', color: [0.8, 0.2, 0], ...veil }],
+      materials: [...base.materials!, { name: 'veil', color: [0, 0, 0.8], unlit: true, ...veil }, { name: 'litVeil', color: [0.8, 0.2, 0], ...veil }],
       statics: [...base.statics!, pane(1, -2.4), pane(2, 2.4)],
     };
   };
