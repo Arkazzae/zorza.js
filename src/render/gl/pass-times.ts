@@ -20,6 +20,9 @@ export interface GlPassTimes extends GlPassTiming {
   release(): void;
 }
 
+/** Frames a view may go undrawn before its queries are deleted: its view list is gone. */
+const IDLE = 120;
+
 interface State {
   readonly timers: readonly GlTimer[];
   /** The passes drawn in the frame being drawn. */
@@ -71,6 +74,12 @@ export function createGlPassTimes(owner: GlBase, to: PassTimingsState): GlPassTi
       }
       // A frame begins when its first view comes round again, or the single camera.
       if (s === current || s.drawn === frames) frames++;
+      // A view list made again draws to new destinations and leaves the old ones' timers behind.
+      for (const [other, old] of states) {
+        if (old === s || frames - old.drawn <= IDLE) continue;
+        for (const t of old.timers) t.destroy();
+        states.delete(other);
+      }
       if (answered()) publish();
       s.ran.fill(0);
       s.drawn = frames;

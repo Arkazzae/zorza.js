@@ -170,3 +170,47 @@ test('WebGL 2: one query at a time, so each pass has its own and the frame\'s is
   } finally { engine.destroy(); }
   assert.deepEqual(fake.misuse, []);
 });
+
+test('WebGL 2: the queries of a view list that is gone are deleted', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float', 'EXT_disjoint_timer_query_webgl2'] });
+  const gl = fake.gl as unknown as Record<string, unknown> & { QUERY_RESULT_AVAILABLE: number };
+  const queries = new Set<object>();
+  let open: object | null = null;
+  gl.createQuery = () => { const q = {}; queries.add(q); return q; };
+  gl.deleteQuery = (q: object) => { queries.delete(q); };
+  gl.getQuery = () => open;
+  gl.beginQuery = (_t: number, q: object) => { open = q; };
+  gl.endQuery = () => { open = null; };
+  gl.getQueryParameter = (_q: unknown, p: number) => (p === gl.QUERY_RESULT_AVAILABLE ? true : 2_000_000);
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low' });
+  try {
+    const camera = engine.createCamera(), other = engine.createCamera();
+    lookAt(camera, 0, 3, 5, 0, 0, 0);
+    lookAt(other, 3, 2, 3, 0, 0, 0);
+    const scene = await engine.createScene(content(), { screen: LIST });
+    const without = queries.size;
+    await createPassTimes(scene);
+    const prepare = () => engine.prepareViews(scene, [
+      { camera, rect: { x: 0, y: 0, width: 32, height: 48 } }, { camera: other, rect: { x: 32, y: 0, width: 32, height: 48 } },
+    ]);
+    let time = 0;
+    const draw = async (list: Awaited<ReturnType<typeof prepare>>, frames: number): Promise<void> => {
+      for (let f = 0; f < frames; f++) { engine.frameViews(scene, list, time += 16); await settle(); }
+    };
+    const first = await prepare();
+    await draw(first, 3);
+    const steady = queries.size;
+    assert.ok(steady > without);
+    first.release();
+    const second = await prepare();
+    await draw(second, 3);
+    const both = queries.size;
+    assert.ok(both > steady, 'the new list has timers of its own');
+    await draw(second, 130);
+    assert.equal(queries.size, steady, 'the old list\'s timers are gone');
+    second.release();
+    scene.destroy();
+    assert.equal(queries.size, without);
+  } finally { engine.destroy(); }
+  assert.deepEqual(fake.misuse, []);
+});
