@@ -147,6 +147,55 @@ requestAnimationFrame(frame);
 
 Positions are in world units, the same as the scene's. With the renderer, `audio.setListenerFromView(camera.view)` takes the listener from the camera. A loop that cannot be heard, because it is too far or too quiet, turns `'virtual'`: it keeps its place in the clip without a channel and is heard again when it comes back in range.
 
+## Sound in rooms
+
+Each playing sound has a `gain`, a `lowpass` and a `reverbSend` of its own, beside its volume. Change them as the sound or the listener moves; each change ramps over 20 ms.
+
+A spatial sound can fall with distance along a curve of your own, and `air` takes its high tones far away:
+
+```ts
+import { createAudio } from 'zorzajs/audio';
+
+const audio = createAudio();
+audio.define('siren', {
+  src: 'sfx/siren.ogg',
+  loop: true,
+  spatial: 'equalpower',
+  distance: { curve: [[2, 1], [20, 0.4], [80, 0]], air: 1 },
+});
+await audio.load(['siren']);
+const siren = audio.play('siren', { x: 30, z: -10 });
+siren.gain = 0.5;
+siren.lowpass = 1200;
+siren.reverbSend = 0.3;
+```
+
+`createRooms(audio)` adds more reverbs and walls. Each reverb is a bus, so its volume is how much of that room the listener hears. A sound sends to each on its own. In a doorway, give both rooms a part.
+
+```ts
+import { createAudio, createRooms } from 'zorzajs/audio';
+
+const audio = createAudio({ reverb: null });
+const rooms = createRooms(audio);
+rooms.add('cell', 'small-room');
+rooms.add('stairs', { decay: 3.9, preDelay: 0.03, damping: 0.3, size: 0.8 });
+audio.define('drip', { src: 'sfx/drip.ogg', loop: true, spatial: 'equalpower' });
+await audio.load(['drip']);
+
+const drip = audio.play('drip', { x: 4, z: -2 });
+rooms.send(drip, 'cell', 0.6);
+rooms.send(drip, 'stairs', 0.2);
+
+// The listener stands in the doorway, mostly in the cell.
+audio.setBusVolume('cell', 0.7, 0.3);
+audio.setBusVolume('stairs', 0.3, 0.3);
+
+// Your game knows its walls: here, one along x = 2.
+rooms.setOcclusion((from, to) => (from.x - 2) * (to.x - 2) < 0 ? 1 : 0, { gain: 0.3, lowpass: 800 });
+```
+
+`setOcclusion` takes your answer to one question: how much stands between the listener and a sound, from 0 to 1. A raycast of your physics fits. The engine asks a few sounds each frame, in turn, so the cost stays small with many sounds.
+
 ## Play music
 
 `createMusic(audio)` returns the music player of `audio`. A game that never imports it does not download its code.

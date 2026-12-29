@@ -28,6 +28,7 @@ import { BufferCache, CacheEntry, ENTRY_ERROR, ENTRY_READY } from './loader.ts';
 import { Mixer, type Bus } from './mixer.ts';
 import { Reverb, resolveReverb } from './reverb.ts';
 import { Listener, coneGain, distanceModelIndex, setAt } from './spatial.ts';
+import { Shaper, distanceCurve, setAux } from './shaping.ts';
 import { clipFromRegion, groupVariants, parseSprite, startDuration, wholeClip, type SpriteJson, type SpriteRegion } from './sprite.ts';
 import { createStats, type AudioStats } from './stats.ts';
 import type {
@@ -92,6 +93,7 @@ export class SoundRecord {
   queue: boolean; queueTimeout: number; virtualize: boolean;
   spatial: number; model: number; ref: number; maxDistance: number; rolloff: number;
   coneInner: number; coneOuter: number; coneOuterGain: number;
+  air: number; curve: Float64Array | null;
   pitchJitter: number; volumeJitter: number; fadeOut: number;
   wantEnvelope: boolean;
   instances = 0;
@@ -128,6 +130,12 @@ export class SoundRecord {
     const d = def.distance ?? {};
     this.model = distanceModelIndex(d.model);
     this.ref = d.ref ?? 1; this.maxDistance = d.max ?? 10000; this.rolloff = d.rolloff ?? 1;
+    this.air = d.air ?? 0;
+    if (!Number.isFinite(this.air) || this.air < 0) throw new EngineError(`audio: sound '${name}': distance.air needs 0 or more`);
+    this.curve = d.curve === undefined ? null : distanceCurve(name, d.curve);
+    if (this.curve && (d.model !== undefined || d.ref !== undefined || d.max !== undefined || d.rolloff !== undefined)) {
+      throw new EngineError(`audio: sound '${name}': distance.curve stands alone, without model, ref, max or rolloff`);
+    }
     this.coneInner = def.cone?.inner ?? 360; this.coneOuter = def.cone?.outer ?? 360; this.coneOuterGain = def.cone?.outerGain ?? 0;
     this.pitchJitter = def.pitchJitter ?? 0;
     this.volumeJitter = def.volumeJitter ?? 0;
@@ -169,10 +177,15 @@ export class AudioEngine {
   /** @internal The envelope code, once createDialogue() has handed it over. */
   envelopes: EnvelopeCode | null = null;
   /** @internal What createMusic() and createDialogue() made for this engine, so a second call returns it. */
-  readonly parts: { music?: object; dialogue?: object } = {};
+  readonly parts: { music?: object; dialogue?: object; rooms?: object } = {};
   private mixerRef: Mixer | null = null;
+  /** @internal Gains, filters and sends of playing sounds; made with the graph. */
+  shaper!: Shaper;
+  /** @internal createRooms() answers occlusion here for a voice that starts. */
+  startHook: ((v: Voice) => void) | null = null;
   private reverbRef: Reverb | null = null;
-  private readonly voices: Voice[] = [];
+  /** @internal */
+  readonly voices: Voice[] = [];
   private channels: Channel[] = [];
   private readonly players: MediaPlayer[] = [];
   private readonly sounds: SoundRecord[] = [];
@@ -259,6 +272,7 @@ export class AudioEngine {
     void this.support.probeDecoding(ctx);
     const mixer = new Mixer(ctx, ctx.destination, this.opts.limiter !== false);
     this.mixerRef = mixer;
+    this.shaper = new Shaper(ctx);
     const n = Math.max(1, Math.min(this.voices.length, this.opts.maxVoices ?? 48));
     for (let i = 0; i < n; i++) this.channels.push(new Channel(ctx, i));
     this.stats.channels = n;
@@ -267,6 +281,7 @@ export class AudioEngine {
       this.reverbRef = new Reverb(ctx, resolveReverb(reverb), this.opts.seed ?? 1);
       this.reverbRef.output.connect(mixer.require('reverb').input);
       mixer.attachReverb(this.reverbRef.input);
+      this.shaper.inputs[0] = this.reverbRef.input;
     }
     for (const b of this.pendingBuses) this.createBusNow(b.name, b.options);
     for (const s of this.pendingSnapshots) mixer.defineSnapshot(s.name, s.def);
@@ -768,6 +783,7 @@ export class AudioEngine {
     v.ox = 0; v.oy = 0; v.oz = 0;
     v.model = rec.model; v.ref = rec.ref; v.maxDistance = rec.maxDistance; v.rolloff = rec.rolloff;
     v.coneInner = rec.coneInner; v.coneOuter = rec.coneOuter; v.coneOuterGain = rec.coneOuterGain;
+    this.initShape(v, rec, o);
     v.posDirty = true;
     v.listenerVersion = -1;
     v.onEnd = (o?.onEnd ?? null) as Voice['onEnd'];
@@ -794,6 +810,17 @@ export class AudioEngine {
     }
     if (!this.startVoice(v, when, now)) return this.refused;
     return out;
+  }
+
+  /** What shaping.ts reads, as a play starts. A function of its own keeps playInto() small. */
+  private initShape(v: Voice, rec: SoundRecord, o: PlayOptions | undefined): void {
+    v.air = rec.air; v.curve = rec.curve;
+    v.gain = o?.gain !== undefined && o.gain >= 0 && o.gain < Infinity ? o.gain : 1;
+    v.lowpass = o?.lowpass !== undefined && o.lowpass > 0 ? o.lowpass : Infinity;
+    v.sendMask = 0;
+    v.occlusion = -1; v.occlusionTarget = 0; v.occlusionGain = 1; v.occlusionHz = Infinity;
+    v.shaped = v.gain !== 1 || v.lowpass !== Infinity || (v.spatial !== SPATIAL_NONE && (v.air > 0 || v.curve !== null));
+    if (o?.reverbSend !== undefined) this.writeSend(v, 0, o.reverbSend);
   }
 
   private languageReady(rec: SoundRecord, li: number): boolean {
@@ -970,10 +997,18 @@ export class AudioEngine {
     else ch.gateTrack.set(1, t, now);
     v.gainTrack.bind(ch.amp.gain, t);
     this.measureSpatial(v);
-    ch.lastAux = v.muted ? 0 : v.spatial === SPATIAL_STEREO ? v.spatialGain : 1;
+    if (this.startHook !== null) this.startHook(v);
+    setAux(v);
+    ch.lastAux = v.aux;
     ch.lastPan = v.spatial === SPATIAL_STEREO ? v.spatialPan : v.spatial === SPATIAL_NONE ? v.pan : 0;
     ch.auxTrack.set(ch.lastAux, t, now);
     ch.panTrack.set(ch.lastPan, t, now);
+    if (v.shaped || ch.filter !== null || ch.sends.length !== 0) {
+      if (v.sendMask !== 0) this.mixerRef!.estimate(now);
+      const s = this.shaper;
+      s.at = t; s.now = now;
+      s.apply(v, ch, true);
+    }
     v.listenerVersion = this.listener.version;
     v.posDirty = false;
     if (v.media) this.connectPlayer(v, ch);
@@ -1026,6 +1061,8 @@ export class AudioEngine {
     p.panningModel = v.spatial === SPATIAL_HRTF ? 'HRTF' : 'equalpower';
     p.distanceModel = v.model === 0 ? 'linear' : v.model === 2 ? 'exponential' : 'inverse';
     p.refDistance = v.ref; p.maxDistance = v.maxDistance; p.rolloffFactor = v.rolloff;
+    // A curve is applied by the aux gain: the panner keeps only the side and the cone.
+    if (v.curve !== null) { p.distanceModel = 'inverse'; p.refDistance = 1; p.rolloffFactor = 0; }
     p.coneInnerAngle = v.coneInner; p.coneOuterAngle = v.coneOuter; p.coneOuterGain = v.coneOuterGain;
     this.writePannerPosition(v, p, t);
   }
@@ -1048,23 +1085,32 @@ export class AudioEngine {
    * are boxed, and these run every frame for moving voices.
    */
   private measureSpatial(v: Voice): void {
-    if (v.spatial === SPATIAL_NONE) { v.spatialGain = 1; v.spatialPan = 0; return; }
+    if (v.spatial === SPATIAL_NONE) { v.spatialGain = 1; v.distanceGain = 1; v.coneFactor = 1; v.spatialPan = 0; return; }
     const l = this.listener;
     l.locateAt(v);
     const d = l.lastDistance, ref = v.ref, max = v.maxDistance, roll = v.rolloff;
+    v.distance = d;
     let g: number;
-    if (v.model === 0) {
+    const c = v.curve;
+    if (c !== null) {
+      // Straight lines between the points, the end values beyond them.
+      let i = 0;
+      while (i < c.length && c[i] <= d) i += 2;
+      g = i === 0 ? c[1] : i === c.length ? c[i - 1] : c[i - 1] + (c[i + 1] - c[i - 1]) * (d - c[i - 2]) / (c[i] - c[i - 2]);
+    } else if (v.model === 0) {
       const dd = d < ref ? ref : d > max ? max : d, r = roll > 1 ? 1 : roll < 0 ? 0 : roll;
       g = max > ref ? 1 - (r * (dd - ref)) / (max - ref) : 1;
     } else {
       const dd = d < ref ? ref : d;
       g = ref <= 0 ? 1 : v.model === 2 ? Math.pow(dd / ref, -roll) : ref / (ref + roll * (dd - ref));
     }
+    v.distanceGain = g;
+    v.coneFactor = 1;
     if (v.coneInner < 360 || v.coneOuter < 360) {
       const p = l.position;
-      g *= coneGain(v.x, v.y, v.z, v.ox, v.oy, v.oz, p[0], p[1], p[2], v.coneInner, v.coneOuter, v.coneOuterGain);
+      v.coneFactor = coneGain(v.x, v.y, v.z, v.ox, v.oy, v.oz, p[0], p[1], p[2], v.coneInner, v.coneOuter, v.coneOuterGain);
     }
-    v.spatialGain = g;
+    v.spatialGain = g * v.coneFactor;
     v.spatialPan = l.lastPan;
   }
 
@@ -1074,6 +1120,7 @@ export class AudioEngine {
     v.gainTrack.sample(t);
     let a = v.gainTrack.current;
     if (v.spatial !== SPATIAL_NONE) { this.measureSpatial(v); a *= v.spatialGain; }
+    a *= v.gain * v.occlusionGain;
     if (v.groupTrack) { v.groupTrack.sample(t); a *= v.groupTrack.current; }
     if (v.bus) a *= v.bus.gainEstimate;
     v.audibility = a;
@@ -1382,9 +1429,55 @@ export class AudioEngine {
     v.muted = muted;
     if (v.channel) {
       this.measureSpatial(v);
-      v.channel.lastAux = muted ? 0 : v.spatial === SPATIAL_STEREO ? v.spatialGain : 1;
+      setAux(v);
+      v.channel.lastAux = v.aux;
       v.channel.auxTrack.ramp(v.channel.lastAux, this.declick, 'linear', this.now);
     }
+    return true;
+  }
+
+  /** @internal */
+  _setGain(v: Voice, gain: number): boolean {
+    if (!(gain >= 0 && gain < Infinity)) return false;
+    v.gain = gain;
+    return this.reshape(v);
+  }
+
+  /** @internal */
+  _setLowpass(v: Voice, hz: number): boolean {
+    if (!(hz > 0)) return false;
+    v.lowpass = hz;
+    return this.reshape(v);
+  }
+
+  /** @internal The send of reverb `index` (0: the shared one). */
+  _setSend(v: Voice, index: number, level: number): boolean {
+    if (!(level >= 0 && level < Infinity)) return false;
+    this.writeSend(v, index, level);
+    return this.reshape(v);
+  }
+
+  private writeSend(v: Voice, index: number, level: number): void {
+    if (index === 0 && this.opts.reverb === null) throw new EngineError('audio: reverb disabled (options.reverb = null): reverbSend has nowhere to go');
+    // The bit stays once set, so that a send turned to 0 is written down to 0.
+    v.sends[index] = level > 0 && level < Infinity ? level : 0;
+    if (v.sends[index] === 0) return;
+    v.sendMask |= 1 << index;
+    v.shaped = true;
+  }
+
+  /** @internal Writes a changed shape into the voice's channel, if it has one. */
+  reshape(v: Voice): boolean {
+    v.shaped = true;
+    const ch = v.channel;
+    if (ch === null || v.state === V_STOPPING) return true;
+    const now = this.now, s = this.shaper;
+    this.measureSpatial(v);
+    // Before the first update() the buses have no estimate for the send to use.
+    if (v.sendMask !== 0 && this.updates === 0) this.mixerRef!.estimate(now);
+    // A voice scheduled for later takes the values at its start.
+    s.at = now >= v.startTime ? now : v.startTime; s.now = now;
+    s.apply(v, ch, false);
     return true;
   }
 
@@ -1492,6 +1585,7 @@ export class AudioEngine {
 
   /** @internal Overrides the sound's distance settings for one voice. */
   _setDistance(v: Voice, ref: number, max: number, rolloff: number): boolean {
+    if (v.curve !== null) return false;
     v.ref = ref; v.maxDistance = max; v.rolloff = rolloff;
     if (v.channel?.panner && v.channel.route === 1) { const p = v.channel.panner; p.refDistance = ref; p.maxDistance = max; p.rolloffFactor = rolloff; }
     v.posDirty = true;
@@ -1504,10 +1598,11 @@ export class AudioEngine {
     if (v.spatial === SPATIAL_STEREO) {
       if (!v.posDirty && v.listenerVersion === this.listener.version) return;
       this.measureSpatial(v);
-      const pan = v.spatialPan, aux = v.muted ? 0 : v.spatialGain;
+      setAux(v);
+      const pan = v.spatialPan, aux = v.aux;
       // Short ramps: no zipper noise when the camera or source moves every frame.
       if (Math.abs(ch.lastPan - pan) > 1e-4) { ch.lastPan = pan; ch.panTrack.ramp(pan, 0.02, 'linear', now); }
-      if (Math.abs(ch.lastAux - aux) > 1e-5) { ch.lastAux = aux; ch.auxTrack.ramp(aux, 0.02, 'linear', now); }
+      if (!v.shaped && Math.abs(ch.lastAux - aux) > 1e-5) { ch.lastAux = aux; ch.auxTrack.ramp(aux, 0.02, 'linear', now); }
     } else if (v.spatial !== SPATIAL_NONE && ch.panner && v.posDirty) {
       this.writePannerPosition(v, ch.panner, now);
     }
@@ -1646,6 +1741,11 @@ export class AudioEngine {
             this.measureAudibility(v, now);
             if (v.audibility < threshold) { this.virtualise(v, now); virtual++; continue; }
           } else this.measureAudibility(v, now);
+          if (v.shaped) {
+            const s = this.shaper;
+            s.at = now >= v.startTime ? now : v.startTime; s.now = now;
+            s.apply(v, ch, false);
+          }
           active++;
           break;
         }
@@ -1828,6 +1928,18 @@ export class Sound {
   /** Stereo place from −1 (left) to 1 (right), for sounds that are not spatial; values outside are clamped. @default the play's `pan`, or 0 */
   get pan(): number { const v = this.voice; return v ? v.pan : 0; }
   set pan(value: number) { const v = this.voice; if (v) this.#e._setPan(v, value); }
+
+  /** A second linear gain, 0 and up, for what stands between the sound and the listener; volume and fades do not touch it. @default the play's `gain`, or 1 */
+  get gain(): number { const v = this.voice; return v ? v.gain : 0; }
+  set gain(value: number) { const v = this.voice; if (v) this.#e._setGain(v, value); }
+
+  /** Cutoff in Hz of the sound's own low-pass, above 0 (`Infinity` is none). A write ramps over 20 ms; 0 or less is ignored. @default the play's `lowpass`, or Infinity */
+  get lowpass(): number { const v = this.voice; return v ? v.lowpass : Infinity; }
+  set lowpass(hz: number) { const v = this.voice; if (v) this.#e._setLowpass(v, hz); }
+
+  /** How much goes to the shared reverb, 0 and up (linear). Throws with `createAudio({ reverb: null })`. @default the play's `reverbSend`, or 0 */
+  get reverbSend(): number { const v = this.voice; return v ? v.sends[0] * (v.sendMask & 1) : 0; }
+  set reverbSend(level: number) { const v = this.voice; if (v) this.#e._setSend(v, 0, level); }
 
   /** Silences the play without stopping it. @default false */
   get muted(): boolean { const v = this.voice; return v !== null && v.muted; }

@@ -181,7 +181,9 @@ function playLoop(n: number): void {
     audio.update(DT[0]!);
   }
 }
-playLoop(20_000);
+// Long enough that V8 has compiled what playInto() calls before sampling starts: a compile in the sampled plays is
+// charged to it, and read as a fraction of a byte a play.
+playLoop(40_000);
 const PLAYS = 2_000;
 await session.post('HeapProfiler.startSampling', { samplingInterval: 1, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
 playLoop(PLAYS);

@@ -153,6 +153,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('environment', 'both', { params: 'tier=high&rotation=0.75' }),
   example('anim', 'auto', { params: 'demo=blend&shot=1' }),
   example('audio', 'auto'),
+  example('sound-rooms-check', 'auto'),
   example('input', 'auto', { params: 'script=1' }),
   example('lifecycle', 'auto', { params: 'mode=demo', timeout: 300 }),
   example('2d-target-loss', 'both', { params: 'loss=1' }, '2d-target-check'),

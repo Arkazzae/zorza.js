@@ -63,6 +63,8 @@ export class Bus {
   depth = 0;
   /** Product of this bus's gains and its ancestors' at the last estimate. */
   gainEstimate = 0.5;
+  /** gainEstimate without master and the host volume: what a send that leaves before this bus must carry itself. */
+  sendGain = 0.5;
   /** User-set filter cutoffs (snapshot targets apply on top). */
   baseLowpass: number;
   baseHighpass = 0;
@@ -438,6 +440,7 @@ export class Mixer {
       }
       if (!b.parent) this.hostTrack.sample(t);
       b.gainEstimate = g * (b.parent ? b.parent.gainEstimate : this.hostTrack.current);
+      b.sendGain = b.parent ? g * b.parent.sendGain : 1;
     }
   }
 
