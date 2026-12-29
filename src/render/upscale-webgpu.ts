@@ -226,6 +226,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
   const device = r.device;
   const up = await createTaaFrame(shared.velocity, mem, post.settings.taaBlend, r.colorFormat);
   up.settings = post.settings;
+  up.host = r;
   await createTaaMovers(up, mem, r.forward);
   const reactive = createReactive(up, mem, shared.velocity, VELOCITY_FORMAT);
   const params = createBuffer(device, mem, 'upscale params', UPSCALE_PARAMS.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
