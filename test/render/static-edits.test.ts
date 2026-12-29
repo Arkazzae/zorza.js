@@ -79,7 +79,7 @@ test('a touched chunk planned alone is what a plan of the whole live content giv
   }
 });
 
-test('statics the build drew through the dynamic set are in no chunk and count in no merging; removing one is refused', () => {
+test('statics the build drew through the dynamic set are in no chunk and count in no merging; removing one touches no chunk', () => {
   const random = rng(7);
   // Every fourth static of the build is glass (material 1 on its submesh).
   const built = Array.from({ length: 24 }, (_, i) => (i % 4 === 0 ? { ...place(random), materials: [1] } : place(random)));
@@ -100,5 +100,9 @@ test('statics the build drew through the dynamic set are in no chunk and count i
     }
     chunks = after;
   }
-  assert.throws(() => editStaticChunks(chunks, MESHES, chunks.statics.length, [], [4], CHUNK, null), /static 4 is drawn through the dynamic set/);
+  const { chunks: after, touched } = editStaticChunks(chunks, MESHES, chunks.statics.length, [], [4], CHUNK, null);
+  assert.equal(touched.length, 0);
+  assert.deepEqual([...after.spawned], [0, 8, 12, 16, 20]);
+  assert.equal(after.statics[4], undefined);
+  assert.ok(chunks.spawned.has(4), 'the state before the edit is left as it was');
 });
