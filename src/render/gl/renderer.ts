@@ -525,7 +525,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       checkOpen(mem, 'createScene');
       return prepareGlSceneChain(record, list, {
         rangeCompressed: programs.rangeCompressed, transparent, fogSpace, floatTargets: floatColor, maxSize: caps.maxTextureSize,
-        velocity: canTaa && post.taa,
+        velocity: canTaa && post.taa, knobs, frameMem,
       }, screenHooks);
     }
 
@@ -926,7 +926,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
       // Part A's depth for a part-B reader (a soft particle in view, or the request), where the tier keeps scene depth.
       const wantsDepth = (req.depth || (fx !== null && fx.wantsDepth)) && softCapable();
-      const capture = req.force || req.depth || req.show || wantsDepth || (glassInView && !req.skipBlended);
+      // The pass chain in a view it has passes for; one that reads 'beforeVolumes' keeps the opaque picture.
+      const chained = (scene as GlChained).chain ?? null;
+      const chain = chained !== null && (!intoTexture || chained.plan.textureViews) ? chained : null;
+      const capture = req.force || req.depth || req.show || wantsDepth || chain?.plan.beforeVolumes || (glassInView && !req.skipBlended);
       // Volumes split the pass only for what would draw over them (forward-pass.ts prepareSplit overVolume); else they
       // composite onto the resolved colour after it.
       const overVolume = (scene.forwardMode & GL_VOLUME_MASK) !== 0 || dyn.glassStart < dyn.list.count || fx !== null || scene.lines !== null;
@@ -1030,8 +1033,6 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // field, bloom and the output pass read. Opaque glass in part B writes depth after the split's first resolve.
       const screen = (scene as { readonly screen?: GlScreen | null }).screen ?? null;
       // The pass chain, in a view it has passes for, and the depth they read.
-      const chained = (scene as GlChained).chain ?? null;
-      const chain = chained !== null && (!intoTexture || chained.plan.textureViews) ? chained : null;
       let chainRun: GlChainRun | null = null, chainDepth: WebGLTexture | null = null;
       if (chain !== null) {
         // The canvas's targets go with the scene, a view's with its list. Engine.cut ends the single camera's shot

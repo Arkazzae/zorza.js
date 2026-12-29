@@ -60,6 +60,17 @@ test('a history pass keeps textures of its own, outside the pool', async () => {
   assert.equal(p.slots.length, 1);
 });
 
+test('beforeVolumes is a source no pass writes, refused after the output pass and where no picture is kept', async () => {
+  const meter = { name: 'meter', hook: ADD, output: half, inputs: { mask: 'beforeVolumes' } };
+  const p = await plan([meter], { splits: true });
+  assert.equal(p.beforeVolumes, true);
+  assert.deepEqual(p.passes[0].sources, [{ history: false, pass: -1 }]);
+  assert.equal((await plan([{ name: 'x', hook: SAME }], { splits: true })).beforeVolumes, false);
+  await assert.rejects(plan([meter]), /screen pass meter: it reads 'beforeVolumes', which this tier keeps no picture for/);
+  await assert.rejects(plan([{ name: 'x', hook: { name: 'd', wgsl: 'fn display(c: ScreenHookIn, color: vec3f) -> vec3f { return maskAt(c.uv).rgb; }' }, stage: 'after-output', inputs: { mask: 'beforeVolumes' } }], { splits: true }), /after the output pass/);
+  await assert.rejects(plan([{ name: 'beforeVolumes', hook: SAME }], { splits: true }), /or is 'color', 'depth', 'history' or 'beforeVolumes'/);
+});
+
 test('every refusal names its pass', async () => {
   const bad: [readonly ScreenPassDesc[], RegExp][] = [
     [[], /empty list/],

@@ -10,13 +10,13 @@
 
 import fullscreen from '../../shaders/fullscreen.wgsl.ts';
 import { bindGroupLayout, issueChecked, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { COUNT_NONE, record, releaseTexture, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import { createBuffer, createBufferWithData, createTexture } from '../gpu/resources-webgpu.ts';
 import { FRAME_WGSL } from './material-layout.ts';
 import type { ScreenPassDesc } from './hook-core.ts';
 import type { PostChain } from './post-chain.ts';
 import { initDepthResolve } from './post-depth-pass.ts';
-import { planScreenChain, type PlannedPass, type ScreenChainPlan } from './screen-chain-plan.ts';
+import { BEFORE_VOLUMES, planScreenChain, type PlannedPass, type ScreenChainPlan } from './screen-chain-plan.ts';
 import { atOutputSize, chainValues, historyHolds, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type SceneChain } from './screen-chain-shared.ts';
 import { SCREEN_DEPTH_FUNCTIONS, screenStructs, type ScreenHookDef } from './screen-hooks.ts';
 import type { RenderTargets } from './targets.ts';
@@ -65,7 +65,8 @@ fn screenInputTap${k}(uv: vec2f) -> vec4f ${tap(`screenInput${k}`, `post[${HEAD 
 ${s.history ? `fn screenInputRead${k}(uv: vec2f) -> vec4f {
   if (post[${HEAD + k}].z == 0.0) { return vec4f(0.0); }
   return vec4f(screenInputTap${k}(uv).rgb, 1.0);
-}` : `fn screenInputRead${k}(uv: vec2f) -> vec4f { return screenInputTap${k}(uv); }`}`).join('\n');
+}` : `fn screenInputRead${k}(uv: vec2f) -> vec4f { ${s.pass !== BEFORE_VOLUMES ? `return screenInputTap${k}(uv);`
+    : `let c = screenInputTap${k}(uv); return vec4f(${straight}, 1.0);`} }`}`).join('\n');
   const aliases = pass.inputs.map((i) => `fn ${i.alias}At(uv: vec2f) -> vec4f { return ${
     i.kind === 'color' ? 'vec4f(sceneColorAt(uv), 1.0)' : i.kind === 'depth' ? 'vec4f(sceneDepthAt(uv), 0.0, 0.0, 1.0)' : `screenInputRead${i.source}(uv)`
   }; }`).join('\n');
@@ -110,6 +111,29 @@ ${def.grade ? '  hdr = grade(hc, hdr);\n' : ''}${def.display ? '  hdr = display(
     pass.writesColor ? `vec4f(hdr${transparent ? ' * c.a' : ''}, c.a)` : 'vec4f(hdr, 1.0)'};
 }
 `;
+}
+
+/** The renderer whose targets hold the pictures before the volumes (renderer.ts Renderer). */
+interface PictureOwner {
+  readonly mem: GpuMemory;
+  readonly hdrTargets: RenderTargets;
+  readonly displayTargets: RenderTargets | null;
+}
+
+/**
+ * Releases the canvas's opaque picture with the scene whose passes read it. A frame that needs it again, for glass or
+ * another scene's passes, makes it again (targets.ts ensureOpaqueColor); a view's goes with its list.
+ */
+function releasePictureWith(mem: GpuMemory, owner: PictureOwner): void {
+  record(mem, {
+    label: 'screen chain picture', destroy: () => {
+      for (const t of [owner.hdrTargets, owner.displayTargets]) {
+        if (t === null || t.opaqueColor === null) continue;
+        releaseTexture(owner.mem, t.opaqueColor);
+        t.opaqueColor = null; t.opaqueColorView = null; t.opaqueColorLevel0 = null; t.glassMips = null; t.opaqueColorBytes = 0;
+      }
+    },
+  } as OwnedGpuObject, COUNT_NONE, 0);
 }
 
 /** The draw that puts the chain's display target on the canvas, texel for texel. */
@@ -213,6 +237,8 @@ class ViewState implements ChainRun {
   intoTexture = false;
   temporal: ChainFrame['temporal'] = null;
   velocity: GPUTextureView | null = null;
+  /** The forward pass's opaque picture the passes are bound to (input 'beforeVolumes'). */
+  private picture: GPUTextureView | null = null;
   /** Used width and height of each pass's own target this frame, and the last frame's (history). */
   readonly used: Int32Array;
   readonly before: Int32Array;
@@ -259,6 +285,11 @@ class ViewState implements ChainRun {
   }
 
   draw(encoder: GPUCommandEncoder, t: RenderTargets, i: number): void {
+    // The forward pass makes opaqueColor in the frame, and again after a resize: bound here, before the first pass.
+    if (this.chain.plan.beforeVolumes && this.picture !== t.opaqueColorLevel0) {
+      this.picture = t.opaqueColorLevel0;
+      this.chain.bind(this, t);
+    }
     const pass = this.chain.plan.passes[i], state = this.passes[i], late = pass.stage === 'after-output';
     const full = atOutputSize(pass, this.temporal ?? null);
     const rw = full ? t.canvasWidth : t.renderWidth, rh = full ? t.canvasHeight : t.renderHeight;
@@ -439,7 +470,7 @@ class Chain implements ScreenChain {
     }
   }
 
-  private bind(v: ViewState, t: RenderTargets): void {
+  bind(v: ViewState, t: RenderTargets): void {
     const { device, plan } = this;
     for (const [i, pass] of plan.passes.entries()) {
       let state = v.passes[i];
@@ -454,6 +485,8 @@ class Chain implements ScreenChain {
       }
       const motion = pass.def.effect?.motion === true;
       if (!runsIn(pass, v.intoTexture) || (motion && v.velocity === null)) continue;
+      // Made by the frame's forward pass, after begin: the pass is bound as it is drawn (draw).
+      if (t.opaqueColorLevel0 === null && pass.sources.some((s) => s.pass === BEFORE_VOLUMES)) continue;
       const colorView = pass.writesColor ? v.slots[pass.copySlot]!.view : pass.stage === 'after-output' ? v.screen!.view : t.sceneView!;
       for (let parity = 0; parity < 2; parity++) {
         const entries: GPUBindGroupEntry[] = [
@@ -465,8 +498,9 @@ class Chain implements ScreenChain {
         if (params !== null) entries.push({ binding: 5, resource: { buffer: params } });
         for (const [k, s] of pass.sources.entries()) {
           const source = plan.passes[s.pass];
-          // Its own history is the other texture of the pair; an earlier pass's output is the one just drawn.
-          const view = source.history ? v.histories[s.pass]![s.history ? parity ^ 1 : parity].view : v.slots[source.slot]!.view;
+          // The picture before the volumes is the forward pass's; its own history is the other texture of the pair; an
+          // earlier pass's output is the one just drawn.
+          const view = s.pass === BEFORE_VOLUMES ? t.opaqueColorLevel0! : source.history ? v.histories[s.pass]![s.history ? parity ^ 1 : parity].view : v.slots[source.slot]!.view;
           entries.push({ binding: 6 + k, resource: view });
         }
         if (motion) entries.push({ binding: 6 + pass.sources.length, resource: v.velocity! });
@@ -509,7 +543,9 @@ class Chain implements ScreenChain {
       put(state, 4, full ? t.canvasWidth : t.renderWidth); put(state, 5, full ? t.canvasHeight : t.renderHeight);
       for (let k = 0; k < pass.sources.length; k++) {
         const s = pass.sources[k], j = (HEAD + k) * 4, size = s.history ? v.before : used;
-        put(state, j, size[s.pass * 2]); put(state, j + 1, size[s.pass * 2 + 1]);
+        // The picture before the volumes is at render size, whatever the passes work at.
+        const before = s.pass === BEFORE_VOLUMES;
+        put(state, j, before ? t.renderWidth : size[s.pass * 2]); put(state, j + 1, before ? t.renderHeight : size[s.pass * 2 + 1]);
         put(state, j + 2, s.history && v.holds ? 1 : 0);
       }
       if (!state.dirty) continue;
@@ -541,10 +577,11 @@ interface Compiled {
 export async function planSceneChain(
   device: GPUDevice, passes: readonly ScreenPassDesc[], fogSpace: string | null, engineNames: ReadonlySet<string>,
   hooks: Map<string, ScreenHookDef>, check: Parameters<typeof planScreenChain>[3], velocity: boolean,
+  splits = false,
 ): Promise<ScreenChainPlan | null> {
   const plan = await planScreenChain(passes, {
     engineNames, fogSpace, maxTextures: device.limits.maxSampledTexturesPerShaderStage ?? 16,
-    floatTargets: true, maxSize: device.limits.maxTextureDimension2D ?? 8192, velocity,
+    floatTargets: true, maxSize: device.limits.maxTextureDimension2D ?? 8192, velocity, splits,
   }, hooks, check);
   return plan.passes.length > 0 ? plan : null;
 }
@@ -556,7 +593,7 @@ export async function planSceneChain(
 export async function compileSceneChain(
   cache: PipelineCache, plan: ScreenChainPlan, colorFormat: GPUTextureFormat, canvasFormat: GPUTextureFormat, transparent: boolean,
   post: PostChain, samples: number,
-): Promise<(mem: GpuMemory, frameBuffer: GPUBuffer) => ScreenChain> {
+): Promise<(mem: GpuMemory, frameBuffer: GPUBuffer, owner?: PictureOwner) => ScreenChain> {
   if (plan.needsDepth && samples > 1 && post.depth === null) post.depth = await initDepthResolve(cache);
   return issueChecked(cache, () => screenChainPipelines(cache, plan, colorFormat, canvasFormat, transparent));
 }
@@ -567,7 +604,7 @@ export async function compileSceneChain(
  */
 export async function screenChainPipelines(
   cache: PipelineCache, plan: ScreenChainPlan, colorFormat: GPUTextureFormat, canvasFormat: GPUTextureFormat, transparent: boolean,
-): Promise<(mem: GpuMemory, frameBuffer: GPUBuffer) => ScreenChain> {
+): Promise<(mem: GpuMemory, frameBuffer: GPUBuffer, owner?: PictureOwner) => ScreenChain> {
   const layouts: GPUBindGroupLayout[] = [], formats: GPUTextureFormat[] = [];
   const compiling = plan.passes.map((pass, i) => {
     const late = pass.stage === 'after-output', def = pass.def;
@@ -616,5 +653,8 @@ export async function screenChainPipelines(
   const made: Compiled = {
     pipelines: await Promise.all(compiling), blit: await blit, blitLayout, layouts, formats, colorFormat, canvasFormat, transparent,
   };
-  return (mem, frameBuffer) => new Chain(cache.device, mem, plan, made, frameBuffer);
+  return (mem, frameBuffer, owner) => {
+    if (plan.beforeVolumes && owner !== undefined) releasePictureWith(mem, owner);
+    return new Chain(cache.device, mem, plan, made, frameBuffer);
+  };
 }

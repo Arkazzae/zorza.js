@@ -795,7 +795,7 @@ async function buildRenderScene(
   if (Array.isArray(opts.screen)) {
     chainCode = await import('./screen-chain.ts');
     chainPlan = await chainCode.planSceneChain(device, opts.screen as readonly ScreenPassDesc[], fogSpace, screenNames,
-      r.screenHooks, (d, environment) => screenTools!.checkScreenHookCompiles(device, d, environment), r.post.settings.taa);
+      r.screenHooks, (d, environment) => screenTools!.checkScreenHookCompiles(device, d, environment), r.post.settings.taa, !glassFallback);
     checkSceneOpen(mem, 'createScene');
   }
   const screenDef = screenTools === null || opts.screen === undefined || Array.isArray(opts.screen) ? null
@@ -1032,7 +1032,7 @@ async function buildRenderScene(
     },
   });
   const screen = screenPipeline?.(mem) ?? null;
-  const chain = chainMaker?.(mem, r.output.frameBuffer) ?? null;
+  const chain = chainMaker?.(mem, r.output.frameBuffer, r) ?? null;
   // The dynamic set's resources under the scene's pipelines and, when the direct path is on, under its own.
   const dynamicResources = (pipelines: PipelineTable): DrawResources => ({
     pipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
@@ -1368,7 +1368,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     const overVolume = volumes?.fadeGroup !== undefined || volumes?.glassGroup !== undefined || dyn.glassStart < dyn.list.count
       || scene.vis.blendCount > 0 || fx !== null || scene.lines !== null;
     prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView, glassMipPipeline,
-      overVolume);
+      overVolume, chain?.plan.beforeVolumes);
     r.fpass.late = fx;
     r.fpass.lines = scene.lines;
     r.fpass.lineMask = view === undefined ? -1 : view.mask | 0;
