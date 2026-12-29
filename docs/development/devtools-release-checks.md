@@ -39,6 +39,19 @@ node tools/shot.ts --page examples/profiler-check/devtools.html --url-params "ba
 | `offAndIdleFrameDebugger` | A frame debugger attached and not recording |
 | `capturedFrame` | The one frame a capture records, in milliseconds |
 
+Measured at `923e795d` in Chrome 158 on an RTX 4070 SUPER, with 4,000 moving objects at 1920 × 1080 and nothing else running. A frame takes 0.24 to 0.33 ms of CPU time. Each percentage is the median of ten pairs, with the lowest and the highest behind it:
+
+| | WebGPU | WebGL 2 |
+| --- | --- | --- |
+| Off against off | −6.4 % (−12 to +26) | +2.4 % (−11 to +24) |
+| Collecting | −2.1 % (−11 to +17) | +6.0 % (−9 to +11) |
+| Collecting, overlay open | +4.4 % (−16 to +16) | +9.2 % (−5 to +20) |
+| Frame debugger, idle | −2.1 % (−7 to +6) | +1.3 % (−24 to +9) |
+| One captured frame, median and worst | 0.85 ms, 3.3 ms | 2.3 ms, 4.8 ms |
+| Recording one frame, timed alone | 1.17 µs, 0.36 % of a frame | 1.09 µs, 0.45 % of a frame |
+
+Two equal runs differ by more than the target, so the pairs cannot show a cost this small. The last row can: collecting stays under 0.5 % of a frame, a quarter of the target.
+
 ## Trust
 
 | Claim | Proof |
@@ -57,4 +70,4 @@ node tools/shot.ts --page examples/profiler-check/devtools.html --url-params "ba
 | Trace format | [Trace file](../reference/api/devtools.md#trace-file) |
 | Budget schema | [Budget file](../reference/tools.md#budget-file) and [its JSON schema](../reference/performance-budget.schema.json) |
 | Backends | [Backends](../reference/api/devtools.md#backends) |
-| Measured overhead | Open: it is taken with the commands under Recording |
+| Measured overhead | [The table under Recording](#recording) |
