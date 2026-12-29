@@ -8,7 +8,7 @@ set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 out="$here/../.vendor/upscaler"
 esbuild="${ESBUILD:-$here/../.vendor/node_modules/.bin/esbuild}"
-commit=f6e52098edffb66e16298a30c53b4da37b4b7d7f
+commit=eb9324936b0b36e2f69a0bf9568e45be07b1958d
 integrity=sha512-WIeAeJn4CAfDp
 [ -x "$esbuild" ] || { echo "no esbuild at $esbuild: run sh bench/fetch-vendors.sh, or set ESBUILD" >&2; exit 1; }
 rm -rf "$out"
