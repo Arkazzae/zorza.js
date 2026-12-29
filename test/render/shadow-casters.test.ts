@@ -59,11 +59,13 @@ const isGlass = (set: DynamicSet, it: number): boolean => (GLASS_MATERIALS.featu
 
 const SPOT = { x: 0, y: 20, z: 0, range: 30 };
 const SKINNED = 4, NO_CASTERS = 1;
+/** The skinned casters' rig: the joints from 300 on, and the write of it a frame with `jointsDirty` makes. */
+const RIG: SpawnOptions = { jointOffset: 300 }, RIG_END = 364;
 
 interface Fixture {
   device: GPUDevice; set: DynamicSet; arena: MeshArena; materials: MaterialSet; sys: ShadowSystem; lights: LightList; camera: Camera;
   slots: number[]; handles: number[]; edge: { at: number; outside: number; inside: number }; skinned: number[];
-  render(jointsDirty?: boolean): void;
+  render(jointsDirty?: boolean, from?: number, end?: number): void;
 }
 
 /**
@@ -93,7 +95,7 @@ function fixture(itemCapacity = 1024, features: FeatureTable | null = null): Fix
   let seed = 7;
   const rnd = (): number => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
   const slots: number[] = [], handles: number[] = [];
-  const add = (mesh: number, x: number, y: number, z: number, scale: number, opts?: { castShadows?: boolean; visible?: boolean }): number => {
+  const add = (mesh: number, x: number, y: number, z: number, scale: number, opts?: SpawnOptions): number => {
     const slot = spawnDynamic(set, arena, materials, mesh, opts);
     set.transforms.set([x, y, z, scale], slot * 8);
     markDirty(set, slot);
@@ -108,16 +110,16 @@ function fixture(itemCapacity = 1024, features: FeatureTable | null = null): Fix
   // On the spot light's axis: a sphere exactly at its range ((30 + 1)² = 31², kept), one a millimetre beyond and one a millimetre inside.
   const edge = { at: add(0, 0, SPOT.y - 31, 0, 1), outside: add(0, 0, SPOT.y - 31.001, 0, 1), inside: add(0, 0, SPOT.y - 30.999, 0, 1) };
   // Skinned casters beside the spot light's cone, inside the sun's cascades.
-  const skinned = [add(SKINNED, 20, 0, 14, 1), add(SKINNED, 21, 0, 16, 1), add(SKINNED, 22, 0, 12, 1)];
+  const skinned = [add(SKINNED, 20, 0, 14, 1, RIG), add(SKINNED, 21, 0, 16, 1, RIG), add(SKINNED, 22, 0, 12, 1, RIG)];
   const att = createAttachments();
   const layers = new Float32Array(8).fill(1), f = new Float32Array(FRAME_FLOATS);
   return {
     device, set, arena, materials, sys, lights, camera, slots, handles, edge, skinned,
     // The renderer's order: the removal flush, the dynamic set, the shadow views.
-    render(jointsDirty = false) {
+    render(jointsDirty = false, from = 300, end = RIG_END) {
       flushRemovals(set, arena, att);
       prepareDynamic(set, arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
-      prepareShadows(sys, lights, camera, layers, jointsDirty, f);
+      prepareShadows(sys, lights, camera, layers, jointsDirty ? from : 0, jointsDirty ? end : 0, f);
     },
   };
 }
@@ -607,4 +609,55 @@ test('shadow views: the engine\'s glass (sort class 3) is in no view: the caster
     refs = checkViews(fx, false, `frame ${frame}`);
     for (const ref of refs) assert.ok(ref.order.every(it => !isGlass(set, it)), `frame ${frame}: no glass in a view`);
   }
+});
+
+test('shadow views: what touches no view culls none: hands that cast nothing, joints of a rig no view holds, a caster far off', () => {
+  const c = viewScene(), { fx, put } = c, { sys, set } = fx;
+  const hand = put(0, 0.5, -0.5, { castShadows: false }), farRig = put(SKINNED, OUT + 60, 0, { jointOffset: 256 });
+  fx.render();
+  fx.render();
+  let culls = 0;
+  const upload = sys.hooks.uploadOrder;
+  sys.hooks.uploadOrder = (v, n) => { culls++; upload(v, n); };
+  c.move(hand, 1.5, -0.5);
+  c.move(c.far, OUT + 1, 0);
+  fx.render();
+  assert.equal(culls, 0, 'moves of nothing a view holds');
+  c.move(farRig, OUT + 61, 0);
+  // The write ends where the fixture's rigs (from joint 300) begin.
+  fx.render(true, 256, 300);
+  assert.equal(culls, 0, 'and the written joints of no caster a view holds');
+  assert.equal(sys.idle, 3);
+  // The skinned casters stand in the cascades, not in the spot view: their rig's write goes through the cascades alone.
+  fx.render(true);
+  assert.ok(culls > 0 && culls < 3, `culls ${culls}`);
+  assert.ok(!updatedViews(sys).includes(2));
+  culls = 0;
+  c.move(c.x, 1, 1);
+  fx.render();
+  assert.ok(culls > 0, 'a caster in a view');
+  assert.equal(set.castShadow[hand], 0);
+});
+
+test('shadow views: a set prepared once without them has every view gone through again', () => {
+  const c = viewScene(), { fx } = c, { set, arena, camera, sys } = fx;
+  c.move(c.x, OUT, 40);
+  // A frame that stopped after the set's prepare: the moved flags it raised are gone with the next one.
+  prepareDynamic(set, arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
+  fx.render();
+  checkViews(fx, false, 'after the stopped frame');
+  assert.ok(updatedViews(sys).includes(2), 'the spot view lets go of the caster that left it');
+});
+
+test('shadow views: with more changed casters than are asked about one by one, every view is gone through', () => {
+  const c = viewScene(), { fx } = c, { sys } = fx;
+  const crowd = Array.from({ length: 200 }, (_, k) => c.put(0, OUT + 100 + k, 0));
+  fx.render();
+  fx.render();
+  // The one caster that leaves a view is marked after the two hundred that touch none.
+  crowd.forEach((s, k) => c.move(s, OUT + 100 + k, 1));
+  c.move(c.x, OUT, 40);
+  fx.render();
+  checkViews(fx, false, 'a crowd moved');
+  assert.ok(updatedViews(sys).includes(2), 'the spot view lets go of the caster that left it');
 });

@@ -75,15 +75,15 @@ function fitOrder(record: Gl, mem: GpuMemory, sh: GlShadows, maxTableRows: numbe
 /**
  * Per frame, after the dynamic set's prepare and before the frame uniform is uploaded: the views' fits and casters
  * (shadow-frame.ts prepareShadowViews), their order ranges uploaded, the shadow fields of `f` written.
- * `jointsDirty`: joints were written this frame. Allocation-free.
+ * [jointFirst, jointEnd): the joints written this frame. Allocation-free.
  */
 export function prepareGlShadows(
-  record: Gl, mem: GpuMemory, sh: GlShadows, lights: LightList, camera: Camera, layers: Float32Array, jointsDirty: boolean, f: Float32Array,
+  record: Gl, mem: GpuMemory, sh: GlShadows, lights: LightList, camera: Camera, layers: Float32Array, jointFirst: number, jointEnd: number, f: Float32Array,
   maxTableRows: number,
 ): void {
   sh.uploadBytes = 0;
   if (sh.viewCount > 0) fitOrder(record, mem, sh, maxTableRows);
-  sh.frame?.prepareShadowViews(sh, lights, camera, layers, jointsDirty, f);
+  sh.frame?.prepareShadowViews(sh, lights, camera, layers, jointFirst, jointEnd, f);
 }
 
 interface ShadowHost {

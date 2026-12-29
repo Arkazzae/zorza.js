@@ -880,7 +880,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       }
       // Before the split is decided: a water in view asks for it.
       const wet = scene.water?.prepare(camera, view, t.time);
-      const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
+      const jointFirst = scene.jointDirtyFirst, jointEnd = scene.jointDirtyEnd;
       let uploadBytes = dyn.uploadBytes + (fx !== null ? fx.uploadBytes : 0);
       if (volumes !== undefined) { uploadBytes += volumes.uploadBytes; volumes.uploadBytes = 0; }
       if (scene.jointDirtyEnd > scene.jointDirtyFirst) {
@@ -908,7 +908,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       scene.compute?.(t.frame);
       // After prepareDynamic (it records which instances moved): the shadow views, their caster order and frame fields.
       const sh = scene.shadows;
-      sh.frame?.prepareGlShadows(record, scene.mem, sh, sl, camera.shadowCamera ?? camera, scene.layers, jointsDirty, f, caps.maxTextureSize);
+      sh.frame?.prepareGlShadows(record, scene.mem, sh, sl, camera.shadowCamera ?? camera, scene.layers, jointFirst, jointEnd, f, caps.maxTextureSize);
       uploadBytes += sh.uploadBytes;
       // The camera's light clusters, into the lights table and the frame block.
       // The block is the engine's: a scene without clusters must not keep the last scene's.
