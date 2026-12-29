@@ -2,6 +2,7 @@
 // mask from the start. What the change showed or hid must not leave a ghost on the first frame, what stayed must keep
 // its history (a fresh list's first frame has none), and both settle to the same picture. A view without the resolve
 // must give the new list's picture exactly, and occlusion culling must leave no hole on the first frame.
+// A last check draws with engine.frame and camera.mask: what the camera leaves out still shades the floor.
 // WebGL 2 runs it with one sample: under MSAA its depth copy takes one sample (gl/taa.ts), so a thin surface newly
 // shown where that sample misses it keeps the background's history for a frame.
 
@@ -146,7 +147,54 @@ async function plain(from: number, to: number): Promise<void> {
   a.destroy(); b.destroy();
 }
 
+/** engine.frame with camera.mask: a box the camera leaves out is not drawn and still shades the floor. */
+async function cameraMask(): Promise<void> {
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  document.body.append(canvas);
+  const reports: string[] = [];
+  const engine = await createEngine(canvas, { backend: BACKEND, tier: 'medium', fixedDt: 1 / 60, onError: (m) => reports.push(m) });
+  Object.assign(engine.post, { dither: 0, grain: 0, bloom: 0, vignette: 0, sharpen: 0, autoExposure: false });
+  const scene = await engine.createScene({
+    meshes: [geometry('floor', boxGeometry(8, 0.2, 5), 0), geometry('crate', boxGeometry(0.8, 0.8, 0.8), 0)],
+    materials: [{ color: [0.6, 0.6, 0.6] }],
+    statics: [{ mesh: 0, position: [0, -0.1, 0] }],
+    lights: [{ kind: 'directional', direction: [-0.6, -1, -0.2], intensity: 3, castShadows: true }],
+  }, { keepMergedSources: true });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 3, 4, 0, 0, 0);
+  let now = 0;
+  const shot = async (): Promise<Uint8ClampedArray> => {
+    let out!: Uint8ClampedArray;
+    for (let i = 0; i < 4; i++) {
+      await new Promise(requestAnimationFrame);
+      engine.frame(scene, camera, now += 1000 / 60);
+      out = readCanvas(canvas);
+    }
+    return out;
+  };
+  const without = await shot();
+  const crate = scene.add('crate', { position: [0, 0.9, 0] });
+  crate.visibility = 2;
+  const drawn = await shot();
+  camera.mask = 1;
+  const hidden = await shot();
+  let box = 0, shade = 0, lighter = 0;
+  for (let p = 0; p < W * H; p++) {
+    if (distance(drawn, hidden, p) > 24) box++;
+    if (distance(hidden, without, p) <= 16) continue;
+    if (hidden[p * 4 + 1] < without[p * 4 + 1]) shade++;
+    else lighter++;
+  }
+  check('camera.mask: the box is not drawn', box > 500, { pixels: box });
+  check('camera.mask: the box it leaves out still shades the floor', shade > 500 && lighter < 20, { shade, lighter });
+  check('camera.mask: clean', engine.stats.gpuErrors + engine.stats.lateCompiles + reports.length === 0, { errors: reports.join('; ') });
+  engine.destroy();
+  canvas.remove();
+}
+
 async function main(): Promise<void> {
+  await cameraMask();
   const changes = [[1 | ZONE_A, 1 | ZONE_B], [1, 1 | ZONE_A | ZONE_B], [1 | ZONE_A | ZONE_B, 1 | ZONE_A]] as const;
   for (const [from, to] of changes) {
     await plain(from, to);

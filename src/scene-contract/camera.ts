@@ -3,6 +3,7 @@
 
 import { EngineError, fail } from '../core/assert.ts';
 import * as mat4 from '../core/math/mat4.ts';
+import { ALL_VISIBILITY } from './views.ts';
 
 /** How updateCamera projects the view: perspective (fovY, near) or orthographic (height, near, far). */
 export type CameraProjection = 'perspective' | 'orthographic';
@@ -41,6 +42,12 @@ export interface Camera {
   lens?: (proj: Float32Array) => void;
   /** The camera the shadow cascades are fitted to in place of this one; a stereo pair gives both eyes one. */
   shadowCamera?: Camera;
+  /**
+   * The visibility bits `Engine.frame` and `Engine.start` draw through this camera: what shares none with it is left
+   * out, and keeps its shadow. A 32-bit integer, read every frame; in a view list the view's `mask` decides instead.
+   * From 0.9.0.
+   */
+  mask: number;
   aspect: number;
   readonly view: Float32Array;
   readonly proj: Float32Array;
@@ -65,6 +72,8 @@ export interface CameraOptions {
   /** Orthographic far plane distance (default 1000). */
   far?: number;
   safeArea?: CameraSafeArea;
+  /** `Camera.mask` (default every bit). From 0.9.0. */
+  mask?: number;
 }
 
 export function createCamera(optionsOrFov: CameraOptions | number = {}, near = 0.05): Camera {
@@ -76,12 +85,15 @@ export function createCamera(optionsOrFov: CameraOptions | number = {}, near = 0
     projection: options?.projection ?? 'perspective',
     fovY: typeof optionsOrFov === 'number' ? optionsOrFov : optionsOrFov.fovY ?? (50 * Math.PI) / 180,
     height: options?.height ?? 10,
-    near: options?.near ?? near, far: options?.far ?? 1000, safeArea: options?.safeArea, aspect: 1,
+    near: options?.near ?? near, far: options?.far ?? 1000, safeArea: options?.safeArea, mask: options?.mask ?? -1, aspect: 1,
     view: mat4.create(), proj: mat4.create(), viewProj: mat4.create(), invViewProj: mat4.create(),
     planes: new Float32Array(24),
   };
   if (cam.safeArea !== undefined) checkSafeArea(cam.safeArea);
   checkProjection(cam);
+  // development only {
+  checkCameraMask(cam.mask);
+  // } development only
   return cam;
 }
 
@@ -200,6 +212,11 @@ function project(cam: Camera): void {
   out[13] = -(top + bottom) / (top - bottom);
   out[14] = far / (far - near);
   out[15] = 1;
+}
+
+/** In the development copy, throws EngineError unless `mask` is a 32-bit integer, signed or not, as a view's mask. */
+export function checkCameraMask(mask: number): void {
+  if (!(Number.isInteger(mask) && mask >= -0x80000000 && mask <= ALL_VISIBILITY)) fail(`camera.mask ${String(mask)} is not a 32-bit integer`);
 }
 
 /** Throws EngineError for an unknown projection or orthographic values that give no view volume. */

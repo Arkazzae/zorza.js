@@ -49,7 +49,7 @@ export const CONTENT_KEYS = {
   meshes: 1, materials: 1, textures: 1, lights: 1, statics: 1, models: 1, lightmaps: 1,
 } satisfies Record<keyof SceneInput, 1>;
 export const CAMERA_KEYS = {
-  position: 1, target: 1, up: 1, projection: 1, fovY: 1, height: 1, near: 1, far: 1, safeArea: 1,
+  position: 1, target: 1, up: 1, projection: 1, fovY: 1, height: 1, near: 1, far: 1, safeArea: 1, mask: 1,
 } satisfies Record<keyof CameraOptions, 1>;
 export const GEOMETRY_KEYS = {
   name: 1, material: 1, positions: 1, indices: 1, normals: 1, uvs: 1, pick: 1, stretch: 1,

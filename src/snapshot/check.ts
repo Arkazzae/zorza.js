@@ -141,6 +141,7 @@ const snapshot = record({
   cameras: list(record({
     name: id, projection: oneOf('perspective', 'orthographic'), fovY: num(0, Math.PI), near: num(0), height: num(0), far: num(0),
     'safeArea?': record({ x: num(0), y: num(0), width: num(0), height: num(0) }),
+    'mask?': int(0, 0xffffffff),
     'position?': vec(3), 'target?': vec(3), 'up?': vec(3), 'aim?': vec(6), 'tags?': tags,
   })),
   placements: list(record({

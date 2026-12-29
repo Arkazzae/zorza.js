@@ -347,7 +347,7 @@ class Outline implements GlOutline {
     const scene = this.scene, gl = this.host.record.gl, dynamic = scene.dynamic;
     const width = view === null ? gl.drawingBufferWidth : view.width, height = view === null ? gl.drawingBufferHeight : view.height;
     const x = view === null ? 0 : view.x, y = view === null ? 0 : gl.drawingBufferHeight - view.y - height;
-    const mask = view === null ? -1 : view.mask;
+    const mask = view === null ? camera.mask | 0 : view.mask;
     this.syncStatics();
     const statics = this.statics?.set ?? null;
     const count = this.draws.collect(this.model, dynamic, statics, this.staticSlots, scene.arena, this.features, this.content.meshes, mask);

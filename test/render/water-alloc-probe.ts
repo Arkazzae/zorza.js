@@ -22,7 +22,7 @@ const view = mat4.lookAt(mat4.create(), [0, 3, 5], [0, 0, 0], [0, 1, 0]);
 const viewProj = mat4.mul(mat4.create(), projection, view);
 const invViewProj = mat4.create();
 mat4.invert(invViewProj, viewProj);
-const camera = { planes: mat4.frustumPlanes(new Float32Array(24), viewProj), invViewProj };
+const camera = { planes: mat4.frustumPlanes(new Float32Array(24), viewProj), invViewProj, mask: -1 };
 const times = generic(Array.from({ length: 1024 }, (_, i) => i / 60));
 let time = 0;
 

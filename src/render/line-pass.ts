@@ -112,8 +112,8 @@ export interface LineSet {
   /** Drawn when true (default). */
   visible: boolean;
   /**
-   * The set's visibility bits (LineSetOptions.mask; default every bit): it is drawn in the camera views whose mask
-   * overlaps them, as instances are. Write it to move the set to other views. Throws on 0 or a non-integer.
+   * The set's visibility bits (LineSetOptions.mask; default every bit): a camera draws it when its mask (a
+   * view's, or Camera.mask without views) overlaps them, as with instances. Write it to move the set to other views. Throws on 0 or a non-integer.
    */
   mask: number;
   /** Drawn over everything, without a depth test (LineSetOptions.onTop; default false). Writable. */
@@ -226,8 +226,8 @@ export interface LineSetOptions {
   /** The three values the hook reads as `user` (default 0, 0, 0). */
   readonly user?: readonly number[];
   /**
-   * Visibility bits, a non-zero 32-bit integer: the set is drawn only in camera views (CameraView.mask) that overlap
-   * them, by the rule instances follow. Default: every view. A frame without views draws every set. Picking
+   * Visibility bits, a non-zero 32-bit integer: a camera draws the set only when its mask (a view's, or
+   * Camera.mask without views) overlaps them, by the rule instances follow. Default: every bit. Picking
    * (Scene.pickLines) does not read it.
    */
   readonly mask?: number;

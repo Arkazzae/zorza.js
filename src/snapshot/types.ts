@@ -106,6 +106,8 @@ export interface SnapshotCamera {
   readonly height: number;
   readonly far: number;
   readonly safeArea?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  /** `Camera.mask`, kept only when it leaves a bit out. From 0.9.0. */
+  readonly mask?: number;
   /** Absent, with target and up, for a camera in a group: its node holds them. */
   readonly position?: readonly number[];
   readonly target?: readonly number[];

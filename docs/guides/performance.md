@@ -97,16 +97,16 @@ await createOcclusionCulling(scene);
 
 It does not help every scene, so measure `stats.gpuMsMean` with and without it. See [Occlusion culling](../reference/api/occlusion.md).
 
-A game often knows what a wall hides, such as the furniture of a closed room. Give those instances a visibility bit that the camera's mask leaves out. From 0.9.0 you can write it on a live instance:
+A game often knows that a thing is in the way or out of sight, such as a wall in front of the camera. Give the camera a mask and that instance a bit the mask lacks. Both can be written from 0.9.0:
 
 ```ts
-const HIDDEN = 2; // any bit the camera's mask leaves out
-const views = await engine.prepareViews(scene, [{ camera, mask: ~HIDDEN }]); // at load
-crate.visibility = HIDDEN; // while the wall hides it; 1 shows it again
-engine.frameViews(scene, views, now); // instead of engine.frame
+camera.mask = 1; // once: draw what has bit 1, the default of every instance
+wall.visibility = 2; // while it is in the way; 1 shows it again
 ```
 
-Unlike `visible = false`, this keeps the shadow: shadows ignore the masks. A pick finds the instance again with a mask that has the bit, `scene.pick(ray, hit, HIDDEN)`, or with no mask. A mirror or other view follows its own mask, so give it the bit where the object can still be seen. Screen-space reflections show only what the camera drew.
+`engine.start` and `engine.frame` draw by this mask. Unlike `visible = false`, this keeps the shadow: shadows ignore the masks. `scene.pick(ray, hit, 2)` or a pick with no mask still finds the instance.
+
+In a view list each view's `mask` decides instead. Give a mirror or other view the bit where the object can still be seen. Screen-space reflections show only what was drawn.
 
 ## Stats to check first
 

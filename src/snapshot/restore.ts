@@ -393,6 +393,7 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, m
     camera.height = saved.height;
     camera.far = saved.far;
     camera.safeArea = saved.safeArea === undefined ? undefined : { ...saved.safeArea };
+    camera.mask = saved.mask ?? -1;
     if (saved.position) camera.position.set(saved.position);
     if (saved.target) camera.target.set(saved.target);
     if (saved.up) camera.up.set(saved.up);
