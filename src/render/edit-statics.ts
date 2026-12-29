@@ -135,8 +135,11 @@ export async function prepareStatics(
     const why = content[s.mesh]?.clusterLod || content[s.mesh]?.clusterStream ? 'has a view-dependent cluster cut' : staticAxes(s.scale) !== null ? 'has a per-axis scale'
         : null;
     if (why !== null) fail(`scene edit: static ${i} ${why}, which an edit does not place yet; place it at createScene`);
-    // The volume readers and their pipelines are chosen when the scene loads (volume-pass.ts gpuVolumeMode).
-    if (scene.volumes !== undefined && (scene.frameSet & FRAME_VOLUME_FADE) === 0 && features(s, content[s.mesh], FEATURE_VOLUME_FADE)) {
+    // The volume readers and their pipelines are chosen when the scene loads (volume-pass.ts gpuVolumeMode). Where
+    // nothing can fade (no capture to fade over, display-space fog), or the scene declares such a material and fading
+    // was left off, createScene draws it unfaded, and so does the edit.
+    if (scene.volumes !== undefined && (scene.frameSet & FRAME_VOLUME_FADE) === 0 && !edits.glassFallback && edits.fogSpace !== 'srgb'
+      && !scene.materials.featuresOf.some((word) => (word & FEATURE_VOLUME_FADE) !== 0) && features(s, content[s.mesh], FEATURE_VOLUME_FADE)) {
       fail(`scene edit: static ${i} has a volumeFade material, and the scene was made without one; give createScene a material with volumeFade: true`);
     }
     // A hooked material on a mesh its hook cannot draw, as createScene refuses it.

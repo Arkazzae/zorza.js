@@ -91,3 +91,31 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     });
   });
 }
+
+// Without float colour targets a WebGL 2 context fades no surface by the volumes, so createScene draws the material
+// unfaded; an edit that places it does the same.
+test('webgl2: where nothing fades, an edit places a volume-faded static of a scene that declares the material', async () => {
+  const canvas = new FakeCanvas(createFakeGl().gl, 64, 48).canvas, errors: string[] = [];
+  const engine = await createEngine(canvas, { backend: 'webgl2', tier: 'medium', fixedDt: 1 / 60, onError: (e) => errors.push(e) });
+  const camera = engine.createCamera();
+  const scene = await engine.createScene(content([PLAIN, FADED], false), { editable: true, volumes: VOLUMES });
+  let t = 0;
+  engine.frame(scene, camera, t += 16);
+  const dynamic = (): number => (scene.internal as { dynamic: { alive: number } }).dynamic.alive;
+  const before = dynamic();
+  for (const materials of [[1], [undefined]]) {
+    const edit = scene.edit();
+    const added = materials[0] === undefined ? edit.addMaterials([{ ...FADED, name: 'second stain' }]) as unknown as number : materials[0];
+    edit.addStatics([{ mesh: 1, materials: [added], position: [0, 0, 1], group: 1 }]);
+    const done = edit.commit();
+    done.catch(() => {});
+    for (let k = 0; k < 40 && edit.state !== 'published' && edit.state !== 'failed'; k++) {
+      await new Promise((r) => setImmediate(r));
+      engine.frame(scene, camera, t += 16);
+    }
+    await done;
+  }
+  assert.equal(dynamic(), before + 2);
+  assert.equal(engine.stats.lateCompiles, 0);
+  engine.destroy();
+});
