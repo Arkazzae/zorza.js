@@ -30,6 +30,7 @@ Most 0.8.2 projects run without a change. This page lists what a project of 0.8.
 | WebGL 2 draws a material that reads a second UV set the mesh lacks | It is refused, as on WebGPU. |
 | `engine.stats.shadowStaticRenders` on WebGL 2 counts the views whose statics changed | It counts every view drawn with its statics. `shadowDraws` shows whether there is more work. |
 | A clip marker at the place its state starts, such as time 0, is not sent the first time | It is sent with the first step off that place. |
+| A `'*'` transition of `setGraph`'s graph can undo `stop()` | `'*'` means the graph's own states, so the actor stays stopped until `play()` or `setGraph()`. |
 | `zorzajs/input` and 2D sprite events count page pixels on a canvas that a transform or zoom scales, and from the outer edge of its border | They count in the canvas's own CSS pixels, inside the border, as the controls do. |
 | `createOrbit` takes a `NaN` option | The development copy [throws](../reference/api/camera-and-views.md#orbit-camera), also for a pose or speed that is not finite. |
 | An engine, scene or light option, or a material field given to `createApp3D`, that does not exist is ignored | The development copy throws and names the closest option. The production copy still ignores it. |

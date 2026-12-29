@@ -553,6 +553,8 @@ actor.params.speed = 1;
 
 With a graph, `actor.play('moving')` selects a state in the first layer. Set `loop` on the state. Passing it to `play` throws. Graph states do not emit the clip player's automatic `end`. Use a clip marker or an exit-time transition. Call `actor.trigger(name)` for a declared trigger, or `actor.setGraph(null)` to return to direct clip playback at rest.
 
+With a graph, `'*'` stands for the graph's own states, so a stopped actor stays stopped until `play()` or `setGraph()`. A trigger given while it is stopped waits, and can fire after the next `play()`.
+
 Add clip markers to `hero.events` before creating the scene. The player rejects `end` as a marker name. On model instances, `on` and `off` always route `click`, `pointerdown`, `pointerup`, `pointermove`, `pointerover` and `pointerout` to pointer handling. Use a distinct marker name such as `button-click` for a click in a clip.
 
 A joint such as `actor.joint('hand_R')` exposes `worldPosition` and `worldQuaternion`. Assign the joint to a prop's `parent` to follow the hand. Set `onParentRemoved: 'detach'` when adding the prop to keep it when the actor is removed.
