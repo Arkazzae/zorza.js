@@ -1,5 +1,5 @@
-// The KHR lobes and scene edits: a scene built with a lobe takes another lobe material; one built without refuses its
-// first by name, as its parameter array has no lobe regions.
+// The KHR lobes and scene edits: a scene built with a lobe takes another lobe material, and one built without takes its
+// first one too, its parameter array growing the lobe regions.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -32,14 +32,14 @@ async function check(engine: Awaited<ReturnType<typeof createEngine>>): Promise<
     return done;
   };
   const plain = await engine.createScene(content([{ name: 'plain' }]), { editable: true });
-  await assert.rejects(async () => { await (await add(plain, cloth)); }, /material 1 \(cloth\) needs parameter regions.*add it at createScene/);
-  assert.equal(plain.internal.materials.names.filter((n) => n === 'cloth').length, 0);
+  await (await add(plain, cloth));
+  assert.ok(plain.internal.materials.names.includes('cloth'));
   const lobed = await engine.createScene(content([cloth]), { editable: true });
   await (await add(lobed, { ...cloth, name: 'velvet' }));
   assert.ok(lobed.internal.materials.names.includes('velvet'));
 }
 
-test('webgpu: the first lobe by an edit is refused by name; a scene with one takes another', async () => {
+test('webgpu: an edit adds the first lobe of a scene, and another to a scene with one', async () => {
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
@@ -51,7 +51,7 @@ test('webgpu: the first lobe by an edit is refused by name; a scene with one tak
   }
 });
 
-test('webgl2: the first lobe by an edit is refused by name; a scene with one takes another', async () => {
+test('webgl2: an edit adds the first lobe of a scene, and another to a scene with one', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2' });
   await check(engine);

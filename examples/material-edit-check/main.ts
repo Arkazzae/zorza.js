@@ -6,11 +6,13 @@
 //   coverage    a masked card that the views' masks leave out, so only its shadow shows, gets an alpha below its
 //               cutoff: the cached shadow goes;
 //   and back    the alpha returns: the shadow is there again;
-//   lobes       a scene edit adds a lobe material with more maps than a shader stage samples, and it draws.
+//   lobes       a scene edit adds a lobe material with more maps than a shader stage samples, and it draws;
+//   families    a coat, a sheen, an iridescence, an anisotropy and a specular colour that an edit brings to a scene built
+//               without any give, to the bit, the picture of a scene built with the material, which is not the plain one.
 // ?backend=webgl2 runs every case on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/material-edit-check/index.html --frames 3 [--url-params backend=webgl2]
 
-import { box } from '../../src/asset/primitives.ts';
+import { box, sphere } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
@@ -141,7 +143,87 @@ async function oversizedLobe(): Promise<void> {
   canvas.remove();
 }
 
+type Material = NonNullable<SceneContent['materials']>[number];
+const FAMILIES: Record<string, Omit<Material, 'name'>> = {
+  coat: { clearcoat: { strength: 1, roughness: 0.05, strengthTexture: 0 } },
+  sheen: { sheen: { color: [0.2, 0.9, 1], roughness: 0.4, colorTexture: 1 } },
+  iridescence: { iridescence: { strength: 1, thicknessMinimum: 200, thicknessMaximum: 500, strengthTexture: 0 } },
+  anisotropy: { anisotropy: { strength: 0.9, rotation: 0.6 } },
+  specular: { specular: { strength: 1, color: [3, 0.3, 0.3], colorTexture: 1 } },
+};
+const PLAIN: Material = { name: 'ball', color: [0.5, 0.25, 0.1], metallic: 0.3, roughness: 0.35 };
+const ball = sphere(1, 48, 32);
+const ballMesh = (name: string, material: number): ReturnType<typeof buildMesh> =>
+  buildMesh({ name, positions: ball.positions, normals: ball.normals, uvs: ball.uvs, indices: ball.indices, material });
+
+/** A picture of 4 × 4 texels in two tones, so that a map that is not sampled shows. */
+const tones = (name: string, usage: 'orm' | 'color'): NonNullable<SceneContent['textures']>[number] => ({
+  name, usage, image: { width: 4, height: 4, data: Uint8Array.from({ length: 64 }, (_, i) => (i % 4 === 3 ? 255 : (i >> 3) % 2 === 0 ? 255 : 90)) },
+});
+
+/**
+ * The picture of a floor and a ball, and beside it a second ball with `material`: in the content, or with `byEdit`
+ * brought by an edit to a scene whose content has plain materials only.
+ */
+async function balls(material: Material, byEdit: boolean): Promise<{ pixels: Uint8ClampedArray; errors: number; late: number }> {
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  document.body.append(canvas);
+  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  engine.post.directOutput = false;
+  engine.post.dither = 0;
+  const floor = buildMesh({ name: 'floor', positions: [-6, -1, -6, 6, -1, -6, 6, -1, 6, -6, -1, 6], indices: [0, 2, 1, 0, 3, 2] });
+  const scene = await engine.createScene({
+    meshes: [floor, ballMesh('first', 0), ...(byEdit ? [] : [ballMesh('second', 1)])],
+    textures: [tones('mask', 'orm'), tones('tint', 'color')],
+    materials: [PLAIN, ...(byEdit ? [] : [material])],
+    statics: [{ mesh: 0 }, { mesh: 1, position: [-1.2, 0, 0] }, ...(byEdit ? [] : [{ mesh: 2, position: [1.2, 0, 0] }])],
+    lights: [{ kind: 'directional', direction: [-0.3, -0.7, -0.6], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],
+  }, { editable: true, mergeStatics: false });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0.6, 4.5, 0, 0, 0);
+  let t = 0;
+  if (byEdit) {
+    engine.frame(scene, camera, t += 16);
+    const edit = scene.edit();
+    const added = edit.addMaterials([material]);
+    edit.addStatics([{ mesh: edit.addMeshes([ballMesh('second', added)]), position: [1.2, 0, 0] }]);
+    let end = 'pending';
+    edit.commit().then(() => { end = 'committed'; }, (e: unknown) => { end = String(e); });
+    for (let k = 0; k < 600 && end === 'pending'; k++) {
+      engine.frame(scene, camera, t += 16);
+      await new Promise((done) => setTimeout(done, 5));
+    }
+    if (end !== 'committed') throw new Error(`${material.name}: the edit is ${end}`);
+  }
+  engine.frame(scene, camera, t += 16);
+  engine.frame(scene, camera, t += 16);
+  engine.frame(scene, camera, t += 16);
+  const out = { pixels: readCanvas(canvas), errors: engine.stats.gpuErrors, late: engine.stats.lateCompiles };
+  scene.destroy();
+  engine.destroy();
+  canvas.remove();
+  return out;
+}
+
+/** Each optional material family, brought by an edit and from the start. */
+async function families(): Promise<void> {
+  const material = (name: string): Material => ({ ...PLAIN, ...FAMILIES[name], name });
+  // Every edit before any build with one of the materials, so that the edits load the code and texts themselves.
+  const edited = new Map<string, Awaited<ReturnType<typeof balls>>>();
+  for (const name of Object.keys(FAMILIES)) edited.set(name, await balls(material(name), true));
+  const plain = await balls({ ...PLAIN, name: 'plain' }, false);
+  for (const [name, got] of edited) {
+    const want = await balls(material(name), false);
+    const d = diffImages(got.pixels, want.pixels, W), shows = diffImages(want.pixels, plain.pixels, W);
+    check(`families: ${name}`, d.pixels === 0 && shows.pixels > 100 && got.errors === 0 && got.late === 0,
+      { ...d, differsFromPlain: shows.pixels, gpu: got.errors, late: got.late });
+  }
+}
+
 async function main(): Promise<void> {
+  // First: nothing has loaded the text of a lobe or a coat on the page yet.
+  await families();
   await oversizedLobe();
   const wantAfter = await built(AFTER, 1), wantGone = await built(AFTER, 0.25);
   const r = await rig(BEFORE, 1);

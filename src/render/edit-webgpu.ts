@@ -61,7 +61,9 @@ import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget, gpuStockTe
 import type { HookDef } from './hook-core.ts';
 import { prepareHookStreams, publishHookStreams, releasePageStreams } from './edit-hook-streams.ts';
 import { checkImpostorEdit } from './impostor-checks.ts';
-import { fitStateMaps, gpuTextures, openGpuStates } from './lobes.ts';
+import { loadCoatText } from '../../shaders/forward.wgsl.ts';
+import { declaresLobes, fitStateMaps, gpuTextures, loadGpuLobes, openGpuStates } from './lobes.ts';
+import { declaresCoat } from './materials.ts';
 import { checkHeldTextureEdit, checkViewTargetEdit, editedStaticTargets, noteEditedStatics, noteEditedTargets } from './view-edits.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */
@@ -342,12 +344,17 @@ async function prepareMaterials(
     await openGpuStates();
     plan.cancellation.signal.throwIfAborted();
   }
-  let given = descs.map((d, k) => resolveMaterial(d, first + k));
+  // The texts of the first lobe and the first coat too.
+  if (declaresLobes({ materials: descs })) await loadGpuLobes();
+  if (descs.some(declaresCoat)) await loadCoatText();
+  plan.cancellation.signal.throwIfAborted();
+  const given = descs.map((d, k) => resolveMaterial(d, first + k));
   const textureCount = Math.max(scene.textures.length, ...added.map((t) => t.index + 1));
+  let resolved = optional.m?.fitGpu?.(given, textureCount, edits.fogSpace, edits.glassFallback, scene.volumes !== undefined, r.device, first) ?? given;
+  // As at createScene and on WebGL 2: the lobes give up their maps first, then the states theirs.
   if (states) {
-    given = fitStateMaps(given, m => gpuTextures(m, edits.fogSpace, edits.glassFallback, scene.volumes !== undefined), r.device.limits.maxSampledTexturesPerShaderStage ?? 16, first);
+    resolved = fitStateMaps(resolved, m => gpuTextures(m, edits.fogSpace, edits.glassFallback, scene.volumes !== undefined), r.device.limits.maxSampledTexturesPerShaderStage ?? 16, first);
   }
-  const resolved = optional.m?.fitGpu?.(given, textureCount, edits.fogSpace, edits.glassFallback, scene.volumes !== undefined, r.device, first) ?? given;
   // Their slots: the lowest a released material gave back, then past the last slot in use.
   const free = [...edits.freeMaterialSlots].sort((a, b) => b - a);
   let next = edits.materials.length;
@@ -361,21 +368,13 @@ async function prepareMaterials(
   const textureDescs: (ResolvedTexture | undefined)[] = [...edits.textures];
   for (const { index, desc } of added) textureDescs[index] = desc;
   const tables = buildResolvedMaterialTables(all, textures.length, edits.fogSpace, edits.glassFallback, edits.needsSecondary, edits.hooks);
-  // The others draw as they did: their words, classes and the scene's parameter regions stay.
+  // The others draw as they did: their words and classes stay, and so do the scene's parameter regions. A set without the
+  // regions an added material needs grows (each starts at a multiple of the count, so none moves), and one with more
+  // keeps them: the scene's last hooked, specular or placed material may have been released.
   const setRegions = set.data.length / (MATERIAL_FLOATS * set.count);
-  // Fewer regions than the set's are fine (the rest stay zero for its slot): the scene's last hooked, specular or
-  // placed material may have been released.
-  const lacksRoom = (t: MaterialTables, count: number): boolean =>
-    t.data.length / (MATERIAL_FLOATS * count) > setRegions;
-  const lacks = lacksRoom(tables, n);
-  // The states' blocks lie past every other region, so a set built without them grows: the regions it has stay in place.
-  const regions = states ? Math.max(setRegions, tables.data.length / (MATERIAL_FLOATS * n)) : setRegions;
+  const regions = Math.max(setRegions, tables.data.length / (MATERIAL_FLOATS * n));
   for (const [k, m] of resolved.entries()) {
-    const i = slots[k], why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
-      // The tables answer for all of them: the message names the material that needs the room, by its own.
-      : lacks && !declaresStates(m) && lacksRoom(buildResolvedMaterialTables([m], textures.length, edits.fogSpace, edits.glassFallback, false, edits.hooks), 1)
-        ? 'needs parameter regions the scene was built without' : null;
-    if (why !== null) fail(`scene edit: material ${first + k} (${m.name}) ${why}; add it at createScene`);
+    if ((tables.featuresOf[slots[k]] & FEATURE_GLASS) !== 0) fail(`scene edit: material ${first + k} (${m.name}) is glass, whose per-material state an edit does not extend yet; add it at createScene`);
   }
   for (let i = 0; i < edits.materials.length; i++) {
     if (edits.materials[i] === undefined) continue;

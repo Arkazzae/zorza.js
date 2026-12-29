@@ -80,6 +80,8 @@ Here `PAINT` is the index of an editable texture and `rgba` holds 64 × 64 × 4 
 
 The texture needs `editable: true` in its description and stays RGBA8 at full size.
 
+From 0.9.0 an edit or a streamed region can bring the scene's first material with a clear coat, a sheen, an iridescence, an anisotropy or KHR specular. Of the material extensions, only glass is refused: put a glass material into the content of `createScene`.
+
 See the [Scene edits API](../reference/api/scene.md#scene-edits) for every `SceneEdit` method and its limits.
 
 ### Digging: Marching Cubes chunks
