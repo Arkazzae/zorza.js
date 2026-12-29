@@ -184,6 +184,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('sound-rooms-check', 'auto'),
   example('input', 'auto', { params: 'script=1' }),
   example('lifecycle', 'auto', { params: 'mode=demo', timeout: 300 }),
+  example('lifecycle-teardown', 'both', { params: 'mode=teardown', timeout: 300 }, 'lifecycle'),
   example('2d-target-loss', 'both', { params: 'loss=1' }, '2d-target-check'),
   example('2d-target-churn', 'both', { params: 'churn=1' }, '2d-target-check'),
   example('2d-target-layers', 'both', { params: 'layers=1' }, '2d-target-check'),
