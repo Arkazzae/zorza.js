@@ -1,6 +1,6 @@
 // The mistakes of a first game: each is named once, where it is made, instead of a TypeError in the loop, a canvas
 // that stays blank or an option that is silently ignored.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp3D } from '../../src/app.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -78,16 +78,45 @@ test('a spawn of a merged mesh names it', async () => {
   engine.destroy();
 });
 
+/** What the engine asks of a page to follow the CSS size of its canvas, with a canvas that never gets one. */
+function sizelessPage(t: TestContext): HTMLCanvasElement {
+  for (const [name, value] of Object.entries({
+    HTMLCanvasElement: FakeCanvas, getComputedStyle: () => ({}),
+    ResizeObserver: class { observe(): void {} disconnect(): void {} },
+  })) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, name);
+    t.after(() => saved ? void Object.defineProperty(globalThis, name, saved) : void Reflect.deleteProperty(globalThis, name));
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+  }
+  return Object.assign(glCanvas(), {
+    clientWidth: 0, clientHeight: 0, style: {}, hasAttribute: () => false, removeAttribute() {},
+    getBoundingClientRect: () => ({ width: 0, height: 0 }),
+  }) as unknown as HTMLCanvasElement;
+}
+
 test('a canvas that never has a size is warned about once', async (t) => {
   const warn = t.mock.method(console, 'warn', () => {});
-  const canvas = Object.assign(glCanvas(), { clientWidth: 0, clientHeight: 0 });
-  const engine = await createEngine(canvas, { backend: 'webgl2' });
+  const engine = await createEngine(sizelessPage(t), { backend: 'webgl2' });
   const scene = await engine.createScene(content()), camera = engine.createCamera();
   for (let i = 0; i < 59; i++) engine.frame(scene, camera, i * 16);
   assert.equal(warn.mock.callCount(), 0);
   for (let i = 59; i < 200; i++) engine.frame(scene, camera, i * 16);
   assert.equal(warn.mock.calls.filter((c) => /no size/.test(String(c.arguments[0]))).length, 1);
   engine.destroy();
+});
+
+test('a canvas off the page is not, once its size is set', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const resized = await createEngine(sizelessPage(t), { backend: 'webgl2' });
+  resized.resize(320, 180, 1);
+  // With width and height attributes, or not an element at all, the engine follows no CSS size.
+  const sized = await createEngine(Object.assign(sizelessPage(t), { hasAttribute: () => true }), { backend: 'webgl2' });
+  for (const engine of [resized, sized]) {
+    const scene = await engine.createScene(content()), camera = engine.createCamera();
+    for (let i = 0; i < 100; i++) engine.frame(scene, camera, i * 16);
+    engine.destroy();
+  }
+  assert.deepEqual(warn.mock.calls.map((c) => String(c.arguments[0])), []);
 });
 
 test('the older of two engines on one canvas fails once; destroying it leaves the canvas to the newer', async () => {
