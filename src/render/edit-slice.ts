@@ -16,7 +16,7 @@ export interface EditSlicer {
 }
 
 /** A new task: setImmediate under Node, a message on a fresh channel in a browser (no timer clamping). */
-function macrotask(): Promise<void> {
+export function macrotask(): Promise<void> {
   const immediate = (globalThis as { setImmediate?: (f: () => void) => unknown }).setImmediate;
   if (typeof immediate === 'function') return new Promise((resolve) => { immediate(resolve); });
   return new Promise((resolve) => {
@@ -47,7 +47,7 @@ export function createEditSlicer(budgetMs: number, now: () => number = () => per
 }
 
 /** Runs `steps` to their end, a slice of `slicer` at a time (at once without one). */
-export async function runSliced<T>(steps: Generator<void, T>, slicer: EditSlicer | null): Promise<T> {
+export async function runSliced<T>(steps: Generator<unknown, T, void>, slicer: EditSlicer | null): Promise<T> {
   let step = steps.next();
   while (!step.done) {
     const due = slicer?.next();

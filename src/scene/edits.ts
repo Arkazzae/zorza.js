@@ -34,6 +34,7 @@ import {
   type EditDescChecks, type EditKind, type EditLedger, type LedgerContext, type LiveCounts, type TextureRegion, type TextureSourceLayout,
 } from './edit-ledger.ts';
 import { meshAttributes } from '../scene-contract/edit-plan.ts';
+import { createEditSlicer, macrotask, runSliced } from '../render/edit-slice.ts';
 import type { EditIndices, EditMeshDesc, EditMeshUpdate, EditPlan, EditReplace, EditStaticDesc, EditTextureDesc, EditTextureWrite } from '../scene-contract/edit-plan.ts';
 
 /** How the renderer backend applies a plan to its scene (RenderBackend's prepareEdit, publishEdit, discardEdit). */
@@ -53,6 +54,13 @@ export interface EditApplier<P = unknown> {
 }
 
 /**
+ * A scene's own work with each edit beside its backend's (picking's copies, mesh-picking.ts), made while the edit is
+ * prepared. It returns the install that publishing runs, at once or from steps that pause between units of work, which
+ * then run in slices of the edit's budget. Nothing may change before the install: an edit that will not publish drops it.
+ */
+export type EditFollower = (plan: EditPlan) => Generator<unknown, () => void, void> | (() => void);
+
+/**
  * Adds the game's references to each mesh and material: dynamic instances the game spawned (not the engine's static
  * slots) per mesh, their items per material. Arrays are zeroed and sized to the scene's indices.
  */
@@ -70,7 +78,8 @@ export interface EditReport {
   readonly uploadBytes: number;
   /**
    * The slices of CommitOptions.budgetMs the prepare's CPU work ran in, a frame able to run between two of them, and
-   * the longest slice in ms: a unit of work (a step of a chunk's merge or recording) is never cut, so one past the budget shows here.
+   * the longest slice in ms: a unit of work (a step of a chunk's merge or recording, or of a picking copy) is never cut,
+   * so one past the budget shows here.
    * Timing starts once the prepare has loaded what the edit adds (textures decoded and uploaded, pipelines compiled,
    * materials and added meshes written): that load awaits the GPU and is neither sliced nor counted.
    */
@@ -86,7 +95,7 @@ export interface EditAddOptions {
 }
 
 export interface CommitOptions {
-  /** Milliseconds of CPU merge and encoding work per slice between frames (default 4). */
+  /** Milliseconds of CPU work (merging, encoding, picking copies) per slice between frames (default 4). */
   readonly budgetMs?: number;
 }
 
@@ -166,6 +175,8 @@ export interface SceneEditor {
   readonly revision: number;
   /** The published content by index (read-only). */
   readonly published: EditLedger;
+  /** Sets the scene's follower: its installs run at the publish point, before the listeners. */
+  follow(follower: EditFollower): void;
   /** Called after each published edit, inside the publish point; returns the unsubscribe. */
   onPublished(listener: (plan: EditPlan) => void): () => void;
   /** Fails the scene's queued edits and discards a prepared one; called when the scene is destroyed. */
@@ -211,7 +222,7 @@ export function createSceneEditor(queue: EditQueue, initial: EditLedger, applier
     onError: options.onError ?? ((error) => { console.error('[zorza]', error); }),
     published: initial, revision: 0,
     next: { mesh: initial.meshes.length, texture: initial.textures.length, material: initial.materials.length, static: initial.staticCount },
-    open: null, reserved: [], aborted: [], listeners: new Set(), destroyed: false, ids: 0,
+    open: null, reserved: [], aborted: [], listeners: new Set(), follower: null, destroyed: false, ids: 0,
   };
   const decoded = options.textureSize;
   if (decoded !== undefined) ed.textureSize = (index, desc) => (ed.published.textures[index]?.desc === desc ? decoded(index) : null);
@@ -219,6 +230,9 @@ export function createSceneEditor(queue: EditQueue, initial: EditLedger, applier
     edit: () => openEdit(ed),
     get revision() { return ed.revision; },
     get published() { return ed.published; },
+    follow(follower) {
+      ed.follower = follower;
+    },
     onPublished(listener) {
       ed.listeners.add(listener);
       return () => { ed.listeners.delete(listener); };
@@ -260,17 +274,23 @@ export function publishEdits(q: EditQueue): void {
   }
   ed.published = r.next!;
   ed.revision = plan.revision;
-  const sliced = ed.applier.slices?.(prepared);
+  const sliced = ed.applier.slices?.(prepared), followed = r.followed;
   const resolve = r.resolve!, report: EditReport = {
-    ...r.report!, uploadBytes: ed.applier.uploadBytes?.(prepared) ?? 0, slices: sliced?.count ?? 1, longestSliceMs: sliced?.longestMs ?? 0,
+    ...r.report!, uploadBytes: ed.applier.uploadBytes?.(prepared) ?? 0,
+    slices: (sliced?.count ?? 1) + (followed?.slices ?? 0), longestSliceMs: Math.max(sliced?.longestMs ?? 0, followed?.longestMs ?? 0),
   };
   r.state = 'published';
   r.ops.length = 0;
-  r.plan = null; r.next = null; r.prepared = undefined; r.resolve = null; r.reject = null; r.report = null;
+  r.plan = null; r.next = null; r.prepared = undefined; r.resolve = null; r.reject = null; r.report = null; r.followed = null;
   unreserve(ed, r);
+  let error: unknown = null, threw = false;
+  try {
+    followed?.install();
+  } catch (e) {
+    error = e; threw = true;
+  }
   resolve(report);
   schedule(q);
-  let error: unknown = null, threw = false;
   for (const listener of ed.listeners) {
     try {
       listener(plan);
@@ -346,6 +366,7 @@ interface EditorState {
   /** The reservations of aborted edits, for the same messages. */
   readonly aborted: Reservation[];
   readonly listeners: Set<(plan: EditPlan) => void>;
+  follower: EditFollower | null;
   /** SceneEditorOptions.onError. */
   readonly onError: (error: unknown) => void;
   destroyed: boolean;
@@ -381,6 +402,8 @@ interface EditRecord {
   /** Groups this edit adds statics or owned assets to: removing or releasing one must come before. */
   readonly grown: Set<number>;
   budgetMs: number;
+  /** What the follower made while this edit prepared: its install, and the slices it took. */
+  followed: { readonly install: () => void; readonly slices: number; readonly longestMs: number } | null;
   plan: EditPlan | null;
   next: EditLedger | null;
   report: EditReport | null;
@@ -397,7 +420,7 @@ function openEdit(ed: EditorState): SceneEdit {
   if (ed.open !== null) fail(`edit: edit ${ed.open.id} of this scene is still open; commit or abort it first`);
   const r: EditRecord = {
     id: ++ed.ids, editor: ed, state: 'open', ops: [], lost: new Set(), base: { ...ed.next }, end: null, working: projected(ed), grown: new Set(),
-    budgetMs: 4, plan: null, next: null, report: null, prepared: undefined, resolve: null, reject: null,
+    budgetMs: 4, followed: null, plan: null, next: null, report: null, prepared: undefined, resolve: null, reject: null,
   };
   ed.open = r;
   const ctx: LedgerContext = { checks: ed.checks, whyDead: (kind, i) => whyDead(ed, kind, i), textureSize: ed.textureSize ?? undefined };
@@ -641,7 +664,7 @@ function abort(r: EditRecord): void {
   r.plan?.cancellation.abort();
   r.ops.length = 0;
   r.grown.clear();
-  r.plan = null; r.next = null; r.report = null; r.prepared = undefined; r.resolve = null; r.reject = null;
+  r.plan = null; r.next = null; r.report = null; r.prepared = undefined; r.resolve = null; r.reject = null; r.followed = null;
   reject?.(new EngineError(`edit ${r.id} was aborted before it was published`));
   if (ready) ed.applier.discard(prepared);
 }
@@ -668,9 +691,11 @@ function start(q: EditQueue, r: EditRecord): void {
   }
   r.state = 'preparing';
   q.head = r;
+  const planned = r.plan!;
   let pending: Promise<unknown>;
   try {
-    pending = Promise.resolve(ed.applier.prepare(r.plan!));
+    pending = Promise.resolve(ed.applier.prepare(planned));
+    if (ed.follower !== null) pending = pending.then(prepared => follow(r, planned, prepared));
   } catch (e) {
     q.head = null;
     failEdit(r, e);
@@ -691,6 +716,29 @@ function start(q: EditQueue, r: EditRecord): void {
       schedule(q);
     },
   );
+}
+
+/** The follower's part of preparing `r`; `prepared` is the backend's, which is discarded if this fails. */
+async function follow(r: EditRecord, planned: EditPlan, prepared: unknown): Promise<unknown> {
+  const ed = r.editor;
+  if (r.state !== 'preparing') return prepared;
+  try {
+    const made = ed.follower!(planned);
+    if (typeof made === 'function') r.followed = { install: made, slices: 0, longestMs: 0 };
+    else {
+      // A task of their own, so that these slices are not the tail of the backend's last one.
+      await macrotask();
+      planned.cancellation.signal.throwIfAborted();
+      const slicer = createEditSlicer(planned.budgetMs, undefined, undefined, planned.cancellation.signal);
+      const install = await runSliced(made, slicer);
+      slicer.end();
+      r.followed = { install, slices: slicer.slices, longestMs: slicer.longestMs };
+    }
+  } catch (e) {
+    ed.applier.discard(prepared);
+    throw e;
+  }
+  return prepared;
 }
 
 /** Replays the edit against the published ledger with the game's live references: its plan, next ledger and report. */
@@ -883,7 +931,7 @@ function takenReleases(ed: EditorState, r: EditRecord, plan: EditPlan): string |
 function failEdit(r: EditRecord, error: unknown): void {
   const reject = r.reject;
   r.state = 'failed';
-  r.plan = null; r.next = null; r.report = null; r.prepared = undefined; r.resolve = null; r.reject = null;
+  r.plan = null; r.next = null; r.report = null; r.prepared = undefined; r.resolve = null; r.reject = null; r.followed = null;
   reject?.(error);
 }
 
@@ -903,6 +951,7 @@ function destroyEditor(ed: EditorState): void {
     failEdit(r, gone(r));
   }
   ed.listeners.clear();
+  ed.follower = null;
   const head = q.head;
   if (head !== null && head.editor === ed) {
     q.head = null;
