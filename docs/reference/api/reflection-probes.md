@@ -65,7 +65,7 @@ A pixel reads its cell's list, tests the listed boxes and reads each box that ta
 
 The probes add one texture to every surface on WebGPU, and two on WebGL 2. Where a material of the scene leaves too few, the call is refused by the material's name, before anything is made.
 
-A material that a scene edit adds gives up its occlusion and bump maps first, and the edit is refused if that is not enough. WebGL 2 also needs `EXT_color_buffer_float`.
+A material that a scene edit adds gives up its occlusion, bump and lobe maps first, in that order, and the edit is refused if that is not enough. WebGL 2 also needs `EXT_color_buffer_float`.
 
 ## Limits
 

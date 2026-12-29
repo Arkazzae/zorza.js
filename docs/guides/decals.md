@@ -96,7 +96,7 @@ An emissive map, specular maps, a clearcoat, lobes and hook textures add one eac
 
 Where a material does not fit, `createDecals` fails before it makes anything. The error names the material, what it would sample and the limit, and the scene draws as before. [Reflection probes](../reference/api/reflection-probes.md) add to the same count.
 
-A material that a scene edit adds beside decals gives up its separate occlusion map first, then its bump map. If it still does not fit, the edit is refused by the material's name.
+A material that a scene edit adds beside decals gives up its separate occlusion map first, then its bump map, then the maps of its lobes. If it still does not fit, the edit is refused by the material's name.
 
 WebGL 2 also counts the units of a whole scene: the decals take two that none of its materials binds. An edit or a streamed level may add materials later; the decals then move to two other units. Where the materials leave no two, `createDecals` fails, or the edit is refused with an error that names the units the decals hold, before anything changes.
 
