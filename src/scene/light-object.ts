@@ -369,12 +369,12 @@ function mergeLight(list: LightList, i: number, kind: LightKind, fields: LightFi
     color, intensity: fields.intensity ?? own[w + O_INTENSITY],
     layer: fields.layer ?? list.u32[o + L_INFO + 1], channels: fields.channels ?? list.u32[o + L_INFO + 3],
     castShadows: fields.castShadows ?? list.wantsShadow[i] !== 0,
-    radius: fields.radius ?? (list.descs[i] as { radius?: number } | null)?.radius,
     ...(shadow !== undefined ? { shadow } : {}),
   };
   const local = was !== LIGHT_DIRECTIONAL;
   const position = fields.position ?? (local ? [f[o + L_POS], f[o + L_POS + 1], f[o + L_POS + 2]] : undefined);
   const range = fields.range ?? (local ? f[o + L_POS + 3] : undefined);
+  const radius = fields.radius ?? (list.descs[i] as { radius?: number } | null)?.radius;
   const direction = fields.direction ?? (was !== LIGHT_POINT ? [own[w + O_DIR], own[w + O_DIR + 1], own[w + O_DIR + 2]] : undefined);
   const innerAngle = fields.innerAngle ?? (was === LIGHT_SPOT ? own[w + O_INNER] : undefined);
   const outerAngle = fields.outerAngle ?? (was === LIGHT_SPOT ? own[w + O_OUTER] : undefined);
@@ -382,12 +382,16 @@ function mergeLight(list: LightList, i: number, kind: LightKind, fields: LightFi
     if (!ok && fields[field] !== undefined) fail(`${what}: a ${kind} light has no ${field}`);
   };
   take('position', kind !== 'directional'); take('range', kind !== 'directional');
+  // development only {
+  take('radius', kind !== 'directional');
+  if (fields.radius !== undefined && !(fields.radius >= 0)) fail(`${what}.radius: expected metres, 0 or more, got ${fields.radius}`);
+  // } development only
   take('direction', kind !== 'point'); take('innerAngle', kind === 'spot'); take('outerAngle', kind === 'spot');
   if (kind === 'directional') return { ...base, kind, direction: direction ?? fail(`${what}: a directional light needs a direction`) } as LightDesc;
   if (position === undefined || range === undefined) fail(`${what}: a ${kind} light needs a position and a range`);
-  if (kind === 'point') return { ...base, kind, position, range } as LightDesc;
+  if (kind === 'point') return { ...base, kind, position, range, radius } as LightDesc;
   if (direction === undefined || innerAngle === undefined || outerAngle === undefined) fail(`${what}: a spot light needs a direction, innerAngle and outerAngle`);
-  return { ...base, kind, position, range, direction, innerAngle, outerAngle } as LightDesc;
+  return { ...base, kind, position, range, radius, direction, innerAngle, outerAngle } as LightDesc;
 }
 
 /** The record of `scene.lights` for the lights of `list` as they are now; `byName`: they came as a record. */

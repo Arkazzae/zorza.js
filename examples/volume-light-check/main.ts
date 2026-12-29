@@ -1,44 +1,3 @@
-/**
- * LightDesc.radius: a point light inside the box, seen through it. A radius dims the middle, leaves the outer part of its
- * reach as it was, is the same live as at createScene, and at 0 is the light without one.
- */
-async function sizes(tier: 'medium' | 'low'): Promise<void> {
-  const canvas = document.createElement('canvas');
-  canvas.width = W; canvas.height = H; document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier, backend, fixedDt: 1 / 60 });
-  Object.assign(engine.post, { dither: 0, toneMapper: 'none', taa: false, sharpen: 0, bloom: 0, autoExposure: false });
-  const camera = engine.createCamera({ projection: 'orthographic', height: 4, near: 0.1, far: 20,
-    position: [0, 0, 6], target: [0, 0, 0] });
-  const label = (tier === 'low' ? 'quarter' : 'half') + ' light radius';
-  try {
-    let now = 0, errors = 0, late = 0;
-    const frame = (s: Scene): Pixels => {
-      engine.frame(s, camera, now += 17);
-      errors += engine.stats.gpuErrors; late += engine.stats.lateCompiles;
-      return readCanvas(canvas);
-    };
-    const scene = async (radius?: number): Promise<Scene> => {
-      const result = await engine.createScene({ meshes: [], lights: [
-        { kind: 'point', position: [0, 0, 0], color: [1, 0, 0], intensity: 1.5, range: 1.8, ...(radius === undefined ? {} : { radius }) },
-      ] }, { volumes: [{ size: { width: 4, height: 4, depth: 4 }, density: new Uint8Array(64).fill(255), position: [0, 0, 0],
-        halfSize: [2.4, 1.8, 4], medium: { scattering: [1, 1, 1], extinction: sigma }, localLights: true, localLightSteps: 64 }] });
-      result.clearColor.fill(0); result.envIntensity = 0;
-      return result;
-    };
-    const plain = await scene(), small = await scene(0.001), sized = await scene(0.8);
-    const without = frame(plain), tiny = frame(small), big = frame(sized);
-    const middle = ((H / 2) * W + W / 2) * 4, outer = middle + 70 * 4;
-    const differs = (a: Pixels, b: Pixels): number => diffImages(a, b, W).pixels;
-    sized.lights[0].set({ radius: 0 });
-    const off = differs(frame(sized), without);
-    small.lights[0].set({ radius: 0.8 });
-    const live = differs(frame(small), big);
-    check(`${label}: caps the near field`, big[middle] < without[middle] - 20 && Math.abs(big[outer] - without[outer]) <= 1
-      && differs(tiny, without) === 0 && off === 0 && live === 0 && errors === 0 && late === 0,
-      { middle: `${without[middle]}>${big[middle]}`, outer: `${without[outer]}>${big[outer]}`, tiny: differs(tiny, without), off, live, errors, late });
-    for (const s of [plain, small, sized]) s.destroy();
-  } finally { engine.destroy(); canvas.remove(); }
-}
 // A moving point (red) and a narrow spot (blue) cross an eight-metre column of constant density.
 // Compare the tier's cadence and 24 local light samples against 64, keeping the density and sunlight
 // samples fixed. Also integrate a pair of interior rays independently on the CPU.
@@ -277,6 +236,48 @@ async function near(tier: 'medium' | 'low'): Promise<void> {
     check(`${label}: metres of medium before the eye`, whole > 0.3 && Math.abs(half / whole - 0.5) < 0.04 && Math.abs(off - whole) < 0.005
       && Math.abs(passed - whole) < 0.005 && beyond === 0 && errors === 0 && late === 0, { whole, half, off, passed, beyond, errors, late });
     for (const s of [plain, faded]) s.destroy();
+  } finally { engine.destroy(); canvas.remove(); }
+}
+
+/**
+ * LightDesc.radius: a point light inside the box, seen through it. A radius dims the middle, leaves the outer part of its
+ * reach as it was, is the same live as at createScene, and at 0 is the light without one.
+ */
+async function sizes(tier: 'medium' | 'low'): Promise<void> {
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H; document.body.append(canvas);
+  const engine = await createEngine(canvas, { tier, backend, fixedDt: 1 / 60 });
+  Object.assign(engine.post, { dither: 0, toneMapper: 'none', taa: false, sharpen: 0, bloom: 0, autoExposure: false });
+  const camera = engine.createCamera({ projection: 'orthographic', height: 4, near: 0.1, far: 20,
+    position: [0, 0, 6], target: [0, 0, 0] });
+  const label = (tier === 'low' ? 'quarter' : 'half') + ' light radius';
+  try {
+    let now = 0, errors = 0, late = 0;
+    const frame = (s: Scene): Pixels => {
+      engine.frame(s, camera, now += 17);
+      errors += engine.stats.gpuErrors; late += engine.stats.lateCompiles;
+      return readCanvas(canvas);
+    };
+    const scene = async (radius?: number): Promise<Scene> => {
+      const result = await engine.createScene({ meshes: [], lights: [
+        { kind: 'point', position: [0, 0, 0], color: [1, 0, 0], intensity: 1.5, range: 1.8, ...(radius === undefined ? {} : { radius }) },
+      ] }, { volumes: [{ size: { width: 4, height: 4, depth: 4 }, density: new Uint8Array(64).fill(255), position: [0, 0, 0],
+        halfSize: [2.4, 1.8, 4], medium: { scattering: [1, 1, 1], extinction: sigma }, localLights: true, localLightSteps: 64 }] });
+      result.clearColor.fill(0); result.envIntensity = 0;
+      return result;
+    };
+    const plain = await scene(), small = await scene(0.001), sized = await scene(0.8);
+    const without = frame(plain), tiny = frame(small), big = frame(sized);
+    const middle = ((H / 2) * W + W / 2) * 4, outer = middle + 70 * 4;
+    const differs = (a: Pixels, b: Pixels): number => diffImages(a, b, W).pixels;
+    sized.lights[0].set({ radius: 0 });
+    const off = differs(frame(sized), without);
+    small.lights[0].set({ radius: 0.8 });
+    const live = differs(frame(small), big);
+    check(`${label}: caps the near field`, big[middle] < without[middle] - 20 && Math.abs(big[outer] - without[outer]) <= 1
+      && differs(tiny, without) === 0 && off === 0 && live === 0 && errors === 0 && late === 0,
+      { middle: `${without[middle]}>${big[middle]}`, outer: `${without[outer]}>${big[outer]}`, tiny: differs(tiny, without), off, live, errors, late });
+    for (const s of [plain, small, sized]) s.destroy();
   } finally { engine.destroy(); canvas.remove(); }
 }
 
