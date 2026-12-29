@@ -28,8 +28,6 @@ export interface Paced {
   Date: { now(): number };
   GPUAdapter?: { prototype: { requestDevice: Request } };
   HTMLCanvasElement?: { prototype: { getContext(type: string, options?: unknown): unknown } };
-  /** To poll a fence once the event loop has turned, which is when WebGL updates it. */
-  MessageChannel?: new () => { port1: { onmessage: (() => void) | null }; port2: { postMessage(message: null): void } };
   __zorzaWindow?: [first: number, latest: number];
 }
 
@@ -50,7 +48,7 @@ export function pace(scope: Paced, warm: number, queued: number): void {
   // The newest WebGL 2 context, for a page without a device.
   let gl: Fences | null = null;
   const canvas = scope.HTMLCanvasElement?.prototype;
-  if (canvas && scope.MessageChannel) {
+  if (canvas) {
     const getContext = canvas.getContext;
     canvas.getContext = function (type, options) {
       const context = getContext.call(this, type, options);
@@ -58,42 +56,46 @@ export function pace(scope: Paced, warm: number, queued: number): void {
       return context;
     };
   }
-  const waiting: (() => void)[] = [];
-  const channel = scope.MessageChannel ? new scope.MessageChannel() : null;
-  if (channel) channel.port1.onmessage = () => { for (const poll of waiting.splice(0)) poll(); };
-  /** Resolves once the card has done what `context` was given before this call. A lost context never holds. */
-  const fenced = (context: Fences): Promise<void> => new Promise(done => {
-    const sync = context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    if (!sync) return done();
-    context.flush();
-    const poll = (): void => {
-      if (!context.isContextLost() && context.clientWaitSync(sync, 0, 0) === context.TIMEOUT_EXPIRED) {
-        waiting.push(poll);
-        channel!.port2.postMessage(null);
-        return;
-      }
-      context.deleteSync(sync);
-      done();
-    };
-    poll();
-  });
   const frame = scope.requestAnimationFrame.bind(scope);
   const flight: Promise<unknown>[] = [];
   let at = -1, gate: Promise<unknown> = Promise.resolve(), frames = 0;
+  const fences: { context: Fences; sync: object }[] = [];
+  let held: { context: Fences; sync: object } | null = null;
+  /** Whether the card has passed the fence the frame is held by. A lost context never holds. */
+  const passed = (): boolean => {
+    if (held === null) return true;
+    const { context, sync } = held;
+    if (!context.isContextLost() && context.clientWaitSync(sync, 0, 0) === context.TIMEOUT_EXPIRED) return false;
+    context.deleteSync(sync);
+    held = null;
+    return true;
+  };
   scope.requestAnimationFrame = (callback: (time: number) => void): number => frame((time: number) => {
     // Once a frame, whatever the number of callbacks: all that was submitted before it.
     if (time !== at) {
       at = time;
-      if (device) flight.push(device.queue.onSubmittedWorkDone());
-      else if (gl) flight.push(fenced(gl));
-      if (flight.length > queued) gate = flight.shift()!;
+      if (device) {
+        flight.push(device.queue.onSubmittedWorkDone());
+        if (flight.length > queued) gate = flight.shift()!;
+      } else if (gl) {
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (sync) fences.push({ context: gl, sync });
+        gl.flush();
+        if (held === null && fences.length > queued) held = fences.shift()!;
+      }
       if (++frames > warm) {
         const now = scope.Date.now();
         (scope.__zorzaWindow ??= [now, now])[1] = now;
       }
     }
     // A lost device rejects: the page goes on and reports it.
-    void gate.then(() => callback(time), () => callback(time));
+    if (device) void gate.then(() => callback(time), () => callback(time));
+    else {
+      // WebGL updates a fence between frames only, so a held callback waits frame after frame. Polling in between
+      // instead keeps the browser too busy to hear from the card.
+      const run = (now: number): void => { if (passed()) callback(now); else frame(run); };
+      run(time);
+    }
   });
 }
 
