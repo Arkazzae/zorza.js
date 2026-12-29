@@ -536,8 +536,7 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
   omit('particles', undefined, scene.particles?.emitters ?? 0);
   omit('lines', undefined, core.lines?.sets.length ?? 0);
   omit('volumes', undefined, core.volumes?.fields.length ?? 0);
-  const passes = core.chain ? core.chain.plan.passes.map(p => p.values) : core.screen ? [core.screen.values] : [];
-  omit('water', undefined, passes.filter(v => v.water).length);
+  omit('water', undefined, core.water ? 1 : 0);
   omit('irradiance grid', undefined, core.irradianceGrid ? 1 : 0);
   omit('labels', undefined, scene.labelHost.labels?.count ?? 0);
 
@@ -587,6 +586,6 @@ export function screenPasses(state: Inspected): { name: string; params: string[]
   const chain = state.core.chain, single = state.core.screen?.values;
   const passes = chain ? chain.plan.passes.map(p => ({ name: p.name, values: p.values })) : single ? [{ name: single.def.name, values: single }] : [];
   return passes
-    .filter(p => !p.values.water && p.values.def.params.length > 0)
+    .filter(p => p.values.def.params.length > 0)
     .map(p => ({ name: p.name, params: p.values.def.params.map(d => d.name) }));
 }

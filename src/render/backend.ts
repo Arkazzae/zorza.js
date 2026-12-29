@@ -4,6 +4,8 @@
 // with its culling and sorting, attachments, lifecycles, the joint allocator) works on SceneCore, the part of a
 // scene both renderers build alike. It shares guards and the benchmark's output handoff without loading either renderer.
 
+import type { WebGpuWater } from './water-webgpu.ts';
+import type { GlWater } from './gl/water.ts';
 import type { TextureDecoder } from './texture-decode.ts';
 import { fail } from '../core/assert.ts';
 import type { PipelineLookup } from './pipeline-table.ts';
@@ -72,6 +74,8 @@ export interface SceneCore extends JointState {
   host?: readonly [backend: RenderBackend, time: FrameTime];
   readonly fog: Fog | null;
   readonly volumes?: VolumeStorage;
+  /** Set by createWaters (zorzajs/water); null while it loads. */
+  water?: WebGpuWater | GlWater | null;
   readonly irradianceGrid?: IrradianceGridResource;
   readonly ambient: Ambient;
   /** Its points and lines (SceneOptions.lines): the live sets, in creation order, as picking walks them; else null. */

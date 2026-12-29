@@ -5,12 +5,13 @@
 // from a drawn pixel.
 // node tools/build.ts && node tools/shot.ts --page examples/outline-check/index.html --url-params "backend=webgl2"
 import {
-  addMany, createEngine, createWater, lookAt, type Camera, type Engine, type Scene, type SceneContent,
+  addMany, createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent,
   type SceneOptions,
 } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/geometry.ts';
 import { createOutline, type Outline, type OutlineSet } from '../../src/scene/editing.ts';
 import { contactLighting } from '../../src/materials/interior.ts';
+import { createWaters } from '../../src/water/index.ts';
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -419,8 +420,9 @@ async function water(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
   const params = { contact: [14, 1.2, 1.6, 0] };
   const picture = async (wet: boolean, lit: boolean, outlined: boolean) => {
     const source = content();
-    const scene = await engine.createScene(wet ? { ...source, water: createWater({ bounds: [-4, -4, 4, 4], height: 0, waves: 0, reflectance: 0.5 }) } : source,
+    const scene = await engine.createScene(source,
       { ...options, ...(lit ? { screen: contactLighting(), screenParams: params } : {}) });
+    if (wet) await createWaters(scene, [{ bounds: [-4, -4, 4, 4], height: 0, waves: 0, reflectance: 0.5 }]);
     const object = scene.add(0, { position: DOOR_AT });
     if (outlined) {
       const set = (await createOutline(scene)).createSet({ color: [1, 0, 1], width: LINE });

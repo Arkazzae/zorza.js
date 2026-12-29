@@ -1,5 +1,6 @@
 // Run node tools/build.ts && node tools/gpu-pass.ts --only water-check --frames 3
-import { createEngine, createWater, lookAt } from '../../src/index.ts';
+import { createEngine, lookAt } from '../../src/index.ts';
+import { createWaters } from '../../src/water/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 import { timer } from '../lifecycle/gpu-timer.ts';
@@ -7,6 +8,8 @@ import { march } from './march.ts';
 import { W, H, panel, ppm } from '../weather-check/shared.ts';
 import { refraction, waves } from './optics.ts';
 import { waterTaa } from './taa.ts';
+import { pools } from './pools.ts';
+import { bench } from './bench.ts';
 
 const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const cosine = Math.sqrt(3) / 2;
@@ -29,7 +32,7 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
     engine.post.toneMapper = 'none';
     engine.post.directOutput = false;
     engine.post.dither = 0;
-    const water = createWater({ bounds: [-4, -1, 4, 8], waves: 0, refraction: 0, foam: 0, reflectance: 1, reach: 10 });
+    const pool = { bounds: [-4, -1, 4, 8] as const, waves: 0, refraction: 0, foam: 0, reflectance: 1, reach: 10 };
     const scene = await engine.createScene({
       textures: [], materials: [
         { unlit: true, color: [0.018, 0.202, 0.093] }, { unlit: true, color: [0.45, 0.45, 0.45] },
@@ -37,8 +40,8 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
       ],
       meshes: [panel('wall', 4, 3), bed, panel('red', 0.23, 0.23, 2), panel('blue', 0.32, 0.32, 3), tile],
       statics: [{ mesh: 0, position: [0, 0, -1] }, { mesh: 1 }, { mesh: 3, position: [0, 0.65, 2.5] }],
-      water,
     });
+    const water = (await createWaters(scene, [pool])).list[0];
     const marker = scene.add(2);
     const camera = engine.createCamera({ projection: 'orthographic', height: H / ppm, near: 0.1, far: 20 });
     lookAt(camera, 0, 3 * cosine, 5, 0, 0, 0.5);
@@ -230,10 +233,26 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  if (new URLSearchParams(location.search).get('only') === 'bench') {
+    await bench(backend);
+    finishChecks();
+    const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };
+    tick();
+    return;
+  }
+  if (new URLSearchParams(location.search).get('only') === 'pools') {
+    harness.stats.backend = backend; harness.stats.checks = checks;
+    for (const tier of ['medium', 'low'] as const) await pools(backend, tier);
+    finishChecks();
+    const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };
+    tick();
+    return;
+  }
   await run('medium');
   await run('low');
   await waterTaa(backend);
   await march();
+  for (const tier of ['medium', 'low'] as const) await pools(backend, tier);
   finishChecks();
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };
   tick();

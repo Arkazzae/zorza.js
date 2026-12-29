@@ -49,7 +49,6 @@ import type { FrameQueue } from './engine-frame-queue.ts';
 export type { FrameCompletion, FrameQueue } from './engine-frame-queue.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import type { Emitter, EmitterOptions, ParticleKinds, Particles } from './fx/particles.ts';
-import type { Water, WaterScene } from './render/water.ts';
 import type { ParticleSystemCore } from './fx/particle-system.ts';
 import type { GlBackend } from './render/gl/renderer.ts';
 import type { GlRenderScene } from './render/gl/scene.ts';
@@ -285,7 +284,6 @@ export type ModelScene<K extends string> = {
 
 export interface SceneInput extends Omit<NamedContent, 'meshes' | 'statics'> {
   readonly meshes?: NamedContent['meshes'];
-  readonly water?: Water;
   readonly models?: ModelSceneContent['models'];
   readonly statics?: readonly (import('./scene-contract/content-types.ts').NamedStatic | import('./asset/load-model.ts').ModelStaticDesc)[];
 }
@@ -563,10 +561,8 @@ export interface Engine {
    * With `models: { hero: await loadModel('hero.zpack') }`, the engine prefixes the model's resource names with
    * `hero/` and selects texture formats the device supports. A static `{ model: 'room', position }` places every
    * mesh of a model that is neither skinned nor animated.
-   *
-   * Pass `water` from `createWater` alongside the meshes. It runs as the last screen pass before the temporal resolve.
-   * @throws {EngineError} If a light name is empty, numeric or reserved, or if water conflicts with another live
-   * scene, a single `SceneOptions.screen` hook that reads no depth, or `screenParams` beside a list of passes.
+   * @throws {EngineError} If a light name is empty, numeric or reserved, or if `screenParams` stands beside a list of
+   * passes.
    */
   createScene<K extends string = never>(content: SceneInput & { models?: Readonly<Record<K, import('./asset/loaded-model.ts').LoadedModel>> }, options?: SceneOptions): Promise<ModelScene<K>>;
   createCamera(options?: CameraOptions): Camera;
@@ -1030,12 +1026,6 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     },
     async createScene<K extends string = never>(content: SceneInput & { models?: Readonly<Record<K, import('./asset/loaded-model.ts').LoadedModel>> }, sceneOptions?: SceneOptions) {
       const e = st ?? destroyedEngine('createScene');
-      // Water (render/water.ts, loaded with the game's createWater) claims itself and calls back without itself, at once.
-      const water = (content as { readonly water?: unknown } | null)?.water;
-      if (water !== undefined) {
-        if (typeof (water as WaterScene | null)?.createScene !== 'function') fail('createScene: water must be made by createWater');
-        return (water as WaterScene).createScene((c, o) => engine.createScene<K>(c as SceneContent, o), content, sceneOptions as Record<string, unknown> | undefined);
-      }
       if (sceneOptions !== undefined) {
         checkOptions(sceneOptions, 'createScene');
         for (const name of ['dynamicCapacity', 'maxInstances', 'jointCapacity', 'maxLights'] as const) {

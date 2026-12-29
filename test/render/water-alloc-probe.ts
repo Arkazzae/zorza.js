@@ -1,10 +1,10 @@
-// Run by water.test.ts in a process of its own: writing every field of a Water allocates nothing, on its own and bound
-// to a scene, with the frame that uploads the changed block. The numbers are heap numbers already (arrays of generic
-// elements), as a game's are; the vector values are kept arrays, since an array literal is the caller's allocation.
-import { createEngine, createWater, lookAt } from '../../src/index.ts';
-import { buildMesh } from '../../src/asset/mesh-builder.ts';
+// Run by water.test.ts in a process of its own: writing a water's numbers, starting rings and picking a view's waters
+// allocate nothing. The numbers are heap numbers already (arrays of generic elements), as a game's are; the vector
+// values are kept arrays, since an array literal is the caller's allocation, and a vector's frozen copy is the one the
+// setter makes.
+import { WaterSet } from '../../src/render/water.ts';
+import * as mat4 from '../../src/core/math/mat4.ts';
 import { checkExactHeap } from '../allocations/exact-heap.ts';
-import { installFakeWebGpu } from './fakes.ts';
 
 const generic = (values: number[]): number[] => {
   const list: unknown[] = [...values, null];
@@ -12,68 +12,32 @@ const generic = (values: number[]): number[] => {
   return list as number[];
 };
 const n = generic(Array.from({ length: 16 }, (_, i) => 0.05 + i * 0.0625));
-const boxes = Array.from({ length: 16 }, (_, i) => [-4 - i * 0.25, -1, 4, 8 + i * 0.5] as const);
-const triples = Array.from({ length: 16 }, (_, i) => [0.5 + i * 0.01, 0.25, i * 0.125] as const);
-const strings = Array.from({ length: 16 }, (_, i) => `#${(i * 0x0f0f0f).toString(16).padStart(6, '0').slice(-6)}`);
 
-function writeAll(lake: ReturnType<typeof createWater>, k: number): void {
-  lake.height = n[k];
-  lake.waves = n[(k + 1) & 15];
-  lake.reach = n[(k + 2) & 15];
-  lake.foam = n[(k + 3) & 15];
-  lake.refraction = n[(k + 4) & 15];
-  lake.reflectance = n[(k + 5) & 15];
-  lake.bounds = boxes[k];
-  lake.absorption = triples[k];
-  if (k & 1) lake.sky = triples[(k + 7) & 15];
-  else lake.sky = strings[k];
-}
-
-const loose = createWater({ bounds: [-4, -1, 4, 8] });
-await checkExactHeap('fields of a water without a scene', (frames) => {
-  for (let i = 0; i < frames; i++) writeAll(loose, i & 15);
-});
-
-const fake = installFakeWebGpu({ timestamps: false });
-const engine = await createEngine(fake.canvas);
-const mesh = buildMesh({ name: 'bank', positions: [-1, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 2, 1] });
-const lake = createWater({ bounds: [-4, -1, 4, 8] });
-const scene = await engine.createScene({ meshes: [mesh], textures: [], materials: [{ name: 'stone' }], statics: [{ mesh: 0 }], water: lake });
-const camera = engine.createCamera();
-lookAt(camera, 0, 3, 5, 0, 0, 0);
+const set = new WaterSet([
+  { bounds: [-4, -1, 4, 8] },
+  { bounds: [6, -1, 9, 8], mirror: { texture: 0, camera: { viewProj: new Float32Array(16).fill(0.5) } } },
+], { depth: false });
+const projection = mat4.perspectiveReverseZ(mat4.create(), 1, 1.5, 0.1);
+const view = mat4.lookAt(mat4.create(), [0, 3, 5], [0, 0, 0], [0, 1, 0]);
+const viewProj = mat4.mul(mat4.create(), projection, view);
+const invViewProj = mat4.create();
+mat4.invert(invViewProj, viewProj);
+const camera = { planes: mat4.frustumPlanes(new Float32Array(24), viewProj), invViewProj };
+const times = generic(Array.from({ length: 1024 }, (_, i) => i / 60));
 let time = 0;
-engine.frame(scene, camera, time += 16);
 
-// Reuse the fake driver's transient objects. Count the water block itself, since other
-// uniform uploads would hide a missing write, and require a submission on every frame.
-const device = fake.device() as unknown as Record<string, unknown> & { queue: Record<string, unknown> };
-const noop = (): void => {};
-const pass = { setPipeline: noop, setBindGroup: noop, setVertexBuffer: noop, setIndexBuffer: noop, draw: noop, drawIndexed: noop, setViewport: noop,
-  setScissorRect: noop, setBlendConstant: noop, executeBundles: noop, end: noop };
-const commands = {};
-const encoder = { beginRenderPass: () => pass, copyBufferToBuffer: noop, copyTextureToTexture: noop, copyTextureToBuffer: noop, resolveQuerySet: noop,
-  finish: () => commands };
-device.createCommandEncoder = () => encoder;
-const waterData = (scene.internal as { screen: { values: { data: Float32Array } } }).screen.values.data;
-let uploads = 0, submissions = 0;
-device.queue.submit = () => { submissions++; };
-device.queue.writeBuffer = (_buffer: unknown, _offset: number, data: unknown) => {
-  if (data === waterData) uploads++;
-};
-device.queue.writeTexture = noop;
-const view = {}, texture = { createView: () => view };
-(fake.canvas.getContext('webgpu') as unknown as Record<string, unknown>).getCurrentTexture = () => texture;
-performance.now = () => 0;
-
-let tick = 0;
 function draw(frames: number): void {
   for (let i = 0; i < frames; i++) {
-    writeAll(lake, tick++ & 15);
-    engine.frame(scene, camera, time += 16);
-    if (uploads !== tick || submissions !== tick) throw new Error(`water frame ${tick}: ${uploads} uploads, ${submissions} submissions`);
+    const k = i & 15, water = set.list[i & 1];
+    water.height = n[k];
+    water.waves = n[(k + 1) & 15];
+    water.reach = n[(k + 2) & 15];
+    water.foam = n[(k + 3) & 15];
+    water.refraction = n[(k + 4) & 15];
+    water.reflectance = n[(k + 5) & 15];
+    water.ripple(n[k], n[(k + 6) & 15], n[(k + 7) & 15]);
+    set.select(camera, null, times[time++ & 1023]);
   }
 }
 draw(8_000);
-await checkExactHeap('fields of a water in a scene, and the frame that uploads them', draw);
-engine.destroy();
-fake.restore();
+await checkExactHeap('a water\'s numbers, its rings and a view\'s choice of waters', draw);

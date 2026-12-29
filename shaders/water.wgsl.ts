@@ -1,6 +1,134 @@
-// Portable screen hook. Work in world units until the reflection march, which works on the ray's projection: top-left
-// UV and reverse Z, both affine along a projected segment.
+// The waters of a scene (zorzajs/water; src/render/water.ts has the data, water-webgpu.ts draws them). Each water is a
+// flat polygon drawn after the opaque surfaces, depth tested against them, which reads the opaque picture and depth:
+// refraction into the bed, absorption, foam, and a reflection from a ray marched on the screen, then from the mirror
+// view, then from the environment. A view that starts under a water takes its absorption in two blended draws.
+// Work in world units until the march, which works on the ray's projection: top-left UV and reverse Z, both affine
+// along a projected segment. shaders/gl/water.glsl.ts is the same text for WebGL 2.
+
+import { FRAME_WGSL } from '../src/render/material-layout.ts';
+import fullscreen from './fullscreen.wgsl.ts';
+
 const water: string = `
+${FRAME_WGSL}
+${fullscreen}
+struct Water {
+  bounds: vec4f,
+  plane: vec4f,       // height, reach, refraction, reflectance
+  extinction: vec4f,  // absorption, foam
+  sky: vec4f,         // rgb, waves
+  scatter: vec4f,     // rgb, depth
+  count: vec4f,       // outline points, rings, flags
+  ringLook: vec4f,    // speed, wave number, wavelength, life
+  mirror: mat4x4f,
+  points: array<vec4f, 16>,
+  rings: array<vec4f, 32>,  // x, z, start, strength
+}
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(0) @binding(1) var opaqueColor: texture_2d<f32>;
+@group(0) @binding(2) var linearSampler: sampler;
+@group(0) @binding(3) var opaqueDepth: texture_depth_2d;
+@group(0) @binding(4) var envCube: texture_cube<f32>;
+@group(0) @binding(5) var<uniform> water: Water;
+@group(0) @binding(6) var mirrorColor: texture_2d<f32>;
+
+fn sceneColorAt(uv: vec2f) -> vec3f {
+  let size = vec2f(textureDimensions(opaqueColor));
+  return textureSampleLevel(opaqueColor, linearSampler, min(uv * frame.viewport.xy, frame.viewport.xy - 0.5) / size, 0.0).rgb;
+}
+fn sceneDepthAt(uv: vec2f) -> f32 {
+  let pixel = clamp(vec2i(uv * frame.viewport.xy), vec2i(0), vec2i(frame.viewport.xy) - vec2i(1));
+  return textureLoad(opaqueDepth, pixel, 0);
+}
+fn sceneWorldAt(uv: vec2f, depth: f32) -> vec3f {
+  let p = frame.invViewProj * vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), depth, 1.0);
+  return p.xyz / max(p.w, 1e-8);
+}
+fn sceneProject(world: vec3f) -> vec4f {
+  let p = frame.viewProj * vec4f(world, 1.0);
+  return vec4f(p.xy * vec2f(0.5, -0.5) + vec2f(0.5 * p.w), p.zw);
+}
+
+// What a reflected ray sees where nothing nearer was found: the water's own sky colour, else the scene's specular
+// environment. Reflection probes belong here.
+fn waterSurround(ray: vec3f) -> vec3f {
+  if ((u32(water.count.z) & 2u) != 0u) { return water.sky.xyz; }
+  let up = vec3f(ray.x, max(ray.y, 0.0), ray.z);
+  return textureSampleLevel(envCube, linearSampler, up, 0.0).rgb * frame.exposure.y;
+}
+
+// The mirror view's picture where its camera sees a point on the reflected ray. Behind that camera, or off its
+// picture, the surroundings stand; the two blend at the picture's edge.
+fn waterMirrored(start: vec3f, ray: vec3f) -> vec3f {
+  let around = waterSurround(ray);
+  if ((u32(water.count.z) & 1u) == 0u) { return around; }
+  let clip = water.mirror * vec4f(start + 2.0 * ray, 1.0);
+  if (clip.w <= 0.0) { return around; }
+  let uv = clip.xy / clip.w * vec2f(0.5, -0.5) + vec2f(0.5);
+  let weight = smoothstep(0.0, 0.02, waterEdge(uv));
+  return mix(around, textureSampleLevel(mirrorColor, linearSampler, uv, 0.0).rgb, weight);
+}
+
+fn waterPoint(i: u32) -> vec2f {
+  let pair = water.points[i >> 1u];
+  return select(pair.xy, pair.zw, (i & 1u) == 1u);
+}
+
+// Whether p (x, z) is inside the outline (even-odd), and how far along direction d the ray from it leaves it.
+fn waterInside(p: vec2f) -> bool {
+  let n = u32(water.count.x);
+  var inside = false;
+  var a = waterPoint(n - 1u);
+  for (var i = 0u; i < n; i = i + 1u) {
+    let b = waterPoint(i);
+    if ((a.y > p.y) != (b.y > p.y)) {
+      if (p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x)) { inside = !inside; }
+    }
+    a = b;
+  }
+  return inside;
+}
+
+fn waterExit(p: vec2f, d: vec2f, limit: f32) -> f32 {
+  let n = u32(water.count.x);
+  var nearest = limit;
+  var a = waterPoint(n - 1u);
+  for (var i = 0u; i < n; i = i + 1u) {
+    let b = waterPoint(i);
+    let e = b - a;
+    let denominator = d.x * e.y - d.y * e.x;
+    if (abs(denominator) > 1e-9) {
+      let to = a - p;
+      let t = (to.x * e.y - to.y * e.x) / denominator;
+      let s = (to.x * d.y - to.y * d.x) / denominator;
+      if (t > 0.0 && s >= 0.0 && s <= 1.0) { nearest = min(nearest, t); }
+    }
+    a = b;
+  }
+  return nearest;
+}
+
+// The tilt the rings give the normal at p (water-shape.ts ringSlope is its twin).
+fn waterRings(p: vec2f) -> vec2f {
+  var tilt = vec2f(0.0);
+  let n = u32(water.count.y);
+  let length0 = water.ringLook.z;
+  for (var i = 0u; i < n; i = i + 1u) {
+    let ring = water.rings[i];
+    let age = frame.time.x - ring.z;
+    if (age < 0.0 || age >= water.ringLook.w) { continue; }
+    let offset = p - ring.xy;
+    let distance = length(offset);
+    let x = distance - water.ringLook.x * age;
+    if (abs(x) >= 2.0 * length0 || distance <= 0.0001) { continue; }
+    let fade = 1.0 - age / water.ringLook.w;
+    let q = x / length0;
+    let slope = 0.35 * ring.w * fade * fade / sqrt(1.0 + distance / length0) * exp(-q * q) * cos(water.ringLook.y * x);
+    tilt = tilt + offset * (slope / distance);
+  }
+  return tilt;
+}
+
 fn waterEdge(uv: vec2f) -> f32 {
   let border = min(uv, vec2f(1.0) - uv);
   return min(border.x, border.y);
@@ -163,92 +291,126 @@ fn waterNearest(uv: vec2f, texel: vec2f, centre: f32) -> f32 {
   return max(centre, max(a, b));
 }
 
-fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f {
-  // A depth texel in uv: the hook runs at render size, which a render scale makes smaller than the view.
-  let texel = abs(vec2f(dpdx(c.uv.x), dpdy(c.uv.y)));
-  let waterPlane = c.params.waterPlane;
-  let shore = c.params.shore;
-  let nearPoint = sceneWorldAt(c.uv, 1.0);
-  // The view ray's direction from two points far apart on it: the near plane and depth 1e-6, which is near / 1e-6 out
-  // under a perspective camera (50 km at near 0.05) and the far plane under an orthographic one. Unprojected points
-  // round in proportion to their distance from the origin; over this length instead of the near distance, that
-  // rounding turns the direction by about 1e-7 at the origin and at 10 km alike.
-  let span = sceneWorldAt(c.uv, 0.000001) - nearPoint;
-  let spanSquared = dot(span, span);
-  if (!(spanSquared > 1e-12 && spanSquared < 1e30)) { return hdr; }
-  let viewRay = span * inverseSqrt(spanSquared);
-  if (nearPoint.y < waterPlane.x) {
-    if (nearPoint.x < shore.x || nearPoint.z < shore.y || nearPoint.x > shore.z || nearPoint.z > shore.w) { return hdr; }
-    // Clip the submerged segment at the bed, waterline or first side of the water volume.
-    let hit = sceneWorldAt(c.uv, max(sceneDepthAt(c.uv), 0.000001));
-    var submerged = waterBound(length(hit - nearPoint), waterPlane.x - nearPoint.y, -viewRay.y);
-    submerged = waterBound(submerged, nearPoint.x - shore.x, viewRay.x);
-    submerged = waterBound(submerged, shore.z - nearPoint.x, -viewRay.x);
-    submerged = waterBound(submerged, nearPoint.z - shore.y, viewRay.z);
-    submerged = waterBound(submerged, shore.w - nearPoint.z, -viewRay.z);
-    let transmission = exp(-c.params.extinction.xyz * submerged);
-    let haze = c.params.environment.xyz * vec3f(0.04, 0.23, 0.21);
-    return mix(haze, hdr, transmission);
-  }
-  if (viewRay.y >= -0.0001) { return hdr; }
-  let surface = nearPoint + viewRay * ((waterPlane.x - nearPoint.y) / viewRay.y);
-  if (surface.x < shore.x || surface.z < shore.y || surface.x > shore.z || surface.z > shore.w) { return hdr; }
-  let waterClip = sceneProject(surface);
-  let depth = sceneDepthAt(c.uv);
-  if (waterClip.z <= depth * waterClip.w || waterClip.w <= 0.0) { return hdr; }
 
+// The view ray of a pixel: its point on the near plane and its direction. The direction comes from two points far
+// apart, the near plane and depth 1e-6 (near / 1e-6 out under a perspective camera, the far plane under an orthographic
+// one): unprojected points round in proportion to their distance from the origin, which over this length turns the
+// direction by about 1e-7 at the origin and at 10 km alike. A direction of zero means no ray.
+struct WaterRay { start: vec3f, direction: vec3f }
+fn waterViewRay(uv: vec2f) -> WaterRay {
+  let start = sceneWorldAt(uv, 1.0);
+  let span = sceneWorldAt(uv, 0.000001) - start;
+  let squared = dot(span, span);
+  if (!(squared > 1e-12 && squared < 1e30)) { return WaterRay(start, vec3f(0.0)); }
+  return WaterRay(start, span * inverseSqrt(squared));
+}
+
+struct WaterIn { @builtin(position) position: vec4f }
+
+@vertex
+fn vs_water(@location(0) corner: vec2f) -> WaterIn {
+  return WaterIn(frame.viewProj * vec4f(corner.x, water.plane.x, corner.y, 1.0));
+}
+
+@fragment
+fn fs_water(in: WaterIn) -> @location(0) vec4f {
+  let uv = in.position.xy * frame.viewport.zw;
+  let texel = frame.viewport.zw;
+  let height = water.plane.x;
+  let view = waterViewRay(uv);
+  let viewRay = view.direction;
+  // Seen from above only: from below the surface is what the two underwater draws make of it.
+  if (!(viewRay.y < -0.0001) || view.start.y < height) { discard; }
+  let surface = view.start + viewRay * ((height - view.start.y) / viewRay.y);
+  let waterClip = sceneProject(surface);
+  let depth = sceneDepthAt(uv);
+  let floorPoint = sceneWorldAt(uv, max(depth, 0.000001));
+  // The pixel's one depth may be of something nearer than the water, at an edge that covers part of the pixel: the
+  // samples left to the water take what is behind it as it is, with no foam.
+  let nearer = waterClip.z <= depth * waterClip.w;
+
+  let waves = water.sky.w;
+  let time = frame.time.x;
   let ripple = vec2f(
-    sin(dot(surface.xz, vec2f(2.4, 1.35)) + c.time * 1.7) + 0.4 * cos(5.3 * surface.z - c.time),
-    cos(dot(surface.xz, vec2f(-1.6, 3.2)) - c.time * 1.3) + 0.35 * sin(7.5 * surface.x + c.time * 2.2)
-  ) * c.params.environment.w;
+    sin(dot(surface.xz, vec2f(2.4, 1.35)) + time * 1.7) + 0.4 * cos(5.3 * surface.z - time),
+    cos(dot(surface.xz, vec2f(-1.6, 3.2)) - time * 1.3) + 0.35 * sin(7.5 * surface.x + time * 2.2)
+  ) * waves + waterRings(surface.xz);
   let normal = normalize(vec3f(ripple.x, 1.0, ripple.y));
-  let floorPoint = sceneWorldAt(c.uv, depth);
-  let contact = max(0.0, waterPlane.x - floorPoint.y);
+  let contact = max(0.0, height - floorPoint.y);
   // Through this much water the least absorbed channel keeps under 1/1024 of the bed's light (ln 1024 = 6.93), so a
   // longer path changes nothing visible. It bounds the optical thickness and the refracted tap where the bed is far
-  // or missing; without absorption, at 69 km.
-  let absorption = c.params.extinction.xyz;
+  // or missing; without absorption, at 69 km. A water told its depth is cut there as well.
+  let absorption = water.extinction.xyz;
   let opaque = 6.93 / max(min(absorption.x, min(absorption.y, absorption.z)), 0.0001);
-  let path = min(opaque, length(floorPoint - surface));
-  var bottom = hdr;
-  var thickness = path;
   // Refract towards the normal. A tap across the shoreline or on a foreground object is invalid.
   let bent = refract(viewRay, normal, 0.75019);
+  let told = water.scatter.w / max(-bent.y, 0.05);
+  let deepest = min(opaque, told);
+  let path = min(deepest, length(floorPoint - surface));
+  let bedMissing = depth <= 0.0 && water.scatter.w < 1e29;
+  var bottom = sceneColorAt(uv);
+  if (bedMissing) { bottom = vec3f(0.0); }
+  var thickness = path;
+  if (nearer) { thickness = 0.0; }
   let bedClip = sceneProject(surface + bent * path);
-  if (waterPlane.z > 0.0 && bedClip.w > 0.0) {
+  if (!nearer && !bedMissing && water.plane.z > 0.0 && bedClip.w > 0.0) {
     // Treat a sample less than half as deep as foreground. Test the
     // final tap too, since a narrow object may fall between the search steps.
-    let limit = waterPlane.x - 0.5 * contact;
-    let delta = (bedClip.xy / bedClip.w - c.uv) * waterPlane.z;
-    let tap = c.uv + waterOffset(c.uv, delta, texel, limit);
+    let limit = height - 0.5 * contact;
+    let delta = (bedClip.xy / bedClip.w - uv) * water.plane.z;
+    let tap = uv + waterOffset(uv, delta, texel, limit);
     let sampleDepth = sceneDepthAt(tap);
     let bed = sceneWorldAt(tap, sampleDepth);
     if (waterEdge(tap) > 0.002 && sampleDepth > 0.0 && sceneWorldAt(tap, waterNearest(tap, texel, sampleDepth)).y < limit) {
       bottom = sceneColorAt(tap);
-      thickness = min(opaque, length(bed - surface));
+      thickness = min(deepest, length(bed - surface));
     }
   }
   let transmittance = exp(-absorption * thickness);
-  let sky = c.params.environment.xyz;
-  let scatter = sky * vec3f(0.04, 0.23, 0.21);
-  let body = bottom * transmittance + scatter * (vec3f(1.0) - transmittance);
+  let body = bottom * transmittance + water.scatter.xyz * (vec3f(1.0) - transmittance);
   let incidence = clamp(dot(-viewRay, normal), 0.0, 1.0);
-  let fresnel = waterPlane.w + (1.0 - waterPlane.w) * pow(1.0 - incidence, 5.0);
-  let foamWidth = c.params.extinction.w;
+  let f0 = water.plane.w;
+  let fresnel = f0 + (1.0 - f0) * pow(1.0 - incidence, 5.0);
+  let foamWidth = water.extinction.w;
   var foam = 0.0;
-  if (foamWidth > 0.0 && depth > 0.0) {
-    foam = 1.0 - smoothstep(0.0, foamWidth * (1.0 + 0.2 * sin(surface.x * 17.0 + c.time)), contact);
+  if (foamWidth > 0.0 && depth > 0.0 && !nearer) {
+    foam = 1.0 - smoothstep(0.0, foamWidth * (1.0 + 0.2 * sin(surface.x * 17.0 + time)), contact);
   }
-  // The reflection's share of the pixel. Under 1/32, as looking steeply down at plain water, the sky stands in for the
-  // march; up to 1/16 the march fades in. The pixel moves by at most 0.034 of the difference between the reflected
-  // surface and the sky, and no edge marks the switch.
+  // The reflection's share of the pixel. Under 1/32, as looking steeply down at plain water, the surroundings stand in
+  // for the march; up to 1/16 the march fades in. No edge marks the switch.
   let share = fresnel * (1.0 - foam);
-  var reflected = sky;
-  if (share > 0.03125) {
-    let marched = waterReflection(surface, reflect(viewRay, normal), waterPlane.y, sky, texel);
-    reflected = mix(sky, marched, smoothstep(0.03125, 0.0625, share));
+  let ray = reflect(viewRay, normal);
+  var reflected = waterMirrored(surface, ray);
+  if (share > 0.03125 && water.plane.y > 0.0) {
+    let marched = waterReflection(surface, ray, water.plane.y, reflected, texel);
+    reflected = mix(reflected, marched, smoothstep(0.03125, 0.0625, share));
   }
-  return mix(mix(body, reflected, fresnel), vec3f(0.87, 0.94, 0.96), foam);
+  return vec4f(mix(mix(body, reflected, fresnel), vec3f(0.87, 0.94, 0.96), foam), 1.0);
+}
+
+// What a pixel that starts under the water keeps of the scene behind it: the water between the near plane and the
+// first of the surface, a side or the bed.
+fn waterBehind(uv: vec2f) -> vec3f {
+  let view = waterViewRay(uv);
+  let start = view.start;
+  let viewRay = view.direction;
+  let height = water.plane.x;
+  if (!(start.y < height) || !(dot(viewRay, viewRay) > 0.0) || !waterInside(start.xz)) { return vec3f(1.0); }
+  let hit = sceneWorldAt(uv, max(sceneDepthAt(uv), 0.000001));
+  var submerged = waterBound(length(hit - start), height - start.y, -viewRay.y);
+  submerged = waterExit(start.xz, viewRay.xz, submerged);
+  return exp(-water.extinction.xyz * submerged);
+}
+
+// Blended as scene × transmittance.
+@fragment
+fn fs_under_absorb(v: FullscreenOut) -> @location(0) vec4f {
+  return vec4f(waterBehind(v.uv), 1.0);
+}
+// Added to it.
+@fragment
+fn fs_under_haze(v: FullscreenOut) -> @location(0) vec4f {
+  return vec4f(water.scatter.xyz * (vec3f(1.0) - waterBehind(v.uv)), 0.0);
 }
 `;
 export default water;

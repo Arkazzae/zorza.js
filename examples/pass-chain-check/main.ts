@@ -3,10 +3,11 @@
 // together, a portal and the canvas view do not depend on their order, and the targets go with the scene.
 // node tools/build.ts && node tools/gpu-pass.ts --only pass-chain-check --frames 3
 import {
-  createEngine, createWater, lookAt, type Engine, type SceneContent, type SceneOptions, type ScreenHookDesc, type ScreenPassDesc,
+  createEngine, lookAt, type Engine, type SceneContent, type SceneOptions, type ScreenHookDesc, type ScreenPassDesc,
 } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/geometry.ts';
 import { contactLighting } from '../../src/materials/interior.ts';
+import { createWaters } from '../../src/water/index.ts';
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -134,9 +135,9 @@ async function waterAndContact(engine: Engine, canvas: HTMLCanvasElement): Promi
   const contact: ScreenHookDesc = contactLighting();
   const params = { contact: [14, 1.2, 1.6, 0] };
   const draw = async (water: boolean, lit: boolean, reflections = true): Promise<Uint8ClampedArray> => {
-    const w = water ? createWater({ bounds: [-4, -4, 4, 4], height: 0, waves: 0, reflectance: 0.6, reflections }) : null;
-    const scene = await engine.createScene(w === null ? content : { ...content, water: w },
+    const scene = await engine.createScene(content,
       lit ? { screen: contact, screenParams: params } : {});
+    if (water) await createWaters(scene, [{ bounds: [-4, -4, 4, 4], height: 0, waves: 0, reflectance: 0.6, reflections }]);
     for (let i = 0; i < 3; i++) engine.frame(scene, camera, 16 * i);
     const pixels = readCanvas(canvas);
     scene.destroy();

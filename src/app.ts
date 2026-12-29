@@ -79,7 +79,7 @@ export async function createApp3D<K extends string = never>(
     engineOptions.gpu = snapshot(engineOptions.gpu, ['powerPreference', 'disableFeatures']);
   }
   if (setup) {
-    for (const key of ['meshes', 'materials', 'textures', 'lights', 'statics', 'models', 'lightmaps', 'water']) {
+    for (const key of ['meshes', 'materials', 'textures', 'lights', 'statics', 'models', 'lightmaps']) {
       if (key in setup) fail(`createApp3D: scene.${key} belongs in the content passed to engine.createScene`);
     }
   }

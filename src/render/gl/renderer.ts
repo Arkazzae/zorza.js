@@ -861,6 +861,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const volumes = scene.volumes;
       const drawVolumes = volumes?.prepare(camera) === true;
       if (fx !== null) fx.prepare(camera, t);
+      // Before the split is decided: a water in view asks for it.
+      const wet = scene.water?.prepare(camera, view, t.time);
       const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
       let uploadBytes = dyn.uploadBytes + (fx !== null ? fx.uploadBytes : 0);
       if (volumes !== undefined) { uploadBytes += volumes.uploadBytes; volumes.uploadBytes = 0; }
@@ -998,12 +1000,14 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         // Part A ends where the glass begins, with the opaque sets (the glass shows them): its colour over the rendered
         // rectangle into opaqueColor, resolved under MSAA. Part B goes on in the same framebuffer, its samples kept.
         if (opaque !== null) blitScene(opaqueFbo, gl.COLOR_BUFFER_BIT, rw, rh);
-        if (wantsDepth || drawVolumes) {
+        if (wantsDepth || drawVolumes || wet) {
           // The depth samples as the context resolves them (gl/dof.ts: WebGPU keeps the nearest), so a soft particle's
           // fade may differ at an antialiased edge.
           opaqueDepth = resolveOpaqueDepth(rw, rh);
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
+        // The waters, over part A's picture and depth; what glass and volumes read after them holds them too.
+        if (wet) scene.water!.draw(drawFbo!, opaque, opaqueDepth, resolveOpaqueDepth, scene.environment.cube.handle, rw, rh, glassInView && opaqueFbo);
         // Rough glass in view reads opaqueColor's smaller levels (forward-pass.ts prepareSplit's glassMips).
         if (!skip && roughSeen && programs.glassMip !== null) {
           drawGlassMips(opaque!, rw, rh);

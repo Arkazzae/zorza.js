@@ -73,6 +73,7 @@ import {
 import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } from './output-pass.ts';
 import { initDepthResolve } from './post-depth-pass.ts';
 import type { ScreenChain } from './screen-chain.ts';
+import type { WebGpuWater } from './water-webgpu.ts';
 import type { SceneScreen } from './screen-output.ts';
 import type { ScreenHookDef, ScreenHookDesc } from './screen-hooks.ts';
 import type { ScreenChainPlan } from './screen-chain-plan.ts';
@@ -473,6 +474,8 @@ export interface RenderScene {
   occlusion?: typeof executeForwardPass;
   /** Set by createDecals (zorzajs/decals): makes its buffer what this frame's camera draws; views of `mask` only. */
   decals?: (camera: Camera, view?: { readonly mask: number }) => void;
+  /** Set by createWaters (zorzajs/water); null while it loads. */
+  water?: WebGpuWater | null;
   /** Colour attachment format shared by the scene's pipelines and bundles. */
   readonly colorFormat: GPUTextureFormat;
   /** The scene's GPU memory scope (a child of the renderer's): everything the scene created, released by releaseRenderScene. */
@@ -1267,7 +1270,11 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const volumes = scene.volumes;
   updateCameraSize(camera, w, h);
   // The scene depth is wanted by the screen hook, or by a read that waits (zorzajs/readback).
-  const hookDepth = scene.onFrame?.(r, view) || (scene.screen?.values.def.depth === true && !view?.texture && !output);
+  // A water in view reads the opaque depth; its prepare asks for the split the depth and colour come from.
+  const wet = scene.water?.prepare(camera, view, t.time);
+  // A camera view's post chain made no depth resolve for a water that came after it.
+  if (wet && r.post.depth === null && r.forward.sampleCount > 1) r.post.depth = scene.water!.resolve();
+  const hookDepth = scene.onFrame?.(r, view) || wet || (scene.screen?.values.def.depth === true && !view?.texture && !output);
   const drawVolumes = volumes?.prepare(camera) === true;
   // Straight into the canvas (direct-pass.ts) when the scene can and nothing this frame needs the HDR scene colour: no
   // camera view or bench output, screen hook, background, particles, line set, glass, split request or post effect, full render
@@ -1388,6 +1395,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView, glassMipPipeline,
       overVolume, chain?.plan.beforeVolumes);
     r.fpass.late = fx;
+    r.fpass.water = scene.water;
     r.fpass.lines = scene.lines;
     r.fpass.lineMask = view === undefined ? -1 : view.mask | 0;
     if (r.post.outputDirty) {
