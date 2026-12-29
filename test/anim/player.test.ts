@@ -450,3 +450,13 @@ test("stop() holds under a graph whose '*' transitions would fire again, and a w
     assert.equal(state(), 'moving', 'the trigger waited');
   }
 });
+
+test('a graph that is not whole is refused by name, not with a TypeError', () => {
+  const { heroes: [hero] } = setup();
+  const refused = (desc: unknown, message: RegExp): void => { assert.throws(() => hero.setGraph(desc as GraphDesc), (e: Error) => !(e instanceof TypeError) && message.test(e.message)); };
+  refused({ layers: [{}] }, /setGraph: model 'hero': layer 0 needs \{ states/);
+  refused({ layers: [null] }, /layer 0 needs \{ states/);
+  refused({ layers: [{ states: { idle: 'walk' } }, {}] }, /layer 1 needs \{ states/);
+  refused({ layers: [{ states: { idle: null } }] }, /layer 0 state 'idle' needs a clip name or a motion/);
+  assert.throws(() => compileGraph({ layers: [{ states: { idle: null } }] } as unknown as GraphDesc, skel, [A]), /graph: layer 0 state 'idle'/);
+});

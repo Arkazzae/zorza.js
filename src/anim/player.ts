@@ -24,7 +24,7 @@ import { fail } from '../core/assert.ts';
 import { createClip, type AnimClip } from './clip.ts';
 import { EVENT_CLIP } from './events.ts';
 import {
-  compileGraph, startCrossfade, EASE_SMOOTH, PARAM_TRIGGER,
+  checkLayers, compileGraph, startCrossfade, EASE_SMOOTH, PARAM_TRIGGER,
   type AnimGraph, type EventDesc, type GraphDesc, type GraphInstance, type LayerDesc,
 } from './graph.ts';
 import type { Skeleton } from './skeleton.ts';
@@ -213,6 +213,7 @@ function graphFor(model: AnimModel, desc: GraphDesc): CompiledGraph {
   }
   const events = desc.events ?? [];
   checkEvents(model.name, events);
+  checkLayers(desc.layers, `setGraph: model '${model.name}'`);
   const [first, ...rest]: readonly LayerDesc[] = desc.layers;
   if (REST in first.states) fail(`setGraph: model '${model.name}': a state name may not start with a NUL`);
   const firstState = Object.keys(first.states)[0];

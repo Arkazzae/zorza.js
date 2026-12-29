@@ -379,7 +379,20 @@ function layerMask(skel: Skeleton, mask: NonNullable<LayerDesc['mask']>, lname: 
   return Float32Array.from(mask);
 }
 
+/** @internal Refuses a layer without states and a state without a motion, which would end in a TypeError further on. */
+export function checkLayers(layers: readonly LayerDesc[], where: string): void {
+  for (let li = 0; li < layers.length; li++) {
+    const layer = layers[li] as LayerDesc | null | undefined, states: unknown = layer?.states;
+    if (states === null || typeof states !== 'object') fail(`${where}: layer ${li} needs { states: { … } }`);
+    for (const name in states) {
+      const state = (states as Record<string, unknown>)[name];
+      if (state === null || (typeof state !== 'string' && typeof state !== 'object')) fail(`${where}: layer ${li} state '${name}' needs a clip name or a motion`);
+    }
+  }
+}
+
 export function compileGraph(desc: GraphDesc, skel: Skeleton, clips: ClipSet): AnimGraph {
+  checkLayers(desc.layers, 'graph');
   const getClip = clipLookup(clips);
   for (const c of new Set([...(Array.isArray(clips) ? clips : clips instanceof Map ? [...clips.values()] : Object.values(clips))])) {
     if ((c as AnimClip).jointCount !== skel.jointCount) fail(`graph: clip '${(c as AnimClip).name}' was built for another skeleton`);
