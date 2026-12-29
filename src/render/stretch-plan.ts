@@ -15,8 +15,10 @@ import type { StretchOptions, StretchPlan } from './forward-variants.ts';
  * `own`, SceneOptions.stretch's list, again after (renderer.ts), so the game's spawns of them are refused as on GL.
  */
 export function buildStretchPlan(
-  content: ResolvedContent, opts: StretchOptions, readsTargets: ((m: number) => boolean) | null, hooked: boolean,
+  content: ResolvedContent, opts: StretchOptions & { readonly hooks?: unknown; readonly shaders?: unknown }, readsTargets: ((m: number) => boolean) | null,
 ): StretchPlan {
+  // As renderer.ts's hookMap: with an empty list the scene has no hook, and its meshes with attributes stay instanced.
+  const hooked = [opts.hooks, opts.shaders].some((list) => Array.isArray(list) && list.length > 0);
   for (const [i, s] of content.statics.entries()) checkStaticScale(s.scale, i);
   const { listed, twins } = stretchMeshes(content, opts.stretch, readsTargets !== null && opts.mergeStatics !== false, hooked);
   const own = readsTargets === null ? undefined : listed.slice();
