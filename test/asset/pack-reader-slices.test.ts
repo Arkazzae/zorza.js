@@ -19,6 +19,10 @@ function model(name: string): { file: string; bytes: Uint8Array } {
   return { file: `${name}.glb`, bytes: g.glb() };
 }
 
+/** A page that draws, which is where the reader pauses. */
+const page = { hidden: false };
+Object.assign(globalThis, { document: page });
+
 const bytes = buildPack(Array.from({ length: 6 }, (_, i) => model(`m${i}`)), { codecs: nodeCodecs }).bytes;
 
 /** Reads every section of two packs at once, on a clock that moves `step` ms a reading, and counts the reader's pauses. */
@@ -50,6 +54,26 @@ test('a pause comes once 8 ms of sections have gone by, not between each', async
   // One reading a section at 1 ms and one after a pause: a pause every ninth section.
   const { count, sections } = await pauses(t, 1);
   assert.ok(count >= Math.floor(sections / 10) && count <= Math.ceil(sections / 8), `${count} pauses for ${sections} sections`);
+});
+
+test('a tab that turns hidden halfway stops pausing, and a page without a document never does', async (t) => {
+  clock += 1e6;
+  t.mock.method(performance, 'now', () => (clock += 9));
+  const pack = await openPack(bytes);
+  const real = globalThis.setTimeout;
+  let timers = 0;
+  const half = pack.toc.sections.length / 2;
+  t.mock.method(globalThis, 'setTimeout', (resume: () => void) => {
+    if (++timers === half) page.hidden = true;
+    return real(resume);
+  });
+  await Promise.all(pack.toc.sections.map((_, i) => pack.section(i)));
+  assert.equal(timers, half);
+  Object.assign(globalThis, { document: undefined });
+  await Promise.all((await openPack(bytes)).toc.sections.map((_, i) => pack.section(i)));
+  assert.equal(timers, half);
+  Object.assign(globalThis, { document: page });
+  page.hidden = false;
 });
 
 test('a section that fails does not hold up the ones behind it', async () => {

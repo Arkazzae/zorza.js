@@ -75,7 +75,7 @@ Opens a pack held in memory. Raw sections are views on `buffer`, with no copy. A
 
 `OpenPackOptions` has `verify`. `StreamPackOptions` adds `onSection` and `onProgress`, and `fetchPackStream` also takes `init`, the options of its `fetch`. Sections arrive and are decoded in file order.
 
-Decoding gives the page its thread back: once sections have decoded for 8 ms, the next one waits for a task of its own. One section decodes at a time. A hidden tab's timers run about once a second, so a load there takes longer.
+Decoding gives a visible page its thread back: once sections have decoded for 8 ms, the next one waits for a task of its own. One section decodes at a time. A hidden tab, a worker and Node never wait.
 
 ## Placing models
 
