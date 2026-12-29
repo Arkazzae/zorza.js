@@ -1,13 +1,13 @@
 // Camera views in an editable scene (RFC 22 with views.ts): what a scene edit may do there. A scene build records, from
 // its own content, which materials sample each view target (TextureDesc.target) and the visibility bits of the statics
-// drawing with them (content-defaults.ts noteViewTargets), and a view list is planned against that. An edit keeps it
+// drawing with them (view-notes.ts noteViewTargets), and a view list is planned against that. An edit keeps it
 // true: the materials it adds that sample a target are recorded as the build records its own, so instances spawned or
 // switched to them note their bits, the upscaler marks their pixels and a temporal view samples them without its jitter
 // (view-unjitter.ts unjitterAdded); and the statics it adds note their visibility bits as an instance does. Targets stay
 // the scene's: an edit cannot release or replace one. Both appliers run the check when they prepare an edit.
 
 import { fail } from '../core/assert.ts';
-import { targetSlots } from './content-defaults.ts';
+import { targetSlots } from './view-notes.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import type { MaterialDesc, MeshDesc, TextureDesc } from '../scene-contract/content-types.ts';
 import { DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
@@ -44,7 +44,7 @@ export function checkHeldTextureEdit(plan: EditPlan, textures: object, descs: re
   }
 }
 
-/** Bit t: `m` samples the scene's view target t in one of targetSlots (content-defaults.ts noteViewTargets). */
+/** Bit t: `m` samples the scene's view target t in one of targetSlots (view-notes.ts noteViewTargets). */
 function targetBitsOf(m: MaterialDesc, targets: Targets): number {
   const sampled = targetSlots(m);
   let bits = 0;
