@@ -1289,7 +1289,9 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const wet = scene.water?.prepare(camera, view, t.time);
   // A camera view's post chain made no depth resolve for a water that came after it.
   if (wet && r.post.depth === null && r.forward.sampleCount > 1) r.post.depth = scene.water!.resolve();
-  const hookDepth = scene.onFrame?.(r, view) || wet || (scene.screen?.values.def.depth === true && !view?.texture && !output);
+  // The screen hook's own pass has a condition of its own: a water or a read that waits wants the depth, not the hook.
+  const hooked = scene.screen?.values.def.depth === true && !view?.texture && !output;
+  const hookDepth = scene.onFrame?.(r, view) || wet || hooked;
   const drawVolumes = volumes?.prepare(camera) === true;
   // Straight into the canvas (direct-pass.ts) when the scene can and nothing this frame needs the HDR scene colour: no
   // camera view or bench output, screen hook, background, particles, line set, glass, split request or post effect, full render
@@ -1313,7 +1315,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     targets.canvasWidth = 0;
   }
   // A depth hook's pass (screen-depth-pass.ts) reads a copy of the scene colour, made with the targets.
-  const screenPass = hookDepth && scene.screen?.depthPass || null;
+  const screenPass = hooked && scene.screen!.depthPass || null;
   if (screenPass && !targets.screenHook) {
     targets.screenHook = true;
     targets.canvasWidth = 0;
