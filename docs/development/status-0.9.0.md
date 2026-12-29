@@ -288,8 +288,8 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G24 Dynamic resolution while a level loads | addition | partial | Not reproducible at dev 8a7edbc2: 720 frames of the same level at scale 1, longest 4.63 ms. A test that the scale climbs again is in work. |
 | G25 A tier with single settings changed | addition | done | `createEngine({ tier, knobs })` changes [single settings of a tier](../guides/post-processing-and-quality.md): [check page](../../examples/knobs-check/main.ts). |
 | G26 One neutral colour table for the engine | addition | absent | [Each view list](../../src/render/post-chain.ts) computes its own. |
-| G27 A game's own film curve | addition | absent | The same need as row S18: [tone mappers](../../src/render/material-layout.ts) are a fixed list, and no pass stage sees the picture between bloom and the curve. |
-| G28 Strength of automatic exposure | addition | absent | [Its settings](../../src/render/post-settings.ts) have a compensation, limits and speeds; the correction is always full. |
+| G27 A game's own film curve | addition | done | [`createFilmCurve`](../reference/api/tone.md) of `zorzajs/tone` draws a tone curve of the game's own after bloom, on both backends: [check page](../../examples/tone-check/main.ts). |
+| G28 Strength of automatic exposure | addition | done | [`createExposureMeter`](../reference/api/tone.md) corrects the exposure by a chosen part and can weigh the middle of the picture more: [check page](../../examples/tone-check/main.ts). |
 | G29 A clip plane for a camera view | addition | absent | [A view](../../src/scene-contract/views.ts) leaves out whole placements by their mask, so a mirror in the floor of a merged building sees the floor's underside. |
 | G30 Particles in scenes with several views | addition | done | [Particles](../reference/api/particles.md#camera-views) move once a frame and are culled, sorted and drawn for each view's camera, checked on [a GPU page](../../examples/views-particles-check/main.ts) on both backends. |
 | G31 Edits that add hooks with 3D or array textures | addition | done | An edit adds materials whose hook samples the scene's typed textures: [check page](../../examples/edit-sources-check/main.ts). |
@@ -304,7 +304,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G40 WebGL 2 GPU time | addition | partial | WebGL 2 draws the sun's [static casters](../../src/render/gl/shadows.ts) again every frame, 11.7 M triangles against 2.0 M on WebGPU in one view of the game. The rest is shading, not yet split. |
 | G41 A first-person layer in the world's light | addition | absent | The same need as row S8: [a view](../../src/scene-contract/views.ts) cannot lie over another with fresh depth, a field of view of its own and the colour kept. |
 | G42 Values from a surface hook to its light hook | addition | done | [`SurfaceHookIn.custom`](../reference/api/shaders-and-hooks.md) hands two numbers from the surface function to the light function. |
-| G43 Light channels of a live instance | addition | absent | `lightMask`, `visibility` and `castShadows` are options of [`scene.add`](../../src/scene/instance.ts) with no setter on the instance. |
+| G43 Light channels of a live instance | addition | done | `lightMask`, `visibility` and `castShadows` of an [object](../reference/api/scene.md) can be written while it lives, without an allocation. |
 | G44 Depth bias of a material | addition | absent | [A material](../../src/scene-contract/content-types.ts) has none, so paint on steel is moved off its surface by hand. |
 | G45 A live fluid simulation | addition | partial | A pass reads another's last frame with `@last` and `keep` holds it over cuts; timers and 3D textures from compute are in work. |
 | G46 Scene depth in a material hook | addition | absent | Only [screen passes](../reference/api/shaders-and-hooks.md) read the depth of the scene, so a flame drawn as a mesh ends in a hard line at a wall. |
@@ -318,15 +318,15 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G55 Which lamps cast shadows | addition | done | [`createShadowDirector`](../reference/api/shadow-slots.md) chooses the lamps by distance, view, brightness and priority: [check page](../../examples/shadow-director-check/main.ts). |
 | G56 Cloth | addition | absent | [The physics](../../src/physics/index.ts) has none; only bones have [springs](../../src/anim/springs.ts). |
 | G57 Sound in rooms | addition | done | [`createRooms`](../guides/audio.md) has up to eight reverbs with a send for each sound, and asks the game what is blocked: [check page](../../examples/sound-rooms-check/main.ts). |
-| G58 Instance fields with per-axis scale | addition | absent | The same need as row S5: [dynamic draws](../../src/render/dynamic-draws.ts) refuse the two together. |
+| G58 Instance fields with per-axis scale | addition | done | The same as row S5: [fields and per-axis scale](../reference/api/scene-options.md) go together in one scene. |
 | G59 A camera view without the volumes | addition | absent | [A view](../../src/scene-contract/views.ts) chooses instances by its mask and always draws the volumes, so a mirror's picture gets the mist twice. |
 | G60 A fourth value from a screen pass | addition | done | `grade` and `display` may return four numbers into an output with alpha: [check page](../../examples/pass-chain-check/main.ts). |
-| G61 Picking in large edited worlds | addition | absent | [The picker](../../src/scene/mesh-picking.ts) leaves out statics an edit placed, visits every placement, and has no greatest distance. |
+| G61 Picking in large edited worlds | addition | done | [`scene.pick`](../reference/api/scene.md) finds placements through a tree, takes those of scene edits and has a greatest distance. |
 | S1 Hulls with an outside origin on meshes | addition | done | The side is asked from the centre of volume, in contacts, sweeps and fast motion: [tests](../../test/physics/hull-origin.test.ts). None of 720 bodies falls through, 31 did. |
 | S2 Sleep on an uneven triangle mesh | addition | done | A mesh contact keeps the points a body rests on: [tests](../../test/physics/mesh-rest.test.ts). None of 288 bodies stays awake on bumps of 4 mm, 39 did. |
 | S3 Ambient and reflection outputs of a surface hook | addition | done | `ambient` and `reflection` of [a surface hook](../reference/api/shaders-and-hooks.md), checked on [a GPU page](../../examples/surface-output-check/main.ts) on both backends. |
 | S4 Ambient light of volumes in rooms | addition | done | `ambient` of [a volume](../reference/api/volumes-and-atmosphere.md), checked on [a GPU page](../../examples/volume-ambient-check/main.ts); the march does not read irradiance grids. |
-| S5 Instance fields with per-axis scale | addition | absent | Refused in [dynamic draws](../../src/render/dynamic-draws.ts) and three other places. |
+| S5 Instance fields with per-axis scale | addition | done | One scene takes [instance fields and per-axis scale](../reference/api/scene-options.md), also on WebGL 2: [check page](../../examples/instance-stretch-check/main.ts). |
 | S6 Hooks on additive materials | addition | done | Taken from 0.9.0, checked on [a GPU page](../../examples/surface-output-check/main.ts). |
 | S7 Alpha to coverage for masks | addition | done | [`alphaToCoverage`](../guides/materials.md#softer-cut-edges) on mask materials smooths their edges with multisampling on both backends: [check page](../../examples/coverage-check/main.ts). |
 | S8 First-person layer | addition | absent | [A view](../../src/render/view-plan.ts) cannot lay a camera with its own field of view and depth over another. |
@@ -338,8 +338,8 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | S14 Volumes added to a live scene | addition | done | [`addVolume`](../reference/api/volumes-and-atmosphere.md) adds a box between two frames; [the page](../../examples/add-volume-check/main.ts) matches a scene loaded with the boxes |
 | S15 Distance curves and filters for each sound | addition | done | A sound has [a distance curve](../reference/api/modules.md), air absorption, a gain, a low-pass and a reverb send of its own. |
 | S16 One-way links and costs in route finding | addition | absent | [Polygons](../../src/navigation/index.ts) connect by shared edges, at one cost. |
-| S17 Clips that are already differences | addition | absent | [Clips](../../src/anim/clip.ts) fill missing joints from the rest pose. |
-| S18 A game's own tone curve, and Vite's dev server | addition | absent | [Tone mappers](../../src/render/material-layout.ts) are a fixed list; the docs do not name the Vite option a late import needs. |
+| S17 Clips that are already differences | addition | done | `createClip` takes `{ additive: true }` for [keys that are differences](../guides/animation.md), and additive layers add them as they are. |
+| S18 A game's own tone curve, and Vite's dev server | addition | done | The tone curve is row G27. The [install page](../start/installing.md) names the setting of Vite's dev server. |
 
 ## Cannot be checked on this host
 
