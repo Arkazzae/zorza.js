@@ -32,10 +32,10 @@ import {
   MOVER_MORPH, MOVER_SKINNED, MOVER_STRETCH, TAA_MOVERS_FRAGMENT_GLSL, TAA_MOVERS_HOOK_ANCHOR, TAA_MOVERS_MAIN_ANCHOR,
   taaMoversVertexGlsl, UNIT_PREV_BLOCKS, UNIT_PREV_JOINTS, UNIT_PREV_TRANSFORMS,
 } from '../../../shaders/gl/taa-movers.glsl.ts';
-import { MORPH_VERTEX_SAMPLERS, START_VERTEX_SAMPLERS, UNIT_MATERIALS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS } from '../../../shaders/gl/forward.glsl.ts';
+import { MORPH_VERTEX_SAMPLERS, START_VERTEX_SAMPLERS, UNIT_HOOK_TEXTURES, UNIT_MATERIALS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS } from '../../../shaders/gl/forward.glsl.ts';
 import { glHookTools } from './hook-tools-gl.ts';
 import type { HookDef } from '../hooks.ts';
-import { D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
+import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
 import type { RenderState } from '../render-states.ts';
 import { STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
 import { I_TRANSFORM, INSTANCE_FLOATS } from '../instance-layout.ts';
@@ -280,6 +280,8 @@ async function linkGlTaa(owner: GlOwner, programs: GlPrograms, s: GlTaaShared): 
  */
 export async function createGlTaa(
   owner: GlOwner, mem: GpuMemory, settings: PostSettings, programs: GlPrograms, report: (message: string) => void, cancelled: () => boolean,
+  /** What a hooked mover's draw binds for a texture its material gives none, as the forward does. */
+  white: GlTexture,
 ): Promise<GlTaa | null> {
   const s = shareGlTaa(owner, programs, report, cancelled);
   try {
@@ -297,7 +299,7 @@ export async function createGlTaa(
     for (const [label, size] of [['taa velocity params', TAA_VELOCITY_PARAMS.size], ['taa params', TAA_PARAMS.size], ['taa movers view', TAA_MOVERS_VIEW.size]] as const) {
       buffers.push(createGlBuffer(owner, mem, label, size, owner.gl.UNIFORM_BUFFER));
     }
-    return buildGlTaa(owner, mem, settings, programs, s, buffers[0], buffers[1], buffers[2]);
+    return buildGlTaa(owner, mem, settings, programs, s, buffers[0], buffers[1], buffers[2], white);
   } catch (error) {
     for (const b of buffers) release(mem, b);
     leaveGlTaa(owner, programs, s, owner.lost);
@@ -354,6 +356,8 @@ function finishMover(gl: WebGL2RenderingContext, s: StartedProgram, kind: number
     instances: 0, transforms: 1, drawOrder: 2, joints: 3, prevTransforms: UNIT_PREV_TRANSFORMS, prevJoints: UNIT_PREV_JOINTS,
     morphDeltas: UNIT_MORPH_DELTAS, morphBlocks: UNIT_MORPH_BLOCKS, prevBlocks: UNIT_PREV_BLOCKS, materials: UNIT_MATERIALS,
   };
+  // A vertex hook's textures, on the units the forward binds them to.
+  hook?.textures.forEach((name, k) => { units[name] = UNIT_HOOK_TEXTURES + k; });
   for (const [name, unit] of Object.entries(units)) {
     const at = gl.getUniformLocation(program, name);
     if (at !== null) gl.uniform1i(at, unit);
@@ -369,7 +373,7 @@ function finishMover(gl: WebGL2RenderingContext, s: StartedProgram, kind: number
 
 function buildGlTaa(
   owner: GlOwner, mem: GpuMemory, settings: PostSettings, programs: GlPrograms, s: GlTaaShared, velocityParams: GlBuffer,
-  resolveParams: GlBuffer, moversParams: GlBuffer,
+  resolveParams: GlBuffer, moversParams: GlBuffer, white: GlTexture,
 ): GlTaa {
   const gl = owner.gl;
   const velocityProgram = s.velocity!, resolveProgram = s.resolve!, sampler = s.sampler!;
@@ -625,6 +629,15 @@ function buildGlTaa(
       if (q !== p) {
         p = q; gl.useProgram(q.program); first = -1; base = -1;
         if (q.stretchBase !== null) gl.uniform1ui(q.stretchBase, stretchBase);
+      }
+      if (moves) {
+        const mg = scene.materials.bindGroups[d[o + D_BIND_GROUP]];
+        for (let t = 0; t < mg.hookTextures.length; t++) {
+          const h = mg.hookTextures[t] ?? white;
+          gl.activeTexture(gl.TEXTURE0 + UNIT_HOOK_TEXTURES + t);
+          gl.bindTexture(h.target ?? gl.TEXTURE_2D, h.handle);
+          gl.bindSampler(UNIT_HOOK_TEXTURES + t, mg.sampler);
+        }
       }
       // gl/vertex.ts bindVao's key: one vertex array per stream, layout and index format.
       const k = (stream * 2 + l) * 2 + f;
