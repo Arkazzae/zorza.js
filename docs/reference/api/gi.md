@@ -262,7 +262,9 @@ Zero moments on both X lobes exclude a probe from interpolation. The receiver di
 
 `scene.irradianceGridCaps` reports support, probe count, visibility mode, resident bytes and cumulative uploaded bytes. A missing or destroyed grid reports `null`. If the grid or stock programs exceed backend limits, the scene keeps ordinary lighting and reports `supported: false` with a reason.
 
-`scene.updateIrradianceGrid` throws for a missing, destroyed or unsupported grid. It validates the entire range before copying synchronously. Supply complete probes starting at `firstProbe` (default 0). Include visibility if the original grid has it. Bounds, dimensions and visibility mode stay fixed.
+`scene.updateIrradianceGrid` throws for a missing, destroyed or unsupported grid. It validates the entire range before copying synchronously. Supply complete probes starting at `firstProbe` (default 0). Include visibility if the original grid has it. Dimensions and visibility mode stay fixed.
+
+From 0.9.0 an update can carry new `bounds`, which move the grid, for example to the next zone of a streamed level. It must replace every probe, and probes without new `offsets` return to their lattice points. In a set, name the grid with `gridId`; the grid's header and probes are uploaded together.
 
 Omitting `offsets` preserves previous positions. Include them whenever a live producer can move probes. See [Updating](#updating) for array lengths and `probeCount`.
 
