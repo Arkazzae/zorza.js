@@ -182,8 +182,7 @@ export interface GlRenderScene {
   readonly lights: LightList<GlTable>;
   /** Shadow views, atlas and their per-frame state. */
   readonly shadows: GlShadows;
-  /** The light culling mode Scene.lightCulling reads and writes: the GL programs always walk the flat list. */
-  /** The light lookup; `build` and `layer` in a scene with clusters (gl/clusters.ts). */
+  /** The light culling mode Scene.lightCulling reads and writes, with `build` and `layer` in a scene with clusters. */
   readonly clusters: { mode: LightCulling } & Partial<import('./clusters.ts').GlClusters>;
   readonly layers: Float32Array;
   joints: Float32Array;

@@ -99,8 +99,7 @@ async function run(): Promise<void> {
   const lights = await shoot(engine, diagnostics, 'lightCount', lit, camera);
   // World (4, 4) is 64 pixels right of and above the centre.
   const spots = [at(lights, 192, 64), at(lights, 64, 192), at(lights, 128, 128)];
-  check(backend === 'webgpu' ? 'five lights in one cluster give five' : 'WebGL 2 walks every local light: six everywhere',
-    backend === 'webgpu' ? spots[0] === 5 && spots[1] === 1 && spots[2] === 0 : spots.every(v => v === 6), { spots: spots.join(' ') });
+  check('five lights in one cluster give five', spots[0] === 5 && spots[1] === 1 && spots[2] === 0, { spots: spots.join(' ') });
   lit.destroy();
 
   // A 256-texel texture over 64 pixels is level 2, over 128 pixels level 1.
