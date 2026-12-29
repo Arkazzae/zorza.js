@@ -3,6 +3,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildAlignedMesh, buildAlignedMeshes } from '../../src/asset/aligned-mesh.ts';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { createEngine, type Scene, type SceneContent } from '../../src/engine.ts';
 import { loadPositionGrid } from '../../src/render/vertex-layout.ts';
@@ -106,4 +107,15 @@ test('updateMesh and replaceMesh take a mesh with a step, and keep what it is cu
     await publish(engine, scene, (e) => e.replaceMesh(0, triangle([10, 0, 0, 16, 0, 0, 16, 2, 0])), clock);
     assert.deepEqual(sphere().slice(0, 3), [13, 1, 0], backend);
   });
+});
+
+test('a static grid mesh with one of boundsMin and boundsMax is refused by name', async () => {
+  for (const backend of ['webgpu', 'webgl2'] as const) {
+    const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const engine = await createEngine(fake?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas, { backend });
+    try {
+      const mesh = { ...buildMesh({ name: 'a', positions: [0, 0, 0, 1, 0, 0, 1, 1, 0], indices: [0, 1, 2] }), positionStep: 0.01, boundsMin: [0, 0, 0] as [number, number, number] };
+      await assert.rejects(engine.createScene({ meshes: [mesh], materials: [{}], statics: [{ mesh: 0 }] }), /mesh 0 \(a\): boundsMin and boundsMax need 3 numbers each/);
+    } finally { engine.destroy(); fake?.restore(); }
+  }
 });

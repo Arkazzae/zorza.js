@@ -6,8 +6,11 @@ import { gridCorner } from '../core/math/grid-corner.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import type { encodeSteps } from './vertex-layout.ts';
 
-/** On a shared grid the decode box is far wider than the mesh, whose own box stands for it in every cull. */
-export const culled = (m: MeshDesc): MeshDesc => m.positionStep && m.boundsMin ? { ...m, aabbMin: m.boundsMin, aabbMax: m.boundsMax! } : m;
+/**
+ * On a shared grid the decode box is far wider than the mesh, whose own box stands for it in every cull. A mesh with half
+ * of that box is left as it is, for the mesh arena to refuse by name: the static plan reads this first.
+ */
+export const culled = (m: MeshDesc): MeshDesc => m.positionStep && m.boundsMin && m.boundsMax ? { ...m, aabbMin: m.boundsMin, aabbMax: m.boundsMax } : m;
 
 /**
  * A grid mesh lies inside its decode box, so one moved by one pair of boxes alone is likely to leave it: it would be
@@ -24,7 +27,7 @@ export function checkMesh(m: MeshDesc, where: string, fail: (message: string) =>
 
 /** The bounds of a mesh that is moved, moved with it. */
 export const movedBounds = (m: MeshDesc, move: (v: ArrayLike<number>) => number[]): Partial<MeshDesc> | null =>
-  m.boundsMin ? { boundsMin: move(m.boundsMin), boundsMax: move(m.boundsMax!) } : null;
+  m.boundsMin && m.boundsMax ? { boundsMin: move(m.boundsMin), boundsMax: move(m.boundsMax) } : null;
 
 /**
  * For encodeSteps: a merged mesh keeps the grid of the meshes in it. Positions are rounded to multiples of the step in
