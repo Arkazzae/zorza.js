@@ -142,6 +142,8 @@ export interface PreparedEdit {
    */
   readonly slices?: number;
   readonly longestSliceMs?: number;
+  /** The statics publish spawns into the dynamic set: it needs as many free instance slots. */
+  readonly spawns?: number;
 }
 
 export interface FrameTime {
