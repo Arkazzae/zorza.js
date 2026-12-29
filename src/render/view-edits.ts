@@ -7,6 +7,7 @@
 // the scene's: an edit cannot release or replace one. Both appliers run the check when they prepare an edit.
 
 import { fail } from '../core/assert.ts';
+import { targetSlots } from './content-defaults.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import type { MaterialDesc, MeshDesc, TextureDesc } from '../scene-contract/content-types.ts';
 import { DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
@@ -42,10 +43,11 @@ export function checkHeldTextureEdit(plan: EditPlan, textures: object, descs: re
   }
 }
 
-/** Bit t: `m` samples the scene's view target t in its base colour or emissive slot (content-defaults.ts noteViewTargets). */
+/** Bit t: `m` samples the scene's view target t in one of targetSlots (content-defaults.ts noteViewTargets). */
 function targetBitsOf(m: MaterialDesc, targets: Targets): number {
+  const sampled = targetSlots(m);
   let bits = 0;
-  for (let t = 0; t < targets.length; t++) if (m.colorTexture === targets[t].index || m.emissiveTexture === targets[t].index) bits |= 1 << t;
+  for (let t = 0; t < targets.length; t++) if (sampled.includes(targets[t].index)) bits |= 1 << t;
   return bits >>> 0;
 }
 
