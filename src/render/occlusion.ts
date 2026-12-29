@@ -255,6 +255,18 @@ interface Drawn {
   next: number;
 }
 
+/** The workgroups a dispatch takes in one dimension at most (WebGPU's default maxComputeWorkgroupsPerDimension). */
+const MAX_GROUPS = 65535;
+
+/**
+ * `count` invocations of a record shader of 64 a group, in rows of at most `row` groups: more than 4,194,240 records do
+ * not fit in one. The shaders number them id.x + id.y * num_workgroups.x * 64.
+ */
+function dispatch(pass: GPUComputePassEncoder, count: number, row: number): void {
+  const groups = Math.ceil(count / 64), rows = Math.max(1, Math.ceil(groups / row));
+  pass.dispatchWorkgroups(Math.ceil(groups / rows), rows);
+}
+
 /** Groups a bundle holds at most: the steps a source's recording is spread over frames by. */
 const RECORD_GROUPS = 32;
 
@@ -273,7 +285,7 @@ export class Occlusion implements StaticCuller {
    * Fault injection for the tests that show the comparison catches holes; never set it otherwise. `stale` keeps the
    * pyramid as it is; `limit` drops every instance of a group past this many.
    */
-  readonly fault = { stale: false, limit: NONE };
+  readonly fault = { stale: false, limit: NONE, row: MAX_GROUPS };
   private readonly host: Renderer;
   private readonly scene: RenderScene;
   private readonly device: GPUDevice;
@@ -596,7 +608,7 @@ export class Occlusion implements StaticCuller {
         label: 'occlusion boxes', layout: this.pipelines.boxes,
         entries: [this.candidates, source.instances, source.transforms, source.span].map((b, binding) => ({ binding, resource: { buffer: b } })),
       }));
-      boxes.dispatchWorkgroups(Math.ceil(length / 64));
+      dispatch(boxes, length, this.fault.row);
     }
     if (boxes === undefined) return;
     boxes.end();
@@ -1047,7 +1059,7 @@ export class Occlusion implements StaticCuller {
     c.setPipeline(this.pipelines.early);
     c.setBindGroup(0, s.cull[0]);
     c.setBindGroup(1, s.read);
-    c.dispatchWorkgroups(Math.ceil(this.recordRanges.end / 64));
+    dispatch(c, this.recordRanges.end, this.fault.row);
     c.end();
 
     let p = encoder.beginRenderPass(s.earlyDesc);
@@ -1070,7 +1082,7 @@ export class Occlusion implements StaticCuller {
     c.setPipeline(this.pipelines.late);
     c.setBindGroup(0, s.cull[1]);
     c.setBindGroup(1, s.read);
-    c.dispatchWorkgroups(Math.ceil(this.recordRanges.end / 64));
+    dispatch(c, this.recordRanges.end, this.fault.row);
     c.end();
     if (this.counters || s.suspended || s.frames % SAMPLE_EVERY === 0) this.copyCounters(encoder, s);
   }

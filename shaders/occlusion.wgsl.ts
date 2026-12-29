@@ -111,8 +111,8 @@ fn hidden(c: Candidate) -> bool {
 }
 
 @compute @workgroup_size(64)
-fn cs_early(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x;
+fn cs_early(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) rows: vec3u) {
+  let i = id.x + id.y * rows.x * 64u;
   if (i >= u32(u.size.w)) { return; }
   let c = candidates[i];
   if (c.group == NONE || (c.flags & OCCLUDER) == 0u || visible[i] != 1u || admitted[c.flags & CHUNK_MASK] == 0u || !inFrustum(c)) { return; }
@@ -121,8 +121,8 @@ fn cs_early(@builtin(global_invocation_id) id: vec3u) {
 }
 
 @compute @workgroup_size(64)
-fn cs_late(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x;
+fn cs_late(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) rows: vec3u) {
+  let i = id.x + id.y * rows.x * 64u;
   if (i >= u32(u.size.w)) { return; }
   let c = candidates[i];
   if (c.group == NONE) { return; }
@@ -206,8 +206,8 @@ const SYMMETRIC = 0x2000000u;
 fn turn(q: vec4f, v: vec3f) -> vec3f { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 
 @compute @workgroup_size(64)
-fn cs_box(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x;
+fn cs_box(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) rows: vec3u) {
+  let i = id.x + id.y * rows.x * 64u;
   if (i >= span.y) { return; }
   var c = candidates[span.x + i];
   if (c.group == NONE) { return; }

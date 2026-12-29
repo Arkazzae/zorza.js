@@ -944,3 +944,34 @@ test('a suspended view that an edit leaves behind catches up between its probes'
     assert.ok(frames <= 90, `culls again after ${frames} frames`);
   });
 });
+
+test('records past what one dimension of a dispatch holds are culled in rows', async () => {
+  await withEngine(async (engine, fake) => {
+    const dispatched: number[][] = [];
+    const device = fake.device() as unknown as GPUDevice, createEncoder = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = (...args) => {
+      const encoder = createEncoder(...args), begin = encoder.beginComputePass.bind(encoder);
+      encoder.beginComputePass = (d) => {
+        const pass = begin(d), dispatch = pass.dispatchWorkgroups.bind(pass);
+        if (d?.label === 'occlusion early cull') pass.dispatchWorkgroups = (x, y = 1, z = 1) => { dispatched.push([x, y]); dispatch(x, y, z); };
+        return pass;
+      };
+      return encoder;
+    };
+    const statics = Array.from({ length: 700 }, (_, i) => at(i % 10, 0, 0));
+    const scene = await engine.createScene({ ...content(), statics }, { mergeStatics: false });
+    const culling = await createOcclusionCulling(scene);
+    const fault = (culling as unknown as { culling: { fault: { row: number } } }).culling.fault;
+    assert.equal(fault.row, 65535);
+    const camera = engine.createCamera();
+    lookAt(camera, 4, 0, 6, 4, 0, -5);
+    const last = (): number[] => { engine.frame(scene, camera, now += 16); return dispatched.at(-1)!; };
+    last();
+    const [whole, one] = last();
+    assert.equal(one, 1);
+    assert.ok(whole >= 11, `700 records are ${whole} groups of 64`);
+    fault.row = 3;
+    const [x, y] = last();
+    assert.ok(x <= 3 && y > 1 && x * y >= whole && x * y < whole + y, `${x} by ${y} for ${whole}`);
+  });
+});

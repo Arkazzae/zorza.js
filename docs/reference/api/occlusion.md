@@ -43,9 +43,9 @@ Each view first draws the solid static instances it saw last frame. It builds a 
 | Glass, volume-faded and impostor materials, hooks with `fn vertex`, custom material shaders, morphed meshes | Drawn as without the culling |
 | Camera views into the canvas (`prepareViews`, split screen) | Culled, each against its own depth, with its own history; a view's mask filters as without the culling |
 | Camera views into a texture (mirrors, screens in the world) | Drawn whole |
-| Statics that scene edits add, replace or remove | Drawn from the commit's first frame; culled once taken in, a few frames at most for a zone of chunks |
+| Statics that scene edits add, replace or remove | The statics an edit adds or records again are drawn from the commit's first frame, without a test until the culling has taken them in, at about 1 ms a frame |
 | Blended draws and dynamic instances | Drawn as without the culling. Dynamic instances hide nothing |
-| Shadows and picking | Not affected |
+| Shadows and picking | Not affected: the shadow maps are the same texel for texel |
 | WebGL 2 | Draws as without the culling. `stats.reason` is `'webgl2'` |
 
 The culling pays when the GPU spends much of the frame on static geometry that is hidden. Otherwise its passes cost more than they save. Compare `engine.stats.gpuMsMean` with and without it in your scene.

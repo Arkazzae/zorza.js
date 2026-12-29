@@ -1,13 +1,15 @@
 // zorzajs/occlusion must never change the picture. Two engines draw the same scene, one without it and one with
 // it, and every frame's canvas must be byte-identical, the first frame of the culling and the first after each change
 // included: a jump with and without engine.cut(), a slit narrower than a pixel (at an odd size, so that one sample of a pixel may see through it), a door
-// moved and removed, hooked materials, an object spawned, a lower render scale, temporal antialiasing, a view's cut, a background added and removed, glass that splits the main pass, sun shadows cast by hidden boxes, two views
+// moved and removed, hooked materials, an object spawned, a lower render scale, temporal antialiasing, a view's cut, a background added and removed, glass that splits the main pass, sun shadows cast by hidden boxes (and the shadow maps themselves, texel by texel), two views
 // taking turns, a resize to odd sizes, several commits in one frame, the culling made during play, remove(); with 4 samples (tier medium) and 1 (low). WebGL 2 draws the ordinary
 // way and says so. The last check drops every instance on purpose, to show that the comparison sees a missing object.
 import { createEngine, lookAt, type Tier } from '../../src/index.ts';
 import { createOcclusionCulling, type OcclusionCulling } from '../../src/occlusion/index.ts';
 import { createBackground } from '../../src/render/background.ts';
 import { freezeCulling } from '../../src/devtools/index.ts';
+import { moveShadow } from '../../src/scene/shadow-slots.ts';
+import { compareShadowAtlases } from '../shared/shadow-atlas.ts';
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
@@ -61,7 +63,7 @@ function statics(): Boxes {
 }
 
 /** `mirror`: a texture a camera draws into, shown on a panel that the camera's own mask leaves out. */
-async function open(tier: Tier, occlusion: boolean, mirror = false, editable = false) {
+async function open(tier: Tier, occlusion: boolean, mirror = false, editable = false, lamps = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 320;
   canvas.height = 180;
@@ -85,7 +87,14 @@ async function open(tier: Tier, occlusion: boolean, mirror = false, editable = f
       ...(mirror ? [{ colorTexture: 1, unlit: true }] : []),
     ],
     statics: mirror ? [...statics(), { mesh: 0, position: [-3, 1.6, -1] as Vec, scale: [2.4, 1.6, 0.05] as Vec, materials: [GLASS + 1], visibility: 2 }] : statics(),
-    lights: [{ kind: 'directional', direction: [0.4, -1, -0.5], color: [1, 1, 1], intensity: 2, castShadows: true, shadow: { cascades: 2, distance: 40 } }],
+    lights: [
+      { name: 'sun', kind: 'directional', direction: [0.4, -1, -0.5], color: [1, 1, 1], intensity: 2, castShadows: true, shadow: { cascades: 2, distance: 40 } },
+      // Behind the wall, among boxes the camera in front of it does not see; `spare` takes the shadow over.
+      ...(lamps ? [
+        { name: 'lamp', kind: 'point' as const, position: [-2, 2.5, -10] as Vec, range: 9, color: [1, 0.8, 0.6] as Vec, intensity: 8, castShadows: true },
+        { name: 'spare', kind: 'point' as const, position: [4, 2.5, -12] as Vec, range: 9, color: [0.6, 0.8, 1] as Vec, intensity: 8 },
+      ] : []),
+    ],
   }, {
     chunkSize: 6, mergeStatics: false, editable,
     hooks: [
@@ -255,7 +264,16 @@ async function run(tier: Tier, taa = false): Promise<void> {
   check(`${label}: no GPU errors or late compiles`, errors === 0, { errors });
 
   if (backend === 'webgpu') {
-    const { culling } = on.culling as OcclusionCulling & { culling: { fault: { limit: number } } };
+    const { culling } = on.culling as OcclusionCulling & { culling: { fault: { limit: number; row: number } } };
+    // Records past one dimension of a dispatch are culled in rows: here rows of 2 groups, as past 4.2 million of them.
+    for (let i = 0; i < 8; i++) await draw(FRONT);
+    const inOneRow = on.culling!.stats.hidden;
+    culling.fault.row = 2;
+    let rows = 0;
+    for (let i = 0; i < 8; i++) { const [a, b] = await draw(FRONT); rows = Math.max(rows, differing(a, b)); }
+    check(`${label}: culled in rows of groups: same picture, as many hidden`,
+      rows === 0 && inOneRow > 100 && Math.abs(on.culling!.stats.hidden - inOneRow) <= (taa ? 4 : 0), { differing: rows, hidden: on.culling!.stats.hidden, inOneRow });
+    culling.fault.row = 65535;
     culling.fault.limit = 0;
     let caught = 0;
     for (let i = 0; i < 3; i++) { const [a, b] = await draw(FRONT); caught = Math.max(caught, differing(a, b)); }
@@ -447,6 +465,104 @@ async function runLate(tier: Tier): Promise<void> {
   on.close();
 }
 
+/**
+ * The shadow maps themselves, both atlases and every page, texel by texel after each step: what the culling hides from
+ * the camera casts as before. A lamp stands among the hidden boxes, a sun turns, an edit adds and removes casters the
+ * camera does not see, the lamp's shadow is handed over, and a list draws a view into a texture beside the canvas.
+ */
+async function runShadows(tier: Tier): Promise<void> {
+  const off = await open(tier, false, false, true, true), on = await open(tier, true, false, true, true);
+  const players = [off, on], label = `${tier} shadow maps`;
+  let pose: Pose = FRONT, last = 0, covered = 0;
+  const draw = async (frames: number): Promise<void> => {
+    for (let i = 0; i < frames; i++) {
+      await new Promise(requestAnimationFrame);
+      for (const p of players) {
+        lookAt(p.camera, ...pose[0], ...pose[1]);
+        p.engine.frame(p.scene, p.camera, p.tick());
+      }
+    }
+  };
+  /** Draws, then compares; `changes`: the step must have left other maps than the one before. */
+  const step = async (name: string, frames = 3, changes = false): Promise<void> => {
+    let differing = 0, sum = 0;
+    for (let i = 0; i < frames; i++) {
+      await draw(1);
+      const d = await compareShadowAtlases(off.scene, on.scene);
+      differing = Math.max(differing, d.differing);
+      sum = d.sum;
+      covered = d.covered;
+    }
+    check(`${label}: ${name}: every texel equal`, differing === 0 && covered > 0, { differing, covered });
+    if (changes) check(`${label}: ${name}: the maps changed`, sum !== last, { sum });
+    last = sum;
+  };
+  await step('the wall from the front', 8);
+  check(`${label}: casters are hidden from the camera`, on.culling!.stats.hidden > 100, { hidden: on.culling!.stats.hidden });
+  pose = [[0, 2, -30], [0, 1, -5]];
+  await step('from behind the wall', 3, true);
+  pose = [[0, 14, 4], [0, 0, -16]];
+  await step('over the wall', 3, true);
+  pose = FRONT;
+  await step('in front again', 3, true);
+
+  // Behind the wall and low, where the camera in front does not see them.
+  for (const p of players) {
+    const edit = p.scene.edit();
+    edit.addStatics(Array.from({ length: 6 }, (_, i) => ({ mesh: 0, position: [-6 + i * 0.7, 0.6, -10] as Vec, scale: 0.8, materials: [i % PALETTE.length], group: 900 })));
+    await edit.commit();
+  }
+  await step('an edit adds hidden casters', 6, true);
+  for (const p of players) {
+    const edit = p.scene.edit();
+    edit.removeStatics(900);
+    await edit.commit();
+  }
+  await step('an edit removes them', 6, true);
+
+  for (let i = 1; i <= 8; i++) {
+    for (const p of players) p.scene.lights.sun.direction.set(0.4 - i * 0.12, -1, -0.5 + i * 0.1);
+    await step(`the sun turns, ${i} of 8`, 1, true);
+  }
+  for (const p of players) moveShadow(p.scene, p.scene.lights.lamp, p.scene.lights.spare);
+  await step('the shadow handed to another lamp', 6, true);
+  for (const p of players) moveShadow(p.scene, p.scene.lights.spare, p.scene.lights.lamp);
+  await step('and back', 6, true);
+
+  // The comparison must see a caster that one side lacks, hidden from the camera as it is.
+  const extra = off.scene.add(0, { position: [-2, 1.2, -9], scale: 1.5, material: 0 });
+  await draw(3);
+  const caught = await compareShadowAtlases(off.scene, on.scene);
+  check(`${label}: a caster on one side alone would be seen`, caught.differing > 0, { differing: caught.differing });
+  extra.remove();
+  const errors = players.reduce((n, p) => n + p.engine.stats.gpuErrors + p.engine.stats.lateCompiles, 0);
+  check(`${label}: no GPU errors or late compiles`, errors === 0, { errors });
+  off.close();
+  on.close();
+
+  // A view into a texture asks for its own instances; the canvas view beside it is culled.
+  const beside = [await open(tier, false, true, false, true), await open(tier, true, true, false, true)];
+  const lists = await Promise.all(beside.map(p => p.engine.prepareViews(p.scene, [
+    { camera: p.second, destination: 0, mask: 1 },
+    { camera: p.camera, rect: { x: 0, y: 0, width: 320, height: 180 } },
+  ])));
+  let differing = 0, drawn = 0;
+  for (let i = 0; i < 16; i++) {
+    await new Promise(requestAnimationFrame);
+    beside.forEach((p, k) => {
+      lookAt(p.camera, Math.sin(i / 3) * 3, 1.6, 6, 0, 1.4, -5);
+      lookAt(p.second, Math.cos(i / 4) * -6, 3, 4, 0, 1, -10);
+      p.engine.frameViews(p.scene, lists[k], p.tick());
+    });
+    const d = await compareShadowAtlases(beside[0].scene, beside[1].scene);
+    differing = Math.max(differing, d.differing);
+    drawn = d.covered;
+  }
+  check(`${label}: beside a view into a texture: every texel equal`, differing === 0 && drawn > 0, { differing, covered: drawn });
+  check(`${label}: beside a view into a texture: casters are hidden`, beside[1].culling!.stats.hidden > 50, { hidden: beside[1].culling!.stats.hidden });
+  for (const p of beside) p.close();
+}
+
 async function main(): Promise<void> {
   harness.stats.backend = backend;
   harness.stats.checks = checks;
@@ -461,6 +577,11 @@ async function main(): Promise<void> {
   await runEdits('low');
   await runLate('medium');
   await runLate('low');
+  // WebGL 2 has no culling to compare against, and the low tier no shadows.
+  if (backend === 'webgpu') {
+    await runShadows('medium');
+    await runShadows('high');
+  }
   finishChecks();
   const tick = () => { harness.frame++; requestAnimationFrame(tick); };
   tick();
