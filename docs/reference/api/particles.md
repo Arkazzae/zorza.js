@@ -10,7 +10,7 @@ Declare `particles` in the scene options as a record keyed by kind name or a lis
 
 A list from `prepareViews` draws particles in every view, on both backends, canvas and texture views alike. Particles move once for each `frame` or `frameViews` call, whatever the number of views. Each view culls, sorts and draws them for its own camera. Soft particles fade against that view's depth.
 
-Emitters have no visibility bits, so a view's mask does not hide them, even when it leaves out the parent instance. `engine.stats.particles` adds up `drawn`, `sorted`, `draws` and `uploadBytes` over the views.
+A view draws an emitter when the emitter's `visibility` bits overlap the view's mask. The parent's bits are not taken over. A hidden emitter is still simulated, so it comes back without a burst. `Engine.frame` draws every emitter. `engine.stats.particles` adds up `drawn`, `sorted`, `draws` and `uploadBytes` over the views.
 
 ## `Emitter`
 
@@ -23,6 +23,7 @@ Emitters have no visibility bits, so a view's mask does not hide them, even when
 | `quaternion` | `set(x, y, z, w)` with a unit quaternion. Call `rotation.set` before using individual angles again. |
 | `parent` | A live instance of the same scene or `null`. Position and orientation are local when attached. Changing parent retains the local numbers. Removing the parent drains the emitter. |
 | `rate` | Particles per second. Zero stops the stream and still allows bursts. |
+| `visibility` | Live visibility bits, as an instance's: a camera view draws the emitter when they overlap its mask. Not 0, default 1. The parent's bits are not taken over. Also an `addEmitter` option. |
 | `burst(count)` | Queue a nonnegative integer count for the next frame. The ring drops excess particles. |
 | `alive` | True while the source can emit. |
 | `remove(options?)` | Returns true on first removal. Existing particles finish their lives and hold the slot. Pass `{ now: true }` to clear them and free it immediately. |

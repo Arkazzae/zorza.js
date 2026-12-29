@@ -447,6 +447,8 @@ export interface SceneOptions {
  * it at the end of the main pass; the stats it keeps are written by prepare.
  */
 export interface SceneEffects extends LateDraws {
+  /** A camera view's mask over the emitters' visibility bits, for the next prepare. */
+  mask: number;
   /** Spawns, uploads, culls and sorts for this frame; writes stats.particles. */
   prepare(camera: Camera, t: FrameTime): void;
   /** Set by prepare: something drawn this frame reads part A's depth (a soft particle in view). */

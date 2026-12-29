@@ -117,6 +117,8 @@ export interface GlSceneHost {
  * prepare and the draw at the end of the main pass, with what they cost.
  */
 export interface GlSceneEffects {
+  /** A camera view's mask over the emitters' visibility bits, for the next prepare. */
+  mask: number;
   /** Spawns, uploads, culls and sorts for this frame; writes stats.particles. */
   prepare(camera: Camera, t: FrameTime): void;
   /**

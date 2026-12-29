@@ -327,6 +327,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
           const dof = host.dof();
           if (dof !== null) state.dof = viewDof(dof);
         }
+        if (scene.effects !== null) scene.effects.mask = d.mask;
         const saved = enterView(stats, slot.history);
         try {
           host.renderView(scene, spec.camera, t, d, slot.state);
