@@ -97,6 +97,17 @@ await createOcclusionCulling(scene);
 
 It does not help every scene, so measure `stats.gpuMsMean` with and without it. See [Occlusion culling](../reference/api/occlusion.md).
 
+A game often knows what a wall hides, such as the furniture of a closed room. Give those instances a visibility bit that the camera's mask leaves out. From 0.9.0 you can write it on a live instance:
+
+```ts
+const HIDDEN = 2; // any bit the camera's mask leaves out
+const views = await engine.prepareViews(scene, [{ camera, mask: ~HIDDEN }]); // at load
+crate.visibility = HIDDEN; // while the wall hides it; 1 shows it again
+engine.frameViews(scene, views, now); // instead of engine.frame
+```
+
+Unlike `visible = false`, this keeps the shadow: shadows ignore the masks. A pick finds the instance again with a mask that has the bit, `scene.pick(ray, hit, HIDDEN)`, or with no mask. A mirror or other view follows its own mask, so give it the bit where the object can still be seen. Screen-space reflections show only what the camera drew.
+
 ## Stats to check first
 
 Start here when chasing a slowdown. The [Stats reference](../reference/stats.md) lists every field.
