@@ -122,7 +122,8 @@ function blendModeWgsl(text: string, mode: number): string {
 export function forwardStatesWgsl(base: string, word2: number, mode = 0): string {
   const edits: ShaderEdit[] = [];
   if ((word2 & FEATURE_AO) !== 0) {
-    const source = (word2 & FEATURE_AO_UV1) !== 0 ? 'in.secondaryUv' : 'uv';
+    // A module for a mesh without the second set declares no such field; that mesh is never drawn by such a material.
+    const source = (word2 & FEATURE_AO_UV1) !== 0 && base.includes('secondaryUv: vec2f') ? 'in.secondaryUv' : 'uv';
     edits.push(
       ['fn sampleSurface(', `${bindingsWgsl(1, AO_BINDINGS)}\nfn sampleSurface(`, 1],
       ['  s.occlusion = 1.0 + m.pbr.w * (orm.r - 1.0);', `  ${BLOCK}
