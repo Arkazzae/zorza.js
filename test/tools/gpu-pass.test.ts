@@ -228,3 +228,18 @@ test('a remote dry run can plan all compressed variants without a device and val
   assert.match(run('--cdp', '9222', '--browser', 'firefox').stderr, /Remote targets require Chrome/);
   assert.match(run('--case-timeout', '0').stderr, /--case-timeout expects a positive integer in seconds/);
 });
+
+test('--backend names the pages that choose their own backend instead of dropping them in silence', () => {
+  const script = fileURLToPath(new URL('../../tools/gpu-pass.ts', import.meta.url));
+  const run = (only: string) => spawnSync(process.execPath, [script, '--dry-run', '--backend', 'webgl2', '--only', only], { encoding: 'utf8' });
+  const mixed = run('hook-check,compressed-check');
+  assert.equal(mixed.status, 0, mixed.stderr);
+  const lines = mixed.stdout.trim().split('\n');
+  assert.deepEqual(lines.filter(line => line.startsWith('SKIP ')),
+    ['SKIP hook-check auto: the page chooses its own backend; --backend webgl2 does not select it']);
+  assert.ok(lines.some(line => line.startsWith('compressed-check ') && line.includes(' webgl2 ')));
+  assert.ok(!lines.some(line => line.startsWith('hook-check ')));
+  const none = run('hook-check');
+  assert.notEqual(none.status, 0);
+  assert.match(none.stderr, /empty backend selection\nSKIP hook-check auto/);
+});

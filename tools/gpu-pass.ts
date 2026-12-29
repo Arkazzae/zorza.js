@@ -1,5 +1,7 @@
 // Runs the explicit browser coverage in gpu-pass-cases.ts through tools/shot.ts.
-//   node tools/build.ts && node tools/gpu-pass.ts [--only CASES] [--smoke] [--dry-run]
+//   node tools/build.ts && node tools/gpu-pass.ts [--only CASES] [--backend B] [--smoke] [--dry-run]
+// A case marked `auto` is one page that chooses its own backends, so --backend cannot ask it for one: such a case is
+// named in a SKIP line and in the summary's `skipped`, and runs without --backend.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -100,16 +102,20 @@ async function main(): Promise<void> {
   const mode = values.mode;
   if (mode !== 'opaque' && mode !== 'plain' && mode !== 'origin') throw new Error('--mode expects opaque, plain or origin');
   const only = values.only?.split(',').map(s => s.trim()).filter(Boolean);
-  const plan = planGpuPass(only, values.smoke)
-    .filter(run => !values.backend || run.backend === values.backend)
-    .map(run => ({ ...run, mode: run.mode ?? mode }));
-  if (!['chrome', 'firefox'].includes(values.browser) || plan.length === 0) throw new Error('Invalid browser or empty backend selection');
+  const selected = planGpuPass(only, values.smoke).map(run => ({ ...run, mode: run.mode ?? mode }));
+  const plan = selected.filter(run => !values.backend || run.backend === values.backend);
+  const own = values.backend ? selected.filter(run => run.backend === 'auto' && values.backend !== 'auto') : [];
+  const skips = own.map(run => `SKIP ${run.id} auto: the page chooses its own backend; --backend ${values.backend} does not select it`);
+  if (!['chrome', 'firefox'].includes(values.browser) || plan.length === 0) {
+    throw new Error(['Invalid browser or empty backend selection', ...skips].join('\n'));
+  }
   if (values.browser === 'firefox' && plan.some(run => run.mode !== 'plain' || run.backend === 'auto')) {
     throw new Error('Firefox requires plain mode and explicit backends');
   }
   if (values['chrome-ci'] && (!values.smoke || values.browser !== 'chrome' || values.mode !== 'plain' || values.backend)) {
     throw new Error('--chrome-ci requires an unfiltered Chrome backend smoke in plain mode');
   }
+  for (const line of skips) console.log(line);
   if (values['dry-run']) {
     for (const r of plan) console.log(`${r.id} ${r.page} ${r.backend} ${r.params ? `"${r.params}"` : '(none)'} timeout ${overrideTimeout ?? r.timeout}${r.prepare ? ` prepare node ${r.prepare.join(' ')}` : ''} mode ${r.mode}`);
     return;
@@ -140,7 +146,7 @@ async function main(): Promise<void> {
     }
     if (skipChromeWebGpu) console.log('Chrome WebGPU preflight: the GPU copy passed, but the canvas snapshot was blank. See mandatory Firefox WebGPU smoke.');
   }
-  const skipped: PlannedRun[] = [];
+  const skipped: PlannedRun[] = [...own];
   const prepared = new Map<string, string>();
   const outcomes: Outcome[] = [];
   const giRoot = plan.some(run => run.gi) ? mkdtempSync(join(tmpdir(), 'zorza-gpu-pass-gi-')) : undefined;
@@ -194,7 +200,7 @@ async function main(): Promise<void> {
   const tableCell = (value: string): string => value.replace(/[&\\|<>]/g, c => `&#${c.charCodeAt(0)};`);
   const md = [
     `${values.browser} GPU page pass at ${commit}: ${outcomes.length - failed - notStarted}/${outcomes.length} runs passed, ${failed} failed, `
-      + `${notStarted} did not start the browser. ${skipped.length} skipped after canvas preflight.`, '',
+      + `${notStarted} did not start the browser. ${skipped.length} skipped (the canvas preflight, or a page that chooses its own backend).`, '',
     '| Page | Backend | Result | Started | Checks | Adapter | Query |', '|---|---|---|---|---|---|---|',
     ...outcomes.map((o) => `| \`${o.page}\` | ${o.backend} | ${o.ok ? 'pass' : o.startFailed ? `**did not start**: ${tableCell(o.error)}` : `**fail**: ${tableCell(o.error)}`} | ${o.started ?? '–'} | ${o.checks || '–'} | ${o.adapter || '–'} | ${tableCell(o.params)} |`),
   ].join('\n');
