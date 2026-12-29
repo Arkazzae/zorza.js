@@ -139,3 +139,41 @@ for (const [name, c] of Object.entries(CASES)) {
     }
   });
 }
+
+// The effects' units 24 to 26 once kept a table of an upload when the effect went off before a view list.
+for (const [effect, on, off] of [
+  ['bloom', { bloom: 0.1 }, { bloom: 0 }],
+  ['auto exposure', { autoExposure: true }, { autoExposure: false }],
+  ['depth of field', { depthOfField: true }, { depthOfField: false }],
+] as const) {
+  test(`webgl2: views after ${effect} went off draw with textures the output pass can take`, async () => {
+    const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'], maxTextureImageUnits: 16, maxCombinedTextureImageUnits: 32 });
+    const watch = watchCompleteness(fake);
+    const engine = await createEngine(new FakeCanvas(fake.gl, 256, 128).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+    try {
+      Object.assign(engine.post, on);
+      // A shadow caster: its order table is the last upload of a frame with shadows.
+      const scene = await engine.createScene({
+        meshes: [quad('floor')], materials: [{ name: 'floor' }], statics: [{ mesh: 0 }],
+        lights: [{ kind: 'directional', direction: [0.3, -1, -0.5], castShadows: true }],
+      }, { keepMergedSources: true });
+      const camera = engine.createCamera();
+      lookAt(camera, 0, 0, 6, 0, 0, 0);
+      const moving = scene.add(0, { position: [2, 0, 0] });
+      let time = 0;
+      const step = async (draw: () => void): Promise<void> => {
+        moving.position.x += 0.01;
+        draw();
+        await new Promise((r) => setImmediate(r));
+      };
+      for (let i = 0; i < 4; i++) await step(() => engine.frame(scene, camera, time += 16));
+      Object.assign(engine.post, off);
+      const views = await engine.prepareViews(scene, [0, 128].map((x) => ({ camera, rect: { x, y: 0, width: 128, height: 128 } })));
+      for (let i = 0; i < 3; i++) await step(() => engine.frameViews(scene, views, time += 16));
+      assert.deepEqual([...watch.problems], []);
+    } finally {
+      engine.destroy();
+      watch.stop();
+    }
+  });
+}

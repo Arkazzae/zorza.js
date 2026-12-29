@@ -11,6 +11,8 @@
 //                   one (orientation), in their colours, and a marker that moves each frame where this frame put it;
 //   side by side upscaled  the same at tier low, below full render scale: each view upscales through uv over its
 //                   own rectangle;
+//   effects off     at tiers medium and high, two views after bloom, automatic exposure or depth of field were on for a
+//                   single camera and went off again: the same image as views of an engine that never had the effect;
 //   cut             a cut in one view restarts its history only;
 //   display fog     a temporal canvas view (temporalScale 1) of a scene with display-space fog, whose colour format is
 //                   not the renderer's: four frames resolve with no GPU error or late compile, and the frame is not
@@ -84,7 +86,7 @@ function cameras(engine: Engine): { a: Camera; b: Camera; map: Camera } {
   return { a, b, map };
 }
 
-async function engineAt(width: number, height: number, tier: 'low' | 'medium' = 'medium'): Promise<{ engine: Engine; canvas: HTMLCanvasElement }> {
+async function engineAt(width: number, height: number, tier: 'low' | 'medium' | 'high' = 'medium'): Promise<{ engine: Engine; canvas: HTMLCanvasElement }> {
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height;
   document.body.append(canvas);
@@ -144,6 +146,44 @@ function monitorBox(cam: Camera, at: readonly number[], width: number, height: n
     x0 = Math.min(x0, sx); y0 = Math.min(y0, sy); x1 = Math.max(x1, sx); y1 = Math.max(y1, sy);
   }
   return { x0: Math.floor(x0) - 2, y0: Math.floor(y0) - 2, x1: Math.ceil(x1) + 2, y1: Math.ceil(y1) + 2 };
+}
+
+/** Two views side by side after four frames of one camera; `effect` is on for those four and off for the views. */
+async function viewsAfter(tier: 'medium' | 'high', effect: 'bloom' | 'autoExposure' | 'depthOfField' | null): Promise<{ pixels: Uint8ClampedArray; gpu: number }> {
+  const { engine, canvas } = await engineAt(W, H, tier);
+  try {
+    const scene = await engine.createScene(content(false, false), { mergeStatics: false });
+    const { a, b } = cameras(engine);
+    // A caster that moves every frame: the shadow pass uploads a table as the frame's last upload.
+    const moving = scene.add('box', { position: [0, 0.5, 1.5] });
+    const set = (on: boolean): void => {
+      if (effect === 'bloom') engine.post.bloom = on ? 0.1 : 0;
+      else if (effect !== null) engine.post[effect] = on;
+    };
+    let time = 0;
+    const step = async (draw: (t: number) => void): Promise<void> => {
+      moving.position.x += 0.05;
+      draw(time += 16);
+      await new Promise(requestAnimationFrame);
+    };
+    set(true);
+    for (let f = 0; f < 4; f++) await step((t) => engine.frame(scene, a, t));
+    set(false);
+    const views = await engine.prepareViews(scene, [
+      { camera: a, rect: { x: 0, y: 0, width: HALF, height: H } },
+      { camera: b, rect: { x: HALF, y: 0, width: HALF, height: H } },
+    ]);
+    for (let f = 0; f < 2; f++) await step((t) => engine.frameViews(scene, views, t));
+    // Read in the task of the last draw.
+    engine.frameViews(scene, views, time += 16);
+    const pixels = readCanvas(canvas);
+    const gpu = engine.stats.gpuErrors;
+    views.release(); scene.destroy();
+    return { pixels, gpu };
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
 }
 
 async function main(): Promise<void> {
@@ -269,6 +309,15 @@ async function main(): Promise<void> {
     const da = diffImages(sub(p, W, 0, 0, HALF, H), refA, HALF), db = diffImages(sub(p, W, HALF, 0, HALF, H), refB, HALF);
     check('side by side upscaled', da.pixels === 0 && db.pixels === 0 && errors(engine).late === 0 && errors(engine).gpu === 0, { a: da.pixels, b: db.pixels, maxA: da.maxDiff, maxB: db.maxDiff, ...errors(engine) });
     views.release(); scene.destroy(); engine.destroy(); canvas.remove();
+  }
+  // effects off: a view's output pass declares the textures of effects it does not use.
+  for (const tier of ['medium', 'high'] as const) {
+    const control = await viewsAfter(tier, null);
+    for (const effect of ['bloom', 'autoExposure', 'depthOfField'] as const) {
+      const after = await viewsAfter(tier, effect);
+      const d = diffImages(after.pixels, control.pixels, W);
+      check(`effects off ${tier} ${effect}`, d.pixels === 0 && after.gpu === 0 && control.gpu === 0, { ...d, gpu: after.gpu, control: control.gpu });
+    }
   }
   // map: an orthographic map into a view target; a player sees it on a monitor, and not the markers.
   {
