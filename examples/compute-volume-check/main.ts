@@ -1,11 +1,14 @@
 // Compute passes that write 3D textures, on a GPU: a 32³ smoke solver (passes.ts) runs thirty fixed steps, a screen pass
 // draws the textures it wrote, and the divergence before and after the twenty pressure rounds is compared with the CPU
-// twin (examples/pass-feedback-check/solver.ts). WebGL 2 has no compute shaders: createCompute refuses there, and with
-// compat 'skip' the textures stay zero.
+// twin (examples/pass-feedback-check/solver.ts). A second scene samples the smoke through a material's hookTextures and
+// through zorzajs/volume-hooks, beside the same draws over a texture holding the twin's field. WebGL 2 has no compute
+// shaders: createCompute refuses there, and with compat 'skip' the textures stay zero.
 // node tools/build.ts && node tools/gpu-pass.ts --only compute-volume-check --frames 3
-import { createEngine, type SceneContent } from '../../src/index.ts';
+import { createEngine, type Engine, type SceneContent } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/geometry.ts';
 import { createCompute } from '../../src/compute/index.ts';
+import { texelTexture } from '../../src/texels/index.ts';
+import { volumeHook } from '../../src/volume-hooks/index.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 import { createTwin, rms } from '../pass-feedback-check/solver.ts';
 import { COLUMNS, HEIGHT, SIDE, solver, WIDTH } from './passes.ts';
@@ -34,6 +37,77 @@ function atlas(field: Float64Array): Float64Array {
     out[y * WIDTH + x] = field[x % SIDE + SIDE * (y % SIDE) + SIDE * SIDE * (Math.floor(x / SIDE) + COLUMNS * Math.floor(y / SIDE))];
   }
   return out;
+}
+
+/**
+ * The smoke read by the two other things that sample a 3D texture: a material's hook (the middle slice, the upper
+ * quads) and a volume's hook (the lower boxes). Left of each pair the storage texture the passes write, right a typed
+ * texture of the twin's field, so the two sides of the picture are the same or the storage texture was not read.
+ */
+async function sampled(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
+  const twin = createTwin(SIDE, true);
+  for (let i = 0; i < steps; i++) twin.step();
+  const made = solver(backend === 'webgl2' ? 'skip' : 'refuse');
+  const known = texelTexture({ name: 'known', dimension: '3d', format: 'rgba16float', width: SIDE, height: SIDE, depth: SIDE, data: Float32Array.from(twin.state) });
+  const slice = `fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
+    var o = s;
+    o.base = vec3f(clamp(textureSampleLevel(smoke, hookSampler, vec3f(s.uv, 0.5), 0.0).w * 0.5, 0.0, 1.0));
+    return o;
+  }`;
+  const medium = volumeHook({
+    name: 'smoke', textures: { field: 0 }, textureTypes: { field: '3d' },
+    wgsl: `fn medium(c: MediumIn) -> Medium {
+      let d = max(textureSampleLevel(field, fieldSampler, c.uvw, 0.0).w, 0.0);
+      return Medium(0.0, vec3f(0.0), vec3f(0.6 * d));
+    }`,
+  });
+  // The second box of the same hook reads the second texture: a hook of its own, as textures belong to the hook.
+  const twinMedium = volumeHook({
+    name: 'known-smoke', textures: { field: 1 }, textureTypes: { field: '3d' },
+    wgsl: `fn medium(c: MediumIn) -> Medium {
+      let d = max(textureSampleLevel(field, fieldSampler, c.uvw, 0.0).w, 0.0);
+      return Medium(0.0, vec3f(0.0), vec3f(0.6 * d));
+    }`,
+  });
+  const quad = buildMesh({ name: 'quad', positions: [-0.8, -0.8, 0, 0.8, -0.8, 0, 0.8, 0.8, 0, -0.8, 0.8, 0], uvs: [0, 0, 1, 0, 1, 1, 0, 1], indices: [0, 1, 2, 0, 2, 3] });
+  const scene = await engine.createScene({
+    textures: [made.compute.textures!.u, known],
+    meshes: [quad],
+    materials: [0, 1].map((t) => ({ name: `slice${t}`, unlit: true, hook: 'slice', hookTextures: { smoke: t } })),
+    statics: [{ mesh: 0, materials: [0], position: [-2, 1, 0] }, { mesh: 0, materials: [1], position: [2, 1, 0] }],
+  }, {
+    hooks: [{ name: 'slice', textures: ['smoke'], textureTypes: { smoke: '3d' }, wgsl: slice }],
+    volumes: [medium, twinMedium].map((hook, k) => hook.volume({ position: [k === 0 ? -2 : 2, -1, 0], halfSize: [0.8, 0.8, 0.8], stepLength: 0.025, maxSteps: 128 })),
+  });
+  await createCompute(scene, made.compute);
+  // 8 world units across 400 pixels: the right side is the left moved by 200 whole pixels.
+  const camera = engine.createCamera({ projection: 'orthographic', height: 4, position: [0, 0, 5], target: [0, 0, 0] });
+  let time = 0;
+  for (let i = 0; i < steps; i++) engine.frame(scene, camera, time += 16);
+  const pixels = readCanvas(canvas);
+  for (const [what, top] of [['a material hook', 0], ['a volume hook', 100]] as const) {
+    // Block means: a volume's march starts anywhere within its first step by the pixel's place, so the same field
+    // differs pixel by pixel between the two sides.
+    const block = 8;
+    let largest = 0, far = 0, lit = 0, stored = 0;
+    for (let y = top; y + block <= top + 100; y += block) for (let x = 0; x < 200; x += block) for (let c = 0; c < 3; c++) {
+      let a = 0, b = 0;
+      for (let j = 0; j < block; j++) for (let k = 0; k < block; k++) {
+        const i = ((y + j) * 400 + x + k) * 4 + c;
+        a += pixels[i]; b += pixels[i + 200 * 4];
+      }
+      a /= block * block; b /= block * block;
+      const d = Math.abs(a - b);
+      largest = Math.max(largest, d);
+      if (d > 16) far++; // an unread texture is over 40 off
+      if (b > 40) lit++;
+      if (a > 40) stored++;
+    }
+    const measured = { largest, far, lit, stored };
+    if (backend === 'webgl2') check(`${what} samples zeros where no pass runs`, stored === 0 && lit > 10, measured);
+    else check(`${what} samples what the passes wrote`, lit > 10 && far <= 0.02 * lit && engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0, measured);
+  }
+  scene.destroy();
 }
 
 async function run(): Promise<void> {
@@ -72,6 +146,8 @@ async function run(): Promise<void> {
       && engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0, got);
   }
   scene.destroy();
+  canvas.width = 400; canvas.height = 200;
+  await sampled(engine, canvas);
   harness.stats.checks = checks;
   finishChecks();
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };
