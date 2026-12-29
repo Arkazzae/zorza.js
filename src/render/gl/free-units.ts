@@ -11,7 +11,7 @@ import {
 import type { HookDef } from '../hook-core.ts';
 import { receivesIrradianceGrid } from '../forward-variants.ts';
 import { ALPHA_BLEND, FEATURE_GLASS, optional, type MaterialTables } from '../materials.ts';
-import { fragmentSamplers, GL_IRRADIANCE_GRID, hookSamplers, optionsOf, type GlVariant } from './programs.ts';
+import { fragmentSamplers, GL_IRRADIANCE_GRID, hookSamplers, optionsOf, type GlVariant, type GlVariantTable } from './programs.ts';
 import type { GlMaterialGroup, GlRenderScene } from './scene.ts';
 
 /**
@@ -201,5 +201,6 @@ export function pointUnits(gl: WebGL2RenderingContext, scene: GlRenderScene): vo
     if (holder !== undefined) key += (holder.units[0] * 64 + holder.units[1]) * (h === 0 ? 1 : 4096);
   }
   // The scene's table of now: an extension attached later linked programs of its own into another.
-  scene.variants.forEach(point);
+  // Not the table itself: a walk of its empty places is milliseconds with a hook's variants, from 61 440 on.
+  (scene.variants as GlVariantTable).made?.forEach(point);
 }
