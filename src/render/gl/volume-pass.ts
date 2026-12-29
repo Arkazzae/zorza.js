@@ -125,7 +125,7 @@ export function createGlVolumePass(
   function marchProgram(variant: number): WebGLProgram {
     const shadows = (variant & 1) !== 0, local = (variant & 2) !== 0, localShadows = (variant & 8) !== 0;
     const medium = media[fieldVariants.indexOf(variant)];
-    const code = volumeMarchGlsl(!hdr, shadows, local, (variant & 4) !== 0, localShadows, (variant & 16) !== 0, (variant & 32) !== 0, (variant & 64) !== 0);
+    const code = (lighting.lights.decay ?? String)(volumeMarchGlsl(!hdr, shadows, local, (variant & 4) !== 0, localShadows, (variant & 16) !== 0, (variant & 32) !== 0, (variant & 64) !== 0));
     const march = program(`volume march ${variant}`, medium?.glsl(code) ?? code, VolumeStruct.name, VOLUME_BINDING);
     medium?.program(march);
     gl.uniform1i(gl.getUniformLocation(march, 'density'), UNIT_BASE);

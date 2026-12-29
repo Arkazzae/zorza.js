@@ -36,9 +36,11 @@ export async function loadParticleLamps(r: Renderer, rs: RenderScene): Promise<P
   const sun = rs.shadows.cascadeEntry >= 0;
   const suffix = mode === 0 ? '.lamps' : (mode & FRAME_IRRADIANCE_BOXES) !== 0 ? '.lamps.boxes'
     : (mode & FRAME_IRRADIANCE_SET) !== 0 ? '.lamps.grids' : '.lamps.grid';
+  // A scene with a lamp of another decay has a text and a name of its own.
+  const decayed = rs.lights.decay ?? String;
   return {
-    suffix: sun ? `${suffix}.sun` : suffix,
-    wgsl: particlesLitWgsl(grid, sun),
+    suffix: decayed(sun ? `${suffix}.sun` : suffix),
+    wgsl: decayed(particlesLitWgsl(grid, sun)),
     kindDefs: [...PARTICLE_GROUP, PARTICLE_MASK_BINDING],
     frameLayout: cache => bindGroupLayout(cache, 'particles.lamps.frame', layoutEntries(PARTICLE_LIT_FRAME_GROUP)),
     frameGroup: (r, scene, layout) => r.device.createBindGroup({

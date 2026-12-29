@@ -72,6 +72,11 @@ export interface LightList<B = unknown> {
   readonly f32: Float32Array;
   readonly u32: Uint32Array;
   readonly buffer: B;
+  /**
+   * Set by a scene with a lamp of another decay (zorzajs/lights). Given the text of a volume march or a lit particle it
+   * returns it with the fall-off; given a name, the name of such a text.
+   */
+  decay?: (textOrName: string) => string;
   /** Span read by the shader, including vacant slots below the last light. */
   count: number;
   /** Occupied slots, including lights currently hidden. */

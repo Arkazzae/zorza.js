@@ -94,7 +94,8 @@ export async function createGlParticles(
   const forces = kinds.some(k => k.features.forces) ? (await import('./particle-forces.ts')).createParticleForces() : null;
   const push = forces !== null ? await import('../../shaders/gl/particles-forces.glsl.ts') : null;
   checkSceneOpen(mem, 'particles');
-  const options = kinds.map(k => optionsOf(k, scene, programs.rangeCompressed, k.features.lit ? gridKind : 0));
+  // A scene with a lamp of another decay has lit programs of its own: 16 beside the grid's kind, a bit of the key.
+  const options = kinds.map(k => optionsOf(k, scene, programs.rangeCompressed, k.features.lit ? gridKind + (scene.lights.decay ? 16 : 0) : 0));
   const softOptions = kinds.map((k, i) => (k.features.soft ? { ...options[i], soft: true } : null));
   const started = new Map<number, StartedProgram>();
   for (const o of [...options, ...softOptions]) {
@@ -103,7 +104,7 @@ export async function createGlParticles(
     if (programs.particles.has(key) || started.has(key)) continue;
     const vertex = o.forces === true ? push!.particleForceVertexGlsl(particleVertexGlsl(o)) : particleVertexGlsl(o);
     const fragment = o.lit ? lamps!.particleLampFragmentGlsl(particleFragmentGlsl(o), o.sun === true) : particleFragmentGlsl(o);
-    started.set(key, startProgram(gl, `particles ${key}`, o.lit ? lamps!.particleLampVertexGlsl(vertex, grid, o.sun === true) : vertex,
+    started.set(key, startProgram(gl, `particles ${key}`, (scene.lights.decay ?? String)(o.lit ? lamps!.particleLampVertexGlsl(vertex, grid, o.sun === true) : vertex),
       o.volumeFade ? programs.volumeGlass!.volumeParticleGlsl(fragment) : fragment));
 
   }

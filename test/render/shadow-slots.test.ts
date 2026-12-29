@@ -243,7 +243,7 @@ test('frames after a move, and a fade running each frame, stay within the heap m
 const AFTER_A_FREE: Record<keyof LightList, 'slot' | 'kept' | 'list'> = {
   capacity: 'list', f32: 'slot', u32: 'slot', buffer: 'list', count: 'list', liveCount: 'list', dirtyFirst: 'list',
   dirtyEnd: 'list', kind: 'slot', wantsShadow: 'slot', shadowView: 'kept', fade: 'slot', loaded: 'slot', tune: 'list',
-  casters: 'list', directional: 'list', directionalCount: 'list', descs: 'slot', own: 'slot',
+  casters: 'list', directional: 'list', directionalCount: 'list', descs: 'slot', own: 'slot', decay: 'list',
 };
 
 test('a freed light slot keeps nothing of its light', () => {

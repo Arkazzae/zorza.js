@@ -101,7 +101,7 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bit 13      that map samples the secondary UV stream                                        material
  *   bit 14      a height map (state-layout.ts FEATURE_BUMP)                                      material
  *   bit 15      the material states family's (state-layout.ts)
- *   bits 16–18  the scene's shaped lights (src/lights/lamp-bits.ts); no material sets them
+ *   bits 16–19  the scene's shaped lights (src/lights/lamp-bits.ts); no material sets them
  * A second word of 0 leaves every module, pipeline name, program key and group key what the first word alone gives.
  * Words with no bits above bit 11 and a second word of 0 use the word itself as the feature table index. Bit 31 makes the word negative as a JavaScript
  * int32; the table (forward-variants.ts) stores words as int32 and only masks them, never compares them.

@@ -1,6 +1,6 @@
 # Lights
 
-`zorzajs/lights` adds three kinds of light to a scene: a glowing rectangle, a light with a photometric profile and a spot light that projects a picture. A page that does not import it downloads none of it.
+`zorzajs/lights` adds three kinds of light to a scene: a glowing rectangle, a light with a photometric profile and a spot light that projects a picture. It also gives a lamp [another fall-off](#withdecaylight-decay). A page that does not import it downloads none of it.
 
 ```ts
 import { areaLight } from 'zorzajs/lights';
@@ -21,12 +21,13 @@ The scene's `Light` of such a light is a spot's. You can write its position, dir
 | --- | --- |
 | Lit and transmitting materials | Shade them in full, on WebGPU and WebGL 2. |
 | Unlit materials | Ignore them, as they ignore every light. |
+| Lamps of `withDecay` | Keep their fall-off everywhere a lamp lights: materials, hooks, transmission, fog and lit particles. |
 | Volumetric fog and lit particles | See a spot light with the same position and cone. An area light lights the half in front of it, or all round when two-sided. A projected picture and an IES profile do not show. |
 | Screen-space and planar reflections | Show what the forward pass lit. |
-| `zorzajs/gi` and lightmap baking | Take their own light lists and refuse these. Declare spot lights there if you need their bounce. |
+| `zorzajs/gi`, light probes and lightmap baking | Take their own light lists and refuse these, a lamp of `withDecay` too. Declare plain lights there if you need their bounce; it follows the square. |
 | Environment maps | Are pictures you supply, and no scene light changes them. |
-| `createPrefab` | Copies keep the size, profile or picture. |
-| `zorzajs/snapshot` | Saves one as a plain spot light, and reports each through `onOmitted` as `'shaped light'`. |
+| `createPrefab` | Copies keep the size, profile, picture or decay. |
+| `zorzajs/snapshot` | Saves one as a plain light, and reports each through `onOmitted` as `'shaped light'`. A decay is one of the things it leaves out. |
 
 > [!NOTE]
 > `up` is a world direction. A group or a `direction` write turns where the light aims, but never rolls it about that direction.
@@ -149,3 +150,23 @@ Outside the picture the light is dark. The picture is filtered linearly and its 
 
 > [!NOTE]
 > Each texel takes 16 bytes of GPU memory, so a 512 × 512 picture takes 4 MB. Lights that name the same picture object share it.
+
+## `withDecay(light, decay)`
+
+Returns the same lamp with another fall-off, for `SceneContent.lights`. It takes a point light, a spot light, or what `iesLight` or `projectorLight` returns.
+
+```ts
+import { withDecay } from 'zorzajs/lights';
+
+const torch = withDecay({ kind: 'spot', position: [0, 1.6, 0], direction: [0, 0, -1], innerAngle: 0.2, outerAngle: 0.5, range: 12, intensity: 8 }, 1.54);
+```
+
+The light at `d` metres is `intensity / d^decay`, inside the window that ends it at `range`. `intensity` is the light at 1 m for every decay. So a decay below 2 is darker than the square inside 1 m and brighter beyond it.
+
+`decay` is above 0 and at most 4. It is 2 for a plain lamp, and `withDecay(light, 2)` returns the light as it is. It is fixed when the scene is made: `set({ decay })` throws, and `addLight` refuses such a lamp. Everything else stays live, as on the lamp you gave.
+
+An area light, a directional light and a light that already has a decay throw.
+
+### From three.js
+
+`PointLight(color, intensity, distance, decay)` has the same fall-off and the same window. Pass `distance` as `range` and `decay` to `withDecay`. Two things differ. three.js treats `distance` 0 as no end, and Zorza needs a `range`, so give one past what you can see. Very close to the lamp, three.js stops the growth at 100 times the intensity, and Zorza at 0.01 m.

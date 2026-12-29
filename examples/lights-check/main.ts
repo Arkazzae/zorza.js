@@ -4,6 +4,7 @@
 
 import { finishChecks, harness } from '../lifecycle/harness.ts';
 import { checkArea } from './area.ts';
+import { checkDecay } from './decay.ts';
 import { measureCost } from './cost.ts';
 import { checkIes } from './ies.ts';
 import { checkMixed } from './mixed.ts';
@@ -17,6 +18,7 @@ async function main(): Promise<void> {
     await checkArea();
     await checkIes();
     await checkMixed();
+    await checkDecay();
   }
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;

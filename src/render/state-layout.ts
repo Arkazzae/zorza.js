@@ -6,7 +6,7 @@ import { M_BASE_COLOR, M_EMISSIVE, M_PBR, REGION_CLEARCOAT } from './material-la
 
 /** Second-word bits below this one are the lobes' (lobe-layout.ts). */
 export const STATE_BITS_FIRST = 12;
-/** The family's bits of the shader text: 12 to 15. 16 to 18 are the shaped lights' (src/lights/lamp-bits.ts). */
+/** The family's bits of the shader text: 12 to 15. 16 to 19 are the shaped lights' (src/lights/lamp-bits.ts). */
 export const STATE_BITS = 0xf000;
 /** The second word's bit: the material has a separate occlusion map (MaterialDesc.occlusion). */
 export const FEATURE_AO = 1 << 12;

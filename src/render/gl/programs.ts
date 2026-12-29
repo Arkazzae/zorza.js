@@ -271,10 +271,10 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
 
 /**
  * The bits of the forward mode that a program's second feature word carries on: the shaped lights' (src/lights/lamp-bits.ts,
- * 16 to 18), the cutoff fade's (cutoff.ts, 26), the decals' (decals/gl.ts, 27), the clusters' (28) and the reflection probes' (9). They pick a
+ * 16 to 19), the cutoff fade's (cutoff.ts, 26), the decals' (decals/gl.ts, 27), the clusters' (28) and the reflection probes' (9). They pick a
  * text of their own and are no material's.
  */
-const MODE_WORD2 = 470221312;
+const MODE_WORD2 = 470745600;
 
 /** The samplers `hook` adds to a fragment stage: its textures, and the scene depth where it calls sceneDepthAt. */
 export const hookSamplers = (hook: HookDef | null | undefined): number => (hook ? hook.textures.length + (hook.sceneDepth ? 1 : 0) : 0);
