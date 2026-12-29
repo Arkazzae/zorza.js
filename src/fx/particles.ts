@@ -8,7 +8,7 @@ import type { RenderTargets } from '../render/targets.ts';
 import { createParticleGpu, depthGroupFor, softCapable, type ParticleGpu } from './particle-gpu.ts';
 import { compileKinds, createParticleSystem, type ParticleKinds, type ParticleSystemCore, type ParticleWriter, type SystemState } from './particle-system.ts';
 
-export type { Emitter, ParticleKinds, EmitterOptions, Particles, ParticleSystemCore, SystemState } from './particle-system.ts';
+export type { Emitter, ParticleKinds, EmitterOptions, Particles, ParticleForce, ParticleForces, ParticleSystemCore, SystemState } from './particle-system.ts';
 export type { ParticleKindDesc, ParticleRange, ParticleShape, ParticleColorKey, ParticleSizeKey } from './particle-kinds.ts';
 
 /** A scene's particles on WebGPU: the renderer's hook (SceneEffects) and the game's API. */
@@ -22,6 +22,8 @@ const RECORD_BYTES = PARTICLE_RECORD_FLOATS * 4;
  */
 export async function createParticles(r: Renderer, rs: RenderScene, descs: ParticleKinds): Promise<ParticleSystem> {
   const kinds = compileKinds(descs, rs.textures.length, rs.fog !== null, softCapable(r));
+  // Loaded with the first scene that has a kind with forces.
+  const forces = kinds.some(k => k.features.forces) ? (await import('./particle-forces.ts')).createParticleForces() : null;
   const gpu = await createParticleGpu(r, rs, kinds);
   const queue = r.device.queue;
   const writer: ParticleWriter = {
@@ -37,8 +39,11 @@ export async function createParticles(r: Renderer, rs: RenderScene, descs: Parti
     masks(kind, data) {
       queue.writeBuffer(gpu.kinds[kind].masks!, 0, data.buffer, data.byteOffset, data.byteLength);
     },
+    forces(data) {
+      queue.writeBuffer(gpu.forces!, 0, data.buffer, data.byteOffset, data.byteLength);
+    },
   };
-  const system = createParticleSystem(kinds, rs.dynamic, r.stats.particles, writer, gpu.pipelineNames) as ParticleSystem;
+  const system = createParticleSystem(kinds, rs.dynamic, r.stats.particles, writer, gpu.pipelineNames, forces) as ParticleSystem;
   (system as { encode: SceneEffects['encode'] }).encode = (p, targets, depth) => {
     const st = system.debug;
     if (st !== null) encodeDraws(st, gpu, rs.textures, p, targets, depth, rs.volumes?.fadeGroup);

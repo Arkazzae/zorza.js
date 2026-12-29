@@ -12,7 +12,7 @@ import { createEngine, type Emitter, type Engine, type LightDesc, type ParticleK
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { probeBoxes } from '../../src/render/probe-boxes.ts';
 import { check, finishChecks, readCanvas } from '../lifecycle/harness.ts';
-import { lampOnParticle, srgb8, type TwinLamp } from './twin.ts';
+import { lampOnParticle, pushOnParticle, srgb8, type TwinLamp } from './twin.ts';
 
 const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 /** Odd, so that one pixel's centre is the particle's. */
@@ -309,6 +309,76 @@ async function sun(): Promise<void> {
   close(v);
 }
 
+/**
+ * A push and a swirl on a lit, soft kind: the particle is seen where the force takes it, with the lamp's light of
+ * that place, and an emitter outside the frustum is drawn once its particles are pushed into it.
+ */
+async function forced(): Promise<void> {
+  const size = { width: 4, height: 4, depth: 4 };
+  const lamp = { position: [2, 2, 2] as const, intensity: INTENSITY, range: RANGE };
+  const r = await rig(content([lampAt([2, 2, 2])]), {
+    particles: [{ ...kinds[0], forces: true, soft: 0.5, volumeFade: true }],
+    volumes: [{ size, position: [0, 0, 3], halfSize: [1, 1, 0.5], density: new Uint8Array(64),
+      medium: { scattering: [0, 0, 0], extinction: 1, emission: [0, 0, 0] } }],
+  });
+  const emitter = puff(r.scene);
+  const forces = r.scene.particles!.forces!;
+  const camera = r.engine.createCamera();
+  // The pixel at the centre of a camera that looks straight at `at`.
+  const seen = (at: readonly [number, number, number]): number => {
+    lookAt(camera, at[0], at[1], 6, at[0], at[1], 0);
+    r.engine.frame(r.scene, camera, (clock += 1000 / 60));
+    return readCanvas(r.canvas)[((SIZE >> 1) * SIZE + (SIZE >> 1)) * 4];
+  };
+  seen(AT);
+  // From (−1, 0, 0) at distance 1, reach 3: the particle moves strength × (1 − 1/9)² along +x.
+  forces.set(0, { kind: 'push', position: [-1, 0, 0], reach: 3, strength: 3 });
+  const pushed = pushOnParticle(AT, [-1, 0, 0, 3, 0, 0, 0, 3], 0);
+  near('a pushed particle, lit where it is', seen(pushed), lampOnParticle(lamp, pushed, N));
+  near('nothing where it was', seen([-0.5, 0, 0]), 0);
+  forces.set(0, null);
+  near('a cleared force', seen(AT), lampOnParticle(lamp, AT, N));
+  emitter.remove({ now: true });
+
+  // A quarter turn round +Z: from (2, 0, 0) to (0, 2, 0), at the age the particle has when the clock is held.
+  const born = r.scene.particles!.time;
+  r.scene.addEmitter('steam', { position: [2, 0, 0] }).burst(1);
+  for (let i = 0; i < 30; i++) seen(AT);
+  r.scene.particles!.timeScale = 0;
+  seen(AT);
+  const age = r.scene.particles!.time - born;
+  // At distance 2 of a reach of 4 the force is (3/4)² of its strength.
+  forces.set(0, { kind: 'swirl', position: [0, 0, 0], reach: 4, strength: Math.PI / 2 / (0.5625 * age), axis: [0, 0, 2] });
+  near('a swirled particle, lit where it is', seen([0, 2, 0]), lampOnParticle(lamp, [0, 2, 0], N));
+  near('nothing where the swirl took it from', seen([2, 0, 0]), 0);
+  check('no late compile, no GPU error with forces', r.engine.stats.lateCompiles === 0 && r.engine.stats.gpuErrors === 0,
+    { late: r.engine.stats.lateCompiles, gpu: r.engine.stats.gpuErrors });
+  close(r);
+
+  // An emitter beside the frustum whose particle is drawn into it, alone and in two camera views.
+  const v = await rig(content([lampAt([2, 2, 2])]), { particles: [{ ...kinds[0], forces: true }] }, SIZE * 2);
+  v.scene.addEmitter('steam', { position: [20, 0, 0] }).burst(1);
+  v.pixel();
+  check('outside the frustum: not drawn', v.engine.stats.particles.draws === 0, { draws: v.engine.stats.particles.draws });
+  // Drawn in from (21, 0, 0), one metre off, reach 3: it lands at the origin.
+  v.scene.particles!.forces!.set(0, { kind: 'push', position: [21, 0, 0], reach: 3, strength: 20 / (1 - 1 / 9) ** 2 });
+  v.pixel();
+  check('pushed into the frustum: drawn', v.engine.stats.particles.draws === 1, { draws: v.engine.stats.particles.draws });
+  const a = v.engine.createCamera(), b = v.engine.createCamera();
+  lookAt(a, 0, 0, 6, 0, 0, 0);
+  lookAt(b, 0, 0, 9, 0, 0, 0);
+  const views = await v.engine.prepareViews(v.scene, [
+    { camera: a, rect: { x: 0, y: 0, width: SIZE, height: SIZE } },
+    { camera: b, rect: { x: SIZE, y: 0, width: SIZE, height: SIZE } },
+  ]);
+  for (let i = 0; i < 3; i++) v.engine.frameViews(v.scene, views, (clock += 1000 / 60));
+  const px = readCanvas(v.canvas), row = (SIZE >> 1) * SIZE * 2;
+  near('pushed into the first view', px[(row + (SIZE >> 1)) * 4], lampOnParticle(lamp, AT, N));
+  near('pushed into the second view', px[(row + SIZE + (SIZE >> 1)) * 4], lampOnParticle(lamp, AT, N));
+  views.release();
+  close(v);
+}
+
 async function main(): Promise<void> {
   await lamps();
   await shadows();
@@ -318,6 +388,7 @@ async function main(): Promise<void> {
   await gridBesideFade();
   await unlitAndViews();
   await sun();
+  await forced();
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
   const tick = (): void => { h.frame++; requestAnimationFrame(tick); };

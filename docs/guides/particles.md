@@ -85,6 +85,14 @@ const steam = scene.addEmitter('steam', { position: [2, 0, -1], lightMask: ROOM_
 
 A sun with `castShadows: true` [is shadowed on them](../reference/api/particles.md#the-suns-shadow-on-particles), so dust lights up in the beam of a window and stays dim beside it. The sun's shadow reaches as far as its `shadow.distance`; dust beyond it is lit.
 
+## Dust that gives way
+
+A kind with `forces: true` takes [a push and a swirl](../reference/api/particles.md#forces). Set a push where the player is every frame, and dust parts around them and closes behind.
+
+```ts
+scene.particles!.forces!.set(0, { kind: 'push', position: [x, y, z], reach: 1.5, strength: 0.6 });
+```
+
 ## Attaching, removal, and pausing
 
 ```ts

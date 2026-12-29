@@ -112,7 +112,7 @@ export type { Camera, CameraOptions, CameraProjection, CameraSafeArea } from './
 export { frameBounds, type CameraBounds, type CameraFrameOptions } from './scene/camera-framing.ts';
 export type { Stats, CpuSplit } from './render/stats.ts';
 export type { Tier, QualityKnobs } from './render/quality.ts';
-export type { Emitter, ParticleKinds, EmitterOptions, Particles, ParticleKindDesc, ParticleRange, ParticleShape, ParticleColorKey, ParticleSizeKey } from './fx/particles.ts';
+export type { Emitter, ParticleKinds, EmitterOptions, Particles, ParticleForce, ParticleForces, ParticleKindDesc, ParticleRange, ParticleShape, ParticleColorKey, ParticleSizeKey } from './fx/particles.ts';
 
 /** How a scene is built (src/render/renderer.ts SceneOptions), and the kinds of particle emitter it can make. */
 export interface SceneOptions extends Omit<RenderSceneOptions, 'volumes' | 'particles'> {

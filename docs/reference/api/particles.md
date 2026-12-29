@@ -53,6 +53,34 @@ From 0.9.0, when the first directional light casts and the tier has cascades, ea
 - Each camera view reads the cascades fitted to its own camera, as its surfaces do.
 - Particles receive the shadow and cast none.
 
+## Forces
+
+From 0.9.0, a kind with `forces: true` takes a push from a point and a swirl round an axis, which the game sets while it runs. `scene.particles.forces` is null when no kind asks for them. A scene has four.
+
+```ts
+const forces = scene.particles!.forces!;
+forces.set(0, { kind: 'push', position: [player.x, 1, player.z], reach: 1.5, strength: 0.6 });
+forces.set(1, { kind: 'swirl', position: [0, 3, 0], axis: [0, 1, 0], reach: 6, strength: 0.8 });
+forces.set(0, null);
+```
+
+| `set(index, force)` field | Value |
+| --- | --- |
+| `index` | An integer from 0 to 3. Forces act in this order, each on the position the one before it left. |
+| `kind` | `'push'` or `'swirl'` |
+| `position` | Three finite numbers: the centre, in world space |
+| `reach` | Metres, 0 or more. A force acts within it, as `(1 − (d/reach)²)²` of its strength; 0 acts nowhere. |
+| `strength` | A finite number. Push: metres a particle at the centre moves; negative pulls. Swirl: radians a second of age. |
+| `axis` | Swirl only: three finite numbers, not all 0, of any length; default `[0, 1, 0]` |
+
+`set` copies the numbers and allocates nothing, so one object can be changed and set again every frame. It refuses anything else with an `EngineError`.
+
+- A force moves the position a particle has at its age; nothing is stored. Particles return as soon as the force leaves, and the same values give the same picture.
+- A swirl's angle is `strength × age`, so changing its strength makes living particles jump: set a swirl once, and move or ease a push instead.
+- Lamps, the sun's shadow, the soft fade and volumes read the moved position. A stretched billboard keeps the direction of its own velocity.
+- Forces act after gravity and the ground, so they can move a particle below `ground.height`.
+- `sort: true` orders particles by their unmoved positions.
+
 ## `ParticleKindDesc`
 
 Validated at `createScene` (invalid values throw `EngineError` naming kind and field).
@@ -80,3 +108,4 @@ A scene has no fixed limit on its number of kinds; each takes its own buffers, 3
 | `texture`, `sheet` | none | Texture index in `SceneContent.textures`; sprite sheet `{ columns, rows, frames?, fps?, randomStart? }` |
 | `soft` | `0` | Depth fade distance in meters (`high`/`ultra` tiers) |
 | `lit`, `fog` | `false`, `true` | [Shade with the scene's light](#lit-particles); apply scene fog |
+| `forces` | `false` | Take the scene's [pushes and swirls](#forces) |
