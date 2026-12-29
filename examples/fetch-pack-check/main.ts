@@ -70,6 +70,8 @@ async function main(): Promise<void> {
   const size = (await head.arrayBuffer()).byteLength;
   const warnings: string[] = [];
   console.warn = (...parts: unknown[]): void => void warnings.push(parts.join(' '));
+  // One unmeasured load first, so the path measured first does not pay for compiling what both share.
+  await load(url, (u) => fetchPackStream(u));
   const direct = await measured(() => load(url, (u) => fetchPackStream(u)));
   const worker = await measured(() => load(url, (u) => fetchPack(u)));
   const failures: string[] = [];
