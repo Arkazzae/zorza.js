@@ -144,6 +144,8 @@ Prepared views have independent `list.framesSince(i)` counters. A resize of that
 
 A scene's particles draw in every view and move once a frame. See [particles in camera views](particles.md#camera-views).
 
+`volumes: false` on a view leaves the scene's volumes out of it, so a mirror over a floor does not lay the mist twice. `volumeFade` materials and glass draw as without a medium. The flag is read every frame.
+
 `list.setMask(i, mask)` changes which visibility bits view `i` draws, from the next frame, without a new list. A game that shows zones by bits keeps its targets, histories and pipelines at every door. `list.views[i].mask` reads the mask back.
 
 A temporal view keeps the history of what stays visible; a surface newly shown or hidden fails the history's depth test and starts from the current frame. On WebGL 2 under MSAA the depth copy takes one sample, so a thin surface newly shown can fade in over a few frames.

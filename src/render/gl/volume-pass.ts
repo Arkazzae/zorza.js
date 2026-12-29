@@ -29,6 +29,8 @@ export interface GlVolumes {
   uploadBytes: number;
   readonly caps: VolumeCapabilities;
   readonly coverage: readonly [WebGLTexture, WebGLTexture] | null;
+  /** Set around a camera view's draw that leaves the volumes out (CameraView.volumes). */
+  hidden: boolean;
   prepare(camera: Camera): boolean;
   /** Frees what the pass made, but not its density grids: a pass with the same fields has replaced it. */
   release(): void;
@@ -276,7 +278,13 @@ export function createGlVolumePass(
     },
     uploadBytes: descriptors.reduce((total, desc, i) => total + (desc instanceof VolumeField || desc.density === undefined ? 0 : fields[i].density.write(desc.density))
       + (desc instanceof VolumeField || desc.detail === undefined ? 0 : fields[i].detail!.write(desc.detail.density)), 0),
-    prepare(camera) { prepareVolumes(visibility, fields, camera); return visibility.count > 0; },
+    hidden: false,
+    prepare(camera) {
+      // A view that leaves the volumes out sees none: the coverage readers then read it cleared, as with none in view.
+      if (this.hidden) visibility.count = 0;
+      else prepareVolumes(visibility, fields, camera);
+      return visibility.count > 0;
+    },
     draw(size, rw, rh, framebuffer, vao, depth, ambient, taaFrames, scope) {
       if (visibility.count === 0 && !coverageEnabled) return;
       const s = slotFor(size, scope), coverageFbo = s.coverageFbo, history = s.history;

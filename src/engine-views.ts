@@ -34,13 +34,19 @@ export function createEngineViews(
     if (vb === undefined) fail('prepareViews: this backend draws no camera views');
     if (!Array.isArray(views)) fail('prepareViews: expected an array of views');
     // Keep cameras live. Reusing the caller's descriptor must not move labels or hits away from the rendered view.
-    const prepared = Object.freeze(views.map((v, i) => Object.freeze(Object.defineProperty({
-      ...v, rect: v?.rect ? Object.freeze({ ...v.rect }) : v?.rect,
-    }, 'mask', { enumerable: true, get: (): number => specs[i].mask }))));
+    const given = [...views];
+    const prepared = Object.freeze(views.map((v, i) => {
+      const view = Object.defineProperty({ ...v, rect: v?.rect ? Object.freeze({ ...v.rect }) : v?.rect },
+        'mask', { enumerable: true, get: (): number => specs[i].mask });
+      // The caller's own object says whether the view draws volumes, so the list's view reads it too.
+      if (v?.volumes !== undefined) Object.defineProperty(view, 'volumes', { enumerable: true, get: (): boolean => given[i].volumes !== false });
+      return Object.freeze(view);
+    }));
     // Loaded with the first list that clips a view.
     const clip = views.some(v => v?.clip !== undefined) ? await import('./render/view-clip.ts') : null;
     const specs = prepared.map((v, i) => ({
       pointerMatrix: scene.pickBytes > 0 && (v?.destination ?? CANVAS) === CANVAS ? new Float32Array(16) : undefined,
+      get hideVolumes(): boolean { return given[i]?.volumes === false; },
       camera: v?.camera, destination: v?.destination ?? CANVAS, rect: v?.rect ?? null, mask: views[i]?.mask ?? ALL_VISIBILITY, temporalScale: v?.temporalScale, upscale: v?.upscale,
       clip: v?.clip === undefined ? undefined : clip!.createViewClip(scene.internal, v.camera, v.clip, i, (v.destination ?? CANVAS) === CANVAS, v.temporalScale !== undefined),
     }));

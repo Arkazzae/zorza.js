@@ -26,6 +26,8 @@ export interface GpuVolumes {
   readonly caps: VolumeCapabilities;
   fadeGroup?: () => GPUBindGroup;
   glassGroup?: (opaque: GPUTextureView, sampler: GPUSampler) => GPUBindGroup;
+  /** Set around a camera view's draw that leaves the volumes out (CameraView.volumes). */
+  hidden: boolean;
   prepare(camera: Camera): boolean;
   /** Frees what the pass made, but not its density grids: a pass with the same fields has replaced it. */
   release(): void;
@@ -366,7 +368,13 @@ export async function createGpuVolumePass(
       }
       return slot.glassGroup;
     } } : {}),
-    prepare(camera) { prepareVolumes(visibility, fields, camera); return visibility.count > 0; },
+    hidden: false,
+    prepare(this: GpuVolumes, camera: Camera) {
+      // A view that leaves the volumes out sees none: the coverage readers then read it cleared, as with none in view.
+      if (this.hidden) visibility.count = 0;
+      else prepareVolumes(visibility, fields, camera);
+      return visibility.count > 0;
+    },
     draw(encoder, targets, inSplit, taaFrames, scope) {
       if (visibility.count === 0 && !coverageEnabled) return;
       const s = slot = slotFor(targets, scope);

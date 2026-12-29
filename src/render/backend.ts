@@ -202,6 +202,8 @@ export interface ViewSpec extends ViewDesc {
   readonly camera: Camera;
   /** A target of the caller's own at ordinal `destination`, just past the scene's (cube-capture.ts). */
   readonly lent?: CaptureTarget;
+  /** Whether this frame's draw leaves the scene's volumes out (CameraView.volumes). */
+  readonly hideVolumes?: boolean;
   /** CameraView.clip as view-clip.ts made it. */
   readonly clip?: { enter(): void; leave(): void };
 }
