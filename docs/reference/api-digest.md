@@ -4,7 +4,39 @@ Frequently used calls and their defaults. For parameter tables and the full modu
 
 All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/physics`, etc.) is noted.
 
-[Common signatures](#common-signatures) · [Working with 0.8.2](#working-with-082) · [Working with 0.8.1](#working-with-081) · [Working with 0.8.0](#working-with-080) · [Migrating from 0.7.2](../guides/migrating-to-0.8.0.md) · [Working with 0.7.1](#working-with-071)
+[Common signatures](#common-signatures) · [Working with 0.9.0](#working-with-090) · [Working with 0.8.2](#working-with-082) · [Working with 0.8.1](#working-with-081) · [Working with 0.8.0](#working-with-080) · [Migrating from 0.7.2](../guides/migrating-to-0.8.0.md) · [Working with 0.7.1](#working-with-071)
+
+## Working with 0.9.0
+
+Each entry loads only in a page that imports it. For what a 0.8.2 project must change, see [Migrating to 0.9.0](../guides/migrating-to-0.9.0.md).
+
+| Task | Entry point and contract |
+| --- | --- |
+| [Leave out what walls hide](api/occlusion.md) | WebGPU. While loading, `await createOcclusionCulling(scene)` from `zorzajs/occlusion`. Compare `engine.stats.gpuMsMean` with and without it. |
+| [Light each room by its own probes](api/probe-boxes.md) | `irradianceGrid: probeBoxes({ maxBoxes, maxProbes })` from `zorzajs/probe-boxes`. Turned boxes arrive, move and leave through `scene.updateIrradianceGrid`. |
+| [Let each room reflect itself](api/reflection-probes.md) | `await createReflectionProbes(scene, { max })` from `zorzajs/reflection-probes`, then `probes.add({ position, size, environment })`. |
+| [Hand shadows to the lamps that matter](api/shadow-slots.md#letting-the-director-choose) | `createShadowDirector(scene, { candidates })` from `zorzajs/shadow-slots`, then `director.update(camera, dt)` each frame. |
+| [Mark what lies in a box](api/decals.md) | `await createDecals(scene, { materials })` from `zorzajs/decals`, then `decals.add({ material, position, normal, size })`. |
+| [Draw water over a bed](api/water.md) | **Experimental.** `await createWaters(scene, [{ bounds, ... }])` from `zorzajs/water` returns `{ list, remove }`. The bed and banks are your opaque geometry. Write a water's fields at any time. |
+| [Draw below the canvas size](api/upscale.md) | WebGPU, with `msaa: 1` on the engine. `await createUpscaler(scene)` from `zorzajs/upscale`, then lower `engine.post.renderScale`. |
+| [Run screen passes in order](api/shaders-and-hooks.md#screen-pass-lists) | Give the scene option `screen` a list. `scene.screen.pass(name)` has the live `params` and `enabled` of a pass. |
+| [Take ready screen passes](api/screen-effects.md) | `antialias()`, `motionBlur()` and, on WebGPU, `ambientOcclusion()` and `screenReflections()` from `zorzajs/screen-effects` return passes for that list. |
+| [Draw hands and a weapon](api/first-person.md) | **Experimental.** `await createFirstPersonLayer(scene, { visibility, fovY })` from `zorzajs/first-person`. Instances with that `visibility` are in the layer. |
+| [Cut a view at a plane](api/camera-and-views.md#clip-a-view-at-a-plane) | Set `clip: [nx, ny, nz, d]` on a `CameraView`. The view draws what has `n·p + d > 0`. |
+| [Make mist or flame by a function](api/volume-hooks.md) | **Experimental.** `volumeHook({ name, wgsl })` from `zorzajs/volume-hooks`. Put `hook.volume(box)` into the scene option `volumes`. |
+| [Soften a blended surface where it meets a wall](api/shaders-and-hooks.md#the-scene-behind-a-blended-surface) | Call `sceneDepthAt` in the surface hook of a blended material. A frame that draws one splits its main pass, and such statics draw one by one. |
+| [Give one value to every hook of a scene](api/shaders-and-hooks.md#values-every-hook-shares) | Declare it in `HookDesc.shared`, read `s.globals.name`, and write it with `setHookShared`. |
+| [Give one texture to every hook of a scene](api/shaders-and-hooks.md#textures-every-hook-shares) | Name it in `SceneOptions.hookShared.textures`. Each material whose hook declares the name takes it, an edit's too. |
+| [Run a compute pass](api/compute.md) | WebGPU. `await createCompute(scene, { buffers, passes })` from `zorzajs/compute`. |
+| [Meter exposure, draw a film curve](api/tone.md) | `createExposureMeter(scene, options)` and `await createFilmCurve(scene, { wgsl })` from `zorzajs/tone`. |
+| [Load packs while the game draws](api/pack-reader.md#fetchpackurl-options-from-zorzajsfetch-pack) | **Experimental.** `await fetchPack(url)` from `zorzajs/fetch-pack` downloads and inflates in a worker. |
+| [Find a route](api/navigation.md) | **Experimental.** `new RouteFinder(createNavMesh(data)).find(start, goal)` from `zorzajs/navigation`. `RouteFollower` walks a character along it. |
+| [Save a scene and open it](api/snapshot.md) | `snapshotToJson(saveScene(scene))` and `await restoreScene(engine, text, { resolve })` from `zorzajs/snapshot`. An editable scene is refused. |
+| [Copy a group](api/prefabs.md) | `createPrefab(node)` from `zorzajs/prefabs`, then `prefab.spawn({ position })`. The scene needs `groups: true`. |
+| [Select and move objects](api/editing.md) | `selectRect`, `createGizmo` and `await createOutline(scene)` from `zorzajs/editing`. The gizmo needs a scene with `lines: true`. |
+| [Read pixels back](api/readback.md) | `createReadback(engine, scene)` from `zorzajs/readback`. `await readback.read({ rect })` settles after the next frame of the scene. |
+| [Play a video on a surface](api/video.md) | `createVideoTexture(engine, scene, index, video)` from `zorzajs/video`, with the index of a colour texture of the content. |
+| [See where a frame goes](api/devtools.md) | Before `engine.start`, `attach(engine, trace)` with `trace = createTrace()` from `zorzajs/devtools`. Then `await openOverlay(trace)`. |
 
 ## Working with 0.8.2
 
@@ -29,15 +61,11 @@ All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/phy
 | --- | --- |
 | [Load a .glb from an address](api/packer.md#loadglb) | **Experimental.** `await loadGlb(url, { worker?, pack?, signal? })` from `zorzajs/pack` returns `{ name, pack, warnings, events }`. It packs on a worker it starts and terminates itself; a page that refuses the worker packs on its own thread with one warning. Read the meshes with `await model.pack.content()`. |
 | [Pack GLB files in the page](api/packer.md) | **Experimental.** `buildPack(inputs, options?)` from `zorzajs/pack` returns `{ bytes, toc, stats, warnings }` synchronously. Open `bytes` with `openPack`. An input it cannot pack throws `GlbError`, which extends `PackError`. Without `options.codecs` it uses its own inflate and deflate. |
-| [Draw water over a bed](api/water.md) | **Experimental.** `await createWaters(scene, [{ bounds, ... }])` from `zorzajs/water` returns `{ list, remove }`. Supply the bed and banks as opaque geometry; write a water's fields at any time and call `ripple(x, z)` where a drop falls. |
 | [Drive fog and clouds from time](api/volumes-and-atmosphere.md#shared-atmosphere) | **Experimental.** `createAtmosphere(options)` returns `volume` and `lights` for the scene. Call `update(seconds, scene)` before each frame. `budget: true` bounds the work per update; `fieldTime` and `pendingCells` report the published field and the one in progress. |
 | [Update GI as meshes move](api/gi.md#spatial-updates) | `createDynamicDiffuseGi(options)` from `zorzajs/gi`. Its `update(maxProbes)` returns `rangeCount` spans in `starts` and `counts`; upload each with `scene.updateIrradianceGrid`, passing `offsets` as well. Both producers take `sky` and `bounces` (0–8) and have `setSky` and `setMeshEmission`. |
 | [Resolve a view on its own](api/camera-and-views.md#camera-views-and-portals) | Set `temporalScale` on a `CameraView`: 1 for its own TAA, 0.5–1 on a texture view to upscale. `list.temporal(i)` returns history age, jitter and raster size, or `null`. Check `engine.caps.taa` first. |
 | [Subdivide for the camera](api/content-and-geometry.md#camera-adaptive-subdivision) | Pass `projection` to `tessellate`, or create `createTessellationController(mesh, options)` once and call `await controller.update(projection)` outside rendering. `controller.current` is the last prepared resource. |
 | [Read depth in a screen hook](api/shaders-and-hooks.md#depth-in-a-screen-hook) | Set `depth: true` on the `ScreenHookDesc` for `sceneDepthAt`, `sceneWorldAt` and `sceneProject`. The hook then runs before the temporal resolve, depth of field and bloom, and cannot declare `fn display`. |
-| [Soften a blended surface where it meets a wall](api/shaders-and-hooks.md#the-scene-behind-a-blended-surface) | From 0.9.0 call `sceneDepthAt` in the surface hook of a blended material. A frame that draws one splits its main pass, and such statics draw one by one. |
-| [Give one value to every hook of a scene](api/shaders-and-hooks.md#values-every-hook-shares) | From 0.9.0 declare it in `HookDesc.shared`, read `s.globals.name`, and write it with `setHookShared`. |
-| [Give one texture to every hook of a scene](api/shaders-and-hooks.md#textures-every-hook-shares) | From 0.9.0 name it in `SceneOptions.hookShared.textures`. Each material whose hook declares the name takes it, an edit's too. |
 | [See full error messages](../start/installing.md#error-messages) | The `development` export condition loads the development copy, whose errors carry their full text. The Vite dev server sets it; for Node use `node --conditions=development`. |
 
 ## Working with 0.7.1
@@ -56,7 +84,6 @@ All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/phy
 | [Follow a world point](../guides/attachments-and-anchors.md#2d-world-anchors) | Import `createLabels2D` from `zorzajs/2d`. Call `createLabels2D(scene).add(element, { position: [x, y] })` or pass `{ follow: sprite }`. |
 | [Advance a simulation](api/modules.md#fixed-rate-stepping) | `Stepper` from `zorzajs/core` takes `rate` in Hz and `maxSteps` per call. Pass seconds to `advance`. Read `fraction` for interpolation. |
 | [Diffuse GI](api/gi.md#overlapping-regions) | Supply a single `irradianceGrid` or a set of up to four grids. Check `scene.irradianceGridCaps?.supported` before updates. Eligible lit hooks opt in with `receiveIrradianceGrid: true`. |
-| [Probe boxes](api/probe-boxes.md) | For many rooms: `irradianceGrid: probeBoxes({ maxBoxes, maxProbes })` from `zorzajs/probe-boxes`. Turned boxes arrive, move and leave through `updateIrradianceGrid`. |
 | [Volumetric media](api/volumes-and-atmosphere.md#volumetric-media) | **Experimental.** Declare `volumes` when creating a scene. With `localLights: true`, set `localLightSteps` to 1–64 for a custom sample count. Update density with `scene.volumes[i].write(bytes, region?)`. |
 
 ## Common signatures
