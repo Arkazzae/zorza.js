@@ -293,3 +293,7 @@ The package manifest is available as the `default` export of a JSON import.
 ## `zorzajs/volumes`
 
 - `addVolume`
+
+## `zorzajs/wireframe`
+
+- `wireframeLines`
