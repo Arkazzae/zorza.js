@@ -13,7 +13,8 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `frameBounds`, `generateLut`, `geometry`, `heightPolicy`, `impostorQuad`, `isWebGPUAvailable`, `joinLevels`, `loadModel`
 - `lookAt`, `lutFromImage`, `lutFromStrip`, `neutralLut`, `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `onResize`
 - `openPack`, `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`, `placeSharedModel`, `resetFollowCamera`, `resetMeshHit`
-- `resetPrimitiveHit`, `sceneColorForDisplay`, `spriteCell`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`, `viewAt`, `writeScale`
+- `resetPrimitiveHit`, `sceneColorForDisplay`, `setHookShared`, `spriteCell`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`, `viewAt`
+- `writeScale`
 
 ## `zorzajs/2d`
 
