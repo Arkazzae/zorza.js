@@ -154,6 +154,8 @@ Canvas views of `engine.frameViews` are upscaled too, each with a history of its
 
 Lines and points keep their width in drawn pixels, so they look wider at a lower scale, as with `renderScale` alone. Thin geometry, under about a drawn pixel wide, keeps less contrast than in the full-size picture.
 
+Upscaling pays where shading a pixel is expensive: heavy lighting and many lamps. It has a cost of its own, about 0.3 ms more than TAA at 3840×2160 on an RTX 4070 SUPER, and takes more target memory. A scene that is cheap to shade at full size draws no faster, and can draw slower. Measure your own.
+
 Read `upscaler.reason` to learn why it does not draw, for example on WebGL 2. See the [Upscaling API](../reference/api/upscale.md).
 
 ## Drawing straight into the canvas (WebGPU)
