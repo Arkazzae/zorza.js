@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zorza WebXR experiment</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; background: #16181c; color: #ddd; font: 0.875rem system-ui, sans-serif; }
+  canvas { display: block; width: 640px; height: 360px; }
+  p { margin: 0.5rem; }
+</style>
+<pre id="error" role="alert" style="display:none"></pre>
+<canvas id="view"></canvas>
+<p><button id="vr" disabled>Enter VR</button> <button id="ar" disabled>Enter AR</button> <output id="status"></output></p>
+<script type="module" src="./main.js"></script>
+</html>
