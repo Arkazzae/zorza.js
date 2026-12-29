@@ -66,8 +66,8 @@ export function initSceneEdits({
     statics: {
       chunks: staticChunksOfBuild(content.meshes, content.statics, plan, chunkSize, noCast), handles, chunkSize, merge,
       // As the build's (an impostor's quad turns to the camera about its instance: never merged).
-      mergeable: (set, m) => set.alphaOf[m] !== ALPHA_BLEND && (set.featuresOf[m] & FEATURE_IMPOSTOR) === 0
-        && !(set.hookOf !== undefined && set.hookOf[m] !== 0 && world.forward.hooks.list[set.hookOf[m]]!.vertex) && !optional.m?.ownSpace?.(descs[m]!),
+      mergeable: (set, m, added) => set.alphaOf[m] !== ALPHA_BLEND && (set.featuresOf[m] & FEATURE_IMPOSTOR) === 0
+        && !(set.hookOf !== undefined && set.hookOf[m] !== 0 && world.forward.hooks.list[set.hookOf[m]]!.vertex) && !optional.m?.ownSpace?.(added?.get(m) ?? descs[m]!),
       noCast: (set, m) => (set.noCastOf?.[m] ?? 0) !== 0,
       world,
       chunkObjects: [], chunkResources: [], chunkMerged: [],

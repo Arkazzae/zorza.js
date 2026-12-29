@@ -603,7 +603,7 @@ export interface SceneStaticEdits {
   /** SceneOptions.mergeStatics. */
   readonly merge: boolean;
   /** Whether a material's placements may be merged, read from a material set (the scene's, or a prepare's view of it). */
-  readonly mergeable: (set: MaterialSet, material: number) => boolean;
+  readonly mergeable: (set: MaterialSet, material: number, added?: ReadonlyMap<number, ResolvedMaterial>) => boolean;
   /**
    * Whether a material's hook casts no shadow, read from a material set as `mergeable` is: such a material puts its
    * statics in chunks of their own.
