@@ -7,7 +7,7 @@ import { particlesLitWgsl, PARTICLE_LIT_FRAME_GROUP, PARTICLE_MASK_BINDING } fro
 import { PARTICLE_GROUP } from '../../shaders/particles.wgsl.ts';
 import { bindGroupLayout, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { layoutEntries, type BindingDef } from '../render/bindings.ts';
-import { FRAME_IRRADIANCE_SET } from '../render/forward-frame.ts';
+import { FRAME_IRRADIANCE_BOXES, FRAME_IRRADIANCE_SET } from '../render/forward-frame.ts';
 import type { Renderer, RenderScene } from '../render/renderer.ts';
 
 // The lines irradiance-grid.wgsl.ts irradianceGridWgsl edits, after the mark.
@@ -28,13 +28,13 @@ export interface ParticleLamps {
 
 export async function loadParticleLamps(r: Renderer, rs: RenderScene): Promise<ParticleLamps> {
   const mode = rs.irradianceGrid?.mode ?? 0;
-  const set = (mode & FRAME_IRRADIANCE_SET) !== 0;
   // The scene's grid has set the forward pass's edit, which puts the grid's functions before the text it is given:
   // what stands before the mark are those functions. Importing their module here would split it off every page with
   // a grid.
-  const grid = mode === 0 ? '' : r.forward.irradianceText!(GRID_SKELETON, set).split('//#')[0];
+  const grid = mode === 0 ? '' : r.forward.irradianceText!(GRID_SKELETON, mode).split('//#')[0];
   return {
-    suffix: mode === 0 ? '.lamps' : set ? '.lamps.grids' : '.lamps.grid',
+    suffix: mode === 0 ? '.lamps' : (mode & FRAME_IRRADIANCE_BOXES) !== 0 ? '.lamps.boxes'
+      : (mode & FRAME_IRRADIANCE_SET) !== 0 ? '.lamps.grids' : '.lamps.grid',
     wgsl: particlesLitWgsl(grid),
     kindDefs: [...PARTICLE_GROUP, PARTICLE_MASK_BINDING],
     frameLayout: cache => bindGroupLayout(cache, 'particles.lamps.frame', layoutEntries(PARTICLE_LIT_FRAME_GROUP)),

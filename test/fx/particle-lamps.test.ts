@@ -10,6 +10,7 @@ import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { interpretWgsl } from './wgsl-eval.ts';
 import { createEngine, lookAt, type ParticleKindDesc, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import { PARTICLE_FALLOFF_WGSL, particlesLitWgsl } from '../../shaders/particles-lit.wgsl.ts';
+import { probeBoxes } from '../../src/render/probe-boxes.ts';
 import { lampOnParticle } from '../../examples/particle-lights-check/twin.ts';
 
 const content: SceneContent = { meshes: [], materials: [{ name: 'none' }], textures: [], statics: [], lights: [] };
@@ -138,6 +139,27 @@ test('the irradiance grid joins the lit module, one grid or a set; the scene rel
     } finally { r.close(); }
   }
   assert.ok(!particlesLitWgsl().includes('gridDiffuse'));
+});
+
+test('probe boxes join the lit vertex stage of both backends, in the grid\'s buffer', async () => {
+  const boxes = () => probeBoxes({ maxBoxes: 2, maxProbes: 16,
+    boxes: [{ id: 'a', position: [0, 0, 0], size: [2, 2, 2], probes: [2, 2, 2], fade: 0.5, irradiance: new Float32Array(8 * 18) }] });
+  const r = await rig([steam], { irradianceGrid: boxes() });
+  try {
+    const [lit] = r.made.modules.filter(m => m.includes('fn particleLamps('));
+    // The walk and the grid it calls stand before the vertex stage, which reads them once a particle.
+    for (const name of ['fn gridDiffuse(', 'fn gridCellDiffuse(']) assert.ok(lit.indexOf(name) >= 0 && lit.indexOf(name) < lit.indexOf('@vertex'), name);
+    assert.ok(lit.includes('out.grid = gridDiffuse(q, v, vec3f(0.0));'));
+    assert.ok(r.made.pipelines.some(p => p.startsWith('particles.lamps.boxes.')), r.made.pipelines.join());
+  } finally { r.close(); }
+
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low' });
+  await engine.createScene(content, { particles: [steam], irradianceGrid: boxes() });
+  const [vertex] = fake.named('shaderSource').map(c => c[2] as string).filter(t => t.includes('void particleLamps(vec3 q)'));
+  assert.ok(vertex.includes('v_grid = gridDiffuse(q_, v, vec3(0.0));'));
+  for (const name of ['vec4 gridDiffuse(', 'vec4 gridCellDiffuse(']) assert.ok(vertex.indexOf(name) >= 0 && vertex.indexOf(name) < vertex.indexOf('void main'), name);
+  engine.destroy();
 });
 
 test('webgl2: lit programs walk the lamps, and each lit draw sets its emitter\'s mask', async () => {
