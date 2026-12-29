@@ -60,10 +60,8 @@ fn distanceAt(pixel: vec2f, depth: f32) -> f32 {
   return 1.0 / (frame.invViewProj * vec4f(ndc, depth, 1.0)).w;
 }
 
-${o.multisampled ? `// Where in its pixel depthAt's depth was taken: sample 0 of WebGPU's pattern of 4.
-fn depthPlace() -> vec2f { return vec2f(0.375, 0.125); }` : `// Where in its pixel depthAt's depth was taken. With several samples it is sample 0 of WebGPU's pattern of 4: only a
-// clipped view is asked, where a depth belongs to one place, and every other view keeps the pixel's centre.
-fn depthPlace() -> vec2f { return vec2f(0.5); }`}
+// Where in its pixel depthAt's depth was taken: its centre, or with several samples sample 0 of WebGPU's pattern of 4.
+fn depthPlace() -> vec2f { return ${o.multisampled ? 'vec2f(0.375, 0.125)' : 'vec2f(0.5)'}; }
 
 // The view ray through a position in raster pixels, as long as one metre of view depth reaches (orthographic: the place at
 // that depth, seen from the camera). Under perspective any depth gives the same one: the places two pixels have at one
