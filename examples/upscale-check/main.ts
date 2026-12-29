@@ -19,6 +19,10 @@
 // more makes it bound by shading. ?bench=cost pairs native TAA with the upscaler at 2/3, five times in alternating
 // order, each pair with a second native TAA run whose difference from the first is the noise of the measurement.
 
+// &track=gallery or &track=rotunda with bench=cost includes a control without point lights for each pair.
+// bench=recovery with the same track measures convergence after the cut, separately from GPU timings.
+import { rotunda, type Track } from './cost-tracks.ts';
+import { runTrack } from './track-run.ts';
 import { box as boxGeometry } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Camera, type Engine, type MeshDesc, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
@@ -48,7 +52,7 @@ const geometry = (name: string, g: ReturnType<typeof boxGeometry>, material: num
   buildMesh({ name, positions: g.positions, normals: g.normals, uvs: g.uvs, indices: g.indices, material });
 
 /** `open` leaves out the wall, so a background shows; `glass` makes the balls refract. */
-async function content(open = false, glass = false): Promise<SceneContent> {
+async function content(open = false, glass = false, lamps?: number): Promise<SceneContent> {
   const ball = builder();
   sphere(ball, 0.35, 32, 16, 4);
   const floor = buildMesh({ name: 'floor', positions: [-8, 0, -8, 8, 0, -8, 8, 0, 8, -8, 0, 8], uvs: [0, 0, 16, 0, 16, 16, 0, 16], indices: [0, 2, 1, 0, 3, 2], material: 0 });
@@ -69,13 +73,13 @@ async function content(open = false, glass = false): Promise<SceneContent> {
       { name: 'wall', color: [0.12, 0.14, 0.18], roughness: 0.9 },
       { name: 'rail', color: [0.9, 0.9, 0.85], roughness: 0.6 },
       glass ? { name: 'ball', roughness: 0.05, glass: { transmission: 1, thickness: 0.3 } } : { name: 'ball', colorTexture: 1, roughness: 0.5 },
-      { name: 'red', color: [0.8, 0.03, 0.02], roughness: 0.7 },
+      { name: 'red', color: [0.8, 0.03, 0.02], roughness: 0.7, reactive: lamps !== undefined },
     ],
     statics,
     lights: [
       { kind: 'directional', direction: [-0.4, -1, -0.6], color: [1, 1, 1], intensity: 3, castShadows: false },
       // ?lights=N: point lights over the ground, a load that grows with the pixels shaded.
-      ...Array.from({ length: Number(params.get('lights') ?? '0') }, (_, i) => (
+      ...Array.from({ length: lamps ?? Number(params.get('lights') ?? '0') }, (_, i) => (
         { kind: 'point', position: [(i % 8) - 3.5, 1.2, -2.5 + (Math.floor(i / 8) % 6)], color: [0.3, 0.3, 0.3], intensity: 1, range: 6 })),
     ],
   } as unknown as SceneContent;
@@ -124,7 +128,7 @@ function tubeContent(): SceneContent {
   } as unknown as SceneContent;
 }
 
-interface Run {
+export interface Run {
   readonly engine: Engine;
   readonly canvas: HTMLCanvasElement;
   readonly scene: Scene;
@@ -139,7 +143,7 @@ interface Run {
 
 let clock = 0;
 
-interface Options { options?: SceneOptions; tier?: 'low' | 'medium' | 'high'; msaa?: 4; width?: number; height?: number; upscaler?: boolean; scale?: number; set?: Record<string, unknown>; open?: boolean; glass?: boolean; portal?: boolean; panel?: ['glow' | 'scroll', boolean]; tubes?: boolean }
+export interface Options { track?: Track; lights?: number; options?: SceneOptions; tier?: 'low' | 'medium' | 'high'; msaa?: 4; width?: number; height?: number; upscaler?: boolean; scale?: number; set?: Record<string, unknown>; open?: boolean; glass?: boolean; portal?: boolean; panel?: ['glow' | 'scroll', boolean]; tubes?: boolean }
 
 async function run(o: Options = {}): Promise<Run> {
   const canvas = document.createElement('canvas');
@@ -148,7 +152,7 @@ async function run(o: Options = {}): Promise<Run> {
   const reports: string[] = [];
   const engine = await createEngine(canvas, { backend: BACKEND, tier: o.tier ?? 'medium', msaa: o.msaa === 4 ? undefined : 1, fixedDt: 1 / 60, onError: (m) => reports.push(m) });
   Object.assign(engine.post, { dither: 0, grain: 0, bloom: 0, vignette: 0, sharpen: 0, renderScale: o.scale ?? 1 }, o.set);
-  const scene = await engine.createScene(o.tubes ? tubeContent() : o.panel ? await panelContent(...o.panel) : o.portal ? await portalContent() : await content(o.open, o.glass), o.options);
+  const scene = await engine.createScene(o.track === 'rotunda' ? await rotunda(o.lights!) : o.tubes ? tubeContent() : o.panel ? await panelContent(...o.panel) : o.portal ? await portalContent() : await content(o.open, o.glass, o.lights), o.options);
   const upscaler = o.upscaler ? await createUpscaler(scene) : null;
   const camera = engine.createCamera();
   lookAt(camera, 0, 1.5, 3.6, 0, 0.7, -1);
@@ -1051,7 +1055,8 @@ async function bench(): Promise<void> {
 
 try {
   const only = params.get('only');
-  if (params.get('bench') === '1') await bench();
+  if (params.has('track')) await runTrack(run, BACKEND, params.get('track')!, params.get('bench'));
+  else if (params.get('bench') === '1') await bench();
   else if (params.get('bench') === 'cost') await cost();
   else {
     if (BACKEND === 'webgpu' && (only ?? 'quality') === 'quality') await quality();
