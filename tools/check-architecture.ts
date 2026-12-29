@@ -94,6 +94,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/gpu', why: '§3: gpu ← render' },
     { to: 'shaders', why: '§6: the renderer compiles the shaders' },
     { to: 'src/scene-contract', why: 'camera, view, content and edit records shared with the scene layer' },
+    { to: 'src/lights/lamp-bits.ts', back: true, from: ['src/render/edit-checks.ts'], why: 'an edit refuses what an area light cannot shade; the file is three numbers' },
   ],
   'src/scene': [
     { to: 'src/core', why: '§3' },
