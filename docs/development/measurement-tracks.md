@@ -321,14 +321,18 @@ done
 
 ### Gallery and rotunda
 
-At `a10cb017a` the [gallery and rotunda](../../examples/upscale-check/track-run.ts) each cleared the 15% target at 1080p. Chrome 158.0.8127.88 ran WebGPU on Linux with an RTX 4070 SUPER and driver 620.85.02. The gallery camera slides past rails and a checkerboard. The rotunda camera circles columns. Each track includes a moving object with a reactive mask.
+An earlier exploratory run at 3840 × 2160 with a ⅔ input changed GPU time by −5.2% on `interior` and +24% on `openfield`. Each figure came from one pair. Neither met the 15% savings target. The following two additional tracks isolate the cost of lighting with a separate run without point lights.
+
+At `a10cb017a` (same renderer and fixture as `e481df6ee`) the [gallery and rotunda](../../examples/upscale-check/track-run.ts) each cleared the 15% target at 1080p. Chrome 158.0.8127.88 ran WebGPU on Linux with an RTX 4070 SUPER and driver 620.85.02. The gallery camera slides past rails and a checkerboard. The rotunda camera circles columns. Each track includes a moving object with a reactive mask.
 
 | Track | Native TAA, ms | Repeat, ms | Upscaled, ms | GPU time saved | Range across pairs | Largest repeat difference | Lighting share |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Gallery | 1.206 | 1.204 | 0.749 | 37.84% | 37.52–43.23% | 8.95% | 77.92% |
 | Rotunda | 1.687 | 1.687 | 0.888 | 47.25% | 43.98–49.96% | 10.02% | 58.56% |
 
-Each row summarizes five pairs in alternating order at one sample per pixel. The native and reconstructed outputs use the same settings as the sliding camera above. Times are medians of whole GPU frames including motion, masks, resolve, post and copies. Savings are the median of the five relative changes. The repeat uses native TAA again. A fourth run removes only the 48 point lights. The difference in main pass time divided by total native time estimates the share spent shading those lights. It exceeded half on both tracks. All 40 runs held P0. The cheaper scene above shows why these results do not justify enabling reconstruction by default.
+Each row summarizes five pairs in alternating order at one sample per pixel. The native and reconstructed outputs use the same settings as the sliding camera above. Times are medians of whole GPU frames including motion, masks, resolve, post and copies. Savings are the median of the five relative changes. The repeat uses native TAA again.
+
+A fourth run removes only the 48 point lights. The difference in main pass time divided by total native time estimates the share spent shading those lights. It exceeded half on both tracks. All 40 runs held P0. The cheaper scene above shows why these results do not justify enabling reconstruction by default.
 
 | Track | Mode | Setup to first draw, ms | Setup to first temporal draw, ms | Recovery after cut, frames | Settled RGB error, 0–255 |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -337,7 +341,9 @@ Each row summarizes five pairs in alternating order at one sample per pixel. The
 | Rotunda | Native | 288.9 | 289.7 | 1 | 3.780 |
 | Rotunda | Upscaled | 366.2 | 368.9 | 6 | 4.278 |
 
-Startup measures elapsed wall time. GPU timestamps for these first draws were intermittent. The separate recovery run freezes the camera and moving object after `engine.cut()`. It compares 48 frames with a 3840 × 2160 reference at 4× MSAA reduced in linear light. Settled error is the median mean absolute display RGB error of the last eight frames. Recovery starts at the first of three consecutive frames within 110% of that error, counting the cut draw as zero. Six and seven frames correspond to 100 and 117 ms at 60 Hz.
+Startup measures elapsed wall time. GPU timestamps for these first draws were intermittent. The separate recovery run freezes the camera and moving object after `engine.cut()`. It compares 48 frames with a 3840 × 2160 reference at 4× MSAA reduced in linear light.
+
+Settled error is the median mean absolute display RGB error of the last eight frames. Recovery starts at the first of three consecutive frames within 110% of that error, counting the cut draw as zero. Six and seven frames correspond to 100 and 117 ms at 60 Hz.
 
 ```sh
 node tools/build.ts
@@ -349,7 +355,9 @@ done
 
 ## Five-track visibility and reconstruction checks
 
-At `539a4b96b`, `city100k`, `interior`, `openfield`, `forest1m` and `mountains` each matched the depth control on all 120 frames at 960 × 540. The checks compared 62,208,000 samples per track at 1× MSAA and 248,832,000 at 4× MSAA on the same WebGPU host as the gallery. No samples were missing, nearer or farther away. This includes the first frame after each reveal. These checks cover depth. See the [separate shadow comparison](#occlusion-culling-2026-12-28) for the limit of that evidence.
+At `539a4b96b` (the depth checks in `2e6a92686`), `city100k`, `interior`, `openfield`, `forest1m` and `mountains` each matched the depth control on all 120 frames at 960 × 540. The checks compared 62,208,000 samples per track at 1× MSAA and 248,832,000 at 4× MSAA on the same WebGPU host as the gallery. No samples were missing, nearer or farther away. This includes the first frame after each reveal.
+
+These checks cover depth. See the [separate shadow comparison](../../examples/occlusion-check/main.ts) for the limit of that evidence.
 
 To reproduce the timing protocol, run the series below five times on an idle machine, reversing the list for rounds two and four. Capture the GPU clock throughout each recording window. Keep raw JSON lines and record the driver and revision alongside them. The [Mac instructions](../../bench/tracks/apple.md) use the longer default protocol.
 
@@ -362,3 +370,43 @@ for track in city100k interior openfield forest1m mountains; do
     --series native,flat,tree,visible,scaled,scaled-visible,upscaled,combined,repeat
 done
 ```
+
+### Timing all five tracks
+
+The tests used WebGPU in Chrome 158.0.8127.88 on Linux with an RTX 4070 SUPER (620.85.02) and a Core i7-12700K. Revision `0f0f31849` has the same renderer and track code as `91b6670dc`. Output was 1920 × 1080 at 1× MSAA with dynamic resolution off.
+
+The order of all nine variants reversed between rounds. Each track ran five complete rounds with a second native TAA run per round. Each time cell gives the median of the five per-run medians and the median of the five p95 values in milliseconds.
+
+| Track | Faster control | GPU control | GPU with Hi-Z | CPU control | CPU with Hi-Z | GPU change vs control | Native repeat noise |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| city100k | flat | 0.329 / 0.359 | 0.283 / 0.298 | 0.200 / 0.400 | 0.200 / 0.400 | -13.7% | 4.8% |
+| interior | tree | 0.380 / 0.430 | 0.411 / 0.472 | 0.100 / 0.300 | 0.200 / 0.300 | +8.4% | 1.9% |
+| openfield | tree | 0.301 / 0.332 | 0.302 / 0.336 | 0.200 / 0.300 | 0.200 / 0.300 | +0.3%* | 1.3% |
+| forest1m | flat | 0.744 / 2.323 | 0.616 / 1.940 | 0.100 / 0.300 | 0.200 / 0.300 | -17.5% | 2.9% |
+| mountains | flat | 0.280 / 0.295 | 0.280 / 0.293 | 0.400 / 0.700 | 0.200 / 0.600 | +0.7%* | 1.8% |
+
+The control uses the faster median of flat and hierarchical visibility. The following table gives GPU times for the automatic hierarchy at full size and at a fixed 1280 × 720 input size. The two scaled controls use the same smaller input as the temporal upscaler.
+
+| Track | Native | Native + Hi-Z | Scaled | Scaled + Hi-Z | Upscaled | Upscaled + Hi-Z |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| city100k | 0.333 / 0.368 | 0.283 / 0.298 | 0.227 / 0.252 | 0.186 / 0.199 | 0.381 / 0.413 | 0.349 / 1.533 |
+| interior | 0.379 / 0.447 | 0.411 / 0.472 | 0.213 / 0.234 | 0.243 / 0.266 | 0.368 / 0.399 | 0.404 / 0.435 |
+| openfield | 0.302 / 0.333 | 0.302 / 0.336 | 0.204 / 0.230 | 0.205 / 0.232 | 0.372 / 0.401 | 0.373 / 0.419 |
+| forest1m | 0.738 / 1.778 | 0.616 / 1.940 | 0.621 / 1.865 | 0.467 / 1.484 | 0.831 / 2.099 | 0.649 / 1.772 |
+| mountains | 0.281 / 0.296 | 0.280 / 0.293 | 0.182 / 0.194 | 0.183 / 0.202 | 0.346 / 0.361 | 0.354 / 0.396 |
+
+| Track | Hi-Z at ⅔ vs scaled | Upscaler vs scaled | Upscaler vs native | Both vs upscaler | Both vs native |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| city100k | -20.3% | +66.1% | +16.8% | -8.1% | +5.1% |
+| interior | +14.1% | +73.0% | -2.9% | +9.8% | +6.3% |
+| openfield | +0.5%* | +82.4% | +23.2% | +0.5%* | +23.8% |
+| forest1m | -24.8% | +32.8% | +12.6% | -21.9% | -11.4% |
+| mountains | -1.1%* | +89.5% | +23.1% | +1.4%* | +26.0% |
+
+GPU changes are medians of paired percentages. Negative values mean less GPU time. An asterisk marks an inconclusive comparison. The five differences did not all point the same way, or the median change did not exceed the largest native repeat difference on that track.
+
+Long paced and unpaced trials dropped below P0 on light workloads. The separate short protocol used three or more complete 120-frame paths after warmup and at least 700 ms of recording. Every accepted row had at least 178 GPU samples and at least 90% of the clock readings at P0. These timings describe short bursts. Sustained performance remains unverified.
+
+Hi-Z saved 13.7% in the city and cost 8.4% indoors. Neither reached the 30% savings target. In the open field the median overhead was 0.3%, below the 3% limit, but the paired changes ranged from −1.3% to +3.4%. Repeat that comparison and the mountain run before drawing conclusions.
+
+Only the forest ran faster than native with both options enabled. Upscaling alone saved 2.9% indoors and cost time on the other four tracks. The gains in the [gallery and rotunda](#gallery-and-rotunda) depend on the shading load. Both features remain opt-in.
