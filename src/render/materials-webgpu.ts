@@ -136,7 +136,7 @@ export function makeMaterialGroup(
     const target = textureDescs[index]?.target !== undefined && (usage === 'color' || usage === 'emissive');
     // A block-compressed texture fills the slot its upload recorded (TextureSampledAs), any other one of its own format.
     if (!target && ((t as TextureSampledAs).sampledAs ?? t.format) !== fallback.format) {
-      fail(`texture ${textureDescs[index]?.name} (${textureDescs[index]?.usage}, ${t.format}) cannot be used as ${usage} (${fallback.format})`);
+      fail(`texture ${textureDescs[index]?.name} (${textureDescs[index]?.usage}, ${t.format}) cannot be used as ${usage} (${fallback.format}); a slot takes a 2D picture of its own usage, and a typed 3D or array texture (texels) goes to a hook (MaterialDesc.hook, HookDesc.textureTypes, MaterialDesc.hookTextures)`);
     }
     return t;
   };

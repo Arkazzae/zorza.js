@@ -292,7 +292,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
           statics: [{ mesh: 0, position: [0, 0, 0] }], lights: [],
         }, hooked ? { hooks: [plainHook] } : {});
         // Without hooks, the slot check of the material set, which names the texture.
-        await assert.rejects(scene(false), /texture lut \(data, [a-z0-9-]+\) cannot be used as (color|orm) /, slot);
+        await assert.rejects(scene(false), /texture lut \(data, [a-z0-9-]+\) cannot be used as (color|orm) .*texels\) goes to a hook .*hookTextures/, slot);
         // With hooks in the scene, the typed-texture check, which names the slot too.
         await assert.rejects(scene(true), new RegExp(`material 0 \\(m\\): ${slot.replace('.', '\\.')} is texture 0 \\(lut\\), a 3d texture`), slot);
       }
