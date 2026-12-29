@@ -28,9 +28,12 @@ export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLig
 ` + shadowSample : '';
   const updateShadow = shadows ? /* wgsl */ `
     if (volume.sunColor.w > 0.0 && i % shadowInterval == 0u) {
-      let depth = volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz);
+      // One read for the interval's steps, anywhere among them by the pixel's dither: reads held from fixed places
+      // drew a beam's edge as spots. An interval of one step reads at the step itself.
+      let at = t + ds * dither * f32(min(shadowInterval, count - i) - 1u);
+      let depth = volume.march.w + at * dot(rayDirection, volume.cameraForward.xyz);
       let view = u32(volume.sunColor.w) - 1u;
-      sceneShadow = cascadeShadow(view, worldPoint, volume.sunDirection.xyz, volume.sunDirection.xyz, depth);
+      sceneShadow = cascadeShadow(view, origin + rayDirection * at, volume.sunDirection.xyz, volume.sunDirection.xyz, depth);
     }
 ` : '';
   const localCode = localLights ? /* wgsl */ `

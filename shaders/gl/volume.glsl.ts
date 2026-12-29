@@ -27,9 +27,11 @@ const localShadow = /* glsl */ `float volumeLocalShadow(uvec4 info, vec3 world, 
 export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false, sampledLocal = false, localShadows = false): string {
   const updateShadow = shadows ? /* glsl */ `
     if (volume.sunColor.w > 0.0 && i % shadowInterval == 0) {
-      float depth = volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz);
+      // As the WGSL march: one read for the interval's steps, anywhere among them by the pixel's dither.
+      float at = t + ds * dither * float(min(shadowInterval, count - i) - 1);
+      float depth = volume.march.w + at * dot(rayDirection, volume.cameraForward.xyz);
       uint view = uint(volume.sunColor.w) - 1u;
-      sceneShadow = cascadeShadow(view, worldPoint, volume.sunDirection.xyz, volume.sunDirection.xyz, depth);
+      sceneShadow = cascadeShadow(view, origin + rayDirection * at, volume.sunDirection.xyz, volume.sunDirection.xyz, depth);
     }
 ` : '';
   // Same integer overlap weights as volume.wgsl.ts. Sample each light interval only once.

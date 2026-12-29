@@ -52,6 +52,8 @@ The fragment shader reads the fog distance `d` straight from fragment depth, so 
 
 The volume pass (`SceneOptions.volumes`) clips each march at opaque scene depth, lights it with the ambient cube and the first directional light, and applies HDR scene fog. Under TAA, visible boxes blend with a clamped, reprojected sample of the previous frame. With `glass: true`, rough glass blurs the opaque capture and samples the low-resolution volume at the refracted point.
 
+The first directional light's shadow is read once every `max(1, count / 8)` steps and held for them. The read sits anywhere among those steps by the pixel's dither, so an interval of one step reads at the step itself. Held reads from fixed places drew beam edges as spots in a march of 40 steps.
+
 With `localLightSteps`, each local lighting sample stands for the midpoint of an equal interval of the visible ray. The renderer averages those intervals across the density steps they overlap. Without it, the tier's cadence reuses a jittered density sample for several steps.
 
 With `localLightShadows`, each local light sample projects its point into the light's view (the cube face for a point light) and makes one comparison tap in the shadow atlas, the point moved towards the light by `depthBias` texels. The temporal filter needs no rejection for a moving light: it clamps the old value to the current neighbourhood, so a texel inside a new shadow takes the dark at once, and only texels at the edge blend over a few frames.

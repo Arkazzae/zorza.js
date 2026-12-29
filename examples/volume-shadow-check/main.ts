@@ -2,7 +2,8 @@
 // light, seen side on by an orthographic camera. Surfaces are unlit black, so every lit pixel is scattered light.
 // The haze behind the pillar is held against the same scene without the pillar; the option off, a light without a view
 // and a tier without shadow maps must give the picture without the option byte for byte; glass and volumeFade see the
-// same wedge; and a moving spot measures how many frames the temporal filter trails the wedge.
+// same wedge; and a moving spot measures how many frames the temporal filter trails the wedge. The sun's shadow, which a
+// march of 40 steps reads every fifth step, is held against the share of the ray that slabs above the box leave lit.
 //   node tools/build.ts && node tools/shot.ts --page examples/volume-shadow-check/index.html [--url-params backend=webgl2]
 import { box, plane } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -140,6 +141,46 @@ async function still(tier: Tier): Promise<void> {
   } finally { world.close(); }
 }
 
+/**
+ * The sun's shadow read in a march of 40 steps, which reads it every fifth step: plates above the box shade, along each
+ * view ray, steps 1.25 to 4.25 of every five. 0.4 of the ray is lit. Reads held from fixed places missed every plate.
+ */
+async function sunSlabs(tier: Tier): Promise<void> {
+  const world = await open(tier);
+  try {
+    const at = async (plates: boolean): Promise<number> => {
+      const content: SceneContent = {
+        meshes: [geometry('plate', box(8, 0.05, 0.3))],
+        materials: [{ name: 'black', unlit: true, color: [0, 0, 0] }],
+        statics: Array.from({ length: 8 }, (_, k) => ({ mesh: 0, materials: [0], position: [0, plates ? 3 : -40, 2 - 0.1 * (5 * k + 2.75)] })),
+        lights: [{ kind: 'directional', direction: [0, -1, 0], intensity: 10, castShadows: true }],
+      };
+      const volume: VolumeDesc = {
+        // Forty texels along the view: the march takes all 40 steps.
+        size: { width: 4, height: 4, depth: 40 }, density: new Uint8Array(640).fill(255), position: [0, 0, 0],
+        halfSize: [3.5, 2.2, 2], medium: { scattering: [1, 1, 1], extinction: 0.12 }, receiveShadows: true,
+      };
+      const s = await world.engine.createScene(content, { volumes: [volume] });
+      s.clearColor.fill(0);
+      s.envIntensity = 0;
+      world.draw(s);
+      const pixels = world.draw(s);
+      s.destroy();
+      // The mean in linear light: the scattered share is what the steps add up.
+      let sum = 0, n = 0;
+      for (let y = H / 4; y < H * 3 / 4; y++) for (let x = W / 4; x < W * 3 / 4; x++) {
+        const v = pixels[(y * W + x) * 4] / 255;
+        sum += v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        n++;
+      }
+      return sum / n;
+    };
+    const clear = await at(false), shaded = await at(true), lit = Math.round(shaded / clear * 1000) / 1000;
+    check(`${tier}: the sun's shadow between two reads still shades the medium`, clear > 0.05 && lit > 0.3 && lit < 0.5 && world.errors() === 0,
+      { open: Math.round(clear * 1000) / 1000, litShare: lit, errors: world.errors() });
+  } finally { world.close(); }
+}
+
 async function through(): Promise<void> {
   const world = await open('high');
   try {
@@ -226,6 +267,8 @@ async function main(): Promise<void> {
   await still('high');
   await still('medium');
   await still('low');
+  await sunSlabs('high');
+  await sunSlabs('medium');
   await through();
   const trail = await lag(await stillCurve(EDGE, true), EDGE, true);
   const control = await lag(await stillCurve(RIM, false), RIM, false);
