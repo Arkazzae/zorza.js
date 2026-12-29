@@ -70,7 +70,7 @@ forces.set(0, null);
 | `kind` | `'push'` or `'swirl'` |
 | `position` | Three finite numbers: the centre, in world space |
 | `reach` | Metres, 0 or more. A force acts within it, as `(1 − (d/reach)²)²` of its strength; 0 acts nowhere. |
-| `strength` | A finite number. Push: metres a particle at the centre moves; negative pulls. Swirl: radians a second of age. |
+| `strength` | A finite number. Push: metres a particle at the centre moves; negative pulls, at most to the centre. Swirl: radians a second of age. |
 | `axis` | Swirl only: three finite numbers, not all 0, of any length; default `[0, 1, 0]` |
 
 `set` copies the numbers and allocates nothing, so one object can be changed and set again every frame. It refuses anything else with an `EngineError`.

@@ -48,5 +48,6 @@ export function pushOnParticle(p: readonly [number, number, number], force: Arra
     return [0, 1, 2].map(a => c[a] + d[a] * cos + across[a] * sin + axis[a] * along) as [number, number, number];
   }
   const n = d2 > 1e-12 ? d.map(x => x / Math.sqrt(d2)) : [0, 1, 0];
-  return [p[0] + n[0] * amount, p[1] + n[1] * amount, p[2] + n[2] * amount];
+  const move = Math.max(amount, -Math.sqrt(d2));
+  return [p[0] + n[0] * move, p[1] + n[1] * move, p[2] + n[2] * move];
 }

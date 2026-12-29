@@ -29,8 +29,10 @@ fn applyForce(p: vec3f, a: vec4f, b: vec4f, age: f32) -> vec3f {
     return a.xyz + d * c + cross(b.xyz, d) * s + b.xyz * (dot(b.xyz, d) * (1.0 - c));
   }
   var n = vec3f(0.0, 1.0, 0.0);
-  if (d2 > 1e-12) { n = d / sqrt(d2); }
-  return p + n * amount;
+  let gap = sqrt(d2);
+  if (d2 > 1e-12) { n = d / gap; }
+  // A pull ends at the centre, not beyond it.
+  return p + n * max(amount, -gap);
 }
 `;
 

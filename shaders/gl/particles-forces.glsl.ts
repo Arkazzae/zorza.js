@@ -20,8 +20,9 @@ vec3 applyForce(vec3 p, vec4 a, vec4 b, float age) {
     return a.xyz + d * c + cross(b.xyz, d) * s + b.xyz * (dot(b.xyz, d) * (1.0 - c));
   }
   vec3 n = vec3(0.0, 1.0, 0.0);
-  if (d2 > 1e-12) { n = d / sqrt(d2); }
-  return p + n * amount;
+  float gap = sqrt(d2);
+  if (d2 > 1e-12) { n = d / gap; }
+  return p + n * max(amount, -gap);
 }
 
 vec3 forced(vec3 p, float age) {
