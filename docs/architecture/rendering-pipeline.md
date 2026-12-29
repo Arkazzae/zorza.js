@@ -65,7 +65,7 @@ Scene build allocates up to `32` shadow views (`light.info.z = firstView + 1`): 
 
 Each static chunk keeps one depth bundle reused across views via `copyBufferToBuffer`. Static depth re-renders only when a light moves past `moveThreshold` or a cascade re-fits. For dynamic casters each view culls the segments `[0, DynamicSet.casterSegs)` only; the class-3 segments (engine glass) follow them and are never reached. When only dynamic casters change in a view, the cached page copies via `copyTextureToTexture` (replacing a full-screen blit that cost `2.6 ms` vs. `0.4 ms` on Apple tile GPUs) and active dynamic casters draw on top. Unchanged views encode zero passes.
 
-A view culls its dynamic casters again only when something may have changed them. A shown caster counts when it moved, its shadow changed, or joints were written past the start of its rig. The view is left alone when no such ball, where it was or where it is, reaches its planes. Above `128` changed balls, after an epoch change (spawns, removals, hides) or after a bulk range, every view culls again.
+A view culls its dynamic casters again only when something may have changed them. A shown caster counts when it moved, its shadow changed, or joints were written past the start of its rig. The view is left alone when no such ball, where it was or where it is, reaches its planes. Above `128` moved casters, after an epoch change (spawns, removals, hides) or after a bulk range, every view culls again.
 
 A lamp a camera does not see keeps what its views hold until a changed caster reaches them. WebGPU copies whole pages, so a refreshed page draws such casters again only for the other cameras of a view list.
 
