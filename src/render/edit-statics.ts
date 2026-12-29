@@ -15,7 +15,7 @@ import type { EditSlicer } from './edit-slice.ts';
 import { fail } from '../core/assert.ts';
 import { release, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
-import type { ResolvedStatic } from './content-defaults.ts';
+import type { ResolvedMaterial, ResolvedStatic } from './content-defaults.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { prepareBundleBatches } from './forward-pass.ts';
 import { despawnDynamic, spawnStatics } from './dynamic-draws.ts';
@@ -90,6 +90,7 @@ const resolveStatic = (s: EditPlan['addStatics']['descs'][number]): ResolvedStat
 export async function prepareStatics(
   r: Renderer, scene: RenderScene, plan: EditPlan, mem: GpuMemory, meshes: PreparedMeshes, materials: MaterialSet<GPUBuffer, GPUBindGroup>,
   contentOf: (slot: number) => number = (slot) => slot, slicer: EditSlicer | null = null,
+  addedMaterials?: ReadonlyMap<number, ResolvedMaterial>,
 ): Promise<PreparedStatics | null> {
   const { first, descs } = plan.addStatics;
   const edits = scene.edits ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
@@ -150,7 +151,7 @@ export async function prepareStatics(
   // Read from the set as the edit leaves it: a slot it gives a material, or one past a grown set's old room.
   const noCast = (m: number): boolean => st.noCast(materials, m);
   const { chunks, touched } = editStaticChunks(st.chunks, content, first, added, plan.removeStatics, st.chunkSize, noCast, replaced, spawns);
-  const mergeable = (m: number): boolean => st.mergeable(materials, m);
+  const mergeable = (m: number): boolean => st.mergeable(materials, m, addedMaterials);
   const recorded: PreparedStatics['recorded'][number][] = [];
   for (const c of touched) {
     // A chunk is a unit of work: past the slice's budget the task yields first, so a frame can run (edit-slice.ts).

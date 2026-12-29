@@ -519,7 +519,8 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     for (const m of [...meshes.descs, ...meshes.replaced.map((p) => p.desc)]) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
     const written = new Set(mem.owned.keys());
     const view = materialsAfter(scene.materials, materials);
-    const statics = await prepareStatics(r, scene, slotted, mem, meshes, view, contentOf, slicer);
+    const addedMaterials = new Map(materials?.indices.map((slot, k) => [slot, materials.descs[k]]));
+    const statics = await prepareStatics(r, scene, slotted, mem, meshes, view, contentOf, slicer, addedMaterials);
     signal.throwIfAborted();
     // What the statics wrote: the buffers of the chunks they recorded again (made with their contents) and the bytes of
     // the meshes they put in the pools.
@@ -531,7 +532,7 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     const regrown = materials === null || materials.grown === null ? [] : await encodeChunksAgain(r, scene, view, meshes, new Set(statics?.recorded.map((c) => c.chunk) ?? []), slicer);
     slicer.end();
     const targetBits = scene.edits === null ? null : editedStaticTargets(scene.dynamic, scene.viewTargets, slotted.addStatics.descs,
-      plannedMeshes(scene.edits, slotted), new Map(materials?.indices.map((slot, k) => [slot, materials.descs[k]])));
+      plannedMeshes(scene.edits, slotted), addedMaterials);
     return { targetBits, uploadBytes, mem, textures, materials, meshes, statics, regrown, updates: updates.writes, writes, slices: slicer.slices, longestSliceMs: slicer.longestMs };
   } catch (e) {
     releaseScope(mem);
