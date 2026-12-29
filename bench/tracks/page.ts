@@ -83,6 +83,8 @@ const percentile = (values: number[], p: number): number | null => {
   const sorted = [...values].sort((a, b) => a - b);
   return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] * 1000) / 1000;
 };
+/** How many card timings a timed run collects, and how long it repeats the path for them at most. */
+const SAMPLES = 240, RECORD_MIN_MS = 3_000, RECORD_MS = 20_000;
 const spread = (values: number[]) => ({ median: percentile(values, 0.5), p95: percentile(values, 0.95), samples: values.length });
 
 async function timedRun(manifest: TrackManifest, options: PlayOptions) {
@@ -93,13 +95,19 @@ async function timedRun(manifest: TrackManifest, options: PlayOptions) {
     const loops = Number(params.get('loops') ?? 3), length = manifest.frames.length;
     const cpu: number[] = [], interval: number[] = [];
     let last = 0, serial = 0, first = Infinity;
-    // Pass 0 warms up and is not recorded.
-    for (let loop = 0; loop <= loops; loop++) {
+    // WebGL 2 samples carry this loop's serial, WebGPU samples the engine's frame number.
+    const from = (): number => (player.engine.backend === 'webgl2' ? length : first);
+    const timed = () => gpu.result.samples.filter(x => x.frame >= from());
+    let began = 0, until = 0;
+    // Pass 0 warms up and is not recorded. Without a frame limit a frame is shorter than the readback of its timing, so
+    // most frames go untimed: the path repeats until there are SAMPLES timings and the
+    // card's clock has been sampled for a few seconds.
+    for (let loop = 0; loop <= loops || Date.now() - began < (timed().length < SAMPLES ? RECORD_MS : RECORD_MIN_MS); loop++) {
       for (let f = 0; f < length; f++, serial++) {
         const now = await new Promise<number>(requestAnimationFrame);
         state.frame = serial;
         if (f === 0) player.engine.cut();
-        if (loop === 1 && f === 0) first = player.engine.stats.frame;
+        if (loop === 1 && f === 0) { first = player.engine.stats.frame; began = Date.now(); }
         gpu.begin(serial);
         const start = performance.now();
         player.draw(f);
@@ -109,16 +117,16 @@ async function timedRun(manifest: TrackManifest, options: PlayOptions) {
         last = now;
       }
     }
+    until = Date.now();
     for (let i = 0; i < 8; i++) { await new Promise(requestAnimationFrame); gpu.begin(serial++); player.draw(length - 1); gpu.end(); }
     gpu.close();
-    // WebGL 2 samples carry this loop's serial, WebGPU samples the engine's frame number.
-    const from = player.engine.backend === 'webgl2' ? length : first;
     const s = player.engine.stats;
     const loaded = performance.getEntriesByType('resource').map(e => e.name);
     check('no capture code in a timed run', !loaded.some(u => /\/(capture|truth|truth-webgpu)\.js/.test(u)), { modules: loaded.length });
     check('no late compiles or GPU errors', s.lateCompiles === 0 && s.gpuErrors === 0, { late: s.lateCompiles, errors: s.gpuErrors });
     return {
-      preliminary: true, gpuMs: spread(gpu.result.samples.filter(x => x.frame >= from).map(x => x.ms)),
+      // The wall clock of the recorded passes, to find the card's clock over them.
+      preliminary: true, window: [began, until], gpuMs: spread(timed().map(x => x.ms)),
       cpuMs: spread(cpu), intervalMs: spread(interval), drawCalls: s.drawCalls, triangles: s.triangles,
       occlusion: player.culling === null ? null : { ...player.culling.stats }, sceneBuildMs: s.sceneBuildMs, msaa: s.msaa, renderWidth: s.renderWidth, renderHeight: s.renderHeight,
       targetBytes: s.targetBytes, bufferBytes: s.bufferBytes,

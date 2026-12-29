@@ -39,3 +39,9 @@ export const ADAPTER_PROBE = `(async () => {
   const i = a.info ?? {};
   return { vendor: i.vendor ?? '', architecture: i.architecture ?? '', description: i.description ?? '', fallback: !!(i.isFallbackAdapter ?? a.isFallbackAdapter) };
 })()`;
+
+/**
+ * Chrome without a frame limit, for a run whose card time is measured. At 60 frames a second of a few milliseconds the
+ * card idles, its driver lowers the clock, and the same frame reads several times longer.
+ */
+export const UNCAPPED_FLAGS: readonly string[] = ['--disable-gpu-vsync', '--disable-frame-rate-limit'];

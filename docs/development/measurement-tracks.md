@@ -31,6 +31,10 @@ git worktree add ../zorza-control v0.8.2
 cd ../zorza-control && git checkout <harness revision> -- bench/tracks bench/adapters/zorza.ts
 ```
 
+## The card's clock
+
+A frame takes 0.4 to 3 ms of 16.7, so at 60 frames a second the card idles, its driver lowers the clock and the same frame reads several times longer. A timed run therefore draws without a frame limit and says `uncapped: true`. Its `window` is the wall clock of the recorded frames: sample `nvidia-smi` beside the run and leave out a result with less than 90 % of the window at P0.
+
 ## Control settings
 
 Tier `high`, 4× MSAA, temporal antialiasing on at render scale 1, neutral tone mapper. Bloom, vignette, grain, dither, sharpening, auto exposure, depth of field, dynamic resolution and shadows are off. Manifests are 960 × 540.
