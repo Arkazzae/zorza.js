@@ -198,8 +198,8 @@ export async function webgpuWater(r: Renderer, scene: RenderScene, set: WaterSet
         } else encoder.copyTextureToTexture(pass.copySrc, pass.copyDst, pass.copySize);
         if (pass.glassMips !== null) executeGlassMipChain(pass.glassMips, encoder);
       }
-      // Volumes and soft particles that follow read the depth: again, with the surfaces in it.
-      if (msaa && (pass.volumes !== null || pass.late !== null)) executeDepthResolve(pass.depthResolve!, encoder, t);
+      // Volumes, soft particles and depth-reading hooks that follow read the depth: again, with the surfaces in it.
+      if (msaa && (pass.volumes !== null || pass.late !== null || pass.reader !== undefined)) executeDepthResolve(pass.depthResolve!, encoder, t);
     },
   };
 }

@@ -4,6 +4,7 @@
 // material-shaders.ts, gl/hooks.ts) load on demand (hook-tools.ts), only for a scene that uses hooks: a scene without
 // them fetches none of that code.
 
+import type { BindingDef } from './bindings.ts';
 import type { VertexAttributeFormat } from '../scene-contract/content-types.ts';
 import type { ShaderDef } from './material-shaders.ts';
 import type { MaterialDesc, TexelDimension, TextureDesc } from '../scene-contract/content-types.ts';
@@ -258,6 +259,12 @@ export interface HookDef {
    * jitter, nothing else of the text changed. Not in byName, so no material can name it.
    */
   readonly unjitter?: boolean;
+  /**
+   * Set when it calls sceneDepthAt. Its variants take `group` as group 3, under the layout `forward.<name>`, and `check`
+   * refuses a material that may not name it. The scene's main pass is split so that the depth can be read, and its
+   * statics draw from the dynamic set.
+   */
+  readonly sceneDepth?: { readonly name: string; readonly group: readonly BindingDef[]; check(where: string, m: MaterialDesc): void };
   /** It declares `fn light`: both light loops of its materials call it (hookForwardWgsl). */
   readonly light: boolean;
   /** Its surface function writes SurfaceHookIn.ambient or .reflection (hooks.ts surfaceOutputs). Absent otherwise. */

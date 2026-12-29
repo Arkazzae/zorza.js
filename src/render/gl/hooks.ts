@@ -32,6 +32,24 @@ import { LINE_HOOK_FLOATS, LINE_HOOK_PARAMS_AT } from '../line-hooks.ts';
 import { glslIdentifiers } from './identifiers.ts';
 import { hookGlslNames, stripGlslLineComments } from '../../gpu/hooks/wgsl-glsl.ts';
 
+const DEPTH_NAMES = ['sceneDepthAt', 'sceneWorldAt', 'sceneProject'];
+
+/** hooks.ts DEPTH_WGSL in GLSL, as a screen hook's (screen-depth-pass.ts): the depth's rows run upwards. */
+const DEPTH_GLSL = `uniform highp sampler2D sceneDepthTex;
+float sceneDepthAt(vec2 uv) {
+  ivec2 pixel = clamp(ivec2(uv * frame.viewport.xy), ivec2(0), ivec2(frame.viewport.xy) - ivec2(1));
+  return texelFetch(sceneDepthTex, ivec2(pixel.x, int(frame.viewport.y) - 1 - pixel.y), 0).r;
+}
+vec3 sceneWorldAt(vec2 uv, float depth) {
+  vec4 p = frame.invViewProj * vec4(uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0), depth, 1.0);
+  return p.xyz / max(p.w, 1e-8);
+}
+vec4 sceneProject(vec3 world) {
+  vec4 p = frame.viewProj * vec4(world, 1.0);
+  return vec4(p.xy * vec2(0.5, -0.5) + vec2(0.5 * p.w), p.zw);
+}
+`;
+
 // Validate the whole list before registering names. The checked modules retain their call graphs for translation.
 export function registerGlHooks(reg: HookRegistry, descs: readonly HookDesc[]): Map<string, HookDef> {
   if (!Array.isArray(descs)) fail('hooks: expected an array of hook descriptions');
@@ -206,7 +224,9 @@ export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef):
   v = replaceOnce(v, GL_IDS_ANCHOR, `${GL_IDS_ANCHOR}\n  v_hookUser = ${USER};${def.attributes.map((_, k) => `\n  v_hookAttr${k} = a_hook${k};`).join('')}${blocks.map((k) => `\n  v_hookInst${k} = hookInstanceBlock(f.inst.transform, uint(frame.shadowAtlas.z), ${k}u);`).join('')}`, 'the vertex stage');
   let fr = replaceOnce(fragment, GL_VARYING_ANCHOR('in'), `${GL_VARYING_ANCHOR('in')}\n${varyings('in')}`, 'the fragment varyings');
   const unlit = fragment.includes('#define UNLIT');
-  const hook = hookGlslNames(def.module, {
+  // The checker's stand-ins for the scene depth functions are left out: DEPTH_GLSL declares them.
+  const module = !def.sceneDepth ? def.module : { decls: def.module.decls.filter((d) => !(d.env && d.kind === 'fn' && DEPTH_NAMES.includes(d.name))) };
+  const hook = hookGlslNames(module, {
     environment: true, entryPoints: def.adjustUv ? ['adjustUv', 'surface', 'light'] : ['surface', 'light'], reserved: checkTextureNames(def, fr, glslIdentifiers(fr)),
   });
   // What a surface or light hook sees of the fragment's surface s0 (hooks.ts hookText's surfaceIn).
@@ -257,10 +277,10 @@ vec3 hookLightApply(SurfaceHookIn s, LightHookIn l) {
   // Before shadeSurface (and the entry): the hook's text, its reads and its glue.
   const glue = `
 // ---- hook ${def.name}
-${def.custom ? `vec2 ${OUTPUT_GLOBAL.custom};\n` : ''}${hook.text}${paramsGlsl(def)}${instanceGlsl(def, false)}${frameGlue}${uvGlue}${surfaceGlue}${lightGlue}`;
+${def.custom ? `vec2 ${OUTPUT_GLOBAL.custom};\n` : ''}${def.sceneDepth ? DEPTH_GLSL : ''}${hook.text}${paramsGlsl(def)}${instanceGlsl(def, false)}${frameGlue}${uvGlue}${surfaceGlue}${lightGlue}`;
   // Even an unlit hook can read the view (the stock unlit shader normally elides VIEW_GLSL).
   // A volume-faded text has it already (shaders/gl/volume-glass.glsl.ts).
-  if (def.surfaceFrame && !fr.includes('#if 1\n')) fr = replaceOnce(fr, '#if !defined(UNLIT) || defined(FOG)', '#if 1', 'the active camera');
+  if ((def.surfaceFrame || def.sceneDepth) && !fr.includes('#if 1\n')) fr = replaceOnce(fr, '#if !defined(UNLIT) || defined(FOG)', '#if 1', 'the active camera');
   if (def.adjustUv) {
     fr = replaceOnce(fr, 'Surface sampleSurface(bool front) {', 'vec2 hookUv();\nSurface sampleSurface(bool front) {', 'the UV prototype');
     fr = replaceOnce(fr, 'vec2 uv = v_uv.xy;', 'vec2 uv = hookUv();', 'the primary coordinates');

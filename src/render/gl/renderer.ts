@@ -627,6 +627,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       bindUnit(UNIT_MORPH_BLOCKS, scene.morph.blocks.texture.handle);
     }
 
+    /** The frame's resolved opaque depth, for the blended draws of hooks that read it. */
+    let readerDepth: WebGLTexture | null = null;
+
     /** Draws [begin, end) of the scene's dynamic draw list; returns the triangle count. Allocation-free. */
     function drawList(scene: GlRenderScene, begin: number, end: number): number {
       const dyn = scene.dynamic, d = dyn.list.data, g = scene.arena.geometry, variants = scene.variants, layouts = programs.layouts;
@@ -657,6 +660,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
             first = -1;
             programBase = -1;
             if (program.stretchBase !== null) gl.uniform1ui(program.stretchBase, stretchBase);
+            // A hook's sceneDepthAt: bound with every such program, as a hook with more textures takes the unit between.
+            if (v.hook?.sceneDepth) bindUnit(UNIT_HOOK_TEXTURES + v.hook.textures.length, readerDepth!);
           }
           const c = v.cull ? 1 : 0, m = v.mirror ? 1 : 0, bl = v.blend ? 1 : 0;
           if (c !== cull) { cull = c; if (c === 1) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE); }
@@ -934,17 +939,19 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const req = scene.split;
       const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
       // Part A's depth for a part-B reader (a soft particle in view, or the request), where the tier keeps scene depth.
-      const wantsDepth = (req.depth || (fx !== null && fx.wantsDepth)) && softCapable();
+      const soft = (req.depth || (fx !== null && fx.wantsDepth)) && softCapable();
+      // A hook's sceneDepthAt reads it too, on every tier.
+      const readsDepth = !req.skipBlended && scene.readsDepth?.() === true, wantsDepth = soft || readsDepth;
       // The pass chain in a view it has passes for; one that reads 'beforeVolumes' keeps the opaque picture.
       const chained = (scene as GlChained).chain ?? null;
       const chain = chained !== null && (!intoTexture || chained.plan.textureViews) ? chained : null;
-      const capture = req.force || req.depth || req.show || wantsDepth || chain?.plan.beforeVolumes || (glassInView && !req.skipBlended);
+      const capture = req.force || req.depth || req.show || soft || chain?.plan.beforeVolumes || (glassInView && !req.skipBlended);
       // Volumes split the pass only for what would draw over them (forward-pass.ts prepareSplit overVolume); else they
       // composite onto the resolved colour after it.
       // A first-person layer is drawn over the media, so they split the pass for it too.
       const overVolume = (scene.forwardMode & GL_VOLUME_MASK) !== 0 || dyn.glassStart < dyn.list.count || fx !== null || scene.lines !== null
         || scene.firstPerson !== undefined;
-      const split = knobs.opaqueColor === 'exact' && (capture || (drawVolumes && overVolume) || (scene.forwardMode & GL_VOLUME_FADE) !== 0);
+      const split = readsDepth || knobs.opaqueColor === 'exact' && (capture || (drawVolumes && overVolume) || (scene.forwardMode & GL_VOLUME_FADE) !== 0);
       const opaque = split && capture ? fitOpaque() : null, shown = req.show ? opaque : null;
       // A first-person layer takes its instances out of the world's draws; read first, for rough glass among them.
       const roughSeen = scene.roughGlass !== null && roughGlassVisible(dyn, scene.roughGlass);
@@ -1007,11 +1014,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           // fade may differ at an antialiased edge.
           opaqueDepth = resolveOpaqueDepth(rw, rh);
         }
+        if (readsDepth) readerDepth = opaqueDepth!.handle;
         gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
         // The waters, over part A's picture and depth; what glass and volumes read after them holds them too.
         if (wet) scene.water!.draw(drawFbo!, opaque, opaqueDepth, resolveOpaqueDepth, scene.environment.cube.handle, rw, rh, (glassInView || chain?.plan.beforeVolumes === true) && opaqueFbo);
         // Rough glass in view reads opaqueColor's smaller levels (forward-pass.ts prepareSplit's glassMips).
-        if (!skip && roughSeen && programs.glassMip !== null) {
+        if (!skip && opaque !== null && roughSeen && programs.glassMip !== null) {
           drawGlassMips(opaque!, rw, rh);
         }
         if (drawVolumes || ((scene.forwardMode & GL_VOLUME_FADE) !== 0 || (glassInView && (scene.forwardMode & GL_VOLUME_GLASS) !== 0))) {

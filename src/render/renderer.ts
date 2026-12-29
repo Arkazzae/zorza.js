@@ -8,6 +8,7 @@
 //   forward pass (visible bundles + dynamic draws, MSAA resolve) → post chain
 //   (post-chain.ts) → output pass.
 
+import type { SceneDepth } from './scene-depth.ts';
 import type { initSceneEdits } from './edit-build.ts';
 import type { TextureDecoder } from './texture-decode.ts';
 import type { Gpu } from '../gpu/gpu.ts';
@@ -571,6 +572,8 @@ export interface RenderScene {
    * draw into them (views-webgpu.ts); empty in a scene without.
    */
   onFrame?: NonNullable<SceneCore['onFrame']>;
+  /** Set when the scene registers a hook that reads the scene depth (scene-depth.ts). */
+  depth?: SceneDepth;
   readonly viewTargets: readonly { readonly index: number; readonly texture: GPUTexture; readonly width: number; readonly height: number }[];
   /** Per view target: the union of the visibility bits of the statics drawn with a material sampling it. */
   readonly viewStaticBits: Uint32Array;
@@ -730,6 +733,7 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
       (await import('./volume-warning.ts')).warnUnfadedBlends(content, scene.volumes.fields);
       // } development only
     }
+    scene.depth?.bind(scene);
     // Temporal antialiasing's movers of the scene's kinds (morph targets, stretched instances), as load work.
     checkSceneOpen(mem, 'createScene');
     await r.post.taa?.forScene(scene);
@@ -805,6 +809,7 @@ async function buildRenderScene(
     lineHooks = tools.lines.lineHooksOf(opts, hookMap);
   }
   const hookOf = materialHookIds(content.materials, hookMap, fogSpace, glassFallback);
+  const depth = tools?.streams.markSceneDepth(hookMap, content, readers) ? await (await import('./scene-depth.ts')).createSceneDepth(r, mem) : undefined;
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones.
   // The words WGSL and GLSL reserve, which a field may not be named, load only for a scene that declares fields.
   let fieldLayout = opts.instanceFields === undefined ? null
@@ -1071,6 +1076,7 @@ async function buildRenderScene(
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && readers[i] === 1),
     roughGlass,
     dynamicResources: dynamicResources(scenePipelines),
+    depth,
     direct: null, directVariants, directStarted: false,
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
@@ -1394,6 +1400,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     // culled yet), a coverage reader. Without them the volumes composite after the one main pass.
     const overVolume = volumes?.fadeGroup !== undefined || volumes?.glassGroup !== undefined || dyn.glassStart < dyn.list.count
       || scene.vis.blendCount > 0 || fx !== null || scene.lines !== null;
+    r.fpass.reader = scene.depth?.frame(scene);
     prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView, glassMipPipeline,
       overVolume, chain?.plan.beforeVolumes);
     r.fpass.late = fx;

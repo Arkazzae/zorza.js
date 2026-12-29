@@ -15,14 +15,17 @@ const quad = (name: string, material: number, z: number) => buildMesh({
 });
 
 const content = (): SceneContent => ({
-  meshes: [quad('stone', 0, -1), quad('pane', 1, 0), quad('glass', 2, 0.5)],
+  meshes: [quad('stone', 0, -1), quad('pane', 1, 0), quad('glass', 2, 0.5), quad('soft', 3, 0.25)],
   textures: [],
-  materials: [{ name: 'stone' }, { name: 'pane', alpha: 0.4, alphaMode: 'blend' }, { name: 'clear', glass: { transmission: 1, thickness: 0.3 } }],
-  statics: [{ mesh: 0 }, { mesh: 1 }, { mesh: 2 }],
+  materials: [{ name: 'stone' }, { name: 'pane', alpha: 0.4, alphaMode: 'blend' }, { name: 'clear', glass: { transmission: 1, thickness: 0.3 } },
+    { name: 'soft', hook: 'soft', alphaMode: 'blend' }],
+  statics: [{ mesh: 0 }, { mesh: 1 }, { mesh: 2 }, { mesh: 3 }],
 }) as unknown as SceneContent;
 
 const OPTIONS: SceneOptions = {
   lines: true, keepMergedSources: true,
+  // A hook that reads the scene depth, which both ways give it before part B.
+  hooks: [{ name: 'soft', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.alpha = sceneDepthAt(s.uv); return o; }' }],
   particles: [{ name: 'motes', capacity: 100, life: 4, rate: 2000, size: 0.1, speed: 0.4, spread: 2, color: [1, 1, 1, 0.5], blend: 'premultiplied' }],
   volumes: [{ position: [0, 0.6, -0.6], halfSize: [0.5, 0.5, 0.5], size: { width: 4, height: 4, depth: 4 }, medium: { scattering: [1, 1, 1], extinction: 1 } }],
 };

@@ -18,7 +18,7 @@
 
 import { attributeElementBytes, attributeFormatProblem, COMPACT_ATTRIBUTE_FORMATS, dataFormat } from '../core/attribute-format.ts';
 import type { VertexAttributeFormat } from '../scene-contract/content-types.ts';
-import { hookTextureBindings } from './bindings.ts';
+import { bindingsWgsl, hookTextureBindings, type BindingDef } from './bindings.ts';
 import { editText } from '../../shaders/edit-text.ts';
 import { HookShadowViewStruct, ShadowViewStruct, REGION_HOOK } from './material-layout.ts';
 import { fail } from '../core/assert.ts';
@@ -26,7 +26,7 @@ import { glslReserves, RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
 import { packNamedFloats, PARAM_NAME, PARAM_WIDTH } from './named-floats.ts';
 export { packNamedFloats } from './named-floats.ts';
 import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
-import { checkHook, checkVertexStage, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
+import { checkHook, checkVertexStage, reachableFunctions, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
 import {
   HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, MAX_HOOKS,
   type HookParamType, type HookParam, type HookAttribute, type HookDesc, type HookDef, type HookRegistry,
@@ -128,6 +128,49 @@ export function hookEnvironment(
   return `${structs}${environmentText(fields, frame, outputs)}${bound}`;
 }
 
+
+/** Whether a hook's source calls the engine's sceneDepthAt (not one of its own of that name), outside comments. */
+function readsSceneDepth(source: string): boolean {
+  const code = source.split(/\/\/.*|\/\*[\s\S]*?\*\//).join(' ');
+  return /\bsceneDepthAt\s*\(/.test(code) && !/\bfn\s+sceneDepthAt\b/.test(code);
+}
+
+/** What the checker sees of the scene depth functions: their signatures, with stand-in bodies that are never drawn. */
+const DEPTH_STUBS = `fn sceneDepthAt(uv: vec2f) -> f32 { return uv.x; }
+fn sceneWorldAt(uv: vec2f, depth: f32) -> vec3f { return vec3f(uv, depth); }
+fn sceneProject(world: vec3f) -> vec4f { return vec4f(world, 1.0); }
+`;
+
+/** Group 3 of a variant whose hook reads the scene depth. */
+const SCENE_DEPTH_GROUP: readonly BindingDef[] = [
+  { binding: 0, wgsl: 'var sceneDepthTex: texture_depth_2d', visibility: 2 /* FRAGMENT */, entry: { texture: { sampleType: 'depth' } } },
+];
+
+/** What a hook that reads the scene depth carries (HookDef.sceneDepth). */
+const SCENE_DEPTH: NonNullable<HookDef['sceneDepth']> = {
+  name: 'scene-depth', group: SCENE_DEPTH_GROUP,
+  check(where, m) {
+    // Group 3 holds the depth, so glass and a volume-faded material, which read their own there, are out.
+    const blended = m.alphaMode !== undefined && m.alphaMode !== 'opaque' && m.alphaMode !== 'mask';
+    if (!blended || m.volumeFade || (m.glass != null && m.glass.transmission > 0 && m.unlit !== true)) {
+      fail(`${where} calls sceneDepthAt, which a blended material (alphaMode 'blend', 'additive', 'premultiplied' or 'multiply') without glass or volumeFade takes`);
+    }
+  },
+};
+
+/** The scene depth functions of a forward module, as screen hooks have them (screen-hooks.ts). */
+const DEPTH_WGSL = `${bindingsWgsl(3, SCENE_DEPTH_GROUP)}fn sceneDepthAt(uv: vec2f) -> f32 {
+  return textureLoad(sceneDepthTex, vec2i(clamp(uv * frame.viewport.xy, vec2f(0.0), frame.viewport.xy - 1.0)), 0);
+}
+fn sceneWorldAt(uv: vec2f, depth: f32) -> vec3f {
+  let p = frame.invViewProj * vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), depth, 1.0);
+  return p.xyz / max(p.w, 1e-8);
+}
+fn sceneProject(world: vec3f) -> vec4f {
+  let p = frame.viewProj * vec4f(world, 1.0);
+  return vec4f(p.xy * vec2f(0.5, -0.5) + vec2f(0.5 * p.w), p.zw);
+}
+`;
 
 /** The WGSL texture type of each view dimension of a hook's texture. */
 export const TEXTURE_TYPES: Readonly<Partial<Record<GPUTextureViewDimension, string>>> = { '2d': 'texture_2d', '3d': 'texture_3d', '2d-array': 'texture_2d_array' };
@@ -251,7 +294,12 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   const textures = checkTextureNames(d.name, d.textures, engineNames);
   const dims = packTextureDims(`hook ${d.name}`, textures, d.textureTypes);
   const light = declaresLight(d.wgsl), outputs = surfaceOutputs(d.wgsl);
-  const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params, attributes, instance, textures, light, surfaceFrame, dims, outputs) });
+  const depth = readsSceneDepth(d.wgsl);
+  if (depth && textures.length === MAX_HOOK_TEXTURES) {
+    fail(`hook ${d.name}: calls sceneDepthAt, which takes one of a hook's ${MAX_HOOK_TEXTURES} textures; it declares ${textures.length} of its own`);
+  }
+  const environment = hookEnvironment(params, attributes, instance, textures, light, surfaceFrame, dims, outputs) + (depth ? DEPTH_STUBS : '');
+  const module = checkHook({ name: d.name, source: d.wgsl, environment });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {
     if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name)) {
@@ -272,6 +320,7 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   if (vertex !== undefined) {
     signature(vertex, 'VertexHookIn', 'VertexHookOut');
     checkVertexStage(`hook ${d.name}`, vertex);
+    if (depth && [...reachableFunctions([vertex])].some((f) => f.name === 'sceneDepthAt')) fail(`hook ${d.name}: fn vertex reaches sceneDepthAt, which only the fragment stage reads`);
   }
   if (surface !== undefined) signature(surface, 'SurfaceHookIn', 'SurfaceHookIn');
   if (adjust && (adjust.params.length !== 1 || !sameType(adjust.params[0].type, struct('UvHookIn'))
@@ -307,6 +356,7 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
     ...(surface !== undefined ? Object.fromEntries(outputs.map((n) => [n, true])) : {}),
     // Absent when every texture is 2D, so such a hook's record is what it was.
     ...(dims === 0 ? {} : { dims }),
+    ...(depth ? { sceneDepth: SCENE_DEPTH } : {}),
     module,
   };
 }
@@ -354,9 +404,10 @@ export function registerCheckedHooks(reg: HookRegistry, defs: readonly Omit<Hook
  * the hook's own lines, if it refuses it (what the portable subset accepts, WebGPU may still refuse).
  */
 export async function checkHookCompiles(
-  device: GPUDevice, def: Pick<HookDef, 'name' | 'wgsl' | 'params' | 'attributes' | 'instance' | 'textures' | 'dims' | 'surfaceFrame'>,
+  device: GPUDevice, def: Pick<HookDef, 'name' | 'wgsl' | 'params' | 'attributes' | 'instance' | 'textures' | 'dims' | 'surfaceFrame' | 'sceneDepth'>,
 ): Promise<void> {
-  const env = hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame, def.dims, surfaceOutputs(def.wgsl));
+  const env = hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame, def.dims, surfaceOutputs(def.wgsl))
+    + (def.sceneDepth ? DEPTH_STUBS : '');
   const envLines = env.split('\n').length - 1;
   const module = device.createShaderModule({ label: `hook ${def.name}`, code: `${env}${def.wgsl}` });
   const info = await module.getCompilationInfo();
@@ -412,7 +463,7 @@ const CAMERA_AXES = 'vec3f(frame.view[0][0], frame.view[1][0], frame.view[2][0])
  */
 function hookText(def: HookDef, time: string, surfaceApply: boolean): string {
   const params = def.params.length > 0, attributes = def.attributes.length > 0, instance = def.instance.length > 0;
-  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame, def.dims, surfaceOutputs(def.wgsl))}${def.wgsl}\n
+  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame, def.dims, surfaceOutputs(def.wgsl))}${def.sceneDepth ? (surfaceApply ? DEPTH_WGSL : DEPTH_STUBS) : ''}${def.wgsl}\n
 // The instance's user values (instance-layout.ts I_USER: pad0–pad2, an f32's bits each).
 fn hookUserOf(inst: Instance) -> vec3f {
   return vec3f(bitcast<f32>(inst.pad0), bitcast<f32>(inst.pad1), bitcast<f32>(inst.pad2));

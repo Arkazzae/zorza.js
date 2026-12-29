@@ -39,6 +39,8 @@ export interface DrawTargets {
   opaque: GPUBindGroup | null;
   fade: GPUBindGroup | null;
   glass: GPUBindGroup | null;
+  /** The scene depth of hooks that call sceneDepthAt (scene-depth.ts). */
+  depth?: GPUBindGroup;
 }
 
 /** Everything a list refers to by index. */

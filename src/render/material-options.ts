@@ -272,6 +272,7 @@ export function hookId(m: MaterialDesc, i: number, features: number, hooks: Read
   if (def.adjustUv && ((features & (UVX_ALL | FEATURE_BASE_UV)) || secondarySlots(m) || m.alphaMode === 'mask')) {
     fail(`${where}: hook '${m.hook}' uses adjustUv, which requires shared primary UVs and no alpha mask`);
   }
+  def.sceneDepth?.check(`${where}: hook '${m.hook}'`, m);
   if ((def.ambient || def.reflection) && (features & UNLIT) !== 0) fail(`${where}: hook '${m.hook}' writes ambient or reflection light, and an unlit material draws its base colour without any`);
   return def.id;
 }
