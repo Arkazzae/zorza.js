@@ -533,7 +533,31 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
   return toc as unknown as PackToc;
 }
 
+/** A TOC above this is counted before it is parsed: below it, a text of nothing but brackets costs some 50 MB. */
+const COUNT_TOC_FROM = 1 << 20;
+
+/**
+ * Bounds what parsing the TOC costs: the directory may take at most about four times its text. A list or an object takes
+ * some 50 bytes and can be written in one, which deflate shrinks a thousandfold, so a text of `length` bytes holds at
+ * most 1024 + length / 12 of them. The densest the writer emits, material variant mappings, is one in 14 bytes and more.
+ */
+function checkTocDensity(bytes: Uint8Array): void {
+  const n = bytes.length;
+  let left = 1024 + Math.floor(n / 12);
+  for (let i = 0; i < n; i++) {
+    const c = bytes[i];
+    // A string is skipped in a loop of its own, its escaped quotes with it: brackets in a name do not count.
+    if (c === 34) {
+      for (i++; i < n && bytes[i] !== 34; i++) if (bytes[i] === 92) i++;
+    // 123 is '{', and '[' with the bit of 32 set.
+    } else if ((c | 32) === 123 && left-- === 0) {
+      throw new PackError('pack: the TOC holds more lists and objects than a pack of its length has; the file is damaged or made to exhaust memory');
+    }
+  }
+}
+
 export function parseBaseToc(bytes: Uint8Array, tocEnd: number): PackToc {
+  if (bytes.length > COUNT_TOC_FROM) checkTocDensity(bytes);
   let value: unknown;
   try {
     value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));

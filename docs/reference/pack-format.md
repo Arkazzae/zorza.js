@@ -19,6 +19,8 @@ From 0.9.0 a TOC of 4 KiB or more is stored compressed, under header flag 1. The
 
 `compressToc: false` (`--no-toc-compression`) keeps the TOC plain. A shorter TOC is always plain, so small packs keep their bytes.
 
+A TOC of more than 1 MiB, plain or compressed, may hold at most 1024 lists and objects and one more for every 12 bytes of its JSON. A reader refuses more before it parses the text.
+
 ## Why the TOC comes first
 
 > [!NOTE]
