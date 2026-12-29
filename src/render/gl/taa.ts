@@ -36,6 +36,7 @@ import { MORPH_VERTEX_SAMPLERS, START_VERTEX_SAMPLERS, UNIT_MATERIALS, UNIT_MORP
 import { glHookTools } from './hook-tools-gl.ts';
 import type { HookDef } from '../hooks.ts';
 import { D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
+import type { RenderState } from '../render-states.ts';
 import { STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
 import { I_TRANSFORM, INSTANCE_FLOATS } from '../instance-layout.ts';
 import { FEATURE_STRETCH } from '../materials.ts';
@@ -600,7 +601,7 @@ function buildGlTaa(
     }
     const d = dyn.list.data, g = scene.arena.geometry, variants = scene.variants, layouts = programs.layouts;
     const order = dyn.drawOrder, u32 = dyn.recordsU32, statics = dyn.staticSlot, panels = trackPanels(taa);
-    let vaoKey = -1, first = -1, base = -1, p: MoverProgram | null = null;
+    let vaoKey = -1, first = -1, base = -1, p: MoverProgram | null = null, bias: RenderState | null = null;
     for (let i = 0; i < end; i++) {
       const o = i * DRAW_FIELDS, geo = d[o + D_GEOMETRY], fi = d[o + D_FIRST_INSTANCE], n = d[o + D_INSTANCE_COUNT];
       const morph = g.morph[geo] !== 0, l = g.layout[geo], f = g.indexFormat[geo], hook = variants[d[o + D_PIPELINE]].hook;
@@ -630,6 +631,9 @@ function buildGlTaa(
       // A morph program reads the base too: gl_VertexID + baseVertex is WebGPU's vertex_index (morph.glsl.ts).
       if (p!.baseVertex !== null && b !== base) { base = b; gl.uniform1i(p!.baseVertex, b); }
       if (fi !== first) { first = fi; gl.uniform1ui(p!.firstInstance, fi); }
+      // A material's depth bias (render-states.ts) adds to the movers' own.
+      const own = variants[d[o + D_PIPELINE]].state?.bias ?? null;
+      if (own !== bias) { bias = own; gl.polygonOffset(1 + (own?.slope ?? 0), 64 + (own?.constant ?? 0)); }
       if (q.marked !== panel) { gl.uniform1i(q.panel, panel ? 1 : 0); q.marked = panel; }
       gl.drawElementsInstanced(gl.TRIANGLES, dyn.list.ranges?.[i * 2 + 1] ?? g.indexCount[geo], f === 0 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, (dyn.list.ranges?.[i * 2] ?? g.firstIndex[geo]) * (f === 0 ? 2 : 4), n);
     }

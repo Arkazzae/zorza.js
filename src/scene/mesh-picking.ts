@@ -61,7 +61,7 @@ export interface PickMeshSource {
   readonly morph?: unknown;
   /** MeshDesc.instanceSources: which index ranges are copies of an instanced node. */
   readonly instanceSources?: readonly { readonly firstIndex: number; readonly indexCount: number; readonly node: number; readonly instance: number }[];
-  readonly submeshes: readonly { readonly firstIndex: number; readonly indexCount: number; readonly baseVertex?: number }[];
+  readonly submeshes: readonly { readonly firstIndex: number; readonly indexCount: number; readonly baseVertex?: number; readonly material?: number }[];
   /** MeshDesc.pick: the mesh takes part; 'posed' also as skinning and morph targets deform it. */
   readonly pick?: boolean | 'posed';
 }
@@ -76,12 +76,16 @@ export interface PickStaticSource {
   readonly rotation?: ArrayLike<number>;
   readonly scale?: number | ArrayLike<number>;
   readonly morphWeights?: ArrayLike<number>;
+  /** Per-submesh material override. */
+  readonly materials?: readonly number[];
 }
 
 /** The fields of scene content (SceneContent) that picking reads. */
 export interface PickContentSource {
   readonly meshes: readonly PickMeshSource[];
   readonly statics?: readonly PickStaticSource[];
+  /** MaterialDesc.depthBias: a biased surface is hit as much nearer (or farther) as it is drawn. */
+  readonly materials?: readonly { readonly depthBias?: number | { readonly constant?: number } }[];
 }
 
 /** Internal selection for standalone picker clients. */
@@ -158,6 +162,8 @@ interface PickMesh {
   readonly submeshStart: Int32Array;
   /** Each submesh's firstIndex in MeshDesc.indices. */
   readonly submeshFirst: Uint32Array;
+  /** Each submesh's material in the mesh. */
+  readonly submeshMaterial: Int32Array;
   /** instanceSources as four words a range (first index, end, node, instance), by first index; empty without. */
   readonly sources: Int32Array;
   readonly trees: readonly PickTree[];
@@ -211,9 +217,13 @@ export interface MeshPicker {
   staticSource: Int32Array;
   /** Their morph weights (StaticInstanceDesc.morphWeights), for posed meshes. */
   staticWeights: (ArrayLike<number> | undefined)[];
+  /** Their material overrides (StaticInstanceDesc.materials). */
+  staticMaterials: (readonly number[] | undefined)[];
   /** How many of the placements are removed ones. */
   dead: number;
   tree: PlaceTree;
+  /** Per content material the fraction of a hit's distance its depth bias takes off; null where none has one. */
+  readonly bias: Float64Array | null;
   /** Whether the copies keep uv0 (SceneOptions.pickUv). */
   readonly uv: boolean;
   /** The content's placements, all of them, as given: what an outline draws a selected static from. */
@@ -303,10 +313,13 @@ export function createMeshPicker(content: PickContentSource, options?: PickOptio
   const statics = content.statics ?? [];
   let count = 0;
   for (const s of statics) if (s.mesh >= 0 && s.mesh < n && meshes[s.mesh] !== null) count++;
+  // One step of a float depth buffer is 2^-23 of the depth, and reversed depth goes as 1 / distance.
+  const steps = (content.materials ?? []).map((m) => (typeof m.depthBias === 'number' ? m.depthBias : m.depthBias?.constant ?? 0) * 2 ** -23);
   const p: MeshPicker = {
     handle: 0, meshes, staticCount: 0, staticPlace: new Float64Array(count * STATIC_FLOATS), staticMesh: new Int32Array(count),
     staticIndex: new Int32Array(count), staticVisibility: new Uint32Array(count), staticSource: new Int32Array(count * 2),
-    staticWeights: new Array<ArrayLike<number> | undefined>(count), dead: 0, tree: NO_TREE, uv, statics, bytes,
+    staticWeights: new Array<ArrayLike<number> | undefined>(count), staticMaterials: new Array<readonly number[] | undefined>(count),
+    dead: 0, tree: NO_TREE, bias: steps.some((b) => b !== 0) ? Float64Array.from(steps) : null, uv, statics, bytes,
   };
   p.bytes += staticBytes(p);
   for (let j = 0; j < statics.length; j++) {
@@ -331,6 +344,7 @@ function addPlacement(p: MeshPicker, s: PickStaticSource, at: number, index: num
   if (typeof sc === 'number') { place[b + 7] = sc; place[b + 8] = sc; place[b + 9] = sc; } else { place[b + 7] = sc[0]; place[b + 8] = sc[1]; place[b + 9] = sc[2]; }
   p.staticSource[k * 2] = s.source === undefined ? -1 : s.source.node;
   p.staticSource[k * 2 + 1] = s.source === undefined ? -1 : s.source.instance;
+  p.staticMaterials[k] = s.materials;
   p.staticWeights[k] = undefined;
   if (s.morphWeights !== undefined && p.meshes[at]!.posed !== null) {
     p.staticWeights[k] = Float32Array.from(s.morphWeights);
@@ -363,12 +377,12 @@ function compact(p: MeshPicker): void {
       p.staticPlace.copyWithin(n * STATIC_FLOATS, i * STATIC_FLOATS, (i + 1) * STATIC_FLOATS);
       p.staticSource.copyWithin(n * 2, i * 2, i * 2 + 2);
       p.staticMesh[n] = p.staticMesh[i]; p.staticIndex[n] = p.staticIndex[i]; p.staticVisibility[n] = p.staticVisibility[i];
-      p.staticWeights[n] = p.staticWeights[i];
+      p.staticWeights[n] = p.staticWeights[i]; p.staticMaterials[n] = p.staticMaterials[i];
     }
     n++;
   }
   p.staticCount = n;
-  p.staticWeights.length = n;
+  p.staticWeights.length = p.staticMaterials.length = n;
   p.dead = 0;
 }
 
@@ -417,7 +431,7 @@ function buildPlaceTree(p: MeshPicker): void {
 
 function sizeOf(pm: PickMesh): number {
   let bytes = pm.positions.byteLength + pm.uv.byteLength + pm.indices.byteLength + pm.submeshStart.byteLength + 64
-    + pm.submeshFirst.byteLength + pm.sources.byteLength;
+    + pm.submeshFirst.byteLength + pm.submeshMaterial.byteLength + pm.sources.byteLength;
   for (const t of pm.trees) bytes += t.nodes.byteLength + t.links.byteLength + t.order.byteLength;
   return bytes + (pm.posed === null ? 0 : posedBytes(pm.posed));
 }
@@ -516,7 +530,7 @@ function placementOf(p: MeshPicker, index: number): number {
 }
 
 function removePlacement(p: MeshPicker, i: number): void {
-  p.staticVisibility[i] = 0; p.staticMesh[i] = -1; p.staticWeights[i] = undefined;
+  p.staticVisibility[i] = 0; p.staticMesh[i] = -1; p.staticWeights[i] = p.staticMaterials[i] = undefined;
   p.dead++;
 }
 
@@ -583,6 +597,7 @@ function copyMesh(m: PickMeshSource, content: number, keepUv: boolean): PickMesh
   let tris = 0;
   for (let s = 0; s < subs.length; s++) { submeshStart[s] = tris; submeshFirst[s] = subs[s].firstIndex; tris += Math.floor(subs[s].indexCount / 3); }
   submeshStart[subs.length] = tris;
+  const submeshMaterial = Int32Array.from(subs, (s) => s.material ?? 0);
   const indices = vc <= 65536 ? new Uint16Array(tris * 3) : new Uint32Array(tris * 3);
   for (let s = 0; s < subs.length; s++) {
     const sm = subs[s], base = sm.baseVertex ?? 0, first = sm.firstIndex, o = submeshStart[s] * 3, len = (submeshStart[s + 1] - submeshStart[s]) * 3;
@@ -608,7 +623,7 @@ function copyMesh(m: PickMeshSource, content: number, keepUv: boolean): PickMesh
     const tree: PickTree = { joint: -1, nodes: posed.box, links: Uint32Array.of(0, tris), order: Uint32Array.from({ length: tris }, (_, t) => t) };
     return {
       content, positions, lo: new Float64Array(3), extent: Float64Array.of(65535, 65535, 65535), uv, uvMin, uvScale, indices,
-      submeshStart, submeshFirst, sources, trees: [tree], posed, box: null, radius: Infinity,
+      submeshStart, submeshFirst, submeshMaterial, sources, trees: [tree], posed, box: null, radius: Infinity,
     };
   }
   const trees = buildTrees(positions, indices, tris, rigid);
@@ -625,7 +640,7 @@ function copyMesh(m: PickMeshSource, content: number, keepUv: boolean): PickMesh
     for (let k = 0; k < 3; k++) sum += Math.max(box[k] * box[k], box[k + 3] * box[k + 3]);
     radius = Math.sqrt(sum);
   }
-  return { content, positions: stored, lo, extent, uv, uvMin, uvScale, indices, submeshStart, submeshFirst, sources, trees, posed: null, box, radius };
+  return { content, positions: stored, lo, extent, uv, uvMin, uvScale, indices, submeshStart, submeshFirst, submeshMaterial, sources, trees, posed: null, box, radius };
 }
 
 /** One tree over all triangles, or one per joint of a rigid mesh. */
@@ -764,7 +779,7 @@ const corner = new Float64Array(9);
 const entry = new Float64Array(1);
 
 /** The ray of the tree in test, in mesh space: origin xyz, direction xyz, inverse direction xyz, nearest hit so far, hit in collection. */
-const lray = new Float64Array(11);
+const lray = new Float64Array(12);
 /** The ray of the instance in test, in its local space: origin xyz, direction xyz. */
 const iray = new Float64Array(6);
 /** The inverse of the joint matrix in test: its 3×3 rows. */
@@ -784,6 +799,17 @@ let total = 0;
 let slots = new Int32Array(16);
 /** The instance in collection: its slot (0 for a static), placement and whether a joint moved the tree. */
 let atSlot = 0, atStatic = -1, atPosed = false;
+// Depth bias of the instance walked: the picker's table (null without any), its submeshes' materials, and how much
+// farther than the nearest hit a box may start and still hold a nearer one.
+let atBias: Float64Array | null = null;
+let atMaterials: ArrayLike<number> = [], atReach = 1;
+
+/** Turns the distance of a hit on `triangle` (lray[10]) into the one it sorts and compares as. */
+function applyBias(pm: PickMesh, triangle: number): void {
+  let sub = 0;
+  while (pm.submeshStart[sub + 1] <= triangle) sub++;
+  lray[10] -= lray[10] * (atBias![atMaterials[sub]] ?? 0);
+}
 /** What the scan of a pickAll writes its nearest-hit state to, which stays unhit. */
 const unhit = createMeshHit();
 
@@ -866,6 +892,7 @@ function testPlacement(p: MeshPicker, i: number, hit: MeshHit): void {
   const pm = p.meshes[p.staticMesh[i]]!;
   atStatic = p.staticIndex[i];
   if (pm.posed !== null) { shapeWeights = p.staticWeights[i] ?? pm.posed.defaults; shapeAt = 0; }
+  atMaterials = p.staticMaterials[i] ?? pm.submeshMaterial;
   testInstance(p, pm, 0, atStatic, 0, undefined, hit);
 }
 
@@ -881,7 +908,7 @@ function scanStatics(p: MeshPicker, hit: MeshHit): void {
   placeStack[sp++] = 0;
   while (sp > 0) {
     const node = placeStack[--sp];
-    tray[9] = hit.t;
+    tray[9] = hit.t * atReach;
     if (enterBox(tray, nodes, node) === 0) continue;
     const n = links[node * 2 + 1];
     if (n === 0) {
@@ -896,7 +923,7 @@ function scanStatics(p: MeshPicker, hit: MeshHit): void {
     }
     for (let k = links[node * 2], e = k + n; k < e; k++) {
       const i = order[k];
-      tray[9] = hit.t;
+      tray[9] = hit.t * atReach;
       if (enterBox(tray, boxes, i) !== 0) testPlacement(p, i, hit);
     }
   }
@@ -904,7 +931,7 @@ function scanStatics(p: MeshPicker, hit: MeshHit): void {
 
 /** Whether the ray passes the sphere of `pm` at the instance in `place` before the nearest hit. Objects, not numbers: see admitted. */
 function missesSphere(pm: PickMesh, hit: MeshHit): boolean {
-  const radius = pm.radius, limit = hit.t;
+  const radius = pm.radius, limit = hit.t * atReach;
   const x = place[0] - wray[0], y = place[1] - wray[1], z = place[2] - wray[2];
   const dx = wray[3], dy = wray[4], dz = wray[5];
   const dd = dx * dx + dy * dy + dz * dz;
@@ -918,6 +945,9 @@ function missesSphere(pm: PickMesh, hit: MeshHit): boolean {
 /** Tests the placements and instances; returns the slot of the nearest dynamic hit, else 0. */
 function scan(p: MeshPicker, r: ArrayLike<number>, inst: PickInstances, hit: MeshHit, mask: number): number {
   for (let k = 0; k < 6; k++) wray[k] = r[k];
+  atBias = p.bias;
+  atReach = 1;
+  if (atBias !== null) for (const b of atBias) atReach = Math.max(atReach, 1 / (1 - b));
   let hitSlot = 0;
   admitted[0] = mask;
   atSlot = 0;
@@ -943,6 +973,7 @@ function scan(p: MeshPicker, r: ArrayLike<number>, inst: PickInstances, hit: Mes
       shapeAt = block === 0 ? 0 : ((block - 1) / morph!.blockSize) * morph!.meshes.maxTargets;
     }
     atSlot = slot;
+    atMaterials = pm.submeshMaterial;
     if (testInstance(p, pm, handle, -1, offset, inst.joints, hit)) hitSlot = slot;
   }
   return hitSlot;
@@ -1009,6 +1040,10 @@ function walk(pm: PickMesh, tree: PickTree): number {
   const lx = pm.lo[0], ly = pm.lo[1], lz = pm.lo[2], wx = pm.extent[0], wy = pm.extent[1], wz = pm.extent[2];
   const ox = r[0], oy = r[1], oz = r[2], dx = r[3], dy = r[4], dz = r[5];
   let found = -1, fu = 0, fv = 0;
+  // r[11] is the nearest hit so far and r[9] how far a box may start: both in the array, as a number held in a local
+  // across the call below would be allocated.
+  r[11] = r[9];
+  r[9] = r[11] * atReach;
   let sp = 0;
   stack[sp++] = 0;
   while (sp > 0) {
@@ -1043,14 +1078,17 @@ function walk(pm: PickMesh, tree: PickTree): number {
       const qx2 = sy * e1z - sz * e1y, qy2 = sz * e1x - sx * e1z, qz2 = sx * e1y - sy * e1x;
       const v = (dx * qx2 + dy * qy2 + dz * qz2) * inv;
       if (v < 0 || u + v > 1) continue;
-      const d = (e2x * qx2 + e2y * qy2 + e2z * qz2) * inv;
-      if (d < 0 || d >= r[9]) continue;
+      r[10] = (e2x * qx2 + e2y * qy2 + e2z * qz2) * inv;
+      if (r[10] < 0) continue;
+      if (atBias !== null) applyBias(pm, t);
+      if (r[10] >= r[11]) continue;
       bary[0] = u; bary[1] = v;
-      if (collected !== null) { r[10] = d; collect(pm, t); continue; }
-      found = t; r[9] = d; fu = u; fv = v;
+      if (collected !== null) { collect(pm, t); continue; }
+      found = t; r[11] = r[10]; r[9] = r[10] * atReach; fu = u; fv = v;
     }
   }
   if (found >= 0) { bary[0] = fu; bary[1] = fv; }
+  r[9] = r[11];
   return found;
 }
 
@@ -1096,7 +1134,7 @@ function testInstance(
   const shape = pm.posed;
   if (shape !== null) {
     // Refit the bounds to this instance's pose before posing a vertex: a ray that misses them costs no posing.
-    lray.set(iray); lray[9] = h.t;
+    lray.set(iray); lray[9] = h.t * atReach;
     lray[6] = 1 / lray[3]; lray[7] = 1 / lray[4]; lray[8] = 1 / lray[5];
     posedBounds(shape, shapeWeights!, shapeAt, joints, jointOffset);
     if (enterBox(lray, shape.box, 0) === 0) return false;

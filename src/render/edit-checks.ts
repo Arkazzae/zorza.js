@@ -63,7 +63,7 @@ export const editDescChecks = (hooks: EditHooks = NO_HOOKS) => ({
     if (declaresOptional(desc)) {
       useLobes(LOBES);
       // The states' texts load with a scene build (lobes.ts openGpuLobes), which an edit does not do yet.
-      if (declaresStates(desc) && !statesInUse()) fail(`material ${index} (${desc.name}): an edit can add an occlusion map, a bump map or alphaToCoverage only to a scene built with a material that has one of them`);
+      if (declaresStates(desc) && !statesInUse()) fail(`material ${index} (${desc.name}): an edit can add an occlusion map, a bump map, alphaToCoverage or depthBias only to a scene built with a material that has one of them`);
     }
     const m = resolveMaterial(desc, index);
     validateMaterial(m, index, textureCount);

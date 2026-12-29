@@ -14,9 +14,9 @@ import type { GpuMemory } from '../gpu/resources.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from './draw-list.ts';
 import { DEPTH_FORMAT, ensureMorphLayouts } from './forward-pipelines.ts';
-import { CUSTOM_VARIANT_FIRST, variantHook, variantWord } from './forward-variants.ts';
+import { CUSTOM_VARIANT_FIRST, variantHook, variantWord, variantWord2 } from './forward-variants.ts';
 import { isShaderDef } from './hook-core.ts';
-import { FEATURE_STRETCH } from './materials.ts';
+import { FEATURE_STRETCH, optional } from './materials.ts';
 import type { RenderScene } from './renderer.ts';
 import type { TaaFrame } from './taa-frame.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
@@ -84,12 +84,14 @@ export function createReactive(up: TaaFrame, mem: GpuMemory, cache: PipelineCach
   const make = async (kind: number): Promise<void> => {
     const m = up.movers!, own = ensure(), skinned = (kind & SKINNED) !== 0, morph = (kind & MORPH) !== 0;
     const name = `${skinned ? 'skinned' : 'static'}${morph ? '.morph' : ''}${(kind & STRETCH) !== 0 ? '.stretch' : ''}`;
-    pipelines.set(kind, await renderPipeline(cache, `post.upscale.reactive.${name}`, {
+    // Bits 8 to 12 of a kind: the material's render state (render-states.ts), whose depth bias adds to the pass's own.
+    const state = kind >>> 8 ? optional.m!.render!.of(kind << 11) : null;
+    pipelines.set(kind, await renderPipeline(cache, `post.upscale.reactive.${name}${state !== null ? `.d${kind >>> 8}` : ''}`, {
       layout: pipelineLayout(cache, `post.upscale.reactive${morph ? '.morph' : ''}`, [own.viewLayout, m.emptyLayout, morph ? ensureMorphLayouts(m.forward) : m.forward.drawLayout, m.prevLayout]),
       vertex: { module: own.module, entryPoint: `vs_velocity_${name.split('.').join('_')}`, buffers: [vertexBufferLayout(skinned ? 'skinned' : 'static')] },
       fragment: { module: own.module, entryPoint: 'fs_velocity', targets: [{ format, writeMask: GPUColorWrite.ALPHA }] },
       primitive: { topology: 'triangle-list', cullMode: 'none' },
-      depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'greater-equal', depthBias: 64, depthBiasSlopeScale: 1 },
+      depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'greater-equal', depthBias: 64 + (state?.constant ?? 0), depthBiasSlopeScale: 1 + (state?.slope ?? 0) },
     }));
     pending.delete(kind);
   };
@@ -110,7 +112,8 @@ export function createReactive(up: TaaFrame, mem: GpuMemory, cache: PipelineCach
       const geo = d[o + D_GEOMETRY], pipeline = d[o + D_PIPELINE], morph = g.morph[geo] !== 0;
       const def = pipeline >= CUSTOM_VARIANT_FIRST ? hooks[variantHook(features, pipeline)] : null;
       if (def !== null && (isShaderDef(def) || def.vertex)) continue;
-      const kind = g.layout[geo] | ((variantWord(features, pipeline) & FEATURE_STRETCH) !== 0 ? STRETCH : 0) | (morph ? MORPH : 0);
+      const kind = g.layout[geo] | ((variantWord(features, pipeline) & FEATURE_STRETCH) !== 0 ? STRETCH : 0) | (morph ? MORPH : 0)
+        | (variantWord2(features, pipeline) & 0xf80000) >>> 11;
       if (kind !== bound) {
         const pl = pipelines.get(kind);
         if (pl === undefined) { request(kind); continue; }
@@ -165,8 +168,12 @@ export function createReactive(up: TaaFrame, mem: GpuMemory, cache: PipelineCach
     },
     async forScene(scene) {
       read(scene);
-      // An edit of a scene with view targets may add the first material showing one (view-edits.ts).
-      if ((any || (scene.edits != null && scene.viewTargets.length > 0)) && up.movers !== null) await Promise.all([make(0), make(SKINNED)]);
+      // An edit of a scene with view targets may add the first material showing one (view-edits.ts). The render states the
+      // page has met come along: their draws take pipelines of their own.
+      if ((any || (scene.edits != null && scene.viewTargets.length > 0)) && up.movers !== null) {
+        const states = [0, ...(optional.m?.render?.words() ?? []).map((w) => w >>> 11)];
+        await Promise.all(states.flatMap((s) => [make(s), make(s | SKINNED)]));
+      }
     },
   };
 }

@@ -216,6 +216,8 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const shader = hook !== null && isShaderDef(hook) ? hook : null;
   const word = variantWord(fp.features, variant), base = baseVariant(variant);
   const word2 = variantWord2(fp.features, variant);
+  // Bits 19 to 23 are pipeline state alone (state-layout.ts STATE_ID): the text is that of the word without them.
+  const textWord2 = word2 & ~0xf80000;
   const set = word & FEATURE_TEXTURES, colors = word & FEATURE_COLORS ? 1 : 0, specular = featureSpecular(word);
   const morph = (word & FEATURE_MORPH) !== 0, fog = (word & FEATURE_FOG) !== 0;
   const displayColor = (word & FEATURE_DISPLAY_COLOR) !== 0;
@@ -231,18 +233,18 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const textures = set & TEX_ALL, placed = (set & UVX_ALL) !== 0, unlit = (set & UNLIT) !== 0;
   const volumeGlass = glass && !glassFallback && (frame & FRAME_VOLUME_GLASS) !== 0;
   const volumeFade = (word & FEATURE_VOLUME_FADE) !== 0 && (frame & FRAME_VOLUME_FADE) !== 0;
-  const features = moduleFeatures(word, word2), extended = (features & MODULE_EXTENDED) !== 0;
+  const features = moduleFeatures(word, textWord2), extended = (features & MODULE_EXTENDED) !== 0;
   // The frame set's constants go in after every other edit (forward-frame.ts), so set 0 compiles the text of before.
   const frameName = frameSetName(frame);
   const alpha = ((base % 6) / 2) | 0;
   const irradiance = (frame & FRAME_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alpha, hook) ? fp.irradianceText : undefined;
   const moduleFrame = irradiance === undefined ? frame & ~(FRAME_IRRADIANCE_GRID | FRAME_IRRADIANCE_SET | FRAME_IRRADIANCE_BOXES) : frame;
-  const moduleName = `${forwardModuleName(features)}${coatGlass ? `.cg${coatGlass.maps(word)}` : ''}${hook !== null ? `.hook${hook.id}` : ''}${volumeFade ? '.volume-fade' : ''}${frameSetName(moduleFrame)}${word2 ? `.w${word2 >>> 0}` : ''}`;
+  const moduleName = `${forwardModuleName(features)}${coatGlass ? `.cg${coatGlass.maps(word)}` : ''}${hook !== null ? `.hook${hook.id}` : ''}${volumeFade ? '.volume-fade' : ''}${frameSetName(moduleFrame)}${textWord2 ? `.w${textWord2 >>> 0}` : ''}`;
   // The cache keeps modules, so build a module's text only on its first use.
   const forwardText = (): string => {
     const stock = coatGlass !== null ? coatGlass.text(forwardModuleWgsl(features), word) : forwardModuleWgsl(features);
     // The optional family's text is an edit of the composed one (shaders/lobes.wgsl.ts).
-    const moduleText = word2 ? optional.m!.wgsl!(stock, word2) : stock;
+    const moduleText = textWord2 ? optional.m!.wgsl!(stock, textWord2) : stock;
     const text = irradiance?.(moduleText, frame) ?? moduleText;
     let composed = volumeGlass ? fp.volumeText!.volumeGlassWgsl(text, fog)
       : hook === null ? text : shader !== null
@@ -252,7 +254,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
     composed = frameSpecializedWgsl(composed, moduleFrame, moduleName);
     return (frame & FRAME_DIRECT) !== 0 ? fp.directText!(composed, moduleName) : composed;
   };
-  const module = hook === null && features === 0 && moduleFrame === FRAME_TYPICAL && !word2 ? fp.module
+  const module = hook === null && features === 0 && moduleFrame === FRAME_TYPICAL && !textWord2 ? fp.module
     : fp.cache.shaderModules.get(moduleName) ?? shaderModule(fp.cache, moduleName, forwardText());
   const secondaryUv = (word & FEATURE_SECONDARY_UV) !== 0;
   const maps = {
@@ -279,6 +281,8 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
     MAP_TRANSMISSION: word & FEATURE_TRANSMISSION_MAP ? 1 : 0,
     MAP_THICKNESS: word & FEATURE_THICKNESS_MAP ? 1 : 0,
   } : {};
+  const depthStencil: GPUDepthStencilState = { format: DEPTH_FORMAT, depthWriteEnabled: alpha !== ALPHA_BLEND, depthCompare: 'greater-equal' };
+  if (word2 !== textWord2) optional.m!.render!.pipeline(depthStencil, word2);
   return renderPipeline(fp.cache, name, {
     // A vertex hook with parameters reads the material's hook block in the vertex stage, and a hook's textures are
     // bound after the engine's (materials.ts hookGroupOf).
@@ -304,7 +308,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
       targets: [{ format: colorFormat, blend: alpha === ALPHA_BLEND ? PREMULTIPLIED : undefined }],
     },
     primitive: { topology: 'triangle-list', frontFace: mirror ? 'cw' : 'ccw', cullMode: doubleSided ? 'none' : 'back' },
-    depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: alpha !== ALPHA_BLEND, depthCompare: 'greater-equal' },
+    depthStencil,
     multisample: { count: fp.sampleCount },
   }).then(p => { pipelinesFor(fp, frame).set(variant, p); return p; });
 }

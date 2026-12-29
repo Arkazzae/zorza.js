@@ -57,6 +57,18 @@ It works on the tiers that multisample (`medium` and up). On `low`, which has on
 
 `createScene` refuses the field in another mode, on glass, and on a hooked, shader-definition or impostor material. `Scene.edit` can add such a material only to a scene that was built with one, or with a separate occlusion or height map.
 
+### Paint and stamps that lie on a surface
+
+Two surfaces at the same place flicker: the depth test picks either. `depthBias` moves one of them in that test only. From 0.9.0. **Experimental**.
+
+```ts
+const stamp: MaterialDesc = { name: 'stamp', colorTexture: 0, depthBias: 4 };
+```
+
+Positive draws in front. A number counts steps of the depth buffer, each about 1.2e-7 of the distance: 1000 steps are 0.5 mm seen from 4 m. `{ constant, slope }` adds `slope` times the depth change of the triangle over a pixel, which helps on surfaces seen at a grazing angle. Use the smallest value that works, as a large one shows the surface through things just in front of it.
+
+Shadows do not move. CPU picking counts `constant`, not `slope`, and reads the materials of a mesh and of a static: an override given to `Scene.add` and a later material edit do not change it. A page takes 31 distinct values in all, and `createScene` refuses the next one.
+
 ## Textures, samplers, and placement
 
 Textures go in `SceneContent.textures`, referenced by index from materials. Each texture declares its `usage`:

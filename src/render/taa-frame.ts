@@ -42,10 +42,10 @@ import {
 } from './taa-math.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from './draw-list.ts';
 import { DEPTH_FORMAT, ensureMorphLayouts, materialLayoutFor, type ForwardPipelines } from './forward-pipelines.ts';
-import { CUSTOM_VARIANT_FIRST, variantHook, variantWord, hookTools } from './forward-variants.ts';
+import { CUSTOM_VARIANT_FIRST, variantHook, variantWord, variantWord2, hookTools } from './forward-variants.ts';
 import { hookStreamLayout, isShaderDef } from './hook-core.ts';
 import type { HookDef } from './hooks.ts';
-import { FEATURE_STRETCH, hookGroupOf } from './materials.ts';
+import { FEATURE_STRETCH, hookGroupOf, optional } from './materials.ts';
 import type { WebGpuMorphStore } from './morph.ts';
 import { F_COUNTS, F_INV_VIEW_PROJ, F_JITTER, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ } from './material-layout.ts';
 import { initDepthResolve } from './post-depth-pass.ts';
@@ -229,6 +229,14 @@ export interface TaaMovers {
 const MOVER_SKINNED = 1, MOVER_STRETCH = 2, MOVER_MORPH = 4;
 /** Rigid unjittered panels use the static vertex layout and the same depth test as other movers. */
 const PANEL = 8, FIXED_PANEL = 16;
+/** A vertex hook's movers pipeline of a kind (bits 0 and 1 and the state's). */
+const hookKey = (def: HookDef, kind: number): number => def.id * 4 + (kind & 255) + (kind >>> 8) * 65536;
+/** Bits 8 to 12 of a kind: the material's render state (render-states.ts), whose depth bias the movers' own adds to. */
+const stateKind = (word2: number): number => (word2 & 0xf80000) >>> 11;
+const moverDepth = (kind: number): GPUDepthStencilState => {
+  const state = kind >>> 8 ? optional.m!.render!.of(kind << 11) : null;
+  return { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'greater-equal', depthBias: 64 + (state?.constant ?? 0), depthBiasSlopeScale: 1 + (state?.slope ?? 0) };
+};
 /** The most transform slots one write of zeros covers (zeroBornSlots). */
 const BORN_RUN = 64;
 
@@ -289,17 +297,18 @@ async function makeMover(tf: TaaFrame, m: TaaMovers, kind: number): Promise<void
     ? pipelineLayout(cache, 'post.taa.movers.morph', [m.viewLayout, m.emptyLayout, ensureMorphLayouts(m.forward), m.prevLayout])
     : m.layout;
   const name = `${skinned ? 'skinned' : 'static'}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}`;
-  const suffix = kind === FIXED_PANEL ? '.fixed-panel' : kind === PANEL ? '.panel' : '';
-  m.pipelines.set(kind, await renderPipeline(cache, `post.taa.movers.${name}${suffix}`, {
+  const panel = kind & (PANEL | FIXED_PANEL);
+  const suffix = panel === FIXED_PANEL ? '.fixed-panel' : panel === PANEL ? '.panel' : '';
+  m.pipelines.set(kind, await renderPipeline(cache, `post.taa.movers.${name}${suffix}${kind >>> 8 ? `.d${kind >>> 8}` : ''}`, {
     layout,
     vertex: {
       module: m.module, entryPoint: `vs_velocity_${name.split('.').join('_')}`,
-      ...(suffix ? { constants: { PANEL: kind === FIXED_PANEL ? 2 : 1 } } : {}),
+      ...(suffix ? { constants: { PANEL: panel === FIXED_PANEL ? 2 : 1 } } : {}),
       buffers: [vertexBufferLayout(skinned ? 'skinned' : 'static')],
     },
     fragment: { module: m.module, entryPoint: 'fs_velocity', targets: [{ format: TAA_VELOCITY_FORMAT }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'greater-equal', depthBias: 64, depthBiasSlopeScale: 1 },
+    depthStencil: moverDepth(kind),
   }));
   m.pending.delete(kind);
 }
@@ -316,10 +325,12 @@ async function moversForScene(tf: TaaFrame, scene: RenderScene): Promise<void> {
   if (tf.viewScale === 1 && scene.viewTargets.length) {
     for (const k of [PANEL, FIXED_PANEL]) if (!m.pipelines.has(k) && !m.pending.has(k)) { m.pending.add(k); kinds.push(k); }
   }
-  for (const k of [MOVER_STRETCH, MOVER_MORPH, MOVER_MORPH | MOVER_STRETCH]) {
+  // With the render states the page has met, whose draws take movers of their own: the plain ones too.
+  const states = [0, ...(optional.m?.render?.words() ?? []).map(stateKind)];
+  for (const k of [0, MOVER_STRETCH, MOVER_MORPH, MOVER_MORPH | MOVER_STRETCH]) {
     if ((k & MOVER_STRETCH) !== 0 && dyn.st === null) continue;
     if ((k & MOVER_MORPH) !== 0 && dyn.morph === null) continue;
-    for (const kind of [k, k | MOVER_SKINNED]) if (!m.pipelines.has(kind) && !m.pending.has(kind)) { m.pending.add(kind); kinds.push(kind); }
+    for (const s of states) for (const kind of [s | k, s | k | MOVER_SKINNED]) if (!m.pipelines.has(kind) && !m.pending.has(kind)) { m.pending.add(kind); kinds.push(kind); }
   }
   // The engine's vertex hooks (the scene's are registered as it loads), static and skinned, as the depth pipelines of
   // a hook's casters are made for every base variant (shadow-pipelines.ts ensureShadowHook).
@@ -327,8 +338,8 @@ async function moversForScene(tf: TaaFrame, scene: RenderScene): Promise<void> {
   const stretch = scene.arena.twinGeometry.some(first => first >= 0);
   for (const def of m.forward.hooks.list) {
     if (def === null || !def.vertex || isShaderDef(def)) continue;
-    for (let kind = 0; kind < (stretch ? 4 : 2); kind++) {
-      const made = requestHookMover(tf, m, def, kind);
+    for (const s of states) for (let kind = 0; kind < (stretch ? 4 : 2); kind++) {
+      const made = requestHookMover(tf, m, def, s | kind);
       if (made !== null) hooked.push(made);
     }
   }
@@ -365,19 +376,20 @@ async function makeHookMover(tf: TaaFrame, m: TaaMovers, def: HookDef, kind: num
     m.viewLayout, group === 0 ? m.forward.materialLayout : materialLayoutFor(m.forward, group), m.forward.drawLayout, m.prevLayout,
   ]);
   const vertices = vertexBufferLayout(skinned ? 'skinned' : 'static');
-  m.hookPipelines.set(def.id * 4 + kind, await renderPipeline(cache, `${name}.${skinned ? 'skinned' : 'static'}`, {
+  const key = hookKey(def, kind);
+  m.hookPipelines.set(key, await renderPipeline(cache, `${name}.${skinned ? 'skinned' : 'static'}${kind >>> 8 ? `.d${kind >>> 8}` : ''}`, {
     layout: pl,
     vertex: { module, entryPoint: `vs_velocity_${skinned ? 'skinned' : 'static'}_hook`, buffers: def.attributes.length > 0 ? [vertices, hookStreamLayout(def)] : [vertices] },
     fragment: { module, entryPoint: 'fs_velocity', targets: [{ format: TAA_VELOCITY_FORMAT }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'greater-equal', depthBias: 64, depthBiasSlopeScale: 1 },
+    depthStencil: moverDepth(kind),
   }));
-  m.hookPending.delete(def.id * 4 + kind);
+  m.hookPending.delete(key);
 }
 
 /** Starts making a vertex hook's pipeline of a layout as load work (requestMover's way); returns the promise, or null. */
 function requestHookMover(tf: TaaFrame, m: TaaMovers, def: HookDef, kind: number): Promise<void> | null {
-  const key = def.id * 4 + kind;
+  const key = hookKey(def, kind);
   if (m.hookPipelines.has(key) || m.hookPending.has(key)) return null;
   m.hookPending.add(key);
   beginLoad(tf.cache);
@@ -494,8 +506,9 @@ function drawMovers(
     let kind = layout | ((variantWord(features, pipeline) & FEATURE_STRETCH) !== 0 ? MOVER_STRETCH : 0) | (morph ? MOVER_MORPH : 0);
     if (def?.unjitter && panels && kind === 0) kind = statics ? FIXED_PANEL : PANEL;
     else if (statics && !def?.vertex) continue;
+    kind |= stateKind(variantWord2(features, pipeline));
     if (def !== null && def.vertex) {
-      const key = def.id * 4 + kind;
+      const key = hookKey(def, kind);
       if (-1 - key !== bound) {
         const pl = m.hookPipelines.get(key);
         if (pl === undefined) { requestHookMover(tf, m, def, kind); continue; }
