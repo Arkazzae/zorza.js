@@ -119,6 +119,8 @@ Block compression shows most where three colors meet within 4 texels. A material
 
 > [!NOTE]
 > The first compressed load in a browser also compiles the shaders, off the main thread. The scene waits for them: 0.8 to 2.0 s on WebGPU and 1.2 to 2.6 s on WebGL 2 in the check above. The browser and the driver then keep them, and a later visit's first load took 32 to 53 ms for nine small pictures.
+>
+> The BC7 shader has been made quicker to compile since that check: on an RTX 4070 SUPER under Linux it takes about 1 s, where it took 4 to 5 s.
 
 Prefer variants from the packer when you can: they need no work at load, and the packer's ASTC encoder loses less detail. A texture that a scene edit writes to cannot be compressed. The [reference](../reference/api/content-and-geometry.md#pictures-compressed-while-they-load) lists the formats and the pictures that stay uncompressed.
 

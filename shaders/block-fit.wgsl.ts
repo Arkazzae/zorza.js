@@ -2,6 +2,9 @@
 // block-astc.wgsl.ts): the texels of a block, the line through them, least-squares endpoints, and the 128 bits a block
 // is written into. One invocation encodes one 4 × 4 block. The WebGL 2 twin is shaders/gl/block-fit.glsl.ts.
 //
+// A driver writes a function out at every call. So the encoders call their large ones (trySplit, writeSplit, tryBlock)
+// from one place each and take their cases as turns of a loop: with trySplit at seven calls, BC7 took seconds to compile.
+//
 // Texels are bytes held as floats (0 to 255), in the encoding the texture stores: an sRGB texture is matched as the
 // device interpolates it. The methods are those of the packer's encoders (src/pack/bc.ts), in single precision.
 //

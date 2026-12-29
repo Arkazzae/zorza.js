@@ -85,10 +85,18 @@ fn flatColour(code: vec3f, m: f32) -> f32 {
   return least;
 }
 
-// One mode of 4 and 5 for the block in px, kept in \`split\` when it beats what is there. \`lo\` and \`hi\` are the ends of
-// the RGB line; mc and ma the last colour and alpha index. Rotated, the scalar holds a colour channel and counts as one.
-fn trySplit(mode: u32, indexMode: u32, colourCode: vec3f, alphaCode: vec3f, mc: f32, ma: f32, lo: vec4f, hi: vec4f,
-  oneColour: bool, oneAlpha: bool, rotation: u32) {
+// Split \`n\` of the block in px, kept in \`split\` when it beats what is there: 0 is mode 5, 1 and 2 are mode 4 with its
+// 3-bit indices on the alpha or the colour line. It starts from the ends principal() found over RGB. Rotated, the scalar
+// holds a colour channel and counts as one.
+fn trySplit(n: u32, oneColour: bool, oneAlpha: bool, rotation: u32) {
+  let five = n == 0u;
+  let mode = select(4u, 5u, five);
+  let indexMode = select(0u, 1u, n == 2u);
+  let colourCode = select(CODE5, CODE7, five);
+  let alphaCode = select(CODE6, CODE8, five);
+  // The last index of each line.
+  let mc = select(3.0, 7.0, n == 2u);
+  let ma = select(3.0, 7.0, n == 1u);
   let rgb = vec4f(1.0, 1.0, 1.0, 0.0);
   let alone = vec4f(0.0, 0.0, 0.0, 1.0);
   var s: Split;
@@ -102,8 +110,8 @@ fn trySplit(mode: u32, indexMode: u32, colourCode: vec3f, alphaCode: vec3f, mc: 
     s.b = flatB;
     s.colour = vec2u(u32(flatK) * 0x11111111u);
   } else {
-    var a = lo;
-    var b = hi;
+    var a = lineLo;
+    var b = lineHi;
     for (var turn = 0u; turn < 3u; turn++) {
       let ca = nearestCode(a, colourCode);
       let cb = nearestCode(b, colourCode);
@@ -136,15 +144,27 @@ fn trySplit(mode: u32, indexMode: u32, colourCode: vec3f, alphaCode: vec3f, mc: 
   if (s.err < split.err) { split = s; }
 }
 
-// The three splits of the block in px, after principal() over its RGB.
-fn trySplits(oneAlpha: bool, rotation: u32) {
-  let lo = lineLo;
-  let hi = lineHi;
-  var oneColour = true;
-  for (var i = 1u; i < 16u; i++) { oneColour = oneColour && all(px[i].xyz == px[0].xyz); }
-  trySplit(5u, 0u, CODE7, CODE8, 3.0, 3.0, lo, hi, oneColour, oneAlpha, rotation);
-  trySplit(4u, 0u, CODE5, CODE6, 3.0, 7.0, lo, hi, oneColour, oneAlpha, rotation);
-  trySplit(4u, 1u, CODE5, CODE6, 7.0, 3.0, lo, hi, oneColour, oneAlpha, rotation);
+// The first \`splits\` splits of the block in px and, with \`mayRotate\`, of the block with alpha swapped for the channel
+// that varies apart, where the first turn left an error worth it.
+fn trySplits(splits: u32, oneAlpha: bool, mayRotate: bool) {
+  var apart = 0u;
+  var rotation = 0u;
+  for (var turn = 0u; turn < 2u; turn++) {
+    if (turn == 1u) {
+      if (!mayRotate || split.err <= 16.0) { break; }
+      for (var i = 0u; i < 16u; i++) {
+        let v = px[i];
+        if (apart == 0u) { px[i] = v.wyzx; } else if (apart == 1u) { px[i] = v.xwzy; } else { px[i] = v.xywz; }
+      }
+      rotation = apart + 1u;
+    }
+    principal(vec4f(1.0, 1.0, 1.0, 0.0));
+    if (turn == 0u) { apart = apartChannel(); }
+    var oneColour = true;
+    for (var i = 1u; i < 16u; i++) { oneColour = oneColour && all(px[i].xyz == px[0].xyz); }
+    // Alpha holds a colour channel once swapped, and need not come out exact.
+    for (var n = 0u; n < splits; n++) { trySplit(n, oneColour, oneAlpha && turn == 0u, rotation); }
+  }
 }
 
 // The indices of a set: the first texel's without its top bit, which is 0.
@@ -188,12 +208,9 @@ fn writeSplit() {
   // The 2-bit indices first, then the other set.
   let colourWide = select(2u, 3u, mc == 7u);
   let alphaWide = select(2u, 3u, ma == 7u);
-  if (s.indexMode == 0u) {
-    putIndices(s.colour, colourWide);
-    putIndices(s.alpha, alphaWide);
-  } else {
-    putIndices(s.alpha, alphaWide);
-    putIndices(s.colour, colourWide);
+  for (var n = 0u; n < 2u; n++) {
+    let ofColour = (s.indexMode == 0u) == (n == 0u);
+    putIndices(select(s.alpha, s.colour, ofColour), select(alphaWide, colourWide, ofColour));
   }
 }
 
@@ -205,50 +222,39 @@ fn encodeBc7() {
     oneAlpha = oneAlpha && px[i].w == px[0].w;
   }
   let flatAlpha = px[0].w;
+  // A block of one colour and one alpha is exact in mode 5: it skips mode 6 and the other splits.
+  let oneValue = oneColour && oneAlpha;
   split = Split();
   split.err = WORST;
-  if (oneColour && oneAlpha) {
-    trySplit(5u, 0u, CODE7, CODE8, 3.0, 3.0, px[0], px[0], true, true, 0u);
-    writeSplit();
-    return;
-  }
-  // Mode 6.
-  principal(vec4f(1.0));
-  let count = vec4f(1.0, 1.0, 1.0, ALPHA_WEIGHT);
-  var err6 = WORST;
   var a6 = vec4f(0.0);
   var b6 = vec4f(0.0);
   var ids6 = vec2u(0u);
-  var lo = lineLo;
-  var hi = lineHi;
-  for (var turn = 0u; turn < 3u; turn++) {
-    for (var p = 0u; p < 4u; p++) {
-      let low = vec2f(f32(p & 1u), f32(p >> 1u));
-      // One alpha is kept by low bits of its own parity.
-      if (oneAlpha && any(low != vec2f(f32(u32(flatAlpha) & 1u)))) { continue; }
-      let a = clamp(round((lo - low.x) * 0.5), vec4f(0.0), vec4f(127.0)) * 2.0 + low.x;
-      let b = clamp(round((hi - low.y) * 0.5), vec4f(0.0), vec4f(127.0)) * 2.0 + low.y;
-      let err = assign(a, b, 15.0, count);
-      if (err < err6) { err6 = err; a6 = a; b6 = b; ids6 = chosen; }
+  if (!oneValue) {
+    // Mode 6.
+    principal(vec4f(1.0));
+    let count = vec4f(1.0, 1.0, 1.0, ALPHA_WEIGHT);
+    var err6 = WORST;
+    var lo = lineLo;
+    var hi = lineHi;
+    for (var turn = 0u; turn < 3u; turn++) {
+      for (var p = 0u; p < 4u; p++) {
+        let low = vec2f(f32(p & 1u), f32(p >> 1u));
+        // One alpha is kept by low bits of its own parity.
+        if (oneAlpha && any(low != vec2f(f32(u32(flatAlpha) & 1u)))) { continue; }
+        let a = clamp(round((lo - low.x) * 0.5), vec4f(0.0), vec4f(127.0)) * 2.0 + low.x;
+        let b = clamp(round((hi - low.y) * 0.5), vec4f(0.0), vec4f(127.0)) * 2.0 + low.y;
+        let err = assign(a, b, 15.0, count);
+        if (err < err6) { err6 = err; a6 = a; b6 = b; ids6 = chosen; }
+      }
+      if (err6 == 0.0 || !refit(ids6, 15.0)) { break; }
+      lo = fitLo;
+      hi = fitHi;
     }
-    if (err6 == 0.0 || !refit(ids6, 15.0)) { break; }
-    lo = fitLo;
-    hi = fitHi;
-  }
-  if (err6 > 0.0) {
-    principal(vec4f(1.0, 1.0, 1.0, 0.0));
-    let apart = apartChannel();
     split.err = err6;
     split.mode = 6u;
-    trySplits(oneAlpha, 0u);
-    if (split.err > 16.0 && oneAlpha && !oneColour && (flatAlpha == 0.0 || flatAlpha == 255.0)) {
-      for (var i = 0u; i < 16u; i++) {
-        let v = px[i];
-        if (apart == 0u) { px[i] = v.wyzx; } else if (apart == 1u) { px[i] = v.xwzy; } else { px[i] = v.xywz; }
-      }
-      principal(vec4f(1.0, 1.0, 1.0, 0.0));
-      trySplits(false, apart + 1u);
-    }
+  }
+  if (split.err > 0.0) {
+    trySplits(select(3u, 1u, oneValue), oneAlpha, oneAlpha && !oneColour && (flatAlpha == 0.0 || flatAlpha == 255.0));
     if (split.mode != 6u) { writeSplit(); return; }
   }
   if (indexAt(ids6, 0u) > 7u) {
