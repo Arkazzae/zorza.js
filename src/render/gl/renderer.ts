@@ -371,7 +371,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (taaModule !== null && taa === null) {
           // Its programs settle between tasks (gpu/gl.ts programsSettled): the renderer may be gone by then, and then
           // nothing is made (null).
-          const made = await taaModule.createGlTaa(record, frameMem, post, programs, notify, () => released || record.lost);
+          const made = await taaModule.createGlTaa(record, frameMem, post, programs, notify, () => released || record.lost, white);
           if (released || record.lost) made?.destroy(record.lost);
           else taa = made;
         }
@@ -1194,7 +1194,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
     // Camera views (views-gl.ts), made when a scene first prepares a list (backend.ts lazyViews).
     const viewHost: GlViewHost = {
-      record, stats, mem, floatColor, post, programs, notify,
+      record, stats, mem, floatColor, post, programs, notify, white,
       bloom: () => bloom, dof: () => dof, taa: () => taa, renderView,
       createTimer: (index) => timer === null ? null : timerModule!.createGlTimer(record, index),
     };

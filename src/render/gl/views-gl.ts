@@ -116,6 +116,8 @@ export interface GlViewHost {
   readonly post: PostSettings;
   readonly programs: GlPrograms;
   notify(message: string): void;
+  /** The renderer's 1×1 white texture. */
+  readonly white: GlTexture;
   /** A span timer for view `index`, or null with timing off. */
   createTimer(index: number): GlTimer | null;
   bloom(): GlBloom | null;
@@ -258,7 +260,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
           if (scale === undefined) continue;
           const { createGlTaa } = await import('./taa.ts');
           watchView?.(mem, i);
-          const taa = await createGlTaa(host.record, mem, host.post, host.programs, host.notify, () => mem.released || host.record.lost);
+          const taa = await createGlTaa(host.record, mem, host.post, host.programs, host.notify, () => mem.released || host.record.lost, host.white);
           if (!taa) fail('views: renderer closed while preparing temporal history');
           slots[i].dest.taa = taa;
           taa.viewScale = scale;
