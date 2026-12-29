@@ -199,6 +199,17 @@ test('1D blend spaces weight the two nearest points and keep their phases in syn
   assert.equal(L.count, 1);
 });
 
+test('a blend1d parameter that is NaN reads as 0', () => {
+  const { gi, step } = run({
+    params: { x: 'float' },
+    layers: [{ states: { s: { motion: { blend1d: 'x', points: [{ at: -1, motion: 'A' }, { at: 1, motion: 'B' }] } } } }],
+  });
+  gi.params[0] = NaN; step(0.1);
+  const L = gi.layers[0];
+  assert.equal(L.count, 2);
+  close(L.w[0], 0.5, 1e-6); close(L.w[1], 0.5, 1e-6);
+});
+
 test('root motion: per-update displacement including loop wraps, root pinned to the clip start', () => {
   const { gi, step, pose } = run({ layers: [{ states: { w: 'Walk' } }], rootMotion: { joint: 'root', axes: 'xz' } });
   let total = 0;
