@@ -146,6 +146,25 @@ The upscaler leaves about what TAA leaves or less. It leaves more for water and 
 
 **Decided:** no reactive mark for transparencies.
 
+## Target bytes of the engine, 2026-12-29
+
+`engine.stats.targetBytes` in MB (10⁶ bytes), after 20 frames on WebGPU at tier `high`. The source is the fake device of the tests, which counts each texture from its description; a driver can take more. The canvas has the output size. "Two views" are two canvas views side by side; "View and texture" is one view of the whole canvas beside one into a 1024 × 1024 texture with `temporalScale: 0.5`. TAA rows give canvas views `temporalScale: 1`; upscaler rows draw at `renderScale` 0.5.
+
+| Output and samples | History | `Engine.frame` | Two views | View and texture |
+| --- | --- | --- | --- | --- |
+| 1920 × 1080, 1× | none | 20.8 | 20.8 | 54.3 |
+| 1920 × 1080, 1× | TAA | 62.3 | 70.5 | 104.1 |
+| 1920 × 1080, 1× | upscaler | 120.3 | 120.3 | 153.9 |
+| 1920 × 1080, 4× | none | 78.8 | 78.8 | 146.0 |
+| 1920 × 1080, 4× | TAA | 128.6 | 136.9 | 204.0 |
+| 3840 × 2160, 1× | none | 70.5 | 70.5 | 104.1 |
+| 3840 × 2160, 1× | TAA | 236.4 | 269.6 | 303.2 |
+| 3840 × 2160, 1× | upscaler | 468.7 | 468.7 | 502.2 |
+| 3840 × 2160, 4× | none | 302.8 | 302.8 | 369.9 |
+| 3840 × 2160, 4× | TAA | 501.9 | 535.0 | 602.1 |
+
+The upscaler does not work on a multisampled engine (its reason is `multisampled`), so those take what "none" takes. [The test](../../test/render/target-budget.test.ts) holds that 20 rounds of resizes, settings and new view lists end at the bytes they began with.
+
 ## Later gain: merged tiles that meet
 
 Static merging quantises positions again over the bounds of each chunk, so tiles that share their `ranges` meet only with `merge: false`, at a draw each ([recipe](../guides/custom-meshes.md#tiles-that-meet)). Merging on one lattice for the whole scene would let merged tiles meet. It is not built: it changes the encoding of every merged mesh.
