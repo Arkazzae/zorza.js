@@ -16,6 +16,7 @@
 // and it composes the hook at fixed anchors in that text (each must occur as often as expected, or composing throws,
 // so a change to the forward or depth shader cannot drop a hook silently).
 
+import { HOOK_PART_NAMES } from './hook-engine-names.ts';
 import { attributeElementBytes, attributeFormatProblem, COMPACT_ATTRIBUTE_FORMATS, dataFormat } from '../core/attribute-format.ts';
 import type { VertexAttributeFormat } from '../scene-contract/content-types.ts';
 import { bindingsWgsl, hookTextureBindings, type BindingDef } from './bindings.ts';
@@ -288,7 +289,7 @@ export function checkTextureNames(hook: string, textures: unknown, engineNames: 
     if (typeof t !== 'string' || !PARAM_NAME.test(t)) fail(`hook ${hook}: texture name ${String(t)} is not a lower-case letter followed by up to 31 letters or digits`);
     if (WGSL_RESERVED.has(t)) fail(`hook ${hook}: texture name ${t} is a word WGSL reserves`);
     if (glslReserves(t)) fail(`hook ${hook}: texture name ${t} is a word GLSL reserves, so the hook could not run on WebGL 2`);
-    if (engineNames.has(t) || COMPOSED_NAMES.includes(t)) fail(`hook ${hook}: texture name ${t} is a name of the engine's shaders; rename it`);
+    if (engineNames.has(t) || COMPOSED_NAMES.includes(t) || HOOK_PART_NAMES.includes(t)) fail(`hook ${hook}: texture name ${t} is a name of the engine's shaders; rename it`);
     if (out.includes(t)) fail(`hook ${hook}: texture ${t} is named twice`);
     out.push(t);
   }
@@ -330,7 +331,7 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   const module = checkHook({ name: d.name, source: d.wgsl, environment });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {
-    if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name)) {
+    if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name) || HOOK_PART_NAMES.includes(x.name)) {
       fail(`hook ${d.name}: ${x.pos.line}:${x.pos.col}: '${x.name}' is a name of the engine's shaders; rename it`);
     }
   }

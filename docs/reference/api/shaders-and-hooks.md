@@ -198,6 +198,8 @@ An optional `fn adjustUv(u: UvHookIn) -> vec2f` receives these fields together w
 
 [The portable relief shader](../../../examples/parallax-check/parallax.ts) uses one extra linear height texture and two vec4 parameters. It bounds the ray to twelve steps, refines the crossing, clamps to a padded atlas tile when requested and fades at distance, grazing angles and large footprints. It bypasses missing or 1×1 maps, collapsed charts and zero scale. [The two-camera check](../../../examples/parallax-check/main.ts) uses one material without camera writes.
 
+A helper or a texture must not take a name the engine's shaders declare, those of optional parts such as fog included (`toneMap`, `fogFactor`, `prev`). `createScene` refuses the hook and names it, whether or not the scene has the part.
+
 A material can bend a mesh in `vertex` and use `dpdx`, `dpdy`, `fwidth` or gradient sampling to shade it in `surface`. WebGL 2 includes only the functions each shader stage calls. Common helpers must be legal in each stage that calls them. Derivatives and implicit-LOD sampling (`textureSample`, `textureSampleBias`) reached from `vertex` fail at scene creation with the hook name, line and column. Use `textureSampleLevel` when the vertex stage needs a texture. See the [animated mask and gradients test](../../../examples/hook-render-check/main.ts).
 
 Camera and shadow culling account for the materials actually assigned to the instance, including overrides and subsequent `object.setMaterial` calls. An instance with multiple submeshes uses the largest of their displacements for its shared culling sphere. Other instances of the same mesh keep their own bounds.

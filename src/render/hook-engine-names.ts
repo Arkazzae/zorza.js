@@ -23,6 +23,28 @@ export const HOOK_ENGINE_NAMES: readonly string[] = [
 ];
 
 /**
+ * The names the engine's optional parts declare beside a hook's own text, which a portable hook may not declare either
+ * (hooks.ts checkHookDesc): fog, sRGB output, a cutoff's fade, fog volumes, irradiance grids, area lights, temporal
+ * antialiasing, decals, reflection probes, the upscaler and the screen-space effects. Refused whether the scene has the
+ * part or not, so a hook that loads keeps loading when one is added.
+ */
+export const HOOK_PART_NAMES: readonly string[] = [
+  'DECALS', 'LampPoly', 'PANEL', 'ScreenOut', 'TM_ACES', 'TM_AGX', 'TM_LINEAR', 'VOLUME_DIVISOR', 'VelocityOut',
+  'VelocityView', 'acesFitted', 'agx', 'applyFog', 'bindPosition', 'cutGone', 'decalApply', 'decalBytes', 'decalData',
+  'decalMaps', 'displaySurface', 'fogFactor', 'fs_mask_color', 'fs_opaque_color', 'fs_velocity', 'gridOffset',
+  'lampArea', 'lampCandela', 'lampClip', 'lampCoatLight', 'lampCoatN', 'lampCoatR', 'lampData', 'lampDielectric',
+  'lampEdge', 'lampF90', 'lampForm', 'lampFrame', 'lampIsArea', 'lampLocal', 'lampPicture', 'lampProfile',
+  'lampSpecular', 'linearToSrgb', 'materialSample', 'morphBlocks', 'morphChanged', 'morphDeltas', 'morphPosition',
+  'orderedDither', 'pbrNeutral', 'pixelOf', 'prev', 'prevJointRow', 'prevSlot', 'ratioAt', 'ratiosNow', 'ratiosWas',
+  'roomData', 'roomPoint', 'roomProbes', 'roomRadiance', 'roomSample', 'roomTexels', 'sceneToDisplay',
+  'screenAmbientOut', 'screenNormalCode', 'screenPack2', 'screenSpecularOut', 'screenSurfaceOut', 'shadowHook',
+  'skinnedPair', 'toneMap', 'v_hookUser', 'velView', 'velocityVertex', 'volumeCoverage', 'volumeFade', 'volumeFront',
+  'volumeInterval', 'volumeSegment', 'vs_velocity_skinned', 'vs_velocity_skinned_hook', 'vs_velocity_skinned_morph',
+  'vs_velocity_skinned_morph_stretch', 'vs_velocity_skinned_stretch', 'vs_velocity_static', 'vs_velocity_static_hook',
+  'vs_velocity_static_morph', 'vs_velocity_static_morph_stretch', 'vs_velocity_static_stretch',
+];
+
+/**
  * The names a line hook may not declare at module scope (line-hooks.ts checkLineHook): those the WGSL line module
  * (shaders/lines.wgsl.ts) declares, engineModuleNames of it, written out for the same reason; test/render/line-hooks.test.ts
  * holds the list equal to it.
