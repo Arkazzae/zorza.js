@@ -18,11 +18,11 @@ const mesh = () => ({
 });
 
 /** A pack of these sections with `body` as the rest of its directory, checksums right. */
-function pack(sections: { kind: string; raw: Uint8Array }[], body: object): Uint8Array {
+function pack(sections: { kind: string; raw: Uint8Array; claim?: number }[], body: object): Uint8Array {
   const stored = sections.map((s) => new Uint8Array(deflateRawSync(s.raw)));
   let at = 1 << 20;
   const list = sections.map((s, i) => {
-    const entry = { name: 's', kind: s.kind, offset: at, length: stored[i].length, rawLength: s.raw.length, codec: 'deflate-raw', crc32: crc32(stored[i]) };
+    const entry = { name: 's', kind: s.kind, offset: at, length: stored[i].length, rawLength: s.claim ?? s.raw.length, codec: 'deflate-raw', crc32: crc32(stored[i]) };
     at = Math.ceil((at + stored[i].length) / 8) * 8;
     return entry;
   });
@@ -56,6 +56,13 @@ test('thousands of meshes that name one section of placements are refused', asyn
   const meshes = Array.from({ length: 2000 }, () => ({ ...mesh(), placements: 2 }));
   const sections = [...geometry(), { kind: 'vertices', raw: new Uint8Array(2048 * 48) }];
   await assert.rejects(openPack(pack(sections, { models: [model([])], meshes })), (e) => e instanceof PackError && /too many copies/.test(e.message));
+});
+
+test('a section nothing names does not raise the bound with a length it only claims', async () => {
+  // Never inflated, so never checked: 8 bytes that say they are a gibibyte.
+  const lie = { kind: 'image', raw: new Uint8Array(8), claim: 2 ** 30 };
+  const file = pack([...geometry(), lie], { models: [model(Array(64).fill(0))], meshes: [mesh()] });
+  await assert.rejects(openPack(file), asksTooMuch);
 });
 
 test('clip tracks and values that lie over one another a few times are read, over and over are not', async () => {
