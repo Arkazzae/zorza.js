@@ -56,7 +56,7 @@ The fade is measured for each drawn mesh, from the sphere around its box. Shadow
 
 Cutoffs apply to camera views only. Shadow views and picking still see hidden objects. A dynamic instance is judged alone, by its cull sphere.
 
-On WebGL 2 so is a static instance (a chunk's merged mesh is one instance). On WebGPU statics are drawn by chunk, so a chunk is hidden only when the sphere around its whole box is past the threshold; the two backends therefore hide statics at different points. A removed or hidden instance is in neither `stats.visibleItems` nor `stats.culled`.
+On WebGL 2 so is a static instance (a chunk's merged mesh is one instance). That is work for the CPU, [about 1.3 ms a frame](../../development/measurement-tracks.md#cutoffs-and-their-fade-2026-12-29) for 100,000 statics on a desktop processor. On WebGPU statics are drawn by chunk, so a chunk is hidden only when the sphere around its whole box is past the threshold; the two backends therefore hide statics at different points. A removed or hidden instance is in neither `stats.visibleItems` nor `stats.culled`.
 
 ## Fog
 
