@@ -10,7 +10,7 @@
 // BuildOptions is exported as PackBuildOptions: zorzajs/geometry already exports a BuildOptions of its own.
 
 export { buildPack } from './build.ts';
-export type { BuildOptions as PackBuildOptions, PackInput, PackResult, PackStats } from './build.ts';
+export type { BuildOptions as PackBuildOptions, PackInput, PackResult, PackStatic, PackStaticNode, PackStats } from './build.ts';
 export type { DeflateSettings, PackCodecs } from './codecs.ts';
 export { encodeJob } from './texture-variants.ts';
 export type { EncodeJob, EncodeRunner } from './texture-variants.ts';

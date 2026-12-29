@@ -141,6 +141,7 @@ Packs the GLB files of `inputs`, in their order, into one pack. It is synchronou
 | `authored` | `boolean` | Preserve the hierarchy, cameras, lights and visibility. Defaults to false. | `--authored` |
 | `extras` | `readonly string[]` | Keys to keep on nodes and the scene. Requires `authored`. | `--extra` per key |
 | `sharedGeometry` | `boolean` | Keep a mesh that several copies show once ([shared geometry](#shared-geometry)). Defaults to false. | `--shared-geometry` |
+| `statics` | `(node) => PackStatic \| void` | Make every mesh node a static with its own flags ([statics](#statics-with-their-own-flags)). | |
 | `nodes` | `(string \| number)[]` | Nodes the game addresses at run time, by unique name or glTF node index (`TocModel.nodes`). | `--node` |
 | `attributes` | `string[]` | Application vertex attributes to keep, without their leading `_` (`TocMesh.attributes`). | `--attribute` |
 | `impostor` | `{ grid, tile, kind? }` | Bakes the model as an impostor: `grid` × `grid` directions, `tile` texels each. | `--impostor` |
@@ -163,6 +164,32 @@ npx zorzajs pack forest.glb --shared-geometry --out forest.bin
 - A mesh that one copy shows is baked, so a model without copies keeps its bytes.
 - Readers before 0.9.0 ignore the placements and draw one copy. Do not use it for packs those must read.
 - It does not go with `impostor`, and `addMany` refuses such a model.
+
+### Statics with their own flags
+
+From 0.9.0 `statics` makes every node that places a mesh a static of its own. The packer asks the function once for each node, and once for each `EXT_mesh_gpu_instancing` instance. A level of thousands of statics stays one model: a mesh that several nodes show is stored once, as with `sharedGeometry`.
+
+```ts
+import { buildPack } from 'zorzajs/pack';
+
+const { bytes } = buildPack([{
+  file: 'floor.glb', bytes: glb,
+  statics: ({ extras }) => {
+    const { zone, outdoor } = (extras ?? {}) as { zone?: number; outdoor?: boolean };
+    return { group: zone, lightMask: outdoor ? 1 : 2, visibility: 1 << (zone ?? 0), castShadows: !outdoor };
+  },
+}]);
+```
+
+The function gets the node's `name`, `index`, `instance` (−1 without instancing) and `extras`, as the file has them. It returns any of `lightMask`, `castShadows`, `visibility` and `group`, or nothing for the defaults. An unknown key or a value out of range throws a `GlbError` naming the node.
+
+`placeSharedModel`, `packLevel` and a static `{ model }` return the statics with these flags, and a field of the `{ model }` static wins over the pack's. They are ordinary statics: the renderer culls them by chunk, and in an editable scene `removeStatics(group)` removes a group from the pack at once. A streamed level takes the stream target's own group instead.
+
+- A node without a mesh is not asked and leaves nothing in the pack. Skinned nodes and nodes that hold only points or lines are packed as without the option.
+- A node whose mesh an instance cannot show as baked keeps a mesh of its own, in model space: a sheared one, a volume material, or points or lines beside triangles. Such a node with instancing copies is refused.
+- A node with a scale of 0 shows nothing and is left out.
+- It does not go with `authored` or `impostor`, nor with a model that has animated, selected or morphed nodes.
+- A function cannot cross to a worker, so pack workers refuse it. `loadGlb` does not take it.
 
 An impostor covers the sphere by default (`kind: 'sphere'`), or only the directions above the horizon with `kind: 'hemisphere'`.
 

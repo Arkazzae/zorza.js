@@ -16,7 +16,7 @@ import type { PackBuild } from './build-state.ts';
 import type { PlacedModel } from './build-placements.ts';
 import type { AssetStats } from './build.ts';
 import { turn } from '../asset/place-copies.ts';
-import { encodePlacements, type MeshPlacement } from '../asset/placements.ts';
+import { STATIC_BYTES, encodePlacements, type MeshPlacement } from '../asset/placements.ts';
 
 /** uv0 quantisation error, in texels, above which a texture transform's tiling is reported (warning when packing). */
 export const UV_TEXEL_LIMIT = 0.5;
@@ -89,7 +89,7 @@ function meshPlan(model: PlacedModel): MeshPlan[] {
       let meshName = groupCount === 1 ? name : `${name}#${label}${suffixOf(signature)}`;
       if (planned.has(meshName)) meshName = `${meshName}#${node}`;
       planned.add(meshName);
-      plan.push({ key: g.key, meshName, parts, node });
+      plan.push({ key: g.key, meshName, parts, node, placements: g.placements });
     }
   }
   for (const [mesh, g, list] of splitShared) {
@@ -114,6 +114,24 @@ function growByCopies(min: Vec3, max: Vec3, lo: ArrayLike<number>, hi: ArrayLike
       }
     }
   }
+}
+
+/**
+ * The one statics section of a model (PackInput.statics), and the records of each placement list in it: meshes that
+ * came of one list (split by attributes or by size) share them.
+ */
+function addStaticsSection(
+  build: PackBuild, name: string, plan: readonly MeshPlan[],
+): { section: number; ranges: ReadonlyMap<readonly MeshPlacement[], [number, number]> } {
+  const ranges = new Map<readonly MeshPlacement[], [number, number]>(), records: MeshPlacement[] = [];
+  for (const { placements } of plan) {
+    if (placements === undefined || ranges.has(placements)) continue;
+    ranges.set(placements, [records.length, placements.length]);
+    for (const p of placements) records.push(p);
+  }
+  if (records.length === 0) return { section: -1, ranges };
+  const section = build.addSection({ name: `model/${name}/statics`, kind: 'vertices', bytes: encodePlacements(records, STATIC_BYTES), compressible: true });
+  return { section, ranges };
 }
 
 /** The model's meshes built and added, with their sections, in plan order. */
@@ -146,6 +164,8 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
   const boundsMin: Vec3 = [Infinity, Infinity, Infinity];
   const boundsMax: Vec3 = [-Infinity, -Infinity, -Infinity];
   const plan = meshPlan(model);
+  // The records go first, so that they stream in with the geometry that uses them.
+  const statics = input.statics === undefined ? undefined : addStaticsSection(build, name, plan);
   const owners = model.authored && new Map(model.authored.nodes.map(n => [n.source, n]));
   // Splitting the same geometry by visibility node must still charge the largest part's
   // workspace once for the model. Retained bytes and processing steps add up on every call.
@@ -192,9 +212,14 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
         for (const binding of chunk.variantBindings) model.materialVariants.bindings.push({ mesh: meshes.length, ...binding });
       }
       if (owner) (owner.meshes ??= []).push(meshes.length);
-      let placementSection: number | undefined;
+      let placementSection: number | undefined, placementRange: [number, number] | undefined;
       if (placements) {
-        placementSection = addSection({ name: `mesh/${chunkName}/placements`, kind: 'vertices', bytes: encodePlacements(placements), compressible: true });
+        if (statics) {
+          placementSection = statics.section;
+          placementRange = statics.ranges.get(placements);
+        } else {
+          placementSection = addSection({ name: `mesh/${chunkName}/placements`, kind: 'vertices', bytes: encodePlacements(placements), compressible: true });
+        }
         // With authored, every node that places the mesh owns it.
         for (const source of new Set(placements.map((p) => p.node))) {
           const node = owners ? owners.get(source) : undefined;
@@ -220,6 +245,7 @@ export function buildMeshes(build: PackBuild, model: PlacedModel): MeshedModel {
         ...(secondaryUv === undefined ? {} : { secondaryUv }),
         // Only on a mesh kept once, so other packs keep their bytes.
         ...(placementSection === undefined ? {} : { placements: placementSection }),
+        ...(placementRange === undefined ? {} : { placementRange }),
         // Only on a mesh with attributes, so other packs keep their bytes.
         ...(attributeSections.length > 0 ? { attributes: attributeSections } : {}),
         indices,

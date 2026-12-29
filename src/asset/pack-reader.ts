@@ -780,7 +780,7 @@ export class Pack {
         }
       }
     }
-    const copies = m.placements === undefined ? undefined : (await authored()).readMeshPlacements(tocFields, await this.section(m.placements), m.name);
+    const copies = m.placements === undefined ? undefined : await (await authored()).readMeshPlacements(this, tocFields, m);
     const submeshes: SubmeshDesc[] = m.submeshes.map((s) => ({ firstIndex: s.firstIndex, indexCount: s.indexCount, material: s.material }));
     const instanceSources = m.parts.flatMap((p) => p.node === undefined ? []
       : [{ firstIndex: p.firstIndex, indexCount: p.indexCount, node: p.node, instance: p.instance! }]);

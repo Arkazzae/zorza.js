@@ -56,7 +56,10 @@ export function placeMesh(
       ?? fail(`mesh '${desc.name}' has a turned copy, which a scale per axis would shear; give the model one scale`);
     const at = turn(rotation, [copy.position[0] * s[0], copy.position[1] * s[1], copy.position[2] * s[2]]);
     const size: [number, number, number] = [copy.scale[0] * axes[0], copy.scale[1] * axes[1], copy.scale[2] * axes[2]];
+    const { lightMask, castShadows, visibility, group } = copy;
     return {
+      ...(lightMask === undefined ? null : { lightMask }), ...(castShadows === undefined ? null : { castShadows }),
+      ...(visibility === undefined ? null : { visibility }), ...(group === undefined ? null : { group }),
       mesh,
       position: [position[0] + at[0], position[1] + at[1], position[2] + at[2]],
       rotation: compose(rotation, copy.rotation),

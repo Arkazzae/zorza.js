@@ -289,6 +289,10 @@ class PackWorkerPool {
   #prepare(inputs: readonly PackInput[], options: PackWorkersBuildOptions, resolve: Build['resolve'], reject: Build['reject']): Build {
     // Each input, and each entry of its lists, read once, field by field, here: what is checked is what is sent. A
     // getter that throws rejects build() with what it threw (buildPack would meet it later, as it builds that input).
+    // Refused before anything is read: a worker cannot be sent a function, and without it the flags would be lost.
+    if (Array.isArray(inputs) && inputs.some((input) => input?.statics !== undefined)) {
+      throw new PackError('PackInput.statics is a function, which stays with buildPack: pack on the calling thread');
+    }
     const own = Array.isArray(inputs) ? listed(inputs, namedInput) : inputs;
     checkInputs(own);
     const list = own as PackInput[];

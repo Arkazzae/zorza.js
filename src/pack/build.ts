@@ -30,11 +30,13 @@ import {
 import type { ImpostorGridKind } from './impostor.ts';
 import type { VolumeSidecarInput } from './volume-sidecar.ts';
 import { inImage, startPackBuild } from './build-state.ts';
+import type { PackStatic, PackStaticNode } from './statics.ts';
 import { packInput } from './build-model.ts';
 import { planVariantsOf, storeVariants } from './build-variants.ts';
 import { writeBuild } from './build-write.ts';
 
 export { GENERATOR } from './build-write.ts';
+export type { PackStatic, PackStaticNode } from './statics.ts';
 export { UV_TEXEL_LIMIT } from './build-meshes.ts';
 
 /** @experimental One GLB file and what to make of it (buildPack). */
@@ -57,6 +59,14 @@ export interface PackInput {
    * @default false
    */
   sharedGeometry?: boolean;
+  /**
+   * Makes every node that places a mesh a static of its own, and asks this function for each one's flags (and for each
+   * EXT_mesh_gpu_instancing instance): lightMask, castShadows, visibility, group. Meshes are kept once, as with
+   * sharedGeometry, which this implies; placeSharedModel and packLevel return the statics with their flags. Skinned
+   * nodes stay as they are. Not with authored or impostor, nor for a model with animated, selected or morphed nodes.
+   * A function cannot cross to pack workers: buildPack only. A pack made with it needs a reader from 0.9.0.
+   */
+  statics?: (node: PackStaticNode) => PackStatic | void;
   /**
    * Nodes of this model the game addresses at run time (a door's hinge, an empty camera mount), by unique name or
    * glTF node index; listed in this order in TocModel.nodes, whose positions are their model-local ids. In a model

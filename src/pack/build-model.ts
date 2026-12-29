@@ -58,6 +58,9 @@ function readModel(build: PackBuild, input: PackInput): ModelBuild {
   if (selection.sharedGeometry === true && input.impostor !== undefined) {
     throw new GlbError(`${input.file}: sharedGeometry and impostor do not go together: an impostor is baked from vertices in model space`);
   }
+  if (input.statics !== undefined && input.impostor !== undefined) {
+    throw new GlbError(`${input.file}: statics and impostor do not go together: an impostor is baked from vertices in model space`);
+  }
   const glb = parseGlb(input.bytes, input.file, { budget: budgetLimits(inputBytes, options.budget), authored: selection.authored });
   for (const w of glb.warnings) warn(w);
   const json = glb.json;
