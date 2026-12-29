@@ -16,7 +16,22 @@ export const BASE_SLOTS = [
 ] as const;
 
 /** The texture slots of a material's nested records, as [record, field]: with BASE_SLOTS, every texture it names. */
-export const EXTRA_SLOTS = [['specular', 'strengthTexture'], ['specular', 'colorTexture'], ['glass', 'transmissionTexture'], ['glass', 'thicknessTexture']] as const;
+export const EXTRA_SLOTS = [
+  ['specular', 'strengthTexture'], ['specular', 'colorTexture'], ['glass', 'transmissionTexture'], ['glass', 'thicknessTexture'],
+  ['clearcoat', 'strengthTexture'], ['clearcoat', 'roughnessTexture'], ['clearcoat', 'normalTexture'],
+  ['sheen', 'colorTexture'], ['sheen', 'roughnessTexture'], ['diffuseRoughness', 'texture'], ['anisotropy', 'texture'],
+  ['iridescence', 'strengthTexture'], ['iridescence', 'thicknessTexture'], ['occlusion', 'texture'], ['bump', 'texture'],
+] as const;
+
+// Both tables against MaterialDesc, in types only: a texture field added there and not here does not compile.
+type TextureKey<T> = { [K in keyof T]-?: K extends `${string}Texture` | 'texture' ? K & string : never }[keyof T];
+type Nested = { [R in keyof MaterialDesc]-?: NonNullable<MaterialDesc[R]> extends infer V
+  ? V extends ArrayLike<unknown> ? never : V extends object ? `${R}.${TextureKey<V>}` : never : never }[keyof MaterialDesc];
+type Listed = (typeof EXTRA_SLOTS)[number] extends infer S ? S extends readonly [infer R extends string, infer F extends string] ? `${R}.${F}` : never : never;
+type Complete<Missing extends never> = Missing;
+export type SlotsCovered = [
+  Complete<Exclude<Nested, Listed>>, Complete<Exclude<Listed, Nested>>, Complete<Exclude<TextureKey<MaterialDesc>, (typeof BASE_SLOTS)[number][0]>>,
+];
 
 /**
  * The material with every texture index it names mapped through `f`, for content whose textures take other indices in

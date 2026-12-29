@@ -160,6 +160,41 @@ test('mapMaterialTextures maps every texture slot the ledger checks, and nothing
   assert.deepEqual(mapMaterialTextures({ name: 'plain', specular: { strength: 0.5, color: [1, 1, 1] } }, (i) => i + 1), { name: 'plain', specular: { strength: 0.5, color: [1, 1, 1] } });
 });
 
+/** Every texture a material can name outside its hook, written out from content-types.ts, one material for each. */
+const SLOTS: readonly (readonly [string, (t: number) => Partial<MaterialDesc>])[] = [
+  ['colorTexture', (t) => ({ colorTexture: t })], ['normalTexture', (t) => ({ normalTexture: t })],
+  ['ormTexture', (t) => ({ ormTexture: t })], ['emissiveTexture', (t) => ({ emissiveTexture: t })],
+  ['specular.strengthTexture', (t) => ({ specular: { strengthTexture: t } })], ['specular.colorTexture', (t) => ({ specular: { colorTexture: t } })],
+  ['glass.transmissionTexture', (t) => ({ glass: { transmission: 1, transmissionTexture: t } })],
+  ['glass.thicknessTexture', (t) => ({ glass: { transmission: 1, thicknessTexture: t } })],
+  ['clearcoat.strengthTexture', (t) => ({ clearcoat: { strengthTexture: t } })],
+  ['clearcoat.roughnessTexture', (t) => ({ clearcoat: { roughnessTexture: t } })],
+  ['clearcoat.normalTexture', (t) => ({ clearcoat: { normalTexture: t } })],
+  ['sheen.colorTexture', (t) => ({ sheen: { colorTexture: t } })], ['sheen.roughnessTexture', (t) => ({ sheen: { roughnessTexture: t } })],
+  ['diffuseRoughness.texture', (t) => ({ diffuseRoughness: { texture: t } })], ['anisotropy.texture', (t) => ({ anisotropy: { texture: t } })],
+  ['iridescence.strengthTexture', (t) => ({ iridescence: { strengthTexture: t } })],
+  ['iridescence.thicknessTexture', (t) => ({ iridescence: { thicknessTexture: t } })],
+  ['occlusion.texture', (t) => ({ occlusion: { texture: t } })], ['bump.texture', (t) => ({ bump: { texture: t, factor: 0.01 } })],
+];
+const namedBy = (m: MaterialDesc, slot: string): unknown => {
+  const [record, field] = slot.split('.');
+  const value = (m as Record<string, unknown>)[record!];
+  return field === undefined ? value : (value as Record<string, unknown>)[field];
+};
+
+test('a level\'s texture indices are mapped in every slot, and each slot holds its texture in the ledger', () => {
+  const ctx = { textureSize: () => null };
+  for (const [slot, with_] of SLOTS) {
+    const d = material('level', with_(1));
+    const mapped = mapMaterialTextures(d, (i) => i + 10);
+    assert.equal(namedBy(mapped, slot), 11, slot);
+    assert.equal(namedBy(d, slot), 1, `${slot}: the given material is left as it was`);
+    const family = slot.startsWith('normal') ? 'normal' : slot.startsWith('orm') ? 'orm' : 'color';
+    const l = ledgerFromContent({ meshes: [mesh('floor', [0])], textures: [texture('other'), texture('map', family)], materials: [d], statics: [] });
+    assert.throws(() => release(l, { textures: [1] }, null, ctx), /texture 1 \('map'\).*material 0/, slot);
+  }
+});
+
 test('a material slot takes a texture of its format family only', () => {
   const r = rig();
   const e = r.editor.edit();
