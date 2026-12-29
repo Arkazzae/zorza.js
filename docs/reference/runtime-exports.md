@@ -266,6 +266,10 @@ The package manifest is available as the `default` export of a JSON import.
 
 - `createVideoTexture`
 
+## `zorzajs/volume-hooks`
+
+- `volumeHook`
+
 ## `zorzajs/volumes`
 
 - `addVolume`
