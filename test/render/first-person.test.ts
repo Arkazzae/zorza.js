@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
+import { createDecals } from '../../src/decals/index.ts';
 import { createFirstPersonLayer } from '../../src/first-person/index.ts';
+import { DECAL_DATA_BINDING } from '../../shaders/decals.wgsl.ts';
 import { layerToWorld, layerViewProjection, LayerCore } from '../../src/render/first-person-core.ts';
 import { LIGHT_FLOATS, type LightList } from '../../src/render/lights.ts';
 import { F_PROJ, F_VIEW_PROJ, FRAME_FLOATS } from '../../src/render/material-layout.ts';
@@ -175,6 +177,29 @@ test('temporal antialiasing draws the layer velocity and reads its depth rewritt
       assert.ok(passes.includes(label), `${label} in ${passes.join()}`);
     }
     assert.ok(passes.indexOf('first person velocity') > passes.indexOf('first person depth store'));
+  });
+});
+
+test("the layer's group 0 follows the scene's: made again once per swap, never per frame, with no decals in it", async () => {
+  await withEngine(async (engine, fake) => {
+    const made: GPUBindGroupDescriptor[] = [];
+    const device = fake.device() as unknown as GPUDevice, create = device.createBindGroup.bind(device);
+    device.createBindGroup = (d) => {
+      if (d.label === 'first person frame') made.push(d);
+      return create(d);
+    };
+    const { scene, camera } = await populate(engine);
+    await createFirstPersonLayer(scene, options);
+    for (let i = 0; i < 3; i++) draw(engine, scene, camera);
+    assert.equal(made.length, 1);
+    await createDecals(scene, { materials: [{ name: 'soot', color: [0, 0, 0, 1] }], max: 4, textureSize: 4 });
+    for (let i = 0; i < 3; i++) draw(engine, scene, camera);
+    assert.equal(made.length, 2);
+    const bound = (d: GPUBindGroupDescriptor, binding: number): string | undefined =>
+      ([...d.entries].find((e) => e.binding === binding)?.resource as GPUBufferBinding | undefined)?.buffer?.label;
+    assert.equal(bound(made[1], DECAL_DATA_BINDING), 'first person no decals');
+    assert.equal(bound(made[1], 0), 'first person frame');
+    assert.equal(bound(made[0], DECAL_DATA_BINDING), undefined);
   });
 });
 

@@ -54,6 +54,8 @@ export class GlLayer {
   private readonly liftLayer: WebGLUniformLocation | null;
   private readonly vao: WebGLVertexArrayObject;
   private readonly clear = new Float32Array(1);
+  /** In place of the decals' data (zorzajs/decals): no decals, since a weapon takes none of the walls' marks. */
+  private readonly noDecals: GlTexture;
   private fbo: WebGLFramebuffer | null = null;
   private depth: GlTexture | null = null;
   private velocityTarget: GlTexture | null = null;
@@ -72,6 +74,11 @@ export class GlLayer {
     if (vao === null) fail('createFirstPersonLayer: WebGL could not create a vertex array (context lost?)');
     this.vao = vao;
     this.frameBuffer = createGlBuffer(record, scene.mem, 'first person frame', FRAME_FLOATS * 4, gl.UNIFORM_BUFFER);
+    gl.activeTexture(gl.TEXTURE0);
+    this.noDecals = createGlTexture(record, scene.mem, { label: 'first person no decals', width: 1, height: 1, internalFormat: gl.RGBA32F, bytesPerTexel: 16 }, 'buffer');
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
   /**
@@ -112,9 +119,12 @@ export class GlLayer {
     const gl = this.record.gl, c = scene.dynamic.list.count, glass = c + core.glassStart;
     gl.bindBufferBase(gl.UNIFORM_BUFFER, FRAME_BINDING, this.frameBuffer.handle);
     gl.depthRange(LAYER_FROM, 1);
+    const decals = scene.decalData;
+    if (decals !== undefined) host.bindUnit(decals.unit, this.noDecals.handle, null);
     host.drawList(scene, c, glass);
     if (!scene.split.skipBlended) host.drawList(scene, glass, c + core.list.count);
     gl.depthRange(0, 1);
+    if (decals !== undefined) host.bindUnit(decals.unit, decals.texture, null);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, FRAME_BINDING, host.frameBuffer.handle);
     const passes = scene as { readonly chain?: unknown; readonly screen?: { readonly pass?: unknown } | null };
     if (!(read || passes.chain || passes.screen?.pass)) return false;
@@ -182,6 +192,7 @@ export class GlLayer {
     this.core.active = false;
     const { gl } = this.record, mem = this.scene.mem;
     release(mem, this.frameBuffer);
+    release(mem, this.noDecals);
     release(mem, this.depth);
     if (this.record.lost) return;
     gl.deleteFramebuffer(this.fbo);

@@ -214,6 +214,8 @@ export interface GlRenderScene {
   onFrame?: NonNullable<SceneCore['onFrame']>;
   /** Set by createDecals (zorzajs/decals): updates and binds its textures for this frame's camera. */
   decals?: (camera: Camera, view?: { readonly mask: number } | null) => void;
+  /** The unit that hook binds the decals' data to, and the data: a pass without decals binds its own there. */
+  decalData?: { readonly unit: number; readonly texture: WebGLTexture };
   readonly viewTargets: readonly { readonly index: number; readonly texture: GlTexture; readonly width: number; readonly height: number }[];
   /** Per view target: the union of the visibility bits of the statics drawn with a material sampling it (content-defaults.ts). */
   readonly viewStaticBits: Uint32Array;

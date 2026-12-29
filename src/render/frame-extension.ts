@@ -189,10 +189,10 @@ export async function extendFrame(
   if (mine === undefined) added.set(scene, mine = new Map());
   mine.set(extension.bit, entries());
   const frame = from | extension.bit;
-  const group = r.device.createBindGroup({
-    label: 'frame.extended', layout: r.forward.alt!(r.forward, frame).frameLayout,
-    entries: [...scene.frameEntries, ...[...mine.values()].flat()],
-  });
+  const layout = r.forward.alt!(r.forward, frame).frameLayout, all = [...scene.frameEntries, ...[...mine.values()].flat()];
+  const group = r.device.createBindGroup({ label: 'frame.extended', layout, entries: all });
+  // For a pass that draws the same pipelines with a group of its own (zorzajs/first-person).
+  scene.frameExtended = { layout, entries: all };
   swap(r, scene, frame, group);
   if (direct !== null) scene.direct = directly ? direct.directScene(r, scene) : null;
 }

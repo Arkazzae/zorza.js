@@ -23,6 +23,7 @@ import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import { LIGHT_FLOATS } from './lights.ts';
 import { F_CAMERA, F_CLUSTER_DIMS, F_COUNTS, F_PROJ, F_SHADOW_ATLAS, F_TIME, FRAME_FLOATS, FrameStruct } from './material-layout.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
+import { loadTaa } from './renderer.ts';
 import type { RenderTargets } from './targets.ts';
 import { createTaaMovers, drawMovers, makeMover, moversForScene, type TaaFrame, type TaaMovers } from './taa-frame.ts';
 import { VV_CURRENT, VV_HOOK, VV_JITTERED, VV_PREVIOUS } from './taa-math.ts';
@@ -31,6 +32,9 @@ import { VV_CURRENT, VV_HOOK, VV_JITTERED, VV_PREVIOUS } from './taa-math.ts';
 const ALWAYS_MOVING: readonly (readonly [string, string, number])[] = [
   ['o.clip = select(vec4f(2.0, 2.0, 0.5, 1.0), velView.jittered * world, moving || none);', 'o.clip = velView.jittered * world;', 1],
 ];
+
+/** shaders/decals.wgsl.ts DECAL_DATA_BINDING, not imported: the decals' text is not the layer's to load. */
+const DECAL_DATA = 12;
 
 export class WebGpuLayer {
   readonly core: LayerCore;
@@ -42,7 +46,11 @@ export class WebGpuLayer {
   private readonly cellBuffer: GPUBuffer;
   private readonly lightBuffer: GPUBuffer;
   private readonly resources: DrawResources;
-  private readonly frameGroup: GPUBindGroup;
+  private frameGroup!: GPUBindGroup;
+  /** The scene's group 0 that frameGroup was made beside: an extension that arrives later swaps it. */
+  private madeFor: GPUBindGroup | null = null;
+  /** In place of the decals' data (zorzajs/decals): no decals, since a weapon takes none of the walls' marks. */
+  private readonly noDecals: GPUBuffer;
   private readonly liftPipeline: GPURenderPipeline;
   private readonly storePipeline: GPURenderPipeline;
   private readonly depthLayout: GPUBindGroupLayout;
@@ -76,14 +84,26 @@ export class WebGpuLayer {
     this.cellBuffer = createBuffer(device, mem, 'first person light cell', 8, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
     this.lightBuffer = createBuffer(device, mem, 'first person lights', lights * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
     this.depthParams = createBuffer(device, mem, 'first person depth', 16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-    const entries = scene.frameEntries.map((e) => e.binding === 0 ? { binding: 0, resource: { buffer: this.frameBuffer } }
-      : e.binding === 8 ? { binding: 8, resource: { buffer: this.cellBuffer } }
-        : e.binding === 9 ? { binding: 9, resource: { buffer: this.lightBuffer } } : e);
-    this.frameGroup = device.createBindGroup({ label: 'first person frame', layout: r.forward.frameLayout, entries });
+    this.noDecals = createBuffer(device, mem, 'first person no decals', 16, GPUBufferUsage.STORAGE);
     this.resources = { ...scene.dynamicResources };
+    this.rebind();
     const depth = (): GPURenderPassDepthStencilAttachment => ({ view: undefined as unknown as GPUTextureView, depthLoadOp: 'load', depthStoreOp: 'store' });
     this.liftDesc = { label: 'first person depth lift', colorAttachments: [], depthStencilAttachment: { ...depth(), depthLoadOp: 'clear', depthClearValue: 0 } };
     this.storeDesc = { label: 'first person depth store', colorAttachments: [], depthStencilAttachment: depth() };
+  }
+
+  /** The layer's group 0: the scene's as it is now, with the layer's frame block and lights. */
+  private rebind(): void {
+    const scene = this.scene, extended = scene.frameExtended;
+    this.madeFor = scene.dynamicResources.frameBindGroup;
+    const own = (binding: number, buffer: GPUBuffer): GPUBindGroupEntry => ({ binding, resource: { buffer } });
+    this.frameGroup = this.r.device.createBindGroup({
+      label: 'first person frame', layout: extended?.layout ?? this.r.forward.frameLayout,
+      entries: (extended?.entries ?? scene.frameEntries).map((e) => e.binding === 0 ? own(0, this.frameBuffer)
+        : e.binding === 8 ? own(8, this.cellBuffer)
+          : e.binding === 9 ? own(9, this.lightBuffer)
+            : e.binding === DECAL_DATA ? own(DECAL_DATA, this.noDecals) : e),
+    });
   }
 
   /** Load work: the two depth pipelines and, where temporal antialiasing is loaded, the layer's movers. */
@@ -108,6 +128,8 @@ export class WebGpuLayer {
       endLoad(cache);
     }
     const layer = new WebGpuLayer(r, scene, core, pipelines[0], pipelines[1], layout);
+    // Antialiasing turned on since the scene loaded is still to arrive: its movers are copied, so it comes first.
+    if (r.post.settings.taa) await loadTaa(r, r.colorFormat);
     if (r.post.taa !== null) await layer.prepareMovers(r.post.taa);
     return layer;
   }
@@ -164,7 +186,8 @@ export class WebGpuLayer {
       if (core.cell[1] > 0) queue.writeBuffer(this.lightBuffer, 0, core.lights.buffer, 0, core.cell[1] * 4);
     }
     queue.writeBuffer(this.frameBuffer, 0, core.frame.buffer, 0, scene.fog !== null || scene.dynamic.cutoff ? FRAME_FLOATS * 4 : FrameStruct.size);
-    // Edits and growth replace what the scene's resources name.
+    // Edits, growth and extensions of group 0 replace what the scene's resources name.
+    if (this.madeFor !== scene.dynamicResources.frameBindGroup) this.rebind();
     Object.assign(this.resources, scene.dynamicResources);
     this.resources.frameBindGroup = this.frameGroup;
   }
@@ -243,8 +266,8 @@ export class WebGpuLayer {
   }
 
   /**
-   * The layer's movers: temporal antialiasing's, drawing every vertex, writing a depth of their own. Load work; with
-   * antialiasing turned on later they are made as its frames ask for them.
+   * The layer's movers: temporal antialiasing's, drawing every vertex, writing a depth of their own. Load work, and only
+   * here: a layer made while antialiasing is off keeps the camera's vectors, so that no frame compiles.
    */
   private async prepareMovers(tf: TaaFrame): Promise<void> {
     await createTaaMovers(tf, this.r.mem, this.r.forward);
@@ -277,10 +300,9 @@ export class WebGpuLayer {
    * frame's layer matrices, depth-tested only against itself, since the layer lies over everything.
    */
   velocity(tf: TaaFrame, encoder: GPUCommandEncoder, rw: number, rh: number): void {
-    const core = this.core, main = tf.movers;
-    if (!core.active || core.glassStart === 0 || main === null || main.prevGroup === null) return;
+    const core = this.core, main = tf.movers, m = this.movers;
+    if (m === null || !core.active || core.glassStart === 0 || main === null || main.prevGroup === null) return;
     const device = this.r.device, mem = this.scene.mem;
-    const m = this.movers ??= this.makeMovers(main);
     const v = m.viewData, from = main.viewData, near = core.near;
     v.set(from);
     layerViewProjection(v, from, core.scale, near, VV_JITTERED, VV_JITTERED);
@@ -322,7 +344,7 @@ export class WebGpuLayer {
     this.released = true;
     this.core.active = false;
     const mem = this.scene.mem;
-    for (const x of [this.frameBuffer, this.cellBuffer, this.lightBuffer, this.depthParams, this.movers?.viewParams ?? null]) release(mem, x);
+    for (const x of [this.frameBuffer, this.cellBuffer, this.lightBuffer, this.depthParams, this.noDecals, this.movers?.viewParams ?? null]) release(mem, x);
     release(mem, this.scratch);
     release(mem, this.velocityDepth);
   }
