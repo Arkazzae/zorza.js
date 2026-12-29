@@ -208,7 +208,7 @@ A cluster mesh whose cut changes six times under a pan leaves nothing: its mean 
 
 Two things are worse than TAA and are not repaired:
 
-- The skinned walker leaves .25 of its contrast on 64 pixels eight frames later at 50 %.
+- The skinned walker leaves .25 of its contrast on 64 pixels eight frames later at 50 %. It is not a shadow (nothing casts one in this scene) and its motion vectors are right (.07 of a raster pixel mean from the difference of its drawn positions). The floor behind the lower legs is within the depth tolerance of the leg, so its history is kept. Without the slope term of that tolerance the figure is .093, but a still picture then changes 3,355 pixels a frame instead of 240.
 - A still alpha-masked card changes about as many pixels a frame as it covers (1,633) at 50 %.
 
 The wider box for still pixels moves none of these figures by more than the run shows between neighbouring rows, except that the card changes fewer pixels (1,994 before, 1,840 after) and the whole still picture does too (about 400 before, 230 after, at 50 %). The table of transparencies above was taken with the narrower box.
