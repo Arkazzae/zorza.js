@@ -93,10 +93,10 @@ export function fitGlStaticBounds(out: Float32Array, dyn: DynamicSet, arena: Mes
       mat34.writeTRS3(m34, 0, tr[to], tr[to + 1], tr[to + 2], tr[to + 4], tr[to + 5], tr[to + 6], tr[to + 7], u * ratios[ro], u * ratios[ro + 1], u * ratios[ro + 2]);
     }
     const mo = dyn.mesh[h] * 6;
-    const pad = slotDisplacement(dyn, materials, h), c = dyn.centred?.centre, o = h * 3;
+    const pad = slotDisplacement(dyn, materials, h);
     aabb.set(local, a[mo] - pad, a[mo + 1] - pad, a[mo + 2] - pad, a[mo + 3] + pad, a[mo + 4] + pad, a[mo + 5] + pad);
-    // A static placed at its mesh's centre (gl/static-centre.ts) turns that box about the centre.
-    if (c !== undefined) for (let k = 0; k < 6; k++) local[k] -= c[o + k % 3];
+    // gl/static-centre.ts.
+    dyn.centred?.recentre(local, h);
     aabb.transformMat34(world, local, m34);
     aabb.union(out, out, world);
   }

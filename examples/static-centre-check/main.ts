@@ -1,7 +1,8 @@
 // GPU check of statics whose meshes hold world coordinates (a baked level), on both backends. WebGL 2 places each at
 // its mesh's centre (src/render/gl/static-centre.ts), so the level must draw as the same level does with its meshes
 // centred by hand and placed there: the same picture to within rounding on edges, and the same counts, in the view and
-// in the six shadow views of a lamp, with a turned, a stretched and a mirrored piece among them.
+// in the six shadow views of a lamp, with a turned, a stretched and a mirrored piece among them. Then two parallel panes
+// of blended glass over a blended sheet, seen from both sides: far to near by their middles, as the hand-centred ones.
 //   node tools/build.ts && node tools/shot.ts --page examples/static-centre-check/index.html --frames 3
 // ?backend=webgl2 runs it on WebGL 2.
 
@@ -56,10 +57,27 @@ const content = (meshes: readonly MeshDesc[], poses: readonly Omit<StaticDesc, '
   ],
 });
 
+/** Two parallel panes over a sheet, all blended and in world coordinates, listed with the middle one first. */
+function panes(): SceneContent {
+  const piece = (name: string, at: Vec, size: Vec, material: number): MeshDesc => {
+    const shape = box(...size);
+    return buildMesh({ name, positions: shape.positions.map((v, i) => v + at[i % 3]), indices: shape.indices, normals: shape.normals, uvs: shape.uvs, material });
+  };
+  const meshes = [piece('near', [30, 2, -18], [4, 3, 0.05], 0), piece('far', [31, 2, -23], [4, 3, 0.05], 1), piece('sheet', [30, 0, -21], [9, 0.05, 9], 2)];
+  const glazed = (name: string, color: Vec) => ({ name, color, alphaMode: 'blend' as const, alpha: 0.5 });
+  return {
+    meshes, materials: [glazed('red', [0.9, 0.2, 0.2]), glazed('blue', [0.2, 0.3, 0.9]), glazed('green', [0.2, 0.8, 0.3])],
+    statics: meshes.map((_, mesh) => ({ mesh })),
+    lights: [{ kind: 'directional', direction: [0.4, -1, -0.3], intensity: 2 }],
+  };
+}
+
 /** The views a run is compared in: over the level, along it, and from within. */
 const VIEWS: readonly (readonly [Vec, Vec])[] = [[[0, 40, 50], [0, 0, 0]], [[-50, 6, 0], [0, 1, 0]], [[1, 3, 9], [6, 1, -10]]];
+/** The panes from in front and from behind. */
+const SIDES: readonly (readonly [Vec, Vec])[] = [[[31, 4, -9], [30, 1.5, -21]], [[29, 4, -33], [30, 1.5, -21]]];
 
-async function run(made: SceneContent) {
+async function run(made: SceneContent, from = VIEWS) {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
@@ -68,7 +86,7 @@ async function run(made: SceneContent) {
   const camera = engine.createCamera();
   const scene = await engine.createScene(made, { mergeStatics: false });
   let time = 0;
-  const views = VIEWS.map(([eye, target]) => {
+  const views = from.map(([eye, target]) => {
     lookAt(camera, ...eye, ...target);
     engine.cut();
     engine.frame(scene, camera, time += 16);
@@ -91,6 +109,15 @@ async function main(): Promise<void> {
     for (let p = 0; p < view.pixels.length; p += 4) if (view.pixels[p] + view.pixels[p + 1] + view.pixels[p + 2] > 90) lit++;
     check(`view ${i}: the baked level's picture is the hand-centred one`, d.pixels < 40 && lit > 2000, { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at, lit });
     check(`view ${i}: the same counts`, JSON.stringify(view.counts) === JSON.stringify(other.counts) && view.counts.gpuErrors === 0, { baked: JSON.stringify(view.counts), centred: JSON.stringify(other.counts) });
+  }
+  const glass = panes(), byhand = glass.meshes!.map((mesh) => byHand(mesh, {}));
+  const world = await run(glass, SIDES), local = await run({ ...glass, meshes: byhand.map((h) => h.mesh), statics: byhand.map((h, mesh) => ({ mesh, ...h.pose })) }, SIDES);
+  for (const [i, view] of world.entries()) {
+    const d = diffImages(view.pixels, local[i].pixels, W, BACKEND === 'webgl2' ? 0 : 2);
+    let tinted = 0;
+    for (let p = 0; p < view.pixels.length; p += 4) if (Math.abs(view.pixels[p] - view.pixels[p + 2]) > 30) tinted++;
+    check(`side ${i}: blended panes in world coordinates draw as the ones about their own origins`, (BACKEND === 'webgl2' ? d.pixels === 0 : d.pixels < 40) && tinted > 2000 && view.counts.gpuErrors === 0,
+      { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at, tinted });
   }
   finishChecks();
   harness.ready = true;

@@ -3,16 +3,27 @@
 // (dynamic-draws.ts, shadow-frame.ts, cull-tree.ts), which would otherwise reach all the way from the origin and never
 // leave a view. No vertex moves: with c the centre of the mesh's bounds, each record decodes from offset − c, the slot
 // stands at p + R (s c), and its ball is the mesh's own radius. The pair draws what p did, and no loop of a frame
-// changes. Only a material that may be merged (static-merge.ts materialMerges) allows it, as a merged mesh's space has
-// moved the same way (gl/static-plan.ts); a skinned mesh and a cluster mesh are read in their own space, so they stay.
+// changes. A material that reads the mesh's own space keeps its static where it is (a vertex hook, a bump height, an
+// impostor), as static-merge.ts materialMerges leaves it out of a merged mesh; so do a skinned and a cluster mesh. A
+// blended static moves too: its far-to-near sort then takes the middle of its mesh, not the origin of the world.
 // Loaded by a scene that has such a static or may be edited.
 
 import { markCold, markDirty, slotDisplacement, type DynamicSet } from '../dynamic-draws.ts';
 import { I_MATERIAL, I_POS_OFFSET, INSTANCE_FLOATS, STRETCH_FLOATS, TRANSFORM_FLOATS } from '../instance-layout.ts';
 import type { HookDef } from '../hooks.ts';
-import { ALPHA_BLEND, FEATURE_IMPOSTOR, type MaterialSet } from '../materials.ts';
+import type { MeshDesc } from '../../scene-contract/content-types.ts';
+import { FEATURE_IMPOSTOR, type MaterialSet } from '../materials.ts';
 import { LAYOUT_STATIC, MESH_FLOATS, MI_POS_OFFSET, type MeshArena } from '../meshes.ts';
 import { FEATURE_BUMP } from '../state-layout.ts';
+
+/** The centres of a scene's statics: those of the far ones are taken out, and the set keeps them for what comes after. */
+export function centreStatics(
+  set: DynamicSet, arena: MeshArena, materials: MaterialSet, hooks: readonly (HookDef | null)[], meshes: readonly MeshDesc[], slots: readonly number[],
+): void {
+  const clusters = new Set<number>();
+  for (let m = 0; m < meshes.length; m++) if (meshes[m].clusterLod || meshes[m].clusterStream) clusters.add(m);
+  (set.centred = new StaticCentres(hooks, clusters)).place(set, arena, materials, slots);
+}
 
 /** The centres taken out of one dynamic set's static slots. */
 export class StaticCentres {
@@ -35,6 +46,12 @@ export class StaticCentres {
     return new StaticCentres(this.hooks, this.clusters);
   }
 
+  /** A static placed at its mesh's centre turns its mesh's box (min x y z, max x y z) about that centre. */
+  recentre(box: Float32Array | Float64Array | number[], slot: number): void {
+    const c = this.centre, o = slot * 3;
+    for (let k = 0; k < 6; k++) box[k] -= c[o + k % 3];
+  }
+
   /** Takes in the statics spawnStatics just placed in `slots`, and moves those whose mesh lies far from its origin. */
   place(set: DynamicSet, arena: MeshArena, materials: MaterialSet, slots: readonly number[]): void {
     if (this.free.length < set.capacity) {
@@ -48,7 +65,7 @@ export class StaticCentres {
       let free = 1, it = set.firstItem[slot];
       for (let s = 0, n = set.itemCount[slot]; s < n; s++, it = set.itemNext[it]) {
         const m = set.recordsU32[it * INSTANCE_FLOATS + I_MATERIAL], hook = materials.hookOf === undefined ? 0 : materials.hookOf[m];
-        if (materials.alphaOf[m] === ALPHA_BLEND || (materials.featuresOf[m] & FEATURE_IMPOSTOR) !== 0
+        if ((materials.featuresOf[m] & FEATURE_IMPOSTOR) !== 0
           || (materials.features2Of[m] & FEATURE_BUMP) !== 0 || (hook !== 0 && this.hooks[hook]!.vertex)) free = 0;
       }
       this.free[slot] = free;
