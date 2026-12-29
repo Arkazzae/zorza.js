@@ -1,7 +1,8 @@
 // Preallocated animation event queue. The world clears it at the start of
-// every update and appends events in a fixed order (instance, layer, state,
-// clip); the game reads `count` entries after update. Overflow drops events
-// and counts them in `dropped` (no allocation in the frame loop).
+// every update, moves in what crossfade calls made since the last one, and
+// appends events in a fixed order (instance, layer, state, clip); the game
+// reads `count` entries after update. Overflow drops events and counts them in
+// `dropped` (no allocation in the frame loop).
 
 export const EVENT_CLIP = 0;
 export const EVENT_STATE_ENTER = 1;
@@ -33,6 +34,16 @@ export function createEventQueue(capacity = 256): AnimEventQueue {
 export function clearEvents(q: AnimEventQueue): void {
   q.count = 0;
   q.dropped = 0;
+}
+
+/** Moves the events of `from`, and what it dropped, to the end of `to`; `from` is left empty. */
+export function moveEvents(from: AnimEventQueue, to: AnimEventQueue): void {
+  for (let i = 0; i < from.count; i++) {
+    const slot = pushEvent(to, from.kind[i], from.id[i], from.instance[i], from.layer[i]);
+    if (slot >= 0) to.time[slot] = from.time[i];
+  }
+  to.dropped += from.dropped;
+  clearEvents(from);
 }
 
 /** Appends an event (time 0) and returns its slot, or −1 when the queue is full; callers set `time[slot]`. */
