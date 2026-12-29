@@ -164,3 +164,19 @@ test('tone: the meter draws the exposure until it is removed', async () => {
     r.end();
   }
 });
+
+/** The entries of the engine's pipeline cache that belong to film curves. */
+const filmEntries = (scene: Awaited<ReturnType<Engine['createScene']>>): string[] => {
+  const { cache } = (scene.internal as unknown as { renderer: { cache: { shaderModules: Map<string, unknown>; renderPipelines: Map<string, unknown> } } }).renderer;
+  return [...cache.shaderModules.keys(), ...cache.renderPipelines.keys()].filter(k => k.startsWith('output.film'));
+};
+
+test('tone: a removed film curve leaves nothing in the pipeline cache', async () => {
+  const r = await rig();
+  try {
+    for (let i = 0; i < 3; i++) (await createFilmCurve(r.scene, film)).remove();
+    assert.deepEqual(filmEntries(r.scene), []);
+  } finally {
+    r.end();
+  }
+});
