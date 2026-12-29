@@ -40,6 +40,7 @@ import { forgetMesh, markReplaced, refreshMeshRecords } from '../edit-dynamic.ts
 import { addedTextures, changesCuts, checkApplied, uploadedTextureBytes, writeMaterialSlots, type EditField } from '../edit-apply.ts';
 import { freeArenaMesh, markHookRows, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
+import { linkInTurn } from './pacing.ts';
 import type { Pairs, EditPairs } from '../material-pairs.ts';
 import { checkImpostorEdit } from '../impostor-checks.ts';
 import { checkHeldTextureEdit, checkViewTargetEdit, noteEditedTargets } from '../view-edits.ts';
@@ -57,7 +58,7 @@ import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../me
 import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from '../sort.ts';
 import { staticAxes } from '../static-merge.ts';
 import { strideOf } from '../vertex-layout.ts';
-import { dropVariants, ensureVariant, finishVariants, loadVariantText, fragmentSamplers, optionsOf, startVariants, unsupportedFeatures, GL_VOLUME_FADE } from './programs.ts';
+import { loadVariantText, fragmentSamplers, optionsOf, unsupportedFeatures, GL_VOLUME_FADE } from './programs.ts';
 import { uploadGlTextureList } from './texture-upload.ts';
 import { glGroupKeys, makeGlMaterialGroup, type GlMaterialGroup, type GlRenderScene, type GlSceneHost } from './scene.ts';
 import { growGlTable, type GlTable } from './tables.ts';
@@ -507,7 +508,7 @@ async function prepareGlMaterials(
     m => fragmentSamplers(optionsOf(materialFeatures(m, edits.fogSpace, edits.glassFallback), 0, 0, scene.environment.ggx, scene.forwardMode, materialFeatures2(m))), first);
   // Under SceneOptions.materialPairs only the pairs the edit asks for compile (preparePairs).
   const variants = scene.dynamic.pairs !== null ? [] : [...forwardVariantsFor({ meshes, materials: resolved }, host, edits.fogSpace, twins, edits.glassFallback, hookOf)];
-  await compileVariants(scene, host, plan.cancellation.signal, variants, `scene edit: materials ${first} to ${first + descs.length - 1}`);
+  await compileVariants(scene, host, plan, variants, `scene edit: materials ${first} to ${first + descs.length - 1}`);
   plan.cancellation.signal.throwIfAborted();
   // Texture sets for full keys the set lacks, at free indices first.
   const textures: (GlTexture | undefined)[] = [...scene.textures], formats: (GPUTextureFormat | undefined)[] = [...scene.textureFormats];
@@ -549,14 +550,15 @@ async function preparePairs(scene: GlRenderScene, edits: GlEdits, plan: EditPlan
   const asked = pairs.ofEdit(plan, meshAt, (i) => (scene.arena.twinGeometry[edits.meshArena[i] ?? -1] ?? -1) >= 0,
     (c) => materials?.indices[c - firstMaterial] ?? edits.materialSlot[c]!);
   const { all, hookOf } = slotMaterials(scene, edits, materials);
-  await compileVariants(scene, host, plan.cancellation.signal,
+  await compileVariants(scene, host, plan,
     [...forwardVariantsFor({ meshes: [], materials: all }, host, edits.fogSpace, undefined, edits.glassFallback, hookOf, undefined, asked)], 'scene edit: materialPairs');
   plan.cancellation.signal.throwIfAborted();
   return asked;
 }
 
 /** Compiles `variants` the scene's table lacks, as load work; a failure drops what it started. */
-async function compileVariants(scene: GlRenderScene, host: GlSceneHost, signal: AbortSignal, variants: readonly number[], where: string): Promise<void> {
+async function compileVariants(scene: GlRenderScene, host: GlSceneHost, plan: EditPlan, variants: readonly number[], where: string): Promise<void> {
+  const { signal } = plan.cancellation;
   const ggx = scene.environment.ggx, table = scene.variants;
   const missing = variants.filter((v) => table[v] === undefined);
   if (missing.length === 0) return;
@@ -567,16 +569,8 @@ async function compileVariants(scene: GlRenderScene, host: GlSceneHost, signal: 
   }
   await loadVariantText(host.features, missing, ggx);
   signal.throwIfAborted();
-  const batch = startVariants(host.programs, host.features, missing, where, ggx, scene.roughGlass !== null, scene.forwardMode);
-  try {
-    await finishVariants(host.programs, batch, host.mem, signal);
-    signal.throwIfAborted();
-    for (const v of missing) ensureVariant(host.programs, host.features, v, where, ggx, scene.forwardMode);
-    batch.othersDone = true;
-  } catch (e) {
-    dropVariants(host.programs, batch);
-    throw e;
-  }
+  await linkInTurn(host.programs, host.features, missing, where, ggx, scene.roughGlass !== null, scene.forwardMode,
+    host.mem, host.record.caps.renderer, plan);
 }
 
 async function prepareGlMeshes(
@@ -631,7 +625,7 @@ async function prepareGlMeshes(
   if (tables !== null && scene.dynamic.pairs === null) {
     // The programs the scene's materials, and this edit's, draw the added meshes with (a kind the scene had none of).
     const { all, hookOf } = slotMaterials(scene, edits, materials);
-    await compileVariants(scene, host, plan.cancellation.signal, [...forwardVariantsFor({ meshes: descs, materials: all }, host, edits.fogSpace, undefined, edits.glassFallback, hookOf)],
+    await compileVariants(scene, host, plan, [...forwardVariantsFor({ meshes: descs, materials: all }, host, edits.fogSpace, undefined, edits.glassFallback, hookOf)],
       `scene edit: meshes ${first} to ${first + descs.length - 1}`);
   }
   plan.cancellation.signal.throwIfAborted();
