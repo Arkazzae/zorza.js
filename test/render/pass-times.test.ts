@@ -128,6 +128,28 @@ test("WebGPU: the views of a list write their engine passes and their chain's to
   } finally { fake.restore(); }
 });
 
+test('WebGPU: another scene drawing between the frames of a view list leaves every view in the sums', async () => {
+  const fake = installFakeWebGpu({ timestamps: true });
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'low' });
+    const camera = engine.createCamera(), other = engine.createCamera();
+    lookAt(camera, 0, 3, 5, 0, 0, 0);
+    lookAt(other, 3, 2, 3, 0, 0, 0);
+    const scene = await engine.createScene(content(), { screen: LIST }), beside = await engine.createScene(content());
+    script(fake);
+    const times = await createPassTimes(scene);
+    const list = await engine.prepareViews(scene, [{ camera, rect: { x: 0, y: 0, width: 32, height: 48 } }, { camera: other, rect: { x: 32, y: 0, width: 32, height: 48 } }]);
+    for (let f = 1; f <= 6; f++) {
+      engine.frameViews(scene, list, f * 16);
+      engine.frame(beside, camera, f * 16);
+      await settle();
+    }
+    assert.deepEqual([times.engine.main, times.screen.first], [2, 2 * (E + 1)]);
+    list.release();
+    engine.destroy();
+  } finally { fake.restore(); }
+});
+
 for (const [what, post] of [['bloom', { bloom: 0.4 }], ['auto exposure', { bloom: 0, autoExposure: true }]] as const) {
   test(`WebGPU: views with ${what} go on drawing after remove()`, async () => {
     const fake = installFakeWebGpu({ timestamps: true });
