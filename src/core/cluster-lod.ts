@@ -8,6 +8,8 @@ export interface ClusterLodData {
   readonly groups: Float64Array;
   /** Four integers per cluster: producing group, consuming group, first index, index count. −1 marks a missing group. */
   readonly clusters: Int32Array;
+  /** First index and index count of a coarser cut that casts shadows, stored after the cluster pool. Absent: the full mesh casts. */
+  readonly caster?: readonly [number, number];
   /** Set for a mesh whose clusters page in by group. The index ranges in `clusters` then move as pages do. */
   readonly residency?: ClusterResidency;
 }
@@ -71,6 +73,9 @@ export function checkClusterMesh(mesh: PackedMesh, lod: ClusterLodData): void {
     if (b >= 0) use[b] |= 2;
     next += count;
   }
+  const [first, count] = lod.caster ?? [next, 0];
+  if (first !== next || count % 3 || count < 0) throw new RangeError('Invalid cluster caster range');
+  next += count;
   if (leaves !== sub.indexCount || next !== bytes.length / width || use.some(x => x !== 3)) {
     throw new RangeError('Incomplete cluster mesh');
   }

@@ -57,10 +57,10 @@ function write(device: ClusterDevice, buffers: ClusterBuffers, index: boolean, s
 function entry(mesh: MeshDesc): Entry | undefined {
   const lod = mesh.clusterLod;
   if (!lod) return;
-  const { groups, clusters, pixelError, radius, residency } = lod;
+  const { groups, clusters, pixelError, radius, residency, caster } = lod;
   // A paged mesh's tables were checked when its stream opened, and its cluster offsets stay live.
   const data = residency ? { groups, clusters, pixelError, radius }
-    : { groups: groups.slice(), clusters: clusters.slice(), pixelError, radius };
+    : { groups: groups.slice(), clusters: clusters.slice(), pixelError, radius, caster };
   if (!residency) checkClusterMesh(mesh, data);
   const paged = residency && { ...residency, vertices: mesh.vertices, indexBytes: mesh.indices,
     seen: new Uint32Array(residency.slotVersion.length), row: -1, firstIndex: 0, baseVertex: 0 };
@@ -252,6 +252,27 @@ export class ClusterDraws {
     dst.ranges![dst.count * 2] = start;
     dst.ranges![dst.count * 2 + 1] = count;
     pushDraw(dst, src[o + D_PIPELINE], src[o + D_BIND_GROUP], src[o + D_GEOMETRY], first, n);
+  }
+
+  /**
+   * Gives a shadow view's draws their index ranges: a mesh with a caster cut (ClusterLodData.caster) casts that cut,
+   * every other draw its whole geometry. A list that never held such a mesh stays without ranges.
+   */
+  cast(list: DrawList, g: GeometryTable): void {
+    const d = list.data;
+    let ranges = list.ranges;
+    for (let i = 0; i < list.count; i++) {
+      const geo = d[i * DRAW_FIELDS + D_GEOMETRY], cut = this.rows[g.mesh[geo]]?.caster;
+      if (ranges === undefined) {
+        if (cut === undefined) continue;
+        ranges = list.ranges = new Uint32Array(2 * list.capacity);
+        // Start over: the draws before this one need their ranges too.
+        i = -1;
+        continue;
+      }
+      ranges[2 * i] = g.firstIndex[geo] + (cut === undefined ? 0 : cut[0]);
+      ranges[2 * i + 1] = cut === undefined ? g.indexCount[geo] : cut[1];
+    }
   }
 
   /** Without a `device` nothing is written; a renderer passes it and its `buffers`. */

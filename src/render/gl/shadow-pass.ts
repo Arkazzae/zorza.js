@@ -179,8 +179,8 @@ export function drawShadows(scene: GlRenderScene, host: ShadowHost): number {
       if (program!.baseVertex !== null && base !== programBase) { programBase = base; gl.uniform1i(program!.baseVertex, base); }
       const fi = d[o + D_FIRST_INSTANCE];
       if (fi !== first) { first = fi; gl.uniform1ui(program!.firstInstance, fi); }
-      const n = d[o + D_INSTANCE_COUNT], count = g.indexCount[geo];
-      gl.drawElementsInstanced(gl.TRIANGLES, count, f === 0 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, g.firstIndex[geo] * (f === 0 ? 2 : 4), n);
+      const n = d[o + D_INSTANCE_COUNT], count = list.ranges?.[2 * k + 1] ?? g.indexCount[geo], start = list.ranges?.[2 * k] ?? g.firstIndex[geo];
+      gl.drawElementsInstanced(gl.TRIANGLES, count, f === 0 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, start * (f === 0 ? 2 : 4), n);
       triangles += (count / 3) * n;
     }
     sh.draws += list.count;
