@@ -117,7 +117,14 @@ The package type-checks under `"bundler"` and `"nodenext"` module resolution wit
 
 A Node server or test that uses only `zorzajs/core`, `zorzajs/physics` or `zorzajs/physics2d` can type-check with `"lib": ["ES2023"]`.
 
-Vite and other bundlers work with their default settings. For a game in a portal's sandboxed iframe, build with the relative base `base: './'` shown above. See [Restrictive embeds](../guides/restrictive-embeds.md).
+Vite and other bundlers build with their default settings. For a game in a portal's sandboxed iframe, build with the relative base `base: './'` shown above. See [Restrictive embeds](../guides/restrictive-embeds.md).
+
+Vite's dev server bundles dependencies ahead of time. When a module loaded late imports a package entry the server had not seen, it bundles again and may reload the page. Excluding the package prevents that, since it is plain ES modules with no dependencies:
+
+```js
+// vite.config.js
+export default { optimizeDeps: { exclude: ['zorzajs'] } };
+```
 
 At startup the page downloads the backend that starts. Hooks, scene edits and picking load the first time you use them. If WebGPU fails and the engine falls back to WebGL 2, the page downloads both backends. CI holds each start to the limits in [`tools/start-ceiling.json`](../../tools/start-ceiling.json).
 

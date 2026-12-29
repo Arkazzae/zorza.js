@@ -46,6 +46,16 @@ engine.post.exposureCompensation = 0.5; // half a stop brighter than the metered
 
 With `autoExposure` on, the image adapts over time: toward brighter at `adaptBrighter` (3 per second) and toward darker at `adaptDarker` (1 per second). `autoExposureMin` and `autoExposureMax` (−4 and 4 stops) bound how far it moves from `scene.exposure`.
 
+Two options of [`zorzajs/tone`](../reference/api/tone.md) change how auto exposure corrects. `strength` below 1 keeps some of the difference between a dark room and a bright one. `centerWeight` meters the middle of the picture more than the edges.
+
+```ts
+import { createExposureMeter, createFilmCurve } from 'zorzajs/tone';
+
+await createExposureMeter(scene, { strength: 0.3, centerWeight: 0.5 });
+```
+
+The same entry draws through a tone curve of your own: see [`createFilmCurve`](../reference/api/tone.md#createfilmcurvescene-options).
+
 ## Focus on an object
 
 Depth of field draws on the `high` and `ultra` tiers. Set the focus distance each frame from the camera to the point you want sharp:
