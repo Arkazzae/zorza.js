@@ -178,7 +178,7 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, i
   fpass.pending = r.fpass.pending;
   // The scene's volume pass keeps targets for each view's (volume-pass.ts TargetSlot), released with the list.
   fpass.volumeMemory = mem;
-  const own = createPostChain(r.device, mem, knobs, r.post.black, timer);
+  const own = createPostChain(r.device, mem, knobs, r.post.black, timer, r.post);
   // Inherit live settings. A texture presents linear radiance to its consumer, so resolve only the
   // temporal signal and keep exposure, bloom and lens blur for the final canvas.
   const settings = temporal ? Object.assign(Object.create(r.post.settings), { taa: true }) : r.post.settings;
