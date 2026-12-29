@@ -9,12 +9,18 @@
 
 import { fail } from '../core/assert.ts';
 import { beginLoad, endLoad, pipelineLayout, bindGroupLayout, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { FRAME_GROUP, layoutEntries, TARGETS_GROUP, VOLUME_FADE_GROUP, VOLUME_GLASS_GROUP, type BindingDef } from './bindings.ts';
+import {
+  CLEARCOAT_TEXTURES, FRAME_GROUP, GLASS_TEXTURES, hookTextureBindings, layoutEntries, MATERIAL_GROUP, SPECULAR_TEXTURES, TARGETS_GROUP, VOLUME_FADE_GROUP, VOLUME_GLASS_GROUP,
+  type BindingDef,
+} from './bindings.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
 import type { DrawList, DrawResources } from './draw-list.ts';
 import { FRAME_VOLUME_FADE, FRAME_VOLUME_GLASS } from './forward-frame.ts';
-import { DEPTH_FORMAT, ensureForwardVariants, ensureMorphLayouts, materialBindings, pipelinesFor, type ForwardPipelines } from './forward-pipelines.ts';
-import { FEATURE_GLASS, FEATURE_GLASS_FALLBACK, FEATURE_VOLUME_FADE, groupFeatures, hookGroupOf, type MaterialSet } from './materials.ts';
+import { DEPTH_FORMAT, ensureForwardVariants, ensureMorphLayouts, pipelinesFor, type ForwardPipelines } from './forward-pipelines.ts';
+import {
+  FEATURE_GLASS, FEATURE_GLASS_FALLBACK, FEATURE_VOLUME_FADE, GROUP_ABSENT_SHIFT, GROUP_CLEARCOAT, GROUP_GLASS, GROUP_SPECULAR, groupFeatures, hookGroupOf, optional,
+  type MaterialSet,
+} from './materials.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { joinSceneLine } from './scene-line.ts';
 
@@ -118,6 +124,14 @@ const ownTextures = (extension: FrameExtension): number => extension.bindings.fi
 /** The textures of `defs` the fragment stage samples. */
 const textures = (defs: readonly BindingDef[]): number => defs.filter((b) => b.entry.texture !== undefined && (b.visibility & 2) !== 0).length;
 
+/** The textures of group 1 for a set of group features, as materialLayoutFor (forward-pipelines.ts) lays it out. */
+function materialTextures(features: number): number {
+  // Less those a coat over glass leaves out (GROUP_ABSENT_SHIFT).
+  const maps = [...(features & GROUP_SPECULAR ? SPECULAR_TEXTURES : []), ...(features & GROUP_GLASS ? GLASS_TEXTURES : []), ...(features & GROUP_CLEARCOAT ? CLEARCOAT_TEXTURES : [])]
+    .filter((_, k) => !((features >>> (GROUP_ABSENT_SHIFT + k)) & 1));
+  return textures(MATERIAL_GROUP) + textures(maps) + textures(optional.m?.bindings(features) ?? []) + textures(hookTextureBindings(features));
+}
+
 /** What of a material decides how many textures its pipelines sample: a scene's material set, or an edit's tables. */
 type Words = Pick<MaterialSet, 'featuresOf' | 'features2Of' | 'hookOf'>;
 
@@ -133,7 +147,7 @@ function checkTextures(
   let k = 0;
   for (const i of slots) {
     const word = words.featuresOf[i], h = words.hookOf?.[i] ?? 0, hook = h === 0 ? null : r.forward.hooks.list[h]!;
-    let n = shared + textures(materialBindings(groupFeatures(word, words.features2Of[i]) | (hook === null ? 0 : hookGroupOf(hook))));
+    let n = shared + materialTextures(groupFeatures(word, words.features2Of[i]) | (hook === null ? 0 : hookGroupOf(hook)));
     if ((word & FEATURE_GLASS) !== 0 && (word & FEATURE_GLASS_FALLBACK) === 0) n += textures((frame & FRAME_VOLUME_GLASS) !== 0 ? VOLUME_GLASS_GROUP : TARGETS_GROUP);
     if ((word & FEATURE_VOLUME_FADE) !== 0 && (frame & FRAME_VOLUME_FADE) !== 0) n += textures(VOLUME_FADE_GROUP);
     else if (hook?.sceneDepth) n++;

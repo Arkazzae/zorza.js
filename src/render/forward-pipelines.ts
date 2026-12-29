@@ -36,7 +36,7 @@ import forwardWgsl, {
 import { fail } from '../core/assert.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import {
-  CLEARCOAT_TEXTURES, DRAW_GROUP, FRAME_GROUP, GLASS_TEXTURES, hookTextureBindings, MATERIAL_GROUP, MATERIAL_GROUP_HOOK, MORPH_DRAW_GROUP, SPECULAR_TEXTURES, TARGETS_GROUP, VOLUME_GLASS_GROUP, VOLUME_FADE_GROUP, layoutEntries, type BindingDef,
+  CLEARCOAT_TEXTURES, DRAW_GROUP, FRAME_GROUP, GLASS_TEXTURES, hookTextureBindings, MATERIAL_GROUP, MATERIAL_GROUP_HOOK, MORPH_DRAW_GROUP, SPECULAR_TEXTURES, TARGETS_GROUP, VOLUME_GLASS_GROUP, VOLUME_FADE_GROUP, layoutEntries,
 } from './bindings.ts';
 import { SECONDARY_UV_LAYOUT, vertexBufferLayout } from './vertex-layout.ts';
 import {
@@ -113,19 +113,14 @@ export function moduleFeatures(word: number, _word2 = 0): number {
  */
 export function materialLayoutFor(fp: ForwardPipelines, features: number): GPUBindGroupLayout {
   if (features === 0) return fp.materialLayout;
-  return bindGroupLayout(fp.cache, `forward.material${groupSuffix(features)}`, layoutEntries(materialBindings(features)));
-}
-
-/** The bindings of group 1 for a set of group features, the plain ones without any. */
-export function materialBindings(features: number): BindingDef[] {
-  return [
+  return bindGroupLayout(fp.cache, `forward.material${groupSuffix(features)}`, layoutEntries([
     ...(features & GROUP_HOOK ? MATERIAL_GROUP_HOOK : MATERIAL_GROUP),
     // Less those a coat over glass leaves out (GROUP_ABSENT_SHIFT).
     ...[...(features & GROUP_SPECULAR ? SPECULAR_TEXTURES : []), ...(features & GROUP_GLASS ? GLASS_TEXTURES : []), ...(features & GROUP_CLEARCOAT ? CLEARCOAT_TEXTURES : [])]
       .filter((_, k) => !((features >>> (GROUP_ABSENT_SHIFT + k)) & 1)),
     ...(optional.m?.bindings(features) ?? []),
     ...hookTextureBindings(features),
-  ];
+  ]));
 }
 
 /** Group 1 of KHR_materials_specular materials: the material group and the two specular textures. */
