@@ -2,7 +2,7 @@
 // facing the camera, so its centre pixel is the light of a white surface of alpha 1 with that normal, which the CPU
 // twin (twin.ts) works out. Cases: a lamp at three distances from three sides, its range, its channels against the
 // emitter's lightMask (and a directional light's), a spot's cone, the light layers, the flat and the clustered walk,
-// a lamp's shadow, the irradiance grid and probe boxes, soft and volume-faded pipelines, a kind that is not lit, and two camera views.
+// a lamp's shadow, the irradiance grid and probe boxes, soft and volume-faded pipelines (the grid beside them), a kind that is not lit, and two camera views.
 // ?backend=webgl2 runs it on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/particle-lights-check/index.html [--url-params backend=webgl2]
 
@@ -191,6 +191,28 @@ async function boxes(): Promise<void> {
   close(r);
 }
 
+/** A volume-faded kind reads the volumes' interval; a lit one still reads the grid, drawn after it or faded itself. */
+async function gridBesideFade(): Promise<void> {
+  const irradiance = new Float32Array(8 * 18).fill(0.2);
+  const clear = { size: { width: 4, height: 4, depth: 4 }, position: [0, 0, 2] as [number, number, number], halfSize: [1, 1, 0.5] as [number, number, number],
+    density: new Uint8Array(64), medium: { scattering: [0, 0, 0] as [number, number, number], extinction: 1 } };
+  for (const [name, particles] of [
+    ['the grid beside a volume-faded kind', [{ ...kinds[1], volumeFade: true }, kinds[0]]],
+    ['the grid in a volume-faded lit kind', [{ ...kinds[0], volumeFade: true }, kinds[1]]],
+  ] as const) {
+    const r = await rig(content(), { irradianceGrid: { bounds: { min: [-4, -4, -4], max: [4, 4, 4] }, size: [2, 2, 2], irradiance },
+      volumes: [clear], particles: [...particles] });
+    // The other kind stands aside: it only has to be drawn.
+    r.scene.addEmitter('spark', { position: [2, 2, -1] }).burst(1);
+    puff(r.scene);
+    r.pixel();
+    near(name, r.pixel(), 0.2);
+    check(`${name}: no late compile, no GPU error`, r.engine.stats.lateCompiles === 0 && r.engine.stats.gpuErrors === 0,
+      { late: r.engine.stats.lateCompiles, gpu: r.engine.stats.gpuErrors });
+    close(r);
+  }
+}
+
 /** Soft particles and volumes in front: their own pipelines, with the same light where nothing fades them. */
 async function softAndFaded(): Promise<void> {
   const size = { width: 4, height: 4, depth: 4 };
@@ -239,6 +261,7 @@ async function main(): Promise<void> {
   await grid();
   await boxes();
   await softAndFaded();
+  await gridBesideFade();
   await unlitAndViews();
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;

@@ -27,9 +27,12 @@ function samplersRead(source: string): [name: string, type: string][] {
 
 type Any = any;
 
-/** Watches the context's draws; make it before the engine. `read` names every sampler a draw read a texture through. */
-export function watchCompleteness(fake: ReturnType<typeof createFakeGl>): { problems: Set<string>; read: Set<string>; stop(): void } {
-  const g = fake.gl as Any, problems = new Set<string>(), read = new Set<string>();
+/**
+ * Watches the context's draws; make it before the engine. `read` holds, for every sampler name, the labels of the
+ * textures draws read through it. It also answers the program's active-uniform queries, for its samplers.
+ */
+export function watchCompleteness(fake: ReturnType<typeof createFakeGl>): { problems: Set<string>; read: Map<string, Set<string>>; stop(): void } {
+  const g = fake.gl as Any, problems = new Set<string>(), read = new Map<string, Set<string>>();
   for (let k = 0; k < 32; k++) g[`TEXTURE${k}`] = 0x84c0 + k;
   ['POSITIVE_X', 'NEGATIVE_X', 'POSITIVE_Y', 'NEGATIVE_Y', 'POSITIVE_Z', 'NEGATIVE_Z'].forEach((f, k) => { g[`TEXTURE_CUBE_MAP_${f}`] = 0x8515 + k; });
   const after = (name: string, f: (result: Any, ...a: Any[]) => void): void => { const call = g[name]; g[name] = (...a: Any[]) => { const r = call(...a); f(r, ...a); return r; }; };
@@ -56,15 +59,23 @@ export function watchCompleteness(fake: ReturnType<typeof createFakeGl>): { prob
   for (const n of ['texStorage2D', 'texStorage3D']) after(n, (_, target, _levels, format) => stored(target, format));
   after('texImage2D', (_, target, level, format) => { if (level === 0) stored(target >= g.TEXTURE_CUBE_MAP_POSITIVE_X && target <= g.TEXTURE_CUBE_MAP_NEGATIVE_Z ? g.TEXTURE_CUBE_MAP : target, format); });
 
+  const samplersOf = (p: Any): [string, string][] => (p.reads ??= [...new Map((p.shaders as Any[]).flatMap((s) => samplersRead(s.source)))]);
+  const typeName: Record<string, string> = { sampler2D: 'SAMPLER_2D', sampler3D: 'SAMPLER_3D', samplerCube: 'SAMPLER_CUBE', sampler2DArray: 'SAMPLER_2D_ARRAY', sampler2DShadow: 'SAMPLER_2D_SHADOW', sampler2DArrayShadow: 'SAMPLER_2D_ARRAY_SHADOW', samplerCubeShadow: 'SAMPLER_CUBE_SHADOW', isampler2D: 'INT_SAMPLER_2D', usampler2D: 'UNSIGNED_INT_SAMPLER_2D', usampler2DArray: 'UNSIGNED_INT_SAMPLER_2D_ARRAY' };
+  const parameter = g.getProgramParameter;
+  g.getProgramParameter = (p: Any, what: number) => (what === g.ACTIVE_UNIFORMS ? samplersOf(p).length : parameter(p, what));
+  g.getActiveUniform = (p: Any, i: number) => { const [name, type] = samplersOf(p)[i]; return { name, type: g[typeName[type]], size: 1 }; };
+  g.getUniform = (p: Any, at: Any) => p.values?.get(at.uniform) ?? 0;
+
   const check = (): void => {
     if (program === null) return;
-    program.reads ??= (program.shaders as Any[]).flatMap((s) => samplersRead(s.source));
-    for (const [name, type] of program.reads as [string, string][]) {
+    for (const [name, type] of samplersOf(program)) {
       const at = program.values?.get(name) ?? 0;
       const target = /3D/.test(type) ? g.TEXTURE_3D : /Cube/.test(type) ? g.TEXTURE_CUBE_MAP : /2DArray/.test(type) ? g.TEXTURE_2D_ARRAY : g.TEXTURE_2D;
       const texture = units.get(`${at}:${target}`);
       if (!texture) continue;
-      read.add(name);
+      let labels = read.get(name);
+      if (labels === undefined) read.set(name, labels = new Set());
+      labels.add(texture.label);
       const sampler = samplers.get(at), param = (q: number, or: number): number => (sampler ? sampler.params?.get(q) : texture.params?.get(q)) ?? or;
       const min = param(g.TEXTURE_MIN_FILTER, g.NEAREST_MIPMAP_LINEAR), compare = param(g.TEXTURE_COMPARE_MODE, g.NONE) !== g.NONE;
       const linear = param(g.TEXTURE_MAG_FILTER, g.LINEAR) !== g.NEAREST || !(min === g.NEAREST || min === g.NEAREST_MIPMAP_NEAREST);

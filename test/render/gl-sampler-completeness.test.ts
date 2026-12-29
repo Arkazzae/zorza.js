@@ -90,8 +90,49 @@ for (const [gi, options] of Object.entries(GI)) {
       for (let i = 1; i <= 6; i++) { engine.frame(scene, camera, i * 16); await new Promise((r) => setImmediate(r)); }
       assert.deepEqual(errors, []);
       assert.deepEqual([...watch.problems], []);
+      // The grid and the volumes' interval are bound apart: whoever asks for one reads it, after volumeFade draws too.
+      assert.deepEqual([...watch.read.get('irradianceGrid')!], ['irradiance grid']);
+      assert.ok([...watch.read.get('volumeInterval')!].every((label) => /volume/i.test(label)), [...watch.read.get('volumeInterval')!].join());
       // The check saw what it is for.
-      for (const name of ['records', 'order', 'spriteTex', 'sceneDepth', 'aoTex', 'bumpTex', 'irradianceGrid', 'decalData', 'volumeInterval', 'bloomTex', 'historyTex']) assert.ok(watch.read.has(name), `${name} in ${[...watch.read].join()}`);
+      for (const name of ['records', 'order', 'spriteTex', 'sceneDepth', 'aoTex', 'bumpTex', 'irradianceGrid', 'decalData', 'volumeInterval', 'bloomTex', 'historyTex']) assert.ok(watch.read.has(name), `${name} in ${[...watch.read.keys()].join()}`);
+    } finally {
+      engine.destroy();
+      watch.stop();
+    }
+  });
+}
+
+// The volumes' interval and the irradiance grid once shared unit 31: each case here read the interval as the grid.
+const CASES: Record<string, { materials?: readonly object[]; particles?: Record<string, ReturnType<typeof kind>>; volumes?: readonly object[] }> = {
+  'lit particles with volumeFade': { particles: { smoke: kind({ lit: true, volumeFade: true }) } },
+  'lit particles beside particles with volumeFade': { particles: { dust: kind({ volumeFade: true }), smoke: kind({ lit: true }) } },
+  'a blended material with volumeFade': { materials: [{ name: 'fading', alphaMode: 'blend', alpha: 0.5, volumeFade: true }] },
+  'a blended material drawn after one with volumeFade': { materials: [{ name: 'fading', alphaMode: 'blend', alpha: 0.5, volumeFade: true }, { name: 'pane', alphaMode: 'blend', alpha: 0.5 }] },
+  'an unlit volumeFade material and lit particles': { materials: [{ name: 'fading', alphaMode: 'blend', alpha: 0.5, unlit: true, volumeFade: true }], particles: { smoke: kind({ lit: true }) } },
+  'volume glass and lit particles': { materials: [{ name: 'glass', glass: { transmission: 0.8, thickness: 0.1 } }], particles: { smoke: kind({ lit: true }) }, volumes: [{ ...fog, glass: true }] },
+};
+
+for (const [name, c] of Object.entries(CASES)) {
+  test(`webgl2: the grid stays bound for ${name}`, async () => {
+    const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'], maxTextureImageUnits: 16, maxCombinedTextureImageUnits: 32 });
+    const watch = watchCompleteness(fake);
+    const engine = await createEngine(new FakeCanvas(fake.gl, 256, 128).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+    try {
+      const materials = [{ name: 'floor' }, ...(c.materials ?? [])] as unknown as SceneContent['materials'];
+      const scene = await engine.createScene({
+        meshes: materials!.map((m, i) => quad(m.name!, i)), materials,
+        // Farther ones first in the list, so the blended materials draw back to front in its order.
+        statics: materials!.map((_, mesh) => ({ mesh, position: [0, 0, mesh * 0.5] as [number, number, number] })),
+        lights: [{ kind: 'directional', direction: [0.3, -1, -0.5] }],
+      }, { irradianceGrid: grid, volumes: (c.volumes ?? [fog]) as never, ...(c.particles ? { particles: c.particles } : {}) });
+      const camera = engine.createCamera();
+      lookAt(camera, 0, 0, 6, 0, 0, 0);
+      for (const emitter of Object.keys(c.particles ?? {})) scene.addEmitter(emitter, { position: [0, 0, 1.5] }).burst(4);
+      for (let i = 1; i <= 4; i++) { engine.frame(scene, camera, i * 16); await new Promise((r) => setImmediate(r)); }
+      assert.deepEqual([...watch.problems], []);
+      assert.ok(watch.read.has('volumeInterval'), 'the volumes are read');
+      assert.deepEqual([...watch.read.get('irradianceGrid')!], ['irradiance grid']);
+      assert.ok(![...watch.read.get('volumeInterval')!].includes('irradiance grid'));
     } finally {
       engine.destroy();
       watch.stop();
