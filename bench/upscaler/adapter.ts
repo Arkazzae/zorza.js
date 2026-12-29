@@ -27,8 +27,13 @@ export interface Gpu {
   mode: 'ours' | 'reference';
   /** Nanoseconds of the timed passes, one entry per frame: the resolver's own, and the conversion. */
   times: number[];
+  /** The pass that writes the upscaled picture into the scene colour: the engine's copy, or the reference's. */
+  copyTimes: number[];
   conversionTimes: number[];
-  /** Bytes of the textures made by the engine's upscaler, by the reference and for the conversion. */
+  /**
+   * Bytes each side makes: textures and buffers of the engine's upscaler and of the reference, their outputs
+   * included; the velocity target the engine draws for both; the reference's exact-size copies of its inputs.
+   */
   bytes: { zorza: number; zorzaVelocity: number; reference: number; conversion: number };
   errors: string[];
   core: Core | null;
@@ -70,7 +75,16 @@ const DEPTH = `${FULLSCREEN}
 @fragment fn fs(@builtin(position) p: vec4f) -> @builtin(frag_depth) f32 { return textureLoad(depthIn, vec2i(p.xy), 0); }`;
 const COPY = `${FULLSCREEN}
 @group(0) @binding(0) var source: texture_2d<f32>;
-@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f { return textureLoad(source, vec2i(p.xy), 0); }`;
+// Rounded to the mantissas of rg11b10ufloat as the engine's own copy does (shaders/taa-velocity.wgsl.ts): a store that
+// cuts the low bits instead darkens the picture.
+fn roundMantissa(x: f32, drop: u32) -> f32 {
+  let b = bitcast<u32>(max(x, 0.0));
+  return bitcast<f32>((b + (1u << (drop - 1u))) & ~((1u << drop) - 1u));
+}
+@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let c = textureLoad(source, vec2i(p.xy), 0);
+  return vec4f(roundMantissa(c.r, 17u), roundMantissa(c.g, 17u), roundMantissa(c.b, 18u), c.a);
+}`;
 
 interface Frame {
   params: GPUBuffer;
@@ -87,7 +101,7 @@ interface Frame {
 export async function install(bundle: string, near: () => number): Promise<Gpu> {
   const { UpscalerCore } = await import(bundle) as { UpscalerCore: new (options: Record<string, unknown>) => Core };
   const gpu: Gpu = {
-    device: null, mode: 'ours', times: [], conversionTimes: [], errors: [], core: null,
+    device: null, mode: 'ours', times: [], copyTimes: [], conversionTimes: [], errors: [], core: null,
     bytes: { zorza: 0, zorzaVelocity: 0, reference: 0, conversion: 0 },
   };
   const request = GPUAdapter.prototype.requestDevice;
@@ -105,6 +119,7 @@ function wrap(gpu: Gpu, device: GPUDevice, first: Core, near: () => number): voi
   gpu.device = device;
   device.addEventListener('uncapturederror', (e) => gpu.errors.push((e as GPUUncapturedErrorEvent).error.message.slice(0, 300)));
   const createTexture = device.createTexture.bind(device);
+  const createBuffer = device.createBuffer.bind(device);
   const createBindGroup = device.createBindGroup.bind(device);
   const writeBuffer = device.queue.writeBuffer.bind(device.queue);
   let inReference = false, sceneFormat: GPUTextureFormat = 'rgba16float';
@@ -115,6 +130,11 @@ function wrap(gpu: Gpu, device: GPUDevice, first: Core, near: () => number): voi
     else if (label.startsWith('upscale ') && label !== 'upscale probe') gpu.bytes.zorza += textureBytes(d);
     if (label === 'scene colour') sceneFormat = d.format;
     return createTexture(d);
+  };
+  device.createBuffer = (d) => {
+    if (inReference) gpu.bytes.reference += d.size;
+    else if (d.label?.startsWith('upscale ')) gpu.bytes.zorza += d.size;
+    return createBuffer(d);
   };
   const frame: Frame = { params: null as unknown as GPUBuffer, data: new Float32Array(16), depth: null, velocity: null, color: null };
   device.createBindGroup = (d) => {
@@ -172,9 +192,9 @@ function wrap(gpu: Gpu, device: GPUDevice, first: Core, near: () => number): voi
   // Timestamps: two queries a pass, resolved and read after the frame.
   const timed = device.features.has('timestamp-query');
   const queries = timed ? device.createQuerySet({ type: 'timestamp', count: 64 }) : null;
-  const resolved = device.createBuffer({ size: 512, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
-  const read = device.createBuffer({ size: 512, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-  let used = 0, conversionSlots: number[] = [], resolverSlots: number[] = [], busy = false;
+  const resolved = createBuffer({ size: 512, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+  const read = createBuffer({ size: 512, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  let used = 0, conversionSlots: number[] = [], resolverSlots: number[] = [], copySlots: number[] = [], busy = false;
   const stamp = (slots: number[]): GPUComputePassTimestampWrites | undefined => {
     if (queries === null || busy || used + 2 > 64) return undefined;
     slots.push(used);
@@ -187,15 +207,16 @@ function wrap(gpu: Gpu, device: GPUDevice, first: Core, near: () => number): voi
     const encoder = createEncoder(d);
     const compute = encoder.beginComputePass.bind(encoder), render = encoder.beginRenderPass.bind(encoder);
     encoder.beginRenderPass = (desc) => {
-      const pass = render(desc);
-      if (desc.label !== 'upscale copy') return pass;
+      if (desc.label !== 'upscale copy') return render(desc);
+      // The engine's copy is timed when its picture is the one shown; with the reference's, the pass that draws it is.
+      const pass = render(gpu.mode === 'ours' ? { ...desc, timestampWrites: stamp(copySlots) } : desc);
       const end = pass.end.bind(pass);
       pass.end = () => {
         end();
         if (gpu.mode === 'reference' && ready) {
           back ??= fullscreen(COPY, sceneFormat);
           const target = [...desc.colorAttachments][0]!;
-          const over = render({ colorAttachments: [target] });
+          const over = render({ colorAttachments: [target], timestampWrites: stamp(copySlots) });
           over.setPipeline(back);
           over.setBindGroup(0, createBindGroup({ layout: back.getBindGroupLayout(0), entries: [{ binding: 0, resource: core.output.createView() }] }));
           over.draw(3);
@@ -204,7 +225,7 @@ function wrap(gpu: Gpu, device: GPUDevice, first: Core, near: () => number): voi
         if (queries === null || busy || used === 0) return;
         encoder.resolveQuerySet(queries, 0, used, resolved, 0);
         encoder.copyBufferToBuffer(resolved, 0, read, 0, used * 8);
-        const resolver = resolverSlots, conversion = conversionSlots;
+        const resolver = resolverSlots, conversion = conversionSlots, copies = copySlots;
         busy = true;
         // Mapped after the engine has submitted this encoder.
         queueMicrotask(() => {
@@ -212,9 +233,10 @@ function wrap(gpu: Gpu, device: GPUDevice, first: Core, near: () => number): voi
             const t = new BigUint64Array(read.getMappedRange().slice(0));
             const sum = (slots: number[]): number => slots.reduce((s, i) => s + Number(t[i + 1] - t[i]), 0);
             gpu.times.push(sum(resolver));
+            if (copies.length > 0) gpu.copyTimes.push(sum(copies));
             if (conversion.length > 0) gpu.conversionTimes.push(sum(conversion));
             read.unmap();
-            used = 0; resolverSlots = []; conversionSlots = []; busy = false;
+            used = 0; resolverSlots = []; conversionSlots = []; copySlots = []; busy = false;
           }, (error: unknown) => {
             // The engine of a finished run destroys its device with a read still pending.
             if (!(error instanceof DOMException && error.name === 'AbortError')) gpu.errors.push(String(error));
