@@ -179,7 +179,8 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
       for (const [key, usage] of [['color', 'impostorColor'], ['normal', 'impostorNormal']] as const) {
         const t = int(im[key], `${pi}.${key}`, 0, textures.length - 1);
         const used = (textures[t] as { usages?: unknown })?.usages;
-        if (!Array.isArray(used) || !used.includes(usage)) fail(`${pi}.${key}`, `texture ${t} is not used as ${usage}`);
+        // The textures are checked below. A list longer than there are uses is refused here: every model would read it.
+        if (!Array.isArray(used) || used.length > TEXTURE_USAGES.length || !used.includes(usage)) fail(`${pi}.${key}`, `texture ${t} is not used as ${usage}`);
       }
       vec(im.center, `${pi}.center`, 3);
       if (!(fin(im.radius, `${pi}.radius`) > 0)) fail(`${pi}.radius`, 'expected a positive radius');
@@ -530,7 +531,30 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
     }
   }
 
+  checkWorkAsked(toc as unknown as PackToc);
   return toc as unknown as PackToc;
+}
+
+/**
+ * Every mention of a section has it read again, so all of them together may ask for a few times what the pack holds and
+ * a little more: a directory of a few kilobytes could otherwise ask for the same bytes a million times. Nothing is asked
+ * about names or about who shares what; no packer writes more than one mention a section holds.
+ */
+function checkWorkAsked(toc: PackToc): void {
+  let left = 1 << 24;
+  for (const s of toc.sections) left += 4 * s.rawLength;
+  const ask = (i: number | undefined): void => { left -= toc.sections[i!]?.rawLength ?? 0; };
+  for (const m of toc.models) {
+    for (const i of m.meshes) {
+      const mesh = toc.meshes[i];
+      ask(mesh.vertices); ask(mesh.indices); ask(mesh.morph?.section);
+    }
+    // A clip's targets are built again with it, some tens of bytes each.
+    for (const i of m.clips) { ask(toc.clips[i].section); left -= 64 * (toc.clips[i].targets?.length ?? 0); }
+    for (const l of m.lines ?? []) { ask(l.positions); ask(l.colors); ask(l.indices); }
+  }
+  for (const t of toc.textures) { ask(t.section); for (const v of t.variants ?? []) ask(v.section); }
+  if (left < 0) fail('models', 'its entries ask for the same sections too many times');
 }
 
 /** A TOC above this is counted before it is parsed: below it, a text of nothing but brackets costs some 50 MB. */

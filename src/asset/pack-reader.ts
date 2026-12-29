@@ -879,10 +879,12 @@ export class Pack {
     const targetCount = c.targets?.length ?? 0;
     const trackKeyCount = new Uint32Array(trackCount);
     const trackFirstTime = new Uint32Array(trackCount);
+    // Tracks and channels may share times and values, but not so often that reading them is out of proportion.
+    let left = 4 * data.length;
     for (let t = 0; t < trackCount; t++) {
       const keys = words[l.tracks + t * 2];
       const first = words[l.tracks + t * 2 + 1];
-      if (first + keys > data.length) fail(`track ${t} runs past the data`);
+      if (first + keys > data.length || (left -= keys) < 0) fail(`track ${t} runs past the data`);
       for (let k = 1; k < keys; k++) if (!(data[first + k] >= data[first + k - 1])) fail(`track ${t} times decrease`);
       trackKeyCount[t] = keys;
       trackFirstTime[t] = first;
@@ -917,7 +919,7 @@ export class Pack {
       }
       if (track >= trackCount) fail(`channel ${k} refers to missing track ${track}`);
       const count = trackKeyCount[track] * clipPathFloats(path, n) * (interp === 2 ? 3 : 1);
-      if (first + count > data.length) fail(`channel ${k} values run past the data`);
+      if (first + count > data.length || (left -= count) < 0) fail(`channel ${k} values run past the data`);
       channelJoint[k] = joint;
       channelPath[k] = path;
       channelInterpolation[k] = interp;

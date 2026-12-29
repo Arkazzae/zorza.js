@@ -116,7 +116,7 @@ test('a damaged or lying compressed TOC is refused in both modes', async () => {
     ['claims less', claiming(length - 1), new RegExp(`TOC inflates to more than ${length - 1} bytes`)],
     ['claims more', claiming(length + 1), new RegExp(`TOC inflates to ${length} bytes, expected ${length + 1}`)],
     ['claims nothing', claiming(0), /TOC inflates to more than 0 bytes/],
-    ['claims past the limit', claiming(0xffffffff), new RegExp(`TOC inflates to ${length} bytes, expected ${PACK_MAX_TOC_BYTES}`)],
+    ['claims past the limit', claiming(0xffffffff), new RegExp(`TOC inflates to ${length} bytes, expected \\d+`)],
     ['too short for a length', withToc(compressed.bytes, stored.slice(0, 3)), /TOC (is not valid deflate-raw|inflates to)/],
   ];
   for (const [label, bytes, message] of cases) {

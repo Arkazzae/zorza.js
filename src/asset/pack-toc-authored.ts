@@ -163,12 +163,14 @@ function checkAuthored(fields: TocFields, model: TocModel, i: number, meshes: un
     if (node.camera !== undefined) usedCameras.add(int(node.camera, `${q}.camera`, 0, cameras - 1));
     if (node.light !== undefined) usedLights.add(int(node.light, `${q}.light`, 0, lights - 1));
     if (node.meshes !== undefined) {
+      const here = new Set<number>();
       for (const [k, key] of arr(node.meshes, `${q}.meshes`).entries()) {
         const path = `${q}.meshes[${k}]`, index = int(key, path, 0, meshes.length - 1);
         const mesh = meshes[index] as { model: number; placements?: unknown };
         // A mesh kept once (PackInput.sharedGeometry) belongs to every node that places it.
-        const fresh = unassigned.delete(index) || (mesh.placements !== undefined && (node.meshes as unknown[]).indexOf(key) === k);
+        const fresh = unassigned.delete(index) || (mesh.placements !== undefined && !here.has(index));
         if (!fresh || mesh.model !== i) fail(path, 'mesh is repeated or belongs to another model');
+        here.add(index);
       }
     }
   }
@@ -203,6 +205,8 @@ export function checkAuthoredScenes(fields: TocFields, toc: PackToc): PackToc {
       if (held !== m.vertexCount * bytes) fail(`${p}.section`, `holds ${held} bytes, expected ${m.vertexCount} × ${bytes}`);
     }
   }
+  // Records left of each placement section: meshes that share some each get copies of their own.
+  const left = new Map<number, number>();
   for (const [i, m] of toc.meshes.entries()) {
     if (m.placements === undefined) {
       if (m.placementRange !== undefined) fail(`meshes[${i}].placementRange`, 'needs placements');
@@ -221,6 +225,9 @@ export function checkAuthoredScenes(fields: TocFields, toc: PackToc): PackToc {
         fail(q, `is not [first, count] within the section's ${count} records`);
       }
     }
+    const rest = (left.get(m.placements) ?? 4 * held.rawLength) - (m.placementRange?.[1] ?? held.rawLength / bytes) * bytes;
+    if (rest < 0) fail(p, `section ${m.placements} has too few records for the meshes that name it`);
+    left.set(m.placements, rest);
   }
   for (const [i, model] of toc.models.entries()) {
     if (model.materialVariants !== undefined) checkMaterialVariants(fields, toc, i);

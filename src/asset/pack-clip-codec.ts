@@ -171,6 +171,8 @@ export function decodeReducedClipSection(bytes: Uint8Array, jointCount: number, 
   const channelKeyCount = new Uint32Array(c);
   const channelFirstKey = new Uint32Array(c);
   const keyFrames = new Uint16Array(src.buffer, src.byteOffset + l.keyFrames, k);
+  // Channels may share keys, but not so often that reading them is out of proportion.
+  let left = 4 * k;
   for (let i = 0; i < c; i++) {
     const o = l.channels + i * 12;
     const word = dv.getUint32(o, true);
@@ -182,7 +184,7 @@ export function decodeReducedClipSection(bytes: Uint8Array, jointCount: number, 
     if (joint >= jointCount) bad(`channel ${i} targets joint ${joint} of ${jointCount}`);
     if (path > 2 || kind > 2) bad(`channel ${i} has an invalid path or kind`);
     if (kind === REDUCED_KIND_CONSTANT ? count !== 0 : count < 2) bad(`channel ${i} has ${count} keys for its kind`);
-    if (first + count > k) bad(`channel ${i} keys run past the key table`);
+    if (first + count > k || (left -= count) < 0) bad(`channel ${i} keys run past the key table`);
     for (let j = first; j < first + count; j++) {
       if (keyFrames[j] >= frameCount) bad(`channel ${i} key frame ${keyFrames[j]} ≥ frame count ${frameCount}`);
       if (j > first && keyFrames[j] <= keyFrames[j - 1]) bad(`channel ${i} key frames do not increase`);
