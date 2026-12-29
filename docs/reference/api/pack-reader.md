@@ -25,6 +25,27 @@ fetchPackStream(url: string, options?: StreamPackOptions & { init?: RequestInit 
 
 Downloads a pack and opens it as a stream, so sections become usable while the rest arrives. `init` is passed to `fetch`. When the response has no `body`, it reads the whole response and opens it with `openPack`. An HTTP status outside 200 to 299 throws `PackError` with `pack: GET <url> failed with HTTP <status>`.
 
+### `fetchPack(url, options?)` from `zorzajs/fetch-pack`
+
+> Experimental.
+
+```ts
+import { fetchPack } from 'zorzajs/fetch-pack';
+
+const pack = await fetchPack('level.bin', { onProgress: (loaded, total) => console.log(loaded / total) });
+await pack.done;
+```
+
+`fetchPack` is `fetchPackStream` with the download, the checksums and the decompression in a module worker. Sections are moved to the page, not copied. `onSection`, `onProgress`, `verify`, `init.signal`, `done` and the errors are the same. Use it for packs that arrive while the game runs.
+
+One worker serves all packs and is stopped two seconds after its last one. The TOC still reaches the page as an object, and `content()` runs on the page.
+
+A page that cannot start the worker reads on the calling thread and writes one console warning. A strict CSP, a sandboxed iframe or a bundler that does not emit the worker's file (esbuild) causes this. Node reads on the calling thread without a warning.
+
+| Option | Meaning |
+| --- | --- |
+| `worker` | A module worker of the game's own that imports `zorzajs/fetch-pack/worker`; `fetchPack` never stops it. `false` reads on the calling thread. |
+
 ### `openPackStream(stream, options?)`
 
 ```ts
@@ -52,7 +73,9 @@ Opens a pack held in memory. Raw sections are views on `buffer`, with no copy. A
 | `onSection` | `(index, bytes) => void` | none | Streams only. Called once per section after it arrived and was decoded. |
 | `onProgress` | `(loaded, total) => void` | none | Streams only. Bytes received so far and the pack's length in bytes, known from the TOC. |
 
-`OpenPackOptions` has `verify`. `StreamPackOptions` adds `onSection` and `onProgress`, and `fetchPackStream` also takes `init`, the options of its `fetch`. Sections arrive in file order but may finish decoding in another order, raw ones first.
+`OpenPackOptions` has `verify`. `StreamPackOptions` adds `onSection` and `onProgress`, and `fetchPackStream` also takes `init`, the options of its `fetch`. Sections arrive and are decoded in file order.
+
+Decoding gives the page its thread back: once sections have decoded for 8 ms, the next one waits for a task of its own. One section decodes at a time. A hidden tab's timers run about once a second, so a load there takes longer.
 
 ## Placing models
 

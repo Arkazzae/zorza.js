@@ -1535,6 +1535,7 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
 const WORKER_ENTRIES: readonly (readonly [string, string, string])[] = [
   ['GI worker', 'gi-worker', './gi/worker'],
   ['pack worker', 'pack-worker', './pack/worker'],
+  ['fetch-pack worker', 'fetch-pack-worker', './fetch-pack/worker'],
 ];
 
 /** A worker whose only import has a side effect must still register a handler after Vite tree shaking. */

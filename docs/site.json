@@ -428,6 +428,16 @@
       "api": [{ "pages": ["reference/api/pack-reader", "reference/pack-format", "reference/gltf-support"] }]
     },
     {
+      "id": "fetch-pack",
+      "name": "Pack loading in a worker",
+      "import": "zorzajs/fetch-pack",
+      "importLine": "import { fetchPack } from 'zorzajs/fetch-pack';",
+      "summary": "Packs downloaded and decompressed in a module worker, so that a level arriving while the game runs takes little of each frame.",
+      "source": "docs/reference/api/pack-reader.md",
+      "guides": [{ "pages": [{ "doc": "guides/assets-and-packs", "alias": true }] }],
+      "api": [{ "pages": [{ "doc": "reference/api/pack-reader", "alias": true }] }]
+    },
+    {
       "id": "pack",
       "name": "Packer",
       "import": "zorzajs/pack",

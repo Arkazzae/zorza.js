@@ -36,6 +36,8 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './navigation': 'src/navigation/index.ts',
   './cloth': 'src/cloth/index.ts',
   './asset': 'src/asset/pack-reader.ts',
+  './fetch-pack': 'src/asset/fetch-pack.ts',
+  './fetch-pack/worker': 'src/asset/fetch-pack-worker.ts',
   './geometry': 'src/asset/geometry.ts',
   './marching-cubes': 'src/asset/marching-cubes.ts',
   './controls': 'src/scene/controls.ts',
@@ -202,6 +204,8 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     types: ['BodyDef2D', 'ColliderDef2D', 'WorldOptions2D', 'Shape2D', 'WorldStats2D', 'QueryFilter2D', 'Events2D'],
   },
   './asset': { values: ['fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'placeSharedModel', 'packLevel', 'Pack', 'PackError'], types: ['PackContent', 'PackContentOptions', 'PackLevel', 'PackLines', 'PackPlacement', 'TextureCompression'] },
+  './fetch-pack': { values: ['fetchPack', 'FETCH_WORKER_IDLE_MS', 'FETCH_WORKER_PROBE_MS'], types: ['FetchPackOptions'] },
+  './fetch-pack/worker': { values: ['serveFetchPack'], types: ['FetchPackMessage', 'FetchPackRequest', 'FetchPackScope'] },
   './controls': {
     values: ['createFlight', 'createMapControls', 'createArcball', 'createStereoCamera'],
     types: ['Flight', 'FlightOptions', 'FlightSettings', 'FlightGamepad', 'MapControls', 'MapControlsOptions', 'MapSettings', 'Arcball', 'ArcballOptions', 'ArcballSettings', 'PointerClaim', 'StereoCamera', 'StereoCameraOptions', 'StereoView'],
@@ -355,7 +359,7 @@ test('package.json: the exports map on the sources, nothing run at install, no r
   for (const script of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack']) {
     assert.equal(pkg.scripts?.[script], undefined, `scripts.${script}`);
   }
-  assert.deepEqual(pkg.sideEffects, ['./src/gi/worker.ts', './src/pack/worker.ts']);
+  assert.deepEqual(pkg.sideEffects, ['./src/asset/fetch-pack-worker.ts', './src/gi/worker.ts', './src/pack/worker.ts']);
   assert.deepEqual([...pkg.files].sort(), ['shaders', 'src']);
 });
 
