@@ -21,8 +21,8 @@ export interface Material {
   get color(): readonly number[];
   set color(value: string | ArrayLike<number>);
   /**
-   * Opacity from 0 to 1, for a 'mask', 'blend' or 'additive' material. An 'opaque' material refuses another value: it
-   * would need another pipeline, so create it with the alpha mode it needs.
+   * Opacity from 0 to 1. An 'opaque' material refuses another value than 1: it would need another pipeline, so create it
+   * with the alpha mode it needs.
    */
   alpha: number;
   /** Emissive colour in linear RGB, which may exceed 1. Set it as MaterialDesc.emissive. Lit materials only. */
