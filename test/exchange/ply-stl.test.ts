@@ -203,3 +203,7 @@ test('a mesh kept once is written where each copy stands, a mirrored one wound o
   const obj = exportObj({ meshes: [mesh] });
   assert.equal(obj.obj.match(/^o /gm)?.length, 2);
 });
+
+test('a PLY header cut after `format` says that the line names none', async () => {
+  await assert.rejects(importPly('ply\nformat'), /importPly: line 2: the format line names no format/);
+});

@@ -67,6 +67,7 @@ function readHeader(fn: string, input: Uint8Array | string): Header {
       break;
     }
     if (t[0] === 'format') {
+      if (t.length === 1) bad('the format line names no format');
       format = t[1] === 'ascii' ? 'ascii' : t[1] === 'binary_little_endian' ? 'le' : t[1] === 'binary_big_endian' ? 'be' : bad(`unknown format '${t[1]}'`);
     } else if (t[0] === 'element') {
       const count = Number(t[2]);
