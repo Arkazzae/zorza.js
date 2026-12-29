@@ -624,8 +624,8 @@ test("cluster cuts beside the layer: the world's draws are those without it", as
         }
         const what = `${backend}, ${rocks} rocks`;
         assert.deepEqual(drawn(scene), without, what);
-        // WebGL 2 counts the world's triangles alone.
-        assert.equal(engine.stats.triangles, triangles + (gl === null ? 3 : 0), what);
+        // Both count the layer's three triangles with the world's.
+        assert.equal(engine.stats.triangles, triangles + 3, what);
         if (gl !== null) assert.equal(counts.filter((c) => c === 9).length, 1, `${what}: the layer is drawn once: ${counts}`);
         assert.deepEqual(fake?.misuse ?? gl!.misuse, []);
       } finally { engine.destroy(); fake?.restore(); }

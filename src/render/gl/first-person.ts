@@ -98,7 +98,8 @@ export class GlLayer {
   begin(scene: GlRenderScene, world: Float32Array, mask: number): void {
     const core = this.core;
     core.active = world[F_PROJ + 15] === 0 && (mask & core.bits) !== 0;
-    if (!core.active) return;
+    // The renderer counts the triangles whether or not the layer is drawn.
+    if (!core.active) { core.triangles = 0; return; }
     const dyn = scene.dynamic;
     core.collect(dyn, scene.arena.geometry, world, mask);
     if (core.items === 0 && core.left === 0) { core.active = false; return; }
