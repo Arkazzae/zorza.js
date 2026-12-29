@@ -75,7 +75,7 @@ The exit code is 0 after a conversion, 1 for a file that cannot be converted, an
 | Converted | Not converted |
 | --- | --- |
 | Polygon meshes: positions, normals, the first UV set, the first colour set, a material per polygon | Skeletons, skins, blend shapes and animation |
-| Hierarchy, pivots, rotation orders and geometric transforms | Cameras and lights (their nodes stay) |
+| Hierarchy, pivots, geometric transforms, `Show` and `Visibility`, and, under `RotationActive`, rotation orders and pre- and post-rotations | Cameras and lights (their nodes stay) |
 | Units and axis settings, as one root node `fbx-root` | Further UV and colour sets, tangents, smoothing groups, curves and NURBS |
 | Lambert and Phong diffuse, emissive and opacity; shininess as roughness | Specular colour, ambient colour, reflection, layered textures |
 | Diffuse, emissive and normal map textures in PNG or JPEG, embedded or external | Texture UV transforms, clamping, other image types |

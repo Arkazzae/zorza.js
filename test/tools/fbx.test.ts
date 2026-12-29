@@ -390,3 +390,24 @@ test('names from the file cannot write control characters to the terminal', () =
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(result.stdout + result.stderr, /[\x1b\x07]/);
 });
+
+test('Show hides a node, and rotation order and pre-rotation count only under RotationActive', () => {
+  const template = rec('Definitions', [], [rec('ObjectType', [S('Model')], [
+    rec('PropertyTemplate', [S('FbxNode')], [rec('Properties70', [], [P('Show', 1), P('Visibility', 1), P('RotationActive', 0)])]),
+  ])]);
+  const node = (...props: Rec[]) => importFbx(binaryFbx(7400, [rec('Objects', [], [model(1, 'n', 'Null', props)]), template])).input.nodes.at(-1)!;
+  assert.equal(node(P('Show', 0)).visible, false);
+  assert.equal(node(P('Visibility', 0)).visible, false);
+  assert.equal(node().visible, undefined);
+  // 90 degrees about X, and Lcl Rotation (90, 90, 0): XYZ is the order without the flag, whatever RotationOrder says.
+  const turned = [P('PreRotation', 90, 0, 0), P('PostRotation', 0, 0, 90)];
+  const h = Math.SQRT1_2;
+  near(node(...turned).rotation as number[], [0, 0, 0, 1]);
+  near(node(P('RotationActive', 0), ...turned).rotation as number[], [0, 0, 0, 1]);
+  near(node(P('RotationActive', 1), P('PreRotation', 90, 0, 0)).rotation as number[], [h, 0, 0, h]);
+  const order = [P('RotationOrder', 5), P('Lcl Rotation', 90, 0, 90)];
+  near(node(...order).rotation as number[], node(P('Lcl Rotation', 90, 0, 90)).rotation as number[]);
+  // ZYX turns about Z first: not the XYZ rotation.
+  const active = node(P('RotationActive', 1), ...order).rotation as number[];
+  assert.ok(Math.abs(active[1] - (node(...order).rotation as number[])[1]) > 0.5, String(active));
+});

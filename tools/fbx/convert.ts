@@ -67,7 +67,7 @@ const ORDERS = ['XYZ', 'XZY', 'YZX', 'YXZ', 'ZXY', 'ZYX'];
 const READ_PROPERTIES: Readonly<Record<string, ReadonlySet<string>>> = {
   Model: new Set([
     'RotationOrder', 'PreRotation', 'PostRotation', 'Lcl Translation', 'Lcl Rotation', 'Lcl Scaling', 'RotationOffset',
-    'RotationPivot', 'ScalingOffset', 'ScalingPivot', 'InheritType', 'Visibility', 'GeometricTranslation',
+    'RotationPivot', 'ScalingOffset', 'ScalingPivot', 'InheritType', 'Visibility', 'Show', 'RotationActive', 'GeometricTranslation',
     'GeometricRotation', 'GeometricScaling',
   ]),
   Material: new Set([
@@ -600,12 +600,14 @@ export function importFbx(input: Uint8Array, options: FbxOptions = {}): FbxConve
     const p = model.props, kind = text(model.node.props[2]);
     if (kind === 'Camera' || kind === 'Light') out.losses.add(kind.toLowerCase(), 'not converted; its node stays');
     if (kind === 'NurbsCurve' || kind === 'NurbsSurface' || kind === 'Line') out.losses.add(kind, 'curve and surface geometry is not converted');
-    const order = number(p, 'RotationOrder', 0);
+    // Without RotationActive the FBX SDK turns by `Lcl Rotation` alone, in XYZ order.
+    const active = number(p, 'RotationActive', 0) !== 0;
+    const order = active ? number(p, 'RotationOrder', 0) : 0;
     if (order > 5) out.losses.add(`model '${model.name}'.RotationOrder`, 'spheric order is read as XYZ');
-    const q = quatMul(
-      quatMul(eulerQuat(vector(p, 'PreRotation', 0), 'XYZ'), eulerQuat(vector(p, 'Lcl Rotation', 0), ORDERS[order] ?? 'XYZ')),
-      conjugate(eulerQuat(vector(p, 'PostRotation', 0), 'XYZ')),
-    );
+    const local = eulerQuat(vector(p, 'Lcl Rotation', 0), ORDERS[order] ?? 'XYZ');
+    const q = active
+      ? quatMul(quatMul(eulerQuat(vector(p, 'PreRotation', 0), 'XYZ'), local), conjugate(eulerQuat(vector(p, 'PostRotation', 0), 'XYZ')))
+      : local;
     const own = vector(p, 'Lcl Scaling', 1);
     let s = own;
     const t = vector(p, 'Lcl Translation', 0), roff = vector(p, 'RotationOffset', 0), rp = vector(p, 'RotationPivot', 0);
@@ -645,7 +647,8 @@ export function importFbx(input: Uint8Array, options: FbxOptions = {}): FbxConve
         : addMesh(out, geometry, materials, moved ? { t: gt, q: eulerQuat(gr, 'XYZ'), s: gs } : null, limits, budget);
       meshOf.set(key, mesh);
     }
-    const show = number(p, 'Visibility', 1);
+    // `Show` hides a node outright; `Visibility` is the animatable value beside it.
+    const show = Math.min(number(p, 'Show', 1), number(p, 'Visibility', 1));
     id = out.node({
       name: model.name, parent: parentId, position, rotation: q, scale: s,
       ...(show <= 0 ? { visible: false } : {}), ...(mesh === null ? {} : { mesh }),
