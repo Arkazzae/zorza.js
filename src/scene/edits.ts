@@ -31,7 +31,7 @@ import type { Instance } from './instance.ts';
 import type { MaterialDesc, MeshDesc, NamedMesh, NamedStatic, TextureDesc } from '../scene-contract/content-types.ts';
 import {
   addMaterials, addMeshes, addStatics, addTextures, captureTextureWrite, checkGroup, checkWriteTarget, claim, cloneLedger, release,
-  releaseGroup, removeStatics, replaceMesh, replaceTexture, SCENE_OWNER, updateMesh,
+  releaseGroup, liveMaterial, liveMesh, removeStatics, replaceMesh, replaceTexture, SCENE_OWNER, updateMesh,
   type EditDescChecks, type EditKind, type EditLedger, type LedgerContext, type LiveCounts, type TextureRegion, type TextureSourceLayout,
 } from './edit-ledger.ts';
 import { meshAttributes } from '../scene-contract/edit-plan.ts';
@@ -151,6 +151,11 @@ export interface SceneEdit {
   addMaterials(descs: readonly MaterialDesc[], options?: EditAddOptions): number;
   /** Adds static placements, each in its desc's group (default 0); returns the index of the first. */
   addStatics(descs: readonly StaticInput[]): number;
+  /**
+   * Asks for the programs of [mesh, material] pairs, each by index or name, in a scene made with a list of
+   * SceneOptions.materialPairs: for a combination this edit's meshes and statics do not show. Elsewhere it does nothing.
+   */
+  materialPairs(pairs: readonly (readonly [MeshRef, number | string])[]): void;
   /** Removes a group's statics; its assets stay. */
   removeStatics(group: number): void;
   /** Makes a group an owner of existing assets too, so they outlive another owner's release. */
@@ -409,6 +414,7 @@ type Op =
   | { readonly op: 'addMaterials'; readonly first: number; readonly descs: readonly MaterialDesc[]; readonly owners: readonly number[] }
   | { readonly op: 'addStatics'; readonly first: number; readonly descs: readonly EditStaticDesc[] }
   | { readonly op: 'removeStatics'; readonly group: number }
+  | { readonly op: 'materialPairs'; readonly pairs: readonly (readonly [number, number])[] }
   | { readonly op: 'claim'; readonly group: number; readonly refs: EditIndices }
   | { readonly op: 'release'; readonly refs: EditIndices }
   | { readonly op: 'releaseGroup'; readonly group: number };
@@ -507,6 +513,17 @@ function openEdit(ed: EditorState): SceneEdit {
       grow(r, list.map(d => d.group ?? 0));
       ed.next.static += list.length;
       return first;
+    },
+    materialPairs(pairs) {
+      const l = staging(r, 'materialPairs');
+      const list = listOf(pairs, 'materialPairs').map((pair) => {
+        if (!Array.isArray(pair) || pair.length !== 2) fail('materialPairs: each entry is a [mesh, material] pair');
+        const mesh = meshIndexOf(ed, l, pair[0]), material = resolveMaterial(l, pair[1]);
+        liveMesh(l, mesh, 'materialPairs', ctx);
+        liveMaterial(l, material, 'materialPairs', ctx);
+        return [mesh, material] as const;
+      });
+      r.ops.push({ op: 'materialPairs', pairs: list });
     },
     removeStatics(group) {
       const l = staging(r, 'removeStatics');
@@ -824,6 +841,7 @@ function plan(ed: EditorState, r: EditRecord): void {
     writeTextures: acc.writes.filter(w => !isReleased('textures', w.texture)),
     addStatics: { first: r.base.static, descs: acc.statics },
     removeStatics: sorted(acc.removedStatics),
+    materialPairs: acc.pairs,
     release: released,
   };
   r.next = next;
@@ -846,6 +864,7 @@ interface Accumulator {
   readonly textures: TextureDesc[];
   readonly materials: MaterialDesc[];
   readonly statics: EditStaticDesc[];
+  readonly pairs: (readonly [number, number])[];
   readonly replaceMeshes: Map<number, MeshDesc>;
   /** Mesh updates: the mesh as published, and as the edit leaves it. */
   readonly updates: Map<number, { readonly before: MeshDesc; after: MeshDesc }>;
@@ -859,7 +878,7 @@ interface Accumulator {
 
 function newAccumulator(r: EditRecord): Accumulator & { readonly base: Counters } {
   return {
-    base: r.base, meshes: [], textures: [], materials: [], statics: [], replaceMeshes: new Map(), updates: new Map(), replaceTextures: new Map(), writes: [],
+    base: r.base, meshes: [], textures: [], materials: [], statics: [], pairs: [], replaceMeshes: new Map(), updates: new Map(), replaceTextures: new Map(), writes: [],
     removedStatics: new Set(),
     released: { meshes: new Set(), textures: new Set(), materials: new Set() },
     retained: { meshes: new Set(), textures: new Set(), materials: new Set() },
@@ -912,6 +931,13 @@ function replay(ed: EditorState, r: EditRecord, l: EditLedger, live: LiveCounts 
         acc?.writes.push(w);
         break;
       }
+      case 'materialPairs':
+        for (const pair of o.pairs) {
+          liveMesh(l, pair[0], 'materialPairs', ctx);
+          liveMaterial(l, pair[1], 'materialPairs', ctx);
+          acc?.pairs.push(pair);
+        }
+        break;
       case 'removeStatics':
         for (const i of removeStatics(l, o.group)) acc?.removedStatics.add(i);
         break;

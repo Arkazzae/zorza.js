@@ -40,6 +40,7 @@ import { forgetMesh, markReplaced, refreshMeshRecords } from '../edit-dynamic.ts
 import { addedTextures, changesCuts, checkApplied, uploadedTextureBytes, writeMaterialSlots, type EditField } from '../edit-apply.ts';
 import { freeArenaMesh, markHookRows, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
+import type { Pairs, EditPairs } from '../material-pairs.ts';
 import { checkImpostorEdit } from '../impostor-checks.ts';
 import { checkHeldTextureEdit, checkViewTargetEdit, noteEditedTargets } from '../view-edits.ts';
 import type { HookDef } from '../hook-core.ts';
@@ -229,6 +230,8 @@ function prepareGlUpdates(scene: GlRenderScene, edits: GlEdits, plan: EditPlan):
 
 /** A prepared WebGL 2 edit: what it made, in its own scope, and what publish installs. */
 export interface GlPreparedEdit {
+  /** The pairs the edit compiled for (SceneOptions.materialPairs), counted at its publish. */
+  readonly pairs: EditPairs | null;
   readonly uploadBytes: number;
   readonly spawns: number;
   /** The slices the pages and the meshes went up in, and the longest (EditReport.slices, longestSliceMs). */
@@ -386,11 +389,12 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan, taa: GlEditMov
       signal.throwIfAborted();
     }
     if (meshes !== null) for (const m of meshes.descs) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
+    const pairs = await preparePairs(scene, edits, plan, materials);
     const statics = prepareGlStatics(scene, edits, plan, materials, meshes, slot);
     if (meshes !== null) for (const p of meshes.replaced) uploadBytes += p.desc.vertices.byteLength + p.desc.indices.byteLength;
     uploadBytes += meshes?.streamBytes ?? 0;
     return {
-      uploadBytes, mem, updates: updates.updates, writes: live, regroups, textures, materials, meshes, statics, spawns: statics.length,
+      pairs, uploadBytes, mem, updates: updates.updates, writes: live, regroups, textures, materials, meshes, statics, spawns: statics.length,
       slices: meshes?.slices ?? 1, longestSliceMs: meshes?.longestSliceMs ?? 0,
     };
   } catch (e) {
@@ -501,7 +505,8 @@ async function prepareGlMaterials(
   // The scene's mode is settled: its volumes and irradiance grid sample beside the hook's textures too.
   checkHookTextureBudget(resolved, hookOf, host.programs.hooks.list, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number,
     m => fragmentSamplers(optionsOf(materialFeatures(m, edits.fogSpace, edits.glassFallback), 0, 0, scene.environment.ggx, scene.forwardMode, materialFeatures2(m))), first);
-  const variants = [...forwardVariantsFor({ meshes, materials: resolved }, host, edits.fogSpace, twins, edits.glassFallback, hookOf)];
+  // Under SceneOptions.materialPairs only the pairs the edit asks for compile (preparePairs).
+  const variants = scene.dynamic.pairs !== null ? [] : [...forwardVariantsFor({ meshes, materials: resolved }, host, edits.fogSpace, twins, edits.glassFallback, hookOf)];
   await compileVariants(scene, host, plan.cancellation.signal, variants, `scene edit: materials ${first} to ${first + descs.length - 1}`);
   plan.cancellation.signal.throwIfAborted();
   // Texture sets for full keys the set lacks, at free indices first.
@@ -523,6 +528,31 @@ async function prepareGlMaterials(
   scene.moveUnits?.(`scene edit: materials ${first} to ${first + descs.length - 1}`, groups.map((g) => g.group), slots.map((i) => tables.hookOf[i]));
   if (nextGroup > 1 << KEY_BIND_GROUP_BITS) fail(`scene edit: the live materials would need more than the ${1 << KEY_BIND_GROUP_BITS} texture sets a scene draws`);
   return { indices: slots, free, freeGroups, descs: resolved, tables, n, count, regions, fullKeys, groups };
+}
+
+/**
+ * Every material slot and its hook as the edit leaves them, as on WebGPU (edit-webgpu.ts): a hooked material's words
+ * get its custom programs, the engine's unjitter hook's among them (view-unjitter.ts).
+ */
+function slotMaterials(scene: GlRenderScene, edits: GlEdits, materials: GlPreparedMaterials | null) {
+  const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
+  materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
+  return { all, hookOf: Uint8Array.from(all, (_, i) => hookOfSlot(scene, edits, materials, i)) };
+}
+
+/** SceneOptions.materialPairs: compiles the programs the pairs `plan` asks for need, and returns them for the publish. */
+async function preparePairs(scene: GlRenderScene, edits: GlEdits, plan: EditPlan, materials: GlPreparedMaterials | null): Promise<EditPairs | null> {
+  const pairs = scene.dynamic.pairs as Pairs | null;
+  if (pairs === null) return null;
+  const { first } = plan.addMeshes, firstMaterial = plan.addMaterials.first, host = edits.host;
+  const meshAt = (i: number): MeshDesc => plan.addMeshes.descs[i - first] ?? edits.meshes[i]!;
+  const asked = pairs.ofEdit(plan, meshAt, (i) => (scene.arena.twinGeometry[edits.meshArena[i] ?? -1] ?? -1) >= 0,
+    (c) => materials?.indices[c - firstMaterial] ?? edits.materialSlot[c]!);
+  const { all, hookOf } = slotMaterials(scene, edits, materials);
+  await compileVariants(scene, host, plan.cancellation.signal,
+    [...forwardVariantsFor({ meshes: [], materials: all }, host, edits.fogSpace, undefined, edits.glassFallback, hookOf, undefined, asked)], 'scene edit: materialPairs');
+  plan.cancellation.signal.throwIfAborted();
+  return asked;
 }
 
 /** Compiles `variants` the scene's table lacks, as load work; a failure drops what it started. */
@@ -598,13 +628,9 @@ async function prepareGlMeshes(
   const count = materials?.count ?? scene.materials.count;
   const tables = descs.length > 0 ? buildMeshArena(descs, count).tables : null;
   const own = replacing.map(p => buildMeshArena([p.desc], count).tables);
-  if (tables !== null) {
+  if (tables !== null && scene.dynamic.pairs === null) {
     // The programs the scene's materials, and this edit's, draw the added meshes with (a kind the scene had none of).
-    const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
-    materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
-    // Each live slot's hook as the edit leaves it, as on WebGPU (edit-webgpu.ts): a hooked material's words on the added
-    // meshes get its custom programs, the engine's unjitter hook's among them (view-unjitter.ts).
-    const hookOf = Uint8Array.from(all, (_, i) => hookOfSlot(scene, edits, materials, i));
+    const { all, hookOf } = slotMaterials(scene, edits, materials);
     await compileVariants(scene, host, plan.cancellation.signal, [...forwardVariantsFor({ meshes: descs, materials: all }, host, edits.fogSpace, undefined, edits.glassFallback, hookOf)],
       `scene edit: meshes ${first} to ${first + descs.length - 1}`);
   }
@@ -760,6 +786,10 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
   }
   writeGlRectangles(gl, prepared.writes);
   const m = prepared.materials;
+  // Before the statics are spawned: their pairs are checked against it.
+  if (prepared.pairs !== null) {
+    (scene.dynamic.pairs as Pairs).commit(prepared.pairs, [...(m?.indices ?? []), ...plan.release.materials.map((c) => edits.materialSlot[c]!)], plan);
+  }
   if (m !== null) publishGlMaterials(scene, edits, m, plan);
   const meshes = prepared.meshes, clusters = scene.dynamic.centred?.clusters;
   // A static of a cluster mesh stays at its origin (static-centre.ts).

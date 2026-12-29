@@ -22,6 +22,7 @@ The options of `engine.createScene(content, options)` and the scene's fog, expor
 | `particles` | none | `ParticleKinds` enables `scene.particles` |
 | `volumes` | none | Density boxes (`VolumeDesc`), a list or a record by name. See [Volumetric media](volumes-and-atmosphere.md#volumetric-media). Experimental |
 | `reserveVolumes` | `false` | Glass and `volumeFade` materials read volumes [added while the scene runs](volumes-and-atmosphere.md#adding-a-volume-while-the-scene-runs) |
+| `materialPairs` | `'all'` | `'all'`, or a list of `[mesh, material]` pairs, each by index or name, that limits which programs the scene makes. See [Programs per material](#programs-per-material) |
 | `stretch` | none | Set `stretch: true` on individual meshes or pass `true` here to enable per-axis scale and mirrors on dynamic instances of the meshes given to `createScene`. A mesh that a scene edit adds takes one scale for all axes. Use `'static'` for per-axis placement at load time with uniform-scale spawns. This lets fixed scenes skip unused variants on both backends. Editable scenes retain the full variant set. |
 | `groups` | `false` | `true` loads [groups and tags](scene.md#groups-and-tags) with the scene. |
 | `lines` | `false` | `true` makes what points and lines draw with (WebGPU pipelines, WebGL 2 programs) while the scene loads and enables `scene.createLines`. See [Points and lines](scene.md#points-and-lines) |
@@ -36,6 +37,22 @@ The options of `engine.createScene(content, options)` and the scene's fog, expor
 | `instanceFields` | none | Named floats every instance carries beyond `user`, in order: `{ name: 'f32' \| 'vec2f' \| 'vec3f' \| 'vec4f' \| { type, default? } }`, the last one an `InstanceFieldDesc`, 16 floats at most, each field inside one `vec4f`. `AddOptions.params`, statics and `object.params` set them, and [hooks](shaders-and-hooks.md#portable-shader-hooks) read them, on both backends. With `stretch` too, each instance takes one more `vec4` on the GPU for its ratios |
 
 Capacity options accept whole numbers. `maxInstances` must be positive, and the initial capacities may be zero. Unknown quality tiers and light-culling modes throw an `EngineError`.
+
+## Programs per material
+
+A scene draws a material with one program for each kind of mesh: static or skinned, with or without vertex colours, morph targets and a second UV set. By default (`'all'`) every material gets a program for every kind the content has, so any mesh takes any material. In one game 57 materials on four kinds of meshes made 228 programs, of which 52 drew.
+
+With a list the scene makes programs only for what it places: every mesh's own materials, the material overrides of its statics, and the pairs you name. So `[]` means "only what is placed". Name a pair for a material that you give to a mesh later, with `add`, `setMaterial` or a prefab.
+
+```ts
+const scene = await engine.createScene(content, { materialPairs: [['crate', 'soot'], ['man', 'wet']] });
+```
+
+A program belongs to a material and a kind of mesh, so another mesh of the same kind takes the material too. A pair without a program throws at the call, which names the mesh, the material, the kind and the pair to add. Nothing is compiled late. A name that two meshes or two materials share is refused; use the index.
+
+In an editable scene an edit makes programs for the own materials of the meshes it adds, the overrides of the statics it places, and the pairs that `SceneEdit.materialPairs` names. A material that an edit adds gets none until a mesh, a static or a pair asks for it.
+
+A second visit to a page takes its programs from the browser's cache. To measure what the option saves at a first visit, use a new browser profile. On Linux, also clear the graphics driver's shader cache.
 
 ## Cutoffs
 

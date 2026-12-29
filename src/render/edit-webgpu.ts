@@ -50,6 +50,7 @@ import { CLEARCOAT_TEXTURES, FRAME_GROUP, MATERIAL_GROUP, SPECULAR_TEXTURES } fr
 import { FRAME_VOLUME_FADE } from './forward-frame.ts';
 import { ensureForwardVariants, materialLayoutFor } from './forward-pipelines.ts';
 import { forwardVariantsFor } from './forward-variants.ts';
+import type { Pairs, EditPairs } from './material-pairs.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import {
   buildResolvedMaterialTables, declaresStates, FEATURE_GLASS, materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, optional,
@@ -75,6 +76,8 @@ export const WEBGPU_EDIT_FIELDS: readonly EditField[] = [
 ];
 
 export interface WebGpuPreparedEdit extends PreparedEdit {
+  /** The pairs the edit compiled for (SceneOptions.materialPairs), counted at its publish. */
+  readonly pairs: EditPairs | null;
   /** What the edit made: a child scope of the scene's, adopted by the scene's when the edit publishes. */
   readonly mem: GpuMemory;
   /** The added and replaced textures, at their content indices, with their descriptions. */
@@ -173,16 +176,10 @@ async function prepareMeshes(
   const tables = buildMeshArena(descs, count).tables;
   // The forward variants the scene's materials, and this edit's, draw these meshes with: a mesh of a kind the scene
   // had none of (vertex colours, a skinned layout) needs ones the build did not compile. Load work, inside the mark.
-  const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
-  materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
-  // Each slot's hook as the edit leaves it: a slot this edit gives a material has its hook, not the one a released
-  // material had there, and a slot no live material holds has none. The others keep the set's, which names the engine's
-  // unjitter hook for a material the scene's descriptions give none (view-unjitter.ts).
-  const hooks = scene.materials.hookOf;
-  const added = (i: number): boolean => materials?.indices.includes(i) ?? false;
-  const hookOf = hooks === undefined ? undefined
-    : Uint8Array.from(all, (_, i) => (added(i) ? materials!.tables.hookOf[i] : edits.materials[i] !== undefined ? hooks[i] : 0));
-  const variants = forwardVariantsFor({ meshes: descs, materials: all }, r.forward, edits.fogSpace, undefined, edits.glassFallback, hookOf);
+  // Under SceneOptions.materialPairs only the pairs the edit asks for compile, after this (prepareNow).
+  const slots = slotMaterials(scene, edits, materials);
+  const variants = scene.dynamic.pairs !== null ? []
+    : forwardVariantsFor({ meshes: descs, materials: slots.all }, r.forward, edits.fogSpace, undefined, edits.glassFallback, slots.hookOf);
   beginLoad(r.cache);
   try {
     await ensureForwardVariants(r.forward, variants, scene.frameSet);
@@ -404,7 +401,8 @@ async function prepareMaterials(
   scene.extensionTextures?.check(tables, slots, first);
   checkHookTextureBudget(resolved, hookOf, hooks, r.device.limits.maxSampledTexturesPerShaderStage ?? 16,
     gpuStockTextures(FRAME_GROUP, MATERIAL_GROUP, SPECULAR_TEXTURES, CLEARCOAT_TEXTURES, edits.fogSpace, edits.glassFallback, (scene.frameSet & FRAME_VOLUME_FADE) !== 0), first);
-  const variants = forwardVariantsFor({ meshes, materials: resolved }, r.forward, edits.fogSpace, twins, edits.glassFallback, hookOf);
+  const variants = scene.dynamic.pairs !== null ? []
+    : forwardVariantsFor({ meshes, materials: resolved }, r.forward, edits.fogSpace, twins, edits.glassFallback, hookOf);
   const sp = scene.shadows.viewCount > 0 ? r.shadowPipelines : null, stretched = twins.some((t) => t !== 0);
   beginLoad(r.cache);
   try {
@@ -449,6 +447,40 @@ async function prepareMaterials(
   // The sort keys hold a group's index in KEY_BIND_GROUP_BITS.
   if (nextGroup > 1 << KEY_BIND_GROUP_BITS) fail(`scene edit: the live materials would need more than the ${1 << KEY_BIND_GROUP_BITS} texture sets a scene draws`);
   return { indices: slots, free, freeGroups, grown, descs: resolved, tables, n, fullKeys, groups };
+}
+
+/**
+ * Every material slot and its hook as the edit leaves them. A slot this edit gives a material has that one's hook, not
+ * the one a released material had there, and a slot no live material holds has none. The others keep the set's, which
+ * names the engine's unjitter hook for a material the scene's descriptions give none (view-unjitter.ts).
+ */
+function slotMaterials(scene: RenderScene, edits: SceneEdits, materials: PreparedMaterials | null) {
+  const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
+  materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
+  const hooks = scene.materials.hookOf;
+  const hookOf = hooks === undefined ? undefined
+    : Uint8Array.from(all, (_, i) => (materials?.indices.includes(i) ? materials.tables.hookOf[i] : edits.materials[i] !== undefined ? hooks[i] : 0));
+  return { all, hookOf };
+}
+
+/** SceneOptions.materialPairs: compiles the programs the pairs `plan` asks for need, and returns them for the publish. */
+async function preparePairs(r: Renderer, scene: RenderScene, plan: EditPlan, materials: PreparedMaterials | null): Promise<EditPairs | null> {
+  const pairs = scene.dynamic.pairs as Pairs | null, edits = scene.edits;
+  if (pairs === null || edits === null) return null;
+  const { first } = plan.addMeshes, firstMaterial = plan.addMaterials.first;
+  const meshAt = (i: number): MeshDesc => plan.addMeshes.descs[i - first] ?? edits.meshes[i]!;
+  const asked = pairs.ofEdit(plan, meshAt, (i) => !!edits.twins[i],
+    (c) => materials?.indices[c - firstMaterial] ?? edits.materialSlot[c]!);
+  const { all, hookOf } = slotMaterials(scene, edits, materials);
+  const variants = forwardVariantsFor({ meshes: [], materials: all }, r.forward, edits.fogSpace, undefined, edits.glassFallback, hookOf, undefined, asked);
+  beginLoad(r.cache);
+  try {
+    await ensureForwardVariants(r.forward, variants, scene.frameSet);
+    plan.cancellation.signal.throwIfAborted();
+  } finally {
+    endLoad(r.cache);
+  }
+  return asked;
 }
 
 /** The meshes by content index as `plan` (materials in slots) leaves them. */
@@ -538,6 +570,7 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     const contentOf = contentMaterial(scene, plan, materials);
     const meshes = await prepareMeshes(r, scene, slotted, mem, materials, contentOf);
     signal.throwIfAborted();
+    const pairs = await preparePairs(r, scene, plan, materials);
     // The CPU work from here in slices of plan.budgetMs between frames (edit-slice.ts): statics planned and recorded
     // chunk by chunk, chunks recorded again. Its first slice starts now, after the loading above (textures decoded and
     // uploaded, pipelines compiled, added meshes written), which awaits the GPU and the network and is not timed: a
@@ -562,7 +595,7 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     uploadBytes += meshes.streams?.bytes ?? 0;
     const targetBits = scene.edits === null ? null : editedStaticTargets(scene.dynamic, scene.viewTargets, slotted.addStatics.descs,
       plannedMeshes(scene.edits, slotted), addedMaterials);
-    return { targetBits, uploadBytes, mem, textures, materials, meshes, statics, regrown, updates: updates.writes, writes, slices: slicer.slices, longestSliceMs: slicer.longestMs, spawns: statics?.spawn.length ?? 0 };
+    return { pairs, targetBits, uploadBytes, mem, textures, materials, meshes, statics, regrown, updates: updates.writes, writes, slices: slicer.slices, longestSliceMs: slicer.longestMs, spawns: statics?.spawn.length ?? 0 };
   } catch (e) {
     releaseScope(mem);
     throw e;
@@ -593,6 +626,10 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
     if (edits !== null) delete edits.textures[index];
   }
   const m = prepared.materials;
+  // Before the statics are spawned: their pairs are checked against it.
+  if (prepared.pairs !== null && edits !== null) {
+    (scene.dynamic.pairs as Pairs).commit(prepared.pairs, [...(m?.indices ?? []), ...plan.release.materials.map((c) => edits.materialSlot[c]!)], plan);
+  }
   if (m !== null) {
     if (m.grown !== null) publishGrowth(scene, m.grown, prepared.regrown);
     const set = scene.materials, keys = set.keys!;

@@ -449,7 +449,8 @@ export async function buildGlScene(
   const gl = host.record.gl;
   tools?.streams.checkHookTextureBudget(content.materials, hookOf, host.programs.hooks.list, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),
     m => fragmentSamplers(optionsOf(materialFeatures(m, fog?.space ?? null, glassFallback), 0, 0, environment.ggx, 0, materialFeatures2(m))));
-  const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf, stretchMaterials)];
+  const pairs = opts.materialPairs !== undefined && opts.materialPairs !== 'all' ? new (await import('../material-pairs.ts')).Pairs(opts.materialPairs, content, twins) : undefined;
+  const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf, stretchMaterials, pairs)];
   const roughGlass = glassFallback ? null : roughGlassOf(content);
   const volumeMode = opts.volumes && !glassFallback && fog?.space !== 'srgb'
     ? (await import('./volume-pass.ts')).glVolumeMode(host, content.materials, opts, hookOf, environment.ggx) : 0;
@@ -490,7 +491,7 @@ export async function buildGlScene(
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, forwardMode);
   try {
     if (lineDraw !== null) batch.others.push(...lineDraw.startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
-    const scene = await fillGlScene(host, mem, content, opts, decoder, { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage, lamp, cutoff, clusterCode });
+    const scene = await fillGlScene(host, mem, content, opts, decoder, { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage, lamp, cutoff, clusterCode, pairs });
     return { scene, content, hooks: hookMap };
   } catch (error) {
     dropVariants(host.programs, batch);
@@ -527,13 +528,15 @@ interface GlScenePlan {
   readonly lamp: LoadedLamps | undefined;
   readonly cutoff: import('../cutoff.ts').Cutoffs | null;
   readonly clusterCode: typeof import('./clusters.ts') | null;
+  /** SceneOptions.materialPairs as a list, else undefined. */
+  readonly pairs: import('../material-pairs.ts').Pairs | undefined;
 }
 
 /** The rest of buildGlScene, while its programs compile; a failure leaves the batch to buildGlScene to drop. */
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, decoder: Promise<TextureDecoder>, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage, lamp, cutoff, clusterCode } = plan;
+  const { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage, lamp, cutoff, clusterCode, pairs } = plan;
   const gl = host.record.gl;
   const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder, blocks) : { textures: [], formats: [] };
   checkSceneOpen(mem, 'createScene');
@@ -630,6 +633,7 @@ async function fillGlScene(
     capacity + spawned, capacity + spawnedItems, opts.maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity), host.features,
     stretched ? { arena, listed } : null, spawned, fieldLayout,
   );
+  if (pairs !== undefined) dynamic.pairs = pairs;
   // Morph targets: the deltas in a table, the blocks in another that grows with them (before the statics spawn, so
   // theirs are written with their weights).
   const morph = morphStorage?.createGlMorph(host, mem, content, arena, dynamic) ?? null;

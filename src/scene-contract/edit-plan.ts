@@ -137,6 +137,8 @@ export interface EditPlan {
   readonly addStatics: EditRange<EditStaticDesc>;
   /** Static indices to remove, ascending. */
   readonly removeStatics: readonly number[];
+  /** The [mesh, material] pairs SceneEdit.materialPairs named; a scene without a list of pairs has them all. */
+  readonly materialPairs?: readonly (readonly [number, number])[];
   /** What to free. Nothing the published revision draws or holds refers to these. */
   readonly release: EditIndices;
 }

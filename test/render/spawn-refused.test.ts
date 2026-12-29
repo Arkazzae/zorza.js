@@ -58,6 +58,20 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     } finally { r.end(); }
   });
 
+  test(`${backend}: an add without a program (SceneOptions.materialPairs) takes no slot either`, async () => {
+    const r = await scene({ meshes: [tri('wall', 0, false), tri('other', 2, false)], materials: [...materials, { name: 'flat', unlit: true }], statics: [] }, { materialPairs: [] });
+    try {
+      r.frame();
+      const before = slots(r.scene);
+      assert.throws(() => r.scene.add('wall', { material: 'flat' }), /add \['wall', 'flat'\] to materialPairs/);
+      assert.deepEqual(slots(r.scene), before);
+      r.frame();
+      r.scene.add('wall');
+      assert.deepEqual(slots(r.scene), [before[0] + 1, before[1] + 1]);
+      r.frame();
+    } finally { r.end(); }
+  });
+
   test(`${backend}: after a refused add and a full rebuild, the draw list is that of a scene that never tried`, async () => {
     const drawn = async (tries: boolean) => {
       const r = await scene({ meshes: [tri('wall', 0, false), tri('own', 1, true, 2)], materials, statics: [{ mesh: 1 }] }, { keepMergedSources: true });
