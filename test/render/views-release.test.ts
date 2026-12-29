@@ -93,3 +93,38 @@ test('webgpu: the culling keeps nothing of a released view list', async (t) => {
   assert.deepEqual(kept, kept.map(() => kept[0]));
   assert.deepEqual(fake.misuse, []);
 });
+
+// An edit's statics of glass (WebGPU) or of any kind (WebGL 2) take instance slots, which are not the game's.
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: instancesAlive counts the game's instances through edits that add and release statics`, async (t) => {
+    const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const gl = fake === null ? createFakeGl({ extensions: ['EXT_color_buffer_float'] }) : null;
+    const engine = await createEngine(fake?.canvas ?? new FakeCanvas(gl!.gl, 64, 48).canvas, { backend, tier: 'medium', fixedDt: 1 / 60 });
+    t.after(() => { engine.destroy(); fake?.restore(); });
+    const camera = engine.createCamera();
+    const scene = await engine.createScene({
+      meshes: [quad('wall'), quad('box'), quad('pane', 1)], materials: [{ name: 'grey' }, { name: 'glass', glass: { transmission: 0.9, thickness: 0.1 } }],
+      statics: Array.from({ length: 6 }, (_, i) => ({ mesh: i < 3 ? 0 : 2, position: [i, 0, 0], group: 1 })),
+    }, { editable: true, maxInstances: 100 });
+    let time = 0;
+    const frame = async (): Promise<void> => { engine.frame(scene, camera, time += 16); await settle(); };
+    const publish = async (work: (e: SceneEdit) => void): Promise<void> => {
+      const edit = scene.edit();
+      work(edit);
+      let done = false;
+      const published = edit.commit().finally(() => { done = true; });
+      for (let i = 0; i < 60 && !done; i++) await frame();
+      await published;
+    };
+    for (let i = 0; i < 2; i++) scene.add(1, { position: [i, 1, 0] });
+    await frame();
+    const alive = [scene.instancesAlive];
+    await publish((e) => e.addStatics(Array.from({ length: 5 }, (_, i) => ({ mesh: 2, position: [i, 2, 0], group: 2 }))));
+    alive.push(scene.instancesAlive);
+    await publish((e) => e.removeStatics(2));
+    alive.push(scene.instancesAlive);
+    await publish((e) => e.removeStatics(1));
+    alive.push(scene.instancesAlive);
+    assert.deepEqual(alive, [2, 2, 2, 2]);
+  });
+}

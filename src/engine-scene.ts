@@ -242,8 +242,8 @@ export function wrapScene(
       if (!fx) return fail('addEmitter: declare particle kinds in SceneOptions.particles');
       return fx.addEmitter(kind, options);
     },
-    get instancesAlive() { return st !== null ? st.dyn.alive - st.dyn.reserved : 0; },
-    // The statics a renderer spawned are not the game's instances (DynamicSet.reserved).
+    get instancesAlive() { return st !== null ? st.dyn.alive - st.dyn.statics : 0; },
+    // The slots that hold statics (DynamicSet.statics) are not the game's instances.
     maxInstances: internal.dynamic.maxSlots - 1 - internal.dynamic.reserved,
     generationLimit: internal.dynamic.genLimit,
     exposure: 1,
