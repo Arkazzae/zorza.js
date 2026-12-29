@@ -120,6 +120,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 - `serveFetchPack`
 
+## `zorzajs/first-person`
+
+- `createFirstPersonLayer`
+
 ## `zorzajs/font`
 
 - `parseFont`, `textShapes`
@@ -251,7 +255,7 @@ The package manifest is available as the `default` export of a JSON import.
 
 ## `zorzajs/screen-effects`
 
-- `antialias`, `motionBlur`
+- `ambientOcclusion`, `antialias`, `motionBlur`, `screenReflections`
 
 ## `zorzajs/shadow-slots`
 
