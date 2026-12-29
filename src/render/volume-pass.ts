@@ -86,7 +86,7 @@ export async function createGpuVolumePass(
   const divisor = knobs.msaa === 1 ? 4 : 2;
   const msaa = knobs.msaa > 1;
   const shadowMaps = knobs.shadowCascades > 0;
-  const localShadowMaps = knobs.shadowMapSize > 0 && knobs.shadowCasters > 0;
+  const localShadowMaps = knobs.shadowMapSize > 0 && (lighting.lights.casters ?? knobs.shadowCasters) > 0;
   const sized = checkLightRadii(lighting.lights);
   const fieldVariants = fields.map(field => field.marchVariant(shadowMaps, localShadowMaps, sized));
   const variants = [...new Set(fieldVariants)];

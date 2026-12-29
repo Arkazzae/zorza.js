@@ -139,7 +139,7 @@ export function createGlVolumePass(
     return march;
   }
   const shadowMaps = knobs.shadowCascades > 0;
-  const localShadowMaps = knobs.shadowMapSize > 0 && knobs.shadowCasters > 0;
+  const localShadowMaps = knobs.shadowMapSize > 0 && (lighting.lights.casters ?? knobs.shadowCasters) > 0;
   const sized = checkLightRadii(lighting.lights);
   const fieldVariants = fields.map(field => field.marchVariant(shadowMaps, localShadowMaps, sized));
   // Volumes whose medium is a function (zorzajs/volume-hooks): each adds its block and textures to its march.
