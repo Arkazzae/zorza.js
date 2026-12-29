@@ -64,7 +64,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **[Route finding](../guides/navigation.md)** over a prepared mesh, with doors, one-way links and areas of different cost. The same calls give the same route on every machine.
 - **[Animation](../guides/animation.md).** Directional 2D blends, clips that hold differences, glTF animation pointers, and fewer poses for characters that are small on screen.
 - **[Cloth](../guides/cloth.md).** Curtains, flags and coats with pins, wind and colliders.
-- **[Particles](../guides/particles.md)** take lamps and probes, stand in the shadow of a casting sun, and appear in every camera view. A kind with `forces: true` gives way to [pushes and swirls](../guides/particles.md#dust-that-gives-way) that you set each frame.
+- **[Particles](../guides/particles.md)** take lamps and probes, stand in the shadow of a casting sun, and appear in every camera view. A kind with `forces: true` gives way to [pushes and swirls](../guides/particles.md#dust-that-gives-way) that the game sets.
 - **[Digging](../guides/world-streaming-and-edits.md#digging-marching-cubes-chunks).** `zorzajs/marching-cubes` turns a field into a surface that the game changes.
 - **[Sound in rooms](../guides/audio.md#sound-in-rooms).** Up to eight reverbs with a send for each sound, a distance curve, a low-pass, and your answer to what is blocked.
 
@@ -78,7 +78,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 
 ## Known limits
 
-- **Devices.** The checks of this release ran on one NVIDIA card under Linux. Single pages, ASTC compression among them, also ran on an Apple M5 in Chrome. We have no phone and no Safari to test on.
+- **Devices.** The checks of this release ran on one NVIDIA card under Linux. Single pages, ASTC compression among them, also ran on an Apple M5 in Chrome. Phones and Safari are untested.
 - **WebGPU only.** Occlusion culling, temporal upscaling, ambient occlusion, screen reflections, compute passes and the GPU bake have no WebGL 2 version. A compute pass can bring a CPU function for it.
 - **New and experimental.** Volume hooks and the new options of volumes, GPU global illumination, height maps, surfaces on surfaces, `alphaToCoverage` and `alphaHash`, waters, the first-person layer, wireframes, route finding, marching cubes, HTML in the scene, `fetchPack`, model files, `zorzajs analyze` and `zorzajs fbx`. Their names, defaults and pictures may change in a later minor release.
 - **Waters** are flat: they draw no waterfall and no displaced wave.
