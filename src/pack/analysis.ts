@@ -61,7 +61,7 @@ export interface AnalysisAsset extends AnalysisGeometry {
 /** Each mesh once, however often it is placed. */
 export interface AnalysisMesh extends AnalysisGeometry {
   name: string;
-  /** How often the scene draws it (nodes and instances); 1 in a pack, where placements are already baked. */
+  /** How often the scene draws it (nodes and instances); in a pack 1 for a mesh whose placements are baked into it. */
   placements: number;
   attributes: { name: string; bytes: number }[];
   materials: string[];

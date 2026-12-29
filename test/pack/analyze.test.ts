@@ -6,6 +6,7 @@ import test from 'node:test';
 import { analyzeAsset, formatAnalysis, type AssetAnalysis } from '../../src/pack/analyze.ts';
 import { buildPack, PackError } from '../../src/pack/index.ts';
 import { GltfBuilder, grid, simpleGlb } from './fixtures.ts';
+import { box, copiesGlb } from './shared-fixture.ts';
 import { rgbaPng } from './png-encode.ts';
 
 const png = (side: number, shade: number): Uint8Array => rgbaPng(side, side, new Uint8Array(side * side * 4).fill(shade));
@@ -219,6 +220,54 @@ test('a pack is read by content, with its bytes adding up and the same findings'
   // A flat grid compresses to a fraction of what it decodes to.
   const flat = buildPack([{ file: 'g.glb', bytes: simpleGlb(grid(128)) }]).bytes;
   await assert.rejects(analyzeAsset(flat, { maxBytes: flat.length }), /sections decode to/);
+});
+
+test('a pack that keeps a mesh once counts its copies and holds nothing unused', async () => {
+  const glb = copiesGlb(200);
+  const shared = await run(buildPack([{ file: 'level.glb', bytes: glb, sharedGeometry: true }]).bytes, 'shared.bin');
+  assert.deepEqual(shared.findings, []);
+  assert.equal(sum(shared.breakdown), shared.fileBytes);
+  const stored = sum(shared.breakdown.filter((b) => b.category === 'instancing'));
+  assert.ok(stored > 0 && stored <= 48 * 300, `${stored} bytes of placements`);
+  assert.equal(shared.totals.placedTriangles, (await run(glb)).totals.placedTriangles);
+  assert.ok(!shared.notes.some((n) => n.startsWith('A pack has its placements baked')));
+
+  const g = new GltfBuilder(), wall = g.mesh({ name: 'wall', primitives: [box(g, [0, 0, 0], [1, 2, 1])] });
+  g.scene([0, 1, 2, 3, 4].map((k) => g.node({ name: `wall${k}`, mesh: wall, translation: [k * 3, 0, 0] })));
+  const statics = await run(buildPack([{ file: 'level.glb', bytes: g.glb(), statics: () => ({ group: 1 }) }]).bytes, 'statics.bin');
+  assert.deepEqual(statics.findings, []);
+  assert.deepEqual(statics.meshes.map((m) => m.placements), [5]);
+});
+
+test('texel density of a mesh kept once is that of its largest copy', async () => {
+  // A crate of `size` units under nodes of `scale`: 1 m wide has 1,024 texels a metre, 0.1 m wide 10,240 (limit 8,192).
+  for (const [size, scale, found] of [[0.1, 10, false], [10, 0.01, true]] as const) {
+    const g = new GltfBuilder(), material = textured(g, 'crate', png(1024, 200));
+    const mesh = g.mesh({ name: 'crate', primitives: [{ ...box(g, [0, 0, 0], [size, size, size]), material }] });
+    g.scene([0, 1, 2, 3].map((k) => g.node({ name: `crate${k}`, mesh, translation: [k * 3, 0, 0], scale: [scale, scale, scale] })));
+    const bytes = g.glb();
+    for (const [name, a] of [
+      ['glb', await run(bytes)], ['baked', await run(buildPack([{ file: 'a.glb', bytes }]).bytes, 'a.bin')],
+      ['shared', await run(buildPack([{ file: 'a.glb', bytes, sharedGeometry: true }]).bytes, 'a.bin')],
+    ] as const) assert.equal(ids(a).includes('oversized-texture'), found, `${name}, ${size} units at scale ${scale}`);
+  }
+});
+
+test('a clear coat\'s normal map is estimated as a normal map', async () => {
+  const etc2 = async (material: (g: GltfBuilder, texture: { index: number }) => number): Promise<unknown> => {
+    const g = new GltfBuilder();
+    // The analyzer reads a PNG's header only: colour type 2 has no alpha, and without alpha a normal map takes more.
+    const opaque = png(64, 200);
+    opaque[25] = 2;
+    const m = material(g, { index: g.texture(g.image(opaque, 'image/png', 'bumps')) });
+    g.json.extensionsUsed = ['KHR_materials_clearcoat'];
+    g.scene([g.node({ mesh: g.mesh({ primitives: [{ ...box(g, [0, 0, 0], [1, 1, 1]), material: m }] }) })]);
+    return (await run(g.glb())).textures[0].gpuBytes;
+  };
+  assert.deepEqual(
+    await etc2((g, t) => g.material({ name: 'm', extensions: { KHR_materials_clearcoat: { clearcoatFactor: 1, clearcoatNormalTexture: t } } })),
+    await etc2((g, t) => g.material({ name: 'm', normalTexture: t })),
+  );
 });
 
 test('unreadable and hostile input is refused with a PackError naming the file', async () => {
