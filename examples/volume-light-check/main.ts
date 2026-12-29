@@ -129,9 +129,73 @@ async function run(tier: 'medium' | 'low'): Promise<void> {
   } finally { engine.destroy(); canvas.remove(); }
 }
 
+/** VolumeDesc.lightMask: a masked light leaves the medium as a light whose layer is off does, at load and live. */
+async function masks(tier: 'medium' | 'low'): Promise<void> {
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H; document.body.append(canvas);
+  const engine = await createEngine(canvas, { tier, backend, fixedDt: 1 / 60 });
+  Object.assign(engine.post, { dither: 0, toneMapper: 'none', taa: false });
+  const camera = engine.createCamera({ projection: 'orthographic', height: 4, near: 0.1, far: 20,
+    position: [0, 0, 6], target: [0, 0, 0] });
+  const label = (tier === 'low' ? 'quarter' : 'half') + ' lightMask';
+  const POINT = 1, SPOT = 2, SUN = 4;
+  try {
+    let now = 0, errors = 0, late = 0;
+    const frame = (s: Scene): Pixels => {
+      engine.frame(s, camera, now += 17);
+      errors += engine.stats.gpuErrors; late += engine.stats.lateCompiles;
+      return readCanvas(canvas);
+    };
+    const scene = async (volume: Partial<VolumeDesc>): Promise<Scene> => {
+      const result = await engine.createScene({ meshes: [], lights: [
+        { kind: 'point', position: [-1, 0, 0], color: [1, 0, 0], intensity: 2.2, range: 1.15, layer: 1, channels: POINT },
+        { kind: 'spot', position: [0, 0, 0], direction: [1, 0, 0], color: [0, 0, 1], intensity: 25, range: 3,
+          innerAngle: inner, outerAngle: outer, layer: 2, channels: SPOT },
+        { kind: 'directional', direction: [0, -1, 0], color: [0, 1, 0], intensity: 3, layer: 3, channels: SUN },
+      ] }, { volumes: [{ size: { width: 7, height: 5, depth: 3 }, density: new Uint8Array(105).fill(255),
+        position: [0, 0, 0], halfSize: [2.4, 1.8, 4], medium: { scattering: [1, 1, 1], extinction: sigma }, ...volume }] });
+      result.clearColor.fill(0); result.envIntensity = 0;
+      return result;
+    };
+    const lit = await scene({ localLights: true });
+    const all = frame(lit);
+    /** The picture of the unmasked scene with the lights outside `mask` switched off. */
+    const without = (mask: number): Pixels => {
+      for (const [i, bit] of [POINT, SPOT, SUN].entries()) lit.setLayerIntensity(i + 1, mask & bit ? 1 : 0);
+      return frame(lit);
+    };
+    const differs = (a: Pixels, b: Pixels): number => diffImages(a, b, W).pixels;
+    const loaded = await scene({ localLights: true, lightMask: SPOT | SUN });
+    const atLoad = differs(frame(loaded), without(SPOT | SUN));
+    loaded.destroy();
+    const live = await scene({ localLights: true, lightMask: 0xffffffff });
+    const same = differs(frame(live), all);
+    const changed: number[] = [], seen: number[] = [];
+    for (const mask of [POINT | SPOT, POINT | SUN, SPOT, 0]) {
+      live.volumes[0].lightMask = mask;
+      changed.push(differs(frame(live), without(mask)));
+      seen.push(differs(frame(live), all));
+    }
+    check(`${label}: point, spot and sun by channel`, atLoad === 0 && same === 0 && changed.every(n => n === 0) && seen.every(n => n > 500),
+      { atLoad, everyChannel: same, live: changed.join(), againstAll: seen.join() });
+    // A box without local lights needs nothing at load for the sun.
+    const sunOnly = await scene({});
+    const shining = frame(sunOnly);
+    sunOnly.volumes[0].lightMask = POINT;
+    const dark = frame(sunOnly);
+    let green = 0, left = 0;
+    for (let i = 1; i < dark.length; i += 4) { green = Math.max(green, shining[i]); left = Math.max(left, dark[i]); }
+    check(`${label}: the sun of a box without local lights`, green > 20 && left === 0, { green, left });
+    check(`${label}: no errors or late compiles`, errors === 0 && late === 0, { errors, late });
+    for (const s of [lit, live, sunOnly]) s.destroy();
+  } finally { engine.destroy(); canvas.remove(); }
+}
+
 async function main(): Promise<void> {
   await run('medium');
   await run('low');
+  await masks('medium');
+  await masks('low');
   harness.stats.checks = checks;
   harness.stats.backend = backend;
   finishChecks();

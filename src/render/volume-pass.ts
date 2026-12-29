@@ -76,8 +76,8 @@ export async function createGpuVolumePass(
 ): Promise<GpuVolumes> {
   const { device, cache, knobs } = renderer;
   const coverageEnabled = glass || fade;
-  const fields = descriptors.map((desc) => desc instanceof VolumeField ? desc : new VolumeField(desc, createGpuVolumeDensity(device, store, desc.size),
-    desc.detail === undefined ? null : createGpuVolumeDensity(device, store, desc.detail.size)));
+  const fields = descriptors.map((desc, i) => desc instanceof VolumeField ? desc : new VolumeField(desc, createGpuVolumeDensity(device, store, desc.size),
+    desc.detail === undefined ? null : createGpuVolumeDensity(device, store, desc.detail.size), i));
   const visibility = createVolumeVisibility(fields.length);
   const divisor = knobs.msaa === 1 ? 4 : 2;
   const msaa = knobs.msaa > 1;
@@ -148,7 +148,7 @@ export async function createGpuVolumePass(
     );
     const marching = (variant: number, layout: GPUBindGroupLayout): Promise<GPURenderPipeline> => {
       const kind = `march.${variant}${coverageEnabled ? ".coverage" : ""}`;
-      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled, (variant & 4) !== 0, (variant & 8) !== 0));
+      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled, (variant & 4) !== 0, (variant & 8) !== 0, (variant & 16) !== 0));
       return renderPipeline(cache, `${key}.${kind}`, {
         layout: pipelineLayout(cache, `${key}.${kind}`, [layout]),
         vertex: { module: march, entryPoint: 'vertex' },

@@ -15,6 +15,9 @@ export interface Volume {
   set medium(value: VolumeMedium);
   /** Replace the environment's ambient light in this box (VolumeDesc.ambient); null gives it back. */
   set ambient(value: ArrayLike<number> | null);
+  /** The light channels the box takes (VolumeDesc.lightMask). */
+  get lightMask(): number;
+  set lightMask(value: number);
   /** Change part of the pose, preserving omitted components. */
   set(pose: Partial<VolumePose>): void;
   /** Replace all R8 density bytes or a rectangular region. */
@@ -59,6 +62,8 @@ export function volumeObjects(getStorage: () => VolumeStorage | undefined): Name
       set rotation(value: ArrayLike<number>) { pose.rotation = value; update(); },
       set medium(value: VolumeMedium) { getStorage()!.fields[i].setMedium(value); },
       set ambient(value: ArrayLike<number> | null) { getStorage()!.fields[i].setAmbient(value); },
+      get lightMask(): number { return getStorage()!.fields[i].lightMask; },
+      set lightMask(value: number) { getStorage()!.fields[i].setLightMask(value); },
       set(value) {
         if (value.position !== undefined) pose.position = value.position;
         if (value.halfSize !== undefined) pose.halfSize = value.halfSize;

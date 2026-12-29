@@ -35,6 +35,7 @@ Each entry of `SceneOptions.volumes` is a `VolumeDesc`. Box indices follow decla
 | `ambient` | the environment's | Ambient light of the medium, linear RGB, each 0 or more; see [Ambient light in a room](#ambient-light-in-a-room) |
 | `localLightShadows` | `false` | Point and spot lights that hold a shadow view cast it in the medium. Needs `localLights: true` |
 | `glass` | `false` | Carries the volume through refracting glass in this scene |
+| `lightMask` | every channel | The light channels the box takes; see [Which lights reach a box](#which-lights-reach-a-box) |
 
 | `VolumeMedium` field | Default | Range and effect |
 | --- | --- | --- |
@@ -58,7 +59,8 @@ A bad descriptor throws `EngineError` when the scene is built:
 - `volume localLightSteps requires localLights: true`, and `volume localLightSteps must be an integer in [1, 64]`;
 - `volume localLightShadows requires localLights: true`;
 - `volume ambient must be three finite linear RGB values, each 0 or more`;
-- `volume grid dimensions must be positive integers within the device texture limit`.
+- `volume grid dimensions must be positive integers within the device texture limit`;
+- `volume smoke: lightMask must be an integer from 0 to 4294967295`, with the box's name or index.
 
 `scene.volumes[i].write(bytes)` replaces the full density. `scene.volumes[i].write(bytes, region)` writes a box of texels from a `Uint8Array`. The region has `x`, `y`, `z`, `width`, `height` and `depth`, and can specify `byteOffset`, `bytesPerRow` and `bytesPerSlice`. Extents and strides are checked before uploading. `scene.volumes[i].set(pose)` and `scene.volumes[i].medium = medium` update the box between frames.
 
@@ -72,6 +74,23 @@ The volume pass stops each ray at opaque surfaces. It lights the medium with the
 - `volumeFade: true` on a blended material or a particle kind fades and scatters it through the volume in front of it.
 
 For narrow point or spot lights in dense fog, set `localLights: true, localLightSteps: 24` on that box. More steps give sharper beams, at the cost of more light evaluations. A ray that turns opaque early stops before it uses every step. The count leaves the density march, directional shadows, resolution and temporal filter unchanged.
+
+#### Which lights reach a box
+
+A box takes the first directional light and, with `localLights`, every point and spot light in range. Without `receiveShadows` the sun reaches it through walls. From 0.9.0, `lightMask` picks the lights of a box by their `channels`, bit i for channel i, as the [`lightMask` of an instance](scene.md) does.
+
+```ts
+const gas = { size, position: [0, -2, 0], halfSize: [3, 1.5, 3], medium, density, localLights: true,
+  lightMask: 0b10 }; // lamps on channel 1; the sun keeps channel 0
+const scene = await engine.createScene(content, { volumes: { gas } });
+scene.volumes.gas.lightMask = 0; // no light at all: only emission and ambient light remain
+```
+
+- A light reaches the medium when `channels & lightMask` is not 0. A box without a `lightMask` takes every light.
+- The mask does not change the ambient light. For a closed room, set `ambient` too.
+- A directional light outside the mask leaves the box without a sun. No other directional light takes its place.
+- Set `lightMask` on the `Volume` between frames. No shader is compiled.
+- In a box with `localLights`, give `lightMask` in the `VolumeDesc` if you will change it later; `0xffffffff` keeps every light. Without it, a later change throws.
 
 #### Ambient light in a room
 

@@ -19,7 +19,7 @@ const localShadow = /* wgsl */ `fn volumeLocalShadow(info: vec4u, world: vec3f, 
 
 // Beer-Lambert transport in steps that follow the grid texels a ray crosses. Distances along the normalised world
 // ray are in metres even after transforming the ray into the density box.
-export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false, coverage = false, sampledLocal = false, localShadows = false): string {
+export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false, coverage = false, sampledLocal = false, localShadows = false, masked = false): string {
   const opaque = multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d';
   const lighting = shadows || localLights ? FRAME_WGSL + LIGHTS_WGSL + '@group(0) @binding(7) var<uniform> frame: Frame;\n' : '';
   const cascadeCode = shadows || localShadows ? /* wgsl */ `
@@ -55,7 +55,7 @@ ${localShadows ? localShadow : ''}fn volumeLocalLights(world: vec3f, viewRay: ve
   for (var i = 0u; i < range.y; i++) {
     var index = range.x + i;
     if (frame.clusterDims.w != 0u) { index = clusterLights[index]; }
-    let light = localLightRecords[index];
+    let light = localLightRecords[index];${masked ? '\n    if ((light.info.w & (u32(volume.ambient.y) | (u32(volume.ambient.z) << 16u))) == 0u) { continue; }' : ''}
     let delta = light.posRange.xyz - world;
     let d2 = max(dot(delta, delta), 1e-4);
     let r2 = light.posRange.w * light.posRange.w;

@@ -52,7 +52,15 @@ export interface VolumeDesc extends VolumePose {
   ambient?: ArrayLike<number>;
   /** Enable volume transport through refracting glass in this scene. */
   glass?: boolean;
+  /**
+   * The light channels this box takes, bit i for channel i, as an instance's lightMask: a light reaches the medium when
+   * `channels & lightMask` is not 0. It holds for the sun and, with localLights, for point and spot lights, whose shader
+   * reads it only in a box that was made with a lightMask. Default: every channel.
+   */
+  lightMask?: number;
 }
+
+const ALL_LIGHTS = 0xffffffff;
 
 /** @experimental */
 export interface VolumeDetail {
@@ -122,11 +130,18 @@ export class VolumeField<Texture extends DensityWriter> {
   /** Grid texels per box unit on each axis over the texels along the grid's diagonal (writeVolumeParameters). */
   readonly chord = new Float32Array(3);
   readonly name?: string;
+  /** VolumeDesc.lightMask. */
+  lightMask = ALL_LIGHTS;
+  /** Whether the march tests each point and spot light against lightMask (march variant 16). */
+  readonly maskLocal: boolean;
+  /** Names the box in errors. */
+  private readonly label: string;
   readonly halfSize = new Float64Array(3);
   readonly rotation = new Float64Array(4);
 
-  constructor(desc: VolumeDesc, density: Texture, detail: Texture | null = null) {
+  constructor(desc: VolumeDesc, density: Texture, detail: Texture | null = null, index = 0) {
     this.name = desc.name;
+    this.label = `volume ${desc.name ?? index}`;
     this.density = density;
     this.detail = detail;
     const { width, height, depth } = desc.size, diagonal = Math.hypot(width, height, depth);
@@ -145,6 +160,16 @@ export class VolumeField<Texture extends DensityWriter> {
     this.setPose(desc);
     this.setMedium(desc.medium);
     this.setAmbient(desc.ambient);
+    this.maskLocal = this.localLights && desc.lightMask !== undefined;
+    if (desc.lightMask !== undefined) this.setLightMask(desc.lightMask);
+  }
+
+  setLightMask(value: number): void {
+    if (!(Number.isInteger(value) && value >= 0 && value <= ALL_LIGHTS)) fail(`${this.label}: lightMask must be an integer from 0 to ${ALL_LIGHTS}`);
+    if (this.localLights && !this.maskLocal && value !== ALL_LIGHTS) {
+      fail(`${this.label}: its point and spot lights read a lightMask only when the VolumeDesc has one; give lightMask there to change it later`);
+    }
+    this.lightMask = value;
   }
 
   setAmbient(value: ArrayLike<number> | null | undefined): void {
@@ -154,10 +179,10 @@ export class VolumeField<Texture extends DensityWriter> {
     this.ownAmbient = own;
   }
 
-  /** Both backends specialize cascades (1), local lights (2), independent local samples (4) and local shadows (8). */
+  /** Both backends specialize cascades (1), local lights (2), independent local samples (4), local shadows (8), mask (16). */
   marchVariant(shadowMaps: boolean, localShadowMaps = false): number {
     return (shadowMaps && this.receiveShadows ? 1 : 0) | (this.localLights ? 2 : 0) | (this.localLightSteps > 0 ? 4 : 0)
-      | (localShadowMaps && this.localLightShadows ? 8 : 0);
+      | (localShadowMaps && this.localLightShadows ? 8 : 0) | (this.maskLocal ? 16 : 0);
   }
 
   setPose(pose: VolumePose): void {
