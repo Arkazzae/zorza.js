@@ -31,13 +31,7 @@ export async function openGlLobes(
   content: ResolvedContent, gl: WebGL2RenderingContext | null, opts: SceneOptions, glassFallback: boolean, custom: boolean,
 ): Promise<ResolvedContent> {
   const states = await import('../material-states.ts');
-  if (content.materials.some(states.declaresStates)) {
-    const [text, maps] = await Promise.all([import('../../../shaders/gl/material-states.glsl.ts'), import('./material-states.ts')]);
-    useStates(states.STATES);
-    const glsl = (fragment: string, word2: number, multisampled?: boolean): string =>
-      text.forwardStatesGlsl(fragment, word2, multisampled, states.STATES.render!.of(word2)?.mode);
-    Object.assign(states.STATES, { glsl, vertex: text.bumpVertexGlsl, bind: text.bindStates, glMaps: maps.glStateMaps });
-  }
+  if (content.materials.some(states.declaresStates)) await openGlStates();
   const lobes = declaresLobes(content), volumes = !!opts.volumes?.length;
   if (lobes) useLobes(LOBES);
   // The fit validates the materials, which for a coated one needs the coat's code.
@@ -58,8 +52,19 @@ export async function openGlLobes(
   return content;
 }
 
+/** As ../lobes.ts openGpuStates, with the GLSL, its binding and the maps of a material. */
+export async function openGlStates(): Promise<void> {
+  const [{ STATES }, text, maps] = await Promise.all([
+    import('../material-states.ts'), import('../../../shaders/gl/material-states.glsl.ts'), import('./material-states.ts'),
+  ]);
+  const glsl = (fragment: string, word2: number, multisampled?: boolean): string =>
+    text.forwardStatesGlsl(fragment, word2, multisampled, STATES.render!.of(word2)?.mode);
+  Object.assign(STATES, { glsl, vertex: text.bumpVertexGlsl, bind: text.bindStates, glMaps: maps.glStateMaps });
+  useStates(STATES);
+}
+
 /** How many textures the fragment stage samples for `m` as it would be drawn on WebGL 2. */
-function glTextures(m: MaterialDesc, fog: FogSpace | null, glassFallback: boolean, custom: boolean, volumes: boolean): number {
+export function glTextures(m: MaterialDesc, fog: FogSpace | null, glassFallback: boolean, custom: boolean, volumes: boolean): number {
   const word = materialFeatures(m, fog, glassFallback);
   // With the two textures of a volumetric fade where the material can take one (volume-pass.ts).
   return fragmentSamplers(optionsOf(word, 0, 0, custom, 0, materialFeatures2(m)))

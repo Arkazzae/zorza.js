@@ -11,7 +11,7 @@ import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '..
 import { COAT } from './coat.ts';
 import { LOBES } from './lobes.ts';
 import { statesInUse, useLobes } from './material-family.ts';
-import { declaresStates } from './material-states.ts';
+import { checkStates, declaresStates } from './material-states.ts';
 import type { EditHooks } from './backend.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import { coatCode, declaresCoat, declaresOptional, materialFeatures } from './materials.ts';
@@ -62,8 +62,9 @@ export const editDescChecks = (hooks: EditHooks = NO_HOOKS) => ({
     if (declaresCoat(desc)) coatCode.m ??= COAT;
     if (declaresOptional(desc)) {
       useLobes(LOBES);
-      // The states' texts load with a scene build (lobes.ts openGpuLobes), which an edit does not do yet.
-      if (declaresStates(desc) && !statesInUse()) fail(`material ${index} (${desc.name}): an edit can add an occlusion map, a bump map, alphaToCoverage or a depth state only to a scene built with a material that has one of them`);
+      // Until the edit's prepare has loaded the states' family (openGpuStates, openGlStates), validateMaterial does not
+      // reach their checks, and staging is synchronous.
+      if (declaresStates(desc) && !statesInUse()) checkStates(desc, `material ${index} (${desc.name})`, textureCount);
     }
     const m = resolveMaterial(desc, index);
     validateMaterial(m, index, textureCount);

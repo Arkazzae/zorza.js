@@ -19,7 +19,7 @@ import { MATERIAL_FLOATS } from './material-layout.ts';
 import {
   materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, type MaterialSet, type MaterialTables,
 } from './materials.ts';
-import { markAllParams, withCapacity } from './material-options.ts';
+import { markAllParams, withCapacity, withRegions } from './material-options.ts';
 import { makeMaterialGroup, type MaterialGroupContext } from './materials-webgpu.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import type { PreparedMeshes } from './edit-arena.ts';
@@ -28,6 +28,8 @@ import type { PreparedMeshes } from './edit-arena.ts';
 export interface GrownMaterials {
   /** The slots of the grown set: the stride of its parameter regions. */
   readonly count: number;
+  /** Its parameter regions: more than the set's where an edit added the first material of the states family. */
+  readonly regions: number;
   readonly params: GPUBuffer;
   /** Every group at its index: those live materials draw with made again on `params`, the others as they were (bound by nothing). */
   readonly bindGroups: readonly GPUBindGroup[];
@@ -55,15 +57,15 @@ export const grownCount = (count: number, needed: number): number => Math.max(2 
  * made again would not have the full key the set keeps for it.
  */
 export function growMaterialGroups(
-  r: Renderer, scene: RenderScene, mem: GpuMemory, count: number, tables: MaterialTables, live: readonly number[],
+  r: Renderer, scene: RenderScene, mem: GpuMemory, count: number, regions: number, tables: MaterialTables, live: readonly number[],
   ctx: Omit<MaterialGroupContext, 'params'>,
 ): GrownMaterials {
   const set = scene.materials, edits = scene.edits!;
-  const regions = set.data.length / (MATERIAL_FLOATS * set.count), bytes = regions * count * MATERIAL_FLOATS * 4;
+  const bytes = regions * count * MATERIAL_FLOATS * 4;
   const limit = r.device.limits.maxStorageBufferBindingSize;
   if (bytes > limit) fail(`scene edit: ${count} material slots need a ${bytes}-byte parameter buffer, past the device's ${limit}`);
   // At the set's own count (a texture replaced, RFC 22 replaceTextures) the groups are made again on its buffer.
-  const params = count === set.count ? set.params : createBuffer(r.device, mem, 'material params', bytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+  const params = count === set.count && regions * count * MATERIAL_FLOATS === set.data.length ? set.params : createBuffer(r.device, mem, 'material params', bytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
   const bindGroups = [...set.bindGroups], shadowBindGroups = [...set.shadowBindGroups];
   const plainGroups = new Map<string, GPUBindGroup>(), made = new Set<number>(), full: MaterialGroupContext = { ...ctx, params };
   for (const s of live) {
@@ -78,12 +80,15 @@ export function growMaterialGroups(
     bindGroups[g] = group.group;
     shadowBindGroups[g] = group.plain;
   }
-  return { count, params, bindGroups, shadowBindGroups, plainGroups };
+  return { count, regions, params, bindGroups, shadowBindGroups, plainGroups };
 }
 
-/** The per-material tables of `set` widened to `count` slots (its parameter regions at that stride), from what they hold now. */
-export function widenedTables(set: MaterialSet<GPUBuffer, GPUBindGroup>, count: number): Partial<MaterialSet<GPUBuffer, GPUBindGroup>> {
-  const t = withCapacity(set as unknown as MaterialTables, set.count, count);
+/**
+ * The per-material tables of `set` widened to `count` slots (its parameter regions at that stride) and to `regions`
+ * regions, from what they hold now.
+ */
+export function widenedTables(set: MaterialSet<GPUBuffer, GPUBindGroup>, count: number, regions: number): Partial<MaterialSet<GPUBuffer, GPUBindGroup>> {
+  const t = withRegions(withCapacity(set as unknown as MaterialTables, set.count, count), count, regions);
   const bindGroupOf = new Uint16Array(count);
   bindGroupOf.set(set.bindGroupOf);
   return {
@@ -141,7 +146,7 @@ export async function encodeChunksAgain(
  */
 export function publishGrowth(scene: RenderScene, grown: GrownMaterials, chunks: readonly RegrownChunk[]): void {
   const set = scene.materials as Mutable<MaterialSet<GPUBuffer, GPUBindGroup>>, old = set.params, grows = grown.params !== old;
-  if (grows) Object.assign(set, widenedTables(set, grown.count), { params: grown.params });
+  if (grows) Object.assign(set, widenedTables(set, grown.count, grown.regions), { params: grown.params });
   set.bindGroups.splice(0, set.bindGroups.length, ...grown.bindGroups);
   set.shadowBindGroups.splice(0, set.shadowBindGroups.length, ...grown.shadowBindGroups);
   set.plainGroups?.clear();

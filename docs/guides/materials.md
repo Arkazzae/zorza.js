@@ -57,7 +57,7 @@ const leaf: MaterialDesc = { name: 'leaf', alphaMode: 'mask', alphaToCoverage: t
 
 It works on the tiers that multisample (`medium` and up). On `low`, which has one sample, the edge is the plain cut-off. Shadows, the depth passes and outlines keep the plain cut-off. On WebGL 2 over a transparent canvas, the pixels of the edge also let more of the page through than their coverage alone would.
 
-`createScene` refuses the field in another mode, on glass, and on a hooked, shader-definition or impostor material. `Scene.edit` can add such a material only to a scene that was built with one, or with a separate occlusion or height map.
+`createScene` refuses the field in another mode, on glass, and on a hooked, shader-definition or impostor material. An edit can add such a material to any editable scene.
 
 ### Paint and stamps that lie on a surface
 

@@ -61,6 +61,8 @@ import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget, gpuStockTe
 import type { HookDef } from './hook-core.ts';
 import { prepareHookStreams, publishHookStreams, releasePageStreams } from './edit-hook-streams.ts';
 import { checkImpostorEdit } from './impostor-checks.ts';
+import { fitStateMaps, gpuTextures, openGpuStates } from './lobes.ts';
+import { declaresStates } from './material-states.ts';
 import { checkViewTargetEdit, editedStaticTargets, noteEditedStatics, noteEditedTargets } from './view-edits.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */
@@ -307,7 +309,7 @@ export function materialsAfter(set: MaterialSet<GPUBuffer, GPUBindGroup>, m: Pre
     shadowBindGroups[g.index] = g.plain;
   }
   // Its tables: copies, at the grown stride when the set grows.
-  const tables = grown !== null ? widenedTables(set, grown.count) : {
+  const tables = grown !== null ? widenedTables(set, grown.count, grown.regions) : {
     data: set.data.slice(), featuresOf: set.featuresOf.slice(), features2Of: set.features2Of.slice(), bindGroupOf: set.bindGroupOf.slice(), alphaOf: set.alphaOf.slice(),
     doubleSidedOf: set.doubleSidedOf.slice(), uvFold: set.uvFold.slice(), uv: set.uv.slice(), uvBakeOf: set.uvBakeOf.slice(), names: [...set.names],
     animatedOf: set.animatedOf.slice(), unseen: set.unseen.slice(), unseenIdentity: set.unseenIdentity.slice(),
@@ -335,8 +337,17 @@ async function prepareMaterials(
   const edits = scene.edits ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
   const set = scene.materials;
   // A lobe material takes what a stage has left of textures, as at createScene.
-  const given = descs.map((d, k) => resolveMaterial(d, first + k));
+  // The first material of the process with a map or a state of the states family: its code and texts, as a build loads them.
+  const states = descs.some(declaresStates);
+  if (states) {
+    await openGpuStates();
+    plan.cancellation.signal.throwIfAborted();
+  }
+  let given = descs.map((d, k) => resolveMaterial(d, first + k));
   const textureCount = Math.max(scene.textures.length, ...added.map((t) => t.index + 1));
+  if (states) {
+    given = fitStateMaps(given, m => gpuTextures(m, edits.fogSpace, edits.glassFallback, scene.volumes !== undefined), r.device.limits.maxSampledTexturesPerShaderStage ?? 16, first);
+  }
   const resolved = optional.m?.fitGpu?.(given, textureCount, edits.fogSpace, edits.glassFallback, scene.volumes !== undefined, r.device, first) ?? given;
   // Their slots: the lowest a released material gave back, then past the last slot in use.
   const free = [...edits.freeMaterialSlots].sort((a, b) => b - a);
@@ -358,10 +369,12 @@ async function prepareMaterials(
   const lacksRoom = (t: MaterialTables, count: number): boolean =>
     t.data.length / (MATERIAL_FLOATS * count) > setRegions;
   const lacks = lacksRoom(tables, n);
+  // The states' blocks lie past every other region, so a set built without them grows: the regions it has stay in place.
+  const regions = states ? Math.max(setRegions, tables.data.length / (MATERIAL_FLOATS * n)) : setRegions;
   for (const [k, m] of resolved.entries()) {
     const i = slots[k], why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
       // The tables answer for all of them: the message names the material that needs the room, by its own.
-      : lacks && lacksRoom(buildResolvedMaterialTables([m], textures.length, edits.fogSpace, edits.glassFallback, false, edits.hooks), 1)
+      : lacks && !declaresStates(m) && lacksRoom(buildResolvedMaterialTables([m], textures.length, edits.fogSpace, edits.glassFallback, false, edits.hooks), 1)
         ? 'needs parameter regions the scene was built without' : null;
     if (why !== null) fail(`scene edit: material ${first + k} (${m.name}) ${why}; add it at createScene`);
   }
@@ -387,7 +400,8 @@ async function prepareMaterials(
   try {
     const jobs: (Promise<unknown> | undefined)[] = [ensureForwardVariants(r.forward, variants, scene.frameSet)];
     if (sp !== null) for (const id of new Set(hookOf)) if (id !== 0 && hooks[id]!.castShadows) jobs.push(ensureShadowHook(sp, hooks[id]!, stretched));
-    if (hookOf.some((id) => id !== 0 && hooks[id]!.vertex)) jobs.push(r.post.taa?.forScene(scene));
+    // A vertex hook's movers, and those of a render state the page had not met.
+    if (states || hookOf.some((id) => id !== 0 && hooks[id]!.vertex)) jobs.push(r.post.taa?.forScene(scene));
     await Promise.all(jobs);
     plan.cancellation.signal.throwIfAborted();
   } finally {
@@ -400,8 +414,8 @@ async function prepareMaterials(
   };
   // Past the set's room: a grown one, every group its live materials draw with made again on its buffer.
   const live = edits.materials.flatMap((m, s) => (m === undefined ? [] : [s]));
-  const grown = n > set.count || plan.replaceTextures.length > 0
-    ? growMaterialGroups(r, scene, mem, n > set.count ? grownCount(set.count, n) : set.count, tables, live, base) : null;
+  const grown = n > set.count || regions > setRegions || plan.replaceTextures.length > 0
+    ? growMaterialGroups(r, scene, mem, n > set.count ? grownCount(set.count, n) : set.count, regions, tables, live, base) : null;
   const ctx: MaterialGroupContext = { ...base, params: grown?.params ?? set.params };
   const keys = set.keys ?? fail('scene edit: the material set keeps no keys');
   const plain = grown?.plainGroups ?? new Map(set.plainGroups ?? []);
