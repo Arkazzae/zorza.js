@@ -6,6 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, impostorQuad, lookAt, type Engine, type EngineOptions, type IrradianceGridDesc, type SceneContent, type SceneInput, type SceneOptions } from '../../src/engine.ts';
 import type { ParticleKindDesc } from '../../src/fx/particles.ts';
@@ -19,7 +20,7 @@ import type { LowLimits } from '../../src/render/gl/low-limits.ts';
 import { GL_VOLUME_FADE, GL_VOLUME_GLASS, optionsOf } from '../../src/render/gl/programs.ts';
 import type { GlRenderScene } from '../../src/render/gl/scene.ts';
 import { moverSamplers } from '../../src/render/gl/taa.ts';
-import { fitGlMaterials } from '../../src/render/gl/unit-fit.ts';
+import { fitGlMaterials, GIVE_WAY } from '../../src/render/gl/unit-fit.ts';
 import {
   forwardFragmentGlsl, forwardFragmentSamplers, forwardVertexGlsl, FRAGMENT_SAMPLERS, MORPH_VERTEX_SAMPLERS, START_FRAGMENT_SAMPLERS, START_UNITS,
   START_VERTEX_SAMPLERS, UNIT_HOOK_TEXTURES,
@@ -474,22 +475,87 @@ test('webgl2 limits: the counted samplers are the ones a program declares, with 
   assert.ok(count(hookDepthGlsl(shadowDepthVertexGlsl({ skinned: false, stretch: false, mask: true, morph: false }, ''), '', hook).vertex) <= START_VERTEX_SAMPLERS + 3);
 });
 
-for (const [field, material, unit] of [['occlusion', { occlusion: { texture: 2 } }, 30], ['bump', { bump: { texture: 2, factor: 0.02 } }, 31]] as const) {
-  test(`webgl2 limits: the ${field} map has a unit of its own, and a context without it refuses the material by name`, async () => {
+for (const [field, material, combined] of [['occlusion', { occlusion: { texture: 2 } }, 30], ['bump', { bump: { texture: 2, factor: 0.02 } }, 31]] as const) {
+  test(`webgl2 limits: the ${field} map has a unit of its own, and a context without it draws the material without the map`, async () => {
     const content = (): SceneContent => ({ meshes: [panel], textures, materials: [{ name: 'mapped', colorTexture: 0, ...material }], statics: [{ mesh: 0 }], lights: [sun] });
     const short = await start({ maxCombinedTextureImageUnits: 28 });
-    await assert.rejects(short.engine.createScene(content()),
-      new RegExp(`material 0 \\(mapped\\) with its ${field} map needs ${unit} combined texture units, and this WebGL 2 context has 28`));
+    await short.engine.createScene(content());
+    assert.deepEqual(short.reports, [`createScene: this WebGL 2 context has 28 texture units in all, so it draws material 0 (mapped) without ${field}`]);
     assert.ok(largestUnit(short.fake) < 28);
-    // An edit that brings one is refused the same way.
+    // An edit that brings one gives it up too.
+    short.reports.length = 0;
     const scene = await short.engine.createScene({ ...content(), materials: [{ name: 'plain' }] }, { editable: true });
     const edit = scene.edit();
     const added = edit.addMaterials([{ name: 'late', colorTexture: 0, ...material }]);
     edit.addStatics([{ mesh: edit.addMeshes([buildMesh({ name: 'more', positions: corners, uvs, indices, material: added })]) }]);
-    await assert.rejects(edit.commit(), new RegExp(`with its ${field} map needs ${unit} combined texture units`));
+    await edit.commit();
+    assert.deepEqual(short.reports, [`scene edit: this WebGL 2 context has 28 texture units in all, so it draws material 1 (late) without ${field}`]);
+    assert.ok(largestUnit(short.fake) < 28);
     short.engine.destroy();
-    const enough = await start({ maxCombinedTextureImageUnits: unit });
+    assert.deepEqual(short.fake.misuse, []);
+    const enough = await start({ maxCombinedTextureImageUnits: combined });
     await enough.engine.createScene(content());
+    assert.deepEqual(enough.reports, []);
     enough.engine.destroy();
   });
 }
+
+/**
+ * Every map an opaque material can have: 6 tables a lit program always reads, colour, normal, ORM and emissive maps,
+ * two specular maps, the coat's three, and the occlusion and height maps of their own: 6 + 4 + 2 + 3 + 2 = 17.
+ */
+const EVERY = {
+  ...FULL, name: 'every', glass: undefined, occlusion: { texture: 2 }, bump: { texture: 2, factor: 0.02 },
+} as const;
+const TAKEN = [
+  'occlusion', 'bump', 'clearcoat.normalTexture', 'clearcoat.roughnessTexture', 'specular.colorTexture', 'specular.strengthTexture',
+  'clearcoat', 'normalTexture', 'ormTexture',
+];
+
+// Units in a fragment stage, and how many of TAKEN have to go: one sampler each, from 17.
+for (const [units, gone] of [[16, 1], [15, 2], [13, 4], [9, 8], [8, 9]] as const) {
+  test(`webgl2 limits: at ${units} units every map of a material gives way in order, the occlusion map first`, async () => {
+    const { fake, engine, reports } = await start({ maxTextureImageUnits: units });
+    const scene = await engine.createScene({ meshes: [panel], textures, materials: [EVERY], statics: [{ mesh: 0 }], lights: [sun] });
+    engine.frame(scene, engine.createCamera(), 0);
+    assert.deepEqual(reports, [`createScene: this WebGL 2 context samples at most ${units} textures in a fragment stage, so it draws `
+      + `material 0 (every) without ${TAKEN.slice(0, gone).join(', ')}`]);
+    assert.equal(Math.max(...programs(fake).map(p => p.fragment)), units, 'filled, not overfilled');
+    assert.equal(engine.stats.gpuErrors, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  });
+}
+
+test('webgl2 limits: at 9 units a normal map stays beside two maps of its own, which go instead', async () => {
+  const { engine, reports } = await start({ maxTextureImageUnits: 9 });
+  await engine.createScene({ meshes: [panel], textures, statics: [{ mesh: 0 }],
+    materials: [{ name: 'two', colorTexture: 0, normalTexture: 1, occlusion: { texture: 2 }, bump: { texture: 2, factor: 0.02 } }] });
+  assert.match(reports.join(), /draws material 0 \(two\) without occlusion$/);
+  engine.destroy();
+});
+
+test('webgl2 limits: on 16 units a material an edit adds gives up its occlusion map, and a volumetric fade takes none', async () => {
+  const { fake, engine, reports } = await start({});
+  const scene = await engine.createScene({ meshes: [panel], textures, materials: [{ name: 'plain' }], statics: [{ mesh: 0 }] }, { editable: true });
+  const edit = scene.edit();
+  edit.addMaterials([EVERY]);
+  await edit.commit();
+  assert.deepEqual(reports, ['scene edit: this WebGL 2 context samples at most 16 textures in a fragment stage, so it draws material 1 (every) without occlusion']);
+  for (const p of programs(fake)) assert.ok(p.fragment <= 16);
+  // A volumetric fade reads two textures more. No map is given up for them: the fade turns off instead.
+  reports.length = 0;
+  const faded = await engine.createScene({ meshes: [panel], textures, materials: [{ ...EVERY, name: 'faded', alphaMode: 'blend', volumeFade: true }] },
+    { volumes: [volume(false)] });
+  assert.match(reports.join(), /draws material 0 \(faded\) without occlusion$/);
+  assert.equal(faded.volumeCaps?.fade, false);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});
+
+test('webgl2 limits: the requirements page lists the maps in the order the engine takes them', () => {
+  const page = readFileSync(new URL('../../docs/start/requirements.md', import.meta.url), 'utf8');
+  const list = page.slice(page.indexOf('### Texture units on WebGL 2')).split('\n').filter(line => /^\d+\. /.test(line));
+  const named = list.slice(0, 9).join('\n').match(/`[^`]+`/g)!.map(name => name.slice(1, -1)).filter(name => name !== 'roughness');
+  assert.deepEqual(named, GIVE_WAY.map(([field]) => field.split(' ')[0]));
+});

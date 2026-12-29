@@ -47,7 +47,7 @@ import {
   buildResolvedMaterialTables, declaresOptional, declaresStates, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR, materialFeatures, materialFeatures2,
   type MaterialSet, type MaterialTables,
 } from '../materials.ts';
-import { declaresLobes, fitStateMaps } from '../lobes.ts';
+import { declaresLobes } from '../lobes.ts';
 import { markAllParams, withCapacity, withRegions } from '../material-options.ts';
 import { MATERIAL_FLOATS } from '../material-layout.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
@@ -423,8 +423,14 @@ async function prepareGlMaterials(
     plan.cancellation.signal.throwIfAborted();
     const setup = { fog: edits.fogSpace, glassFallback: edits.glassFallback, custom: scene.environment.ggx, mode: scene.forwardMode };
     const hookOf = (m: ResolvedMaterial): HookDef | null => (m.hook === undefined ? null : edits.hooks.get(m.hook) ?? null);
-    if (low.tight) resolved = fitGlMaterials(low, host.record, 'scene edit', resolved, first, textureCount, setup, hookOf);
+    resolved = fitGlMaterials(low, host.record, 'scene edit', resolved, first, textureCount, setup, hookOf);
     checkGlHookUnits(low, resolved, first, setup, hookOf);
+  }
+  if (low?.tight !== true && states) {
+    const { fitGlStates } = await import('./lobes.ts');
+    plan.cancellation.signal.throwIfAborted();
+    resolved = fitGlStates(resolved, first, 'scene edit', host.record, edits.fogSpace, edits.glassFallback, scene.environment.ggx,
+      (scene.forwardMode & GL_VOLUME_FADE) !== 0, host.record.gl);
   }
   if (low?.tight !== true && resolved.some(declaresOptional)) {
     // With the 16 units WebGL 2 promises a lobe material still takes what is left of them, as at createScene.
@@ -432,12 +438,6 @@ async function prepareGlMaterials(
     plan.cancellation.signal.throwIfAborted();
     resolved = fitGlLobes(resolved, textureCount, edits.fogSpace, edits.glassFallback, scene.environment.ggx, scene.volumes !== undefined,
       host.record.gl, first);
-  }
-  if (states) {
-    const { glTextures } = await import('./lobes.ts');
-    plan.cancellation.signal.throwIfAborted();
-    resolved = fitStateMaps(resolved, m => glTextures(m, edits.fogSpace, edits.glassFallback, scene.environment.ggx, scene.volumes !== undefined),
-      host.record.gl.getParameter(host.record.gl.MAX_TEXTURE_IMAGE_UNITS) as number, first);
   }
   for (const [k, m] of resolved.entries()) {
     const problem = unsupportedFeatures(materialFeatures(m, edits.fogSpace, edits.glassFallback), materialFeatures2(m));
