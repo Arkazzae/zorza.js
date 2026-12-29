@@ -55,8 +55,6 @@ test('only an object-space height keeps its statics out of merging', () => {
 test('a height map is refused where it cannot be drawn, naming the material', () => {
   const refused = (m: MaterialDesc, message: RegExp): void =>
     assert.throws(() => tables([m]), (e: Error) => e instanceof EngineError && message.test(e.message), message.source);
-  refused({ ...BUMP, glass: { transmission: 1 } }, /^material 0 \(wall\): a bump map cannot be combined with glass/);
-  refused({ ...BUMP, hook: 'h' }, /cannot be combined with a hook/);
   refused({ name: 'm', bump: { texture: 9, factor: 1 } }, /bump\.texture 9 out of range/);
   refused({ name: 'm', bump: { texture: 0 } as never }, /bump\.factor must be a finite number/);
   refused({ name: 'm', bump: { texture: 0, factor: 1, heightSpace: 'view' } as never }, /bump\.heightSpace view/);

@@ -132,7 +132,7 @@ const wall: MaterialDesc = {
 | `uv` | identity | The map's placement, `[a, b, c, d, tx, ty]`. On the first UV set it applies after `uvScaleOffset`. |
 | `sampler` | the material's | Wrapping and filtering of this map. |
 
-Its red channel replaces that of `ormTexture`, scaled by `occlusionStrength`, and darkens ambient and environment light only. It costs one texture and one sampler. `createScene` refuses it on glass, on a hooked, shader-definition or impostor material, and on a mesh without the second UV set when `secondaryUv` lists `'occlusion'`. Its placement cannot be animated, and an unlit material ignores it.
+Its red channel replaces that of `ormTexture`, scaled by `occlusionStrength`, and darkens ambient and environment light only. It costs one texture and one sampler. A material with glass, a hook, a shader definition or an impostor is drawn without it, in `createScene` and in a scene edit, and the console says so once, naming the materials. `createScene` refuses it on a mesh without the second UV set when `secondaryUv` lists `'occlusion'`. Its placement cannot be animated, and an unlit material ignores it.
 
 An edit and a streamed level can bring this map, or a height map, to any editable scene. They add no mesh with a second UV set, so a stream target draws a level's material without such a map on that set and warns once. Over a stage's texture limit, an edit leaves the height map out first, with a warning.
 
@@ -158,7 +158,7 @@ const material: MaterialDesc = {
 
 The height is right under a scale that differs by axis. Statics of a material with an object-space height are drawn instanced, not merged. Where the material also has a normal map, the two are blended by reoriented normal mapping.
 
-The slope is read from four taps one texel apart, or a pixel apart where that is more, and costs one texture and one sampler. `createScene` refuses the field on glass, on a hooked, shader-definition or impostor material, and on a mesh without the second UV set when `secondaryUv` lists `'bump'`. Its placement cannot be animated, and an unlit material ignores it.
+The slope is read from four taps one texel apart, or a pixel apart where that is more, and costs one texture and one sampler. A material with glass, a hook, a shader definition or an impostor is drawn without it, and the console says so. `createScene` refuses the field on a mesh without the second UV set when `secondaryUv` lists `'bump'`. Its placement cannot be animated, and an unlit material ignores it.
 
 ### Material lobes
 
@@ -218,7 +218,7 @@ The film's colour follows the angle of view and the thickness, and is the same f
 
 The environment is read once, about a normal bent along the direction. So its reflection leans the right way but is not smeared along the highlight.
 
-The textures of one material's lobes share one placement, and `createScene` refuses two different ones by name. It refuses a lobe on glass, on a hooked or shader-definition material and on an impostor. An unlit material ignores it.
+The textures of one material's lobes share one placement, and `createScene` refuses two different ones by name. A material with glass, a hook, a shader definition or an impostor is drawn without its lobes, and the console says so. An unlit material ignores them.
 
 Where the material's textures are more than a shader stage samples, it draws without some of them, and the console says so. They go in this order: the diffuse roughness map, the sheen roughness map, the iridescence thickness map, the whole iridescence, the whole anisotropy, the whole sheen.
 

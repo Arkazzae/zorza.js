@@ -125,8 +125,36 @@ function unit(v: unknown, what: string): void {
 }
 
 /**
- * The numbers and textures of a material's lobes (MaterialDesc.sheen, diffuseRoughness), and what a lobe cannot be combined with: an
- * impostor, a hook, a shader definition and glass. An unlit material ignores its lobes, as it does its other lit terms.
+ * The materials as they are drawn. A hooked, shader-definition, glass or impostor material takes no separate occlusion
+ * map, bump map or lobe (sheen, diffuseRoughness, iridescence, anisotropy), and is drawn without them, not refused: a
+ * glTF file or a pack gives them to a material, and the game that adds a hook or glass to it did not ask for them. One
+ * warning names the materials of the call that lose something.
+ */
+export function drawnMaterials<M extends MaterialDesc>(materials: readonly M[]): M[] {
+  const lost: string[] = [];
+  const drawn = materials.map((m) => {
+    // An unlit material draws none of them anyway.
+    if (m.unlit === true || !(m.impostor || m.hook !== undefined || (m as { shader?: unknown }).shader !== undefined || hasGlass(m))) return m;
+    const maps = (['occlusion', 'bump'] as const).filter((slot) => m[slot] != null);
+    const lobes = lobeFeatures(m) === 0 ? [] : lobesOf(m).map(([name]) => name);
+    if (maps.length === 0 && lobes.length === 0) return m;
+    const secondaryUv = m.secondaryUv?.filter((slot) => !(maps as readonly string[]).includes(slot));
+    const kept: Record<string, unknown> = { ...m, secondaryUv: secondaryUv?.length ? secondaryUv : undefined };
+    for (const field of [...maps, ...lobes]) kept[field] = undefined;
+    // development only {
+    lost.push(`'${m.name}' (${[...maps.map((slot) => (slot === 'bump' ? 'bump map' : 'separate occlusion map')), ...lobes].join(', ')})`);
+    // } development only
+    return kept as M;
+  });
+  // development only {
+  if (lost.length > 0) console.warn(`[zorza] a hooked, shader-definition, glass or impostor material is drawn without these: ${lost.join(', ')}`);
+  // } development only
+  return drawn;
+}
+
+/**
+ * The numbers and textures of a material's lobes (MaterialDesc.sheen, diffuseRoughness). An unlit material ignores its
+ * lobes, as it does its other lit terms; what cannot draw them loses them before this (drawnMaterials).
  */
 export function checkLobes(m: MaterialDesc, where: string, textureCount: number): void {
   const s = m.sheen;
@@ -167,9 +195,6 @@ export function checkLobes(m: MaterialDesc, where: string, textureCount: number)
       fail(`${where}: ${name}.uv differs from ${placed[0][0]}.uv, and one placement serves the textures of a material's lobes`);
     }
   }
-  const other = m.impostor ? 'an impostor' : m.hook !== undefined ? 'a hook' : (m as { shader?: unknown }).shader !== undefined ? 'a shader definition'
-    : hasGlass(m) ? 'glass (transmission)' : null;
-  if (other !== null) fail(`${where}: ${lobesOf(m)[0][0]} cannot be combined with ${other}`);
 }
 
 /** The one placement of a material's lobe textures (the first textured lobe's uv), undefined for the identity. */
@@ -277,6 +302,7 @@ export const declaresLobes = (content: { readonly materials: readonly MaterialDe
 export async function openGpuLobes(
   content: ResolvedContent, opts: SceneOptions, fog: FogSpace | null, glassFallback: boolean, device: GPUDevice,
 ): Promise<ResolvedContent> {
+  content = { ...content, materials: drawnMaterials(content.materials) };
   if (content.materials.some(declaresStates)) await openGpuStates();
   const lobes = declaresLobes(content), volumes = !!opts.volumes;
   if (lobes) useLobes(LOBES);

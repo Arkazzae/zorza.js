@@ -436,7 +436,7 @@ function openEdit(ed: EditorState): SceneEdit {
       r.ops.push({ op: 'writeTexture', write: captureTextureWrite(l, index, region, data, layout, ctx) });
     },
     addMaterials(descs, options) {
-      const l = staging(r, 'addMaterials'), list = listOf(descs, 'addMaterials'), owners = ownersOf(options, 'addMaterials'), first = ed.next.material;
+      const l = staging(r, 'addMaterials'), given = listOf(descs, 'addMaterials'), list = ed.checks?.drawn?.(given) ?? given, owners = ownersOf(options, 'addMaterials'), first = ed.next.material;
       addMaterials(l, first, list, owners, ctx);
       r.ops.push({ op: 'addMaterials', first, descs: list, owners });
       grow(r, owners);

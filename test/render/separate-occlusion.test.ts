@@ -49,13 +49,10 @@ test('the parameter block holds the placement, and the secondary flag refuses a 
 });
 
 test('a map is refused where it cannot be drawn, naming the material', () => {
-  refused({ ...AO, glass: { transmission: 1 } }, /^material 0 \(paint\): a separate occlusion map cannot be combined with glass/);
-  refused({ ...AO, hook: 'h' }, /cannot be combined with a hook/);
   refused({ ...AO, occlusion: { texture: 9 } }, /occlusion\.texture 9 out of range/);
   refused({ ...AO, occlusion: { texture: 0, uv: [1, 0, 0] } }, /occlusion\.uv needs 6/);
   refused({ ...AO, occlusion: { texture: 0, channel: 'g' } as never }, /occlusion\.channel is not a field/);
   refused({ ...AO, animatedUv: ['occlusion' as never] }, /animat/);
-  refused({ ...AO, shader: 'mine' } as MaterialDesc, /cannot be combined with a shader definition/);
   refused({ ...AO, alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0, ormTexture: 1, impostor: { grid: 8 } }, /cannot be combined with an impostor|takes no occlusion/);
   // An unlit material has no ambient light: the map is left alone, whatever else the material is.
   assert.equal(materialFeatures2({ ...AO, unlit: true }), 0);
