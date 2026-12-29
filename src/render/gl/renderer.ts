@@ -1096,13 +1096,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         // SplitRequest.show: opaqueColor in place of the scene colour (bloom and depth of field still read the scene).
         bindUnit(0, (shown ?? targets.color!).handle, sceneSampler);
         bindUnit(UNIT_LUT, lut.handle, lutSampler, gl.TEXTURE_3D);
-        if (bloom !== null && bloom.levels.length > 0) {
-          bindUnit(UNIT_BLOOM, bloom.levels[0].handle, sceneSampler);
-          bindUnit(UNIT_EXPOSURE, bloom.state[bloom.current].handle);
-        }
-        if (dof !== null && dof.textures.length > 0) {
-          bindUnit(UNIT_DOF, dof.textures[2].handle, sceneSampler);
-        }
+        // Every sampler the program declares, off or on: a unit left as it was may hold an integer table, and the draw is refused.
+        const glow = bloom?.levels[0];
+        bindUnit(UNIT_BLOOM, (glow ?? white).handle, sceneSampler);
+        bindUnit(UNIT_EXPOSURE, glow ? bloom!.state[bloom!.current].handle : white.handle);
+        bindUnit(UNIT_DOF, (dof?.textures[2] ?? white).handle, sceneSampler);
         if (view === null || display !== null) gl.drawArrays(gl.TRIANGLES, 0, 3);
         else view.present(outputProgram, transparent);
         if (display !== null) {

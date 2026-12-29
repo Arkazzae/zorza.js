@@ -1,6 +1,8 @@
-// WebGL 2's texture completeness on the fake context (OpenGL ES 3.0, 3.8.13), checked at every draw for every sampler the
-// program reads: an integer, unfiltered float32 or comparison-less depth texture under a filtering sampler reads zeros,
-// and a depth comparison must be on exactly for a shadow sampler. A sampler object's parameters replace the texture's.
+// What a WebGL 2 context requires of the textures at a draw, on the fake one, for every sampler the program's text can
+// reach, whether or not this frame's uniforms take that branch: the texture's kind matches the sampler's (a draw with an
+// integer texture under a float sampler is refused), an integer, unfiltered float32 or comparison-less depth texture
+// under a filtering sampler reads zeros (OpenGL ES 3.0, 3.8.13), and a depth comparison is on exactly for a shadow
+// sampler. A sampler object's parameters replace the texture's.
 import { watchPrograms } from '../../src/gpu/gl.ts';
 import { watchGlShapes } from '../../src/gpu/resources-gl.ts';
 import { preprocess } from '../render/glsl-text.ts';
@@ -36,9 +38,10 @@ export function watchCompleteness(fake: ReturnType<typeof createFakeGl>): { prob
   for (let k = 0; k < 32; k++) g[`TEXTURE${k}`] = 0x84c0 + k;
   ['POSITIVE_X', 'NEGATIVE_X', 'POSITIVE_Y', 'NEGATIVE_Y', 'POSITIVE_Z', 'NEGATIVE_Z'].forEach((f, k) => { g[`TEXTURE_CUBE_MAP_${f}`] = 0x8515 + k; });
   const after = (name: string, f: (result: Any, ...a: Any[]) => void): void => { const call = g[name]; g[name] = (...a: Any[]) => { const r = call(...a); f(r, ...a); return r; }; };
-  const unfiltered = new Map<number, [kind: 'integer' | 'float32' | 'depth', name: string]>();
+  const unfiltered = new Map<number, [kind: 'uint' | 'int' | 'float32' | 'depth', name: string]>();
   for (const [kind, names] of [
-    ['integer', ['R8UI', 'R16UI', 'R32UI', 'RG8UI', 'RG16UI', 'RG32UI', 'RGBA8UI', 'RGBA16UI', 'RGBA32UI', 'R8I', 'R16I', 'R32I', 'RG32I', 'RGBA32I']],
+    ['uint', ['R8UI', 'R16UI', 'R32UI', 'RG8UI', 'RG16UI', 'RG32UI', 'RGBA8UI', 'RGBA16UI', 'RGBA32UI']],
+    ['int', ['R8I', 'R16I', 'R32I', 'RG32I', 'RGBA32I']],
     ['float32', ['R32F', 'RG32F', 'RGB32F', 'RGBA32F']],
     ['depth', ['DEPTH_COMPONENT16', 'DEPTH_COMPONENT24', 'DEPTH_COMPONENT32F', 'DEPTH24_STENCIL8', 'DEPTH32F_STENCIL8']],
   ] as const) for (const n of names) unfiltered.set(g[n], [kind, n]);
@@ -81,6 +84,9 @@ export function watchCompleteness(fake: ReturnType<typeof createFakeGl>): { prob
       const linear = param(g.TEXTURE_MAG_FILTER, g.LINEAR) !== g.NEAREST || !(min === g.NEAREST || min === g.NEAREST_MIPMAP_NEAREST);
       const [kind, format] = unfiltered.get(texture.format) ?? [undefined, 'filterable'], shadow = /Shadow$/.test(type);
       const where = `'${program.label}': ${name} on unit ${at} reads '${texture.label}' (${format})`;
+      const wants = /^u/.test(type) ? 'uint' : /^i/.test(type) ? 'int' : shadow ? 'depth' : 'float';
+      const holds = kind === 'uint' || kind === 'int' || (kind === 'depth' && shadow) ? kind : 'float';
+      if (wants !== holds) problems.add(`${where} as a ${type}`);
       if (linear && kind !== undefined && !(kind === 'depth' && compare)) problems.add(`${where} through a filtering sampler`);
       if (kind === 'depth' && compare !== shadow) problems.add(`${where}, comparison ${compare ? 'on' : 'off'} for a ${type}`);
     }
