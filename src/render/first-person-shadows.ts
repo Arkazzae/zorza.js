@@ -14,7 +14,7 @@ import { release } from '../gpu/resources.ts';
 import { createDrawList, pushDraw, DRAW_FIELDS, D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, type DrawList, type DrawResources } from './draw-list.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
 import type { LayerCore } from './first-person-core.ts';
-import { LayerShadowState, LayerShadowViews, MAP_BORDER, MAX_LAYER_MAPS, type LayerShadowSettings } from './first-person-shadow-core.ts';
+import { LayerShadowState, LayerShadowViews, LayerShapes, MAP_BORDER, MAX_LAYER_MAPS, type LayerShadowSettings } from './first-person-shadow-core.ts';
 import { FRAME_NO_SHADOWS } from './forward-frame.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import { FEATURE_INDICES } from './forward-variants.ts';
@@ -45,6 +45,7 @@ class SharedShadows {
   private readonly place: GPUBuffer;
   private readonly placeData = new Float32Array(4);
   private readonly views = new LayerShadowViews();
+  private readonly shapes = new LayerShapes();
   private readonly eye = new Float32Array(3);
   private casters: DrawList = createDrawList(1);
   /** The casters' draw resources, one object with the map's view group put in before each pass. */
@@ -144,13 +145,15 @@ class SharedShadows {
     const r = this.r, scene = this.scene, queue = r.device.queue, frame = r.frame.f32, lights = scene.lights;
     const eye = this.eye;
     eye[0] = frame[F_CAMERA]; eye[1] = frame[F_CAMERA + 1]; eye[2] = frame[F_CAMERA + 2];
-    state.choose(lights, scene.layers, eye, frame[F_TIME], r.post.cuts);
     const floats = lights.count * LIGHT_FLOATS;
     for (let i = 0; i < floats; i++) this.recordFloats[i] = lights.f32[i];
     let solids = 0;
     const list = core.list;
     for (let i = 0; i < core.glassStart; i++) solids += list.data[i * DRAW_FIELDS + D_INSTANCE_COUNT];
-    this.views.build(state, lights, scene.dynamic, core.order, this.depth === null ? 0 : solids, core.bounds, eye, this.side, core.frame, this.recordWords);
+    if (this.depth === null) solids = 0;
+    this.shapes.collect(scene.dynamic, scene.arena, core.order, solids, eye, state.settings);
+    state.choose(lights, scene.layers, eye, frame[F_TIME], r.post.cuts, this.shapes);
+    this.views.build(state, this.shapes, lights, core.bounds, this.side, core.frame, this.recordWords);
     if (floats > 0) queue.writeBuffer(this.records, 0, this.recordFloats, 0, floats);
     if (this.depth !== null) this.draw(encoder, core, state.settings.size);
     if (scene.shadows.viewCount > 0) this.scale(encoder, state, eye);

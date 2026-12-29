@@ -8,10 +8,11 @@
 import { fail } from '../core/assert.ts';
 import * as mat4 from '../core/math/mat4.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
+import type { MeshArena } from './meshes.ts';
 import { TRANSFORM_FLOATS } from './instance-layout.ts';
 import { LIGHT_DIRECTIONAL, LIGHT_FLOATS, LIGHT_SPOT, L_COLOR, L_DIR, L_INFO, L_POS, type LightList } from './lights.ts';
 import { F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS } from './material-layout.ts';
-import { atlasTransform, lightRotation, orthoReverseZ, spotShadowMatrix } from './shadow-math.ts';
+import { atlasTransform, lightRotation, orthoReverseZ, SHADOW_KERNEL_MARGIN } from './shadow-math.ts';
 
 /** The most lamp maps a layer may ask for. */
 export const MAX_LAYER_LAMPS = 4;
@@ -24,6 +25,15 @@ export const MAP_BORDER = 2;
 const NORMAL_BIAS = 1, DEPTH_BIAS = 0.5;
 /** The widest a lamp's view opens: half of 120°. */
 const MAX_HALF_ANGLE = Math.PI / 3;
+/** And with the filter's margin, at most 160°. */
+const MAX_TANGENT = Math.tan((80 * Math.PI) / 180);
+/**
+ * Metres an instance may reach past a lamp, seen from the lamp towards the middle of the casters, for the lamp to get a
+ * map, and to keep the one it has: apart, so that a lamp near the limit does not flicker.
+ */
+const BEHIND = 0.03, BEHIND_HELD = 0.05;
+/** A lamp's near plane at least, in metres: what is nearer to it casts nothing. */
+const MIN_NEAR = 0.01;
 /** A lamp the engine chose keeps its map until another is this much brighter at the eye. */
 const KEEP = 1.3;
 
@@ -55,6 +65,110 @@ export function shadowSettings(options: unknown): LayerShadowSettings {
   return { size, reach, lights, fade };
 }
 
+/** Floats of one shape: centre, three half axes, the radius round the box, whether it casts. */
+const SHAPE = 14, S_PAD = 12, S_CASTS = 13;
+
+/**
+ * The layer's instances as a lamp's view is fitted to them: each the box of its mesh's bounds, turned and scaled with
+ * it, so that the fit is the same whichever way the player faces. A mesh with bounds of its own (MeshDesc.boundsMin,
+ * a hook's maxDisplacement) has a sphere instead or besides.
+ */
+export class LayerShapes {
+  data = new Float32Array(16 * SHAPE);
+  count = 0;
+  /** The mean of the casters' centres, which a lamp's view looks at. */
+  readonly middle = new Float32Array(3);
+  /** The casters' cull spheres in a box (min x, y, z, max x, y, z), which the sun's view goes round; see casts. */
+  readonly box = new Float32Array(6);
+  /** How many of the items cast. */
+  casts = 0;
+
+  /**
+   * Of the first `count` items of the layer's order, its solids; those whose sphere comes within the settings' `reach`
+   * of the eye cast. Allocates only when the layer has more items than ever before.
+   */
+  collect(set: DynamicSet, arena: MeshArena<unknown>, order: Uint32Array, count: number, eye: ArrayLike<number>, settings: LayerShadowSettings): void {
+    if (this.data.length < count * SHAPE) this.data = new Float32Array(2 * count * SHAPE);
+    const out = this.data, inst = set.itemInstance, tr = set.transforms, ratios = set.st?.ratios ?? null, middle = this.middle;
+    const bounds = arena.bounds, aabbs = arena.aabbs, box = this.box, reach = settings.reach;
+    middle.fill(0);
+    box[0] = box[1] = box[2] = Infinity;
+    box[3] = box[4] = box[5] = -Infinity;
+    let casters = 0;
+    for (let n = 0; n < count; n++) {
+      const h = inst[order[n]], o = h * TRANSFORM_FLOATS, m = set.mesh[h], scale = tr[o + 3], at = n * SHAPE;
+      const qx = tr[o + 4], qy = tr[o + 5], qz = tr[o + 6], qw = tr[o + 7];
+      const rx = ratios === null ? 1 : ratios[h * 4], ry = ratios === null ? 1 : ratios[h * 4 + 1], rz = ratios === null ? 1 : ratios[h * 4 + 2];
+      const a = m * 6;
+      let cx = (aabbs[a] + aabbs[a + 3]) * 0.5, cy = (aabbs[a + 1] + aabbs[a + 4]) * 0.5, cz = (aabbs[a + 2] + aabbs[a + 5]) * 0.5;
+      let hx = (aabbs[a + 3] - aabbs[a]) * 0.5, hy = (aabbs[a + 4] - aabbs[a + 1]) * 0.5, hz = (aabbs[a + 5] - aabbs[a + 2]) * 0.5;
+      let pad = 0;
+      const b = m * 4, radius = bounds[b + 3];
+      // Bounds that are not the vertices' box (a skinned mesh's poses): its vertices go where only the sphere says.
+      if (Math.abs(bounds[b] - cx) + Math.abs(bounds[b + 1] - cy) + Math.abs(bounds[b + 2] - cz) + Math.abs(radius - Math.sqrt(hx * hx + hy * hy + hz * hz)) > 1e-4) {
+        cx = bounds[b]; cy = bounds[b + 1]; cz = bounds[b + 2];
+        hx = hy = hz = 0;
+        pad = radius;
+      }
+      pad = (pad + Math.max(0, set.cullRadius[h] - arena.cullRadius[m])) * scale;
+      cx *= scale * rx; cy *= scale * ry; cz *= scale * rz;
+      // The rotation's columns.
+      const xx = 1 - 2 * (qy * qy + qz * qz), xy = 2 * (qx * qy + qz * qw), xz = 2 * (qx * qz - qy * qw);
+      const yx = 2 * (qx * qy - qz * qw), yy = 1 - 2 * (qx * qx + qz * qz), yz = 2 * (qy * qz + qx * qw);
+      const zx = 2 * (qx * qz + qy * qw), zy = 2 * (qy * qz - qx * qw), zz = 1 - 2 * (qx * qx + qy * qy);
+      out[at] = tr[o] + xx * cx + yx * cy + zx * cz;
+      out[at + 1] = tr[o + 1] + xy * cx + yy * cy + zy * cz;
+      out[at + 2] = tr[o + 2] + xz * cx + yz * cy + zz * cz;
+      hx *= scale * rx; hy *= scale * ry; hz *= scale * rz;
+      out[at + 3] = xx * hx; out[at + 4] = xy * hx; out[at + 5] = xz * hx;
+      out[at + 6] = yx * hy; out[at + 7] = yy * hy; out[at + 8] = yz * hy;
+      out[at + 9] = zx * hz; out[at + 10] = zy * hz; out[at + 11] = zz * hz;
+      out[at + S_PAD] = pad;
+      const x = tr[o] - eye[0], y = tr[o + 1] - eye[1], z = tr[o + 2] - eye[2];
+      const sphere = set.cullRadius[h] * scale, casts = Math.sqrt(x * x + y * y + z * z) - sphere <= reach;
+      out[at + S_CASTS] = casts ? 1 : 0;
+      if (!casts) continue;
+      casters++;
+      middle[0] += out[at]; middle[1] += out[at + 1]; middle[2] += out[at + 2];
+      for (let k = 0; k < 3; k++) {
+        box[k] = Math.min(box[k], tr[o + k] - sphere);
+        box[3 + k] = Math.max(box[3 + k], tr[o + k] + sphere);
+      }
+    }
+    this.count = count;
+    this.casts = casters;
+    if (casters > 0) { middle[0] /= casters; middle[1] /= casters; middle[2] /= casters; }
+  }
+}
+
+const axis = new Float64Array(3);
+
+/** The unit way from the position at from[o] to the casters' middle, into `axis`; whether there is one. */
+function aim(shapes: LayerShapes, from: Float32Array, o: number): boolean {
+  const x = shapes.middle[0] - from[o], y = shapes.middle[1] - from[o + 1], z = shapes.middle[2] - from[o + 2];
+  const length = Math.sqrt(x * x + y * y + z * z);
+  if (!(length > 0)) return false;
+  axis[0] = x / length; axis[1] = y / length; axis[2] = z / length;
+  return true;
+}
+
+/**
+ * Into out[0]: how far in front of a lamp at from[o], towards the casters' middle, the nearest of the layer is, in
+ * metres, negative where an instance reaches past the lamp. Infinity for a layer of nothing.
+ */
+export function lampNear(out: Float64Array, shapes: LayerShapes, from: Float32Array, o: number): void {
+  out[0] = Infinity;
+  if (shapes.count === 0) return;
+  if (!aim(shapes, from, o)) { out[0] = -Infinity; return; }
+  const d = shapes.data, ax = axis[0], ay = axis[1], az = axis[2];
+  for (let n = 0; n < shapes.count; n++) {
+    const s = n * SHAPE;
+    let near = (d[s] - from[o]) * ax + (d[s + 1] - from[o + 1]) * ay + (d[s + 2] - from[o + 2]) * az - d[s + S_PAD];
+    for (let k = s + 3; k < s + S_PAD; k += 3) near -= Math.abs(d[k] * ax + d[k + 1] * ay + d[k + 2] * az);
+    if (near < out[0]) out[0] = near;
+  }
+}
+
 /** One lamp map: the light it is for (−1 for none) and how strong its shadow is, 0 to 1. */
 export interface LampMap {
   light: number;
@@ -73,6 +187,9 @@ export class LayerShadowState {
   /** Per light: it gave light in the last frame, and it was pushed out of its map by one that could not wait. */
   private lit = new Uint8Array(0);
   private back = new Uint8Array(0);
+  /** Per light: the layer was in reach of a map from it when it was last asked. */
+  private clear = new Uint8Array(0);
+  private shapes: LayerShapes | null = null;
   private readonly wanted: Int32Array;
   /** The score last computed and the best or least of a search: V8 boxes a number that a call returns. */
   private readonly scores = new Float64Array(2);
@@ -89,13 +206,15 @@ export class LayerShadowState {
   /**
    * The maps of this frame. `layers` are the light layers' intensities, `eye` the camera's position, `time` seconds and
    * `cuts` the number of camera cuts so far. A light that gave none in the last frame gets its map at full strength at
-   * once, since nothing of it can pop; one that was lit fades in and out over `settings.fade`. Allocates only when the
-   * scene's light capacity grows.
+   * once, since nothing of it can pop; one that was lit fades in and out over `settings.fade`. A lamp too close to the
+   * layer's `shapes` for a view is not wanted. Allocates only when the scene's light capacity grows.
    */
-  choose(lights: LightList, layers: ArrayLike<number>, eye: ArrayLike<number>, time: number, cuts: number): void {
+  choose(lights: LightList, layers: ArrayLike<number>, eye: ArrayLike<number>, time: number, cuts: number, shapes: LayerShapes): void {
+    this.shapes = shapes;
     if (this.lit.length < lights.capacity) {
       this.lit = new Uint8Array(lights.capacity);
       this.back = new Uint8Array(lights.capacity);
+      this.clear = new Uint8Array(lights.capacity);
     }
     const lit = this.lit, back = this.back, f = lights.f32, u = lights.u32;
     const cut = cuts !== this.cuts;
@@ -145,7 +264,7 @@ export class LayerShadowState {
       const light = named[k];
       if (light === null || light._list !== lights || !light.alive) continue;
       const i = light.index;
-      if (holds(lights, layers, i) && !this.isWanted(i)) this.wanted[this.wantedCount++] = i;
+      if (holds(lights, layers, i) && !this.isWanted(i) && this.reaches(lights, i)) this.wanted[this.wantedCount++] = i;
     }
   }
 
@@ -157,13 +276,21 @@ export class LayerShadowState {
       let best = -1;
       scores[1] = 0;
       for (let i = 0; i < lights.count; i++) {
-        if (lights.wantsShadow[i] === 0 || !holds(lights, layers, i) || this.isWanted(i)) continue;
+        if (lights.wantsShadow[i] === 0 || !holds(lights, layers, i) || this.isWanted(i) || !this.reaches(lights, i)) continue;
         this.score(lights, layers, eye, i);
         if (scores[0] > scores[1]) { scores[1] = scores[0]; best = i; }
       }
       if (best < 0) return;
       this.wanted[this.wantedCount++] = best;
     }
+  }
+
+  /** Whether a view from lamp i can hold the layer. */
+  private reaches(lights: LightList, i: number): boolean {
+    lampNear(this.scores, this.shapes!, lights.f32, i * LIGHT_FLOATS + L_POS);
+    const clear = this.scores[0] >= -(this.clear[i] === 0 ? BEHIND : BEHIND_HELD);
+    this.clear[i] = clear ? 1 : 0;
+    return clear;
   }
 
   /** Into scores[0]. */
@@ -219,26 +346,6 @@ function holds(lights: LightList, layers: ArrayLike<number>, i: number): boolean
   return i < lights.count && lights.kind[i] !== LIGHT_DIRECTIONAL && emits(lights.f32, lights.u32, layers, i);
 }
 
-/**
- * The bounds (min x, y, z, max x, y, z) of the casters within `reach` of the eye: of the first `count` items of the
- * layer's order, its solids, those whose sphere comes that near. Returns whether there is any.
- */
-export function casterBounds(box: Float32Array, set: DynamicSet, order: Uint32Array, count: number, eye: ArrayLike<number>, reach: number): boolean {
-  const inst = set.itemInstance, tr = set.transforms, radius = set.cullRadius;
-  box[0] = box[1] = box[2] = Infinity;
-  box[3] = box[4] = box[5] = -Infinity;
-  for (let n = 0; n < count; n++) {
-    const h = inst[order[n]], o = h * TRANSFORM_FLOATS, r = radius[h] * tr[o + 3];
-    const x = tr[o] - eye[0], y = tr[o + 1] - eye[1], z = tr[o + 2] - eye[2];
-    if (Math.sqrt(x * x + y * y + z * z) - r > reach) continue;
-    for (let a = 0; a < 3; a++) {
-      box[a] = Math.min(box[a], tr[o + a] - r);
-      box[3 + a] = Math.max(box[3 + a], tr[o + a] + r);
-    }
-  }
-  return box[0] <= box[3];
-}
-
 const corner = new Float32Array(3);
 /** Corner c (0 to 7) of `box`, in `corner`. */
 function cornerOf(box: Float32Array, c: number): Float32Array {
@@ -277,32 +384,68 @@ export function fitSun(texels: Float32Array, map: number, vp: Float32Array, from
   texels[map] = texel;
 }
 
-/**
- * A lamp's view into `vp`: from the position at from[o] towards the casters, opened to hold their box, at most 120°.
- * Writes to texel[map] the world size of one texel a metre from the lamp, or 0 when the lamp gets no map: a corner of
- * `all`, the whole layer's box, is not in front of it, so a part of the layer would be behind its view.
- */
-export function fitLamp(texels: Float32Array, map: number, vp: Float32Array, from: Float32Array, o: number, casters: Float32Array, all: Float32Array, size: number): void {
-  const px = from[o], py = from[o + 1], pz = from[o + 2];
-  texels[map] = 0;
-  let ax = (casters[0] + casters[3]) * 0.5 - px, ay = (casters[1] + casters[4]) * 0.5 - py, az = (casters[2] + casters[5]) * 0.5 - pz;
-  const length = Math.sqrt(ax * ax + ay * ay + az * az);
-  if (!(length > 0)) return;
-  ax /= length; ay /= length; az /= length;
-  let near = Infinity;
-  for (let c = 0; c < 8; c++) {
-    const p = cornerOf(all, c);
-    near = Math.min(near, (p[0] - px) * ax + (p[1] - py) * ay + (p[2] - pz) * az);
-  }
-  if (!(near > 0.01)) return;
+/** Into nearest[1]: the tangent of the half angle that holds the casters, seen from from[o] along `axis`, past `near`. */
+function opening(shapes: LayerShapes, from: Float32Array, o: number): void {
+  const px = from[o], py = from[o + 1], pz = from[o + 2], ax = axis[0], ay = axis[1], az = axis[2], d = shapes.data;
+  const near = nearest[0];
   let tangent = 0;
-  for (let c = 0; c < 8; c++) {
-    const p = cornerOf(casters, c), x = p[0] - px, y = p[1] - py, z = p[2] - pz;
-    const t = x * ax + y * ay + z * az;
-    tangent = Math.max(tangent, Math.sqrt(Math.max(0, x * x + y * y + z * z - t * t)) / t);
+  for (let n = 0; n < shapes.count; n++) {
+    const s = n * SHAPE, pad = d[s + S_PAD];
+    if (d[s + S_CASTS] === 0) continue;
+    for (let c = 0; c < 8; c++) {
+      const i = c & 1 ? 1 : -1, j = c & 2 ? 1 : -1, k = c & 4 ? 1 : -1;
+      const x = d[s] + i * d[s + 3] + j * d[s + 6] + k * d[s + 9] - px;
+      const y = d[s + 1] + i * d[s + 4] + j * d[s + 7] + k * d[s + 10] - py;
+      const z = d[s + 2] + i * d[s + 5] + j * d[s + 8] + k * d[s + 11] - pz;
+      const t = x * ax + y * ay + z * az;
+      tangent = Math.max(tangent, (Math.sqrt(Math.max(0, x * x + y * y + z * z - t * t)) + pad) / Math.max(t - pad, near));
+    }
   }
-  texels[map] = spotShadowMatrix(vp, px, py, pz, ax, ay, az, Math.min(Math.atan(tangent), MAX_HALF_ANGLE), near * 0.5, size);
+  nearest[1] = tangent;
 }
+
+/**
+ * A lamp's view into `vp`: from the position at from[o] towards the casters' middle, opened to hold them, at most 120°.
+ * Writes to texel[map] the world size of one texel a metre from the lamp, or 0 when the lamp is at that middle. Its near
+ * plane is halfway to the nearest of the layer, and MIN_NEAR at least: what reaches past that is cut off, as a muzzle a
+ * flash sits in, and as much of the layer as a map that is fading out is left with.
+ */
+export function fitLamp(texels: Float32Array, map: number, vp: Float32Array, from: Float32Array, o: number, shapes: LayerShapes, size: number): void {
+  texels[map] = 0;
+  lampNear(nearest, shapes, from, o);
+  if (!aim(shapes, from, o)) return;
+  nearest[0] = Math.max(MIN_NEAR, nearest[0] === Infinity ? MIN_NEAR : nearest[0] * 0.5);
+  opening(shapes, from, o);
+  lampView(texels, map, vp, from, o, size);
+}
+
+const view = new Float32Array(16), proj = new Float32Array(16);
+
+/**
+ * What shadow-math.ts spotShadowMatrix writes, from the numbers in `axis` and `nearest`: V8 boxes each one handed to a
+ * call, eight a lamp a frame.
+ */
+function lampView(texels: Float32Array, map: number, vp: Float32Array, from: Float32Array, o: number, size: number): void {
+  const ax = axis[0], ay = axis[1], az = axis[2], px = from[o], py = from[o + 1], pz = from[o + 2];
+  // The view looks down its −z along the axis; its x lies level, but for a lamp that looks straight up or down.
+  const steep = ay > 0.999 || ay < -0.999;
+  let xx = steep ? ay : -az, xy = steep ? -ax : 0, xz = steep ? 0 : ax;
+  const length = Math.sqrt(xx * xx + xy * xy + xz * xz);
+  xx /= length; xy /= length; xz /= length;
+  const yx = xy * az - xz * ay, yy = xz * ax - xx * az, yz = xx * ay - xy * ax;
+  view[0] = xx; view[1] = yx; view[2] = -ax;
+  view[4] = xy; view[5] = yy; view[6] = -ay;
+  view[8] = xz; view[9] = yz; view[10] = -az;
+  view[12] = -(xx * px + xy * py + xz * pz); view[13] = -(yx * px + yy * py + yz * pz); view[14] = ax * px + ay * py + az * pz;
+  view[15] = 1;
+  const t = Math.min(Math.tan(Math.min(Math.atan(nearest[1]), MAX_HALF_ANGLE)) * (1 + (2 * SHADOW_KERNEL_MARGIN) / size), MAX_TANGENT);
+  // Reverse-Z with an infinite far plane.
+  proj[0] = proj[5] = 1 / t; proj[11] = -1; proj[14] = nearest[0];
+  mat4.mul(vp, proj, view);
+  texels[map] = 2 * t / size;
+}
+
+const nearest = new Float64Array(2);
 
 /** The views of one layer's maps in one frame: what the maps are drawn with and what the frame block says of them. */
 export class LayerShadowViews {
@@ -311,20 +454,17 @@ export class LayerShadowViews {
   /** Per map, its view-projection. */
   readonly viewProj: Float32Array[] = Array.from({ length: MAX_LAYER_MAPS }, () => new Float32Array(16));
   private readonly texel = new Float32Array(MAX_LAYER_MAPS);
-  private readonly casters = new Float32Array(6);
   private readonly sample = new Float32Array(16);
 
   /**
-   * Fits this frame's views to the casters and writes them into the layer's frame block `frame` and its light records
-   * `records`, a copy of the scene's in which every info.z is written. The first `count` items of `order` are the
-   * layer's solids, `all` is the box of the whole layer, `side` the side of an atlas layer, of which a map takes
-   * `state.settings.size`.
+   * Fits this frame's views to the casters of `shapes`, collected for this frame, and writes them into the layer's frame
+   * block `frame` and its light records `records`, a copy of the scene's in which every info.z is written. `all` is the
+   * box of the whole layer, `side` the side of an atlas layer, of which a map takes `state.settings.size`.
    */
   build(
-    state: LayerShadowState, lights: LightList, set: DynamicSet, order: Uint32Array, count: number, all: Float32Array,
-    eye: ArrayLike<number>, side: number, frame: Float32Array, records: Uint32Array,
+    state: LayerShadowState, shapes: LayerShapes, lights: LightList, all: Float32Array, side: number, frame: Float32Array, records: Uint32Array,
   ): void {
-    const { size, reach } = state.settings, f = lights.f32, casters = this.casters, drawn = this.drawn;
+    const size = state.settings.size, f = lights.f32, casters = shapes.box, drawn = this.drawn;
     for (let i = 0; i < lights.count; i++) records[i * LIGHT_FLOATS + L_INFO + 2] = 0;
     drawn.fill(0);
     frame[F_SHADOW_ATLAS] = side;
@@ -334,7 +474,7 @@ export class LayerShadowViews {
     frame[F_CASCADE_INFO] = 1;
     frame[F_CASCADE_INFO + 1] = 0;
     frame[F_CASCADE_INFO + 2] = 0;
-    if (!casterBounds(casters, set, order, count, eye, reach)) return;
+    if (shapes.casts === 0) return;
     if (state.sun >= 0) {
       fitSun(this.texel, 0, this.viewProj[0], f, state.sun * LIGHT_FLOATS + L_DIR, casters, all, size);
       this.write(frame, 0, 0, 1, size, side);
@@ -343,7 +483,7 @@ export class LayerShadowViews {
     for (let k = 0; k < state.lamps.length; k++) {
       const map = state.lamps[k];
       if (map.light < 0) continue;
-      fitLamp(this.texel, 1 + k, this.viewProj[1 + k], f, map.light * LIGHT_FLOATS + L_POS, casters, all, size);
+      fitLamp(this.texel, 1 + k, this.viewProj[1 + k], f, map.light * LIGHT_FLOATS + L_POS, shapes, size);
       if (this.texel[1 + k] === 0) continue;
       const view = 1 + 6 * k;
       // A point light picks one of six views by the direction to the fragment: all six name its one map.

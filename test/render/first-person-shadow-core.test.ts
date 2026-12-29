@@ -5,16 +5,17 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { DynamicSet } from '../../src/render/dynamic-draws.ts';
 import {
-  casterBounds, fitLamp, fitSun, LayerShadowState, LayerShadowViews, MAP_BORDER, shadowSettings,
+  fitLamp, fitSun, lampNear, LayerShadowState, LayerShadowViews, LayerShapes, MAP_BORDER, shadowSettings,
 } from '../../src/render/first-person-shadow-core.ts';
 import { TRANSFORM_FLOATS } from '../../src/render/instance-layout.ts';
+import type { MeshArena } from '../../src/render/meshes.ts';
 import { createLightRecords, LIGHT_FLOATS, L_INFO, freeLight, writeLight, type LightList } from '../../src/render/lights.ts';
 import { FRAME_FLOATS, F_SHADOW_MATRICES, F_SHADOW_PARAMS } from '../../src/render/material-layout.ts';
 import type { LightDesc } from '../../src/scene-contract/content-types.ts';
 import type { Light } from '../../src/scene/light-object.ts';
 import { runProbe } from '../support/probe-process.ts';
 
-const EYE = [0, 0, 0], ON = new Float32Array(32).fill(1), FRAME = 1 / 60;
+const NOTHING = new LayerShapes(), EYE = [0, 0, 0], ON = new Float32Array(32).fill(1), FRAME = 1 / 60;
 
 /** A point lamp `d` metres above the eye. */
 const lamp = (d: number, intensity = 1, castShadows = true): LightDesc => ({ kind: 'point', position: [0, d, 0], range: 20, intensity, castShadows });
@@ -35,7 +36,7 @@ function state(over: Partial<ReturnType<typeof shadowSettings>> = {}): { s: Laye
     s,
     /** Runs frames and tells the maps as `light:strength`. */
     step(list, frames = 1, cuts = 0) {
-      for (let i = 0; i < frames; i++) s.choose(list, ON, EYE, (time += FRAME), cuts);
+      for (let i = 0; i < frames; i++) s.choose(list, ON, EYE, (time += FRAME), cuts, NOTHING);
       return s.lamps.map((m) => m.light < 0 ? '-' : `${m.light}:${m.strength.toFixed(2)}`);
     },
   };
@@ -118,12 +119,39 @@ test('a named lamp that is removed leaves its map at once, and a camera cut ends
   assert.deepEqual(run.step(list, 1, 1), ['-', '2:1.00']);
 });
 
-/** A dynamic set of spheres, as casterBounds reads it. */
-function spheres(...all: [number, number, number, number][]): { set: DynamicSet; order: Uint32Array } {
-  const transforms = new Float32Array(all.length * TRANSFORM_FLOATS);
-  all.forEach(([x, y, z], i) => transforms.set([x, y, z, 1], i * TRANSFORM_FLOATS));
-  const set = { itemInstance: Int32Array.from(all, (_, i) => i), transforms, cullRadius: Float32Array.from(all, (s) => s[3]) };
-  return { set: set as unknown as DynamicSet, order: Uint32Array.from(all, (_, i) => i) };
+interface Box {
+  /** The mesh's vertices' box, about its origin. */
+  readonly lo: readonly number[];
+  readonly hi: readonly number[];
+  readonly at?: readonly number[];
+  /** Turned about x by `pitch`, then about y by `yaw`. */
+  readonly yaw?: number;
+  readonly pitch?: number;
+}
+
+/** A dynamic set and arena of one box mesh an instance, as LayerShapes reads them, and the shapes it collects. */
+function boxes(all: readonly Box[], reach = 0.75) {
+  const n = all.length, transforms = new Float32Array(n * TRANSFORM_FLOATS);
+  const aabbs = new Float32Array(n * 6), bounds = new Float32Array(n * 4), cullRadius = new Float32Array(n);
+  all.forEach((b, i) => {
+    aabbs.set([...b.lo, ...b.hi], i * 6);
+    const centre = [0, 1, 2].map((a) => (b.lo[a] + b.hi[a]) / 2), radius = Math.hypot(...[0, 1, 2].map((a) => (b.hi[a] - b.lo[a]) / 2));
+    bounds.set([...centre, radius], i * 4);
+    cullRadius[i] = Math.hypot(...centre) + radius;
+  });
+  const set = { itemInstance: Int32Array.from(all, (_, i) => i), mesh: Int32Array.from(all, (_, i) => i), transforms, cullRadius, st: null } as unknown as DynamicSet;
+  const arena = { aabbs, bounds, cullRadius: cullRadius.slice() } as unknown as MeshArena<unknown>, order = Uint32Array.from(all, (_, i) => i);
+  const shapes = new LayerShapes();
+  const place = (turned: readonly Box[]): LayerShapes => {
+    turned.forEach(({ at = [0, 0, 0], yaw = 0, pitch = 0 }, i) => {
+      const cy = Math.cos(yaw / 2), sy = Math.sin(yaw / 2), cp = Math.cos(pitch / 2), sp = Math.sin(pitch / 2);
+      transforms.set([...at, 1, cy * sp, sy * cp, -sy * sp, cy * cp], i * TRANSFORM_FLOATS);
+    });
+    shapes.collect(set, arena, order, n, EYE, { ...shadowSettings({}), reach });
+    return shapes;
+  };
+  place(all);
+  return { set, order, shapes, place };
 }
 
 /** `point` as the matrix maps it: x, y, depth, w. */
@@ -135,13 +163,12 @@ function project(m: Float32Array, p: readonly number[]): number[] {
 
 const corners = (box: Float32Array): number[][] => Array.from({ length: 8 }, (_, c) => [box[c & 1 ? 3 : 0], box[c & 2 ? 4 : 1], box[c & 4 ? 5 : 2]]);
 
-test('the casters\' box holds the spheres that come within reach of the eye', () => {
-  const { set, order } = spheres([0, -0.25, -0.5, 0.25], [0, 0, -2, 0.25], [0.875, 0, 0, 0.25]);
-  const box = new Float32Array(6);
-  assert.equal(casterBounds(box, set, order, 3, EYE, 0.75), true);
-  // The second is wholly past 0.75 m; the third reaches in to 0.625 m.
-  assert.deepEqual([...box], [-0.25, -0.5, -0.75, 1.125, 0.25, 0.25]);
-  assert.equal(casterBounds(box, set, order, 0, EYE, 0.75), false);
+test('the casters\' box holds the cull spheres of those within reach of the eye', () => {
+  // A cube whose half diagonal is 0.25 m, three times: the second is wholly past reach, the third reaches in to 0.625 m.
+  const h = 0.25 / Math.sqrt(3), cube = { lo: [-h, -h, -h], hi: [h, h, h] };
+  const { shapes } = boxes([{ ...cube, at: [0, -0.25, -0.5] }, { ...cube, at: [0, 0, -2] }, { ...cube, at: [0.875, 0, 0] }]);
+  assert.equal(shapes.casts, 2);
+  for (const [k, v] of [-0.25, -0.5, -0.75, 1.125, 0.25, 0.25].entries()) assert.ok(Math.abs(shapes.box[k] - v) < 1e-6, `${k}: ${shapes.box[k]}`);
 });
 
 test('the sun\'s view holds the casters inside its border and every depth of the layer', () => {
@@ -167,11 +194,11 @@ test('the sun\'s view holds the casters inside its border and every depth of the
   assert.ok(Math.abs(again[12] - vp[12]) < 1e-5 || Math.abs(Math.abs(again[12] - vp[12]) - 2 / size) < 1e-4, `${again[12]} ${vp[12]}`);
 });
 
-test('a lamp\'s view holds the casters, opens to 120 degrees at most, and is none with the layer behind it', () => {
-  const casters = Float32Array.of(-0.2, -0.4, -0.8, 0.2, -0.1, -0.4), vp = new Float32Array(16);
-  const texels = new Float32Array(1);
-  const fit = (x: number, y: number, z: number, all = casters): number => {
-    fitLamp(texels, 0, vp, Float32Array.of(x, y, z), 0, casters, all, 512);
+test('a lamp\'s view holds the casters and opens to 120 degrees at most', () => {
+  const { shapes } = boxes([{ lo: [-0.2, -0.15, -0.2], hi: [0.2, 0.15, 0.2], at: [0, -0.25, -0.6] }]);
+  const casters = Float32Array.of(-0.2, -0.4, -0.8, 0.2, -0.1, -0.4), vp = new Float32Array(16), texels = new Float32Array(1);
+  const fit = (x: number, y: number, z: number): number => {
+    fitLamp(texels, 0, vp, Float32Array.of(x, y, z), 0, shapes, 512);
     return texels[0];
   };
   const perMetre = fit(0, 1.5, -0.6);
@@ -185,10 +212,66 @@ test('a lamp\'s view holds the casters, opens to 120 degrees at most, and is non
   // Half of 120°, with the filter's margin of spotShadowMatrix (shadow-math.ts SHADOW_KERNEL_MARGIN).
   assert.ok(Math.abs(flash - 2 * Math.tan(Math.PI / 3) * (1 + 6 / 512) / 512) < 1e-7, `${flash}`);
   assert.ok(flash > perMetre);
-  // A torch inside the hand: part of the layer is behind any view from it.
+  // At the casters' middle there is no way to look.
   assert.equal(fit(0, -0.25, -0.6), 0);
-  // The casters in front but another part of the layer behind the lamp.
-  assert.equal(fit(0, 0.5, -0.6, Float32Array.of(-0.2, -0.4, -0.8, 0.2, 1, -0.4)), 0);
+});
+
+test('how far the layer is in front of a lamp is the same whichever way the player faces', () => {
+  // A rifle whose origin is at the grip, a hand, and a flash `past` metres past the muzzle.
+  const rig = (yaw: number, pitch: number): Box[] => [
+    { lo: [-0.03, -0.08, -0.6], hi: [0.03, 0.08, 0.2], at: [0.12, -0.14, -0.3], yaw, pitch },
+    { lo: [-0.05, -0.05, -0.05], hi: [0.05, 0.05, 0.05], at: [0.12, -0.2, -0.3], yaw, pitch },
+  ].map((b) => ({ ...b, at: turn(b.at, yaw, pitch) }));
+  const turn = (p: readonly number[], yaw: number, pitch: number): number[] => {
+    const y = p[1] * Math.cos(pitch) - p[2] * Math.sin(pitch), z = p[1] * Math.sin(pitch) + p[2] * Math.cos(pitch);
+    return [p[0] * Math.cos(yaw) + z * Math.sin(yaw), y, z * Math.cos(yaw) - p[0] * Math.sin(yaw)];
+  };
+  const held = boxes(rig(0, 0)), out = new Float64Array(1);
+  for (const past of [-0.05, 0.03, 0.05, 0.1, 0.2, 0.3]) {
+    const seen: number[] = [], maps = new Set<string>(), run = new LayerShadowState(shadowSettings({ lights: 1 }));
+    let time = 0;
+    for (const pitch of [-0.35, 0, 0.35]) {
+      for (let step = 0; step < 24; step++) {
+        const yaw = step * Math.PI / 12;
+        const shapes = held.place(rig(yaw, pitch)), at = turn([0.12, -0.14, -0.9 - past], yaw, pitch);
+        lampNear(out, shapes, Float32Array.from(at), 0);
+        seen.push(out[0]);
+        run.choose(lights({ kind: 'point', position: [at[0], at[1], at[2]], range: 6, intensity: 9, castShadows: true }), ON, EYE, (time += FRAME), 0, shapes);
+        maps.add(run.lamps[0].light < 0 ? 'none' : run.lamps[0].strength.toFixed(2));
+      }
+    }
+    assert.ok(Math.max(...seen) - Math.min(...seen) < 1e-5, `${past}: ${Math.min(...seen)} to ${Math.max(...seen)}`);
+    // Turning, the flash has its map in full at every yaw and pitch, or at none.
+    assert.deepEqual([...maps], [past < 0 ? 'none' : '1.00'], `${past}`);
+    // The rifle's end is past - 0 to 2 cm in front, by the slant of the way to the middle; a flash inside the barrel is behind.
+    assert.ok(past < 0 ? seen[0] < -0.03 : seen[0] > past - 0.02, `${past}: ${seen[0]}`);
+  }
+});
+
+test('a torch at the eye has a map over a long rifle whose origin is at the grip', () => {
+  const { shapes } = boxes([{ lo: [-0.03, -0.08, -0.6], hi: [0.03, 0.08, 0.2], at: [0.12, -0.14, -0.3] }]);
+  const out = new Float64Array(1);
+  lampNear(out, shapes, Float32Array.of(0, 0, 0), 0);
+  assert.ok(out[0] > 0.05, `${out[0]}`);
+});
+
+test('a lamp the layer reaches past keeps its map to 5 cm, is taken at 3 cm, and fades both ways', () => {
+  // A long box, its near face at −0.4: a lamp up to 20 cm past that face still looks into it.
+  const held = boxes([{ lo: [-0.05, -0.05, -0.2], hi: [0.05, 0.05, 0.2], at: [0, 0, -0.6] }]);
+  const run = new LayerShadowState(shadowSettings({ lights: 1, fade: 4 * FRAME }));
+  let time = 0;
+  /** A lamp `behind` metres inside that face. */
+  const step = (behind: number): string => {
+    const list = lights({ kind: 'point', position: [0, 0, -0.4 - behind], range: 20, intensity: 1, castShadows: true });
+    run.choose(list, ON, EYE, (time += FRAME), 0, held.shapes);
+    const [map] = run.lamps;
+    return map.light < 0 ? '-' : map.strength.toFixed(2);
+  };
+  assert.equal(step(0.04), '-', 'not taken 4 cm in');
+  assert.deepEqual([step(0.02), step(0.02), step(0.02), step(0.02)], ['0.25', '0.50', '0.75', '1.00']);
+  assert.deepEqual([step(0.045), step(0.035), step(0.045), step(0.035)], ['1.00', '1.00', '1.00', '1.00'], 'held, without a flicker');
+  assert.deepEqual([step(0.06), step(0.06), step(0.06), step(0.06)], ['0.75', '0.50', '0.25', '-']);
+  assert.equal(step(0.04), '-');
 });
 
 test('the layer\'s records name its own views alone, whatever the world\'s hold', () => {
@@ -200,9 +283,9 @@ test('the layer\'s records name its own views alone, whatever the world\'s hold'
   const run = state({ lights: 1 });
   run.s.named = [named(list, 0)];
   run.step(list);
-  const { set, order } = spheres([0, -0.25, -0.6, 0.25]), views = new LayerShadowViews();
+  const { set, order, shapes } = boxes([{ lo: [-0.15, -0.15, -0.15], hi: [0.15, 0.15, 0.15], at: [0, -0.25, -0.6] }]), views = new LayerShadowViews();
   const frame = new Float32Array(FRAME_FLOATS), records = list.u32.slice(), box = Float32Array.of(-0.25, -0.5, -0.85, 0.25, 0, -0.35);
-  views.build(run.s, list, set, order, 1, box, EYE, 512, frame, records);
+  views.build(run.s, shapes, list, box, 512, frame, records);
   const z = (i: number): number => records[i * LIGHT_FLOATS + L_INFO + 2];
   assert.equal(z(0), 2, 'the lamp: view 1, at full strength');
   assert.equal(z(1), 0, 'a lamp without a layer map reads none, though it has a world view');
