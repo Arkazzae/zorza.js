@@ -47,6 +47,7 @@ With a list of lights, use the same index as before. With a record such as `ligh
 
 | 0.7.2 | 0.8.0 |
 | --- | --- |
+| `LightDesc` | the same declaration, and point and spot lights may also give a `radius`, which caps their near field in a volume |
 | `Scene.setLight(i, desc)` | `scene.lights[i].set(desc)` updates the fields you supply. |
 | `Scene.setLightPosition(i, x, y, z)` | `scene.lights[i].position.set(x, y, z)` |
 | `Scene.setLightDirection(i, x, y, z)` | `scene.lights[i].direction.set(x, y, z)` |

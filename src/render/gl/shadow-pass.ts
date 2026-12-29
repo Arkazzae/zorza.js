@@ -14,6 +14,7 @@ import { SHADOW_CONSTANT_BIAS, type ShadowViews } from '../shadow-views.ts';
 import type { GlDynamicStores } from './dynamic-tables.ts';
 import type { GlDepthProgram, GlPrograms } from './programs.ts';
 import type { GlRenderScene } from './scene.ts';
+import { copyTile, createShadowCache, makeCache, splitCasters } from './shadow-cache.ts';
 import { createDepthArray, type GlShadows } from './shadows.ts';
 import { createGlTable, growGlTable, writeGlTable } from './tables.ts';
 import { bindVao, pointVao } from './vertex.ts';
@@ -48,14 +49,15 @@ export function bindGlShadows(record: Gl, mem: GpuMemory, sh: GlShadows, dyn: Dy
   if (sh.viewCount === 0) return;
   // Movement tracking: which instances moved since a view was drawn (dynamic-draws.ts, trackMoves).
   dyn.trackMoves = true;
-  const gl = record.gl;
+  const cache = sh.cache = createShadowCache(record, mem, sh.viewCount);
   sh.hooks = {
-    cullStatic: null,
-    uploadOrder: (v, n) => {
-      const base = v * sh.itemCapacity * 4;
-      writeGlTable(gl, sh.orderTable!, base, sh.order.buffer, base, n * 4);
-      sh.uploadBytes += n * 4;
+    // The statics are casters of the dynamic set here: this only learns that the view's static depth went stale.
+    cullStatic: (v) => {
+      if (sh.staticValid[v] === 0) cache.fresh[v] = 1;
+      return 0;
     },
+    // The pass uploads a view's range when it draws it, in the order it draws it in.
+    uploadOrder: () => {},
     // The pass sets each view's matrix as a uniform (shadowViewProj) from viewProjOf.
     uploadViews: () => {},
   };
@@ -95,18 +97,81 @@ interface ShadowHost {
   bindMorph(scene: GlRenderScene): void;
 }
 
+/** What of a view's caster list is drawn: all of it, or the entries' still or moving instances (splitCasters). */
+const ALL = 0, STILL = 1, MOVING = 2;
+
+/** Draws the casters of view v (`part` of each entry) into the bound framebuffer's tile. Returns the triangle count. */
+function drawCasters(scene: GlRenderScene, host: ShadowHost, v: number, part: number): number {
+  const { programs, frame, white, bindMaterialTexture } = host;
+  const sh = scene.shadows, gl = sh.gl, g = scene.arena.geometry, variants = scene.variants, layouts = programs.layouts;
+  const groups = scene.materials.bindGroups, stretchBase = scene.dynamic.capacity * 2;
+  const list = sh.lists[v], d = list.data, viewProj = sh.viewProjOf[v], statics = sh.cache!.statics;
+  // Uniforms belong to a program: each view sets its matrix again on the programs it uses.
+  let pipeline = -1, group = -1, vaoKey = -1, first = -1, programBase = -1, stream = 0, triangles = 0;
+  let program: GlDepthProgram | null = null;
+  for (let k = 0; k < list.count; k++) {
+    const o = k * DRAW_FIELDS;
+    let start = d[o + D_FIRST_INSTANCE], n = d[o + D_INSTANCE_COUNT];
+    if (part === STILL) n = statics[k];
+    else if (part === MOVING) { start += statics[k]; n -= statics[k]; }
+    if (n === 0) continue;
+    const p = d[o + D_PIPELINE], b = d[o + D_BIND_GROUP], geo = d[o + D_GEOMETRY];
+    if (p !== pipeline) {
+      pipeline = p;
+      const depth = variants[p].depth!, hook = variants[p].hook;
+      stream = hook !== null ? scene.hookSlot[hook.id] : 0;
+      if (depth !== program) {
+        program = depth;
+        gl.useProgram(depth.program);
+        gl.uniformMatrix4fv(depth.viewProj, false, viewProj);
+        if (depth.stretchBase !== null) gl.uniform1ui(depth.stretchBase, stretchBase);
+        // A casting vertex hook's time and material stride (gl/hooks.ts hookDepthGlsl; WebGPU's view uniform).
+        if (depth.hook !== null) gl.uniform4f(depth.hook, frame[F_TIME], scene.materials.count, scene.fieldLayout?.vec4s ?? 0, 0);
+        first = -1;
+        programBase = -1;
+      }
+    }
+    if (b !== group) {
+      group = b;
+      const mg = groups[b];
+      gl.activeTexture(gl.TEXTURE0 + UNIT_BASE);
+      gl.bindTexture(gl.TEXTURE_2D, mg.base !== null ? mg.base.handle : white.handle);
+      gl.bindSampler(UNIT_BASE, mg.sampler);
+      // A casting vertex hook samples its textures in the depth pass too (textureSampleLevel).
+      for (let t = 0; t < mg.hookTextures.length; t++) {
+        const h = mg.hookTextures[t] ?? white;
+        bindMaterialTexture(UNIT_HOOK_TEXTURES + t, h.handle, mg.sampler, h.target);
+      }
+    }
+    const l = g.layout[geo], f = g.indexFormat[geo], key = (stream * 2 + l) * 2 + f;
+    if (key !== vaoKey) { vaoKey = key; bindVao(scene, gl, layouts, l, f, stream); }
+    const base = g.baseVertex[geo];
+    if (scene.vaoBase[key] !== base) {
+      pointVao(scene, gl, layouts, l, base, stream);
+      scene.vaoBase[key] = base;
+    }
+    if (program!.baseVertex !== null && base !== programBase) { programBase = base; gl.uniform1i(program!.baseVertex, base); }
+    if (start !== first) { first = start; gl.uniform1ui(program!.firstInstance, start); }
+    const count = list.ranges?.[2 * k + 1] ?? g.indexCount[geo], from = list.ranges?.[2 * k] ?? g.firstIndex[geo];
+    gl.drawElementsInstanced(gl.TRIANGLES, count, f === 0 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, from * (f === 0 ? 2 : 4), n);
+    triangles += (count / 3) * n;
+    sh.draws++;
+  }
+  return triangles;
+}
+
 /**
  * The shadow pass: each view prepareGlShadows chose (updateList), its tile cleared under the scissor and its
- * casters drawn with the depth programs. Returns the triangle count. Allocation-free.
+ * casters drawn with the depth programs, or, for a view with movers whose static casters are cached, the cached
+ * tile copied in and the movers drawn over it (shadow-cache.ts). Returns the triangle count. Allocation-free but
+ * the first time the cache is needed.
  */
 export function drawShadows(scene: GlRenderScene, host: ShadowHost): number {
-  const { programs, frame, emptyAtlas, white, clearDepth, bindUnit, bindMaterialTexture, bindMorph } = host;
-  const gl = scene.shadows.gl;
-  const sh = scene.shadows;
+  const { emptyAtlas, clearDepth, bindUnit, bindMorph } = host;
+  const sh = scene.shadows, gl = sh.gl, cache = sh.cache!;
   sh.passes = 0;
   if (sh.updateCount === 0) return 0;
-  const dyn = scene.dynamic, g = scene.arena.geometry, variants = scene.variants, layouts = programs.layouts;
-  const groups = scene.materials.bindGroups, stretchBase = dyn.capacity * 2, tables = dyn.stores.tables;
+  const tables = scene.dynamic.stores.tables;
   // The atlas is not left on the unit the forward programs sample it from while the pass draws into it.
   gl.activeTexture(gl.TEXTURE0 + UNIT_SHADOW);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, emptyAtlas.handle);
@@ -126,65 +191,60 @@ export function drawShadows(scene: GlRenderScene, host: ShadowHost): number {
   // scales with their slope (shadow-sample.glsl.ts offsetLookup), and the constant one (units, 0).
   gl.enable(gl.POLYGON_OFFSET_FILL);
   gl.polygonOffset(0, SHADOW_CONSTANT_BIAS);
-  let page = -1, triangles = 0;
+  // As on WebGPU, `cacheEnabled` false turns the cache off; hooked casters clear it too, and are movers here instead.
+  const cached = cache.on && (sh.cacheEnabled || sh.animated);
+  let bound = -1, triangles = 0, staticRenders = 0;
   for (let i = 0; i < sh.updateCount; i++) {
-    const v = sh.updateList[i];
-    if (sh.page[v] !== page) { page = sh.page[v]; gl.bindFramebuffer(gl.FRAMEBUFFER, sh.framebuffers[page]); }
+    const v = sh.updateList[i], page = sh.page[v], list = sh.lists[v];
     const x = sh.x[v], y = sh.y[v], size = sh.size[v];
+    const fresh = cache.fresh[v] !== 0;
+    cache.fresh[v] = 0;
+    if (fresh || !cached) cache.held[v] = 0;
+    let copy = false;
+    if (cached && cache.on && !fresh && list.count > 0) {
+      splitCasters(cache, scene, v);
+      // Nothing to keep without still casters, nothing to gain without movers over them.
+      copy = cache.still > 0 && (cache.held[v] !== 0 || cache.moving > 0);
+      if (copy && cache.texture === null) {
+        gl.activeTexture(gl.TEXTURE0 + UNIT_SHADOW);
+        copy = makeCache(cache, sh);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, emptyAtlas.handle);
+        bound = -1;
+      }
+    }
+    if (list.count > 0) {
+      const base = v * sh.itemCapacity, last = (list.count - 1) * DRAW_FIELDS;
+      const n = list.data[last + D_FIRST_INSTANCE] + list.data[last + D_INSTANCE_COUNT] - base;
+      // The upload binds the table on the active unit: the atlas's, whose 2D binding nothing samples.
+      gl.activeTexture(gl.TEXTURE0 + UNIT_SHADOW);
+      writeGlTable(gl, sh.orderTable!, base * 4, sh.order.buffer, base * 4, n * 4);
+      sh.uploadBytes += n * 4;
+    }
     gl.viewport(x, y, size, size);
     gl.scissor(x, y, size, size);
-    gl.clearBufferfv(gl.DEPTH, 0, clearDepth);
     sh.passes++;
-    const list = sh.lists[v], d = list.data, viewProj = sh.viewProjOf[v];
-    // Uniforms belong to a program: each view sets its matrix again on the programs it uses.
-    let pipeline = -1, group = -1, vaoKey = -1, first = -1, programBase = -1, stream = 0;
-    let program: GlDepthProgram | null = null;
-    for (let k = 0; k < list.count; k++) {
-      const o = k * DRAW_FIELDS;
-      const p = d[o + D_PIPELINE], b = d[o + D_BIND_GROUP], geo = d[o + D_GEOMETRY];
-      if (p !== pipeline) {
-        pipeline = p;
-        const depth = variants[p].depth!, hook = variants[p].hook;
-        stream = hook !== null ? scene.hookSlot[hook.id] : 0;
-        if (depth !== program) {
-          program = depth;
-          gl.useProgram(depth.program);
-          gl.uniformMatrix4fv(depth.viewProj, false, viewProj);
-          if (depth.stretchBase !== null) gl.uniform1ui(depth.stretchBase, stretchBase);
-          // A casting vertex hook's time and material stride (gl/hooks.ts hookDepthGlsl; WebGPU's view uniform).
-          if (depth.hook !== null) gl.uniform4f(depth.hook, frame[F_TIME], scene.materials.count, scene.fieldLayout?.vec4s ?? 0, 0);
-          first = -1;
-          programBase = -1;
-        }
-      }
-      if (b !== group) {
-        group = b;
-        const mg = groups[b];
-        gl.activeTexture(gl.TEXTURE0 + UNIT_BASE);
-        gl.bindTexture(gl.TEXTURE_2D, mg.base !== null ? mg.base.handle : white.handle);
-        gl.bindSampler(UNIT_BASE, mg.sampler);
-        // A casting vertex hook samples its textures in the depth pass too (textureSampleLevel).
-        for (let t = 0; t < mg.hookTextures.length; t++) {
-          const h = mg.hookTextures[t] ?? white;
-          bindMaterialTexture(UNIT_HOOK_TEXTURES + t, h.handle, mg.sampler, h.target);
-        }
-      }
-      const l = g.layout[geo], f = g.indexFormat[geo], key = (stream * 2 + l) * 2 + f;
-      if (key !== vaoKey) { vaoKey = key; bindVao(scene, gl, layouts, l, f, stream); }
-      const base = g.baseVertex[geo];
-      if (scene.vaoBase[key] !== base) {
-        pointVao(scene, gl, layouts, l, base, stream);
-        scene.vaoBase[key] = base;
-      }
-      if (program!.baseVertex !== null && base !== programBase) { programBase = base; gl.uniform1i(program!.baseVertex, base); }
-      const fi = d[o + D_FIRST_INSTANCE];
-      if (fi !== first) { first = fi; gl.uniform1ui(program!.firstInstance, fi); }
-      const n = d[o + D_INSTANCE_COUNT], count = list.ranges?.[2 * k + 1] ?? g.indexCount[geo], start = list.ranges?.[2 * k] ?? g.firstIndex[geo];
-      gl.drawElementsInstanced(gl.TRIANGLES, count, f === 0 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, start * (f === 0 ? 2 : 4), n);
-      triangles += (count / 3) * n;
+    if (copy && cache.held[v] === 0) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, cache.framebuffers[page]);
+      gl.clearBufferfv(gl.DEPTH, 0, clearDepth);
+      triangles += drawCasters(scene, host, v, STILL);
+      cache.held[v] = 1;
+      staticRenders++;
+      bound = -1;
     }
-    sh.draws += list.count;
+    if (copy) {
+      if (copyTile(cache, sh, page, x, y, size)) {
+        bound = page;
+        triangles += drawCasters(scene, host, v, MOVING);
+        continue;
+      }
+      bound = -1;
+    }
+    if (page !== bound) { bound = page; gl.bindFramebuffer(gl.FRAMEBUFFER, sh.framebuffers[page]); }
+    gl.clearBufferfv(gl.DEPTH, 0, clearDepth);
+    triangles += drawCasters(scene, host, v, ALL);
+    staticRenders++;
   }
+  sh.staticRenders = staticRenders;
   gl.disable(gl.POLYGON_OFFSET_FILL);
   gl.disable(gl.SCISSOR_TEST);
   return triangles;

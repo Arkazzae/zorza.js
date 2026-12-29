@@ -57,7 +57,10 @@ export interface LightEntry {
 
 /** What a backend does with the views' data (set once the backend's objects exist). */
 export interface ShadowHooks {
-  /** The static casters of view v (WebGPU: its static chunks into chunkList), returning their draw count; null without static casters apart from the dynamic set. */
+  /**
+   * Called for each view whose static casters must be drawn again: WebGPU lists its static chunks into chunkList and
+   * returns their draw count; WebGL 2, whose statics are in the dynamic set, records that its cached depth is stale.
+   */
   cullStatic: ((v: number, local: boolean, lx: number, ly: number, lz: number, lr: number) => number) | null;
   /** order[v · itemCapacity, + n) changed: view v's caster order range. */
   uploadOrder: (v: number, n: number) => void;

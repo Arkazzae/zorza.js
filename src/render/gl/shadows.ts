@@ -4,12 +4,12 @@
 // the per-page framebuffers; gl/shadow-pass.ts draws the pass.
 //
 // Atlas: DEPTH_COMPONENT32F (WebGPU's depth32float), a 2D array of pages of side knobs.shadowMapSize, one
-// framebuffer per page with its layer as the depth attachment. It has no static cache: a WebGL 2 scene has no static
-// chunks (its statics are in the dynamic set, gl/scene.ts), so every caster is culled per view from the dynamic set,
-// and a view that must be drawn again (updateList: it moved, or a caster in its volume moved, appeared or went) is
-// drawn alone: its tile cleared under the scissor, then its casters. The other tiles keep what they hold. The order
-// table is the views' caster order ranges (ShadowViews.order), bound in place of the dynamic set's draw order while
-// the pass draws.
+// framebuffer per page with its layer as the depth attachment. A WebGL 2 scene has no static chunks (its statics are
+// in the dynamic set, gl/scene.ts), so every caster is culled per view from the dynamic set, and a view that must be
+// drawn again (updateList: it moved, or a caster in its volume moved, appeared or went) is drawn alone under the
+// scissor; the other tiles keep what they hold. Where movers stand over still casters, those are kept in a second
+// array and copied in (shadow-cache.ts). The order table is the views' caster order ranges (ShadowViews.order), bound
+// in place of the dynamic set's draw order while the pass draws.
 //
 // The cascades fit against the box of the statics (static-merge.ts fitGlStaticBounds), which is StaticWorld.bounds for the
 // same content unless the WebGPU scene merged some statics (a merged mesh's box is that of its moved vertices).
@@ -34,7 +34,10 @@ export interface GlShadows extends ShadowViews {
   readonly framebuffers: WebGLFramebuffer[];
   /** The views' caster order ranges, R32UI (null without views). */
   orderTable: GlTable | null;
-  readonly bytes: number;
+  /** The atlas's bytes, and the static cache's once it is made. */
+  bytes: number;
+  /** The static cache (shadow-cache.ts), made with the caster buffers. */
+  cache?: import('./shadow-cache.ts').GlShadowCache;
   /** Bytes the order ranges uploaded this frame. */
   uploadBytes: number;
   dyn: DynamicSet<GlDynamicStores> | null;
