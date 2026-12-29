@@ -8,9 +8,10 @@
 
 import { fail } from '../core/assert.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
-import type { MaterialDesc, MeshDesc } from '../scene-contract/content-types.ts';
+import type { MaterialDesc, MeshDesc, TextureDesc } from '../scene-contract/content-types.ts';
 import { DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
+import { holderOf } from './texture-holders.ts';
 
 type Targets = readonly { readonly index: number }[];
 
@@ -19,6 +20,25 @@ export function checkViewTargetEdit(plan: EditPlan, targets: ReadonlySet<number>
   if (targets.size === 0) return;
   for (const i of [...plan.release.textures, ...plan.replaceTextures.map((r) => r.index)]) {
     if (targets.has(i)) fail(`scene edit: texture ${i} is a view target (TextureDesc.target), which an edit cannot release or replace yet`);
+  }
+}
+
+/**
+ * Refuses, by name, a texture that `plan` would release or replace under a holder that is no material
+ * (texture-holders.ts), and the release of a storage texture, whoever holds it. `textures` is the scene's list, `descs`
+ * their descriptions by index. Both appliers run it when they prepare an edit. (A typed texture cannot be replaced at
+ * all: its usage is 'data', which no replacement has.)
+ */
+export function checkHeldTextureEdit(plan: EditPlan, textures: object, descs: readonly (TextureDesc | undefined)[]): void {
+  for (const { index } of plan.replaceTextures) {
+    const what = holderOf(textures, index, true);
+    if (what !== undefined) fail(`scene edit: texture ${index} is held by ${what}, so an edit cannot replace it`);
+  }
+  for (const index of plan.release.textures) {
+    // Compute and screen passes share the scene's storage texture by its description, and outlive their own removal.
+    if (descs[index]?.texels?.make !== undefined) fail(`scene edit: texture ${index} is a storage texture (storageTexture), which an edit cannot release`);
+    const what = holderOf(textures, index, false);
+    if (what !== undefined) fail(`scene edit: texture ${index} is held by ${what}, so an edit cannot release it`);
   }
 }
 

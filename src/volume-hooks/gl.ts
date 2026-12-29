@@ -5,6 +5,7 @@ import { record, COUNT_NONE, type GlOwner, type GlTexture, type GpuMemory, type 
 import { createGlBuffer } from '../gpu/resources-gl.ts';
 import type { GlMedium, VolumeHookScene } from '../render/volume-hook.ts';
 import { BLOCK_FLOATS, mediumGlsl } from './compose.ts';
+import { holdTexture } from '../render/texture-holders.ts';
 import { sceneTextureOf, writeMediumBlock, type MediumDefinition, type MediumState } from './definition.ts';
 
 /** Past the frame's block and the volume pass's own three (6 to 8). */
@@ -27,6 +28,7 @@ export function glMedium(def: MediumDefinition, state: MediumState, owner: GlOwn
       def.textures.forEach((t, k) => gl.uniform1i(gl.getUniformLocation(program, t.name), FIRST_UNIT + k));
     },
     bind(memory: GpuMemory) {
+      for (const t of def.textures) holdTexture(scene.textures, t.index, `volume hook ${def.name}`, true);
       const block = new Float32Array(BLOCK_FLOATS);
       const buffer = createGlBuffer(owner, memory, `volume hook ${def.name}`, block.byteLength, gl.UNIFORM_BUFFER);
       const samplers = def.textures.map((t) => {

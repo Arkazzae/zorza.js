@@ -39,6 +39,8 @@ When two groups share an asset, such as a common texture, call `edit.claim(group
 
 A dynamic instance spawned from an asset keeps that asset from being freed until you call `handle.remove()`. A released index is never reused, so a stale index cannot point to a new asset.
 
+Some textures are held by something other than a material, and an edit refuses to release them by name. A particle kind and a volume hook hold theirs for the scene's life, and both draw a replacement. A video texture can be neither released nor replaced until `destroy()`. A storage texture cannot be released.
+
 ### When to add statics with `merge: false`
 
 On WebGPU an edit merges the statics whose mesh is placed once, chunk by chunk and material by material. A chunk then draws in few calls. The merged mesh is a second copy: the mesh you added stays in the GPU buffers, beside the copy the chunk draws.

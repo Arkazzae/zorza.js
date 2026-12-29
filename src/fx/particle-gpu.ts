@@ -5,6 +5,7 @@
 // part A's depth exists and after a resize. The draw is encoded at the end of the main pass (forward-pass.ts LateDraws).
 
 import { fail } from '../core/assert.ts';
+import { holdTexture } from '../render/texture-holders.ts';
 import { checkSceneOpen } from '../render/backend.ts';
 import particlesWgsl, {
   PARTICLE_DEPTH_GROUP, PARTICLE_FRAGMENT_CONSTANTS, PARTICLE_GROUP, PARTICLE_RECORD_FLOATS, PARTICLE_VERTEX_CONSTANTS, ParticleFrameStruct,
@@ -28,7 +29,12 @@ export interface KindGpu {
   readonly params: GPUBuffer;
   /** Sorted kinds: maxEmitters × capacity ring positions; else null (the stand-in is bound). */
   readonly order: GPUBuffer | null;
-  readonly group: GPUBindGroup;
+  group: GPUBindGroup;
+  /** Makes `group` again, on the scene's texture as it is now: a scene edit may replace the sprite. */
+  readonly bind: () => GPUBindGroup;
+  /** The kind's scene texture (−1: none), and the one `group` was made with. */
+  readonly texture: number;
+  sprite: GPUTexture | undefined;
   /** Group 0: the scene's, or a lit kind's with its lamps. */
   readonly frameGroup: GPUBindGroup;
   /** Lit kinds: each emitter's light mask; else null. */
@@ -148,7 +154,9 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
       const params = createBufferWithData(device, mem, `particles.${k.name}.params`, k.params, GPUBufferUsage.UNIFORM);
       const order = k.features.sorted ? createBuffer(device, mem, `particles.${k.name}.order`, particles * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST) : null;
       const masks = k.features.lit ? createBuffer(device, mem, `particles.${k.name}.masks`, k.maxEmitters * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST) : null;
-      const group = device.createBindGroup({
+      // An edit may not release the sprite, and may replace it: the draws make the group again (particles.ts).
+      if (k.texture >= 0) holdTexture(rs.textures, k.texture, `particle kind '${k.name}'`, true);
+      const bind = (): GPUBindGroup => device.createBindGroup({
         label: `particles.${k.name}`, layout: familyOf(k).kindLayout,
         entries: [
           { binding: 0, resource: { buffer: records } },
@@ -160,7 +168,7 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
           ...(masks !== null ? [{ binding: 6, resource: { buffer: masks } }] : []),
         ],
       });
-      return { records, params, order, group, masks, frameGroup: masks !== null ? lampGroup! : rs.frameBindGroup, volumeFade: anyFade && k.volumeFade, pipeline: pipelines[i][0], softPipeline: pipelines[i][1] };
+      return { records, params, order, group: bind(), bind, texture: k.texture, sprite: rs.textures[k.texture], masks, frameGroup: masks !== null ? lampGroup! : rs.frameBindGroup, volumeFade: anyFade && k.volumeFade, pipeline: pipelines[i][0], softPipeline: pipelines[i][1] };
     });
     return {
       device, kinds: gpuKinds, clock, depthLayout, depthGroups: new WeakMap(), pipelineNames: names,

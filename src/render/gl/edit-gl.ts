@@ -38,7 +38,7 @@ import { addedTextures, checkApplied, uploadedTextureBytes, writeMaterialSlots, 
 import { freeArenaMesh, markHookRows, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
 import { checkImpostorEdit } from '../impostor-checks.ts';
-import { checkViewTargetEdit, noteEditedTargets } from '../view-edits.ts';
+import { checkHeldTextureEdit, checkViewTargetEdit, noteEditedTargets } from '../view-edits.ts';
 import type { HookDef } from '../hook-core.ts';
 import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget, editHooksOf, hookMeshProblem, writeHookVertices } from '../hook-streams.ts';
 import type { FogSpace } from '../fog.ts';
@@ -309,6 +309,7 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan, taa: GlEditMov
   checkImpostorEdit(plan, edits.meshes, edits.materials);
   // It keeps the scene's view targets as its build recorded them (view-edits.ts).
   checkViewTargetEdit(plan, new Set(scene.viewTargets.map((t) => t.index)));
+  checkHeldTextureEdit(plan, scene.textures, edits.textures);
   const mem = createMemory(scene.mem);
   try {
     // The vertex updates' runs, checked first: one this backend cannot apply fails before any GPU work.
