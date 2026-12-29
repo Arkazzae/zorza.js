@@ -565,6 +565,9 @@ function prepareFrame(st: SystemState, out: Mutable, camera: Camera): void {
     st.masksDirty[k] = 0;
     if (st.writer.masks !== undefined) { st.writer.masks(k, st.masks[k]); uploadBytes += st.masks[k].byteLength; }
   }
+  // The camera's planes, not the jitter-widened ones the statics take under temporal antialiasing: a jitter under half a
+  // pixel moves no pixel centre's ray out of the unwidened frustum. Only outer MSAA samples of the outermost pixels reach
+  // past it, by less than a pixel, where the box is already grown by the particles' whole reach.
   const planes = camera.planes, cx = camera.position[0], cy = camera.position[1], cz = camera.position[2];
   // Emitters sort by distance from the eye, or along the view axis under the orthographic projection.
   const ortho = camera.proj[15] !== 0, ax = -camera.view[2], ay = -camera.view[6], az = -camera.view[10];
