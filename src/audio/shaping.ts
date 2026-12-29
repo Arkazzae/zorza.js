@@ -42,7 +42,7 @@ export function distanceCurve(name: string, curve: readonly (readonly [number, n
 /** The gain of a voice's aux node: mute, its own gains and the distance gain that no PannerNode applies for it. */
 export function setAux(v: Voice): void {
   const d = v.spatial === SPATIAL_STEREO ? v.spatialGain : v.spatial !== SPATIAL_NONE && v.curve !== null ? v.distanceGain : 1;
-  v.aux = v.muted ? 0 : d * v.gain * v.occlusionGain;
+  v.aux = v.muted ? 0 : d * v.gain * v.occlusionGain * v.presence;
 }
 
 /** Writes a sounding voice's gain, low-pass and sends into its channel. */
@@ -110,7 +110,8 @@ export class Shaper {
     if (v.bus !== null) after *= v.bus.sendGain;
     if (v.groupTrack !== null) { v.groupTrack.sample(this.now); after *= v.groupTrack.current; }
     for (let i = 0; i < MAX_SENDS; i++) {
-      const level = (v.sendMask & (1 << i)) !== 0 ? v.sends[i] * after : 0;
+      let level = (v.sendMask & (1 << i)) !== 0 ? v.sends[i] * after : 0;
+      if (v.heard !== null && level > 0) { v.heard.split.echo(v, i); level *= v.heard.echo; }
       let s = i < ch.sends.length ? ch.sends[i] : null;
       if (s === null) {
         const input = level > 0 ? this.inputs[i] : null;

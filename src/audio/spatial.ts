@@ -31,25 +31,42 @@ export function distanceGain(model: number, d: number, ref: number, max: number,
   return ref / (ref + rolloff * (dd - ref));
 }
 
+/** What coneAt() reads of a source, and where it writes: a voice, as far as its cone goes. */
+export interface ConeSource {
+  x: number; y: number; z: number;
+  ox: number; oy: number; oz: number;
+  coneInner: number; coneOuter: number; coneOuterGain: number;
+  coneFactor: number;
+}
+
 /**
- * Cone gain (spec): source at (sx,sy,sz) with orientation (ox,oy,oz), listener at (lx,ly,lz).
- * Angles in degrees.
+ * Writes s.coneFactor, the cone gain (spec) of a source heard at `l`. Angles in degrees. Objects in and a field out:
+ * fifteen fractions passed to a call V8 does not inline would be boxed for each listener and frame.
  */
-export function coneGain(sx: number, sy: number, sz: number, ox: number, oy: number, oz: number,
-  lx: number, ly: number, lz: number, inner: number, outer: number, outerGain: number): number {
+export function coneAt(s: ConeSource, l: Float64Array): void {
+  const ox = s.ox, oy = s.oy, oz = s.oz, inner = s.coneInner, outer = s.coneOuter, outerGain = s.coneOuterGain;
+  s.coneFactor = 1;
   const ol = Math.sqrt(ox * ox + oy * oy + oz * oz);
-  if (ol === 0 || (inner >= 360 && outer >= 360)) return 1;
-  let dx = lx - sx, dy = ly - sy, dz = lz - sz;
+  if (ol === 0 || (inner >= 360 && outer >= 360)) return;
+  let dx = l[0]! - s.x, dy = l[1]! - s.y, dz = l[2]! - s.z;
   const dl = Math.sqrt(dx * dx + dy * dy + dz * dz);
-  if (dl === 0) return 1;
+  if (dl === 0) return;
   dx /= dl; dy /= dl; dz /= dl;
   const c = (dx * ox + dy * oy + dz * oz) / ol;
   const angle = (Math.acos(c < -1 ? -1 : c > 1 ? 1 : c) * 180) / Math.PI;
   const absInner = Math.abs(inner) / 2, absOuter = Math.abs(outer) / 2;
-  if (angle <= absInner) return 1;
-  if (angle >= absOuter) return outerGain;
+  if (angle <= absInner) return;
+  if (angle >= absOuter) { s.coneFactor = outerGain; return; }
   const x = (angle - absInner) / (absOuter - absInner);
-  return (1 - x) + outerGain * x;
+  s.coneFactor = (1 - x) + outerGain * x;
+}
+
+/** coneAt() with plain numbers: source at (sx,sy,sz) with orientation (ox,oy,oz), listener at (lx,ly,lz). */
+export function coneGain(sx: number, sy: number, sz: number, ox: number, oy: number, oz: number,
+  lx: number, ly: number, lz: number, inner: number, outer: number, outerGain: number): number {
+  const s = { x: sx, y: sy, z: sz, ox, oy, oz, coneInner: inner, coneOuter: outer, coneOuterGain: outerGain, coneFactor: 1 };
+  coneAt(s, Float64Array.of(lx, ly, lz));
+  return s.coneFactor;
 }
 
 /** One event per param at `t`: earlier writes at the same (frozen) time are replaced. */

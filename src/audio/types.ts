@@ -147,6 +147,8 @@ export interface PlayOptions {
   variant?: number;
   /** The language to play, for sounds with languages. @default audio.language */
   language?: string;
+  /** The only listener that hears this play, 0 to 3 (a player's breath, own hands); silent while there is none. @default none */
+  listener?: number;
   /** Runs inside update() once, when the play is over, with its `Sound` and why it ended. A refused play calls no `onEnd`. @default none */
   onEnd?: (sound: Sound, reason: SoundEndReason) => void;
 }

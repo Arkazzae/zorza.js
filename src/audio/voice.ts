@@ -22,6 +22,7 @@
 
 import { ParamTrack } from './automation.ts';
 import type { Envelope } from './envelope.ts';
+import type { Heard } from './listeners.ts';
 import type { Bus } from './mixer.ts';
 import type { Clip } from './sprite.ts';
 import type { MediaElementLike } from './types.ts';
@@ -37,6 +38,9 @@ export const V_PLAYING = 2;   // has a channel (may be scheduled to start in the
 export const V_VIRTUAL = 3;   // no channel; position keeps advancing
 export const V_PAUSED = 4;    // no channel; position frozen
 export const V_STOPPING = 5;  // has a channel, fading out until stopAt
+
+/** Listeners of one engine: the players of a split screen. */
+export const MAX_LISTENERS = 4;
 
 /** Reverbs a sound can send to: the shared one and seven of createRooms(). */
 export const MAX_SENDS = 8;
@@ -114,6 +118,8 @@ export class Channel {
   tailUntil = -Infinity;
   /** Set by the shared onended handler when the current source ended. */
   sourceEnded = false;
+  /** After the PannerNode, once a listener with a side heard a sound of this channel. */
+  shift: StereoPannerNode | null = null;
   /** Targets last sent to the stereo pan and aux gain (skip unchanged ramps). */
   lastPan = 0.5;
   lastAux = 0.5;
@@ -166,7 +172,9 @@ export class Channel {
       this.route = route;
       this.tail.connect(this.out);
     }
-    this.out.connect(dest);
+    this.out.connect(this.shift ?? dest);
+    this.shift?.disconnect();
+    this.shift?.connect(dest);
     this.dest = dest;
   }
 
@@ -197,6 +205,7 @@ export class Channel {
     this.source?.disconnect();
     this.gate.disconnect(); this.amp.disconnect(); this.aux.disconnect(); this.stereo.disconnect();
     this.panner?.disconnect();
+    this.shift?.disconnect();
   }
 }
 
@@ -268,6 +277,13 @@ export class Voice {
   listenerVersion = -1;
   model = 1; ref = 1; maxDistance = 10000; rolloff = 1;
   coneInner = 360; coneOuter = 360; coneOuterGain = 0;
+
+  // listeners (listeners.ts)
+  heard: Heard | null = null;
+  /** 0 while the listener the play named is away, else 1; in between while that changes. */
+  presence = 0.5;
+  /** A sound at the listener's own head, such as a line without a place: no side, no choice. */
+  head = false;
 
   // shaping (shaping.ts). Fractions from the start, so that writes reuse their number boxes.
   /** The environment's gain, apart from volume and fades. */

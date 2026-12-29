@@ -189,6 +189,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('anim', 'auto', { params: 'demo=blend&shot=1' }),
   example('audio', 'auto'),
   example('sound-rooms-check', 'auto'),
+  example('listeners-check', 'auto'),
   example('input', 'auto', { params: 'script=1' }),
   example('lifecycle', 'auto', { params: 'mode=demo', timeout: 300 }),
   example('lifecycle-teardown', 'both', { params: 'mode=teardown', timeout: 300 }, 'lifecycle'),

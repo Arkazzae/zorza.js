@@ -19,6 +19,10 @@ import { EV_ENDED, EV_ERROR, EV_EXPIRED, EV_REFUSED, EV_STOLEN, EV_STOPPED } fro
 import type { AudioEngine, Sound } from './audio.ts';
 import type { Alternatives, EnvelopeData, SpatialMode } from './types.ts';
 import { V_PLAYING, type Voice } from './voice.ts';
+import type { Listener } from './spatial.ts';
+
+/** The lowest listener present: where a sound without a place of its own is. */
+const ear = (e: AudioEngine): Listener => e.split === null ? e.listener : e.split.listeners[e.split.first]!;
 
 /** A spoken line for `DialogueSystem.define()`. Give `src` or `sound`. */
 export interface LineDef {
@@ -201,7 +205,11 @@ export class DialogueSystem {
   setSpeakerPosition(name: string, x: number, y: number, z: number): void {
     const s = this.speakers[this.speaker(name)];
     s.x = x; s.y = y; s.z = z; s.positioned = true;
-    if (this.floorLine && this.floorLine.speaker === this.speaker(name)) this.floorSound.position.set(x, y, z);
+    if (this.floorLine && this.floorLine.speaker === this.speaker(name)) {
+      const v = this.floorSound.voice;
+      if (v) v.head = false;
+      this.floorSound.position.set(x, y, z);
+    }
   }
 
   /** Queues or plays a line. Returns a ticket (> 0), or 0 when dropped at once. */
@@ -266,9 +274,9 @@ export class DialogueSystem {
   private start(line: LineRecord, ticket: number, priority: number, language: string, volume: number): number {
     const e = this.engine;
     const sp = this.speakers[line.speaker];
-    const lp = e.listener.position;
+    const lp = ear(e).position;
     const x = sp.positioned ? sp.x : lp[0], y = sp.positioned ? sp.y : lp[1], z = sp.positioned ? sp.z : lp[2];
-    const h = e.play(line.sound, { volume: volume * line.volume, language: language || undefined, x, y, z });
+    const h = e.playInto(line.sound, { volume: volume * line.volume, language: language || undefined, x, y, z }, null, !sp.positioned);
     if (!h.playing) { this.notify('drop', line, ticket, null, 'refused', ''); return 0; }
     this.floorLine = line;
     this.floorSound = h;
@@ -360,7 +368,7 @@ export class DialogueSystem {
       }
       // Narrator lines without a position follow the listener.
       if (!this.speakers[this.floorLine.speaker].positioned) {
-        const lp = e.listener.position;
+        const lp = ear(e).position;
         const v = this.floorSound.voice;
         // Written into the voice, not passed to a call (which would box the three numbers); the next update() places it.
         if (v && (v.x !== lp[0] || v.y !== lp[1] || v.z !== lp[2])) { v.x = lp[0]; v.y = lp[1]; v.z = lp[2]; v.posDirty = true; }
