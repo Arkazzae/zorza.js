@@ -12,7 +12,7 @@
 // sign (0 → −1, 1 → +1). normalTangent holds octahedral normal and tangent.
 // uv.xy is uv0 quantised to the mesh UV range, uv.zw is the lightmap UV.
 
-import { gridCorner } from '../asset/position-grid.ts';
+import { gridCorner } from '../core/math/grid-corner.ts';
 import { encodeSnorm16, decode as octDecode, fromSnorm16 } from '../core/math/octahedral.ts';
 import type { VertexLayoutName } from '../scene-contract/content-types.ts';
 import { roundStep } from '../core/math/round-step.ts';

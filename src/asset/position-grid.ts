@@ -7,6 +7,7 @@
 // computed: k = −32,768 for every mesh within 32,768 steps of its origin, else by tiles of that size.
 // Exact while |k| and |k + 65535| stay within 2^24.
 
+import { gridCorner } from '../core/math/grid-corner.ts';
 import { roundStep } from '../core/math/round-step.ts';
 
 /** The most steps from zero at which a float32 still holds every point of the grid. */
@@ -27,16 +28,6 @@ export interface PositionGrid {
   /** The decode box: positions are offset + scale · unorm16. */
   offset: [number, number, number];
   scale: [number, number, number];
-}
-
-/**
- * The first step k of the decode box of a mesh that spans the steps `lo` to `hi` (at most 65,535 apart): the box round
- * the origin where the mesh fits it, else that of the tile its middle is in, else its own corner.
- */
-export function gridCorner(lo: number, hi: number): number {
-  if (lo >= -32768 && hi <= 32767) return -32768;
-  const tile = Math.round((lo + hi) / 65536) * 32768 - 32768;
-  return lo < tile || hi > tile + 65535 ? lo : tile;
 }
 
 /** The grid of a mesh whose vertices span `lo` to `hi`. */
