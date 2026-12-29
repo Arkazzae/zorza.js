@@ -31,6 +31,39 @@ On WebGL 2 the first page is at least 256 KB, and later ones up to 4 MB more tha
 
 Behind a loading screen, put what is ready into one edit. Each edit prepares its shaders and textures after the one before it, so many small edits load one after another.
 
+### Materials a level streams in
+
+A new shader program costs time when the graphics driver links it. On one desktop driver a lit program took about 200 ms whatever its features, an unlit one about 30, and a shadow one about 10. On WebGL 2 with ANGLE on OpenGL the page stands still for each link.
+
+An edit therefore links its new programs one after another, with frames between them, and publishes after the last. On Direct3D 11, Metal and Vulkan, ANGLE links on threads of its own, and the edit hands over four at a time.
+
+To make none while the game runs, give `createScene` every material that a level will stream in, placed or not. Its programs are linked behind the loading screen, for every kind of mesh the scene has.
+
+```ts
+import { createEngine, type MeshDesc, type MaterialDesc } from 'zorzajs';
+
+declare const canvas: HTMLCanvasElement;
+declare const base: { meshes: MeshDesc[]; materials: MaterialDesc[] };
+declare const streamed: MaterialDesc[];
+declare const door: MeshDesc;
+
+const engine = await createEngine(canvas);
+// The streamed materials ride along, on no mesh yet.
+const scene = await engine.createScene({ meshes: base.meshes, materials: [...base.materials, ...streamed] }, { editable: true });
+
+// Later: a mesh that names one of them by index. No program is made.
+const edit = scene.edit();
+const mesh = edit.addMeshes([{ ...door, submeshes: door.submeshes.map((part) => ({ ...part, material: base.materials.length })) }]);
+edit.addStatics([{ mesh, position: [4, 0, 2] }]);
+await edit.commit();
+```
+
+The scene's first content must already have a mesh of each kind the level brings: skinned or not, with or without vertex colours. Else the programs of the new kind are linked by the edit.
+
+With [`materialPairs`](../reference/api/scene-options.md#programs-per-material), name the pairs of the streamed materials and a mesh of their kind, so they are linked at load too.
+
+To measure the loading screen, use a new browser profile: a second visit takes its programs from the browser's cache. On Linux, also clear the graphics driver's shader cache. In one game the links were more than half of the wait for the first picture on a first visit, and next to nothing on a second.
+
 ### Releasing groups and sharing assets
 
 A numeric `group` on what you add lets you unload a whole room or chunk in one call:
