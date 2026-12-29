@@ -93,7 +93,8 @@ export async function openBackend<M extends GlStart>(
     let failure: GpuStartFailure;
     if (!result.adapter) failure = { stage: 'adapter', error: supportError(result), message: supportReason(result), canvasBound: false };
     else {
-      const start = await (await (loading ?? loadGpu())).startGpuOn(result.adapter, canvas, gpuOptions, options.srgbView ?? false, options.alphaMode ?? 'opaque');
+      const gpu = await (loading ?? loadGpu());
+      const start = await gpu.startGpuOn(result.adapter, canvas, gpuOptions, options.srgbView ?? false, options.alphaMode ?? 'opaque', preference === 'auto');
       if (start.gpu) return { backend: 'webgpu', gpu: start.gpu, gl: null, glModule: null, skipped };
       failure = start.failure;
     }

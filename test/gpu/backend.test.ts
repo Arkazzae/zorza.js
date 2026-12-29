@@ -236,6 +236,31 @@ test('backend: a readback that never comes fails the probe at its timeout', asyn
   assert.equal(await probeDevice(probeDeviceFake().device as unknown as GPUDevice), null);
 });
 
+test('backend: a slow device has two seconds where WebGL 2 can start instead, ten where WebGPU was asked for by name', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settle = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };
+  for (const [backend, limit] of [['auto', 2000], ['webgpu', 10_000]] as const) {
+    const gpu = installGpu({ probe: { map: 'hang' } });
+    try {
+      const canvas = new FakeCanvas(createFakeGl().gl, 64, 48, { configure() {}, unconfigure() {} });
+      let ended = '';
+      const start = openBackend(canvas.canvas, 'createEngine', loadGl, { backend }).then(
+        opened => { ended = opened.backend; destroyGl(opened.gl!); }, (e: Error) => { ended = e.message; });
+      while (gpu.made.submits === 0) await new Promise<void>(done => setImmediate(done));
+      await settle();
+      t.mock.timers.tick(limit - 1);
+      await settle();
+      assert.equal(ended, '', `${backend}: still waiting just before ${limit} ms`);
+      t.mock.timers.tick(1);
+      await start;
+      if (backend === 'auto') assert.equal(ended, 'webgl2');
+      else assert.match(ended, /did not return a test draw: no result within 10000 ms/);
+    } finally {
+      gpu.restore();
+    }
+  }
+});
+
 test('backend: a failure after the canvas was bound is a WebGPU error, forced or auto, naming the fresh canvas', async () => {
   for (const backend of ['auto', 'webgpu'] as const) {
     const gpu = installGpu();
