@@ -15,11 +15,21 @@ function plain(contours: readonly Point[][], rule: FillRule): OutlineShape[] {
     }
     return inside;
   };
+  const kept: { winding: number }[] = [];
+  // Contours that lie on each other are one, with the sum of their windings.
+  const twins = new Map<string, number>();
+  const name = (p: Point[]): string => [p, p.toReversed()].flatMap(q => q.map((_, k) => String([...q.slice(k), ...q.slice(0, k)]))).sort()[0];
   const rings = contours.map(points => {
     let area = 0;
     for (let i = 0, j = points.length - 1; i < points.length; j = i++) area += points[j][0] * points[i][1] - points[i][0] * points[j][1];
-    return { points, area: area / 2, inside: [] as number[] };
-  }).filter(r => r.area !== 0);
+    return { points, area: area / 2, winding: Math.sign(area), inside: [] as number[] };
+  }).filter(ring => {
+    if (ring.area === 0) return false;
+    const key = name(ring.points), first = twins.get(key);
+    if (first !== undefined) { kept[first].winding += ring.winding; return false; }
+    twins.set(key, kept.push(ring) - 1);
+    return true;
+  }).filter(r => (rule === 'nonzero' ? r.winding !== 0 : (r.winding & 1) !== 0));
   rings.forEach(ring => {
     rings.forEach((other, j) => {
       if (other !== ring && Math.abs(other.area) > Math.abs(ring.area) && ring.points.every(p => holds(other.points, p))) ring.inside.push(j);
@@ -28,8 +38,8 @@ function plain(contours: readonly Point[][], rule: FillRule): OutlineShape[] {
   const filled = (w: number): boolean => (rule === 'nonzero' ? w !== 0 : (w & 1) !== 0);
   const outers = new Map<number, OutlineShape>(), holes: number[] = [];
   rings.forEach((ring, i) => {
-    const outside = ring.inside.reduce((sum, r) => sum + Math.sign(rings[r].area), 0);
-    const before = filled(outside), after = filled(outside + Math.sign(ring.area));
+    const outside = ring.inside.reduce((sum, r) => sum + rings[r].winding, 0);
+    const before = filled(outside), after = filled(outside + ring.winding);
     if (!before && after) outers.set(i, shape(ring.points));
     else if (before && !after) holes.push(i);
   });
@@ -139,4 +149,22 @@ test('a spike of many points across the closing edge is cleaned in time that gro
   assert.equal(shapes.length, 1);
   assert.equal(shapes[0].getPoints().length, 4);
   assert.ok(performance.now() - start < 3_000);
+});
+
+test('contours that lie on each other count as their windings add up', () => {
+  const square: Point[] = [[0, 0], [4, 0], [4, 4], [0, 4]];
+  const back = square.toReversed(), turned: Point[] = [...square.slice(2), ...square.slice(0, 2)];
+  const count = (contours: Point[][], rule: FillRule): number => nestContours(contours, rule).length;
+  // Once each way: the winding is 0 inside.
+  assert.equal(count([square, back], 'nonzero'), 0);
+  assert.equal(count([square, back], 'evenodd'), 0);
+  // Twice the same way: still filled by nonzero, not by evenodd; three times filled by both.
+  assert.equal(count([square, turned], 'nonzero'), 1);
+  assert.equal(count([square, turned], 'evenodd'), 0);
+  assert.equal(count([square, turned, square.slice()], 'evenodd'), 1);
+  // A hole inside twins of one direction has winding 1 left under nonzero, so it is no hole.
+  const small: Point[] = [[1, 1], [1, 3], [3, 3], [3, 1]];
+  const [one] = nestContours([square, turned, small], 'nonzero');
+  assert.equal(one.holes.length, 0);
+  assert.equal(nestContours([square, small, small.toReversed()], 'evenodd')[0].holes.length, 0);
 });

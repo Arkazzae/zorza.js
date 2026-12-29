@@ -48,6 +48,8 @@ type Box = readonly [number, number, number, number];
 interface Ring {
   readonly points: Point[];
   readonly area: number;
+  /** What crossing it adds to the winding number: its direction, and that of every contour that lies on it. */
+  winding: number;
   readonly box: Box;
   /** Position among the rings, in contour order: it settles ties of equal area. */
   readonly index: number;
@@ -151,6 +153,39 @@ function covers(a: Box, b: Box): boolean {
   return b[0] >= a[0] - slack && b[1] >= a[1] - slack && b[2] <= a[2] + slack && b[3] <= a[3] + slack;
 }
 
+/** Whether two rings have the same points in the same cyclic order, either way round. */
+function lies(a: readonly Point[], b: readonly Point[], budget: NestBudget): boolean {
+  const n = a.length;
+  for (let k = 0; k < n; k++) {
+    if (b[k][0] !== a[0][0] || b[k][1] !== a[0][1]) continue;
+    for (const way of [1, n - 1]) {
+      let i = 1;
+      while (i < n && a[i][0] === b[(k + i * way) % n][0] && a[i][1] === b[(k + i * way) % n][1]) i++;
+      spend(budget, i);
+      if (i === n) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * One ring for each set of contours that lie on each other, with the sum of their windings; none where that sum makes
+ * no difference under the rule. No ring holds another of its own size, so each would be drawn for itself.
+ */
+function merged(rings: readonly Ring[], rule: FillRule, budget: NestBudget): Ring[] {
+  const alike = new Map<string, Ring[]>(), out: Ring[] = [];
+  for (const ring of rings) {
+    const key = `${ring.points.length} ${ring.box.join(' ')}`;
+    let kept = alike.get(key);
+    if (kept === undefined) alike.set(key, kept = []);
+    spend(budget, ring.points.length + kept.length);
+    const under = kept.find(other => lies(other.points, ring.points, budget));
+    if (under !== undefined) under.winding += ring.winding;
+    else { kept.push(ring); out.push(ring); }
+  }
+  return out.filter(({ winding }) => (rule === 'nonzero' ? winding !== 0 : (winding & 1) !== 0));
+}
+
 /** A tree over ring boxes: each node bounds its rings' boxes and areas, and a leaf lists them. */
 interface Node {
   readonly box: Box;
@@ -199,7 +234,7 @@ export function nestContours(
   contours: readonly (readonly Point[])[], rule: FillRule, budget: NestBudget = { steps: NEST_STEPS },
 ): OutlineShape[] {
   if (rule !== 'nonzero' && rule !== 'evenodd') fail(`fill rule must be nonzero or evenodd, got ${String(rule)}`);
-  const rings: Ring[] = [];
+  const drawn: Ring[] = [];
   for (const contour of contours) {
     const points = clean(contour);
     if (points.length < 3) continue;
@@ -213,16 +248,17 @@ export function nestContours(
       x1 = Math.max(x1, x);
       y1 = Math.max(y1, y);
     }
-    rings.push({ points, area: area / 2, box: [x0, y0, x1, y1], index: rings.length });
+    drawn.push({ points, area: area / 2, winding: Math.sign(area), box: [x0, y0, x1, y1], index: drawn.length });
   }
+  const rings = merged(drawn, rule, budget);
   const root = tree(rings.slice());
   const filled = (winding: number): boolean => (rule === 'nonzero' ? winding !== 0 : (winding & 1) !== 0);
   const outers = new Map<Ring, OutlineShape>(), holes: Ring[] = [];
   for (const ring of rings) {
     // The winding just outside the ring: a sum, so nothing keeps the list of rings round each one.
     let outside = 0;
-    holders(root, ring, budget, () => true, r => { outside += Math.sign(r.area); });
-    const before = filled(outside), after = filled(outside + Math.sign(ring.area));
+    holders(root, ring, budget, () => true, r => { outside += r.winding; });
+    const before = filled(outside), after = filled(outside + ring.winding);
     if (!before && after) outers.set(ring, shape(ring.points));
     else if (before && !after) holes.push(ring);
   }
