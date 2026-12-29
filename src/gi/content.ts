@@ -177,7 +177,8 @@ function isPixels(image: unknown): image is Pixels {
 /** Draws an ImageBitmap or canvas into a 2D canvas and reads its unpremultiplied bytes, where a 2D canvas exists. */
 function drawn(image: CanvasImageSource & { width: number; height: number }): Pixels | null {
   if (typeof OffscreenCanvas === 'undefined') return null;
-  const canvas = new OffscreenCanvas(image.width, image.height), context = canvas.getContext('2d');
+  // Read back at once, so a CPU canvas: a GPU one would be read from the card again.
+  const canvas = new OffscreenCanvas(image.width, image.height), context = canvas.getContext('2d', { willReadFrequently: true });
   if (context === null) return null;
   context.drawImage(image, 0, 0);
   return context.getImageData(0, 0, image.width, image.height);
