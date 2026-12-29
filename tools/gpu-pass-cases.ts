@@ -176,6 +176,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('authored-scene-check', 'both', { mode: 'origin' }),
   example('variants-check', 'both'),
   example('cluster-gi-check', 'both'),
+  example('cluster-motion-check', 'both', { timeout: 120 }),
   example('cluster-stream-check', 'both'),
   example('stretch-glass-check', 'both'),
   { id: 'gi-room', page: 'bench/gi/index.html', backend: 'both', params: 'mode=gi', gi: true },
