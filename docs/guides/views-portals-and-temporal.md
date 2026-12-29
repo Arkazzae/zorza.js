@@ -179,6 +179,8 @@ Any other value throws `EngineError` in `prepareViews`. On WebGL 2, `temporalSca
 
 In a view list, `temporalScale` alone decides which views get TAA. `engine.post.taa` neither turns it on nor off for them. A temporal view reads `engine.post.taaBlend`.
 
+A view into a texture at `temporalScale: 1` is a little softer on WebGPU than on WebGL 2. WebGPU draws the copy into the target with a filter of five texels, which calms thin edges before another view samples them. WebGL 2 copies the view as it is, with a blit that has no shader to filter in.
+
 ```ts
 const views = await engine.prepareViews(scene, [
   {
