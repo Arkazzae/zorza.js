@@ -61,8 +61,10 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     const engine = await createEngine(gpu !== null ? gpu.canvas : new FakeCanvas(gl!.gl, 64, 48).canvas,
       { backend, tier: 'medium', fixedDt: 1 / 60, onError: (m) => reports.push(m) });
     let refuse: Error | null = null, armed = false;
+    let picky: ((source: unknown) => void) | null = null;
     const copy = (source: unknown): void => {
       if (refuse !== null) throw refuse;
+      picky?.(source);
       copies.push(source);
     };
     if (gpu !== null) {
@@ -86,6 +88,8 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     return {
       engine, reports, copies, gpu, made,
       refuseWith(e: Error | null): void { refuse = e; },
+      /** Runs on every source; what it throws the copy throws. */
+      refuseSome(f: (source: unknown) => void): void { picky = f; },
       close(): void { engine.destroy(); gpu?.restore(); },
     };
   }
@@ -248,6 +252,57 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       assert.throws(() => handle.push(late), /destroyed/);
       assert.equal(late.closed, 1);
     } finally { r.close(); }
+  });
+
+  test(`${backend}: a browser that takes no video as a copy source gets the pictures through a canvas`, { skip: backend !== 'webgpu' }, async () => {
+    const had = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas;
+    let made = 0, drawn = 0, tainted = false;
+    class Through {
+      readonly width: number;
+      readonly height: number;
+      constructor(width: number, height: number) { this.width = width; this.height = height; made++; }
+      getContext() { return { globalCompositeOperation: 'source-over', drawImage: () => { drawn++; } }; }
+    }
+    (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = Through;
+    const r = await rig();
+    try {
+      // What Firefox throws: the source is not one of the types its copy takes. The canvas of another origin's video is
+      // refused as a tainted one is.
+      const tried: unknown[] = [];
+      r.refuseSome((source) => {
+        tried.push(source);
+        if (!(source instanceof Through)) throw new TypeError('source could not be converted');
+        if (tainted) throw Object.assign(new Error('tainted'), { name: 'SecurityError' });
+      });
+      const video = new FakeVideo();
+      const { scene, draw } = await r.made();
+      r.copies.length = 0;
+      const handle = createVideoTexture(r.engine, scene, 0, as(video));
+      draw();
+      video.present();
+      draw(); draw();
+      assert.deepEqual([handle.status, handle.uploads, made, drawn], ['playing', 2, 1, 2]);
+      assert.deepEqual([tried.length, tried[0] === video, r.copies.every((c) => c instanceof Through)], [3, true, true], 'asked once, not at each frame');
+      assert.deepEqual([r.reports, r.engine.stats.gpuErrors], [[], 0]);
+      // A second texture of the engine does not ask again, with a pushed frame either.
+      const second = createVideoTexture(r.engine, scene, 0, 'frames');
+      handle.destroy();
+      const pushed = frame();
+      tried.length = 0;
+      second.push(pushed);
+      draw();
+      assert.deepEqual([second.uploads, pushed.closed, tried.length, tried[0] instanceof Through], [1, 1, 1, true]);
+      second.destroy();
+      tainted = true;
+      const other = createVideoTexture(r.engine, scene, 0, as(new FakeVideo()));
+      draw(); draw();
+      assert.deepEqual([other.status, other.uploads, r.reports.length], ['refused', 0, 1]);
+      assert.match(r.reports[0], /texture 0: the video is from another origin without CORS/);
+      scene.destroy();
+    } finally {
+      r.close();
+      (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = had;
+    }
   });
 
   test(`${backend}: what a video cannot write is refused`, async () => {

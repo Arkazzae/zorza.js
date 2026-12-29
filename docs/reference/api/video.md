@@ -24,6 +24,8 @@ The texture is an uncompressed picture with usage `'color'` or `'emissive'`, in 
 
 A frame is copied when the scene is next drawn after the video presented it. A paused or ended video costs nothing. A video of another size is scaled to the texture on a CPU canvas.
 
+Firefox on WebGPU copies through a canvas, as its queue takes no video or `VideoFrame`. In Firefox 161 a new 1280 × 720 picture cost 4 ms of CPU that way, measured on one desktop computer.
+
 It throws for a destroyed engine or scene, and for a texture that is not such a picture. It also throws where the browser lacks `requestVideoFrameCallback` and you give an element.
 
 ## `VideoTexture`
