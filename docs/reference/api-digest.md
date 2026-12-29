@@ -53,6 +53,7 @@ All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/phy
 | [Follow a world point](../guides/attachments-and-anchors.md#2d-world-anchors) | Import `createLabels2D` from `zorzajs/2d`. Call `createLabels2D(scene).add(element, { position: [x, y] })` or pass `{ follow: sprite }`. |
 | [Advance a simulation](api/modules.md#fixed-rate-stepping) | `Stepper` from `zorzajs/core` takes `rate` in Hz and `maxSteps` per call. Pass seconds to `advance`. Read `fraction` for interpolation. |
 | [Diffuse GI](api/gi.md#overlapping-regions) | Supply a single `irradianceGrid` or a set of up to four grids. Check `scene.irradianceGridCaps?.supported` before updates. Eligible lit hooks opt in with `receiveIrradianceGrid: true`. |
+| [Probe boxes](api/probe-boxes.md) | For many rooms: `irradianceGrid: probeBoxes({ maxBoxes, maxProbes })` from `zorzajs/probe-boxes`. Turned boxes arrive, move and leave through `updateIrradianceGrid`. |
 | [Volumetric media](api/volumes-and-atmosphere.md#volumetric-media) | **Experimental.** Declare `volumes` when creating a scene. With `localLights: true`, set `localLightSteps` to 1–64 for a custom sample count. Update density with `scene.volumes[i].write(bytes, region?)`. |
 
 ## Common signatures
@@ -183,6 +184,8 @@ createDiffuseGi({ bounds: { min, max }, size, maxRayDistance, meshes, lights, ra
 DiffuseGi: grid { irradiance, visibility, offsets, includesSky? }, bake(), update(maxProbes = 8, out?), setMeshTransform(i, position, rotation?), setLight(i, light), setSky(rgb), setMeshEmission(i, rgb), pendingProbes
 createDynamicDiffuseGi({ ...createDiffuseGi options, stale? = 'keep' | 'dark' }): update(maxProbes = 8) -> { count, rays, complete, changed, rangeCount, starts, counts };  isProbeValid(i)
 Scene.updateIrradianceGrid({ gridId?, firstProbe? = 0, probeCount?, irradiance, visibility?, offsets?, bounds? } | { gridId, weight });  irradianceGridCaps   // SceneOptions.irradianceGrid
+probeBoxes({ maxBoxes, maxProbes, cellSize? = 4, includesSky?, addToLightmaps?, boxes? });  box { position, rotation?, size, probes, fade, weight?, irradiance?, visibility?, maxRayDistance?, offsets? }
+  // changes: { boxId, box | null } | { boxId, weight } | { boxId, position?, rotation? } | { boxId, irradiance, firstProbe?, probeCount? }
 
 // 2D
 // zorzajs/2d:        createEngine2D(canvas, { backend?: 'auto'|'webgpu'|'webgl2' }); engine.backend, skippedBackends; checkBackendSupport()

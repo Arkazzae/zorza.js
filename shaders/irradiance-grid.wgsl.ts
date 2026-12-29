@@ -79,14 +79,18 @@ fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec4f {
 }
 `;
 
-/** Reuse the single-grid receiver for each contributing grid, including its own visibility normalization. */
-function gridSet(): string {
-  const local = editText(GRID, [
+/** The single-grid receiver as `gridCellDiffuse(start, …)`, for a buffer that holds several grids. */
+function gridCell(): string {
+  return editText(GRID, [
     ['fn gridDiffuse(', 'fn gridCellDiffuse(start: u32, ', 1],
     [/probes\[([0-3])\]/g, 'probes[start + $1u]', 4],
     ['let base = 4u +', 'let base = start + 4u +', 1],
   ], 'irradiance grid set');
-  return local + /* wgsl */`
+}
+
+/** Reuse the single-grid receiver for each contributing grid, including its own visibility normalization. */
+function gridSet(): string {
+  return gridCell() + /* wgsl */`
 fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec4f {
   var sum = vec4f(0.0);
   var total = 0.0;
@@ -111,10 +115,19 @@ fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec4f {
 `;
 }
 
-export function irradianceGridWgsl(text: string, multiple = false): string {
+let probeBoxes = '';
+
+/** The receiver of probe boxes (shaders/probe-boxes.wgsl.ts), which the scene loads with them. */
+export function useProbeBoxesWgsl(receiver: string): void { probeBoxes = receiver; }
+
+/** What the scene's buffer holds: one grid, a set of weighted grids or probe boxes. */
+export type IrradianceReceiver = 'grid' | 'set' | 'boxes';
+
+export function irradianceGridWgsl(text: string, kind: IrradianceReceiver = 'grid'): string {
   const branch = '  if (!lightmapped && frame.time.w == 0.0)';
   const ambient = 'indirectDiffuse = textureSampleLevel(ambientCube, envSampler, N, 0.0).rgb;';
-  return (multiple ? gridSet() : GRID) + editText(text, [
+  const receiver = kind === 'boxes' ? gridCell() + probeBoxes : kind === 'set' ? gridSet() : GRID;
+  return receiver + editText(text, [
     [branch, `  var gridLight = vec4f(0.0);
   if (!lightmapped || probes[0].w < 0.0) { gridLight = gridDiffuse(P, N, s.ng); }
   if (!lightmapped && frame.time.w == 0.0 && all(gridLight.rgb == vec3f(0.0)))`, 1],

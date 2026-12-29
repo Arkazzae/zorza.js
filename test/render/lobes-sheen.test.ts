@@ -108,12 +108,12 @@ test('the edits that come after the lobe text find their anchors in it', () => {
   }
   for (const fog of [false, true]) {
     const text = forwardLobesWgsl(forwardModuleWgsl(MODULE_SPECULAR | (fog ? MODULE_FOG : 0)), word2);
-    for (const multiple of [false, true]) assert.match(irradianceGridWgsl(text, multiple), /sheenIndirect\(s, NoV, indirectDiffuse/);
+    for (const multiple of [false, true]) assert.match(irradianceGridWgsl(text, multiple ? 'set' : 'grid'), /sheenIndirect\(s, NoV, indirectDiffuse/);
     assert.ok(volumeFadeWgsl(text, fog, false).includes('brdfLobes'));
     assert.ok(directWgsl(text, 'lobes').includes('brdfLobes'));
     const word = materialFeatures(resolve({ sheen: SHEEN, alphaMode: 'blend' }));
     const glsl = forwardLobesGlsl(forwardFragmentGlsl(optionsOf(word | (fog ? FEATURE_FOG : 0), 0, 2, false, 0, word2)), word2);
-    for (const multiple of [false, true]) assert.match(irradianceGridGlsl(glsl, multiple), /sheenIndirect\(s, NoV, indirectDiffuse/);
+    for (const multiple of [false, true]) assert.match(irradianceGridGlsl(glsl, multiple ? 'set' : 'grid'), /sheenIndirect\(s, NoV, indirectDiffuse/);
     assert.ok(volumeForwardGlsl(glsl, false, false).includes('brdfLobes'));
   }
 });

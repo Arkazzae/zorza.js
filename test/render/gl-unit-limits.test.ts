@@ -462,7 +462,7 @@ test('webgl2 limits: the counted samplers are the ones a program declares, with 
         if (o.volumeGlass || o.volumeFade) text = volumeForwardGlsl(text, o.volumeGlass === true, false);
         assert.equal(count(text), forwardFragmentSamplers(o), where);
         if (o.glass || o.unlit) continue;
-        assert.equal(count(irradianceGridGlsl(text, false)), forwardFragmentSamplers(o) + 1, `${where}, the grid`);
+        assert.equal(count(irradianceGridGlsl(text)), forwardFragmentSamplers(o) + 1, `${where}, the grid`);
         assert.equal(count(hookForwardGlsl(forwardVertexGlsl(o, ''), text, hook).fragment), forwardFragmentSamplers(o) + 2, `${where}, a hook`);
       }
     }

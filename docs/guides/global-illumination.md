@@ -186,6 +186,12 @@ If a backend cannot fit the requested grid alongside the scene materials, the ca
 
 [Producer and receiver API](../reference/api/gi.md)
 
+## Light a level of many rooms
+
+A grid lies along the world axes, and a set holds at most four. A level of many rooms takes [probe boxes](../reference/api/probe-boxes.md) instead: one box for each room, each with its own turn and spacing, added and removed with its zone.
+
+Let the boxes of two rooms overlap at their doorway by their fade width. Boxes that only touch leave a dark line there, or let the ambient light through.
+
 ## Choose geometry and lighting for a room
 
 Use [baked HDR lightmaps](../reference/api/gi.md#baking-lightmaps) for fixed walls with unique UV2 coordinates. Keep direct sunlight and its shadow map live. Capture reflected light in a regular probe grid for moving objects. Keep a moving spotlight in its own producer when the room already has baked lighting. Deploy the main bundle and `zorzajs/gi/worker` together so their protocol versions match.

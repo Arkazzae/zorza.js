@@ -85,14 +85,18 @@ vec4 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
 }
 `;
 
-/** WebGL 2 twin of irradiance-grid.wgsl.ts gridSet. */
-function gridSet(): string {
-  const local = editText(GRID, [
+/** WebGL 2 twin of irradiance-grid.wgsl.ts gridCell. */
+function gridCell(): string {
+  return editText(GRID, [
     ['vec4 gridDiffuse(', 'vec4 gridCellDiffuse(int start, ', 1],
     [/gridRecord\(([0-3])\)/g, 'gridRecord(start + $1)', 4],
     ['int base = 4 +', 'int base = start + 4 +', 1],
   ], 'irradiance grid set');
-  return local + /* glsl */`
+}
+
+/** WebGL 2 twin of irradiance-grid.wgsl.ts gridSet. */
+function gridSet(): string {
+  return gridCell() + /* glsl */`
 vec4 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
   vec4 sum = vec4(0);
   float total = 0.0;
@@ -117,12 +121,17 @@ vec4 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
 `;
 }
 
-export function irradianceGridGlsl(text: string, multiple = false): string {
+let probeBoxes = '';
+
+/** The receiver of probe boxes (shaders/gl/probe-boxes.glsl.ts), which the scene loads with them. */
+export function useProbeBoxesGlsl(receiver: string): void { probeBoxes = receiver; }
+
+export function irradianceGridGlsl(text: string, kind: 'grid' | 'set' | 'boxes' = 'grid'): string {
   const branch = '  if (!lightmapped && frame.time.w == 0.0)';
   const ambient = 'indirectDiffuse = textureLod(ambientCube, N, 0.0).rgb;';
   const shade = 'vec3 shadeSurface(';
   return editText(text, [
-    [shade, (multiple ? gridSet() : GRID) + shade, 1],
+    [shade, (kind === 'boxes' ? gridCell() + probeBoxes : kind === 'set' ? gridSet() : GRID) + shade, 1],
     [branch, `  vec4 gridLight = lightmapped && gridRecord(0).w >= 0.0 ? vec4(0) : gridDiffuse(P, N, s.ng);
   if (!lightmapped && frame.time.w == 0.0 && all(equal(gridLight.rgb, vec3(0))))`, 1],
     ['indirectDiffuse = lm;', 'indirectDiffuse = lm + gridLight.xyz;', 1],

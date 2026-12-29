@@ -114,7 +114,7 @@ test('GLSL line, irradiance and impostor variants match the reviewed composition
 });
 
 test('multiple irradiance grids keep the count when adding indirect light to lightmaps', () => {
-  const shader = irradianceGridGlsl(forwardFragmentGlsl(optionsOf(FEATURE_SECONDARY_UV, 0, 0, true), false), true);
+  const shader = irradianceGridGlsl(forwardFragmentGlsl(optionsOf(FEATURE_SECONDARY_UV, 0, 0, true), false), 'set');
   assert.ok(shader.includes('int count = int(abs(gridRecord(0).w));'));
   assert.ok(shader.includes('lightmapped && gridRecord(0).w >= 0.0'));
   assert.ok(shader.includes('indirectDiffuse = lm + gridLight.xyz;'));

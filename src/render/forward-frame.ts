@@ -32,6 +32,8 @@ export const FRAME_VOLUME_FADE = 128;
 export const FRAME_IRRADIANCE_GRID = 256;
 /** An additional bit for the shared directory of weighted grids. */
 export const FRAME_IRRADIANCE_SET = 512;
+/** An additional bit for probe boxes, found through a cell table (probe-boxes.ts). */
+export const FRAME_IRRADIANCE_BOXES = 1024;
 
 /**
  * The frame set of a typical scene: up to 64 lights (a cluster grid), a light that casts, no lightmaps and the default

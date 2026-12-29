@@ -36,7 +36,7 @@ import { glHookTools } from './hook-tools-gl.ts';
 import { MAX_HOOKS } from '../hook-core.ts';
 import type { LowLimits } from './low-limits.ts';
 import type { GlVertexLayout } from './vertex.ts';
-import { FRAME_BINDING, POST_BINDING, GL_VOLUME_GLASS, GL_VOLUME_FADE, GL_IRRADIANCE_GRID, GL_IRRADIANCE_SET } from './program-store.ts';
+import { FRAME_BINDING, POST_BINDING, GL_VOLUME_GLASS, GL_VOLUME_FADE, GL_IRRADIANCE_GRID, GL_IRRADIANCE_SET, GL_IRRADIANCE_BOXES } from './program-store.ts';
 export * from './program-store.ts';
 
 
@@ -248,7 +248,7 @@ const IMPOSTOR_TEXT = MAX_HOOKS + 1;
  * second feature word (ForwardGlslOptions.features2) append it to that number.
  */
 export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number | string {
-  const key = forwardKey(o) + (hook !== null ? hook.id : o.impostor === true ? IMPOSTOR_TEXT : 0) * 2 ** 32 + (o.volumeGlass ? 2 ** 44 : o.volumeFade ? 2 ** 45 : 0) + (o.irradianceGrid === 'set' ? 2 ** 47 : o.irradianceGrid ? 2 ** 46 : 0);
+  const key = forwardKey(o) + (hook !== null ? hook.id : o.impostor === true ? IMPOSTOR_TEXT : 0) * 2 ** 32 + (o.volumeGlass ? 2 ** 44 : o.volumeFade ? 2 ** 45 : 0) + (o.irradianceGrid ?? 0) * 2 ** 44;
   return o.features2 ? `${key}:${o.features2 >>> 0}` : key;
 }
 
@@ -354,7 +354,7 @@ export function planVariant(p: GlPrograms, features: FeatureTable, variant: numb
   // The shaped lights' bits of the forward mode (src/lights/lamp-bits.ts, 16-18) go on as bits of the second word.
   const stock = optionsOf(word, layout, alpha, custom, forwardMode, word2 | forwardMode & 458752);
   const grid = (forwardMode & GL_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alpha, hook);
-  return { layout, alpha, doubleSided, word, forward: grid ? { ...stock, irradianceGrid: (forwardMode & GL_IRRADIANCE_SET) !== 0 ? 'set' : true } : stock, depth: casts ? depth : null, hook, depthHook };
+  return { layout, alpha, doubleSided, word, forward: grid ? { ...stock, irradianceGrid: forwardMode & (GL_IRRADIANCE_GRID | GL_IRRADIANCE_SET | GL_IRRADIANCE_BOXES) } : stock, depth: casts ? depth : null, hook, depthHook };
 }
 
 /**
