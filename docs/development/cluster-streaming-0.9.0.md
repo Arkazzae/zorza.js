@@ -22,7 +22,7 @@ The [check page](../../examples/cluster-stream-check/README.md) passed 14/14 on 
 - The second run pans at 50% temporal scale over a budget for a quarter of the pages, with a moving instance. It saw 25 evictions from 99 slots, and no pixel differed.
 - A control run without the shared eligibility differed in 233 and 240 frames, so the comparison can fail.
 
-The velocity pass is compared only with the resident copy through the same traversal. No test holds it to an absolute motion reference.
+For a paged mesh the velocity pass is compared only with the resident copy through the same traversal. The [motion check](../../examples/cluster-motion-check/README.md) holds that traversal to the ordinary mesh's motion across level switches.
 
 ## Dense geometry
 
@@ -84,3 +84,33 @@ CHROME_FLAGS="$CHROME_FLAGS --enable-webgpu-developer-features" node tools/shot.
 - The first frame of a scene, and a move within the arena, writes every resident slot at once, past `uploadBytesPerFrame`.
 - Each page carries its own vertices, so borders repeat between pages.
 - Not run: Firefox, Metal, Safari, phones and a timing on a quiet machine.
+
+## Repeat for C1-3
+
+A repeat of the [dense geometry](#dense-geometry) runs on a later commit, on the same host, with the card to itself and other builds on the processor. 60 frames at 1920 × 1080, one run each. **Preliminary.** GPU time is the median, CPU time the median and 95th percentile.
+
+| Backend, fixture | Mode | GPU (ms) | CPU (ms) | Triangles | Draws |
+| --- | --- | ---: | ---: | ---: | ---: |
+| WebGPU field | full | 6.41 | 0.2 / 0.4 | 100,000,000 | 1 |
+| WebGPU field | fixed | 0.376 | 0.3 / 0.5 | 2,563,622 | 6 |
+| WebGPU field | cluster | 0.297 | 1.0 / 1.4 | 1,586,266 | 1,239 |
+| WebGPU field | paged | 0.282 | 1.1 / 1.3 | 1,586,266 | 761 |
+| WebGL 2 field | full | 6.89 | 0.2 / 0.3 | 100,000,000 | 1 |
+| WebGL 2 field | fixed | 0.471 | 0.2 / 0.3 | 2,563,622 | 6 |
+| WebGL 2 field | cluster | 0.393 | 0.9 / 1.8 | 1,586,266 | 1,239 |
+| WebGL 2 field | paged | 0.357 | 1.0 / 1.3 | 1,586,266 | 761 |
+| WebGPU terrain | full | 0.231 | 0.2 / 0.3 | 999,698 | 1 |
+| WebGPU terrain | fixed | 0.230 | 0.3 / 0.4 | 999,698 | 1 |
+| WebGPU terrain | cluster | 0.185 | 0.4 / 0.7 | 331,203 | 172 |
+| WebGPU terrain | paged | 0.186 | 0.5 / 0.7 | 329,367 | 138 |
+| WebGL 2 terrain | full | 0.310 | 0.2 / 0.3 | 999,698 | 1 |
+| WebGL 2 terrain | fixed | 0.309 | 0.2 / 0.3 | 999,698 | 1 |
+| WebGL 2 terrain | cluster | 0.251 | 0.4 / 1.4 | 331,203 | 172 |
+| WebGL 2 terrain | paged | 0.240 | 0.4 / 0.5 | 329,367 | 138 |
+
+- The field stays far under half of the full mesh's GPU time on both backends. The WebGL 2 times are usable this time.
+- Cluster cuts use less GPU time than per-instance fixed cuts, by 21% on WebGPU and 17% on WebGL 2.
+- **They cost more on the processor**, about 0.7 ms more than fixed cuts. GPU and CPU time together, the fixed cuts are cheaper on this host, so automatic selection is not justified by these numbers.
+- On the terrain, fixed cuts draw the full mesh, since the camera stands inside its bounds.
+
+To repeat, prepare the inputs and run each mode with the [commands](#commands), changing `backend`, `fixture` and `mode`.
