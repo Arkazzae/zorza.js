@@ -116,6 +116,8 @@ export class RouteFinder {
   readonly #apex = new Float64Array(3);
   readonly #goal = new Float64Array(3);
   readonly #bound = new Float64Array(1);
+  /** The least a way past the bound can cost: the next bound is at least that. */
+  readonly #least = new Float64Array(1);
   readonly #point = new Float64Array(3);
   readonly #closest = new Float64Array(4);
   readonly #from = new Float64Array(3);
@@ -126,6 +128,10 @@ export class RouteFinder {
   /** Per link, its weight in this query (Infinity: not taken); per connected part, the query that can reach it. */
   readonly #linkWeight: Float64Array;
   readonly #reach: Int32Array;
+  /** For the flood over links: per part its first link out, per link the next of the same part, and the parts to do. */
+  readonly #firstOut: Int32Array;
+  readonly #nextOut: Int32Array;
+  readonly #toSpread: Int32Array;
   #areaCosts: ArrayLike<number> | null = null;
   /** Whether this query's area weights can bend a route. */
   #weighted = false;
@@ -144,6 +150,9 @@ export class RouteFinder {
     const nodes = mesh.maxNodes + 1 + mesh.points.count, P = mesh.polygonCount;
     this.#linkWeight = new Float64Array(mesh.links.length);
     this.#reach = new Int32Array(P);
+    this.#firstOut = new Int32Array(P);
+    this.#nextOut = new Int32Array(mesh.links.length);
+    this.#toSpread = new Int32Array(P);
     this.#g = new Float64Array(nodes);
     this.#f = new Float64Array(nodes);
     this.#parent = new Int32Array(nodes);
@@ -166,7 +175,7 @@ export class RouteFinder {
     let bytes = 0;
     for (const a of [this.#g, this.#f, this.#parent, this.#seen, this.#done, this.#heap, this.#place, this.#holders, this.#held,
       this.#atGoal, this.#atStart,
-      this.#stack, this.#trail, this.#chain, this.#linkWeight, this.#reach, this.route.waypoints, this.route.portals,
+      this.#stack, this.#trail, this.#chain, this.#linkWeight, this.#reach, this.#firstOut, this.#nextOut, this.#toSpread, this.route.waypoints, this.route.portals,
       this.route.links]) bytes += a.byteLength;
     this.bytes = bytes;
   }
@@ -249,15 +258,27 @@ export class RouteFinder {
 
   /** Stamps the connected parts that a walker from `part` can get to, over the links it takes. */
   #spread(part: number): void {
-    const mesh = this.#mesh, side = mesh.points.endSide, reach = this.#reach, query = this.#query;
+    const mesh = this.#mesh, side = mesh.points.endSide, component = mesh.component, reach = this.#reach, query = this.#query;
     reach[part] = query;
-    for (let more = true; more;) {
-      more = false;
-      for (let l = 0; l < mesh.links.length; l++) {
-        const to = mesh.component[side[l * 2 + 1]];
-        if (reach[to] === query || reach[mesh.component[side[l * 2]]] !== query || this.#linkWeight[l] === Infinity) continue;
+    const first = this.#firstOut, next = this.#nextOut, todo = this.#toSpread, links = mesh.links.length;
+    if (links === 0) return;
+    // The links by the part they leave, built again for each flood: the parts change with the doors. Read once per part,
+    // the whole list would take the square of its length when its links are listed against their way.
+    first[part] = -1;
+    for (let l = 0; l < links * 2; l++) first[component[side[l]]] = -1;
+    for (let l = 0; l < links; l++) {
+      if (this.#linkWeight[l] === Infinity) continue;
+      const from = component[side[l * 2]];
+      next[l] = first[from];
+      first[from] = l;
+    }
+    todo[0] = part;
+    for (let i = 0, n = 1; i < n; i++) {
+      for (let l = first[todo[i]]; l >= 0; l = next[l]) {
+        const to = component[side[l * 2 + 1]];
+        if (reach[to] === query) continue;
         reach[to] = query;
-        more = true;
+        todo[n++] = to;
       }
     }
   }
@@ -267,7 +288,8 @@ export class RouteFinder {
     const mesh = this.#mesh, goal = mesh.maxNodes, from = this.#from, to = this.#goal;
     const dx = to[0] - from[0], dz = to[2] - from[2];
     this.#target = -1;
-    for (this.#bound[0] = Math.sqrt(dx * dx + dz * dz) * 1.25 + 2 * mesh.cellSize; ; this.#bound[0] *= 2) {
+    for (this.#bound[0] = Math.sqrt(dx * dx + dz * dz) * 1.25 + 2 * mesh.cellSize; ; this.#bound[0] = Math.max(2 * this.#bound[0], this.#least[0])) {
+      this.#least[0] = Infinity;
       if (++this.#generation === 0x7fffffff) { this.#seen.fill(0); this.#done.fill(0); this.#generation = 1; }
       this.#heapSize = 0;
       this.#cut = false;
@@ -470,7 +492,7 @@ export class RouteFinder {
       this.#query2[0] = this.#goal[0]; this.#query2[1] = this.#goal[2];
       this.#toEdge(a, b);
       const least = this.#length[0];
-      if (least > this.#bound[0]) { this.#cut = true; return; }
+      if (least > this.#bound[0]) { this.#cut = true; if (least < this.#least[0]) this.#least[0] = least; return; }
       // Both distances are under what the way costs: no weight or link is cheaper than the line.
       if (this.#seen[mesh.maxNodes] === this.#generation && least >= this.#g[mesh.maxNodes]) return;
     }
@@ -591,7 +613,7 @@ export class RouteFinder {
     const g = this.#apex[2] + this.#length[0];
     const hx = goal[0] - this.#v[12], hz = goal[2] - this.#v[13], f = g + Math.sqrt(hx * hx + hz * hz);
     // The rounding of two sums must not push a straight line over the bound.
-    if (f > this.#bound[0] * (1 + EPS)) { this.#cut = true; return; }
+    if (f > this.#bound[0] * (1 + EPS)) { this.#cut = true; if (f < this.#least[0]) this.#least[0] = f; return; }
     const known = this.#seen[node] === generation;
     if (known && g >= this.#g[node]) return;
     this.#seen[node] = generation;
