@@ -24,7 +24,7 @@ const localShadow = /* glsl */ `float volumeLocalShadow(uvec4 info, vec3 world, 
 }
 `;
 
-export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false, sampledLocal = false, localShadows = false, masked = false, faded = false): string {
+export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false, sampledLocal = false, localShadows = false, masked = false, faded = false, sized = false): string {
   const updateShadow = shadows ? /* glsl */ `
     if (volume.sunColor.w > 0.0 && i % shadowInterval == 0) {
       // As the WGSL march: one read for the interval's steps, anywhere among them by the pixel's dither.
@@ -58,7 +58,7 @@ export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = fal
 ` : 'if (i % lightInterval == 0) local = volumeLocalLights(worldPoint, rayDirection, g);';
   const localCode = localLights ? TABLE_GLSL + glslStruct(LightStruct) + /* glsl */ `
 uniform highp usampler2D localLightRecords;
-${glslTableReader(LightStruct, 'readVolumeLight', 'localLightRecords', 'uint')}
+${glslTableReader(LightStruct, 'readVolumeLight', 'localLightRecords', 'uint')}${sized ? '\nuniform highp usampler2D localLightRadius;' : ''}
 ${localShadows ? localShadow : ''}${masked ? '// Set by main from the Volume block, which is declared below.\nuint volumeLightMask;\n' : ''}vec3 volumeLocalLights(vec3 world, vec3 viewRay, float g) {
   vec3 sum = vec3(0.0);
   for (uint i = 0u; i < frame.counts.x; i++) {
@@ -73,7 +73,7 @@ ${localShadows ? localShadow : ''}${masked ? '// Set by main from the Volume blo
     float attenuation = 1.0 - (d2 / r2) * (d2 / r2);
     float phase = (1.0 - g * g) * 0.0795774715 / pow(max(1e-6, 1.0 + g * g - 2.0 * g * dot(viewRay, L)), 1.5);
     float layer = frame.layers[light.info.y >> 2u][light.info.y & 3u];
-    sum += light.color.rgb * (phase * attenuation * attenuation * spot * spot * layer / d2)${localShadows ? '\n      * volumeLocalShadow(light.info, world, L, sqrt(d2))' : ''};
+    sum += light.color.rgb * (phase * attenuation * attenuation * spot * spot * layer / ${sized ? 'max(d2, uintBitsToFloat(texelFetch(localLightRadius, ivec2(int(i & 1023u), int(i >> 10u)), 0).r))' : 'd2'})${localShadows ? '\n      * volumeLocalShadow(light.info, world, L, sqrt(d2))' : ''};
   }
   return sum;
 }

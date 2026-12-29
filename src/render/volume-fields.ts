@@ -201,11 +201,11 @@ export class VolumeField<Texture extends DensityWriter> {
     this.ownAmbient = own;
   }
 
-  /** Both backends specialize cascades (1), local lights (2), independent local samples (4), local shadows (8), mask (16), near (32). */
-  marchVariant(shadowMaps: boolean, localShadowMaps = false): number {
+  /** Both backends specialize cascades (1), local lights (2), independent local samples (4), local shadows (8), mask (16), near (32), radius (64). */
+  marchVariant(shadowMaps: boolean, localShadowMaps = false, sizedLights = false): number {
     return (shadowMaps && this.receiveShadows ? 1 : 0) | (this.localLights ? 2 : 0) | (this.localLightSteps > 0 ? 4 : 0)
       | (localShadowMaps && this.localLightShadows ? 8 : 0) | (this.maskLocal ? 16 : 0)
-      | (this.faded ? 32 : 0);
+      | (this.faded ? 32 : 0) | (sizedLights && this.localLights ? 64 : 0);
   }
 
   setPose(pose: VolumePose): void {

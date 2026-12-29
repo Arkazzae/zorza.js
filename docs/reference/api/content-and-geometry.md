@@ -225,6 +225,8 @@ Where the material's textures are more than a shader stage samples, it draws wit
 | `'point'` | `position` and `range` in meters |
 | `'spot'` | `position`, `range`, `direction`, `innerAngle` and `outerAngle`. The angles are cone half-angles in radians. |
 
+A point or spot light also takes `radius`, the size of the lamp in metres, which [volumes read](volumes-and-atmosphere.md#lights-with-a-size).
+
 Set `castShadows: true` at scene build and optionally provide `shadow` settings for the light's kind. See [Lights and shadows](../../guides/lights-and-shadows.md#shadows).
 
 ## Mesh builders (`buildMesh`, `buildMeshes`)

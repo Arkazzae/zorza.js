@@ -817,6 +817,12 @@ export interface LocalLight {
   readonly position: ArrayLike<number>;
   /** Distance at which the light fades to zero. */
   readonly range: number;
+  /**
+   * Size of the lamp in metres, which caps its near field: the inverse square falloff takes the squared distance as
+   * no less than radius squared. Default 0. Volumes read it, surfaces do not yet. A scene's volumes take it up when
+   * one of its lights has a radius at createScene.
+   */
+  readonly radius?: number;
   readonly shadow?: LocalShadow;
 }
 
@@ -825,7 +831,7 @@ export type LightDesc = LightOptions & (
     readonly kind: 'directional';
     /** Direction the light travels. */
     readonly direction: ArrayLike<number>;
-    readonly position?: never; readonly range?: never;
+    readonly position?: never; readonly range?: never; readonly radius?: never;
     readonly innerAngle?: never; readonly outerAngle?: never;
     readonly shadow?: DirectionalShadow;
   }

@@ -315,6 +315,7 @@ export interface LightFields {
   readonly position?: ArrayLike<number>;
   readonly direction?: ArrayLike<number>;
   readonly range?: number;
+  readonly radius?: number;
   readonly innerAngle?: number;
   readonly outerAngle?: number;
   readonly layer?: number;
@@ -330,7 +331,7 @@ export interface LightFields {
   };
 }
 
-const SET_FIELDS: readonly string[] = ['shadow', 'kind', 'color', 'intensity', 'position', 'direction', 'range', 'innerAngle', 'outerAngle', 'layer', 'channels', 'castShadows', 'visible'];
+const SET_FIELDS: readonly string[] = ['shadow', 'kind', 'color', 'intensity', 'position', 'direction', 'range', 'radius', 'innerAngle', 'outerAngle', 'layer', 'channels', 'castShadows', 'visible'];
 
 function label(light: Light): string {
   return light.name !== null ? `light '${light.name}'` : `light ${light.index}`;
@@ -368,6 +369,7 @@ function mergeLight(list: LightList, i: number, kind: LightKind, fields: LightFi
     color, intensity: fields.intensity ?? own[w + O_INTENSITY],
     layer: fields.layer ?? list.u32[o + L_INFO + 1], channels: fields.channels ?? list.u32[o + L_INFO + 3],
     castShadows: fields.castShadows ?? list.wantsShadow[i] !== 0,
+    radius: fields.radius ?? (list.descs[i] as { radius?: number } | null)?.radius,
     ...(shadow !== undefined ? { shadow } : {}),
   };
   const local = was !== LIGHT_DIRECTIONAL;

@@ -19,7 +19,7 @@ const localShadow = /* wgsl */ `fn volumeLocalShadow(info: vec4u, world: vec3f, 
 
 // Beer-Lambert transport in steps that follow the grid texels a ray crosses. Distances along the normalised world
 // ray are in metres even after transforming the ray into the density box.
-export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false, coverage = false, sampledLocal = false, localShadows = false, masked = false, faded = false): string {
+export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false, coverage = false, sampledLocal = false, localShadows = false, masked = false, faded = false, sized = false): string {
   const opaque = multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d';
   const lighting = shadows || localLights ? FRAME_WGSL + LIGHTS_WGSL + '@group(0) @binding(7) var<uniform> frame: Frame;\n' : '';
   const cascadeCode = shadows || localShadows ? /* wgsl */ `
@@ -39,7 +39,7 @@ export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLig
   const localCode = localLights ? /* wgsl */ `
 @group(0) @binding(10) var<storage, read> localLightRecords: array<Light>;
 @group(0) @binding(11) var<storage, read> clusterGrid: array<vec2u>;
-@group(0) @binding(12) var<storage, read> clusterLights: array<u32>;
+@group(0) @binding(12) var<storage, read> clusterLights: array<u32>;${sized ? '\n@group(0) @binding(13) var<storage, read> localLightRadius: array<f32>;' : ''}
 
 fn localRange(pixel: vec2f, depth: f32) -> vec2u {
   if (frame.clusterDims.w == 0u) { return vec2u(0u, frame.counts.x); }
@@ -66,7 +66,7 @@ ${localShadows ? localShadow : ''}fn volumeLocalLights(world: vec3f, viewRay: ve
     let attenuation = 1.0 - (d2 / r2) * (d2 / r2);
     let phase = (1.0 - g * g) * 0.0795774715 / pow(max(1e-6, 1.0 + g * g - 2.0 * g * dot(viewRay, L)), 1.5);
     let layer = frame.layers[light.info.y >> 2u][light.info.y & 3u];
-    sum += light.color.rgb * (phase * attenuation * attenuation * spot * spot * layer / d2)${localShadows ? '\n      * volumeLocalShadow(light.info, world, L, sqrt(d2))' : ''};
+    sum += light.color.rgb * (phase * attenuation * attenuation * spot * spot * layer / ${sized ? 'max(d2, localLightRadius[index])' : 'd2'})${localShadows ? '\n      * volumeLocalShadow(light.info, world, L, sqrt(d2))' : ''};
   }
   return sum;
 }
