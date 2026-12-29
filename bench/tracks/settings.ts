@@ -2,7 +2,22 @@
 // the upscaler. run.ts refuses before it starts a browser and page.ts reads the same, so that a run never times
 // something other than what was asked.
 
+import { ROW_MS } from '../../examples/lifecycle/row-window.ts';
 import { MIN_FIXED_SCALE } from '../../src/render/post-dynres.ts';
+
+/** Choose the window before drawing. The short protocol still records at least three whole passes after warmup. */
+export function recording(
+  given: { readonly short?: string | null; readonly paced?: string | null; readonly loops?: string | null },
+  mode: string, backend: string,
+) {
+  if (given.short == null || given.short === '0') return { short: false, minimumMs: 3000, samples: 240 };
+  if (given.short !== '1' || mode !== 'timed' || backend !== 'webgpu' || given.paced !== '1') {
+    throw new Error('--short 1 requires --mode timed --backend webgpu --paced 1');
+  }
+  const loops = Number(given.loops ?? 3);
+  if (!Number.isSafeInteger(loops) || loops < 3) throw new Error('--short 1 requires at least three recorded passes');
+  return { short: true, minimumMs: ROW_MS, samples: 120 };
+}
 
 export interface TimedSettings {
   /** Absent: the tier's own, 4. */

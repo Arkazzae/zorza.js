@@ -10,7 +10,7 @@
 import { timer } from '../../examples/lifecycle/gpu-timer.ts';
 import { parseManifest, type TrackManifest } from './manifest.ts';
 import { openPlayer, settle, type Player, type PlayOptions } from './player.ts';
-import { timedSettings } from './settings.ts';
+import { recording, timedSettings } from './settings.ts';
 import { measuredSamples } from './series.ts';
 import { VARIANTS } from './variants.ts';
 import { TRACKS, type TrackName } from './scenes.ts';
@@ -86,8 +86,8 @@ const percentile = (values: number[], p: number): number | null => {
   const sorted = [...values].sort((a, b) => a - b);
   return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] * 1000) / 1000;
 };
-/** How many card timings a timed run collects, and how long it repeats the path for them at most. */
-const SAMPLES = 240, RECORD_MIN_MS = 3_000, RECORD_MS = 20_000;
+/** Stop extending a run for missing GPU timings after 20 seconds. */
+const RECORD_MS = 20_000;
 const spread = (values: number[]) => ({ median: percentile(values, 0.5), p95: percentile(values, 0.95), samples: values.length });
 
 function checkPlayer(player: Player, scale: number, msaa: 1 | 4 | undefined): void {
@@ -116,6 +116,7 @@ async function replay(manifest: TrackManifest, options: PlayOptions, msaa: 1 | 4
 }
 
 async function timedRun(manifest: TrackManifest, options: PlayOptions, msaa: 1 | 4 | undefined) {
+  const protocol = recording({ short: params.get('short'), paced: params.get('paced'), loops: params.get('loops') }, mode, options.backend);
   // WebGL 2 uses the harness's disjoint timer around the draw. Its engine must not open another query inside it.
   const player = await openPlayer(manifest, { ...options, timestamps: options.backend === 'webgpu' });
   try {
@@ -130,10 +131,9 @@ async function timedRun(manifest: TrackManifest, options: PlayOptions, msaa: 1 |
     // WebGL 2 samples carry this loop's serial, WebGPU samples the engine's frame number.
     const timed = () => measuredSamples(gpu.result.samples, first, final);
     let began = 0, until = 0;
-    // Pass 0 warms up and is not recorded. Without a frame limit a frame is shorter than the readback of its timing, so
-    // most frames go untimed: the path repeats until there are SAMPLES timings and the
-    // card's clock has been sampled for a few seconds.
-    for (let loop = 0; loop <= loops || Date.now() - began < (gpu.result.enabled && timed().length < SAMPLES ? RECORD_MS : RECORD_MIN_MS); loop++) {
+    // Pass 0 warms up. After the requested passes, repeat the complete path if the clock window or sample count is short.
+    const windowMs = () => gpu.result.enabled && timed().length < protocol.samples ? RECORD_MS : protocol.minimumMs;
+    for (let loop = 0; loop <= loops || Date.now() - began < windowMs(); loop++) {
       for (let f = 0; f < length; f++, serial++) {
         const now = await new Promise<number>(requestAnimationFrame);
         state.frame = serial;
@@ -161,12 +161,13 @@ async function timedRun(manifest: TrackManifest, options: PlayOptions, msaa: 1 |
     const loaded = performance.getEntriesByType('resource').map(e => e.name);
     check('no capture code in a timed run', !loaded.some(u => /\/(capture|truth|truth-webgpu)\.js/.test(u)), { modules: loaded.length });
     const samples = timed();
-    check('GPU timings arrived when supported', !gpu.result.enabled || samples.length > 0, { enabled: gpu.result.enabled, samples: samples.length });
+    const required = protocol.short ? protocol.samples : 1;
+    check('GPU timings arrived when supported', !gpu.result.enabled || samples.length >= required, { enabled: gpu.result.enabled, samples: samples.length });
     const scale = options.scale ?? 1;
     checkPlayer(player, scale, msaa);
     return {
       // The wall clock of the recorded passes, to find the card's clock over them.
-      preliminary: true, window: [began, until], gpuAvailable: gpu.result.enabled, gpuMs: spread(samples.map(x => x.ms)),
+      preliminary: true, ...(protocol.short ? { short: true } : {}), window: [began, until], gpuAvailable: gpu.result.enabled, gpuMs: spread(samples.map(x => x.ms)),
       // Of the frames after a cut alone; few of them have a timing unless the frames are paced (run.ts --paced 1).
       afterCutMs: spread(samples.filter(x => cuts.has(x.frame)).map(x => x.ms)), cuts: cuts.size,
       width: player.width, height: player.height, scale, upscaler: player.upscaler !== null, hierarchy: params.get('hierarchy') ?? 'auto',
