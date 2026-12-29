@@ -83,6 +83,7 @@ Waters are drawn after the opaque surfaces and before volumes, glass and blended
 - In a scene with fog, the light the water adds (scatter, foam, sky, environment) takes the fog at the surface's depth. The bed and the reflected surfaces carry their own. A view from under the water adds none.
 - A water's reflection is drawn at the render scale of its view.
 - Screen reflections of `zorzajs/screen-effects` do not show a water.
+- [Reflection probes](reflection-probes.md) do not reach a water, which reads the scene's environment.
 - A water's mirror texture cannot be released or replaced by a scene edit.
 - The surface is flat. Waterfalls and displaced waves are other work.
 - An [outline](editing.md#outline-limits) treats what lies under a water as hidden by it.
