@@ -55,7 +55,7 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | 84-5 Directional 2D blending | B | done | `blend2d` nodes with [tests](../../test/anim/blend2d.test.ts). |
 | 84-6 Bump import | B | done | Packed, drawn and exported as `MaterialDesc.bump` (experimental, draft extension), with [a GPU page](../../examples/bump-check/main.ts) against exact normals on both backends. |
 | 84-7 AVIF import | B | done | [AVIF tests](../../test/pack/avif.test.ts); [the page](../../examples/asset-tracks-check/main.ts) matches colour and alpha with the same texels. Safari and phones are untested. |
-| 84-8 Material render states | B | partial | Depth bias, tests and writes, multiply, premultiplied, [coverage](../guides/materials.md#softer-cut-edges), [alpha hash](../../test/render/alpha-hash.test.ts) and edges as lines are in; [stencil](experiments/stencil.md) is not. Clipping is open. |
+| 84-8 Material render states | B | done | Depth bias, tests and writes, blending, [coverage](../guides/materials.md#softer-cut-edges), [alpha hash](../../test/render/alpha-hash.test.ts) and edges as lines are in. [Clip planes](experiments/material-clip-planes.md) and [stencil](experiments/stencil.md) are decided against. |
 
 ## 0.8.5
 
@@ -188,7 +188,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | U1-2 Motion and jitter reuse | A | done | Motion maps between the two frames' rectangles and removes jitter once ([maths tests](../../test/render/upscale-math.test.ts)). |
 | U1-3 Accumulation | A | done | Clipping, confidence, thin-feature locks and disocclusion in [the shaders](../../shaders/upscale.wgsl.ts); a post that left leaves no ghost on [the page](../../examples/upscale-check/main.ts). |
 | U1-4 Output-size history and pass order | A | done | Output-size history before DoF, bloom and output, sharpening outside it ([the pass](../../src/render/upscale-webgpu.ts)); background, glass, volume and views are on [the page](../../examples/upscale-check/main.ts). |
-| U2-1 Reactive mask | A | partial | Surfaces that show a view target, and materials with [`reactive`](../reference/api/upscale.md#reactive-surfaces), keep less history where they changed. Particles, glass, water and blended surfaces are not covered. |
+| U2-1 Reactive mask | A | partial | View targets and [`reactive`](../reference/api/upscale.md#reactive-surfaces) materials keep less history. [Particles, glass and water](measurement-tracks.md) need no mark. Foliage, characters and moving shadows are to be measured. |
 | U2-2 Independent histories | A | done | TAA views and upscaled canvas views keep [histories of their own](../reference/api/upscale.md). A portal's cut leaves less than a TAA view at every scale on [the page](../../examples/upscale-check/main.ts). |
 | U2-3 Dynamic resolution | A | partial | [The controller](../../src/render/post-dynres.ts) works, but history restarts on a scale change. |
 | U2-4 Fallback with a reported reason | A | done | Texture memory is asked for before it is used, held to [`maxBytes`](../reference/api/upscale.md#memory), and every fallback has a reason, for the picture and for each view. WebGL 2 draws as before. |
@@ -230,7 +230,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | M2-3 Flight and Confluence tracks | A | partial | [Flight](../../examples/flight-check/README.md) and [Confluence](../../examples/confluence-check/README.md) exist; no M2 run. |
 | M2-4 Developer tools off and recording overhead | A | partial | The [release checks](devtools-release-checks.md) are tested on both backends; the overhead still has to be measured on a quiet computer. |
 | M2-5 Developer tools trust and delivery | A | partial | Trust and delivery have [tests and documents](devtools-release-checks.md); the measured overhead is missing. |
-| M2-6 Upscaler comparison | A | absent | Needs U1 and the pinned reference adapter ([criteria](plan-0.9.0.md#proposed-acceptance-criteria)). |
+| M2-6 Upscaler comparison | A | partial | Against [the pinned reference](experiments/upscaler-comparison.md), lower in error, GPU time and texture memory in all three cases, preliminary. The fairness of the adapter is under review and the times wait for a quiet computer. |
 | M2-7 Visibility correctness | independent | partial | No sample missing on [all five tracks](../../bench/tracks/compare-occlusion.ts), also with hooks, live scene edits and a mirror; [the page](../../examples/occlusion-check/main.ts) is equal at 1 and 4 samples. Shadows are not compared separately. |
 | M2-8 Visibility cost | independent | partial | First timings fail: city −21% (target −30%), interior +7% (−30%), open field +74% (at most +3%). A view that hides little now puts [the culling](../reference/api/occlusion.md) aside, not timed yet. So it is opt-in. |
 | M2-9 Reconstruction quality | A | partial | Moving edges −21% at 50% and −12% at 75% against the control, with less change between frames ([page](../../examples/upscale-check/main.ts)). Fails at 50%: rail contrast 0.375 against 0.397. |
