@@ -117,14 +117,16 @@ export async function attachFilm(r: Renderer, scene: RenderScene, mem: GpuMemory
   const hookBlock = hook !== null && hook.blocks > 0, filmBlock = film.blocks > 0;
   if (hookBlock) entries.push({ binding: 0, visibility: FRAGMENT, buffer: { type: 'uniform' } });
   if (filmBlock) entries.push({ binding: 1, visibility: FRAGMENT, buffer: { type: 'uniform' } });
-  const name = `output.film.${films++}`;
+  const name = `output.film.${films++}`, pipelineKey = `${name}.${output.canvasFormat}`;
+  // Its own text under a name of its own: nothing else would find them, so they leave the cache with the curve.
+  const drop = (): void => { cache.shaderModules.delete(name); cache.renderPipelines.delete(pipelineKey); };
   let layout: GPUBindGroupLayout | null = null, made: Promise<GPURenderPipeline>;
   beginLoad(cache);
   try {
     const module = shaderModule(cache, name, composeFilm(hook === null ? stock : composeScreenHook(stock, hook), film));
     const key = `output.film${hookBlock ? '.hook' : ''}${filmBlock ? '.params' : ''}`;
     if (entries.length > 0) layout = bindGroupLayout(cache, key, entries);
-    made = renderPipeline(cache, `${name}.${output.canvasFormat}`, {
+    made = renderPipeline(cache, pipelineKey, {
       layout: layout === null ? pipelineLayout(cache, 'output', [output.layout]) : pipelineLayout(cache, key, [output.layout, layout]),
       vertex: { module, entryPoint: 'vs_fullscreen' },
       fragment: { module, entryPoint: 'fs_output', targets: [{ format: output.canvasFormat }] },
@@ -150,6 +152,6 @@ export async function attachFilm(r: Renderer, scene: RenderScene, mem: GpuMemory
   return {
     use(on) { owner.screen = on ? screen : before; },
     write() { if (buffer !== null) device.queue.writeBuffer(buffer, 0, film.data); },
-    release() { owner.screen = before; },
+    release() { owner.screen = before; drop(); },
   };
 }
