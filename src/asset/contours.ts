@@ -156,6 +156,8 @@ function covers(a: Box, b: Box): boolean {
 /** Whether two rings have the same points in the same cyclic order, either way round. */
 function lies(a: readonly Point[], b: readonly Point[], budget: NestBudget): boolean {
   const n = a.length;
+  // The search for a's first point reads b through, whether or not any point agrees.
+  spend(budget, n);
   for (let k = 0; k < n; k++) {
     if (b[k][0] !== a[0][0] || b[k][1] !== a[0][1]) continue;
     for (const way of [1, n - 1]) {

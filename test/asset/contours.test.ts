@@ -151,6 +151,15 @@ test('a spike of many points across the closing edge is cleaned in time that gro
   assert.ok(performance.now() - start < 3_000);
 });
 
+test('comparing contours that share a box takes its steps from the budget', () => {
+  // Squares of one box and one area, each with its first point elsewhere on the lower edge: none holds or lies on another.
+  const n = 200, rings: Point[][] = Array.from({ length: n }, (_, i) => [[(i + 1) / (n + 2), 0], [1, 0], [1, 1], [0, 1], [0, 0]]);
+  const budget = { steps: 1 << 28 };
+  nestContours(rings, 'nonzero', budget);
+  // Each ring is compared with every one kept before it, five points each.
+  assert.ok((1 << 28) - budget.steps >= 5 * n * (n - 1) / 2, `${(1 << 28) - budget.steps} steps`);
+});
+
 test('contours that lie on each other count as their windings add up', () => {
   const square: Point[] = [[0, 0], [4, 0], [4, 4], [0, 4]];
   const back = square.toReversed(), turned: Point[] = [...square.slice(2), ...square.slice(0, 2)];
