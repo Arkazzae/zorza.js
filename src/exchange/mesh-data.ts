@@ -87,6 +87,7 @@ export function readMeshes(fn: string, content: ExportContent, space: Space, los
       }
       return { material, indices };
     });
+    if (mesh.placements?.some((copy: MeshPlacement) => copy.scale.includes(0))) losses.add(`mesh '${name}'.placements`, 'a copy with a scale of 0 on an axis is flat, and is written with the normals of the flat surface');
     // A mesh kept once is written where each of its copies stands in the model, as placeSharedModel places them.
     const read = { name, count, positions, normals, uvs, colors, parts };
     const copies = mesh.placements?.length ? mesh.placements.map((copy: MeshPlacement, k: number) => copyOf(read, copy, k)) : [read];
@@ -109,18 +110,23 @@ function copyOf(mesh: MeshArrays, copy: MeshPlacement, index: number): MeshArray
     v[i + 2] = c + w * q + x * p - y * u;
   };
   const positions = mesh.positions.slice(), normals = mesh.normals.slice();
+  // A scale of 0 cannot be divided by. The cofactors of the scale give the flat surface's normals instead.
+  const det = s[0] * s[1] * s[2], cof = [s[1] * s[2], s[0] * s[2], s[0] * s[1]];
   for (let i = 0; i < positions.length; i += 3) {
     for (let c = 0; c < 3; c++) {
       positions[i + c] *= s[c];
-      normals[i + c] /= s[c];
+      normals[i + c] = det === 0 ? normals[i + c] * cof[c] : normals[i + c] / s[c];
     }
+    // A normal along the flattened surface has nothing left: it takes the surface's. Two axes of 0 leave a line, and no
+    // surface: the normal stays as the mesh has it.
+    if (normals[i] === 0 && normals[i + 1] === 0 && normals[i + 2] === 0) normals.set(cof.some((v) => v !== 0) ? cof : mesh.normals.subarray(i, i + 3), i);
     turn(positions, i);
     for (let c = 0; c < 3; c++) positions[i + c] += t[c];
     const l = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
     for (let c = 0; c < 3; c++) normals[i + c] /= l;
     turn(normals, i);
   }
-  const parts = s[0] * s[1] * s[2] > 0 ? mesh.parts : mesh.parts.map(({ material, indices }) => {
+  const parts = det >= 0 ? mesh.parts : mesh.parts.map(({ material, indices }) => {
     const back = indices.slice();
     for (let i = 0; i < back.length; i += 3) [back[i + 1], back[i + 2]] = [back[i + 2], back[i + 1]];
     return { material, indices: back };
