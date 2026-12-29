@@ -94,6 +94,8 @@ export interface LightList<B = unknown> {
   loaded?: Uint8Array;
   /** Light.set's `shadow`, checked and merged over the light's own. Set where the views are assigned. */
   tune?(i: number, next: object): NonNullable<LightDesc['shadow']>;
+  /** Per light, how often its slot was freed, once a reader that must tell a new light from the last one has made it. */
+  born?: Uint32Array;
   /** SceneOptions.shadowCasters, when the scene set it: read, and checked, as the views are assigned. */
   casters?: number;
   /** Indices of directional lights, in index order (at most MAX_DIRECTIONAL). */
@@ -273,6 +275,7 @@ export function freeLight(list: LightList, i: number): void {
   list.fade?.fill(0, i, i + 1);
   list.loaded?.fill(0, i, i + 1);
   list.descs[i] = null;
+  if (list.born !== undefined) list.born[i]++;
   list.liveCount--;
   markLight(list, i);
   while (list.count > 0 && list.descs[list.count - 1] === null) list.count--;
