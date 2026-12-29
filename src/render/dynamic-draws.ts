@@ -1968,9 +1968,12 @@ export function setMirrored(set: DynamicSet, h: number, mirrored: number): void 
   set.epoch++;
 }
 
-export function checkUniformMeshScale(mesh: number, names: ReadonlyMap<string, number> | null, sx: number, sy: number, sz: number): void {
+/** The scene's mesh names, by name, and those of the meshes edits added, by arena index. */
+export type MeshNames = ReadonlyMap<string, number> & { added?: Map<number, string> };
+
+export function checkUniformMeshScale(mesh: number, names: MeshNames | null, sx: number, sy: number, sz: number): void {
   if (sx === sy && sy === sz && sx >= 0) return;
-  const name = names === null ? undefined : [...names].find(([, i]) => i === mesh)?.[0];
+  const name = names === null ? undefined : names.added?.get(mesh) ?? [...names].find(([, i]) => i === mesh)?.[0];
   fail(`setScale: (${sx}, ${sy}, ${sz}) on an instance of mesh ${mesh}${name !== undefined ? ` (${name})` : ''}: unequal or negative components need stretch: true on the mesh`);
 }
 

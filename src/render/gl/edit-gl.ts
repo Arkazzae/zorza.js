@@ -33,7 +33,7 @@ import { resolveMaterial, resolveTexture, type ResolvedContent, type ResolvedMat
 import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import { fitGlStaticBounds } from './static-plan.ts';
 import { leaveSceneLine, prepareInLine } from '../scene-line.ts';
-import { despawnDynamic, liveSlot, setDynamicScale, spawnStatics } from '../dynamic-draws.ts';
+import { type MeshNames, despawnDynamic, liveSlot, setDynamicScale, spawnStatics } from '../dynamic-draws.ts';
 import { forgetMesh, refreshMeshRecords } from '../edit-dynamic.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, writeMaterialSlots, type EditField } from '../edit-apply.ts';
 import { freeArenaMesh, markHookRows, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
@@ -921,6 +921,8 @@ function publishGlMeshes(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMesh
     edits.meshes[content] = desc;
     edits.meshRanges[content] = m.ranges[k];
     if (!edits.meshNames.has(desc.name)) edits.meshNames.set(desc.name, content);
+    // For a refusal that names the mesh (checkUniformMeshScale).
+    ((a.names as MeshNames).added ??= new Map()).set(at, desc.name);
     markHookRows(a, edits.host.programs.hooks.list, at, desc);
   });
 }
