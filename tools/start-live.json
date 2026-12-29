@@ -185,6 +185,7 @@
         "dist/src/scene/stream-edits.js",
         "dist/src/scene/stream-scene.js",
         "dist/src/scene/streaming.js",
+        "dist/src/scene/touch-action.js",
         "dist/src/ui/labels-3d.js",
         "dist/src/ui/labels.js"
       ],
@@ -468,6 +469,7 @@
         "dist/src/scene/stream-edits.js",
         "dist/src/scene/stream-scene.js",
         "dist/src/scene/streaming.js",
+        "dist/src/scene/touch-action.js",
         "dist/src/ui/labels-3d.js",
         "dist/src/ui/labels.js"
       ],
