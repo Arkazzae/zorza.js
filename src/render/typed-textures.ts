@@ -70,22 +70,31 @@ const srgbToLinear = (v: number): number => (v <= 0.04045 ? v / 12.92 : ((v + 0.
 const linearToSrgb = (v: number): number => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
 
 /**
- * The next level of `src` (linear values, `channels` a texel): each texel the mean of its 2 × 2 footprint, and of the
- * two slices below it too in a 3D texture (`halveDepth`). An odd side repeats its last texel.
+ * The source texels under each of the `n` texels of a side of `of`, with each one's share: two halves where `of` is
+ * twice `n`, and parts of a third texel where `of` is odd.
+ */
+function taps(of: number, n: number): [at: number, share: number][][] {
+  return Array.from({ length: n }, (_, i) => {
+    const from = i * of / n, to = (i + 1) * of / n, under: [number, number][] = [];
+    for (let j = Math.floor(from); j < to; j++) under.push([j, (Math.min(to, j + 1) - Math.max(from, j)) * n / of]);
+    return under;
+  });
+}
+
+/**
+ * The next level of `src` (linear values, `channels` a texel): a box filter, each texel the mean of the area of `src`
+ * it covers, across slices too in a 3D texture (`halveDepth`). An odd side loses no texel.
  */
 function halve(src: Float32Array, w: number, h: number, d: number, channels: number, halveDepth: boolean): { data: Float32Array; w: number; h: number; d: number } {
   const nw = Math.max(1, w >> 1), nh = Math.max(1, h >> 1), nd = halveDepth ? Math.max(1, d >> 1) : d;
   const out = new Float32Array(nw * nh * nd * channels);
-  const slices = halveDepth && d > 1 ? 2 : 1;
+  const xs = taps(w, nw), ys = taps(h, nh), zs = taps(d, nd);
   for (let z = 0; z < nd; z++) for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) for (let c = 0; c < channels; c++) {
     let sum = 0;
-    for (let k = 0; k < slices; k++) {
-      const sz = slices === 2 ? Math.min(d - 1, 2 * z + k) : z;
-      for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
-        sum += src[((sz * h + Math.min(h - 1, 2 * y + j)) * w + Math.min(w - 1, 2 * x + i)) * channels + c];
-      }
+    for (const [k, inZ] of zs[z]) for (const [j, inY] of ys[y]) for (const [i, inX] of xs[x]) {
+      sum += src[((k * h + j) * w + i) * channels + c] * (inX * inY * inZ);
     }
-    out[((z * nh + y) * nw + x) * channels + c] = sum / (4 * slices);
+    out[((z * nh + y) * nw + x) * channels + c] = sum;
   }
   return { data: out, w: nw, h: nh, d: nd };
 }

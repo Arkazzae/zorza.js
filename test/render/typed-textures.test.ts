@@ -48,6 +48,9 @@ test('a typed description is checked at load: shape, format, data, limits and th
   assert.equal(checkTexels('a', desc({ dimension: '2d-array', width: 100 , data: new Uint8Array(100 * 2 * 2 * 4) }), LIMITS).width, 100);
 });
 
+/** The bits of a binary16 that holds the whole number `v` (1 to 2047): sign 0, exponent, ten bits of mantissa. */
+const half = (v: number): number => { const e = Math.floor(Math.log2(v)); return ((e + 15) << 10) | Math.round((v / 2 ** e - 1) * 1024); };
+
 test('mip chains: a box over 2 × 2 texels, over two slices too in 3D, sRGB averaged in linear light, halves for floats', () => {
   // (0 + 100 + 200 + 255) / 4 = 138.75
   const r = texelLevels(new Uint8Array([0, 100, 200, 255]), 'r8unorm', 2, 2, 1, '2d-array', true);
@@ -62,8 +65,17 @@ test('mip chains: a box over 2 × 2 texels, over two slices too in 3D, sRGB aver
   // Black and white average to half the light, which sRGB stores as 188; alpha averages as it is.
   const srgb = texelLevels(new Uint8Array([0, 0, 0, 0, 255, 255, 255, 255]), 'rgba8unorm-srgb', 2, 1, 1, '2d-array', true);
   assert.deepEqual([...srgb[1].data], [188, 188, 188, 128]);
-  // Odd sides: 3 × 1 halves to 1 × 1 from the first two texels.
-  assert.deepEqual([...texelLevels(new Uint8Array([10, 30, 90]), 'r8unorm', 3, 1, 1, '2d-array', true)[1].data], [20]);
+  // Odd sides lose no texel. 3 → 1: (10 + 30 + 90) / 3 = 43.3. 5 → 2, two and a half texels each:
+  // (0 + 50 + 100 / 2) / 2.5 = 40 and (100 / 2 + 150 + 200) / 2.5 = 160. 7 → 3, seven thirds each:
+  // (0 + 70 + 140 / 3) / (7 / 3) = 50, (140 * 2 / 3 + 210 + 280 * 2 / 3) / (7 / 3) = 210, (280 / 3 + 350 + 420) / (7 / 3) = 370.
+  const next = (data: number[]): number[] => [...texelLevels(new Uint8Array(data), 'r8unorm', data.length, 1, 1, '2d-array', true)[1].data];
+  assert.deepEqual(next([10, 30, 90]), [43]);
+  assert.deepEqual(next([0, 50, 100, 150, 200]), [40, 160]);
+  assert.deepEqual([...texelLevels(new Float32Array([0, 70, 140, 210, 280, 350, 420]), 'r16float', 7, 1, 1, '2d-array', true)[1].data],
+    [half(50), half(210), half(370)]);
+  // Down a column, and through the slices of a volume.
+  assert.deepEqual([...texelLevels(new Uint8Array([10, 30, 90]), 'r8unorm', 1, 3, 1, '2d-array', true)[1].data], [43]);
+  assert.deepEqual([...texelLevels(new Uint8Array([10, 30, 90]), 'r8unorm', 1, 1, 3, '3d', true)[1].data], [43]);
   // IEEE binary16: 1 is 0x3c00, −2 is 0xc000, 0.5 is 0x3800.
   assert.deepEqual([...texelLevels(new Float32Array([1, -2]), 'r16float', 2, 1, 1, '2d-array', false)[0].data], [0x3c00, 0xc000]);
   assert.deepEqual([...texelLevels(new Float32Array([1, 0]), 'r16float', 2, 1, 1, '2d-array', true)[1].data], [0x3800]);
