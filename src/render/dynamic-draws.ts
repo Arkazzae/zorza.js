@@ -1979,6 +1979,11 @@ export function setMirrored(set: DynamicSet, h: number, mirrored: number): void 
 
 export function checkUniformMeshScale(mesh: number, names: MeshNames | null, sx: number, sy: number, sz: number): void {
   if (sx === sy && sy === sz && sx >= 0) return;
+  // A mesh an edit added takes no stretch: true, so that advice would only lead to the next refusal. In the development
+  // copy only: a page that scales nothing by axis carries no second message.
+  // development only {
+  if (names?.added?.has(mesh)) fail(`setScale: (${sx}, ${sy}, ${sz}) on an instance of mesh ${mesh}${meshName(names, mesh)}: unequal or negative components do not fit a mesh an edit added; give one scale, or put the mesh with stretch: true in the scene content from the start`);
+  // } development only
   fail(`setScale: (${sx}, ${sy}, ${sz}) on an instance of mesh ${mesh}${meshName(names, mesh)}: unequal or negative components need stretch: true on the mesh`);
 }
 
