@@ -229,10 +229,10 @@ async function run(tier: Tier, taa = false): Promise<void> {
   check(`${label}: with a background: same picture`, behind === 0, { differing: behind });
   for (const background of backgrounds) background.remove();
 
-  // Two cameras taking the canvas's halves, turning against each other.
+  // Two cameras sharing the canvas, one wider than the other, turning against each other.
   const lists = await Promise.all(players.map(p => p.engine.prepareViews(p.scene, [
-    { camera: p.camera, rect: { x: 0, y: 0, width: 160, height: 180 } },
-    { camera: p.second, rect: { x: 160, y: 0, width: 160, height: 180 } },
+    { camera: p.camera, rect: { x: 0, y: 0, width: 208, height: 180 } },
+    { camera: p.second, rect: { x: 208, y: 0, width: 112, height: 180 } },
   ])));
   let worst = 0;
   for (let i = 0; i < 8; i++) {
@@ -247,6 +247,10 @@ async function run(tier: Tier, taa = false): Promise<void> {
     worst = Math.max(worst, differing(a, b));
   }
   check(`${label}: two views: same picture`, worst === 0, { differing: worst });
+  // The views' depth pyramids are of other sizes than the single camera's, which is not made anew.
+  let back = 0;
+  for (let i = 0; i < 4; i++) { const [a, b] = await draw(FRONT); back = Math.max(back, differing(a, b)); }
+  check(`${label}: the single camera after two views: same picture`, back === 0, { differing: back });
   const errors = players.reduce((n, p) => n + p.engine.stats.gpuErrors + p.engine.stats.lateCompiles, 0);
   check(`${label}: no GPU errors or late compiles`, errors === 0, { errors });
 
