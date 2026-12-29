@@ -259,6 +259,10 @@ world.addSpringChain(hero, {
 
 `addTwoBoneIK` takes `root`, `mid`, `end`, `weight` (default `1`), and `maxReach` (`0.999`), exposing runtime `target`, `pole`, `endRotation`, `weight`, and `enabled`. `addLookAt` takes `chain`, `forward` (`+Z`), `up` (`+Y`), `eyeOffset`, `maxYaw` (`70°`), `maxPitch` (`40°`), and `smoothing` (`8` 1/s). `addSpringChain` takes `joints`, `tailLength`, `stiffness` (`80`), `damping` (`5`), `gravity` (`[0, -9.81, 0]`), `radius` (`0.02` m), `colliders` (spheres or capsules), `substep` (`1/120`), `maxSubsteps` (`8`), and `weight`.
 
+A layer that was off starts from the pose it finds, not from where it was. That holds after `enabled` was false, after the instance was hidden, and for a look-at after a weight of 0. A spring chain keeps simulating at weight 0.
+
+A spring chain's particles live in world space. When you move a character over a distance in one step, call `resetSpringChain(chain)` on the chain `addSpringChain` returned, or the chain swings after it.
+
 ## Fewer poses for distant characters
 
 A large crowd spends most of its animation time on characters a few pixels tall. From 0.9.0 an animation throttle gives such a character a new pose every second, third or fourth frame and holds the pose between them. It is off until you create one.

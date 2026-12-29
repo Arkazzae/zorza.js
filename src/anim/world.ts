@@ -41,7 +41,7 @@ import {
 } from './graph.ts';
 import { clearEvents, createEventQueue, moveEvents, type AnimEventQueue } from './events.ts';
 import { createTwoBoneIK, solveTwoBoneIK, type TwoBoneIK, type TwoBoneIKDesc } from './ik.ts';
-import { createLookAt, solveLookAt, type LookAt, type LookAtDesc } from './look-at.ts';
+import { createLookAt, restartLookAt, solveLookAt, type LookAt, type LookAtDesc } from './look-at.ts';
 import { applySpringChain, createSpringChain, resetSpringChain, stepSpringChain, type SpringChain, type SpringChainDesc } from './springs.ts';
 import { rotateVec } from './rig.ts';
 
@@ -369,7 +369,7 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
         if (ik.root < pending) pending = ik.root;
       } else if (kind === OP_LOOK) {
         const la = inst.lookAts[idx];
-        if (!la.enabled || !(la.weight > 0)) continue;
+        if (!la.enabled || !(la.weight > 0)) { restartLookAt(la); continue; }
         if (pending < n && stale(skel, flags, la.chain[la.chain.length - 1])) { computeModelRange(skel, pose, model, pending, flags); flags.fill(0, pending); pending = n; }
         la.dt = frameDt[0];
         solveLookAt(skel, pose, model, la, inst.world);
@@ -377,7 +377,8 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
         if (la.chain[0] < pending) pending = la.chain[0];
       } else {
         const sc = inst.springs[idx];
-        if (!sc.enabled) continue;
+        // Its particles stay behind in the world while it is off.
+        if (!sc.enabled) { resetSpringChain(sc); continue; }
         let flush = pending < n && stale(skel, flags, sc.joints[sc.count - 1]);
         for (let c = 0; c < sc.colliderJoint.length && !flush; c++) flush = pending < n && stale(skel, flags, sc.colliderJoint[c]);
         if (flush) { computeModelRange(skel, pose, model, pending, flags); flags.fill(0, pending); pending = n; }
@@ -412,6 +413,7 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
       if (inst.visible && !inst.wasVisible) {
         changed = true; fresh = true;
         for (let s = 0; s < inst.springs.length; s++) resetSpringChain(inst.springs[s]);
+        for (let s = 0; s < inst.lookAts.length; s++) restartLookAt(inst.lookAts[s]);
       }
       inst.wasVisible = inst.visible;
       let hold = false;
