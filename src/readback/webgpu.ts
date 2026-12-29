@@ -10,8 +10,14 @@ import type { RenderScene, Renderer } from '../render/renderer.ts';
 import { decodeFloats } from './decode.ts';
 import type { ReadbackCopier, ReadbackRequest, ReadbackResult } from './types.ts';
 
-/** Contexts whose canvas textures can be copied from. */
+/** Contexts this module made readable, for browsers without getConfiguration. */
 const readable = new WeakSet<GPUCanvasContext>();
+
+/** Whether the canvas textures of `context` can be copied from. Others configure it too: a frame debugger, a later engine. */
+function copies(context: GPUCanvasContext): boolean {
+  const now = context.getConfiguration?.();
+  return now === undefined || now === null ? readable.has(context) : ((now.usage ?? 0) & GPUTextureUsage.COPY_SRC) !== 0;
+}
 
 /**
  * The renderer's depth resolve (post-depth-pass.ts initDepthResolve) for a scene whose renderer has not made it. Made
@@ -65,7 +71,7 @@ export function createCopier(r: Renderer, core: SceneCore): ReadbackCopier {
         t.copyDepth = true;
         t.canvasWidth = 0;
       }
-    } else if (request.target < 0 && !readable.has(context)) {
+    } else if (request.target < 0 && !copies(context)) {
       // Once a context, before the frame takes its canvas texture: as gpu.ts configured it, with copies allowed.
       context.configure({
         device, format: r.gpu.format, alphaMode: r.transparent ? 'premultiplied' : 'opaque',

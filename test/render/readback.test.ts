@@ -87,6 +87,36 @@ async function webgpu(width = 7) {
   return { fake, engine, buffers, copies, usages, close: () => { engine.destroy(); fake.restore(); } };
 }
 
+test('WebGPU: a canvas that something else configured again, without copies, is made readable again', async () => {
+  const r = await webgpu();
+  try {
+    const context = r.fake.canvas.getContext('webgpu') as unknown as {
+      configure(c: GPUCanvasConfiguration): void; getConfiguration(): GPUCanvasConfiguration | null;
+    };
+    const configure = context.configure.bind(context);
+    let last: GPUCanvasConfiguration | null = null;
+    context.configure = (c) => { last = c; configure(c); };
+    context.getConfiguration = () => last;
+    const scene = await r.engine.createScene(content());
+    const read = async (): Promise<void> => {
+      const got = settled(pixels(r.engine, scene));
+      await turn();
+      draw(r.engine, scene);
+      await turn();
+      assert.equal(got.error, undefined);
+      assert.ok(got.value);
+    };
+    const copying = (): number => r.usages.filter((u) => u !== undefined && (u & GPUTextureUsage.COPY_SRC) !== 0).length;
+    await read();
+    await read();
+    assert.equal(copying(), 1, 'configured for copies once while the configuration stays');
+    // As a detached frame debugger or a later engine on the canvas configures it.
+    context.configure({ device: r.fake.device() as unknown as GPUDevice, format: 'bgra8unorm' });
+    await read();
+    assert.equal(copying(), 2);
+  } finally { r.close(); }
+});
+
 /** Lets the queue's promises and the backend's import run. */
 const turn = async (): Promise<void> => { for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0)); };
 const settled = <T>(p: Promise<T>): { value?: T; error?: Error } => {
