@@ -291,7 +291,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G27 A game's own film curve | addition | absent | The same need as row S18: [tone mappers](../../src/render/material-layout.ts) are a fixed list, and no pass stage sees the picture between bloom and the curve. |
 | G28 Strength of automatic exposure | addition | absent | [Its settings](../../src/render/post-settings.ts) have a compensation, limits and speeds; the correction is always full. |
 | G29 A clip plane for a camera view | addition | absent | [A view](../../src/scene-contract/views.ts) leaves out whole placements by their mask, so a mirror in the floor of a merged building sees the floor's underside. |
-| G30 Particles in scenes with several views | addition | absent | Both backends [refuse them](../../src/render/views-webgpu.ts), because their simulation steps with each view. |
+| G30 Particles in scenes with several views | addition | done | [Particles](../reference/api/particles.md#camera-views) move once a frame and are culled, sorted and drawn for each view's camera, checked on [a GPU page](../../examples/views-particles-check/main.ts) on both backends. |
 | G31 Edits that add hooks with 3D or array textures | addition | absent | [The edit's check](../../src/scene/edit-ledger.ts) refuses a typed texture that `createScene` takes. |
 | G32 Edits that add materials reading a view target | addition | absent | [Refused](../../src/render/view-edits.ts), also when only a hook reads the target. |
 | G33 Volume-faded statics in scene edits | addition | absent | [An edit](../../src/render/edit-statics.ts) neither places nor removes a static whose material has `volumeFade` or glass. |
