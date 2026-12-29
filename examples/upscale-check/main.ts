@@ -103,6 +103,26 @@ async function panelContent(kind: 'glow' | 'scroll', reactive: boolean): Promise
   return { ...c, materials: c.materials!.map((m) => (m.name === 'monitor' ? material : m)), textures: c.textures!.slice(0, 2) } as unknown as SceneContent;
 }
 
+/**
+ * Upright lines about a pixel of W × H wide on a dark wall, at five places within a pixel: three that glow past white and
+ * two at about half of it, as neon tubes, with the hint. They lie on the wall, so that no depth edge moves them.
+ */
+function tubeContent(): SceneContent {
+  // The height of one pixel at the lines' distance from the camera of run(), in world units.
+  const px = (2 * 6.5 * Math.tan((25 * Math.PI) / 180)) / H;
+  const tube = (name: string, material: number): MeshDesc => buildMesh({ name, ...boxGeometry(px, 1.2, 0.01), material });
+  return {
+    meshes: [geometry('wall', boxGeometry(14, 4, 0.2), 0), tube('bright', 1), tube('dim', 2)],
+    materials: [
+      { name: 'wall', color: [0.12, 0.14, 0.18], roughness: 0.9 },
+      { name: 'bright', color: [0, 0, 0], emissive: [1.5, 1.5, 1.5], reactive: true },
+      { name: 'dim', color: [0, 0, 0], emissive: [0.5, 0.5, 0.5], reactive: true },
+    ],
+    statics: [{ mesh: 0, position: [0, 2, -3] }, ...[-60, -30, 0, 30, 60].map((x, i) => ({ mesh: 1 + (i % 2), position: [(x + i * 0.21) * px, 0.4, -2.895] }))],
+    lights: [{ kind: 'directional', direction: [-0.4, -1, -0.6], color: [1, 1, 1], intensity: 3, castShadows: false }],
+  } as unknown as SceneContent;
+}
+
 interface Run {
   readonly engine: Engine;
   readonly canvas: HTMLCanvasElement;
@@ -118,7 +138,7 @@ interface Run {
 
 let clock = 0;
 
-interface Options { options?: SceneOptions; tier?: 'low' | 'medium' | 'high'; msaa?: 4; width?: number; height?: number; upscaler?: boolean; scale?: number; set?: Record<string, unknown>; open?: boolean; glass?: boolean; portal?: boolean; panel?: ['glow' | 'scroll', boolean] }
+interface Options { options?: SceneOptions; tier?: 'low' | 'medium' | 'high'; msaa?: 4; width?: number; height?: number; upscaler?: boolean; scale?: number; set?: Record<string, unknown>; open?: boolean; glass?: boolean; portal?: boolean; panel?: ['glow' | 'scroll', boolean]; tubes?: boolean }
 
 async function run(o: Options = {}): Promise<Run> {
   const canvas = document.createElement('canvas');
@@ -127,7 +147,7 @@ async function run(o: Options = {}): Promise<Run> {
   const reports: string[] = [];
   const engine = await createEngine(canvas, { backend: BACKEND, tier: o.tier ?? 'medium', msaa: o.msaa === 4 ? undefined : 1, fixedDt: 1 / 60, onError: (m) => reports.push(m) });
   Object.assign(engine.post, { dither: 0, grain: 0, bloom: 0, vignette: 0, sharpen: 0, renderScale: o.scale ?? 1 }, o.set);
-  const scene = await engine.createScene(o.panel ? await panelContent(...o.panel) : o.portal ? await portalContent() : await content(o.open, o.glass), o.options);
+  const scene = await engine.createScene(o.tubes ? tubeContent() : o.panel ? await panelContent(...o.panel) : o.portal ? await portalContent() : await content(o.open, o.glass), o.options);
   const upscaler = o.upscaler ? await createUpscaler(scene) : null;
   const camera = engine.createCamera();
   lookAt(camera, 0, 1.5, 3.6, 0, 0.7, -1);
@@ -815,7 +835,35 @@ async function reactive(): Promise<void> {
       for (const r of all) r.close();
     }
   }
+  // Still lines a pixel wide: the 3 × 3 samples of one jittered frame hit them or miss them, which is no change of the
+  // picture, so under the mark the picture comes to rest as it does without. `moving` counts the pixels that move by a
+  // quarter of the lines' contrast from one frame to the next in the last 32 frames of 96.
+  for (const scale of [0.5, 2 / 3, 1]) {
+    for (const kind of ['marked', 'unmarked'] as const) {
+      const r = await open({ tubes: true, upscaler: true, scale }, false, () => {});
+      marked(r, kind === 'marked');
+      let before: Uint8ClampedArray | null = null, low = 255, high = 0;
+      const moved = new Uint8Array(W * H);
+      for (let i = 0; i < 96; i++) {
+        await r.draw(i);
+        if (i < 63) continue;
+        const now = r.read();
+        // The wall's and the lines' green, over the middle rows, which the lines cross.
+        for (let p = (W * H) / 2 - 8 * W; p < (W * H) / 2 + 8 * W; p++) { low = Math.min(low, now[p * 4 + 1]); high = Math.max(high, now[p * 4 + 1]); }
+        if (before !== null) for (let p = 0; p < W * H; p++) moved[p] = Math.max(moved[p], Math.abs(now[p * 4 + 1] - before[p * 4 + 1]));
+        before = now;
+      }
+      table[`lines at rest, ${kind} ${Math.round(scale * 100)}%`] = { moving: moved.reduce((n, v) => n + +(v > (high - low) / 4), 0), contrast: high - low };
+      check(`reactive: the lines' frames are clean, ${kind} ${Math.round(scale * 100)}%`, r.engine.stats.gpuErrors === 0 && r.engine.stats.lateCompiles === 0 && r.reports.length === 0,
+        { gpuErrors: r.engine.stats.gpuErrors, late: r.engine.stats.lateCompiles, reports: r.reports.join('; ').slice(0, 200) });
+      r.close();
+    }
+  }
   const at = (name: string): Row => table[name];
+  for (const scale of [50, 67, 100]) {
+    const on = at(`lines at rest, marked ${scale}%`), off = at(`lines at rest, unmarked ${scale}%`);
+    check(`reactive: still lines a pixel wide at ${scale}% rest as unmarked ones`, on.contrast > 60 && on.moving <= off.moving * 1.2 + 20, { marked: on.moving, unmarked: off.moving, contrast: on.contrast });
+  }
   // A still portal keeps its antialiasing under the mark, and changes about as little from frame to frame as under TAA.
   for (const scale of [50, 100]) {
     const on = at(`portal at rest, marked ${scale}%`), off = at(`portal at rest, unmarked ${scale}%`);
@@ -827,7 +875,7 @@ async function reactive(): Promise<void> {
     const on = at(`panel flickering, marked ${scale}%`), taa = at('panel flickering, TAA 100%');
     check(`reactive: a flickering panel at ${scale}% leaves no more than under TAA`, [1, 2, 4, 8].every((k) => on[`left ${k}`] <= taa[`left ${k}`]), { ...on });
   }
-  check('reactive surfaces measured', Object.keys(table).length === 23 && Object.values(table).every((r) => Object.values(r).every(Number.isFinite)), { rows: Object.keys(table).length });
+  check('reactive surfaces measured', Object.keys(table).length === 29 && Object.values(table).every((r) => Object.values(r).every(Number.isFinite)), { rows: Object.keys(table).length });
 }
 
 const hook = (name: string, wgsl: string): ScreenHookDesc => ({ name, wgsl });
