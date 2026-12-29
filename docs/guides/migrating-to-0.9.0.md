@@ -10,8 +10,8 @@ Most 0.8.2 projects run without a change. This page lists what a project of 0.8.
 | A vertex hook's `uv` is the stored value from 0 to 1 | It is the [`uv` a surface hook gets](../reference/api/shaders-and-hooks.md#portable-shader-hooks), placed and offset. Remove a hook's own correction for that. |
 | A `lit` particle takes the ambient light and the sun | It also takes [point and spot lights and the irradiance grid](../reference/api/particles.md#lit-particles), and a casting sun shadows it. The emitter's `lightMask` chooses its lights. |
 | A separate occlusion map is left out, with a warning | It is [drawn](materials.md#separate-occlusion-maps), also from old packs. If a warning names a UV set the pack lacks, pack the model again. |
-| A material with a hook, glass or shader definition, from a pack that holds a separate occlusion map | The material is drawn without the map, and the scene reports it once. |
-| A model loses sheen, anisotropy, iridescence, diffuse roughness and clips of factors, lights or cameras | A model loaded with `loadGlb`, or packed again, [keeps them](../reference/gltf-support.md), so it looks and moves closer to its glTF. |
+| A material with a hook, glass or shader definition, from a pack that holds a separate occlusion map | It is drawn without the map, as before. The development copy names the material in the console. |
+| A model loses sheen, anisotropy, iridescence, diffuse roughness and clips of factors | A model loaded with `loadGlb`, or packed again, [keeps them](../reference/gltf-support.md), so it looks and moves closer to its glTF. With `authored: true` it also keeps clips of lights, cameras and visibility. |
 
 ## Code
 
@@ -22,7 +22,7 @@ Most 0.8.2 projects run without a change. This page lists what a project of 0.8.
 | `sky` of a water also colours the water itself | `sky` is only reflected, and defaults to the scene's environment. `scatter` colours the water. `sky: [0.32, 0.51, 0.74]` gives the old reflection. |
 | Water covers glass, blended surfaces, particles and volumes | They are [drawn over the water](../reference/api/water.md). |
 | A light hook builds `LightHookIn` itself | The struct ends with [`index`, `kind` and `dist`](../reference/api/shaders-and-hooks.md#the-light-in-a-light-hook), so fill them too. |
-| `scene.add` of a mesh whose placements are all static, in a scene with hooks and vertex attributes | Such meshes now merge. Set [`SceneOptions.keepMergedSources`](../reference/api/scene-options.md) to keep adding them. |
+| `scene.add` of a mesh with vertex attributes that one static places, in a scene with hooks | The mesh is merged now. Set [`SceneOptions.keepMergedSources`](../reference/api/scene-options.md) to keep adding it. |
 | An edit adds or replaces a mesh with `stretch: true` | The [edit throws](../reference/api/scene.md). Give the mesh to `createScene`, or leave `stretch` off. |
 | WebGL 2 draws a material that reads a second UV set the mesh lacks | It is refused, as on WebGPU. |
 | `createOrbit` takes a `NaN` option | The development copy [throws](../reference/api/camera-and-views.md#orbit-camera), also for a pose or speed that is not finite. |
@@ -41,7 +41,8 @@ These unions have new members. Add a case where your `switch` must name each one
 | `pick` of `MeshDesc`, `MeshInput`, `BakedMeshInput` | `'posed'` |
 | `IrradianceGridSource`, `IrradianceGridChange` | [probe boxes](../reference/api/probe-boxes.md) |
 | `TextureMimeType` of `zorzajs/asset` | `'image/avif'` |
-| `TextureUsage` of `zorzajs/asset` | the maps of the new material lobes and bump, and `'data'` |
+| `usage` of `TextureDesc`, `EditTextureDesc`, `TextureOptions` | `'data'` |
+| `TextureUsage` of `zorzajs/asset` | the maps of the new material lobes and bump |
 
 ## Packs
 
@@ -66,5 +67,5 @@ A replay differs from 0.8.2 in a world with a triangle mesh, a heightfield, or a
 
 | 0.8.2 | 0.9.0 |
 | --- | --- |
-| The 3D engine on WebGL 2 needs 16 fragment texture units | It starts with [6](../start/requirements.md#texture-units-on-webgl-2). Maps that do not fit are left out in a fixed order and reported through `onError`. |
+| The 3D engine on WebGL 2 needs 16 fragment texture units | It starts with [6](../start/requirements.md#texture-units-on-webgl-2), and a material with a colour map needs 7. Other maps that do not fit are left out in a fixed order and reported through `onError`. |
 | `engine.post.directOutput = true` in a running scene | The first frames still take the HDR way while the pipelines compile. |
