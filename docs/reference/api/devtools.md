@@ -565,8 +565,6 @@ Create it right after `createEngine`. A shader, pipeline or program made earlier
 
 The views count the main scene pass. Shadow, depth and post passes are not counted. A pixel where the view has nothing to say is `NaN`.
 
-On WebGL 2 there is no cluster grid, so `lightCount` is the number of local lights.
-
 Confirm a cost that a view suggests with a timed run ([performance guide](../../guides/performance.md#find-the-cause)).
 
 ### Motion and history

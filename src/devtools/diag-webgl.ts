@@ -15,7 +15,7 @@ const HEADER = '#version 300 es\nprecision highp float;\nlayout(location = 0) ou
 const CONSTANT = (value: number): string => `${HEADER}void main() { fragColor = vec4(${value}.0, 0.0, 0.0, 1.0); }\n`;
 /** What replaces main() of the engine's own forward fragment shader, whose declarations they use. */
 const BODIES: Partial<Record<DiagnosticKind, string>> = {
-  // The WebGL 2 forward shader walks the flat list: every local light of the frame.
+  // Every light of the frame: a program without light clusters walks them all.
   lightCount: 'fragColor = vec4(float(frame.counts.x), 0.0, 0.0, 1.0);',
   mipLevel: `
 #ifdef MAP_BASE
@@ -27,6 +27,8 @@ const BODIES: Partial<Record<DiagnosticKind, string>> = {
   fragColor = vec4(0.0);
 #endif`,
 };
+/** lightCount of a program with the clustered walk (shaders/gl/clusters.glsl.ts): the lamps of this fragment's froxel. */
+const CLUSTERED_LIGHT_COUNT = 'fragColor = vec4(float(lampRange(frame.counts.x).y), 0.0, 0.0, 1.0);';
 const FORWARD_ONLY: ReadonlySet<DiagnosticKind> = new Set(['lightCount', 'shaderComplexity', 'mipLevel']);
 const DRAWS = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'] as const;
 
@@ -72,7 +74,7 @@ export function diagnoseWebGl(record: Gl, notes: GlNotes): DiagnosticBackend {
     const defines = Object.fromEntries([...sources.fragment.matchAll(/#define (MAP_\w+)/g)].map(m => [m[1], 1]));
     const value = view.kind === 'shaderComplexity'
       ? materialSamples({ MAP_BASE: 0, MAP_NORMAL: 0, MAP_ORM: 0, MAP_EMISSIVE: 0, ...defines }) : 1;
-    const body = BODIES[view.kind];
+    const body = view.kind === 'lightCount' && sources.fragment.includes('uvec2 lampRange(') ? CLUSTERED_LIGHT_COUNT : BODIES[view.kind];
     const fragment = body === undefined ? CONSTANT(value)
       : `${sources.fragment.replace(/\bvoid main\(\)/, 'void zzMain()')}\nvoid main() {\n  ${body}\n}\n`;
     const program = gl.createProgram();

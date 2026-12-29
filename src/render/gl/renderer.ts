@@ -8,8 +8,9 @@
 // Depth is reverse-Z as on WebGPU: cleared to 0, tested greater-or-equal, with the vertex stages turning
 // WebGPU's clip depth into GL's (shaders/gl/common.glsl.ts glClip).
 //
-// Lit surfaces take the scene's lights (the flat walk), baked lightmaps where an instance has them (UNIT_LIGHTMAPS),
-// and the default studio environment, whose cube and the scenes' ambient cubes gl/environment.ts makes. Shadowed lights draw their views first (drawShadows: the tiles
+// Lit surfaces take the scene's lights (all, or a froxel's: clusters.ts), baked lightmaps where an instance has them
+// (UNIT_LIGHTMAPS), and the default studio environment, whose cube and the scenes' ambient cubes gl/environment.ts
+// makes. Shadowed lights draw their views first (drawShadows: the tiles
 // gl/shadows.ts and shadow-views.ts chose, with the WebGPU depth state), sampled by the forward programs at
 // UNIT_SHADOW. The scene is drawn at the render scale (the tier's largest, PostSettings.renderScale, or dynamic
 // resolution on the frame-time controller) into the bottom-left of targets allocated at the largest one. The output

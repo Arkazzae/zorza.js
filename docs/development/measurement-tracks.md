@@ -192,4 +192,4 @@ Set `backend` to `webgpu` for the other side, and add one of `lamps=64`, `lamps=
 | Three material textures | 1.13–1.21 | 0.53 |
 | Surface hook with 8 samples | 1.69–1.77 | 1.34–1.53 |
 
-The light list is the dearest part on WebGL 2, which walks every light in each fragment. Without clusters WebGPU pays the same, so ANGLE is not the cause.
+The light list was the dearest part on WebGL 2, which then walked every light in each fragment. It has light clusters since, not yet timed. Without clusters WebGPU pays the same, so ANGLE is not the cause.
