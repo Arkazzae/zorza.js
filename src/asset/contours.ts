@@ -51,6 +51,8 @@ interface Ring {
   readonly box: Box;
   /** Position among the rings, in contour order: it settles ties of equal area. */
   readonly index: number;
+  /** Made when the ring is first asked whether it holds a point. */
+  bands?: Bands;
 }
 
 /** Drops repeated points and spikes that run straight back, which enclose nothing and which extrude refuses. */
@@ -63,21 +65,81 @@ function clean(points: readonly Point[]): Point[] {
     while (out.length > 1 && back(out[out.length - 2], out[out.length - 1], p)) out.pop();
     if (out.length === 0 || !same(out[out.length - 1], p)) out.push(p);
   }
-  // The same across the closing edge.
-  for (let changed = true; changed && out.length > 2;) {
+  // The same across the closing edge. Points leave the front by moving its index: a shift moves every point after it.
+  let first = 0;
+  for (let changed = true; changed && out.length - first > 2;) {
     changed = true;
-    if (same(out[0], out[out.length - 1]) || back(out[out.length - 2], out[out.length - 1], out[0])) out.pop();
-    else if (back(out[out.length - 1], out[0], out[1])) out.shift();
+    if (same(out[first], out[out.length - 1]) || back(out[out.length - 2], out[out.length - 1], out[first])) out.pop();
+    else if (back(out[out.length - 1], out[first], out[first + 1])) first++;
     else changed = false;
   }
-  return out;
+  return first === 0 ? out : out.slice(first);
 }
 
-function holds(ring: Ring, [x, y]: Point): boolean {
+/**
+ * What one nesting may cost: an edge looked at for a point, an edge put into a band and a ring compared are a step
+ * each. About a second of work, far above what a drawn map asks for.
+ */
+export const NEST_STEPS = 1 << 28;
+
+/** The steps left, shared by every call that is given the same object. */
+export interface NestBudget { steps: number }
+
+function spend(budget: NestBudget, steps: number): void {
+  if ((budget.steps -= steps) < 0) {
+    fail(`the contours nest too finely: more than ${NEST_STEPS} steps; raise the tolerance for curves, or simplify or split the shapes`);
+  }
+}
+
+/** A ring's edges (by the index of their first point) listed under each of the equal bands of y they pass through. */
+interface Bands {
+  /** Band k lists edges[start[k]] up to edges[start[k + 1]]. */
+  readonly start: Int32Array;
+  readonly edges: Int32Array;
+}
+
+const MOST_BANDS = 1 << 16;
+
+/** The band of `y`. It never decreases as y grows, so an edge's two ends bound the bands of every height between. */
+function bandAt(box: Box, count: number, y: number): number {
+  const k = Math.floor((y - box[1]) / (box[3] - box[1]) * count);
+  // A box of no height, or one so tall that the division gives no number, has all in the first band.
+  return k > 0 ? Math.min(count - 1, k) : 0;
+}
+
+function bandsOf({ points: p, box }: Ring, budget: NestBudget): Bands {
+  const n = p.length, low = new Int32Array(n), high = new Int32Array(n);
+  let count = Math.min(MOST_BANDS, Math.ceil(n / 8)), total = 0;
+  for (;;) {
+    spend(budget, n);
+    total = 0;
+    for (let i = 0; i < n; i++) {
+      const a = p[i][1], b = p[i === 0 ? n - 1 : i - 1][1];
+      low[i] = bandAt(box, count, Math.min(a, b));
+      high[i] = bandAt(box, count, Math.max(a, b));
+      total += high[i] - low[i] + 1;
+    }
+    // Tall edges are in many bands: fewer bands keep the lists to a few entries an edge.
+    if (total <= 4 * n || count === 1) break;
+    count = Math.ceil(count / 4);
+  }
+  spend(budget, total);
+  const start = new Int32Array(count + 1), edges = new Int32Array(total);
+  for (let i = 0; i < n; i++) for (let k = low[i]; k <= high[i]; k++) start[k]++;
+  // Each entry is first its band's end, and filling from there leaves it the band's first.
+  for (let k = 1; k <= count; k++) start[k] += start[k - 1];
+  for (let i = n - 1; i >= 0; i--) for (let k = low[i]; k <= high[i]; k++) edges[--start[k]] = i;
+  return { start, edges };
+}
+
+/** Whether a ray from the point towards +x crosses the ring an odd number of times: only its band's edges can. */
+function holds(ring: Ring, [x, y]: Point, budget: NestBudget): boolean {
+  const p = ring.points, { start, edges } = ring.bands ??= bandsOf(ring, budget), k = bandAt(ring.box, start.length - 1, y);
+  spend(budget, start[k + 1] - start[k] + 1);
   let inside = false;
-  const p = ring.points;
-  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
-    const [ax, ay] = p[i], [bx, by] = p[j];
+  for (let e = start[k], end = start[k + 1]; e < end; e++) {
+    const i = edges[e], j = i === 0 ? p.length - 1 : i - 1;
+    const ax = p[i][0], ay = p[i][1], bx = p[j][0], by = p[j][1];
     if (ay > y !== by > y && x < ax + (y - ay) * (bx - ax) / (by - ay)) inside = !inside;
   }
   return inside;
@@ -118,20 +180,24 @@ function tree(rings: Ring[]): Node {
 }
 
 /** Calls `found` for each ring larger than `ring` whose box covers its box and `wanted` takes, holding all its points. */
-function holders(node: Node, ring: Ring, wanted: (other: Ring) => boolean, found: (other: Ring) => void): void {
+function holders(node: Node, ring: Ring, budget: NestBudget, wanted: (other: Ring) => boolean, found: (other: Ring) => void): void {
   const area = Math.abs(ring.area);
   if (node.largest <= area || !covers(node.box, ring.box)) return;
-  for (const child of node.children) holders(child, ring, wanted, found);
+  for (const child of node.children) holders(child, ring, budget, wanted, found);
+  spend(budget, node.rings.length);
   for (const other of node.rings) {
-    if (Math.abs(other.area) > area && covers(other.box, ring.box) && wanted(other) && ring.points.every(p => holds(other, p))) found(other);
+    if (Math.abs(other.area) > area && covers(other.box, ring.box) && wanted(other) && ring.points.every(p => holds(other, p, budget))) found(other);
   }
 }
 
 /**
  * The shapes that `contours` fill under `rule`: one per outer boundary, with its holes. Contours that enclose no area
  * are left out, as are boundaries the rule makes no difference across (same direction inside one another, nonzero).
+ * The work is taken from `budget`, and contours that would take more are refused.
  */
-export function nestContours(contours: readonly (readonly Point[])[], rule: FillRule): OutlineShape[] {
+export function nestContours(
+  contours: readonly (readonly Point[])[], rule: FillRule, budget: NestBudget = { steps: NEST_STEPS },
+): OutlineShape[] {
   if (rule !== 'nonzero' && rule !== 'evenodd') fail(`fill rule must be nonzero or evenodd, got ${String(rule)}`);
   const rings: Ring[] = [];
   for (const contour of contours) {
@@ -155,7 +221,7 @@ export function nestContours(contours: readonly (readonly Point[])[], rule: Fill
   for (const ring of rings) {
     // The winding just outside the ring: a sum, so nothing keeps the list of rings round each one.
     let outside = 0;
-    holders(root, ring, () => true, r => { outside += Math.sign(r.area); });
+    holders(root, ring, budget, () => true, r => { outside += Math.sign(r.area); });
     const before = filled(outside), after = filled(outside + Math.sign(ring.area));
     if (!before && after) outers.set(ring, shape(ring.points));
     else if (before && !after) holes.push(ring);
@@ -168,7 +234,7 @@ export function nestContours(contours: readonly (readonly Point[])[], rule: Fill
       const a = Math.abs(r.area), b = Math.abs(owner.area);
       return a < b || (a === b && r.index < owner.index);
     };
-    holders(root, hole, nearer, r => { owner = r; });
+    holders(root, hole, budget, nearer, r => { owner = r; });
     if (owner !== null) outers.get(owner)!.holes.push(hole.points);
   }
   return [...outers.values()];
