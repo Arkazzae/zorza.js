@@ -123,6 +123,33 @@ test("WebGPU: the views of a list write their engine passes and their chain's to
   } finally { fake.restore(); }
 });
 
+for (const [what, post] of [['bloom', { bloom: 0.4 }], ['auto exposure', { bloom: 0, autoExposure: true }]] as const) {
+  test(`WebGPU: views with ${what} go on drawing after remove()`, async () => {
+    const fake = installFakeWebGpu({ timestamps: true });
+    try {
+      const engine = await createEngine(fake.canvas, { tier: 'high' });
+      Object.assign(engine.post, post);
+      const camera = engine.createCamera(), other = engine.createCamera();
+      lookAt(camera, 0, 3, 5, 0, 0, 0);
+      lookAt(other, 3, 2, 3, 0, 0, 0);
+      const scene = await engine.createScene(content());
+      const list = await engine.prepareViews(scene, [{ camera, rect: { x: 0, y: 0, width: 32, height: 48 } }, { camera: other, rect: { x: 32, y: 0, width: 32, height: 48 } }]);
+      engine.frameViews(scene, list, 16);
+      const times = await createPassTimes(scene), seen = passes(fake);
+      const stamped = () => seen.filter((p) => p.timestampWrites?.querySet.label === 'pass times').map((p) => p.label);
+      for (let f = 2; f <= 4; f++) engine.frameViews(scene, list, f * 16);
+      assert.ok(stamped().includes('bloom down 0'), 'the effect\'s passes are timed');
+      times.remove();
+      seen.length = 0;
+      for (let f = 5; f <= 8; f++) engine.frameViews(scene, list, f * 16);
+      assert.ok(seen.some((p) => p.label === 'bloom down 0'));
+      assert.deepEqual(stamped(), []);
+      assert.deepEqual(fake.misuse, []);
+      engine.destroy();
+    } finally { fake.restore(); }
+  });
+}
+
 test('WebGPU without timestamps: available is false and nothing is stamped', async () => {
   const fake = installFakeWebGpu({ timestamps: true });
   try {
