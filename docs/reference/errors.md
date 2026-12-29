@@ -4197,6 +4197,7 @@ Parts of the packer's messages that stand in another message as one of its value
 | <a id="zejq9y4"></a>`ZEJQ9Y4` | {0} sampler input | `src/pack/skin.ts` |
 | <a id="zel0i73"></a>`ZEL0I73` | the clip of {0} | `src/pack/skin.ts` |
 | <a id="zenxemy"></a>`ZENXEMY` | node {0} | `src/pack/skin.ts` |
+| <a id="zeoui0i"></a>`ZEOUI0I` | the key times of {0} | `src/pack/skin.ts` |
 | <a id="zepe05w"></a>`ZEPE05W` | {0} sampler output | `src/pack/skin.ts` |
 | <a id="zeqos4w"></a>`ZEQOS4W` | joint {0} | `src/pack/skin.ts` |
 | <a id="zes6mq1"></a>`ZES6MQ1` | floats or normalised integers | `src/pack/skin.ts` |
