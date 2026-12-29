@@ -103,7 +103,7 @@ import {
 import { ALPHA_BLEND, ALPHA_MASK, FEATURE_GLASS, FEATURE_MIRROR, checkMaterialOverride, materialDisplacement, overrideFits, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshes.ts';
 // Scene lifecycle and attachment code access these parts of the dynamic-set layout through this module.
-export { INSTANCE_FLOATS, I_MATERIAL, SCALE_IN, STRETCH_FLOATS, TRANSFORM_FLOATS } from './instance-layout.ts';
+export { INSTANCE_FLOATS, I_LIGHT_MASK, I_MATERIAL, SCALE_IN, STRETCH_FLOATS, TRANSFORM_FLOATS } from './instance-layout.ts';
 export type { MeshArena } from './meshes.ts';
 import type { InstanceGroups } from './cull-tree.ts';
 import type { Cutoffs } from './cutoff.ts';
@@ -1879,6 +1879,42 @@ export function setDynamicMorphWeights(set: DynamicSet, h: number, weights: Arra
   if (morph!.setMorphWeights(set.morph, h, set.mesh[h], weights, offset) && set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) {
     markChanged(set, h);
   }
+}
+
+/** Instance.lightMask: the channels in instance h's records; only those that change are uploaded. Allocation-free. */
+export function setDynamicLightMask(set: DynamicSet, h: number, mask: number): void {
+  if (!(Number.isInteger(mask) && mask >= -0x80000000 && mask <= 0xffffffff)) fail(`lightMask: ${String(mask)} is not a 32-bit integer of light channels`);
+  const bits = mask >>> 0, u32 = set.recordsU32;
+  let it = set.firstItem[h];
+  for (let s = 0, n = set.itemCount[h]; s < n; s++, it = set.itemNext[it]) {
+    const at = it * INSTANCE_FLOATS + I_LIGHT_MASK;
+    if (u32[at] !== bits) { u32[at] = bits; markCold(set, it); }
+  }
+}
+
+/**
+ * Instance.visibility: the bits every camera view and pick reads from the next frame. The view targets the instance's
+ * materials sample take the bits too, as at a spawn. Allocates only in a set whose instances all had the default bits.
+ */
+export function setDynamicVisibility(set: DynamicSet, h: number, bits: number): void {
+  checkVisibilityBits(bits, 'visibility');
+  const value = bits >>> 0;
+  if (value === (set.visibility === null ? DEFAULT_VISIBILITY : set.visibility[h])) return;
+  (set.visibility ??= new Uint32Array(set.capacity).fill(DEFAULT_VISIBILITY))[h] = value;
+  if (set.targetMaterials === null) return;
+  let it = set.firstItem[h];
+  for (let s = 0, n = set.itemCount[h]; s < n; s++, it = set.itemNext[it]) noteTargetSampler(set, set.recordsU32[it * INSTANCE_FLOATS + I_MATERIAL], value);
+}
+
+/** Instance.castShadows: a caster that starts or stops casting refreshes the shadow views as one shown or hidden does. */
+export function setDynamicCastShadows(set: DynamicSet, h: number, casts: boolean): void {
+  const v = casts ? 1 : 0;
+  if (set.castShadow[h] === v) return;
+  if (set.trackMoves && set.visible[h] !== 0) {
+    if (v === 0) recordRemovedCaster(set, h); else markChanged(set, h);
+  }
+  set.castShadow[h] = v;
+  set.epoch++;
 }
 
 /**

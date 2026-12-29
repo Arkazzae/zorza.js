@@ -51,6 +51,9 @@ Instance setters reject components that cannot be stored as finite float32 value
 | `follow` | Call `follow(body, { interpolate: true, offset: [0, 0, 0] })` to copy a physics pose before child transforms each frame. The offset is in body-local metres. Detach first. Call `follow(null)` before writing position or orientation. Removing the body leaves the last pose. |
 | `tint` | Multiplies the material’s base color. Read linear channels. Assign a hex sRGB color or linear RGB or RGBA. |
 | `visible` | Set false to hide the object and skip it in picks. |
+| `castShadows` | Whether it casts shadows, default true. From 0.9.0. |
+| `visibility` | Nonzero bits tested against each view's and pick's mask, default 1. From 0.9.0. |
+| `lightMask` | Its light channels, default all. A light reaches it when the two masks share a bit. From 0.9.0. |
 | `material` | Read the first submesh's material index. Assign to replace all submesh materials. |
 | `setMaterial` | Call `setMaterial(material, submesh)` for a single submesh, numbered from zero. |
 | `uvScale` | UvPair of texture scale factors, initially [1, 1]. |
@@ -84,11 +87,15 @@ Supply either rotation or quaternion. Set `pick` and `stretch` on the mesh befor
 | `materials` | Override each submesh in order, default the mesh's own. |
 | `castShadows` | Default true. Blended materials never cast shadows. |
 | `visibility` | Nonzero bits tested against the view mask, default 1. |
-| `lightMask` | Light channel bits, default all. |
+| `lightMask` | Light channel bits, default all. A light reaches the object when the two masks share a bit. |
 | `user` | Three numbers for hooks, default [0, 0, 0]. |
 | `params` | Named fields from SceneOptions.instanceFields, each with its declared default. |
 | `morphWeights` | One weight per target, default MorphDesc.weights. |
 | `jointOffset` | First joint in the scene buffer, default 0. |
+
+From 0.9.0 `castShadows`, `visibility` and `lightMask` are properties of the object too, as `visible` and `tint` are. A write
+takes effect in the next frame, picking and shadows included, and allocates nothing. A pooled bullet mark takes the
+lamps of the room it lies in with `mark.lightMask = bits`.
 
 ## Pose and shader views
 

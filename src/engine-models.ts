@@ -177,7 +177,7 @@ export async function prepareModels(models: SceneModel[]) {
         }
       } },
     };
-    for (const field of ['visible', 'tint'] as const) {
+    for (const field of ['visible', 'tint', 'castShadows', 'visibility', 'lightMask'] as const) {
       const desc = Object.getOwnPropertyDescriptor(proto, field)!;
       props[field] = { get: desc.get, set(value) {
         // In a group the flag is the node's, which shows every part through _applyVisible.

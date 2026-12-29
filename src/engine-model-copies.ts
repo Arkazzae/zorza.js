@@ -53,6 +53,12 @@ export function planCopies(model: SceneModel, tocMeshes: readonly number[]): Cop
       // The anchor stays hidden whatever the model is told.
       const drawn = parts.slice(1), proto = Instance.prototype, desc = Object.getOwnPropertyDescriptor(proto, 'visible')!;
       props._drawn = { value: drawn[0] };
+      // The anchor casts nothing, so the model answers with its first drawn part.
+      const casts = Object.getOwnPropertyDescriptor(proto, 'castShadows')!;
+      props.castShadows = {
+        get() { return casts.get!.call(drawn[0]); },
+        set(value) { for (const p of drawn) casts.set!.call(p, value); },
+      };
       props.visible = {
         get() { return desc.get!.call(o._linked !== null ? o : drawn[0]); },
         set(value) {
