@@ -20,7 +20,7 @@ import { attributeElementBytes, attributeFormatProblem, COMPACT_ATTRIBUTE_FORMAT
 import type { VertexAttributeFormat } from '../scene-contract/content-types.ts';
 import { bindingsWgsl, hookTextureBindings, type BindingDef } from './bindings.ts';
 import { editText } from '../../shaders/edit-text.ts';
-import { HookShadowViewStruct, ShadowViewStruct, REGION_HOOK } from './material-layout.ts';
+import { HookShadowViewStruct, ShadowViewStruct, REGION_HOOK, REGION_SHARED, SHARED_FLOATS, SHARED_STRUCTS } from './material-layout.ts';
 import { fail } from '../core/assert.ts';
 import { glslReserves, RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
 import { packNamedFloats, PARAM_NAME, PARAM_WIDTH } from './named-floats.ts';
@@ -127,10 +127,10 @@ const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
  */
 export function hookEnvironment(
   params: readonly HookParam[], attributes: readonly HookAttribute[] = [], instance: readonly HookParam[] = [], textures: readonly string[] = [],
-  light = false, frame = false, dims = 0, outputs: readonly SurfaceOutput[] = [],
+  light = false, frame = false, dims = 0, outputs: readonly SurfaceOutput[] = [], shared: readonly HookParam[] = [],
 ): string {
-  if (light) return `${hookEnvironment(params, attributes, instance, textures, false, frame, dims, outputs)}${LIGHT_HOOK_IN}`;
-  if (!frame && outputs.length === 0 && params.length === 0 && attributes.length === 0 && instance.length === 0 && textures.length === 0) return HOOK_ENVIRONMENT;
+  if (light) return `${hookEnvironment(params, attributes, instance, textures, false, frame, dims, outputs, shared)}${LIGHT_HOOK_IN}`;
+  if (!frame && outputs.length === 0 && params.length === 0 && attributes.length === 0 && instance.length === 0 && textures.length === 0 && shared.length === 0) return HOOK_ENVIRONMENT;
   let structs = '', fields = '';
   if (params.length > 0) {
     structs += `\nstruct HookParams { ${params.map((p) => `${p.name}: ${p.type}`).join(', ')} }`;
@@ -143,6 +143,11 @@ export function hookEnvironment(
   if (instance.length > 0) {
     structs += `\nstruct HookInstance { ${instance.map((f) => `${f.name}: ${f.type}`).join(', ')} }`;
     fields += ', instance: HookInstance';
+  }
+  // `shared` is a word both languages keep: the field is `globals`.
+  if (shared.length > 0) {
+    structs += `\nstruct HookShared { ${shared.map((p) => `${p.name}: ${p.type}`).join(', ')} }`;
+    fields += ', globals: HookShared';
   }
   // The material's hook textures (MaterialDesc.hookTextures) and the material's sampler, at their group 1 bindings.
   const bound = textures.length === 0 ? ''
@@ -228,7 +233,7 @@ const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const ENV_STRUCTS = ['VertexHookIn', 'VertexHookOut', 'SurfaceHookIn', 'LightHookIn', 'HookParams', 'HookAttributes', 'HookInstance'];
 /** Names the composition adds to the engine's modules; a hook may not declare them. */
 const COMPOSED_NAMES = [
-  'hookVertexApply', 'hookSurfaceApply', 'hookOctDecode', 'hookUserOf', 'hookUser', 'hookParamsOf', 'hookAttributesOf', 'HookAttrIn',
+  'hookVertexApply', 'hookSurfaceApply', 'hookOctDecode', 'hookUserOf', 'hookUser', 'hookParamsOf', 'hookSharedOf', 'HookShared', 'hookAttributesOf', 'HookAttrIn',
   'hookInstanceBlock', 'hookInstanceOf', 'hookInstanceAt', 'hookSampler', 'hookLightApply', 'hookLightSurface', 'hookAmbient', 'hookReflection', 'hookCustom',
   ...ENV_STRUCTS,
 ];
@@ -320,7 +325,8 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   if (depth && textures.length === MAX_HOOK_TEXTURES) {
     fail(`hook ${d.name}: calls sceneDepthAt, which takes one of a hook's ${MAX_HOOK_TEXTURES} textures; it declares ${textures.length} of its own`);
   }
-  const environment = hookEnvironment(params, attributes, instance, textures, light, surfaceFrame, dims, outputs) + (depth ? DEPTH_STUBS : '');
+  const shared = d.shared === undefined ? [] : packNamedFloats(`hook ${d.name}`, 'shared value', d.shared, SHARED_FLOATS, RESERVED_WORDS);
+  const environment = hookEnvironment(params, attributes, instance, textures, light, surfaceFrame, dims, outputs, shared) + (depth ? DEPTH_STUBS : '');
   const module = checkHook({ name: d.name, source: d.wgsl, environment });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {
@@ -379,6 +385,7 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
     // Absent when every texture is 2D, so such a hook's record is what it was.
     ...(dims === 0 ? {} : { dims }),
     ...(depth ? { sceneDepth: SCENE_DEPTH } : {}),
+    ...(shared.length > 0 ? { shared } : {}),
     module,
   };
 }
@@ -405,7 +412,7 @@ export function registerCheckedHooks(reg: HookRegistry, defs: readonly Omit<Hook
     if (known !== undefined) {
       if (known.wgsl !== checked.wgsl || known.surfaceFrame !== checked.surfaceFrame || known.maxDisplacement !== checked.maxDisplacement || known.castShadows !== checked.castShadows
         || known.receiveIrradianceGrid !== checked.receiveIrradianceGrid
-        || !sameParams(known.params, checked.params) || !sameParams(known.attributes, checked.attributes) || String(known.attributes.map((a) => a.format)) !== String(checked.attributes.map((a) => a.format)) || !sameParams(known.instance, checked.instance)
+        || !sameParams(known.params, checked.params) || !sameParams(known.attributes, checked.attributes) || String(known.attributes.map((a) => a.format)) !== String(checked.attributes.map((a) => a.format)) || !sameParams(known.instance, checked.instance) || !sameParams(known.shared ?? [], checked.shared ?? [])
         || known.textures.join() !== checked.textures.join() || known.dims !== checked.dims) {
         fail(`hook ${checked.name}: another scene registered this name with other source or options; hooks keep their name for the engine's life`);
       }
@@ -426,9 +433,9 @@ export function registerCheckedHooks(reg: HookRegistry, defs: readonly Omit<Hook
  * the hook's own lines, if it refuses it (what the portable subset accepts, WebGPU may still refuse).
  */
 export async function checkHookCompiles(
-  device: GPUDevice, def: Pick<HookDef, 'name' | 'wgsl' | 'params' | 'attributes' | 'instance' | 'textures' | 'dims' | 'surfaceFrame' | 'sceneDepth'>,
+  device: GPUDevice, def: Pick<HookDef, 'name' | 'wgsl' | 'params' | 'attributes' | 'instance' | 'textures' | 'dims' | 'surfaceFrame' | 'sceneDepth' | 'shared'>,
 ): Promise<void> {
-  const env = hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame, def.dims, surfaceOutputs(def.wgsl))
+  const env = hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame, def.dims, surfaceOutputs(def.wgsl), def.shared)
     + (def.sceneDepth ? DEPTH_STUBS : '');
   const envLines = env.split('\n').length - 1;
   const module = device.createShaderModule({ label: `hook ${def.name}`, code: `${env}${def.wgsl}` });
@@ -484,8 +491,8 @@ const CAMERA_AXES = 'vec3f(frame.view[0][0], frame.view[1][0], frame.view[2][0])
  * holds a material's parameters (materials.ts).
  */
 function hookText(def: HookDef, time: string, surfaceApply: boolean): string {
-  const params = def.params.length > 0, attributes = def.attributes.length > 0, instance = def.instance.length > 0;
-  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame, def.dims, surfaceOutputs(def.wgsl))}${def.sceneDepth ? (surfaceApply ? DEPTH_WGSL : DEPTH_STUBS) : ''}${def.wgsl}\n
+  const params = def.params.length > 0, attributes = def.attributes.length > 0, instance = def.instance.length > 0, shared = def.shared !== undefined;
+  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl), def.surfaceFrame, def.dims, surfaceOutputs(def.wgsl), def.shared)}${def.sceneDepth ? (surfaceApply ? DEPTH_WGSL : DEPTH_STUBS) : ''}${def.wgsl}\n
 // The instance's user values (instance-layout.ts I_USER: pad0–pad2, an f32's bits each).
 fn hookUserOf(inst: Instance) -> vec3f {
   return vec3f(bitcast<f32>(inst.pad0), bitcast<f32>(inst.pad1), bitcast<f32>(inst.pad2));
@@ -498,6 +505,16 @@ fn hookUserOf(inst: Instance) -> vec3f {
 fn hookParamsOf(material: u32, stride: u32) -> HookParams {
   let b = materials[${REGION_HOOK}u * stride + material];
   return HookParams(${fields.join(', ')});
+}
+`;
+  }
+  if (shared) {
+    const fields = def.shared!.map((p) => `materials[at + ${Math.floor((p.offset >> 2) / 3)}u].${BLOCK_FIELDS[(p.offset >> 2) % 3]}.${'xyzw'.slice(p.offset & 3, (p.offset & 3) + p.width)}`);
+    text += `
+// The values the scene's hooks share: this hook's block of region ${REGION_SHARED} (material-layout.ts REGION_SHARED).
+fn hookSharedOf(stride: u32) -> HookShared {
+  let at = ${REGION_SHARED}u * stride + ${def.id * SHARED_STRUCTS}u;
+  return HookShared(${fields.join(', ')});
 }
 `;
   }
@@ -529,8 +546,8 @@ fn hookInstanceAt(slot: u32, stride: u32) -> HookInstance {
 }
 `;
   }
-  const extra = (params ? ', params: HookParams' : '') + (attributes ? ', attributes: HookAttributes' : '') + (instance ? ', instance: HookInstance' : '');
-  const pass = (params ? ', params' : '') + (attributes ? ', attributes' : '') + (instance ? ', instance' : '');
+  const extra = (params ? ', params: HookParams' : '') + (attributes ? ', attributes: HookAttributes' : '') + (instance ? ', instance: HookInstance' : '') + (shared ? ', globals: HookShared' : '');
+  const pass = (params ? ', params' : '') + (attributes ? ', attributes' : '') + (instance ? ', instance' : '') + (shared ? ', globals' : '');
   // The stored uv is normalised over the record's range: a vertex hook gets the same value a surface hook does.
   if (def.vertex) {
     text += `
@@ -540,7 +557,7 @@ fn hookVertexApply(local: vec3f, n: vec3f, t: vec3f, uv: vec4f, uv0: vec4f, user
 `;
   }
   // What a surface or light hook sees of the fragment's surface s0.
-  const inputs = `in.world, in.uv.xy, ${time}, in.hookUser${params ? ', hookParamsOf(in.ids.x, frame.counts.w)' : ''}${attributes ? `, HookAttributes(${def.attributes.map((_, k) => `in.hookAttr${k}`).join(', ')})` : ''}${instance ? `, hookInstanceOf(${Array.from({ length: def.instanceBlocks }, (_, k) => `in.hookInst${k}`).join(', ')})` : ''}`;
+  const inputs = `in.world, in.uv.xy, ${time}, in.hookUser${params ? ', hookParamsOf(in.ids.x, frame.counts.w)' : ''}${attributes ? `, HookAttributes(${def.attributes.map((_, k) => `in.hookAttr${k}`).join(', ')})` : ''}${instance ? `, hookInstanceOf(${Array.from({ length: def.instanceBlocks }, (_, k) => `in.hookInst${k}`).join(', ')})` : ''}${shared ? ', hookSharedOf(frame.counts.w)' : ''}`;
   const frame = def.surfaceFrame ? `, frame.camera.xyz, viewDirection(in.world), s0.ng, hookTangent(in, s0.ng), ${CAMERA_AXES}` : '';
   if (surfaceApply && def.surfaceFrame) text += `
 fn hookTangent(in: VsOut, ng: vec3f) -> vec4f {
@@ -671,7 +688,7 @@ export function hookForwardWgsl(module: string, def: HookDef): string {
   const stretch = module.includes('fn vs_static_stretch(');
   if (def.vertex || varied) {
     const params = def.params.length > 0 ? ', hookParamsOf(f.inst.material, frame.counts.w)' : '';
-    const fields = instance ? ', hookInstanceAt(f.inst.transform, u32(frame.shadowAtlas.z))' : '';
+    const fields = (instance ? ', hookInstanceAt(f.inst.transform, u32(frame.shadowAtlas.z))' : '') + (def.shared ? ', hookSharedOf(frame.counts.w)' : '');
     const apply = def.vertex ? `let hooked = hookVertexApply(local, n, t, v.uv, f.inst.uv0, hookUserOf(f.inst)${params}${attributes ? ', hookAttributesOf(ha)' : ''}${fields});\n  ` : '';
     const frame = def.vertex ? 'hooked.position, hooked.normal, hooked.tangent' : 'local, n, t';
     const sign = 'select(-1.0, 1.0, v.position.w > 0.5)';
@@ -736,7 +753,8 @@ export function hookMoversWgsl(module: string, def: HookDef, stretch = false): s
   if (!def.vertex) return module;
   const params = (def.params.length > 0 ? ', hookParamsOf(f.inst.material, u32(velView.hook.y))' : '')
     + (def.attributes.length > 0 ? ', hookAttributesOf(ha)' : '')
-    + (def.instance.length > 0 ? ', hookInstanceAt(f.inst.transform, u32(velView.hook.z))' : '');
+    + (def.instance.length > 0 ? ', hookInstanceAt(f.inst.transform, u32(velView.hook.z))' : '')
+    + (def.shared ? ', hookSharedOf(u32(velView.hook.y))' : '');
   const inputs = def.attributes.length > 0 ? ', ha: HookAttrIn' : '';
   const position = stretch ? 'hooked.position * ratiosNow(f)' : 'hooked.position';
   return `${module}
@@ -781,7 +799,8 @@ export function hookDepthWgsl(module: string, def: HookDef): string {
   let text = replaceAll(module, DEPTH_VIEW_ANCHOR, HookShadowViewStruct.wgsl.trimEnd(), 1, 'the shadow view');
   const params = (def.params.length > 0 ? ', hookParamsOf(f.inst.material, u32(shadowView.hook.y))' : '')
     + (def.attributes.length > 0 ? ', hookAttributesOf(ha)' : '')
-    + (def.instance.length > 0 ? ', hookInstanceAt(f.inst.transform, u32(shadowView.hook.z))' : '');
+    + (def.instance.length > 0 ? ', hookInstanceAt(f.inst.transform, u32(shadowView.hook.z))' : '')
+    + (def.shared ? ', hookSharedOf(u32(shadowView.hook.y))' : '');
   if (def.attributes.length > 0) {
     text = withAttributeInputs(text, DEPTH_STATIC_ENTRY, 'vs_depth_static');
     text = withAttributeInputs(text, DEPTH_SKINNED_ENTRY, 'vs_depth_skinned');

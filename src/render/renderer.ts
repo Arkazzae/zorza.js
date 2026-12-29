@@ -450,11 +450,11 @@ export interface SceneOptions {
    */
   lineHooks?: readonly string[];
   /**
-   * Textures every hook of the scene shares, by the name its `textures` declares: every material naming a hook with
-   * that name, an edit's too, samples this texture of the content (its index in `textures`), and may not give its own
-   * in hookTextures.
+   * What every hook of the scene shares, by the names they declare. `textures`: each material naming a hook with that
+   * texture, an edit's too, samples this texture of the content (its index in `textures`) and may not give its own in
+   * hookTextures. `values`: the start values of HookDesc.shared (0 where none is given; setHookShared writes them).
    */
-  hookShared?: { textures?: Readonly<Record<string, number>> };
+  hookShared?: { textures?: Readonly<Record<string, number>>; values?: Readonly<Record<string, number | ArrayLike<number>>> };
 }
 
 /**

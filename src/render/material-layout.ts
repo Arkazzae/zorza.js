@@ -62,6 +62,12 @@ export const REGION_BASE_PLACEMENT = 6;
 export const REGION_SECONDARY_UV = 7;
 export const REGION_HOOK = 8;
 export const REGION_CLEARCOAT = 9;
+/**
+ * The values the scene's hooks share (HookDesc.shared) lie from region REGION_SHARED: hook h's SHARED_FLOATS floats in
+ * the SHARED_STRUCTS blocks from REGION_SHARED·N + h·SHARED_STRUCTS (material-options.ts SharedValues).
+ */
+export const REGION_SHARED = 10;
+export const SHARED_STRUCTS = 6, SHARED_FLOATS = 64;
 
 export const UV1_NORMAL = 1 << 1;
 export const UV1_ORM = 1 << 2;

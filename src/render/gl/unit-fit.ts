@@ -170,7 +170,7 @@ export function checkGlHookUnits(
     const hook = hookOf(m);
     if (hook === null) continue;
     // A vertex function's text declares the hook's textures too, and the material table when it has parameters.
-    const textures = hook.textures.length, units = hookSamplers(hook), vertex = START_VERTEX_SAMPLERS + (hook.vertex ? (hook.params.length > 0 ? 1 : 0) + textures : 0);
+    const textures = hook.textures.length, units = hookSamplers(hook), vertex = START_VERTEX_SAMPLERS + (hook.vertex ? (hook.params.length > 0 || hook.shared ? 1 : 0) + textures : 0);
     const what = `material ${first + k} (${m.name}) with its hook '${hook.name}'`;
     need(what, vertex, 'vertex', low);
     // The hook's units by number, and both stages' samplers together, which the context counts against the same limit.

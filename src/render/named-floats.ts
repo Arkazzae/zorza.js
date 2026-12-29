@@ -30,7 +30,7 @@ export function packNamedFloats(
     if (typeof type !== 'string' || !Object.hasOwn(PARAM_WIDTH, type)) fail(`${where}: ${noun} ${name} has type ${String(type)}, not 'f32', 'vec2f', 'vec3f' or 'vec4f'`);
     const width = PARAM_WIDTH[type as HookParamType];
     if ((at & 3) + width > 4) at = (at + 3) & ~3;
-    if (at + width > max) fail(`${where}: ${noun}s take at most ${max} floats (${VEC4_WORDS[max / 4]} vec4f, each ${noun} within one); ${name} does not fit`);
+    if (at + width > max) fail(`${where}: ${noun}s take at most ${max} floats (${VEC4_WORDS[max / 4] ?? max / 4} vec4f, each ${noun} within one); ${name} does not fit`);
     out.push({ name, type: type as HookParamType, width, offset: at });
     at += width;
   }

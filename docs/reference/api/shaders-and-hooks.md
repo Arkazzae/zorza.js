@@ -123,6 +123,30 @@ The hook declares and samples the name as any of its textures. Every material na
 
 It counts as a texture of each such material: against the texture limit, and against releases by an edit while a material uses it. On WebGL 2 it takes one texture unit of the hooks that declare it, and none of the others. A shared texture no material uses may be released, after which an edit that adds such a material is refused.
 
+### Values every hook shares
+
+From 0.9.0 a hook declares values that the scene sets once for all of them, such as the sun's direction or a count of lamps. `shared` names them by type, at most 16 `vec4f` a hook, and the hook reads them as `s.globals.<name>` and `v.globals.<name>`:
+
+```ts
+const floor = { name: 'floor', shared: { sun: 'vec3f', lampCount: 'f32' }, wgsl };
+
+const scene = await engine.createScene(content, {
+  hooks: [floor, wall],
+  hookShared: { values: { sun: [0, -1, 0], lampCount: 12 } },
+});
+
+setHookShared(scene, { lampCount: 13 });
+```
+
+`setHookShared`, from `zorzajs`, writes every hook of the scene that declares the name. The canvas, camera views and shadows of the next frame read it, so a vertex hook's shadow moves with it. It allocates nothing, and a value that did not change uploads nothing.
+
+The limits:
+
+- Hooks of one scene that declare a name give it one type. `createScene` refuses two, and a name no hook declares is refused there and in `setHookShared`.
+- A declared value nobody gave is 0, with a warning in a development build.
+- They take no parameter floats, binding or texture unit: they lie in the material table, after its last region. That region costs 480 bytes a material slot, only in a scene with such a hook.
+- [Point and line hooks](#point-and-line-hooks) do not read them yet.
+
 ### Compact attribute formats
 
 From 0.9.0 an attribute's `format` says how its stream is stored on the GPU. The hook reads `f32` to `vec4f` as with `float32`:

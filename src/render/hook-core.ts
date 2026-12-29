@@ -218,6 +218,12 @@ export interface HookDesc {
    */
   readonly params?: Readonly<Record<string, HookParamType>>;
   /**
+   * Values the scene sets for every hook at once (SceneOptions.hookShared.values, setHookShared), by name and type, at
+   * most 16 vec4f a hook: the hook reads them as `s.globals.<name>` and `v.globals.<name>`. Hooks of one scene that
+   * declare a name give it one type. They take no parameter floats, binding or texture unit. From 0.9.0.
+   */
+  readonly shared?: Readonly<Record<string, HookParamType>>;
+  /**
    * The mesh vertex attributes the hook reads (MeshDesc.attributes), by name and type: `'f32'` for an attribute of
    * size 1 up to `'vec4f'` for size 4, at most 4. The hook reads them as `v.attributes.<name>` and
    * `s.attributes.<name>` (interpolated across the triangle). Every mesh drawn with a material naming the hook must
@@ -270,6 +276,10 @@ export interface HookDef {
    * a scene's own copy of the record carries them, never the registry's.
    */
   readonly sharedTextures?: Readonly<Record<string, number>>;
+  /** Its shared values (HookDesc.shared) as laid out in its block of the material table. Absent without any. */
+  readonly shared?: readonly HookParam[];
+  /** In a scene's own copy of the record: SceneOptions.hookShared.values of the names it declares. */
+  readonly sharedStart?: Readonly<Record<string, number | ArrayLike<number>>>;
   /** It declares `fn light`: both light loops of its materials call it (hookForwardWgsl). */
   readonly light: boolean;
   /** Its surface function writes SurfaceHookIn.ambient or .reflection (hooks.ts surfaceOutputs). Absent otherwise. */

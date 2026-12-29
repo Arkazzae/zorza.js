@@ -95,4 +95,6 @@ export function writeMaterialSlots<P, G>(set: MaterialSet<P, G>, tables: Materia
     if (set.hookParamsOf) (set.hookParamsOf as (readonly HookParam[])[])[i] = tables.hookParamsOf?.[i] ?? [];
     if (set.secondaryOf && tables.secondaryOf) set.secondaryOf[i] = tables.secondaryOf[i];
   }
+  // Rows of the added slots in the shared regions are parts of hooks' blocks, which the loop wrote over.
+  set.shared?.place(set.data, N);
 }

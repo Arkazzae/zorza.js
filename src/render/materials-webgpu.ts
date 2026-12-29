@@ -244,7 +244,7 @@ export function createMaterialSet(
   return {
     params, count: capacity, bindGroups, shadowBindGroups, keys, plainGroups: plain, featuresOf, features2Of, bindGroupOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names,
     data, dirtyFirst: 0, dirtyEnd: 0, version: 0, animatedOf, unseen, unseenIdentity, hookOf: tables.hookOf, noCastOf: tables.noCastOf,
-    ...(tables.hookParamsOf ? { hookParamsOf: tables.hookParamsOf } : {}),
+    ...(tables.hookParamsOf ? { hookParamsOf: tables.hookParamsOf } : {}), shared: tables.shared,
     ...(tables.secondaryOf ? { secondaryOf: tables.secondaryOf } : {}),
   };
 }

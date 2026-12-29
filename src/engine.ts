@@ -139,6 +139,7 @@ export type { LightCulling } from './render/cluster-lights.ts';
 export { lookAt, updateCamera } from './scene-contract/camera.ts';
 export type { Attachments, JointSource } from './scene/attachments.ts';
 export { MAX_ATTACH_DEPTH } from './scene/attachments.ts';
+export { setHookShared } from './render/hook-shared.ts';
 export { DEFAULT_MAX_INSTANCES } from './core/handle.ts';
 export { spriteCell, writeScale } from './render/instance-layout.ts';
 export type { PostSettings, ToneMapper } from './render/post-settings.ts';
