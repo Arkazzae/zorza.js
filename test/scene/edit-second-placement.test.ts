@@ -120,3 +120,35 @@ test('a replacement that makes a baked static instanced is refused by name, and 
     fake.restore();
   }
 });
+
+// The hook is another material's: the scene carries attributes through merging. WebGL 2 keeps every static of an editable
+// scene instanced, so there this one has twins and is not replaced, as before.
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: a merged wall with attributes and a scale per axis, in a scene with hooks, is replaced`, async () => {
+    const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const gl = backend === 'webgl2' ? createFakeGl({ extensions: ['EXT_color_buffer_float'] }) : null;
+    try {
+      const engine = await createEngine(fake !== null ? fake.canvas : new FakeCanvas(gl!.gl, 64, 48).canvas, { backend, tier: 'high' });
+      const bent = (bend: number) => buildMesh({
+        name: 'wall', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0], indices: [0, 1, 2], attributes: [{ name: 'bend', size: 1, values: [0, bend, 1] }],
+      });
+      const scene = await engine.createScene(
+        { meshes: [bent(1)], materials: [{ name: 'm' }, { name: 'hooked', hook: 'tint' }], statics: [{ mesh: 0, scale: [1, 2, 1] }] },
+        { editable: true, hooks: [{ name: 'tint', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.attributes.bend; return o; }', glsl: 'void surface(inout SurfaceHookIn s) { s.base *= s.attributes.bend; }', attributes: { bend: 'f32' } }] },
+      );
+      const camera = engine.createCamera();
+      let now = 0, done = false, error: unknown;
+      const edit = scene.edit();
+      edit.replaceMesh(0, bent(0));
+      edit.commit().then(() => { done = true; }, (e: unknown) => { done = true; error = e; });
+      for (let k = 0; k < 300 && !done; k++) { await new Promise((r) => setTimeout(r, 1)); engine.frame(scene, camera, now += 16); }
+      assert.ok(done);
+      if (fake !== null) assert.equal(error, undefined);
+      else assert.match((error as Error).message, /stretch twins/);
+      engine.destroy();
+      assert.deepEqual((fake ?? gl!).misuse, []);
+    } finally {
+      fake?.restore();
+    }
+  });
+}
