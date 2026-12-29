@@ -118,6 +118,8 @@ Light intensity is written unchanged: candela for point and spot lights, lux for
 
 The export does not write skins, morph targets, hooks, custom shaders, impostors, particles, volumes, lightmaps, light shadows or channels. A skinned mesh is written at its bind pose. An `additive` material is written as `BLEND`. Each case is listed in `losses`.
 
+Depth bias, `depthTest: false`, the depth write of a blended material, alpha to coverage and alpha hash have no place in the file and are listed too. `MaterialDesc.reactive` is not written and not listed: it changes only how the engine's own temporal resolve treats the surface.
+
 A texture transform with shear has no glTF form and is left out. Alpha and colour factors outside 0 to 1 are clamped. Both are reported.
 
 ### Precision

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { exportGltf, gltfInputFromContent, type GltfExportInput, type GltfNode } from '../../src/exchange/index.ts';
-import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { cube, fixture, pixels } from './gltf-fixture.ts';
 import { readAccessor, readGlb, validate, type Asset } from './gltf-validate.ts';
 
@@ -314,4 +314,61 @@ test('a height map is written as EXT_materials_bump, with its space only where i
   assert.equal(first.heightSpace, undefined);
   assert.notEqual(first.bumpTexture.index, undefined);
   assert.equal(second.heightSpace, 'world');
+});
+
+/** For every field of MaterialDesc: a material, and the change of that field alone. */
+const FIELDS: Record<Exclude<keyof MaterialDesc, keyof typeof UNWRITTEN | 'name'>, readonly [MaterialDesc, MaterialDesc]> = {
+  color: [{}, { color: '#ff0000' }], alpha: [{ alphaMode: 'blend' }, { alpha: 0.5 }], emissive: [{}, { emissive: [1, 0, 0] }],
+  roughness: [{}, { roughness: 0.2 }], metallic: [{}, { metallic: 0.7 }], normalScale: [{ normalTexture: 1 }, { normalScale: 0.5 }],
+  occlusionStrength: [{ ormTexture: 2 }, { occlusionStrength: 0.5 }], alphaMode: [{}, { alphaMode: 'blend' }],
+  volumeFade: [{}, { volumeFade: true }], alphaCutoff: [{ alphaMode: 'mask' }, { alphaCutoff: 0.25 }], doubleSided: [{}, { doubleSided: true }],
+  hook: [{}, { hook: 'h' }], shader: [{}, { shader: 's' }], unlit: [{}, { unlit: true }], specular: [{}, { specular: { strength: 0.5 } }],
+  ior: [{}, { ior: 1.4 }], clearcoat: [{}, { clearcoat: { strength: 1 } }], sheen: [{}, { sheen: { color: [1, 1, 1] } }],
+  anisotropy: [{}, { anisotropy: { strength: 0.5 } }], iridescence: [{}, { iridescence: { strength: 1 } }],
+  diffuseRoughness: [{}, { diffuseRoughness: { roughness: 0.5 } }], impostor: [{}, { impostor: { grid: 8 } }],
+  glass: [{}, { glass: { transmission: 1 } }], fog: [{}, { fog: false }], colorTexture: [{}, { colorTexture: 0 }],
+  normalTexture: [{}, { normalTexture: 1 }], ormTexture: [{}, { ormTexture: 2 }], emissiveTexture: [{}, { emissiveTexture: 0 }],
+  wrap: [{ colorTexture: 0 }, { wrap: 'clamp' }], sampler: [{ colorTexture: 0 }, { sampler: { magFilter: 'nearest' } }],
+  uvScaleOffset: [{ colorTexture: 0 }, { uvScaleOffset: [2, 2, 0, 0] }], colorUv: [{ colorTexture: 0 }, { colorUv: [2, 0, 0, 2, 0, 0] }],
+  normalUv: [{ normalTexture: 1 }, { normalUv: [2, 0, 0, 2, 0, 0] }], ormUv: [{ ormTexture: 2 }, { ormUv: [2, 0, 0, 2, 0, 0] }],
+  emissiveUv: [{ emissiveTexture: 0 }, { emissiveUv: [2, 0, 0, 2, 0, 0] }], occlusion: [{}, { occlusion: { texture: 2 } }],
+  bump: [{}, { bump: { texture: 2, factor: 0.1 } }], alphaToCoverage: [{ alphaMode: 'mask' }, { alphaToCoverage: true }],
+  alphaHash: [{ alphaMode: 'mask' }, { alphaHash: true }], depthBias: [{}, { depthBias: -4 }],
+  depthTest: [{ alphaMode: 'blend' }, { depthTest: false }], depthWrite: [{ alphaMode: 'blend' }, { depthWrite: true }],
+  secondaryUv: [{ normalTexture: 1 }, { secondaryUv: ['normal'] }], animatedUv: [{ colorTexture: 0 }, { animatedUv: ['color'] }],
+};
+/** Fields the file says nothing of on their own: why. */
+const UNWRITTEN = {
+  reactive: 'a mark for the engine\'s temporal resolve alone, named on the reference page',
+  uvBaked: 'the UVs it describes are written as they are',
+  hookParams: 'of a hook, which is listed', hookTextures: 'of a hook, which is listed',
+} as const;
+
+test('every field of MaterialDesc is written to the file or listed in losses', () => {
+  const triangle = buildMesh({ name: 't', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], uvs: [0, 0, 1, 0, 0, 1] });
+  const texture = (name: string, usage: 'color' | 'normal' | 'orm') => ({ name, usage, image: { width: 4, height: 4, data: new Uint8Array(64).fill(128) } });
+  const out = (material: MaterialDesc): { file: string; losses: string[] } => {
+    const result = exportGltf({
+      meshes: [{ ...triangle, secondaryUv: new Uint8Array(3 * 8) }], materials: [{ name: 'm', ...material }],
+      textures: [texture('c', 'color'), texture('n', 'normal'), texture('o', 'orm')], nodes: [{ id: 'a', name: 'a', mesh: 0 }],
+    }, { format: 'glb' });
+    const { materials, samplers, textures } = readGlb(result.files[0]!.bytes).json;
+    return { file: JSON.stringify([materials, samplers, textures]), losses: result.losses.map((l) => `${l.element}: ${l.detail}`) };
+  };
+  for (const [field, [base, change]] of Object.entries(FIELDS)) {
+    const before = out(base), after = out({ ...base, ...change });
+    assert.ok(after.file !== before.file || after.losses.some((l) => !before.losses.includes(l)), `${field} is dropped in silence`);
+  }
+});
+
+test('the render states a file cannot hold are listed', () => {
+  const triangle = buildMesh({ name: 't', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] });
+  const lost = (material: MaterialDesc): string[] => exportGltf({ meshes: [triangle], materials: [{ name: 'm', ...material }], nodes: [{ id: 'a', name: 'a', mesh: 0 }] })
+    .losses.map((l) => l.element.replace('material \'m\'.', ''));
+  assert.deepEqual(lost({ depthBias: { constant: 2, slope: 1 } }), ['depthBias']);
+  assert.deepEqual(lost({ alphaMode: 'blend', depthTest: false, depthWrite: true }), ['depthTest', 'depthWrite']);
+  assert.deepEqual(lost({ alphaMode: 'mask', alphaToCoverage: true }), ['alphaToCoverage']);
+  assert.deepEqual(lost({ alphaMode: 'mask', alphaHash: true }), ['alphaHash']);
+  // What changes nothing drawn is no loss.
+  assert.deepEqual(lost({ depthBias: { constant: 0 }, depthWrite: true }), []);
 });
