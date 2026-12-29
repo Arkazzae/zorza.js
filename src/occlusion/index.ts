@@ -41,6 +41,7 @@ export async function createOcclusionCulling(scene: Scene, options: OcclusionOpt
   if (host === undefined) fail('createOcclusionCulling: expected a scene from engine.createScene');
   const [backend] = host;
   if (backend.backend !== 'webgpu') return { stats: createOcclusionStats('webgl2'), readHidden: async () => [], remove() {} };
+  if (internal.chain?.plan.inputs !== undefined) fail('createOcclusionCulling: the screen-space effects of this scene draw its main pass themselves; use one or the other');
   if (internal.occlusion !== undefined || making.has(internal)) fail('createOcclusionCulling: the scene already has occlusion culling');
   making.add(internal);
   let culling: Occlusion;

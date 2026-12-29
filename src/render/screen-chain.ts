@@ -16,7 +16,8 @@ import { FRAME_WGSL } from './material-layout.ts';
 import type { ScreenPassDesc } from './hook-core.ts';
 import type { PostChain } from './post-chain.ts';
 import { initDepthResolve } from './post-depth-pass.ts';
-import { BEFORE_VOLUMES, planScreenChain, type PlannedPass, type ScreenChainPlan } from './screen-chain-plan.ts';
+import { fail } from '../core/assert.ts';
+import { chainOnly, BEFORE_VOLUMES, planScreenChain, type PlannedPass, type ScreenChainPlan } from './screen-chain-plan.ts';
 import { atOutputSize, chainValues, historyHolds, isLate, KeptViews, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type KeptView, type SceneChain } from './screen-chain-shared.ts';
 import { SCREEN_DEPTH_FUNCTIONS, screenStructs, type ScreenHookDef } from './screen-hooks.ts';
 import type { RenderTargets } from './targets.ts';
@@ -398,6 +399,7 @@ class Chain implements ScreenChain {
     });
     this.linear = device.createSampler({ label: 'screen chain', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     this.nearest = device.createSampler({ label: 'screen chain blit' });
+    plan.inputs?.make(device, mem, frameBuffer);
     this.typed = device.createSampler({
       label: 'screen chain typed', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
       addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', addressModeW: 'clamp-to-edge',
@@ -409,7 +411,7 @@ class Chain implements ScreenChain {
   }
 
   upload(): number {
-    let bytes = 0;
+    let bytes = this.plan.inputs?.upload() ?? 0;
     for (let i = 0; i < this.params.length; i++) {
       const values = this.plan.passes[i].values, buffer = this.params[i];
       if (!values.dirty) continue;
@@ -434,6 +436,7 @@ class Chain implements ScreenChain {
     const at = this.at;
     at.x = dest?.x ?? 0; at.y = dest?.y ?? 0; at.frame = frame; at.camera = camera; at.cuts = cuts;
     at.continuous = continuous; at.fresh = dest?.fresh === true; at.intoTexture = dest !== undefined && dest.texture !== null; at.temporal = temporal;
+    this.plan.inputs?.claim(t, mem, at.intoTexture);
     let v = this.views.get(t);
     if (v === undefined) { v = new ViewState(this, mem); this.views.set(t, v); }
     const depth = this.plan.needsDepth ? t.sceneDepthView : null;
@@ -608,7 +611,34 @@ export async function planSceneChain(
     engineNames, fogSpace, maxTextures: device.limits.maxSampledTexturesPerShaderStage ?? 16,
     floatTargets: true, maxSize: device.limits.maxTextureDimension2D ?? 8192, velocity, splits,
   }, hooks, check);
+  if (plan.passes.some((p) => p.def.effect?.forward !== undefined)) return planForward(device, plan, fogSpace, splits);
   return plan.passes.length > 0 ? plan : null;
+}
+
+/** Takes the effects inside the main pass out of the chain's passes and makes what draws them. */
+async function planForward(device: GPUDevice, plan: ScreenChainPlan, fogSpace: string | null, splits: boolean): Promise<ScreenChainPlan | null> {
+  const { ScreenInputs } = await import('./screen-inputs.ts');
+  const rest = chainOnly(plan);
+  const found = plan.passes.filter((p) => p.def.effect?.forward !== undefined);
+  const effects = [];
+  for (const p of found) {
+    const forward = p.def.effect!.forward!, where = `screen pass ${p.name}`;
+    if (found.some((other) => other !== p && other.def.effect!.forward!.kind === forward.kind)) fail(`${where}: one scene takes one ${forward.kind} effect`);
+    const reason = fogSpace === 'srgb' ? 'a scene with display-space fog keeps no linear light to work on'
+      : !splits ? "it splits the main pass after the opaque surfaces, which this tier does not (opaqueColor 'previous')"
+        : null;
+    if (reason === null) effects.push({ name: p.name, effect: forward, values: p.values, textureViews: p.textureViews });
+    else if (!p.skippable) fail(`${where}: ${reason} (compat: 'skip' leaves the effect out)`);
+  }
+  if (effects.length === 0 && rest.passes.length === 0) return null;
+  const hdr: GPUTextureFormat = device.features.has('rg11b10ufloat-renderable') ? 'rg11b10ufloat' : 'rgba16float';
+  const inputs = effects.length > 0 ? new ScreenInputs(effects, hdr) : null;
+  return {
+    ...rest, needsDepth: rest.needsDepth || effects.length > 0,
+    textureViews: rest.textureViews || effects.some((e) => e.textureViews),
+    textureDepth: rest.textureDepth || effects.some((e) => e.textureViews),
+    ...(inputs === null ? {} : { inputs, frame: inputs.frameSet }),
+  };
 }
 
 /**
@@ -620,7 +650,9 @@ export async function compileSceneChain(
   post: PostChain, samples: number,
 ): Promise<(mem: GpuMemory, frameBuffer: GPUBuffer, owner?: PictureOwner) => ScreenChain> {
   if (plan.needsDepth && samples > 1 && post.depth === null) post.depth = await initDepthResolve(cache);
-  return issueChecked(cache, () => screenChainPipelines(cache, plan, colorFormat, canvasFormat, transparent));
+  const effects = plan.inputs === undefined ? null : issueChecked(cache, () => plan.inputs!.compile(cache, colorFormat, samples));
+  const [maker] = await Promise.all([issueChecked(cache, () => screenChainPipelines(cache, plan, colorFormat, canvasFormat, transparent)), effects]);
+  return maker;
 }
 
 /**

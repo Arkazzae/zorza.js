@@ -13,7 +13,7 @@
 // filter-math.ts holds the CPU twins of the maths.
 
 import { fail } from '../core/assert.ts';
-import type { ScreenEffect, ScreenPassDesc } from '../render/hook-core.ts';
+import type { ForwardEffect, ScreenEffect, ScreenPassDesc } from '../render/hook-core.ts';
 
 export type { ScreenEffect } from '../render/hook-core.ts';
 
@@ -144,4 +144,102 @@ export function motionBlur(options: MotionBlurOptions = {}): ScreenPassDesc[] {
       depthRange: range(options.depthRange ?? 0.1, 0.001, 1000, 'motionBlur depthRange'),
     },
   }];
+}
+
+export interface AmbientOcclusionOptions {
+  /** How far a surface reaches to occlude, in metres. Live: \`params.radius\`. @default 0.5 */
+  readonly radius?: number;
+  /** The power the visibility is raised to: 0 takes nothing away, above 1 darkens more. Live. @default 1 */
+  readonly intensity?: number;
+  /** The share of the rendered size the occlusion is computed at, then taken to full size by depth. @default 1 */
+  readonly resolution?: 1 | 0.5;
+  /** Directions through each pixel. @default 2 */
+  readonly slices?: number;
+  /** Depth samples along each side of a direction. @default 6 */
+  readonly steps?: number;
+  /** Also in camera views that draw into textures. @default false */
+  readonly textureViews?: boolean;
+  /** Where the device cannot draw it: createScene fails ('refuse'), or leaves it out. @default 'refuse' */
+  readonly compat?: 'refuse' | 'skip';
+}
+
+export interface ScreenReflectionsOptions {
+  /** The longest ray, in metres. Live: \`params.maxDistance\`. @default 20 */
+  readonly maxDistance?: number;
+  /** How thick what a ray meets is taken to be, in metres. Live: \`params.thickness\`. @default 0.3 */
+  readonly thickness?: number;
+  /** The roughness at which a surface stops reflecting the screen; it fades from half of it. Live. @default 0.4 */
+  readonly maxRoughness?: number;
+  /** The share of the rendered size the rays are traced at. @default 0.5 */
+  readonly resolution?: 1 | 0.5;
+  /** The most steps a ray takes, one a pixel at most. @default 64 */
+  readonly steps?: number;
+  /** Also in camera views that draw into textures. @default false */
+  readonly textureViews?: boolean;
+  /** Where the device cannot draw it: createScene fails ('refuse'), or leaves it out. @default 'refuse' */
+  readonly compat?: 'refuse' | 'skip';
+}
+
+function whole(value: number, low: number, high: number, what: string): number {
+  if (!Number.isInteger(value) || value < low || value > high) fail(`${what}: expected a whole number from ${low} to ${high}, not ${String(value)}`);
+  return value;
+}
+
+function resolutionOf(value: number, what: string): number {
+  if (value !== 1 && value !== 0.5) fail(`${what}: expected 1 or 0.5, not ${String(value)}`);
+  return value;
+}
+
+/** An entry that is drawn inside the main pass: its hook only carries the parameters. */
+function insidePass(
+  name: string, hook: string, forward: ForwardEffect, params: Readonly<Record<string, number>>,
+  options: { readonly textureViews?: boolean; readonly compat?: 'refuse' | 'skip' },
+): ScreenPassDesc {
+  return {
+    name, compat: options.compat ?? 'refuse', textureViews: options.textureViews ?? false,
+    hook: {
+      name: hook, wgsl: KEEP_RADIANCE, depth: true, effect: { motion: false, load: async () => '', forward },
+      params: Object.fromEntries(Object.keys(params).map((k) => [k, 'f32' as const])),
+    },
+    params,
+  };
+}
+
+/**
+ * Ground-truth ambient occlusion (GTAO) for SceneOptions.screen: corners and contacts lose ambient light, and only
+ * ambient light, never direct light or emission. Opaque and masked surfaces only; volumes, blended surfaces and glass
+ * come after it. WebGPU.
+ *
+ * \`screen: [...ambientOcclusion({ radius: 0.5 })]\`, then \`scene.screen.pass('ambientOcclusion').params.radius = 1\`.
+ */
+export function ambientOcclusion(options: AmbientOcclusionOptions = {}): ScreenPassDesc[] {
+  known(options, ['radius', 'intensity', 'resolution', 'slices', 'steps', 'textureViews', 'compat'], 'ambientOcclusion');
+  const forward: ForwardEffect = {
+    kind: 'occlusion', resolution: resolutionOf(options.resolution ?? 1, 'ambientOcclusion resolution'),
+    slices: whole(options.slices ?? 2, 1, 8, 'ambientOcclusion slices'), steps: whole(options.steps ?? 6, 1, 32, 'ambientOcclusion steps'),
+  };
+  return [insidePass('ambientOcclusion', `zorzaGtao_${forward.resolution === 1 ? 1 : 2}_${forward.slices}_${forward.steps}`, forward, {
+    radius: range(options.radius ?? 0.5, 0.01, 100, 'ambientOcclusion radius'),
+    intensity: range(options.intensity ?? 1, 0, 8, 'ambientOcclusion intensity'),
+  }, options)];
+}
+
+/**
+ * Screen-space reflections for SceneOptions.screen: where a surface's reflected ray finds another surface on screen, that
+ * takes the place of the environment's reflection; elsewhere the environment's stays. Opaque and masked surfaces only; a
+ * clear coat's own reflection stays the environment's. WebGPU.
+ *
+ * \`screen: [...screenReflections()]\`, then \`scene.screen.pass('screenReflections').params.maxRoughness = 0.2\`.
+ */
+export function screenReflections(options: ScreenReflectionsOptions = {}): ScreenPassDesc[] {
+  known(options, ['maxDistance', 'thickness', 'maxRoughness', 'resolution', 'steps', 'textureViews', 'compat'], 'screenReflections');
+  const forward: ForwardEffect = {
+    kind: 'reflections', resolution: resolutionOf(options.resolution ?? 0.5, 'screenReflections resolution'),
+    steps: whole(options.steps ?? 64, 4, 512, 'screenReflections steps'),
+  };
+  return [insidePass('screenReflections', `zorzaSsr_${forward.resolution === 1 ? 1 : 2}_${forward.steps}`, forward, {
+    thickness: range(options.thickness ?? 0.3, 0.001, 100, 'screenReflections thickness'),
+    maxDistance: range(options.maxDistance ?? 20, 0.1, 10_000, 'screenReflections maxDistance'),
+    maxRoughness: range(options.maxRoughness ?? 0.4, 0.01, 1, 'screenReflections maxRoughness'),
+  }, options)];
 }

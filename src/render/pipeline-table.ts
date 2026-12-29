@@ -8,9 +8,13 @@
 const PAGE_BITS = 8;
 const PAGE_MASK = (1 << PAGE_BITS) - 1;
 
+import type { ForwardInputs } from './screen-inputs.ts';
+
 export class PipelineTable {
   /** By variant >>> 8: a page of 256, or a hole while no variant of it has a pipeline. */
   readonly pages: (GPURenderPipeline | undefined)[][] = [];
+  /** Set for the frame set whose opaque and masked pipelines write the screen-space effects' outputs. */
+  inputs?: ForwardInputs;
   readonly below: number;
   readonly cycle: readonly GPURenderPipeline[];
 

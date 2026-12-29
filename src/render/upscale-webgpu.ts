@@ -704,6 +704,8 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
         biasCache ??= editedCache(cache, editedDevice(device, (text) => materialBiasWgsl(text, 'upscale: material bias'), (d) => d));
         biasModule ??= shaderModule(biasCache, `forward${frameSetName(FRAME_TYPICAL)}`, frameSpecializedWgsl(forwardWgsl, FRAME_TYPICAL, 'forward'));
         const shadow: ForwardPipelines = { ...r.forward, cache: biasCache, module: biasModule, pipelines: new PipelineTable(), byFrame: new Map() };
+        // The biased pipelines write what the scene's own do.
+        pipelinesFor(shadow, frameSet).inputs = table.inputs;
         await ensureForwardVariants(shadow, todo, frameSet);
         const made = pipelinesFor(shadow, frameSet);
         for (const variant of todo) {
@@ -825,14 +827,16 @@ function upscaleViews(shared: Shared, mem: GpuMemory, handle: UpscalerState): { 
 /** Records the scene's static chunk bundles again, in place, from the pipelines its table holds now. */
 function recordStatics(device: GPUDevice, scene: RenderScene): void {
   const world = scene.world;
-  const record = (list: DrawList, chunk: number, bundles: GPURenderBundle[] | null): void => {
+  const record = (list: DrawList, chunk: number, bundles: GPURenderBundle[] | null, opaque: boolean): void => {
     if (bundles === null) return;
-    const encoder = device.createRenderBundleEncoder({ label: `static.chunk${chunk}.biased`, colorFormats: [scene.colorFormat], depthStencilFormat: DEPTH_FORMAT });
-    encodeDraws(encoder, list, 0, list.count, scene.edits?.statics.chunkResources[chunk] ?? world.resources);
+    const resources = scene.edits?.statics.chunkResources[chunk] ?? world.resources;
+    const colorFormats = (opaque ? resources.pipelines.inputs?.formats(scene.colorFormat) : undefined) ?? [scene.colorFormat];
+    const encoder = device.createRenderBundleEncoder({ label: `static.chunk${chunk}.biased`, colorFormats, depthStencilFormat: DEPTH_FORMAT });
+    encodeDraws(encoder, list, 0, list.count, resources);
     bundles[0] = encoder.finish();
   };
   for (let c = 0; c < world.chunkCount; c++) {
-    record(world.casterLists[c], c, world.opaqueBundles[c]);
-    record(world.blendLists[c], c, world.blendBundles[c]);
+    record(world.casterLists[c], c, world.opaqueBundles[c], true);
+    record(world.blendLists[c], c, world.blendBundles[c], false);
   }
 }

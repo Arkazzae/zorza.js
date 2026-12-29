@@ -21,6 +21,22 @@ export interface ScreenEffect {
   readonly motion: boolean;
   /** The pass's fragment stage for one backend's language, which follows the chain's declarations (screen-chain.ts). */
   load(language: 'wgsl' | 'glsl'): Promise<string>;
+  /**
+   * Not a pass of the chain: an effect drawn inside the main pass from the extra outputs of the opaque surfaces
+   * (screen-inputs.ts). Such an entry's stage and fragment stage are not used.
+   */
+  readonly forward?: ForwardEffect;
+}
+
+/** What a screen-space effect inside the main pass is made with; its live numbers are the entry's parameters. */
+export interface ForwardEffect {
+  readonly kind: 'occlusion' | 'reflections';
+  /** The share of the rendered size it computes at: 1 or 0.5. */
+  readonly resolution: number;
+  /** Occlusion: slices and steps along each side of a slice. */
+  readonly slices?: number;
+  /** Occlusion: steps a side. Reflections: the most steps a ray takes. */
+  readonly steps: number;
 }
 
 export interface ScreenHookDesc {

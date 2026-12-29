@@ -335,9 +335,9 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     ...(input.hookStreams !== undefined ? { hookStreams: input.hookStreams } : {}),
     ...(input.pages !== undefined ? { vertexPages: input.pages.vertexPages, indexPages: input.pages.indexPages } : {}),
   };
-  const record = (list: DrawList, label: string): GPURenderBundle[] | null => {
+  const record = (list: DrawList, label: string, formats = [input.colorFormat]): GPURenderBundle[] | null => {
     if (list.count === 0) return null;
-    const enc = device.createRenderBundleEncoder({ label, colorFormats: [input.colorFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: forward.sampleCount });
+    const enc = device.createRenderBundleEncoder({ label, colorFormats: formats, depthStencilFormat: DEPTH_FORMAT, sampleCount: forward.sampleCount });
     encodeDraws(enc, list, 0, list.count, resources);
     return [enc.finish({ label })];
   };
@@ -345,7 +345,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
   let totalDraws = 0;
   const opaqueBundles: (GPURenderBundle[] | null)[] = [], blendBundles: (GPURenderBundle[] | null)[] = [];
   for (let c = 0; c < chunkCount; c++) {
-    opaqueBundles.push(record(opaqueLists[c], `static.chunk${c}.opaque`));
+    opaqueBundles.push(record(opaqueLists[c], `static.chunk${c}.opaque`, resources.pipelines.inputs?.formats(input.colorFormat) ?? [input.colorFormat]));
     blendBundles.push(record(blendLists[c], `static.chunk${c}.blend`));
     chunkDraws[c] = opaqueLists[c].count + blendLists[c].count;
     totalDraws += chunkDraws[c];

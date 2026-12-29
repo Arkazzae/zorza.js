@@ -9,6 +9,7 @@
 // Each view keeps its targets in the memory scope it is given, framebuffers included, so releasing the scope deletes
 // them. They are made the first frame the view runs the chain and again when its targets' size changes.
 
+import { fail } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
 import { COUNT_NONE, record, release, type GlObject, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { createGlBuffer, createGlTexture } from '../../gpu/resources-gl.ts';
@@ -16,7 +17,7 @@ import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
 import { FRAME_GLSL, GLSL_HEADER } from '../../../shaders/gl/common.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK, type ScreenPassDesc } from '../hook-core.ts';
-import { BEFORE_VOLUMES, planScreenChain, type PlannedPass, type ScreenChainPlan } from '../screen-chain-plan.ts';
+import { BEFORE_VOLUMES, chainOnly, planScreenChain, type PlannedPass, type ScreenChainPlan } from '../screen-chain-plan.ts';
 import type { ScreenHookDef } from '../screen-hooks.ts';
 import { atOutputSize, chainValues, historyHolds, isLate, KeptViews, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type KeptView, type SceneChain } from '../screen-chain-shared.ts';
 import { glslIdentifiers } from './identifiers.ts';
@@ -618,10 +619,14 @@ export async function prepareGlSceneChain(
 ): Promise<((mem: GpuMemory) => GlScreenChain) | null> {
   const gl = owner.gl, registered = new Set(hooks.keys());
   try {
-    const plan = await planScreenChain(passes, {
+    let plan = await planScreenChain(passes, {
       engineNames: GL_SCREEN_ENGINE_NAMES, fogSpace: limits.fogSpace, maxTextures: gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number,
       floatTargets: limits.floatTargets, maxSize: limits.maxSize, velocity: limits.velocity, splits: limits.floatTargets && limits.knobs.opaqueColor === 'exact',
     }, hooks, null);
+    for (const p of plan.passes) {
+      if (p.def.effect?.forward !== undefined && !p.skippable) fail(`screen pass ${p.name}: screen-space effects inside the main pass are not drawn on WebGL 2 (compat: 'skip' leaves the effect out)`);
+    }
+    plan = chainOnly(plan);
     if (plan.passes.length === 0) return null;
     const make = prepareGlScreenChain(owner, plan, { rangeCompressed: limits.rangeCompressed, transparent: limits.transparent });
     return !plan.beforeVolumes ? make : (mem: GpuMemory) => {

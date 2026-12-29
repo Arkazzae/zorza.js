@@ -127,15 +127,15 @@ function swap(r: Renderer, scene: RenderScene, frame: number, group: GPUBindGrou
   for (const holder of holders) Object.assign(holder, { pipelines, frameBindGroup: group } satisfies Partial<DrawResources>);
   // scene.frameBindGroup stays: the pipelines of particles and lines are made for the engine's layout of group 0.
   Object.assign(scene, { frameSet: frame });
-  const record = (list: DrawList, label: string, resources: DrawResources): GPURenderBundle[] => {
-    const encoder = r.device.createRenderBundleEncoder({ label, colorFormats: [scene.colorFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: r.forward.sampleCount });
+  const record = (list: DrawList, label: string, resources: DrawResources, colorFormats = [scene.colorFormat]): GPURenderBundle[] => {
+    const encoder = r.device.createRenderBundleEncoder({ label, colorFormats, depthStencilFormat: DEPTH_FORMAT, sampleCount: r.forward.sampleCount });
     encodeDraws(encoder, list, 0, list.count, resources);
     // A new array: occlusion culling records its own draws again when it sees one (occlusion.ts).
     return [encoder.finish({ label })];
   };
   for (let c = 0; c < world.chunkCount; c++) {
     const resources = statics?.chunkResources[c] ?? world.resources;
-    if (world.opaqueBundles[c] !== null) world.opaqueBundles[c] = record(world.casterLists[c], `static.chunk${c}.opaque`, resources);
+    if (world.opaqueBundles[c] !== null) world.opaqueBundles[c] = record(world.casterLists[c], `static.chunk${c}.opaque`, resources, pipelines.inputs?.formats(scene.colorFormat));
     if (world.blendBundles[c] !== null) world.blendBundles[c] = record(world.blendLists[c], `static.chunk${c}.blend`, resources);
   }
 }
@@ -171,6 +171,8 @@ export async function extendFrame(
     beginLoad(r.cache);
     try {
       const variants = variantsOf(r.forward, from);
+      // What screen-space effects make the scene's pipelines write holds in every set the scene moves to.
+      pipelinesFor(r.forward, frame).inputs = pipelinesFor(r.forward, from).inputs;
       const jobs: Promise<unknown>[] = [ensureForwardVariants(r.forward, variants, frame)];
       const compiled = direct !== null && scene.directVariants !== null ? direct.compileDirect(r.forward, scene.directVariants, frame) : null;
       if (compiled !== null) { jobs.push(compiled); directly = true; }

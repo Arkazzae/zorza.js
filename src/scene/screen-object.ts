@@ -28,7 +28,7 @@ export function screenObject(scene: Pick<SceneCore, 'chain' | 'screen'>, paramsC
   const chain = scene.chain, single = scene.screen?.values;
   // The values a game may set: the single hook's, or each pass's but water's, which the Water object writes.
   const named = new Map<string, ScreenParamValues>();
-  if (chain) { for (const p of chain.plan.passes) if (!p.values.water) named.set(p.name, p.values); }
+  if (chain) { for (const p of [...chain.plan.passes, ...chain.plan.inputs?.effects ?? []]) if (!p.values.water) named.set(p.name, p.values); }
   else if (single && !single.water) named.set(single.def.name, single);
   if (named.size === 0) return null;
   const made = new Map<string, { readonly params: Params }>();

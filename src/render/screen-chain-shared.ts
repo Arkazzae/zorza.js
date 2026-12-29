@@ -39,7 +39,7 @@ export interface SceneChain {
 }
 
 export function chainValues(plan: ScreenChainPlan, name: string): ScreenParamValues | undefined {
-  return plan.passes.find((p) => p.name === name)?.values;
+  return plan.passes.find((p) => p.name === name)?.values ?? plan.inputs?.values(name);
 }
 
 /** Whether `pass` runs in a view: one into a texture runs only those that opted in. */
