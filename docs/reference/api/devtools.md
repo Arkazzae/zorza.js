@@ -633,6 +633,7 @@ Loads the advisor on first use. It throws an `EngineError` for bad options or sw
 | `switches` | none | What you can change and take back |
 | `image` | none | Draws one fixed pose and reads it, for the quality difference |
 | `memory` | none | `{ snapshot, cycle }`: a [memory inspector](#gpu-memory) snapshot, and one load and release |
+| `content` | none | What `createScene` was given. The report then notes programs that exist only because a few meshes differ in having [vertex colours](scene-options.md#programs-per-material) |
 
 <!-- members: zorzajs/devtools AdvisorOptions -->
 | `AdvisorOptions` field | Default | Meaning |

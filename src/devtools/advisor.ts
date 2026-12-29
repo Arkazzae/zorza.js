@@ -5,6 +5,9 @@
 import { fail } from '../core/assert.ts';
 import { median, nearestRank, noiseOf, pairedDeltas } from './paired-stats.ts';
 import { changeOf, MIN_FRAMES, MIN_PAIRS, pairOrder } from './paired.ts';
+import { resolveMaterial } from '../render/content-defaults.ts';
+import { alphaClass, FEATURE_COLORS, geometryFeatures, materialFeatures, materialFeatures2 } from '../render/materials.ts';
+import type { SceneContent } from '../scene-contract/content-types.ts';
 import type { MemorySnapshot } from '../gpu/memory-inspector.ts';
 import type { ReplayImage } from './replay.ts';
 import type { CpuPhase, GpuPass, TraceFrame, TraceMeta } from './trace.ts';
@@ -89,6 +92,11 @@ export interface AdvisorHost {
   image?(signal?: AbortSignal): Promise<ReplayImage>;
   /** A load and release of what may be retained, and the memory inspector's snapshot (`inspectMemory`). */
   readonly memory?: { snapshot(): MemorySnapshot; cycle(): Promise<void> };
+  /**
+   * What `createScene` was given. With it the report's notes say how many programs exist only because a few meshes
+   * differ from the others in having vertex colours.
+   */
+  readonly content?: SceneContent;
 }
 
 /** Options of `analyzeScene`. */
@@ -418,6 +426,32 @@ interface Trial {
   variant: number[];
 }
 
+/**
+ * A scene makes a program for each material on each kind of mesh it has (SceneOptions.materialPairs 'all'). Where the
+ * meshes of a kind differ only in having vertex colours, the few meshes cost the materials' programs a second time.
+ */
+function programNotes(content: SceneContent): string[] {
+  // Materials that differ in nothing a program is made of share one.
+  const programs = new Set((content.materials ?? [{}]).map((given, i) => {
+    const m = resolveMaterial(given, i);
+    return `${materialFeatures(m)}.${materialFeatures2(m)}.${alphaClass(m)}.${!!m.doubleSided}.${m.hook ?? ''}`;
+  })).size;
+  const kinds = new Map<string, [without: string[], having: string[]]>();
+  content.meshes.forEach((mesh, i) => {
+    const features = geometryFeatures(mesh), kind = `${mesh.layout}.${features & ~FEATURE_COLORS}`;
+    let sides = kinds.get(kind);
+    if (sides === undefined) kinds.set(kind, sides = [[], []]);
+    sides[features & FEATURE_COLORS ? 1 : 0].push(mesh.name === undefined ? `${i}` : `'${mesh.name}'`);
+  });
+  return [...kinds.values()].flatMap(([without, having]) => {
+    if (without.length === 0 || having.length === 0) return [];
+    const [few, lacking] = without.length <= having.length ? [without, true] : [having, false];
+    const who = few.length === 1 ? `mesh ${few[0]} has` : `${few.length} meshes (${few.slice(0, 3).join(', ')}${few.length > 3 ? ', …' : ''}) have`;
+    return [`${programs} programs exist only because ${who} ${lacking ? 'no ' : ''}vertex colours: `
+      + `${lacking ? 'give such a mesh colours' : 'drop the colours'}, or list the pairs in SceneOptions.materialPairs`];
+  });
+}
+
 async function retainedAfter(memory: NonNullable<AdvisorHost['memory']>, cycles: number, signal?: AbortSignal): Promise<Retained[]> {
   // The first cycle fills caches the engine keeps for itself.
   await memory.cycle();
@@ -481,7 +515,7 @@ export async function analyzeScene(host: AdvisorHost, options: AdvisorOptions): 
   if (measured.length === 0) fail(`analyzeScene: the trace has no frame with a ${s.metric} cost`);
   const over = costs.filter(c => c.cost !== null && c.cost > s.budget).sort((a, b) => b.cost! - a.cost!);
   const ordinary = costs.filter(c => c.cost !== null && c.cost <= s.budget).map(c => c.f);
-  const notes: string[] = [...start.notes ?? []];
+  const notes: string[] = [...start.notes ?? [], ...(host.content ? programNotes(host.content) : [])];
   if (gpu === 'unavailable') notes.push('GPU time was not measured, so GPU attribution is unavailable; CPU evidence stands');
   else if (frames.every(f => Object.values(f.first.gpuPassMs).every(v => v === null))) {
     notes.push('GPU time is of whole frames only (as on WebGL 2), so no cost is attributed to a GPU pass');
