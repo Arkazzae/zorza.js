@@ -737,8 +737,11 @@ function prepareGlStatics(
     mesh.submeshes.forEach((sm, j) => {
       const c = d.materials?.[j], s = c === undefined ? sm.material : slot(c, where);
       checkGlHooked(scene, edits, materials, mesh, s, c ?? contentAt(edits, plan, materials, s), where);
-      // The volume readers and their programs are chosen when the scene loads (volume-pass.ts glVolumeMode).
-      if (scene.volumes !== undefined && (scene.forwardMode & GL_VOLUME_FADE) === 0
+      // The volume readers and their programs are chosen when the scene loads (volume-pass.ts glVolumeMode). Where
+      // nothing can fade (no capture to fade over, display-space fog), or the scene declares such a material and fading
+      // was left off, createScene draws it unfaded, and so does the edit.
+      if (scene.volumes !== undefined && (scene.forwardMode & GL_VOLUME_FADE) === 0 && !edits.glassFallback && edits.fogSpace !== 'srgb'
+        && !scene.materials.featuresOf.some((word) => (word & FEATURE_VOLUME_FADE) !== 0)
         && ((materials?.tables.featuresOf ?? scene.materials.featuresOf)[s] & FEATURE_VOLUME_FADE) !== 0) {
         fail(`${where} has a volumeFade material, and the scene was made without one; give createScene a material with volumeFade: true`);
       }
