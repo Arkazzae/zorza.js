@@ -170,3 +170,33 @@ test('webgl2 clusters: from 4,096 lights every lamp is walked, asked for or not'
     assert.ok(!(await build(lamps(2), options)).text.includes('lampRange'), JSON.stringify(options));
   }
 });
+
+test('webgl2 clusters: a context lost while a clustered scene is drawn stops nothing, and destroy releases all', async () => {
+  const reports: string[] = [];
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const canvas = new FakeCanvas(fake.gl, WIDTH, HEIGHT);
+  const engine = await createEngine(canvas.canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60, onError: message => reports.push(message) });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  const scene = await engine.createScene(content(lamps(20)), { maxLights: 32 });
+  engine.frame(scene, camera, 16);
+  assert.equal(engine.stats.clustered, 1);
+  // Lost before its event has come: the frame still builds and writes, into calls that do nothing.
+  fake.lost = true;
+  lookAt(camera, 1, 0, 5, 0, 0, 0);
+  engine.frame(scene, camera, 32);
+  canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  assert.equal(reports.length, 1);
+  // Known lost: a frame draws and writes nothing, and the scene can still be changed.
+  fake.calls.length = 0;
+  scene.addLight({ kind: 'point', position: [0, 0, 0], range: 2, intensity: 1 });
+  scene.lightCulling = 'flat';
+  engine.frame(scene, camera, 48);
+  scene.lightCulling = 'clustered';
+  engine.frame(scene, camera, 64);
+  assert.equal(fake.named('texSubImage2D').length, 0);
+  scene.destroy();
+  assert.equal(engine.stats.clustered, 0);
+  assert.equal(engine.stats.clusterEntries, 0);
+  engine.destroy();
+});
