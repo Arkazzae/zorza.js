@@ -33,6 +33,7 @@ import { quadShader } from '../../src/2d/quad-webgpu-variants.ts';
 import { quadVertex, quadFragment } from '../../src/2d/quad-gl-variants.ts';
 import { SHAPE_GL_FRAGMENT, SHAPE_GL_VERTEX } from '../../src/2d/shape-gl-shaders.ts';
 import { SHAPE_WGSL } from '../../src/2d/shape-webgpu-shaders.ts';
+import { RAY_BATCH_WGSL } from '../../shaders/ray-query.wgsl.ts';
 import { FEATURE_GLASS } from '../../src/render/materials.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
 import { glVertexLayout } from '../../src/render/gl/vertex.ts';
@@ -56,6 +57,8 @@ export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderPro
     { id: 'quad-stock', wgsl: quadShader(false) },
     { id: 'quad-emissive', wgsl: quadShader(true) },
     { id: 'shapes', wgsl: SHAPE_WGSL },
+    // The batch pass of zorzajs/gi/rays, which holds the ray queries that user shaders include too.
+    { id: 'ray-batch', wgsl: RAY_BATCH_WGSL },
     { id: 'forward-stock', wgsl: forwardModuleWgsl(0) },
     { id: 'forward-morph-stretch-fog', wgsl: forwardModuleWgsl(MODULE_EXTENDED | MODULE_MORPH | MODULE_STRETCH | MODULE_FOG) },
     { id: 'forward-grid', wgsl: irradianceGridWgsl(forwardModuleWgsl(0)) },
