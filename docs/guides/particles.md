@@ -75,6 +75,8 @@ Without a `texture`, particles render as soft round dots. Pass a texture index f
 
 `'additive'` (the default) works best for fire, sparks, and glows since order doesn't matter. `'premultiplied'` is for smoke, dust, and debris; add `sort: true` only when thick overlapping puffs visibly pop (sorting runs on the CPU per visible emitter and uploads 4 bytes per particle). Setting `soft: 0.5` fades billboards smoothly over 0.5 m near solid surfaces on `high` and `ultra` tiers (ignored on `low` and `medium`). In fogged scenes, particles take fog by default unless you set `fog: false`.
 
+From 0.9.0 `soft` works with `msaa: 1` too, so also beside the [upscaler](../reference/api/upscale.md). In a [clipped view](../reference/api/camera-and-views.md) particles are drawn hard.
+
 ## Smoke in a room with lamps
 
 From 0.9.0, [lit particles](../reference/api/particles.md#lit-particles) take point and spot lights, so steam is bright beside a lamp and dark away from it. Give an emitter a `lightMask` to keep the lamps of another room out of it, as you do for instances.

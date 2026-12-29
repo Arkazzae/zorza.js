@@ -114,7 +114,7 @@ export interface GlParticleHost {
   notify(message: string): void;
   /**
    * Whether a scene built now draws soft particles (particle-gpu.ts softCapable): the tier has scene depth (depth of
-   * field, so float colour targets), MSAA and the exact split. Read live, as the knobs are.
+   * field, so float colour targets) and the exact split. Read live, as the knobs are.
    */
   soft(): boolean;
 }
@@ -253,9 +253,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     const maxSamples = formatSamples?.[0] ?? 0;
     const samples = knobs.msaa > 1 && maxSamples >= knobs.msaa ? knobs.msaa : 1;
     programs.multisampled = samples > 1;
-    // Soft particles read part A's depth (particle-gpu.ts softCapable): depth of field's tiers, with float targets, MSAA
-    // and the exact split. Read live, as the knobs are.
-    const softCapable = (): boolean => floatColor && knobs.depthOfField && samples > 1 && knobs.opaqueColor === 'exact';
+    // Soft particles read part A's depth (particle-gpu.ts softCapable): depth of field's tiers, with float targets and
+    // the exact split. Read live, as the knobs are.
+    const softCapable = (): boolean => floatColor && knobs.depthOfField && knobs.opaqueColor === 'exact';
 
     // The output program, and a screen hook's (the same text with the hook composed in): its units and blocks.
     const outputFragment = outputFragmentGlsl(!floatColor, transparent);
@@ -957,13 +957,14 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // The pass chain in a view it has passes for; one that reads 'beforeVolumes' keeps the opaque picture.
       const chained = (scene as GlChained).chain ?? null;
       const chain = chained !== null && (!intoTexture || chained.plan.textureViews) ? chained : null;
-      const capture = req.force || req.depth || req.show || soft || chain?.keepsPicture(intoTexture) || (glassInView && !req.skipBlended);
+      // With one sample soft particles take the depth alone, as WebGPU's do; water needs the picture.
+      const capture = req.force || req.depth || req.show || (soft && (samples > 1 || wet)) || chain?.keepsPicture(intoTexture) || (glassInView && !req.skipBlended);
       // Volumes split the pass only for what would draw over them (forward-pass.ts prepareSplit overVolume); else they
       // composite onto the resolved colour after it.
       // A first-person layer is drawn over the media, so they split the pass for it too.
       const overVolume = (scene.forwardMode & GL_VOLUME_MASK) !== 0 || dyn.glassStart < dyn.list.count || fx !== null || scene.lines !== null
         || scene.firstPerson !== undefined;
-      const split = readsDepth || knobs.opaqueColor === 'exact' && (capture || (drawVolumes && overVolume) || (scene.forwardMode & GL_VOLUME_FADE) !== 0);
+      const split = readsDepth || soft || knobs.opaqueColor === 'exact' && (capture || (drawVolumes && overVolume) || (scene.forwardMode & GL_VOLUME_FADE) !== 0);
       const opaque = split && capture ? fitOpaque() : null, shown = req.show ? opaque : null;
       // A first-person layer takes its instances out of the world's draws; read first, for rough glass among them.
       const roughSeen = scene.roughGlass !== null && roughGlassVisible(dyn, scene.roughGlass);
