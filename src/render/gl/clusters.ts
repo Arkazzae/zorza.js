@@ -88,7 +88,6 @@ export function createGlClusters(
       if (used) {
         const t0 = performance.now();
         entries = buildCameraClusters(grid, lights.f32, lights.u32, lights.count, camera);
-        stats.clusterOverflow = grid.overflow;
         if (grid.overflow > 0) {
           // Incomplete lists would drop light: shade with the flat walk, and stop trying for a while.
           used = false;
@@ -120,6 +119,8 @@ export function createGlClusters(
       }
       u[F_CLUSTER_DIMS + 3] = used ? 1 : 0;
       stats.clustered = used ? 1 : 0;
+      // The last built grid's, through the backoff too, as on WebGPU.
+      stats.clusterOverflow = grid.overflow;
       stats.clusterEntries = entries;
       stats.clusterUploadBytes = bytes;
       stats.cpuMs.cluster = ms;
