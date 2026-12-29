@@ -315,7 +315,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | S4 Ambient light of volumes in rooms | addition | done | `ambient` of [a volume](../reference/api/volumes-and-atmosphere.md), checked on [a GPU page](../../examples/volume-ambient-check/main.ts); the march does not read irradiance grids. |
 | S5 Instance fields with per-axis scale | addition | absent | Refused in [dynamic draws](../../src/render/dynamic-draws.ts) and three other places. |
 | S6 Hooks on additive materials | addition | done | Taken from 0.9.0, checked on [a GPU page](../../examples/surface-output-check/main.ts). |
-| S7 Alpha to coverage for masks | addition | absent | [The masked pass](../../shaders/forward.wgsl.ts) discards, so its edges get no multisampling. Built with row 84-8. |
+| S7 Alpha to coverage for masks | addition | done | [`alphaToCoverage`](../guides/materials.md#softer-cut-edges) on mask materials smooths their edges with multisampling on both backends: [check page](../../examples/coverage-check/main.ts). |
 | S8 First-person layer | addition | absent | [A view](../../src/render/view-plan.ts) cannot lay a camera with its own field of view and depth over another. |
 | S9 Textures the tier must not shrink | addition | done | [`resize: false`](../reference/api/content-and-geometry.md#textures-a-tier-must-not-shrink) keeps a picture or its compressed levels at their size on every tier, up to the device's limit, with [tests](../../test/render/texture-resize.test.ts). |
 | S10 Turned probe boxes, one for each room | addition | absent | As G12: [grids](../../src/render/irradiance-grid.ts) lie along the axes. |
