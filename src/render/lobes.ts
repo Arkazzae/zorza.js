@@ -5,7 +5,7 @@
 // shaders/gl/lobes.glsl.ts.
 import { fail } from '../core/assert.ts';
 import { hexToLinear } from '../core/math/color.ts';
-import type { MaterialAnisotropy, MaterialDesc, MaterialDiffuseRoughness, MaterialIridescence, MaterialSheen } from '../scene-contract/content-types.ts';
+import type { MaterialAnisotropy, MaterialDesc, MaterialDiffuseRoughness, MaterialIridescence, MaterialSheen, MeshDesc } from '../scene-contract/content-types.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import type { ResolvedContent, ResolvedMaterial } from './content-defaults.ts';
 import type { MaterialDefaults } from './materials-webgpu.ts';
@@ -150,6 +150,62 @@ export function drawnMaterials<M extends MaterialDesc>(materials: readonly M[]):
   if (lost.length > 0) console.warn(`[zorza] a hooked, shader-definition, glass or impostor material is drawn without these: ${lost.join(', ')}`);
   // } development only
   return drawn;
+}
+
+/** The statics that may put another material on a mesh's submeshes. */
+type Placements = readonly { readonly mesh: number; readonly materials?: ArrayLike<number> }[];
+
+/** The materials drawn on `mesh`, the mesh `index`: its submeshes' and what its statics put on them. */
+const materialsOn = (mesh: MeshDesc, index: number, statics: Placements): number[] =>
+  [...mesh.submeshes.map((s) => s.material), ...statics.flatMap((s) => (s.mesh === index ? Array.from(s.materials ?? []) : []))];
+
+const withoutSet = <M extends MeshDesc>({ secondaryUv: _, ...mesh }: M): M => mesh as unknown as M;
+
+/**
+ * A scene build's content as it is drawn: drawnMaterials, and a mesh loses its second UV set where a material on it
+ * lost the maps that read the set and no material on it reads it any more, as a hooked or impostor material refuses a
+ * mesh that carries one.
+ */
+export function drawnContent(content: ResolvedContent): ResolvedContent {
+  const materials = drawnMaterials(content.materials);
+  const lost = (i: number): boolean => !!content.materials[i]?.secondaryUv?.length && !materials[i].secondaryUv?.length;
+  const meshes = content.meshes.map((mesh, k) => {
+    if (mesh.secondaryUv === undefined) return mesh;
+    const on = materialsOn(mesh, k, content.statics);
+    return on.some(lost) && !on.some((i) => materials[i]?.secondaryUv?.length) ? withoutSet(mesh) : mesh;
+  });
+  return { ...content, materials, meshes };
+}
+
+/**
+ * The same for what a scene edit adds, at its commit, in place. An edit adds no mesh with a second UV set, so an added
+ * material that reads it for its occlusion or bump map alone is drawn without them on an added mesh, as a streamed level
+ * is (stream-edits.ts). `lost`: the added materials drawnMaterials already took such a map from. A mesh whose set is
+ * read by any other map keeps it, and the edit's prepare refuses it by name.
+ */
+export function settleSecondUv(
+  meshes: Map<number, MeshDesc>, added: Map<number, MaterialDesc>, statics: Placements,
+  materialAt: (i: number) => MaterialDesc | undefined, lost: ReadonlySet<number>,
+): void {
+  const droppable = (i: number): boolean => {
+    const slots = added.get(i)?.secondaryUv;
+    return !!slots?.length && slots.every((s) => s === 'occlusion' || s === 'bump');
+  };
+  const dropped = new Set<number>();
+  for (const [k, mesh] of meshes) {
+    if (mesh.secondaryUv === undefined) continue;
+    const on = materialsOn(mesh, k, statics);
+    if (!on.some((i) => lost.has(i) || droppable(i)) || on.some((i) => materialAt(i)?.secondaryUv?.length && !droppable(i))) continue;
+    meshes.set(k, withoutSet(mesh));
+    for (const i of on) if (droppable(i)) dropped.add(i);
+  }
+  for (const i of dropped) {
+    const m = added.get(i)!;
+    // development only {
+    console.warn(`[zorza] scene edit: material '${m.name}' is drawn without its ${m.secondaryUv!.join(' and ')} map, which reads TEXCOORD_1, as an edit adds no mesh with a second UV set; put the map on TEXCOORD_0, or give the model to createScene`);
+    // } development only
+    added.set(i, { ...m, ...Object.fromEntries(m.secondaryUv!.map((s) => [s, undefined])), secondaryUv: undefined });
+  }
 }
 
 /**
@@ -302,7 +358,7 @@ export const declaresLobes = (content: { readonly materials: readonly MaterialDe
 export async function openGpuLobes(
   content: ResolvedContent, opts: SceneOptions, fog: FogSpace | null, glassFallback: boolean, device: GPUDevice,
 ): Promise<ResolvedContent> {
-  content = { ...content, materials: drawnMaterials(content.materials) };
+  content = drawnContent(content);
   if (content.materials.some(declaresStates)) await openGpuStates();
   const lobes = declaresLobes(content), volumes = !!opts.volumes;
   if (lobes) useLobes(LOBES);

@@ -134,9 +134,9 @@ const wall: MaterialDesc = {
 
 Its red channel replaces that of `ormTexture`, scaled by `occlusionStrength`, and darkens ambient and environment light only. It costs one texture and one sampler.
 
-A material with glass, a hook, a shader definition or an impostor is drawn without it, in `createScene` and in a scene edit, and the console says so once, naming the materials. `createScene` refuses it on a mesh without the second UV set when `secondaryUv` lists `'occlusion'`. Its placement cannot be animated, and an unlit material ignores it.
+A material with glass, a hook, a shader definition or an impostor is drawn without it, in `createScene` and in a scene edit, and the console says so once, naming the materials. Its mesh then needs no second UV set for it. `createScene` refuses the map on a mesh without the second UV set when `secondaryUv` lists `'occlusion'`. Its placement cannot be animated, and an unlit material ignores it.
 
-An edit and a streamed level can bring this map, or a height map, to any editable scene. They add no mesh with a second UV set, so a stream target draws a level's material without such a map on that set and warns once. Over a stage's texture limit, an edit leaves the height map out first, with a warning.
+An edit and a streamed level can bring this map, or a height map, to any editable scene. They add no mesh with a second UV set, so an added model or a level is drawn without such a map on that set, with a warning. Over a stage's texture limit, an edit leaves the height map out first, with a warning.
 
 ### A height map
 
