@@ -223,6 +223,9 @@ export const GPU_CASES: readonly GpuCase[] = [
   { id: 'gi-receiver-limited', page: 'bench/gi/receiver/index.html', backend: 'webgl2', params: 'limited=1', gi: true },
 ];
 
+/** Cases a device profile (device-profiles.ts) cannot pass because the page asks for what it lacks: id to reason. */
+export const PROFILE_SKIPS: Readonly<Record<string, Readonly<Record<string, string>>>> = {};
+
 export interface PlannedRun {
   id: string;
   page: string;

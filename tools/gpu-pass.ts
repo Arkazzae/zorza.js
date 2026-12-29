@@ -1,5 +1,7 @@
 // Runs the explicit browser coverage in gpu-pass-cases.ts through tools/shot.ts.
-//   node tools/build.ts && node tools/gpu-pass.ts [--only CASES] [--backend B] [--smoke] [--dry-run]
+//   node tools/build.ts && node tools/gpu-pass.ts [--only CASES] [--backend B] [--smoke] [--dry-run] [--device-profile P]
+// --device-profile runs the cases of the backend the profile narrows (and the pages that choose their own) under it,
+// and leaves out the cases such a device cannot pass (PROFILE_SKIPS in gpu-pass-cases.ts).
 // A case marked `auto` is one page that chooses its own backends, so --backend cannot ask it for one: such a case is
 // named in a SKIP line and in the summary's `skipped`, and runs without --backend.
 
@@ -11,8 +13,9 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from './build.ts';
 import { BROWSER_DID_NOT_START, startFailureLine } from './cdp.ts';
+import { deviceProfile } from './device-profiles.ts';
 import { parseTarget } from './device/remote.ts';
-import { planGpuPass, type PlannedRun } from './gpu-pass-cases.ts';
+import { planGpuPass, PROFILE_SKIPS, type PlannedRun } from './gpu-pass-cases.ts';
 import { gpuErrorReport } from './shot-errors.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -86,7 +89,7 @@ async function main(): Promise<void> {
     out: { type: 'string', default: join(ROOT, '.shots', 'gpu-pass') }, only: { type: 'string' }, frames: { type: 'string' },
     browser: { type: 'string', default: 'chrome' }, backend: { type: 'string' }, 'chrome-ci': { type: 'boolean' },
     mode: { type: 'string', default: 'opaque' }, smoke: { type: 'boolean' }, 'dry-run': { type: 'boolean' },
-    device: { type: 'string' }, cdp: { type: 'string' }, 'case-timeout': { type: 'string' },
+    device: { type: 'string' }, cdp: { type: 'string' }, 'device-profile': { type: 'string' }, 'case-timeout': { type: 'string' },
   } });
   const target = parseTarget(values.device, values.cdp);
   if (target.kind !== 'local' && (values.browser !== 'chrome' || values['chrome-ci'])) {
@@ -103,9 +106,17 @@ async function main(): Promise<void> {
   if (mode !== 'opaque' && mode !== 'plain' && mode !== 'origin') throw new Error('--mode expects opaque, plain or origin');
   const only = values.only?.split(',').map(s => s.trim()).filter(Boolean);
   const selected = planGpuPass(only, values.smoke).map(run => ({ ...run, mode: run.mode ?? mode }));
-  const plan = selected.filter(run => !values.backend || run.backend === values.backend);
+  const profileName = values['device-profile'];
+  const profile = profileName === undefined ? null : deviceProfile(profileName);
+  if (profile && values.browser !== 'chrome') throw new Error('--device-profile requires Chrome');
+  const narrowed = profile === null ? null : profile.webgl2 ? 'webgl2' : 'webgpu';
+  const excused = profileName === undefined ? {} : PROFILE_SKIPS[profileName] ?? {};
+  const chosen = selected.filter(run => (!values.backend || run.backend === values.backend)
+    && (narrowed === null || run.backend === narrowed || run.backend === 'auto'));
+  const plan = chosen.filter(run => !excused[run.id]);
   const own = values.backend ? selected.filter(run => run.backend === 'auto' && values.backend !== 'auto') : [];
-  const skips = own.map(run => `SKIP ${run.id} auto: the page chooses its own backend; --backend ${values.backend} does not select it`);
+  const skips = [...own.map(run => `SKIP ${run.id} auto: the page chooses its own backend; --backend ${values.backend} does not select it`),
+    ...chosen.filter(run => excused[run.id]).map(run => `SKIP ${run.id} ${run.backend}: under ${profileName}, ${excused[run.id]}`)];
   if (!['chrome', 'firefox'].includes(values.browser) || plan.length === 0) {
     throw new Error(['Invalid browser or empty backend selection', ...skips].join('\n'));
   }
@@ -116,6 +127,7 @@ async function main(): Promise<void> {
     throw new Error('--chrome-ci requires an unfiltered Chrome backend smoke in plain mode');
   }
   for (const line of skips) console.log(line);
+  if (profileName !== undefined) transport.push('--device-profile', profileName);
   if (values['dry-run']) {
     for (const r of plan) console.log(`${r.id} ${r.page} ${r.backend} ${r.params ? `"${r.params}"` : '(none)'} timeout ${overrideTimeout ?? r.timeout}${r.prepare ? ` prepare node ${r.prepare.join(' ')}` : ''} mode ${r.mode}`);
     return;
@@ -196,10 +208,10 @@ async function main(): Promise<void> {
   }
   const failed = outcomes.filter((o) => !o.ok && !o.startFailed).length;
   const notStarted = outcomes.filter((o) => o.startFailed).length;
-  writeFileSync(join(values.out!, 'summary.json'), JSON.stringify({ commit, browser: values.browser, target, outcomes, skipped }, null, 1));
+  writeFileSync(join(values.out!, 'summary.json'), JSON.stringify({ commit, browser: values.browser, target, profile: profileName ?? null, outcomes, skipped }, null, 1));
   const tableCell = (value: string): string => value.replace(/[&\\|<>]/g, c => `&#${c.charCodeAt(0)};`);
   const md = [
-    `${values.browser} GPU page pass at ${commit}: ${outcomes.length - failed - notStarted}/${outcomes.length} runs passed, ${failed} failed, `
+    `${values.browser} GPU page pass at ${commit}${profileName === undefined ? '' : ` under ${profileName}`}: ${outcomes.length - failed - notStarted}/${outcomes.length} runs passed, ${failed} failed, `
       + `${notStarted} did not start the browser. ${skipped.length} skipped (the canvas preflight, or a page that chooses its own backend).`, '',
     '| Page | Backend | Result | Started | Checks | Adapter | Query |', '|---|---|---|---|---|---|---|',
     ...outcomes.map((o) => `| \`${o.page}\` | ${o.backend} | ${o.ok ? 'pass' : o.startFailed ? `**did not start**: ${tableCell(o.error)}` : `**fail**: ${tableCell(o.error)}`} | ${o.started ?? '–'} | ${o.checks || '–'} | ${o.adapter || '–'} | ${tableCell(o.params)} |`),
