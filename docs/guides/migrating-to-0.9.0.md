@@ -29,6 +29,7 @@ Most 0.8.2 projects run without a change. This page lists what a project of 0.8.
 | A light hook builds `LightHookIn` itself | The struct ends with [`index`, `kind` and `dist`](../reference/api/shaders-and-hooks.md#the-light-in-a-light-hook), so fill them too. |
 | `scene.add` of a mesh with vertex attributes that one static places, in a scene with hooks | The mesh is merged now. Set [`SceneOptions.keepMergedSources`](../reference/api/scene-options.md) to keep adding it. |
 | An edit adds or replaces a mesh with `stretch: true` | The [edit throws](../reference/api/scene.md). Give the mesh to `createScene`, or leave `stretch` off. |
+| WebGL 2 sorts a blended static by its position, even when its mesh lies far from there | It [sorts by the middle of the mesh](materials.md#alpha-modes). Among such statics, place instances the same way: build the mesh about its middle and give it a `position`. |
 | WebGL 2 draws a material that reads a second UV set the mesh lacks | It is refused, as on WebGPU. |
 | `engine.stats.shadowStaticRenders` on WebGL 2 counts the views whose statics changed | It counts every view drawn with its statics. `shadowDraws` shows whether there is more work. |
 | A clip marker at the place its state starts, such as time 0, is not sent the first time | It is sent with the first step off that place. |
