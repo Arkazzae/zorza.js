@@ -1,5 +1,5 @@
 // A moving body that loses or gets colliders goes on as it moved: it is drawn where it was, and what stays keeps its
-// velocity, also on a hinge.
+// velocity, also on a hinge. An iterable of ids is read whole before any of them is looked up.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { boxShape, createJoint, World, type Body, type BodyDef } from '../../src/physics/index.ts';
@@ -88,4 +88,23 @@ test('a boom on a hinge that loses its outer half turns on at its speed, and the
   near(body.angularVelocity.z, speed, 0.02, 'turning');
   // ω²·r·m of the half that stays: 9 · 1 m · 250 kg.
   near(w.joints!.force[2 * hinge.slot], 2250, 100, 'force');
+});
+
+test('an iterable that changes the body as it is read is read whole first', () => {
+  const run = (body: { removeColliders(ids: Iterable<number>): number; removeCollider(id: number): unknown; hasCollider(id: number): boolean }, ids: number[], other: () => number): void => {
+    let debris = 0;
+    const removed = body.removeColliders((function* () { yield ids[0]; body.removeCollider(ids[0]); debris = other(); yield ids[1]; })());
+    assert.equal(removed, 1);
+    assert.deepEqual(ids.map((id) => body.hasCollider(id)), [false, false, true, true]);
+    assert.ok(debris > 0);
+  };
+  const w = new World(), { body, ids } = beam(w, 4);
+  const spare = w.createBody();
+  let made = 0;
+  run(body, ids, () => (made = spare.addCollider({ shape: boxShape(0.1, 0.1, 0.1) })));
+  assert.ok(spare.hasCollider(made), 'the other body keeps its collider');
+  const flat = new World2D({}), first = flat.createBody({}), second = flat.createBody({});
+  const parts = [0, 1, 2, 3].map((i) => first.addCollider({ shape: boxShape2D(0.5, 0.5), x: 0.5 * i }));
+  run(first, parts, () => (made = second.addCollider({ shape: boxShape2D(0.1, 0.1) })));
+  assert.ok(second.hasCollider(made), 'the other 2D body keeps its collider');
 });

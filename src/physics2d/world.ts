@@ -446,9 +446,10 @@ export class World2D {
   /** @internal _removeCollider for the ids of `ids` that are live colliders of the body in slot `owner`, one update. */
   _removeColliders(owner: number, ids: Iterable<number>): number {
     const store = this.#store;
-    // Collected first: an iterable that throws leaves the body as it was, and an id given twice counts once.
+    // Read whole, then looked up: an iterable may change the body while it is read, and a slot it frees is taken anew.
+    // One that throws leaves the body as it was, and an id given twice counts once.
     const taken = new Set<number>();
-    for (const id of ids) if (this._colliderOwner(id) === owner) taken.add(store.colliderSlots.slot(id));
+    for (const id of Array.from(ids)) if (this._colliderOwner(id) === owner) taken.add(store.colliderSlots.slot(id));
     if (taken.size === 0) return 0;
     for (const slot of taken) this.#freeCollider(slot);
     this.#mass(owner);
