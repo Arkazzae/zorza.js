@@ -50,6 +50,14 @@ Each view first draws the solid static instances it saw last frame. It builds a 
 
 The culling pays when the GPU spends much of the frame on static geometry that is hidden. Otherwise its passes cost more than they save. Compare `engine.stats.gpuMsMean` with and without it in your scene.
 
+These are our [test scenes](../../development/measurement-tracks.md#what-the-culling-costs) at 1920 × 1080 on an RTX 4070 SUPER:
+
+| Scene | GPU time of a frame without and with it | Change |
+| --- | --- | --- |
+| A dense city, 100,000 placements | 0.434, 0.389 ms | −10.6% |
+| A building of 24 small rooms, 5,000 placements | 0.474, 0.527 ms | +11.4% |
+| An open field, 20,000 placements | 0.405, 0.405 ms | None: [the culling rests](#when-it-hides-little) |
+
 ## Editable scenes
 
 A commit needs no call. A removed chunk leaves the culling at once. A chunk that is new or changed is drawn whole, without a test, until the culling has taken it in. No frame misses an instance or draws one twice.
