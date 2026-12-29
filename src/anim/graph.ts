@@ -852,7 +852,9 @@ function phaseRate(gi: GraphInstance, state: GraphState): void {
   let d = 0;
   for (let i = 0; i < state.leaves.length; i++) d += state.leafW[i] * gi.graph.leaves[state.leaves[i]].clip.duration;
   const speed = state.speedParam >= 0 ? state.speed * gi.params[state.speedParam] : state.speed;
-  gi.scratch[0] = d > 1e-6 ? (speed * gi.timeScale) / d : 0;
+  const rate = d > 1e-6 ? (speed * gi.timeScale) / d : 0;
+  // A speed parameter that is no number for one frame (a distance over a time step of 0) must not stay in the phase.
+  gi.scratch[0] = rate > -Infinity && rate < Infinity ? rate : 0;
 }
 
 function conditionsHold(t: GraphTransition, params: Float32Array): boolean {
