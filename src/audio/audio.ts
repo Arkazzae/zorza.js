@@ -997,7 +997,8 @@ export class AudioEngine {
     else ch.gateTrack.set(1, t, now);
     v.gainTrack.bind(ch.amp.gain, t);
     this.measureSpatial(v);
-    if (this.startHook !== null) this.startHook(v);
+    // What a game's occlusion query throws reaches play(), and the sound gives its channel back.
+    if (this.startHook !== null) try { this.startHook(v); } catch (error) { this.finishRefused(v, now); throw error; }
     setAux(v);
     ch.lastAux = v.aux;
     ch.lastPan = v.spatial === SPATIAL_STEREO ? v.spatialPan : v.spatial === SPATIAL_NONE ? v.pan : 0;
