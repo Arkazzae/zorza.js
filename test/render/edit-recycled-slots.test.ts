@@ -5,6 +5,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
+import { I_POS_SCALE, INSTANCE_FLOATS } from '../../src/render/instance-layout.ts';
 import type { SceneEdit } from '../../src/scene/edits.ts';
 import type { MeshDesc, TextureDesc } from '../../src/scene-contract/content-types.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
@@ -36,13 +37,13 @@ interface Rig {
   close(): void;
 }
 
-async function rig(backend: 'webgpu' | 'webgl2'): Promise<Rig> {
+async function rig(backend: 'webgpu' | 'webgl2', loaded: SceneContent = content): Promise<Rig> {
   const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
   const gl = fake === null ? createFakeGl({ extensions: ['EXT_color_buffer_float', 'OES_texture_float_linear'] }) : null;
   const canvas = fake !== null ? fake.canvas : new FakeCanvas(gl!.gl, 256, 128) as unknown as HTMLCanvasElement;
   const engine = await createEngine(canvas, { backend, tier: 'medium', fixedDt: 1 / 60 });
   const camera = engine.createCamera();
-  const scene = await engine.createScene(content, { editable: true });
+  const scene = await engine.createScene(loaded, { editable: true });
   let time = 0;
   const frame = async (): Promise<void> => { engine.frame(scene, camera, time += 16); await settle(); };
   return {
@@ -96,6 +97,51 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         if (placed === 'instance') r.scene.add(mesh, { position: [1, 0, 0] });
         await r.frame();
         await r.frame();
+        assert.deepEqual(r.misuse(), []);
+      } finally {
+        r.close();
+      }
+    });
+  }
+}
+
+/** A square of the given width from (0, 0): a mesh that a replacement makes wider. */
+const door = (width: number): MeshDesc => buildMesh({
+  name: 'door', positions: [0, 0, 0, width, 0, 0, width, width, 0, 0, width, 0], indices: [0, 1, 2, 0, 2, 3], material: 1,
+});
+
+// WebGPU draws an edit's glass statics as instances, WebGL 2 every static an edit adds.
+const panes: SceneContent = {
+  meshes: [quad('wall', 0), door(1)], materials: [{ name: 'grey' }, { name: 'pane', glass: { transmission: 0.9, thickness: 0.1 } }], statics: [{ mesh: 0 }],
+};
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  for (const placed of ['static', 'instance'] as const) {
+    test(`${backend}: a static placed with a mesh the same edit replaces keeps no record of the ${placed} that was taken away`, async () => {
+      const r = await rig(backend, panes);
+      try {
+        await r.frame();
+        if (placed === 'static') {
+          await r.commit((e) => e.addStatics([{ mesh: 1, group: 1 }]));
+          await r.frame();
+          await r.commit((e) => e.removeStatics(1));
+        } else {
+          const instance = r.scene.add(1, {});
+          await r.frame();
+          instance.remove();
+        }
+        await r.frame();
+        await r.frame();
+        await r.commit((e) => {
+          e.replaceMesh(1, door(3));
+          e.addStatics([{ mesh: 1, group: 2 }]);
+        });
+        await r.frame();
+        const { dynamic: set, meshArena } = r.scene.internal as unknown as {
+          dynamic: { count: number; handles: Int32Array; mesh: Int32Array; firstItem: Uint32Array; records: Float32Array }; meshArena?: number[];
+        };
+        const widths: number[] = [];
+        for (let slot = 1; slot < set.count; slot++) if (set.handles[slot] !== 0 && set.mesh[slot] === (meshArena?.[1] ?? 1)) widths.push(set.records[set.firstItem[slot] * INSTANCE_FLOATS + I_POS_SCALE]);
+        assert.deepEqual(widths, [3]);
         assert.deepEqual(r.misuse(), []);
       } finally {
         r.close();
