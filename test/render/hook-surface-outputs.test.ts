@@ -117,3 +117,18 @@ test('an unlit material refuses the outputs and takes a light function, which it
   const { fragment } = hookForwardGlsl(forwardVertexGlsl(o, ''), forwardFragmentGlsl(o), hooks.get('toon')!);
   assert.ok(!fragment.includes('direct += hookLightApply(') && fragment.includes('hookSurfaceApply(sampleSurface('));
 });
+
+test('a field of a struct of the hook\'s own is no output, and an output beside it still is', () => {
+  const look = (n: string): string => `struct Look { ${n}: vec3f, key: vec3f }\nfn look() -> Look { return Look(vec3f(0.1), vec3f(0.2)); }\n`;
+  for (const n of ['ambient', 'reflection', 'custom'] as const) {
+    assert.deepEqual(surfaceOutputs(`${look(n)}${surface(`let l = look(); o.emissive = l.${n} + l.key;`)}`), [], n);
+  }
+  assert.deepEqual(surfaceOutputs(`${look('ambient')}${surface('let l = look(); o.ambient = l.ambient;')}`), ['ambient']);
+  assert.deepEqual(surfaceOutputs(`${look('ambient')}fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var a = s; let b = a; var c = b; c.ambient = look().key; return c; }`), ['ambient']);
+  assert.deepEqual(surfaceOutputs(`${look('reflection')}fn tint(v: SurfaceHookIn) -> SurfaceHookIn { return v; }\n${surface('var t = tint(s); t.reflection = vec3f(1.0); o = t;')}`), ['reflection']);
+  assert.deepEqual(surfaceOutputs(`${look('ambient')}fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return s.ambient; }`), ['ambient']);
+  // A struct named only in a comment changes nothing.
+  assert.deepEqual(surfaceOutputs(`// struct Look { ambient: vec3f }\n${surface('o.ambient = vec3f(1.0);')}`), ['ambient']);
+  const own = `${look('ambient')}${surface('o.emissive = look().ambient;')}`;
+  assert.equal(def(own).ambient, undefined);
+});

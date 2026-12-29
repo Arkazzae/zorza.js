@@ -88,11 +88,33 @@ export type SurfaceOutput = 'ambient' | 'reflection' | 'custom';
 
 /**
  * The optional outputs a hook's environment has: those its source names as a field (`.ambient`, `.reflection`, `.custom`), outside
- * comments. A parameter, attribute or instance field of the same name (`s.params.ambient`) is not one.
+ * comments. A parameter, attribute or instance field of the same name (`s.params.ambient`) is not one. In a source with
+ * a struct of its own that has such a field, only the field of a value that holds a SurfaceHookIn is one.
  */
 export function surfaceOutputs(source: string): SurfaceOutput[] {
   const code = source.split(/\/\/.*|\/\*[\s\S]*?\*\//).join(' ');
-  return (['ambient', 'reflection', 'custom'] as const).filter((n) => new RegExp(`(?<!\\b(?:params|attributes|instance)\\s*)\\.\\s*${n}\\b`).test(code));
+  return (['ambient', 'reflection', 'custom'] as const).filter((n) => {
+    const own = new RegExp(`\\bstruct\\s+\\w+\\s*\\{[^}]*\\b${n}\\s*:`).test(code);
+    const before = own ? `\\b(?:${surfaceValues(code)})\\s*` : '(?<!\\b(?:params|attributes|instance)\\s*)';
+    return new RegExp(`${before}\\.\\s*${n}\\b`).test(code);
+  });
+}
+
+/**
+ * The names that hold a SurfaceHookIn, as alternatives of a RegExp: what is declared with the type, and what is set from
+ * one of those, from the struct's constructor or from a function that returns it.
+ */
+function surfaceValues(code: string): string {
+  const names = new Set(code.match(/\b\w+(?=\s*:\s*SurfaceHookIn\b)/g));
+  const makers = new Set(['SurfaceHookIn', ...Array.from(code.matchAll(/\bfn\s+(\w+)\s*\([^{]*->\s*SurfaceHookIn\b/g), (m) => m[1])]);
+  for (let size = -1; size !== names.size;) {
+    size = names.size;
+    for (const [, to, from, call] of code.matchAll(/\b(?:var|let)\s+(\w+)\s*=\s*(\w+)\b(\s*\()?(?!\s*\.)/g)) {
+      if ((call === undefined ? names : makers).has(from)) names.add(to);
+    }
+  }
+  // None at all matches nothing.
+  return [...names].join('|') || '(?!)';
 }
 
 /** A mesh attribute's name as the pack format has it (src/asset/pack-format.ts vertexAttributeNameProblem). */
