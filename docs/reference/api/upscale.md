@@ -51,6 +51,8 @@ Motion does not say that a picture changed on a surface that stands still. On su
 
 A material that shows a view target has this without being told. Set `reactive: true` on a material whose brightness changes where it stands, such as a flickering emissive. A pattern that only moves, such as a scrolling tile, has the same brightness and gains nothing. The mark is a second draw of those surfaces, and takes no memory of its own beyond a kilobyte.
 
+A still line about a pixel wide rests under the mark as without it. A thin tube that goes out at a render scale of 0.5 or 0.67 fades like an unmarked one, within a second. A line narrower than that can blink, more under the mark than without it.
+
 Surfaces that write no depth are not covered: blended, additive and glass materials, and particles. Nor are a vertex hook's surfaces and material shaders. Without an upscaler `reactive` does nothing.
 
 Below a render scale of 1, water or a blended surface that moves fast can leave a faint trail for two or three frames.

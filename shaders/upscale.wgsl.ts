@@ -277,14 +277,33 @@ fn cs_accumulate(@builtin(global_invocation_id) id: vec3u) {
     let extent = vec2f(textureDimensions(historyTex));
     var now = 0.0;
     var then3 = 0.0;
+    var nowLo = 1.0e4;
+    var nowHi = -1.0e4;
+    var thenLo = 1.0e4;
+    var thenHi = -1.0e4;
     for (var y = -1; y <= 1; y++) {
       for (var x = -1; x <= 1; x++) {
-        now += toYCoCg(kept(load(k + apart * vec2i(x, y))).rgb).x;
+        let sampled = toYCoCg(kept(load(k + apart * vec2i(x, y))).rgb).x;
+        now += sampled;
+        nowLo = min(nowLo, sampled);
+        nowHi = max(nowHi, sampled);
         let at = clamp(middle + vec2f(f32(x * apart), f32(y * apart)) * ratio, vec2f(0.5), up.prev.zw - 0.5);
-        then3 += toYCoCg(kept(textureSampleLevel(historyTex, linearSampler, at / extent, 0.0)).rgb).x;
+        let held = toYCoCg(kept(textureSampleLevel(historyTex, linearSampler, at / extent, 0.0)).rgb).x;
+        then3 += held;
+        thenLo = min(thenLo, held);
+        thenHi = max(thenHi, held);
       }
     }
-    let change = abs(then3 - now) / (then3 + now + 0.9);
+    // A still feature about a pixel wide, hit by this frame's samples or missed by them, is no change. The ground
+    // beside it is still there (the darkest or the brightest sample is the history's), and the samples are all alike (a
+    // miss) or reach the brightest of the history (a hit). The history's own spread then explains a difference, and a
+    // locked pixel is such a feature. Any other difference is taken whole.
+    var differ = abs(then3 - now);
+    let ground = min(abs(nowLo - thenLo), abs(nowHi - thenHi)) <= 0.1 * (thenHi - thenLo) + 0.01;
+    if (ground && (nowHi - nowLo <= 0.2 * nowHi || nowHi >= mix(thenLo, thenHi, 0.75))) {
+      differ = select(max(differ - 4.5 * (thenHi - thenLo), 0.0), 0.0, life > 0.0);
+    }
+    let change = differ / (then3 + now + 0.9);
     keep = 1.0 - smoothstep(select(0.1, 0.08, wide), select(0.3, 0.2, wide), change);
     life *= keep;
   }
