@@ -49,6 +49,8 @@ interface Host {
   /** True once the worker has answered its probe, false when the page refuses it. */
   readonly ready: Promise<boolean>;
   readonly jobs: Map<number, (message: FetchPackMessage | Error) => void>;
+  /** Takes the listeners off the worker. */
+  readonly off: () => void;
   idle: ReturnType<typeof setTimeout> | undefined;
 }
 
@@ -68,6 +70,7 @@ function discard(host: Host): void {
   clearTimeout(host.idle);
   hosts.delete(host.worker);
   if (shared === host) shared = null;
+  host.off();
   if (host.own) host.worker.terminate();
 }
 
@@ -75,7 +78,8 @@ function hostOf(worker: Worker, own: boolean): Host {
   const answered = deferred<boolean>();
   const jobs = new Map<number, (message: FetchPackMessage | Error) => void>();
   let alive = false;
-  const host: Host = { worker, own, ready: answered.promise, jobs, idle: undefined };
+  const listening = new AbortController(), heard = { signal: listening.signal };
+  const host: Host = { worker, own, ready: answered.promise, jobs, off: () => listening.abort(), idle: undefined };
   const fail = (why: string): void => {
     clearTimeout(probe);
     if (!alive) {
@@ -88,24 +92,27 @@ function hostOf(worker: Worker, own: boolean): Host {
     discard(host);
   };
   const probe = setTimeout(() => fail(`it did not answer within ${FETCH_WORKER_PROBE_MS} ms`), FETCH_WORKER_PROBE_MS);
-  worker.addEventListener('message', (event: MessageEvent<FetchPackMessage | null>) => {
-    if (event.data === null) {
+  worker.addEventListener('message', ({ data }: MessageEvent<FetchPackMessage>) => {
+    // Without a number it is none of ours: the game's worker may say other things.
+    if (typeof data?.zorzaFetch !== 'number') return;
+    if (data.zorzaFetch === 0) {
       alive = true;
       clearTimeout(probe);
       // Idle from the start: a load given up while the worker was still starting leaves it no pack to end with.
       idleSoon(host);
       answered.resolve(true);
     } else {
-      jobs.get(event.data.id)?.(event.data);
+      jobs.get(data.zorzaFetch)?.(data);
     }
-  });
+  }, heard);
   worker.addEventListener('error', (event) => {
     // The engine's own worker is reported by the one warning or the pack's promise; a game's keeps its console error.
     if (own) event.preventDefault();
     fail((event as ErrorEvent).message || 'its module did not load');
-  });
+  }, heard);
+  worker.addEventListener('messageerror', () => fail('it sent a message that cannot be read'), heard);
   // A game's own worker may be a MessagePort-like object that queues until started.
-  worker.postMessage(null);
+  worker.postMessage({ zorzaFetch: 0 });
   hosts.set(worker, host);
   return host;
 }
@@ -175,7 +182,7 @@ function readOn(host: Host, url: string, options: FetchPackOptions): Promise<Pac
     for (const s of sections) s.reject(error);
   };
   const given = (): void => {
-    host.worker.postMessage({ id, abort: true } satisfies FetchPackRequest);
+    host.worker.postMessage({ zorzaFetch: id, abort: true } satisfies FetchPackRequest);
     fail(signal!.reason);
   };
   const receive = (message: FetchPackMessage | Error): void => {
@@ -215,7 +222,7 @@ function readOn(host: Host, url: string, options: FetchPackOptions): Promise<Pac
       }
     } catch (e) {
       // onProgress threw: the load stops, as fetchPackStream's does.
-      host.worker.postMessage({ id, abort: true } satisfies FetchPackRequest);
+      host.worker.postMessage({ zorzaFetch: id, abort: true } satisfies FetchPackRequest);
       fail(e);
     }
   };
@@ -226,7 +233,7 @@ function readOn(host: Host, url: string, options: FetchPackOptions): Promise<Pac
   try {
     host.worker.postMessage({
       // The worker resolves a relative address against its own file, not the page.
-      id, url: new URL(url, globalThis.document?.baseURI ?? globalThis.location?.href).href, verify,
+      zorzaFetch: id, url: new URL(url, globalThis.document?.baseURI ?? globalThis.location?.href).href, verify,
       init: { ...rest, ...(headers === undefined ? {} : { headers: [...new Headers(headers)] }) },
     } satisfies FetchPackRequest);
   } catch (e) {

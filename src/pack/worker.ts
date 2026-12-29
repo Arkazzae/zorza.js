@@ -65,6 +65,8 @@ export function servePack(scope: PackWorkerScope): void {
   function receive(event: { readonly data: unknown }): void {
     if (closed) return;
     const data = event.data;
+    // fetchPack's worker may serve the same scope: its messages are its own.
+    if (isRecord(data) && data.zorzaFetch !== undefined) return;
     const id = isRecord(data) && Number.isSafeInteger(data.id) ? data.id as number : -1;
     try {
       if (!isRecord(data) || data.zorzaPack !== PACK_PROTOCOL) throw new PackError('pack worker received a message of another protocol version');

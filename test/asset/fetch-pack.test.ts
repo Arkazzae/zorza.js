@@ -8,6 +8,7 @@ import { PACK_FLAG_DEFLATE_TOC, decodePackHeader } from '../../src/asset/pack-fo
 import { PackError, fetchPackStream, openPack } from '../../src/asset/pack-reader.ts';
 import { FETCH_WORKER_IDLE_MS, fetchPack } from '../../src/asset/fetch-pack.ts';
 import { serveFetchPack, type FetchPackScope } from '../../src/asset/fetch-pack-worker.ts';
+import { servePack } from '../../src/pack/worker.ts';
 import { buildPack, type BuildOptions } from '../../src/pack/build.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, fakePng, grid } from '../pack/fixtures.ts';
@@ -210,7 +211,7 @@ test('a load given up while the worker starts still lets it stop', LIMIT, async 
   let probe: (() => void) | undefined;
   class SlowWorker extends FakeWorker {
     override postMessage(message: unknown): void {
-      if (message === null) probe = () => super.postMessage(null);
+      if ((message as { zorzaFetch?: number }).zorzaFetch === 0) probe = () => super.postMessage(message);
       else super.postMessage(message);
     }
   }
@@ -324,4 +325,53 @@ test('where there is no Worker, packs are read here without a warning', LIMIT, a
   await (await module.fetchPack('http://host/game/level.bin')).done;
   assert.equal(warn.mock.callCount(), 0);
   globals.Worker = FakeWorker;
+});
+
+/** A worker of the game's own that serves both entries and hears the game too: every listener gets every message. */
+class SharedWorker {
+  readonly heard: unknown[] = [];
+  private readonly page = new Set<(event: unknown) => void>();
+  private readonly inner: ((event: { data: unknown }) => void)[] = [];
+  constructor() {
+    const scope = {
+      addEventListener: (_: string, listener: (event: { data: unknown }) => void) => { this.inner.push(listener); },
+      postMessage: (message: unknown, transfer?: Transferable[]) => {
+        const data = structuredClone(message, { transfer: transfer ?? [] });
+        setImmediate(() => { this.heard.push(data); for (const listener of this.page) listener({ data }); });
+      },
+    };
+    serveFetchPack(scope);
+    servePack(scope);
+  }
+  addEventListener(type: string, listener: (event: unknown) => void): void {
+    if (type === 'message') this.page.add(listener);
+  }
+  postMessage(message: unknown): void {
+    const data = structuredClone(message);
+    setImmediate(() => { for (const listener of this.inner) listener({ data }); });
+  }
+}
+
+test('a worker shared with the game and the pack builder leaves their messages alone', LIMIT, async () => {
+  const worker = new SharedWorker();
+  const pack = await fetchPack('level.bin', { worker: worker as unknown as Worker });
+  await pack.done;
+  const ours = worker.heard.length;
+  assert.ok(worker.heard.every((m) => typeof (m as { zorzaFetch?: unknown }).zorzaFetch === 'number'), 'the pack builder stayed silent');
+  // The page's side: what the pack builder or the game says to the page is none of fetchPack's.
+  for (const data of ['tick', 7, undefined, null, { type: 'x' }, { id: 1, call: 'y' }]) {
+    for (const listener of (worker as unknown as { page: Set<(e: unknown) => void> }).page) listener({ data });
+  }
+  const again = await fetchPack('level.bin', { worker: worker as unknown as Worker });
+  await again.done;
+  assert.ok(worker.heard.length > ours);
+});
+
+test('a message of the game to a worker that serves fetchPack is not taken for a request', LIMIT, async () => {
+  const replies: unknown[] = [];
+  let serve: ((event: { data: unknown }) => void) | undefined;
+  serveFetchPack({ addEventListener: (_, listener) => { serve = listener; }, postMessage: (message) => { replies.push(message); } });
+  for (const data of ['tick', 7, undefined, null, { type: 'x' }, { id: 1, call: 'y' }, { zorzaPack: 1, type: 'close', id: 2 }]) serve!({ data });
+  await sleep(5);
+  assert.deepEqual(replies, []);
 });
