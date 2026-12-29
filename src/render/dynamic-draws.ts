@@ -317,6 +317,8 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
    * a scene without view targets. Set at scene build and cleared per slot on release.
    */
   targetMaterials: Uint32Array | null;
+  /** The programs of a scene with a list of SceneOptions.materialPairs (material-pairs.ts); null where it has every pair. */
+  pairs: PairCheck | null;
   /**
    * Per view target: the union of the visibility bits of the instances that have drawn with a material sampling it
    * (src/scene-contract/views.ts planViews' samplers). It only grows (a removed instance's bits stay), so a plan made from it
@@ -608,7 +610,7 @@ export function createDynamicSetOn<S extends DynamicStores>(
     stores: makeStores(ic * INSTANCE_BYTES, n * slotBytes, ic * 4), capacity: n, count: 1, alive: 0,
     transforms, tint: new Float32Array(n * 4).fill(1), user: null,
     visible: new Uint8Array(n), visibility: null, viewVisible: null,
-    targetMaterials: null, targetBits: new Uint32Array(0), targetBitsVersion: 0, mesh: new Int32Array(n), cullRadius: new Float32Array(n),
+    targetMaterials: null, pairs: null, targetBits: new Uint32Array(0), targetBitsVersion: 0, mesh: new Int32Array(n), cullRadius: new Float32Array(n),
     firstItem: new Uint32Array(n), itemCount: new Uint8Array(n),
     dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0,
     handles: new Int32Array(n), staticSlot: new Uint8Array(n), slotBits: split.slotBits, slotMask: 2 ** split.slotBits - 1, genLimit: split.genLimit, maxSlots, reserved, statics: 0, wraps: 0,
@@ -1338,6 +1340,11 @@ function meshName(names: MeshNames | null | undefined, mesh: number): string {
   return name === undefined ? '' : ` (${name})`;
 }
 
+/** SceneOptions.materialPairs as a list (material-pairs.ts): throws where `material` has no program on a geometry row. */
+export interface PairCheck {
+  check(op: string, arena: MeshArena<unknown>, materials: MaterialSet<unknown, unknown>, mesh: number, geometry: number, material: number): void;
+}
+
 /** Load-time checks of a spawn and its signature bucket (cached per mesh when it keeps its own materials). */
 function checkSpawn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, mesh: number, mats: readonly number[] | undefined): number {
   if (!(mesh >= 0 && mesh < arena.submeshCount.length)) fail(`spawn: mesh ${mesh} out of range`);
@@ -1355,7 +1362,11 @@ function checkSpawn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, m
   for (let s = 0; s < subs; s++) {
     const material = mats !== undefined && s < mats.length ? mats[s] : arena.geometry.material[g0 + s];
     if (!(material >= 0 && material < materials.alphaOf.length)) fail(`spawn: material ${material} out of range`);
-    if (mats !== undefined) checkMaterialOverride(materials, arena.geometry.material[g0 + s], material, `spawn: mesh ${mesh} submesh ${s}`, arena.geometry.features[g0 + s]);
+    if (mats !== undefined) {
+      checkMaterialOverride(materials, arena.geometry.material[g0 + s], material, `spawn: mesh ${mesh} submesh ${s}`, arena.geometry.features[g0 + s]);
+      // The mesh's own materials have programs; an instance of a listed mesh draws with the twin rows, of its kinds.
+      set.pairs?.check('spawn', arena, materials, mesh, g0 + s, material);
+    }
     // writeItem refuses a hook the row it takes cannot take: asked here too, before anything changes. A bucket kept
     // for the mesh has passed, and an edit keeps it so (a replacement keeps the attributes its hooks read).
     if (materials.hookOf !== undefined) indexOn(set, arena, materials, material, (set.st?.listed[mesh] === 1 ? arena.twinGeometry[mesh] : g0) + s, mesh);
@@ -1820,6 +1831,7 @@ export function setDynamicMaterial(
     if (!hookRowFits(arena, materials, material, set.itemGeometry[it])) {
       fail(`setMaterial: material ${material} (${materials.names[material]}) on mesh ${mesh} submesh ${s}: its hook reads vertex attributes the mesh does not have (MeshDesc.attributes)`);
     }
+    set.pairs?.check('setMaterial', arena, materials, mesh, set.itemGeometry[it], material);
     const variant = swapVariant(set, arena, materials, set.itemGeometry[it], material, pipelines);
     if (variant < 0) {
       const word = (materials.featuresOf[material] | arena.geometry.features[set.itemGeometry[it]]) >>> 0;

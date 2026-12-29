@@ -365,6 +365,15 @@ export interface SceneOptions {
    */
   instanceFields?: InstanceFieldsDesc;
   /**
+   * Which materials the scene has programs for, on which meshes. 'all' (the default): every material on every kind of
+   * mesh the scene has (layout, vertex colours, morph targets, second UV set), since `add` and `setMaterial` may
+   * combine any two later. A list: each mesh's own materials, the statics' overrides and the [mesh, material] pairs it
+   * names, each by index or name, so [] is what is placed. A program serves every mesh of its kind. An `add` or
+   * `setMaterial` that asks for a missing one throws and names the entry to add; an edit adds what its meshes and
+   * statics use, and what SceneEdit.materialPairs names.
+   */
+  materialPairs?: 'all' | readonly import('./material-pairs.ts').MaterialPair[];
+  /**
    * The scene can be edited after it is built (Scene.edit, RFC 22): the renderer keeps the content's descriptions and
    * builds its buffers so that an edit can grow and write them. Default false: Scene.edit throws.
    */
@@ -848,7 +857,8 @@ async function buildRenderScene(
   }
   tools?.streams.checkHookTextureBudget(content.materials, hookOf, r.forward.hooks.list, device.limits.maxSampledTexturesPerShaderStage ?? 16,
     tools.streams.gpuStockTextures(FRAME_GROUP, MATERIAL_GROUP, SPECULAR_TEXTURES, CLEARCOAT_TEXTURES, fogSpace, glassFallback, (volumeMode & FRAME_VOLUME_FADE) !== 0));
-  const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf, stretchMaterials);
+  const pairs = opts.materialPairs !== undefined && opts.materialPairs !== 'all' ? new (await import('./material-pairs.ts')).Pairs(opts.materialPairs, content, twins) : undefined;
+  const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf, stretchMaterials, pairs);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
   // first such scene); content without them creates nothing more.
   const morphed = content.meshes.some(m => m.morph !== undefined);
@@ -1047,6 +1057,7 @@ async function buildRenderScene(
   );
   if (morph !== null) enableDynamicMorph(dynamic, morph, r.forward.morphDrawLayout!);
   dynamic.cutoff = cutoff;
+  if (pairs !== undefined) dynamic.pairs = pairs;
   // View targets: which materials sample each (bit t of a material's word in content order), and the visibility bits of
   // the statics that draw with them, which camera views are planned against (views-webgpu.ts).
   const viewTargets = viewTargetIndices.map((index) => ({ index, texture: textures[index], width: content.textures[index].target!.width, height: content.textures[index].target!.height }));
