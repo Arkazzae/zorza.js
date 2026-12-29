@@ -171,7 +171,7 @@ test('a surface hook is culled and hides, a vertex hook and a custom shader stay
   });
 });
 
-test('beside a view into a texture the canvas view is culled and the other drawn whole', async () => {
+for (const clip of [undefined, [0, 1, 0, 1]]) test(`beside a ${clip === undefined ? '' : 'clipped '}view into a texture the canvas view is culled and the other drawn whole`, async () => {
   await withEngine(async (engine, _fake, recorded) => {
     const scene = await engine.createScene({
       meshes: [triangle('a')], textures: [{ usage: 'color', target: { width: 16, height: 16 } }],
@@ -179,8 +179,9 @@ test('beside a view into a texture the canvas view is culled and the other drawn
     }, { mergeStatics: false });
     const camera = engine.createCamera(), mirror = engine.createCamera();
     const culling = await createOcclusionCulling(scene);
+    lookAt(mirror, 0, -2, 0, 0, 0, -5);
     // Temporal, so that the material showing the target is moved to other programs and its chunk recorded again.
-    const views = await engine.prepareViews(scene, [{ camera: mirror, destination: 0, mask: 1 }, { camera, temporalScale: 1 }]);
+    const views = await engine.prepareViews(scene, [{ camera: mirror, destination: 0, mask: 1, ...(clip === undefined ? {} : { clip }) }, { camera, temporalScale: 1 }]);
     for (let i = 1; i < 4; i++) { engine.frameViews(scene, views, i * 16); await null; }
     recorded.passes.length = 0;
     engine.frameViews(scene, views, 80);
