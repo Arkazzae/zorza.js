@@ -443,6 +443,19 @@ export class World2D {
     this.#updateBodyColliders(owner);
   }
 
+  /** @internal _removeCollider for the ids of `ids` that are live colliders of the body in slot `owner`, one update. */
+  _removeColliders(owner: number, ids: Iterable<number>): number {
+    const store = this.#store;
+    // Collected first: an iterable that throws leaves the body as it was, and an id given twice counts once.
+    const taken = new Set<number>();
+    for (const id of ids) if (this._colliderOwner(id) === owner) taken.add(store.colliderSlots.slot(id));
+    if (taken.size === 0) return 0;
+    for (const slot of taken) this.#freeCollider(slot);
+    this.#mass(owner);
+    this.#updateBodyColliders(owner);
+    return taken.size;
+  }
+
   /** @internal The body slot of a live collider id, or −1. */
   _colliderOwner(handle: number): number {
     const s = this.#store.colliderSlots.slot(handle);
@@ -1041,6 +1054,11 @@ export class Body2D {
     this.world._removeCollider(id);
     return true;
   }
+  /**
+   * Removes several of this body's colliders as removeCollider would one after another, but updates the mass and the
+   * boxes once. Ids that are not live colliders of this body are ignored. Returns how many it removed.
+   */
+  removeColliders(ids: Iterable<number>): number { return this.alive ? this.world._removeColliders(this.slot, ids) : 0; }
   /** True while `id` is a live collider of this body. */
   hasCollider(id: number): boolean { return this.alive && this.world._colliderOwner(id) === this.slot; }
   /** Sets the category and mask bits (unsigned 32-bit) of one of this body's colliders; nothing for another id. */
