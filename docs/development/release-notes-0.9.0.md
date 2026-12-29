@@ -61,6 +61,7 @@ The 3D engine starts with [6 fragment texture units](../start/requirements.md#te
 
 - **[Material lobes](../guides/materials.md).** Sheen, anisotropy, iridescence and diffuse roughness from glTF, on both backends.
 - **[Surfaces on surfaces](../guides/materials.md#paint-and-stamps-that-lie-on-a-surface)** (experimental). `depthBias`, `depthTest`, `depthWrite` and the alpha modes `'multiply'` and `'premultiplied'`.
+- **[Leaves and hair](../guides/materials.md#softer-cut-edges).** `alphaToCoverage` smooths cut edges under multisampling, and `alphaHash` keeps their density far away.
 - **[Decals](../guides/decals.md).** `createDecals` marks whatever lies in a box, across edges and pipes, from a fixed pool while the game runs.
 - **[3D and array textures](../reference/api/texels.md)** for hooks and screen passes. A picture can be [compressed into blocks](../guides/assets-and-packs.md) as it loads.
 - **[Surface hooks](../reference/api/shaders-and-hooks.md)** can write the ambient and reflected light, hand two values to the light function and read compact attributes.
@@ -71,6 +72,8 @@ The 3D engine starts with [6 fragment texture units](../start/requirements.md#te
 
 - **[Temporal upscaling](../guides/post-processing-and-quality.md#temporal-upscaling-webgpu)** (WebGPU). The scene is drawn below the canvas size and rebuilt from several frames. Each canvas view keeps its own history.
 - **[Lists of screen passes](../reference/api/shaders-and-hooks.md#screen-pass-lists).** Passes read each other, the depth, the picture before the volumes and their own last frame. [Antialiasing and motion blur](../reference/api/screen-effects.md) are ready to use.
+- **[Ambient occlusion and screen reflections](../reference/api/screen-effects.md#ambientocclusion-and-screenreflections)** (WebGPU). Corners and contacts darken in ambient light alone. Smooth floors reflect what is on screen, and the environment where a ray finds nothing.
+- **[First-person layer](../reference/api/first-person.md).** Hands and a weapon take an angle of view of their own and never sink into a wall. The world's lamps light them and shadow them.
 - **[Exposure and tone curve](../reference/api/tone.md).** Meter by the middle of the picture, and draw your own film curve.
 - **[Video textures](../reference/api/video.md) and [reading pixels back](../reference/api/readback.md)**, on both backends.
 - **[Single settings of a tier](../guides/post-processing-and-quality.md#single-settings-of-a-tier).** `createEngine({ knobs })` keeps `low` and changes one value of it.
@@ -95,6 +98,6 @@ The 3D engine starts with [6 fragment texture units](../start/requirements.md#te
 ## Known limits
 
 - **Devices.** We have no phone, no Apple GPU and no Safari to test on. ASTC compression in the browser is untested on hardware that samples it.
-- **WebGPU only.** Occlusion culling, temporal upscaling, compute passes and the GPU bake have no WebGL 2 version.
+- **WebGPU only.** Occlusion culling, temporal upscaling, ambient occlusion, screen reflections, compute passes and the GPU bake have no WebGL 2 version.
 - **Experimental parts.** Their pages open with a warning. Names, defaults and pictures may change in a later minor release.
 - **Water** is still flat: it draws no waterfall and no displaced wave.
