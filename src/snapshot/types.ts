@@ -74,6 +74,8 @@ export interface SnapshotNode {
   readonly onParentRemoved?: 'remove' | 'detach';
   /** Morph target weights of a mesh instance, or of each part of a model instance. */
   readonly morph?: readonly (readonly number[])[];
+  /** What casts, the visibility bits and the light mask of each part of a model whose pack gives its nodes flags. */
+  readonly parts?: readonly { readonly castShadows: boolean; readonly visibility: number; readonly lightMask: number }[];
 }
 
 export interface SnapshotLight {

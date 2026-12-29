@@ -140,7 +140,7 @@ Both refuse the following and name the path:
 
 ## What a snapshot holds
 
-Groups and their tree, ids, names, `data` and tags. Mesh and model instances with their pose, visibility, tint, material of each submesh, UV transform and user values. Their instance fields, morph weights, shadow casting, visibility mask and light mask.
+Groups and their tree, ids, names, `data` and tags. Mesh and model instances with their pose, visibility, tint, material of each submesh, UV transform and user values. Their instance fields, morph weights, shadow casting, visibility mask and light mask. Where a pack gives a model's nodes flags of their own (`PackInput.statics`), these three are kept for each part, in `parts` of its node. A snapshot without `parts`, as made before 0.9.0, restores too.
 
 `addMany` blocks, lights, the cameras you name and packed placements. Live material values and hook parameters, and screen pass parameters. Exposure, environment intensity, clear colour, layer intensities, light culling, fog, ambient light and, on request, the post settings.
 
@@ -195,4 +195,4 @@ The `variants` option is for material choices of your own. It is `{ of(object): 
 
 ## Relation to glTF export
 
-A `SnapshotNode` names `id`, `name`, `parent`, `position`, `rotation`, `scale`, `visible`, `mesh`, `materials`, `tint`, `camera` and `light` as a node of `exportGltf` does in [the exchange reference](exchange.md). Meshes, materials and cameras are names here, and indices there. A `scale` of one number stands for three.
+A `SnapshotNode` names `id`, `name`, `parent`, `position`, `rotation`, `scale`, `visible`, `mesh`, `materials`, `tint`, `camera` and `light` as a node of `exportGltf` does in [the exchange reference](exchange.md). Meshes, materials and cameras are names here, and indices there. A `scale` of one number stands for three. From 0.9.0 its `parts` holds `castShadows`, `visibility` and `lightMask` for each part of such a model.

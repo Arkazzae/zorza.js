@@ -419,6 +419,7 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, m
     if (n.materials && n.materials.length !== core.arena.submeshCount[state().dyn.mesh[o.slot]]) fail('materials: not one for each submesh');
     if (n.uv) { o.uvScale.set(n.uv[0], n.uv[1]); o.uvOffset.set(n.uv[2], n.uv[3]); }
     if (n.morph) setMorph(o, n.morph);
+    if (n.parts) setFlags(o, n.parts);
     choose(o, n.variant, n.id);
     instances.set(n.id, o);
     // A copy in a live scene gets an id at its next save: the saved one may be taken.
@@ -531,6 +532,16 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, m
     if (morph.length !== parts.length) fail(`morph: the object has ${parts.length} parts`);
     const set = (Object.getPrototypeOf(o) as Instance).setMorphWeights;
     parts.forEach((part, k) => { if (morph[k].length > 0) set.call(part, morph[k]); });
+  }
+
+  /** The flags of each part of a model, over those its pack gives. */
+  function setFlags(o: Instance, flags: NonNullable<SnapshotNode['parts']>): void {
+    const parts = (o as { readonly _modelParts?: readonly Instance[] })._modelParts ?? [o];
+    if (flags.length !== parts.length) fail(`parts: the object has ${parts.length} parts`);
+    for (const name of ['castShadows', 'visibility', 'lightMask'] as const) {
+      const { get, set } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(o), name)!;
+      parts.forEach((part, k) => { if (get!.call(part) !== flags[k][name]) set!.call(part, flags[k][name]); });
+    }
   }
 
   function applyPart(o: Instance, part: SnapshotPart, id: string, model: string): void {

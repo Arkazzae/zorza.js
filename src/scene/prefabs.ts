@@ -99,6 +99,8 @@ interface ModelState {
   params: readonly (readonly [string, number | boolean])[];
   /** The morph weights of each part, in _modelParts order. */
   weights: readonly (ArrayLike<number> | undefined)[];
+  /** What casts, the visibility bits and the light mask of each part: a pack can give a node its own (PackInput.statics). */
+  flags: readonly (readonly [castShadows: boolean, visibility: number, lightMask: number])[];
   variant: ModelObject['_variant'];
 }
 
@@ -181,6 +183,9 @@ function readSlot(o: Instance): { mesh: number; spawn: SpawnOptions; uv: readonl
   return { mesh, spawn, uv, jointOffset: set.recordsU32[at + I_JOINT_OFFSET] };
 }
 
+/** The setters of one part's flags: a model object's own set every part. */
+const PART_FLAGS = (['castShadows', 'visibility', 'lightMask'] as const).map((name) => Object.getOwnPropertyDescriptor(Instance.prototype, name)!);
+
 function readModel(o: ModelObject): ModelState {
   const player = o._player, drawn = readSlot(o._drawn ?? o).spawn;
   const options: AddOptions = {
@@ -199,8 +204,9 @@ function readModel(o: ModelObject): ModelState {
       clip = { name: player.playing, speed: gi.params[model._speedParam[c]], loop: gi.layers[0].state === model._loopState[c] };
     }
   }
-  const weights = o._modelParts.map((part) => readSlot(part).spawn.morphWeights);
-  return { again: o._again, options, clip, graph, params, weights, variant: o._variant };
+  const spawns = o._modelParts.map((part) => readSlot(part).spawn), weights = spawns.map((s) => s.morphWeights);
+  const flags = spawns.map((s) => [s.castShadows!, s.visibility ?? 1, s.lightMask!] as const);
+  return { again: o._again, options, clip, graph, params, weights, flags, variant: o._variant };
 }
 
 function readInstance(host: PrefabHost, o: Instance): InstanceState {
@@ -316,6 +322,10 @@ function spawnInstance(host: PrefabHost, state: InstanceState, made: Made): Inst
     m.weights.forEach((weights, i) => {
       if (weights !== undefined) Instance.prototype.setMorphWeights.call(model._modelParts[i], weights);
     });
+    // Part by part: the pack's own flags win over the options a model is added with.
+    m.flags.forEach((flags, i) => PART_FLAGS.forEach(({ get, set }, k) => {
+      if (get!.call(model._modelParts[i]) !== flags[k]) set!.call(model._modelParts[i], flags[k]);
+    }));
     const player = model._player;
     if (player !== undefined) {
       if (m.graph !== null) {

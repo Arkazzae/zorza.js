@@ -320,6 +320,12 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
     const morph = (o._modelParts ?? [o]).map(part => weightsOf(part.slot));
     return morph.some(w => w.length > 0) ? { morph } : {};
   };
+  /** The flags of each part, where the pack gives some of its own: scene.add gives those to a copy again. */
+  const flagsOf = (o: Inner): Pick<SnapshotNode, 'parts'> => o._modelParts?.some(({ _source: s }) => (s?.lightMask ?? s?.castShadows ?? s?.visibility) !== undefined)
+    ? { parts: o._modelParts.map(({ slot }) => ({
+        castShadows: dyn.castShadow[slot] !== 0, visibility: dyn.visibility?.[slot] ?? 1, lightMask: dyn.recordsU32[itemOf(dyn, slot, 0) * INSTANCE_FLOATS + I_LIGHT_MASK],
+      })) }
+    : {};
   // The materials the saved objects draw with: a subtree keeps the live values of these alone.
   const usedMaterials = new Set<number>();
   const variantOnly = new Set<number>();
@@ -350,7 +356,7 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
       ...(dyn.fields === null ? {} : { params: fieldValues(dyn, slot) }),
       // A model of shared copies alone is held by a hidden anchor that casts no shadow: its first copy tells.
       castShadows: dyn.castShadow[(o._drawn ?? o).slot] !== 0, visibility, lightMask: mask,
-      ...morphOf(o),
+      ...morphOf(o), ...flagsOf(o),
     };
   };
 
