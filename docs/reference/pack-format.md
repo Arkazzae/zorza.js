@@ -13,7 +13,7 @@ For packing and loading workflows, see [Assets and packs](../guides/assets-and-p
 | Header | 32 bytes: magic (`4 B`), version (`u32`), TOC offset (`u64 = 32`), TOC byte length (`u32`), flags (`u32`: 0, or 1 for a compressed TOC), TOC CRC-32 (`u32`), header CRC-32 (`u32`) |
 | TOC | UTF-8 JSON right after the header, zero-padded to 8 bytes. With flag 1 it is stored as its length (`u32`) and the JSON deflate-raw |
 | Sections | 8-byte aligned, strictly ascending offsets, compressed per section with `raw` or `deflate-raw` (`DecompressionStream`), CRC-32 checked by default |
-| Limits | Reader accepts decoded TOC `≤ 64 MiB` and decoded section `≤ 1 GiB`. Packer warns above `16 MiB` per pack |
+| Limits | Reader accepts decoded TOC `≤ 64 MiB` and decoded section `≤ 1 GiB`. From 0.9.0 the packer refuses a larger TOC. The CLI warns above `16 MiB` per pack |
 
 From 0.9.0 a TOC of 4 KiB or more is stored compressed, under header flag 1. The length and CRC-32 in the header are those of the stored form. A reader from 0.8 or before refuses such a pack (`pack: unknown header flags 0x1`).
 

@@ -7,8 +7,10 @@
 import {
   PACK_FLAG_DEFLATE_TOC,
   PACK_HEADER_BYTES,
+  PACK_MAX_TOC_BYTES,
   PACK_SECTION_ALIGN,
   PACK_VERSION,
+  PackError,
   alignUp,
   crc32,
   encodePackHeader,
@@ -123,6 +125,10 @@ export function writePack(
       probes: body.probes,
     };
     const json = new TextEncoder().encode(JSON.stringify(toc));
+    // A reader's limit, which the check of the entries below does not see.
+    if (json.length > PACK_MAX_TOC_BYTES) {
+      throw new PackError(`pack: the directory takes ${json.length} bytes, and a reader opens at most ${PACK_MAX_TOC_BYTES}: split the input over several packs; with authored, sharedGeometry keeps a repeated mesh once`);
+    }
     const deflated = options.compressToc === false ? null : deflatedToc(json, codecs);
     const toStore = deflated ?? json;
     const needed = alignUp(PACK_HEADER_BYTES + toStore.length, PACK_SECTION_ALIGN);

@@ -609,7 +609,10 @@ Some counts have limits of their own, whatever the budget:
 
 - the vertices that instances or nodes sharing a mesh bake: 2^26 in all;
 - the morph targets of a mesh: 65,535, what a clip's weights channel can count;
-- the distinct warnings a pack lists: 1,000.
+- the distinct warnings a pack lists: 1,000;
+- the pack's table of contents: 64 MiB of JSON, the most a reader opens.
+
+A build with a larger table is refused. Split the input over several packs. With `authored`, `sharedGeometry` keeps a mesh that nodes repeat once, which takes far fewer bytes a node.
 
 The pack lists the first 1,000 different warnings in order and ignores every repeat of a listed warning. Once the list is full, the packer keeps no additional warning texts. The final summary counts occurrences of omitted warnings, so each repeat of an omitted warning adds one to that count.
 
