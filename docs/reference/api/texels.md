@@ -27,7 +27,7 @@ A hook declares the shape of such a texture in [`textureTypes`](shaders-and-hook
 | `width`, `height`, `depth` | Texels, whole numbers from 1. `depth` counts slices or layers. The device's 3D, 2D and layer limits bound them |
 | `format` | Default `'rgba8unorm'`. Also `'r8unorm'`, `'rg8unorm'`, `'rgba8unorm-srgb'`, `'r16float'`, `'rg16float'`, `'rgba16float'` |
 | `data` | All texels, x first, then y, then slice or layer. A `Float32Array` for the float formats, bytes otherwise |
-| `mipmaps` | Default false. The levels are made on the CPU |
+| `mipmaps` | Default false. The levels are made on the CPU by a box filter, which takes every texel of an odd side too |
 | `name` | Label for diagnostics |
 
 An engine's hooks can use 127 different lists of texture shapes between them.
