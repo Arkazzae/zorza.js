@@ -786,6 +786,7 @@ export interface MaterialHook {
   /** Its surface function writes the ambient or reflection output (HookDef), which an unlit material has no terms for. */
   readonly ambient?: boolean;
   readonly reflection?: boolean;
+  readonly screenReflection?: boolean;
   readonly adjustUv?: boolean;
   readonly params: readonly HookParam[];
   /** HookDef.shared and sharedStart. */

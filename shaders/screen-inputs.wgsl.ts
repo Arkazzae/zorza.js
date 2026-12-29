@@ -64,7 +64,7 @@ function splitStudio(line: string): string {
  * gets an entry that returns its colour with what shadeSurface left behind. A fragment that does not shade (unlit, a
  * definition's) leaves zeros, which the effects read as no surface.
  */
-function wrapEntries(text: string, inputs: number, fog: boolean): string {
+function wrapEntries(text: string, inputs: number, fog: boolean, share: string): string {
   const header = /@fragment\nfn (fs_opaque|fs_mask|fs_shader_opaque|fs_shader_mask)\(([^\n]*)\) -> (@location\(0\) vec4f|Covered) \{/g;
   const fields = ['@location(0) color: vec4f', '@location(1) surface: vec4u'];
   const faded = (v: string): string => fog ? `applyFog(vec4f(${v}, 0.0), clip).rgb` : v;
@@ -72,7 +72,7 @@ function wrapEntries(text: string, inputs: number, fog: boolean): string {
   const fadedSurface = fog && (inputs & INPUT_SPECULAR) !== 0;
   const values: string[] = [fadedSurface ? `screenFadeF(screenSurfaceOut, ${faded('vec3f(1.0)')}.x)` : 'screenSurfaceOut'];
   if (inputs & INPUT_AMBIENT) { fields.push(`@location(${fields.length}) ambient: vec4f`); values.push(`vec4f(${faded('screenAmbientOut')}, 0.0)`); }
-  if (inputs & INPUT_SPECULAR) { fields.push(`@location(${fields.length}) specular: vec4f`); values.push(`vec4f(${faded('screenSpecularOut')}, 0.0)`); }
+  if (inputs & INPUT_SPECULAR) { fields.push(`@location(${fields.length}) specular: vec4f`); values.push(`vec4f(${faded(`screenSpecularOut${share}`)}, 0.0)`); }
   let covered = false;
   const wrappers: string[] = [];
   const attribute = /@\w+\([^)]*\)\s*/;
@@ -108,7 +108,10 @@ export function screenInputsWgsl(text: string, inputs: number): string {
   const surface = inputs & INPUT_SPECULAR
     ? `vec4u(screenNormalCode(N), screenPack2(s.roughness, screenF.x), screenPack2(screenF.y, screenF.z))`
     : 'vec4u(screenNormalCode(N), 0u, 0u)';
-  const factor = inputs & INPUT_SPECULAR ? '  let screenF = clamp(envBRDFApprox(f0, s.roughness, NoV) * s.occlusion, vec3f(0.0), vec3f(1.0));\n' : '';
+  // A hook's SurfaceHookIn.screenReflection takes its share from the reflectance a hit is weighted by and, in
+  // wrapEntries, from the specular light the hit replaces.
+  const share = text.includes('var<private> hookScreenReflection') ? ' * hookScreenReflection' : '';
+  const factor = inputs & INPUT_SPECULAR ? `  let screenF = clamp(envBRDFApprox(f0, s.roughness, NoV) * s.occlusion, vec3f(0.0), vec3f(1.0))${share};\n` : '';
   const out = editText(text, [
     ['\nfn shadeSurface(', `${DECLARATIONS}\nfn shadeSurface(`, 1],
     ['  var direct = vec3f(0.0);\n', `${factor}  screenSurfaceOut = ${surface};\n  var direct = vec3f(0.0);\n`, 1],
@@ -117,5 +120,5 @@ export function screenInputsWgsl(text: string, inputs: number): string {
     [/    indirect \+= [^\n]*single[^\n]*\n/g, (line: string) => `${line}    screenSpecularOut = ${line.trim().slice('indirect += '.length, -1)} * s.occlusion;\n`, 1],
     [/    return [^\n]*indirect \* s\.occlusion[^\n]*\n/g, (line: string) => `    screenAmbientOut = indirect * s.occlusion;\n${line}`, 1],
   ], 'screen inputs');
-  return wrapEntries(out, inputs, out.includes('fn applyFog('));
+  return wrapEntries(out, inputs, out.includes('fn applyFog('), share);
 }
