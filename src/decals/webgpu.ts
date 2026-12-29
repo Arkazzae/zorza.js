@@ -28,7 +28,7 @@ let extension: FrameExtension | undefined;
 /** Built at the first call: the stage constants are the browser's. */
 function decalExtension(): FrameExtension {
   return extension ??= {
-    bit: FRAME_DECALS, name: 'decals',
+    bit: FRAME_DECALS, name: 'decals', label: 'the decals',
     bindings: [
       { binding: DECAL_DATA_BINDING, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
       { binding: DECAL_MAPS_BINDING, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },

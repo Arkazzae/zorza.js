@@ -351,11 +351,12 @@ async function prepareMaterials(
   plan.cancellation.signal.throwIfAborted();
   const given = descs.map((d, k) => resolveMaterial(d, first + k));
   const textureCount = Math.max(scene.textures.length, ...added.map((t) => t.index + 1));
-  let resolved = optional.m?.fitGpu?.(given, textureCount, edits.fogSpace, edits.glassFallback, scene.volumes !== undefined, r.device, first) ?? given;
-  // As at createScene and on WebGL 2: the lobes give up their maps first, then the states theirs.
-  if (states) {
-    resolved = fitStateMaps(resolved, m => gpuTextures(m, edits.fogSpace, edits.glassFallback, scene.volumes !== undefined), r.device.limits.maxSampledTexturesPerShaderStage ?? 16, first);
-  }
+  // What a stage has left beside what decals and probes add, for the fits.
+  const room = (r.device.limits.maxSampledTexturesPerShaderStage ?? 16) - (scene.extensionTextures?.count ?? 0);
+  // The states give up occlusion and bump first, then the lobes their maps.
+  let resolved = states
+    ? fitStateMaps(given, m => gpuTextures(m, edits.fogSpace, edits.glassFallback, scene.volumes !== undefined), room, first) : given;
+  resolved = optional.m?.fitGpu?.(resolved, textureCount, edits.fogSpace, edits.glassFallback, scene.volumes !== undefined, room, first) ?? resolved;
   // Their slots: the lowest a released material gave back, then past the last slot in use.
   const free = [...edits.freeMaterialSlots].sort((a, b) => b - a);
   let next = edits.materials.length;
@@ -391,6 +392,7 @@ async function prepareMaterials(
   // In a scene a temporal view re-keyed, the added materials showing a view target take the engine's hook too.
   if (scene.unjitter !== undefined) (await import('./view-unjitter.ts')).unjitterAdded(tables, slots, resolved, scene.viewTargets, scene.unjitter);
   const hookOf = slots.map((i) => tables.hookOf[i]), hooks = r.forward.hooks.list;
+  scene.extensionTextures?.check(tables, slots, first);
   checkHookTextureBudget(resolved, hookOf, hooks, r.device.limits.maxSampledTexturesPerShaderStage ?? 16,
     gpuStockTextures(FRAME_GROUP, MATERIAL_GROUP, SPECULAR_TEXTURES, CLEARCOAT_TEXTURES, edits.fogSpace, edits.glassFallback, (scene.frameSet & FRAME_VOLUME_FADE) !== 0), first);
   const variants = forwardVariantsFor({ meshes, materials: resolved }, r.forward, edits.fogSpace, twins, edits.glassFallback, hookOf);

@@ -83,7 +83,7 @@ let extension: FrameExtension | undefined;
 /** Built at the first call: the stage constants are the browser's. */
 function probeExtension(): FrameExtension {
   return extension ??= {
-    bit: FRAME_REFLECTIONS, name: 'reflections',
+    bit: FRAME_REFLECTIONS, name: 'reflections', label: 'the reflection probes',
     bindings: [
       { binding: ROOM_DATA_BINDING, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
       { binding: ROOM_PROBES_BINDING, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },

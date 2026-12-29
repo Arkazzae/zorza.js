@@ -37,7 +37,7 @@ import { lightCount, writeLight, type LightList, type Lamped } from './lights.ts
 import { createLightList, uploadLights } from './lights-webgpu.ts';
 import {
   checkMaterialOverride, coatCode, declaresCoat, declaresOptional, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_GLASS, FEATURE_IMPOSTOR,
-  type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS, materialOptions, needsMaterialOptions, optional,
+  type ExtensionTextures, type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS, materialOptions, needsMaterialOptions, optional,
 } from './materials.ts';
 import { createMaterialDefaults, createMaterialSet, uploadMaterialParams, type MaterialDefaults } from './materials-webgpu.ts';
 import type { MeshArena } from './meshes.ts';
@@ -595,6 +595,7 @@ export interface RenderScene {
   outline?: import('./outline-pass.ts').OutlineHook | null;
   /** Group 0 of the forward variants where an extension added bindings to it (frame-extension.ts). */
   frameExtended?: { readonly layout: GPUBindGroupLayout; readonly entries: readonly GPUBindGroupEntry[] };
+  extensionTextures?: ExtensionTextures;
   firstPerson?: import('./first-person.ts').WebGpuLayer;
   readonly lightmapLayers: number;
   readonly meshCount: number;
