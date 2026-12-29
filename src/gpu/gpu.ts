@@ -40,6 +40,9 @@ export interface Gpu {
   readonly onError: ((message: string) => void) | null;
 }
 
+/** The live configurations of each canvas context, the latest last: two engines may share a canvas for a while. */
+const configured = new WeakMap<GPUCanvasContext, GPUCanvasConfiguration[]>();
+
 /** Canvas configurations use the unorm format and can opt into this compatible view. */
 export function srgbCanvasView(format: GPUTextureFormat): GPUTextureFormat {
   return format === 'bgra8unorm' ? 'bgra8unorm-srgb' : 'rgba8unorm-srgb';
@@ -225,6 +228,7 @@ export async function startGpuOn(
     const config: GPUCanvasConfiguration = { device, format, alphaMode };
     if (srgbView) config.viewFormats = [srgbCanvasView(format)];
     context.configure(config);
+    configured.set(context, [...configured.get(context) ?? [], config]);
   } catch (error) {
     device.destroy();
     return failed('configure', error);
@@ -264,6 +268,12 @@ export async function createGpu(canvas: HTMLCanvasElement | OffscreenCanvas, opt
  */
 export function destroyGpu(gpu: Gpu): void {
   gpu.device.removeEventListener('uncapturederror', gpu.onUncapturedError);
-  gpu.context.unconfigure();
+  // Two engines may share a canvas for a while (React's strict mode starts a second one and destroys the first later):
+  // the canvas stays with the latest of those that are left.
+  const rest = (configured.get(gpu.context) ?? []).filter((config) => config.device !== gpu.device);
+  configured.set(gpu.context, rest);
+  const last = rest[rest.length - 1];
+  if (last) gpu.context.configure(last);
+  else gpu.context.unconfigure();
   gpu.device.destroy();
 }

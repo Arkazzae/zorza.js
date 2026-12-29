@@ -2,6 +2,10 @@
 import { appControls, type AppControls } from './core/app-controls.ts';
 import { fail } from './core/assert.ts';
 import { createEngine, updateCamera } from './engine.ts';
+import { ENGINE_KEYS, GPU_KEYS, SCENE_KEYS } from './option-keys.ts';
+// development only {
+import { checkNames } from './core/check-names.ts';
+// } development only
 import type { Camera, CameraOptions, Engine, EngineOptions, MaterialDesc, Scene, SceneInput, SceneOptions } from './engine.ts';
 import type { NamedGeometry } from './scene-contract/content-types.ts';
 import type { Instance } from './scene/instance.ts';
@@ -36,19 +40,10 @@ function record(value: unknown, path: string): void {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`createApp3D: ${path} must be an object`);
 }
 
-// The keys createApp3D copies from each options object. `satisfies` keeps every list equal to its type's keys, so an
-// option that is added cannot be left behind: the type check fails here. A key createApp3D does not take belongs in an
-// Exclude of the type and must be refused by name.
-export const ENGINE_KEYS = {
-  backend: 1, tier: 1, knobs: 1, msaa: 1, fixedDt: 1, timestamps: 1, transparent: 1, onError: 1, gpu: 1,
-} satisfies Record<keyof EngineOptions, 1>;
-export const GPU_KEYS = { powerPreference: 1, disableFeatures: 1 } satisfies Record<keyof NonNullable<EngineOptions['gpu']>, 1>;
-export const SCENE_KEYS = {
-  volumes: 1, reserveVolumes: 1, particles: 1, irradianceGrid: 1, hooks: 1, hookShared: 1, shaders: 1, screen: 1, screenParams: 1,
-  instanceFields: 1, editable: 1, dynamicCapacity: 1, maxInstances: 1, jointCapacity: 1, maxLights: 1, shadowCasters: 1, mergeStatics: 1,
-  cutoff: 1, clusterVisibility: 1, chunkSize: 1, keepMergedSources: 1, lightCulling: 1, fog: 1, ambient: 1, environment: 1, stretch: 1,
-  lines: 1, lineHooks: 1, pickUv: 1, groups: 1,
-} satisfies Record<keyof SceneOptions, 1>;
+// The keys createApp3D copies from each options object (option-keys.ts has the engine's and the scene's). `satisfies`
+// keeps every list equal to its type's keys, so an option that is added cannot be left behind: the type check fails
+// here. A key createApp3D does not take belongs in an Exclude of the type and must be refused by name.
+export { ENGINE_KEYS, GPU_KEYS, SCENE_KEYS };
 /** What belongs in the content of engine.createScene: refused by name. */
 export const CONTENT_KEYS = {
   meshes: 1, materials: 1, textures: 1, lights: 1, statics: 1, models: 1, lightmaps: 1,
@@ -93,6 +88,11 @@ export async function createApp3D<K extends string = never>(
   if (view !== undefined) record(view, 'camera');
   if (given !== undefined) record(given, 'objects');
 
+  // development only {
+  // The snapshots below copy the known names only, so a misspelt one would be gone before the engine could refuse it.
+  checkNames(settings, ENGINE_KEYS, 'createApp3D', 'engine.', 'option');
+  if (settings.gpu !== undefined && settings.gpu !== null) checkNames(settings.gpu, GPU_KEYS, 'createApp3D', 'engine.gpu.', 'option');
+  // } development only
   // Snapshot the descriptions before requesting a device. Getters are evaluated once, including names.
   const engineOptions = snapshot<EngineOptions>(settings, ENGINE_KEYS);
   if (backend !== undefined) {
@@ -108,6 +108,9 @@ export async function createApp3D<K extends string = never>(
       if (key in setup) fail(`createApp3D: scene.${key} belongs in the content passed to engine.createScene`);
     }
   }
+  // development only {
+  if (setup) checkNames(setup, SCENE_KEYS, 'createApp3D', 'scene.', 'option');
+  // } development only
   const sceneOptions = setup && snapshot(setup, SCENE_KEYS);
   const cameraOptions = view && snapshot(view, CAMERA_KEYS);
   const names = Object.keys(given ?? {}) as K[];
@@ -120,6 +123,9 @@ export async function createApp3D<K extends string = never>(
     const { geometry, material } = item;
     record(geometry, `objects.${name}.geometry`);
     record(material, `objects.${name}.material`);
+    // development only {
+    checkNames(material, MATERIAL_KEYS, `createApp3D: objects.${name}.material`);
+    // } development only
     const shape = snapshot<NamedGeometry & { name?: string }>(geometry, GEOMETRY_KEYS);
     const surface = snapshot(material, MATERIAL_KEYS);
     if ((shape.name !== undefined && shape.name !== name) || (surface.name !== undefined && surface.name !== name)) {

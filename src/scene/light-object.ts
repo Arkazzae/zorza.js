@@ -17,6 +17,9 @@ import type { LightDesc, LightKind } from '../scene-contract/content-types.ts';
 import { LiveVector } from './instance-transform.ts';
 import { checkLightName, closestNames } from './instance-transform.ts';
 import type { SceneNode, Tags } from './groups.ts';
+// development only {
+import { checkLightNames } from './light-names.ts';
+// } development only
 
 /** The largest finite float32. */
 const F32_MAX = 3.4028234663852886e38;
@@ -447,6 +450,9 @@ function defineName(root: LightRoot, name: string): void {
 /** Scene.addLight: writes `desc` into the first free slot and returns its Light. */
 export function addLight(root: LightRoot, desc: LightDesc): Light {
   if (desc === null || typeof desc !== 'object') fail('addLight: expected a light description');
+  // development only {
+  checkLightNames(desc, 'addLight');
+  // } development only
   const name = desc.name ?? null;
   if (name !== null) {
     checkLightName(name, 'addLight');

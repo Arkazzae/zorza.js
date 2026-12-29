@@ -44,10 +44,14 @@ test('every field the types have passes, at each of the four places', () => {
 });
 
 test('the production build holds neither the check nor its text', () => {
-  const source = readFileSync(new URL('../../src/render/material-options.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes('unknown field'), 'the development source has the check');
-  const production = stripDevelopmentOnly(source, 'src/render/material-options.ts');
-  for (const text of ['unknown field', 'checkMaterialFields', 'MATERIAL_FIELDS', 'baseColorFactor', 'did you mean']) {
-    assert.ok(!production.includes(text), `production keeps ${text}`);
+  // The check is in two files: the material's lists here, the comparison and the message in core/check-names.ts.
+  for (const [file, has, texts] of [
+    ['src/render/material-options.ts', 'MATERIAL_FIELDS', ['checkNames', 'checkMaterialFields', 'MATERIAL_FIELDS']],
+    ['src/core/check-names.ts', 'did you mean', ['baseColorFactor', 'did you mean']],
+  ] as const) {
+    const source = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+    assert.ok(source.includes(has), `the development source of ${file} has the check`);
+    const production = stripDevelopmentOnly(source, file);
+    for (const text of texts) assert.ok(!production.includes(text), `production keeps ${text}`);
   }
 });

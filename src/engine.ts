@@ -276,6 +276,11 @@ export type {
 } from './scene/groups.ts';
 
 import type { ModelInstance, SceneModels } from './engine-models.ts';
+// development only {
+import { checkNames } from './core/check-names.ts';
+import { ENGINE_KEYS, GPU_KEYS, SCENE_KEYS } from './option-keys.ts';
+import { checkLightNames } from './scene/light-names.ts';
+// } development only
 export type { ModelInstance, ModelJoint } from './engine-models.ts';
 export type { PlayOptions as ClipPlayOptions, StopOptions, AnimEvent } from './anim/player.ts';
 
@@ -620,8 +625,16 @@ export interface Engine {
   readonly destroyed: boolean;
 }
 
-function destroyedScene(what: string): never {
-  return fail(`${what}: the scene was destroyed`);
+// development only {
+/** The engines on each canvas, oldest first: the last one holds it. */
+const holders = new WeakMap<object, object[]>();
+// } development only
+
+/** A live scene has `destroyed === false`: anything else is a destroyed one, or no scene (a promise, mostly). */
+function checkScene(what: string, scene: Scene | null | undefined): void {
+  if (scene?.destroyed === false) return;
+  if (scene?.destroyed) fail(`${what}: the scene was destroyed`);
+  fail(`${what}: expected a Scene; did you await engine.createScene()?`);
 }
 
 /** What a live engine's methods reach; destroy() sets it to null. */
@@ -678,6 +691,10 @@ function hasNames(content: NamedContent): boolean {
  */
 export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions = {}): Promise<Engine> {
   checkOptions(options, 'createEngine');
+  // development only {
+  checkNames(options, ENGINE_KEYS, 'createEngine', '', 'option');
+  if (options.gpu !== undefined && options.gpu !== null) checkNames(options.gpu, GPU_KEYS, 'createEngine', 'gpu.', 'option');
+  // } development only
   if (options.onError !== undefined && typeof options.onError !== 'function') fail('createEngine: onError must be a function');
   const fixedDt = options.fixedDt === undefined ? 0 : options.fixedDt;
   if (!Number.isFinite(fixedDt) || fixedDt < 0) fail('createEngine: fixedDt must be finite and nonnegative');
@@ -706,6 +723,13 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     // The WebGL 2 renderer draws into its own targets and writes the canvas once, in the output pass.
     glAttributes: { alpha: transparent, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false },
   });
+  // development only {
+  // The later engine holds a canvas that two share: the older one's frames are refused while it does.
+  const claim = {}, claimed = holders.get(canvas) ?? [];
+  holders.set(canvas, claimed);
+  claimed.push(claim);
+  const unclaim = (): void => { claimed.splice(claimed.indexOf(claim), 1); };
+  // } development only
   let backend: RenderBackend;
   try {
     own?.checkKnobLimits(options.knobs!, opened);
@@ -716,6 +740,9 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     // A failed start-up keeps no device and lets go of the context (gpu.ts is loaded: it started the device).
     if (opened.gpu) (await import('./gpu/gpu.ts')).destroyGpu(opened.gpu);
     else opened.glModule.destroyGl(opened.gl);
+    // development only {
+    unclaim();
+    // } development only
     throw e;
   }
   const stats = backend.stats;
@@ -816,9 +843,30 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     return t0;
   };
 
+  // development only {
+  let refused = false, sizeless = 0;
+  /** What a frame checks of the canvas in the development copy; true when nothing may be drawn. */
+  const unusableCanvas = (what: string): boolean => {
+    const canvas = st!.canvas as Partial<HTMLCanvasElement>;
+    if (sizeless >= 0) {
+      if (canvas.clientWidth !== 0 && canvas.clientHeight !== 0) sizeless = -1;
+      else if (++sizeless === 60) console.warn('zorzajs: the canvas still has no size after 60 frames; give it a width and a height in CSS');
+    }
+    if (claimed[claimed.length - 1] === claim) return (refused = false);
+    if (!refused) {
+      refused = true;
+      fail(`${what}: another engine took this canvas after this one; destroy the older engine, or give each engine its own canvas`);
+    }
+    return true;
+  };
+  // } development only
+
   const frame = (scene: Scene, camera: Camera, now: number, update?: (dt: number, time: number) => void): void => {
     if (st === null) destroyedEngine('frame');
-    if (scene.destroyed) destroyedScene('frame');
+    checkScene('frame', scene);
+    // development only {
+    if (unusableCanvas('frame')) return;
+    // } development only
     const r = st.backend;
     follow?.apply();
     if (!st || scene.destroyed) return;
@@ -848,7 +896,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
 
   const prepareViews = async (scene: Scene, views: readonly CameraView[]): Promise<ViewList> => {
     if (st === null) destroyedEngine('prepareViews');
-    if (scene.destroyed) destroyedScene('prepareViews');
+    checkScene('prepareViews', scene);
     const { createEngineViews } = await import('./engine-views.ts');
     if (st === null || scene.destroyed) fail('prepareViews: the engine or the scene was destroyed while the views were prepared');
     cameraViews ??= createEngineViews(() => st?.backend ?? null, clock, time, syncMemory, advanceScene);
@@ -857,8 +905,11 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
 
   const frameViews = (scene: Scene, list: ViewList, now: number, update?: (dt: number, time: number) => void): void => {
     if (st === null) destroyedEngine('frameViews');
-    if (scene.destroyed) destroyedScene('frameViews');
+    checkScene('frameViews', scene);
     if (cameraViews === null) fail('frameViews: the view list was released, or is not this engine\'s');
+    // development only {
+    if (unusableCanvas('frameViews')) return;
+    // } development only
     follow?.apply();
     if (!st || scene.destroyed) return;
     const rendered = cameraViews.frameViews(scene, list, now, update);
@@ -1042,7 +1093,13 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
           }
         }
         if (sceneOptions.lightCulling !== undefined) checkLightCulling(sceneOptions.lightCulling);
+        // development only {
+        checkNames(sceneOptions, SCENE_KEYS, 'createScene', '', 'option');
+        // } development only
       }
+      // development only {
+      for (const [name, light] of Object.entries(content?.lights ?? {})) checkLightNames(light, `createScene: light ${name}`);
+      // } development only
       // The environment counts as used from this call on, before anything below awaits (code, a pack's content, the
       // backend's own modules): a game that destroys it right after the call gets the error a live scene gives. The
       // build takes its own count; this one goes when the build has ended, whatever the way.
@@ -1076,7 +1133,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     },
     start(scene, camera, update, after) {
       if (st === null) destroyedEngine('start');
-      if (scene.destroyed) destroyedScene('start');
+      checkScene('start', scene);
       loopScene = scene; loopCamera = camera; loopUpdate = update; loopAfter = after;
       if (running) return;
       running = true;
@@ -1094,6 +1151,9 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       // Scenes first: their release needs the renderer.
       for (const scene of [...scenes]) scene.destroy();
       st = null;
+      // development only {
+      unclaim();
+      // } development only
       view.resized = undefined;
       view.device = undefined;
       viewports.delete(engine);

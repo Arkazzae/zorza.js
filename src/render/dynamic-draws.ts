@@ -1313,10 +1313,19 @@ function listItem(set: DynamicSet, it: number): void {
   set.listOps += sc - s;
 }
 
+/** The scene's mesh names, by name, and those of the meshes edits added, by arena index. */
+export type MeshNames = ReadonlyMap<string, number> & { added?: Map<number, string> };
+
+/** The name of `mesh` among the arena's `names` for a message, as ' (name)', or nothing for a mesh without one. */
+function meshName(names: MeshNames | null | undefined, mesh: number): string {
+  const name = names?.added?.get(mesh) ?? [...names ?? []].find(([, i]) => i === mesh)?.[0];
+  return name === undefined ? '' : ` (${name})`;
+}
+
 /** Load-time checks of a spawn and its signature bucket (cached per mesh when it keeps its own materials). */
 function checkSpawn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, mesh: number, mats: readonly number[] | undefined): number {
   if (!(mesh >= 0 && mesh < arena.submeshCount.length)) fail(`spawn: mesh ${mesh} out of range`);
-  if (arena.uploaded[mesh] === 0) fail(`spawn: mesh ${mesh} was merged into static geometry and not uploaded (set SceneOptions.keepMergedSources)`);
+  if (arena.uploaded[mesh] === 0) fail(`spawn: mesh ${mesh}${meshName(arena.names, mesh)} was merged into static geometry and not uploaded (set SceneOptions.keepMergedSources)`);
   const subs = arena.submeshCount[mesh];
   if (subs > MAX_SUBMESHES) fail(`spawn: mesh ${mesh} has ${subs} submeshes (dynamic instances support ${MAX_SUBMESHES})`);
   // The dynamic sort key packs geometry and texture set into 16 and 10 bits.
@@ -1968,13 +1977,9 @@ export function setMirrored(set: DynamicSet, h: number, mirrored: number): void 
   set.epoch++;
 }
 
-/** The scene's mesh names, by name, and those of the meshes edits added, by arena index. */
-export type MeshNames = ReadonlyMap<string, number> & { added?: Map<number, string> };
-
 export function checkUniformMeshScale(mesh: number, names: MeshNames | null, sx: number, sy: number, sz: number): void {
   if (sx === sy && sy === sz && sx >= 0) return;
-  const name = names === null ? undefined : names.added?.get(mesh) ?? [...names].find(([, i]) => i === mesh)?.[0];
-  fail(`setScale: (${sx}, ${sy}, ${sz}) on an instance of mesh ${mesh}${name !== undefined ? ` (${name})` : ''}: unequal or negative components need stretch: true on the mesh`);
+  fail(`setScale: (${sx}, ${sy}, ${sz}) on an instance of mesh ${mesh}${meshName(names, mesh)}: unequal or negative components need stretch: true on the mesh`);
 }
 
 /**
