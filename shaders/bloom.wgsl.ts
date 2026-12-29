@@ -27,9 +27,10 @@ ${upsample9}
 // Scene (rendered sub-rectangle) → bloom mip 0.
 @fragment
 fn fs_bloom_first(v: FullscreenOut) -> @location(0) vec4f {
-  // Non-finite scene values (a NaN from a degenerate normal, say) would spread over the whole chain.
+  // Non-finite scene values (a NaN from a degenerate normal, say) would spread over the whole chain, and from it into
+  // the auto exposure's state. A NaN fails both comparisons and an infinity the second (examples/history-check).
   let c = down13(v.uv * post.sceneUv.xy, post.bloom.zw, post.sceneUv.zw, true);
-  let safe = select(vec3f(0.0), min(c, vec3f(65000.0)), (c == c) & (c >= vec3f(0.0)));
+  let safe = select(vec3f(0.0), min(c, vec3f(65000.0)), (c >= vec3f(0.0)) & (c < vec3f(3e38)));
   return vec4f(safe, 1.0);
 }
 

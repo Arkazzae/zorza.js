@@ -38,6 +38,10 @@ fn luma(c: vec3f) -> f32 {
   return dot(c, vec3f(0.2126, 0.7152, 0.0722));
 }
 
+// NaN or infinity, by the bits: a compiler may take comparisons to mean there is none. Such a texel is read as 0.
+fn sound(v: vec4f) -> bool { return all((bitcast<vec4u>(v) & vec4u(0x7f800000u)) != vec4u(0x7f800000u)); }
+fn kept(v: vec4f) -> vec4f { return select(vec4f(0.0), v, sound(v)); }
+
 @fragment
 fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   // A low-resolution raster is jittered in source pixels. Gather at the output pixel's
@@ -58,10 +62,10 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
     let b = clamp(a + 1, vec2i(0), hi);
     let l = clamp(a, vec2i(0), hi);
     let f = fract(pos - 0.5);
-    let q0 = textureLoad(currentTex, l, 0);
-    let q1 = textureLoad(currentTex, vec2i(b.x, l.y), 0);
-    let q2 = textureLoad(currentTex, vec2i(l.x, b.y), 0);
-    let q3 = textureLoad(currentTex, b, 0);
+    let q0 = kept(textureLoad(currentTex, l, 0));
+    let q1 = kept(textureLoad(currentTex, vec2i(b.x, l.y), 0));
+    let q2 = kept(textureLoad(currentTex, vec2i(l.x, b.y), 0));
+    let q3 = kept(textureLoad(currentTex, b, 0));
     let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
     let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
     let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
@@ -80,8 +84,11 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
         cr += textureSampleLevel(currentTex, linearSampler, vec2f(tx[i], ty[j]), 0.0) * (wx[i] * wy[j]);
       }
     }
-    c = clamp(cr, min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3)));
+    c = select(c, clamp(cr, min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3))), sound(cr));
   }
+  // A colour that is not finite does not enter the history: what the history holds is shown instead.
+  let lost = !sound(c);
+  c = kept(c);
   if (taa.prev.w > 0.5) {
     return c;
   }
@@ -100,7 +107,7 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   for (var dy = -1; dy <= 1; dy++) {
     for (var dx = -1; dx <= 1; dx++) {
       let q = clamp(p + vec2i(dx, dy), vec2i(0), hi);
-      let s = textureLoad(currentTex, q, 0);
+      let s = kept(textureLoad(currentTex, q, 0));
       let y = toYCoCg(s.rgb);
       m1 += y;
       m2 += y * y;
@@ -157,7 +164,9 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   }
   let lo = vec2f(0.5) / taa.rect.zw;
   let uvHi = (taa.prev.xy - 0.5) / taa.rect.zw;
-  let h = textureSampleLevel(historyTex, linearSampler, clamp(prev / taa.rect.zw, lo, uvHi), 0.0);
+  var h = textureSampleLevel(historyTex, linearSampler, clamp(prev / taa.rect.zw, lo, uvHi), 0.0);
+  // A history that is not finite is not used: it would never leave.
+  if (!sound(h)) { h = c; }
   // 4: clip toward the pixel's own colour, into mean ± GAMMA · deviation widened to hold it, after taking back what the
   // scene colour format's rounding of blue can explain of the history's chroma past the box (taa-math.ts step 4).
   let mean = m1 / 9.0;
@@ -181,7 +190,7 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
         let q = clamp(p + vec2i(x, y), vec2i(0), hi);
         inside = inside && textureLoad(velocityTex, q, 0).x == PANEL;
         let uv = (prev + vec2f(f32(x), f32(y)) * (2.0 / 3.0)) / taa.rect.zw;
-        before += toYCoCg(textureSampleLevel(historyTex, linearSampler, clamp(uv, lo, uvHi), 0.0).rgb).x;
+        before += toYCoCg(kept(textureSampleLevel(historyTex, linearSampler, clamp(uv, lo, uvHi), 0.0)).rgb).x;
       }
     }
     before *= 0.25;
@@ -205,6 +214,7 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   }
   let hc = fromYCoCg(cy + d * t);
   let ha = clamp(h.a, amin, amax);
+  if (lost) { alpha = 0.0; }
   // 5: blend, each side weighted by 1 / (1 + luma).
   let wc = alpha / (1.0 + luma(c.rgb));
   let wh = (1.0 - alpha) / (1.0 + luma(hc));

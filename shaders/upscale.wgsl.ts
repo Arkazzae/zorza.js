@@ -119,6 +119,10 @@ fn luma(c: vec3f) -> f32 {
   return dot(c, vec3f(0.2126, 0.7152, 0.0722));
 }
 
+// NaN or infinity, by the bits (taa.wgsl.ts): a sample that has one is read as 0 and given no weight.
+fn sound(v: vec4f) -> bool { return all((bitcast<vec4u>(v) & vec4u(0x7f800000u)) != vec4u(0x7f800000u)); }
+fn kept(v: vec4f) -> vec4f { return select(vec4f(0.0), v, sound(v)); }
+
 fn load(p: vec2i) -> vec4f {
   return textureLoad(currentTex, clamp(p, vec2i(0), vec2i(up.rect.xy) - 1), 0);
 }
@@ -138,13 +142,13 @@ fn spatial(pos: vec2f) -> vec4f {
   var c = vec4f(0.0);
   for (var y = 0; y < 4; y++) {
     for (var x = 0; x < 4; x++) {
-      c += load(a + vec2i(x - 1, y - 1)) * (wx[x] * wy[y]);
+      c += kept(load(a + vec2i(x - 1, y - 1))) * (wx[x] * wy[y]);
     }
   }
-  let q0 = load(a);
-  let q1 = load(a + vec2i(1, 0));
-  let q2 = load(a + vec2i(0, 1));
-  let q3 = load(a + vec2i(1, 1));
+  let q0 = kept(load(a));
+  let q1 = kept(load(a + vec2i(1, 0)));
+  let q2 = kept(load(a + vec2i(0, 1)));
+  let q3 = kept(load(a + vec2i(1, 1)));
   return clamp(c, min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3)));
 }
 
@@ -168,7 +172,8 @@ fn historyAt(pos: vec2f) -> vec4f {
       c += textureSampleLevel(historyTex, linearSampler, clamp(vec2f(tx[i], ty[j]), lo, hi) / size, 0.0) * (cx[i] * cy[j]);
     }
   }
-  return max(c, vec4f(0.0));
+  // A history that is not finite says so with a negative alpha.
+  return select(vec4f(-1.0), max(c, vec4f(0.0)), sound(c));
 }
 
 fn tone(y: f32) -> f32 { return y / (1.0 + y); }
@@ -195,11 +200,12 @@ fn cs_accumulate(@builtin(global_invocation_id) id: vec3u) {
   for (var dy = -1; dy <= 1; dy++) {
     for (var dx = -1; dx <= 1; dx++) {
       let q = k + vec2i(dx, dy);
-      let s = load(q);
+      let raw = load(q);
+      let s = kept(raw);
       // Where this texel's sample lies, in output pixels from the output pixel's centre.
       let d = (vec2f(q) + 0.5 - up.jitter.xy - p) * ratio;
       let inside = all(q >= vec2i(0)) && all(q < vec2i(size));
-      let w = select(0.0, exp(-${float(UPSCALE_KERNEL)} * dot(d, d)), inside);
+      let w = select(0.0, exp(-${float(UPSCALE_KERNEL)} * dot(d, d)), inside && sound(raw));
       total += w;
       sum += s * w;
       if (dx == 0 && dy == 0) { nearWeight = w; }
@@ -237,9 +243,10 @@ fn cs_accumulate(@builtin(global_invocation_id) id: vec3u) {
     textureStore(metaOut, o, vec4u(packMeta(weight, life, tone(centre)), 0u, 0u, 0u));
     return;
   }
-  let current = select(load(k), sum / max(total, 1.0e-6), total > 1.0e-4);
+  let current = select(kept(load(k)), sum / max(total, 1.0e-6), total > 1.0e-4);
   let prevPixel = before * up.prev.zw;
-  let h = historyAt(prevPixel);
+  var h = historyAt(prevPixel);
+  if (h.a < 0.0) { h = current; }
   let word = textureLoad(metaTex, clamp(vec2i(prevPixel), vec2i(0), vec2i(up.prev.zw) - 1), 0).r;
   let stored = f32(word & 0xffffu) / 65535.0 * RANGE;
   var life = f32((word >> 16u) & 255u) / 255.0;
@@ -272,9 +279,9 @@ fn cs_accumulate(@builtin(global_invocation_id) id: vec3u) {
     var then3 = 0.0;
     for (var y = -1; y <= 1; y++) {
       for (var x = -1; x <= 1; x++) {
-        now += toYCoCg(load(k + apart * vec2i(x, y)).rgb).x;
+        now += toYCoCg(kept(load(k + apart * vec2i(x, y))).rgb).x;
         let at = clamp(middle + vec2f(f32(x * apart), f32(y * apart)) * ratio, vec2f(0.5), up.prev.zw - 0.5);
-        then3 += toYCoCg(textureSampleLevel(historyTex, linearSampler, at / extent, 0.0).rgb).x;
+        then3 += toYCoCg(kept(textureSampleLevel(historyTex, linearSampler, at / extent, 0.0)).rgb).x;
       }
     }
     let change = abs(then3 - now) / (then3 + now + 0.9);
