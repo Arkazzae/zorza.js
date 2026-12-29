@@ -3,7 +3,7 @@
 > [!WARNING]
 > `zorzajs/navigation` is experimental in 0.9.0. Its names and options may change in a later minor release.
 
-`zorzajs/navigation` walks one character to a goal across a level: round walls, up ramps and through doors. It does not build the mesh it walks on, and it does not keep several characters apart. The calls are in the [reference](../reference/api/navigation.md).
+`zorzajs/navigation` walks one character to a goal across a level: round walls, up ramps and through doors. It takes jumps and ladders that you name. It does not build the mesh it walks on, and it does not keep several characters apart. The calls are in the [reference](../reference/api/navigation.md).
 
 ```ts
 import { createNavMesh, RouteFinder, RouteFollower } from 'zorzajs/navigation';
@@ -69,5 +69,29 @@ mesh.setDoorClosed('gate', true);   // add the door's collider at the same time
 An edge belongs to one door at most.
 
 A follower on its way through the gate takes another route on its next step. `follower.reachable` turns false when there is none, and `follower.stuck` turns true when something the mesh does not know of blocks the character.
+
+## Jumps, drops and ladders
+
+A link joins two points that are not walked between, one way. The follower stops at its start; the game plays the move and calls `finishLink()`.
+
+```ts
+const mesh = createNavMesh({ vertices, polygons, links: [{ from: [4, 0, 1], to: [6, 0, 1], kind: 'jump' }] });
+
+// In the fixed update, before follower.step(dt):
+if (follower.link >= 0 && !jumping) startJump(mesh.links[follower.link].to);
+// When the jump has landed:
+follower.finishLink();
+```
+
+## Different ways for different walkers
+
+Give polygons an area, such as 1 for mud, and weigh the areas for each walker. A higher number is avoided more. Link kinds are weighed the same way, and `Infinity` forbids one.
+
+```ts
+const mesh = createNavMesh({ vertices, polygons, areas, links });
+const follower = new RouteFollower(character, finder, { speed: 3, costs: { areas: [1, 4], links: new Map([['ladder', Infinity]]) } });
+```
+
+The [reference](../reference/api/navigation.md#weighing-areas-and-links) says how exact a weighed route is and what it costs.
 
 The [check page](../../examples/route-finding-check/) shows a room with two doors.

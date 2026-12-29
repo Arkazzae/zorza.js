@@ -76,7 +76,7 @@ src/
   physics2d/ deterministic XY rigid bodies, contacts, sensors, queries, and CCD
   cloth/     the optional `zorzajs/cloth` entry: nets of points stepped as the bodies are (XPBD), each point a joint of
              a skinned mesh (type imports of physics and the engine). The engine never imports it
-  navigation/ the optional `zorzajs/navigation` entry (experimental): shortest routes over a prepared navigation mesh
+  navigation/ the optional `zorzajs/navigation` entry (experimental): cheapest routes over a prepared mesh with links
              and a follower that walks a character controller (type import of physics only). The engine never imports it
   audio/     Web Audio buses, voices, spatializer, music, dialogue, reverbs, occlusion
   input/     frame-snapshotted devices, action maps, look, touch, gestures, picking, replay

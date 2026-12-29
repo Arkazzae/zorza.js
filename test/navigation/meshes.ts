@@ -229,3 +229,183 @@ export function gridSearch(w: number, h: number, blocked: Uint8Array): (start: A
     }
   };
 }
+
+export interface ReferenceLink { readonly from: ArrayLike<number>; readonly to: ArrayLike<number>; readonly cost: number }
+
+export interface WeightedSpec {
+  /** By area, the cost of a metre. */
+  readonly weights: readonly number[];
+  readonly spacing: number;
+  readonly links?: readonly ReferenceLink[];
+  readonly closed?: readonly (readonly number[])[];
+}
+
+/**
+ * The reference for weighted routes with links: a plain Dijkstra search over the corners a wall sticks into, the
+ * vertices where areas meet, the points that split each edge between two areas into equal parts no longer than
+ * `spacing`, and the ends of the links. Two nodes are
+ * joined when polygons that follow one another through open edges cover the straight segment, at the length of each of
+ * its pieces times the cheapest weight of the polygons covering that piece. It shares nothing with the code under test but the data form. It returns the cost and, for a
+ * list of x, y, z points, the cost of walking them.
+ */
+export function weightedSearch(data: NavMeshData, spec: WeightedSpec): {
+  search(start: ArrayLike<number>, goal: ArrayLike<number>): number;
+  segment(a: ArrayLike<number>, b: ArrayLike<number>): number;
+} {
+  const v = data.vertices, areas = data.areas ?? [];
+  const polygons = (data.polygons as number[][]).map((poly) => {
+    let area = 0;
+    poly.forEach((a, i) => {
+      const b = poly[(i + 1) % poly.length];
+      area += v[a * 3] * v[b * 3 + 2] - v[b * 3] * v[a * 3 + 2];
+    });
+    return area > 0 ? poly : [...poly].reverse();
+  });
+  const weight = (p: number): number => spec.weights[areas[p] ?? 0] ?? 1;
+  const key = (a: number, b: number): string => a < b ? `${a},${b}` : `${b},${a}`;
+  const shut = new Set((spec.closed ?? []).map(([a, b]) => key(a, b)));
+  const sides = new Map<string, number[]>(), ends = new Map<string, [number, number]>();
+  polygons.forEach((poly, p) => poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length], k = key(a, b);
+    ends.set(k, [a, b]);
+    if (!shut.has(k)) sides.set(k, [...sides.get(k) ?? [], p]);
+  }));
+  const around: number[][] = polygons.map(() => []);
+  const fans = new Map<number, Map<number, number>>();
+  for (const [p, poly] of polygons.entries()) for (const a of poly) {
+    if (!fans.has(a)) fans.set(a, new Map());
+    fans.get(a)!.set(p, p);
+  }
+  const root = (fan: Map<number, number>, p: number): number => fan.get(p) === p ? p : root(fan, fan.get(p)!);
+  for (const [k, both] of sides) {
+    if (both.length < 2) continue;
+    const [p, q] = both;
+    around[p].push(q);
+    around[q].push(p);
+    for (const end of ends.get(k)!) { const fan = fans.get(end)!; fan.set(root(fan, p), root(fan, q)); }
+  }
+
+  const inside = (p: number, ax: number, az: number, bx: number, bz: number): [number, number] | null => {
+    let t0 = 0, t1 = 1;
+    const poly = polygons[p];
+    for (let i = 0; i < poly.length; i++) {
+      const c = poly[i] * 3, d = poly[(i + 1) % poly.length] * 3;
+      const ex = v[d] - v[c], ez = v[d + 2] - v[c + 2], length = Math.hypot(ex, ez);
+      const sa = (ex * (az - v[c + 2]) - ez * (ax - v[c])) / length, sb = (ex * (bz - v[c + 2]) - ez * (bx - v[c])) / length;
+      if (sa < -1e-9 && sb < -1e-9) return null;
+      if (sa < -1e-9) t0 = Math.max(t0, (-1e-9 - sa) / (sb - sa));
+      else if (sb < -1e-9) t1 = Math.min(t1, (sa + 1e-9) / (sa - sb));
+    }
+    return t0 <= t1 ? [t0, t1] : null;
+  };
+  interface Node { readonly x: number; readonly z: number; readonly polygons: readonly number[] }
+  /**
+   * The polygons met walking from a towards b through open edges, and whether the walk gets there. Only forwards: a
+   * polygon met later cannot begin earlier.
+   */
+  const walk = (a: Node, b: Node, met: Set<number>): boolean => {
+    const todo: number[] = [];
+    const visit = (p: number, from: number, to: number): void => {
+      const part = inside(p, a.x, a.z, b.x, b.z);
+      if (met.has(p) || !part || part[0] > to + 1e-7 || part[1] < from - 1e-7 || part[0] < from - 1e-7) return;
+      met.add(p);
+      todo.push(p);
+    };
+    for (const p of a.polygons) visit(p, 0, 0);
+    let reached = false;
+    const last = new Set(b.polygons);
+    while (todo.length > 0) {
+      const p = todo.pop()!;
+      const part = inside(p, a.x, a.z, b.x, b.z)!;
+      if (part[1] >= 1 - 1e-7 && last.has(p)) reached = true;
+      for (const q of around[p]) visit(q, part[0], part[1]);
+    }
+    return reached;
+  };
+  /**
+   * The weighed length from a to b, or Infinity when the segment is not on open floor all the way. A polygon counts
+   * only when walks from both ends meet it: along a closed edge, one walk alone also gets the floor on the far side,
+   * which leads to the other side of the end.
+   */
+  const cost = (a: Node, b: Node): number => {
+    const ahead = new Set<number>(), back = new Set<number>();
+    if (!walk(a, b, ahead) || !walk(b, a, back)) return Infinity;
+    const parts: [number, number, number][] = [];
+    for (const p of ahead) if (back.has(p)) parts.push([...inside(p, a.x, a.z, b.x, b.z)!, weight(p)]);
+    const cuts = [...new Set([0, 1, ...parts.flatMap(([t0, t1]) => [t0, t1])])].sort((p, q) => p - q);
+    let sum = 0;
+    for (let i = 1; i < cuts.length; i++) {
+      const middle = (cuts[i] + cuts[i - 1]) / 2;
+      let w = Infinity;
+      for (const [t0, t1, own] of parts) if (middle >= t0 && middle <= t1) w = Math.min(w, own);
+      if (w === Infinity) return Infinity;
+      sum += (cuts[i] - cuts[i - 1]) * w;
+    }
+    return sum * Math.hypot(a.x - b.x, a.z - b.z);
+  };
+  const point = (at: ArrayLike<number>): Node => {
+    const x = at[0], z = at[2], list: number[] = [];
+    for (let p = 0; p < polygons.length; p++) if (inside(p, x, z, x, z)) list.push(p);
+    return { x, z, polygons: list };
+  };
+  const nodes: Node[] = [];
+  for (const [a, fan] of fans) {
+    const groups = new Map<number, number[]>();
+    for (const p of fan.keys()) groups.set(root(fan, p), [...groups.get(root(fan, p)) ?? [], p]);
+    for (const list of groups.values()) {
+      // The vertices a path can be told to bend at: where the areas around differ, or a wall juts into the floor.
+      let angle = 0, wall = false;
+      for (const p of list) {
+        const poly = polygons[p], i = poly.indexOf(a), from = poly[(i + 1) % poly.length], to = poly[(i + poly.length - 1) % poly.length];
+        angle += Math.abs(Math.atan2(
+          (v[from * 3] - v[a * 3]) * (v[to * 3 + 2] - v[a * 3 + 2]) - (v[from * 3 + 2] - v[a * 3 + 2]) * (v[to * 3] - v[a * 3]),
+          (v[from * 3] - v[a * 3]) * (v[to * 3] - v[a * 3]) + (v[from * 3 + 2] - v[a * 3 + 2]) * (v[to * 3 + 2] - v[a * 3 + 2]),
+        ));
+        if (sides.get(key(a, from))?.length !== 2 || sides.get(key(a, to))?.length !== 2) wall = true;
+      }
+      if (new Set(list.map((p) => areas[p] ?? 0)).size > 1 || (wall && angle > Math.PI + 1e-9)) {
+        nodes.push({ x: v[a * 3], z: v[a * 3 + 2], polygons: list });
+      }
+    }
+  }
+  for (const [k, both] of sides) {
+    if (both.length < 2 || (areas[both[0]] ?? 0) === (areas[both[1]] ?? 0)) continue;
+    const [a, b] = ends.get(k)!;
+    const n = Math.ceil(Math.hypot(v[b * 3] - v[a * 3], v[b * 3 + 2] - v[a * 3 + 2]) / spec.spacing);
+    for (let i = 1; i < n; i++) {
+      nodes.push({ x: v[a * 3] + (v[b * 3] - v[a * 3]) * i / n, z: v[a * 3 + 2] + (v[b * 3 + 2] - v[a * 3 + 2]) * i / n, polygons: both });
+    }
+  }
+  const links: [number, number, number][] = (spec.links ?? []).map((link) => {
+    nodes.push(point(link.from), point(link.to));
+    return [nodes.length - 2, nodes.length - 1, link.cost];
+  });
+  // A link's end is no place to bend: a path walks to a start only to take the link, and sets out from its end.
+  const starts = new Set(links.map((l) => l[0])), outlets = new Set(links.map((l) => l[1]));
+  const edges: [number, number][][] = nodes.map(() => []);
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      const d = cost(nodes[i], nodes[j]);
+      if (d === Infinity) continue;
+      if (!starts.has(i) && !outlets.has(j)) edges[i].push([j, d]);
+      if (!starts.has(j) && !outlets.has(i)) edges[j].push([i, d]);
+    }
+  }
+  for (const [from, to, price] of links) edges[from].push([to, price]);
+  return {
+    segment: (a, b) => cost(point(a), point(b)),
+    search(start, goal) {
+      const from = point(start), to = point(goal);
+      let best = cost(from, to);
+      const reach = nodes.map((n, i) => outlets.has(i) ? Infinity : cost(from, n)), done = new Set<number>();
+      for (;;) {
+        let at = -1;
+        for (let i = 0; i < nodes.length; i++) if (!done.has(i) && reach[i] < (at < 0 ? Infinity : reach[at])) at = i;
+        if (at < 0 || reach[at] >= best) return best;
+        done.add(at);
+        if (!starts.has(at)) best = Math.min(best, reach[at] + cost(nodes[at], to));
+        for (const [j, d] of edges[at]) reach[j] = Math.min(reach[j], reach[at] + d);
+      }
+    },
+  };
+}
