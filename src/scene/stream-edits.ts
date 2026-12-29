@@ -57,7 +57,7 @@ export interface StreamPlacement {
 export interface EditStreamTargetOptions {
   /** The first group id the target takes; it uses ids upward from here (default 2³⁰). Keep the game's groups below it. */
   readonly firstGroup?: number;
-  /** Milliseconds of CPU work per slice for each edit (CommitOptions.budgetMs). */
+  /** Milliseconds of CPU work each edit may take of a frame (CommitOptions.budgetMs). */
   readonly budgetMs?: number;
   /** When a release of a region's level is staged: despawn the dynamic instances the game made from it. */
   readonly beforeRelease?: (region: number, level: number) => void;

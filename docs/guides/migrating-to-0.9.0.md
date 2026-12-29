@@ -71,5 +71,6 @@ A replay differs from 0.8.2 in a world with a triangle mesh, a heightfield, or a
 
 | 0.8.2 | 0.9.0 |
 | --- | --- |
+| Slices of an edit follow each other, so frames wait however small `budgetMs` is | One slice for each frame the engine draws, so a small `budgetMs` publishes later. Raise it on a loading screen. |
 | The 3D engine on WebGL 2 needs 16 fragment texture units | It starts with [6](../start/requirements.md#texture-units-on-webgl-2), and a material with a colour map needs 7. Other maps that do not fit are left out in a fixed order and reported through `onError`. |
 | `engine.post.directOutput = true` in a running scene | The first frames still take the HDR way while the pipelines compile. |
