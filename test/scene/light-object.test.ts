@@ -211,6 +211,13 @@ test('set changes several fields, the kind too, and refuses what it cannot do', 
     assert.throws(() => l.set({ kind: 'spot' }), /a spot light needs a direction, innerAngle and outerAngle/);
     assert.throws(() => s.set({ kind: 'point' }), /a point light needs a position and a range/);
     assert.throws(() => s.set({ range: 3 }), /a directional light has no range/);
+    assert.throws(() => s.set({ radius: 1 }), /a directional light has no radius/);
+    assert.throws(() => l.set({ radius: -1 }), /radius: expected metres, 0 or more, got -1/);
+    // A lamp's size goes with the lamp: a directional light has none.
+    l.set({ radius: 0.5 });
+    assert.equal((list.descs[1] as { radius?: number }).radius, 0.5);
+    l.set({ kind: 'directional', direction: [0, -1, 0] });
+    assert.equal('radius' in list.descs[1]!, false);
     assert.throws(() => l.set({ intensty: 2 } as never), /set has no field 'intensty'; did you mean 'intensity'\?/);
     assert.throws(() => l.set({ shadow: { near: 1 } } as never), /shadow views are made with the scene/);
     assert.throws(() => l.set({ castShadows: true }), /shadow views are made with the scene; put the light into the scene's content with castShadows: true and visible: false/);
