@@ -183,7 +183,9 @@ The numbers are for WebGPU. WebGL 2 takes half, and the other half only once a v
 | `split` | `0.75` | Cascade split distribution (`0` uniform, `1` logarithmic). |
 | `blend` | `0.15` | Cross-fade fraction between adjacent cascades. |
 
-Static and dynamic instances cast shadows unless `castShadows: false`. `mask` materials alpha-test, while `blend` and `additive` never cast. Casters draw both faces so thin single-sided walls still block light. Filtering uses 4-tap 3×3 tent PCF with texel-snapped cascades to stop shimmering when the camera moves. The receiver's offset towards the light (`depthBias`) grows with its slope to the light, and casters take no slope bias, so a caster nearly edge-on to the light, such as a foliage card, still shadows what stands next to it.
+Static and dynamic instances cast shadows unless `castShadows: false`. A `mask` material tests alpha. An `additive` material never casts. For a translucent curtain, a lit `blend` material can cast a [partial shadow](../reference/api/shaders-and-hooks.md#partial-shadows) that moves with the cloth. Other `blend` materials cast none.
+
+Casters draw both faces so thin single-sided walls still block light. Filtering uses 4-tap 3×3 tent PCF with texel-snapped cascades to stop shimmering when the camera moves. A receiver's offset towards the light (`depthBias`) grows with its slope to the light. Casters take no slope bias, so even a foliage card nearly edge-on to the light still shadows what stands next to it.
 
 The shadow of a `mask` material tests the alpha of its `colorTexture`, the material and the tint. An alpha that a surface hook or the vertex colours give cuts the picture and not the shadow: put it into the texture where the shadow matters. Where a [video](../reference/api/video.md) or a view target is that texture, the shadow keeps an old shape: an instance's until something moves in the shadow, a static's until its light moves or its cascade scrolls.
 

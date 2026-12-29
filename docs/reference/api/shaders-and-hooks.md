@@ -26,12 +26,36 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 | `surfaceFrame` | Experimental. Set to `true` for the active view and the optional `fn adjustUv(u: UvHookIn) -> vec2f` stage described below. Defaults to false. |
 | `wgsl` | Any combination of `fn vertex(v: VertexHookIn) -> VertexHookOut`, `fn surface(s: SurfaceHookIn) -> SurfaceHookIn` and `fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f`, with helpers, structs and constants |
 | `maxDisplacement` | Required for a vertex hook. Give the maximum distance a vertex can move in mesh units at scale 1, across every input and time. A bound that is too small can hide visible geometry or its shadow. |
-| `castShadows` | From 0.9.0 `true` without `fn vertex`. With it, `false`: `true` casts shadows that follow the deformation, and the development build warns once if it is left out |
+| `castShadows` | From 0.9.0 defaults to `true` without `fn vertex` or with positive `shadowOpacity`. Otherwise set it to `true` for shadows that follow the vertex deformation. |
+| `shadowOpacity` | From 0.9.0 a lit `blend` material can cast [a partial shadow](#partial-shadows) at `0.25`, `0.5` or `0.75`. Default `0` keeps the usual casting rules. |
 | `params` | Default none. Parameters each material sets, by name and type (`'f32'`, `'vec2f'`, `'vec3f'` or `'vec4f'`), at most 12 floats with each parameter inside one `vec4f`. The hook reads them as `v.params.<name>` and `s.params.<name>` |
 | `attributes` | Default none. Mesh vertex attributes the hook reads (`MeshDesc.attributes`, from `buildMesh` or a pack), by name and type: `'f32'` for an attribute of size 1 up to `'vec4f'` for size 4, at most 4. The hook reads them as `v.attributes.<name>` and, interpolated across the triangle, `s.attributes.<name>`. From 0.9.0 an entry may also be `{ type, format }` (`HookAttributeDesc`), to hold the stream in fewer bytes: see [Compact attribute formats](#compact-attribute-formats) |
 | `textures` | Default none. Names of up to 8 textures the hook samples, each a `texture_2d<f32>` of that name, with `hookSampler`, the material's sampler: `textureSampleLevel` in a vertex hook, `textureSample` in a surface hook. Each material that names the hook gives them (`MaterialDesc.hookTextures`), white where it gives none. They share the fragment stage's sampled textures with the engine's, 16 on most devices: the engine's shaders take 9 (11 with `KHR_materials_specular`), so a hook's material takes 7 (or 5); `createScene` refuses a material past that, naming it |
 | `textureTypes` | Default none. From 0.9.0, the shape of a name in `textures`: `'3d'` declares `texture_3d<f32>`, `'2d-array'` declares `texture_2d_array<f32>`. The material must give a typed texture of that shape |
 | `instance` | Default none. The instance fields the hook reads (`SceneOptions.instanceFields`), by name and type: the first fields of the scene's layout, in its order. The hook reads them as `v.instance.<name>` and `s.instance.<name>` |
+
+### Partial shadows
+
+For a thin curtain, choose how much light the cloth blocks independently of how opaque it looks. Register the hook in `SceneOptions.hooks` and give the material its name.
+
+```ts
+import type { HookDesc, MaterialDesc } from 'zorzajs';
+
+const voile: HookDesc = {
+  name: 'voile',
+  shadowOpacity: 0.25,
+  wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }',
+};
+const curtain: MaterialDesc = {
+  hook: 'voile', alphaMode: 'blend', alpha: 0.4, doubleSided: true,
+};
+```
+
+In direct sun the curtain blocks a quarter of the light on the floor. The shadow follows the mesh as its joints move. Texture alpha, material alpha and tint affect the visible cloth only. Set the instance's `castShadows` to `false` to stop casting while it fades away.
+
+The shadow pass writes one, two or three texels in each two-by-two square of the light's map. Filtering smooths the pattern. Overlapping folds cast only the stronger shadow. All sheets with this option sample the same reserved texel in each square, so they receive ordinary shadows and ignore each other. This keeps the folds lit and gives opaque shadows on the cloth a coarser edge.
+
+Positive `shadowOpacity` requires a lit `blend` material. It enables casting even with a vertex hook and cannot be combined with `castShadows: false` on the hook. A static placement needs a single positive scale.
 
 ### Ambient and reflected light from a surface hook
 

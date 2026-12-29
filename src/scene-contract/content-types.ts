@@ -785,7 +785,7 @@ export interface StaticInstanceDesc {
   readonly lightmap?: LightmapPlacement;
   /** Light channels this instance receives (bit i = channel i). Default: all. */
   readonly lightMask?: number;
-  /** Draws into shadow maps (default true). Blended materials never cast. */
+  /** Draws into shadow maps (default true). Blended materials need a hook with positive shadowOpacity. */
   readonly castShadows?: boolean;
   /**
    * Visibility bits (default 1): a camera view draws and picks the placement when they overlap the view's mask
