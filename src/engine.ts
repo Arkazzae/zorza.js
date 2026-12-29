@@ -373,10 +373,12 @@ export interface Scene {
    * The custom screen hook, or the passes of a list, or null without one, with water alone or after destruction.
    * `params` is the one pass's with parameters; with several, `pass(name)` gives each its own. Assign a number or an array
    * of the declared width. Vector reads return copies. Only changed float32 values trigger a block upload.
+   * A pass of a list with `enabled` false rests from the next frame: it draws nothing, and what reads it finds
+   * nothing in it.
    */
   readonly screen: {
     readonly params: import('./scene/params-object.ts').Params;
-    pass(name: string): { readonly params: import('./scene/params-object.ts').Params };
+    pass(name: string): { readonly params: import('./scene/params-object.ts').Params; enabled: boolean };
   } | null;
   /** Intensity multiplier of light layer 0–7 (direct and baked light). */
   setLayerIntensity(layer: number, value: number): void;

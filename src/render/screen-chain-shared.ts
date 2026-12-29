@@ -1,7 +1,7 @@
 // What the two backends' screen pass chains share per frame (screen-chain.ts, gl/screen-chain.ts): the scene's
 // chain as Scene.screen reaches it, the sizes of the targets of one view, and whether its history holds.
 
-import type { PlannedPass, ScreenChainPlan, ScreenSlot, ScreenSource } from './screen-chain-plan.ts';
+import { BEFORE_VOLUMES, type PlannedPass, type ScreenChainPlan, type ScreenSlot, type ScreenSource } from './screen-chain-plan.ts';
 import type { ScreenParamValues } from './screen-hooks.ts';
 
 /**
@@ -31,9 +31,86 @@ export function lacksMotion(pass: PlannedPass, temporal: ChainTemporal | null): 
   return pass.def.effect?.motion === true && (temporal === null || temporal.frames <= 1);
 }
 
+/**
+ * Which passes of a chain rest (scene.screen.pass(name).enabled), for all its views, and what the frame still has to
+ * make for the others. A resting pass draws nothing and copies nothing.
+ */
+export class PassRests {
+  /** 1 for a resting pass. */
+  readonly off: Uint8Array;
+  /**
+   * Per pass, 1 plus how often it has been put to rest: a picture it drew, or a view's cleared target, holds only for
+   * the count it was made at.
+   */
+  readonly count: Uint32Array;
+  /** 1 where a pass's own target is a scratch slot that another pass draws into or copies to. */
+  readonly shared: Uint8Array;
+  /** Whether a pass after the output pass is awake: else the output pass draws straight to its destination. */
+  late = false;
+  private depthCanvas = false;
+  private depthTexture = false;
+  private pictureCanvas = false;
+  private pictureTexture = false;
+  private readonly plan: ScreenChainPlan;
+
+  constructor(plan: ScreenChainPlan) {
+    this.plan = plan;
+    const n = plan.passes.length;
+    this.off = new Uint8Array(n);
+    this.count = new Uint32Array(n).fill(1);
+    this.shared = Uint8Array.from(plan.passes, (p, i) => Number(p.slot >= 0
+      && plan.passes.some((other, j) => j !== i && (other.slot === p.slot || other.copySlot === p.slot))));
+    this.look();
+  }
+
+  set(index: number, enabled: boolean): void {
+    if (this.off[index] === Number(!enabled)) return;
+    this.off[index] = Number(!enabled);
+    if (!enabled) this.count[index]++;
+    this.look();
+  }
+
+  /** Whether the passes that run read depth; effects inside the main pass (plan.inputs) never rest. */
+  depth(intoTexture: boolean): boolean {
+    if (this.plan.inputs !== undefined) return intoTexture ? this.plan.textureDepth : this.plan.needsDepth;
+    return intoTexture ? this.depthTexture : this.depthCanvas;
+  }
+
+  /** Whether a pass that runs reads 'beforeVolumes', for which the forward pass keeps its opaque picture. */
+  picture(intoTexture: boolean): boolean {
+    return intoTexture ? this.pictureTexture : this.pictureCanvas;
+  }
+
+  /** Whether a pass that runs in the view reads what pass `index` draws this frame. */
+  read(index: number, intoTexture: boolean): boolean {
+    const passes = this.plan.passes;
+    for (let j = 0; j < passes.length; j++) {
+      if (this.off[j] !== 0 || !runsIn(passes[j], intoTexture)) continue;
+      const sources = passes[j].sources;
+      for (let k = 0; k < sources.length; k++) if (sources[k].pass === index && !isLate(sources[k])) return true;
+    }
+    return false;
+  }
+
+  private look(): void {
+    this.late = this.depthCanvas = this.depthTexture = this.pictureCanvas = this.pictureTexture = false;
+    for (const [i, p] of this.plan.passes.entries()) {
+      if (this.off[i] !== 0) continue;
+      const picture = p.sources.some((s) => s.pass === BEFORE_VOLUMES);
+      if (p.stage === 'after-output') this.late = true;
+      if (p.def.depth) this.depthCanvas = true;
+      if (picture) this.pictureCanvas = true;
+      if (!p.textureViews) continue;
+      if (p.def.depth) this.depthTexture = true;
+      if (picture) this.pictureTexture = true;
+    }
+  }
+}
+
 /** A scene's pass chain as the engine's scene sees it. */
 export interface SceneChain {
   readonly plan: ScreenChainPlan;
+  readonly rests: PassRests;
   /** The parameter values of the pass called `name`, or undefined. */
   values(name: string): ScreenParamValues | undefined;
 }
@@ -78,7 +155,8 @@ export function historyHolds(key: HistoryKey, frame: number, camera: object, cut
  */
 export interface KeptView<T> {
   readonly pairs: (readonly T[] | undefined)[];
-  readonly written: Uint8Array;
+  /** PassRests.count of each pass at its last draw into these, 0 before the first. */
+  readonly written: Uint32Array;
   parity: number;
 }
 
@@ -100,7 +178,7 @@ export class KeptViews<T> {
   next(frame: number, intoTexture: boolean): KeptView<T> {
     if (frame !== this.frame) { this.frame = frame; this.counts.fill(0); }
     const kind = intoTexture ? 1 : 0, list = this.views[kind], at = this.counts[kind]++;
-    return list[at] ??= { pairs: [], written: new Uint8Array(this.passes), parity: 0 };
+    return list[at] ??= { pairs: [], written: new Uint32Array(this.passes), parity: 0 };
   }
 }
 

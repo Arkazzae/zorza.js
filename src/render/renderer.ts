@@ -1408,7 +1408,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
       || scene.vis.blendCount > 0 || fx !== null || scene.lines !== null;
     r.fpass.reader = scene.depth?.frame(scene);
     prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView, glassMipPipeline,
-      overVolume, chain?.plan.beforeVolumes);
+      overVolume, chain?.keepsPicture(!!view?.texture));
     r.fpass.late = fx;
     r.fpass.water = scene.water;
     r.fpass.lines = scene.lines;

@@ -1,6 +1,6 @@
 // Screen pass chains (SceneOptions.screen as a list) on a GPU. An identity chain must give the picture the scene gives
-// without one, passes read each other's targets, a pass's history holds until a cut, water and contact lighting show
-// together, a portal and the canvas view do not depend on their order, and the targets go with the scene.
+// without one, passes read each other's targets, a pass's history holds until a cut, a resting pass leaves the picture
+// of a scene without it, water and contact lighting show together, a portal and the canvas view do not depend on their order, and the targets go with the scene.
 // node tools/build.ts && node tools/gpu-pass.ts --only pass-chain-check --frames 3
 import {
   createEngine, lookAt, type Engine, type SceneContent, type SceneOptions, type ScreenHookDesc, type ScreenPassDesc,
@@ -118,6 +118,75 @@ async function identityAndTargets(engine: Engine, canvas: HTMLCanvasElement): Pr
   depth.destroy();
 }
 
+/** Passes at rest (scene.screen.pass(name).enabled): each time the picture is that of a list without them. */
+async function resting(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
+  const camera = engine.createCamera({ projection: 'orthographic', height: 2.25, position: [0, 0, 3], target: [0, 0, 0] });
+  const tier = engine.stats.tier;
+  const dim: ScreenPassDesc = { name: 'dim', hook: hook('dim', 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr * 0.5; }') };
+  const kept: ScreenPassDesc = { name: 'kept', hook: hook('warm', 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr * vec3f(1.0, 0.8, 0.6); }') };
+  const level: ScreenPassDesc = { name: 'level', hook: solid, output: { scale: 0.5 }, params: { level: 0.25 } };
+  const plus: ScreenPassDesc = { name: 'plus', hook: hook('plus', 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr + fromAt(c.uv).rgb; }'), inputs: { from: 'level' } };
+  const swap: ScreenPassDesc = { name: 'swap', hook: hook('swap', 'fn display(c: ScreenHookIn, color: vec3f) -> vec3f { return color.bgr; }'), stage: 'after-output' };
+  const list = [dim, level, plus, kept, swap];
+  let time = 0;
+  const shoot = (scene: Awaited<ReturnType<Engine['createScene']>>): Uint8ClampedArray => {
+    let pixels!: Uint8ClampedArray;
+    for (let i = 0; i < 2; i++) { engine.frame(scene, camera, time += 16); pixels = readCanvas(canvas); }
+    return pixels;
+  };
+  const without = async (passes: ScreenPassDesc[]): Promise<Uint8ClampedArray> => {
+    const scene = await engine.createScene(source, passes.length === 0 ? {} : { screen: passes });
+    const pixels = shoot(scene);
+    scene.destroy();
+    return pixels;
+  };
+  const scene = await engine.createScene(source, { screen: list });
+  const set = (names: string[], enabled: boolean): void => { for (const name of names) scene.screen!.pass(name).enabled = enabled; };
+  const whole = shoot(scene), bytes = engine.stats.targetBytes;
+  const cases: [string, string[], ScreenPassDesc[]][] = [
+    ['a writing pass', ['dim'], [level, plus, kept, swap]],
+    ['the last pass', ['swap'], [dim, level, plus, kept]],
+    // Its reader adds nothing: zeros.
+    ['a target that is read', ['level'], [dim, kept, swap]],
+    ['all but one', ['dim', 'level', 'plus', 'swap'], [kept]],
+    ['all', ['dim', 'level', 'plus', 'kept', 'swap'], []],
+  ];
+  for (const [what, names, left] of cases) {
+    set(names, false);
+    const rested = shoot(scene);
+    set(names, true);
+    const d = diffImages(await without(left), rested, width, 1), back = diffImages(whole, shoot(scene), width, 1);
+    check(`${tier} resting ${what}`, d.pixels === 0 && back.pixels === 0 && diffImages(whole, rested, width, 1).pixels > 0 && clean(engine),
+      { ...d, afterWaking: back.pixels });
+  }
+  check(`${tier} resting makes no target`, engine.stats.targetBytes === bytes, { target: engine.stats.targetBytes, before: bytes });
+  const views = await engine.prepareViews(scene, [{ camera }]);
+  set(['dim', 'level', 'plus', 'kept', 'swap'], false);
+  for (let i = 0; i < 2; i++) engine.frameViews(scene, views, time += 16);
+  const rested = readCanvas(canvas);
+  views.release();
+  const d = diffImages(await without([]), rested, width, 1);
+  check(`${tier} resting in a camera view`, d.pixels === 0 && clean(engine), { ...d });
+  scene.destroy();
+
+  // A history starts again from nothing when its pass wakes.
+  const history = await engine.createScene(source, { screen: [
+    { name: 'count', hook: count, output: {}, history: true, inputs: { last: 'history' } },
+    { name: 'put', hook: take, inputs: { from: 'count' } },
+  ] });
+  const values: number[] = [];
+  const step = (): void => { engine.frame(history, camera, time += 16); values.push(centre(readCanvas(canvas))); };
+  step(); step();
+  history.screen!.pass('count').enabled = false;
+  step();
+  history.screen!.pass('count').enabled = true;
+  step(); step();
+  // At rest its reader finds nothing: black.
+  const want = [0.25, 0.5, 0, 0.25, 0.5].map(srgb);
+  check(`${tier} history after a rest`, values.every((v, i) => Math.abs(v - want[i]) <= 2) && clean(engine), { got: values.join(), want: want.join() });
+  history.destroy();
+}
+
 /** A bed under water with a wall standing in it: contact lighting darkens where they meet, the water reflects the wall. */
 async function waterAndContact(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
   const quad = (name: string, a: number[], b: number[], c: number[], d: number[], material: number) =>
@@ -196,6 +265,7 @@ async function run(): Promise<void> {
     try {
       harness.stats.backend = engine.backend;
       await identityAndTargets(engine, canvas);
+      await resting(engine, canvas);
       if (tier === 'medium') { await portal(engine, canvas); await waterAndContact(engine, canvas); }
     } finally {
       engine.destroy();

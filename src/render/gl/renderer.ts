@@ -947,7 +947,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // The pass chain in a view it has passes for; one that reads 'beforeVolumes' keeps the opaque picture.
       const chained = (scene as GlChained).chain ?? null;
       const chain = chained !== null && (!intoTexture || chained.plan.textureViews) ? chained : null;
-      const capture = req.force || req.depth || req.show || soft || chain?.plan.beforeVolumes || (glassInView && !req.skipBlended);
+      const capture = req.force || req.depth || req.show || soft || chain?.keepsPicture(intoTexture) || (glassInView && !req.skipBlended);
       // Volumes split the pass only for what would draw over them (forward-pass.ts prepareSplit overVolume); else they
       // composite onto the resolved colour after it.
       // A first-person layer is drawn over the media, so they split the pass for it too.
@@ -1019,7 +1019,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (readsDepth) readerDepth = opaqueDepth!.handle;
         gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
         // The waters, over part A's picture and depth; what glass and volumes read after them holds them too.
-        if (wet) scene.water!.draw(drawFbo!, opaque, opaqueDepth, resolveOpaqueDepth, scene.environment.cube.handle, rw, rh, (glassInView || chain?.plan.beforeVolumes === true) && opaqueFbo);
+        if (wet) scene.water!.draw(drawFbo!, opaque, opaqueDepth, resolveOpaqueDepth, scene.environment.cube.handle, rw, rh, (glassInView || chain?.keepsPicture(intoTexture) === true) && opaqueFbo);
         // Rough glass in view reads opaqueColor's smaller levels (forward-pass.ts prepareSplit's glassMips).
         if (!skip && opaque !== null && roughSeen && programs.glassMip !== null) {
           drawGlassMips(opaque!, rw, rh);

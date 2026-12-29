@@ -31,13 +31,26 @@ export function screenObject(scene: Pick<SceneCore, 'chain' | 'screen'>, paramsC
   if (chain) { for (const p of [...chain.plan.passes, ...chain.plan.inputs?.effects ?? []]) named.set(p.name, p.values); }
   else if (single) named.set(single.def.name, single);
   if (named.size === 0) return null;
-  const made = new Map<string, { readonly params: Params }>();
-  const pass = (name: string): { readonly params: Params } => {
+  type Pass = { readonly params: Params; enabled: boolean };
+  const made = new Map<string, Pass>();
+  const pass = (name: string): Pass => {
     const known = made.get(name);
     if (known) return known;
     const values = named.get(name);
     if (!values) return fail(`scene.screen.pass: no screen pass is called '${name}' (${[...named.keys()].join(', ')})`);
-    const entry = { params: paramsObject(values, paramsClass) };
+    // The pass's place in the chain: -1 for the single hook and for an effect inside the main pass, which cannot rest.
+    const at = chain ? chain.plan.passes.findIndex((p) => p.name === name) : -1;
+    const entry: Pass = {
+      params: paramsObject(values, paramsClass),
+      get enabled(): boolean {
+        return at < 0 || chain!.rests.off[at] === 0;
+      },
+      set enabled(value: boolean) {
+        if (typeof value !== 'boolean') fail(`scene.screen.pass('${name}').enabled: ${String(value)} is not true or false`);
+        if (at >= 0) chain!.rests.set(at, value);
+        else if (!value) fail(`scene.screen.pass('${name}').enabled: ${chain ? 'an effect inside the main pass cannot rest' : 'a screen hook outside a list cannot rest'}`);
+      },
+    };
     made.set(name, entry);
     return entry;
   };
