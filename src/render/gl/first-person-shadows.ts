@@ -165,7 +165,8 @@ class GlSharedShadows {
 
   /** Makes the atlas hold `settings` as well as what it held. Load time. */
   grow(settings: LayerShadowSettings): void {
-    const side = Math.max(this.side, settings.size), maps = Math.max(this.maps, 1 + settings.lights);
+    // A tier without shadow maps draws into none.
+    const side = this.backend.particleHost.programs.shadows ? Math.max(this.side, settings.size) : 1, maps = Math.max(this.maps, 1 + settings.lights);
     if (side === this.side && maps === this.maps) return;
     const { record } = this.backend.particleHost, gl = record.gl;
     release(this.scene.mem, this.atlas);
@@ -257,7 +258,7 @@ class GlSharedShadows {
         if (!this.scene.mem.released) (this.backend.particleHost.record.onError ?? console.error)(`createFirstPersonLayer: could not prepare the layer's shadow casters (${String(error)})`);
       });
     }
-    this.shapes.collect(scene.dynamic, scene.arena, core.order, solids, eye, state.settings);
+    this.shapes.collect(scene.dynamic, scene.arena, core.order, this.backend.particleHost.programs.shadows ? solids : 0, eye, state.settings);
     state.choose(lights, scene.layers, eye, frame[F_TIME], host.cuts(), this.shapes);
     this.views.build(state, this.shapes, lights, core.bounds, this.side, frame, this.recordWords);
     const target = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer;

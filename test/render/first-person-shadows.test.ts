@@ -358,3 +358,22 @@ test('the last layer with shadows may go at any moment of the next one\'s making
     }
   }
 });
+
+test('on tier low the maps\' size takes no memory, on either backend', async () => {
+  for (const backend of ['webgpu', 'webgl2'] as const) {
+    const fake = backend === 'webgpu' ? installFakeWebGpu() : null, gl = backend === 'webgl2' ? createFakeGl({ extensions: ['EXT_color_buffer_float'] }) : null;
+    const engine = await createEngine(fake?.canvas ?? new FakeCanvas(gl!.gl, 64, 48).canvas, { backend, tier: 'low', fixedDt: 1 / 60 });
+    try {
+      const { scene, camera } = await populate(engine);
+      const taken = async (size: number): Promise<number> => {
+        const layer = await createFirstPersonLayer(scene, { visibility: 2, fovY: 0.8, shadows: { size } });
+        engine.frame(scene, camera, (time += 16));
+        const bytes = engine.stats.textureBytes + engine.stats.targetBytes;
+        layer.remove();
+        return bytes;
+      };
+      assert.equal(await taken(1024), await taken(64), backend);
+      assert.deepEqual((fake?.misuse ?? gl!.misuse).slice(0, 2), [], backend);
+    } finally { engine.destroy(); fake?.restore(); }
+  }
+});
