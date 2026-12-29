@@ -3,6 +3,7 @@
 // reflection where the screen has nothing. Both at 4x MSAA (tier high) and without (tier low, render scale 0.85), with
 // temporal antialiasing, after a resize, and with volumes, glass and decals in the frame.
 // node tools/build.ts && node tools/shot.ts --page examples/screen-effects-check/index.html
+// With ?cost=1 the page times the effects instead (cost.ts).
 import { createEngine, lookAt, type Camera, type Engine, type SceneContent, type SceneOptions, type ScreenPassDesc } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/geometry.ts';
 import { createDecals } from '../../src/decals/index.ts';
@@ -11,6 +12,7 @@ import { createUpscaler } from '../../src/render/upscale.ts';
 import { probeBoxes } from '../../src/render/probe-boxes.ts';
 import { createStereoCamera } from '../../src/scene/controls.ts';
 import { ambientOcclusion, screenReflections } from '../../src/screen-effects/index.ts';
+import { measureCost } from './cost.ts';
 import { check, checks, fail, finishChecks, harness, meanLuma, readCanvas, diffImages } from '../lifecycle/harness.ts';
 
 const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -390,8 +392,35 @@ async function monitors(): Promise<void> {
   rig.engine.destroy(); rig.canvas.remove();
 }
 
+/** The mirror room with a tall wall in the middle of it and rows of boxes behind, most of them hidden from the front. */
+function hall(): SceneContent {
+  const base = room(true);
+  // One mesh instanced many times: a front, both sides and a top.
+  const h = 0.15, face = (a: number[], b: number[], c: number[], d: number[]): number[] => [...a, ...b, ...c, ...d];
+  const positions = [
+    ...face([-h, 0, h], [h, 0, h], [h, 2 * h, h], [-h, 2 * h, h]), ...face([-h, 0, -h], [-h, 0, h], [-h, 2 * h, h], [-h, 2 * h, -h]),
+    ...face([h, 0, h], [h, 0, -h], [h, 2 * h, -h], [h, 2 * h, h]), ...face([-h, 2 * h, h], [h, 2 * h, h], [h, 2 * h, -h], [-h, 2 * h, -h]),
+  ];
+  const crate = buildMesh({
+    name: 'crate', material: 2, positions, uvs: Array.from({ length: 4 }, () => [0, 1, 1, 1, 1, 0, 0, 0]).flat(),
+    indices: Array.from({ length: 4 }, (_, k) => [0, 1, 2, 0, 2, 3].map((i) => i + 4 * k)).flat(),
+  });
+  const meshes = [...base.meshes, quad('screen wall', 1, [-1.6, 0, 0.9], [1.6, 0, 0.9], [1.6, 1.6, 0.9], [-1.6, 1.6, 0.9]), crate];
+  return {
+    ...base, meshes,
+    statics: [
+      ...meshes.slice(0, -1).map((_, mesh) => ({ mesh })),
+      ...Array.from({ length: 120 }, (_, i) => ({ mesh: meshes.length - 1, position: [(i % 12) * 0.42 - 2.3, ((i / 60) | 0) * 0.4, -1.6 + ((i / 12) % 5 | 0) * 0.45] as [number, number, number] })),
+    ],
+  };
+}
+
 async function main(): Promise<void> {
-  if (backend === 'webgl2') {
+  if (new URLSearchParams(location.search).has('cost')) {
+    const cost = await measureCost(hall());
+    harness.stats.cost = cost;
+    check('every variant was timed', Object.values(cost).every((v) => (v as { gpuMs: number | null }).gpuMs !== null), {});
+  } else if (backend === 'webgl2') {
     const rig = await makeEngine('high');
     await rig.engine.createScene(room(false), { screen: ambientOcclusion() }).then(() => check('refused on WebGL 2', false, {}),
       (e: unknown) => check('refused on WebGL 2', /not drawn on WebGL 2/.test(String(e)), { error: String(e) }));
