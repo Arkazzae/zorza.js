@@ -624,8 +624,8 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
       if (tf !== null && tf.width !== 0) tf.snapshot(s, hold === true || stock === null);
     },
     cut: () => { stock?.cut(); up.cut(); },
-    forScene: async (s: RenderScene) => {
-      await Promise.all([stock?.forScene(s), up.forScene(s), reactive.forScene(s)]);
+    forScene: async (s: RenderScene, marked?: boolean) => {
+      await Promise.all([stock?.forScene(s), up.forScene(s), reactive.forScene(s, marked)]);
       await bias(s);
     },
   };

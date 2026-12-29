@@ -400,7 +400,9 @@ async function prepareMaterials(
     const jobs: (Promise<unknown> | undefined)[] = [ensureForwardVariants(r.forward, variants, scene.frameSet)];
     if (sp !== null) for (const id of new Set(hookOf)) if (id !== 0 && hooks[id]!.castShadows) jobs.push(ensureShadowHook(sp, hooks[id]!, stretched));
     // A vertex hook's movers, and those of a render state the page had not met.
-    if (states || hookOf.some((id) => id !== 0 && hooks[id]!.vertex)) jobs.push(r.post.taa?.forScene(scene));
+    // An upscaler makes its mark pass for the first reactive material here, not at the frame that draws it.
+    const marked = plan.addMaterials.descs.some((d) => d.reactive);
+    if (marked || states || hookOf.some((id) => id !== 0 && hooks[id]!.vertex)) jobs.push(r.post.taa?.forScene(scene, marked));
     await Promise.all(jobs);
     plan.cancellation.signal.throwIfAborted();
   } finally {
