@@ -54,7 +54,8 @@ export function planGlStatics(
   // drawn far to near per instance. As renderer.ts plans them. Glass is never merged either: drawn as glass it reads the
   // frame's targets, and WebGPU spawns such statics into the dynamic set (staticReadsTargets), their meshes uploaded
   // for a later spawn; drawn as the fallback it is blended. An impostor's quad turns to the camera about its instance.
-  const mergeable = (m: number): boolean => tables.alphaOf[m] !== ALPHA_BLEND && (tables.featuresOf[m] & (FEATURE_GLASS | FEATURE_IMPOSTOR)) === 0
+  // `hooks` is empty for a scene without any, whose meshes with attributes stay instanced.
+  const mergeable = (m: number, attributes?: MeshDesc['attributes']): boolean => (hooks.length > 0 || !attributes?.length) && tables.alphaOf[m] !== ALPHA_BLEND && (tables.featuresOf[m] & (FEATURE_GLASS | FEATURE_IMPOSTOR)) === 0
     && !(tables.hookOf[m] !== 0 && hooks[tables.hookOf[m]]?.vertex === true) && !optional.m?.ownSpace?.(content.materials[m]);
   const noCast = tables.noCastOf.includes(1) ? (m: number): boolean => tables.noCastOf[m] !== 0 : null;
   const plan = planStatics(content.meshes, content.statics, chunkSize, true, mergeable, null, noCast);

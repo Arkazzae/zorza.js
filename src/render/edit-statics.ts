@@ -161,7 +161,8 @@ export async function prepareStatics(
   // Read from the set as the edit leaves it: a slot it gives a material, or one past a grown set's old room.
   const noCast = (m: number): boolean => st.noCast(materials, m);
   const { chunks, touched } = editStaticChunks(st.chunks, content, first, added, plan.removeStatics, st.chunkSize, noCast, replaced, spawns);
-  const mergeable = (m: number): boolean => st.mergeable(materials, m, addedMaterials);
+  // A mesh with attributes merges only in a scene with hooks, which alone reads them.
+  const mergeable = (m: number, attributes?: MeshDesc['attributes']): boolean => (scene.edits!.hooks.size > 0 || !attributes?.length) && st.mergeable(materials, m, addedMaterials);
   const recorded: PreparedStatics['recorded'][number][] = [];
   const baked = (s: ResolvedStatic): boolean => staticAxes(s.scale) !== null && meshes.arena.twinGeometry[arenaOf(s.mesh)] < 0;
   for (const c of touched) {

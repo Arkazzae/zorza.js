@@ -56,9 +56,10 @@ function stretchMeshes(
   if (statics.some(s => staticAxes(s.scale) !== null)) {
     const uses = new Uint32Array(n);
     for (const s of statics) uses[s.mesh]++;
-    const mergeable = (m: number): boolean => !(m >= 0 && m < content.materials.length) || (alphaClass(content.materials[m]) !== ALPHA_BLEND
+    // A mesh with attributes counts as instanced: it is in a scene without hooks, and a twin to spare is all it costs one with.
+    const mergeable = (m: number, attributes?: unknown): boolean => !attributes && (!(m >= 0 && m < content.materials.length) || (alphaClass(content.materials[m]) !== ALPHA_BLEND
       && content.materials[m].hook === undefined && content.materials[m].shader === undefined
-      && !optional.m?.ownSpace?.(content.materials[m]));
+      && !optional.m?.ownSpace?.(content.materials[m])));
     for (let si = 0; si < statics.length; si++) {
       if (staticAxes(statics[si].scale) === null) continue;
       if (!merge || staysInstanced(content.meshes, statics, uses, si, mergeable)) twins[statics[si].mesh] = 1;

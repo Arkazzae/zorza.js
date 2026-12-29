@@ -150,7 +150,7 @@ export function chunkStatics(chunks: StaticChunks, c: number): { readonly indice
  */
 export function* planChunkSteps(
   chunks: StaticChunks, c: number, meshes: readonly MeshDesc[], chunkSize: number, merge: boolean,
-  mergeableMaterial: (material: number) => boolean, noCastMaterial: ((material: number) => boolean) | null, baked?: MergeInput['baked'],
+  mergeableMaterial: MergeInput['mergeableMaterial'], noCastMaterial: ((material: number) => boolean) | null, baked?: MergeInput['baked'],
 ): Generator<void, { readonly indices: number[]; readonly statics: ResolvedStatic[]; readonly plan: StaticPlan }> {
   const { indices, statics } = chunkStatics(chunks, c);
   const plan = yield* planSteps(meshes, statics, chunkSize, merge, mergeableMaterial, null, noCastMaterial, chunks.uses, baked);

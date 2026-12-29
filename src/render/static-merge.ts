@@ -48,7 +48,8 @@ export interface MergeInput {
   readonly meshes: readonly MeshDesc[];
   readonly statics: readonly ResolvedStatic[];
   /** Per material: true when it may be merged (not blended). */
-  readonly mergeableMaterial: (material: number) => boolean;
+  /** `attributes` are those of the placed mesh: a scene without hooks has no use for them and keeps such a mesh instanced. */
+  readonly mergeableMaterial: (material: number, attributes?: MeshDesc['attributes']) => boolean;
   /** Spatial chunk of each static; merging never crosses chunks, so chunks stay cullable. */
   readonly chunkOf?: (staticIndex: number) => number;
   /** Meshes with more vertices stay instanced (default MERGE_MAX_VERTICES). */
@@ -68,7 +69,8 @@ export interface MergeInput {
 
 /**
  * How vertex attributes follow their vertices into a merged mesh, set by hook-streams.ts, which a scene with hooks
- * loads. Without it meshes with attributes stay instanced.
+ * loads. It stays set for the page, so a scene without hooks says by itself that its meshes with attributes stay
+ * instanced (MergeInput.mergeableMaterial).
  */
 export const carried: { m?: AttributeMerge } = {};
 
@@ -132,7 +134,7 @@ interface Unit {
  */
 export function staysInstanced(
   meshes: readonly MeshDesc[], statics: readonly ResolvedStatic[], uses: ArrayLike<number> | null, si: number,
-  mergeableMaterial: (material: number) => boolean, maxVertices = MERGE_MAX_VERTICES,
+  mergeableMaterial: MergeInput['mergeableMaterial'], maxVertices = MERGE_MAX_VERTICES,
 ): boolean {
   const s = statics[si], m = meshes[s.mesh];
   const materialOf = (k: number): number => s.materials?.[k] ?? m.submeshes[k].material;
@@ -141,7 +143,7 @@ export function staysInstanced(
   // that asks not to be merged (a scene edit's `merge: false`: a mesh whose vertices edits update in place).
   return !((uses === null || uses[s.mesh] === 1 && m.vertexCount <= maxVertices) && !m.clusterLod && !m.clusterStream && m.layout === 'static' && m.morph === undefined && m.secondaryUv === undefined
     && !(m.attributes?.length && (!carried.m || (m as { readonly mutable?: boolean }).mutable)) && s.user === undefined && s.fields === undefined && s.merge !== false
-    && m.submeshes.every((_, k) => mergeableMaterial(materialOf(k))));
+    && m.submeshes.every((_, k) => mergeableMaterial(materialOf(k), m.attributes)));
 }
 
 export function mergeStatics(input: MergeInput): MergeResult {
@@ -387,7 +389,7 @@ export function planStatics(...args: Parameters<typeof planSteps>): StaticPlan {
 /** planStatics in the steps of its merge (mergeSteps). */
 export function* planSteps(
   meshes: readonly MeshDesc[], statics: readonly ResolvedStatic[], chunkSize: number, merge: boolean,
-  mergeableMaterial: (material: number) => boolean, readsTargets: ((material: number) => boolean) | null = null,
+  mergeableMaterial: MergeInput['mergeableMaterial'], readsTargets: ((material: number) => boolean) | null = null,
   noCastMaterial: ((material: number) => boolean) | null = null, uses: ArrayLike<number> | null = null, baked?: MergeInput['baked'],
 ): Generator<void, StaticPlan> {
   const chunkOfStatic = new Int32Array(statics.length);
