@@ -96,6 +96,7 @@ A picture above the tier's texture limit is shrunk to sides that are multiples o
 | `occlusion` | None: occlusion is the red channel of `ormTexture`. See [A separate occlusion map](#a-separate-occlusion-map). |
 | `bump` | None. See [A height map](#a-height-map). |
 | `alphaToCoverage` | `false`. See [Softer cut edges](../../guides/materials.md#softer-cut-edges). |
+| `alphaHash` | `false`. See [Hashed cut edges](../../guides/materials.md#hashed-cut-edges). |
 | `depthBias` | `0`. A number or `{ constant, slope }`; positive draws in front. See [Paint and stamps](../../guides/materials.md#paint-and-stamps-that-lie-on-a-surface). |
 | `depthTest`, `depthWrite` | As the alpha mode draws. See [Drawing through walls](../../guides/materials.md#drawing-through-walls). |
 | `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked` | Identity or no placement override |

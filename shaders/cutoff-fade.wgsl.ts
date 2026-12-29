@@ -12,7 +12,7 @@ const FRAME_CUT_WGSL = editText(FrameFogStruct.wgsl, [['fog: vec4f,', 'fog: vec4
 
 // frame.cut: x the height in pixels where nothing is left, y one over the band's height, z the distance where nothing
 // is left, w one over the band's width.
-const GONE = /* wgsl */ `${ORDERED_DITHER_WGSL}
+const GONE = /* wgsl */ `
 fn cutGone(inst: Instance, ps: vec4f, q: vec4f) -> f32 {
   let center = ps.xyz + quatRotate(q, (inst.posOffset.xyz + 0.5 * inst.posScale.xyz) * ps.w);
   let r = 0.5 * length(inst.posScale.xyz) * abs(ps.w);
@@ -35,4 +35,5 @@ export const CUTOFF_FADE_EDITS: readonly (readonly [string, string, number, numb
   ['fn finishVertex(', `${GONE}fn finishVertex(`, 1, 1],
   ['inst.lightMask, 0u);', 'inst.lightMask, bitcast<u32>(cutGone(inst, f.ps, f.q)));', 1, 1],
   [SHADE, `${SHADE}\n  if (bitcast<f32>(in.ids.w) > orderedDither(in.clip.xy)) { discard; }`, 1, 1],
+  ['', ORDERED_DITHER_WGSL, 0, 0],
 ];

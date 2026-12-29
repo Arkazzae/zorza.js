@@ -86,7 +86,9 @@ export function frameSpecializedWgsl(text: string, frame: number, name: string):
   if (frame === 0) return text;
   for (const [bit, written, constant, min, max] of CONDITIONS) {
     if ((frame & bit) === 0) continue;
-    text = editText(text, [[written, constant, [min, max]]], `${name}: frame set ${frame}`);
+    // Nothing written: `constant` is a declaration the set calls (ordered-dither.wgsl.ts), added unless the text has it.
+    if (written === '') text = text.includes(constant) ? text : text + constant;
+    else text = editText(text, [[written, constant, [min, max]]], `${name}: frame set ${frame}`);
   }
   return text;
 }

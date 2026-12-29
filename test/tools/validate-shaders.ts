@@ -45,6 +45,12 @@ import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { TEX_BASE, UNLIT } from '../../src/render/materials.ts';
 import { screenInputCases, screenInputsWgsl } from '../render/screen-inputs-cases.ts';
+import { CONDITIONS, frameSpecializedWgsl } from '../../src/render/forward-frame.ts';
+import { createCutoffs, FRAME_CUTOFF_FADE } from '../../src/render/cutoff.ts';
+import { cutFadeGlsl } from '../../shaders/gl/cutoff-fade.glsl.ts';
+import { forwardStatesWgsl } from '../../shaders/material-states.wgsl.ts';
+import { forwardStatesGlsl } from '../../shaders/gl/material-states.glsl.ts';
+import { FEATURE_HASH } from '../../src/render/state-layout.ts';
 // The glass text loads as a scene with a glass material loads it (forward-pipelines.ts).
 await (await import('../../shaders/forward.wgsl.ts')).loadGlassText();
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
@@ -129,6 +135,11 @@ export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderPro
   for (const [name, text] of screenInputCases()) {
     for (const inputs of [1, 2, 3]) wgsl.push({ id: `screen-inputs-${inputs}-${name.replaceAll(/\W+/g, '-')}`, wgsl: screenInputsWgsl(text(), inputs) });
   }
+  // An alpha-hashed material under a fading cutoff: two callers of one ordered dither, declared once.
+  createCutoffs({ size: { hideBelow: 1, showAbove: 2 }, fade: true }, undefined, CONDITIONS);
+  wgsl.push({ id: 'forward-alpha-hash-cutoff', wgsl: frameSpecializedWgsl(forwardStatesWgsl(forwardModuleWgsl(0), FEATURE_HASH), FRAME_CUTOFF_FADE, 'forward') });
+  const hashed = optionsOf(0, 0, 1, false, 0, FEATURE_HASH);
+  glsl.push({ id: 'forward-alpha-hash-cutoff', ...cutFadeGlsl(forwardVertexGlsl(hashed, attributes), forwardStatesGlsl(forwardFragmentGlsl(hashed), FEATURE_HASH)) });
   return { wgsl, glsl };
 }
 

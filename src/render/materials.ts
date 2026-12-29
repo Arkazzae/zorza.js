@@ -227,7 +227,7 @@ export function materialFeatures(m: MaterialDesc, fog: FogSpace | null = null, g
 export const optional: { m?: import('./material-family.ts').MaterialFamily } = {};
 
 /** The fields a material may declare that the material states family draws (material-states.ts). */
-export const declaresStates = (m: MaterialDesc): boolean => !!(m?.occlusion || m?.bump || m?.alphaToCoverage || m?.depthBias || (m?.depthTest ?? m?.depthWrite) !== undefined || m?.alphaMode === 'multiply' || m?.alphaMode === 'premultiplied');
+export const declaresStates = (m: MaterialDesc): boolean => !!(m?.occlusion || m?.bump || m?.alphaToCoverage || m?.alphaHash || m?.depthBias || (m?.depthTest ?? m?.depthWrite) !== undefined || m?.alphaMode === 'multiply' || m?.alphaMode === 'premultiplied');
 
 /**
  * Whether a material has a field of the optional family, on or off: its checks need the family's code. A later field of

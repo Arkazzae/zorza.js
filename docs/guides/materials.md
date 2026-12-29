@@ -59,6 +59,18 @@ It works on the tiers that multisample (`medium` and up). On `low`, which has on
 
 `createScene` refuses the field in another mode, on glass, and on a hooked, shader-definition or impostor material. An edit can add such a material to any editable scene.
 
+### Hashed cut edges
+
+`alphaHash: true` cuts a `'mask'` material against a 4 × 4 ordered dither of the screen in place of `alphaCutoff`. About as many pixels remain as the alpha says, in sixteen steps, so hair and fading foliage keep their density far away. The pattern stays on the screen, so it does not flicker, and a surface slides under it as it moves. From 0.9.0. **Experimental**.
+
+```ts
+const hair: MaterialDesc = { name: 'hair', alphaMode: 'mask', alphaHash: true, colorTexture: 0 };
+```
+
+It works on every tier. Shadows, the depth passes and outlines keep the plain cut-off. Under a fading [cutoff](../reference/api/scene-options.md#cutoffs) a surface keeps the smaller of the two shares.
+
+`createScene` refuses the field together with `alphaToCoverage`, and everywhere that field is refused. `Scene.edit` takes it on the same terms.
+
 ### Paint and stamps that lie on a surface
 
 Two surfaces at the same place flicker: the depth test picks either. `depthBias` moves one of them in that test only. From 0.9.0. **Experimental**.
