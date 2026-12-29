@@ -240,7 +240,13 @@ async function main(): Promise<void> {
   async function bench(): Promise<void> {
     const median = (values: number[]): number => [...values].sort((a, b) => a - b)[values.length >> 1];
     const out: Record<string, unknown> = {};
-    for (const name of ['field', 'close', 'far']) {
+    // A card at rest runs at low clocks: draw for a while first, then measure every row twice.
+    look('field');
+    for (let i = 0; i < 600; i++) {
+      show({ mode: i % 2 === 0 ? 'lod' : 'visibility', cull: 1 });
+      await device.queue.onSubmittedWorkDone();
+    }
+    for (const [round, name] of [1, 2].flatMap((r) => ['field', 'close', 'far'].map((n) => [r, n] as const))) {
       look(name);
       const rows: Record<string, unknown> = {};
       for (const [label, options] of [
@@ -261,7 +267,7 @@ async function main(): Promise<void> {
       show({ mode: 'lod', cull: 1 });
       for (const d of renderer.cpuDraws) drawn += d.count / 3;
       rows.triangles = drawn;
-      out[name] = rows;
+      out[`${name}${round}`] = rows;
     }
     harness.stats.bench = out;
     harness.stats.buildMs = Math.round(buildMs);
