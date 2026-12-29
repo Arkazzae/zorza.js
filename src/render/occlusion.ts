@@ -63,6 +63,8 @@ interface Group {
   geometry: number;
   occluder: boolean;
   count: number;
+  /** How many of them chunks still in the source hold. */
+  live: number;
 }
 
 /** The chunks that share record buffers, as last grouped. */
@@ -449,6 +451,9 @@ export class Occlusion {
       to = Math.max(first, end);
       for (let k = first; k < end; k++) {
         if (u[k * CANDIDATE_WORDS + 3] === NONE) continue;
+        // A group that no chunk of the source draws any more names a mesh and a material the edit may have freed: every
+        // view records the source again without it.
+        if (--source.groups[u[k * CANDIDATE_WORDS + 3]].live === 0) source.stamp = this.version;
         u[k * CANDIDATE_WORDS + 3] = NONE;
         source.testable--;
       }
@@ -590,8 +595,9 @@ export class Occlusion {
         if (!this.testable(variant, g)) { pushDraw(others, variant, bindGroup, g, first, count); continue; }
         const key = `${variant} ${bindGroup} ${g}`;
         let group = byKey.get(key);
-        if (!group) byKey.set(key, group = { variant, bindGroup, geometry: g, occluder: ((variant % 6) >> 1) === 0, count: 0 });
+        if (!group) byKey.set(key, group = { variant, bindGroup, geometry: g, occluder: ((variant % 6) >> 1) === 0, count: 0, live: 0 });
         group.count += count;
+        group.live += count;
         for (let k = first; k < first + count; k++) { groupOf[k] = group; chunkOf[k] = c; }
       }
       this.kept[c] = others.count === 0 ? null : [this.bundle(`static.occlusion.chunk${c}`, others, source.resources)];
@@ -816,7 +822,7 @@ export class Occlusion {
     source.groups.forEach((g, i) => {
       const size = Math.ceil(g.count / REGION) * REGION, at = place;
       place += size;
-      if (phase === 0 && !g.occluder) return;
+      if (g.live === 0 || (phase === 0 && !g.occluder)) return;
       binds[i] = device.createBindGroup({
         label: 'draw.static.occlusion', layout: forward.drawLayout,
         entries: [

@@ -632,3 +632,51 @@ test('the culling removed, or the scene destroyed, right after commits', async (
     }
   });
 });
+
+/** A culled editable scene of three chunks of the build: the second and third are all that draws their mesh. */
+async function corners(engine: Engine) {
+  const picture = { name: 'moss', usage: 'color' as const, image: { width: 4, height: 4, data: new Uint8Array(64).fill(200) } };
+  const row = (mesh: number, cell: number, group?: number) => [0, 1, 2].map((k) => (
+    { mesh, position: [cell * 64 + k, 0, -5] as [number, number, number], ...(group === undefined ? {} : { group }) }));
+  const scene = await engine.createScene({
+    meshes: [triangle('wall'), triangle('rock'), buildMesh({ name: 'mossy', positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], uvs: [0, 0, 1, 0, 0, 1], indices: [0, 1, 2], material: 1 })],
+    materials: [{ unlit: true }, { unlit: true, colorTexture: 0 }], textures: [picture],
+    statics: [...row(0, 0), ...row(0, 1), ...row(1, -2, 1), ...row(2, 3, 2)],
+  }, { editable: true, mergeStatics: false });
+  const culling = await createOcclusionCulling(scene);
+  inner(culling).budget = Infinity;
+  step(engine, scene);
+  return { scene, culling };
+}
+
+/** A second view of the scene, whose bundles are recorded from the sources as they are now. */
+async function secondView(engine: Engine, scene: Scene): Promise<void> {
+  const list = await engine.prepareViews(scene, [{ camera: engine.createCamera() }]);
+  engine.frameViews(scene, list, now += 16);
+  engine.frameViews(scene, list, now += 16);
+  list.release();
+}
+
+// Each of these fails at the submit or at a bundle (fake.misuse) if a view still records what the last chunk that drew it left.
+test('a group of the build released with its mesh, material and texture', async () => {
+  await withEngine(async (engine) => {
+    const { scene, culling } = await corners(engine);
+    await commit(engine, scene, (e) => { e.removeStatics(2); e.release({ meshes: [2], materials: [1], textures: [0] }); });
+    step(engine, scene);
+    step(engine, scene);
+    await secondView(engine, scene);
+    assert.equal(culling.stats.candidates, records(scene));
+  });
+});
+
+test('a mesh of the build replaced, then the old one released and another view recorded', async () => {
+  await withEngine(async (engine) => {
+    const { scene, culling } = await corners(engine);
+    await commit(engine, scene, (e) => e.replaceMesh(1, buildMesh({ name: 'rock', positions: [-2, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2] })));
+    step(engine, scene);
+    await commit(engine, scene, (e) => { e.removeStatics(1); e.release({ meshes: [1] }); });
+    step(engine, scene);
+    await secondView(engine, scene);
+    assert.equal(culling.stats.candidates, records(scene));
+  });
+});
