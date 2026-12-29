@@ -1,11 +1,11 @@
 // The waters' WebGPU half (water.ts has their data, shaders/water.wgsl.ts draws them), loaded by zorzajs/water. On a
 // frame with a water in view the main pass splits (forward-pass.ts), and between its parts, after the depth resolve,
-// each water's polygon is drawn into the scene colour, depth tested against the opaque surfaces and, under MSAA,
-// writing its depth: volumes, glass, blended surfaces and particles then meet the surface. Without MSAA the depth it
-// reads is the depth it tests against, so it is attached read-only. A view that starts under a water takes the
-// absorption in two blended draws. A frame allocates nothing once its targets' bindings exist.
+// each water's polygon is drawn into the scene colour, depth tested against the opaque surfaces and writing its depth:
+// volumes, glass, blended surfaces and particles then meet the surface. Without MSAA the depth the colour pass reads is
+// the depth it tests against, so it is attached read-only there and a second pass without colour writes the surfaces'
+// depth. A view that starts under a water takes the absorption in two blended draws. A frame allocates nothing once its targets' bindings exist.
 
-import waterWgsl from '../../shaders/water.wgsl.ts';
+import waterWgsl, { foggedWaterWgsl } from '../../shaders/water.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule } from '../gpu/pipeline-cache.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
@@ -40,7 +40,9 @@ interface Bindings {
 export async function webgpuWater(r: Renderer, scene: RenderScene, set: WaterSet, mem: GpuMemory): Promise<WebGpuWater> {
   const { device, cache } = r;
   const format = scene.colorFormat, samples = r.forward.sampleCount, msaa = samples > 1;
-  const module = shaderModule(cache, 'water', waterWgsl);
+  // Linear fog only (createWaters refuses the other kind): a scene without fog compiles the plain text.
+  const fog = scene.fog ? '.fog' : '';
+  const module = shaderModule(cache, `water${fog}`, fog ? foggedWaterWgsl() : waterWgsl);
   const layout = bindGroupLayout(cache, 'water', [
     { binding: 0, visibility: VERTEX | FRAGMENT, buffer: { type: 'uniform' } },
     { binding: 1, visibility: FRAGMENT, texture: { sampleType: 'float' } },
@@ -52,7 +54,7 @@ export async function webgpuWater(r: Renderer, scene: RenderScene, set: WaterSet
   ]);
   const pipelines = pipelineLayout(cache, 'water', [layout]);
   const make = (name: string, vertex: string, fragment: string, depthWrite: boolean, depthCompare: GPUCompareFunction, blend?: GPUBlendComponent): Promise<GPURenderPipeline> =>
-    renderPipeline(cache, `water.${name}.${format}.${samples}`, {
+    renderPipeline(cache, `water.${name}.${format}.${samples}${fog}`, {
       layout: pipelines,
       vertex: {
         module, entryPoint: vertex,
@@ -72,6 +74,18 @@ export async function webgpuWater(r: Renderer, scene: RenderScene, set: WaterSet
     make('under.absorb', 'vs_fullscreen', 'fs_under_absorb', false, 'always', { srcFactor: 'zero', dstFactor: 'src' }),
     make('under.haze', 'vs_fullscreen', 'fs_under_haze', false, 'always', { srcFactor: 'one', dstFactor: 'one' }),
   ]);
+  // Without MSAA: the depth alone. Its own bindings, since the surface's hold a view of the depth it writes.
+  const flat = msaa ? null : bindGroupLayout(cache, 'water.depth', [
+    { binding: 0, visibility: VERTEX | FRAGMENT, buffer: { type: 'uniform' } },
+    { binding: 5, visibility: VERTEX | FRAGMENT, buffer: { type: 'uniform' } },
+  ]);
+  const depthOnly = flat === null ? null : await renderPipeline(cache, `water.depth${fog}`, {
+    layout: pipelineLayout(cache, 'water.depth', [flat]),
+    vertex: { module, entryPoint: 'vs_water', buffers: [{ arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] }] },
+    fragment: { module, entryPoint: 'fs_water_depth', targets: [] },
+    primitive: { topology: 'triangle-list' },
+    depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'greater-equal' },
+  });
   const sampler = device.createSampler({
     label: 'water', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
     addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
@@ -90,6 +104,12 @@ export async function webgpuWater(r: Renderer, scene: RenderScene, set: WaterSet
     water.hasMirror();
     return target.texture.createView();
   });
+  const flatGroups = flat === null ? [] : uniforms.map((buffer) => device.createBindGroup({
+    label: 'water depth', layout: flat,
+    entries: [{ binding: 0, resource: { buffer: r.frame.buffer } }, { binding: 5, resource: { buffer } }],
+  }));
+  const written: GPURenderPassDepthStencilAttachment = { view: undefined as unknown as GPUTextureView, depthLoadOp: 'load', depthStoreOp: 'store' };
+  const writtenDesc: GPURenderPassDescriptor = { label: 'water depth', colorAttachments: [], depthStencilAttachment: written };
   const kept = new WeakMap<RenderTargets, Bindings>();
   const color: GPURenderPassColorAttachment = { view: undefined as unknown as GPUTextureView, loadOp: 'load', storeOp: 'store' };
   const depth: GPURenderPassDepthStencilAttachment = { view: undefined as unknown as GPUTextureView };
@@ -155,8 +175,22 @@ export async function webgpuWater(r: Renderer, scene: RenderScene, set: WaterSet
         p.draw(3);
       }
       p.end();
-      // Glass refracts the opaque picture, which so far has no water in it: take it again, with its smaller levels.
-      if (dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible) {
+      if (depthOnly !== null) {
+        written.view = t.depthView!;
+        const d = encoder.beginRenderPass(writtenDesc);
+        setSceneViewport(d, t);
+        d.setPipeline(depthOnly);
+        for (let i = 0; i < list.length; i++) {
+          if (set.surface[i] === 0) continue;
+          d.setBindGroup(0, flatGroups[i]);
+          d.setVertexBuffer(0, corners[i]);
+          d.draw(list[i].vertexCount);
+        }
+        d.end();
+      }
+      // Glass refracts the opaque picture, and a screen pass reads it as 'beforeVolumes'. So far it has no water in it:
+      // take it again, with its smaller levels.
+      if (dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible || scene.chain?.plan.beforeVolumes) {
         if (msaa) {
           picture.view = color.view;
           picture.resolveTarget = t.opaqueColorLevel0!;

@@ -2,11 +2,15 @@
 // flat polygon drawn after the opaque surfaces, depth tested against them, which reads the opaque picture and depth:
 // refraction into the bed, absorption, foam, and a reflection from a ray marched on the screen, then from the mirror
 // view, then from the environment. A view that starts under a water takes its absorption in two blended draws.
+// foggedWaterWgsl is the text for a scene with linear fog.
 // Work in world units until the march, which works on the ray's projection: top-left UV and reverse Z, both affine
 // along a projected segment. shaders/gl/water.glsl.ts is the same text for WebGL 2.
 
-import { FRAME_WGSL } from '../src/render/material-layout.ts';
+import { FrameFogStruct, FrameStruct, FRAME_WGSL } from '../src/render/material-layout.ts';
+import { editText } from './edit-text.ts';
+import { FOG_WGSL } from './fog.wgsl.ts';
 import fullscreen from './fullscreen.wgsl.ts';
+import { VIEW_WGSL } from './view.wgsl.ts';
 
 const water: string = `
 ${FRAME_WGSL}
@@ -296,13 +300,22 @@ fn waterNearest(uv: vec2f, texel: vec2f, centre: f32) -> f32 {
 // apart, the near plane and depth 1e-6 (near / 1e-6 out under a perspective camera, the far plane under an orthographic
 // one): unprojected points round in proportion to their distance from the origin, which over this length turns the
 // direction by about 1e-7 at the origin and at 10 km alike. A direction of zero means no ray.
+// In a clipped view (CameraView.clip, which alone makes proj[2][2] negative) infinity lies at a depth above 0, so depth
+// 1e-6 is behind the eye: the direction runs from the eye to the near point, which is on the clip plane.
 struct WaterRay { start: vec3f, direction: vec3f }
 fn waterViewRay(uv: vec2f) -> WaterRay {
   let start = sceneWorldAt(uv, 1.0);
-  let span = sceneWorldAt(uv, 0.000001) - start;
+  var span = start - frame.camera.xyz;
+  if (!(frame.proj[2][2] < 0.0)) { span = sceneWorldAt(uv, 0.000001) - start; }
   let squared = dot(span, span);
   if (!(squared > 1e-12 && squared < 1e30)) { return WaterRay(start, vec3f(0.0)); }
   return WaterRay(start, span * inverseSqrt(squared));
+}
+
+// What a pixel shows behind the surface, at the pixel's depth: far along the ray where nothing was drawn.
+fn waterSceneAt(view: WaterRay, uv: vec2f, depth: f32) -> vec3f {
+  if (depth <= 0.0 && frame.proj[2][2] < 0.0) { return view.start + view.direction * 1000000.0; }
+  return sceneWorldAt(uv, max(depth, 0.000001));
 }
 
 struct WaterIn { @builtin(position) position: vec4f }
@@ -324,7 +337,7 @@ fn fs_water(in: WaterIn) -> @location(0) vec4f {
   let surface = view.start + viewRay * ((height - view.start.y) / viewRay.y);
   let waterClip = sceneProject(surface);
   let depth = sceneDepthAt(uv);
-  let floorPoint = sceneWorldAt(uv, max(depth, 0.000001));
+  let floorPoint = waterSceneAt(view, uv, depth);
   // The pixel's one depth may be of something nearer than the water, at an edge that covers part of the pixel: the
   // samples left to the water take what is behind it as it is, with no foam.
   let nearer = waterClip.z <= depth * waterClip.w;
@@ -388,6 +401,14 @@ fn fs_water(in: WaterIn) -> @location(0) vec4f {
   return vec4f(mix(mix(body, reflected, fresnel), vec3f(0.87, 0.94, 0.96), foam), 1.0);
 }
 
+// Without MSAA the colour pass reads the depth it tests against, so the surface writes its depth here afterwards, for
+// what is drawn under it or behind it later. A pixel the surface draw discarded writes none.
+@fragment
+fn fs_water_depth(in: WaterIn) {
+  let view = waterViewRay(in.position.xy * frame.viewport.zw);
+  if (!(view.direction.y < -0.0001) || view.start.y < water.plane.x) { discard; }
+}
+
 // What a pixel that starts under the water keeps of the scene behind it: the water between the near plane and the
 // first of the surface, a side or the bed.
 fn waterBehind(uv: vec2f) -> vec3f {
@@ -396,7 +417,7 @@ fn waterBehind(uv: vec2f) -> vec3f {
   let viewRay = view.direction;
   let height = water.plane.x;
   if (!(start.y < height) || !(dot(viewRay, viewRay) > 0.0) || !waterInside(start.xz)) { return vec3f(1.0); }
-  let hit = sceneWorldAt(uv, max(sceneDepthAt(uv), 0.000001));
+  let hit = waterSceneAt(view, uv, sceneDepthAt(uv));
   var submerged = waterBound(length(hit - start), height - start.y, -viewRay.y);
   submerged = waterExit(start.xz, viewRay.xz, submerged);
   return exp(-water.extinction.xyz * submerged);
@@ -414,3 +435,23 @@ fn fs_under_haze(v: FullscreenOut) -> @location(0) vec4f {
 }
 `;
 export default water;
+
+// Fog (shaders/fog.wgsl.ts) on what the water itself adds, at the surface's own view depth: the scattered light, the foam,
+// the surroundings and a bed where nothing was drawn. The opaque picture and the mirror carry their surfaces' own.
+const HAZE: string = /* wgsl */ `${VIEW_WGSL}${FOG_WGSL}
+var<private> waterFog: f32;
+fn waterHazed(light: vec3f) -> vec3f { return mix(light, frame.fog.rgb, waterFog); }
+fn waterSurround(`;
+
+/** The text of the waters in a scene with linear fog. */
+export const foggedWaterWgsl = (): string => editText(water, [
+  [FrameStruct.wgsl, FrameFogStruct.wgsl, 1],
+  ['fn waterSurround(', HAZE, 1],
+  ['return water.sky.xyz; }', 'return waterHazed(water.sky.xyz); }', 1],
+  ['return textureSampleLevel(envCube, linearSampler, up, 0.0).rgb * frame.exposure.y;',
+    'return waterHazed(textureSampleLevel(envCube, linearSampler, up, 0.0).rgb * frame.exposure.y);', 1],
+  ['let waterClip = ', 'waterFog = fogFactor(in.position);\n  let waterClip = ', 1],
+  ['if (bedMissing) { bottom = vec3f(0.0); }', 'if (bedMissing) { bottom = vec3f(0.0); }\n  if (depth <= 0.0) { bottom = waterHazed(bottom); }', 1],
+  ['bottom * transmittance + water.scatter.xyz *', 'bottom * transmittance + waterHazed(water.scatter.xyz) *', 1],
+  ['vec3f(0.87, 0.94, 0.96), foam)', 'waterHazed(vec3f(0.87, 0.94, 0.96)), foam)', 1],
+], 'water fog');

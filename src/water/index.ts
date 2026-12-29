@@ -7,6 +7,7 @@ import { COUNT_NONE, createMemory, record, release, releaseScope, type OwnedGpuO
 import type { SceneCore } from '../render/backend.ts';
 import type { GlBackend } from '../render/gl/renderer.ts';
 import type { RenderScene } from '../render/renderer.ts';
+import type { HeldTextures } from '../render/texture-holders.ts';
 import { WaterSet, type Water, type WaterDesc } from '../render/water.ts';
 import type { WebGpuBackend } from '../render/webgpu-backend.ts';
 
@@ -84,6 +85,10 @@ export async function createWaters(scene: WaterScene, waters: readonly WaterDesc
     releaseScope(mem);
     throw error;
   }
+  // A mirror is bound as it is: an edit may neither release nor replace its texture until remove().
+  const held = (core.textures as HeldTextures).holders ??= [];
+  const holders = set.list.flatMap(({ mirror }) => mirror === null ? [] : [{ texture: mirror.texture, what: 'the mirror of a water (createWaters)', follows: false }]);
+  held.push(...holders);
   // Runs once: by remove(), or as the scene is destroyed.
   let live = true;
   const owned = {
@@ -92,6 +97,7 @@ export async function createWaters(scene: WaterScene, waters: readonly WaterDesc
       if (!live) return;
       live = false;
       set.drop();
+      for (const holder of holders) held.splice(held.indexOf(holder), 1);
       delete core.water;
       releaseScope(mem);
     },
