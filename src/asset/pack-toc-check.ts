@@ -34,15 +34,20 @@ function obj(v: unknown, path: string): Record<string, unknown> {
   return v;
 }
 
+/** A value for a message: a list or an object by its kind, since a damaged one can be megabytes long. */
+function shown(v: unknown): string {
+  return typeof v === 'object' && v !== null ? (Array.isArray(v) ? 'a list' : 'an object') : String(JSON.stringify(v)).slice(0, 80);
+}
+
 function int(v: unknown, path: string, min: number, max: number): number {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) {
-    fail(path, `expected an integer in [${min}, ${max}], got ${JSON.stringify(v)}`);
+    fail(path, `expected an integer in [${min}, ${max}], got ${shown(v)}`);
   }
   return v;
 }
 
 function fin(v: unknown, path: string): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) fail(path, `expected a finite number, got ${JSON.stringify(v)}`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) fail(path, `expected a finite number, got ${shown(v)}`);
   return v;
 }
 
@@ -53,7 +58,7 @@ function str(v: unknown, path: string): string {
 
 function oneOf<T extends string>(v: unknown, path: string, options: readonly T[]): T {
   if (typeof v !== 'string' || !(options as readonly string[]).includes(v)) {
-    fail(path, `expected one of ${options.join(', ')}, got ${JSON.stringify(v)}`);
+    fail(path, `expected one of ${options.join(', ')}, got ${shown(v)}`);
   }
   return v as T;
 }
@@ -102,7 +107,7 @@ function validateTextureRef(v: unknown, path: string, textureCount: number, chan
  */
 export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
   const toc = obj(value, 'root');
-  if (toc.format !== 'zorza-pack') fail('format', `expected 'zorza-pack', got ${JSON.stringify(toc.format)}`);
+  if (toc.format !== 'zorza-pack') fail('format', `expected 'zorza-pack', got ${shown(toc.format)}`);
   int(toc.version, 'version', PACK_VERSION, PACK_VERSION);
   str(toc.generator, 'generator');
 
@@ -285,7 +290,7 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
       }
       const sk = int(mo.skeleton, `${mp}.skeleton`, -1, skeletons.length - 1);
       if (sk >= 0) {
-        const weights = (skeletons[sk] as { morphWeights?: unknown }).morphWeights;
+        const weights = (skeletons[sk] as { morphWeights?: unknown } | null)?.morphWeights;
         const count = Array.isArray(weights) ? weights.length : 0;
         if (count < targets) fail(`${mp}.skeleton`, `skeleton ${sk} has ${count} morph weights for ${targets} targets`);
         int(mo.firstWeight, `${mp}.firstWeight`, 0, count - targets);
@@ -317,7 +322,7 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
       const v = obj(variants[j], pv);
       const f = textureVariantFormat(v.format) ?? fail(`${pv}.format`, `expected a block format (bc7-rgba-unorm, bc7-rgba-unorm-srgb, bc5-rg-unorm, `
         + 'etc2-rgb8unorm, etc2-rgb8unorm-srgb, etc2-rgba8unorm, etc2-rgba8unorm-srgb, eac-rg11unorm, or astc-<W>x<H>-unorm and '
-        + `astc-<W>x<H>-unorm-srgb for the footprints 4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10, 12x12), got ${JSON.stringify(v.format)}`);
+        + `astc-<W>x<H>-unorm-srgb for the footprints 4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10, 12x12), got ${shown(v.format)}`);
       const format = v.format as TextureBlockFormat;
       if (formats.has(format)) fail(`${pv}.format`, `${format} is given twice`);
       formats.add(format);
@@ -526,6 +531,7 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
     if (c.encoding === CLIP_ENCODING_SAMPLED_F32 && sec.rawLength < clipSectionLayout(trackCount, channelCount).dataByteOffset) {
       fail(`${p}.section`, 'too short for its track and channel tables');
     }
+    if (c.encoding === CLIP_ENCODING_REDUCED_Q16 && skeleton === -1) fail(`${p}.skeleton`, 'is −1 on a reduced clip, which moves joints only');
     if (c.encoding === CLIP_ENCODING_REDUCED_Q16 && sec.rawLength < reducedClipSectionLayout(channelCount, 0).keyFrames) {
       fail(`${p}.section`, 'too short for its channel tables');
     }

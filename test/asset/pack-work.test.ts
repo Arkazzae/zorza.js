@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import { crc32, encodePackHeader, PACK_FLAG_DEFLATE_TOC, PACK_VERSION, PackError } from '../../src/asset/pack-format.ts';
+import { crc32, encodePackHeader, MORPH_WORDS, PACK_FLAG_DEFLATE_TOC, PACK_VERSION, PackError } from '../../src/asset/pack-format.ts';
 import { openPack, openPackStream } from '../../src/asset/pack-reader.ts';
 import { clipSectionLayout } from '../../src/asset/pack-toc.ts';
 
@@ -147,4 +147,34 @@ test('a pack given up by a message is left after a few sections, where there is 
   const opened = await openPackStream(new ReadableStream({ start(c) { c.enqueue(file); c.close(); } }), options);
   await assert.rejects(opened.done, { name: 'AbortError' });
   assert.ok(decoded < 64, `${decoded} sections were decoded`);
+});
+
+const packError = (pattern: RegExp) => (e: unknown) => e instanceof PackError && pattern.test(e.message);
+
+test('a morph mesh whose skeleton is null is refused as a pack', async () => {
+  const morph = { targets: 1, attributes: 1, section: 2, scales: [1, 1, 1], weights: [0], skeleton: 0, firstWeight: 0 };
+  const sections = [...geometry(), { kind: 'morph', raw: new Uint8Array(VERTICES * MORPH_WORDS[1] * 4) }];
+  await assert.rejects(openPack(pack(sections, { models: [model([0])], meshes: [{ ...mesh(), morph }], skeletons: [null] })), packError(/skeleton/));
+});
+
+test('a reduced clip of no skeleton is refused as a pack', async () => {
+  const clip = { name: 'c', model: 0, skeleton: -1, properties: [], duration: 1, encoding: 'reduced-q16', section: 0, channelCount: 0, trackCount: 0 };
+  const file = pack([{ kind: 'clip', raw: new Uint8Array(64) }], { models: [model([], [0])], clips: [clip] });
+  await assert.rejects(async () => (await openPack(file)).clip(0), packError(/reduced clip/));
+});
+
+test('a model that lists a great many materials loads', async () => {
+  const material = {
+    model: 0, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false, unlit: false, baseColorFactor: [1, 1, 1, 1], metallicFactor: 0,
+    roughnessFactor: 1, emissiveFactor: [0, 0, 0], emissiveStrength: 1, normalScale: 1, occlusionStrength: 1, baseColorTexture: null,
+    normalTexture: null, emissiveTexture: null, occlusion: null, roughness: null, metallic: null, ormPacked: false,
+  };
+  const file = pack(geometry(), { models: [{ ...model([]), materials: Array(200_000).fill(0) }], materials: [{ name: 'm', ...material }] });
+  const content = await (await openPack(file)).content();
+  assert.equal(content.models!.get('m')!.materials.length, 200_000);
+});
+
+test('a value of the wrong kind is not quoted whole', async () => {
+  const file = pack(geometry(), { version: Array(400_000).fill(0) });
+  await assert.rejects(openPack(file), (e) => e instanceof PackError && e.message.length < 200);
 });

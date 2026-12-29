@@ -1043,7 +1043,8 @@ export class Pack {
     }
     for (const mi of models) {
       const model = t.models[mi];
-      modelMap.get(model.name)!.materials.push(...model.materials.map((pm) => materialOf.get(pm) ?? -1));
+      const used = modelMap.get(model.name)!.materials;
+      for (const pm of model.materials) used.push(materialOf.get(pm) ?? -1);
     }
     const textures = await Promise.all(
       textureJobs.map(async (job): Promise<TextureDesc> => {
