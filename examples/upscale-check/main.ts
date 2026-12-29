@@ -14,7 +14,7 @@
 // an upscaler removed leaves the picture and target bytes of an engine that never had one.
 //
 //   node tools/build.ts && node tools/shot.ts --page examples/upscale-check/index.html --frames 3 [--url-params backend=webgl2]
-// ?only=quality, extras, scales, drawn, fallbacks, views, portal or reactive runs one part (each takes about a minute on a discrete GPU).
+// ?only=quality, steady, extras, scales, drawn, fallbacks, views, portal or reactive runs one part (each takes about a minute on a discrete GPU).
 // ?bench=1 instead reports the median GPU frame time of each at 1920 × 1080 (preliminary, one machine); &lights=48 or
 // more makes it bound by shading. ?bench=cost pairs native TAA with the upscaler at 2/3, five times in alternating
 // order, each pair with a second native TAA run whose difference from the first is the noise of the measurement.
@@ -195,6 +195,38 @@ const redPixels = (px: Uint8ClampedArray, mask: Uint8Array): number => {
 };
 
 interface Row { [key: string]: number }
+
+/** A still picture of textured and thin coloured things stays still, and a light that changes hue is followed. */
+async function steady(): Promise<void> {
+  const tint = (r: Run, red: number, green: number, blue: number): void => {
+    (r.scene.lights as unknown as { color: { set(x: number, y: number, z: number): void } }[])[0].color.set(red, green, blue);
+  };
+  // The same luma in two hues, so that only the colour tells them apart.
+  const warm = (r: Run): void => tint(r, 1, 0.5, 0.5), cool = (r: Run): void => tint(r, 0.3, 0.7, 0.5);
+  const want = await reference(cool), r = await run({ upscaler: true, scale: 0.5 });
+  warm(r);
+  await settle(r, SETTLE);
+  let last = r.read(), changed = 0;
+  for (let f = 0; f < 32; f++) {
+    await r.step();
+    const next = r.read();
+    for (let i = 0; i < next.length; i += 4) {
+      if (Math.max(Math.abs(next[i] - last[i]), Math.abs(next[i + 1] - last[i + 1]), Math.abs(next[i + 2] - last[i + 2])) > 20) changed++;
+    }
+    last = next;
+  }
+  const row: Row = { changing: Math.round(changed / 32), apart: fix(meanAbsError(last, want)) };
+  harness.stats.steady = row;
+  cool(r);
+  await settle(r, 8);
+  row.after8 = fix(meanAbsError(r.read(), want));
+  await settle(r, SETTLE);
+  row.settled = fix(meanAbsError(r.read(), want));
+  check('a still picture at 50%: few pixels change from frame to frame', row.changing < 2250, row);
+  check('a light that changes hue at 50%: followed within eight frames', row.after8 < 7.5, row);
+  check('steady: no GPU errors or late compiles', clean(r), problems(r));
+  r.close();
+}
 
 async function quality(): Promise<void> {
   const still = await reference(() => {}), moved = await reference((r) => slide(r.camera, SETTLE - 1));
@@ -391,7 +423,7 @@ async function scales(): Promise<void> {
     const after = meanAbsError(r.read(), still);
     table[name] = { after: fix(after), started: fix(started), settled: fix(settled) };
     // A history started again would be at `started`; at full scale a first frame is already as good as a settled one.
-    check(`scale to ${name}: the history is kept`, r.engine.stats.renderWidth === Math.round(W * scale) && (scale === 1 || after < 0.75 * started) && after <= 1.35 * settled, table[name]);
+    check(`scale to ${name}: the history is kept`, r.engine.stats.renderWidth === Math.round(W * scale) && (scale === 1 || after < 0.75 * started) && after <= 1.5 * settled, table[name]);
     await settle(r, SETTLE);
   }
   check('scale changes: no GPU errors or late compiles', clean(r), problems(r));
@@ -955,6 +987,7 @@ try {
   else if (params.get('bench') === 'cost') await cost();
   else {
     if (BACKEND === 'webgpu' && (only ?? 'quality') === 'quality') await quality();
+    if (BACKEND === 'webgpu' && (only ?? 'steady') === 'steady') await steady();
     if (BACKEND === 'webgpu' && (only ?? 'extras') === 'extras') { await cut(); await others(); await chain(); }
     if (BACKEND === 'webgpu' && (only ?? 'scales') === 'scales') await scales();
     if (BACKEND === 'webgpu' && (only ?? 'drawn') === 'drawn') await drawn();

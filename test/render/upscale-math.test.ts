@@ -94,6 +94,9 @@ test('history outside the neighbourhood is brought to its edge along the line to
   near(out[0], 0.600001, 1e-9);
   clipHistory([0.55, 0, 0], [0.5, 0, 0], [0.1, 0, 0], [0.5, 0, 0], 0, out);
   near(out[0], 0.55);
+  // A surface that stands may keep twice as far from the mean.
+  clipHistory([0.9, 0, 0], [0.5, 0, 0], [0.1, 0, 0], [0.5, 0, 0], 0, out, 1);
+  near(out[0], 0.700001, 1e-9);
 });
 
 test('motion and clipping lower the weight the history keeps', () => {
