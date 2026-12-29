@@ -2,7 +2,7 @@
 //
 //   node tools/pack.ts <a.glb> [--node <name>|#<index> …] [--attribute <name> …] [--impostor <grid>x<tile>[:hemisphere]] [--texture-variant <image>=<file.ktx2> …] [b.glb …] --out <file.bin>
 //                      [--stats] [--order priority|input] [--no-node-animation] [--compress bc|astc|etc2 …] [--astc-block <w>x<h>]
-//                      [--no-image-fallback] [--threads <n>] [--budget-bytes <n>] [--budget-steps <n>]
+//                      [--no-image-fallback] [--threads <n>] [--budget-bytes <n>] [--budget-steps <n>] [--library <pack.bin>]
 //   node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--compress bc|astc|etc2 …]
 //   node tools/pack.ts --inspect <file.bin>
 //
@@ -40,6 +40,9 @@
 // and the steps of loops packing one file may cost beyond its own bytes (src/pack/glb.ts defaultBudget, the same
 // defaults the library uses). A file past either is refused, naming what it asked for.
 //
+// --library names a pack whose textures the output shares: an image it holds in the same way (same uses, same block
+// variants) is left out and read from it at run time (BuildOptions.library). Build both with the same --compress.
+//
 // --group splits the output into one pack per asset group (<dir>/<name>.bin),
 // so a game can fetch them in priority order. Each pack is standalone, so an
 // image shared by two groups is stored in both (reported as a warning).
@@ -47,6 +50,7 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openPack } from '../src/asset/pack-reader.ts';
 import { buildPack } from '../src/pack/build.ts';
 import type { PackResult, SectionOrder } from '../src/pack/build.ts';
 import { nodeCodecs } from './pack/node-codecs.ts';
@@ -61,7 +65,7 @@ export function packUsage(pack: string, inspect: string): string {
   return `usage:
   ${pack} <a.glb> [--node <name>|#<index> …] [--attribute <name> …] [--impostor <grid>x<tile>[:hemisphere]] [--texture-variant <image>=<file.ktx2> …] [b.glb …] --out <file.bin>
       [--stats] [--order priority|input] [--no-node-animation] [--compress bc|astc|etc2 …] [--astc-block <w>x<h>] [--no-image-fallback]
-      [--threads <n>] [--budget-bytes <n>] [--budget-steps <n>]
+      [--threads <n>] [--budget-bytes <n>] [--budget-steps <n>] [--library <pack.bin>]
   ${pack} --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--order priority|input] [--no-node-animation]
       [--compress bc|astc|etc2 …] [--astc-block <w>x<h>] [--no-image-fallback] [--threads <n>] [--budget-bytes <n>] [--budget-steps <n>]
   ${inspect} <file.bin>
@@ -76,6 +80,7 @@ export function packUsage(pack: string, inspect: string): string {
   --compress bc stores BC7 and BC5 copies of PNG textures, astc ASTC copies (--astc-block 4x4 to 12x12, default 4x4),
       etc2 ETC2 and EAC copies; --texture-variant gives one pre-encoded (KTX2: BC7, BC5, ETC2, EAC RG11 or ASTC) for an
       image of the input before it, by name or #<glTF image index>; --no-image-fallback leaves out images they fully replace
+  --library leaves out the images this pack already holds in the same way; load with content({ library })
   --threads encodes on n threads (default: the machine's), with the same bytes for any n
   --budget-bytes and --budget-steps set what packing each input may cost (bytes of arrays, steps of loops) in place of
       the defaults, which grow with the input's size`;
@@ -122,6 +127,7 @@ async function main(argv: string[], help: string): Promise<number> {
   let astcBlock: [number, number] | null = null;
   let threads = defaultThreads();
   let imageFallback = true;
+  let libraryPath: string | null = null;
   const budget: { bytes?: number; steps?: number } = {};
   const usage = (msg: string): number => {
     console.error(`pack: ${msg}\n${help}`);
@@ -133,6 +139,11 @@ async function main(argv: string[], help: string): Promise<number> {
     else if (a === '--out-dir') outDir = argv[++i] ?? null;
     else if (a === '--inspect') inspect = argv[++i] ?? null;
     else if (a === '--stats') stats = true;
+    else if (a === '--library') {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith('--')) return usage(`--library needs a pack file, got ${v}`);
+      libraryPath = v;
+    }
     else if (a === '--no-node-animation') nodeAnimation = false;
     else if (a === '--no-image-fallback') imageFallback = false;
     else if (a === '--budget-bytes' || a === '--budget-steps') {
@@ -242,6 +253,8 @@ async function main(argv: string[], help: string): Promise<number> {
     jobs.push({ path: out, files: loose });
   }
 
+  const library = libraryPath === null ? undefined
+    : { name: basename(libraryPath), toc: (await openPack(new Uint8Array(readFileSync(libraryPath)))).toc };
   const results: { path: string; result: PackResult }[] = [];
   // Workers start only when a pack has enough texels to encode, and stop once the packs are written.
   const encoder = encodeThreads(threads);
@@ -265,7 +278,7 @@ async function main(argv: string[], help: string): Promise<number> {
         {
           order, nodeAnimation, ...(compress.length > 0 ? { compress } : {}), ...(astcBlock === null ? {} : { astcBlock }),
           ...(imageFallback ? {} : { imageFallback }), codecs: nodeCodecs, encode: encoder.run,
-          ...(Object.keys(budget).length > 0 ? { budget } : {}),
+          ...(Object.keys(budget).length > 0 ? { budget } : {}), ...(library === undefined ? {} : { library }),
         },
       );
       mkdirSync(dirname(job.path), { recursive: true });
@@ -286,6 +299,7 @@ async function main(argv: string[], help: string): Promise<number> {
   const seen = new Map<string, string>();
   for (const { path, result } of results) {
     for (const t of result.toc.textures) {
+      if (t.library) continue;
       const first = seen.get(t.hash);
       if (first && first !== path) warnings.push(`image '${t.name}' is stored in both ${first} and ${path}`);
       else seen.set(t.hash, path);

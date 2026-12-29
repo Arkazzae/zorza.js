@@ -107,7 +107,7 @@ export function checkInputs(inputs: unknown): void {
  */
 export function checkBuildOptions(options: unknown): BuildOptions {
   if (!isObject(options)) throw new PackError('a build takes its options as an object');
-  const { order, smallImageBytes, nodeAnimation, compress, astcBlock, encode, imageFallback, codecs, budget } = options as Record<keyof BuildOptions, unknown>;
+  const { order, smallImageBytes, nodeAnimation, compress, astcBlock, encode, imageFallback, codecs, budget, library } = options as Record<keyof BuildOptions, unknown>;
   if (order !== undefined && order !== 'priority' && order !== 'input') throw new PackError(`PackBuildOptions.order ${shown(order)} is neither "priority" nor "input"`);
   if (smallImageBytes !== undefined && !(typeof smallImageBytes === 'number' && smallImageBytes >= 0)) {
     throw new PackError(`PackBuildOptions.smallImageBytes ${shown(smallImageBytes)} is not a number of bytes`);
@@ -134,7 +134,14 @@ export function checkBuildOptions(options: unknown): BuildOptions {
     }
   }
   checkBudgetOption(budget);
-  const own: Record<string, unknown> = { order, smallImageBytes, nodeAnimation, compress, astcBlock, encode, imageFallback, codecs, budget };
+  if (library !== undefined) {
+    const { name, toc } = isObject(library) ? library : {} as Record<string, unknown>;
+    if (typeof name !== 'string' || name === '' || !isObject(toc) || !Array.isArray(toc.textures)) {
+      throw new PackError('PackBuildOptions.library needs a name and the toc of an opened pack: { name, toc: pack.toc }');
+    }
+    if (toc.library !== undefined) throw new PackError(`PackBuildOptions.library '${name}' uses a library itself; a library holds its own textures`);
+  }
+  const own: Record<string, unknown> = { order, smallImageBytes, nodeAnimation, compress, astcBlock, encode, imageFallback, codecs, budget, library };
   for (const key of Object.keys(own)) if (own[key] === undefined) delete own[key];
   return own as BuildOptions;
 }
@@ -152,7 +159,7 @@ export function checkBudgetOption(budget: unknown): asserts budget is PackBudget
 }
 
 /** The options of a build on pack workers, as buildPack reads its own, and transferInputs. */
-const OPTION_FIELDS = ['order', 'smallImageBytes', 'nodeAnimation', 'compress', 'astcBlock', 'encode', 'imageFallback', 'codecs', 'budget', 'transferInputs'] as const;
+const OPTION_FIELDS = ['order', 'smallImageBytes', 'nodeAnimation', 'compress', 'astcBlock', 'encode', 'imageFallback', 'codecs', 'budget', 'library', 'transferInputs'] as const;
 
 /**
  * `options` as buildPack reads them, into an object of their own: each option read once by name, its own or inherited,

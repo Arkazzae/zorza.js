@@ -202,7 +202,7 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
     const t = toc.textures[i];
     out.push(
       `texture ${i} '${t.name}': ${t.mimeType} ${t.width}×${t.height}, ${t.colorSpace}, used as ${t.usages.join('+')}, ` +
-        (t.section < 0 ? 'no image' : formatBytes(toc.sections[t.section].length)),
+        (t.library ? `in library '${toc.library!.name}'` : t.section < 0 ? 'no image' : formatBytes(toc.sections[t.section].length)),
     );
     for (const v of t.variants ?? []) {
       const levels = await pack.textureLevels(v);
@@ -247,6 +247,13 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
   }
   out.push('');
   // Built as a device that samples every family loads it, when some textures are stored only as variants.
+  // A pack with a library cannot be built into content without it: its own sections are checked below all the same.
+  if (toc.library !== undefined) {
+    out.push(`renderer content: not built, textures are in the library '${toc.library.name}'`);
+    for (const m of toc.models) await pack.lines(m.name);
+    for (let i = 0; i < toc.meshes.length; i++) await pack.mesh(i);
+    return out.join('\n');
+  }
   const imageless = toc.textures.filter((t) => t.section < 0).length;
   const content = await pack.content(undefined, imageless > 0 ? { compression: { bc: true, astc: true, etc2: true } } : {});
   const compressed = content.textures.filter((d) => d.compressed !== undefined).length;

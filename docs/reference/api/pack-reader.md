@@ -126,6 +126,21 @@ Builds one level of a streamed region from `placements`, each `{ model, position
 
 `textureBytes` counts the compressed levels loaded, or else the image as RGBA8 (R and G only for a normal map) with its mip chain. It is `0` when the pack records no size for the image.
 
+### `joinLevels(levels)`
+
+```ts
+joinLevels(levels: readonly StreamLevelContent[]): StreamLevelContent
+```
+
+From 0.9.0. It joins `packLevel` results into one for a scene made at once. Textures with the same sharing key become one texture, so packs that [share a library](packer.md#shared-libraries) put each image on the GPU once. Meshes, materials and statics follow one another with their indices moved. A level loaded by streaming needs no join: the stream target shares by the same keys.
+
+```ts
+const library = await openPack(await (await fetch('common.bin')).arrayBuffer());
+const levels = await Promise.all(packs.map((pack) => packLevel(pack, [{ model: 'zone', position: [0, 0, 0] }], { library })));
+const { textureKeys, textureBytes, ...content } = joinLevels(levels);
+const scene = await engine.createScene(content);
+```
+
 ## Textures and clips
 
 ### `chooseTextureVariant(texture, use, compression)`
@@ -196,6 +211,7 @@ Builds meshes, textures and materials for the named models, or all of them. Indi
 | --- | --- | --- |
 | `compression` | none | The families the device samples, `{ bc, astc, etc2 }`: pass `engine.caps`. A texture with a variant in one loads its levels as `TextureDesc.compressed`. |
 | `editable` | none | TOC texture names or indices to load as images whatever `compression` offers, for writing in scene edits. |
+| `library` | none | The opened library of a pack that left textures there ([shared libraries](packer.md#shared-libraries)). |
 
 With `compression`, a texture uses the first family the device samples, in the order `bc`, `astc`, `etc2`. Other textures load their image. A texture packed without an image, on a device that samples none of its families, throws `PackError` naming the families it needs.
 

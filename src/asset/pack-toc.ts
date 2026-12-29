@@ -458,6 +458,8 @@ export interface TocTexture {
    * family at most one variant serves each use (validatePackToc). Absent in a pack packed without them.
    */
   variants?: TocTextureVariant[];
+  /** From 0.9.0 (BuildOptions.library): the library holds the image and its variants; `section` is −1. */
+  library?: true;
 }
 
 export type AddressMode = 'repeat' | 'clamp-to-edge' | 'mirror-repeat';
@@ -835,6 +837,8 @@ export interface PackToc {
    * @experimental
    */
   volumes?: TocVolume[];
+  /** From 0.9.0: the library holding the textures marked `library`; absent without any. */
+  library?: { name: string };
   /** Reserved for the scene description (placed instances, lights, probes); empty in v1 packs. */
   nodes: unknown[];
   lights: unknown[];
