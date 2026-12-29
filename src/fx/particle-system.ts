@@ -292,11 +292,11 @@ function makeSystem(initial: SystemState, pipelines: readonly string[]): Particl
     prepare(camera: Camera, t: FrameTime): void {
       if (s === null) return;
       const t0 = performance.now();
-      // The first view of a frame moves the particles on; each view culls and sorts them for its own camera.
-      const step = t.frame !== s.frame;
+      // The first view of a frame moves the particles on. A later one passes no time, which leaves them as they are:
+      // it culls and sorts them for its own camera.
+      s.args[0] = t.frame !== s.frame ? t.dt * timeScale : 0;
       s.frame = t.frame;
-      s.args[0] = t.dt * timeScale;
-      prepareFrame(s, system as Mutable, camera, step);
+      prepareFrame(s, system as Mutable, camera);
       (system as Mutable).ms = performance.now() - t0;
     },
     release(): void {
@@ -520,12 +520,9 @@ function uploadRange(st: SystemState, slot: number, k: Kind, from: number, to: n
   return n * bytesPer;
 }
 
-/**
- * One view's work: with `step`, the frame's (dt, the scaled frame time, in st.args[0]: clock, attachments, spawning,
- * uploads, the live count), and always this camera's culling and sorting. Allocation-free.
- */
-function prepareFrame(st: SystemState, out: Mutable, camera: Camera, step: boolean): void {
-  const dt = step ? st.args[0] : 0;
+/** The frame's work (dt, the scaled frame time, in st.args[0]): clock, attachments, spawning, uploads, the live count, culling and sorting. Allocation-free. */
+function prepareFrame(st: SystemState, out: Mutable, camera: Camera): void {
+  const dt = st.args[0];
   st.now += dt;
   const now = st.now;
   // The live count: the buckets of death times this frame passed, drained before anything spawns. A particle spawned
@@ -551,59 +548,57 @@ function prepareFrame(st: SystemState, out: Mutable, camera: Camera, step: boole
     const slot = st.list[li];
     const k = st.kinds[st.kindOf[slot]];
     const cap = k.capacity;
-    if (step) {
-      const q3 = slot * 3, p = slot * POSE;
-      if (st.attached[slot] !== 0 && !followInstance(st, slot)) {
-        // Its instance was removed: so is the emitter, its particles living out their lives.
-        remove(st, slot, false);
-      }
-      if (st.placed[slot] === 0) placeNow(st, slot);
-      if (dt > 0) {
-        st.vel[q3] = (st.pose[p] - st.prev[q3]) / dt;
-        st.vel[q3 + 1] = (st.pose[p + 1] - st.prev[q3 + 1]) / dt;
-        st.vel[q3 + 2] = (st.pose[p + 2] - st.prev[q3 + 2]) / dt;
-      }
-      // Past every particle older than the kind's longest life (its spawn times rise along the ring).
-      const spawnedAt = st.spawned[k.index], base = st.localOf[slot] * cap;
-      while (st.tail[slot] < st.head[slot] && spawnedAt[base + (st.tail[slot] % cap)] + k.lifeMax <= now) st.tail[slot]++;
-      // A new lifetime: the box of the one before it is the last one's.
-      if (now - st.period[slot] >= k.lifeMax) {
-        const b = slot * BOX;
-        for (let i = 0; i < 7; i++) st.box[b + 7 + i] = st.box[b + i];
-        emptyBox(st, slot, 0);
-        st.period[slot] = now;
-      }
-      const from = st.head[slot];
-      if (st.state[slot] === LIVE) {
-        let n = 0;
-        const rate = st.rate[slot];
-        if (dt > 0 && rate > 0) {
-          const acc = st.acc[slot] + rate * dt;
-          n = Math.floor(acc);
-          st.acc[slot] = acc - n;
-        }
-        const burst = st.bursts[slot];
-        st.bursts[slot] = 0;
-        let room = cap - (st.head[slot] - st.tail[slot]);
-        const stream = Math.min(n, room);
-        room -= stream;
-        const bursts = Math.min(burst, room);
-        dropped += n - stream + burst - bursts;
-        // The stream's particles at their times inside the frame, oldest first, along the emitter's path.
-        const frac = st.acc[slot], args = st.args;
-        for (let j = 0; j < stream; j++) {
-          const age = (frac + (n - 1 - j)) / rate;
-          args[0] = Math.min(1, age / dt); args[1] = now - age;
-          spawnOne(st, slot, k);
-        }
-        args[0] = 0; args[1] = now;
-        for (let j = 0; j < bursts; j++) spawnOne(st, slot, k);
-        spawnedCount += stream + bursts;
-      }
-      uploadBytes += uploadRange(st, slot, k, from, st.head[slot]);
-      st.prev[q3] = st.pose[p]; st.prev[q3 + 1] = st.pose[p + 1]; st.prev[q3 + 2] = st.pose[p + 2];
-      if (st.state[slot] === DRAINING && st.tail[slot] === st.head[slot]) { free(st, slot); continue; }
+    const q3 = slot * 3, p = slot * POSE;
+    if (st.attached[slot] !== 0 && !followInstance(st, slot)) {
+      // Its instance was removed: so is the emitter, its particles living out their lives.
+      remove(st, slot, false);
     }
+    if (st.placed[slot] === 0) placeNow(st, slot);
+    if (dt > 0) {
+      st.vel[q3] = (st.pose[p] - st.prev[q3]) / dt;
+      st.vel[q3 + 1] = (st.pose[p + 1] - st.prev[q3 + 1]) / dt;
+      st.vel[q3 + 2] = (st.pose[p + 2] - st.prev[q3 + 2]) / dt;
+    }
+    // Past every particle older than the kind's longest life (its spawn times rise along the ring).
+    const spawnedAt = st.spawned[k.index], base = st.localOf[slot] * cap;
+    while (st.tail[slot] < st.head[slot] && spawnedAt[base + (st.tail[slot] % cap)] + k.lifeMax <= now) st.tail[slot]++;
+    // A new lifetime: the box of the one before it is the last one's.
+    if (now - st.period[slot] >= k.lifeMax) {
+      const b = slot * BOX;
+      for (let i = 0; i < 7; i++) st.box[b + 7 + i] = st.box[b + i];
+      emptyBox(st, slot, 0);
+      st.period[slot] = now;
+    }
+    const from = st.head[slot];
+    if (st.state[slot] === LIVE) {
+      let n = 0;
+      const rate = st.rate[slot];
+      if (dt > 0 && rate > 0) {
+        const acc = st.acc[slot] + rate * dt;
+        n = Math.floor(acc);
+        st.acc[slot] = acc - n;
+      }
+      const burst = st.bursts[slot];
+      st.bursts[slot] = 0;
+      let room = cap - (st.head[slot] - st.tail[slot]);
+      const stream = Math.min(n, room);
+      room -= stream;
+      const bursts = Math.min(burst, room);
+      dropped += n - stream + burst - bursts;
+      // The stream's particles at their times inside the frame, oldest first, along the emitter's path.
+      const frac = st.acc[slot], args = st.args;
+      for (let j = 0; j < stream; j++) {
+        const age = (frac + (n - 1 - j)) / rate;
+        args[0] = Math.min(1, age / dt); args[1] = now - age;
+        spawnOne(st, slot, k);
+      }
+      args[0] = 0; args[1] = now;
+      for (let j = 0; j < bursts; j++) spawnOne(st, slot, k);
+      spawnedCount += stream + bursts;
+    }
+    uploadBytes += uploadRange(st, slot, k, from, st.head[slot]);
+    st.prev[q3] = st.pose[p]; st.prev[q3 + 1] = st.pose[p + 1]; st.prev[q3 + 2] = st.pose[p + 2];
+    if (st.state[slot] === DRAINING && st.tail[slot] === st.head[slot]) { free(st, slot); continue; }
     const count = st.head[slot] - st.tail[slot];
     if (count === 0) continue;
     // Cull: the start boxes of the last two lifetimes, grown by the farthest a particle travels and its half size.
@@ -640,19 +635,15 @@ function prepareFrame(st: SystemState, out: Mutable, camera: Camera, step: boole
     drawn += drawCount;
     triangles += 2 * drawCount;
   }
-  if (step && st.listCount > 0) {
+  if (st.listCount > 0) {
     st.clockData[0] = now - PARTICLE_PERIOD * Math.floor(now / PARTICLE_PERIOD);
     st.clockData[1] = PARTICLE_PERIOD;
     st.writer.clock(st.clockData);
     uploadBytes += ParticleFrameStruct.size;
   }
   const s = st.stats;
-  if (step) {
-    s.emitters = st.listCount; s.live = st.live; s.spawned = spawnedCount; s.dropped = dropped;
-    s.drawn = s.sorted = s.draws = s.uploadBytes = 0;
-  }
-  // What the views draw and upload adds up over the frame's views, as the renderer's draw counts do.
-  s.drawn += drawn; s.sorted += sorted; s.draws += st.drawN; s.uploadBytes += uploadBytes;
+  s.emitters = st.listCount; s.live = st.live; s.drawn = drawn; s.spawned = spawnedCount; s.dropped = dropped;
+  s.sorted = sorted; s.draws = st.drawN; s.uploadBytes = uploadBytes;
   out.wantsDepth = wantsDepth; out.draws = st.drawN; out.triangles = triangles; out.uploadBytes = uploadBytes;
 }
 

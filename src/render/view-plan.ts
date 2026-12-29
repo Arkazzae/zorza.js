@@ -3,6 +3,7 @@
 // views.ts, which every scene loads for its visibility bits: a backend loads this with its camera views, for the first
 // list a scene prepares.
 
+import type { ParticleStats } from './stats.ts';
 import { fail } from '../core/assert.ts';
 import { admits, ALL_VISIBILITY, CANVAS, type ViewDesc, type ViewPlan, type ViewRect, type ViewTargetSize } from '../scene-contract/views.ts';
 
@@ -64,6 +65,19 @@ export function planViews(views: readonly ViewDesc[], canvas: ViewTargetSize, ta
     if (v.destination !== CANVAS) dirty.add(v.destination);
   });
   return { rects, samples, resolves };
+}
+
+const particleSum = { drawn: 0, sorted: 0, draws: 0, spawned: 0, dropped: 0, uploadBytes: 0 };
+
+/**
+ * Makes `p`, which view `index` of a frame has just written, the figures of the frame's views so far. Only the first
+ * spawns; emitters and live are every view's alike.
+ */
+export function sumParticles(index: number, p: ParticleStats): void {
+  const s = particleSum;
+  if (index === 0) s.drawn = s.sorted = s.draws = s.spawned = s.dropped = s.uploadBytes = 0;
+  p.drawn = s.drawn += p.drawn; p.sorted = s.sorted += p.sorted; p.draws = s.draws += p.draws;
+  p.spawned = s.spawned += p.spawned; p.dropped = s.dropped += p.dropped; p.uploadBytes = s.uploadBytes += p.uploadBytes;
 }
 
 /** A prepared list as either backend keeps it, for setViewMask. */

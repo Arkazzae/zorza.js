@@ -34,7 +34,7 @@ import { watchView } from '../gpu/view-watch.ts';
 import { createGpuTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { enterView, leaveView, viewHistory, type ViewHistory } from './temporal-view.ts';
-import { planViews, setViewMask } from './view-plan.ts';
+import { planViews, setViewMask, sumParticles } from './view-plan.ts';
 import { ALL_VISIBILITY, CANVAS, type ViewDesc, type ViewPlan, type ViewRect } from '../scene-contract/views.ts';
 import { initForwardPass, type ForwardPass } from './forward-pass.ts';
 import type { OutputPass } from './output-pass.ts';
@@ -272,6 +272,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     }
     if (views.released) return;
     slot.history.frames++;
+    sumParticles(i, stats.particles);
     draws += stats.drawCalls; triangles += stats.triangles; staticDraws += stats.staticDraws; dynamicDraws += stats.dynamicDraws;
     visible += stats.dynamicVisible; moved += stats.dynamicMoved; culled += stats.culled;
     particles += stats.cpuMs.particles; uploads += stats.uploadBytes; dynamicTriangles += stats.dynamicTriangles; staticTriangles += stats.staticTriangles;
