@@ -69,6 +69,7 @@ test('WebGL volume writes restore unpack state after non-row-aligned slice copie
     texStorage3D: () => {},
     texParameteri: () => {},
     getParameter: () => 32,
+    isContextLost: () => false,
     pixelStorei: (field: number, value: number) => { pixelStore.set(field, value); },
     texSubImage3D: (...args: unknown[]) => { writes.push(args); },
     TEXTURE_3D: 1, TEXTURE_2D_ARRAY: 2, TEXTURE_CUBE_MAP: 3, R8: 4, RED: 5, UNSIGNED_BYTE: 6,
