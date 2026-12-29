@@ -1172,6 +1172,8 @@ export class AudioEngine {
     this.reanchor(v, now);
     this.detachChannel(v, now, DETACH_DECLICK);
     v.state = V_VIRTUAL;
+    // A glide between listeners would stand while no frame steps it, and hold the sound at the level it left.
+    if (v.heard !== null) v.heard.w = 1;
     this.stats.virtualisations++;
     this.events.push(EV_VIRTUAL, v.handle, v.sound, now);
     this.duckDirty = true;
