@@ -55,6 +55,8 @@ A forced backend starts or throws an `EngineError` that says why. See [Backends]
 
 The 2D renderer (`zorzajs/2d`) also runs on WebGL 2, which needs no secure context. With the default `backend: 'auto'`, it uses WebGL 2 when WebGPU cannot start. `checkBackendSupport()` predicts which backend it picks. See [2D backends](../reference/api/2d.md#backends).
 
+On WebGL 2 without `EXT_color_buffer_float`, the 3D engine has no float target to draw into. Glass has no picture of the scene to refract, so it is blended over what lies behind it. An effect that needs float targets reports through `onError` that its setting has no effect.
+
 On WebGL 2 without `EXT_color_buffer_float`, 2D bloom uses an SDR emission path instead of an HDR target. Read `engine.bloomMode` (`'hdr'`, `'sdr'` or `'off'`) to choose artwork or settings for that path. The [2D bloom](../reference/api/2d.md#bloom) entry describes both modes, and the [HDR and SDR fixture](../../bench/results/070-m7-bloom.md) shows them.
 
 ### Texture units on WebGL 2
