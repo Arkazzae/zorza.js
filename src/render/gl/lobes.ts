@@ -43,7 +43,8 @@ export async function openGlLobes(
   for (const [i, m] of content.materials.entries()) {
     if (!declaresStates(m)) continue;
     const n = glTextures(m, fog, glassFallback, custom, volumes);
-    if (n > limit) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here; give up its occlusion map, its bump map or another of its maps`);
+    // A lost context reads every limit as 0 before its event has come.
+    if (n > limit && !gl.isContextLost()) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here; give up its occlusion map, its bump map or another of its maps`);
   }
   return content;
 }

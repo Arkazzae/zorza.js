@@ -68,7 +68,7 @@ function fitsSamplerBudget(options: ForwardGlslOptions, hookTextures: number, li
 
 export const gridTexts: NonNullable<GlPrograms['irradianceText']> = {
   fragment(gl, text, options, hookTextures) {
-    if (!fitsSamplerBudget(options, hookTextures, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS))) {
+    if (!fitsSamplerBudget(options, hookTextures, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS)) && !gl.isContextLost()) {
       fail('irradianceGrid: this material exceeds the device’s WebGL 2 fragment sampler limit');
     }
     return irradianceGridGlsl(text, (options.irradianceGrid! & GL_IRRADIANCE_SET) !== 0);

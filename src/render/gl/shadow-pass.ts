@@ -34,7 +34,7 @@ export function createAtlas(record: Gl, mem: GpuMemory, views: ShadowViews, fram
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
       gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, atlas.handle, 0, p);
       const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
-      if (status !== gl.FRAMEBUFFER_COMPLETE && !record.lost) fail(`shadow atlas page ${p}: the framebuffer is incomplete (status 0x${status.toString(16)})`);
+      if (status !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) fail(`shadow atlas page ${p}: the framebuffer is incomplete (status 0x${status.toString(16)})`);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
