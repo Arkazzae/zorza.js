@@ -234,9 +234,9 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | M2-7 Visibility correctness | independent | done | No sample missing on [all five tracks](../../bench/tracks/compare-occlusion.ts), also with hooks, live edits and a mirror; [the page](../../examples/occlusion-check/main.ts) is equal at 1 and 4 samples; no shadow texel differs. |
 | M2-8 Visibility cost | independent | done | [Measured](measurement-tracks.md#what-the-culling-costs): city −10.6% and interior +11.4% (target −30%), open field +0.5% (at most +3%). Two of three fail, so the culling stays opt-in. |
 | M2-9 Reconstruction quality | A | done | Against the control at 50% and 75%: moving edges −28% and −18%, less change in stills, rail contrast 0.526 against 0.530 and 0.825 against 0.762 over 32 frames ([page](../../examples/upscale-check/main.ts)). |
-| M2-10 Reconstruction cost | A | partial | At ⅔ scale [the check page](measurement-tracks.md#when-reconstruction-saves-time) saved 37.7% with 48 point lights and cost 28.1% more without them. Two shading-bound tracks and recovery after a cut remain open. |
-| M2-11 Measurement quality | A | partial | [The gate](../../tools/bench/gate.ts) pairs runs; the Apple Metal half is open. |
-| M2-12 Compatibility and published record | A | absent | Runs last, on the finished features ([criteria](plan-0.9.0.md#proposed-acceptance-criteria)). |
+| M2-10 Reconstruction cost | A | done | At ⅔ scale [the gallery and rotunda](measurement-tracks.md#gallery-and-rotunda) saved 37.84% and 47.25% at 1080p, with recovery after seven and six frames. The unlit control cost 28.07% more. |
+| M2-11 Measurement quality | A | partial | The [paired runs](../../tools/bench/gate.ts) cover the discrete GPU. The [Mac collector](../../bench/tracks/apple.md) can resume and audit batches. Apple Metal results are pending. |
+| M2-12 Compatibility and published record | A | partial | [Frames with both options off](benchmarks-and-quality.md#frames-with-both-options-off) kept the same pass and resource counts. The [quality comparison](benchmarks-and-quality.md#090-image-comparison) kept all 51 verdicts on both backends. The final [verification record](plan-0.9.0.md#proposed-acceptance-criteria) still needs the finished features. |
 
 ## Experiments
 

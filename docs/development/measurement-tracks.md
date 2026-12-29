@@ -310,11 +310,39 @@ The [sliding camera](../../examples/upscale-check/main.ts) ran at 1920 × 1080 o
 
 These are whole-frame GPU times at `7735f40ec` on the [same machine](#screen-effects-at-1080p). Five pairs per scene alternated order. A third run repeated native TAA to measure noise. Its largest difference was 0.70%. All 30 runs held the clock at P0 and returned at least 78 GPU samples each.
 
-Render targets took 55.37 MiB with native TAA and 110.74 MiB with upscaling. The last pair with 48 lights took 139.6 and 339.4 ms respectively from the start of scene setup through the first frame. Those two wall times are single observations. The [release target](plan-0.9.0.md#proposed-acceptance-criteria) still needs two separate shading-bound tracks and measurements after a camera cut.
+Render targets took 55.37 MiB with native TAA and 110.74 MiB with upscaling. The last pair with 48 lights took 139.6 and 339.4 ms respectively from the start of scene setup through the first frame. Those two wall times are single observations. The following runs add two shading-bound tracks and measurements after a camera cut.
 
 ```sh
 node tools/build.ts
 for lights in 0 48; do
   node tools/shot.ts --page examples/upscale-check/index.html --url-params "backend=webgpu&bench=cost&lights=$lights" --timed --frames 3
+done
+```
+
+### Gallery and rotunda
+
+At `a10cb017a` the [gallery and rotunda](../../examples/upscale-check/track-run.ts) each cleared the 15% target at 1080p. Chrome 158.0.8127.88 ran WebGPU on Linux with an RTX 4070 SUPER and driver 620.85.02. The gallery camera slides past rails and a checkerboard. The rotunda camera circles columns. Each track includes a moving object with a reactive mask.
+
+| Track | Native TAA, ms | Repeat, ms | Upscaled, ms | GPU time saved | Range across pairs | Largest repeat difference | Lighting share |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gallery | 1.206 | 1.204 | 0.749 | 37.84% | 37.52–43.23% | 8.95% | 77.92% |
+| Rotunda | 1.687 | 1.687 | 0.888 | 47.25% | 43.98–49.96% | 10.02% | 58.56% |
+
+Each row summarizes five pairs in alternating order at one sample per pixel. The native and reconstructed outputs use the same settings as the sliding camera above. Times are medians of whole GPU frames including motion, masks, resolve, post and copies. Savings are the median of the five relative changes. The repeat uses native TAA again. A fourth run removes only the 48 point lights. The difference in main pass time divided by total native time estimates the share spent shading those lights. It exceeded half on both tracks. All 40 runs held P0. The cheaper scene above shows why these results do not justify enabling reconstruction by default.
+
+| Track | Mode | Setup to first draw, ms | Setup to first temporal draw, ms | Recovery after cut, frames | Settled RGB error, 0–255 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Gallery | Native | 201.2 | 201.8 | 7 | 0.980 |
+| Gallery | Upscaled | 340.1 | 340.7 | 7 | 1.082 |
+| Rotunda | Native | 288.9 | 289.7 | 1 | 3.780 |
+| Rotunda | Upscaled | 366.2 | 368.9 | 6 | 4.278 |
+
+Startup measures elapsed wall time. GPU timestamps for these first draws were intermittent. The separate recovery run freezes the camera and moving object after `engine.cut()`. It compares 48 frames with a 3840 × 2160 reference at 4× MSAA reduced in linear light. Settled error is the median mean absolute display RGB error of the last eight frames. Recovery starts at the first of three consecutive frames within 110% of that error, counting the cut draw as zero. Six and seven frames correspond to 100 and 117 ms at 60 Hz.
+
+```sh
+node tools/build.ts
+for track in gallery rotunda; do
+  node tools/shot.ts --page examples/upscale-check/index.html --url-params "backend=webgpu&bench=cost&track=$track" --timed --frames 3 --size 1920x1080 --timeout 180
+  node tools/shot.ts --page examples/upscale-check/index.html --url-params "backend=webgpu&bench=recovery&track=$track" --mode plain --frames 3 --size 1920x1080 --timeout 180
 done
 ```
