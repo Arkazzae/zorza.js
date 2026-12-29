@@ -184,7 +184,7 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/lights`
 
-- `PROJECTOR_MAX_SIZE`, `areaLight`, `iesLight`, `parseIes`, `projectorLight`
+- `PROJECTOR_MAX_SIZE`, `areaLight`, `iesLight`, `parseIes`, `projectorLight`, `withDecay`
 
 ## `zorzajs/marching-cubes`
 
