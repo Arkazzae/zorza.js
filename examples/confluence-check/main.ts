@@ -110,7 +110,7 @@ async function run() {
         { mesh: 4, position: [8, 1, -1], visibility: portal, castShadows: false }],
       lights: weather.lights,
     }, { mergeStatics: false, volumes: [weather.volume], irradianceGrid: gi.bake() });
-    const water = (await createWaters(scene, [{ bounds: [-4, -1, 4, 8], waves: 0, foam: 0, reflectance: 0.42 }])).list[0];
+    const water = (await createWaters(scene, [{ bounds: [-4, -1, 4, 8], waves: 0, foam: 0, reflectance: 0.42, visibility: main }])).list[0];
     scene.envIntensity = 0;
     const views = await engine.prepareViews(scene, [
       { camera: other, mask: portal, destination: 0, temporalScale: 0.75 }, { camera, mask: main, temporalScale: 1 },

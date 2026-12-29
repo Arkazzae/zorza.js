@@ -150,7 +150,7 @@ With `ResizeObserver`, a page canvas without width or height attributes follows 
 | `createWaterScreen(options)` | From 0.9.0, `await createWaters(scene, [options])` from `zorzajs/water`, after `createScene`; `list[0]` has the live fields. |
 | `WaterScreenOptions`, `WaterScreenOptions.slope` | From 0.9.0, `WaterDesc` of `zorzajs/water`, and `waves`. Change a field directly, for example `lake.height += 0.01`. |
 
-In 0.9.0 `sky` defaults to `null`, which reflects the scene's environment, and `scatter` sets the light of the water itself. Version 0.8 reflected and tinted with `[0.32, 0.51, 0.74]`.
+In 0.9.0 `sky` defaults to `null`, which reflects the scene's environment, and `scatter` sets the light of the water itself. Version 0.8 reflected and tinted with `[0.32, 0.51, 0.74]`. A water is drawn in the views whose camera mask admits its `visibility`, 1 by default, and it writes depth, so an outline counts what lies under it as hidden.
 
 ### Screen hooks
 

@@ -193,4 +193,4 @@ With nothing selected a frame has no extra pass or target. With a selection each
 - An editable scene outlines objects and blocks, not statics or imported instanced copies.
 - Blended and glass surfaces are outlined by their full geometry. Cut-outs of `alphaMode: 'mask'` and vertex hooks are followed, a hook's own `discard` is not.
 - Impostors are left out.
-- With `occluded` below 1, surfaces that do not write depth, such as water and blended materials, do not count as hiding.
+- With `occluded` below 1, surfaces that write no depth, such as blended materials, do not count as hiding. A [water](water.md) writes depth, except on the `low` tier of WebGPU, so what lies under it counts as hidden.

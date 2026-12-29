@@ -425,7 +425,7 @@ async function water(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
     if (wet) await createWaters(scene, [{ bounds: [-4, -4, 4, 4], height: 0, waves: 0, reflectance: 0.5 }]);
     const object = scene.add(0, { position: DOOR_AT });
     if (outlined) {
-      const set = (await createOutline(scene)).createSet({ color: [1, 0, 1], width: LINE });
+      const set = (await createOutline(scene)).createSet({ color: [1, 0, 1], width: LINE, occluded: 1 });
       set.add(object);
     }
     const pixels = draw(engine, canvas, scene, camera, 4);

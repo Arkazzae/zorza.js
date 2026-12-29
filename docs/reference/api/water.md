@@ -82,6 +82,7 @@ Waters are drawn after the opaque surfaces and before volumes, glass and blended
 - A water does not reflect glass, blended surfaces, particles or volumes, and it refracts none of them.
 - The surface takes no fog of its own; the bed and the reflected surfaces carry theirs.
 - The surface is flat. Waterfalls and displaced waves are other work.
+- An [outline](editing.md#outline-limits) treats what lies under a water as hidden by it, except on the `low` tier of WebGPU.
 - A water cannot be picked, and casts and receives no shadow.
 - One water does not reflect or refract another.
 
