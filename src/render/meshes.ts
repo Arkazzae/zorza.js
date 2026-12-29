@@ -11,7 +11,7 @@
 import { fail } from '../core/assert.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { FEATURE_MIRROR, FEATURE_STRETCH, geometryFeatures } from './materials.ts';
-import { SECONDARY_UV_STRIDE, strideOf } from './vertex-layout.ts';
+import { culled, positionGrid, SECONDARY_UV_STRIDE, strideOf } from './vertex-layout.ts';
 
 /**
  * u32 words per target and vertex, by MorphDesc.attributes (1 position; 2 and normal; 3 and tangent): the pack's
@@ -139,14 +139,7 @@ export function validateMesh(m: MeshDesc, i: number, materialCount: number): voi
       if (!(Number.isFinite(lo[k]) && Number.isFinite(hi[k]) && lo[k] <= hi[k])) fail(`${where}: bounds are not a box (axis ${k}: ${lo[k]} to ${hi[k]})`);
     }
   }
-  // A grid mesh lies inside its decode box, so one moved by one pair of boxes alone is likely to leave it: it would be
-  // drawn in one place and culled in another. A morphed mesh may reach outside.
-  const step = m.positionStep, lo = m.boundsMin, hi = m.boundsMax;
-  if (step && lo && hi && !m.morph) {
-    for (let k = 0; k < 3; k++) {
-      if (!(lo[k] >= m.aabbMin[k] - step && hi[k] <= m.aabbMax[k] + step)) fail(`${where}: bounds outside aabbMin/aabbMax`);
-    }
-  }
+  positionGrid?.checkMesh(m, where, fail);
   if (m.morph) validateMorph(m, where);
 }
 
@@ -265,9 +258,8 @@ export function buildMeshArena(meshes: readonly MeshDesc[], materialCount: numbe
     meshInfo[o + MI_UV0 + 1] = m.uvMax[1] - m.uvMin[1];
     meshInfo[o + MI_UV0 + 2] = m.uvMin[0];
     meshInfo[o + MI_UV0 + 3] = m.uvMin[1];
-    // On a shared grid the decode box is far wider than the mesh, whose own box stands for it in every cull.
-    const lo = m.boundsMin ?? m.aabbMin, hi = m.boundsMax ?? m.aabbMax, grid = m.positionStep;
-    for (let k = 0; k < 3; k++) { aabbs[i * 6 + k] = (grid ? lo : m.aabbMin)[k]; aabbs[i * 6 + 3 + k] = (grid ? hi : m.aabbMax)[k]; }
+    const box = culled(m);
+    for (let k = 0; k < 3; k++) { aabbs[i * 6 + k] = box.aabbMin[k]; aabbs[i * 6 + 3 + k] = box.aabbMax[k]; }
     // A static placement of a morphed mesh is drawn with its weights, so its chunk must hold every shape they give.
     if (m.morph && m.boundsMin && m.boundsMax) {
       for (let k = 0; k < 3; k++) {
@@ -278,6 +270,7 @@ export function buildMeshArena(meshes: readonly MeshDesc[], materialCount: numbe
     // Box-centred bounding sphere; generous but cheap. The box is the dequantisation box, which holds
     // a skinned mesh in its bind pose only: one whose clips move it brings the box of every pose
     // (MeshDesc.boundsMin/boundsMax), so that an instance is not culled while a raised part is in view.
+    const lo = m.boundsMin ?? m.aabbMin, hi = m.boundsMax ?? m.aabbMax;
     bounds[i * 4] = (lo[0] + hi[0]) * 0.5;
     bounds[i * 4 + 1] = (lo[1] + hi[1]) * 0.5;
     bounds[i * 4 + 2] = (lo[2] + hi[2]) * 0.5;

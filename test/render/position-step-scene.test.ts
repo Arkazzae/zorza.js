@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { buildAlignedMesh, buildAlignedMeshes } from '../../src/asset/aligned-mesh.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { createEngine, type Scene, type SceneContent } from '../../src/engine.ts';
+import { loadPositionGrid } from '../../src/render/vertex-layout.ts';
 import { buildPack } from '../../src/pack/build.ts';
 import { validateMesh } from '../../src/render/meshes.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
@@ -13,6 +14,9 @@ import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { GltfBuilder, grid } from '../pack/fixtures.ts';
 import { holdEditTimer } from '../support/edit-timer.ts';
 import { installFakeWebGpu } from './fakes.ts';
+
+// Below createEngine, the code of grid meshes is loaded by hand as createScene loads it.
+await loadPositionGrid([], true);
 
 beforeEach(holdEditTimer);
 

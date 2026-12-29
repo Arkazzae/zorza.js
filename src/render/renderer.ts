@@ -42,6 +42,7 @@ import {
 import { createMaterialDefaults, createMaterialSet, uploadMaterialParams, type MaterialDefaults } from './materials-webgpu.ts';
 import type { MeshArena } from './meshes.ts';
 import { createMeshArena } from './meshes-webgpu.ts';
+import { loadPositionGrid } from './vertex-layout.ts';
 import type { ArenaFree, ArenaPool, ArenaRange } from './arena-pages.ts';
 import type { FrameResources } from './environment.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment } from './environment-webgpu.ts';
@@ -739,6 +740,7 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
   const mem = createMemory(r.mem);
   try {
     if (opts.editable === true && initEdits === undefined) initEdits = (await import('./edit-build.ts')).initSceneEdits;
+    await loadPositionGrid(content.meshes, opts.editable);
     const scene = await buildRenderScene(r, resolveContent(content), opts, mem, environment, decoder, initEdits);
     scene.renderer = r;
     // development only {
