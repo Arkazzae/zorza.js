@@ -15,6 +15,7 @@ import type { DrawTargets } from './draw-list.ts';
 // A scene's points and lines (line-pass.ts) draw after the solids and before the blended items: in the one pass, or
 // the opaque sets at the end of part A (so the glass shows them) and the translucent ones in part B after the glass.
 
+import type { SceneDepth } from './scene-depth.ts';
 import { DEFAULT_CLEAR_COLOR } from './content-defaults.ts';
 import { setSceneViewport, ensureOpaqueColor, ensureSceneDepth, type RenderTargets } from './targets.ts';
 import type { DrawResources } from './draw-list.ts';
@@ -92,6 +93,8 @@ export interface ForwardPass {
   late: LateDraws | null;
   /** The scene's waters (zorzajs/water), which draw between the parts of a split frame, else null. */
   water?: WebGpuWater | null;
+  /** Set on a frame that draws a hook reading the scene depth, which then splits (scene-depth.ts). */
+  reader?: SceneDepth | undefined;
   volumes: GpuVolumes | null;
   /**
    * The volume pass's temporal input, set with `volumes`: -1 on a frame without the temporal resolve (a camera
@@ -214,10 +217,10 @@ export function prepareSplit(
   req: SplitRequest, knobs: QualityKnobs, readerDepth = false, glassInView = false, glassMipPipeline: GlassMipPipeline | null = null,
   overVolume = true, picture = false,
 ): void {
-  const wantsDepth = req.depth || readerDepth;
+  const wantsDepth = req.depth || readerDepth || !!pass.reader;
   // Soft particles sample part A's depth. Only a colour reader or an explicit split request needs its colour resolve.
   const capture = req.force || req.depth || req.show || picture || (glassInView && !req.skipBlended);
-  const split = knobs.opaqueColor === 'exact' && (capture || readerDepth || (pass.volumes !== null && overVolume));
+  const split = !!pass.reader || knobs.opaqueColor === 'exact' && (capture || readerDepth || (pass.volumes !== null && overVolume));
   pass.split = split;
   pass.captureOpaque = split && capture;
   pass.skipBlended = req.skipBlended;
@@ -359,6 +362,7 @@ function executeSplit(
   }
   pass.water?.encode(encoder, pass, t, dyn);
   pass.volumes?.draw(encoder, t, true, pass.volumeHistoryFrames, pass.volumeMemory);
+  pass.reader?.encode(encoder, t, pass);
   const b = encoder.beginRenderPass(pass.descB);
   setSceneViewport(b, t);
   const bindings = pass.drawTargets;

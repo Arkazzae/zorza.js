@@ -18,7 +18,7 @@ import { createGlVolumeDensity, type GlVolumeDensity } from './volume-density.ts
 import { FEATURE_GLASS, FEATURE_VOLUME_FADE, materialFeatures, materialFeatures2 } from '../materials.ts';
 import type { ResolvedMaterial } from '../content-defaults.ts';
 import type { SceneOptions } from '../renderer.ts';
-import { FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, fragmentSamplers, optionsOf } from './programs.ts';
+import { FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, fragmentSamplers, hookSamplers, optionsOf } from './programs.ts';
 import type { GlRenderScene, GlSceneHost } from './scene.ts';
 
 /** The renderer's part of a volume pass: what zorzajs/volumes needs to make one later. */
@@ -80,7 +80,7 @@ export function glVolumeMode(
     && words.every((word, i) => (word & FEATURE_GLASS) === 0 || fragmentSamplers(optionsOf(word, 0, 0, custom, GL_VOLUME_GLASS, words2[i])) <= limit)) mode |= GL_VOLUME_GLASS;
   if ((words.some(word => (word & FEATURE_VOLUME_FADE) !== 0) || opts.particles?.some(k => k.volumeFade))
     && words.every((word, i) => (word & FEATURE_VOLUME_FADE) === 0
-      || fragmentSamplers(optionsOf(word, 0, 0, custom, GL_VOLUME_FADE, words2[i]), host.programs.hooks.list[hookOf[i]]?.textures.length) <= limit)) mode |= GL_VOLUME_FADE;
+      || fragmentSamplers(optionsOf(word, 0, 0, custom, GL_VOLUME_FADE, words2[i]), hookSamplers(host.programs.hooks.list[hookOf[i]])) <= limit)) mode |= GL_VOLUME_FADE;
   return mode;
 }
 

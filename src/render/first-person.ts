@@ -17,6 +17,7 @@ import { checkSceneOpen } from './backend.ts';
 import type { PipelineTable } from './pipeline-table.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
 import type { DrawResources } from './draw-list.ts';
+import { variantHook } from './forward-variants.ts';
 import { STORE_ORDER } from './dynamic-draws.ts';
 import { LAYER_FROM, LayerCore, layerViewProjection } from './first-person-core.ts';
 import { executeForwardPass, prepareSplit, type ForwardPass } from './forward-pass.ts';
@@ -169,7 +170,7 @@ export class WebGpuLayer {
     core.active = !t.copySource && frame[F_PROJ + 15] === 0 && (pass.lineMask & core.bits) !== 0;
     if (!core.active) return run(pass, encoder, world, vis, dyn, dynResources, t);
     const glass = core.collect(dyn, scene.arena.geometry, frame, pass.lineMask);
-    if (core.items === 0) return run(pass, encoder, world, vis, dyn, dynResources, t);
+    if (core.items === 0 && core.left === 0) return run(pass, encoder, world, vis, dyn, dynResources, t);
     const count = core.strip(dyn);
     dyn.stores.write(STORE_ORDER, 0, dyn.drawOrder.buffer, 0, count * 4);
     this.upload();
@@ -403,6 +404,12 @@ export class WebGpuLayer {
 /** zorzajs/first-person on WebGPU: a load step. */
 export async function createWebGpuLayer(r: Renderer, scene: RenderScene, core: LayerCore): Promise<WebGpuLayer> {
   core.refuseStatics(scene.dynamic, scene.world.chunkVisibility);
+  if (scene.depth !== undefined) {
+    core.refuseReaders((v) => {
+      const hook = r.forward.hooks.list[variantHook(r.forward.features, v)];
+      return hook?.sceneDepth !== undefined ? hook.name : undefined;
+    }, r.reportError);
+  }
   const layer = await WebGpuLayer.create(r, scene, core);
   checkSceneOpen(scene.mem, 'createFirstPersonLayer');
   return layer;

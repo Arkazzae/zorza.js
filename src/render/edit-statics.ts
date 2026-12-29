@@ -125,7 +125,11 @@ export async function prepareStatics(
     mesh?.submeshes.some((sm, j) => (materials.featuresOf[s.materials?.[j] ?? sm.material] & mask) !== 0) === true;
   // As the build chooses (renderer.ts): a material that reads the scene's targets draws from the dynamic set.
   const readers = FEATURE_GLASS | (scene.volumes !== undefined ? FEATURE_VOLUME_FADE : 0);
-  const spawns = (s: ResolvedStatic): boolean => features(s, content[s.mesh], readers);
+  const readsDepth = (s: ResolvedStatic): boolean => content[s.mesh]?.submeshes.some((sm, j) => {
+    const hook = materials.hookOf?.[s.materials?.[j] ?? sm.material] ?? 0;
+    return hook !== 0 && r.forward.hooks.list[hook]!.sceneDepth !== undefined;
+  }) === true;
+  const spawns = (s: ResolvedStatic): boolean => features(s, content[s.mesh], readers) || readsDepth(s);
   const added = descs.map((d, k) => {
     const s = resolveStatic(d), i = first + k;
     const why = content[s.mesh]?.clusterLod || content[s.mesh]?.clusterStream ? 'has a view-dependent cluster cut' : staticAxes(s.scale) !== null ? 'has a per-axis scale'

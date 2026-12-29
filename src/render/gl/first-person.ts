@@ -12,6 +12,7 @@ import { createGlBuffer, createGlTexture } from '../../gpu/resources-gl.ts';
 import { checkSceneOpen } from '../backend.ts';
 import { DRAW_FIELDS } from '../draw-list.ts';
 import { STORE_ORDER } from '../dynamic-draws.ts';
+import { variantHook } from '../forward-variants.ts';
 import { LAYER_FROM, LayerCore, layerViewProjection } from '../first-person-core.ts';
 import { F_CAMERA, F_PROJ, F_VIEWPORT, FRAME_FLOATS } from '../material-layout.ts';
 import { MV_CURRENT, MV_JITTERED, MV_PREVIOUS } from '../taa-math.ts';
@@ -100,7 +101,7 @@ export class GlLayer {
     if (!core.active) return;
     const dyn = scene.dynamic;
     core.collect(dyn, scene.arena.geometry, world, mask);
-    if (core.items === 0) { core.active = false; return; }
+    if (core.items === 0 && core.left === 0) { core.active = false; return; }
     const count = core.strip(dyn);
     dyn.stores.write(STORE_ORDER, 0, dyn.drawOrder.buffer, 0, count * 4);
     const list = dyn.list, layer = core.list, geometry = scene.arena.geometry;
@@ -227,5 +228,11 @@ export async function createGlLayer(backend: GlBackend, scene: GlRenderScene, co
   // Nothing records the program yet.
   if (scene.mem.released) gl.deleteProgram(lift);
   checkSceneOpen(scene.mem, 'createFirstPersonLayer');
+  if (scene.readsDepth !== undefined) {
+    core.refuseReaders((v) => {
+      const hook = programs.hooks.list[variantHook(backend.particleHost.features, v)];
+      return hook?.sceneDepth !== undefined ? hook.name : undefined;
+    }, (message) => (record.onError ?? console.error)(message));
+  }
   return new GlLayer(record, scene, core, lift);
 }

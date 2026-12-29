@@ -103,12 +103,51 @@ export function checkHookTextureBudget(
   // } development only
   for (const [i, m] of materials.entries()) {
     const def = hookOf[i] === 0 ? null : hooks[hookOf[i]]!;
-    if (def === null || def.textures.length === 0) continue;
+    // The scene depth a hook reads is one more sampled texture.
+    const own = def === null ? 0 : def.textures.length + (def.sceneDepth ? 1 : 0);
+    if (def === null || own === 0) continue;
     const engine = stock(m);
-    if (engine + def.textures.length > limit) {
-      fail(`material ${(first ?? 0) + i} (${m.name}): hook '${def.name}' samples ${def.textures.length} textures where the engine's shaders already sample ${engine} in the fragment stage, of the ${limit} this device allows`);
+    if (engine + own > limit) {
+      fail(`material ${(first ?? 0) + i} (${m.name}): hook '${def.name}' samples ${own} textures where the engine's shaders already sample ${engine} in the fragment stage, of the ${limit} this device allows`);
     }
   }
+}
+
+/**
+ * Says whether the scene registers a hook that reads the scene depth (an edit may add its first material later), and
+ * marks in `readers` (the materials whose statics draw from the dynamic set) every material whose hook does. Such a
+ * static takes one positive scale: the dynamic set's stretched twins are planned before the hooks load.
+ */
+export function markSceneDepth(
+  hooks: ReadonlyMap<string, HookDef>, content: {
+    readonly materials: readonly { readonly hook?: string }[];
+    readonly meshes: readonly { readonly submeshes: readonly { readonly material: number }[] }[];
+    readonly statics: readonly { readonly mesh: number; readonly scale?: unknown; readonly materials?: readonly number[] }[];
+  }, readers: Uint8Array | null,
+): boolean {
+  if (![...hooks.values()].some(h => h.sceneDepth)) return false;
+  const reads = content.materials.map(m => m.hook !== undefined && hooks.get(m.hook)?.sceneDepth !== undefined);
+  content.statics.forEach((s, i) => {
+    const uniform = typeof s.scale === 'number' && s.scale > 0;
+    if (!uniform && content.meshes[s.mesh].submeshes.some((sm, k) => reads[s.materials?.[k] ?? sm.material])) {
+      fail(`static ${i} has a per-axis or negative scale, which a material whose hook calls sceneDepthAt does not take yet`);
+    }
+  });
+  reads.forEach((r, i) => { if (r && readers !== null) readers[i] ||= 3; });
+  return true;
+}
+
+/**
+ * Whether a blended item drawn this frame reads the scene depth. `stride` and `field` are the draw list's layout
+ * (draw-list.ts), passed in so that this module keeps out of it; `reads` answers for a variant.
+ */
+export function drawsReadDepth(
+  dyn: { readonly list: { readonly data: ArrayLike<number>; readonly count: number }; readonly opaqueEnd: number },
+  stride: number, field: number, reads: (variant: number) => boolean,
+): boolean {
+  const d = dyn.list.data;
+  for (let i = dyn.opaqueEnd; i < dyn.list.count; i++) if (reads(d[i * stride + field])) return true;
+  return false;
 }
 
 /**

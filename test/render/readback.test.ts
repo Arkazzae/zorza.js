@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import { createReadback, type Readback } from '../../src/readback/index.ts';
+import { createTargets, depthTargetDesc } from '../../src/render/targets.ts';
 import { decodeFloats } from '../../src/readback/decode.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import type { ReadbackOptions, ReadbackResult } from '../../src/readback/types.ts';
@@ -36,7 +37,7 @@ test('float formats decode as their definitions say', () => {
 });
 
 /** An engine over the WebGPU fake whose canvas textures are `width` × 3 bgra8 and whose read buffers hold the picture. */
-async function webgpu(width = 7) {
+async function webgpu(width = 7, tier: 'low' | 'medium' = 'medium') {
   const fake = installFakeWebGpu({ width, height: 3 });
   const context = fake.canvas.getContext('webgpu') as unknown as {
     getCurrentTexture(): object; configure(c: GPUCanvasConfiguration): void;
@@ -45,13 +46,13 @@ async function webgpu(width = 7) {
   context.getCurrentTexture = () => Object.assign(current(), { width, height: 3, format: 'bgra8unorm' });
   const usages: (number | undefined)[] = [];
   context.configure = (c) => { usages.push(c.usage); configure(c); };
-  const engine = await createEngine(fake.canvas, { tier: 'medium', fixedDt: 1 / 60 });
+  const engine = await createEngine(fake.canvas, { tier, fixedDt: 1 / 60 });
   const device = fake.device() as unknown as {
     createBuffer(d: { label?: string; size: number }): { getMappedRange(): ArrayBuffer; size: number };
     createTexture(d: { usage: number }): object;
     createCommandEncoder(d?: { label?: string }): { copyTextureToBuffer(...a: unknown[]): void };
   };
-  const buffers: number[] = [];
+  const buffers: number[] = [], sources: number[] = [];
   const copies: { origin: number[]; size: number[]; stride: number; aspect: string; format: string }[] = [];
   let strides = 256;
   const createBuffer = device.createBuffer.bind(device);
@@ -78,13 +79,14 @@ async function webgpu(width = 7) {
       e.copyTextureToBuffer = (...a) => {
         const [from, to, size] = a as [{ texture: { format: string }; origin: number[]; aspect: string }, { bytesPerRow: number }, number[]];
         strides = to.bytesPerRow;
+        sources.push((from.texture as unknown as { usage: number }).usage);
         copies.push({ origin: from.origin, size, stride: to.bytesPerRow, aspect: from.aspect, format: from.texture.format });
         real(...a);
       };
     }
     return e;
   };
-  return { fake, engine, buffers, copies, usages, close: () => { engine.destroy(); fake.restore(); } };
+  return { fake, engine, buffers, copies, sources, usages, close: () => { engine.destroy(); fake.restore(); } };
 }
 
 test('WebGPU: a canvas that something else configured again, without copies, is made readable again', async () => {
@@ -165,6 +167,30 @@ test('WebGPU: the canvas is copied after the next frame, rows unpadded, red and 
     assert.match(outside.error!.message, /reaches outside the 7 × 3 picture/);
     assert.equal(r.engine.stats.gpuErrors, 0);
     assert.deepEqual(r.fake.misuse, []);
+  } finally { r.close(); }
+});
+
+test('depth asked for as a copy source is one, readable or not, and a multisampled one never', () => {
+  for (const [samples, want] of [[1, true], [4, false]] as const) {
+    const t = createTargets('rgba8unorm', samples);
+    t.copyDepth = true;
+    assert.equal((depthTargetDesc(t, 4, 4).usage & GPUTextureUsage.COPY_SRC) !== 0, want, `${samples} samples`);
+  }
+});
+
+test('WebGPU: depth that no pass of the tier reads is made a copy source for the read', async () => {
+  // One sample, no temporal resolve and no depth of field: the depth is not readable until a read asks for it.
+  const r = await webgpu(7, 'low');
+  try {
+    const scene = await r.engine.createScene(content());
+    draw(r.engine, scene);
+    const depth = settled(pixels(r.engine, scene, { depth: true }));
+    await turn();
+    draw(r.engine, scene);
+    await turn();
+    assert.equal(depth.error, undefined);
+    assert.equal(r.copies[0].aspect, 'depth-only');
+    assert.ok(r.sources[0] & GPUTextureUsage.COPY_SRC, 'the depth texture can be copied from');
   } finally { r.close(); }
 });
 

@@ -439,6 +439,8 @@ export class ScreenInputs implements ForwardInputs {
     pass.water?.encode(encoder, pass, t, dyn);
     pass.volumes?.draw(encoder, t, true, pass.volumeHistoryFrames, pass.volumeMemory);
 
+    pass.reader?.encode(encoder, t, pass);
+
     // Part B, as executeSplit (forward-pass.ts) draws it.
     const b = encoder.beginRenderPass(pass.descB);
     setSceneViewport(b, t);

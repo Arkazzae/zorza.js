@@ -765,6 +765,8 @@ export function materialDisplacement(set: MaterialSet, material: number): number
 
 /** What the material tables need of a registered hook (hooks.ts HookDef). */
 export interface MaterialHook {
+  /** Set when it reads the scene depth (HookDef.sceneDepth): refuses a material that may not name such a hook. */
+  readonly sceneDepth?: { check(where: string, m: MaterialDesc): void };
   readonly id: number;
   readonly castShadows: boolean;
   readonly vertex: boolean;

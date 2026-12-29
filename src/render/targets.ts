@@ -112,7 +112,7 @@ export function depthTargetDesc(t: RenderTargets, width: number, height: number,
   return {
     label, size: [width, height], format: DEPTH_FORMAT, sampleCount: t.sampleCount,
     usage: GPUTextureUsage.RENDER_ATTACHMENT | (t.depthReadable ? GPUTextureUsage.TEXTURE_BINDING : 0)
-      | (t.copyDepth && t.sampleCount === 1 ? GPUTextureUsage.COPY_SRC : 0),
+      | ((t.depthReadable || t.copyDepth) && t.sampleCount === 1 ? GPUTextureUsage.COPY_SRC : 0),
   };
 }
 

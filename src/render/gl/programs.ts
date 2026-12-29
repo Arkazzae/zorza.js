@@ -263,6 +263,9 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
  */
 const MODE_WORD2 = 201785856;
 
+/** The samplers `hook` adds to a fragment stage: its textures, and the scene depth where it calls sceneDepthAt. */
+export const hookSamplers = (hook: HookDef | null | undefined): number => (hook ? hook.textures.length + (hook.sceneDepth ? 1 : 0) : 0);
+
 /**
  * The samplers the fragment stage of a program with options `o` declares: its own, `hook`'s textures and the maps of the
  * second feature word. Every count against MAX_TEXTURE_IMAGE_UNITS reads this.
@@ -282,7 +285,7 @@ function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null
     stock = optional.m!.glsl!(stock, lobes, p.multisampled);
     vertex = optional.m!.vertex?.(vertex, lobes) ?? vertex;
   }
-  const grid = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hook?.textures.length ?? 0) : stock;
+  const grid = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hookSamplers(hook)) : stock;
   const base = p.lamp?.(grid, o.features2!) ?? grid;
   const fragment = o.volumeGlass || o.volumeFade ? p.volumeGlass!.volumeForwardGlsl(base, o.volumeGlass === true, o.additive === true) : base;
   // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.
@@ -296,6 +299,8 @@ function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null
 /** Points a hooked program's texture samplers (HookDesc.textures, by their names) at UNIT_HOOK_TEXTURES onward. */
 function bindHookTextures(gl: WebGL2RenderingContext, program: WebGLProgram, hook: HookDef | null): void {
   if (hook === null) return;
+  // The scene depth of a hook that reads it is one more texture of the hook: the unit after its own.
+  if (hook.sceneDepth) gl.uniform1i(gl.getUniformLocation(program, 'sceneDepthTex'), UNIT_HOOK_TEXTURES + hook.textures.length);
   for (let k = 0; k < hook.textures.length; k++) {
     const at = gl.getUniformLocation(program, hook.textures[k]);
     if (at !== null) gl.uniform1i(at, UNIT_HOOK_TEXTURES + k);

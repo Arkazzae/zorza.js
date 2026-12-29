@@ -45,7 +45,8 @@ import {
   type MaterialTables, type SamplerState,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
-import { forwardVariantsFor, type FeatureTable, hookTools, usesGeometryHooks, planStretch } from '../forward-variants.ts';
+import { forwardVariantsFor, type FeatureTable, hookTools, usesGeometryHooks, planStretch, variantHook } from '../forward-variants.ts';
+import { D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { FrameTime, SceneOptions } from '../renderer.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
@@ -226,6 +227,8 @@ export interface GlRenderScene {
   moveUnits?: (where: string, added: readonly GlMaterialGroup[]) => void;
   /** Set by createReflectionProbes (zorzajs/reflection-probes): binds its textures before the draws. */
   reflections?: () => void;
+  /** Set for a scene with a hook that reads the scene depth: whether this frame's blended draws call for it. */
+  readsDepth?: () => boolean;
   readonly viewTargets: readonly { readonly index: number; readonly texture: GlTexture; readonly width: number; readonly height: number }[];
   /** Per view target: the union of the visibility bits of the statics drawn with a material sampling it (content-defaults.ts). */
   readonly viewStaticBits: Uint32Array;
@@ -646,7 +649,8 @@ async function fillGlScene(
     ambientCube, irradianceGrid, effects: null, lines, split: createSplitRequest(), morph, environment, fieldLayout, viewStaticBits,
     viewTargets: targetIndices.map((index) => ({ index, texture: textures[index], width: content.textures[index].target!.width, height: content.textures[index].target!.height })),
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && (materials.featuresOf[i] & FEATURE_GLASS) !== 0),
-    roughGlass, forwardMode,
+    roughGlass, forwardMode, readsDepth: hooked?.markSceneDepth(hookMap, content, null)
+      ? () => hooked.drawsReadDepth(dynamic, DRAW_FIELDS, D_PIPELINE, (v) => host.programs.hooks.list[variantHook(host.features, v)]?.sceneDepth !== undefined) : undefined,
     variants: glVariantTable(host.programs, environment.ggx, forwardMode),
     dynamicResources: { pipelines: glVariantTable(host.programs, environment.ggx, forwardMode) },
     meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmaps,

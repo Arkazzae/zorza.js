@@ -63,7 +63,7 @@ import {
   type FeatureTable,
   hookTools,
 } from './forward-variants.ts';
-import { createHookRegistry, hookStreamLayout, isShaderDef, type HookRegistry } from './hook-core.ts';
+import { createHookRegistry, hookStreamLayout, isShaderDef, type HookDef, type HookRegistry } from './hook-core.ts';
 
 // Variant numbers and the feature table moved to forward-variants.ts (shared with the WebGL 2 renderer); WebGPU code
 // keeps importing them from here.
@@ -128,17 +128,19 @@ export function specularMaterialLayout(fp: ForwardPipelines): GPUBindGroupLayout
   return materialLayoutFor(fp, GROUP_SPECULAR);
 }
 
+const FADE = { name: 'volume-fade', group: VOLUME_FADE_GROUP };
+
 /** The pipeline layout of a variant: group 1 of its group features, group 2 the morph draw group for a mesh with morph targets. */
-function pipelineLayoutFor(fp: ForwardPipelines, features: number, morph: boolean, targets: boolean, volumeGlass: boolean, volumeFade: boolean): GPUPipelineLayout {
-  if (features === 0 && !volumeFade) return morph ? (ensureMorphLayouts(fp), fp.morphLayout!) : fp.layout;
-  const name = `forward${morph ? '.morph' : ''}${groupSuffix(features)}${targets ? (volumeGlass ? '.volume-glass' : '.targets') : volumeFade ? '.volume-fade' : ''}`;
+function pipelineLayoutFor(
+  fp: ForwardPipelines, features: number, morph: boolean, targets: boolean, volumeGlass: boolean, extra: HookDef['sceneDepth'] | typeof FADE,
+): GPUPipelineLayout {
+  if (features === 0 && !extra) return morph ? (ensureMorphLayouts(fp), fp.morphLayout!) : fp.layout;
+  const name = `forward${morph ? '.morph' : ''}${groupSuffix(features)}${targets ? (volumeGlass ? '.volume-glass' : '.targets') : ''}${extra ? `.${extra.name}` : ''}`;
   const layouts = [fp.frameLayout, materialLayoutFor(fp, features), morph ? ensureMorphLayouts(fp) : fp.drawLayout];
   if (targets) layouts.push(bindGroupLayout(fp.cache, volumeGlass ? 'forward.volume-glass' : 'forward.targets',
     layoutEntries(volumeGlass ? VOLUME_GLASS_GROUP : TARGETS_GROUP)));
-  if (volumeFade) {
-    // Group 2 remains the mesh's draw layout, including for a plain untextured material.
-    layouts.push(bindGroupLayout(fp.cache, 'forward.volume-fade', layoutEntries(VOLUME_FADE_GROUP)));
-  }
+  // Group 2 remains the mesh's draw layout, including for a plain untextured material.
+  if (extra) layouts.push(bindGroupLayout(fp.cache, `forward.${extra.name}`, layoutEntries(extra.group)));
   return pipelineLayout(fp.cache, name, layouts);
 }
 
@@ -292,7 +294,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   return renderPipeline(fp.cache, name, {
     // A vertex hook with parameters reads the material's hook block in the vertex stage, and a hook's textures are
     // bound after the engine's (materials.ts hookGroupOf).
-    layout: pipelineLayoutFor(fp, groupFeatures(word, word2) | (hook !== null ? hookGroupOf(hook) : 0), morph, glass && !glassFallback, volumeGlass, volumeFade),
+    layout: pipelineLayoutFor(fp, groupFeatures(word, word2) | (hook !== null ? hookGroupOf(hook) : 0), morph, glass && !glassFallback, volumeGlass, volumeFade ? FADE : hook?.sceneDepth),
     vertex: {
       module,
       entryPoint: shader !== null ? (vlayout === LAYOUT_SKINNED ? 'vs_shader_skinned' : 'vs_shader_static')

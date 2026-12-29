@@ -27,7 +27,7 @@ import { alphaClass, animatedSlots, materialFeatures, materialFeatures2 } from '
 import { validateMaterial } from '../material-options.ts';
 import type { SceneOptions } from '../renderer.ts';
 import type { LowLimits } from './low-limits.ts';
-import { fragmentSamplers as programSamplers, GL_IRRADIANCE_GRID, optionsOf } from './programs.ts';
+import { fragmentSamplers as programSamplers, hookSamplers, GL_IRRADIANCE_GRID, optionsOf } from './programs.ts';
 
 /** What a scene's forward programs are built with besides the material: their fog, glass path, environment and mode (GlRenderScene.forwardMode). */
 interface ForwardSetup {
@@ -71,7 +71,7 @@ const GIVE_WAY: readonly (readonly [field: string, slot: SecondaryUvSlot | null,
 function fragmentSamplers(m: ResolvedMaterial, hook: HookDef | null, setup: ForwardSetup): number {
   const word = materialFeatures(m, setup.fog, setup.glassFallback);
   const word2 = materialFeatures2(m);
-  return programSamplers(optionsOf(word, 0, 0, setup.custom, setup.mode, word2), hook?.textures.length)
+  return programSamplers(optionsOf(word, 0, 0, setup.custom, setup.mode, word2), hookSamplers(hook))
     + ((setup.mode & GL_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alphaClass(m, setup.glassFallback), hook) ? 1 : 0);
 }
 
@@ -151,10 +151,10 @@ export function checkGlHookUnits(
     const hook = hookOf(m);
     if (hook === null) continue;
     // A vertex function's text declares the hook's textures too, and the material table when it has parameters.
-    const textures = hook.textures.length, vertex = START_VERTEX_SAMPLERS + (hook.vertex ? (hook.params.length > 0 ? 1 : 0) + textures : 0);
+    const textures = hook.textures.length, units = hookSamplers(hook), vertex = START_VERTEX_SAMPLERS + (hook.vertex ? (hook.params.length > 0 ? 1 : 0) + textures : 0);
     const what = `material ${first + k} (${m.name}) with its hook '${hook.name}'`;
     need(what, vertex, 'vertex', low);
     // The hook's units by number, and both stages' samplers together, which the context counts against the same limit.
-    if (textures > 0) need(what, Math.max(UNIT_HOOK_TEXTURES + textures, vertex + fragmentSamplers(m, hook, setup)), 'combined', low);
+    if (units > 0) need(what, Math.max(UNIT_HOOK_TEXTURES + units, vertex + fragmentSamplers(m, hook, setup)), 'combined', low);
   }
 }

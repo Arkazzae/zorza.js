@@ -117,6 +117,11 @@ export class LayerCore {
   private readonly proj = new Float32Array(16);
   private distances = new Float64Array(0);
 
+  /** Items left out of this frame's layer (refuseReaders). */
+  left = 0;
+  private reader: ((variant: number) => string | undefined) | undefined;
+  private report: ((message: string) => void) | undefined;
+
   constructor(bits: number, fovY: number, near: number) {
     this.bits = bits >>> 0;
     this.fovY = fovY;
@@ -129,7 +134,7 @@ export class LayerCore {
    * any of them is glass. Allocates only when the set grew.
    */
   collect(set: DynamicSet, geometry: GeometryTable, world: Float32Array, mask: number): boolean {
-    this.glassStart = this.solidEnd = this.items = this.triangles = 0;
+    this.glassStart = this.solidEnd = this.items = this.triangles = this.left = 0;
     const b = this.bounds, bits = set.visibility;
     b[0] = b[1] = b[2] = Infinity; b[3] = b[4] = b[5] = -Infinity;
     this.list.count = 0;
@@ -162,6 +167,14 @@ export class LayerCore {
     for (let i = 0; i < set.blendCount; i++) {
       const it = blend[i], h = inst[it];
       if (visible[h] === 0 || (bits[h] & others) !== 0 || (bits[h] & mask) === 0) continue;
+      const hook = this.reader?.(set.itemVariant[it]);
+      if (hook !== undefined) {
+        this.left++;
+        this.bound(set, h);
+        this.report?.(`first-person layer: hook '${hook}' calls sceneDepthAt, and the depth is the world's, not one the layer's projection can read: the instance is not drawn`);
+        this.report = undefined;
+        continue;
+      }
       const o = h * TRANSFORM_FLOATS;
       const dx = tr[o] - world[F_CAMERA], dy = tr[o + 1] - world[F_CAMERA + 1], dz = tr[o + 2] - world[F_CAMERA + 2];
       const d = dx * dx + dy * dy + dz * dz;
@@ -211,6 +224,15 @@ export class LayerCore {
     for (let i = 0; i < this.list.count; i++) this.list.data[i * DRAW_FIELDS + D_FIRST_INSTANCE] += n;
     set.visibleItems = n + this.items;
     return set.visibleItems;
+  }
+
+  /**
+   * Leaves a blended item out of the layer where `reader` names its hook, one that reads the scene depth, and says so
+   * to `report` once: the layer's projection is not the one that depth was drawn with.
+   */
+  refuseReaders(reader: (variant: number) => string | undefined, report: (message: string) => void): void {
+    this.reader = reader;
+    this.report = report;
   }
 
   /** The layer draws dynamic instances only: a static of the set with one of its bits is refused at load. */

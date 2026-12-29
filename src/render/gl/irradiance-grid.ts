@@ -1,7 +1,7 @@
 import type { ForwardGlslOptions } from '../../../shaders/gl/forward.glsl.ts';
 import { fail } from '../../core/assert.ts';
 import type { FeatureTable } from '../forward-variants.ts';
-import { fragmentSamplers, GL_IRRADIANCE_GRID, GL_IRRADIANCE_SET, planVariant, type GlPrograms } from './programs.ts';
+import { fragmentSamplers, hookSamplers, GL_IRRADIANCE_GRID, GL_IRRADIANCE_SET, planVariant, type GlPrograms } from './programs.ts';
 import { bindGlIrradianceGrid, irradianceGridGlsl, UNIT_IRRADIANCE_GRID } from '../../../shaders/gl/irradiance-grid.glsl.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import type { GpuMemory } from '../../gpu/resources.ts';
@@ -88,7 +88,7 @@ export function prepareGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: Irradi
   const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
   const fits = variants.every(variant => {
     const { forward, hook } = planVariant(programs, features, variant, 'irradianceGrid', custom, mode | GL_IRRADIANCE_GRID);
-    return fitsSamplerBudget(forward, hook?.textures.length ?? 0, limit);
+    return fitsSamplerBudget(forward, hookSamplers(hook), limit);
   });
   const grid = createGlIrradianceGrid(record, mem, desc, fits ? undefined : `irradiance grid requires more than ${limit} WebGL 2 fragment samplers`);
   if (grid.caps.supported) programs.irradianceText ??= gridTexts;
