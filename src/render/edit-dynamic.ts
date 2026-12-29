@@ -24,15 +24,29 @@ export function forgetReleasedItems(set: DynamicSet): void {
 }
 
 /**
- * Writes again what every live instance of arena mesh `mesh` holds of the mesh (its dequantisation and uv0 range from
- * MeshArena.meshInfo, which writeItem folds the material's placement and the instance's UV transform into), after a
- * scene edit replaced the mesh's vertices and ranges in its rows. Everything else the instances hold stays: rows,
- * keys, material, tint, user values, UV transform. Queues their records for upload. One pass over the slots.
+ * A byte for each of `meshes` arena meshes, 1 where `replaced` names it, or null when it names none: made while an edit
+ * is prepared, for the one walk of the instances at its publish point (refreshMeshRecords).
  */
-export function refreshMeshRecords(set: DynamicSet, arena: MeshArena, materials: MaterialSet, mesh: number): void {
+export function markReplaced(replaced: readonly { readonly arena: number }[], meshes: number): Uint8Array | null {
+  if (replaced.length === 0) return null;
+  const marks = new Uint8Array(meshes);
+  for (const r of replaced) marks[r.arena] = 1;
+  return marks;
+}
+
+/**
+ * Writes again what every live instance of a marked arena mesh holds of the mesh (its dequantisation and uv0 range from
+ * MeshArena.meshInfo, which writeItem folds the material's placement and the instance's UV transform into), after a
+ * scene edit replaced the meshes' vertices and ranges in their rows. Everything else the instances hold stays: rows,
+ * keys, material, tint, user values, UV transform. Queues their records for upload. One pass over the slots, however
+ * many meshes are marked.
+ */
+export function refreshMeshRecords(set: DynamicSet, arena: MeshArena, materials: MaterialSet, marks: Uint8Array): void {
   const f = set.records, u32 = set.recordsU32, uvx = set.uvx;
   for (let slot = 1; slot < set.count; slot++) {
-    if (set.mesh[slot] !== mesh || set.handles[slot] === 0) continue;
+    const mesh = set.mesh[slot];
+    // A mesh past the marks is one the edit added: it has no instance yet, and reads as unmarked.
+    if (!marks[mesh] || set.handles[slot] === 0) continue;
     set.cullRadius[slot] = arena.cullRadius[mesh] + slotDisplacement(set, materials, slot);
     let it = set.firstItem[slot];
     for (let s = 0, n = set.itemCount[slot]; s < n; s++, it = set.itemNext[it]) {

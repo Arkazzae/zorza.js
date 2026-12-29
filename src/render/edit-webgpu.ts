@@ -40,7 +40,7 @@ import { addedTextures, checkApplied, uploadedTextureBytes, writeMaterialSlots, 
 import { fail } from '../core/assert.ts';
 import { placeMeshBytes, prepareStatics, publishStatics, type PreparedStatics } from './edit-statics.ts';
 import { freeArenaMesh, markHookRows, MESH_TABLES, moveMeshRows, placeInArena, replaceInArena, type PreparedMeshes } from './edit-arena.ts';
-import { forgetMesh, refreshMeshRecords } from './edit-dynamic.ts';
+import { forgetMesh, markReplaced, refreshMeshRecords } from './edit-dynamic.ts';
 import { prepareVertexUpdates, publishVertexUpdates, type VertexWrite } from './edit-updates.ts';
 import { prepareTextureWrites, writeRectangles, type PreparedWrites } from './edit-writes.ts';
 import { encodeChunksAgain, growMaterialGroups, grownCount, publishGrowth, widenedTables, type GrownMaterials, type RegrownChunk } from './edit-grow.ts';
@@ -116,7 +116,7 @@ async function prepareMeshes(
   if (edits === null) {
     return {
       first, descs, tables: null, ranges, vertexPools, indexPools, opened, held, arena: scene.arena, vertexPages: [], indexPages: [], indices: [],
-      free: { meshes: [], rows: [] }, replaced: [], streams, late,
+      free: { meshes: [], rows: [] }, replaced: [], replacedMarks: null, streams, late,
     };
   }
   const free = copyArenaFree(edits.arenaFree);
@@ -132,7 +132,8 @@ async function prepareMeshes(
   // Replacements: the new bytes in ranges of their own, and the same arena index and rows rewritten (a replacement
   // keeps the submesh count); the ranges of a mesh an edit placed are given back at the publish point (the frames before
   // it draw the old mesh from them), a build mesh's stay in page 0.
-  let base = scene.arena;
+  const drawn = scene.arena;
+  let base = drawn;
   const replaced: { index: number; arena: number; desc: MeshDesc; ranges: { vertex: ArenaRange; index: ArenaRange } }[] = [];
   const count = materials?.grown?.count ?? scene.materials.count;
   for (const { index, desc } of plan.replaceMeshes) {
@@ -156,10 +157,12 @@ async function prepareMeshes(
     const at = placeMeshBytes(r, scene, pages, mem, desc, t.meshLayout[0], t.geometry.indexFormat[t.firstGeometry[0]]);
     moveMeshRows(t, 0, desc, at);
     // The first replacement copies the tables; the later ones write into those copies, which only this prepare holds.
-    base = replaceInArena(base, t, a, base !== scene.arena);
+    base = replaceInArena(base, t, a, base !== drawn);
     replaced.push({ index, arena: a, desc, ranges: at });
   }
-  if (descs.length === 0) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, held, free, replaced, streams, late, ...arenaAfter(scene, base, null, opened, free) };
+  // Replacements keep their arena index, so the meshes the scene has now are all the marks need.
+  const replacedMarks = markReplaced(replaced, drawn.submeshCount.length);
+  if (descs.length === 0) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, held, free, replaced, replacedMarks, streams, late, ...arenaAfter(scene, base, null, opened, free) };
   descs.forEach((m, k) => {
     const why = m.morph !== undefined ? 'has morph targets' : m.secondaryUv !== undefined ? 'has a secondary UV set' : null;
     if (why !== null) fail(`scene edit: mesh ${first + k} (${m.name}) ${why}, which an edit does not add yet; add it at createScene`);
@@ -201,7 +204,7 @@ async function prepareMeshes(
   // The sort keys hold a row in KEY_GEOMETRY_BITS: rows released meshes gave back are taken first.
   const rows = after.arena.geometry.count;
   if (rows > 1 << KEY_GEOMETRY_BITS) fail(`scene edit: ${rows} geometry rows, past the ${1 << KEY_GEOMETRY_BITS} a scene draws`);
-  return { first, descs, tables, ranges, vertexPools, indexPools, opened, held, free, replaced, streams, late, ...after };
+  return { first, descs, tables, ranges, vertexPools, indexPools, opened, held, free, replaced, replacedMarks, streams, late, ...after };
 }
 
 /**
@@ -276,8 +279,8 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes, hooks: readonly (H
   for (const p of m.replaced) {
     edits.meshes[p.index] = p.desc;
     edits.meshRanges[p.index] = p.ranges;
-    refreshMeshRecords(scene.dynamic, a, scene.materials, p.arena);
   }
+  if (m.replacedMarks !== null) refreshMeshRecords(scene.dynamic, a, scene.materials, m.replacedMarks);
   if (m.replaced.length > 0) scene.shadows.staticValid.fill(0);
   // Every DrawResources of the scene draws from the same page arrays.
   const holders = [scene.dynamicResources, scene.world.resources, ...scene.shadows.resources] as { vertexPages?: unknown; indexPages?: unknown }[];

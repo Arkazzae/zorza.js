@@ -100,3 +100,46 @@ for (const [backend, start] of [['webgpu', fakeWebGpu], ['webgl2', fakeWebGl]] a
     }
   });
 }
+
+/** The records of the live instances, as integers: what the GPU gets. */
+const records = (scene: { internal: unknown }): number[] => {
+  const set = (scene.internal as { dynamic: { recordsU32: Uint32Array } }).dynamic;
+  return [...set.recordsU32];
+};
+
+for (const [backend, start] of [['webgpu', fakeWebGpu], ['webgl2', fakeWebGl]] as const) {
+  test(`${backend}: replacing several meshes in one commit writes the records one commit a mesh writes`, async () => {
+    const { engine, misuse, restore } = await start();
+    try {
+      const camera = engine.createCamera();
+      let clock = 0;
+      const build = async (commits: number[][]) => {
+        const scene = await engine.createScene(content(), { editable: true });
+        // Two instances of each mesh, in an order that mixes the meshes, one of them removed.
+        const added = Array.from({ length: 2 * COUNT }, (_, k) => scene.add((k * 3) % COUNT, { position: [k, 0, -5] }));
+        added.forEach((o, k) => o.uvScale.set(1 + k, 1));
+        added[4].remove();
+        engine.frame(scene, camera, clock += 16);
+        const before = records(scene);
+        for (const meshes of commits) {
+          const edit = scene.edit();
+          for (const i of meshes) edit.replaceMesh(i, quad(`m${i}`, i + 10 + i));
+          const done = edit.commit();
+          for (let k = 0; k < 20 && edit.state !== 'ready' && edit.state !== 'failed'; k++) await new Promise((r) => setImmediate(r));
+          engine.frame(scene, camera, clock += 16);
+          await done;
+        }
+        return { scene, before, after: records(scene) };
+      };
+      const together = await build([[0, 2, 3]]);
+      const apart = await build([[0], [2], [3]]);
+      assert.deepEqual(together.before, apart.before);
+      assert.notDeepEqual(together.after, together.before, 'the replaced meshes dequantise differently');
+      assert.deepEqual(together.after, apart.after);
+      assert.deepEqual(misuse, []);
+      engine.destroy();
+    } finally {
+      restore();
+    }
+  });
+}
