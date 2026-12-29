@@ -244,6 +244,27 @@ async function main(): Promise<void> {
   check('a flame that jumps leaves no trail', here > 40 && worst < 6, { flame: round(here), left: trail.map(round).join() });
   moving.close();
 
+  // 9. A 2D texture as the source, with a blended surface in front of the box: what is drawn after the march reads its own
+  // tables, not the hook's picture (WebGL 2 binds both to numbered units).
+  const flatMap = volumeHook({
+    name: 'flat-map', textures: { map: 0 },
+    wgsl: `fn medium(c: MediumIn) -> Medium {
+      let d = textureSampleLevel(map, mapSampler, c.uvw.xy, 0.0).r;
+      return Medium(1.2 * d, vec3f(0.8), vec3f(0.3, 0.1, 0.0) * d);
+    }`,
+  });
+  const veiled = (volume: VolumeDesc | null, textured: boolean) => shot(content({
+    materials: [{ name: 'grey', color: [0.45, 0.45, 0.45], roughness: 1 }, { name: 'bark', color: [0.25, 0.13, 0.06], roughness: 1 },
+      { name: 'veil', color: [0.1, 0.5, 0.9], alphaMode: 'blend', alpha: 0.5 }],
+    ...(textured ? { textures: [{ name: 'white', usage: 'color' as const, image: { width: 4, height: 4, data: new Uint8Array(64).fill(255) } }] } : {}),
+  }, [{ mesh: 2, materials: [2], position: [0.3, 1, 1.4] }]), volume ? { volumes: [volume] } : {});
+  const asGrid = await veiled(plain([0, 1, 0], [1.2, 0.9, 0.8], 1.2, [0.8, 0.8, 0.8], [0.3, 0.1, 0]), false);
+  const asMap = await veiled(flatMap.volume({ size: unit, density: full, position: [0, 1, 0], halfSize: [1.2, 0.9, 0.8] }), true);
+  const unveiled = await shot(content(), { volumes: [plain([0, 1, 0], [1.2, 0.9, 0.8], 1.2, [0.8, 0.8, 0.8], [0.3, 0.1, 0])] });
+  const veil = diffImages(asGrid.pixels, asMap.pixels, W, 2), there = diffImages(asGrid.pixels, unveiled.pixels, W, 8);
+  check('a 2D texture read by a hook leaves a blended surface as it was', veil.pixels === 0 && there.pixels > 500 && asGrid.errors + asMap.errors === 0,
+    { differ: veil.pixels, max: diffImages(asGrid.pixels, asMap.pixels, W).maxDiff, at: veil.at, veil: there.pixels, errors: asGrid.errors + asMap.errors });
+
   // What the page leaves running.
   const big = () => ({
     content: content({ lights: [{ ...lamp, position: [-1.6, 2.6, 0.5] as [number, number, number], intensity: 10 }] }, [...log, { mesh: 3, materials: [0], position: [-0.9, 2.05, 0.4] }]),

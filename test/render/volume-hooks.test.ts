@@ -5,6 +5,7 @@
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward-units.glsl.ts';
 import { volumeMarchGlsl } from '../../shaders/gl/volume.glsl.ts';
 import { volumeMarchWgsl } from '../../shaders/volume.wgsl.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -200,13 +201,13 @@ test('WebGPU: a texture that is missing or of another shape is refused at load, 
   });
 });
 
-test('WebGL 2: a hooked box draws with its textures on units 0 to 3, which it leaves without a sampler', async () => {
+test('WebGL 2: a hooked box draws with its textures on the hooks\' units, which it leaves without a sampler', async () => {
   const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
-  // What unit 0 is given as its sampler, in order: true for a sampler, false for none.
+  // What the hook's first unit is given as its sampler, in order: true for a sampler, false for none.
   const unit: boolean[] = [];
   const context = gl.gl as unknown as Record<string, (...args: never[]) => unknown>;
   const bindSampler = context.bindSampler.bind(context);
-  context.bindSampler = ((u: number, s: unknown) => { if (u === 0) unit.push(s !== null); return bindSampler(u as never, s as never); }) as never;
+  context.bindSampler = ((u: number, s: unknown) => { if (u === UNIT_HOOK_TEXTURES) unit.push(s !== null); return bindSampler(u as never, s as never); }) as never;
   // The generic uniform binding, which bindBufferBase moves too: an upload goes to the buffer it names.
   let bound: unknown = null;
   const written: [unknown, number][] = [], uniform = gl.gl.UNIFORM_BUFFER;
@@ -239,6 +240,46 @@ test('WebGL 2: a hooked box draws with its textures on units 0 to 3, which it le
     assert.equal(engine.stats.gpuErrors, 0);
     scene.destroy();
     await assert.rejects(engine.createScene(content(), { volumes: [volumeHook({ ...good, textures: { map: 0 } }).volume(pose)] }), /not a 2d texture/);
+  } finally {
+    engine.destroy();
+  }
+});
+
+test('WebGL 2: a 2D texture of a hook never takes a unit of the tables that the blended surfaces read after it', async () => {
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const context = gl.gl as unknown as Record<string, (...args: never[]) => unknown>;
+  const wrap = (name: string, seen: (args: unknown[]) => void): void => {
+    const real = context[name].bind(context);
+    context[name] = ((...args: never[]) => { seen(args); return real(...args); }) as never;
+  };
+  // The 2D texture of each unit, and the tables' units (0 to 4) at every mesh draw and at each march.
+  let active = 0;
+  const units: unknown[] = [], draws: unknown[][] = [];
+  let marches = 0, after = 0;
+  wrap('activeTexture', ([unit]) => { active = (unit as number) - gl.gl.TEXTURE0; });
+  wrap('bindTexture', ([target, texture]) => { if (target === gl.gl.TEXTURE_2D) units[active] = texture; });
+  wrap('drawElementsInstanced', () => { draws.push(units.slice(0, 5)); if (marches > 0) after++; });
+  wrap('drawArrays', () => { if (units[UNIT_HOOK_TEXTURES] !== undefined) marches++; });
+  const engine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  try {
+    const ramp = volumeHook({
+      name: 'ramp', textures: { ramp: 0 },
+      wgsl: 'fn medium(c: MediumIn) -> Medium { return Medium(textureSampleLevel(ramp, rampSampler, c.uvw.xy, 0.0).r, vec3f(0.5), vec3f(0.0)); }',
+    });
+    const scene = await engine.createScene({
+      meshes: [sprite, { ...sprite, material: 1 }], materials: [{ name: 'solid' }, { name: 'pane', alphaMode: 'blend', alpha: 0.5 }],
+      textures: [{ name: 'ramp', usage: 'color', image: { width: 2, height: 2, data: new Uint8Array(16).fill(255) } }],
+      statics: [{ mesh: 0 }, { mesh: 1, position: [0, 0, 2] }],
+    }, { volumes: [ramp.volume(pose)] });
+    const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 100 });
+    engine.frame(scene, camera, 0);
+    draws.length = 0; marches = 0; after = 0;
+    engine.frame(scene, camera, 16);
+    assert.ok(marches > 0 && after > 0, `${marches} marches, ${after} mesh draws after them`);
+    for (const tables of draws) assert.ok(tables.every((t, k) => t === draws[0][k]), 'a mesh draw found another texture on a table\'s unit');
+    assert.deepEqual(gl.misuse, []);
+    assert.equal(engine.stats.gpuErrors, 0);
+    scene.destroy();
   } finally {
     engine.destroy();
   }
