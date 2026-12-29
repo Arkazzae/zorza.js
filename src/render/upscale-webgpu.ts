@@ -635,7 +635,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
  * `handle` what the game holds. Returns what puts the renderer back.
  */
 export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMemory, handle: UpscalerState): Promise<() => void> {
-  await loadTaa(r, r.colorFormat);
+  await loadTaa(r, scene.colorFormat);
   const loaded = r.post.taa;
   if (loaded === null) fail('createUpscaler: the temporal resolve did not load');
   const stock: TaaFrame = loaded;
