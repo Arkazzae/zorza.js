@@ -33,9 +33,16 @@ export async function libraryContent(
     const moved = (section: number): number => (section < 0 ? section : section + own);
     return { ...found, name: t.name, section: moved(found.section), variants: found.variants?.map((v) => ({ ...v, section: moved(v.section) })) };
   });
+  // Several textures may name one of the library's: in buffer mode every read would inflate it again.
+  const read = new Map<number, Promise<Uint8Array>>();
+  const shared = (i: number): Promise<Uint8Array> => {
+    let bytes = read.get(i);
+    if (bytes === undefined) read.set(i, bytes = library!.section(i));
+    return bytes;
+  };
   const view = new (pack.constructor as typeof Pack)(
     pack.header, { ...toc, textures, sections: toc.sections.concat(library?.toc.sections ?? []), library: undefined },
-    (i) => (i < own ? pack.section(i) : library!.section(i - own)), () => {}, pack.done, pack.verify,
+    (i) => (i < own ? pack.section(i) : shared(i - own)), () => {}, pack.done, pack.verify,
   );
   return view.content(modelNames, options);
 }

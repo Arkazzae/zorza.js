@@ -65,6 +65,53 @@ test('a section nothing names does not raise the bound with a length it only cla
   await assert.rejects(openPack(file), asksTooMuch);
 });
 
+/** A pack of `n` textures that all name the one texture of a library, and that library. */
+function libraryCase(n: number): { file: Uint8Array; books: Uint8Array } {
+  const sampler = { addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', mipmaps: true };
+  const texture = { mimeType: 'image/png', width: 4, height: 4, colorSpace: 'srgb', usages: ['baseColor'], hash: 'x' };
+  const material = {
+    model: 0, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false, unlit: false, baseColorFactor: [1, 1, 1, 1], metallicFactor: 0,
+    roughnessFactor: 1, emissiveFactor: [0, 0, 0], emissiveStrength: 1, normalScale: 1, occlusionStrength: 1, normalTexture: null,
+    emissiveTexture: null, occlusion: null, roughness: null, metallic: null, ormPacked: false,
+  };
+  const all = Array.from({ length: n }, (_, i) => i);
+  const books = pack([{ kind: 'image', raw: new Uint8Array(1 << 12).fill(7) }], { models: [model([])], textures: [{ name: 'l', section: 0, ...texture }] });
+  const file = pack([{ kind: 'vertices', raw: new Uint8Array(0) }, { kind: 'indices', raw: new Uint8Array(0) }], {
+    library: { name: 'books' },
+    models: [{ ...model([0]), materials: all }],
+    meshes: [{ ...mesh(), vertexCount: 0, submeshes: all.map((i) => ({ material: i, firstIndex: 0, indexCount: 0, boundsMin: V, boundsMax: V })) }],
+    materials: all.map((i) => ({ ...material, name: `m${i}`, baseColorTexture: { texture: i, texCoord: 0, sampler, transform: null } })),
+    textures: all.map((i) => ({ name: `t${i}`, section: -1, ...texture, library: true })),
+  });
+  return { file, books };
+}
+
+test('textures that name one texture of a library have it read once in each content() call', async (t) => {
+  const { file, books } = libraryCase(16);
+  const library = await openPack(books), read = t.mock.method(library, 'section');
+  const own = await openPack(file);
+  const content = await own.content(undefined, { library });
+  assert.equal(read.mock.callCount(), 1);
+  assert.equal(content.textures.length, 16);
+  assert.ok(content.textures.every((d) => 'bytes' in d && d.bytes === (content.textures[0] as { bytes: Uint8Array }).bytes && d.bytes!.length === 1 << 12));
+  // The next call reads again: nothing is kept past the call.
+  await own.content(undefined, { library });
+  assert.equal(read.mock.callCount(), 2);
+});
+
+test('a library texture that does not read fails the call that names it, and the next call tries again', async (t) => {
+  const { file, books } = libraryCase(16);
+  books[books.length - 1] ^= 1;
+  const library = await openPack(books), read = t.mock.method(library, 'section');
+  const own = await openPack(file);
+  for (const calls of [1, 2]) {
+    await assert.rejects(own.content(undefined, { library }), (e) => e instanceof PackError && /checksum mismatch/.test(e.message));
+    assert.equal(read.mock.callCount(), calls);
+  }
+  // A rejection nobody took up would fail the run by the next turn.
+  await new Promise((resume) => setImmediate(resume));
+});
+
 test('clip tracks and values that lie over one another a few times are read, over and over are not', async () => {
   const read = async (tracks: number) => {
     const floats = 256, l = clipSectionLayout(tracks, 0), raw = new Uint8Array(l.dataByteOffset + floats * 4), words = new Uint32Array(raw.buffer);
