@@ -129,7 +129,7 @@ The defaults suit objects from 1 cm to 10 m. For finer control of the solver, pa
 | `userData` | `unknown` | Yours; the engine never reads it. Keep the game's own object here to reach it from `hit.other`. Default `null`. |
 | `alive` | `boolean` | Whether the body is in its world. |
 | `position` | `BodyVector` | Origin, m. A write teleports the body and wakes it. |
-| `velocity` | `BodyVector` | Linear velocity of the centre of mass, m/s. A write wakes the body unless it is zero. |
+| `velocity` | `BodyVector` | Linear velocity of the centre of mass, m/s. A write wakes the body unless it is zero. When colliders come or go, it becomes that of the new centre. |
 | `angularVelocity` | `BodyVector` | Angular velocity about the world axes, rad/s. |
 | `quaternion` | `BodyQuaternion` | Turn as x, y, z, w. `set()` turns the body about its origin. |
 | `rotation` | `BodyRotation` | `rotation.set(x, y, z, order?)` turns by angles in radians. Reading one angle throws. |

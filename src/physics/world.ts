@@ -32,7 +32,7 @@ import { resolveConfig, type WorldConfig, type WorldOptions } from './config.ts'
 import { Convex } from './convex.ts';
 import { EventQueue, EVENT_CONTACT_BEGIN, EVENT_CONTACT_END, EVENT_CONTACT_PERSIST, EVENT_SENSOR_ENTER, EVENT_SENSOR_EXIT } from './events.ts';
 import { ManifoldBuilder, NP, NP_FACE_TOL, NP_ID_BASE, NP_SPEC } from './manifold.ts';
-import { atan2, invertSym, quatNormalize, quatToMat3, rotateSym } from './math.ts';
+import { atan2, invertSym, quatNormalize, quatRotate, quatToMat3, rotateSym } from './math.ts';
 import { collideConvexPair } from './narrowphase.ts';
 import { ContactSolver, COUNT_NARROW, COUNT_SIZE, P_BAUMGARTE, P_BETA, P_BLEND, P_H, P_HERTZ, P_INVH, P_MAXCORR, P_MAXPUSH, P_REST_THRESHOLD, P_RIGID, P_SLOP, P_TOL, P_UPX, P_UPY, P_UPZ, P_ZETA } from './solver.ts';
 import { hashWords, StateRegistry } from './state.ts';
@@ -557,7 +557,7 @@ export class World {
     if (shape.type === SHAPE_COMPOUND) fail('physics: add compound children one by one or pass the compound to createBody');
     checkColliderShape(this.bodies.type[b], shape);
     const c = this.addColliderInternal(b, shape, def, def.position, def.quaternion);
-    this.updateMass(b);
+    this.updateMass(b, true);
     this.syncBodyColliders(b, true);
     this.wake(b);
     return this.colliders.handle[c];
@@ -606,7 +606,7 @@ export class World {
     const b = this.colliders.body[c];
     this.wake(b);
     this.detachCollider(b, c);
-    this.updateMass(b);
+    this.updateMass(b, true);
     this.syncBodyColliders(b, true);
     return true;
   }
@@ -625,7 +625,7 @@ export class World {
     if (taken.size === 0) return 0;
     this.wake(b);
     for (const c of taken) this.detachCollider(b, c);
-    this.updateMass(b);
+    this.updateMass(b, true);
     this.syncBodyColliders(b, true);
     return taken.size;
   }
@@ -673,8 +673,12 @@ export class World {
     }
   }
 
-  /** Recomputes mass, centre of mass and inertia from the colliders, keeping the body origin fixed. */
-  private updateMass(b: number): void {
+  /**
+   * Recomputes mass, centre of mass and inertia from the colliders, keeping the body origin fixed. With `inPlay` the body
+   * goes on as it moved: its velocity becomes that of the point the centre of mass moved to, and the pose that
+   * interpolation starts from keeps its origin too.
+   */
+  private updateMass(b: number, inPlay = false): void {
     const B = this.bodies, C = this.colliders;
     // Origin before the change.
     const t = this.tmp;
@@ -745,6 +749,20 @@ export class World {
     } else {
       B.mass[b] = 0; B.invMass[b] = 0;
       for (let i = 0; i < 6; i++) { I[o6 + i] = 0; B.invInertia[o6 + i] = 0; }
+    }
+    if (inPlay && dynamic) {
+      // massAcc is read above and is scratch from here.
+      const L = B.localCom, v = B.vel, l = 3 * b, o = 6 * b, d = this.massAcc;
+      const dx = cx - L[l], dy = cy - L[l + 1], dz = cz - L[l + 2];
+      if (dx !== 0 || dy !== 0 || dz !== 0) {
+        quatRotate(d, 0, B.rot, 4 * b, dx, dy, dz);
+        v[o] += v[o + 4] * d[2] - v[o + 5] * d[1];
+        v[o + 1] += v[o + 5] * d[0] - v[o + 3] * d[2];
+        v[o + 2] += v[o + 3] * d[1] - v[o + 4] * d[0];
+        this.applyLockVelocity(b);
+        quatRotate(d, 0, B.prevRot, 4 * b, dx, dy, dz);
+        for (let i = 0; i < 3; i++) B.prevPos[l + i] += d[i];
+      }
     }
     B.localCom[3 * b] = cx; B.localCom[3 * b + 1] = cy; B.localCom[3 * b + 2] = cz;
     for (let c = B.colliderHead[b]; c >= 0; c = C.next[c]) {

@@ -426,8 +426,9 @@ function churn(steps: number): { hashes: number[]; events: number; count: number
 test('creating and destroying bodies, colliders and joints reproduces the recorded poses and contact events', () => {
   // 0.5.1 creates contacts in collider-slot order and computes spring coefficients from unit-mass stiffness.
   // 0.7.2: a sphere given an off-centre collider by addCollider gets the gyroscopic term back.
+  // 0.9.0: a collider added or removed gives the new centre of mass the velocity the body has there.
   assert.deepEqual(churn(300), {
-    hashes: [2760669779, 541383746, 3891312758, 3130112393, 3585195506, 3661590284, 1049891964, 1209745447, 106995898, 912023808],
-    events: 38690018, count: 652,
+    hashes: [3775294370, 2182944064, 2015448209, 2001239510, 1453757328, 2274261800, 1628570736, 154467416, 2165135796, 4239505735],
+    events: 1004160738, count: 646,
   });
 });

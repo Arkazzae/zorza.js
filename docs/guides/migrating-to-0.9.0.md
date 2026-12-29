@@ -74,6 +74,8 @@ Hulls whose origin lies outside them no longer fall through triangle meshes, and
 
 A replay differs from 0.8.2 in a world with a triangle mesh, a heightfield, or a hull whose origin is not at its centre. The replays of the other worlds are the same.
 
+A world that adds colliders to a moving dynamic body, or removes them, also plays differently. The velocity now follows the centre of mass to its new place, so what stays moves on as before.
+
 ## Running
 
 | 0.8.2 | 0.9.0 |
