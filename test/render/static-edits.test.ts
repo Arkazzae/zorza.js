@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import type { ResolvedStatic } from '../../src/render/content-defaults.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
-import { editStaticChunks, planChunk, staticChunksOfBuild, type StaticChunks } from '../../src/render/static-edits.ts';
+import { editStaticChunks, planChunkSteps, staticChunksOfBuild, type StaticChunks } from '../../src/render/static-edits.ts';
+import { drain } from '../../src/render/vertex-layout.ts';
 import { planStatics, staticCell, type StaticPlan } from '../../src/render/static-world.ts';
 
 const CHUNK = 16;
@@ -66,7 +67,7 @@ test('a touched chunk planned alone is what a plan of the whole live content giv
       const { chunks: after, touched } = editStaticChunks(chunks, MESHES, chunks.statics.length, added, removed, CHUNK, null);
       const fresh = freshByCell(after);
       for (const c of touched) {
-        const { indices, plan: alone } = planChunk(after, c, MESHES, CHUNK, true, mergeable, null);
+        const { indices, plan: alone } = drain(planChunkSteps(after, c, MESHES, CHUNK, true, mergeable, null));
         const cell = after.cells[c];
         const got = indices.length === 0 ? JSON.stringify({ instanced: [], merged: [] }) : summary(alone, 0, (j) => indices[j]);
         assert.equal(got, fresh.get(cell) ?? JSON.stringify({ instanced: [], merged: [] }), `seed ${seed}, step ${step}, chunk ${c} (${cell})`);
@@ -94,7 +95,7 @@ test('statics the build drew through the dynamic set are in no chunk and count i
     const { chunks: after, touched } = editStaticChunks(chunks, MESHES, chunks.statics.length, added, removed, CHUNK, null);
     const fresh = freshByCell(after, glass);
     for (const c of touched) {
-      const { indices, plan: alone } = planChunk(after, c, MESHES, CHUNK, true, mergeable, null);
+      const { indices, plan: alone } = drain(planChunkSteps(after, c, MESHES, CHUNK, true, mergeable, null));
       const got = indices.length === 0 ? JSON.stringify({ instanced: [], merged: [] }) : summary(alone, 0, (j) => indices[j]);
       assert.equal(got, fresh.get(after.cells[c]) ?? JSON.stringify({ instanced: [], merged: [] }), `step ${step}, chunk ${c}`);
     }

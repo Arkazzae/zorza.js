@@ -77,7 +77,22 @@ const q16 = (v: number): number => Math.round(Math.max(0, Math.min(1, v)) * 6553
 /** q16 for positions: rounding noise at a half step rounds as the half step does (roundStep), so seams stay closed. */
 const q16p = (v: number): number => roundStep(Math.max(0, Math.min(1, v)) * 65535);
 
+/** encodeSteps stops after every 2,048th vertex (a mask of its index): a few ms of work at most. */
+const ENCODE_STEP = 2047;
+
+/** Runs work that can be done in steps to its end at once. */
+export function drain<T>(steps: Generator<void, T>): T {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
 export function encodeVertices(layout: VertexLayoutName, s: VertexStreams): EncodedVertices {
+  return drain(encodeSteps(layout, s));
+}
+
+/** encodeVertices in steps of 2,048 vertices, for a scene edit's merge, which frames run between. */
+export function* encodeSteps(layout: VertexLayoutName, s: VertexStreams): Generator<void, EncodedVertices> {
   const n = s.count;
   const stride = strideOf(layout);
   const bytes = new Uint8Array(n * stride);
@@ -86,6 +101,7 @@ export function encodeVertices(layout: VertexLayoutName, s: VertexStreams): Enco
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   const uvLo = [Infinity, Infinity], uvHi = [-Infinity, -Infinity];
   for (let i = 0; i < n; i++) {
+    if ((i & ENCODE_STEP) === ENCODE_STEP) yield;
     for (let k = 0; k < 3; k++) {
       const v = s.positions[i * 3 + k];
       if (v < lo[k]) lo[k] = v;
@@ -103,6 +119,7 @@ export function encodeVertices(layout: VertexLayoutName, s: VertexStreams): Enco
   for (let k = 0; k < 2; k++) uvInv[k] = uvHi[k] > uvLo[k] ? 1 / (uvHi[k] - uvLo[k]) : 0;
   const halfStride = stride >> 1;
   for (let i = 0; i < n; i++) {
+    if ((i & ENCODE_STEP) === ENCODE_STEP) yield;
     const h = i * halfStride;
     u16[h] = q16p((s.positions[i * 3] - lo[0]) * inv[0]);
     u16[h + 1] = q16p((s.positions[i * 3 + 1] - lo[1]) * inv[1]);

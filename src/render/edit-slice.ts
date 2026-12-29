@@ -45,3 +45,14 @@ export function createEditSlicer(budgetMs: number, now: () => number = () => per
   };
   return s;
 }
+
+/** Runs `steps` to their end, a slice of `slicer` at a time (at once without one). */
+export async function runSliced<T>(steps: Generator<void, T>, slicer: EditSlicer | null): Promise<T> {
+  let step = steps.next();
+  while (!step.done) {
+    const due = slicer?.next();
+    if (due !== undefined) await due;
+    step = steps.next();
+  }
+  return step.value;
+}

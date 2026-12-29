@@ -11,7 +11,7 @@
 
 import type { ResolvedStatic } from './content-defaults.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
-import { planStatics, staticCell, type StaticPlan } from './static-world.ts';
+import { planSteps, staticCell, type StaticPlan } from './static-merge.ts';
 
 export interface StaticChunks {
   /** Live statics by content index; undefined where removed. */
@@ -131,13 +131,14 @@ export function chunkStatics(chunks: StaticChunks, c: number): { readonly indice
 
 /**
  * Chunk `c` planned alone (planStatics over its statics, with the scene's counts of placements): its one chunk's merged
- * groups and instanced statics are those a build of the whole live content gives its cell.
+ * groups and instanced statics are those a build of the whole live content gives its cell. In the steps of the merge
+ * (planSteps), for the edit to run between frames.
  */
-export function planChunk(
+export function* planChunkSteps(
   chunks: StaticChunks, c: number, meshes: readonly MeshDesc[], chunkSize: number, merge: boolean,
   mergeableMaterial: (material: number) => boolean, noCastMaterial: ((material: number) => boolean) | null,
-): { readonly indices: number[]; readonly statics: ResolvedStatic[]; readonly plan: StaticPlan } {
+): Generator<void, { readonly indices: number[]; readonly statics: ResolvedStatic[]; readonly plan: StaticPlan }> {
   const { indices, statics } = chunkStatics(chunks, c);
-  const plan = planStatics(meshes, statics, chunkSize, merge, mergeableMaterial, null, noCastMaterial, chunks.uses);
+  const plan = yield* planSteps(meshes, statics, chunkSize, merge, mergeableMaterial, null, noCastMaterial, chunks.uses);
   return { indices, statics, plan };
 }

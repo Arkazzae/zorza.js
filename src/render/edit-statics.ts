@@ -11,7 +11,7 @@
 // redrawing. Untouched chunks keep their bundles and buffers.
 
 import { DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
-import type { EditSlicer } from './edit-slice.ts';
+import { runSliced, type EditSlicer } from './edit-slice.ts';
 import { fail } from '../core/assert.ts';
 import { release, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
@@ -25,7 +25,7 @@ import { checkHookedPlacement } from './hook-streams.ts';
 import { buildMeshArena, type GeometryTable } from './meshes.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { createDrawList } from './draw-list.ts';
-import { editStaticChunks, planChunk, type StaticChunks } from './static-edits.ts';
+import { editStaticChunks, planChunkSteps, type StaticChunks } from './static-edits.ts';
 import { CULL_HIERARCHY, staticAxes, useHierarchy } from './static-merge.ts';
 import type { ChunkTree } from './cull-tree.ts';
 import { buildStaticWorld, recordShadowBundles, type StaticWorld } from './static-world.ts';
@@ -159,15 +159,15 @@ export async function prepareStatics(
   const mergeable = (m: number): boolean => st.mergeable(materials, m, addedMaterials);
   const recorded: PreparedStatics['recorded'][number][] = [];
   for (const c of touched) {
-    // A chunk is a unit of work: past the slice's budget the task yields first, so a frame can run (edit-slice.ts).
-    const due = slicer?.next();
-    if (due !== undefined) await due;
+    // Past the slice's budget the task yields, so a frame can run (edit-slice.ts). Nothing draws the chunk until the
+    // edit publishes, so a frame between its steps draws the old one whole.
+    await breathe(slicer);
     // The merged meshes this chunk had from an earlier edit: given back at the publish point. The chunk draws them in
     // every frame until then, frames this prepare's slices let run among them, so no write of this edit may land there.
     for (const old of st.chunkMerged[c] ?? []) {
       meshes.held.push({ vertex: true, pool: old.layout, range: old.vertex }, { vertex: false, pool: old.format, range: old.index });
     }
-    const { statics, plan: alone } = planChunk(chunks, c, content, st.chunkSize, st.merge, mergeable, noCast);
+    const { statics, plan: alone } = await runSliced(planChunkSteps(chunks, c, content, st.chunkSize, st.merge, mergeable, noCast), slicer);
     if (statics.length === 0) { recorded.push({ chunk: c, world: null, objects: [], merged: [] }); continue; }
     // An instanced placement of a mesh the build merged everywhere, and so never uploaded: its bytes go up now.
     for (const si of alone.instanced) {
@@ -180,16 +180,19 @@ export async function prepareStatics(
     let mergedIndex: readonly number[] = [];
     if (alone.mergedMeshes.length > 0) {
       const t = buildMeshArena(alone.mergedMeshes, materials.count).tables;
-      const at = alone.mergedMeshes.map((m, k) => {
+      const at: { vertex: ArenaRange; index: ArenaRange }[] = [];
+      for (const [k, m] of alone.mergedMeshes.entries()) {
+        await breathe(slicer);
         const range = placeMeshBytes(r, scene, meshes, mem, m, t.meshLayout[k], t.geometry.indexFormat[t.firstGeometry[k]]);
         moveMeshRows(t, k, m, range);
-        return range;
-      });
+        at.push(range);
+      }
       const placed = placeInArena(meshes.arena, t, meshes.free);
       meshes.arena = placed.arena;
       mergedIndex = placed.indices;
       at.forEach((range, k) => merged.push({ arena: placed.indices[k], layout: t.meshLayout[k], format: t.geometry.indexFormat[t.firstGeometry[k]], ...range }));
     }
+    await breathe(slicer);
     // The chunk alone, recorded with the build's function: buffers, a bind group and bundles of its own.
     const before = new Set(mem.owned.keys());
     // The morph tables name the build's meshes; a mesh added since has no targets.
@@ -200,6 +203,7 @@ export async function prepareStatics(
       pages: { vertexPages: meshes.vertexPages, indexPages: meshes.indexPages },
       hookStreams: meshes.streams?.draw ?? st.world.hookStreams,
     });
+    await breathe(slicer);
     if (scene.shadows.viewCount > 0) recordShadowBundles(world, r.device, r.shadowPipelines!.depth, scene.shadows.currentGroup!, materials.shadowBindGroups);
     recorded.push({ chunk: c, world, objects: [...mem.owned.keys()].filter((o) => !before.has(o)), merged });
   }
@@ -207,6 +211,12 @@ export async function prepareStatics(
   const count = Math.max(scene.world.chunkCount, ...recorded.map((c) => c.chunk + 1));
   const Tree = scene.world.tree === null && useHierarchy(count, CULL_HIERARCHY.chunks) ? (await import('./cull-tree.ts')).ChunkTree : null;
   return { chunks, recorded, spawn, despawn, Tree };
+}
+
+/** Ends the slice here if it has run its budget. */
+async function breathe(slicer: EditSlicer | null): Promise<void> {
+  const due = slicer?.next();
+  if (due !== undefined) await due;
 }
 
 /** `targets` (morph targets per arena mesh) with zeros up to `n` meshes. */
