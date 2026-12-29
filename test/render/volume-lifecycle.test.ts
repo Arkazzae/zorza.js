@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { createEngine } from '../../src/engine.ts';
+import { addVolume } from '../../src/scene/add-volume.ts';
 import type { VolumeDesc } from '../../src/render/volume-fields.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
@@ -54,5 +55,23 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     assert.deepEqual(fake.misuse, []);
     engine.destroy();
     assert.equal(fake.live.size, 0);
+  });
+}
+
+for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(`${backend}: a box keeps one handle and one position through addVolume`, async t => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const gl = gpu === null ? createFakeGl({ extensions: ['EXT_color_buffer_float'] }) : null;
+    const engine = await createEngine(gpu?.canvas ?? new FakeCanvas(gl!.gl, 64, 48).canvas, { backend, tier: 'medium' });
+    t.after(() => { engine.destroy(); gpu?.restore(); });
+    if (gpu !== null) (gpu.device()!.limits as unknown as Record<string, number>).maxTextureDimension3D = 2048;
+    const scene = await engine.createScene(content, { volumes: { smoke: volume } });
+    const kept = scene.volumes.smoke;
+    await addVolume(scene, { ...volume, position: [5, 0, 0], name: 'second' });
+    assert.ok(scene.volumes.smoke === kept);
+    kept.position.set(7, 8, 9);
+    assert.deepEqual(Array.from(scene.volumes.smoke.position), [7, 8, 9]);
+    scene.volumes.smoke.position.x = 1;
+    assert.deepEqual(Array.from(kept.position), [1, 8, 9]);
   });
 }
