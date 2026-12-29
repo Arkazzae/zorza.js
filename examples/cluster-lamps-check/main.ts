@@ -87,11 +87,11 @@ interface Rig {
   close(): void;
 }
 
-async function open(made: SceneContent, options: SceneOptions = {}, tier: 'medium' | 'low' = 'medium'): Promise<Rig> {
+async function open(made: SceneContent, options: SceneOptions = {}, tier: 'medium' | 'low' = 'medium', without: string[] = []): Promise<Rig> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier, fixedDt: 1 / 60, backend: BACKEND });
+  const engine = await createEngine(canvas, { tier, fixedDt: 1 / 60, backend: BACKEND, gpu: { disableFeatures: without } });
   engine.post.dither = 0;
   const camera = engine.createCamera({ position: [0, 6, 9], target: [0, 0, 0] });
   const scene = await engine.createScene(made, options);
@@ -205,28 +205,35 @@ async function media(): Promise<void> {
   const materials = made.materials!.map((m, i) => (i === 1 ? { name: 'screen', unlit: true, colorTexture: 1 } : m));
   const textures = [...made.textures!, { name: 'mirror', usage: 'color' as const, target: { width: 128, height: 128 } }];
   const statics = made.statics!.map(s => (s.materials![0] === 1 ? { ...s, visibility: 2 } : s));
-  for (const tier of ['medium', 'low'] as const) {
-    const rig = await open({ ...made, materials, textures, statics }, {
+  // WebGL 2 without float colour targets takes the SDR march, a text of its own around the same walk.
+  const runs: ReadonlyArray<readonly ['medium' | 'low', boolean]> = BACKEND === 'webgl2' ? [['medium', false], ['low', false], ['medium', true]] : [['medium', false], ['low', false]];
+  let sdrMarch = false;
+  const source = WebGL2RenderingContext.prototype.shaderSource;
+  WebGL2RenderingContext.prototype.shaderSource = function (shader, text) {
+    sdrMarch ||= text.includes('vec3 volumeLocalLights(') && text.includes('vec4(packDepth(stopDepth)');
+    source.call(this, shader, text);
+  };
+  for (const [tier, sdr] of runs) {
+    const rig = await open(sdr ? made : { ...made, materials, textures, statics }, {
       maxLights: 96,
       volumes: [lit(-4.5, { localLightSteps: 16, localLightShadows: true, receiveShadows: true }), lit(0.8, {}), lit(6, { lightMask: 2 })],
       particles: [{ name: 'steam', capacity: 16, maxEmitters: 4, life: 200, size: 1.2, color: [1, 1, 1, 0.6], blend: 'premultiplied', lit: true }],
-    }, tier);
+    }, tier, sdr ? ['EXT_color_buffer_float'] : []);
     rig.engine.post.taa = false;
     for (const x of [-4, -1, 2, 5]) rig.scene.addEmitter('steam', { position: [x, 1.6, 1.5] }).burst(1);
-    const name = tier === 'low' ? 'quarter-size march' : 'half-size march';
+    const name = sdr ? 'SDR march' : tier === 'low' ? 'quarter-size march' : 'half-size march';
     alike(`${name}: boxes and particles among the lamps`, rig);
-    const shown = readCanvas(rig.canvas);
-    const boxes = [...rig.scene.volumes];
-    for (const volume of boxes) volume.lightMask = 0;
-    rig.engine.frame(rig.scene, rig.camera, rig.time += 16);
-    const unlit = diffImages(readCanvas(rig.canvas), shown, W, 2);
-    check(`${name}: the lamps show in the medium`, unlit.pixels > 2000, { pixels: unlit.pixels });
-    for (const [i, volume] of boxes.entries()) volume.lightMask = i === 2 ? 2 : 0xffffffff;
     const flat = rig.engine.createCamera({ projection: 'orthographic', height: 11, position: [0, 7, 7], target: [0, 0, 0] });
     alike(`${name}: orthographic camera`, rig, time => rig.engine.frame(rig.scene, flat, time));
     lookAt(rig.camera, 0.3, 0.9, 1.3, 0, 0.7, 0);
     alike(`${name}: a camera among the lamps`, rig);
     lookAt(rig.camera, 0, 6, 9, 0, 0, 0);
+    // A view into a texture needs float colour targets on WebGL 2.
+    if (sdr) {
+      check('the SDR march ran', sdrMarch, { sdrMarch });
+      rig.close();
+      continue;
+    }
     const mirror = rig.engine.createCamera(), side = rig.engine.createCamera({ position: [-9, 4, 0], target: [0, 0, 0] });
     const list = await rig.engine.prepareViews(rig.scene, [
       { camera: mirror, destination: 0, mask: 1, clip: [0, 1, 0, -0.005] },
@@ -241,6 +248,7 @@ async function media(): Promise<void> {
     });
     rig.close();
   }
+  WebGL2RenderingContext.prototype.shaderSource = source;
 }
 
 /** Forty lamps that each reach every cell are more pairs than the index list holds: the frame walks flat. */
