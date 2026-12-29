@@ -151,7 +151,8 @@ async function exercise(mode: Mode, input: Blob | ImageBitmap): Promise<void> {
 
 export async function quality(): Promise<void> {
   const tile = new OffscreenCanvas(256, 256);
-  const c = tile.getContext('2d')!;
+  // Kept on the CPU: an accelerated canvas reads as zeros under Chrome's Vulkan flags, and the tile would be black.
+  const c = tile.getContext('2d', { willReadFrequently: true })!;
   c.fillStyle = '#438dab'; c.fillRect(0, 0, tile.width, tile.height);
   c.fillStyle = '#abd8d2'; c.fillRect(32, 0, 64, tile.height);
   const source = await tile.convertToBlob();
