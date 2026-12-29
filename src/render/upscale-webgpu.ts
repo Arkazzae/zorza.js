@@ -607,7 +607,8 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     }) satisfies TaaFrame['begin'],
     snapshot: (s: RenderScene, hold?: boolean) => {
       const tf = active();
-      if (tf !== null && tf.width !== 0) tf.snapshot(s, hold);
+      // A camera view's list copies here, ahead of the first view's upload, and its begin must not copy again: held.
+      if (tf !== null && tf.width !== 0) tf.snapshot(s, hold === true || stock === null);
     },
     cut: () => { stock?.cut(); up.cut(); },
     forScene: async (s: RenderScene) => {

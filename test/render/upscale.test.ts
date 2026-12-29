@@ -214,6 +214,44 @@ test('upscale: canvas views are upscaled each on its own, and say why when not',
   }
 });
 
+test('upscale: each canvas view copies the last poses before this frame\'s are uploaded', async () => {
+  const { r, camera } = await startViews();
+  const scene = await r.engine.createScene({ ...content(), meshes: [panel, { ...panel, name: 'mover' }] });
+  try {
+    const mover = scene.add(1, { position: [0, 0, 0] });
+    await createUpscaler(scene);
+    const list = await r.engine.prepareViews(scene, [{ camera, rect: half(0) }, { camera, rect: half(128) }]);
+    await listFrames(r, scene, list);
+    // The queue's order: a copy into a view's previous poses is worth something only before this frame's transforms.
+    type Encoder = { copyBufferToBuffer(...a: unknown[]): void; finish(): { kept?: boolean } };
+    const dev = r.fake.device() as unknown as {
+      queue: { writeBuffer(b: { label: string }, ...a: unknown[]): void; submit(list: { kept?: boolean }[]): void };
+      createCommandEncoder(d?: object): Encoder;
+    };
+    const events: string[] = [], write = dev.queue.writeBuffer.bind(dev.queue), submit = dev.queue.submit.bind(dev.queue);
+    const encoder = dev.createCommandEncoder.bind(dev);
+    dev.queue.writeBuffer = (b, ...a) => { if (b.label === 'dynamic transforms') events.push('upload'); write(b, ...a); };
+    dev.queue.submit = (commands) => { for (const c of commands) if (c.kept) events.push('copy'); submit(commands); };
+    dev.createCommandEncoder = (d) => {
+      const e = encoder(d), copy = e.copyBufferToBuffer.bind(e), finish = e.finish.bind(e);
+      let kept = false;
+      e.copyBufferToBuffer = (...a) => { kept ||= (a[2] as { label: string }).label === 'taa previous'; copy(...a); };
+      e.finish = () => Object.assign(finish(), { kept });
+      return e;
+    };
+    for (let i = 1; i <= 3; i++) {
+      events.length = 0;
+      mover.position.set(i / 10, 0, 0);
+      r.engine.frameViews(scene, list, r.now());
+      // One copy for each of the two views, both ahead of the upload.
+      assert.deepEqual(events.slice(0, 3), ['copy', 'copy', 'upload'], `frame ${i}`);
+      assert.equal(events.filter((x) => x === 'copy').length, 2, `frame ${i}`);
+    }
+  } finally {
+    r.restore();
+  }
+});
+
 test('upscale: a canvas view that starts a frame after another one gets its targets without a pause', async () => {
   const { r, scene, camera } = await startViews('low');
   try {
