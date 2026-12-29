@@ -67,7 +67,8 @@ export function checkLineHook(def: HookDef, lineNames: ReadonlySet<string>, wher
     : def.surfaceFrame ? 'requests a surface frame, which points and lines do not have'
     : def.attributes.length > 0 ? 'reads vertex attributes, which points and lines do not have'
       : def.instance.length > 0 ? 'reads instance fields, which points and lines do not have'
-        : def.textures.length > 0 ? 'samples textures, which line sets do not give' : null;
+        : def.textures.length > 0 ? 'samples textures, which line sets do not give'
+          : def.shared !== undefined ? 'reads shared values, which line sets do not give' : null;
   if (why !== null) fail(`${where}: hook '${def.name}' ${why}`);
   for (const d of def.module.decls) {
     if (d.env) continue;

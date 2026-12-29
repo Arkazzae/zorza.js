@@ -19,7 +19,7 @@ import { fail } from '../../core/assert.ts';
 import { MIN_ROUGHNESS } from '../material-layout.ts';
 import { checkHookDesc, OUTPUT_GLOBAL, registerCheckedHooks, surfaceOutputs, type HookDef, type HookDesc, type HookRegistry } from '../hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
-import { MaterialStruct, REGION_HOOK } from '../material-layout.ts';
+import { MaterialStruct, REGION_HOOK, REGION_SHARED, SHARED_STRUCTS } from '../material-layout.ts';
 import { glslStruct, glslTableReader } from './struct-glsl.ts';
 import {
   GL_IDS_ANCHOR, GL_LIGHT_TERM, GL_LIGHTS_ANCHOR, GL_SURFACE_ANCHOR, GL_VARYING_ANCHOR, GL_VERTEX_HOOK_ANCHOR, GL_VERTEX_MAIN_ANCHOR,
@@ -119,6 +119,18 @@ HookParams hookParamsOf(uint material, uint stride) {
 `;
 }
 
+/** hooks.ts hookText's hookSharedOf: this hook's block of the values the scene's hooks share. */
+function sharedGlsl(def: HookDef): string {
+  if (def.shared === undefined) return '';
+  const reads = def.shared.map((p) => `readMaterial(at + ${Math.floor((p.offset >> 2) / 3)}u).${BLOCK_FIELDS[(p.offset >> 2) % 3]}.${'xyzw'.slice(p.offset & 3, (p.offset & 3) + p.width)}`);
+  return `
+HookShared hookSharedOf(uint stride) {
+  uint at = ${REGION_SHARED}u * stride + ${def.id * SHARED_STRUCTS}u;
+  return HookShared(${reads.join(', ')});
+}
+`;
+}
+
 /** The instance's user values (instance-layout.ts I_USER: pad0–pad2, an f32's bits each), in a vertex stage. */
 const USER = 'uintBitsToFloat(uvec3(f.inst.pad0, f.inst.pad1, f.inst.pad2))';
 
@@ -173,13 +185,13 @@ function withVertexHook(
   text: string, def: HookDef, main: string, anchor: string, apply: (vertex: string, params: string) => string, time: string, stride: string,
   fieldStride: string, what: string,
 ): string {
-  const head = `${def.params.length > 0 ? `${VERTEX_MATERIALS}\n` : ''}${attributeInputs(def)}${def.instance.length > 0 ? INSTANCE_BLOCK : ''}`;
+  const head = `${def.params.length > 0 || def.shared !== undefined ? `${VERTEX_MATERIALS}\n` : ''}${attributeInputs(def)}${def.instance.length > 0 ? INSTANCE_BLOCK : ''}`;
   const hook = hookGlslNames(def.module, {
     environment: true, entryPoints: ['vertex'], reserved: checkTextureNames(def, text + head, glslIdentifiers(text + head)),
   });
   const params = def.params.length > 0 ? `, hookParamsOf(f.inst.material, ${stride})` : '';
-  const instance = def.instance.length > 0 ? `, hookInstanceAt(f.inst.transform, ${fieldStride})` : '';
-  let v = replaceOnce(text, main, `\n${head}// ---- hook ${def.name}\n${hook.text}${paramsGlsl(def)}${instanceGlsl(def, true)}${main}`, `${what} entry`);
+  const instance = (def.instance.length > 0 ? `, hookInstanceAt(f.inst.transform, ${fieldStride})` : '') + (def.shared ? `, hookSharedOf(${stride})` : '');
+  let v = replaceOnce(text, main, `\n${head}// ---- hook ${def.name}\n${hook.text}${paramsGlsl(def)}${sharedGlsl(def)}${instanceGlsl(def, true)}${main}`, `${what} entry`);
   v = replaceOnce(v, anchor, `${apply(hook.name('vertex'), `VertexHookIn(local, hn, ht, a_uv.xy * f.inst.uv0.xy + f.inst.uv0.zw, ${time}, ${USER}${params}${attributesOf(def, 'a_hook')}${instance})`)}${anchor}`, what);
   return v;
 }
@@ -230,7 +242,7 @@ export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef):
     environment: true, entryPoints: def.adjustUv ? ['adjustUv', 'surface', 'light'] : ['surface', 'light'], reserved: checkTextureNames(def, fr, glslIdentifiers(fr)),
   });
   // What a surface or light hook sees of the fragment's surface s0 (hooks.ts hookText's surfaceIn).
-  const inputs = `v_world, v_uv.xy, frame.time.x, v_hookUser${def.params.length > 0 ? ', hookParamsOf(v_ids.x, frame.counts.w)' : ''}${attributesOf(def, 'v_hookAttr')}${def.instance.length > 0 ? `, hookInstanceOf(${Array.from({ length: def.instanceBlocks }, (_, k) => `v_hookInst${k}`).join(', ')})` : ''}`;
+  const inputs = `v_world, v_uv.xy, frame.time.x, v_hookUser${def.params.length > 0 ? ', hookParamsOf(v_ids.x, frame.counts.w)' : ''}${attributesOf(def, 'v_hookAttr')}${def.instance.length > 0 ? `, hookInstanceOf(${Array.from({ length: def.instanceBlocks }, (_, k) => `v_hookInst${k}`).join(', ')})` : ''}${def.shared ? ', hookSharedOf(frame.counts.w)' : ''}`;
   const frame = def.surfaceFrame ? `, frame.camera.xyz, viewDirection(v_world), s0.ng, hookTangent(s0.ng), ${CAMERA_AXES}` : '';
   const frameGlue = !def.surfaceFrame ? '' : `
 vec4 hookTangent(vec3 ng) {
@@ -277,7 +289,7 @@ vec3 hookLightApply(SurfaceHookIn s, LightHookIn l) {
   // Before shadeSurface (and the entry): the hook's text, its reads and its glue.
   const glue = `
 // ---- hook ${def.name}
-${def.custom ? `vec2 ${OUTPUT_GLOBAL.custom};\n` : ''}${def.sceneDepth ? DEPTH_GLSL : ''}${hook.text}${paramsGlsl(def)}${instanceGlsl(def, false)}${frameGlue}${uvGlue}${surfaceGlue}${lightGlue}`;
+${def.custom ? `vec2 ${OUTPUT_GLOBAL.custom};\n` : ''}${def.sceneDepth ? DEPTH_GLSL : ''}${hook.text}${paramsGlsl(def)}${sharedGlsl(def)}${instanceGlsl(def, false)}${frameGlue}${uvGlue}${surfaceGlue}${lightGlue}`;
   // Even an unlit hook can read the view (the stock unlit shader normally elides VIEW_GLSL).
   // A volume-faded text has it already (shaders/gl/volume-glass.glsl.ts).
   if ((def.surfaceFrame || def.sceneDepth) && !fr.includes('#if 1\n')) fr = replaceOnce(fr, '#if !defined(UNLIT) || defined(FOG)', '#if 1', 'the active camera');

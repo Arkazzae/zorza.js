@@ -153,24 +153,37 @@ export function fillSharedTextures<M extends { readonly name?: string; readonly 
 
 /**
  * SceneOptions.hookShared for one scene: checks it against the scene's hooks and textures, and returns the scene's
- * copies of the hooks that take a shared texture with the content's materials filled. Without it, both as given.
+ * copies of the hooks that take a shared texture or a value, with the content's materials filled. Without either, both
+ * as given.
  */
 export function shareHooks<C extends { readonly materials?: readonly { readonly hook?: string }[]; readonly textures?: readonly unknown[] }>(
   hooks: Map<string, HookDef>, content: C, shared: unknown,
 ): { hooks: Map<string, HookDef>; content: C } {
-  if (shared === undefined) return { hooks, content };
-  if (shared === null || typeof shared !== 'object') fail('hookShared: expected { textures: { name: index } }');
-  const given = (shared as { readonly textures?: unknown }).textures ?? {};
-  if (typeof given !== 'object' || given === null || Array.isArray(given)) fail('hookShared: textures must be an object of name: texture index');
-  const entries = Object.entries(given as Record<string, number>), count = content.textures?.length ?? 0;
+  if (shared !== undefined && (shared === null || typeof shared !== 'object')) fail('hookShared: expected { textures: { name: index }, values: { name: value } }');
+  const all = [...hooks.values()];
+  const object = <T>(key: 'textures' | 'values'): [string, T][] => {
+    const given = (shared as Partial<Record<typeof key, unknown>> | undefined)?.[key] ?? {};
+    if (typeof given !== 'object' || given === null || Array.isArray(given)) fail(`hookShared: ${key} must be an object by name`);
+    return Object.entries(given as Record<string, T>);
+  };
+  const entries = object<number>('textures'), values = object<number | ArrayLike<number>>('values'), count = content.textures?.length ?? 0;
   for (const [name, index] of entries) {
-    if (![...hooks.values()].some(h => h.textures.includes(name))) fail(`hookShared: no hook of the scene declares a texture '${name}'`);
+    if (!all.some(h => h.textures.includes(name))) fail(`hookShared: no hook of the scene declares a texture '${name}'`);
     if (!(Number.isInteger(index) && index >= 0 && index < count)) fail(`hookShared: texture ${name}: ${String(index)} is not a texture of the scene (${count})`);
   }
+  for (const [name] of values) {
+    if (!all.some(h => h.shared?.some(p => p.name === name))) fail(`hookShared.values: no hook of the scene declares a shared value '${name}'`);
+  }
+  // development only {
+  const unset = new Set(all.flatMap(h => h.shared?.map(p => p.name) ?? []).filter(n => !values.some(([name]) => name === n)));
+  if (unset.size > 0) console.warn(`[zorza] shared values nobody gave are 0: ${[...unset].join(', ')} (SceneOptions.hookShared.values)`);
+  // } development only
+  if (entries.length === 0 && values.length === 0) return { hooks, content };
   const out = new Map(hooks);
   for (const [key, h] of hooks) {
-    const own = entries.filter(([name]) => h.textures.includes(name));
-    if (own.length > 0) out.set(key, { ...h, sharedTextures: Object.fromEntries(own) });
+    const own = entries.filter(([name]) => h.textures.includes(name)), start = values.filter(([name]) => h.shared?.some(p => p.name === name));
+    if (own.length === 0 && start.length === 0) continue;
+    out.set(key, { ...h, ...(own.length > 0 ? { sharedTextures: Object.fromEntries(own) } : {}), ...(start.length > 0 ? { sharedStart: Object.fromEntries(start) } : {}) });
   }
   return { hooks: out, content: content.materials === undefined ? content : { ...content, materials: content.materials.map(m => fillSharedTextures(out, m)) } };
 }

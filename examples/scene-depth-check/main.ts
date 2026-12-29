@@ -8,6 +8,7 @@
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createCubeCapture } from '../../src/render/cube-capture.ts';
 import { createDecals } from '../../src/decals/index.ts';
+import { createFirstPersonLayer } from '../../src/first-person/index.ts';
 import { createOcclusionCulling } from '../../src/occlusion/index.ts';
 import { createWaters } from '../../src/water/index.ts';
 import { createEngine, lookAt, type Engine, type MaterialDesc, type SceneContent } from '../../src/engine.ts';
@@ -211,6 +212,18 @@ async function overWater(engine: Engine, canvas: HTMLCanvasElement, v: number | 
   return pixels;
 }
 
+/** What onError says, and how often, for an instance of the first-person layer whose hook reads the depth. */
+async function onLayer(engine: Engine, clock: { now: number; errors: number }): Promise<void> {
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  const { meshes, materials } = sheetScene('static');
+  const scene = await engine.createScene({ meshes, textures: [], materials, statics: [{ mesh: 0, ...still }], lights: [] } as unknown as SceneContent, { hooks: HOOKS, keepMergedSources: true });
+  await createFirstPersonLayer(scene, { visibility: 2, fovY: 0.9 });
+  scene.add(meshes.length - 1, { visibility: 2 });
+  for (let i = 0; i < FRAMES; i++) { engine.frame(scene, camera, clock.now += 1000 / 60); clock.errors += engine.stats.gpuErrors; }
+  scene.destroy();
+}
+
 /** The canvas picture of a scene with decals, one on the far wall. */
 async function decalled(engine: Engine, canvas: HTMLCanvasElement, way: 'static' | 'constant', clock: { now: number; errors: number }): Promise<Uint8ClampedArray> {
   const camera = engine.createCamera({ projection: 'orthographic', height: 2, near: 0.1, far: 20 });
@@ -265,7 +278,8 @@ async function main(): Promise<void> {
   const clock = { now: 0, errors: 0 };
   let late = 0;
   for (const tier of ['low', 'medium', 'high'] as const) {
-    const engine = await createEngine(canvas, { tier, backend, fixedDt: 1 / 60 });
+    const said: string[] = [];
+    const engine = await createEngine(canvas, { tier, backend, fixedDt: 1 / 60, onError: (m) => said.push(m) });
     if (engine.backend !== backend) throw new Error(`asked for ${backend}, got ${engine.backend}`);
     for (const scale of tier === 'medium' ? [1, 0.5] : [1]) {
       Object.assign(engine.post, { dither: 0, grain: 0, bloom: 0, vignette: 0, sharpen: 0, autoExposure: false, renderScale: scale, dynamicResolution: false });
@@ -331,6 +345,9 @@ async function main(): Promise<void> {
       };
       const opaque = await refused({ name: 'solid', hook: 'gap' });
       check('an opaque material naming it is refused', /sceneDepthAt/.test(opaque), { opaque });
+      said.length = 0;
+      await onLayer(engine, clock);
+      check('on the first-person layer it is left out and said once', said.length === 1 && /sceneDepthAt/.test(said[0]), { said: said.join(' | ') });
     }
     engine.destroy();
   }

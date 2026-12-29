@@ -105,6 +105,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('shadow-director-check', 'both'),
   example('edit-sources-check', 'both'),
   example('scene-depth-check', 'both'),
+  example('hook-shared-check', 'both'),
   example('shadow-slots-check', 'both'),
   example('add-volume-check', 'both'),
   example('volume-hook-check', 'both'),

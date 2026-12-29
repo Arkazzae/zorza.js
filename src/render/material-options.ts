@@ -16,7 +16,7 @@ import {
   DIELECTRIC_F0, MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
   MB_NORMAL_FRAME, MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, M_PBR,
   MG_ATTENUATION, MG_DISPERSION, MG_FACTORS, MG_SCALE, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET,
-  MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, M_SECONDARY_SLOTS, REGION_CLEARCOAT, REGION_HOOK, REGION_PARAMETERS, REGION_SECONDARY_UV, UV1_SPECULAR_COLOR,
+  MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, M_SECONDARY_SLOTS, REGION_CLEARCOAT, REGION_HOOK, REGION_PARAMETERS, REGION_SHARED, SHARED_FLOATS, SHARED_STRUCTS, REGION_SECONDARY_UV, UV1_SPECULAR_COLOR,
   REGION_BASE_PLACEMENT, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_PLACEMENT_A, REGION_PLACEMENT_B, REGION_SPECULAR,
 } from './material-layout.ts';
 import {
@@ -456,6 +456,8 @@ export function withCapacity(tables: MaterialTables, n: number, capacity: number
   for (let k = 0; k < regions; k++) {
     data.set(tables.data.subarray(k * n * MATERIAL_FLOATS, (k + 1) * n * MATERIAL_FLOATS), k * capacity * MATERIAL_FLOATS);
   }
+  // The shared blocks lie at a stride of their own, not slot by slot: written again from their source.
+  tables.shared?.place(data, capacity);
   return {
     ...tables, data,
     featuresOf: grown(tables.featuresOf, 1), features2Of: grown(tables.features2Of, 1), alphaOf: grown(tables.alphaOf, 1), doubleSidedOf: grown(tables.doubleSidedOf, 1),
@@ -478,6 +480,97 @@ export function withRegions(tables: MaterialTables, count: number, regions: numb
 }
 
 const NO_PARAMS: readonly HookParam[] = [];
+
+/** Where one hook's block holds a name. */
+interface SharedTarget {
+  readonly hook: string;
+  readonly id: number;
+  readonly param: HookParam;
+  readonly values: Float32Array;
+}
+
+/**
+ * The values the hooks of a scene share by name (HookDesc.shared, setHookShared): each hook's own block, the source of
+ * the blocks in the material table. The table is written from here whenever it is made again (an edit that grows it), so
+ * a value set while an edit prepares is kept.
+ */
+export class SharedValues {
+  private readonly names = new Map<string, SharedTarget[]>();
+  private readonly blocks: { readonly id: number; readonly values: Float32Array }[] = [];
+  private top = 0;
+
+  constructor(hooks: ReadonlyMap<string, MaterialHook>) {
+    for (const [hook, def] of hooks) {
+      if (def.shared === undefined) continue;
+      const values = new Float32Array(SHARED_FLOATS);
+      this.blocks.push({ id: def.id, values });
+      this.top = Math.max(this.top, def.id);
+      for (const param of def.shared) {
+        const targets = this.names.get(param.name) ?? [];
+        if (targets.length > 0 && targets[0].param.type !== param.type) {
+          fail(`shared value '${param.name}' is a ${targets[0].param.type} in hook '${targets[0].hook}' and a ${param.type} in hook '${hook}'`);
+        }
+        targets.push({ hook, id: def.id, param, values });
+        this.names.set(param.name, targets);
+      }
+    }
+    for (const def of hooks.values()) {
+      for (const [name, value] of Object.entries(def.sharedStart ?? {})) {
+        this.check('hookShared.values', name, value);
+        for (const t of this.names.get(name)!) this.put(t, value);
+      }
+    }
+  }
+
+  /** The regions a table of `n` slots needs to hold every block. */
+  regions(n: number): number {
+    return REGION_SHARED + Math.ceil((this.top + 1) * SHARED_STRUCTS / Math.max(1, n));
+  }
+
+  /** Writes every block into `data`, a table of stride `stride`. */
+  place(data: Float32Array, stride: number): void {
+    for (const b of this.blocks) data.set(b.values, (REGION_SHARED * stride + b.id * SHARED_STRUCTS) * MATERIAL_FLOATS);
+  }
+
+  /** setHookShared: every name and value checked, then written and the changed blocks marked for upload. Allocation-free. */
+  set(set: MaterialSet, values: Readonly<Record<string, number | ArrayLike<number>>>): void {
+    for (const name in values) this.check('setHookShared', name, values[name]);
+    for (const name in values) {
+      const targets = this.names.get(name)!;
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i];
+        if (!this.put(t, values[name])) continue;
+        const at = (REGION_SHARED * set.count + t.id * SHARED_STRUCTS) * MATERIAL_FLOATS, o = t.param.offset;
+        for (let k = o; k < o + t.param.width; k++) set.data[at + k] = t.values[k];
+        // A value lies within one vec4f, so within one struct of the table.
+        markParams(set, at + o - o % MATERIAL_FLOATS);
+      }
+    }
+  }
+
+  private check(where: string, name: string, value: number | ArrayLike<number>): void {
+    const targets = this.names.get(name);
+    if (targets === undefined) fail(`${where}: no hook of the scene declares a shared value '${name}'`);
+    const { type, width } = targets[0].param;
+    if (typeof value === 'number' ? width !== 1 : value === null || typeof value !== 'object' || value.length !== width) {
+      fail(`${where}: ${name} is a ${type}, which takes ${width === 1 ? 'a number' : `${width} numbers`}`);
+    }
+    for (let k = 0; k < width; k++) {
+      const v = typeof value === 'number' ? value : value[k];
+      if (typeof v !== 'number' || !Number.isFinite(v)) fail(`${where}: ${name} has ${String(v)}, not a finite number`);
+    }
+  }
+
+  /** Writes a checked value into a hook's block; whether it changed. */
+  private put(t: SharedTarget, value: number | ArrayLike<number>): boolean {
+    let changed = false;
+    for (let k = 0; k < t.param.width; k++) {
+      const v = Math.fround(typeof value === 'number' ? value : value[k]);
+      if (t.values[t.param.offset + k] !== v) { t.values[t.param.offset + k] = v; changed = true; }
+    }
+    return changed;
+  }
+}
 
 /**
  * Before the parameter data exists: each material's hook (refused if it cannot take it) and shadow casting, the second
@@ -513,8 +606,12 @@ function openTables(
     }
   }
   if (hookParams) t.hookParamsOf = descs.map((m, i) => hookOf[i] === 0 ? NO_PARAMS : hooks!.get(m.hook!)!.params);
-  return optional.m?.regions(t.features2Of)
+  const regions = optional.m?.regions(t.features2Of)
     || materialRegions(t.placed, t.specular, t.base, (all & FEATURE_GLASS) !== 0, t.secondaryOf !== undefined, hookParams, t.clearcoat);
+  // Every hook of the scene, so that an edit's materials find their hook's block.
+  if (hooks === null || ![...hooks.values()].some(h => h.shared !== undefined)) return regions;
+  t.shared = new SharedValues(hooks);
+  return Math.max(regions, t.shared.regions(descs.length));
 }
 
 /** Into the parameter data and tables `t`, which hold what a plain material has: everything else of each material. */
@@ -530,6 +627,7 @@ function packOptions(
     writeHookParams(descs[i], i, hooks!.get(descs[i].hook!)!, data, (REGION_HOOK * n + i) * MATERIAL_FLOATS);
     checkHookTextures(descs[i], i, hooks!.get(descs[i].hook!)!, textureCount);
   }
+  t.shared?.place(data, n);
   const bakes = new Map<string, number>();
   const frame = [1, 0, 1];
   const place = (linear: number, offset: number, t: ArrayLike<number>): void => {

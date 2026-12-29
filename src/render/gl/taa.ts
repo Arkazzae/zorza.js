@@ -325,7 +325,7 @@ interface MoverProgram {
  */
 export function moverSamplers(kind: number, hook: HookDef | null): number {
   return START_VERTEX_SAMPLERS + 2 + (kind & MOVER_MORPH ? MORPH_VERTEX_SAMPLERS + 1 : 0)
-    + (hook === null ? 0 : hook.textures.length + (hook.params.length > 0 ? 1 : 0));
+    + (hook === null ? 0 : hook.textures.length + (hook.params.length > 0 || hook.shared ? 1 : 0));
 }
 
 /**

@@ -302,9 +302,9 @@ export const coatGlassText: { wgsl?: typeof import('./coat-glass.ts').COAT_GLASS
  * The group features a hook's materials and pipelines take: GROUP_HOOK when its vertex hook reads parameters or it
  * samples textures, and its texture count. 0 for a hook that needs neither, whose groups are the engine's.
  */
-export function hookGroupOf(h: Pick<MaterialHook, 'vertex' | 'params' | 'textures' | 'dims'>): number {
+export function hookGroupOf(h: Pick<MaterialHook, 'vertex' | 'params' | 'shared' | 'textures' | 'dims'>): number {
   const textures = h.textures.length;
-  return (textures > 0 || (h.vertex && h.params.length > 0) ? GROUP_HOOK : 0) | (textures << GROUP_HOOK_TEXTURES_SHIFT)
+  return (textures > 0 || (h.vertex && (h.params.length > 0 || h.shared !== undefined)) ? GROUP_HOOK : 0) | (textures << GROUP_HOOK_TEXTURES_SHIFT)
     // Already at its bits (GROUP_HOOK_DIMS_SHIFT); without shapes, undefined, which is 0 here.
     | h.dims!;
 }
@@ -597,6 +597,8 @@ export interface MaterialSet<P = unknown, G = unknown> {
   readonly noCastOf?: Uint8Array;
   /** Per material: its hook's parameters (hooks.ts HookParam), empty for none; present when region 8 is (material-layout.ts). */
   readonly hookParamsOf?: readonly (readonly HookParam[])[];
+  /** The values the scene's hooks share, where one declares any (setHookShared). */
+  readonly shared?: import('./material-options.ts').SharedValues | undefined;
   /**
    * Per animated material: 6 numbers, the inverse of the map from the stored uv0 to uv0 as the records carry it (the
    * fold after the packer's bake), which carries a slot's whole transform to its placement relative to the records.
@@ -635,6 +637,7 @@ export interface MaterialTables {
   readonly hookOf: Uint8Array;
   readonly noCastOf: Uint8Array;
   hookParamsOf?: readonly (readonly HookParam[])[];
+  shared?: import('./material-options.ts').SharedValues;
   readonly unseen: Float64Array;
   readonly unseenIdentity: Uint8Array;
 }
@@ -777,6 +780,9 @@ export interface MaterialHook {
   readonly reflection?: boolean;
   readonly adjustUv?: boolean;
   readonly params: readonly HookParam[];
+  /** HookDef.shared and sharedStart. */
+  readonly shared?: readonly HookParam[];
+  readonly sharedStart?: Readonly<Record<string, number | ArrayLike<number>>>;
   readonly textures: readonly string[];
   readonly dims?: number;
 }
