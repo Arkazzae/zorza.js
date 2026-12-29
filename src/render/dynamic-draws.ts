@@ -355,6 +355,8 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
    * for the scene's life, no handle held.
    */
   readonly reserved: number;
+  /** How many of the live slots hold a static (staticSlot): the build's, less those a scene edit removed, and an edit's. */
+  statics: number;
   /** Times a slot's handle generation wrapped (from genLimit back to 1) since creation. */
   wraps: number;
   /** SLOT_INFO ints per slot: S_GEN, S_NEXT, S_SIG, S_STATE. */
@@ -603,7 +605,7 @@ export function createDynamicSetOn<S extends DynamicStores>(
     targetMaterials: null, targetBits: new Uint32Array(0), targetBitsVersion: 0, mesh: new Int32Array(n), cullRadius: new Float32Array(n),
     firstItem: new Uint32Array(n), itemCount: new Uint8Array(n),
     dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0,
-    handles: new Int32Array(n), staticSlot: new Uint8Array(n), slotBits: split.slotBits, slotMask: 2 ** split.slotBits - 1, genLimit: split.genLimit, maxSlots, reserved, wraps: 0,
+    handles: new Int32Array(n), staticSlot: new Uint8Array(n), slotBits: split.slotBits, slotMask: 2 ** split.slotBits - 1, genLimit: split.genLimit, maxSlots, reserved, statics: 0, wraps: 0,
     slotInfo: emptySlotInfo(n), freeCount: 0, scanBucket: 0,
     sigIds: new Map<number, number>(), sigHead: new Int32Array(sigs).fill(-1), sigTail: new Int32Array(sigs).fill(-1), sigCount: 0,
     meshBucket: new Int32Array(0), overrides: false,
@@ -1451,6 +1453,7 @@ export function despawnDynamic(set: DynamicSet, handle: number): boolean {
   const slot = liveSlot(set, handle);
   if (slot < 0) return false;
   set.handles[slot] = 0;
+  set.statics -= set.staticSlot[slot];
   set.staticSlot[slot] = 0;
   set.groups?.drop(slot);
   set.pending[set.pendingCount++] = slot;
@@ -2500,6 +2503,7 @@ export function spawnStatics(
       materials: s.materials, tint: s.tint, user: s.user, fields: s.fields, lightMask: s.lightMask, castShadows: s.castShadows !== false, morphWeights: s.morphWeights, visibility: s.visibility,
     });
     set.staticSlot[slot] = 1;
+    set.statics++;
     slots.push(slot);
     const axes = staticAxes(s.scale), p = s.position, q = s.rotation;
     writeTransform(set.transforms, slot, p[0], p[1], p[2], q[0], q[1], q[2], q[3], axes === null ? staticUniform(s.scale) : 1);

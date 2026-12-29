@@ -119,6 +119,7 @@ export function spawnMergedStatics(
       tint: m.tint, lightMask: m.lightMask, castShadows: chunkCasts[m.chunk] !== 0, visibility: chunkVisibility?.[m.chunk],
     });
     set.staticSlot[slot] = 1;
+    set.statics++;
     slots.push(slot);
     const o = m.mesh * 3;
     writeTransform(set.transforms, slot, at[o], at[o + 1], at[o + 2], 0, 0, 0, 1, 1);
