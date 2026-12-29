@@ -1,7 +1,7 @@
 // What the two backends' screen pass chains share per frame (screen-chain.ts, gl/screen-chain.ts): the scene's
 // chain as Scene.screen and water reach it, the sizes of the targets of one view, and whether its history holds.
 
-import type { PlannedPass, ScreenChainPlan, ScreenSlot } from './screen-chain-plan.ts';
+import type { PlannedPass, ScreenChainPlan, ScreenSlot, ScreenSource } from './screen-chain-plan.ts';
 import type { ScreenParamValues } from './screen-hooks.ts';
 
 /**
@@ -70,4 +70,41 @@ export function historyHolds(key: HistoryKey, frame: number, camera: object, cut
   const holds = key.camera === camera && key.cuts === cuts && (key.frame === frame - 1 || continuous);
   key.frame = frame; key.camera = camera; key.cuts = cuts;
   return holds;
+}
+
+/**
+ * What one view keeps over cuts, missed frames and view lists (ScreenPassOutput.keep): the two textures of each kept
+ * pass, whose turn it is, and which passes have drawn.
+ */
+export interface KeptView<T> {
+  readonly pairs: (readonly T[] | undefined)[];
+  readonly written: Uint8Array;
+  parity: number;
+}
+
+/**
+ * The kept textures of a chain's views, by each view's place among the views of a frame that run the chain: canvas
+ * views and views into textures counted apart, so adding one kind moves none of the other. They live with the scene.
+ */
+export class KeptViews<T> {
+  private readonly views: KeptView<T>[][] = [[], []];
+  private readonly counts = new Int32Array(2);
+  private frame = -1;
+  private readonly passes: number;
+
+  constructor(passes: number) {
+    this.passes = passes;
+  }
+
+  /** The store of the next view of `frame`. It allocates the first time a place is taken. */
+  next(frame: number, intoTexture: boolean): KeptView<T> {
+    if (frame !== this.frame) { this.frame = frame; this.counts.fill(0); }
+    const kind = intoTexture ? 1 : 0, list = this.views[kind], at = this.counts[kind]++;
+    return list[at] ??= { pairs: [], written: new Uint8Array(this.passes), parity: 0 };
+  }
+}
+
+/** Whether a source is read as the last frame left it. */
+export function isLate(source: ScreenSource): boolean {
+  return source.history || source.last === true;
 }
