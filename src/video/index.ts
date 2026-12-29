@@ -6,7 +6,7 @@
 // backend's: copyExternalImageToTexture and the mip pipeline on WebGPU, texSubImage2D and generateMipmap on WebGL 2.
 
 import { fail } from '../core/assert.ts';
-import { holdTexture } from '../render/texture-holders.ts';
+import type { HeldTextures } from '../render/texture-holders.ts';
 import type { Engine, Scene } from '../engine.ts';
 import type { Gl } from '../gpu/gl.ts';
 import type { GlTexture } from '../gpu/resources.ts';
@@ -110,7 +110,9 @@ export function createVideoTexture(engine: Engine, scene: Scene, texture: number
   }
 
   // The copy is built for this texture's size and format: an edit may neither release nor replace it until destroy().
-  const unhold = holdTexture(core.textures, texture, 'a video texture (createVideoTexture)', false);
+  const held = (core.textures as HeldTextures).holders ??= [];
+  const holder = { texture, what: 'a video texture (createVideoTexture)', follows: false };
+  held.push(holder);
   const stop = addFrameHook(core, (backend) => {
     if (refused || (element === null ? pushed === null : !due || element.readyState < 2 || element.videoWidth === 0)) return;
     if (copy === null) {
@@ -124,7 +126,9 @@ export function createVideoTexture(engine: Engine, scene: Scene, texture: number
       pushed = null;
     }
   }, () => {
-    unhold();
+    // splice(-1) would take another holder, so a second call must find nothing to do.
+    const at = held.indexOf(holder);
+    if (at >= 0) held.splice(at, 1);
     stopped = true;
     // A VideoFrame holds decoder memory until it is closed.
     pushed?.close();
