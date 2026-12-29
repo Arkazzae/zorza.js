@@ -56,8 +56,8 @@ export interface FrozenCulling {
 
 /** A camera view draws a placement whose visibility bits its mask shares (scene-contract/views.ts, `admits`). */
 const admits = (mask: number, bits: number): boolean => ((mask & bits) >>> 0) !== 0;
-/** The bits of content that names none, and the mask of a camera that names none (scene-contract/views.ts). */
-const DEFAULT_VISIBILITY = 1, ALL_VISIBILITY = 0xffffffff;
+/** The bits of content that names none (scene-contract/views.ts). */
+const DEFAULT_VISIBILITY = 1;
 
 /** Line colour of each reason (linear). */
 export const REJECTION_COLOURS: Readonly<Record<RejectionReason, readonly [number, number, number]>> = {
@@ -82,14 +82,14 @@ const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [
 
 /**
  * What `camera` decides about everything in `scene`. Call it after a frame drew the camera. It reads planes of the
- * camera itself: under a temporal resolve the engine widens them by half a pixel. For a camera view, give its `mask`;
- * a single camera draws everything. Static instances are listed by their chunk; `occluded` adds those that
+ * camera itself: under a temporal resolve the engine widens them by half a pixel. A single camera draws by its own
+ * `Camera.mask`; for a camera view, give the view's `mask`. Static instances are listed by their chunk; `occluded` adds those that
  * zorzajs/occlusion found hidden (`await culling.readHidden()`, after the frame that drew the camera).
  */
 export function freezeCulling(
   scene: Scene, camera: Camera, options: { readonly mask?: number; readonly occluded?: readonly HiddenStatic[] } = {},
 ): FrozenCulling {
-  const mask = (options.mask ?? ALL_VISIBILITY) >>> 0;
+  const mask = (options.mask ?? camera.mask) >>> 0;
   if (scene.destroyed) fail('freezeCulling: the scene was destroyed');
   const core = scene.internal, set = core.dynamic;
   const planes = Float32Array.from(camera.planes), view = camera.view;

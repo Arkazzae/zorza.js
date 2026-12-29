@@ -61,6 +61,10 @@ test('frozen culling rejects what the view\'s mask leaves out', () => rig('webgp
   assert.deepEqual(reasons(), ['chunk kept', 'instance kept', 'instance kept']);
   assert.deepEqual(reasons(1), ['chunk masked', 'instance kept', 'instance masked']);
   assert.deepEqual(reasons(2), ['chunk kept', 'instance kept', 'instance masked']);
+  // A single camera's own mask is what a frame of it draws by.
+  r.camera.mask = 1;
+  r.engine.frame(scene, r.camera, r.now());
+  assert.deepEqual(reasons(), ['chunk masked', 'instance kept', 'instance masked']);
 }));
 
 test('a stopped memory inspector tracks no bytes and keeps the peak it saw', () => {

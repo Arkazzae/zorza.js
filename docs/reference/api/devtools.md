@@ -579,7 +579,7 @@ Depth disocclusion of camera views is decided in the resolve shader and is not l
 
 `freezeCulling(scene, camera, options?)` copies what a camera decided, so that another camera can look around while the decisions stay. Call it after a frame drew the camera.
 
-For a camera view, pass the view's `mask` as `options.mask`; without it every visibility bit is admitted.
+Without `options.mask` the camera's own `mask` decides, as in a plain `engine.frame`. For a camera view, pass the view's `mask` as `options.mask`.
 
 ```ts
 import { freezeCulling } from 'zorzajs/devtools';
