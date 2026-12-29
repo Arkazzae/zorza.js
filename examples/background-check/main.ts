@@ -186,6 +186,10 @@ async function run(engine: Engine): Promise<void> {
   if (engine.caps.taa) {
     const stripes = image(SIZE, SIZE, (x) => (x >> 2) % 2 ? WHITE : [0, 0, 0]);
     for (const [name, desc] of [['image', { image: stripes }], ['sky', { sky: panorama }]] as const) {
+      // Turned on before the scene: its creation awaits the antialiasing's code, which a frame only starts to load. Loaded
+      // by a frame, it arrives whenever the browser has compiled it: after the frames below, or in the middle of the
+      // byte counts at the end.
+      engine.post.taa = true;
       const scene = await withBackground(engine, nothing, desc);
       const turn = (frame: number): void => lookAt(camera, 0, 0, 0, Math.cos(frame * 0.05), 0, Math.sin(frame * 0.05));
       engine.post.taa = false;
