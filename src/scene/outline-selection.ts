@@ -329,6 +329,9 @@ function emitNode(node: SceneNode, sink: SlotSink): void {
 
 /** Makes the outline of `scene` over the pass of its backend; `closed` runs when it is destroyed. */
 export async function openOutline(scene: Scene, many: ManyHost, closed: () => void): Promise<Outline> {
+  // Asked again after each wait: a scene can go while the code and the programs load.
+  const open = (): void => { if (scene.destroyed) fail('createOutline: the scene was destroyed'); };
+  open();
   const internal: SceneCore = scene.internal;
   const [picker, , , , , renderer] = many.parts();
   const dyn = (): DynamicSet => many.dyn() ?? fail('outline: the scene is destroyed');
@@ -336,11 +339,11 @@ export async function openOutline(scene: Scene, many: ManyHost, closed: () => vo
   let pass: OutlinePass;
   if (internal.backend === 'webgl2') {
     const module = await import('../render/gl/outline-pass.ts');
-    dyn();
+    open();
     pass = await module.createGlOutline((renderer as GlBackend).particleHost, internal as unknown as GlRenderScene, model, picker);
   } else {
     const module = await import('../render/outline-pass.ts');
-    dyn();
+    open();
     pass = await module.createGpuOutline((renderer as unknown as { readonly renderer: Renderer }).renderer, internal as RenderScene, model, picker);
   }
   model.pass = pass;
