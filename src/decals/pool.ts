@@ -106,6 +106,8 @@ interface Entry {
   look: number;
   readonly position: Float32Array;
   readonly rotation: Float32Array;
+  /** The size `add` or `set` gave last: what a decal takes that leaves a parent at scale 0, which gave it none. */
+  readonly given: Float32Array;
   readonly size: Float32Array;
   parent: Instance | null;
   /** Position, rotation and size in the parent's frame, and the pose they were last placed with. */
@@ -248,7 +250,7 @@ export class DecalPool {
     // A full pool gives up its oldest.
     if (this.list.length === this.max) this.drop(0);
     const e: Entry = this.spare.pop() ?? {
-      look: 0, position: new Float32Array(3), rotation: new Float32Array(4), size: new Float32Array(3), parent: null,
+      look: 0, position: new Float32Array(3), rotation: new Float32Array(4), size: new Float32Array(3), given: new Float32Array(3), parent: null,
       local: new Float64Array(10), pose: new Float64Array(11), hidden: false, stale: true, opacity: 1, cosStart: 0, cosEnd: 0,
       lightMask: ALL, visibility: ALL, fadeSeconds: 0, fadeStart: NaN, alpha: 1, alive: false, generation: 0,
     };
@@ -344,7 +346,7 @@ export class DecalPool {
       for (let i = 0; i < 4; i++) e.rotation[i] = q[i] / n;
     }
     if (d.normal !== undefined) decalRotation(e.rotation, d.normal, d.angle ?? 0);
-    if (d.size !== undefined) e.size.set(d.size);
+    if (d.size !== undefined) { e.size.set(d.size); e.given.set(d.size); }
     if (d.opacity !== undefined) e.opacity = e.alpha = d.opacity;
     if (d.angleFade !== undefined) { e.cosStart = Math.cos(d.angleFade[0]); e.cosEnd = Math.cos(d.angleFade[1]); }
     if (d.lightMask !== undefined) e.lightMask = d.lightMask >>> 0;
@@ -354,6 +356,8 @@ export class DecalPool {
       this.attached += Number(d.parent !== null) - Number(e.parent !== null);
       e.parent = d.parent;
       if (e.parent === null) e.hidden = false;
+      // A parent at scale 0 left no size: the one given counts again, under the new parent or in the world.
+      if (e.size[0] === 0) e.size.set(e.given);
     }
     // Only a change of the pose moves the decal in its parent: another one would read back what follow() rounded.
     const moves = attaching || d.position !== undefined || d.rotation !== undefined || d.normal !== undefined || d.size !== undefined;
