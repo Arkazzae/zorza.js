@@ -870,7 +870,7 @@ export interface SpawnOptions {
   /** First joint of this instance in the scene joint buffer (skinned meshes). */
   jointOffset?: number;
   visible?: boolean;
-  /** Draw into shadow maps (default true; blended materials never cast). */
+  /** Draw into shadow maps (default true). Blends cast only through HookDesc.shadowOpacity. */
   castShadows?: boolean;
   /**
    * Visibility bits (default DEFAULT_VISIBILITY, 1): a camera view draws the instance when they overlap the view's mask
@@ -1133,6 +1133,13 @@ function indexOn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, mate
   return index;
 }
 
+/** Compose the same two UV transforms on spawn and material swaps, rounding to float32 at each write. */
+function placeUv(set: DynamicSet, materials: MaterialSet, material: number, slot: number, o: number): void {
+  if (materials.uvFold[material] !== 0) foldUv(set.records, o, materials.uv, material * 4);
+  const uvx = set.uvx;
+  if (uvx !== null && uvx.on[slot] !== 0) foldUv(set.records, o, uvx.values, slot * UV_FLOATS);
+}
+
 /** Item `it` becomes submesh `s` of `mesh` on `slot`: its sort key, pipeline and texture set, and its whole record. */
 function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it: number, slot: number, mesh: number, s: number, opts: SpawnOptions): void {
   // The light mask is computed here, not passed in: a value above 2^31 passed to a call that is not inlined is boxed.
@@ -1159,12 +1166,7 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   if (set.fields !== null) set.records[o + I_POS_OFFSET + 3] = set.fields.layout.tag;
   const ui = slot * 3, user = set.user;
   set.records[o + I_USER] = user === null ? 0 : user[ui]; set.records[o + I_USER + 1] = user === null ? 0 : user[ui + 1]; set.records[o + I_USER + 2] = user === null ? 0 : user[ui + 2];
-  // The material's texture placement joins the mesh's uv0 range in the record (instance-layout.ts foldUv).
-  if (materials.uvFold[material] !== 0) foldUv(set.records, o, materials.uv, material * 4);
-  // Then the instance's UV transform, when it has one (setDynamicUvTransform; rewriteUv0 composes the same way). Every
-  // caller so far starts the instance at the identity first; this keeps the transform for one that writes items whole.
-  const uvx = set.uvx;
-  if (uvx !== null && uvx.on[slot] !== 0) foldUv(set.records, o, uvx.values, slot * UV_FLOATS);
+  placeUv(set, materials, material, slot, o);
   u32[o + I_TRANSFORM] = slot;
   u32[o + I_JOINT_OFFSET] = jointOffset;
   u32[o + I_MATERIAL] = material;
@@ -1804,7 +1806,8 @@ function swapVariant(set: DynamicSet, arena: MeshArena, materials: MaterialSet, 
  * frame would have to compile. Every submesh the call changes is checked before any is written, so a failure leaves
  * the instance as it was.
  *
- * Shadows: shadow depth reads the material only to alpha-test a mask. A visible casting instance is marked changed
+ * Shadows: a blend material with shadowOpacity can enter or leave the map or change the coverage pattern, even when
+ * the item remains blended. For ordinary materials a visible casting instance is marked changed
  * (markChanged) when one of its items goes from opaque to mask or back, from blend or glass to opaque or mask (it enters
  * the views), or from one mask material to another, and recorded like a hidden caster when one goes from opaque or mask
  * to blend or to opaque or mask glass (sort class 3: it leaves them); the epoch counts each such call. An opaque item
@@ -1853,20 +1856,8 @@ export function setDynamicMaterial(
     changes++;
   }
   if (changes === 0) return;
-  // 2. The uv0 words, the same for every item of the call (the mesh's range is per mesh): writeItem's foldUv steps,
-  // each rounded to float32 where foldUv stores it, so the words equal a fresh spawn's bit for bit.
+  // 2. Restore the mesh's UV range before applying the new material's placement.
   const info = arena.meshInfo, mi = mesh * MESH_FLOATS + MI_UV0;
-  let su = info[mi], sv = info[mi + 1], ou = info[mi + 2], ov = info[mi + 3];
-  if (materials.uvFold[material] !== 0) {
-    const m = materials.uv, k = material * 4;
-    ou = Math.fround(ou * m[k] + m[k + 2]); ov = Math.fround(ov * m[k + 1] + m[k + 3]);
-    su = Math.fround(su * m[k]); sv = Math.fround(sv * m[k + 1]);
-  }
-  const uvx = set.uvx;
-  if (uvx !== null && uvx.on[h] !== 0) {
-    const v = uvx.values, o = h * UV_FLOATS;
-    ou = ou * v[o] + v[o + 2]; ov = ov * v[o + 1] + v[o + 3]; su *= v[o]; sv *= v[o + 1];
-  }
   // 3. The items.
   if (set.targetMaterials !== null) noteTargetSampler(set, material, set.visibility === null ? DEFAULT_VISIBILITY : set.visibility[h]);
   const f = set.records, alpha = materials.alphaOf[material], group = materials.bindGroupOf[material];
@@ -1883,12 +1874,15 @@ export function setDynamicMaterial(
     set.itemBlend[it] = alpha === ALPHA_BLEND ? 1 : 0;
     const now = itemKeyOf(materials, material, alpha, baseVariant(variant), group, set.itemGeometry[it], glass), cls = keyClass(now);
     set.itemKey[it] = now;
+    // A blend-to-blend swap keeps its place but can add, remove or change a patterned shadow.
+    if (materials.thin?.[u32[r + I_MATERIAL]] || materials.thin?.[material]) depth = leaves = true;
     u32[r + I_MATERIAL] = material;
-    f[r + I_UV0] = su; f[r + I_UV0 + 1] = sv; f[r + I_UV0 + 2] = ou; f[r + I_UV0 + 3] = ov;
+    for (let k = 0; k < UV_FLOATS; k++) f[r + I_UV0 + k] = info[mi + k];
+    placeUv(set, materials, material, h, r);
     markCold(set, it);
     // The blend list holds no keys (its order is the slot's and the submesh's), so blend to blend stays in place.
     if (now !== key && !(was === ALPHA_BLEND && cls === ALPHA_BLEND)) relistItem(set, it, key);
-    // By key class: 0 and 1 cast, 2 (blend) and 3 (glass) do not. Into a casting class the item enters the views or
+    // By key class alone: 0 and 1 cast, 2 (blend) and 3 (glass) do not. Into a casting class the item enters the views or
     // casts another depth; out of one it leaves them; from one mask to another its alpha test changes.
     if (was !== cls) { if (cls <= ALPHA_MASK) depth = true; else if (was <= ALPHA_MASK) leaves = true; } else if (cls === ALPHA_MASK) depth = true;
   }

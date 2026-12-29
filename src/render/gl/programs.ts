@@ -5,7 +5,7 @@
 // WebGPU pipeline holds splits in two here: the program (layout, per-axis scale, alpha mode, texture set, vertex
 // colours: forwardKey), shared by every variant with the same key, and the state the draw sets around it (cull
 // face, front face for the mirror rows, blending and depth writes). In a scene with shadow maps a variant that casts
-// (opaque or masked) also takes a shadow depth program (depthKey: skinned, per-axis scale, mask), shared the same way.
+// (opaque, masked or a thin hook) also takes a shadow depth program (depthKey: skinned, per-axis scale, mask), shared the same way.
 //
 // The renderer draws metallic-roughness and unlit materials with their four textures and placements, vertex colours,
 // animated base colour placements, a secondary UV stream, additive blending, KHR_materials_specular, morph targets, fog in scene-linear HDR,
@@ -102,7 +102,7 @@ export interface GlVariant {
   readonly state: import('../render-states.ts').GlDrawState | null;
   readonly volumeCoverage?: number;
   readonly exactGlass?: boolean;
-  /** Its casters' shadow depth program: null for blended variants (they cast none) and in a scene without shadow maps. */
+  /** Its casters' shadow depth program: null without shadow maps and for blends without shadowOpacity. */
   readonly depth: GlDepthProgram | null;
   /** The hook a custom variant names (its draws bind the hook's attribute stream, gl/vertex.ts bindVao), else null. */
   readonly hook: HookDef | null;
@@ -381,20 +381,20 @@ export function planVariant(p: GlPrograms, features: FeatureTable, variant: numb
   const problem = unsupportedFeatures(word, word2);
   if (problem !== null) fail(`${where} needs ${problem}, which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it`);
   const layout = (base / 6) | 0, alpha = ((base % 6) / 2) | 0, doubleSided = base & 1;
-  // Mirrored casters share the depth program: no depth program culls a face. Glass and impostors cast no shadow
-  // (materials.ts: an impostor's noCastOf).
-  const depth = (forwardMode & GL_CASTERS) !== 0 && alpha !== ALPHA_BLEND && (word & (FEATURE_GLASS | FEATURE_IMPOSTOR)) === 0
-    ? { skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, mask: alpha === ALPHA_MASK, morph: (word & FEATURE_MORPH) !== 0 } : null;
-  // A custom variant's hook (forward-variants.ts customIndex), registered by the scene that named it (gl/scene.ts).
+  // The program key includes the id of a hook whose blend shadow has a fixed coverage pattern.
   const hookId = variantHook(features, variant);
   const hook = hookId !== 0 ? p.hooks.list[hookId] ?? fail(`${where}: hook ${hookId} is not registered`) : null;
+  // Mirrored casters share the depth program: no depth program culls a face. Glass and impostors cast no shadow
+  // (materials.ts: an impostor's noCastOf).
+  const thin = hook?.shadowOpacity;
+  const depth = (forwardMode & GL_CASTERS) !== 0 && (alpha !== ALPHA_BLEND || thin) && (hook?.castShadows ?? true) && (word & (FEATURE_GLASS | FEATURE_IMPOSTOR)) === 0
+    ? { skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, mask: alpha === ALPHA_MASK, morph: (word & FEATURE_MORPH) !== 0 } : null;
   // A hooked material casts only with castShadows (materials.ts noCastOf keeps its items out of the depth pass): no
   // depth program otherwise. One that casts runs its vertex function there too; a surface function does not reach it.
-  const casts = depth !== null && (hook === null || hook.castShadows);
-  const depthHook = casts && hook !== null && hook.vertex ? hook : null;
+  const depthHook = depth && (hook?.vertex || thin) ? hook : null;
   const stock = optionsOf(word, layout, alpha, custom, forwardMode, (optional.m?.render?.textWord(word2) ?? word2) | forwardMode & MODE_WORD2);
   const grid = (forwardMode & GL_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alpha, hook);
-  return { layout, alpha, doubleSided, word, forward: grid ? { ...stock, irradianceGrid: forwardMode & (GL_IRRADIANCE_GRID | GL_IRRADIANCE_SET | GL_IRRADIANCE_BOXES) } : stock, depth: casts ? depth : null, hook, depthHook };
+  return { layout, alpha, doubleSided, word, forward: grid ? { ...stock, irradianceGrid: forwardMode & (GL_IRRADIANCE_GRID | GL_IRRADIANCE_SET | GL_IRRADIANCE_BOXES) } : stock, depth, hook, depthHook };
 }
 
 /**

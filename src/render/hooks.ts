@@ -307,7 +307,7 @@ function sameParams(a: readonly { name: string; type: HookParamType }[], b: read
  * the engine's modules declare at module scope (engineModuleNames), which the hook's own may not take.
  */
 export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Omit<HookDef, 'id'> {
-  if (d === null || typeof d !== 'object') fail('hooks: expected { name, wgsl, maxDisplacement?, castShadows?, receiveIrradianceGrid?, params?, attributes?, instance?, textures? }');
+  if (d === null || typeof d !== 'object') fail('hooks: expected { name, wgsl, maxDisplacement?, castShadows?, shadowOpacity?, receiveIrradianceGrid?, params?, attributes?, instance?, textures? }');
   if (typeof d.name !== 'string' || !NAME.test(d.name)) fail(`hooks: name ${String(d.name)} is not a letter followed by up to 63 letters, digits, _ or -`);
   if (typeof d.wgsl !== 'string') fail(`hook ${d.name}: wgsl must be a string`);
   const params = packHookParams(d.name, d.params), attributes = packHookAttributes(d.name, d.attributes);
@@ -373,6 +373,11 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
     maxDisplacement = d.maxDisplacement;
   } else if (d.maxDisplacement !== undefined) fail(`hook ${d.name}: maxDisplacement belongs to a vertex hook`);
   if (d.castShadows !== undefined && typeof d.castShadows !== 'boolean') fail(`hook ${d.name}: castShadows must be a boolean`);
+  const opacity = d.shadowOpacity;
+  if (opacity !== undefined && opacity !== 0 && opacity !== 0.25 && opacity !== 0.5 && opacity !== 0.75) {
+    fail(`hook ${d.name}: shadowOpacity must be 0, 0.25, 0.5 or 0.75`);
+  }
+  if (opacity && d.castShadows === false) fail(`hook ${d.name}: a positive shadowOpacity conflicts with castShadows: false`);
   const instanceBlocks = instance.length === 0 ? 0 : ((instance[instance.length - 1].offset + instance[instance.length - 1].width + 3) >> 2);
   // A surface or light hook's attributes and instance fields reach the fragment stage through varyings of their own.
   if ((adjust !== undefined || surface !== undefined || lightFn !== undefined) && attributes.length + instanceBlocks > MAX_HOOK_VARYINGS) {
@@ -381,7 +386,8 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   return {
     name: d.name, wgsl: d.wgsl, surfaceFrame, adjustUv: adjust !== undefined, vertex: vertex !== undefined, surface: surface !== undefined, light: lightFn !== undefined, maxDisplacement,
     // A hook that moves nothing casts its meshes' own shadows; one that moves them says so (HookDesc.castShadows).
-    castShadows: d.castShadows ?? vertex === undefined, ...(d.castShadows === undefined && vertex !== undefined ? { quiet: true } : {}), receiveIrradianceGrid: d.receiveIrradianceGrid === true,
+    castShadows: d.castShadows ?? (vertex === undefined || !!opacity), receiveIrradianceGrid: d.receiveIrradianceGrid === true,
+    ...(opacity ? { shadowOpacity: opacity } : d.castShadows === undefined && vertex !== undefined ? { quiet: true } : {}),
     params, attributes, attributeStride: attributes.reduce((n, a) => n + attributeElementBytes(a.width, dataFormat(a.format)), 0), instance, instanceBlocks, textures,
     // Only a surface function writes them; absent otherwise, so such a hook's record is what it was.
     ...(surface !== undefined ? Object.fromEntries(outputs.map((n) => [n, true])) : {}),
@@ -414,7 +420,7 @@ export function registerCheckedHooks(reg: HookRegistry, defs: readonly Omit<Hook
     const known = reg.byName.get(checked.name);
     if (known !== undefined) {
       if (known.wgsl !== checked.wgsl || known.surfaceFrame !== checked.surfaceFrame || known.maxDisplacement !== checked.maxDisplacement || known.castShadows !== checked.castShadows
-        || known.receiveIrradianceGrid !== checked.receiveIrradianceGrid
+        || known.shadowOpacity !== checked.shadowOpacity || known.receiveIrradianceGrid !== checked.receiveIrradianceGrid
         || !sameParams(known.params, checked.params) || !sameParams(known.attributes, checked.attributes) || String(known.attributes.map((a) => a.format)) !== String(checked.attributes.map((a) => a.format)) || !sameParams(known.instance, checked.instance) || !sameParams(known.shared ?? [], checked.shared ?? [])
         || known.textures.join() !== checked.textures.join() || known.dims !== checked.dims) {
         fail(`hook ${checked.name}: another scene registered this name with other source or options; hooks keep their name for the engine's life`);
@@ -688,7 +694,18 @@ export function hookForwardWgsl(module: string, def: HookDef): string {
       '  if (MAP_BASE) { baseTex = textureSample(baseColorTex, materialSampler, uv + dpdx(uv) * frame.jitter.x + dpdy(uv) * frame.jitter.y); }', 1,
       'the unjittered base colour');
   }
-  let text = module;
+  // Every even/even texel holds only ordinary depths. Interpolate the four nearest such centres, clamping
+  // to the last even texel in the tile. The atlas and its tiles have power-of-two sides.
+  let text = def.shadowOpacity ? editText(module, [[/  let grid = coord\.xy \* frame\.shadowAtlas\.x [\s\S]*?return result \/ 16\.0;/, `  let grid = (coord.xy * frame.shadowAtlas.x - 0.5) * 0.5;
+  let phase = fract(grid);
+  let rect = frame.shadowRects[view];
+  let page = i32(frame.shadowParams[view].x);
+  let step = frame.shadowAtlas.y;
+  let a = (floor(grid) * 2.0 + 0.5) * step;
+  let b = a + 2.0 * step;
+  let bounds = vec4f(rect.xy, rect.zw - step);
+  return mix(mix(shadowTap(a, bounds, page, coord.z), shadowTap(vec2f(b.x, a.y), bounds, page, coord.z), phase.x),
+             mix(shadowTap(vec2f(a.x, b.y), bounds, page, coord.z), shadowTap(b, bounds, page, coord.z), phase.x), phase.y);`, 1]], 'hooks: thin shadow lookup') : module;
   const attributes = def.attributes.length > 0, instance = def.instance.length > 0;
   // A surface hook's attributes and instance fields reach the fragment stage through varyings the vertex entry points
   // write; the fields' stride is the frame's (shadowAtlas.z, which no other text reads; instance-fields.ts).
@@ -803,6 +820,12 @@ ${hookText(def, 'velView.hook.x', false)}`;
  * A surface hook does not reach the depth pass yet: a mask caster's alpha test reads the material's alpha.
  */
 export function hookDepthWgsl(module: string, def: HookDef): string {
+  // A 2 × 2 rank pattern. The stock [1, 2, 1] tent gives each parity equal weight at every subtexel offset.
+  if (def.shadowOpacity) module = editText(module, [[/fn fs_depth_mask\(in: DepthOut\) \{[\s\S]*?\n\}/, `fn fs_depth_mask(in: DepthOut) {
+  let cell = vec2u(in.clip.xy) & vec2u(1u);
+  let rank = (cell.x ^ cell.y) * 2u + cell.y;
+  if (rank < ${4 - def.shadowOpacity * 4}u) { discard; }
+}`, 1]], 'hooks: the thin shadow pattern');
   if (!def.vertex) return module;
   // x the frame's time, y the material stride N, z the instance fields' stride (shadow-views.ts writes them after viewProj).
   const position = module.includes('fn stretchRatios(') ? 'hooked.position * stretchRatios(f)' : 'hooked.position';

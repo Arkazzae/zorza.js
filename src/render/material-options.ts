@@ -241,6 +241,9 @@ export function hookId(m: MaterialDesc, i: number, features: number, hooks: Read
   const def = hooks.get(m.hook);
   if (def === undefined) fail(`${where}: hook '${m.hook}' is not one of the scene's hooks (SceneOptions.hooks)`);
   if (features & FEATURE_GLASS) fail(`${where}: hook '${m.hook}': a glass material cannot take a hook yet`);
+  if (def.shadowOpacity && (m.alphaMode !== 'blend' || (features & UNLIT) !== 0)) {
+    fail(`${where}: hook '${m.hook}' sets shadowOpacity, which needs a lit material with alphaMode 'blend'`);
+  }
   if (def.adjustUv && ((features & (UVX_ALL | FEATURE_BASE_UV)) || secondarySlots(m) || m.alphaMode === 'mask')) {
     fail(`${where}: hook '${m.hook}' uses adjustUv, which requires shared primary UVs and no alpha mask`);
   }

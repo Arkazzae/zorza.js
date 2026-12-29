@@ -214,6 +214,17 @@ export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef):
   }
   const problem = glHookProblem(def);
   if (problem !== null) fail(`hook '${def.name}' has ${problem}, which the WebGL 2 renderer does not draw yet`);
+  // hooks.ts hookForwardWgsl: every even/even texel holds only ordinary depths.
+  if (def.shadowOpacity) fragment = editText(fragment, [[/  vec2 grid = coord\.xy \* frame\.shadowAtlas\.x [\s\S]*?return result \/ 16\.0;/, `  vec2 grid = (coord.xy * frame.shadowAtlas.x - 0.5) * 0.5;
+  vec2 phase = fract(grid);
+  vec4 rect = frame.shadowRects[view];
+  float page = frame.shadowParams[view].x;
+  float spacing = frame.shadowAtlas.y;
+  vec2 a = (floor(grid) * 2.0 + 0.5) * spacing;
+  vec2 b = a + 2.0 * spacing;
+  vec4 bounds = vec4(rect.xy, rect.zw - spacing);
+  return mix(mix(shadowTap(a, bounds, page, coord.z), shadowTap(vec2(b.x, a.y), bounds, page, coord.z), phase.x),
+             mix(shadowTap(vec2(a.x, b.y), bounds, page, coord.z), shadowTap(b, bounds, page, coord.z), phase.x), phase.y);`, 1]], 'hooks: thin shadow lookup');
   let v = vertex;
   if (def.vertex) {
     // hooks.ts hookVertexApply: model space after skinning, before finishVertex.
@@ -361,6 +372,10 @@ function withLightHook(text: string, glue: string): string {
  * The time and the material stride come in the shadowHook uniform. A surface hook does not reach the depth pass.
  */
 export function hookDepthGlsl(vertex: string, fragment: string, def: HookDef): { vertex: string; fragment: string } {
+  if (def.shadowOpacity) fragment = replaceOnce(fragment, 'void main() {', `void main() {
+  uvec2 cell = uvec2(gl_FragCoord.xy) & uvec2(1u);
+  uint rank = (cell.x ^ cell.y) * 2u + cell.y;
+  if (rank < ${4 - def.shadowOpacity * 4}u) { discard; }`, 'the thin shadow pattern');
   if (!def.vertex) return { vertex, fragment };
   const v = withVertexHook(vertex, def, GL_DEPTH_MAIN_ANCHOR, GL_DEPTH_HOOK_ANCHOR, (fn, input) => `  {
     vec3 hn = octDecode(a_normalTangent.xy), ht = octDecode(a_normalTangent.zw);
