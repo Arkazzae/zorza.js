@@ -11,7 +11,7 @@
 // Every run ends. --timeout bounds the wait for __zorza.ready. After it, each DevTools command has that long too, at
 // least 5 s and at most 60 s, so a page or a browser that stops answering fails the run. --limit bounds the whole run,
 // clean-up included: at it the browser is killed, the report is printed and the process exits 1. Its default is the sum
-// of what the steps may take, plus two minutes.
+// of what the steps may take, plus two minutes. A run that ends on a deadline says in which step it was.
 //
 // --cdp runs the page in a Chrome that already listens for remote debugging (127.0.0.1:9222, or its
 // ws://…/devtools/browser/… address); --device android runs it in the Chrome of a phone attached over adb
@@ -197,13 +197,17 @@ async function main(): Promise<number> {
   process.once('SIGINT', onSignal);
   process.once('SIGTERM', onSignal);
 
+  // What the run is doing, for the error of a deadline.
+  let step = 'starting';
   let expired = false, reported = false;
   const expire = (): void => {
     expired = true;
     // After the report only a handle that keeps the process alive is left.
     if (reported) { void stop(Number(process.exitCode ?? 1)); return; }
     result.ok = false;
-    result.error = `the run did not end within ${limitMs / 1000} s (--limit)`;
+    const waiting = chrome?.cdp.waiting() ?? [];
+    result.error = `the run did not end within ${limitMs / 1000} s (--limit), while ${step}`
+      + (waiting.length ? `; no reply yet to ${waiting.join(', ')}` : '');
     process.stdout.write(JSON.stringify(result, null, 2) + '\n', () => { void stop(1); });
   };
 
@@ -283,6 +287,7 @@ async function main(): Promise<number> {
         '--no-proxy-server', '--host-resolver-rules=MAP opaque.test 127.0.0.1',
       ] : []),
     ];
+    step = 'starting the browser';
     if (!opened) {
       profile = await mkdtemp(join(tmpdir(), 'zorza-shot-'));
       const headful = values.headful || !CHROME_HEADLESS;
@@ -357,6 +362,7 @@ async function main(): Promise<number> {
       }
     });
 
+    step = 'opening the tab';
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
     ourTargets.add(targetId);
     pageSession = (await cdp.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
@@ -381,6 +387,7 @@ async function main(): Promise<number> {
     const remaining = () => ready ? undefined : Math.max(1, readyBy - Date.now());
     const timedOut = (detail: string) => new Error(`timed out after ${values.timeout} s waiting for __zorza.ready (${detail})`);
     machine?.mark('cpu');
+    step = 'waiting for __zorza.ready';
     await cdp.send('Page.navigate', { url }, pageSession, remaining());
 
     // The page code runs in the shell's iframe (opaque, origin) or in the page itself (plain).
@@ -452,6 +459,7 @@ async function main(): Promise<number> {
     }
     ready = true;
     result.readyMs = Date.now() - navigated;
+    step = 'reading what the page offers';
     if (values['isolated-clock']) {
       const clock = await evaluate(`(() => {
         let previous = performance.now(), minimum = Infinity, increments = 0;
@@ -489,6 +497,7 @@ async function main(): Promise<number> {
     }
 
     // ---- run N frames ----
+    step = 'running the frames';
     // The recorder is allocated before the first heap reading and allocates nothing per frame.
     await evaluate(`(() => {
       const rec = globalThis.__zorzaShot = { stamps: new Float64Array(${frames + 1}), count: 0, started: false, done: false, lastFrame: -1 };
@@ -541,6 +550,7 @@ async function main(): Promise<number> {
       result.allocations = { samplingInterval: allocationInterval, warmupFrames: allocationWarmup, requestedFrames: frames, ...sample };
       if (sample.controlBytes < 128 * 1024) throw new Error('allocation sampling missed its positive control');
     }
+    step = 'reading the frames, the stats and the heap';
     const stamps: number[] = await evaluate('Array.from(globalThis.__zorzaShot.stamps)');
     const intervals = stamps.slice(1).map((t, i) => t - stamps[i]).sort((a, b) => a - b);
     const mean = intervals.reduce((a, b) => a + b, 0) / intervals.length;
@@ -573,6 +583,7 @@ async function main(): Promise<number> {
     };
 
     // ---- screenshot of the canvas area ----
+    step = 'taking the screenshot';
     const frameRect = mode === 'plain' ? { x: 0, y: 0 } : await cdp.send('Runtime.evaluate', {
       expression: '(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return { x: r.x, y: r.y }; })()', returnByValue: true,
     }, pageSession).then(r => r.result.value);
@@ -593,7 +604,10 @@ async function main(): Promise<number> {
   } catch (error) {
     result.error = (error as Error).message;
     // A page or browser that stopped answering would only make the final read wait as long again.
-    if (/no DevTools reply/.test(result.error!)) checkPageErrors = undefined;
+    if (/no DevTools reply/.test(result.error!)) {
+      result.error += `, while ${step}`;
+      checkPageErrors = undefined;
+    }
     if (error instanceof BrowserStartError) {
       result.chromeStart = { ok: false, failure: error.failure, attempts: error.attempts };
       process.stderr.write(`shot: ${error.message}\n`);
@@ -606,6 +620,7 @@ async function main(): Promise<number> {
       result.machine = machine.data;
     }
     // One final read after all measurements, preserving the first failure if the page disappeared.
+    step = 'reading the page\'s errors';
     try { await checkPageErrors?.(); } catch (error) { result.error ??= (error as Error).message; }
     const gpuMessages = consoleEntries.filter(e => GPU_ERROR.test(e.text)).map(e => e.text);
     result.gpuErrors = gpuErrorReport(gpuMessages, ...pageGpuErrors);
@@ -627,6 +642,7 @@ async function main(): Promise<number> {
       if (stderr) process.stderr.write(stderr.slice(-6000) + '\n');
     }
     result.ok = !result.error;
+    step = 'closing the browser';
     await cleanup();
   }
   if (expired) await new Promise<never>(() => {});
