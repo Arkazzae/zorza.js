@@ -1,9 +1,11 @@
 // Exercise the packaged mesh path, PBR shaders and actual backend command encoders. Use one fresh page per mode.
 import { ClusterGroupStream, ClusterStream, type ClusterGroupManifest, type ClusterManifest } from '../../../src/cluster-lod/index.ts';
 import { createEngine, type MeshDesc } from '../../../src/engine.ts';
+import type { ClusterDraws } from '../../../src/render/cluster-draws.ts';
 import { fieldInstances, pathCamera, projectsWithin } from './scene.ts';
 import { FrameWindow } from './frame-window.ts';
 import { terrainCamera } from './terrain.ts';
+import { createConeCulling, cullAfterCuts } from '../../../examples/cone-culling-experiment/cones.ts';
 
 const flags = new URLSearchParams(location.search);
 const backend = flags.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -42,7 +44,7 @@ async function run(): Promise<void> {
     paged = await ClusterGroupStream.open(groups.manifest, async i => data.subarray(groups.offsets[i], groups.offsets[i + 1]),
       { budgetBytes: Number(flags.get('budgetMiB') ?? 96) * 1048576, maxInFlight: 16 });
     meshes.push(paged.mesh);
-  } else meshes.push(mode === 'cluster' ? full : { ...full, clusterLod: undefined });
+  } else meshes.push(mode === 'cluster' || mode === 'cones' ? full : { ...full, clusterLod: undefined });
   const canvas = document.createElement('canvas'), width = canvas.width = innerWidth, height = canvas.height = innerHeight;
   document.body.append(canvas);
   const engine = await createEngine(canvas, { tier: 'medium', backend, timestamps: true });
@@ -53,6 +55,9 @@ async function run(): Promise<void> {
   const camera = engine.createCamera({ fovY: 1, near: terrain ? 0.05 : 0.02 });
   const scene = await engine.createScene({ meshes, materials: [{ color: [0.4,0.5,0.55], roughness: 0.7, metallic: 0 }],
     lights: [{ kind: 'directional', direction: [0.6,-1,0.5], color: [1,1,1], intensity: 3 }] });
+  // mode=cones is the cluster cut with the clusters that face away taken out (examples/cone-culling-experiment).
+  const cones = mode === 'cones' ? createConeCulling(full) : undefined;
+  if (cones) cullAfterCuts((scene as unknown as { internal: { dynamic: { clusterDraws: ClusterDraws } } }).internal.dynamic.clusterDraws, cones);
   const list = fieldInstances(count);
   const objects = list.map((item, k) => meshes.map((_, i) => {
     const o = scene.add(i, { position: [item.x,0,item.z], visible: i === 0 });
@@ -135,6 +140,7 @@ async function run(): Promise<void> {
       pages: paged.pageCount, slots: paged.slotCount, peakUploadBytes: paged.peakUploadBytes, peakUpdateMs: paged.peakUpdateMs,
       fallbackFrames: paged.fallbackFrames, fallbackAtHalf: midFallback, failedReads: paged.failedReads, evictedPages: paged.evictedPages, peakArrivalCpu, peakArrivalMs };
   }
+  if (cones) stats.cones = { ...cones.stats };
   Object.assign(stats, { firstGpuFrame: window?.first, width, height, renderWidth: s.renderWidth, renderHeight: s.renderHeight,
     cpu: quantiles(cpu), frameMs: quantiles(wall), gpu: quantiles(total), main: quantiles(window?.main ?? []), triangles: quantiles(tris),
     draws: quantiles(draws), bufferBytes: s.bufferBytes, targetBytes: s.targetBytes, textureBytes: s.textureBytes });

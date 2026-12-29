@@ -6,7 +6,7 @@ import { build } from '../../../tools/build.ts';
 import { fixtures } from './fixtures.ts';
 
 const outDir = process.argv[2] ?? '.shots/production';
-await build({ root: process.cwd(), outDir, dirs: ['src', 'shaders', 'bench/cluster-lod/gpu'] });
+await build({ root: process.cwd(), outDir, dirs: ['src', 'shaders', 'bench/cluster-lod/gpu', 'examples/cone-culling-experiment'] });
 const dir = join(outDir, 'assets');
 await mkdir(dir, { recursive: true });
 for (const name of ['field', 'terrain'] as const) {
