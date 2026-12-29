@@ -46,6 +46,17 @@ export function moveEvents(from: AnimEventQueue, to: AnimEventQueue): void {
   clearEvents(from);
 }
 
+/** Takes the events of one instance out of the queue; the others keep their order. */
+export function dropEvents(q: AnimEventQueue, instance: number): void {
+  let kept = 0;
+  for (let i = 0; i < q.count; i++) {
+    if (q.instance[i] === instance) continue;
+    q.kind[kept] = q.kind[i]; q.id[kept] = q.id[i]; q.instance[kept] = q.instance[i]; q.layer[kept] = q.layer[i]; q.time[kept] = q.time[i];
+    kept++;
+  }
+  q.count = kept;
+}
+
 /** Appends an event (time 0) and returns its slot, or −1 when the queue is full; callers set `time[slot]`. */
 export function pushEvent(q: AnimEventQueue, kind: number, id: number, instance: number, layer: number): number {
   if (q.count >= q.capacity) { q.dropped++; return -1; }
