@@ -19,6 +19,7 @@ import { PARTICLE_UNITS } from '../../../shaders/gl/particle-units.glsl.ts';
 import { fail } from '../../core/assert.ts';
 import type { SecondaryUvSlot } from '../../scene-contract/content-types.ts';
 import type { ResolvedContent, ResolvedMaterial } from '../content-defaults.ts';
+import { AO_UNIT, BUMP_UNIT } from '../state-layout.ts';
 import type { FogSpace } from '../fog.ts';
 import { receivesIrradianceGrid } from '../forward-variants.ts';
 import type { HookDef } from '../hook-core.ts';
@@ -135,11 +136,18 @@ export function fitGlScene(
   return { ...content, materials };
 }
 
-/** Fails, naming the material (the first is the scene's `first`), for a hook that needs more vertex units, or units in all, than there are. */
+/**
+ * Fails, naming the material (the first is the scene's `first`), for a hook that needs more vertex units, or units in
+ * all, than there are, and for an occlusion or bump map past the last unit.
+ */
 export function checkGlHookUnits(
   low: LowLimits, materials: readonly ResolvedMaterial[], first: number, setup: ForwardSetup, hookOf: (m: ResolvedMaterial) => HookDef | null,
 ): void {
   for (const [k, m] of materials.entries()) {
+    // The occlusion and bump maps sit on units of their own, past the hook textures' first six (state-layout.ts).
+    for (const [map, unit, what] of [[m.occlusion, AO_UNIT, 'occlusion'], [m.bump, BUMP_UNIT, 'bump']] as const) {
+      if (map != null) need(`material ${first + k} (${m.name}) with its ${what} map`, UNIT_HOOK_TEXTURES + unit + 1, 'combined', low);
+    }
     const hook = hookOf(m);
     if (hook === null) continue;
     // A vertex function's text declares the hook's textures too, and the material table when it has parameters.

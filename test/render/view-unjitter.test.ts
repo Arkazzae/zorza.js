@@ -274,15 +274,22 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       }
       const pending = engine.prepareViews(scene, specs);
       assert.equal(await Promise.race([compiling, pending]), undefined, 'the portal variant is still compiling');
+      // The edits wait in the scene's line until the view list has loaded, and then take the slot it re-keyed.
       const remove = scene.edit();
       remove.release({ materials: [1] });
-      await remove.commit();
+      const removed = remove.commit();
       const add = scene.edit();
       const index = add.addMaterials([{ name: 'wall' }]);
-      await add.commit();
-      scene.add(0, { materials: [index] });
+      const added = add.commit();
+      let waiting = true;
+      void removed.then(() => { waiting = false; });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(waiting, true, 'the edit waits for the view list');
       pause = false; resume();
       const views = await pending;
+      await removed;
+      await added;
+      scene.add(0, { materials: [index] });
       assert.equal(scene.internal.materials.hookOf![1], 0);
       assert.deepEqual(itemHooks(scene), [[1, 0, false]]);
       engine.frameViews(scene, views, 16);

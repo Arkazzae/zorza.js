@@ -32,6 +32,7 @@ import type { ArenaFree } from '../arena-pages.ts';
 import { resolveMaterial, resolveTexture, type ResolvedContent, type ResolvedMaterial, type ResolvedStatic, type ResolvedTexture } from '../content-defaults.ts';
 import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import { fitGlStaticBounds } from './static-plan.ts';
+import { leaveSceneLine, prepareInLine } from '../scene-line.ts';
 import { despawnDynamic, liveSlot, setDynamicScale, spawnStatics } from '../dynamic-draws.ts';
 import { forgetMesh, refreshMeshRecords } from '../edit-dynamic.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, writeMaterialSlots, type EditField } from '../edit-apply.ts';
@@ -280,20 +281,14 @@ interface GlPreparedMeshes {
 
 const editsOf = (scene: GlRenderScene): GlEdits => sceneEdits.get(scene) ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
 
-/** Each scene's last prepare, settled to nothing: the next one waits for it (prepareGlEdit). */
-const lastPrepare = new WeakMap<GlRenderScene, Promise<void>>();
-
 /**
- * The load phase: uploads and compiles what `plan` adds. Rejects after freeing what it made. One prepare of a scene
- * runs at a time: an edit aborted while it prepares is discarded only when its prepare settles, and the queue moves on
- * at once, so the next prepare waits for it here; both write into free ranges of the same buffers. `taa`: temporal
- * antialiasing where it is on, whose velocity programs of the hooks the edit draws with link here too.
+ * The load phase: uploads and compiles what `plan` adds. Rejects after freeing what it made. One load of a scene runs
+ * at a time (scene-line.ts): an edit aborted while it prepares is discarded only when its prepare settles, and the queue
+ * moves on at once, so the next prepare waits for it there; both write into free ranges of the same buffers. `taa`:
+ * temporal antialiasing where it is on, whose velocity programs of the hooks the edit draws with link here too.
  */
 export function prepareGlEdit(scene: GlRenderScene, plan: EditPlan, taa: GlEditMovers | null = null): Promise<GlPreparedEdit> {
-  const before = lastPrepare.get(scene);
-  const now = before === undefined ? prepareGlNow(scene, plan, taa) : before.then(() => prepareGlNow(scene, plan, taa));
-  lastPrepare.set(scene, now.then(() => {}, () => {}));
-  return now;
+  return prepareInLine(scene, () => prepareGlNow(scene, plan, taa));
 }
 
 /** What an edit needs of temporal antialiasing (gl/taa.ts GlTaa.forScene). */
@@ -422,7 +417,7 @@ async function prepareGlMaterials(
   }
   let resolved = descs.map((d, k) => resolveMaterial(d, first + k));
   // On a context with a smaller fragment stage than WebGL 2 promises they give up maps as the build's do.
-  if (low !== undefined && (low.tight || resolved.some((m) => m.hook !== undefined))) {
+  if (low !== undefined && (low.tight || resolved.some((m) => m.hook !== undefined || declaresStates(m)))) {
     const { checkGlHookUnits, fitGlMaterials } = await import('./unit-fit.ts');
     plan.cancellation.signal.throwIfAborted();
     const setup = { fog: edits.fogSpace, glassFallback: edits.glassFallback, custom: scene.environment.ggx, mode: scene.forwardMode };
@@ -496,6 +491,8 @@ async function prepareGlMaterials(
     fresh.add(fullKey);
     groups.push({ fullKey, index: freeGroups.pop() ?? nextGroup++, group: makeGlMaterialGroup(host, m, tables.featuresOf[i], textures, formats, textureDescs, edits.hooks) });
   }
+  // What holds texture units (decals, reflection probes) moves off what these bind, or the edit is refused unchanged.
+  scene.moveUnits?.(`scene edit: materials ${first} to ${first + descs.length - 1}`, groups.map((g) => g.group));
   if (nextGroup > 1 << KEY_BIND_GROUP_BITS) fail(`scene edit: the live materials would need more than the ${1 << KEY_BIND_GROUP_BITS} texture sets a scene draws`);
   return { indices: slots, free, freeGroups, descs: resolved, tables, n, count, regions, fullKeys, groups };
 }
@@ -752,6 +749,7 @@ function prepareGlStatics(
 export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, plan: EditPlan): void {
   const edits = editsOf(scene), gl = edits.host.record.gl;
   adoptScope(scene.mem, prepared.mem);
+  leaveSceneLine(prepared);
   for (const { index, texture, format, desc } of prepared.textures) {
     // A replaced texture: the texture sets made again bind the new one (below), and the old one goes.
     const old = scene.textures[index];
@@ -925,4 +923,5 @@ function publishGlMeshes(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMesh
 /** Frees a prepared edit that will not publish; safe after the scene was released. */
 export function discardGlEdit(prepared: GlPreparedEdit): void {
   releaseScope(prepared.mem);
+  leaveSceneLine(prepared);
 }

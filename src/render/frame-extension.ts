@@ -14,6 +14,7 @@ import { encodeDraws } from './draw-list-webgpu.ts';
 import type { DrawList, DrawResources } from './draw-list.ts';
 import { DEPTH_FORMAT, ensureForwardVariants, ensureMorphLayouts, pipelinesFor, type ForwardPipelines } from './forward-pipelines.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
+import { joinSceneLine } from './scene-line.ts';
 
 export interface FrameExtension {
   /** Its bit of the frame set, one that neither the sets of forward-frame.ts and cutoff.ts nor another extension has. */
@@ -146,6 +147,22 @@ function swap(r: Renderer, scene: RenderScene, frame: number, group: GPUBindGrou
  * extension costs a shader stage.
  */
 export async function extendFrame(
+  r: Renderer, scene: RenderScene, extension: FrameExtension, entries: () => readonly GPUBindGroupEntry[], who: string, adds: string,
+): Promise<void> {
+  // Behind the edit that is being prepared, a streamed region's among them, and ahead of the next one (scene-line.ts).
+  const place = joinSceneLine(scene);
+  try {
+    if (place.ahead !== null) {
+      await place.ahead;
+      if (scene.mem.released || r.mem.released) fail(`${who}: the scene was destroyed while it loaded`);
+    }
+    await extendNow(r, scene, extension, entries, who, adds);
+  } finally {
+    place.leave();
+  }
+}
+
+async function extendNow(
   r: Renderer, scene: RenderScene, extension: FrameExtension, entries: () => readonly GPUBindGroupEntry[], who: string, adds: string,
 ): Promise<void> {
   // An upscaler compiles the scene's variants again with a mip bias and records its bundles; recording them here would

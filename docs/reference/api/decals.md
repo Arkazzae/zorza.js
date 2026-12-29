@@ -55,6 +55,10 @@ A picture is `{ width, height, data }` with RGBA bytes, or an image, bitmap or c
 
 `add` allocates a handle. A frame without `add` or a removal allocates nothing.
 
+`createDecals` and the scene's edits, streamed regions among them, load one at a time: whichever starts later waits.
+
+On WebGL 2 the decals take two texture units that none of the scene's materials binds, and move when an edit binds one of them. A scene whose materials leave no two is refused, by `createDecals` or by the edit that would do it.
+
 ## `DecalDesc`
 
 <!-- members: zorzajs/decals DecalDesc -->

@@ -35,6 +35,7 @@ import { depthTargetDesc, type RenderTargets } from './targets.ts';
 import { executeBatched, type ChunkVisibility, type ForwardPass } from './forward-pass.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import type { StaticWorld } from './static-world.ts';
+import { joinSceneLine } from './scene-line.ts';
 
 /** The renderer's canvas pass for frames drawn straight into the canvas. */
 export interface DirectPass {
@@ -100,6 +101,17 @@ export function directScene(r: Renderer, scene: RenderScene, bundles: (GPURender
 
 /** compileDirect and directScene for a scene already built: nothing is late, and a destroyed scene gets nothing. */
 export async function prepareDirect(r: Renderer, scene: RenderScene): Promise<void> {
+  // It compiles and records for the scene's frame set across tasks: no other load may move the scene meanwhile.
+  const place = joinSceneLine(scene);
+  try {
+    if (place.ahead !== null) await place.ahead;
+    await prepareNow(r, scene);
+  } finally {
+    place.leave();
+  }
+}
+
+async function prepareNow(r: Renderer, scene: RenderScene): Promise<void> {
   const variants = scene.directVariants;
   if (variants === null || scene.mem.released) return;
   // A camera view prepared meanwhile adds variants (view-unjitter-webgpu.ts): compile until there is none new.

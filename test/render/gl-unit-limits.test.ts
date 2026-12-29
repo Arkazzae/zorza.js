@@ -473,3 +473,23 @@ test('webgl2 limits: the counted samplers are the ones a program declares, with 
   // The shadow pass draws the hook with the same tables or fewer.
   assert.ok(count(hookDepthGlsl(shadowDepthVertexGlsl({ skinned: false, stretch: false, mask: true, morph: false }, ''), '', hook).vertex) <= START_VERTEX_SAMPLERS + 3);
 });
+
+for (const [field, material, unit] of [['occlusion', { occlusion: { texture: 2 } }, 30], ['bump', { bump: { texture: 2, factor: 0.02 } }, 31]] as const) {
+  test(`webgl2 limits: the ${field} map has a unit of its own, and a context without it refuses the material by name`, async () => {
+    const content = (): SceneContent => ({ meshes: [panel], textures, materials: [{ name: 'mapped', colorTexture: 0, ...material }], statics: [{ mesh: 0 }], lights: [sun] });
+    const short = await start({ maxCombinedTextureImageUnits: 28 });
+    await assert.rejects(short.engine.createScene(content()),
+      new RegExp(`material 0 \\(mapped\\) with its ${field} map needs ${unit} combined texture units, and this WebGL 2 context has 28`));
+    assert.ok(largestUnit(short.fake) < 28);
+    // An edit that brings one is refused the same way.
+    const scene = await short.engine.createScene({ ...content(), materials: [{ name: 'plain' }] }, { editable: true });
+    const edit = scene.edit();
+    const added = edit.addMaterials([{ name: 'late', colorTexture: 0, ...material }]);
+    edit.addStatics([{ mesh: edit.addMeshes([buildMesh({ name: 'more', positions: corners, uvs, indices, material: added })]) }]);
+    await assert.rejects(edit.commit(), new RegExp(`with its ${field} map needs ${unit} combined texture units`));
+    short.engine.destroy();
+    const enough = await start({ maxCombinedTextureImageUnits: unit });
+    await enough.engine.createScene(content());
+    enough.engine.destroy();
+  });
+}

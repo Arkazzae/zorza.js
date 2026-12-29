@@ -82,4 +82,43 @@ export async function checkOthers(engine: Engine, camera: Camera, canvas: HTMLCa
   check('views prepared before the decals show them, and so does a view target', red(at(p, 0, 0)) && red(at(p, 1.2, 1.2))
     && !red(at(p, 1.55, 1.55)) && !red(at(p, -1.2, -1.2)) && clean(), { got: [at(p, 0, 0), at(p, 1.2, 1.2), at(p, 1.55, 1.55)].join(' | ') });
   viewed.destroy();
+
+  // An edit beside the decals: a bump map added after createDecals (on WebGL 2 its unit is one the decals held), and
+  // createDecals called while an edit loads.
+  const image = (usage: 'color' | 'orm', value: number) => ({ name: usage, usage, image: { width: 4, height: 4, data: new Uint8Array(64).fill(value) } });
+  const rough = { name: 'rough', unlit: false, color: [0.5, 0.5, 0.5], roughness: 0.8, bump: { texture: 1, factor: 0 } };
+  for (const [what, during] of [['a bump map added by an edit after createDecals', false], ['createDecals while an edit loads', true]] as const) {
+    const scene = await engine.createScene({
+      meshes: [square('a', -1, 0, 0.45, 0)], textures: [image('color', 255), image('orm', 128)],
+      materials: [{ name: 'wall', ...plain, colorTexture: 0 }], lights: [sun], statics: [{ mesh: 0 }],
+    } as unknown as SceneContent, { editable: true, keepMergedSources: true });
+    const add = (): Promise<unknown> => {
+      const edit = scene.edit();
+      const material = edit.addMaterials([rough as never]);
+      edit.addStatics([{ mesh: edit.addMeshes([{ ...square('b', 1, 0, 0.45, 0), submeshes: square('b', 1, 0, 0.45, 0).submeshes.map((m) => ({ ...m, material })) }]) }]);
+      return edit.commit();
+    };
+    const load = (): Promise<Awaited<ReturnType<typeof createDecals>>> => createDecals(scene, { materials: RED, textureSize: 16 });
+    let left = 2;
+    const counted = <T>(promise: Promise<T>): Promise<T> => promise.finally(() => { left--; });
+    let decals: Awaited<ReturnType<typeof createDecals>>;
+    if (during) {
+      const edit = counted(add()), loaded = counted(load());
+      while (left > 0) { engine.frame(scene, camera, time += 16); await new Promise((resolve) => requestAnimationFrame(resolve)); }
+      await edit;
+      decals = await loaded;
+    } else {
+      decals = await load();
+      left = 1;
+      const edit = counted(add());
+      while (left > 0) { engine.frame(scene, camera, time += 16); await new Promise((resolve) => requestAnimationFrame(resolve)); }
+      await edit;
+    }
+    decals.add({ material: 'red', position: [0, 0, 0], normal: [0, 0, 1], size: [4, 0.4, 0.5] });
+    engine.frame(scene, camera, time += 16);
+    const got = readCanvas(canvas);
+    check(what, red(at(got, -1, 0)) && red(at(got, 1, 0)) && grey(at(got, 1, 0.3)) && clean(),
+      { got: [at(got, -1, 0), at(got, 1, 0), at(got, 1, 0.3)].join(' | ') });
+    scene.destroy();
+  }
 }
