@@ -828,29 +828,34 @@ async function ownShapes(shape: 'decay' | 'projector'): Promise<void> {
  */
 async function ownEdit(): Promise<void> {
   const hook = {
-    name: 'lifted', attributes: { lift: 'f32' as const }, maxDisplacement: 1, castShadows: true,
+    name: 'lifted', attributes: { lift: 'f32' as const }, castShadows: true,
+    // A layer's maps are fitted round bounds that hold the displacement: a metre of it would put the lamp inside them.
+    maxDisplacement: 0.05,
     wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.attributes.lift, 0.0), v.normal, v.tangent); }',
   };
-  const plain = mesh('bar', 0.3, 0.02, 0.02), shape = box(0.3, 0.02, 0.02), count = shape.positions.length / 3;
+  const shape = box(0.3, 0.02, 0.02), count = shape.positions.length / 3;
   const bent = buildMesh({
-    name: 'bent', positions: shape.positions, indices: shape.indices, normals: shape.normals, uvs: shape.uvs, material: 5,
+    name: 'bent', positions: shape.positions, indices: shape.indices, normals: shape.normals, uvs: shape.uvs, material: 6,
     attributes: [{ name: 'lift', size: 1, values: new Array<number>(count).fill(0.03) }],
   });
-  const material = { color: [0.8, 0.8, 0.8] as Vec, roughness: 0.4, hook: 'lifted' };
+  const material = { color: [0.8, 0.8, 0.8] as Vec, roughness: 0.4 };
   const picture = async (edited: boolean): Promise<{ image: Uint8ClampedArray; errors: number; late: number }> => {
-    const rig = await hands({ noBar: edited ? true : undefined, more: { materials: [material] }, options: { editable: true, hooks: [hook] } });
+    const rig = await hands({ noBar: true, more: { materials: [material, { ...material, hook: 'lifted' }] }, options: { editable: true, hooks: [hook] } });
+    // The same bar in the same colour, where the hook lifts the other to.
+    if (!edited) rig.scene.add('bar', { visibility: 2, materials: [5], castShadows: false }).position.set(0, -0.08, -0.6);
     await shadowed(rig);
     rig.shot();
     if (edited) {
       const edit = rig.scene.edit();
-      const first = edit.addMeshes([{ ...bent, boundsMin: plain.boundsMin, boundsMax: [0.15, 0.04, 0.01] }]);
+      // The bounds hold the shape the hook lifts.
+      const first = edit.addMeshes([{ ...bent, boundsMin: [-0.15, -0.01, -0.01], boundsMax: [0.15, 0.04, 0.01] }]);
       const done = edit.commit();
       for (let i = 0; i < 300 && edit.state !== 'published' && edit.state !== 'failed'; i++) {
         rig.shot();
         await new Promise(requestAnimationFrame);
       }
       await done;
-      rig.scene.add(first, { visibility: 2, materials: [5], castShadows: false }).position.set(0, -0.11, -0.6);
+      rig.scene.add(first, { visibility: 2, materials: [6], castShadows: false }).position.set(0, -0.11, -0.6);
     }
     for (let i = 0; i < 40; i++) {
       rig.shot();

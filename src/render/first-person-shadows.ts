@@ -47,7 +47,9 @@ class SharedShadows {
   private readonly eye = new Float32Array(3);
   private casters: DrawList = createDrawList(1);
   /** The casters' draw resources, one object with the map's view group put in before each pass. */
-  private resources: DrawResources | null = null;
+  private readonly resources: Partial<DrawResources> = {};
+  private drawGroup: GPUBindGroup | null = null;
+  private morphGroup: GPUBindGroup | null = null;
   private drawFor: readonly (GPUBuffer | null)[] = [];
   /** The layer's group 0, and the scene's it was made beside. */
   private group: GPUBindGroup | null = null;
@@ -193,10 +195,13 @@ class SharedShadows {
     }
   }
 
-  /** Made again when the dynamic set's buffers or the materials' groups are replaced (growth, edits). */
+  /**
+   * The scene's draw resources with the depth pipelines and the layer's own draw groups, which are made again when the
+   * dynamic set's buffers are replaced. Taken over at each call, since an edit adds arena pages and material groups.
+   */
   private casterResources(): DrawResources {
     const scene = this.scene, stores = scene.dynamic.stores, morph = stores.morph?.store.buffer ?? null, old = this.drawFor;
-    const same = this.resources !== null && old[0] === stores.recordBuffer && old[1] === stores.transformBuffer && old[2] === stores.jointBuffer
+    const same = old[0] === stores.recordBuffer && old[1] === stores.transformBuffer && old[2] === stores.jointBuffer
       && old[3] === stores.orderBuffer && old[4] === morph;
     if (!same) {
       this.drawFor = [stores.recordBuffer, stores.transformBuffer, stores.jointBuffer, stores.orderBuffer, morph];
@@ -207,18 +212,22 @@ class SharedShadows {
         { binding: 3, resource: { buffer: stores.orderBuffer } },
       ];
       const device = this.r.device;
-      this.resources = {
-        ...scene.dynamicResources, pipelines: this.depth!.depth, secondaryUv: false,
-        drawBindGroup: device.createBindGroup({ label: 'first person shadow draw', layout: this.r.forward.drawLayout, entries }),
-        morphDrawBindGroup: morph === null ? null : device.createBindGroup({
-          label: 'first person shadow draw.morph', layout: stores.morphLayout!,
-          entries: [...entries, { binding: 4, resource: { buffer: stores.morphDeltas! } }, { binding: 5, resource: { buffer: morph } }],
-        }),
-      };
+      this.drawGroup = device.createBindGroup({ label: 'first person shadow draw', layout: this.r.forward.drawLayout, entries });
+      this.morphGroup = morph === null ? null : device.createBindGroup({
+        label: 'first person shadow draw.morph', layout: stores.morphLayout!,
+        entries: [...entries, { binding: 4, resource: { buffer: stores.morphDeltas! } }, { binding: 5, resource: { buffer: morph } }],
+      });
     }
-    this.resources!.materialBindGroups = scene.materials.shadowBindGroups;
-    this.resources!.geometry = scene.arena.geometry;
-    return this.resources!;
+    const resources = Object.assign(this.resources, scene.dynamicResources) as DrawResources;
+    resources.pipelines = this.depth!.depth;
+    resources.secondaryUv = false;
+    // A volume-faded blend's group 3, which no depth pipeline has.
+    resources.bindCoverage = undefined;
+    resources.drawBindGroup = this.drawGroup!;
+    resources.morphDrawBindGroup = this.morphGroup;
+    resources.materialBindGroups = scene.materials.shadowBindGroups;
+    resources.geometry = scene.arena.geometry;
+    return resources;
   }
 
   /** The compute pass of the world's shadow at one place (shaders/first-person-shadow.wgsl.ts). */
