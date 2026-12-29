@@ -279,7 +279,7 @@ export function makeGlMaterialGroup(
     // A view target (TextureDesc.target) holds the scene colour's float format: a colour slot samples it as linear.
     const target = descs[index]?.target !== undefined && (usage === 'color' || usage === 'emissive');
     // A block-compressed texture fills the slot its upload recorded (TextureSampledAs), any other one of its own format.
-    if (!target && ((texture as TextureSampledAs).sampledAs ?? format) !== want) fail(`texture ${descs[index]?.name} (${descs[index]?.usage}, ${format}) cannot be used as ${usage} (${want})`);
+    if (!target && ((texture as TextureSampledAs).sampledAs ?? format) !== want) fail(`texture ${descs[index]?.name} (${descs[index]?.usage}, ${format}) cannot be used as ${usage} (${want}); a slot takes a 2D picture of its own usage, and a typed 3D or array texture (texels) goes to a hook (MaterialDesc.hook, HookDesc.textureTypes, MaterialDesc.hookTextures)`);
     return texture;
   };
   const group: GlMaterialGroup = {
