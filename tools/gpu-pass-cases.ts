@@ -112,6 +112,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('light-hook-check', 'both'),
   example('light-identity-check', 'both'),
   example('attribute-format-check', 'both'),
+  example('texture-size-check', 'both'),
   example('surface-output-check', 'both'),
   example('lights-check', 'both', { timeout: 240 }),
   example('screen-hook-check', 'both'),
