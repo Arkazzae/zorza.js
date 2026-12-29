@@ -7,7 +7,7 @@
 import { fail } from '../../core/assert.ts';
 import { GLSL_HEADER } from '../../../shaders/gl/common.glsl.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram } from '../../gpu/gl.ts';
-import { release, type GlBuffer, type GlTexture } from '../../gpu/resources.ts';
+import { COUNT_NONE, record as own, release, type GlBuffer, type GlObject, type GlTexture } from '../../gpu/resources.ts';
 import { createGlBuffer, createGlTexture } from '../../gpu/resources-gl.ts';
 import { checkSceneOpen } from '../backend.ts';
 import { DRAW_FIELDS } from '../draw-list.ts';
@@ -62,6 +62,8 @@ export class GlLayer {
   /** Last frame's scale, so its previous matrix is the one it drew with; 0: none yet. */
   private scale = 0;
   private released = false;
+  /** The program, the vertex array and the framebuffer: deleted by remove() or with the scene. */
+  private readonly handles: GlObject[] = [];
 
   constructor(record: GlBackend['gl'], scene: GlRenderScene, core: LayerCore, lift: WebGLProgram) {
     this.record = record;
@@ -73,12 +75,19 @@ export class GlLayer {
     const vao = gl.createVertexArray();
     if (vao === null) fail('createFirstPersonLayer: WebGL could not create a vertex array (context lost?)');
     this.vao = vao;
+    this.holds(() => gl.deleteProgram(lift));
+    this.holds(() => gl.deleteVertexArray(vao));
     this.frameBuffer = createGlBuffer(record, scene.mem, 'first person frame', FRAME_FLOATS * 4, gl.UNIFORM_BUFFER);
     gl.activeTexture(gl.TEXTURE0);
     this.noDecals = createGlTexture(record, scene.mem, { label: 'first person no decals', width: 1, height: 1, internalFormat: gl.RGBA32F, bytesPerTexel: 16 }, 'buffer');
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
+  private holds(destroy: () => void): void {
+    const record = this.record;
+    this.handles.push(own(this.scene.mem, { gl: record.gl, label: 'first person', destroy: () => { if (!record.lost) destroy(); } }, COUNT_NONE, 0));
   }
 
   /**
@@ -168,7 +177,10 @@ export class GlLayer {
     // Last frame's with last frame's angle of view, so zooming moves the vectors too.
     layerViewProjection(mv, mv, this.scale || k, near, MV_PREVIOUS, MV_PREVIOUS);
     this.scale = k;
-    this.fbo ??= gl.createFramebuffer();
+    if (this.fbo === null) {
+      const fbo = this.fbo = gl.createFramebuffer();
+      this.holds(() => gl.deleteFramebuffer(fbo));
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
     if (this.velocityTarget !== velocity) {
       this.velocityTarget = velocity;
@@ -190,14 +202,11 @@ export class GlLayer {
     if (this.released) return;
     this.released = true;
     this.core.active = false;
-    const { gl } = this.record, mem = this.scene.mem;
+    const mem = this.scene.mem;
+    for (const handle of this.handles) release(mem, handle);
     release(mem, this.frameBuffer);
     release(mem, this.noDecals);
     release(mem, this.depth);
-    if (this.record.lost) return;
-    gl.deleteFramebuffer(this.fbo);
-    gl.deleteVertexArray(this.vao);
-    gl.deleteProgram(this.lift);
   }
 }
 
@@ -210,6 +219,8 @@ export async function createGlLayer(backend: GlBackend, scene: GlRenderScene, co
   await programsSettled(gl, programs.parallel, [started], () => record.lost);
   if (record.lost) { dropProgram(gl, started); fail('createFirstPersonLayer: the WebGL context was lost'); }
   const lift = finishProgram(gl, started);
+  // Nothing records the program yet.
+  if (scene.mem.released) gl.deleteProgram(lift);
   checkSceneOpen(scene.mem, 'createFirstPersonLayer');
   return new GlLayer(record, scene, core, lift);
 }
