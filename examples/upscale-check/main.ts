@@ -29,6 +29,7 @@ import { createUpscaler, type Upscaler } from '../../src/render/upscale.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { motionBlur } from '../../src/screen-effects/index.ts';
 import { check, diffImages, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
+import { ROW_MS, span, type Span } from '../lifecycle/row-window.ts';
 import { boxDownsample, meanAbsError, neighbourhoodRange } from '../shared/temporal-measures.ts';
 import { builder, finish, sphere } from '../shared/mesh-gen.ts';
 import { bitmapTexture, checker } from '../shared/texture-gen.ts';
@@ -215,6 +216,8 @@ const redPixels = (px: Uint8ClampedArray, mask: Uint8Array): number => {
 };
 
 interface Row { [key: string]: number }
+/** A timed run: its table row and the windows of the frames it counted. */
+interface Timed { readonly row: Row; readonly windows: Span[] }
 
 /** A still picture of textured and thin coloured things stays still, and a light that changes hue is followed. */
 async function steady(): Promise<void> {
@@ -974,7 +977,7 @@ async function fallbacks(): Promise<void> {
 const median = (v: number[]): number => [...v].sort((a, b) => a - b)[v.length >> 1] ?? 0;
 
 /** The median GPU time of a sliding camera at 1920 × 1080, with what creating the scene and its first frame took. */
-async function time(o: Options, set: Record<string, unknown> = {}, old = false): Promise<Row> {
+async function time(o: Options, set: Record<string, unknown> = {}, old = false): Promise<Timed> {
   const started = performance.now();
   const r = await run({ ...o, width: 1920, height: 1080 });
   Object.assign(r.engine.post, { sharpen: 0 }, set);
@@ -983,36 +986,45 @@ async function time(o: Options, set: Record<string, unknown> = {}, old = false):
   const firstFrameMs = performance.now() - started;
   const times: number[] = [];
   let last = 0;
-  for (let i = 0; i < 160; i++) {
+  const windows: Span[] = [], count = span(windows);
+  for (let i = 0, long = false; i < 160 || !long; i++) {
     slide(r.camera, i % 48);
     await r.step();
     const s = r.engine.stats;
-    if (i > 40 && (s.gpuSampleFrame ?? 0) !== last) { last = s.gpuSampleFrame ?? 0; times.push(s.gpuMs.total); }
+    if (i <= 40) continue;
+    long = count() >= ROW_MS;
+    if ((s.gpuSampleFrame ?? 0) !== last) { last = s.gpuSampleFrame ?? 0; times.push(s.gpuMs.total); }
   }
   const row = { gpuMs: fix(median(times)), samples: times.length, firstFrameMs: fix(firstFrameMs), targetBytes: r.engine.stats.targetBytes, renderWidth: r.engine.stats.renderWidth };
   r.close();
-  return row;
+  return { row, windows };
 }
+
+/** A timed run as a row of its own, for a runner that judges the card's clock over each. */
+const timedRow = (name: string, t: Timed): object => ({ name, ms: t.row.gpuMs, samples: t.row.samples, windows: t.windows });
 
 /** Native TAA against the upscaler at 2/3, paired and in alternating order (the plan's reconstruction cost). */
 async function cost(): Promise<void> {
   const native: Options = { scale: 1 }, upscaled: Options = { scale: 2 / 3, upscaler: true };
   const taa: number[] = [], again: number[] = [], temporal: number[] = [], saving: number[] = [], noise: number[] = [];
   let bytes: Row = {}, samples = Infinity;
+  const rows: object[] = [];
   for (let i = 0; i < 5; i++) {
     const a = i % 2 === 0 ? await time(native, { taa: true }) : null;
     const t = await time(upscaled);
     const b = a ?? await time(native, { taa: true });
     const c = await time(native, { taa: true });
-    taa.push(b.gpuMs); temporal.push(t.gpuMs); again.push(c.gpuMs);
-    saving.push(100 * (1 - t.gpuMs / b.gpuMs)); noise.push(100 * Math.abs(1 - c.gpuMs / b.gpuMs));
-    bytes = { taaBytes: b.targetBytes, temporalBytes: t.targetBytes, taaFirstFrameMs: b.firstFrameMs, temporalFirstFrameMs: t.firstFrameMs };
-    samples = Math.min(samples, t.samples, b.samples, c.samples);
+    rows.push(timedRow('native TAA', b), timedRow('temporal 67%', t), timedRow('native TAA again', c));
+    taa.push(b.row.gpuMs); temporal.push(t.row.gpuMs); again.push(c.row.gpuMs);
+    saving.push(100 * (1 - t.row.gpuMs / b.row.gpuMs)); noise.push(100 * Math.abs(1 - c.row.gpuMs / b.row.gpuMs));
+    bytes = { taaBytes: b.row.targetBytes, temporalBytes: t.row.targetBytes, taaFirstFrameMs: b.row.firstFrameMs, temporalFirstFrameMs: t.row.firstFrameMs };
+    samples = Math.min(samples, t.row.samples, b.row.samples, c.row.samples);
   }
   harness.stats.table = { cost: {
     taaMs: fix(median(taa)), taaAgainMs: fix(median(again)), temporalMs: fix(median(temporal)), savingPercent: fix(median(saving)),
     savingMin: fix(Math.min(...saving)), savingMax: fix(Math.max(...saving)), noisePercent: fix(median(noise)), noiseMax: fix(Math.max(...noise)), samples, ...bytes,
   } };
+  harness.stats.rows = rows;
   check('cost ran', samples > 10, { samples });
 }
 
@@ -1020,8 +1032,12 @@ async function cost(): Promise<void> {
 async function bench(): Promise<void> {
   const table: Record<string, Row> = {};
   harness.stats.table = table;
+  const rows: object[] = [];
+  harness.stats.rows = rows;
   const measure = async (name: string, o: Options, set: Record<string, unknown> = {}, old = false): Promise<void> => {
-    table[name] = await time(o, set, old);
+    const t = await time(o, set, old);
+    table[name] = t.row;
+    rows.push(timedRow(name, t));
   };
   await measure('native TAA', { scale: 1 }, { taa: true });
   for (const scale of SCALES) {

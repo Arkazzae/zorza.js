@@ -6,8 +6,9 @@
 import { createEngine, lookAt, type SceneContent, type ScreenPassDesc } from '../../src/index.ts';
 import { ambientOcclusion, screenReflections } from '../../src/screen-effects/index.ts';
 import { fail } from '../lifecycle/harness.ts';
+import { ROW_MS, span, type Span } from '../lifecycle/row-window.ts';
 
-/** Frames a run draws, and how many of the first it leaves out. */
+/** Frames a run draws at least, and how many of the first it leaves out. */
 const FRAMES = 90, SETTLE = 30;
 
 const VARIANTS: readonly (readonly [string, () => ScreenPassDesc[]])[] = [
@@ -34,16 +35,20 @@ export async function measureCost(content: SceneContent): Promise<Record<string,
       lookAt(camera, 0, 2.2, 4.2, 0, 0.4, -0.5);
       const times: number[] = [];
       let seen = 0;
-      for (let i = 0; i < FRAMES; i++) {
+      const windows: Span[] = [], count = span(windows);
+      for (let i = 0, long = false; i < FRAMES || !long; i++) {
         await new Promise(requestAnimationFrame);
         engine.frame(scene, camera, performance.now());
         const sample = engine.stats.gpuSampleFrame ?? 0;
-        if (i >= SETTLE && sample !== seen) { seen = sample; times.push(engine.stats.gpuMs.total); }
+        if (i < SETTLE) continue;
+        long = count() >= ROW_MS;
+        if (sample !== seen) { seen = sample; times.push(engine.stats.gpuMs.total); }
       }
       times.sort((a, b) => a - b);
       if (name !== 'warm-up') {
         out[`${tier} ${name}`] = {
           gpuMs: times.length === 0 ? null : Number(times[times.length >> 1].toFixed(3)),
+          windows,
           targetMB: Number((engine.stats.targetBytes / 2 ** 20).toFixed(2)),
           size: `${canvas.width}x${canvas.height}`, msaa: engine.stats.msaa, samples: times.length,
         };

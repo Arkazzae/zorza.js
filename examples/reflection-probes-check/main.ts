@@ -12,6 +12,7 @@ import { createCubeCapture } from '../../src/render/cube-capture.ts';
 import { probeBoxes } from '../../src/render/probe-boxes.ts';
 import { screenReflections } from '../../src/screen-effects/index.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
+import { ROW_MS, span, type Span } from '../lifecycle/row-window.ts';
 
 const params = new URLSearchParams(location.search);
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -281,15 +282,19 @@ async function cost(): Promise<void> {
     made.push([name, world]);
   }
   const samples = new Map<string, number[]>(cases.map(([name]) => [name, []]));
+  const windows = new Map<string, Span[]>(cases.map(([name]) => [name, []]));
   let now = 0;
   // Two rounds, several frames to each refresh: a GPU that idles lowers its clock.
   for (let round = 0; round < 2; round++) {
     for (const [name, world] of made) {
       let last = engine.stats.gpuSamples;
-      for (let refresh = 0; refresh < 60; refresh++) {
+      const count = span(windows.get(name)!);
+      // At least 60 refreshes, and counted frames for half of ROW_MS in each of the two rounds.
+      for (let refresh = 0, long = false; refresh < 60 || !long; refresh++) {
         for (let k = 0; k < 12; k++) {
           engine.frame(world, camera, now += 1000 / 60);
           const { gpuSamples, gpuMs } = engine.stats;
+          if (refresh > 20) long = count() >= ROW_MS / 2;
           if (refresh > 20 && gpuSamples !== last) samples.get(name)!.push(gpuMs.total);
           last = gpuSamples;
         }
@@ -304,6 +309,7 @@ async function cost(): Promise<void> {
     check(`${name}: timed`, taken.length > 20, { ms: timed[name], samples: taken.length });
   }
   harness.stats.gpuFrameMs = timed;
+  harness.stats.rows = cases.map(([name]) => ({ name, ms: timed[name], samples: samples.get(name)!.length, windows: windows.get(name) }));
 
   // Filling rooms as a level does at its start: one capture moved from room to room, its environment copied into each
   // probe. Wall clock, to the pixels of the frame after the last fill being readable.

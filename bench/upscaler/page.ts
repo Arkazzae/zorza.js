@@ -18,6 +18,7 @@ import { createEngine, type Camera, type Engine, type Scene, type SceneContent }
 import { createUpscaler } from '../../src/render/upscale.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { check, finishChecks, harness, readCanvas } from '../../examples/lifecycle/harness.ts';
+import { ROW_MS, span, type Span } from '../../examples/lifecycle/row-window.ts';
 import { boxDownsample, meanAbsError, neighbourhoodRange } from '../../examples/shared/temporal-measures.ts';
 import { builder, finish, sphere } from '../../examples/shared/mesh-gen.ts';
 import { bitmapTexture, checker } from '../../examples/shared/texture-gen.ts';
@@ -205,12 +206,18 @@ async function main(): Promise<void> {
   table.bilinear = { stillError: fix(meanAbsError(stretched, still)), stillEdgeError: fix(meanAbsError(stretched, still, edges(still))) };
   plain.close();
   // Time: two alternating rounds, the first frames of each left out.
+  const windows: Record<Gpu['mode'], Span[]> = { ours: [], reference: [] };
   for (let round = 0; round < 2; round++) {
     for (const mode of round === 0 ? only : [...only].reverse()) {
       const r = await run(mode);
       await settle(r, 8, (f) => slide(r.camera, f));
       gpu.times.length = gpu.copyTimes.length = gpu.conversionTimes.length = 0;
-      await settle(r, 120, (f) => slide(r.camera, f % SETTLE));
+      // At least 120 frames, and half of ROW_MS in each round.
+      const count = span(windows[mode]);
+      for (let f = 0, long = false; f < 120 || !long; f++) {
+        await settle(r, 1, () => slide(r.camera, f % SETTLE));
+        long = count() >= ROW_MS / 2;
+      }
       times[mode].push(...gpu.times);
       copies[mode].push(...gpu.copyTimes);
       if (mode === 'reference') conversion.push(...gpu.conversionTimes);
@@ -224,6 +231,7 @@ async function main(): Promise<void> {
     row.gpuMs = fix(row.computeMs + row.copyMs);
     row.samples = times[mode].length;
   }
+  harness.stats.rows = only.map((mode) => ({ name: names[mode], ms: table[names[mode]].gpuMs, samples: table[names[mode]].samples, windows: windows[mode] }));
   if (table.reference) table.reference.conversionMs = fix(median(conversion) / 1e6);
   check('every side was measured', only.every((mode) => times[mode].length > 50 && copies[mode].length > 50 && table[names[mode]].ownBytes > 0), { table: JSON.stringify(table) });
 }
