@@ -23,6 +23,37 @@ if (hasShadow(scene, near)) setShadowStrength(scene, near, Math.min(1, (seconds 
 
 `from` and `to` are spot or point lights of the same kind. A sun keeps its cascades: both functions throw for a directional light. `moveShadow` also throws for a removed light, a `from` without views and a `to` that has them.
 
+## Letting the director choose
+
+From 0.9.0. A game with many lamps gives them to `createShadowDirector`, which decides who casts. The candidates that hold views at that moment are the slots, so declare as many of them with `castShadows` as the scene may cast. Call `update` once a frame.
+
+```ts
+import { createShadowDirector } from 'zorzajs/shadow-slots';
+
+const director = createShadowDirector(scene, { candidates: lamps, reach: lamp => rooms.seen(lamp.name) });
+director.setPriority(scene.lights.stairs, 3);
+engine.run(scene, camera, dt => director.update(camera, dt));
+```
+
+A lamp weighs its priority times the root of its brightness, times a factor that falls to 0 at `maxRanges` ranges from the eye. A lamp whose light falls outside the view weighs half. An orthographic camera counts distance from its target and has nothing outside.
+
+A holder keeps its full shadow until a waiting lamp weighs `loyalty` times more. Then its shadow fades out, the views move and the new shadow fades in, each fade over `fade` seconds. An update makes at most one move, so a change of room takes a few frames more than the two fades.
+
+<!-- members: zorzajs/shadow-slots ShadowDirectorOptions -->
+| Option | Default | Meaning |
+| --- | ---: | --- |
+| `candidates` | required | Spot and point lights to choose among. A light not listed keeps its shadow |
+| `fade` | 0.4 | Seconds to fade out, and to fade in |
+| `maxRanges` | 3 | A lamp farther than this many of its ranges is not chosen |
+| `loyalty` | 1.4 | How much more a waiting lamp must weigh than a holder, 1 or more |
+| `reach` | — | Whether the lamp can be seen at all, such as its room; without it every lamp can. Asked for each near lamp that shines, so it must not allocate |
+
+- `reach(lamp)` answers for the game. `setPriority(lamp, value)` scales one lamp: 1 at the start, 0 for no shadow at all.
+- A spot lamp takes only a spot lamp's slot and a point lamp only a point lamp's, so each kind has as many slots as were declared.
+- A lamp that flickers, or leaves sight for a moment, keeps its weight for about half a second.
+- A shadow that cannot be seen (a dark lamp, or one out of `reach`) gives way without a fade.
+- The director owns the shadows of its candidates: do not move them or set their strength yourself. A removed holder takes its slot with it.
+
 ## What a move does
 
 - `to` need not have declared `castShadows`. It casts after the move, and `from` casts no more.
