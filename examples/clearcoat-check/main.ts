@@ -149,7 +149,7 @@ async function main(): Promise<void> {
     check(`glass maps ${tier}`, gm.pixels > 500 && late === 0 && errors === 0, { ...gm, late, errors });
     warnings.length = 0;
     const gFull = await shot(tier, COAT_MAPS, GLASS_FULL);
-    const fullLate = late, fullErrors = errors, fullWarnings = warnings.filter(w => w.startsWith('[zorza]')).length;
+    const fullLate = late, fullErrors = errors, fullWarnings = warnings.filter(w => w.includes('a clear coat over glass is drawn without')).length;
     const gFlat = await shot(tier, { ...COAT_MAPS, normalTexture: undefined }, GLASS_FULL);
     const gf = diffImages(gFull, gFlat, W);
     // A WebGPU device with 16 textures a stage is one short of all seven maps: the coat's normal map goes, with one
