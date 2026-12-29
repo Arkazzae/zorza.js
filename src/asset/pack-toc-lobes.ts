@@ -10,7 +10,7 @@ type TextureUsage = NonNullable<TextureDesc['usage']>;
 type TextureIndex = (ref: TocTextureRef, usage: TextureUsage) => number;
 
 /** Whether a TOC material has one of the lobes' objects (pack-reader.ts asks the same before it loads this). */
-export const declaresLobe = (m: TocMaterial): boolean => !!(m.sheen || m.diffuseRoughness || m.iridescence || m.anisotropy);
+export const declaresLobe = (m: TocMaterial): boolean => 'sheen' in m || 'diffuseRoughness' in m || 'iridescence' in m || 'anisotropy' in m;
 
 const LOBE_UV_SLOTS: readonly LobeUvSlot[] = ['sheenColor', 'sheenRoughness', 'diffuseRoughness', 'iridescence', 'iridescenceThickness', 'anisotropy'];
 
