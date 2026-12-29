@@ -425,3 +425,15 @@ test('tangents without UVs are those of UVs that are all one point', () => {
     assert.deepEqual([none.indices, none.generated, none.arbitrary, none.split], [indices, 0, 4, 0]);
   }
 });
+
+test('pick reaches the mesh as given: \'posed\' is what lets a mesh that bends be picked', () => {
+  const bent: MeshInput = {
+    name: 'arm', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2],
+    joints: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], weights: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+  };
+  for (const pick of [true, 'posed'] as const) {
+    assert.equal(buildMesh({ ...bent, pick }).pick, pick);
+    assert.equal(buildMeshes({ ...bent, pick })[0].pick, pick);
+  }
+  assert.equal(buildMesh(bent).pick, undefined);
+});
