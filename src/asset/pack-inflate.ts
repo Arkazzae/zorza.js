@@ -32,10 +32,11 @@ export async function inflate(stored: Uint8Array, rawLength: number, what: strin
   return out;
 }
 
-/** The JSON of a TOC stored compressed: the u32 it starts with is its length, which bounds what is inflated. */
+/**
+ * The JSON of a TOC stored compressed: the u32 in front is its length, which bounds what is inflated. A claim past the
+ * limit, or a stored form too short to hold one, fails as data of another length does.
+ */
 export function unpackToc(stored: Uint8Array): Promise<Uint8Array> {
-  const length = stored.length > 4 ? new DataView(stored.buffer, stored.byteOffset).getUint32(0, true) : 0;
-  // 0 is also a stored form too short to hold a length.
-  if (length === 0 || length > PACK_MAX_TOC_BYTES) return Promise.reject(new PackError(`pack: unpacked TOC length ${length} is out of range`));
-  return inflate(stored.subarray(4), length, 'TOC');
+  const length = (stored[0] | stored[1] << 8 | stored[2] << 16 | stored[3] << 24) >>> 0;
+  return inflate(stored.subarray(4), Math.min(length, PACK_MAX_TOC_BYTES), 'TOC');
 }

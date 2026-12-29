@@ -95,7 +95,8 @@ function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean): Prom
     if (verify && crc32(stored) !== s.crc32) throw new PackError(`pack: section '${s.name}' checksum mismatch (corrupt data)`);
     return s.codec === 'raw' ? stored : inflate(stored, s.rawLength, `section '${s.name}'`);
   });
-  turn = done.catch(Boolean);
+  // Not the bytes: the line must not keep the last section alive.
+  turn = done.then(Boolean, Boolean);
   return done;
 }
 
