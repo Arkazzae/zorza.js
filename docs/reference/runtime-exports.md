@@ -46,9 +46,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/audio`
 
-- `AudioEngine`, `DialogueSystem`, `FORMAT_MIME`, `MusicPlayer`, `REVERB_PRESETS`, `RoomAcoustics`, `Sound`, `computeRms`
-- `createAudio`, `createDialogue`, `createMusic`, `createRooms`, `dbToGain`, `entryToDef`, `envelopeFromData`, `formatFromUrl`
-- `gainToDb`, `generateImpulse`, `mouthOpen`, `parseClipName`, `parseSprite`, `sampleEnvelope`, `scanLibrary`, `sniffFormat`
+- `AudioEngine`, `AudioListeners`, `DialogueSystem`, `FORMAT_MIME`, `MusicPlayer`, `REVERB_PRESETS`, `RoomAcoustics`, `Sound`
+- `computeRms`, `createAudio`, `createDialogue`, `createListeners`, `createMusic`, `createRooms`, `dbToGain`, `entryToDef`
+- `envelopeFromData`, `formatFromUrl`, `gainToDb`, `generateImpulse`, `mouthOpen`, `parseClipName`, `parseSprite`, `sampleEnvelope`
+- `scanLibrary`, `sniffFormat`
 
 ## `zorzajs/audio/raw`
 
