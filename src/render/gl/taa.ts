@@ -43,7 +43,7 @@ import { FEATURE_STRETCH } from '../materials.ts';
 import { variantWord } from '../forward-variants.ts';
 import type { GlPrograms } from './programs.ts';
 import type { GlRenderScene } from './scene.ts';
-import { bindVao, pointVao } from './vertex.ts';
+import { bindRow } from './vertex.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
 import {
   createViewRecord,
@@ -639,11 +639,8 @@ function buildGlTaa(
           gl.bindSampler(UNIT_HOOK_TEXTURES + t, mg.sampler);
         }
       }
-      // gl/vertex.ts bindVao's key: one vertex array per stream, layout and index format.
-      const k = (stream * 2 + l) * 2 + f;
-      if (k !== vaoKey) vaoKey = bindVao(scene, gl, layouts, l, f, stream);
+      vaoKey = bindRow(scene, gl, layouts, geo, stream, vaoKey);
       const b = g.baseVertex[geo];
-      if (scene.vaoBase[k] !== b) { pointVao(scene, gl, layouts, l, b, stream); scene.vaoBase[k] = b; }
       // A morph program reads the base too: gl_VertexID + baseVertex is WebGPU's vertex_index (morph.glsl.ts).
       if (p!.baseVertex !== null && b !== base) { base = b; gl.uniform1i(p!.baseVertex, b); }
       if (fi !== first) { first = fi; gl.uniform1ui(p!.firstInstance, fi); }

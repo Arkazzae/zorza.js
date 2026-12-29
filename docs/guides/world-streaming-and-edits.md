@@ -25,6 +25,10 @@ Since 0.9.0, when no frame comes for 100 ms (a loading screen, a stopped loop) t
 
 An app that draws on demand, such as an editor, may draw no frame after the edit is prepared. The edit then publishes by itself, so `await edit.commit()` still resolves. Since 0.9.0 it publishes at once when no frame came for 50 ms.
 
+An editable scene keeps the meshes of `createScene` in buffers of their exact size. Since 0.9.0 the meshes that edits add go into further buffers, called pages, on both backends, and nothing is moved. An empty page is freed.
+
+On WebGL 2 the first page is at least 256 KB, and later ones up to 4 MB more than asked when the scene is large. Pages are made and filled within `budgetMs`, counted at 0.7 ms a megabyte.
+
 Behind a loading screen, put what is ready into one edit. Each edit prepares its shaders and textures after the one before it, so many small edits load one after another.
 
 ### Releasing groups and sharing assets

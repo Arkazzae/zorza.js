@@ -30,7 +30,7 @@ import type { MeshNames } from './dynamic-draws.ts';
 import { createEditSlicer, frameYield } from './edit-slice.ts';
 import { leaveSceneLine, prepareInLine } from './scene-line.ts';
 import { adoptScope, createMemory, release, releaseScope, type GpuMemory } from '../gpu/resources.ts';
-import { copyArenaFree, freeRange, refill, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
+import { clonePool, copyArenaFree, freeRange, refill, type ArenaFree, type ArenaRange } from './arena-pages.ts';
 import { buildMeshArena, type MeshArena } from './meshes.ts';
 import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from './sort.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
@@ -94,10 +94,6 @@ export interface WebGpuPreparedEdit extends PreparedEdit {
   /** The rectangles written to live editable textures at the publish point, and the mip texels they refresh (edit-writes.ts). */
   readonly writes: PreparedWrites;
 }
-
-const clonePool = (p: ArenaPool): ArenaPool => ({
-  unit: p.unit, pages: p.pages.map((page) => (page === null ? null : { size: page.size, used: page.used, free: page.free.map((f) => ({ ...f })) })),
-});
 
 /**
  * The meshes `plan` adds, each written into a vertex range and an index range of the arena's pages (arena-pages.ts),

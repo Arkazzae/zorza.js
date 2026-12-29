@@ -155,14 +155,21 @@ export interface GlRenderScene {
   readonly mem: GpuMemory;
   readonly arena: MeshArena<GlBuffer>;
   /**
-   * Vertex arrays by (stream × 2 + layout) × 2 + index format (null until a draw needs one), and the base vertex each
-   * points at. Stream 0 is the arena's alone; stream k > 0 adds hookStreams[k − 1]'s attributes (bindVao).
+   * Vertex arrays by (stream × 2 + layout) × 2 + index format (null until a draw needs one), and three words per array:
+   * the base vertex, vertex slot and index slot it points at. Stream 0 is the arena's alone; stream k > 0 adds
+   * hookStreams[k − 1]'s attributes (bindRow).
    */
   readonly vaos: (WebGLVertexArrayObject | null)[];
-  readonly vaoBase: Int32Array;
+  readonly vaoAt: Int32Array;
+  /**
+   * Vertex buffers by GeometryTable.vertexSlot (page × 2 + layout): the arena's two, then the pages an editable scene's
+   * edits open (arena-pages.ts). Index pages are in arena.indexBuffers, by indexSlot.
+   */
+  readonly vertexPages: (GlBuffer | null)[];
   /**
    * The streams of the scene's hooks that read mesh vertex attributes (hook-streams.ts): each hook's per-layout buffer
-   * (null for a layout without a mesh that has them), at the slot hookSlot gives its id (slot k is stream k + 1).
+   * (null for a layout without a mesh that has them, and past those one beside each vertex page an edit wrote such a mesh
+   * into, by vertex slot), at the slot hookSlot gives its id (slot k is stream k + 1).
    */
   readonly hookStreams: readonly { readonly def: HookDef; readonly buffers: readonly (GlBuffer | null)[] }[];
   /** By hook id: its stream (1, 2, …), or 0 for a hook without attributes. */
@@ -663,7 +670,7 @@ async function fillGlScene(
 
   return {
     backend: 'webgl2', mem, arena, vaos: new Array<WebGLVertexArrayObject | null>(4 * (1 + hookStreams.length)).fill(null),
-    vaoBase: new Int32Array(4 * (1 + hookStreams.length)).fill(-1), hookStreams, hookSlot, materials, textures, textureFormats: [...formats], dynamic, lights, shadows,
+    vaoAt: new Int32Array(12 * (1 + hookStreams.length)), vertexPages: vertexBuffers.slice(0, 2), hookStreams, hookSlot, materials, textures, textureFormats: [...formats], dynamic, lights, shadows,
     clusters: clusterCode?.createGlClusters(gl, mem, lights, lightCapacity, opts.lightCulling ?? 'auto') ?? { mode: opts.lightCulling ?? 'auto' },
     layers: new Float32Array(LIGHT_LAYERS).fill(1),
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,

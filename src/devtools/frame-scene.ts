@@ -17,10 +17,10 @@ export function meshOf(scene: SceneCore, geo: number): { mesh: string | null; su
 }
 
 /** The geometry row drawn by these arguments from the arena's buffers, or -1. */
-export function geometryAt(scene: SceneCore, layout: number, indexFormat: number, firstIndex: number, baseVertex: number): number {
+export function geometryAt(scene: SceneCore, layout: number, indexFormat: number, firstIndex: number, baseVertex: number, vertexSlot = layout, indexSlot = indexFormat): number {
   const g = scene.arena.geometry;
   for (let i = 0; i < g.count; i++) {
-    if (g.firstIndex[i] === firstIndex && g.baseVertex[i] === baseVertex && g.layout[i] === layout && g.indexFormat[i] === indexFormat) return i;
+    if (g.firstIndex[i] === firstIndex && g.baseVertex[i] === baseVertex && g.layout[i] === layout && g.indexFormat[i] === indexFormat && g.vertexSlot[i] === vertexSlot && g.indexSlot[i] === indexSlot) return i;
   }
   return -1;
 }

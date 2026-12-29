@@ -17,7 +17,7 @@ import type { GlRenderScene } from './scene.ts';
 import { copyTile, createShadowCache, decideView, makeCache, splitCasters } from './shadow-cache.ts';
 import { createDepthArray, type GlShadows } from './shadows.ts';
 import { createGlTable, growGlTable, writeGlTable } from './tables.ts';
-import { bindVao, pointVao } from './vertex.ts';
+import { bindRow } from './vertex.ts';
 
 export * from '../shadow-frame.ts';
 export { shadowDepthFragmentGlsl, shadowDepthVertexGlsl } from '../../../shaders/gl/shadow.glsl.ts';
@@ -143,13 +143,8 @@ function drawCasters(scene: GlRenderScene, host: ShadowHost, v: number, part: nu
         bindMaterialTexture(UNIT_HOOK_TEXTURES + t, h.handle, mg.sampler, h.target);
       }
     }
-    const l = g.layout[geo], f = g.indexFormat[geo], key = (stream * 2 + l) * 2 + f;
-    if (key !== vaoKey) { vaoKey = key; bindVao(scene, gl, layouts, l, f, stream); }
-    const base = g.baseVertex[geo];
-    if (scene.vaoBase[key] !== base) {
-      pointVao(scene, gl, layouts, l, base, stream);
-      scene.vaoBase[key] = base;
-    }
+    const f = g.indexFormat[geo], base = g.baseVertex[geo];
+    vaoKey = bindRow(scene, gl, layouts, geo, stream, vaoKey);
     if (program!.baseVertex !== null && base !== programBase) { programBase = base; gl.uniform1i(program!.baseVertex, base); }
     if (start !== first) { first = start; gl.uniform1ui(program!.firstInstance, start); }
     const count = list.ranges?.[2 * k + 1] ?? g.indexCount[geo], from = list.ranges?.[2 * k] ?? g.firstIndex[geo];

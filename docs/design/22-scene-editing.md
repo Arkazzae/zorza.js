@@ -32,7 +32,7 @@ Validation runs synchronously as you stage calls, throwing `EngineError` without
 
 ## Sub-allocators and limits
 
-The mesh arena allocates pages per `(layout, indexFormat)` using best-fit coalescing free-lists, with each new page sized to `max(request, 256 KiB)`. Empty pages free immediately and there is no compaction in v1; growing the arena never invalidates existing render bundles.
+The mesh arena allocates pages per vertex layout and per index format using best-fit coalescing free-lists, on both backends. A new page is `max(request, 256 KiB)`; on WebGL 2, `max(request, clamp(bytes in use / 4, 256 KiB, 4 MiB))`. Empty pages free immediately and there is no compaction in v1; growing the arena never invalidates existing render bundles.
 
 `replaceMesh` preserves the mesh index, name, layout, submesh count and materials, and geometry features (morph targets are refused in v1). It updates counts, index format, quantization, bounds, live dynamic records (`rewriteUv0`), and shadow caster dirty flags.
 

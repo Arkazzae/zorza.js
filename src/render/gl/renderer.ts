@@ -82,7 +82,7 @@ import { createGlLineSet, destroyGlLineRenderer, encodeGlLines, encodeGlTopLines
 import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, GL_VOLUME_MASK, POST_BINDING } from './program-store.ts';
 import type { GlForwardProgram, GlPrograms } from './programs.ts';
 import type { GlRenderScene, GlSceneHost } from './scene.ts';
-import { bindVao, pointVao } from './vertex.ts';
+import { bindRow } from './vertex.ts';
 import type { GlPreparedEdit } from './edit-gl.ts';
 import { createDepthArray, createShadowSampler } from './shadows.ts';
 import { growGlTable, writeGlTable } from './tables.ts';
@@ -699,14 +699,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
             bindUnit(UNIT_HOOK_TEXTURES + t, h.handle, (h as { sampler?: WebGLSampler }).sampler ?? mg.sampler, h.target);
           }
         }
-        const l = g.layout[geo], f = g.indexFormat[geo], k = (stream * 2 + l) * 2 + f;
-        if (k !== vaoKey) { vaoKey = k; bindVao(scene, gl, layouts, l, f, stream); }
-        // WebGL 2 has no base vertex: the vertex array's attributes point at the geometry's first vertex instead.
-        const base = g.baseVertex[geo];
-        if (scene.vaoBase[k] !== base) {
-          pointVao(scene, gl, layouts, l, base, stream);
-          scene.vaoBase[k] = base;
-        }
+        const f = g.indexFormat[geo], base = g.baseVertex[geo];
+        vaoKey = bindRow(scene, gl, layouts, geo, stream, vaoKey);
         // A morph program reads the base too: gl_VertexID + baseVertex is WebGPU's vertex_index (morph.glsl.ts).
         if (program!.baseVertex !== null && base !== programBase) { programBase = base; gl.uniform1i(program!.baseVertex, base); }
         const fi = d[o + D_FIRST_INSTANCE];
@@ -868,7 +862,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       ea[3] = ortho ? -v[2] : 0; ea[4] = ortho ? -v[6] : 0; ea[5] = ortho ? -v[10] : 0;
       dyn.cutoff?.view(camera, h, f);
       prepareDynamicAt(dyn, scene.arena, planes, ea, scene.hasBlendedGlass, mask);
-      dyn.clusterDraws?.prepare(dyn, scene.arena.geometry, camera, w, h, mask, gl, scene.arena);
+      dyn.clusterDraws?.prepare(dyn, scene.arena.geometry, camera, w, h, mask, gl, scene);
       // Particles (src/fx/particles-gl.ts) with the final camera, after the instances their emitters may follow.
       const fx = scene.effects;
       const volumes = scene.volumes;

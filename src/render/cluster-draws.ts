@@ -36,7 +36,10 @@ interface Paged extends ClusterResidency {
 
 /** Where a paged mesh's slots are written: WebGPU's device and draw buffers, or the WebGL 2 context and arena. */
 export type ClusterDevice = GPUDevice | WebGL2RenderingContext;
-export type ClusterBuffers = Pick<DrawResources, 'vertexBuffers' | 'indexBuffers' | 'vertexPages' | 'indexPages'> | MeshArena<GlBuffer>;
+export type ClusterBuffers = Pick<DrawResources, 'vertexBuffers' | 'indexBuffers' | 'vertexPages' | 'indexPages'> | {
+  readonly arena: MeshArena<GlBuffer>;
+  readonly vertexPages: readonly (GlBuffer | null)[];
+};
 
 /** Writes `length` bytes of `source` into the vertex or index buffer of arena slot `slot`. */
 function write(device: ClusterDevice, buffers: ClusterBuffers, index: boolean, slot: number, offset: number, source: Uint8Array,
@@ -47,9 +50,10 @@ function write(device: ClusterDevice, buffers: ClusterBuffers, index: boolean, s
     device.queue.writeBuffer(buffer!, offset, source as Uint8Array<ArrayBuffer>, sourceOffset, length);
     return;
   }
-  const arena = buffers as MeshArena<GlBuffer>;
+  const gl = buffers as Extract<ClusterBuffers, { arena: unknown }>;
+  const buffer = (index ? gl.arena.indexBuffers : gl.vertexPages)[slot];
   // The copy target leaves vertex arrays' bindings alone.
-  device.bindBuffer(device.COPY_WRITE_BUFFER, (index ? arena.indexBuffers : arena.vertexBuffers)[slot]!.handle);
+  device.bindBuffer(device.COPY_WRITE_BUFFER, buffer!.handle);
   device.bufferSubData(device.COPY_WRITE_BUFFER, offset, source, sourceOffset, length);
   device.bindBuffer(device.COPY_WRITE_BUFFER, null);
 }
