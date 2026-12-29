@@ -86,9 +86,9 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| 87-1 Screen-space reflections | A | partial | [Passes and CPU twin](../../examples/support/ssr/ssr-math.ts) exist outside the engine; no setting, inputs or probe fallback. |
+| 87-1 Screen-space reflections | A | partial | [`screenReflections`](../../src/screen-effects/index.ts) on WebGPU, a miss keeps the environment; [the page](../../examples/screen-effects-check/main.ts) passes. The cost table is open; WebGL 2 refuses it by name. |
 | 87-2 Water reflections selectable on their own | A | done | [The chain page](../../examples/pass-chain-check/main.ts) turns water reflections off alone; [the water page](../../examples/water-check/main.ts) passes on both backends. |
-| 87-3 GTAO with a world radius | A | absent | The forward pass writes no [normal or ambient target](../../src/render/forward-pass.ts). |
+| 87-3 GTAO with a world radius | A | partial | [`ambientOcclusion`](../../src/screen-effects/index.ts), radius in world units, ambient light only; [the page](../../examples/screen-effects-check/main.ts) passes. The cost table is open; WebGPU only. |
 | 87-4 FXAA | A | done | [The antialias page](../../examples/antialias-check/main.ts): nearer the reference, equal to its CPU twin, on both backends. |
 | 87-5 SSAO evaluation | B | partial | [`contactLighting`](../../src/materials/interior.ts) is the candidate; it is not compared with GTAO. |
 | 87-6 SMAA | B | done | [The antialias page](../../examples/antialias-check/main.ts): nearer the reference than FXAA, equal to its CPU twin, on both backends. |
