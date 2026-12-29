@@ -17,8 +17,8 @@ The `Scene` that `engine.createScene` returns: its instances, mesh picking, scen
 | `volumes` | `NamedObjects<Volume>` | Move a density box with `scene.volumes.smoke.position.set(x, y, z)` or upload density with `scene.volumes.smoke.write(bytes, region?)`. See [Volumetric media](volumes-and-atmosphere.md#volumetric-media). |
 | `lights`, `addLight(desc)`, `setLayerIntensity(layer, value)` | `scene.lights.sun.intensity = 2` | [Light updates](../../guides/lights-and-shadows.md) by name or list index. `addLight` returns a `Light`. Call `light.remove()` to free its slot. Layers range from 0 to 7. |
 | `allocateJoints`, `freeJoints`, `joints`, `markJoints` | joint buffer management | 12 floats (3×4 row-major) per joint |
-| `pick`, `pickBytes` | `(ray, hit: MeshHit) => boolean`, `number` | Nearest triangle of a mesh with `pick` along a ray; CPU bytes held for it. See [Mesh picking](#mesh-picking) |
-| `pickAll` | `(ray, hits: MeshHit[], mask?) => number` | From 0.9.0: every such triangle, nearest first. See [Mesh picking](#mesh-picking) |
+| `pick`, `pickBytes` | `(ray, hit: MeshHit, mask?, maxDistance?) => boolean`, `number` | Nearest triangle of a mesh with `pick` along a ray; CPU bytes held for it. See [Mesh picking](#mesh-picking) |
+| `pickAll` | `(ray, hits: MeshHit[], mask?, maxDistance?) => number` | From 0.9.0: every such triangle, nearest first. See [Mesh picking](#mesh-picking) |
 | `createLines` | `(desc: LinesDesc, options?: LineSetOptions) => LineSet` | World-space points, segments or a strip drawn at sizes in output pixels (`SceneOptions.lines`). See [Points and lines](#points-and-lines) |
 | `createGuides` | `(options?: GuidesOptions) => Promise<Guides>` | Grid, axes, bounds, frusta, light shapes, skeletons and normals (`SceneOptions.lines`). See [Guides](#guides) |
 | `pickLines` | `(camera, viewport, cx, cy, hit: PrimitiveHit, slop?) => boolean` | The point or segment of a pickable set under a cursor in output pixels. See [Points and lines](#points-and-lines) |
@@ -264,12 +264,17 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 ```
 
-- The scene copies only the pickable meshes, while it loads: positions (12 B per vertex), uv0 (4 B per vertex), indices (2 B each, 4 B above 65,536 vertices), a bounding volume hierarchy over the triangles (about 12 B per triangle) and 40 B per static placement that uses them. `scene.pickBytes` reports the total. A scene without pickable meshes holds nothing, and its `pick` throws `EngineError`.
+- The scene copies only the pickable meshes, while it loads. A scene without pickable meshes holds nothing, and its `pick` throws `EngineError`.
+- A copy holds positions (6 B per vertex, the mesh's own 16-bit ones), uv0 (4 B per vertex), indices (2 B each, 4 B above 65,536 vertices) and a hierarchy over the triangles (about 12 B per triangle). A mesh that deforms under `'posed'` keeps positions of 12 B.
+- Each static placement of a pickable mesh takes 40 B, and about 40 B more in the hierarchy over the placements. `scene.pickBytes` reports the total.
 - A pickable mesh is static, or rigid parts stored as joints: a skinned mesh in which every vertex of a triangle follows one joint at full weight, which is how the packer stores animated and selected (`--node`) nodes. The ray meets each part where its joint puts it, at the instance's `jointOffset`. A mesh that deforms or has morph targets needs `pick: 'posed'`, else `createScene` fails with `EngineError`, as it does for an invalid index buffer.
 - From 0.9.0, `pick: 'posed'` hits a mesh where skinning and morph targets put it now: morph weights first, then the blend of the joint matrices. The picker also keeps rest positions, joints, weights and position deltas (6 B per vertex and target).
 - With `'posed'`, a ray that misses the bounds of the pose poses nothing. Otherwise the pick poses every vertex of that instance on the CPU and tests every triangle. One instance of 10,000 vertices and 20,000 triangles took about 0.5 ms on a desktop CPU under load, a preliminary figure. Meshes that are static or rigid parts keep their hierarchy, also with `'posed'`.
-- `scene.pickAll(ray, hits, mask?)` writes every hit into `hits`, records made by `createMeshHit`, nearest first, and returns how many there are. A number above `hits.length` means that only the nearest `hits.length` were kept. A triangle is one hit, so a ray through a shared edge can hit two. The entries of the array are reordered, and those past the count are reset. It allocates only for an array longer than any before.
-- Scene edits are followed: an added mesh with `pick: true` can be picked once its edit publishes, and a released one no longer. The scene must have had at least one pickable mesh in `createScene`. Static placements added by an edit are not picked.
+- From 0.9.0, uv0 is kept only for a mesh whose uv0 varies. With `SceneOptions.pickUv: false` none is kept, and `hit.uv` is 0, 0.
+- From 0.9.0, `pick(ray, hit, mask, maxDistance)` and `pickAll(ray, hits, mask, maxDistance)` take only hits with `t` below `maxDistance`. Pass `0xffffffff` as `mask` to see everything. A short ray also costs less.
+- `scene.pickAll(ray, hits, mask?)` writes every hit into `hits`, records made by `createMeshHit`, nearest first, and returns how many there are. A number above `hits.length` means that only the nearest `hits.length` were kept.
+- For `pickAll` a triangle is one hit, so a ray through a shared edge can hit two. The entries of the array are reordered, and those past the count are reset. It allocates only for an array longer than any before.
+- Scene edits are followed: an added mesh with `pick: true` can be picked once its edit publishes, and a released one no longer. The scene must have had at least one pickable mesh in `createScene`. From 0.9.0 static placements that an edit adds are picked too, with the number `addStatics` gave as `hit.staticIndex`, until an edit removes them.
 - From 0.9.0, a model of `createScene({ models })` takes `pick` on its entry, for every mesh of it: `{ ...hero, pick: 'posed' }`. A hit names the object that `scene.add` returned.
 - `MeshHit` (`createMeshHit()`, cleared manually with `resetMeshHit(hit)`) says what was hit:
   - `object` is the Instance, or null for a static, a bulk instance or a miss.
@@ -283,7 +288,8 @@ canvas.addEventListener('pointerdown', (e) => {
   - A miss resets it to `t = Infinity` and `mesh = -1`.
 - Instances are placed as they are drawn, with per-axis scale and mirrors (`MeshDesc.stretch`). A pick reads the transforms as they are now, so it sees pose changes, visibility changes and removal at once. Attached children are where the last frame put them.
 - Both sides of every triangle count, whatever the material culls. Hidden instances and hits behind the ray origin do not.
-- The test runs on the CPU, so it gives the same answer on every backend, and allocates nothing. It visits every instance of the pickable meshes, and walks each one's hierarchy, nearest boxes first, so it tests only the few triangles near the ray even on a large mesh.
+- The test runs on the CPU, so it gives the same answer on every backend, and allocates nothing. From 0.9.0 it finds static placements through a hierarchy over them, so their number matters little. It visits every dynamic instance of the pickable meshes and rejects most by a sphere. Each instance left walks its mesh's hierarchy, nearest boxes first.
+- From 0.9.0, publishing an edit that adds many placements, or removes many, builds the hierarchy over them again. That is work of that frame, a few milliseconds for 10,000 placements.
 
 ## Groups and tags
 

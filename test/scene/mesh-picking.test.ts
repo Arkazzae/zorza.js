@@ -172,8 +172,7 @@ test('mesh picking: the triangle and submesh name the index range in MeshDesc.in
   };
   const inst = slots(4, false);
   put(inst, 1, 0x101, 0, [0, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
-  const positions = (m: MeshDesc): Float32Array => createMeshPicker({ meshes: [m] }, { meshes: [0] }).meshes[0]!.positions;
-  const p = positions(box);
+  const p = decodeVertices('static', box.vertices, box.vertexCount, box.aabbMin, box.aabbMax, box.uvMin, box.uvMax).positions;
   for (const m of [box, shifted]) {
     const picker = createMeshPicker({ meshes: [m] }, { meshes: [0] });
     const rng = createRng(3);
@@ -208,7 +207,7 @@ test('mesh picking: options are checked, and only the meshes that take part are 
   const both = createMeshPicker({ meshes: [box, other] }, { meshes: ['box', 'other'] });
   const pm = one.meshes[0]!;
   const [tree] = pm.trees;
-  const copy = 12 * box.vertexCount + 4 * box.vertexCount + 2 * (box.indices.byteLength / 2) + 4 * 3 + 64
+  const copy = 6 * box.vertexCount + 4 * box.vertexCount + 2 * (box.indices.byteLength / 2) + 4 * 3 + 64
     + pm.submeshFirst.byteLength + pm.sources.byteLength + tree.nodes.byteLength + tree.links.byteLength + tree.order.byteLength;
   // 42 triangles: 6 leaves (five of 8, one of 2) and 5 inner nodes, 32 B each, and 4 B per triangle of order.
   assert.equal(tree.nodes.byteLength + tree.links.byteLength + tree.order.byteLength, 11 * 32 + 42 * 4);

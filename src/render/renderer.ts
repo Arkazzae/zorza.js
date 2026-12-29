@@ -434,6 +434,11 @@ export interface SceneOptions {
    */
   lines?: boolean;
   /**
+   * False: the picking copies keep no uv0, and MeshHit.uv is 0, 0. Saves 4 B a vertex of the pickable meshes.
+   * Default true. From 0.9.0.
+   */
+  pickUv?: boolean;
+  /**
    * Hooks of `hooks` the scene's line sets may name (LineSetOptions.hook; line-hooks.ts): each a vertex hook without a
    * surface function, attributes, instance fields or textures. Their line pipelines are made while the scene loads,
    * beside the others. Needs `lines`.

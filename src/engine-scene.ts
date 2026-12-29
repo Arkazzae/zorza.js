@@ -286,11 +286,11 @@ export function wrapScene(
       if (st !== null) markJoints(st.internal, first, count);
     },
     // The picker before the module: a scene without pickable meshes loaded neither.
-    pick(ray, hit, mask) {
-      return st !== null && (picker === null ? noPicker() : meshPicking!.pickScene(picker, st, objects, blocks, ray, hit, mask));
+    pick(ray, hit, mask, maxDistance) {
+      return st !== null && (picker === null ? noPicker() : meshPicking!.pickScene(picker, st, objects, blocks, ray, hit, mask, maxDistance));
     },
-    pickAll(ray, hits, mask) {
-      return st === null ? 0 : picker === null ? noPicker() : meshPicking!.pickAllInScene(picker, st, objects, blocks, ray, hits, mask);
+    pickAll(ray, hits, mask, maxDistance) {
+      return st === null ? 0 : picker === null ? noPicker() : meshPicking!.pickAllInScene(picker, st, objects, blocks, ray, hits, mask, maxDistance);
     },
     get pickBytes() { return (st && picker?.bytes) || 0; },
     createGuides(options) {

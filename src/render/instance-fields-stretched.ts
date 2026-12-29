@@ -75,6 +75,3 @@ const BOTH: BothFlows = {
     writeRegion(region, 0, fl.layout, fl.values, ratios, fl.rangeFirst, fl.rangeEnd);
   },
 };
-
-
-

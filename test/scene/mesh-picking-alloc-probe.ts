@@ -1,7 +1,7 @@
 // Run by mesh-picking.test.ts in a process of its own: a pick over statics and stretched, mirrored dynamic
 // instances allocates nothing, hit or miss.
 
-import { createMeshHit, createMeshPicker, pickAll, pickMeshes } from '../../src/scene/mesh-picking.ts';
+import { createMeshHit, createMeshPicker, pickAll, pickMeshes, syncPickMeshes } from '../../src/scene/mesh-picking.ts';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
 import { pickBox } from './pick-box.ts';
 import type { Many } from '../../src/scene/many.ts';
@@ -77,3 +77,19 @@ checkFrameAllocations('posed pick', frames => {
     pickAll(posed, ray, inst, hits, 0xffffffff, null);
   }
 }, 4);
+
+// Placements through their tree, one removed and some outside it as an edit leaves them, with a greatest distance.
+const level = createMeshPicker({ meshes: [box], statics: Array.from({ length: 300 }, (_, i) => ({ mesh: 0, position: [(i % 20) * 3 - 30, 0, ((i / 20) | 0) * 3] })) }, { meshes: [0] });
+syncPickMeshes(level, {
+  addMeshes: { first: 1, descs: [] }, replaceMeshes: [], updateMeshes: [], release: { meshes: [] },
+  addStatics: { first: 300, descs: [{ mesh: 0, position: [-30, 4, 0] }] }, removeStatics: [7],
+}, [0]);
+let levelHits = 0;
+checkFrameAllocations('tree pick', frames => {
+  for (let k = 0; k < frames; k++) {
+    ray[0] = (k % 64) - 32;
+    if (pickMeshes(level, ray, inst, hit, 1, 30)) levelHits++;
+    pickAll(level, ray, inst, hits, 0xffffffff, null, 30);
+  }
+}, 4);
+if (levelHits === 0) throw new Error('probe: no hit through the tree');

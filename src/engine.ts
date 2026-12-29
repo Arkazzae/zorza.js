@@ -387,9 +387,10 @@ export interface Scene {
    * instances of the meshes that say `pick: true`. Writes it to hit (createMeshHit) and
    * returns whether there was one; hit.object is the object of scene.add that was hit, or null (hit.block and
    * blockIndex name an instance of addMany, hit.sourceNode and sourceInstance an imported instanced copy). Allocation-free. Instances are tested where their transforms are now, attached children where the last
-   * frame put them. Throws in a scene where no mesh says `pick: true`; false once the scene is destroyed.
+   * frame put them. Throws in a scene where no mesh says `pick: true`; false once the scene is destroyed. From 0.9.0
+   * statics placed by scene edits are among them, and only hits with t below `maxDistance` count (default all).
    */
-  pick(ray: ArrayLike<number>, hit: MeshHit, mask?: number): boolean;
+  pick(ray: ArrayLike<number>, hit: MeshHit, mask?: number, maxDistance?: number): boolean;
   /**
    * From 0.9.0. Every triangle along the ray that pick could hit, nearest first, written into `hits` (createMeshHit
    * each). Returns how many there are: more than hits.length means only the nearest hits.length were kept. The entries
@@ -399,7 +400,7 @@ export interface Scene {
    * const found = scene.pickAll(ray, hits);
    * for (let i = 0; i < Math.min(found, hits.length); i++) use(hits[i]);
    */
-  pickAll(ray: ArrayLike<number>, hits: MeshHit[], mask?: number): number;
+  pickAll(ray: ArrayLike<number>, hits: MeshHit[], mask?: number, maxDistance?: number): number;
   /** CPU bytes picking holds: 0 in a scene where no mesh says `pick: true`. */
   readonly pickBytes: number;
   /**
@@ -914,7 +915,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       pickMeshes ? import('./scene/mesh-picking.ts') : null,
       sceneOptions?.lines === true ? import('./scene/line-picking.ts') : null,
     ]) : [null, null];
-    const picker = meshPicking !== null ? meshPicking.createMeshPicker(content) : null;
+    const picker = meshPicking !== null ? meshPicking.createMeshPicker(content, undefined, sceneOptions?.pickUv) : null;
     // Scene edits' code (engine-edits.ts) likewise, only for an editable scene; its backend loads its applier.
     if (sceneOptions?.editable === true && editing === null) {
       const edits = await import('./engine-edits.ts');

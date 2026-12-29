@@ -141,9 +141,7 @@ async function main() {
     // The two quantise their vertices over different boxes, so an edge pixel or two may differ.
     const d = diffImages(actual.pixels, reference.pixels, width, 8);
     check(`${how}: the picture is the baked one's`, d.pixels <= 40, { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });
-    // A static an edit adds is not picked (no scene.add object), as documented; instances and build statics are.
-    const from = how === 'edit' ? 1 : 0;
-    check(`${how}: picking meets the stretched surfaces`, actual.picks.slice(from).every((t, i) => t > 0 && Math.abs(t - reference.picks[i + from]) < 0.01), { got: actual.picks.join(), want: reference.picks.join() });
+    check(`${how}: picking meets the stretched surfaces`, actual.picks.every((t, i) => t > 0 && Math.abs(t - reference.picks[i]) < 0.01), { got: actual.picks.join(), want: reference.picks.join() });
   }
   const resolved = await render('fields', true);
   if (resolved === null) harness.stats.taaSkipped = true;
