@@ -170,7 +170,7 @@ export const PostStruct = defineStruct('Post', [
   // x adaptation rate towards brighter (1/s), y towards darker, z frame dt (s), w the strength of zorzajs/tone's meter
   ['adapt', 'vec4f'],
   // depth of field: x CoC at infinity (half-res px), y focus distance / near plane, z largest radius (half-res px);
-  // w: the centre weight of zorzajs/tone's meter. writePostUniforms writes neither of the two spare floats.
+  // w: the centre weight of zorzajs/tone's meter. Who owns the floats writePostUniforms leaves alone: post-floats.ts.
   ['dof', 'vec4f'],
 ]);
 

@@ -14,15 +14,14 @@ import { createBufferWithData } from '../gpu/resources-webgpu.ts';
 import { addFrameHook } from './frame-hooks.ts';
 import { SCREEN_PARAMS_GROUP } from './hook-core.ts';
 import type { PostChain } from './post-chain.ts';
-import { PostStruct } from './post-settings.ts';
+import { postFloat } from './post-floats.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { checkScreenHookCompiles, composeScreenHook, OUTPUT_ENTRY_ANCHOR, type ScreenHookDef } from './screen-hooks.ts';
 import type { SceneScreen } from './screen-output.ts';
-import { f32Index } from './struct-layout.ts';
 import type { FilmDef, FilmHalf, MeterValues } from './tone-shared.ts';
 
 const FRAGMENT = 2;
-const STRENGTH = f32Index(PostStruct, 'adapt') + 3, CENTER = f32Index(PostStruct, 'dof') + 3;
+const STRENGTH = postFloat('adapt.w'), CENTER = postFloat('dof.w');
 
 /** post-exposure-pass.ts's own layout, which the cache holds under this name: its bind groups serve both pipelines. */
 function meterLayout(cache: PipelineCache): GPUBindGroupLayout {

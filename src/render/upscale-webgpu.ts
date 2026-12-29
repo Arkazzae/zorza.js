@@ -79,9 +79,6 @@ const P_SCENE_UV = f32Index(PostStruct, 'sceneUv');
 const P_SCENE_SIZE = f32Index(PostStruct, 'sceneSize');
 const P_MISC = f32Index(PostStruct, 'misc');
 const P_BLOOM = f32Index(PostStruct, 'bloom');
-// The w of adapt and of dof, unused by the stock texts: the raster over the output, for depth of field's lookup.
-const P_RASTER_X = f32Index(PostStruct, 'adapt') + 3;
-const P_RASTER_Y = f32Index(PostStruct, 'dof') + 3;
 
 const VELOCITY_FORMAT: GPUTextureFormat = 'rgba16float';
 const MOTION_ALONE = `  return vec4f(min(motion.x, ${float(TAA_INVALID_VELOCITY)}), motion.y, 0.0, 0.0);`;
@@ -121,8 +118,8 @@ export function materialBias(scale: number): number {
 export function upscaleDofWgsl(): string {
   return editText(dofWgsl, [
     ['  let hi = vec2i(post.sceneSize.zw) - 1;\n  let p = vec2i(floor(suv * post.sceneSize.xy - 0.5));',
-      '  let raster = vec2f(post.adapt.w, post.dof.w) * post.sceneSize.zw;\n  let hi = vec2i(raster) - 1;\n  let p = vec2i(floor(v.uv * raster - 0.5));', 1],
-  ], 'upscale: depth of field');
+      '  let hi = vec2i(rect.xy) - 1;\n  let p = vec2i(floor(v.uv * rect.xy - 0.5));', 1],
+  ], 'upscale: depth of field') + '\n// UPSCALE_PARAMS rect: the raster, the output.\n@group(0) @binding(6) var<uniform> rect: vec4f;\n';
 }
 
 /**
@@ -412,7 +409,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
   };
 
   /** From here on the frame is at output size: the targets' rectangle, the post uniform, depth of field's depth. */
-  const toOutput = (encoder: GPUCommandEncoder, t: RenderTargets, rw: number, rh: number): void => {
+  const toOutput = (encoder: GPUCommandEncoder, t: RenderTargets): void => {
     postData.set(post.f32);
     postData[P_SCENE_UV] = ow / t.width; postData[P_SCENE_UV + 1] = oh / t.height;
     postData[P_SCENE_UV + 2] = ow >= t.width ? 1 : (ow - 0.5) / t.width;
@@ -422,7 +419,6 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     const bloom = post.bloom;
     postData[P_BLOOM + 2] = Math.min(1, (0.5 * ow) / Math.max(1, bloom?.width ?? 1)) / t.width;
     postData[P_BLOOM + 3] = Math.min(1, (0.5 * oh) / Math.max(1, bloom?.height ?? 1)) / t.height;
-    postData[P_RASTER_X] = rw / ow; postData[P_RASTER_Y] = rh / oh;
     device.queue.writeBuffer(outputPost, 0, postData.buffer, 0, PostStruct.size);
     // The passes before this one read the raster's values; the copy runs between them and the rest.
     encoder.copyBufferToBuffer(outputPost, 0, post.buffer, 0, PostStruct.size);
@@ -434,7 +430,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
         dofColor = dof.sceneView;
         dofGroup = device.createBindGroup({ label: 'upscale dof', layout: dofLayout, entries: [
           { binding: 0, resource: { buffer: post.buffer } }, { binding: 1, resource: dof.sceneView! },
-          { binding: 2, resource: dof.depthView! }, { binding: 3, resource: dof.sampler },
+          { binding: 2, resource: dof.depthView! }, { binding: 3, resource: dof.sampler }, { binding: 6, resource: { buffer: params } },
         ] });
         dof.groups[0] = dofGroup;
       }
@@ -518,7 +514,9 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     if (!control && handle.unmarked !== true) reactive.encode(encoder, depth, rw, rh);
     // A background picture stays where it is on screen (background-common.ts lock).
     up.scene?.dynamic.sky?.lock(up.reproject);
+    data[UP_RECT] = rw; data[UP_RECT + 1] = rh; data[UP_RECT + 2] = ow; data[UP_RECT + 3] = oh;
     if (control) {
+      device.queue.writeBuffer(params, 0, data.buffer, 0, UPSCALE_PARAMS.size);
       // The prepared views' resolve, as a native temporal texture view runs it: Catmull-Rom below full scale, depth
       // history, the views' current weight (9w / (4 + 5w) of taaBlend).
       const scale = rw < ow;
@@ -538,7 +536,6 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     } else {
       const fresh = up.reset || !valid;
       const d = data;
-      d[UP_RECT] = rw; d[UP_RECT + 1] = rh; d[UP_RECT + 2] = ow; d[UP_RECT + 3] = oh;
       d[UP_PREV] = fresh ? rw : last.rw; d[UP_PREV + 1] = fresh ? rh : last.rh; d[UP_PREV + 2] = ow; d[UP_PREV + 3] = oh;
       d[UP_JITTER] = up.jitterX; d[UP_JITTER + 1] = up.jitterY; d[UP_JITTER + 2] = last.jx; d[UP_JITTER + 3] = last.jy;
       d[UP_BLEND] = historyLimit(post.settings.taaBlend); d[UP_BLEND + 1] = fresh ? 1 : 0;
@@ -561,7 +558,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     last.rw = rw; last.rh = rh; last.jx = up.jitterX; last.jy = up.jitterY;
     up.reset = false;
     up.frames++;
-    toOutput(encoder, t, rw, rh);
+    toOutput(encoder, t);
     // The bias is this frame's alone: the uniform was uploaded with it, and the views that share the array write no bias.
     r.frame.f32[F_JITTER + 2] = 0;
   };
@@ -672,6 +669,7 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
       { binding: 1, visibility: FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 2, visibility: FRAGMENT, texture: { sampleType: 'depth' } },
       { binding: 3, visibility: FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 6, visibility: FRAGMENT, buffer: { type: 'uniform' } },
     ]);
     const dofPrefilter = (): Promise<GPURenderPipeline> => {
       const module = shaderModule(cache, 'post.upscale.dof', upscaleDofWgsl());

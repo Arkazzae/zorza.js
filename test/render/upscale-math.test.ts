@@ -144,6 +144,6 @@ test('the upscaler\'s velocity and depth-of-field texts are edits; the stock tex
   assert.ok(velocityDepthWgsl(velocityDrawWgsl).includes('motion.y, in.was.z / in.was.w, 0.0)'));
   assert.equal(velocityWgsl.includes('prev.z / prev.w'), false);
   assert.equal(velocityDrawWgsl.includes('in.was.z'), false);
-  assert.ok(upscaleDofWgsl().includes('post.adapt.w, post.dof.w'));
+  assert.ok(upscaleDofWgsl().includes('rect.xy') && upscaleDofWgsl().includes('@binding(6) var<uniform> rect'));
   assert.equal(dofWgsl.includes('post.adapt.w'), false);
 });
