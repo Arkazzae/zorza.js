@@ -9,9 +9,9 @@
 // never allocates. Slot and generation share those bits, and each owner picks
 // the split from the most slots it will ever need (handleSplit): a scene from
 // SceneOptions.maxInstances, anchors and animation instances from
-// MAX_SMALL_SLOTS, a physics world from the largest of its body, collider and
-// joint capacities (its slots start at 0, so it passes the largest slot
-// index); audio voices use 10 slot bits (src/audio/voice.ts). handleSplit uses
+// MAX_SMALL_SLOTS (handle-slots.ts), a physics world from the largest of its
+// body, collider and joint capacities (its slots start at 0, so it passes the
+// largest slot index); audio voices use 10 slot bits (src/audio/voice.ts). handleSplit uses
 // integer arithmetic only (no Math.log2 or **), so the deterministic physics
 // module (ARCHITECTURE §12) gets the same split in every JavaScript engine.
 //
@@ -39,8 +39,6 @@ import { EngineError } from './assert.ts';
 export const HANDLE_BITS = 30;
 /** Default for the most scene instances alive at once (SceneOptions.maxInstances). */
 export const DEFAULT_MAX_INSTANCES = 65535;
-/** Slots of the small handle spaces (anchors, animation instances): 16 slot bits, 14 generation bits. */
-export const MAX_SMALL_SLOTS = 65535;
 
 export interface HandleSplit {
   /** Bits of the slot index: slots 0 … 2^slotBits − 1, slot 0 never handed out. */
@@ -61,13 +59,4 @@ export function handleSplit(maxSlots: number): HandleSplit {
   if (!(maxSlots >= 1 && maxSlots <= MAX_HANDLE_SLOTS)) throw new EngineError(`handles: ${maxSlots} slots is outside 1 … 16 777 215`);
   const slotBits = 32 - Math.clz32(Math.ceil(maxSlots));
   return { slotBits, genLimit: (1 << (HANDLE_BITS - slotBits)) - 1 };
-}
-
-/** Split of the small handle spaces: 65 535 slots, generations repeat after 16 383 reuses. */
-export const SMALL_SPLIT = handleSplit(MAX_SMALL_SLOTS);
-export const SMALL_SLOT_MASK = (1 << SMALL_SPLIT.slotBits) - 1;
-
-/** The generation after `gen` in a space whose generations end at genLimit (skips 0). */
-export function nextGeneration(gen: number, genLimit: number): number {
-  return gen >= genLimit ? 1 : gen + 1;
 }

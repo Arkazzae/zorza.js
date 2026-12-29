@@ -17,7 +17,7 @@
 // Anchor handles have the shape of every handle (src/core/handle.ts).
 // applyAnchorElements is the optional DOM helper.
 
-import { nextGeneration, SMALL_SLOT_MASK, SMALL_SPLIT } from '../core/handle.ts';
+import { nextGeneration, SMALL_SLOT_MASK, SMALL_SPLIT } from '../core/handle-slots.ts';
 import { fail } from '../core/assert.ts';
 
 export const ANCHOR_FIELDS = 4;

@@ -2,7 +2,8 @@
 // arrays hold the water handles, properties and immersion flags for rollback.
 
 import { assertFiniteArray, fail } from '../core/assert.ts';
-import { handleSplit, nextGeneration } from '../core/handle.ts';
+import { handleSplit } from '../core/handle.ts';
+import { nextGeneration } from '../core/handle-slots.ts';
 import { BoundedSubmersion } from './bounded-submersion.ts';
 import { EVENT_WATER_ENTER, EVENT_WATER_EXIT, type EventQueue } from './events.ts';
 import { heightfieldShape, type HeightfieldData } from './heightfield.ts';
