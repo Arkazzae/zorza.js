@@ -129,3 +129,7 @@ One round on the distance of the detector's samples and its thresholds (`shaders
 | Distance 2 always, continuous thresholds | 0.202 / +16 % | 0.220 / +12 % | 0.139 / +9 % | 0.088 / +9 % | as committed |
 
 The committed setting stays: a leftover that lasts a few frames after a cut costs less than a still portal that is always worse, and at every frame it is below what a TAA canvas view leaves (0.644, 0.582, 0.457, 0.312).
+
+## Later gain: merged tiles that meet
+
+Static merging quantises positions again over the bounds of each chunk, so tiles that share their `ranges` meet only with `merge: false`, at a draw each ([recipe](../guides/custom-meshes.md#tiles-that-meet)). Merging on one lattice for the whole scene would let merged tiles meet. It is not built: it changes the encoding of every merged mesh.
