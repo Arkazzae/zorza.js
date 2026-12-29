@@ -357,23 +357,26 @@ export class DecalPool {
     }
     // Only a change of the pose moves the decal in its parent: another one would read back what follow() rounded.
     const moves = attaching || d.position !== undefined || d.rotation !== undefined || d.normal !== undefined || d.size !== undefined;
-    if (e.parent !== null && moves) this.bind(e, attaching);
+    if (e.parent !== null && moves) this.bind(e, d, attaching);
     e.stale = true;
   }
 
   /** Writes the entry's world pose into the parent's frame. */
-  private bind(e: Entry, attaching: boolean): void {
+  private bind(e: Entry, d: DecalChange, attaching: boolean): void {
     const p = e.pose;
     e.hidden = this.parentPose(e.parent!, p) === 0;
-    // A parent scaled to nothing has no frame to write into: an attached decal keeps the place it had, and one
-    // attached now takes its pose as given at scale 1.
-    const flat = p[3] === 0 || p[8] === 0 || p[9] === 0 || p[10] === 0;
-    if (flat && !attaching) return;
-    turn(e.local, 0, e.position[0] - p[0], e.position[1] - p[1], e.position[2] - p[2], -p[4], -p[5], -p[6], p[7]);
-    for (let i = 0; i < 3; i++) e.local[i] /= p[3] * p[8 + i] || 1;
-    times(e.local, 3, -p[4], -p[5], -p[6], p[7], e.rotation[0], e.rotation[1], e.rotation[2], e.rotation[3]);
+    // A parent scaled to nothing has no frame to read the world pose back from: only what is given is written, as at
+    // scale 1, and the rest keeps the place it had. A decal attached now takes its whole pose as given.
+    const flat = p[3] === 0 || p[8] === 0 || p[9] === 0 || p[10] === 0, all = attaching || !flat;
+    if (all || d.position !== undefined) {
+      turn(e.local, 0, e.position[0] - p[0], e.position[1] - p[1], e.position[2] - p[2], -p[4], -p[5], -p[6], p[7]);
+      for (let i = 0; i < 3; i++) e.local[i] /= p[3] * p[8 + i] || 1;
+    }
+    if (all || d.rotation !== undefined || d.normal !== undefined) times(e.local, 3, -p[4], -p[5], -p[6], p[7], e.rotation[0], e.rotation[1], e.rotation[2], e.rotation[3]);
     // The box keeps its shape: the parent's uniform scale resizes it, a per-axis one only moves it.
-    for (let i = 0; i < 3; i++) e.local[7 + i] = e.size[i] / (Math.abs(p[3]) || 1);
+    if (all || d.size !== undefined) for (let i = 0; i < 3; i++) e.local[7 + i] = e.size[i] / (Math.abs(p[3]) || 1);
+    // The world pose still holds what was given: the next follow derives it from the parent again.
+    if (flat) e.pose[0] = NaN;
   }
 
   /** The world pose of an attached entry from its parent's, if that moved. False: the parent is gone. */

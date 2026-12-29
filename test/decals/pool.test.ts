@@ -318,13 +318,49 @@ test('a parent scaled to nothing leaves an attached decal its place in the paren
   d.set({ opacity: 0.5 });
   d.set({ position: [3, 0, 0] });
   p.prepare(camera(), 2);
+  assert.equal(p.data[2], 0, 'a change does not draw it at its full size');
   // Attached while the parent is nothing: the pose given is the one at scale 1.
   const late = p.add({ material: 0, position: [0, 2, 0], normal: [0, 0, 1], size: [1, 1, 1], parent });
   p.prepare(camera(), 3);
   pose[3] = 1;
   p.prepare(camera(), 4);
-  near(local(p, 0, [0.5, 0, 0]), [0, 0, 0]);
+  // What was given while the parent was nothing counts as at scale 1.
+  near(local(p, 0, [3, 0, 0]), [0, 0, 0]);
   near(local(p, 1, [0, 2, 0]), [0, 0, 0]);
   near(local(p, 1, [0.5, 2, 0]), [1, 0, 0]);
   assert.equal(late.alive, true);
+});
+
+test('what set gives while the parent is at scale 0 holds when it has a scale again, and nothing is drawn meanwhile', () => {
+  const pose = [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1];
+  const parent = {} as Instance;
+  const p = pool(8, (_, out) => { out.set(pose); return 1; });
+  const d = p.add({ material: 0, position: [0, 2, 0], normal: [0, 0, 1], size: [1, 1, 1], parent });
+  p.prepare(camera(), 0);
+  assert.equal(p.data[2], 0, 'attached to a parent at scale 0');
+  d.set({ size: [2, 2, 2] });
+  p.prepare(camera(), 1);
+  assert.equal(p.data[2], 0);
+  pose[3] = 1;
+  p.prepare(camera(), 2);
+  near(local(p, 0, [0, 2, 0]), [0, 0, 0]);
+  near(local(p, 0, [1, 2, 0]), [1, 0, 0]);
+});
+
+test('position and size given in one call hold on a parent that is flat on one axis', () => {
+  const pose = [0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1];
+  const parent = {} as Instance;
+  const p = pool(8, (_, out) => { out.set(pose); return 1; });
+  const d = p.add({ material: 0, position: [0, 2, 0], normal: [0, 0, 1], size: [1, 1, 1], parent });
+  p.prepare(camera(), 0);
+  pose[9] = 0;
+  p.prepare(camera(), 1);
+  d.set({ position: [3, 4, 0], size: [2, 2, 2] });
+  p.prepare(camera(), 2);
+  // Flat on y, the box lies on the parent's plane.
+  near(local(p, 0, [3, 0, 0]), [0, 0, 0]);
+  pose[9] = 1;
+  p.prepare(camera(), 3);
+  near(local(p, 0, [3, 4, 0]), [0, 0, 0]);
+  near(local(p, 0, [4, 4, 0]), [1, 0, 0]);
 });
