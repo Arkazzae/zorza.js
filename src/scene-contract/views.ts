@@ -88,9 +88,10 @@ export interface ViewPlan {
  * earlier ones, or −1. Pick through it with its rectangle as the viewport (rayFromCss with x − rect.x and y − rect.y
  * over the rectangle's size, or pickPrimitives with the rectangle) and the placements its mask admits.
  */
-export function viewAt(views: readonly ViewDesc[], plan: ViewPlan, x: number, y: number): number {
+export function viewAt(views: readonly { readonly destination?: number }[], plan: Pick<ViewPlan, 'rects'>, x: number, y: number): number {
   for (let i = views.length - 1; i >= 0; i--) {
-    if (views[i].destination !== CANVAS) continue;
+    // A texture target's index is 0 or more; CANVAS, or a destination left out, draws into the canvas.
+    if (views[i].destination! >= 0) continue;
     const r = plan.rects[i];
     if (x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height) return i;
   }
