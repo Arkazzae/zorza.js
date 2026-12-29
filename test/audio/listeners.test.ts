@@ -468,3 +468,34 @@ test('listener 0 is the one audio.setListener() moves; after dispose() the liste
   assert.equal(r.listeners.remove(1), false);
   assert.equal(r.listeners.count, 2);
 });
+
+test('a sound that loses its channel in the frame it changes hands is not held at the level it left', () => {
+  const r = rig({ maxVoices: 1 });
+  r.clip('hum');
+  r.clip('loud');
+  r.stand(0, [0, 0, 0]);
+  let d = 700;
+  const walk = (): void => r.stand(1, [d, 0, -660]);
+  walk();
+  const s = r.audio.play('hum', { x: 0, z: -660, priority: 0 });
+  r.settle();
+  let taken = false;
+  while (d > 1) {
+    d = Math.max(1, d - 2);
+    walk();
+    const was = s.listener;
+    r.step();
+    if (!taken && was === 0 && s.listener === 1) {
+      taken = true;
+      const loud = r.audio.play('loud', { x: 0, z: 1, priority: 5, listener: 0 });
+      r.step();
+      assert.equal(s.state, 'virtual', 'its channel is taken');
+      for (let i = 0; i < 4; i++) r.step();
+      loud.stop();
+    }
+  }
+  assert.ok(taken);
+  for (let i = 0; i < 120; i++) r.step();
+  assert.equal(s.state, 'playing');
+  near(r.settled(r.chain().aux.gain), gainAt(1), 1e-3);
+});
