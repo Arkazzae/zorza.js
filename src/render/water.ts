@@ -4,7 +4,7 @@
 
 import { fail } from '../core/assert.ts';
 import { hexToLinear } from '../core/math/color.ts';
-import { ALL_VISIBILITY, checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
+import { checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import { MAX_OUTLINE_POINTS, triangulateOutline } from './water-shape.ts';
 
 /** Most waters a scene takes. */
@@ -355,8 +355,9 @@ export class WaterState implements Water {
   }
 }
 
-/** What prepare reads of the camera of a view. */
+/** What prepare reads of the camera it draws through. */
 export interface WaterCamera {
+  readonly mask: number;
   readonly planes: ArrayLike<number>;
   readonly invViewProj: ArrayLike<number>;
 }
@@ -424,7 +425,7 @@ export class WaterSet {
    */
   select(camera: WaterCamera, view: WaterView | null | undefined, time: number): boolean {
     let any = false;
-    const mask = view === null || view === undefined ? ALL_VISIBILITY : view.mask;
+    const mask = view === null || view === undefined ? camera.mask : view.mask;
     const list = this.list;
     for (let i = 0; i < list.length; i++) {
       const water = list[i];

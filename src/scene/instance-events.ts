@@ -98,7 +98,8 @@ export function startEvents(root: ObjectRoot, { viewAt, createMeshHit }: EventTo
         }
       } else {
         fromNdc(ray, camera.invViewProj, (x / width) * 2 - 1, 1 - (y / height) * 2);
-        if (root.ops.pick(ray, hit)) o = hit.object;
+        // A plain frame: what the camera draws.
+        if (root.ops.pick(ray, hit, camera.mask)) o = hit.object;
       }
       if (o === null) hit.t = Infinity;
     }

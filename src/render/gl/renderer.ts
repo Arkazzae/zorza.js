@@ -33,10 +33,9 @@ import {
   type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
 import { createGlBuffer, createGlRenderbuffer, createGlTexture } from '../../gpu/resources-gl.ts';
-import { ALL_VISIBILITY } from '../../scene-contract/views.ts';
 import type { GlViewDestination, GlViewHost, GlViewState, Targets } from './views-gl.ts';
 import type { GlTimer } from '../../gpu/gl-timer.ts';
-import { updateCameraSize, type Camera } from '../../scene-contract/camera.ts';
+import { checkCameraMask, updateCameraSize, type Camera } from '../../scene-contract/camera.ts';
 import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
   FORWARD_UNITS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
@@ -818,6 +817,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const rw = Math.min(targets.width, Math.max(1, renderedSize(w, scale))), rh = Math.min(targets.height, Math.max(1, renderedSize(h, scale)));
       const canvas = record.canvas;
       updateCameraSize(camera, view === null ? canvas.width : w, view === null ? canvas.height : h);
+      // What this frame draws: a view's mask, or without one the camera's. Signed, so that no frame boxes it.
+      // development only {
+      if (view === null) checkCameraMask(camera.mask);
+      // } development only
+      const mask = (view ?? camera).mask | 0;
       reportPost(ps);
       // Temporal antialiasing turned on: its code loads (loadPost), and the canvas frames after draw it.
       const resolve = view === null ? taa : view.taa;
@@ -863,13 +867,17 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       ea[0] = eye[0]; ea[1] = eye[1]; ea[2] = eye[2];
       ea[3] = ortho ? -v[2] : 0; ea[4] = ortho ? -v[6] : 0; ea[5] = ortho ? -v[10] : 0;
       dyn.cutoff?.view(camera, h, f);
-      prepareDynamicAt(dyn, scene.arena, planes, ea, scene.hasBlendedGlass, view === null ? ALL_VISIBILITY : view.mask | 0);
-      dyn.clusterDraws?.prepare(dyn, scene.arena.geometry, camera, w, h, view === null ? ALL_VISIBILITY : view.mask, gl, scene.arena);
+      prepareDynamicAt(dyn, scene.arena, planes, ea, scene.hasBlendedGlass, mask);
+      dyn.clusterDraws?.prepare(dyn, scene.arena.geometry, camera, w, h, mask, gl, scene.arena);
       // Particles (src/fx/particles-gl.ts) with the final camera, after the instances their emitters may follow.
       const fx = scene.effects;
       const volumes = scene.volumes;
       const drawVolumes = volumes?.prepare(camera) === true;
-      if (fx !== null) fx.prepare(camera, t);
+      if (fx !== null) {
+        // A view has set the same mask (views-gl.ts).
+        fx.mask &= mask;
+        fx.prepare(camera, t);
+      }
       // Before the split is decided: a water in view asks for it.
       const wet = scene.water?.prepare(camera, view, t.time);
       const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
@@ -961,7 +969,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const opaque = split && capture ? fitOpaque() : null, shown = req.show ? opaque : null;
       // A first-person layer takes its instances out of the world's draws; read first, for rough glass among them.
       const roughSeen = scene.roughGlass !== null && roughGlassVisible(dyn, scene.roughGlass);
-      scene.firstPerson?.begin(scene, f, intoTexture ? 0 : view?.mask ?? -1);
+      scene.firstPerson?.begin(scene, f, intoTexture ? 0 : mask);
 
       // The main pass: every dynamic draw, opaque then blended (the list's order), into the render size's sub-rectangle.
       gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
@@ -1008,9 +1016,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       dyn.sky?.draw!();
       let lineDraws = 0;
       gl.disable(gl.CULL_FACE); // the line quads face the screen: neither side is culled
-      // Signed (every bit is -1), as prepareDynamicAt's mask: a small integer is not boxed on the way.
-      const lineMask = view === null ? -1 : view.mask | 0;
-      if (lines !== null) lineDraws = encodeGlLines(lines, split || skip ? 'opaque' : 'all', lineMask);
+      if (lines !== null) lineDraws = encodeGlLines(lines, split || skip ? 'opaque' : 'all', mask);
       if (split) {
         // Part A ends where the glass begins, with the opaque sets (the glass shows them): its colour over the rendered
         // rectangle into opaqueColor, resolved under MSAA. Part B goes on in the same framebuffer, its samples kept.
@@ -1039,13 +1045,13 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (!skip) {
           triangles += drawList(scene, dyn.glassStart, dyn.opaqueEnd);
           gl.disable(gl.CULL_FACE);
-          if (lines !== null) lineDraws += encodeGlLines(lines, 'translucent', lineMask);
+          if (lines !== null) lineDraws += encodeGlLines(lines, 'translucent', mask);
         }
       }
       if (!skip) triangles += drawList(scene, dyn.opaqueEnd, dyn.list.count);
       // The particles after the blended items, as WebGPU's late draws (forward-pass.ts LateDraws).
       if (!skip && fx !== null) fx.draw(emptyVao!, opaqueDepth);
-      if (lines !== null) lineDraws += encodeGlTopLines(lines, lineMask, skip);
+      if (lines !== null) lineDraws += encodeGlTopLines(lines, mask, skip);
       if (scene.firstPerson?.draw(layerHost, scene, taaOn || dofOn)) opaqueDepth = null;
       triangles += scene.firstPerson?.core.triangles ?? 0;
       // Under MSAA the samples resolve first and the volumes composite onto the resolved colour.

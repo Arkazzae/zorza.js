@@ -99,7 +99,7 @@ export function wrapScene(
   // Picking's code, loaded by createScene once MeshDesc.pick or SceneOptions.lines asks for it.
   meshPicking: typeof import('./scene/mesh-picking.ts') | null = null, linePicking: typeof import('./scene/line-picking.ts') | null = null,
   // The canvas, and the camera of the last frame drawn into it when it showed `scene` (the objects' pointer events).
-  view: { readonly canvas: HTMLCanvasElement | OffscreenCanvas; camera(scene: Scene): Pick<Camera, 'invViewProj'> | import('./scene-contract/views.ts').PointerViews | null } | null = null,
+  view: { readonly canvas: HTMLCanvasElement | OffscreenCanvas; camera(scene: Scene): Pick<Camera, 'invViewProj' | 'mask'> | import('./scene-contract/views.ts').PointerViews | null } | null = null,
   // Whether createScene was given its lights as a record (src/scene/named.ts).
   lightsByName = false,
   materialNames: (string | undefined)[] = [],

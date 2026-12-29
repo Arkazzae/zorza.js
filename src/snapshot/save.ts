@@ -517,6 +517,8 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
     return {
       name, projection: camera.projection, fovY: camera.fovY, near: camera.near, height: camera.height, far: camera.far,
       ...(area === undefined ? {} : { safeArea: { x: area.x, y: area.y, width: area.width, height: area.height } }),
+      // Only a mask that leaves something out, so that a camera without one saves the bytes it did.
+      ...((camera.mask | 0) === -1 ? {} : { mask: camera.mask >>> 0 }),
       ...(node === undefined
         ? { position: numbers(camera.position, 0, 3), target: numbers(camera.target, 0, 3), up: numbers(camera.up, 0, 3) }
         : { aim: numbers(node._aim!, 0, 6) }),

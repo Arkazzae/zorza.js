@@ -22,7 +22,7 @@ import type { ViewRecordWriter } from './taa-math.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES } from '../core/handle.ts';
-import { updateCameraSize, type Camera } from '../scene-contract/camera.ts';
+import { checkCameraMask, updateCameraSize, type Camera } from '../scene-contract/camera.ts';
 import type { MeshDesc, SceneContent } from '../scene-contract/content-types.ts';
 import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture, checkViewContent } from './content-defaults.ts';
 import {
@@ -1283,6 +1283,11 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const w = view === undefined ? canvas.width : view.width, h = view === undefined ? canvas.height : view.height;
   const volumes = scene.volumes;
   updateCameraSize(camera, w, h);
+  // What this frame draws: a view's mask, or without one the camera's. Signed, so that no frame boxes it.
+  // development only {
+  if (view === undefined) checkCameraMask(camera.mask);
+  // } development only
+  const mask = (view ?? camera).mask | 0;
   // The scene depth is wanted by the screen hook, or by a read that waits (zorzajs/readback).
   // A water in view reads the opaque depth inside the split its prepare asks for, and nothing after the main pass.
   const wet = scene.water?.prepare(camera, view, t.time);
@@ -1343,7 +1348,11 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   }
   // Particles (ARCHITECTURE §18) with the final camera: whether a soft one in view reads part A's depth decides the split.
   const fx = scene.effects;
-  if (fx !== null) fx.prepare(camera, t);
+  if (fx !== null) {
+    // A view has set the same mask (views-webgpu.ts).
+    fx.mask &= mask;
+    fx.prepare(camera, t);
+  }
   const rw = direct ? w : targets.renderWidth, rh = direct ? h : targets.renderHeight;
 
   const f = r.frame.f32, u = r.frame.u32;
@@ -1384,7 +1393,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // The frame uniform is uploaded once shadows and clusters have written their fields (below).
   const c1 = performance.now();
   scene.dynamic.cutoff?.view(camera, h, f);
-  cullStatic(scene, camera, planes, view === undefined ? ALL_VISIBILITY : view.mask);
+  cullStatic(scene, camera, planes, mask);
   const c2 = performance.now();
 
   const dyn = scene.dynamic;
@@ -1393,8 +1402,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const v = camera.view, eye = camera.position, ortho = camera.proj[15] !== 0, ea = dynamicEyeAxis;
   ea[0] = eye[0]; ea[1] = eye[1]; ea[2] = eye[2];
   ea[3] = ortho ? -v[2] : 0; ea[4] = ortho ? -v[6] : 0; ea[5] = ortho ? -v[10] : 0;
-  prepareDynamicAt(dyn, scene.arena, planes, ea, scene.hasBlendedGlass, view === undefined ? ALL_VISIBILITY : view.mask | 0);
-  dyn.clusterDraws?.prepare(dyn, scene.arena.geometry, camera, w, h, view === undefined ? ALL_VISIBILITY : view.mask, device, scene.dynamicResources);
+  prepareDynamicAt(dyn, scene.arena, planes, ea, scene.hasBlendedGlass, mask);
+  dyn.clusterDraws?.prepare(dyn, scene.arena.geometry, camera, w, h, mask, device, scene.dynamicResources);
   // Whether the main pass splits this frame (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass).
   const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
   const rough = glassInView && !scene.split.skipBlended ? scene.roughGlass : null;
@@ -1414,7 +1423,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     r.fpass.late = fx;
     r.fpass.water = scene.water;
     r.fpass.lines = scene.lines;
-    r.fpass.lineMask = view === undefined ? -1 : view.mask | 0;
+    r.fpass.lineMask = mask;
     if (r.post.outputDirty) {
       resizeOutputPass(device, r.output, targets, r.post.inputs, r.fpass.shown);
       r.post.outputDirty = false;

@@ -268,7 +268,7 @@ function copyCamera(from: Camera): Camera {
   const camera = createCamera({
     position: [from.position[0], from.position[1], from.position[2]], target: [from.target[0], from.target[1], from.target[2]],
     up: [from.up[0], from.up[1], from.up[2]], projection: from.projection, fovY: from.fovY, height: from.height,
-    near: from.near, far: from.far, safeArea: from.safeArea && { ...from.safeArea },
+    near: from.near, far: from.far, safeArea: from.safeArea && { ...from.safeArea }, mask: from.mask,
   });
   camera.aspect = from.aspect;
   return camera;

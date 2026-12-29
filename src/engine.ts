@@ -759,7 +759,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   let loopScene: Scene | null = null, loopCamera: Camera | null = null;
   let loopUpdate: ((dt: number, time: number) => void) | undefined;
   // The scene and camera of the last frame drawn into the canvas (the pointer events of scene objects pick through it).
-  const projection = { invViewProj: new Float32Array(16) };
+  const projection = { invViewProj: new Float32Array(16), mask: -1 };
   let shownScene: Scene | null = null, shownCamera: typeof projection | PointerViews | null = null;
   const showCanvas = (scene: Scene, camera: typeof shownCamera): void => {
     if (shownScene !== scene) shownScene?.labelHost.labels?.hide();
@@ -880,7 +880,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     r.renderFrame(rs, camera, time, output);
     if (rs.mem.released) return;
     // The same camera can render to a texture later without changing what the canvas shows.
-    if (scene.pickBytes) projection.invViewProj.set(camera.invViewProj);
+    if (scene.pickBytes) { projection.invViewProj.set(camera.invViewProj); projection.mask = camera.mask; }
     showCanvas(scene, projection);
     const t3 = performance.now();
     // The camera is final now (renderFrame updated it for the canvas aspect).

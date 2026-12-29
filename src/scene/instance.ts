@@ -66,7 +66,7 @@ export interface ObjectOps {
   /** The canvas the scene's frames draw into. */
   readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   /** The camera of the last frame drawn into the canvas, when it showed this scene; else null. */
-  camera(): Pick<Camera, 'invViewProj'> | import('../scene-contract/views.ts').PointerViews | null;
+  camera(): Pick<Camera, 'invViewProj' | 'mask'> | import('../scene-contract/views.ts').PointerViews | null;
 }
 
 /** What a scene's objects reach. `dyn` becomes null when the scene is destroyed. */

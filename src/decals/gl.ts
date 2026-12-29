@@ -115,7 +115,7 @@ async function attachNow(host: GlParticleHost, scene: GlRenderScene, time: Frame
     gl.bindSampler(dataUnit, null);
   };
   scene.decals = (camera, view) => {
-    pool.prepare(camera, time.time, view?.mask);
+    pool.prepare(camera, time.time, view === undefined || view === null ? camera.mask : view.mask);
     pointUnits(gl, scene);
     held.bind!();
     const from = pool.changed[0], to = pool.changed[1];

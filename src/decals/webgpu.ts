@@ -62,7 +62,7 @@ export async function attachWebGpuDecals(r: Renderer, scene: RenderScene, time: 
   }, 'createDecals', 'one sampled texture and one storage buffer');
   const queue = device.queue;
   scene.decals = (camera, view) => {
-    pool.prepare(camera, time.time, view?.mask);
+    pool.prepare(camera, time.time, view === undefined ? camera.mask : view.mask);
     const from = pool.changed[0], to = pool.changed[1];
     if (to > from) queue.writeBuffer(buffer, from * 4, pool.data, from, to - from);
   };

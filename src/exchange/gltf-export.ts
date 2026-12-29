@@ -79,6 +79,7 @@ export interface GltfCameraDesc {
   /** Perspective aspect ratio from an imported camera. Absent: the viewer's. */
   readonly aspectRatio?: number;
   readonly safeArea?: unknown;
+  readonly mask?: unknown;
 }
 
 /** A light without its pose, which is the node's. A LightDesc is accepted. */
@@ -735,6 +736,7 @@ function cameraOf(ctx: Context, c: GltfCameraDesc, index: number): Json {
     return value;
   };
   if (c.safeArea !== undefined) ctx.losses.once(`camera '${name}'.safeArea`, 'the safe area is not written');
+  if (c.mask !== undefined && ((c.mask as number) | 0) !== -1) ctx.losses.once(`camera '${name}'.mask`, 'the visibility mask is not written');
   if (c.projection === 'orthographic') {
     const half = positive(c.height ?? 10, 'height') / 2;
     const near = positive(c.near ?? 0.05, 'near'), far = positive(c.far ?? 1000, 'far');

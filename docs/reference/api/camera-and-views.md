@@ -4,7 +4,7 @@ Cameras and their projections, the orbit and follow cameras, camera views and po
 
 ## `Camera`
 
-Readonly arrays: `position`, `target`, `up` (`Float32Array(3)`), `view`, `proj`, `viewProj`, `invViewProj` (`Float32Array(16)`), and `planes` (`Float32Array(24)`). Writable fields: `projection` (`'perspective' | 'orthographic'`, type `CameraProjection`), `fovY` (rad), `height` (m), `near` (m), `far` (m), and `aspect`. Perspective reads `fovY` and `near`, and ignores `height` and `far`.
+Readonly arrays: `position`, `target`, `up` (`Float32Array(3)`), `view`, `proj`, `viewProj`, `invViewProj` (`Float32Array(16)`), and `planes` (`Float32Array(24)`). Writable fields: `projection` (`'perspective' | 'orthographic'`, type `CameraProjection`), `fovY` (rad), `height` (m), `near` (m), `far` (m), `aspect`, and `mask`. Perspective reads `fovY` and `near`, and ignores `height` and `far`.
 
 Call `lookAt(camera, ex, ey, ez, tx, ty, tz)` to set the eye and target, and `updateCamera(camera, aspect)` if you need recomputed matrices before the next render (for example, for picking).
 
@@ -22,6 +22,12 @@ Set `camera.safeArea` to a `{ x, y, width, height }` rectangle in output pixels 
 `createCamera` and `frameBounds` reject a safe area whose `x`, `y`, `width` or `height` is negative or not finite. Neither the update nor `engine.frame` throws for it: each update clamps the rectangle into the view instead. A rectangle that ends a fraction past the view, as one computed from CSS pixels × `devicePixelRatio` can against a rounded canvas size, is cut at the view's edge. A rectangle left narrower or lower than one pixel, such as a zero width or one placed entirely outside the view, becomes one pixel at its near edge (its left or top edge, kept inside the view). The optical center so stays inside the view and moves continuously as a panel closes. `updateCamera(camera, aspect)` has no output size to place the rectangle in and keeps the view centered.
 
 `frameBounds(camera, bounds, { width, height, padding })` (`CameraFrameOptions`; `padding` is in output pixels) frames a box (`{ min, max }`) or a sphere (`{ center, radius }`) inside the padded safe area. Supply the view dimensions in output pixels. Padding defaults to zero. The function aims at the bounds center along the existing view direction, adjusts perspective distance or orthographic height, and updates the matrices. For an orbit, copy `camera.target` into `orbit.target` and assign the returned value to `orbit.distance`.
+
+`camera.mask` (from 0.9.0) holds the visibility bits that `engine.frame(scene, camera)` and `engine.start` draw, and `createCamera({ mask })` sets it. It defaults to every bit, may be written at any time and holds from the next frame. A development build refuses a value that is not a 32-bit integer.
+
+The camera leaves out an instance, static, particle emitter, line set, water or decal whose `visibility` shares no bit with the mask. Object events of a plain frame see only what the camera draws. `scene.pick` takes its own mask.
+
+Shadows, probes, captures and global illumination ignore the camera's mask. In a view list the view's `mask` decides and the camera's is not read.
 
 ## Orthographic projection
 

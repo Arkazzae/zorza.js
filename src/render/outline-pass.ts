@@ -405,7 +405,7 @@ class Outline implements OutlinePass {
     this.syncStatics();
     const statics = this.statics?.set ?? null;
     const count = this.draws.collect(this.model, dynamic, statics, this.staticSlots, scene.arena, this.r.forward.features, this.content.meshes,
-      view === undefined ? ALL_VISIBILITY : view.mask);
+      view === undefined ? camera.mask | 0 : view.mask);
     if (count === 0) {
       // The last held objects were removed: their entries went as they were collected.
       if (!this.model.active) this.sync();
