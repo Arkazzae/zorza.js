@@ -268,9 +268,9 @@ scene.screen!.pass('bright').params.threshold = 1.5;
 
 | `ScreenPassDesc` field | Meaning |
 | --- | --- |
-| `name` | Required, unique in the list: a letter, then up to 63 letters, digits, `_` or `-`. Not `color`, `depth` or `history` |
+| `name` | Required, unique in the list: a letter, then up to 63 letters, digits, `_` or `-`. Not `color`, `depth`, `history` or `beforeVolumes` |
 | `hook` | Required `ScreenHookDesc`. Its parameters and functions are those of a single screen hook |
-| `inputs` | What the hook reads, as `alias: source`. The source is `'color'`, `'depth'`, `'history'` or the name of an earlier pass with an `output`. Each alias declares `fn <alias>At(uv: vec2f) -> vec4f` |
+| `inputs` | What the hook reads, as `alias: source`: `'color'`, `'depth'`, `'history'`, `'beforeVolumes'` or an earlier pass with an `output`. Each alias declares `fn <alias>At(uv: vec2f) -> vec4f` |
 | `output` | The pass's own target: `scale` (up to 1) or `size: [width, height]`, and a `format`: `'color'`, `'rgba8unorm'`, `'rgba16float'` or `'r8unorm'`. Without it the pass writes the scene color |
 | `stage` | `'before-temporal'` (default), `'after-temporal'` or `'after-output'` |
 | `compat` | `'refuse'` (default) makes `createScene` fail where the context cannot run the pass. `'skip'` leaves it out, along with the passes that read it, which need `'skip'` too |
@@ -288,6 +288,15 @@ A description that `SceneContent.textures` also lists is one texture, which `wri
 **Stages.** `before-temporal` and `after-temporal` passes work on scene-linear color at render size, before depth of field and bloom. In a texture view at a `temporalScale` below 1, `after-temporal` passes work at the view's full size, which the resolve has filled. They use `distort` and `grade`, and cannot declare `display`. `after-output` passes work on the finished picture at the view's output size. They use `distort` and `display`, and cannot declare `grade`.
 
 In every stage `sceneColorAt` reads the color as the pass finds it, and a hook with `depth: true` or a `'depth'` input gets the [depth functions](#depth-in-a-screen-hook). A pass with an `output` stores the returned color with alpha 1; an `r8unorm` target keeps the red channel.
+
+**Before the volumes.** From 0.9.0, an input `'beforeVolumes'` reads the scene color after the opaque surfaces and the sky. No volume and no blended surface is in it yet. A light meter reads it so that thick mist does not turn the picture down.
+
+- Blended and additive surfaces, glass, particles and see-through lines are not in it.
+- It means the same with and without a box, so `addVolume` does not move a meter.
+- It is at render size. Under temporal antialiasing it is jittered and not resolved.
+- Each view that runs the passes gets its own.
+- The main pass splits to keep it, which glass does already and then shares. Otherwise it costs a copy of the scene color.
+- It needs a tier with exact `opaqueColor` and an HDR target, and a stage before the output pass. Elsewhere `createScene` refuses the pass, or `compat: 'skip'` leaves it out.
 
 **History.** An input `'history'` reads the pass's own output of the last frame. Its alpha is 0 while there is none: on the first frame, after a cut, after a resize, and when the view changes camera or misses a frame. `engine.cut()` cuts the single camera and `list.cut(i)` a camera view. With TAA, frames of a view list drawn between a single camera's own are not missed frames.
 

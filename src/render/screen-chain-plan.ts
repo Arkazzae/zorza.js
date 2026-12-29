@@ -17,9 +17,13 @@ import {
 
 export const SCREEN_STAGES: readonly ScreenStage[] = ['before-temporal', 'after-temporal', 'after-output'];
 const FORMATS: readonly ScreenPassFormat[] = ['color', 'rgba8unorm', 'rgba16float', 'r8unorm'];
+/** The input that reads the scene colour as it was before the volumes and the blended surfaces. */
+const BEFORE_VOLUMES_INPUT = 'beforeVolumes';
+/** ScreenSource.pass of that input: no pass writes it, the forward pass does (opaqueColor). */
+export const BEFORE_VOLUMES = -1;
 const PASS_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const ALIAS = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
-const SOURCES = ['color', 'depth', 'history'];
+const SOURCES = ['color', 'depth', 'history', BEFORE_VOLUMES_INPUT];
 /** Aliases whose function would take the name of one the pass declares. */
 const TAKEN_ALIASES = ['sceneColor', 'sceneDepth', 'sceneWorld', 'sceneProject'];
 
@@ -35,12 +39,14 @@ export interface ScreenChainContext {
   readonly maxSize: number;
   /** Temporal antialiasing is on and can run, so there is per-pixel velocity to read. */
   readonly velocity?: boolean;
+  /** The main pass can split and keep its opaque picture (exact opaqueColor and an HDR target): input 'beforeVolumes'. */
+  readonly splits?: boolean;
 }
 
 /** A texture a pass binds besides the scene colour and depth: an earlier pass's output, or its own history. */
 export interface ScreenSource {
   readonly history: boolean;
-  /** The pass's place in ScreenChainPlan.passes. */
+  /** The pass's place in ScreenChainPlan.passes, or BEFORE_VOLUMES. */
   readonly pass: number;
 }
 
@@ -94,6 +100,8 @@ export interface ScreenChainPlan {
   readonly copiesColor: boolean;
   /** The output pass draws into a target of the chain's, which its after-output passes work on. */
   readonly afterOutput: boolean;
+  /** A pass reads 'beforeVolumes': the forward pass of a view that runs the chain keeps its opaque picture. */
+  readonly beforeVolumes: boolean;
 }
 
 /** The input functions a pass's aliases declare, for the subset checker and the device's compile check. */
@@ -116,7 +124,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 function readDraft(desc: ScreenPassDesc, index: number): Draft {
   if (!isRecord(desc)) fail(`screen pass ${index}: expected { name, hook, ... }`);
   if (typeof desc.name !== 'string' || !PASS_NAME.test(desc.name) || SOURCES.includes(desc.name)) {
-    fail(`screen pass ${index}: name '${String(desc.name)}' is not a letter followed by up to 63 letters, digits, _ or -, or is 'color', 'depth' or 'history'`);
+    fail(`screen pass ${index}: name '${String(desc.name)}' is not a letter followed by up to 63 letters, digits, _ or -, or is 'color', 'depth', 'history' or 'beforeVolumes'`);
   }
   const where = `screen pass ${desc.name}`;
   if (!isRecord(desc.hook)) fail(`${where}: hook must be a screen hook { name, wgsl }`);
@@ -224,7 +232,10 @@ export async function planScreenChain(
     if (size !== undefined && (size[0] > context.maxSize || size[1] > context.maxSize)) fail(`${where}: output.size is above the context's ${context.maxSize} texels`);
     const bindings = 1 + (def.depth ? 1 : 0) + new Set(d.from.filter((n) => n !== 'color' && n !== 'depth')).size + textures.length;
     const dependency = d.from.find((n) => { const f = byName.get(n); return f !== undefined && skipped.has(f); });
-    const reason = effect?.motion === true && context.velocity !== true
+    const before = d.from.includes(BEFORE_VOLUMES_INPUT);
+    const reason = before && d.stage === 2 ? "it reads 'beforeVolumes', the scene's radiance, which a pass after the output pass does not work in"
+      : before && context.splits !== true ? "it reads 'beforeVolumes', which this tier keeps no picture for (opaqueColor 'previous', or no HDR target)"
+      : effect?.motion === true && context.velocity !== true
       ? 'it reads the per-pixel velocity that only temporal antialiasing writes: set engine.post.taa = true before createScene (engine.caps.taa says whether this device draws it)'
       : d.desc.output?.format === 'rgba16float' && !context.floatTargets ? 'this context cannot draw into rgba16float'
       : bindings > context.maxTextures ? `it binds ${bindings} textures and this context takes ${context.maxTextures}`
@@ -248,7 +259,8 @@ export async function planScreenChain(
     const inputs: ScreenInput[] = d.from.map((name, i): ScreenInput => {
       const alias = d.aliases[i];
       if (name === 'color' || name === 'depth') return { alias, kind: name, source: -1 };
-      const history = name === 'history', pass = history ? at : kept.indexOf(byName.get(name)!);
+      const history = name === 'history';
+      const pass = history ? at : name === BEFORE_VOLUMES_INPUT ? BEFORE_VOLUMES : kept.indexOf(byName.get(name)!);
       let source = sources.findIndex((s) => s.history === history && s.pass === pass);
       if (source < 0) source = sources.push({ history, pass }) - 1;
       return { alias, kind: 'source', source };
@@ -263,6 +275,7 @@ export async function planScreenChain(
   return {
     passes, slots: assignSlots(passes), needsDepth: passes.some((p) => p.def.depth),
     textureViews: passes.some((p) => p.textureViews), textureDepth: passes.some((p) => p.textureViews && p.def.depth),
+    beforeVolumes: passes.some((p) => p.sources.some((s) => s.pass === BEFORE_VOLUMES)),
     copiesColor: passes.some((p) => p.writesColor && p.stage !== 'after-output'), afterOutput: passes.some((p) => p.stage === 'after-output'),
   };
 }

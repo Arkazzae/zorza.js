@@ -64,7 +64,7 @@ export interface ScreenPassDesc {
   /**
    * What the hook reads besides the scene colour, each under an alias that declares `fn <alias>At(uv: vec2f) -> vec4f`:
    * 'color' (the scene colour), 'depth' (the scene depth in x), 'history' (this pass's output of the last frame; .a is 0
-   * while there is none) or the name of a pass that runs before this one and has an output of its own.
+   * while there is none), 'beforeVolumes' (the opaque surfaces and the sky before volumes and blended surfaces) or the name of a pass that runs before this one and has an output of its own.
    */
   readonly inputs?: Readonly<Record<string, string>>;
   /** The pass's own target. Absent: the pass writes the scene colour, for the passes after it. */

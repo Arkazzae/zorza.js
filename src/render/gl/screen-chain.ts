@@ -16,13 +16,14 @@ import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
 import { FRAME_GLSL, GLSL_HEADER } from '../../../shaders/gl/common.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK, type ScreenPassDesc } from '../hook-core.ts';
-import { planScreenChain, type PlannedPass, type ScreenChainPlan } from '../screen-chain-plan.ts';
+import { BEFORE_VOLUMES, planScreenChain, type PlannedPass, type ScreenChainPlan } from '../screen-chain-plan.ts';
 import type { ScreenHookDef } from '../screen-hooks.ts';
 import { atOutputSize, chainValues, historyHolds, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type SceneChain } from '../screen-chain-shared.ts';
 import { glslIdentifiers } from './identifiers.ts';
 import { DEPTH_PASS_FRAME_BINDING } from './screen-depth-pass.ts';
 import { glScreenDecls, glScreenParamsBlock } from './screen-decls.ts';
 import type { Targets } from './views-gl.ts';
+import type { QualityKnobs } from '../quality.ts';
 import { GL_SCREEN_ENGINE_NAMES } from './screen-hooks.ts';
 
 const NO_MOTION = new Float32Array(4);
@@ -73,6 +74,13 @@ export function composeGlScreenPass(plan: ScreenChainPlan, pass: PlannedPass, c:
   return textureLod(${texture}, min(vec2(uv.x, 1.0 - uv.y) * ${rect}, ${rect} - 0.5) / size, 0.0);
 }`;
   const sources = pass.sources.map((s, k) => {
+    // The forward pass's opaque picture: linear radiance (an HDR target), premultiplied on a transparent canvas.
+    if (s.pass === BEFORE_VOLUMES) return `uniform highp sampler2D screenInput${k};
+vec4 screenInputTap${k}(vec2 uv) ${tap(`screenInput${k}`, `screenRects[${HEAD + k}].xy`)}
+vec4 screenInputRead${k}(vec2 uv) {
+  vec4 c = screenInputTap${k}(uv);
+  return vec4(${straight}, 1.0);
+}`;
     const source = plan.passes[s.pass], color = source.format === 'color';
     // Decoded as its writer stored it, which another stage may have done otherwise than this one.
     const written = color && compresses(c, source);
@@ -220,6 +228,8 @@ export interface GlScreenChain extends SceneChain {
   ): GlChainRun;
   /** Writes the parameters changed since the last frame; returns the bytes. */
   upload(): number;
+  /** Releases the canvas's opaque picture from `mem`, when the scene that read it goes. */
+  dropPicture(mem: GpuMemory): void;
 }
 
 interface PassProgram {
@@ -239,6 +249,8 @@ class ViewState implements GlChainRun {
   temporal: GlChainFrame['temporal'] = null;
   renderWidth = 0; renderHeight = 0;
   x = 0; y = 0;
+  /** The view's targets this frame, whose opaque picture an input 'beforeVolumes' reads. */
+  targets: Targets | null = null;
   readonly used: Int32Array;
   readonly before: Int32Array;
   readonly rects: Float32Array[];
@@ -337,7 +349,7 @@ class ViewState implements GlChainRun {
       else if (motion && u === 2 + sources) texture = this.temporal!.velocityTexture();
       else if (u > 1) {
         const s = pass.sources[u - 2], source = plan.passes[s.pass];
-        texture = (source.history ? this.histories[s.pass]![s.history ? this.parity ^ 1 : this.parity] : this.slots[source.slot]!).texture.handle;
+        texture = s.pass === BEFORE_VOLUMES ? this.targets!.opaque!.handle : (source.history ? this.histories[s.pass]![s.history ? this.parity ^ 1 : this.parity] : this.slots[source.slot]!).texture.handle;
       }
       gl.activeTexture(gl.TEXTURE0 + u);
       gl.bindSampler(u, u === 1 ? null : chain.sampler);
@@ -391,6 +403,7 @@ class Chain implements GlScreenChain {
     renderWidth: 0, renderHeight: 0, width: 0, height: 0,
   };
   private readonly views = new WeakMap<Targets, ViewState>();
+  private canvasTargets: Targets | null = null;
   readonly size = new Int32Array(2);
   readonly params: ({ readonly handle: WebGLBuffer } | null)[];
   readonly sampler: WebGLSampler;
@@ -434,6 +447,19 @@ class Chain implements GlScreenChain {
   }
 
   get transparent(): boolean { return this.context.transparent; }
+
+  /**
+   * Releases the canvas's opaque picture with the scene whose passes read it. A frame that needs it again, for glass or
+   * another scene's passes, makes it again (gl/renderer.ts fitOpaque); a view's goes with its list.
+   */
+  dropPicture(mem: GpuMemory): void {
+    const t = this.canvasTargets;
+    if (t === null || t.opaque === null) return;
+    release(mem, t.opaque);
+    t.opaque = null; t.opaqueBytes = 0;
+    for (const f of t.opaqueLevels) this.owner.gl.deleteFramebuffer(f);
+    t.opaqueLevels.length = 0;
+  }
 
   needsDepth(intoTexture: boolean): boolean {
     return intoTexture ? this.plan.textureDepth : this.plan.needsDepth;
@@ -483,10 +509,12 @@ class Chain implements GlScreenChain {
     at.continuous = continuous; at.fresh = dest?.fresh === true; at.intoTexture = intoTexture;
     at.renderWidth = renderWidth; at.renderHeight = renderHeight; at.width = width; at.height = height;
     at.temporal = temporal;
+    if (!intoTexture) this.canvasTargets = targets;
     let v = this.views.get(targets);
     if (v === undefined) { v = new ViewState(this, mem); this.views.set(targets, v); }
     v.intoTexture = at.intoTexture;
     v.temporal = at.temporal ?? null;
+    v.targets = targets;
     let made = false;
     if (v.width !== targets.width || v.height !== targets.height || v.canvasWidth !== at.width || v.canvasHeight !== at.height || v.color !== targets.color) {
       v.width = targets.width; v.height = targets.height; v.canvasWidth = at.width; v.canvasHeight = at.height; v.color = targets.color;
@@ -515,7 +543,9 @@ class Chain implements GlScreenChain {
       data[4] = full ? at.width : at.renderWidth; data[5] = full ? at.height : at.renderHeight;
       for (let k = 0; k < pass.sources.length; k++) {
         const s = pass.sources[k], j = (HEAD + k) * 4, size = s.history ? v.before : used;
-        data[j] = size[s.pass * 2]; data[j + 1] = size[s.pass * 2 + 1];
+        // The picture before the volumes is at render size, whatever the passes work at.
+        const before = s.pass === BEFORE_VOLUMES;
+        data[j] = before ? v.renderWidth : size[s.pass * 2]; data[j + 1] = before ? v.renderHeight : size[s.pass * 2 + 1];
         data[j + 2] = s.history && v.holds ? 1 : 0;
       }
     }
@@ -545,6 +575,10 @@ export interface GlChainLimits extends GlChainContext {
   readonly floatTargets: boolean;
   readonly maxSize: number;
   readonly velocity: boolean;
+  /** Whether the main pass splits around the opaque picture (ScreenChainContext.splits, with floatTargets). */
+  readonly knobs: QualityKnobs;
+  /** Where the canvas targets' opaque picture is made (gl/renderer.ts). */
+  readonly frameMem: GpuMemory;
 }
 
 /**
@@ -558,10 +592,15 @@ export async function prepareGlSceneChain(
   try {
     const plan = await planScreenChain(passes, {
       engineNames: GL_SCREEN_ENGINE_NAMES, fogSpace: limits.fogSpace, maxTextures: gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number,
-      floatTargets: limits.floatTargets, maxSize: limits.maxSize, velocity: limits.velocity,
+      floatTargets: limits.floatTargets, maxSize: limits.maxSize, velocity: limits.velocity, splits: limits.floatTargets && limits.knobs.opaqueColor === 'exact',
     }, hooks, null);
     if (plan.passes.length === 0) return null;
-    return prepareGlScreenChain(owner, plan, { rangeCompressed: limits.rangeCompressed, transparent: limits.transparent });
+    const make = prepareGlScreenChain(owner, plan, { rangeCompressed: limits.rangeCompressed, transparent: limits.transparent });
+    return !plan.beforeVolumes ? make : (mem: GpuMemory) => {
+      const chain = make(mem);
+      record(mem, { label: 'screen chain picture', gl, destroy: () => { if (!owner.lost) chain.dropPicture(limits.frameMem); } }, COUNT_NONE, 0);
+      return chain;
+    };
   } catch (error) {
     // A hook the compiler refuses keeps no name.
     for (const name of [...hooks.keys()]) if (!registered.has(name)) hooks.delete(name);
