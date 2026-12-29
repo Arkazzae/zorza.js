@@ -23,6 +23,8 @@ import { checkStaticScale } from './stretch-plan.ts';
 import { namesShader } from './hook-core.ts';
 import { checkHookFields, settleSecondUv } from './hook-streams.ts';
 import { checkTypedMaterial } from './typed-textures.ts';
+import { LAMP_AREA } from '../lights/lamp-bits.ts';
+import { LIGHT_FLOATS, L_INFO, type LightList } from './lights.ts';
 
 /** Fails unless `a` holds `n` finite numbers. */
 function finite(a: ArrayLike<number>, n: number, where: string): void {
@@ -33,11 +35,20 @@ function finite(a: ArrayLike<number>, n: number, where: string): void {
 /** A scene created without hooks: a material naming one is refused. */
 const NO_HOOKS: EditHooks = { byName: new Map(), fog: null, glassFallback: false, fields: null };
 
+/** Whether a light of the list is an area light: the type in a shaped light's header (src/lights/shapes.ts). */
+function areaLit({ descs, u32, f32, count }: LightList): boolean {
+  for (let i = 0; i < count; i++) {
+    const at = u32[i * LIGHT_FLOATS + L_INFO] >>> 8;
+    if (descs[i] !== null && at !== 0 && f32[at * 4 + 3] === LAMP_AREA) return true;
+  }
+  return false;
+}
+
 /**
- * The checks, shaped as the scene editor takes them (src/scene/edit-ledger.ts EditDescChecks). `hooks`: what the scene
- * was built with, which a hooked material an edit adds is checked against as createScene checks its own.
+ * The checks, shaped as the scene editor takes them (src/scene/edit-ledger.ts EditDescChecks). `scene`: what it was built
+ * with, which a hooked material an edit adds is checked against as createScene checks its own, and its lights.
  */
-export const editDescChecks = (hooks: EditHooks = NO_HOOKS) => ({
+export const editDescChecks = ({ editHooks: hooks = NO_HOOKS, lights }: { readonly editHooks?: EditHooks; readonly lights?: LightList } = {}) => ({
   mesh(desc: MeshDesc, index: number, materialCount: number): void {
     validateMesh(desc, index, materialCount);
   },
@@ -72,6 +83,10 @@ export const editDescChecks = (hooks: EditHooks = NO_HOOKS) => ({
     }
     const m = resolveMaterial(desc, index);
     validateMaterial(m, index, textureCount);
+    // What createScene refuses beside an area light (src/lights/area.ts), an edit does too.
+    if (lights !== undefined && (desc.sheen ?? desc.anisotropy ?? desc.iridescence ?? desc.diffuseRoughness) && areaLit(lights)) {
+      fail(`area light: material '${desc.name}' has sheen, anisotropy, iridescence or diffuse roughness, which an area light does not shade; leave one of the two out`);
+    }
     // A portable hook is one of those the scene registered when it was built (SceneOptions.hooks): its name, what it
     // cannot be combined with, its parameters, textures and instance fields. What the device has room for (the hook's
     // textures beside the engine's) and the mesh it is drawn on are the prepare's to check.

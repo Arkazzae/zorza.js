@@ -53,7 +53,7 @@ export function createEditor(backend: RenderBackend, internal: SceneCore, conten
   };
   return createSceneEditor(queue, ledgerFromContent(content), applier, {
     // createScene's checks of each description, at the call that stages it.
-    sceneCore: internal, checks: editDescChecks(internal.editHooks),
+    sceneCore: internal, checks: editDescChecks(internal),
     countLive: (meshes, materials) => {
       const map = internal.meshArena, slots = internal.materialSlot;
       if (map === undefined || slots === undefined) {
