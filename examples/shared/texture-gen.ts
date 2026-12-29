@@ -22,7 +22,8 @@ export async function bitmapTexture(name: string, usage: TextureUsage, size: num
 /** Same as bitmapTexture but delivered as PNG bytes, exercising the decode path. */
 export async function pngTexture(name: string, usage: TextureUsage, size: number, fn: Pixel): Promise<TextureDesc> {
   const canvas = new OffscreenCanvas(size, size);
-  const ctx = canvas.getContext('2d')!;
+  // On the CPU: an accelerated canvas reads as zeros under Chrome's Vulkan flags (docs/development/gpu-testing.md).
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.putImageData(pixels(size, fn), 0, 0);
   const blob = await canvas.convertToBlob({ type: 'image/png' });
   const bytes = new Uint8Array(await blob.arrayBuffer());

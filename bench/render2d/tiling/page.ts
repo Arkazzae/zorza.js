@@ -1,5 +1,5 @@
 import { addTiledSprite, createEngine2D, tile, tiledSpriteHook } from '../../../src/2d/index.ts';
-import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../../../examples/lifecycle/harness.ts';
+import { check, checks, cpuContext, diffImages, fail, finishChecks, harness, readCanvas } from '../../../examples/lifecycle/harness.ts';
 
 const width = 1920, height = 1080;
 const region = { x: 13, y: 19, width: 32, height: 32 };
@@ -83,7 +83,7 @@ async function main(): Promise<void> {
   const first = query.get('first') ?? 'zorza';
   if (first !== 'zorza' && first !== 'pixi') throw new Error('Invalid CPU order');
   if (backend !== 'webgl2' && backend !== 'webgpu') throw new Error('Select webgpu or webgl2');
-  const sheet = document.querySelector('canvas')!.getContext('2d')!;
+  const sheet = cpuContext(document.querySelector('canvas')!);
   const left = document.createElement('canvas'), right = document.createElement('canvas');
   const errors: string[] = [], devices: GPUDevice[] = [], renderers: string[] = [];
   const stats = harness.stats;

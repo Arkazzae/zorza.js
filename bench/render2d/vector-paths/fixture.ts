@@ -11,7 +11,8 @@ const curve = { fill:[1,0,1,1] } as const;
 function ramp(): PathStyle2D {
   // Both renderers sample a browser-generated sRGB gradient. Do not read
   // Pixi's output. Node geometry tests have no Canvas and use ideal values.
-  const ctx = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+  // On the CPU: an accelerated canvas reads as zeros under Chrome's Vulkan flags, and the ramp would be black.
+  const ctx = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   if (ctx) {
     ctx.canvas.width = 256;
     ctx.canvas.height = 1;

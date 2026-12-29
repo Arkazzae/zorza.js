@@ -35,6 +35,14 @@ async function main() {
   const early = first === 'zorza' ? await open() : null;
   const path = './pixi.min.mjs';
   const P = await import(path);
+  // Pixi draws its gradient on a 2D canvas and uploads it. That canvas is on the CPU for the same reason as the ramp of
+  // fixture.ts: under Chrome's Vulkan flags an accelerated one reads as zeros, and both renderers would draw black alike.
+  const adapter = P.DOMAdapter.get();
+  P.DOMAdapter.set({ ...adapter, createCanvas(width: number, height: number) {
+    const canvas = adapter.createCanvas(width, height), context = canvas.getContext.bind(canvas);
+    canvas.getContext = (id: string, options?: object) => context(id, id === '2d' ? { ...options, willReadFrequently: true } : options);
+    return canvas;
+  } });
   const renderer = backend === 'webgpu' ? new P.WebGPURenderer() : new P.WebGLRenderer();
   const context = backend === 'webgl2' ? right.getContext('webgl2',{alpha:false,antialias:false}) : undefined;
   if (context === null) throw new Error('Missing WebGL 2');
@@ -83,6 +91,15 @@ async function main() {
           maxRamp = Math.max(maxRamp,delta);
         } else polygons++;
       }
+      // A picture that is black on both sides matches exactly, so each side has to show the gradient strip first: 256 x 48
+      // pixels, black only in the first column of the ramp.
+      const lit = (p:Uint8ClampedArray) => {
+        let n = 0;
+        for (let y = 144; y < 192; y++) for (let x = 16; x < 272; x++) if (p[4*(y*width+x)]) n++;
+        return n;
+      };
+      const zorzaLit = lit(actual), pixiLit = lit(reference);
+      check('lit '+i, zorzaLit >= 12000 && pixiLit >= 12000, {zorza:zorzaLit,pixi:pixiLit});
       differences.push({pixels:diff.pixels,polygons,gradient,maxRamp,curve,alpha,examples,at:diff.at});
       check('exact RGBA '+i,!diff.pixels && !alpha,{polygons,gradient,maxRamp,curve,alpha});
       if (i === 0) original = actual;

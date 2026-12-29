@@ -388,7 +388,8 @@ async function main(): Promise<void> {
     await pending;
     const banner = round ? 78 : 0;
     const output = new OffscreenCanvas(width, height + banner);
-    const context = output.getContext('2d')!;
+    // On the CPU: an accelerated canvas reads as zeros under Chrome's Vulkan flags, and the card would be black.
+    const context = output.getContext('2d', { willReadFrequently: true })!;
     context.putImageData(new ImageData(pixels, width, height), 0, banner);
     if (round) {
       context.fillStyle = '#10141a';

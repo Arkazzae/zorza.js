@@ -70,7 +70,7 @@ for (const backend of ['webgl2','webgpu'] as const) {
       assert.equal(report.devicePixelRatio,1);
       if (backend === 'webgpu') assert(adapter?.vendor && adapter.fallback === false);
       assert(s.backend === backend && s.first === first && s.mode === mode && s.workload === workload);
-      assert(s.pixi === '8.23.0' && s.checksDone && s.passed === 21 && s.failed === 0 && !s.errors.length);
+      assert(s.pixi === '8.23.0' && s.checksDone && s.passed === 25 && s.failed === 0 && !s.errors.length);
       assert(s.renderers.length === 2 && s.renderers[0] && s.renderers[0] === s.renderers[1]);
       assert(s.differences.length === 4 && s.differences.every((d:{pixels:number;alpha:number}) => d.pixels===0 && d.alpha===0));
       for (const counts of [s.api.zorza,s.api.pixi]) assert(counts.draws > 0 && counts.bufferBytes >= 0 && counts.textureBytes >= 0);

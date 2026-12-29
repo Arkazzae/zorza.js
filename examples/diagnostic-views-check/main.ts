@@ -7,7 +7,7 @@ import {
   createDiagnostics, createFrameDebugger, freezeCulling, openOverlay, createTrace, type DiagnosticImage, type DiagnosticKind,
   type DiagnosticOptions, type Diagnostics,
 } from '../../src/devtools/index.ts';
-import { check, checks, fail, finishChecks, harness } from '../lifecycle/harness.ts';
+import { check, checks, cpuContext, fail, finishChecks, harness } from '../lifecycle/harness.ts';
 
 const params = new URLSearchParams(location.search);
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -35,7 +35,7 @@ function grid(name: string, side: number, cells = 1, material = 0) {
 }
 
 async function picture(): Promise<ImageBitmap> {
-  const canvas = new OffscreenCanvas(256, 256), g = canvas.getContext('2d')!;
+  const canvas = new OffscreenCanvas(256, 256), g = cpuContext(canvas);
   for (let y = 0; y < 256; y += 32) for (let x = 0; x < 256; x += 32) {
     g.fillStyle = (x + y) / 32 % 2 ? '#d0d0d0' : '#404040';
     g.fillRect(x, y, 32, 32);

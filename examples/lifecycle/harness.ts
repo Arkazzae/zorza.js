@@ -45,10 +45,20 @@ export function finishChecks(): void {
   if (failed.length > 0) fail(failed.map((c) => `check failed: ${c.name} ${JSON.stringify(c.measured)}`).join('\n'));
 }
 
+/**
+ * A 2D context that draws on the CPU, for a picture that is handed on or read back. Under the Vulkan flags of Chrome an
+ * accelerated canvas reads as zeros, so the texture or the bytes made from it would be black (docs/development/gpu-testing.md).
+ */
+export function cpuContext(canvas: HTMLCanvasElement, settings?: CanvasRenderingContext2DSettings): CanvasRenderingContext2D;
+export function cpuContext(canvas: OffscreenCanvas, settings?: CanvasRenderingContext2DSettings): OffscreenCanvasRenderingContext2D;
+export function cpuContext(canvas: HTMLCanvasElement | OffscreenCanvas, settings?: CanvasRenderingContext2DSettings) {
+  return canvas.getContext('2d', { ...settings, willReadFrequently: true })!;
+}
+
 /** RGBA bytes of what the WebGPU canvas holds now (call right after the frame was submitted, in the same task). */
 export function readCanvas(canvas: HTMLCanvasElement): Uint8ClampedArray {
   const copy = new OffscreenCanvas(canvas.width, canvas.height);
-  const ctx = copy.getContext('2d', { willReadFrequently: true })!;
+  const ctx = cpuContext(copy);
   ctx.drawImage(canvas, 0, 0);
   return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
 }
