@@ -239,7 +239,10 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
       ...(kind === 'directional' ? {} : { range: light.range, ...(linked ? {} : { position: xyz(light.position) }) }),
       ...(kind === 'point' ? {} : aim ? { direction: numbers(aim, 0, 3) } : linked ? {} : { direction: xyz(light.direction) }),
       ...(kind === 'spot' ? { innerAngle: light.innerAngle, outerAngle: light.outerAngle } : {}),
-      layer: list.u32[at + 1], channels: list.u32[at + 3], castShadows: list.loaded?.[light.index] ? list.loaded[light.index] === 2 : list.wantsShadow[light.index] !== 0,
+      layer: list.u32[at + 1], channels: list.u32[at + 3],
+      // A moved light keeps what it was loaded with (lights.ts `loaded`); one loaded with views that holds them says
+      // what the game has set since.
+      castShadows: list.loaded?.[light.index] !== 1 && (list.wantsShadow[light.index] !== 0 || list.loaded?.[light.index] === 2 && list.shadowView[light.index] < 0),
       visible: light.visible, ...tagsOf(light),
     };
   };

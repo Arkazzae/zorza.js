@@ -171,7 +171,7 @@ A subtree reports the object kinds only.
 
 These are left out without a report, because the engine cannot see them or cannot compare them with the content:
 
-- shadow views moved and strengths set with [`zorzajs/shadow-slots`](shadow-slots.md): the lights are saved with the `castShadows` they were loaded with;
+- shadow views moved and strengths set with [`zorzajs/shadow-slots`](shadow-slots.md): the lights are saved with the `castShadows` they were loaded with, or `false` where you have turned it off since on a light that was loaded with shadows and holds its views;
 - geometry, textures, code and GPU resources, which come from your assets and options;
 - world streaming, atmospheres (their volume is counted), and views and render targets;
 - [compute passes](compute.md) and their buffers: call `createCompute` again after a restore (their line sets are counted under `lines`);
