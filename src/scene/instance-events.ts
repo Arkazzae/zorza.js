@@ -10,6 +10,7 @@
 import type { viewAt } from '../scene-contract/views.ts';
 import { fromNdc } from '../core/math/ray.ts';
 import type { createMeshHit } from './instance-transform.ts';
+import { at, locate, type PlacedElement } from './pointer-place.ts';
 import type { Instance, InstanceEventType, InstancePointerEvent, ObjectRoot } from './instance.ts';
 
 const DOWN = 0, UP = 1, MOVE = 2, OVER = 3, OUT = 4, CLICK = 5;
@@ -29,10 +30,9 @@ export interface PointerInput {
   readonly button: number;
 }
 
-interface EventCanvas {
+interface EventCanvas extends PlacedElement {
   addEventListener(type: string, fn: (e: PointerInput) => void): void;
   removeEventListener(type: string, fn: (e: PointerInput) => void): void;
-  getBoundingClientRect(): { left: number; top: number; width: number; height: number };
   setPointerCapture?(id: number): void;
 }
 
@@ -78,16 +78,18 @@ export function startEvents(root: ObjectRoot, { viewAt, createMeshHit }: EventTo
   function receive(e: PointerInput): void {
     if (stopped) return;
     if (root.dyn === null) { stop(); return; }
-    const box = canvas.getBoundingClientRect();
-    x = e.clientX - box.left; y = e.clientY - box.top; button = e.button;
+    // In the canvas's own CSS pixels, as InstancePointerEvent says, however the page scales or turns it.
+    locate(e as unknown as MouseEvent, canvas);
+    x = at[0]; y = at[1]; button = e.button;
+    const width = canvas.clientWidth, height = canvas.clientHeight;
     const type = e.type, id = e.pointerId, touch = e.pointerType === 'touch';
     const leave = type === 'pointercancel' || type === 'pointerleave';
     const camera = root.ops.camera();
     let o: Instance | null = null;
     hit.t = Infinity;
-    if (!leave && camera !== null && x >= 0 && y >= 0 && x < box.width && y < box.height) {
+    if (!leave && camera !== null && x >= 0 && y >= 0 && x < width && y < height) {
       if ('views' in camera) {
-        const px = x * camera.width / box.width, py = y * camera.height / box.height;
+        const px = x * camera.width / width, py = y * camera.height / height;
         const i = viewAt(camera.views, camera.plan, px, py);
         if (i >= 0 && camera.views[i].pointerMatrix) {
           const v = camera.views[i], rect = camera.plan.rects[i];
@@ -95,7 +97,7 @@ export function startEvents(root: ObjectRoot, { viewAt, createMeshHit }: EventTo
           if (root.ops.pick(ray, hit, v.mask)) o = hit.object;
         }
       } else {
-        fromNdc(ray, camera.invViewProj, (x / box.width) * 2 - 1, 1 - (y / box.height) * 2);
+        fromNdc(ray, camera.invViewProj, (x / width) * 2 - 1, 1 - (y / height) * 2);
         if (root.ops.pick(ray, hit)) o = hit.object;
       }
       if (o === null) hit.t = Infinity;
