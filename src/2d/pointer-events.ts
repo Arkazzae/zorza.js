@@ -75,12 +75,18 @@ export function listen(
     const { pointerId, type, clientX, clientY } = originalEvent;
     const held = captured.get(pointerId);
     if (type === 'lostpointercapture' && !held) return; // Normal release already handled.
-    const box = canvas.getBoundingClientRect(), viewport = options.viewport ?? box;
-    const u = box.width ? (clientX - box.left) / box.width : -1;
-    const v = box.height ? (clientY - box.top) / box.height : -1;
+    // The picture lies inside the border, and a transform or zoom scales the rectangle, not the canvas's own sizes.
+    const box = canvas.getBoundingClientRect(), { offsetWidth, offsetHeight, clientWidth, clientHeight } = canvas;
+    const scaleX = offsetWidth && Math.abs(box.width - offsetWidth) >= 1 ? box.width / offsetWidth : 1;
+    const scaleY = offsetHeight && Math.abs(box.height - offsetHeight) >= 1 ? box.height / offsetHeight : 1;
+    const width = scaleX !== 1 ? clientWidth : offsetWidth ? box.width - (offsetWidth - clientWidth) : box.width;
+    const height = scaleY !== 1 ? clientHeight : offsetHeight ? box.height - (offsetHeight - clientHeight) : box.height;
+    const u = width > 0 ? (clientX - box.left - (canvas.clientLeft || 0) * scaleX) / (width * scaleX) : -1;
+    const v = height > 0 ? (clientY - box.top - (canvas.clientTop || 0) * scaleY) / (height * scaleY) : -1;
     const view = typeof camera === 'function' ? camera() : camera;
     if (!view) return;
-    const { x, y } = engine.screenToWorld(view, u * viewport.width, v * viewport.height, { x: 0, y: 0 });
+    const viewport = options.viewport;
+    const { x, y } = engine.screenToWorld(view, u * (viewport ? viewport.width : width), v * (viewport ? viewport.height : height), { x: 0, y: 0 });
     const cancel = type === 'pointercancel' || type === 'lostpointercapture';
     const hit = !cancel && type !== 'pointerleave' && u >= 0 && u < 1 && v >= 0 && v < 1 ? scene.pick(x, y) : null;
     const previous = hover.get(pointerId);

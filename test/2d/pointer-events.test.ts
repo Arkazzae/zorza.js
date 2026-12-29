@@ -204,3 +204,25 @@ test('sprite.on queues the first press, checks the release target and supports o
   send('pointerup', 1, 230);
   assert.deepEqual(received, ['down', 'click', 'down', 'down']);
 });
+
+test('pointer events count inside the canvas border, in its own pixels whatever scales it', async t => {
+  const { canvas, engine, scene, camera, seen, send, viewport } = await fixture(t);
+  await listen(canvas, engine, scene, camera, event => seen.push(event), { viewport });
+  // The picture is 200 by 100 px of the canvas, scaled by 2 in the page from (30, 50). A click off the centre, where
+  // a border counted as picture would show.
+  const click = (id: number): number[] => {
+    seen.length = 0;
+    send('pointerdown', id, 270);
+    send('pointerup', id, 270);
+    return [seen[0].x, seen[0].y];
+  };
+  const [x, y] = click(1);
+  for (const border of [1, 10]) {
+    Object.assign(canvas, {
+      clientWidth: 200, clientHeight: 100, offsetWidth: 200 + 2 * border, offsetHeight: 100 + 2 * border, clientLeft: border, clientTop: border,
+      getBoundingClientRect: () => ({ left: 30 - 2 * border, top: 50 - 2 * border, width: 400 + 4 * border, height: 200 + 4 * border }),
+    });
+    const [bx, by] = click(border + 1);
+    assert.ok(Math.abs(bx - x) < 1e-9 && Math.abs(by - y) < 1e-9, `${border} px: ${bx}, ${by}, not ${x}, ${y}`);
+  }
+});
