@@ -59,11 +59,11 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   });
 
   test(`${backend}: an add without a program (SceneOptions.materialPairs) takes no slot either`, async () => {
-    const r = await scene({ meshes: [tri('wall', 0, false), tri('other', 2, false)], materials: [...materials, { name: 'flat', unlit: true }], statics: [] }, { materialPairs: [] });
+    const r = await scene({ meshes: [tri('wall', 0, false)], materials: [...materials, { name: 'flat', unlit: true }], statics: [] }, { materialPairs: [] });
     try {
       r.frame();
       const before = slots(r.scene);
-      assert.throws(() => r.scene.add('wall', { material: 'flat' }), /add \['wall', 'flat'\] to materialPairs/);
+      assert.throws(() => r.scene.add('wall', { materials: [2] }), /add \['wall', 'flat'\] to materialPairs/);
       assert.deepEqual(slots(r.scene), before);
       r.frame();
       r.scene.add('wall');
