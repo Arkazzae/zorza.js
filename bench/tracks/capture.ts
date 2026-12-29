@@ -48,6 +48,14 @@ const DEPTH_SHADER = `
   }
 }`;
 
+const SINGLE_DEPTH_SHADER = `
+@group(0) @binding(0) var source: texture_depth_2d;
+@group(0) @binding(1) var<storage, read_write> target_: array<f32>;
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) p: vec3u) {
+  let size = textureDimensions(source);
+  if (p.x < size.x && p.y < size.y) { target_[p.y * size.x + p.x] = textureLoad(source, p.xy, 0); }
+}`;
+
 /** Call before createEngine on WebGPU: it watches the textures the engine creates. */
 export function installTap(backend: 'webgpu' | 'webgl2'): Tap {
   return backend === 'webgpu' ? webgpuTap() : webglTap();
@@ -68,21 +76,24 @@ interface Raw {
 }
 
 function tap(read: (player: Player, index: number) => Promise<Raw>, reference: (player: Player) => TruthPass, close: () => void): Tap {
-  let truth: { player: Player; width: number; pass: TruthPass } | null = null;
+  // An occlusion comparison alternates between two devices. Keep each player's reference geometry across frames.
+  const passes = new Map<Player, { width: number; height: number; pass: TruthPass }>();
   return {
     async capture(player, index) {
       const raw = await read(player, index);
       // The reference is taken with the very matrices and jitter the engine drew with.
       const s = player.engine.stats;
       if (s.renderWidth !== player.width || s.renderHeight !== player.height) throw new Error('capture needs native raster scale');
-      if (truth?.player !== player || truth.width !== player.width) {
+      let truth = passes.get(player);
+      if (!truth || truth.width !== player.width || truth.height !== player.height) {
         truth?.pass.destroy();
-        truth = { player, width: player.width, pass: reference(player) };
+        truth = { width: player.width, height: player.height, pass: reference(player) };
+        passes.set(player, truth);
       }
       const t = await truth.pass.render(player.camera.proj, player.camera.view, [s.taa.jitterX, s.taa.jitterY], player.camera.near);
       return { frame: index, width: player.width, height: player.height, ...raw, depth: t.depth, id: t.id };
     },
-    close() { truth?.pass.destroy(); close(); },
+    close() { for (const truth of passes.values()) truth.pass.destroy(); passes.clear(); close(); },
   };
 }
 
@@ -109,16 +120,15 @@ function webgpuTap(): Tap {
     const device = deviceOf(player), { width, height } = player;
     const size = `${width}x${height}`, color = textures.get(device)?.get(`scene colour ${size}`), depth = textures.get(device)?.get(`depth ${size}`);
     if (!color || !depth) throw new Error('capture did not see the engine create its scene targets');
-    if (depth.sampleCount === 1) {
-      throw new Error('capture expects multisampled targets of the canvas size');
-    }
     const encoder = device.createCommandEncoder();
+    const outputs: GPUBuffer[] = [];
     const run = (source: GPUTexture, code: string, bytes: number): GPUBuffer => {
       let of = pipelines.get(device);
       if (!of) pipelines.set(device, of = new Map());
       let pipeline = of.get(code);
       if (!pipeline) of.set(code, pipeline = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code }) } }));
       const out = device.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+      outputs.push(out);
       const map = device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
       const group = device.createBindGroup({
         layout: pipeline.getBindGroupLayout(0),
@@ -134,8 +144,9 @@ function webgpuTap(): Tap {
     };
     const colorMap = run(color, COLOR_SHADER, width * height * 16);
     const samples = depth.sampleCount;
-    const depthMap = run(depth, DEPTH_SHADER, width * height * samples * 4);
+    const depthMap = run(depth, samples === 1 ? SINGLE_DEPTH_SHADER : DEPTH_SHADER, width * height * samples * 4);
     device.queue.submit([encoder.finish()]);
+    for (const out of outputs) out.destroy();
     await Promise.all([colorMap.mapAsync(GPUMapMode.READ), depthMap.mapAsync(GPUMapMode.READ)]);
     const preResolve = new Float32Array(colorMap.getMappedRange().slice(0));
     const engineSamples = new Float32Array(depthMap.getMappedRange().slice(0));
