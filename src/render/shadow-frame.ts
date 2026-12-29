@@ -6,9 +6,9 @@ import type { LightDesc } from '../scene-contract/content-types.ts';
 import type { QualityKnobs } from './quality.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { createDrawList, pushDraw } from './draw-list.ts';
-import type { DynamicSet } from './dynamic-draws.ts';
+import { IDENTITY_JOINTS, type DynamicSet, type MeshArena } from './dynamic-draws.ts';
 import { F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, F_TIME, MAX_CASCADES, MAX_SHADOW_VIEWS } from './material-layout.ts';
-import { TRANSFORM_FLOATS } from './instance-layout.ts';
+import { INSTANCE_FLOATS, I_JOINT_OFFSET, TRANSFORM_FLOATS } from './instance-layout.ts';
 import { SHADOW_VIEW_HOOK, SHADOW_VIEW_PROJECTION } from './material-layout.ts';
 import { LIGHT_DIRECTIONAL, LIGHT_POINT, writeShadowWord, LIGHT_FLOATS, L_COLOR, L_DIR, L_INFO, L_POS, type LightList } from './lights.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
@@ -326,6 +326,58 @@ function updateCascades(sys: ShadowViews, e: LightEntry, lf: Float32Array, camer
 const signF = SIGN_F, signI = SIGN_I, HI = SIGN_HI;
 
 /**
+ * Whether item's joints are among the written ones, [first, end): they begin below `end` (a rig's size is not at hand,
+ * so one that ends before `first` counts too). A rig at 0 draws the identity joints, written only with the whole buffer.
+ */
+function jointsWritten(dyn: DynamicSet, item: number, first: number, end: number): boolean {
+  const offset = dyn.recordsU32[item * INSTANCE_FLOATS + I_JOINT_OFFSET];
+  return offset < end && (offset >= IDENTITY_JOINTS || first < IDENTITY_JOINTS);
+}
+
+/** Changed casters above which every view is gone through: asking each view about each of them saves nothing then. */
+const CHANGED_CASTERS = 128;
+/** Balls (centre, cull radius) of the changed casters, where each was and where it is. */
+const balls = new Float64Array(CHANGED_CASTERS * 8);
+
+/**
+ * The balls of the casters that moved, changed in place or had joints written since the last prepare, when nothing else
+ * changed: a view none of them touches holds the casters it drew. Returns the floats written to `balls`, or -1 for too many.
+ */
+function changedBalls(dyn: DynamicSet, arena: MeshArena<unknown>, jointFirst: number, jointEnd: number): number {
+  const tr = dyn.transforms, from = dyn.shadowFrom, radius = dyn.cullRadius, vis = dyn.visible, cast = dyn.castShadow;
+  let n = 0;
+  for (let k = 0; k < dyn.movedCount; k++) {
+    const h = dyn.movedList[k];
+    if ((vis[h] & cast[h]) === 0) continue;
+    if (n === balls.length) return -1;
+    const o = h * TRANSFORM_FLOATS, b = h * 4, rad = radius[h];
+    balls[n++] = from[b]; balls[n++] = from[b + 1]; balls[n++] = from[b + 2]; balls[n++] = rad * from[b + 3];
+    balls[n++] = tr[o]; balls[n++] = tr[o + 1]; balls[n++] = tr[o + 2]; balls[n++] = rad * tr[o + 3];
+  }
+  if (jointEnd <= jointFirst || dyn.casterSegs === 0) return n;
+  const sorted = dyn.sortedSolid, inst = dyn.itemInstance, mesh = dyn.mesh, layoutOf = arena.meshLayout;
+  for (let k = 0, end = dyn.segEnd[dyn.casterSegs - 1]; k < end; k++) {
+    const it = sorted[k], h = inst[it];
+    if ((vis[h] & cast[h]) === 0 || layoutOf[mesh[h]] !== LAYOUT_SKINNED || !jointsWritten(dyn, it, jointFirst, jointEnd)) continue;
+    if (n === balls.length) return -1;
+    // Joints move no ball: where it is is where it was.
+    const o = h * TRANSFORM_FLOATS;
+    balls[n++] = tr[o]; balls[n++] = tr[o + 1]; balls[n++] = tr[o + 2]; balls[n++] = radius[h] * tr[o + 3];
+  }
+  return n;
+}
+
+/** Whether one of the first `n` floats' balls is inside the planes, by the test cullCasters makes. */
+function touches(planes: Float32Array, n: number): boolean {
+  ball: for (let i = 0; i < n; i += 4) {
+    const x = balls[i], y = balls[i + 1], z = balls[i + 2], rad = balls[i + 3];
+    for (let p = 0; p < 20; p += 4) if (planes[p] * x + planes[p + 1] * y + planes[p + 2] * z + planes[p + 3] + rad < 0) continue ball;
+    return true;
+  }
+  return false;
+}
+
+/**
  * Culls the dynamic casters of view v into its draw list and order range; returns the count and
  * sets `castersDirty`: whether a caster it kept moved or was animated this frame.
  */
@@ -333,7 +385,7 @@ let castersDirty = false;
 /** A local view's light (x, y, z, range), handed to the instance groups. */
 const lightRange = new Float64Array(4);
 
-function cullCasters(sys: ShadowViews, v: number, local: boolean, lx: number, ly: number, lz: number, lr: number, jointsDirty: boolean): number {
+function cullCasters(sys: ShadowViews, v: number, local: boolean, lx: number, ly: number, lz: number, lr: number, jointFirst: number, jointEnd: number): number {
   const dyn = sys.dyn!, arena = sys.arena!;
   const planes = sys.planes[v];
   const p0 = planes[0], p1 = planes[1], p2 = planes[2], p3 = planes[3], p4 = planes[4], p5 = planes[5], p6 = planes[6], p7 = planes[7];
@@ -406,7 +458,7 @@ function cullCasters(sys: ShadowViews, v: number, local: boolean, lx: number, ly
   let dirty = false;
   for (let i = base; i < n; i++) {
     const h = inst[order[i]];
-    if (moved[h] !== 0 || (h >= mf && h < me) || (jointsDirty && layoutOf[mesh[h]] === LAYOUT_SKINNED)) { dirty = true; break; }
+    if (moved[h] !== 0 || (h >= mf && h < me) || (layoutOf[mesh[h]] === LAYOUT_SKINNED && jointsWritten(dyn, order[i], jointFirst, jointEnd))) { dirty = true; break; }
   }
   castersDirty = dirty;
   dyn.clusterDraws?.cast(list, arena.geometry);
@@ -442,10 +494,10 @@ function invalidateRemoved(sys: ShadowViews, dyn: DynamicSet): void {
 /**
  * Per frame, before encoding and after the backend sized the caster lists (fitCasterLists): fits views, decides
  * what each view needs, culls casters and hands view matrices and caster orders to the hooks. Writes the shadow
- * fields of the frame uniform `f`. `layers` are the scene's light-layer intensities; `jointsDirty` is whether
+ * fields of the frame uniform `f`. `layers` are the scene's light-layer intensities; [jointFirst, jointEnd) are
  * joints were written this frame. Allocation-free.
  */
-export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: Camera, layers: Float32Array, jointsDirty: boolean, f: Float32Array): void {
+export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: Camera, layers: Float32Array, jointFirst: number, jointEnd: number, f: Float32Array): void {
   const t0 = performance.now();
   sys.staticCount = 0; sys.updateCount = 0; sys.draws = 0; sys.passes = 0; sys.updated = 0; sys.staticRenders = 0; sys.idle = 0;
   if (sys.viewCount === 0) { sys.ms = 0; return; }
@@ -455,7 +507,6 @@ export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: 
     else { dyn.removedCount = 0; dyn.removedOverflow = false; }
   }
   f[F_SHADOW_ATLAS] = sys.pageSize; f[F_SHADOW_ATLAS + 1] = 1 / sys.pageSize;
-  const dynChanged = dyn.movedCount > 0 || dyn.movedRangeEnd > dyn.movedRangeFirst || dyn.epoch !== sys.epochSeen || jointsDirty || sys.animated;
   if (sys.animated) {
     // The frame's time and the material stride after each view's viewProj (VIEW_STRIDE leaves room), uploaded with every view.
     const t = f[F_TIME], stride = sys.materialStride, fields = sys.fieldStride;
@@ -467,6 +518,12 @@ export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: 
     }
     sys.viewDirtyFirst = 0; sys.viewDirtyEnd = sys.viewCount;
   }
+  // Why every view is gone through: a set prepared twice since the last time forgot what moved in the first (a frame
+  // that stopped), and an epoch or a bulk range names no single caster.
+  let everyView = dyn.shadowStep - sys.stepSeen > 1 || dyn.movedRangeEnd > dyn.movedRangeFirst || dyn.epoch !== sys.epochSeen;
+  let changed = everyView ? 0 : changedBalls(dyn, sys.arena!, jointFirst, jointEnd);
+  if (changed < 0) { everyView = true; changed = 0; }
+  sys.stepSeen = dyn.shadowStep;
   sys.epochSeen = dyn.epoch;
   sys.pageUpdates.fill(0); sys.pageStatic.fill(0);
   const lf = lights.f32, lu = lights.u32, cam = camera.planes;
@@ -495,8 +552,8 @@ export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: 
     for (let k = 0; k < e.count; k++) {
       const v = e.first + k;
       const needStatic = sys.staticValid[v] === 0 || !sys.cacheEnabled;
-      if (!needStatic && sys.liveValid[v] !== 0 && !dynChanged) { sys.idle++; sys.hits++; continue; }
-      const n = cullCasters(sys, v, local, px, py, pz, range, jointsDirty);
+      if (!needStatic && sys.liveValid[v] !== 0 && !everyView && !touches(sys.planes[v], changed)) { sys.idle++; sys.hits++; continue; }
+      const n = cullCasters(sys, v, local, px, py, pz, range, jointFirst, jointEnd);
       // The order range is uploaded whenever the list is rebuilt: an unchanged view on a refreshed page
       // redraws its list, and a re-sort after spawning may have permuted it.
       if (n > 0) sys.hooks.uploadOrder(v, n);

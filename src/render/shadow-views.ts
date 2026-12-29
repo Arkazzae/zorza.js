@@ -127,6 +127,8 @@ export interface ShadowViews {
   order: Uint32Array;
   lists: DrawList[];
   epochSeen: number;
+  /** DynamicSet.shadowStep when the views were last gone through. */
+  stepSeen: number;
   // Scene bindings.
   dyn: DynamicSet | null;
   arena: MeshArena<unknown> | null;
@@ -185,7 +187,7 @@ export function createShadowViews(knobs: QualityKnobs, lights: LightList, frame:
     staticList: new Int32Array(Math.max(1, V)), staticCount: 0, updateList: new Int32Array(Math.max(1, V)), updateCount: 0,
     pageUpdates: new Int32Array(Math.max(1, pages)), pageStatic: new Int32Array(Math.max(1, pages)),
     viewDirtyFirst: 0, viewDirtyEnd: 0,
-    itemCapacity: 0, order: new Uint32Array(1), lists: [], epochSeen: -1,
+    itemCapacity: 0, order: new Uint32Array(1), lists: [], epochSeen: -1, stepSeen: 0,
     dyn: null, arena: null, bounds: aabb.create(), hooks: { cullStatic: null, uploadOrder: noUpload, uploadViews: noUpload },
     cacheEnabled: true, animated: false, materialStride: 0, fieldStride: 0, trackRemovals: true, snapCascades: true, fitOffset: new Float64Array(3),
     draws: 0, passes: 0, updated: 0, staticRenders: 0, idle: 0, hits: 0, misses: 0, idleTotal: 0, ms: 0,

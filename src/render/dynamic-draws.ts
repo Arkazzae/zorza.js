@@ -499,6 +499,10 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   trackMoves: boolean;
   /** Last prepared pose, including bulk writes (8 floats per slot). */
   shadowXf: Float32Array;
+  /** Per slot in movedList: x, y, z, scale as they were before this frame's change, for the shadow views. */
+  shadowFrom: Float32Array;
+  /** Prepares that tracked movement so far: the shadow views see from it that they missed one. */
+  shadowStep: number;
   /** Instances that moved this frame: flag per slot, and their list. */
   moved: Uint8Array;
   movedList: Int32Array;
@@ -627,7 +631,7 @@ export function createDynamicSetOn<S extends DynamicStores>(
     st: stretch === null ? null : createDynamicStretch(transforms.buffer as ArrayBuffer, n, stretch), uvx: null,
     fields: fields === null ? null : createDynamicFields(transforms.buffer as ArrayBuffer, n, fields),
     groups: null, cutoff: null, visibleItems: 0, culled: 0, triangles: 0, transformsUploaded: 0, uploadBytes: 0, uploadWrites: 0,
-    castShadow: new Uint8Array(n), trackMoves: false, shadowXf: new Float32Array(n * TRANSFORM_FLOATS),
+    castShadow: new Uint8Array(n), trackMoves: false, shadowXf: new Float32Array(n * TRANSFORM_FLOATS), shadowFrom: new Float32Array(n * 4), shadowStep: 0,
     moved: new Uint8Array(n), movedList: new Int32Array(n), movedCount: 0, movedRangeFirst: 0, movedRangeEnd: 0,
     changed: new Uint8Array(n), changedList: new Int32Array(n), changedCount: 0, markChanges: true,
     // −0: a double field from the start; churn bumps it thousands of times a frame, past 2^31 within hours.
@@ -768,6 +772,7 @@ function growInstances(set: DynamicSet, capacity: number): void {
   set.parentMark = grownU8(set.parentMark, capacity);
   set.castShadow = grownU8(set.castShadow, capacity);
   set.shadowXf = grownF32(set.shadowXf, capacity * TRANSFORM_FLOATS);
+  set.shadowFrom = grownF32(set.shadowFrom, capacity * 4);
   set.moved = grownU8(set.moved, capacity);
   const ml = new Int32Array(capacity); ml.set(set.movedList.subarray(0, set.movedCount)); set.movedList = ml;
   set.changed = grownU8(set.changed, capacity);
@@ -2191,11 +2196,18 @@ function rebuildOrder(set: DynamicSet): void {
 // the loop and 7.0–7.1 with these, which is what it took when the arrays were created here.
 const signF = SIGN_F, signI = SIGN_I, HI = SIGN_HI;
 
+/** Keeps the ball of h as last prepared (shadowFrom), before it changes. */
+function noteFrom(set: DynamicSet, h: number): void {
+  const from = set.shadowFrom, s = set.shadowXf, o = h * TRANSFORM_FLOATS, b = h * 4;
+  from[b] = s[o]; from[b + 1] = s[o + 1]; from[b + 2] = s[o + 2]; from[b + 3] = s[o + 3];
+}
+
 /** Flags h as moved when its transform differs from the last one compared. */
 function trackMove(set: DynamicSet, h: number): void {
   const t = set.transforms, s = set.shadowXf, o = h * TRANSFORM_FLOATS;
   if (t[o] === s[o] && t[o + 1] === s[o + 1] && t[o + 2] === s[o + 2] && t[o + 3] === s[o + 3]
     && t[o + 4] === s[o + 4] && t[o + 5] === s[o + 5] && t[o + 6] === s[o + 6] && t[o + 7] === s[o + 7]) return;
+  noteFrom(set, h);
   for (let k = 0; k < TRANSFORM_FLOATS; k++) s[o + k] = t[o + k];
   if (set.moved[h] === 0) { set.moved[h] = 1; set.movedList[set.movedCount++] = h; }
 }
@@ -2308,6 +2320,7 @@ export function prepareDynamicAt(
   // 1. Dirty transforms: the TRS floats go up as written.
   const track = set.trackMoves;
   if (track) {
+    set.shadowStep++;
     for (let k = 0; k < set.movedCount; k++) set.moved[set.movedList[k]] = 0;
     set.movedCount = 0;
     set.movedRangeFirst = set.rangeFirst; set.movedRangeEnd = set.rangeEnd;
@@ -2315,6 +2328,7 @@ export function prepareDynamicAt(
     for (let k = 0; k < set.changedCount; k++) {
       const h = set.changedList[k];
       set.changed[h] = 0; set.moved[h] = 1; set.movedList[set.movedCount++] = h;
+      noteFrom(set, h);
     }
     set.changedCount = 0;
   }

@@ -1438,7 +1438,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   scene.dynamicResources.drawBindGroup = dyn.stores.bindGroup; // replaced when the dynamic set grows
   scene.dynamicResources.morphDrawBindGroup = dyn.stores.morphBindGroup;
   if (sd !== null) { sd.resources.drawBindGroup = dyn.stores.bindGroup; sd.resources.morphDrawBindGroup = dyn.stores.morphBindGroup; }
-  const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
+  const jointFirst = scene.jointDirtyFirst, jointEnd = scene.jointDirtyEnd;
   let uploadBytes = dyn.uploadBytes;
   if (volumes !== undefined) { uploadBytes += volumes.uploadBytes; volumes.uploadBytes = 0; }
   if (scene.jointDirtyEnd > scene.jointDirtyFirst) {
@@ -1458,7 +1458,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   }
   if (scene.chain !== null) uploadBytes += scene.chain.upload();
   // After prepareDynamic (it records which instances moved): shadow views, then light clusters.
-  scene.shadows.frame?.prepareShadows(scene.shadows, scene.lights, camera.shadowCamera ?? camera, scene.layers, jointsDirty, f);
+  scene.shadows.frame?.prepareShadows(scene.shadows, scene.lights, camera.shadowCamera ?? camera, scene.layers, jointFirst, jointEnd, f);
   updateClusters(device, scene.clusters, scene.lights, camera, f, u);
   scene.decals?.(camera, view);
   if (scene.fog !== null) writeFogUniforms(f, scene.fog);

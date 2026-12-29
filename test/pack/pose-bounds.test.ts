@@ -310,7 +310,7 @@ test('an instance stays in the camera cull and in a shadow view while only its s
     const world = { chunkCount: 0, chunkAabb: new Float32Array(0), bounds: new Float32Array([-30, -5, -30, 30, 15, 30]), shadowBundles: [], shadowDraws: new Uint32Array(0) } as unknown as StaticWorld;
     bindShadowScene(sys, world, set, arena, l.materials.bindGroups, {} as GPUBindGroupLayout);
     prepareDynamic(set, arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
-    prepareShadows(sys, lights, camera, new Float32Array(8).fill(1), true, new Float32Array(FRAME_FLOATS));
+    prepareShadows(sys, lights, camera, new Float32Array(8).fill(1), 0, 1 << 20, new Float32Array(FRAME_FLOATS));
     assert.equal(sys.viewCount, 1);
     const instances = (list: { data: Uint32Array; count: number }): number => (list.count === 0 ? 0 : list.data[D_INSTANCE_COUNT]);
     return { camera: instances(set.list), shadow: instances(sys.lists[0]) };

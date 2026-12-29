@@ -169,11 +169,11 @@ function cullStaticChunks(sys: ShadowSystem, v: number, local: boolean, lx: numb
  * culls casters and uploads view matrices and caster orders
  * (shadow-frame.ts prepareShadowViews). Writes the shadow fields of the frame
  * uniform `f`. `layers` are the scene's light-layer intensities;
- * `jointsDirty` is whether joints were written this frame. Allocation-free.
+ * [jointFirst, jointEnd) are the joints written this frame. Allocation-free.
  */
-export function prepareShadows(sys: ShadowSystem, lights: LightList, camera: Camera, layers: Float32Array, jointsDirty: boolean, f: Float32Array): void {
+export function prepareShadows(sys: ShadowSystem, lights: LightList, camera: Camera, layers: Float32Array, jointFirst: number, jointEnd: number, f: Float32Array): void {
   if (sys.viewCount > 0) ensureCasterCapacity(sys);
-  sys.frame?.prepareShadowViews(sys, lights, camera, layers, jointsDirty, f);
+  sys.frame?.prepareShadowViews(sys, lights, camera, layers, jointFirst, jointEnd, f);
 }
 
 function beginPass(sys: ShadowSystem, encoder: GPUCommandEncoder, desc: GPURenderPassDescriptor, index: number, total: number): GPURenderPassEncoder {

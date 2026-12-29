@@ -484,7 +484,7 @@ test('culling: no stretched or mirrored instance with a corner in view is culled
   updateCamera(camera, 16 / 9);
   const layers = new Float32Array(8).fill(1), fu = new Float32Array(FRAME_FLOATS);
   prepareDynamic(set, arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
-  prepareShadows(sys, lights, camera, layers, false, fu);
+  prepareShadows(sys, lights, camera, layers, 0, 0, fu);
   let casters = 0, droppedCasters = 0;
   for (let v = 0; v < sys.viewCount; v++) {
     const base = v * sys.itemCapacity, kept = new Set<number>();

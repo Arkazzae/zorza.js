@@ -40,7 +40,7 @@ function rig(shadow: { cascades: number; blend?: number } = { cascades: 3 }, bou
   return {
     render(camera) {
       prepareDynamic(set, arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
-      prepareShadows(sys, lights, camera, layers, false, f);
+      prepareShadows(sys, lights, camera, layers, 0, 0, f);
       return f;
     },
   };
