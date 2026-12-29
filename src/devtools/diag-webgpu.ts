@@ -92,7 +92,8 @@ export function diagnoseWebGpu(gpu: Gpu, notes: WebGpuNotes): DiagnosticBackend 
       vertex: desc.vertex,
       primitive: view.kind === 'triangleDensity' ? { topology: 'point-list' } : desc.primitive ?? {},
       ...(depthTested(view) ? {
-        depthStencil: { format: 'depth32float' as const, depthWriteEnabled: compare === 'equal' || (depth.depthWriteEnabled ?? false), depthCompare: compare === 'equal' ? 'greater-equal' as const : compare },
+        // The material's depth bias with the rest of its state: without it a surface laid on another loses to it here.
+        depthStencil: { ...depth, format: 'depth32float' as const, depthWriteEnabled: compare === 'equal' || (depth.depthWriteEnabled ?? false), depthCompare: compare === 'equal' ? 'greater-equal' as const : compare },
       } : {}),
       fragment: { module, entryPoint: 'zz_diag', constants: own, targets: [counts(view.kind) ? { format: 'rgba16float', blend: ADD } : { format: 'rgba16float' }] },
     };

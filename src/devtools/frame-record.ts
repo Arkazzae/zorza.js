@@ -199,8 +199,12 @@ const BITS2 = [
   'KHR lobes', 'sheen colour map', 'sheen roughness map', 'diffuse roughness map', 'iridescence map', 'iridescence thickness map',
   'anisotropy map', 'sheen maps shared', 'iridescence maps shared',
   // render/state-layout.ts, from bit 12.
-  undefined, undefined, undefined, 'occlusion map', 'occlusion map on the second UV set', 'bump map',
+  undefined, undefined, undefined, 'occlusion map', 'occlusion map on the second UV set', 'bump map', 'alpha to coverage',
+  // 16 to 24 are the shaped lights' and the render state's, whose number's five bits are named as one below.
+  undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 'alpha hash',
 ];
+/** render/state-layout.ts STATE_ID: the material's render state, a number. */
+const RENDER_STATE = 31 << 19;
 
 /** By specular state (SPECULAR_*), from 1. */
 const SPECULAR_NAMES = ['specular', 'specular weight map', 'specular colour map', 'specular maps'];
@@ -219,9 +223,10 @@ export function featureNames(word: number, word2 = 0): string[] {
   const specular = (word & FEATURE_SPECULAR) >>> FEATURE_SPECULAR_SHIFT;
   if (specular !== 0) out.push(SPECULAR_NAMES[specular - 1] ?? `specular state ${specular}`);
   rest &= ~FEATURE_SPECULAR;
+  if (word2 & RENDER_STATE) out.push('render state');
   for (let bit = 0; bit < 32; bit++) {
     if (rest & (1 << bit)) out.push(`bit ${bit}`);
-    if (word2 & (1 << bit)) out.push(BITS2[bit] ?? `second word bit ${bit}`);
+    if (word2 & ~RENDER_STATE & (1 << bit)) out.push(BITS2[bit] ?? `second word bit ${bit}`);
   }
   return out;
 }
