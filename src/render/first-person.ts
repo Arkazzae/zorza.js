@@ -240,7 +240,7 @@ export class WebGpuLayer {
 
   /** The layer's pass over the main pass's result: its solids, then its glass and blended items. */
   private draw(
-    encoder: GPUCommandEncoder, pass: ForwardPass, color: GPURenderPassColorAttachment, depth: GPUTextureView, t: RenderTargets,
+    encoder: GPUCommandEncoder, pass: ForwardPass, color: GPURenderPassColorAttachment, depth: GPURenderPassDepthStencilAttachment['view'], t: RenderTargets,
     colorStore: GPUStoreOp, depthStore: GPUStoreOp,
   ): void {
     const core = this.core, list = core.list;
