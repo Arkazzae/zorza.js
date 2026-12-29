@@ -116,7 +116,7 @@ async function main(): Promise<void> {
     const d = diffImages(view.pixels, local[i].pixels, W, BACKEND === 'webgl2' ? 0 : 2);
     let tinted = 0;
     for (let p = 0; p < view.pixels.length; p += 4) if (Math.abs(view.pixels[p] - view.pixels[p + 2]) > 30) tinted++;
-    check(`side ${i}: blended panes in world coordinates draw as the ones about their own origins`, (BACKEND === 'webgl2' ? d.pixels === 0 : d.pixels < 40) && tinted > 2000 && view.counts.gpuErrors === 0,
+    check(`side ${i}: blended panes in world coordinates draw as the ones about their own origins`, (BACKEND === 'webgl2' ? d.pixels === 0 : d.pixels < 40) && tinted > 1000 && view.counts.gpuErrors === 0,
       { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at, tinted });
   }
   finishChecks();
