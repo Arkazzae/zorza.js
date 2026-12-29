@@ -41,7 +41,7 @@ const FAMILIES: Record<string, MaterialDesc> = {
   specular: { name: 'added', specular: { strength: 0.5, color: [0.2, 0.9, 0.4], colorTexture: 0 } },
   'texture placements': { name: 'added', colorTexture: 0, ormTexture: 1, ormUv: [2, 0, 0, 2, 0.25, 0] },
   'a coat beside an occlusion map': { name: 'added', occlusion: { texture: 1 }, clearcoat: { strength: 1 } },
-  // More maps than a stage of 16 takes: the lobes give up theirs before the states, as at createScene.
+  // More maps than a stage of 16 takes: the states give up theirs before the lobes, as at createScene.
   'material with more maps than a stage takes': {
     name: 'added', colorTexture: 0, normalTexture: 2, ormTexture: 1, emissiveTexture: 3, emissive: [1, 1, 1],
     sheen: { color: [1, 1, 1], roughness: 0.5, colorTexture: 0, roughnessTexture: 1 }, diffuseRoughness: { roughness: 1, texture: 1 },

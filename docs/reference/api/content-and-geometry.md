@@ -199,7 +199,7 @@ A material with glass, a hook, a shader definition or an impostor is drawn witho
 
 A material with a hook or a shader definition draws a mesh with a second UV set: its program reads none, and the other materials of the mesh keep their maps. A hooked material that itself names a map in `secondaryUv` is refused on such a mesh.
 
-An edit and a streamed level can bring this map, or a height map, to any editable scene. They add no mesh with a second UV set. An added mesh loses its set where nothing on it needs it, and an added material that read the set for these maps alone is drawn without them, with a warning. Over a stage's texture limit, an edit leaves the height map out first, with a warning.
+An edit and a streamed level can bring this map, or a height map, to any editable scene. They add no mesh with a second UV set. An added mesh loses its set where nothing on it needs it, and an added material that read the set for these maps alone is drawn without them, with a warning. Over a stage's texture limit, this map goes first and a height map next, before any lobe map. `createScene` and edits warn.
 
 ### A height map
 

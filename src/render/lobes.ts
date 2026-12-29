@@ -297,7 +297,8 @@ export const declaresLobes = (content: { readonly materials: readonly MaterialDe
 /**
  * For a WebGPU scene build with a material of an optional family (materials.ts declaresOptional): loads the code and
  * texts of the states (material-states.ts) and of the lobes where declared, sets materials.ts `optional`, fits the
- * lobes (fitLobes) to the textures a stage of `device` takes, and refuses a material that still samples more.
+ * materials to the textures a stage of `device` takes, the states' occlusion and height maps first (fitStateMaps),
+ * then the lobes' (fitLobes), and refuses a material with those maps that still samples more.
  */
 export async function openGpuLobes(
   content: ResolvedContent, opts: SceneOptions, fog: FogSpace | null, glassFallback: boolean, device: GPUDevice,
@@ -308,15 +309,17 @@ export async function openGpuLobes(
   if (lobes) useLobes(LOBES);
   // The fit validates the materials, which for a coated one needs the coat's code.
   if (content.materials.some(declaresCoat)) coatCode.m = (await import('./coat.ts')).COAT;
-  if (lobes) {
-    await loadGpuLobes();
-    content = { ...content, materials: fitGpuLobes(content.materials, content.textures.length, fog, glassFallback, volumes, device.limits.maxSampledTexturesPerShaderStage) };
-  }
-  const limit = device.limits.maxSampledTexturesPerShaderStage;
+  if (lobes) await loadGpuLobes();
+  const limit = device.limits.maxSampledTexturesPerShaderStage ?? 16;
+  const count = (m: ResolvedMaterial): number => (declaresStates(m) ? gpuTextures(m, fog, glassFallback, volumes) : 0);
+  // The order of WebGL 2's build (gl/lobes.ts openGlLobes) and of a scene edit.
+  const mapped = content.materials.map(declaresStates);
+  content = { ...content, materials: fitStateMaps(content.materials, count, limit, 0) };
+  if (lobes) content = { ...content, materials: fitGpuLobes(content.materials, content.textures.length, fog, glassFallback, volumes, limit) };
   for (const [i, m] of content.materials.entries()) {
-    if (!declaresStates(m)) continue;
+    if (!mapped[i]) continue;
     const n = gpuTextures(m, fog, glassFallback, volumes);
-    if (n > limit) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here; give up its occlusion map, its bump map or another of its maps`);
+    if (n > limit) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here, even without its occlusion and bump maps; give up another of its maps`);
   }
   return content;
 }
