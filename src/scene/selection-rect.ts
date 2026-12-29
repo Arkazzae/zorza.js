@@ -280,7 +280,8 @@ export function selectRect(scene: object, query: RectQuery, out: RectSelection =
       compose(p, b, p, b + 3, p[b + 7], p[b + 8], p[b + 9]);
       meshBox(internal, mesh);
       if (!boxTouches(camera)) continue;
-      if (geometry && !meshTouches(camera, picker.meshes[mesh]!, null, 0)) continue;
+      // A posed mesh holds the pose of the last pick, of whichever instance: its box at rest stands for it.
+      if (geometry && picker.meshes[mesh]!.posed === null && !meshTouches(camera, picker.meshes[mesh]!, null, 0)) continue;
       out.statics.push(picker.staticIndex[i]);
     }
   }
@@ -300,7 +301,8 @@ export function selectRect(scene: object, query: RectQuery, out: RectSelection =
       compose(tr, slot * 8, tr, slot * 8 + 4, s * st.ratios[slot * 4], s * st.ratios[slot * 4 + 1], s * st.ratios[slot * 4 + 2]);
     } else compose(tr, slot * 8, tr, slot * 8 + 4, s, s, s);
     const mesh = dyn.mesh[slot];
-    const pm = geometry && picker !== null ? picker.meshes[mesh] ?? null : null;
+    let pm = geometry && picker !== null ? picker.meshes[mesh] ?? null : null;
+    if (pm !== null && pm.posed !== null) pm = null;
     const offset = pm === null ? 0 : dyn.recordsU32[dyn.firstItem[slot] * INSTANCE_FLOATS + I_JOINT_OFFSET];
     // The box first. A posed rigid part may leave the mesh's box, so it goes to the triangles directly.
     const rigid = pm !== null && pm.trees.some((t) => t.joint >= 0);
