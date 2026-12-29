@@ -75,6 +75,10 @@ The volume pass stops each ray at opaque surfaces. It lights the medium with the
 - `glass: true` carries the volume through refracting glass. It needs exact glass (`opaqueColor: 'exact'`), an HDR target and enough samplers.
 - `volumeFade: true` on a blended material or a particle kind fades and scatters it through the volume in front of it.
 
+A blended surface without `volumeFade` is not dimmed by the medium before it. A development build warns once when such a static lies inside a box.
+
+A [scene edit](scene.md) places, replaces and removes glass and `volumeFade` statics. It draws them as dynamic instances, so they need free slots under `maxInstances`. The scene needs a `volumeFade` material at `createScene`, or the edit is refused. An edit adds no glass material, so glass statics use one the scene was made with.
+
 For narrow point or spot lights in dense fog, set `localLights: true, localLightSteps: 24` on that box. More steps give sharper beams, at the cost of more light evaluations. A ray that turns opaque early stops before it uses every step. The count leaves the density march, directional shadows, resolution and temporal filter unchanged.
 
 #### Which lights reach a box

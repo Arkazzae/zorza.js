@@ -1241,6 +1241,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
             const { createGlVolumes } = await import('./volume-pass.ts');
             checkOpen(mem, 'createScene');
             scene.volumes = createGlVolumes(scene.volumeHost, scene, options.volumes);
+            // development only {
+            (await import('../volume-warning.ts')).warnUnfadedBlends(built.content, scene.volumes.fields);
+            // } development only
           }
           // The temporal antialiasing movers' programs the scene's instances need (gl/taa.ts), linked with it.
           checkOpen(mem, 'createScene');

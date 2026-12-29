@@ -9,7 +9,6 @@
 // content gives that cell: merging never crosses chunks. A chunk keeps its index for the scene's life; an edit's new
 // cell takes the next one.
 
-import { EngineError } from '../core/assert.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { planStatics, staticCell, type StaticPlan } from './static-world.ts';
@@ -25,8 +24,8 @@ export interface StaticChunks {
   /** Live placements of each content mesh in chunks (a static drawn through the dynamic set is in none). */
   readonly uses: number[];
   /**
-   * Statics the build drew through the dynamic set instead of a chunk (a material that reads the scene's targets:
-   * static-world.ts planStatics `spawned`). They count in no chunk's merging; an edit that removes one is refused.
+   * Statics drawn through the dynamic set instead of a chunk (a material that reads the scene's targets: the build's are
+   * static-world.ts planStatics `spawned`, an edit's are those `spawns` names). They count in no chunk's merging.
    */
   readonly spawned: ReadonlySet<number>;
 }
@@ -66,16 +65,22 @@ export interface StaticEditResult {
 export function editStaticChunks(
   before: StaticChunks, meshes: readonly MeshDesc[], first: number, added: readonly ResolvedStatic[], removed: readonly number[],
   chunkSize: number, noCastMaterial: ((material: number) => boolean) | null, replaced: ReadonlySet<number> = new Set(),
+  spawns: (s: ResolvedStatic) => boolean = () => false,
 ): StaticEditResult {
+  const spawned = new Set(before.spawned);
   const chunks: StaticChunks = {
     statics: [...before.statics], chunkOf: [...before.chunkOf], cells: [...before.cells], chunkOfCell: new Map(before.chunkOfCell),
-    uses: [...before.uses], spawned: before.spawned,
+    uses: [...before.uses], spawned,
   };
   const touched = new Set<number>(), changed = new Set<number>();
   for (const i of removed) {
     const s = chunks.statics[i];
     if (s === undefined) continue;
-    if (chunks.spawned.has(i)) throw new EngineError(`static ${i} is drawn through the dynamic set; an edit does not remove it yet`);
+    // One in the dynamic set is in no chunk.
+    if (spawned.delete(i)) {
+      chunks.statics[i] = undefined;
+      continue;
+    }
     touched.add(chunks.chunkOf[i]);
     chunks.uses[s.mesh]--;
     changed.add(s.mesh);
@@ -83,6 +88,12 @@ export function editStaticChunks(
     chunks.chunkOf[i] = -1;
   }
   added.forEach((s, k) => {
+    if (spawns(s)) {
+      chunks.statics[first + k] = s;
+      chunks.chunkOf[first + k] = -1;
+      spawned.add(first + k);
+      return;
+    }
     const cell = staticCell(meshes, s, chunkSize, noCastMaterial);
     let c = chunks.chunkOfCell.get(cell);
     if (c === undefined) {
