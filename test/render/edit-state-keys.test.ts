@@ -24,7 +24,9 @@ test('a scene built with a state material takes edits that make its texture grou
     const commit = async (edit: ReturnType<typeof scene.edit>): Promise<void> => {
       let done = false, error: unknown;
       edit.commit().then(() => { done = true; }, (e: unknown) => { done = true; error = e; });
-      for (let k = 0; k < 300 && !done; k++) { await new Promise((r) => setTimeout(r, 1)); engine.frame(scene, camera, now += 16); }
+      // A time, not a number of frames: a loaded machine draws many before the family's module is read.
+      const until = performance.now() + 60_000;
+      while (!done && performance.now() < until) { await new Promise((r) => setTimeout(r, 1)); engine.frame(scene, camera, now += 16); }
       assert.equal(error, undefined);
       assert.ok(done);
     };

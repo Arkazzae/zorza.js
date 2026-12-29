@@ -113,7 +113,8 @@ function glDraws(fake: FakeGl, since: number): Draws {
 async function committed(engine: Engine, scene: Scene, camera: Camera, edit: ReturnType<Scene['edit']>): Promise<void> {
   let done = false, failed: unknown;
   edit.commit().then(() => { done = true; }, (error) => { done = true; failed = error; });
-  for (let k = 0; k < 500 && !done; k++) {
+  // A time, not a number of frames: a loaded machine draws many before the modules of a first feature are read.
+  for (let k = 0, until = performance.now() + 60_000; !done && performance.now() < until; k++) {
     await new Promise((r) => setTimeout(r, 0));
     engine.frame(scene, camera, k * 16);
   }
