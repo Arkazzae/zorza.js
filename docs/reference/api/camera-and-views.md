@@ -215,7 +215,9 @@ engine.frameViews(scene, views, time);
 The plane is read every frame, so writing into the array moves it, without a new list. The camera has to stand on the other side (`n·eye + d < 0`), as the camera of `reflectCamera` does while yours is above the floor. On a frame where it does not, the view is drawn whole; the development copy says so once.
 
 - Depth fog, light clusters, shadow cascades, volumes, glass, particles and `volumeFade` materials are as in an unclipped view. A volume is seen from the plane on.
-- Soft particles are drawn hard, because the depth they fade against no longer says how far a surface is.
+- Soft particles are drawn hard, because their fade reads the depth at another place than the particle.
+- Screen passes that read depth and the screen effects run in it, also with `textureViews: true`. Its depth is its own, so a pass takes places from `sceneWorldAt`, never `near / depth`.
+- With multisampling, a place read back from depth in a clipped view is off: a pass gets one sample's depth for the pixel, and here depth also changes across a pixel with the plane's tilt. Without multisampling it is as in any view.
 - The camera's matrices stay clipped after the frame, until its next update.
 - Depth is coarser in a clipped view, the more so the closer the camera is to the plane.
 
@@ -226,12 +228,13 @@ An unclipped view tells surfaces 0.3 mm apart from each other at 50 m. In a clip
 | 1.5 m | 1 mm | 1 cm |
 | 5 cm | 10 cm | 30 cm |
 
+The error of a place read from a multisampled depth is about `d² / (2500 h)` metres at 1080 rows and a 60° view, for a surface `d` metres away and a camera `h` metres from the plane. That is 3 cm at 10 m from 1.6 m up, and 80 cm from 5 cm up.
+
 `prepareViews` refuses a `clip`:
 
 - on a view into the canvas, or with a `temporalScale`;
 - through a camera that is not a perspective one, which is checked again every frame;
-- with a plane that is not four finite numbers with a nonzero normal;
-- in a scene whose screen pass reads depth in views into textures.
+- with a plane that is not four finite numbers with a nonzero normal.
 
 ## Labels
 

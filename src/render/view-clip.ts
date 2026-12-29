@@ -48,12 +48,11 @@ export function clipProjection(proj: Float32Array, view: Float32Array, plane: Ar
 
 /**
  * The clip of view `index`, which reads `plane` every frame. Fails, naming the view, where a clipped view cannot be
- * drawn right: onto the canvas, with a temporal resolve, with a pass chain that reads depth, or through anything but
- * a perspective camera.
+ * drawn right: onto the canvas, with a temporal resolve, or through anything but a perspective camera. What reads the
+ * scene's depth there takes distances from the view's own matrices (screen effects, sceneWorldAt).
  */
 export function createViewClip(
-  scene: { readonly chain?: { readonly plan: { readonly textureDepth: boolean } } | null; readonly effects: unknown },
-  camera: Camera, plane: ArrayLike<number>, index: number, intoCanvas: boolean, temporal: boolean,
+  scene: { readonly effects: unknown }, camera: Camera, plane: ArrayLike<number>, index: number, intoCanvas: boolean, temporal: boolean,
 ): ViewClip {
   const what = `view ${index}: clip`;
   if (plane === null || typeof plane !== 'object' || plane.length !== 4 || !Array.prototype.every.call(plane, Number.isFinite)
@@ -62,7 +61,6 @@ export function createViewClip(
   }
   if (intoCanvas) fail(`${what} needs a view target as destination: a view into the canvas is not clipped`);
   if (temporal) fail(`${what} has no temporal resolve: give the view no temporalScale`);
-  if (scene.chain?.plan.textureDepth) fail(`${what} cannot be drawn with a screen pass that reads depth in views into textures`);
   const perspective = (): void => {
     if (camera.projection !== 'perspective') fail(`${what} needs a perspective camera, not an ${camera.projection} one`);
   };

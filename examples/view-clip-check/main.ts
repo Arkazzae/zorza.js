@@ -5,6 +5,9 @@
 // lamps, and views with `volumes: false` against a scene without medium. The reference is the same mirror camera, unclipped, in a scene in which
 // nothing stands below the floor, so what the clipped view gets wrong about view depth shows as a difference. At the
 // camera heights 1.5 m and 5 cm, with 4 samples (tier high) and 1 (low).
+// What reads the scene's depth is checked the same way: a screen pass of the game's own that paints each pixel by the
+// place sceneWorldAt gives (and by the ray where nothing is drawn) and, on WebGPU, ambient occlusion with screen-space
+// reflections.
 // ?backend=webgl2 runs it on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/view-clip-check/index.html [--url-params backend=webgl2]
 
@@ -13,6 +16,8 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type CameraView, type Engine, type Scene, type SceneContent, type Tier } from '../../src/engine.ts';
 import { reflectCamera } from '../../src/materials/reflection.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
+import { ambientOcclusion, screenReflections } from '../../src/screen-effects/index.ts';
+import type { ScreenPassDesc } from '../../src/render/hook-core.ts';
 import { check, diffImages, fail, finishChecks, harness, checks, readCanvas } from '../lifecycle/harness.ts';
 
 const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -88,8 +93,12 @@ function medium(below: boolean, mist: Mist) {
   };
 }
 
-async function sceneFor(engine: Engine, below: boolean, mist: Mist, emit = true, smoke = false, steam = mist !== 'none'): Promise<Scene> {
+/** What a depth check adds to a scene. */
+interface Extra { screen?: ScreenPassDesc[] }
+
+async function sceneFor(engine: Engine, below: boolean, mist: Mist, emit = true, smoke = false, steam = mist !== 'none', extra: Extra = {}): Promise<Scene> {
   const scene = await engine.createScene(content(below), {
+    ...(extra.screen === undefined ? {} : { screen: extra.screen }),
     mergeStatics: false, ...(mist === 'none' ? {} : { volumes: [medium(below, mist)] }), fog: { color: [0.25, 0.3, 0.4], density: 0.06 },
     particles: [{
       name: 'sparks', capacity: 300, rate: 200, life: [0.8, 1.4], shape: { kind: 'sphere', radius: 0.3 }, speed: [0.5, 1.5], spread: 1,
@@ -115,8 +124,8 @@ async function sceneFor(engine: Engine, below: boolean, mist: Mist, emit = true,
 }
 
 /** What the mirror view of `below` or bare scene draws with the camera `height` above the floor, clipped or not. */
-async function picture(engine: Engine, canvas: HTMLCanvasElement, below: boolean, clipped: boolean, height: number, mist: Mist, smoke = false): Promise<Uint8ClampedArray> {
-  const scene = await sceneFor(engine, below, mist, true, smoke);
+async function picture(engine: Engine, canvas: HTMLCanvasElement, below: boolean, clipped: boolean, height: number, mist: Mist, smoke = false, extra: Extra = {}): Promise<Uint8ClampedArray> {
+  const scene = await sceneFor(engine, below, mist, true, smoke, mist !== 'none', extra);
   const source = engine.createCamera(), mirror = engine.createCamera();
   const flat = engine.createCamera({ projection: 'orthographic', height: 2, near: 0.1, far: 10 });
   lookAt(source, 0, height, 4, 0, height < 0.5 ? 0.6 : 0.4, -3);
@@ -238,6 +247,40 @@ async function leftOut(engine: Engine, canvas: HTMLCanvasElement, tier: Tier): P
   same('the view after it has the medium again', await draw('mist', [into, panel]), both);
 }
 
+/**
+ * A screen pass that paints each pixel by the place the depth gives, as a pass that stops at the scene would use it:
+ * the place itself where something is drawn, the direction to it where nothing is. The panel's own view, far below,
+ * is left alone.
+ */
+const STOP: ScreenPassDesc = { name: 'stop', textureViews: true, hook: { name: 'stop', depth: true, wgsl: `fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f {
+  let world = sceneWorldAt(c.uv, max(sceneDepthAt(c.uv), 0.000001));
+  if (length(world - vec3f(0.0, -200.0, 0.0)) < 50.0) { return hdr; }
+  if (length(world) > 10000.0) { return normalize(world) * 0.5 + vec3f(0.5); }
+  return sin(world * 0.6) * 0.5 + vec3f(0.5);
+}` } };
+
+/**
+ * What reads the scene's depth: clipped, with the floor, as unclipped without it. With multisampling a pass reads one
+ * sample's depth for the pixel, and in a clipped view depth also changes across a pixel with the near plane's tilt: the
+ * places are then a little off, the more so the closer the camera is to the plane (camera-and-views.md). So the high
+ * tier is compared from 1.5 m only, with a wider bound.
+ */
+async function readsDepth(engine: Engine, canvas: HTMLCanvasElement, tier: Tier): Promise<void> {
+  const effects = (): ScreenPassDesc[] => [...ambientOcclusion({ radius: 0.6, textureViews: true }), ...screenReflections({ textureViews: true, maxRoughness: 0.7, resolution: 1 })];
+  const cases: [string, Extra, Extra][] = [['a screen pass that stops at the depth', { screen: [STOP] }, {}]];
+  if (BACKEND === 'webgpu') cases.push(['ambient occlusion and reflections', { screen: effects() }, {}]);
+  const msaa = engine.stats.msaa > 1;
+  for (const height of msaa ? [1.5] : [1.5, 0.05]) for (const [name, on, off] of cases) {
+    const label = `${tier}, ${name}, camera ${height} m above the floor`;
+    const shot = (below: boolean, clipped: boolean, extra: Extra) => picture(engine, canvas, below, clipped, height, 'none', false, extra);
+    const reference = await shot(false, false, on), shows = diffImages(await shot(false, false, off), reference, W, 3);
+    check(`${label}: it shows`, shows.pixels > W * H / 400, { ...shows });
+    // The effects read sample 0 and stay close; a resolved depth is the nearest sample's.
+    const d = diffImages(reference, await shot(true, true, on), W, msaa ? 32 : 8);
+    check(`${label}: clipped as unclipped without the floor`, d.pixels < W * H / 200, { ...d });
+  }
+}
+
 async function run(tier: Tier): Promise<void> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
@@ -267,6 +310,7 @@ async function run(tier: Tier): Promise<void> {
   await turning(engine, canvas, tier);
   await leftOut(engine, canvas, tier);
   await lampLit(engine, canvas, tier);
+  await readsDepth(engine, canvas, tier);
   const errors = engine.stats.gpuErrors + engine.stats.lateCompiles;
   check(`${tier}: no GPU errors or late compiles`, errors === 0, { errors });
   engine.destroy();

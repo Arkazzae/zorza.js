@@ -52,6 +52,14 @@ fn normalOf(code: vec2u) -> vec3f {
   return normalize(n);
 }
 
+// The view depth of a reverse-Z depth at a position in raster pixels. In a clipped view (CameraView.clip) the depth
+// alone does not give it: 1 / w of the point does.
+fn distanceAt(pixel: vec2f, depth: f32) -> f32 {
+  if (!(frame.proj[2][2] < 0.0)) { return eyeDepth(depth); }
+  let ndc = vec2f(pixel.x * frame.viewport.z * 2.0 - 1.0, 1.0 - pixel.y * frame.viewport.w * 2.0);
+  return 1.0 / (frame.invViewProj * vec4f(ndc, depth, 1.0)).w;
+}
+
 // The world point at a position in raster pixels and a reverse-Z depth.
 fn worldAt(pixel: vec2f, depth: f32) -> vec3f {
   let ndc = vec2f(pixel.x * frame.viewport.z * 2.0 - 1.0, 1.0 - pixel.y * frame.viewport.w * 2.0);
@@ -145,7 +153,7 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
   if (d <= 0.0 || code.x == 0u) { return vec4f(1.0); }
   let origin = worldAt(vec2f(p) + 0.5, d);
   let n = normalOf(code.xy);
-  let thickness = max(0.02 * eyeDepth(d), 1e-4);
+  let thickness = max(0.02 * distanceAt(vec2f(p) + 0.5, d), 1e-4);
   let size = (renderSize() + ${scale - 1}) / ${scale};
   var sum = 0.0;
   var total = 0.0;
@@ -185,7 +193,7 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
   let n = normalOf(code.xy);
   let view = viewDirection(origin);
   let ray = reflect(-view, n);
-  let depth_ = eyeDepth(d);
+  let depth_ = distanceAt(centre, d);
   let start = origin + n * (0.001 * depth_ + 0.001);
   var reach = effect[0].w;
   // Keep the end in front of the near plane, which is where reverse-Z clip depth reaches w: under both projections,
@@ -206,20 +214,20 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
   let jitter = fract(52.9829189 * fract(dot(vec2f(p), vec2f(0.06711056, 0.00583715))));
   let thickness = effect[0].z;
   var before = 0.0;
-  var behindBefore = eyeDepth(s0.z);
+  var behindBefore = distanceAt(s0.xy, s0.z);
   for (var i = 0; i < count; i++) {
     let t = (f32(i) + 0.5 + jitter * 0.5) / f32(count);
     let s = mix(s0, s1, t);
     if (s.x < 0.0 || s.y < 0.0 || s.x >= frame.viewport.x || s.y >= frame.viewport.y) { break; }
     let q = vec2i(s.xy);
-    let rayZ = eyeDepth(s.z);
+    let rayZ = distanceAt(s.xy, s.z);
     let near_ = min(behindBefore, rayZ);
     behindBefore = rayZ;
     // The pixel the ray leaves would be found again.
     if (all(abs(s.xy - centre) < vec2f(1.5))) { before = t; continue; }
     let found = depthAt(q);
     if (found > 0.0) {
-      let surfaceZ = eyeDepth(found);
+      let surfaceZ = distanceAt(s.xy, found);
       // Behind the surface, and no further behind it than a thing is thick (the step's own depth counts).
       if (rayZ > surfaceZ && near_ < surfaceZ + thickness) {
         var lo = before;
@@ -228,7 +236,7 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
           let mid = (lo + hi) * 0.5;
           let m = mix(s0, s1, mid);
           let md = depthAt(vec2i(m.xy));
-          if (md > 0.0 && eyeDepth(m.z) > eyeDepth(md)) { hi = mid; } else { lo = mid; }
+          if (md > 0.0 && distanceAt(m.xy, m.z) > distanceAt(m.xy, md)) { hi = mid; } else { lo = mid; }
         }
         let hit = mix(s0, s1, hi);
         let h = vec2i(hit.xy);
@@ -265,7 +273,7 @@ fn visibilityAt(p: vec2i) -> f32 {
   if (${scale} == 1) { return pow(textureLoad(occlusion, p, 0).r, effect[0].y); }
   let d = depthAt(p);
   if (d <= 0.0) { return 1.0; }
-  let z = eyeDepth(d);
+  let z = distanceAt(vec2f(p) + 0.5, d);
   let size = (renderSize() + ${scale - 1}) / ${scale};
   let base = p / ${scale};
   var sum = 0.0;
@@ -275,7 +283,7 @@ fn visibilityAt(p: vec2i) -> f32 {
     let q = at * ${scale};
     let depth = depthAt(q);
     if (depth <= 0.0) { continue; }
-    let w = 1.0 / (1e-3 + abs(eyeDepth(depth) - z) / z);
+    let w = 1.0 / (1e-3 + abs(distanceAt(vec2f(q) + 0.5, depth) - z) / z);
     sum += textureLoad(occlusion, at, 0).r * w;
     total += w;
   }

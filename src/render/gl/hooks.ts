@@ -42,7 +42,8 @@ float sceneDepthAt(vec2 uv) {
 }
 vec3 sceneWorldAt(vec2 uv, float depth) {
   vec4 p = frame.invViewProj * vec4(uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0), depth, 1.0);
-  return p.xyz / max(p.w, 1e-8);
+  float w = max(p.w, 1e-8);
+  return (p.xyz + frame.camera.xyz * (w - p.w)) / w;
 }
 vec4 sceneProject(vec3 world) {
   vec4 p = frame.viewProj * vec4(world, 1.0);
