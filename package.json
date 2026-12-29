@@ -33,6 +33,8 @@
     "./navigation": "./src/navigation/index.ts",
     "./cloth": "./src/cloth/index.ts",
     "./asset": "./src/asset/pack-reader.ts",
+    "./fetch-pack": "./src/asset/fetch-pack.ts",
+    "./fetch-pack/worker": "./src/asset/fetch-pack-worker.ts",
     "./geometry": "./src/asset/geometry.ts",
     "./marching-cubes": "./src/asset/marching-cubes.ts",
     "./controls": "./src/scene/controls.ts",
@@ -79,7 +81,7 @@
     "src",
     "shaders"
   ],
-  "sideEffects": ["./src/gi/worker.ts", "./src/pack/worker.ts"],
+  "sideEffects": ["./src/asset/fetch-pack-worker.ts", "./src/gi/worker.ts", "./src/pack/worker.ts"],
   "engines": {
     "node": ">=24"
   },
