@@ -122,7 +122,8 @@ export function disoccluded(expected: number, previous: ArrayLike<number>, slope
 
 /**
  * `history` (YCoCg) moved toward the current colour until it is inside mean ± (gamma + still · stillGamma) · deviation
- * widened to hold that colour (`still` 1 for a surface that stands, 0 for one that moves or is reactive), after taking back what the rg11b10ufloat rounding of blue explains (taa-math.ts TAA_RG11B10_CHROMA).
+ * widened to hold that colour (`still` 1 for a surface that stands, 0 for one that moves or is reactive), after taking
+ * back what the rg11b10ufloat rounding of blue explains (taa-math.ts TAA_RG11B10_CHROMA).
  */
 export function clipHistory(
   history: ArrayLike<number>, mean: ArrayLike<number>, deviation: ArrayLike<number>, current: ArrayLike<number>,
