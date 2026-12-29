@@ -114,6 +114,16 @@ async function converge(r: Awaited<ReturnType<typeof rig>>, frames = 150): Promi
   }
 }
 
+test('a budget far too small is refused before anything is read, with a number that holds every page', async () => {
+  let reads = 0;
+  const read = reader().read, pages = packed.manifest.pages.length;
+  await assert.rejects(
+    ClusterGroupStream.open(packed.manifest, (i, signal) => { reads++; return read(i, signal); }, { budgetBytes: 1 }),
+    (e) => e instanceof RangeError && e.message.includes(`at least ${budgetFor(2)}; ${budgetFor(pages)} holds every page`),
+  );
+  assert.equal(reads, 0);
+});
+
 test('a tight budget holds, settles without churn, keeps the finest error nearest and evicts what goes unused', async () => {
   const pages = packed.manifest.pages.length, slots = Math.ceil(pages / 3), budget = budgetFor(slots);
   await assert.rejects(ClusterGroupStream.open(packed.manifest, reader().read, { budgetBytes: budgetFor(1) - 1 }), /budgetBytes must be at least/);

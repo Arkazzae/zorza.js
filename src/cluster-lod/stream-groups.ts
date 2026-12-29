@@ -214,6 +214,16 @@ function checkManifest(m: ClusterGroupManifest): void {
   }
 }
 
+/** The most vertices and indices a page has: the size of a slot. */
+function slotSize(m: ClusterGroupManifest): [vertices: number, indices: number] {
+  let vertices = 0, indices = 0;
+  for (const p of m.pages) {
+    vertices = Math.max(vertices, p.vertexCount);
+    indices = Math.max(indices, p.indexCount);
+  }
+  return [vertices, indices];
+}
+
 /**
  * A mesh whose groups page in as the views ask for them. Give {@link mesh} to createScene and call {@link update} once a
  * frame; no scene edit is needed. A group that is not resident is drawn by its coarser parent. The groups no group
@@ -263,14 +273,8 @@ export class ClusterGroupStream {
     this.#m = m;
     this.#read = read;
     const budget = options.budgetBytes, max = options.maxInFlight ?? 4, G = m.groupCount, P = m.pages.length;
-    let slotVertices = 0, slotIndices = 0;
-    for (const p of m.pages) {
-      slotVertices = Math.max(slotVertices, p.vertexCount);
-      slotIndices = Math.max(slotIndices, p.indexCount);
-    }
-    const slotBytes = this.#slotBytes = slotVertices * VERTEX + slotIndices * 4;
+    const [slotVertices, slotIndices] = slotSize(m), slotBytes = this.#slotBytes = slotVertices * VERTEX + slotIndices * 4;
     const cap = options.uploadBytesPerFrame ?? Math.max(512 * 1024, slotBytes);
-    if (!(Number.isSafeInteger(max) && max >= 1 && max <= 64)) throw new RangeError('Cluster stream maxInFlight must be 1 to 64');
     if (!(cap >= slotBytes)) throw new RangeError(`Cluster stream uploadBytesPerFrame must be at least ${slotBytes}`);
     this.#cap = cap;
     this.#tableBytes = table.length;
@@ -359,7 +363,17 @@ export class ClusterGroupStream {
   static async open(manifest: ClusterGroupManifest, read: ClusterPageReader, options: ClusterGroupStreamOptions): Promise<ClusterGroupStream> {
     const m = structuredClone(manifest), signal = options.signal ?? new AbortController().signal;
     checkManifest(m);
-    const table = new Uint8Array(m.groupCount * GROUP_BYTES + m.clusterCount * CLUSTER_BYTES);
+    const tableBytes = m.groupCount * GROUP_BYTES + m.clusterCount * CLUSTER_BYTES;
+    const max = options.maxInFlight ?? 4, budget = options.budgetBytes, P = m.pages.length;
+    if (!(Number.isSafeInteger(max) && max >= 1 && max <= 64)) throw new RangeError('Cluster stream maxInFlight must be 1 to 64');
+    // Refused before the table is allocated and read. How many root pages there are only the table says, so this asks
+    // for one and a slot beside it.
+    const [slotVertices, slotIndices] = slotSize(m), slotBytes = slotVertices * VERTEX + slotIndices * 4, fixed = tableBytes + max * m.pageBytes;
+    const least = fixed + Math.min(P, 2) * slotBytes;
+    if (!(Number.isSafeInteger(budget) && budget >= least)) {
+      throw new RangeError(`Cluster stream budgetBytes must be at least ${least}; ${fixed + P * slotBytes} holds every page`);
+    }
+    const table = new Uint8Array(tableBytes);
     for (let i = 0; i < m.hierarchyChecksums.length; i++) {
       signal.throwIfAborted();
       const page = await read(i, signal);
