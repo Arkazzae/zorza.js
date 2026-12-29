@@ -54,10 +54,11 @@ export interface LoadGlbOptions {
   readonly worker?: PackWorkers | false;
   /**
    * buildPack's options (compress, impostor budget, order …), but for `encode` and `codecs`, which are refused on
-   * every path. `budget.bytes` also bounds the download: a file larger than it is refused before it is read whole.
+   * every path, and `library`: the pack of one file holds its own textures. `budget.bytes` also bounds the download:
+   * a file larger than it is refused before it is read whole.
    * @default {}
    */
-  readonly pack?: Omit<BuildOptions, 'encode' | 'codecs'>;
+  readonly pack?: Omit<BuildOptions, 'encode' | 'codecs' | 'library'>;
   /**
    * Gives up the load: the request is aborted, loadGlb's own worker is terminated at once, and the promise is rejected
    * with the signal's reason. A build already on the game's pool (`worker: pool`) runs to its end there.
