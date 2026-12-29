@@ -282,7 +282,8 @@ export class DecalPool {
         if (!(seconds >= 0 && Number.isFinite(seconds))) fail('decal.fadeOut: seconds must be 0 or more');
         if (!live()) return;
         if (seconds === 0) { pool.drop(pool.list.indexOf(e)); return; }
-        if (e.fadeSeconds === 0) pool.fading++;
+        // A fade already running goes on from the opacity it has reached.
+        if (e.fadeSeconds === 0) pool.fading++; else e.opacity = e.alpha;
         e.fadeSeconds = seconds;
         e.fadeStart = NaN;
       },
@@ -348,24 +349,31 @@ export class DecalPool {
     if (d.angleFade !== undefined) { e.cosStart = Math.cos(d.angleFade[0]); e.cosEnd = Math.cos(d.angleFade[1]); }
     if (d.lightMask !== undefined) e.lightMask = d.lightMask >>> 0;
     if (d.visibility !== undefined) e.visibility = d.visibility >>> 0;
-    if (d.parent !== undefined && d.parent !== e.parent) {
+    const attaching = d.parent !== undefined && d.parent !== e.parent;
+    if (attaching) {
       this.attached += Number(d.parent !== null) - Number(e.parent !== null);
       e.parent = d.parent;
       if (e.parent === null) e.hidden = false;
     }
-    if (e.parent !== null) this.bind(e);
+    // Only a change of the pose moves the decal in its parent: another one would read back what follow() rounded.
+    const moves = attaching || d.position !== undefined || d.rotation !== undefined || d.normal !== undefined || d.size !== undefined;
+    if (e.parent !== null && moves) this.bind(e, attaching);
     e.stale = true;
   }
 
   /** Writes the entry's world pose into the parent's frame. */
-  private bind(e: Entry): void {
+  private bind(e: Entry, attaching: boolean): void {
     const p = e.pose;
     e.hidden = this.parentPose(e.parent!, p) === 0;
+    // A parent scaled to nothing has no frame to write into: an attached decal keeps the place it had, and one
+    // attached now takes its pose as given at scale 1.
+    const flat = p[3] === 0 || p[8] === 0 || p[9] === 0 || p[10] === 0;
+    if (flat && !attaching) return;
     turn(e.local, 0, e.position[0] - p[0], e.position[1] - p[1], e.position[2] - p[2], -p[4], -p[5], -p[6], p[7]);
-    for (let i = 0; i < 3; i++) e.local[i] /= p[3] * p[8 + i];
+    for (let i = 0; i < 3; i++) e.local[i] /= p[3] * p[8 + i] || 1;
     times(e.local, 3, -p[4], -p[5], -p[6], p[7], e.rotation[0], e.rotation[1], e.rotation[2], e.rotation[3]);
     // The box keeps its shape: the parent's uniform scale resizes it, a per-axis one only moves it.
-    for (let i = 0; i < 3; i++) e.local[7 + i] = e.size[i] / Math.abs(p[3]);
+    for (let i = 0; i < 3; i++) e.local[7 + i] = e.size[i] / (Math.abs(p[3]) || 1);
   }
 
   /** The world pose of an attached entry from its parent's, if that moved. False: the parent is gone. */
@@ -442,7 +450,8 @@ export class DecalPool {
     let k = 0;
     for (let i = 0; i < n; i++) {
       const e = this.list[i];
-      if ((e.visibility & mask) === 0 || e.alpha === 0 || e.hidden) continue;
+      // A box scaled to nothing with its parent covers no point, and its rows are not numbers.
+      if ((e.visibility & mask) === 0 || e.alpha === 0 || e.hidden || e.size[0] === 0) continue;
       const o = k * LIGHT_FLOATS + L_POS, s = this.spheres;
       s[o] = e.position[0]; s[o + 1] = e.position[1]; s[o + 2] = e.position[2];
       s[o + 3] = Math.hypot(e.size[0], e.size[1], e.size[2]) / 2;

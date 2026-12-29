@@ -291,3 +291,40 @@ test('materials are checked, and each changes only what it names', () => {
   assert.throws(() => buildDecalMaterials([{ name: 'a', roughness: 2 }], 4), /roughness/);
   assert.throws(() => buildDecalMaterials([{ name: 'a', normalScale: 1 }], 4), /normalMap/);
 });
+
+test('a second fadeOut goes on from the opacity the decal has', () => {
+  const p = pool(), alpha = (): number => p.data[decalLayout(8).recordsAt * 4 + 19];
+  const d = p.add({ material: 0, position: [0, 0, 0], normal: [0, 0, 1], size: [1, 1, 1] });
+  d.fadeOut(1);
+  p.prepare(camera(), 0);
+  p.prepare(camera(), 0.75);
+  near([alpha()], [0.25]);
+  d.fadeOut(2);
+  p.prepare(camera(), 1);
+  near([alpha()], [0.25]);
+  p.prepare(camera(), 2);
+  near([alpha()], [0.125]);
+});
+
+test('a parent scaled to nothing leaves an attached decal its place in the parent', () => {
+  const pose = [0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1];
+  const parent = {} as Instance;
+  const p = pool(8, (_, out) => { out.set(pose); return 1; });
+  const d = p.add({ material: 0, position: [0.5, 0, 0], normal: [0, 0, 1], size: [1, 1, 1], parent });
+  p.prepare(camera(), 0);
+  pose[3] = 0;
+  p.prepare(camera(), 1);
+  assert.equal(p.data[2], 0, 'a box of no size is not listed');
+  d.set({ opacity: 0.5 });
+  d.set({ position: [3, 0, 0] });
+  p.prepare(camera(), 2);
+  // Attached while the parent is nothing: the pose given is the one at scale 1.
+  const late = p.add({ material: 0, position: [0, 2, 0], normal: [0, 0, 1], size: [1, 1, 1], parent });
+  p.prepare(camera(), 3);
+  pose[3] = 1;
+  p.prepare(camera(), 4);
+  near(local(p, 0, [0.5, 0, 0]), [0, 0, 0]);
+  near(local(p, 1, [0, 2, 0]), [0, 0, 0]);
+  near(local(p, 1, [0.5, 2, 0]), [1, 0, 0]);
+  assert.equal(late.alive, true);
+});
