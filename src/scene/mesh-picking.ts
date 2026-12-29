@@ -6,8 +6,12 @@
 // Static placements, the build's and those of scene edits, are found through a hierarchy over their world boxes,
 // so a pick costs what its ray passes, not what the level holds. An edit appends the placements it adds, which are
 // tested one by one until there are enough of them to build the tree again, and marks the removed ones, which keep
-// their place (a box too large only costs time). Both builds happen as the edit publishes; a frame without edits
-// allocates nothing. Dynamic instances move every frame, so they have no tree: each is rejected by a sphere first.
+// their place (a box too large only costs time). Dynamic instances move every frame, so they have no tree: each is
+// rejected by a sphere first.
+//
+// An edit's copies and trees are made while it is prepared, in slices of its budget (preparePickEdit), and installed as
+// it publishes; a frame without edits allocates nothing. The builds are generators for that: each pauses after about
+// STEP triangles, vertices or placements and yields how many it handled, and createMeshPicker runs them in one go.
 //
 // Placement, as drawn (shaders/forward.wgsl.ts finishVertex, shaders/stretch.wgsl.ts, src/render/static-merge.ts):
 // world = position + rotate(q, s · (r ⊙ local)). For a dynamic instance s is word 3 of its transform and r its
@@ -41,7 +45,7 @@ import { fail } from '../core/assert.ts';
 import { viewVisibleOf, type DynamicSet } from '../render/dynamic-draws.ts';
 import { I_JOINT_OFFSET, INSTANCE_FLOATS } from '../render/instance-layout.ts';
 import { createMeshHit, resetMeshHit } from './instance-transform.ts';
-import { createPosedMesh, poseMesh, posedBounds, posedBytes, type PosedMesh, type PosedMorphSource } from './posed-picking.ts';
+import { createPosedSteps, poseMesh, posedBounds, posedBytes, type PosedMesh, type PosedMorphSource } from './posed-picking.ts';
 import { objectAt, type Instance, type ObjectRoot } from './instance.ts';
 import type { Many } from './many.ts';
 
@@ -181,6 +185,19 @@ interface PickMesh {
 /** Triangles per BVH leaf at most. */
 const LEAF = 8;
 
+/** Vertices, triangles or placements a build handles between two pauses. */
+export const PICK_STEP = 4096;
+
+/** A part of a build: it pauses by yielding how many items it handled since it last did. */
+type Steps<T> = Generator<number, T, void>;
+
+/** Runs a build without pausing. */
+function drain<T>(steps: Steps<T>): T {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
 /** Floats per static placement: position xyz, rotation xyzw, scale xyz. */
 const STATIC_FLOATS = 10;
 
@@ -311,7 +328,7 @@ export function createMeshPicker(content: PickContentSource, options?: PickOptio
     }
     if (meshes[i] !== null) continue;
     const m = content.meshes[i];
-    const pm = copyMesh(m, i, uv);
+    const pm = drain(copyMesh(m, i, uv));
     meshes[i] = pm;
     bytes += sizeOf(pm);
   }
@@ -330,7 +347,7 @@ export function createMeshPicker(content: PickContentSource, options?: PickOptio
     const s = statics[j];
     if (s.mesh >= 0 && s.mesh < n && meshes[s.mesh] !== null) addPlacement(p, s, s.mesh, j);
   }
-  buildPlaceTree(p);
+  drain(buildPlaceTree(p));
   return p;
 }
 
@@ -399,12 +416,10 @@ function treeBytes(t: PlaceTree): number {
   return t.nodes.byteLength + t.links.byteLength + t.order.byteLength + t.boxes.byteLength + t.always.byteLength;
 }
 
-/** Builds the tree over every placement there is. Load and edit time: it allocates. */
-function buildPlaceTree(p: MeshPicker): void {
-  const n = p.staticCount, place = p.staticPlace;
-  const boxes = new Float32Array(n * 6), cen = new Float32Array(n * 3);
-  const bounded: number[] = [], always: number[] = [];
-  for (let i = 0; i < n; i++) {
+/** The world boxes and centres of placements [from, to), sorted into those the tree holds and those a pose decides. */
+function placeBoxes(p: MeshPicker, boxes: Float32Array, cen: Float32Array, bounded: number[], always: number[], from: number, to: number): void {
+  const place = p.staticPlace;
+  for (let i = from; i < to; i++) {
     const at = p.staticMesh[i];
     if (at < 0) continue;
     const local = p.meshes[at]!.box, b = i * STATIC_FLOATS;
@@ -429,8 +444,21 @@ function buildPlaceTree(p: MeshPicker): void {
     }
     if (finite) bounded.push(i); else always.push(i);
   }
+}
+
+/** Builds the tree over every placement there is. Load and edit time: it allocates. */
+function* buildPlaceTree(p: MeshPicker): Steps<void> {
+  const n = p.staticCount;
+  const boxes = new Float32Array(n * 6), cen = new Float32Array(n * 3);
+  const bounded: number[] = [], always: number[] = [];
+  for (let from = 0; from < n; from += PICK_STEP) {
+    const to = Math.min(n, from + PICK_STEP);
+    placeBoxes(p, boxes, cen, bounded, always, from, to);
+    yield to - from;
+  }
+  const tree = yield* buildBoxes(boxes, cen, Uint32Array.from(bounded), PLACE_LEAF);
   p.bytes -= treeBytes(p.tree);
-  p.tree = { ...buildBoxes(boxes, cen, Uint32Array.from(bounded), PLACE_LEAF), boxes, always: Int32Array.from(always), treed: n };
+  p.tree = { ...tree, boxes, always: Int32Array.from(always), treed: n };
   p.bytes += treeBytes(p.tree);
 }
 
@@ -454,76 +482,183 @@ export interface PickEditPlan {
 }
 
 /**
- * Keeps the copies of `p` in step with the edits `editor` publishes. A function of its own, so the listener holds the
- * picker and the arena map only, not the scene being created (a destroyed Scene object must hold none of it).
+ * Keeps the copies of `p` in step with the edits of `editor`: they are made while an edit is prepared and installed as
+ * it publishes. A function of its own, so the follower holds the picker and the arena map only, not the scene being
+ * created (a destroyed Scene object must hold none of it).
  */
-export function followEdits(editor: { onPublished(listener: (plan: PickEditPlan) => void): void }, p: MeshPicker, meshArena: ArrayLike<number>): void {
-  editor.onPublished((plan) => syncPickMeshes(p, plan, meshArena));
+export function followEdits(
+  editor: { follow(follower: (plan: PickEditPlan) => Steps<() => void> | (() => void)): void }, p: MeshPicker, meshArena: ArrayLike<number>,
+): void {
+  editor.follow((plan) => preparePickEdit(p, plan, meshArena));
+}
+
+/** A mesh an edit makes a copy of; `was` is the arena index of the copy it replaces, -1 for an added mesh. */
+interface PickMade {
+  readonly content: number;
+  readonly desc: PickMeshSource;
+  readonly was: number;
 }
 
 /**
- * Follows a published edit: released meshes leave, added and replaced ones with `pick` are copied, updated ones
- * that take part are copied again, each at its place in `meshArena` (content index → arena index, as the edit left
- * it). Static placements keep their mesh; those of a released one are no longer hit. Then the placements the edit
- * adds of meshes that take part join, and the removed ones leave. Throws, after the rest is done, for a mesh that
- * cannot be picked.
+ * Follows a published edit at once: preparePickEdit and its install in one go. Throws, after the rest is done, for a
+ * mesh that cannot be picked.
  */
 export function syncPickMeshes(p: MeshPicker, plan: PickEditPlan, meshArena: ArrayLike<number>): void {
-  let error: unknown = null, stale = false;
-  /** Takes content mesh `c` out; returns the arena index it had, or −1. */
-  const drop = (c: number): number => {
-    const at = p.meshes.findIndex((pm) => pm !== null && pm.content === c);
-    if (at >= 0) { p.bytes -= sizeOf(p.meshes[at]!); p.meshes[at] = null; }
-    return at;
-  };
-  const put = (c: number, m: PickMeshSource, was: number): void => {
-    // An index an edit skipped or gave back has no mesh in the arena.
-    const at = meshArena[c] ?? -1;
-    if (at < 0) return;
+  const made = preparePickEdit(p, plan, meshArena);
+  (typeof made === 'function' ? made : drain(made))();
+}
+
+/**
+ * What an edit does to the copies and placements of `p`: released meshes leave, added and replaced ones with `pick` are
+ * copied, updated ones that take part are copied again. Static placements keep their mesh; those of a released one are
+ * no longer hit. Then the placements the edit adds of meshes that take part join, and the removed ones leave. Nothing
+ * of `p` changes until the returned install runs, after the backend published the edit: it reads `meshArena` (content
+ * index → arena index, as the edit left it) then, and throws, after the rest is done, for a mesh that cannot be picked.
+ * With copies or a tree to build, the install comes from steps that pause between units of work; else at once.
+ */
+export function preparePickEdit(p: MeshPicker, plan: PickEditPlan, meshArena: ArrayLike<number>): Steps<() => void> | (() => void) {
+  const placeOf = (content: number): number => p.meshes.findIndex((pm) => pm !== null && pm.content === content);
+  const released = plan.release.meshes.map(placeOf).filter((at) => at >= 0);
+  const make: PickMade[] = [];
+  for (const u of [...plan.replaceMeshes, ...plan.updateMeshes]) {
+    const was = placeOf(u.index);
+    if (was >= 0) make.push({ content: u.index, desc: u.desc, was });
+  }
+  plan.addMeshes.descs.forEach((desc, k) => {
+    if (desc.pick === true || desc.pick === 'posed') make.push({ content: plan.addMeshes.first + k, desc, was: -1 });
+  });
+  // Whether the placements change by more than appending and marking: then they are worked out beside `p`, with their
+  // tree. An over-estimate (the edit's placements of other meshes count) costs a copy of the arrays only.
+  const replace = released.length > 0 || make.some((m) => m.was >= 0)
+    || p.staticCount + plan.addStatics.descs.length - p.tree.treed > Math.max(LOOSE_FLOOR, p.tree.treed >> 3)
+    || p.dead + plan.removeStatics.length > Math.max(LOOSE_FLOOR, p.staticCount >> 2);
+  if (make.length === 0 && !replace) {
+    return () => {
+      if (plan.addMaterials !== undefined) addBias(p, plan.addMaterials.first, plan.addMaterials.descs);
+      changePlacements(p, plan, (content) => meshArena[content] ?? -1);
+    };
+  }
+  return pickSteps(p, plan, meshArena, released, make, replace);
+}
+
+function* pickSteps(
+  p: MeshPicker, plan: PickEditPlan, meshArena: ArrayLike<number>, released: readonly number[], make: readonly PickMade[],
+  replace: boolean,
+): Steps<() => void> {
+  const copies: (PickMesh | null)[] = [], errors: unknown[] = [];
+  for (const m of make) {
     try {
-      const pm = copyMesh(m, c, p.uv);
+      copies.push(yield* copyMesh(m.desc, m.content, p.uv));
+    } catch (e) {
+      errors[copies.length] = e;
+      copies.push(null);
+    }
+  }
+  // Beside `p` the copies stand behind its meshes; the install gives them their arena indices.
+  const base = p.meshes.length;
+  const next = replace ? yield* nextPlacements(p, plan, meshArena, released, make, copies) : null;
+  return () => {
+    for (const at of [...released, ...make.map((m) => m.was)]) {
+      if (at < 0) continue;
+      p.bytes -= sizeOf(p.meshes[at]!);
+      p.meshes[at] = null;
+    }
+    let error: unknown = null;
+    const places = make.map((m, k) => {
+      // An index an edit skipped or gave back has no mesh in the arena.
+      const at = meshArena[m.content] ?? -1, pm = copies[k];
+      if (at < 0) return -1;
+      if (pm === null) { error ??= errors[k]; return -1; }
       while (p.meshes.length <= at) p.meshes.push(null);
       p.meshes[at] = pm;
       p.bytes += sizeOf(pm);
-      if (was >= 0) {
-        for (let i = 0; i < p.staticCount; i++) {
-          if (p.staticMesh[i] !== was) continue;
-          p.staticMesh[i] = at;
-          // Its boxes in the tree are those of the mesh it replaces.
-          stale = true;
-        }
-      }
-    } catch (e) {
-      error ??= e;
-      if (was >= 0) hideStatics(p, was);
+      return at;
+    });
+    if (plan.addMaterials !== undefined) addBias(p, plan.addMaterials.first, plan.addMaterials.descs);
+    if (next === null) changePlacements(p, plan, (content) => meshArena[content] ?? -1);
+    else {
+      const mesh = next.staticMesh;
+      if (make.length > 0) for (let i = 0; i < next.staticCount; i++) if (mesh[i] >= base) mesh[i] = places[mesh[i] - base];
+      p.staticCount = next.staticCount; p.staticPlace = next.staticPlace; p.staticMesh = mesh; p.staticIndex = next.staticIndex;
+      p.ascending = next.ascending; p.staticVisibility = next.staticVisibility; p.staticSource = next.staticSource;
+      p.staticWeights = next.staticWeights; p.staticMaterials = next.staticMaterials; p.dead = next.dead; p.tree = next.tree;
+      p.bytes += next.bytes;
     }
+    if (error !== null) throw error;
   };
-  for (const c of plan.release.meshes) {
-    const at = drop(c);
-    if (at >= 0) hideStatics(p, at);
-  }
-  for (const u of [...plan.replaceMeshes, ...plan.updateMeshes]) {
-    const was = drop(u.index);
-    if (was >= 0) put(u.index, u.desc, was);
-  }
-  plan.addMeshes.descs.forEach((m, k) => { if (m.pick === true || m.pick === 'posed') put(plan.addMeshes.first + k, m, -1); });
-  if (plan.addMaterials !== undefined) addBias(p, plan.addMaterials.first, plan.addMaterials.descs);
-  const { first, descs } = plan.addStatics;
-  if (descs.length > 0) {
-    reserve(p, descs.length);
-    for (let j = 0; j < descs.length; j++) {
-      const at = meshArena[descs[j].mesh] ?? -1;
-      if (at >= 0 && p.meshes[at]) addPlacement(p, descs[j], at, first + j);
+}
+
+/**
+ * The placements of `p` as the edit leaves them, in arrays of their own with the tree built over them where it is due.
+ * `bytes` is the change against `p`. A made mesh stands at p.meshes.length + its place in `make`.
+ */
+function* nextPlacements(
+  p: MeshPicker, plan: PickEditPlan, meshArena: ArrayLike<number>, released: readonly number[], make: readonly PickMade[],
+  copies: readonly (PickMesh | null)[],
+): Steps<MeshPicker> {
+  const base = p.meshes.length, meshes = [...p.meshes, ...copies];
+  const moved = new Map<number, number>(), slots = new Map<number, number>();
+  for (const at of released) moved.set(at, -1);
+  make.forEach((m, k) => {
+    slots.set(m.content, base + k);
+    if (m.was >= 0) moved.set(m.was, copies[k] === null ? -1 : base + k);
+  });
+  for (const at of moved.keys()) meshes[at] = null;
+  const next: MeshPicker = { ...p, meshes, bytes: 0 };
+  next.staticPlace = p.staticPlace.slice();
+  yield p.staticCount;
+  next.staticMesh = p.staticMesh.slice(); next.staticIndex = p.staticIndex.slice();
+  next.staticVisibility = p.staticVisibility.slice(); next.staticSource = p.staticSource.slice();
+  next.staticWeights = p.staticWeights.slice(); next.staticMaterials = p.staticMaterials.slice();
+  yield p.staticCount;
+  // Boxes in the tree are those of the meshes that were there.
+  let stale = false;
+  if (moved.size > 0) {
+    for (let i = 0; i < next.staticCount; i++) {
+      if (i % PICK_STEP === PICK_STEP - 1) yield PICK_STEP;
+      const to = moved.get(next.staticMesh[i]);
+      if (to === undefined) continue;
+      if (to < 0) removePlacement(next, i);
+      else { next.staticMesh[i] = to; stale = true; }
     }
+    yield next.staticCount % PICK_STEP;
   }
-  for (const index of plan.removeStatics) {
-    const i = placementOf(p, index);
-    if (i >= 0 && p.staticMesh[i] >= 0) removePlacement(p, i);
+  const slotOf = (content: number): number => slots.get(content) ?? meshArena[content] ?? -1;
+  const { first, descs } = plan.addStatics;
+  reserve(next, descs.length);
+  for (let from = 0; from < descs.length; from += PICK_STEP) {
+    const to = Math.min(descs.length, from + PICK_STEP);
+    for (let j = from; j < to; j++) appendPlacement(next, descs[j], slotOf(descs[j].mesh), first + j);
+    yield to - from;
   }
-  const compacting = p.dead > Math.max(LOOSE_FLOOR, p.staticCount >> 2);
-  if (compacting) compact(p);
-  if (compacting || stale || p.staticCount - p.tree.treed > Math.max(LOOSE_FLOOR, p.tree.treed >> 3)) buildPlaceTree(p);
-  if (error !== null) throw error;
+  for (let from = 0; from < plan.removeStatics.length; from += PICK_STEP) {
+    const to = Math.min(plan.removeStatics.length, from + PICK_STEP);
+    for (let k = from; k < to; k++) dropPlacement(next, plan.removeStatics[k]);
+    yield to - from;
+  }
+  const compacting = next.dead > Math.max(LOOSE_FLOOR, next.staticCount >> 2);
+  if (compacting) { compact(next); yield next.staticCount; }
+  if (compacting || stale || next.staticCount - next.tree.treed > Math.max(LOOSE_FLOOR, next.tree.treed >> 3)) yield* buildPlaceTree(next);
+  return next;
+}
+
+/** Appends the edit's placements and marks the removed ones, in `p` itself: the tree stays as it is. */
+function changePlacements(p: MeshPicker, plan: PickEditPlan, slotOf: (content: number) => number): void {
+  const { first, descs } = plan.addStatics;
+  if (descs.length > 0) reserve(p, descs.length);
+  for (let j = 0; j < descs.length; j++) appendPlacement(p, descs[j], slotOf(descs[j].mesh), first + j);
+  for (const index of plan.removeStatics) dropPlacement(p, index);
+}
+
+/** The placement of an edit, when its mesh takes part. The arrays have room for it. */
+function appendPlacement(p: MeshPicker, s: PickStaticSource, at: number, index: number): void {
+  if (at >= 0 && p.meshes[at]) addPlacement(p, s, at, index);
+}
+
+/** Takes out the placement numbered `index`, if it takes part. */
+function dropPlacement(p: MeshPicker, index: number): void {
+  const i = placementOf(p, index);
+  if (i >= 0 && p.staticMesh[i] >= 0) removePlacement(p, i);
 }
 
 /** Takes in the depth bias of the materials numbered from `first`. */
@@ -561,20 +696,16 @@ function removePlacement(p: MeshPicker, i: number): void {
   p.dead++;
 }
 
-/** The statics of the mesh at arena index `at` are hit no more, and no later mesh there takes them over. */
-function hideStatics(p: MeshPicker, at: number): void {
-  for (let i = 0; i < p.staticCount; i++) if (p.staticMesh[i] === at) removePlacement(p, i);
-}
-
 const RIGID = 'picking supports static meshes and rigid parts stored as joints (one joint at full weight for every vertex of a triangle)';
 
 /**
  * Per vertex of a skinned mesh, the joint it follows alone; null when a vertex blends joints or a triangle spans two,
  * with `why` saying which.
  */
-function rigidJoints(vertices: Uint8Array, count: number, idx: Uint16Array | Uint32Array, why: string[]): Uint8Array | null {
+function* rigidJoints(vertices: Uint8Array, count: number, idx: Uint16Array | Uint32Array, why: string[]): Steps<Uint8Array | null> {
   const out = new Uint8Array(count);
   for (let v = 0; v < count; v++) {
+    if (v % PICK_STEP === PICK_STEP - 1) yield PICK_STEP;
     const b = v * 32;
     let joint = -1, sum = 0;
     for (let k = 0; k < 4; k++) {
@@ -586,13 +717,14 @@ function rigidJoints(vertices: Uint8Array, count: number, idx: Uint16Array | Uin
     out[v] = joint;
   }
   for (let t = 0; t < idx.length / 3; t++) {
+    if (t % PICK_STEP === 0) yield t === 0 ? count % PICK_STEP : PICK_STEP;
     const j = out[idx[t * 3]];
     if (out[idx[t * 3 + 1]] !== j || out[idx[t * 3 + 2]] !== j) { why.push(`triangle ${t} spans joints`); return null; }
   }
   return out;
 }
 
-function copyMesh(m: PickMeshSource, content: number, keepUv: boolean): PickMesh {
+function* copyMesh(m: PickMeshSource, content: number, keepUv: boolean): Steps<PickMesh> {
   const where = `pick: mesh ${content} (${m.name})`;
   if (m.layout !== 'static' && m.layout !== 'skinned') fail(`${where} uses the ${m.layout} vertex layout; ${RIGID}`);
   const posable = m.pick === 'posed';
@@ -607,13 +739,10 @@ function copyMesh(m: PickMeshSource, content: number, keepUv: boolean): PickMesh
   const positions = new Float32Array(vc * 3), stored = new Uint16Array(vc * 3), uv = new Uint16Array(hasUv ? vc * 2 : 0);
   const lo = Float64Array.of(m.aabbMin[0], m.aabbMin[1], m.aabbMin[2]);
   const extent = Float64Array.of(m.aabbMax[0] - lo[0], m.aabbMax[1] - lo[1], m.aabbMax[2] - lo[2]);
-  for (let v = 0; v < vc; v++) {
-    const h = v * half;
-    for (let k = 0; k < 3; k++) {
-      stored[v * 3 + k] = u16[h + k];
-      positions[v * 3 + k] = lo[k] + (u16[h + k] / 65535) * extent[k];
-    }
-    if (hasUv) { uv[v * 2] = u16[h + 8]; uv[v * 2 + 1] = u16[h + 9]; }
+  for (let from = 0; from < vc; from += PICK_STEP) {
+    const to = Math.min(vc, from + PICK_STEP);
+    decodeRange(u16, half, lo, extent, stored, positions, hasUv ? uv : null, from, to);
+    yield to - from;
   }
   const isz = m.indexFormat === 'uint16' ? 2 : 4;
   const ib = m.indices.byteOffset % isz === 0 ? m.indices : m.indices.slice();
@@ -629,10 +758,11 @@ function copyMesh(m: PickMeshSource, content: number, keepUv: boolean): PickMesh
   for (let s = 0; s < subs.length; s++) {
     const sm = subs[s], base = sm.baseVertex ?? 0, first = sm.firstIndex, o = submeshStart[s] * 3, len = (submeshStart[s + 1] - submeshStart[s]) * 3;
     if (!(first >= 0 && first + len <= total)) fail(`${where} submesh ${s}: index range out of bounds`);
-    for (let k = 0; k < len; k++) {
-      const x = src[first + k] + base;
-      if (!(x < vc)) fail(`${where} submesh ${s}: index ${src[first + k]} + ${base} ≥ vertexCount ${vc}`);
-      indices[o + k] = x;
+    for (let from = 0; from < len; from += PICK_STEP * 3) {
+      const to = Math.min(len, from + PICK_STEP * 3);
+      const bad = indexRange(src, indices, first, o, base, vc, from, to);
+      if (bad >= 0) fail(`${where} submesh ${s}: index ${src[first + bad]} + ${base} ≥ vertexCount ${vc}`);
+      yield (to - from) / 3;
     }
   }
   const uvMin = new Float64Array(keepUv ? [m.uvMin[0], m.uvMin[1]] : [0, 0]);
@@ -641,19 +771,22 @@ function copyMesh(m: PickMeshSource, content: number, keepUv: boolean): PickMesh
   const sources = new Int32Array(ranges.length * 4);
   ranges.forEach((r, i) => sources.set([r.firstIndex, r.firstIndex + r.indexCount, r.node, r.instance], i * 4));
   const why: string[] = [];
-  const rigid = m.layout === 'skinned' ? rigidJoints(vb, vc, indices, why) : null;
+  const rigid = m.layout === 'skinned' ? yield* rigidJoints(vb, vc, indices, why) : null;
   const bends = m.layout === 'skinned' && rigid === null;
   if (bends && !posable) fail(`${where} deforms (${why[0]}); ${RIGID}, or with pick: 'posed' as it is posed`);
   if (bends || m.morph !== undefined) {
     // One leaf over every triangle, its box the bounds of the latest pose.
-    const posed = createPosedMesh(positions, m.layout === 'skinned' ? vb : null, m.morph as PosedMorphSource | undefined, where);
-    const tree: PickTree = { joint: -1, nodes: posed.box, links: Uint32Array.of(0, tris), order: Uint32Array.from({ length: tris }, (_, t) => t) };
+    const posed = yield* createPosedSteps(positions, m.layout === 'skinned' ? vb : null, m.morph as PosedMorphSource | undefined, where, PICK_STEP);
+    const order = new Uint32Array(tris);
+    for (let t = 0; t < tris; t++) order[t] = t;
+    yield tris;
+    const tree: PickTree = { joint: -1, nodes: posed.box, links: Uint32Array.of(0, tris), order };
     return {
       content, positions, lo: new Float64Array(3), extent: Float64Array.of(65535, 65535, 65535), uv, uvMin, uvScale, indices,
       submeshStart, submeshFirst, submeshMaterial, sources, trees: [tree], posed, box: null, radius: Infinity,
     };
   }
-  const trees = buildTrees(positions, indices, tris, rigid);
+  const trees = yield* buildTrees(positions, indices, tris, rigid);
   // The union of the roots: what a static placement covers, and an instance too when no joint moves it.
   const box = Float64Array.of(Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity);
   for (const t of trees) {
@@ -670,87 +803,177 @@ function copyMesh(m: PickMeshSource, content: number, keepUv: boolean): PickMesh
   return { content, positions: stored, lo, extent, uv, uvMin, uvScale, indices, submeshStart, submeshFirst, submeshMaterial, sources, trees, posed: null, box, radius };
 }
 
+/** Positions, as stored and decoded, and uv0 of vertices [from, to). */
+function decodeRange(
+  u16: Uint16Array, half: number, lo: Float64Array, extent: Float64Array, stored: Uint16Array, positions: Float32Array,
+  uv: Uint16Array | null, from: number, to: number,
+): void {
+  for (let v = from; v < to; v++) {
+    const h = v * half;
+    for (let k = 0; k < 3; k++) {
+      stored[v * 3 + k] = u16[h + k];
+      positions[v * 3 + k] = lo[k] + (u16[h + k] / 65535) * extent[k];
+    }
+    if (uv !== null) { uv[v * 2] = u16[h + 8]; uv[v * 2 + 1] = u16[h + 9]; }
+  }
+}
+
+/** Writes a submesh's indices [from, to) with baseVertex added; the first that is out of range, or -1. */
+function indexRange(
+  src: Uint16Array | Uint32Array, out: Uint16Array | Uint32Array, first: number, at: number, base: number, vertices: number,
+  from: number, to: number,
+): number {
+  for (let k = from; k < to; k++) {
+    const x = src[first + k] + base;
+    if (!(x < vertices)) return k;
+    out[at + k] = x;
+  }
+  return -1;
+}
+
 /** One tree over all triangles, or one per joint of a rigid mesh. */
-function buildTrees(pos: Float32Array, idx: Uint16Array | Uint32Array, tris: number, joints: Uint8Array | null): PickTree[] {
+function* buildTrees(pos: Float32Array, idx: Uint16Array | Uint32Array, tris: number, joints: Uint8Array | null): Steps<PickTree[]> {
+  // Triangle boxes and centroids, shared by the trees.
+  const tb = new Float32Array(tris * 6), cen = new Float32Array(tris * 3);
+  for (let from = 0; from < tris; from += PICK_STEP) {
+    const to = Math.min(tris, from + PICK_STEP);
+    triangleBoxes(pos, idx, tb, cen, from, to);
+    yield to - from;
+  }
   const all = new Uint32Array(tris);
   for (let t = 0; t < tris; t++) all[t] = t;
-  if (joints === null) return [{ joint: -1, ...buildBvh(pos, idx, all) }];
+  if (joints === null) return [{ joint: -1, ...(yield* buildBoxes(tb, cen, all, LEAF)) }];
   const byJoint = new Map<number, number[]>();
   for (let t = 0; t < tris; t++) {
+    if (t % PICK_STEP === PICK_STEP - 1) yield PICK_STEP;
     const j = joints[idx[t * 3]];
     let list = byJoint.get(j);
     if (list === undefined) byJoint.set(j, list = []);
     list.push(t);
   }
-  return [...byJoint].map(([joint, list]) => ({ joint, ...buildBvh(pos, idx, Uint32Array.from(list)) }));
+  const trees: PickTree[] = [];
+  for (const [joint, list] of byJoint) trees.push({ joint, ...(yield* buildBoxes(tb, cen, Uint32Array.from(list), LEAF)) });
+  return trees;
 }
 
-/** The BVH of a copy (median splits, LEAF triangles per leaf). Load-time work: it allocates. */
-function buildBvh(pos: Float32Array, idx: Uint16Array | Uint32Array, order: Uint32Array): Omit<PickTree, 'joint'> {
-  // Triangle boxes and centroids.
-  const total = idx.length / 3, tb = new Float32Array(total * 6), cen = new Float32Array(total * 3);
-  for (let i = 0; i < order.length; i++) {
-    const t = order[i];
+/** The boxes and centroids of triangles [from, to). */
+function triangleBoxes(pos: Float32Array, idx: Uint16Array | Uint32Array, tb: Float32Array, cen: Float32Array, from: number, to: number): void {
+  for (let t = from; t < to; t++) {
     for (let k = 0; k < 3; k++) {
       const a = pos[idx[t * 3] * 3 + k], b = pos[idx[t * 3 + 1] * 3 + k], c = pos[idx[t * 3 + 2] * 3 + k];
       const mn = Math.min(a, b, c), mx = Math.max(a, b, c);
       tb[t * 6 + k] = mn; tb[t * 6 + 3 + k] = mx; cen[t * 3 + k] = (mn + mx) * 0.5;
     }
   }
-  return buildBoxes(tb, cen, order, LEAF);
 }
 
+/** Widens `box` (boxes' min and max, then centroids') by the items order[from, to). */
+function widen(box: Float64Array, tb: Float32Array, cen: Float32Array, order: Uint32Array, from: number, to: number): void {
+  let x0 = box[0], y0 = box[1], z0 = box[2], x1 = box[3], y1 = box[4], z1 = box[5];
+  let cx0 = box[6], cy0 = box[7], cz0 = box[8], cx1 = box[9], cy1 = box[10], cz1 = box[11];
+  for (let k = from; k < to; k++) {
+    const t = order[k], b = t * 6, c = t * 3;
+    x0 = Math.min(x0, tb[b]); y0 = Math.min(y0, tb[b + 1]); z0 = Math.min(z0, tb[b + 2]);
+    x1 = Math.max(x1, tb[b + 3]); y1 = Math.max(y1, tb[b + 4]); z1 = Math.max(z1, tb[b + 5]);
+    cx0 = Math.min(cx0, cen[c]); cy0 = Math.min(cy0, cen[c + 1]); cz0 = Math.min(cz0, cen[c + 2]);
+    cx1 = Math.max(cx1, cen[c]); cy1 = Math.max(cy1, cen[c + 1]); cz1 = Math.max(cz1, cen[c + 2]);
+  }
+  box[0] = x0; box[1] = y0; box[2] = z0; box[3] = x1; box[4] = y1; box[5] = z1;
+  box[6] = cx0; box[7] = cy0; box[8] = cz0; box[9] = cx1; box[10] = cy1; box[11] = cz1;
+}
+
+/** An empty box of items and one of their centroids, as widen starts them. */
+const EMPTY_BOXES = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+
 /** A median-split tree over the items of `order`, whose boxes are tb[6 · item ..] and centres cen[3 · item ..]. */
-function buildBoxes(tb: Float32Array, cen: Float32Array, order: Uint32Array, leaf: number): Omit<PickTree, 'joint'> {
+function* buildBoxes(tb: Float32Array, cen: Float32Array, order: Uint32Array, leaf: number): Steps<Omit<PickTree, 'joint'>> {
   const tris = order.length;
   if (tris === 0) return { nodes: new Float32Array(0), links: new Uint32Array(0), order };
   // Full leaves but the last: ceil(tris / leaf) of them, and one fewer inner nodes.
   const cap = 2 * Math.ceil(tris / leaf);
   const nodes = new Float32Array(cap * 6), links = new Uint32Array(cap * 2);
   const work: number[] = [0, 0, tris]; // node, first, end
-  let count = 1;
+  const box = new Float64Array(12), ends = new Int32Array(2);
+  let count = 1, handled = 0;
   while (work.length > 0) {
     const end = work.pop()!, first = work.pop()!, node = work.pop()!;
-    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-    let cx0 = Infinity, cy0 = Infinity, cz0 = Infinity, cx1 = -Infinity, cy1 = -Infinity, cz1 = -Infinity;
-    for (let k = first; k < end; k++) {
-      const t = order[k], b = t * 6, c = t * 3;
-      x0 = Math.min(x0, tb[b]); y0 = Math.min(y0, tb[b + 1]); z0 = Math.min(z0, tb[b + 2]);
-      x1 = Math.max(x1, tb[b + 3]); y1 = Math.max(y1, tb[b + 4]); z1 = Math.max(z1, tb[b + 5]);
-      cx0 = Math.min(cx0, cen[c]); cy0 = Math.min(cy0, cen[c + 1]); cz0 = Math.min(cz0, cen[c + 2]);
-      cx1 = Math.max(cx1, cen[c]); cy1 = Math.max(cy1, cen[c + 1]); cz1 = Math.max(cz1, cen[c + 2]);
+    box.set(EMPTY_BOXES);
+    for (let from = first; from < end; from += PICK_STEP) {
+      const to = Math.min(end, from + PICK_STEP);
+      widen(box, tb, cen, order, from, to);
+      handled += to - from;
+      if (handled >= PICK_STEP) { yield handled; handled = 0; }
     }
     const o = node * 6;
-    nodes[o] = x0; nodes[o + 1] = y0; nodes[o + 2] = z0; nodes[o + 3] = x1; nodes[o + 4] = y1; nodes[o + 5] = z1;
+    for (let k = 0; k < 6; k++) nodes[o + k] = box[k];
     if (end - first <= leaf) { links[node * 2] = first; links[node * 2 + 1] = end - first; continue; }
-    const ex = cx1 - cx0, ey = cy1 - cy0, ez = cz1 - cz0;
+    const ex = box[9] - box[6], ey = box[10] - box[7], ez = box[11] - box[8];
     const axis = ex >= ey && ex >= ez ? 0 : ey >= ez ? 1 : 2;
     // The left half: half the leaves (rounded up), all of them full.
     const mid = first + leaf * Math.ceil(Math.ceil((end - first) / leaf) / 2);
-    selectNth(order, cen, axis, first, end, mid);
+    // A short range is counted by the bounds above; a long one is worth its pauses.
+    if (end - first <= PICK_STEP) selectNth(order, cen, axis, first, end, mid, ends);
+    else handled = yield* selectSliced(order, cen, axis, first, end, mid, ends, handled);
     const left = count;
     count += 2;
     links[node * 2] = left; links[node * 2 + 1] = 0;
     work.push(left + 1, mid, end, left, first, mid);
   }
+  yield handled;
   return { nodes: nodes.slice(0, count * 6), links: links.slice(0, count * 2), order };
 }
 
-/** Reorders order[first, end) so that entry nth has the centroid it would have sorted on `axis`, smaller ones before it. */
-function selectNth(order: Uint32Array, cen: Float32Array, axis: number, first: number, end: number, nth: number): void {
+/**
+ * Reorders order[first, end) so that entry nth has the centroid it would have sorted on `axis`, smaller ones before it.
+ * `ends` is scratch for partition. selectSliced does the same, pausing, for a range too long for one unit of work.
+ */
+function selectNth(order: Uint32Array, cen: Float32Array, axis: number, first: number, end: number, nth: number, ends: Int32Array): void {
+  let lo = first, hi = end - 1;
+  while (hi > lo) {
+    ends[0] = lo; ends[1] = hi;
+    partition(order, cen, axis, cen[order[(lo + hi) >> 1] * 3 + axis], ends, order.length);
+    if (nth <= ends[1]) hi = ends[1];
+    else if (nth >= ends[0]) lo = ends[0];
+    else break;
+  }
+}
+
+/** selectNth that counts what it passes onto `handled`, pauses at PICK_STEP, and returns the rest. */
+function* selectSliced(
+  order: Uint32Array, cen: Float32Array, axis: number, first: number, end: number, nth: number, ends: Int32Array, handled: number,
+): Steps<number> {
   let lo = first, hi = end - 1;
   while (hi > lo) {
     const pivot = cen[order[(lo + hi) >> 1] * 3 + axis];
-    let i = lo, j = hi;
-    while (i <= j) {
-      while (cen[order[i] * 3 + axis] < pivot) i++;
-      while (cen[order[j] * 3 + axis] > pivot) j--;
-      if (i <= j) { const t = order[i]; order[i] = order[j]; order[j] = t; i++; j--; }
+    ends[0] = lo; ends[1] = hi;
+    while (ends[0] <= ends[1]) {
+      const before = ends[1] - ends[0];
+      partition(order, cen, axis, pivot, ends, PICK_STEP / 2);
+      handled += before - (ends[1] - ends[0]);
+      if (handled >= PICK_STEP) { yield handled; handled = 0; }
     }
-    if (nth <= j) hi = j;
-    else if (nth >= i) lo = i;
-    else return;
+    if (nth <= ends[1]) hi = ends[1];
+    else if (nth >= ends[0]) lo = ends[0];
+    else break;
   }
+  return handled;
+}
+
+/**
+ * Partitions around `pivot` between ends[0] and ends[1], which it moves, until they cross or one has moved `limit`
+ * entries: a scan over sorted centroids would otherwise run as long as the range. A scan cut short goes on in the next
+ * call, which finds the ends where it left them.
+ */
+function partition(order: Uint32Array, cen: Float32Array, axis: number, pivot: number, ends: Int32Array, limit: number): void {
+  let i = ends[0], j = ends[1];
+  const stopI = i + limit, stopJ = j - limit;
+  while (i <= j) {
+    while (i < stopI && cen[order[i] * 3 + axis] < pivot) i++;
+    while (j > stopJ && cen[order[j] * 3 + axis] > pivot) j--;
+    if (i >= stopI || j <= stopJ) break;
+    if (i <= j) { const t = order[i]; order[i] = order[j]; order[j] = t; i++; j--; }
+  }
+  ends[0] = i; ends[1] = j;
 }
 
 /** The scene's dynamic instance slots, read where the renderer keeps them (src/render/dynamic-draws.ts DynamicSet). */

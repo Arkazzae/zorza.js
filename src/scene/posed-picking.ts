@@ -42,8 +42,13 @@ export interface PosedMesh {
 
 const WORDS = [0, 2, 3, 5];
 
-/** What posing needs of one mesh. `vertices`: the 32-byte skinned vertices, or null. Load time. */
-export function createPosedMesh(positions: Float32Array, vertices: Uint8Array | null, morph: PosedMorphSource | undefined, where: string): PosedMesh {
+/**
+ * What posing needs of one mesh. `vertices`: the 32-byte skinned vertices, or null. Load and edit time: it pauses after
+ * about `step` vertices, yielding how many it handled (mesh-picking.ts).
+ */
+export function* createPosedSteps(
+  positions: Float32Array, vertices: Uint8Array | null, morph: PosedMorphSource | undefined, where: string, step: number,
+): Generator<number, PosedMesh, void> {
   const count = positions.length / 3, rest = positions.slice();
   const targets = morph?.targetCount ?? 0;
   const deltas = new Int16Array(targets * count * 3), scales = new Float32Array(targets), reach = new Float32Array(targets * 3);
@@ -56,6 +61,7 @@ export function createPosedMesh(positions: Float32Array, vertices: Uint8Array | 
       scales[t] = morph.scales[t * 3];
       defaults[t] = morph.weights?.[t] ?? 0;
       for (let v = 0; v < count; v++) {
+        if (v % step === step - 1) yield step;
         const from = (t * count + v) * words * 4, to = (t * count + v) * 3;
         for (let k = 0; k < 3; k++) {
           const d = bytes.getInt16(from + k * 2, true);
@@ -63,12 +69,14 @@ export function createPosedMesh(positions: Float32Array, vertices: Uint8Array | 
           reach[t * 3 + k] = Math.max(reach[t * 3 + k], Math.abs(scales[t]) * Math.min(1, Math.abs(d) / 32767));
         }
       }
+      yield count % step;
     }
   }
   const joints = vertices === null ? null : new Uint8Array(count * 4), weights = vertices === null ? null : new Uint8Array(count * 4);
   const restBox = emptyBox(new Float32Array(6), 0);
   const perJoint = emptyBoxes(256), seen = new Uint8Array(256), sums = Float32Array.of(1, 1);
   for (let v = 0; v < count; v++) {
+    if (v % step === step - 1) yield step;
     grow(restBox, 0, rest, v * 3);
     if (vertices === null) continue;
     let sum = 0;
