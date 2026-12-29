@@ -321,13 +321,12 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     check(0.25);
   });
 
-  on('a material that needs regions the scene lacks is the one the message names, not a hooked one beside it', undefined, async ({ publish, draw }, create) => {
+  on('one edit adds a hooked material and the first lobe of the scene', undefined, async ({ publish, draw }, create) => {
     const scene = await create(content(), { hooks: [SWAY] });
     draw(scene);
-    await assert.rejects(publish(scene, (e) => { e.addMaterials([{ name: 'sway', hook: 'sway' }, { name: 'cloth', sheen: { color: [1, 1, 1], roughness: 0.5 } }]); }),
-      /material 2 \(cloth\) needs parameter regions .*add it at createScene/);
+    await publish(scene, (e) => { e.addMaterials([{ name: 'sway', hook: 'sway' }, { name: 'cloth', sheen: { color: [1, 1, 1], roughness: 0.5 } }]); });
     draw(scene);
-    await publish(scene, (e) => { e.addMaterials([{ name: 'sway', hook: 'sway' }]); });
+    assert.deepEqual(scene.internal.materials.names.slice(1, 3), ['sway', 'cloth']);
   });
 
   on('what a hooked material cannot be is refused at the call that stages it, with createScene\'s message', undefined, async ({ engine, draw }, create) => {

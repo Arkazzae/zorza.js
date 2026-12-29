@@ -46,7 +46,7 @@ import {
   buildResolvedMaterialTables, declaresOptional, declaresStates, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR, materialFeatures, materialFeatures2,
   type MaterialSet, type MaterialTables,
 } from '../materials.ts';
-import { fitStateMaps } from '../lobes.ts';
+import { declaresLobes, fitStateMaps } from '../lobes.ts';
 import { markAllParams, withCapacity, withRegions } from '../material-options.ts';
 import { MATERIAL_FLOATS } from '../material-layout.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
@@ -416,6 +416,10 @@ async function prepareGlMaterials(
     await openGlStates();
     plan.cancellation.signal.throwIfAborted();
   }
+  if (declaresLobes({ materials: descs })) {
+    await (await import('./lobes.ts')).loadGlLobes();
+    plan.cancellation.signal.throwIfAborted();
+  }
   let resolved = descs.map((d, k) => resolveMaterial(d, first + k));
   // On a context with a smaller fragment stage than WebGL 2 promises they give up maps as the build's do.
   if (low !== undefined && (low.tight || resolved.some((m) => m.hook !== undefined))) {
@@ -452,15 +456,10 @@ async function prepareGlMaterials(
   const all = Array.from({ length: n }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
   resolved.forEach((m, k) => { all[slots[k]] = m; });
   const tables = buildResolvedMaterialTables(all, textureCount, edits.fogSpace, edits.glassFallback, edits.needsSecondary, edits.hooks);
-  const setRegions = set.data.length / (MATERIAL_FLOATS * set.count);
-  const lacksRoom = (t: MaterialTables, count: number): boolean => t.data.length / (MATERIAL_FLOATS * count) > setRegions;
-  const lacks = lacksRoom(tables, n);
+  // As edit-webgpu.ts: a set without the regions an added material needs grows, the others stay in place.
+  const regions = Math.max(set.data.length / (MATERIAL_FLOATS * set.count), tables.data.length / (MATERIAL_FLOATS * n));
   for (const [k, m] of resolved.entries()) {
-    const i = slots[k], why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
-      // The tables answer for all of them: the message names the material that needs the room, by its own.
-      : lacks && !declaresStates(m) && lacksRoom(buildResolvedMaterialTables([m], textureCount, edits.fogSpace, edits.glassFallback, false, edits.hooks), 1)
-        ? 'needs parameter regions the scene was built without' : null;
-    if (why !== null) fail(`scene edit: material ${first + k} (${m.name}) ${why}; add it at createScene`);
+    if ((tables.featuresOf[slots[k]] & FEATURE_GLASS) !== 0) fail(`scene edit: material ${first + k} (${m.name}) is glass, whose per-material state an edit does not extend yet; add it at createScene`);
   }
   for (let i = 0; i < edits.materials.length; i++) {
     if (edits.materials[i] === undefined) continue;
@@ -498,7 +497,6 @@ async function prepareGlMaterials(
     groups.push({ fullKey, index: freeGroups.pop() ?? nextGroup++, group: makeGlMaterialGroup(host, m, tables.featuresOf[i], textures, formats, textureDescs, edits.hooks) });
   }
   if (nextGroup > 1 << KEY_BIND_GROUP_BITS) fail(`scene edit: the live materials would need more than the ${1 << KEY_BIND_GROUP_BITS} texture sets a scene draws`);
-  const regions = states ? Math.max(setRegions, tables.data.length / (MATERIAL_FLOATS * n)) : setRegions;
   return { indices: slots, free, freeGroups, descs: resolved, tables, n, count, regions, fullKeys, groups };
 }
 

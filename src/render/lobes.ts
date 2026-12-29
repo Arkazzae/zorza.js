@@ -267,7 +267,7 @@ function lobeEntries(
 }
 
 /** Whether a material declares a lobe, on or off (a material of the states family alone does not). */
-export const declaresLobes = (content: ResolvedContent): boolean => content.materials.some(m => !!(m.sheen || m.diffuseRoughness || m.iridescence || m.anisotropy));
+export const declaresLobes = (content: { readonly materials: readonly MaterialDesc[] }): boolean => content.materials.some(m => !!(m.sheen || m.diffuseRoughness || m.iridescence || m.anisotropy));
 
 /**
  * For a WebGPU scene build with a material of an optional family (materials.ts declaresOptional): loads the code and
@@ -283,7 +283,7 @@ export async function openGpuLobes(
   // The fit validates the materials, which for a coated one needs the coat's code.
   if (content.materials.some(declaresCoat)) coatCode.m = (await import('./coat.ts')).COAT;
   if (lobes) {
-    LOBES.wgsl = (await import('../../shaders/lobes.wgsl.ts')).forwardLobesWgsl;
+    await loadGpuLobes();
     content = { ...content, materials: fitGpuLobes(content.materials, content.textures.length, fog, glassFallback, volumes, device) };
   }
   const limit = device.limits.maxSampledTexturesPerShaderStage;
@@ -293,6 +293,11 @@ export async function openGpuLobes(
     if (n > limit) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here; give up its occlusion map, its bump map or another of its maps`);
   }
   return content;
+}
+
+/** Loads the lobes' WGSL, for a scene build and for an edit that brings the page's first lobe material. */
+export async function loadGpuLobes(): Promise<void> {
+  LOBES.wgsl ??= (await import('../../shaders/lobes.wgsl.ts')).forwardLobesWgsl;
 }
 
 /**

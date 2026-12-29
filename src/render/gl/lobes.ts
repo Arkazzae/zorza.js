@@ -35,10 +35,7 @@ export async function openGlLobes(
   if (lobes) useLobes(LOBES);
   // The fit validates the materials, which for a coated one needs the coat's code.
   if (content.materials.some(declaresCoat)) coatCode.m = (await import('../coat.ts')).COAT;
-  if (lobes) {
-    const text = await import('../../../shaders/gl/lobes.glsl.ts');
-    Object.assign(LOBES, { glsl: text.forwardLobesGlsl, bind: text.bindLobes, glMaps: glLobeMaps });
-  }
+  if (lobes) await loadGlLobes();
   if (gl === null) return content;
   const fog = opts.fog === undefined ? null : createFog(opts.fog).space;
   if (lobes) content = { ...content, materials: fitGlLobes(content.materials, content.textures.length, fog, glassFallback, custom, volumes, gl) };
@@ -49,6 +46,12 @@ export async function openGlLobes(
     if (n > limit) fail(`material ${i} (${m.name}): samples ${n} textures, more than the ${limit} one shader stage takes here; give up its occlusion map, its bump map or another of its maps`);
   }
   return content;
+}
+
+/** As ../lobes.ts loadGpuLobes, with the GLSL, its binding and the maps of a material. */
+export async function loadGlLobes(): Promise<void> {
+  const text = await import('../../../shaders/gl/lobes.glsl.ts');
+  Object.assign(LOBES, { glsl: text.forwardLobesGlsl, bind: text.bindLobes, glMaps: glLobeMaps });
 }
 
 /** As ../lobes.ts openGpuStates, with the GLSL, its binding and the maps of a material. */
