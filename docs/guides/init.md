@@ -1,6 +1,6 @@
 # Start a game with the CLI
 
-`npx zorzajs init` creates a Vite project from a template that runs at once. It needs Node.js 24 or later.
+`npx zorzajs init` creates a Vite project from a template that runs at once. The project's Vite needs Node.js 20.19, 22.12 or a later version.
 
 ```sh
 npx zorzajs init my-game
