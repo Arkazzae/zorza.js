@@ -1,7 +1,6 @@
-// Run by upscale-alloc.test.ts in a process of its own: steady frames with the temporal resolve (the argument 'taa') or
-// the temporal upscaler ('upscale') on the fake WebGPU, its per-frame calls made inert. Several windows are measured
-// and the smallest compared with the limit: a window where V8 recompiles something shows bytes the settled loop does
-// not allocate.
+// Run by upscale-alloc.test.ts on fake WebGPU with inert per-frame calls. The plain case moves an instance beside a
+// static at half scale with no temporal resolve or occlusion. The others exercise native TAA and temporal upscaling.
+// Compare the smallest steady window to keep a late V8 recompilation out of the result.
 import assert from 'node:assert/strict';
 import { GCProfiler, getHeapStatistics } from 'node:v8';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -9,7 +8,7 @@ import { createEngine, lookAt } from '../../src/engine.ts';
 import { createUpscaler } from '../../src/render/upscale.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
-const kind = process.argv[2] as 'taa' | 'upscale';
+const kind = process.argv[2] as 'plain' | 'taa' | 'upscale';
 const gc = (globalThis as unknown as { gc: () => void }).gc;
 const noop = (): void => {};
 performance.now = () => 0;
@@ -18,6 +17,7 @@ const fake = installFakeWebGpu({ timestamps: false, width: 96, height: 64 });
 const engine = await createEngine(fake.canvas, { tier: 'high', msaa: 1, fixedDt: 1 / 60, onError: (m) => { throw new Error(m); } });
 Object.assign(engine.post, kind === 'taa' ? { taa: true } : { renderScale: 0.5 });
 const scene = await engine.createScene({
+  statics: kind === 'plain' ? [{ mesh: 0, position: [1, 0, -3], merge: false }] : [],
   materials: [{ name: 'white', unlit: true }],
   meshes: [buildMesh({ name: 'triangle', positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2] })],
 });
@@ -31,6 +31,10 @@ const run = (frames: number): void => {
 };
 run(16);
 assert.equal(upscaler?.active ?? false, kind === 'upscale');
+if (kind === 'plain') {
+  assert.equal(engine.stats.taa.historyFrames, 0);
+  assert.ok(engine.stats.staticDraws > 0 && engine.stats.dynamicDraws > 0);
+}
 
 const device = fake.device() as unknown as Record<string, unknown> & { queue: Record<string, unknown> };
 const pass = { setPipeline: noop, setBindGroup: noop, setVertexBuffer: noop, setIndexBuffer: noop, draw: noop, drawIndexed: noop, setViewport: noop,
@@ -68,7 +72,8 @@ for (let w = 0; w < WINDOWS; w++) {
 assert.ok(rates.length >= 3, `only ${rates.length} clean windows`);
 const least = Math.min(...rates);
 // The temporal resolve's own frame allocates 48 B here (renderFrame), and the upscaler may add nothing to it.
-const limit = 56;
+const limit = kind === 'plain' ? 8 : 56;
+if (kind === 'plain') assert.ok(rates.some((n, i) => n < limit && rates[i + 1] < limit), 'two quiet windows for the ordinary frame');
 console.log(JSON.stringify({ kind, smallest: least, limit }));
 assert.ok(least < limit, `${kind}: ${least.toFixed(2)} B/frame, limit ${limit} (windows: ${rates.map((r) => r.toFixed(1)).join(', ')})`);
 assert.equal(made, 0, 'bind groups made in steady frames');
