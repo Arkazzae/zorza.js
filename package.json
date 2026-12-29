@@ -31,6 +31,7 @@
     "./physics": "./src/physics/index.ts",
     "./physics2d": "./src/physics2d/index.ts",
     "./navigation": "./src/navigation/index.ts",
+    "./cloth": "./src/cloth/index.ts",
     "./asset": "./src/asset/pack-reader.ts",
     "./geometry": "./src/asset/geometry.ts",
     "./marching-cubes": "./src/asset/marching-cubes.ts",

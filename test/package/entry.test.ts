@@ -34,6 +34,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './physics': 'src/physics/index.ts',
   './physics2d': 'src/physics2d/index.ts',
   './navigation': 'src/navigation/index.ts',
+  './cloth': 'src/cloth/index.ts',
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
   './marching-cubes': 'src/asset/marching-cubes.ts',
@@ -93,6 +94,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './navigation': {
     values: ['createNavMesh', 'RouteFinder', 'RouteFollower'],
     types: ['NavMesh', 'NavMeshData', 'Route', 'RouteFollowerOptions'],
+  },
+  './cloth': {
+    values: ['createClothWorld', 'ClothWorld', 'Cloth', 'ClothCapsule', 'clothMesh', 'clothSkin', 'MAX_CLOTH_POINTS'],
+    types: ['ClothWorldOptions', 'ClothDef', 'ClothShape', 'ClothGrid', 'ClothMeshInput', 'ClothScene', 'ClothInstanceOptions'],
   },
   './video': { values: ['createVideoTexture'], types: ['VideoTexture', 'VideoPicture'] },
   './readback': { values: ['createReadback'], types: ['Readback', 'ReadbackOptions', 'ReadbackResult'] },
