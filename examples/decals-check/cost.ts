@@ -6,8 +6,10 @@
 import { createEngine, lookAt, type LightDesc, type SceneContent } from '../../src/index.ts';
 import { createDecals } from '../../src/decals/index.ts';
 import { buildMesh } from '../../src/asset/geometry.ts';
+import { ROW_MS, span, type Span } from '../lifecycle/row-window.ts';
 
-const FRAMES = 600;
+/** At least FRAMES, the last COUNTED of them or more counted. COUNTED is what the engine's mean covers. */
+const FRAMES = 600, COUNTED = 240;
 
 const floor = buildMesh({ name: 'floor', positions: [-4, 0, 4, 4, 0, 4, 4, 0, -4, -4, 0, -4], uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3], material: 0 });
 const lights: LightDesc[] = [{ kind: 'directional', direction: [-0.4, -0.8, -0.3], intensity: 2 },
@@ -48,11 +50,19 @@ export async function measureCost(backend: 'webgpu' | 'webgl2'): Promise<Record<
     // Eye height at one edge of the field, looking over all of it.
     if (game) lookAt(camera, 0, 1.7, 29, 0, 0, 14);
     else lookAt(camera, 0, 5, 0, 0, 0, 0);
-    for (let i = 0; i < FRAMES; i++) {
+    const windows: Span[] = [], stretch = span(windows), counted: number[] = [];
+    let seen = 0;
+    for (let i = 0, long = false; i < FRAMES || !long; i++) {
       await new Promise(requestAnimationFrame);
       engine.frame(scene, camera, performance.now());
+      if (i < FRAMES - COUNTED) continue;
+      long = stretch() >= ROW_MS;
+      const { gpuSampleFrame, gpuMs } = engine.stats;
+      if (gpuSampleFrame !== seen) { seen = gpuSampleFrame ?? 0; counted.push(gpuMs.total); }
     }
-    if (name !== 'warm-up') out[name] = { gpuMsMean: Number(engine.stats.gpuMsMean.toFixed(3)), size: `${canvas.width}x${canvas.height}` };
+    // ms is the mean over the row's window, which holds more frames than the engine's mean where they are quick.
+    const ms = counted.length === 0 ? null : Number((counted.reduce((a, b) => a + b, 0) / counted.length).toFixed(3));
+    if (name !== 'warm-up') out[name] = { gpuMsMean: Number(engine.stats.gpuMsMean.toFixed(3)), ms, samples: counted.length, windows, size: `${canvas.width}x${canvas.height}` };
     scene.destroy();
     engine.destroy();
     canvas.remove();

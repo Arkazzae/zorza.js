@@ -1,11 +1,13 @@
 // GPU time of the whole frame with and without waters, at 1920 × 1080: `only=bench` of the page. A timing run, not a
-// check: nothing here passes or fails, the numbers land in stats.bench. One row per case, the median of 120 frames.
+// check: nothing here passes or fails, the numbers land in stats.bench. One row per case, the median of 120 frames or of
+// as many as take ROW_MS.
 // A case under water has the camera below the surface.
 import { createEngine, lookAt } from '../../src/index.ts';
 import { createWaters, type Water } from '../../src/water/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { harness } from '../lifecycle/harness.ts';
 import { timer } from '../lifecycle/gpu-timer.ts';
+import { ROW_MS, span, type Span } from '../lifecycle/row-window.ts';
 import { panel } from '../weather-check/shared.ts';
 
 /** `pools` side by side over one bed, before a wall; `rings` live on each of them. */
@@ -37,16 +39,23 @@ async function measure(backend: 'webgpu' | 'webgl2', pools: number, rings: numbe
   const clock = timer(canvas, engine);
   let time = 0, errors = 0;
   const first = engine.stats.frame + 1;
-  for (let i = 0; i < 160; i++) {
+  const windows: Span[] = [], count = span(windows);
+  // The first 30 frames warm up and the last 10 give the counted ones' timings time to arrive.
+  let until = 160;
+  for (let i = 0; i < until; i++) {
     await new Promise(requestAnimationFrame);
     clock.begin(first + i);
     engine.frame(scene, camera, time += 1000 / 60);
     clock.end();
     errors += engine.stats.gpuErrors;
+    // The last counted frame adds another while the row is short.
+    if (i >= 30 && i < until - 10 && count() < ROW_MS && i === until - 11) until++;
   }
-  const times = clock.result.samples.filter(s => s.frame >= first + 30 && s.frame < first + 150).map(s => s.ms).sort((a, b) => a - b);
+  const times = clock.result.samples.filter(s => s.frame >= first + 30 && s.frame < first + until - 10).map(s => s.ms).sort((a, b) => a - b);
   clock.close();
-  const row = { backend, pools, rings, under, samples: times.length, p50: times[times.length >> 1] ?? null, errors };
+  const name = `${under ? 'under, ' : ''}pools ${pools}, rings ${rings}`;
+  const ms = times[times.length >> 1] ?? null;
+  const row = { name, backend, pools, rings, under, samples: times.length, p50: ms, ms, windows, errors };
   scene.destroy();
   engine.destroy();
   canvas.remove();
@@ -58,6 +67,8 @@ export async function bench(backend: 'webgpu' | 'webgl2'): Promise<void> {
   const rows: Record<string, unknown>[] = [];
   harness.stats.bench = rows;
   for (const [pools, rings, under] of [[0, 0, false], [1, 0, false], [3, 0, false], [3, 32, false], [0, 0, true], [1, 0, true]] as const) {
+    // A card left idle while a row is set up falls to a lower clock: wake it with a row that is not reported.
+    await measure(backend, 1, 0, false);
     rows.push(await measure(backend, pools, rings, under));
   }
 }

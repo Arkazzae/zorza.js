@@ -7,6 +7,7 @@ import { plane } from '../../src/asset/geometry.ts';
 import { createEngine, type Engine, type Scene, type SceneInput, type SceneOptions } from '../../src/engine.ts';
 import { probeBoxes, type ProbeBoxDesc } from '../../src/render/probe-boxes.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
+import { ROW_MS, span, type Span } from '../lifecycle/row-window.ts';
 
 const params = new URLSearchParams(location.search);
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -155,16 +156,20 @@ async function cost(): Promise<void> {
   const made: [string, Scene][] = [];
   for (const [name, options] of cases) made.push([name, await scene(engine, wall(16, 9), options)]);
   const samples = new Map<string, number[]>(cases.map(([name]) => [name, []]));
+  const windows = new Map<string, Span[]>(cases.map(([name]) => [name, []]));
   let now = 0;
   // Two rounds over the cases, and several frames to each refresh: a GPU that idles between frames lowers its clock and
   // a light case then reads slower than a heavy one.
   for (let round = 0; round < 2; round++) {
     for (const [name, world] of made) {
       let last = engine.stats.gpuSamples;
-      for (let refresh = 0; refresh < 60; refresh++) {
+      const count = span(windows.get(name)!);
+      // At least 60 refreshes, and counted frames for half of ROW_MS in each of the two rounds.
+      for (let refresh = 0, long = false; refresh < 60 || !long; refresh++) {
         for (let k = 0; k < 12; k++) {
           engine.frame(world, camera, now += 1000 / 60);
           const { gpuSamples, gpuMs } = engine.stats;
+          if (refresh > 20) long = count() >= ROW_MS / 2;
           if (refresh > 20 && gpuSamples !== last) samples.get(name)!.push(gpuMs.total);
           last = gpuSamples;
         }
@@ -179,6 +184,7 @@ async function cost(): Promise<void> {
     check(`${name}: timed`, taken.length > 20, { ms: measured[name], samples: taken.length });
   }
   harness.stats.gpuFrameMs = measured;
+  harness.stats.rows = cases.map(([name]) => ({ name, ms: measured[name], samples: samples.get(name)!.length, windows: windows.get(name) }));
 }
 
 async function main(): Promise<void> {
