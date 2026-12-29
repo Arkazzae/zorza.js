@@ -2,6 +2,7 @@ import { fail } from '../core/assert.ts';
 import * as mat4 from '../core/math/mat4.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import type { VolumeDensityRegion, VolumeGridSize } from './volume-density.ts';
+import type { VolumeHook } from './volume-hook.ts';
 
 /** @experimental */
 export interface VolumeMedium {
@@ -63,6 +64,11 @@ export interface VolumeDesc extends VolumePose {
    * the eye and starts smoothly up to `to`. Under an orthographic camera the distance is the view depth. Default none.
    */
   nearFade?: ArrayLike<number>;
+  /**
+   * A medium that is a function, from `volumeHook` of `zorzajs/volume-hooks`: it gives extinction, colour and glow at
+   * every point in place of `medium`, of which only `anisotropy` then counts. Set it with that entry's `volume`.
+   */
+  hook?: VolumeHook;
 }
 
 const ALL_LIGHTS = 0xffffffff;
@@ -144,6 +150,7 @@ export class VolumeField<Texture extends DensityWriter> {
   ownNearFade = false;
   /** Whether the march fades the medium near the eye (march variant 32): a box made with a nearFade. */
   readonly faded: boolean;
+  readonly hook?: VolumeHook;
   /** Names the box in errors. */
   private readonly label: string;
   readonly halfSize = new Float64Array(3);
@@ -172,6 +179,7 @@ export class VolumeField<Texture extends DensityWriter> {
     this.setAmbient(desc.ambient);
     this.maskLocal = this.localLights && desc.lightMask !== undefined;
     if (desc.lightMask !== undefined) this.setLightMask(desc.lightMask);
+    this.hook = desc.hook;
     this.faded = desc.nearFade !== undefined;
     if (desc.nearFade !== undefined) this.setNearFade(desc.nearFade);
   }
@@ -201,11 +209,11 @@ export class VolumeField<Texture extends DensityWriter> {
     this.ownAmbient = own;
   }
 
-  /** Both backends specialize cascades (1), local lights (2), independent local samples (4), local shadows (8), mask (16), near (32), radius (64). */
+  /** Both backends specialize cascades (1), local lights (2), independent local samples (4), local shadows (8), mask (16), near (32), radius (64); a hook's id sits above them. */
   marchVariant(shadowMaps: boolean, localShadowMaps = false, sizedLights = false): number {
     return (shadowMaps && this.receiveShadows ? 1 : 0) | (this.localLights ? 2 : 0) | (this.localLightSteps > 0 ? 4 : 0)
       | (localShadowMaps && this.localLightShadows ? 8 : 0) | (this.maskLocal ? 16 : 0)
-      | (this.faded ? 32 : 0) | (sizedLights && this.localLights ? 64 : 0);
+      | (this.faded ? 32 : 0) | (sizedLights && this.localLights ? 64 : 0) | (this.hook?.id ?? 0) << 7;
   }
 
   setPose(pose: VolumePose): void {

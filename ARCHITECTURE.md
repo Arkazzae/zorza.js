@@ -88,6 +88,8 @@ src/
   readback/  the optional `zorzajs/readback` entry: the pixels of a frame as a promise
   lights/    lights with a shape (`zorzajs/lights`): rectangular area lights, IES profiles and projected pictures, as
              light descriptions that carry their own loader; their data sits behind the light list's slots
+  volume-hooks/  the optional `zorzajs/volume-hooks` entry: volumes whose medium is a WGSL function, edited into
+             the march shaders of its boxes; the volume passes hold only the calls
   texels/    the optional `zorzajs/texels` entry: 3D and 2D-array textures for hooks and screen passes
   occlusion/ the optional `zorzajs/occlusion` entry: GPU occlusion culling of static instances (render/occlusion.ts)
              (`zorzajs/tone`, a game's own exposure meter and film curve, is render/tone.ts with a half per backend)

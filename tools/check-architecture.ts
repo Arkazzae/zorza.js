@@ -225,6 +225,13 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/scene-contract', why: 'the light descriptions they return' },
     { to: 'shaders', why: 'the forward text of each shape, loaded with the scene that draws it' },
   ],
+  'src/volume-hooks': [
+    { to: 'src/core', why: 'the optional volume hooks (zorzajs/volume-hooks) refuse with the load-time error class' },
+    { to: 'src/gpu', why: 'the hook is checked by the portable subset and draws through the context records' },
+    { to: 'src/render', why: 'it adds its group to the volume passes and shares the hooks\' named floats' },
+    { to: 'src/scene-contract', typeOnly: true, why: 'a hook names the shapes of its textures' },
+    { to: 'shaders', why: 'it edits its text into the march shaders' },
+  ],
   'src/texels': [
     { to: 'src/core', why: 'the optional typed textures (zorzajs/texels) refuse with the load-time error class' },
     { to: 'src/engine.ts', typeOnly: true, back: true, why: 'writeTextureLayer takes the public scene' },

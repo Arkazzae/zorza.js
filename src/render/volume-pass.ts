@@ -10,6 +10,7 @@ import type { DrawResources } from './draw-list.ts';
 import { variantWord, type FeatureTable } from './forward-variants.ts';
 import { FEATURE_GLASS, FEATURE_VOLUME_FADE, materialFeatures } from './materials.ts';
 import type { ClusterLights } from './cluster-lights.ts';
+import type { VolumeHookScene } from './volume-hook.ts';
 import { F_CAMERA, F_TIME } from './material-layout.ts';
 import type { Renderer, RenderScene, SceneOptions } from './renderer.ts';
 import type { RenderTargets } from './targets.ts';
@@ -71,7 +72,7 @@ const MAX: GPUBlendComponent = { operation: 'max', srcFactor: 'one', dstFactor: 
 const EMPTY_INTERVAL = [-65504, 0, 0, 0];
 
 export async function createGpuVolumePass(
-  renderer: Renderer, memory: GpuMemory, outputFormat: GPUTextureFormat, lighting: VolumeLighting & { lights: { buffer: GPUBuffer }; clusters: ClusterLights },
+  renderer: Renderer, memory: GpuMemory, outputFormat: GPUTextureFormat, lighting: VolumeLighting & VolumeHookScene<GPUTexture> & { lights: { buffer: GPUBuffer }; clusters: ClusterLights },
   ambientCube: GPUTextureView, shadowAtlas: GPUTextureView, descriptors: readonly (VolumeDesc | VolumeField<GpuVolumeDensity>)[],
   glass = false, fade = false, store = memory,
 ): Promise<GpuVolumes> {
@@ -87,6 +88,8 @@ export async function createGpuVolumePass(
   const sized = checkLightRadii(lighting.lights);
   const fieldVariants = fields.map(field => field.marchVariant(shadowMaps, localShadowMaps, sized));
   const variants = [...new Set(fieldVariants)];
+  // Volumes whose medium is a function (zorzajs/volume-hooks): each adds its group 1 to its march.
+  const media = fields.map(field => field.hook?.gpu(cache, lighting));
   // Into part B's samples on a frame that splits, else onto the resolved colour (forward-pass.ts prepareSplit
   // overVolume): both made here, as consecutive frames may take either.
   const compositeSamples = knobs.opaqueColor === 'exact' && knobs.msaa > 1 ? [1, knobs.msaa] : [1];
@@ -151,9 +154,11 @@ export async function createGpuVolumePass(
     );
     const marching = (variant: number, layout: GPUBindGroupLayout): Promise<GPURenderPipeline> => {
       const kind = `march.${variant}${coverageEnabled ? ".coverage" : ""}`;
-      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled, (variant & 4) !== 0, (variant & 8) !== 0, (variant & 16) !== 0, (variant & 32) !== 0, (variant & 64) !== 0));
+      const medium = media[fieldVariants.indexOf(variant)];
+      const code = volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled, (variant & 4) !== 0, (variant & 8) !== 0, (variant & 16) !== 0, (variant & 32) !== 0, (variant & 64) !== 0);
+      const march = shaderModule(cache, `${key}.${kind}`, medium?.wgsl(code) ?? code);
       return renderPipeline(cache, `${key}.${kind}`, {
-        layout: pipelineLayout(cache, `${key}.${kind}`, [layout]),
+        layout: pipelineLayout(cache, `${key}.${kind}`, medium ? [layout, medium.layout] : [layout]),
         vertex: { module: march, entryPoint: 'vertex' },
         fragment: { module: march, entryPoint: 'march', targets: marchTargets },
         primitive: { topology: 'triangle-list' },
@@ -183,6 +188,7 @@ export async function createGpuVolumePass(
   const radiusBuffer = sized ? createBuffer(device, own, 'volume light radius', radii!.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST) : null;
   const compositeRect = new Int32Array(4), marchRect = new Int32Array(4);
   const volumeFloats = new Float32Array(VOLUME_UNIFORM_FLOATS);
+  const bindMedium = media.map(medium => medium?.bind(own));
   const compositeFloats = new Float32Array(COMPOSITE_UNIFORM_FLOATS);
   const marchAttachments: GPURenderPassColorAttachment[] = [
     { view: null!, loadOp: 'clear', storeOp: 'store' },
@@ -413,6 +419,7 @@ export async function createGpuVolumePass(
         }
         march.setPipeline(marchPipelines[variantIndices[index]]);
         march.setBindGroup(0, s.bindGroups[index]);
+        bindMedium[index]?.(march, frame.uniform, field);
         march.draw(3);
         march.end();
         if (coverageEnabled && i === 0) {
