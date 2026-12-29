@@ -20,12 +20,20 @@ export interface EmitterOptions {
    * @default 1
    */
   readonly visibility?: number;
+  /**
+   * A `lit` kind's emitter takes the lights whose `channels` overlap these bits, as an instance does. Other kinds
+   * ignore it.
+   *
+   * @default 0xffffffff
+   */
+  readonly lightMask?: number;
 }
 
 export interface EmitterRoot {
   state: SystemState | null;
   remove(st: SystemState, slot: number, now: boolean): void;
   place(st: SystemState, slot: number): void;
+  mask(st: SystemState, slot: number, bits: number): void;
 }
 
 function checkParent(st: SystemState, parent: Instance | null): void {
@@ -46,6 +54,7 @@ export class Emitter {
   private owner: Instance | null;
   private speed: number;
   private bits = DEFAULT_VISIBILITY;
+  private lamps = 0xffffffff;
   private readonly xyz = new Float32Array(3);
   private readonly q = new Float64Array([0, 0, 0, 1]);
   readonly position: LiveVector;
@@ -70,6 +79,7 @@ export class Emitter {
     checkRate(rate);
     this.speed = rate;
     this.visibility = options?.visibility ?? DEFAULT_VISIBILITY;
+    this.lightMask = options?.lightMask ?? 0xffffffff;
     const pos = new Float32Array(3);
     const self = this, q = this.q;
     let initializing = true;
@@ -130,6 +140,14 @@ export class Emitter {
     checkVisibilityBits(bits, 'emitter.visibility');
     this.bits = bits >>> 0;
     if (this.alive) this.root.state!.bits[this._slot] = bits;
+  }
+
+  /** The light channels a `lit` kind's emitter takes (EmitterOptions.lightMask), live. */
+  get lightMask(): number { return this.lamps; }
+  set lightMask(bits: number) {
+    if (!Number.isInteger(bits) || bits < 0 || bits > 0xffffffff) fail('emitter.lightMask: expected an integer from 0 to 0xffffffff');
+    this.lamps = bits;
+    if (this.alive) this.root.mask(this.root.state!, this._slot, bits);
   }
 
   get alive(): boolean {

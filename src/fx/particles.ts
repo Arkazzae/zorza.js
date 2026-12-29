@@ -34,6 +34,9 @@ export async function createParticles(r: Renderer, rs: RenderScene, descs: Parti
     order(kind, first, count, data) {
       queue.writeBuffer(gpu.kinds[kind].order!, first * 4, data.buffer, data.byteOffset + first * 4, count * 4);
     },
+    masks(kind, data) {
+      queue.writeBuffer(gpu.kinds[kind].masks!, 0, data.buffer, data.byteOffset, data.byteLength);
+    },
   };
   const system = createParticleSystem(kinds, rs.dynamic, r.stats.particles, writer, gpu.pipelineNames) as ParticleSystem;
   (system as { encode: SceneEffects['encode'] }).encode = (p, targets, depth) => {
@@ -47,12 +50,12 @@ export async function createParticles(r: Renderer, rs: RenderScene, descs: Parti
 function encodeDraws(st: SystemState, gpu: ParticleGpu, p: GPURenderPassEncoder, t: RenderTargets, depth: boolean, fadeGroup?: () => GPUBindGroup): void {
   const n = st.drawN;
   if (n === 0) return;
-  p.setBindGroup(0, gpu.frameGroup);
   const softOk = depth && t.sceneDepthView !== null && gpu.depthLayout !== null;
-  let lastKind = -1, lastPipeline: GPURenderPipeline | null = null, bound2: GPUBindGroup | null = null, fadeBound = false;
+  let lastKind = -1, lastPipeline: GPURenderPipeline | null = null, bound0: GPUBindGroup | null = null, bound2: GPUBindGroup | null = null, fadeBound = false;
   for (let i = 0; i < n; i++) {
     const slot = st.drawSlot[i], k = st.kindOf[slot], kg = gpu.kinds[k];
     const soft = softOk && kg.softPipeline !== null;
+    if (kg.frameGroup !== bound0) p.setBindGroup(0, bound0 = kg.frameGroup);
     const group2 = soft ? depthGroupFor(gpu, t.sceneDepthView!) : kg.volumeFade ? gpu.emptyGroup : null;
     if (group2 && group2 !== bound2) {
       p.setBindGroup(2, group2);

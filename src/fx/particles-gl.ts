@@ -25,9 +25,18 @@ import {
   PARTICLE_CLOCK_BINDING, PARTICLE_KIND_BINDING, PARTICLE_SAMPLERS, particleFragmentGlsl, particleKey, particleVertexGlsl,
   UNIT_PARTICLE_DEPTH, UNIT_PARTICLE_ORDER, UNIT_PARTICLE_RECORDS, UNIT_PARTICLE_SPRITE, type ParticleGlslOptions,
 } from '../../shaders/gl/particles.glsl.ts';
-import { UNIT_AMBIENT, UNIT_LIGHTS, UNIT_OPAQUE_COLOR, UNIT_VOLUME_INTERVAL } from '../../shaders/gl/forward.glsl.ts';
+import { UNIT_AMBIENT, UNIT_LIGHTS, UNIT_OPAQUE_COLOR, UNIT_SHADOW, UNIT_VOLUME_INTERVAL, type ForwardGlslOptions } from '../../shaders/gl/forward.glsl.ts';
+import { GL_IRRADIANCE_SET } from '../render/gl/program-store.ts';
 import type { Kind } from './particle-kinds.ts';
 import { compileKinds, createParticleSystem, type ParticleKinds, type ParticleSystemCore, type ParticleWriter } from './particle-system.ts';
+
+/** irradiance-grid.glsl.ts UNIT_IRRADIANCE_GRID, whose text loads only for a scene with a grid. */
+const UNIT_IRRADIANCE_GRID = 31;
+// The lines irradiance-grid.glsl.ts irradianceGridGlsl edits.
+const GRID_SKELETON = `vec3 shadeSurface(
+  if (!lightmapped && frame.time.w == 0.0)
+  indirectDiffuse = lm;
+  indirectDiffuse = textureLod(ambientCube, N, 0.0).rgb;`;
 
 /** A scene's particles on WebGL 2: the CPU side, and the draw gl/renderer.ts makes at the end of the main pass. */
 export interface GlParticleSystem extends ParticleSystemCore, GlSceneEffects {}
@@ -41,17 +50,18 @@ interface KindGl {
   readonly volumeFade: boolean;
   /** A soft kind's twin that fades against part A's depth; null for the others. */
   readonly softProgram: GlParticleProgram | null;
+  readonly lit: boolean;
 }
 
 const RECORD_BYTES = PARTICLE_RECORD_FLOATS * 4;
 
 /** A kind's program options in `scene` (its hard twin's). */
-function optionsOf(k: Kind, scene: GlRenderScene, rangeCompressed: boolean): ParticleGlslOptions {
+function optionsOf(k: Kind, scene: GlRenderScene, rangeCompressed: boolean, grid: number): ParticleGlslOptions {
   const f = k.features;
   return {
     sorted: f.sorted, velocity: f.velocity, sheet: f.sheet, ground: f.ground, drag: f.drag, turbulence: f.turbulence, lit: f.lit,
     // Display colour is the scene's target, every kind's (particle-gpu.ts), fogged or not.
-    textured: f.textured, fog: f.fog, displayColor: scene.fog?.space === 'srgb', soft: false, rangeCompressed, volumeFade: scene.volumes?.caps.fade === true && k.volumeFade,
+    textured: f.textured, fog: f.fog, displayColor: scene.fog?.space === 'srgb', soft: false, rangeCompressed, grid, volumeFade: scene.volumes?.caps.fade === true && k.volumeFade,
   };
 }
 
@@ -67,15 +77,25 @@ export async function createGlParticles(
   checkSceneOpen(mem, 'particles');
   const gl = host.record.gl, programs = host.programs;
   const kinds = compileKinds(descs, scene.textures.length, scene.fog !== null, host.soft());
-  const options = kinds.map(k => optionsOf(k, scene, programs.rangeCompressed));
+  // Loaded with the first scene that has a lit kind.
+  const lamps = kinds.some(k => k.features.lit) ? await import('../../shaders/gl/particles-lit.glsl.ts') : null;
+  const gridMode = lamps === null ? 0 : scene.irradianceGrid?.mode ?? 0;
+  const gridSet = (gridMode & GL_IRRADIANCE_SET) !== 0;
+  // The scene's grid has set the edit of the forward texts, which puts the grid's functions before shadeSurface:
+  // importing their module here would split it off every page with a grid.
+  const grid = gridMode === 0 ? '' : programs.irradianceText!
+    .fragment(gl, GRID_SKELETON, { irradianceGrid: gridSet ? 'set' : true } as ForwardGlslOptions, 0).split('vec3 shadeSurface(')[0];
+  checkSceneOpen(mem, 'particles');
+  const options = kinds.map(k => optionsOf(k, scene, programs.rangeCompressed, k.features.lit ? (gridMode === 0 ? 0 : gridSet ? 2 : 1) : 0));
   const softOptions = kinds.map((k, i) => (k.features.soft ? { ...options[i], soft: true } : null));
   const started = new Map<number, StartedProgram>();
   for (const o of [...options, ...softOptions]) {
     if (o === null) continue;
     const key = particleKey(o);
     if (programs.particles.has(key) || started.has(key)) continue;
-    const fragment = particleFragmentGlsl(o);
-    started.set(key, startProgram(gl, `particles ${key}`, particleVertexGlsl(o),
+    const vertex = particleVertexGlsl(o);
+    const fragment = o.lit ? lamps!.particleLampFragmentGlsl(particleFragmentGlsl(o)) : particleFragmentGlsl(o);
+    started.set(key, startProgram(gl, `particles ${key}`, o.lit ? lamps!.particleLampVertexGlsl(vertex, grid) : vertex,
       o.volumeFade ? programs.volumeGlass!.volumeParticleGlsl(fragment) : fragment));
 
   }
@@ -106,6 +126,7 @@ export async function createGlParticles(
     return {
       records, order, params, sprite, volumeFade: options[i].volumeFade === true, program: programs.particles.get(particleKey(options[i]))!,
       softProgram: soft !== null ? programs.particles.get(particleKey(soft))! : null,
+      lit: k.features.lit,
     };
   });
   const clock = createGlBuffer(host.record, mem, 'particles.clock', ParticleFrameStruct.size, gl.UNIFORM_BUFFER);
@@ -173,6 +194,7 @@ export async function createGlParticles(
         }
       }
       gl.uniform1ui(program.firstInstance, st.drawFirst[i]);
+      if (kg.lit) gl.uniform1ui(program.lightMask, st.masks[k][st.localOf[st.drawSlot[i]]]);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, st.drawCount[i]);
     }
     gl.disable(gl.BLEND);
@@ -189,11 +211,11 @@ function finishParticleProgram(p: GlPrograms, s: StartedProgram): GlParticleProg
     const block = gl.getUniformBlockIndex(program, name);
     if (block !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, block, binding);
   }
-  for (const [name, unit] of [...PARTICLE_SAMPLERS, ['lights', UNIT_LIGHTS], ['ambientCube', UNIT_AMBIENT]] as const) {
+  for (const [name, unit] of [...PARTICLE_SAMPLERS, ['lights', UNIT_LIGHTS], ['ambientCube', UNIT_AMBIENT], ['shadowAtlas', UNIT_SHADOW], ['irradianceGrid', UNIT_IRRADIANCE_GRID]] as const) {
     const at = gl.getUniformLocation(program, name);
     if (at !== null) gl.uniform1i(at, unit);
   }
   p.volumeGlass?.bindGlVolumeGlass(gl, program, p.volumeDivisor);
   const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${s.label}: the program has no firstInstance uniform`);
-  return { program, firstInstance };
+  return { program, firstInstance, lightMask: gl.getUniformLocation(program, 'lightMask') };
 }

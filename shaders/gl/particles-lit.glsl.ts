@@ -1,0 +1,115 @@
+// `lit` particles under lamps on WebGL 2: the GLSL ES 3.00 text of shaders/particles-lit.wgsl.ts, over the particle
+// programs (particles.glsl.ts). The lamps are walked flat, as the WebGL 2 forward programs walk them, and an
+// emitter's light mask is a uniform of its draw.
+
+import { LIGHT_POINT, LightStruct } from '../../src/render/lights.ts';
+import { glslStruct, glslTableReader } from '../../src/render/gl/struct-glsl.ts';
+import { editText } from '../edit-text.ts';
+
+const WRAP = 0.5 / Math.PI;
+
+const VARYINGS = (q: 'in' | 'out'): string => `${q} vec3 v_fill;
+${q} vec3 v_lampX;
+${q} vec3 v_lampY;
+${q} vec3 v_lampZ;
+// The irradiance grid: E/π and the share of the ambient cube it replaces.
+${q} vec4 v_grid;
+uniform highp uint lightMask;
+`;
+
+const LAMPS = `
+${glslStruct(LightStruct)}
+uniform highp usampler2D lights;
+uniform highp sampler2DArrayShadow shadowAtlas;
+${glslTableReader(LightStruct, 'readLight', 'lights', 'uint')}
+
+// particles-lit.wgsl.ts lampFalloff.
+float lampFalloff(float d2, float range, float cone, float scale, float offset) {
+  float x = d2 / (range * range);
+  if (x >= 1.0) { return 0.0; }
+  float window = clamp(1.0 - x * x, 0.0, 1.0);
+  float spot = clamp(cone * scale + offset, 0.0, 1.0);
+  return window * window * spot * spot / d2;
+}
+
+// particles-lit.wgsl.ts lampPoint: the centre, moved to the near plane and into the sides of the frustum.
+vec3 lampPoint(vec3 p) {
+  vec3 back = vec3(frame.view[0][2], frame.view[1][2], frame.view[2][2]);
+  vec3 q = p - back * max(frame.camera.w + dot(p - frame.camera.xyz, back), 0.0);
+  vec4 clip = frame.viewProj * vec4(q, 1.0);
+  vec3 right = vec3(frame.view[0][0], frame.view[1][0], frame.view[2][0]);
+  vec3 up = vec3(frame.view[0][1], frame.view[1][1], frame.view[2][1]);
+  q += right * ((clamp(clip.x, -clip.w, clip.w) - clip.x) / frame.proj[0][0]);
+  q += up * ((clamp(clip.y, -clip.w, clip.w) - clip.y) / frame.proj[1][1]);
+  return q;
+}
+
+// particles-lit.wgsl.ts lampShadow.
+float lampShadow(uvec4 info, vec3 q, vec3 L, vec3 toLight, float dist) {
+  uint view = (info.z & 63u) - 1u;
+  if (info.x == ${LIGHT_POINT}u) {
+    vec3 a = abs(toLight);
+    if (a.x >= a.y && a.x >= a.z) { view += toLight.x <= 0.0 ? 0u : 1u; }
+    else if (a.y >= a.z) { view += toLight.y <= 0.0 ? 2u : 3u; }
+    else { view += toLight.z <= 0.0 ? 4u : 5u; }
+  }
+  vec4 par = frame.shadowParams[view];
+  vec4 clip = frame.shadowMatrices[view] * vec4(q + L * ((par.z + par.w) * par.y * dist), 1.0);
+  vec3 coord = clip.xyz / clip.w;
+  vec4 rect = frame.shadowRects[view];
+  float lit = texture(shadowAtlas, vec4(clamp(coord.xy, rect.xy, rect.zw), par.x, coord.z));
+  return mix(lit, 1.0, float(info.z >> 8u) / 255.0);
+}
+
+// particles-lit.wgsl.ts particleLamps, the flat walk: fill + x n.x + y n.y + z n.z.
+void particleLamps(vec3 q) {
+  uint count = frame.counts.x;
+  for (uint li = 0u; li < count; li++) {
+    vec4 posRange = uintBitsToFloat(texelFetch(lights, tableCoord(li * ${LightStruct.size >> 4}u), 0));
+    vec3 toLight = posRange.xyz - q;
+    float d2 = max(dot(toLight, toLight), 1e-4);
+    if (d2 >= posRange.w * posRange.w) { continue; }
+    Light light = readLight(li);
+    if ((light.info.w & lightMask) == 0u) { continue; }
+    vec3 L = toLight * inversesqrt(d2);
+    float falloff = lampFalloff(d2, posRange.w, dot(-L, light.dir.xyz), light.dir.w, light.color.w);
+    if (falloff <= 0.0) { continue; }
+    vec3 r = light.color.rgb * (falloff * frame.layers[light.info.y >> 2u][light.info.y & 3u] * ${WRAP});
+    if (light.info.z != 0u) { r *= lampShadow(light.info, q, L, toLight, sqrt(d2)); }
+    v_fill += r;
+    v_lampX += r * L.x;
+    v_lampY += r * L.y;
+    v_lampZ += r * L.z;
+  }
+}
+`;
+
+/** A lit kind's vertex stage with the lamps and, with `grid` (irradiance-grid.glsl.ts functions, or ''), the grid. */
+export function particleLampVertexGlsl(vertex: string, grid: string): string {
+  return editText(vertex, [
+    ['\nvoid dead() {', `\n${VARYINGS('out')}${LAMPS}${grid}\nvoid dead() {`, 1],
+    ['  v_normal = normalize(v + (dl > 1e-9 ? d / dl : vec3(0.0)));\n', `  v_normal = normalize(v + (dl > 1e-9 ? d / dl : vec3(0.0)));
+  vec3 q_ = lampPoint(m.pos);
+  v_fill = vec3(0.0);
+  v_lampX = vec3(0.0);
+  v_lampY = vec3(0.0);
+  v_lampZ = vec3(0.0);
+  particleLamps(q_);
+  v_grid = ${grid === '' ? 'vec4(0.0)' : 'gridDiffuse(q_, v, vec3(0.0))'};
+`, 1],
+  ], 'lit particles vertex');
+}
+
+/** A lit kind's fragment stage, over particles.glsl.ts's. */
+export function particleLampFragmentGlsl(fragment: string): string {
+  return editText(fragment, [
+    ['\nfloat layerScale(uint layer) {', `\n${VARYINGS('in')}\nfloat layerScale(uint layer) {`, 1],
+    ['    light += textureLod(ambientCube, n, 0.0).rgb;\n  }\n', `    light += textureLod(ambientCube, n, 0.0).rgb * (1.0 - v_grid.a);
+  }
+  light += v_grid.rgb + max(v_fill + v_lampX * n.x + v_lampY * n.y + v_lampZ * n.z, vec3(0.0));
+`, 1],
+    ['    Light sun = readLight(frame.directional.y);\n', `    Light sun = readLight(frame.directional.y);
+    if ((sun.info.w & lightMask) == 0u) { sun.color = vec4(0.0); }
+`, 1],
+  ], 'lit particles fragment');
+}
