@@ -10,10 +10,11 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `addAuthoredModel`, `addMany`, `authoredCameras`, `buildMesh`, `buildMeshes`, `checkBackendSupport`, `checkSupport`, `createApp3D`
 - `createAtmosphere`, `createBodyBindings`, `createEngine`, `createFollowCamera`, `createLabels`, `createMeshHit`, `createModel`, `createOrbit`
 - `createPostSettings`, `createPrimitiveHit`, `createRenderLoop`, `createSceneStreamTarget`, `createSimulationUpdate`, `createWater`, `createWorldStreamer`, `distancePolicy`
-- `fetchPackStream`, `frameBounds`, `generateLut`, `geometry`, `heightPolicy`, `impostorQuad`, `isWebGPUAvailable`, `loadModel`
-- `lookAt`, `lutFromImage`, `lutFromStrip`, `neutralLut`, `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `onResize`
-- `openPack`, `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`, `placeSharedModel`, `resetFollowCamera`, `resetMeshHit`
-- `resetPrimitiveHit`, `sceneColorForDisplay`, `spriteCell`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`, `viewAt`, `writeScale`
+- `fetchPackStream`, `frameBounds`, `generateLut`, `geometry`, `heightPolicy`, `impostorQuad`, `isWebGPUAvailable`, `joinLevels`
+- `loadModel`, `lookAt`, `lutFromImage`, `lutFromStrip`, `neutralLut`, `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`
+- `onResize`, `openPack`, `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`, `placeSharedModel`, `resetFollowCamera`
+- `resetMeshHit`, `resetPrimitiveHit`, `sceneColorForDisplay`, `spriteCell`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`, `viewAt`
+- `writeScale`
 
 ## `zorzajs/2d`
 
@@ -45,9 +46,9 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/audio`
 
-- `AudioEngine`, `DialogueSystem`, `FORMAT_MIME`, `MusicPlayer`, `REVERB_PRESETS`, `Sound`, `computeRms`, `createAudio`
-- `createDialogue`, `createMusic`, `dbToGain`, `entryToDef`, `envelopeFromData`, `formatFromUrl`, `gainToDb`, `generateImpulse`
-- `mouthOpen`, `parseClipName`, `parseSprite`, `sampleEnvelope`, `scanLibrary`, `sniffFormat`
+- `AudioEngine`, `DialogueSystem`, `FORMAT_MIME`, `MusicPlayer`, `REVERB_PRESETS`, `RoomAcoustics`, `Sound`, `computeRms`
+- `createAudio`, `createDialogue`, `createMusic`, `createRooms`, `dbToGain`, `entryToDef`, `envelopeFromData`, `formatFromUrl`
+- `gainToDb`, `generateImpulse`, `mouthOpen`, `parseClipName`, `parseSprite`, `sampleEnvelope`, `scanLibrary`, `sniffFormat`
 
 ## `zorzajs/audio/raw`
 
@@ -230,7 +231,7 @@ The package manifest is available as the `default` export of a JSON import.
 
 ## `zorzajs/shadow-slots`
 
-- `hasShadow`, `moveShadow`, `setShadowStrength`
+- `createShadowDirector`, `hasShadow`, `moveShadow`, `setShadowStrength`
 
 ## `zorzajs/snapshot`
 
