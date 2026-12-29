@@ -144,7 +144,7 @@ async function prepareMeshes(
     for (const sm of desc.submeshes) {
       const tables = materials !== null && sm.material < materials.n ? materials.tables : scene.materials;
       const hook = tables.hookOf?.[sm.material] ?? 0;
-      if (hook !== 0) checkHookedPlacement(desc, r.forward.hooks.list[hook]!, where, contentOf(sm.material), tables.names[sm.material]);
+      if (hook !== 0) checkHookedPlacement(desc, r.forward.hooks.list[hook]!, where, contentOf(sm.material), tables.names[sm.material], !!tables.secondaryOf?.[sm.material]);
     }
     const old = edits.meshRanges[index];
     if (old !== undefined) {
@@ -165,7 +165,7 @@ async function prepareMeshes(
     for (const sm of m.submeshes) {
       const t = materials !== null && sm.material < materials.n ? materials.tables : scene.materials;
       const hook = t.hookOf?.[sm.material] ?? 0;
-      if (hook !== 0) checkHookedPlacement(m, r.forward.hooks.list[hook]!, `scene edit: mesh ${first + k} (${m.name})`, contentOf(sm.material), t.names[sm.material]);
+      if (hook !== 0) checkHookedPlacement(m, r.forward.hooks.list[hook]!, `scene edit: mesh ${first + k} (${m.name})`, contentOf(sm.material), t.names[sm.material], !!t.secondaryOf?.[sm.material]);
     }
   });
   // Their submeshes name slots of the set as the edit leaves it, grown or not.

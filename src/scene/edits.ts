@@ -391,8 +391,6 @@ interface EditRecord {
   readonly editor: EditorState;
   state: EditState;
   readonly ops: Op[];
-  /** Added materials the checks' drawn() took a map on TEXCOORD_1 from. */
-  readonly lost: Set<number>;
   /** Reservations: [base, end) of each kind (end follows the editor's counters while the edit is open). */
   readonly base: Counters;
   end: Counters | null;
@@ -418,7 +416,7 @@ function openEdit(ed: EditorState): SceneEdit {
   if (ed.destroyed) fail('edit: the scene was destroyed');
   if (ed.open !== null) fail(`edit: edit ${ed.open.id} of this scene is still open; commit or abort it first`);
   const r: EditRecord = {
-    id: ++ed.ids, editor: ed, state: 'open', ops: [], lost: new Set(), base: { ...ed.next }, end: null, working: projected(ed), grown: new Set(),
+    id: ++ed.ids, editor: ed, state: 'open', ops: [], base: { ...ed.next }, end: null, working: projected(ed), grown: new Set(),
     budgetMs: 4, followed: null, plan: null, next: null, report: null, prepared: undefined, resolve: null, reject: null,
   };
   ed.open = r;
@@ -465,7 +463,6 @@ function openEdit(ed: EditorState): SceneEdit {
       const l = staging(r, 'addMaterials'), given = listOf(descs, 'addMaterials').map((d) => ed.checks?.share?.(d) ?? d);
       const list = ed.checks?.drawn?.(given) ?? given, owners = ownersOf(options, 'addMaterials'), first = ed.next.material;
       addMaterials(l, first, list, owners, ctx);
-      list.forEach((m, k) => { if (given[k].secondaryUv?.length && !m.secondaryUv?.length) r.lost.add(first + k); });
       r.ops.push({ op: 'addMaterials', first, descs: list, owners });
       grow(r, owners);
       ed.next.material += list.length;
@@ -612,7 +609,7 @@ function settleAdded(r: EditRecord): void {
     else if (o.op === 'addStatics') statics.push(...o.descs);
   }
   if (![...meshes.values()].some(m => m.secondaryUv !== undefined)) return;
-  ed.checks?.settle?.(meshes, materials, statics, i => materials.get(i) ?? ed.published.materials[i]?.desc, r.lost);
+  ed.checks?.settle?.(meshes, materials, statics, i => materials.get(i) ?? ed.published.materials[i]?.desc);
   r.ops.forEach((o, j) => {
     if (o.op === 'addMeshes') r.ops[j] = { ...o, descs: o.descs.map((_, k) => meshes.get(o.first + k)!) };
     else if (o.op === 'addMaterials') r.ops[j] = { ...o, descs: o.descs.map((_, k) => materials.get(o.first + k)!) };

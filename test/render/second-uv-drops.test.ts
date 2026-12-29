@@ -94,16 +94,16 @@ async function frames(engine: Engine, scene: Scene, until: () => boolean): Promi
   }
 }
 
-/** Adds `content` to a scene of its own by an edit, as an editor adds a model it loaded. */
-async function addByEdit(engine: Engine, content: SceneContent): Promise<void> {
+const editable = (engine: Engine, materials: MaterialDesc[] = []): Promise<Scene> => {
   const triangle = buildMesh({ name: 'q', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0], indices: [0, 1, 2] });
-  const scene = await engine.createScene({ meshes: [triangle], materials: [{ name: 'plain' }], statics: [{ mesh: 0 }], lights: LIGHTS }, { editable: true, maxInstances: 8 });
-  const edit = scene.edit(), first = edit.addTextures(content.textures!);
-  const move = (v: any): any => (v === null || typeof v !== 'object' || Array.isArray(v) || ArrayBuffer.isView(v) ? v
-    : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === 'number' && (k === 'texture' || k.endsWith('Texture')) ? x + first : move(x)])));
-  const material = edit.addMaterials(content.materials!.map(move));
-  const mesh = edit.addMeshes(content.meshes!.map((m) => ({ ...m, submeshes: m.submeshes.map((s) => ({ ...s, material: (s.material as number) + material })) })));
-  edit.addStatics(content.statics!.map((s) => ({ ...s, mesh: (s.mesh as number) + mesh, materials: s.materials?.map((m) => (m as number) + material) })));
+  return engine.createScene({ meshes: [triangle], materials: [{ name: 'plain' }, ...materials], statics: [{ mesh: 0 }], lights: LIGHTS }, { editable: true, maxInstances: 8, hooks: [HOOK] });
+};
+
+/** A description with its texture indices moved behind the scene's own. */
+const moved = (v: any, first: number): any => (v === null || typeof v !== 'object' || Array.isArray(v) || ArrayBuffer.isView(v) ? v
+  : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === 'number' && (k === 'texture' || k.endsWith('Texture')) ? x + first : moved(x, first)])));
+
+async function committed(engine: Engine, scene: Scene, edit: ReturnType<Scene['edit']>): Promise<void> {
   let done = false, failure: unknown;
   const committing = edit.commit().then(() => { done = true; }, (error: unknown) => { failure = error; done = true; });
   await frames(engine, scene, () => done);
@@ -111,6 +111,18 @@ async function addByEdit(engine: Engine, content: SceneContent): Promise<void> {
   await committing;
   if (failure !== undefined) throw failure;
 }
+
+/** Adds `content` to a scene of its own by an edit, as an editor adds a model it loaded. */
+async function addByEdit(engine: Engine, content: SceneContent): Promise<void> {
+  const scene = await editable(engine);
+  const edit = scene.edit(), first = content.textures!.length > 0 ? edit.addTextures(content.textures!) : 0;
+  const material = edit.addMaterials(content.materials!.map((m) => moved(m, first)));
+  const mesh = edit.addMeshes(content.meshes!.map((m) => ({ ...m, submeshes: m.submeshes.map((s) => ({ ...s, material: (s.material as number) + material })) })));
+  edit.addStatics(content.statics!.map((s) => ({ ...s, mesh: (s.mesh as number) + mesh, materials: s.materials?.map((m) => (m as number) + material) })));
+  await committed(engine, scene, edit);
+}
+
+const onSubmeshes = (content: SceneContent, material: number) => content.meshes!.map((m) => ({ ...m, submeshes: m.submeshes.map((s) => ({ ...s, material })) }));
 
 const hooked = (content: SceneContent): SceneContent => ({ ...content, materials: content.materials!.map((m) => ({ ...m, hook: 'dim' })), lights: LIGHTS });
 
@@ -138,14 +150,87 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     });
   }
 
-  test(`${backend}: a second UV set another material reads is still refused by name`, async () => {
+  // A game that puts a material of its own on the model's mesh: it never had the occlusion map.
+  const own: MaterialDesc = { name: 'own', hook: 'dim' };
+  const OWN: Record<string, (content: SceneContent) => SceneContent> = {
+    'its statics\' override': (c) => ({ ...c, materials: [...c.materials!, own], statics: c.statics!.map((s) => ({ ...s, materials: [c.materials!.length] })) }),
+    'the submesh': (c) => ({ ...c, materials: [...c.materials!, own], meshes: onSubmeshes(c, c.materials!.length) }),
+    'the submesh, the model\'s material left out': (c) => ({ ...c, materials: [own], textures: [] }),
+  };
+  for (const [where, give] of Object.entries(OWN)) {
+    test(`${backend}: createScene draws a model under the game's own hooked material on ${where}`, async () => {
+      const content = give(await read(SECOND_UV[0]));
+      await withEngine(backend, async (engine) => {
+        const scene = await engine.createScene({ ...content, lights: LIGHTS }, { hooks: [HOOK] });
+        let drawn = 0;
+        await frames(engine, scene, () => drawn++ > 1);
+      });
+      assert.ok(content.meshes![0].secondaryUv, 'the game\'s objects are left as they were');
+    });
+  }
+
+  test(`${backend}: an edit adds a model under the game's own plain material`, async () => {
+    const content = await read(SECOND_UV[0]);
+    const plain: SceneContent = { ...content, textures: [], materials: [{ name: 'own' }] };
+    await withEngine(backend, (engine) => addByEdit(engine, plain));
+  });
+
+  for (const [name, build] of Object.entries({ 'createScene\'s own material': 'scene', 'a material of an earlier edit': 'edit' } as const)) {
+    test(`${backend}: a mesh an edit adds goes on ${name}`, async () => {
+      const content = await read(SECOND_UV[0]);
+      await withEngine(backend, async (engine) => {
+        const scene = await editable(engine, [{ name: 'own', hook: 'dim' }]);
+        let material = 1;
+        if (build === 'edit') {
+          const first = scene.edit(), textures = first.addTextures(content.textures!);
+          material = first.addMaterials(content.materials!.map((m) => ({ ...moved(m, textures), hook: 'dim' })));
+          await committed(engine, scene, first);
+        }
+        const second = scene.edit();
+        const mesh = second.addMeshes(content.meshes!.map((m) => ({ ...m, submeshes: m.submeshes.map((s) => ({ ...s, material })) })));
+        second.addStatics([{ mesh, position: [0, 0, 0] }]);
+        await committed(engine, scene, second);
+      });
+    });
+  }
+
+  // One mesh, as the packer joins a file's static parts: one material reads the set, another is hooked.
+  const beside = async (hooks: Partial<MaterialDesc> = {}): Promise<SceneContent> => {
     const content = await read(SECOND_UV[0]);
     const m = content.materials![0];
-    const reader: MaterialDesc = { name: 'other', ormTexture: m.ormTexture, secondaryUv: ['orm'] };
-    const both: SceneContent = { ...content, materials: [m, reader], statics: [{ mesh: 0 }, { mesh: 0, materials: [1] }] };
+    const reader: MaterialDesc = { name: 'lit', ormTexture: m.ormTexture, secondaryUv: ['orm'] };
+    return { ...content, materials: [reader, { name: 'own', hook: 'dim', ...hooks }], lights: LIGHTS };
+  };
+
+  test(`${backend}: a hooked material draws on a mesh whose second set another material reads`, async () => {
+    const content = await beside();
+    const warnings = await withEngine(backend, async (engine) => {
+      const scene = await engine.createScene({ ...content, statics: [{ mesh: 0 }, { mesh: 0, materials: [1] }] }, { hooks: [HOOK] });
+      // At run time too: a spawn with it, and a swap to it and back.
+      scene.add(0, { position: [1, 0, 0], material: 1 });
+      const swapped = scene.add(0, { position: [2, 0, 0] });
+      let drawn = 0;
+      await frames(engine, scene, () => drawn++ > 1);
+      swapped.material = 1;
+      await frames(engine, scene, () => drawn++ > 3);
+      swapped.material = 0;
+      await frames(engine, scene, () => drawn++ > 5);
+    });
+    assert.deepEqual(warnings.filter((w) => w.includes('drawn without')), []);
+  });
+
+  test(`${backend}: a hooked material that reads the second set itself is still refused by name`, async () => {
+    const content = await beside();
+    const own: MaterialDesc = { name: 'own', hook: 'dim', ormTexture: content.materials![0].ormTexture, secondaryUv: ['orm'] };
     await withEngine(backend, async (engine) => {
-      await assert.rejects(engine.createScene(hooked(both), { hooks: [HOOK] }), /has a hook, which cannot draw a mesh with a secondary UV set yet/);
-      await assert.rejects(addByEdit(engine, both), /mesh 1 \(.*\) has a secondary UV set/);
+      await assert.rejects(engine.createScene({ ...content, materials: [own] }, { hooks: [HOOK] }), /has a hook, which cannot draw a mesh with a secondary UV set yet/);
+    });
+  });
+
+  test(`${backend}: an edit adds no mesh whose second set a material reads for another map`, async () => {
+    const content = await beside();
+    await withEngine(backend, async (engine) => {
+      await assert.rejects(addByEdit(engine, content), /mesh 1 \(.*\) has a secondary UV set/);
     });
   });
 }

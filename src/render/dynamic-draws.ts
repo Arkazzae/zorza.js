@@ -94,7 +94,7 @@ import { DEFAULT_MAX_INSTANCES, handleSplit, MAX_HANDLE_SLOTS } from '../core/ha
 import { F32, type GpuMemory } from '../gpu/resources.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import { createDrawList, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
-import { BASE_VARIANTS, baseVariant, featureIndexOf, holdsWords, isOwnIndex, variantHook, variantOf, variantWord, variantWord2, wordIndexOf, type FeatureTable } from './forward-variants.ts';
+import { BASE_VARIANTS, baseVariant, featureIndexOf, holdsWords, isOwnIndex, variantHook, variantOf, variantWord, variantWord2, rowIndexOf, wordIndexOf, type FeatureTable } from './forward-variants.ts';
 import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK,
   I_MATERIAL, I_POS_OFFSET, I_POS_SCALE, I_TINT, I_TRANSFORM, I_USER, I_UV0,
@@ -1118,7 +1118,7 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   // hook can take; on other geometry (morph targets or a secondary UV set) there is none.
   const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0;
   const word2 = materials.features2Of[material];
-  const index = hook !== 0 ? wordIndexOf(set.features!, word, hook, word2) : isOwnIndex(word, word2) ? word : featureIndexOf(set.features!, word, word2);
+  const index = hook !== 0 ? rowIndexOf(set.features!, word, hook, word2, materials.secondaryOf?.[material]) : isOwnIndex(word, word2) ? word : featureIndexOf(set.features!, word, word2);
   if (index < 0) fail(`spawn: material ${material} (${materials.names[material]}) has a hook, which cannot draw mesh ${mesh}'s geometry yet (morph targets, a secondary UV set or a stretched custom shader)`);
   if (!hookRowFits(arena, materials, material, geometry)) {
     fail(`spawn: material ${material} (${materials.names[material]}) has a hook that reads vertex attributes mesh ${mesh} does not have (MeshDesc.attributes)`);
@@ -1721,7 +1721,7 @@ function swapVariant(set: DynamicSet, arena: MeshArena, materials: MaterialSet, 
   const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0, word2 = materials.features2Of[material];
   if (hook !== 0) {
     if (set.features === null) return -1;
-    index = wordIndexOf(set.features, word, hook, word2);
+    index = rowIndexOf(set.features, word, hook, word2, materials.secondaryOf?.[material]);
     if (index < 0) return -1;
   } else if (!isOwnIndex(word, word2)) {
     // featureIndexOf answers 0 for a word the table never met; the table's own index → word map tells.

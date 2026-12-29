@@ -45,11 +45,11 @@ export function encodeDraws(
     const vs = g.vertexSlot[geo];
     if (vs !== vertexSlot) {
       enc.setVertexBuffer(0, (vs < 2 ? r.vertexBuffers[vs] : r.vertexPages![vs])!);
-      // In the slot of a secondary UV set, which a hooked mesh cannot have.
+      // In the slot of the second UV set, which the hook's program does not read.
       if (streams !== undefined) { enc.setVertexBuffer(1, streams[vs]!); secondarySlot = -1; }
       vertexSlot = vs;
     }
-    if (r.secondaryUv === true && (g.features[geo] & FEATURE_SECONDARY_UV) !== 0 && secondarySlot !== vs) {
+    if (r.secondaryUv === true && streams === undefined && (g.features[geo] & FEATURE_SECONDARY_UV) !== 0 && secondarySlot !== vs) {
       enc.setVertexBuffer(1, (vs < 2 ? r.vertexBuffers[2 + vs] : r.secondaryPages![vs])!);
       secondarySlot = vs;
     }

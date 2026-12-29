@@ -116,7 +116,7 @@ const material = { name: 'ghost', color: [0.2, 0.3, 0.4], hook: 'rim', hookParam
 
 ## What the hooks share
 
-The looks are ordinary hooks, so the rules for [portable shader hooks](shaders-and-hooks.md#portable-shader-hooks) apply: a hooked material draws with pipelines of its own, compiled while the scene loads, and `createScene` refuses a hook on a glass material, or on a mesh with morph targets or a secondary UV set. A material names one hook, so two looks do not combine on one material.
+The looks are ordinary hooks, so the rules for [portable shader hooks](shaders-and-hooks.md#portable-shader-hooks) apply: a hooked material draws with pipelines of its own, compiled while the scene loads, and `createScene` refuses a hook on a glass material, or on a mesh with morph targets. A material names one hook, so two looks do not combine on one material.
 
 The check page `examples/material-presets-check` draws each look on both backends and compares every pixel with these definitions.
 

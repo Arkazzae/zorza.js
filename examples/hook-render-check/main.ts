@@ -31,7 +31,8 @@
 //   texture lift  a vertex hook sampling a texture of the material's (textureSampleLevel) for its lift;
 //   texture colour  a surface hook sampling one for the colour, against it as the base colour texture;
 //   texture cap  five hook textures on a specular material, the fragment stage's 16 with the engine's 11;
-//   unlit surface  a surface hook on an unlit material, against its factor halved.
+//   unlit surface  a surface hook on an unlit material, against its factor halved;
+//   second set  a mesh whose one half is hooked and whose other half reads a second UV set, against two meshes.
 // And a hooked static an edit adds to an editable scene (renderEdited), against it placed at build. And the instance fields scene (renderFields): fields wider than three floats set at placement, by setField, through
 // the bulk view and back to their defaults on a reused slot, across the set's growth, against placements and tints.
 // And two dynamic flags on the two materials of the `params` hook must be as many draws as two of one plain material.
@@ -621,8 +622,87 @@ async function checkGradientMovers(): Promise<void> {
   }
 }
 
+/**
+ * One mesh as the packer joins a file's static parts: a left half under a hook that reads attributes of its own and a
+ * right half whose emissive map reads the second UV set, drawn hooked and plain by turns. Slot 1 takes the hook's stream
+ * for the one and the second set for the other. `joined` false gives the same from two meshes, the hooked one without a
+ * second set.
+ */
+function halves(joined: boolean): ReturnType<typeof buildMesh>[] {
+  const half = (x: number) => {
+    const positions: number[] = [], uvs: number[] = [], indices: number[] = [], bend: number[] = [], overlay: number[] = [];
+    for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) {
+      positions.push(x + i / 4, j / 4, 0); uvs.push(i / 4, j / 4);
+      bend.push(i & 1); overlay.push(1, 1, 1);
+    }
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const a = j * 5 + i; indices.push(a, a + 1, a + 5, a + 1, a + 6, a + 5); }
+    return { positions, uvs, indices, bend, overlay };
+  };
+  const left = half(-1), right = half(0);
+  const n = left.positions.length / 3, uvs = [...left.uvs, ...right.uvs];
+  const built = buildMesh({
+    name: 'joined', positions: [...left.positions, ...right.positions], uvs, indices: [...left.indices, ...right.indices.map((i) => i + n)],
+    submeshes: [{ firstIndex: 0, indexCount: left.indices.length, material: 1 }, { firstIndex: left.indices.length, indexCount: right.indices.length, material: 2 }],
+    attributes: [
+      { name: 'bend', size: 1, values: [...left.bend, ...right.bend] }, { name: 'overlay', size: 3, values: [...left.overlay, ...right.overlay] },
+    ],
+  });
+  // The second set runs the other way from the first, so a draw that reads the wrong buffer shows.
+  const both = { ...built, secondaryUv: new Uint8Array(Float32Array.from(uvs, (v) => 1 - v).buffer) };
+  if (joined) return [both];
+  // The two meshes keep the joined one's vertices and bounds, so their vertices are quantized the same.
+  return [
+    { ...both, name: 'left', submeshes: [both.submeshes[0]], secondaryUv: undefined },
+    { ...both, name: 'right', submeshes: [both.submeshes[1]], attributes: undefined },
+  ];
+}
+
+async function secondSet(tier: 'low' | 'medium', joined: boolean, alphaMode: 'opaque' | 'blend'): Promise<Uint8ClampedArray> {
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  document.body.append(canvas);
+  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  try {
+    const base = content({}, { y: 0 }), meshes = halves(joined);
+    const look = { doubleSided: true, alphaMode, ...(alphaMode === 'blend' ? { alpha: 0.6 } : {}) };
+    const scene = await engine.createScene({
+      ...base,
+      meshes: [ground, ...meshes],
+      materials: [
+        base.materials![0], { name: 'bent', color: [0.8, 0.3, 0.2], hook: 'bend', ...look },
+        { name: 'glow', color: [0.1, 0.1, 0.1], emissive: [1, 1, 1], emissiveTexture: 2, secondaryUv: ['emissive'], ...look },
+      ],
+      statics: [{ mesh: 0 }, ...meshes.map((_, k) => ({ mesh: k + 1, position: [-1.2, 0.2, 0] }))],
+    } as unknown as SceneContent, {
+      mergeStatics: false,
+      hooks: [{ name: 'bend', wgsl: vertex('v.position + vec3f(0.0, v.attributes.bend * 0.25, 0.0)'), maxDisplacement: 0.25, castShadows: true, attributes: { bend: 'f32', overlay: 'vec3f' } }],
+    });
+    // Two instances at two depths: blended, the farther one's halves draw before the nearer one's.
+    for (const z of [-1, 0.5]) for (let k = 0; k < meshes.length; k++) scene.add(k + 1, { position: [1, 0.2 - z * 0.2, z] });
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
+    let pixels: Uint8ClampedArray | null = null;
+    for (let f = 0; f < FRAMES; f++) {
+      engine.frame(scene, camera, f * 1000 * FIXED_DT);
+      if (f === FRAMES - 1) pixels = readCanvas(canvas);
+    }
+    late = engine.stats.lateCompiles;
+    scene.destroy();
+    return pixels!;
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
 async function main(): Promise<void> {
   await checkGradientMovers();
+  for (const tier of ['medium', 'low'] as const) for (const alphaMode of ['opaque', 'blend'] as const) {
+    const one = await secondSet(tier, true, alphaMode);
+    check(`${tier}: ${alphaMode} second set beside a hook: nothing compiled inside a frame`, late === 0, { lateCompiles: late });
+    const d = diffImages(one, await secondSet(tier, false, alphaMode), W);
+    check(`${tier}: ${alphaMode}: a hooked part and a second-set part of one mesh draw as two meshes`, d.pixels === 0, { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });
+  }
   for (const tier of ['medium', 'low'] as const) {
     const hooked = await renderFields(tier, true), plain = await renderFields(tier, false);
     check(`${tier}: instance fields: nothing compiled inside a frame`, hooked.late === 0, { lateCompiles: hooked.late });

@@ -10,7 +10,7 @@ import { fail } from '../core/assert.ts';
 import { resolveMaterial, resolveTexture } from './content-defaults.ts';
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../scene-contract/content-types.ts';
 import { COAT } from './coat.ts';
-import { drawnMaterials, LOBES, settleSecondUv } from './lobes.ts';
+import { drawnMaterials, LOBES } from './lobes.ts';
 import { statesInUse, useLobes } from './material-family.ts';
 import { checkStates } from './material-states.ts';
 import type { EditHooks } from './backend.ts';
@@ -21,7 +21,7 @@ import { formatFor, textureSourceKind } from './texture-decode.ts';
 import { validateMesh } from './meshes.ts';
 import { checkStaticScale } from './stretch-plan.ts';
 import { namesShader } from './hook-core.ts';
-import { checkHookFields } from './hook-streams.ts';
+import { checkHookFields, settleSecondUv } from './hook-streams.ts';
 import { checkTypedMaterial } from './typed-textures.ts';
 
 /** Fails unless `a` holds `n` finite numbers. */
