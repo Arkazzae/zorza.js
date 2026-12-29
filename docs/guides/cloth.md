@@ -94,14 +94,19 @@ A cloth at rest also stops by itself, unless the wind is above 0.5 m/s. A sleepi
 
 ## What it costs
 
-One step of 20 cloths of 12 × 16 points, with 3 substeps and `write()`, on an i7-12700K with Node 26 (preliminary, other work running):
+One step of 20 cloths of 12 × 16 points with 3 substeps, on an i7-12700K with Node 26 (preliminary, other work running):
 
 | Case | Step | `write()` |
 | --- | --- | --- |
-| Hanging free | 0.7 to 1.3 ms | 0.15 to 0.35 ms |
-| 3 cm before a wall of a physics world, one capsule walking | 1.9 ms | 0.3 ms |
+| Hanging free | 0.75 ms | 0.17 ms |
+| 3 cm before a box wall of a physics world, one capsule walking | 1.0 ms | 0.16 ms |
+| 3 cm before a wall mesh of 2,560 triangles | 1.1 ms | 0.17 ms |
 
-`substeps` trades cost for stiffness: 2 cost 0.52 ms, 3 cost 0.73 ms and 4 cost 0.96 ms for the free case. The longest edge was 2.2 %, 2.0 % and 1.5 % over its rest length. Each cloth uploads 48 bytes a point a frame while it moves.
+On a busier machine the same cases took up to twice as long.
+
+`substeps` trades cost for stiffness. In the free case 2 cost 0.52 ms, 3 cost 0.73 ms and 4 cost 0.96 ms. The longest edge was 2.2 %, 2.0 % and 1.5 % over its rest length. Each cloth uploads 48 bytes a point a frame while it moves.
+
+A step allocates nothing, with a physics world or without. A point that moved less than 1 cm keeps the world's answer for up to half a second, except beside a kinematic collider.
 
 Cloth does not collide with itself or with other cloth, and it does not tear.
 
