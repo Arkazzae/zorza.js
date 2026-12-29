@@ -191,11 +191,61 @@ async function masks(tier: 'medium' | 'low'): Promise<void> {
   } finally { engine.destroy(); canvas.remove(); }
 }
 
+/**
+ * VolumeDesc.nearFade: an emissive box from 4 to 8 m before an orthographic eye, extinction 0, so the picture is the
+ * emission times the metres of medium in linear light. A smooth start from 5 to 7 m leaves 1 + 1 of the 4 metres.
+ */
+async function near(tier: 'medium' | 'low'): Promise<void> {
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H; document.body.append(canvas);
+  const engine = await createEngine(canvas, { tier, backend, fixedDt: 1 / 60 });
+  Object.assign(engine.post, { dither: 0, toneMapper: 'none', taa: false, sharpen: 0, bloom: 0, autoExposure: false });
+  const camera = engine.createCamera({ projection: 'orthographic', height: 4, near: 0.1, far: 20,
+    position: [0, 0, 6], target: [0, 0, 0] });
+  const label = (tier === 'low' ? 'quarter' : 'half') + ' nearFade';
+  try {
+    let now = 0, errors = 0, late = 0;
+    /** The mean linear red at the middle. */
+    const frame = (s: Scene): number => {
+      engine.frame(s, camera, now += 17);
+      errors += engine.stats.gpuErrors; late += engine.stats.lateCompiles;
+      const pixels = readCanvas(canvas);
+      let sum = 0, n = 0;
+      for (let y = H / 4; y < H * 3 / 4; y++) for (let x = W / 4; x < W * 3 / 4; x++) {
+        const v = pixels[(y * W + x) * 4] / 255;
+        sum += v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        n++;
+      }
+      return Math.round(sum / n * 1000) / 1000;
+    };
+    const scene = async (nearFade?: [number, number]): Promise<Scene> => {
+      const result = await engine.createScene({ meshes: [] }, { volumes: [{ size: { width: 4, height: 4, depth: 40 },
+        density: new Uint8Array(640).fill(255), position: [0, 0, 0], halfSize: [3.5, 2.2, 2],
+        medium: { scattering: [0, 0, 0], extinction: 0, emission: [0.1, 0.1, 0.1] }, ...(nearFade ? { nearFade } : {}) }] });
+      result.clearColor.fill(0);
+      return result;
+    };
+    const plain = await scene(), faded = await scene([5, 7]);
+    const whole = frame(plain), half = frame(faded);
+    faded.volumes[0].nearFade = null;
+    const off = frame(faded);
+    faded.volumes[0].nearFade = [0, 1];
+    const passed = frame(faded);
+    faded.volumes[0].nearFade = [8.5, 9];
+    const beyond = frame(faded);
+    check(`${label}: metres of medium before the eye`, whole > 0.3 && Math.abs(half / whole - 0.5) < 0.04 && Math.abs(off - whole) < 0.005
+      && Math.abs(passed - whole) < 0.005 && beyond === 0 && errors === 0 && late === 0, { whole, half, off, passed, beyond, errors, late });
+    for (const s of [plain, faded]) s.destroy();
+  } finally { engine.destroy(); canvas.remove(); }
+}
+
 async function main(): Promise<void> {
   await run('medium');
   await run('low');
   await masks('medium');
   await masks('low');
+  await near('medium');
+  await near('low');
   harness.stats.checks = checks;
   harness.stats.backend = backend;
   finishChecks();

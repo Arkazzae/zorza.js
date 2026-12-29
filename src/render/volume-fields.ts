@@ -58,6 +58,11 @@ export interface VolumeDesc extends VolumePose {
    * reads it only in a box that was made with a lightMask. Default: every channel.
    */
   lightMask?: number;
+  /**
+   * Clear air before the eye, `[from, to]` in metres with 0 ≤ from < to: the medium is absent up to `from` metres from
+   * the eye and starts smoothly up to `to`. Under an orthographic camera the distance is the view depth. Default none.
+   */
+  nearFade?: ArrayLike<number>;
 }
 
 const ALL_LIGHTS = 0xffffffff;
@@ -134,6 +139,11 @@ export class VolumeField<Texture extends DensityWriter> {
   lightMask = ALL_LIGHTS;
   /** Whether the march tests each point and spot light against lightMask (march variant 16). */
   readonly maskLocal: boolean;
+  /** VolumeDesc.nearFade, while `ownNearFade`. */
+  readonly nearFade = new Float32Array(2);
+  ownNearFade = false;
+  /** Whether the march fades the medium near the eye (march variant 32): a box made with a nearFade. */
+  readonly faded: boolean;
   /** Names the box in errors. */
   private readonly label: string;
   readonly halfSize = new Float64Array(3);
@@ -162,6 +172,18 @@ export class VolumeField<Texture extends DensityWriter> {
     this.setAmbient(desc.ambient);
     this.maskLocal = this.localLights && desc.lightMask !== undefined;
     if (desc.lightMask !== undefined) this.setLightMask(desc.lightMask);
+    this.faded = desc.nearFade !== undefined;
+    if (desc.nearFade !== undefined) this.setNearFade(desc.nearFade);
+  }
+
+  setNearFade(value: ArrayLike<number> | null | undefined): void {
+    const own = value !== undefined && value !== null;
+    if (own && !(value.length === 2 && value[0] >= 0 && Math.fround(value[1]) > Math.fround(value[0]) && Number.isFinite(Math.fround(value[1])))) {
+      fail(`${this.label}: nearFade must be [from, to] in metres with 0 <= from < to`);
+    }
+    if (own && !this.faded) fail(`${this.label}: give nearFade in the VolumeDesc to set it later`);
+    if (own) this.nearFade.set(value);
+    this.ownNearFade = own;
   }
 
   setLightMask(value: number): void {
@@ -179,10 +201,11 @@ export class VolumeField<Texture extends DensityWriter> {
     this.ownAmbient = own;
   }
 
-  /** Both backends specialize cascades (1), local lights (2), independent local samples (4), local shadows (8), mask (16). */
+  /** Both backends specialize cascades (1), local lights (2), independent local samples (4), local shadows (8), mask (16), near (32). */
   marchVariant(shadowMaps: boolean, localShadowMaps = false): number {
     return (shadowMaps && this.receiveShadows ? 1 : 0) | (this.localLights ? 2 : 0) | (this.localLightSteps > 0 ? 4 : 0)
-      | (localShadowMaps && this.localLightShadows ? 8 : 0) | (this.maskLocal ? 16 : 0);
+      | (localShadowMaps && this.localLightShadows ? 8 : 0) | (this.maskLocal ? 16 : 0)
+      | (this.faded ? 32 : 0);
   }
 
   setPose(pose: VolumePose): void {

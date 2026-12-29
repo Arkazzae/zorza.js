@@ -19,7 +19,7 @@ const localShadow = /* wgsl */ `fn volumeLocalShadow(info: vec4u, world: vec3f, 
 
 // Beer-Lambert transport in steps that follow the grid texels a ray crosses. Distances along the normalised world
 // ray are in metres even after transforming the ray into the density box.
-export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false, coverage = false, sampledLocal = false, localShadows = false, masked = false): string {
+export function volumeMarchWgsl(multisampled: boolean, shadows = false, localLights = false, coverage = false, sampledLocal = false, localShadows = false, masked = false, faded = false): string {
   const opaque = multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d';
   const lighting = shadows || localLights ? FRAME_WGSL + LIGHTS_WGSL + '@group(0) @binding(7) var<uniform> frame: Frame;\n' : '';
   const cascadeCode = shadows || localShadows ? /* wgsl */ `
@@ -189,7 +189,11 @@ struct Result {
   let boxOrigin = (volume.worldToBox * vec4f(origin, 1.0)).xyz;
   let boxDirection = (volume.worldToBox * vec4f(rayDirection, 0.0)).xyz;
   let hit = interval(boxOrigin, boxDirection);
-  let entry = max(0.0, hit.x);
+  ${faded ? `// Metres from the eye to the near plane, where the ray starts: nearFade counts from the eye. The ray starts where
+  // the medium does.
+  let toNear = volume.march.w / dot(rayDirection, volume.cameraForward.xyz);
+  let fade = vec2f(volume.worldToBox[0].w, volume.worldToBox[1].w);
+  let entry = max(max(0.0, hit.x), fade.x - toNear);` : 'let entry = max(0.0, hit.x);'}
   var exit = hit.y;
   if (stopDepth > 0.0) {
     exit = min(exit, dot(unproject(uv, stopDepth) - origin, rayDirection));
@@ -215,7 +219,7 @@ struct Result {
     var densityDistance = 0.0;
     for (var i = 0u; i < count; i++) {
       let t = entry + ds * (f32(i) + dither);
-      densityDistance += sampleDensity(boxOrigin + boxDirection * t, origin + rayDirection * t) * ds;
+      densityDistance += sampleDensity(boxOrigin + boxDirection * t, origin + rayDirection * t)${faded ? ' * smoothstep(fade.x, fade.y, t + toNear)' : ''} * ds;
       if (densityDistance * volume.scattering.w > 6.907755) { break; }
     }
     transmittance = exp(-densityDistance * volume.scattering.w);
@@ -239,7 +243,7 @@ struct Result {
       let boxPoint = boxOrigin + boxDirection * t;
       let worldPoint = origin + rayDirection * t;
       ${updateShadow}${updateLocal}
-      let densitySample = sampleDensity(boxPoint, worldPoint);
+      let densitySample = sampleDensity(boxPoint, worldPoint)${faded ? ' * smoothstep(fade.x, fade.y, t + toNear)' : ''};
       if (densitySample <= 0.0) { continue; }
       let sigma = densitySample * volume.scattering.w;
       let stepTransmittance = exp(-sigma * ds);

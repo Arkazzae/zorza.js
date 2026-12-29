@@ -9,7 +9,8 @@ import { defineStruct, f32Index } from './struct-layout.ts';
 export const VolumeStruct = defineStruct('Volume', [
   // the frame's inverse view-projection (jittered as drawn)
   ['inverseViewProjection', 'mat4x4f'],
-  // world to the density box, which spans [-1, 1] on each axis
+  // world to the density box, which spans [-1, 1] on each axis; in march variants with bit 32 the fourth word of
+  // the first two columns holds nearFade's from and to
   ['worldToBox', 'mat4x4f'],
   // rgb scattering albedo, w extinction per metre at full density
   ['scattering', 'vec4f'],
