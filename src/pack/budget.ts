@@ -78,16 +78,20 @@ function valenceSquares(indices: Uint32Array, vertexCount: number): number {
 }
 
 /**
- * poseBounds (pose-bounds.ts) of a skeleton's clips: each clip is sampled at every key time and 60 times a second over
- * its duration, which a key time sets (a two-key clip ending at 1e7 s asks for 6e8 poses). Per sample time: its entry
- * in the set and sorted list of times (64 bytes); per pose, two a time: each joint sampled and composed, and each
- * chunk's joint box corners placed and grown (8 a joint).
+ * poseBounds (pose-bounds.ts) of a skeleton's clips: each clip is sampled 60 times a second over its duration, which a
+ * key time sets (a two-key clip ending at 1e7 s asks for 6e8 poses), and once at each different key time (`keyTimes`).
+ * Per sample time: its entry in the set and sorted list of times (64 bytes); per pose, two a time: each joint sampled
+ * and composed, and each chunk's joint box corners placed and grown (8 a joint). Per key of a channel (`keyCount`),
+ * once: the section read, the channel looked over and the time put in the set.
  */
-export function chargePoses(glb: Glb, clips: readonly { duration: number; keyCount: number }[], joints: number, chunks: number, what: string): void {
-  let times = 0;
-  for (const c of clips) times += Math.floor(Math.max(0, c.duration) * 60) + 2 + c.keyCount;
+export function chargePoses(glb: Glb, clips: readonly { duration: number; keyCount: number; keyTimes: number }[], joints: number, chunks: number, what: string): void {
+  let times = 0, keys = 0;
+  for (const c of clips) {
+    times += Math.floor(Math.max(0, c.duration) * 60) + 2 + c.keyTimes;
+    keys += c.keyCount;
+  }
   chargeBytes(glb, times * 64, what);
-  chargeSteps(glb, times * 2 * joints * (2 + 8 * chunks), what);
+  chargeSteps(glb, times * 2 * joints * (2 + 8 * chunks) + keys, what);
 }
 
 /**
