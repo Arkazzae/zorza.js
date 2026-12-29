@@ -34,7 +34,7 @@ import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import { fitGlStaticBounds } from './static-plan.ts';
 import { leaveSceneLine, prepareInLine } from '../scene-line.ts';
 import { type MeshNames, despawnDynamic, liveSlot, setDynamicScale, spawnStatics } from '../dynamic-draws.ts';
-import { forgetMesh, refreshMeshRecords } from '../edit-dynamic.ts';
+import { forgetMesh, markReplaced, refreshMeshRecords } from '../edit-dynamic.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, writeMaterialSlots, type EditField } from '../edit-apply.ts';
 import { freeArenaMesh, markHookRows, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
@@ -261,6 +261,8 @@ interface GlPreparedMeshes {
   /** The meshes replaced: content and arena indices, descriptions (materials as slots) and new ranges. */
   readonly replaced: readonly { readonly index: number; readonly arena: number; readonly desc: MeshDesc; readonly ranges: { readonly vertex: { offset: number; size: number }; readonly index: { offset: number; size: number } } }[];
   readonly arena: MeshArena<GlBuffer>;
+  /** A byte for each arena mesh, 1 for the replaced ones (edit-dynamic.ts markReplaced); null with none. */
+  readonly replacedMarks: Uint8Array | null;
   readonly indices: readonly number[];
   readonly ranges: readonly { readonly vertex: { offset: number; size: number }; readonly index: { offset: number; size: number } }[];
   /** Copies of the scene's pools with this edit's ranges taken. */
@@ -665,7 +667,7 @@ async function prepareGlMeshes(
   const after = { ...placed.arena, vertexBuffers: arena.vertexBuffers.map((b, k) => vertexBuffers[k] ?? b), indexBuffers: arena.indexBuffers.map((b, k) => indexBuffers[k] ?? b) };
   if (after.geometry.count > 1 << KEY_GEOMETRY_BITS) fail(`scene edit: ${after.geometry.count} geometry rows, past the ${1 << KEY_GEOMETRY_BITS} a scene draws`);
   return {
-    first, descs, arena: after, indices: placed.indices, ranges: ranges.map((r) => ({ vertex: r.vertex, index: r.index })),
+    first, descs, arena: after, replacedMarks: markReplaced(replacing, arena.submeshCount.length), indices: placed.indices, ranges: ranges.map((r) => ({ vertex: r.vertex, index: r.index })),
     replaced: replacing.map((p, k) => ({ ...p, ranges: { vertex: replacedRanges[k].vertex, index: replacedRanges[k].index } })),
     vertexPools, indexPools, held, free, vertexBuffers, indexBuffers, ...written,
   };
@@ -916,8 +918,8 @@ function publishGlMeshes(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMesh
   for (const p of m.replaced) {
     edits.meshes[p.index] = p.desc;
     edits.meshRanges[p.index] = p.ranges;
-    refreshMeshRecords(scene.dynamic, a, scene.materials, p.arena);
   }
+  if (m.replacedMarks !== null) refreshMeshRecords(scene.dynamic, a, scene.materials, m.replacedMarks);
   m.descs.forEach((desc, k) => {
     const content = m.first + k, at = m.indices[k];
     edits.meshArena[content] = at;

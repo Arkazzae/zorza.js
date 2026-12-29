@@ -46,6 +46,8 @@ export interface PreparedMeshes {
   readonly indices: readonly number[];
   /** The meshes replaced: their content and arena indices, descriptions (materials as slots) and new ranges. */
   readonly replaced: readonly { readonly index: number; readonly arena: number; readonly desc: MeshDesc; readonly ranges: { readonly vertex: ArenaRange; readonly index: ArenaRange } }[];
+  /** A byte for each arena mesh, 1 for the replaced ones (edit-dynamic.ts markReplaced); null with none. */
+  readonly replacedMarks: Uint8Array | null;
   /** The arena entries free for the rest of the prepare to take (placeInArena), the scene's until the edit publishes. */
   readonly free: ArenaFree;
 }
