@@ -42,7 +42,9 @@ const mode = params.get('mode') ?? 'demo';
 async function main(): Promise<void> {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
   const shot = params.get('shot') === '1' || mode !== 'demo';
-  const engine: Engine = await createEngine(canvas, { tier: (params.get('tier') ?? 'high') as Tier, fixedDt: shot ? 1 / 60 : 0, onError: fail });
+  const asked = params.get('backend');
+  const backend = asked === 'webgl2' || asked === 'webgpu' ? asked : 'auto';
+  const engine: Engine = await createEngine(canvas, { backend, tier: (params.get('tier') ?? 'high') as Tier, fixedDt: shot ? 1 / 60 : 0, onError: fail });
   if (params.has('scale')) { engine.post.dynamicResolution = false; engine.post.renderScale = Number(params.get('scale')); }
   harness.stats = { mode, checks, checksDone: false, engine: engine.stats };
   switch (mode) {
@@ -50,7 +52,7 @@ async function main(): Promise<void> {
     case 'churn': await runChurn(engine, canvas, params); break;
     case 'shadow': await runShadowCheck(engine, canvas); break;
     case 'anchors': await runAnchorCheck(engine, canvas); break;
-    case 'teardown': await runTeardown(engine, canvas); break;
+    case 'teardown': await runTeardown(engine, canvas, backend); break;
     default: throw new Error(`unknown mode '${mode}' (demo, churn, shadow, anchors, teardown)`);
   }
 }

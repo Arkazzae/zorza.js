@@ -21,6 +21,7 @@
 //   node tools/shot.ts --page examples/lifecycle/index.html --url-params "mode=teardown" --frames 600
 
 import { lookAt, createEngine, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
+import type { BackendPreference } from '../../src/gpu/backend.ts';
 import { toHalf } from '../../src/gpu/resources.ts';
 import { box, builder, capsule, finish, plane, sphere } from '../shared/mesh-gen.ts';
 import { bitmapTexture, checker, pngTexture, rivetNormal, ormRamp } from '../shared/texture-gen.ts';
@@ -30,6 +31,7 @@ import { check, diffImages, fail, finishChecks, frames, harness, readCanvas } fr
 const WARM = 6;
 const FRAMES = 4;
 const SPAWN = 300;
+const QUIET = 60;
 
 async function buildContent(): Promise<SceneContent> {
   const c = contentBuilder();
@@ -87,7 +89,23 @@ function populate(scene: Scene): void {
 const bytes = (e: Engine): number[] => [e.stats.textureBytes, e.stats.targetBytes, e.stats.bufferBytes];
 const same = (a: number[], b: number[]): boolean => a.every((v, i) => v === b[i]);
 
-export async function runTeardown(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
+/**
+ * Draws until the engine has issued no pipeline for QUIET frames. The first frame queues those of the effects whose
+ * setting is off, one a frame, so a count taken a few frames after it is not yet the count the engine stays at.
+ */
+async function settle(engine: Engine, content: SceneContent, camera: Camera): Promise<void> {
+  const scene = await engine.createScene(content, { dynamicCapacity: 4, jointCapacity: 8 });
+  let count = -1, quiet = 0, drawn = 0;
+  await frames((now) => {
+    engine.frame(scene, camera, now);
+    quiet = engine.stats.pipelines === count ? quiet + 1 : 0;
+    count = engine.stats.pipelines;
+    return quiet < QUIET && ++drawn < 600;
+  });
+  scene.destroy();
+}
+
+export async function runTeardown(engine: Engine, canvas: HTMLCanvasElement, backend: BackendPreference): Promise<void> {
   const content = await buildContent();
   engine.post.dither = 0;
   const camera: Camera = engine.createCamera((50 * Math.PI) / 180, 0.1);
@@ -135,9 +153,10 @@ export async function runTeardown(engine: Engine, canvas: HTMLCanvasElement): Pr
     }
   };
 
+  await settle(engine, content, camera);
   // The first cycle allocates what the engine creates on its first frames (render targets, the bloom chain).
   for (let i = 0; i < WARM; i++) await cycle(i === 0 ? 'warm' : 'check');
-  await secondEngine(content);
+  await secondEngine(content, backend);
   finishChecks();
   if (harness.error) return;
   // Go on while tools/shot.ts measures: its heap growth spans these cycles.
@@ -149,11 +168,11 @@ export async function runTeardown(engine: Engine, canvas: HTMLCanvasElement): Pr
 }
 
 /** A second engine on a canvas of its own: built, drawn, destroyed; its counters go to 0 and its calls then throw. */
-async function secondEngine(content: SceneContent): Promise<void> {
+async function secondEngine(content: SceneContent, backend: BackendPreference): Promise<void> {
   const canvas = document.createElement('canvas');
   canvas.width = 320; canvas.height = 180;
   let gpuErrors = 0;
-  const engine = await createEngine(canvas, { tier: 'high', fixedDt: 1 / 60, onError: () => { gpuErrors++; } });
+  const engine = await createEngine(canvas, { backend, tier: 'high', fixedDt: 1 / 60, onError: () => { gpuErrors++; } });
   const scene = await engine.createScene(content, { dynamicCapacity: 4, jointCapacity: 8 });
   populate(scene);
   const camera = engine.createCamera();
