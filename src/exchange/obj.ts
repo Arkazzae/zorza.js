@@ -4,7 +4,7 @@
 import { fail } from '../core/assert.ts';
 import type { MaterialDesc, MeshDesc } from '../scene-contract/content-types.ts';
 import {
-  checkInput, checkTriangles, checkVertices, limitsOf, Lines, Losses, pacer, PACE_ITEMS, spaceOf, textOf, tokens,
+  checkInput, checkTriangles, checkVertices, limitsOf, Lines, Losses, pacer, PACE_ITEMS, legacyTextOf, spaceOf, tokens,
   type ExchangeLoss, type ExportContent, type ExportOptions, type ImportOptions, type ImportResult,
 } from './common.ts';
 import { buildRaw, uniqueName } from './content.ts';
@@ -34,9 +34,8 @@ interface Draft {
   /** Position, UV and normal of each vertex: indices into the file's lists; UV -1 is none, normal -1 - k a generated one. */
   readonly corners: number[];
   readonly vertexOf: Map<string, number>;
-  /** Generated normals, three sums each, and the one of a position in a smoothing group. */
+  /** Generated normals, three sums each; the meshes of one `o` block share them, so smoothing goes on across `g`. */
   readonly sums: number[];
-  readonly smooth: Map<string, number>;
   /** Triangles of each material, in order of first use. */
   readonly parts: Map<number, number[]>;
 }
@@ -81,10 +80,12 @@ export async function importObj(input: Uint8Array | string, options: ObjImportOp
   const materialNames: string[] = [];
   const materialOf = new Map<string, number>();
   const drafts = new Map<string, Draft>();
-  let object = '', group = '', material = '', smoothing = 0, triangles = 0, vertices = 0;
+  let object = '', group = '', material = '', smoothing = 0, triangles = 0, vertices = 0, block = 0;
+  // Of the current `o` block: the generated normals, and the one of a position in a smoothing group.
+  let sums: number[] = [], smooth = new Map<string, number>();
   let draft: Draft | null = null;
 
-  const lines = new Lines(textOf(input));
+  const lines = new Lines(legacyTextOf(input));
   const bad = (what: string): never => fail(`${fn}: line ${lines.line}: ${what}`);
   const numbers = (t: string[], count: number, into: number[]): void => {
     if (t.length <= count) bad(`'${t[0]}' needs ${count} numbers`);
@@ -122,10 +123,11 @@ export async function importObj(input: Uint8Array | string, options: ObjImportOp
     if (fanned !== null) losses.add('f', fanned);
     due += polygonCost(n);
 
-    const key = `${object}\n${group}`;
+    // By the `o` block, not its name: a second object of a used name is a mesh of its own.
+    const key = `${block}\n${group}`;
     let d = draft ?? drafts.get(key);
     if (d === undefined) {
-      d = { name: group || object || options.name || 'obj', corners: [], vertexOf: new Map(), sums: [], smooth: new Map(), parts: new Map() };
+      d = { name: group || object || options.name || 'obj', corners: [], vertexOf: new Map(), sums, parts: new Map() };
       drafts.set(key, d);
     }
     draft = d;
@@ -152,16 +154,16 @@ export async function importObj(input: Uint8Array | string, options: ObjImportOp
       let normal = cornerNormal[k];
       if (normal < 0) {
         let slot: number;
-        if (smoothing === 0) slot = flat < 0 ? (flat = d.sums.push(0, 0, 0) / 3 - 1) : flat;
+        if (smoothing === 0) slot = flat < 0 ? (flat = sums.push(0, 0, 0) / 3 - 1) : flat;
         else {
           const at = `${corner[k]}/${smoothing}`;
-          const found = d.smooth.get(at);
-          slot = found ?? d.sums.push(0, 0, 0) / 3 - 1;
-          if (found === undefined) d.smooth.set(at, slot);
+          const found = smooth.get(at);
+          slot = found ?? sums.push(0, 0, 0) / 3 - 1;
+          if (found === undefined) smooth.set(at, slot);
         }
-        d.sums[slot * 3] += nx;
-        d.sums[slot * 3 + 1] += ny;
-        d.sums[slot * 3 + 2] += nz;
+        sums[slot * 3] += nx;
+        sums[slot * 3 + 1] += ny;
+        sums[slot * 3 + 2] += nz;
         normal = -1 - slot;
       } else normal += 0x40000000;
       // File normals are kept apart from generated ones by the offset above.
@@ -220,11 +222,15 @@ export async function importObj(input: Uint8Array | string, options: ObjImportOp
         numbers(t, 3, normals);
         break;
       case 'f': face(t); break;
-      case 'o': object = rest(); group = ''; draft = null; break;
+      case 'o':
+        object = rest(); group = ''; draft = null;
+        block++; sums = []; smooth = new Map();
+        break;
       case 'g': group = rest(); draft = null; break;
       case 'usemtl': material = materialName(line); break;
       case 's': {
-        const s = t[1] === 'off' ? 0 : Number(t[1]);
+        // `s on`, and `s` alone, are what some writers put for one group.
+        const s = t[1] === 'off' ? 0 : t[1] === undefined || t[1] === 'on' ? 1 : Number(t[1]);
         if (!Number.isInteger(s) || s < 0) bad(`smoothing group '${rest().slice(0, 40)}'`);
         smoothing = s;
         break;
@@ -239,7 +245,7 @@ export async function importObj(input: Uint8Array | string, options: ObjImportOp
           parsed.add(name);
           const bytes = await file(name);
           if (bytes === null) losses.add(`mtllib ${name}`, 'the material library was not resolved');
-          else parseMtl(fn, textOf(bytes), name, library, losses);
+          else parseMtl(fn, legacyTextOf(bytes), name, library, losses);
         }
         break;
       }

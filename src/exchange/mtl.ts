@@ -67,6 +67,11 @@ function mapOf(args: string[], key: string, where: string, losses: Losses): MtlM
 export const materialName = (line: string): string => line.trim().slice(6).trim();
 
 export function parseMtl(fn: string, text: string, file: string, into: Map<string, MtlMaterial>, losses: Losses): void {
+  // A server's error page, or another file under the library's name: the model is worth having without it.
+  if (!/^[ \t]*newmtl(\s|$)/m.test(text) && /^[ \t]*[^#\s]/m.test(text)) {
+    losses.add(`mtllib ${file}`, 'not a material library: it has no newmtl');
+    return;
+  }
   const lines = new Lines(text);
   let m: MtlMaterial | null = null;
   for (let line = lines.next(); line !== null; line = lines.next()) {
@@ -87,6 +92,7 @@ export function parseMtl(fn: string, text: string, file: string, into: Map<strin
     };
     const color = (): number[] | undefined => {
       if (args[0] === 'spectral' || args[0] === 'xyz') { losses.add(`${key} ${args[0]}`, 'only RGB colours are read'); return undefined; }
+      if (args.length !== 1 && args.length < 3) { losses.add(key, 'a colour needs one number or three; it is not read'); return undefined; }
       const r = Math.max(0, number(0));
       return args.length >= 3 ? [r, Math.max(0, number(1)), Math.max(0, number(2))] : [r, r, r];
     };
