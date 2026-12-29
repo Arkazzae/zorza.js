@@ -19,8 +19,17 @@ interface Frame {
   records: number[];
 }
 
-async function rig() {
+/** `early` sees the device before the engine does: its first pipelines are made while the engine starts. */
+async function rig(early?: (device: GPUDevice) => void) {
   const fake = installFakeWebGpu();
+  if (early !== undefined) {
+    const gpu = navigator.gpu, ask = gpu.requestAdapter.bind(gpu);
+    gpu.requestAdapter = async (options) => {
+      const adapter = (await ask(options))!, want = adapter.requestDevice.bind(adapter);
+      adapter.requestDevice = async (descriptor) => { const device = await want(descriptor); early(device); return device; };
+      return adapter;
+    };
+  }
   const engine = await createEngine(fake.canvas, { backend: 'webgpu', fixedDt: 1 / 60 });
   const device = fake.device() as unknown as GPUDevice, create = device.createCommandEncoder.bind(device);
   const seen: Frame = { passes: [], records: [] };
@@ -282,4 +291,47 @@ test('webgl2: a layer with shadows lives through a lost context, and one asked f
     await assert.rejects(createFirstPersonLayer(scene, { visibility: 2, fovY: 0.8, shadows: {} }));
     assert.doesNotThrow(() => scene.destroy());
   } finally { engine.destroy(); }
+});
+
+test('a scene with no light that casts gets pipelines that read the layer\'s maps', async () => {
+  const code = new WeakMap<object, string>(), texts = new WeakMap<object, string>();
+  const r = await rig((device) => {
+    const shader = device.createShaderModule.bind(device), make = device.createRenderPipelineAsync.bind(device);
+    device.createShaderModule = (d) => { const module = shader(d); code.set(module, d.code); return module; };
+    device.createRenderPipelineAsync = async (d) => {
+      const pipeline = await make(d);
+      if (d.fragment !== undefined) texts.set(pipeline, code.get(d.fragment.module) ?? '');
+      return pipeline;
+    };
+  });
+  try {
+    const device = r.fake.device() as unknown as GPUDevice;
+    const drawn: string[] = [], encoders = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = (...args) => {
+      const encoder = encoders(...args), render = encoder.beginRenderPass.bind(encoder);
+      encoder.beginRenderPass = (d) => {
+        const pass = render(d);
+        if (d.label === 'first person') {
+          const set = pass.setPipeline.bind(pass);
+          pass.setPipeline = (p) => { drawn.push(texts.get(p) ?? ''); set(p); };
+        }
+        return pass;
+      };
+      return encoder;
+    };
+    const scene = await r.engine.createScene({
+      meshes: [triangle('wall'), triangle('hand')], materials: [{}],
+      statics: [{ mesh: 0, position: [0, 0, -5] as [number, number, number] }],
+      lights: [{ name: 'torch', kind: 'point', position: [0, 2, 0], range: 8, intensity: 4 }],
+    });
+    scene.add('hand', { visibility: 2 }).position.set(0, -0.2, -0.6);
+    const camera = r.engine.createCamera();
+    lookAt(camera, 0, 0, 0, 0, 0, -1);
+    const layer = await createFirstPersonLayer(scene, { visibility: 2, fovY: 0.8, shadows: {} });
+    layer.shadowLights = [scene.lights.torch];
+    r.engine.frame(scene, camera, (time += 16));
+    assert.ok(drawn.length > 0);
+    for (const text of drawn) assert.match(text, /if \(light\.info\.z != 0u\) \{/);
+    assert.equal(r.engine.stats.lateCompiles, 0);
+  } finally { r.close(); }
 });

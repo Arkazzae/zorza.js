@@ -15,6 +15,7 @@ import { createDrawList, pushDraw, DRAW_FIELDS, D_BIND_GROUP, D_FIRST_INSTANCE, 
 import { encodeDraws } from './draw-list-webgpu.ts';
 import type { LayerCore } from './first-person-core.ts';
 import { LayerShadowState, LayerShadowViews, MAP_BORDER, MAX_LAYER_MAPS, type LayerShadowSettings } from './first-person-shadow-core.ts';
+import { FRAME_NO_SHADOWS } from './forward-frame.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import { FEATURE_INDICES } from './forward-variants.ts';
 import { FEATURE_MORPH, FEATURE_STRETCH } from './materials.ts';
@@ -331,6 +332,10 @@ async function createShared(r: Renderer, scene: RenderScene): Promise<SharedShad
 
 /** The shadows of a layer of `scene`, everything they need made. Load time. */
 export async function createLayerShadows(r: Renderer, scene: RenderScene, settings: LayerShadowSettings): Promise<WebGpuLayerShadows> {
+  // A scene with no light that cast when it was made has pipelines that read no shadow view, the layer's neither.
+  if ((scene.frameSet & FRAME_NO_SHADOWS) !== 0 && r.shadowsReady !== null) {
+    await (await import('./frame-extension.ts')).shadowFrameSet(r, scene, 'createFirstPersonLayer');
+  }
   let made = scenes.get(scene);
   if (made === undefined) {
     scenes.set(scene, made = createShared(r, scene));
