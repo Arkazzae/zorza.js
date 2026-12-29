@@ -8,6 +8,7 @@ import { createDecals, type DecalMaterialDesc, type DecalPixels } from '../../sr
 import { buildMesh } from '../../src/asset/geometry.ts';
 import { check, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 import { measureCost } from './cost.ts';
+import { checkOthers } from './others.ts';
 
 const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const SIZE = 200;
@@ -188,6 +189,8 @@ async function run(engine: Engine): Promise<void> {
   check('a blended surface takes none', near(at(p, 0, 0), [255, srgb(0.5), srgb(0.5)], 6) && clean(), { got: show(at(p, 0, 0)) });
   pane.remove();
   glazed.destroy();
+
+  await checkOthers(engine, camera, canvas, SIZE);
 }
 
 async function main(): Promise<void> {
