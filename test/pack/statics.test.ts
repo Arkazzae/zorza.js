@@ -65,6 +65,22 @@ test('every mesh node is a static with its own flags; meshes are shared and the 
   assert.deepEqual(stage.statics.map((s) => (s.position as number[])[0]), [100, 103, 106, 109, 112, 100]);
 });
 
+test('a mesh cut into six parts by their attributes is packed and opened: the parts share the records', async () => {
+  const g = new GltfBuilder(), names = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const primitives = names.map((name, k) => {
+    const part = box(g, [k * 2, 0, 0], [k * 2 + 1, 1, 1]) as { attributes: Record<string, number> };
+    part.attributes[`_${name}`] = g.accessor(Array(24).fill(k), 'SCALAR');
+    return part;
+  });
+  const mesh = g.mesh({ name: 'post', primitives });
+  g.scene([0, 1, 2].map((k) => g.node({ name: `post${k}`, mesh, translation: [0, 0, k * 3] })));
+  const built = pack(g.glb(), { statics: () => ({ group: 1 }), attributes: names });
+  assert.deepEqual(built.toc.meshes.map((m) => m.placementRange), Array(6).fill([0, 3]));
+  const content = await (await openPack(built.bytes)).content();
+  // One static a part and placing node.
+  assert.equal(placeSharedModel(content, 'level', [0, 0, 0]).length, 18);
+});
+
 test('a group that came out of a pack is removed from a scene as one', async () => {
   const fake = installFakeWebGpu();
   try {

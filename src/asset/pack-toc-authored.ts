@@ -205,8 +205,10 @@ export function checkAuthoredScenes(fields: TocFields, toc: PackToc): PackToc {
       if (held !== m.vertexCount * bytes) fail(`${p}.section`, `holds ${held} bytes, expected ${m.vertexCount} × ${bytes}`);
     }
   }
-  // Records left of each placement section: meshes that share some each get copies of their own.
-  const left = new Map<number, number>();
+  // What the copies of all meshes may take: the parts of one mesh, cut by size or by attributes, name the same records
+  // and each gets its own. The budget is the pack's, as in pack-toc-check.ts checkWorkAsked, not one section's.
+  let left = 1 << 24;
+  for (const s of toc.sections) left += 4 * Math.min(s.rawLength, 1032 * s.length);
   for (const [i, m] of toc.meshes.entries()) {
     if (m.placements === undefined) {
       if (m.placementRange !== undefined) fail(`meshes[${i}].placementRange`, 'needs placements');
@@ -225,9 +227,8 @@ export function checkAuthoredScenes(fields: TocFields, toc: PackToc): PackToc {
         fail(q, `is not [first, count] within the section's ${count} records`);
       }
     }
-    const rest = (left.get(m.placements) ?? 4 * held.rawLength) - (m.placementRange?.[1] ?? held.rawLength / bytes) * bytes;
-    if (rest < 0) fail(p, `section ${m.placements} has too few records for the meshes that name it`);
-    left.set(m.placements, rest);
+    left -= (m.placementRange?.[1] ?? held.rawLength / bytes) * bytes;
+    if (left < 0) fail(p, 'the meshes ask for too many copies of the records; cut a mesh into fewer parts or place it less often');
   }
   for (const [i, model] of toc.models.entries()) {
     if (model.materialVariants !== undefined) checkMaterialVariants(fields, toc, i);

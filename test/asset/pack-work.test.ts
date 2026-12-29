@@ -20,7 +20,7 @@ const mesh = () => ({
 /** A pack of these sections with `body` as the rest of its directory, checksums right. */
 function pack(sections: { kind: string; raw: Uint8Array }[], body: object): Uint8Array {
   const stored = sections.map((s) => new Uint8Array(deflateRawSync(s.raw)));
-  let at = 1 << 16;
+  let at = 1 << 20;
   const list = sections.map((s, i) => {
     const entry = { name: 's', kind: s.kind, offset: at, length: stored[i].length, rawLength: s.raw.length, codec: 'deflate-raw', crc32: crc32(stored[i]) };
     at = Math.ceil((at + stored[i].length) / 8) * 8;
@@ -29,7 +29,7 @@ function pack(sections: { kind: string; raw: Uint8Array }[], body: object): Uint
   const toc = new TextEncoder().encode(JSON.stringify({
     format: 'zorza-pack', version: 1, generator: 'x', sections: list, meshes: [], materials: [], textures: [], skeletons: [], clips: [], nodes: [], lights: [], probes: [], ...body,
   }));
-  assert.ok(32 + toc.length <= 1 << 16);
+  assert.ok(32 + toc.length <= 1 << 20);
   const out = new Uint8Array(list.at(-1)!.offset + list.at(-1)!.length);
   out.set(encodePackHeader({ version: PACK_VERSION, flags: 0, tocOffset: 32, tocLength: toc.length, tocCrc32: crc32(toc) }), 0);
   out.set(toc, 32);
@@ -50,6 +50,12 @@ test('a directory that asks for the same sections over and over is refused when 
   await assert.rejects(openPack(repeated), asksTooMuch);
   const shared = pack(geometry(), { models: [model(Array.from({ length: 64 }, (_, i) => i))], meshes: Array.from({ length: 64 }, mesh) });
   await assert.rejects(openPack(shared), asksTooMuch);
+});
+
+test('thousands of meshes that name one section of placements are refused', async () => {
+  const meshes = Array.from({ length: 2000 }, () => ({ ...mesh(), placements: 2 }));
+  const sections = [...geometry(), { kind: 'vertices', raw: new Uint8Array(2048 * 48) }];
+  await assert.rejects(openPack(pack(sections, { models: [model([])], meshes })), (e) => e instanceof PackError && /too many copies/.test(e.message));
 });
 
 test('clip tracks and values that lie over one another a few times are read, over and over are not', async () => {
