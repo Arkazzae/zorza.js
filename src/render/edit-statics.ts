@@ -253,11 +253,15 @@ function uploadLate(r: Renderer, scene: RenderScene, meshes: PreparedMeshes, mem
   // Its rows, as an arena of the one mesh would have them, moved to its ranges.
   const t = buildMeshArena([m], scene.materials.count).tables;
   moveMeshRows(t, 0, m, at);
-  const g: Mutable<GeometryTable> = { ...arena.geometry };
+  const g: Mutable<GeometryTable> = { ...arena.geometry }, twin = arena.twinGeometry[a];
   const columns = ['firstIndex', 'baseVertex', 'vertexSlot', 'indexSlot'] as const satisfies readonly (keyof GeometryTable)[];
   const moveColumn = <K extends typeof columns[number]>(key: K): void => {
     const copy = g[key].slice() as GeometryTable[K];
-    for (let s = 0; s < subs; s++) copy[first + s] = t.geometry[key][s];
+    for (let s = 0; s < subs; s++) {
+      copy[first + s] = t.geometry[key][s];
+      // Its stretch and mirror rows draw the same bytes.
+      if (twin >= 0) copy[twin + s] = copy[twin + subs + s] = t.geometry[key][s];
+    }
     g[key] = copy;
   };
   for (const key of columns) moveColumn(key);
