@@ -464,3 +464,45 @@ for (const backend of BACKENDS) {
     assert.equal(result.status, 0, result.stderr);
   });
 }
+
+for (const tier of ['medium', 'high'] as const) {
+  test(`${tier}: the depth an outline reads in a canvas view is one a pass of that frame wrote`, async () => {
+    const fake = installFakeWebGpu();
+    try {
+      const engine = await createEngine(fake.canvas, { tier, fixedDt: 1 / 60 });
+      type Ref = { texture?: { label: string } };
+      const device = fake.device() as unknown as { createCommandEncoder(): { beginRenderPass(p: object): { setBindGroup(i: number, g: { refs: Ref[] }): void } } };
+      const create = device.createCommandEncoder.bind(device);
+      const written = new Set<object>(), read: object[] = [];
+      device.createCommandEncoder = () => {
+        const e = create(), begin = e.beginRenderPass.bind(e);
+        e.beginRenderPass = (p) => {
+          const desc = p as { label?: string; colorAttachments: ({ view: Ref; resolveTarget?: Ref } | null)[]; depthStencilAttachment?: { view: Ref } };
+          for (const c of desc.colorAttachments) { if (c) { written.add(c.view?.texture!); if (c.resolveTarget) written.add(c.resolveTarget.texture!); } }
+          if (desc.depthStencilAttachment) written.add(desc.depthStencilAttachment.view?.texture!);
+          const pass = begin(p), set = pass.setBindGroup.bind(pass);
+          if (desc.label === 'outline rows') pass.setBindGroup = (i, group) => {
+            set(i, group);
+            for (const r of group.refs) if (r.texture?.label.startsWith('scene depth')) read.push(r.texture);
+          };
+          return pass;
+        };
+        return e;
+      };
+      const scene = await engine.createScene({
+        meshes: [buildMesh({ name: 'box', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] })], materials: [{ name: 'grey' }], statics: [{ mesh: 0 }],
+      }, { keepMergedSources: true });
+      const box = scene.add(0, { position: [0, 0, -1] }), camera = engine.createCamera();
+      lookAt(camera, 0, 0, 5, 0, 0, 0);
+      const outline = await createOutline(scene);
+      outline.createSet({ width: 3, occluded: 0 }).add(box);
+      const views = await engine.prepareViews(scene, [{ camera, rect: { x: 0, y: 0, width: 32, height: 32 } }]);
+      for (let i = 0; i < 4; i++) { written.clear(); read.length = 0; engine.frameViews(scene, views, i * 16); await new Promise((r) => setImmediate(r)); }
+      assert.ok(read.length > 0, 'the outline reads the scene depth');
+      for (const t of read) assert.ok(written.has(t), 'and a pass wrote it');
+      views.release();
+      engine.destroy();
+      assert.deepEqual(fake.misuse, []);
+    } finally { fake.restore(); }
+  });
+}
