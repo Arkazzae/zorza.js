@@ -21,7 +21,7 @@ export type FetchPackMessage =
   | { zorzaFetch: number; error: { name: string; message: string } };
 
 /** Whether a message is one of these. */
-export const ofFetchPack = (data: unknown): data is { zorzaFetch: number } =>
+const ofFetchPack = (data: unknown): data is { zorzaFetch: number } =>
   typeof data === 'object' && data !== null && typeof (data as { zorzaFetch?: unknown }).zorzaFetch === 'number';
 
 /** The part of a dedicated worker's global scope that serving needs. */
