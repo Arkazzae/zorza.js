@@ -934,7 +934,9 @@ export class Occlusion implements StaticCuller {
     s.frames++;
     this.collect(s);
     this.stats.suspended = s.suspended;
-    if (s.suspended && s.frames % PROBE_EVERY !== 0) return null;
+    // A suspended view goes on taking in what it lacks between its probes: a probe counts only once nothing is missing.
+    const asleep = s.suspended && s.frames % PROBE_EVERY !== 0;
+    if (asleep && !s.behind) return null;
     if (this.changed()) {
       const start = performance.now();
       this.update();
@@ -946,6 +948,7 @@ export class Occlusion implements StaticCuller {
       this.spent = 0;
     }
     this.stats.waiting = s.waiting;
+    if (asleep) return null;
     if (this.stats.candidates === 0) return null;
     const main = pass.split ? pass.descA : pass.desc, timed = main.timestampWrites;
     // The main pass's timer spans all of it: the early cull's beginning to the late phase's end. A view of a list has

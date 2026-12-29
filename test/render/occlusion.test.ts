@@ -909,3 +909,38 @@ test('each view hands the cull the levels of its own depth pyramid', async () =>
     for (const u of uploads) assert.deepEqual(u.level, u.size.map((n) => (n + 1) >> 1), `a view of ${u.size.join('x')}`);
   });
 });
+
+test('a suspended view that an edit leaves behind catches up between its probes', async () => {
+  await withEngine(async (engine, fake) => {
+    // Seven steps of recording: a mesh is a draw group, and group 7 is one placement alone.
+    const meshes = Array.from({ length: 201 }, (_, i) => triangle(`m${i}`));
+    const statics = [...Array.from({ length: 200 }, (_, i) => at(i % 10, i, 0)), { ...at(0, 200, 0), group: 7 }];
+    const scene = await engine.createScene({ ...content(), meshes, statics }, { editable: true, mergeStatics: false });
+    // The counters a view reads back: admitted, outside, hidden.
+    let counts = [100, 0, 50];
+    const device = fake.device() as unknown as GPUDevice, createBuffer = device.createBuffer.bind(device);
+    device.createBuffer = (d) => {
+      const buffer = createBuffer(d);
+      if (d.label === 'occlusion readback') buffer.getMappedRange = () => {
+        const words = new Uint32Array(d.size / 4);
+        words.set(counts);
+        return words.buffer;
+      };
+      return buffer;
+    };
+    const culling = await createOcclusionCulling(scene);
+    // One step a frame, whatever the machine's speed.
+    inner(culling).budget = 0;
+    const draw = async (): Promise<void> => { step(engine, scene); await new Promise(setImmediate); };
+    for (let i = 0; i < 20; i++) await draw();
+    assert.equal(culling.stats.waiting, 0);
+    counts = [100, 0, 0];
+    for (let i = 0; i < 100 && !culling.stats.suspended; i++) await draw();
+    assert.ok(culling.stats.suspended, 'nothing was hidden');
+    await commit(engine, scene, (e) => e.removeStatics(7));
+    counts = [100, 0, 50];
+    let frames = 0;
+    for (; culling.stats.suspended && frames < 600; frames++) await draw();
+    assert.ok(frames <= 90, `culls again after ${frames} frames`);
+  });
+});
