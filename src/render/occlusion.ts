@@ -930,7 +930,7 @@ export class Occlusion implements StaticCuller {
    */
   begin(
     pass: ForwardPass, encoder: GPUCommandEncoder, vis: { readonly visible: Int32Array; readonly visibleCount: number },
-    t: RenderTargets, colors: Iterable<GPURenderPassColorAttachment | null> | null,
+    t: RenderTargets, colors: GPURenderPassDescriptor['colorAttachments'] | null,
   ): readonly (GPURenderBundle[] | null)[] | null {
     // A view into a texture (a mirror, a screen in the world) is drawn whole: its targets are its own, and a pyramid and
     // history for it would cost what its few pixels save.

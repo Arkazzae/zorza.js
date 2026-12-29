@@ -47,7 +47,7 @@ export interface StaticCuller {
    * when the frame is drawn whole.
    */
   begin(pass: ForwardPass, encoder: GPUCommandEncoder, vis: ChunkVisibility, t: RenderTargets,
-    colors: Iterable<GPURenderPassColorAttachment | null>): readonly (GPURenderBundle[] | null)[] | null;
+    colors: GPURenderPassDescriptor['colorAttachments']): readonly (GPURenderBundle[] | null)[] | null;
   /** After the frame's last main pass. */
   end(encoder: GPUCommandEncoder): void;
 }
