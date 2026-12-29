@@ -616,9 +616,10 @@ export class World {
    * one mass update and one refresh of the boxes after the last. Returns how many it removed.
    */
   _removeColliders(b: number, ids: Iterable<number>): number {
-    // Collected first: an iterable that throws leaves the body as it was, and an id given twice counts once.
+    // Read whole, then looked up: an iterable may change the body while it is read, and a slot it frees is taken anew.
+    // One that throws leaves the body as it was, and an id given twice counts once.
     const taken = new Set<number>();
-    for (const id of ids) {
+    for (const id of Array.from(ids)) {
       const c = this.colliderSlotOf(id);
       if (c >= 0 && this.colliders.body[c] === b) taken.add(c);
     }
