@@ -26,6 +26,7 @@
 
 export { initSceneEdits } from './edit-build.ts';
 
+import type { MeshNames } from './dynamic-draws.ts';
 import { createEditSlicer, frameYield } from './edit-slice.ts';
 import { leaveSceneLine, prepareInLine } from './scene-line.ts';
 import { adoptScope, createMemory, release, releaseScope, type GpuMemory } from '../gpu/resources.ts';
@@ -263,6 +264,8 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes, hooks: readonly (H
       edits.meshes[content] = desc;
       edits.meshRanges[content] = m.ranges[k];
       if (!edits.meshNames.has(desc.name)) edits.meshNames.set(desc.name, content);
+      // For a refusal that names the mesh (checkUniformMeshScale).
+      ((a.names as MeshNames).added ??= new Map()).set(at, desc.name);
       markHookRows(a, hooks, at, desc);
     });
   }
