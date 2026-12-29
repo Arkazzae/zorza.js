@@ -155,7 +155,8 @@ async function prepareMeshes(
     const t = buildMeshArena([desc], count).tables;
     const at = placeMeshBytes(r, scene, pages, mem, desc, t.meshLayout[0], t.geometry.indexFormat[t.firstGeometry[0]]);
     moveMeshRows(t, 0, desc, at);
-    base = replaceInArena(base, t, a);
+    // The first replacement copies the tables; the later ones write into those copies, which only this prepare holds.
+    base = replaceInArena(base, t, a, base !== scene.arena);
     replaced.push({ index, arena: a, desc, ranges: at });
   }
   if (descs.length === 0) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, held, free, replaced, streams, late, ...arenaAfter(scene, base, null, opened, free) };
