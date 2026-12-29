@@ -1,6 +1,6 @@
 // zorzajs/volumes on both backends: a volume added to a running scene. Every picture after an add is compared, byte for
 // byte, with a fresh engine that loaded the same boxes: with and without MSAA, over targets whose depth nothing had read,
-// behind glass and volumeFade in a scene that reserved them, and beside a box that has already been moved.
+// behind glass and volumeFade in a scene that reserved them, through volumeFade with a surfaceFrame hook, and beside a box that has already been moved.
 //   node tools/build.ts && node tools/shot.ts --page examples/add-volume-check/index.html [--url-params backend=webgl2]
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { box } from '../../src/asset/primitives.ts';
@@ -116,6 +116,23 @@ async function main(): Promise<void> {
         { pixels: differs(after, whole.pixels), warned, errors });
     }
   }
+
+  // A hook that reads the view edits the same text as volumeFade does (WebGL 2), and here changes nothing.
+  const faded = (hook?: string): SceneContent => {
+    const base = content(), pane = (material: number, x: number) => ({ mesh: 2, materials: [material], position: [x, 1.2, 2.5] });
+    const veil = { alpha: 0.6, alphaMode: 'blend', volumeFade: true, ...(hook ? { hook } : {}) } as const;
+    return {
+      ...base,
+      materials: [...base.materials, { name: 'veil', color: [0, 0, 0.8], unlit: true, ...veil }, { name: 'litVeil', color: [0.8, 0.2, 0], ...veil }],
+      statics: [...base.statics!, pane(1, -2.4), pane(2, 2.4)],
+    };
+  };
+  const identity = { name: 'same', surfaceFrame: true, wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }' };
+  const stock = await loaded(high, faded(), { volumes: [FOG] });
+  const hooked = await loaded(high, faded('same'), { volumes: [FOG], hooks: [identity] });
+  const clear = await loaded(high, faded(), { volumes: [{ ...FOG, medium: { ...FOG.medium, extinction: 0 } }] });
+  check('volumeFade takes a surfaceFrame hook', differs(stock.pixels, clear.pixels) > 1000 && differs(stock.pixels, hooked.pixels) === 0 && stock.errors + hooked.errors === 0,
+    { fade: differs(stock.pixels, clear.pixels), hooked: differs(stock.pixels, hooked.pixels), errors: stock.errors + hooked.errors });
 
   // A second box, beside one that has been moved; two calls at once; a refused one.
   const moved = [0.8, 1.4, 0];
