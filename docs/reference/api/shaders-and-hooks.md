@@ -402,6 +402,20 @@ A kept output has one copy for each view that runs the passes. It goes by the vi
 
 **Parameters.** `scene.screen.pass(name).params` sets one pass's values. `scene.screen.params` stands for the one pass that declares parameters, and throws when several do. `SceneOptions.screenParams` is refused beside a list.
 
-[`zorzajs/pass-times`](pass-times.md) gives each pass of a list its GPU time.
+**Resting a pass.** From 0.9.0 `scene.screen.pass(name).enabled = false` puts a pass of a list to rest, and `true` wakes it (default `true`). It may change between any two frames; camera views follow it. No shader is compiled, and the pass keeps its targets.
+
+```ts
+scene.screen!.pass('bright').enabled = fireInView;
+```
+
+- A resting pass costs no draw, and one that writes the scene color no copy of it either.
+- Its readers get `vec4f(0.0)`. A target of its own is cleared once, a target shared with another pass in every frame it is read.
+- With every `'after-output'` pass at rest, the output pass draws straight to the canvas.
+- When no running pass reads depth or `'beforeVolumes'`, the frame neither resolves the depth nor splits the main pass for them. The first frame that needs one may make its target, which then stays.
+- A `history` or an `@last` output starts empty when its pass wakes, `keep` or not.
+- A list whose passes all rest is still a list: the scene keeps its HDR targets and draws an output pass.
+- Effects inside the main pass (`ambientOcclusion`, `screenReflections`) and a single hook outside a list cannot rest; setting `false` throws.
+
+[`zorzajs/pass-times`](pass-times.md) gives each pass of a list its GPU time, 0 for a resting one once its frames are read back.
 
 Ready-made antialiasing and motion blur passes are in [screen effects](screen-effects.md).

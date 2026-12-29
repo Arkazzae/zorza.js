@@ -77,6 +77,11 @@ test('WebGPU: each pass of a list is stamped and read back under its name, and r
     await settle();
     assert.equal(times.samples, 1);
     assert.deepEqual({ ...times.screen }, { first: E + 1, second: E + 2 });
+    // A resting pass reads 0, not its last time.
+    scene.screen!.pass('first').enabled = false;
+    for (const at of [52, 56]) { engine.frame(scene, camera, at); await settle(); }
+    assert.deepEqual({ ...times.screen }, { first: 0, second: E + 2 });
+    scene.screen!.pass('first').enabled = true;
     seen.length = 0;
     times.remove();
     engine.frame(scene, camera, 64);
@@ -187,6 +192,10 @@ test('WebGL 2: one query at a time, so each pass has its own and the frame\'s is
     const dropped = engine.stats.gpuSamplesDropped;
     for (let f = 4; f < 8; f++) { engine.frame(scene, camera, f * 16); await settle(); }
     assert.deepEqual({ ...times.screen }, { first: 2, second: 2 });
+    scene.screen!.pass('first').enabled = false;
+    for (let f = 8; f < 11; f++) { engine.frame(scene, camera, f * 16); await settle(); }
+    assert.deepEqual({ ...times.screen }, { first: 0, second: 2 });
+    scene.screen!.pass('first').enabled = true;
     assert.deepEqual([times.engine.main, nested, open], [0, 0, null]);
     assert.ok(engine.stats.gpuSamplesDropped! >= dropped! + 4);
     times.remove();

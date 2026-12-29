@@ -18,7 +18,7 @@ import type { PostChain } from './post-chain.ts';
 import { initDepthResolve } from './post-depth-pass.ts';
 import { fail } from '../core/assert.ts';
 import { chainOnly, BEFORE_VOLUMES, planScreenChain, type PlannedPass, type ScreenChainPlan } from './screen-chain-plan.ts';
-import { atOutputSize, chainValues, historyHolds, isLate, KeptViews, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type KeptView, type SceneChain } from './screen-chain-shared.ts';
+import { atOutputSize, chainValues, historyHolds, isLate, KeptViews, lacksMotion, PassRests, runsIn, targetSize, type ChainTemporal, type HistoryKey, type KeptView, type SceneChain } from './screen-chain-shared.ts';
 import { SCREEN_DEPTH_FUNCTIONS, screenStructs, type ScreenHookDef } from './screen-hooks.ts';
 import type { RenderTargets } from './targets.ts';
 
@@ -199,6 +199,8 @@ export interface ScreenChain extends SceneChain {
    * `intoTexture`: the view draws into a texture.
    */
   claim(t: RenderTargets, intoTexture: boolean): boolean;
+  /** Whether a pass that runs reads 'beforeVolumes', so the forward pass keeps its opaque picture. */
+  keepsPicture(intoTexture: boolean): boolean;
   /**
    * The chain for this frame of the view that draws with `t`, its own made in `mem`. `dest` is where a camera view
    * draws, `continuous` whether its record finds this frame continuous with its last (historyHolds).
@@ -254,6 +256,9 @@ class ViewState implements ChainRun {
   /** Used width and height of each pass's own target this frame, and the last frame's (history). */
   readonly used: Int32Array;
   readonly before: Int32Array;
+  /** PassRests.count of each pass at the last frame this view ran it, and at the last clear of each of its textures. */
+  readonly seen: Uint32Array;
+  readonly cleared: Uint32Array;
   readonly key: HistoryKey = { frame: -1, camera: null, cuts: 0 };
   readonly copySource = { texture: undefined as unknown as GPUTexture };
   readonly copyTarget = { texture: undefined as unknown as GPUTexture };
@@ -267,6 +272,8 @@ class ViewState implements ChainRun {
     this.mem = mem;
     this.used = new Int32Array(chain.plan.passes.length * 2);
     this.before = new Int32Array(chain.plan.passes.length * 2);
+    this.seen = new Uint32Array(chain.plan.passes.length);
+    this.cleared = new Uint32Array(chain.plan.passes.length * 2);
   }
 
   release(): void {
@@ -275,6 +282,7 @@ class ViewState implements ChainRun {
     for (const [i, h] of this.histories.entries()) if (h !== null && !this.chain.plan.passes[i].keep) for (const x of h) releaseTexture(mem, x.texture);
     if (this.screen !== null) releaseTexture(mem, this.screen.texture);
     this.slots = []; this.histories = []; this.screen = null; this.display = null; this.blit = null;
+    this.cleared.fill(0);
     for (const p of this.passes) p.groups.length = 0;
   }
 
@@ -283,17 +291,39 @@ class ViewState implements ChainRun {
     for (let i = 0; i < passes.length; i++) {
       const p = passes[i];
       if (p.stage !== stage || !runsIn(p, this.intoTexture)) continue;
+      if (this.chain.rests.off[i] !== 0) { this.rest(encoder, i); continue; }
       if (lacksMotion(p, this.temporal ?? null)) {
         // Its readers must not see an earlier frame's motion. A pass on the scene colour just leaves it as it is.
-        if (!p.writesColor) {
-          this.passes[i].color.view = p.pair ? this.histories[i]![p.keep ? this.kept!.parity : this.parity].view : this.slots[p.slot]!.view;
-          encoder.beginRenderPass(this.passes[i].clear).end();
-        }
+        if (!p.writesColor) this.clear(encoder, i);
         continue;
       }
       if (p.def.effect?.motion === true) this.chain.reprojection(this.passes[i], p, this.temporal!.reproject);
       this.draw(encoder, t, i);
     }
+  }
+
+  /** Which of its textures pass `i` draws this frame: 0, or the turn of a pair. */
+  private turn(i: number): number {
+    const p = this.chain.plan.passes[i];
+    return !p.pair ? 0 : p.keep ? this.kept!.parity : this.parity;
+  }
+
+  private clear(encoder: GPUCommandEncoder, i: number): void {
+    const p = this.chain.plan.passes[i];
+    this.passes[i].color.view = p.pair ? this.histories[i]![this.turn(i)].view : this.slots[p.slot]!.view;
+    encoder.beginRenderPass(this.passes[i].clear).end();
+  }
+
+  /**
+   * A resting pass: what reads it this frame finds its output cleared, once for a target of its own, every frame for
+   * a slot another pass draws into in between.
+   */
+  private rest(encoder: GPUCommandEncoder, i: number): void {
+    const rests = this.chain.rests, at = i * 2 + this.turn(i);
+    if (this.chain.plan.passes[i].writesColor || (rests.shared[i] === 0 && this.cleared[at] === rests.count[i])) return;
+    if (!rests.read(i, this.intoTexture)) return;
+    this.cleared[at] = rests.count[i];
+    this.clear(encoder, i);
   }
 
   draw(encoder: GPUCommandEncoder, t: RenderTargets, i: number): void {
@@ -315,7 +345,7 @@ class ViewState implements ChainRun {
     } else {
       w = this.used[i * 2]; h = this.used[i * 2 + 1];
       state.color.view = pass.pair ? this.histories[i]![pass.keep ? this.kept!.parity : this.parity].view : this.slots[pass.slot]!.view;
-      if (pass.keep) this.kept!.written[i] = 1;
+      if (pass.keep) this.kept!.written[i] = this.chain.rests.count[i];
     }
     state.desc.timestampWrites = this.chain.timing?.(i);
     const p = encoder.beginRenderPass(state.desc);
@@ -329,7 +359,11 @@ class ViewState implements ChainRun {
 
   finish(encoder: GPUCommandEncoder, t: RenderTargets, target: GPUTextureView, rect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly clear: boolean }): void {
     const passes = this.chain.plan.passes;
-    for (let i = 0; i < passes.length; i++) if (passes[i].stage === 'after-output') this.draw(encoder, t, i);
+    for (let i = 0; i < passes.length; i++) {
+      if (passes[i].stage !== 'after-output') continue;
+      if (this.chain.rests.off[i] !== 0) this.rest(encoder, i);
+      else this.draw(encoder, t, i);
+    }
     const color = this.chain.blitColor;
     color.view = target;
     color.loadOp = rect !== undefined && !rect.clear ? 'load' : 'clear';
@@ -348,6 +382,7 @@ class ViewState implements ChainRun {
 /** What the chain is made of once its pipelines are compiled: shared by its views. */
 class Chain implements ScreenChain {
   timing: ScreenChain['timing'] = null;
+  readonly rests: PassRests;
   private readonly at: ChainFrame = {
     x: 0, y: 0, frame: 0, camera: null as unknown as object, cuts: 0, continuous: false, fresh: false, intoTexture: false,
   };
@@ -382,6 +417,7 @@ class Chain implements ScreenChain {
     this.textures = plan.passes.map((p) => (p.textures ?? []).map((d) => d.texels!.make(device, mem, d) as GPUTexture));
     this.sceneMem = mem;
     this.keeps = plan.passes.some((p) => p.keep) ? new KeptViews(plan.passes.length) : null;
+    this.rests = new PassRests(plan);
     this.device = device;
     this.plan = plan;
     this.frameBuffer = frameBuffer;
@@ -426,7 +462,16 @@ class Chain implements ScreenChain {
       t.sceneCopy = true;
       t.canvasWidth = 0;
     }
-    return intoTexture ? this.plan.textureDepth : this.plan.needsDepth;
+    // The targets are made for every pass, resting or not, so that waking one makes none.
+    if ((intoTexture ? this.plan.textureDepth : this.plan.needsDepth) && !t.depthReadable) {
+      t.depthReadable = true;
+      t.canvasWidth = 0;
+    }
+    return this.rests.depth(intoTexture);
+  }
+
+  keepsPicture(intoTexture: boolean): boolean {
+    return this.rests.picture(intoTexture);
   }
 
   begin(
@@ -439,6 +484,7 @@ class Chain implements ScreenChain {
     this.plan.inputs?.claim(t, mem, at.intoTexture);
     let v = this.views.get(t);
     if (v === undefined) { v = new ViewState(this, mem); this.views.set(t, v); }
+    // Null while every pass that reads it rests and nothing else asks for the depth: they are bound once it is there.
     const depth = this.plan.needsDepth ? t.sceneDepthView : null;
     // A view's targets draw into a texture or into the canvas, for as long as they live.
     v.intoTexture = at.intoTexture;
@@ -461,6 +507,7 @@ class Chain implements ScreenChain {
     v.parity ^= 1;
     if (kept !== null) kept.parity ^= 1;
     this.uniforms(v, t, at);
+    v.display = this.rests.late && v.screen !== null ? v.screen.view : null;
     return v;
   }
 
@@ -493,7 +540,6 @@ class Chain implements ScreenChain {
     });
     if (plan.afterOutput && !v.intoTexture) {
       v.screen = make('screen chain display', this.canvasFormat, t.canvasWidth, t.canvasHeight, GPUTextureUsage.COPY_SRC);
-      v.display = v.screen.view;
     }
   }
 
@@ -511,7 +557,7 @@ class Chain implements ScreenChain {
         };
       }
       const motion = pass.def.effect?.motion === true;
-      if (!runsIn(pass, v.intoTexture) || (motion && v.velocity === null)) continue;
+      if (!runsIn(pass, v.intoTexture) || (motion && v.velocity === null) || (pass.def.depth && v.depth === null)) continue;
       // Made by the frame's forward pass, after begin: the pass is bound as it is drawn (draw).
       if (t.opaqueColorLevel0 === null && pass.sources.some((s) => s.pass === BEFORE_VOLUMES)) continue;
       const colorView = pass.writesColor ? v.slots[pass.copySlot]!.view : pass.stage === 'after-output' ? v.screen!.view : t.sceneView!;
@@ -576,12 +622,15 @@ class Chain implements ScreenChain {
         // The picture before the volumes is at render size, whatever the passes work at.
         const before = s.pass === BEFORE_VOLUMES;
         put(state, j, before ? t.renderWidth : size[s.pass * 2]); put(state, j + 1, before ? t.renderHeight : size[s.pass * 2 + 1]);
-        put(state, j + 2, late && (stays ? v.kept!.written[s.pass] === 1 : v.holds) ? 1 : 0);
+        // Nothing of a resting pass is read, nor anything it drew before it last rested.
+        const count = this.rests.count[s.pass], drawn = stays ? v.kept!.written[s.pass] === count : v.holds && v.seen[s.pass] === count;
+        put(state, j + 2, late && drawn && this.rests.off[s.pass] === 0 ? 1 : 0);
       }
       if (!state.dirty) continue;
       state.dirty = false;
       this.device.queue.writeBuffer(state.uniform, 0, data.buffer, 0, data.byteLength);
     }
+    for (let i = 0; i < passes.length; i++) if (this.rests.off[i] === 0) v.seen[i] = this.rests.count[i];
   }
 }
 
