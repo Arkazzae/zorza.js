@@ -423,7 +423,7 @@ export class Panels {
   }
 
   /** Removes every panel with its element, and the box. Destroying the scene does the same. Safe to call twice. */
-  remove(): void {
+  readonly remove = (): void => {
     const host = this._host;
     if (host === null) return;
     const panels = this._layer.panels;
@@ -435,7 +435,7 @@ export class Panels {
     const hub = hubs.get(host)!;
     hub.layers.splice(hub.layers.indexOf(this), 1);
     if (hub.layers.length === 0) leaveHub(host, hub);
-  }
+  };
 
   /** @internal */
   _display(shown: boolean): void {

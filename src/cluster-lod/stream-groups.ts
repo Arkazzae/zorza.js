@@ -440,10 +440,10 @@ export class ClusterGroupStream {
   }
 
   /** Aborts the reads. The mesh keeps drawing what is resident. */
-  destroy(): void {
+  readonly destroy = (): void => {
     this.#destroyed = true;
     for (const read of this.#reads) read?.controller.abort();
-  }
+  };
 
   /** Makes arrived pages resident, the most wanted first, until the next one would pass the upload cap. */
   #commit(): void {

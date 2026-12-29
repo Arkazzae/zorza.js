@@ -177,11 +177,11 @@ class ArcballControl implements Arcball {
     this.motion[PEND + 3] = 1;
   }
 
-  remove(): void {
+  readonly remove = (): void => {
     const detach = this.#detach;
     this.#detach = null;
     detach?.();
-  }
+  };
 }
 
 /** out[o..] = a[i..] · b[j..], quaternions, normalised. */

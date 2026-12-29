@@ -78,10 +78,10 @@ class Culling implements OcclusionCulling {
     return this.culling.readHidden();
   }
 
-  remove(): void {
+  readonly remove = (): void => {
     if (this.detach === null) return;
     this.detach();
     this.detach = null;
     this.culling.release();
-  }
+  };
 }

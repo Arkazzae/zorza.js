@@ -152,11 +152,11 @@ class SetImpl implements OutlineSet {
     this.model.changed();
   }
 
-  remove(): void {
+  readonly remove = (): void => {
     if (this.removed) return;
     this.clear();
     this.drop();
-  }
+  };
 
   /** As remove, without a live scene: the outline is destroyed. */
   drop(): void {

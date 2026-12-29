@@ -293,11 +293,11 @@ class RayHost implements GpuRays {
     this.#capacity = count;
   }
 
-  destroy(): void {
+  readonly destroy = (): void => {
     if (this.#destroyed) return;
     this.#destroyed = true;
     releaseScope(this.#memory);
-  }
+  };
 
   #check(): void {
     if (this.#destroyed) fail('GpuRays was destroyed');

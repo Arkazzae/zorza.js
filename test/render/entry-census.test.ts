@@ -97,7 +97,7 @@ const ENTRIES: Record<string, Entry> = {
     },
   },
   'an upscaler': { only: 'webgpu', engine: { msaa: 1 }, make: async (s) => (await createUpscaler(s)).remove },
-  'occlusion culling': { make: async (s) => { const culling = await createOcclusionCulling(s); return () => culling.remove(); } },
+  'occlusion culling': { make: async (s) => (await createOcclusionCulling(s)).remove },
   'pass times': { make: async (s) => (await createPassTimes(s)).remove },
   'a background': { make: async (s) => (await createBackground(s, { sky: { width: 8, height: 4, data: new Uint8Array(128).fill(60) } })).remove },
   'an environment': {

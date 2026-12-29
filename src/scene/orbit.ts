@@ -401,11 +401,11 @@ class OrbitControl implements Orbit {
     this.motion.fill(0, 0, FOCUS_TIME);
   }
 
-  remove(): void {
+  readonly remove = (): void => {
     const detach = this.#detach;
     this.#detach = null;
     detach?.();
-  }
+  };
 }
 
 /**

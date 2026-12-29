@@ -274,13 +274,13 @@ class FlightControl implements Flight {
     this.held = 0;
   }
 
-  remove(): void {
+  readonly remove = (): void => {
     const detach = this.#detach;
     this.#detach = null;
     detach?.();
     this.held = 0;
     this.pointers = 0;
-  }
+  };
 }
 
 /** orientation = Ry(yaw) · Rx(pitch). */
