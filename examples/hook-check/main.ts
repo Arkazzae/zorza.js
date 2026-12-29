@@ -217,7 +217,8 @@ fn f(x: vec4f) -> vec4f {
     name: 'transcendentals',
     wgsl: `fn f(x: vec4f) -> vec4f {
   let y = clamp(x, vec4f(-10.0), vec4f(10.0));
-  return vec4f(sin(y.x) + atan2(y.y, y.z), exp2(y.y * 0.5) + inverseSqrt(abs(y.z) + 1.0), smoothstep(-1.0, 1.0, y.z) + saturate(y.w), length(y.xy) + pow(abs(y.w), 0.5));
+  // atan2 at y = 0 and x < 0 is +pi or -pi by the sign of the zero, which backends do not keep alike.
+  return vec4f(sin(y.x) + atan2(select(y.y, 1.0, y.y == 0.0), y.z), exp2(y.y * 0.5) + inverseSqrt(abs(y.z) + 1.0), smoothstep(-1.0, 1.0, y.z) + saturate(y.w), length(y.xy) + pow(abs(y.w), 0.5));
 }`, tolerance: 2e-5,
   },
 ];
