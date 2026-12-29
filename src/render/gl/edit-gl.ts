@@ -722,6 +722,7 @@ function prepareGlStatics(
   slot: (c: number, what: string) => number,
 ): ResolvedStatic[] {
   const { first, descs } = plan.addStatics;
+  scene.firstPerson?.core.refuseAdded(descs);
   return descs.map((d, k) => {
     const i = first + k, where = `scene edit: static ${i}`;
     const added = meshes !== null && d.mesh >= meshes.first && d.mesh < meshes.first + meshes.descs.length;

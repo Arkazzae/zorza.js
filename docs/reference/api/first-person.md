@@ -24,7 +24,7 @@ A dynamic instance is in the layer when all its visibility bits are the layer's.
 | `fovY` | `number` | required | The layer's vertical field of view in radians, over 0 and under π |
 | `near` | `number` | `0.01` | The layer's near plane in metres, positive. The world keeps its camera's |
 
-It throws for a destroyed scene, a second layer, an unknown option, a value out of range and a static placement with one of the layer's bits.
+It throws for a destroyed scene, a second layer, an unknown option, a value out of range and a static placement with one of the layer's bits. A scene edit that places such a static is refused the same way.
 
 <!-- members: zorzajs/first-person FirstPersonLayer -->
 | Member | Type | Effect |

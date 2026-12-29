@@ -98,6 +98,7 @@ export async function prepareStatics(
   addedMaterials?: ReadonlyMap<number, ResolvedMaterial>,
 ): Promise<PreparedStatics | null> {
   const { first, descs } = plan.addStatics;
+  scene.firstPerson?.core.refuseAdded(descs);
   const edits = scene.edits ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
   const st = edits.statics;
   // A replaced mesh's placements: merged ones bake its vertices, instanced ones copy its mesh info into their records.

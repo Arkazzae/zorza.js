@@ -80,6 +80,10 @@ export function layerViewProjection(out: Float32Array, m: Float32Array, k: numbe
  */
 const NO_FADE = [-1, 1, 1e30, 1];
 
+function refuseStatic(): never {
+  fail('createFirstPersonLayer: a static placement has a visibility bit of the layer; the layer draws dynamic instances only');
+}
+
 export class LayerCore {
   readonly bits: number;
   fovY: number;
@@ -213,8 +217,13 @@ export class LayerCore {
   refuseStatics(set: DynamicSet, merged: Uint32Array | null): void {
     const bits = set.visibility;
     if (merged?.some((b) => (b & this.bits) !== 0) || bits !== null && bits.some((b, i) => set.staticSlot[i] !== 0 && (b & this.bits) !== 0)) {
-      fail('createFirstPersonLayer: a static placement has a visibility bit of the layer; the layer draws dynamic instances only');
+      refuseStatic();
     }
+  }
+
+  /** The statics a scene edit adds, refused as at creation. */
+  refuseAdded(descs: readonly { readonly visibility?: number }[]): void {
+    if (descs.some((d) => ((d.visibility ?? 0) & this.bits) !== 0)) refuseStatic();
   }
 
   private bound(set: DynamicSet, h: number): void {

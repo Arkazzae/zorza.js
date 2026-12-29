@@ -111,8 +111,8 @@ const content = (): SceneContent => ({
 });
 
 /** A scene with a world crate and a weapon of the layer's bits, both before the camera. */
-async function populate(engine: Engine, material = 0) {
-  const scene = await engine.createScene(content(), { maxLights: 8 });
+async function populate(engine: Engine, material = 0, editable = false) {
+  const scene = await engine.createScene(content(), { maxLights: 8, editable });
   scene.add('crate').position.set(0, 0, -3);
   const gun = scene.add('gun', { visibility: 2, materials: [material] });
   gun.position.set(0.2, -0.2, -0.5);
@@ -352,6 +352,46 @@ test('destroying the scene frees what the layer made', async () => {
     const without = await empty(false);
     assert.deepEqual(await empty(true), without);
   });
+});
+
+test('WebGL 2 keeps no program, vertex array or framebuffer of a destroyed scene', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60 });
+  try {
+    engine.post.taa = true;
+    const live: number[] = [];
+    for (let k = 0; k < 4; k++) {
+      const { scene, camera } = await populate(engine);
+      await createFirstPersonLayer(scene, options);
+      for (let i = 0; i < 4; i++) { draw(engine, scene, camera); await new Promise((r) => setTimeout(r)); }
+      scene.destroy();
+      live.push(fake.live.size);
+    }
+    assert.equal(live[3], live[1], live.join());
+  } finally { engine.destroy(); }
+});
+
+test('a scene edit that places a static of the layer is refused, on both backends', async () => {
+  for (const backend of ['webgpu', 'webgl2'] as const) {
+    const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const canvas = fake?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas;
+    const engine = await createEngine(canvas, { backend, fixedDt: 1 / 60 });
+    try {
+      const { scene, camera } = await populate(engine, 0, true);
+      await createFirstPersonLayer(scene, options);
+      const commit = async (visibility: number): Promise<unknown> => {
+        const edit = scene.edit();
+        edit.addStatics([{ mesh: 0, position: [0, 1, -3], visibility }]);
+        let done = false, failed: unknown = null;
+        edit.commit().then(() => { done = true; }, (e: unknown) => { done = true; failed = e; });
+        for (let i = 0; i < 300 && !done; i++) { draw(engine, scene, camera); await new Promise((r) => setTimeout(r)); }
+        assert.ok(done, `${backend}: settled`);
+        return failed;
+      };
+      assert.match(String(await commit(2)), /a static placement has a visibility bit of the layer/, backend);
+      assert.equal(await commit(1), null, backend);
+    } finally { engine.destroy(); fake?.restore(); }
+  }
 });
 
 test('WebGL 2 draws the layer in its own depth range and rewrites it for the temporal resolve', async () => {
