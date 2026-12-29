@@ -8,6 +8,7 @@ import { createEngine, type Engine, type Scene, type SceneContent } from '../../
 import { createDecals } from '../../src/decals/index.ts';
 import { createFirstPersonLayer } from '../../src/first-person/index.ts';
 import { createUpscaler } from '../../src/render/upscale.ts';
+import { createWaters } from '../../src/water/index.ts';
 import { DECAL_DATA_BINDING } from '../../shaders/decals.wgsl.ts';
 import { layerToWorld, layerViewProjection, LayerCore } from '../../src/render/first-person-core.ts';
 import { MV_CURRENT, MV_PREVIOUS, TAA_MOVERS_VIEW } from '../../src/render/taa-math.ts';
@@ -362,6 +363,18 @@ test('a glass part of the layer splits the main pass it reads from, and a blende
       assert.ok(passes.includes('first person'));
     });
   }
+});
+
+test('glass of the layer reads a picture with the water in it, with no other glass in view', async () => {
+  await withEngine(async (engine, _fake, passes) => {
+    const { scene, camera } = await populate(engine, 2);
+    await createWaters(scene, [{ bounds: [-5, -8, 5, -1], height: -1 }]);
+    await createFirstPersonLayer(scene, options);
+    for (let i = 0; i < 2; i++) draw(engine, scene, camera);
+    passes.length = 0;
+    draw(engine, scene, camera);
+    assert.ok(passes.includes('water picture'), passes.join());
+  });
 });
 
 test('the layer is refused with a reason', async () => {

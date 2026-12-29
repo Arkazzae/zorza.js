@@ -172,6 +172,8 @@ export class WebGpuLayer {
     const glass = core.collect(dyn, scene.arena.geometry, frame, pass.lineMask);
     if (core.items === 0 && core.left === 0) return run(pass, encoder, world, vis, dyn, dynResources, t);
     const count = core.strip(dyn);
+    // A water takes the opaque picture again for the glass it finds in the draw list, which the layer's has just left.
+    if (glass) dyn.blendedGlassVisible = true;
     dyn.stores.write(STORE_ORDER, 0, dyn.drawOrder.buffer, 0, count * 4);
     this.upload();
     // The layer's glass reads the opaque colour, which only a split main pass makes. A medium splits it too: it is then
