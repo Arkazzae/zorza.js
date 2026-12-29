@@ -634,6 +634,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/gl/first-person.ts', why: 'the first-person layer on WebGL 2' },
   { path: 'src/render/first-person-shadow-core.ts', why: 'the shadows of a first-person layer: what both backends share, loaded with the first layer made with them' },
   { path: 'src/render/first-person-shadows.ts', why: 'the shadows of a first-person layer on WebGPU' },
+  { path: 'src/render/gl/first-person-shadows.ts', why: 'the shadows of a first-person layer on WebGL 2' },
   { path: 'shaders/first-person-shadow.wgsl.ts', why: 'the world\'s shadow at one place for a first-person layer' },
   { path: 'shaders/first-person-depth.wgsl.ts', why: 'the first-person layer\'s depth rewrite (zorzajs/first-person)' },
   { path: 'src/render/screen-chain-plan.ts', why: 'screen pass lists (SceneOptions.screen): the plan' },

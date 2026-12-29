@@ -29,7 +29,8 @@ fn worldShadow(light: Light, P: vec3f) -> f32 {
   let dist = length(toLight);
   if (dist >= light.posRange.w || dist < 1e-4) { return 1.0; }
   let L = toLight / dist;
-  return localShadow(light.info, P, L, L, toLight, dist);
+  // The kind alone: a lamp of another decay has its header's place above it.
+  return localShadow(vec4u(light.info.x & 255u, light.info.yzw), P, L, L, toLight, dist);
 }
 
 @compute @workgroup_size(64)

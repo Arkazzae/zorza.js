@@ -149,9 +149,9 @@ export async function createFirstPersonLayer(scene: Scene, options: FirstPersonO
     if (shadows !== undefined && !scene.destroyed) {
       const { shadowSettings } = await import('../render/first-person-shadow-core.ts');
       const settings = shadowSettings(shadows);
-      if (backend.backend !== 'webgpu') fail('createFirstPersonLayer: shadows are not on WebGL 2 yet');
-      const { createLayerShadows } = await import('../render/first-person-shadows.ts');
-      const own = await createLayerShadows((backend as WebGpuBackend).renderer, internal as unknown as RenderScene, settings);
+      const own = backend.backend === 'webgpu'
+        ? await (await import('../render/first-person-shadows.ts')).createLayerShadows((backend as WebGpuBackend).renderer, internal as unknown as RenderScene, settings)
+        : await (await import('../render/gl/first-person-shadows.ts')).createGlLayerShadows(backend as GlBackend, internal as unknown as GlRenderScene, settings);
       state.shadows = own;
       choices = own.state;
     }
