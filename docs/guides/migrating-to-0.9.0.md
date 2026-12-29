@@ -21,7 +21,8 @@ Most 0.8.2 projects run without a change. This page lists what a project of 0.8.
 | --- | --- |
 | `createWater(options)`, `water` of `createScene` | After `createScene`, `await createWaters(scene, [desc])` of [`zorzajs/water`](../reference/api/water.md). It takes a list. |
 | `Water`, `WaterOptions` of `zorzajs` | `Water` and `WaterDesc` of `zorzajs/water` |
-| `sky` of a water also colours the water itself | `sky` is only reflected, and defaults to the scene's environment. `scatter` colours the water. `sky: [0.32, 0.51, 0.74]` gives the old reflection. |
+| A water without a `sky` reflects a fixed blue | It reflects the scene's environment. `sky: [0.32, 0.51, 0.74]` gives the old reflection. |
+| `sky` of a water also colours the water itself | It is only reflected, and `scatter` colours the water. Set `scatter` to your `sky` times `[0.04, 0.23, 0.21]` to keep the old colour. |
 | Water covers glass, blended surfaces, particles and volumes | They are [drawn over the water](../reference/api/water.md). |
 | A light hook builds `LightHookIn` itself | The struct ends with [`index`, `kind` and `dist`](../reference/api/shaders-and-hooks.md#the-light-in-a-light-hook), so fill them too. |
 | `scene.add` of a mesh with vertex attributes that one static places, in a scene with hooks | The mesh is merged now. Set [`SceneOptions.keepMergedSources`](../reference/api/scene-options.md) to keep adding it. |
@@ -29,7 +30,7 @@ Most 0.8.2 projects run without a change. This page lists what a project of 0.8.
 | WebGL 2 draws a material that reads a second UV set the mesh lacks | It is refused, as on WebGPU. |
 | `engine.stats.shadowStaticRenders` on WebGL 2 counts the views whose statics changed | It counts every view drawn with its statics. `shadowDraws` shows whether there is more work. |
 | `createOrbit` takes a `NaN` option | The development copy [throws](../reference/api/camera-and-views.md#orbit-camera), also for a pose or speed that is not finite. |
-| An engine, scene or light option that does not exist is ignored | The development copy throws and names the closest option. The production copy still ignores it. |
+| An engine, scene or light option, or a material field given to `createApp3D`, that does not exist is ignored | The development copy throws and names the closest option. The production copy still ignores it. |
 | Two engines draw into one canvas | The development copy refuses the frames of the older one until the newer one is destroyed. |
 | A hook declares a function, constant or texture with a name of the engine's, such as `fragDepth`, `hookSharedOf`, `toneMap`, `fogFactor` or `prev` | `createScene` refuses the hook. Rename yours. |
 
