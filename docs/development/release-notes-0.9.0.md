@@ -8,37 +8,14 @@ Most of this is in new entries such as `zorzajs/occlusion` and `zorzajs/navigati
 
 ## What changes in your project
 
-Most 0.8.2 projects run without a change. Check these points when you upgrade.
+Most 0.8.2 projects run without a change. These points are the most likely to meet you. [Migrating to 0.9.0](../guides/migrating-to-0.9.0.md) lists all of them, with the changes of types, physics replays and WebGL 2.
 
-### Packs
-
-0.9.0 opens every older pack. Version 0.8 refuses three kinds of new ones:
-
-- A table of contents of 4 KiB or more is stored compressed. Pack with `--no-toc-compression`, or `compressToc: false`, for [readers before 0.9.0](../reference/pack-format.md).
-- A pack built with a [library](../reference/api/packer.md#shared-libraries) leaves its shared images there.
-- A mesh attribute in a [compact format](../reference/api/shaders-and-hooks.md#compact-attribute-formats) is stored in that format. The packer uses `unorm8x4` for attributes of two or more normalized bytes.
-
-### Pictures
-
-- **Shadows of surface hooks.** A material hook without `fn vertex` casts shadows. In 0.8 it cast none unless you asked. Set [`castShadows: false`](../reference/api/shaders-and-hooks.md) on the hook to keep the old picture.
-- **Occlusion maps.** A [separate occlusion map](../guides/materials.md#separate-occlusion-maps) is drawn. 0.8 dropped it with a warning. Pack the model again to get it.
-- **Direct output.** When you switch `engine.post.directOutput` on in a running scene, the first frames still take the HDR way while the pipelines compile.
-
-### Code
-
-- **Water.** `createWater` and the `water` field of `createScene` are gone. Call [`createWaters`](../reference/api/water.md) of `zorzajs/water` after `createScene`. It reflects the scene's environment unless you give it a `sky`.
-- **Light hooks.** `LightHookIn` ends with [`index`, `kind` and `dist`](../reference/api/shaders-and-hooks.md). A hook that builds the struct itself must fill them.
-- **Statics with vertex attributes.** In a scene with hooks, their meshes merge like other statics. `scene.add` of a mesh whose every placement was merged needs [`SceneOptions.keepMergedSources`](../guides/migrating-to-0.8.0.md).
-- **Second UV set.** WebGL 2 refuses a material that reads a second UV set the mesh lacks, as WebGPU does.
-- **Types.** Several unions have new members, such as `AlphaMode` and `MotionDesc`. The [migration tables](../guides/migrating-to-0.8.0.md) list each one.
-
-### Physics replays
-
-Bodies no longer fall through or stay awake on uneven triangle meshes, and a hull whose origin lies outside it collides where it is drawn. A replay of a world with triangle meshes or such hulls therefore differs from 0.8.2. The replays of the other worlds are the same.
-
-### WebGL 2 on phones
-
-The 3D engine starts with [6 fragment texture units](../start/requirements.md#texture-units-on-webgl-2). 0.8.2 needed 16, so it failed on phones that offer 13. Where a material wants more maps than fit, the engine leaves some out in a fixed order and reports them once for each scene through `onError`.
+- **Water.** `createWater` and the `water` field of `createScene` are gone. Await [`createWaters`](../reference/api/water.md) of `zorzajs/water` after `createScene`.
+- **Shadows of surface hooks.** A material hook without `fn vertex` casts shadows. Set [`castShadows: false`](../reference/api/shaders-and-hooks.md#portable-shader-hooks) to keep the old picture.
+- **Vertex hooks.** `uv` is now the one a surface hook gets, [placed and offset](../reference/api/shaders-and-hooks.md#portable-shader-hooks). Remove a hook's own correction for that.
+- **Lit particles.** A `lit` kind takes [lamps and the irradiance grid](../reference/api/particles.md#lit-particles), and a casting sun shadows it. Smoke beside a lamp gets brighter.
+- **Occlusion maps.** A [separate occlusion map](../guides/materials.md#separate-occlusion-maps) is drawn, also from old packs, so corners get darker.
+- **Packs.** 0.9.0 opens every older pack. Do not ship a pack made with 0.9.0 to a game on 0.8: [it refuses or misreads much of what is new](../guides/migrating-to-0.9.0.md#packs).
 
 ## Large levels
 

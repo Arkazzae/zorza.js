@@ -1,0 +1,70 @@
+# Migrating to 0.9.0
+
+Most 0.8.2 projects run without a change. This page lists what a project of 0.8.2 can notice, and what to do about it. Coming from 0.7.2, read [Migrating to 0.8.0](migrating-to-0.8.0.md) first.
+
+## Pictures
+
+| 0.8.2 | 0.9.0 |
+| --- | --- |
+| A material hook without `fn vertex` casts no shadow unless asked | It casts. [`castShadows: false`](../reference/api/shaders-and-hooks.md#portable-shader-hooks) on the hook keeps the old picture. |
+| A vertex hook's `uv` is the stored value from 0 to 1 | It is the [`uv` a surface hook gets](../reference/api/shaders-and-hooks.md#portable-shader-hooks), placed and offset. Remove a hook's own correction for that. |
+| A `lit` particle takes the ambient light and the sun | It also takes [point and spot lights and the irradiance grid](../reference/api/particles.md#lit-particles), and a casting sun shadows it. The emitter's `lightMask` chooses its lights. |
+| A separate occlusion map is left out, with a warning | It is [drawn](materials.md#separate-occlusion-maps), also from old packs. If a warning names a UV set the pack lacks, pack the model again. |
+| A material with a hook, glass or shader definition, from a pack that holds a separate occlusion map | The material is drawn without the map, and the scene reports it once. |
+| A model loses sheen, anisotropy, iridescence, diffuse roughness and clips of factors, lights or cameras | A model loaded with `loadGlb`, or packed again, [keeps them](../reference/gltf-support.md), so it looks and moves closer to its glTF. |
+
+## Code
+
+| 0.8.2 | 0.9.0 |
+| --- | --- |
+| `createWater(options)`, `water` of `createScene` | After `createScene`, `await createWaters(scene, [desc])` of [`zorzajs/water`](../reference/api/water.md). It takes a list. |
+| `Water`, `WaterOptions` of `zorzajs` | `Water` and `WaterDesc` of `zorzajs/water` |
+| `sky` of a water also colours the water itself | `sky` is only reflected, and defaults to the scene's environment. `scatter` colours the water. `sky: [0.32, 0.51, 0.74]` gives the old reflection. |
+| Water covers glass, blended surfaces, particles and volumes | They are [drawn over the water](../reference/api/water.md). |
+| A light hook builds `LightHookIn` itself | The struct ends with [`index`, `kind` and `dist`](../reference/api/shaders-and-hooks.md#the-light-in-a-light-hook), so fill them too. |
+| `scene.add` of a mesh whose placements are all static, in a scene with hooks and vertex attributes | Such meshes now merge. Set [`SceneOptions.keepMergedSources`](../reference/api/scene-options.md) to keep adding them. |
+| An edit adds or replaces a mesh with `stretch: true` | The [edit throws](../reference/api/scene.md). Give the mesh to `createScene`, or leave `stretch` off. |
+| WebGL 2 draws a material that reads a second UV set the mesh lacks | It is refused, as on WebGPU. |
+| `createOrbit` takes a `NaN` option | The development copy [throws](../reference/api/camera-and-views.md#orbit-camera), also for a pose or speed that is not finite. |
+
+## Types
+
+These unions have new members. Add a case where your `switch` must name each one.
+
+| Type | New in 0.9.0 |
+| --- | --- |
+| `AlphaMode` | `'multiply'`, `'premultiplied'` |
+| `MotionDesc` | [directional 2D blends](animation.md#blend-movement-from-two-axes) |
+| `ClipMotionDesc.reference` | `'none'` |
+| `TextureDesc`, `EditTextureDesc` | [3D and 2D-array textures](../reference/api/texels.md) |
+| `SecondaryUvSlot`, `MaterialDesc.secondaryUv` | `'occlusion'`, `'bump'` |
+| `pick` of `MeshDesc`, `MeshInput`, `BakedMeshInput` | `'posed'` |
+| `IrradianceGridSource`, `IrradianceGridChange` | [probe boxes](../reference/api/probe-boxes.md) |
+| `TextureMimeType` of `zorzajs/asset` | `'image/avif'` |
+| `TextureUsage` of `zorzajs/asset` | the maps of the new material lobes and bump, and `'data'` |
+
+## Packs
+
+0.9.0 opens every older pack. Do not ship a pack made with 0.9.0 to a game on 0.8, which refuses much of what is new in the format.
+
+| A 0.9.0 pack with | A game on 0.8 |
+| --- | --- |
+| a table of contents of 4 KiB or more, stored compressed | refuses it. Pack with `--no-toc-compression`, or [`compressToc: false`](../reference/pack-format.md). |
+| a [library](../reference/api/packer.md#shared-libraries), a [compact attribute](../reference/api/shaders-and-hooks.md#compact-attribute-formats), an AVIF image or a map of a new lobe or bump | refuses it |
+| a clip that moves only a factor, a light, a camera or a visibility | refuses it |
+| `sharedGeometry` | opens it, but shows each repeated model once |
+
+The packer uses `unorm8x4` for attributes of two or more normalized bytes.
+
+## Physics replays
+
+Hulls whose origin lies outside them no longer fall through triangle meshes, and boxes and hulls come to rest on uneven ground.
+
+A replay differs from 0.8.2 in a world with a triangle mesh, a heightfield, or a hull whose origin is not at its centre. The replays of the other worlds are the same.
+
+## Running
+
+| 0.8.2 | 0.9.0 |
+| --- | --- |
+| The 3D engine on WebGL 2 needs 16 fragment texture units | It starts with [6](../start/requirements.md#texture-units-on-webgl-2). Maps that do not fit are left out in a fixed order and reported through `onError`. |
+| `engine.post.directOutput = true` in a running scene | The first frames still take the HDR way while the pipelines compile. |

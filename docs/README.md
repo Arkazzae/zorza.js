@@ -78,6 +78,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Route finding](guides/navigation.md) | Where a navigation mesh comes from, and a character that walks to a goal (experimental) |
 | [Cloth](guides/cloth.md) | Curtains, flags and coats that hang, swing and give way to the player |
 | [Coming from three.js](guides/coming-from-three.md) | Class and workflow mapping from three.js |
+| [Migrating to 0.9.0](guides/migrating-to-0.9.0.md) | What a project of 0.8.2 can notice: pictures, code, types, packs and replays |
 | [Migrating to 0.8.0](guides/migrating-to-0.8.0.md) | The calls of 0.7.2 that changed or moved, module by module, with the calls that replace them |
 | [Restrictive embeds](guides/restrictive-embeds.md) | Opaque-origin iframes, strict CSP, range-free loading, sandbox testing |
 | [Performance rules](guides/performance.md) | Allocation-free update code, per-feature cost model, key stats |
