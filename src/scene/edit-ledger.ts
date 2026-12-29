@@ -202,14 +202,21 @@ export function addMeshes(l: EditLedger, first: number, descs: readonly MeshDesc
     if (d === null || typeof d !== 'object') fail(`${where}: not a mesh description`);
     if (!Array.isArray(d.submeshes) || d.submeshes.length === 0) fail(`${where}: no submeshes`);
     for (const [s, sm] of d.submeshes.entries()) liveMaterial(l, sm?.material, `${where} submesh ${s}`, ctx);
+    checkNoStretch(d, where);
     ctx.checks?.mesh?.(d, i, l.materials.length);
   }
   for (const [k, d] of descs.entries()) placeMesh(l, first + k, d, owners);
 }
 
+/** The stretch twins of a mesh are made at createScene only, so one an edit brought could not be scaled per axis. */
+function checkNoStretch(desc: MeshDesc, where: string): void {
+  if (desc.stretch === true) fail(`${where} has stretch: true, which an edit does not add yet; give the scene the mesh at createScene, or leave stretch off`);
+}
+
 export function replaceMesh(l: EditLedger, index: number, desc: MeshDesc, ctx: LedgerContext): void {
   const old = liveMesh(l, index, 'replaceMesh', ctx), where = `replaceMesh: mesh ${index} (${describeName(old.desc)})`;
   checkKeeps(old, desc, where);
+  if (old.desc.stretch !== true) checkNoStretch(desc, where);
   ctx.checks?.mesh?.(desc, index, l.materials.length);
   l.meshes[index] = { ...old, desc, mutable: (desc as EditMeshDesc).mutable === true };
 }
