@@ -43,6 +43,7 @@ import {
   FEATURE_THICKNESS_MAP,
   FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialFeatures2, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialOptions, materialSamplerState, needsMaterialOptions, samplerKey, type MaterialHook, type MaterialSet,
   type MaterialTables, type SamplerState,
+  type ExtensionTextures,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
 import { forwardVariantsFor, type FeatureTable, hookTools, usesGeometryHooks, planStretch, variantHook } from '../forward-variants.ts';
@@ -226,6 +227,8 @@ export interface GlRenderScene {
    * refuses the edit.
    */
   moveUnits?: (where: string, added: readonly GlMaterialGroup[], addedHooks: readonly number[]) => void;
+  /** Set by the same: what those entries take of a fragment stage's textures. */
+  extensionTextures?: ExtensionTextures;
   /** Set with what holds texture units: binds their textures again, for draws after a pass that bound over them. */
   rebind?: () => void;
   /** Set by createReflectionProbes (zorzajs/reflection-probes): binds its textures before the draws. */

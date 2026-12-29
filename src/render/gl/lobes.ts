@@ -66,10 +66,10 @@ interface Reporter { readonly onError: ((message: string) => void) | null }
  */
 export function fitGlStates<M extends ResolvedMaterial>(
   materials: readonly M[], first: number, where: string, reporter: Reporter, fog: FogSpace | null, glassFallback: boolean,
-  custom: boolean, volumes: boolean, gl: WebGL2RenderingContext,
+  custom: boolean, volumes: boolean, gl: WebGL2RenderingContext, held = 0,
 ): M[] {
-  // A lost context reads every limit as 0.
-  const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number || Infinity;
+  // A lost context reads every limit as 0. `held`: what decals and probes take of the stage.
+  const limit = (gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number || Infinity) - held;
   const reduced: string[] = [];
   const fitted = fitStateMaps(materials, m => (declaresStates(m) ? glTextures(m, fog, glassFallback, custom, volumes) : 0), limit, first,
     (i, m, fields) => reduced.push(`material ${i} (${m.name}) without ${fields.join(', ')}`));
@@ -112,7 +112,7 @@ export function glTextures(m: MaterialDesc, fog: FogSpace | null, glassFallback:
  */
 export function fitGlLobes<M extends ResolvedMaterial>(
   materials: readonly M[], textureCount: number, fog: FogSpace | null, glassFallback: boolean, custom: boolean, volumes: boolean,
-  gl: WebGL2RenderingContext, first = 0,
+  gl: WebGL2RenderingContext, first = 0, held = 0,
 ): M[] {
-  return fitLobes(materials, textureCount, m => glTextures(m, fog, glassFallback, custom, volumes), gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number, first);
+  return fitLobes(materials, textureCount, m => glTextures(m, fog, glassFallback, custom, volumes), (gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number) - held, first);
 }

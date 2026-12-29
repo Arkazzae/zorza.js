@@ -12,7 +12,7 @@ import {
 import type { FrameTime } from '../render/backend.ts';
 import type { GlParticleHost } from '../render/gl/renderer.ts';
 import type { GlRenderScene } from '../render/gl/scene.ts';
-import { DECAL_HOLDER, holdUnits, pointUnits } from '../render/gl/free-units.ts';
+import { DECAL_HOLDER, checkRoom, holdUnits, pointUnits } from '../render/gl/free-units.ts';
 import { joinSceneLine } from '../render/scene-line.ts';
 import { DECAL_DATA_UNIFORM, DECAL_DATA_WIDTH, DECAL_MAPS_UNIFORM, decalsGlsl } from '../../shaders/gl/decals.glsl.ts';
 import type { DecalTextures } from './images.ts';
@@ -55,6 +55,7 @@ export async function attachGlDecals(host: GlParticleHost, scene: GlRenderScene,
 
 async function attachNow(host: GlParticleHost, scene: GlRenderScene, time: FrameTime, pool: DecalPool, textures: DecalTextures): Promise<void> {
   const { programs, features, record } = host, gl = record.gl;
+  checkRoom(gl, scene, programs.hooks.list, 'the decals', 'createDecals');
   editTexts(programs);
 
   const variants: number[] = [];

@@ -63,7 +63,9 @@ A capture costs more than filling the probe: it draws the scene six times and fi
 
 A pixel reads its cell's list, tests the listed boxes and reads each box that takes part: one inside a room, two in a doorway. A rough pixel reads two levels of each.
 
-WebGL 2 uses two more texture units. Where a material of the scene leaves too few, the call is refused with the count. WebGL 2 also needs `EXT_color_buffer_float`.
+The probes add one texture to every surface on WebGPU, and two on WebGL 2. Where a material of the scene leaves too few, the call is refused by the material's name, before anything is made.
+
+A material that a scene edit adds gives up its occlusion and bump maps first, and the edit is refused if that is not enough. WebGL 2 also needs `EXT_color_buffer_float`.
 
 ## Limits
 

@@ -11,13 +11,12 @@ import { COUNT_NONE, record } from '../gpu/resources.ts';
 import { createGlTexture } from '../gpu/resources-gl.ts';
 import { glBakedMaps } from '../render/gl/environment-bake.ts';
 import {
-  dropVariants, ensureVariant, finishVariants, fragmentSamplers, GL_IRRADIANCE_GRID, hookSamplers, GL_REFLECTIONS, glVariantTable, planVariant, startVariants,
+  dropVariants, ensureVariant, finishVariants, GL_REFLECTIONS, glVariantTable, startVariants,
   type GlPrograms,
 } from '../render/gl/programs.ts';
-import type { FeatureTable } from '../render/forward-variants.ts';
 import type { GlBackend } from '../render/gl/renderer.ts';
 import type { GlRenderScene } from '../render/gl/scene.ts';
-import { holdUnits, pointUnits, PROBE_HOLDER } from '../render/gl/free-units.ts';
+import { checkRoom, holdUnits, pointUnits, PROBE_HOLDER } from '../render/gl/free-units.ts';
 import { joinSceneLine } from '../render/scene-line.ts';
 import type { Environment } from '../render/environments.ts';
 import {
@@ -27,19 +26,6 @@ import {
 import type { ReflectionAttach, ReflectionHalf } from './create.ts';
 import { fillLod, fillTaps } from './fill.ts';
 import { reflectionLevels } from './set.ts';
-
-/** Refused by name where a variant of the scene would declare more fragment samplers than a stage takes. */
-function checkSamplers(programs: GlPrograms, features: FeatureTable, scene: GlRenderScene, variants: readonly number[], limit: number): void {
-  for (const v of variants) {
-    const { forward, hook } = planVariant(programs, features, v, 'createReflectionProbes', scene.environment.ggx, scene.forwardMode | GL_REFLECTIONS);
-    // The irradiance grid's sampler is not in the count: the grid adds it beside (render/gl/irradiance-grid.ts).
-    const grid = (forward.irradianceGrid! & GL_IRRADIANCE_GRID) !== 0 ? 1 : 0;
-    const taken = fragmentSamplers(forward, hookSamplers(hook)) + grid;
-    if (taken > limit) {
-      fail(`createReflectionProbes: probes add 2 fragment texture units, and a material of the scene would then take ${taken} of this WebGL 2 context's ${limit}`);
-    }
-  }
-}
 
 const edited = new WeakSet<GlPrograms>();
 
@@ -81,7 +67,7 @@ async function attachNow(backend: GlBackend, scene: GlRenderScene, attach: Refle
   }
   const variants: number[] = [];
   scene.variants.forEach((_, v) => variants.push(v));
-  checkSamplers(programs, features, scene, variants, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number);
+  checkRoom(gl, scene, programs.hooks.list, 'the reflection probes', 'createReflectionProbes');
   editTexts(programs);
 
   const mode = scene.forwardMode | GL_REFLECTIONS, custom = scene.environment.ggx;

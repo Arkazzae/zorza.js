@@ -610,7 +610,7 @@ export interface MaterialSet<P = unknown, G = unknown> {
 
 /** What the frame extensions of a scene (zorzajs/decals, zorzajs/reflection-probes) take of a stage's textures. */
 export interface ExtensionTextures {
-  /** Textures they add to every surface. */
+  /** Textures they add to a surface's stage: the most, where a kind of surface takes fewer. */
   readonly count: number;
   /** Fails, naming the material, where one of an edit's (`slots` of `tables`, the first of them material `first`) does not fit. */
   check(tables: MaterialTables, slots: readonly number[], first: number): void;

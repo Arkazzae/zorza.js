@@ -1,5 +1,5 @@
-// What zorzajs/decals and zorzajs/reflection-probes add to every surface's textures, against what a stage takes (16
-// on the fake device): createDecals and createReflectionProbes refuse by the
+// What zorzajs/decals and zorzajs/reflection-probes add to every surface's textures (one each on WebGPU, two on WebGL 2),
+// against the 16 a stage takes: createDecals and createReflectionProbes refuse by the
 // material's name before anything is made, and a scene edit gives up occlusion and bump maps or refuses, the scene
 // as it was.
 
@@ -11,7 +11,9 @@ import { createDecals } from '../../src/decals/index.ts';
 import { createEngine, lookAt, type Engine, type MaterialDesc, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import type { HookDesc } from '../../src/render/hooks.ts';
 import { createReflectionProbes } from '../../src/reflection-probes/index.ts';
+import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { preprocess, samplersOf } from './glsl-text.ts';
 
 const corners = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], uvs = [0, 1, 1, 1, 1, 0, 0, 0];
 const quad = buildMesh({ name: 'quad', positions: corners, uvs, indices: [0, 1, 2, 0, 2, 3] });
@@ -69,7 +71,7 @@ async function withScene(materials: MaterialDesc[], run: (rig: Rig) => Promise<v
 }
 
 /** Adds `material` and a static of it by an edit, frames running until it is published or refused. */
-async function add(rig: Rig, material: MaterialDesc): Promise<void> {
+async function add(rig: Pick<Rig, 'scene' | 'frames'>, material: MaterialDesc): Promise<void> {
   const edit = rig.scene.edit(), slot = edit.addMaterials([material]) as unknown as number;
   edit.addStatics([{ mesh: 0, materials: [slot], position: [1, 0, 0] }]);
   let state: 'open' | 'done' | 'failed' = 'open';
@@ -121,4 +123,83 @@ test('webgpu: decals are refused where volumetric glass leaves them no texture',
   await withScene([{ name: 'plain' }, glass], async (rig) => {
     await assert.rejects(createDecals(rig.scene, marks), /material 1 \(pane\) would sample 17 textures with the decals/);
   }, { volumes: [volume] });
+});
+
+interface GlRig {
+  readonly fake: FakeGl;
+  readonly engine: Engine;
+  readonly scene: Scene;
+  readonly reports: string[];
+  frames(): Promise<void>;
+}
+
+async function withGlScene(materials: MaterialDesc[], run: (rig: GlRig) => Promise<void>): Promise<void> {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] }), reports: string[] = [];
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', onError: (message) => { reports.push(message); } });
+  const scene = await engine.createScene(
+    { meshes: [quad], textures, materials, statics: materials.map((_, m) => ({ mesh: 0, materials: [m] })), lights: [{ kind: 'directional', direction: [0, -1, -1] }] },
+    { editable: true, hooks: [hook(2), hook(3), hook(4), hook(5)] },
+  );
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  let time = 0;
+  const frames = async (): Promise<void> => {
+    for (let k = 0; k < 3; k++) { engine.frame(scene, camera, time += 16); await turn(); }
+  };
+  await frames();
+  await run({ fake, engine, scene, reports, frames });
+  await frames();
+  assert.equal(engine.stats.lateCompiles, 0);
+  scene.destroy();
+  engine.destroy();
+}
+
+/** The most samplers a fragment stage of any program given so far declares. */
+const declared = (fake: FakeGl): number => {
+  const sources = new Map(fake.named('shaderSource').map((c) => [c[1], c[2] as string]));
+  return Math.max(...fake.named('attachShader').map(([, , shader]) => sources.get(shader)!)
+    .filter((text) => text.includes('Surface s')).map((text) => samplersOf(preprocess(text)).length));
+};
+
+/** What a call made: none of it where it is refused first. */
+const glMade = (fake: FakeGl): number => fake.named('shaderSource').length + fake.named('createTexture').length;
+
+test('webgl2: createDecals and createReflectionProbes refuse by name before anything is made', async () => {
+  // 12 textures of the engine's and 3 of the hook's: two more are one too many.
+  await withGlScene([{ name: 'plain' }, hooked(3)], async (rig) => {
+    const before = glMade(rig.fake);
+    await assert.rejects(createDecals(rig.scene, marks), /createDecals: material 1 \(hook of 3\) would sample 17 textures with the decals, more than the 16/);
+    await assert.rejects(createReflectionProbes(rig.scene, probeSet), /createReflectionProbes: material 1 \(hook of 3\) would sample 17 textures with the reflection probes/);
+    assert.equal(glMade(rig.fake), before);
+  });
+});
+
+test('webgl2: the probes of a scene with decals count both', async () => {
+  await withGlScene([{ name: 'plain' }, hooked(2)], async (rig) => {
+    await createDecals(rig.scene, marks);
+    await assert.rejects(createReflectionProbes(rig.scene, probeSet), /material 1 \(hook of 2\) would sample 18 textures with the decals and the reflection probes/);
+    assert.ok(declared(rig.fake) <= 16);
+  });
+});
+
+test('webgl2: a scene edit beside decals and probes gives up occlusion and bump, or refuses with the scene as it was', async () => {
+  await withGlScene([{ name: 'plain' }], async (rig) => {
+    await createDecals(rig.scene, marks);
+    await createReflectionProbes(rig.scene, probeSet);
+    // 14 textures with its two maps, against the 12 that decals and probes leave.
+    await add(rig, { name: 'layered', ...maps, occlusion: { texture: 2 }, bump: { texture: 2, factor: 0.01 } });
+    assert.match(rig.reports.join('\n'), /scene edit: .* draws material 1 \(layered\) without occlusion, bump/);
+    const before = glMade(rig.fake);
+    await assert.rejects(add(rig, hooked(2)), /scene edit: material 2 \(hook of 2\) would sample 18 textures with the decals and the reflection probes/);
+    assert.equal(glMade(rig.fake), before);
+    await add(rig, { name: 'another', ...maps });
+    assert.ok(declared(rig.fake) <= 16);
+  });
+});
+
+test('webgl2: a blended material takes no decals, so decals leave its textures alone', async () => {
+  await withGlScene([{ name: 'plain' }, { ...hooked(3), alphaMode: 'blend', alpha: 0.5 }], async (rig) => {
+    await createDecals(rig.scene, marks);
+    await assert.rejects(createReflectionProbes(rig.scene, probeSet), /would sample 17 textures with the reflection probes, more than the 16/);
+  });
 });
