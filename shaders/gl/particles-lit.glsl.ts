@@ -8,6 +8,39 @@ import { editText } from '../edit-text.ts';
 
 const WRAP = 0.5 / Math.PI;
 
+// particles-lit.wgsl.ts sunTap and sunShadow.
+const SUN = `
+float sunTap(uint view, vec3 q, vec3 L) {
+  vec4 par = frame.shadowParams[view];
+  vec4 clip = frame.shadowMatrices[view] * vec4(q + L * ((par.z + par.w) * par.y), 1.0);
+  vec3 coord = clip.xyz / clip.w;
+  vec4 rect = frame.shadowRects[view];
+  return texture(shadowAtlas, vec4(clamp(coord.xy, rect.xy, rect.zw), par.x, coord.z));
+}
+
+float sunShadow(uint first, vec3 q, vec3 L) {
+  float depth = -(frame.view * vec4(q, 1.0)).z;
+  uint count = uint(frame.cascadeInfo.x);
+  uint i = 0u;
+  for (; i < count; i++) {
+    if (depth < frame.cascadeSplits[i]) { break; }
+  }
+  if (i >= count) { return 1.0; }
+  float s = sunTap(first + i, q, L);
+  float start = frame.cascadeInfo.z;
+  if (i > 0u) { start = frame.cascadeSplits[i - 1u]; }
+  float end = frame.cascadeSplits[i];
+  float band = max((end - start) * frame.cascadeInfo.y, 1e-4);
+  float w = (depth - (end - band)) / band;
+  if (w > 0.0) {
+    float next = 1.0;
+    if (i + 1u < count) { next = sunTap(first + i + 1u, q, L); }
+    s = mix(s, next, w);
+  }
+  return s;
+}
+`;
+
 const VARYINGS = (q: 'in' | 'out'): string => `${q} vec3 v_fill;
 ${q} vec3 v_lampX;
 ${q} vec3 v_lampY;
@@ -15,6 +48,9 @@ ${q} vec3 v_lampZ;
 // The irradiance grid: E/π and the share of the ambient cube it replaces.
 ${q} vec4 v_grid;
 uniform highp uint lightMask;
+`;
+const SUN_VARYING = (q: 'in' | 'out'): string => `// How much of the sun reaches this corner.
+${q} float v_sunLit;
 `;
 
 const LAMPS = `
@@ -84,10 +120,13 @@ void particleLamps(vec3 q) {
 }
 `;
 
-/** A lit kind's vertex stage with the lamps and, with `grid` (irradiance-grid.glsl.ts functions, or ''), the grid. */
-export function particleLampVertexGlsl(vertex: string, grid: string): string {
+/**
+ * A lit kind's vertex stage with the lamps, with `grid` (irradiance-grid.glsl.ts functions, or '') the grid, and with
+ * `sun` the shadow of a casting sun.
+ */
+export function particleLampVertexGlsl(vertex: string, grid: string, sun: boolean): string {
   return editText(vertex, [
-    ['\nvoid dead() {', `\n${VARYINGS('out')}${LAMPS}${grid}\nvoid dead() {`, 1],
+    ['\nvoid dead() {', `\n${VARYINGS('out')}${sun ? SUN_VARYING('out') : ''}${LAMPS}${sun ? SUN : ''}${grid}\nvoid dead() {`, 1],
     ['  v_normal = normalize(v + (dl > 1e-9 ? d / dl : vec3(0.0)));\n', `  v_normal = normalize(v + (dl > 1e-9 ? d / dl : vec3(0.0)));
   vec3 q_ = lampPoint(m.pos);
   v_fill = vec3(0.0);
@@ -95,21 +134,28 @@ export function particleLampVertexGlsl(vertex: string, grid: string): string {
   v_lampY = vec3(0.0);
   v_lampZ = vec3(0.0);
   particleLamps(q_);
-  v_grid = ${grid === '' ? 'vec4(0.0)' : 'gridDiffuse(q_, v, vec3(0.0))'};
+  v_grid = ${grid === '' ? 'vec4(0.0)' : 'gridDiffuse(q_, v, vec3(0.0))'};${sun ? `
+  v_sunLit = 1.0;
+  if (frame.directional.x > 0u) {
+    Light caster = readLight(frame.directional.y);
+    if (caster.info.z != 0u && (caster.info.w & lightMask) != 0u) {
+      v_sunLit = sunShadow(caster.info.z - 1u, world, -caster.dir.xyz);
+    }
+  }` : ''}
 `, 1],
   ], 'lit particles vertex');
 }
 
 /** A lit kind's fragment stage, over particles.glsl.ts's. */
-export function particleLampFragmentGlsl(fragment: string): string {
+export function particleLampFragmentGlsl(fragment: string, sun: boolean): string {
   return editText(fragment, [
-    ['\nfloat layerScale(uint layer) {', `\n${VARYINGS('in')}\nfloat layerScale(uint layer) {`, 1],
+    ['\nfloat layerScale(uint layer) {', `\n${VARYINGS('in')}${sun ? SUN_VARYING('in') : ''}\nfloat layerScale(uint layer) {`, 1],
     ['    light += textureLod(ambientCube, n, 0.0).rgb;\n  }\n', `    light += textureLod(ambientCube, n, 0.0).rgb * (1.0 - v_grid.a);
   }
   light += v_grid.rgb + max(v_fill + v_lampX * n.x + v_lampY * n.y + v_lampZ * n.z, vec3(0.0));
 `, 1],
     ['    Light sun = readLight(frame.directional.y);\n', `    Light sun = readLight(frame.directional.y);
-    if ((sun.info.w & lightMask) == 0u) { sun.color = vec4(0.0); }
+    if ((sun.info.w & lightMask) == 0u) { sun.color = vec4(0.0); }${sun ? '\n    sun.color.rgb *= v_sunLit;' : ''}
 `, 1],
   ], 'lit particles fragment');
 }

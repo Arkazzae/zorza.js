@@ -123,8 +123,48 @@ fn particleLamps(q: vec3f, mask: u32) -> Lamps {
 }
 `;
 
-/** The lit module: with `grid` (irradiance-grid.wgsl.ts functions, or '') the scene's irradiance grid too. */
-export function particlesLitWgsl(grid = ''): string {
+// The sun's cascades, for a scene whose sun casts: forward.wgsl.ts cascadeShadow with one comparison sample a
+// cascade in place of its filter. A particle has no surface normal, so the point moves towards the sun by both biases
+// of the cascade, as for a lamp.
+const SUN = /* wgsl */ `
+fn sunTap(view: u32, q: vec3f, L: vec3f) -> f32 {
+  let par = frame.shadowParams[view];
+  let clip = frame.shadowMatrices[view] * vec4f(q + L * ((par.z + par.w) * par.y), 1.0);
+  let coord = clip.xyz / clip.w;
+  let rect = frame.shadowRects[view];
+  return textureSampleCompareLevel(shadowAtlas, shadowSampler, clamp(coord.xy, rect.xy, rect.zw), i32(par.x), coord.z);
+}
+
+// The cascade by view depth, faded into the next over its last part, the last one out to lit; past it, lit.
+fn sunShadow(first: u32, q: vec3f, L: vec3f) -> f32 {
+  let depth = -(frame.view * vec4f(q, 1.0)).z;
+  let count = u32(frame.cascadeInfo.x);
+  var i = 0u;
+  loop {
+    if (i >= count) { return 1.0; }
+    if (depth < frame.cascadeSplits[i]) { break; }
+    i++;
+  }
+  var s = sunTap(first + i, q, L);
+  var start = frame.cascadeInfo.z;
+  if (i > 0u) { start = frame.cascadeSplits[i - 1u]; }
+  let end = frame.cascadeSplits[i];
+  let band = max((end - start) * frame.cascadeInfo.y, 1e-4);
+  let w = (depth - (end - band)) / band;
+  if (w > 0.0) {
+    var next = 1.0;
+    if (i + 1u < count) { next = sunTap(first + i + 1u, q, L); }
+    s = mix(s, next, w);
+  }
+  return s;
+}
+`;
+
+/**
+ * The lit module: with `grid` (irradiance-grid.wgsl.ts functions, or '') the scene's irradiance grid too, and with
+ * `sun` the shadow of a casting sun, read at each corner.
+ */
+export function particlesLitWgsl(grid = '', sun = false): string {
   const declarations = bindingsWgsl(0, LAMP_BINDINGS) + bindingsWgsl(1, [PARTICLE_MASK_BINDING]);
   return editText(particlesWgsl, [
     ['  @location(3) normal: vec3f,\n}', `  @location(3) normal: vec3f,
@@ -134,9 +174,11 @@ export function particlesLitWgsl(grid = ''): string {
   @location(7) lampZ: vec3f,
   // The irradiance grid: E/π and the share of the ambient cube it replaces.
   @location(8) grid: vec4f,
-  @location(9) @interpolate(flat) mask: u32,
+  @location(9) @interpolate(flat) mask: u32,${sun ? `
+  // How much of the sun reaches this corner.
+  @location(10) sunLit: f32,` : ''}
 }`, 1],
-    ['@vertex\n', `${declarations}${LAMPS}${grid}\n@vertex\n`, 1],
+    ['@vertex\n', `${declarations}${LAMPS}${sun ? SUN : ''}${grid}\n@vertex\n`, 1],
     ['    out.normal = normalize(v + select(vec3f(0.0), d / dl, dl > 1e-9));\n', `    out.normal = normalize(v + select(vec3f(0.0), d / dl, dl > 1e-9));
     out.mask = emitterMasks[slot];
     let q = lampPoint(m.pos);
@@ -144,14 +186,21 @@ export function particlesLitWgsl(grid = ''): string {
     out.fill = lamps.fill;
     out.lampX = lamps.x;
     out.lampY = lamps.y;
-    out.lampZ = lamps.z;${grid === '' ? '' : '\n    out.grid = gridDiffuse(q, v, vec3f(0.0));'}
+    out.lampZ = lamps.z;${grid === '' ? '' : '\n    out.grid = gridDiffuse(q, v, vec3f(0.0));'}${sun ? `
+    out.sunLit = 1.0;
+    if (frame.directional.x > 0u) {
+      let caster = lights[frame.directional.y];
+      if (caster.info.z != 0u && (caster.info.w & out.mask) != 0u) {
+        out.sunLit = sunShadow(caster.info.z - 1u, world, -caster.dir.xyz);
+      }
+    }` : ''}
 `, 1],
     ['      light += textureSampleLevel(ambientCube, envSampler, n, 0.0).rgb;\n    }\n', `      light += textureSampleLevel(ambientCube, envSampler, n, 0.0).rgb * (1.0 - in.grid.a);
     }
     light += in.grid.rgb + max(in.fill + in.lampX * n.x + in.lampY * n.y + in.lampZ * n.z, vec3f(0.0));
 `, 1],
     ['      let sun = lights[frame.directional.y];\n', `      var sun = lights[frame.directional.y];
-      if ((sun.info.w & in.mask) == 0u) { sun.color = vec4f(0.0); }
+      if ((sun.info.w & in.mask) == 0u) { sun.color = vec4f(0.0); }${sun ? '\n      sun.color = vec4f(sun.color.rgb * in.sunLit, sun.color.w);' : ''}
 `, 1],
   ], 'lit particles');
 }

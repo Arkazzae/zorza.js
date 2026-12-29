@@ -32,10 +32,13 @@ export async function loadParticleLamps(r: Renderer, rs: RenderScene): Promise<P
   // what stands before the mark are those functions. Importing their module here would split it off every page with
   // a grid.
   const grid = mode === 0 ? '' : r.forward.irradianceText!(GRID_SKELETON, mode).split('//#')[0];
+  // The shadow views are fixed at load, so a sun that casts has its cascades now or never.
+  const sun = rs.shadows.cascadeEntry >= 0;
+  const suffix = mode === 0 ? '.lamps' : (mode & FRAME_IRRADIANCE_BOXES) !== 0 ? '.lamps.boxes'
+    : (mode & FRAME_IRRADIANCE_SET) !== 0 ? '.lamps.grids' : '.lamps.grid';
   return {
-    suffix: mode === 0 ? '.lamps' : (mode & FRAME_IRRADIANCE_BOXES) !== 0 ? '.lamps.boxes'
-      : (mode & FRAME_IRRADIANCE_SET) !== 0 ? '.lamps.grids' : '.lamps.grid',
-    wgsl: particlesLitWgsl(grid),
+    suffix: sun ? `${suffix}.sun` : suffix,
+    wgsl: particlesLitWgsl(grid, sun),
     kindDefs: [...PARTICLE_GROUP, PARTICLE_MASK_BINDING],
     frameLayout: cache => bindGroupLayout(cache, 'particles.lamps.frame', layoutEntries(PARTICLE_LIT_FRAME_GROUP)),
     frameGroup: (r, scene, layout) => r.device.createBindGroup({

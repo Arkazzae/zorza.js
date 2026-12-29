@@ -83,6 +83,8 @@ From 0.9.0, [lit particles](../reference/api/particles.md#lit-particles) take po
 const steam = scene.addEmitter('steam', { position: [2, 0, -1], lightMask: ROOM_A });
 ```
 
+A sun with `castShadows: true` [is shadowed on them](../reference/api/particles.md#the-suns-shadow-on-particles), so dust lights up in the beam of a window and stays dim beside it. The sun's shadow reaches as far as its `shadow.distance`; dust beyond it is lit.
+
 ## Attaching, removal, and pausing
 
 ```ts

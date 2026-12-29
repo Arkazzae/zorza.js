@@ -37,9 +37,21 @@ From 0.9.0 a `lit` kind takes the ambient light (environment diffuse and `scene.
 
 - A particle shades like a soft ball, with no normal map. A lamp gives `(1 + n·L) / 2π` of its radiance at a normal `n`: half as much from the side as from the front, and nothing from behind.
 - Lamps and grid are read once a particle, at its centre. A centre off the screen is read at the nearest point of the screen's edge, so the light clusters hold its lamps.
-- A lamp with `castShadows` is shadowed by one comparison sample of its map for each of the particle's four corners. The directional light casts no shadow on particles.
+- A lamp with `castShadows` is shadowed by one comparison sample of its map for each of the particle's four corners.
+- A [sun with `castShadows`](#the-suns-shadow-on-particles) shadows them too.
 - Area, IES and projector lights count as their spot cone, without their shape, profile or picture.
 - The cost is in the vertex stage, per particle and per lamp that reaches it. WebGL 2 walks every light of the list, as its surfaces do.
+
+### The sun's shadow on particles
+
+From 0.9.0, when the first directional light casts and the tier has cascades, each corner reads them with one comparison sample. A large card gets a soft edge where the shadow crosses it.
+
+- The cascade follows the corner's depth along the view axis, and fades into the next one as on surfaces. Past the last cascade a corner is lit.
+- A billboard behind the camera is not drawn. A stretched particle that reaches behind it reads the first cascade there.
+- A particle has no surface normal. The corner is moved towards the sun by `normalBias` plus `depthBias` texels, so dust touching a lit wall stays lit.
+- The emitter's `lightMask` must overlap the sun's `channels`. A sun at layer intensity 0 adds nothing.
+- Each camera view reads the cascades fitted to its own camera, as its surfaces do.
+- Particles receive the shadow and cast none.
 
 ## `ParticleKindDesc`
 
