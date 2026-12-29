@@ -260,6 +260,61 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
 }
 
 /**
+ * The reflection of one sample from the rays around it, which are traced once for a block of pixels and for sample 0
+ * alone: only those that started on the sample's own surface count (by distance from its plane and by normal), so an
+ * edge takes nothing from what lies behind it. Bilinear between their starting points, and nothing where none matches.
+ */
+function reflectionGather(o: PassTexts): string {
+  const ms = o.multisampled, scale = o.traceScale;
+  // WebGPU's standard sample pattern of 4; a single sample is the pixel's centre.
+  const sampleAt = ms ? 'array(vec2f(0.375, 0.125), vec2f(0.875, 0.375), vec2f(0.125, 0.625), vec2f(0.625, 0.875))[i]' : 'vec2f(0.5)';
+  return `
+fn sampleAt(i: i32) -> vec2f { return ${sampleAt}; }
+
+// Whether a surface's rays are traced at all, as fs_main of the trace decides.
+fn reflects(s: vec4u) -> bool {
+  return s.x != 0u && f32(s.z & 255u) / 255.0 < effect[1].x && (s.z >> 8u) + s.w != 0u;
+}
+
+fn reflectionAt(p: vec2i, index: ${ms ? 'u32' : 'i32'}, surface: vec4u) -> vec4f {
+  if (!reflects(surface)) { return vec4f(0.0); }
+  let here = vec2f(p) + sampleAt(i32(index));
+  // A ray starts at the centre of pixel texel × ${scale}.
+  let at = (here - 0.5) / ${scale}.0;
+  let base = vec2i(floor(at));
+  let f = at - floor(at);
+  let last = (renderSize() + ${scale - 1}) / ${scale} - 1;
+  var found: array<vec4f, 4>;
+  var any_ = 0.0;
+  for (var i = 0; i < 4; i++) {
+    found[i] = textureLoad(traced, clamp(base + vec2i(i & 1, i >> 1), vec2i(0), last), 0);
+    any_ += found[i].a;
+  }
+  if (any_ <= 0.0) { return vec4f(0.0); }
+  let depth = textureLoad(sceneDepth, p, ${ms ? 'index' : '0'});
+  let n = normalOf(surface.xy);
+  let origin = worldAt(here, depth);
+  let tolerance = max(0.02 * distanceAt(here, depth), 1e-4);
+  var sum = vec4f(0.0);
+  var total = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let q = clamp(base + vec2i(i & 1, i >> 1), vec2i(0), last) * ${scale};
+    let other = surfaceAt(q);
+    let d = depthAt(q);
+    if (d <= 0.0 || !reflects(other)) { continue; }
+    let off = abs(dot(worldAt(vec2f(q) + sampleAt(0), d) - origin, n));
+    let part = select(1.0 - f.x, f.x, (i & 1) == 1) * select(1.0 - f.y, f.y, i > 1);
+    let w = (part + 0.001) * max(0.0, 1.0 - off / tolerance) * pow(max(dot(normalOf(other.xy), n), 0.0), 8.0);
+    sum += found[i] * w;
+    total += w;
+  }
+  if (total <= 1e-6) { return vec4f(0.0); }
+  return sum / total;
+}
+`;
+}
+
+/**
  * What goes into the scene colour, sample by sample: with \`ambient\` the light the occlusion takes away (subtracted),
  * with reflections the specular light they replace (subtracted) or the reflection found (added).
  */
@@ -290,12 +345,15 @@ fn visibilityAt(p: vec2i) -> f32 {
   }
   return pow(select(1.0, sum / total, total > 0.0), effect[0].y);
 }` : 'fn visibilityAt(p: vec2i) -> f32 { return 1.0; }';
+  const traced = mode !== 'occlusion' && reflections;
+  // A full pixel with one sample, traced at its own size, is the pixel its ray started on.
+  const shared = traced && (ms || o.traceScale > 1);
   const source = mode === 'occlusion' ? `
   let light = textureLoad(ambientTex, p, ${index});
   return vec4f(light.rgb * (1.0 - visibilityAt(p)), 0.0);`
     : `
-  let found = textureLoad(traced, p / ${o.traceScale}, 0);
   let surface = textureLoad(surfaceTex, p, ${index});
+  let found = ${shared ? `reflectionAt(p, ${index}, surface)` : 'textureLoad(traced, p, 0)'};
   let visible = visibilityAt(p);
   ${mode === 'take' ? 'return vec4f(textureLoad(specularTex, p, ' + index + ').rgb * (visible * found.a), 0.0);'
     : `let factor = vec3f(f32(surface.z >> 8u), f32(surface.w & 255u), f32(surface.w >> 8u)) / 255.0;
@@ -306,7 +364,7 @@ ${mode === 'occlusion' ? `@group(0) @binding(5) var ambientTex: ${colour};` : ''
 ${mode !== 'occlusion' && reflections ? `@group(0) @binding(6) var specularTex: ${colour};
 @group(0) @binding(7) var traced: texture_2d<f32>;` : ''}
 ${visibility}
-
+${shared ? reflectionGather(o) : ''}
 @fragment
 fn fs_main(v: FullscreenOut${sample ? `, ${sample}` : ''}) -> @location(0) vec4f {
   let p = vec2i(v.position.xy);${source}
