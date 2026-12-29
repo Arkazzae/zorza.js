@@ -64,3 +64,40 @@ for (const kind of ['orbit', 'map', 'arcball', 'flight'] as const) {
     }
   });
 }
+
+for (const kind of ['map', 'arcball'] as const) {
+  test(`${kind}: a press on a child that fills a turned holder, then moves on the holder, does not jump`, () => {
+    const run = (shown: Shown, pressedOnChild: boolean): number[] => {
+      const camera = createCamera({ position: [3, 8, 12], target: [0, 0, 0] });
+      updateCamera(camera, 800 / 600);
+      const canvas = new FakeCanvas();
+      // The rectangle of the holder, and of the canvas that fills it: what the turn leaves them, on the screen.
+      const [width, height] = shown === TURNED ? [600, 800] : [800, 600];
+      const rect = (): object => ({ left: 0, top: 0, width, height });
+      Object.assign(canvas, { getBoundingClientRect: rect });
+      const child = { clientWidth: 800, clientHeight: 600, getBoundingClientRect: rect };
+      const control = CONTROLS[kind](camera, canvas.element) as unknown as { update(dt: number): void };
+      let time = 0;
+      const send = (type: string, x: number, y: number, target: object): void => {
+        const [clientX, clientY] = shown(x, y);
+        canvas.dispatch(type, { target, offsetX: x, offsetY: y, clientX, clientY, pointerId: 1, pointerType: 'mouse', button: 0, timeStamp: (time += 16) });
+      };
+      send('pointerdown', 300, 300, pressedOnChild ? child : canvas.element);
+      send('pointermove', 360, 330, canvas.element);
+      send('pointerup', 360, 330, canvas.element);
+      control.update(0.016);
+      return [...camera.position, ...camera.target];
+    };
+    const plain = run(PLAIN, false);
+    run(TURNED, true).forEach((v, i) => assert.ok(Math.abs(v - plain[i]) < 1e-6, `${v} against ${plain[i]} at ${i}`));
+  });
+}
+
+test('locate: a child of another size that fills the same rectangle still goes by the rectangle', () => {
+  const rect = (): { left: number; top: number; width: number; height: number } => ({ left: 100, top: 50, width: 800, height: 600 });
+  const element = { clientWidth: 800, clientHeight: 600, getBoundingClientRect: rect };
+  // A half-size canvas scaled up to fill its holder: its offsetX counts in its own, smaller pixels.
+  const half = { clientWidth: 400, clientHeight: 300, getBoundingClientRect: rect };
+  locate({ target: half, offsetX: 50, offsetY: 40, clientX: 200, clientY: 130 } as unknown as MouseEvent, element);
+  assert.deepEqual(at, [100, 80]);
+});

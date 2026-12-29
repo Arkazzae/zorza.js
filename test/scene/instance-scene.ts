@@ -33,6 +33,8 @@ export interface ObjectScene {
   frame(): void;
   /** One pointer event at CSS pixel (x, y) of the 64 × 48 canvas; the centre is (32, 24). */
   press(type: string, x?: number, y?: number, options?: { pointerId?: number; pointerType?: string; button?: number }): void;
+  /** How the page shows the canvas: its rectangle, and the client position of canvas pixel (x, y). */
+  show(width: number, height: number, client: (x: number, y: number) => [number, number]): void;
   /** Listeners on the canvas, by DOM type. */
   listeners: Map<string, ((e: PointerInput) => void)[]>;
   /** Waits until the pointer events' module, loaded by the first on(), listens to the canvas. */
@@ -45,11 +47,13 @@ let now = 0;
 export async function objectScene(options: SceneOptions & { stretchMeshes?: boolean } = {}): Promise<ObjectScene> {
   const gpu = installFakeWebGpu();
   const listeners = new Map<string, ((e: PointerInput) => void)[]>();
+  const shown = { width: 64, height: 48, client: (x: number, y: number): [number, number] => [x, y] };
   Object.assign(gpu.canvas, {
     addEventListener(type: string, fn: (e: PointerInput) => void) { listeners.set(type, [...(listeners.get(type) ?? []), fn]); },
     removeEventListener(type: string, fn: (e: PointerInput) => void) { listeners.set(type, (listeners.get(type) ?? []).filter((f) => f !== fn)); },
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 64, height: 48 }),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: shown.width, height: shown.height }),
   });
+  Object.defineProperties(gpu.canvas, { clientWidth: { value: 64, configurable: true }, clientHeight: { value: 48, configurable: true } });
   const { stretchMeshes, ...sceneOptions } = options;
   const engine = await createEngine(gpu.canvas, { backend: 'webgpu' });
   const scene = await engine.createScene({ meshes: meshes(stretchMeshes === true) }, sceneOptions);
@@ -59,9 +63,11 @@ export async function objectScene(options: SceneOptions & { stretchMeshes?: bool
     engine, scene, camera, listeners,
     frame() { now += 16; engine.frame(scene, camera, now); },
     press(type, x = 32, y = 24, o = {}) {
-      const e: PointerInput = { type, clientX: x, clientY: y, pointerId: o.pointerId ?? 1, pointerType: o.pointerType ?? 'mouse', button: o.button ?? (type === 'pointermove' ? -1 : 0) };
+      const [clientX, clientY] = shown.client(x, y);
+      const e = { type, target: gpu.canvas, offsetX: x, offsetY: y, clientX, clientY, pointerId: o.pointerId ?? 1, pointerType: o.pointerType ?? 'mouse', button: o.button ?? (type === 'pointermove' ? -1 : 0) };
       for (const fn of listeners.get(type) ?? []) fn(e);
     },
+    show(width, height, client) { Object.assign(shown, { width, height, client }); },
     async listening() {
       for (let i = 0; i < 200 && !(listeners.get('pointerdown')?.length); i++) await new Promise((r) => setTimeout(r, 5));
       if (!listeners.get('pointerdown')?.length) throw new Error('the pointer events did not start');

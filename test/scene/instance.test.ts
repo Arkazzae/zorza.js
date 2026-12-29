@@ -762,3 +762,35 @@ test('refused additions leave room for a full block', async (t) => {
   assert.equal(scene.instancesAlive, 0);
   assert.equal(addMany(scene, 'tri', 2).count, 2);
 });
+
+test('events: on a scaled or a turned canvas x and y are its own CSS pixels and the object under the pointer is hit', async (t) => {
+  const s = await objectScene(); t.after(s.close);
+  // To the right of the middle, so a place taken in client pixels misses it or names it by the wrong numbers.
+  const box = s.scene.add('box', { position: [3, 0, 0] });
+  let last: InstancePointerEvent | null = null;
+  box.on('pointerdown', (e) => { last = e; });
+  await s.listening();
+  s.frame();
+  const m = s.camera.viewProj, w = m[3] * 3 + m[15];
+  const x = (((m[0] * 3 + m[12]) / w + 1) / 2) * 64, y = 24;
+  assert.ok(x > 40 && x < 64, `${x}`);
+  const views = await s.engine.prepareViews(s.scene, [{ camera: s.camera }]);
+  const pages: [string, number, number, (x: number, y: number) => [number, number]][] = [
+    ['half size', 32, 24, (px, py) => [px / 2, py / 2]],
+    // A quarter turn, as a game held sideways on a phone is shown.
+    ['turned', 48, 64, (px, py) => [48 - py, px]],
+  ];
+  for (const list of [false, true]) {
+    if (list) s.engine.frameViews(s.scene, views, 32);
+    for (const [name, width, height, client] of pages) {
+      s.show(width, height, client);
+      last = null;
+      s.press('pointerdown', x, y);
+      s.press('pointerup', x, y);
+      const e = last as unknown as InstancePointerEvent | null;
+      assert.ok(e !== null && e.object === box, `${name}, view list ${list}`);
+      assert.deepEqual([e.x, e.y], [x, y], name);
+    }
+  }
+  views.release();
+});
