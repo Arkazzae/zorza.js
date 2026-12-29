@@ -182,22 +182,44 @@ function diff(got: DofImage, want: DofImage, from: number, to: number, tolerance
   return { max, mean: sum / n, over: over / n, worst };
 }
 
+/**
+ * The prefilter's largest colour difference beyond what its filter may miss: the driver places a linear tap to 1/256 of
+ * a texel, which the twin does not, so a channel may differ by that share of the steps between the texels the tap reads.
+ */
+function beyondFilter(got: DofImage, want: DofImage, scene: DofImage, rw: number, rh: number): number {
+  let worst = 0;
+  for (let y = 0; y < got.height; y++) for (let x = 0; x < got.width; x++) {
+    const x0 = Math.floor(((x + 0.5) / got.width) * rw - 0.5), y0 = Math.floor(((y + 0.5) / got.height) * rh - 0.5);
+    const o = (y * got.width + x) * 4;
+    for (let c = 0; c < 3; c++) {
+      const t = (i: number, j: number): number => scene.data[(Math.min(Math.max(y0 + j, 0), rh - 1) * W + Math.min(Math.max(x0 + i, 0), rw - 1)) * 4 + c];
+      const alongX = Math.max(Math.abs(t(1, 0) - t(0, 0)), Math.abs(t(1, 1) - t(0, 1)));
+      const alongY = Math.max(Math.abs(t(0, 1) - t(0, 0)), Math.abs(t(1, 1) - t(1, 0)));
+      worst = Math.max(worst, Math.abs(got.data[o + c] - want.data[o + c]) - (alongX + alongY) / 256);
+    }
+  }
+  return worst;
+}
+
 function check(gl: WebGL2RenderingContext, rw: number, rh: number, name: string): { checks: { name: string; pass: boolean }[]; stages: Record<string, Diff> } {
   const { scene, depth } = fixture(rw, rh);
   const got = runGl(gl, scene, depth, rw, rh);
   const [hw, hh] = dofSizes(W, H).half;
+  const prefiltered = dofPrefilter(scene, depth, rw, rh, hw, hh, P);
   // Each stage from the GPU's previous one; the passes store RGBA16F (CoC, result) and R16F (tiles).
   const stages = {
     // Half floats: 2^-11 of the value; colour ≤ 1, CoC ≤ 12.
-    prefilterColour: diff(got.coc, dofPrefilter(scene, depth, rw, rh, hw, hh, P), 0, 3, 1e-3),
-    prefilterCoc: diff(got.coc, dofPrefilter(scene, depth, rw, rh, hw, hh, P), 3, 4, 1e-2),
+    prefilterColour: diff(got.coc, prefiltered, 0, 3, 1e-3),
+    prefilterCoc: diff(got.coc, prefiltered, 3, 4, 1e-2),
     tiles: diff(got.tiles, dofTiles(got.coc), 0, 1, 0),
     // A few round(cos(a) · r) offsets land one pixel over (f32 rotation), each about one sample's share of a step.
     gather: diff(got.gather, dofGather(got.coc, got.tiles, P), 0, 4, 4e-3),
   };
   const lastTileRow = (got.tiles.height - 1) * got.tiles.width;
+  // At full size every tap is at the middle of four texels, which 1/256 steps hold exactly.
+  const colourOff = rw === W && rh === H ? stages.prefilterColour.max : beyondFilter(got.coc, prefiltered, scene, rw, rh);
   const checks = [
-    { name: `${name}: prefilter colour`, pass: stages.prefilterColour.max < 2e-3 },
+    { name: `${name}: prefilter colour`, pass: colourOff < 2e-3 },
     { name: `${name}: prefilter CoC`, pass: stages.prefilterCoc.max < 1e-2 },
     { name: `${name}: tiles`, pass: stages.tiles.max === 0 },
     { name: `${name}: gather`, pass: stages.gather.mean < 1e-3 && stages.gather.over < 0.02 && stages.gather.max < 0.1 },
