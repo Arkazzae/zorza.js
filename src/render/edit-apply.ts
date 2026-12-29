@@ -7,10 +7,10 @@
 import { fail } from '../core/assert.ts';
 import type { TextureSampledAs } from '../gpu/texture-levels.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
-import { resolveTexture, type ResolvedTexture } from './content-defaults.ts';
+import { resolveTexture, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
 import type { HookParam } from './hook-core.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
-import { markParams, type MaterialSet, type MaterialTables } from './materials.ts';
+import { ALPHA_MASK, markParams, type MaterialSet, type MaterialTables } from './materials.ts';
 import { texelSize } from './texture-decode.ts';
 
 /** A field of an edit plan, for the table of what each backend applies (RFC 22). */
@@ -34,6 +34,16 @@ export function planFields(plan: EditPlan): EditField[] {
   if (plan.release.textures.length > 0) out.push('release.textures');
   if (plan.release.materials.length > 0) out.push('release.materials');
   return out;
+}
+
+/**
+ * Whether `plan` changes texels a masked material cuts its shadow from, so that cached shadow views hold the old shape.
+ * A caster that runs a vertex hook or a shader definition is drawn in every frame, so its texels need no mark.
+ */
+export function changesCuts(plan: EditPlan, materials: readonly (ResolvedMaterial | undefined)[], alphaOf: Uint8Array): boolean {
+  if (plan.replaceTextures.length === 0 && plan.writeTextures.length === 0) return false;
+  return materials.some((m, i) => m !== undefined && alphaOf[i] === ALPHA_MASK
+    && (plan.replaceTextures.some((r) => r.index === m.colorTexture) || plan.writeTextures.some((w) => w.texture === m.colorTexture)));
 }
 
 /** Fails, naming them, on the fields of `plan` that `backend` does not apply yet: before any GPU work. */

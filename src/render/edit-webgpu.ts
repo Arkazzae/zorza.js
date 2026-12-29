@@ -36,7 +36,7 @@ import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from './sort.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import type { PreparedEdit } from './backend.ts';
-import { addedTextures, checkApplied, uploadedTextureBytes, writeMaterialSlots, type EditField } from './edit-apply.ts';
+import { addedTextures, changesCuts, checkApplied, uploadedTextureBytes, writeMaterialSlots, type EditField } from './edit-apply.ts';
 import { fail } from '../core/assert.ts';
 import { placeMeshBytes, prepareStatics, publishStatics, type PreparedStatics } from './edit-statics.ts';
 import { freeArenaMesh, markHookRows, MESH_TABLES, moveMeshRows, placeInArena, replaceInArena, type PreparedMeshes } from './edit-arena.ts';
@@ -585,6 +585,7 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
     if (edits !== null) edits.textures[index] = desc;
   }
   writeRectangles(r, prepared.writes.live);
+  if (edits !== null && changesCuts(plan, edits.materials, scene.materials.alphaOf)) scene.shadows.staticValid.fill(0);
   for (const index of plan.release.textures) {
     const texture = scene.textures[index];
     if (texture === undefined) continue;
