@@ -725,3 +725,41 @@ test('an engine destroyed while its direct pipelines compile records and reports
     fake.restore();
   }
 });
+
+test('directOutput turned on for a scene already drawn records its chunks over several tasks', async () => {
+  const fake = installFakeWebGpu();
+  const now = performance.now.bind(performance);
+  try {
+    const { engine } = await lateOptIn(fake);
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 40, 60, 0, 0, 0);
+    const statics = Array.from({ length: 12 }, (_, i) => ({ mesh: 0, position: [i * 64, 0, 0] as [number, number, number] }));
+    const scene = await engine.createScene({ ...content(), statics } as SceneContent);
+    const internal = scene.internal as unknown as { direct: { bundles: unknown[] } | null };
+    let t = 0;
+    engine.frame(scene, camera, t += 16);
+    // Each bundle of the canvas's costs 3 ms on this clock; a task counter tells the slices apart.
+    let clock = now(), task = 0, running = true;
+    performance.now = () => clock;
+    const tick = (): void => { task++; if (running) setTimeout(tick, 0); };
+    tick();
+    const device = (viewports.get(engine)!.device as unknown as { device: GPUDevice }).device;
+    const create = device.createRenderBundleEncoder.bind(device), recorded: number[] = [];
+    device.createRenderBundleEncoder = (d) => {
+      if (d.label?.endsWith('.direct')) { clock += 3; recorded.push(task); }
+      return create(d);
+    };
+    engine.post.directOutput = true;
+    await untilDirect(() => engine.frame(scene, camera, t += 16), () => engine.stats.direct);
+    running = false;
+    assert.equal(recorded.length, 12, 'a bundle a chunk');
+    assert.equal(internal.direct!.bundles.length, 12);
+    assert.ok(new Set(recorded).size >= 6, `two chunks a slice at most: ${recorded.join()}`);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    performance.now = now;
+    fake.restore();
+  }
+});
