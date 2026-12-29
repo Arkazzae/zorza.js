@@ -169,6 +169,37 @@ export function lampNear(out: Float64Array, shapes: LayerShapes, from: Float32Ar
   }
 }
 
+/** What the layers with shadows of one scene share, and how many of them there are or are being made. */
+export interface SharedByScene<S> {
+  readonly made: Promise<S>;
+  layers: number;
+}
+
+/**
+ * A layer's claim on what its scene's layers share, made by the first. It counts before anything is awaited, so that
+ * the last layer going meanwhile cannot release it under the new one. `done` gives the claim back.
+ */
+export async function claimShared<K extends object, S extends { release(): void }>(
+  scenes: WeakMap<K, SharedByScene<S>>, scene: K, make: () => Promise<S>,
+): Promise<{ shared: S; done(): void }> {
+  let held = scenes.get(scene);
+  if (held === undefined) {
+    scenes.set(scene, held = { made: make(), layers: 0 });
+    held.made.catch(() => scenes.delete(scene));
+  }
+  const claimed = held;
+  claimed.layers++;
+  const shared = await claimed.made;
+  return {
+    shared,
+    done(): void {
+      if (--claimed.layers > 0) return;
+      scenes.delete(scene);
+      shared.release();
+    },
+  };
+}
+
 /** One lamp map: the light it is for (−1 for none) and how strong its shadow is, 0 to 1. */
 export interface LampMap {
   light: number;

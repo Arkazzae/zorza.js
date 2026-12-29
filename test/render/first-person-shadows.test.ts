@@ -335,3 +335,26 @@ test('a scene with no light that casts gets pipelines that read the layer\'s map
     assert.equal(r.engine.stats.lateCompiles, 0);
   } finally { r.close(); }
 });
+
+test('the last layer with shadows may go at any moment of the next one\'s making', async () => {
+  for (const backend of ['webgpu', 'webgl2'] as const) {
+    for (let ticks = 0; ticks < 40; ticks++) {
+      const fake = backend === 'webgpu' ? installFakeWebGpu() : null, gl = backend === 'webgl2' ? createFakeGl({ extensions: ['EXT_color_buffer_float'] }) : null;
+      const engine = await createEngine(fake?.canvas ?? new FakeCanvas(gl!.gl, 64, 48).canvas, { backend, fixedDt: 1 / 60 });
+      try {
+        const { scene, camera } = await populate(engine);
+        scene.add('hand', { visibility: 4 }).position.set(0.2, -0.2, -0.6);
+        const one = await createFirstPersonLayer(scene, { visibility: 2, fovY: 0.8, shadows: {} });
+        const making = createFirstPersonLayer(scene, { visibility: 4, fovY: 0.8, shadows: {} });
+        for (let t = 0; t < ticks; t++) await null;
+        one.remove();
+        const two = await making;
+        camera.mask = 1 | 4;
+        for (let i = 0; i < 2; i++) engine.frame(scene, camera, (time += 16));
+        two.remove();
+        engine.frame(scene, camera, (time += 16));
+        assert.deepEqual((fake?.misuse ?? gl!.misuse).slice(0, 2), [], `${backend}, after ${ticks} microtasks`);
+      } finally { engine.destroy(); fake?.restore(); }
+    }
+  }
+});
