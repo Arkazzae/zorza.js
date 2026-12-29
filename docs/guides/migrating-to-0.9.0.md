@@ -11,7 +11,7 @@ Most 0.8.2 projects run without a change. This page lists what a project of 0.8.
 | A `lit` particle takes the ambient light and the sun | It also takes [point and spot lights and the irradiance grid](../reference/api/particles.md#lit-particles), and a casting sun shadows it. The emitter's `lightMask` chooses its lights. |
 | A separate occlusion map is left out, with a warning | It is [drawn](materials.md#separate-occlusion-maps), also from old packs. If a warning names a UV set the pack lacks, pack the model again. |
 | A material with a hook, glass or shader definition, from a pack that holds a separate occlusion map | It is drawn without the map, as before. The development copy names the material in the console. |
-| A model loses sheen, anisotropy, iridescence, diffuse roughness and clips of factors | A model loaded with `loadGlb`, or packed again, [keeps them](../reference/gltf-support.md), so it looks and moves closer to its glTF. With `authored: true` it also keeps clips of lights, cameras and visibility. |
+| A model loses sheen, anisotropy, iridescence, diffuse roughness and clips of factors | A model loaded with `loadGlb`, or packed again, [keeps them](../reference/gltf-support.md) and looks closer to its glTF. It can have more clips, so name a clip instead of `clips[0]`. |
 
 ## Code
 
@@ -25,6 +25,7 @@ Most 0.8.2 projects run without a change. This page lists what a project of 0.8.
 | `scene.add` of a mesh with vertex attributes that one static places, in a scene with hooks | The mesh is merged now. Set [`SceneOptions.keepMergedSources`](../reference/api/scene-options.md) to keep adding it. |
 | An edit adds or replaces a mesh with `stretch: true` | The [edit throws](../reference/api/scene.md). Give the mesh to `createScene`, or leave `stretch` off. |
 | WebGL 2 draws a material that reads a second UV set the mesh lacks | It is refused, as on WebGPU. |
+| `engine.stats.shadowStaticRenders` on WebGL 2 counts the views whose statics changed | It counts every view drawn with its statics. `shadowDraws` shows whether there is more work. |
 | `createOrbit` takes a `NaN` option | The development copy [throws](../reference/api/camera-and-views.md#orbit-camera), also for a pose or speed that is not finite. |
 
 ## Types
