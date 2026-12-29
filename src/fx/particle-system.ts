@@ -124,6 +124,8 @@ export interface SystemState {
   now: number;
   /** The engine frame the particles were last moved on in. */
   frame: number;
+  /** Each emitter's visibility bits. */
+  readonly bits: Uint32Array;
   serial: number;
   readonly clockData: Float32Array;
   /** Scratch: particleMotionIo's input and output, and the axes across a direction (spawnOne). */
@@ -218,7 +220,7 @@ export function createParticleSystem(
     sorter: sortedCapacity > 0 ? createKeySorter(sortedCapacity) : null,
     drawSlot: new Int32Array(slots), drawFirst: new Uint32Array(slots), drawCount: new Uint32Array(slots), drawDist: new Float64Array(slots), drawN: 0,
     buckets: new Uint32Array(Math.ceil(Math.min(maxLife, MAX_LIFE) / BUCKET) + 4), bucketDone: 0, live: 0,
-    now: 0, serial: 0, frame: -1,
+    now: 0, serial: 0, frame: -1, bits: new Uint32Array(slots + 1),
     clockData: new Float32Array(ParticleFrameStruct.size / 4), io: new Float64Array(MOTION_IO), args: new Float64Array(2),
     rnd: new Float64Array(RANDOMS + 1), hashes: new Uint32Array(8),
   };
@@ -271,6 +273,7 @@ function makeSystem(initial: SystemState, pipelines: readonly string[]): Particl
       st.freeFirst[k] = (st.freeFirst[k] + 1) % st.kinds[k].maxEmitters;
       st.freeCount[k]--;
       st.owners[slot] = emitter;
+      st.bits[slot] = emitter.visibility;
       st.state[slot] = LIVE;
       st.head[slot] = 0; st.tail[slot] = 0;
       st.rate[slot] = emitter.rate;
@@ -288,7 +291,7 @@ function makeSystem(initial: SystemState, pipelines: readonly string[]): Particl
     },
     kinds: initial.kinds,
     pipelines,
-    wantsDepth: false, draws: 0, triangles: 0, uploadBytes: 0, ms: 0,
+    mask: -1, wantsDepth: false, draws: 0, triangles: 0, uploadBytes: 0, ms: 0,
     prepare(camera: Camera, t: FrameTime): void {
       if (s === null) return;
       const t0 = performance.now();
@@ -297,6 +300,8 @@ function makeSystem(initial: SystemState, pipelines: readonly string[]): Particl
       s.args[0] = t.frame !== s.frame ? t.dt * timeScale : 0;
       s.frame = t.frame;
       prepareFrame(s, system as Mutable, camera);
+      // A camera view sets its mask for the one prepare; Engine.frame draws everything.
+      (system as Mutable).mask = -1;
       (system as Mutable).ms = performance.now() - t0;
     },
     release(): void {
@@ -600,7 +605,8 @@ function prepareFrame(st: SystemState, out: Mutable, camera: Camera): void {
     st.prev[q3] = st.pose[p]; st.prev[q3 + 1] = st.pose[p + 1]; st.prev[q3 + 2] = st.pose[p + 2];
     if (st.state[slot] === DRAINING && st.tail[slot] === st.head[slot]) { free(st, slot); continue; }
     const count = st.head[slot] - st.tail[slot];
-    if (count === 0) continue;
+    // Hidden from this view: simulated all the same.
+    if (count === 0 || (st.bits[slot] & out.mask) === 0) continue;
     // Cull: the start boxes of the last two lifetimes, grown by the farthest a particle travels and its half size.
     const b = slot * BOX, box = st.box;
     const speed = Math.max(box[b + 6], box[b + 13]);

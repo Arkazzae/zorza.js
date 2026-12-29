@@ -617,3 +617,33 @@ test('volume fading selects the correct slot 2 across hard and soft particle dra
     assert.equal(r.draws.filter(d => d.pipeline.includes('.volume-fade')).length, 3);
   } finally { r.engine.destroy(); r.fake.restore(); }
 });
+
+test('an emitter a view\'s mask leaves out is simulated and not drawn; its bits are its own and live', async () => {
+  const r = await rig();
+  try {
+    const scene = await r.engine.createScene(content(), { particles: [fire] });
+    const parent = scene.add('cube', { visibility: 8 });
+    const a = scene.addEmitter('fire', { visibility: 4 }), b = scene.addEmitter('fire', { parent });
+    assert.equal(a.visibility, 4);
+    assert.equal(b.visibility, 1, 'the parent\'s bits are not taken over');
+    assert.throws(() => scene.addEmitter('fire', { visibility: 0 }), /visibility/);
+    assert.throws(() => { a.visibility = 1.5; }, /visibility/);
+    a.burst(2); b.burst(2);
+    const fx = system(scene);
+    fx.mask = 4;
+    frame(r, scene);
+    assert.deepEqual([r.engine.stats.particles.spawned, r.engine.stats.particles.drawn], [4, 2]);
+    assert.equal(fx.mask, -1, 'one prepare');
+    frame(r, scene);
+    assert.equal(r.engine.stats.particles.drawn, 4, 'Engine.frame draws every emitter');
+    a.visibility = 2;
+    fx.mask = 4;
+    frame(r, scene);
+    assert.equal(r.engine.stats.particles.drawn, 0);
+    a.visibility = 0x80000000;
+    assert.equal(a.visibility, 0x80000000);
+    fx.mask = 0x80000000 | 0;
+    frame(r, scene);
+    assert.equal(r.engine.stats.particles.drawn, 2);
+  } finally { r.engine.destroy(); r.fake.restore(); }
+});

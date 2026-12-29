@@ -296,6 +296,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render', why: '§3, §18: particles draw in the main pass with the renderer\'s bindings, targets and stats; render reaches them only through its structural hook (SceneEffects)' },
     { to: 'shaders', why: '§6, §18: the particle module and the tables generated with it' },
     { to: 'src/scene-contract/camera.ts', typeOnly: true, why: 'particles read the camera through its type' },
+    { to: 'src/scene-contract/views.ts', from: ['src/fx/emitter-object.ts'], why: 'an emitter\'s visibility bits are checked and defaulted as a placement\'s' },
   ],
   'src/ui': [
     { to: 'src/core', why: '§3: anchors.ts depends on core only and reads the scene through structural types' },

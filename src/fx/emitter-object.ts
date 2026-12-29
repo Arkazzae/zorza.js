@@ -1,5 +1,6 @@
 import { fail } from '../core/assert.ts';
 import { fromEuler, type EulerOrder } from '../core/math/quat.ts';
+import { checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import type { Instance } from '../scene/instance.ts';
 import { LiveVector } from '../scene/instance-transform.ts';
 import type { SystemState } from './particle-system.ts';
@@ -12,6 +13,13 @@ export interface EmitterOptions {
   readonly rotation?: readonly [number, number, number, EulerOrder?];
   readonly quaternion?: ArrayLike<number>;
   readonly parent?: Instance | null;
+  /**
+   * Visibility bits, as an instance's: a camera view draws it when they overlap the view's mask. Not 0. The parent's
+   * bits are not taken over.
+   *
+   * @default 1
+   */
+  readonly visibility?: number;
 }
 
 export interface EmitterRoot {
@@ -37,6 +45,7 @@ export class Emitter {
   private readonly root: EmitterRoot;
   private owner: Instance | null;
   private speed: number;
+  private bits = DEFAULT_VISIBILITY;
   private readonly xyz = new Float32Array(3);
   private readonly q = new Float64Array([0, 0, 0, 1]);
   readonly position: LiveVector;
@@ -60,6 +69,7 @@ export class Emitter {
     checkParent(root.state!, this.owner);
     checkRate(rate);
     this.speed = rate;
+    this.visibility = options?.visibility ?? DEFAULT_VISIBILITY;
     const pos = new Float32Array(3);
     const self = this, q = this.q;
     let initializing = true;
@@ -112,6 +122,14 @@ export class Emitter {
     if (r !== undefined && h !== undefined) fail('addEmitter: choose rotation or quaternion');
     if (r !== undefined) angles(r[0], r[1], r[2], r[3] ?? 'XYZ');
     if (h !== undefined) quaternion(h[0], h[1], h[2], h[3]);
+  }
+
+  /** Its visibility bits (EmitterOptions.visibility), live: particles already in the world follow them. */
+  get visibility(): number { return this.bits; }
+  set visibility(bits: number) {
+    checkVisibilityBits(bits, 'emitter.visibility');
+    this.bits = bits >>> 0;
+    if (this.alive) this.root.state!.bits[this._slot] = bits;
   }
 
   get alive(): boolean {

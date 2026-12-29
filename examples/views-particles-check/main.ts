@@ -7,20 +7,23 @@
 //   blind first     the first view looks away from every emitter, the second still sees them as alone;
 //   texture         a view into a texture shown on a monitor: the same whether or not a canvas view was drawn before;
 //   mixed           Engine.frame and Engine.frameViews taking turns: each call is one step;
-//   mask            a view whose mask leaves out the emitter's parent: emitters have no visibility bits, so the
-//                   particles are drawn.
+//   parent's mask   a view whose mask leaves out the emitter's parent still draws the particles: an emitter has bits
+//                   of its own;
+//   emitter masks   two views with different masks over two emitters of a sorted kind and two of an unsorted one, each
+//                   equal to the same scene with the hidden emitters removed; a mask changed with setMask, and an
+//                   emitter's visibility, for 60 steps and back: the same picture and spawns as never hidden.
 // ?backend=webgl2 runs it on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/views-particles-check/index.html [--url-params backend=webgl2]
 
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, type Camera, type Engine, type ParticleKindDesc, type Scene, type SceneContent, type ViewList } from '../../src/engine.ts';
+import { createEngine, type Camera, type Emitter, type Engine, type ParticleKindDesc, type Scene, type SceneContent, type ViewList } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const W = 320, H = 240, HALF = W / 2, STEPS = 40, TARGET = 128;
-const WORLD = 1, MONITOR = 4, HIDDEN = 8;
+const WORLD = 1, MONITOR = 4, HIDDEN = 8, LEFT = 16, RIGHT = 32;
 /**
  * To the bit, but for WebGL 2's volume-faded particles: there a list of one view already differs from Engine.frame by
  * 1 in two or three pixels, so such a difference passes.
@@ -65,7 +68,7 @@ function kinds(o: Options): ParticleKindDesc[] {
   ] as ParticleKindDesc[];
 }
 
-async function sceneFor(engine: Engine, o: Options): Promise<Scene> {
+async function sceneFor(engine: Engine, o: Options): Promise<{ scene: Scene; emitters: Emitter[] }> {
   const size = { width: 8, height: 8, depth: 8 };
   const scene = await engine.createScene(content, {
     mergeStatics: false,
@@ -74,16 +77,21 @@ async function sceneFor(engine: Engine, o: Options): Promise<Scene> {
       medium: { scattering: [0, 0, 0], extinction: 0.8, emission: [0.15, 0.02, 0.02] } }],
   });
   const rider = scene.add('box', { position: [1.8, 0.4, 0.8], scale: 0.4, visibility: HIDDEN });
-  if (o.particles !== false) {
-    scene.addEmitter('sparks', { position: [0.9, 1.1, 0.2] });
-    scene.addEmitter('dust', { position: [0, 0.15, 0.6] });
-    scene.addEmitter('mist', { position: [-1.6, 0.8, 0] });
-    scene.addEmitter('trail', { parent: rider, position: [0, 1.2, 0] });
-  }
-  return scene;
+  const emitters = o.particles === false ? [] : [
+    scene.addEmitter('sparks', { position: [0.9, 1.1, 0.2] }),
+    scene.addEmitter('dust', { position: [0, 0.15, 0.6] }),
+    scene.addEmitter('mist', { position: [-1.6, 0.8, 0] }),
+    scene.addEmitter('trail', { parent: rider, position: [0, 1.2, 0] }),
+    // A second emitter of a sorted kind and of an unsorted one, each for one side's mask.
+    scene.addEmitter('dust', { position: [-0.8, 0.9, 1.2], visibility: LEFT }),
+    scene.addEmitter('sparks', { position: [-0.4, 1.5, 0.8], visibility: LEFT }),
+    scene.addEmitter('dust', { position: [1.2, 0.9, 1], visibility: RIGHT }),
+    scene.addEmitter('sparks', { position: [0.4, 1.7, 1], visibility: RIGHT }),
+  ];
+  return { scene, emitters };
 }
 
-interface Rig { readonly engine: Engine; readonly canvas: HTMLCanvasElement; readonly scene: Scene; readonly cams: Record<'a' | 'b' | 'away', Camera> }
+interface Rig { readonly engine: Engine; readonly canvas: HTMLCanvasElement; readonly scene: Scene; readonly emitters: Emitter[]; readonly cams: Record<'a' | 'b' | 'away', Camera> }
 
 async function rig(width: number, height: number, o: Options = {}): Promise<Rig> {
   const canvas = document.createElement('canvas');
@@ -99,7 +107,7 @@ async function rig(width: number, height: number, o: Options = {}): Promise<Rig>
   lookAt(b, 4, 1.5, 2.5, 0, 0.6, 0);
   // Far past every emitter's culling box, looking on away from them.
   lookAt(away, 0, 2, 40, 0, 2, 60);
-  return { engine, canvas, scene: await sceneFor(engine, o), cams: { a, b, away } };
+  return { engine, canvas, ...await sceneFor(engine, o), cams: { a, b, away } };
 }
 
 function close(r: Rig): void {
@@ -222,7 +230,7 @@ async function main(): Promise<void> {
     close(r);
   }
   {
-    // The rider cube is left out of the view; its emitter is not.
+    // The rider cube is left out of the view; its emitter has bits of its own.
     const shot = async (o: Options): Promise<Uint8ClampedArray> => {
       const r = await rig(W, H, o);
       const views = await r.engine.prepareViews(r.scene, [{ camera: r.cams.b, mask: WORLD }]);
@@ -232,7 +240,60 @@ async function main(): Promise<void> {
       return got.pixels;
     };
     const d = diffImages(await shot({}), await shot({ particles: false }), W);
-    check('a mask does not hide emitters', d.pixels > 500, { ...d });
+    check('a parent\'s mask is not the emitter\'s', d.pixels > 500, { ...d });
+  }
+  {
+    // Each side admits one of the two emitters of the sorted and of the unsorted kind.
+    const masks = [WORLD | LEFT, WORLD | RIGHT];
+    const without = async (cam: 'a' | 'b', mask: number): Promise<Uint8ClampedArray> => {
+      const r = await rig(HALF, H);
+      for (const e of r.emitters) if ((e.visibility & mask) === 0) e.remove({ now: true });
+      const views = await r.engine.prepareViews(r.scene, [{ camera: r.cams[cam], mask }]);
+      const got = run(r, views);
+      views.release();
+      close(r);
+      return got.pixels;
+    };
+    const wantA = await without('a', masks[0]), wantB = await without('b', masks[1]);
+    const r = await rig(W, H);
+    const views = await r.engine.prepareViews(r.scene, [{ camera: r.cams.a, rect: left, mask: masks[0] }, { camera: r.cams.b, rect: right, mask: masks[1] }]);
+    const got = run(r, views);
+    const a = diffImages(sub(got.pixels, 0), wantA, HALF), b = diffImages(sub(got.pixels, HALF), wantB, HALF);
+    const hidden = diffImages(wantA, refA.pixels, HALF).pixels;
+    check('emitter masks, one view each', same(a) && same(b) && hidden > 200 && got.spawned === refA.spawned && clean(r.engine),
+      { a: a.pixels, b: b.pixels, hidden, spawned: got.spawned, alone: refA.spawned, ...errors(r.engine) });
+    views.release();
+    close(r);
+  }
+  {
+    // Hidden for 60 steps and shown again, by the view's mask and by the emitter's own bits.
+    const shot = async (hide: ((r: Rig, list: ViewList) => () => void) | null): Promise<{ pixels: Uint8ClampedArray; spawned: string }> => {
+      const r = await rig(W, H);
+      const views = await r.engine.prepareViews(r.scene, [{ camera: r.cams.a }]);
+      const spawned: number[] = [];
+      let show: (() => void) | undefined;
+      for (let f = 0; f < 100; f++) {
+        if (f === 20) show = hide?.(r, views);
+        if (f === 80) show?.();
+        r.engine.frameViews(r.scene, views, f * 16);
+        spawned.push(r.engine.stats.particles.spawned);
+      }
+      const out = { pixels: readCanvas(r.canvas), spawned: spawned.join() };
+      views.release();
+      close(r);
+      return out;
+    };
+    const never = await shot(null);
+    const byMask = await shot((_, list) => { list.setMask(0, WORLD | HIDDEN); return () => list.setMask(0, 0xffffffff); });
+    const byBits = await shot((r) => {
+      const was = r.emitters.map((e) => e.visibility);
+      for (const e of r.emitters) e.visibility = MONITOR << 8;
+      return () => r.emitters.forEach((e, i) => { e.visibility = was[i]; });
+    });
+    for (const [name, got] of [['setMask away and back', byMask], ['emitter.visibility away and back', byBits]] as const) {
+      const d = diffImages(got.pixels, never.pixels, W);
+      check(name, same(d) && got.spawned === never.spawned, { ...d, sameSpawns: got.spawned === never.spawned });
+    }
   }
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;

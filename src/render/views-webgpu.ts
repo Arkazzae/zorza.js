@@ -257,6 +257,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     const taa = slot.r.post.taa;
     if (taa !== null) taa.outputWidth = taa.viewScale > 0 && taa.viewScale < 1 ? rect.width : 0;
     shareLut(r.post, slot.r.post);
+    if (scene.effects !== null) scene.effects.mask = d.mask;
     const saved = enterView(stats, slot.history);
     // The view's chunk order in place of the scene's (a single-camera frame's), then back: a sort that reallocates for a
     // new chunk count leaves its arrays with the view.
