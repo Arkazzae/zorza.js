@@ -84,14 +84,15 @@ export function createReactive(up: TaaFrame, mem: GpuMemory, cache: PipelineCach
   const make = async (kind: number): Promise<void> => {
     const m = up.movers!, own = ensure(), skinned = (kind & SKINNED) !== 0, morph = (kind & MORPH) !== 0;
     const name = `${skinned ? 'skinned' : 'static'}${morph ? '.morph' : ''}${(kind & STRETCH) !== 0 ? '.stretch' : ''}`;
-    // Bits 8 to 12 of a kind: the material's render state (render-states.ts), whose depth bias adds to the pass's own.
-    const state = optional.m?.render?.of(kind << 11);
-    pipelines.set(kind, await renderPipeline(cache, `post.upscale.reactive.${name}${kind >>> 8 || ''}`, {
+    // Bits 8 to 12 of a kind are the material's render state, whose depth bias adds to the pass's own.
+    const depthStencil: GPUDepthStencilState = { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'greater-equal', depthBias: 64, depthBiasSlopeScale: 1 };
+    const state = optional.m?.render?.mover(depthStencil, kind) ?? '';
+    pipelines.set(kind, await renderPipeline(cache, `post.upscale.reactive.${name}${state}`, {
       layout: pipelineLayout(cache, `post.upscale.reactive${morph ? '.morph' : ''}`, [own.viewLayout, m.emptyLayout, morph ? ensureMorphLayouts(m.forward) : m.forward.drawLayout, m.prevLayout]),
       vertex: { module: own.module, entryPoint: `vs_velocity_${name.split('.').join('_')}`, buffers: [vertexBufferLayout(skinned ? 'skinned' : 'static')] },
       fragment: { module: own.module, entryPoint: 'fs_velocity', targets: [{ format, writeMask: GPUColorWrite.ALPHA }] },
       primitive: { topology: 'triangle-list', cullMode: 'none' },
-      depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'greater-equal', depthBias: 64 + (state?.constant ?? 0), depthBiasSlopeScale: 1 + (state?.slope ?? 0) },
+      depthStencil,
     }));
     pending.delete(kind);
   };
