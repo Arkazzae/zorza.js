@@ -15,7 +15,7 @@ For packing and loading workflows, see [Assets and packs](../guides/assets-and-p
 | Sections | 8-byte aligned, strictly ascending offsets, compressed per section with `raw` or `deflate-raw` (`DecompressionStream`), CRC-32 checked by default |
 | Limits | Reader accepts decoded TOC `≤ 64 MiB` and decoded section `≤ 1 GiB`. From 0.9.0 the packer refuses a larger TOC. The CLI warns above `16 MiB` per pack |
 
-From 0.9.0 a TOC of 4 KiB or more is stored compressed, under header flag 1. The length and CRC-32 in the header are those of the stored form. A reader from 0.8 or before refuses such a pack (`pack: unknown header flags 0x1`).
+From 0.9.0 a TOC of 4 KiB or more is stored compressed, under header flag 1. The length and CRC-32 in the header are those of the stored form. A reader from 0.8 or before refuses such a pack (`pack: unknown header flags 0x1`). A TOC that shrinks past what a reader inflates (1 MiB and 200 times its stored size) stays plain.
 
 `compressToc: false` (`--no-toc-compression`) keeps the TOC plain. A shorter TOC is always plain, so small packs keep their bytes.
 

@@ -20,6 +20,12 @@ export const PACK_FLAG_DEFLATE_TOC = 1;
 const PACK_KNOWN_FLAGS = PACK_FLAG_DEFLATE_TOC;
 /** Upper bound for the decoded TOC; the TOC holds metadata only, so anything larger is corrupt. */
 export const PACK_MAX_TOC_BYTES = 64 * 1024 * 1024;
+/**
+ * The most JSON a compressed TOC of `storedLength` bytes may inflate to: any up to its first MiB, then 200 times its
+ * size (tables of 4000 near-copies of every entry reach 53, DEFLATE's end is 1032). The writer stores a TOC past it
+ * plain.
+ */
+export const mostTocBytes = (storedLength: number): number => (1 << 20) + 200 * storedLength;
 /** Upper bound for one decoded section. */
 export const PACK_MAX_SECTION_BYTES = 1024 * 1024 * 1024;
 

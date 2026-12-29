@@ -14,6 +14,7 @@ import {
   alignUp,
   crc32,
   encodePackHeader,
+  mostTocBytes,
   validatePackToc,
 } from '../asset/pack-format.ts';
 import type { PackToc, SectionCodec, SectionKind, TocSection } from '../asset/pack-format.ts';
@@ -72,6 +73,8 @@ function deflatedToc(json: Uint8Array, codecs: PackCodecs): Uint8Array | null {
   const data = codecs.deflateRaw(json, SECTION_DEFLATE);
   if (data.length + 4 >= json.length) return null;
   const stored = new Uint8Array(data.length + 4);
+  // A reader refuses one that shrinks further than this: it is stored plain.
+  if (json.length > mostTocBytes(stored.length)) return null;
   new DataView(stored.buffer).setUint32(0, json.length, true);
   stored.set(data, 4);
   return stored;

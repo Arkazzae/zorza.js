@@ -2,7 +2,7 @@
 // it is stored compressed (PACK_FLAG_DEFLATE_TOC). A module of its own because tools that read a TOC without opening
 // the pack (examples/texture-streaming-experiment) need the second one.
 
-import { PACK_MAX_TOC_BYTES, PackError } from './pack-codec.ts';
+import { mostTocBytes, PACK_MAX_TOC_BYTES, PackError } from './pack-codec.ts';
 
 /** Inflates deflate-raw data into a buffer of exactly `rawLength` bytes. */
 export async function inflate(stored: Uint8Array, rawLength: number, what: string): Promise<Uint8Array> {
@@ -32,9 +32,6 @@ export async function inflate(stored: Uint8Array, rawLength: number, what: strin
   return out;
 }
 
-/** The most a TOC may shrink past its first MiB. Tables of 4000 near-copies of every entry reach 53, DEFLATE's end is 1032. */
-const TOC_RATIO = 200;
-
 /**
  * The JSON of a TOC stored compressed: the u32 in front is its length, which bounds what is inflated. A claim past the
  * limit, or a stored form too short to hold one, fails as data of another length does. Parsing takes up to some twenty
@@ -42,5 +39,5 @@ const TOC_RATIO = 200;
  */
 export function unpackToc(stored: Uint8Array): Promise<Uint8Array> {
   const length = (stored[0] | stored[1] << 8 | stored[2] << 16 | stored[3] << 24) >>> 0;
-  return inflate(stored.subarray(4), Math.min(length, PACK_MAX_TOC_BYTES, 2 ** 20 + TOC_RATIO * stored.length), 'TOC');
+  return inflate(stored.subarray(4), Math.min(length, PACK_MAX_TOC_BYTES, mostTocBytes(stored.length)), 'TOC');
 }
