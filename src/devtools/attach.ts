@@ -80,8 +80,9 @@ export function attach(engine: Engine, trace: Trace): Attachment {
       input[2] = NaN;
       for (let view = 0; view < views.views.length; view++) {
         const record = views.record(view);
-        // A view that lost its history this frame (a cut, a resize, another camera), not one drawn for the first time.
-        if (record.frame === stats.frame && !record.visibilityValid && record.reason !== 'first') trace.mark('historyReset');
+        // A view that lost its history this frame (a cut, a resize, another camera), not one drawn for the first time, nor
+        // one whose upscaler carries its colour over a change of the render scale.
+        if (record.frame === stats.frame && !record.visibilityValid && record.colorAge === 0 && record.reason !== 'first') trace.mark('historyReset');
         trace.commit(viewStats, view);
       }
       sampleViews(views);
