@@ -77,6 +77,7 @@ These bodies also move differently on purpose:
 
 - A hull whose origin lies outside it no longer falls through a triangle mesh.
 - Boxes and hulls come to rest on uneven triangle ground.
+- A joint made between two bodies that already touch ends their contact, unless it sets `collideConnected: true`. After a joint is removed or breaks, its bodies collide again from the next step.
 - A moving body that gains or loses colliders keeps its motion. The velocity follows the centre of mass to its new place, so what stays moves on as before.
 
 ## Running
