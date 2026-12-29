@@ -130,6 +130,22 @@ One round on the distance of the detector's samples and its thresholds (`shaders
 
 The committed setting stays: a leftover that lasts a few frames after a cut costs less than a still portal that is always worse, and at every frame it is below what a TAA canvas view leaves (0.644, 0.582, 0.457, 0.312).
 
+## Transparencies under the upscaler, 2026-12-29
+
+One object crosses a textured scene on the `examples/upscale-check` page, and the figure is the difference from the picture without it where it stood 2, 4 and 8 frames ago, as a share of its contrast (in brackets: pixels off by more than 8 of 255). Each mode draws the same frames with and without the object, on an RTX 4070 SUPER with WebGPU.
+
+| Object | 50 % | 67 % | 100 % | TAA |
+| --- | --- | --- | --- | --- |
+| Additive particle | .008 / .001 / 0 (1/0/0) | .006 / .002 / .006 (1/0/1) | .013 / .008 / .004 (1/1/1) | .112 / .012 / .006 (8/2/1) |
+| Alpha particle | .053 / 0 / 0 (1/0/0) | .020 / .004 / .002 (1/0/0) | .016 / .005 / .001 (1/0/0) | .186 / .018 / .005 (3/1/0) |
+| Glass | .095 / .089 / .056 (9/12/12) | .167 / .114 / .076 (12/16/16) | .129 / .047 / .041 (18/8/7) | .118 / .084 / .051 (16/16/13) |
+| Water | .317 / .053 / .055 (11/3/5) | .408 / .107 / .067 (18/7/6) | .123 / .029 / .024 (9/3/1) | .148 / .056 / .017 (10/5/2) |
+| Blended surface | .188 / .019 / .031 (12/2/3) | .169 / .052 / .067 (13/4/6) | .072 / .029 / .045 (7/3/4) | .104 / .193 / .017 (11/9/2) |
+
+The upscaler leaves about what TAA leaves or less. It leaves more for water and blended surfaces at 50 % and 67 %, two frames back, on 11 to 18 pixels, and most of that has gone by frame 4. This is one scene at one speed, one run.
+
+**Decided:** no reactive mark for transparencies.
+
 ## Later gain: merged tiles that meet
 
 Static merging quantises positions again over the bounds of each chunk, so tiles that share their `ranges` meet only with `merge: false`, at a draw each ([recipe](../guides/custom-meshes.md#tiles-that-meet)). Merging on one lattice for the whole scene would let merged tiles meet. It is not built: it changes the encoding of every merged mesh.
