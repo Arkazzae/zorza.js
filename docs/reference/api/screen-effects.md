@@ -87,6 +87,7 @@ A surface hook says how much the effect may take with `SurfaceHookIn.screenRefle
 - A clear coat's own reflection stays the environment's. Sheen and iridescence are treated as part of the base reflection, approximately.
 - A reflection shows only what is on screen. It fades near the screen's edge.
 - Rays are traced for one sample of a pixel, or of a block of pixels. A sample takes only rays that started on its own surface, so an edge takes nothing from what lies behind it.
+- A ray that passes less than `thickness` behind a surface counts as meeting it. Where a wire or a rail leaves a dark shape in a reflection, lower the value.
 - A scene takes one of each. `createScene` refuses them with fog of `space: 'srgb'`, with `opaqueColor: 'previous'`, and on WebGL 2.
 - Decals made after the scene loaded (`zorzajs/decals`) and probe boxes work with them: a decaled surface is occluded and reflects as its new values say.
 - Occlusion culling (`zorzajs/occlusion`) works with them: it draws the static instances it keeps before the rest, into the same targets.
