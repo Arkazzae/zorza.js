@@ -54,7 +54,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 
 ## The picture
 
-- **[Temporal upscaling](../guides/post-processing-and-quality.md#temporal-upscaling-webgpu)** (WebGPU). The scene is drawn below the canvas size and rebuilt from several frames, also while dynamic resolution changes that size. Each canvas view keeps its own history.
+- **[Temporal upscaling](../guides/post-processing-and-quality.md#temporal-upscaling-webgpu)** (WebGPU). The scene is drawn below the canvas size and rebuilt from several frames, also while dynamic resolution changes that size. Each canvas view keeps its own history. Reconstructing 1080p from 720p [saved 38% and 47% of GPU time](measurement-tracks.md#gallery-and-rotunda) on two tracks with expensive lighting. It cost 28% more in a simpler scene.
 - **[Lists of screen passes](../reference/api/shaders-and-hooks.md#screen-pass-lists).** Passes read each other, the depth, the picture before the volumes and their own last frame, and one can rest while you do not need it. [Antialiasing and motion blur](../reference/api/screen-effects.md) are ready to use.
 - **[Ambient occlusion and screen reflections](../reference/api/screen-effects.md#ambientocclusion-and-screenreflections)** (WebGPU). Corners and contacts darken in ambient light alone. Smooth floors reflect what is on screen, and the environment where a ray finds nothing.
 - **[First-person layer](../reference/api/first-person.md).** Hands and a weapon take an angle of view of their own and never sink into a wall. The world's lamps light them and shadow them, and [maps of the layer's own](../reference/api/first-person.md#shadows-of-its-own) let a weapon shade the hand. On a split screen each player has a layer of their own.
@@ -106,8 +106,8 @@ With all of the above, a 3D page that uses none of it downloads less than before
 
 | Page | 0.8.2 | 0.9.0 |
 | --- | --- | --- |
-| A 3D scene on WebGPU | 132.1 kB | 127.4 kB |
-| A 3D scene on WebGL 2 | 116.0 kB | 112.4 kB |
+| A 3D scene on WebGPU | 132.1 kB | 127.8 kB |
+| A 3D scene on WebGL 2 | 116.0 kB | 113.1 kB |
 | 2D sprites on WebGPU | 21.2 kB | 21.2 kB |
 | 2D sprites on WebGL 2 | 19.9 kB | 19.9 kB |
 

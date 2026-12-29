@@ -346,3 +346,19 @@ for track in gallery rotunda; do
   node tools/shot.ts --page examples/upscale-check/index.html --url-params "backend=webgpu&bench=recovery&track=$track" --mode plain --frames 3 --size 1920x1080 --timeout 180
 done
 ```
+
+## Five-track visibility and reconstruction checks
+
+At `539a4b96b`, `city100k`, `interior`, `openfield`, `forest1m` and `mountains` each matched the depth control on all 120 frames at 960 × 540. The checks compared 62,208,000 samples per track at 1× MSAA and 248,832,000 at 4× MSAA on the same WebGPU host as the gallery. No samples were missing, nearer or farther away. This includes the first frame after each reveal. These checks cover depth. See the [separate shadow comparison](#occlusion-culling-2026-12-28) for the limit of that evidence.
+
+To reproduce the timing protocol, run the series below five times on an idle machine, reversing the list for rounds two and four. Capture the GPU clock throughout each recording window. Keep raw JSON lines and record the driver and revision alongside them. The [Mac instructions](../../bench/tracks/apple.md) use the longer default protocol.
+
+```sh
+for track in city100k interior openfield forest1m mountains; do
+  for msaa in 1 4; do
+    node bench/tracks/run.ts --track "$track" --mode occlusion --size 1 --backend webgpu --width 960 --height 540 --msaa "$msaa"
+  done
+  node bench/tracks/run.ts --track "$track" --mode timed --size 1 --backend webgpu --width 1920 --height 1080 --paced 1 --short 1 \
+    --series native,flat,tree,visible,scaled,scaled-visible,upscaled,combined,repeat
+done
+```
