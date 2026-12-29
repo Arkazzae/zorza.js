@@ -13,6 +13,7 @@ import { volumeHook } from '../../src/volume-hooks/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { holdEditTimer } from '../support/edit-timer.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { until } from '../support/until.ts';
 
 beforeEach(holdEditTimer);
 
@@ -42,7 +43,7 @@ async function rig(backend: 'webgpu' | 'webgl2', scenes: SceneContent, options: 
     stage(edit);
     let done = false, why = '';
     const published = edit.commit().then(() => { done = true; }, (e: Error) => { done = true; why = e.message; });
-    for (let i = 0; i < 60 && !done; i++) await frame();
+    await until(() => done, frame);
     await published;
     if (edit.state === 'failed') edit.abort();
     return why;

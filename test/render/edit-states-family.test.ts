@@ -8,6 +8,7 @@ import { createEngine, type Engine, type MaterialDesc, type Scene, type SceneCon
 import { createSceneStreamTarget } from '../../src/scene/stream-scene.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { until } from '../support/until.ts';
 
 const quad = (name: string) => buildMesh({ name, positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0], indices: [0, 1, 2], uvs: [0, 1, 1, 1, 1, 0] });
 const picture = (name: string, usage: 'color' | 'orm' = 'color') => ({ name, usage, image: { width: 4, height: 4, data: new Uint8Array(64).fill(200) } });
@@ -28,11 +29,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     const finish = async (scene: Scene, work: Promise<unknown>): Promise<void> => {
       let done = false, failed: unknown;
       work.then(() => { done = true; }, (e: unknown) => { done = true; failed = e; });
-      for (let k = 0; k < 500 && !done; k++) {
-        await new Promise((r) => setTimeout(r, 0));
-        engine.frame(scene, camera, now += 16);
-      }
-      assert.ok(done, 'settled');
+      assert.ok(await until(() => done, () => engine.frame(scene, camera, now += 16)), 'settled');
       if (failed !== undefined) throw failed;
     };
     const make = (first: Partial<MaterialDesc>) => engine.createScene({

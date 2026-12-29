@@ -18,6 +18,7 @@ import { F_PROJ, F_VIEW_PROJ, FRAME_FLOATS } from '../../src/render/material-lay
 import type { Camera } from '../../src/scene-contract/camera.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
+import { until } from '../support/until.ts';
 
 const rad = (deg: number): number => deg * Math.PI / 180;
 const near = (actual: number, expected: number, what: string): void => assert.ok(Math.abs(actual - expected) < 1e-5, `${what}: ${actual}, not ${expected}`);
@@ -515,8 +516,7 @@ test('a scene edit that places a static of the layer is refused, on both backend
         edit.addStatics([{ mesh: 0, position: [0, 1, -3], visibility }]);
         let done = false, failed: unknown = null;
         edit.commit().then(() => { done = true; }, (e: unknown) => { done = true; failed = e; });
-        for (let i = 0; i < 300 && !done; i++) { draw(engine, scene, camera); await new Promise((r) => setTimeout(r)); }
-        assert.ok(done, `${backend}: settled`);
+        assert.ok(await until(() => done, () => draw(engine, scene, camera)), `${backend}: settled`);
         return failed;
       };
       assert.match(String(await commit(2)), /a static placement has a visibility bit of the layer/, backend);

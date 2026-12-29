@@ -14,6 +14,7 @@ import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { rgbaPng } from '../pack/png-encode.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { until } from '../support/until.ts';
 
 // Node has no image decoder; the fake devices take any 4 x 4 one.
 (globalThis as { createImageBitmap?: unknown }).createImageBitmap ??= async () => ({ width: 4, height: 4, close() {} });
@@ -85,13 +86,11 @@ async function withEngine(backend: 'webgpu' | 'webgl2', run: (engine: Engine) =>
   return warnings;
 }
 
-async function frames(engine: Engine, scene: Scene, until: () => boolean): Promise<void> {
+async function frames(engine: Engine, scene: Scene, done: () => boolean): Promise<void> {
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 5, 0, 0, 0);
-  for (let k = 0; k < 400 && !until(); k++) {
-    engine.frame(scene, camera, 16 * k);
-    await new Promise((resolve) => setTimeout(resolve, 1));
-  }
+  let k = 0;
+  await until(done, () => engine.frame(scene, camera, 16 * k++));
 }
 
 const editable = (engine: Engine, materials: MaterialDesc[] = []): Promise<Scene> => {

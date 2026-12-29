@@ -13,6 +13,7 @@ import { createEngine, lookAt, type Camera, type Engine, type MaterialDesc, type
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 import { preprocess } from '../render/glsl-text.ts';
+import { until } from '../support/until.ts';
 
 const MARKS: readonly DecalMaterialDesc[] = [{ name: 'soot', color: [0, 0, 0, 1] }];
 const quad = (name: string, material = 0) => buildMesh({ name, positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3], material });
@@ -123,7 +124,7 @@ const decalsOn = (scene: Scene): Promise<Decals> => createDecals(scene, { materi
 async function settle(r: Run, loads: readonly Promise<unknown>[]): Promise<void> {
   let left = loads.length;
   const results = loads.map((load) => load.finally(() => { left--; }));
-  for (let f = 0; f < 300 && left > 0; f++) await r.frame();
+  await until(() => left === 0, r.frame);
   await Promise.all(results);
   r.scene.add('added', { position: [0, 1, 0] });
   for (let f = 0; f < 5; f++) await r.frame();
@@ -285,12 +286,8 @@ const screens = (): SceneContent => ({
 });
 
 /** Frames of `r` until `left` says nothing loads, then a few more; through `draw`, which may become a view list's. */
-async function until(r: Run, left: () => number, draw: () => Promise<void> = r.frame): Promise<void> {
-  for (let f = 0; f < 400 && left() > 0; f++) {
-    await draw();
-    await new Promise((resolve) => { setTimeout(resolve, 0); });
-  }
-  assert.equal(left(), 0, 'every load settled');
+async function drawn(r: Run, left: () => number, draw: () => Promise<void> = r.frame): Promise<void> {
+  assert.ok(await until(() => left() === 0, draw), 'every load settled');
   for (let f = 0; f < 10; f++) await draw();
 }
 
@@ -320,7 +317,7 @@ for (const first of ['views', 'decals'] as const) {
           for (let f = 0; f < 16; f++) { await tick(); await new Promise((resolve) => { setTimeout(resolve, 1); }); }
           loads.push(decals());
         } else loads.push(decals(), prepare());
-        await until(r, () => left, draw);
+        await drawn(r, () => left, draw);
         await Promise.all(loads);
         assert.deepEqual(r.thrown.slice(0, 2), []);
         assert.equal(engine.stats.gpuErrors, 0);
@@ -345,13 +342,9 @@ for (const first of ['views', 'decals'] as const) {
       if (first === 'views') { on(); await r.frame(); }
       const loaded = decalsOn(r.scene).finally(() => { left--; });
       if (first === 'decals') { await r.frame(); on(); }
-      await until(r, () => left);
+      await drawn(r, () => left);
       await loaded;
-      for (let f = 0; f < 60 && !engine.stats.direct; f++) {
-        await r.frame();
-        await new Promise((resolve) => { setTimeout(resolve, 0); });
-      }
-      assert.equal(engine.stats.direct, true);
+      assert.ok(await until(() => engine.stats.direct, r.frame));
       assert.deepEqual(r.thrown, []);
       assert.deepEqual(reported, []);
     } finally {
@@ -385,7 +378,7 @@ for (const order of [['decals', 'probes'], ['probes', 'decals']] as const) {
     const attach = { decals: () => decalsOn(r.scene), probes: () => createReflectionProbes(r.scene, { max: 2, size: 64 }) };
     let left = order.length;
     const loads = order.map((what) => (attach[what]() as Promise<unknown>).finally(() => { left--; }));
-    await until(r, () => left);
+    await drawn(r, () => left);
     await Promise.all(loads);
     assert.deepEqual(r.thrown, []);
     assert.equal(engine.stats.lateCompiles, 0);

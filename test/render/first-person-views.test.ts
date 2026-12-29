@@ -9,6 +9,7 @@ import { createUpscaler } from '../../src/render/upscale.ts';
 import { VV_CURRENT, VV_PREVIOUS } from '../../src/render/taa-math.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { until } from '../support/until.ts';
 
 const BACKENDS = ['webgpu', 'webgl2'] as const;
 
@@ -203,7 +204,7 @@ for (const backend of BACKENDS) {
       const edit = scene.edit();
       edit.addStatics([{ mesh: 0, position: [0, 1, -3], visibility: bit(1) }]);
       edit.commit().then(() => { done = true; }, (e: unknown) => { done = true; failed = e; });
-      for (let i = 0; i < 300 && !done; i++) { frame(); await new Promise((next) => setTimeout(next)); }
+      assert.ok(await until(() => done, frame));
       assert.match(String(failed), /a static placement has a visibility bit of the layer/);
       second.remove();
       second.remove();

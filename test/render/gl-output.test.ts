@@ -16,6 +16,7 @@ import { f32Index } from '../../src/render/struct-layout.ts';
 import { FORWARD_UNITS } from '../../shaders/gl/forward.glsl.ts';
 import { bloomFragmentGlsl } from '../../shaders/gl/bloom.glsl.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
+import { until } from '../support/until.ts';
 
 const P_MODE = f32Index(PostStruct, 'mode'), P_GRADE = f32Index(PostStruct, 'grade'), P_MISC = f32Index(PostStruct, 'misc');
 const P_SCENE_UV = f32Index(PostStruct, 'sceneUv'), P_SCENE_SIZE = f32Index(PostStruct, 'sceneSize');
@@ -204,8 +205,7 @@ test('webgl2 bloom, auto exposure and depth of field load when first turned on: 
   engine.post.bloom = 0.2;
   engine.frame(scene, camera, 0);
   assert.equal(postBlock(fake).u[P_MODE + 1] & FLAG_BLOOM, 0);
-  for (let i = 0; i < 100 && !bloomLinked(); i++) await new Promise((r) => setTimeout(r, 1));
-  assert.ok(bloomLinked(), 'bloom linked after its load');
+  assert.ok(await until(bloomLinked), 'bloom linked after its load');
   assert.equal(fake.named('createProgram').length, programs + 4, 'three bloom passes and the meter');
   engine.frame(scene, camera, 16);
   assert.equal(postBlock(fake).u[P_MODE + 1] & FLAG_BLOOM, FLAG_BLOOM);
@@ -540,7 +540,7 @@ test('webgl2 temporal antialiasing turned on after the scene loaded: no program 
   engine.post.taa = true;
   let first = frame();
   const jittered = (): boolean => engine.stats.taa.jitterX !== 0 || engine.stats.taa.jitterY !== 0;
-  for (let i = 0; i < 50 && !jittered(); i++) { assert.equal(first.links, 0, 'no link inside a frame'); await tasks(1); first = frame(); }
+  await until(jittered, () => { assert.equal(first.links, 0, 'no link inside a frame'); first = frame(); });
   // Its first frame (jittered): the scene's stretch kinds were never asked for, so they are made after the frame; the
   // stretched panel keeps the camera's motion until they are in.
   assert.ok(jittered(), 'resolving');

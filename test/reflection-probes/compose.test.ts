@@ -17,6 +17,7 @@ import { createUpscaler } from '../../src/render/upscale.ts';
 import { ambientOcclusion } from '../../src/screen-effects/index.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
+import { until } from '../support/until.ts';
 
 const quad = buildMesh({ name: 'quad', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const face = () => ({ width: 4, height: 4, data: new Uint8Array(64).fill(128) });
@@ -113,12 +114,8 @@ function glDraws(fake: FakeGl, since: number): Draws {
 async function committed(engine: Engine, scene: Scene, camera: Camera, edit: ReturnType<Scene['edit']>): Promise<void> {
   let done = false, failed: unknown;
   edit.commit().then(() => { done = true; }, (error) => { done = true; failed = error; });
-  // A time, not a number of frames: a loaded machine draws many before the modules of a first feature are read.
-  for (let k = 0, until = performance.now() + 60_000; !done && performance.now() < until; k++) {
-    await new Promise((r) => setTimeout(r, 0));
-    engine.frame(scene, camera, k * 16);
-  }
-  assert.ok(done, 'the edit settled');
+  let k = 0;
+  assert.ok(await until(() => done, () => engine.frame(scene, camera, k++ * 16)), 'the edit settled');
   if (failed !== undefined) throw failed;
 }
 

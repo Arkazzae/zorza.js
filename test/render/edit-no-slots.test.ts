@@ -7,6 +7,7 @@ import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { holdEditTimer } from '../support/edit-timer.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { until } from '../support/until.ts';
 
 beforeEach(holdEditTimer);
 
@@ -44,14 +45,14 @@ for (const [name, backend, add, late] of [
     // Before the first frame after the commit: the edit is being prepared or waits to be published.
     await settle();
     for (let i = 0; i < late; i++) scene.add(1, { position: [i, 2, 0] });
-    for (let i = 0; i < 20 && result === 'pending'; i++) await frame();
+    await until(() => result !== 'pending', frame);
     assert.match(result, /maxInstances/);
     assert.equal(scene.instancesAlive, 15 + late, 'nothing of the edit stayed');
     const next = scene.edit();
     next.addMaterials([{ name: 'later' }]);
     let done = false;
     const published = next.commit().finally(() => { done = true; });
-    for (let i = 0; i < 20 && !done; i++) await frame();
+    await until(() => done, frame);
     await published;
     assert.deepEqual(fake !== null ? fake.misuse : gl!.misuse, []);
   });

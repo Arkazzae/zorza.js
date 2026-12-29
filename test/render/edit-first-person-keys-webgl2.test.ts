@@ -9,6 +9,7 @@ import { createFirstPersonLayer } from '../../src/first-person/index.ts';
 import { optional } from '../../src/render/materials.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { until } from '../support/until.ts';
 
 const quad = (name: string, material = 0) => buildMesh({ name, positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0], uvs: [0, 1, 1, 1, 1, 0], indices: [0, 1, 2], material });
 const image = (usage: 'color' | 'orm', value = 128) => ({ name: usage, usage, image: { width: 4, height: 4, data: new Uint8Array(64).fill(value) } });
@@ -30,9 +31,8 @@ test('webgl2: an edit brings a material the first-person layer draws with', asyn
   const commit = async (edit: ReturnType<typeof scene.edit>): Promise<void> => {
     let done = false, error: unknown;
     edit.commit().then(() => { done = true; }, (e: unknown) => { done = true; error = e; });
-    for (let k = 0; k < 300 && !done; k++) { await new Promise((r) => setTimeout(r, 1)); frame(); }
+    assert.ok(await until(() => done, frame));
     assert.equal(error, undefined);
-    assert.ok(done);
   };
   frame();
   const first = scene.edit(), red = first.addMaterials([{ name: 'red', alphaMode: 'mask', colorTexture: 0, bump: { texture: 1, factor: 0.01 } }]);

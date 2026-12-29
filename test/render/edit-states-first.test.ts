@@ -16,6 +16,7 @@ import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { until } from '../support/until.ts';
 
 const quad = (name: string, material = 0) => buildMesh({ name, positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0], indices: [0, 1, 2], uvs: [0, 1, 1, 1, 1, 0], material });
 const picture = (name: string, usage: 'color' | 'orm' = 'color') => ({ name, usage, image: { width: 4, height: 4, data: new Uint8Array(64).fill(200) } });
@@ -39,11 +40,7 @@ async function rig(backend: 'webgpu' | 'webgl2') {
   const finish = async <T>(scene: Scene, work: Promise<T>): Promise<T> => {
     let done = false;
     work.then(() => { done = true; }, () => { done = true; });
-    for (let k = 0; k < 500 && !done; k++) {
-      await new Promise((r) => setTimeout(r, 0));
-      frame(scene);
-    }
-    assert.ok(done, 'settled');
+    assert.ok(await until(() => done, () => frame(scene)), 'settled');
     return work;
   };
   return {
