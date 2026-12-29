@@ -22,7 +22,7 @@ anim.update(dt);
 | --- | --- | --- |
 | `loadModelAnimations` | `(pack: Pack, name: string) => Promise<{ skeleton, clips, nodes }>` | Loads a model's skeleton, clips, and selected `ModelNodes` ready for `compileGraph` |
 | `modelNodes`, `nodeJoint` | `(pack, modelName) => ModelNodes`, `(nodes, name \| id) => number` | Reads `TocModel.nodes` and resolves a selected node's joint index ([selected model nodes](../../guides/attachments-and-anchors.md#selected-model-nodes)) |
-| `createSkeleton`, `createClip` | `(data) => Skeleton`, `(data) => AnimClip` | Builds skeletons and clips directly from parsed or procedural data |
+| `createSkeleton`, `createClip` | `(data) => Skeleton`, `(skeleton, data, options?) => AnimClip` | Builds skeletons and clips from parsed or procedural data; `{ additive: true }` for keys that are differences |
 | `createMask`, `clipMask` | `(skeleton, joints) => JointMask` | Builds bone masks for layered animation blending |
 | `compileGraph` | `(desc: GraphDesc, skel: Skeleton, clips: ClipSet) => AnimGraph` | Compiles a layered state-machine / blend-tree graph |
 | `createAnimWorld` | `(options?: AnimWorldOptions) => AnimWorld` | Creates a world managing animated instances, pose evaluation, and GPU joint uploads |
@@ -40,7 +40,7 @@ A state's motion (`MotionDesc`) is a clip name or one of these objects. Each nes
 
 | Type | Shape | Meaning |
 | --- | --- | --- |
-| `ClipMotionDesc` | `{ clip, reference? }` | One clip; `reference` is the base pose of an additive layer |
+| `ClipMotionDesc` | `{ clip, reference? }` | One clip; `reference` is the base pose of an additive layer, `'none'` for an additive clip |
 | `Blend1dDesc` | `{ blend1d, points: [{ at, motion }] }` | Interpolates the two points around one parameter's value |
 | `Blend2dDesc` | `{ blend2d: [x, y], points: [{ at: [x, y], motion }] }` | [Directional blend](../../guides/animation.md#blend-movement-from-two-axes) by the angle and radius of two `'float'` parameters |
 | `BlendDesc` | `{ blend: [{ weight, motion }] }` | Normalised constant or parameter weights |

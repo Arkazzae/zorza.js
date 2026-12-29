@@ -24,7 +24,7 @@ export {
 export {
   ENCODING_REDUCED, ENCODING_SAMPLED, INTERP_CUBIC, INTERP_LINEAR, INTERP_STEP, PATH_MATERIAL_FIRST, PATH_ROTATION,
   PATH_SCALE, PATH_TRANSLATION, PATH_WEIGHTS, clipMask, createClip, createCursors, createReducedClip, createSampledClip,
-  decodeKey, sampleClip, sampleClipAt, sampleJointChannel, sampleJointChannelAt, seekF32, seekU16, type AnimClip,
+  decodeKey, sampleClip, sampleClipAt, sampleJointChannel, sampleJointChannelAt, seekF32, seekU16, type AnimClip, type ClipOptions,
 } from './clip.ts';
 export { loadModelAnimations } from './load-model.ts';
 export { modelNodes, nodeJoint, type ModelNodes } from './model-nodes.ts';

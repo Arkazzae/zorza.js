@@ -710,3 +710,6 @@ When passing `pack.content()` to `createScene`, select `meshes`, `textures` and 
 | `AnimInstance.morphTargets` | Each binding holds `target` and `firstWeight`. Use `bindMorph` to add one. |
 | `JointSink.setMorphWeights` | The animation world writes the weights to each live bound instance. A joint sink only handles joints. |
 | `MotionDesc` | Existing motions still work. From 0.9.0, it may also be a [directional 2D blend](animation.md#blend-movement-from-two-axes), so handle `blend2d` if your code reads descriptions. |
+| `createClip` | From 0.9.0, takes an optional `{ additive: true }` for [keys that are differences](animation.md#graphs-layers-and-events). Existing calls still work. |
+| `createSampledClip`, `createReducedClip` | The same optional argument as `createClip`. |
+| `ClipMotionDesc.reference` | From 0.9.0, may also be `'none'`, for an additive clip. Handle it if your code reads descriptions. |
