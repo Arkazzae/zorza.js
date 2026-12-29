@@ -1,5 +1,6 @@
 // GPU time of the whole frame with and without waters, at 1920 × 1080: `only=bench` of the page. A timing run, not a
 // check: nothing here passes or fails, the numbers land in stats.bench. One row per case, the median of 120 frames.
+// A case under water has the camera below the surface.
 import { createEngine, lookAt } from '../../src/index.ts';
 import { createWaters, type Water } from '../../src/water/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -8,7 +9,7 @@ import { timer } from '../lifecycle/gpu-timer.ts';
 import { panel } from '../weather-check/shared.ts';
 
 /** `pools` side by side over one bed, before a wall; `rings` live on each of them. */
-async function measure(backend: 'webgpu' | 'webgl2', pools: number, rings: number): Promise<Record<string, unknown>> {
+async function measure(backend: 'webgpu' | 'webgl2', pools: number, rings: number, under: boolean): Promise<Record<string, unknown>> {
   const canvas = document.createElement('canvas');
   canvas.width = 1920; canvas.height = 1080; document.body.append(canvas);
   const engine = await createEngine(canvas, { tier: 'high', backend, fixedDt: 1 / 60 });
@@ -32,7 +33,7 @@ async function measure(backend: 'webgpu' | 'webgl2', pools: number, rings: numbe
     water.ripple(x0 + (x1 - x0) * ((i % 4) + 0.5) / 4, z0 + (z1 - z0) * (Math.floor(i / 4) + 0.5) / 8);
   }
   const camera = engine.createCamera({ near: 0.1, far: 60, fovY: Math.PI / 3 });
-  lookAt(camera, 0, 4, 9, 0, -0.5, 0);
+  if (under) lookAt(camera, 0, -0.3, 4, 0, -0.45, -2); else lookAt(camera, 0, 4, 9, 0, -0.5, 0);
   const clock = timer(canvas, engine);
   let time = 0, errors = 0;
   const first = engine.stats.frame + 1;
@@ -45,7 +46,7 @@ async function measure(backend: 'webgpu' | 'webgl2', pools: number, rings: numbe
   }
   const times = clock.result.samples.filter(s => s.frame >= first + 30 && s.frame < first + 150).map(s => s.ms).sort((a, b) => a - b);
   clock.close();
-  const row = { backend, pools, rings, samples: times.length, p50: times[times.length >> 1] ?? null, errors };
+  const row = { backend, pools, rings, under, samples: times.length, p50: times[times.length >> 1] ?? null, errors };
   scene.destroy();
   engine.destroy();
   canvas.remove();
@@ -56,7 +57,7 @@ export async function bench(backend: 'webgpu' | 'webgl2'): Promise<void> {
   harness.stats.backend = backend;
   const rows: Record<string, unknown>[] = [];
   harness.stats.bench = rows;
-  for (let round = 0; round < 2; round++) {
-    for (const [pools, rings] of [[0, 0], [1, 0], [3, 0], [8, 0], [3, 8], [3, 32]] as const) rows.push(await measure(backend, pools, rings));
+  for (const [pools, rings, under] of [[0, 0, false], [1, 0, false], [3, 0, false], [3, 32, false], [0, 0, true], [1, 0, true]] as const) {
+    rows.push(await measure(backend, pools, rings, under));
   }
 }
