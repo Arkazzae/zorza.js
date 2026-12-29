@@ -51,6 +51,8 @@ export interface RenderViewSpec extends ViewDesc {
   readonly camera: Camera;
   /** backend.ts ViewSpec.lent. */
   readonly lent?: { readonly width: number; readonly height: number; readonly texture: unknown };
+  /** Whether this frame's draw leaves the scene's volumes out (CameraView.volumes), read every frame. */
+  readonly hideVolumes?: boolean;
   /** backend.ts ViewSpec.clip. */
   readonly clip?: { enter(): void; leave(): void };
 }
@@ -266,11 +268,13 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     const sceneOrder = scene.nearOrder, sceneCount = scene.nearCount, own = slot.order;
     scene.nearOrder = own.nearOrder; scene.nearCount = own.nearCount;
     try {
+      if (scene.volumes !== undefined) scene.volumes.hidden = spec.hideVolumes === true;
       spec.clip?.enter();
       renderFrame(slot.r, scene, spec.camera, t, undefined, d as ViewDestination);
       spec.pointerMatrix?.set(spec.camera.invViewProj);
     } finally {
       spec.clip?.leave();
+      if (scene.volumes !== undefined) scene.volumes.hidden = false;
       leaveView(stats, saved, slot.history);
       own.nearOrder = scene.nearOrder; own.nearCount = scene.nearCount;
       scene.nearOrder = sceneOrder; scene.nearCount = sceneCount;

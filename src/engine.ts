@@ -177,6 +177,12 @@ export interface CameraView {
    * the medium behind the plane is not seen. Soft particles are drawn hard in it.
    */
   readonly clip?: ArrayLike<number>;
+  /**
+   * False leaves the scene's volumes out of this view, so that a mirror over a floor does not lay the mist twice. Its
+   * volumeFade materials and glass then draw as in a scene without medium. Read every frame from the object given to
+   * prepareViews. Default true.
+   */
+  readonly volumes?: boolean;
 }
 
 /** A prepared view list (Engine.prepareViews). */

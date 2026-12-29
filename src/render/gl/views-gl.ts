@@ -330,11 +330,13 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
         if (scene.effects !== null) scene.effects.mask = d.mask;
         const saved = enterView(stats, slot.history);
         try {
+          if (scene.volumes !== undefined) scene.volumes.hidden = spec.hideVolumes === true;
           spec.clip?.enter();
           host.renderView(scene, spec.camera, t, d, slot.state);
           spec.pointerMatrix?.set(spec.camera.invViewProj);
         } finally {
           spec.clip?.leave();
+          if (scene.volumes !== undefined) scene.volumes.hidden = false;
           leaveView(stats, saved, slot.history);
         }
         if (views.released) return;
