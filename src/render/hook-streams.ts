@@ -138,7 +138,7 @@ const warned = new WeakSet<HookDef>();
 function warnQuietCasters(materials: readonly ResolvedMaterial[], hookOf: ArrayLike<number>, hooks: readonly (HookDef | null)[]): void {
   for (const [i, m] of materials.entries()) {
     const def = hookOf[i] === 0 ? null : hooks[hookOf[i]]!;
-    if (def === null || !def.quiet || warned.has(def) || m.alphaMode === 'blend' || m.alphaMode === 'additive') continue;
+    if (def === null || !def.quiet || warned.has(def) || (m.alphaMode !== 'opaque' && m.alphaMode !== 'mask')) continue;
     warned.add(def);
     console.warn(`[zorza] hook '${def.name}' moves vertices and has no castShadows, so the meshes of material ${m.name} cast no shadow; set castShadows: true (deformed shadows) or false`);
   }

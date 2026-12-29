@@ -74,7 +74,7 @@ export function fitGlStates<M extends ResolvedMaterial>(
   const fitted = fitStateMaps(materials, m => (declaresStates(m) ? glTextures(m, fog, glassFallback, custom, volumes) : 0), limit, first,
     (i, m, fields) => reduced.push(`material ${i} (${m.name}) without ${fields.join(', ')}`));
   if (reduced.length > 0) {
-    const message = `${where}: this WebGL 2 context samples at most ${limit} textures in a fragment stage, so it draws ${reduced.join('; ')}`;
+    const message = `${where}: this WebGL 2 context samples at most ${limit + held} textures in a fragment stage${held > 0 ? `, ${held} of them for decals and probes` : ''}, so it draws ${reduced.join('; ')}`;
     if (reporter.onError !== null) reporter.onError(message);
     else console.error('[zorza gl]', message);
   }
