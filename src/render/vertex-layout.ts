@@ -12,13 +12,24 @@
 // sign (0 → −1, 1 → +1). normalTangent holds octahedral normal and tangent.
 // uv.xy is uv0 quantised to the mesh UV range, uv.zw is the lightmap UV.
 
-import { gridCorner } from '../core/math/grid-corner.ts';
 import { encodeSnorm16, decode as octDecode, fromSnorm16 } from '../core/math/octahedral.ts';
-import type { VertexLayoutName } from '../scene-contract/content-types.ts';
+import type { MeshDesc, VertexLayoutName } from '../scene-contract/content-types.ts';
 import { roundStep } from '../core/math/round-step.ts';
 
 export const STATIC_STRIDE = 24;
 export const SKINNED_STRIDE = 32;
+
+/** The code only meshes on a shared grid need (position-grid-scene.ts): undefined until one is loaded. */
+export let positionGrid: typeof import('./position-grid-scene.ts') | undefined;
+/**
+ * Before a backend's build reads the boxes of its meshes. An editable scene takes the code at once: an edit may add
+ * the first mesh with a position step, a streamed pack's among them.
+ */
+export async function loadPositionGrid(meshes: readonly MeshDesc[], editable?: boolean): Promise<void> {
+  if (editable || meshes.some((m) => m.positionStep)) positionGrid = await import('./position-grid-scene.ts');
+}
+/** The mesh as culling reads it: aabbMin to aabbMax is the box that holds it, which on a shared grid the decode box is not. */
+export const culled = (m: MeshDesc): MeshDesc => positionGrid?.culled(m) ?? m;
 
 export function strideOf(layout: VertexLayoutName): number {
   return layout === 'skinned' ? SKINNED_STRIDE : STATIC_STRIDE;
@@ -70,7 +81,7 @@ export interface EncodedVertices {
   bytes: Uint8Array;
   aabbMin: number[];
   aabbMax: number[];
-  /** Set by encodeSteps with a step. */
+  /** Set by encodeSteps with a box. */
   grid?: { positionStep: number; boundsMin: number[]; boundsMax: number[] };
   uvMin: number[];
   uvMax: number[];
@@ -95,11 +106,10 @@ export function encodeVertices(layout: VertexLayoutName, s: VertexStreams): Enco
 }
 
 /**
- * encodeVertices in steps of 2,048 vertices, for a scene edit's merge, which frames run between. With `step`, positions
- * are rounded to its multiples in a box of 65,535 of them (of twice as many, and so on, where the box does not fit),
- * and `grid` gives the fields such a mesh has: a merged mesh keeps the grid of the meshes in it (asset/position-grid.ts).
+ * encodeVertices in steps of 2,048 vertices, for a scene edit's merge, which frames run between. `box` may widen the
+ * box the positions are quantised over and name the fields such a mesh has (positionGrid.mergedBox).
  */
-export function* encodeSteps(layout: VertexLayoutName, s: VertexStreams, step = 0): Generator<void, EncodedVertices> {
+export function* encodeSteps(layout: VertexLayoutName, s: VertexStreams, box?: (lo: number[], hi: number[], round: typeof roundStep) => EncodedVertices['grid']): Generator<void, EncodedVertices> {
   const n = s.count;
   const stride = strideOf(layout);
   const bytes = new Uint8Array(n * stride);
@@ -121,14 +131,7 @@ export function* encodeSteps(layout: VertexLayoutName, s: VertexStreams, step = 
     }
   }
   if (n === 0) { lo.fill(0); hi.fill(0); uvLo.fill(0); uvHi.fill(0); }
-  let grid: EncodedVertices['grid'];
-  if (step) {
-    // One step for all three axes: the meshes', doubled until the widest fits.
-    while (lo.some((v, k) => (hi[k] - v) / step > 65534)) step *= 2;
-    const snap = (v: number): number => roundStep(v / step) * step;
-    grid = { positionStep: step, boundsMin: lo.map(snap), boundsMax: hi.map(snap) };
-    for (let k = 0; k < 3; k++) hi[k] = (lo[k] = gridCorner(grid.boundsMin[k] / step, grid.boundsMax[k] / step) * step) + 65535 * step;
-  }
+  const grid = box?.(lo, hi, roundStep);
   const inv = [0, 0, 0], uvInv = [0, 0];
   for (let k = 0; k < 3; k++) inv[k] = hi[k] > lo[k] ? 1 / (hi[k] - lo[k]) : 0;
   for (let k = 0; k < 2; k++) uvInv[k] = uvHi[k] > uvLo[k] ? 1 / (uvHi[k] - uvLo[k]) : 0;

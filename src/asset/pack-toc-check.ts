@@ -1,7 +1,6 @@
 // Layout and common fields of every pack. Only use parseBaseToc directly in the reader,
 // which awaits the optional authored scene checks before exposing any TOC or section.
 import { mul } from '../core/math/mat4.ts';
-import { positionStepProblem } from './position-grid.ts';
 import {
   alignUp, MORPH_WORDS, PACK_MAX_SECTION_BYTES, PACK_SECTION_ALIGN, PACK_VERSION, PackError, UINT16_MAX_VERTICES, vertexStrideOf,
 } from './pack-codec.ts';
@@ -232,11 +231,6 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
     }
     vec(m.positionOffset, `${p}.positionOffset`, 3);
     vec(m.positionScale, `${p}.positionScale`, 3);
-    if (m.positionStep !== undefined) {
-      const problem = positionStepProblem(m.positionStep);
-      if (problem !== null) fail(`${p}.positionStep`, problem);
-      for (let c = 0; c < 3; c++) if ((m.positionScale as number[])[c] !== 65535 * (m.positionStep as number)) fail(`${p}.positionScale`, `not 65,535 steps of ${String(m.positionStep)}`);
-    }
     if (indexFormat === 'uint16' && vertexCount > UINT16_MAX_VERTICES) {
       fail(`${p}.indexFormat`, `uint16 with ${vertexCount} vertices`);
     }

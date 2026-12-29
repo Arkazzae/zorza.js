@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { buildMesh, type MeshInput } from '../../src/asset/mesh-builder.ts';
 import { buildAlignedMesh } from '../../src/asset/aligned-mesh.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
+import { loadPositionGrid } from '../../src/render/vertex-layout.ts';
 import { buildPack, type PackInput } from '../../src/pack/build.ts';
 import { buildMeshArena, MESH_FLOATS, MI_POS_OFFSET, MI_POS_SCALE, validateMesh } from '../../src/render/meshes.ts';
 import { mergeStatics } from '../../src/render/static-merge.ts';
@@ -15,6 +16,9 @@ import type { ResolvedStatic } from '../../src/render/content-defaults.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, simpleGlb } from './fixtures.ts';
+
+// Below createEngine, the code of grid meshes is loaded by hand as createScene loads it.
+await loadPositionGrid([], true);
 
 const STEP = 1 / 2048;
 const f = Math.fround;

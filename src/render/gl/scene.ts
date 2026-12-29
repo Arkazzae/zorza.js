@@ -46,6 +46,7 @@ import {
   type ExtensionTextures,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
+import { loadPositionGrid } from '../vertex-layout.ts';
 import { forwardVariantsFor, type FeatureTable, hookTools, usesGeometryHooks, planStretch, variantHook } from '../forward-variants.ts';
 import { D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
 import type { QualityKnobs } from '../quality.ts';
@@ -387,6 +388,7 @@ export async function buildGlScene(
   }
   checkContent(content, opts, host.programs.rangeCompressed, glassFallback);
   checkStatics(content);
+  await loadPositionGrid(content.meshes, opts.editable);
   // Visibility bits and view targets (camera views, content-defaults.ts): checked; an edit keeps them (view-edits.ts).
   const targets = checkViewContent(content);
   if (targets.length > 0) {

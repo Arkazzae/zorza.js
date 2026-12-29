@@ -7,20 +7,13 @@
 // computed: k = −32,768 for every mesh within 32,768 steps of its origin, else by tiles of that size.
 // Exact while |k| and |k + 65535| stay within 2^24.
 
-import { gridCorner } from '../core/math/grid-corner.ts';
+import { gridCorner, positionStepProblem } from '../core/math/grid-corner.ts';
 import { roundStep } from '../core/math/round-step.ts';
+
+export { positionStepProblem };
 
 /** The most steps from zero at which a float32 still holds every point of the grid. */
 const REACH = 16777216;
-
-/** Why `step` cannot be a position step, or null. */
-export function positionStepProblem(step: unknown): string | null {
-  if (typeof step !== 'number' || !(step > 0) || !Number.isFinite(step)) return `positionStep must be a positive number of metres, got ${String(step)}`;
-  let below = 1;
-  while (below < step) below *= 2;
-  while (below > step) below /= 2;
-  return below === step ? null : `positionStep ${step} is not a power of two; the next one below is ${below}`;
-}
 
 export interface PositionGrid {
   /** The step the mesh takes: the one asked for, times the power of two that lets its box fit into 65,535 steps. */

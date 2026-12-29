@@ -25,7 +25,7 @@ import { bakeFrame, linearTRS } from '../core/math/bake-frame.ts';
 import type { MaterialDesc, MeshDesc } from '../scene-contract/content-types.ts';
 import { ALPHA_BLEND, FEATURE_IMPOSTOR, optional } from './materials.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
-import { decodeVertices, drain, encodeSteps, type VertexStreams } from './vertex-layout.ts';
+import { culled, decodeVertices, drain, encodeSteps, positionGrid, type VertexStreams } from './vertex-layout.ts';
 import * as mat34 from '../core/math/mat34.ts';
 import * as aabb from '../core/math/aabb.ts';
 import { DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
@@ -236,9 +236,7 @@ export function* mergeSteps(input: MergeInput): Generator<void, MergeResult> {
       vo += u.verts.length;
       io += u.local.length;
     }
-    let step = Infinity;
-    for (const u of g.units) step = Math.min(step, meshes[u.mesh].positionStep ?? Infinity);
-    const enc = yield* encodeSteps('static', out, step < Infinity ? step : 0);
+    const enc = yield* encodeSteps('static', out, positionGrid?.mergedBox(meshes, g.units));
     outMeshes.push({
       name: `merged.${outMeshes.length}.m${g.material}`,
       layout: 'static', vertexCount: vcount, vertices: enc.bytes,
@@ -375,9 +373,8 @@ export function staticCell(
   meshes: readonly MeshDesc[], s: ResolvedStatic, chunkSize: number, noCastMaterial: ((material: number) => boolean) | null,
   m34 = mat34.create(), box = aabb.create(), local = aabb.create(),
 ): string {
-  const m = meshes[s.mesh];
-  const lo = m.positionStep && m.boundsMin || m.aabbMin, hi = m.positionStep && m.boundsMax || m.aabbMax;
-  aabb.set(local, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+  const m = culled(meshes[s.mesh]);
+  aabb.set(local, m.aabbMin[0], m.aabbMin[1], m.aabbMin[2], m.aabbMax[0], m.aabbMax[1], m.aabbMax[2]);
   const axes = staticAxes(s.scale);
   if (axes === null) mat34.writeTRS(m34, 0, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], staticUniform(s.scale));
   else mat34.writeTRS3(m34, 0, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], axes[0], axes[1], axes[2]);

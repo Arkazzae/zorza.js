@@ -1,5 +1,6 @@
 // Optional authored data. The reader loads this module for the first pack that needs it.
 // Writers and synchronous inspection always run the full validation below.
+import { positionStepProblem } from '../core/math/grid-corner.ts';
 import { attributeElementBytes, attributeFormatProblem } from '../core/attribute-format.ts';
 import type { MaterialDesc } from '../scene-contract/content-types.ts';
 import type { TocMaterial, TocMesh } from './pack-toc.ts';
@@ -202,6 +203,13 @@ export function checkAuthoredScenes(fields: TocFields, toc: PackToc): PackToc {
     checkLobeToc(fields, toc);
   }
   checkBumpToc(fields, toc);
+  // Meshes on a shared grid (PackInput.positionStep): the decode box is 65,535 steps on every axis.
+  for (const [i, { positionStep: step, positionScale }] of toc.meshes.entries()) {
+    if (step === undefined) continue;
+    const problem = positionStepProblem(step);
+    if (problem !== null) fail(`meshes[${i}].positionStep`, problem);
+    for (let c = 0; c < 3; c++) if (positionScale[c] !== 65535 * step) fail(`meshes[${i}].positionScale`, `not 65,535 steps of ${String(step)}`);
+  }
   // Compact vertex attributes (TocVertexAttribute.format): a format this engine knows, and a section of its size.
   for (const [i, m] of toc.meshes.entries()) {
     for (const [j, a] of (m.attributes ?? []).entries()) {
