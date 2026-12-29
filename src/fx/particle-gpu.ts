@@ -5,7 +5,7 @@
 // part A's depth exists and after a resize. The draw is encoded at the end of the main pass (forward-pass.ts LateDraws).
 
 import { fail } from '../core/assert.ts';
-import { holdTexture } from '../render/texture-holders.ts';
+import type { HeldTextures } from '../render/texture-holders.ts';
 import { checkSceneOpen } from '../render/backend.ts';
 import particlesWgsl, {
   PARTICLE_DEPTH_GROUP, PARTICLE_FRAGMENT_CONSTANTS, PARTICLE_GROUP, PARTICLE_RECORD_FLOATS, PARTICLE_VERTEX_CONSTANTS, ParticleFrameStruct,
@@ -155,7 +155,7 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
       const order = k.features.sorted ? createBuffer(device, mem, `particles.${k.name}.order`, particles * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST) : null;
       const masks = k.features.lit ? createBuffer(device, mem, `particles.${k.name}.masks`, k.maxEmitters * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST) : null;
       // An edit may not release the sprite, and may replace it: the draws make the group again (particles.ts).
-      if (k.texture >= 0) holdTexture(rs.textures, k.texture, `particle kind '${k.name}'`, true);
+      if (k.texture >= 0) ((rs.textures as HeldTextures).holders ??= []).push({ texture: k.texture, what: `particle kind '${k.name}'`, follows: true });
       const bind = (): GPUBindGroup => device.createBindGroup({
         label: `particles.${k.name}`, layout: familyOf(k).kindLayout,
         entries: [

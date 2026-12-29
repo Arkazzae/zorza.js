@@ -12,7 +12,7 @@ import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import type { MaterialDesc, MeshDesc, TextureDesc } from '../scene-contract/content-types.ts';
 import { DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
-import { holderOf } from './texture-holders.ts';
+import type { HeldTextures } from './texture-holders.ts';
 
 type Targets = readonly { readonly index: number }[];
 
@@ -31,14 +31,15 @@ export function checkViewTargetEdit(plan: EditPlan, targets: ReadonlySet<number>
  * all: its usage is 'data', which no replacement has.)
  */
 export function checkHeldTextureEdit(plan: EditPlan, textures: object, descs: readonly (TextureDesc | undefined)[]): void {
+  const held = (textures as HeldTextures).holders ?? [];
   for (const { index } of plan.replaceTextures) {
-    const what = holderOf(textures, index, true);
+    const what = held.find((h) => h.texture === index && !h.follows)?.what;
     if (what !== undefined) fail(`scene edit: texture ${index} is held by ${what}, so an edit cannot replace it`);
   }
   for (const index of plan.release.textures) {
     // Compute and screen passes share the scene's storage texture by its description, and outlive their own removal.
     if (descs[index]?.texels?.make !== undefined) fail(`scene edit: texture ${index} is a storage texture (storageTexture), which an edit cannot release`);
-    const what = holderOf(textures, index, false);
+    const what = held.find((h) => h.texture === index)?.what;
     if (what !== undefined) fail(`scene edit: texture ${index} is held by ${what}, so an edit cannot release it`);
   }
 }

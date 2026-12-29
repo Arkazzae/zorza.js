@@ -11,7 +11,7 @@
 // them through GlRenderScene.effects (gl/scene.ts GlSceneEffects); this module loads no WGSL.
 
 import { checkSceneOpen } from '../render/backend.ts';
-import { holdTexture } from '../render/texture-holders.ts';
+import type { HeldTextures } from '../render/texture-holders.ts';
 import { fail } from '../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../gpu/gl.ts';
 import type { GlBuffer, GpuMemory } from '../gpu/resources.ts';
@@ -125,7 +125,7 @@ export async function createGlParticles(
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, k.params);
     const sprite = k.features.textured ? scene.textures[k.texture] ?? fail(`particles: kind ${k.name}'s texture ${k.texture} is not in the scene`) : null;
     if (sprite?.target !== undefined) fail(`particles: kind ${k.name}'s texture ${k.texture} is a typed texture; a sprite takes a 2D one`);
-    if (sprite !== null) holdTexture(scene.textures, k.texture, `particle kind '${k.name}'`, true);
+    if (sprite !== null) ((scene.textures as HeldTextures).holders ??= []).push({ texture: k.texture, what: `particle kind '${k.name}'`, follows: true });
     const soft = softOptions[i];
     return {
       records, order, params, texture: k.features.textured ? k.texture : -1, volumeFade: options[i].volumeFade === true, program: programs.particles.get(particleKey(options[i]))!,
