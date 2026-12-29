@@ -185,7 +185,7 @@ The numbers are for WebGPU. WebGL 2 takes half, and the other half only once a v
 
 Static and dynamic instances cast shadows unless `castShadows: false`. `mask` materials alpha-test, while `blend` and `additive` never cast. Casters draw both faces so thin single-sided walls still block light. Filtering uses 4-tap 3×3 tent PCF with texel-snapped cascades to stop shimmering when the camera moves. The receiver's offset towards the light (`depthBias`) grows with its slope to the light, and casters take no slope bias, so a caster nearly edge-on to the light, such as a foliage card, still shadows what stands next to it.
 
-The shadow of a `mask` material tests the alpha of its `colorTexture`, the material and the tint. An alpha that a surface hook or the vertex colours give cuts the picture and not the shadow: put it into the texture where the shadow matters.
+The shadow of a `mask` material tests the alpha of its `colorTexture`, the material and the tint. An alpha that a surface hook or the vertex colours give cuts the picture and not the shadow: put it into the texture where the shadow matters. Where a [video](../reference/api/video.md) or a view target is that texture, the shadow keeps an old shape until something moves in it.
 
 ### Shadows in haze
 
