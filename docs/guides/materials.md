@@ -47,6 +47,8 @@ A material with a hook, a shader definition, glass or an impostor is drawn witho
 | `'multiply'` | Scales what lies behind by the colour. See [Multiply and premultiplied](#multiply-and-premultiplied). | No (sorted with blend) | No |
 | `'premultiplied'` | As `'blend'`, with a colour already multiplied by alpha | No (sorted with blend) | No |
 
+The sort places a whole object at one point. For an instance that is its `position`, so build a blended mesh about its own middle. On WebGL 2, a static whose mesh lies far from its origin is placed by the middle of the mesh.
+
 Use `'mask'` for leaves and fences, `'blend'` for translucent panels and fading objects, and `'additive'` with `unlit: true` and HDR `color` values (`> 1`) for fire, sparks, and bloom cores. Under fog, additive surfaces scale by `(1 - f)` so distant sparks fade out naturally.
 
 ### Softer cut edges
