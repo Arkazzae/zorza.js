@@ -41,6 +41,8 @@ fn luma(c: vec3f) -> f32 {
 // NaN or infinity, by the bits: a compiler may take comparisons to mean there is none. Such a texel is read as 0.
 fn sound(v: vec4f) -> bool { return all((bitcast<vec4u>(v) & vec4u(0x7f800000u)) != vec4u(0x7f800000u)); }
 fn kept(v: vec4f) -> vec4f { return select(vec4f(0.0), v, sound(v)); }
+// Several texels are read as they are and their sum is tested once: one that is not finite makes the sum not finite, and
+// only then are they guarded one by one. A sum of finite texels that overflows takes that way too, with the same result.
 
 @fragment
 fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
@@ -62,10 +64,11 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
     let b = clamp(a + 1, vec2i(0), hi);
     let l = clamp(a, vec2i(0), hi);
     let f = fract(pos - 0.5);
-    let q0 = kept(textureLoad(currentTex, l, 0));
-    let q1 = kept(textureLoad(currentTex, vec2i(b.x, l.y), 0));
-    let q2 = kept(textureLoad(currentTex, vec2i(l.x, b.y), 0));
-    let q3 = kept(textureLoad(currentTex, b, 0));
+    var q0 = textureLoad(currentTex, l, 0);
+    var q1 = textureLoad(currentTex, vec2i(b.x, l.y), 0);
+    var q2 = textureLoad(currentTex, vec2i(l.x, b.y), 0);
+    var q3 = textureLoad(currentTex, b, 0);
+    if (!sound(q0 + q1 + q2 + q3)) { q0 = kept(q0); q1 = kept(q1); q2 = kept(q2); q3 = kept(q3); }
     let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
     let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
     let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
@@ -98,6 +101,7 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   var m2 = vec3f(0.0);
   var amin = 3.0e38;
   var amax = -3.0e38;
+  var asum = 0.0;
   var nearest = -1.0;
   var farthest = 1.0;
   var vel = vec2f(0.0);
@@ -107,8 +111,9 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   for (var dy = -1; dy <= 1; dy++) {
     for (var dx = -1; dx <= 1; dx++) {
       let q = clamp(p + vec2i(dx, dy), vec2i(0), hi);
-      let s = kept(textureLoad(currentTex, q, 0));
+      let s = textureLoad(currentTex, q, 0);
       let y = toYCoCg(s.rgb);
+      asum += s.a;
       m1 += y;
       m2 += y * y;
       amin = min(amin, s.a);
@@ -123,6 +128,23 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
       if (d > nearest) {
         nearest = d;
         vel = textureLoad(velocityTex, q, 0).xy;
+      }
+    }
+  }
+  // Each of r, g and b adds to the first of YCoCg.
+  if (!sound(vec4f(m1, asum))) {
+    m1 = vec3f(0.0);
+    m2 = vec3f(0.0);
+    amin = 3.0e38;
+    amax = -3.0e38;
+    for (var dy = -1; dy <= 1; dy++) {
+      for (var dx = -1; dx <= 1; dx++) {
+        let s = kept(textureLoad(currentTex, clamp(p + vec2i(dx, dy), vec2i(0), hi), 0));
+        let y = toYCoCg(s.rgb);
+        m1 += y;
+        m2 += y * y;
+        amin = min(amin, s.a);
+        amax = max(amax, s.a);
       }
     }
   }

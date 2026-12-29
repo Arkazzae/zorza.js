@@ -49,6 +49,7 @@ float luma(vec3 c) {
 // taa.wgsl.ts: NaN or infinity, by the bits.
 bool sound(vec4 v) { return all(notEqual(floatBitsToUint(v) & 0x7f800000u, uvec4(0x7f800000u))); }
 vec4 kept(vec4 v) { return sound(v) ? v : vec4(0.0); }
+// Several texels are read as they are and their sum is tested once (shaders/taa.wgsl.ts).
 
 // The texel of top-down pixel p in an image of this frame's rectangle.
 ivec2 texel(ivec2 p) {
@@ -83,10 +84,11 @@ void main() {
     ivec2 b = clamp(a + 1, ivec2(0), hi);
     ivec2 l = clamp(a, ivec2(0), hi);
     vec2 f = fract(sourcePos - 0.5);
-    vec4 q0 = kept(texelFetch(currentTex, texel(l), 0));
-    vec4 q1 = kept(texelFetch(currentTex, texel(ivec2(b.x, l.y)), 0));
-    vec4 q2 = kept(texelFetch(currentTex, texel(ivec2(l.x, b.y)), 0));
-    vec4 q3 = kept(texelFetch(currentTex, texel(b), 0));
+    vec4 q0 = texelFetch(currentTex, texel(l), 0);
+    vec4 q1 = texelFetch(currentTex, texel(ivec2(b.x, l.y)), 0);
+    vec4 q2 = texelFetch(currentTex, texel(ivec2(l.x, b.y)), 0);
+    vec4 q3 = texelFetch(currentTex, texel(b), 0);
+    if (!sound(q0 + q1 + q2 + q3)) { q0 = kept(q0); q1 = kept(q1); q2 = kept(q2); q3 = kept(q3); }
     vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
     vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
     vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
@@ -119,6 +121,7 @@ void main() {
   vec3 m2 = vec3(0.0);
   float amin = 3.0e38;
   float amax = -3.0e38;
+  float asum = 0.0;
   float nearest = -1.0;
   float farthest = 1.0;
   vec2 vel = vec2(0.0);
@@ -128,8 +131,9 @@ void main() {
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
       ivec2 q = texel(clamp(p + ivec2(dx, dy), ivec2(0), hi));
-      vec4 s = kept(texelFetch(currentTex, q, 0));
+      vec4 s = texelFetch(currentTex, q, 0);
       vec3 y = toYCoCg(s.rgb);
+      asum += s.a;
       m1 += y;
       m2 += y * y;
       amin = min(amin, s.a);
@@ -144,6 +148,23 @@ void main() {
       if (d > nearest) {
         nearest = d;
         vel = texelFetch(velocityTex, q, 0).xy;
+      }
+    }
+  }
+  // Each of r, g and b adds to the first of YCoCg.
+  if (!sound(vec4(m1, asum))) {
+    m1 = vec3(0.0);
+    m2 = vec3(0.0);
+    amin = 3.0e38;
+    amax = -3.0e38;
+    for (int dy = -1; dy <= 1; dy++) {
+      for (int dx = -1; dx <= 1; dx++) {
+        vec4 s = kept(texelFetch(currentTex, texel(clamp(p + ivec2(dx, dy), ivec2(0), hi)), 0));
+        vec3 y = toYCoCg(s.rgb);
+        m1 += y;
+        m2 += y * y;
+        amin = min(amin, s.a);
+        amax = max(amax, s.a);
       }
     }
   }
