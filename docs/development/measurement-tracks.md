@@ -116,3 +116,16 @@ node bench/tracks/run.ts --mode timed --track city100k --loops 1 [--backend webg
 | WebGL 2, fade | 1.20 | 13.6 | 83,940 |
 
 WebGPU draws this city's statics by chunk, and no chunk is ever that small, so those rows show only the price of the variant, within the noise here. On WebGL 2 every instance is judged alone. The fade keeps drawing what is inside the band, hence more triangles. The CPU time of judging 100,000 instances outweighs what the GPU saves, with and without the fade.
+
+## Reactive mark of the upscaler, 2026-12-29
+
+One round on the distance of the detector's samples and its thresholds (`shaders/upscale.wgsl.ts`), so it need not be repeated. `examples/upscale-check` page, RTX 4070 SUPER, share of the old picture left 1, 2, 4 and 8 frames after a portal cut; the frame's TAA leaves 0.562, 0.458, 0.343 and 0.216. "Still" is the error of a portal at rest against the reference, over the unmarked one at the same scale.
+
+| Setting (distance 2 is the wide set) | 50 % | 59 % | 67 % | 75 % | 100 % |
+| --- | --- | --- | --- | --- | --- |
+| Committed: distance 2 below ratio 1.25. Left after 8 frames / still | 0.157 / +3 % | 0.248 / +3 % | 0.282 / +0 % | 0.312 / +6 % | 0.150 / +5 % |
+| Distance 2 below ratio 1.6 | as committed | as committed | 0.082 / +23 % | 0.057 / +16 % | as committed |
+| Distance 2 below ratio 1.75, continuous thresholds | as committed | 0.220 / +12 % | 0.139 / +9 % | 0.088 / +9 % | as committed |
+| Distance 2 always, continuous thresholds | 0.202 / +16 % | 0.220 / +12 % | 0.139 / +9 % | 0.088 / +9 % | as committed |
+
+The committed setting stays: a leftover that lasts a few frames after a cut costs less than a still portal that is always worse, and at every frame it is below what a TAA canvas view leaves (0.644, 0.582, 0.457, 0.312).
