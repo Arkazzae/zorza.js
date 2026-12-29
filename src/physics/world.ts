@@ -55,6 +55,8 @@ import type { WaterStore } from './water.ts';
 
 const IDENTITY_ROTATION = [0, 0, 0, 1] as const;
 const QUERIES = [rayArgs, rayCastArgs, closestPointArgs] as const;
+/** Steps of motion a moving collider's broad-phase box reaches ahead. */
+const LOOK_AHEAD = 5;
 
 /**
  * Body flag beside store.ts's BF_ bits: the body was created with gyroscopic: false. BF_GYRO
@@ -978,11 +980,26 @@ export class World {
       // Doubles passed to a non-inlined tree update are boxed by V8.
       bounds[0] = x0 - margin; bounds[1] = y0 - margin; bounds[2] = z0 - margin;
       bounds[3] = x1 + margin; bounds[4] = y1 + margin; bounds[5] = z1 + margin;
+      if (C.tree[c] === 1) this.lookAhead(b);
       tree.moveProxy(p, bounds);
     }
     if (!C.moved[c]) {
       C.moved[c] = 1;
       this.moveBuf[this.moveMeta[0]++] = c;
+    }
+  }
+
+  /**
+   * Stretches proxyBounds along body b's velocity by LOOK_AHEAD steps of it, so that a body in motion leaves its box
+   * every few steps and not every step (the predicted boxes of Box2D's dynamic tree). The cap keeps a fast body from
+   * pairing with all that lies far ahead of it; it scales with the world's units, as aabbMargin does.
+   */
+  private lookAhead(b: number): void {
+    const bounds = this.proxyBounds, v = this.bodies.vel;
+    const time = LOOK_AHEAD * this.config.timestep, cap = 20 * this.config.aabbMargin;
+    for (let k = 0; k < 3; k++) {
+      const d = v[6 * b + k] * time;
+      if (d < 0) bounds[k] += Math.max(d, -cap); else bounds[k + 3] += Math.min(d, cap);
     }
   }
 

@@ -87,7 +87,7 @@ The queries are in [Queries](#queries).
 | `maxPushVelocity` | `1` | Fastest push-out of overlapping bodies, m/s. |
 | `speculativeDistance` | `0.002` | Gap within which contacts are made ahead of impact, m. |
 | `maxSpeculativeDistance` | `0.25` | Cap on a fast body's speculative gap, m. |
-| `aabbMargin` | `0.05` | Cap on a collider's broad-phase margin, m. |
+| `aabbMargin` | `0.05` | Cap on a collider's broad-phase margin, m. A moving body's box also reaches 5 steps ahead along its velocity, at most 20 times this. |
 | `touchSlop` | `0.0005` | Gap that counts as touching for events, m. |
 
 The defaults suit objects from 1 cm to 10 m. For finer control of the solver, pass these settings in the same options object.
