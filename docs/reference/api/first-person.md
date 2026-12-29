@@ -53,3 +53,6 @@ Use `toWorld` for what starts at the weapon but belongs to the world, such as a 
 - `stats.dynamicDraws` and `stats.drawCalls` do not count the layer's draws.
 - With `zorzajs/upscale`, blended parts of the layer are not marked as reactive.
 - A cutoff (`SceneOptions.cutoff`) does not hide or fade the instances of the layer.
+- Decals (`zorzajs/decals`) do not mark the instances of the layer.
+- Ambient occlusion and screen reflections (`zorzajs/screen-effects`) are drawn before the layer. Its instances get neither, hide nothing from them and are not in reflections.
+- Make the layer after antialiasing or an upscaler is on, else its instances keep the camera's motion vectors. After turning `engine.post.taa` on, call `remove()` and make the layer again.

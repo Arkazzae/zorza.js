@@ -14,6 +14,7 @@ import { createBuffer } from '../gpu/resources-webgpu.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import { release } from '../gpu/resources.ts';
 import { checkSceneOpen } from './backend.ts';
+import type { PipelineTable } from './pipeline-table.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
 import type { DrawResources } from './draw-list.ts';
 import { STORE_ORDER } from './dynamic-draws.ts';
@@ -203,10 +204,29 @@ export class WebGpuLayer {
     this.drawColor.storeOp = colorStore;
     this.drawDepth.view = depth;
     this.drawDepth.depthStoreOp = depthStore;
-    const p = encoder.beginRenderPass(this.drawDesc);
+    const colors = this.drawDesc.colorAttachments as GPURenderPassColorAttachment[];
+    // Screen-space effects' opaque pipelines write more targets; glass and blended pipelines write the colour alone.
+    const extra = (this.resources.pipelines as PipelineTable).inputs?.attachments(t);
+    const blended = !pass.skipBlended && list.count > core.glassStart;
+    if (extra !== undefined) {
+      for (let i = 0; i < extra.length; i++) colors[i + 1] = extra[i];
+      // Two passes then: what the first draws has to reach the second, whatever the frame keeps afterwards.
+      if (blended) this.drawColor.storeOp = this.drawDepth.depthStoreOp = 'store';
+    }
+    let p = encoder.beginRenderPass(this.drawDesc);
     p.setViewport(0, 0, t.renderWidth, t.renderHeight, LAYER_FROM, 1);
     encodeDraws(p, list, 0, core.glassStart, this.resources);
-    if (!pass.skipBlended && list.count > core.glassStart) {
+    if (extra !== undefined) {
+      colors.length = 1;
+      if (blended) {
+        p.end();
+        this.drawColor.storeOp = colorStore;
+        this.drawDepth.depthStoreOp = depthStore;
+        p = encoder.beginRenderPass(this.drawDesc);
+        p.setViewport(0, 0, t.renderWidth, t.renderHeight, LAYER_FROM, 1);
+      }
+    }
+    if (blended) {
       // A split frame's group 3, which the main pass's part B filled.
       const targets = pass.split ? pass.drawTargets : undefined;
       const group = targets?.glass ?? targets?.opaque ?? null;

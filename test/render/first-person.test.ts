@@ -203,6 +203,24 @@ test("the layer's group 0 follows the scene's: made again once per swap, never p
   });
 });
 
+test('antialiasing turned on before the layer is made moves it; turned on after, it compiles nothing', async () => {
+  for (const after of [false, true]) {
+    await withEngine(async (engine, _fake, passes) => {
+      const { scene, camera } = await populate(engine);
+      draw(engine, scene, camera);
+      if (!after) engine.post.taa = true;
+      await createFirstPersonLayer(scene, options);
+      engine.post.taa = true;
+      // The engine's own load of antialiasing takes its turns between frames.
+      for (let i = 0; i < 20; i++) { draw(engine, scene, camera); await new Promise((r) => setTimeout(r)); }
+      passes.length = 0;
+      draw(engine, scene, camera);
+      assert.ok(passes.includes('first person'), passes.join());
+      assert.equal(passes.includes('first person velocity'), !after, passes.join());
+    });
+  }
+});
+
 test('a glass part of the layer splits the main pass it reads from, and a blended one does not', async () => {
   for (const [material, split] of [[1, false], [2, true]] as const) {
     await withEngine(async (engine, _fake, passes) => {
