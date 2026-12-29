@@ -22,7 +22,8 @@
 // and both load with the engine, so one file costs less than two.
 
 import { bakeFrame, linearTRS } from '../core/math/bake-frame.ts';
-import type { MeshDesc } from '../scene-contract/content-types.ts';
+import type { MaterialDesc, MeshDesc } from '../scene-contract/content-types.ts';
+import { ALPHA_BLEND, FEATURE_IMPOSTOR, optional } from './materials.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import { decodeVertices, drain, encodeSteps, type VertexStreams } from './vertex-layout.ts';
 import * as mat34 from '../core/math/mat34.ts';
@@ -122,6 +123,15 @@ interface Unit {
   verts: Int32Array;
   /** Indices remapped to positions in `verts`. */
   local: Uint32Array;
+}
+
+/**
+ * Whether the statics drawn with a material may be merged; the build of both backends, scene edits and the stretch plan
+ * ask it. A blended one is drawn far to near per instance, a vertex stage works in the mesh's own space, an impostor's
+ * quad turns to the camera about its instance, and a bump height in the mesh's space is measured there.
+ */
+export function materialMerges(alpha: number, vertexStage: boolean, features: number, desc: MaterialDesc): boolean {
+  return alpha !== ALPHA_BLEND && !vertexStage && (features & FEATURE_IMPOSTOR) === 0 && !optional.m?.ownSpace?.(desc);
 }
 
 /**

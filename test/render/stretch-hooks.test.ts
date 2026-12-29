@@ -203,3 +203,33 @@ test('webgpu: a failed build cannot block later shadow variants or a retry', asy
     assert.equal(engine.stats.lateCompiles, 0);
   } finally { engine.destroy(); gpu.restore(); }
 });
+
+// An edit replaces no mesh with stretch twins, so a mesh the build bakes into its chunk must be given none.
+test('webgpu: a per-axis wall with a surface hook merges and takes no twins; with a vertex hook it keeps them', async () => {
+  const wall = buildMesh({ name: 'wall', positions: [-1, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], material: 1 });
+  const tint: HookDesc = { name: 'tint', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.5; return o; }' };
+  const sway: HookDesc = { name: 'sway', maxDisplacement: 0.1, wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position, v.normal, v.tangent); }' };
+  for (const [hook, refused] of [[tint, false], [sway, true]] as const) {
+    const fake = installFakeWebGpu();
+    try {
+      const engine = await createEngine(fake.canvas, { backend: 'webgpu', tier: 'high' });
+      const scene = await engine.createScene(
+        { meshes: [panel, wall], materials: [{ name: 'm' }, { name: 'it', hook: hook.name }], statics: [{ mesh: 1, scale: [1, 2, 1] }] },
+        { editable: true, hooks: [tint, sway, lift] });
+      const camera = engine.createCamera();
+      const edit = scene.edit();
+      edit.replaceMesh(1, wall);
+      let said = 'never settled';
+      edit.commit().then(() => { said = 'replaced'; }, (e: Error) => { said = e.message; });
+      for (let k = 0; k < 300 && said === 'never settled'; k++) {
+        engine.frame(scene, camera, k * 16);
+        await new Promise<void>((resolve) => { setTimeout(resolve, 1); });
+      }
+      assert.match(said, refused ? /has stretch twins/ : /^replaced$/, hook.name);
+      assert.deepEqual(fake.misuse, [], hook.name);
+      engine.destroy();
+    } finally {
+      fake.restore();
+    }
+  }
+});

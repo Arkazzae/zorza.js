@@ -36,8 +36,8 @@ import { createFrameUniforms, uploadFrameUniforms } from './frame-uniforms-webgp
 import { lightCount, writeLight, type LightList, type Lamped } from './lights.ts';
 import { createLightList, uploadLights } from './lights-webgpu.ts';
 import {
-  checkMaterialOverride, coatCode, declaresCoat, declaresOptional, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_GLASS, FEATURE_IMPOSTOR,
-  type ExtensionTextures, type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS, materialOptions, needsMaterialOptions, optional,
+  checkMaterialOverride, coatCode, declaresCoat, declaresOptional, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_GLASS,
+  type ExtensionTextures, type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS, materialOptions, needsMaterialOptions,
 } from './materials.ts';
 import { createMaterialDefaults, createMaterialSet, uploadMaterialParams, type MaterialDefaults } from './materials-webgpu.ts';
 import type { MeshArena } from './meshes.ts';
@@ -47,7 +47,7 @@ import type { FrameResources } from './environment.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment } from './environment-webgpu.ts';
 import { createEnvironmentStore, type Environment, type EnvironmentBinding, type EnvironmentStore } from './environments.ts';
 import { buildStaticWorld, cullChunks, planStatics, type StaticWorld, type StaticWorldInput } from './static-world.ts';
-import { CULL_HIERARCHY, useHierarchy } from './static-merge.ts';
+import { CULL_HIERARCHY, materialMerges, useHierarchy } from './static-merge.ts';
 import type { CutoffDesc } from './cutoff.ts';
 import type { StaticChunks } from './static-edits.ts';
 import { prepareDynamicAt, roughGlassVisible, spawnStatics, type DynamicSet, type WebGpuDynamicStores, allocateJointRange, IDENTITY_JOINTS, JOINT_FLOATS } from './dynamic-draws.ts';
@@ -795,7 +795,6 @@ async function buildRenderScene(
     checkSceneOpen(mem, 'createScene');
   }
   const readsTargets = (m: number): boolean => readers[m] !== 0;
-  const { listed, twins, stretchMaterials, own: optionsList } = await planStretch(content, opts, readsTargets);
   // Forward variants for every feature word the content can draw with (any of its materials on any of
   // its meshes' layouts and geometry features), compiled while the textures decode and upload.
   const roughMaterials = glassFallback || !readers.includes(1) ? null : Uint8Array.from(content.materials, (m, i) =>
@@ -817,6 +816,9 @@ async function buildRenderScene(
     lineHooks = tools.lines.lineHooksOf(opts, hookMap);
   }
   const hookOf = materialHookIds(content.materials, hookMap, fogSpace, glassFallback);
+  const vertexHooked = (m: number): boolean => hookOf[m] !== 0 && r.forward.hooks.list[hookOf[m]]!.vertex;
+  // After the hooks: by whether its material has a vertex stage, a wall merges, or stays instanced and takes twins.
+  const { listed, twins, stretchMaterials, own: optionsList } = await planStretch(content, opts, readsTargets, vertexHooked);
   const depth = tools?.streams.markSceneDepth(hookMap, content, readers) ? await (await import('./scene-depth.ts')).createSceneDepth(r, mem) : undefined;
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones.
   // The words WGSL and GLSL reserve, which a field may not be named, load only for a scene that declares fields.
@@ -944,13 +946,9 @@ async function buildRenderScene(
 
   const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK_SIZE;
   if (!(chunkSize > 0)) fail('chunkSize must be positive');
-  // A vertex hook works in the mesh's own space, so statics drawn with one are instanced, never merged.
-  const vertexHooked = (m: number): boolean => hookOf[m] !== 0 && r.forward.hooks.list[hookOf[m]]!.vertex;
   const noCast = materials.noCastOf!.includes(1) ? (m: number) => materials.noCastOf![m] !== 0 : null;
-  // An impostor's quad turns to the camera about its instance: its statics are instanced too.
-  const impostor = (m: number): boolean => (materials.featuresOf[m] & FEATURE_IMPOSTOR) !== 0;
   const plan = planStatics(
-    content.meshes, content.statics, chunkSize, opts.mergeStatics !== false, (m, attributes) => (hookMap.size > 0 || !attributes?.length) && materials.alphaOf[m] !== ALPHA_BLEND && !vertexHooked(m) && !impostor(m) && !optional.m?.ownSpace?.(content.materials[m]), readsTargets,
+    content.meshes, content.statics, chunkSize, opts.mergeStatics !== false, (m, attributes) => (hookMap.size > 0 || !attributes?.length) && materialMerges(materials.alphaOf[m], vertexHooked(m), materials.featuresOf[m], content.materials[m]), readsTargets,
     noCast,
   );
   // Meshes whose every placement was merged need no GPU copy of their own.
