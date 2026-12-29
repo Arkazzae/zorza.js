@@ -27,6 +27,7 @@ import { F_CAMERA, F_CLUSTER_DIMS, F_COUNTS, F_PROJ, F_SHADOW_ATLAS, F_TIME, FRA
 import type { Renderer, RenderScene } from './renderer.ts';
 import { loadTaa } from './renderer.ts';
 import type { RenderTargets } from './targets.ts';
+import type { WebGpuLayerShadows } from './first-person-shadows.ts';
 import { createTaaMovers, drawMovers, makeMover, moversForScene, type TaaFrame, type TaaMovers } from './taa-frame.ts';
 import { VV_CURRENT, VV_HOOK, VV_JITTERED, VV_PREVIOUS } from './taa-math.ts';
 
@@ -63,6 +64,7 @@ export class WebGpuLayer {
   private readonly lightBuffer: GPUBuffer;
   private readonly resources: DrawResources;
   private frameGroup!: GPUBindGroup;
+  private frameGroupEntries!: GPUBindGroupEntry[];
   /** The scene's group 0 that frameGroup was made beside: an extension that arrives later swaps it. */
   private madeFor: GPUBindGroup | null = null;
   /** In place of the decals' data (zorzajs/decals): no decals, since a weapon takes none of the walls' marks. */
@@ -111,13 +113,15 @@ export class WebGpuLayer {
     const scene = this.scene, extended = scene.frameExtended;
     this.madeFor = scene.dynamicResources.frameBindGroup;
     const own = (binding: number, buffer: GPUBuffer): GPUBindGroupEntry => ({ binding, resource: { buffer } });
-    this.frameGroup = this.r.device.createBindGroup({
-      label: 'first person frame', layout: extended?.layout ?? this.r.forward.frameLayout,
-      entries: (extended?.entries ?? scene.frameEntries).map((e) => e.binding === 0 ? own(0, this.frameBuffer)
-        : e.binding === 8 ? own(8, this.cellBuffer)
-          : e.binding === 9 ? own(9, this.lightBuffer)
-            : e.binding === DECAL_DATA ? own(DECAL_DATA, this.noDecals) : e),
-    });
+    this.frameGroupEntries = (extended?.entries ?? scene.frameEntries).map((e) => e.binding === 0 ? own(0, this.frameBuffer)
+      : e.binding === 8 ? own(8, this.cellBuffer)
+        : e.binding === 9 ? own(9, this.lightBuffer)
+          : e.binding === DECAL_DATA ? own(DECAL_DATA, this.noDecals) : e);
+    this.frameGroup = this.r.device.createBindGroup({ label: 'first person frame', layout: this.frameLayout(), entries: this.frameGroupEntries });
+  }
+
+  private frameLayout(): GPUBindGroupLayout {
+    return this.scene.frameExtended?.layout ?? this.r.forward.frameLayout;
   }
 
   /** Load work: the two depth pipelines and, where temporal antialiasing is loaded, the layer's movers. */
@@ -169,6 +173,8 @@ export class WebGpuLayer {
 
   /** Takes a layer off: its instances are world objects again. */
   remove(core: LayerCore): void {
+    core.shadows?.release();
+    core.shadows = null;
     core.active = false;
     this.layers.remove(core);
   }
@@ -195,7 +201,7 @@ export class WebGpuLayer {
     dyn.stores.write(STORE_ORDER, 0, dyn.drawOrder.buffer, 0, count * 4);
     if (empty) return run(pass, encoder, world, vis, dyn, dynResources, t);
     core.active = true;
-    this.upload();
+    this.upload(encoder);
     // The layer's glass reads the opaque colour, which only a split main pass makes. A medium splits it too: it is then
     // composited between the parts, before the layer, whatever else is in view.
     if ((glass || pass.volumes !== null) && !pass.split) this.split(pass, t, glass);
@@ -223,7 +229,7 @@ export class WebGpuLayer {
   }
 
   /** The layer's frame block, its lights and its draw order. */
-  private upload(): void {
+  private upload(encoder: GPUCommandEncoder): void {
     const core = this.core, r = this.r, queue = r.device.queue, scene = this.scene;
     core.buildFrame(r.frame.f32);
     if (core.frameU32[F_CLUSTER_DIMS + 3] !== 0) {
@@ -231,11 +237,14 @@ export class WebGpuLayer {
       queue.writeBuffer(this.cellBuffer, 0, core.cell.buffer);
       if (core.cell[1] > 0) queue.writeBuffer(this.lightBuffer, 0, core.lights.buffer, 0, core.cell[1] * 4);
     }
+    // Its maps and light records, and the frame block's shadow fields, which the write below takes along.
+    const shadows = core.shadows as WebGpuLayerShadows | null;
+    shadows?.prepare(encoder, core);
     queue.writeBuffer(this.frameBuffer, 0, core.frame.buffer, 0, scene.fog !== null || scene.dynamic.cutoff ? FRAME_FLOATS * 4 : FrameStruct.size);
     // Edits, growth and extensions of group 0 replace what the scene's resources name.
     if (this.madeFor !== scene.dynamicResources.frameBindGroup) this.rebind();
     Object.assign(this.resources, scene.dynamicResources);
-    this.resources.frameBindGroup = this.frameGroup;
+    this.resources.frameBindGroup = shadows?.frameGroup(this.frameGroupEntries, this.frameLayout(), this.madeFor!) ?? this.frameGroup;
   }
 
   /** The layer's pass over the main pass's result: its solids, then its glass and blended items. */

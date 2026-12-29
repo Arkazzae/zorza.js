@@ -117,6 +117,8 @@ export class LayerCore {
   private readonly proj = new Float32Array(16);
   private distances = new Float64Array(0);
 
+  /** The layer's own shadows (createFirstPersonLayer's `shadows`): the backend's object, else null. */
+  shadows: { release(): void } | null = null;
   /** Items left out of this frame's layer (refuseReaders). */
   left = 0;
   /** Last frame's scale by the temporal target of each view, so its previous matrix is the one that view drew with. */

@@ -55,6 +55,8 @@ interface More {
   textures?: SceneContent['textures'];
   lights?: NonNullable<SceneContent['lights']>;
   msaa?: 1;
+  /** No sun: the lamps of `lights` alone. */
+  dark?: boolean;
 }
 
 // Materials: the wall, the unlit weapon, the lit floor and weapon, glass, a floor that reflects.
@@ -80,7 +82,7 @@ async function open(statics: { mesh: number; position: Vec; material?: number }[
     ],
     statics: statics.map((s) => ({ ...s, materials: [s.material ?? (s.mesh === 0 ? WALL : LIT)] })),
     lights: [
-      { kind: 'directional', direction: [-0.3, -1, -0.2], color: [1, 1, 1], intensity: 1, castShadows: true, shadow: { cascades: 2, distance: 20 } },
+      ...more.dark === true ? [] : [{ kind: 'directional' as const, direction: [-0.3, -1, -0.2] as Vec, color: [1, 1, 1] as Vec, intensity: 1, castShadows: true, shadow: { cascades: 2, distance: 20 } }],
       ...Array.from({ length: lamps }, (_, i) => ({
         kind: 'point' as const, position: [(i % 20) * 0.3 - 2.85, -0.1 + (i % 3) * 0.15, -0.2 - Math.floor(i / 20) * 0.35] as Vec,
         color: [i % 3 === 0 ? 1 : 0.2, i % 3 === 1 ? 1 : 0.2, i % 3 === 2 ? 1 : 0.2] as Vec, intensity: 0.02, range: 0.6,
@@ -708,6 +710,143 @@ async function glass(): Promise<void> {
   rig.close();
 }
 
+/** The mesh of the lid among a rig's meshes: after the five of every rig, the plate and the bar. */
+const LID = 7;
+const OWN_MESHES = (): MeshDesc[] => [mesh('plate', 0.3, 0.02, 0.3), mesh('bar', 0.3, 0.02, 0.02), mesh('lid', 0.6, 0.02, 0.5)];
+
+interface Held {
+  /** Which lamps the scene has, by name, with their positions. */
+  lamps?: Record<string, Vec>;
+  intensity?: number;
+  /** Statics of the world. */
+  statics?: { mesh: number; position: Vec }[];
+  /** The hands cast into the world's maps as well. */
+  casting?: boolean;
+  material?: number;
+  more?: More;
+  options?: SceneOptions;
+}
+
+/** A plate and a bar over it, both the layer's, seen from above and a little in front, under lamps of their own. */
+async function hands(held: Held = {}): Promise<Rig> {
+  const lamps = Object.entries(held.lamps ?? { lamp: [0, 0.5, -0.95] as Vec }).map(([name, position]) => ({
+    name, kind: 'point' as const, position, range: 6, intensity: held.intensity ?? 0.6, castShadows: true,
+  }));
+  const rig = await open(held.statics ?? [], held.options, 'medium', 0, false,
+    { ...held.more, meshes: OWN_MESHES(), lights: lamps, dark: true });
+  lookAt(rig.camera, 0, 0, 0, 0, -0.14, -0.6);
+  for (const [name, position] of [['plate', [0, -0.15, -0.6]], ['bar', [0, -0.08, -0.6]]] as [string, Vec][]) {
+    const part = rig.scene.add(name, { visibility: 2, materials: [held.material ?? LIT], castShadows: held.casting === true });
+    part.position.set(...position);
+  }
+  return rig;
+}
+
+/** null: a layer without the option. */
+const shadowed = (rig: Rig, shadows: object | null = {}): Promise<FirstPersonLayer> =>
+  createFirstPersonLayer(rig.scene, { visibility: 2, fovY: LAYER_FOV, ...shadows === null ? {} : { shadows } });
+
+/** The sum of red over the picture, and the pixels of `a` darker and brighter than in `b` by more than 8. */
+const light = (image: Uint8ClampedArray): number => {
+  let sum = 0;
+  for (let i = 0; i < image.length; i += 4) sum += image[i];
+  return sum;
+};
+const darker = (a: Uint8ClampedArray, b: Uint8ClampedArray): { darker: number; brighter: number } => {
+  let under = 0, over = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    if (a[i] < b[i] - 8) under++;
+    if (a[i] > b[i] + 8) over++;
+  }
+  return { darker: under, brighter: over };
+};
+
+/** The layer's own maps: a bar shades the plate under it; the world's shadow at the eye darkens all of it. */
+async function ownShadows(): Promise<void> {
+  const picture = async (held: Held, shadows: object | null): Promise<{ image: Uint8ClampedArray; errors: number }> => {
+    const rig = await hands(held);
+    await shadowed(rig, shadows);
+    // The world's maps fade in.
+    for (let i = 0; i < 40; i++) rig.shot();
+    const image = rig.shot(), errors = rig.engine.stats.gpuErrors;
+    rig.close();
+    return { image, errors };
+  };
+  const plain = await picture({}, null), own = await picture({}, {});
+  const shade = darker(own.image, plain.image);
+  check('a bar of the layer shades a plate of the layer only with shadows of its own',
+    shade.darker > 150 && shade.darker < 2000 && shade.brighter < 20 && plain.errors + own.errors === 0, { ...shade, errors: plain.errors + own.errors });
+  // A lid over the eye, between it and the lamp, over no part of the plate.
+  const lid: Held = { lamps: { lamp: [0, 0.8, 0.1] }, statics: [{ mesh: LID, position: [0, 0.25, 0.05] }] };
+  const open_ = await picture({ lamps: lid.lamps }, {}), under = await picture(lid, {}), lidPlain = await picture(lid, null);
+  // What the lamp adds, over the picture with it out: the ambient light stays.
+  const out = light((await picture({ lamps: lid.lamps, intensity: 0 }, {})).image);
+  const adds = (p: { image: Uint8ClampedArray }): number => light(p.image) - out;
+  check('a wall between the lamp and the eye darkens the whole layer',
+    adds(open_) > 20000 && adds(under) < adds(open_) / 10 && adds(lidPlain) > adds(open_) / 2 && under.errors === 0,
+    { ambient: out, open: adds(open_), under: adds(under), withoutOption: adds(lidPlain), errors: under.errors });
+  // A wall through the plate, the lamp on the eye's side of it: the hands cast into the world's maps here.
+  const through: Held = { lamps: { lamp: [0, 0.5, -0.3] }, statics: [{ mesh: 0, position: [0, 0, -0.62] }], casting: true };
+  const clear = await picture({ lamps: through.lamps, casting: true }, {}), inside = await picture(through, {});
+  const black = darker(inside.image, clear.image);
+  check('a weapon that reaches into a wall is not black', black.darker < 100 && inside.errors === 0, { ...black, errors: inside.errors });
+}
+
+/** When a lamp's map comes and goes: a flash at once, a change of lamps by fading, a removed lamp not at all. */
+async function ownLamps(): Promise<void> {
+  const lamps = { left: [-0.3, 0.5, -0.95] as Vec, right: [0.3, 0.5, -0.95] as Vec };
+  const rig = await hands({ lamps });
+  const layer = await shadowed(rig, { lights: 1 });
+  const { left, right } = rig.scene.lights;
+  layer.shadowLights = [left];
+  left.intensity = 0;
+  right.intensity = 0;
+  rig.shot();
+  left.intensity = 0.6;
+  const first = rig.shot();
+  for (let i = 0; i < 20; i++) rig.shot();
+  const settled = diffImages(first, rig.shot(), W, 2);
+  check('a lamp that was dark has its shadow in its first frame', settled.pixels === 0 && clean(rig), { pixels: settled.pixels, maxDiff: settled.maxDiff });
+  right.intensity = 0.6;
+  for (let i = 0; i < 20; i++) rig.shot();
+  const before = rig.shot();
+  layer.shadowLights = [right];
+  let last = before, largest = 0;
+  for (let i = 0; i < 40; i++) {
+    const next = rig.shot();
+    largest = Math.max(largest, diffImages(last, next, W, 0).maxDiff);
+    last = next;
+  }
+  const changed = diffImages(before, last, W, 8);
+  check('a change of the lamp with the map fades', changed.pixels > 100 && largest < changed.maxDiff / 3 && clean(rig),
+    { pixels: changed.pixels, whole: changed.maxDiff, largestStep: largest });
+  layer.shadowLights = [right, left];
+  right.remove();
+  const without = rig.shot();
+  check('a named lamp removed while named leaves no shadow and no error', light(without) > 0 && clean(rig), { light: light(without) });
+  rig.close();
+}
+
+/** A light hook that writes l.shadow out: the layer's map in the layer, 1 where there is none. */
+async function ownHook(): Promise<void> {
+  const hook = { name: 'shown', wgsl: 'fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return vec3f(l.shadow * 0.5); }' };
+  const picture = async (shadows: object | null): Promise<{ image: Uint8ClampedArray; errors: number }> => {
+    const rig = await hands({ material: 5, more: { materials: [{ color: [0.8, 0.8, 0.8], hook: 'shown' }] }, options: { hooks: [hook] } });
+    await shadowed(rig, shadows);
+    for (let i = 0; i < 2; i++) rig.shot();
+    const image = rig.shot(), errors = rig.engine.stats.gpuErrors;
+    rig.close();
+    return { image, errors };
+  };
+  const plain = await picture(null), own = await picture({});
+  const shade = darker(own.image, plain.image);
+  // Without the option the hands cast nothing: what faces the lamp reads a shadow of 1, half grey.
+  let lit = 0;
+  for (let i = 0; i < plain.image.length; i += 4) if (plain.image[i] > 180) lit++;
+  check('a light hook of the layer reads its map in l.shadow', lit > 1000 && shade.darker > 150 && shade.brighter === 0 && own.errors === 0,
+    { lit, ...shade, errors: own.errors });
+}
+
 async function main(): Promise<void> {
   await wall('medium');
   await wall('low');
@@ -729,6 +868,11 @@ async function main(): Promise<void> {
   await split('sharp');
   await split('temporal');
   if (backend === 'webgpu') await split('upscaled');
+  if (backend === 'webgpu') {
+    await ownShadows();
+    await ownLamps();
+    await ownHook();
+  }
   if (backend === 'webgpu') await upscaled();
   if (backend === 'webgpu') await resized(true);
   if (backend === 'webgpu') await culled();
