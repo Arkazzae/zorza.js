@@ -318,6 +318,37 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       assert.equal(engine.stats.lateCompiles, 0);
     } finally { restore(); }
   });
+
+  test(`${backend}: a material an edit adds that shows the target takes the re-key, though none did before it`, async () => {
+    const { engine, restore } = await start(backend);
+    try {
+      // No material of the scene shows the target: the portals all come by edits, as in a world that streams in.
+      const c = content();
+      const scene = await engine.createScene({ ...c, meshes: [c.meshes[0], panel('slab', 1)], materials: [{ unlit: true }, {}], statics: [{ mesh: 0, visibility: 1 }] },
+        { editable: true, mergeStatics: false });
+      const camera = engine.createCamera();
+      const views = await engine.prepareViews(scene, [{ camera, mask: 1, destination: 0 }, { camera, mask: 2, temporalScale: 1 }]);
+      const e = scene.edit();
+      const first = e.addMaterials([{ colorTexture: 0 }, { colorTexture: 0, alphaMode: 'mask' }]);
+      e.addStatics([{ mesh: 1, materials: [first], visibility: 2 }]);
+      const done = e.commit();
+      let published = false;
+      void done.then(() => { published = true; }, () => { published = true; });
+      for (let f = 0; f < 60 && !published; f++) { engine.frameViews(scene, views, f * 16); await new Promise((r) => setTimeout(r, 0)); }
+      await done;
+      const internal = scene.internal as unknown as { materials: { hookOf: Uint8Array }; materialSlot: Int32Array; dynamic: { targetMaterials: Uint32Array } };
+      const at = internal.materialSlot[first], masked = internal.materialSlot[first + 1];
+      assert.ok(internal.materials.hookOf[at] > 0, 'the opaque one draws with the engine\'s hook');
+      assert.equal(internal.materials.hookOf[masked], 0, 'the masked one stays plain, as at createScene');
+      assert.deepEqual([internal.dynamic.targetMaterials[at], internal.dynamic.targetMaterials[masked]], [1, 1]);
+      const spawned = scene.add(1, { materials: [first], visibility: 2 });
+      assert.ok(spawned.alive);
+      assert.ok(itemHooks(scene).some(([m, h]) => m === at && h === internal.materials.hookOf[at]));
+      engine.frameViews(scene, views, 1000);
+      assert.equal(engine.stats.lateCompiles, 0);
+      assert.equal(engine.stats.gpuErrors, 0);
+    } finally { restore(); }
+  });
 }
 
 

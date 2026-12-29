@@ -137,6 +137,8 @@ export interface GlSceneEffects {
 
 export interface GlRenderScene {
   readonly backend: 'webgl2';
+  /** The engine's unjitter hook, once a temporal view of a view target re-keyed the scene (view-unjitter.ts). */
+  unjitter?: number;
   volumes?: GlVolumes;
   /** What the renderer makes a volume pass with, for zorzajs/volumes. */
   volumeHost?: GlVolumeHost;

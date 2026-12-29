@@ -59,7 +59,7 @@ import type { Renderer, RenderScene, SceneEdits } from './renderer.ts';
 import { uploadTextures } from './texture-upload.ts';
 import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget, gpuStockTextures } from './hook-streams.ts';
 import { checkImpostorEdit } from './impostor-checks.ts';
-import { checkViewTargetEdit } from './view-edits.ts';
+import { checkViewTargetEdit, editedStaticTargets, noteEditedStatics, noteEditedTargets } from './view-edits.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */
 export const WEBGPU_EDIT_FIELDS: readonly EditField[] = [
@@ -78,6 +78,8 @@ export interface WebGpuPreparedEdit extends PreparedEdit {
   readonly meshes: PreparedMeshes;
   /** The chunks the statics touch, recorded again (edit-statics.ts), or null. */
   readonly statics: PreparedStatics | null;
+  /** The view targets' visibility bits the added statics give (view-edits.ts), or null. */
+  readonly targetBits: Uint32Array | null;
   /** When the materials grow, every other chunk's bundles recorded again with their groups (edit-grow.ts). */
   readonly regrown: readonly RegrownChunk[];
   /** The writes of the plan's vertex updates (edit-updates.ts), made at the publish point. */
@@ -368,6 +370,8 @@ async function prepareMaterials(
   const liveMeshes = [...edits.meshes.keys()].filter((i) => edits.meshes[i] !== undefined);
   const meshes = liveMeshes.map((i) => edits.meshes[i]!), twins = liveMeshes.map((i) => edits.twins[i] ?? 0);
   // A hook none of the scene's materials named until now compiles here too, its casters' depth pipelines among them.
+  // In a scene a temporal view re-keyed, the added materials showing a view target take the engine's hook too.
+  if (scene.unjitter !== undefined) (await import('./view-unjitter.ts')).unjitterAdded(tables, slots, resolved, scene.viewTargets, scene.unjitter);
   const hookOf = slots.map((i) => tables.hookOf[i]), hooks = r.forward.hooks.list;
   checkHookTextureBudget(resolved, hookOf, hooks, r.device.limits.maxSampledTexturesPerShaderStage ?? 16,
     gpuStockTextures(FRAME_GROUP, MATERIAL_GROUP, SPECULAR_TEXTURES, CLEARCOAT_TEXTURES, edits.fogSpace, edits.glassFallback, (scene.frameSet & FRAME_VOLUME_FADE) !== 0), first);
@@ -413,6 +417,13 @@ async function prepareMaterials(
   // The sort keys hold a group's index in KEY_BIND_GROUP_BITS.
   if (nextGroup > 1 << KEY_BIND_GROUP_BITS) fail(`scene edit: the live materials would need more than the ${1 << KEY_BIND_GROUP_BITS} texture sets a scene draws`);
   return { indices: slots, free, freeGroups, grown, descs: resolved, tables, n, fullKeys, groups };
+}
+
+/** The meshes by content index as `plan` (materials in slots) leaves them. */
+function plannedMeshes(edits: SceneEdits, plan: EditPlan): (MeshDesc | undefined)[] {
+  const out: (MeshDesc | undefined)[] = [...edits.meshes];
+  plan.addMeshes.descs.forEach((d, k) => { out[plan.addMeshes.first + k] = d; });
+  return out;
 }
 
 /**
@@ -469,7 +480,7 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
   if (scene.edits != null) {
     checkImpostorEdit(plan, scene.edits.meshes, scene.edits.materials);
     // It keeps the scene's view targets as its build recorded them (view-edits.ts).
-    checkViewTargetEdit(plan, new Set(scene.viewTargets.map((t) => t.index)), scene.edits.meshes, scene.edits.materials);
+    checkViewTargetEdit(plan, new Set(scene.viewTargets.map((t) => t.index)));
   }
   const mem = createMemory(scene.mem);
   try {
@@ -519,7 +530,9 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     // A grown set's groups are new objects: every chunk the statics did not record is recorded again with them.
     const regrown = materials === null || materials.grown === null ? [] : await encodeChunksAgain(r, scene, view, meshes, new Set(statics?.recorded.map((c) => c.chunk) ?? []), slicer);
     slicer.end();
-    return { uploadBytes, mem, textures, materials, meshes, statics, regrown, updates: updates.writes, writes, slices: slicer.slices, longestSliceMs: slicer.longestMs };
+    const targetBits = scene.edits === null ? null : editedStaticTargets(scene.dynamic, scene.viewTargets, slotted.addStatics.descs,
+      plannedMeshes(scene.edits, slotted), new Map(materials?.indices.map((slot, k) => [slot, materials.descs[k]])));
+    return { targetBits, uploadBytes, mem, textures, materials, meshes, statics, regrown, updates: updates.writes, writes, slices: slicer.slices, longestSliceMs: slicer.longestMs };
   } catch (e) {
     releaseScope(mem);
     throw e;
@@ -564,6 +577,7 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
       }
     }
     writeMaterialSlots(set, m.tables, m.n, m.indices);
+    noteEditedTargets(scene.dynamic, scene.viewTargets, m.indices, m.descs, m.n);
     m.indices.forEach((i, k) => {
       const g = keys.get(m.fullKeys[k])!;
       set.bindGroupOf[i] = g;
@@ -578,6 +592,7 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
       edits.freeGroups.splice(0, edits.freeGroups.length, ...m.freeGroups);
     }
   }
+  if (prepared.targetBits !== null) noteEditedStatics(scene.dynamic, prepared.targetBits);
   // A released material is one nothing draws with any more: its content index leaves the scene and its slot is free for
   // the edits after this one (its blocks stay until one writes it), and so is its group once no live material draws
   // with it (the group stays at its index, unbound, until an edit puts another there).
