@@ -254,6 +254,10 @@ export class VolumeField<Texture extends DensityWriter> {
       && Number.isFinite(Math.fround(extinction)) && Math.abs(Math.fround(anisotropy)) < 1)) {
       fail('volume medium requires finite scattering, extinction, emission and anisotropy');
     }
+    // A hooked box's function replaces the rest, so a value set here would change nothing.
+    if (this.hook && (extinction || scattering[0] || scattering[1] || scattering[2] || emission[0] || emission[1] || emission[2])) {
+      fail(`${this.label}: its medium is the volume hook's; change it with the description's set(values). Only anisotropy can be set here`);
+    }
     const out = this.medium;
     out[0] = scattering[0]; out[1] = scattering[1]; out[2] = scattering[2]; out[3] = extinction;
     out[4] = emission[0]; out[5] = emission[1]; out[6] = emission[2]; out[7] = anisotropy;
