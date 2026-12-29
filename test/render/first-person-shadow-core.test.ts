@@ -2,6 +2,7 @@
 // frame, and the views the maps are drawn with.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import type { DynamicSet } from '../../src/render/dynamic-draws.ts';
 import {
   casterBounds, fitLamp, fitSun, LayerShadowState, LayerShadowViews, MAP_BORDER, shadowSettings,
@@ -11,6 +12,7 @@ import { createLightRecords, LIGHT_FLOATS, L_INFO, freeLight, writeLight, type L
 import { FRAME_FLOATS, F_SHADOW_MATRICES, F_SHADOW_PARAMS } from '../../src/render/material-layout.ts';
 import type { LightDesc } from '../../src/scene-contract/content-types.ts';
 import type { Light } from '../../src/scene/light-object.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 const EYE = [0, 0, 0], ON = new Float32Array(32).fill(1), FRAME = 1 / 60;
 
@@ -145,7 +147,9 @@ test('the casters\' box holds the spheres that come within reach of the eye', ()
 test('the sun\'s view holds the casters inside its border and every depth of the layer', () => {
   const casters = Float32Array.of(-0.3, -0.5, -0.9, 0.3, -0.1, -0.3), all = Float32Array.of(-0.3, -0.5, -3, 0.3, 0.2, -0.3);
   const vp = new Float32Array(16), size = 512, inside = 1 - 2 * MAP_BORDER / size * 2;
-  const texel = fitSun(vp, 0.6, -0.8, 0, casters, all, size);
+  const texels = new Float32Array(1), dir = Float32Array.of(0.6, -0.8, 0);
+  fitSun(texels, 0, vp, dir, 0, casters, all, size);
+  const texel = texels[0];
   for (const p of corners(casters)) {
     const [x, y] = project(vp, p);
     assert.ok(Math.abs(x) <= inside && Math.abs(y) <= inside, `${p}: ${x}, ${y}`);
@@ -158,28 +162,33 @@ test('the sun\'s view holds the casters inside its border and every depth of the
   assert.ok(texel > 0.0019 && texel < 0.0022, `texel ${texel}`);
   // A move under a texel does not move the map against the world.
   const moved = casters.map((v, i) => i % 3 === 0 ? v + texel * 0.2 : v), again = new Float32Array(16);
-  fitSun(again, 0.6, -0.8, 0, moved, all, size);
+  fitSun(texels, 0, again, dir, 0, moved, all, size);
   assert.deepEqual([...again.slice(0, 12)], [...vp.slice(0, 12)]);
   assert.ok(Math.abs(again[12] - vp[12]) < 1e-5 || Math.abs(Math.abs(again[12] - vp[12]) - 2 / size) < 1e-4, `${again[12]} ${vp[12]}`);
 });
 
 test('a lamp\'s view holds the casters, opens to 120 degrees at most, and is none with the layer behind it', () => {
   const casters = Float32Array.of(-0.2, -0.4, -0.8, 0.2, -0.1, -0.4), vp = new Float32Array(16);
-  const perMetre = fitLamp(vp, 0, 1.5, -0.6, casters, casters, 512);
+  const texels = new Float32Array(1);
+  const fit = (x: number, y: number, z: number, all = casters): number => {
+    fitLamp(texels, 0, vp, Float32Array.of(x, y, z), 0, casters, all, 512);
+    return texels[0];
+  };
+  const perMetre = fit(0, 1.5, -0.6);
   assert.ok(perMetre > 0);
   for (const p of corners(casters)) {
     const [x, y, z, w] = project(vp, p);
     assert.ok(Math.abs(x) < 1 && Math.abs(y) < 1 && z > 0 && z <= 1 && w > 0, `${p}: ${x} ${y} ${z} ${w}`);
   }
   // A muzzle flash just past the weapon: the casters are all in front of it, wider than the view can hold.
-  const flash = fitLamp(vp, 0, -0.25, -0.86, casters, casters, 512);
+  const flash = fit(0, -0.25, -0.86);
   // Half of 120°, with the filter's margin of spotShadowMatrix (shadow-math.ts SHADOW_KERNEL_MARGIN).
   assert.ok(Math.abs(flash - 2 * Math.tan(Math.PI / 3) * (1 + 6 / 512) / 512) < 1e-7, `${flash}`);
   assert.ok(flash > perMetre);
   // A torch inside the hand: part of the layer is behind any view from it.
-  assert.equal(fitLamp(vp, 0, -0.25, -0.6, casters, casters, 512), 0);
+  assert.equal(fit(0, -0.25, -0.6), 0);
   // The casters in front but another part of the layer behind the lamp.
-  assert.equal(fitLamp(vp, 0, 0.5, -0.6, casters, Float32Array.of(-0.2, -0.4, -0.8, 0.2, 1, -0.4), 512), 0);
+  assert.equal(fit(0, 0.5, -0.6, Float32Array.of(-0.2, -0.4, -0.8, 0.2, 1, -0.4)), 0);
 });
 
 test('the layer\'s records name its own views alone, whatever the world\'s hold', () => {
@@ -204,4 +213,10 @@ test('the layer\'s records name its own views alone, whatever the world\'s hold'
   const matrix = (v: number): number[] => [...frame.slice(F_SHADOW_MATRICES + v * 16, F_SHADOW_MATRICES + v * 16 + 16)];
   for (let v = 2; v <= 6; v++) assert.deepEqual(matrix(v), matrix(1));
   for (let v = 1; v <= 6; v++) assert.equal(frame[F_SHADOW_PARAMS + v * 4], 1, 'atlas layer 1');
+});
+
+test('choosing the lamps and fitting the views allocate nothing in steady frames', async (t) => {
+  const result = await runProbe([fileURLToPath(new URL('./first-person-shadow-alloc-probe.ts', import.meta.url))]);
+  t.diagnostic(result.stdout.trim());
+  assert.equal(result.status, 0, result.stderr);
 });
