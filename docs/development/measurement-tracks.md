@@ -193,6 +193,26 @@ The upscaler leaves about what TAA leaves or less. It leaves more for water and 
 
 **Decided:** no reactive mark for transparencies.
 
+### Things that deform, cast or step
+
+The same figure for four moving things on a textured floor before a wall, at 384 × 216 on an RTX 4070 SUPER with WebGPU: difference where the thing (or its shadow) stood 2, 4 and 8 frames ago, as a share of its contrast. "Still" is the thing held for 32 frames: pixels of the whole picture that change by more than 20 of 255 levels from one frame to the next, of 82,944. The scene without the foliage card has about 10 to 240 of them.
+
+| Thing | 50 % | 67 % | TAA | Still, 50 % / 67 % / TAA |
+| --- | --- | --- | --- | --- |
+| Foliage card, masked, swayed by a vertex hook | 0 / 0 / .051 | 0 / 0 / .038 | 0 / 0 / .011 | 1,840 / 1,323 / 959 |
+| Skinned walker | .419 / .331 / .247 | .331 / .204 / .180 | .185 / .121 / .066 | 237 / 9 / 12 |
+| Morph target | .034 / .056 / .045 | .033 / .023 / .011 | .019 / .025 / .011 | 238 / 15 / 11 |
+| Shadow of a moving lamp on a still floor | .107 / .186 / .236 | .106 / .182 / .230 | .120 / .136 / .112 | 216 / 7 / 2 |
+
+A cluster mesh whose cut changes six times under a pan leaves nothing: its mean difference from the full mesh is .131 on the frame of a change and .134 eight or more frames later at 50 % (.109 and .115 at 67 %, .097 and .096 under TAA).
+
+Two things are worse than TAA and are not repaired:
+
+- The skinned walker leaves .25 of its contrast on 64 pixels eight frames later at 50 %.
+- A still alpha-masked card changes about as many pixels a frame as it covers (1,633) at 50 %.
+
+The wider box for still pixels moves none of these figures by more than the run shows between neighbouring rows, except that the card changes fewer pixels (1,994 before, 1,840 after) and the whole still picture does too (about 400 before, 230 after, at 50 %). The table of transparencies above was taken with the narrower box.
+
 ## Target bytes of the engine, 2026-12-29
 
 `engine.stats.targetBytes` in MB (10⁶ bytes), after 20 frames on WebGPU at tier `high`. The source is the fake device of the tests, which counts each texture from its description; a driver can take more. The canvas has the output size. "Two views" are two canvas views side by side; "View and texture" is one view of the whole canvas beside one into a 1024 × 1024 texture with `temporalScale: 0.5`. TAA rows give canvas views `temporalScale: 1`; upscaler rows draw at `renderScale` 0.5.
