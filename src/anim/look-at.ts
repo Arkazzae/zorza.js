@@ -9,7 +9,7 @@
 // so the tip ends exactly on the (clamped) direction at full weight.
 
 import { EngineError } from '../core/assert.ts';
-import { jointIndex, type Skeleton } from './skeleton.ts';
+import { jointIndex, mirrors, restLocal, type Skeleton } from './skeleton.ts';
 import type { Pose } from './pose.ts';
 import { chainPath, modelRotation, refreshPath, rotateJointModel, rotateVec, scaleRotation, shortestArc, worldToModel } from './rig.ts';
 
@@ -38,6 +38,9 @@ export interface LookAt {
   /** Chain parent (−1: the skeleton root) and its rest model rotation. */
   readonly ref: number;
   readonly refRest: Float64Array;
+  /** Whether the rest matrices of the chain parent and of the tip mirror. */
+  readonly refMirrored: boolean;
+  readonly tipMirrored: boolean;
   /** Tip forward axis and eye offset in the tip's local frame (offset includes the inverse rest scale). */
   readonly localForward: Float64Array;
   readonly localEye: Float64Array;
@@ -87,13 +90,13 @@ export function createLookAt(skel: Skeleton, desc: LookAtDesc): LookAt {
   tq[0] = -skel.restModelR[tip * 4]; tq[1] = -skel.restModelR[tip * 4 + 1]; tq[2] = -skel.restModelR[tip * 4 + 2]; tq[3] = skel.restModelR[tip * 4 + 3];
   const localForward = new Float64Array(3);
   rotateVec(tq, 0, forward, 0, localForward, 0);
-  const m = skel.restModel, o = tip * 12;
-  const scale = Math.sqrt(m[o] * m[o] + m[o + 4] * m[o + 4] + m[o + 8] * m[o + 8]) || 1;
   const e = desc.eyeOffset ?? [0, 0, 0];
   const localEye = new Float64Array(3);
-  rotateVec(tq, 0, [e[0] / scale, e[1] / scale, e[2] / scale], 0, localEye, 0);
+  restLocal(skel.restModel, tip, e, localEye, 0);
   return {
-    chain, fraction, paths, ref, refRest, localForward, localEye, forward, up,
+    chain, fraction, paths, ref, refRest,
+    refMirrored: ref < 0 ? mirrors(skel.root, 0) : mirrors(skel.restModel, ref * 12), tipMirrored: mirrors(skel.restModel, tip * 12),
+    localForward, localEye, forward, up,
     target: new Float32Array(3),
     maxYaw: desc.maxYaw ?? (70 * Math.PI) / 180, maxPitch: desc.maxPitch ?? (40 * Math.PI) / 180,
     smoothing: desc.smoothing ?? 8, weight: desc.weight ?? 1, enabled: true, dt: 1 / 60,
@@ -107,6 +110,7 @@ export function restartLookAt(la: LookAt): void {
 }
 
 const s = new Float64Array(24);
+const aim = new Float64Array(3);
 
 /**
  * Solves one look-at for this frame (la.dt drives smoothing). `model` must be
@@ -138,6 +142,11 @@ export function solveLookAt(skel: Skeleton, pose: Pose, model: Float64Array, la:
   s[11] = cw * rw - cx * rx - cy * ry - cz * rz;
   rotateVec(s, 8, la.forward, 0, s, 12);
   rotateVec(s, 8, la.up, 0, s, 15);
+  // An animated scale that mirrors where the rest pose does not (or the other way round) points these the other way,
+  // which the quaternions cannot say.
+  if ((la.ref < 0 ? mirrors(skel.root, 0) : mirrors(model, la.ref * 12)) !== la.refMirrored) for (let i = 12; i < 18; i++) s[i] = -s[i];
+  const flip = mirrors(model, o) === la.tipMirrored ? 1 : -1;
+  for (let i = 0; i < 3; i++) aim[i] = la.localForward[i] * flip;
   const fx = s[12], fy = s[13], fz = s[14], ux = s[15], uy = s[16], uz = s[17];
   // side = up × forward
   const sx = uy * fz - uz * fy, sy = uz * fx - ux * fz, sz = ux * fy - uy * fx;
@@ -155,7 +164,7 @@ export function solveLookAt(skel: Skeleton, pose: Pose, model: Float64Array, la:
   if (d[0] === d[0] && la.smoothing > 0) {
     if (d[0] === 0 && d[1] === 0 && d[2] === 0) {
       modelRotation(skel, model, tip, s, 18);
-      rotateVec(s, 18, la.localForward, 0, d, 0);
+      rotateVec(s, 18, aim, 0, d, 0);
     }
     const k = 1 - Math.exp(-la.smoothing * la.dt);
     let nx = d[0] + (lx - d[0]) * k, ny = d[1] + (ly - d[1]) * k, nz = d[2] + (lz - d[2]) * k;
@@ -167,7 +176,7 @@ export function solveLookAt(skel: Skeleton, pose: Pose, model: Float64Array, la:
   // Distribute over the chain, tip last.
   for (let i = 0; i < la.chain.length; i++) {
     modelRotation(skel, model, tip, s, 18);
-    rotateVec(s, 18, la.localForward, 0, s, 0);
+    rotateVec(s, 18, aim, 0, s, 0);
     shortestArc(s, 0, d, 0, s, 4);
     s[12] = la.fraction[i] * la.weight;
     scaleRotation(s, 4, s, 12, s, 8);

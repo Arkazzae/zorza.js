@@ -14,9 +14,9 @@
 // points at its particle.
 
 import { EngineError } from '../core/assert.ts';
-import { jointIndex, type Skeleton } from './skeleton.ts';
+import { jointIndex, restLocal, type Skeleton } from './skeleton.ts';
 import type { Pose } from './pose.ts';
-import { chainPath, modelDirToWorld, modelToWorld, refreshPath, rotateJointModel, rotateVec, shortestArc, worldToModel } from './rig.ts';
+import { chainPath, modelDirToWorld, modelToWorld, refreshPath, rotateJointModel, shortestArc, worldToModel } from './rig.ts';
 
 export interface SpringColliderDesc {
   joint: string | number;
@@ -90,10 +90,7 @@ export interface SpringChain {
 }
 
 function localOffset(skel: Skeleton, j: number, v: readonly number[] | undefined, out: Float64Array, o: number): void {
-  const m = skel.restModel, mo = j * 12;
-  const scale = Math.sqrt(m[mo] * m[mo] + m[mo + 4] * m[mo + 4] + m[mo + 8] * m[mo + 8]) || 1;
-  const q = new Float64Array([-skel.restModelR[j * 4], -skel.restModelR[j * 4 + 1], -skel.restModelR[j * 4 + 2], skel.restModelR[j * 4 + 3]]);
-  rotateVec(q, 0, [v ? v[0] / scale : 0, v ? v[1] / scale : 0, v ? v[2] / scale : 0], 0, out, o);
+  restLocal(skel.restModel, j, v ?? [0, 0, 0], out, o);
 }
 
 export function createSpringChain(skel: Skeleton, desc: SpringChainDesc): SpringChain {
