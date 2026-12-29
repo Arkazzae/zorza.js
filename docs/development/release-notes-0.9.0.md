@@ -21,7 +21,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 
 - **[Occlusion culling](../reference/api/occlusion.md)** (WebGPU). `createOcclusionCulling(scene)` leaves out statics hidden behind others, tested against the depth of the frame being drawn. It pays where the GPU spends much of a frame on hidden statics, as in a building. Elsewhere its passes cost more than they save, so compare `engine.stats.gpuMsMean` with and without it.
 - **[Size and distance cutoffs](../reference/api/scene-options.md).** Small and far statics stop drawing at limits you set, and `fade: true` dissolves them instead of cutting. In a scene of a thousand static chunks and more, culling walks a hierarchy instead of testing each one.
-- **[Scene edits](../guides/world-streaming-and-edits.md).** An edit can add materials that use the scene's hooks, typed textures and view targets, meshes with vertex attributes, and more statics of its glass and volume-faded materials. On WebGPU the work before an edit appears is cut into slices of `budgetMs`, now also inside a chunk.
+- **[Scene edits](../guides/world-streaming-and-edits.md).** An edit can add materials that use the scene's hooks, typed textures and view targets, meshes with vertex attributes, and more statics of its glass and volume-faded materials. On WebGPU the work before an edit appears is cut into slices of `budgetMs`, now also inside a chunk. So are the copies for picking, on both backends.
 - **[Packs for many zones](../reference/api/packer.md#shared-libraries).** Several packs share textures through a library. [`zorzajs/fetch-pack`](../reference/api/pack-reader.md) reads and inflates packs in a worker while the game draws.
 - **[Dense meshes](../reference/api/cluster-lod.md).** Cluster meshes load their detail group by group, and `shadowError` lets them cast from a coarser cut.
 - **[Views](../guides/views-portals-and-temporal.md).** `CameraView.clip` cuts a view at a plane, so a mirror or a door shows nothing that stands before it. `volumes: false` keeps the mist out of a view. A prepared view can change its mask without losing its history.
@@ -31,6 +31,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **[Probe boxes](../reference/api/probe-boxes.md).** One box of irradiance probes for each room, turned any way, arriving and leaving with the zones of a level. They also light particles.
 - **[Reflection probes](../reference/api/reflection-probes.md).** A room reflects itself. You capture a picture for its box, and the engine moves it to fit the walls and blends it across doorways. Replace one alone, for example when a lamp goes out.
 - **[Moving shadows between lamps](../reference/api/shadow-slots.md).** `createShadowDirector` chooses which of your lamps cast, by distance, view, brightness and a priority of yours, and fades each change.
+- **[Many lamps on WebGL 2](../guides/lights-and-shadows.md#clustered-lighting-many-lights).** From 12 lamps on, a pixel walks only the lamps near it, as on WebGPU. Name `maxLights` if you add the lamps while the scene runs. A shadow view with many still casters [draws again only what moves](../guides/lights-and-shadows.md#static-shadow-cache).
 - **[Area lights, IES profiles and projected pictures](../reference/api/lights.md)**, from `zorzajs/lights`.
 - **[Global illumination on the GPU](../reference/api/gi-gpu.md)** (WebGPU). A path tracer, a lightmap bake with filtering and seam blending, and probe updates in bounded batches.
 - **[Captured environments](../guides/captured-environments.md) and [backgrounds](../guides/backgrounds.md).** Reflections can show the scene itself. The sky you see can be an image, a turning panorama or a hook, apart from the environment that lights the scene.
@@ -42,7 +43,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **[Surfaces on surfaces](../guides/materials.md#paint-and-stamps-that-lie-on-a-surface).** `depthBias`, `depthTest`, `depthWrite` and the alpha modes `'multiply'` and `'premultiplied'`.
 - **[Leaves and hair](../guides/materials.md#softer-cut-edges).** `alphaToCoverage` smooths cut edges under multisampling, and `alphaHash` keeps their density far away.
 - **[Decals](../guides/decals.md).** `createDecals` marks whatever lies in a box, across edges and pipes, from a fixed pool while the game runs.
-- **[3D and array textures](../reference/api/texels.md)** for hooks and screen passes. A picture can be [compressed into blocks](../guides/assets-and-packs.md) as it loads.
+- **[3D and array textures](../reference/api/texels.md)** for hooks and screen passes. One texture can [serve every hook of a scene](../reference/api/shaders-and-hooks.md#textures-every-hook-shares). A picture can be [compressed into blocks](../guides/assets-and-packs.md) as it loads.
 - **[Surface hooks](../reference/api/shaders-and-hooks.md)** can write the ambient and reflected light, hand two values to the light function and read compact attributes. A blended one [reads the depth of the scene](../reference/api/shaders-and-hooks.md#the-scene-behind-a-blended-surface) behind it, for soft edges at a wall.
 - **[Compute passes](../guides/compute.md)** (WebGPU) over buffers, drawn as points or lines, and over 3D textures that material hooks and screen passes sample.
 - **[Waters](../reference/api/water.md).** Up to 16 pools in one scene, each at its own height and with its own look. `ripple(x, z)` starts a ring where a drop falls, and a mirror view that you draw shows what the screen does not hold.
@@ -50,8 +51,8 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 
 ## The picture
 
-- **[Temporal upscaling](../guides/post-processing-and-quality.md#temporal-upscaling-webgpu)** (WebGPU). The scene is drawn below the canvas size and rebuilt from several frames. Each canvas view keeps its own history.
-- **[Lists of screen passes](../reference/api/shaders-and-hooks.md#screen-pass-lists).** Passes read each other, the depth, the picture before the volumes and their own last frame. [Antialiasing and motion blur](../reference/api/screen-effects.md) are ready to use.
+- **[Temporal upscaling](../guides/post-processing-and-quality.md#temporal-upscaling-webgpu)** (WebGPU). The scene is drawn below the canvas size and rebuilt from several frames, also while dynamic resolution changes that size. Each canvas view keeps its own history.
+- **[Lists of screen passes](../reference/api/shaders-and-hooks.md#screen-pass-lists).** Passes read each other, the depth, the picture before the volumes and their own last frame, and one can rest while you do not need it. [Antialiasing and motion blur](../reference/api/screen-effects.md) are ready to use.
 - **[Ambient occlusion and screen reflections](../reference/api/screen-effects.md#ambientocclusion-and-screenreflections)** (WebGPU). Corners and contacts darken in ambient light alone. Smooth floors reflect what is on screen, and the environment where a ray finds nothing.
 - **[First-person layer](../reference/api/first-person.md).** Hands and a weapon take an angle of view of their own and never sink into a wall. The world's lamps light them and shadow them.
 - **[Exposure and tone curve](../reference/api/tone.md).** Meter by the middle of the picture, and draw your own film curve.
@@ -63,7 +64,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **[Route finding](../guides/navigation.md)** over a prepared mesh, with doors, one-way links and areas of different cost. The same calls give the same route on every machine.
 - **[Animation](../guides/animation.md).** Directional 2D blends, clips that hold differences, glTF animation pointers, and fewer poses for characters that are small on screen.
 - **[Cloth](../guides/cloth.md).** Curtains, flags and coats with pins, wind and colliders.
-- **[Particles](../guides/particles.md)** take lamps and probes, stand in the shadow of a casting sun, and appear in every camera view.
+- **[Particles](../guides/particles.md)** take lamps and probes, stand in the shadow of a casting sun, and appear in every camera view. A kind with `forces: true` gives way to [pushes and swirls](../guides/particles.md#dust-that-gives-way) that you set each frame.
 - **[Digging](../guides/world-streaming-and-edits.md#digging-marching-cubes-chunks).** `zorzajs/marching-cubes` turns a field into a surface that the game changes.
 - **[Sound in rooms](../guides/audio.md#sound-in-rooms).** Up to eight reverbs with a send for each sound, a distance curve, a low-pass, and your answer to what is blocked.
 

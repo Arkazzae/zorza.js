@@ -193,17 +193,17 @@ Zorza keeps a second shadow atlas just for static casters. A view re-renders sta
 
 Set `moveThreshold` (say `0.2` m) on gently swaying lamps so they don't blow the cache every frame. Writing unchanged values via `setTransform` doesn't invalidate shadows. Each atlas page costs `2 × pageSize² × 4` bytes (`8 MiB/page` on `high`, `32 MiB/page` on `ultra`), visible in `stats.shadowBytes`, `shadowViewsUpdated`, `shadowStaticRenders`, and `shadowCacheHitRate`.
 
-## Clustered lighting (many lights)
-
-With fewer than 12 local lights, fragments walk the light list directly (`flat`). At 12 or more local lights, `lightCulling: 'auto'` switches to a `16 × 9 × 24` screen-space depth grid built on the CPU with zero allocations and bit-identical output. You can override this at build time via `SceneOptions.lightCulling` or live via `scene.lightCulling = 'flat' | 'clustered' | 'auto'` (switching to `'clustered'` requires `lightCulling: 'clustered'` or `maxLights >= 12` at scene build). If too many overlapping lights near the camera fill the cluster index buffer (`stats.clusterOverflow > 0`), the renderer drops back to flat shading for 30 frames.
-
-On WebGL 2 the grid lies in the light table and takes no texture unit. It loads only for a scene that asks with `'clustered'`, or whose named `maxLights` or content lights are 12 or more. The default light capacity alone does not load it. Such a scene takes up to 4095 lights.
-
 On WebGL 2 a view uses the cache only while drawing its still casters costs more than copying its tile: about 580,000 triangles for a 1024 tile, each draw call counting as 2,000.
 
 It decides when it is first drawn, again after an edit changes casters and when its shadow slot moves to another light. A camera that moves does not change the decision.
 
 The second atlas is made when the first view passes, and is kept until the scene is destroyed, also when no mover is left. Statics whose casting vertex hook can read the time count as movers. A driver that refuses the depth copy draws the still casters every time, and a development build warns once.
+
+## Clustered lighting (many lights)
+
+With fewer than 12 local lights, fragments walk the light list directly (`flat`). At 12 or more local lights, `lightCulling: 'auto'` switches to a `16 × 9 × 24` screen-space depth grid built on the CPU with zero allocations and bit-identical output. You can override this at build time via `SceneOptions.lightCulling` or live via `scene.lightCulling = 'flat' | 'clustered' | 'auto'` (switching to `'clustered'` requires `lightCulling: 'clustered'` or `maxLights >= 12` at scene build). If too many overlapping lights near the camera fill the cluster index buffer (`stats.clusterOverflow > 0`), the renderer drops back to flat shading for 30 frames.
+
+On WebGL 2 the grid lies in the light table and takes no texture unit. It loads only for a scene that asks with `'clustered'`, or whose named `maxLights` or content lights are 12 or more. The default light capacity alone does not load it. Such a scene takes up to 4095 lights.
 
 Try `examples/viewer/index.html` with `?scene=shadows`, `?scene=sun`, `?scene=daylight` (the city of `sun` under a hemisphere, with no fill light and no environment), or `?scene=lights500` (useful flags: `shadows=0`, `shadowcache=0`, `shadowdebug=live|cache`, `lights=N`, `cluster=flat|clustered|auto`; on any scene, `env=0` turns the environment off and `ambient=I&ambientsky=r,g,b&ambientground=r,g,b&ambientdir=x,y,z` sets the hemisphere).
 
