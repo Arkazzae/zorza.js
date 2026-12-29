@@ -72,6 +72,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Advanced 2D rendering](guides/2d-advanced.md) | Move crowds, draw shapes, update tiled surfaces, write sprite hooks and render a minimap |
 | [2D physics](guides/physics2d.md) | Match sprites to bodies, detect sensor crossings, share fixed ticks and restore snapshots |
 | [Route finding](guides/navigation.md) | Where a navigation mesh comes from, and a character that walks to a goal (experimental) |
+| [Cloth](guides/cloth.md) | Curtains, flags and coats that hang, swing and give way to the player |
 | [Coming from three.js](guides/coming-from-three.md) | Class and workflow mapping from three.js |
 | [Migrating to 0.8.0](guides/migrating-to-0.8.0.md) | The calls of 0.7.2 that changed or moved, module by module, with the calls that replace them |
 | [Restrictive embeds](guides/restrictive-embeds.md) | Opaque-origin iframes, strict CSP, range-free loading, sandbox testing |
@@ -92,6 +93,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Physics 3D API](reference/api/physics.md) | `zorzajs/physics` rigid bodies, shapes, joints, queries, CCD, and character controller |
 | [Physics 2D API](reference/api/physics2d.md) | `zorzajs/physics2d` XY rigid bodies, sensors, queries, CCD, and snapshots |
 | [Navigation API](reference/api/navigation.md) | Experimental `zorzajs/navigation`: navigation meshes, shortest routes and a follower for the character controller |
+| [Cloth API](reference/api/cloth.md) | `zorzajs/cloth`: nets of points, capsules and the meshes they drive |
 | [Animation, Audio, Input & Core API](reference/api/modules.md) | `zorzajs/anim`, `zorzajs/audio`, `zorzajs/audio/raw`, `zorzajs/input`, `zorzajs/input/raw`, and `zorzajs/core` (including `Stepper`) |
 | [Marching Cubes API](reference/api/marching-cubes.md) | `zorzajs/marching-cubes` (experimental): surfaces and editable field chunks |
 | [Content and geometry API](reference/api/content-and-geometry.md) | Scene content, `zorzajs/geometry`, `zorzajs/exr`, `zorzajs/svg` and `zorzajs/font` |

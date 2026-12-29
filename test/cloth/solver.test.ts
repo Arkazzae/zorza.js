@@ -177,3 +177,12 @@ test('a cloth and a capsule that are removed are gone', () => {
   assert.equal(world.cloths.length, 0);
   world.fixedStep();
 });
+
+test('turning a cloth off and on without moving it changes no bit', () => {
+  const world = createClothWorld({ wind: [0, 0, 3] }), cloth = world.add({ ...sheet, quaternion: [0, 0.3, 0, 0.95] });
+  run(world, 1);
+  const before = Array.from(cloth.positions);
+  cloth.active = false;
+  cloth.active = true;
+  assert.deepEqual(Array.from(cloth.positions), before);
+});

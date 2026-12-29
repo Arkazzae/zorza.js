@@ -82,3 +82,18 @@ test('bad meshes are refused', () => {
   assert.throws(() => clothSkin(shape, { name: 'none', positions: [], indices: [] }), /needs positions/);
   assert.equal(clothMesh(shape, { name: 'named', material: 'linen' }).material, 'linen');
 });
+
+test('write shows the last step of fixedStep(), and between the two steps after step()', () => {
+  const scene = fakeScene(), world = createClothWorld(), cloth = world.add({ ...shape, pins: [] });
+  cloth.draw(scene, 0);
+  const centre = (): number => cloth.positions.reduce((sum, v, i) => i % 3 === 1 ? sum + v : sum, 0) / cloth.count;
+  world.fixedStep();
+  world.fixedStep();
+  world.write();
+  assert.ok(Math.abs(scene.object.position.y - centre()) < 1e-6);
+  const before = centre();
+  // One step and a quarter of the next: a quarter of the way from the step before the last to the last.
+  world.step(1.25 / 60);
+  world.write();
+  assert.ok(Math.abs(scene.object.position.y - (before + 0.25 * (centre() - before))) < 1e-6);
+});

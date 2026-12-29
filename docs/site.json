@@ -256,6 +256,16 @@
       "api": [{ "pages": ["reference/api/navigation"] }]
     },
     {
+      "id": "cloth",
+      "name": "Cloth",
+      "import": "zorzajs/cloth",
+      "importLine": "import { clothMesh, createClothWorld } from 'zorzajs/cloth';",
+      "summary": "Curtains, flags and coats that hang, swing and give way to the player. The engine never loads it.",
+      "source": "docs/guides/cloth.md",
+      "guides": [{ "pages": ["guides/cloth"] }],
+      "api": [{ "pages": ["reference/api/cloth"] }]
+    },
+    {
       "id": "screen-effects",
       "name": "Screen effects",
       "import": "zorzajs/screen-effects",
