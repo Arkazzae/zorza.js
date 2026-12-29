@@ -185,6 +185,8 @@ The function gets the node's `name`, `index`, `instance` (−1 without instancin
 
 `placeSharedModel`, `packLevel` and a static `{ model }` return the statics with these flags, and a field of the `{ model }` static wins over the pack's. They are ordinary statics: the renderer culls them by chunk, and in an editable scene `removeStatics(group)` removes a group from the pack at once. A streamed level takes the stream target's own group instead.
 
+A static of unequal or mirrored scale streams too: the [stream target](streaming.md#createscenestreamtargetscene-options) bakes a copy of its mesh. `edit.addStatics` itself refuses such a scale.
+
 - A node without a mesh is not asked and leaves nothing in the pack. Skinned nodes and nodes that hold only points or lines are packed as without the option.
 - A node whose mesh an instance cannot show as baked keeps a mesh of its own, in model space: a sheared one, a volume material, or points or lines beside triangles. Such a node with instancing copies is refused.
 - A node with a scale of 0 shows nothing and is left out.

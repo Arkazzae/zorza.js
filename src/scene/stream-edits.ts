@@ -24,6 +24,7 @@ import { mapMaterialTextures } from './material-slots.ts';
 import type { EditIndices } from '../scene-contract/edit-plan.ts';
 import type { EditReport, SceneEdit, SceneEditor } from './edits.ts';
 import type { StreamTarget } from './streaming.ts';
+import { bakeScaledStatics, needsBake } from '../render/scaled-statics.ts';
 
 /** One level of a region as scene records, with indices into its own lists. */
 export interface StreamLevelContent {
@@ -324,7 +325,15 @@ export function createEditStreamTarget(editor: SceneEditor, options: EditStreamT
       if (signal.aborted) return Promise.reject(new EngineError(`stream: the swap of region ${region} was given up`));
       checkContent(content, `stream: region ${region} level ${level}`);
       if (placements.has(region) !== previous >= 0) fail(`stream: region ${region} draws ${placements.has(region) ? 'a level' : 'nothing'} here, not level ${previous}`);
-      return enqueue(newStep('show', region, level, previous, signal, content));
+      // A scale per axis is baked into the mesh first, in slices; content without one is queued at once.
+      const queue = (c: StreamLevelContent): Promise<void> => {
+        if (signal.aborted) return Promise.reject(new EngineError(`stream: the swap of region ${region} was given up`));
+        return enqueue(newStep('show', region, level, previous, signal, c));
+      };
+      if (!needsBake(content)) return queue(content);
+      return bakeScaledStatics(content, options.budgetMs ?? 4, signal).then(queue, (e: unknown) => {
+        throw signal.aborted ? new EngineError(`stream: the swap of region ${region} was given up`) : e;
+      });
     },
 
     hide(region, level, signal) {
