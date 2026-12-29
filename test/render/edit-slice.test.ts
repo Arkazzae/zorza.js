@@ -33,10 +33,10 @@ test('the slicer: a slice ends once it has run its budget, the task yields, and 
 });
 
 /** A yield with frames and time of the test's own: what is waited for is in `frames` and `timers`. */
-function pacing(browserFrames = true) {
+function pacing(browserFrames = true, noLoop = false) {
   const at = { frames: [] as (() => void)[], animations: [] as (() => void)[], timers: new Set<() => void>(), tasks: 0, hidden: false };
   const abort = new AbortController();
-  const next = frameYield((then) => { at.frames.push(then); }, abort.signal, async () => { at.tasks++; }, (ms, then) => {
+  const next = frameYield((then) => { at.frames.push(then); }, abort.signal, noLoop, async () => { at.tasks++; }, (ms, then) => {
     assert.equal(ms, IDLE_MS);
     at.timers.add(then);
     return () => { at.timers.delete(then); };
@@ -369,4 +369,15 @@ test('webgpu: the report times the prepare from the end of its loading, so a slo
     delete (performance as { now?: unknown }).now;
     fake.restore();
   }
+});
+
+test('with no loop at the start a slice waits for no frame, and once one comes the next waits again', async () => {
+  const { at, start, draw } = pacing(true, true);
+  for (let k = 0; k < 2; k++) assert.equal(await (await start())(), true, 'resolved by its task alone');
+  assert.equal(at.timers.size, 0, 'no wait was armed');
+  draw();
+  const done = await start();
+  assert.equal(await done(), false, 'paced again');
+  draw();
+  assert.equal(await done(), true);
 });

@@ -342,7 +342,7 @@ A scene created with `SceneOptions.editable` changes while it draws. `scene.edit
 
 At that point `commit()` resolves with an `EditReport` (`revision`, `removedStatics`, `released`, `retained`, `uploadBytes`, `slices`, `longestSliceMs`). Edits of a scene publish one after another, in the order committed. Both backends apply every field, and an edit not yet published leaves every frame drawing the scene as it was.
 
-A prepared edit publishes at the next frame's publish point, before the frame's removals and draws. Editors and configurators can draw on demand. If 50 ms pass after preparation without a frame, the edit publishes automatically. `await edit.commit()` then resolves, and the next `engine.frame` draws the change. A game that draws at least every 50 ms publishes each edit at a frame, one edit a frame.
+A prepared edit publishes at the next frame's publish point, before the frame's removals and draws. Since 0.9.0, when no frame came for 50 ms (a loading screen, a stopped loop, a hidden tab), a prepared edit publishes at once. A frame that stops coming is waited for at most 50 ms. `await edit.commit()` then resolves, and the next `engine.frame` draws the change. A game that draws at least every 50 ms publishes each edit at a frame, one edit a frame.
 
 ```ts
 const scene = await engine.createScene(content, { editable: true });

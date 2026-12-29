@@ -23,7 +23,9 @@ Open an edit with `scene.edit()`, stage changes on it, then `commit()`. The uplo
 
 Since 0.9.0, when no frame comes for 100 ms (a loading screen, a stopped loop) the slices follow each other, and a hidden tab does the same. A loading screen that draws frames waits for them like the game does, so give it a larger budget there.
 
-An app that draws on demand, such as an editor, may draw no frame after the edit is prepared. Then the edit publishes by itself after 50 ms, so `await edit.commit()` still resolves.
+An app that draws on demand, such as an editor, may draw no frame after the edit is prepared. The edit then publishes by itself, so `await edit.commit()` still resolves. Since 0.9.0 it publishes at once when no frame came for 50 ms.
+
+Behind a loading screen, put what is ready into one edit. Each edit prepares its shaders and textures after the one before it, so many small edits load one after another.
 
 ### Releasing groups and sharing assets
 

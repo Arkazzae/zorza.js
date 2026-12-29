@@ -510,7 +510,7 @@ export interface Scene {
    * Opens an edit of the scene's content (RFC 22, docs/design/22-scene-editing.md): stage additions, replacements,
    * vertex updates, texture region writes and releases, then commit() it. The engine prepares a committed edit during
    * play and publishes it between frames, one at a time in commit order across the engine's scenes: at the next frame's
-   * publish point, or, when no frame comes within 50 ms of its prepare (an application that draws on demand), by
+   * publish point, or, when no frame came for 50 ms (a loading screen, an application that draws on demand), by
    * itself, so commit() resolves without a frame and the next frame draws the change. One edit of a scene is open at a
    * time. Throws unless the scene was created with SceneOptions.editable. A commit rejects if its operations are
    * incompatible with the scene or backend.
@@ -818,9 +818,12 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       if (st === null || scene.destroyed || list?.released) return null;
     }
     const t1 = performance.now();
-    // An edit prepared since the last frame goes in now, before anything reads the scenes (RFC 22). Without frames the
-    // queue's own timer publishes it, through the same call (src/scene/edits.ts PUBLISH_WITHOUT_FRAME_MS).
-    if (editing !== null && editing.queue.head !== null) editing.edits.publishEdits(editing.queue);
+    // An edit prepared since the last frame goes in now, before anything reads the scenes (RFC 22). The queue keeps the
+    // frame's time: without frames it publishes by itself (src/scene/edits.ts).
+    if (editing !== null) {
+      editing.queue.framed = t1;
+      if (editing.queue.head !== null) editing.edits.publishEdits(editing.queue);
+    }
     const rs = scene.internal, dyn = rs.dynamic, att = scene.attachments;
     // The removal point, then children follow their parents, before anything is uploaded. A frame
     // with nothing queued and no attachment rows (nor last frame's resolver state to clear) makes

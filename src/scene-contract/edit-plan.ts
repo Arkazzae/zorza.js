@@ -110,6 +110,8 @@ export interface EditPlan {
   readonly budgetMs: number;
   /** Calls `then` once, at the next frame the engine draws while this edit is the one in turn. */
   readonly nextFrame: (then: () => void) => void;
+  /** No frame came for a second when the plan was made: the slices follow each other until one comes. */
+  readonly noLoop: boolean;
   readonly addMeshes: EditRange<MeshDesc>;
   /** A replacement keeps the mesh's name, layout, submesh count and materials and its geometry features. */
   readonly replaceMeshes: readonly EditReplace<MeshDesc>[];

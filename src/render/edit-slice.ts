@@ -48,15 +48,16 @@ function animation(): ((then: () => void) => void) | null {
  * next one, so the prepare takes at most about a slice of each. A late frame is not a stopped loop: a busy GPU holds
  * back the browser's frames with the game's. The loop has stopped (none runs, a loading screen) when, IDLE_MS on, the
  * browser draws two frames and the engine none; slices then follow each other a task apart until it draws again. A
- * hidden tab draws none, so nothing is waited for there. An abort ends the wait. The arguments after `signal` are for
- * tests.
+ * hidden tab draws none, so nothing is waited for there. With `noLoop` (EditPlan.noLoop) none is waited for from the
+ * start, until a frame comes. An abort ends the wait. The arguments after `noLoop` are for tests.
  */
 export function frameYield(
-  nextFrame: (then: () => void) => void, signal?: AbortSignal, task: () => Promise<void> = macrotask,
+  nextFrame: (then: () => void) => void, signal?: AbortSignal, noLoop = false, task: () => Promise<void> = macrotask,
   after: typeof later = later, hidden: () => boolean = () => globalThis.document?.hidden === true,
   animationFrame: ((then: () => void) => void) | null = animation(),
 ): () => Promise<void> {
-  let stopped = false;
+  let stopped = noLoop;
+  if (noLoop) nextFrame(() => { stopped = false; });
   return async () => {
     let drawn = false, wake: (() => void) | null = null;
     // Asked before the task, so that a frame drawn during it counts. While stopped, the last one asked for still stands.
