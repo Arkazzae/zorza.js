@@ -8,6 +8,7 @@ import { createEngine, type Engine, type Scene, type SceneContent } from '../../
 import { createFirstPersonLayer } from '../../src/first-person/index.ts';
 import { layerToWorld, layerViewProjection, LayerCore } from '../../src/render/first-person-core.ts';
 import { LIGHT_FLOATS, type LightList } from '../../src/render/lights.ts';
+import { F_PROJ, F_VIEW_PROJ, FRAME_FLOATS } from '../../src/render/material-layout.ts';
 import type { Camera } from '../../src/scene-contract/camera.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
@@ -81,6 +82,22 @@ test('the layer lists every light that reaches it, in order, and none that does 
   core.cullLights(lights(Array.from({ length: 200 }, () => [0, 0, -2, 5])));
   assert.equal(core.cell[1], 200);
   assert.equal(core.lights[199], 199);
+});
+
+test("the layer's frame block fades nothing by the camera's cutoff", () => {
+  const core = new LayerCore(2, 1, 0.01);
+  const world = new Float32Array(FRAME_FLOATS);
+  world.set(mat4.perspectiveReverseZ(mat4.create(), rad(75), 2, 0.1), F_PROJ);
+  world.set(mat4.perspectiveReverseZ(mat4.create(), rad(75), 2, 0.1), F_VIEW_PROJ);
+  // A world whose fade hides what is under 500 px or past 1 m.
+  world.set([500, 0.01, 1, 1], FRAME_FLOATS - 4);
+  core.buildFrame(world);
+  const [size, perPixel, far, perMetre] = core.frame.subarray(FRAME_FLOATS - 4);
+  const saturate = (v: number): number => Math.min(Math.max(v, 0), 1);
+  // shaders/cutoff-fade.wgsl.ts's share of a part that is gone, at the smallest and the farthest part.
+  for (const [height, distance] of [[0, 0], [1e-6, 1e4], [1e6, 0.01]]) {
+    assert.equal(1 - Math.min(saturate((height - size) * perPixel), saturate((far - distance) * perMetre)), 0);
+  }
 });
 
 const triangle = (name: string) => buildMesh({ name, positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2] });
