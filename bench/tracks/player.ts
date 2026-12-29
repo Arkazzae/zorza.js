@@ -20,6 +20,8 @@ export interface PlayOptions {
   readonly height?: number;
   /** createOcclusionCulling (zorzajs/occlusion) on the scene, with or without counters. */
   readonly occlusion?: boolean | { readonly counters: boolean };
+  /** SceneOptions.chunkSize; the track's own when absent. */
+  readonly chunkSize?: number;
   /** What is played besides the manifest (variants.ts). */
   readonly variant?: Variant;
   /** GPU timestamps: timed runs only. */
@@ -95,7 +97,7 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
       ...(options.variant === 'hooks' ? { hooks: [SHADE] } : {}),
       ...(options.variant === 'edits' ? { editable: true } : {}),
       ...(options.variant === 'cutoff' || options.variant === 'fade' ? { cutoff: { size: { hideBelow: 4, showAbove: 8 }, fade: options.variant === 'fade' } } : {}),
-      dynamicCapacity: Math.max(1, moving?.count ?? 0), maxLights: lights.length, chunkSize: track.chunkSize,
+      dynamicCapacity: Math.max(1, moving?.count ?? 0), maxLights: lights.length, chunkSize: options.chunkSize ?? track.chunkSize,
       ambient: track.ambient,
       // WebGL 2 keeps instanced statics in the dynamic set, whose handles must be able to number them all.
       maxInstances: track.statics.count + (moving?.count ?? 0) + (options.variant === undefined ? 0 : 1000),
