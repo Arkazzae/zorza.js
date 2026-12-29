@@ -42,11 +42,16 @@ export function volumeList(boxes: Named<VolumeDesc>, reserve?: boolean): readonl
   return reserve || list.length ? list : undefined;
 }
 
+/** The object of each box: addVolume lists the boxes anew, and a second object would keep a position of its own. */
+const made = new WeakMap<object, Volume>();
+
 export function volumeObjects(getStorage: () => VolumeStorage | undefined): NamedObjects<Volume> {
   const names = getStorage()?.fields.map(f => f.name) ?? [];
   return namedObjects<Volume>(names, i => {
     // Retain only the pose arrays. A kept position must not keep the density texture alive.
-    const { box, halfSize, rotation } = getStorage()!.fields[i];
+    const field = getStorage()!.fields[i], known = made.get(field);
+    if (known !== undefined) return known;
+    const { box, halfSize, rotation } = field;
     const data = box.slice(12, 15);
     const pose: VolumePose = { position: data, halfSize, rotation };
     function update() {
@@ -58,7 +63,7 @@ export function volumeObjects(getStorage: () => VolumeStorage | undefined): Name
       }
     }
     const position = new LiveVector(data, 0, update, `volume ${i} position`);
-    return {
+    const volume: Volume = {
       position,
       get rotation(): number[] { getStorage(); return Array.from(rotation); },
       set rotation(value: ArrayLike<number>) { pose.rotation = value; update(); },
@@ -78,5 +83,7 @@ export function volumeObjects(getStorage: () => VolumeStorage | undefined): Name
         storage.uploadBytes += storage.fields[i].density.write(density, region);
       },
     };
+    made.set(field, volume);
+    return volume;
   }, 'volume');
 }
