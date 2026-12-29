@@ -2,7 +2,7 @@
 // facing the camera, so its centre pixel is the light of a white surface of alpha 1 with that normal, which the CPU
 // twin (twin.ts) works out. Cases: a lamp at three distances from three sides, its range, its channels against the
 // emitter's lightMask (and a directional light's), a spot's cone, the light layers, the flat and the clustered walk,
-// a lamp's shadow, the irradiance grid and probe boxes, soft and volume-faded pipelines (the grid beside them), a kind that is not lit, and two camera views.
+// a lamp's shadow, the sun's cascades (a wall with a window), the irradiance grid and probe boxes, soft and volume-faded pipelines (the grid beside them), a kind that is not lit, and two camera views.
 // ?backend=webgl2 runs it on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/particle-lights-check/index.html [--url-params backend=webgl2]
 
@@ -255,6 +255,60 @@ async function unlitAndViews(): Promise<void> {
   close(v);
 }
 
+/**
+ * A sun from +X, a wall with a window (y from −1.5 to 1.5) at x = 1.6, and dust on the far side of it. The sun's
+ * value is the particle's wrapped Lambert for a normal towards the camera, side-on to the sun: intensity × 1/4π.
+ */
+async function sun(): Promise<void> {
+  const wall = [{ mesh: 0, position: [1.6, 3, 0], scale: [0.1, 3, 4] }, { mesh: 0, position: [1.6, -3, 0], scale: [0.1, 3, 4] }] as unknown as SceneContent['statics'];
+  const light = (extra: Partial<LightDesc> = {}): LightDesc =>
+    ({ kind: 'directional', direction: [-1, 0, 0], intensity: Math.PI, castShadows: true, ...extra }) as LightDesc;
+  // The pixel at the centre of a particle at height y, after the cascades have been drawn.
+  const at = async (y: number, lights: LightDesc[], statics: SceneContent['statics'], mask?: number): Promise<number> => {
+    const r = await rig(content(lights, statics));
+    r.scene.addEmitter('steam', { position: [0, y, 0], ...(mask === undefined ? {} : { lightMask: mask }) }).burst(1);
+    const camera = r.engine.createCamera();
+    lookAt(camera, 0, y, 6, 0, y, 0);
+    for (let i = 0; i < 2; i++) r.engine.frame(r.scene, camera, (clock += 1000 / 60));
+    const got = readCanvas(r.canvas)[((SIZE >> 1) * SIZE + (SIZE >> 1)) * 4];
+    check(`sun, height ${y}: no late compile, no GPU error`, r.engine.stats.lateCompiles === 0 && r.engine.stats.gpuErrors === 0,
+      { late: r.engine.stats.lateCompiles, gpu: r.engine.stats.gpuErrors });
+    close(r);
+    return got;
+  };
+  // A weak lamp in front, so that "as without the sun" is not black.
+  const fill = lampAt([0, 0, 3], { intensity: 1 });
+  const without = await at(3, [lampAt([0, 3, 3], { intensity: 1 })], wall);
+  const behind = await at(3, [lampAt([0, 3, 3], { intensity: 1 }), light()], wall);
+  check('dust behind the wall: as without the sun', without > 0 && Math.abs(behind - without) <= TOLERANCE, { behind, without });
+  const open = await at(0, [fill, light()], []);
+  const beam = await at(0, [fill, light()], wall);
+  const dark = await at(0, [fill], wall);
+  check('dust in the beam: as without the wall', Math.abs(beam - open) <= TOLERANCE && open > dark + 20, { beam, open, dark });
+  near('dust in the beam: the sun', await at(0, [light()], wall), 0.25);
+  near('dust half behind the edge of the window', await at(1.5, [light()], wall), 0.125);
+  near('a sun outside the emitter\'s mask', await at(0, [light({ channels: 2 } as Partial<LightDesc>)], [], 1), 0);
+  near('past the last cascade: lit', await at(3, [light({ shadow: { distance: 3 } } as Partial<LightDesc>)], wall), 0.25);
+
+  // Two views, each with cascades of its own camera: the beam in one, the shadow in the other.
+  const v = await rig(content([light()], wall), {}, SIZE * 2);
+  v.scene.addEmitter('steam', { position: [0, 0, 0] }).burst(1);
+  v.scene.addEmitter('steam', { position: [0, 3, 0] }).burst(1);
+  const a = v.engine.createCamera(), b = v.engine.createCamera();
+  lookAt(a, 0, 0, 6, 0, 0, 0);
+  lookAt(b, 0, 3, 9, 0, 3, 0);
+  const views = await v.engine.prepareViews(v.scene, [
+    { camera: a, rect: { x: 0, y: 0, width: SIZE, height: SIZE } },
+    { camera: b, rect: { x: SIZE, y: 0, width: SIZE, height: SIZE } },
+  ]);
+  for (let i = 0; i < 3; i++) v.engine.frameViews(v.scene, views, (clock += 1000 / 60));
+  const px = readCanvas(v.canvas), row = (SIZE >> 1) * SIZE * 2;
+  near('a view looking at the beam', px[(row + (SIZE >> 1)) * 4], 0.25);
+  near('a view looking behind the wall', px[(row + SIZE + (SIZE >> 1)) * 4], 0);
+  views.release();
+  close(v);
+}
+
 async function main(): Promise<void> {
   await lamps();
   await shadows();
@@ -263,6 +317,7 @@ async function main(): Promise<void> {
   await softAndFaded();
   await gridBesideFade();
   await unlitAndViews();
+  await sun();
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
   const tick = (): void => { h.frame++; requestAnimationFrame(tick); };

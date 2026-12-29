@@ -51,13 +51,15 @@ export interface ParticleGlslOptions {
   readonly volumeFade?: boolean;
   /** A lit kind's irradiance grid: 0 none, 1 one, 2 a set, 3 probe boxes (particles-lit.glsl.ts). */
   readonly grid?: number;
+  /** A lit kind under a sun that casts (particles-lit.glsl.ts). */
+  readonly sun?: boolean;
 }
 
 /** The program's key: one bit per choice (ground takes two). */
 export function particleKey(o: ParticleGlslOptions): number {
   return (o.sorted ? 1 : 0) | (o.velocity ? 2 : 0) | (o.sheet ? 4 : 0) | (o.ground << 3) | (o.drag ? 32 : 0) | (o.turbulence ? 64 : 0)
     | (o.lit ? 128 : 0) | (o.textured ? 256 : 0) | (o.fog ? 512 : 0) | (o.displayColor ? 1024 : 0) | (o.soft ? 2048 : 0)
-    | (o.rangeCompressed ? 4096 : 0) | (o.volumeFade ? 8192 : 0) | ((o.grid ?? 0) << 14);
+    | (o.rangeCompressed ? 4096 : 0) | (o.volumeFade ? 8192 : 0) | ((o.grid ?? 0) << 14) | (o.sun ? 65536 : 0);
 }
 
 /** PARTICLE_MOTION_WGSL in GLSL: hookGlsl of it, with ParticleKindStruct's uniform `kind` in its environment. */

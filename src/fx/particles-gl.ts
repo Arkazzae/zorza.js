@@ -59,11 +59,13 @@ const RECORD_BYTES = PARTICLE_RECORD_FLOATS * 4;
 
 /** A kind's program options in `scene` (its hard twin's). */
 function optionsOf(k: Kind, scene: GlRenderScene, rangeCompressed: boolean, grid: number): ParticleGlslOptions {
+  // A lit kind under a sun that casts reads its cascades.
+  const sun = k.features.lit && scene.shadows.cascadeEntry >= 0;
   const f = k.features;
   return {
     sorted: f.sorted, velocity: f.velocity, sheet: f.sheet, ground: f.ground, drag: f.drag, turbulence: f.turbulence, lit: f.lit,
     // Display colour is the scene's target, every kind's (particle-gpu.ts), fogged or not.
-    textured: f.textured, fog: f.fog, displayColor: scene.fog?.space === 'srgb', soft: false, rangeCompressed, grid, volumeFade: scene.volumes?.caps.fade === true && k.volumeFade,
+    textured: f.textured, fog: f.fog, displayColor: scene.fog?.space === 'srgb', soft: false, rangeCompressed, grid, sun, volumeFade: scene.volumes?.caps.fade === true && k.volumeFade,
   };
 }
 
@@ -97,8 +99,8 @@ export async function createGlParticles(
     const key = particleKey(o);
     if (programs.particles.has(key) || started.has(key)) continue;
     const vertex = particleVertexGlsl(o);
-    const fragment = o.lit ? lamps!.particleLampFragmentGlsl(particleFragmentGlsl(o)) : particleFragmentGlsl(o);
-    started.set(key, startProgram(gl, `particles ${key}`, o.lit ? lamps!.particleLampVertexGlsl(vertex, grid) : vertex,
+    const fragment = o.lit ? lamps!.particleLampFragmentGlsl(particleFragmentGlsl(o), o.sun === true) : particleFragmentGlsl(o);
+    started.set(key, startProgram(gl, `particles ${key}`, o.lit ? lamps!.particleLampVertexGlsl(vertex, grid, o.sun === true) : vertex,
       o.volumeFade ? programs.volumeGlass!.volumeParticleGlsl(fragment) : fragment));
 
   }

@@ -1,7 +1,7 @@
 // `lit` particles under lamps (ARCHITECTURE §18): the falloff of the shader's own text against the CPU twin of the
 // check page; under the fake WebGPU, lit kinds get the lamp module, a group 0 of their own and their emitters' light
 // masks, and nothing of it is made for a scene without them; under the fake WebGL 2, the mask is a uniform of each
-// lit draw. The pictures are checked on a GPU by examples/particle-lights-check.
+// lit draw. A casting sun adds its cascades to the lit vertex stage. The pictures are checked on a GPU by examples/particle-lights-check.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,11 +10,14 @@ import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { interpretWgsl } from './wgsl-eval.ts';
 import { createEngine, lookAt, type ParticleKindDesc, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import { PARTICLE_FALLOFF_WGSL, particlesLitWgsl } from '../../shaders/particles-lit.wgsl.ts';
+import { box } from '../../src/asset/primitives.ts';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { probeBoxes } from '../../src/render/probe-boxes.ts';
 import { lampOnParticle } from '../../examples/particle-lights-check/twin.ts';
 
 const content: SceneContent = { meshes: [], materials: [{ name: 'none' }], textures: [], statics: [], lights: [] };
 const steam: ParticleKindDesc = { name: 'steam', capacity: 4, maxEmitters: 2, life: 10, size: 1, lit: true };
+const cube = box(1, 1, 1);
 const spark: ParticleKindDesc = { name: 'spark', capacity: 4, maxEmitters: 1, life: 10, size: 1 };
 
 test('the shader\'s falloff is the CPU twin\'s: inverse square, range window, spot cone, soft wrap', () => {
@@ -39,9 +42,9 @@ test('the shader\'s falloff is the CPU twin\'s: inverse square, range window, sp
 
 interface Made { modules: string[]; pipelines: string[]; groups: Map<string, string[]>; writes: { label: string; data: number[] }[] }
 
-async function rig(particles: ParticleKindDesc[], options: SceneOptions = {}) {
+async function rig(particles: ParticleKindDesc[], options: SceneOptions = {}, made_: SceneContent = content, tier: 'low' | 'high' = 'low') {
   const fake = installFakeWebGpu();
-  const engine = await createEngine(fake.canvas, { tier: 'low', fixedDt: 1 / 60 });
+  const engine = await createEngine(fake.canvas, { tier, fixedDt: 1 / 60 });
   const device = fake.device()!;
   const made: Made = { modules: [], pipelines: [], groups: new Map(), writes: [] };
   const module = device.createShaderModule.bind(device), pipeline = device.createRenderPipelineAsync.bind(device);
@@ -68,7 +71,7 @@ async function rig(particles: ParticleKindDesc[], options: SceneOptions = {}) {
     };
     return enc;
   };
-  const scene = await engine.createScene(content, { particles, ...options });
+  const scene = await engine.createScene(made_, { particles, ...options });
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 5, 0, 0, 0);
   let now = 0;
@@ -180,4 +183,39 @@ test('webgl2: lit programs walk the lamps, and each lit draw sets its emitter\'s
   assert.equal(set.length, 3, set.join());
   assert.ok(set.includes(6), set.join());
   engine.destroy();
+});
+
+test('a casting sun joins the lit vertex stage, which reads its cascades at each corner', async () => {
+  const room: SceneContent = {
+    meshes: [buildMesh({ name: 'box', positions: cube.positions, normals: cube.normals, uvs: cube.uvs, indices: cube.indices })],
+    materials: [{ name: 'box' }], textures: [],
+    // A closed box around the emitter.
+    statics: [{ mesh: 0, position: [0, 0, 0], scale: [3, 3, 3] }] as unknown as SceneContent['statics'],
+    lights: [{ kind: 'directional', direction: [0, -1, 0], intensity: 1, castShadows: true }],
+  };
+  for (const casts of [true, false]) {
+    const lights = [{ ...room.lights![0], castShadows: casts }];
+    const r = await rig([steam], {}, { ...room, lights }, 'high');
+    try {
+      r.scene.addEmitter('steam').burst(1);
+      r.frame();
+      const [lit] = r.made.modules.filter(m => m.includes('fn particleLamps('));
+      assert.equal(lit === particlesLitWgsl('', casts), true, 'the module of this scene');
+      assert.equal(lit.includes('out.sunLit = sunShadow(caster.info.z - 1u, world, -caster.dir.xyz);'), casts);
+      assert.equal(lit.includes('sun.color = vec4f(sun.color.rgb * in.sunLit, sun.color.w);'), casts);
+      assert.equal(r.made.pipelines.some(p => p.startsWith('particles.lamps.sun.')), casts, r.made.pipelines.join());
+      assert.equal(r.engine.stats.lateCompiles, 0);
+    } finally { r.close(); }
+  }
+  assert.ok(!particlesLitWgsl().includes('sunShadow'));
+
+  for (const casts of [true, false]) {
+    const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+    const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high' });
+    await engine.createScene({ ...room, lights: [{ ...room.lights![0], castShadows: casts }] }, { particles: [steam] });
+    const sources = fake.named('shaderSource').map(c => c[2] as string);
+    assert.equal(sources.some(t => t.includes('v_sunLit = sunShadow(caster.info.z - 1u, world, -caster.dir.xyz);')), casts);
+    assert.equal(sources.some(t => t.includes('sun.color.rgb *= v_sunLit;')), casts);
+    engine.destroy();
+  }
 });
