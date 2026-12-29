@@ -64,7 +64,9 @@ export function composeScreenPass(pass: PlannedPass, transparent: boolean): stri
 fn screenInputTap${k}(uv: vec2f) -> vec4f ${tap(`screenInput${k}`, `post[${HEAD + k}].xy`)}
 ${s.history ? `fn screenInputRead${k}(uv: vec2f) -> vec4f {
   if (post[${HEAD + k}].z == 0.0) { return vec4f(0.0); }
-  return vec4f(screenInputTap${k}(uv).rgb, 1.0);
+  let c = screenInputTap${k}(uv).rgb;
+  // What is not finite (by the bits) is read as black, so it does not stay in the history.
+  return vec4f(select(vec3f(0.0), c, (bitcast<vec3u>(c) & vec3u(0x7f800000u)) != vec3u(0x7f800000u)), 1.0);
 }` : s.last ? `fn screenInputRead${k}(uv: vec2f) -> vec4f {
   if (post[${HEAD + k}].z == 0.0) { return vec4f(0.0); }
   let value = screenInputTap${k}(uv);

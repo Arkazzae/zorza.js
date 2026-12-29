@@ -17,7 +17,7 @@ export type BloomStage = 'first' | 'down' | 'up';
 const MAIN: Record<BloomStage, string> = {
   // Scene (rendered sub-rectangle) → level 0. Non-finite or negative scene values would spread over the whole chain.
   first: `
-float finite(float c, float m) { return !isnan(c) && c >= 0.0 ? m : 0.0; }
+float finite(float c, float m) { return c >= 0.0 && c < 3e38 ? m : 0.0; }
 
 void main() {
   vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);

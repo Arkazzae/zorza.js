@@ -95,7 +95,9 @@ vec4 screenInputRead${k}(vec2 uv) {
   return ${color ? `vec4(${value}value.a)` : 'value'};`;
     const read = s.last ? last : s.history
       ? `  if (screenRects[${HEAD + k}].z == 0.0) { return vec4(0.0); }
-  return vec4(${color ? value : `screenInputTap${k}(uv).rgb, `}1.0);`
+  vec4 r = vec4(${color ? value : `screenInputTap${k}(uv).rgb, `}1.0);
+  // screen-chain.ts: what is not finite (by the bits) is read as black, so it does not stay in the history.
+  return all(notEqual(floatBitsToUint(r.rgb) & 0x7f800000u, uvec3(0x7f800000u))) ? r : vec4(0.0, 0.0, 0.0, 1.0);`
       : color ? `  return vec4(${value}screenInputTap${k}(uv).a);` : `  return screenInputTap${k}(uv);`;
     return `uniform highp sampler2D screenInput${k};
 vec4 screenInputTap${k}(vec2 uv) ${tap(`screenInput${k}`, `screenRects[${HEAD + k}].xy`)}

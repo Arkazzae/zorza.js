@@ -46,6 +46,10 @@ float luma(vec3 c) {
   return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
+// taa.wgsl.ts: NaN or infinity, by the bits.
+bool sound(vec4 v) { return all(notEqual(floatBitsToUint(v) & 0x7f800000u, uvec4(0x7f800000u))); }
+vec4 kept(vec4 v) { return sound(v) ? v : vec4(0.0); }
+
 // The texel of top-down pixel p in an image of this frame's rectangle.
 ivec2 texel(ivec2 p) {
   return ivec2(p.x, int(taa.source.x > 0.0 ? taa.source.y : taa.rect.y) - 1 - p.y);
@@ -79,10 +83,10 @@ void main() {
     ivec2 b = clamp(a + 1, ivec2(0), hi);
     ivec2 l = clamp(a, ivec2(0), hi);
     vec2 f = fract(sourcePos - 0.5);
-    vec4 q0 = texelFetch(currentTex, texel(l), 0);
-    vec4 q1 = texelFetch(currentTex, texel(ivec2(b.x, l.y)), 0);
-    vec4 q2 = texelFetch(currentTex, texel(ivec2(l.x, b.y)), 0);
-    vec4 q3 = texelFetch(currentTex, texel(b), 0);
+    vec4 q0 = kept(texelFetch(currentTex, texel(l), 0));
+    vec4 q1 = kept(texelFetch(currentTex, texel(ivec2(b.x, l.y)), 0));
+    vec4 q2 = kept(texelFetch(currentTex, texel(ivec2(l.x, b.y)), 0));
+    vec4 q3 = kept(texelFetch(currentTex, texel(b), 0));
     vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
     vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
     vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
@@ -101,8 +105,10 @@ void main() {
         cr += textureLod(currentTex, vec2(tx[i], ty[j]), 0.0) * (wx[i] * wy[j]);
       }
     }
-    c = clamp(cr, min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3)));
+    if (sound(cr)) c = clamp(cr, min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3)));
   }
+  bool lost = !sound(c);
+  c = kept(c);
   if (taa.prev.w > 0.5) {
     fragColor = c;
     return;
@@ -122,7 +128,7 @@ void main() {
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
       ivec2 q = texel(clamp(p + ivec2(dx, dy), ivec2(0), hi));
-      vec4 s = texelFetch(currentTex, q, 0);
+      vec4 s = kept(texelFetch(currentTex, q, 0));
       vec3 y = toYCoCg(s.rgb);
       m1 += y;
       m2 += y * y;
@@ -181,6 +187,7 @@ void main() {
   }
   vec2 at = clamp(prev, vec2(0.5), taa.prev.xy - 0.5);
   vec4 h = textureLod(historyTex, vec2(at.x, taa.prev.y - at.y) / taa.rect.zw, 0.0);
+  if (!sound(h)) h = c;
   // 4: clip toward the pixel's own colour, into mean ± GAMMA · deviation widened to hold it (taa-math.ts step 4). The
   // chroma allowance of taa.wgsl.ts is 0 here: WebGL 2's colour formats round every channel alike, so a grey stays grey.
   vec3 mean = m1 / 9.0;
@@ -200,7 +207,7 @@ void main() {
         ivec2 q = texel(clamp(p + ivec2(x, y), ivec2(0), hi));
         inside = inside && texelFetch(velocityTex, q, 0).x == PANEL;
         vec2 uv = clamp(at + vec2(x, y) * (2.0 / 3.0), vec2(0.5), taa.prev.xy - 0.5);
-        before += toYCoCg(textureLod(historyTex, vec2(uv.x, taa.prev.y - uv.y) / taa.rect.zw, 0.0).rgb).x;
+        before += toYCoCg(kept(textureLod(historyTex, vec2(uv.x, taa.prev.y - uv.y) / taa.rect.zw, 0.0)).rgb).x;
       }
     }
     before *= 0.25;
@@ -215,6 +222,7 @@ void main() {
   t = clipChannel(t, hy.z, cy.z, d.z, boxLo.z, boxHi.z);
   vec3 hc = fromYCoCg(cy + d * t);
   float ha = clamp(h.a, amin, amax);
+  if (lost) alpha = 0.0;
   // 5: blend, each side weighted by 1 / (1 + luma).
   float wc = alpha / (1.0 + luma(c.rgb));
   float wh = (1.0 - alpha) / (1.0 + luma(hc));
