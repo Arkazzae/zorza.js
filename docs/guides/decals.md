@@ -83,16 +83,20 @@ Surfaces with `depthBias`, `depthTest` or `depthWrite` take decals as others do.
 
 A mask surface keeps its holes: decals do not change alpha.
 
-## Count the textures on WebGL 2
+## Count the textures of a material
 
-Many phones give one shader stage 16 textures, and decals add two. These are the counts of a lit surface with base colour, normal and ORM maps, its shadows and its lightmaps:
+One shader stage takes 16 textures on most devices. Decals add one to every surface on WebGPU, and two on WebGL 2. These are WebGL 2's the counts of a lit surface with base colour, normal and ORM maps, its shadows and its lightmaps:
 
 | Scene | Without decals | With decals |
 | --- | --- | --- |
 | As above | 9 | 11 |
 | With a probe grid | 10 | 12 |
 
-An emissive map, specular maps, a clearcoat, lobes and hook textures add one each. Past the limit, `createDecals` fails with `the programs could not be made (decals add two fragment samplers ...)` and names the limit.
+An emissive map, specular maps, a clearcoat, lobes and hook textures add one each. On WebGL 2 a blended or glass surface takes no decals and no textures for them.
+
+Where a material does not fit, `createDecals` fails before it makes anything. The error names the material, what it would sample and the limit, and the scene draws as before. [Reflection probes](../reference/api/reflection-probes.md) add to the same count.
+
+A material that a scene edit adds beside decals gives up its separate occlusion map first, then its bump map. If it still does not fit, the edit is refused by the material's name.
 
 WebGL 2 also counts the units of a whole scene: the decals take two that none of its materials binds. An edit or a streamed level may add materials later; the decals then move to two other units. Where the materials leave no two, `createDecals` fails, or the edit is refused with an error that names the units the decals hold, before anything changes.
 

@@ -418,27 +418,29 @@ async function prepareGlMaterials(
     plan.cancellation.signal.throwIfAborted();
   }
   let resolved = descs.map((d, k) => resolveMaterial(d, first + k));
-  // On a context with a smaller fragment stage than WebGL 2 promises they give up maps as the build's do.
+  // On a context with a smaller fragment stage than WebGL 2 promises they give up maps as the build's do. What decals
+  // and probes take of the stage is not there for them.
+  const held = scene.extensionTextures?.count ?? 0;
   if (low !== undefined && (low.tight || resolved.some((m) => m.hook !== undefined || declaresStates(m)))) {
     const { checkGlHookUnits, fitGlMaterials } = await import('./unit-fit.ts');
     plan.cancellation.signal.throwIfAborted();
     const setup = { fog: edits.fogSpace, glassFallback: edits.glassFallback, custom: scene.environment.ggx, mode: scene.forwardMode };
     const hookOf = (m: ResolvedMaterial): HookDef | null => (m.hook === undefined ? null : edits.hooks.get(m.hook) ?? null);
-    resolved = fitGlMaterials(low, host.record, 'scene edit', resolved, first, textureCount, setup, hookOf);
+    resolved = fitGlMaterials({ ...low, fragment: low.fragment - held }, host.record, 'scene edit', resolved, first, textureCount, setup, hookOf);
     checkGlHookUnits(low, resolved, first, setup, hookOf);
   }
   if (low?.tight !== true && states) {
     const { fitGlStates } = await import('./lobes.ts');
     plan.cancellation.signal.throwIfAborted();
     resolved = fitGlStates(resolved, first, 'scene edit', host.record, edits.fogSpace, edits.glassFallback, scene.environment.ggx,
-      (scene.forwardMode & GL_VOLUME_FADE) !== 0, host.record.gl);
+      (scene.forwardMode & GL_VOLUME_FADE) !== 0, host.record.gl, held);
   }
   if (low?.tight !== true && resolved.some(declaresOptional)) {
     // With the 16 units WebGL 2 promises a lobe material still takes what is left of them, as at createScene.
     const { fitGlLobes } = await import('./lobes.ts');
     plan.cancellation.signal.throwIfAborted();
     resolved = fitGlLobes(resolved, textureCount, edits.fogSpace, edits.glassFallback, scene.environment.ggx, scene.volumes !== undefined,
-      host.record.gl, first);
+      host.record.gl, first, held);
   }
   for (const [k, m] of resolved.entries()) {
     const problem = unsupportedFeatures(materialFeatures(m, edits.fogSpace, edits.glassFallback), materialFeatures2(m));
@@ -472,6 +474,7 @@ async function prepareGlMaterials(
   // In a scene a temporal view re-keyed, the added materials showing a view target take the engine's hook too.
   if (scene.unjitter !== undefined) (await import('../view-unjitter.ts')).unjitterAdded(tables, slots, resolved, scene.viewTargets, scene.unjitter);
   const hookOf = slots.map(i => tables.hookOf[i]), gl = host.record.gl;
+  scene.extensionTextures?.check(tables, slots, first);
   // The scene's mode is settled: its volumes and irradiance grid sample beside the hook's textures too.
   checkHookTextureBudget(resolved, hookOf, host.programs.hooks.list, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number,
     m => fragmentSamplers(optionsOf(materialFeatures(m, edits.fogSpace, edits.glassFallback), 0, 0, scene.environment.ggx, scene.forwardMode, materialFeatures2(m))), first);

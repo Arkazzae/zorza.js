@@ -57,7 +57,9 @@ A picture is `{ width, height, data }` with RGBA bytes, or an image, bitmap or c
 
 `createDecals` and the scene's edits, streamed regions among them, load one at a time: whichever starts later waits.
 
-On WebGL 2 the decals take two texture units that none of the scene's materials binds, and move when an edit binds one of them. A scene whose materials leave no two is refused, by `createDecals` or by the edit that would do it.
+The decals add one texture to a surface's shader stage on WebGPU and two on WebGL 2. Where a material leaves too few, `createDecals` is refused by its name, before anything is made. An edit's material gives up its occlusion and bump maps first, or the edit is refused.
+
+On WebGL 2 the decals also take two texture units that none of the scene's materials binds, and move when an edit binds one of them. A scene whose materials leave no two is refused, by `createDecals` or by the edit that would do it.
 
 ## `DecalDesc`
 

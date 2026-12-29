@@ -266,7 +266,7 @@ test('webgl2: a material that would take more fragment samplers than the context
     const scene = await engine.createScene(content());
     const mode = (scene.internal as unknown as { forwardMode: number }).forwardMode;
     await assert.rejects(createReflectionProbes(scene, { max: 1, size: 64 }),
-      /probes add 2 fragment texture units, and a material of the scene would then take 8 of this WebGL 2 context's 7/);
+      /material 0 \(wall\) would sample 8 textures with the reflection probes, more than the 7/);
     assert.equal((scene.internal as unknown as { forwardMode: number }).forwardMode, mode);
     scene.destroy();
   } finally {

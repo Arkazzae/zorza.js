@@ -9,7 +9,9 @@ import {
   UNIT_THICKNESS, UNIT_TRANSMISSION, UNIT_VOLUME_COLOR,
 } from '../../../shaders/gl/forward-units.glsl.ts';
 import type { HookDef } from '../hook-core.ts';
-import type { GlVariant } from './programs.ts';
+import { receivesIrradianceGrid } from '../forward-variants.ts';
+import { ALPHA_BLEND, FEATURE_GLASS, optional, type MaterialTables } from '../materials.ts';
+import { fragmentSamplers, GL_IRRADIANCE_GRID, hookSamplers, optionsOf, type GlVariant } from './programs.ts';
 import type { GlMaterialGroup, GlRenderScene } from './scene.ts';
 
 /**
@@ -26,6 +28,11 @@ const UNITS: readonly number[] = [
 
 /** Where a coat's three maps are bound, in the group's order (coat.ts bindGlCoat). */
 const COAT_UNITS: readonly number[] = [UNIT_TRANSMISSION, UNIT_THICKNESS, UNIT_CLEARCOAT_NORMAL];
+
+type Words = Pick<MaterialTables | GlRenderScene['materials'], 'featuresOf' | 'features2Of' | 'hookOf' | 'alphaOf'>;
+
+/** What the decals' holder is called: the only one whose samplers a blended or glass program leaves out. */
+export const DECALS = 'the decals';
 
 /** Who may hold units, by its slot: the samplers of each, in the order of its units. */
 export const DECAL_HOLDER = 0, PROBE_HOLDER = 1;
@@ -109,6 +116,12 @@ export function holdUnits(
     ?? fail(`${who}: the scene's materials leave no two texture units free on WebGL 2`);
   const holder: UnitHolder = { name, uniforms, units: chosen[others.length] };
   slots[slot] = holder;
+  // For the materials a scene edit adds from here on.
+  const holding = slots.flatMap((h) => (h === undefined ? [] : h.name));
+  scene.extensionTextures = {
+    count: 2 * holding.length,
+    check: (tables, added, first) => checkTextures(gl, scene, hooks, tables, tables.names, added, holding, 'scene edit', first),
+  };
   scene.rebind ??= () => {
     for (let h = 0; h < slots.length; h++) slots[h]?.bind!();
   };
@@ -124,6 +137,41 @@ export function holdUnits(
     });
   };
   return holder;
+}
+
+/**
+ * Fails, naming `who` and the material, where a program of one of `slots` would sample more textures than a fragment
+ * stage takes with the two of each of `holding`. The decals' are not in blended or glass programs.
+ */
+function checkTextures(
+  gl: WebGL2RenderingContext, scene: GlRenderScene, hooks: readonly (HookDef | null | undefined)[], words: Words, names: readonly string[],
+  slots: Iterable<number>, holding: readonly string[], who: string, first?: number,
+): void {
+  const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number, custom = scene.environment.ggx;
+  let k = 0;
+  for (const i of slots) {
+    const word = words.featuresOf[i], word2 = words.features2Of[i], hook = hooks[words.hookOf?.[i] ?? 0] ?? null;
+    const planned = optionsOf(word, 0, 0, custom, scene.forwardMode, optional.m?.render?.textWord(word2) ?? word2);
+    // The irradiance grid adds its sampler beside the count (irradiance-grid.ts).
+    const grid = (scene.forwardMode & GL_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, words.alphaOf[i], hook) ? 1 : 0;
+    const plain = words.alphaOf[i] !== ALPHA_BLEND && (word & FEATURE_GLASS) === 0;
+    const taking = plain ? holding : holding.filter((name) => name !== DECALS);
+    const n = fragmentSamplers(planned, hookSamplers(hook)) + grid + 2 * taking.length;
+    const id = first === undefined ? i : first + k;
+    k++;
+    if (n > limit && taking.length > 0) {
+      fail(`${who}: material ${id} (${names[i]}) would sample ${n} textures with ${taking.join(' and ')}, more than the ${limit} one shader stage takes here; give up one of its maps`);
+    }
+  }
+}
+
+/** Before anything is made for a holder called `name`: the scene's materials must take its two textures. */
+export function checkRoom(
+  gl: WebGL2RenderingContext, scene: GlRenderScene, hooks: readonly (HookDef | null | undefined)[], name: string, who: string,
+): void {
+  const holding = [...(holders.get(scene) ?? []).flatMap((h) => (h === undefined ? [] : h.name)), name];
+  // A released material's slot is counted too: its programs are compiled with the holder's as the others are.
+  checkTextures(gl, scene, hooks, scene.materials, scene.materials.names, scene.materials.names.keys(), holding, who);
 }
 
 /** The units a program's samplers point at, as one number: the programs are the engine's, so scenes point them as they draw. */
