@@ -65,7 +65,11 @@ function kindWords(kind: number): string {
 export class Pairs implements PairCheck {
   /** The kinds of mesh each material has programs for: the build's and every published edit's. */
   readonly used: Kinds = new Map();
+  /** Both by content index, as given: a default name is not one an edit resolves. */
   readonly meshNames: (string | undefined)[];
+  readonly materialNames: (string | undefined)[];
+  /** An edited scene's indices: where its content's meshes and materials lie. A released one is at -1. */
+  ids: { readonly meshArena: readonly number[]; readonly materialSlot: readonly number[] } | null = null;
 
   /** The pairs a build uses (every mesh's own materials and every static's overrides) and those `given` names. */
   constructor(given: readonly MaterialPair[], content: PairContent, twins: ArrayLike<number>) {
@@ -73,7 +77,7 @@ export class Pairs implements PairCheck {
     if (!Array.isArray(given)) fail(`${where} is 'all' or a list of [mesh, material] pairs`);
     const materials = content.materials ?? [{}];
     this.meshNames = content.meshes.map((m) => m.name);
-    const materialNames = materials.map((m) => m.name);
+    this.materialNames = materials.map((m) => m.name);
     content.meshes.forEach((m, i) => askOwn(this.used, m, !!twins[i]));
     for (const s of content.statics) {
       s.materials?.forEach((material) => ask(this.used, material, content.meshes[s.mesh], !!twins[s.mesh]));
@@ -81,20 +85,22 @@ export class Pairs implements PairCheck {
     for (const [i, pair] of given.entries()) {
       if (!Array.isArray(pair) || pair.length !== 2) fail(`${where}[${i}] is not a [mesh, material] pair`);
       const mesh = pairIndex(this.meshNames, pair[0], 'mesh', `${where}[${i}]`);
-      ask(this.used, pairIndex(materialNames, pair[1], 'material', `${where}[${i}]`), content.meshes[mesh], !!twins[mesh]);
+      ask(this.used, pairIndex(this.materialNames, pair[1], 'material', `${where}[${i}]`), content.meshes[mesh], !!twins[mesh]);
     }
   }
 
   check(op: string, arena: MeshArena<unknown>, set: MaterialSet<unknown, unknown>, mesh: number, geometry: number, material: number): void {
-    const materials: Names = set.names;
     const kind = arena.geometry.features[geometry] | arena.geometry.layout[geometry];
     if (this.used.get(material)?.has(kind)) return;
+    // By content index, as SceneEdit.materialPairs takes them: a slot taken again holds another index.
+    const { ids } = this;
+    const at = ids === null ? mesh : ids.meshArena.indexOf(mesh), own = ids === null ? material : ids.materialSlot.indexOf(material);
     const unique = (names: Names, i: number): string | number => {
       const name = names[i];
       return name !== undefined && names.indexOf(name) === i && names.indexOf(name, i + 1) < 0 ? name : i;
     };
-    const entry = [unique(this.meshNames, mesh), unique(materials, material)].map((v) => (typeof v === 'string' ? `'${v}'` : String(v)));
-    fail(`${op}: material '${materials[material]}' (${material}) on mesh '${this.meshNames[mesh]}' (${mesh}), ${kindWords(kind)}: `
+    const entry = [unique(this.meshNames, at), unique(this.materialNames, own)].map((v) => (typeof v === 'string' ? `'${v}'` : String(v)));
+    fail(`${op}: material '${set.names[material]}' (${own}) on mesh '${this.meshNames[at]}' (${at}), ${kindWords(kind)}: `
       + `the scene has no program for it; add [${entry.join(', ')}] to materialPairs`);
   }
 
@@ -118,6 +124,9 @@ export class Pairs implements PairCheck {
       if (had === undefined) this.used.set(material, kinds);
       else for (const k of kinds) had.add(k);
     }
+    for (const i of plan.release.meshes) delete this.meshNames[i];
+    for (const i of plan.release.materials) delete this.materialNames[i];
+    plan.addMaterials.descs.forEach((m, k) => { this.materialNames[plan.addMaterials.first + k] = m.name; });
     plan.addMeshes.descs.forEach((m, k) => { this.meshNames[plan.addMeshes.first + k] = m.name; });
   }
 }

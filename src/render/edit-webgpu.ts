@@ -467,6 +467,7 @@ function slotMaterials(scene: RenderScene, edits: SceneEdits, materials: Prepare
 async function preparePairs(r: Renderer, scene: RenderScene, plan: EditPlan, materials: PreparedMaterials | null): Promise<Kinds | null> {
   const pairs = scene.dynamic.pairs as Pairs | null, edits = scene.edits;
   if (pairs === null || edits === null) return null;
+  pairs.ids = edits;
   const { first } = plan.addMeshes, firstMaterial = plan.addMaterials.first;
   const meshAt = (i: number): MeshDesc => plan.addMeshes.descs[i - first] ?? edits.meshes[i]!;
   const asked = pairs.ofEdit(plan, meshAt, (i) => !!edits.twins[i],
@@ -480,6 +481,8 @@ async function preparePairs(r: Renderer, scene: RenderScene, plan: EditPlan, mat
   } finally {
     endLoad(r.cache);
   }
+  // A new word needs its casters' depth pipelines, as on the other paths that compile.
+  if (r.shadowPipelines !== null) fillShadowDepth(r.shadowPipelines);
   return asked;
 }
 

@@ -1124,6 +1124,12 @@ function indexOn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, mate
   if (!hookRowFits(arena, materials, material, geometry)) {
     fail(`spawn: material ${material} (${materials.names[material]}) has a hook that reads vertex attributes mesh ${mesh}${meshName(arena.names, mesh)} does not have (MeshDesc.attributes)`);
   }
+  // development only {
+  // featureIndexOf answers 0 for a word the table never met, which draws wrongly and says nothing.
+  if (hook === 0 && !isOwnIndex(word, word2) && !holdsWords(set.features!, index, word, word2)) {
+    fail(`spawn: material ${material} (${materials.names[material]}) on mesh ${mesh}${meshName(arena.names, mesh)}: its feature word ${word} was never given a program index`);
+  }
+  // } development only
   return index;
 }
 
@@ -1362,14 +1368,16 @@ function checkSpawn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, m
   for (let s = 0; s < subs; s++) {
     const material = mats !== undefined && s < mats.length ? mats[s] : arena.geometry.material[g0 + s];
     if (!(material >= 0 && material < materials.alphaOf.length)) fail(`spawn: material ${material} out of range`);
+    // The row it draws with: an instance of a listed mesh takes the stretch twins.
+    const row = (set.st?.listed[mesh] === 1 ? arena.twinGeometry[mesh] : g0) + s;
     if (mats !== undefined) {
       checkMaterialOverride(materials, arena.geometry.material[g0 + s], material, `spawn: mesh ${mesh} submesh ${s}`, arena.geometry.features[g0 + s]);
-      // The mesh's own materials have programs; an instance of a listed mesh draws with the twin rows, of its kinds.
-      set.pairs?.check('spawn', arena, materials, mesh, g0 + s, material);
+      // The mesh's own materials have programs.
+      set.pairs?.check('spawn', arena, materials, mesh, row, material);
     }
     // writeItem refuses a hook the row it takes cannot take: asked here too, before anything changes. A bucket kept
     // for the mesh has passed, and an edit keeps it so (a replacement keeps the attributes its hooks read).
-    if (materials.hookOf !== undefined) indexOn(set, arena, materials, material, (set.st?.listed[mesh] === 1 ? arena.twinGeometry[mesh] : g0) + s, mesh);
+    if (materials.hookOf !== undefined) indexOn(set, arena, materials, material, row, mesh);
   }
   const bucket = bucketOf(set, signatureOf(arena, mesh, mats));
   if (mats === undefined) {
