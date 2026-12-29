@@ -2,7 +2,7 @@
 // it, and every frame's canvas must be byte-identical, the first frame of the culling and the first after each change
 // included: a jump with and without engine.cut(), a slit narrower than a pixel (at an odd size, so that one sample of a pixel may see through it), a door
 // moved and removed, hooked materials, an object spawned, a lower render scale, temporal antialiasing, a view's cut, a background added and removed, glass that splits the main pass, sun shadows cast by hidden boxes, two views
-// taking turns, a resize to odd sizes, remove(); with 4 samples (tier medium) and 1 (low). WebGL 2 draws the ordinary
+// taking turns, a resize to odd sizes, several commits in one frame, remove(); with 4 samples (tier medium) and 1 (low). WebGL 2 draws the ordinary
 // way and says so. The last check drops every instance on purpose, to show that the comparison sees a missing object.
 import { createEngine, lookAt, type Tier } from '../../src/index.ts';
 import { createOcclusionCulling, type OcclusionCulling } from '../../src/occlusion/index.ts';
@@ -61,7 +61,7 @@ function statics(): Boxes {
 }
 
 /** `mirror`: a texture a camera draws into, shown on a panel that the camera's own mask leaves out. */
-async function open(tier: Tier, occlusion: boolean, mirror = false) {
+async function open(tier: Tier, occlusion: boolean, mirror = false, editable = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 320;
   canvas.height = 180;
@@ -87,7 +87,7 @@ async function open(tier: Tier, occlusion: boolean, mirror = false) {
     statics: mirror ? [...statics(), { mesh: 0, position: [-3, 1.6, -1] as Vec, scale: [2.4, 1.6, 0.05] as Vec, materials: [GLASS + 1], visibility: 2 }] : statics(),
     lights: [{ kind: 'directional', direction: [0.4, -1, -0.5], color: [1, 1, 1], intensity: 2, castShadows: true, shadow: { cascades: 2, distance: 40 } }],
   }, {
-    chunkSize: 6, mergeStatics: false,
+    chunkSize: 6, mergeStatics: false, editable,
     hooks: [
       { name: 'shade', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.8; return o; }', castShadows: true },
       {
@@ -344,6 +344,56 @@ async function runIdle(tier: Tier): Promise<void> {
   on.close();
 }
 
+/**
+ * Several commits between two drawn frames, small ones that fit the culling's pool and then one that does not: the
+ * frame that takes them in lays the pool out anew while it still has the small ones' boxes to compute.
+ */
+async function runEdits(tier: Tier): Promise<void> {
+  const off = await open(tier, false, false, true), on = await open(tier, true, false, true);
+  const players = [off, on], label = `${tier} with several commits in a frame`;
+  // Everything waiting is taken in by the one frame.
+  if (backend === 'webgpu') (on.culling as OcclusionCulling & { culling: { budget: number } }).culling.budget = Infinity;
+  let worst = 0;
+  const draw = async (frames: number): Promise<void> => {
+    for (let i = 0; i < frames; i++) {
+      await new Promise(requestAnimationFrame);
+      const [a, b] = players.map((p) => {
+        lookAt(p.camera, ...FRONT[0], ...FRONT[1]);
+        p.engine.frame(p.scene, p.camera, p.tick());
+        return readCanvas(p.canvas);
+      });
+      worst = Math.max(worst, differing(a, b));
+    }
+  };
+  // Cubes in rows behind the wall, and every tenth before it. Each commit stands a little higher and further than the
+  // one before it, so that no two faces of different colours share a plane, where the order of drawing would show.
+  const cubes = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({
+    mesh: 0, scale: 0.15, materials: [(from + i) % PALETTE.length], group: from,
+    position: [
+      ((i % 40) - 20) * 0.25 + from * 0.3, 0.2 + (i % 7) * 0.2 + from * 0.013,
+      (i % 10 === 0 ? -2 - from * 0.2 : -6 - Math.floor(i / 280) * 0.3) - from * 0.017,
+    ] as Vec,
+  }));
+  await draw(6);
+  const layouts = on.culling!.stats.layouts;
+  // No frame is drawn while these are pending, so each publishes on the engine's timer.
+  for (const p of players) {
+    for (const [from, count] of [[1, 40], [2, 40], [3, 40], [4, 40], [5, 6000]]) {
+      const edit = p.scene.edit();
+      edit.addStatics(cubes(from, count));
+      await edit.commit();
+    }
+  }
+  await draw(8);
+  check(`${label}: same picture`, worst === 0, { differing: worst });
+  if (backend === 'webgpu') check(`${label}: the pool was laid out anew`, on.culling!.stats.layouts > layouts, { layouts: on.culling!.stats.layouts });
+  await new Promise(resolve => setTimeout(resolve, 200));
+  const errors = players.reduce((n, p) => n + p.engine.stats.gpuErrors, 0);
+  check(`${label}: no GPU errors`, errors === 0, { errors });
+  off.close();
+  on.close();
+}
+
 async function main(): Promise<void> {
   harness.stats.backend = backend;
   harness.stats.checks = checks;
@@ -354,6 +404,8 @@ async function main(): Promise<void> {
   await runMirror('low');
   await runIdle('medium');
   await runIdle('low');
+  await runEdits('medium');
+  await runEdits('low');
   finishChecks();
   const tick = () => { harness.frame++; requestAnimationFrame(tick); };
   tick();

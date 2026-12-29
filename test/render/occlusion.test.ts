@@ -559,3 +559,76 @@ test('webgl2 draws the ordinary way and says why', async () => {
     culling.remove();
   } finally { engine.destroy(); }
 });
+
+/** Commits published one after another with no frame between them: without frames a ready edit publishes on a timer. */
+async function unseen(scene: Scene, ...changes: ((e: ReturnType<Scene['edit']>) => void)[]): Promise<void> {
+  // The engine's timer keeps no process alive.
+  const alive = setInterval(() => {}, 10);
+  try {
+    for (const change of changes) {
+      const edit = scene.edit();
+      change(edit);
+      await edit.commit();
+    }
+  } finally { clearInterval(alive); }
+}
+
+/** `count` statics in one cell: an edit of its own buffers, which a large count makes too big for the pool's room. */
+const crowd = (cell: number, group: number, count: number) => Array.from({ length: count }, (_, i) =>
+  ({ mesh: 0, position: [cell * 16 + (i % 8), 0, -5] as [number, number, number], materials: [0], group }));
+
+/** A culled editable scene that has drawn, with room for every source to be taken in by one frame. */
+async function edited(engine: Engine) {
+  const { scene } = await frame(engine, { editable: true });
+  const culling = await createOcclusionCulling(scene);
+  inner(culling).budget = Infinity;
+  step(engine, scene);
+  return { scene, culling };
+}
+
+// Each of these fails at the submit (fake.misuse) if an encoder of the culling outlives a buffer it binds.
+test('small commits and one too large for the pool, all between two frames', async () => {
+  await withEngine(async (engine) => {
+    const { scene, culling } = await edited(engine);
+    const layouts = culling.stats.layouts;
+    await unseen(scene, (e) => e.addStatics(level(3, 1)), (e) => e.addStatics(level(4, 2)), (e) => e.addStatics(crowd(5, 3, 6000)));
+    step(engine, scene);
+    assert.equal(culling.stats.layouts, layouts + 1);
+    assert.equal(culling.stats.candidates, records(scene));
+  });
+});
+
+test('a source that goes in the frame that takes others in', async () => {
+  await withEngine(async (engine) => {
+    const { scene, culling } = await edited(engine);
+    await commit(engine, scene, (e) => e.addStatics(level(3, 1)));
+    step(engine, scene);
+    await unseen(scene, (e) => e.addStatics(level(4, 2)), (e) => e.removeStatics(1), (e) => e.addStatics(level(5, 3)));
+    step(engine, scene);
+    assert.equal(culling.stats.candidates, records(scene));
+  });
+});
+
+test('a chunk recorded again and again between two frames', async () => {
+  await withEngine(async (engine) => {
+    const { scene, culling } = await edited(engine);
+    await commit(engine, scene, (e) => e.addStatics(level(3, 1)));
+    step(engine, scene);
+    await unseen(scene, (e) => e.addStatics(level(3, 2)), (e) => e.addStatics(level(3, 3)), (e) => { e.removeStatics(2); e.removeStatics(3); });
+    step(engine, scene);
+    assert.equal(culling.stats.candidates, records(scene));
+  });
+});
+
+test('the culling removed, or the scene destroyed, right after commits', async () => {
+  await withEngine(async (engine) => {
+    for (const end of ['remove', 'destroy'] as const) {
+      const { scene, culling } = await edited(engine);
+      await unseen(scene, (e) => e.addStatics(level(3, 1)), (e) => e.addStatics(crowd(4, 2, 6000)));
+      if (end === 'remove') { culling.remove(); step(engine, scene); }
+      else scene.destroy();
+      const other = await frame(engine);
+      step(engine, other.scene);
+    }
+  });
+});

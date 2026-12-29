@@ -299,7 +299,6 @@ export class Occlusion {
   /** The views served this frame: one that comes again begins the next. */
   private readonly served = new Set<ForwardPass>();
   /** The box dispatches of the writes not yet submitted: one submit a frame, whatever was written. */
-  private boxing: { encoder: GPUCommandEncoder; pass: GPUComputePassEncoder } | null = null;
   private chunkData = new Uint32Array(1);
   private readonly uniformData = new ArrayBuffer(CULL_UNIFORM_BYTES);
   private readonly uf: Float32Array<ArrayBuffer>;
@@ -328,7 +327,6 @@ export class Occlusion {
     this.update();
     for (const source of this.waiting) this.take(source);
     this.layout();
-    this.flush();
     this.tally();
   }
 
@@ -385,7 +383,6 @@ export class Occlusion {
     }
     if (this.candidates === undefined) return;
     if (world.chunkCount > this.chunkRoom || this.recordRanges.sparse) this.layout();
-    this.flush();
     this.tally();
   }
 
@@ -525,9 +522,13 @@ export class Occlusion {
     this.stats.layouts++;
   }
 
-  /** Writes these sources' candidates, instance list starts and arguments, and has their world boxes computed. */
+  /**
+   * Writes these sources' candidates, instance list starts and arguments, and has their world boxes computed, in a
+   * submit of its own: an encoder left open would bind buffers that a later source, edit or release() destroys.
+   */
   private write(sources: readonly Source[]): void {
     const device = this.device, geometry = this.scene.arena.geometry;
+    let encoder: GPUCommandEncoder | undefined, boxes: GPUComputePassEncoder | undefined;
     for (const source of sources) {
       if (source.records === 0) continue;
       // What the range holds past the source's own records is empty.
@@ -551,12 +552,11 @@ export class Occlusion {
         this.template[at * 5 + 3] = geometry.baseVertex[g.geometry];
       });
       device.queue.writeBuffer(this.startsBuffer, source.first * 8, starts);
-      if (!this.boxing) {
-        const encoder = device.createCommandEncoder({ label: 'occlusion boxes' });
-        this.boxing = { encoder, pass: encoder.beginComputePass({ label: 'occlusion boxes' }) };
-        this.boxing.pass.setPipeline(this.pipelines.box);
+      if (boxes === undefined) {
+        encoder = device.createCommandEncoder({ label: 'occlusion boxes' });
+        boxes = encoder.beginComputePass({ label: 'occlusion boxes' });
+        boxes.setPipeline(this.pipelines.box);
       }
-      const boxes = this.boxing.pass;
       source.span ??= createBuffer(device, this.scene.mem, 'occlusion span', 16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
       const length = source.data.length / CANDIDATE_WORDS;
       device.queue.writeBuffer(source.span, 0, Uint32Array.of(source.base, length, 0, 0));
@@ -566,14 +566,9 @@ export class Occlusion {
       }));
       boxes.dispatchWorkgroups(Math.ceil(length / 64));
     }
-  }
-
-  /** Has the boxes of what was written computed, ahead of the frame that reads them. */
-  private flush(): void {
-    if (!this.boxing) return;
-    this.boxing.pass.end();
-    this.device.queue.submit([this.boxing.encoder.finish()]);
-    this.boxing = null;
+    if (boxes === undefined) return;
+    boxes.end();
+    device.queue.submit([encoder!.finish()]);
   }
 
   /** A source's draws: the testable ones by what they bind, the others a bundle a chunk. */
@@ -759,7 +754,6 @@ export class Occlusion {
       last = now;
       if (this.spent >= budget) break;
     }
-    this.flush();
     this.tally();
     this.cover(s);
   }
