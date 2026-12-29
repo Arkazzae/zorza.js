@@ -310,7 +310,7 @@ export async function openGpuLobes(
   if (content.materials.some(declaresCoat)) coatCode.m = (await import('./coat.ts')).COAT;
   if (lobes) {
     await loadGpuLobes();
-    content = { ...content, materials: fitGpuLobes(content.materials, content.textures.length, fog, glassFallback, volumes, device) };
+    content = { ...content, materials: fitGpuLobes(content.materials, content.textures.length, fog, glassFallback, volumes, device.limits.maxSampledTexturesPerShaderStage) };
   }
   const limit = device.limits.maxSampledTexturesPerShaderStage;
   for (const [i, m] of content.materials.entries()) {
@@ -380,9 +380,9 @@ export function gpuTextures(m: MaterialDesc, fog: FogSpace | null, glassFallback
  * the scene's material `first`; `volumes`: the scene has volumetric media.
  */
 export function fitGpuLobes<M extends ResolvedMaterial>(
-  materials: readonly M[], textureCount: number, fog: FogSpace | null, glassFallback: boolean, volumes: boolean, device: GPUDevice, first = 0,
+  materials: readonly M[], textureCount: number, fog: FogSpace | null, glassFallback: boolean, volumes: boolean, limit: number, first = 0,
 ): M[] {
-  return fitLobes(materials, textureCount, m => gpuTextures(m, fog, glassFallback, volumes), device.limits.maxSampledTexturesPerShaderStage, first);
+  return fitLobes(materials, textureCount, m => gpuTextures(m, fog, glassFallback, volumes), limit, first);
 }
 
 /** The WebGL 2 calls, which gl/lobes.ts and the GLSL set; absent until a WebGL 2 scene build opened the family. */

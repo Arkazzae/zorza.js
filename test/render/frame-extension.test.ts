@@ -14,7 +14,7 @@ const quad = buildMesh({ name: 'quad', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0,
 const content: SceneContent = { meshes: [quad], materials: [{ name: 'a' }], textures: [], lights: [], statics: [{ mesh: 0 }] };
 
 const extension = (bit: number, name: string, binding: number): FrameExtension => ({
-  bit, name,
+  bit, name, label: name,
   bindings: [{ binding, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } }],
   module: (_label, code) => `${code}\n// ${name}`,
 });

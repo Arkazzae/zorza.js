@@ -9,16 +9,20 @@
 
 import { fail } from '../core/assert.ts';
 import { beginLoad, endLoad, pipelineLayout, bindGroupLayout, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { FRAME_GROUP, layoutEntries } from './bindings.ts';
+import { FRAME_GROUP, layoutEntries, TARGETS_GROUP, VOLUME_FADE_GROUP, VOLUME_GLASS_GROUP, type BindingDef } from './bindings.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
 import type { DrawList, DrawResources } from './draw-list.ts';
-import { DEPTH_FORMAT, ensureForwardVariants, ensureMorphLayouts, pipelinesFor, type ForwardPipelines } from './forward-pipelines.ts';
+import { FRAME_VOLUME_FADE, FRAME_VOLUME_GLASS } from './forward-frame.ts';
+import { DEPTH_FORMAT, ensureForwardVariants, ensureMorphLayouts, materialBindings, pipelinesFor, type ForwardPipelines } from './forward-pipelines.ts';
+import { FEATURE_GLASS, FEATURE_GLASS_FALLBACK, FEATURE_VOLUME_FADE, groupFeatures, hookGroupOf, type MaterialSet } from './materials.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { joinSceneLine } from './scene-line.ts';
 
 export interface FrameExtension {
   /** Its bit of the frame set, one that neither the sets of forward-frame.ts and cutoff.ts nor another extension has. */
   readonly bit: number;
+  /** What a refusal calls it, such as 'the decals'. */
+  readonly label: string;
   /** Names its group layout. */
   readonly name: string;
   /** What it adds to group 0: bindings past the engine's, none that another extension takes. */
@@ -108,6 +112,39 @@ const installed = new WeakMap<ForwardPipelines, FrameExtension[]>();
 /** What each extension of a scene added to its group 0. */
 const added = new WeakMap<RenderScene, Map<number, readonly GPUBindGroupEntry[]>>();
 
+/** The textures of an extension's entries: they are the fragment stage's. */
+const ownTextures = (extension: FrameExtension): number => extension.bindings.filter((entry) => entry.texture !== undefined).length;
+
+/** The textures of `defs` the fragment stage samples. */
+const textures = (defs: readonly BindingDef[]): number => defs.filter((b) => b.entry.texture !== undefined && (b.visibility & 2) !== 0).length;
+
+/** What of a material decides how many textures its pipelines sample: a scene's material set, or an edit's tables. */
+type Words = Pick<MaterialSet, 'featuresOf' | 'features2Of' | 'hookOf'>;
+
+/**
+ * Fails, naming `who` and the material, where a pipeline of one of `slots` would sample more textures than a fragment
+ * stage takes once `extensions` add theirs to group 0. Every pipeline of the frame set has them in its layout.
+ */
+function checkTextures(
+  r: Renderer, words: Words, names: readonly string[], slots: Iterable<number>, frame: number, extensions: readonly FrameExtension[], who: string, first?: number,
+): void {
+  const limit = r.device.limits.maxSampledTexturesPerShaderStage ?? 16;
+  const shared = textures(FRAME_GROUP) + extensions.reduce((n, extension) => n + ownTextures(extension), 0);
+  let k = 0;
+  for (const i of slots) {
+    const word = words.featuresOf[i], h = words.hookOf?.[i] ?? 0, hook = h === 0 ? null : r.forward.hooks.list[h]!;
+    let n = shared + textures(materialBindings(groupFeatures(word, words.features2Of[i]) | (hook === null ? 0 : hookGroupOf(hook))));
+    if ((word & FEATURE_GLASS) !== 0 && (word & FEATURE_GLASS_FALLBACK) === 0) n += textures((frame & FRAME_VOLUME_GLASS) !== 0 ? VOLUME_GLASS_GROUP : TARGETS_GROUP);
+    if ((word & FEATURE_VOLUME_FADE) !== 0 && (frame & FRAME_VOLUME_FADE) !== 0) n += textures(VOLUME_FADE_GROUP);
+    else if (hook?.sceneDepth) n++;
+    const id = first === undefined ? i : first + k;
+    k++;
+    if (n <= limit) continue;
+    const adding = extensions.map((extension) => extension.label).join(' and ');
+    fail(`${who}: material ${id} (${names[i]}) would sample ${n} textures with ${adding}, more than the ${limit} one shader stage takes here; give up one of its maps`);
+  }
+}
+
 /** The variants a table holds. */
 function variantsOf(fp: ForwardPipelines, frame: number): number[] {
   const out: number[] = [];
@@ -177,6 +214,10 @@ async function extendNow(
   }
   if (!extensions.some((other) => other.bit === extension.bit)) extensions.push(extension);
   extensions.sort((a, b) => a.bit - b.bit);
+  // Before anything is made or compiled, so that a refusal leaves the scene as it was.
+  const mine = extensions.filter((other) => ((scene.frameSet | extension.bit) & other.bit) !== 0);
+  const set = scene.materials, live = [...set.names.keys()].filter((i) => scene.edits == null || scene.edits.materials[i] !== undefined);
+  checkTextures(r, set, set.names, live, scene.frameSet, mine, who);
   // Drawing straight into the canvas may have been prepared, or be preparing, with the pipelines of before.
   const direct = scene.directStarted || scene.direct !== null ? await import('./direct-pass.ts') : null;
   let from: number, directly: boolean;
@@ -202,14 +243,20 @@ async function extendNow(
     }
     if (scene.mem.released || r.mem.released) fail(`${who}: the scene was destroyed while it loaded`);
   } while (scene.frameSet !== from);
-  let mine = added.get(scene);
-  if (mine === undefined) added.set(scene, mine = new Map());
-  mine.set(extension.bit, entries());
+  let made = added.get(scene);
+  if (made === undefined) added.set(scene, made = new Map());
+  made.set(extension.bit, entries());
   const frame = from | extension.bit;
-  const layout = r.forward.alt!(r.forward, frame).frameLayout, all = [...scene.frameEntries, ...[...mine.values()].flat()];
+  const layout = r.forward.alt!(r.forward, frame).frameLayout, all = [...scene.frameEntries, ...[...made.values()].flat()];
   const group = r.device.createBindGroup({ label: 'frame.extended', layout, entries: all });
   // For a pass that draws the same pipelines with a group of its own (zorzajs/first-person).
   scene.frameExtended = { layout, entries: all };
   swap(r, scene, frame, group);
+  // For the materials a scene edit adds from here on.
+  const holding = extensions.filter((other) => (frame & other.bit) !== 0);
+  scene.extensionTextures = {
+    count: holding.reduce((n, other) => n + ownTextures(other), 0),
+    check: (tables, slots, first) => checkTextures(r, tables, tables.names, slots, frame, holding, 'scene edit', first),
+  };
   if (direct !== null) scene.direct = directly ? direct.directScene(r, scene) : null;
 }

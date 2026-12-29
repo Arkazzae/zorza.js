@@ -608,6 +608,14 @@ export interface MaterialSet<P = unknown, G = unknown> {
   readonly unseenIdentity: Uint8Array;
 }
 
+/** What the frame extensions of a scene (zorzajs/decals, zorzajs/reflection-probes) take of a stage's textures. */
+export interface ExtensionTextures {
+  /** Textures they add to every surface. */
+  readonly count: number;
+  /** Fails, naming the material, where one of an edit's (`slots` of `tables`, the first of them material `first`) does not fit. */
+  check(tables: MaterialTables, slots: readonly number[], first: number): void;
+}
+
 /** Everything of a MaterialSet that needs no GPU: the parameter data and the per-material tables. */
 export interface MaterialTables {
   /**
