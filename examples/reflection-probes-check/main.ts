@@ -257,19 +257,25 @@ async function cost(): Promise<void> {
   const light = await environment(engine, HALL);
   const room = (i: number, over: Partial<Room> = {}): Room =>
     ({ centre: [0, 1, 0], half: [10 + i * 0.01, 2, 8], fade: 0.5, weight: 1, faces: HALL, turn: 0, contentTurn: 0, ...over });
-  const eight = (over: Partial<Room>) => Array.from({ length: 8 }, (_, i) => room(i, over));
-  const cases: [string, Room[] | null][] = [
-    ['no probes', null],
-    ['outside every box', [room(0, { centre: [500, 1, 0] })]],
-    ['inside one box', [room(0)]],
-    ['doorway of two', [room(0, { fade: 50 }), room(1)]],
-    ['8 around the pixel (worst)', eight({ fade: 100 })],
+  // `count` rooms side by side over the floor, each overlapping its neighbours by the fade.
+  const level = (columns: number, rows: number): Room[] => Array.from({ length: columns * rows }, (_, i) => room(0, {
+    centre: [((i % columns) + 0.5) * (16 / columns) - 8, 1, (((i / columns) | 0) + 0.5) * (12.8 / rows) - 6.4],
+    half: [8 / columns + 0.25, 2, 6.4 / rows + 0.25],
+  }));
+  // The cells a box covers list it, eight at most, so the levels use cells about the size of a room.
+  const cases: [string, Room[] | null, number][] = [
+    ['no probes', null, 4],
+    ['1 probe', [room(0)], 40],
+    ['8 probes, a room each', level(4, 2), 4],
+    ['32 probes, a room each', level(8, 4), 2],
+    ['doorway of two', [room(0, { fade: 50 }), room(1)], 40],
+    ['8 around the pixel (worst)', Array.from({ length: 8 }, (_, i) => room(i, { fade: 100 })), 40],
   ];
   const made: [string, Scene][] = [];
-  for (const [name, rooms] of cases) {
+  for (const [name, rooms, cellSize] of cases) {
     const world = await scene(engine, floor(20, 16, 0));
     if (rooms !== null) {
-      const probes = await createReflectionProbes(world, { max: 8, size: 256, cellSize: 40 });
+      const probes = await createReflectionProbes(world, { max: rooms.length, size: 256, cellSize });
       for (const r of rooms) addRoom(probes, r, light);
     }
     made.push([name, world]);
@@ -298,6 +304,27 @@ async function cost(): Promise<void> {
     check(`${name}: timed`, taken.length > 20, { ms: timed[name], samples: taken.length });
   }
   harness.stats.gpuFrameMs = timed;
+
+  // Filling rooms as a level does at its start: one capture moved from room to room, its environment copied into each
+  // probe. Wall clock, to the pixels of the frame after the last fill being readable.
+  const [, world] = made[1];
+  const canvas = document.querySelector('canvas')!;
+  const probes = await createReflectionProbes(await scene(engine, floor(20, 16, 0)), { max: 30, size: 128 });
+  const capture = await createCubeCapture(engine, { position: [0, 1, 0], size: 128 });
+  await capture.attach(world);
+  capture.update();
+  const handles = level(6, 5).map((r) => addRoom(probes, r, capture.environment));
+  engine.frame(world, camera, now += 1000 / 60);
+  readCanvas(canvas);
+  const fill = (name: string, each: (i: number) => void): void => {
+    const start = performance.now();
+    for (let i = 0; i < handles.length; i++) each(i);
+    engine.frame(world, camera, now += 1000 / 60);
+    readCanvas(canvas);
+    harness.stats[name] = Math.round((performance.now() - start) / handles.length * 100) / 100;
+  };
+  fill('msPerProbeFilled', (i) => { handles[i].replace(capture.environment); });
+  fill('msPerCaptureAndFill', (i) => { capture.update(); handles[i].replace(capture.environment); });
 }
 
 async function main(): Promise<void> {
