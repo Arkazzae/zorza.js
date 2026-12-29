@@ -536,7 +536,7 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     // chunk by chunk, chunks recorded again. Its first slice starts now, after the loading above (textures decoded and
     // uploaded, pipelines compiled, added meshes written), which awaits the GPU and the network and is not timed: a
     // slice is what the prepare ran without yielding, and EditReport.longestSliceMs says so.
-    const slicer = createEditSlicer(plan.budgetMs, undefined, frameYield(plan.nextFrame, signal), signal);
+    const slicer = createEditSlicer(plan.budgetMs, undefined, frameYield(plan.nextFrame, signal, plan.noLoop), signal);
     for (const m of [...meshes.descs, ...meshes.replaced.map((p) => p.desc)]) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
     const written = new Set(mem.owned.keys());
     const view = materialsAfter(scene.materials, materials);

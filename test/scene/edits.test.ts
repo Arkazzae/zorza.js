@@ -2,7 +2,7 @@
 // fake backend whose prepares the tests settle by hand.
 
 import { strict as assert } from 'node:assert';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import type { MaterialDesc, MeshDesc, SceneContent, TextureDesc } from '../../src/scene-contract/content-types.ts';
@@ -14,7 +14,7 @@ import { mapMaterialTextures } from '../../src/scene/material-slots.ts';
 import type { EditPlan, EditStaticDesc, EditTextureDesc } from '../../src/scene-contract/edit-plan.ts';
 import { countDynamicReferences } from '../../src/scene/edit-references.ts';
 import {
-  createEditQueue, createSceneEditor, publishEdits, PUBLISH_WITHOUT_FRAME_MS, type EditApplier, type EditQueue, type SceneEditor, type SceneEditorOptions,
+  createEditQueue, createSceneEditor, publishEdits, frameClock, PUBLISH_WITHOUT_FRAME_MS, type EditApplier, type EditQueue, type SceneEditor, type SceneEditorOptions,
 } from '../../src/scene/edits.ts';
 import { INSTANCE_FLOATS, I_MATERIAL } from '../../src/render/instance-layout.ts';
 import { holdEditTimer } from '../support/edit-timer.ts';
@@ -752,8 +752,14 @@ test('the timer that publishes a prepared edit without a frame does not keep the
   await done;
 });
 
+/** Frames are taken to be coming, so that a prepared edit waits for one and the timer is what publishes without it. */
+function framesStopped(t: TestContext): void {
+  t.mock.method(frameClock, 'quiet', () => false);
+}
+
 test('a frame that comes before the timer publishes the edit at its publish point, and clears the timer', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  framesStopped(t);
   const r = rig();
   const e = r.editor.edit();
   e.addMeshes([mesh('rock', [0])]);
@@ -775,8 +781,9 @@ test('a frame that comes before the timer publishes the edit at its publish poin
   assert.equal((await done).revision, 1);
 });
 
-test('without frames, queued edits publish one at a time in commit order, each its delay after its own prepare', async (t) => {
+test('frames that stop: queued edits publish one at a time in commit order, each its delay after its own prepare', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  framesStopped(t);
   const queue = createEditQueue();
   const x = rig([], queue), y = rig([], queue);
   const a = x.editor.edit();
@@ -820,6 +827,7 @@ test('without frames, queued edits publish one at a time in commit order, each i
 
 test('abort and destroy clear the timer of a prepared edit, and nothing publishes later', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  framesStopped(t);
   const r = rig();
   const e = r.editor.edit();
   e.addMeshes([mesh('rock', [0])]);
@@ -852,6 +860,7 @@ test('abort and destroy clear the timer of a prepared edit, and nothing publishe
 
 test('an edit that fails at a publication without a frame rejects its commit, throws nowhere, and the queue moves on', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  framesStopped(t);
   let boom = false;
   const queue = createEditQueue(), applier = fakeApplier(), errors: unknown[] = [];
   const editor = createSceneEditor(queue, ledgerFromContent(content()), applier, {
@@ -897,6 +906,7 @@ test('an edit that fails at a publication without a frame rejects its commit, th
 
 test('a listener that throws at a publication without a frame: onError hears it, the commit resolves, the next edit publishes', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  framesStopped(t);
   const errors: unknown[] = [];
   const r = rig([], createEditQueue(), { onError: (e) => { errors.push(e); } });
   r.editor.onPublished(() => { throw new Error('listener'); });
@@ -1234,4 +1244,37 @@ test('a commit that throws rejects and leaves a failed edit; the scene takes the
   await prepareAndPublish(r, 'p');
   await done;
   assert.equal(e.state, 'published');
+});
+
+test('with no frame yet, 13 commits in a row each publish as soon as they are prepared, with no timer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = rig();
+  for (let i = 0; i < 13; i++) {
+    const e = r.editor.edit();
+    e.addStatics([{ mesh: 0 }]);
+    const done = e.commit();
+    await flush();
+    r.applier.prepares[i].resolve(`p${i}`);
+    await flush();
+    assert.equal(e.state, 'published', `edit ${i}`);
+    assert.equal(r.queue.timer, null);
+    assert.equal((await done).revision, i + 1);
+  }
+});
+
+test('a prepared edit waits for a frame up to 50 ms after the last one, and publishes at once after that', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(performance, 'now', () => 1000);
+  const r = rig();
+  for (const [age, state] of [[PUBLISH_WITHOUT_FRAME_MS, 'ready'], [PUBLISH_WITHOUT_FRAME_MS + 1, 'published']] as const) {
+    r.queue.framed = 1000 - age;
+    const e = r.editor.edit();
+    e.addStatics([{ mesh: 0 }]);
+    void e.commit();
+    await flush();
+    r.applier.prepares.at(-1)!.resolve('p');
+    await flush();
+    assert.equal(e.state, state, `${age} ms`);
+    publishEdits(r.queue);
+  }
 });

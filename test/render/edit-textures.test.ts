@@ -16,7 +16,7 @@ import type { EditPlan } from '../../src/scene-contract/edit-plan.ts';
 
 /** A plan with nothing in it. */
 const emptyPlan = (): EditPlan => ({
-  cancellation: new AbortController(), revision: 1, budgetMs: 4, nextFrame: () => {}, addMeshes: { first: 0, descs: [] }, replaceMeshes: [], updateMeshes: [], addTextures: { first: 0, descs: [] },
+  cancellation: new AbortController(), revision: 1, budgetMs: 4, nextFrame: () => {}, noLoop: false, addMeshes: { first: 0, descs: [] }, replaceMeshes: [], updateMeshes: [], addTextures: { first: 0, descs: [] },
   replaceTextures: [], addMaterials: { first: 0, descs: [] }, writeTextures: [], addStatics: { first: 0, descs: [] }, removeStatics: [],
   release: { meshes: [], textures: [], materials: [] },
 });
