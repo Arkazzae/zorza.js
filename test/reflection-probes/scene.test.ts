@@ -243,11 +243,13 @@ for (const order of ORDERS) {
       await attach(scene);
       const texts = fake.named('shaderSource').slice(before).map((c) => c[2] as string);
       assert.ok(texts.some((t) => t.includes('roomRadiance(v_world, ') && t.includes('  decalApply(s);')));
-      const host = (scene.internal as unknown as { host: [{ particleHost: { programs: { units: Set<number> } } }] }).host;
-      assert.equal(host[0].particleHost.programs.units.size, 4, 'two textures each, none shared');
       const camera = engine.createCamera();
       lookAt(camera, 0, 0, 5, 0, 0, 0);
       engine.frame(scene, camera, 16);
+      const units = new Map(fake.named('uniform1i').map((c) => [(c[1] as { uniform: string }).uniform, c[2] as number]));
+      const four = ['roomData', 'roomProbes', 'decalData', 'decalMaps'].map((name) => units.get(name));
+      assert.ok(four.every((unit) => unit !== undefined), [...units.keys()].join());
+      assert.equal(new Set(four).size, 4, `two textures each, none shared: ${four.join()}`);
       assert.equal(engine.stats.lateCompiles, 0);
       scene.destroy();
       assert.deepEqual(fake.misuse, []);

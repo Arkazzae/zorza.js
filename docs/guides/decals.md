@@ -94,6 +94,8 @@ Many phones give one shader stage 16 textures, and decals add two. These are the
 
 An emissive map, specular maps, a clearcoat, lobes and hook textures add one each. Past the limit, `createDecals` fails with `the programs could not be made (decals add two fragment samplers ...)` and names the limit.
 
+WebGL 2 also counts the units of a whole scene: the decals take two that none of its materials binds. An edit or a streamed level may add materials later; the decals then move to two other units. Where the materials leave no two, `createDecals` fails, or the edit is refused with an error that names the units the decals hold, before anything changes.
+
 > [!NOTE]
 > Call `createDecals` before `createUpscaler`: the other order is refused. A save from `zorzajs/snapshot` does not hold decals. Decals cost each marked pixel a walk over the decals that reach its part of the view.
 

@@ -10,12 +10,24 @@ import { DEPTH_FORMAT, ensureForwardVariants } from './forward-pipelines.ts';
 import { D_BIND_GROUP, D_PIPELINE, DRAW_FIELDS } from './draw-list.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
 import { loadHookTools } from './forward-variants.ts';
+import { joinSceneLine } from './scene-line.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { fillShadowDepth } from './shadow-pipelines.ts';
 import { unjitterHook, unjitterItems, unjitterMaterials, unjitterVariants } from './view-unjitter.ts';
 
 /** Re-keys the scene's opaque materials whose base colour is a view target (view-unjitter.ts). Load time. */
 export async function unjitterScene(r: Renderer, scene: RenderScene): Promise<void> {
+  // It compiles for the scene's frame set and records the chunks with its group: no other load may move them meanwhile.
+  const place = joinSceneLine(scene);
+  try {
+    if (place.ahead !== null) await place.ahead;
+    if (!scene.mem.released) await unjitterNow(r, scene);
+  } finally {
+    place.leave();
+  }
+}
+
+async function unjitterNow(r: Renderer, scene: RenderScene): Promise<void> {
   const materials = scene.materials, def = unjitterHook(r.forward.hooks);
   const rekeyed = unjitterMaterials(materials, scene.dynamic.targetMaterials, new Set(scene.viewTargets.map((t) => t.index)), def.id);
   // A scene edit re-keys the materials it adds from here on (view-unjitter.ts unjitterAdded).

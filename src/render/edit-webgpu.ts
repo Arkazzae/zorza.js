@@ -27,6 +27,7 @@
 export { initSceneEdits } from './edit-build.ts';
 
 import { createEditSlicer } from './edit-slice.ts';
+import { leaveSceneLine, prepareInLine } from './scene-line.ts';
 import { adoptScope, createMemory, release, releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { copyArenaFree, freeRange, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
 import { buildMeshArena, type MeshArena } from './meshes.ts';
@@ -474,20 +475,14 @@ function contentMaterial(scene: RenderScene, plan: EditPlan, m: PreparedMaterial
   };
 }
 
-/** Each scene's last prepare, settled to nothing: the next one waits for it (prepareSceneEdit). */
-const lastPrepare = new WeakMap<RenderScene, Promise<void>>();
-
 /**
- * The load phase: uploads what `plan` adds. Rejects after freeing what it made. One prepare of a scene runs at a time:
- * an edit aborted while it prepares is discarded only when its prepare settles, and the queue moves on at once, so the
- * next prepare waits for it here. Both write into ranges the scene's pools hold free, and the one still running could
- * otherwise write into a range the next one took, and published by then.
+ * The load phase: uploads what `plan` adds. Rejects after freeing what it made. One load of a scene runs at a time
+ * (scene-line.ts): an edit aborted while it prepares is discarded only when its prepare settles, and the queue moves on
+ * at once, so the next prepare waits for it there. Both write into ranges the scene's pools hold free, and the one still
+ * running could otherwise write into a range the next one took, and published by then.
  */
 export function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: EditPlan): Promise<WebGpuPreparedEdit> {
-  const before = lastPrepare.get(scene);
-  const now = before === undefined ? prepareNow(r, scene, plan) : before.then(() => prepareNow(r, scene, plan));
-  lastPrepare.set(scene, now.then(() => {}, () => {}));
-  return now;
+  return prepareInLine(scene, () => prepareNow(r, scene, plan));
 }
 
 async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Promise<WebGpuPreparedEdit> {
@@ -564,6 +559,7 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
 /** Installs a prepared edit between frames. Synchronous; does not fail. */
 export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebGpuPreparedEdit, plan: EditPlan): void {
   adoptScope(scene.mem, prepared.mem);
+  leaveSceneLine(prepared);
   const edits = scene.edits;
   for (const { index, texture, desc } of prepared.textures) {
     // A replaced texture: the groups made again bind the new one; the last submitted frame may still sample the old,
@@ -660,4 +656,5 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
 /** Frees a prepared edit that will not publish; safe after the scene was released. */
 export function discardSceneEdit(prepared: WebGpuPreparedEdit): void {
   releaseScope(prepared.mem);
+  leaveSceneLine(prepared);
 }

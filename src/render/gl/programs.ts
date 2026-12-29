@@ -147,8 +147,6 @@ export interface GlPrograms {
   lamp?: (fragment: string, features2: number) => string;
   /** Adds the fade at the cutoffs to a forward program's texts (shaders/gl/cutoff-fade.glsl.ts), set by its scenes. */
   cutFade?: (texts: { vertex: string; fragment: string }, features2: number) => { vertex: string; fragment: string };
-  /** Texture units optional entries (decals, reflection probes) took for every scene of the engine, so none takes another's. */
-  units?: Set<number>;
   irradianceText?: {
     fragment(gl: WebGL2RenderingContext, text: string, options: ForwardGlslOptions, hookTextures: number): string;
     bind(gl: WebGL2RenderingContext, program: WebGLProgram): void;

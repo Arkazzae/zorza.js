@@ -7,9 +7,21 @@ import { loadGlHookTools } from './hook-tools-gl.ts';
 import { unjitterHook, unjitterItems, unjitterMaterials, unjitterVariants } from '../view-unjitter.ts';
 import { dropVariants, ensureVariant, finishVariants, startVariants, type GlPrograms } from './programs.ts';
 import type { GlRenderScene } from './scene.ts';
+import { joinSceneLine } from '../scene-line.ts';
 
 /** Re-keys the scene's opaque materials whose base colour is a view target (view-unjitter.ts). Load time. */
 export async function unjitterGlScene(programs: GlPrograms, scene: GlRenderScene): Promise<void> {
+  // It compiles for the scene's mode and table, which createDecals replaces: one of them at a time (scene-line.ts).
+  const place = joinSceneLine(scene);
+  try {
+    if (place.ahead !== null) await place.ahead;
+    if (!scene.mem.released) await unjitterNow(programs, scene);
+  } finally {
+    place.leave();
+  }
+}
+
+async function unjitterNow(programs: GlPrograms, scene: GlRenderScene): Promise<void> {
   const materials = scene.materials, def = unjitterHook(programs.hooks);
   const rekeyed = unjitterMaterials(materials, scene.dynamic.targetMaterials, new Set(scene.viewTargets.map((t) => t.index)), def.id);
   // A scene edit re-keys the materials it adds from here on (view-unjitter.ts unjitterAdded).

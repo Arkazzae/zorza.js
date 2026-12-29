@@ -2,33 +2,24 @@
 //
 // A scene with decals draws with a forward mode of its own (GL_DECALS over the mode it was built with), whose fragment
 // texts carry the decal edit (shaders/gl/decals.glsl.ts). Its two textures, the pool's data and the pictures, take two
-// texture units the scene's forward programs do not sample; they are bound before the opaque draws of every frame.
+// texture units of the scene (render/gl/free-units.ts); they are bound before the opaque draws of every frame.
 
 import { fail } from '../core/assert.ts';
 import { createGlTexture } from '../gpu/resources-gl.ts';
 import {
-  dropVariants, ensureVariant, finishVariants, glVariantTable, startVariants, type GlPrograms, type GlVariant,
+  dropVariants, ensureVariant, finishVariants, glVariantTable, startVariants, type GlPrograms,
 } from '../render/gl/programs.ts';
 import type { FrameTime } from '../render/backend.ts';
 import type { GlParticleHost } from '../render/gl/renderer.ts';
 import type { GlRenderScene } from '../render/gl/scene.ts';
+import { DECAL_HOLDER, holdUnits, pointUnits } from '../render/gl/free-units.ts';
+import { joinSceneLine } from '../render/scene-line.ts';
 import { DECAL_DATA_UNIFORM, DECAL_DATA_WIDTH, DECAL_MAPS_UNIFORM, decalsGlsl } from '../../shaders/gl/decals.glsl.ts';
 import type { DecalTextures } from './images.ts';
 import type { DecalPool } from './pool.ts';
 
 /** The forward mode bit of a scene with decals, beside the shaped lights' (src/lights/lamp-bits.ts). */
 export const GL_DECALS = 1 << 27;
-
-/**
- * Units a forward program may leave free, in the order they are taken: the split frame's opaque colour (which no
- * surface that takes decals samples), the hook textures from the last, then the units of maps a scene may not have.
- */
-const UNITS: readonly number[] = [21, 30, 29, 28, 27, 26, 25, 24, 23, 22, 20, 19, 17, 16];
-
-interface Units { readonly data: number; readonly maps: number }
-
-// The programs are the engine's and shared by its scenes, so the two units are chosen once for an engine.
-const chosen = new WeakMap<GlPrograms, Units>();
 
 const edited = new WeakSet<GlPrograms>();
 
@@ -47,45 +38,23 @@ function editTexts(programs: GlPrograms): void {
   Object.defineProperty(programs, 'lamp', { get: () => both, set: (next: GlPrograms['lamp']) => { lamp = next; } });
 }
 
-/** The texture units the scene's forward programs sample. */
-function sampledUnits(gl: WebGL2RenderingContext, scene: GlRenderScene): Set<number> {
-  const samplers = new Set<number>([
-    gl.SAMPLER_2D, gl.SAMPLER_3D, gl.SAMPLER_CUBE, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_2D_ARRAY_SHADOW,
-    gl.SAMPLER_CUBE_SHADOW, gl.INT_SAMPLER_2D, gl.INT_SAMPLER_2D_ARRAY, gl.UNSIGNED_INT_SAMPLER_2D, gl.UNSIGNED_INT_SAMPLER_2D_ARRAY,
-  ]);
-  const used = new Set<number>(), seen = new Set<WebGLProgram>();
-  scene.variants.forEach(({ program: { program } }) => {
-    if (seen.has(program)) return;
-    seen.add(program);
-    const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number;
-    for (let i = 0; i < count; i++) {
-      // Null on a lost context.
-      const info = gl.getActiveUniform(program, i);
-      if (!info || !samplers.has(info.type) || info.name === DECAL_DATA_UNIFORM || info.name === DECAL_MAPS_UNIFORM) continue;
-      for (let k = 0; k < info.size; k++) {
-        const at = gl.getUniformLocation(program, info.size > 1 ? info.name.replace('[0]', `[${k}]`) : info.name);
-        if (at !== null) used.add(gl.getUniform(program, at) as number);
-      }
-    }
-  });
-  return used;
-}
-
 /** Gives `scene` its decal programs, textures and frame hook. A load step. */
 export async function attachGlDecals(host: GlParticleHost, scene: GlRenderScene, time: FrameTime, pool: DecalPool, textures: DecalTextures): Promise<void> {
-  const { programs, features, record } = host, gl = record.gl;
-  const used = sampledUnits(gl, scene);
-  let units = chosen.get(programs);
-  if (units === undefined) {
-    const taken = programs.units ??= new Set<number>();
-    const free = UNITS.filter((unit) => !used.has(unit) && !taken.has(unit));
-    if (free.length < 2) fail('createDecals: the scene\'s materials leave no two texture units free on WebGL 2');
-    chosen.set(programs, units = { data: free[0], maps: free[1] });
-    taken.add(units.data).add(units.maps);
-  } else if (used.has(units.data) || used.has(units.maps)) {
-    fail('createDecals: this scene\'s materials sample the texture units another scene\'s decals took on WebGL 2');
+  // Behind the edit that is being prepared and ahead of the next one (scene-line.ts): it compiles for the mode set here.
+  const place = joinSceneLine(scene);
+  try {
+    if (place.ahead !== null) {
+      await place.ahead;
+      if (scene.mem.released) fail('createDecals: the scene was destroyed while the decals loaded');
+    }
+    await attachNow(host, scene, time, pool, textures);
+  } finally {
+    place.leave();
   }
-  const { data: dataUnit, maps: mapsUnit } = units;
+}
+
+async function attachNow(host: GlParticleHost, scene: GlRenderScene, time: FrameTime, pool: DecalPool, textures: DecalTextures): Promise<void> {
+  const { programs, features, record } = host, gl = record.gl;
   editTexts(programs);
 
   const variants: number[] = [];
@@ -104,6 +73,9 @@ export async function attachGlDecals(host: GlParticleHost, scene: GlRenderScene,
     fail(`createDecals: the programs could not be made (decals add two fragment samplers to every surface that takes them, and this device takes ${gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS)} a shader stage): ${error instanceof Error ? error.message : String(error)}`);
   }
 
+  // Its data's unit, then its pictures' (free-units.ts).
+  const held = holdUnits(gl, scene, DECAL_HOLDER, 'the decals', [DECAL_DATA_UNIFORM, DECAL_MAPS_UNIFORM], 'createDecals');
+  const [dataUnit, mapsUnit] = held.units;
   const rows = pool.data.length / (DECAL_DATA_WIDTH * 4);
   gl.activeTexture(gl.TEXTURE0 + dataUnit);
   const data = createGlTexture(record, scene.mem, { label: 'decals', width: DECAL_DATA_WIDTH, height: rows, internalFormat: gl.RGBA32F, bytesPerTexel: 16 }, 'buffer').handle;
@@ -127,24 +99,14 @@ export async function attachGlDecals(host: GlParticleHost, scene: GlRenderScene,
   const table = glVariantTable(programs, custom, mode);
   Object.assign(scene, { forwardMode: mode, variants: table });
   Object.assign(scene.dynamicResources, { pipelines: table });
-  // A program's samplers are pointed at the two units before its first draw: those of now, and an edit's later.
-  const pointed = new WeakSet<WebGLProgram>();
-  let linked = 0;
-  const point = ({ program: { program } }: GlVariant): void => {
-    if (pointed.has(program)) return;
-    pointed.add(program);
-    gl.useProgram(program);
-    gl.uniform1i(gl.getUniformLocation(program, DECAL_DATA_UNIFORM), dataUnit);
-    gl.uniform1i(gl.getUniformLocation(program, DECAL_MAPS_UNIFORM), mapsUnit);
-  };
-  scene.decalData = { unit: dataUnit, texture: data };
+  // The first-person layer puts an empty data texture on the data's unit while it draws.
+  const tellLayer = (): void => { scene.decalData = { unit: held.units[0], texture: data }; };
+  tellLayer();
+  held.moved = tellLayer;
   scene.decals = (camera, view) => {
     pool.prepare(camera, time.time, view?.mask);
-    if (programs.forward.size !== linked) {
-      linked = programs.forward.size;
-      // The scene's table of now: an extension attached after this one linked programs of its own into another.
-      scene.variants.forEach(point);
-    }
+    pointUnits(gl, scene);
+    const dataUnit = held.units[0], mapsUnit = held.units[1];
     gl.activeTexture(gl.TEXTURE0 + mapsUnit);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, maps);
     gl.bindSampler(mapsUnit, null);
