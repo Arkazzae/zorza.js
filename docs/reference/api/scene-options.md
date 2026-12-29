@@ -42,7 +42,7 @@ Capacity options accept whole numbers. `maxInstances` must be positive, and the 
 
 A scene draws a material with one program for each kind of mesh: static or skinned, with or without vertex colours, morph targets and a second UV set. By default (`'all'`) every material gets a program for every kind the content has, so any mesh takes any material. In one game 57 materials on four kinds of meshes made 228 programs, of which 52 drew.
 
-With a list the scene makes programs only for what it places: every mesh's own materials, the material overrides of its statics, and the pairs you name. So `[]` means "only what is placed". Name a pair for a material that you give to a mesh later, with `add`, `setMaterial` or a prefab.
+With a list the scene makes programs only for what it places: every mesh's own materials, the material overrides of its statics, and the pairs you name. So `[]` means "only what is placed". Name a pair for a material that you give to a mesh later, with `add`, `setMaterial`, `selectVariant` or a prefab.
 
 ```ts
 const scene = await engine.createScene(content, { materialPairs: [['crate', 'soot'], ['man', 'wet']] });
