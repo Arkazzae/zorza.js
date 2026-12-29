@@ -2,8 +2,9 @@
 // pressure in twenty rounds and corrects, each frame from what the last one left. The divergence before and after the
 // rounds is read off the canvas and compared with the CPU twin (solver.ts), before and after a camera cut.
 // node tools/build.ts && node tools/gpu-pass.ts --only pass-feedback-check --frames 3
-import { createEngine, type Engine, type SceneContent } from '../../src/index.ts';
+import { createEngine, type Camera, type Engine, type SceneContent } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/geometry.ts';
+import { createPassTimes } from '../../src/pass-times/index.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 import { solverPasses } from './passes.ts';
 import { ATLAS, createTwin, rms, type Twin } from './solver.ts';
@@ -44,6 +45,26 @@ function compare(name: string, engine: Engine, pixels: Uint8ClampedArray, twin: 
   check(name, same && got.twinBefore > 0.001 && got.after < 0.35 * got.before && engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0, got);
 }
 
+/** zorzajs/pass-times on the same list under two views: a time for the screen passes, and on WebGPU for the engine's. */
+async function passTimes(engine: Engine, camera: Camera): Promise<void> {
+  const scene = await engine.createScene(source, { screen: solverPasses() });
+  const times = await createPassTimes(scene);
+  const half = width / 2;
+  const views = await engine.prepareViews(scene, [0, half].map((x) => ({ camera, rect: { x, y: 0, width: half, height } })));
+  let time = 0;
+  for (let i = 0; i < 200 && times.samples < 4; i++) {
+    engine.frameViews(scene, views, time += 16);
+    await new Promise(requestAnimationFrame);
+  }
+  const screen = Object.values(times.screen).reduce((a, b) => a + b, 0), total = Object.values(times.engine).reduce((a, b) => a + b, 0);
+  // A browser without the timer queries says so; there is then nothing to measure.
+  check('pass times arrive under a view list', times.available
+    ? times.samples >= 4 && screen > 0 && (engine.backend === 'webgl2' || total > 0) && engine.stats.gpuErrors === 0
+    : times.samples === 0, { available: times.available, samples: times.samples, screen, total });
+  times.remove();
+  scene.destroy();
+}
+
 async function run(): Promise<void> {
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height;
@@ -71,6 +92,7 @@ async function run(): Promise<void> {
     }
     scene.destroy();
   }
+  await passTimes(engine, camera);
   harness.stats.checks = checks;
   finishChecks();
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };

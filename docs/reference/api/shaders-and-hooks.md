@@ -350,7 +350,7 @@ A kept output has one copy for each view that runs the passes. It goes by the vi
 
 **Parameters.** `scene.screen.pass(name).params` sets one pass's values. `scene.screen.params` stands for the one pass that declares parameters, and throws when several do. `SceneOptions.screenParams` is refused beside a list.
 
-The passes of a list have no GPU timers of their own.
+[`zorzajs/pass-times`](pass-times.md) gives each pass of a list its GPU time.
 
 Ready-made antialiasing and motion blur passes are in [screen effects](screen-effects.md).
 

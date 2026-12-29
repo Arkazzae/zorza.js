@@ -73,6 +73,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './lights': 'src/lights/index.ts',
   './texels': 'src/texels/index.ts',
   './occlusion': 'src/occlusion/index.ts',
+  './pass-times': 'src/pass-times/index.ts',
 };
 
 const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
@@ -101,6 +102,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './occlusion': {
     values: ['createOcclusionCulling'],
     types: ['HiddenStatic', 'OcclusionCulling', 'OcclusionOptions', 'OcclusionStats'],
+  },
+  './pass-times': {
+    values: ['createPassTimes'],
+    types: ['PassTimes', 'PassTimings'],
   },
   './screen-effects': {
     values: ['antialias', 'motionBlur'],

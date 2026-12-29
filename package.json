@@ -70,6 +70,7 @@
     "./lights": "./src/lights/index.ts",
     "./texels": "./src/texels/index.ts",
     "./occlusion": "./src/occlusion/index.ts",
+    "./pass-times": "./src/pass-times/index.ts",
     "./package.json": "./package.json"
   },
   "files": [

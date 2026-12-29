@@ -189,6 +189,8 @@ export interface ChainRun {
 }
 
 export interface ScreenChain extends SceneChain {
+  /** zorzajs/pass-times while it measures: the timestampWrites of pass `index` (pass-times-webgpu.ts). */
+  timing: ((index: number) => GPURenderPassTimestampWrites | undefined) | null;
   /**
    * Asks the view's targets for what its passes copy, before they are sized; returns whether the passes read depth.
    * `intoTexture`: the view draws into a texture.
@@ -312,6 +314,7 @@ class ViewState implements ChainRun {
       state.color.view = pass.pair ? this.histories[i]![this.parity].view : this.slots[pass.slot]!.view;
       if (pass.keep) this.kept!.written[i] = 1;
     }
+    state.desc.timestampWrites = this.chain.timing?.(i);
     const p = encoder.beginRenderPass(state.desc);
     p.setViewport(0, 0, w, h, 0, 1);
     p.setScissorRect(0, 0, w, h);
@@ -341,6 +344,7 @@ class ViewState implements ChainRun {
 
 /** What the chain is made of once its pipelines are compiled: shared by its views. */
 class Chain implements ScreenChain {
+  timing: ScreenChain['timing'] = null;
   private readonly at: ChainFrame = {
     x: 0, y: 0, frame: 0, camera: null as unknown as object, cuts: 0, continuous: false, fresh: false, intoTexture: false,
   };
