@@ -361,7 +361,7 @@ async function offCostsNothing(): Promise<void> {
       const canvas = document.createElement('canvas');
       canvas.width = W; canvas.height = H;
       document.body.append(canvas);
-      const engine = await createEngine(canvas, { backend: BACKEND, fixedDt: DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+      const engine = await createEngine(canvas, { backend: BACKEND, fixedDt: DT });
       try {
         if (engine.backend !== BACKEND) throw new Error(`asked for backend ${BACKEND}, the engine started ${engine.backend}`);
         if (explicit) {

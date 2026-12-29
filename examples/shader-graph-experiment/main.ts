@@ -73,7 +73,7 @@ function canvasOf(): HTMLCanvasElement {
   return canvas;
 }
 const engineFor = (canvas: HTMLCanvasElement): Promise<Engine> =>
-  createEngine(canvas, { tier: 'medium', fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  createEngine(canvas, { tier: 'medium', fixedDt: FIXED_DT, backend: BACKEND });
 
 interface Shot { pixels: Uint8ClampedArray; stats: number; late: number; errors: number; draws: number; modules: number; pipelines: number }
 

@@ -82,7 +82,7 @@ async function shot(world: SceneContent, tier: Tier, eye: readonly [number, numb
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine: Engine = await createEngine(canvas, { tier, fixedDt: 0.25, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine: Engine = await createEngine(canvas, { tier, fixedDt: 0.25, backend: BACKEND });
   try {
     engine.post.dither = 0;
     engine.post.bloom = 0;

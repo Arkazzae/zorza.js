@@ -115,9 +115,9 @@ async function render(content: SceneContent, options: SceneOptions, setup: Setup
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
   const engine = await createEngine(canvas, {
-    tier: 'medium', fixedDt: 1 / 60, maxDpr: 1, backend: BACKEND,
+    tier: 'medium', fixedDt: 1 / 60, backend: BACKEND,
     gpu: { disableFeatures: BACKEND === 'webgpu' ? ['rg11b10ufloat-renderable'] : [] },
-  } as Parameters<typeof createEngine>[1]);
+  });
   engine.post.toneMapper = 'none';
   engine.post.dither = 0;
   engine.post.directOutput = false;

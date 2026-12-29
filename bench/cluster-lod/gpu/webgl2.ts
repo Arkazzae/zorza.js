@@ -574,9 +574,9 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
     document.body.append(canvas);
     const errorsSeen: string[] = [];
     const engine = await createEngine(canvas, {
-      backend: 'webgl2', tier: 'medium', fixedDt: 1 / 60, maxDpr: 1, transparent: true, timestamps: false,
+      backend: 'webgl2', tier: 'medium', fixedDt: 1 / 60, transparent: true, timestamps: false,
       onError: (message: string) => { errorsSeen.push(message); },
-    } as Parameters<typeof createEngine>[1]);
+    });
     if (engine.backend !== 'webgl2') throw new Error(`Expected the WebGL 2 backend, got ${engine.backend}`);
     Object.assign(engine.post, { dither: 0, grain: 0, sharpen: 0 });
     const scene = await engine.createScene(content, { ambient: { sky: [0.55, 0.6, 0.7], ground: [0.25, 0.22, 0.2], intensity: 0.8 } } as Parameters<Engine['createScene']>[1]);

@@ -178,7 +178,7 @@ async function render(
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, backend: BACKEND });
   try {
     const scene = await engine.createScene(c, { mergeStatics: false, ...options });
     const camera = engine.createCamera();
@@ -452,7 +452,7 @@ async function engineOn(tier: 'low' | 'medium'): Promise<{ engine: Engine; canva
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  return { engine: await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]), canvas };
+  return { engine: await createEngine(canvas, { tier, fixedDt: FIXED_DT, backend: BACKEND }), canvas };
 }
 
 /** The three fields FIELD_HOOK reads, alone: a stride of two vec4f where FIELDS has three. */
@@ -661,7 +661,7 @@ async function secondSet(tier: 'low' | 'medium', joined: boolean, alphaMode: 'op
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, backend: BACKEND });
   try {
     const base = content({}, { y: 0 }), meshes = halves(joined);
     const look = { doubleSided: true, alphaMode, ...(alphaMode === 'blend' ? { alpha: 0.6 } : {}) };

@@ -46,8 +46,8 @@ async function main(): Promise<void> {
   canvas.width = HALF * 2; canvas.height = HALF;
   document.body.append(canvas);
   const engine = await createEngine(canvas, {
-    tier: 'medium', knobs: { textureMaxSize: 1024 }, maxDpr: 1, fixedDt: 1 / 60, backend: BACKEND,
-  } as Parameters<typeof createEngine>[1]);
+    tier: 'medium', knobs: { textureMaxSize: 1024 }, fixedDt: 1 / 60, backend: BACKEND,
+  });
   const camera = engine.createCamera();
   camera.projection = 'orthographic';
   camera.height = 2;

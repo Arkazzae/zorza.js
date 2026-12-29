@@ -242,7 +242,7 @@ async function run(tier: Tier): Promise<void> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier, backend: BACKEND, fixedDt: 1 / 60, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier, backend: BACKEND, fixedDt: 1 / 60 });
   Object.assign(engine.post, { toneMapper: 'none', dither: 0, sharpen: 0, renderScale: 1, bloom: 0, dynamicResolution: false, autoExposure: false, depthOfField: false, taa: false, directOutput: false });
   for (const mist of ['none', 'mist', 'mist with nearFade'] as const) for (const height of [1.5, 0.05]) {
     const label = `${tier}, ${mist === 'none' ? 'no medium' : mist}, camera ${height} m above the floor`;

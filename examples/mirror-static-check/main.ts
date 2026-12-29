@@ -75,8 +75,8 @@ async function main(): Promise<void> {
   document.body.append(canvas);
   const said: string[] = [];
   const engine = await createEngine(canvas, {
-    backend: BACKEND, tier: 'medium', fixedDt: 1 / 60, maxDpr: 1, onError: (message: string) => { said.push(message); },
-  } as Parameters<typeof createEngine>[1]);
+    backend: BACKEND, tier: 'medium', fixedDt: 1 / 60, onError: (message: string) => { said.push(message); },
+  });
   try {
     if (engine.backend !== BACKEND) throw new Error(`mirror-static-check: the engine started ${engine.backend}, not ${BACKEND}`);
     engine.post.dither = 0;

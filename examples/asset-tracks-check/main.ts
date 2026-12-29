@@ -39,7 +39,7 @@ async function rig(): Promise<Rig & { camera: ReturnType<Engine['createCamera']>
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend: BACKEND });
   engine.post.directOutput = false;
   engine.post.dither = 0;
   const camera = engine.createCamera({ projection: 'orthographic', height: 2 });

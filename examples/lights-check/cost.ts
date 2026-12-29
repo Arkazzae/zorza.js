@@ -33,7 +33,7 @@ export async function measureCost(): Promise<Record<string, unknown>> {
     const canvas = document.createElement('canvas');
     canvas.style.cssText = 'position:absolute;left:0;top:0;width:1920px;height:1080px';
     document.body.append(canvas);
-    const engine = await createEngine(canvas, { tier: 'medium', maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+    const engine = await createEngine(canvas, { tier: 'medium', backend: BACKEND });
     const made = await engine.createScene(floorContent(lights), { mergeStatics: false, lightCulling: culling });
     const camera = engine.createCamera({ projection: 'orthographic', height: 3, up: [0, 0, -1] });
     lookAt(camera, 0, 5, 0, 0, 0, 0);

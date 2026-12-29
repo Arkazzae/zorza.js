@@ -59,7 +59,7 @@ async function run(cut: boolean, o: { lit?: boolean; lights?: LightDesc[]; msaa?
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, maxDpr: 1, msaa: o.msaa, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, msaa: o.msaa, backend: BACKEND });
   Object.assign(engine.post, { dither: 0, grain: 0, vignette: 0, bloom: 0, sharpen: 0, taa: false, toneMapper: 'none', autoExposure: false, renderScale: 1 });
   const options = (cut ? {} : { hooks: [CLIP] }) as SceneOptions;
   const scene = await engine.createScene(content(cut, o.lit ?? false, o.lights ?? []), options);

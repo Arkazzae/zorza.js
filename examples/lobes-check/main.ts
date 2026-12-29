@@ -134,7 +134,7 @@ async function shot(tier: Tier, environment: Environment, material: MaterialDesc
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine: Engine = await createEngine(canvas, { tier, fixedDt: 0.25, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine: Engine = await createEngine(canvas, { tier, fixedDt: 0.25, backend: BACKEND });
   try {
     engine.post.dither = 0;
     const custom = environment === 'hdr' ? { environment: await engine.createEnvironment(environmentFixture(false)) } : {};
@@ -190,7 +190,7 @@ async function headOn(roughness: number): Promise<{ colours: Record<string, numb
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine: Engine = await createEngine(canvas, { tier: 'medium', fixedDt: 0.25, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine: Engine = await createEngine(canvas, { tier: 'medium', fixedDt: 0.25, backend: BACKEND });
   try {
     engine.post.dither = 0;
     const cross = (a: number[], b: number[]): number[] => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -226,7 +226,7 @@ async function headOn(roughness: number): Promise<{ colours: Record<string, numb
 async function editResult(): Promise<string> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
-  const engine: Engine = await createEngine(canvas, { backend: BACKEND } as Parameters<typeof createEngine>[1]);
+  const engine: Engine = await createEngine(canvas, { backend: BACKEND });
   try {
     const scene = await engine.createScene(content(BASE), { editable: true, mergeStatics: false });
     const edit = scene.edit();

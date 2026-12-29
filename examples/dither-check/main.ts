@@ -66,7 +66,7 @@ async function draw(kind: 'ramp' | 'scene', direct: boolean, dither: number): Pr
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { backend: 'webgpu', tier: 'high', fixedDt: 0.5, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { backend: 'webgpu', tier: 'high', fixedDt: 0.5 });
   try {
     if (engine.backend !== 'webgpu') throw new Error(`dither-check: the engine started ${engine.backend}, not WebGPU`);
     Object.assign(engine.post, { directOutput: direct, dither, toneMapper: kind === 'ramp' ? 'none' : 'neutral' });

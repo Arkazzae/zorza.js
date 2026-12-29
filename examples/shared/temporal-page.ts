@@ -116,9 +116,9 @@ export async function open(width: number, height: number, o: OpenOptions = {}): 
   document.body.append(canvas);
   const reports: string[] = [];
   const engine = await createEngine(canvas, {
-    backend: BACKEND, tier: o.tier ?? 'high', fixedDt: o.fixedDt ?? 1 / 60, maxDpr: 1, transparent: o.transparent === true,
+    backend: BACKEND, tier: o.tier ?? 'high', fixedDt: o.fixedDt ?? 1 / 60, transparent: o.transparent === true,
     onError: (m: string) => reports.push(m), gpu: { disableFeatures: o.disable ?? [] },
-  } as Parameters<typeof createEngine>[1]);
+  });
   // createEngine defaults to 'auto', which may start another backend: a case drawn on the wrong one fails here.
   if (engine.backend !== BACKEND) {
     engine.destroy();
