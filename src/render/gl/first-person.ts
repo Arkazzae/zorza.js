@@ -10,7 +10,7 @@ import { dropProgram, finishProgram, programsSettled, startProgram } from '../..
 import { COUNT_NONE, record as own, release, type GlBuffer, type GlObject, type GlTexture } from '../../gpu/resources.ts';
 import { createGlBuffer, createGlTexture } from '../../gpu/resources-gl.ts';
 import { checkSceneOpen } from '../backend.ts';
-import { DRAW_FIELDS } from '../draw-list.ts';
+import { createDrawList, DRAW_FIELDS } from '../draw-list.ts';
 import { STORE_ORDER } from '../dynamic-draws.ts';
 import { variantHook } from '../forward-variants.ts';
 import { LAYER_FROM, LayerCore, layerViewProjection } from '../first-person-core.ts';
@@ -104,7 +104,18 @@ export class GlLayer {
     if (core.items === 0 && core.left === 0) { core.active = false; return; }
     const count = core.strip(dyn);
     dyn.stores.write(STORE_ORDER, 0, dyn.drawOrder.buffer, 0, count * 4);
-    const list = dyn.list, layer = core.list, geometry = scene.arena.geometry;
+    const layer = core.list, geometry = scene.arena.geometry;
+    let list = dyn.list;
+    // Cluster cuts make more draws than there are items and can fill the list: it grows to hold the layer's behind them.
+    const end = list.count + layer.count;
+    if (end > list.capacity) {
+      const larger = createDrawList(2 * end);
+      larger.data.set(list.data);
+      larger.ranges = new Uint32Array(4 * end);
+      larger.ranges.set(list.ranges!);
+      larger.count = list.count;
+      dyn.list = list = larger;
+    }
     for (let i = 0; i < layer.count * DRAW_FIELDS; i++) list.data[list.count * DRAW_FIELDS + i] = layer.data[i];
     if (list.ranges !== undefined) {
       for (let i = 0; i < layer.count; i++) {
