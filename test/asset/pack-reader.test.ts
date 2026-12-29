@@ -308,3 +308,17 @@ test('stream mode joins a section longer than it reserves at once from its parts
   await pack.done;
   for (let i = 0; i < got.length; i++) assert.ok(Buffer.from(got[i]).equals(expected[i]), `section ${i}`);
 });
+
+test('content() of many models reads each name a fixed number of times, not once per other model', async () => {
+  const pack = await openPack(samplePack());
+  const base = pack.toc.models[0], count = 400;
+  let reads = 0;
+  const models = Array.from({ length: count }, (_, i) => Object.defineProperty({ ...base }, 'name', { get: () => (reads++, `m${i}`), enumerable: true }));
+  const toc = pack.toc as { models: unknown[] };
+  toc.models = models;
+  const names = Array.from({ length: count }, (_, i) => `m${i}`);
+  await pack.content(names);
+  assert.ok(reads < 6 * count, `${reads} name reads for ${count} models`);
+  assert.equal(pack.modelIndex('m7'), 7);
+  assert.throws(() => pack.modelIndex('nothing'), /no model 'nothing'/);
+});
