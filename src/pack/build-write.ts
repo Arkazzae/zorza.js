@@ -34,6 +34,7 @@ export function writeBuild(build: PackBuild, inputs: readonly PackInput[], store
   for (const m of meshes) {
     m.vertices = finalIndex[m.vertices];
     if (m.secondaryUv !== undefined) m.secondaryUv = finalIndex[m.secondaryUv];
+    if (m.placements !== undefined) m.placements = finalIndex[m.placements];
     for (const a of m.attributes ?? []) a.section = finalIndex[a.section];
     m.indices = finalIndex[m.indices];
     if (m.morph) m.morph.section = finalIndex[m.morph.section];

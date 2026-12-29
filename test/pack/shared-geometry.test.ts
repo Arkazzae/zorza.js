@@ -12,6 +12,8 @@ import { decodeVertices } from '../../src/render/vertex-layout.ts';
 import { buildPack, type PackInput } from '../../src/pack/build.ts';
 import { formatStats } from '../../src/pack/report.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
+import { deflateRaw } from '../../src/pack/deflate.ts';
+import { encodeRgbaPng } from '../../src/pack/png-write.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { GltfBuilder, applyPoint } from './fixtures.ts';
 import { EXT, INSTANCED, PEG_A, PEG_B, box, copiesGlb, copyTrs, inWorld, HALF } from './shared-fixture.ts';
@@ -177,4 +179,19 @@ test('SimpleInstancing: one box and 125 placements instead of 3,000 vertices', {
   assert.equal(content.meshes.length, 1);
   assert.deepEqual([content.meshes[0].placements!.length, content.meshes[0].vertexCount], [125, 24]);
   assert.equal(content.meshes[0].placements![62].instance, 62);
+});
+
+test('two inputs, the first with an image: the second model still finds its placements after the sections are ordered', async () => {
+  const textured = copiesGlb(3, (g) => {
+    const png = encodeRgbaPng(2, 2, new Uint8Array(16).fill(200), deflateRaw);
+    (g.json.materials as any[])[0].pbrMetallicRoughness.baseColorTexture = { index: g.texture(g.image(png, 'image/png')) };
+  });
+  // Sorting puts the second model's geometry ahead of the first one's image.
+  const built = buildPack(['a.glb', 'b.glb'].map((file, i) => ({ file, bytes: i === 0 ? textured : copiesGlb(5), sharedGeometry: true })), { codecs: nodeCodecs });
+  const content = await contentOf(built.bytes);
+  const counts = content.meshes.flatMap((m) => (m.placements ? [m.placements.length] : []));
+  assert.deepEqual(counts, [3, 2, 5, 2]);
+  for (const mesh of built.toc.meshes) {
+    if (mesh.placements !== undefined) assert.match(built.toc.sections[mesh.placements].name, new RegExp(`^mesh/${mesh.name}/placements$`));
+  }
 });
