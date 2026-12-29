@@ -35,7 +35,7 @@ The function is `fn medium(c: MediumIn) -> Medium`, written in the [portable WGS
 | `Medium.scattering` | The share of stopped light that is scattered, linear RGB, 0 to 1. Zero takes no light at all |
 | `Medium.emission` | Glow added per metre, linear RGB |
 
-`flame.volume(box)` returns a `VolumeDesc` for `SceneOptions.volumes` and `addVolume`, with `set(values)` for that box alone. Every field of `VolumeDesc` but `medium` works, and `anisotropy` stands beside them. Boxes of one hook share one shader. A box keeps its values, so pass each description to one scene.
+`flame.volume(box)` returns a `VolumeDesc` for `SceneOptions.volumes` and `addVolume`, with `set(values)` for that box alone. Every field of `VolumeDesc` but `medium` works, and `anisotropy` stands beside them. On a scene's box, the `medium` setter changes only the anisotropy: it throws for scattering, extinction or emission above zero. Boxes of one hook share one shader. A box keeps its values, so pass each description to one scene.
 
 Scene depth, the sun's shadow, lamps and their shadows, `lightMask`, `ambient`, `nearFade`, fog and temporal history work as for any volume. Hooked and plain boxes are ordered far to near together. Boxes that overlap blend one after another; their media are not added up.
 

@@ -201,6 +201,21 @@ test('WebGPU: a texture that is missing or of another shape is refused at load, 
   });
 });
 
+test('a medium set on a hooked box changes its anisotropy and is refused for anything else', async () => {
+  await webgpu(async (engine) => {
+    const scene = await engine.createScene(content(), { volumes: [read.volume(pose), plain] });
+    const [hooked, box] = scene.volumes;
+    const none = [0, 0, 0] as [number, number, number];
+    hooked.medium = { scattering: none, extinction: 0, anisotropy: 0.5 };
+    for (const medium of [{ scattering: none, extinction: 1 }, { scattering: [1, 0, 0] as [number, number, number], extinction: 0 },
+      { scattering: none, extinction: 0, emission: [0, 0, 1] as [number, number, number] }]) {
+      assert.throws(() => { hooked.medium = medium; }, /volume hook's/);
+      box.medium = medium;
+    }
+    scene.destroy();
+  });
+});
+
 test('WebGL 2: a hooked box draws with its textures on the hooks\' units, which it leaves without a sampler', async () => {
   const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   // What the hook's first unit is given as its sampler, in order: true for a sampler, false for none.
