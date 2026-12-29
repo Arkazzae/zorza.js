@@ -11,6 +11,7 @@ Most 0.8.2 projects run without a change. This page lists what a project of 0.8.
 | A `lit` particle takes the ambient light and the sun | It also takes [point and spot lights and the irradiance grid](../reference/api/particles.md#lit-particles), and a casting sun shadows it. The emitter's `lightMask` chooses its lights. |
 | A separate occlusion map is left out, with a warning | It is [drawn](materials.md#separate-occlusion-maps), also from old packs. If a warning names a UV set the pack lacks, pack the model again. |
 | A material with a hook, glass or shader definition, from a pack that holds a separate occlusion map | It is drawn without the map, as before. The development copy names the material in the console. |
+| The edges of still things flicker in a view with `temporalScale` | They hold still. There is nothing to do. |
 | A model loses sheen, anisotropy, iridescence, diffuse roughness and clips of factors | A model loaded with `loadGlb`, or packed again, [keeps them](../reference/gltf-support.md) and looks closer to its glTF. It can have more clips, so name a clip instead of `clips[0]`. |
 
 ## Code

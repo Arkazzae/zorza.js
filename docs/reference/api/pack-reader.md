@@ -50,7 +50,7 @@ A page that cannot start the worker reads on the calling thread and writes one c
 
 `FetchPackOptions` is `StreamPackOptions` with `init`, the options of the request (its `signal` gives the load up), and `worker`.
 
-A worker of your own is one file with one import. A bundler that does not emit the engine's worker emits this one, because the page's code names it:
+A worker of your own is one file with one import:
 
 ```ts
 // pack-worker.ts
@@ -63,6 +63,8 @@ import { fetchPack } from 'zorzajs/fetch-pack';
 const worker = new Worker(new URL('./pack-worker.ts', import.meta.url), { type: 'module' });
 const pack = await fetchPack('level.bin', { worker });
 ```
+
+Vite and webpack emit the file the URL names. esbuild leaves the URL as it stands: name `pack-worker.ts` as an entry point too, and write `./pack-worker.js` in the URL.
 
 ### `openPackStream(stream, options?)`
 
