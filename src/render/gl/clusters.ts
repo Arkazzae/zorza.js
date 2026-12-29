@@ -5,7 +5,6 @@
 // its own, one cell with the lamps that reach it (first-person-core.ts cullLights).
 
 import { clusterGlsl } from '../../../shaders/gl/clusters.glsl.ts';
-import { fail } from '../../core/assert.ts';
 import { COUNT_NONE, record as own, type GpuMemory } from '../../gpu/resources.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
 import { CLUSTER_THRESHOLD } from '../backend.ts';
@@ -19,8 +18,6 @@ import { writeGlTable, type GlTable } from './tables.ts';
 
 export { clusterGlsl };
 
-/** A cell's count has 12 bits and its first index 20. */
-export const GL_CLUSTER_LAMPS = 4095;
 /** The index list's capacity, as on WebGPU (cluster-lights.ts). */
 const PAIRS_PER_LIGHT = 64;
 const PAIRS_PER_CELL = 16;
@@ -31,11 +28,11 @@ function pairCapacity(lightCapacity: number): number {
   return Math.max(CLUSTER_CELLS * PAIRS_PER_CELL, lightCapacity * PAIRS_PER_LIGHT);
 }
 
-/** Texels the lights table takes behind its `records` light records: the grid, then the first-person layer's cell. */
+/**
+ * Texels the lights table takes behind its `records` light records: the grid, then the first-person layer's cell.
+ * `lightCapacity` is at most 4,095 (scene.ts), as a cell's count has 12 bits and its first index 20.
+ */
 export function glClusterTexels(lightCapacity: number, records: number): number {
-  if (lightCapacity > GL_CLUSTER_LAMPS) {
-    fail(`createScene: maxLights ${lightCapacity}: clustered lamps on WebGL 2 take at most ${GL_CLUSTER_LAMPS}; pass lightCulling: 'flat'`);
-  }
   return CLUSTER_CELLS / 4 + pairCapacity(lightCapacity) / 4 + 1 + Math.ceil(records / 4);
 }
 
