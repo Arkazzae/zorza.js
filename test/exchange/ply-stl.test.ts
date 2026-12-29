@@ -207,3 +207,17 @@ test('a mesh kept once is written where each copy stands, a mirrored one wound o
 test('a PLY header cut after `format` says that the line names none', async () => {
   await assert.rejects(importPly('ply\nformat'), /importPly: line 2: the format line names no format/);
 });
+
+test('a copy with a scale of 0 on an axis is written flat, with the flat surface\'s normals, and listed as a loss', () => {
+  const flat = (scale: [number, number, number]) => exportObj({ meshes: [{
+    ...buildMesh({ name: 'flag', positions: [0, 0, 0, 1, 0, 0, 1, 1, 0], indices: [0, 1, 2] }),
+    placements: [{ position: [0, 0, 0], rotation: [0, 0, 0, 1], scale, node: 0, instance: -1 }],
+  }] });
+  for (const [scale, normal] of [[[1, 1, 0], '0 0 1'], [[0, 1, 1], '1 0 0'], [[1, -1, 0], '0 0 -1'], [[0, 0, 1], '0 0 1']] as const) {
+    const out = flat([...scale]);
+    const normals = out.obj.match(/^vn .*/gm)!.map((line) => line.slice(3).split(' ').map((v) => Number(v) + 0).join(' '));
+    assert.deepEqual([...new Set(normals)], [normal], `scale ${scale}`);
+    assert.ok(out.losses.some((l) => l.element === "mesh 'flag'.placements"), 'the loss is listed');
+  }
+  assert.ok(!flat([1, 1, 1]).losses.some((l) => l.element.endsWith('.placements')));
+});
