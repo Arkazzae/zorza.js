@@ -10,7 +10,7 @@ const culling = await createOcclusionCulling(scene, { counters: true });
 // later: culling.stats.hidden, culling.remove()
 ```
 
-It tests against the depth of the frame it is drawing. It does not change the picture, except which of two surfaces at exactly equal depth wins.
+It tests against the depth of the frame it is drawing. It does not change the picture, except which of two surfaces at exactly equal depth wins. On the interior track, every depth sample equalled the one drawn without culling. Colour differed where faces of two instances tie and, slightly, at a few other pixels for a reason not found.
 
 ## `createOcclusionCulling`
 
