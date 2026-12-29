@@ -14,7 +14,7 @@ Each entry loads only in a page that imports it. For what a 0.8.2 project must c
 | --- | --- |
 | [Leave out what walls hide](api/occlusion.md) | WebGPU. While loading, `await createOcclusionCulling(scene)` from `zorzajs/occlusion`. Compare `engine.stats.gpuMsMean` with and without it. |
 | [Light each room by its own probes](api/probe-boxes.md) | `irradianceGrid: probeBoxes({ maxBoxes, maxProbes })` from `zorzajs/probe-boxes`. Turned boxes arrive, move and leave through `scene.updateIrradianceGrid`. |
-| [Let each room reflect itself](api/reflection-probes.md) | `await createReflectionProbes(scene, { max })` from `zorzajs/reflection-probes`, then `probes.add({ position, size, environment })`. |
+| [Let each room reflect itself](api/reflection-probes.md) | `await createReflectionProbes(scene, { max })` from `zorzajs/reflection-probes`, then `probes.add({ position, size, fade, environment })`. |
 | [Hand shadows to the lamps that matter](api/shadow-slots.md#letting-the-director-choose) | `createShadowDirector(scene, { candidates })` from `zorzajs/shadow-slots`, then `director.update(camera, dt)` each frame. |
 | [Mark what lies in a box](api/decals.md) | `await createDecals(scene, { materials })` from `zorzajs/decals`, then `decals.add({ material, position, normal, size })`. |
 | [Draw water over a bed](api/water.md) | **Experimental.** `await createWaters(scene, [{ bounds, ... }])` from `zorzajs/water` returns `{ list, remove }`. The bed and banks are your opaque geometry. Write a water's fields at any time. |
@@ -22,13 +22,13 @@ Each entry loads only in a page that imports it. For what a 0.8.2 project must c
 | [Run screen passes in order](api/shaders-and-hooks.md#screen-pass-lists) | Give the scene option `screen` a list. `scene.screen.pass(name)` has the live `params` and `enabled` of a pass. |
 | [Take ready screen passes](api/screen-effects.md) | `antialias()`, `motionBlur()` and, on WebGPU, `ambientOcclusion()` and `screenReflections()` from `zorzajs/screen-effects` return passes for that list. |
 | [Draw hands and a weapon](api/first-person.md) | **Experimental.** `await createFirstPersonLayer(scene, { visibility, fovY })` from `zorzajs/first-person`. Instances with that `visibility` are in the layer. |
-| [Cut a view at a plane](api/camera-and-views.md#clip-a-view-at-a-plane) | Set `clip: [nx, ny, nz, d]` on a `CameraView`. The view draws what has `n·p + d > 0`. |
+| [Cut a view at a plane](api/camera-and-views.md#clip-a-view-at-a-plane) | Set `clip: [nx, ny, nz, d]` on the `CameraView` of a mirror. The view draws what has `n·p + d > 0`, and its camera stands on the other side. |
 | [Make mist or flame by a function](api/volume-hooks.md) | **Experimental.** `volumeHook({ name, wgsl })` from `zorzajs/volume-hooks`. Put `hook.volume(box)` into the scene option `volumes`. |
 | [Soften a blended surface where it meets a wall](api/shaders-and-hooks.md#the-scene-behind-a-blended-surface) | Call `sceneDepthAt` in the surface hook of a blended material. A frame that draws one splits its main pass, and such statics draw one by one. |
 | [Give one value to every hook of a scene](api/shaders-and-hooks.md#values-every-hook-shares) | Declare it in `HookDesc.shared`, read `s.globals.name`, and write it with `setHookShared`. |
 | [Give one texture to every hook of a scene](api/shaders-and-hooks.md#textures-every-hook-shares) | Name it in `SceneOptions.hookShared.textures`. Each material whose hook declares the name takes it, an edit's too. |
 | [Run a compute pass](api/compute.md) | WebGPU. `await createCompute(scene, { buffers, passes })` from `zorzajs/compute`. |
-| [Meter exposure, draw a film curve](api/tone.md) | `createExposureMeter(scene, options)` and `await createFilmCurve(scene, { wgsl })` from `zorzajs/tone`. |
+| [Meter exposure, draw a film curve](api/tone.md) | `await createExposureMeter(scene, options)` and `await createFilmCurve(scene, { wgsl })` from `zorzajs/tone`. |
 | [Load packs while the game draws](api/pack-reader.md#fetchpackurl-options-from-zorzajsfetch-pack) | **Experimental.** `await fetchPack(url)` from `zorzajs/fetch-pack` downloads and inflates in a worker. |
 | [Find a route](api/navigation.md) | **Experimental.** `new RouteFinder(createNavMesh(data)).find(start, goal)` from `zorzajs/navigation`. `RouteFollower` walks a character along it. |
 | [Save a scene and open it](api/snapshot.md) | `snapshotToJson(saveScene(scene))` and `await restoreScene(engine, text, { resolve })` from `zorzajs/snapshot`. An editable scene is refused. |
