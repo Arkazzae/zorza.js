@@ -217,12 +217,22 @@ class GlSharedShadows {
     const all = [...started.values()].map((s) => s.program);
     await programsSettled(gl, programs.parallel, all, () => record.lost);
     if (record.lost) { for (const s of all) dropProgram(gl, s); return; }
+    // A failed caster can be asked for again alongside a new one. Finish every program we started
+    // so the new one can cast even if the earlier one still fails.
+    let failure: unknown;
     for (const [key, s] of started) {
       let program = programs.depth.get(key);
-      if (program === undefined) programs.depth.set(key, program = finishDepth(programs, s.program, s.hook));
-      else dropProgram(gl, s.program);
+      if (program === undefined) {
+        try {
+          programs.depth.set(key, program = finishDepth(programs, s.program, s.hook));
+        } catch (error) {
+          failure ??= error;
+          continue;
+        }
+      } else dropProgram(gl, s.program);
       for (const p of s.variants) this.depth.set(p, program);
     }
+    if (failure !== undefined) throw failure;
   }
 
   /**
