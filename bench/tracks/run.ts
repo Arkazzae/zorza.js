@@ -3,7 +3,7 @@
 //
 //   node bench/tracks/run.ts [--track city100k,interior | all] [--mode check|capture|timed|occlusion]
 //     [--backend webgpu|webgl2] [--size 1] [--width 1920 --height 1080] [--loops 3] [--occlusion 1|counters]
-//     [--fault stale|limit] [--variant hooks|edits|mirror|cutoff|fade] [--control 1] [--burst 1] [--out .shots/tracks] [--timeout 600]
+//     [--fault stale|limit] [--variant hooks|edits|mirror|cutoff|fade] [--control 1] [--burst 1] [--shadows 1] [--out .shots/tracks] [--timeout 600]
 //     [--msaa 1|4] [--scale 2/3] [--upscaler 1] [--paced 1]   (timed: settings.ts)
 //   node bench/tracks/run.ts --write-manifests
 //
@@ -62,7 +62,7 @@ async function main(): Promise<number> {
       track: { type: 'string', default: 'all' }, mode: { type: 'string', default: 'check' }, backend: { type: 'string', default: 'webgpu' },
       size: { type: 'string', default: '1' }, width: { type: 'string' }, height: { type: 'string' }, loops: { type: 'string' },
       msaa: { type: 'string' }, scale: { type: 'string' }, upscaler: { type: 'string' }, paced: { type: 'string' },
-      occlusion: { type: 'string' }, fault: { type: 'string' }, variant: { type: 'string' }, control: { type: 'string' }, burst: { type: 'string' },
+      occlusion: { type: 'string' }, fault: { type: 'string' }, variant: { type: 'string' }, control: { type: 'string' }, burst: { type: 'string' }, shadows: { type: 'string' },
       out: { type: 'string', default: join(ROOT, '.shots', 'tracks') }, timeout: { type: 'string', default: '600' },
       'write-manifests': { type: 'boolean', default: false },
     },
@@ -99,7 +99,7 @@ async function main(): Promise<number> {
     const { cdp } = chrome;
     for (const name of names) {
       const query = new URLSearchParams({ track: name, mode: values.mode, backend: values.backend, size: values.size });
-      for (const k of ['width', 'height', 'loops', 'occlusion', 'fault', 'variant', 'control', 'burst', 'msaa', 'scale', 'upscaler'] as const) if (values[k]) query.set(k, values[k]);
+      for (const k of ['width', 'height', 'loops', 'occlusion', 'fault', 'variant', 'control', 'burst', 'shadows', 'msaa', 'scale', 'upscaler'] as const) if (values[k]) query.set(k, values[k]);
       const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
       const session = (await cdp.send('Target.attachToTarget', { targetId, flatten: true })).sessionId as string;
       const evaluate = async (expression: string): Promise<any> => {

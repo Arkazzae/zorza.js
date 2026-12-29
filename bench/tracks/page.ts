@@ -163,14 +163,14 @@ async function main(): Promise<void> {
   if (mode === 'occlusion') {
     const { compareOcclusion } = await import('./compare-occlusion.ts');
     const fault = params.get('fault');
-    const result = await compareOcclusion(manifest, { ...options, occlusion: false }, fault, f => { state.frame = f; }, params.get('control') === '1', Number(params.get('burst') ?? 1));
+    const result = await compareOcclusion(manifest, { ...options, occlusion: false, shadows: params.get('shadows') === '1' }, fault, f => { state.frame = f; }, params.get('control') === '1', Number(params.get('burst') ?? 1));
     report.compare = result;
     if (fault) check('the fault is caught', result.samplesFarther > 0, result.samplesFarther);
-    else check('no depth sample differs', result.samplesFarther + result.samplesNearer + result.farther + result.nearer + result.missing === 0, result.frameHoles);
+    if (result.shadows) check('no texel of the shadow maps differs', result.shadows.differing === 0 && result.shadows.covered > 0, result.shadows);
+    if (!fault) check('no depth sample differs', result.samplesFarther + result.samplesNearer + result.farther + result.nearer + result.missing === 0, result.frameHoles);
   } else if (mode === 'timed') {
     report.timed = await timedRun(manifest, { ...options, scale: asked.scale, upscaler: asked.upscaler, msaa: asked.msaa === 1 ? 1 : undefined }, asked.msaa);
-  }
-  else if (mode === 'capture') report.capture = await captureRun(manifest, options, true);
+  } else if (mode === 'capture') report.capture = await captureRun(manifest, options, true);
   else {
     const one = await captureRun(manifest, options, false), two = await captureRun(manifest, options, false);
     const differ = one.frames.flatMap((a, i) => CHANNELS.filter(k => a[k] !== two.frames[i][k]).map(k => `${String(a.frame)}.${k}`));

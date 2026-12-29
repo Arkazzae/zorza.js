@@ -5,6 +5,7 @@
 // ?fault=stale stops rebuilding the depth pyramid after a few frames and ?fault=limit drops instances past a group's
 // first 64, to show that the comparison catches holes; a run with a fault passes only when it finds them.
 
+import { compareShadowAtlases } from '../../examples/shared/shadow-atlas.ts';
 import type { TrackManifest } from './manifest.ts';
 import { openPlayer, settle, type PlayOptions } from './player.ts';
 import type { Capture } from './capture.ts';
@@ -41,6 +42,11 @@ export interface OcclusionComparison {
   waiting: number[];
   /** Per manifest capture frame: what the counters said a few frames back. */
   counters: Record<string, unknown>[];
+  /**
+   * With PlayOptions.shadows, every compared frame's two atlases, texel by texel: the texels compared and drawn in, those
+   * that differ and the frames with such, and in how many frames the maps were not the ones before.
+   */
+  shadows?: { frames: number; texels: number; covered: number; differing: number; differingFrames: number[]; changed: number };
 }
 
 export async function compareOcclusion(
@@ -60,6 +66,7 @@ export async function compareOcclusion(
       await settle(on);
       const culling = (on.culling as unknown as { culling: { fault: { stale: boolean; limit: number } } } | null)?.culling;
       const times: number[][] = [[], []];
+      let last = -1;
       for (let f = 0; f < manifest.frames.length; f++) {
         // In a burst the frames between two compared ones are drawn without a pause, as a page that writes a video does.
         const alone = f % burst === burst - 1 || manifest.capture.includes(f);
@@ -84,6 +91,14 @@ export async function compareOcclusion(
         const b: Capture = await tap.capture(on, f);
         times[1].push(on.drawMs);
         result.waiting.push(on.culling?.stats.waiting ?? 0);
+        if (options.shadows) {
+          const d = await compareShadowAtlases(off.scene, on.scene);
+          const sum = (result.shadows ??= { frames: 0, texels: 0, covered: 0, differing: 0, differingFrames: [], changed: 0 });
+          sum.frames++; sum.texels += d.texels; sum.covered += d.covered; sum.differing += d.differing;
+          if (d.differing > 0) sum.differingFrames.push(f);
+          if (d.sum !== last) sum.changed++;
+          last = d.sum;
+        }
         if (name !== null) result.steps.push({ frame: f, name, off: [], on: [] });
         if (on.culling?.stats.suspended) result.suspended++;
         for (const step of result.steps) if (f === step.frame + 8 && on.culling) { step.hidden = on.culling.stats.hidden; step.layouts = on.culling.stats.layouts; }

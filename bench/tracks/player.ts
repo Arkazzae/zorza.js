@@ -13,6 +13,8 @@ import type { TrackManifest } from './manifest.ts';
 import { buildTrackScene, type TrackScene } from './scenes.ts';
 import { extrasOf, SHADE, type Variant } from './variants.ts';
 
+const SUN: readonly [number, number, number][] = [[0.4, -1, -0.5], [-0.3, -1, -0.4], [0.2, -1, 0.6], [-0.5, -1, 0.2]];
+
 export interface PlayOptions {
   readonly backend: 'webgpu' | 'webgl2';
   readonly size: number;
@@ -31,6 +33,11 @@ export interface PlayOptions {
   readonly chunkSize?: number;
   /** What is played besides the manifest (variants.ts). */
   readonly variant?: Variant;
+  /**
+   * Every light of the track casts, beside a sun with four cascades that turns every 30 frames: the tracks' own lights
+   * cast none. For the comparison of shadow maps.
+   */
+  readonly shadows?: boolean;
   /** GPU timestamps: timed runs only. */
   readonly timestamps?: boolean;
   /** For the pipeline audit (bench/pipelines): PostSettings.directOutput at scene build, and the load's three stages. */
@@ -95,6 +102,10 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
       };
     });
     const lights = track.lights.map((l, i) => pointLight(track.lightPositions.subarray(i * 3, i * 3 + 3), l.color, l.intensity, l.range));
+    if (options.shadows) {
+      for (let i = 0; i < lights.length; i++) lights[i] = { ...lights[i], castShadows: true };
+      lights.push({ name: 'sun', kind: 'directional', direction: SUN[0], color: [1, 1, 1], intensity: 1, castShadows: true, shadow: { cascades: 4, distance: 60 } });
+    }
     const content: SceneContent = {
       meshes: track.meshes.map((m, i) => mesh(m, meshMaterial[i])),
       textures: await Promise.all(track.textures.map(texture)),
@@ -164,6 +175,7 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
         scene.exposure = f.exposure;
         lookAt(camera, f.eye[0], f.eye[1], f.eye[2], f.target[0], f.target[1], f.target[2]);
         track.update(index, arrays);
+        if (options.shadows) scene.lights.sun.direction.set(...SUN[((index / 30) | 0) % SUN.length]);
         if (count > 0) scene.markMoved(slot, count);
         const before = performance.now();
         if (views) engine.frameViews(scene, views, f.t * 1000);
