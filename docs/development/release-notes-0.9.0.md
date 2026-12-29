@@ -1,0 +1,100 @@
+# Zorza.js 0.9.0 release notes
+
+[What changes in your project](#what-changes-in-your-project) · [Implementation and checks](status-0.9.0.md) · [Previous release](release-notes-0.8.2.md)
+
+0.9.0 is for large places with many rooms and lamps, and for building them. A level can leave out what stands behind its walls, light each room from probes of its own and hand its few shadows to the lamps near the player. You can edit, copy and save a scene while it runs, and find the pass or the object that makes a frame slow.
+
+Most of this is in new entries such as `zorzajs/occlusion` and `zorzajs/navigation`. A page that does not import an entry downloads none of its code.
+
+## What changes in your project
+
+Most 0.8.2 projects run without a change. Check these points when you upgrade.
+
+### Packs
+
+0.9.0 opens every older pack. Version 0.8 refuses three kinds of new ones:
+
+- A table of contents of 4 KiB or more is stored compressed. Pack with `--no-toc-compression`, or `compressToc: false`, for [readers before 0.9.0](../reference/pack-format.md).
+- A pack built with a [library](../reference/api/packer.md#shared-libraries) leaves its shared images there.
+- A mesh attribute in a [compact format](../reference/api/shaders-and-hooks.md#compact-attribute-formats) is stored in that format. The packer uses `unorm8x4` for attributes of two or more normalized bytes.
+
+### Pictures
+
+- **Shadows of surface hooks.** A material hook without `fn vertex` casts shadows. In 0.8 it cast none unless you asked. Set [`castShadows: false`](../reference/api/shaders-and-hooks.md) on the hook to keep the old picture.
+- **Occlusion maps.** A [separate occlusion map](../guides/materials.md#separate-occlusion-maps) is drawn. 0.8 dropped it with a warning. Pack the model again to get it.
+- **Direct output.** When you switch `engine.post.directOutput` on in a running scene, the first frames still take the HDR way while the pipelines compile.
+
+### Code
+
+- **Light hooks.** `LightHookIn` ends with [`index`, `kind` and `dist`](../reference/api/shaders-and-hooks.md). A hook that builds the struct itself must fill them.
+- **Statics with vertex attributes.** In a scene with hooks, their meshes merge like other statics. `scene.add` of a mesh whose every placement was merged needs [`SceneOptions.keepMergedSources`](../guides/migrating-to-0.8.0.md).
+- **Second UV set.** WebGL 2 refuses a material that reads a second UV set the mesh lacks, as WebGPU does.
+- **Types.** Several unions have new members, such as `AlphaMode` and `MotionDesc`. The [migration tables](../guides/migrating-to-0.8.0.md) list each one.
+
+### Physics replays
+
+Bodies no longer fall through or stay awake on uneven triangle meshes, and a hull whose origin lies outside it collides where it is drawn. A replay of a world with triangle meshes or such hulls therefore differs from 0.8.2. The replays of the other worlds are the same.
+
+### WebGL 2 on phones
+
+The 3D engine starts with [6 fragment texture units](../start/requirements.md#texture-units-on-webgl-2). 0.8.2 needed 16, so it failed on phones that offer 13. Where a material wants more maps than fit, the engine leaves some out in a fixed order and reports them once for each scene through `onError`.
+
+## Large levels
+
+- **[Occlusion culling](../reference/api/occlusion.md)** (WebGPU). `createOcclusionCulling(scene)` leaves out statics hidden behind others, tested against the depth of the frame being drawn. It pays where the GPU spends much of a frame on hidden statics, as in a building. Elsewhere its passes cost more than they save, so compare `engine.stats.gpuMsMean` with and without it.
+- **[Size and distance cutoffs](../reference/api/scene-options.md).** Small and far statics stop drawing at limits you set, and `fade: true` dissolves them instead of cutting. Culling walks a hierarchy, so a frame no longer visits every static.
+- **[Scene edits](../guides/world-streaming-and-edits.md).** An edit can add materials with hooks, typed textures and view targets, meshes with vertex attributes, and glass or volume-faded statics. Publishing a large edit is cut into slices with a time budget.
+- **[Packs for many zones](../reference/api/packer.md#shared-libraries).** Several packs share textures through a library. [`zorzajs/fetch-pack`](../reference/api/pack-reader.md) reads and inflates packs in a worker while the game draws.
+- **[Dense meshes](../reference/api/cluster-lod.md).** Cluster meshes load their detail group by group, and `shadowError` lets them cast from a coarser cut.
+- **[Views](../guides/views-portals-and-temporal.md).** `CameraView.clip` cuts a view at a plane, so a mirror or a door shows nothing that stands before it. A prepared view can change its mask without losing its history.
+
+## Light
+
+- **[Probe boxes](../reference/api/probe-boxes.md).** One box of irradiance probes for each room, turned any way, arriving and leaving with the zones of a level. They also light particles.
+- **[Moving shadows between lamps](../reference/api/shadow-slots.md).** `createShadowDirector` chooses which of your lamps cast, by distance, view, brightness and a priority of yours, and fades each change.
+- **[Area lights, IES profiles and projected pictures](../reference/api/lights.md)**, from `zorzajs/lights`.
+- **[Global illumination on the GPU](../reference/api/gi-gpu.md)** (WebGPU, experimental). A path tracer, a lightmap bake with filtering and seam blending, and probe updates in bounded batches.
+- **[Captured environments](../guides/captured-environments.md) and [backgrounds](../guides/backgrounds.md).** Reflections can show the scene itself. The sky you see can be an image, a turning panorama or a hook, apart from the environment that lights the scene.
+- **[Volumes](../reference/api/volumes-and-atmosphere.md).** Lamps cast shadows inside a box, and a box takes its own ambient colour and its own choice of lights. You can add a box to a running scene. With [`volumeHook`](../reference/api/volume-hooks.md) a WGSL function gives the medium: flames, veils, moving mist.
+
+## Materials and shaders
+
+- **[Material lobes](../guides/materials.md).** Sheen, anisotropy, iridescence and diffuse roughness from glTF, on both backends.
+- **[Surfaces on surfaces](../guides/materials.md#paint-and-stamps-that-lie-on-a-surface)** (experimental). `depthBias`, `depthTest`, `depthWrite` and the alpha modes `'multiply'` and `'premultiplied'`.
+- **[Decals](../guides/decals.md).** `createDecals` marks whatever lies in a box, across edges and pipes, from a fixed pool while the game runs.
+- **[3D and array textures](../reference/api/texels.md)** for hooks and screen passes. A picture can be [compressed into blocks](../guides/assets-and-packs.md) as it loads.
+- **[Surface hooks](../reference/api/shaders-and-hooks.md)** can write the ambient and reflected light, hand two values to the light function and read compact attributes.
+- **[Compute passes](../guides/compute.md)** (WebGPU) over buffers and 3D textures that hooks and particles read.
+- **[Live materials](../guides/materials.md#change-a-material-while-the-game-runs).** Colour, alpha, metallic and roughness change while the scene runs, and the [variants](../reference/api/variants.md) of an imported model switch object by object.
+
+## The picture
+
+- **[Temporal upscaling](../guides/post-processing-and-quality.md#temporal-upscaling-webgpu)** (WebGPU). The scene is drawn below the canvas size and rebuilt from several frames. Each canvas view keeps its own history.
+- **[Lists of screen passes](../reference/api/shaders-and-hooks.md#screen-pass-lists).** Passes read each other, the depth, the picture before the volumes and their own last frame. [Antialiasing and motion blur](../reference/api/screen-effects.md) are ready to use.
+- **[Exposure and tone curve](../reference/api/tone.md).** Meter by the middle of the picture, and draw your own film curve.
+- **[Video textures](../reference/api/video.md) and [reading pixels back](../reference/api/readback.md)**, on both backends.
+- **[Single settings of a tier](../guides/post-processing-and-quality.md#single-settings-of-a-tier).** `createEngine({ knobs })` keeps `low` and changes one value of it.
+
+## Characters, simulation and sound
+
+- **[Route finding](../guides/navigation.md)** over a prepared mesh, with doors, one-way links and areas of different cost. The same calls give the same route on every machine.
+- **[Animation](../guides/animation.md).** Directional 2D blends, clips that hold differences, glTF animation pointers, and fewer poses for characters that are small on screen.
+- **[Cloth](../guides/cloth.md).** Curtains, flags and coats with pins, wind and colliders.
+- **[Particles](../guides/particles.md)** take lamps and probes, and appear in every camera view.
+- **[Digging](../guides/world-streaming-and-edits.md#digging-marching-cubes-chunks).** `zorzajs/marching-cubes` turns a field into a surface that the game changes.
+- **[Sound in rooms](../guides/audio.md#sound-in-rooms).** Up to eight reverbs with a send for each sound, a distance curve, a low-pass, and your answer to what is blocked.
+
+## Tools for building
+
+- **[Editing](../guides/editing.md).** Rectangle selection, outlines and a transform gizmo. [Prefabs](../reference/api/prefabs.md) copy a group, and [snapshots](../guides/saving-scenes.md) save a scene as JSON and open it again.
+- **[Developer tools](../reference/api/devtools.md).** A timeline of frames, one frame draw by draw, who holds the GPU memory, a shader inspector and views of overdraw or light counts. The advisor [tries your switches one at a time](../guides/find-what-makes-a-frame-slow.md) and reports what each one saves.
+- **[Files](../reference/api/exchange.md).** Export glTF, and read or write OBJ, PLY and STL. [Text, SVG paths and rounded boxes](../guides/geometry-in-code.md) become meshes. `zorzajs analyze` says where the bytes of an asset go, and `zorzajs fbx` converts static FBX models.
+- **[Interfaces](../guides/menus.md).** Menus, layout and localisation in `zorzajs/ui`, and [HTML elements that stand in the scene](../guides/html-in-the-scene.md).
+- **[Cameras](../reference/api/controls.md).** Flight, map and arcball controls, and a stereo pair.
+
+## Known limits
+
+- **Devices.** We have no phone, no Apple GPU and no Safari to test on. ASTC compression in the browser is untested on hardware that samples it.
+- **WebGPU only.** Occlusion culling, temporal upscaling, compute passes and the GPU bake have no WebGL 2 version.
+- **Experimental parts.** Their pages open with a warning. Names, defaults and pictures may change in a later minor release.
+- **Water** is still flat: it draws no waterfall and no displaced wave.
