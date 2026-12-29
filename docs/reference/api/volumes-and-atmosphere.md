@@ -76,7 +76,7 @@ A bad descriptor throws `EngineError` when the scene is built:
 The volume pass stops each ray at opaque surfaces. It lights the medium with the ambient cube and the first directional light, and applies the scene's HDR fog.
 
 - `receiveShadows: true` adds the first directional light's cascades.
-- `localLights: true` adds point and spot lights: clustered on WebGPU, a flat list elsewhere.
+- `localLights: true` adds point and spot lights. With light clusters, each sample walks only its cluster's lamps, on both backends. Without them it walks every light of the list. Clusters start by themselves from 12 lamps (`SceneOptions.lightCulling`).
 - `glass: true` carries the volume through refracting glass. It needs exact glass (`opaqueColor: 'exact'`), an HDR target and enough samplers.
 - `volumeFade: true` on a blended material or a particle kind fades and scatters it through the volume in front of it.
 
