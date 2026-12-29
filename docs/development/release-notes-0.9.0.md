@@ -76,6 +76,17 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **[Interfaces](../guides/menus.md).** Menus, layout and localisation in `zorzajs/ui`, and [HTML elements that stand in the scene](../guides/html-in-the-scene.md).
 - **[Cameras](../reference/api/controls.md).** Flight, map and arcball controls, and a stereo pair.
 
+## Size
+
+With all of the above, a page that uses none of it downloads less than before. These are the scripts a page needs up to its first frame, built with Vite and compressed with Brotli:
+
+| Page | 0.8.2 | 0.9.0 |
+| --- | --- | --- |
+| A 3D scene on WebGPU | 132.1 kB | 127.3 kB |
+| A 3D scene on WebGL 2 | 116.0 kB | 112.3 kB |
+| 2D sprites on WebGPU | 21.2 kB | 21.1 kB |
+| 2D sprites on WebGL 2 | 19.9 kB | 19.8 kB |
+
 ## Known limits
 
 - **Devices.** The checks of this release ran on one NVIDIA card under Linux. Single pages, ASTC compression among them, also ran on an Apple M5 in Chrome. Phones and Safari are untested.
