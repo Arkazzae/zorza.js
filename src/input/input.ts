@@ -344,6 +344,8 @@ export function createInput(options: InputOptions = {}): Input {
   let lockEventAfterRejection = false;
   let unadjustedRefused = false;
   let rectLeft = 0, rectTop = 0, rectW = options.width ?? 0, rectH = options.height ?? 0, rectDpr = 1;
+  // The element's own pixels in a pixel of the page: 1 unless a transform or zoom scales it.
+  let perPageX = 1, perPageY = 1;
   let ro: ResizeObserverLike | null = null;
 
   const unadjustedOptions = { unadjustedMovement: true };
@@ -446,8 +448,8 @@ export function createInput(options: InputOptions = {}): Input {
   function fillPointer(e: PointerEventLike): Float32Array {
     const s = clearScratch(q);
     s[P_TYPE] = pointerTypeCode(e.pointerType);
-    s[P_X] = e.clientX - rectLeft;
-    s[P_Y] = e.clientY - rectTop;
+    s[P_X] = (e.clientX - rectLeft) * perPageX;
+    s[P_Y] = (e.clientY - rectTop) * perPageY;
     s[P_BUTTONS] = buttonsToMask(e.buttons | 0);
     s[P_BUTTON] = e.button | 0;
     s[P_PRESSURE] = e.pressure ?? 0;
@@ -488,7 +490,7 @@ export function createInput(options: InputOptions = {}): Input {
       for (let i = 0; i < n - 1; i++) {
         const c = list[i];
         const s = clearScratch(q);
-        s[0] = c.clientX - rectLeft; s[1] = c.clientY - rectTop; s[2] = c.pressure ?? 0;
+        s[0] = (c.clientX - rectLeft) * perPageX; s[1] = (c.clientY - rectTop) * perPageY; s[2] = c.pressure ?? 0;
         push(q, EV_PTR_SAMPLE, e.pointerId, c.timeStamp, 3);
       }
     }
@@ -618,7 +620,15 @@ export function createInput(options: InputOptions = {}): Input {
     let w = rectW, h = rectH;
     if (element) {
       const r = element.getBoundingClientRect();
-      rectLeft = r.left; rectTop = r.top; w = r.width; h = r.height;
+      const { offsetWidth, offsetHeight, clientWidth = offsetWidth, clientHeight = offsetHeight } = element;
+      // A scale changes the rectangle, not the element's own sizes. Less than a pixel between them is their rounding.
+      perPageX = offsetWidth !== undefined && r.width > 0 && Math.abs(r.width - offsetWidth) >= 1 ? offsetWidth / r.width : 1;
+      perPageY = offsetHeight !== undefined && r.height > 0 && Math.abs(r.height - offsetHeight) >= 1 ? offsetHeight / r.height : 1;
+      // Positions and sizes start inside the border. An unscaled element keeps the fraction its rectangle has.
+      rectLeft = r.left + (element.clientLeft ?? 0) / perPageX;
+      rectTop = r.top + (element.clientTop ?? 0) / perPageY;
+      w = perPageX !== 1 ? clientWidth! : offsetWidth === undefined ? r.width : Math.max(0, r.width - (offsetWidth - clientWidth!));
+      h = perPageY !== 1 ? clientHeight! : offsetHeight === undefined ? r.height : Math.max(0, r.height - (offsetHeight - clientHeight!));
     }
     if (w !== rectW || h !== rectH || dpr !== rectDpr) {
       rectW = w; rectH = h; rectDpr = dpr;

@@ -17,6 +17,13 @@ export interface StyleLike {
 
 export interface ElementLike extends ListenerTarget {
   getBoundingClientRect(): RectLike;
+  /** The element's own sizes, which a transform or zoom of the page does not change; clientLeft and clientTop are its border. */
+  readonly clientWidth?: number;
+  readonly clientHeight?: number;
+  readonly offsetWidth?: number;
+  readonly offsetHeight?: number;
+  readonly clientLeft?: number;
+  readonly clientTop?: number;
   setPointerCapture?(pointerId: number): void;
   releasePointerCapture?(pointerId: number): void;
   requestPointerLock?(options?: { unadjustedMovement?: boolean }): Promise<void> | void;
