@@ -28,8 +28,11 @@ const codeBytes = (): number => {
   return code.code_and_metadata_size + code.bytecode_and_metadata_size;
 };
 
-/** Observer windows a loop the observer cannot settle on runs at least, however few its 3 s of CPU time fit. */
-const UNSETTLED_WINDOWS = 12;
+/**
+ * Observer windows that run unless two clean ones come first, however few fit in the 3 s of CPU time. Four were too few
+ * for the Linux runner: the frame with a water filled the time with them, and the last still held 2.4 kB of V8's own.
+ */
+const LEAST_WINDOWS = 12;
 
 export async function checkExactHeap(name: string, run: RunFrames, frames?: number, observerLimit: number | null | 'empty' = 0.01): Promise<void> {
   // V8, which compiles on this thread in these probes, tiers a function up at a point fixed by how far the loop has
@@ -39,7 +42,7 @@ export async function checkExactHeap(name: string, run: RunFrames, frames?: numb
   // the deadline: the pose probe without inlining still allocates after 32 of its short windows, of which a fast
   // machine fits some 280.
   const measured = measureFrameAllocations(run, typeof observerLimit === 'number' ? observerLimit : 0.01,
-    { settleMs: 3000, frames, matchEmptyWindow: observerLimit === 'empty', windows: observerLimit === null ? UNSETTLED_WINDOWS : 4 });
+    { settleMs: 3000, frames, matchEmptyWindow: observerLimit === 'empty', windows: LEAST_WINDOWS });
   if (observerLimit === 'empty') assert.ok(measured.settled, `${name}: heap growth differs from empty windows or GC ran`);
   else if (observerLimit !== null) assert.ok(measured.settled, `${name}: global heap grew ${measured.perFrame} B/frame`);
   await sampleExactly(name, run, { observerInclusiveBPerFrame: measured.perFrame, observerWindows: measured.windows }, 4);
