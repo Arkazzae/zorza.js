@@ -88,10 +88,10 @@ const SLICE_MS = 8;
  */
 let turn: Promise<unknown> = Promise.resolve(), sliceStart = 0;
 
-function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean, of?: { init?: RequestInit }): Promise<Uint8Array> {
+function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean, init?: RequestInit): Promise<Uint8Array> {
   const done = turn.then(async () => {
     // A pack given up by the signal of its request leaves the line to the next one.
-    of?.init?.signal?.throwIfAborted();
+    init?.signal?.throwIfAborted();
     if (performance.now() - sliceStart > SLICE_MS && globalThis.document?.hidden === false) {
       // A task of its own, after which the page has had its turn to draw.
       await new Promise((resume) => setTimeout(resume));
@@ -220,7 +220,7 @@ export async function openPackStream(stream: ReadableStream<Uint8Array>, options
     const finishSection = (i: number, stored: Uint8Array): void => {
       const s = (toc as PackToc).sections[i];
       completeSections = i + 1;
-      const p = decodeSection(s, stored, verify, options as { init?: RequestInit }).then(
+      const p = decodeSection(s, stored, verify, (options as { init?: RequestInit }).init).then(
         (bytes) => {
           if (!released.has(i)) sections[i].resolve(bytes);
           options.onSection?.(i, bytes);
@@ -818,16 +818,17 @@ export class Pack {
     for (let i = 0; i < all.length; i++) {
       if (!Number.isFinite(all[i])) throw new PackError(`pack: skeleton '${s.name}' has a non-finite value`);
     }
+    const n = s.jointCount, part = (at: number, size: number): Float32Array => all.subarray(at, at + size);
     return {
       name: s.name,
-      jointCount: s.jointCount,
+      jointCount: n,
       names: s.names,
       parents: Int16Array.from(s.parents),
-      rootMatrix: all.subarray(l.rootMatrix, l.rootMatrix + 16),
-      inverseBind: all.subarray(l.inverseBind, l.inverseBind + 16 * s.jointCount),
-      restTranslation: all.subarray(l.restTranslation, l.restTranslation + 3 * s.jointCount),
-      restRotation: all.subarray(l.restRotation, l.restRotation + 4 * s.jointCount),
-      restScale: all.subarray(l.restScale, l.restScale + 3 * s.jointCount),
+      rootMatrix: part(l.rootMatrix, 16),
+      inverseBind: part(l.inverseBind, 16 * n),
+      restTranslation: part(l.restTranslation, 3 * n),
+      restRotation: part(l.restRotation, 4 * n),
+      restScale: part(l.restScale, 3 * n),
       ...(s.morphWeights ? { morphWeights: Float32Array.from(s.morphWeights) } : {}),
     };
   }
