@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type SceneContent, type SceneOptions } from '../../src/index.ts';
 import { ambientOcclusion, screenReflections } from '../../src/screen-effects/index.ts';
+import { createWaters } from '../../src/water/index.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 const quad = (name: string, material: number, z: number) => buildMesh({
@@ -69,6 +70,7 @@ async function frame(fake: ReturnType<typeof installFakeWebGpu>, msaa: 1 | undef
   const camera = engine.createCamera();
   lookAt(camera, 0, 1, 4, 0, 0.5, 0);
   const scene = await engine.createScene(content(), options);
+  await createWaters(scene, [{ bounds: [-2, -2, 2, 2], height: 0.1 }]);
   scene.add('pane', { position: [0.5, 0, 1] });
   scene.add('glass', { position: [-0.5, 0, 1] });
   scene.add('stone', { position: [0, 0, -0.5] });
@@ -109,6 +111,7 @@ for (const [msaa, samples] of [[1, 1], [undefined, 4]] as const) {
         assert.ok(b.some((c) => part.test(c)), `${part} in ${b.join(' | ')}`);
       }
       assert.ok(rest.some((c) => /volume/i.test(c)), rest.join(' | '));
+      assert.ok(rest.some((c) => /^water: draw/.test(c)), rest.join(' | '));
       assert.deepEqual(rest, after(split, 'forward A'));
       // The sky and the opaque lines move from part A to the pass after the effects; nothing else changes place.
       assert.deepEqual(draws(effects, ['forward A', 'forward after effects']), draws(split, ['forward A']));
