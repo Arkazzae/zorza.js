@@ -467,7 +467,8 @@ interface SharedTarget {
  * a value set while an edit prepares is kept.
  */
 export class SharedValues {
-  private readonly names = new Map<string, SharedTarget[]>();
+  /** Every declared name and where it lies; view-values.ts reads them to put a view's values back. */
+  readonly names = new Map<string, SharedTarget[]>();
   private readonly blocks: { readonly id: number; readonly values: Float32Array }[] = [];
   private top = 0;
 
@@ -520,7 +521,7 @@ export class SharedValues {
     }
   }
 
-  private check(where: string, name: string, value: number | ArrayLike<number>): void {
+  check(where: string, name: string, value: number | ArrayLike<number>): void {
     const targets = this.names.get(name);
     if (targets === undefined) fail(`${where}: no hook of the scene declares a shared value '${name}'`);
     const { type, width } = targets[0].param;

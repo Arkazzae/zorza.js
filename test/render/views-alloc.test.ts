@@ -15,6 +15,12 @@ test('WebGPU temporal views allocate nothing per frame beyond the same views wit
   assert.equal(result.status, 0, result.stderr);
 });
 
+test('a view\'s own values allocate nothing per frame', async t => {
+  const result = await runProbe([fileURLToPath(new URL('./view-values-alloc-probe.ts', import.meta.url))]);
+  t.diagnostic(result.stdout.trim());
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test('negative growth invalidates the allocation baseline until two fresh clean windows', t => {
   // Two reads outside the windows, then four before/after pairs. The second window loses memory.
   const reads = [0, 0, 100, 102, 102, 80, 80, 84, 84, 90];
