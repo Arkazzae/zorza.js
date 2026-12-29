@@ -84,13 +84,56 @@ interface MaskProgram {
   readonly hook: number;
 }
 
+/**
+ * What every outline of a scene draws with: linked for the first one and the scene's from then on, so that making and
+ * destroying outlines links and allocates nothing new.
+ */
+interface Kept {
+  readonly screens: readonly Screen[];
+  readonly vao: WebGLVertexArrayObject;
+  /** Stands in for a material without a base colour texture. Made at load: making a texture binds it to a unit in use. */
+  readonly white: WebGLTexture;
+  /** Depth programs by what differs in their text (culling is state): shared by keys, deleted with the scene. */
+  readonly linked: Map<number, GlDepthProgram>;
+}
+
+/** By the scene's memory scope, which owns all of it. */
+const keptBy = new WeakMap<GpuMemory, Kept>();
+
+const holder = (record: Gl, destroy: () => void): OwnedGpuObject & { readonly gl: WebGL2RenderingContext; readonly label: string } =>
+  ({ gl: record.gl, label: 'outline', destroy: () => { if (!record.lost) destroy(); } });
+
+function makeKept(record: Gl, mem: GpuMemory): Kept {
+  const gl = record.gl;
+  const white = createGlTexture(record, mem, { label: 'outline white', width: 1, height: 1, internalFormat: gl.RGBA8, bytesPerTexel: 4 });
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+  const screens: Screen[] = [];
+  for (const fragment of [OUTLINE_ID_GLSL, OUTLINE_ROW_GLSL, OUTLINE_GLSL]) {
+    const program = finishProgram(gl, startProgram(gl, 'outline', OUTLINE_VERTEX_GLSL, fragment));
+    own(mem, holder(record, () => gl.deleteProgram(program)), COUNT_NONE, 0);
+    const at = new Map<string, WebGLUniformLocation>();
+    for (const name of ['setId', 'info', 'margin', 'origin', 'line[0]', 'tint[0]', 'ids', 'maskDepth', 'sceneDepth', 'rows']) {
+      const location = gl.getUniformLocation(program, name);
+      if (location !== null) at.set(name, location);
+    }
+    gl.useProgram(program);
+    for (const [name, unit] of [['ids', 0], ['maskDepth', 1], ['sceneDepth', 2], ['rows', 1]] as const) {
+      const location = at.get(name);
+      if (location !== undefined) gl.uniform1i(location, unit);
+    }
+    screens.push({ program, at });
+  }
+  const vao = gl.createVertexArray() ?? fail('outline: WebGL could not create a vertex array (context lost?)');
+  own(mem, holder(record, () => gl.deleteVertexArray(vao)), COUNT_NONE, 0);
+  gl.useProgram(null);
+  return { screens, vao, white: white.handle, linked: new Map() };
+}
+
 const ALL_PLANES = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
 const NO_EYE = new Float64Array(6);
 
 class Outline implements GlOutline {
   private readonly programs = new Map<number, MaskProgram>();
-  /** Depth programs by what differs in their text (culling is state): shared by keys, deleted with the pass. */
-  private readonly linked = new Map<number, GlDepthProgram>();
   private readonly draws = new OutlineDraws();
   private views = new WeakMap<object, ViewState>();
   private readonly states = new Set<ViewState>();
@@ -99,14 +142,11 @@ class Outline implements GlOutline {
   private staticsVersion = 0;
   private readonly staticSlots = new Map<number, number>();
   private readonly reported = new Set<number>();
-  private readonly screens: Screen[] = [];
   private readonly clearZero = new Float32Array(4);
   private readonly margin = new Float32Array(4);
   private readonly setIds = Float32Array.from({ length: MAX_OUTLINE_SETS }, (_, i) => (i + 1) / 255);
-  private vao: WebGLVertexArrayObject | null = null;
   private destroyed = false;
-  /** Stands in for a material without a base colour texture. Made at load: making a texture binds it to a unit in use. */
-  private readonly white: WebGLTexture;
+  private readonly kept: Kept;
 
   private readonly host: GlOutlineHost;
   private readonly scene: GlRenderScene;
@@ -115,34 +155,9 @@ class Outline implements GlOutline {
 
   constructor(host: GlOutlineHost, scene: GlRenderScene, model: OutlineModel, content: OutlineContent) {
     this.host = host; this.scene = scene; this.model = model; this.content = content;
-    const gl = host.record.gl, mem = scene.mem;
-    const white = createGlTexture(host.record, mem, { label: 'outline white', width: 1, height: 1, internalFormat: gl.RGBA8, bytesPerTexel: 4 });
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
-    this.white = white.handle;
-    for (const fragment of [OUTLINE_ID_GLSL, OUTLINE_ROW_GLSL, OUTLINE_GLSL]) {
-      const program = finishProgram(gl, startProgram(gl, 'outline', OUTLINE_VERTEX_GLSL, fragment));
-      own(mem, this.holder(() => gl.deleteProgram(program)), COUNT_NONE, 0);
-      const at = new Map<string, WebGLUniformLocation>();
-      for (const name of ['setId', 'info', 'margin', 'origin', 'line[0]', 'tint[0]', 'ids', 'maskDepth', 'sceneDepth', 'rows']) {
-        const location = gl.getUniformLocation(program, name);
-        if (location !== null) at.set(name, location);
-      }
-      gl.useProgram(program);
-      for (const [name, unit] of [['ids', 0], ['maskDepth', 1], ['sceneDepth', 2], ['rows', 1]] as const) {
-        const location = at.get(name);
-        if (location !== undefined) gl.uniform1i(location, unit);
-      }
-      this.screens.push({ program, at });
-    }
-    this.vao = gl.createVertexArray() ?? fail('outline: WebGL could not create a vertex array (context lost?)');
-    const vao = this.vao;
-    own(mem, this.holder(() => gl.deleteVertexArray(vao)), COUNT_NONE, 0);
-    gl.useProgram(null);
-  }
-
-  private holder(destroy: () => void): OwnedGpuObject & { readonly gl: WebGL2RenderingContext; readonly label: string } {
-    const record = this.host.record;
-    return { gl: record.gl, label: 'outline', destroy: () => { if (!record.lost) destroy(); } };
+    let kept = keptBy.get(scene.mem);
+    if (kept === undefined) keptBy.set(scene.mem, kept = makeKept(host.record, scene.mem));
+    this.kept = kept;
   }
 
   private get features(): FeatureTable {
@@ -175,12 +190,12 @@ class Outline implements GlOutline {
         skinned: (key & KEY_SKINNED) !== 0, stretch: (key & KEY_STRETCH) !== 0, mask: (key & KEY_MASK) !== 0, morph: (key & KEY_MORPH) !== 0,
       };
       const text = (key & (KEY_SKINNED | KEY_STRETCH | KEY_MASK | KEY_MORPH)) + (hook !== null ? hook.id * KEY_HOOK : 0);
-      let depth = this.linked.get(text);
+      let depth = this.kept.linked.get(text);
       if (depth === undefined) {
         depth = finishDepth(programs, startDepth(programs, options, hook), hook);
-        this.linked.set(text, depth);
+        this.kept.linked.set(text, depth);
         const program = depth.program;
-        own(scene.mem, this.holder(() => gl.deleteProgram(program)), COUNT_NONE, 0);
+        own(scene.mem, holder(this.host.record, () => gl.deleteProgram(program)), COUNT_NONE, 0);
       }
       this.programs.set(key, { depth, hook: hook === null ? 0 : hook.id });
     }
@@ -194,7 +209,7 @@ class Outline implements GlOutline {
     this.sync();
     const mem = this.scene.mem;
     for (let i = 0; i < 2; i++) { const t = this.order[i]; if (t !== null) release(mem, t.texture); this.order[i] = null; }
-    // The programs and the vertex array stay with the scene's scope: a later outline links its own.
+    // The programs, the vertex array and the white texture stay with the scene (Kept).
   }
 
   private releaseStatics(): void {
@@ -282,7 +297,7 @@ class Outline implements GlOutline {
     };
     const framebuffer = (color: GlTexture | null, stencil: GlTexture | null, only: GlTexture | null = null): WebGLFramebuffer => {
       const fb = gl.createFramebuffer() ?? fail('outline: WebGL could not create a framebuffer (context lost?)');
-      framebuffers.push(own(mem, this.holder(() => gl.deleteFramebuffer(fb)), COUNT_NONE, 0));
+      framebuffers.push(own(mem, holder(this.host.record, () => gl.deleteFramebuffer(fb)), COUNT_NONE, 0));
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
       if (color !== null) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color.handle, 0);
       else gl.drawBuffers([gl.NONE]);
@@ -367,8 +382,8 @@ class Outline implements GlOutline {
     gl.depthMask(false);
 
     // The stencil's numbers as a texture.
-    const ids = this.screens[0], rows = this.screens[1], final = this.screens[2];
-    gl.bindVertexArray(this.vao);
+    const ids = this.kept.screens[0], rows = this.kept.screens[1], final = this.kept.screens[2];
+    gl.bindVertexArray(this.kept.vao);
     gl.bindFramebuffer(gl.FRAMEBUFFER, v.ids);
     gl.clearBufferfv(gl.COLOR, 0, this.clearZero);
     gl.useProgram(ids.program);
@@ -485,8 +500,8 @@ class Outline implements GlOutline {
       }
       const group = groups[d[o + D_BIND_GROUP]];
       // A material without a base colour texture keeps the alpha test's sample opaque (a white texel).
-      this.bindTexture(UNIT_BASE, group.base !== null ? group.base.handle : this.white, group.sampler);
-      for (let t = 0; t < group.hookTextures.length; t++) this.bindTexture(UNIT_HOOK_TEXTURES + t, group.hookTextures[t]?.handle ?? this.white, group.sampler, group.hookTextures[t]?.target);
+      this.bindTexture(UNIT_BASE, group.base !== null ? group.base.handle : this.kept.white, group.sampler);
+      for (let t = 0; t < group.hookTextures.length; t++) this.bindTexture(UNIT_HOOK_TEXTURES + t, group.hookTextures[t]?.handle ?? this.kept.white, group.sampler, group.hookTextures[t]?.target);
       const l = g.layout[geo], f = g.indexFormat[geo], vao = (stream * 2 + l) * 2 + f;
       bindVao(scene, gl, programs.layouts, l, f, stream);
       const base = g.baseVertex[geo];
