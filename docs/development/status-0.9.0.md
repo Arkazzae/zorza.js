@@ -198,7 +198,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 
 | Item | Priority | State | Proof or gap |
 | --- | --- | --- | --- |
-| C1-1 Cluster motion and depth under reconstruction | A | partial | [Cluster draws](../../src/render/cluster-draws.ts) feed the velocity pass; no level switch at 50% scale is tested. |
+| C1-1 Cluster motion and depth under reconstruction | A | done | Motion and silhouettes hold across level switches at half scale: 11 of 11 on [a check page](../../examples/cluster-motion-check/main.ts), both backends. |
 | C1-2 Streaming by group | A | partial | [The stream](../../src/cluster-lod/stream.ts) switches whole levels; there is no resident group table. |
 | C1-3 100 million triangles and terrain | A | partial | [0.8.0 records](cluster-gi-0.8.0.md) are preliminary and need a repeat. |
 
@@ -215,7 +215,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | V2-3 Screen-rectangle test | independent | done | Every cell under the box's rectangle is read in [the shader](../../shaders/occlusion.wgsl.ts); boxes at the near plane stay visible. |
 | V2-4 Occluder admission | independent | done | Only solid stock draws occlude; masks are tested, and hooked, glass and morphed draws keep the ordinary way ([tests](../../test/render/occlusion.test.ts)). |
 | V2-5 Fault tests | independent | done | Door, removed wall, cuts, split views and resize are byte-equal on [the page](../../examples/occlusion-check/main.ts); stale depth and overflow are caught. |
-| V3-1 Cone culling | independent | absent | No cones in [cluster draws](../../src/render/cluster-draws.ts). |
+| V3-1 Cone culling | independent | done | Measured and not adopted: 17% fewer triangles, 3% GPU time, more CPU time ([record](experiments/cone-culling.md)). |
 | V3-2 HLOD | independent | absent | No district proxies in [`src/cluster-lod`](../../src/cluster-lod/visibility.ts). |
 | V3-3 Shadow LOD | independent | in review | A coarser caster cut is on a branch and keeps the picture; its whole-frame time is not measured yet. |
 | V3-4 Rooms, portals and terrain | independent | absent | No connectivity or horizon test ([plan](plan-0.9.0.md#v3-conditional-work-for-large-scenes)). |
@@ -272,28 +272,28 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G7 Occlusion culling beside a planar mirror | addition | done | Canvas views are culled, with their masks; views into textures are drawn whole ([reference](../reference/api/occlusion.md), [page](../../examples/occlusion-check/main.ts)). |
 | G8 One stream for hooks that share attributes | addition | done | [Streams](../../src/render/hook-streams.ts) are shared by attributes and formats: three hooks took 734 kB, now 245 kB, or 82 kB compact. |
 | G9 Merge statics that have vertex attributes | addition | absent | [Static merging](../../src/render/static-merge.ts) leaves them out. |
-| G10 Materials and textures shared between packs | addition | absent | [Each pack](../../src/pack/build.ts) holds its own. |
-| G11 Statics with light masks in a pack | addition | absent | [A pack](../../src/pack/build.ts) has no light mask, shadow or visibility field for a static. |
-| G12 Irradiance grids that move | addition | absent | [At most four](../../src/render/irradiance-grid.ts), with bounds fixed for the scene's life. |
+| G10 Materials and textures shared between packs | addition | done | Packs share textures through [a library pack](../reference/api/packer.md#shared-libraries); `joinLevels` keeps one copy for a scene made at once. |
+| G11 Statics with light masks in a pack | addition | done | A static in [a pack](../reference/api/packer.md) carries its light mask, shadow flag, visibility bits and edit group, on shared meshes too. |
+| G12 Irradiance grids that move | addition | partial | A grid moves with new `bounds` in an update; many turned boxes, one for each room, are in work. |
 | G13 Vertex attributes in scene edits | addition | absent | [Edits](../../src/render/edit-webgpu.ts) refuse such meshes, in added and replaced ones. |
 | G15 Change a view's mask and keep its history | addition | done | [`ViewList.setMask`](../reference/api/camera-and-views.md) changes a prepared view's mask and keeps its targets and history, checked on [a GPU page](../../examples/view-mask-check/main.ts). |
 | G16 `editable` in the type of scene textures | addition | done | [`SceneContent.textures`](../../src/scene-contract/content-types.ts) names it, with [a test](../../test/scene/edits.test.ts). |
 | G17 Occlusion culling of hooked statics and editable scenes | addition | done | Statics with surface and light hooks, and statics of editable scenes, are culled on [a page](../../examples/occlusion-check/main.ts) and [the tracks](measurement-tracks.md). Vertex hooks, custom material shaders and morphed meshes are not. |
 | G18 Upscaling of a canvas view | addition | done | Each canvas view gets [an instance of its own](../reference/api/upscale.md) with its history; `upscale: false` leaves one out, and `Upscaler.view` says what each does. Checked on [the page](../../examples/upscale-check/main.ts). |
 | G19 A smaller directory in packs | addition | absent | [The packer](../../src/pack/build.ts) stores it as plain JSON, about 2 kB a model: 19% of one game's packs. |
-| G20 Shadows of materials with a surface hook | addition | absent | [A hook](../../src/render/hooks.ts) without `castShadows` takes its meshes out of every shadow map without a word. |
+| G20 Shadows of materials with a surface hook | addition | done | A hook without `fn vertex` casts the shadows of its meshes by default: [check page](../../examples/hook-shadow-check/main.ts). |
 | G21 Near plane and biases of a live shadow | addition | done | [`light.set`](../reference/api/shadow-slots.md) takes `near`, the two biases and `moveThreshold` of a light with a shadow, checked on [a GPU page](../../examples/shadow-slots-check/main.ts). |
 | G22 Unpacking off the page's thread | addition | absent | [The reader](../../src/asset/pack-reader.ts) unpacks on the caller's thread, up to 0.3 s at a time for 88 MB. |
 | G23 Edit slices of merged statics | addition | absent | [Merging](../../src/render/static-merge.ts) makes one slice of 50 to 200 ms where the budget is 2 ms. |
-| G24 Dynamic resolution while a level loads | addition | absent | Seen once: [the controller](../../src/render/post-dynres.ts) fell to its lower limit during uploads and stayed there. |
-| G25 A tier with single settings changed | addition | absent | [`createEngine`](../../src/render/quality.ts) takes a tier's name and no knobs, and `low` has no shadow maps. |
+| G24 Dynamic resolution while a level loads | addition | partial | Not reproducible at dev 8a7edbc2: 720 frames of the same level at scale 1, longest 4.63 ms. A test that the scale climbs again is in work. |
+| G25 A tier with single settings changed | addition | done | `createEngine({ tier, knobs })` changes [single settings of a tier](../guides/post-processing-and-quality.md): [check page](../../examples/knobs-check/main.ts). |
 | G26 One neutral colour table for the engine | addition | absent | [Each view list](../../src/render/post-chain.ts) computes its own. |
 | G27 A game's own film curve | addition | absent | The same need as row S18: [tone mappers](../../src/render/material-layout.ts) are a fixed list, and no pass stage sees the picture between bloom and the curve. |
 | G28 Strength of automatic exposure | addition | absent | [Its settings](../../src/render/post-settings.ts) have a compensation, limits and speeds; the correction is always full. |
 | G29 A clip plane for a camera view | addition | absent | [A view](../../src/scene-contract/views.ts) leaves out whole placements by their mask, so a mirror in the floor of a merged building sees the floor's underside. |
 | G30 Particles in scenes with several views | addition | done | [Particles](../reference/api/particles.md#camera-views) move once a frame and are culled, sorted and drawn for each view's camera, checked on [a GPU page](../../examples/views-particles-check/main.ts) on both backends. |
-| G31 Edits that add hooks with 3D or array textures | addition | absent | [The edit's check](../../src/scene/edit-ledger.ts) refuses a typed texture that `createScene` takes. |
-| G32 Edits that add materials reading a view target | addition | absent | [Refused](../../src/render/view-edits.ts), also when only a hook reads the target. |
+| G31 Edits that add hooks with 3D or array textures | addition | done | An edit adds materials whose hook samples the scene's typed textures: [check page](../../examples/edit-sources-check/main.ts). |
+| G32 Edits that add materials reading a view target | addition | done | An edit adds materials and statics that show a view target: [check page](../../examples/edit-sources-check/main.ts). The target itself stays the scene's. |
 | G33 Volume-faded statics in scene edits | addition | done | [An edit](../reference/api/scene.md) places, replaces and removes glass and `volumeFade` statics on both backends, equal to a fresh build on [a GPU page](../../examples/add-volume-check/main.ts). |
 | G34 Sun beams in deep volumes | addition | done | The dither places each held shadow read anywhere in the steps it covers, on [a check page](../../examples/volume-shadow-check/main.ts) with a sun behind slats. A deep box differs by 0.9 of 255 instead of 6.2. |
 | G35 Lights with a size | addition | done | [`radius`](../reference/api/volumes-and-atmosphere.md#lights-with-a-size) of a point or spot light caps its near field in the medium, on [a GPU page](../../examples/volume-light-check/main.ts). Surfaces stay as they are: the game does not need it there. |
@@ -303,24 +303,24 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G39 `surfaceFrame` hooks with `volumeFade` on WebGL 2 | addition | done | The program could not be built. Fixed for every kind of fragment hook ([tests](../../test/render/volume-glass-glsl.test.ts)) and drawn on both backends on [a GPU page](../../examples/add-volume-check/main.ts). |
 | G40 WebGL 2 GPU time | addition | partial | WebGL 2 draws the sun's [static casters](../../src/render/gl/shadows.ts) again every frame, 11.7 M triangles against 2.0 M on WebGPU in one view of the game. The rest is shading, not yet split. |
 | G41 A first-person layer in the world's light | addition | absent | The same need as row S8: [a view](../../src/scene-contract/views.ts) cannot lie over another with fresh depth, a field of view of its own and the colour kept. |
-| G42 Values from a surface hook to its light hook | addition | absent | [The light hook](../../src/render/hooks.ts) sees only the engine's own fields of the surface; the game sends a number through `occlusion`. |
+| G42 Values from a surface hook to its light hook | addition | done | [`SurfaceHookIn.custom`](../reference/api/shaders-and-hooks.md) hands two numbers from the surface function to the light function. |
 | G43 Light channels of a live instance | addition | absent | `lightMask`, `visibility` and `castShadows` are options of [`scene.add`](../../src/scene/instance.ts) with no setter on the instance. |
 | G44 Depth bias of a material | addition | absent | [A material](../../src/scene-contract/content-types.ts) has none, so paint on steel is moved off its surface by hand. |
-| G45 A live fluid simulation | addition | absent | In [a screen pass list](../../src/render/screen-chain-plan.ts) no pass reads another's last frame, passes have no GPU timer, and compute cannot write a 3D texture. |
+| G45 A live fluid simulation | addition | partial | A pass reads another's last frame with `@last` and `keep` holds it over cuts; timers and 3D textures from compute are in work. |
 | G46 Scene depth in a material hook | addition | absent | Only [screen passes](../reference/api/shaders-and-hooks.md) read the depth of the scene, so a flame drawn as a mesh ends in a hard line at a wall. |
 | G47 Emitters shown to chosen views | addition | done | [`visibility`](../reference/api/particles.md) of an emitter, set at `addEmitter` or live, chooses the camera views that draw it. It is simulated all the same: [check page](../../examples/views-particles-check/main.ts). |
-| G48 Culling while a world loads | addition | absent | [The culling](../../src/render/occlusion.ts) can release a buffer that its open encoder uses, and that frame's boxes are lost. |
+| G48 Culling while a world loads | addition | done | [The culling](../../src/render/occlusion.ts) submits its boxes before a buffer can be freed; 111 of 111 checks on [a GPU page](../../examples/occlusion-check/main.ts). |
 | G49 A pixel that is not a number | addition | absent | [Temporal antialiasing](../../shaders/taa.wgsl.ts) keeps one for good, and a moving camera spreads it. |
 | G51 A volume that is a function | addition | absent | [A box](../../src/render/volume-fields.ts) is a grid of density with one colour; flames, gas and veils need density, colour and glow at each point. |
 | G52 Lamps on particles | addition | absent | [`lit` particles](../reference/api/particles.md) take ambient light and the first directional light, so steam stays dark beside a lamp. |
 | G53 Decals on the live world | addition | absent | [Mesh decals](../reference/api/content-and-geometry.md) are cut out of geometry arrays into a new mesh; nothing lays a mark on placed statics while the game runs. |
 | G54 Several waters | addition | absent | [Water](../../src/materials/index.ts) is one rectangle a scene with reflections from the screen only. |
-| G55 Which lamps cast shadows | addition | absent | [Shadow slots](../reference/api/lights.md) move a shadow when told; the choice among many lamps is left to the game. |
+| G55 Which lamps cast shadows | addition | done | [`createShadowDirector`](../reference/api/shadow-slots.md) chooses the lamps by distance, view, brightness and priority: [check page](../../examples/shadow-director-check/main.ts). |
 | G56 Cloth | addition | absent | [The physics](../../src/physics/index.ts) has none; only bones have [springs](../../src/anim/springs.ts). |
-| G57 Sound in rooms | addition | absent | [Audio](../../src/audio/types.ts) has one reverb for the mix and no filter or gain for a source behind a wall. |
+| G57 Sound in rooms | addition | done | [`createRooms`](../guides/audio.md) has up to eight reverbs with a send for each sound, and asks the game what is blocked: [check page](../../examples/sound-rooms-check/main.ts). |
 | G58 Instance fields with per-axis scale | addition | absent | The same need as row S5: [dynamic draws](../../src/render/dynamic-draws.ts) refuse the two together. |
 | G59 A camera view without the volumes | addition | absent | [A view](../../src/scene-contract/views.ts) chooses instances by its mask and always draws the volumes, so a mirror's picture gets the mist twice. |
-| G60 A fourth value from a screen pass | addition | absent | [`grade`](../../src/render/screen-chain.ts) returns three numbers, and a pass with an output stores alpha 1. |
+| G60 A fourth value from a screen pass | addition | done | `grade` and `display` may return four numbers into an output with alpha: [check page](../../examples/pass-chain-check/main.ts). |
 | G61 Picking in large edited worlds | addition | absent | [The picker](../../src/scene/mesh-picking.ts) leaves out statics an edit placed, visits every placement, and has no greatest distance. |
 | S1 Hulls with an outside origin on meshes | addition | done | The side is asked from the centre of volume, in contacts, sweeps and fast motion: [tests](../../test/physics/hull-origin.test.ts). None of 720 bodies falls through, 31 did. |
 | S2 Sleep on an uneven triangle mesh | addition | done | A mesh contact keeps the points a body rests on: [tests](../../test/physics/mesh-rest.test.ts). None of 288 bodies stays awake on bumps of 4 mm, 39 did. |
@@ -336,7 +336,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | S12 Textures and parameters all hooks share | addition | absent | Both belong to [a material](../../src/render/hook-core.ts). |
 | S13 Light hooks on unlit materials | addition | done | An unlit material takes the hook and leaves its light function out, with [tests](../../test/render/hook-light.test.ts). |
 | S14 Volumes added to a live scene | addition | done | [`addVolume`](../reference/api/volumes-and-atmosphere.md) adds a box between two frames; [the page](../../examples/add-volume-check/main.ts) matches a scene loaded with the boxes |
-| S15 Distance curves and filters for each sound | addition | absent | [Audio](../../src/audio/types.ts) has three distance models and filters on buses only. |
+| S15 Distance curves and filters for each sound | addition | done | A sound has [a distance curve](../reference/api/modules.md), air absorption, a gain, a low-pass and a reverb send of its own. |
 | S16 One-way links and costs in route finding | addition | absent | [Polygons](../../src/navigation/index.ts) connect by shared edges, at one cost. |
 | S17 Clips that are already differences | addition | absent | [Clips](../../src/anim/clip.ts) fill missing joints from the rest pose. |
 | S18 A game's own tone curve, and Vite's dev server | addition | absent | [Tone mappers](../../src/render/material-layout.ts) are a fixed list; the docs do not name the Vite option a late import needs. |
