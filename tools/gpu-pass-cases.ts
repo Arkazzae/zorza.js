@@ -54,8 +54,9 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('glass-scale-check', 'both'),
   example('pack-in-browser-check', 'auto', { prepare: ['bench/gen/pack-in-browser-check.ts', 'dist/examples/pack-in-browser-check'] }),
   // Pack workers in the default opaque-origin frame (blob: module workers) and in a frame with its own origin.
-  example('fetch-pack-check', 'auto', { timeout: 120 }),
-  example('fetch-pack-check-refused', 'auto', { params: 'refuse=1', timeout: 120 }, 'fetch-pack-check'),
+  // fetch-pack: with an origin the pack reads in the worker; the default opaque frame refuses it, and the page reads it itself.
+  example('fetch-pack-check', 'auto', { mode: 'origin', prepare: ['bench/gen/fetch-pack-check.ts', 'dist/examples/fetch-pack-check'], timeout: 120 }),
+  example('fetch-pack-check-refused', 'auto', { prepare: ['bench/gen/fetch-pack-check.ts', 'dist/examples/fetch-pack-check'], timeout: 120 }, 'fetch-pack-check'),
   example('pack-worker-check', 'auto', { prepare: ['bench/gen/pack-in-browser-check.ts', 'dist/examples/pack-worker-check'], timeout: 120 }),
   example('pack-worker-check-origin', 'auto', {
     mode: 'origin', prepare: ['bench/gen/pack-in-browser-check.ts', 'dist/examples/pack-worker-check'], timeout: 120,

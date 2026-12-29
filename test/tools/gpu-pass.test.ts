@@ -76,6 +76,7 @@ test('release coverage fixes backend choices and independently schedules exercis
 test('only the worker examples use origin mode: GI on both release backends, pack workers beside their opaque run', () => {
   const cases = planGpuPass().filter(run => run.mode !== undefined);
   assert.deepEqual(cases.map(({ id, backend, mode }) => [id, backend, mode]), [
+    ['fetch-pack-check', 'auto', 'origin'],
     ['pack-worker-check-origin', 'auto', 'origin'],
     ['gi-worker-check', 'webgpu', 'origin'],
     ['gi-worker-check', 'webgl2', 'origin'],
