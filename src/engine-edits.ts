@@ -33,6 +33,8 @@ export function createEditor(backend: RenderBackend, internal: SceneCore, conten
       return backend.prepareEdit(internal, plan);
     },
     publish: (prepared, plan) => {
+      // The statics the edit places take released slots too: none keeps the record of a mesh the edit replaces.
+      if (plan.replaceMeshes.length > 0) forgetReleasedItems(internal.dynamic);
       backend.publishEdit(internal, prepared, plan);
       internal.dynamic.clusterDraws?.publish(plan, internal.meshArena);
       // A released material's slot, or a released mesh's arena index and rows, may go to another, and a replaced mesh's
