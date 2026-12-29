@@ -137,3 +137,37 @@ test('webgpu: once the scene\'s last hooked material goes, an added plain materi
     fake.restore();
   }
 });
+
+test('webgpu: an edit adds a hooked material with an occlusion map: it loses the map and takes the scene\'s shared texture', async (t) => {
+  const fake = installFakeWebGpu();
+  const warned = t.mock.method(console, 'warn', () => {});
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'medium' });
+    // Binding 10 of group 1 is a hook's first texture: what each material's group gets there.
+    const bound: unknown[] = [];
+    const device = fake.device()!, create = device.createBindGroup.bind(device);
+    device.createBindGroup = (d: GPUBindGroupDescriptor) => {
+      for (const e of d.entries) if (e.binding === 10) bound.push(e.resource);
+      return create(d);
+    };
+    const image = { width: 1, height: 1, data: new Uint8Array(4) };
+    const tint: HookDesc = { name: 'tint', textures: ['table'], wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = textureSample(table, hookSampler, s.uv).rgb; return o; }' };
+    const content = {
+      textures: [{ name: 'table', usage: 'color', image }, { name: 'ao', usage: 'orm', image }],
+      meshes: [ground], materials: [{ name: 'floor', hook: 'tint' }], statics: [{ mesh: 0, position: [0, 0, 0] }], lights: [],
+    } as unknown as SceneContent;
+    const scene = await engine.createScene(content, { hooks: [tint], hookShared: { textures: { table: 0 } }, editable: true } as SceneOptions);
+    engine.frame(scene, engine.createCamera(), 16);
+    assert.ok(bound.length > 0);
+    const shared = bound[0];
+    bound.length = 0;
+    await publish(engine, scene, (e) => { e.addMaterials([{ name: 'added', hook: 'tint', occlusion: { texture: 1 }, wrap: 'clamp' }]); }, 32);
+    const texture = (v: unknown): unknown => (v as { texture: unknown }).texture;
+    assert.deepEqual(bound.map(texture), [texture(shared)], 'the added material binds the shared texture');
+    assert.match(String(warned.mock.calls.map((c) => c.arguments[0])), /'added' \(separate occlusion map\)/);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
