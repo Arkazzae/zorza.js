@@ -146,3 +146,11 @@ test('a retry replaces the report as well as the result, even if it supplies onl
   assert.match(retry.facts.join('\n'), /deadbeef/);
   assert.doesNotMatch(retry.facts.join('\n'), /abcd0123|Chrome\/1|menu-check/);
 });
+
+test('the example index recognises side effects and dynamic imports, ignoring code in comments', () => {
+  const lines = exampleLines(['zorzajs/gi/worker', 'zorzajs/ui', 'zorzajs'], [{
+    path: 'docs/guides/workers.md',
+    text: '```ts\n// import { createEngine } from "zorzajs";\nimport "zorzajs/gi/worker";\nconst ui = await import("zorzajs/ui");\n```',
+  }]);
+  assert.match(lines[0], /2 of 3.*Without one: `zorzajs`\./);
+});
