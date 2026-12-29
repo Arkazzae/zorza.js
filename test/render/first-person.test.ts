@@ -7,6 +7,7 @@ import * as mat4 from '../../src/core/math/mat4.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import { createDecals } from '../../src/decals/index.ts';
 import { createFirstPersonLayer } from '../../src/first-person/index.ts';
+import { createUpscaler } from '../../src/render/upscale.ts';
 import { DECAL_DATA_BINDING } from '../../shaders/decals.wgsl.ts';
 import { layerToWorld, layerViewProjection, LayerCore } from '../../src/render/first-person-core.ts';
 import { LIGHT_FLOATS, type LightList } from '../../src/render/lights.ts';
@@ -173,6 +174,7 @@ test('temporal antialiasing draws the layer velocity and reads its depth rewritt
     for (let i = 0; i < 4; i++) draw(engine, scene, camera);
     passes.length = 0;
     draw(engine, scene, camera);
+    assert.equal(engine.stats.lateCompiles, 0);
     for (const label of ['first person', 'first person depth lift', 'first person depth store', 'first person velocity']) {
       assert.ok(passes.includes(label), `${label} in ${passes.join()}`);
     }
@@ -218,6 +220,82 @@ test('antialiasing turned on before the layer is made moves it; turned on after,
       assert.ok(passes.includes('first person'), passes.join());
       assert.equal(passes.includes('first person velocity'), !after, passes.join());
     });
+  }
+});
+
+test('the layer and the upscaler in either order: its velocity is drawn, and each is destroyed alone', async () => {
+  for (const order of ['layer first', 'upscaler first'] as const) {
+    for (const gone of ['upscaler', 'layer'] as const) {
+      const fake = installFakeWebGpu();
+      const engine = await createEngine(fake.canvas, { backend: 'webgpu', fixedDt: 1 / 60, msaa: 1 });
+      try {
+        const passes: string[] = [];
+        const device = fake.device() as unknown as GPUDevice, create = device.createCommandEncoder.bind(device);
+        device.createCommandEncoder = (...args) => {
+          const encoder = create(...args), render = encoder.beginRenderPass.bind(encoder);
+          encoder.beginRenderPass = (d) => { passes.push(d.label!); return render(d); };
+          return encoder;
+        };
+        const { scene, camera } = await populate(engine);
+        engine.post.taa = true;
+        const frames = async (): Promise<string[]> => {
+          for (let i = 0; i < 20; i++) { draw(engine, scene, camera); await new Promise((r) => setTimeout(r)); }
+          passes.length = 0;
+          draw(engine, scene, camera);
+          return passes;
+        };
+        let layer = order === 'layer first' ? await createFirstPersonLayer(scene, options) : null;
+        const upscaler = await createUpscaler(scene);
+        engine.post.renderScale = 2 / 3;
+        layer ??= await createFirstPersonLayer(scene, options);
+        const both = await frames(), what = `${order}, ${gone} removed`;
+        assert.ok(upscaler.active, upscaler.reason);
+        assert.ok(both.includes('first person velocity'), `${what}: ${both.join()}`);
+        // Disabled, the temporal resolve draws again, with the layer's vectors still.
+        upscaler.enabled = false;
+        assert.ok((await frames()).includes('first person velocity'), `${what}, disabled: ${passes.join()}`);
+        upscaler.enabled = true;
+        await frames();
+        if (gone === 'upscaler') upscaler.remove();
+        else layer.remove();
+        const after = await frames();
+        assert.equal(after.includes('first person velocity'), gone === 'upscaler', `${what}: ${after.join()}`);
+        assert.equal(after.includes('first person'), gone === 'upscaler', `${what}: ${after.join()}`);
+        if (gone === 'upscaler') layer.remove();
+        else upscaler.remove();
+        await frames();
+        assert.deepEqual(fake.misuse, [], what);
+      } finally { engine.destroy(); fake.restore(); }
+    }
+  }
+});
+
+test('a layer of another scene of the engine draws its velocity, made before the upscaler or after', async () => {
+  for (const order of ['layer first', 'upscaler first'] as const) {
+    const fake = installFakeWebGpu();
+    const engine = await createEngine(fake.canvas, { backend: 'webgpu', fixedDt: 1 / 60, msaa: 1 });
+    try {
+      const passes: string[] = [];
+      const device = fake.device() as unknown as GPUDevice, create = device.createCommandEncoder.bind(device);
+      device.createCommandEncoder = (...args) => {
+        const encoder = create(...args), render = encoder.beginRenderPass.bind(encoder);
+        encoder.beginRenderPass = (d) => { passes.push(d.label!); return render(d); };
+        return encoder;
+      };
+      const first = await populate(engine), second = await populate(engine);
+      engine.post.taa = true;
+      if (order === 'layer first') await createFirstPersonLayer(second.scene, options);
+      await createUpscaler(first.scene);
+      engine.post.renderScale = 2 / 3;
+      if (order === 'upscaler first') await createFirstPersonLayer(second.scene, options);
+      for (let i = 0; i < 20; i++) { draw(engine, second.scene, second.camera); await new Promise((r) => setTimeout(r)); }
+      passes.length = 0;
+      draw(engine, second.scene, second.camera);
+      assert.ok(passes.includes('first person velocity'), `${order}: ${passes.join()}`);
+      second.scene.destroy();
+      draw(engine, first.scene, first.camera);
+      assert.deepEqual(fake.misuse, [], order);
+    } finally { engine.destroy(); fake.restore(); }
   }
 });
 

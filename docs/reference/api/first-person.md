@@ -55,4 +55,5 @@ Use `toWorld` for what starts at the weapon but belongs to the world, such as a 
 - A cutoff (`SceneOptions.cutoff`) does not hide or fade the instances of the layer.
 - Decals (`zorzajs/decals`) do not mark the instances of the layer.
 - Ambient occlusion and screen reflections (`zorzajs/screen-effects`) are drawn before the layer. Its instances get neither, hide nothing from them and are not in reflections.
-- Make the layer after antialiasing or an upscaler is on, else its instances keep the camera's motion vectors. After turning `engine.post.taa` on, call `remove()` and make the layer again.
+- Make the layer after antialiasing is on, else its instances keep the camera's motion vectors. After turning `engine.post.taa` on, call `remove()` and make the layer again.
+- `createUpscaler` may come before the layer or after it, for any scene of the engine.
