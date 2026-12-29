@@ -191,6 +191,6 @@ With nothing selected a frame has no extra pass or target. With a selection each
 
 - A static needs `MeshDesc.pick` on its mesh. One whose mesh was merged into static geometry also needs `SceneOptions.keepMergedSources`.
 - An editable scene outlines objects and blocks, not statics or imported instanced copies.
-- Blended and glass surfaces are outlined by their full geometry. Cut-outs of `alphaMode: 'mask'` and vertex hooks are followed, a hook's own `discard` is not.
+- Blended and glass surfaces are outlined by their full geometry. Cut-outs of `alphaMode: 'mask'` and vertex hooks are followed. A hook's own `discard` and the alpha of vertex colours are not.
 - Impostors are left out.
 - With `occluded` below 1, surfaces that write no depth, such as blended materials, do not count as hiding. A [water](water.md) writes depth, so what lies under it counts as hidden.
