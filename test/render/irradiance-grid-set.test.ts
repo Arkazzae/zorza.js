@@ -62,6 +62,9 @@ test('invalid grids and updates fail atomically without replacing other ranges',
   for (const weight of [NaN, -1, 2, Infinity, '0' as never]) assert.throws(() => f.write({ gridId: 'valley', weight }), /weight/);
   assert.throws(() => f.write({ gridId: 'valley', weight: 0, irradiance: valley.irradiance }), /separately/);
   assert.throws(() => f.write({ gridId: 'valley', weight: 0, firstProbe: 0 }), /separately/);
+  // Beside a weight they would be dropped without a word.
+  assert.throws(() => f.write({ gridId: 'valley', weight: 0, bounds: { min: [0, 0, 0], max: [1, 1, 1] } }), /separately/);
+  assert.throws(() => f.write({ gridId: 'valley', weight: 0, offsets: new Float32Array(3) } as never), /separately/);
   assert.deepEqual(f.data, before);
   assert.deepEqual([f.first, f.end, f.active], [0, f.data.length, 2]);
 });

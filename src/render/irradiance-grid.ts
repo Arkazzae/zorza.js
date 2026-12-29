@@ -328,8 +328,8 @@ export function packIrradianceField(desc: IrradianceGridSource): PackedIrradianc
       if (i === undefined) fail(`irradianceGrid.update: unknown gridId '${String(change.gridId)}'`);
       const at = i * 4;
       if ('weight' in change) {
-        if ('irradiance' in change || 'visibility' in change || 'firstProbe' in change || 'probeCount' in change) {
-          fail('irradianceGrid.update: change a weight or a range of probes separately');
+        if (Object.keys(change).some(k => k !== 'gridId' && k !== 'weight')) {
+          fail('irradianceGrid.update: change a weight, the bounds or a range of probes separately');
         }
         const w = checkedWeight(change.weight);
         packed.active += Number(w > 0) - Number(data[at + 1] > 0);
