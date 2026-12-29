@@ -89,7 +89,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **Levels baked into world coordinates.** On WebGL 2, statics whose meshes lie far from their own origin are left out of the view and the shadow maps like any others. Before, each was drawn in every frame.
 - **Scene edits.** On WebGPU, an edit that places a mesh with `stretch` a second time no longer draws it from another mesh. An object that takes the place of a removed static no longer shows its baked light.
 - **React's strict mode.** It starts a second engine on the canvas and destroys the first. On WebGPU that no longer stops the second one from drawing.
-- **Physics.** Boxes and hulls come to rest on uneven triangle ground, and hulls whose origin lies outside them no longer fall through. [Record your replays again](../guides/migrating-to-0.9.0.md#physics-replays).
+- **Physics.** Boxes and hulls come to rest on uneven triangle ground, and hulls whose origin lies outside them no longer fall through. A joint made between touching bodies ends their contact, and bodies collide again as soon as their joint is gone. [Record your replays again](../guides/migrating-to-0.9.0.md#physics-replays).
 - **Slow first draw.** The engine tests a new WebGPU device with one small draw. When you ask for `backend: 'webgpu'` it now gives a busy machine ten seconds for it, not two. The automatic choice still moves to WebGL 2 after two.
 - **Damaged packs.** What a pack can make its reader do is bounded by its size, so a broken or hostile file ends in an error.
 

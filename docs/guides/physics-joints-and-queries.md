@@ -46,7 +46,7 @@ hinge.setMotor(-2, 80);         // rad/s and N·m for a hinge; m/s and N for a s
 strap.setSpring(4, 0.7, 1.5);   // 4 Hz, damping ratio 0.7, rest length 1.5 m
 ```
 
-`hinge.force` and `hinge.torque` are the joint's largest force (N) and torque (N·m) in the last fixed step. With `breakForce` or `breakTorque` set, a joint that passes it breaks: `hinge.broken` turns true and it holds nothing more. `hinge.remove()` takes it away. Removing either body removes the joint too.
+`hinge.force` and `hinge.torque` are the joint's largest force (N) and torque (N·m) in the last fixed step. With `breakForce` or `breakTorque` set, a joint that passes it breaks: `hinge.broken` turns true and it holds nothing more. `hinge.remove()` takes it away. In both cases the two bodies collide again from the next step. Removing either body removes the joint too.
 
 ## Hang a lamp on a rope
 
