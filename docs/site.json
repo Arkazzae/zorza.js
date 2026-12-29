@@ -296,6 +296,16 @@
       "api": [{ "pages": ["reference/api/probe-boxes"] }]
     },
     {
+      "id": "wireframe",
+      "name": "Wireframe",
+      "import": "zorzajs/wireframe",
+      "importLine": "import { wireframeLines } from 'zorzajs/wireframe';",
+      "summary": "The edges of a mesh as line segments, each once, drawn by the lines you already use.",
+      "source": "docs/reference/api/wireframe.md",
+      "guides": [{ "pages": [{ "doc": "guides/picking-and-lines", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/wireframe"] }]
+    },
+    {
       "id": "occlusion",
       "name": "Occlusion culling",
       "import": "zorzajs/occlusion",

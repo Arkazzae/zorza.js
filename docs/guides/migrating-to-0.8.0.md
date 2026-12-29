@@ -77,6 +77,7 @@ You can also write `color: '#f00'` for the same red. The renderer converts `'#rg
 | `IrradianceGridSource`, `IrradianceGridChange` | Grids and grid sets work as before. From 0.9.0 both unions also take [probe boxes](../reference/api/probe-boxes.md), so handle them where code reads either type. |
 | `LightDesc` | Existing lights work as before. From 0.9.0 a point or spot light may also have a [`radius`](../reference/api/volumes-and-atmosphere.md#lights-with-a-size), which volumes read. |
 | `SceneContent.textures` | Existing lists work as before. From 0.9.0 the type also names `editable: true`, for textures that scene edits write to. |
+| `AlphaMode` | The four old values work as before. From 0.9.0 it may also be `'multiply'` or `'premultiplied'`, so handle them where code reads a material's [alpha mode](materials.md#multiply-and-premultiplied). |
 | `MaterialDesc.baseColorFactor` | `color` and `alpha`. Move the fourth component to `alpha` even for masked materials. |
 | `MaterialDesc.emissiveFactor` | `emissive` |
 | `MaterialDesc.roughnessFactor` | `roughness` |
