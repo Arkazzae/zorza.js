@@ -92,6 +92,11 @@ export class Cdp {
     });
   }
 
+  /** The methods that still wait for their reply, oldest first. */
+  waiting(): string[] {
+    return [...this.pending.values()].map(command => command.method);
+  }
+
   on(listener: (event: CdpEvent) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

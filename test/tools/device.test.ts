@@ -508,11 +508,11 @@ for (const [mode, method] of [['plain', 'Page.navigate'], ['plain', 'Runtime.eva
 // A page or a browser that stops answering after the page was ready, where no readiness timer runs any more.
 for (const [what, hangs, args, message] of [
   ['the screenshot never comes', (c: CdpCommand) => c.method === 'Page.captureScreenshot',
-    ['--timeout', '1'], /Page\.captureScreenshot: no DevTools reply within 5000 ms/],
+    ['--timeout', '1'], /Page\.captureScreenshot: no DevTools reply within 5000 ms, while taking the screenshot$/],
   ['the page stops answering in the frame run', (c: CdpCommand) => String(c.params.expression).includes('__zorzaShot.done'),
-    ['--timeout', '1'], /Runtime\.evaluate: no DevTools reply within 5000 ms/],
+    ['--timeout', '1'], /Runtime\.evaluate: no DevTools reply within 5000 ms, while running the frames$/],
   ['the browser does not open a tab', (c: CdpCommand) => c.method === 'Target.createTarget' && c.sessionId === undefined,
-    ['--timeout', '30', '--limit', '3'], /^the run did not end within 3 s \(--limit\)$/],
+    ['--timeout', '30', '--limit', '3'], /^the run did not end within 3 s \(--limit\), while opening the tab; no reply yet to Target\.createTarget$/],
 ] as const) {
   test(`shot.ts ends within its limit when ${what}`, async () => {
     const browser = pageBrowser();
