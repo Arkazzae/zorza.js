@@ -108,6 +108,21 @@ The limits:
 - Such a hook cannot draw on an instance of that layer, whose projection is not the depth's: the instance is left out and `onError` says so once.
 - It is one more texture of the hook: a hook that declares eight textures may not call it, and it counts against the device's limit.
 
+### Textures every hook shares
+
+From 0.9.0 `SceneOptions.hookShared` gives a texture to all the hooks of a scene at once, for a table of lamps or a wear map that every material reads:
+
+```ts
+const scene = await engine.createScene(content, {
+  hooks: [{ name: 'floor', textures: ['lampTable', 'wear'], wgsl }],
+  hookShared: { textures: { lampTable: 3 } },
+});
+```
+
+The hook declares and samples the name as any of its textures. Every material naming such a hook takes texture 3 of the content for `lampTable`, materials an edit adds too, and its `hookTextures` may not give that name. Changing what the table holds is `scene.writeTextureLayer` on a typed texture.
+
+It counts as a texture of each such material: against the texture limit, and against releases by an edit while a material uses it. On WebGL 2 it takes one texture unit of the hooks that declare it, and none of the others. A shared texture no material uses may be released, after which an edit that adds such a material is refused.
+
 ### Compact attribute formats
 
 From 0.9.0 an attribute's `format` says how its stream is stored on the GPU. The hook reads `f32` to `vec4f` as with `float32`:

@@ -408,6 +408,7 @@ export async function buildGlScene(
     hookMap = tools.gl.registerGlHooks(host.programs.hooks, opts.hooks ?? []);
     // Rung-2 definitions draw with their compat stand-in here (material-shaders.ts compatContent): a hook, or nothing.
     content = tools.shaders.compatContent(content, opts, host.programs.hooks, fog, host.record);
+    ({ hooks: hookMap, content } = tools.streams.shareHooks(hookMap, content, opts.hookShared));
     // The hooks the scene's line sets may name (SceneOptions.lineHooks), checked as on WebGPU (line-hooks.ts).
     lineHooks = tools.lines.lineHooksOf(opts, hookMap);
   }

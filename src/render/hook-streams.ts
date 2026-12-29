@@ -137,6 +137,44 @@ export function markSceneDepth(
   return true;
 }
 
+/** Material `m` with the textures its hook takes from the scene filled in; its own hookTextures may not give them. */
+export function fillSharedTextures<M extends { readonly name?: string; readonly hook?: string; readonly hookTextures?: Readonly<Record<string, number>> }>(
+  hooks: ReadonlyMap<string, Pick<HookDef, 'name' | 'sharedTextures'>>, m: M,
+): M {
+  const def = m.hook === undefined ? undefined : hooks.get(m.hook);
+  if (def?.sharedTextures === undefined) return m;
+  for (const name of Object.keys(def.sharedTextures)) {
+    if (m.hookTextures?.[name] !== undefined) {
+      fail(`material (${m.name}): hook '${def.name}' takes texture '${name}' from SceneOptions.hookShared, so hookTextures may not give it`);
+    }
+  }
+  return { ...m, hookTextures: { ...m.hookTextures, ...def.sharedTextures } };
+}
+
+/**
+ * SceneOptions.hookShared for one scene: checks it against the scene's hooks and textures, and returns the scene's
+ * copies of the hooks that take a shared texture with the content's materials filled. Without it, both as given.
+ */
+export function shareHooks<C extends { readonly materials?: readonly { readonly hook?: string }[]; readonly textures?: readonly unknown[] }>(
+  hooks: Map<string, HookDef>, content: C, shared: unknown,
+): { hooks: Map<string, HookDef>; content: C } {
+  if (shared === undefined) return { hooks, content };
+  if (shared === null || typeof shared !== 'object') fail('hookShared: expected { textures: { name: index } }');
+  const given = (shared as { readonly textures?: unknown }).textures ?? {};
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) fail('hookShared: textures must be an object of name: texture index');
+  const entries = Object.entries(given as Record<string, number>), count = content.textures?.length ?? 0;
+  for (const [name, index] of entries) {
+    if (![...hooks.values()].some(h => h.textures.includes(name))) fail(`hookShared: no hook of the scene declares a texture '${name}'`);
+    if (!(Number.isInteger(index) && index >= 0 && index < count)) fail(`hookShared: texture ${name}: ${String(index)} is not a texture of the scene (${count})`);
+  }
+  const out = new Map(hooks);
+  for (const [key, h] of hooks) {
+    const own = entries.filter(([name]) => h.textures.includes(name));
+    if (own.length > 0) out.set(key, { ...h, sharedTextures: Object.fromEntries(own) });
+  }
+  return { hooks: out, content: content.materials === undefined ? content : { ...content, materials: content.materials.map(m => fillSharedTextures(out, m)) } };
+}
+
 /**
  * Whether a blended item drawn this frame reads the scene depth. `stride` and `field` are the draw list's layout
  * (draw-list.ts), passed in so that this module keeps out of it; `reads` answers for a variant.

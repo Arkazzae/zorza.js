@@ -4,6 +4,7 @@
 // What depends on the device (a texture's size against the tier, a block format the device lacks) is the backend's
 // prepare to refuse.
 
+import { fillSharedTextures } from './hook-streams.ts';
 import { checkVisibilityBits } from '../scene-contract/views.ts';
 import { fail } from '../core/assert.ts';
 import { resolveMaterial, resolveTexture } from './content-defaults.ts';
@@ -55,6 +56,7 @@ export const editDescChecks = (hooks: EditHooks = NO_HOOKS) => ({
     textureSourceKind(t);
     formatFor(t);
   },
+  share: (desc: MaterialDesc): MaterialDesc => fillSharedTextures(hooks.byName, desc),
   drawn: drawnMaterials,
   settle: settleSecondUv,
   material(desc: MaterialDesc, index: number, textureCount: number, textureAt: (t: number) => TextureDesc | undefined): void {
