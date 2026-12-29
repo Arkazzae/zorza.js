@@ -109,6 +109,17 @@ test('a resting pass is not drawn nor its scene copy made, and waking one makes 
   assert.equal(engine.stats.lateCompiles, 0);
 }));
 
+for (const tier of ['low', 'high'] as const) {
+  test(`${tier}: passes that rest from the first frame wake to the depth they read`, () => webgpu(async ({ engine, frame }) => {
+    const scene = await engine.createScene(content(), { screen: LIST });
+    rest(scene, 'mask', 'add', 'show');
+    assert.deepEqual(frame(scene), ['output']);
+    wake(scene, 'mask', 'add', 'show');
+    assert.ok(['screen pass mask', 'screen pass add', 'screen pass show'].every((pass) => frame(scene).includes(pass)));
+    assert.equal(engine.stats.gpuErrors, 0);
+  }, tier));
+}
+
 test('a reader of a resting pass finds its output cleared, once for a target of its own', () => webgpu(async ({ engine, frame }) => {
   const scene = await engine.createScene(content(), { screen: LIST });
   frame(scene);
