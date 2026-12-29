@@ -562,7 +562,10 @@ export class World2D {
     return out;
   }
 
-  /** Writes the linear velocity x, y (m/s) and the angular velocity (rad/s) of the body with handle `handle` into out[0..2] and returns out. Throws for a handle that is not live. */
+  /**
+   * Writes the linear velocity x, y (m/s) and the angular velocity (rad/s) of the body with handle `handle` into
+   * out[0..2] and returns out. Throws for a handle that is not live.
+   */
   writeVelocity<T extends { [index: number]: number }>(handle: number, out: T): T {
     const b = this.#store.bodies, o = this.#store.bodySlots.require(handle) * BODY_STRIDE;
     out[0] = b[o + B.vx]; out[1] = b[o + B.vy]; out[2] = b[o + B.omega];
@@ -993,7 +996,10 @@ export class Body2D {
     if (on) { b[o + B.asleep] = 0; b[o + B.sleepTime] = 0; } else if (!b[o + B.asleep]) b[o + B.sleepTime] = this.world._sleepDelay;
   }
 
-  /** Changes the velocity at once by an impulse x, y (N·s) at the world point px, py (m; the centre of mass when omitted), and wakes the body. Only a dynamic body moves. */
+  /**
+   * Changes the velocity at once by an impulse x, y (N·s) at the world point px, py (m; the centre of mass when
+   * omitted), and wakes the body. Only a dynamic body moves.
+   */
   applyImpulse(x: number, y: number, px?: number, py?: number): void {
     const o = this.#push(x, y, 'impulse x', 'impulse y');
     if (o < 0) return;

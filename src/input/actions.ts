@@ -115,7 +115,10 @@ export interface RebindResult {
   spec: string;
   /** What the new binding collided with, as it was before the call. */
   conflicts: Conflict[];
-  /** The entries of `conflicts` whose binding was deleted, not rewritten (a plain binding under `replace`, or a swap that had nothing to give it). `[]` when nothing was deleted, and on failure. */
+  /**
+   * The entries of `conflicts` whose binding was deleted, not rewritten (a plain binding under `replace`, or a swap
+   * that had nothing to give it). `[]` when nothing was deleted, and on failure.
+   */
   removed: Conflict[];
   error?: string;
 }

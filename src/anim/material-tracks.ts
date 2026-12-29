@@ -1,8 +1,9 @@
-// Material tracks (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23; owner decision 23): the material channels of a sampled clip
-// (KHR_animation_pointer on the offset, rotation or scale of a texture slot's KHR_texture_transform; pack-format
-// CLIP_PATH_TEXTURE_*), bound to a scene's materials and written through Material.setTextureTransform. The scene is
-// reached through a structural type (TextureTransformSink), as attachments reach joints (§3), so this module imports
-// nothing of the renderer. Nothing in AnimWorld calls it: a game samples the tracks at the time it plays the clip.
+// Material tracks (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23; owner
+// decision 23): the material channels of a sampled clip (KHR_animation_pointer on the offset, rotation or scale of a
+// texture slot's KHR_texture_transform; pack-format CLIP_PATH_TEXTURE_*), bound to a scene's materials and written
+// through Material.setTextureTransform. The scene is reached through a structural type (TextureTransformSink), as
+// attachments reach joints (§3), so this module imports nothing of the renderer. Nothing in AnimWorld calls it: a game
+// samples the tracks at the time it plays the clip.
 //
 // A clip names what its channels move in ClipData.targets (a model-local material and a slot, with the transform the
 // file gives that slot); a property no channel moves keeps that transform. Every sample writes each bound target's

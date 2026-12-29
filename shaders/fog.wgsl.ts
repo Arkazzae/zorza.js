@@ -4,9 +4,10 @@
 // JavaScript to compare the two. It reads the field the fog modules' frame block adds (FrameFogStruct).
 //
 // d is the view depth, which three.js uses (−mvPosition.z): eyeDepth (view.wgsl.ts), near / z under the infinite
-// reverse-Z perspective and linear in z under the orthographic projection, read from the fragment's own position as the light clusters and the cascades read it, so it needs no varying and holds
-// at every sample count and render scale (z is the pixel centre's, the viewport only moves x and y). The fog is mixed
-// into linear scene-referred HDR, before exposure and tone mapping, as three.js's WebGPU renderer does.
+// reverse-Z perspective and linear in z under the orthographic projection, read from the fragment's own position as the
+// light clusters and the cascades read it, so it needs no varying and holds at every sample count and render scale (z
+// is the pixel centre's, the viewport only moves x and y). The fog is mixed into linear scene-referred HDR, before
+// exposure and tone mapping, as three.js's WebGPU renderer does.
 export const FOG_WGSL: string = /* wgsl */ `
 // Fog (ARCHITECTURE §17): the share of fog in front of this fragment, 1 − exp(−(density · view depth)²).
 fn fogFactor(clip: vec4f) -> f32 {

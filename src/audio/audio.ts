@@ -1908,7 +1908,12 @@ export class Sound {
   /** What the play is doing now; 'ended' once it is over. */
   get state(): SoundState { const v = this.voice; return v ? STATE_NAMES[v.state] : 'ended'; }
 
-  /** Linear gain, 0 and up (1 is unchanged; below 0 counts as 0). A write ramps over the declick time; use fade() for a longer ramp. @default the play's `volume` times the sound's `volume` (1 each when not given) */
+  /**
+   * Linear gain, 0 and up (1 is unchanged; below 0 counts as 0). A write ramps over the declick time; use fade() for a
+   * longer ramp.
+   *
+   * @default the play's `volume` times the sound's `volume` (1 each when not given)
+   */
   get volume(): number { const v = this.voice; return v ? v.gainTrack.valueAt(this.#e.now) : 0; }
   set volume(value: number) { const v = this.voice; if (v) this.#e._setVolume(v, value); }
 
@@ -1918,7 +1923,11 @@ export class Sound {
     return v !== null && this.#e._fade(v, to, time, curve, from);
   }
 
-  /** Playback rate above 0 (1 is as recorded; 2 is an octave up and twice as fast). A write of 0 or below is ignored. @default the play's `pitch`, else the sound's `pitch`, else 1 */
+  /**
+   * Playback rate above 0 (1 is as recorded; 2 is an octave up and twice as fast). A write of 0 or below is ignored.
+   *
+   * @default the play's `pitch`, else the sound's `pitch`, else 1
+   */
   get pitch(): number { const v = this.voice; return v ? v.baseRate : 0; }
   set pitch(rate: number) { const v = this.voice; if (v) this.#e._setRate(v, rate); }
 
@@ -1934,7 +1943,12 @@ export class Sound {
   get gain(): number { const v = this.voice; return v ? v.gain : 0; }
   set gain(value: number) { const v = this.voice; if (v) this.#e._setGain(v, value); }
 
-  /** Cutoff in Hz of the sound's own low-pass, above 0 (`Infinity` is none). A write ramps over 20 ms; 0 or less is ignored. @default the play's `lowpass`, or Infinity */
+  /**
+   * Cutoff in Hz of the sound's own low-pass, above 0 (`Infinity` is none). A write ramps over 20 ms; 0 or less is
+   * ignored.
+   *
+   * @default the play's `lowpass`, or Infinity
+   */
   get lowpass(): number { const v = this.voice; return v ? v.lowpass : Infinity; }
   set lowpass(hz: number) { const v = this.voice; if (v) this.#e._setLowpass(v, hz); }
 
