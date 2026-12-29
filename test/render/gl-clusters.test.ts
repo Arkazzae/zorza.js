@@ -162,6 +162,11 @@ test('webgl2 clusters: a scene that cannot use them keeps its text and its table
   assert.ok(clustered.bytes - flat.bytes > CLUSTER_CELLS * 16 * 4, `${clustered.bytes - flat.bytes} bytes for the grid`);
   // The default light capacity alone asks for nothing: a few lamps and no maxLights, or a named one.
   assert.ok((await build(lamps(2), { maxLights: 64 })).text.includes('lampRange'));
-  await assert.rejects(build(lamps(2), { maxLights: 5000 }), /at most 4095/);
-  await build(lamps(2), { maxLights: 5000, lightCulling: 'flat' });
+});
+
+test('webgl2 clusters: from 4,096 lights every lamp is walked, asked for or not', async () => {
+  assert.ok((await build(lamps(2), { maxLights: 4095, lightCulling: 'clustered' })).text.includes('lampRange'));
+  for (const options of [{ maxLights: 4096 }, { maxLights: 5000, lightCulling: 'clustered' }] as const) {
+    assert.ok(!(await build(lamps(2), options)).text.includes('lampRange'), JSON.stringify(options));
+  }
 });

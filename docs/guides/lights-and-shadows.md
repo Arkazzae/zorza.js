@@ -203,7 +203,7 @@ The second atlas is made when the first view passes, and is kept until the scene
 
 With fewer than 12 local lights, fragments walk the light list directly (`flat`). At 12 or more local lights, `lightCulling: 'auto'` switches to a `16 × 9 × 24` screen-space depth grid built on the CPU with zero allocations and bit-identical output. You can override this at build time via `SceneOptions.lightCulling` or live via `scene.lightCulling = 'flat' | 'clustered' | 'auto'` (switching to `'clustered'` requires `lightCulling: 'clustered'` or `maxLights >= 12` at scene build). If too many overlapping lights near the camera fill the cluster index buffer (`stats.clusterOverflow > 0`), the renderer drops back to flat shading for 30 frames.
 
-On WebGL 2 the grid lies in the light table and takes no texture unit. It loads only for a scene that asks with `'clustered'`, or whose named `maxLights` or content lights are 12 or more. The default light capacity alone does not load it. Such a scene takes up to 4095 lights.
+On WebGL 2 the grid lies in the light table and takes no texture unit. It loads only for a scene that asks with `'clustered'`, or whose named `maxLights` or content lights are 12 or more. The default light capacity alone does not load it. With more than 4,095 lights every lamp is walked.
 
 Try `examples/viewer/index.html` with `?scene=shadows`, `?scene=sun`, `?scene=daylight` (the city of `sun` under a hemisphere, with no fill light and no environment), or `?scene=lights500` (useful flags: `shadows=0`, `shadowcache=0`, `shadowdebug=live|cache`, `lights=N`, `cluster=flat|clustered|auto`; on any scene, `env=0` turns the environment off and `ambient=I&ambientsky=r,g,b&ambientground=r,g,b&ambientdir=x,y,z` sets the hemisphere).
 

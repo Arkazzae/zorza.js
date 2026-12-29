@@ -452,9 +452,10 @@ export async function buildGlScene(
   const blocks = content.textures.some((t) => t.compressed) ? import('../texture-blocks.ts') : null;
   const casts = host.programs.shadows && content.lights.some(l => l.castShadows);
   // Clustered lamps (clusters.ts) for a scene that asks for them, or names or holds lamps enough: the default light
-  // capacity alone does not, so a scene of a few lamps downloads nothing for them.
-  const clustering = opts.lightCulling === 'clustered'
-    || (opts.lightCulling !== 'flat' && Math.max(opts.maxLights ?? 0, content.lights.length) >= CLUSTER_THRESHOLD)
+  // capacity alone does not, so a scene of a few lamps downloads nothing for them. A cell counts in 12 bits, so from
+  // 4,096 lights every lamp is walked.
+  const named = Math.max(opts.maxLights ?? 0, content.lights.length);
+  const clustering = opts.lightCulling !== 'flat' && named <= 4095 && (opts.lightCulling === 'clustered' || named >= CLUSTER_THRESHOLD)
     ? import('./clusters.ts') : null;
   const texturesNeeded = content.textures.length || content.lightmaps;
   const needsMip = roughGlass !== null && host.programs.glassMipText === undefined;
