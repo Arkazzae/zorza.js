@@ -90,10 +90,10 @@ The 0.8.2 rows are `done` on [its release record](status-0.8.2.md) and on the te
 | 87-2 Water reflections selectable on their own | A | done | [The chain page](../../examples/pass-chain-check/main.ts) turns water reflections off alone; [the water page](../../examples/water-check/main.ts) passes on both backends. |
 | 87-3 GTAO with a world radius | A | partial | [`ambientOcclusion`](../../src/screen-effects/index.ts), radius in world units, ambient light only; [the page](../../examples/screen-effects-check/main.ts) passes. The cost table is open; WebGPU only. |
 | 87-4 FXAA | A | done | [The antialias page](../../examples/antialias-check/main.ts): nearer the reference, equal to its CPU twin, on both backends. |
-| 87-5 SSAO evaluation | B | partial | [`contactLighting`](../../src/materials/interior.ts) is the candidate; it is not compared with GTAO. |
+| 87-5 SSAO evaluation | B | done | [Compared against traced rays](experiments/screen-space.md): contact lighting is the cheap case with about a tenth of the time, GTAO the exact one. No third effect. |
 | 87-6 SMAA | B | done | [The antialias page](../../examples/antialias-check/main.ts): nearer the reference than FXAA, equal to its CPU twin, on both backends. |
 | 87-7 Motion blur | B | done | [The antialias page](../../examples/antialias-check/main.ts): blurs by the motion only, a resting camera changes nothing. |
-| 87-8 SSGI test | B | absent | Only the bounce term of contact lighting; the test must use [diffuse GI](../reference/api/gi.md). |
+| 87-8 SSGI test | B | done | [Tested beside diffuse GI](experiments/screen-space.md): the panel's bounce counts twice, 0.61 where 0.29 is exact. Not adopted. |
 | 87-9 Texture background | B | done | `zorzajs/background` with [tests](../../test/render/background.test.ts) and [a page](../../examples/background-check/main.ts) on both backends. |
 | 87-10 Six-face camera | B | done | `zorzajs/capture` with [tests](../../test/render/cube-capture.test.ts) and [a page](../../examples/cube-capture-check/main.ts): the mirror leaves itself out. |
 | 87-11 Stereo camera pair | B | done | [The stereo page](../../examples/stereo-check/main.ts) measures disparity and separate histories; each eye still builds its own light lists. |
@@ -323,7 +323,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G60 A fourth value from a screen pass | addition | done | `grade` and `display` may return four numbers into an output with alpha: [check page](../../examples/pass-chain-check/main.ts). |
 | G61 Picking in large edited worlds | addition | done | [`scene.pick`](../reference/api/scene.md) finds placements through a tree, takes those of scene edits and has a greatest distance. |
 | G62 First culled frame of a view | addition | done | [A culling made during play](../reference/api/occlusion.md) records its views in steps of about 1 ms a frame, the nearest chunks first: the worst first frame went from 20 to 36 ms to 1.7 to 2.9 ms. |
-| G63 Sun shadows on particles | addition | partial | The sun's cascades shadow [lit particles](../reference/api/particles.md), one sample a corner, on both backends. Push and swirl are in work. One kind a storey replaces a ground height for each emitter. |
+| G63 Sun shadows on particles | addition | partial | The sun's cascades shadow [lit particles](../reference/api/particles.md), and a kind takes [pushes and swirls](../reference/api/particles.md#forces), on both backends. The cost of 50,000 particles is not timed yet. |
 | G64 One `uv` for vertex and surface hooks | addition | done | [A vertex hook](../reference/api/shaders-and-hooks.md) gets the mesh's own `uv` in every pass, as a surface hook does; [the page](../../examples/hook-render-check/main.ts) compares it with a mesh built that way. |
 | G65 Picking trees of an edit | addition | absent | The [trees of pickable meshes](../../src/scene/mesh-picking.ts) that an edit adds are built in the frame that publishes it, outside `budgetMs`. |
 | G66 A screen pass that rests | addition | absent | Every [pass of a list](../reference/api/shaders-and-hooks.md#screen-pass-lists) draws in each frame, also one without work. |
@@ -338,7 +338,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | S9 Textures the tier must not shrink | addition | done | [`resize: false`](../reference/api/content-and-geometry.md#textures-a-tier-must-not-shrink) keeps a picture or its compressed levels at their size on every tier, up to the device's limit, with [tests](../../test/render/texture-resize.test.ts). |
 | S10 Turned probe boxes, one for each room | addition | done | As G12: [`probeBoxes`](../reference/api/probe-boxes.md) takes boxes turned any way. |
 | S11 Box reflection probes for many rooms | addition | done | [`createReflectionProbes`](../reference/api/reflection-probes.md): up to 64 boxes, corrected to their walls and blended across doorways, on both backends; [the page](../../examples/reflection-probes-check/main.ts) passes. |
-| S12 Textures and parameters all hooks share | addition | absent | Both belong to [a material](../../src/render/hook-core.ts). |
+| S12 Textures and parameters all hooks share | addition | partial | [Shared textures](../reference/api/shaders-and-hooks.md) that every hook of a scene reads are in. Shared parameters are in work. |
 | S13 Light hooks on unlit materials | addition | done | An unlit material takes the hook and leaves its light function out, with [tests](../../test/render/hook-light.test.ts). |
 | S14 Volumes added to a live scene | addition | done | [`addVolume`](../reference/api/volumes-and-atmosphere.md) adds a box between two frames; [the page](../../examples/add-volume-check/main.ts) matches a scene loaded with the boxes |
 | S15 Distance curves and filters for each sound | addition | done | A sound has [a distance curve](../reference/api/modules.md), air absorption, a gain, a low-pass and a reverb send of its own. |
