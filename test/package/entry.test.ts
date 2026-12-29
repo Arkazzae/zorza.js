@@ -84,9 +84,10 @@ const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.
  */
 const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readonly string[] }>> = {
   './compute': {
-    values: ['createCompute'],
+    values: ['createCompute', 'storageTexture'],
     types: ['Compute', 'ComputeDesc', 'ComputeBufferDesc', 'ComputePassDesc', 'ComputeFieldType', 'ComputeFields', 'ComputeScalarType',
-      'ComputeAccess', 'ComputeView', 'ComputeCpu', 'ComputeCpuIn', 'ComputePass', 'ComputeLayout', 'ComputeLeaf', 'ComputeLinesOptions', 'ComputeGpuSample'],
+      'ComputeAccess', 'ComputeView', 'ComputeCpu', 'ComputeCpuIn', 'ComputePass', 'ComputeLayout', 'ComputeLeaf', 'ComputeLinesOptions', 'ComputeGpuSample',
+      'ComputeTextureAccess', 'ComputeRepeat', 'StorageTextureDesc'],
   },
   './navigation': {
     values: ['createNavMesh', 'RouteFinder', 'RouteFollower'],

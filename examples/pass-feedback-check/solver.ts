@@ -114,9 +114,13 @@ export interface Twin {
   step(): void;
 }
 
-/** The passes' twin: the same operations in the same order, every stored value rounded as the texture rounds it. */
-export function createTwin(): Twin {
-  const cells = SIDE ** 3, f = Math.fround;
+/**
+ * The passes' twin: the same operations in the same order, every stored value rounded as the texture rounds it.
+ * `SIDE`: cells a side. `stored`: the moved field is kept in a texture before the source and the lift are applied to
+ * it (examples/compute-volume-check, whose `move` and `push` are two passes).
+ */
+export function createTwin(SIDE = 16, stored = false): Twin {
+  const cells = SIDE ** 3, f = Math.fround, low = SIDE * 3 / 8, high = SIDE * 5 / 8;
   const at = (x: number, y: number, z: number): number => x + SIDE * (y + SIDE * z);
   const within = (x: number, y: number, z: number): boolean => x >= 0 && y >= 0 && z >= 0 && x < SIDE && y < SIDE && z < SIDE;
   const clamp = (v: number): number => Math.min(SIDE - 1, Math.max(0, v));
@@ -143,8 +147,9 @@ export function createTwin(): Twin {
           const row = (dy: number, dz: number): number => mix(read(0, dy, dz, c), read(1, dy, dz, c), tx);
           return mix(mix(row(0, 0), row(1, 0), ty), mix(row(0, 1), row(1, 1), ty), tz);
         });
+        if (stored) for (let c = 0; c < 4; c++) value[c] = half(value[c]);
         value[3] = f(value[3] * KEPT);
-        if (x >= 6 && x < 10 && y >= 1 && y < 3 && z >= 6 && z < 10) value[3] = f(value[3] + ADDED);
+        if (x >= low && x < high && y >= SIDE / 16 && y < SIDE * 3 / 16 && z >= low && z < high) value[3] = f(value[3] + ADDED);
         value[1] = f(value[1] + f(RISE * value[3]));
         if (x === SIDE - 1) value[0] = 0;
         if (y === SIDE - 1) value[1] = 0;

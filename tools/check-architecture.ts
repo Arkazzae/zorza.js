@@ -540,6 +540,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/line-hooks.ts', why: 'vertex hooks on points and lines (RFC 20)' },
   { path: 'src/render/compute-plan.ts', why: 'compute passes (zorzajs/compute): the plan' },
   { path: 'src/render/compute-shared.ts', why: 'compute passes: what both backends share' },
+  { path: 'src/render/storage-texture.ts', why: 'the 3D textures compute passes write (zorzajs/compute)' },
   { path: 'src/render/compute-webgpu.ts', why: 'compute passes on WebGPU' },
   { path: 'src/render/gl/compute.ts', why: 'compute passes on WebGL 2' },
   { path: 'src/render/tone.ts', why: 'the optional entry zorzajs/tone; the engine never loads it' },
