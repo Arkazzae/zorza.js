@@ -1,0 +1,13 @@
+[
+  { "page": "docs/guides/2d.md", "block": "const font = engine.createFont({ family: 'sans-serif' });", "why": "the engine of this section is made with text: true" },
+  { "page": "docs/guides/animation.md", "block": "const sign = scene.add('sign');", "why": "the scene has the model 'sign'" },
+  { "page": "docs/guides/materials.md", "block": "import { createMaterialTracks, sampleMaterialTracks } from 'zorzajs/anim';", "why": "content is that of a pack here and a scene's above" },
+  { "page": "docs/guides/migrating-to-0.8.0.md", "block": "// 0.7.2\nconst ball = world.createBody({ position: [0, 4], linearVelocity: [1, 0] });", "why": "world is a World2D here and a World above" },
+  { "page": "docs/guides/saving-scenes.md", "block": "resolve: () => ({ content, options: { fog: { density: 0.01 }, hooks }, assets }),", "why": "a property alone" },
+  { "page": "docs/guides/views-portals-and-temporal.md", "block": "import { createReadback } from 'zorzajs/readback';", "why": "views may be null in the first example" },
+  { "page": "docs/reference/api-digest.md", "block": "// Conventions: meters, seconds, radians; right-handed (+Y up, -Z forward); CCW front faces;", "why": "signatures in short form" },
+  { "page": "docs/reference/api/compute.md", "block": "passes: [divergence, there, back, correct],     // there reads p and writes q, back reads q and writes p", "why": "properties alone" },
+  { "page": "docs/reference/api/pack-reader.md", "block": "class PackError extends Error", "why": "the head of a class alone" },
+  { "page": "docs/reference/api/shaders-and-hooks.md", "block": "attributes: {", "why": "a property alone" },
+  { "page": "docs/reference/stats.md", "block": "globalThis.__zorza = { ready: boolean, error: string | null, frame: number, stats: object };", "why": "types in place of values" }
+]

@@ -26,6 +26,8 @@ Each fact lives on one page, and other pages link to it. A guide that repeats a 
 
 Later snippets may reuse the variables of the first one. Every snippet uses the current API and compiles as written.
 
+`test/docs/snippets.test.ts` compiles the `ts`, `js` and `html` blocks of every page against the engine, each with what the blocks above it declared. A block that cannot compile by itself, such as one line of an object, goes into `test/docs/snippets-exempt.json` with the reason.
+
 ## A reference page
 
 The page opens with one sentence on what the module is for, its import line and one example of the common case. Name the import (`zorzajs/pack`), not the source file. Then each export gets an entry with:
