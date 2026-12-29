@@ -212,8 +212,10 @@ export interface MeshPicker {
   staticPlace: Float64Array;
   /** Their meshes, as `meshes` indexes them. */
   staticMesh: Int32Array;
-  /** Their indices in SceneContent.statics, or as scene edits number them; ascending. */
+  /** Their indices in SceneContent.statics, or as scene edits number them. */
   staticIndex: Int32Array;
+  /** Whether those ascend: an edit committed again after a later one published adds lower ones behind. */
+  ascending: boolean;
   /** Their visibility bits. */
   staticVisibility: Uint32Array;
   /** Their sources (StaticInstanceDesc.source), node and instance each; −1 without. */
@@ -318,7 +320,7 @@ export function createMeshPicker(content: PickContentSource, options?: PickOptio
   for (const s of statics) if (s.mesh >= 0 && s.mesh < n && meshes[s.mesh] !== null) count++;
   const p: MeshPicker = {
     handle: 0, meshes, staticCount: 0, staticPlace: new Float64Array(count * STATIC_FLOATS), staticMesh: new Int32Array(count),
-    staticIndex: new Int32Array(count), staticVisibility: new Uint32Array(count), staticSource: new Int32Array(count * 2),
+    staticIndex: new Int32Array(count), ascending: true, staticVisibility: new Uint32Array(count), staticSource: new Int32Array(count * 2),
     staticWeights: new Array<ArrayLike<number> | undefined>(count), staticMaterials: new Array<readonly number[] | undefined>(count),
     dead: 0, tree: NO_TREE, bias: null, uv, statics, bytes,
   };
@@ -352,6 +354,7 @@ function addPlacement(p: MeshPicker, s: PickStaticSource, at: number, index: num
     p.staticWeights[k] = Float32Array.from(s.morphWeights);
     p.bytes += s.morphWeights.length * 4;
   }
+  if (k > 0 && p.staticIndex[k - 1] > index) p.ascending = false;
   p.staticMesh[k] = at; p.staticIndex[k] = index; p.staticVisibility[k] = s.visibility === undefined ? 1 : s.visibility >>> 0;
 }
 
@@ -541,6 +544,10 @@ function addBias(p: MeshPicker, first: number, materials: readonly PickMaterialS
 
 /** Where the placement numbered `index` is, or −1. */
 function placementOf(p: MeshPicker, index: number): number {
+  if (!p.ascending) {
+    const i = p.staticIndex.indexOf(index);
+    return i < p.staticCount ? i : -1;
+  }
   let lo = 0, hi = p.staticCount;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
@@ -1017,14 +1024,10 @@ function collect(pm: PickMesh, triangle: number): void {
 
 /** The source of a static hit that stands for an imported copy of a shared mesh. */
 function noteStaticSource(p: MeshPicker, h: MeshHit): void {
-  let lo = 0, hi = p.staticCount - 1;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (p.staticIndex[mid] < h.staticIndex) lo = mid + 1; else hi = mid;
-  }
-  if (p.staticSource[lo * 2] < 0) return;
-  h.sourceNode = p.staticSource[lo * 2];
-  h.sourceInstance = p.staticSource[lo * 2 + 1];
+  const i = placementOf(p, h.staticIndex);
+  if (i < 0 || p.staticSource[i * 2] < 0) return;
+  h.sourceNode = p.staticSource[i * 2];
+  h.sourceInstance = p.staticSource[i * 2 + 1];
 }
 
 /** The source of a hit on the dynamic instance `o`, when it is an imported copy of a shared mesh. */
