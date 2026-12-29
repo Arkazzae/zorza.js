@@ -144,8 +144,10 @@ async function main(): Promise<void> {
       const frame = (): void => { engine.frame(scene, camera, (f++ % FRAMES) * 1000 * FIXED_DT); ways.push(engine.stats.direct); };
       for (let i = 0; i < FRAMES; i++) frame();
       engine.post.taa = true;
+      // At least 100 frames, and more until 20 s have passed: its programs compile beside the machine's other work.
       let jittered = 0;
-      for (let i = 0; i < 100 && jittered < 3; i++) {
+      const until = performance.now() + 20_000;
+      for (let i = 0; jittered < 3 && (i < 100 || performance.now() < until); i++) {
         await new Promise((r) => setTimeout(r, 4));
         frame();
         if (engine.stats.taa.jitterX !== 0) jittered++;

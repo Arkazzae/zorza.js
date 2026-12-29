@@ -223,7 +223,7 @@ async function headOn(roughness: number): Promise<{ colours: Record<string, numb
   }
 }
 
-async function editRefusal(): Promise<string> {
+async function editResult(): Promise<string> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   const engine: Engine = await createEngine(canvas, { backend: BACKEND } as Parameters<typeof createEngine>[1]);
@@ -297,9 +297,9 @@ async function main(): Promise<void> {
     const levels = Object.keys(colours).map(c => Number(c.split(',')[0]));
     check(`sheen of roughness ${roughness} is even over surfaces met head on`, Math.max(...levels) - Math.min(...levels) <= 1 && errors === 0, { colours: JSON.stringify(colours), errors });
   }
-  // A lobe's parameter blocks and textures are a scene build's: an edit of a scene without one refuses it by name.
-  const refusal = await editRefusal();
-  check('an edit cannot add the first lobe', /needs parameter regions/.test(refusal), { refusal });
+  // An edit may bring the first lobe into a scene built without one; material-edit-check compares what it draws.
+  const result = await editResult();
+  check('an edit adds the first lobe', result === 'accepted', { result });
   const gl = document.createElement('canvas').getContext('webgl2');
   const info = gl?.getExtension('WEBGL_debug_renderer_info');
   harness.stats.renderer = info ? String(gl!.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
