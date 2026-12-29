@@ -16,6 +16,7 @@ For the export names available from each package entry, see the [runtime export 
 | [Camera, views and anchors](api/camera-and-views.md) | `zorzajs` | `Camera`, `Orbit`, follow camera, camera views and portals, `Anchors` |
 | [Camera controls](api/controls.md) | `zorzajs/controls` | Flight, map and arcball cameras |
 | [Post-processing](api/post-processing.md) | `zorzajs` | `Post`, LUT helpers |
+| [Exposure meter and film curve](api/tone.md) | `zorzajs/tone` | `createExposureMeter`, `createFilmCurve` |
 | [2D renderer](api/2d.md) | `zorzajs/2d` | `createEngine2D`, cameras, sprites, data textures, palettes, shape batches, tiled surfaces, hooks, bloom, targets and capture |
 | [Marching Cubes](api/marching-cubes.md) (experimental) | `zorzajs/marching-cubes` | `createFieldChunk`, `editFieldChunks`, `chunkMeshInput`, `chunkRanges`, `marchingCubes` |
 | [Content, Geometry, Models, Normal Maps](api/content-and-geometry.md) | `zorzajs`, `zorzajs/geometry`, `zorzajs/exr`, `zorzajs/svg`, `zorzajs/font` | `parseExr`, `svgShapes`, `textShapes`, `SceneContent`, `MaterialDesc`, `TextureDesc`, `LightDesc`, `buildMesh`, `buildMeshes`, `geometry.*`, `createModel`, `normalMapFromHeight` |

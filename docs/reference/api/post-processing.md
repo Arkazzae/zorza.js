@@ -131,6 +131,8 @@ Use it for a color you know by its look on screen, such as a clear color or a fo
 
 A color the tone mapper cannot reach, such as a channel of 255, gives the nearest one it reaches. It allocates nothing; with `'agx'` it runs a bisection, so call it at load time.
 
+It inverts the engine's tone mappers only. A [film curve](tone.md) of your own is unknown to it: invert your curve yourself for colors drawn under one.
+
 ```ts
 import { sceneColorForDisplay } from 'zorzajs';
 
