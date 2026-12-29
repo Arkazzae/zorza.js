@@ -2,6 +2,9 @@
 // layouts after WGSL's host-shareable rules (W3C WGSL, "Memory Layout", the storage address space, which is std430's),
 // every pass checked against the budgets, the order frame passes run in, and the WGSL module of each. No GPU objects.
 //
+// Textures (storageTexture) order the passes as the list has them; the rules below are the buffers'. A group of
+// `repeats` is ordered as one pass.
+//
 // Order: a pass that only reads a buffer runs after every frame pass that writes it. Two frame passes writing one
 // buffer must be ordered through `after` (directly or through others), else what is left depends on an order nobody
 // declared, and the plan refuses it. A cycle is refused.
@@ -11,9 +14,11 @@ import { RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
 import type { HookParam } from './hook-core.ts';
 import { writeFieldValue } from './instance-fields.ts';
 import { packNamedFloats } from './named-floats.ts';
+import { storageTextures } from './storage-texture.ts';
+import type { TextureDesc } from '../scene-contract/content-types.ts';
 import type {
   ComputeAccess, ComputeBufferDesc, ComputeCpu, ComputeDesc, ComputeFields, ComputeFieldType, ComputeLayout,
-  ComputeLeaf, ComputePassDesc, ComputeScalarType,
+  ComputeLeaf, ComputePassDesc, ComputeScalarType, ComputeTextureAccess,
 } from './compute-types.ts';
 
 /** Storage buffers a pass may bind: the hook budgets' cap per shader stage (docs/design/20-custom-shaders.md). */
@@ -22,6 +27,8 @@ export const MAX_PASS_BUFFERS = 8;
 export const COMPUTE_PARAM_FLOATS = 16;
 /** Frame passes: each has a timestamp pair, and the timer's mask has a bit a pass. */
 export const MAX_FRAME_PASSES = 32;
+/** Times a group of passes runs a frame. */
+export const MAX_REPEATS = 1000;
 
 /** The device limits a pass is checked against (GPUSupportedLimits; absent ones take WebGPU's defaults). */
 export interface ComputeLimits {
@@ -31,6 +38,15 @@ export interface ComputeLimits {
   readonly maxComputeWorkgroupSizeX?: number;
   readonly maxComputeInvocationsPerWorkgroup?: number;
   readonly maxComputeWorkgroupsPerDimension?: number;
+  readonly maxStorageTexturesPerShaderStage?: number;
+}
+
+export interface PlannedTexture {
+  readonly name: string;
+  readonly desc: TextureDesc;
+  readonly width: number;
+  readonly height: number;
+  readonly depth: number;
 }
 
 export interface PlannedBuffer {
@@ -48,6 +64,8 @@ export interface PlannedPass {
   readonly name: string;
   /** In binding order: binding 1 + index. */
   readonly buffers: readonly { readonly buffer: PlannedBuffer; readonly access: ComputeAccess }[];
+  /** After the buffers in binding order; computeSampler, if any is read, after them. */
+  readonly textures: readonly { readonly texture: PlannedTexture; readonly access: ComputeTextureAccess }[];
   readonly params: readonly HookParam[];
   /** vec4s of parameter values. */
   readonly blocks: number;
@@ -67,8 +85,16 @@ export interface PlannedPass {
 export interface ComputePlan {
   readonly buffers: ReadonlyMap<string, PlannedBuffer>;
   readonly passes: ReadonlyMap<string, PlannedPass>;
-  /** The frame passes in the order they run. */
+  /** The frame passes in the order they run, each group of repeats once. */
   readonly frame: readonly PlannedPass[];
+  /** The same, cut into what runs together: a pass alone once, or a group of repeats `times` over. */
+  readonly steps: readonly ComputeStep[];
+  readonly textures: ReadonlyMap<string, PlannedTexture>;
+}
+
+export interface ComputeStep {
+  readonly passes: readonly PlannedPass[];
+  readonly times: number;
 }
 
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
@@ -90,7 +116,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typ
 function checkName(where: string, what: string, name: unknown): asserts name is string {
   if (typeof name !== 'string' || !NAME.test(name)) fail(`${where}: ${what} '${String(name)}' is not a letter followed by up to 63 letters, digits or _`);
   if (RESERVED_WORDS.wgsl.has(name)) fail(`${where}: ${what} '${name}' is a word WGSL reserves`);
-  if (name.startsWith('zorza') || name.startsWith('Compute') || name === 'compute') fail(`${where}: ${what} '${name}' is a name of the engine's compute module`);
+  if (name.startsWith('zorza') || name.startsWith('Compute') || name === 'compute' || name === 'computeSampler') fail(`${where}: ${what} '${name}' is a name of the engine's compute module`);
 }
 
 interface TypeLayout {
@@ -226,23 +252,28 @@ export function allocate(where: string, bytes: number): ArrayBuffer {
 const uncommented = (wgsl: string): string => wgsl.split(/(\/\/.*|\/\*[\s\S]*?\*\/)/).filter((_, i) => (i & 1) === 0).join(' ');
 
 function composePass(
-  buffers: PlannedPass['buffers'], params: readonly HookParam[], blocks: number, workgroupSize: number, body: string,
+  buffers: PlannedPass['buffers'], textures: PlannedPass['textures'], params: readonly HookParam[], blocks: number, workgroupSize: number, body: string,
 ): { code: string; bodyLine: number } {
   const p = params.length > 0;
+  const written = textures.find((t) => t.access === 'write')?.texture, first = buffers.length + 1;
   const head = [
     ...buffers.map((b) => b.buffer.wgsl),
     p ? `struct ComputeParams {\n${params.map((q) => `  ${q.name}: ${q.type},`).join('\n')}\n}\n` : '',
-    `struct ComputeIn {\n  index: u32,\n  count: u32,\n${p ? '  params: ComputeParams,\n' : ''}}\n`,
+    `struct ComputeIn {\n  index: u32,\n  count: u32,\n${p ? '  params: ComputeParams,\n' : ''}${written ? '  cell: vec3u,\n' : ''}}\n`,
     `struct zorza_uniforms {\n  count: vec4u,\n  values: array<vec4f, ${Math.max(1, blocks)}>,\n}\n`,
     '@group(0) @binding(0) var<uniform> zorza: zorza_uniforms;\n',
     ...buffers.map((b, i) => `@group(0) @binding(${i + 1}) var<storage, ${b.access === 'read' ? 'read' : 'read_write'}> ${b.buffer.name}: array<${b.buffer.name}_element>;\n`),
+    ...textures.map((t, i) => `@group(0) @binding(${first + i}) var ${t.texture.name}: ${t.access === 'read' ? 'texture_3d<f32>' : 'texture_storage_3d<rgba16float, write>'};\n`),
+    textures.some((t) => t.access === 'read') ? `@group(0) @binding(${first + textures.length}) var computeSampler: sampler;\n` : '',
   ].join('');
+  // The texel of invocation id.x in the first texture written, x fastest.
+  const cell = written ? `, vec3u(id.x % ${written.width}u, (id.x / ${written.width}u) % ${written.height}u, id.x / ${written.width * written.height}u)` : '';
   const args = params.map((q) => `zorza.values[${q.offset >> 2}].${'xyzw'.slice(q.offset & 3, (q.offset & 3) + q.width)}`);
   const code = `${head}${body}
 @compute @workgroup_size(${workgroupSize})
 fn zorza_main(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= zorza.count.x) { return; }
-  compute(ComputeIn(id.x, zorza.count.x${p ? `, ComputeParams(${args.join(', ')})` : ''}));
+  compute(ComputeIn(id.x, zorza.count.x${p ? `, ComputeParams(${args.join(', ')})` : ''}${cell}));
 }
 `;
   return { code, bodyLine: head.split('\n').length - 1 };
@@ -255,12 +286,25 @@ export function checkDispatch(where: string, dispatch: number, max: number): voi
   }
 }
 
-function planPass(desc: ComputePassDesc, buffers: ReadonlyMap<string, PlannedBuffer>, limits: ComputeLimits | null): PlannedPass {
+function planPass(desc: ComputePassDesc, buffers: ReadonlyMap<string, PlannedBuffer>, textures: ReadonlyMap<string, PlannedTexture>, limits: ComputeLimits | null): PlannedPass {
   if (!isRecord(desc)) fail('compute: a pass is { name, buffers, wgsl, ... }');
   // A label, not a WGSL name: WGSL's reserved words are free here.
   if (typeof desc.name !== 'string' || !PASS_NAME.test(desc.name)) fail(`compute: pass name '${String(desc.name)}' is not a letter followed by up to 63 letters, digits, _ or -`);
   const where = `compute pass ${desc.name}`;
-  if (!isRecord(desc.buffers) || Object.keys(desc.buffers).length === 0) fail(`${where}: buffers must name at least one buffer as 'read' or 'read-write'`);
+  if (desc.textures !== undefined && !isRecord(desc.textures)) fail(`${where}: textures must be an object of texture name: 'read' | 'write'`);
+  const images = Object.entries(desc.textures ?? {}).map(([name, access]) => {
+    const texture = textures.get(name) ?? fail(`${where}: '${name}' is not a declared texture (${[...textures.keys()].join(', ')})`);
+    if (access !== 'read' && access !== 'write') fail(`${where}: texture ${name}: access must be 'read' or 'write', not '${String(access)}'`);
+    return { texture, access: access as ComputeTextureAccess };
+  });
+  const writes = images.filter((t) => t.access === 'write');
+  for (const { texture } of writes) {
+    const twice = images.find((t) => t.access === 'read' && t.texture.desc === texture.desc) ?? writes.find((t) => t.texture !== texture && t.texture.desc === texture.desc);
+    if (twice) fail(`${where}: binds one storage texture as '${texture.name}' and '${twice.texture.name}'; a pass that writes a texture cannot bind it twice`);
+  }
+  const stored = limits?.maxStorageTexturesPerShaderStage ?? 4;
+  if (writes.length > stored) fail(`${where}: writes ${writes.length} textures; the device's maxStorageTexturesPerShaderStage is ${stored}`);
+  if (!isRecord(desc.buffers) || Object.keys(desc.buffers).length + images.length === 0) fail(`${where}: buffers must name at least one buffer as 'read' or 'read-write', or textures one texture`);
   const bound = Object.entries(desc.buffers).map(([name, access]) => {
     const buffer = buffers.get(name) ?? fail(`${where}: '${name}' is not a declared buffer (${[...buffers.keys()].join(', ')})`);
     if (access !== 'read' && access !== 'read-write') fail(`${where}: buffer ${name}: access must be 'read' or 'read-write', not '${String(access)}'`);
@@ -294,64 +338,99 @@ function planPass(desc: ComputePassDesc, buffers: ReadonlyMap<string, PlannedBuf
     fail(`${where}: workgroupSize ${workgroupSize} exceeds the device's ${sizeX <= invocations ? `maxComputeWorkgroupSizeX of ${sizeX}` : `maxComputeInvocationsPerWorkgroup of ${invocations}`}`);
   }
   const maxDispatch = (limits?.maxComputeWorkgroupsPerDimension ?? 65535) * workgroupSize;
-  const dispatch = desc.dispatch ?? (bound.find((b) => b.access === 'read-write') ?? bound[0]).buffer.layout.count;
+  const texels = (t: PlannedTexture | undefined): number | undefined => t && t.width * t.height * t.depth;
+  const dispatch = desc.dispatch ?? texels(writes[0]?.texture)
+    ?? (bound.find((b) => b.access === 'read-write') ?? bound[0])?.buffer.layout.count ?? texels(images[0]?.texture)!;
   checkDispatch(where, dispatch, maxDispatch);
   if (desc.when !== undefined && desc.when !== 'frame' && desc.when !== 'manual') fail(`${where}: when must be 'frame' or 'manual'`);
   const compat = desc.compat ?? 'refuse';
   if (compat !== 'refuse' && compat !== 'skip' && typeof compat !== 'function') fail(`${where}: compat must be 'refuse', 'skip' or a function`);
   return {
-    name: desc.name, buffers: bound, params, blocks, values, workgroupSize, dispatch, maxDispatch, manual: desc.when === 'manual', compat,
-    ...composePass(bound, params, blocks, workgroupSize, desc.wgsl),
+    name: desc.name, buffers: bound, textures: images, params, blocks, values, workgroupSize, dispatch, maxDispatch, manual: desc.when === 'manual', compat,
+    ...composePass(bound, images, params, blocks, workgroupSize, desc.wgsl),
   };
 }
 
-/** The frame passes in order: a stable topological sort of the list by `after` and by writers before readers. */
-function order(passes: readonly PlannedPass[], descs: ReadonlyMap<string, ComputePassDesc>): PlannedPass[] {
+/** ComputeDesc.repeats, and each pass alone: the frame passes as the groups they run in, in list order. */
+function group(frame: readonly PlannedPass[], repeats: ComputeDesc['repeats']): ComputeStep[] {
+  const groups = new Map<PlannedPass, ComputeStep>();
+  if (repeats !== undefined && !Array.isArray(repeats)) fail('compute: repeats must be a list of { passes, times }');
+  for (const r of repeats ?? []) {
+    if (!isRecord(r) || !Array.isArray(r.passes) || r.passes.length === 0) fail('compute: a repeat is { passes: [name, ...], times }');
+    const where = `compute repeat of ${r.passes.join(', ')}`, times = r.times as number;
+    if (!Number.isInteger(times) || times < 1 || times > MAX_REPEATS) fail(`${where}: times must be a whole number from 1 to ${MAX_REPEATS}, not ${String(times)}`);
+    const passes = (r.passes as readonly unknown[]).map((name) => frame.find((p) => p.name === name) ?? fail(`${where}: '${String(name)}' is no frame pass`));
+    const at = frame.indexOf(passes[0]), step: ComputeStep = { passes, times };
+    for (const [k, p] of passes.entries()) {
+      if (frame[at + k] !== p) fail(`${where}: the passes of a repeat stand one after another in passes, in this order`);
+      if (groups.has(p)) fail(`${where}: pass ${p.name} is in two repeats`);
+      groups.set(p, step);
+    }
+  }
+  return [...new Set(frame.map((p) => groups.get(p) ?? groups.set(p, { passes: [p], times: 1 }).get(p)!))];
+}
+
+/**
+ * The groups in the order they run: a stable topological sort of the list by `after`, by writers of a buffer before its
+ * readers and by the list's order between passes that share a texture one of them writes.
+ */
+function order(passes: readonly PlannedPass[], descs: ReadonlyMap<string, ComputePassDesc>, repeats: ComputeDesc['repeats']): ComputeStep[] {
   const frame = passes.filter((p) => !p.manual);
   // Before the ordering, which a list far over the limit would make slow.
   if (frame.length > MAX_FRAME_PASSES) fail(`compute: ${frame.length} frame passes exceed the limit of ${MAX_FRAME_PASSES}`);
-  const before = new Map<PlannedPass, Set<PlannedPass>>(frame.map((p) => [p, new Set<PlannedPass>()]));
+  const units = group(frame, repeats);
+  const unitOf = new Map<PlannedPass, ComputeStep>(units.flatMap((u) => u.passes.map((p): [PlannedPass, ComputeStep] => [p, u])));
+  const name = (u: ComputeStep): string => u.passes.map((p) => p.name).join('+');
+  const before = new Map<ComputeStep, Set<ComputeStep>>(units.map((u) => [u, new Set<ComputeStep>()]));
   for (const p of passes) {
     const after = descs.get(p.name)!.after;
     if (after === undefined) continue;
     const where = `compute pass ${p.name}`;
     if (p.manual) fail(`${where}: after orders frame passes; a manual pass runs when Compute.run names it`);
     if (!Array.isArray(after)) fail(`${where}: after must be a list of pass names`);
-    for (const name of after) {
-      before.get(p)!.add(frame.find((q) => q.name === name) ?? fail(`${where}: after names '${String(name)}', which is no frame pass`));
+    for (const other of after) {
+      const q = frame.find((x) => x.name === other) ?? fail(`${where}: after names '${String(other)}', which is no frame pass`);
+      const u = unitOf.get(p)!, v = unitOf.get(q)!;
+      if (u === v && u.passes.length > 1) fail(`${where}: after names '${q.name}' of its own repeat, which runs in its listed order`);
+      before.get(u)!.add(v);
     }
   }
-  const uses = (p: PlannedPass, buffer: string, access: ComputeAccess): boolean => p.buffers.some((b) => b.buffer.name === buffer && b.access === access);
-  for (const reader of frame) for (const { buffer, access } of reader.buffers) {
+  const writes = (u: ComputeStep, buffer: string): PlannedPass | undefined => u.passes.find((p) => p.buffers.some((b) => b.buffer.name === buffer && b.access === 'read-write'));
+  for (const reader of units) for (const { buffer, access } of reader.passes.flatMap((p) => p.buffers)) {
     if (access !== 'read') continue;
-    for (const writer of frame) if (uses(writer, buffer.name, 'read-write')) before.get(reader)!.add(writer);
+    for (const writer of units) if (writer !== reader && writes(writer, buffer.name) !== undefined) before.get(reader)!.add(writer);
   }
-  const sorted: PlannedPass[] = [], done = new Set<PlannedPass>(), path: PlannedPass[] = [];
-  const visit = (p: PlannedPass): void => {
-    if (done.has(p)) return;
-    const at = path.indexOf(p);
-    if (at >= 0) fail(`compute: the passes' reads, writes and after form a cycle: ${[...path.slice(at), p].map((q) => q.name).join(' runs after ')}`);
-    path.push(p);
-    for (const q of frame) if (before.get(p)!.has(q)) visit(q);
+  const bound = units.map((u) => u.passes.flatMap((p) => p.textures));
+  for (let j = 1; j < units.length; j++) for (let i = 0; i < j; i++) {
+    if (bound[j].some((b) => bound[i].some((a) => a.texture.desc === b.texture.desc && (a.access === 'write' || b.access === 'write')))) before.get(units[j])!.add(units[i]);
+  }
+  const sorted: ComputeStep[] = [], done = new Set<ComputeStep>(), path: ComputeStep[] = [];
+  const visit = (u: ComputeStep): void => {
+    if (done.has(u)) return;
+    const at = path.indexOf(u);
+    if (at >= 0) fail(`compute: the passes' reads, writes and after form a cycle: ${[...path.slice(at), u].map(name).join(' runs after ')}`);
+    path.push(u);
+    for (const v of units) if (before.get(u)!.has(v)) visit(v);
     path.pop();
-    done.add(p);
-    sorted.push(p);
+    done.add(u);
+    sorted.push(u);
   };
-  for (const p of frame) visit(p);
-  // Sorted, so every pass a pass runs after has its own set already.
-  const ancestors = new Map<PlannedPass, Set<PlannedPass>>();
-  for (const p of sorted) {
-    const all = new Set<PlannedPass>();
-    for (const q of before.get(p)!) {
-      all.add(q);
-      for (const r of ancestors.get(q)!) all.add(r);
+  for (const u of units) visit(u);
+  // Sorted, so every group a group runs after has its own set already.
+  const ancestors = new Map<ComputeStep, Set<ComputeStep>>();
+  for (const u of sorted) {
+    const all = new Set<ComputeStep>();
+    for (const v of before.get(u)!) {
+      all.add(v);
+      for (const w of ancestors.get(v)!) all.add(w);
     }
-    ancestors.set(p, all);
+    ancestors.set(u, all);
   }
   for (const [i, a] of sorted.entries()) for (const b of sorted.slice(i + 1)) {
-    const shared = a.buffers.find((x) => x.access === 'read-write' && uses(b, x.buffer.name, 'read-write'));
-    if (shared !== undefined && !ancestors.get(b)!.has(a)) {
-      fail(`compute passes ${a.name} and ${b.name}: both write buffer ${shared.buffer.name} and nothing orders them; name one in the other's after`);
+    if (ancestors.get(b)!.has(a)) continue;
+    for (const { buffer } of a.passes.flatMap((p) => p.buffers)) {
+      const x = writes(a, buffer.name), y = writes(b, buffer.name);
+      if (x && y) fail(`compute passes ${x.name} and ${y.name}: both write buffer ${buffer.name} and nothing orders them; name one in the other's after`);
     }
   }
   return sorted;
@@ -361,8 +440,11 @@ function order(passes: readonly PlannedPass[], descs: ReadonlyMap<string, Comput
  * A pass's module declares each buffer's name and the structs of its elements, `<buffer>_element` and on, in one scope:
  * refuses two of them with one name.
  */
-function checkModuleNames(buffers: ReadonlyMap<string, PlannedBuffer>): void {
-  const owners = new Map<string, string>([...buffers.keys()].map((name) => [name, `buffer ${name}`]));
+function checkModuleNames(buffers: ReadonlyMap<string, PlannedBuffer>, textures: ReadonlyMap<string, PlannedTexture>): void {
+  const owners = new Map<string, string>([
+    ...[...buffers.keys()].map((name): [string, string] => [name, `buffer ${name}`]),
+    ...[...textures.keys()].map((name): [string, string] => [name, `texture ${name}`]),
+  ]);
   for (const b of buffers.values()) {
     for (const [, name] of b.wgsl.matchAll(/^struct (\w+)/gm)) {
       const other = owners.get(name);
@@ -375,21 +457,30 @@ function checkModuleNames(buffers: ReadonlyMap<string, PlannedBuffer>): void {
 /** Checks createCompute's description and plans it. `limits`: the device's, or null for the CPU path, which has none. */
 export function planCompute(desc: ComputeDesc, limits: ComputeLimits | null): ComputePlan {
   if (!isRecord(desc) || !Array.isArray(desc.buffers) || !Array.isArray(desc.passes)) fail('compute: expected { buffers: [...], passes: [...] }');
-  if (desc.buffers.length === 0) fail('compute: no buffers');
+  if (desc.textures !== undefined && !isRecord(desc.textures)) fail('compute: textures must be an object of name: storageTexture');
+  const textures = new Map<string, PlannedTexture>();
+  for (const [name, texture] of Object.entries(desc.textures ?? {})) {
+    checkName('compute', 'texture name', name);
+    if (!storageTextures.has(texture)) fail(`compute texture ${name}: expected a texture made by storageTexture of zorzajs/compute`);
+    if (desc.buffers.some((b) => b.name === name)) fail(`compute texture ${name}: a buffer has this name`);
+    const { width, height, depth } = texture.texels!;
+    textures.set(name, { name, desc: texture, width, height, depth });
+  }
+  if (desc.buffers.length === 0 && textures.size === 0) fail('compute: no buffers');
   const buffers = new Map<string, PlannedBuffer>();
   for (const d of desc.buffers) {
     const b = planBuffer(d, limits);
     if (buffers.has(b.name)) fail(`compute buffer ${b.name}: two buffers have this name`);
     buffers.set(b.name, b);
   }
-  checkModuleNames(buffers);
+  checkModuleNames(buffers, textures);
   const passes = new Map<string, PlannedPass>(), descs = new Map<string, ComputePassDesc>();
   for (const d of desc.passes) {
-    const p = planPass(d, buffers, limits);
+    const p = planPass(d, buffers, textures, limits);
     if (passes.has(p.name)) fail(`compute pass ${p.name}: two passes have this name`);
     passes.set(p.name, p);
     descs.set(p.name, d);
   }
-  const frame = order([...passes.values()], descs);
-  return { buffers, passes, frame };
+  const steps = order([...passes.values()], descs, desc.repeats);
+  return { buffers, passes, textures, steps, frame: steps.flatMap((s) => s.passes) };
 }

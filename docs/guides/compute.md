@@ -49,6 +49,10 @@ const passes = [
 
 The frame runs `move`, then `wrap`, then `draw`. Two passes that write one buffer need `after`, or `createCompute` refuses them. A cycle is refused too.
 
+## Fill a 3D texture
+
+A pass can write a 3D texture that the scene samples: smoke, fire or a distance field. Declare it with `storageTexture`, hand it to a screen pass or a material's hook, and bind it in a pass as `'write'`. For a solver, two textures swap in two passes that `repeats` runs several times. See [Write 3D textures](../reference/api/compute.md#write-3d-textures).
+
 ## Run a pass yourself
 
 A pass with `when: 'manual'` runs only when you call it. `read` copies a buffer back, so keep it out of frame code.

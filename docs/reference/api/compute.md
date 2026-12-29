@@ -1,6 +1,6 @@
 # Compute passes API
 
-`zorzajs/compute` adds WebGPU compute passes over declared buffers to a scene, from 0.9.0. The engine never imports it. The [compute guide](../../guides/compute.md) shows the common cases.
+`zorzajs/compute` adds WebGPU compute passes over declared buffers and 3D textures to a scene, from 0.9.0. The engine never imports it. The [compute guide](../../guides/compute.md) shows the common cases.
 
 ```ts
 import { createCompute } from 'zorzajs/compute';
@@ -18,8 +18,10 @@ const compute = await createCompute(scene, {
 <!-- members: zorzajs/compute ComputeDesc -->
 | Field | Meaning |
 | --- | --- |
-| `buffers` | The buffers, one at least |
-| `passes` | The passes, in any order |
+| `buffers` | The buffers: one at least, or `[]` with textures |
+| `passes` | The passes. Only passes that share a texture run in the list's order |
+| `textures` | 3D textures by the name the WGSL calls them, each a `storageTexture`. See [Write 3D textures](#write-3d-textures) |
+| `repeats` | Groups of passes that run several times over. See [Repeat passes](#repeat-passes) |
 
 ## `ComputeBufferDesc`
 
@@ -39,17 +41,72 @@ The types are `f32`, `u32`, `i32`, the `vec2`, `vec3` and `vec4` of each (`vec3f
 | Field | Meaning |
 | --- | --- |
 | `name` | A letter followed by up to 63 letters, digits, `_` or `-` |
-| `buffers` | The buffers it binds, each `'read'` or `'read-write'`, 8 at most |
+| `buffers` | The buffers it binds, each `'read'` or `'read-write'`, 8 at most; `{}` for textures alone |
+| `textures` | The textures it binds, each `'read'` or `'write'` |
 | `wgsl` | Declares `fn compute(c: ComputeIn)`, with helpers. `c.index` is the invocation, `c.count` the dispatch size and `c.params` the parameters. `@group`, `@binding` and entry point attributes are refused |
 | `params` | Parameters by name and type (`'f32'` to `'vec4f'`), 16 floats at most, each inside one `vec4f` |
 | `values` | Their first values; the rest are 0 |
-| `dispatch` | Invocations. Without it, the element count of the first `'read-write'` buffer, else of the first buffer |
+| `dispatch` | Invocations. Without it, the texels of the first texture written, else the elements of the first `'read-write'` buffer or the first buffer, else the texels read |
 | `workgroupSize` | Invocations per workgroup, 64 without it |
 | `when` | `'frame'` runs it once a frame before the scene is drawn, and is the default. `'manual'` runs it only through `run` |
 | `after` | Frame passes it runs after |
 | `compat` | What WebGL 2 does: `'refuse'` (the default), `'skip'`, or a function `(c: ComputeCpuIn) => void` |
 
-A pass that reads a buffer runs after every frame pass that writes it. Frame passes that write one buffer must be ordered through `after`, directly or through other passes. A manual pass takes no part in the order.
+A pass that reads a buffer runs after every frame pass that writes it, except within a group of `repeats`. Frame passes that write one buffer must be ordered through `after`, directly or through other passes. A manual pass takes no part in the order.
+
+## Write 3D textures
+
+`storageTexture({ width, height, depth, name })` makes the description of a 3D `rgba16float` texture that passes write. Give the same description to the scene, and it samples what they wrote.
+
+```ts
+import { createCompute, storageTexture } from 'zorzajs/compute';
+
+const density = storageTexture({ width: 32, height: 32, depth: 32 });
+const scene = await engine.createScene(content, {
+  screen: [{ name: 'smoke', hook: smokeHook, textures: { field: density } }],
+});
+await createCompute(scene, {
+  buffers: [], textures: { density },
+  passes: [{
+    name: 'fill', buffers: {}, textures: { density: 'write' },
+    wgsl: 'fn compute(c: ComputeIn) { textureStore(density, c.cell, vec4f(1.0)); }',
+  }],
+});
+```
+
+A material's hook takes it too: list it in `SceneContent.textures` and name it in `hookTextures`, with `textureTypes` `'3d'`. There is one texture a scene, whichever of `createScene` and `createCompute` comes first. `remove()` leaves it; the scene frees it.
+
+| Access | The pass declares |
+| --- | --- |
+| `'write'` | `var name: texture_storage_3d<rgba16float, write>` |
+| `'read'` | `var name: texture_3d<f32>`, and `var computeSampler: sampler`, linear and clamped |
+
+A pass cannot read and write one texture: swap two of them in two passes. A pass that writes a texture gets `c.cell`, the texel of `c.index` in the first it writes, with x running fastest. The default dispatch covers it once.
+
+Passes that share a texture run in the order of `passes`. A pass that reads a texture before any pass in the list writes it reads what the frame before left. Buffers keep their own rule, below.
+
+The texture is zero until a pass writes it, keeps its texels from frame to frame, and has no mips. The frame passes run before anything is drawn, so a material or a screen pass samples this frame's result.
+
+A 32-cube grid is 32 768 invocations. `dispatch` is at most 65 535 × `workgroupSize`, so a 256-cube grid needs a `workgroupSize` of 256.
+
+On WebGL 2 the scene samples zeros. `createCompute` refuses a pass that binds a texture unless its `compat` is `'skip'`.
+
+## Repeat passes
+
+`repeats` runs a group of passes several times in a row each frame, such as the rounds of a pressure solve. The passes of a group stand one after another in `passes`, and the group is ordered as one pass.
+
+```ts
+passes: [divergence, there, back, correct],     // there reads p and writes q, back reads q and writes p
+repeats: [{ passes: ['there', 'back'], times: 10 }],  // twenty rounds
+```
+
+The result stands where the group's last pass writes it: here in `p`, after any number of `times`. `times` runs from 1 to 1000. A group is one GPU compute pass, so `gpu.passMs` gives its whole time under its first pass's name.
+
+<!-- members: zorzajs/compute ComputeRepeat -->
+| `ComputeRepeat` field | Meaning |
+| --- | --- |
+| `passes` | Names of frame passes, in the order they stand in `ComputeDesc.passes` |
+| `times` | How often the group runs a frame |
 
 ## `ComputeCpuIn`
 
@@ -134,5 +191,7 @@ The buffers and timestamp queries belong to the scene, so [`inspectMemory`](devt
 | `dispatch` | `maxComputeWorkgroupsPerDimension` × `workgroupSize` |
 | Parameters | 16 floats |
 | Frame passes | 32 |
+| Textures a pass writes | `maxStorageTexturesPerShaderStage`, 4 on every device |
+| Texture size | `maxTextureDimension3D` a side |
 
 The WebGL 2 path checks the buffer count and the parameters, and has no device limits to check. WGSL that the device refuses fails `createCompute` with its line in your `wgsl`.

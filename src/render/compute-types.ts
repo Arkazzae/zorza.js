@@ -2,6 +2,7 @@
 // that checks and runs them (compute-plan.ts, compute-webgpu.ts, gl/compute.ts).
 
 import type { GpuViewSample } from '../gpu/gpu-sample.ts';
+import type { TextureDesc } from '../scene-contract/content-types.ts';
 import type { HookParamType } from './hook-core.ts';
 import type { LineSet, LineSetOptions } from './line-pass.ts';
 
@@ -34,6 +35,9 @@ export interface ComputeBufferDesc {
 
 export type ComputeAccess = 'read' | 'read-write';
 
+/** How a pass binds a storage texture. One pass cannot read and write one texture: WebGPU has no such rgba16float binding. */
+export type ComputeTextureAccess = 'read' | 'write';
+
 /** A buffer's bytes on the CPU, as a CPU function sees them. Offsets and strides are in 32-bit words. */
 export interface ComputeView {
   readonly count: number;
@@ -61,15 +65,24 @@ export type ComputeCpu = (c: ComputeCpuIn) => void;
 
 export interface ComputePassDesc {
   readonly name: string;
-  /** The buffers the pass binds, and how: this declares its reads and writes. */
+  /** The buffers the pass binds, and how: this declares its reads and writes. `{}` for a pass of textures alone. */
   readonly buffers: Readonly<Record<string, ComputeAccess>>;
+  /**
+   * The textures of ComputeDesc.textures the pass binds, by name. 'write' declares
+   * `var <name>: texture_storage_3d<rgba16float, write>`, 'read' declares `var <name>: texture_3d<f32>` with a linear,
+   * clamped `computeSampler` beside it. A pass that writes one gets `c.cell`, the texel of the first it writes.
+   */
+  readonly textures?: Readonly<Record<string, ComputeTextureAccess>>;
   /** WGSL declaring `fn compute(c: ComputeIn)` and its helpers. No bindings or entry points: the engine writes them. */
   readonly wgsl: string;
   /** Parameters by name and type, 16 floats at most, read as `c.params.<name>`. */
   readonly params?: Readonly<Record<string, HookParamType>>;
   /** Their initial values; the others are 0. */
   readonly values?: Readonly<Record<string, number | readonly number[]>>;
-  /** Invocations (`c.count`). @default the element count of the first 'read-write' buffer, else of the first buffer */
+  /**
+   * Invocations (`c.count`). @default the texels of the first texture the pass writes, else the element count of the
+   * first 'read-write' buffer, else of the first buffer, else the texels of the first texture it reads
+   */
   readonly dispatch?: number;
   /** @default 64 */
   readonly workgroupSize?: number;
@@ -84,10 +97,25 @@ export interface ComputePassDesc {
   readonly compat?: 'refuse' | 'skip' | ComputeCpu;
 }
 
+/** A group of frame passes that runs several times over: the rounds of a solver. */
+export interface ComputeRepeat {
+  /** Frame passes that stand one after another in ComputeDesc.passes, in that order. */
+  readonly passes: readonly string[];
+  /** How often the group runs a frame, from 1 to 1000. */
+  readonly times: number;
+}
+
 /** What createCompute takes. */
 export interface ComputeDesc {
   readonly buffers: readonly ComputeBufferDesc[];
   readonly passes: readonly ComputePassDesc[];
+  /**
+   * 3D textures the passes read and write, by the name their WGSL calls them: each one a storageTexture, which the
+   * scene samples too. Passes that share one run in the order of `passes`.
+   */
+  readonly textures?: Readonly<Record<string, TextureDesc>>;
+  /** Groups of passes that run several times over. */
+  readonly repeats?: readonly ComputeRepeat[];
 }
 
 export interface ComputePass {

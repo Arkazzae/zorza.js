@@ -39,6 +39,8 @@ export function createCpuCompute(desc: ComputeDesc, lines: GlLineRenderer | null
   const plan = planCompute(desc, null);
   for (const p of plan.passes.values()) {
     if (p.compat === 'refuse') fail(`compute pass ${p.name}: WebGL 2 has no compute shaders (compat: 'skip' leaves the pass out, or give a CPU function)`);
+    // A CPU function sees buffers, not textures: it could not stand in for a pass that binds one.
+    if (p.textures.length > 0 && p.compat !== 'skip') fail(`compute pass ${p.name}: binds a storage texture, which WebGL 2 cannot write or read in a pass; only compat: 'skip' takes it there`);
   }
   const states = passStates(plan, alive);
   const stores = new Map([...plan.buffers.values()].map((b): [string, Store] => {
@@ -64,7 +66,11 @@ export function createCpuCompute(desc: ComputeDesc, lines: GlLineRenderer | null
       writes: pass.buffers.filter((b) => b.access === 'read-write').map((b) => stores.get(b.buffer.name)!),
     });
   }
-  const frame = plan.frame.flatMap((p) => runs.get(p.name) ?? []);
+  // A group of repeats has its functions called in turn, as the dispatches are on WebGPU.
+  const frame = plan.steps.flatMap((s) => {
+    const group = s.passes.flatMap((p) => runs.get(p.name) ?? []);
+    return Array.from({ length: s.times }, () => group).flat();
+  });
   const storeList = [...stores.values()];
 
   const execute = (r: Run): void => {

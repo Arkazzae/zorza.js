@@ -1,14 +1,15 @@
 // Compute passes on WebGPU (zorzajs/compute): the declared buffers as storage buffers of the scene's memory scope, a
 // pipeline a pass, compiled by createCompute, and the frame passes encoded into the frame's command buffer before
-// anything is drawn, a compute pass each, so a capture names them and a timestamp pair times them. A frame allocates the
-// pass encoders the API returns and, with timers on, the readback's promise.
+// anything is drawn, a compute pass each (one for a whole group of repeats), so a capture names them and a timestamp
+// pair times them. A frame allocates the pass encoders the API returns and, with timers on, the readback's promise.
+// Storage textures are the scene's: made with its textures, or here if it lists none, and freed with it.
 
 import { fail } from '../core/assert.ts';
 import { release, type GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createBufferWithData } from '../gpu/resources-webgpu.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import type { PipelineCache } from '../gpu/pipeline-cache.ts';
-import { planCompute, type ComputePlan, type PlannedPass } from './compute-plan.ts';
+import { planCompute, type ComputePlan, type PlannedPass, type PlannedTexture } from './compute-plan.ts';
 import { bufferLines, computeFront, lookup, passStates, writtenElements, type PassHandle } from './compute-shared.ts';
 import type { ComputeDesc, ComputeGpuSample, Compute } from './compute-types.ts';
 import type { LineRenderer, LineSet } from './line-pass.ts';
@@ -56,6 +57,16 @@ async function compile(device: GPUDevice, pass: PlannedPass, layout: GPUBindGrou
   }).catch((e: unknown) => fail(`compute pass ${pass.name}: ${e instanceof Error ? e.message : String(e)}`));
 }
 
+/** The layout entries of a pass's textures, after its buffers, and of computeSampler where it reads one. */
+function textureEntries(p: PlannedPass): GPUBindGroupLayoutEntry[] {
+  const visibility = GPUShaderStage.COMPUTE, first = p.buffers.length + 1;
+  const entries: GPUBindGroupLayoutEntry[] = p.textures.map((t, i) => t.access === 'read'
+    ? { binding: first + i, visibility, texture: { viewDimension: '3d' } }
+    : { binding: first + i, visibility, storageTexture: { format: 'rgba16float', viewDimension: '3d' } });
+  if (p.textures.some((t) => t.access === 'read')) entries.push({ binding: first + entries.length, visibility, sampler: {} });
+  return entries;
+}
+
 export async function createGpuCompute(host: ComputeHost, desc: ComputeDesc, alive: (what: string) => void): Promise<GpuCompute> {
   const { device, cache, mem, lines } = host;
   const plan: ComputePlan = planCompute(desc, device.limits);
@@ -67,6 +78,7 @@ export async function createGpuCompute(host: ComputeHost, desc: ComputeDesc, ali
       ...p.buffers.map((b, i): GPUBindGroupLayoutEntry => ({
         binding: i + 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: b.access === 'read' ? 'read-only-storage' : 'storage' },
       })),
+      ...textureEntries(p),
     ],
   })]));
   const pipelines = new Map(await Promise.all([...layouts].map(async ([p, layout]) => {
@@ -75,6 +87,12 @@ export async function createGpuCompute(host: ComputeHost, desc: ComputeDesc, ali
   })));
   // Nothing is in the scene's scope yet: a scene destroyed by now leaves nothing to release.
   alive('createCompute');
+
+  const views = new Map([...plan.textures.values()].map((t): [PlannedTexture, GPUTextureView] => [
+    t, (t.desc.texels!.make(device, mem, t.desc) as GPUTexture).createView(),
+  ]));
+  const sampler = [...plan.passes.values()].some((p) => p.textures.some((t) => t.access === 'read'))
+    ? device.createSampler({ label: 'compute', magFilter: 'linear', minFilter: 'linear' }) : null;
 
   const owned: (GPUBuffer | GPUQuerySet)[] = [];
   const keep = <T extends GPUBuffer | GPUQuerySet>(object: T): T => { owned.push(object); return object; };
@@ -85,14 +103,18 @@ export async function createGpuCompute(host: ComputeHost, desc: ComputeDesc, ali
   const built = new Map([...states.values()].map((state): [string, Built] => {
     const p = state.pass, block = new Uint32Array(4 + state.values.length);
     const uniform = keep(createBuffer(device, mem, `compute ${p.name} uniforms`, block.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
+    const resources: GPUBindingResource[] = [
+      ...[uniform, ...p.buffers.map((b) => buffers.get(b.buffer.name)!)].map((buffer) => ({ buffer })),
+      ...p.textures.map((t) => views.get(t.texture)!),
+    ];
+    if (p.textures.some((t) => t.access === 'read')) resources.push(sampler!);
     const group = device.createBindGroup({
-      label: `compute ${p.name}`, layout: layouts.get(p)!,
-      entries: [uniform, ...p.buffers.map((b) => buffers.get(b.buffer.name)!)].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      label: `compute ${p.name}`, layout: layouts.get(p)!, entries: resources.map((resource, binding) => ({ binding, resource })),
     });
     return [p.name, { state, pipeline: pipelines.get(p)!, group, uniform, block }];
   }));
-  const frame = plan.frame.map((p) => built.get(p.name)!);
-  const timer: GpuTimer | null = host.timestamps && frame.length > 0 ? createGpuTimer(device, mem, true, frame.length) : null;
+  const steps = plan.steps.map((s) => ({ passes: s.passes.map((p) => built.get(p.name)!), times: s.times }));
+  const timer: GpuTimer | null = host.timestamps && steps.length > 0 ? createGpuTimer(device, mem, true, steps.length) : null;
   if (timer !== null) {
     keep(timer.querySet!);
     keep(timer.resolveBuffer!);
@@ -100,8 +122,8 @@ export async function createGpuCompute(host: ComputeHost, desc: ComputeDesc, ali
     // A readback that lands after the scene released its buffers is left alone.
     for (const list of [timer.onMapped, timer.onFailed]) for (const [i, then] of list.entries()) list[i] = () => { if (!mem.released) then(); };
   }
-  const passes: GPUComputePassDescriptor[] = frame.map((b, i) => ({
-    label: `compute ${b.state.pass.name}`, ...(timer === null ? {} : { timestampWrites: timer.writes[i] }),
+  const passes: GPUComputePassDescriptor[] = steps.map((s, i) => ({
+    label: `compute ${s.passes.map((b) => b.state.pass.name).join('+')}`, ...(timer === null ? {} : { timestampWrites: timer.writes[i] }),
   }));
 
   const upload = (b: Built): void => {
@@ -126,7 +148,10 @@ export async function createGpuCompute(host: ComputeHost, desc: ComputeDesc, ali
     get samples() { return timer.samples; },
     get dropped() { return timer.dropped; },
     get expired() { return timer.expired; },
-    passMs: Object.defineProperties({}, Object.fromEntries(frame.map((b, i) => [b.state.pass.name, { enumerable: true, get: () => timer.ms[i] }]))),
+    // A group of repeats is timed whole, under its first pass's name.
+    passMs: Object.defineProperties({}, Object.fromEntries(steps.flatMap((s, i) => s.passes.map((b, k) => [
+      b.state.pass.name, { enumerable: true, get: () => k === 0 ? timer.ms[i] : 0 },
+    ])))),
   };
   const sets = new Set<LineSet>();
   let encoded = -1;
@@ -140,12 +165,19 @@ export async function createGpuCompute(host: ComputeHost, desc: ComputeDesc, ali
       // The frame before was submitted by now: its readback can be mapped.
       if (timer !== null) afterSubmitTimer(timer);
       let ran = 0;
-      for (let i = 0; i < frame.length; i++) {
-        const b = frame[i];
-        upload(b);
-        if (b.state.dispatch === 0) continue;
+      for (let i = 0; i < steps.length; i++) {
+        const { passes: group, times } = steps[i];
+        let due = false;
+        for (let k = 0; k < group.length; k++) {
+          upload(group[k]);
+          if (group[k].state.dispatch !== 0) due = true;
+        }
+        if (!due) continue;
+        // One compute pass for all the rounds: each dispatch is a usage scope of its own, so they may swap textures.
         const pass = encoder.beginComputePass(passes[i]);
-        dispatch(pass, b);
+        for (let round = 0; round < times; round++) {
+          for (let k = 0; k < group.length; k++) if (group[k].state.dispatch !== 0) dispatch(pass, group[k]);
+        }
         pass.end();
         ran |= 1 << i;
       }
