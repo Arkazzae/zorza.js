@@ -114,6 +114,8 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('volume-ambient-check', 'both'),
   example('probe-boxes-check', 'both'),
   example('reflection-probes-check', 'both'),
+  // Every optional feature in four pairs; all pairs are the page's ?part=k/n.
+  example('compose-check', 'both', { params: 'quick=1', timeout: 260 }),
   example('volume-light-check', 'both'),
   example('volume-shadow-check', 'both'),
   example('weather-check', 'both'),
