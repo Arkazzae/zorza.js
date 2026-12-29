@@ -1,4 +1,4 @@
-import { forwardFragmentSamplers, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_LIGHTS, UNIT_NORMAL, UNIT_ORM, UNIT_SHADOW, UNIT_VOLUME_INTERVAL } from '../../../shaders/gl/forward.glsl.ts';
+import { UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_LIGHTS, UNIT_NORMAL, UNIT_ORM, UNIT_SHADOW, UNIT_VOLUME_INTERVAL } from '../../../shaders/gl/forward.glsl.ts';
 import { volumeCompositeGlsl, volumeMarchGlsl, VOLUME_VERTEX_GLSL, VOLUME_COVERAGE_GLSL } from '../../../shaders/gl/volume.glsl.ts';
 import { fail } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
@@ -15,10 +15,10 @@ import { HISTORY_FLOATS, VolumeHistoryClock } from '../volume-history.ts';
 import { CompositeStruct, HistoryStruct, VolumeStruct } from '../volume-layout.ts';
 import { COMPOSITE_UNIFORM_FLOATS, VOLUME_UNIFORM_FLOATS, volumeCompositeRect, writeVolumeComposite, writeVolumeParameters, type VolumeFrame, type VolumeLighting } from '../volume-parameters.ts';
 import { createGlVolumeDensity, type GlVolumeDensity } from './volume-density.ts';
-import { FEATURE_GLASS, FEATURE_VOLUME_FADE, materialFeatures } from '../materials.ts';
+import { FEATURE_GLASS, FEATURE_VOLUME_FADE, materialFeatures, materialFeatures2 } from '../materials.ts';
 import type { ResolvedMaterial } from '../content-defaults.ts';
 import type { SceneOptions } from '../renderer.ts';
-import { FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, optionsOf } from './programs.ts';
+import { FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, fragmentSamplers, optionsOf } from './programs.ts';
 import type { GlRenderScene, GlSceneHost } from './scene.ts';
 
 /** The renderer's part of a volume pass: what zorzajs/volumes needs to make one later. */
@@ -70,14 +70,14 @@ export function glVolumeMode(
 ): number {
   const { gl } = host.record;
   const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
-  const words = materials.map(m => materialFeatures(m));
+  const words = materials.map(m => materialFeatures(m)), words2 = materials.map(materialFeatures2);
   let mode = 0;
   if ((host.programs.low?.combined ?? Infinity) <= UNIT_VOLUME_INTERVAL) return mode;
   if ((opts.reserveVolumes === true || opts.volumes?.some(v => v.glass) === true) && words.some(word => (word & FEATURE_GLASS) !== 0)
-    && words.every(word => (word & FEATURE_GLASS) === 0 || forwardFragmentSamplers(optionsOf(word, 0, 0, custom, GL_VOLUME_GLASS)) <= limit)) mode |= GL_VOLUME_GLASS;
+    && words.every((word, i) => (word & FEATURE_GLASS) === 0 || fragmentSamplers(optionsOf(word, 0, 0, custom, GL_VOLUME_GLASS, words2[i])) <= limit)) mode |= GL_VOLUME_GLASS;
   if ((words.some(word => (word & FEATURE_VOLUME_FADE) !== 0) || opts.particles?.some(k => k.volumeFade))
     && words.every((word, i) => (word & FEATURE_VOLUME_FADE) === 0
-      || forwardFragmentSamplers(optionsOf(word, 0, 0, custom, GL_VOLUME_FADE)) + (host.programs.hooks.list[hookOf[i]]?.textures.length ?? 0) <= limit)) mode |= GL_VOLUME_FADE;
+      || fragmentSamplers(optionsOf(word, 0, 0, custom, GL_VOLUME_FADE, words2[i]), host.programs.hooks.list[hookOf[i]]?.textures.length) <= limit)) mode |= GL_VOLUME_FADE;
   return mode;
 }
 

@@ -1,7 +1,7 @@
-import { forwardFragmentSamplers, type ForwardGlslOptions } from '../../../shaders/gl/forward.glsl.ts';
+import type { ForwardGlslOptions } from '../../../shaders/gl/forward.glsl.ts';
 import { fail } from '../../core/assert.ts';
 import type { FeatureTable } from '../forward-variants.ts';
-import { GL_IRRADIANCE_GRID, GL_IRRADIANCE_SET, planVariant, type GlPrograms } from './programs.ts';
+import { fragmentSamplers, GL_IRRADIANCE_GRID, GL_IRRADIANCE_SET, planVariant, type GlPrograms } from './programs.ts';
 import { bindGlIrradianceGrid, irradianceGridGlsl, UNIT_IRRADIANCE_GRID } from '../../../shaders/gl/irradiance-grid.glsl.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import type { GpuMemory } from '../../gpu/resources.ts';
@@ -63,7 +63,7 @@ export function createGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: Irradia
 
 
 function fitsSamplerBudget(options: ForwardGlslOptions, hookTextures: number, limit: number): boolean {
-  return !options.irradianceGrid || forwardFragmentSamplers(options) + hookTextures + 1 <= limit;
+  return !options.irradianceGrid || fragmentSamplers(options, hookTextures) + 1 <= limit;
 }
 
 export const gridTexts: NonNullable<GlPrograms['irradianceText']> = {

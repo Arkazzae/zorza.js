@@ -17,7 +17,7 @@ import { type GpuMemory } from '../../gpu/resources.ts';
 import { fail } from '../../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
 import {
-  FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, loadForwardText, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, type ForwardGlslOptions,
+  forwardFragmentSamplers, FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, loadForwardText, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, type ForwardGlslOptions,
 } from '../../../shaders/gl/forward.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { PostStruct } from '../post-settings.ts';
@@ -260,6 +260,15 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
  */
 const MODE_WORD2 = 67567616;
 
+/**
+ * The samplers the fragment stage of a program with options `o` declares: its own, `hook`'s textures and the maps of the
+ * second feature word. Every count against MAX_TEXTURE_IMAGE_UNITS reads this.
+ */
+export function fragmentSamplers(o: ForwardGlslOptions, hookTextures = 0): number {
+  const maps = o.features2! & ~MODE_WORD2;
+  return forwardFragmentSamplers(o) + hookTextures + (maps ? optional.m!.samplers(maps) : 0);
+}
+
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
   let vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl);
   let stock = o.glass && o.clearcoat ? p.coatGlass!.glsl(forwardFragmentGlsl(o, p.rangeCompressed)) : forwardFragmentGlsl(o, p.rangeCompressed);
@@ -269,8 +278,7 @@ function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null
     stock = optional.m!.glsl!(stock, lobes, p.multisampled);
     vertex = optional.m!.vertex?.(vertex, lobes) ?? vertex;
   }
-  // A lobe program's maps take the hook textures' units, all of the slots' (shaders/gl/lobes.glsl.ts bindLobes).
-  const grid = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hook?.textures.length ?? (lobes ? 8 : 0)) : stock;
+  const grid = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hook?.textures.length ?? 0) : stock;
   const base = p.lamp?.(grid, o.features2!) ?? grid;
   const fragment = o.volumeGlass || o.volumeFade ? p.volumeGlass!.volumeForwardGlsl(base, o.volumeGlass === true, o.additive === true) : base;
   // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.

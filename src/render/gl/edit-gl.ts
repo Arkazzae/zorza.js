@@ -52,8 +52,7 @@ import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../me
 import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from '../sort.ts';
 import { staticAxes } from '../static-merge.ts';
 import { strideOf } from '../vertex-layout.ts';
-import { glHookTools } from './hook-tools-gl.ts';
-import { dropVariants, ensureVariant, finishVariants, loadVariantText, optionsOf, startVariants, unsupportedFeatures, GL_VOLUME_FADE } from './programs.ts';
+import { dropVariants, ensureVariant, finishVariants, loadVariantText, fragmentSamplers, optionsOf, startVariants, unsupportedFeatures, GL_VOLUME_FADE } from './programs.ts';
 import { uploadGlTextureList } from './texture-upload.ts';
 import { glGroupKeys, makeGlMaterialGroup, type GlMaterialGroup, type GlRenderScene, type GlSceneHost } from './scene.ts';
 import { growGlTable, type GlTable } from './tables.ts';
@@ -461,7 +460,7 @@ async function prepareGlMaterials(
   const hookOf = slots.map(i => tables.hookOf[i]), gl = host.record.gl;
   // The scene's mode is settled: its volumes and irradiance grid sample beside the hook's textures too.
   checkHookTextureBudget(resolved, hookOf, host.programs.hooks.list, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number,
-    m => glHookTools().gl.forwardFragmentSamplers(optionsOf(materialFeatures(m, edits.fogSpace, edits.glassFallback), 0, 0, scene.environment.ggx, scene.forwardMode, materialFeatures2(m))), first);
+    m => fragmentSamplers(optionsOf(materialFeatures(m, edits.fogSpace, edits.glassFallback), 0, 0, scene.environment.ggx, scene.forwardMode, materialFeatures2(m))), first);
   const variants = [...forwardVariantsFor({ meshes, materials: resolved }, host, edits.fogSpace, twins, edits.glassFallback, hookOf)];
   await compileVariants(scene, host, plan.cancellation.signal, variants, `scene edit: materials ${first} to ${first + descs.length - 1}`);
   plan.cancellation.signal.throwIfAborted();
