@@ -41,7 +41,7 @@ import { addedTextures, changesCuts, checkApplied, uploadedTextureBytes, writeMa
 import { freeArenaMesh, markHookRows, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
 import { linkInTurn } from './pacing.ts';
-import type { Pairs, EditPairs } from '../material-pairs.ts';
+import type { Pairs, Kinds } from '../material-pairs.ts';
 import { checkImpostorEdit } from '../impostor-checks.ts';
 import { checkHeldTextureEdit, checkViewTargetEdit, noteEditedTargets } from '../view-edits.ts';
 import type { HookDef } from '../hook-core.ts';
@@ -232,7 +232,7 @@ function prepareGlUpdates(scene: GlRenderScene, edits: GlEdits, plan: EditPlan):
 /** A prepared WebGL 2 edit: what it made, in its own scope, and what publish installs. */
 export interface GlPreparedEdit {
   /** The pairs the edit compiled for (SceneOptions.materialPairs), counted at its publish. */
-  readonly pairs: EditPairs | null;
+  readonly pairs: Kinds | null;
   readonly uploadBytes: number;
   readonly spawns: number;
   /** The slices the pages and the meshes went up in, and the longest (EditReport.slices, longestSliceMs). */
@@ -542,7 +542,7 @@ function slotMaterials(scene: GlRenderScene, edits: GlEdits, materials: GlPrepar
 }
 
 /** SceneOptions.materialPairs: compiles the programs the pairs `plan` asks for need, and returns them for the publish. */
-async function preparePairs(scene: GlRenderScene, edits: GlEdits, plan: EditPlan, materials: GlPreparedMaterials | null): Promise<EditPairs | null> {
+async function preparePairs(scene: GlRenderScene, edits: GlEdits, plan: EditPlan, materials: GlPreparedMaterials | null): Promise<Kinds | null> {
   const pairs = scene.dynamic.pairs as Pairs | null;
   if (pairs === null) return null;
   const { first } = plan.addMeshes, firstMaterial = plan.addMaterials.first, host = edits.host;

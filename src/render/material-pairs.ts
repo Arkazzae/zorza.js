@@ -15,23 +15,10 @@ export type MaterialPair = readonly [mesh: number | string, material: number | s
 /** By material: kinds of mesh (forward-variants.ts meshKinds). */
 export type Kinds = Map<number, Set<number>>;
 
-/** What forwardVariantsFor reads and fills: the kinds asked for, and those it made a program for. */
-export interface PairSet {
-  readonly used: Kinds;
-  /** A variant was made for `material` on `kind`. */
-  add(material: number, kind: number): void;
-}
-
 /** The kinds of mesh `m` draws as, as forwardVariantsFor numbers them: its geometry's half of the word, the layout in bit 0. */
 function meshKinds(m: MeshDesc, twin: boolean): number[] {
   const plain = geometryFeatures(m) | (m.layout === 'skinned' ? LAYOUT_SKINNED : LAYOUT_STATIC);
   return twin ? [plain, plain | FEATURE_STRETCH, plain | FEATURE_STRETCH | FEATURE_MIRROR] : [plain];
-}
-
-function put(into: Kinds, material: number, kind: number): void {
-  const kinds = into.get(material);
-  if (kinds === undefined) into.set(material, new Set([kind]));
-  else kinds.add(kind);
 }
 
 type Names = readonly (string | undefined)[];
@@ -56,7 +43,9 @@ export function pairIndex(names: Names, ref: number | string, what: string, wher
 }
 
 function ask(into: Kinds, material: number, mesh: MeshDesc | PairMesh, twin: boolean): void {
-  for (const k of meshKinds(mesh as MeshDesc, twin)) put(into, material, k);
+  let kinds = into.get(material);
+  if (kinds === undefined) into.set(material, kinds = new Set());
+  for (const k of meshKinds(mesh as MeshDesc, twin)) kinds.add(k);
 }
 
 /** A mesh's own materials, and those of a placement's overrides. */
@@ -73,14 +62,9 @@ function kindWords(kind: number): string {
   return words.join(', ');
 }
 
-/** The pairs one edit asks for, and those it made variants for, counted at its publish. */
-export interface EditPairs extends PairSet {
-  readonly made: Kinds;
-}
-
-export class Pairs implements PairSet, PairCheck {
+export class Pairs implements PairCheck {
+  /** The kinds of mesh each material has programs for: the build's and every published edit's. */
   readonly used: Kinds = new Map();
-  private readonly made: Kinds = new Map();
   readonly meshNames: (string | undefined)[];
 
   /** The pairs a build uses (every mesh's own materials and every static's overrides) and those `given` names. */
@@ -101,14 +85,10 @@ export class Pairs implements PairSet, PairCheck {
     }
   }
 
-  add(material: number, kind: number): void {
-    put(this.made, material, kind);
-  }
-
   check(op: string, arena: MeshArena<unknown>, set: MaterialSet<unknown, unknown>, mesh: number, geometry: number, material: number): void {
     const materials: Names = set.names;
     const kind = arena.geometry.features[geometry] | arena.geometry.layout[geometry];
-    if (this.made.get(material)?.has(kind)) return;
+    if (this.used.get(material)?.has(kind)) return;
     const unique = (names: Names, i: number): string | number => {
       const name = names[i];
       return name !== undefined && names.indexOf(name) === i && names.indexOf(name, i + 1) < 0 ? name : i;
@@ -122,21 +102,20 @@ export class Pairs implements PairSet, PairCheck {
    * What an edit asks programs for: the own materials of the meshes it adds, the overrides of the statics it places and
    * the pairs it names. `meshAt` and `twin` are of a mesh index as the edit leaves it; `slot` of a material index.
    */
-  ofEdit(plan: EditPlan, meshAt: (mesh: number) => MeshDesc, twin: (mesh: number) => boolean, slot: (material: number) => number): EditPairs {
+  ofEdit(plan: EditPlan, meshAt: (mesh: number) => MeshDesc, twin: (mesh: number) => boolean, slot: (material: number) => number): Kinds {
     const used: Kinds = new Map();
     for (const m of plan.addMeshes.descs) askOwn(used, { ...m, submeshes: m.submeshes.map((s) => ({ ...s, material: slot(s.material ?? 0) })) }, false);
     for (const s of plan.addStatics.descs) s.materials?.forEach((material) => ask(used, slot(material), meshAt(s.mesh), twin(s.mesh)));
     for (const [mesh, material] of plan.materialPairs ?? []) ask(used, slot(material), meshAt(mesh), twin(mesh));
-    const made: Kinds = new Map();
-    return { used, made, add: (material, kind) => put(made, material, kind) };
+    return used;
   }
 
   /** At an edit's publish point: its programs count, and a slot that took or lost a material starts anew. */
-  commit(edit: EditPairs, slots: Iterable<number>, plan: EditPlan): void {
-    for (const slot of slots) this.made.delete(slot);
-    for (const [material, kinds] of edit.made) {
-      const had = this.made.get(material);
-      if (had === undefined) this.made.set(material, kinds);
+  commit(edit: Kinds, slots: Iterable<number>, plan: EditPlan): void {
+    for (const slot of slots) this.used.delete(slot);
+    for (const [material, kinds] of edit) {
+      const had = this.used.get(material);
+      if (had === undefined) this.used.set(material, kinds);
       else for (const k of kinds) had.add(k);
     }
     plan.addMeshes.descs.forEach((m, k) => { this.meshNames[plan.addMeshes.first + k] = m.name; });

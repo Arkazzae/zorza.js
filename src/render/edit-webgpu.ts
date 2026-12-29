@@ -50,7 +50,7 @@ import { CLEARCOAT_TEXTURES, FRAME_GROUP, MATERIAL_GROUP, SPECULAR_TEXTURES } fr
 import { FRAME_VOLUME_FADE } from './forward-frame.ts';
 import { ensureForwardVariants, materialLayoutFor } from './forward-pipelines.ts';
 import { forwardVariantsFor } from './forward-variants.ts';
-import type { Pairs, EditPairs } from './material-pairs.ts';
+import type { Pairs, Kinds } from './material-pairs.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import {
   buildResolvedMaterialTables, declaresStates, FEATURE_GLASS, materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, optional,
@@ -77,7 +77,7 @@ export const WEBGPU_EDIT_FIELDS: readonly EditField[] = [
 
 export interface WebGpuPreparedEdit extends PreparedEdit {
   /** The pairs the edit compiled for (SceneOptions.materialPairs), counted at its publish. */
-  readonly pairs: EditPairs | null;
+  readonly pairs: Kinds | null;
   /** What the edit made: a child scope of the scene's, adopted by the scene's when the edit publishes. */
   readonly mem: GpuMemory;
   /** The added and replaced textures, at their content indices, with their descriptions. */
@@ -464,7 +464,7 @@ function slotMaterials(scene: RenderScene, edits: SceneEdits, materials: Prepare
 }
 
 /** SceneOptions.materialPairs: compiles the programs the pairs `plan` asks for need, and returns them for the publish. */
-async function preparePairs(r: Renderer, scene: RenderScene, plan: EditPlan, materials: PreparedMaterials | null): Promise<EditPairs | null> {
+async function preparePairs(r: Renderer, scene: RenderScene, plan: EditPlan, materials: PreparedMaterials | null): Promise<Kinds | null> {
   const pairs = scene.dynamic.pairs as Pairs | null, edits = scene.edits;
   if (pairs === null || edits === null) return null;
   const { first } = plan.addMeshes, firstMaterial = plan.addMaterials.first;
