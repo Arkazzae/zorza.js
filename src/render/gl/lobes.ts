@@ -7,7 +7,7 @@ import type { SceneOptions } from '../renderer.ts';
 import type { ResolvedContent, ResolvedMaterial } from '../content-defaults.ts';
 import { createFog, type FogSpace } from '../fog.ts';
 import { LOBE_MAP_SHIFT, LOBE_SLOTS } from '../lobe-layout.ts';
-import { declaresLobes, fitLobes, LOBES, lobeTextures, drawnMaterials } from '../lobes.ts';
+import { declaresLobes, fitLobes, LOBES, lobeTextures, drawnContent } from '../lobes.ts';
 import { useLobes, useStates } from '../material-family.ts';
 import { coatCode, declaresCoat, declaresStates, FEATURE_VOLUME_FADE, materialFeatures, materialFeatures2 } from '../materials.ts';
 import { fragmentSamplers, optionsOf } from './programs.ts';
@@ -30,7 +30,7 @@ export function glLobeMaps(
 export async function openGlLobes(
   content: ResolvedContent, gl: WebGL2RenderingContext | null, opts: SceneOptions, glassFallback: boolean, custom: boolean,
 ): Promise<ResolvedContent> {
-  content = { ...content, materials: drawnMaterials(content.materials) };
+  content = drawnContent(content);
   if (content.materials.some(declaresStates)) await openGlStates();
   const lobes = declaresLobes(content), volumes = !!opts.volumes?.length;
   if (lobes) useLobes(LOBES);

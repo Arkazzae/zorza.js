@@ -369,6 +369,8 @@ interface EditRecord {
   readonly editor: EditorState;
   state: EditState;
   readonly ops: Op[];
+  /** Added materials the checks' drawn() took a map on TEXCOORD_1 from. */
+  readonly lost: Set<number>;
   /** Reservations: [base, end) of each kind (end follows the editor's counters while the edit is open). */
   readonly base: Counters;
   end: Counters | null;
@@ -392,7 +394,7 @@ function openEdit(ed: EditorState): SceneEdit {
   if (ed.destroyed) fail('edit: the scene was destroyed');
   if (ed.open !== null) fail(`edit: edit ${ed.open.id} of this scene is still open; commit or abort it first`);
   const r: EditRecord = {
-    id: ++ed.ids, editor: ed, state: 'open', ops: [], base: { ...ed.next }, end: null, working: projected(ed), grown: new Set(),
+    id: ++ed.ids, editor: ed, state: 'open', ops: [], lost: new Set(), base: { ...ed.next }, end: null, working: projected(ed), grown: new Set(),
     budgetMs: 4, plan: null, next: null, report: null, prepared: undefined, resolve: null, reject: null,
   };
   ed.open = r;
@@ -438,6 +440,7 @@ function openEdit(ed: EditorState): SceneEdit {
     addMaterials(descs, options) {
       const l = staging(r, 'addMaterials'), given = listOf(descs, 'addMaterials'), list = ed.checks?.drawn?.(given) ?? given, owners = ownersOf(options, 'addMaterials'), first = ed.next.material;
       addMaterials(l, first, list, owners, ctx);
+      list.forEach((m, k) => { if (given[k].secondaryUv?.length && !m.secondaryUv?.length) r.lost.add(first + k); });
       r.ops.push({ op: 'addMaterials', first, descs: list, owners });
       grow(r, owners);
       ed.next.material += list.length;
@@ -575,6 +578,22 @@ function unreserve(ed: EditorState, r: EditRecord): void {
 // ---------------------------------------------------------------------------
 // Commit, the queue and publication
 
+/** Hands the meshes and materials the edit adds to the checks' settle(), and keeps what it leaves of them. */
+function settleAdded(r: EditRecord): void {
+  const ed = r.editor, meshes = new Map<number, MeshDesc>(), materials = new Map<number, MaterialDesc>(), statics: EditStaticDesc[] = [];
+  for (const o of r.ops) {
+    if (o.op === 'addMeshes') o.descs.forEach((d, k) => meshes.set(o.first + k, d));
+    else if (o.op === 'addMaterials') o.descs.forEach((d, k) => materials.set(o.first + k, d));
+    else if (o.op === 'addStatics') statics.push(...o.descs);
+  }
+  if (![...meshes.values()].some(m => m.secondaryUv !== undefined)) return;
+  ed.checks?.settle?.(meshes, materials, statics, i => materials.get(i) ?? ed.published.materials[i]?.desc, r.lost);
+  r.ops.forEach((o, j) => {
+    if (o.op === 'addMeshes') r.ops[j] = { ...o, descs: o.descs.map((_, k) => meshes.get(o.first + k)!) };
+    else if (o.op === 'addMaterials') r.ops[j] = { ...o, descs: o.descs.map((_, k) => materials.get(o.first + k)!) };
+  });
+}
+
 function commit(r: EditRecord, options: CommitOptions | undefined): Promise<EditReport> {
   const ed = r.editor;
   if (r.state !== 'open' && r.state !== 'failed') fail(`commit: edit ${r.id} is ${r.state}`);
@@ -582,6 +601,7 @@ function commit(r: EditRecord, options: CommitOptions | undefined): Promise<Edit
   if (!(typeof budgetMs === 'number' && Number.isFinite(budgetMs) && budgetMs > 0)) fail(`commit: budgetMs ${String(budgetMs)} is not a positive number of milliseconds`);
   if (ed.destroyed) return Promise.reject(new EngineError(`commit: edit ${r.id}: the scene was destroyed`));
   if (r.state === 'open') {
+    settleAdded(r);
     ed.open = null;
     r.working = null;
     r.end = { ...ed.next };

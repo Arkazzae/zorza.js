@@ -9,7 +9,7 @@ import { fail } from '../core/assert.ts';
 import { resolveMaterial, resolveTexture } from './content-defaults.ts';
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../scene-contract/content-types.ts';
 import { COAT } from './coat.ts';
-import { drawnMaterials, LOBES } from './lobes.ts';
+import { drawnMaterials, LOBES, settleSecondUv } from './lobes.ts';
 import { statesInUse, useLobes } from './material-family.ts';
 import { checkStates } from './material-states.ts';
 import type { EditHooks } from './backend.ts';
@@ -56,6 +56,7 @@ export const editDescChecks = (hooks: EditHooks = NO_HOOKS) => ({
     formatFor(t);
   },
   drawn: drawnMaterials,
+  settle: settleSecondUv,
   material(desc: MaterialDesc, index: number, textureCount: number, textureAt: (t: number) => TextureDesc | undefined): void {
     // A rung-2 definition (material-shaders.ts) is a whole program with a blend and a cull of its own: not yet.
     if (namesShader(desc)) fail(`material ${index} (${desc.name}): a material an edit adds cannot name a shader definition yet`);
