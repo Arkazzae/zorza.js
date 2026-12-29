@@ -12,9 +12,7 @@ import { createEngine, type SceneContent } from '../../src/engine.ts';
 import type { ScreenPassDesc } from '../../src/render/hook-core.ts';
 import { planScreenChain, type ScreenChainContext } from '../../src/render/screen-chain-plan.ts';
 import { checkScreenHookDesc, SCREEN_ENGINE_NAMES } from '../../src/render/screen-hooks.ts';
-import { checkHookDesc, engineModuleNames, hookEnvironment, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
-import { checkHookTextureBudget } from '../../src/render/hook-streams.ts';
-import type { ResolvedMaterial } from '../../src/render/content-defaults.ts';
+import { checkHookDesc, engineModuleNames, hookEnvironment, type HookDesc } from '../../src/render/hooks.ts';
 import { GROUP_ABSENT_SHIFT, GROUP_CLEARCOAT, GROUP_GLASS, GROUP_HOOK, GROUP_HOOK_DIMS_SHIFT, GROUP_HOOK_TEXTURES_SHIFT, GROUP_SPECULAR, hookGroupOf } from '../../src/render/materials.ts';
 import { GROUP_LOBES, lobeMaps } from '../../src/render/lobe-layout.ts';
 import { GROUP_AO } from '../../src/render/state-layout.ts';
@@ -385,13 +383,6 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     }
   });
 }
-
-test('an edit adds no material whose hook samples typed textures', () => {
-  const def = { name: 'graded', textures: ['lut'], dims: 1 << 16 } as unknown as HookDef;
-  const materials = [{ name: 'late' }] as unknown as ResolvedMaterial[];
-  assert.throws(() => checkHookTextureBudget(materials, [1], [null, def], 16, () => 0, 3), /scene edit: material 3 \(late\): hook 'graded' samples typed textures/);
-  checkHookTextureBudget(materials, [1], [null, def], 16, () => 0);
-});
 
 test('the shape bits of hook textures meet no other group feature', () => {
   // Every id packTextureDims can give lies in these bits.

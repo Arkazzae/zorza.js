@@ -112,7 +112,8 @@ export interface LiveCounts {
 export interface EditDescChecks {
   mesh?(desc: MeshDesc, index: number, materialCount: number): void;
   texture?(desc: TextureDesc, index: number): void;
-  material?(desc: MaterialDesc, index: number, textureCount: number): void;
+  /** `textureAt`: the live texture at an index, for what a slot's texture has to be. */
+  material?(desc: MaterialDesc, index: number, textureCount: number, textureAt: (t: number) => TextureDesc | undefined): void;
   static?(desc: EditStaticDesc, index: number, meshCount: number, materialCount: number): void;
 }
 
@@ -363,10 +364,12 @@ export function addMaterials(l: EditLedger, first: number, descs: readonly Mater
       if (e.family !== family) fail(`${where}: ${slot} is texture ${t} (${describeName(e.desc)}, usage ${e.desc.usage}); the slot takes ${FAMILY_NAMES[family]}`);
     }
     for (const [slot, t] of extraSlots(d)) if (t !== undefined && t !== null) {
-      // A typed texture of the build (usage 'data') goes only into a hook's typed slot, which edits do not fill.
-      if (liveTexture(l, t, `${where} ${slot}`, ctx).family === FAMILY_TYPED) fail(`${where}: ${slot} is texture ${t}, a typed texture; the slot takes a 2D one`);
+      // A typed texture (usage 'data') goes only into a hook's typed slot, whose shape ctx.checks.material compares.
+      if (liveTexture(l, t, `${where} ${slot}`, ctx).family === FAMILY_TYPED && !slot.startsWith('hookTextures.')) {
+        fail(`${where}: ${slot} is texture ${t}, a typed texture; the slot takes a 2D one`);
+      }
     }
-    ctx.checks?.material?.(d, i, l.textures.length);
+    ctx.checks?.material?.(d, i, l.textures.length, (t) => l.textures[t]?.desc);
   }
   for (const [k, d] of descs.entries()) placeMaterial(l, first + k, d, owners);
 }

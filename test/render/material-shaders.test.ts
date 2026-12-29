@@ -122,7 +122,7 @@ test('a material naming a definition becomes its hooked material, with its blend
   bad({ name: 'x', shader: 'plain', alphaMode: 'mask' }, /alphaMode 'mask', but shader 'plain' blends 'opaque'/);
   bad({ name: 'x', shader: 'plain', doubleSided: true }, /culls back faces/);
   bad({ name: 'x', shader: 'plain' }, /display-space fog/, 'srgb');
-  assert.throws(() => editDescChecks().material({ name: 'x', shader: 'plain' } as never, 0, 0), /cannot name a shader definition yet/);
+  assert.throws(() => editDescChecks().material({ name: 'x', shader: 'plain' } as never, 0, 0, () => undefined), /cannot name a shader definition yet/);
 });
 
 const ground = buildMesh({ name: 'ground', positions: [-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], indices: [0, 2, 1, 0, 3, 2] });

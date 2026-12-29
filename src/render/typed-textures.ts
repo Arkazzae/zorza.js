@@ -198,22 +198,27 @@ export function checkTypedRefs(
   textures: readonly TextureDesc[], materials: readonly MaterialDesc[],
   hookOf: (i: number) => { readonly name: string; readonly textures: readonly string[]; readonly dims?: number } | null,
 ): void {
-  const typed = (i: number): TexelDimension | null => textures[i]?.texels?.dimension ?? null;
-  for (const [i, m] of materials.entries()) {
-    const where = `material ${i} (${m.name})`;
-    for (const [slot, t] of flatSlots(m)) {
-      if (t !== undefined && t !== null && typed(t) !== null) fail(`${where}: ${slot} is texture ${t} (${textures[t].name}), a ${typed(t)} texture; the slot takes a 2D one`);
-    }
-    const hook = hookOf(i);
-    if (hook === null) continue;
-    for (const [k, name] of hook.textures.entries()) {
-      const want = dimensionOf(hook.dims ?? 0, k), given = m.hookTextures?.[name];
-      const got = given === undefined ? null : typed(given) ?? '2d';
-      if (want === '2d') {
-        if (got !== null && got !== '2d') fail(`${where}: hookTextures.${name} is a ${got} texture, but hook '${hook.name}' samples it as 2D (HookDesc.textureTypes)`);
-      } else if (got !== want) {
-        fail(`${where}: hook '${hook.name}' samples ${name} as a ${want} texture, and hookTextures gives ${got === null ? 'none' : `a ${got} one`}`);
-      }
+  for (const [i, m] of materials.entries()) checkTypedMaterial((t) => textures[t], m, i, hookOf(i));
+}
+
+/** checkTypedRefs for material `i` alone, as a scene edit checks one it adds. */
+export function checkTypedMaterial(
+  textureAt: (t: number) => TextureDesc | undefined, m: MaterialDesc, i: number,
+  hook: { readonly name: string; readonly textures: readonly string[]; readonly dims?: number } | null,
+): void {
+  const typed = (t: number): TexelDimension | null => textureAt(t)?.texels?.dimension ?? null;
+  const where = `material ${i} (${m.name})`;
+  for (const [slot, t] of flatSlots(m)) {
+    if (t !== undefined && t !== null && typed(t) !== null) fail(`${where}: ${slot} is texture ${t} (${textureAt(t)!.name}), a ${typed(t)} texture; the slot takes a 2D one`);
+  }
+  if (hook === null) return;
+  for (const [k, name] of hook.textures.entries()) {
+    const want = dimensionOf(hook.dims ?? 0, k), given = m.hookTextures?.[name];
+    const got = given === undefined ? null : typed(given) ?? '2d';
+    if (want === '2d') {
+      if (got !== null && got !== '2d') fail(`${where}: hookTextures.${name} is a ${got} texture, but hook '${hook.name}' samples it as 2D (HookDesc.textureTypes)`);
+    } else if (got !== want) {
+      fail(`${where}: hook '${hook.name}' samples ${name} as a ${want} texture, and hookTextures gives ${got === null ? 'none' : `a ${got} one`}`);
     }
   }
 }

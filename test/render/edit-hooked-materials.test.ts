@@ -13,6 +13,7 @@ import { MATERIAL_FLOATS, REGION_HOOK } from '../../src/render/material-layout.t
 import { EDITABLE_MATERIALS } from '../../src/render/materials.ts';
 import type { RenderScene } from '../../src/render/renderer.ts';
 import type { MaterialDesc, TextureDesc } from '../../src/scene-contract/content-types.ts';
+import { texelTexture } from '../../src/texels/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
@@ -107,6 +108,38 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     return set.data[(REGION_HOOK * set.count + scene.internal.materialSlot![i]) * MATERIAL_FLOATS];
   };
   const shadowsOf = (scene: Scene) => (scene.internal as RenderScene | GlRenderScene).shadows;
+
+  const WORN: HookDesc = {
+    name: 'worn', textures: ['wear', 'rust'], textureTypes: { wear: '2d-array', rust: '3d' },
+    wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * textureSample(wear, hookSampler, s.uv, 0).r * textureSample(rust, hookSampler, s.world).r; return o; }',
+  };
+  const typed = (): SceneContent => ({
+    ...content(),
+    textures: [
+      pixels('base'),
+      texelTexture({ name: 'wear', dimension: '2d-array', width: 2, height: 2, depth: 3, format: 'r8unorm', data: new Uint8Array(12) }),
+      texelTexture({ name: 'rust', dimension: '3d', width: 2, height: 2, depth: 2, format: 'r8unorm', data: new Uint8Array(8) }),
+    ],
+  });
+
+  on('an edit adds a material whose hook samples an array and a volume of the scene', undefined, async ({ engine, publish, draw }, create) => {
+    const scene = await create(typed(), { hooks: [WORN] });
+    draw(scene);
+    let worn = -1;
+    await publish(scene, (e) => {
+      // Refused as createScene refuses them, when the material is staged.
+      const add = (hookTextures: Record<string, number>, extra: object = {}) => () => e.addMaterials([{ name: 'bad', hook: 'worn', hookTextures, ...extra }]);
+      assert.throws(add({ wear: 1 }), /hook 'worn' samples rust as a 3d texture, and hookTextures gives none/);
+      assert.throws(add({ wear: 2, rust: 2 }), /samples wear as a 2d-array texture, and hookTextures gives a 3d one/);
+      assert.throws(add({ wear: 1, rust: 0 }), /samples rust as a 3d texture, and hookTextures gives a 2d one/);
+      assert.throws(add({ wear: 1, rust: 2 }, { colorTexture: 1 }), /colorTexture is texture 1/);
+      worn = e.addMaterials([{ name: 'worn', hook: 'worn', hookTextures: { wear: 1, rust: 2 } }], { group: 1 });
+      e.addStatics([{ mesh: 0, position: [0, 0, 4], materials: [worn], group: 1 }]);
+    });
+    assert.equal(hookAt(engine, scene, worn), 'worn');
+    await publish(scene, (e) => { e.releaseGroup(1); });
+    assert.equal(scene.internal.materialSlot![worn], -1);
+  });
 
   on('an edit adds materials with hooks no material of the scene named, and releases them', undefined, async ({ engine, publish, draw }, create) => {
     const scene = await create(content(), { hooks: [SWAY, TINT] });

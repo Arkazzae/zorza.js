@@ -103,8 +103,6 @@ export function checkHookTextureBudget(
   for (const [i, m] of materials.entries()) {
     const def = hookOf[i] === 0 ? null : hooks[hookOf[i]]!;
     if (def === null || def.textures.length === 0) continue;
-    // createScene has checked its materials' typed textures (checkHookedGeometry); an edit fills no typed slot.
-    if (first !== undefined && def.dims !== undefined) fail(`scene edit: material ${first + i} (${m.name}): hook '${def.name}' samples typed textures; add the material at createScene`);
     const engine = stock(m);
     if (engine + def.textures.length > limit) {
       fail(`material ${(first ?? 0) + i} (${m.name}): hook '${def.name}' samples ${def.textures.length} textures where the engine's shaders already sample ${engine} in the fragment stage, of the ${limit} this device allows`);
