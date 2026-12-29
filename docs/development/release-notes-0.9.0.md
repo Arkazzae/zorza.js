@@ -73,15 +73,15 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **[Editing](../guides/editing.md).** Rectangle selection, outlines and a transform gizmo. [Prefabs](../reference/api/prefabs.md) copy a group, and [snapshots](../guides/saving-scenes.md) save a scene as JSON and open it again.
 - **[Developer tools](../reference/api/devtools.md).** A timeline of frames, one frame draw by draw, who holds the GPU memory, a shader inspector and views of overdraw or light counts. The advisor [tries your switches one at a time](../guides/find-what-makes-a-frame-slow.md) and reports what each one saves.
 - **[Files](../reference/api/exchange.md).** Export glTF, and read or write [OBJ, PLY and STL](../reference/api/model-files.md). [Text, SVG paths and rounded boxes](../guides/geometry-in-code.md) become meshes. `zorzajs analyze` says where the bytes of an asset go, and `zorzajs fbx` converts static FBX models.
-- **[Mistakes named at once](../start/installing.md#error-messages).** While you develop, a misspelt option, a three.js material name, a scene that was not awaited and a second engine on one canvas each stop with a message that says what to change.
+- **[Mistakes named at once](../start/installing.md#error-messages).** While you develop, a misspelt engine, scene or light option, a common three.js material name such as `map` or `opacity`, a scene that was not awaited and a second engine on one canvas each stop with a message that says what to change.
 - **[Interfaces](../guides/menus.md).** Menus, layout and localisation in `zorzajs/ui`, and [HTML elements that stand in the scene](../guides/html-in-the-scene.md).
 - **[Cameras](../reference/api/controls.md).** Flight, map and arcball controls, and a stereo pair.
 
 ## Repairs you may notice
 
-- **Phones with few texture units.** The 3D engine starts on WebGL 2 with fewer than 16, which Brave reports on some Android phones. A material that needs more [gives up maps in a fixed order](../start/requirements.md#texture-units-on-webgl-2), and one message says so.
+- **Phones with few texture units.** The 3D engine starts on WebGL 2 with fewer than 16. One Android phone with Brave reported 13. A material that needs more [gives up maps in a fixed order](../start/requirements.md#texture-units-on-webgl-2), and one message says so.
 - **Temporal antialiasing.** A new object no longer takes the motion of the one whose place it got. A single broken pixel no longer spreads. Still edges flicker less in camera views.
-- **Far from the origin.** Backgrounds and volumes stay in place when the camera is far from the origin of the world.
+- **Far from the origin.** Volumes stay in place when the camera is far from the origin of the world.
 - **React's strict mode.** It starts a second engine on the canvas and destroys the first. On WebGPU that no longer stops the second one from drawing.
 - **Physics.** Boxes and hulls come to rest on uneven triangle ground, and hulls whose origin lies outside them no longer fall through. [Some replays differ](../guides/migrating-to-0.9.0.md#physics-replays).
 - **Damaged packs.** What a pack can make its reader do is bounded by its size, so a broken or hostile file ends in an error.

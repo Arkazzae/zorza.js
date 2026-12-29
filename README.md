@@ -37,7 +37,7 @@
 
 - **WebGPU first, WebGL 2 fallback.** One codebase and one asset pack format across both backends.
 - **Tiny startup.** CI holds the first download to **121.9 kB** (3D WebGPU), **82.6 kB** (3D WebGL 2) or **21.3 kB** (2D), Brotli-compressed, with zero dependencies ([limits](tools/start-ceiling.json)).
-- **Modern 3D rendering.** PBR & refractive glass, clustered lighting, cascaded shadows, probes for each room, decals, GPU particles, TAA and temporal upscaling, portals, and world streaming.
+- **Modern 3D rendering.** PBR & refractive glass, clustered lighting, cascaded shadows, probes for each room, decals, GPU particles, TAA, temporal upscaling (WebGPU), portals, and world streaming.
 - **Standalone 2D renderer.** Sprites, shape batches, data textures, palettes, text, and bloom (`zorzajs/2d`), without loading the 3D renderer.
 - **Deterministic physics.** Built-in 3D (`zorzajs/physics`) and 2D (`zorzajs/physics2d`) rigid bodies, joints, queries, CCD, and bit-identical replays.
 - **Complete game kit.** Skeletal animation & IK, cloth, route finding, spatial Web Audio, unified input & replay, procedural geometry, and adaptive tessellation.
