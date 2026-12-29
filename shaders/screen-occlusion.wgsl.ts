@@ -60,6 +60,19 @@ fn distanceAt(pixel: vec2f, depth: f32) -> f32 {
   return 1.0 / (frame.invViewProj * vec4f(ndc, depth, 1.0)).w;
 }
 
+// Where in its pixel depthAt's depth was taken. With several samples it is sample 0 of WebGPU's pattern of 4: only a
+// clipped view is asked, where a depth belongs to one place, and every other view keeps the pixel's centre.
+fn depthPlace() -> vec2f { return ${o.multisampled ? 'select(vec2f(0.5), vec2f(0.375, 0.125), frame.proj[2][2] < 0.0)' : 'vec2f(0.5)'}; }
+
+// The view ray through a position in raster pixels, as long as one metre of view depth reaches (orthographic: the place at
+// that depth, seen from the camera). Under perspective any depth gives the same one: the places two pixels have at one
+// depth are no measure of a pixel in a clipped view, where equal depths lie on a tilted plane.
+fn pixelRay(pixel: vec2f, depth: f32) -> vec3f {
+  let ndc = vec2f(pixel.x * frame.viewport.z * 2.0 - 1.0, 1.0 - pixel.y * frame.viewport.w * 2.0);
+  let h = frame.invViewProj * vec4f(ndc, depth, 1.0);
+  return h.xyz - frame.camera.xyz * h.w;
+}
+
 // The world point at a position in raster pixels and a reverse-Z depth.
 fn worldAt(pixel: vec2f, depth: f32) -> vec3f {
   let ndc = vec2f(pixel.x * frame.viewport.z * 2.0 - 1.0, 1.0 - pixel.y * frame.viewport.w * 2.0);
@@ -84,13 +97,15 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
   let d = depthAt(p);
   let code = surfaceAt(p);
   if (d <= 0.0 || code.x == 0u) { return vec4f(1.0); }
-  let centre = vec2f(p) + 0.5;
+  let centre = vec2f(p) + depthPlace();
   let origin = worldAt(centre, d);
   let n = normalOf(code.xy);
   let view = viewDirection(origin);
   let radius = effect[0].x;
   // Pixels the radius covers at this depth; below one there is nothing to march.
-  let metresPerPixel = max(distance(worldAt(centre + vec2f(1.0, 0.0), d), origin), 1e-9);
+  let along = pixelRay(centre, d);
+  let metres = select(distanceAt(centre, d), 1.0, frame.proj[3][3] != 0.0);
+  let metresPerPixel = max(distance(pixelRay(centre + vec2f(1.0, 0.0), d), along) * metres, 1e-9);
   let reach = min(radius / metresPerPixel, 256.0);
   if (reach < 1.0) { return vec4f(1.0); }
   let turn = f32((((low.x + low.y) & 3) << 2) + (low.x & 3)) / 16.0;
@@ -99,7 +114,7 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
   for (var slice = 0; slice < ${o.slices}; slice++) {
     let phi = (f32(slice) + turn) * PI / ${o.slices}.0;
     let dir = vec2f(cos(phi), sin(phi));
-    var across = worldAt(centre + dir, d) - origin;
+    var across = pixelRay(centre + dir, d) - along;
     across = normalize(across - view * dot(across, view));
     let axis = cross(across, view);
     let inSlice = n - axis * dot(n, axis);
@@ -119,7 +134,7 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
         let q = vec2i(at);
         let depth = depthAt(q);
         if (depth <= 0.0) { continue; }
-        let to = worldAt(vec2f(q) + 0.5, depth) - origin;
+        let to = worldAt(vec2f(q) + depthPlace(), depth) - origin;
         let far = length(to);
         if (far < 1e-6) { continue; }
         // Full strength to 0.4 of the radius, gone at the radius.
@@ -151,9 +166,9 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
   let d = depthAt(p);
   let code = surfaceAt(p);
   if (d <= 0.0 || code.x == 0u) { return vec4f(1.0); }
-  let origin = worldAt(vec2f(p) + 0.5, d);
+  let origin = worldAt(vec2f(p) + depthPlace(), d);
   let n = normalOf(code.xy);
-  let thickness = max(0.02 * distanceAt(vec2f(p) + 0.5, d), 1e-4);
+  let thickness = max(0.02 * distanceAt(vec2f(p) + depthPlace(), d), 1e-4);
   let size = (renderSize() + ${scale - 1}) / ${scale};
   var sum = 0.0;
   var total = 0.0;
@@ -163,7 +178,7 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
       let q = at * ${scale};
       let depth = depthAt(q);
       if (depth <= 0.0) { continue; }
-      let off = abs(dot(worldAt(vec2f(q) + 0.5, depth) - origin, n));
+      let off = abs(dot(worldAt(vec2f(q) + depthPlace(), depth) - origin, n));
       let w = max(0.0, 1.0 - off / thickness);
       sum += textureLoad(occlusion, at, 0).r * w;
       total += w;
@@ -189,7 +204,7 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
   let limit = effect[1].x;
   // No reflectance, as SurfaceHookIn.screenReflection = 0 leaves it: nothing a hit could add, so no march.
   if (d <= 0.0 || code.x == 0u || rough >= limit || (code.z >> 8u) + code.w == 0u) { return vec4f(0.0); }
-  let centre = vec2f(p) + 0.5;
+  let centre = vec2f(p) + depthPlace();
   let origin = worldAt(centre, d);
   let n = normalOf(code.xy);
   let view = viewDirection(origin);
@@ -204,6 +219,10 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
   let room0 = startClip.w - startClip.z;
   let room1 = endClipFull.w - endClipFull.z;
   if (room1 < 0.0) { reach *= max(room0, 0.0) / max(room0 - room1, 1e-6) * 0.99; }
+  // A clipped view's near plane is the clip plane, which a ray may pass on neither side of the eye.
+  let ahead = startClip.w - frame.camera.w;
+  let behind = endClipFull.w - frame.camera.w;
+  if (frame.proj[2][2] < 0.0 && behind < 0.0) { reach = min(reach, effect[0].w * max(ahead, 0.0) / max(ahead - behind, 1e-6) * 0.99); }
   if (reach <= 0.0) { return vec4f(0.0); }
   let endClip = frame.viewProj * vec4f(start + ray * reach, 1.0);
   let toPixel = frame.viewport.xy * vec2f(0.5, -0.5);
@@ -228,7 +247,8 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
     if (all(abs(s.xy - centre) < vec2f(1.5))) { before = t; continue; }
     let found = depthAt(q);
     if (found > 0.0) {
-      let surfaceZ = distanceAt(s.xy, found);
+      // A depth read back is the pixel centre's, and in a clipped view depth gives a distance only at its own place.
+      let surfaceZ = distanceAt(vec2f(q) + depthPlace(), found);
       // Behind the surface, and no further behind it than a thing is thick (the step's own depth counts).
       if (rayZ > surfaceZ && near_ < surfaceZ + thickness) {
         var lo = before;
@@ -237,7 +257,7 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
           let mid = (lo + hi) * 0.5;
           let m = mix(s0, s1, mid);
           let md = depthAt(vec2i(m.xy));
-          if (md > 0.0 && distanceAt(m.xy, m.z) > distanceAt(m.xy, md)) { hi = mid; } else { lo = mid; }
+          if (md > 0.0 && distanceAt(m.xy, m.z) > distanceAt(floor(m.xy) + depthPlace(), md)) { hi = mid; } else { lo = mid; }
         }
         let hit = mix(s0, s1, hi);
         let h = vec2i(hit.xy);
@@ -279,8 +299,8 @@ fn reflects(s: vec4u) -> bool {
 fn reflectionAt(p: vec2i, index: ${ms ? 'u32' : 'i32'}, surface: vec4u) -> vec4f {
   if (!reflects(surface)) { return vec4f(0.0); }
   let here = vec2f(p) + sampleAt(i32(index));
-  // A ray starts at the centre of pixel texel × ${scale}.
-  let at = (here - 0.5) / ${scale}.0;
+  // A ray starts at depthPlace() of pixel texel × ${scale}.
+  let at = (here - depthPlace()) / ${scale}.0;
   let base = vec2i(floor(at));
   let f = at - floor(at);
   let last = (renderSize() + ${scale - 1}) / ${scale} - 1;
@@ -329,7 +349,7 @@ fn visibilityAt(p: vec2i) -> f32 {
   if (${scale} == 1) { return pow(textureLoad(occlusion, p, 0).r, effect[0].y); }
   let d = depthAt(p);
   if (d <= 0.0) { return 1.0; }
-  let z = distanceAt(vec2f(p) + 0.5, d);
+  let z = distanceAt(vec2f(p) + depthPlace(), d);
   let size = (renderSize() + ${scale - 1}) / ${scale};
   let base = p / ${scale};
   var sum = 0.0;
@@ -339,7 +359,7 @@ fn visibilityAt(p: vec2i) -> f32 {
     let q = at * ${scale};
     let depth = depthAt(q);
     if (depth <= 0.0) { continue; }
-    let w = 1.0 / (1e-3 + abs(distanceAt(vec2f(q) + 0.5, depth) - z) / z);
+    let w = 1.0 / (1e-3 + abs(distanceAt(vec2f(q) + depthPlace(), depth) - z) / z);
     sum += textureLoad(occlusion, at, 0).r * w;
     total += w;
   }
