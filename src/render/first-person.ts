@@ -218,7 +218,7 @@ export class WebGpuLayer {
   private split(pass: ForwardPass, t: RenderTargets, glass: boolean): void {
     const r = this.r, scene = this.scene, depthStore = pass.depth.depthStoreOp!;
     // A camera view's targets take what they lack from its list's memory, which fpass.volumeMemory names.
-    prepareSplit(r.device, r.cache, pass.volumeMemory ?? r.mem, pass, t, r.post, scene.split, r.knobs, false, glass, glass ? scene.roughGlass?.mipPipeline ?? null : null);
+    prepareSplit(r.device, r.cache, pass.volumeMemory ?? r.mem, pass, t, pass.post ?? r.post, scene.split, r.knobs, false, glass, glass ? scene.roughGlass?.mipPipeline ?? null : null);
     if (pass.split) pass.depthB.depthStoreOp = depthStore;
   }
 

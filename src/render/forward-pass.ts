@@ -70,6 +70,8 @@ export interface ForwardPass {
   readonly batches: GPURenderBundle[][];
   /** The bundles to run this frame, in order (scratch, grown at resize-free points: scene build). */
   pending: GPURenderBundle[];
+  /** A camera view's post chain, which its split belongs to; unset for the canvas, whose chain is the renderer's. */
+  post?: PostChain;
   /** This frame (prepareSplit): the main pass splits; part A's depth is made for part B; blended items are skipped. */
   split: boolean;
   captureOpaque: boolean;
