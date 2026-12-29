@@ -74,9 +74,14 @@ const OUTSIDE_THE_PLAN: ReadonlySet<string> = new Set([
 /**
  * Entries whose dynamic imports only run on a scene that exists: `zorzajs/volumes` asks for the pass the renderer loads
  * itself. The pass stays in the plan by the renderer's import. The entry's are not counted: when they run, every module
- * the pass takes from a barrel is loaded. `zorzajs/pass-times` takes a scene too.
+ * the pass takes from a barrel is loaded. `zorzajs/pass-times` takes a scene too, and `zorzajs/probe-boxes` asks for its
+ * halves from inside `createScene`, after the renderer has loaded the grid module they build on.
  */
-const AFTER_A_SCENE: ReadonlySet<string> = new Set(['dist/src/scene/add-volume.js', 'dist/src/pass-times/index.js']);
+const AFTER_A_SCENE: ReadonlySet<string> = new Set([
+  'dist/src/scene/add-volume.js',
+  'dist/src/pass-times/index.js',
+  'dist/src/render/probe-boxes.js',
+]);
 
 /** The module graph of the package's production files. */
 export class ModuleGraph {
