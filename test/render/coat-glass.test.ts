@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as wgsl from '../../src/render/coat-glass.ts';
 import { bindCoatGlass, coatGlassFits as glFits, coatGlassGlsl, coatGlassGroup } from '../../src/render/gl/coat-glass.ts';
-import { COAT, fitCoatGlass } from '../../src/render/coat.ts';
+import { COAT, coatGlassFits, coatGlassTextures, fitCoatGlass } from '../../src/render/coat.ts';
 import {
   loadCoatText,
   forwardModuleWgsl, MODULE_CLEARCOAT, MODULE_DISPERSION, MODULE_DISPLAY_COLOR, MODULE_FOG, MODULE_GLASS, MODULE_GLASS_FALLBACK, MODULE_SECONDARY_UV,
@@ -89,7 +89,7 @@ test('wgsl: the coat layers over everything the glass returns; text and layout d
       // One source: the group-1 layout of the word's group features declares exactly the maps the text does.
       const layout = materialLayoutFor(forward, groupFeatures(word)) as unknown as { entries: { binding: number }[] };
       assert.deepEqual(layout.entries.map((e) => e.binding).filter((b) => b >= 6).sort((a, b) => a - b), declared, where);
-      assert.equal(wgsl.coatGlassTextures(word, 1), 10 + popcount(maps), where);
+      assert.equal(coatGlassTextures(word, 1), 10 + popcount(maps), where);
       const display = (extra & MODULE_DISPLAY_COLOR) !== 0 && !(extra & MODULE_GLASS_FALLBACK);
       assert.equal(text.includes('let transmitted = refractedColor(in, s, V, max(dot(s.n, V), 1e-4), true)\n    * (1.0 - s.coat.x * (DIELECTRIC_F0'), display, where);
     }
@@ -122,7 +122,7 @@ const TEXTURES = 8;
 /** console.warn's lines while `f` runs. */
 /** The materials a WebGPU scene builds with (coat.ts webGpuCoats). */
 const fitWebGpuCoatGlass = <M extends ResolvedMaterial>(materials: readonly M[], textures: number, fog: null, fallback: boolean, media: boolean, limit: number): M[] =>
-  fitCoatGlass(materials, textures, wgsl.coatGlassFits(fog, fallback, media, limit), limit);
+  fitCoatGlass(materials, textures, coatGlassFits(fog, fallback, media, limit), limit);
 /** The materials a WebGL 2 scene builds with (coat.ts glCoats), on a context of `limit` units. */
 const fitGlCoatGlass = <M extends ResolvedMaterial>(materials: readonly M[], textures: number, limit: number, fog: null, fallback: boolean, custom: boolean, media: boolean): M[] =>
   fitCoatGlass(materials, textures, glFits(fog, fallback, custom, media, limit), limit);
@@ -152,7 +152,7 @@ test('webgpu fit: within 16 textures the coat leaves out its normal map, then it
       assert.match(lines[0], new RegExp(String.raw`^\[zorza\] material 1 \(full\): a clear coat over glass is drawn without its ${expect === 'none' ? 'clear coat' : expect === 'no normal' ? "coat's normal map" : "coat's normal and roughness maps"}, as one shader stage samples at most ${limit} textures here$`));
     }
     // What is drawn fits whenever a coat is left.
-    if (expect !== 'none') assert.ok(wgsl.coatGlassTextures(materialFeatures(out[1]), media ? 3 : 1) <= limit);
+    if (expect !== 'none') assert.ok(coatGlassTextures(materialFeatures(out[1]), media ? 3 : 1) <= limit);
   }
   // The blended stand-in has no capture: one more map fits.
   assert.equal(left(fit(16, false, true)[0][1]), 'all');
@@ -245,7 +245,7 @@ test('wgsl: glass without a coat declares only the maps it samples, and no coat'
       const layout = materialLayoutFor(forward, groupFeatures(word)) as unknown as { entries: { binding: number }[] };
       assert.deepEqual(layout.entries.map((e) => e.binding).filter((b) => b >= 6).sort((a, b) => a - b), declared, where);
       assert.ok(!text.includes('s.coat'), where);
-      assert.equal(wgsl.coatGlassTextures(word, 1), 10 + popcount(maps), where);
+      assert.equal(coatGlassTextures(word, 1), 10 + popcount(maps), where);
     }
   }
 });

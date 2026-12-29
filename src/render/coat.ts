@@ -12,15 +12,16 @@
 import { fail } from '../core/assert.ts';
 import type { MaterialClearcoat, MaterialDesc } from '../scene-contract/content-types.ts';
 import { UNIT_CLEARCOAT, UNIT_CLEARCOAT_NORMAL, UNIT_CLEARCOAT_ROUGHNESS } from '../../shaders/gl/forward-units.glsl.ts';
+import { FRAME_GROUP, MATERIAL_GROUP } from './bindings.ts';
 import { MATERIAL_FLOATS, MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT } from './material-layout.ts';
 import type { ResolvedMaterial } from './content-defaults.ts';
 import type { FogSpace } from './fog.ts';
 import type { GlPrograms } from './gl/programs.ts';
 import {
   glassMapsText, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP,
-  materialCoat,
+  materialCoat, materialFeatures,
 } from './materials.ts';
-import { validateMaterial } from './material-options.ts';
+import { fragmentTextures, validateMaterial } from './material-options.ts';
 
 /**
  * KHR_materials_clearcoat's numbers and textures (MaterialDesc.clearcoat), as material-options.ts validateMaterial reads them.
@@ -119,21 +120,40 @@ export function fitCoatGlass<M extends ResolvedMaterial>(
   });
 }
 
+/**
+ * Sampled textures of a coat-over-glass variant: the frame's, the material's four, `targets` (the capture, and two more
+ * with media) and its maps, which the glass code loaded before counts (materials.ts glassMapsText).
+ */
+export function coatGlassTextures(word: number, targets: number): number {
+  let n = fragmentTextures(FRAME_GROUP) + fragmentTextures(MATERIAL_GROUP) + targets;
+  for (let m = glassMapsText.wgsl!.maps(word); m !== 0; m &= m - 1) n++;
+  return n;
+}
+
+/**
+ * Whether a coat over glass fits a WebGPU stage of `limit` textures (maxSampledTexturesPerShaderStage), with
+ * the scene's fog space, its glass path and, with `media`, the volumetric glass's two textures (FRAME_VOLUME_GLASS).
+ */
+export function coatGlassFits(fog: FogSpace | null, glassFallback: boolean, media: boolean, limit: number): (m: MaterialDesc) => boolean {
+  const targets = glassFallback ? 0 : media ? 3 : 1;
+  return (m) => coatGlassTextures(materialFeatures(m, fog, glassFallback), targets) <= limit;
+}
+
 /** What a scene build hands webGpuCoats and glCoats: its content, whose materials they may replace. */
 interface CoatContent { readonly materials: readonly ResolvedMaterial[]; readonly textures: readonly unknown[] }
 
 /**
  * The content a WebGPU scene builds with: as it is, or with each coat over glass fitted to the `device`'s stage
- * (maxSampledTexturesPerShaderStage; coat-glass.ts coatGlassFits), whose code then loads, with the scene's fog space,
- * glass path and volumetric `media` (FRAME_VOLUME_GLASS).
+ * (maxSampledTexturesPerShaderStage; coatGlassFits), with the scene's fog space, glass path and volumetric `media`
+ * (FRAME_VOLUME_GLASS). The code that counts the maps of glass loads for it.
  */
 async function webGpuCoats<C extends CoatContent>(
   content: C, fog: FogSpace | null, glassFallback: boolean, media: boolean, device: GPUDevice,
 ): Promise<C> {
   if (!content.materials.some(coatOverGlass)) return content;
-  const text = glassMapsText.wgsl ??= (await import('./coat-glass.ts')).COAT_GLASS;
+  glassMapsText.wgsl ??= (await import('./coat-glass.ts')).COAT_GLASS;
   const limit = device.limits.maxSampledTexturesPerShaderStage;
-  return { ...content, materials: fitCoatGlass(content.materials, content.textures.length, text.fits(fog, glassFallback, media, limit), limit) } as C;
+  return { ...content, materials: fitCoatGlass(content.materials, content.textures.length, coatGlassFits(fog, glassFallback, media, limit), limit) } as C;
 }
 
 /**

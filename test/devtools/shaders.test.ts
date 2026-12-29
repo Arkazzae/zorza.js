@@ -9,7 +9,8 @@ import { beginLoad, createPipelineCache, endLoad, freeze, renderPipeline, shader
 import { createForwardPipelines, ensureForwardVariants } from '../../src/render/forward-pipelines.ts';
 import { forwardVariantsFor } from '../../src/render/forward-variants.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
-import { alphaClass, materialFeatures } from '../../src/render/materials.ts';
+import { COAT_GLASS } from '../../src/render/coat-glass.ts';
+import { alphaClass, glassMapsText, materialFeatures } from '../../src/render/materials.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 
 /** A device that only answers what the pipeline cache asks of one. */
@@ -23,6 +24,8 @@ function device(): GPUDevice {
 }
 
 await loadCoatText();
+// The code that counts the maps of glass loads as a scene with a pane loads it (material-options.ts).
+glassMapsText.wgsl = COAT_GLASS;
 
 const MESHES = [{ layout: 'static' }, { layout: 'skinned' }, { layout: 'static', vertexColors: true }] as unknown as MeshDesc[];
 const MATERIALS: MaterialDesc[] = [
