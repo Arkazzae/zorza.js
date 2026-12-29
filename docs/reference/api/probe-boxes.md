@@ -54,15 +54,21 @@ import { probeBoxes } from 'zorzajs/probe-boxes';
 
 const canvas = document.querySelector('canvas')!;
 const engine = await createEngine(canvas);
-const floor = geometry.box(8, 0.2, 8);
-const lamp = { kind: 'point', position: [0, 2.5, 0], intensity: 20, range: 10 } as const;
+// A room of a floor and two walls. One spot lights the red wall; the rest is lit only by what bounces.
+const floor = geometry.box(8, 0.2, 8), side = geometry.box(0.2, 3, 8), back = geometry.box(8, 3, 0.2);
+const lamp = { kind: 'spot', position: [0, 2, 0], direction: [-1, -0.1, 0], innerAngle: 0.4, outerAngle: 0.6, intensity: 150, range: 10 } as const;
+const white: [number, number, number] = [0.8, 0.8, 0.8], red: [number, number, number] = [0.8, 0.05, 0.05];
 
 const gi = createDiffuseGi({
   bounds: { min: [-4.05, -0.05, -4.05], max: [4.05, 3.05, 4.05] },
   size: [7, 3, 7],
-  raysPerProbe: 64,
+  raysPerProbe: 128,
   maxRayDistance: 12,
-  meshes: [{ ...floor, position: [0, -0.1, 0], albedo: [0.8, 0.1, 0.1] }],
+  meshes: [
+    { ...floor, position: [0, -0.1, 0], albedo: white },
+    { ...side, position: [-4.1, 1.5, 0], albedo: red },
+    { ...back, position: [0, 1.5, -4.1], albedo: white },
+  ],
   lights: [lamp],
 });
 const { irradiance } = gi.bake();
@@ -71,17 +77,24 @@ const rooms = probeBoxes({ maxBoxes: 4, maxProbes: 1024, boxes: [
   { id: 'room', position: [0, 1.5, 0], size: [8.1, 3.1, 8.1], probes: [7, 3, 7], fade: 0.05, irradiance },
 ] });
 const scene = await engine.createScene({
-  materials: { red: { color: [0.8, 0.1, 0.1] }, white: { color: '#cccccc' } },
-  meshes: { floor: { ...floor, material: 'red' }, ball: { ...geometry.sphere({ radius: 0.6 }), material: 'white' } },
-  statics: [{ mesh: 'floor', position: [0, -0.1, 0] }, { mesh: 'ball', position: [0, 0.6, 0] }],
+  materials: { red: { color: red }, white: { color: white } },
+  meshes: { floor, side, back, ball: geometry.sphere({ radius: 0.6 }) },
+  statics: [
+    { mesh: 'floor', materials: ['white'], position: [0, -0.1, 0] },
+    { mesh: 'side', materials: ['red'], position: [-4.1, 1.5, 0] },
+    { mesh: 'back', materials: ['white'], position: [0, 1.5, -4.1] },
+    { mesh: 'ball', materials: ['white'], position: [-1, 0.6, -1] },
+  ],
   lights: [lamp],
 }, { irradianceGrid: rooms });
+// Without the environment's light, so that what the box gives is what you see.
+scene.envIntensity = 0;
 
-const camera = engine.createCamera({ position: [4, 3, 5], target: [0, 0.5, 0] });
+const camera = engine.createCamera({ position: [3.5, 3, 4.5], target: [-1, 0.8, -1] });
 engine.start(scene, camera);
 ```
 
-The red floor tints the underside of the ball. For a turned box, give the producer the room's geometry and lights turned back by the box's rotation.
+Without the box, only the lit patch of the red wall and what the spot reaches directly show. With it, the bounce lights the floor, the back wall and the ball, tinted red. For a turned box, give the producer the room's geometry and lights turned back by the box's rotation.
 
 ## Which box lights a point
 
