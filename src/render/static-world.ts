@@ -196,6 +196,12 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
       const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0, word2 = materials.features2Of[material];
       const index = hook !== 0 ? rowIndexOf(forward.features, word, hook, word2, materials.secondaryOf?.[material]) : featureIndexOf(forward.features, word, word2);
       if (index < 0) fail(`static mesh ${mesh}: material ${material} (${materials.names[material]}) has a hook, which cannot draw this mesh yet (morph targets, a secondary UV set or a stretched custom shader)`);
+      // development only {
+      // featureIndexOf answers 0 for a word the table never met, which draws wrongly and says nothing.
+      if (hook === 0 && (forward.features.words[index] !== (word | 0) || forward.features.words2[index] !== (word2 | 0))) {
+        fail(`static mesh ${mesh}: material ${material} (${materials.names[material]}): its feature word ${word} was never given a program index`);
+      }
+      // } development only
       const variant = variantOf(index, arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]);
       items.push({
         chunk, geometry, material, transform, mesh, lightmap, lightMask: lightMask >>> 0, morph, stretched: twin >= 0 ? 1 : 0,

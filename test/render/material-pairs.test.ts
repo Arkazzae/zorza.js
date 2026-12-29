@@ -25,15 +25,22 @@ function content(): SceneContent {
 }
 
 for (const backend of ['webgpu', 'webgl2'] as const) {
-  async function open(options: SceneOptions = {}, given = content()) {
+  async function open(options: SceneOptions = {}, given = content(), tier: 'low' | 'medium' = 'low', taa = false) {
     const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
     const gl = backend === 'webgl2' ? createFakeGl({ extensions: ['EXT_color_buffer_float'] }) : null;
-    const engine = await createEngine(fake !== null ? fake.canvas : new FakeCanvas(gl!.gl, 64, 48).canvas, { backend, tier: 'low' });
+    const engine = await createEngine(fake !== null ? fake.canvas : new FakeCanvas(gl!.gl, 64, 48).canvas, { backend, tier });
     const close = (): void => {
       engine.destroy();
       assert.deepEqual(fake !== null ? fake.misuse : gl!.misuse, []);
       fake?.restore();
     };
+    let linked = 0;
+    if (gl !== null) {
+      const link = gl.gl.linkProgram.bind(gl.gl);
+      gl.gl.linkProgram = (program) => { linked++; link(program); };
+    }
+    // Before the scene loads: its movers are asked for with it.
+    if (taa) engine.post.taa = true;
     let scene: Scene;
     try {
       scene = await engine.createScene(given, { keepMergedSources: true, ...options });
@@ -56,7 +63,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     frame();
     const settle = async (): Promise<void> => { for (let k = 0; k < 8; k++) { await new Promise((r) => setTimeout(r, 1)); frame(); } };
     await settle();
-    return { engine, scene, frame, settle, commit, close, pipelines: (): number => engine.stats.pipelines };
+    return { engine, scene, frame, settle, commit, close, pipelines: (): number => engine.stats.pipelines, links: (): number => linked };
   }
 
   test(`${backend}: a list makes programs for the pairs the content places, and 'all' for every one`, async () => {
@@ -151,4 +158,82 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     assert.equal(t.engine.stats.lateCompiles, 0);
     t.close();
   });
+
+  test(`${backend}: what an edit brings casts its shadow`, async () => {
+    const sun = { kind: 'directional', direction: [-0.3, -1, -0.2], intensity: 3, castShadows: true } as const;
+    const t = await open({ materialPairs: [], editable: true, fog: { color: [0.5, 0.6, 0.7], density: 0.01 } }, { ...content(), lights: [sun] }, 'medium');
+    const edit = t.scene.edit();
+    const coat = edit.addMaterials([{ name: 'coat', clearcoat: { strength: 1 } }]);
+    edit.addMeshes([mesh('crate', coat, false, true)]);
+    edit.addStatics([{ mesh: 'crate', position: [-2, 0, 0], merge: false }]);
+    await t.commit(edit);
+    t.scene.add('crate', { position: [2, 0, 0] });
+    await t.settle();
+    assert.equal(t.engine.stats.lateCompiles, 0);
+    t.close();
+  });
+
+  test(`${backend}: an edit's pair with a vertex hook makes its movers with it, under temporal antialiasing`, async () => {
+    const bend = {
+      name: 'bend', maxDisplacement: 0.1, wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position, v.normal, v.tangent); }',
+      glsl: 'VertexHookOut vertex(VertexHookIn v) { return VertexHookOut(v.position, v.normal, v.tangent); }',
+    };
+    const given = content();
+    const t = await open({ materialPairs: [], editable: true, hooks: [bend] },
+      { ...given, materials: [...given.materials!, { name: 'bent', hook: 'bend' }], statics: [{ mesh: 0 }, { mesh: 0, materials: [3] }] }, 'medium', true);
+    await t.settle();
+    const edit = t.scene.edit();
+    // A skinned mesh: the hook's movers are by layout.
+    edit.materialPairs([['worm', 'bent']]);
+    await t.commit(edit);
+    const before = t.pipelines(), linked = t.links();
+    const worm = t.scene.add('worm', { materials: [3] });
+    await t.settle();
+    worm.position.x = 1;
+    await t.settle();
+    assert.equal(t.pipelines(), before);
+    // The movers of temporal antialiasing are not among stats.pipelines: none links at a draw either.
+    assert.equal(t.links(), linked);
+    assert.equal(t.engine.stats.lateCompiles, 0);
+    t.close();
+  });
+
+  // Without the check an unlit material draws wrongly with no error, and a double-sided one has no program to draw with.
+  for (const [what, extra] of [['unlit', { unlit: true }], ['double-sided', { doubleSided: true }]] as const) {
+    test(`${backend}: a stretch mesh is asked for its stretched program where it is spawned, ${what}`, async () => {
+      const given = {
+        meshes: [{ ...mesh('door', 0, false, false), stretch: true }, mesh('crate', 1, false, false)],
+        materials: [{ name: 'plain' }, { name: 'other', ...extra }], statics: [],
+      };
+      const t = await open({ materialPairs: [] }, given);
+      assert.throws(() => t.scene.add('door', { materials: [1] }), /static, without vertex colours, stretched: .*add \['door', 'other'\] to materialPairs/);
+      t.frame();
+      t.close();
+    });
+  }
+
+  test(`${backend}: after slots are taken again a refusal gives the indices an edit takes`, async () => {
+    const t = await open({ materialPairs: [], editable: true });
+    const first = t.scene.edit();
+    const old = first.addMeshes([mesh('old', 0, false, false)]);
+    await t.commit(first);
+    const second = t.scene.edit();
+    second.release({ meshes: [old as number, 1], materials: [1] });
+    await t.commit(second);
+    const third = t.scene.edit();
+    const glass = third.addMaterials([{ alphaMode: 'blend' }]) as number;
+    const added = third.addMeshes([mesh('wall', glass, false, false)]) as number;
+    await t.commit(third);
+    assert.throws(() => t.scene.add(added, { material: 'cut' }), /material 'cut' \(2\) on mesh 'wall' \(5\), .*add \[5, 'cut'\] to materialPairs/);
+    assert.throws(() => t.scene.add('worm', { material: glass }), /material 'material3' \(3\) on mesh 'worm' \(2\), .*add \['worm', 3\] to materialPairs/);
+    const fourth = t.scene.edit();
+    fourth.materialPairs([[added, 'cut'], ['worm', glass]]);
+    await t.commit(fourth);
+    t.scene.add(added, { material: 'cut' });
+    t.scene.add('worm', { material: glass });
+    t.frame();
+    assert.equal(t.engine.stats.lateCompiles, 0);
+    t.close();
+  });
 }
+

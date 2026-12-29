@@ -385,12 +385,13 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan, taa: GlEditMov
     const slot = slotOf(edits, plan, materials);
     const meshes = await prepareGlMeshes(scene, edits, plan, mem, materials, slot);
     signal.throwIfAborted();
-    if ((edits.hooks.size > 0 && (materials !== null || meshes !== null)) || plan.addMaterials.descs.some(declaresStates)) {
+    // Before temporal antialiasing: its movers are asked for the programs the scene's table holds.
+    const pairs = await preparePairs(scene, edits, plan, materials);
+    if ((edits.hooks.size > 0 && (materials !== null || meshes !== null || pairs !== null)) || plan.addMaterials.descs.some(declaresStates)) {
       await taa?.forScene(scene);
       signal.throwIfAborted();
     }
     if (meshes !== null) for (const m of meshes.descs) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
-    const pairs = await preparePairs(scene, edits, plan, materials);
     const statics = prepareGlStatics(scene, edits, plan, materials, meshes, slot);
     if (meshes !== null) for (const p of meshes.replaced) uploadBytes += p.desc.vertices.byteLength + p.desc.indices.byteLength;
     uploadBytes += meshes?.streamBytes ?? 0;
@@ -545,6 +546,7 @@ function slotMaterials(scene: GlRenderScene, edits: GlEdits, materials: GlPrepar
 async function preparePairs(scene: GlRenderScene, edits: GlEdits, plan: EditPlan, materials: GlPreparedMaterials | null): Promise<Kinds | null> {
   const pairs = scene.dynamic.pairs as Pairs | null;
   if (pairs === null) return null;
+  pairs.ids = edits;
   const { first } = plan.addMeshes, firstMaterial = plan.addMaterials.first, host = edits.host;
   const meshAt = (i: number): MeshDesc => plan.addMeshes.descs[i - first] ?? edits.meshes[i]!;
   const asked = pairs.ofEdit(plan, meshAt, (i) => (scene.arena.twinGeometry[edits.meshArena[i] ?? -1] ?? -1) >= 0,
