@@ -4,7 +4,7 @@ Experiment for the 0.9.0 plan row [GPU meshlets and a hybrid visibility buffer](
 
 ## Question
 
-Can a compute pass pick the same clusters as [Cluster LOD](../../architecture/cluster-lod.md) does on the CPU, at the same error? Does a visibility buffer then draw the same picture and motion? And what happens when its list is full?
+Can a compute pass pick the same clusters as [Cluster LOD](../../reference/api/cluster-lod.md) does on the CPU, at the same error? Does a visibility buffer then draw the same picture and motion? And what happens when its list is full?
 
 ## Set-up
 
