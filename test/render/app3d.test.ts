@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp3D, createMeshHit, EngineError, geometry, type App3D, type AppObject3D, type AppOptions3D } from '../../src/index.ts';
+import { CAMERA_KEYS, CONTENT_KEYS, ENGINE_KEYS, GEOMETRY_KEYS, GPU_KEYS, MATERIAL_KEYS, SCENE_KEYS } from '../../src/app.ts';
 import { screenToPlane } from '../../src/input/picking.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
@@ -163,4 +164,44 @@ test('errors while preparing scene, adding objects or creating the camera releas
       assert.deepEqual(fake.misuse, []);
     } finally { fake.restore(); }
   }
+});
+
+/** `target` with every read of a property noted in `seen`. */
+const watched = <T extends object>(target: T, seen: Set<PropertyKey>): T =>
+  new Proxy(target, { get: (t, k) => { seen.add(k); return Reflect.get(t, k) as unknown; } });
+
+test('scene options and material fields that were dropped reach the scene and the material', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const scene = new Set<PropertyKey>(), material = new Set<PropertyKey>();
+    const app = await createApp3D(fake.canvas, {
+      backend: 'webgpu', scene: watched({ groups: true }, scene), objects: { box: { ...cube(), material: watched({ unlit: true }, material) } },
+    });
+    try {
+      app.scene.createGroup().add(app.objects.box);
+      for (const key of ['cutoff', 'groups', 'hookShared', 'pickUv', 'reserveVolumes']) assert.ok(scene.has(key), `scene.${key} was not read`);
+      assert.ok(material.has('reactive'), 'material.reactive was not read');
+    } finally { app.destroy(); }
+    // A cutoff createScene refuses is refused here too, so it arrived.
+    await assert.rejects(createApp3D(fake.canvas, { backend: 'webgpu', scene: { cutoff: {} } }), /cutoff/);
+  } finally { fake.restore(); }
+});
+
+// The lists are those src/app.ts copies by; the type check holds each equal to its type's keys.
+test('every key of every options type is read, or refused by name', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const seen = Object.fromEntries(['engine', 'gpu', 'scene', 'camera', 'geometry', 'material'].map(n => [n, new Set<PropertyKey>()]));
+    const app = await createApp3D(fake.canvas, {
+      engine: watched({ backend: 'webgpu' as const, gpu: watched({}, seen.gpu) }, seen.engine), scene: watched({}, seen.scene), camera: watched({}, seen.camera),
+      objects: { box: { geometry: watched({ ...geometry.box() }, seen.geometry), material: watched({ unlit: true }, seen.material) } },
+    });
+    app.destroy();
+    for (const [name, keys] of [['engine', ENGINE_KEYS], ['gpu', GPU_KEYS], ['scene', SCENE_KEYS], ['camera', CAMERA_KEYS], ['geometry', GEOMETRY_KEYS], ['material', MATERIAL_KEYS]] as const) {
+      assert.deepEqual(Object.keys(keys).filter(key => !seen[name].has(key)), [], name);
+    }
+    for (const key of Object.keys(CONTENT_KEYS)) {
+      await assert.rejects(createApp3D(fake.canvas, { scene: { [key]: [] } } as unknown as AppOptions3D), new RegExp(`createApp3D: scene\\.${key} belongs in the content`));
+    }
+  } finally { fake.restore(); }
 });

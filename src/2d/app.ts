@@ -52,17 +52,18 @@ export async function createApp2D(canvas: Canvas, options: AppOptions2D = {}): P
   if (backend !== undefined && nested !== undefined) fail('createApp2D: set backend only once, either at the top level or in engine');
   const { spriteCapacity, lineCapacity, blendModes, emission, shapes, colorMaps, clearColor,
     batchTextures, picking, textCapacity, glyphCapacity }: TextSceneOptions2D = setup;
+  // `satisfies` in the three objects below: an option that is added to a type cannot be left behind here.
   const sceneOptions: TextSceneOptions2D = {
     spriteCapacity, lineCapacity, blendModes, emission, shapes, colorMaps, clearColor, batchTextures, picking, textCapacity, glyphCapacity,
-  };
+  } satisfies Record<keyof TextSceneOptions2D, unknown>;
   const { x, y, zoom, pixelSnap } = view;
   const engine = await createEngine2D(canvas, {
     backend: backend === undefined ? nested : backend, powerPreference, onError, timestamps, text, transparent, renderTargets, spriteHooks, bloom,
-  });
+  } satisfies Record<keyof EngineOptions2D, unknown>);
   try {
     const scene = engine.createScene(sceneOptions);
     await scene.ready;
-    const camera = engine.createCamera({ x, y, zoom, pixelSnap });
+    const camera = engine.createCamera({ x, y, zoom, pixelSnap } satisfies Record<keyof CameraOptions2D, unknown>);
     return { engine, scene, camera, ...appControls(engine, scene, camera, () => scene.ready) };
   } catch (error) {
     engine.destroy();
