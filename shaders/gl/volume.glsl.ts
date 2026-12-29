@@ -24,7 +24,7 @@ const localShadow = /* glsl */ `float volumeLocalShadow(uvec4 info, vec3 world, 
 }
 `;
 
-export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false, sampledLocal = false, localShadows = false): string {
+export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = false, sampledLocal = false, localShadows = false, masked = false): string {
   const updateShadow = shadows ? /* glsl */ `
     if (volume.sunColor.w > 0.0 && i % shadowInterval == 0) {
       // As the WGSL march: one read for the interval's steps, anywhere among them by the pixel's dither.
@@ -59,10 +59,10 @@ export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = fal
   const localCode = localLights ? TABLE_GLSL + glslStruct(LightStruct) + /* glsl */ `
 uniform highp usampler2D localLightRecords;
 ${glslTableReader(LightStruct, 'readVolumeLight', 'localLightRecords', 'uint')}
-${localShadows ? localShadow : ''}vec3 volumeLocalLights(vec3 world, vec3 viewRay, float g) {
+${localShadows ? localShadow : ''}${masked ? '// Set by main from the Volume block, which is declared below.\nuint volumeLightMask;\n' : ''}vec3 volumeLocalLights(vec3 world, vec3 viewRay, float g) {
   vec3 sum = vec3(0.0);
   for (uint i = 0u; i < frame.counts.x; i++) {
-    Light light = readVolumeLight(i);
+    Light light = readVolumeLight(i);${masked ? '\n    if ((light.info.w & volumeLightMask) == 0u) continue;' : ''}
     vec3 delta = light.posRange.xyz - world;
     float d2 = max(dot(delta, delta), 1e-4);
     float r2 = light.posRange.w * light.posRange.w;
@@ -134,7 +134,7 @@ vec2 packDepth(float depth) {
   return vec2(floor(bits / 256.0), mod(bits, 256.0)) / 255.0;
 }` : ''}
 
-void main() {
+void main() {${masked ? '\n  volumeLightMask = uint(volume.ambient.y) | (uint(volume.ambient.z) << 16);' : ''}
   vec2 uv = gl_FragCoord.xy / volume.size.zw;
   // Select in top-down coordinates like WebGPU, then flip the selected depth texel to GL's rows.
   vec2 marchPixel = vec2(gl_FragCoord.x, volume.size.w - gl_FragCoord.y);

@@ -96,8 +96,8 @@ export function createGlVolumePass(
 ): GlVolumes {
   const { gl } = owner;
   const coverageEnabled = coverageMode !== 0;
-  const fields = descriptors.map((desc) => desc instanceof VolumeField ? desc : new VolumeField(desc, createGlVolumeDensity(owner, store, desc.size),
-    desc.detail === undefined ? null : createGlVolumeDensity(owner, store, desc.detail.size, true)));
+  const fields = descriptors.map((desc, i) => desc instanceof VolumeField ? desc : new VolumeField(desc, createGlVolumeDensity(owner, store, desc.size),
+    desc.detail === undefined ? null : createGlVolumeDensity(owner, store, desc.detail.size, true), i));
   // The pass's own programs, buffers and targets: released when another replaces it, or with the scene.
   const own = createMemory(memory);
   const holder = record(memory, { label: 'volume pass', destroy: () => releaseScope(own) } as OwnedGpuObject, COUNT_NONE, 0);
@@ -118,7 +118,7 @@ export function createGlVolumePass(
   }
   function marchProgram(variant: number): WebGLProgram {
     const shadows = (variant & 1) !== 0, local = (variant & 2) !== 0, localShadows = (variant & 8) !== 0;
-    const march = program(`volume march ${variant}`, volumeMarchGlsl(!hdr, shadows, local, (variant & 4) !== 0, localShadows), VolumeStruct.name, VOLUME_BINDING);
+    const march = program(`volume march ${variant}`, volumeMarchGlsl(!hdr, shadows, local, (variant & 4) !== 0, localShadows, (variant & 16) !== 0), VolumeStruct.name, VOLUME_BINDING);
     gl.uniform1i(gl.getUniformLocation(march, 'density'), UNIT_BASE);
     gl.uniform1i(gl.getUniformLocation(march, 'opaqueDepth'), UNIT_ORM);
     gl.uniform1i(gl.getUniformLocation(march, 'ambientCube'), UNIT_AMBIENT);

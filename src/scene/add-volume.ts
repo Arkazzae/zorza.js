@@ -46,7 +46,7 @@ async function add(scene: Scene, internal: RenderScene | GlRenderScene, desc: Vo
   gone();
   const [box] = volumeList([desc])!;
   // Refused before anything is made: the pose and medium, and the bytes of the grids.
-  new VolumeField(box, null!);
+  new VolumeField(box, null!, null, internal.volumes?.fields.length ?? 0);
   if (box.density !== undefined) new VolumeDensityLayout().set(box.size, box.density);
   if (box.detail !== undefined) new VolumeDensityLayout().set(box.detail.size, box.detail.density);
   // The new grids live in a scope of their own, which a failure releases and the scene's release reaches.

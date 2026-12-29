@@ -89,7 +89,9 @@ export function writeVolumeParameters(
   }
   const light = lighting.lights.directionalCount > 0 ? lighting.lights.directional[0] : -1;
   const sun = V_SUN_DIRECTION, sunColor = V_SUN_COLOR;
-  if (light >= 0 && light < lighting.lights.count) {
+  // A sun outside the box's light channels is no sun to it. A box with every channel takes it whatever its channels are.
+  if (light >= 0 && light < lighting.lights.count
+    && (field.lightMask === 0xffffffff || (lighting.lights.u32[light * LIGHT_FLOATS + L_INFO + 3] & field.lightMask) !== 0)) {
     const { f32, u32 } = lighting.lights, o = light * LIGHT_FLOATS;
     const strength = lighting.layers[u32[o + L_INFO + 1]];
     out[sun] = -f32[o + L_DIR]; out[sun + 1] = -f32[o + L_DIR + 1]; out[sun + 2] = -f32[o + L_DIR + 2]; out[sun + 3] = strength > 0 ? 1 : 0;
@@ -102,6 +104,11 @@ export function writeVolumeParameters(
   }
   if (field.localLightSteps > 0) out[V_AMBIENT] = field.localLightSteps;
   out[V_AMBIENT + 3] = frame.ambient && !field.ownAmbient ? 1 : 0;
+  // The mask in two halves, which an f32 holds exactly, for march variants with bit 16; others leave the words.
+  if (field.maskLocal) {
+    out[V_AMBIENT + 1] = field.lightMask & 0xffff;
+    out[V_AMBIENT + 2] = field.lightMask >>> 16;
+  }
   // A box with its own ambient light: the march adds scattering × ambient × density × extinction per metre for the
   // cube's, which is what an emission of that size per unit of density adds. No march text or binding changes.
   if (field.ownAmbient) for (let i = 0; i < 3; i++) out[V_EMISSION + i] += medium[i] * medium[3] * field.ambient[i];
