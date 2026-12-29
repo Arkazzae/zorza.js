@@ -1,8 +1,10 @@
 // Checks zorzajs/devtools against a live engine and measures what collection costs on a CPU-bound stress scene.
 // ?backend=webgl2, ?timers=0, ?overlay=1 (leave the overlay open), ?overhead=0 (checks only).
+// stats.overhead compares no tool, collection alone, the visible overlay, an idle frame debugger and one captured frame,
+// each apart, after an off-against-off series that gives the noise. Read it from a run on a quiet computer.
 import { createEngine } from '../../src/index.ts';
 import { buildMesh, sphere } from '../../src/asset/geometry.ts';
-import { attach, createTrace, exportTrace, openOverlay, readTrace, statistics } from '../../src/devtools/index.ts';
+import { attach, createFrameDebugger, createTrace, exportTrace, openOverlay, readTrace, statistics } from '../../src/devtools/index.ts';
 import { check, checks, fail, finishChecks, harness } from '../lifecycle/harness.ts';
 
 const params = new URLSearchParams(location.search);
@@ -107,30 +109,51 @@ async function run() {
   tick();
 
   /**
-   * Blocks of frames with collection off (A) and on (B), in the order ABBA, and the same with collection off in both
-   * for the noise (A/A). A block's value is the mean time of engine.frame without its slowest twentieth; a mean, since
-   * a page without cross-origin isolation reads the clock in 0.1 ms steps.
+   * Blocks of frames without (A) and with (B) a tool, in the order ABBA, and the same with no tool in both for the
+   * noise (A/A). A block's value is the mean time of engine.frame without its slowest twentieth; a mean, since a page
+   * without cross-origin isolation reads the clock in 0.1 ms steps. The overlay redraws on a timer of its own, so
+   * that time is added to the block that has it, spread over its frames.
    */
   async function overhead() {
-    const block = async (on: boolean): Promise<number> => {
-      const collecting = on ? attach(engine, createTrace()) : null;
+    /** Sets a tool up and returns what takes it away, which gives the milliseconds it took outside engine.frame. */
+    type Arm = () => Promise<() => number>;
+    const none: Arm = async () => () => 0;
+    const collect: Arm = async () => {
+      const collecting = attach(engine, createTrace());
+      return () => { collecting.detach(); return 0; };
+    };
+    const visible: Arm = async () => {
+      const shown = createTrace(), collecting = attach(engine, shown);
+      const panel = await openOverlay(shown, { spikeMs: Infinity });
+      const refresh = panel.refresh;
+      let outside = 0;
+      panel.refresh = () => { const t0 = performance.now(); refresh(); outside += performance.now() - t0; };
+      return () => { panel.destroy(); collecting.detach(); return outside; };
+    };
+    const recorder: Arm = async () => {
+      const debug = createFrameDebugger(engine);
+      return () => { debug.detach(); return 0; };
+    };
+    const timed = async (): Promise<number> => {
+      const now = await raf();
+      const t0 = performance.now();
+      engine.frame(scene, camera, now, update);
+      return performance.now() - t0;
+    };
+    const block = async (arm: Arm): Promise<number> => {
+      const done = await arm();
       const times: number[] = [];
-      for (let i = 0; i < BLOCK; i++) {
-        const now = await raf();
-        const t0 = performance.now();
-        engine.frame(scene, camera, now, update);
-        times.push(performance.now() - t0);
-      }
-      collecting?.detach();
+      for (let i = 0; i < BLOCK; i++) times.push(await timed());
+      const outside = done();
       times.sort((a, b) => a - b);
       const kept = times.slice(0, Math.floor(BLOCK * 0.95));
-      return kept.reduce((a, b) => a + b, 0) / kept.length;
+      return kept.reduce((a, b) => a + b, 0) / kept.length + outside / BLOCK;
     };
-    const series = async (on: boolean) => {
+    const series = async (arm: Arm) => {
       const a: number[] = [], b: number[] = [], delta: number[] = [];
       for (let pair = 0; pair < PAIRS; pair++) {
         const first = pair % 2 === 1;
-        const x = await block(first && on), y = await block(!first && on);
+        const x = await block(first ? arm : none), y = await block(first ? none : arm);
         const off = first ? y : x, other = first ? x : y;
         a.push(off);
         b.push(other);
@@ -138,8 +161,21 @@ async function run() {
       }
       return { offMs: round(median(a)), onMs: round(median(b)), deltaPercent: round(median(delta)), minPercent: round(Math.min(...delta)), maxPercent: round(Math.max(...delta)) };
     };
+    /** The one frame a capture records, over several captures: it is paid once, not in every frame. */
+    const captured = async () => {
+      const debug = createFrameDebugger(engine), times: number[] = [];
+      for (let i = 0; i < PAIRS; i++) {
+        const now = await raf();
+        const t0 = performance.now();
+        debug.capture(() => engine.frame(scene, camera, now, update));
+        times.push(performance.now() - t0);
+      }
+      debug.detach();
+      return { captures: PAIRS, medianMs: round(median(times)), maxMs: round(Math.max(...times)) };
+    };
     await frames(120);
-    const aa = await series(false), ab = await series(true);
+    const aa = await series(none), ab = await series(collect);
+    const overlayArm = await series(visible), idleRecorder = await series(recorder), capture = await captured();
     // The cost of recording alone, without the frame around it.
     const probe = createTrace(), input = probe.input, stats = engine.stats, n = 100_000;
     const held = stats.frame;
@@ -155,6 +191,7 @@ async function run() {
     stats.frame = held;
     harness.stats.overhead = {
       movers: MOVERS, pairs: PAIRS, framesPerBlock: BLOCK, offAndOff: aa, offAndCollecting: ab,
+      offAndVisibleOverlay: overlayArm, offAndIdleFrameDebugger: idleRecorder, capturedFrame: capture,
       recordMicroseconds: round(recordUs), recordPercentOfFrame: round(recordUs / 1000 / ab.offMs * 100),
     };
   }

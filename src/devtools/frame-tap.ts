@@ -45,6 +45,14 @@ function discard(value: unknown): void {
   (value as { catch?: (handler: () => void) => void } | null)?.catch?.(() => {});
 }
 
+/** Recorders attached to each engine. */
+const taps = new WeakMap<Engine, number>();
+
+/** Whether a frame debugger or diagnostics are attached to `engine`: their wrappers run in every frame it draws. */
+export function recorded(engine: Engine): boolean {
+  return (taps.get(engine) ?? 0) > 0;
+}
+
 /** `begin` starts a recording and returns the call that ends it; `gone` is the error of a request made too late. */
 export function tapFrames<R, T>(engine: Engine, begin: (request: R) => () => T, gone: string): FrameTap<R, T> {
   let live = true;
@@ -116,6 +124,7 @@ export function tapFrames<R, T>(engine: Engine, begin: (request: R) => () => T, 
     if (open === recording) settle(recording);
   };
 
+  taps.set(engine, (taps.get(engine) ?? 0) + 1);
   const undo = [
     override(engine, 'frame', frame => (s, camera, now, update) => {
       scene = s;
@@ -162,6 +171,7 @@ export function tapFrames<R, T>(engine: Engine, begin: (request: R) => () => T, 
     detach() {
       if (!live) return;
       live = false;
+      taps.set(engine, taps.get(engine)! - 1);
       if (open !== null) abandon(open, new Error(gone));
       for (const off of undo) off();
       for (const p of pending) p.reject(new Error(gone));
