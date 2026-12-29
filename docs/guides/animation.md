@@ -102,6 +102,8 @@ for (let i = 0; i < q.count; i++) {
 }
 ```
 
+The exit and enter events of a `world.crossfade` call are in the queue after the next `update`, ahead of that update's own. So a call made inside this loop is read one frame later, once.
+
 ### Playing multiple clips on one skeleton
 
 When a glTF asset animates separate objects in separate clips, layer them using `clipMask(skeleton, clip)` so each override layer only writes the joints its clip touches:

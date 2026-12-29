@@ -39,7 +39,7 @@ import {
   EASE_LINEAR, EASE_SMOOTH, EASE_IN, EASE_OUT, EASE_IN_OUT, PARAM_TRIGGER,
   type AnimGraph, type Easing, type GraphInstance,
 } from './graph.ts';
-import { clearEvents, createEventQueue, type AnimEventQueue } from './events.ts';
+import { clearEvents, createEventQueue, moveEvents, type AnimEventQueue } from './events.ts';
 import { createTwoBoneIK, solveTwoBoneIK, type TwoBoneIK, type TwoBoneIKDesc } from './ik.ts';
 import { createLookAt, solveLookAt, type LookAt, type LookAtDesc } from './look-at.ts';
 import { applySpringChain, createSpringChain, resetSpringChain, stepSpringChain, type SpringChain, type SpringChainDesc } from './springs.ts';
@@ -193,7 +193,10 @@ export interface AnimWorld {
   update(dt: number): void;
   setParam(inst: AnimInstance, param: number, value: number): void;
   trigger(inst: AnimInstance, param: number): void;
-  /** Game-driven crossfade of a layer to a state (no transition needed in the graph). */
+  /**
+   * Game-driven crossfade of a layer to a state (no transition needed in the graph). Its events are in `events` after
+   * the next update.
+   */
   crossfade(inst: AnimInstance, layer: number, state: number, duration: number, easing?: Easing): void;
   setWorldTransform(inst: AnimInstance, px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number, scale: number): void;
   setVisible(inst: AnimInstance, visible: boolean): void;
@@ -249,6 +252,8 @@ function timings(): AnimTimings {
 export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
   const instances: AnimInstance[] = [];
   let events = createEventQueue(options.eventCapacity ?? 256);
+  // What crossfade calls make between two updates; the next one moves it into `events`.
+  let made = createEventQueue(events.capacity);
   // Id slots: the instance per slot, its generation, and freed slots oldest first (a ring).
   const slots: (AnimInstance | null)[] = [null];
   const gens: number[] = [0];
@@ -391,6 +396,7 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
 
   const update = (dt: number): void => {
     clearEvents(events);
+    moveEvents(made, events);
     frameDt[0] = dt;
     const t0 = now();
     let evaluated = 0, invisible = 0, unchanged = 0, held = 0, written = 0;
@@ -517,7 +523,8 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
       if (!inst.graph) fail('anim: instance has no graph');
       const L = inst.graph.graph.layers[layer];
       if (!L || !(state >= 0 && state < L.states.length)) fail(`anim: no state ${state} in layer ${layer}`);
-      graphCrossfade(inst.graph, layer, state, duration, EASING_CODES[easing], 0, true, events, inst.id);
+      // Not into `events`: the next update clears it before the game reads it, and a loop over it may be what calls this.
+      graphCrossfade(inst.graph, layer, state, duration, EASING_CODES[easing], 0, true, made, inst.id);
     },
     setWorldTransform(inst, px, py, pz, qx, qy, qz, qw, scale) {
       const w = inst.world;
@@ -566,6 +573,10 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
     setEventCapacity(capacity) {
       if (!(Number.isSafeInteger(capacity) && capacity >= events.capacity)) fail(`anim: event capacity ${capacity} is not a whole number of at least ${events.capacity}`);
       events = createEventQueue(capacity);
+      // Events of crossfade calls are not in the queue yet: they stay for the next update.
+      const kept = createEventQueue(capacity);
+      moveEvents(made, kept);
+      made = kept;
     },
     rootMotionWorld(inst, out) {
       const w = inst.world;
