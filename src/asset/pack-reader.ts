@@ -78,10 +78,17 @@ async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc>
 }
 
 /**
- * How long sections decode back to back before a visible page gets a task to draw in: half a frame at 60 Hz. Where
- * nothing draws (a hidden tab, whose timers run about once a second, a worker, Node) sections never wait.
+ * How long sections decode back to back before a visible page gets a task to draw in, or a worker one to hear in that a
+ * pack was given up: half a frame at 60 Hz. In a hidden tab, whose timers run about once a second, sections never wait.
  */
 const SLICE_MS = 8;
+/** A task of its own. A worker has no picture to wait for, and its timers are held back; messages are not. */
+const nextTask = (): Promise<void> => new Promise((resume) => {
+  if (globalThis.document) { setTimeout(resume); return; }
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => { port1.close(); resume(); };
+  port2.postMessage(0);
+});
 /**
  * One section decodes at a time, those of every pack in one line: a pause between sections is only a pause when the
  * next one has not already started, and a hundred started together inflate in one stretch.
@@ -90,13 +97,12 @@ let turn: Promise<unknown> = Promise.resolve(), sliceStart = 0;
 
 function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean, init?: RequestInit): Promise<Uint8Array> {
   const done = turn.then(async () => {
-    // A pack given up by the signal of its request leaves the line to the next one.
-    init?.signal?.throwIfAborted();
-    if (performance.now() - sliceStart > SLICE_MS && globalThis.document?.hidden === false) {
-      // A task of its own, after which the page has had its turn to draw.
-      await new Promise((resume) => setTimeout(resume));
+    if (performance.now() - sliceStart > SLICE_MS && globalThis.document?.hidden !== true) {
+      await nextTask();
       sliceStart = performance.now();
     }
+    // A pack given up by the signal of its request leaves the line to the next one.
+    init?.signal?.throwIfAborted();
     if (verify && crc32(stored) !== s.crc32) throw new PackError(`pack: section '${s.name}' checksum mismatch (corrupt data)`);
     return s.codec === 'raw' ? stored : inflate(stored, s.rawLength, `section '${s.name}'`);
   });
