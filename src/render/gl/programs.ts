@@ -126,9 +126,9 @@ export interface GlPrograms {
   /** Shadow depth programs by depthKey. */
   readonly depth: Map<number, GlDepthProgram>;
   /** Indexed by variant number (sparse): what the dynamic set's draw lists name, in a scene with the studio. */
-  readonly variants: GlVariant[];
+  readonly variants: GlVariantTable;
   /** The same for scenes with a custom environment, whose lit programs differ (ForwardGlslOptions.customEnvironment). */
-  readonly customVariants: GlVariant[];
+  readonly customVariants: GlVariantTable;
   /**
    * The glass mip pass (down13.glsl.ts GLASS_MIP_FRAGMENT_GLSL), linked by the first scene with rough glass (startVariants
    * `glassMip`), its source at UNIT_OPAQUE_COLOR; null before.
@@ -160,7 +160,7 @@ export interface GlPrograms {
   coatGlass?: typeof import('./coat-glass.ts').GL_COAT_GLASS;
   /** The texture limits of a context below what WebGL 2 promises (low-limits.ts), set at the start; absent on every other. */
   low?: LowLimits;
-  byMode?: GlVariant[][];
+  byMode?: GlVariantTable[];
 }
 
 // Share forward programs across scenes, but keep variants with a depth program in a separate table.
@@ -172,11 +172,12 @@ export const GL_CLUSTERS = 1 << 28;
 
 /**
  * A table of glVariantTable: indexed by variant number, up to 65 535 places of which few are filled. `made` holds the
- * filled ones side by side, for a walk a frame can afford (free-units.ts).
+ * filled ones side by side, for a walk a frame can afford (free-units.ts). It is a key of the array too, so walk it and
+ * not the table's keys.
  */
 export type GlVariantTable = GlVariant[] & { made?: GlVariant[] };
 
-export function glVariantTable(p: GlPrograms, custom: boolean, mode = 0): GlVariant[] {
+export function glVariantTable(p: GlPrograms, custom: boolean, mode = 0): GlVariantTable {
   if (mode === 0) return custom ? p.customVariants : p.variants;
   const sets = p.byMode ??= [];
   return sets[mode * 2 + Number(custom)] ??= [];
@@ -428,7 +429,7 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
     hook: plan.hook, exactGlass: plan.forward.glass && !plan.forward.glassFallback, volumeCoverage: plan.forward.volumeGlass ? 1 : plan.forward.volumeFade ? 2 : 0,
   };
   table[variant] = v;
-  ((table as GlVariantTable).made ??= []).push(v);
+  (table.made ??= []).push(v);
   return v;
 }
 

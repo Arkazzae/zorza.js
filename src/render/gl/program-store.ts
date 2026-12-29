@@ -2,7 +2,7 @@
 import { createHookRegistry } from '../hook-core.ts';
 import { glVertexLayout } from './vertex.ts';
 import type { CountedGl } from '../../gpu/gl.ts';
-import type { GlPrograms, GlVariantTable } from './programs.ts';
+import type { GlPrograms } from './programs.ts';
 
 /** Uniform block binding of the frame uniform. */
 export const FRAME_BINDING = 0;
@@ -39,7 +39,7 @@ export function deleteGlPrograms(p: GlPrograms, lost: boolean): void {
   p.depth.clear();
   // Scenes can hold a table after its program store is closed, so the tables are emptied in place. The list by mode is
   // sparse and its indices hold high mode bits: a walk by index (forEach) would step through hundreds of millions of holes.
-  for (const table of [p.variants, p.customVariants, ...Object.values(p.byMode ?? [])] as GlVariantTable[]) {
+  for (const table of [p.variants, p.customVariants, ...Object.values(p.byMode ?? [])]) {
     table.length = 0;
     table.made = undefined;
   }
