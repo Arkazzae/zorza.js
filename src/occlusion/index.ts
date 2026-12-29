@@ -41,8 +41,9 @@ export async function createOcclusionCulling(scene: Scene, options: OcclusionOpt
   if (host === undefined) fail('createOcclusionCulling: expected a scene from engine.createScene');
   const [backend] = host;
   if (backend.backend !== 'webgpu') return { stats: createOcclusionStats('webgl2'), readHidden: async () => [], remove() {} };
-  if (internal.chain?.plan.inputs !== undefined) fail('createOcclusionCulling: the screen-space effects of this scene draw its main pass themselves; use one or the other');
-  if (internal.occlusion !== undefined || making.has(internal)) fail('createOcclusionCulling: the scene already has occlusion culling');
+  // Screen-space effects draw the main pass themselves (scene.occlusion stays theirs); the culling draws into it.
+  const effects = internal.chain?.plan.inputs;
+  if ((effects === undefined ? internal.occlusion !== undefined : effects.culling !== null) || making.has(internal)) fail('createOcclusionCulling: the scene already has occlusion culling');
   making.add(internal);
   let culling: Occlusion;
   try {
@@ -51,9 +52,11 @@ export async function createOcclusionCulling(scene: Scene, options: OcclusionOpt
   } finally {
     making.delete(internal);
   }
-  internal.occlusion = culling.execute;
+  if (effects === undefined) internal.occlusion = culling.execute;
+  else effects.culling = culling;
   return new Culling(culling, () => {
-    internal.occlusion = undefined;
+    if (effects === undefined) internal.occlusion = undefined;
+    else effects.culling = null;
   });
 }
 

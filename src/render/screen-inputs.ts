@@ -39,6 +39,19 @@ export interface ForwardInputs {
   attachments(t: RenderTargets): readonly GPURenderPassColorAttachment[];
 }
 
+/** zorzajs/occlusion on a scene with these effects: it draws the statics it keeps before the main pass, not in place of it. */
+export interface StaticCuller {
+  /**
+   * Draws the early and the late phase into `colors` (the main pass's attachments: the scene colour, then the extra
+   * targets) and its depth, and returns what is left of each chunk for the main pass, which then loads them all; null
+   * when the frame is drawn whole.
+   */
+  begin(pass: ForwardPass, encoder: GPUCommandEncoder, vis: ChunkVisibility, t: RenderTargets,
+    colors: Iterable<GPURenderPassColorAttachment | null>): readonly (GPURenderBundle[] | null)[] | null;
+  /** After the frame's last main pass. */
+  end(encoder: GPUCommandEncoder): void;
+}
+
 /** One effect of the scene's list: what it was made with and its live parameters. */
 export interface PlannedEffect {
   readonly name: string;
@@ -97,6 +110,8 @@ export class ScreenInputs implements ForwardInputs {
   private readonly occluded: PlannedEffect | null;
   private readonly reflected: PlannedEffect | null;
   private pipelines: Pipelines | null = null;
+  /** The scene's occlusion culling, while it has one: scene.occlusion stays these effects' (install). */
+  culling: StaticCuller | null = null;
   private device: GPUDevice | null = null;
   private params: GPUBuffer | null = null;
   private readonly data = new Float32Array(8);
@@ -354,6 +369,12 @@ export class ScreenInputs implements ForwardInputs {
     const ms = t.sampleCount > 1, pipelines = this.pipelines!;
     const trace = reflect && pass.captureOpaque;
 
+    // What occlusion culling keeps of the statics is drawn by now, into the same targets: the main pass loads them.
+    const kept = this.culling?.begin(pass, encoder, vis, t, v.descA.colorAttachments) ?? null;
+    const chunks = kept ?? world.opaqueBundles;
+    const colors = v.descA.colorAttachments as GPURenderPassColorAttachment[];
+    for (let k = 0; k < colors.length; k++) colors[k].loadOp = kept === null ? 'clear' : 'load';
+
     // Opaque and masked surfaces. The reflection trace reads their resolved colour.
     const a = v.color;
     a.view = pass.colorA.view;
@@ -365,7 +386,7 @@ export class ScreenInputs implements ForwardInputs {
     setSceneViewport(p, t);
     let n = 0;
     for (let i = 0; i < vis.visibleCount; i++) {
-      const bundles = world.opaqueBundles[vis.visible[i]];
+      const bundles = chunks[vis.visible[i]];
       if (bundles !== null) pass.pending[n++] = bundles[0];
     }
     executeBatched(p, pass, n);
@@ -438,6 +459,7 @@ export class ScreenInputs implements ForwardInputs {
     }
     if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeTopLines(pass.lines, b, t, pass.lineMask, pass.skipBlended);
     b.end();
+    this.culling?.end(encoder);
     return triangles;
   };
 }

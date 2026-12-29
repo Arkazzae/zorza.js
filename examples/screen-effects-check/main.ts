@@ -9,6 +9,7 @@ import { buildMesh } from '../../src/asset/geometry.ts';
 import { createDecals } from '../../src/decals/index.ts';
 import { createBackground } from '../../src/render/background.ts';
 import { createUpscaler } from '../../src/render/upscale.ts';
+import { createOcclusionCulling } from '../../src/occlusion/index.ts';
 import { probeBoxes } from '../../src/render/probe-boxes.ts';
 import { createStereoCamera } from '../../src/scene/controls.ts';
 import { ambientOcclusion, screenReflections } from '../../src/screen-effects/index.ts';
@@ -415,6 +416,39 @@ function hall(): SceneContent {
   };
 }
 
+/** Occlusion culling under the effects: the same pictures as without it while the camera walks round the wall. */
+async function culled(tier: 'low' | 'high'): Promise<void> {
+  const rig = await makeEngine(tier);
+  const screen = (): ScreenPassDesc[] => [...ambientOcclusion({ radius: 0.6 }), ...screenReflections()];
+  const off = await rig.engine.createScene(hall(), { screen: screen() });
+  const on = await rig.engine.createScene(hall(), { screen: screen() });
+  const culling = await createOcclusionCulling(on, { counters: true });
+  let time = 0, worst = 0, pixels = 0, hidden = 0;
+  const draw = async (scene: typeof on): Promise<Uint8ClampedArray> => {
+    rig.engine.frame(scene, rig.camera, time += 16);
+    const px = readCanvas(rig.canvas);
+    // The counters come back from the GPU between frames.
+    await new Promise((done) => setTimeout(done, 20));
+    return px;
+  };
+  for (let i = 0; i < 24; i++) {
+    // In front of the wall, round its side, and above it: what was hidden comes into view from one frame to the next.
+    const a = i < 8 ? 0 : Math.min(1, (i - 8) / 10) * 1.2, up = i < 18 ? 1 : 1 + (i - 17) * 0.35;
+    lookAt(rig.camera, Math.sin(a) * 4.6, up, Math.cos(a) * 4.6, 0, 0.4, -0.5);
+    const plain = await draw(off), sparse = await draw(on);
+    const diff = diffImages(plain, sparse, width, 1);
+    pixels = Math.max(pixels, diff.pixels);
+    worst = Math.max(worst, diff.maxDiff);
+    hidden = Math.max(hidden, culling.stats.hidden);
+    if (i === 7) { show(plain, `${tier} hall`); show(sparse, `${tier} hall culled`); }
+  }
+  check(`${tier}: occlusion culling under the effects leaves the picture as it is`, pixels === 0 && hidden > 20 && culling.stats.active && clean(rig.engine),
+    { pixels, maxDiff: worst, hidden, candidates: culling.stats.candidates, gpuErrors: rig.engine.stats.gpuErrors, lateCompiles: rig.engine.stats.lateCompiles });
+  off.destroy();
+  on.destroy();
+  rig.engine.destroy(); rig.canvas.remove();
+}
+
 async function main(): Promise<void> {
   if (new URLSearchParams(location.search).has('cost')) {
     const cost = await measureCost(hall());
@@ -432,6 +466,7 @@ async function main(): Promise<void> {
     await edges();
     await monitors();
     for (const tier of ['high', 'low'] as const) await everything(tier);
+    for (const tier of ['high', 'low'] as const) await culled(tier);
   }
   harness.stats.checks = checks.map((c) => `${c.pass ? 'ok ' : 'FAIL '}${c.name} ${JSON.stringify(c.measured)}`);
   // ?sheet=1: the pictures as a PNG, for a person to look at.
