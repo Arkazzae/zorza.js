@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine } from '../../src/engine.ts';
+import { frameClock } from '../../src/scene/edits.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 import { holdEditTimer } from '../support/edit-timer.ts';
@@ -89,6 +90,8 @@ for (const destroy of [false, true]) {
     engine.frame(scene, camera, 0);
     hold = true;
     polling = false;
+    // Frames are taken to be coming: the last one is long ago on a loaded machine, and the edit would not wait for one.
+    t.mock.method(frameClock, 'quiet', () => false);
     // Hold the parallel compile before resuming the exact poll it scheduled.
     const polls: Array<() => void> = [];
     t.mock.method(globalThis, 'setTimeout', (resume: () => void) => { polls.push(resume); });
