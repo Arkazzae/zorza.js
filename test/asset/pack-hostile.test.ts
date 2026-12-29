@@ -3,11 +3,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { deflateRawSync } from 'node:zlib';
 import { crc32, decodePackHeader, encodePackHeader, PackError } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { analyzeAsset } from '../../src/pack/analyze.ts';
-import { mulberry32 } from '../pack/fixtures.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { writePack } from '../../src/pack/writer.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
+import { GltfBuilder, mulberry32 } from '../pack/fixtures.ts';
 
 const PAD = 1 << 16;
 
@@ -77,4 +81,58 @@ test('seeded damage to the TOC loads or is refused with the engine\'s or the pac
     }
   }
   assert.ok(loads > 50, `some damage is harmless (${loads})`);
+});
+
+/** A pack of a header and a TOC alone: `json` as it is, or deflated. */
+function tocOnly(json: Uint8Array, compressed: boolean): Uint8Array {
+  let stored = json;
+  if (compressed) {
+    const packed = deflateRawSync(json, { level: 9 });
+    stored = new Uint8Array(4 + packed.length);
+    new DataView(stored.buffer).setUint32(0, json.length, true);
+    stored.set(packed, 4);
+  }
+  const out = new Uint8Array(32 + Math.ceil(stored.length / 8) * 8);
+  out.set(encodePackHeader({ version: 1, flags: compressed ? 1 : 0, tocOffset: 32, tocLength: stored.length, tocCrc32: crc32(stored) }), 0);
+  out.set(stored, 32);
+  return out;
+}
+
+test('a TOC of brackets is refused before it is parsed, compressed or plain', async (t) => {
+  const parse = t.mock.method(JSON, 'parse');
+  const nested = Buffer.concat([Buffer.alloc(1 << 20, '['), Buffer.alloc(1 << 20, ']')]);
+  const empty = Buffer.from(`[${'{},'.repeat(700_000)}{}]`);
+  for (const json of [nested, empty]) {
+    for (const compressed of [true, false]) {
+      const file = tocOnly(json, compressed);
+      assert.ok(!compressed || file.length < 8192, `${file.length} bytes of file`);
+      await assert.rejects(openPack(file), (e) => e instanceof PackError && /more lists and objects/.test(e.message));
+    }
+  }
+  assert.equal(parse.mock.calls.filter((c) => String(c.arguments[0]).length > 1 << 20).length, 0);
+});
+
+test('a TOC of over 1 MiB made of the densest records the writer emits opens, and brackets in names do not count', async () => {
+  const g = new GltfBuilder();
+  const material = g.material({ name: 'm' });
+  const attributes = { POSITION: g.accessor([0, 0, 0, 1, 0, 0, 0, 1, 0], 'VEC3', { minMax: true }) };
+  g.scene([g.node({ mesh: g.mesh({ primitives: [{ attributes, material }] }) })]);
+  const built = buildPack([{ file: 'a.glb', bytes: g.glb() }], { codecs: nodeCodecs, compressToc: false });
+  const pack = await openPack(built.bytes);
+  const inputs = await Promise.all(built.toc.sections.map(async (section, i) => ({ name: section.name, kind: section.kind, bytes: await pack.section(i), compressible: false })));
+  // One mapping for each of 40,000 variants: two lists or objects in some 37 bytes, nearly the whole TOC.
+  const variants = 40_000;
+  const toc = structuredClone(built.toc);
+  toc.models[0].materialVariants = {
+    names: Array.from({ length: variants }, () => '['),
+    bindings: [{ mesh: 0, part: 0, mappings: Array.from({ length: variants }, (_, k) => ({ material: 0, variants: [k] })) }],
+  };
+  toc.models[0].name = `a"\\${'['.repeat(200_000)}`;
+  for (const compressToc of [true, false]) {
+    const written = writePack(inputs, toc, nodeCodecs, { compressToc });
+    const text = JSON.stringify(written.toc);
+    assert.ok(text.length > 1 << 20);
+    const opened = await openPack(written.bytes);
+    assert.equal(opened.toc.models[0].materialVariants!.bindings[0].mappings.length, variants);
+  }
 });
