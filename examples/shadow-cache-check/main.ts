@@ -92,13 +92,12 @@ async function run(sway: boolean, rule = false): Promise<void> {
     check(label(name), worst === 0 && on.errors() + off.errors() === 0, { pixels: worst, changed: diffImages(before, last, W).pixels, errors: on.errors() + off.errors() });
   };
   const edit = async (change: (s: Side) => void): Promise<void> => {
-    await Promise.all(sides.map(async (s) => {
-      const done = (change(s), pending.get(s)!);
-      let settled = false;
-      void done.then(() => { settled = true; });
-      for (let f = 0; f < 600 && !settled; f++) { s.draw(); await new Promise(requestAnimationFrame); }
-      await done;
-    }));
+    const done = sides.map((s) => { change(s); return pending.get(s)!; });
+    let left = done.length;
+    for (const d of done) void d.then(() => { left--; }, () => { left--; });
+    // Both sides draw the same frames, however long the edit of each takes: the statics that time moves stand alike.
+    for (let f = 0; f < 600 && left > 0; f++) { for (const s of sides) s.draw(); await new Promise(requestAnimationFrame); }
+    await Promise.all(done);
   };
   const pending = new Map<Side, Promise<unknown>>();
 
