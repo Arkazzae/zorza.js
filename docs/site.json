@@ -201,7 +201,7 @@
       "id": "shadow-slots",
       "name": "Shadow slots",
       "import": "zorzajs/shadow-slots",
-      "importLine": "import { hasShadow, moveShadow, setShadowStrength } from 'zorzajs/shadow-slots';",
+      "importLine": "import { createShadowDirector, hasShadow, moveShadow, setShadowStrength } from 'zorzajs/shadow-slots';",
       "summary": "Passes the shadow views of one lamp to another while the scene runs, with a strength to fade each shadow.",
       "source": "docs/reference/api/shadow-slots.md",
       "api": [{ "pages": ["reference/api/shadow-slots"] }]
