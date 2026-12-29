@@ -312,3 +312,35 @@ test('with occlusion culling its two phases draw into the extra targets, which t
     assert.equal(fake.live.size, 0);
   } finally { fake.restore(); }
 });
+
+test('beside the screen effects a culling made over a drawn scene records a step a frame at no budget', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high', fixedDt: 1 / 60 });
+    // Forty meshes make forty groups: two steps of 32.
+    const meshes = Array.from({ length: 40 }, (_, i) => buildMesh({ name: `m${i}`, positions: [-1, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] }));
+    const scene = await engine.createScene({
+      meshes, textures: [], materials: [{ name: 'stone' }], statics: meshes.map((_, i) => ({ mesh: i, position: [i % 8, (i / 8) | 0, -5] })),
+    } as unknown as SceneContent, { screen: ambientOcclusion(), mergeStatics: false });
+    const camera = engine.createCamera();
+    lookAt(camera, 4, 3, 8, 4, 2, -5);
+    let time = 0;
+    for (let f = 0; f < 3; f++) engine.frame(scene, camera, time += 16);
+    let bundles = 0;
+    const device = fake.device() as unknown as GPUDevice, create = device.createRenderBundleEncoder.bind(device);
+    device.createRenderBundleEncoder = (d) => { if (/^static\.occlusion\.(early|late)$/.test(d.label!)) bundles++; return create(d); };
+    const culling = await createOcclusionCulling(scene);
+    (culling as unknown as { culling: { budget: number } }).culling.budget = 0;
+    const steps: number[] = [];
+    for (let f = 0; f < 6; f++) {
+      bundles = 0;
+      engine.frame(scene, camera, time += 16);
+      steps.push(bundles);
+    }
+    assert.ok(steps.every((n) => n <= 2), `bundles a frame: ${steps}`);
+    assert.equal(steps.reduce((a, b) => a + b), 4, `two steps of two: ${steps}`);
+    assert.equal(culling.stats.waiting, 0);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally { fake.restore(); }
+});

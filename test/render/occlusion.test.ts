@@ -595,6 +595,100 @@ test('what a commit adds is taken in over frames, and every chunk is drawn one w
   });
 });
 
+/** From now on, per call: the early and late bundles recorded since the last one, and the bind groups made for them. */
+function recording(fake: FakeWebGpu): () => { bundles: number; binds: number } {
+  const device = fake.device() as unknown as GPUDevice;
+  let bundles = 0, binds = 0;
+  const encoder = device.createRenderBundleEncoder.bind(device), group = device.createBindGroup.bind(device);
+  device.createRenderBundleEncoder = (d) => { if (/^static\.occlusion\.(early|late)$/.test(d.label!)) bundles++; return encoder(d); };
+  device.createBindGroup = (d) => { if (d.label === 'draw.static.occlusion') binds++; return group(d); };
+  return () => { const out = { bundles, binds }; bundles = binds = 0; return out; };
+}
+
+/** Forty meshes, so that the statics of createScene are one source of forty groups. */
+const many = (): SceneContent => ({
+  meshes: Array.from({ length: 40 }, (_, i) => triangle(`m${i}`)), materials: [{ unlit: true }, { unlit: true }],
+  statics: Array.from({ length: 40 }, (_, i) => ({ mesh: i, position: [i % 8, (i / 8) | 0, -5] as [number, number, number] })),
+});
+
+test('a culling made over a drawn scene records a step a frame at no budget, and each frame draws every chunk once', async () => {
+  await withEngine(async (engine, fake) => {
+    const scene = await engine.createScene(many(), { editable: true, mergeStatics: false });
+    const camera = engine.createCamera({ far: 2000 });
+    lookAt(camera, 100, 0, 600, 100, 0, -5);
+    const draw = (): void => { engine.frame(scene, camera, now += 16); };
+    for (let c = 0; c < 6; c++) await commit(engine, scene, (e) => e.addStatics(level(2 + c, 100 + c)));
+    draw();
+    const check = drawnBy(fake), made = recording(fake);
+    const culling = await createOcclusionCulling(scene);
+    inner(culling).budget = 0;
+    let frames = 0, left = Infinity;
+    do {
+      draw();
+      check(scene, `frame ${frames}`);
+      const step = made();
+      // One step: an early and a late bundle of at most 32 groups.
+      assert.ok(step.bundles <= 2 && step.binds <= 64, `frame ${frames}: ${step.bundles} bundles, ${step.binds} bind groups`);
+      assert.ok(culling.stats.waiting <= left);
+      left = culling.stats.waiting;
+    } while (++frames < 40 && culling.stats.waiting > 0);
+    assert.equal(culling.stats.waiting, 0);
+    // Six edited chunks, and the forty groups of the build in two steps.
+    assert.ok(frames >= 8, `${frames} frames`);
+    draw();
+    assert.equal(check(scene, 'caught up'), 0);
+    assert.deepEqual(made(), { bundles: 0, binds: 0 });
+  });
+});
+
+test('a culling made before the first frame records everything in it, and a view that comes later takes the budget', async () => {
+  await withEngine(async (engine, fake) => {
+    const scene = await engine.createScene(many(), { mergeStatics: false });
+    const camera = engine.createCamera(), side = engine.createCamera();
+    lookAt(camera, 4, 2, 6, 4, 2, -5);
+    lookAt(side, 8, 2, 4, 4, 2, -5);
+    const made = recording(fake);
+    const culling = await createOcclusionCulling(scene);
+    inner(culling).budget = 0;
+    engine.frame(scene, camera, now += 16);
+    assert.equal(culling.stats.waiting, 0);
+    assert.equal(made().binds, 80);
+    const half = fake.canvas.width / 2, height = fake.canvas.height;
+    const list = await engine.prepareViews(scene, [
+      { camera, rect: { x: 0, y: 0, width: half, height } }, { camera: side, rect: { x: half, y: 0, width: half, height } },
+    ]);
+    for (let f = 0; f < 2; f++) {
+      engine.frameViews(scene, list, now += 16);
+      const step = made();
+      assert.ok(step.bundles <= 4 && step.binds <= 128, `frame ${f} of the list: ${step.binds} bind groups`);
+    }
+    assert.equal(culling.stats.waiting, 0);
+  });
+});
+
+test('a view catching up records the chunk nearest its camera first', async () => {
+  await withEngine(async (engine, fake) => {
+    const scene = await engine.createScene(content(), { editable: true });
+    const camera = engine.createCamera({ far: 2000 });
+    lookAt(camera, 1, 0, 600, 1, 0, -5);
+    const draw = (): void => { engine.frame(scene, camera, now += 16); };
+    // Far to near, so that the order they came in is not the order they are wanted in.
+    for (const [group, z] of [[1, 100], [2, 300], [3, 500]]) {
+      await commit(engine, scene, (e) => e.addStatics([{ mesh: 0, position: [0, 0, z], materials: [0], group }]));
+    }
+    draw();
+    const drawn = drawnBy(fake), made = recording(fake);
+    const culling = await createOcclusionCulling(scene);
+    inner(culling).budget = 0;
+    draw();
+    assert.equal(made().bundles, 2);
+    const { vis } = scene.internal, nearest = vis.visible[0];
+    assert.ok(scene.internal.chunkCenter[nearest * 3 + 2] > 400, 'the nearest chunk is the one at 500 m');
+    // All the others are still drawn by their own bundles.
+    assert.equal(drawn(scene, 'first frame'), vis.visibleCount - 1);
+  });
+});
+
 test('a view whose culling hides next to nothing draws without it, counts now and then, and takes it up again', async () => {
   await withEngine(async (engine, fake, recorded) => {
     // What the counters read back: instances admitted, outside the view, hidden.
