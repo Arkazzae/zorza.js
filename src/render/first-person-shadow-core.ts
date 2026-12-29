@@ -221,6 +221,8 @@ export class LayerShadowState {
   /** Per light: the layer was in reach of a map from it when it was last asked. */
   private clear = new Uint8Array(0);
   private shapes: LayerShapes | null = null;
+  /** Per light: the count of lights.born it was last seen with. */
+  private born = new Uint32Array(0);
   private readonly wanted: Int32Array;
   /** The score last computed and the best or least of a search: V8 boxes a number that a call returns. */
   private readonly scores = new Float64Array(2);
@@ -246,8 +248,10 @@ export class LayerShadowState {
       this.lit = new Uint8Array(lights.capacity);
       this.back = new Uint8Array(lights.capacity);
       this.clear = new Uint8Array(lights.capacity);
+      this.born = new Uint32Array(lights.capacity);
     }
     const lit = this.lit, back = this.back, f = lights.f32, u = lights.u32;
+    this.forget(lights);
     const cut = cuts !== this.cuts;
     const fade = this.settings.fade;
     const step = this.time < 0 || cut || fade === 0 ? 1 : Math.max(0, time - this.time) / fade;
@@ -286,6 +290,17 @@ export class LayerShadowState {
       else if ((map.strength -= step) <= 1e-6) map.light = -1;
     }
     for (let i = 0; i < lights.capacity; i++) lit[i] = i < lights.count && emits(f, u, layers, i) ? 1 : 0;
+  }
+
+  /** Drops what is known of a slot whose light was removed since the last frame: what is in it now is another. */
+  private forget(lights: LightList): void {
+    const born = lights.born ??= new Uint32Array(lights.capacity);
+    for (let i = 0; i < born.length; i++) {
+      if (born[i] === this.born[i]) continue;
+      this.born[i] = born[i];
+      this.lit[i] = this.back[i] = this.clear[i] = 0;
+      for (const map of this.lamps) if (map.light === i) map.light = -1;
+    }
   }
 
   private takeNamed(lights: LightList, layers: ArrayLike<number>): void {

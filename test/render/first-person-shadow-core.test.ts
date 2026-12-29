@@ -163,6 +163,22 @@ function project(m: Float32Array, p: readonly number[]): number[] {
 
 const corners = (box: Float32Array): number[][] => Array.from({ length: 8 }, (_, c) => [box[c & 1 ? 3 : 0], box[c & 2 ? 4 : 1], box[c & 4 ? 5 : 2]]);
 
+test('a light added into the slot of one removed since the last frame starts as a new one', () => {
+  const list = lights(lamp(1), lamp(2));
+  const run = state({ lights: 1, fade: 4 * FRAME });
+  assert.deepEqual(run.step(list), ['0:1.00']);
+  // The second was lit, the first is removed, and both are done before the next frame.
+  freeLight(list, 0);
+  writeLight(list, 0, lamp(1, 8));
+  assert.deepEqual(run.step(list), ['0:1.00']);
+  run.s.named = [named(list, 1)];
+  run.step(list, 2);
+  freeLight(list, 0);
+  writeLight(list, 0, lamp(1, 8));
+  run.s.named = [named(list, 0)];
+  assert.deepEqual(run.step(list), ['0:1.00'], 'a flash in the slot of a lamp that was lit');
+});
+
 test('the casters\' box holds the cull spheres of those within reach of the eye', () => {
   // A cube whose half diagonal is 0.25 m, three times: the second is wholly past reach, the third reaches in to 0.625 m.
   const h = 0.25 / Math.sqrt(3), cube = { lo: [-h, -h, -h], hi: [h, h, h] };
