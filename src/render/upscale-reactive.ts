@@ -39,8 +39,8 @@ export function reactiveWgsl(text: string): string {
 export interface Reactive {
   /** After the velocity passes, on `up`'s velocity target. Allocation-free once every kind drawn has its pipeline. */
   encode(encoder: GPUCommandEncoder, depth: GPUTextureView, rw: number, rh: number): void;
-  /** Makes what a scene with reactive materials draws with. Load time. */
-  forScene(scene: RenderScene): Promise<void>;
+  /** Makes what a scene with reactive materials draws with. Load time; `marked`: an edit brings one. */
+  forScene(scene: RenderScene, marked?: boolean): Promise<void>;
 }
 
 /** The mark pass of one upscaled target, whose velocity pass and movers are `up`'s. Nothing is made before it is needed. */
@@ -167,11 +167,11 @@ export function createReactive(up: TaaFrame, mem: GpuMemory, cache: PipelineCach
       }
       p.end();
     },
-    async forScene(scene) {
+    async forScene(scene, marked) {
       read(scene);
       // An edit of a scene with view targets may add the first material showing one (view-edits.ts). The render states the
       // page has met come along: their draws take pipelines of their own.
-      if ((any || (scene.edits != null && scene.viewTargets.length > 0)) && up.movers !== null) {
+      if ((any || marked || (scene.edits != null && scene.viewTargets.length > 0)) && up.movers !== null) {
         const states = optional.m?.render?.kinds() ?? [0];
         await Promise.all(states.flatMap((s) => [make(s), make(s | SKINNED)]));
       }

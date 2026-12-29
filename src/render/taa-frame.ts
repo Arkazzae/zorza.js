@@ -133,8 +133,11 @@ export interface TaaFrame {
   /** Set on the canvas's by zorzajs/upscale: told a list of camera views before they draw (views-webgpu.ts). */
   readonly views?: (list: object) => void;
   readonly cut: () => void;
-  /** Makes the movers' pipelines of a new scene's kinds as load work (renderer.ts createRenderScene). */
-  readonly forScene: (scene: RenderScene) => Promise<void>;
+  /**
+   * Makes the movers' pipelines of a new scene's kinds as load work (renderer.ts createRenderScene). An edit that adds a
+   * reactive material says so in `marked`, for an upscaler's mark pass.
+   */
+  readonly forScene: (scene: RenderScene, marked?: boolean) => Promise<void>;
 }
 
 /** Creates the passes, the resolve for scene colour `format` (load time; the first scene or frame with TAA on). */
