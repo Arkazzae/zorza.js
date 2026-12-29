@@ -69,6 +69,11 @@ export interface IrradianceGridUpdate {
    * its `firstProbe` and `probeCount` instead of making payload views.
    */
   readonly probeCount?: number;
+  /**
+   * New world-space bounds: the grid moves there and keeps its probe counts, so a game can reuse it for the next zone.
+   * The update must replace every probe, and probes without new `offsets` return to their lattice points. From 0.9.0.
+   */
+  readonly bounds?: IrradianceGridDesc['bounds'];
 }
 
 export interface IrradianceGridCaps {
@@ -126,14 +131,22 @@ function gridProbeCount(size: Triple): number {
   return probes;
 }
 
-export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Array<ArrayBuffer>): PackedIrradianceGrid {
-  const size = desc.size, probes = gridProbeCount(size);
-  const min = desc.bounds.min.map(Math.fround), max = desc.bounds.max.map(Math.fround);
+/** Bounds as the receiver reads them, or a failure: the corners and the inverse probe spacing in float32. */
+function checkedBounds(bounds: IrradianceGridDesc['bounds'], size: Triple) {
+  const min = bounds.min.map(Math.fround), max = bounds.max.map(Math.fround);
   const inverseSpan = min.map((v, i) => Math.fround((size[i] - 1) / Math.fround(max[i] - v)));
   if (min.length !== 3 || max.length !== 3 || !min.every(Number.isFinite) || !max.every(Number.isFinite)
     || !inverseSpan.every(n => Number.isFinite(n) && n > 0)) {
     fail('irradianceGrid.bounds: expected finite, increasing bounds on each axis in float32');
   }
+  return { min, max, inverseSpan };
+}
+
+export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Array<ArrayBuffer>): PackedIrradianceGrid {
+  const size = desc.size, probes = gridProbeCount(size);
+  const { min, max, inverseSpan } = checkedBounds(desc.bounds, size);
+  // The spacing that offsets are stored against; an update with bounds replaces it.
+  let spacing = inverseSpan;
   const visibility = desc.visibility !== undefined;
   const inverseDistance = Math.fround(1 / (desc.maxRayDistance ?? 0));
   if (visibility && !(Number.isFinite(inverseDistance) && inverseDistance > 0)) {
@@ -148,16 +161,18 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
   if (desc.addToLightmaps && desc.includesSky) fail('A live lightmap overlay cannot include the baked sky');
   // A negative fourth word enables additive reception. In a set the magnitude still gives the member count.
   data[3] = desc.addToLightmaps ? -1 : 0;
-  data.set(min, 0);
-  data.set(inverseSpan, 4);
   data.set(size, 8);
   data[11] = visibility ? inverseDistance : 0;
-  data.set(max, 12);
-  if (desc.includesSky) {
-    // The fade's reach past the bounds, the smallest probe spacing, and the flag the receiver blends by.
-    data[7] = Math.fround(1 / Math.max(...inverseSpan));
-    data[15] = 1;
+  if (desc.includesSky) data[15] = 1;
+  function place(box: ReturnType<typeof checkedBounds>): void {
+    spacing = box.inverseSpan;
+    data.set(box.min, 0);
+    data.set(spacing, 4);
+    data.set(box.max, 12);
+    // With the sky, the fade's reach past the bounds: the smallest probe spacing.
+    if (data[15] === 1) data[7] = Math.fround(1 / Math.max(...spacing));
   }
+  place({ min, max, inverseSpan });
   function write(update: IrradianceGridChange): void {
     if ('weight' in update) fail('irradianceGrid.update: a weight requires a grid set');
     if (storage === undefined && update.gridId !== undefined) fail('irradianceGrid.update: gridId requires a grid set');
@@ -172,6 +187,9 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
     if (ranged && irradiance.length !== probes * RGB_PER_PROBE) {
       fail('irradianceGrid.update: with probeCount, irradiance must hold the whole grid');
     }
+    const moved = update.bounds === undefined ? undefined : checkedBounds(update.bounds, size);
+    if (moved !== undefined && count !== probes) fail('irradianceGrid.update: new bounds must replace every probe');
+    const next = moved === undefined ? spacing : moved.inverseSpan;
     const moments = update.visibility;
     if ((visibility && moments?.length !== sourceProbes * VIS_PER_PROBE) || (!visibility && moments !== undefined)) {
       fail('irradianceGrid.update: visibility must match the grid and probe range');
@@ -182,7 +200,7 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
       // Inline, as a call taking a double would box it on the per-frame path.
       for (let i = source * 3; i < (source + count) * 3; i++) {
         const value = shifts[i];
-        const step = typeof value === 'number' ? Math.round(value * OFFSET_STEPS * inverseSpan[i % 3]) : NaN;
+        const step = typeof value === 'number' ? Math.round(value * OFFSET_STEPS * next[i % 3]) : NaN;
         if (!(step >= -OFFSET_LIMIT && step <= OFFSET_LIMIT)) fail('irradianceGrid.offsets: expected finite offsets within half a probe spacing');
       }
     }
@@ -200,6 +218,10 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
       }
     }
     const start = HEADER_FLOATS + first * PROBE_FLOATS;
+    if (moved !== undefined) {
+      place(moved);
+      if (shifts === undefined) clearOffsets();
+    }
     for (let probe = 0; probe < count; probe++) {
       const o = start + probe * PROBE_FLOATS;
       for (let axis = 0; axis < LOBES; axis++) {
@@ -214,19 +236,23 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
       }
       if (shifts !== undefined) {
         const at = (source + probe) * 3;
-        const x = Math.round(shifts[at] * OFFSET_STEPS * inverseSpan[0]), y = Math.round(shifts[at + 1] * OFFSET_STEPS * inverseSpan[1]);
-        const z = Math.round(shifts[at + 2] * OFFSET_STEPS * inverseSpan[2]);
+        const x = Math.round(shifts[at] * OFFSET_STEPS * spacing[0]), y = Math.round(shifts[at + 1] * OFFSET_STEPS * spacing[1]);
+        const z = Math.round(shifts[at + 2] * OFFSET_STEPS * spacing[2]);
         // Adding +0 turns a −0 sum into +0.
         data[o + OFFSET_FLOAT] = x + 256 * y + 65536 * z + 0;
       }
     }
-    packed.first = start;
+    // The header travels with the probes when the grid moved.
+    packed.first = moved === undefined ? start : 0;
     packed.end = start + count * PROBE_FLOATS;
   }
   const packed = { probes, visibility, data, first: 0, end: 0, write, active: 1 };
   if (desc.offsets !== undefined && desc.offsets.length !== probes * 3) fail('irradianceGrid.offsets: expected three floats per probe');
+  function clearOffsets(): void {
+    for (let p = 0; p < probes; p++) data[HEADER_FLOATS + p * PROBE_FLOATS + OFFSET_FLOAT] = 0;
+  }
   // A grid without offsets has every probe at its lattice point, also in storage a grid set reuses.
-  if (desc.offsets === undefined) for (let p = 0; p < probes; p++) data[HEADER_FLOATS + p * PROBE_FLOATS + OFFSET_FLOAT] = 0;
+  if (desc.offsets === undefined) clearOffsets();
   write({ irradiance: desc.irradiance, visibility: desc.visibility, offsets: desc.offsets });
   return packed;
 }

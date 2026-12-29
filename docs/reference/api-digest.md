@@ -182,7 +182,7 @@ chunkRanges(at, cells, step) -> MeshRanges; marchingCubes(field, { maxTriangles,
 createDiffuseGi({ bounds: { min, max }, size, maxRayDistance, meshes, lights, raysPerProbe? = 64, sky? = [0, 0, 0], bounces? = 0 (≤ 8) }): DiffuseGi
 DiffuseGi: grid { irradiance, visibility, offsets, includesSky? }, bake(), update(maxProbes = 8, out?), setMeshTransform(i, position, rotation?), setLight(i, light), setSky(rgb), setMeshEmission(i, rgb), pendingProbes
 createDynamicDiffuseGi({ ...createDiffuseGi options, stale? = 'keep' | 'dark' }): update(maxProbes = 8) -> { count, rays, complete, changed, rangeCount, starts, counts };  isProbeValid(i)
-Scene.updateIrradianceGrid({ gridId?, firstProbe? = 0, probeCount?, irradiance, visibility?, offsets? } | { gridId, weight });  irradianceGridCaps   // SceneOptions.irradianceGrid
+Scene.updateIrradianceGrid({ gridId?, firstProbe? = 0, probeCount?, irradiance, visibility?, offsets?, bounds? } | { gridId, weight });  irradianceGridCaps   // SceneOptions.irradianceGrid
 
 // 2D
 // zorzajs/2d:        createEngine2D(canvas, { backend?: 'auto'|'webgpu'|'webgl2' }); engine.backend, skippedBackends; checkBackendSupport()
