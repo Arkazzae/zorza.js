@@ -1,4 +1,4 @@
-// The hostile-input review's case (review-pack/sampler-input.test.ts). glTF 2.0 § 3.11: an animation sampler's input
+// The hostile-input review's case. glTF 2.0 § 3.11: an animation sampler's input
 // accessor MUST be SCALAR with float32 components. skin.ts read it with readFloatAccessor, which converts any component
 // type, so integer key times were taken as seconds. Equal key times stay accepted (exporters write them); decreasing
 // ones were refused already.

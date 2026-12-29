@@ -87,7 +87,7 @@ export class Listener {
     this.version++;
   }
 
-  /** From a world-to-view matrix (column-major, as src/scene/camera.ts writes it). */
+  /** From a world-to-view matrix (column-major, as src/scene-contract/camera.ts writes it). */
   setFromView(m: ArrayLike<number>): void {
     // Rows of the rotation part are the camera axes in world space.
     const rx = m[0], ry = m[4], rz = m[8];

@@ -1,6 +1,6 @@
 // The metallic-roughness BRDF of the WebGL 2 forward programs: the GLSL ES 3.00 text of shaders/pbr.wgsl.ts's
 // default text (GGX averaged over the pixel's normals, height-correlated Smith, Schlick, multiple-scattering
-// compensation, the analytic environment BRDF), from the same constants (src/render/brdf.ts). Each function has the
+// compensation, the analytic environment BRDF), from the same constants (src/render/material-layout.ts). Each function has the
 // name and arithmetic of the WGSL one; KHR_materials_specular's variants are not here (the GL renderer refuses it).
 
 import {

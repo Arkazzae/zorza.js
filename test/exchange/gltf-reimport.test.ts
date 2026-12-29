@@ -1,5 +1,5 @@
 // The exported GLB read back by three loaders: Zorza's packer, and the pinned three.js and Babylon.js of bench/.vendor
-// (tools/bench/vendor.ts installs them; without them those two tests are skipped). Expected numbers are the fixture's,
+// (bench/fetch-vendors.sh installs them; without them those two tests are skipped). Expected numbers are the fixture's,
 // worked out by hand. Recorded tolerances: 1e-6 for transforms and factors (float32), 2e-4 m for packed bounds (the
 // packer quantises positions again, over at most 12 m: 12 / 131070 ≈ 1e-4).
 

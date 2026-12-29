@@ -782,7 +782,7 @@ export interface StaticInstanceDesc {
   readonly castShadows?: boolean;
   /**
    * Visibility bits (default 1): a camera view draws and picks the placement when they overlap the view's mask
-   * (src/scene/views.ts). Not 0. Statics with other bits than their neighbours get chunks of their own, and merging
+   * (src/scene-contract/views.ts). Not 0. Statics with other bits than their neighbours get chunks of their own, and merging
    * keeps them apart. Shadows and light channels ignore them. In an editable scene an edit may add statics with them.
    */
   readonly visibility?: number;

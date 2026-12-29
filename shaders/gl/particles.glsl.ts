@@ -1,10 +1,10 @@
-// Particles on WebGL 2 (ARCHITECTURE §18): the GLSL ES 3.00 text of shaders/particles.wgsl.ts for src/render/gl/particles.ts.
+// Particles on WebGL 2 (ARCHITECTURE §18): the GLSL ES 3.00 text of shaders/particles.wgsl.ts for src/fx/particles-gl.ts.
 // A particle is two texels of its kind's RGBA32UI records table (the WGSL record buffer's two vec4, bit for bit: the
 // seed bits stay a u32), the kind's parameters a uniform block (ParticleKindStruct, std140 as the WGSL uniform), the
 // clock another. The draw of an emitter names its first instance in a uniform (WebGL 2 has no first-instance draw),
 // so gl_InstanceID counts from it as WebGPU's instance_index does; the four corners come from gl_VertexID.
 //
-// The motion is PARTICLE_MOTION_WGSL as the portable hook translator writes it (src/render/gl/wgsl-glsl.ts), kept here
+// The motion is PARTICLE_MOTION_WGSL as the portable hook translator writes it (src/gpu/hooks/wgsl-glsl.ts), kept here
 // as text so this module loads no WGSL; test/render/gl-particles.test.ts holds it equal to the translation. Its
 // override constants DRAG, TURBULENCE and GROUND are GLSL constants of each program.
 //

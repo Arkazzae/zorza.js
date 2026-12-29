@@ -1,4 +1,4 @@
-// The plan of an ordered list of camera views (src/scene/views.ts has the rules and the types): whether the list is
+// The plan of an ordered list of camera views (src/scene-contract/views.ts has the rules and the types): whether the list is
 // valid, which texture targets each view samples and what must be resolved before each view draws. Apart from
 // views.ts, which every scene loads for its visibility bits: a backend loads this with its camera views, for the first
 // list a scene prepares.

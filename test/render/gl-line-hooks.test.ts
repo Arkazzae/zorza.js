@@ -71,7 +71,7 @@ function vertexTexts(fake: ReturnType<typeof createFakeGl>): Map<unknown, string
 }
 
 test('webgl2 line hooks: each hook\'s programs beside the line programs; a hooked and a plain set draw with their own in one frame', async () => {
-  // A scene that uses hooks loads their modules while it loads (hook-tools.ts); this test starts the renderer directly.
+  // A scene that uses hooks loads their modules while it loads (forward-variants.ts); this test starts the renderer directly.
   await loadGlHookTools();
   for (const fog of [false, true]) {
     const fake = createFakeGl();

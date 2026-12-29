@@ -1,5 +1,5 @@
-// The WebGPU side of frame-uniforms.ts: the frame's uniform buffer and its upload. Only the WebGPU renderer imports
-// it, so a WebGL 2 start, which shares frame-uniforms.ts's layout and writers, does not download it
+// The WebGPU side of the frame uniforms (material-layout.ts FrameStruct): the frame's uniform buffer and its upload. Only
+// the WebGPU renderer imports it, so a WebGL 2 start, which shares the layout and its writers, does not download it
 // (tools/check-architecture.ts).
 
 import type { GpuMemory } from '../gpu/resources.ts';

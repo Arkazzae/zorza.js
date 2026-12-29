@@ -364,7 +364,7 @@ const FRAME_FIELDS: readonly FieldDef[] = [
   // xyz camera position, w near plane distance
   ['camera', 'vec4f'],
   // x seconds, y dt, z frame index as float (for noise), w 1 when the scene's ambient cube holds light, else 0
-  // (ambient.ts, ARCHITECTURE §23): at 0 the forward text reads neither the ambient cube nor the environment
+  // (environment.ts, ARCHITECTURE §23): at 0 the forward text reads neither the ambient cube nor the environment
   ['time', 'vec4f'],
   // render target: width, height, 1/width, 1/height
   ['viewport', 'vec4f'],
@@ -467,7 +467,7 @@ const TONEMAP_NONE: u32 = ${TONEMAP_NONE}u;
 // linear Rec.709/sRGB-primaries scene values after exposure; outputs are
 // linear display values in [0, 1] that the output pass encodes to sRGB.
 
-/** Tone mapper ids written to the post uniform. 0 and 1 match TONEMAP_PBR_NEUTRAL / TONEMAP_NONE in frame-uniforms.ts. */
+/** Tone mapper ids written to the post uniform. 0 and 1 match TONEMAP_PBR_NEUTRAL / TONEMAP_NONE above. */
 export const TONEMAP_NEUTRAL = 0;
 export const TONEMAP_LINEAR = 1;
 export const TONEMAP_ACES = 2;

@@ -1,4 +1,4 @@
-// The hostile-input review's case (review-pack/weights-count.test.ts). A mesh may have up to 65536 morph targets in
+// The hostile-input review's case. A mesh may have up to 65536 morph targets in
 // the TOC (TocMorph.targets in [1, 65536]), but a clip's weights channel stores how many weights it drives in bits
 // 16–31 of its path word (skin.ts, `c.count << 16`): 65536 wrapped to 0, so buildPack wrote a pack whose clip the reader
 // then refused. The packer now holds a mesh to 65535 targets.

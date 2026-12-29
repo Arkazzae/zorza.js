@@ -27,7 +27,7 @@ export function assertFiniteArray(a: ArrayLike<number>, length: number, what: st
 }
 
 // Values the renderer (src/render) and the standalone diffuse GI producer (src/gi) must agree on. src/gi may import
-// only src/core, so each lives here once and src/render/brdf.ts re-exports the BRDF's.
+// only src/core, so each lives here once and src/render/material-layout.ts re-exports the BRDF's.
 
 /**
  * Reflectance at normal incidence of the glTF dielectric (ior 1.5). KHR_materials_specular scales it by its

@@ -1,5 +1,5 @@
 // createPrefab (zorzajs/prefabs): copies of a subtree share meshes and materials and nothing that can change. The RiggedSimple
-// and AnimatedMorphCube cases run when bench/.models holds the files (tools/fetch-models.ts).
+// and AnimatedMorphCube cases run when bench/.models holds the files (bench/fetch-models.sh).
 
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';

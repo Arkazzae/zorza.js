@@ -1,5 +1,5 @@
 // Many instances of one mesh posed from one array: addMany(scene, 'grass', 10_000). A function of its own module, so a
-// game that does not call it does not download it; it reaches the scene through an internal hook (many-hook.ts).
+// game that does not call it does not download it; it reaches the scene through an internal hook (instance-transform.ts).
 // The block is not an object each: its instances cannot be given listeners, parents or labels, and a pick names one by
 // the block and its index (MeshHit.block, blockIndex). A game that needs those for some of them makes them with scene.add.
 

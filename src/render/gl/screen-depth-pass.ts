@@ -1,6 +1,6 @@
 // A screen hook that reads depth (ScreenHookDesc.depth) as a pass of its own on WebGL 2: screen-depth-pass.ts's pass,
 // loaded by gl/screen-hooks.ts only for a scene that declares one, so a page without one downloads none of this. The
-// hook's WGSL translated to GLSL (gl/wgsl-glsl.ts) in a full-screen program at render size, drawn after the MSAA
+// hook's WGSL translated to GLSL (gpu/hooks/wgsl-glsl.ts) in a full-screen program at render size, drawn after the MSAA
 // resolve and the depth copy, before the temporal resolve, depth of field and bloom (gl/renderer.ts): the rendered
 // rectangle of the scene colour is copied into a texture of the targets' size, and the program reads that and the
 // single-sample depth and writes the scene colour. GL rows: the rectangle starts at the texture's first row, its

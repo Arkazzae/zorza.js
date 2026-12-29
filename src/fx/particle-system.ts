@@ -17,7 +17,7 @@
 //
 // This module is the CPU side both renderers share: what reaches the GPU goes through a ParticleWriter (the records
 // of new particles, the clock, a sorted kind's order), and each renderer draws the frame's list (SystemState.draw…)
-// itself: src/fx/particles.ts on WebGPU, src/render/gl/particles.ts on WebGL 2. It loads no WGSL.
+// itself: src/fx/particles.ts on WebGPU, src/fx/particles-gl.ts on WebGL 2. It loads no WGSL.
 
 import { EngineError, fail } from '../core/assert.ts';
 import type { ForceState, ParticleForces } from './particle-forces.ts';

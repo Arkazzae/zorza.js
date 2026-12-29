@@ -69,7 +69,7 @@ test('a hook with parameters reads them as v.params and s.params; one without ha
   assert.throws(() => checkHookDesc({ ...LIFT, params: undefined }, NAMES), /params/, 'no params field without a declaration');
   assert.throws(() => checkHookDesc({ ...LIFT, params: { lift: 'vec3f' } }, NAMES), /k/, 'an undeclared parameter');
   assert.throws(() => checkHookDesc({ ...GLOW, wgsl: `${GLOW.wgsl}\nstruct HookParams { x: f32 }` }, NAMES), /HookParams/);
-  // The checked module translates to GLSL (gl/wgsl-glsl.ts); the WebGL 2 glue declares the environment's structs.
+  // The checked module translates to GLSL (gpu/hooks/wgsl-glsl.ts); the WebGL 2 glue declares the environment's structs.
   assert.match(hookGlsl(lift.module), /v\.params\.lift \* v\.params\.k/);
 });
 

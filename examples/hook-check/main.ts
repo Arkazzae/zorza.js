@@ -1,5 +1,5 @@
 // GPU check of portable hooks (RFC 20 rung 1): each corpus row is a WGSL function `f(x: vec4f) -> vec4f` that runs as
-// WGSL on WebGPU and as the GLSL src/render/gl/wgsl-glsl.ts makes of it on WebGL 2, over the same grid of inputs, and
+// WGSL on WebGPU and as the GLSL src/gpu/hooks/wgsl-glsl.ts makes of it on WebGL 2, over the same grid of inputs, and
 // the results must agree where both languages prescribe the same value. Some rows also say
 // what WGSL defines (integer division by zero, a round's tie), checked on both. The inputs include negatives, zeros,
 // ties at .5 and large values. As a GL renderer holds its targets, the GL side keeps the grid bottom-up (rows from the

@@ -1,5 +1,5 @@
 // Portable hooks on WebGL 2 (RFC 20 rung 1; src/render/hooks.ts): a hooked material's forward programs are the
-// engine's GLSL (shaders/gl/forward.glsl.ts) with the hook's translation (gl/wgsl-glsl.ts) and the glue that calls it
+// engine's GLSL (shaders/gl/forward.glsl.ts) with the hook's translation (gpu/hooks/wgsl-glsl.ts) and the glue that calls it
 // composed in at fixed anchors, as hooks.ts hookForwardWgsl composes the WGSL. Each anchor must occur as often as
 // expected, or composing throws, so a change to the forward text cannot drop a hook silently.
 //

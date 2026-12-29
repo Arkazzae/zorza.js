@@ -1,6 +1,6 @@
-// The WebGL 2 part of hook-tools.ts: gl/hooks.ts with the GLSL translation, loaded on demand
-// beside the hook modules both backends use. Apart from hook-tools.ts, which both starts load, so that WebGL 2's modules
-// are imported only from WebGL 2 code and arrive with its renderer.
+// The WebGL 2 part of the hook loader (forward-variants.ts loadHookTools): gl/hooks.ts with the GLSL translation, loaded
+// on demand beside the hook modules both backends use. Apart from that file, which both starts load, so that WebGL 2's
+// modules are imported only from WebGL 2 code and arrive with its renderer.
 
 import { EngineError } from '../../core/assert.ts';
 import { loadHookTools, type HookTools } from '../forward-variants.ts';

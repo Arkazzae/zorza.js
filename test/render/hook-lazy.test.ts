@@ -1,4 +1,4 @@
-// The portable hooks' checking, composition and translation load on demand (src/render/hook-tools.ts): a page that
+// The portable hooks' checking, composition and translation load on demand (src/render/forward-variants.ts): a page that
 // starts either backend fetches none of it until a scene uses hooks. Read from esbuild's metafile of a split build of
 // the engine (as the bundle census builds it, tools/bench/bundles.ts splitFetches), and on the fake WebGPU engine.
 

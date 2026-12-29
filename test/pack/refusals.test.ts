@@ -1,6 +1,5 @@
 // What buildPack throws for inputs it cannot pack: a GlbError that names the file (docs/reference/api/packer.md), also
-// for what only the writer's TOC check or a property read used to catch. The hostile-input review's cases
-// (review-pack/errors.test.ts and container-headers.test.ts).
+// for what only the writer's TOC check or a property read used to catch. The hostile-input review's cases.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PACK_MAX_TOC_BYTES, PACK_VERSION } from '../../src/asset/pack-format.ts';

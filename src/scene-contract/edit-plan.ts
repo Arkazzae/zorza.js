@@ -41,7 +41,7 @@ export interface EditMeshUpdate {
   readonly attributes: readonly { readonly name: string; readonly runs: Uint32Array }[];
 }
 
-/** A mesh's own vertex attributes as the scene reads them (src/render/content-types.ts MeshDesc.attributes). */
+/** A mesh's own vertex attributes as the scene reads them (src/scene-contract/content-types.ts MeshDesc.attributes). */
 export interface EditMeshAttribute {
   readonly name: string;
   readonly size: number;

@@ -137,7 +137,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render/line-pass.ts', typeOnly: true, from: ['src/scene/guides.ts', 'src/scene/gizmo.ts'], why: 'guides and the gizmo are line sets' },
     { to: 'src/render/lines.ts', typeOnly: true, from: ['src/scene/guides.ts', 'src/scene/gizmo.ts'], why: 'guides and the gizmo write line descriptions' },
     { to: 'src/render/instance-layout.ts', from: ['src/scene/selection-rect.ts', 'src/scene/mesh-picking.ts'], why: 'picking reads the joint offset of rigid parts' },
-    { to: 'src/render/backend.ts', typeOnly: true, from: ['src/scene/many-hook.ts', 'src/scene/outline-selection.ts'], why: 'the hook hands zorzajs/editing the backend of its scene' },
+    { to: 'src/render/backend.ts', typeOnly: true, from: ['src/scene/outline-selection.ts'], why: 'the hook hands zorzajs/editing the backend of its scene' },
     { to: 'src/render/outline-limits.ts', from: ['src/scene/outline-selection.ts'], why: 'the selection and the passes share its limits and style layout' },
     { to: 'src/render/outline-draws.ts', typeOnly: true, from: ['src/scene/outline-selection.ts'], why: 'the selection is what the passes draw' },
     { to: 'src/render/outline-pass.ts', from: ['src/scene/outline-selection.ts'], why: 'createOutline loads the WebGPU pass' },
@@ -450,7 +450,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
 /** Shaders may import only the render modules that hold tables (a shader importing anything else is a direction error). */
 export const SHADER_TABLES: readonly string[] = [
   'src/render/bindings.ts', 'src/render/output-bindings.ts', 'src/render/instance-layout.ts',
-  'src/render/lights.ts', 'src/render/material-layout.ts', 'src/render/post-settings.ts', 'src/render/post-tonemap.ts',
+  'src/render/lights.ts', 'src/render/material-layout.ts', 'src/render/post-settings.ts',
   'src/render/lobe-layout.ts', 'src/render/state-layout.ts',
   'src/render/struct-layout.ts', 'src/render/taa-math.ts', 'src/render/upscale-math.ts', 'src/render/particle-layout.ts',
   'src/render/volume-layout.ts', 'src/render/decal-layout.ts', 'src/render/gl/struct-glsl.ts',

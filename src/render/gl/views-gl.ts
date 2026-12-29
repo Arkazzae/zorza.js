@@ -1,6 +1,6 @@
 // Camera views on WebGL 2 (plan 0.6.0, camera views and destinations; views-webgpu.ts on WebGPU): one frame draws an
 // ordered list of views of a scene, each a camera into the canvas or a view target (TextureDesc.target), inside a
-// rectangle of output pixels. src/scene/views.ts plans the list; this module keeps each view's state and draws the
+// rectangle of output pixels. src/scene-contract/views.ts plans the list; this module keeps each view's state and draws the
 // views in order through the GL renderer's frame (gl/renderer.ts renderView), which swaps the view's own targets,
 // framebuffers and post state in for its frame. So each view has its camera's aspect, culling, shadow cascades and
 // draw order, and its rectangle's sizes; the programs, samplers and the frame and post uniform buffers are the engine's
@@ -91,7 +91,7 @@ export interface GlViewDestination {
   /** Where in its destination it draws, output pixels from the top left. */
   x: number;
   y: number;
-  /** Its camera's visibility mask (src/scene/views.ts). */
+  /** Its camera's visibility mask (src/scene-contract/views.ts). */
   mask: number;
   /** A view target to copy its scene colour into, or null: the canvas, through its post chain and output pass. */
   texture: GlTexture | null;

@@ -1,6 +1,6 @@
 // Camera views on WebGPU (plan 0.6.0, camera views and destinations): one frame draws an ordered list of views of a
 // scene, each a camera into the canvas or a view target (TextureDesc.target), inside a rectangle of output pixels.
-// src/scene/views.ts plans the list (rectangles, which targets each view samples, what to resolve before it); this
+// src/scene-contract/views.ts plans the list (rectangles, which targets each view samples, what to resolve before it); this
 // module gives each view what a frame draws with and draws them in order.
 //
 // Each view draws as a single-camera frame does, with renderFrame, through a renderer of its own: an object whose

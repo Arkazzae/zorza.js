@@ -1,4 +1,4 @@
-// The scene's ambient cube and the ambient pass that makes it (WebGPU; the record it lights from is ambient.ts).
+// The scene's ambient cube and the ambient pass that makes it (WebGPU; environment.ts has the record it lights from).
 //
 // The cube is made by the ambient pass (six render passes, one per face, shaders/ambient.wgsl.ts) on the frames where
 // envIntensity, a field of the record or the environment's version changed since it was last made: eleven numbers and
@@ -33,7 +33,7 @@ export interface AmbientPass {
   readonly sampler: GPUSampler;
 }
 
-/** A scene's ambient cube and what makes it (the state of ambient.ts; `data` is the pass's uniform). */
+/** A scene's ambient cube and what makes it (environment.ts AmbientState; `data` is the pass's uniform). */
 export interface AmbientCube extends AmbientState {
   readonly texture: GPUTexture;
   /** The cube view group 0 binds (binding 10). */
@@ -101,7 +101,7 @@ export function createAmbientCube(
 }
 
 /**
- * The frame's check (at the start of renderFrame, before anything is uploaded): ambient.ts updateAmbient, and on a
+ * The frame's check (at the start of renderFrame, before anything is uploaded): environment.ts updateAmbient, and on a
  * frame it marks, the uniform written so that the passes run. Allocation-free but for updateAmbient's one report.
  */
 export function prepareAmbient(

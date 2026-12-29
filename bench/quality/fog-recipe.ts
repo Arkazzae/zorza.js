@@ -49,7 +49,7 @@ export function invert3(m: Mat3): number[] {
 }
 
 // ---------------------------------------------------------------------------
-// The engine's tone mappers (src/render/post-tonemap.ts) and their inverses
+// The engine's tone mappers (src/render/material-layout.ts) and their inverses
 
 export type EngineMapper = 'neutral' | 'aces' | 'agx' | 'linear';
 

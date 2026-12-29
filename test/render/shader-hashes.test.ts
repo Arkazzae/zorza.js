@@ -21,7 +21,7 @@
 // Custom environments (§23 A3 and A5) add a table binding, BRDF helpers and one conditional. These blocks
 // are removed before the historical fixtures are checked so changes elsewhere still fail this test.
 //
-// The orthographic projection (2026-12-07, src/scene/camera.ts) added the view block (shaders/view.wgsl.ts:
+// The orthographic projection (2026-12-07, src/scene-contract/camera.ts) added the view block (shaders/view.wgsl.ts:
 // eyeDepth and viewDirection, read from frame.proj) to every forward text and changed the lines that read view
 // depth as near / z or the view direction from the camera position. Under perspective they compute what the lines
 // did. Like the custom environment blocks, undoOrthographic (view-lines.ts, which pins the block's hash) removes

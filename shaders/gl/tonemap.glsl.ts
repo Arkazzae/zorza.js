@@ -1,5 +1,5 @@
 // GLSL text of shaders/post-tonemap.wgsl.ts: the same operators with the same constants from
-// src/render/post-tonemap.ts, so the WebGL 2 output pass maps scene colour to the display as WebGPU does.
+// src/render/material-layout.ts, so the WebGL 2 output pass maps scene colour to the display as WebGPU does.
 
 import {
   ACES_INPUT_COLUMNS, ACES_NUMERATOR, ACES_DENOMINATOR, ACES_OUTPUT_COLUMNS, AGX_INSET_COLUMNS, AGX_OUTSET_COLUMNS,

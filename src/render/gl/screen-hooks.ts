@@ -1,5 +1,5 @@
 // Screen hooks on WebGL 2 (src/render/screen-hooks.ts, RFC 20 rung 1 `screen`): the hook's WGSL translated to GLSL
-// (gl/wgsl-glsl.ts) and composed into the output pass's fragment stage (shaders/gl/output.glsl.ts) at the anchors in
+// (gpu/hooks/wgsl-glsl.ts) and composed into the output pass's fragment stage (shaders/gl/output.glsl.ts) at the anchors in
 // shaders/gl/output-anchors.ts, as the WebGPU renderer composes it into shaders/output.wgsl.ts. One program per
 // hook for the engine's life (the canvas variant and the scene colour's range are the engine's), linked while the
 // first scene that enables it loads; a scene without one draws with the engine's unmodified output program.

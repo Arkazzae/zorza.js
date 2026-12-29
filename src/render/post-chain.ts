@@ -42,7 +42,7 @@ export const PASS_DEPTH = PASS_TIMERS.indexOf('depth');
  */
 export const PASS_GLASS = PASS_TIMERS.indexOf('glass');
 /**
- * The ambient passes (ambient.ts, ARCHITECTURE §23): from the beginning of the first face to the end of the last, on
+ * The ambient passes (environment.ts, ARCHITECTURE §23): from the beginning of the first face to the end of the last, on
  * the frames that make the scene's ambient cube; its bit is set only then.
  */
 export const PASS_AMBIENT = PASS_TIMERS.indexOf('ambient');

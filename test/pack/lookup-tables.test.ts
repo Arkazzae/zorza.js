@@ -1,4 +1,4 @@
-// The hostile-input review's lookup-table cases (review-pack/lookup-tables.test.ts). The reader looked glTF enums up in
+// The hostile-input review's lookup-table cases. The reader looked glTF enums up in
 // object literals (glb.ts COMPONENT_SIZE and TYPE_COMPONENTS, skin.ts PATHS and INTERPOLATIONS, pointer.ts
 // INTERPOLATIONS, materials.ts WRAP and alphaModes), so a string from the file that names a property every object
 // inherits ('constructor', 'toString', 'valueOf') found a function there instead of undefined, and passed the check

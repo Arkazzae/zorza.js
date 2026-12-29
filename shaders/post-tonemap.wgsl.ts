@@ -1,5 +1,5 @@
 // Tone mapping operators for the output pass. Every constant comes from
-// src/render/post-tonemap.ts, which also holds the CPU reference
+// src/render/material-layout.ts, which also holds the CPU reference
 // implementations the tests check.
 
 import {

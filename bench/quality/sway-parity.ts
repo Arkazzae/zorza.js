@@ -24,8 +24,8 @@
 // shadow edge of the swaying frames, and the sway:shadows=0 and sway:hook=0&shadows=0 controls must pass the ordinary
 // render judge. The shadow-mask agreement is still measured and reported, not gated.
 //
-// Thresholds: S16 at 1920×1080, frames 60 / 180 / 420, Apple M5, Chrome 158.0.8127.36, measured 2026-12-07 with
-// swayparity-tools/change-masks.ts: three.js ↔ Babylon.js 91.4–93.7% tolerant Dice and 0.879–0.893 tile correlation;
+// Thresholds: S16 at 1920×1080, frames 60 / 180 / 420, Apple M5, Chrome 158.0.8127.36, measured 2026-12-07
+// from the masks of what moved: three.js ↔ Babylon.js 91.4–93.7% tolerant Dice and 0.879–0.893 tile correlation;
 // Zorza ↔ three.js 85.9–90.4% and 0.847–0.915; Zorza ↔ Babylon.js 85.8–86.2% and 0.829–0.858; an unrelated
 // deformation (three.js at frame 60 against Babylon.js at 180) 39.8% and 0.201.
 
