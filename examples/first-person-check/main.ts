@@ -1,7 +1,7 @@
 // zorzajs/first-person on a GPU: a weapon through a wall is drawn whole, its depth is the true distance, with the
 // camera's own angle of view it is byte for byte the weapon drawn as a world object (lamps, a shadowed sun, occlusion
 // culling), clustered and flat light walks draw one picture, motion blur shows that its motion vectors follow it on the
-// screen (also nearer than the world's near plane and while zooming), and a glass part draws. Both backends.
+// screen (also nearer than the world's near plane and while zooming), a glass part draws, and a cutoff fade leaves it. Both backends.
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneOptions, type Tier } from '../../src/index.ts';
 import { createFirstPersonLayer, type FirstPersonLayer } from '../../src/first-person/index.ts';
 import { createOcclusionCulling } from '../../src/occlusion/index.ts';
@@ -195,6 +195,31 @@ async function vectors(): Promise<void> {
   check('a zoom blurs the weapon it grows', zooming.pixels > 40 && zooming.errors === 0, zooming);
 }
 
+async function cutoff(): Promise<void> {
+  const red = (image: Uint8ClampedArray): number => {
+    let n = 0;
+    for (let i = 0; i < image.length; i += 4) if (image[i] > 200 && image[i + 1] < 40) n++;
+    return n;
+  };
+  const counts: number[] = [];
+  let errors = 0;
+  // A fade so long that every part of the world is mostly gone.
+  for (const options of [{}, { cutoff: { size: { hideBelow: 1, showAbove: 4000 }, fade: true } }]) {
+    const rig = await open([], options);
+    gun(rig, RED, [0.1, -0.06, -0.55]);
+    rig.shot();
+    counts.push(red(rig.shot()));
+    await layerOf(rig);
+    rig.shot();
+    counts.push(red(rig.shot()));
+    errors += rig.engine.stats.gpuErrors;
+    rig.close();
+  }
+  const [world, layer, fadedWorld, fadedLayer] = counts;
+  check('a cutoff fade does not reach the layer', world > 100 && fadedWorld < world / 2 && fadedLayer === layer && errors === 0,
+    { world, fadedWorld, layer, fadedLayer });
+}
+
 async function glass(): Promise<void> {
   const rig = await open([{ mesh: 1, position: [0, -0.5, -2] }, { mesh: 2, position: [0.2, -0.2, -1.2] }]);
   const bare = rig.shot();
@@ -215,6 +240,7 @@ async function main(): Promise<void> {
   if (backend === 'webgpu') await likeTheWorld(true);
   await vectors();
   await glass();
+  await cutoff();
   harness.stats.backend = backend;
   harness.stats.checks = checks;
   finishChecks();
