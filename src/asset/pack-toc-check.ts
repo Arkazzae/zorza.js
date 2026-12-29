@@ -542,8 +542,10 @@ export function validateBaseToc(value: unknown, tocEnd: number): PackToc {
  */
 function checkWorkAsked(toc: PackToc): void {
   let left = 1 << 24;
-  for (const s of toc.sections) left += 4 * s.rawLength;
-  const ask = (i: number | undefined): void => { left -= toc.sections[i!]?.rawLength ?? 0; };
+  // rawLength is a claim until the section is inflated, and one that nothing names never is: count what DEFLATE can give.
+  const holds = toc.sections.map((s) => Math.min(s.rawLength, 1032 * s.length));
+  for (const bytes of holds) left += 4 * bytes;
+  const ask = (i: number | undefined): void => { left -= holds[i!] ?? 0; };
   for (const m of toc.models) {
     for (const i of m.meshes) {
       const mesh = toc.meshes[i];
