@@ -3,13 +3,9 @@
 // optional maps it samples, which this module counts (coatGlassGroup, read by materials.ts groupFeatures) and takes out
 // of the text (shaders/coat-glass.wgsl.ts). coat.ts fitCoatGlass makes a coat over glass fit the device's limit.
 import { coatGlassWgsl as editCoatGlass, OPTIONAL } from '../../shaders/coat-glass.wgsl.ts';
-import type { MaterialDesc } from '../scene-contract/content-types.ts';
-import { FRAME_GROUP, MATERIAL_GROUP } from './bindings.ts';
-import { fragmentTextures } from './material-options.ts';
-import type { FogSpace } from './fog.ts';
 import {
   FEATURE_CLEARCOAT, FEATURE_SPECULAR, FEATURE_SPECULAR_SHIFT, GROUP_ABSENT_SHIFT, GROUP_CLEARCOAT, GROUP_GLASS, GROUP_SPECULAR,
-  SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_WEIGHT_MAP, materialFeatures,
+  SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_WEIGHT_MAP,
 } from './materials.ts';
 
 /**
@@ -44,25 +40,5 @@ export function coatGlassWgsl(text: string, word: number): string {
   return editCoatGlass(text, declared(word) & ~coatGlassMaps(word), (word & FEATURE_CLEARCOAT) !== 0);
 }
 
-/**
- * Sampled textures of a coat-over-glass variant: the frame's, the material's four, `targets` (the capture, and two more
- * with media) and its maps.
- */
-export function coatGlassTextures(word: number, targets: number): number {
-  let n = fragmentTextures(FRAME_GROUP) + fragmentTextures(MATERIAL_GROUP) + targets;
-  for (let m = coatGlassMaps(word); m !== 0; m &= m - 1) n++;
-  return n;
-}
-
-/**
- * Whether a coat over glass fits a WebGPU stage of `limit` textures (maxSampledTexturesPerShaderStage; coat.ts
- * fitCoatGlass), with the scene's fog space, its glass path and, with `media`, the volumetric glass's two textures
- * (FRAME_VOLUME_GLASS).
- */
-export function coatGlassFits(fog: FogSpace | null, glassFallback: boolean, media: boolean, limit: number): (m: MaterialDesc) => boolean {
-  const targets = glassFallback ? 0 : media ? 3 : 1;
-  return (m) => coatGlassTextures(materialFeatures(m, fog, glassFallback), targets) <= limit;
-}
-
 /** What the start code calls (materials.ts glassMapsText), with short keys, as a bundler keeps the keys it reads. */
-export const COAT_GLASS = { group: coatGlassGroup, text: coatGlassWgsl, maps: coatGlassMaps, fits: coatGlassFits };
+export const COAT_GLASS = { group: coatGlassGroup, text: coatGlassWgsl, maps: coatGlassMaps };
