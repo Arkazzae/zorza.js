@@ -395,3 +395,15 @@ test('repeated queries allocate nothing after the first', async () => {
   const outputs = await checkAllocationProbe(new URL('./alloc-probe.ts', import.meta.url));
   for (const output of outputs) assert.match(output, /"name":"route queries","sampledBytes":0,/);
 });
+
+test('a goal a rounding error off a grid line keeps its place, by a finder new or used before', () => {
+  const { data } = gridMesh(11, 11, 0.15, 7, { triangles: false }), mesh = createNavMesh(data);
+  const a = [3.999999999, 0, 7.000000001], b = [4.0000000000001, 0, 1.3629963782150298];
+  const used = new RouteFinder(mesh);
+  used.find([9.5, 0, 9.5], [0.5, 0, 10.5]);
+  for (const finder of [new RouteFinder(mesh), used]) {
+    const route = finder.find(a, b), end = route.count * 3 - 3;
+    assert.ok(Math.hypot(route.waypoints[end] - b[0], route.waypoints[end + 2] - b[2]) < 0.002, `ends at ${Array.from(route.waypoints.slice(end, end + 3))}`);
+    assert.ok(route.goalMoved < 0.002);
+  }
+});

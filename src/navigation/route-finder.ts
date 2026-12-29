@@ -133,6 +133,8 @@ export class RouteFinder {
   #found = -1;
   /** The node searched for by a trace (the goal's number for the goal), or −1 while searching. */
   #target = -1;
+  /** Whether the trace takes every cone in the bound, as the search did, in place of those that point at the target. */
+  #wide = false;
   #apexNode = -1;
   #depth = -1;
 
@@ -458,7 +460,7 @@ export class RouteFinder {
     const mesh = this.#mesh;
     if (this.#target >= 0) {
       this.#aim();
-      if (!this.#within(0, 2, 12)) return;
+      if (!this.#wide && !this.#within(0, 2, 12)) return;
     } else {
       const a = mesh.vertex[k], b = mesh.vertex[mesh.next[k]], apex = this.#apex;
       // Any path on has to pass the edge: to it from the apex, then from it to the goal.
@@ -647,6 +649,12 @@ export class RouteFinder {
       this.#target = node;
       this.#depth = -1;
       this.#look(at);
+      if (this.#depth < 0) {
+        // Seen by the search within the rounding of several cones, and outside one of them on the straight line.
+        this.#wide = true;
+        this.#look(at);
+        this.#wide = false;
+      }
       const depth = this.#depth;
       if (node === goal) this.#point.set(this.#goal);
       else {
@@ -655,7 +663,7 @@ export class RouteFinder {
       }
       const px = this.#apex[0], pz = this.#apex[1], dx = this.#point[0] - px, dz = this.#point[2] - pz;
       // The turn itself goes round a vertex, from the polygon the last leg came in by to the one this leg leaves by.
-      if (at >= 0 && depth >= 0) this.#turned(at, arrived, depth > 0 ? mesh.polygon[this.#trail[0]] : this.#found);
+      if (at >= 0 && depth >= 0 && arrived >= 0) this.#turned(at, arrived, depth > 0 ? mesh.polygon[this.#trail[0]] : this.#found);
       for (let k = 0; k < depth; k++) {
         const c = this.#trail[k], e = mesh.portal[c];
         this.#cross(e);
@@ -669,10 +677,10 @@ export class RouteFinder {
       }
       this.#waypoint(this.#point, false);
       at = node;
-      arrived = this.#found;
+      arrived = depth < 0 ? -1 : this.#found;
     }
     this.#depth = -1;
-    if (this.route.count > 1 && this.#split(arrived)) this.#pull(arrived);
+    if (this.route.count > 1 && arrived >= 0 && this.#split(arrived)) this.#pull(arrived);
   }
 
   /** Whether the route's end is also on floor that no open edge there joins to polygon `p`, which it arrived in. */
