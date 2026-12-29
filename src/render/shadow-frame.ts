@@ -518,9 +518,12 @@ export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: 
     }
     sys.viewDirtyFirst = 0; sys.viewDirtyEnd = sys.viewCount;
   }
-  // Why every view is gone through: a set prepared twice since the last time forgot what moved in the first (a frame
-  // that stopped), and an epoch or a bulk range names no single caster.
-  let everyView = dyn.shadowStep - sys.stepSeen > 1 || dyn.movedRangeEnd > dyn.movedRangeFirst || dyn.epoch !== sys.epochSeen;
+  // A set prepared twice since the last time forgot what moved in the first (a frame that stopped): no view knows
+  // that its movers are still where it drew them.
+  const missed = dyn.shadowStep - sys.stepSeen > 1;
+  if (missed) sys.liveValid.fill(0);
+  // Why every view is gone through: that, or an epoch or a bulk range, which name no single caster.
+  let everyView = missed || dyn.movedRangeEnd > dyn.movedRangeFirst || dyn.epoch !== sys.epochSeen;
   let changed = everyView ? 0 : changedBalls(dyn, sys.arena!, jointFirst, jointEnd);
   if (changed < 0) { everyView = true; changed = 0; }
   sys.stepSeen = dyn.shadowStep;
