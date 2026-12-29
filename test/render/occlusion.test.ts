@@ -4,8 +4,9 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, lookAt, type Engine, type SceneContent, type SceneOptions } from '../../src/engine.ts';
+import { createEngine, lookAt, type Engine, type SceneContent, type SceneOptions, type ViewList } from '../../src/engine.ts';
 import { createOcclusionCulling } from '../../src/occlusion/index.ts';
+import { createPassTimes } from '../../src/pass-times/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
 
@@ -82,6 +83,97 @@ test('the timed main pass ends on its own query, also when the pass splits after
     assert.equal(typeof plain, 'number');
     assert.equal(ends.get('forward A'), plain);
   } finally { engine.destroy(); fake.restore(); }
+});
+
+interface Stamped { label: string; set: { destroyed?: boolean } | undefined }
+
+/** A culled scene on a device with timestamps: the passes each frame begins, with the query set each one writes. */
+async function withTimedCulling(
+  run: (engine: Engine, scene: Scene, draw: (frames: number, views?: ViewList) => Promise<void>, open: () => Promise<ViewList>, passes: Stamped[]) => Promise<void>,
+): Promise<void> {
+  const fake = installFakeWebGpu({ timestamps: true });
+  const engine = await createEngine(fake.canvas, { backend: 'webgpu', fixedDt: 1 / 60 });
+  try {
+    const passes: Stamped[] = [];
+    const device = fake.device() as unknown as GPUDevice, createEncoder = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = (...args) => {
+      const encoder = createEncoder(...args), render = encoder.beginRenderPass.bind(encoder), compute = encoder.beginComputePass.bind(encoder);
+      const keep = (d: { label?: string; timestampWrites?: { querySet: object } } | undefined): void => {
+        passes.push({ label: d!.label!, set: d!.timestampWrites?.querySet });
+      };
+      encoder.beginRenderPass = (d) => { keep(d); return render(d); };
+      encoder.beginComputePass = (d) => { keep(d); return compute(d); };
+      return encoder;
+    };
+    const scene = await engine.createScene(content(), {}), camera = engine.createCamera(), side = engine.createCamera();
+    lookAt(camera, 3, 0, 4, 3, 0, -5);
+    lookAt(side, 6, 0, 4, 3, 0, -5);
+    await createOcclusionCulling(scene);
+    let time = 0;
+    const draw = async (frames: number, views?: ViewList): Promise<void> => {
+      for (let i = 0; i < frames; i++) {
+        if (views) engine.frameViews(scene, views, time += 16);
+        else engine.frame(scene, camera, time += 16);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    };
+    const half = fake.canvas.width / 2, height = fake.canvas.height;
+    const open = (): Promise<ViewList> => engine.prepareViews(scene, [
+      { camera, rect: { x: 0, y: 0, width: half, height } }, { camera: side, rect: { x: half, y: 0, width: half, height } },
+    ]);
+    await run(engine, scene, draw, open, passes);
+    assert.deepEqual(fake.misuse, []);
+  } finally { engine.destroy(); fake.restore(); }
+}
+
+/**
+ * The culled frames begun since the last call: none names a query set that has gone, and the first pass of the culling
+ * and the main pass, which between them stamp the main pass's span, write the same one, or none without pass times.
+ */
+function stamped(passes: Stamped[], timed: boolean, what: string): void {
+  const own = passes.splice(0).filter((p) => p.label === 'occlusion early cull' || p.label === 'forward');
+  assert.ok(own.some((p) => p.label === 'occlusion early cull'), `${what}: culled`);
+  for (let i = 0; i < own.length; i++) {
+    assert.notEqual(own[i].set?.destroyed, true, `${what}: ${own[i].label} names a destroyed query set`);
+    assert.equal(own[i].set !== undefined, timed, `${what}: ${own[i].label}`);
+    if (own[i].label === 'forward' && own[i - 1]?.label === 'occlusion early cull') assert.equal(own[i].set, own[i - 1].set, `${what}: one span`);
+  }
+}
+
+for (const views of [false, true]) {
+  const name = views ? 'a view list' : 'the single camera';
+  test(`${name} of a culled scene takes up pass times made after its first frame, lets them go and takes new ones`, async () => {
+    await withTimedCulling(async (_engine, scene, draw, open, passes) => {
+      const list = views ? await open() : undefined;
+      await draw(3, list);
+      stamped(passes, !views, 'before');
+      let times = await createPassTimes(scene);
+      await draw(3, list);
+      passes.splice(0, passes.length - 40);
+      stamped(passes, true, 'with pass times');
+      times.remove();
+      await draw(3, list);
+      stamped(passes, !views, 'after remove()');
+      times = await createPassTimes(scene);
+      await draw(3, list);
+      passes.splice(0, passes.length - 40);
+      stamped(passes, true, 'with new pass times');
+      times.remove();
+    });
+  });
+}
+
+test('a view list drawn again after a long stretch of the single camera names no query set that has gone', async () => {
+  await withTimedCulling(async (_engine, scene, draw, open, passes) => {
+    await createPassTimes(scene);
+    const list = await open();
+    await draw(3, list);
+    await draw(130);
+    passes.length = 0;
+    await draw(3, list);
+    passes.splice(0, passes.length - 40);
+    stamped(passes, true, 'the list again');
+  });
 });
 
 test('a frame of a culled scene is not drawn straight into the canvas, and is again after remove()', async () => {

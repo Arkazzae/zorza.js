@@ -677,16 +677,11 @@ export class Occlusion {
     };
     const cullDesc: GPUComputePassDescriptor = { label: 'occlusion early cull' };
     const buildDesc: GPUComputePassDescriptor = { label: 'occlusion pyramid and late cull' };
-    // The main pass's timer spans all of it: the early cull's beginning to the late phase's end.
-    const timed = (pass.split ? pass.descA : pass.desc).timestampWrites;
-    if (timed) {
-      cullDesc.timestampWrites = { querySet: timed.querySet, beginningOfPassWriteIndex: timed.beginningOfPassWriteIndex };
-    }
     const s: ViewState = {
       uniform, counters, levels, frames: 0, suspended: false, lowSince: 0, turned: 0, version: -1, room: { records: 0, order: 0, groups: 0, chunks: 0 }, sized: [],
       admitted: counters, visible: counters, args: [], order: [], cull: [], drawn: new Map(), bundles: [[], []], covered: new Uint8Array(0), kept: [], waiting: 0, behind: false, pyramid: null, read: null, levelGroups: [], source: null,
       sourceView: null, width: 0, height: 0, levelCount: 0, mem, readbacks: [], earlyDesc, lateDesc, cullDesc, buildDesc,
-      timer: timed && { querySet: timed.querySet, endOfPassWriteIndex: timed.endOfPassWriteIndex },
+      timer: undefined,
     };
     this.made.push(s);
     return s;
@@ -870,12 +865,18 @@ export class Occlusion {
     }
     this.stats.waiting = s.waiting;
     if (this.stats.candidates === 0) return executeForwardPass(pass, encoder, world, vis, dyn, dynResources, t);
+    const main = pass.split ? pass.descA : pass.desc, timed = main.timestampWrites;
+    // The main pass's timer spans all of it: the early cull's beginning to the late phase's end. A view of a list has
+    // queries only while zorzajs/pass-times runs, and others when it runs again, so they are read from the pass.
+    if (s.timer?.querySet !== timed?.querySet) {
+      s.cullDesc.timestampWrites = timed && { querySet: timed.querySet, beginningOfPassWriteIndex: timed.beginningOfPassWriteIndex };
+      s.timer = timed && { querySet: timed.querySet, endOfPassWriteIndex: timed.endOfPassWriteIndex };
+    }
     if (s.suspended) return this.probe(s, pass, encoder, world, vis, dyn, dynResources, t);
-    const main = pass.split ? pass.descA : pass.desc;
     const color = (main.colorAttachments as GPURenderPassColorAttachment[])[0], depth = main.depthStencilAttachment!;
     this.cull(encoder, s, vis, t, color, depth);
 
-    const load = color.loadOp, depthLoad = depth.depthLoadOp, timed = main.timestampWrites, bundles = world.opaqueBundles;
+    const load = color.loadOp, depthLoad = depth.depthLoadOp, bundles = world.opaqueBundles;
     const shared = world as { opaqueBundles: (GPURenderBundle[] | null)[] };
     color.loadOp = 'load';
     depth.depthLoadOp = 'load';
