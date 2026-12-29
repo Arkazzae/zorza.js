@@ -263,3 +263,68 @@ test('each temporal view draws its hands with the matrices that view drew last, 
     } finally { engine.destroy(); fake.restore(); }
   }
 });
+
+test('webgpu: the depth lift keeps one texture for each set of targets that lives', async () => {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { backend: 'webgpu', fixedDt: 1 / 60 });
+  try {
+    const device = fake.device() as unknown as GPUDevice, create = device.createTexture.bind(device);
+    let made = 0;
+    device.createTexture = (d) => { if (d.label === 'first person depth') made++; return create(d); };
+    engine.post.depthOfField = true;
+    const { scene, camera } = await populate(engine);
+    await layers(scene, 1);
+    const c = camera(1 | bit(0));
+    const frames = (): number => {
+      for (let k = 0; k < 3; k++) engine.frame(scene, c, (time += 16));
+      return engine.stats.targetBytes;
+    };
+    const size = (w: number, h: number): number => {
+      fake.canvas.width = w;
+      fake.canvas.height = h;
+      engine.resize(w, h, 1);
+      return frames();
+    };
+    const first = size(640, 360);
+    assert.ok(made > 0, 'the lift ran');
+    for (let i = 1; i <= 10; i++) size(640 - 16 * i, 360 - 9 * i);
+    assert.equal(size(640, 360), first, 'bytes after resizes');
+    // Nine views, more than any fixed number of entries held: each keeps its texture, and the list takes them all.
+    const nine = Array.from({ length: 9 }, (_, k) => ({ camera: c, mask: 1 | bit(0), rect: { x: (k % 3) * 200, y: Math.floor(k / 3) * 100, width: 200, height: 100 } }));
+    for (let turn = 0; turn < 2; turn++) {
+      const list = await engine.prepareViews(scene, nine);
+      const draw = () => engine.frameViews(scene, list, (time += 16));
+      draw();
+      draw();
+      const after = made;
+      draw();
+      draw();
+      assert.equal(made, after, 'a texture made in a steady frame');
+      list.release();
+      assert.equal(frames(), first, 'bytes after a released list');
+    }
+    assert.deepEqual(fake.misuse, []);
+  } finally { engine.destroy(); fake.restore(); }
+});
+
+test('webgpu: a released list of temporal views leaves no velocity depth of the layer', async () => {
+  const r = await rig('webgpu');
+  try {
+    r.engine.post.taa = true;
+    const { scene, camera } = await populate(r.engine);
+    await layers(scene, 1);
+    const c = camera(1 | bit(0));
+    const frames = (): number => {
+      for (let k = 0; k < 3; k++) r.engine.frame(scene, c, (time += 16));
+      return r.engine.stats.targetBytes;
+    };
+    frames();
+    assert.ok(await until(() => r.draws.length > 0, frames));
+    const before = frames();
+    const list = await r.engine.prepareViews(scene, [0, 1].map((k) => ({ camera: c, mask: 1 | bit(0), rect: quarter(k), temporalScale: 1 })));
+    for (let k = 0; k < 6; k++) { r.engine.frameViews(scene, list, (time += 16)); await new Promise((next) => setTimeout(next)); }
+    list.release();
+    assert.equal(frames(), before);
+    assert.deepEqual(r.misuse(), []);
+  } finally { r.close(); }
+});
