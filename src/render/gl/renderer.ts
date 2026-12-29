@@ -982,6 +982,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       bindUnit(UNIT_LIGHTMAPS, (scene.lightmaps ?? emptyLightmaps).handle, studio.sampler, gl.TEXTURE_2D_ARRAY);
       scene.irradianceGrid?.bind?.();
       scene.decals?.(camera, view);
+      scene.reflections?.();
       // Opaque and masked surfaces, the scene's points and lines (opaque sets, then translucent ones), blended surfaces.
       // A frame that skips the blended items (SplitRequest.skipBlended) skips the glass and the translucent sets too.
       const skip = req.skipBlended, lines = scene.lines;

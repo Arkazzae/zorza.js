@@ -327,6 +327,16 @@
       "api": [{ "pages": ["reference/api/first-person"] }]
     },
     {
+      "id": "reflection-probes",
+      "name": "Reflection probes",
+      "import": "zorzajs/reflection-probes",
+      "importLine": "import { createReflectionProbes } from 'zorzajs/reflection-probes';",
+      "summary": "Reflections of many rooms: one box for each, corrected to its walls, blended where boxes overlap.",
+      "source": "docs/reference/api/reflection-probes.md",
+      "guides": [{ "pages": [{ "doc": "guides/captured-environments", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/reflection-probes"] }]
+    },
+    {
       "id": "occlusion",
       "name": "Occlusion culling",
       "import": "zorzajs/occlusion",
