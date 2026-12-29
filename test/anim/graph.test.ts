@@ -253,3 +253,21 @@ test('graph descriptions fail at load with a clear message', () => {
   assert.throws(() => compileGraph({ params: { f: 'float' }, layers: [{ states: { a: 'A', b: 'B' }, transitions: [{ from: 'a', to: 'b', trigger: 'f' }] }] }, skel, clips), /not a trigger/);
   assert.throws(() => compileGraph({ layers: [{ states: { a: 'A' } }], events: [{ clip: 'A', time: 5, name: 'late' }] }, skel, clips), /outside clip/);
 });
+
+test('a speed parameter that is no number for one update leaves the state where it was', () => {
+  for (const bad of [NaN, Infinity, -Infinity]) {
+    const { gi, step, pose } = run({ params: { pace: 'float' }, layers: [{ states: { walk: { motion: 'A', speed: 'pace' } } }] });
+    const pace = gi.graph.param('pace');
+    gi.params[pace] = 1;
+    step(0.25);
+    const phase = gi.layers[0].phase;
+    gi.params[pace] = bad;
+    step(0);
+    step(0.25);
+    assert.equal(gi.layers[0].phase, phase, `${bad}: held while the value is wrong`);
+    gi.params[pace] = 1;
+    step(0.25);
+    assert.equal(gi.layers[0].phase, 0.5, `${bad}: runs on`);
+    assert.ok(Array.from(pose.r).every(Number.isFinite), `${bad}`);
+  }
+});
