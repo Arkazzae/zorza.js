@@ -139,9 +139,11 @@ class SharedShadows {
     }
     endLoad(this.r.cache);
     const next = this.tried = table.next, customNext = this.customTried = table.customNext;
-    // Only what was made is passed over from then on: a failed request is made again with the next new kind.
-    return Promise.all(jobs).then(() => {
+    // A cached rejection may still be here when a new kind arrives. Wait for its neighbours too:
+    // fillShadowDepth installs every ready pipeline, leaving a gap for the failed one.
+    return Promise.allSettled(jobs).then((results) => {
       fillShadowDepth(sp);
+      for (const result of results) if (result.status === 'rejected') throw result.reason;
       this.words = next;
       this.customWords = customNext;
     });

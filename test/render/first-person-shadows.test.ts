@@ -8,6 +8,7 @@ import { createFirstPersonLayer } from '../../src/first-person/index.ts';
 import { moveShadow } from '../../src/scene/shadow-slots.ts';
 import { LIGHT_FLOATS, L_INFO } from '../../src/render/lights.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { until } from '../support/until.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 const triangle = (name: string) => buildMesh({ name, positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2] });
@@ -20,7 +21,7 @@ interface Frame {
 }
 
 /** `early` sees the device before the engine does: its first pipelines are made while the engine starts. */
-async function rig(early?: (device: GPUDevice) => void) {
+async function rig(early?: (device: GPUDevice) => void, onError?: (message: string) => void) {
   const fake = installFakeWebGpu();
   if (early !== undefined) {
     const gpu = navigator.gpu, ask = gpu.requestAdapter.bind(gpu);
@@ -30,7 +31,7 @@ async function rig(early?: (device: GPUDevice) => void) {
       return adapter;
     };
   }
-  const engine = await createEngine(fake.canvas, { backend: 'webgpu', fixedDt: 1 / 60 });
+  const engine = await createEngine(fake.canvas, { backend: 'webgpu', fixedDt: 1 / 60, onError });
   const device = fake.device() as unknown as GPUDevice, create = device.createCommandEncoder.bind(device);
   const seen: Frame = { passes: [], records: [] };
   device.createCommandEncoder = (...args) => {
@@ -335,6 +336,75 @@ test('a scene with no light that casts gets pipelines that read the layer\'s map
     assert.equal(r.engine.stats.lateCompiles, 0);
   } finally { r.close(); }
 });
+
+async function rejectedCaster(backend: 'webgpu' | 'webgl2') {
+  const errors: string[] = [];
+  const onError = (message: string): void => { errors.push(message); };
+  if (backend === 'webgl2') {
+    const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] }), gl = fake.gl;
+    const engine = await createEngine(new FakeCanvas(gl, 64, 48).canvas, { backend, fixedDt: 1 / 60, onError });
+    const rejected = new WeakSet<WebGLShader>();
+    gl.shaderSource = (shader, source) => {
+      if (source.includes('shadowViewProj') && source.includes('hook bent')) rejected.add(shader);
+    };
+    gl.getShaderParameter = (shader) => !rejected.has(shader);
+    gl.getShaderInfoLog = () => 'bad caster';
+    const draws = (): number => fake.named('uniformMatrix4fv').filter(([, u]) => (u as { uniform: string }).uniform === 'shadowViewProj').length;
+    return { engine, fake, errors, draws, clear: () => { fake.calls.length = 0; }, close: () => engine.destroy() };
+  }
+  const r = await rig((device) => {
+    const make = device.createRenderPipelineAsync.bind(device);
+    device.createRenderPipelineAsync = async (d) => {
+      if (d.label === 'shadow.depth.static.opaque.hook-bent') throw new Error('bad caster');
+      return make(d);
+    };
+  }, onError);
+  const draws = (): number => r.seen.passes.filter((p) => p === 'first person shadow map ×1').length;
+  return { ...r, errors, draws, clear: () => { r.seen.passes.length = 0; } };
+}
+
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: a rejected depth pipeline leaves a later edit free to cast into the layer`, async () => {
+    const r = await rejectedCaster(backend);
+    try {
+      // Nothing casts into the world, so the layer alone asks for the hooks' depth pipelines.
+      const hooks = ['bent', 'lifted'].map((name, i) => ({
+        name, castShadows: true, maxDisplacement: 0.02,
+        wgsl: `fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, 0.0${i + 1}, 0.0), v.normal, v.tangent); }`,
+      }));
+      const scene = await r.engine.createScene({
+        meshes: [triangle('hand')], materials: [{}],
+        lights: [{ name: 'lamp', kind: 'point', position: [0, 2, 0], range: 8, intensity: 4 }],
+      }, { editable: true, hooks });
+      const camera = r.engine.createCamera();
+      lookAt(camera, 0, 0, 0, 0, 0, -1);
+      const layer = await createFirstPersonLayer(scene, { visibility: 2, fovY: 0.8, shadows: {} });
+      layer.shadowLights = [scene.lights.lamp];
+      const frame = (): void => {
+        r.clear();
+        r.engine.frame(scene, camera, (time += 16));
+      };
+      const add = async (hook: string): Promise<void> => {
+        const edit = scene.edit(), material = edit.addMaterials([{ hook }]);
+        const done = edit.commit();
+        done.catch(() => {});
+        assert.ok(await until(() => edit.state === 'published' || edit.state === 'failed', frame));
+        await done;
+        scene.add('hand', { visibility: 2, materials: [material], position: [0, -0.2, -0.6] });
+        frame();
+        await new Promise((resume) => setImmediate(resume));
+        frame();
+      };
+      await add('bent');
+      assert.match(r.errors[0] ?? '', /bad caster/);
+      assert.equal(r.draws(), 0);
+      await add('lifted');
+      assert.equal(r.draws(), 1);
+      assert.equal(r.engine.stats.lateCompiles, 0);
+      assert.deepEqual(r.fake.misuse, []);
+    } finally { r.close(); }
+  });
+}
 
 test('the last layer with shadows may go at any moment of the next one\'s making', async () => {
   for (const backend of ['webgpu', 'webgl2'] as const) {
