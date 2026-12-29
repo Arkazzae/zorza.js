@@ -1206,3 +1206,32 @@ test('the textures a material\'s hook samples are its references: counted, held 
   assert.deepEqual(release(l, { textures: [2] }, null, ctx).textures, [2]);
   assert.deepEqual(mapMaterialTextures(hooked, (i) => i + 10).hookTextures, { noise: 10, mask: 11 });
 });
+
+test('a list of statics too long for the arguments of one call commits and publishes', async (t) => {
+  holdEditTimer(t);
+  const r = rig();
+  const e = r.editor.edit();
+  e.addStatics(Array.from({ length: 200_000 }, () => ({ mesh: 0 })));
+  const done = e.commit();
+  await prepareAndPublish(r, 'p');
+  await done;
+  assert.equal(r.editor.published.statics.size, 200_000);
+  r.editor.edit().abort();
+});
+
+test('a commit that throws rejects and leaves a failed edit; the scene takes the next edit and a retry publishes', async (t) => {
+  holdEditTimer(t);
+  let broken = true;
+  const r = rig([], createEditQueue(), { checks: { settle() { if (broken) throw new Error('thrown on purpose'); } } });
+  const e = r.editor.edit();
+  e.addMeshes([mesh('wall', [0], { secondaryUv: new Uint8Array(0) })]);
+  await assert.rejects(e.commit(), /thrown on purpose/);
+  assert.equal(e.state, 'failed');
+  r.editor.edit().abort();
+  await assert.rejects(e.commit(), /thrown on purpose/);
+  broken = false;
+  const done = e.commit();
+  await prepareAndPublish(r, 'p');
+  await done;
+  assert.equal(e.state, 'published');
+});

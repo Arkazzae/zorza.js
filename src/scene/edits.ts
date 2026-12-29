@@ -390,6 +390,8 @@ interface EditRecord {
   readonly id: number;
   readonly editor: EditorState;
   state: EditState;
+  /** settleAdded() has run, so a retry of a failed edit does not run it again. */
+  settled: boolean;
   readonly ops: Op[];
   /** Reservations: [base, end) of each kind (end follows the editor's counters while the edit is open). */
   readonly base: Counters;
@@ -416,7 +418,7 @@ function openEdit(ed: EditorState): SceneEdit {
   if (ed.destroyed) fail('edit: the scene was destroyed');
   if (ed.open !== null) fail(`edit: edit ${ed.open.id} of this scene is still open; commit or abort it first`);
   const r: EditRecord = {
-    id: ++ed.ids, editor: ed, state: 'open', ops: [], base: { ...ed.next }, end: null, working: projected(ed), grown: new Set(),
+    id: ++ed.ids, editor: ed, state: 'open', settled: false, ops: [], base: { ...ed.next }, end: null, working: projected(ed), grown: new Set(),
     budgetMs: 4, followed: null, plan: null, next: null, report: null, prepared: undefined, resolve: null, reject: null,
   };
   ed.open = r;
@@ -600,13 +602,18 @@ function unreserve(ed: EditorState, r: EditRecord): void {
 // ---------------------------------------------------------------------------
 // Commit, the queue and publication
 
+/** One by one: push(...list) puts every element on the stack, which 125,000 of them overflow (WebKit: 65,536). */
+function append<T>(to: T[] | undefined, list: readonly T[]): void {
+  if (to !== undefined) for (const item of list) to.push(item);
+}
+
 /** Hands the meshes and materials the edit adds to the checks' settle(), and keeps what it leaves of them. */
 function settleAdded(r: EditRecord): void {
   const ed = r.editor, meshes = new Map<number, MeshDesc>(), materials = new Map<number, MaterialDesc>(), statics: EditStaticDesc[] = [];
   for (const o of r.ops) {
     if (o.op === 'addMeshes') o.descs.forEach((d, k) => meshes.set(o.first + k, d));
     else if (o.op === 'addMaterials') o.descs.forEach((d, k) => materials.set(o.first + k, d));
-    else if (o.op === 'addStatics') statics.push(...o.descs);
+    else if (o.op === 'addStatics') append(statics, o.descs);
   }
   if (![...meshes.values()].some(m => m.secondaryUv !== undefined)) return;
   ed.checks?.settle?.(meshes, materials, statics, i => materials.get(i) ?? ed.published.materials[i]?.desc);
@@ -623,11 +630,20 @@ function commit(r: EditRecord, options: CommitOptions | undefined): Promise<Edit
   if (!(typeof budgetMs === 'number' && Number.isFinite(budgetMs) && budgetMs > 0)) fail(`commit: budgetMs ${String(budgetMs)} is not a positive number of milliseconds`);
   if (ed.destroyed) return Promise.reject(new EngineError(`commit: edit ${r.id}: the scene was destroyed`));
   if (r.state === 'open') {
-    settleAdded(r);
     ed.open = null;
     r.working = null;
     r.end = { ...ed.next };
     if (!ed.reserved.includes(r)) ed.reserved.push(r);
+  }
+  // Closed first: what throws from here leaves a failed edit, never an open one that refuses the scene's next edit.
+  if (!r.settled) {
+    try {
+      settleAdded(r);
+    } catch (e) {
+      r.state = 'failed';
+      return Promise.reject(e);
+    }
+    r.settled = true;
   }
   r.budgetMs = budgetMs;
   r.state = 'queued';
@@ -824,10 +840,10 @@ function replay(ed: EditorState, r: EditRecord, l: EditLedger, live: LiveCounts 
   const ctx: LedgerContext = { whyDead: (kind, i) => whyDead(ed, kind, i), textureSize: ed.textureSize ?? undefined };
   for (const o of r.ops) {
     switch (o.op) {
-      case 'addMeshes': addMeshes(l, o.first, o.descs, o.owners, ctx); acc?.meshes.push(...o.descs); break;
-      case 'addTextures': addTextures(l, o.first, o.descs, o.owners, ctx); acc?.textures.push(...o.descs); break;
-      case 'addMaterials': addMaterials(l, o.first, o.descs, o.owners, ctx); acc?.materials.push(...o.descs); break;
-      case 'addStatics': addStatics(l, o.first, o.descs, ctx); acc?.statics.push(...o.descs); break;
+      case 'addMeshes': addMeshes(l, o.first, o.descs, o.owners, ctx); append(acc?.meshes, o.descs); break;
+      case 'addTextures': addTextures(l, o.first, o.descs, o.owners, ctx); append(acc?.textures, o.descs); break;
+      case 'addMaterials': addMaterials(l, o.first, o.descs, o.owners, ctx); append(acc?.materials, o.descs); break;
+      case 'addStatics': addStatics(l, o.first, o.descs, ctx); append(acc?.statics, o.descs); break;
       case 'replaceMesh':
         replaceMesh(l, o.index, o.desc, ctx);
         if (acc !== null) {

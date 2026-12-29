@@ -29,7 +29,7 @@ export { initSceneEdits } from './edit-build.ts';
 import { createEditSlicer } from './edit-slice.ts';
 import { leaveSceneLine, prepareInLine } from './scene-line.ts';
 import { adoptScope, createMemory, release, releaseScope, type GpuMemory } from '../gpu/resources.ts';
-import { copyArenaFree, freeRange, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
+import { copyArenaFree, freeRange, refill, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
 import { buildMeshArena, type MeshArena } from './meshes.ts';
 import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from './sort.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
@@ -244,8 +244,8 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes, hooks: readonly (H
     if (h.vertex) releasePageStreams(scene.mem, scene.dynamicResources.hookStreams, slot);
   }
   const t = m.tables, a = scene.arena as Mutable<MeshArena<GPUBuffer>>, base = a.submeshCount.length;
-  edits.arenaFree.meshes.splice(0, edits.arenaFree.meshes.length, ...m.free.meshes);
-  edits.arenaFree.rows.splice(0, edits.arenaFree.rows.length, ...m.free.rows);
+  refill(edits.arenaFree.meshes, m.free.meshes);
+  refill(edits.arenaFree.rows, m.free.rows);
   if (m.arena !== scene.arena) {
     // The prepared arena's arrays (added meshes, a statics edit's merged meshes and late uploads), installed in place:
     // everything that holds the arena or its geometry table reads them.
@@ -610,8 +610,8 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
       }
     });
     if (edits !== null) {
-      edits.freeMaterialSlots.splice(0, edits.freeMaterialSlots.length, ...m.free);
-      edits.freeGroups.splice(0, edits.freeGroups.length, ...m.freeGroups);
+      refill(edits.freeMaterialSlots, m.free);
+      refill(edits.freeGroups, m.freeGroups);
     }
   }
   if (prepared.targetBits !== null) noteEditedStatics(scene.dynamic, prepared.targetBits);

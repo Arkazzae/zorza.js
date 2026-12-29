@@ -315,7 +315,7 @@ export function createMeshPicker(content: PickContentSource, options?: PickOptio
     if (pick === true || pick === 'posed') keys.push(i);
     else if (pick !== undefined && pick !== false) fail(`pick: mesh ${i} (${content.meshes[i].name}): pick is true, false or 'posed'`);
   }
-  if (options !== undefined) keys.push(...options.meshes);
+  if (options !== undefined) for (const key of options.meshes) keys.push(key);
   let bytes = 0;
   for (const key of keys) {
     let i: number;

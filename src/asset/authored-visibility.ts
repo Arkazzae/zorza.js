@@ -162,7 +162,7 @@ export function addAuthoredModel(
       const e = stack.pop()!;
       below.push(e);
       const own = e.instances.filter((part) => part.alive), light = e.light?.alive ? e.light : undefined;
-      parts.push(...own);
+      for (const part of own) parts.push(part); // not spread: one node's instances can be past a call's arguments
       if (light) lights.push(light);
       // The root comes first; handles that share a node share where it is.
       entries.push({

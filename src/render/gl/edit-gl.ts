@@ -28,7 +28,7 @@ import { fail } from '../../core/assert.ts';
 import { adoptScope, createMemory, release, releaseScope, type GlBuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { createGlBuffer } from '../../gpu/resources-gl.ts';
 import type { EditPlan } from '../../scene-contract/edit-plan.ts';
-import type { ArenaFree } from '../arena-pages.ts';
+import { refill, type ArenaFree } from '../arena-pages.ts';
 import { resolveMaterial, resolveTexture, type ResolvedContent, type ResolvedMaterial, type ResolvedStatic, type ResolvedTexture } from '../content-defaults.ts';
 import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import { fitGlStaticBounds } from './static-plan.ts';
@@ -878,8 +878,8 @@ function publishGlMaterials(scene: GlRenderScene, edits: GlEdits, m: GlPreparedM
     edits.materialSlot[plan.addMaterials.first + k] = i;
     edits.groupUsers[g]++;
   });
-  edits.freeMaterialSlots.splice(0, edits.freeMaterialSlots.length, ...m.free);
-  edits.freeGroups.splice(0, edits.freeGroups.length, ...m.freeGroups);
+  refill(edits.freeMaterialSlots, m.free);
+  refill(edits.freeGroups, m.freeGroups);
 }
 
 function publishGlMeshes(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMeshes, gl: WebGL2RenderingContext): void {
@@ -887,8 +887,8 @@ function publishGlMeshes(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMesh
   edits.indexPools.splice(0, 2, ...m.indexPools);
   // The ranges it gave back, free from now on: no draw after this point reads them.
   for (const h of m.held) freeRegion((h.vertex ? edits.vertexPools : edits.indexPools)[h.pool], h.offset, h.size);
-  edits.arenaFree.meshes.splice(0, edits.arenaFree.meshes.length, ...m.free.meshes);
-  edits.arenaFree.rows.splice(0, edits.arenaFree.rows.length, ...m.free.rows);
+  refill(edits.arenaFree.meshes, m.free.meshes);
+  refill(edits.arenaFree.rows, m.free.rows);
   const a = scene.arena as { -readonly [K in keyof MeshArena<GlBuffer>]: MeshArena<GlBuffer>[K] }, base = a.submeshCount.length;
   // A larger buffer: the old one freed, and the vertex arrays dropped, which the next draw makes again on the new one.
   const grew = m.vertexBuffers.some((b) => b !== null) || m.indexBuffers.some((b) => b !== null);
