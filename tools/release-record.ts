@@ -21,6 +21,7 @@ import { dirname, join, posix, resolve } from 'node:path';
 import { run } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import ts from 'typescript';
 import { planGpuPass } from './gpu-pass-cases.ts';
 import { gpuErrorReport } from './shot-errors.ts';
 
@@ -282,12 +283,20 @@ export function startupLines(before: Startup, ceilings: Startup, measured: Start
 
 /** For each entry of the package, the first page of the docs with a code block that imports it. */
 export function exampleLines(entries: readonly string[], pages: readonly { path: string; text: string }[]): string[] {
+  const first = new Map<string, string>();
+  for (const page of pages) {
+    for (const block of page.text.matchAll(/^```(?:ts|js|tsx|html)\b[^\n]*\n([\s\S]*?)^```/gm)) {
+      // The worker entries install themselves with a side-effect import. Comments that show an import do not count.
+      for (const { fileName } of ts.preProcessFile(block[1], true, true).importedFiles) {
+        if (!first.has(fileName)) first.set(fileName, page.path);
+      }
+    }
+  }
   const without: string[] = [];
   const rows = entries.map((entry) => {
-    const imports = new RegExp(`from '${entry}'|import\\('${entry}'\\)`);
-    const page = pages.find(p => [...p.text.matchAll(/^```(?:ts|js|tsx|html)\b[^\n]*\n([\s\S]*?)^```/gm)].some(block => imports.test(block[1])));
+    const page = first.get(entry);
     if (!page) without.push(entry);
-    return `| \`${entry}\` | ${page ? `[${posix.basename(page.path, '.md')}](${posix.relative(posix.dirname(RECORD), page.path)})` : 'none'} |`;
+    return `| \`${entry}\` | ${page ? `[${posix.basename(page, '.md')}](${posix.relative(posix.dirname(RECORD), page)})` : 'none'} |`;
   });
   return [
     `${entries.length - without.length} of ${entries.length} entries have a code example in the reference or a guide.`
