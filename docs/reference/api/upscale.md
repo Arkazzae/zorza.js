@@ -51,6 +51,8 @@ A material that shows a view target has this without being told. Set `reactive: 
 
 Surfaces that write no depth are not covered: blended, additive and glass materials, and particles. Nor are a vertex hook's surfaces and material shaders. Without an upscaler `reactive` does nothing.
 
+Below a render scale of 1, water or a blended surface that moves fast can leave a faint trail for two or three frames.
+
 ## Camera views
 
 `Engine.frameViews` upscales every canvas view that has no `temporalScale` of its own, at `PostSettings.renderScale` of the view's rectangle, each with a history of its own. `list.cut(i)`, `list.setMask(i, mask)` and a resize of one view leave the other views' histories as they are. Set `upscale: false` on a view that needs its exact pixels, such as a map or a HUD.
