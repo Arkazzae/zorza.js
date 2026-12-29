@@ -418,6 +418,8 @@ Two options choose where and how a set is drawn:
 
 `set.mask` and `set.onTop` may be changed.
 
+Three more options, `hook`, `hookParams` and `user`, let a [vertex hook move the set](shaders-and-hooks.md#point-and-line-hooks) on the GPU.
+
 - Sizes are in output pixels whatever the render scale, and an edge keeps the share of each pixel it covers, so a thin line keeps its weight.
 - Sets test depth against the scene's surfaces. A set whose `color` and `colors` alphas are all 1 is opaque: it draws after the opaque and alpha-tested surfaces and writes depth. Any lower alpha makes it translucent: it draws premultiplied after the opaque sets, without writing depth, and before the blended surfaces. Turn `joins` off on a translucent strip, whose joins would blend twice.
 - A segment that crosses the near plane draws only its part in front of the camera.

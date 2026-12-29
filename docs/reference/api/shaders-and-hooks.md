@@ -147,6 +147,28 @@ The limits:
 - They take no parameter floats, binding or texture unit: they lie in the material table, after its last region. That region costs 480 bytes a material slot, only in a scene with such a hook.
 - [Point and line hooks](#point-and-line-hooks) do not read them yet.
 
+### Point and line hooks
+
+A set of [`scene.createLines`](scene.md#points-and-lines) can run a hook's `fn vertex`, which moves each point, segment end and strip vertex on the GPU. Name the hook in `SceneOptions.lineHooks`, then in the options of the set:
+
+```ts
+const sway = {
+  name: 'sway', maxDisplacement: 0.2, params: { speed: 'f32' },
+  wgsl: `fn vertex(v: VertexHookIn) -> VertexHookOut {
+    let x = 0.2 * sin(v.time * v.params.speed + v.position.y);
+    return VertexHookOut(v.position + vec3f(x, 0.0, 0.0), v.normal, v.tangent);
+  }`,
+} as const;
+const scene = await engine.createScene(content, { lines: true, hooks: [sway], lineHooks: ['sway'] });
+const reeds = scene.createLines(desc, { hook: 'sway', hookParams: { speed: 2 } });
+reeds.hook!.setParam('speed', 3);
+```
+
+- The hook works in the set's model space, before its world matrix. Sizes stay in output pixels.
+- `v.normal`, `v.tangent` and `v.uv` are 0. `v.user` belongs to the set: `user` in its options, then `set.hook.setUser(x, y, z)`. Neither setter allocates.
+- `createScene` refuses a line hook without `fn vertex`. It also refuses one with `fn surface`, `surfaceFrame`, attributes, instance fields, textures or shared values.
+- A hooked set cannot be `pickable`, because picking reads the positions you gave.
+
 ### Compact attribute formats
 
 From 0.9.0 an attribute's `format` says how its stream is stored on the GPU. The hook reads `f32` to `vec4f` as with `float32`:
