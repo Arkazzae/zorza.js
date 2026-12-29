@@ -79,7 +79,7 @@ export async function webgpuWater(r: Renderer, scene: RenderScene, set: WaterSet
     { binding: 0, visibility: VERTEX | FRAGMENT, buffer: { type: 'uniform' } },
     { binding: 5, visibility: VERTEX | FRAGMENT, buffer: { type: 'uniform' } },
   ]);
-  const depthOnly = flat === null ? null : await renderPipeline(cache, `water.depth${fog}`, {
+  const depthOnly = flat === null ? null : await renderPipeline(cache, `water.depth.${DEPTH_FORMAT}.1${fog}`, {
     layout: pipelineLayout(cache, 'water.depth', [flat]),
     vertex: { module, entryPoint: 'vs_water', buffers: [{ arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] }] },
     fragment: { module, entryPoint: 'fs_water_depth', targets: [] },

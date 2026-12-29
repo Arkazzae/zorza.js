@@ -42,7 +42,8 @@ The fields, their ranges and defaults are in the [water reference](../reference/
 - **Reflections.** A reflected ray searches the screen first, then the [mirror view](../reference/api/water.md#what-a-water-reflects) the water names, then the sky colour or the scene's environment.
 - **Cheaper water.** `reflections: false` skips the screen search.
 - **Ordering.** Waters are drawn after the opaque surfaces and before volumes, glass and blended surfaces. The water reflects and refracts none of those.
-- **Depth.** The surface writes depth, except on the `low` tier of WebGPU.
+- **Depth.** The surface writes depth. What lies under it and is drawn later does not cover it.
+- **Fog.** A water in a fogged scene fades to the fog colour as the ground beside it does.
 - **Under water.** A camera below a surface sees what lies behind it absorbed and tinted; the surface is not drawn from below.
 - **Flat.** The surface is a horizontal polygon. It draws no waterfall or displaced wave.
 

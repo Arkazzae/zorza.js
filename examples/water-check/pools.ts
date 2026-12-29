@@ -4,6 +4,7 @@
 // waters are checked on the same scene.
 import { createEngine, lookAt, type Camera, type CameraView } from '../../src/index.ts';
 import { createWaters } from '../../src/water/index.ts';
+import { createOcclusionCulling } from '../../src/occlusion/index.ts';
 import { reflectCamera } from '../../src/materials/reflection.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, diffImages, harness, readCanvas } from '../lifecycle/harness.ts';
@@ -85,6 +86,16 @@ export async function pools(backend: 'webgpu' | 'webgl2', tier: 'low' | 'medium'
     check(label('hidden waters leave the dry picture, shown ones return to the same'),
       diffImages(wet, again, W, 1).pixels === 0 && diffImages(wet, dry, W, 4).pixels > 2000,
       { returned: diffImages(wet, again, W, 1).pixels, covered: diffImages(wet, dry, W, 4).pixels });
+
+    // Occlusion culling draws the main pass in the engine's place: the same picture, waters included.
+    if (backend === 'webgpu') {
+      const culling = await createOcclusionCulling(scene);
+      shot(); shot();
+      const culled = shot();
+      check(label('the same picture with occlusion culling'), diffImages(wet, culled, W, 1).pixels === 0, { differing: diffImages(wet, culled, W, 1).pixels });
+      culling.remove();
+      shot();
+    }
 
     // Pool A mirrors: its far end the wall on the screen, its middle the lamp that only the mirror view holds.
     const lampAt: Vec = [-2.75, HEIGHT_A, 0], wallAt: Vec = [-2.75, HEIGHT_A, -1.55];

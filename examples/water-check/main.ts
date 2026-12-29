@@ -9,6 +9,7 @@ import { W, H, panel, ppm } from '../weather-check/shared.ts';
 import { refraction, waves } from './optics.ts';
 import { waterTaa } from './taa.ts';
 import { pools } from './pools.ts';
+import { surfaces } from './surfaces.ts';
 import { bench } from './bench.ts';
 
 const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -240,9 +241,10 @@ async function main(): Promise<void> {
     tick();
     return;
   }
-  if (new URLSearchParams(location.search).get('only') === 'pools') {
+  const only = new URLSearchParams(location.search).get('only');
+  if (only === 'pools' || only === 'surfaces') {
     harness.stats.backend = backend; harness.stats.checks = checks;
-    for (const tier of ['medium', 'low'] as const) await pools(backend, tier);
+    for (const tier of ['medium', 'low'] as const) await (only === 'pools' ? pools : surfaces)(backend, tier);
     finishChecks();
     const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };
     tick();
@@ -253,6 +255,7 @@ async function main(): Promise<void> {
   await waterTaa(backend);
   await march();
   for (const tier of ['medium', 'low'] as const) await pools(backend, tier);
+  for (const tier of ['medium', 'low'] as const) await surfaces(backend, tier);
   finishChecks();
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };
   tick();
