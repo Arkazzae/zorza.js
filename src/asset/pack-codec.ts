@@ -11,8 +11,13 @@ export const PACK_MAGIC = 0x315a525a; // bytes 'Z' 'R' 'Z' '1' read as a little-
 export const PACK_VERSION = 1;
 export const PACK_HEADER_BYTES = 32;
 export const PACK_SECTION_ALIGN = 8;
-/** No header flags are defined in v1; any set bit is rejected. */
-const PACK_KNOWN_FLAGS = 0;
+/**
+ * Header flag: the stored TOC is a u32 (its JSON's length in bytes) followed by that JSON deflate-raw. Readers before
+ * 0.9.0 know no flag and refuse such a pack by its flags.
+ */
+export const PACK_FLAG_DEFLATE_TOC = 1;
+/** Every header flag this reader knows; any other set bit is rejected. */
+const PACK_KNOWN_FLAGS = PACK_FLAG_DEFLATE_TOC;
 /** Upper bound for the decoded TOC; the TOC holds metadata only, so anything larger is corrupt. */
 export const PACK_MAX_TOC_BYTES = 64 * 1024 * 1024;
 /** Upper bound for one decoded section. */

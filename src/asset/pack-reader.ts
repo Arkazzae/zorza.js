@@ -13,6 +13,7 @@
 // in buffer mode.
 
 import { parseBaseToc, tocFields } from './pack-toc-check.ts';
+import { inflate, unpackToc } from './pack-inflate.ts';
 import { placeMesh } from './place-copies.ts';
 import {
   CLIP_ENCODING_REDUCED_Q16,
@@ -21,6 +22,7 @@ import {
   CLIP_PATH_TEXTURE_SCALE,
   CLIP_PATH_PROPERTY,
   CLIP_PATH_WEIGHTS,
+  PACK_FLAG_DEFLATE_TOC,
   PACK_HEADER_BYTES,
   PackError,
   REDUCED_KIND_CONSTANT,
@@ -62,37 +64,6 @@ import type {
 
 export { PackError } from './pack-format.ts';
 
-// ---------------------------------------------------------------------------
-// Decompression
-
-/** Inflates deflate-raw data into a buffer of exactly `rawLength` bytes. */
-async function inflate(stored: Uint8Array, rawLength: number, what: string): Promise<Uint8Array> {
-  const ds = new DecompressionStream('deflate-raw');
-  const writer = ds.writable.getWriter();
-  const reader = ds.readable.getReader();
-  const writing = writer.write(stored as Uint8Array<ArrayBuffer>).then(() => writer.close());
-  writing.catch(() => {}); // the read side reports the same failure
-  // DEFLATE gives at most 1032 bytes for one, so a claim past twice that reserves no more and fails below.
-  const out = new Uint8Array(Math.min(rawLength, stored.length * 2e3));
-  let pos = 0;
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (pos + value.length > rawLength) throw new PackError(`pack: ${what} inflates to more than ${rawLength} bytes`);
-      out.set(value, pos);
-      pos += value.length;
-    }
-    await writing;
-  } catch (e) {
-    reader.cancel().catch(() => {});
-    if (e instanceof PackError) throw e;
-    throw new PackError(`pack: ${what} is not valid deflate-raw data (${(e as Error).message})`);
-  }
-  if (pos !== rawLength) throw new PackError(`pack: ${what} inflates to ${pos} bytes, expected ${rawLength}`);
-  return out;
-}
-
 function assertLittleEndian(): void {
   if (new Uint8Array(new Uint16Array([1]).buffer)[0] !== 1) {
     throw new PackError('pack: big-endian platforms are not supported (sections are little-endian typed arrays)');
@@ -106,6 +77,7 @@ let optionalFields: typeof import('./pack-toc-authored.ts').optionalFields | und
 
 async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc> {
   if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
+  if (header.flags & PACK_FLAG_DEFLATE_TOC) stored = await unpackToc(stored);
   const toc = parseBaseToc(stored, tocEndOf(header));
   const family = toc.materials.some(m => m.sheen || m.diffuseRoughness || m.iridescence || m.anisotropy || m.bump || (m.occlusion && !(m.ormPacked && (m.roughness ?? m.metallic))));
   if (family || toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => 'placements' in m || m.attributes?.some(a => a.format))) {

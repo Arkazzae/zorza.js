@@ -64,10 +64,10 @@ const PACK_BUDGET_BYTES = 16 * 1024 * 1024;
 export function packUsage(pack: string, inspect: string): string {
   return `usage:
   ${pack} <a.glb> [--node <name>|#<index> …] [--attribute <name> …] [--impostor <grid>x<tile>[:hemisphere]] [--texture-variant <image>=<file.ktx2> …] [b.glb …] --out <file.bin>
-      [--stats] [--order priority|input] [--no-node-animation] [--compress bc|astc|etc2 …] [--astc-block <w>x<h>] [--no-image-fallback]
+      [--stats] [--order priority|input] [--no-node-animation] [--compress bc|astc|etc2 …] [--astc-block <w>x<h>] [--no-image-fallback] [--no-toc-compression]
       [--threads <n>] [--budget-bytes <n>] [--budget-steps <n>] [--library <pack.bin>]
   ${pack} --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--order priority|input] [--no-node-animation]
-      [--compress bc|astc|etc2 …] [--astc-block <w>x<h>] [--no-image-fallback] [--threads <n>] [--budget-bytes <n>] [--budget-steps <n>]
+      [--compress bc|astc|etc2 …] [--astc-block <w>x<h>] [--no-image-fallback] [--no-toc-compression] [--threads <n>] [--budget-bytes <n>] [--budget-steps <n>]
   ${inspect} <file.bin>
   --scene <index> selects a scene of the preceding input (zero-based)
   --authored keeps its node hierarchy, cameras, lights and visibility
@@ -128,6 +128,7 @@ async function main(argv: string[], help: string): Promise<number> {
   let threads = defaultThreads();
   let imageFallback = true;
   let libraryPath: string | null = null;
+  let compressToc = true;
   const budget: { bytes?: number; steps?: number } = {};
   const usage = (msg: string): number => {
     console.error(`pack: ${msg}\n${help}`);
@@ -146,6 +147,7 @@ async function main(argv: string[], help: string): Promise<number> {
     }
     else if (a === '--no-node-animation') nodeAnimation = false;
     else if (a === '--no-image-fallback') imageFallback = false;
+    else if (a === '--no-toc-compression') compressToc = false;
     else if (a === '--budget-bytes' || a === '--budget-steps') {
       const v = argv[++i];
       if (v === undefined || !/^\d+$/.test(v) || !Number.isSafeInteger(Number(v))) return usage(`${a} needs a whole number, got ${v}`);
@@ -276,7 +278,7 @@ async function main(argv: string[], help: string): Promise<number> {
           ...(f.volumes.length > 0 ? { volumes: f.volumes.map(({ path, ...v }) => ({ ...v, file: basename(path), bytes: new Uint8Array(readFileSync(path)) })) } : {}),
         })),
         {
-          order, nodeAnimation, ...(compress.length > 0 ? { compress } : {}), ...(astcBlock === null ? {} : { astcBlock }),
+          order, nodeAnimation, ...(compressToc ? {} : { compressToc }), ...(compress.length > 0 ? { compress } : {}), ...(astcBlock === null ? {} : { astcBlock }),
           ...(imageFallback ? {} : { imageFallback }), codecs: nodeCodecs, encode: encoder.run,
           ...(Object.keys(budget).length > 0 ? { budget } : {}), ...(library === undefined ? {} : { library }),
         },

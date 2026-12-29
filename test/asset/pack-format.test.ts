@@ -74,7 +74,7 @@ test('header round-trips and rejects corruption with clear errors', () => {
   const reencode = (patch: Partial<typeof h>): Uint8Array => encodePackHeader({ ...h, ...patch });
   const otherVersion = PACK_VERSION + 1;
   assert.throws(() => decodePackHeader(reencode({ version: otherVersion })), new RegExp(`unsupported format version ${otherVersion}`));
-  assert.throws(() => decodePackHeader(reencode({ flags: 1 })), /unknown header flags/);
+  assert.throws(() => decodePackHeader(reencode({ flags: 2 })), /unknown header flags/);
   assert.throws(() => decodePackHeader(reencode({ tocOffset: 40 })), /must be 32/);
   assert.throws(() => decodePackHeader(reencode({ tocLength: 0 })), /TOC length 0/);
 });

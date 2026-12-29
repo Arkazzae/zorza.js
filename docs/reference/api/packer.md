@@ -201,6 +201,7 @@ Each input becomes one model, named after the first `extras.name` of the GLB's `
 | --- | --- | --- | --- |
 | `order` | `'priority'` | Section order: `'priority'` puts every model's geometry and skeleton first, then small images and clips, then large images. `'input'` goes model by model. | `--order` |
 | `smallImageBytes` | 262,144 | Bytes: images up to this size load with the geometry. | |
+| `compressToc` | `true` | A table of contents of 4 KiB or more is stored compressed, which readers before 0.9.0 refuse. `false` keeps it as plain JSON. | `--no-toc-compression` |
 | `nodeAnimation` | `true` | `false` packs a model whose clips move plain nodes at rest, as static geometry. | `--no-node-animation` |
 | `compress` | none | Block-compressed variants, with their mip chains, beside each PNG texture: `'bc'`, `'astc'`, `'etc2'` (below). | `--compress bc`, `astc`, `etc2` |
 | `astcBlock` | `[4, 4]` | The footprint of the ASTC variants `'astc'` makes, `[width, height]` in texels, one of ASTC's 14. | `--astc-block` |
@@ -506,7 +507,7 @@ Keep the library open while packs read from it, and do not `release()` it betwee
 - `assets`: per model, its meshes with their vertex, index and byte counts, materials, joints, clips, node animation, selected nodes and texture transforms;
 - `textureVariants`: per texture variant, what was made;
 - `sections`: per section, its kind, raw and stored length and codec;
-- `tocLength` and `totalBytes`: the TOC length and the total.
+- `tocLength`, `tocStoredLength` and `totalBytes`: the TOC's JSON, the bytes it takes in the file, and the total.
 
 The CLI prints the full message of each warning. Production builds return [codes and values](#errors).
 
