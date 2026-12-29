@@ -446,9 +446,10 @@ const orig = new Float64Array(3);
 const rayBest = new Float64Array(1);
 
 /**
- * The ray rayCastArgs casts: origin xyz, direction xyz (any length) and the distance to search, in metres. For
- * per-frame callers inside the engine: a double passed to a call that is not inlined is boxed, so a probe that
- * computes its rays writes them here instead.
+ * The numbers of the next query, for per-frame callers inside the engine: a double passed to a call that is not
+ * inlined is boxed, so a probe that computes its queries writes them here. rayCastArgs reads origin xyz, direction xyz
+ * (any length) and the distance to search; closestPointArgs a point and the distance; overlapAabbArgs a box's
+ * minimum and maximum. Metres.
  */
 export const rayArgs = new Float64Array(7);
 
@@ -616,9 +617,16 @@ export function overlapShape(w: World, cand: Int32Array, s: Shape, position: Arr
 
 /** Colliders whose (tight) boxes overlap the box: their handles to out; returns the count. */
 export function overlapAabb(w: World, cand: Int32Array, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, out: Int32Array | number[], filter: QueryFilterOptions | null = null): number {
+  rayArgs[0] = minX; rayArgs[1] = minY; rayArgs[2] = minZ; rayArgs[3] = maxX; rayArgs[4] = maxY; rayArgs[5] = maxZ;
+  return overlapAabbArgs(w, cand, out, filter);
+}
+
+/** overlapAabb of the box in rayArgs. */
+export function overlapAabbArgs(w: World, cand: Int32Array, out: Int32Array | number[], filter: QueryFilterOptions | null = null): number {
   const f = filter ?? DEFAULT_FILTER, A = w.colliders.aabb;
   useFilter(w, f);
-  queryBox[0] = minX; queryBox[1] = minY; queryBox[2] = minZ; queryBox[3] = maxX; queryBox[4] = maxY; queryBox[5] = maxZ;
+  for (let k = 0; k < 6; k++) queryBox[k] = rayArgs[k];
+  const minX = queryBox[0], minY = queryBox[1], minZ = queryBox[2], maxX = queryBox[3], maxY = queryBox[4], maxZ = queryBox[5];
   const limit = Array.isArray(out) ? Infinity : out.length;
   let n = 0;
   for (let ti = 0; ti < 2; ti++) {
@@ -726,6 +734,13 @@ export function shapeCast(w: World, cand: Int32Array, s: Shape, position: ArrayL
  * inside a convex collider report distance 0 and inside = true.
  */
 export function closestPoint(w: World, cand: Int32Array, x: number, y: number, z: number, maxDistance: number, hit: PointHit, filter: QueryFilterOptions | null = null): boolean {
+  rayArgs[0] = x; rayArgs[1] = y; rayArgs[2] = z; rayArgs[3] = maxDistance;
+  return closestPointArgs(w, cand, hit, filter);
+}
+
+/** closestPoint of the point and distance in rayArgs. */
+export function closestPointArgs(w: World, cand: Int32Array, hit: PointHit, filter: QueryFilterOptions | null = null): boolean {
+  const x = rayArgs[0], y = rayArgs[1], z = rayArgs[2], maxDistance = rayArgs[3];
   const f = filter ?? DEFAULT_FILTER;
   useFilter(w, f);
   hit.hit = false; hit.body = null; hit.collider = 0; hit.inside = false;

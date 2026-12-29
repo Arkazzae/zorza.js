@@ -78,6 +78,10 @@ const WAKING_WIND = 0.5;
 /** Most substeps a fast capsule can ask of one step. */
 const MOST_SUBSTEPS = 32;
 const DEFAULT_FILTER: QueryFilterOptions = { excludeDynamic: true };
+/** A point that moved less than this since it asked the world keeps the answer, m. */
+const KEPT_ANSWER = 0.01;
+/** Steps after which it asks again anyway, so a collider added later is met within half a second. */
+const ASK_AGAIN = 30;
 
 /** A sine of period 1 from two parabolas: gusts need a smooth swing, and the same bits everywhere, not a true sine. */
 function wave(turns: number): number {
@@ -175,6 +179,9 @@ export class Cloth {
   private readonly reach: Float64Array;
   private readonly planes: Float64Array;
   private readonly planed: Uint8Array;
+  /** Where each point last asked the world, and how many steps the answer still holds. */
+  private readonly asked: Float64Array;
+  private readonly fresh: Uint8Array;
   /** Position and quaternion: as set, and as the last step used it. */
   private readonly frame = Float64Array.of(0, 0, 0, 0, 0, 0, 1);
   private readonly applied = Float64Array.of(0, 0, 0, 0, 0, 0, 1);
@@ -244,6 +251,8 @@ export class Cloth {
     this.reach = new Float64Array(n);
     this.planes = new Float64Array(n * 4);
     this.planed = new Uint8Array(n);
+    this.asked = new Float64Array(n * 3);
+    this.fresh = new Uint8Array(n);
 
     const pins = def.pins ?? 'top';
     if (pins === 'top') for (let c = 0; c < this.columns; c++) this.held[c] = 1;
@@ -286,7 +295,11 @@ export class Cloth {
   get object(): Instance | null { return this.drawing?.object ?? null; }
 
   /** Solves a resting cloth again: call it after changing what the cloth lies on. */
-  wake(): void { this.still = 0; this.asleep = false; }
+  wake(): void {
+    this.still = 0;
+    this.asleep = false;
+    this.fresh.fill(0);
+  }
 
   /** Holds a point where it is now. */
   pin(index: number): void {
@@ -468,7 +481,8 @@ export class Cloth {
     for (let i = 0; i < n; i++) dist[i] *= this.maxStretch;
   }
 
-  private bounds(margin: number): Float64Array {
+  /** The box of the points; a margin is added by the caller, since a fraction passed in a call is boxed. */
+  private bounds(): Float64Array {
     const p = this.positions, box = this.box;
     let ax = p[0], ay = p[1], az = p[2], bx = ax, by = ay, bz = az;
     for (let o = 3; o < p.length; o += 3) {
@@ -477,7 +491,7 @@ export class Cloth {
       if (y < ay) ay = y; else if (y > by) by = y;
       if (z < az) az = z; else if (z > bz) bz = z;
     }
-    box[0] = ax - margin; box[1] = ay - margin; box[2] = az - margin; box[3] = bx + margin; box[4] = by + margin; box[5] = bz + margin;
+    box[0] = ax; box[1] = ay; box[2] = az; box[3] = bx; box[4] = by; box[5] = bz;
     return box;
   }
 
@@ -502,7 +516,7 @@ export class Cloth {
     }
     const p = this.positions, v = this.velocity, capsules = world.capsules, near = world.near;
     // A collider that moves wakes what it reaches, and a fast one asks for shorter substeps.
-    const box = this.bounds(this.thickness);
+    const box = this.bounds(), margin = this.thickness + 0.25;
     let touching = 0, moved = false, substeps = world.substeps;
     for (let k = 0; k < capsules.length; k++) {
       const c = capsules[k], now = c.now, before = c.before, r = c.radius;
@@ -510,7 +524,7 @@ export class Cloth {
       for (let axis = 0; axis < 3 && !apart; axis++) {
         const lo = Math.min(now[axis], now[axis + 3], before[axis], before[axis + 3]) - r;
         const hi = Math.max(now[axis], now[axis + 3], before[axis], before[axis + 3]) + r;
-        apart = lo > box[axis + 3] + 0.25 || hi < box[axis] - 0.25;
+        apart = lo > box[axis + 3] + margin || hi < box[axis] - margin;
       }
       if (apart) continue;
       near[touching++] = k;
@@ -691,21 +705,44 @@ export class Cloth {
     const H = world.timestep, ray = world.ray, close = world.close, filter = world.filter;
     let fastest = 0;
     for (let o = 0; o < p.length; o += 3) fastest = Math.max(fastest, v[o] * v[o] + v[o + 1] * v[o + 1] + v[o + 2] * v[o + 2]);
-    const box = this.bounds(this.thickness + Math.sqrt(fastest) * H + 0.05);
-    if (physics.overlapAabb(box[0], box[1], box[2], box[3], box[4], box[5], world.overlapped, filter) === 0) {
+    const box = this.bounds(), margin = this.thickness + Math.sqrt(fastest) * H + 0.05;
+    const args = physics._args;
+    for (let k = 0; k < 3; k++) { args[k] = box[k] - margin; args[k + 3] = box[k + 3] + margin; }
+    if (physics._overlapAabb(world.overlapped, filter) === 0) {
       planed.fill(0);
+      this.fresh.fill(0);
       return;
     }
+    // A door or a lift moves under points that stand still: beside one, every point asks every step.
+    const still = physics._overlapAabb(world.overlapped, world.movers) === 0;
+    const asked = this.asked, fresh = this.fresh;
     for (let i = 0; i < this.held.length; i++) {
       if (this.held[i] === 1) continue;
       const o = i * 3, q = i * 4;
       const x = p[o], y = p[o + 1], z = p[o + 2], vx = v[o], vy = v[o + 1], vz = v[o + 2];
+      if (fresh[i] > 0 && still) {
+        const ax = x - asked[o], ay = y - asked[o + 1], az = z - asked[o + 2];
+        if (ax * ax + ay * ay + az * az < KEPT_ANSWER * KEPT_ANSWER) {
+          fresh[i]--;
+          continue;
+        }
+      }
+      asked[o] = x; asked[o + 1] = y; asked[o + 2] = z;
+      // Spread over the steps, so the points of a resting cloth do not all ask again in one.
+      fresh[i] = ASK_AGAIN - (i & 7);
       const travel = Math.sqrt(vx * vx + vy * vy + vz * vz) * H;
       let nx = 0, ny = 0, nz = 0, sx = 0, sy = 0, sz = 0;
-      if (travel > this.thickness && physics.rayCast(x, y, z, vx, vy, vz, travel + this.thickness, ray, filter) && ray.distance > 0) {
+      // The ray and the point search both start at the point.
+      args[0] = x; args[1] = y; args[2] = z; args[3] = vx; args[4] = vy; args[5] = vz; args[6] = travel + this.thickness;
+      if (travel > this.thickness && physics._rayCast(ray, filter) && ray.distance > 0) {
         nx = ray.normal[0]; ny = ray.normal[1]; nz = ray.normal[2];
         sx = ray.point[0]; sy = ray.point[1]; sz = ray.point[2];
-      } else if (physics.closestPoint(x, y, z, this.thickness + travel + 0.02, close, filter)) {
+      } else {
+        args[3] = this.thickness + travel + 0.02;
+        if (!physics._closestPoint(close, filter)) {
+          planed[i] = 0;
+          continue;
+        }
         // Inside a solid the query has no direction: the plane of the step before still says which way is out.
         if (close.inside && close.distance === 0) continue;
         sx = close.point[0]; sy = close.point[1]; sz = close.point[2];
@@ -713,9 +750,6 @@ export class Cloth {
         const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
         if (!(l > 1e-9)) continue;
         nx /= l; ny /= l; nz /= l;
-      } else {
-        planed[i] = 0;
-        continue;
       }
       planes[q] = nx; planes[q + 1] = ny; planes[q + 2] = nz; planes[q + 3] = nx * sx + ny * sy + nz * sz + this.thickness;
       planed[i] = 1;
@@ -749,7 +783,9 @@ export class Cloth {
       const d2 = dx * dx + dy * dy + dz * dz;
       // A shorter way than the kept distance cannot cross a wall the point was that far from.
       if (d2 <= this.thickness * this.thickness * 0.25) continue;
-      if (!physics.rayCast(from[o], from[o + 1], from[o + 2], dx, dy, dz, Math.sqrt(d2), ray, world.filter) || !(ray.distance > 0)) continue;
+      const args = physics._args;
+      args[0] = from[o]; args[1] = from[o + 1]; args[2] = from[o + 2]; args[3] = dx; args[4] = dy; args[5] = dz; args[6] = Math.sqrt(d2);
+      if (!physics._rayCast(ray, world.filter) || !(ray.distance > 0)) continue;
       const nx = ray.normal[0], ny = ray.normal[1], nz = ray.normal[2], t = this.thickness;
       p[o] = ray.point[0] + nx * t; p[o + 1] = ray.point[1] + ny * t; p[o + 2] = ray.point[2] + nz * t;
       const into = v[o] * nx + v[o + 1] * ny + v[o + 2] * nz;
@@ -784,6 +820,8 @@ export class ClothWorld {
   readonly phase = new Float64Array(3);
   /** @internal */ readonly physics: World | null;
   /** @internal */ readonly filter: QueryFilterOptions;
+  /** @internal The same colliders without the static ones: those that may move under a resting point. */
+  readonly movers: QueryFilterOptions;
   /** @internal Records the queries fill; their shape is that of RayHit and PointHit. */
   readonly ray: RayHit = { hit: false, collider: 0, body: null, distance: 0, point: new Float64Array(3), normal: new Float64Array(3), triangle: -1 };
   /** @internal */ readonly close: PointHit = { hit: false, collider: 0, body: null, distance: 0, point: new Float64Array(3), normal: new Float64Array(3), inside: false };
@@ -808,6 +846,9 @@ export class ClothWorld {
     }
     this.physics = options.world ?? null;
     this.filter = options.filter ?? DEFAULT_FILTER;
+    // Field by field: a QueryFilter's mask is a getter, which a spread would drop.
+    const { mask, excludeBody, excludeBody2, includeSensors, excludeDynamic } = this.filter;
+    this.movers = { mask: mask ?? 0xffffffff, excludeBody, excludeBody2, includeSensors, excludeDynamic, excludeStatic: true };
     const wind = vector(options.wind, 0, 0, 0, 'createClothWorld: wind');
     this.setWind(wind[0], wind[1], wind[2]);
   }
