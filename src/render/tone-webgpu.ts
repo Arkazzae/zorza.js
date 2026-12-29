@@ -9,7 +9,7 @@ import { fail } from '../core/assert.ts';
 import {
   beginLoad, bindGroupLayout, endLoad, issueChecked, pipelineLayout, renderPipeline, shaderModule, type PipelineCache,
 } from '../gpu/pipeline-cache.ts';
-import type { GpuMemory } from '../gpu/resources.ts';
+import { COUNT_NONE, record, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import { createBufferWithData } from '../gpu/resources-webgpu.ts';
 import { addFrameHook } from './frame-hooks.ts';
 import { SCREEN_PARAMS_GROUP } from './hook-core.ts';
@@ -50,14 +50,18 @@ export async function attachMeter(r: Renderer, scene: RenderScene, values: Meter
     endLoad(cache);
   }
   const pipeline = await made;
-  /** The chains drawn with it, each with the stock pipeline it had. */
-  const stock = new Map<PostChain, GPURenderPipeline>();
+  /** The chains drawn with it: the stock pipeline each had, and the entry in its scope that forgets it. */
+  const stock = new Map<PostChain, { pipeline: GPURenderPipeline; mem: GpuMemory; gone: OwnedGpuObject }>();
   let live = true;
   const unhook = addFrameHook(scene as never, (backend) => {
-    const chain = (backend as Renderer).post, pass = chain.exposure;
+    const { post: chain, mem } = backend as Renderer, pass = chain.exposure;
     if (pass === null) return;
     if (pass.pipeline !== pipeline) {
-      stock.set(chain, pass.pipeline);
+      // A view list's chains go with its scope: held here, they would outlive every released list.
+      if (!stock.has(chain)) {
+        const gone = record(mem, { label: 'exposure meter', destroy: () => stock.delete(chain) } as unknown as OwnedGpuObject, COUNT_NONE, 0);
+        stock.set(chain, { pipeline: pass.pipeline, mem, gone });
+      }
       chain.exposure = { ...pass, pipeline };
       // The next metering snaps, as when the effect is turned on: the old state was corrected in full.
       chain.exposureOn = false;
@@ -66,7 +70,8 @@ export async function attachMeter(r: Renderer, scene: RenderScene, values: Meter
     chain.f32[CENTER] = values.centerWeight;
   }, () => {
     live = false;
-    for (const [chain, original] of stock) {
+    for (const [chain, { pipeline: original, mem, gone }] of stock) {
+      mem.owned.delete(gone);
       if (chain.exposure?.pipeline !== pipeline) continue;
       chain.exposure = { ...chain.exposure, pipeline: original };
       chain.exposureOn = false;

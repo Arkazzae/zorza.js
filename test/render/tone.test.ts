@@ -4,6 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import outputWgsl from '../../shaders/output.wgsl.ts';
 import { outputFragmentGlsl } from '../../shaders/gl/output.glsl.ts';
 import { createEngine, type Engine, type SceneContent, type SceneOptions } from '../../src/engine.ts';
@@ -170,6 +172,32 @@ const filmEntries = (scene: Awaited<ReturnType<Engine['createScene']>>): string[
   const { cache } = (scene.internal as unknown as { renderer: { cache: { shaderModules: Map<string, unknown>; renderPipelines: Map<string, unknown> } } }).renderer;
   return [...cache.shaderModules.keys(), ...cache.renderPipelines.keys()].filter(k => k.startsWith('output.film'));
 };
+
+test('tone: the meter forgets the chain of a released view list', async () => {
+  const r = await rig(undefined, engine => { engine.post.autoExposure = true; });
+  try {
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    await createExposureMeter(r.scene);
+    const internal = (r.scene as unknown as { internal: { onFrame(backend: { post: object }, view: unknown): boolean } }).internal;
+    const meter = internal.onFrame, chains: WeakRef<object>[] = [];
+    internal.onFrame = (backend, view) => { chains.push(new WeakRef(backend.post)); return meter(backend, view); };
+    const camera = r.engine.createCamera({ position: [0, 3, 6] });
+    // Two in turn: the engine itself still holds what it drew last.
+    for (let i = 0; i < 2; i++) {
+      const list = await r.engine.prepareViews(r.scene, [{ camera, viewport: [0, 0, 0.5, 1] }]);
+      r.engine.frameViews(r.scene, list, 16 * (i + 1));
+      list.release();
+    }
+    internal.onFrame = meter;
+    assert.equal(chains.length, 2);
+    await new Promise((done) => setTimeout(done));
+    gc();
+    assert.ok(chains[0].deref() === undefined, 'the first list is still held');
+  } finally {
+    r.end();
+  }
+});
 
 test('tone: a removed film curve leaves nothing in the pipeline cache', async () => {
   const r = await rig();
