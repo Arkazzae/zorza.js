@@ -278,11 +278,7 @@ export async function openGpuLobes(
   content: ResolvedContent, opts: SceneOptions, fog: FogSpace | null, glassFallback: boolean, device: GPUDevice,
 ): Promise<ResolvedContent> {
   const states = await import('./material-states.ts');
-  if (content.materials.some(states.declaresStates)) {
-    useStates(states.STATES);
-    const { forwardStatesWgsl } = await import('../../shaders/material-states.wgsl.ts');
-    states.STATES.wgsl = (text, word2) => forwardStatesWgsl(text, word2, states.STATES.render!.of(word2)?.mode);
-  }
+  if (content.materials.some(states.declaresStates)) await openGpuStates();
   const lobes = declaresLobes(content), volumes = !!opts.volumes;
   if (lobes) useLobes(LOBES);
   // The fit validates the materials, which for a coated one needs the coat's code.
@@ -300,8 +296,38 @@ export async function openGpuLobes(
   return content;
 }
 
+/**
+ * Loads the material states' code and WGSL and puts them in materials.ts `optional`: for a scene build, and for a scene
+ * edit whose added materials are the first of the process to need them.
+ */
+export async function openGpuStates(): Promise<void> {
+  const [{ STATES }, { forwardStatesWgsl }] = await Promise.all([import('./material-states.ts'), import('../../shaders/material-states.wgsl.ts')]);
+  STATES.wgsl = (text, word2) => forwardStatesWgsl(text, word2, STATES.render!.of(word2)?.mode);
+  useStates(STATES);
+}
+
+/**
+ * The materials a scene edit adds, the first of them the scene's material `first`, where one with a bump or a separate
+ * occlusion map samples more textures than a stage takes loses them, the height map first. The edit and a streamed level
+ * that bring one go on, where createScene refuses it. One console warning names each such material.
+ */
+export function fitStateMaps<M extends ResolvedMaterial>(materials: readonly M[], count: (m: M) => number, limit: number, first: number): M[] {
+  return materials.map((m, k) => {
+    const dropped: string[] = [];
+    let at = m;
+    for (const slot of ['bump', 'occlusion'] as const) {
+      if (at[slot] === undefined || count(at) <= limit) continue;
+      const secondaryUv = at.secondaryUv?.filter(s => s !== slot);
+      at = { ...at, [slot]: undefined, secondaryUv: secondaryUv?.length ? secondaryUv : undefined };
+      dropped.push(slot === 'bump' ? 'its height map' : 'its separate occlusion map');
+    }
+    if (dropped.length > 0) console.warn(`[zorza] material ${first + k} (${m.name}): drawn without ${dropped.join(' and ')}, as one shader stage samples at most ${limit} textures here`);
+    return at;
+  });
+}
+
 /** How many textures a fragment stage samples for `m` as it would be drawn on WebGPU. */
-function gpuTextures(m: MaterialDesc, fog: FogSpace | null, glassFallback: boolean, volumes: boolean): number {
+export function gpuTextures(m: MaterialDesc, fog: FogSpace | null, glassFallback: boolean, volumes: boolean): number {
   const word = materialFeatures(m, fog, glassFallback);
   return fragmentTextures(FRAME_GROUP) + fragmentTextures(MATERIAL_GROUP) + fragmentTextures(SPECULAR_TEXTURES)
     + ((word & FEATURE_CLEARCOAT) !== 0 ? fragmentTextures(CLEARCOAT_TEXTURES) : 0) + optional.m!.samplers(materialFeatures2(m))

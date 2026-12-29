@@ -467,6 +467,15 @@ export function withCapacity(tables: MaterialTables, n: number, capacity: number
   };
 }
 
+/** `tables` of `count` slots with `regions` parameter regions at least, the added ones zero. Region k starts at k·count, so none moves. */
+export function withRegions(tables: MaterialTables, count: number, regions: number): MaterialTables {
+  const floats = regions * count * MATERIAL_FLOATS;
+  if (floats <= tables.data.length) return tables;
+  const data = new Float32Array(floats);
+  data.set(tables.data);
+  return { ...tables, data };
+}
+
 const NO_PARAMS: readonly HookParam[] = [];
 
 /**

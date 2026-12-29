@@ -128,6 +128,8 @@ export function createEditStreamTarget(editor: SceneEditor, options: EditStreamT
   let queued: Step[] = [];
   let flight: Batch | null = null;
   let scheduled = false;
+  /** The materials already reported as drawn without a map on a second UV set. */
+  const warned = new Set<string>();
 
   const forget = (report: EditReport): void => {
     const gone = new Set([...report.released.textures, ...report.retained.textures]);
@@ -203,7 +205,7 @@ export function createEditStreamTarget(editor: SceneEditor, options: EditStreamT
       for (const s of steps) {
         current = s;
         if (s.kind !== 'show') continue;
-        const c = s.content!, keys = c.textureKeys ?? [], group = s.group!, index = s.textureIndex!;
+        const c = withoutSecondUvMaps(s.content!, warned), keys = c.textureKeys ?? [], group = s.group!, index = s.textureIndex!;
         const fresh: TextureDesc[] = [], freshAt: number[] = [], again: number[] = [];
         c.textures.forEach((t, k) => {
           if (index[k] >= 0) return;
@@ -362,6 +364,36 @@ export function createEditStreamTarget(editor: SceneEditor, options: EditStreamT
       );
     },
   };
+}
+
+/** The maps whose second UV set a level can lose: packs kept neither before 0.9.0, so the region looks as it did. */
+const SECOND_UV_DROPS: ReadonlySet<string> = new Set(['occlusion', 'bump']);
+
+/**
+ * `c` without the separate occlusion and height maps that read TEXCOORD_1, and without the second UV stream of a mesh
+ * nothing then reads it on: an edit adds no mesh with a stream of its own, so the region would never show.
+ */
+function withoutSecondUvMaps(c: StreamLevelContent, warned: Set<string>): StreamLevelContent {
+  const dropped = new Set<number>();
+  const materials = c.materials.map((m, i) => {
+    const slots = m.secondaryUv;
+    // With another slot on the second set the mesh needs its stream all the same.
+    if (slots === undefined || slots.length === 0 || !slots.every((s) => SECOND_UV_DROPS.has(s))) return m;
+    dropped.add(i);
+    if (!warned.has(m.name ?? '')) {
+      warned.add(m.name ?? '');
+      console.warn(`[zorza] stream: material '${m.name}' is drawn without its ${slots.join(' and ')} map, which reads TEXCOORD_1, as an edit adds no mesh with a second UV set; put the map on TEXCOORD_0, or give the model to createScene`);
+    }
+    return { ...m, ...Object.fromEntries(slots.map((s) => [s, undefined])), secondaryUv: undefined };
+  });
+  if (dropped.size === 0) return c;
+  const meshes = c.meshes.map((mesh) => {
+    if (mesh.secondaryUv === undefined || !mesh.submeshes.some((s) => dropped.has(s.material))) return mesh;
+    if (mesh.submeshes.some((s) => materials[s.material]?.secondaryUv?.length)) return mesh;
+    const { secondaryUv: _, ...rest } = mesh;
+    return rest;
+  });
+  return { ...c, materials, meshes };
 }
 
 /** A swap or release the streamer asked for, staged in the next batch. */

@@ -131,7 +131,9 @@ const wall: MaterialDesc = {
 | `uv` | identity | The map's placement, `[a, b, c, d, tx, ty]`. On the first UV set it applies after `uvScaleOffset`. |
 | `sampler` | the material's | Wrapping and filtering of this map. |
 
-Its red channel replaces that of `ormTexture`, scaled by `occlusionStrength`, and darkens ambient and environment light only. It costs one texture and one sampler. `createScene` refuses it on glass, on a hooked, shader-definition or impostor material, and on a mesh without the second UV set when `secondaryUv` lists `'occlusion'`. Its placement cannot be animated, and an unlit material ignores it. `Scene.edit` can add such a material only to a scene that was built with one.
+Its red channel replaces that of `ormTexture`, scaled by `occlusionStrength`, and darkens ambient and environment light only. It costs one texture and one sampler. `createScene` refuses it on glass, on a hooked, shader-definition or impostor material, and on a mesh without the second UV set when `secondaryUv` lists `'occlusion'`. Its placement cannot be animated, and an unlit material ignores it.
+
+An edit and a streamed level can bring this map, or a height map, to any editable scene. They add no mesh with a second UV set, so a stream target draws a level's material without such a map on that set and warns once. Over a stage's texture limit, an edit leaves the height map out first, with a warning.
 
 ### A height map
 

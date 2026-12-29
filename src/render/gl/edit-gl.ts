@@ -46,7 +46,9 @@ import {
   buildResolvedMaterialTables, declaresOptional, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR, materialFeatures, materialFeatures2,
   type MaterialSet, type MaterialTables,
 } from '../materials.ts';
-import { markAllParams, withCapacity } from '../material-options.ts';
+import { fitStateMaps } from '../lobes.ts';
+import { markAllParams, withCapacity, withRegions } from '../material-options.ts';
+import { declaresStates } from '../material-states.ts';
 import { MATERIAL_FLOATS } from '../material-layout.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
 import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from '../sort.ts';
@@ -246,6 +248,8 @@ interface GlPreparedMaterials {
   readonly n: number;
   /** The set's count after the edit: past the old one when it grows. */
   readonly count: number;
+  /** Its parameter regions: more than the set's where the edit adds the first material of the states family. */
+  readonly regions: number;
   readonly fullKeys: readonly string[];
   readonly groups: readonly { readonly fullKey: string; readonly index: number; readonly group: GlMaterialGroup }[];
 }
@@ -355,12 +359,13 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan, taa: GlEditMov
     }
     if (materials !== null) {
       const regions = materials.tables.data.length / (MATERIAL_FLOATS * materials.n);
-      uploadBytes += (materials.count > scene.materials.count ? materials.count : materials.indices.length) * regions * MATERIAL_FLOATS * 4;
+      const whole = materials.count > scene.materials.count || materials.regions * materials.count * MATERIAL_FLOATS > scene.materials.data.length;
+      uploadBytes += (whole ? materials.count : materials.indices.length) * regions * MATERIAL_FLOATS * 4;
     }
     const slot = slotOf(edits, plan, materials);
     const meshes = await prepareGlMeshes(scene, edits, plan, mem, materials, slot);
     signal.throwIfAborted();
-    if (edits.hooks.size > 0 && (materials !== null || meshes !== null)) {
+    if ((edits.hooks.size > 0 && (materials !== null || meshes !== null)) || plan.addMaterials.descs.some(declaresStates)) {
       await taa?.forScene(scene);
       signal.throwIfAborted();
     }
@@ -404,6 +409,13 @@ async function prepareGlMaterials(
   if (descs.length === 0) return null;
   const set = scene.materials, host = edits.host, { low } = host.programs;
   const textureCount = Math.max(scene.textures.length, ...added.map((t) => t.index + 1));
+  // As edit-webgpu.ts: the states' code and texts with the first material of the process that needs them.
+  const states = descs.some(declaresStates);
+  if (states) {
+    const { openGlStates } = await import('./lobes.ts');
+    await openGlStates();
+    plan.cancellation.signal.throwIfAborted();
+  }
   let resolved = descs.map((d, k) => resolveMaterial(d, first + k));
   // On a context with a smaller fragment stage than WebGL 2 promises they give up maps as the build's do.
   if (low !== undefined && (low.tight || resolved.some((m) => m.hook !== undefined))) {
@@ -420,6 +432,12 @@ async function prepareGlMaterials(
     plan.cancellation.signal.throwIfAborted();
     resolved = fitGlLobes(resolved, textureCount, edits.fogSpace, edits.glassFallback, scene.environment.ggx, scene.volumes !== undefined,
       host.record.gl, first);
+  }
+  if (states) {
+    const { glTextures } = await import('./lobes.ts');
+    plan.cancellation.signal.throwIfAborted();
+    resolved = fitStateMaps(resolved, m => glTextures(m, edits.fogSpace, edits.glassFallback, scene.environment.ggx, scene.volumes !== undefined),
+      host.record.gl.getParameter(host.record.gl.MAX_TEXTURE_IMAGE_UNITS) as number, first);
   }
   for (const [k, m] of resolved.entries()) {
     const problem = unsupportedFeatures(materialFeatures(m, edits.fogSpace, edits.glassFallback), materialFeatures2(m));
@@ -440,7 +458,7 @@ async function prepareGlMaterials(
   for (const [k, m] of resolved.entries()) {
     const i = slots[k], why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
       // The tables answer for all of them: the message names the material that needs the room, by its own.
-      : lacks && lacksRoom(buildResolvedMaterialTables([m], textureCount, edits.fogSpace, edits.glassFallback, false, edits.hooks), 1)
+      : lacks && !declaresStates(m) && lacksRoom(buildResolvedMaterialTables([m], textureCount, edits.fogSpace, edits.glassFallback, false, edits.hooks), 1)
         ? 'needs parameter regions the scene was built without' : null;
     if (why !== null) fail(`scene edit: material ${first + k} (${m.name}) ${why}; add it at createScene`);
   }
@@ -480,7 +498,8 @@ async function prepareGlMaterials(
     groups.push({ fullKey, index: freeGroups.pop() ?? nextGroup++, group: makeGlMaterialGroup(host, m, tables.featuresOf[i], textures, formats, textureDescs, edits.hooks) });
   }
   if (nextGroup > 1 << KEY_BIND_GROUP_BITS) fail(`scene edit: the live materials would need more than the ${1 << KEY_BIND_GROUP_BITS} texture sets a scene draws`);
-  return { indices: slots, free, freeGroups, descs: resolved, tables, n, count, fullKeys, groups };
+  const regions = states ? Math.max(setRegions, tables.data.length / (MATERIAL_FLOATS * n)) : setRegions;
+  return { indices: slots, free, freeGroups, descs: resolved, tables, n, count, regions, fullKeys, groups };
 }
 
 /** Compiles `variants` the scene's table lacks, as load work; a failure drops what it started. */
@@ -824,8 +843,8 @@ function publishGlMaterials(scene: GlRenderScene, edits: GlEdits, m: GlPreparedM
   const set = scene.materials as { -readonly [K in keyof MaterialSet<GlTable, GlMaterialGroup>]: MaterialSet<GlTable, GlMaterialGroup>[K] };
   // Past the count: the tables widened at the new stride from what frames left in them, the parameter table grown;
   // the frame's dirty upload writes it whole, and the frames read the stride from the count.
-  if (m.count > set.count) {
-    const t = withCapacity(set as unknown as MaterialTables, set.count, m.count);
+  if (m.count > set.count || m.regions * m.count * MATERIAL_FLOATS > set.data.length) {
+    const t = withRegions(withCapacity(set as unknown as MaterialTables, set.count, m.count), m.count, m.regions);
     const bindGroupOf = new Uint16Array(m.count);
     bindGroupOf.set(set.bindGroupOf);
     Object.assign(set, {
