@@ -63,13 +63,17 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 - `CAPTURE_FACES`, `createCubeCapture`
 
+## `zorzajs/cloth`
+
+- `Cloth`, `ClothCapsule`, `ClothWorld`, `MAX_CLOTH_POINTS`, `clothMesh`, `clothSkin`, `createClothWorld`
+
 ## `zorzajs/cluster-lod`
 
 - `ClusterGroupStream`, `ClusterStream`, `ClusterVisibility`, `buildClusterMesh`, `packClusterGroups`, `packClusterMesh`
 
 ## `zorzajs/compute`
 
-- `createCompute`
+- `createCompute`, `storageTexture`
 
 ## `zorzajs/controls`
 
@@ -103,6 +107,14 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 ## `zorzajs/exr`
 
 - `parseExr`
+
+## `zorzajs/fetch-pack`
+
+- `FETCH_WORKER_IDLE_MS`, `FETCH_WORKER_PROBE_MS`, `fetchPack`
+
+## `zorzajs/fetch-pack/worker`
+
+- `serveFetchPack`
 
 ## `zorzajs/font`
 
@@ -199,6 +211,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 The package manifest is available as the `default` export of a JSON import.
 
+## `zorzajs/pass-times`
+
+- `createPassTimes`
+
 ## `zorzajs/physics`
 
 - `BODY_DYNAMIC`, `BODY_KINEMATIC`, `BODY_STATIC`, `Body`, `COUNT_CONSTRAINTS`, `COUNT_NARROW`, `COUNT_PASSES`, `COUNT_SIZE`
@@ -220,6 +236,10 @@ The package manifest is available as the `default` export of a JSON import.
 ## `zorzajs/prefabs`
 
 - `createPrefab`
+
+## `zorzajs/probe-boxes`
+
+- `packProbeBoxes`, `probeBoxes`
 
 ## `zorzajs/readback`
 
