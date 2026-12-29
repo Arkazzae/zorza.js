@@ -26,6 +26,7 @@ Most 0.8.2 projects run without a change. Check these points when you upgrade.
 
 ### Code
 
+- **Water.** `createWater` and the `water` field of `createScene` are gone. Call [`createWaters`](../reference/api/water.md) of `zorzajs/water` after `createScene`. It reflects the scene's environment unless you give it a `sky`.
 - **Light hooks.** `LightHookIn` ends with [`index`, `kind` and `dist`](../reference/api/shaders-and-hooks.md). A hook that builds the struct itself must fill them.
 - **Statics with vertex attributes.** In a scene with hooks, their meshes merge like other statics. `scene.add` of a mesh whose every placement was merged needs [`SceneOptions.keepMergedSources`](../guides/migrating-to-0.8.0.md).
 - **Second UV set.** WebGL 2 refuses a material that reads a second UV set the mesh lacks, as WebGPU does.
@@ -67,6 +68,7 @@ The 3D engine starts with [6 fragment texture units](../start/requirements.md#te
 - **[3D and array textures](../reference/api/texels.md)** for hooks and screen passes. A picture can be [compressed into blocks](../guides/assets-and-packs.md) as it loads.
 - **[Surface hooks](../reference/api/shaders-and-hooks.md)** can write the ambient and reflected light, hand two values to the light function and read compact attributes.
 - **[Compute passes](../guides/compute.md)** (WebGPU) over buffers and 3D textures that hooks and particles read.
+- **[Waters](../reference/api/water.md)** (experimental). Up to 16 pools in one scene, each at its own height and with its own look. Drops leave rings, and a mirror view shows what the screen does not hold.
 - **[Live materials](../guides/materials.md#change-a-material-while-the-game-runs).** Colour, alpha, metallic and roughness change while the scene runs, and the [variants](../reference/api/variants.md) of an imported model switch object by object.
 
 ## The picture
@@ -101,4 +103,4 @@ The 3D engine starts with [6 fragment texture units](../start/requirements.md#te
 - **Devices.** We have no phone, no Apple GPU and no Safari to test on. ASTC compression in the browser is untested on hardware that samples it.
 - **WebGPU only.** Occlusion culling, temporal upscaling, ambient occlusion, screen reflections, compute passes and the GPU bake have no WebGL 2 version.
 - **Experimental parts.** Their pages open with a warning. Names, defaults and pictures may change in a later minor release.
-- **Water** is still flat: it draws no waterfall and no displaced wave.
+- **Waters** are flat: they draw no waterfall and no displaced wave.
