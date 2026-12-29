@@ -45,8 +45,12 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './capture': 'src/render/cube-capture.ts',
   './lights': 'src/lights/index.ts',
   './occlusion': 'src/occlusion/index.ts',
+  './pass-times': 'src/pass-times/index.ts',
   './probe-boxes': 'src/render/probe-boxes.ts',
+  './wireframe': 'src/render/wireframe.ts',
   './asset': 'src/asset/pack-reader.ts',
+  './fetch-pack': 'src/asset/fetch-pack.ts',
+  './fetch-pack/worker': 'src/asset/fetch-pack-worker.ts',
   './geometry': 'src/asset/geometry.ts',
   './marching-cubes': 'src/asset/marching-cubes.ts',
   './controls': 'src/scene/controls.ts',
@@ -157,7 +161,7 @@ describe('the published package.json', () => {
   test('ships dist/ with a CLI and no install scripts', () => {
     assert.deepEqual(published.files, [DIST]);
     assert.deepEqual(published.bin, { zorzajs: './dist/dev/tools/cli.js' });
-    assert.deepEqual(published.sideEffects, ['./dist/src/gi/worker.js', './dist/dev/src/gi/worker.js', './dist/src/pack/worker.js', './dist/dev/src/pack/worker.js']);
+    assert.deepEqual(published.sideEffects, ['asset/fetch-pack-worker', 'gi/worker', 'pack/worker'].flatMap((w) => [`./dist/src/${w}.js`, `./dist/dev/src/${w}.js`]));
     for (const field of ['scripts', 'dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'engines', 'private']) {
       assert.equal(published[field], undefined, field);
     }

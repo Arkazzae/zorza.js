@@ -208,7 +208,7 @@ test('mesh picking: options are checked, and only the meshes that take part are 
   const pm = one.meshes[0]!;
   const [tree] = pm.trees;
   const copy = 6 * box.vertexCount + 4 * box.vertexCount + 2 * (box.indices.byteLength / 2) + 4 * 3 + 64
-    + pm.submeshFirst.byteLength + pm.sources.byteLength + tree.nodes.byteLength + tree.links.byteLength + tree.order.byteLength;
+    + pm.submeshFirst.byteLength + 4 * pm.submeshFirst.length + pm.sources.byteLength + tree.nodes.byteLength + tree.links.byteLength + tree.order.byteLength;
   // 42 triangles: 6 leaves (five of 8, one of 2) and 5 inner nodes, 32 B each, and 4 B per triangle of order.
   assert.equal(tree.nodes.byteLength + tree.links.byteLength + tree.order.byteLength, 11 * 32 + 42 * 4);
   assert.equal(one.bytes, copy);
