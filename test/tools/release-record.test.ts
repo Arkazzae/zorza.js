@@ -2,9 +2,11 @@
 // by hand, and on the ledger itself, whose rows are counted by their table lines.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
-  backendResult, ceilingBytes, exampleLines, measuredBytes, openTables, parseLedger, renderRecord, runFacts, startupLines,
+  backendResult, ceilingBytes, exampleLines, measuredBytes, openTables, parseLedger, readPasses, renderRecord, runFacts, startupLines, testResult,
   verdict, type PageOutcome,
 } from '../../tools/release-record.ts';
 import { planGpuPass } from '../../tools/gpu-pass-cases.ts';
@@ -102,4 +104,45 @@ test('the record names the commit, the open rows and keeps the quiet-machine sec
   assert.match(text, /\| 90-1 Door test \| A \| fail \| pass \| fail \| menu-check, menu \|/);
   assert.match(text, /\*\*87-3\*\* \(partial\): Record only\./);
   assert.match(text, /<!-- quiet-machine begin -->\ncity: 3\.1 ms\n<!-- quiet-machine end -->/);
+});
+
+test('a test file needs at least one executed test and a successful summary', () => {
+  const counts = { passed: 0, failed: 0, cancelled: 0 };
+  assert.equal(testResult({ success: true, counts }), undefined);
+  assert.equal(testResult({ success: false, counts }), false);
+  assert.equal(testResult({ success: true, counts: { ...counts, passed: 1 } }), true);
+  assert.equal(testResult({ success: false, counts: { ...counts, passed: 3, failed: 1 } }), false);
+  assert.equal(testResult({ success: false, counts: { ...counts, cancelled: 1 } }), false);
+});
+
+test('a browser which never started leaves the fixture outstanding', () => {
+  const [door] = parseLedger(LEDGER);
+  const tests = new Map([['test/ui/menu.test.ts', true]]);
+  const attempt = { ...outcome('webgpu', false), startFailed: true };
+  const { text, open } = renderRecord([door], [attempt, outcome('webgl2', true)], tests, 'abcdef12', '');
+  assert.deepEqual(open, ['90-1']);
+  assert.match(text, /\| not run \| not run \| pass \|/);
+  assert.match(text, /browser did not start/);
+});
+
+test('a retry replaces the report as well as the result, even if it supplies only a summary', t => {
+  const run = (commit: string, report?: object) => {
+    const folder = mkdtempSync(join(tmpdir(), 'zorza-release-'));
+    t.after(() => rmSync(folder, { recursive: true, force: true }));
+    const outcomes = [{ ...outcome('webgpu', true), id: 'menu-check', adapter: commit }];
+    writeFileSync(join(folder, 'summary.json'), JSON.stringify({ commit, browser: 'chrome', outcomes }));
+    if (report) writeFileSync(join(folder, 'menu-check-webgpu.json'), JSON.stringify(report));
+    return folder;
+  };
+  const first = run('abcd0123', { ok: true, stats: { gpuErrors: 1 }, chrome: { version: 'Chrome/1' } });
+  const errors = readPasses([first]);
+  assert.equal(errors.outcomes[0].ok, false);
+  assert.match(errors.facts.join('\n'), /errors: menu-check \(webgpu\)/);
+  assert.equal(readPasses([run('abcd0124', { ok: false })]).outcomes[0].ok, false);
+  const second = run('deadbeef');
+  const retry = readPasses([first, second]);
+  assert.equal(retry.outcomes.length, 1);
+  assert.equal(retry.outcomes[0].ok, true);
+  assert.match(retry.facts.join('\n'), /deadbeef/);
+  assert.doesNotMatch(retry.facts.join('\n'), /abcd0123|Chrome\/1|menu-check/);
 });

@@ -22,6 +22,7 @@ import { run } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { planGpuPass } from './gpu-pass-cases.ts';
+import { gpuErrorReport } from './shot-errors.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** The runs of a full GPU pass, with each run's parameters as its outcome holds them. */
@@ -47,6 +48,7 @@ export interface PageOutcome {
   page: string;
   backend: string;
   ok: boolean;
+  startFailed?: boolean;
   params: string;
   /** The WebGPU adapter the page got, empty on WebGL 2. */
   adapter?: string;
@@ -111,7 +113,8 @@ export function backendResult(row: Row, backend: 'webgpu' | 'webgl2', outcomes: 
   const results: (boolean | undefined)[] = row.tests.map(file => tests.get(file));
   for (const r of runs) {
     const found = outcomes.filter(o => o.page === r.page && o.backend === r.backend && o.params === r.params);
-    results.push(found.length > 0 ? found.every(o => o.ok) : undefined);
+    if (found.length === 0) results.push(undefined);
+    for (const o of found) results.push(o.startFailed ? undefined : o.ok === true);
   }
   if (results.includes(false)) return 'fail';
   if (results.length === 0) return 'no fixture';
@@ -166,7 +169,7 @@ export function renderRecord(rows: readonly Row[], outcomes: readonly PageOutcom
     ];
     return `| ${row.id} ${cell(row.title, 80)} | ${row.priority} | ${result} | ${webgpu} | ${webgl2} | ${cell(fixtures.join(', ') || '–')} |`;
   });
-  const failed = outcomes.filter(o => !o.ok).map(o => `- \`${o.page}\` on ${o.backend}${o.params ? ` (${o.params})` : ''}`);
+  const failed = outcomes.filter(o => !o.ok || o.startFailed).map(o => `- \`${o.page}\` on ${o.backend}${o.params ? ` (${o.params})` : ''}${o.startFailed ? ' (browser did not start)' : ''}`);
   const section = (title: string, lines?: readonly string[]): string[] => lines?.length ? [`## ${title}`, '', ...lines, ''] : [];
   limits.push(...context.open ?? []);
   const text = [
@@ -194,7 +197,18 @@ export function renderRecord(rows: readonly Row[], outcomes: readonly PageOutcom
   return { text, open };
 }
 
-interface Report { size?: { width: number; height: number }; dpr?: number; chrome?: { version?: string }; gpuErrors?: { count?: number } }
+interface Report {
+  ok?: boolean;
+  size?: { width: number; height: number };
+  dpr?: number;
+  chrome?: { version?: string };
+  gpuErrors?: { count?: number; messages?: unknown[] };
+  stats?: { gpuErrors?: unknown };
+}
+
+function gpuErrors(report: Report): number {
+  return gpuErrorReport(report.gpuErrors, report.gpuErrors?.count, report.gpuErrors?.messages, report.stats?.gpuErrors).count;
+}
 
 /** Revision, browser, adapter, backend and resolution of the pages, from the summaries and reports of the passes. */
 export function runFacts(passes: readonly { commit: string; browser: string; outcomes: readonly PageOutcome[] }[],
@@ -202,7 +216,7 @@ export function runFacts(passes: readonly { commit: string; browser: string; out
   if (passes.length === 0) return [];
   const list = (values: Iterable<string>): string => [...new Set(values)].filter(Boolean).sort().join(', ') || 'not reported';
   const outcomes = passes.flatMap(p => [...p.outcomes]);
-  const errors = reports.filter(r => (r.report.gpuErrors?.count ?? 0) > 0).map(r => r.id);
+  const errors = reports.filter(r => gpuErrors(r.report) > 0).map(r => r.id);
   return [
     `- Revision of the pages: ${list(passes.map(p => `\`${p.commit.slice(0, 8)}\``))}.`,
     `- Browser: ${list(reports.map(r => r.report.chrome?.version ?? ''))}${reports.length === 0 ? ` (${list(passes.map(p => p.browser))})` : ''}.`,
@@ -301,14 +315,47 @@ function docPages(): { path: string; text: string }[] {
     .map(name => ({ path: `${folder}/${name}`, text: readFileSync(join(ROOT, folder, name), 'utf8') })));
 }
 
+/** Skipped files and files that produced no summary cannot establish a pass. */
+export function testResult({ success, counts }: { success: boolean; counts: { passed: number; failed: number; cancelled: number } }): boolean | undefined {
+  if (!success || counts.failed > 0 || counts.cancelled > 0) return false;
+  return counts.passed > 0 ? true : undefined;
+}
+
 async function runTests(files: readonly string[]): Promise<Map<string, boolean>> {
-  const results = new Map(files.map(f => [f, existsSync(join(ROOT, f))]));
-  const stream = run({ files: files.filter(f => results.get(f)).map(f => join(ROOT, f)), concurrency: 2 });
-  stream.on('test:fail', (event) => {
-    if (event.file) results.set(posix.relative(ROOT, event.file), false);
+  const results = new Map<string, boolean>();
+  const paths = files.map(f => join(ROOT, f)).filter(f => existsSync(f));
+  if (paths.length === 0) return results;
+  const stream = run({ files: paths, concurrency: 2 });
+  stream.on('test:summary', event => {
+    if (!event.file) return;
+    const result = testResult(event);
+    if (result !== undefined) results.set(posix.relative(ROOT, event.file), result);
   });
-  for await (const _ of stream) { /* drained: the listener above keeps what matters */ }
+  for await (const _ of stream) { /* drain the runner through the last file summary */ }
   return results;
+}
+
+interface Pass { commit: string; browser: string; outcomes: (PageOutcome & { id: string })[] }
+
+/** A retry replaces all evidence for that page and query, including the browser, revision and any earlier errors. */
+export function readPasses(folders: readonly string[]): { outcomes: PageOutcome[]; facts: string[] } {
+  const runs = new Map<string, { pass: Pass; outcome: PageOutcome; report: Report | null; id: string }>();
+  for (const folder of folders) {
+    const pass = JSON.parse(readFileSync(join(folder, 'summary.json'), 'utf8')) as Pass;
+    for (const o of pass.outcomes) {
+      const key = JSON.stringify([o.page, o.backend, o.params]);
+      const raw = readOr(join(folder, `${o.id}-${o.backend}.json`));
+      const report = raw === null ? null : JSON.parse(raw) as Report;
+      const ok = o.ok === true && !o.startFailed && (!report || (report.ok !== false && gpuErrors(report) === 0));
+      runs.set(key, { pass, outcome: { ...o, ok }, report, id: `${o.id} (${o.backend})` });
+    }
+  }
+  const kept = [...runs.values()];
+  return {
+    outcomes: kept.map(r => r.outcome),
+    facts: runFacts(kept.map(({ pass, outcome }) => ({ commit: pass.commit, browser: pass.browser, outcomes: [outcome] })),
+      kept.flatMap(({ id, report }) => report ? [{ id, report }] : [])),
+  };
 }
 
 async function main(): Promise<void> {
@@ -319,19 +366,7 @@ async function main(): Promise<void> {
   const ledger = readFileSync(join(ROOT, LEDGER), 'utf8');
   const rows = parseLedger(ledger);
   if (rows.length === 0) throw new Error(`no rows read from ${LEDGER}`);
-  const passes: { commit: string; browser: string; outcomes: PageOutcome[] }[] = [];
-  const byRun = new Map<string, PageOutcome>(), reports = new Map<string, { id: string; report: Report }>();
-  for (const folder of values.gpu ?? []) {
-    const summary = JSON.parse(readFileSync(join(folder, 'summary.json'), 'utf8')) as
-      { commit: string; browser: string; outcomes: (PageOutcome & { id: string })[] };
-    passes.push(summary);
-    for (const o of summary.outcomes) {
-      const key = `${o.page} ${o.backend} ${o.params}`;
-      byRun.set(key, o);
-      const report = readOr(join(folder, `${o.id}-${o.backend}.json`));
-      if (report !== null) reports.set(key, { id: `${o.id} (${o.backend})`, report: JSON.parse(report) as Report });
-    }
-  }
+  const { outcomes, facts } = readPasses(values.gpu ?? []);
   const tests = values.tests ? await runTests([...new Set(rows.flatMap(r => r.tests))]) : new Map<string, boolean>();
   const changed = git('status', '--porcelain', '--untracked-files=no') !== '';
   const commit = `${git('rev-parse', '--short=8', 'HEAD')}${changed ? ' with uncommitted changes' : ''}`;
@@ -342,8 +377,8 @@ async function main(): Promise<void> {
   const log = values['package-log'];
   const entries = Object.keys((JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { exports: Record<string, unknown> }).exports)
     .filter(key => key !== './package.json').map(key => posix.join('zorzajs', key));
-  const { text, open } = renderRecord(rows, [...byRun.values()], tests, commit, quiet, {
-    run: runFacts(passes, [...reports.values()]),
+  const { text, open } = renderRecord(rows, outcomes, tests, commit, quiet, {
+    run: facts,
     startup: startupLines(
       ceilingBytes(released('tools/start-ceiling.json'), released('tools/first-frame-ceiling.json')),
       ceilingBytes(readOr(join(ROOT, 'tools/start-ceiling.json')), readOr(join(ROOT, 'tools/first-frame-ceiling.json'))),
@@ -353,7 +388,9 @@ async function main(): Promise<void> {
   });
   if (!values.check) writeFileSync(target, text);
   console.log(`release-record: ${rows.length} features, ${open.length} rows failed or not run${open.length > 0 ? `: ${open.join(' ')}` : ''}`);
-  if (values.check && open.length > 0) process.exitCode = 1;
+  const unsuccessful = outcomes.filter(o => !o.ok);
+  for (const o of unsuccessful) console.log(`release-record: ${o.startFailed ? 'not run' : 'failed'} ${o.page} ${o.backend} ${o.params}`);
+  if (values.check && (open.length > 0 || unsuccessful.length > 0)) process.exitCode = 1;
 }
 
 if (import.meta.main) await main();
