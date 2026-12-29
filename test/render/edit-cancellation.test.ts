@@ -109,7 +109,8 @@ for (const destroy of [false, true]) {
     const b = scene.edit();
     const first = b.addMeshes(Array.from({ length: 64 }, (_, i) => quad(`late${i}`)));
     b.addStatics([{ mesh: first }]);
-    const committed = b.commit();
+    // The compile is the only wait under test. Keep all 64 meshes in one slice even on a busy machine.
+    const committed = b.commit({ budgetMs: Number.MAX_VALUE });
     const settled = destroy ? assert.rejects(committed, /destroyed/) : committed;
     settled.catch(() => {});
     await turn();
