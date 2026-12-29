@@ -217,7 +217,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | V2-5 Fault tests | independent | done | Door, removed wall, cuts, split views and resize are byte-equal on [the page](../../examples/occlusion-check/main.ts); stale depth and overflow are caught. |
 | V3-1 Cone culling | independent | done | Measured and not adopted: 17% fewer triangles, 3% GPU time, more CPU time ([record](experiments/cone-culling.md)). |
 | V3-2 HLOD | independent | done | Measured and not adopted: the same triangles from 1% more bytes, and draws fall where the CPU was not the limit ([record](experiments/hlod.md)). |
-| V3-3 Shadow LOD | independent | in review | A coarser caster cut is on a branch and keeps the picture; its whole-frame time is not measured yet. |
+| V3-3 Shadow LOD | independent | done | [`shadowError`](experiments/shadow-budgets.md): casters use a coarser cut, chosen once at load. Median frame of a shadow-heavy scene 8.3 to 5.3 ms, WebGPU. No choice per view. |
 | V3-4 Rooms, portals and terrain | independent | absent | No connectivity or horizon test ([plan](plan-0.9.0.md#v3-conditional-work-for-large-scenes)). |
 | V3-5 Software occlusion and precomputed visibility for WebGL 2 | none | deferred | [Follow-ups](plan-0.9.0.md#v3-conditional-work-for-large-scenes) if measurements justify them. |
 
@@ -255,7 +255,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | T1 Animation throttling | trial | done | [Record](experiments/animation-throttling.md): adopted, off by default; about 30 % less animation CPU time for 1,000 characters, equal upload bytes ([tests](../../test/anim/throttle.test.ts)). |
 | T2 Texture streaming and decoding | trial | done | [Record](experiments/texture-streaming.md): for a later release; it needs a pack format change. First frame 0.60 s instead of 1.69 s, preliminary. |
 | T3 Resource pooling and frame graph | trial | done | [Measured](experiments/resource-pooling.md): no two targets of one shape are free at different times, so a pool saves nothing. Not adopted. |
-| T4 Adaptive shadow budgets | trial | in review | Trial finished on a branch: shadows were stale in most frames of a moving sun, so not adopted. |
+| T4 Adaptive shadow budgets | trial | done | [Measured](experiments/shadow-budgets.md) and not adopted: held shadow views were stale in nearly every frame of a moving sun. |
 | T5 Pipeline preparation and instancing audit | trial | done | [The audit](experiments/pipeline-and-batching-audit.md) moved the late compiles of the direct output path into the background, 3.4 kB off the first frame. |
 
 ## Additions from two games
