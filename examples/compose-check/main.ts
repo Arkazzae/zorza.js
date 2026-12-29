@@ -34,6 +34,7 @@ const EXPECTED: Readonly<Record<string, string>> = {
   'smaa+depthOfField': 'smaa', // a blurred picture has few edges left
   'taa+depthOfField': 'taa', // as above
   'smaa+exposureMeter': 'smaa', // the exposure darkens the edges below the tolerance
+  'motionBlur+depthOfField': 'motionBlur', // the moving box is out of focus already
 };
 
 interface Player { readonly engine: Engine; readonly canvas: HTMLCanvasElement; readonly post: PostSettings; environment: Promise<Environment> | null }
@@ -297,6 +298,9 @@ function table(): void {
 }
 
 async function main(): Promise<void> {
+  // The runner waits for a count that goes on rising: a draw may take longer than it allows between two pairs.
+  const alive = (): void => { harness.frame++; requestAnimationFrame(alive); };
+  alive();
   const started = performance.now();
   const list = pairs();
   let done = 0;
@@ -304,7 +308,6 @@ async function main(): Promise<void> {
     if (performance.now() - started > LIMIT * 1000) break;
     if (b) await pair(a, b); else await alone(a.msaa ?? 4, a);
     done++;
-    harness.frame = done;
   }
   table();
   harness.stats.features = FEATURES.length;
