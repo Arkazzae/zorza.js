@@ -10,6 +10,7 @@ import { createFirstPersonLayer } from '../../src/first-person/index.ts';
 import { createUpscaler } from '../../src/render/upscale.ts';
 import { DECAL_DATA_BINDING } from '../../shaders/decals.wgsl.ts';
 import { layerToWorld, layerViewProjection, LayerCore } from '../../src/render/first-person-core.ts';
+import { MV_CURRENT, MV_PREVIOUS, TAA_MOVERS_VIEW } from '../../src/render/taa-math.ts';
 import { LIGHT_FLOATS, type LightList } from '../../src/render/lights.ts';
 import { F_PROJ, F_VIEW_PROJ, FRAME_FLOATS } from '../../src/render/material-layout.ts';
 import type { Camera } from '../../src/scene-contract/camera.ts';
@@ -352,6 +353,69 @@ test('destroying the scene frees what the layer made', async () => {
     const without = await empty(false);
     assert.deepEqual(await empty(true), without);
   });
+});
+
+/** The column-major matrices the velocity movers were given, of this frame and the last, as their largest difference. */
+function moved(data: ArrayLike<number>): number {
+  let most = 0;
+  for (let i = 0; i < 16; i++) most = Math.max(most, Math.abs(data[MV_CURRENT + i] - data[MV_PREVIOUS + i]));
+  return most;
+}
+
+test('camera views of other sizes make nothing per frame', async () => {
+  await withEngine(async (engine, fake) => {
+    const { scene, camera } = await populate(engine);
+    engine.post.taa = true;
+    engine.post.depthOfField = true;
+    await createFirstPersonLayer(scene, options);
+    const list = await engine.prepareViews(scene, [
+      { camera, temporalScale: 1, rect: { x: 0, y: 0, width: 32, height: 32 } },
+      { camera, temporalScale: 1, rect: { x: 32, y: 0, width: 16, height: 16 } },
+    ]);
+    const frames = async (n: number): Promise<void> => {
+      for (let i = 0; i < n; i++) { engine.frameViews(scene, list, (time += 16.7)); await new Promise((r) => setTimeout(r)); }
+    };
+    await frames(12);
+    const device = fake.device() as unknown as GPUDevice, texture = device.createTexture.bind(device), group = device.createBindGroup.bind(device);
+    const made: string[] = [];
+    device.createTexture = (d) => { made.push(d.label!); return texture(d); };
+    device.createBindGroup = (d) => { if (d.label?.startsWith('first person')) made.push(d.label); return group(d); };
+    await frames(4);
+    assert.deepEqual(made, []);
+    list.release();
+  });
+});
+
+test('WebGL 2: two temporal views of other angles keep their own last scale, and make no texture per frame', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60 });
+  try {
+    engine.post.taa = true;
+    const { scene, camera } = await populate(engine);
+    await createFirstPersonLayer(scene, options);
+    const other = engine.createCamera({ fovY: rad(30) });
+    const list = await engine.prepareViews(scene, [
+      { camera, temporalScale: 1, rect: { x: 0, y: 0, width: 32, height: 32 } },
+      { camera: other, temporalScale: 1, rect: { x: 32, y: 0, width: 16, height: 16 } },
+    ]);
+    const gl = fake.gl as unknown as { uniform4fv(location: unknown, data: ArrayLike<number>): void; bufferSubData(target: number, at: number, data: ArrayBufferView): void; texStorage2D(...a: unknown[]): void };
+    const frames = async (n: number): Promise<void> => {
+      for (let i = 0; i < n; i++) { engine.frameViews(scene, list, (time += 16.7)); await new Promise((r) => setTimeout(r)); }
+    };
+    await frames(8);
+    let textures = 0;
+    const store = gl.texStorage2D.bind(gl);
+    gl.texStorage2D = (...a) => { textures++; store(...a); };
+    const upload = gl.bufferSubData.bind(gl), most: number[] = [];
+    gl.bufferSubData = (target, at, data) => {
+      if (data.byteLength === TAA_MOVERS_VIEW.size) most.push(moved(data as Float32Array));
+      upload(target, at, data);
+    };
+    await frames(3);
+    assert.equal(textures, 0);
+    assert.ok(most.length > 0 && Math.max(...most) < 1e-6, most.join());
+    list.release();
+  } finally { engine.destroy(); }
 });
 
 test('WebGL 2 keeps no program, vertex array or framebuffer of a destroyed scene', async () => {
