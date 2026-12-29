@@ -9,7 +9,8 @@
 
 import { fail } from '../core/assert.ts';
 import type { Scene } from '../engine.ts';
-import { LIGHT_DIRECTIONAL, LIGHT_FLOATS, LIGHT_POINT, LIGHT_SPOT, L_COLOR, L_INFO, L_POS, writeShadowWord, type LightList } from '../render/lights.ts';
+import { LAMP_AREA } from '../lights/lamp-bits.ts';
+import { LIGHT_DIRECTIONAL, LIGHT_FLOATS, LIGHT_OWN, LIGHT_POINT, LIGHT_SPOT, L_COLOR, L_INFO, L_POS, O_OUTER, writeShadowWord, type LightList } from '../render/lights.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { SHADOW_CASCADE, SHADOW_DEFAULTS, SHADOW_POINT, type ShadowViews } from '../render/shadow-views.ts';
 import type { Light } from './light-object.ts';
@@ -98,8 +99,15 @@ function orphaned(list: LightList, light: Light): boolean {
   return !light.alive && light._list === list && list.descs[light.index] === null && list.shadowView[light.index] >= 0;
 }
 
-/** The settings a light's views take from its LightDesc.shadow, checked before it may hold them. */
+/** How far from its direction a shaped light may shine and cast shadows, in radians (iesLight refuses more). */
+const SHAPED_REACH = 80.01 * Math.PI / 180;
+
+/** A light's shape, and the settings its views take from its LightDesc.shadow, checked before it may hold them. */
 function checkShadow(list: LightList, light: Light, where: string): void {
+  // Where a shaped light's header starts, whose fourth number is its type (src/lights/shapes.ts).
+  const shape = list.u32[light.index * LIGHT_FLOATS + L_INFO] >>> 8;
+  if (shape !== 0 && list.f32[shape * 4 + 3] === LAMP_AREA) fail(`${where}: ${what(light)} is an area light, which casts no shadows`);
+  if (shape !== 0 && list.own[light.index * LIGHT_OWN + O_OUTER] > SHAPED_REACH) fail(`${where}: ${what(light)} shines farther than 80 degrees from its direction, which a shadow does not reach`);
   const s = list.descs[light.index]!.shadow;
   const near = setting(light, where, 'near', s?.near ?? SHADOW_DEFAULTS.near);
   setting(light, where, 'normalBias', s?.normalBias ?? SHADOW_DEFAULTS.normalBias);
