@@ -317,7 +317,10 @@ export class AnimPlayer<T = unknown> {
         return;
       }
       // The same clip with another loop: its other state at the same phase, without a fade.
+      const fresh = L.fresh;
       gi.xfDuration = 0; gi.xfOffset = L.phase; this._fade(gi, state);
+      // The place was reached before, unless nothing has played it yet.
+      L.fresh = fresh;
     } else {
       this._clip = c;
       // Backwards from the last frame.
