@@ -8,6 +8,7 @@
 // What reads the scene's depth is checked the same way: a screen pass of the game's own that paints each pixel by the
 // place sceneWorldAt gives (and by the ray where nothing is drawn) and, on WebGPU, ambient occlusion with screen-space
 // reflections.
+// The effects are also compared in the view of a wall mirror, the viewer half a metre from the wall.
 // ?backend=webgl2 runs it on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/view-clip-check/index.html [--url-params backend=webgl2]
 
@@ -281,6 +282,55 @@ async function readsDepth(engine: Engine, canvas: HTMLCanvasElement, tier: Tier)
   }
 }
 
+/**
+ * A wall mirror at x = 0 with the viewer half a metre from it: its near plane is steep, so one depth covers far places
+ * from one side of the picture to the other. Ambient occlusion and reflections, clipped with blocks behind the mirror,
+ * as unclipped without them. WebGPU only.
+ */
+async function wallMirror(engine: Engine, canvas: HTMLCanvasElement, tier: Tier): Promise<void> {
+  const room = (behind: boolean): SceneContent => {
+    const base = content(false) as unknown as { statics: object[] };
+    const statics: object[] = [];
+    const put = (position: Vec, scale: Vec, material: number) => statics.push({ mesh: 0, position, scale, materials: [material] });
+    // Both stop short of the plane: a side face there would be in the reference and cut from the clipped view.
+    put([4.05, -0.1, -1], [7.9, 0.2, 10], PALETTE.length - 1);
+    put([4.05, 1.5, -5], [7.9, 3, 0.2], 0);
+    for (let i = 0; i < 12; i++) put([0.5 + (i % 3) * 1.1, 0.3, 0.8 - Math.floor(i / 3) * 1.4], [0.6, 0.6, 0.6], i % 4);
+    if (behind) for (let i = 0; i < 6; i++) put([-0.4 - (i % 2) * 0.5, 1, 2 - i], [0.3, 2, 0.6], BELOW);
+    statics.push(base.statics[base.statics.length - 1]);
+    return { ...base, statics } as unknown as SceneContent;
+  };
+  const effects = (): ScreenPassDesc[] => [...ambientOcclusion({ radius: 0.6, textureViews: true }), ...screenReflections({ textureViews: true, maxRoughness: 0.7, resolution: 1 })];
+  const shot = async (behind: boolean, clipped: boolean, screen: ScreenPassDesc[] | undefined): Promise<Uint8ClampedArray> => {
+    const data = room(behind);
+    // Glossy enough for the floor to show what stands on it.
+    (data.materials as { roughness?: number }[])[PALETTE.length - 1] = { color: PALETTE[PALETTE.length - 1], roughness: 0.15, metallic: 1 } as { roughness: number };
+    const scene = await engine.createScene(data, { mergeStatics: false, ...(screen === undefined ? {} : { screen }) });
+    const source = engine.createCamera(), mirror = engine.createCamera();
+    const flat = engine.createCamera({ projection: 'orthographic', height: 2, near: 0.1, far: 10 });
+    lookAt(source, 0.5, 1.5, 2.5, 0, 0.6, -0.5);
+    reflectCamera(source, mirror, [1, 0, 0, 0]);
+    lookAt(flat, 0, -200, 2, 0, -200, 0);
+    const view: CameraView = { camera: mirror, destination: 0, mask: MIRROR, ...(clipped ? { clip: [1, 0, 0, -LEVEL] } : {}) };
+    const list = await engine.prepareViews(scene, [view, { camera: flat, mask: PANEL }]);
+    for (let i = 0; i < 8; i++) { engine.frameViews(scene, list, i * 16); await new Promise(requestAnimationFrame); }
+    engine.frameViews(scene, list, 8 * 16);
+    const image = readCanvas(canvas);
+    list.release();
+    scene.destroy();
+    return image;
+  };
+  const label = `${tier}, wall mirror, viewer 0.5 m from it`;
+  const reference = await shot(false, false, effects()), shows = diffImages(await shot(false, false, undefined), reference, W, 3);
+  check(`${label}: the effects show`, shows.pixels > W * H / 50, { ...shows });
+  const hidden = diffImages(reference, await shot(true, false, effects()), W);
+  check(`${label}: without clip the blocks behind hide the view`, hidden.pixels > W * H / 8, { ...hidden });
+  // Two steps are the tilted projection's rounding, as above. With multisampling, silhouettes differ by more in a few
+  // hundred pixels: the unclipped view places sample 0's depth at the pixel's centre, the clipped one at the sample.
+  const d = diffImages(reference, await shot(true, true, effects()), W, 2);
+  check(`${label}: clipped as unclipped without the blocks`, d.pixels < W * H / 200, { ...d });
+}
+
 async function run(tier: Tier): Promise<void> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
@@ -311,6 +361,7 @@ async function run(tier: Tier): Promise<void> {
   await leftOut(engine, canvas, tier);
   await lampLit(engine, canvas, tier);
   await readsDepth(engine, canvas, tier);
+  if (BACKEND === 'webgpu') await wallMirror(engine, canvas, tier);
   const errors = engine.stats.gpuErrors + engine.stats.lateCompiles;
   check(`${tier}: no GPU errors or late compiles`, errors === 0, { errors });
   engine.destroy();
