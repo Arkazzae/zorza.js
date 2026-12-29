@@ -28,6 +28,15 @@ The description holds one of `image`, `sky` and `hook`, and these settings.
 | `fit` | `'cover'` | `'cover'`, `'contain'` or `'stretch'`, for an image |
 | `params` | none | First values of a hook's parameters, by name |
 
+## `BackgroundHookDesc`
+
+<!-- members: zorzajs/background BackgroundHookDesc -->
+| Field | When left out | Meaning |
+| --- | --- | --- |
+| `name` | required | Unique in the engine; another scene may give it only with the same source and parameters |
+| `wgsl` | required | Declares `fn background(c: BackgroundHookIn) -> vec3f`, the linear radiance along `c.dir` |
+| `params` | none | Names and types, 16 floats at most, read as `c.params.<name>`; they start at 0 |
+
 ## `Background`
 
 | Member | Meaning |

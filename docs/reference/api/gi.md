@@ -238,6 +238,23 @@ At creation, the scene copies `SceneOptions.irradianceGrid` into its own storage
 - Optional visibility stores mean distance and mean squared distance per lobe, divided by `maxRayDistance` and its square respectively.
 - Optional `offsets` contain three world-space floats per probe. Each component must stay within half a probe spacing. The receiver stores them in steps of 1/254 of that axis’s spacing.
 
+<!-- members: zorzajs IrradianceGridDesc -->
+| `IrradianceGridDesc` field | When left out | Meaning |
+| --- | --- | --- |
+| `bounds` | required | `{ min, max }` of the box, world units |
+| `size` | required | Probe counts per axis; probes stand at both ends |
+| `irradiance` | required | Linear RGB E/π, six lobes a probe, X changing fastest |
+| `visibility` | none | Mean and mean square of first-hit distance per lobe |
+| `maxRayDistance` | none | Distance that `visibility` is divided by |
+| `includesSky` | `false` | The field holds the sky's light, so inside the grid it replaces the ambient diffuse |
+| `addToLightmaps` | `false` | Adds a live indirect field to baked surfaces. All grids of a set must agree |
+| `offsets` | on the lattice | World offset per probe, at most half a spacing on each axis |
+
+<!-- members: zorzajs IrradianceGridSetDesc -->
+| `IrradianceGridSetDesc` field | Meaning |
+| --- | --- |
+| `grids` | Grid descriptions, each with an `id`, a `fade` width and an optional `weight` (see [Overlapping regions](#overlapping-regions)) |
+
 Stock opaque and masked PBR materials sample the grid with their shading normals. Fully metallic and unlit surfaces receive no diffuse GI. Lightmapped instances use baked diffuse light by default. To add a separate moving light, give its grid `addToLightmaps: true`. Leave out sky and any lights already present in the bake. A grid with `includesSky: true` cannot use this option. All grids in a set must agree on `addToLightmaps`. Custom shaders, impostors, glass and blended materials keep their existing shading.
 
 By default, the grid adds to ambient light inside the bounds and contributes nothing outside. With `includesSky: true`, the forward pass uses `ambient × (1 − α) + grid` to count sky light once. Ambient includes the hemisphere and diffuse environment.

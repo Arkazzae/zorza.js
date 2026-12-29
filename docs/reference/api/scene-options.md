@@ -13,11 +13,14 @@ The options of `engine.createScene(content, options)` and the scene's fog, expor
 | `shadowCasters` | the tier's (2 or 4) | Spot and point lights that may have shadows ([memory](../../guides/lights-and-shadows.md#shadows)) |
 | `mergeStatics`, `chunkSize`, `keepMergedSources` | `true`, `16`, `false` | Static chunk merging, chunk edge (m), retain merged meshes for spawning. On WebGL 2 each merged mesh is drawn as one instance, culled by its own bounds; an editable scene does not merge there |
 | `cutoff` | off | `{ size?: { hideBelow, showAbove }, distance?: { hideBeyond, showWithin }, fade? }` (`CutoffDesc`): camera views leave out what is small or far. See [Cutoffs](#cutoffs) |
+| `clusterVisibility` | none | Per-view occlusion for cluster instances. See [Cluster LOD](cluster-lod.md) |
+| `irradianceGrid` | none | One probe grid or a weighted set of indirect light. See [Global illumination](gi.md) |
 | `lightCulling` | `'auto'` | `'auto'` (clustered ≥ 12 local lights), `'flat'`, or `'clustered'`. WebGL 2 `'auto'` also wants `maxLights` named, or content lights, of 12 or more |
 | `fog` | none | `{ space?, color?, density? }` enables fog variants and live `scene.fog` |
 | `ambient` | off | `{ sky?, ground?, intensity?, direction? }` (`AmbientDesc`): first values of `scene.ambient` (defaults `[1, 1, 1]`, `[1, 1, 1]`, `0`, `[0, 1, 0]`); a negative or non-finite value or a zero direction fails naming the field |
 | `environment` | `engine.defaultEnvironment` | A live `Environment` from this engine. `scene.envIntensity` scales diffuse and specular light from it |
 | `particles` | none | `ParticleKinds` enables `scene.particles` |
+| `volumes` | none | Density boxes (`VolumeDesc`), a list or a record by name. See [Volumetric media](volumes-and-atmosphere.md#volumetric-media). Experimental |
 | `reserveVolumes` | `false` | Glass and `volumeFade` materials read volumes [added while the scene runs](volumes-and-atmosphere.md#adding-a-volume-while-the-scene-runs) |
 | `stretch` | none | Set `stretch: true` on individual meshes or pass `true` here to enable per-axis scale and mirrors on dynamic instances. Use `'static'` for per-axis placement at load time with uniform-scale spawns. This lets fixed scenes skip unused variants on both backends. Editable scenes retain the full variant set. |
 | `groups` | `false` | `true` loads [groups and tags](scene.md#groups-and-tags) with the scene. |
@@ -26,10 +29,11 @@ The options of `engine.createScene(content, options)` and the scene's fog, expor
 | `pickUv` | `true` | `false` keeps no uv0 in the picking copies, and `MeshHit.uv` is 0, 0. From 0.9.0. See [Mesh picking](scene.md#mesh-picking) |
 | `hooks` | none | `HookDesc[]`: portable shader hooks the scene's materials may name (`MaterialDesc.hook`). See [Portable shader hooks](shaders-and-hooks.md#portable-shader-hooks) |
 | `shaders` | none | `ShaderDesc[]`: custom material definitions the scene's materials may name (`MaterialDesc.shader`). See [Custom material definitions](shaders-and-hooks.md#custom-material-definitions). WebGL 2 draws each with its `compat` stand-in |
+| `hookShared` | none | `{ textures?, values? }` that every hook of the scene shares. From 0.9.0. See [Portable shader hooks](shaders-and-hooks.md#portable-shader-hooks) |
 | `screen` | none | One [screen hook](shaders-and-hooks.md#screen-hooks) (`ScreenHookDesc`), or from 0.9.0 a [list of screen passes](shaders-and-hooks.md#screen-pass-lists) (`ScreenPassDesc[]`), on WebGPU and WebGL 2 |
 | `screenParams` | none | Values of the screen hook's parameters by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `scene.screen.params` |
 | `editable` | `false` | `true` keeps what scene edits need and enables `scene.edit()`. See [Scene edits](scene.md#scene-edits). A scene that is never edited draws as it would without the option |
-| `instanceFields` | none | Named floats every instance carries beyond `user`, in order: `{ name: 'f32' \| 'vec2f' \| 'vec3f' \| 'vec4f' \| { type, default? } }`, 16 floats at most, each field inside one `vec4f`. `AddOptions.params`, statics and `object.params` set them, and [hooks](shaders-and-hooks.md#portable-shader-hooks) read them, on both backends. With `stretch` too, each instance takes one more `vec4` on the GPU for its ratios |
+| `instanceFields` | none | Named floats every instance carries beyond `user`, in order: `{ name: 'f32' \| 'vec2f' \| 'vec3f' \| 'vec4f' \| { type, default? } }`, the last one an `InstanceFieldDesc`,, 16 floats at most, each field inside one `vec4f`. `AddOptions.params`, statics and `object.params` set them, and [hooks](shaders-and-hooks.md#portable-shader-hooks) read them, on both backends. With `stretch` too, each instance takes one more `vec4` on the GPU for its ratios |
 
 Capacity options accept whole numbers. `maxInstances` must be positive, and the initial capacities may be zero. Unknown quality tiers and light-culling modes throw an `EngineError`.
 

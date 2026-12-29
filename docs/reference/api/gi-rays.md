@@ -24,9 +24,10 @@ A bottom tree is built once and any number of instances reuse it. `trace` calls 
 
 ## Members
 
+- `buildBottomTree(positions, indices, { doubleSided })` (`BottomTreeOptions`): `doubleSided` sets the flag on every triangle. The traversal reports the hit side either way.
 - `createGpuRays(device, scene, options?)`. With `options.stats`, `GpuRayHits.stats` holds the node visits, triangle tests and deepest stack of every ray; that pipeline is for checks and has no `encode`.
 - `update()` returns the number of bytes it wrote, 0 when nothing moved.
-- `trace(rays, options?)` uploads, traces and reads back. `any: true` asks only whether something lies in the interval: the record then names a blocker and has no distance. `originFront: true` counts a front face through the origin as a hit at distance 0 when the minimum is 0, as GI probes need.
+- `trace(rays, options?)` uploads, traces and reads back. `options` is `GpuRayTraceOptions`: `any: true` asks only whether something lies in the interval, so the record names a blocker and has no distance. `originFront: true` counts a front face through the origin as a hit at distance 0 when the minimum is 0, as GI probes need.
 - `encode(encoder, rayBuffer, hitBuffer, count, options?)` records the same pass over your own storage buffers. An encoder takes any number of batches, each of at most 4,194,240 rays, and every `maximum` must be finite.
 - `wgsl(group)`, `bindGroupLayout` and `bindGroup` are for a shader of your own. The text declares the structs, the scene's four bindings at `group`, and `rayClosest(ray, originFront) -> RayHit` and `rayAny(ray) -> bool`.
 - `destroy()` releases the buffers.

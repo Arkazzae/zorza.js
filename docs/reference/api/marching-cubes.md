@@ -19,10 +19,10 @@ const touched = editFieldChunks(chunks, { min: [6, 2, 2], max: [10, 6, 6] },
 
 ## Chunks
 
-- `createFieldChunk({ at, cells, step, value, name? })` samples one chunk. `at` is its chunk coordinate (integers, negative too), so its low corner is at `at * cells * step` in the world. `cells` is the number of cells along each side, 1 to 256. `step` is the distance between samples in metres and must be a power of two. `value(x, y, z)` takes a world position and must depend on it alone.
+- `createFieldChunk({ at, cells, step, value, name? })` (`FieldChunkOptions`) samples one chunk. `at` is its chunk coordinate (integers, negative too), so its low corner is at `at * cells * step` in the world. `cells` is the number of cells along each side, 1 to 256. `step` is the distance between samples in metres and must be a power of two. `value(x, y, z)` takes a world position and must depend on it alone.
 - A chunk holds `(cells + 3)^3` float32 samples in `chunk.field.values`: the corners of its cells and one margin layer around them, for the normals. A chunk of 16 cells takes 27 kB, one of 32 cells 171 kB.
 - `editFieldChunks(chunks, box, value)` calls `value(x, y, z, old)` for every sample inside `box`, margin layers included, and returns the chunks in which a sample changed. Mesh exactly those again. Neighbours that only share the layer are among them. Give it every chunk the box can reach, or their shared samples drift apart. `value` must depend on its arguments alone. A result that is not finite throws and leaves the field partly edited.
-- `chunkMeshInput(chunk, { maxTriangles, iso?, material?, wideIndices? })` gives the input of `buildMesh`, with the chunk's name and `ranges`. Vertices are in world metres, so place the mesh at `[0, 0, 0]`.
+- `chunkMeshInput(chunk, { maxTriangles, iso?, material?, wideIndices? })` (`ChunkMeshOptions`) gives the input of `buildMesh`, with the chunk's name and `ranges`. Vertices are in world metres, so place the mesh at `[0, 0, 0]`.
 
 A chunk with no surface gives one triangle of zero area at its low corner. It draws nothing, and the mesh index and its static stay.
 
@@ -47,7 +47,7 @@ A refused edit has already changed the field. Raise the limit or undo the edit b
 
 ## Fields of your own
 
-- `marchingCubes(field, { maxTriangles, iso?, maxVertices?, name? })` returns `Geometry` as `zorzajs/geometry` does, for `buildMesh`: shared vertices, normals against the field's gradient, uv 0. `field` is `{ values, dims, spacing, origin?, offset?, margin? }`, `values` x fastest, at most 2^26 samples. The surface is closed when no sample on the outer layer is inside. An empty surface has empty arrays, which `buildMesh` refuses.
+- `marchingCubes(field, { maxTriangles, iso?, maxVertices?, name? })` (`MarchingCubesOptions`) returns `Geometry` as `zorzajs/geometry` does, for `buildMesh`: shared vertices, normals against the field's gradient, uv 0. `field` is `{ values, dims, spacing, origin?, offset?, margin? }`, `values` x fastest, at most 2^26 samples. The surface is closed when no sample on the outer layer is inside. An empty surface has empty arrays, which `buildMesh` refuses.
 - `sampleField(value, cells, spacing, origin?, offset?)` samples a function into such a field with a margin of 1.
 - `chunkRanges` gives the ranges for two fields meshed apart that share a face, under the rules above.
 

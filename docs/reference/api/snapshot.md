@@ -150,6 +150,9 @@ A packed node that a group has moved also saves that movement, `at`: translation
 
 Numbers come back equal within float32.
 
+
+The saved scene settings are `SnapshotSettings`: `exposure`, `envIntensity`, `clearColor`, `layers` (one intensity a layer), `fog`, `lightCulling` and `ambient`.
+
 ## What a snapshot cannot hold
 
 `onOmitted` receives `{ what, count, ids }`, once for each of these that the scene has:

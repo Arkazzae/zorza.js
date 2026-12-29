@@ -169,13 +169,15 @@ The numbers are for WebGPU. WebGL 2 takes half, and the other half only once a v
 
 `shadow.resolution` is the way to pay less: a spot light at 0.5 takes a quarter of a page. Each view with a moving caster in it also costs its draws every frame.
 
-| `ShadowDesc` field | Default | Meaning |
+<!-- members: zorzajs ShadowDesc -->
+| `ShadowDesc` field | When left out | Meaning |
 | --- | --- | --- |
 | `resolution` | `1` (spot/cascade), `0.5` (point face) | Fraction of the tier's atlas page in `(0, 1]`, rounded down to a power of two (`0.5` uses a quarter of the memory). |
 | `normalBias` | `1.5` | Surface-normal offset in shadow texels (fights slope acne). |
 | `depthBias` | `0.5` | Toward-light offset in texels (too high detaches contact shadows). |
 | `near` | `0.05` | Spot/point near plane in meters. |
 | `moveThreshold` | `0` | Spot/point travel distance in meters before static casters re-render. |
+| `fixedSphere` | none | World `[x, y, z, radius]` of one fixed directional shadow map that covers a room. |
 | `cascades` | `4` (capped by tier) | Directional cascade count (`1–4`). |
 | `distance` | `60` | Directional max shadow distance in meters (fades out at the end). An orthographic camera uses its own `[near, far]` instead, narrowed to the depths where static geometry can be in view, with no fade inside it. |
 | `split` | `0.75` | Cascade split distribution (`0` uniform, `1` logarithmic). |

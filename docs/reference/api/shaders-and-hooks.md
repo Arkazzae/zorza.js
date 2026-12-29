@@ -28,7 +28,7 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 | `maxDisplacement` | Required for a vertex hook. Give the maximum distance a vertex can move in mesh units at scale 1, across every input and time. A bound that is too small can hide visible geometry or its shadow. |
 | `castShadows` | From 0.9.0 `true` without `fn vertex`. With it, `false`: `true` casts shadows that follow the deformation, and the development build warns once if it is left out |
 | `params` | Default none. Parameters each material sets, by name and type (`'f32'`, `'vec2f'`, `'vec3f'` or `'vec4f'`), at most 12 floats with each parameter inside one `vec4f`. The hook reads them as `v.params.<name>` and `s.params.<name>` |
-| `attributes` | Default none. Mesh vertex attributes the hook reads (`MeshDesc.attributes`, from `buildMesh` or a pack), by name and type: `'f32'` for an attribute of size 1 up to `'vec4f'` for size 4, at most 4. The hook reads them as `v.attributes.<name>` and, interpolated across the triangle, `s.attributes.<name>`. From 0.9.0 an entry may also be `{ type, format }`, to hold the vertex stream in fewer bytes: see [Compact attribute formats](#compact-attribute-formats) |
+| `attributes` | Default none. Mesh vertex attributes the hook reads (`MeshDesc.attributes`, from `buildMesh` or a pack), by name and type: `'f32'` for an attribute of size 1 up to `'vec4f'` for size 4, at most 4. The hook reads them as `v.attributes.<name>` and, interpolated across the triangle, `s.attributes.<name>`. From 0.9.0 an entry may also be `{ type, format }` (`HookAttributeDesc`), to hold the stream in fewer bytes: see [Compact attribute formats](#compact-attribute-formats) |
 | `textures` | Default none. Names of up to 8 textures the hook samples, each a `texture_2d<f32>` of that name, with `hookSampler`, the material's sampler: `textureSampleLevel` in a vertex hook, `textureSample` in a surface hook. Each material that names the hook gives them (`MaterialDesc.hookTextures`), white where it gives none. They share the fragment stage's sampled textures with the engine's, 16 on most devices: the engine's shaders take 9 (11 with `KHR_materials_specular`), so a hook's material takes 7 (or 5); `createScene` refuses a material past that, naming it |
 | `textureTypes` | Default none. From 0.9.0, the shape of a name in `textures`: `'3d'` declares `texture_3d<f32>`, `'2d-array'` declares `texture_2d_array<f32>`. The material must give a typed texture of that shape |
 | `instance` | Default none. The instance fields the hook reads (`SceneOptions.instanceFields`), by name and type: the first fields of the scene's layout, in its order. The hook reads them as `v.instance.<name>` and `s.instance.<name>` |
@@ -319,12 +319,14 @@ const scene = await engine.createScene(content, { screen: haze, screenParams: { 
 scene.screen!.params.strength = 4;
 ```
 
+<!-- members: zorzajs ScreenHookDesc -->
 | `ScreenHookDesc` field | Meaning |
 | --- | --- |
 | `name` | Unique among screen hooks in the engine for its life: a later scene may give it again only with the same source and parameters, and shares its pipeline |
 | `wgsl` | Any of `fn distort(c: ScreenHookIn) -> vec2f`, `fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f` and `fn display(c: ScreenHookIn, color: vec3f) -> vec3f`, with any helper functions, structs and constants |
 | `depth` | Optional boolean, defaults to false. Enables [view depth and projection](#depth-in-a-screen-hook) and moves the hook before the temporal resolve, depth of field and bloom. A hook with depth cannot declare `display`. |
 | `params` | Default none. Parameters the scene sets, by name and type (`'f32'`, `'vec2f'`, `'vec3f'` or `'vec4f'`), at most 16 floats with each parameter inside one `vec4f`. The hook reads them as `c.params.<name>` |
+| `effect` | Set by the factories of [`zorzajs/screen-effects`](screen-effects.md), for a pass of a list only. From 0.9.0 |
 
 The output pass runs the declared functions of a hook without depth in this order.
 

@@ -38,6 +38,8 @@ Creates a text lookup over your catalogues. It copies them and throws an `Engine
 | `applyLayout(root)` | Calls each node's `place` and moves its `group`. |
 | `createLayout(root, options)` | Checks the tree and returns a `Layout` aligned in `width` by `height` UI units. |
 
+`LayoutOptions` also takes `alignX` and `alignY` (`LayoutPlacement`, default `'start'`), where the root sits in the `width` by `height` area.
+
 Node options are `direction`, `children`, `padding`, `gap`, `align` (`start`, `center`, `end`, `stretch`), `justify`, `width`, `height`, `minWidth`, `hidden`, `measure`, `place` and `group`. Sizes are finite UI units of 0 or more.
 
 | `Layout` member | Meaning |
@@ -63,7 +65,7 @@ Creates a closed menu. It throws an `EngineError` for a bad item, a repeated id 
 | `suspend` | Objects whose `enabled` is false while the menu is open. |
 | `toUi(x, y, out)` | Converts a pointer position in CSS px to UI units. Defaults to the same numbers. |
 | `onClose(cancelled)` | Called after the menu closes. |
-| `view` | Draws the menu: `scene`, `font`, `texture`, `width`, `height`; optional `size` (16), `itemWidth` (240), `padding` (8), `gap` (6), `layer` (100) and `colors`. |
+| `view` | Draws the menu (`MenuViewOptions`): `scene`, `font`, `texture`, `width`, `height`; optional `size` (16), `itemWidth` (240), `padding` (8), `gap` (6), `layer` (100) and `colors`. |
 
 A `button` has `onPress`. A `choice` has `options`, `value` (0) and `onChange(index)`. A `slider` has `min`, `max`, `step`, `value` (`min`), `format` and `onChange(value)`.
 
