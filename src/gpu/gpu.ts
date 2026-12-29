@@ -66,8 +66,10 @@ export type ProbeStage = 'draw' | 'readback' | 'pixel';
  */
 export const PROBE_RGBA8: readonly number[] = [51, 102, 204, 255];
 export const PROBE_CLEAR_RGBA8: readonly number[] = [255, 0, 0, 255];
-/** How long the probe waits for its readback before giving up on the device. */
+/** How long the probe waits for its readback before giving up on the device, where WebGL 2 can start instead. */
 export const PROBE_TIMEOUT_MS = 2000;
+/** The same where WebGPU was asked for by name: nothing can start instead, and a busy machine's first draw takes seconds. */
+export const PROBE_PATIENT_MS = 10_000;
 
 const PROBE_WGSL = /* wgsl */ `
 @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
@@ -178,10 +180,12 @@ export async function startGpu(
 
 /**
  * startGpu from an adapter the caller already has: backend.ts asks for it itself (support.ts), so that this module
- * loads only where there is a WebGPU to start.
+ * loads only where there is a WebGPU to start. `fallback` says that WebGL 2 starts if this fails: the probe then
+ * gives up on a slow device sooner.
  */
 export async function startGpuOn(
   adapter: GPUAdapter, canvas: HTMLCanvasElement | OffscreenCanvas, options: GpuOptions = {}, srgbView = false, alphaMode: GPUCanvasAlphaMode = 'opaque',
+  fallback = false,
 ): Promise<GpuStart> {
   const failed = (stage: GpuStartStage, error: unknown, message = errorMessage(error)): GpuStart =>
     ({ gpu: null, failure: { stage, error, message, canvasBound: stage === 'configure' } });
@@ -205,7 +209,7 @@ export async function startGpuOn(
   // leaves the canvas free for WebGL 2.
   let probe: Awaited<ReturnType<typeof probeDevice>>;
   try {
-    probe = await probeDevice(device);
+    probe = await probeDevice(device, fallback ? PROBE_TIMEOUT_MS : PROBE_PATIENT_MS);
   } catch (error) {
     probe = drawFailure(error);
   }
