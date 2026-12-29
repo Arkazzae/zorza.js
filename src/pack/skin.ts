@@ -18,7 +18,7 @@ import type { TocClipTarget, TocPropertyTarget } from '../asset/pack-format.ts';
 import { pointerProperty } from '../core/pointer-properties.ts';
 import type { ClipData } from '../asset/pack-reader.ts';
 import { compressClip, type CompressionReport, type CompressOptions } from '../anim/compress.ts';
-import { GlbError, chargeBytes, readFloatAccessor } from './glb.ts';
+import { GlbError, chargeBytes, chargeSteps, readFloatAccessor } from './glb.ts';
 import type { Glb, NodeInfo } from './glb.ts';
 import { mat4Decompose, mat4Equal, mat4Identity, mat4Mul } from './math.ts';
 import type { Mat4 } from './math.ts';
@@ -174,6 +174,8 @@ export interface BuiltClip {
   channelCount: number;
   trackCount: number;
   keyCount: number;
+  /** Different key times, however many channels or tracks have a key at each. */
+  keyTimes: number;
   /** Compressed clips: sizes and measured error. */
   compression?: CompressionReport;
   /** What its property channels move (TocClip.properties); absent when it has none. */
@@ -268,6 +270,7 @@ export function compressBuiltClip(clip: BuiltClip, skeleton: BuiltSkeleton, opti
     channelCount: channels,
     trackCount: channels,
     keyCount: r.keys,
+    keyTimes: result.fields.frameCount,
     compression: r,
   };
 }
@@ -284,6 +287,22 @@ interface PendingChannel {
   output: number;
   /** Morph weights a weights channel drives (0 for a joint channel). */
   count: number;
+}
+
+/**
+ * How many different times the tracks have a key at. Different as pose-bounds.ts's set of sample times has it (0 and -0
+ * are one; no time is NaN here), so the count is never below what is sampled at keys.
+ */
+function differentTimes(glb: Glb, tracks: readonly Float32Array[], where: string): number {
+  const total = tracks.reduce((n, t) => n + t.length, 0);
+  chargeBytes(glb, total * 4, `the key times of ${where}`);
+  chargeSteps(glb, total, `the key times of ${where}`);
+  const all = new Float32Array(total);
+  let at = 0, count = 0;
+  for (const t of tracks) { all.set(t, at); at += t.length; }
+  all.sort();
+  for (let i = 0; i < all.length; i++) if (i === 0 || all[i] !== all[i - 1]) count++;
+  return count;
 }
 
 export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: string) => void, options: ClipBuildOptions = {}): BuiltClip[] {
@@ -447,6 +466,7 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
         channelCount,
         trackCount,
         keyCount,
+        keyTimes: differentTimes(glb, times, where),
         ...(moves && material !== null ? { targets: material.targets } : {}),
         ...(list.some((c) => c.path === CLIP_PATH_PROPERTY) ? { properties: material!.properties } : {}),
       };

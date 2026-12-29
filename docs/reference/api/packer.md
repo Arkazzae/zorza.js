@@ -568,7 +568,7 @@ A file's own bytes do not bound what packing it costs. Some glTF content makes t
 So the packer charges each input file for its work before doing it. It refuses the file with a `GlbError` when a total would pass that file's budget:
 
 - `bytes`: the arrays it allocates for the file. These are the accessors it reads, decoded meshopt views, extracted and placed geometry, and what the mesh builder keeps of every part with the work arrays of its largest. They also include decoded images with their mip chains and block-compressed variants, impostor atlases, density grids and decompressed KTX2 levels.
-- `steps`: the iterations of the loops the file sizes. These cover vertices, indices and texels, the cache optimiser's rescoring, posed clips (60 a second of a clip's duration), the nodes of the hierarchy and an impostor's supersamples.
+- `steps`: the iterations of the loops the file sizes. These cover vertices, indices and texels, the cache optimiser's rescoring, posed clips, the nodes of the hierarchy and an impostor's supersamples. A clip is posed 60 times a second of its duration and once at each different key time.
 
 The counters are cumulative and belong to one file, its GLB together with the volume and KTX2 files it brings. Each input starts afresh. Basis textures count 16 bytes and one step per level-zero texel before decoding. The packer also caps their decoded RGBA8 pixels at 1 GiB per input.
 

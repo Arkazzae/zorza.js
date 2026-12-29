@@ -178,3 +178,56 @@ test('40,000 nodes under a joint are found in linear time (build.ts walked to th
 test('a mesh of 65,535 morph targets placed by 2,000 nodes cannot ask for a weight per target per node', async () => {
   await withinBound(morphedNodesFile(2000), 2000);
 });
+
+/**
+ * A skinned character of `joints` joints in a chain, a triangle on each, with `clips` clips of `seconds`: every joint
+ * keyed in translation, rotation and scale, 30 times a second, all on one list of times a clip, as exporters bake them.
+ * `times` replaces the list, for a clip of one channel.
+ */
+function character(joints: number, clips: number, seconds: number, times?: Float32Array): Uint8Array {
+  const g = new GltfBuilder(), keys = times ?? Float32Array.from({ length: Math.round(seconds * 30) + 1 }, (_, f) => f / 30);
+  const nodes = Array.from({ length: joints }, (_, i) => g.node({ name: `bone${i}`, translation: [0, i ? 0.1 : 0, 0] }));
+  nodes.forEach((n, i) => { if (i + 1 < joints) g.json.nodes[n].children = [nodes[i + 1]]; });
+  const each = (length: number, value: (i: number) => number[]): number[] => Array.from({ length }, (_, i) => value(i)).flat();
+  const inverse = g.accessor(each(joints, (i) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.1 * i, 0, 1]), 'MAT4');
+  const skin = g.skin({ joints: nodes, inverseBindMatrices: inverse });
+  const vertices = joints * 3;
+  const mesh = g.mesh({ primitives: [{ attributes: {
+    POSITION: g.accessor(each(joints, (i) => [0, i * 0.1, 0, 0.1, i * 0.1, 0, 0, i * 0.1 + 0.05, 0.1]), 'VEC3', { minMax: true }),
+    NORMAL: g.accessor(each(vertices, () => [0, 0, 1]), 'VEC3'),
+    JOINTS_0: g.accessor(each(vertices, (i) => [Math.floor(i / 3), 0, 0, 0]), 'VEC4', { componentType: 5121 }),
+    WEIGHTS_0: g.accessor(each(vertices, () => [1, 0, 0, 0]), 'VEC4'),
+  } }] });
+  g.scene([nodes[0], g.node({ mesh, skin })]);
+  const values = {
+    translation: ['VEC3', each(keys.length, () => [0, 0.1, 0])],
+    rotation: ['VEC4', each(keys.length, () => [0, 0, 0, 1])],
+    scale: ['VEC3', each(keys.length, () => [1, 1, 1])],
+  } as const;
+  for (let c = 0; c < clips; c++) {
+    const input = g.accessor(keys, 'SCALAR', { minMax: true }), samplers: object[] = [], channels: object[] = [];
+    for (const node of times ? nodes.slice(0, 1) : nodes) {
+      for (const path of times ? ['translation'] as const : ['translation', 'rotation', 'scale'] as const) {
+        const [type, value] = values[path];
+        channels.push({ sampler: samplers.push({ input, output: g.accessor(value, type) }) - 1, target: { node, path } });
+      }
+    }
+    g.animation({ name: `clip${c}`, samplers, channels });
+  }
+  return g.glb();
+}
+
+test('a character of 65 joints and 60 clips packs: a time its channels share is posed, and charged, once', async () => {
+  await packsWithin(character(65, 60, 2.5), 60_000);
+});
+
+test('a clip 300,000 seconds long, or of a million different key times, is refused', async () => {
+  for (const bytes of [
+    character(65, 1, 0, Float32Array.of(0, 300_000)),
+    character(65, 1, 0, Float32Array.from({ length: 1 << 20 }, (_, k) => k / (1 << 20))),
+  ]) {
+    const r = await bounded(bytes, 5000);
+    assert.equal(r.result, 'GlbError', say(r, bytes, 5000));
+    assert.match(r.message!, /sampling the clips of skeleton/);
+  }
+});
