@@ -96,7 +96,8 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bits 1–6    the lobes' maps the pipeline samples (lobe-layout.ts LOBE_MAP_SHIFT)              material
  *   bit 7       the sheen roughness map is the colour map's texture                               material
  *   bit 8       the iridescence thickness map is the strength map's texture                       material
- *   bits 9–11   reserved for the lobes
+ *   bit 9       on WebGL 2 the reflection probes (gl/programs.ts GL_REFLECTIONS); no material may take it
+ *   bits 10–11  reserved for the lobes
  *   bit 12      a separate occlusion map (state-layout.ts FEATURE_AO)                            material
  *   bit 13      that map samples the secondary UV stream                                        material
  *   bit 14      a height map (state-layout.ts FEATURE_BUMP)                                      material

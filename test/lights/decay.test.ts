@@ -10,7 +10,8 @@ import { createLightRecords, L_INFO, LIGHT_FLOATS, LIGHT_POINT, LIGHT_SPOT, writ
 import { FRAME_CUTOFF_FADE } from '../../src/render/cutoff.ts';
 import { frameSpecializedWgsl } from '../../src/render/forward-frame.ts';
 import { GL_DECALS } from '../../src/decals/gl.ts';
-import { GL_CLUSTERS } from '../../src/render/gl/programs.ts';
+import { GL_CLUSTERS, GL_REFLECTIONS } from '../../src/render/gl/programs.ts';
+import { FEATURE_LOBES, LOBE_MAP_SHIFT, LOBE_SHARED_IRIDESCENCE, LOBE_SHARED_SHEEN, LOBE_SLOTS } from '../../src/render/lobe-layout.ts';
 import { FEATURE_HASH, STATE_BITS, STATE_ID } from '../../src/render/state-layout.ts';
 import type { LightDesc } from '../../src/scene-contract/content-types.ts';
 import { forwardModuleWgsl, MODULE_SPECULAR } from '../../shaders/forward.wgsl.ts';
@@ -36,8 +37,10 @@ test('withDecay refuses what has no fall-off to set, a second decay and a value 
 });
 
 // On WebGL 2 one word carries the material's bits and the scene's: a shared one would lose a material's text edit.
-test('no lamp shares its bit with a material state or with another scene feature', () => {
-  const all = [LAMP_AREA, LAMP_IES, LAMP_PROJECTOR, LAMP_DECAY, FRAME_CUTOFF_FADE, GL_DECALS, GL_CLUSTERS, FEATURE_HASH, STATE_BITS, STATE_ID];
+test('no lamp shares its bit with a material or with another scene feature', () => {
+  const lobes = FEATURE_LOBES | ((1 << LOBE_SLOTS.length) - 1) << LOBE_MAP_SHIFT | LOBE_SHARED_SHEEN | LOBE_SHARED_IRIDESCENCE;
+  const all = [LAMP_AREA, LAMP_IES, LAMP_PROJECTOR, LAMP_DECAY, FRAME_CUTOFF_FADE, GL_DECALS, GL_CLUSTERS, GL_REFLECTIONS,
+    FEATURE_HASH, STATE_BITS, STATE_ID, lobes];
   let taken = 0;
   for (const bits of all) {
     assert.equal(taken & bits, 0, `bits ${bits}`);
