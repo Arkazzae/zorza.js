@@ -88,6 +88,8 @@ export function createVideoTexture(engine: Engine, scene: Scene, texture: number
         canvas ??= new OffscreenCanvas(width, height);
         // A CPU canvas: Chrome's WebGPU copy of an accelerated one gives black on Linux with Vulkan.
         const ink = canvas.getContext('2d', { willReadFrequently: true })!;
+        // In place of the last frame, not over it: a frame can be transparent.
+        ink.globalCompositeOperation = 'copy';
         ink.drawImage(picture, 0, 0, width, height);
         if (!copy!(canvas)) return false;
       }

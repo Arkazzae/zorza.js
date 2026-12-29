@@ -142,13 +142,16 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   });
 
   test(`${backend}: a video that is not ready waits, and one of another size is scaled to the texture's`, async () => {
-    const drawn: number[][] = [];
+    const drawn: number[][] = [], modes: string[] = [];
     const had = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas;
     class Scaled {
       readonly width: number;
       readonly height: number;
       constructor(width: number, height: number) { this.width = width; this.height = height; }
-      getContext() { return { drawImage: (_: unknown, ...at: number[]) => drawn.push(at) }; }
+      getContext() {
+        const ink = { globalCompositeOperation: 'source-over', drawImage: (_: unknown, ...at: number[]) => { drawn.push(at); modes.push(ink.globalCompositeOperation); } };
+        return ink;
+      }
     }
     (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = Scaled;
     const r = await rig();
@@ -171,6 +174,8 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       video.fire('resize');
       draw();
       assert.deepEqual([handle.uploads, r.copies.at(-1) instanceof Scaled, drawn], [2, true, [[0, 0, 8, 6]]]);
+      // In place of the canvas's last picture: a transparent frame must not show the one before through.
+      assert.deepEqual(modes, ['copy']);
       scene.destroy();
     } finally {
       r.close();
