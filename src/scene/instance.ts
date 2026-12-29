@@ -30,10 +30,10 @@ import { makeParamsClass, type Params } from './params-object.ts';
 import { hexToLinear } from '../core/math/color.ts';
 import type { EulerOrder } from '../core/math/quat.ts';
 import type { Camera } from '../scene-contract/camera.ts';
-import { viewAt } from '../scene-contract/views.ts';
+import { DEFAULT_VISIBILITY, viewAt } from '../scene-contract/views.ts';
 import { createMeshHit } from './instance-transform.ts';
 import {
-  checkUniformMeshScale, DRAW_IN, FIELD_IN, INSTANCE_FLOATS, I_MATERIAL, itemOf, markDirty, SCALE_IN, setDynamicMorphWeights, setDynamicVisible,
+  checkUniformMeshScale, DRAW_IN, FIELD_IN, INSTANCE_FLOATS, I_LIGHT_MASK, I_MATERIAL, itemOf, markDirty, SCALE_IN, setDynamicCastShadows, setDynamicLightMask, setDynamicMorphWeights, setDynamicVisibility, setDynamicVisible,
   SLOT_INFO, S_GEN, writeDynamicField, writeDynamicScale, writeDynamicTint, writeDynamicUser, writeDynamicUvTransform, writeUniformScale,
   type DynamicSet, type SpawnOptions,
 } from '../render/dynamic-draws.ts';
@@ -817,6 +817,24 @@ export class Instance {
     const s = this._slot();
     setDynamicVisible(this._root.dyn!, this._root.core.arena, s, v);
   }
+
+  /**
+   * Whether it casts shadows; a material that casts none (blended, or a hook's) casts none either way. Takes the truth
+   * value. From 0.9.0. @default true
+   */
+  get castShadows(): boolean { const s = this._slot(); return this._root.dyn!.castShadow[s] !== 0; }
+  set castShadows(v: boolean) { const s = this._slot(); setDynamicCastShadows(this._root.dyn!, s, v); }
+
+  /** Its visibility bits, tested against each camera view's and pick's mask: a non-zero 32-bit integer. From 0.9.0. @default 1 */
+  get visibility(): number { const s = this._slot(); return this._root.dyn!.visibility?.[s] ?? DEFAULT_VISIBILITY; }
+  set visibility(bits: number) { const s = this._slot(); setDynamicVisibility(this._root.dyn!, s, bits); }
+
+  /** Its light channels: a light reaches it when the two masks share a bit. From 0.9.0. @default 0xffffffff */
+  get lightMask(): number {
+    const s = this._slot(), dyn = this._root.dyn!;
+    return dyn.recordsU32[itemOf(dyn, s, 0) * INSTANCE_FLOATS + I_LIGHT_MASK];
+  }
+  set lightMask(mask: number) { const s = this._slot(); setDynamicLightMask(this._root.dyn!, s, mask); }
 
   /** Its tags (scene.findByTag); the scene needs SceneOptions.groups. */
   get tags(): Tags { this._slot(); return this._root.ops.tags(this); }
