@@ -22,6 +22,8 @@ const block = (text: string): string => editText(text, [text.includes('  vec4 fo
   ? ['  vec4 fog;\n', '  vec4 fog;\n  vec4 cut;\n', 1]
   : ['  uvec4 directional;\n', '  uvec4 directional;\n  vec4 fog;\n  vec4 cut;\n', 1]], 'cutoff fade frame');
 
+const UNLIT = '#ifdef UNLIT\n  // Unlit:';
+
 export function cutFadeGlsl(vertex: string, fragment: string): { vertex: string; fragment: string } {
   const main = 'void main() {\n';
   return {
@@ -30,7 +32,9 @@ export function cutFadeGlsl(vertex: string, fragment: string): { vertex: string;
       ['f.inst.lightMask, 0u);', 'f.inst.lightMask, floatBitsToUint(cutGone(f.inst, f.ps, f.q)));', 1],
     ], 'cutoff fade vertex'),
     fragment: withOrderedDither(editText(block(fragment), [
-      [main, `${main}  if (uintBitsToFloat(v_ids.w) > orderedDither(gl_FragCoord.xy)) { discard; }\n`, 1],
+      // After sampleSurface() and the alpha test: beside a discarded pixel GLSL ES leaves derivatives, and with them
+      // the mip level of a texture(), undefined.
+      [UNLIT, `  if (uintBitsToFloat(v_ids.w) > orderedDither(gl_FragCoord.xy)) { discard; }\n${UNLIT}`, 1],
     ], 'cutoff fade fragment')),
   };
 }
