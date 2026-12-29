@@ -102,6 +102,7 @@ A camera (`GltfCameraDesc`) is a lens; its pose is the node's.
 | `outerAngle` | π/4 | Spot outer half angle in radians; above π/2 it is clamped and reported |
 | `visible` | `true` | Whether the light is on |
 | `castShadows` | `false` | Not written; reported in `losses` |
+| `radius` | `0` | Not written; reported when not 0 |
 | `channels` | every channel | Not written; reported when not every channel |
 | `layer` | `0` | Not written; reported when not 0 |
 
@@ -121,7 +122,9 @@ The export does not write skins, morph targets, hooks, custom shaders, impostors
 
 A camera's safe area and visibility mask are not written and are listed. Depth bias, `depthTest: false`, the depth write of a blended material, alpha to coverage and alpha hash have no place in the file and are listed too. `MaterialDesc.reactive` is not written and not listed: it changes only how the engine's own temporal resolve treats the surface.
 
-A texture transform with shear has no glTF form and is left out. Alpha and colour factors outside 0 to 1 are clamped. Both are reported.
+A texture transform with shear has no glTF form and is left out. Alpha and colour factors outside 0 to 1 are clamped, and so is a negative emissive. All are reported.
+
+A node of a mesh with `MeshDesc.placements` shows one copy, as a static of it does. Such a node is reported unless `placeSharedModel` placed it.
 
 ### Precision
 

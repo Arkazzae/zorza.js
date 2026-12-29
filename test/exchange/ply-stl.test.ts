@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { exportPly, exportStl, importPly, importStl } from '../../src/exchange/index.ts';
+import { exportObj, exportPly, exportStl, importPly, importStl } from '../../src/exchange/index.ts';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { close, corners, decode } from './decode.ts';
 
 /** The same square, a quad and a triangle, in the three PLY encodings, with a list of each index type. */
@@ -172,4 +173,33 @@ test('a signal stops binary STL and PLY parses from outside', async () => {
     setTimeout(() => abort.abort(new Error('stop')), 1);
     await assert.rejects(parse, /stop/);
   }
+});
+
+test('a mesh kept once is written where each copy stands, a mirrored one wound outwards', async () => {
+  const h = Math.SQRT1_2;
+  // The second copy is scaled by (2, 1, -1), turned a quarter round +Y and moved: (x, y, z) goes to (-z + 10, y, -2x).
+  const mesh = {
+    ...buildMesh({ name: 'wheel', positions: [0, 0, 0, 1, 0, 0, 1, 1, 0], indices: [0, 1, 2] }),
+    placements: [
+      { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1], node: 0, instance: -1 },
+      { position: [10, 0, 0], rotation: [0, h, 0, h], scale: [2, 1, -1], node: 1, instance: -1 },
+    ] as const,
+  };
+  const want = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [10, 0, 0], [10, 0, -2], [10, 1, -2]];
+  const back = await importStl(exportStl({ meshes: [mesh] }).bytes);
+  const d = decode(back.meshes[0]);
+  close(corners(d).sort(), [...want].sort(), 1e-3);
+  const ply = await importPly(exportPly({ meshes: [mesh] }).bytes);
+  const p = decode(ply.meshes[0]);
+  // Mirrored: the face that looked along +Z looks along -X, and its winding agrees with its normal.
+  for (const [t, normal] of [[0, [0, 0, 1]], [3, [-1, 0, 0]]] as const) {
+    const [a, b, c] = [0, 1, 2].map((k) => p.positions[p.indices[t + k]]);
+    const u = b.map((v: number, i: number) => v - a[i]), w = c.map((v: number, i: number) => v - a[i]);
+    const face = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    const length = Math.hypot(...face);
+    close([face.map((v) => v / length)], [normal as unknown as number[]], 1e-3);
+    close([p.normals[p.indices[t]]], [normal as unknown as number[]], 1e-3);
+  }
+  const obj = exportObj({ meshes: [mesh] });
+  assert.equal(obj.obj.match(/^o /gm)?.length, 2);
 });
