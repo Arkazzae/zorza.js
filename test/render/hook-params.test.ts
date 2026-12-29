@@ -89,7 +89,7 @@ test('the glue reads the material\'s block of region 8 at the stride: frame.coun
   assert.equal(forward.split('hookUserOf(f.inst), hookParamsOf(f.inst.material, frame.counts.w))').length - 1, 2, 'vs_static and vs_skinned');
   const depth = hookDepthWgsl(shadowDepthWgsl, lift);
   assert.equal(depth.split('hookUserOf(f.inst), hookParamsOf(f.inst.material, u32(shadowView.hook.y)))').length - 1, 2);
-  assert.match(depth, /fn hookVertexApply\(local: vec3f, n: vec3f, t: vec3f, uv: vec4f, user: vec3f, params: HookParams\)/);
+  assert.match(depth, /fn hookVertexApply\(local: vec3f, n: vec3f, t: vec3f, uv: vec4f, uv0: vec4f, user: vec3f, params: HookParams\)/);
   const surface = hookForwardWgsl(forwardModuleWgsl(0), glow);
   assert.ok(surface.includes('in.hookUser, hookParamsOf(in.ids.x, frame.counts.w)));'));
   // A hook without parameters composes as it did: no reader, no extra argument.

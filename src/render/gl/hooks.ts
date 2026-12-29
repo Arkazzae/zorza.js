@@ -162,7 +162,7 @@ function withVertexHook(
   const params = def.params.length > 0 ? `, hookParamsOf(f.inst.material, ${stride})` : '';
   const instance = def.instance.length > 0 ? `, hookInstanceAt(f.inst.transform, ${fieldStride})` : '';
   let v = replaceOnce(text, main, `\n${head}// ---- hook ${def.name}\n${hook.text}${paramsGlsl(def)}${instanceGlsl(def, true)}${main}`, `${what} entry`);
-  v = replaceOnce(v, anchor, `${apply(hook.name('vertex'), `VertexHookIn(local, hn, ht, a_uv.xy, ${time}, ${USER}${params}${attributesOf(def, 'a_hook')}${instance})`)}${anchor}`, what);
+  v = replaceOnce(v, anchor, `${apply(hook.name('vertex'), `VertexHookIn(local, hn, ht, a_uv.xy * f.inst.uv0.xy + f.inst.uv0.zw, ${time}, ${USER}${params}${attributesOf(def, 'a_hook')}${instance})`)}${anchor}`, what);
   return v;
 }
 

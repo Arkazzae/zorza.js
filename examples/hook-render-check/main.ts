@@ -7,6 +7,7 @@
 //   animated    a vertex hook moving vertices by time × 0.5, against placements moved each frame: the shadow must
 //               follow every frame (the views redraw without the static cache);
 //   surface     a surface hook halving the base colour, against the material's factor halved;
+//   uv range    a vertex hook moving vertices by their uv.x, which runs from 0 to 3, against the mesh built that way;
 //   no shadow   a hook that casts no shadow, against the same meshes placed with castShadows: false;
 //   masked      the offset hook on an alpha-masked flag (stripes of alpha 0 and 1): the hooked mask depth pipelines;
 //   masked gradients  animated masked flags with explicit texture gradients in a surface helper, against implicit ones;
@@ -103,6 +104,18 @@ const attributed = attributedFlag(false), coloured = attributedFlag(true);
  */
 const attributedSkinned = attributedFlag(false, true);
 const skinnedFiller = grid('skinned filler', 1, 0.1, true, 0);
+
+/** A flag whose uv runs from 0 to 3; `lifted` moves each vertex up by a quarter of its u, as the 'uv range' hook does. */
+function tiledFlag(name: string, lifted: boolean): ReturnType<typeof buildMesh> {
+  const n = 8, size = 1.5, positions: number[] = [], uvs: number[] = [], indices: number[] = [];
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+    const u = (3 * i) / n;
+    positions.push((i / n - 0.5) * size, (j / n) * size + (lifted ? u * 0.25 : 0), 0);
+    uvs.push(u, (3 * j) / n);
+  }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i; indices.push(a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1); }
+  return buildMesh({ name, positions, uvs, indices, material: 1 });
+}
 
 interface Placement { readonly y: number; readonly castShadows?: boolean; readonly user?: readonly number[] }
 
@@ -224,6 +237,8 @@ interface Case {
   readonly skinned?: boolean;
   /** Pixels that may differ by one step of 255, for values the twin takes to the shader another way (default none). */
   readonly rounding?: number;
+  /** Pixels that may differ by any amount along the edges: two meshes of different boxes quantise a vertex differently. */
+  readonly edges?: number;
   /** The flag mesh (static and dynamic) of the hooked scene and of the other, when not the plain flag. */
   readonly mesh?: ReturnType<typeof buildMesh>;
   readonly plainMesh?: ReturnType<typeof buildMesh>;
@@ -268,6 +283,11 @@ const CASES: Case[] = [
     hook: { name: 'surface', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.5; return o; }', castShadows: true },
   },
   { name: 'no shadow', plain: {}, y: () => 0, castShadows: false, hook: { name: 'quiet', wgsl: vertex('v.position'), maxDisplacement: 0 } },
+  {
+    // A vertex hook's uv is the mesh's own, as a surface hook's is, not the stored 0 to 1: the lift reaches 0.75.
+    name: 'uv range', mesh: tiledFlag('tiled flag', false), plainMesh: tiledFlag('lifted flag', true), plain: {}, y: () => 0, edges: 16,
+    hook: { name: 'byUv', wgsl: vertex('v.position + vec3f(0.0, v.uv.x * 0.25, 0.0)'), maxDisplacement: 0.75, castShadows: true },
+  },
   {
     name: 'user', plain: {}, y: (t) => t * 0.5, user: [0, FRAMES * FIXED_DT * 0.5, 0], dynamicUser: (t) => [0, t * 0.5, 0],
     hook: { name: 'user', wgsl: vertex('v.position + vec3f(0.0, v.user.y, 0.0)'), maxDisplacement: 1, castShadows: true },
@@ -664,7 +684,7 @@ async function main(): Promise<void> {
         continue;
       }
       const d = diffImages(hooked, plain, W);
-      check(`${tier}: ${c.name}`, d.pixels === 0 || (d.maxDiff <= 1 && d.pixels <= (c.rounding ?? 0)), { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });
+      check(`${tier}: ${c.name}`, d.pixels <= (c.edges ?? 0) || (d.maxDiff <= 1 && d.pixels <= (c.rounding ?? 0)), { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });
       ran.push(`${tier}: ${c.name}`);
       if (c.second) check(`${tier}: ${c.name}: as many draws as without the hook`, hookedDraws === draws, { hooked: hookedDraws, plain: draws });
     }

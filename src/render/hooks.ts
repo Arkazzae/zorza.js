@@ -458,10 +458,11 @@ fn hookInstanceAt(slot: u32, stride: u32) -> HookInstance {
   }
   const extra = (params ? ', params: HookParams' : '') + (attributes ? ', attributes: HookAttributes' : '') + (instance ? ', instance: HookInstance' : '');
   const pass = (params ? ', params' : '') + (attributes ? ', attributes' : '') + (instance ? ', instance' : '');
+  // The stored uv is normalised over the record's range: a vertex hook gets the same value a surface hook does.
   if (def.vertex) {
     text += `
-fn hookVertexApply(local: vec3f, n: vec3f, t: vec3f, uv: vec4f, user: vec3f${extra}) -> VertexHookOut {
-  return vertex(VertexHookIn(local, n, t, uv.xy, ${time}, user${pass}));
+fn hookVertexApply(local: vec3f, n: vec3f, t: vec3f, uv: vec4f, uv0: vec4f, user: vec3f${extra}) -> VertexHookOut {
+  return vertex(VertexHookIn(local, n, t, uv.xy * uv0.xy + uv0.zw, ${time}, user${pass}));
 }
 `;
   }
@@ -598,7 +599,7 @@ export function hookForwardWgsl(module: string, def: HookDef): string {
   if (def.vertex || varied) {
     const params = def.params.length > 0 ? ', hookParamsOf(f.inst.material, frame.counts.w)' : '';
     const fields = instance ? ', hookInstanceAt(f.inst.transform, u32(frame.shadowAtlas.z))' : '';
-    const apply = def.vertex ? `let hooked = hookVertexApply(local, n, t, v.uv, hookUserOf(f.inst)${params}${attributes ? ', hookAttributesOf(ha)' : ''}${fields});\n  ` : '';
+    const apply = def.vertex ? `let hooked = hookVertexApply(local, n, t, v.uv, f.inst.uv0, hookUserOf(f.inst)${params}${attributes ? ', hookAttributesOf(ha)' : ''}${fields});\n  ` : '';
     const frame = def.vertex ? 'hooked.position, hooked.normal, hooked.tangent' : 'local, n, t';
     const sign = 'select(-1.0, 1.0, v.position.w > 0.5)';
     const writes = [
@@ -669,7 +670,7 @@ export function hookMoversWgsl(module: string, def: HookDef, stretch = false): s
 @vertex
 fn vs_velocity_static_hook(v: StaticIn, @builtin(instance_index) ii: u32${inputs}) -> VelocityOut {
   let f = fetchInstance(ii);
-  let hooked = hookVertexApply(bindPosition(f, v.position), hookOctDecode(v.normalTangent.xy), hookOctDecode(v.normalTangent.zw), v.uv, hookUserOf(f.inst)${params});
+  let hooked = hookVertexApply(bindPosition(f, v.position), hookOctDecode(v.normalTangent.xy), hookOctDecode(v.normalTangent.zw), v.uv, f.inst.uv0, hookUserOf(f.inst)${params});
   return velocityVertex(f, ${position}, ${position}, v.uv, true, true);
 }
 
@@ -679,7 +680,7 @@ fn vs_velocity_skinned_hook(v: SkinnedIn, @builtin(instance_index) ii: u32${inpu
   let s = skinRows(f, v.joints, v.weights);
   let bind = vec4f(bindPosition(f, v.position), 1.0);
   let s3 = mat3x3f(s.r0.xyz, s.r1.xyz, s.r2.xyz);
-  let hooked = hookVertexApply(vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), hookOctDecode(v.normalTangent.xy) * s3, hookOctDecode(v.normalTangent.zw) * s3, v.uv, hookUserOf(f.inst)${params});
+  let hooked = hookVertexApply(vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), hookOctDecode(v.normalTangent.xy) * s3, hookOctDecode(v.normalTangent.zw) * s3, v.uv, f.inst.uv0, hookUserOf(f.inst)${params});
   return velocityVertex(f, ${position}, ${position}, v.uv, true, true);
 }
 
@@ -713,10 +714,10 @@ export function hookDepthWgsl(module: string, def: HookDef): string {
     text = withAttributeInputs(text, DEPTH_SKINNED_ENTRY, 'vs_depth_skinned');
   }
   text = replaceAll(text, DEPTH_STATIC_ANCHOR, `let local = f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz;
-  let hooked = hookVertexApply(local, hookOctDecode(v.normalTangent.xy), hookOctDecode(v.normalTangent.zw), v.uv, hookUserOf(f.inst)${params});
+  let hooked = hookVertexApply(local, hookOctDecode(v.normalTangent.xy), hookOctDecode(v.normalTangent.zw), v.uv, f.inst.uv0, hookUserOf(f.inst)${params});
   return depthVertex(f, ${position}, v.uv);`, 1, 'vs_depth_static');
   text = replaceAll(text, DEPTH_SKINNED_ANCHOR, `let s3 = mat3x3f(s.r0.xyz, s.r1.xyz, s.r2.xyz);
-  let hooked = hookVertexApply(vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), hookOctDecode(v.normalTangent.xy) * s3, hookOctDecode(v.normalTangent.zw) * s3, v.uv, hookUserOf(f.inst)${params});
+  let hooked = hookVertexApply(vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), hookOctDecode(v.normalTangent.xy) * s3, hookOctDecode(v.normalTangent.zw) * s3, v.uv, f.inst.uv0, hookUserOf(f.inst)${params});
   return depthVertex(f, ${position}, v.uv);`, 1, 'vs_depth_skinned');
   // The forward shader's octDecode (shaders/common.wgsl.ts), which the depth module does not include.
   text += `

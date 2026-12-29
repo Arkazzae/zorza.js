@@ -153,7 +153,7 @@ test('webgl2 vertex hook: composed after skinning in the forward stage and, when
   },
     { hooks: [{ name: 'lift', wgsl: lift, maxDisplacement: 2, castShadows: true, params: { k: 'f32' } }] });
   const sources = fake.named('shaderSource').map(x => x[2] as string);
-  const forward = sources.find(t => t.includes('VertexHookOut hooked = vertex(VertexHookIn(local, hn, ht, a_uv.xy, frame.time.x,'));
+  const forward = sources.find(t => t.includes('VertexHookOut hooked = vertex(VertexHookIn(local, hn, ht, a_uv.xy * f.inst.uv0.xy + f.inst.uv0.zw, frame.time.x,'));
   assert.ok(forward !== undefined, 'the forward vertex stage calls the hook');
   assert.ok(forward.indexOf('local = hooked.position;') < forward.indexOf('vec3 world = f.ps.xyz + quatRotate(f.q, local * f.ps.w);'));
   assert.ok(forward.includes('hookParamsOf(f.inst.material, frame.counts.w)') && forward.includes('uniform highp sampler2D materials;'));
@@ -383,7 +383,7 @@ test('webgl2 temporal antialiasing: a vertex-hooked static draws the invalid vel
   const scene = await engine.createScene({ ...c, materials: [c.materials![0], { name: 'hooked', hook: 'lift', hookParams: { k: 0.5 } }] },
     { hooks: [{ name: 'lift', wgsl: lift, maxDisplacement: 2, params: { k: 'f32' } }] });
   const sources = fake.named('shaderSource').map(x => x[2] as string);
-  const movers = sources.find(t => t.includes('uniform MoversView') && t.includes('vertex(VertexHookIn(local, hn, ht, a_uv.xy, mv.hook.x,'));
+  const movers = sources.find(t => t.includes('uniform MoversView') && t.includes('vertex(VertexHookIn(local, hn, ht, a_uv.xy * f.inst.uv0.xy + f.inst.uv0.zw, mv.hook.x,'));
   assert.ok(movers !== undefined, 'the hooked movers program linked as the scene loads');
   assert.ok(movers.includes('hookParamsOf(f.inst.material, uint(mv.hook.y))') && movers.includes('invalid = true;'), 'its parameters, and the invalid velocity');
   assert.ok(movers.indexOf('invalid = true;') < movers.indexOf('vec4 world = vec4(f.ps.xyz + quatRotate(f.q, local * f.ps.w), 1.0);'), 'before the world position');
