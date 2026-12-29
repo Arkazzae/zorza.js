@@ -80,6 +80,8 @@ On WebGL 2 the decals also take two texture units that none of the scene's mater
 
 Give `rotation` or `normal`. With `normal`, up is the world's up on a wall and world -Z on a floor. All poses are in world space, with a `parent` too. A bad value throws and changes nothing.
 
+A decal of a parent at scale 0 is not drawn. What `set` gives then counts as at scale 1 of the parent, and holds when the parent has a scale again.
+
 ## `Decal`
 
 <!-- members: zorzajs/decals Decal -->
