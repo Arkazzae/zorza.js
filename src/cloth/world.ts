@@ -707,16 +707,18 @@ export class Cloth {
     const H = world.timestep, ray = world.ray, close = world.close, filter = world.filter;
     let fastest = 0;
     for (let o = 0; o < p.length; o += 3) fastest = Math.max(fastest, v[o] * v[o] + v[o + 1] * v[o + 1] + v[o + 2] * v[o + 2]);
-    const box = this.bounds(), margin = this.thickness + Math.sqrt(fastest) * H + 0.05;
-    const args = physics._args;
-    for (let k = 0; k < 3; k++) { args[k] = box[k] - margin; args[k + 3] = box[k + 3] + margin; }
-    if (physics._overlapAabb(world.overlapped, filter) === 0) {
+    // One search from the middle of the net says whether any collider is near enough to matter.
+    const box = this.bounds(), queries = physics._q, args = queries[0], cand = world.cand;
+    const wx = box[3] - box[0], wy = box[4] - box[1], wz = box[5] - box[2];
+    args[0] = box[0] + wx / 2; args[1] = box[1] + wy / 2; args[2] = box[2] + wz / 2;
+    args[3] = Math.sqrt(wx * wx + wy * wy + wz * wz) / 2 + this.thickness + Math.sqrt(fastest) * H + 0.05;
+    if (!queries[2](physics, cand, close, filter)) {
       planed.fill(0);
       this.fresh.fill(0);
       return;
     }
     // A door or a lift moves under points that stand still: beside one, every point asks every step.
-    const still = physics._overlapAabb(world.overlapped, world.movers) === 0;
+    const still = !queries[2](physics, cand, close, world.movers);
     const asked = this.asked, fresh = this.fresh;
     for (let i = 0; i < this.held.length; i++) {
       if (this.held[i] === 1) continue;
@@ -736,12 +738,12 @@ export class Cloth {
       let nx = 0, ny = 0, nz = 0, sx = 0, sy = 0, sz = 0;
       // The ray and the point search both start at the point.
       args[0] = x; args[1] = y; args[2] = z; args[3] = vx; args[4] = vy; args[5] = vz; args[6] = travel + this.thickness;
-      if (travel > this.thickness && physics._rayCast(ray, filter) && ray.distance > 0) {
+      if (travel > this.thickness && queries[1](physics, ray, filter) && ray.distance > 0) {
         nx = ray.normal[0]; ny = ray.normal[1]; nz = ray.normal[2];
         sx = ray.point[0]; sy = ray.point[1]; sz = ray.point[2];
       } else {
         args[3] = this.thickness + travel + 0.02;
-        if (!physics._closestPoint(close, filter)) {
+        if (!queries[2](physics, cand, close, filter)) {
           planed[i] = 0;
           continue;
         }
@@ -785,9 +787,9 @@ export class Cloth {
       const d2 = dx * dx + dy * dy + dz * dz;
       // A shorter way than the kept distance cannot cross a wall the point was that far from.
       if (d2 <= this.thickness * this.thickness * 0.25) continue;
-      const args = physics._args;
+      const queries = physics._q, args = queries[0];
       args[0] = from[o]; args[1] = from[o + 1]; args[2] = from[o + 2]; args[3] = dx; args[4] = dy; args[5] = dz; args[6] = Math.sqrt(d2);
-      if (!physics._rayCast(ray, world.filter) || !(ray.distance > 0)) continue;
+      if (!queries[1](physics, ray, world.filter) || !(ray.distance > 0)) continue;
       const nx = ray.normal[0], ny = ray.normal[1], nz = ray.normal[2], t = this.thickness;
       p[o] = ray.point[0] + nx * t; p[o + 1] = ray.point[1] + ny * t; p[o + 2] = ray.point[2] + nz * t;
       const into = v[o] * nx + v[o + 1] * ny + v[o + 2] * nz;
@@ -827,7 +829,8 @@ export class ClothWorld {
   /** @internal Records the queries fill; their shape is that of RayHit and PointHit. */
   readonly ray: RayHit = { hit: false, collider: 0, body: null, distance: 0, point: new Float64Array(3), normal: new Float64Array(3), triangle: -1 };
   /** @internal */ readonly close: PointHit = { hit: false, collider: 0, body: null, distance: 0, point: new Float64Array(3), normal: new Float64Array(3), inside: false };
-  /** @internal */ readonly overlapped = new Int32Array(1);
+  /** @internal The nodes a query of the physics world visits: its broad phase has at most twice this many colliders. */
+  readonly cand: Int32Array;
   private readonly frequency: number;
   private readonly offset = new Float64Array(3);
   private readonly maxSteps: number;
@@ -848,6 +851,7 @@ export class ClothWorld {
       this.offset[i] = (Math.imul(seed + i * 0x3c6ef35f, 0x9e3779b1) >>> 0) / 0x100000000;
     }
     this.physics = options.world ?? null;
+    this.cand = new Int32Array(this.physics === null ? 0 : Math.max(1024, this.physics.config.maxColliders));
     this.filter = options.filter ?? DEFAULT_FILTER;
     // Field by field: a QueryFilter's mask is a getter, which a spread would drop.
     const { mask, excludeBody, excludeBody2, includeSensors, excludeDynamic } = this.filter;

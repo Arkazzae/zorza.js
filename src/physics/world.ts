@@ -48,12 +48,13 @@ import type { MeshCollideContext } from './mesh-collide.ts';
 import type { JointStore } from './joints.ts';
 import { continuousCollision } from './ccd.ts';
 import {
-  closestPoint, closestPointArgs, overlapAabb, overlapAabbArgs, overlapShape, rayArgs, rayCast, rayCastArgs, shapeCast, PointHit, RayHit, ShapeHit,
+  closestPoint, closestPointArgs, overlapAabb, overlapShape, rayArgs, rayCast, rayCastArgs, shapeCast, PointHit, RayHit, ShapeHit,
   type ClosestPointOptions, type OverlapAabbOptions, type OverlapShapeOptions, type QueryFilterOptions, type RayCastOptions, type ShapeCastOptions,
 } from './queries.ts';
 import type { WaterStore } from './water.ts';
 
 const IDENTITY_ROTATION = [0, 0, 0, 1] as const;
+const QUERIES = [rayArgs, rayCastArgs, closestPointArgs] as const;
 
 /**
  * Body flag beside store.ts's BF_ bits: the body was created with gyroscopic: false. BF_GYRO
@@ -1160,17 +1161,11 @@ export class World {
     return closestPoint(this, this.queryBuf, x.point[0], x.point[1], x.point[2], x.maxDistance, out, x.filter) ? out : null;
   }
 
-  // For zorzajs/cloth, which loads no query code of its own and allocates nothing in a step: the numbers go in _args
-  // (queries.ts rayArgs says which), never through a call.
-  /** @internal */
-  readonly _args = rayArgs;
-  /** @internal */
-  _rayCast(hit: RayHit, filter: QueryFilterOptions): boolean { return rayCastArgs(this, hit, filter); }
-  /** @internal */
-  _closestPoint(hit: PointHit, filter: QueryFilterOptions): boolean { return closestPointArgs(this, this.queryBuf, hit, filter); }
-  /** @internal */
-  _overlapAabb(out: Int32Array, filter: QueryFilterOptions): number { return overlapAabbArgs(this, this.queryBuf, out, filter); }
-
+  /**
+   * @internal The queries for zorzajs/cloth, which loads no code of its own for them: their numbers go in the array
+   * (queries.ts rayArgs), never through a call, so a step of cloth allocates nothing.
+   */
+  get _q() { return QUERIES; }
   /** @internal Sets the joint store; prepareJoints(world) makes it. */
   _setJoints(J: JointStore): JointStore { (this as { joints: JointStore | null }).joints = J; return J; }
 
