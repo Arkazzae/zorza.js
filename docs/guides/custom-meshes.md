@@ -65,6 +65,21 @@ const raised = buildMesh({ ...terrainInput, positions: editedPositions, ranges: 
 // Same box and uv0 range: only the moved vertices and their generated normals and tangents differ.
 ```
 
+## Walls that meet
+
+Positions are stored in 16 bits over the box of each mesh. Two meshes that meet therefore round their shared edge twice, and a bright sky shows through the crack as single pixels. Give the meshes of a level one grid with `buildAlignedMesh` and a step, a power of two in metres:
+
+```ts
+import { buildAlignedMesh } from 'zorzajs/geometry';
+
+const step = 1 / 2048;
+const walls = [buildAlignedMesh(west, step), buildAlignedMesh(east, step)];
+```
+
+A packed level takes the step as an option for each input, `positionStep` in the API and `--position-step 1/2048` in the CLI ([packer](../reference/api/packer.md#a-grid-that-meshes-share)). The corners, and the distances between the origins, of meshes that shall meet must be multiples of the step.
+
+A corner that lies in the middle of a neighbour's edge still leaves a crack. With `SceneOptions.cutoff` and `fade`, an object on a grid does not fade: it is there until the end of the range and then goes at once.
+
 ## Tiles that meet
 
 Positions are stored in 16 bits over the box of each mesh, so two terrain tiles can round one shared border differently. The gap is a fraction of a millimetre, and it shows as sparkling cracks along the seam. Two settings close it:

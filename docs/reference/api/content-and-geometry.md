@@ -330,7 +330,8 @@ The fields every light takes are those of `LightOptions`:
 | `aabbMax` | Upper corner of that box |
 | `uvMin` | Lower end of the uv0 quantization range |
 | `uvMax` | Upper end of that range |
-| `boundsMin` | Optional wider culling box for a skinned or morphed mesh; give it with `boundsMax` |
+| `positionStep` | From 0.9.0. The positions are multiples of this step; `aabbMin` to `aabbMax` is 65,535 steps, and the mesh is culled by its bounds |
+| `boundsMin` | Optional culling box where it is not the box above: a skinned or morphed mesh, or one with `positionStep`. Give it with `boundsMax` |
 | `boundsMax` | Upper corner of the culling box. Widen it when joints go beyond the clips |
 | `vertexColors` | The second UV of every vertex holds linear RGBA color. Such a mesh takes no lightmap |
 | `secondaryUv` | Optional second material UV set, two float32 a vertex |
@@ -403,6 +404,8 @@ From 0.9.0, a mesh from a pack can name the copies of an instanced node:
 | Export | Signature | Behavior |
 | --- | --- | --- |
 | `buildMesh` | `(input: MeshInput) => MeshDesc` | Encodes static/skinned mesh (`uint16` ≤ 65,535 verts; set `wideIndices: true` for `uint32`). Preserves vertex/triangle order. |
+| `buildAlignedMesh` | `(input: MeshInput, positionStep: number) => MeshDesc` | From 0.9.0, in `zorzajs/geometry`. `buildMesh` on a grid that separate meshes share ([rules](packer.md#a-grid-that-meshes-share)). Not skinned |
+| `buildAlignedMeshes` | `(input: MeshInput, positionStep: number) => MeshDesc[]` | From 0.9.0. `buildMeshes` on the same grid; each part is culled by its own vertices |
 | `buildMeshes` | `(input: MeshInput) => MeshDesc[]` | Splits > 65,535 vertices into `<name>/0`, `<name>/1`, ... sharing one quantization box and UV range. |
 
 ### `MeshInput`
