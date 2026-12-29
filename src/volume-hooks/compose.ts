@@ -28,7 +28,7 @@ export const MARCH_NAMES: ReadonlySet<string> = new Set([
   'ambientCube', 'cascadeShadow', 'LIGHT_DIRECTIONAL', 'localShadow', 'offsetLookup', 'shadowPair', 'shadowPcf', 'TONEMAP_NONE',
   'TONEMAP_PBR_NEUTRAL', 'clusterGrid', 'clusterLights', 'cubeFaceOf', 'density', 'detailDensity',
   'detailSampler', 'fragment', 'frame', 'interval', 'linearClamp', 'localLightRadius', 'localLightRecords',
-  'localRange', 'march', 'mediumAt', 'mediumFrame', 'MediumFrame', 'opaqueDepth', 'sampleDensity', 'sceneDepth',
+  'localRange', 'march', 'mediumAt', 'mediumFrame', 'MediumFrame', 'opaqueDepth', 'originDepth', 'sampleDensity', 'sceneDepth',
   'shadowAtlas', 'shadowSampler', 'shadowTap', 'sunTransmission', 'unproject', 'vertex', 'viewRayDirection', 'volume',
   'volumeLocalLights', 'volumeLocalShadow',
 ]);

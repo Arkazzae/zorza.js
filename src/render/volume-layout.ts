@@ -25,11 +25,12 @@ export const VolumeStruct = defineStruct('Volume', [
   ['ambient', 'vec4f'],
   // rgb fog colour, w density (0 without HDR fog)
   ['fog', 'vec4f'],
-  // xyz the camera's forward axis, w unused
+  // xyz the camera's forward axis; w, in a clipped view, minus the eye's distance along it
   ['cameraForward', 'vec4f'],
   // full target size, low-resolution rendered size
   ['size', 'vec4f'],
-  // transport steps, sun-shadow steps, dither seed, near distance
+  // transport steps, sun-shadow steps, dither seed, near distance (−1 in a clipped view, whose rays each start at a
+  // depth of their own)
   ['march', 'vec4f'],
   // xyz detail scroll (fraction of a repeat), w detail repeats per metre (0: no detail)
   ['detail', 'vec4f'],
@@ -43,6 +44,8 @@ export const CompositeStruct = defineStruct('Composite', [
   ['size', 'vec4f'],
   // projection depth coefficients: 14, 15, 10, 11 (column-major).
   ['projectionDepth', 'vec4f'],
+  // of a clipped view (CameraView.clip), zero otherwise: column-major 2 over 0, 6 over 5, then 8 and 9
+  ['tilt', 'vec4f'],
 ]);
 
 /** The temporal composite's block (binding 4; WebGL 2's `History` block), written per box drawn with TAA. */
@@ -75,6 +78,7 @@ export const V_CHORD = f32Index(VolumeStruct, 'chord');
 
 export const C_SIZE = f32Index(CompositeStruct, 'size');
 export const C_PROJECTION_DEPTH = f32Index(CompositeStruct, 'projectionDepth');
+export const C_TILT = f32Index(CompositeStruct, 'tilt');
 
 export const H_PREVIOUS = f32Index(HistoryStruct, 'previous');
 export const H_INVERSE = f32Index(HistoryStruct, 'inverse');

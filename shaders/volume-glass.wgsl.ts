@@ -29,11 +29,11 @@ export function volumeGlassWgsl(text: string, fog: boolean): string {
   const blended = 'vec4f(shadeSurface(in, s) * s.alpha, s.alpha)';
   const background = 'if (display) { background = linearizeGlassColor(background); }';
   const edits: (readonly [string, string, number])[] = [
-    [background, `${background}\n  background = volumeSegment(background, pixel, eyeDepth(in.clip.z), true);`, 1],
+    [background, `${background}\n  background = volumeSegment(background, pixel, fragDepth(in.clip), true);`, 1],
     ['fn refractedColor(', `${bindingsWgsl(3, VOLUME_FADE_GROUP)}\n${VOLUME_TRANSPORT_WGSL}
 fn volumeForeground(color: vec4f, clip: vec4f) -> vec4f {
   if (color.a <= 0.0) { return color; }
-  return vec4f(volumeSegment(color.rgb / color.a, clip.xy, eyeDepth(clip.z), false) * color.a, color.a);
+  return vec4f(volumeSegment(color.rgb / color.a, clip.xy, fragDepth(clip), false) * color.a, color.a);
 }
 
 fn refractedColor(`, 1],
@@ -65,7 +65,7 @@ function particleVolumeTransport(): string {
 ${bindingsWgsl(3, VOLUME_FADE_GROUP)}
 ${VOLUME_TRANSPORT_WGSL}
 fn volumeFade(color: vec4f, clip: vec4f) -> vec4f {
-  let segment = volumeFront(clip.xy, eyeDepth(clip.z), false);
+  let segment = volumeFront(clip.xy, fragDepth(clip), false);
   return vec4f(color.rgb * segment.a + segment.rgb * color.a, color.a);
 }
 `;

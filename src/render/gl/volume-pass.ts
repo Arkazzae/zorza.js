@@ -13,7 +13,7 @@ import { createGlTable, writeGlTable } from './tables.ts';
 import { createVolumeVisibility, prepareVolumes, VolumeField, type VolumeCapabilities, type VolumeDesc } from '../volume-fields.ts';
 import { HISTORY_FLOATS, VolumeHistoryClock } from '../volume-history.ts';
 import { CompositeStruct, HistoryStruct, VolumeStruct } from '../volume-layout.ts';
-import { COMPOSITE_UNIFORM_FLOATS, VOLUME_UNIFORM_FLOATS, volumeCompositeRect, writeVolumeComposite, writeVolumeParameters, type VolumeFrame, type VolumeLighting } from '../volume-parameters.ts';
+import { COMPOSITE_UNIFORM_FLOATS, VOLUME_UNIFORM_FLOATS, volumeCompositeRect, volumeNearPlane, writeVolumeComposite, writeVolumeParameters, type VolumeFrame, type VolumeLighting } from '../volume-parameters.ts';
 import { createGlVolumeDensity, type GlVolumeDensity } from './volume-density.ts';
 import { FEATURE_GLASS, FEATURE_VOLUME_FADE, materialFeatures, materialFeatures2 } from '../materials.ts';
 import type { ResolvedMaterial } from '../content-defaults.ts';
@@ -109,7 +109,7 @@ export function createGlVolumePass(
   const frame: VolumeFrame = {
     uniform: frameUniform, fullWidth: 0, fullHeight: 0, marchWidth: 0, marchHeight: 0, ambient: false, ditherSeed: 0,
     steps: knobs.msaa === 1 ? 20 : knobs.dofSamples === 64 ? 64 : 40,
-    lightSteps: knobs.msaa === 1 ? 2 : 4, near: 0,
+    lightSteps: knobs.msaa === 1 ? 2 : 4, near: 0, sampleRise: knobs.msaa > 1 ? -0.375 : undefined,
   };
 
   function program(label: string, fragment: string, block: string, binding: number): WebGLProgram {
@@ -160,6 +160,7 @@ export function createGlVolumePass(
   const temporalComposite = hdr ? compositeProgram(true) : null;
   const coverageProgram = coverageEnabled ? linkProgram(gl, 'volume coverage', VOLUME_VERTEX_GLSL, VOLUME_COVERAGE_GLSL) : null;
   const nearLocation = coverageProgram === null ? null : gl.getUniformLocation(coverageProgram, 'nearDepth');
+  const planeLocation = coverageProgram === null ? null : gl.getUniformLocation(coverageProgram, 'nearPlane');
   if (coverageProgram !== null) {
     record(own, { gl, handle: coverageProgram, label: 'volume coverage', destroy: () => { if (!owner.lost) gl.deleteProgram(coverageProgram); } }, COUNT_NONE, 0);
     gl.useProgram(coverageProgram);
@@ -175,6 +176,7 @@ export function createGlVolumePass(
   const compositeRect = new Int32Array(4);
   const volumeFloats = new Float32Array(VOLUME_UNIFORM_FLOATS);
   const compositeFloats = new Float32Array(COMPOSITE_UNIFORM_FLOATS);
+  const nearPlane = new Float32Array(3);
   const volumeBuffer = createGlBuffer(owner, own, 'volume box', volumeFloats.byteLength, gl.UNIFORM_BUFFER);
   const compositeBuffer = createGlBuffer(owner, own, 'volume composite', compositeFloats.byteLength, gl.UNIFORM_BUFFER);
   let historyBuffer: ReturnType<typeof createGlBuffer> | null = null;
@@ -338,6 +340,7 @@ export function createGlVolumePass(
           gl.bindFramebuffer(gl.FRAMEBUFFER, coverageFbo);
           gl.useProgram(coverageProgram);
           gl.uniform1f(nearLocation, frame.near);
+          gl.uniform3fv(planeLocation, volumeNearPlane(nearPlane, frame));
           bind(UNIT_BASE, gl.TEXTURE_2D, s.radiance!.handle);
           bind(UNIT_NORMAL, gl.TEXTURE_2D, s.metadata!.handle);
           gl.enable(gl.BLEND);

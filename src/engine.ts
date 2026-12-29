@@ -173,7 +173,8 @@ export interface CameraView {
    * A world plane [nx, ny, nz, d]: the view draws only what has n·p + d > 0, as a mirror leaves out what stands behind
    * it. Read every frame, so writing into the array moves the plane. The camera stands on the other side
    * (n·eye + d < 0), as reflectCamera's does; on a frame where it does not, the view is drawn unclipped. Only for a
-   * view into a texture, through a perspective camera, without temporalScale. Soft particles are drawn hard in it.
+   * view into a texture, through a perspective camera, without temporalScale. Volumes are drawn in it from the plane on:
+   * the medium behind the plane is not seen. Soft particles are drawn hard in it.
    */
   readonly clip?: ArrayLike<number>;
 }

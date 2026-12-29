@@ -29,7 +29,7 @@ export function volumeMarchGlsl(sdr: boolean, shadows = false, localLights = fal
     if (volume.sunColor.w > 0.0 && i % shadowInterval == 0) {
       // As the WGSL march: one read for the interval's steps, anywhere among them by the pixel's dither.
       float at = t + ds * dither * float(min(shadowInterval, count - i) - 1);
-      float depth = volume.march.w + at * dot(rayDirection, volume.cameraForward.xyz);
+      float depth = originDepth + at * dot(rayDirection, volume.cameraForward.xyz);
       uint view = uint(volume.sunColor.w) - 1u;
       sceneShadow = cascadeShadow(view, origin + rayDirection * at, volume.sunDirection.xyz, volume.sunDirection.xyz, depth);
     }
@@ -83,7 +83,8 @@ precision highp float;
 precision highp int;
 
 ${shadows || localLights ? FRAME_GLSL : ''}${shadows || localShadows ? SHADOW_SAMPLE_GLSL : ''}${localCode}
-${glslBlock(VolumeStruct, 'volume')}uniform mediump sampler3D density;
+${glslBlock(VolumeStruct, 'volume')}float originDepth;
+uniform mediump sampler3D density;
 uniform highp sampler2D opaqueDepth;
 uniform mediump samplerCube ambientCube;
 uniform mediump sampler3D detailDensity;
@@ -143,14 +144,28 @@ void main() {${masked ? '\n  volumeLightMask = uint(volume.ambient.y) | (uint(vo
   float stopDepth = texelFetch(opaqueDepth, fullPixel, 0).r;
   vec3 origin = unproject(uv, 1.0);
   vec3 rayDirection = viewRayDirection(uv);
+  // As the WGSL march: a clipped view's rays start on its tilted near plane.
+  originDepth = volume.march.w;
+  if (originDepth < 0.0) originDepth = dot(origin, volume.cameraForward.xyz) + volume.cameraForward.w;
   vec3 boxOrigin = (volume.worldToBox * vec4(origin, 1.0)).xyz;
   vec3 boxDirection = (volume.worldToBox * vec4(rayDirection, 0.0)).xyz;
   vec2 hit = interval(boxOrigin, boxDirection);
   ${faded ? `// As the WGSL march: nearFade counts from the eye, and the ray starts where the medium does.
-  float toNear = volume.march.w / dot(rayDirection, volume.cameraForward.xyz);
+  float toNear = originDepth / dot(rayDirection, volume.cameraForward.xyz);
   vec2 fade = vec2(volume.worldToBox[0].w, volume.worldToBox[1].w);
   float entry = max(max(0.0, hit.x), fade.x - toNear), exit = hit.y;` : 'float entry = max(0.0, hit.x), exit = hit.y;'}
-  if (stopDepth > 0.0) exit = min(exit, dot(unproject(uv, stopDepth) - origin, rayDirection));
+  if (stopDepth > 0.0) {
+    float toStop = dot(unproject(uv, stopDepth) - origin, rayDirection);
+    // As the WGSL march: a tilted near plane's depth belongs to the ray it was taken on.
+    if (volume.march.w < 0.0) {
+      // march.w is -2 where that depth is the first of several samples (volume-parameters.ts).
+      vec3 stop = unproject((vec2(fullPixel) + (volume.march.w < -1.5 ? vec2(0.375, 0.125) : vec2(0.5))) / volume.size.xy, stopDepth);
+      toStop = (dot(stop, volume.cameraForward.xyz) + volume.cameraForward.w - originDepth) / dot(rayDirection, volume.cameraForward.xyz);
+    }
+    exit = min(exit, toStop);
+  }
+  // A clipped view's ray that does not meet the plane ahead of the eye has its near point behind it: it sees nothing.
+  if (originDepth <= 0.0) exit = entry;
   if (exit <= entry) {
     scattered = vec4(0.0);
     depths = ${sdr ? 'vec4(packDepth(stopDepth), 0.0, 0.0)' : 'vec4(stopDepth, 0.0, 0.0, 0.0)'};
@@ -197,7 +212,7 @@ void main() {${masked ? '\n  volumeLightMask = uint(volume.ambient.y) | (uint(vo
       if (volume.sunDirection.w > 0.0) illumination += sun * sunTransmission(boxPoint, sunBox, worldPoint)${shadows ? " * sceneShadow" : ""};
       vec3 source = volume.scattering.xyz * illumination * sigma + volume.emission.xyz * densitySample;
       float integral = sigma > 1e-5 ? (1.0 - stepTransmittance) / sigma : ds;
-      float fogDistance = (volume.march.w + t * dot(rayDirection, volume.cameraForward.xyz)) * volume.fog.w;
+      float fogDistance = (originDepth + t * dot(rayDirection, volume.cameraForward.xyz)) * volume.fog.w;
       float fogWeight = 1.0 - exp(-fogDistance * fogDistance);
       scatter += transmittance * mix(source * integral, volume.fog.xyz * (1.0 - stepTransmittance), fogWeight);
       transmittance *= stepTransmittance;
@@ -210,7 +225,7 @@ void main() {${masked ? '\n  volumeLightMask = uint(volume.ambient.y) | (uint(vo
   float scale = dot(rayDirection, volume.cameraForward.xyz);
   // Keep opaque depth in 16 bits even on the guaranteed RGBA8 path, and there the entry's view depth as near / depth
   // in the other two channels (0 where the ray misses the medium, as the early return writes).
-  depths = ${sdr ? 'vec4(packDepth(stopDepth), packDepth(volume.march.w / (volume.march.w + entry * scale)))' : 'vec4(stopDepth, entry, exit, scale)'};
+  depths = ${sdr ? 'vec4(packDepth(stopDepth), packDepth(originDepth / (originDepth + entry * scale)))' : 'vec4(stopDepth, entry, exit, scale)'};
 }
 `;
 }
@@ -261,26 +276,32 @@ uniform highp sampler2D volumeDepth;
 uniform highp sampler2D opaqueDepth;
 out vec4 outColor;
 ${history}
-float viewDepth(float z) {
+// As the WGSL composite's, \`at\` counted from the bottom here.
+float viewDepth(float z, vec2 at) {
   vec4 p = composite.projectionDepth;
-  return (p.x - z * p.y) / max(p.z - z * p.w, 1e-6);
+  vec2 ray = (at / composite.size.xy * 2.0 - 1.0 + composite.tilt.zw) * composite.tilt.xy;
+  return (p.x - z * p.y) / max(p.z - z * p.w - (ray.x + ray.y), 1e-6);
 }
 void main() {
   vec2 p = gl_FragCoord.xy * composite.size.zw / composite.size.xy - 0.5;
   ivec2 origin = ivec2(floor(p)), high = ivec2(composite.size.zw) - 1;
   vec2 fraction = fract(p);
-  float depth = viewDepth(texelFetch(opaqueDepth, ivec2(gl_FragCoord.xy), 0).r);
+  float depth = viewDepth(texelFetch(opaqueDepth, ivec2(gl_FragCoord.xy), 0).r, gl_FragCoord.xy);
   vec4 sum = vec4(0.0);
   float normalizer = 0.0;
   // As the WGSL composite: a pixel no tap shares a surface with takes the tap nearest it in depth, or nothing in front
   // of that tap's entry into the medium.
   vec4 nearest = vec4(0.0);
-  float nearestGap = 1e30, nearestEntry = 0.0, near = viewDepth(1.0);
+  float nearestGap = 1e30, nearestEntry = 0.0, near = viewDepth(1.0, gl_FragCoord.xy);
   for (int y = 0; y < 2; y++) {
     for (int x = 0; x < 2; x++) {
       ivec2 coord = clamp(origin + ivec2(x, y), ivec2(0), high);
       vec4 stored = texelFetch(volumeDepth, coord, 0);
-      float coarse = viewDepth(${sdr ? 'dot(stored.rg, vec2(65280.0, 255.0)) / 65535.0' : 'stored.r'});
+      // The full-resolution texel the march read for this one (its rows count from the top).
+      ivec2 top = ivec2(coord.x, int(composite.size.w) - 1 - coord.y);
+      ivec2 read = ((top * 2 + 1) * ivec2(composite.size.xy) - 1) / ivec2(composite.size.zw * 2.0);
+      float coarse = viewDepth(${sdr ? 'dot(stored.rg, vec2(65280.0, 255.0)) / 65535.0' : 'stored.r'},
+        vec2(float(read.x) + 0.5, composite.size.y - float(read.y) - 0.5));
       float gap = abs(coarse - depth);
       float limit = max(0.005 * min(depth, coarse), 0.02);
       float weight = (1.0 - abs(float(x) - fraction.x)) * (1.0 - abs(float(y) - fraction.y)) * exp(-gap / limit);
@@ -307,13 +328,16 @@ precision highp float;
 uniform highp sampler2D volumeColor;
 uniform highp sampler2D volumeDepth;
 uniform float nearDepth;
+// A clipped view's: 1 / the view depth its ray starts at is dot(nearPlane, (pixel, 1)). Zero otherwise.
+uniform vec3 nearPlane;
 layout(location = 0) out vec4 radiance;
 layout(location = 1) out vec4 interval;
 void main() {
   ivec2 pixel = ivec2(gl_FragCoord.xy);
   vec4 meta = texelFetch(volumeDepth, pixel, 0);
   radiance = texelFetch(volumeColor, pixel, 0);
+  float near = nearPlane.z == 0.0 ? nearDepth : 1.0 / dot(nearPlane, vec3(gl_FragCoord.xy, 1.0));
   interval = meta.w == 0.0 ? vec4(-65504.0, 0.0, 0.0, 0.0)
-    : vec4(-(nearDepth + meta.y * meta.w), nearDepth + meta.z * meta.w, 0.0, 0.0);
+    : vec4(-(near + meta.y * meta.w), near + meta.z * meta.w, 0.0, 0.0);
 }
 `;

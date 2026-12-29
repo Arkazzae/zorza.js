@@ -32,13 +32,13 @@ const ADDITIVE_ALPHA = '#if ALPHA == 2 && defined(ADDITIVE) && defined(RANGE_COM
 const BACKGROUND = '#ifdef DISPLAY_COLOR\n  background = linearizeGlassColor(background);';
 
 export function volumeForwardGlsl(fragment: string, glass: boolean, additive: boolean): string {
-  const foreground = additive ? 'color *= volumeFront(gl_FragCoord.xy, eyeDepth(gl_FragCoord.z), false).a;'
-    : 'color = volumeSegment(color, gl_FragCoord.xy, eyeDepth(gl_FragCoord.z), false);';
+  const foreground = additive ? 'color *= volumeFront(gl_FragCoord.xy, fragDepth(gl_FragCoord), false).a;'
+    : 'color = volumeSegment(color, gl_FragCoord.xy, fragDepth(gl_FragCoord), false);';
   const edits: (readonly [string, string, number])[] = [[FOG_END + ADDITIVE_ALPHA, `${FOG_END}  ${foreground}\n${ADDITIVE_ALPHA}`, 1]];
   if (glass) {
     edits.push(
       ['vec3 transmissionTap(', `${VOLUME_TRANSPORT_GLSL}\nvec3 transmissionTap(`, 1],
-      [BACKGROUND, `background = volumeSegment(background, pixel, eyeDepth(gl_FragCoord.z), true);\n${BACKGROUND}`, 1],
+      [BACKGROUND, `background = volumeSegment(background, pixel, fragDepth(gl_FragCoord), true);\n${BACKGROUND}`, 1],
     );
   } else {
     edits.push(
@@ -53,7 +53,7 @@ export function volumeParticleGlsl(fragment: string): string {
   return editText(fragment, [
     ['#if defined(FOG) || defined(SOFT)', '#if 1', 1],
     ['void main() {', `${VOLUME_TRANSPORT_GLSL}\nvoid main() {`, 1],
-    ['  fragColor = c;', `  vec4 transport = volumeFront(gl_FragCoord.xy, eyeDepth(gl_FragCoord.z), false);
+    ['  fragColor = c;', `  vec4 transport = volumeFront(gl_FragCoord.xy, fragDepth(gl_FragCoord), false);
   fragColor = vec4(c.rgb * transport.a + transport.rgb * c.a, c.a);`, 1],
   ], 'volume-glass.glsl.ts particle');
 }

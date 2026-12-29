@@ -12,13 +12,13 @@ import { test } from 'node:test';
 import { volumeCompositeWgsl, volumeMarchWgsl } from '../../shaders/volume.wgsl.ts';
 import { volumeCompositeGlsl, volumeMarchGlsl } from '../../shaders/gl/volume.glsl.ts';
 import type { Fog } from '../../src/render/fog.ts';
-import { F_CAMERA, F_TIME, FRAME_FLOATS } from '../../src/render/material-layout.ts';
+import { F_CAMERA, F_PROJ, F_TIME, FRAME_FLOATS } from '../../src/render/material-layout.ts';
 import { createLightRecords, L_COLOR, L_DIR, L_INFO, LIGHT_FLOATS } from '../../src/render/lights.ts';
 import type { StructLayout } from '../../src/render/struct-layout.ts';
 import { glslBlock } from '../../src/render/gl/struct-glsl.ts';
 import { VolumeField, type VolumeDesc } from '../../src/render/volume-fields.ts';
 import { HISTORY_FLOATS, VolumeHistoryClock } from '../../src/render/volume-history.ts';
-import { CompositeStruct, HistoryStruct, VolumeStruct } from '../../src/render/volume-layout.ts';
+import { C_TILT, CompositeStruct, HistoryStruct, V_CAMERA_FORWARD, V_MARCH, VolumeStruct } from '../../src/render/volume-layout.ts';
 import {
   COMPOSITE_UNIFORM_FLOATS, VOLUME_UNIFORM_FLOATS, writeVolumeComposite, writeVolumeParameters, type VolumeFrame, type VolumeLighting,
 } from '../../src/render/volume-parameters.ts';
@@ -293,8 +293,11 @@ test('the march block preserves its byte layout and carries the minimum step cou
 });
 
 test('the composite block holds the bytes the 0.7.0 writer wrote', () => {
-  assert.equal(CompositeStruct.size, 32);
-  check(compositeCases(), COMPOSITE_BYTES, COMPOSITE_UNIFORM_FLOATS);
+  assert.equal(CompositeStruct.size, 48);
+  // After them, the tilt of a clipped view's projection (CameraView.clip), zero in any other.
+  const cases = compositeCases();
+  for (const [name, data] of cases) assert.deepEqual([...data.subarray(8)], [0, 0, 0, 0], name);
+  check(cases.map(([name, data]) => [name, data.slice(0, 8)]), COMPOSITE_BYTES, 8);
 });
 
 test('the history block holds the bytes the 0.7.0 writer wrote', () => {
@@ -350,4 +353,19 @@ test('the GLSL reads every block field through the block instance', () => {
       }
     }
   }
+});
+
+test('a clipped view\'s frame flags the march, carries the eye depth and the composite\'s tilt', () => {
+  const u = frameUniform(30, 0.4);
+  u[F_PROJ] = 2; u[F_PROJ + 2] = 0.5; u[F_PROJ + 5] = 4; u[F_PROJ + 6] = -1; u[F_PROJ + 8] = 0.25; u[F_PROJ + 9] = 0;
+  u[F_PROJ + 10] = -0.5; u[F_PROJ + 11] = -1;
+  const frame = volumeFrame(u, {});
+  const march = new Float32Array(VOLUME_UNIFORM_FLOATS);
+  writeVolumeParameters(march, field({}), frame, lighting(null, 0, 1, 0));
+  assert.equal(march[V_MARCH + 3], -1);
+  const f = V_CAMERA_FORWARD;
+  assert.ok(Math.abs(march[f + 3] + march[f] * u[F_CAMERA] + march[f + 1] * u[F_CAMERA + 1] + march[f + 2] * u[F_CAMERA + 2]) < 1e-5);
+  const composite = new Float32Array(COMPOSITE_UNIFORM_FLOATS);
+  writeVolumeComposite(composite, frame);
+  assert.deepEqual([...composite.slice(C_TILT, C_TILT + 4)], [0.25, -0.25, 0.25, 0]);
 });

@@ -1,6 +1,7 @@
 // GPU check of CameraView.clip (src/render/view-clip.ts). A mirror camera below a floor looks up into a texture. The
 // floor's slab, pipes under it and boxes under those stand in the way. Above it: forty lamps (light clusters), a sun
-// with cascades, depth fog, glass, particles. The reference is the same mirror camera, unclipped, in a scene in which
+// with cascades, depth fog, glass, particles; in further runs a box of medium that reaches below the floor (lamps and
+// sun shadows in it, glass through it, a volumeFade veil and particles), also with nearFade. The reference is the same mirror camera, unclipped, in a scene in which
 // nothing stands below the floor, so what the clipped view gets wrong about view depth shows as a difference. At the
 // camera heights 1.5 m and 5 cm, with 4 samples (tier high) and 1 (low).
 // ?backend=webgl2 runs it on WebGL 2. Run with
@@ -16,10 +17,13 @@ import { check, diffImages, fail, finishChecks, harness, checks, readCanvas } fr
 const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const W = 480, H = 270, MIRROR = 1, PANEL = 2, FRAMES = 40;
 type Vec = [number, number, number];
+type Mist = 'none' | 'mist' | 'mist with nearFade';
+/** The clip plane's height: the view keeps what is above it. */
+const LEVEL = 0.005;
 
 const cube = box(1, 1, 1);
 const PALETTE: readonly Vec[] = [[0.9, 0.2, 0.2], [0.2, 0.8, 0.3], [0.2, 0.35, 0.9], [0.85, 0.75, 0.2], [0.7, 0.7, 0.7]];
-const GLASS = PALETTE.length, BELOW = GLASS + 1, SCREEN = BELOW + 1;
+const GLASS = PALETTE.length, BELOW = GLASS + 1, SCREEN = BELOW + 1, VEIL = SCREEN + 1;
 
 /** `below`: the floor's slab and what hangs under it, which the clipped view must leave out. */
 function content(below: boolean): SceneContent {
@@ -33,6 +37,7 @@ function content(below: boolean): SceneContent {
   }
   put([0, 3.4, -12], [16, 0.2, 5], 4);
   put([-1.2, 1, 1], [1.2, 1.2, 0.05], GLASS);
+  put([1.6, 0.8, -0.5], [1.4, 1, 0.05], VEIL);
   if (below) {
     put([0, -0.1, -8], [30, 0.2, 40], BELOW);
     for (let i = 0; i < 8; i++) put([0, -0.4 - (i % 2) * 0.3, 3 - i * 2.5], [20, 0.18, 0.18], BELOW);
@@ -54,6 +59,7 @@ function content(below: boolean): SceneContent {
       { color: [0.8, 0.9, 1], roughness: 0, glass: { transmission: 1 } },
       { color: [1, 0, 1], roughness: 0.5 },
       { unlit: true, fog: false, colorTexture: 0 },
+      { unlit: true, alphaMode: 'blend', color: [0.1, 0.6, 0.9], alpha: 0.5, volumeFade: true },
     ],
     statics,
     lights: [
@@ -65,29 +71,51 @@ function content(below: boolean): SceneContent {
   } as unknown as SceneContent;
 }
 
-async function sceneFor(engine: Engine, below: boolean): Promise<Scene> {
+/**
+ * The medium: from under the floor up where something stands below it, so that the clipped view's rays have to start at
+ * the plane; from the plane up in the reference.
+ */
+function medium(below: boolean, mist: Mist) {
+  const bottom = below ? -2 : LEVEL, top = 3;
+  return {
+    name: 'mist', size: { width: 8, height: 8, depth: 8 }, density: new Uint8Array(512).fill(255), position: [0, (bottom + top) / 2, -6] as Vec, halfSize: [8, (top - bottom) / 2, 11] as Vec,
+    medium: { scattering: [0.05, 0.05, 0.06] as Vec, extinction: 0.07, emission: [0.02, 0.015, 0.03] as Vec },
+    // Uniform detail noise changes nothing to see, but holds the march at the tier's step count: the two boxes then
+    // take their samples at the same places, whatever their grids' texels measure.
+    detail: { size: { width: 4, height: 4, depth: 4 }, density: new Uint8Array(64).fill(255), scale: 1 },
+    localLights: true, receiveShadows: true, glass: true, ...(mist === 'mist with nearFade' ? { nearFade: [1, 5] } : {}),
+  };
+}
+
+async function sceneFor(engine: Engine, below: boolean, mist: Mist, emit = true): Promise<Scene> {
   const scene = await engine.createScene(content(below), {
-    mergeStatics: false, fog: { color: [0.25, 0.3, 0.4], density: 0.06 },
+    mergeStatics: false, ...(mist === 'none' ? {} : { volumes: [medium(below, mist)] }), fog: { color: [0.25, 0.3, 0.4], density: 0.06 },
     particles: [{
       name: 'sparks', capacity: 300, rate: 200, life: [0.8, 1.4], shape: { kind: 'sphere', radius: 0.3 }, speed: [0.5, 1.5], spread: 1,
       size: 0.12, color: [2, 1.2, 0.4, 1], blend: 'additive',
-    }],
+    }, ...(mist === 'none' ? [] : [{
+      name: 'steam', capacity: 100, rate: 60, life: [0.8, 1.4] as [number, number], shape: { kind: 'sphere' as const, radius: 0.3 },
+      speed: [0.3, 0.8] as [number, number], spread: 1, size: 0.25, color: [0.6, 0.6, 0.7, 0.5] as [number, number, number, number],
+      blend: 'premultiplied' as const, volumeFade: true,
+    }])],
   });
   scene.clearColor.set([0.03, 0.04, 0.06]);
+  if (!emit) return scene;
   scene.addEmitter('sparks', { position: [1, 1.3, 0.5] });
   scene.addEmitter('sparks', { position: [-2, 1, -5] });
+  if (mist !== 'none') scene.addEmitter('steam', { position: [-0.5, 1, -1.5] });
   return scene;
 }
 
 /** What the mirror view of `below` or bare scene draws with the camera `height` above the floor, clipped or not. */
-async function picture(engine: Engine, canvas: HTMLCanvasElement, below: boolean, clipped: boolean, height: number): Promise<Uint8ClampedArray> {
-  const scene = await sceneFor(engine, below);
+async function picture(engine: Engine, canvas: HTMLCanvasElement, below: boolean, clipped: boolean, height: number, mist: Mist): Promise<Uint8ClampedArray> {
+  const scene = await sceneFor(engine, below, mist);
   const source = engine.createCamera(), mirror = engine.createCamera();
   const flat = engine.createCamera({ projection: 'orthographic', height: 2, near: 0.1, far: 10 });
   lookAt(source, 0, height, 4, 0, height < 0.5 ? 0.6 : 0.4, -3);
   reflectCamera(source, mirror, [0, 1, 0, 0]);
   lookAt(flat, 0, -200, 2, 0, -200, 0);
-  const view: CameraView = { camera: mirror, destination: 0, mask: MIRROR, ...(clipped ? { clip: [0, 1, 0, -0.005] } : {}) };
+  const view: CameraView = { camera: mirror, destination: 0, mask: MIRROR, ...(clipped ? { clip: [0, 1, 0, -LEVEL] } : {}) };
   const list = await engine.prepareViews(scene, [view, { camera: flat, mask: PANEL }]);
   for (let i = 0; i < FRAMES; i++) {
     engine.frameViews(scene, list, i * 16);
@@ -100,28 +128,77 @@ async function picture(engine: Engine, canvas: HTMLCanvasElement, below: boolean
   return image;
 }
 
+/**
+ * One list of views while the plane of the clipped one turns through its eye and back, its array written in place:
+ * clipped, drawn whole (the eye on the cut side), clipped again. Each picture is compared with a view that never had
+ * the other state.
+ */
+async function turning(engine: Engine, canvas: HTMLCanvasElement, tier: Tier): Promise<void> {
+  // No particles: they would move between the pictures.
+  const scene = await sceneFor(engine, true, 'none', false);
+  const source = engine.createCamera(), mirror = engine.createCamera();
+  const flat = engine.createCamera({ projection: 'orthographic', height: 2, near: 0.1, far: 10 });
+  lookAt(source, 0, 1.5, 4, 0, 0.4, -3);
+  reflectCamera(source, mirror, [0, 1, 0, 0]);
+  lookAt(flat, 0, -200, 2, 0, -200, 0);
+  const plane = [0, 1, 0, -LEVEL], panel: CameraView = { camera: flat, mask: PANEL };
+  const open = (clip: boolean) => engine.prepareViews(scene, [{ camera: mirror, destination: 0, mask: MIRROR, ...(clip ? { clip: plane } : {}) }, panel]);
+  const list = await open(true), whole = await open(false);
+  let time = 0;
+  const shot = async (views: Awaited<ReturnType<typeof open>>): Promise<Uint8ClampedArray> => {
+    for (let i = 0; i < 4; i++) { engine.frameViews(scene, views, time); await new Promise(requestAnimationFrame); }
+    engine.frameViews(scene, views, time);
+    return readCanvas(canvas);
+  };
+  for (let i = 0; i < FRAMES; i++) { time = i * 16; engine.frameViews(scene, list, time); await new Promise(requestAnimationFrame); }
+  const before = await shot(list), reference = await shot(whole);
+  const compiles = engine.stats.pipelines;
+  // Keeps what is below the floor, where the mirror's eye is, then what is above y = -1 m: both sides of the eye at -1.5 m.
+  plane[3] = 1;
+  const shallow = await shot(list);
+  plane[3] = 1.6;
+  const through = await shot(list);
+  plane[3] = -LEVEL;
+  const after = await shot(list);
+  const cut = diffImages(before, reference, W), turned = diffImages(shallow, reference, W);
+  const drawn = diffImages(through, reference, W), back = diffImages(before, after, W);
+  check(`${tier}, turning plane: clipped differs from whole`, cut.pixels > W * H / 4, { ...cut });
+  check(`${tier}, turning plane: a plane in front of the eye still cuts`, turned.pixels > 0, { ...turned });
+  check(`${tier}, turning plane: the eye on the cut side draws the view whole`, drawn.pixels === 0, { ...drawn });
+  check(`${tier}, turning plane: clipped again as before`, back.pixels === 0, { ...back });
+  check(`${tier}, turning plane: no pipeline made`, engine.stats.pipelines === compiles, { made: engine.stats.pipelines - compiles });
+  list.release();
+  whole.release();
+  scene.destroy();
+}
+
 async function run(tier: Tier): Promise<void> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
   const engine = await createEngine(canvas, { tier, backend: BACKEND, fixedDt: 1 / 60, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
   Object.assign(engine.post, { toneMapper: 'none', dither: 0, sharpen: 0, renderScale: 1, bloom: 0, dynamicResolution: false, autoExposure: false, depthOfField: false, taa: false, directOutput: false });
-  for (const height of [1.5, 0.05]) {
-    const label = `${tier}, camera ${height} m above the floor`;
-    const bare = await picture(engine, canvas, false, false, height);
-    const again = await picture(engine, canvas, false, false, height);
-    const unclipped = await picture(engine, canvas, true, false, height);
-    const clippedBare = await picture(engine, canvas, false, true, height);
-    const clipped = await picture(engine, canvas, true, true, height);
+  for (const mist of ['none', 'mist', 'mist with nearFade'] as const) for (const height of [1.5, 0.05]) {
+    const label = `${tier}, ${mist === 'none' ? 'no medium' : mist}, camera ${height} m above the floor`;
+    const shot = (below: boolean, clipped: boolean, what: Mist = mist) => picture(engine, canvas, below, clipped, height, what);
+    const bare = await shot(false, false), again = await shot(false, false), unclipped = await shot(true, false);
+    const clippedBare = await shot(false, true), clipped = await shot(true, true);
     const control = diffImages(bare, again, W), hidden = diffImages(bare, unclipped, W);
     const own = diffImages(bare, clippedBare, W), all = diffImages(bare, clipped, W), left = diffImages(clippedBare, clipped, W);
     check(`${label}: the reference repeats`, control.pixels === 0, { ...control });
     check(`${label}: without clip the floor hides the mirror's view`, hidden.pixels > W * H / 4, { ...hidden });
-    // Rounding of the tilted projection: see the numbers.
-    check(`${label}: clipped, nothing below: as unclipped`, own.maxDiff <= 2 || own.pixels < W * H / 500, { ...own });
-    check(`${label}: clipped, with the floor: as unclipped without`, all.maxDiff <= 2 || all.pixels < W * H / 500, { ...all });
+    // Without a medium, the rounding of the tilted projection. With one, its march runs below the picture's size, and a
+    // surface that the rays graze is filled from the march's samples a little differently: see the numbers.
+    const near = (d: typeof own) => d.maxDiff <= 2 || (mist === 'none' ? d.pixels < W * H / 500 : d.maxDiff <= 24 && d.pixels < W * H / 32);
+    check(`${label}: clipped, nothing below: as unclipped`, near(own), { ...own });
+    check(`${label}: clipped, with the floor: as unclipped without`, near(all), { ...all });
     check(`${label}: clipped: what stands below changes nothing`, left.maxDiff <= 2 || left.pixels < W * H / 500, { ...left });
+    if (mist !== 'none') {
+      const without = diffImages(bare, await shot(false, false, 'none'), W);
+      check(`${label}: the medium shows`, without.pixels > W * H / 4, { ...without });
+    }
   }
+  await turning(engine, canvas, tier);
   const errors = engine.stats.gpuErrors + engine.stats.lateCompiles;
   check(`${tier}: no GPU errors or late compiles`, errors === 0, { errors });
   engine.destroy();

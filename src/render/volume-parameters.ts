@@ -1,9 +1,9 @@
-import { F_INV_VIEW_PROJ, F_PROJ, F_VIEW, F_VIEW_PROJ } from './material-layout.ts';
+import { F_CAMERA, F_INV_VIEW_PROJ, F_PROJ, F_VIEW, F_VIEW_PROJ } from './material-layout.ts';
 import { L_COLOR, L_DIR, L_INFO, LIGHT_FLOATS, type LightList } from './lights.ts';
 import type { Fog } from './fog.ts';
 import type { DensityWriter, VolumeField } from './volume-fields.ts';
 import {
-  C_PROJECTION_DEPTH, C_SIZE, V_AMBIENT, V_CAMERA_FORWARD, V_CHORD, V_DETAIL, V_EMISSION, V_FOG, V_INVERSE_VIEW_PROJECTION,
+  C_PROJECTION_DEPTH, C_SIZE, C_TILT, V_AMBIENT, V_CAMERA_FORWARD, V_CHORD, V_DETAIL, V_EMISSION, V_FOG, V_INVERSE_VIEW_PROJECTION,
   V_MARCH, V_SCATTERING, V_SIZE, V_SUN_COLOR, V_SUN_DIRECTION, V_WORLD_TO_BOX,
 } from './volume-layout.ts';
 
@@ -26,6 +26,11 @@ export interface VolumeFrame {
   steps: number;
   lightSteps: number;
   near: number;
+  /**
+   * Where the depth the pass reads is the first of four samples: how many pixels above the pixel's centre it stands
+   * (it also stands an eighth of a pixel left of it). Absent with one sample.
+   */
+  readonly sampleRise?: number;
 }
 
 /**
@@ -70,6 +75,14 @@ export function volumeMarchRect(out: Int32Array, composite: Int32Array, frame: V
   out[1] = Math.max(0, Math.floor(composite[1] * y - 1.5));
   out[2] = Math.min(frame.marchWidth, Math.ceil((composite[0] + composite[2]) * x + 1.5)) - out[0];
   out[3] = Math.min(frame.marchHeight, Math.ceil((composite[1] + composite[3]) * y + 1.5)) - out[1];
+}
+
+/**
+ * Whether a frame's projection has the tilted near plane of a clipped view (view-clip.ts): a perspective with
+ * proj[2][2] below zero, which no other camera of the engine writes.
+ */
+function clipped(u: Float32Array): boolean {
+  return u[F_PROJ + 10] < 0 && u[F_PROJ + 11] === -1;
 }
 
 /**
@@ -128,6 +141,13 @@ export function writeVolumeParameters(
   out[forward] = -frame.uniform[F_VIEW + 2]; out[forward + 1] = -frame.uniform[F_VIEW + 6]; out[forward + 2] = -frame.uniform[F_VIEW + 10];
   out[V_SIZE] = frame.fullWidth; out[V_SIZE + 1] = frame.fullHeight; out[V_SIZE + 2] = frame.marchWidth; out[V_SIZE + 3] = frame.marchHeight;
   out[V_MARCH] = frame.steps; out[V_MARCH + 1] = frame.lightSteps; out[V_MARCH + 2] = frame.ditherSeed; out[V_MARCH + 3] = frame.near;
+  // A clipped view's near plane is tilted (view-clip.ts, which alone makes proj[2][2] negative): each ray finds the
+  // view depth it starts at from where it starts.
+  const u = frame.uniform;
+  if (clipped(u)) {
+    out[forward + 3] = -(out[forward] * u[F_CAMERA] + out[forward + 1] * u[F_CAMERA + 1] + out[forward + 2] * u[F_CAMERA + 2]);
+    out[V_MARCH + 3] = frame.sampleRise === undefined ? -1 : -2;
+  }
   const detail = field.detailSettings, scroll = detail?.scroll;
   const scale = detail?.scale ?? 0;
   out[V_DETAIL] = scroll ? scroll[0] % 1 || 0 : 0;
@@ -141,9 +161,32 @@ export function writeVolumeParameters(
   out[V_CHORD + 3] = out[V_DETAIL + 3] > 0 ? 0 : Math.min(frame.steps, Math.max(8, frame.lightSteps));
 }
 
+/**
+ * For a clipped view's march of \`f.marchWidth\` × \`f.marchHeight\` pixels counted from the bottom: the three numbers
+ * whose dot with (pixel, 1) is 1 / the view depth the pixel's ray starts at, where the tilted near plane lies (z = 1).
+ * Zeros for any other view.
+ */
+export function volumeNearPlane(out: Float32Array, f: VolumeFrame): Float32Array {
+  const u = f.uniform;
+  if (!clipped(u)) return out.fill(0);
+  const a = u[F_PROJ + 2] / u[F_PROJ], b = u[F_PROJ + 6] / u[F_PROJ + 5], per = 1 / u[F_PROJ + 14];
+  out[0] = -a * (2 / f.marchWidth) * per;
+  out[1] = -b * (2 / f.marchHeight) * per;
+  out[2] = (1 + u[F_PROJ + 10] - a * (u[F_PROJ + 8] - 1) - b * (u[F_PROJ + 9] - 1)) * per;
+  return out;
+}
+
 /** The composite's block (volume-layout.ts CompositeStruct). */
 export function writeVolumeComposite(out: Float32Array, frame: VolumeFrame): void {
   out[C_SIZE] = frame.fullWidth; out[C_SIZE + 1] = frame.fullHeight; out[C_SIZE + 2] = frame.marchWidth; out[C_SIZE + 3] = frame.marchHeight;
   out[C_PROJECTION_DEPTH] = frame.uniform[F_PROJ + 14]; out[C_PROJECTION_DEPTH + 1] = frame.uniform[F_PROJ + 15];
   out[C_PROJECTION_DEPTH + 2] = frame.uniform[F_PROJ + 10]; out[C_PROJECTION_DEPTH + 3] = frame.uniform[F_PROJ + 11];
+  const u = frame.uniform, tilted = clipped(u);
+  out[C_TILT] = tilted ? u[F_PROJ + 2] / u[F_PROJ] : 0; out[C_TILT + 1] = tilted ? u[F_PROJ + 6] / u[F_PROJ + 5] : 0;
+  out[C_TILT + 2] = tilted ? u[F_PROJ + 8] : 0; out[C_TILT + 3] = tilted ? u[F_PROJ + 9] : 0;
+  // A tilted plane's depth is that of the ray it was taken on: the composite reads its depths on the sample's ray.
+  if (tilted && frame.sampleRise !== undefined) {
+    out[C_TILT + 2] -= 0.25 / frame.fullWidth;
+    out[C_TILT + 3] += 2 * frame.sampleRise / frame.fullHeight;
+  }
 }
