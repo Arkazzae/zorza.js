@@ -14,6 +14,7 @@ import { F_CAMERA, F_TIME } from './material-layout.ts';
 import type { Renderer, RenderScene, SceneOptions } from './renderer.ts';
 import type { RenderTargets } from './targets.ts';
 import { createGpuVolumeDensity, type GpuVolumeDensity } from './volume-density-webgpu.ts';
+import { checkLightRadii, writeLightRadii } from './volume-radius.ts';
 import { createVolumeVisibility, prepareVolumes, VolumeField, type VolumeCapabilities, type VolumeDesc } from './volume-fields.ts';
 import { HISTORY_FLOATS, VolumeHistoryClock } from './volume-history.ts';
 import { COMPOSITE_UNIFORM_FLOATS, VOLUME_UNIFORM_FLOATS, volumeCompositeRect, volumeMarchRect, writeVolumeComposite, writeVolumeParameters, type VolumeFrame, type VolumeLighting } from './volume-parameters.ts';
@@ -83,7 +84,8 @@ export async function createGpuVolumePass(
   const msaa = knobs.msaa > 1;
   const shadowMaps = knobs.shadowCascades > 0;
   const localShadowMaps = knobs.shadowMapSize > 0 && knobs.shadowCasters > 0;
-  const fieldVariants = fields.map(field => field.marchVariant(shadowMaps, localShadowMaps));
+  const sized = checkLightRadii(lighting.lights);
+  const fieldVariants = fields.map(field => field.marchVariant(shadowMaps, localShadowMaps, sized));
   const variants = [...new Set(fieldVariants)];
   // Into part B's samples on a frame that splits, else onto the resolved colour (forward-pass.ts prepareSplit
   // overVolume): both made here, as consecutive frames may take either.
@@ -107,6 +109,7 @@ export async function createGpuVolumePass(
     );
     if (variant & 2) {
       for (let binding = 10; binding <= 12; binding++) entries.push({ binding, visibility: FRAGMENT, buffer: { type: 'read-only-storage' } });
+      if (variant & 64) entries.push({ binding: 13, visibility: FRAGMENT, buffer: { type: 'read-only-storage' } });
     }
     return bindGroupLayout(cache, `volume.march.${variant}`, entries);
   });
@@ -148,7 +151,7 @@ export async function createGpuVolumePass(
     );
     const marching = (variant: number, layout: GPUBindGroupLayout): Promise<GPURenderPipeline> => {
       const kind = `march.${variant}${coverageEnabled ? ".coverage" : ""}`;
-      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled, (variant & 4) !== 0, (variant & 8) !== 0, (variant & 16) !== 0, (variant & 32) !== 0));
+      const march = shaderModule(cache, `${key}.${kind}`, volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled, (variant & 4) !== 0, (variant & 8) !== 0, (variant & 16) !== 0, (variant & 32) !== 0, (variant & 64) !== 0));
       return renderPipeline(cache, `${key}.${kind}`, {
         layout: pipelineLayout(cache, `${key}.${kind}`, [layout]),
         vertex: { module: march, entryPoint: 'vertex' },
@@ -175,6 +178,9 @@ export async function createGpuVolumePass(
   });
   const uniform = fields.map(() => createBuffer(device, own, 'volume box', VOLUME_UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST));
   const compositeUniform = createBuffer(device, own, 'volume composite', COMPOSITE_UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+  // The squared light radii, written again only when one changes.
+  const radii = sized ? new Float32Array(lighting.lights.capacity) : null;
+  const radiusBuffer = sized ? createBuffer(device, own, 'volume light radius', radii!.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST) : null;
   const compositeRect = new Int32Array(4), marchRect = new Int32Array(4);
   const volumeFloats = new Float32Array(VOLUME_UNIFORM_FLOATS);
   const compositeFloats = new Float32Array(COMPOSITE_UNIFORM_FLOATS);
@@ -296,6 +302,7 @@ export async function createGpuVolumePass(
         { binding: 11, resource: { buffer: lighting.clusters.gridBuffer } },
         { binding: 12, resource: { buffer: lighting.clusters.listBuffer } },
       );
+      if (variant & 64) entries.push({ binding: 13, resource: { buffer: radiusBuffer! } });
       bindGroups[i] = device.createBindGroup({ layout: layouts[variantIndices[i]], entries });
     }
     s.compositeGroup = device.createBindGroup({ layout: compositeLayout, entries: [
@@ -386,6 +393,7 @@ export async function createGpuVolumePass(
       } else if (s.historyTextures.length > 0) {
         releaseHistory(s);
       }
+      if (radii !== null && writeLightRadii(lighting.lights, radii)) device.queue.writeBuffer(radiusBuffer!, 0, radii);
       writeVolumeComposite(compositeFloats, frame);
       device.queue.writeBuffer(compositeUniform, 0, compositeFloats);
       const intoSamples = inSplit && targets.msaaView !== null;

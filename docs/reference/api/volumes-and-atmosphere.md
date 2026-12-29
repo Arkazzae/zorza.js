@@ -81,6 +81,15 @@ A [scene edit](scene.md) places, replaces and removes glass and `volumeFade` sta
 
 For narrow point or spot lights in dense fog, set `localLights: true, localLightSteps: 24` on that box. More steps give sharper beams, at the cost of more light evaluations. A ray that turns opaque early stops before it uses every step. The count leaves the density march, directional shadows, resolution and temporal filter unchanged.
 
+#### Lights with a size
+
+A small lamp in thick mist makes a very bright point, because its light grows without bound close to it. From 0.9.0, `radius` on a point or spot light is the size of the lamp in metres. The inverse square falloff then takes the squared distance as no less than `radius` squared.
+
+- Farther than `radius` from the lamp nothing changes.
+- Only the medium reads it. Surfaces are lit as if the lamp were a point.
+- A scene's volumes take `radius` up when one of its lights has one at `createScene`. Then `light.set({ radius })` changes it between frames.
+- A directional light has no radius.
+
 #### Which lights reach a box
 
 A box takes the first directional light and, with `localLights`, every point and spot light in range. Without `receiveShadows` the sun reaches it through walls. From 0.9.0, `lightMask` picks the lights of a box by their `channels`, bit i for channel i, as the [`lightMask` of an instance](scene.md) does.

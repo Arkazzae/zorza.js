@@ -7,6 +7,8 @@ import { createGlBuffer, createGlTexture } from '../../gpu/resources-gl.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
 import { F_CAMERA, F_TIME } from '../material-layout.ts';
 import type { QualityKnobs } from '../quality.ts';
+import { checkLightRadii, writeLightRadii } from '../volume-radius.ts';
+import { createGlTable, writeGlTable } from './tables.ts';
 import { createVolumeVisibility, prepareVolumes, VolumeField, type VolumeCapabilities, type VolumeDesc } from '../volume-fields.ts';
 import { HISTORY_FLOATS, VolumeHistoryClock } from '../volume-history.ts';
 import { CompositeStruct, HistoryStruct, VolumeStruct } from '../volume-layout.ts';
@@ -118,7 +120,7 @@ export function createGlVolumePass(
   }
   function marchProgram(variant: number): WebGLProgram {
     const shadows = (variant & 1) !== 0, local = (variant & 2) !== 0, localShadows = (variant & 8) !== 0;
-    const march = program(`volume march ${variant}`, volumeMarchGlsl(!hdr, shadows, local, (variant & 4) !== 0, localShadows, (variant & 16) !== 0, (variant & 32) !== 0), VolumeStruct.name, VOLUME_BINDING);
+    const march = program(`volume march ${variant}`, volumeMarchGlsl(!hdr, shadows, local, (variant & 4) !== 0, localShadows, (variant & 16) !== 0, (variant & 32) !== 0, (variant & 64) !== 0), VolumeStruct.name, VOLUME_BINDING);
     gl.uniform1i(gl.getUniformLocation(march, 'density'), UNIT_BASE);
     gl.uniform1i(gl.getUniformLocation(march, 'opaqueDepth'), UNIT_ORM);
     gl.uniform1i(gl.getUniformLocation(march, 'ambientCube'), UNIT_AMBIENT);
@@ -126,11 +128,13 @@ export function createGlVolumePass(
     if (variant & 15) gl.uniformBlockBinding(march, gl.getUniformBlockIndex(march, 'Frame'), FRAME_BINDING);
     if (shadows || localShadows) gl.uniform1i(gl.getUniformLocation(march, 'shadowAtlas'), UNIT_SHADOW);
     if (local) gl.uniform1i(gl.getUniformLocation(march, 'localLightRecords'), UNIT_LIGHTS);
+    if (variant & 64) gl.uniform1i(gl.getUniformLocation(march, 'localLightRadius'), UNIT_EMISSIVE);
     return march;
   }
   const shadowMaps = knobs.shadowCascades > 0;
   const localShadowMaps = knobs.shadowMapSize > 0 && knobs.shadowCasters > 0;
-  const fieldVariants = fields.map(field => field.marchVariant(shadowMaps, localShadowMaps));
+  const sized = checkLightRadii(lighting.lights);
+  const fieldVariants = fields.map(field => field.marchVariant(shadowMaps, localShadowMaps, sized));
   const programs = new Map<number, WebGLProgram>();
   for (const variant of new Set(fieldVariants)) programs.set(variant, marchProgram(variant));
   const fieldPrograms = fieldVariants.map(variant => programs.get(variant)!);
@@ -157,6 +161,10 @@ export function createGlVolumePass(
   }
   gl.useProgram(null);
 
+  // The squared light radii, written again only when one changes; the table reads them as words.
+  const radii = sized ? new Float32Array(lighting.lights.capacity) : null;
+  const radiusTable = sized ? createGlTable(owner, own, 'volume light radius', 'word', radii!.length, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) : null;
+  if (radiusTable !== null) writeGlTable(gl, radiusTable, 0, radii!.buffer, 0, radii!.byteLength);
   const compositeRect = new Int32Array(4);
   const volumeFloats = new Float32Array(VOLUME_UNIFORM_FLOATS);
   const compositeFloats = new Float32Array(COMPOSITE_UNIFORM_FLOATS);
@@ -289,6 +297,8 @@ export function createGlVolumePass(
       } else if (s.historyTextures.length > 0) {
         releaseHistory(s);
       }
+      // Before the units below are bound: writing the table binds its texture to the active unit.
+      if (radii !== null && writeLightRadii(lighting.lights, radii)) writeGlTable(gl, radiusTable!, 0, radii.buffer, 0, radii.byteLength);
       writeVolumeComposite(compositeFloats, frame);
       gl.bindBufferBase(gl.UNIFORM_BUFFER, COMPOSITE_BINDING, compositeBuffer.handle);
       gl.bindBuffer(gl.UNIFORM_BUFFER, compositeBuffer.handle);
@@ -311,6 +321,7 @@ export function createGlVolumePass(
         gl.useProgram(fieldPrograms[index]);
         bind(UNIT_BASE, gl.TEXTURE_3D, field.density.texture);
         bind(UNIT_NORMAL, gl.TEXTURE_3D, (field.detail ?? field.density).texture);
+        if (radiusTable !== null) bind(UNIT_EMISSIVE, gl.TEXTURE_2D, radiusTable.texture.handle);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
 
         if (coverageFbo !== null) {
