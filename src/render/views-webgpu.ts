@@ -265,11 +265,13 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     const sceneOrder = scene.nearOrder, sceneCount = scene.nearCount, own = slot.order;
     scene.nearOrder = own.nearOrder; scene.nearCount = own.nearCount;
     try {
+      scene.shadows.others = views.slots.length - 1;
       if (scene.volumes !== undefined) scene.volumes.hidden = spec.hideVolumes === true;
       spec.clip?.enter();
       renderFrame(slot.r, scene, spec.camera, t, undefined, d as ViewDestination);
       spec.pointerMatrix?.set(spec.camera.invViewProj);
     } finally {
+      scene.shadows.others = 0;
       spec.clip?.leave();
       if (scene.volumes !== undefined) scene.volumes.hidden = false;
       leaveView(stats, saved, slot.history);

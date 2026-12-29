@@ -544,13 +544,18 @@ export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: 
         || cam[16] * px + cam[17] * py + cam[18] * pz + cam[19] < nr) active = false;
     }
     if (!active) {
-      for (let k = 0; k < e.count; k++) sys.liveValid[e.first + k] = 0;
+      // Its views keep what they hold until a changed caster reaches them, for the next camera that sees the light.
+      for (let v = e.first; v < e.first + e.count; v++) {
+        if (sys.away[v] < 255) sys.away[v]++;
+        if (sys.liveValid[v] !== 0 && (everyView || touches(sys.planes[v], changed))) sys.liveValid[v] = 0;
+      }
       sys.idle += e.count;
       continue;
     }
     if (local) updateLocalPose(sys, e, lf); else updateCascades(sys, e, lf, camera, f);
     for (let k = 0; k < e.count; k++) {
       const v = e.first + k;
+      sys.away[v] = 0;
       const needStatic = sys.staticValid[v] === 0 || !sys.cacheEnabled;
       if (!needStatic && sys.liveValid[v] !== 0 && !everyView && !touches(sys.planes[v], changed)) { sys.idle++; sys.hits++; continue; }
       const n = cullCasters(sys, v, local, px, py, pz, range, jointFirst, jointEnd);

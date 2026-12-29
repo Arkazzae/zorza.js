@@ -1,7 +1,8 @@
 // Which shadow views prepareShadowViews leaves alone (src/render/shadow-frame.ts), against a model on both backends:
 // after every frame of random spawns, removals, moves, hides, casting toggles, joint writes, material swaps, light
-// moves, mesh replacements and camera turns, what was last drawn into every live view equals what a plain cull of the set
-// says it holds. A second run draws two cameras in one frame, one of the lamps in only one of them.
+// moves, moved shadows, mesh replacements and camera turns, what was last drawn into every live view in sight equals what
+// a plain cull of the set says it holds. A second run draws two cameras in one frame, one of the lamps in only one of
+// them: that lamp keeps its views while the other camera draws.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +11,7 @@ import { box } from '../../src/asset/primitives.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import type { Instance } from '../../src/scene/instance.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
+import { hasShadow, moveShadow, setShadowStrength } from '../../src/scene/shadow-slots.ts';
 import { INSTANCE_FLOATS, I_JOINT_OFFSET, STRETCH_FLOATS, TRANSFORM_FLOATS } from '../../src/render/instance-layout.ts';
 import { LIGHT_FLOATS, L_POS } from '../../src/render/lights.ts';
 import { keyClass } from '../../src/render/sort.ts';
@@ -49,9 +51,10 @@ const content = (): SceneContent => ({
   // Stationary casters for the instance groups.
   statics: Array.from({ length: 120 }, (_, i) => ({ mesh: 0, position: [(i % 12) * 3 - 16, 0, Math.floor(i / 12) * 3 - 14] as const })),
   lights: [
-    { kind: 'spot', position: [-8, 5, 0], direction: [0, -1, 0], intensity: 40, range: 9, innerAngle: 0.5, outerAngle: 0.8, castShadows: true },
-    { kind: 'spot', position: [8, 5, -4], direction: [0, -1, 0.2], intensity: 40, range: 9, innerAngle: 0.5, outerAngle: 0.8, castShadows: true },
+    { kind: 'spot', position: [-8, 5, 0], direction: [0, -1, 0], intensity: 40, range: 9, innerAngle: 0.5, outerAngle: 0.8, castShadows: true, shadow: { resolution: 0.5 } },
+    { kind: 'spot', position: [8, 5, -4], direction: [0, -1, 0.2], intensity: 40, range: 9, innerAngle: 0.5, outerAngle: 0.8, castShadows: true, shadow: { resolution: 0.5 } },
     { kind: 'point', position: [0, 2, 8], intensity: 20, range: 7, castShadows: true },
+    { kind: 'spot', position: [0, 5, -8], direction: [0, -1, 0], intensity: 40, range: 9, innerAngle: 0.5, outerAngle: 0.8, shadow: { resolution: 0.5 } },
     { kind: 'directional', direction: [-0.3, -1, -0.4], intensity: 2, castShadows: true, shadow: { cascades: 2, distance: 30 } },
   ],
 });
@@ -103,17 +106,17 @@ function listed(scene: Scene, v: number): string[] {
   return out.sort();
 }
 
-interface Start { engine: Engine; scene: Scene; restore(): void }
-async function start(backend: 'webgl2' | 'webgpu'): Promise<Start> {
+interface Start { engine: Engine; scene: Scene; webgpu: boolean; restore(): void }
+async function start(backend: 'webgl2' | 'webgpu', scenery: SceneContent = content()): Promise<Start> {
   // Instance groups (cull-tree.ts) from the first static on.
   CULL_HIERARCHY.force = true;
   const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
   const canvas = gpu === null ? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas : gpu.canvas;
   const engine = await createEngine(canvas, { backend, tier: 'high', fixedDt: 1 / 60 });
-  const scene = await engine.createScene(content(), { maxInstances: 600, editable: true, mergeStatics: false });
+  const scene = await engine.createScene(scenery, { maxInstances: 600, editable: true, mergeStatics: false, shadowCasters: 6 });
   // WebGL 2 keeps its statics in the dynamic set, where the groups stand in front of the flat loop.
   if (backend === 'webgl2') assert.ok(inside(scene).dynamic.groups !== null);
-  return { engine, scene, restore: () => { engine.destroy(); gpu?.restore(); CULL_HIERARCHY.force = null; } };
+  return { engine, scene, webgpu: gpu !== null, restore: () => { engine.destroy(); gpu?.restore(); CULL_HIERARCHY.force = null; } };
 }
 
 /** Every time the shadow views are gone through, `after` runs: after each camera of a view list too. */
@@ -130,7 +133,7 @@ function watch(scene: Scene, after: () => void): void {
 type Tally = Map<string, number>;
 
 async function run(at: Start, seed: number, frames: number, tally: Tally, twoViews: boolean): Promise<void> {
-  const { engine, scene } = at;
+  const { engine, scene, webgpu } = at;
   const random = (n: number): number => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return Math.floor((seed / 2 ** 32) * n); };
   const camera: Camera = engine.createCamera(), second = engine.createCamera();
   lookAt(camera, 0, 14, 18, 0, 0, 0);
@@ -189,8 +192,17 @@ async function run(at: Start, seed: number, frames: number, tally: Tally, twoVie
     ['material', 4, () => { live[random(live.length)].material = [0, 1, 2, 3][random(4)]; }],
     ['tint alpha', 3, () => { live[random(live.length)].tint = [1, 1, 1, 0.25 * (1 + random(4))]; }],
     ['uv transform', 3, () => { live[random(live.length)].uvOffset.x = random(4) / 4; }],
-    ['light moves', 2, () => { lights[random(3)].set({ position: [random(17) - 8, 2 + random(4), random(13) - 6] }); }],
-    ['light off or on', 2, () => { const l = lights[random(4)]; l.intensity = l.intensity === 0 ? 20 : 0; }],
+    ['light moves', 2, () => { lights[random(4)].set({ position: [random(17) - 8, 2 + random(4), random(13) - 6] }); }],
+    ['light off or on', 2, () => { const l = lights[random(5)]; l.intensity = l.intensity === 0 ? 20 : 0; }],
+    ['shadow moves', 2, () => {
+      const spots = [lights[0], lights[1], lights[3]];
+      const free = spots.filter((l) => !hasShadow(scene, l));
+      moveShadow(scene, spots.filter((l) => hasShadow(scene, l))[random(2)], free[0]);
+    }],
+    ['shadow strength', 2, () => {
+      const held = [lights[0], lights[1], lights[2], lights[3]].filter((l) => hasShadow(scene, l));
+      setShadowStrength(scene, held[random(held.length)], random(3) / 2);
+    }],
     ['camera turns', 2, () => { if (!twoViews) lookAt(camera, random(9) - 4, 14, 18, random(9) - 4, 0, 0); }],
     ['many move', 1, () => { for (let k = 0; k < 160; k++) live[random(live.length)].position.set(...place()); }],
     // The bulk path: a range of slots written and marked, the instance's among them.
@@ -207,12 +219,19 @@ async function run(at: Start, seed: number, frames: number, tally: Tally, twoVie
     const { shadows: sys } = inside(scene);
     const updated = new Set(sys.updateList.subarray(0, sys.updateCount));
     for (let v = 0; v < sys.viewCount; v++) {
-      if (sys.liveValid[v] === 0) { tally.set('views out of sight', (tally.get('views out of sight') ?? 0) + 1); continue; }
+      // An unseen lamp's view is checked when a camera sees it again. Only its moving casters are lost to a page copy.
+      if (sys.away[v] !== 0) {
+        if (webgpu && sys.away[v] > sys.others && sys.pageUpdates[sys.page[v]] > 0 && sys.lists[v].count > 0) delete drawn[v];
+        const name = sys.liveValid[v] === 0 ? 'views out of sight' : 'views kept out of sight';
+        tally.set(name, (tally.get(name) ?? 0) + 1);
+        continue;
+      }
+      if (sys.liveValid[v] === 0) continue;
       const want = plain(scene, v), now = listed(scene, v);
       if (updated.has(v)) drawn[v] = now;
       const where = `frame ${frame}, view ${v}`;
       assert.equal(now.join('\n'), want.join('\n'), `${where}: its draws`);
-      assert.equal(drawn[v].join('\n'), want.join('\n'), `${where}: what was last drawn into it`);
+      assert.equal(drawn[v]?.join('\n'), want.join('\n'), `${where}: what was last drawn into it`);
       const name = updated.has(v) ? 'views drawn' : 'views left';
       tally.set(name, (tally.get(name) ?? 0) + 1);
     }
@@ -256,9 +275,69 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         const at = await start(backend);
         try { await run(at, seed * 7919, 250, tally, twoViews); } catch (error) { throw new Error(`seed ${seed}: ${(error as Error).stack!.slice(0, 900)}`); } finally { at.restore(); }
       }
-      for (const name of ['axis scaled', 'weights set', 'mesh replaced', 'views out of sight']) assert.ok(tally.has(name), name);
+      for (const name of ['axis scaled', 'weights set', 'mesh replaced', 'views out of sight', 'views kept out of sight']) assert.ok(tally.has(name), name);
       for (const [name, n] of tally) assert.ok(n > (name === 'mesh replaced' || twoViews ? 5 : 30), `${name}: ${n}`);
       if (!twoViews) assert.ok(tally.get('views left')! > tally.get('views drawn')! / 4, JSON.stringify([...tally]));
     });
   }
+}
+
+for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(`${backend}: a still scene of two cameras and six lamps draws no shadow view after its first frame`, async () => {
+    const at = await start(backend, {
+      ...content(),
+      lights: [-18, -12, -6, 6, 12, 18].map((x) => (
+        { kind: 'spot', position: [x, 5, 0], direction: [0, -1, 0], intensity: 40, range: 4, innerAngle: 0.5, outerAngle: 0.8, castShadows: true, shadow: { resolution: 0.5 } } as const)),
+    });
+    try {
+      const { engine, scene } = at;
+      for (let x = -18; x <= 18; x += 3) scene.add(0, { position: [x, 0.5, 0] });
+      const left = engine.createCamera(), right = engine.createCamera();
+      const list = await engine.prepareViews(scene, [
+        { camera: left, rect: { x: 0, y: 0, width: 32, height: 48 } },
+        { camera: right, rect: { x: 32, y: 0, width: 32, height: 48 } },
+      ]);
+      lookAt(left, -12, 4, 14, -12, 0, 0);
+      lookAt(right, 12, 4, 14, 12, 0, 0);
+      let drawn = 0, unseen = 0, frame = 0;
+      watch(scene, () => {
+        const sys = inside(scene).shadows;
+        if (frame > 0) drawn += sys.updateCount;
+        for (let v = 0; v < sys.viewCount; v++) if (sys.away[v] !== 0) unseen++;
+      });
+      for (; frame < 10; frame++) engine.frameViews(scene, list, frame * 16);
+      assert.ok(unseen > 0, 'each camera leaves some lamp out');
+      assert.equal(drawn, 0);
+    } finally { at.restore(); }
+  });
+}
+
+for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(`${backend}: a lamp unseen while its page was drawn again holds its casters when it is seen again`, async () => {
+    const at = await start(backend, {
+      ...content(),
+      lights: [-12, 12].map((x) => (
+        { kind: 'spot', position: [x, 5, 0], direction: [0, -1, 0], intensity: 40, range: 6, innerAngle: 0.5, outerAngle: 0.8, castShadows: true, shadow: { resolution: 0.5 } } as const)),
+    });
+    try {
+      const { engine, scene } = at, sys = inside(scene).shadows;
+      assert.equal(sys.page[0], sys.page[1], 'the two lamps share a page');
+      const mover = scene.add(0, { position: [-12, 0.5, 0] });
+      scene.add(0, { position: [12, 0.5, 0] });
+      const camera = engine.createCamera();
+      let time = 0;
+      const draw = (x: number, y: number): number[] => {
+        lookAt(camera, x, y, 14, x, 0, 0);
+        engine.frame(scene, camera, time += 16);
+        return [...sys.updateList.subarray(0, sys.updateCount)];
+      };
+      assert.deepEqual(draw(0, 30), [0, 1]);
+      mover.position.x += 0.125;
+      assert.deepEqual(draw(-12, 4), [0]);
+      assert.equal(sys.away[1], 1);
+      // WebGPU copied the page's still casters over both tiles, WebGL 2 drew the one tile.
+      assert.deepEqual(draw(0, 30), backend === 'webgpu' ? [1] : []);
+      assert.deepEqual(draw(0, 30), []);
+    } finally { at.restore(); }
+  });
 }
