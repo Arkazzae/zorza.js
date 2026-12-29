@@ -49,7 +49,7 @@ export interface ParticleGlslOptions {
   /** The 8-bit scene target (forward.glsl.ts RANGE_COMPRESSED). */
   readonly rangeCompressed: boolean;
   readonly volumeFade?: boolean;
-  /** A lit kind's irradiance grid: 0 none, 1 one, 2 a set (particles-lit.glsl.ts). */
+  /** A lit kind's irradiance grid: 0 none, 1 one, 2 a set, 3 probe boxes (particles-lit.glsl.ts). */
   readonly grid?: number;
 }
 

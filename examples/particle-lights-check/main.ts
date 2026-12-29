@@ -2,7 +2,7 @@
 // facing the camera, so its centre pixel is the light of a white surface of alpha 1 with that normal, which the CPU
 // twin (twin.ts) works out. Cases: a lamp at three distances from three sides, its range, its channels against the
 // emitter's lightMask (and a directional light's), a spot's cone, the light layers, the flat and the clustered walk,
-// a lamp's shadow, the irradiance grid, soft and volume-faded pipelines, a kind that is not lit, and two camera views.
+// a lamp's shadow, the irradiance grid and probe boxes, soft and volume-faded pipelines, a kind that is not lit, and two camera views.
 // ?backend=webgl2 runs it on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/particle-lights-check/index.html [--url-params backend=webgl2]
 
@@ -10,6 +10,7 @@ import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Emitter, type Engine, type LightDesc, type ParticleKindDesc, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
+import { probeBoxes } from '../../src/render/probe-boxes.ts';
 import { check, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 import { lampOnParticle, srgb8, type TwinLamp } from './twin.ts';
 
@@ -172,6 +173,24 @@ async function grid(): Promise<void> {
   close(r);
 }
 
+/** The particle takes the light of the probe box it stands in, and follows the boxes when they trade places. */
+async function boxes(): Promise<void> {
+  const room = (id: string, x: number, light: number) => ({ id, position: [x, 0, 0] as [number, number, number],
+    size: [4, 4, 4] as [number, number, number], probes: [2, 2, 2] as [number, number, number], fade: 0.5,
+    irradiance: new Float32Array(8 * 18).fill(light) });
+  const r = await rig(content(), { irradianceGrid: probeBoxes({ maxBoxes: 2, maxProbes: 16,
+    boxes: [room('here', 0, 0.3), room('there', 20, 0.6)] }) });
+  puff(r.scene);
+  r.pixel();
+  near('the box around the particle', r.pixel(), 0.3);
+  r.scene.updateIrradianceGrid({ boxId: 'here', position: [20, 0, 0] });
+  r.scene.updateIrradianceGrid({ boxId: 'there', position: [0, 0, 0] });
+  near('the box that came to the particle', r.pixel(), 0.6);
+  check('no late compile, no GPU error with boxes', r.engine.stats.lateCompiles === 0 && r.engine.stats.gpuErrors === 0,
+    { late: r.engine.stats.lateCompiles, gpu: r.engine.stats.gpuErrors });
+  close(r);
+}
+
 /** Soft particles and volumes in front: their own pipelines, with the same light where nothing fades them. */
 async function softAndFaded(): Promise<void> {
   const size = { width: 4, height: 4, depth: 4 };
@@ -218,6 +237,7 @@ async function main(): Promise<void> {
   await lamps();
   await shadows();
   await grid();
+  await boxes();
   await softAndFaded();
   await unlitAndViews();
   finishChecks();

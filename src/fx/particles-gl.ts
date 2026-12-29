@@ -26,7 +26,7 @@ import {
   UNIT_PARTICLE_DEPTH, UNIT_PARTICLE_ORDER, UNIT_PARTICLE_RECORDS, UNIT_PARTICLE_SPRITE, type ParticleGlslOptions,
 } from '../../shaders/gl/particles.glsl.ts';
 import { UNIT_AMBIENT, UNIT_LIGHTS, UNIT_OPAQUE_COLOR, UNIT_SHADOW, UNIT_VOLUME_INTERVAL, type ForwardGlslOptions } from '../../shaders/gl/forward.glsl.ts';
-import { GL_IRRADIANCE_SET } from '../render/gl/program-store.ts';
+import { GL_IRRADIANCE_BOXES, GL_IRRADIANCE_SET } from '../render/gl/program-store.ts';
 import type { Kind } from './particle-kinds.ts';
 import { compileKinds, createParticleSystem, type ParticleKinds, type ParticleSystemCore, type ParticleWriter } from './particle-system.ts';
 
@@ -80,13 +80,14 @@ export async function createGlParticles(
   // Loaded with the first scene that has a lit kind.
   const lamps = kinds.some(k => k.features.lit) ? await import('../../shaders/gl/particles-lit.glsl.ts') : null;
   const gridMode = lamps === null ? 0 : scene.irradianceGrid?.mode ?? 0;
-  const gridSet = (gridMode & GL_IRRADIANCE_SET) !== 0;
+  // The kinds' key: 0 none, 1 one grid, 2 a set, 3 probe boxes.
+  const gridKind = gridMode === 0 ? 0 : (gridMode & GL_IRRADIANCE_BOXES) !== 0 ? 3 : (gridMode & GL_IRRADIANCE_SET) !== 0 ? 2 : 1;
   // The scene's grid has set the edit of the forward texts, which puts the grid's functions before shadeSurface:
   // importing their module here would split it off every page with a grid.
   const grid = gridMode === 0 ? '' : programs.irradianceText!
-    .fragment(gl, GRID_SKELETON, { irradianceGrid: gridSet ? 'set' : true } as ForwardGlslOptions, 0).split('vec3 shadeSurface(')[0];
+    .fragment(gl, GRID_SKELETON, { irradianceGrid: gridMode } as ForwardGlslOptions, 0).split('vec3 shadeSurface(')[0];
   checkSceneOpen(mem, 'particles');
-  const options = kinds.map(k => optionsOf(k, scene, programs.rangeCompressed, k.features.lit ? (gridMode === 0 ? 0 : gridSet ? 2 : 1) : 0));
+  const options = kinds.map(k => optionsOf(k, scene, programs.rangeCompressed, k.features.lit ? gridKind : 0));
   const softOptions = kinds.map((k, i) => (k.features.soft ? { ...options[i], soft: true } : null));
   const started = new Map<number, StartedProgram>();
   for (const o of [...options, ...softOptions]) {
