@@ -4,10 +4,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { areaLight, projectorLight, withDecay } from '../../src/lights/index.ts';
-import { LAMP_DECAY, LAMP_PROJECTOR } from '../../src/lights/lamp-bits.ts';
+import { LAMP_AREA, LAMP_DECAY, LAMP_IES, LAMP_PROJECTOR } from '../../src/lights/lamp-bits.ts';
 import { loadLamps } from '../../src/lights/shapes.ts';
 import { createLightRecords, L_INFO, LIGHT_FLOATS, LIGHT_POINT, LIGHT_SPOT, writeLight } from '../../src/render/lights.ts';
+import { FRAME_CUTOFF_FADE } from '../../src/render/cutoff.ts';
 import { frameSpecializedWgsl } from '../../src/render/forward-frame.ts';
+import { GL_DECALS } from '../../src/decals/gl.ts';
+import { GL_CLUSTERS } from '../../src/render/gl/programs.ts';
+import { FEATURE_HASH, STATE_BITS, STATE_ID } from '../../src/render/state-layout.ts';
 import type { LightDesc } from '../../src/scene-contract/content-types.ts';
 import { forwardModuleWgsl, MODULE_SPECULAR } from '../../shaders/forward.wgsl.ts';
 import { volumeMarchWgsl } from '../../shaders/volume.wgsl.ts';
@@ -29,6 +33,16 @@ test('withDecay refuses what has no fall-off to set, a second decay and a value 
   assert.equal(withDecay(POINT, 2), POINT);
   // No reader of descriptions takes such a lamp for one of the square: addLight refuses the kind, naming the decay.
   assert.throws(() => writeLight(createLightRecords(1, null), 0, withDecay(POINT, 1.5)), /point with decay/);
+});
+
+// On WebGL 2 one word carries the material's bits and the scene's: a shared one would lose a material's text edit.
+test('no lamp shares its bit with a material state or with another scene feature', () => {
+  const all = [LAMP_AREA, LAMP_IES, LAMP_PROJECTOR, LAMP_DECAY, FRAME_CUTOFF_FADE, GL_DECALS, GL_CLUSTERS, FEATURE_HASH, STATE_BITS, STATE_ID];
+  let taken = 0;
+  for (const bits of all) {
+    assert.equal(taken & bits, 0, `bits ${bits}`);
+    taken |= bits;
+  }
 });
 
 test('a plain lamp stays what it is, with its decay in a header of its own', async () => {
