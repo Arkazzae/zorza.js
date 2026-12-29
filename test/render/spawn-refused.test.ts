@@ -1,12 +1,16 @@
 // A spawn that is refused changes nothing: a hooked material on a mesh without the attribute it reads used to be
-// refused while the items were written, after the slot was taken.
-import { test } from 'node:test';
+// refused while the items were written, after the slot was taken. And a mesh the build merged away, replaced by an
+// edit, takes its own hooked material.
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Scene, type SceneContent } from '../../src/engine.ts';
 import type { HookDesc } from '../../src/render/hook-core.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { holdEditTimer } from '../support/edit-timer.ts';
 import { installFakeWebGpu } from './fakes.ts';
+
+beforeEach(holdEditTimer);
 
 const hook: HookDesc = {
   name: 'hs', attributes: { a: 'f32' },
@@ -72,5 +76,20 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     const plain = await drawn(false);
     assert.ok(plain.order.length >= 1200, `${plain.order.length} drawn`);
     assert.deepStrictEqual(await drawn(true), plain);
+  });
+
+  test(`${backend}: a merged mesh that an edit replaced takes its own hooked material`, async () => {
+    const r = await scene({ meshes: [tri('wall', 0, false), tri('own', 1, true, 3), tri('other', 1, true, 5)], materials, statics: [{ mesh: 1 }, { mesh: 2, position: [3, 0, 0] }] }, { mergeStatics: true });
+    try {
+      r.frame();
+      const edit = r.scene.edit();
+      edit.replaceMesh(1, tri('own', 1, true, 4));
+      let said = '';
+      void edit.commit().then(() => { said = 'published'; }, (e: Error) => { said = e.message; });
+      for (let i = 0; i < 100 && said === ''; i++) { await new Promise(done => setImmediate(done)); r.frame(); }
+      assert.equal(said, 'published');
+      r.scene.add('own');
+      r.frame();
+    } finally { r.end(); }
   });
 }
