@@ -39,7 +39,7 @@ import {
   EASE_LINEAR, EASE_SMOOTH, EASE_IN, EASE_OUT, EASE_IN_OUT, PARAM_TRIGGER,
   type AnimGraph, type Easing, type GraphInstance,
 } from './graph.ts';
-import { clearEvents, createEventQueue, moveEvents, type AnimEventQueue } from './events.ts';
+import { clearEvents, createEventQueue, dropEvents, moveEvents, type AnimEventQueue } from './events.ts';
 import { createTwoBoneIK, solveTwoBoneIK, type TwoBoneIK, type TwoBoneIKDesc } from './ik.ts';
 import { createLookAt, restartLookAt, solveLookAt, type LookAt, type LookAtDesc } from './look-at.ts';
 import { applySpringChain, createSpringChain, resetSpringChain, stepSpringChain, type SpringChain, type SpringChainDesc } from './springs.ts';
@@ -570,6 +570,8 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
       if (!inst.alive) return;
       if (graph.skeleton !== inst.skeleton) fail('anim: graph was compiled for another skeleton');
       (inst as { graph: GraphInstance | null }).graph = createGraphInstance(graph, inst.pose);
+      // What a crossfade since the last update made names states of the graph that is gone.
+      dropEvents(made, inst.id);
       inst.dirty = true;
     },
     setEventCapacity(capacity) {

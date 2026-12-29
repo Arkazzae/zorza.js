@@ -83,3 +83,16 @@ test('a larger queue set between a crossfade and the update keeps its events', (
   world.update(DT);
   assert.equal(read(world), 'exit 0, enter 1, exit 1, enter 0');
 });
+
+test('setGraph takes the unread crossfade events of its instance with it, and no other', () => {
+  const { world, inst } = start();
+  const other = world.add(skel, { graph });
+  world.update(DT);
+  world.crossfade(inst, 0, B, 0.2);
+  world.crossfade(other, 0, B, 0.2);
+  world.setGraph(inst, graph);
+  world.update(DT);
+  assert.equal(read(world), 'exit 0, enter 1');
+  assert.equal(world.events.instance[0], other.id);
+  assert.equal(world.events.instance[1], other.id);
+});
