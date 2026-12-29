@@ -52,3 +52,4 @@ Use `toWorld` for what starts at the weapon but belongs to the world, such as a 
 - The world behind the layer is shaded before the layer covers it.
 - `stats.dynamicDraws` and `stats.drawCalls` do not count the layer's draws.
 - With `zorzajs/upscale`, blended parts of the layer are not marked as reactive.
+- A cutoff (`SceneOptions.cutoff`) does not hide or fade the instances of the layer.
