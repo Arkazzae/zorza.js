@@ -161,6 +161,28 @@ for (const backend of BACKENDS) {
     } finally { r.close(); }
   });
 
+  test(`${backend}: layers made before any instance has bits of its own draw the world alone`, async () => {
+    const r = await rig(backend);
+    try {
+      const scene = await r.engine.createScene(content(), { editable: true });
+      await layers(scene, 2);
+      // An ordinary object with the mesh of hand 3, on bit 0.
+      scene.add('hand3').position.set(0, 0, -3);
+      const camera = r.engine.createCamera();
+      lookAt(camera, 0, 0, 0, 0, 0, -1);
+      assert.deepEqual(drawn(r, () => r.engine.frame(scene, camera, (time += 16))), ['world:15']);
+      const list = await r.engine.prepareViews(scene, [0, 1].map((k) => ({ camera, mask: 1 | bit(k), rect: quarter(k) })));
+      const frame = () => drawn(r, () => r.engine.frameViews(scene, list, (time += 16)));
+      assert.deepEqual(frame(), ['world:15', 'world:15']);
+      const hand = scene.add('hand0', { visibility: bit(0) });
+      hand.position.set(0, -0.2, -0.6);
+      assert.deepEqual(frame(), [sorted('layer:6', 'world:15'), 'world:15']);
+      hand.remove();
+      assert.deepEqual(frame(), ['world:15', 'world:15']);
+      assert.deepEqual(r.misuse(), []);
+    } finally { r.close(); }
+  });
+
   test(`${backend}: layers come and go between frames, edits see them all, and the last takes what they shared`, async () => {
     const r = await rig(backend);
     try {
