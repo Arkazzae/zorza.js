@@ -84,7 +84,7 @@ void main() {
   // Interleaved gradient noise (J. Jimenez, 2014).
   float jitter = fract(52.9829189 * fract(dot(vec2(p), vec2(0.06711056, 0.00583715)))) - 0.5;
   float total = 1.0 / here;
-  vec4 sum = c * total;
+  vec4 sum = vec4(0.0); // of the taps' differences from c, as in the WGSL twin
   for (int i = 0; i < TAPS; i++) {
     float t = (float(i) + 0.5 + jitter) / float(TAPS) * 2.0 - 1.0;
     ivec2 q = clamp(p + ivec2(round(longest * t)), ivec2(0), last);
@@ -94,8 +94,8 @@ void main() {
     float w = inFront(depth, other) * cone(d, there) + inFront(other, depth) * cone(d, here)
       + 2.0 * cylinder(d, there) * cylinder(d, here);
     total += w;
-    sum += texelFetch(sceneColor, q, 0) * w;
+    sum += (texelFetch(sceneColor, q, 0) - c) * w;
   }
-  fragColor = sum / total;
+  fragColor = c + sum / total;
 }
 `;

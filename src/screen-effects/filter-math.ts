@@ -225,16 +225,16 @@ export function motionBlurImage(frame: MotionFrame, settings: MotionSettings): I
     const here = Math.max(Math.hypot(...spread(motion(x, y))), 0.5), z = depth[y * width + x];
     const jitter = fract(52.9829189 * fract(x * 0.06711056 + y * 0.00583715)) - 0.5;
     let total = 1 / here;
-    const sum = [0, 1, 2, 3].map((c) => color.data[o + c] * total);
+    const sum = [0, 0, 0, 0]; // of the taps' differences from this pixel, as in the shaders
     for (let i = 0; i < TAPS; i++) {
       const t = (i + 0.5 + jitter) / TAPS * 2 - 1;
       const qx = clamp(x + round(lx * t), 0, width - 1), qy = clamp(y + round(ly * t), 0, height - 1);
       const d = Math.hypot(qx - x, qy - y), there = Math.max(Math.hypot(...spread(motion(qx, qy))), 0.5), other = depth[qy * width + qx];
       const w = inFront(z, other) * cone(d, there) + inFront(other, z) * cone(d, here) + 2 * cylinder(d, there) * cylinder(d, here);
       total += w;
-      for (let c = 0; c < 4; c++) sum[c] += color.data[(qy * width + qx) * 4 + c] * w;
+      for (let c = 0; c < 4; c++) sum[c] += (color.data[(qy * width + qx) * 4 + c] - color.data[o + c]) * w;
     }
-    for (let c = 0; c < 4; c++) out.data[o + c] = sum[c] / total;
+    for (let c = 0; c < 4; c++) out.data[o + c] = color.data[o + c] + sum[c] / total;
   }
   return out;
 }
